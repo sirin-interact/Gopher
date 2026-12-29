@@ -38,7 +38,8 @@ type statistic struct{ kind, name key.Key }
 // tally is what a player has done so far. Kinds that the game does not count keep their saved numbers.
 type tally struct {
 	counts map[statistic]int32
-	until  uint64 // tick up to which the durations are counted
+	until  uint64            // tick up to which the durations are counted
+	forced map[key.Key]int32 // custom ones that always have the same number
 }
 
 func loadTally(saved *nbt.Compound, now uint64) *tally {
@@ -52,9 +53,23 @@ func loadTally(saved *nbt.Compound, now uint64) *tally {
 	return t
 }
 
+// force gives the custom statistics their numbers that the owner wants to stay as they are.
+func (t *tally) force(numbers map[key.Key]int32) {
+	for name, n := range numbers {
+		t.counts[statistic{custom, name}] = n
+	}
+	t.forced = numbers
+}
+
+func (t *tally) set(s statistic, n int32) {
+	if _, forced := t.forced[s.name]; !forced || s.kind != custom {
+		t.counts[s] = n
+	}
+}
+
 func (t *tally) add(kind, name key.Key, n uint64) {
 	s := statistic{kind, name}
-	t.counts[s] = grown(t.counts[s], n)
+	t.set(s, grown(t.counts[s], n))
 }
 
 func grown(was int32, n uint64) int32 {
@@ -80,13 +95,13 @@ func (t *tally) get(kind, name key.Key, now uint64) int32 {
 func (t *tally) died(now uint64) {
 	t.settle(now)
 	t.add(custom, deaths, 1)
-	t.counts[statistic{custom, sinceDeath}] = 0
+	t.set(statistic{custom, sinceDeath}, 0)
 }
 
 func (t *tally) slept(now uint64) {
 	t.settle(now)
 	t.add(custom, sleeps, 1)
-	t.counts[statistic{custom, sinceRest}] = 0
+	t.set(statistic{custom, sinceRest}, 0)
 }
 
 func (t *tally) save(now uint64) *nbt.Compound {
@@ -139,7 +154,7 @@ func (g *Game) setStatistic(p *entities.Player, kind, name key.Key, value int32)
 	}
 	t := g.byBody[p.ID].tally
 	t.settle(g.now)
-	t.counts[statistic{kind, name}] = value
+	t.set(statistic{kind, name}, value)
 	g.boards.Set(scoreboard.Criterion{Kind: kind, Name: name}, p.Name, value)
 	return true
 }

@@ -15,9 +15,11 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/config"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
+	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -42,7 +44,7 @@ func TestEverySettingIsUsed(t *testing.T) {
 		source.Write(content)
 	}
 	// Whole parts go on to other packages, or a method of the configuration uses the field.
-	whole := []string{"AntiXray", "Tracking", "Properties", "Global", "Port", "Host"}
+	whole := []string{"AntiXray", "Hidden", "Tracking", "Properties", "Global", "Port", "Host"}
 	var visit func(path string, x reflect.Type)
 	visit = func(path string, x reflect.Type) {
 		for i := range x.NumField() {
@@ -267,7 +269,7 @@ func TestUsualSettingsAreThoseOfTheGame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	beings, usual := beingsOf(&w, nether), entities.Usual()
+	beings, usual := beingsOf(&w, c, nether), entities.Usual()
 	if beings.MergeOrbs > 0 || len(beings.ItemLives) > 0 || beings.Ceiling != nil {
 		t.Errorf("got %+v", beings)
 	}
@@ -294,6 +296,18 @@ func TestUsualSettingsAreThoseOfTheGame(t *testing.T) {
 	}
 }
 
+func TestHiddenItems(t *testing.T) {
+	if hiddenItems(load(t, nil)) != nil {
+		t.Error("items are hidden although nobody wants it")
+	}
+	c := load(t, map[string]string{"config/paper-global.yml": "anticheat: {obfuscation: {items: {enable-item-obfuscation: true, all-models: {sanitize-count: false}, model-overrides: {minecraft:elytra: {}, a:b.c: {also-obfuscate: [glider]}}}}}\n"})
+	want := &game.HiddenItems{All: item.Hidden{More: []string{}, Less: []string{"minecraft:lodestone_tracker"}}, Models: map[string]item.Hidden{
+		"minecraft:elytra": {More: []string{}, Less: []string{"minecraft:damage"}, Count: true}, "a:b.c": {More: []string{"glider"}, Less: []string{}, Count: true}}}
+	if got := hiddenItems(c); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v", got)
+	}
+}
+
 func TestSettingsOfWorlds(t *testing.T) {
 	c := load(t, map[string]string{
 		"server.properties":               "rate-limit=100\n",
@@ -309,7 +323,7 @@ func TestSettingsOfWorlds(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.NetherCeilingDamage, w.OwnDespawnTicks = config.Int{Value: 128, Set: true}, config.OwnTimes{Enabled: true, Ticks: map[string]int{"dirt": 5}}
-	b := beingsOf(&w, nether)
+	b := beingsOf(&w, c, nether)
 	if g := b.Groups["monster"]; g.Limit != 20 || g.Every != 5 || b.SpawnReach != 4 || b.TridentLife != 7 || b.MobArrows != 9 || *b.Ceiling != 128 || b.ItemLives["minecraft:dirt"] != 5 {
 		t.Errorf("got %+v", b)
 	}
@@ -325,7 +339,7 @@ func TestSettingsOfWorlds(t *testing.T) {
 	if want := (loot.Refills{On: true, Most: -1, Least: 3600_000, Latest: 36 * 3600_000, AgainAfter: 90_000}); b.Refills != want || blocksOf(&w, c).Refills != want {
 		t.Errorf("got %+v", b.Refills)
 	}
-	if beingsOf(&w, overworld).Ceiling != nil {
+	if beingsOf(&w, c, overworld).Ceiling != nil {
 		t.Error("the overworld has a ceiling")
 	}
 	if got, want := blocksOf(&w, c).Growth, map[key.Key]int{blocks.AnySapling: 50, blocks.CaveFruit: 300}; !reflect.DeepEqual(got, want) {

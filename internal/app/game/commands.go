@@ -46,7 +46,7 @@ func (g *Game) addCommands() {
 			Ops: o.Lists.Ops, Whitelist: o.Lists.Whitelist, Bans: o.Lists.Bans, AddressBans: o.Lists.AddressBans,
 			Door: keeper{g}, Profiles: profiles{g}, OpLevel: o.OpLevel,
 		},
-		Parts: g.parts(),
+		Parts: g.parts(), Ways: o.Ways,
 	}
 	if g.api != nil {
 		env.Decorated = func(p cmds.Player, line text.Text) text.Text {

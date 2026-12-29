@@ -48,6 +48,8 @@ type Config struct {
 	Global
 	Aliases       map[string][]string // of commands.yml
 	VanillaOrders []string            // commands of the game that command blocks run although a plugin has one of the same name, * for all
+	FlatOperators bool                // only permissions decide about commands, not the levels of operators
+	CoreOrders    []string            // commands of the game that hide those of plugins with the same name
 	UserCacheFile string
 
 	opt        Options
@@ -259,7 +261,11 @@ func (c *Config) loadPaper() error {
 	}
 	c.lookForUnsupported(globalFile, "", global, unsupported.global, formerGlobal)
 	c.lookForUnsupported(worldFile, "", worlds, unsupported.world, formerWorld)
-	c.lookForUnsupported(c.opt.SpigotFile, "", spigot, unsupported.spigot, nil)
+	if list := at(spigot, coreOrders); list != nil {
+		c.CoreOrders = words(list)
+	} else if spigot != nil || !atLeast(c.opt.Version, "26.4") {
+		c.CoreOrders = slices.Clone(usualCoreOrders)
+	}
 	entries(c.perWorld, func(name string, world *yaml.Node) {
 		c.lookForUnsupported(c.opt.SpigotFile, "world-settings."+name+".", world, unsupported.spigotWorld, nil)
 	})
