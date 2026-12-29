@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/play/sites"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -39,7 +40,7 @@ func (g *Game) addCommands() {
 		Players: crowd{g}, Entities: population{g}, Components: components{g}, Chat: chat{g}, Modes: modes{g}, Mover: mover{g},
 		Inventories: pockets{g}, Blocks: g.blocks, Spawner: spawner{g}, Vitals: vitals{g}, Experience: experience{g}, Beings: bodily{g}, Display: display{g}, Rates: g.rates,
 		DefaultMode: func(mode uint8) { g.opt.Mode = mode },
-		Clocks:      timepiece{g}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Scoreboard: g.boards,
+		Clocks:      timepiece{g, plugapi.SkipCommand}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Scoreboard: g.boards,
 		Advancements: g.progress, Recipes: g.progress, Forced: g.chunks, Reach: g.open, Pace: o.Engine, Locator: g.locator(), Templates: g.templates, Painter: g.painter(), Packs: g.packsOf(), Cameras: cameras{g}, Marks: marks{g}, Interests: landmarks{g},
 		Check: func(m out.Message) error { _, err := g.opt.Encode(m); return err },
 		Access: &cmds.Access{
@@ -49,6 +50,7 @@ func (g *Game) addCommands() {
 		Parts: g.parts(), Ways: o.Ways,
 	}
 	if g.api != nil {
+		env.Changes = g.api
 		env.Decorated = func(p cmds.Player, line text.Text) text.Text {
 			if p == nil {
 				return g.api.Decorated(nil, line)
@@ -406,7 +408,12 @@ func (s spawns) WorldSpawn(l *tick.Level) geom.BlockPos {
 
 // SetWorldSpawn knows one spawn for all dimensions of the level, in the first of them.
 func (s spawns) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
-	switch place := s.land(l); {
+	place := s.land(l)
+	was, wasLook := s.spawnIn(place)
+	if s.api != nil && (place.own != nil || place == s.main()) && (was != at || wasLook != look) {
+		defer s.api.SpawnMoved(l, was, wasLook)
+	}
+	switch {
 	case place.own != nil:
 		place.own.Spawn, place.own.SpawnRot, place.own.Begun = at, look, true
 		s.publisher.Everywhere(l, s.spawnMessage(place))
@@ -481,6 +488,9 @@ func (keeper) Changed(p cmds.Player)    { personIn(p).session.Promoted() }
 // switched writes down what outlasts the server.
 func (g *Game) switched(before, now *session.Settings) {
 	if now.Whitelist != before.Whitelist {
+		if g.api != nil {
+			g.api.Guarded(now.Whitelist)
+		}
 		g.keep("white-list", now.Whitelist)
 	}
 	if now.IdleTimeout != before.IdleTimeout {

@@ -63,6 +63,7 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
     /** Some plugins show errors to players, and that may fail as well. */
     private void grumble() {
         grumbles = true;
+        getLogger().info("Grumbles from now on");
         getLogger().addHandler(new Handler() {
             @Override
             public void publish(LogRecord line) {
@@ -147,6 +148,9 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
                 case "beasts" -> beasts();
                 case "rummage" -> rummage(Bukkit.getPlayerExact(arguments[1]));
                 case "grumble" -> grumble();
+                case "pretend" -> pretend(Bukkit.getPlayerExact(arguments[1]));
+                case "detour" -> detour(Bukkit.getPlayerExact(arguments[1]));
+                case "echo" -> getLogger().info("Heard the command of " + sender.getName());
                 case "crowd" -> crowd(Integer.parseInt(arguments[1]));
                 default -> getLogger().warning("Knows no " + arguments[0]);
             }
@@ -154,6 +158,52 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
             throw new IllegalStateException(e);
         }
         return true;
+    }
+
+    /** Hands over a packet as if the client had sent it, without the context that only handlers have. */
+    private void pretend(Player player) throws ReflectiveOperationException {
+        Object connection = field(field(handle(player), "connection"), "connection");
+        Class<?> packet = Class.forName("net.minecraft.network.protocol.Packet");
+        Object command = Class.forName("net.minecraft.network.protocol.game.ServerboundChatCommandPacket")
+                .getConstructor(String.class).newInstance("snoop echo");
+        Method read = connection.getClass().getDeclaredMethod("channelRead0", ChannelHandlerContext.class, packet);
+        read.setAccessible(true);
+        channel(player).eventLoop().execute(() -> {
+            try {
+                read.invoke(connection, null, command);
+            } catch (ReflectiveOperationException e) {
+                getLogger().warning("The packet did not arrive: " + e.getCause());
+            }
+        });
+    }
+
+    /** Takes one packet to the server thread, where many plugins look at packets, and sends another one right behind it. */
+    private void detour(Player player) throws ReflectiveOperationException {
+        Object connection = field(field(handle(player), "connection"), "connection");
+        Method send = connection.getClass().getMethod("send", Class.forName("net.minecraft.network.protocol.Packet"));
+        channel(player).pipeline().addBefore("packet_handler", "detour", new ChannelDuplexHandler() {
+            private boolean over;
+
+            @Override
+            public void write(ChannelHandlerContext context, Object packet, ChannelPromise promise) throws Exception {
+                if (over || !packet.toString().contains("The first of two")) {
+                    super.write(context, packet, promise);
+                    return;
+                }
+                over = true;
+                Bukkit.getScheduler().runTask(SnoopPlugin.this, () -> {
+                    try {
+                        send.invoke(connection, packet);
+                    } catch (ReflectiveOperationException e) {
+                        getLogger().warning("The packet did not leave: " + e.getCause());
+                    }
+                });
+            }
+        });
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            player.sendMessage("The first of two");
+            player.sendMessage("The second of two");
+        }, 2);
     }
 
     /** A task for later must not keep the others waiting. */

@@ -59,7 +59,7 @@ func (b beings) Hurting(e *entity.Entity, h *entities.Hit) bool {
 	x := b.hits.take()
 	defer b.hits.give(x)
 	x.ID, x.Cause, x.Type, x.Block, x.Damage = idOf(e), b.causeOf(&h.Source), int32(h.Type), noBlock, float64(h.Amount)
-	x.Refused = h.Refused
+	x.Refused, x.Crit = h.Refused, h.Critical
 	x.By, x.Direct = idOf(h.By), idOf(h.Direct)
 	if h.Direct == nil {
 		x.Direct = x.By
@@ -75,29 +75,36 @@ func (b beings) Hurting(e *entity.Entity, h *entities.Hit) bool {
 }
 
 func (b beings) Dying(e *entity.Entity, d *entities.Death) bool {
-	p, ok := e.Logic.(*entities.Player)
-	if !ok {
-		if !b.bus.Wants(event.KindEntityDeath) {
-			return true
-		}
-		x := event.EntityDeath{ID: idOf(e), Type: int32(d.Source.Type), By: idOf(d.Source.By), Drops: d.Drops, XP: d.Experience}
-		b.bus.Fire(&x)
-		d.Drops, d.Experience = x.Drops, x.XP
-		return !x.Cancelled
+	kind := event.KindEntityDeath
+	if _, ok := e.Logic.(*entities.Player); ok {
+		kind = event.KindPlayerDeath
 	}
-	if !b.bus.Wants(event.KindPlayerDeath) {
+	if !b.bus.Wants(kind) {
 		return true
 	}
-	x := event.PlayerDeath{P: idOf(e), Type: int32(d.Source.Type), By: idOf(d.Source.By), Message: d.Message, Drops: d.Drops, XP: d.Experience,
-		KeepInv: d.KeepItems, KeepLevel: d.KeepLevels}
-	b.bus.Fire(&x)
-	d.Message, d.Drops, d.Experience, d.KeepItems, d.KeepLevels = x.Message, x.Drops, x.XP, x.KeepInv, x.KeepLevel
-	if !x.Cancelled && !x.KeepLevel && x.NewXP > 0 {
-		p.XP.Total = 0
-		b.game.Entities.SetExperience(p, 0, 0)
-		b.game.Entities.AddExperience(p, x.NewXP)
-		d.KeepLevels = true
+	by, direct := idOf(d.Source.By), idOf(d.Source.Direct)
+	var where *Loc
+	if d.Source.At != nil {
+		where = &Loc{W: b.locOf(e).W, X: d.Source.At.X, Y: d.Source.At.Y, Z: d.Source.At.Z}
 	}
+	cry := DeathCry{Plays: d.Cry.Plays, Name: string(d.Cry.Name), Source: d.Cry.Source, Volume: d.Cry.Volume, Pitch: d.Cry.Pitch}
+	hears := func(c DeathCry) {
+		d.Cry = entities.Cry{Plays: c.Plays, Name: key.Key(c.Name), Source: c.Source, Volume: c.Volume, Pitch: c.Pitch}
+	}
+	if kind == event.KindEntityDeath {
+		x := event.EntityDeath{ID: idOf(e), Type: int32(d.Source.Type), By: by, Direct: direct, At: where, Drops: d.Drops, XP: d.Experience, Health: d.Health, Cry: cry}
+		b.bus.Fire(&x)
+		d.Drops, d.Experience, d.Health = x.Drops, x.XP, x.Health
+		hears(x.Cry)
+		return !x.Cancelled
+	}
+	x := event.PlayerDeath{P: idOf(e), Type: int32(d.Source.Type), By: by, Direct: direct, At: where, Message: d.Message, Shown: d.Shown, Drops: d.Drops,
+		XP: d.Experience, KeepInv: d.KeepItems, KeepLevel: d.KeepLevels, Health: d.Health, Cry: cry}
+	b.bus.Fire(&x)
+	d.Message, d.Screen, d.Shown, d.Drops, d.Kept, d.Experience = x.Message, x.Screen, x.Shown, x.Drops, x.Kept, x.XP
+	d.KeepItems, d.KeepLevels, d.Next = x.KeepInv, x.KeepLevel, entities.Legacy{Level: x.NewLevel, Total: x.NewTotal, Points: x.NewXP}
+	d.Health = x.Health
+	hears(x.Cry)
 	return !x.Cancelled
 }
 
@@ -323,9 +330,18 @@ func (b beings) Bending(by, arrow *entity.Entity, s *entities.BowShot) bool {
 	return b.introducing(arrow, func() bool {
 		x := event.EntityShootBow{ID: idOf(by), Bow: s.Bow, Arrow: s.Arrow, Projectile: idOf(arrow), Hand: handOf(s.Off), Force: s.Force, Consume: s.Uses}
 		b.bus.Fire(&x)
-		s.Uses = x.Consume
-		return !x.Cancelled
-	})
+		s.Uses, s.Replaced = x.Consume, !x.Cancelled && x.Projectile != idOf(arrow)
+		return !x.Cancelled && !s.Replaced
+	}) || s.Replaced
+}
+
+// landing tells what a projectile has hit, in the form of events.
+func landing(e *entity.Entity) (hit int32, at geom.BlockPos, face uint8) {
+	h, ok := entities.LandingOf(e)
+	if !ok || h.Entity != nil {
+		return idOf(h.Entity), noBlock, noFace
+	}
+	return nobody, h.Block, uint8(h.Face)
 }
 
 func (b beings) Splashing(e *entity.Entity, wet []entities.Splash) bool {
@@ -333,6 +349,7 @@ func (b beings) Splashing(e *entity.Entity, wet []entities.Splash) bool {
 		return true
 	}
 	x := event.PotionSplash{ID: idOf(e)}
+	x.Struck, x.Block, x.Face = landing(e)
 	for _, w := range wet {
 		x.Hit, x.Intensity = append(x.Hit, idOf(w.Entity)), append(x.Intensity, w.Share)
 	}

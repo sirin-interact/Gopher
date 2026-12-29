@@ -70,8 +70,16 @@ func uncolored(s *Entities, v any) any {
 func (x *Cushion) bind(s *Entities, l *tick.Level, id entity.ID) {
 	x.wait = 1 + int32(id)%s.rooms[l.Index].set.HangingCheck
 	x.fall = func(*tick.Tick) {
-		if e := l.Ents.ByID(id); alive(e) {
-			s.wreckCushion(e, nil)
+		e := l.Ents.ByID(id)
+		if !alive(e) {
+			return
+		}
+		why := ByNobody
+		if x.fire < cushionBurns {
+			why = ByLoss
+		}
+		if !s.breakCushion(e, why, nil, nil) {
+			x.fire = 0
 		}
 	}
 }
@@ -90,7 +98,7 @@ func (x *Cushion) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Int
 		return dst
 	}
 	if x.wait = w.room.set.HangingCheck; e.Body.Pos.Y < float64(w.room.Dim.MinY-voidDepth) {
-		return append(dst, removeLater(e.ID))
+		return append(dst, removeLater(e.ID, LostInVoid))
 	}
 	top, ok := w.s.groundIn(w.room, blockAt(geom.Vec3{X: e.Body.Pos.X, Y: e.Body.Pos.Y + touchMargin, Z: e.Body.Pos.Z}))
 	if !ok || math.Abs(top-e.Body.Pos.Y) > cushionSlack {
@@ -191,12 +199,14 @@ func (s *Entities) hurtCushion(e *entity.Entity, src Source, amount float32) boo
 	if !s.env.Listener.Hurting(e, &h) || !alive(e) {
 		return false
 	}
-	s.wreckCushion(e, p)
-	return true
+	return s.breakCushion(e, s.wrecker(src), src.By, p)
 }
 
-// wreckCushion breaks a cushion, which leaves itself.
-func (s *Entities) wreckCushion(e *entity.Entity, by *Player) {
+// breakCushion breaks a cushion, which leaves itself, unless somebody objects. p is the player who does it, or nil.
+func (s *Entities) breakCushion(e *entity.Entity, why Unhanging, by *entity.Entity, p *Player) bool {
+	if !s.env.Listener.Unhanging(e, by, why) || !alive(e) {
+		return false
+	}
 	l, at := s.Level(e), e.Body.Pos
 	color, _ := e.Meta[s.Types.Slot(cushionClass, "DATA_COLOR")].(uint8)
 	st := s.one(key.Key("minecraft:" + s.dye(color) + "_cushion"))
@@ -205,7 +215,8 @@ func (s *Entities) wreckCushion(e *entity.Entity, by *Player) {
 	}
 	s.play(e, "minecraft:entity.cushion.break", 1, 1, true)
 	s.exit(e, entity.Killed)
-	if s.rule(l, "minecraft:entity_drops") && (by == nil || !by.Abilities.Instabuild) {
+	if s.rule(l, "minecraft:entity_drops") && (p == nil || !p.Abilities.Instabuild) {
 		s.DropItem(l, at, s.hopping(), st, pickedAfter)
 	}
+	return true
 }

@@ -114,6 +114,38 @@ final class Rummage {
         invoke(level, "destroyBlock", invoke(above, "getPosition"), false, null, 1);
         expect("The block above", Material.AIR, above.getType());
         invoke(level, "levelEvent", null, 2001, position, 1);
+        chunks(level, above, position, state);
+    }
+
+    /** Many plugins read and change whole areas this way, because it is faster on other servers. */
+    private void chunks(Object level, Block above, Object position, Object state) throws ReflectiveOperationException {
+        int x = above.getX() >> 4;
+        int z = above.getZ() >> 4;
+        Object chunk = invoke(level, "getChunk", x, z);
+        expect("The chunk", chunk, invoke(invoke(level, "getChunkSource"), "getChunkNow", x, z));
+        expect("A chunk far away", true, invoke(invoke(level, "getChunkSource"), "getChunkNow", x + 5000, z) == null);
+        expect("The block in the chunk", state, invoke(chunk, "getBlockState", position));
+        expectText("The content in the chunk", "Chest", invoke(chunk, "getBlockEntity", position));
+        expect("The number of contents", above.getChunk().getTileEntities().length, ((Map<?, ?>) invoke(chunk, "getBlockEntities")).size());
+        Object place = invoke(above, "getPosition");
+        Object air = invoke(chunk, "getBlockState", place);
+        expect("What was there", air, invoke(chunk, "setBlockState", place, state, 0));
+        expect("The block above", Material.CHEST, above.getType());
+        int index = (int) invoke(chunk, "getSectionIndex", above.getY());
+        Object section = ((Object[]) invoke(chunk, "getSections"))[index];
+        int[] in = {above.getX() & 15, above.getY() & 15, above.getZ() & 15};
+        expect("The block in the section", state, invoke(section, "getBlockState", in[0], in[1], in[2]));
+        expect("The empty section", false, invoke(section, "hasOnlyAir"));
+        invoke(section, "setBlockState", in[0], in[1], in[2], air);
+        expect("The block above", Material.AIR, above.getType());
+        above.setType(Material.STONE);
+        section = invoke(chunk, "getSection", index);
+        expectText("The stone in the section", "stone", invoke(section, "getBlockState", in[0], in[1], in[2]));
+        Object heights = Enum.valueOf(Class.forName("net.minecraft.world.level.levelgen.Heightmap$Types").asSubclass(Enum.class), "WORLD_SURFACE");
+        expect("The height of the chunk", above.getY(), invoke(chunk, "getHeight", heights, in[0], in[2]));
+        expect("The height of the level", above.getY() + 1, invoke(level, "getHeight", heights, above.getX(), above.getZ()));
+        invoke(invoke(level, "getChunkSource"), "blockChanged", place);
+        above.setType(Material.AIR);
     }
 
     private void constants() throws ReflectiveOperationException {

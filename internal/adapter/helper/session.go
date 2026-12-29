@@ -34,6 +34,7 @@ const (
 	findPlace
 	upgradeStructure
 	paint
+	upgradeThing
 )
 
 const (

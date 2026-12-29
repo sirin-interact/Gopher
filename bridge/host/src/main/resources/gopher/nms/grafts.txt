@@ -3,6 +3,8 @@
 #   TYPE NAME = true                 a field that begins with this value
 #   in TYPE                          the lines below add to an existing class, or replace members of the same name and type,
 #                                    behind "implements" come interfaces that it gets
+#   ... with official                a replaced method that goes on as official$NAME. Others vanish, because some plugins look
+#                                    for methods by their parameters and must not find the old one
 #   class TYPE, abstract TYPE, interface TYPE       the lines below make a new one, behind "extends" comes its superclass
 #   number OLD NEW                   the code of the class above uses the new number instead of the old one
 #   parent TYPE TYPE                 the first class gets the second one between itself and its superclass
@@ -22,6 +24,9 @@ use net.minecraft.server.level.ServerPlayer
 use net.minecraft.server.network.ServerCommonPacketListenerImpl
 use net.minecraft.world.entity.Entity
 use net.minecraft.world.item.ItemStack
+use net.minecraft.world.level.chunk.ChunkAccess
+use net.minecraft.world.level.chunk.LevelChunk
+use net.minecraft.world.level.chunk.LevelChunkSection
 use org.bukkit.craftbukkit.CraftServer
 use org.bukkit.craftbukkit.entity.CraftEntity
 use org.bukkit.craftbukkit.entity.CraftLivingEntity
@@ -35,7 +40,7 @@ void channelRead0(io.netty.channel.ChannelHandlerContext, Packet) = Connections.
 
 in ServerCommonPacketListenerImpl
 Connection getConnection() = Handles.connectionOf
-void disconnect(DisconnectionDetails) = Handles.disconnect
+void disconnect(DisconnectionDetails) = Handles.disconnect with official
 
 in net.minecraft.server.network.ServerLoginPacketListenerImpl
 boolean iKnowThisMayNotBeTheBestIdeaButPleaseDisableUsernameValidation
@@ -81,8 +86,8 @@ in net.minecraft.server.level.ServerEntity
 void <init>(net.minecraft.server.level.ServerLevel, Entity, net.minecraft.world.entity.UpdateInterval, boolean, net.minecraft.server.level.ServerEntity$Synchronizer, java.util.Set) = this(0, 1, 2, 3, 4)
 
 in net.minecraft.world.entity.LivingEntity
-ItemStack getItemBySlot(net.minecraft.world.entity.EquipmentSlot) = PlayerAccess.item
-void setItemSlot(net.minecraft.world.entity.EquipmentSlot, ItemStack) = PlayerAccess.setItem
+ItemStack getItemBySlot(net.minecraft.world.entity.EquipmentSlot) = PlayerAccess.item with official
+void setItemSlot(net.minecraft.world.entity.EquipmentSlot, ItemStack) = PlayerAccess.setItem with official
 void startUsingItem(net.minecraft.world.InteractionHand, boolean) = Handles.useItem
 void dismountVehicle(Entity) = Newcomers.gotOff
 CraftLivingEntity getBukkitEntity() = Handles.entityOf
@@ -109,6 +114,33 @@ void detectCommandRateSpam() = Handles.nothing
 in net.minecraft.server.level.ServerChunkCache
 boolean isChunkLoaded(int, int) = LevelAccess.isChunkLoaded
 boolean hasChunk(int, int) = LevelAccess.isChunkLoaded
+ChunkAccess getChunk(int, int, net.minecraft.world.level.chunk.status.ChunkStatus, boolean) = LevelChunks.chunk
+LevelChunk getChunkNow(int, int) = LevelChunks.loaded
+LevelChunk getChunkAtIfLoadedImmediately(int, int) = LevelChunks.loaded
+java.util.concurrent.CompletableFuture getChunkFuture(int, int, net.minecraft.world.level.chunk.status.ChunkStatus, boolean) = LevelChunks.later
+void blockChanged(net.minecraft.core.BlockPos) = LevelChunks.show
+
+in ChunkAccess
+java.lang.Object lentWorld
+LevelChunkSection[] getSections() = LevelChunks.sections
+LevelChunkSection getSection(int) = LevelChunks.section
+int getHeight(net.minecraft.world.level.levelgen.Heightmap$Types, int, int) = LevelChunks.height with official
+
+in LevelChunk
+net.minecraft.world.level.block.state.BlockState getBlockState(net.minecraft.core.BlockPos) = LevelChunks.blockState with official
+net.minecraft.world.level.material.FluidState getFluidState(net.minecraft.core.BlockPos) = LevelChunks.fluidState
+net.minecraft.world.level.material.FluidState getFluidState(int, int, int) = LevelChunks.fluidState with official
+net.minecraft.world.level.block.state.BlockState setBlockState(net.minecraft.core.BlockPos, net.minecraft.world.level.block.state.BlockState, int) = LevelChunks.setBlockState with official
+net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(net.minecraft.core.BlockPos) = LevelChunks.blockEntity with official
+net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(net.minecraft.core.BlockPos, net.minecraft.world.level.chunk.LevelChunk$EntityCreationType) = LevelChunks.blockEntity with official
+java.util.Map getBlockEntities() = LevelChunks.blockEntities with official
+
+in LevelChunkSection
+java.lang.Object lentPlace
+net.minecraft.world.level.block.state.BlockState setBlockState(int, int, int, net.minecraft.world.level.block.state.BlockState, boolean) = LevelChunks.put with official
+
+in org.bukkit.craftbukkit.CraftChunk
+ChunkAccess getHandle(net.minecraft.world.level.chunk.status.ChunkStatus) = LevelChunks.of
 
 in net.minecraft.server.level.ServerPlayerGameMode
 boolean destroyBlock(net.minecraft.core.BlockPos) = PlayerAccess.destroyBlock
@@ -154,24 +186,24 @@ void save(net.minecraft.world.entity.player.Player) = StandIns.save
 
 in net.minecraft.world.entity.player.Inventory
 int getSelectedSlot() = PackAccess.selected
-void setSelectedSlot(int) = PackAccess.select
+void setSelectedSlot(int) = PackAccess.select with official
 java.util.List getArmorContents() = PackAccess.armor
 
 in net.minecraft.world.entity.player.PlayerEquipment
-ItemStack get(net.minecraft.world.entity.EquipmentSlot) = PackAccess.worn
-ItemStack set(net.minecraft.world.entity.EquipmentSlot, ItemStack) = PackAccess.wear
+ItemStack get(net.minecraft.world.entity.EquipmentSlot) = PackAccess.worn with official
+ItemStack set(net.minecraft.world.entity.EquipmentSlot, ItemStack) = PackAccess.wear with official
 
 in net.minecraft.world.entity.player.Inventory
-ItemStack getItem(int) = PlayerAccess.itemIn
-void setItem(int, ItemStack) = PlayerAccess.setItemIn
-boolean add(int, ItemStack) = PlayerAccess.give
+ItemStack getItem(int) = PlayerAccess.itemIn with official
+void setItem(int, ItemStack) = PlayerAccess.setItemIn with official
+boolean add(int, ItemStack) = PlayerAccess.give with official
 
 in net.minecraft.world.level.block.entity.BlockEntity
 java.lang.Object lentBlock
-void loadWithComponents(net.minecraft.world.level.storage.ValueInput) = TileAccess.load
-void saveWithFullMetadata(net.minecraft.world.level.storage.ValueOutput) = TileAccess.saveAll
-void saveWithoutMetadata(net.minecraft.world.level.storage.ValueOutput) = TileAccess.save
-net.minecraft.nbt.CompoundTag saveWithoutMetadata(net.minecraft.core.HolderGetter$Provider) = TileAccess.saveAsTag
+void loadWithComponents(net.minecraft.world.level.storage.ValueInput) = TileAccess.load with official
+void saveWithFullMetadata(net.minecraft.world.level.storage.ValueOutput) = TileAccess.saveAll with official
+void saveWithoutMetadata(net.minecraft.world.level.storage.ValueOutput) = TileAccess.save with official
+net.minecraft.nbt.CompoundTag saveWithoutMetadata(net.minecraft.core.HolderGetter$Provider) = TileAccess.saveAsTag with official
 
 in net.minecraft.world.level.block.Block
 int getExpDrop(net.minecraft.world.level.block.state.BlockState, net.minecraft.server.level.ServerLevel, net.minecraft.core.BlockPos, ItemStack, boolean) = LevelAccess.experience
@@ -218,6 +250,8 @@ org.bukkit.craftbukkit.CraftWorld getWorld() = Handles.worldOf
 
 in net.minecraft.server.level.ServerLevel
 java.util.List players() = Handles.playersIn
+LevelChunk getChunkIfLoaded(int, int) = LevelChunks.loadedIn
+LevelChunk getChunkIfLoadedImmediately(int, int) = LevelChunks.loadedIn
 void levelEvent(Entity, int, net.minecraft.core.BlockPos, int) = LevelAccess.levelEvent
 void gameEvent(net.minecraft.core.Holder, net.minecraft.world.phys.Vec3, net.minecraft.world.level.gameevent.GameEvent$Context) = Newcomers.nothing
 boolean addFreshEntity(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.add
@@ -267,7 +301,7 @@ Component listName
 boolean early
 int nextContainerCounter() = Menus.nextNumber
 void nextContainerCounter() = Menus.count
-void initMenu(net.minecraft.world.inventory.AbstractContainerMenu) = Menus.begin
+void initMenu(net.minecraft.world.inventory.AbstractContainerMenu) = Menus.begin with official
 void closeContainer() = Menus.close
 void closeContainer(org.bukkit.event.inventory.InventoryCloseEvent$Reason) = Menus.close
 void doCloseContainer() = Menus.close
@@ -385,7 +419,7 @@ static Component fromJSONOrNull(java.lang.String) = ChatTexts.fromJsonOrNull
 static java.lang.String toJSON(Component) = ChatTexts.toJson
 
 in net.minecraft.world.level.storage.SavedDataStorage
-net.minecraft.world.level.saveddata.SavedData computeIfAbsent(net.minecraft.world.level.saveddata.SavedDataType) = MapAccess.saved
+net.minecraft.world.level.saveddata.SavedData computeIfAbsent(net.minecraft.world.level.saveddata.SavedDataType) = MapAccess.saved with official
 
 class org.bukkit.craftbukkit.map.RenderData
 byte[] buffer

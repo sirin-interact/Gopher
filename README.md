@@ -172,19 +172,18 @@ Every change is tested on Linux and Windows, there also with the race detector, 
 
 ## Plugins
 
-We put 67 popular plugins on Gopher and had bots use them: buy from a shop, roll back griefing, log in, claim land. 54 work, 5 work in part, 8 don't.
+We put 67 popular plugins on Gopher and had bots use them: buy from a shop, roll back griefing, log in, claim land. 56 work, 4 work in part, 7 don't.
 
 | | Working |
 |---|---|
 | Permissions, economy, chat | LuckPerms, VaultUnlocked, EssentialsX, PlaceholderAPI, PlayerPoints, CarbonChat, LPC, InteractiveChat |
-| Protection, moderation | WorldGuard, GriefPrevention, Towny, CoreProtect, LibertyBans, AuthMe, Grimac |
+| Protection, moderation | WorldGuard, GriefPrevention, Towny, CoreProtect, LibertyBans, AuthMe, Grimac, Orebfuscator |
 | Building, worlds | WorldEdit, FastAsyncWorldEdit, Multiverse-Core, Chunky, HuskHomes |
 | Gameplay | Skript, AuraSkills, LevelledMobs, SmartSpawner, LifeStealZ, QuickShop-Hikari, ChestShop, CrazyCrates, DeluxeMenus, zMenu, GSit, InvSee++, Parkour |
 | Packets, display | ProtocolLib, PacketEvents, ViaVersion, TAB, FancyNpcs, FancyHolograms, NBT-API, SimpleScore |
-| Other | Geyser, Floodgate, BedrockParity, DiscordSRV, Simple Voice Chat, SkinsRestorer, AzuVotifier, Plan, MiniMOTD |
+| Other | Geyser, Floodgate, BedrockParity, DiscordSRV, Simple Voice Chat, SkinsRestorer, AzuVotifier, Plan, MiniMOTD, BlueMap |
 
-- In part: BentoBox, BlueMap, CrateReloaded, ScreamingBedWars, VeinMiner
-- Not yet: Orebfuscator
+- In part: BentoBox, CrateReloaded, ScreamingBedWars, VeinMiner
 - No release for 26.4.1: DecentHolograms (works on 1.21.11), BedWars1058, EzChestShop, Themis, ZNPCsPlus, Novaconomy, ServerUtils
 
 The bots check what a plugin is mainly used for, not every setting. ViaVersion and PacketEvents only ran along, and Geyser and DiscordSRV were tried without a Bedrock client and without Discord. If yours misbehaves, open an issue with its name and version.

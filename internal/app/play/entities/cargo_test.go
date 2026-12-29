@@ -91,7 +91,7 @@ func (s *testStores) Hold(slots int) Hold {
 	return &testHold{items: s.b.env.Items, slots: make([]item.Stack, slots)}
 }
 
-func (s *testStores) Fill(_ *tick.Level, _ geom.BlockPos, _ key.Key, seed int64, _ *entity.Entity, into Hold) {
+func (s *testStores) Fill(_ *tick.Level, _ *entity.Entity, _ key.Key, seed int64, _ *entity.Entity, into Hold) {
 	s.loot++
 	into.Set(int(seed), s.b.stack("emerald", 3))
 }

@@ -94,6 +94,7 @@ type Player struct {
 	glided      int32     // ticks of its flight
 	flew        geom.Vec3 // in the last move of a flight, without up and down
 	keepsLevels bool      // when it respawns
+	legacy      Legacy
 	dying       bool
 	afterwards  []func()
 	line        line  // of its fishing rod
@@ -254,7 +255,7 @@ func (p *Player) pluck(s *Entities) {
 		p.plucked = pluckPause * max(arrowsAtOnce-n, 0)
 	}
 	if p.plucked--; p.plucked <= 0 {
-		p.SetInt(s.known.arrows, n-1)
+		s.lodge(p.Entity, n-1, false)
 	}
 }
 

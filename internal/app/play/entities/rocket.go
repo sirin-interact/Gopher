@@ -71,7 +71,7 @@ func (x *Projectile) soar(w *worker, e *entity.Entity, dst []tick.Intent) []tick
 	before := len(x.deeds)
 	if o := w.room.ents.ByID(r.pulls); r.pulls != 0 {
 		if o == nil {
-			return append(dst, removeLater(e.ID))
+			return append(dst, removeLater(e.ID, Despawned))
 		}
 		b.Pos, b.Vel = o.Body.Pos, geom.Vec3{}
 		if p, ok := o.Logic.(*Player); ok {
@@ -137,7 +137,7 @@ func (s *Entities) stars(st item.Stack) int {
 func (s *Entities) bang(e *entity.Entity, x *Projectile) {
 	if !s.env.Listener.Blasting(e) || !alive(e) {
 		if alive(e) {
-			s.exit(e, entity.Discarded)
+			s.exitAs(e, entity.Discarded, Exploded)
 		}
 		return
 	}
@@ -146,7 +146,7 @@ func (s *Entities) bang(e *entity.Entity, x *Projectile) {
 		s.singe(e, x, float32(bangDamage+starDamage*n))
 	}
 	if alive(e) {
-		s.exit(e, entity.Discarded)
+		s.exitAs(e, entity.Discarded, Exploded)
 	}
 }
 
