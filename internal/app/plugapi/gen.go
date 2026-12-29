@@ -287,6 +287,12 @@ type PackInfo struct {
 	Source  uint8
 }
 
+type Usage struct {
+	Busy   int64
+	Memory int64
+	Most   int64
+}
+
 type Err uint8
 
 const (
@@ -1186,6 +1192,26 @@ func (v PaceChange) String() string {
 	return "unknown"
 }
 
+type Ask uint8
+
+const (
+	AskTimes Ask = iota
+	AskOpen
+	AskClose
+	AskPlugins
+	AskListeners
+	AskHeap
+)
+
+var namesAsk = [...]string{"times", "open", "close", "plugins", "listeners", "heap"}
+
+func (v Ask) String() string {
+	if int(v) < len(namesAsk) {
+		return namesAsk[v]
+	}
+	return "unknown"
+}
+
 // Core answers the calls of plugins. Ops of class free also run on goroutines other than the tick goroutine.
 type Core interface {
 	ServerOnline() ([]PlayerInfo, error)                                                                                        // op 100, sync
@@ -1437,6 +1463,8 @@ type Core interface {
 	PlayerHurt(p int32, yaw float32) error                                                                                      // op 816, free, oneway
 	PlayerLook(p int32, from uint8, at geom.Vec3, id int32, to uint8) error                                                     // op 817, free, oneway
 	PlayerReconfigure(p int32) error                                                                                            // op 811, main
+	ServerUsage() (Usage, error)                                                                                                // op 900, free
+	ServerRuleDefault(name string) (string, error)                                                                              // op 901, sync
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1843,3 +1871,5 @@ func (Unsupported) PlayerWords(int32, uint8, []string) error               { ret
 func (Unsupported) PlayerHurt(int32, float32) error                        { return ErrUnsupported }
 func (Unsupported) PlayerLook(int32, uint8, geom.Vec3, int32, uint8) error { return ErrUnsupported }
 func (Unsupported) PlayerReconfigure(int32) error                          { return ErrUnsupported }
+func (Unsupported) ServerUsage() (ret Usage, err error)                    { return ret, ErrUnsupported }
+func (Unsupported) ServerRuleDefault(string) (ret string, err error)       { return ret, ErrUnsupported }

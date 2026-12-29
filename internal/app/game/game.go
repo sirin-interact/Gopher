@@ -92,6 +92,10 @@ type Options struct {
 	Workers    int // of Background
 	Slots      world.Slots
 	Memory     func() (used, limit int64) // behind Slots
+	Usage      func() plugapi.Usage       // of the whole server but the plugin host, on any goroutine; may be nil
+	Machine    func() cmds.Machine        // may be nil like Profiler
+	Profiler   cmds.Profiler
+	Blame      func() string // names who is at work on the tick goroutine; may be nil
 	Log        tick.Logger
 	Version    string        // of Gopher
 	Newer      func() string // tells about a newer release; may be nil
@@ -255,6 +259,7 @@ func New(o Options) (*Game, error) {
 		AutoSave: func(d *world.Dimension) int { return g.landOf(d).settings.AutoSave },
 		Linger:   func(d *world.Dimension) int { return g.landOf(d).settings.Linger },
 		Settle:   func(l *tick.Level, places []geom.BlockPos) { g.blocks.Finish(l, places) },
+		Blame:    o.Blame,
 	}); err != nil {
 		return nil, err
 	}
