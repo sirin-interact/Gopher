@@ -25,17 +25,24 @@ type Flora struct {
 	open   block.Set          // what trees grow through
 	soil   block.Set
 	dirt   registry.State
+	warped block.Set // where twisting vines begin
+
+	seeds   map[key.Key]seed // nil entries cannot grow
+	flowers map[registry.ID][][]registry.State
+	sprouts map[string]bool
 }
 
 type plant struct {
-	kind          string
-	trunk, crown  placer
-	log, leaf     []registry.State // one of them is chosen for each tree and each leaf
-	foot          registry.State   // below the trunk, air for what is there
-	needs         registry.ID      // block it stands on, or None
-	reach         int32            // of the cap of a mushroom
-	decor         registry.State
-	vines, square bool
+	kind         string
+	trunk, crown placer
+	log, leaf    []registry.State // one of them is chosen for each tree and each leaf
+	foot         registry.State   // below the trunk, air for what is there
+	needs        registry.ID      // block it stands on, or None
+	reach        int32            // of the cap of a mushroom
+	decor        registry.State
+	square       bool
+	trim         []trimming
+	stilts       *stilts // nil when the trunk stands on the ground
 }
 
 type placer struct {
@@ -51,7 +58,8 @@ type placer struct {
 }
 
 func New(table *block.Table) *Flora {
-	f := &Flora{table: table, plants: map[key.Key]*plant{}}
+	f := &Flora{table: table, plants: map[key.Key]*plant{}, seeds: map[key.Key]seed{}, flowers: map[registry.ID][][]registry.State{}}
+	f.warped = f.setOf([]any{"netherrack", "warped_nylium", "warped_wart_block"})
 	f.dirt, _ = table.Find("minecraft:dirt")
 	var ok bool
 	if f.open, ok = table.Tag("minecraft:replaceable_by_trees"); !ok {
@@ -72,10 +80,12 @@ func New(table *block.Table) *Flora {
 // Grow plans a feature with its foot at a place.
 func (f *Flora) Grow(l *tick.Level, feature key.Key, at geom.BlockPos, r *rand.Rand) ([]blocks.Change, bool) {
 	p := f.plant(feature)
-	if p == nil {
-		return nil, false
-	}
 	g := &growth{Flora: f, plant: p, level: l, at: at, rand: r, planned: map[geom.BlockPos]registry.State{}}
+	if p == nil {
+		s := f.seed(feature)
+		ok := s != nil && s(g, at)
+		return g.changes, ok
+	}
 	ok := false
 	switch p.kind {
 	case "tree":
@@ -89,7 +99,16 @@ func (f *Flora) Grow(l *tick.Level, feature key.Key, at geom.BlockPos, r *rand.R
 }
 
 // Knows reports whether a feature is there and can grow.
-func (f *Flora) Knows(feature key.Key) bool { return f.plant(feature) != nil }
+func (f *Flora) Knows(feature key.Key) bool { return f.plant(feature) != nil || f.seed(feature) != nil }
+
+func (f *Flora) seed(feature key.Key) seed {
+	s, known := f.seeds[feature]
+	if !known {
+		s = f.feature(string(feature), 0)
+		f.seeds[feature] = s
+	}
+	return s
+}
 
 func (f *Flora) plant(feature key.Key) *plant {
 	f.mu.Lock()
@@ -138,9 +157,6 @@ func (f *Flora) read(feature key.Key) *plant {
 		Decor         json.RawMessage `json:"decor_state"`
 		Ground        json.RawMessage `json:"valid_base_block"`
 		Reach         int32           `json:"foliage_radius"`
-		Decorators    []struct {
-			Type string `json:"type"`
-		} `json:"decorators"`
 	}
 	if json.Unmarshal(doc, &c) != nil {
 		return nil
@@ -157,8 +173,9 @@ func (f *Flora) read(feature key.Key) *plant {
 	if ground := f.states(c.Ground); len(ground) > 0 {
 		p.needs = f.table.Block(ground[0])
 	}
-	for _, d := range c.Decorators {
-		p.vines = p.vines || plain(d.Type) == "leave_vine"
+	var whole node
+	if json.Unmarshal(doc, &whole) == nil {
+		p.trim, p.stilts = f.trimmings(whole), f.stiltsOf(whole["root_placer"])
 	}
 	if len(p.log) == 0 || len(p.leaf) == 0 {
 		return nil
@@ -216,7 +233,7 @@ func (f *Flora) collect(v any, weight int, list *[]registry.State) {
 			}
 			return
 		}
-		for _, inner := range []string{"state", "data", "entries"} {
+		for _, inner := range []string{"state", "data", "entries", "source", "states", "low_states", "high_states", "default_state"} {
 			if x, ok := v[inner]; ok {
 				f.collect(x, weight, list)
 			}

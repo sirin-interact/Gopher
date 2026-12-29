@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -195,6 +196,10 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	if x.runs && x.strong {
 		s.play(p.Entity, "minecraft:entity.player.attack.knockback", 1, 1, true)
 	}
+	victim, before := LivingOf(e), float32(0)
+	if victim != nil {
+		before = victim.Health
+	}
 	hurt := s.Hurt(e, x.src, x.damage)
 	if s.exhaust(p, e, x.force); !alive(p.Entity) {
 		return hurt
@@ -202,6 +207,12 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	if !hurt {
 		s.play(p.Entity, "minecraft:entity.player.attack.nodamage", 1, 1, true)
 		return true
+	}
+	if victim != nil {
+		s.env.Count.Add(p.Entity, feat.Custom, "minecraft:damage_dealt", tenths(before-victim.Health))
+		if s.part(x.weapon, weaponPart) != nil {
+			s.tally(p, x.weapon)
+		}
 	}
 	if alive(e) {
 		if m, ok := e.Logic.(*Mob); ok && !m.Dead() && s.Types.Info(e.Type).Is("Villager") {
@@ -246,6 +257,14 @@ func (s *Entities) exhaust(p *Player, e *entity.Entity, force float32) {
 	if s.env.Listener.Resetting(p, e, force) {
 		p.swung = 0
 	}
+}
+
+// tenths is damage as statistics count it.
+func tenths(damage float32) int64 {
+	if !(damage > 0 && damage < math.MaxFloat32/10) {
+		return 0
+	}
+	return int64(math.Round(float64(damage) * 10))
 }
 
 // struckAll ends a strike and tells players how far it pushed them, once for all that pushed.

@@ -4,8 +4,10 @@ import (
 	"fmt"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -55,6 +57,18 @@ func (a *API) OperatorRun(who Operator, line string) int32 {
 		return m.worked
 	}
 	return 1
+}
+
+// SignRun lets a player run the command of a sign. It returns what the core has to run with the rights of the sign, or nothing.
+func (a *API) SignRun(p *entities.Player, at geom.BlockPos, front bool, line string) string {
+	left, err := a.opt.Host().SignCommand(idOf(p.Entity), at, front, line)
+	switch {
+	case err != nil: // the commands of the game go on without plugins
+		return line
+	case left == nil:
+		return ""
+	}
+	return *left
 }
 
 // SenderBlock tells which block sends a command.

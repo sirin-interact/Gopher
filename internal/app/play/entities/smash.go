@@ -106,6 +106,7 @@ func (s *Entities) whirl(p *Player, slot int, st item.Stack, force float64) {
 	if p.Body.OnGround {
 		v.Y += spinLift
 	}
+	s.tally(p, st)
 	s.SetVelocity(p.Entity, v)
 	p.spin = twirl{spinLasts, st}
 	p.SetFlag(s.known.living, spinsFlag, true)

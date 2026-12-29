@@ -158,6 +158,9 @@ call 5 disable();
 call 6 command(sender entity, line str) -> bool;
 call 7 complete(sender entity, line str) -> list<str>;
 call 8 tree(p player) -> list<Node>;
+// Lets a player run a line of a sign. The answer is nothing when that is done, or the line of a command of the core, which the core runs with
+// the rights of a sign.
+call 870 signCommand(p player, block pos, front bool, line str) -> opt<str>;
 call 9 worldAdded(info WorldInfo);
 call 10 worldRemoved(w world);
 note 11 playerAdded(info PlayerInfo);
