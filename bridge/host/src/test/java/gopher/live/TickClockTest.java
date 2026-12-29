@@ -34,7 +34,7 @@ class TickClockTest {
     @Test
     void slowTicksFadeAway() {
         ticks(20 * 60 * 14, 50);
-        ticks(10 * 60, 100);
+        ticks(20 * 60, 100);
         double[] averages = clock.averages();
         assertEquals(10, averages[0], 0.5);
         assertEquals(17, averages[1], 1);

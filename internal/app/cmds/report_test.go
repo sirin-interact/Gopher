@@ -149,7 +149,7 @@ func TestLookingInside(t *testing.T) {
 	h.says(t, c, "paper heap", "heap of the plugins", "Wrote the memory of the server to core.pprof")
 	h.says(t, c, "paper debug chunks", "Wrote the chunks to debug/chunks-now.txt=chunks")
 	h.says(t, c, "paper syncloadinfo", "The server has not waited for a chunk since it is ready")
-	h.waits = []chunks.Wait{{For: "Shop in PlayerMove", Count: 3, Total: 90 * time.Millisecond, Longest: 60 * time.Millisecond, Level: h.levels[1], At: geom.ChunkPos{X: 4, Z: -5}}}
+	h.waits = []chunks.Wait{{For: "Shop in PlayerMove", Count: 3, Total: 90 * time.Millisecond, Longest: 60 * time.Millisecond, World: h.levels[1].Dim.Key, At: geom.ChunkPos{X: 4, Z: -5}}}
 	h.says(t, c, "paper syncloadinfo", "The server stood still until a chunk was there, longest first:",
 		"  90 ms in 3 times, at most 60 ms: Shop in PlayerMove, last for chunk 4, -5 (world1)")
 	alice := h.join("Alice", 40, 5, -3, 4)

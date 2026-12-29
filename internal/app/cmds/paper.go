@@ -104,9 +104,17 @@ func (c *Commands) waits(src *Source, _ *command.Context) (int, error) {
 		return 0, nil
 	}
 	src.Send(styled(text.Plain("The server stood still until a chunk was there, longest first:"), "gold", false))
+	name := func(world key.Key) string {
+		for _, l := range c.env.Levels() {
+			if l.Dim.Key == world {
+				return c.worldName(l)
+			}
+		}
+		return string(world)
+	}
 	for _, w := range list[:min(len(list), mostWaits)] {
 		src.Send(text.Plain(fmt.Sprintf("  %.0f ms in %d times, at most %.0f ms: %s, last for chunk %d, %d (%s)", w.Total.Seconds()*1000, w.Count, w.Longest.Seconds()*1000,
-			w.For, w.At.X, w.At.Z, c.worldName(w.Level))))
+			w.For, w.At.X, w.At.Z, name(w.World))))
 	}
 	return len(list), nil
 }

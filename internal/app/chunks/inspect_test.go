@@ -37,7 +37,7 @@ func TestWhoWaitsForChunksIsRemembered(t *testing.T) {
 		if w.For == "time" {
 			count, last = 1, at(20, 0)
 		}
-		if w.Count != count || w.At != last || w.Level != over || w.Longest < 5*time.Millisecond || w.Total < w.Longest*time.Duration(min(count, 1)) {
+		if w.Count != count || w.At != last || w.World != over.Dim.Key || w.Longest < 5*time.Millisecond || w.Total < w.Longest*time.Duration(min(count, 1)) {
 			t.Errorf("%+v", w)
 		}
 	}

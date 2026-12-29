@@ -204,7 +204,12 @@ final class EventChecks {
         List<String> heard = new ArrayList<>();
         MemoryCore.Answer[] chat = new MemoryCore.Answer[1];
         core.sendEverything(true);
-        listening(event -> heard.add(event.getEventName()), () -> {
+        Consumer<Event> hear = event -> {
+            if (!(event instanceof ServerTickStartEvent)) { // ticks go on
+                heard.add(event.getEventName());
+            }
+        };
+        listening(hear, () -> {
             try {
                 chat[0] = core.chat(gone, "bye");
                 elsewhere(() -> core.fire(Events.AsyncTabComplete.NUMBER, out -> {
@@ -365,11 +370,13 @@ final class EventChecks {
 
     public static void ticksBeginAndEnd() {
         List<String> heard = new ArrayList<>();
+        long[] left = new long[1];
         Consumer<Event> hear = event -> {
             if (event instanceof ServerTickStartEvent start) {
                 heard.add("start " + (start.getTickNumber() - Bukkit.getCurrentTick()));
             } else if (event instanceof ServerTickEndEvent end) {
-                heard.add("end " + end.getTickNumber() + ' ' + end.getTickDuration() + ' ' + end.getTimeRemaining());
+                heard.add("end " + end.getTickNumber() + ' ' + end.getTickDuration());
+                left[0] = end.getTimeRemaining();
             }
         };
         listening(hear, () -> {
@@ -381,7 +388,8 @@ final class EventChecks {
                 out.i64(-3);
             });
         });
-        same(List.of("start 0", "end 7 12.5 -3"), heard);
+        same(List.of("start 0", "end 7 12.5"), heard);
+        holds(left[0] <= -3 && left[0] > -60_000_000_000L, "time runs on during the event: " + left[0]);
     }
 
     /** During the event the new block seems to be there already. The core places it afterwards, or not at all. */

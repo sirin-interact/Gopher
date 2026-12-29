@@ -10,6 +10,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -18,7 +19,7 @@ type Wait struct {
 	For            string // the plugin or the part of the server
 	Count          int
 	Total, Longest time.Duration
-	Level          *tick.Level // of the last one
+	World          key.Key // of the last one, which may be gone
 	At             geom.ChunkPos
 }
 
@@ -42,7 +43,7 @@ func (s *Service) waited(l *tick.Level, at geom.ChunkPos, since time.Duration) {
 		i, s.waits = len(s.waits), append(s.waits, Wait{For: who})
 	}
 	w, took := &s.waits[i], s.opt.Clock()-since
-	w.Count, w.Total, w.Longest, w.Level, w.At = w.Count+1, w.Total+took, max(w.Longest, took), l, at
+	w.Count, w.Total, w.Longest, w.World, w.At = w.Count+1, w.Total+took, max(w.Longest, took), l.Dim.Key, at
 }
 
 // Waits returns the longest ones first.
