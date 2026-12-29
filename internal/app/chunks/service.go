@@ -55,7 +55,9 @@ type Options struct {
 	Levels port.LevelStore
 	// Generator returns what makes the new chunks of a dimension, or why it gets none.
 	Generator func(*world.Dimension) (port.Generator, error)
-	Entities  Entities
+	// Ends is how many chunks from the middle new land ends. What lies beyond is empty, and not saved either. 0 and nil stand for no end.
+	Ends     func(*world.Dimension) int32
+	Entities Entities
 	// Settle does what a generator has left for the time when a finished chunk and all around it are in the world: fluids at these places
 	// begin to flow, and blocks take the form that their neighbours give them. Tick goroutine only. Nil leaves everything as it was made.
 	Settle   func(l *tick.Level, places []geom.BlockPos)
@@ -128,6 +130,7 @@ type level struct {
 	generator port.Generator
 	parallel  int   // chunks that a remote generator makes at once, 0 for one that needs workers
 	refusal   error // why there is no generator
+	ends      int32 // chunks from the middle, 0 for no end
 	chunks    map[geom.ChunkPos]*chunk
 	loaded    []*chunk
 	regions   map[tick.RegionKey]*region
@@ -217,6 +220,9 @@ func (s *Service) addLevel(d *world.Dimension) (*level, error) {
 		s.log.Warnf("%s gets no new chunks: %v", d.Key, lv.refusal)
 	} else if r, ok := lv.generator.(Remote); ok {
 		lv.parallel = max(r.Parallel(), 1)
+	}
+	if s.opt.Ends != nil {
+		lv.ends = s.opt.Ends(d)
 	}
 	s.engine.AddLevel(lv.Level)
 	if int(lv.Index) != len(s.levels) {

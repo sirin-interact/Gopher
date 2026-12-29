@@ -539,6 +539,11 @@ func (l *loader) generate(ctx context.Context, lv *level, p geom.ChunkPos) (*wor
 	case l.frozen.Load():
 		return nil, nil, ErrStorage
 	}
+	if lv.beyond(p) {
+		c := lv.Dim.NewColumn(p)
+		c.BuildHeights()
+		return c, nil, nil
+	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	defer context.AfterFunc(lv.ctx, stop)()

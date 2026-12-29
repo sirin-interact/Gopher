@@ -19,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/tools/bots/client"
 )
@@ -296,7 +297,7 @@ func TestUsualSettingsAreThoseOfTheGame(t *testing.T) {
 func TestSettingsOfWorlds(t *testing.T) {
 	c := load(t, map[string]string{
 		"server.properties":               "rate-limit=100\n",
-		"config/paper-world-defaults.yml": "misc: {max-leash-distance: 30}\nchunks: {entity-per-chunk-save-limit: {arrow: 8, snowball: -1}}\nfixes: {tnt-entity-height-nerf: 90}\n",
+		"config/paper-world-defaults.yml": "misc: {max-leash-distance: 30}\nchunks: {entity-per-chunk-save-limit: {arrow: 8, snowball: -1}}\nfixes: {tnt-entity-height-nerf: 90}\nlootables: {auto-replenish: true, refresh-min: 1h, refresh-max: 1d12h, restrict-player-reloot-time: 90}\n",
 		"config/paper-global.yml":         "block-updates: {disable-noteblock-updates: true}\n",
 		"bukkit.yml":                      "spawn-limits: {monsters: 20}\nticks-per: {monster-spawns: 5}\n",
 		"spigot.yml": "settings: {attribute: {maxHealth: {max: 5000}}}\n" +
@@ -320,6 +321,9 @@ func TestSettingsOfWorlds(t *testing.T) {
 	}
 	if got := frozen(c); !slices.Equal(got, []string{"NoteBlock"}) || !w.TreasureMaps || *blocksOf(&w).TNTCeiling != 90 {
 		t.Errorf("got %q, %+v", got, blocksOf(&w))
+	}
+	if want := (loot.Refills{On: true, Most: -1, Least: 3600_000, Latest: 36 * 3600_000, AgainAfter: 90_000}); b.Refills != want || blocksOf(&w).Refills != want {
+		t.Errorf("got %+v", b.Refills)
 	}
 	if beingsOf(&w, overworld).Ceiling != nil {
 		t.Error("the overworld has a ceiling")
