@@ -14,9 +14,9 @@ func TestJavaNumbers(t *testing.T) {
 		0: "0.0", 1: "1.0", -2.5: "-2.5", 0.001: "0.001", 0.0001: "1.0E-4", 9999999: "9999999.0", 1e7: "1.0E7", 5.9999968e7: "5.9999968E7", -1.25e-10: "-1.25E-10",
 		math.Inf(1): "Infinity", math.Inf(-1): "-Infinity",
 	} {
-		equal(t, "number", javaFloat(v, 64), want)
+		equal(t, "number", nbt.Decimal(v, 64), want)
 	}
-	equal(t, "no number", javaFloat(math.NaN(), 64), "NaN")
+	equal(t, "no number", nbt.Decimal(math.NaN(), 64), "NaN")
 	equal(t, "single precision", plainArg(float32(0.1)), "0.1")
 	equal(t, "double precision", plainArg(float64(float32(0.1))), "0.10000000149011612")
 }

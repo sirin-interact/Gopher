@@ -21,8 +21,8 @@ func TestStoreNumbers(t *testing.T) {
 		{"short", "1", "32767", "32767s"}, {"short", "1", "32768", "-32768s"}, {"short", "0.1", "19", "1s"}, {"short", "-" + huge, "1", "0s"}, {"short", "2", "1073741824", "-1s"},
 		{"int", "1", "2147483647", "2147483647"}, {"int", "2", "2147483647", "2147483647"}, {"int", "-2", "2147483647", "-2147483648"}, {"int", "0.99", "-1", "0"}, {"int", huge, "0", "0"},
 		{"long", "2", "2147483647", "4294967294L"}, {"long", "10000000000", "2147483647", "9223372036854775807L"}, {"long", "-" + huge, "1", "-9223372036854775808L"}, {"long", "-1.5", "3", "-4L"},
-		{"float", "0.1", "1", "0.1f"}, {"float", "1", "16777217", "1.6777216e+07f"}, {"float", huge, "1", "+Inff"}, {"float", huge, "0", "NaNf"},
-		{"double", "0.1", "3", "0.30000000000000004d"}, {"double", "0", "3", "0d"}, {"double", "-" + huge, "1", "-Infd"}, {"double", huge, "0", "NaNd"},
+		{"float", "0.1", "1", "0.1f"}, {"float", "1", "16777217", "1.6777216E7f"}, {"float", huge, "1", "Infinityf"}, {"float", huge, "0", "NaNf"},
+		{"double", "0.1", "3", "0.30000000000000004d"}, {"double", "0", "3", "0.0d"}, {"double", "-" + huge, "1", "-Infinityd"}, {"double", huge, "0", "NaNd"},
 	} {
 		line := fmt.Sprintf("%s %s run spy %s", x.kind, x.scale, x.result)
 		c.Run(c.ConsoleSource(true), "execute store result storage a:b v "+line)

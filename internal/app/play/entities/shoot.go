@@ -439,7 +439,7 @@ func hatches(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 // PearlOf returns who threw an ender pearl, or nil for everything else.
 func (s *Entities) PearlOf(e *entity.Entity) *entity.Entity {
 	if x, ok := e.Logic.(*Projectile); ok && s.Types.Info(e.Type).Class == "ThrownEnderpearl" {
-		if by := s.shooterOf(e, x); by != nil && LivingOf(by) != nil && !LivingOf(by).Dead() {
+		if by := s.throwerOf(e, x); by != nil && LivingOf(by) != nil && !LivingOf(by).Dead() {
 			return by
 		}
 	}
@@ -448,7 +448,7 @@ func (s *Entities) PearlOf(e *entity.Entity) *entity.Entity {
 
 // carries takes who threw a pearl to where it landed.
 func carries(s *Entities, e *entity.Entity, x *Projectile, _ *entity.Entity) {
-	by, l := s.shooterOf(e, x), s.Level(e)
+	by, l := s.throwerOf(e, x), s.Level(e)
 	if by == nil || LivingOf(by) == nil || LivingOf(by).Dead() {
 		return
 	}

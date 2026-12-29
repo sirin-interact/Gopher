@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/adapter/anvil"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -552,7 +553,7 @@ func TestMessages(t *testing.T) {
 
 // TestFormatsOfOtherServers: Purpur, Leaf and others can keep chunks in files that would look like land without chunks.
 func TestFormatsOfOtherServers(t *testing.T) {
-	for _, name := range []string{"world/region/r.0.0.linear", "world_nether/DIM-1/region/r.-1.0.b_linear"} {
+	for _, name := range []string{"world/region/r.0.0.linear", "world_nether/DIM-1/region/r.-1.0.b_linear", "world/entities/r.5.5.linear"} {
 		o := options(t.TempDir(), v2641)
 		oldBukkit(t, o.Dir, v1211)
 		write(t, filepath.Join(filepath.Dir(o.Dir), name), "chunks")
@@ -568,5 +569,43 @@ func TestFormatsOfOtherServers(t *testing.T) {
 	write(t, filepath.Join(w.Dir, "region", "r.3.3.linear"), "chunks")
 	if err := NewWorlds(o).TakeOver(t.Context(), w); !errors.Is(err, ErrFormat) || exists(w.To) {
 		t.Errorf("the world of a plugin: %v", err)
+	}
+}
+
+// TestLinearFormat takes over a world whose server kept its chunks in files of the Linear format, which is documented.
+func TestLinearFormat(t *testing.T) {
+	const file = "r.0.0.linear" // made by the tool that comes with the format, with the chunks 0,0 and 5,1
+	content, err := os.ReadFile(filepath.Join("testdata", file))
+	must(t, err)
+	for _, to := range []registry.Version{v1211, v2641} {
+		dir := t.TempDir()
+		o := options(dir, to)
+		oldBukkit(t, o.Dir, v1211)
+		for _, folder := range []string{"world/region", "world/entities", "world_nether/DIM-1/region"} {
+			write(t, filepath.Join(dir, folder, file), string(content))
+			must(t, os.RemoveAll(filepath.Join(dir, folder, "r.0.0.mca")))
+		}
+		before := contentOf(t, dir)
+		must(t, Run(t.Context(), o))
+		checkBackup(t, o, before, 1)
+		main, below := "region", filepath.Join(dir, "world_nether", nether.old, "region")
+		if to == v2641 {
+			main, below = filepath.Join(filepath.FromSlash(overworld), "region"), filepath.Join(o.Dir, filepath.FromSlash(nether.folder), "region")
+		}
+		for _, folder := range []string{filepath.Join(o.Dir, main), below} {
+			files, err := anvil.RegionFiles(folder)
+			must(t, err)
+			if len(files) != 1 || exists(filepath.Join(folder, file)) {
+				t.Errorf("%s has %v", folder, files)
+			}
+		}
+		if report, err := os.ReadFile(filepath.Join(o.Own, reportFile)); err != nil || !strings.Contains(string(report), "Linear") {
+			t.Errorf("the report says %s, %v", report, err)
+		}
+		again := contentOf(t, dir)
+		must(t, Run(t.Context(), o))
+		if !maps.Equal(again, contentOf(t, dir)) {
+			t.Error("the second start changes something")
+		}
 	}
 }

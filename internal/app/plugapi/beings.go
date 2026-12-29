@@ -200,7 +200,7 @@ func (b beings) Teleporting(e *entity.Entity, to *entities.Place, cause string) 
 		return true
 	}
 	x := event.EntityPortal{ID: idOf(e), From: b.locOf(e), To: at(int32(to.Level.Index), to.Pos, to.Rot),
-		Through: cause == entities.ThroughNether || cause == entities.ThroughEnd}
+		Through: cause == entities.ThroughNether || cause == entities.ThroughEnd, Gateway: cause == entities.ThroughGateway}
 	before := x.To
 	b.bus.Fire(&x)
 	if x.Cancelled || x.To == before {

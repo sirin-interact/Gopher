@@ -39,6 +39,17 @@ func TestSignsRunCommandsInEveryVersion(t *testing.T) {
 		if click(); warped != 1 || !slices.Contains(h.lines, "sign: warp shop") {
 			t.Errorf("the plugins got %q", h.lines)
 		}
+		put(true, `{text:"Wrong",click_event:{action:"run_command",command:"nonsense"}}`)
+		complains := func() bool {
+			return has(a, func(m *out.SystemChat) bool { return strings.Contains(plain(m.Text), "command.unknown") })
+		}
+		if click(); complains() {
+			t.Error("a sign says what is wrong with it although nobody wants that")
+		}
+		r.do(func() { r.main().settings.ToldSigns = true })
+		if click(); !complains() || has(a, func(m *out.SystemChat) bool { return strings.Contains(plain(m.Text), "commands.give") }) {
+			t.Error("a sign does not say what is wrong with it, or more than that")
+		}
 		put(false, `{text:"Read",click_event:{action:"show_dialog",dialog:{type:"minecraft:notice",title:"Hello"}}}`)
 		if click(); !has(a, func(m *out.Dialog) bool { return m.Body != nil }) {
 			t.Error("a sign shows no dialog")

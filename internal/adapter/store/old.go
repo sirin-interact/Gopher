@@ -104,9 +104,52 @@ func intoLevel(level *nbt.Compound, name key.Key, data *nbt.Compound) {
 	}
 }
 
+const (
+	border      = key.Key("minecraft:world_border")
+	inLevel     = "world_border" // what Minecraft's own upgrade makes of the border that level.dat had up to 1.21.8
+	netherScale = 8
+	perSecond   = 20
+	perTick     = 50 // milliseconds
+)
+
+// oldBorder returns the border of level.dat, for a dimension without a file. In vanilla worlds that of the overworld counts for all of them.
+func (l *Level) oldBorder(dim key.Key) *nbt.Compound {
+	dir := l.layout.level(dim, border)
+	old, ok := l.levels[dir].Compound(inLevel)
+	if !ok {
+		return nil
+	}
+	c := old.Clone()
+	if dim == nether && dir == l.layout.dir {
+		for _, name := range []string{"center_x", "center_z"} {
+			if v, ok := c.Float64(name); ok {
+				c.Put(name, v/netherScale)
+			}
+		}
+	}
+	if v, ok := c.Int32("warning_time"); ok {
+		c.Put("warning_time", v*perSecond)
+	}
+	if v, ok := c.Int64("lerp_time"); ok {
+		c.Put("lerp_time", v/perTick)
+	}
+	return c
+}
+
+// dropOldBorder is for a border that has a file now. Minecraft would prefer the one in level.dat.
+func (l *Level) dropOldBorder(dim key.Key) error {
+	dir := l.layout.level(dim, border)
+	if dim != overworld && dir == l.layout.dir || !l.levels[dir].Has(inLevel) {
+		return nil
+	}
+	level := l.levels[dir].Clone()
+	level.Delete(inLevel)
+	return l.writeLevel(dir, level)
+}
+
 // movedKeys are the entries of level.dat that only PutSaved changes.
 func movedKeys() []string {
-	keys := []string{"DayTime", "ScheduledEvents"}
+	keys := []string{"DayTime", "ScheduledEvents", inLevel}
 	for _, m := range movedData {
 		if m.inside != "" {
 			keys = append(keys, m.inside)

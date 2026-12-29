@@ -267,6 +267,10 @@ func (c *Commands) Run(src *Source, line string) (result int, ok bool) {
 
 // fail tells the source why a line did not work. What is not the fault of the source goes to the log.
 func (c *Commands) fail(src *Source, line string, err error) {
+	if src.Sullen {
+		aloud := *src
+		aloud.Sullen, src = false, &aloud
+	}
 	var failure *command.Error
 	if !errors.As(err, &failure) {
 		c.env.Print("Command /" + line + " failed: " + err.Error())
