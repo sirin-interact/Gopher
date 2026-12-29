@@ -110,6 +110,15 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 		return s.begin(p, using{what: holdsSpear, off: off, st: st, lasts: forEver})
 	case name == rocketItem:
 		return s.pull(p, off, st)
+	case s.data.Hatches(st.Item) != registry.None:
+		at, ok := s.pondAhead(p)
+		if !ok || s.Hatch(s.roomOf(p.Entity).Level, st, middle(at), Hatched) == nil {
+			return false
+		}
+		p.use(slot, st)
+		return true
+	case name == eyeItem:
+		return s.throwEye(p, off, st)
 	case name == fishingRod:
 		if !s.fish(p, off) {
 			return false
@@ -518,7 +527,12 @@ func (s *Entities) winds(p *Player, u *using) {
 		return
 	}
 	u.wound++
-	s.play(p.Entity, sound, 0.5, 1, true)
+	if own, ok := s.env.Spells.Voice(loot.CrossbowStart+loot.Voice(u.wound-1), u.st); ok {
+		sound = s.data.Reg[sounds].Key(own)
+	}
+	if sound != "" {
+		s.play(p.Entity, sound, 0.5, 1, true)
+	}
 }
 
 // load puts an arrow into a crossbow.
@@ -536,7 +550,11 @@ func (s *Entities) load(p *Player, off bool, st item.Stack) {
 		list.Append(s.env.Items.Encode(arrow))
 	}
 	p.Inventory.Set(p.slot(off), s.withPart(p.Inventory.Get(p.slot(off)), loadedPart, list))
-	s.play(p.Entity, "minecraft:item.crossbow.loading_end", 1, 1/(s.rand.Float32()*0.5+1)+0.2, true)
+	sound := key.Key("minecraft:item.crossbow.loading_end")
+	if own, ok := s.env.Spells.Voice(loot.CrossbowEnd, st); ok {
+		sound = s.data.Reg[sounds].Key(own)
+	}
+	s.play(p.Entity, sound, 1, 1/(s.rand.Float32()*0.5+1)+0.2, true)
 }
 
 // withPart returns a stack with another component.
@@ -611,19 +629,6 @@ func (s *Entities) throwTrident(p *Player, off bool, st item.Stack) bool {
 	s.play(p.Entity, "minecraft:item.trident.throw", 1, 1, true)
 	p.use(slot, st)
 	return true
-}
-
-// whirl pulls a player along with its trident, in water and rain.
-func (s *Entities) whirl(p *Player, slot int, st item.Stack, force float64) {
-	r := s.roomOf(p.Entity)
-	if p.fluids.Water <= 0 && !(r.raining && r.Open(blockAt(p.Body.Pos))) {
-		return
-	}
-	way := direction(p.Body.Rot)
-	v := plus(p.went, geom.Vec3{X: way.X * force, Y: way.Y * force, Z: way.Z * force})
-	s.SetVelocity(p.Entity, v)
-	s.play(p.Entity, "minecraft:item.trident.riptide_1", 1, 1, true)
-	s.blunt(p, slot, st, 1)
 }
 
 // --- shields ------------------------------------------------------------------------------------------------------------
@@ -784,11 +789,11 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 	if !ok {
 		return false
 	}
-	if kind := s.data.Items[st.Item].Entity; kind != registry.None && s.isMob(kind) {
+	if s.data.Hatches(st.Item) != registry.None {
 		if s.data.States[state].Collision != 0 {
 			at = beside(at, side)
 		}
-		if s.Spawn(r.Level, kind, middle(at), Hatched) == nil {
+		if s.Hatch(r.Level, st, middle(at), Hatched) == nil {
 			return false
 		}
 		p.use(slot, st)
@@ -813,11 +818,19 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 		p.use(slot, st)
 		return true
 	}
+	if s.isItem(st, compass) && s.data.BlockOf(state).Key == lodestone {
+		return s.bindCompass(p, slot, st, at)
+	}
+	if s.part(st, cushionPart) != nil {
+		return s.putCushion(p, slot, off, st, at, side)
+	}
 	kind := s.Types.ID(s.data.Items[st.Item].Key)
 	if kind == registry.None {
 		return false
 	}
 	switch info := s.Types.Info(kind); {
+	case info.Class == crystalClass:
+		return s.putCrystal(p, slot, off, kind, st, at, side)
 	case info.Is("HangingEntity"):
 		return s.putUp(p, slot, off, kind, st, at, side)
 	case s.isStand(kind):
@@ -840,6 +853,23 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 func beside(p geom.BlockPos, side geom.Face) geom.BlockPos {
 	d := [...]geom.BlockPos{geom.Down: {Y: -1}, geom.Up: {Y: 1}, geom.North: {Z: -1}, geom.South: {Z: 1}, geom.West: {X: -1}, geom.East: {X: 1}}[side]
 	return geom.BlockPos{X: p.X + d.X, Y: p.Y + d.Y, Z: p.Z + d.Z}
+}
+
+// pondAhead finds the source of a fluid that a player looks at.
+func (s *Entities) pondAhead(p *Player) (at geom.BlockPos, ok bool) {
+	r, from, way, far := s.roomOf(p.Entity), p.Body.Pos, direction(p.Body.Rot), p.Value(s.known.blockReach)
+	from.Y += float64(s.eye(p.Entity))
+	if hit, blocked := r.space.Trace(from, plus(from, overlay(way, far, far, far))); blocked {
+		far = math.Sqrt(between(from, hit.At))
+	}
+	for d := 0.0; d < far; d += boatStep {
+		at = blockAt(plus(from, overlay(way, d, d, d)))
+		state, _ := r.Blocks.Get(at)
+		if s.data.Fluids[s.data.States[state].Fluid].Source {
+			return at, true
+		}
+	}
+	return at, false
 }
 
 const (

@@ -16,6 +16,13 @@ type Details interface {
 	Bursting(e *entity.Entity, p *Player, victim *entity.Entity, x *Burst)
 	Shearing(e *entity.Entity, x *Shears) bool
 	Dyeing(e *entity.Entity, p *Player, color *uint8) bool
+	// Bucketing is asked before a player catches a being with a bucket. into is the bucket with the being.
+	Bucketing(p *Player, e *entity.Entity, bucket item.Stack, into *item.Stack, off bool) bool
+	// Smashing is asked about hits with a mace. usual says whether one counts as a smash. It returns whether it does.
+	Smashing(e, target *entity.Entity, weapon item.Stack, usual bool) bool
+	// Spinning is asked before somebody who spins with a trident hits a being, Whirling before the trident pulls a player along.
+	Spinning(e, target *entity.Entity) bool
+	Whirling(p *Player, st item.Stack, v geom.Vec3) bool
 	Regrowing(e *entity.Entity) bool
 	Courting(e *entity.Entity, p *Player, ticks *int32) bool
 	// Naming is asked before a player uses a name tag. It may change everything about it.
@@ -127,12 +134,16 @@ const (
 func (Quiet) Taking(_ *Player, _ *entity.Entity, st item.Stack, _ int32) (item.Stack, bool) {
 	return st, true
 }
-func (Quiet) Bursting(*entity.Entity, *Player, *entity.Entity, *Burst) {}
-func (Quiet) Shearing(*entity.Entity, *Shears) bool                    { return true }
-func (Quiet) Dyeing(*entity.Entity, *Player, *uint8) bool              { return true }
-func (Quiet) Regrowing(*entity.Entity) bool                            { return true }
-func (Quiet) Courting(*entity.Entity, *Player, *int32) bool            { return true }
-func (Quiet) Naming(*Player, *Naming) bool                             { return true }
+func (Quiet) Bursting(*entity.Entity, *Player, *entity.Entity, *Burst)              {}
+func (Quiet) Shearing(*entity.Entity, *Shears) bool                                 { return true }
+func (Quiet) Dyeing(*entity.Entity, *Player, *uint8) bool                           { return true }
+func (Quiet) Smashing(_, _ *entity.Entity, _ item.Stack, usual bool) bool           { return usual }
+func (Quiet) Spinning(_, _ *entity.Entity) bool                                     { return true }
+func (Quiet) Whirling(*Player, item.Stack, geom.Vec3) bool                          { return true }
+func (Quiet) Bucketing(*Player, *entity.Entity, item.Stack, *item.Stack, bool) bool { return true }
+func (Quiet) Regrowing(*entity.Entity) bool                                         { return true }
+func (Quiet) Courting(*entity.Entity, *Player, *int32) bool                         { return true }
+func (Quiet) Naming(*Player, *Naming) bool                                          { return true }
 func (Quiet) Breeding(_, _, _, _ *entity.Entity, _ item.Stack, _ *int32) bool {
 	return true
 }

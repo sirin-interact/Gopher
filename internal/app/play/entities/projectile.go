@@ -58,6 +58,7 @@ type Projectile struct {
 	deeds     []impact
 	dice      dice
 	work      func(*tick.Tick)
+	passes    func(*tick.Tick) // lets the portal it is in work
 }
 
 // impact is something that a projectile ran into, for the tick goroutine.
@@ -126,7 +127,7 @@ func newFlights() map[string]*flight {
 	}
 	return map[string]*flight{
 		"Arrow": plain, "SpectralArrow": spectral, "ThrownTrident": trident,
-		"Snowball": thrown(0.03, "minecraft:snowball", nil), "ThrownEgg": thrown(0.03, "minecraft:egg", hatches), "ThrownEnderpearl": thrown(0.03, "minecraft:ender_pearl", carries),
+		"Snowball": thrown(0.03, "minecraft:snowball", nil), "IceBall": thrown(0.03, "minecraft:ice_ball", shatters), "ThrownEgg": thrown(0.03, "minecraft:egg", hatches), "ThrownEnderpearl": thrown(0.03, "minecraft:ender_pearl", carries),
 		"ThrownExperienceBottle": flask(0.07, "minecraft:experience_bottle", teaches), "ThrownSplashPotion": flask(0.05, "minecraft:splash_potion", splashes),
 		"ThrownLingeringPotion": flask(0.05, "minecraft:lingering_potion", lingers),
 		"SmallFireball":         {drag: ballDrag, wetDrag: wetBallDrag, push: ballPush, burns: true, harm: "minecraft:fireball", fallback: "minecraft:fire_charge", lands: scorches},
@@ -142,6 +143,30 @@ func (x *Projectile) from() entity.ID { return x.shooter }
 
 func (x *Projectile) bind(s *Entities, l *tick.Level, id entity.ID) {
 	x.work = func(*tick.Tick) { s.impacts(l, id) }
+	x.passes = func(*tick.Tick) { s.isInside(l, id) }
+}
+
+const flightStep = 0.4 // blocks between two looks for a portal
+
+// gateAhead returns the place where a projectile gets into a portal in this tick.
+func (w *worker) gateAhead(from, speed geom.Vec3) (at geom.Vec3, ok bool) {
+	steps := math.Ceil(math.Sqrt(squared(speed)) / flightStep)
+	last := blockAt(from)
+	for i := 1.0; i <= steps; i++ {
+		at = plus(from, overlay(speed, i/steps, i/steps, i/steps))
+		p := blockAt(at)
+		if p == last {
+			continue
+		}
+		last = p
+		state, _ := w.room.Blocks.Get(p)
+		if t := &w.s.touches[w.s.data.States[state].Block]; t.gate {
+			return at, true
+		} else if w.s.data.States[state].Collision != 0 {
+			return at, false
+		}
+	}
+	return at, false
 }
 
 func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
@@ -202,6 +227,10 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 		return dst // it waits for the chunk
 	}
 	x.turn(b, speed)
+	if gate, ok := w.gateAhead(b.Pos, speed); ok {
+		b.Pos = gate
+		return append(dst, tick.Intent{Kind: tick.Custom, Do: x.passes})
+	}
 	before := len(x.deeds)
 	stops := x.fly(w, e, b, speed)
 	if x.flight.arrow {
@@ -365,7 +394,7 @@ func hittable(e *entity.Entity) bool {
 		return !l.Dead()
 	case *Stand:
 		return !l.Dead() && l.eyes > 0 // no marker
-	case *Cart, *Boat, *Hanging, *Knot:
+	case *Cart, *Boat, *Hanging, *Knot, *Crystal, *Cushion:
 		return true
 	case *Projectile:
 		return l.flight.large
@@ -419,6 +448,8 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 			points := float32(0)
 			if s.Types.Info(e.Type).Class == "Snowball" && s.Types.Info(h.Entity.Type).Class == "Blaze" {
 				points = snowOnBlaze
+			} else if s.Types.Info(e.Type).Class == "IceBall" {
+				points = float32(math.Ceil(math.Sqrt(squared(d.speed)) * iceHurts))
 			}
 			s.Hurt(h.Entity, Source{Type: s.Damage(thrown).Type, By: s.shooterOf(e, x), Direct: e}, points)
 		}

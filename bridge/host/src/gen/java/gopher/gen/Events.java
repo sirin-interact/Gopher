@@ -171,6 +171,10 @@ public final class Events {
             case 345 -> new BlockLock(in);
             case 300 -> new DataRenewed(in);
             case 301 -> new PlayerSpectate(in);
+            case 330 -> new BucketEntity(in);
+            case 331 -> new SmashAttack(in);
+            case 332 -> new SpinAttack(in);
+            case 333 -> new Riptide(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -7416,6 +7420,152 @@ public final class Events {
             if ((changed & 0x1) != 0) {
                 out.i32(this.now);
             }
+        }
+    }
+
+    public static final class BucketEntity extends Event {
+        public static final int NUMBER = 330;
+        private final int p;
+        private final int id;
+        private final Item it;
+        private final Item made;
+        private final int hand;
+
+        BucketEntity(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.id = in.i32();
+            this.it = in.item();
+            this.made = in.item();
+            this.hand = in.u8();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public Item made() {
+            return this.made;
+        }
+
+        public int hand() {
+            return this.hand;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class SmashAttack extends Event {
+        public static final int NUMBER = 331;
+        private final int id;
+        private final int target;
+        private final Item it;
+        private final boolean usual;
+        private int result;
+
+        SmashAttack(In in) {
+            super(NUMBER, false);
+            this.id = in.i32();
+            this.target = in.i32();
+            this.it = in.item();
+            this.usual = in.bool();
+            this.result = in.u8();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int target() {
+            return this.target;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public boolean usual() {
+            return this.usual;
+        }
+
+        public int result() {
+            return this.result;
+        }
+
+        public void result(int v) {
+            this.result = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.u8(this.result);
+            }
+        }
+    }
+
+    public static final class SpinAttack extends Event {
+        public static final int NUMBER = 332;
+        private final int id;
+        private final int target;
+
+        SpinAttack(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.target = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int target() {
+            return this.target;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class Riptide extends Event {
+        public static final int NUMBER = 333;
+        private final int p;
+        private final Item it;
+        private final Vec v;
+
+        Riptide(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.it = in.item();
+            this.v = in.vec();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public Vec v() {
+            return this.v;
+        }
+
+        @Override
+        void body(Out out) {
         }
     }
 }

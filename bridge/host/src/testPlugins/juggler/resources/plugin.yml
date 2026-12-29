@@ -1,0 +1,9 @@
+name: JugglerPlugin
+version: "1.0"
+main: juggler.JugglerPlugin
+api-version: "1.21"
+commands:
+  ear:
+    description: Refuses events
+  juggle:
+    description: Plays with an eye of ender

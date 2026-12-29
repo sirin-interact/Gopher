@@ -293,7 +293,7 @@ func useBed(l *level, p pos, s state, c *Click) result {
 	if l.b.table.Get(s, block.Part) == block.Foot {
 		head, foot = other, p
 	}
-	if !l.explosiveBeds {
+	if !l.bedRule(s).bursts {
 		c.By.Sleep(head)
 		return done
 	}
@@ -302,10 +302,13 @@ func useBed(l *level, p pos, s state, c *Click) result {
 	return done
 }
 
-// useStrawBed is only for sleeping, whatever happens to other beds in the dimension.
+// useStrawBed is only for sleeping. Where nobody can, the bed falls apart without a bang.
 func useStrawBed(l *level, p pos, s state, c *Click) result {
-	if l.explosiveBeds {
-		return passed
+	if other := block.Next(p, l.otherHalf(s)); l.straws.bursts && l.completes(s, l.get(other)) {
+		l.remove(other, rigid)
+		l.remove(p, notify)
+		l.sound(p, l.b.soundNamed("minecraft:block.straw_bed.break_leave"), 1, 1, 0)
+		return done
 	}
 	return useBed(l, p, s, c)
 }
@@ -547,6 +550,16 @@ func tiltDripleaf(l *level, p pos, s state, to int, sound registry.ID, delay int
 	}
 	if delay > 0 {
 		l.schedule(p, s, delay)
+	}
+}
+
+func struckDripleaf(l *level, p pos, s state, _ being, _ face, _ geom.Vec3) {
+	tiltDripleaf(l, p, s, block.TiltFull, l.b.sounds.DripleafDown, 100)
+}
+
+func struckAmethyst(l *level, p pos, _ state, _ being, _ face, _ geom.Vec3) {
+	for _, sound := range [...]registry.ID{l.b.sounds.AmethystHit, l.b.sounds.AmethystChime} {
+		l.sound(p, sound, 1, 0.5+l.b.rand.Float32()*1.2, 0)
 	}
 }
 

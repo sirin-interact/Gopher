@@ -205,7 +205,7 @@ func TestLooksOnTheWire(t *testing.T) {
 		"Owner": []int32{1, 2, 3, 4}, "IsBaby": int8(1), "AgeLocked": int8(1), "IsScreamingGoat": int8(1), "HasLeftHorn": int8(0), "HasRightHorn": int8(0), "has_egg": int8(1), "sheared": int8(1),
 		"ChestedHorse": int8(1), "Tame": int8(1), "Sitting": int8(1), "HasNectar": int8(1), "Pumpkin": int8(0), "Small": int8(1), "Invisible": int8(1), "TicksFrozen": int32(20), "Glowing": int8(1),
 		"Item": nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(1)), "VillagerData": nbt.NewCompound().Put("type", "minecraft:taiga").Put("profession", "minecraft:mason").Put("level", int32(2)),
-		"Pose":       pose,
+		"Pose": pose, "ShowBottom": int8(0), "color": "red", "FromBucket": int8(1), "beam_target": []int32{1, 2, 3},
 		"CustomName": "Berta", "Age": int32(-20), "powered": int8(1), "ignited": int8(1), "Size": int32(2), "carriedBlockState": "minecraft:dirt", "Sheared": int8(1),
 	}
 	special := map[key.Key]map[string]any{

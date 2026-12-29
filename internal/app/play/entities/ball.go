@@ -13,6 +13,7 @@ const (
 	wetBallDrag = float64(float32(0.8))
 
 	snowOnBlaze = 3
+	iceHurts    = 1.3 // for each block per tick
 	scorchHurts = 5
 	scorchTicks = 100
 	blazeHurts  = 6
@@ -59,16 +60,20 @@ func blazes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity)
 	if victim != nil {
 		s.ballHurts(e, x, victim, blazeHurts)
 	}
-	s.blast(e, x.Power, x.Kindle && s.rule(s.Level(e), "minecraft:mob_griefing"))
+	s.blast(e, s.shooterOf(e, x), x.Power, x.Kindle && s.rule(s.Level(e), "minecraft:mob_griefing"))
 }
 
 // blast lets a projectile explode unless somebody objects.
-func (s *Entities) blast(e *entity.Entity, power float32, fire bool) {
+func (s *Entities) blast(e, by *entity.Entity, power float32, fire bool) {
 	if !alive(e) || !s.env.Listener.Priming(e, &power, &fire) || !alive(e) || s.env.Blasts == nil {
 		return
 	}
 	l := s.Level(e)
-	s.env.Blasts.Explode(l, e.Body.Pos, power, fire, !s.rule(l, "minecraft:mob_griefing"), e)
+	s.env.Blasts.Explode(l, Blast{At: e.Body.Pos, Power: power, Fire: fire, Spares: !s.rule(l, "minecraft:mob_griefing"), Source: e, By: by})
+}
+
+func shatters(s *Entities, e *entity.Entity, _ *Projectile, _ *entity.Entity) {
+	s.play(e, "minecraft:entity.ice_ball.break", 0.8, 1, true)
 }
 
 func withers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
@@ -82,7 +87,7 @@ func withers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 			}
 		}
 	}
-	s.blast(e, skullPower, false)
+	s.blast(e, s.shooterOf(e, x), skullPower, false)
 }
 
 // blows is what a wind charge does: it hurts little, and pushes everybody away.
@@ -93,12 +98,12 @@ func blows(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) 
 	if !alive(e) || s.env.Blasts == nil {
 		return
 	}
-	power := float32(gustPower)
+	power, works := float32(gustPower), true
 	if s.Types.Info(e.Type).Class == "BreezeWindCharge" {
-		power = breezePower
+		power, works = breezePower, s.rule(s.Level(e), "minecraft:mob_griefing")
 	}
 	by, at := s.shooterOf(e, x), e.Body.Pos
-	s.env.Blasts.Gust(s.Level(e), at, power, gustPush, e)
+	s.env.Blasts.Explode(s.Level(e), Blast{At: at, Power: power, Spares: true, Works: works, Push: gustPush, Source: e, By: by})
 	if p, ok := s.playerOf(by); ok && alive(by) && between(by.Body.Pos, at) < float64(4*power*power) {
 		// What it falls from here on counts only below this place.
 		height := by.Body.Pos.Y

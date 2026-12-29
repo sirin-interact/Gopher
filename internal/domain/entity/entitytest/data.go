@@ -593,6 +593,7 @@ func addBeings(d *registry.Data) {
 	tag(d, "entity_type", "redirectable_projectile", "fireball", "wind_charge")
 	tag(d, "entity_type", "burn_in_daylight", "zombie", "skeleton")
 	tag(d, "entity_type", "fall_damage_immune", "chicken")
+	tag(d, "entity_type", "immune_to_freezing", "zombie", "skeleton")
 	// Everything appears on full blocks and nothing on others.
 	d.Spawns = [][]registry.ID{nil, {}}
 	for i := range d.Entities {

@@ -16,6 +16,25 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
+func TestBoxesSpill(t *testing.T) {
+	for _, version := range ends {
+		t.Run(version, func(t *testing.T) {
+			b := newPackLab(t, version, &testSky{})
+			stone, brick := b.env.Items.Encode(b.stack("stone", 5)), b.env.Items.Encode(b.stack("bricks", 7))
+			box := b.env.Items.With(b.stack("shulker_box", 1), b.data.ID(components, "minecraft:container"), nbt.NewList(nbt.CompoundKind,
+				nbt.NewCompound().Put("slot", int32(2)).Put("item", stone), nbt.NewCompound().Put("slot", int32(4)).Put("item", brick)))
+			bundle := b.env.Items.With(b.stack("bundle", 1), b.data.ID(components, "minecraft:bundle_contents"), nbt.NewList(nbt.CompoundKind, stone.Clone()))
+			for i, st := range []item.Stack{box, bundle} {
+				e := b.DropItem(b.level, geom.Vec3{X: float64(i)*4 + 0.5, Y: 64, Z: 0.5}, geom.Vec3{}, st, 0)
+				b.Hurt(e, b.Damage(inFire), 100)
+			}
+			if got := b.dropped(); got["minecraft:stone"] != 10 || got["minecraft:bricks"] != 7 || got["minecraft:shulker_box"]+got["minecraft:bundle"] != 0 {
+				t.Errorf("on the ground are %v", got)
+			}
+		})
+	}
+}
+
 func (b *lab) drop(name string, n int32, x, y, z float64) *entity.Entity {
 	b.t.Helper()
 	e := b.DropItem(b.level, geom.Vec3{X: x, Y: y, Z: z}, geom.Vec3{}, b.stack(name, n), 0)

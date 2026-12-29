@@ -246,6 +246,7 @@ var throws = map[key.Key]struct {
 	sound key.Key
 }{
 	"minecraft:snowball":          {"minecraft:snowball", 0, throwForce, "minecraft:entity.snowball.throw"},
+	"minecraft:ice_ball":          {"minecraft:ice_ball", 0, throwForce, "minecraft:entity.ice_ball.throw"},
 	"minecraft:egg":               {"minecraft:egg", 0, throwForce, "minecraft:entity.egg.throw"},
 	"minecraft:blue_egg":          {"minecraft:egg", 0, throwForce, "minecraft:entity.egg.throw"},
 	"minecraft:brown_egg":         {"minecraft:egg", 0, throwForce, "minecraft:entity.egg.throw"},
@@ -413,6 +414,16 @@ func hatches(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 		chick.Next = chick.Body
 		s.appear(chick, s.Level(e), Thrown)
 	}
+}
+
+// PearlOf returns who threw an ender pearl, or nil for everything else.
+func (s *Entities) PearlOf(e *entity.Entity) *entity.Entity {
+	if x, ok := e.Logic.(*Projectile); ok && s.Types.Info(e.Type).Class == "ThrownEnderpearl" {
+		if by := s.shooterOf(e, x); by != nil && LivingOf(by) != nil && !LivingOf(by).Dead() {
+			return by
+		}
+	}
+	return nil
 }
 
 // carries takes who threw a pearl to where it landed.

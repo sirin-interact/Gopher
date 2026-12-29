@@ -761,3 +761,13 @@ event 345 BlockLock main E2 { p player; w world; block pos; mut key item; mut ve
 event 300 DataRenewed main E1 { files bytes; plugin bool; }
 // A spectator begins or ends to look through the eyes of an entity. was and now are nobody for its own eyes.
 event 301 PlayerSpectate main cancel E2 { p player; was entity; mut now entity; }
+
+// ---- events: what items in the hand do -----------------------------------------------------------------------------
+// Somebody catches a being with a bucket. made is the bucket with the being in it.
+event 330 BucketEntity main cancel E2 { p player; id entity; it item; made item; hand u8; }
+// Somebody hits with a mace. usual says whether that is a smash, result what it is to be instead.
+event 331 SmashAttack main E2 { id entity; target entity; it item; usual bool; mut result u8; }
+// Somebody who spins with a trident hits a being.
+event 332 SpinAttack main cancel E2 { id entity; target entity; }
+// A trident pulls a player along.
+event 333 Riptide main cancel E2 { p player; it item; v vec; }

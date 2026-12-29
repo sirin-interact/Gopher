@@ -4,6 +4,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -184,9 +185,9 @@ func (l *level) rest(p pos, s state, c *cage) {
 // useCageWith changes what a spawner lets out by a spawn egg.
 func useCageWith(l *level, p pos, s state, c *Click) result {
 	b := l.b
-	kind := b.data.Items[c.Stack.Item].Entity
+	kind := b.data.Hatches(c.Stack.Item)
 	e := l.entity(p)
-	if kind <= 0 || int(kind) >= len(b.data.Entities) || !b.data.Entities[kind].Is("Mob") || e == nil || !c.By.Builds(p, s) {
+	if kind == registry.None || e == nil || !c.By.Builds(p, s) {
 		return passed
 	}
 	d, ok := e.Data.(*cage)

@@ -51,6 +51,8 @@ type portals struct {
 	known map[int16][]geom.BlockPos
 	// searches are those in files, which many things in one portal share. They stay for a while when they were in vain.
 	searches map[searchKey]*search
+	// opening are the gateways whose other end somebody looks for, with those who wait for it.
+	opening map[gate][]func(error)
 }
 
 type searchKey struct {
@@ -178,7 +180,14 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 		return
 	}
 	if !nether {
-		g.throughEnd(e, to, stay)
+		home := func() {
+			if e := at.Level.Ents.ByID(id); e != nil {
+				g.throughEnd(e, to, stay)
+			}
+		}
+		if !g.rolls(e, at.Level, home) {
+			home()
+		}
 		return
 	}
 	_, isPlayer := e.Logic.(*entities.Player)
@@ -529,15 +538,26 @@ func (g *Game) throughGateway(e *entity.Entity, at blocks.Place, stay func()) {
 	v, _ := saved.Get("exit_portal")
 	exit, _ := v.([]int32)
 	if len(exit) != 3 {
-		stay()
+		if at.Level.Dim.Key != theEnd {
+			stay()
+			return
+		}
+		g.throughNewGateway(e, at, stay)
 		return
 	}
 	middle := geom.BlockPos{X: exit[0], Y: exit[1], Z: exit[2]}
+	if by := g.entities.PearlOf(e); by != nil {
+		// Nothing moves over there while nobody is near, so the pearl has arrived already.
+		g.entities.Dismiss(e)
+		e = by
+		x := &passage{away: true, since: g.thisTick()}
+		g.portals.by[e.ID] = x
+		stay = func() { x.away, x.rests = false, g.thisTick()+retryPortal }
+	}
 	g.follow(e, at.Level, middle, entities.ThroughGateway, stay, func(e *entity.Entity) entities.Place {
 		if exact, _ := saved.Bool("ExactTeleport"); !exact {
-			if ground, ok := highestAround(at.Level, middle); ok {
-				middle = ground
-			}
+			middle = tallestAround(g.data, at.Level, geom.BlockPos{X: middle.X, Y: middle.Y + 2, Z: middle.Z}, gatewayReach, false)
+			middle.Y++
 		}
 		return entities.Place{Level: at.Level, Pos: middleOf(middle), Rot: e.Body.Rot}
 	})
@@ -547,34 +567,22 @@ func middleOf(at geom.BlockPos) geom.Vec3 {
 	return geom.Vec3{X: float64(at.X) + 0.5, Y: float64(at.Y), Z: float64(at.Z) + 0.5}
 }
 
-// highestAround returns the place above the highest ground near another one.
-func highestAround(l *tick.Level, at geom.BlockPos) (best geom.BlockPos, found bool) {
-	for x := at.X - gatewayReach; x <= at.X+gatewayReach; x++ {
-		for z := at.Z - gatewayReach; z <= at.Z+gatewayReach; z++ {
-			c := l.Blocks.Column(geom.BlockPos{X: x, Z: z}.Chunk())
-			if c == nil {
-				continue
-			}
-			if y := c.Height(world.MotionBlocking, x, z); y > l.Dim.MinY && (!found || y > best.Y) {
-				best, found = geom.BlockPos{X: x, Y: y, Z: z}, true
-			}
-		}
-	}
-	return best, found
-}
-
 // follow sends an entity on when the chunks on the other side are there. A player waits for them inside of the portal.
 func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, cause string, stay func(), place func(*entity.Entity) entities.Place) {
 	id, from, x := e.ID, g.entities.Level(e), g.portals.by[e.ID]
 	who := g.personOf(e)
-	isPlayer := who != nil && who.session != nil
+	paused := !e.Still && !isPlayer(e)
+	if paused {
+		e.Still = true // or a pearl flies on
+	}
+	played := who != nil && who.session != nil
 	portal := block.At(e.Body.Pos)
-	if isPlayer {
+	if played {
 		who.session.Hold() // there may be lava below the portal
 	}
 	g.within(g.limits.passage, func(done func(error)) {
 		g.withChunks(to, middle.Chunk(), 1, func(err error) {
-			if err == nil && isPlayer && cause == entities.ThroughEnd && to.Dim.Key != theEnd {
+			if err == nil && played && cause == entities.ThroughEnd && to.Dim.Key != theEnd {
 				g.reachHome(who.body, func(error) { done(nil) }) // else the spawn is good enough
 				return
 			}
@@ -582,7 +590,10 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 		})
 	}, func(err error) {
 		e := from.Ents.ByID(id)
-		if x.away = false; isPlayer {
+		if e != nil && paused {
+			e.Still = false
+		}
+		if x.away = false; played {
 			if !who.session.Held() {
 				return // somebody has sent the player elsewhere
 			}
@@ -599,7 +610,7 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 			if e != nil {
 				g.refuse(e, err)
 			}
-			if isPlayer {
+			if played {
 				g.putBack(who, portal)
 			}
 			return

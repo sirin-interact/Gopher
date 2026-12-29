@@ -47,6 +47,7 @@ var everyEvent = []event.Event{
 	&event.PlayerPick{}, &event.BellRing{}, &event.BeaconEffect{}, &event.PlayerEditBook{}, &event.PlayerNameEntity{},
 	&event.DataRenewed{}, &event.PlayerSpectate{}, &event.GuestArrival{}, &event.GuestGone{}, &event.GuestClick{}, &event.GuestMessage{},
 	&event.GuestPack{}, &event.CookieAnswer{}, &event.GuestSettings{},
+	&event.BucketEntity{}, &event.SmashAttack{}, &event.SpinAttack{}, &event.Riptide{},
 }
 
 func testData() *registry.Data {

@@ -69,6 +69,9 @@ func (p *parser) provider(n datafile.Node, folder, other string) number {
 	case "minecraft:constant":
 		return constant(n.Field("value").Float())
 	case "minecraft:uniform":
+		if least := n.Field("min_inclusive"); least.Present() { // as sounds and particles have it
+			return uniform{constant(least.Float()), constant(n.Field("max_exclusive", "max_inclusive").Float())}
+		}
 		return uniform{of("min"), of("max")}
 	case "minecraft:binomial":
 		return binomial{p.count(n.Field("n")), p.number(n.Field("p"))}

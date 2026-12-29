@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xf4495dac6a8e7691
+const Schema uint64 = 0x8910d4c168797f
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -4469,6 +4469,10 @@ var events = [362]Event{
 	345: {Name: "BlockLock", Async: false, write: eventBlockLock, read: answerBlockLock},
 	300: {Name: "DataRenewed", Async: false, write: eventDataRenewed, read: answerDataRenewed},
 	301: {Name: "PlayerSpectate", Async: false, write: eventPlayerSpectate, read: answerPlayerSpectate},
+	330: {Name: "BucketEntity", Async: false, write: eventBucketEntity, read: answerBucketEntity},
+	331: {Name: "SmashAttack", Async: false, write: eventSmashAttack, read: answerSmashAttack},
+	332: {Name: "SpinAttack", Async: false, write: eventSpinAttack, read: answerSpinAttack},
+	333: {Name: "Riptide", Async: false, write: eventRiptide, read: answerRiptide},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -8312,4 +8316,80 @@ func answerPlayerSpectate(args *msg.Reader, ev event.Event) error {
 	}
 	e.Cancelled = changed>>31 != 0
 	return err
+}
+
+func eventBucketEntity(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.BucketEntity)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.ID)
+	res.Item(e.It)
+	res.Item(e.Made)
+	res.U8(e.Hand)
+	return true
+}
+
+func answerBucketEntity(args *msg.Reader, ev event.Event) error {
+	ev.(*event.BucketEntity).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventSmashAttack(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.SmashAttack)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Target)
+	res.Item(e.It)
+	res.Bool(e.Usual)
+	res.U8(e.Result)
+	return true
+}
+
+func answerSmashAttack(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.SmashAttack)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Result = args.U8()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
+func eventSpinAttack(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.SpinAttack)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Target)
+	return true
+}
+
+func answerSpinAttack(args *msg.Reader, ev event.Event) error {
+	ev.(*event.SpinAttack).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventRiptide(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.Riptide)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Item(e.It)
+	res.Vec(e.V)
+	return true
+}
+
+func answerRiptide(args *msg.Reader, ev event.Event) error {
+	ev.(*event.Riptide).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
 }
