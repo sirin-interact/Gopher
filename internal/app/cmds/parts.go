@@ -34,6 +34,8 @@ type Parts struct {
 	Stopwatches func() []key.Key
 	// Repaint shows clients the biomes of a chunk that has got others. Nil leaves out fillbiome.
 	Repaint func(l *tick.Level, at geom.ChunkPos)
+	// Swing shows the movement of an arm. Nil leaves out swing.
+	Swing func(e *entity.Entity, off bool)
 	// FunctionLevel is the operator level of functions, nil for the usual one.
 	FunctionLevel *int
 }

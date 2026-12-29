@@ -418,6 +418,15 @@ func (g *Game) swing(p *person, off bool) {
 	g.publisher.Entity(p.body.Entity, &out.Animation{ID: int32(p.body.ID), Code: code}, false)
 }
 
+// showSwing shows an arm of any being to all who see it, and to the being itself.
+func (g *Game) showSwing(e *entity.Entity, off bool) {
+	code := out.SwingMain
+	if off {
+		code = out.SwingOff
+	}
+	g.publisher.Entity(e, &out.Animation{ID: int32(e.ID), Code: code}, true)
+}
+
 // used shows the arm that has used something. Clients of versions with a packet for every swing have told that themselves.
 func (g *Game) used(p *person, off bool) {
 	if !g.toldSwings {

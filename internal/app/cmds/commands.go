@@ -142,6 +142,7 @@ func New(env Env) *Commands {
 	c.addStopwatch()
 	c.addBiomes()
 	c.addCompute()
+	c.addSwing()
 	c.addExecute()
 	c.addData()
 	c.addLoot()

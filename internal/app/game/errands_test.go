@@ -61,6 +61,16 @@ func TestTeamsBiomesAndCopiesOfEveryVersion(t *testing.T) {
 		if r.data.Version.Protocol >= 777 {
 			says("compute default float 2.5 2", "returned value 5")
 		}
+		if r.data.Version.Protocol >= 775 {
+			says("swing Alice offhand", "Made Alice swing an arm")
+			b.settle()
+			if id := int32(a.person().body.ID); !has(b, func(m *out.Animation) bool { return m.ID == id && m.Code == out.SwingOff }) {
+				t.Error("nobody sees the arm")
+			}
+			says("swing @a", "Made 3 entities swing")
+			r.must("summon minecraft:minecart " + place(0, 0, 0))
+			says("swing @e[type=minecart]", "No living entities")
+		}
 	})
 }
 
