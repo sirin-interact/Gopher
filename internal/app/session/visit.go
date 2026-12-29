@@ -19,7 +19,8 @@ const (
 	doorstepTime = 2 * time.Second // after which a client that does not answer makes room for others
 	lostAfter    = time.Minute
 	mostChannels = 128
-	mostTold     = 32 // things that plugins hear of one visitor before others have their turn
+	longestName  = 256 // of a channel
+	mostTold     = 32  // things that plugins hear of one visitor before others have their turn
 )
 
 // Visitor is somebody whose client is being configured. Any goroutine may use it.
@@ -34,7 +35,7 @@ type Visitor struct {
 	mu       sync.Mutex
 	player   port.Player
 	attempt  port.LoginAttempt
-	channels []string
+	channels channels
 	told     []func() // for the tick goroutine
 	telling  bool
 
@@ -132,6 +133,9 @@ func (v *Visitor) Prepare(ctx context.Context, who port.Player) error {
 	attempt := port.LoginAttempt{Profile: who.Profile, Remote: v.Remote(), Host: given.host, Transferred: given.moved}
 	v.mu.Lock()
 	v.player, v.attempt = who, attempt
+	for _, name := range given.channels {
+		v.channels.add(name)
+	}
 	v.mu.Unlock()
 	links, err := s.events.Linking(v, s.Settings().Links, func(f func()) error { return s.opt.Loop.Ask(ctx, f) })
 	if err == nil && len(links) > 0 {
@@ -192,7 +196,7 @@ func (v *Visitor) Hear(m in.Message) {
 	case in.Settings:
 		v.player.Settings = m
 	case in.Payload:
-		v.listen(m)
+		v.channels.hear(m)
 	}
 	v.mu.Unlock()
 	if v.s.opt.Events != nil {
@@ -200,18 +204,27 @@ func (v *Visitor) Hear(m in.Message) {
 	}
 }
 
-// listen keeps the channels that a client names, with zeros in between.
-func (v *Visitor) listen(m in.Payload) {
-	switch m.Channel {
-	case "minecraft:register":
-		for name := range strings.SplitSeq(string(m.Data), "\x00") {
-			if name != "" && len(v.channels) < mostChannels && !slices.Contains(v.channels, name) {
-				v.channels = append(v.channels, name)
-			}
+// channels are those of plugins that a client listens to. They outlast the configuration, in both directions.
+type channels []string
+
+func (c *channels) add(name string) {
+	if name != "" && len(name) <= longestName && len(*c) < mostChannels && !slices.Contains(*c, name) {
+		*c = append(*c, strings.Clone(name))
+	}
+}
+
+// hear takes note of the channels that a client names, with zeros in between.
+func (c *channels) hear(m in.Payload) {
+	on := m.Channel == "minecraft:register"
+	if !on && m.Channel != "minecraft:unregister" {
+		return
+	}
+	for name := range strings.SplitSeq(string(m.Data), "\x00") {
+		if on {
+			c.add(name)
+		} else if i := slices.Index(*c, name); i >= 0 {
+			*c = slices.Delete(*c, i, i+1)
 		}
-	case "minecraft:unregister":
-		gone := strings.Split(string(m.Data), "\x00")
-		v.channels = slices.DeleteFunc(v.channels, func(name string) bool { return slices.Contains(gone, name) })
 	}
 }
 

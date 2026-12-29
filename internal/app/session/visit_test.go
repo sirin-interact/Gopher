@@ -83,6 +83,9 @@ func TestVisit(t *testing.T) {
 	v.Over(nil)
 	c := r.enter(a)
 	r.step()
+	if !slices.Equal(c.Channels(), []string{"a:b", "c:d"}) {
+		t.Errorf("in the game Steve listens to %v", c.Channels())
+	}
 	if at := c.Body().Body.Pos.X; at != 13 || !c.Transferred() {
 		t.Errorf("Steve begins at %v, transferred: %v", at, c.Transferred())
 	}
@@ -148,6 +151,8 @@ func TestHeldVisitor(t *testing.T) {
 	c := r.ready("Steve")
 	c.given.host = "play.example"
 	c.Body().Body.Pos.X = 42
+	c.push(in.Payload{Channel: "minecraft:register", Data: []byte("a:b\x00c:d")}, in.Payload{Channel: "minecraft:unregister", Data: []byte("a:b")})
+	r.step()
 	c.Reconfigure()
 	r.step()
 	a := port.LoginAttempt{Profile: c.Profile(), Remote: c.link.Addr}
@@ -165,8 +170,8 @@ func TestHeldVisitor(t *testing.T) {
 		t.Error(err, held.Attempt())
 	}
 	v.Over(nil)
-	if c := r.enter(a); c.Body().Body.Pos.X != 42 {
-		t.Errorf("Steve comes back at %v", c.Body().Body.Pos)
+	if c := r.enter(a); c.Body().Body.Pos.X != 42 || !slices.Equal(c.Channels(), []string{"c:d"}) {
+		t.Errorf("Steve comes back at %v and listens to %v", c.Body().Body.Pos, c.Channels())
 	}
 }
 
