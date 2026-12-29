@@ -73,12 +73,12 @@ func (s *Service) Forget(l *tick.Level) {
 
 // settleLevel waits until the disk has all images of a level, and with save makes new ones of what has changed since then.
 func (s *Service) settleLevel(ctx context.Context, lv *level, save bool) error {
-	s.collect()
 	var failure error
 	done := make(chan struct{})
 	f := newFlush(func(err error) { failure = err; close(done) })
-	s.writes.joinLevel(f, lv)
+	s.follow(f, lv)
 	if save {
+		s.requeue(lv, f)
 		s.settleLight(lv)
 		for _, c := range lv.loaded {
 			if err := s.trySave(lv, c, f); err != nil {
