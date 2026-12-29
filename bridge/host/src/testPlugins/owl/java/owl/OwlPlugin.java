@@ -67,6 +67,7 @@ import org.bukkit.event.entity.EntityAirChangeEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityDropItemEvent;
+import org.bukkit.event.entity.EntityEvent;
 import org.bukkit.event.entity.EntityPortalEnterEvent;
 import org.bukkit.event.entity.EntityPortalExitEvent;
 import org.bukkit.event.entity.EntityPoseChangeEvent;
@@ -102,13 +103,21 @@ public final class OwlPlugin extends JavaPlugin implements Listener {
             WhitelistStateUpdateEvent.class, WorldDifficultyChangeEvent.class, WorldGameRuleChangeEvent.class,
             WorldBorderBoundsChangeEvent.class, WorldBorderBoundsChangeFinishEvent.class, WorldBorderCenterChangeEvent.class);
 
+    private static final String BREAK = "io.papermc.paper.event.entity.EntityBreakEvent";
+
     private final Set<String> said = new HashSet<>();
     private final Set<String> refused = new HashSet<>();
     private final Set<String> changed = new HashSet<>();
 
     @Override
     public void onEnable() {
-        for (Class<? extends Event> event : EVENTS) {
+        List<Class<? extends Event>> events = new ArrayList<>(EVENTS);
+        try {
+            events.add(Class.forName(BREAK).asSubclass(Event.class));
+        } catch (ClassNotFoundException e) {
+            getLogger().info("This version cannot break cushions");
+        }
+        for (Class<? extends Event> event : events) {
             getServer().getPluginManager().registerEvent(event, this, EventPriority.NORMAL, (listener, heard) -> {
                 if (event.isInstance(heard)) {
                     hear(heard);
@@ -292,8 +301,19 @@ public final class OwlPlugin extends JavaPlugin implements Listener {
             }
             case WorldBorderBoundsChangeFinishEvent e -> e.getOldSize() + " to " + e.getNewSize();
             case WorldBorderCenterChangeEvent e -> e.getNewCenter().getBlockX() + " after " + e.getOldCenter().getBlockX();
+            case EntityEvent e when e.getEventName().startsWith("EntityBreak") -> name(e.getEntity()) + " by " + breaker(e);
             default -> "";
         };
+    }
+
+    private static String breaker(EntityEvent event) {
+        try {
+            Object cause = event.getClass().getMethod("getCause").invoke(event);
+            return event.getEventName().contains("By") ? cause + " " + name((Entity) event.getClass().getMethod("getRemover").invoke(event))
+                    : cause.toString();
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** The type of the reason has moved in newer versions. */

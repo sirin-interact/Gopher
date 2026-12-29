@@ -66,6 +66,7 @@ func testSmallThings(t *testing.T, version string) {
 	x.water()
 	x.machines()
 	x.beings()
+	x.cushions()
 	x.vehicles()
 	x.worlds()
 	x.deaths()
@@ -342,6 +343,23 @@ func (x *owl) beings() {
 	}
 	x.order("kill @e[type=!player]")
 	x.order("clear Alice")
+}
+
+func (x *owl) cushions() {
+	x.Helper()
+	if strings.Contains(x.output(), "This version cannot break cushions") {
+		return
+	}
+	cushion := x.summons("cushion", 2, "")
+	x.while("refuse", "EntityBreakByEntityEvent", func() {
+		x.alice.must("hit the cushion", x.alice.Attack(cushion.ID))
+		x.hears("Refused EntityBreakByEntityEvent CUSHION by ENTITY Alice")
+	})
+	x.sets(x.at(2, -1, 0), "minecraft:air")
+	x.hears("Heard EntityBreakEvent CUSHION by PHYSICS")
+	x.alice.until("no cushion", func() bool { return x.alice.count("minecraft:cushion") == 0 })
+	x.sets(x.at(2, -1, 0), "minecraft:grass_block")
+	x.order("kill @e[type=!player]")
 }
 
 func (x *owl) vehicles() {

@@ -64,7 +64,7 @@ type Listener interface {
 	Cracking(e, by *entity.Entity, points *float32) bool
 	// Placing is asked before a player puts up a frame, a painting, a knot or an armor stand. side is above East where none was clicked.
 	Placing(p *Player, e *entity.Entity, on geom.BlockPos, side geom.Face, off bool, st item.Stack) bool
-	// Unhanging is asked before something comes off its wall. by may be nil.
+	// Unhanging is asked before something comes off its wall, or a cushion breaks. by may be nil.
 	Unhanging(e, by *entity.Entity, why Unhanging) bool
 	// Framing is asked before a player changes what is in an item frame. It may exchange the item.
 	Framing(p *Player, e *entity.Entity, st *item.Stack, how FrameDeed) bool

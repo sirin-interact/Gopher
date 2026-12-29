@@ -348,13 +348,7 @@ func (s *Entities) hurtKnot(e *entity.Entity, src Source) bool {
 	if p, _ := s.playerOf(src.By); s.spares(l, src.By) || p != nil && p.Mode == Spectator {
 		return false
 	}
-	why, by := ByNobody, src.By
-	if s.data.Tagged(damageTypes, "minecraft:is_explosion", src.Type) {
-		why = ByBlast
-	} else if by != nil {
-		why = ByBeing
-	}
-	if !s.env.Listener.Unhanging(e, by, why) || !alive(e) {
+	if !s.env.Listener.Unhanging(e, src.By, s.wrecker(src)) || !alive(e) {
 		return false
 	}
 	s.play(e, "minecraft:item.lead.untied", 1, 1, true)

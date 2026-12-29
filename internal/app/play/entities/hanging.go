@@ -417,6 +417,17 @@ func (s *Entities) comeDown(l *tick.Level, id entity.ID) {
 	s.unhang(e, h, why, nil)
 }
 
+// wrecker says what kind of damage takes something down.
+func (s *Entities) wrecker(src Source) Unhanging {
+	switch {
+	case s.data.Tagged(damageTypes, "minecraft:is_explosion", src.Type):
+		return ByBlast
+	case src.By != nil:
+		return ByBeing
+	}
+	return ByNobody
+}
+
 // unhang takes something down with what it leaves, unless somebody objects.
 func (s *Entities) unhang(e *entity.Entity, h *Hanging, why Unhanging, by *entity.Entity) bool {
 	if !s.env.Listener.Unhanging(e, by, why) || !alive(e) {
@@ -453,7 +464,7 @@ func (s *Entities) Dislodge(e *entity.Entity) bool {
 	case *Knot:
 		s.exit(e, entity.Killed)
 	case *Cushion:
-		s.wreckCushion(e, nil)
+		s.breakCushion(e, ByLoss, nil, nil)
 	default:
 		return false
 	}

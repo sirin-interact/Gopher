@@ -42,8 +42,6 @@ io.papermc.paper.event.block.JukeboxPlaylistAdvanceEvent
 io.papermc.paper.event.block.PlayerShearBlockEvent
 io.papermc.paper.event.connection.configuration.PlayerCodeOfConductSendEvent
 io.papermc.paper.event.entity.ElderGuardianAppearanceEvent
-io.papermc.paper.event.entity.EntityBreakByEntityEvent
-io.papermc.paper.event.entity.EntityBreakEvent
 io.papermc.paper.event.entity.EntityCollideWithEntityEvent
 io.papermc.paper.event.entity.EntityConstructEvent
 io.papermc.paper.event.entity.EntityDamageItemEvent

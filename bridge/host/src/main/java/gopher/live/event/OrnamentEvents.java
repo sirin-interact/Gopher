@@ -7,6 +7,8 @@ import gopher.live.world.Places;
 import gopher.synth.Constructors;
 import gopher.value.damage.DamageSources;
 import gopher.value.item.Stacks;
+import io.papermc.paper.event.entity.EntityBreakByEntityEvent;
+import io.papermc.paper.event.entity.EntityBreakEvent;
 import io.papermc.paper.event.player.PlayerItemFrameChangeEvent;
 import io.papermc.paper.event.player.PlayerItemFrameChangeEvent.ItemFrameChangeAction;
 import java.lang.invoke.MethodHandle;
@@ -35,6 +37,8 @@ final class OrnamentEvents {
             HangingBreakEvent.RemoveCause.class, Unhanging.values(), HangingBreakEvent.RemoveCause.DEFAULT);
     private static final MethodHandle HANGING_BREAK = Constructors.of(MethodType.methodType(HangingBreakByEntityEvent.class,
             Hanging.class, Entity.class, DamageSource.class, HangingBreakEvent.RemoveCause.class));
+    /** Only newer versions have an event for what lies on the ground. */
+    private static final boolean CUSHIONS_BREAK = has("io.papermc.paper.event.entity.EntityBreakEvent");
     private static final EquipmentSlot[] SLOTS = EquipmentSlot.values();
     private static final int NO_FACE = 255;
 
@@ -43,10 +47,22 @@ final class OrnamentEvents {
     static void register(EventBridge bridge) {
         bridge.on(Events.HangingPlace.NUMBER, OrnamentEvents::hung, HangingPlaceEvent.class);
         bridge.on(Events.HangingBreak.NUMBER, OrnamentEvents::unhung, HangingBreakEvent.class);
+        if (CUSHIONS_BREAK) {
+            Cushions.register(bridge);
+        }
         bridge.on(Events.PlayerFrameChange.NUMBER, OrnamentEvents::framed, PlayerItemFrameChangeEvent.class);
         bridge.on(Events.PlayerArmorStand.NUMBER, OrnamentEvents::dressed, PlayerArmorStandManipulateEvent.class);
         bridge.on(Events.EntityLeash.NUMBER, OrnamentEvents::leashed, PlayerLeashEntityEvent.class);
         bridge.on(Events.EntityUnleash.NUMBER, OrnamentEvents::unleashed, EntityUnleashEvent.class);
+    }
+
+    private static boolean has(String event) {
+        try {
+            Class.forName(event, false, org.bukkit.event.Event.class.getClassLoader());
+            return true;
+        } catch (ClassNotFoundException e) {
+            return false;
+        }
     }
 
     private static BlockFace face(int number) {
@@ -61,8 +77,13 @@ final class OrnamentEvents {
     }
 
     private static void unhung(Events.HangingBreak e) {
-        Hanging hanging = Wire.entity(e.id(), Hanging.class);
         Entity by = Wire.entity(e.by());
+        if (!(Wire.entity(e.id()) instanceof Hanging hanging)) {
+            if (CUSHIONS_BREAK) {
+                Cushions.broken(e, by);
+            }
+            return;
+        }
         if (by == null) {
             EventBridge.call(e, new HangingBreakEvent(hanging, UNHANGINGS[e.cause()]));
             return;
@@ -73,6 +94,22 @@ final class OrnamentEvents {
                     hanging, by, source, UNHANGINGS[e.cause()]));
         } catch (Throwable failure) {
             throw Failures.unchecked(failure);
+        }
+    }
+
+    private static final class Cushions {
+        private static final EntityBreakEvent.RemoveCause[] CAUSES = Enums.table(
+                EntityBreakEvent.RemoveCause.class, Unhanging.values(), EntityBreakEvent.RemoveCause.DEFAULT);
+
+        static void register(EventBridge bridge) {
+            bridge.on(Events.HangingBreak.NUMBER, OrnamentEvents::unhung, EntityBreakEvent.class);
+        }
+
+        static void broken(Events.HangingBreak e, Entity by) {
+            Entity cushion = Wire.entity(e.id(), Entity.class);
+            EntityBreakEvent.RemoveCause cause = CAUSES[e.cause()];
+            EventBridge.call(e, by == null ? new EntityBreakEvent(cushion, cause)
+                    : new EntityBreakByEntityEvent(cushion, by, DamageSources.of(DamageType.GENERIC, by, by, null), cause));
         }
     }
 

@@ -143,7 +143,8 @@ func (a *API) Beginning(t *tick.Tick) {
 
 func (a *API) Ending(t *tick.Tick, took int64) {
 	if a.bus.Wants(event.KindTickEnds) {
-		a.bus.Fire(&event.TickEnds{N: int64(t.Number), Took: took, Left: int64(float64(time.Second)/float64(a.game.Pace.Pace().Rate)) - took})
+		pace, _ := ops{api: a}.TickPace()
+		a.bus.Fire(&event.TickEnds{N: int64(t.Number), Took: took, Left: int64(float64(time.Second)/float64(pace.Rate)) - took})
 	}
 }
 
