@@ -91,11 +91,15 @@ func (s *Entities) gapTo(p *Player, e *entity.Entity) float64 {
 	return math.Sqrt(d.X*d.X + d.Y*d.Y + d.Z*d.Z)
 }
 
-// force returns how much of the pause since the last hit is over, from 0 to 1.
-func (p *Player) force(s *Entities) float32 {
-	pause := mostAttacks / p.Value(s.known.attackSpeed)
-	return float32(min(max((float64(p.swung)+halfSwing)/pause, 0), 1))
+// Force returns how much of the pause since the last hit of a player is over, from 0 to 1.
+func (s *Entities) Force(p *Player) float32 {
+	return float32(min(max((float64(p.swung)+halfSwing)/s.SwingPause(p), 0), 1))
 }
+
+// SwingPause is how many ticks a player has to wait for its next strong hit, and SinceSwing how many it did.
+func (s *Entities) SwingPause(p *Player) float64 { return mostAttacks / p.Value(s.known.attackSpeed) }
+func (p *Player) SinceSwing() int32              { return p.swung }
+func (p *Player) SetSinceSwing(ticks int32)      { p.swung = max(ticks, 0) }
 
 // blow is one hit of a player with what it holds.
 type blow struct {
@@ -113,7 +117,7 @@ type blow struct {
 }
 
 func (s *Entities) blowOf(p *Player, e *entity.Entity) blow {
-	x := blow{weapon: p.equipment(MainHand), slot: p.Held, force: p.force(s), src: Source{Type: s.Damage(playerAttack).Type, By: p.Entity}}
+	x := blow{weapon: p.equipment(MainHand), slot: p.Held, force: s.Force(p), src: Source{Type: s.Damage(playerAttack).Type, By: p.Entity}}
 	x.strong, x.runs = x.force > fullForce, p.Flag(s.known.flags, flagSprinting)
 	usual := float32(p.Value(s.known.attackDamage))
 	if p.spin.left > 0 {
@@ -159,7 +163,12 @@ func (s *Entities) smashed(p *Player, weapon item.Stack, e *entity.Entity, src S
 
 // Attack lets a player hit an entity. It returns false when that is not possible.
 func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
-	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != s.roomOf(p.Entity) || !s.Reaches(p, e) {
+	return s.roomOf(e) == s.roomOf(p.Entity) && s.Reaches(p, e) && s.Strike(p, e)
+}
+
+// Strike is Attack from any distance.
+func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
+	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != s.roomOf(p.Entity) {
 		return false
 	}
 	s.noteClick(p, e, "attack")
@@ -172,16 +181,18 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 		return s.deflect(p, e, x)
 	}
 	x := s.blowOf(p, e)
-	p.swung = 0
 	s.striking = true
 	defer s.struckAll()
 	if x.damage <= 0 {
+		p.swung = 0
 		return false
 	}
 	if x.runs && x.strong {
 		s.play(p.Entity, "minecraft:entity.player.attack.knockback", 1, 1, true)
 	}
-	if !s.Hurt(e, x.src, x.damage) {
+	hurt := s.Hurt(e, x.src, x.damage)
+	p.swung = 0 // only now, so that listeners can ask how strong the hit was
+	if !hurt {
 		s.play(p.Entity, "minecraft:entity.player.attack.nodamage", 1, 1, true)
 		return true
 	}

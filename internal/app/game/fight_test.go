@@ -214,6 +214,20 @@ func (c *client) wait(ticks uint64) {
 	c.r.until("some ticks", func() bool { return c.r.server.Engine().Stats().Ticks >= from+ticks })
 }
 
+func TestASwingAtNothingTakesStrength(t *testing.T) {
+	r, _ := startWithPlugins(t, newDisk(testData()))
+	a := r.join("Alice")
+	alice := a.person().body
+	r.do(func() { alice.SetSinceSwing(1000) })
+	a.push(in.Swing{})
+	a.settle()
+	r.do(func() {
+		if n := alice.SinceSwing(); n >= 1000 {
+			t.Errorf("the last swing was %d ticks ago", n)
+		}
+	})
+}
+
 func TestCombatOfEveryVersion(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
 		a := r.join("Alice")

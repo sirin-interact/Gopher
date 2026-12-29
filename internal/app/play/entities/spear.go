@@ -62,7 +62,7 @@ func (s *Entities) Stab(p *Player) bool {
 		return false
 	}
 	ready, _ := nbt.AsFloat64(s.part(st, readyPart))
-	force := p.force(s)
+	force := s.Force(p)
 	if float64(force) < ready {
 		return false
 	}
