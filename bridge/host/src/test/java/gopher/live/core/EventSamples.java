@@ -48,6 +48,7 @@ public final class EventSamples {
             Map.entry("ExplosionPrime.id", "tnt"), Map.entry("EntityTarget.id", "zombie"),
             Map.entry("Shatter.id", "egg"), Map.entry("EntityShear.id", "sheep"), Map.entry("Animal.id", "sheep"),
             Map.entry("EntityTransform.id", "slime"), Map.entry("VehicleDestroy.id", "minecart"),
+            Map.entry("LightningStrike.id", "lightning_bolt"), Map.entry("EntityZap.bolt", "lightning_bolt"),
             Map.entry("PlayerExperience.orb", "experience_orb"), Map.entry("Cloud.id", "area_effect_cloud"),
             Map.entry("Cloud.potion", "lingering_potion"), Map.entry("ItemFate.id", "item"), Map.entry("ItemFate.into", "item"));
     /** Entities that change what an event is about, and are missing here. */
