@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -459,8 +460,17 @@ func (s *Entities) paceOf(e *entity.Entity) geom.Vec3 {
 // hurl pushes a being. A player that is hit during a tick has slowed down once before its client hears of it, unlike one that
 // another player strikes between the ticks.
 func (s *Entities) hurl(e *entity.Entity, v geom.Vec3) {
-	if _, ok := e.Logic.(*Player); !ok || s.striking {
+	if _, ok := e.Logic.(*Player); !ok {
 		s.SetVelocity(e, v)
+		return
+	}
+	if s.striking {
+		if v, ok := limited(v); ok {
+			edit(e, func(b *entity.Body) { b.Vel = v })
+			if !slices.Contains(s.struck, e) {
+				s.struck = append(s.struck, e)
+			}
+		}
 		return
 	}
 	drag := flatDrag

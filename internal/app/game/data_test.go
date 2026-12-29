@@ -30,12 +30,13 @@ var ruleDefaults = []struct {
 	{"pvp", registry.GameRule{Switch: true, Default: 1, Max: 1}}, {"mob_drops", registry.GameRule{Switch: true, Default: 1, Max: 1}},
 	{"max_minecart_speed", registry.GameRule{Hidden: true, Default: 8, Max: 100}}, {"max_block_modifications", registry.GameRule{Default: 100, Max: 100}},
 	{"pvp", registry.GameRule{Switch: true, Default: 1, Max: 1}}, {"show_death_messages", registry.GameRule{Switch: true, Default: 1, Max: 1}},
+	{"show_advancement_messages", registry.GameRule{Switch: true, Default: 1, Max: 1}},
 }
 
 func register(d *registry.Data, name string, entries ...string) { itemtest.Registry(d, name, entries) }
 
-// testData is a small version: entitytest has the blocks and beings, itemtest the items.
-func testData() *registry.Data {
+// testData is a small version: entitytest has the blocks and beings, itemtest the items. more has files besides its own.
+func testData(more ...map[string]string) *registry.Data {
 	d := entitytest.New()
 	things := itemtest.Data(itemtest.Spec{Name: "stone"}, itemtest.Spec{Name: "glass"}, itemtest.Spec{Name: "chest"}, itemtest.Spec{Name: "leather_boots", Stack: 1},
 		itemtest.Spec{Name: "oak_stairs"}, itemtest.Spec{Name: "iron_pickaxe", Durability: 250, Components: map[string]any{"tool": nbt.NewCompound().Put("default_mining_speed", float32(50))}},
@@ -53,11 +54,15 @@ func testData() *registry.Data {
 			pick.Components[i].Type = kinds.ByKey["minecraft:tool"]
 		}
 	}
-	itemtest.Files(d, map[string]string{
+	files := map[string]string{
 		"assets/minecraft/lang/en_us.json":                   lang,
 		"data/minecraft/loot_table/blocks/stone.json":        `{"type":"minecraft:block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:stone"}]}]}`,
 		"data/minecraft/worldgen/noise_settings/nether.json": `{"sea_level":32}`,
-	})
+	}
+	for _, list := range more {
+		maps.Copy(files, list)
+	}
+	itemtest.Files(d, files)
 	for i := range d.Items {
 		it := &d.Items[i]
 		it.Block, it.Entity = d.ID("minecraft:block", it.Key), registry.None

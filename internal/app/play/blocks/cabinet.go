@@ -81,6 +81,7 @@ func useBooks(l *level, p pos, s state, c *Click) result {
 		} else {
 			c.By.Give(there)
 		}
+		return ByBlock
 	case l.b.isBook(book):
 		d.Inventory.Set(slot, book.WithCount(1))
 		l.sound(p, oneOf(book.Item == l.b.known.magicBook, sounds.BookInMagic, sounds.BookIn), 1, 1, 0)
@@ -147,7 +148,7 @@ func usePotted(l *level, p pos, s state, c *Click) result {
 	}
 	l.sound(p, l.b.sounds.PotFull, 1, 1, 0)
 	l.announce(p, s, 1, potShakes)
-	return done
+	return ByBlock
 }
 
 // shatters reports whether a pot goes to pieces when it is broken with a tool.

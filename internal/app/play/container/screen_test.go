@@ -293,6 +293,19 @@ func newJudged(t *testing.T) (*tester, *judge) {
 	return newTester(t, newBook(t, testData()), j), j
 }
 
+// While a window opens, the cursor is still that of the player's own window.
+func TestCursorSetByAnOpeningWindowIsKept(t *testing.T) {
+	for _, why := range []Reason{Disconnected, Died, ByPlugin} {
+		p, j := newJudged(t)
+		_, w := p.chest(Station{})
+		j.opening = func(*Window) bool { p.SetCursor(p.of("stone", 7)); return true }
+		p.open(w)
+		if p.Close(why); !item.Equal(p.Inv.Get(0), p.of("stone", 7)) || !p.Window().Carried.Empty() {
+			t.Errorf("after reason %v the player has %+v and %+v on the cursor", why, p.Inv.Get(0), p.Window().Carried)
+		}
+	}
+}
+
 func TestListenerForbids(t *testing.T) {
 	p, j := newJudged(t)
 	v, w := p.chest(Station{})
@@ -434,6 +447,7 @@ func TestPackMenus(t *testing.T) {
 			p.BrewingStand(Station{}, brewing), p.Anvil(Station{}), p.Grindstone(Station{}), p.SmithingTable(Station{}), p.Stonecutter(Station{}),
 			p.Loom(Station{}), p.Beacon(Station{}, &Beacon{Primary: -1, Secondary: -1}), p.Merchant(Station{}, &Trader{}),
 			p.EnchantingTable(Station{}, func() int32 { return 15 }),
+			p.CartographyTable(Station{}, nil), p.Lectern(Station{}, NewLectern(p.c), always), p.Crafter(Station{}, NewCrafter(book)),
 		}
 		var menus struct {
 			Slots   []int
@@ -498,4 +512,64 @@ func TestClear(t *testing.T) {
 	if p.Inv.Get(1).Count != 5 || !p.Window().Carried.Empty() {
 		t.Errorf("left %+v and %+v", p.Inv.Get(1), p.Window().Carried)
 	}
+}
+
+// Every record, book and map of a version works in its block.
+func TestPackMachines(t *testing.T) {
+	eachVersion(t, func(p *tester, d *registry.Data) {
+		t, songs := p.t, 0
+		for i := range d.Items {
+			x := item.Stack{Item: registry.ID(i), Count: 1}
+			if !p.c.Has(x, p.c.Types.JukeboxPlayable) {
+				continue
+			}
+			songs++
+			j := NewJukebox(p.c)
+			j.Slots.Set(0, x)
+			if begins, _ := j.Tick(); begins < 0 || j.Signal() < 1 || j.Signal() > 15 || j.length < 100 {
+				t.Errorf("%s plays song %d for %d ticks, signal %d", d.Items[i].Key, begins, j.length, j.Signal())
+			}
+		}
+		if songs < 20 {
+			t.Errorf("%d records", songs)
+		}
+		p.open(p.CartographyTable(Station{}, &atlas{{}}))
+		p.put(0, p.chart(0))
+		p.put(1, p.of("paper", 1))
+		p.Sync()
+		p.click(2, 0, in.Pickup)
+		if !item.Equal(p.Window().Carried, p.chart(1)) {
+			t.Errorf("the table made %+v", p.Window().Carried)
+		}
+		p.leave()
+		for kind, w := range map[string]*Window{"crafter": p.Crafter(Station{}, NewCrafter(p.book)), "lectern": p.Lectern(Station{}, NewLectern(p.c), nil)} {
+			if p.c.ID("minecraft:menu", w.Kind) == registry.None {
+				t.Errorf("no menu for a %s", kind)
+			}
+		}
+	})
+}
+
+// The client removes the item it drops at once, so it has to hear when the slot was not what it thought.
+func TestDropsAreCorrected(t *testing.T) {
+	p := newTest(t)
+	drop := func() {
+		p.inv[0] = p.inv[0].WithCount(p.inv[0].Count - 1)
+		p.DropHeld(false)
+	}
+	p.Inv.Set(0, p.of("stone", 5))
+	p.Sync()
+	p.Inv.Set(0, p.of("stone", 6))
+	drop()
+	p.Sync()
+	p.check("a drop from a stack that has just grown")
+
+	l := NewLectern(p.c)
+	l.Slots.Set(0, p.book3())
+	p.open(p.Lectern(Station{}, l, always))
+	drop()
+	p.Inv.Set(0, p.of("stone", 5))
+	p.leave()
+	p.Sync()
+	p.check("a drop while a window without the player's items was open")
 }

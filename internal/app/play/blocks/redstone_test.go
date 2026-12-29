@@ -178,6 +178,36 @@ func TestComparator(t *testing.T) {
 	s.expect(out, "redstone_wire[power=6]")
 }
 
+// Behind a solid block a comparator is no neighbour of what it measures.
+func TestComparatorHearsThroughABlock(t *testing.T) {
+	s := newScene(t).floor()
+	at, meter, air := p3(0, 1, 0), p3(2, 1, 0), s.state("air")
+	s.put(p3(1, 1, 0), "stone")
+	s.put(meter, "comparator[facing=west]")
+	s.put(p3(-1, 1, 0), "redstone_block") // turns the hopper off as soon as it is placed
+	for by, remove := range map[string]func(){
+		"a plugin":                  func() { s.b.Set(s.l.Level, at, air, true) },
+		"a plugin with a hopper":    func() { s.b.Set(s.l.Level, at, s.state("hopper"), true) },
+		"a plugin with many blocks": func() { s.b.SetAll(s.l.Level, []Change{{at, air}}, true) },
+		"a command":                 func() { s.put(at, "air") },
+		"a player":                  func() { s.b.BreakAt(s.l.Level, at, false, nil) },
+	} {
+		for _, kind := range []string{"chest", "composter[level=5]"} {
+			s.put(at, kind)
+			if kind == "chest" {
+				s.stock(at, 0, "stone", 64)
+			}
+			s.run(2)
+			before := s.l.comparatorOutput(meter)
+			remove()
+			s.run(2)
+			if after := s.l.comparatorOutput(meter); before == 0 || after != 0 {
+				t.Errorf("%s removes a %s: the comparator gave %d and gives %d", by, kind, before, after)
+			}
+		}
+	}
+}
+
 // A clock of repeaters in a ring keeps its pulse.
 func TestClockKeepsRunning(t *testing.T) {
 	s := newScene(t).floor()

@@ -164,7 +164,7 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 	x := s.blowOf(p, e)
 	p.swung = 0
 	s.striking = true
-	defer func() { s.striking = false }()
+	defer s.struckAll()
 	if x.damage <= 0 {
 		return false
 	}
@@ -176,6 +176,9 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 		return true
 	}
 	if alive(e) {
+		if m, ok := e.Logic.(*Mob); ok && !m.Dead() && s.Types.Info(e.Type).Is("Villager") {
+			s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.angry})
+		}
 		s.shove(e, p.Entity, x.push)
 	}
 	if x.push > 0 {
@@ -207,6 +210,21 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 	}
 	p.Tire(s.hunger(p).Hit)
 	return true
+}
+
+// struckAll ends a strike and tells players how far it pushed them, once for all that pushed.
+func (s *Entities) struckAll() {
+	list := s.struck
+	s.striking, s.struck = false, nil
+	for _, e := range list {
+		if alive(e) {
+			s.SetVelocity(e, e.Body.Vel)
+		}
+	}
+	clear(list)
+	if s.struck == nil {
+		s.struck = list[:0]
+	}
 }
 
 // attackWear returns how much a hit wears off a weapon. What is none does not suffer.

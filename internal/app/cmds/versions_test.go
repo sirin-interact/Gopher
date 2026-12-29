@@ -35,7 +35,7 @@ func eachVersion(t *testing.T, f func(*testing.T, *game, *Commands)) {
 			}
 			g := gameOf(d)
 			g.install(functionFiles)
-			env := g.env()
+			env := g.withLedger()
 			messages, _ := g.data.Files("assets/minecraft/lang/en_us.json")
 			renames, _ := g.data.Files("assets/minecraft/lang/deprecated.json")
 			if env.Lang, err = command.ParseLang(messages, renames); err != nil {
@@ -58,7 +58,7 @@ func TestItemNames(t *testing.T) {
 }
 
 // everyLine makes every command answer and fail in most of its ways.
-const everyLine = executeLines + conditionLines + dataLines + lootLines + functionLines + `list; list uuids; help; help tp; help nonsense; nonsense; msg Alice hi; msg Nobody hi; say @a; me waves
+const everyLine = executeLines + conditionLines + dataLines + lootLines + functionLines + advancementLines + recipeLines + `list; list uuids; help; help tp; help nonsense; nonsense; msg Alice hi; msg Nobody hi; say @a; me waves
 gamemode creative Alice; gamemode nonsense; tp Alice 1 2 3; tp @a Bob; tp Alice 30000000 0 0; tp Alice ^ 1 2; tp Alice 1; tp Alice 1 2; tp
 give Alice stone 65; give @a diamond_sword[damage=3]; give Alice stone 9999; give Alice nonsense; give Alice stone[nonsense=1]; clear Alice stone; clear Alice stone; clear @a
 clear @a dirt; clear Alice *[damage~{damage:3}] 0; enchant Alice sharpness; enchant Bob mending; enchant Alice sharpness 5; enchant Alice sharpness 6; enchant @a sharpness

@@ -47,10 +47,10 @@ func (b *Blocks) SetAll(l *tick.Level, changes []Change, physics bool) int {
 
 // announceChange lets the neighbours react to a change that was made without them.
 func (l *level) announceChange(p pos, old, now state) {
-	k := l.kind(now)
-	l.around(p, l.b.table.Block(old), noFace)
-	if l.b.table.Any(now, registry.AnalogOutput) {
-		l.measured(p, k.id)
+	t := l.b.table
+	l.around(p, t.Block(old), noFace)
+	if t.Any(old, registry.AnalogOutput) || t.Any(now, registry.AnalogOutput) {
+		l.measured(p, t.Block(now))
 	}
 	l.reshapeAround(p, now, 0, deepest-1)
 }
@@ -73,7 +73,7 @@ func (b *Blocks) Place(l *tick.Level, at geom.BlockPos, want command.Block, stri
 		}
 	}
 	changed := lvl.set(at, s, how)
-	if want.Data != nil && lvl.get(at) == s {
+	if want.Data != nil && lvl.kind(lvl.get(at)) == lvl.kind(s) { // a signal can change the state
 		changed = b.SetEntityData(l, at, want.Data) || changed
 	}
 	return changed
@@ -113,7 +113,7 @@ func (b *Blocks) Break(l *tick.Level, at geom.BlockPos) bool { return b.of(l).de
 func (b *Blocks) Notify(l *tick.Level, at geom.BlockPos, old registry.State) {
 	lvl := b.of(l)
 	lvl.around(at, b.table.Block(old), noFace)
-	if s := lvl.get(at); b.table.Any(s, registry.AnalogOutput) {
+	if s := lvl.get(at); b.table.Any(old, registry.AnalogOutput) || b.table.Any(s, registry.AnalogOutput) {
 		lvl.measured(at, b.table.Block(s))
 	}
 }

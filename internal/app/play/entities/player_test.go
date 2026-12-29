@@ -945,6 +945,10 @@ func TestStrikes(t *testing.T) {
 	tilt, _ := last[*out.HurtTilt](c.got)
 	near(t, "tilt", float64(tilt.Yaw), float64(-p.Body.Rot.Yaw))
 	near(t, "y in the fall", strike(false, -0.5).Y, (-0.5-0.08)*0.98)
+	b.SetSprinting(q, true)
+	if v := strike(true, 0); v.X > -0.19 || v.Z != 0.5 || count[*out.EntityVelocity](c.got) != 1 {
+		t.Errorf("a runner pushes by %v in %d steps", v, count[*out.EntityVelocity](c.got))
+	}
 }
 
 func TestLastWords(t *testing.T) {

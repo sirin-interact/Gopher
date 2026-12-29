@@ -47,15 +47,19 @@ func eachShop(t *testing.T, f func(*testing.T, *shop)) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s := &shop{game: newGame(t, d, func(e *blocks.Env) { e.Items, e.Goods, e.Spoils = goods, goods, goods }), goods: goods}
-		p := s.join(geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
-		s.own = inventory.New(goods.Items, inventory.PlayerSize)
-		p.Inventory, p.Entity.Body.OnGround = s.own, true
-		s.me = s.hands.Of(p)
-		s.screen = container.NewScreen(goods.Book, &guest{s.hall}, s.own, nil)
-		s.screens(s.screen)
-		f(t, s)
+		f(t, newShop(t, goods))
 	})
+}
+
+func newShop(t *testing.T, goods *Goods) *shop {
+	s := &shop{game: newGame(t, goods.table.Data, func(e *blocks.Env) { e.Items, e.Goods, e.Spoils = goods, goods, goods }), goods: goods}
+	p := s.join(geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
+	s.own = inventory.New(goods.Items, inventory.PlayerSize)
+	p.Inventory, p.Entity.Body.OnGround = s.own, true
+	s.me = s.hands.Of(p)
+	s.screen = container.NewScreen(goods.Book, &guest{s.hall}, s.own, nil)
+	s.screens(s.screen)
+	return s
 }
 
 func (s *shop) hold(name string) {

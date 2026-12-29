@@ -139,7 +139,7 @@ func writeItemPredicate(e *Encoder, v any) {
 	if set, ok := c.Get("items"); ok {
 		itemSet.Write(e, set)
 	}
-	if c.Has("count") || c.Has("components") || c.Has("predicates") {
+	if e.strict && (c.Has("count") || c.Has("components") || c.Has("predicates")) {
 		e.Fail(errUnchecked)
 	}
 }

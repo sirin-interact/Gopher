@@ -172,6 +172,7 @@ hopper HopperBlock hopper hard=3 tool entity=hopper measured enabled facing:down
 dispenser DispenserBlock cube hard=3.5 tool entity=dispenser measured facing:n6 triggered
 dropper DropperBlock cube hard=3.5 tool entity=dropper measured facing:n6 triggered
 crafting_table CraftingTableBlock cube hard=2.5
+cartography_table CartographyTableBlock cube hard=2.5
 cauldron CauldronBlock pot hard=2 tool
 water_cauldron LayeredCauldronBlock pot hard=2 tool measured item=cauldron level:1-3
 lava_cauldron LavaCauldronBlock pot hard=2 tool measured item=cauldron light=15
@@ -214,14 +215,18 @@ slime_block SlimeBlock clear
 honey_block HoneyBlock thin
 tnt TntBlock cube burns=15/100 unstable
 copper_bulb CopperBulbBlock cube hard=3 measured lit powered
+crafter CrafterBlock cube hard=1.5 blast=3.5 entity=crafter measured crafting orientation:cross triggered default=orientation:north_up
+jukebox JukeboxBlock cube hard=2 blast=6 entity=jukebox signal measured has_record
+lectern LecternBlock small hard=2.5 entity=lectern signal measured facing:n4 has_book powered
 bell BellBlock small hard=5 push=2 entity=bell attachment:floor/ceiling/single_wall/double_wall facing:n4 powered
 strange_block StrangeBlock cube hard=1
 `
 
 var valueLists = map[string]string{
 	"n4": "north/south/west/east", "n6": "north/east/south/west/up/down", "wire": "up/side/none",
-	"rail": "north_south/east_west/ascending_east/ascending_west/ascending_north/ascending_south",
-	"bent": "north_south/east_west/ascending_east/ascending_west/ascending_north/ascending_south/south_east/south_west/north_west/north_east",
+	"cross": "down_east/down_north/down_south/down_west/up_east/up_north/up_south/up_west/west_up/east_up/north_up/south_up",
+	"rail":  "north_south/east_west/ascending_east/ascending_west/ascending_north/ascending_south",
+	"bent":  "north_south/east_west/ascending_east/ascending_west/ascending_north/ascending_south/south_east/south_west/north_west/north_east",
 }
 
 func box(x0, y0, z0, x1, y1, z1 float64) geom.AABB {
@@ -592,7 +597,8 @@ func addBlocks(d *registry.Data) {
 		}
 	}
 	items = append(items, "bucket", "water_bucket", "lava_bucket", "powder_snow_bucket", "flint_and_steel", "fire_charge", "bone_meal", "shears", "glass_bottle",
-		"honey_bottle", "potion", "ender_eye", "ink_sac", "glow_ink_sac", "red_dye", "honeycomb", "diamond_pickaxe", "iron_axe", "apple", "book", "trial_key")
+		"honey_bottle", "potion", "ender_eye", "ink_sac", "glow_ink_sac", "red_dye", "honeycomb", "diamond_pickaxe", "iron_axe", "apple", "book", "trial_key",
+		"written_book", "music_disc_13", "emerald_block", "emerald", "hay_block", "wheat", "map", "filled_map")
 	Register(d, "block", names...)
 	r := Register(d, "item", items...)
 	Register(d, "block_entity_type", entities...)
@@ -758,8 +764,8 @@ func addRest(d *registry.Data) {
 		d.Entities = append(d.Entities, registry.EntityType{Key: k, Class: classes[i], Width: 0.98, Height: 0.98, Eye: 0.5})
 	}
 	d.Tags["minecraft:entity_type"] = map[key.Key][]registry.ID{"minecraft:arrows": {kinds.ID("minecraft:arrow")}, "minecraft:boat": {kinds.ID("minecraft:oak_boat")}, "minecraft:does_not_break_brittle_ice": {kinds.ID("minecraft:stray")}, "minecraft:impact_projectiles": {kinds.ID("minecraft:arrow")}}
-	Register(d, "sound_event", "block.lever.click", "block.piston.extend", "block.piston.contract", "entity.generic.explode", "block.note_block.harp")
-	Register(d, "particle_type", "explosion", "explosion_emitter")
+	Register(d, "sound_event", "block.lever.click", "block.piston.extend", "block.piston.contract", "entity.generic.explode", "item.book.put", "ui.cartography_table.take_result", "block.note_block.harp")
+	Register(d, "particle_type", "explosion", "explosion_emitter", "note")
 	for i, name := range []string{"PARTICLES_AND_SOUND_DESTROY_BLOCK", "LAVA_FIZZ", "REDSTONE_TORCH_BURNOUT", "PARTICLES_AND_SOUND_PLANT_GROWTH", "COMPOSTER_FILL", "SOUND_EXTINGUISH_FIRE"} {
 		d.LevelEvents[name] = registry.LevelEvent{Number: int32(1500 + i)}
 	}

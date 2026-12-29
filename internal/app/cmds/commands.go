@@ -57,6 +57,9 @@ type Env struct {
 	Discreet    bool       // operators do not read what the console does
 	Unknown     *text.Text // replaces the answer to a command that nobody knows; an empty one is not sent
 	Parts
+
+	Advancements Advancements
+	Recipes      Recipes
 }
 
 const (
@@ -100,6 +103,8 @@ func New(env Env) *Commands {
 	c.addBlocks()
 	c.addEntities()
 	c.addExperience()
+	c.addAdvancements()
+	c.addRecipes()
 	c.addWorld()
 	c.addTime()
 	c.addBorder()
