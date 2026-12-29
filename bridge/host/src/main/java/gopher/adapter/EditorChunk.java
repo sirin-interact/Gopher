@@ -46,6 +46,7 @@ public class EditorChunk {
     /** The number that leaves a block as it is. */
     private static final int KEEP = 0;
     private static final int BIOME_CELLS = 64;
+    private static final char KEEP_BIOME = 0xFFFF;
 
     private static final String FAST = "com.fastasyncworldedit.";
 
@@ -425,13 +426,17 @@ public class EditorChunk {
 
     private void settle(Object[][] land) {
         for (int i = 0; i < land.length; i++) {
-            for (int cell = 0; land[i] != null && cell < land[i].length; cell++) {
-                Biome biome = land[i][cell] == null ? null : Registry.BIOME.get(NamespacedKey.fromString(Editor.biomeId(land[i][cell])));
-                if (biome != null) {
-                    block((cell & 3) << 2, lowest + i << 4 | cell >> 4 << 2, (cell >> 2 & 3) << 2).setBiome(biome);
+            if (land[i] != null) {
+                char[] numbers = new char[BIOME_CELLS];
+                for (int cell = 0; cell < numbers.length; cell++) {
+                    Biome biome = land[i][cell] == null ? null
+                            : Registry.BIOME.get(NamespacedKey.fromString(Editor.biomeId(land[i][cell])));
+                    numbers[cell] = biome == null ? KEEP_BIOME : (char) Registries.BIOMES.of(biome);
                 }
+                Live.core().blockSetBiomes(world.id(), chunkX, lowest + i, chunkZ, Sections.bytes(numbers));
             }
         }
+        world.refreshChunk(chunkX, chunkZ);
     }
 
     private void fill(Object at, Object tag) {

@@ -2301,4 +2301,17 @@ public final class Core {
         In ans = port.call(620);
         return ans.bool();
     }
+
+    /** Op 621, main, loads. */
+    public void blockSetBiomes(int w, int x, int y, int z, byte[] biomes) {
+        Stack.check(621);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(x);
+        req.i32(y);
+        req.i32(z);
+        req.bytes(biomes);
+        port.call(621);
+    }
 }

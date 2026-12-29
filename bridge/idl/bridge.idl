@@ -431,6 +431,8 @@ op 610 sender.block(sender entity) -> opt<SenderBlock> sync T2;
 // ---- what plugins do around the API ---------------------------------------------------------------------------------
 // Replaces the file of a player who is away. It has the form of server.offline and may lack the statistics. Answers false for somebody who plays.
 op 620 server.keep(id uuid, data nbt) -> bool sync T3;
+// Changes the biomes of a section, which come as from block.biomes. 0xFFFF leaves one as it is.
+op 621 block.setBiomes(w world, x i32, y i32, z i32, biomes bytes) main loads T3;
 
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
