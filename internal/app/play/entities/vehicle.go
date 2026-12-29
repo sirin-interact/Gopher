@@ -483,7 +483,7 @@ func (s *Entities) Drive(p *Player, to geom.Vec3, look geom.Rot, ground bool) bo
 	}
 	look, was := turned(look), v.Body
 	edit(v, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw, b.Vel, b.OnGround = to, look, look.Yaw, way, ground })
-	x.driven = v.Age
+	x.driven, x.level = v.Age, way.Y >= -leastSink
 	r.ents.Moved(v)
 	s.sit(r, v)
 	s.tellWay(v, was)
@@ -494,6 +494,28 @@ func (s *Entities) Drive(p *Player, to geom.Vec3, look geom.Rot, ground bool) bo
 type reins struct {
 	driven int32     // age of the vehicle when that happened last
 	start  geom.Vec3 // where it was then before the first move
+	level  bool      // it did not sink
+}
+
+const leastSink = 1.0 / 32 // blocks in a tick
+
+// Hovering returns the vehicle that the client of a player has just moved without letting it sink, or nil.
+func (s *Entities) Hovering(p *Player) *entity.Entity {
+	r := s.roomOf(p.Entity)
+	if r == nil {
+		return nil
+	}
+	v := r.ents.ByID(p.Vehicle)
+	if v == nil || v.Riders[0] != p.ID {
+		return nil
+	}
+	if weightless, _ := v.Meta[s.known.noGravity].(bool); weightless {
+		return nil
+	}
+	if x := s.reinsOf(p, v); x == nil || !x.level || v.Age-x.driven > 1 {
+		return nil
+	}
+	return v
 }
 
 // reinsOf returns nil when the client of a player does not move what it rides.

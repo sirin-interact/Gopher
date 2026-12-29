@@ -10,6 +10,8 @@ import (
 
 // Permissions are the entries of permissions.yml. They decide while no permission plugin does.
 type Permissions struct {
+	Flat bool // operators of all levels have the same rights
+
 	// what everybody has, and what operators have, with everything the entries include
 	players, operators map[string]bool
 }
@@ -130,6 +132,9 @@ func (p *Permissions) Lookup(operator bool, name string) (value, set bool) {
 func (p *Permissions) May(have, need int, name string) bool {
 	if value, set := p.Lookup(have > 0, name); set {
 		return value
+	}
+	if p != nil && p.Flat {
+		return need <= 0 || have > 0
 	}
 	return have >= need
 }

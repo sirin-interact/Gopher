@@ -395,7 +395,7 @@ func (l *level) tighten(p pos, s state, gone, again bool, at int32, cut state) {
 		l.hookSound(other, attached, on, was, wasOn)
 	}
 	l.hookSound(p, attached, on, was, wasOn)
-	if !gone {
+	if !gone && (l.settings.LooseHooks || l.kind(l.get(p)).is(tripwireHook)) {
 		l.set(p, next, notify)
 		if again {
 			l.aroundHook(p, next, way)

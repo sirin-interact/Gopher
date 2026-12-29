@@ -24,10 +24,11 @@ type Blast struct {
 	Power  float32
 	Fire   bool
 	Spares bool    // blocks stay whole
+	Decay  key.Key // game rule about what is left of broken blocks, empty for the one that fits to Source
 	Push   float32 // it pushes with this force, 0 for a real explosion
 
 	Works        bool          // it does not break blocks but works them, such as buttons and doors
-	Walls        []registry.ID // when it works blocks, only these let nothing through; nil for the usual ones
+	Walls        []registry.ID // only these let nothing through; nil for the usual ones
 	Harm         key.Key       // damage type of one that pushes and hurts, empty when it does not hurt
 	Small, Large registry.ID   // particles, 0 for the usual ones
 	Sound        registry.ID   // 0 for the usual one

@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // Inventory is what a player carries: 36 slots starting with the hotbar, then feet, legs, chest, head and the off hand.
@@ -46,6 +47,7 @@ type Player struct {
 	Inventory Inventory
 	Ender     Inventory // may be nil
 	Held      int       // hotbar slot
+	wielded   registry.ID
 	dread     dread
 	Mode      Mode
 	Previous  Mode // NoMode when it never changed
@@ -245,9 +247,15 @@ func (p *Player) pluck(s *Entities) {
 }
 
 func (p *Player) wear(s *Entities) {
-	held := p.Gear[MainHand].Item
-	if s.dress(p.Entity, &p.Living, p.equipment); p.Gear[MainHand].Item != held {
-		p.swung = 1 // the present tick counts
+	if s.dress(p.Entity, &p.Living, p.equipment); p.Gear[MainHand].Item != p.wielded {
+		p.wielded, p.swung = p.Gear[MainHand].Item, 1 // the present tick counts
+	}
+}
+
+// ready lets what somebody holds count now. Otherwise the damage of one item would go with the enchantments of another.
+func (p *Player) ready(s *Entities) {
+	if r := s.roomOf(p.Entity); r != nil && !r.set.LazyGear && !p.Dead() {
+		s.dress(p.Entity, &p.Living, p.equipment)
 	}
 }
 

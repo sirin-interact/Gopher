@@ -145,6 +145,9 @@ func (v *Visitor) Prepare(ctx context.Context, who port.Player) error {
 		return err
 	}
 	if err := s.events.Configuring(ctx, v); err != nil {
+		if !s.gate.stillOpen(given.opening) {
+			return s.closed()
+		}
 		return err
 	}
 	if v.again {
@@ -180,8 +183,8 @@ func (v *Visitor) Prepare(ctx context.Context, who port.Player) error {
 		return ctx.Err()
 	}
 	leave := sync.OnceFunc(func() {
-		<-s.doorstep
 		s.saves.giveBack(loan)
+		<-s.doorstep
 	})
 	timer := time.AfterFunc(doorstepTime, leave)
 	v.expire = func() { timer.Stop(); leave() }
