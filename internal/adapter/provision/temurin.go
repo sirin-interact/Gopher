@@ -234,7 +234,7 @@ func putJava(root *os.Root, name string, mode os.FileMode, content io.Reader) er
 		return err
 	}
 	permission := os.FileMode(0o644)
-	if mode&0o100 != 0 {
+	if mode&0o100 != 0 || strings.HasPrefix(name, "bin/") {
 		permission = 0o755
 	}
 	f, err := root.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, permission)

@@ -68,7 +68,7 @@ type site struct {
 	packets    *rawpipe.Hub           // nil without plugins
 	game       *game.Game             // belongs to the tick goroutine
 	running    atomic.Bool            // ticks have begun
-	returns    atomic.Bool            // the script for a restart runs at the end
+	returns    atomic.Bool            // the server starts again after its end
 	news       atomic.Pointer[string] // about a newer release of Gopher
 }
 
@@ -84,6 +84,11 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	if s.arena, err = offheap.New[world.Class, world.Ref](plan.ArenaLimit(), shares.ArenaResized); err != nil {
 		return 0, err
 	}
+	defer func() {
+		if t.again && runtime.GOOS == "windows" { // where this process waits for the next one
+			_ = s.arena.Close()
+		}
+	}()
 	phase, helpers := work.Split(runtime.GOMAXPROCS(0))
 	s.helpers, s.pool = helpers, work.NewPool(phase)
 	defer s.pool.Close()
@@ -148,7 +153,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	go readCommands(t.screen.Lines(), s.execute)
 	code = s.server.Run(context.Background())
 	if s.returns.Load() {
-		s.startAgain()
+		s.comeBack()
 	}
 	return code, nil
 }

@@ -34,9 +34,10 @@ type terminal struct {
 	signals chan os.Signal
 	version string // of Minecraft
 	remarks remarks
+	again   bool // start once more after the end
 }
 
-func start(line cli.Line) int {
+func start(line cli.Line) (code int, again bool) {
 	t := terminal{began: clock.Now(), signals: make(chan os.Signal, 8)}
 	signal.Ignore(syscall.SIGPIPE) // a panel that goes away must not take the server with it
 	signal.Notify(t.signals, stopSignals()...)
@@ -48,11 +49,16 @@ func start(line cli.Line) int {
 			}
 		},
 	})
-	defer t.screen.Close()
+	defer func() {
+		_ = t.screen.Close()
+		if t.again {
+			t.screen.Release()
+		}
+	}()
 	var err error
 	if t.output, err = log.Open("logs", t.screen, t.screen.Colour()); err != nil {
 		fmt.Fprintf(t.screen, "gopher: %v\n", err)
-		return exitFailed
+		return exitFailed, false
 	}
 	defer t.output.Close()
 	t.logger = t.output.Logger()
@@ -64,12 +70,11 @@ func start(line cli.Line) int {
 	for _, note := range line.Notes {
 		t.logger.Warnf("%s", note)
 	}
-	code, err := boot(line, &t)
-	if err != nil {
+	if code, err = boot(line, &t); err != nil {
 		t.logger.Errorf("The server could not start: %v", err)
-		return exitFailed
+		return exitFailed, false
 	}
-	return code
+	return code, t.again
 }
 
 // boot also ends without an error when the operator asked for less than a running server or has not agreed to the EULA.

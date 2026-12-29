@@ -1,28 +1,30 @@
 package main
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 
 	"github.com/sirin-interact/gopher/internal/app/server"
+	"github.com/sirin-interact/gopher/internal/platform/proc"
 )
 
-// restart stops the server and runs the script of the settings afterwards. Without the script it only stops, as on Paper.
+// restart stops the server and brings it back: with the script of the settings, or without one in the same console.
 func (s *site) restart() {
-	script := s.settings.RestartScript
-	if about, err := os.Stat(script); err != nil || about.IsDir() {
-		s.log.Warnf("Startup script '%s' does not exist! Stopping server.", script)
-		s.server.Stop(server.Command)
-		return
-	}
 	s.returns.Store(true)
 	s.server.Stop(server.Restart)
 }
 
-// startAgain leaves the script behind when this process ends.
-func (s *site) startAgain() {
+// comeBack leaves the script behind when this process ends, if there is one.
+func (s *site) comeBack() {
+	about, err := os.Stat(s.settings.RestartScript)
+	if err != nil || about.IsDir() {
+		s.terminal.again = true
+		return
+	}
 	path, err := filepath.Abs(s.settings.RestartScript)
 	if err == nil {
 		c := exec.Command("sh", path)
@@ -36,4 +38,18 @@ func (s *site) startAgain() {
 		return
 	}
 	s.log.Infof("Started %s", s.settings.RestartScript)
+}
+
+// startAgain runs the program with the same arguments in the place of this one. That may be a newer program by now.
+func startAgain(args []string, problems io.Writer) int {
+	path, err := os.Executable()
+	code := exitFailed
+	if err == nil {
+		code, err = proc.Replace(path, args)
+	}
+	if err != nil {
+		fmt.Fprintf(problems, "gopher: could not start again: %v\n", err)
+		return exitFailed
+	}
+	return code
 }

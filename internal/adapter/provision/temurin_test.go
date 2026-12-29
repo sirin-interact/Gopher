@@ -2,6 +2,7 @@ package provision
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -26,7 +27,10 @@ func javaArchive(t *testing.T, around, version string) (tarball, zipped []byte) 
 		files["jre/Contents/Info.plist"] = "not needed"
 	}
 	var out bytes.Buffer
-	z := gzip.NewWriter(&out)
+	z, err := gzip.NewWriterLevel(&out, gzip.NoCompression) // this program is large
+	if err != nil {
+		t.Fatal(err)
+	}
 	w := tar.NewWriter(z)
 	for name, content := range files {
 		mode := int64(0o644)
@@ -46,7 +50,21 @@ func javaArchive(t *testing.T, around, version string) (tarball, zipped []byte) 
 	if err := errors.Join(w.Close(), z.Close()); err != nil {
 		t.Fatal(err)
 	}
-	return out.Bytes(), zipOf(t, files)
+	var stored bytes.Buffer
+	packed := zip.NewWriter(&stored)
+	for name, content := range files {
+		w, err := packed.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+		if err == nil {
+			_, err = io.WriteString(w, content)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := packed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes(), stored.Bytes()
 }
 
 func TestJavaIsFetchedWhenNoneFits(t *testing.T) {

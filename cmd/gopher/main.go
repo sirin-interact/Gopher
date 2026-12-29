@@ -51,7 +51,11 @@ func run(args []string, out, problems io.Writer) int {
 	case cli.Update:
 		return renew(line, out, problems)
 	default:
-		return start(line)
+		code, again := start(line)
+		if again && code == exitOK {
+			return startAgain(args, problems)
+		}
+		return code
 	}
 	return exitOK
 }
