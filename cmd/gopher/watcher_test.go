@@ -56,7 +56,7 @@ func (x *eavesdropper) words() {
 	x.hears("Saw AsyncChatDecorateEvent Alice hello", "Saw AsyncChatEvent hello!", "Saw ChatEvent Alice hello!")
 	x.says("<Alice> hello!")
 	x.alice.must("speak in private", x.alice.Chat("between us"))
-	x.alice.hears("between us!")
+	x.alice.hears("between us")
 	if strings.Contains(x.output(), "<Alice> between us!") {
 		x.Error("the console shows a line that a plugin has kept from it")
 	}

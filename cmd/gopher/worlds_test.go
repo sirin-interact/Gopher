@@ -170,13 +170,15 @@ func TestLandOfAPluginsDatapack(t *testing.T) {
 			t.Fatal(err)
 		}
 		noise["sea_level"] = 40
+		shape := noise["noise"].(map[string]any)
+		shape["min_y"], shape["height"] = -2032, 4064
 		content, err := json.Marshal(noise)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for name, content := range map[string]string{
 			"data/mine/worldgen/noise_settings/clear.json": string(content),
-			"data/mine/dimension/clear.json":               `{"type":"minecraft:overworld","generator":{"type":"minecraft:noise","settings":"mine:clear","biome_source":{"type":"minecraft:fixed","biome":"minecraft:plains"}}}`,
+			"data/mine/dimension/clear.json":               `{"type":"mine:tall","generator":{"type":"minecraft:noise","settings":"mine:clear","biome_source":{"type":"minecraft:fixed","biome":"minecraft:plains"}}}`,
 		} {
 			name = filepath.Join(pack, filepath.FromSlash(name))
 			if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o755), os.WriteFile(name, []byte(content), 0o644)); err != nil {
@@ -193,7 +195,7 @@ func TestLandOfAPluginsDatapack(t *testing.T) {
 		alice.until("the clear land", func() bool { return alice.World() == "mine:clear" })
 		alice.must("arrive there", alice.Ready(soon(t)))
 		alice.until("land", func() bool {
-			deep, there := alice.Block(geom.BlockPos{X: 8, Y: -50, Z: 8})
+			deep, there := alice.Block(geom.BlockPos{X: 8, Y: -2000, Z: 8})
 			return there && deep != 0
 		})
 		r.command("stop")
