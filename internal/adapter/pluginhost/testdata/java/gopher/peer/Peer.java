@@ -193,6 +193,9 @@ public final class Peer implements Calls {
     }
 
     @Override
+    public void turn() {}
+
+    @Override
     public void playerAdded(PlayerInfo info) {
         notes.append("player ").append(info.name()).append(' ').append(info.base().uuid()).append(' ').append(info.profile().props().get(0).value()).append(';');
     }

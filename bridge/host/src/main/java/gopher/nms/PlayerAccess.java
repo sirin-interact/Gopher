@@ -14,8 +14,9 @@ import org.bukkit.inventory.ItemStack;
 public final class PlayerAccess {
     private PlayerAccess() {}
 
+    /** Those whom a plugin has made for somebody who is away have their own items. */
     private static HostPlayer of(Object official) {
-        return EntityAccess.get(official, "bukkitEntity") instanceof HostPlayer player ? player : null;
+        return EntityAccess.get(official, "bukkitEntity") instanceof HostPlayer player && player.official() == null ? player : null;
     }
 
     /** Plugins read much of it out of fields, so these follow the core once per tick while somebody asks. */

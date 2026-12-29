@@ -57,7 +57,8 @@ var spigotNamed = []string{"AxGraves", "GSit", "ImageFrame", "InteractiveChat"}
 
 // innerComplaints are errors that these plugins report on every server like this one, or without their own servers.
 var innerComplaints = []string{"[missing] org.bukkit.OfflinePlayer#incrementStatistic", "ailed to check for update",
-	"[GrimAC] Failed to register Brigadier native completions", // its library looks for a class that 26.4 has no longer
+	"[GrimAC] Failed to register Brigadier native completions",  // its library looks for a class that 26.4 has no longer
+	"Unable to read packet ServerboundChunkBatchReceivedPacket", // from somebody who has just left
 	"[com.sk89q.worldedit.world.registry.LegacyMapper] Unknown", "UpdateNotification] Failed to check"}
 
 // insider is a server with such a plugin and two players, of whom Alice is an operator.
@@ -518,7 +519,7 @@ func tryHiddenOres(e *insider) {
 	}
 	hole := geom.BlockPos{X: from.X, Y: from.Y + 4, Z: from.Z + 4}
 	e.command("gamemode creative Alice")
-	e.says("creative")
+	e.says("Creative Mode")
 	e.alice.must("dig", e.alice.Dig(soon(e.T), hole, geom.West))
 	hole.X++
 	carl.seesBlock(hole, ore)
@@ -681,6 +682,14 @@ func tryPockets(e *insider) {
 		e.alice.must("close the window", e.alice.CloseWindow())
 		e.alice.until("it in the inventory", func() bool { return e.alice.carries(name) > 0 })
 	}
+	carl, _ := e.enter("Carl") // nobody has looked at his things before he leaves
+	e.command("give Carl minecraft:emerald 4")
+	carl.until("emeralds", func() bool { return carl.carries("minecraft:emerald") == 4 })
+	carl.Close()
+	e.says("Carl left the game")
+	e.alice.runs("invsee Carl")
+	moves("minecraft:emerald")
+
 	e.command("give Bob minecraft:diamond 5")
 	e.command("give Bob minecraft:apple 3")
 	e.bob.until("his things", func() bool { return e.bob.carries(diamond) == 5 && e.bob.carries(apple) == 3 })
