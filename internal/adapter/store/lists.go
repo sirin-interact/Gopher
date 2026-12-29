@@ -267,7 +267,10 @@ func (l *List) write(entries []listEntry) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", l.name, err)
 	}
-	if err := replaceFile(l.name, "", content); err != nil {
+	if err = locked(l.name); err == nil {
+		err = replaceFile(l.name, "", content)
+	}
+	if err != nil {
 		return fmt.Errorf("%s: %w", l.name, err)
 	}
 	return nil

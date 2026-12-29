@@ -68,9 +68,6 @@ func (k *Keeper) work() {
 
 func (c *Config) setProperties(changes map[string]string) error {
 	path := c.path(c.opt.PropertiesFile)
-	if target, err := filepath.EvalSymlinks(path); err == nil {
-		path = target
-	}
 	old, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("config: keep a setting: %w", err)
@@ -82,15 +79,39 @@ func (c *Config) setProperties(changes map[string]string) error {
 	if content == string(old) {
 		return nil
 	}
-	err = replaceFile(path, content)
-	// A file that a container has mounted alone cannot be replaced. When the disk is full, the old content is better than a part of the new one.
-	if in := new(os.LinkError); errors.As(err, &in) || errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS) {
-		err = overwrite(path, content)
-	}
-	if err != nil {
+	if err := change(path, content); err != nil {
 		return fmt.Errorf("config: keep a setting: %w", err)
 	}
 	return nil
+}
+
+// change gives a file that is there another content, all of it or nothing. When the disk is full, the old content stays.
+func change(path, content string) error {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+	if err := locked(path); err != nil {
+		return err
+	}
+	err := replaceFile(path, content)
+	// A file that a container has mounted alone cannot be replaced.
+	if in := new(os.LinkError); errors.As(err, &in) || errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS) {
+		err = overwrite(path, content)
+	}
+	return err
+}
+
+// locked returns an error for a file that its owner has made read-only. Another one could take its place all the same.
+func locked(path string) error {
+	about, err := os.Stat(path)
+	if err != nil || about.Mode().Perm()&0o222 != 0 {
+		return nil
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 func overwrite(path, content string) error {
