@@ -164,7 +164,7 @@ func (s *Entities) launchEye(p *Player, slot int, kind registry.ID, st item.Stac
 	e.Next = e.Body
 	s.loadEye(e, nbt.NewCompound().Put("Item", s.env.Items.Encode(st.WithCount(1))))
 	s.PointEye(e, geom.Vec3{X: float64(to.X), Y: float64(to.Y), Z: float64(to.Z)}, true)
-	if !s.appear(e, s.Level(p.Entity), ByDefault) {
+	if !s.bring(p, e, s.Level(p.Entity), ByDefault) {
 		return
 	}
 	s.noise(p.Entity, noise.Shoot)

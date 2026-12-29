@@ -105,6 +105,18 @@ func (s *Entities) appear(e *entity.Entity, l *tick.Level, why Reason) bool {
 	return true
 }
 
+// bring is appear for what a player pays for with an item. A listener may kill the player, whose items lie around then.
+func (s *Entities) bring(p *Player, e *entity.Entity, l *tick.Level, why Reason) bool {
+	if !s.welcome(e, l, why) || l.Ents.ByID(e.ID) != nil || p.gone() {
+		return false
+	}
+	s.enter(e, l)
+	return true
+}
+
+// gone reports whether nobody is there any more who could pay.
+func (p *Player) gone() bool { return p.Dead() || !alive(p.Entity) }
+
 // Introduce is Enter for an entity that is new to the world. It asks whether anybody minds a being, and returns false for that.
 func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool, error) {
 	if l.Ents.ByUUID(e.UUID) != nil {

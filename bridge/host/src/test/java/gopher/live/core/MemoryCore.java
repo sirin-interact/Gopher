@@ -504,6 +504,8 @@ public final class MemoryCore implements Link {
         out.list(List.<byte[]>of(), Out::bytes);
         out.list(List.<byte[]>of(), Out::bytes);
         out.list(List.<byte[]>of(), Out::bytes);
+        out.list(List.<Pos>of(), Out::pos);
+        out.list(List.<Pos>of(), Out::pos);
         Events.ChunkGenerate event = (Events.ChunkGenerate) Events.read(Events.ChunkGenerate.NUMBER, TestRegion.carry(out));
         live.event(event);
         return event;

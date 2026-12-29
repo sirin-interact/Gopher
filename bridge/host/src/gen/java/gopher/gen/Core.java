@@ -425,10 +425,10 @@ public final class Core {
         return Border.read(ans);
     }
 
-    /** Op 221, main. */
+    /** Op 221, sync. */
     public int worldMake(Loc at, int type, byte[] data) {
         Stack.check(221);
-        Port port = link.port(Link.MAIN);
+        Port port = link.port(Link.SYNC);
         Out req = port.out;
         Loc.write(req, at);
         req.i32(type);
@@ -2586,6 +2586,34 @@ public final class Core {
         req.bytes(t);
         req.i32(as);
         In ans = port.call(845);
+        return ans.bytes();
+    }
+
+    /** Op 846, free. */
+    public List<BlockSet> landTree(int pX, int pY, int pZ, int species, long seed, int reach, int depth, int top, byte[] around) {
+        Stack.check(846);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(pX);
+        req.i32(pY);
+        req.i32(pZ);
+        req.u8(species);
+        req.i64(seed);
+        req.u8(reach);
+        req.u8(depth);
+        req.i32(top);
+        req.bytes(around);
+        In ans = port.call(846);
+        return ans.list(BlockSet::read);
+    }
+
+    /** Op 847, sync. */
+    public byte[] landTake(int id) {
+        Stack.check(847);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(id);
+        In ans = port.call(847);
         return ans.bytes();
     }
 

@@ -2,6 +2,7 @@ package plugapi
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
 	"math"
 
@@ -9,12 +10,15 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // Works are what plugins do with blocks and loot besides changing the world.
@@ -27,6 +31,7 @@ type Works interface {
 	// Order lets a block do something at once. It is false when it cannot.
 	Order(l *tick.Level, at geom.BlockPos, what string, v *nbt.Compound) (answer any, ok bool)
 	// Tree plans one, or nothing when there is no room.
+	// Tree may be called on any goroutine when nobody else knows the level.
 	Tree(l *tick.Level, at geom.BlockPos, species uint8, seed int64) ([]BlockSet, error)
 	// EditSign is false where no sign is.
 	EditSign(p *entities.Player, at geom.BlockPos, front bool) bool
@@ -122,6 +127,49 @@ func (t pluginThread) WorldTree(where Loc, species uint8, seed int64) ([]BlockSe
 		}
 	}
 	return t.ops.WorldTree(where, species, seed)
+}
+
+// plot is a piece of land that is in no world yet.
+type plot struct {
+	world.Blocks
+	corner geom.BlockPos
+	side   int32
+	top    int32
+	states []byte
+}
+
+const (
+	nowhere     = math.MaxUint16 // the state of a place that does not exist
+	tallestLand = 4096
+)
+
+func (x *plot) Get(p geom.BlockPos) (registry.State, bool) {
+	dx, dy, dz := p.X-x.corner.X, p.Y-x.corner.Y, p.Z-x.corner.Z
+	if dx < 0 || dz < 0 || dy < 0 || dx >= x.side || dz >= x.side || p.Y >= x.top {
+		return 0, false
+	}
+	at := 2 * ((int(dy)*int(x.side)+int(dz))*int(x.side) + int(dx))
+	if at >= len(x.states) {
+		return block.Air, true
+	}
+	s := binary.BigEndian.Uint16(x.states[at:])
+	return registry.State(s), s != nowhere
+}
+
+func (o ops) LandTree(p geom.BlockPos, species uint8, seed int64, reach, depth uint8, top int32, around []byte) ([]BlockSet, error) {
+	if o.api.game.Works == nil {
+		return nil, ErrUnsupported
+	}
+	x := &plot{corner: geom.BlockPos{X: p.X - int32(reach), Y: p.Y - int32(depth), Z: p.Z - int32(reach)}, side: 2*int32(reach) + 1, top: top, states: around}
+	if len(around)%2 != 0 || top <= x.corner.Y || top-x.corner.Y > tallestLand {
+		return nil, fmt.Errorf("%w: no land for a tree", ErrArgument)
+	}
+	for i := 0; i < len(around); i += 2 {
+		if s := binary.BigEndian.Uint16(around[i:]); s != nowhere && int(s) >= len(o.api.data.States) {
+			return nil, fmt.Errorf("%w: no state %d", ErrArgument, s)
+		}
+	}
+	return o.api.game.Works.Tree(&tick.Level{Dim: &world.Dimension{MinY: x.corner.Y, Sections: (top - x.corner.Y + 15) / 16}, Blocks: x}, p, species, seed)
 }
 
 func (o ops) PlayerEditSign(id int32, at geom.BlockPos, front bool) (bool, error) {

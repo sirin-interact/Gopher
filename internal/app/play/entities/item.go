@@ -242,7 +242,7 @@ func (w *worker) step(e *entity.Entity, n *itemMotion, gravity float64) (f felt,
 
 func (it *Item) settle(s *Entities, e *entity.Entity) {
 	it.drift, it.Delay, it.calm, it.speed = it.next.drift, it.next.delay, it.next.calm, it.next.speed
-	e.SetFlag(s.known.flags, flagBurning, it.fire > 0)
+	s.flame(e, it.fire > 0)
 }
 
 func (it *Item) survives(s *Entities, damage registry.ID) bool { return s.resists(it.Stack, damage) }
@@ -367,7 +367,7 @@ func (s *Entities) Throw(p *Player, st item.Stack) bool {
 	e := s.throwItem(p.Entity, st)
 	it := e.Logic.(*Item)
 	it.Thrower, e.Dim = p.UUID, p.Dim
-	if !s.env.Listener.Dropping(p, e) {
+	if !s.env.Listener.Dropping(p, e) && alive(p.Entity) {
 		s.takeBack(p, it.Stack)
 		return false
 	}

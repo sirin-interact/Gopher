@@ -46,12 +46,14 @@ func (m *maker) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPo
 		return nil, nil, errNoMaker
 	}
 	e := event.ChunkGenerate{W: m.w, X: p.X, Z: p.Z}
+	var blocks, fluids []world.ScheduledTick
 	if m.under != nil {
 		c, entities, err := m.under.Generate(ctx, d, p)
 		if err != nil {
 			return nil, nil, err
 		}
 		describe(&e, c, entities)
+		blocks, fluids = c.BlockTicks, c.FluidTicks
 		c.Release()
 	}
 	limited, cancel := context.WithTimeout(ctx, m.patience)
@@ -60,6 +62,7 @@ func (m *maker) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPo
 		return nil, nil, fmt.Errorf("the plugin did not make chunk %d %d: %w", p.X, p.Z, err)
 	}
 	c := d.NewColumn(p)
+	c.BlockTicks, c.FluidTicks = blocks, fluids
 	entities, err := m.api.build(c, &e)
 	if err != nil {
 		c.Release()
@@ -107,6 +110,23 @@ func (a *API) build(c *world.Column, e *event.ChunkGenerate) (entities []*nbt.Co
 			return nil, fmt.Errorf("%w: an entity that is no compound", ErrArgument)
 		}
 		entities = append(entities, body)
+	}
+	for list, places := range map[*[]world.ScheduledTick][]geom.BlockPos{&c.BlockTicks: e.BlockTicks, &c.FluidTicks: e.FluidTicks} {
+		for _, at := range places {
+			if at.Chunk() != c.Pos || at.Y < c.Dim.MinY || at.Y >= c.Dim.MinY+16*c.Dim.Sections {
+				return nil, fmt.Errorf("%w: an update at %v", ErrArgument, at)
+			}
+			s := c.Get(at.X, at.Y, at.Z)
+			target := a.data.States[s].Block
+			if list == &c.FluidTicks {
+				if f := &a.data.Fluids[a.data.States[s].Fluid]; f.Amount > 0 {
+					target = f.Fluid
+				} else {
+					continue
+				}
+			}
+			*list = append(*list, world.ScheduledTick{Pos: at, Target: target, Seq: uint32(len(*list))})
+		}
 	}
 	return entities, nil
 }

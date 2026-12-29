@@ -7,7 +7,9 @@ import gopher.gen.Num;
 import gopher.live.FieldTable;
 import gopher.live.Live;
 import gopher.live.world.Places;
+import gopher.live.world.state.BlockStates;
 import gopher.value.HostSkinParts;
+import gopher.value.block.BlockForms;
 import gopher.value.data.Forms;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
@@ -15,6 +17,7 @@ import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.ResolvableProfile;
+import io.papermc.paper.potion.SuspiciousEffectEntry;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -24,13 +27,20 @@ import java.util.UUID;
 import net.kyori.adventure.sound.Sound.Source;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Ageable;
 import org.bukkit.entity.Allay;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.FallingBlock;
+import org.bukkit.entity.Firework;
 import org.bukkit.entity.Interaction;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mannequin;
@@ -39,6 +49,8 @@ import org.bukkit.entity.ZombieVillager;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MainHand;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.util.Vector;
 
@@ -246,8 +258,140 @@ public final class RareTraits {
             ProjectileTraits.setShooter(self, shooter);
         }
 
+        public static ItemStack getItem(HostEntity self) {
+            return ((AbstractArrow) self).getItemStack();
+        }
+
+        public static void setItem(HostEntity self, ItemStack item) {
+            ((AbstractArrow) self).setItemStack(item);
+        }
+
         public static Sound getHitSound(HostEntity self) {
             return Sound.ENTITY_ARROW_HIT;
+        }
+    }
+
+    /** Older names of values that have others now. */
+    public static final class OfRocket {
+        private OfRocket() {}
+
+        private static Firework rocket(HostEntity self) {
+            return (Firework) self;
+        }
+
+        public static int getLife(HostEntity self) {
+            return rocket(self).getTicksFlown();
+        }
+
+        public static boolean setLife(HostEntity self, int ticks) {
+            rocket(self).setTicksFlown(ticks);
+            return true;
+        }
+
+        public static int getMaxLife(HostEntity self) {
+            return rocket(self).getTicksToDetonate();
+        }
+
+        public static boolean setMaxLife(HostEntity self, int ticks) {
+            rocket(self).setTicksToDetonate(ticks);
+            return true;
+        }
+
+        public static boolean isDetonated(HostEntity self) {
+            return self.isDead();
+        }
+    }
+
+    public static final class OfFallingBlock {
+        private static final String BLOCK = "BlockState";
+        private static final String INSIDE = "TileEntityData";
+
+        private OfFallingBlock() {}
+
+        public static BlockState getBlockState(HostEntity self) {
+            BlockData block = ((FallingBlock) self).getBlockData();
+            return BlockStates.loose(block == null ? Material.SAND.createBlockData() : block,
+                    self.field(INSIDE) instanceof Compound inside && !inside.isEmpty() ? inside : null);
+        }
+
+        public static void setBlockState(HostEntity self, BlockState state) {
+            self.field(BLOCK, BlockForms.stateOf(state.getBlockData()));
+            Compound inside = BlockStates.tileOf(state);
+            self.field(INSIDE, inside == null ? Compound.EMPTY : inside);
+        }
+    }
+
+    /** What the next bowl of stew from a brown mooshroom does. */
+    public static final class OfMooshroom {
+        private static final String STEW = "stew_effects";
+
+        private OfMooshroom() {}
+
+        public static List<SuspiciousEffectEntry> getStewEffects(HostEntity self) {
+            List<SuspiciousEffectEntry> effects = new ArrayList<>();
+            List<Object> stored = Nbt.elements(self.field(STEW));
+            for (Object each : stored == null ? List.of() : stored) {
+                Compound effect = (Compound) each;
+                PotionEffectType type = Registry.MOB_EFFECT.get(NamespacedKey.fromString(effect.string("id")));
+                if (type != null) {
+                    effects.add(SuspiciousEffectEntry.create(type, effect.integer("duration", USUAL_STEW)));
+                }
+            }
+            return effects;
+        }
+
+        private static final int USUAL_STEW = 160;
+
+        public static void setStewEffects(HostEntity self, List<SuspiciousEffectEntry> effects) {
+            List<Object> stored = new ArrayList<>();
+            for (SuspiciousEffectEntry effect : effects) {
+                stored.add(Compound.builder().put("id", effect.effect().getKey().toString())
+                        .put("duration", effect.duration()).build());
+            }
+            self.field(STEW, stored.isEmpty() ? Compound.EMPTY : stored);
+        }
+
+        public static boolean hasEffectsForNextStew(HostEntity self) {
+            return !getStewEffects(self).isEmpty();
+        }
+
+        public static List<PotionEffect> getEffectsForNextStew(HostEntity self) {
+            return getStewEffects(self).stream().map(each -> each.effect().createEffect(each.duration(), 0)).toList();
+        }
+
+        public static boolean addEffectToNextStew(HostEntity self, SuspiciousEffectEntry effect, boolean overwrite) {
+            List<SuspiciousEffectEntry> effects = getStewEffects(self);
+            for (int i = 0; i < effects.size(); i++) {
+                if (effects.get(i).effect().equals(effect.effect())) {
+                    if (!overwrite || effects.get(i).duration() == effect.duration()) {
+                        return false;
+                    }
+                    effects.remove(i);
+                    break;
+                }
+            }
+            effects.add(effect);
+            setStewEffects(self, effects);
+            return true;
+        }
+
+        public static boolean addEffectToNextStew(HostEntity self, PotionEffect effect, boolean overwrite) {
+            return addEffectToNextStew(self, SuspiciousEffectEntry.create(effect.getType(), effect.getDuration()), overwrite);
+        }
+
+        public static boolean removeEffectFromNextStew(HostEntity self, PotionEffectType type) {
+            List<SuspiciousEffectEntry> effects = getStewEffects(self);
+            boolean had = effects.removeIf(effect -> effect.effect().equals(type));
+            setStewEffects(self, effects);
+            return had;
+        }
+
+        public static boolean hasEffectForNextStew(HostEntity self, PotionEffectType type) {
+            return getStewEffects(self).stream().anyMatch(effect -> effect.effect().equals(type));
+        }
+
+        public static void clearEffectsForNextStew(HostEntity self) {
+            setStewEffects(self, List.of());
         }
     }
 
