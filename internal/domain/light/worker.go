@@ -8,7 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
-// place is a position within a job: 20 bits x, 20 bits z, 10 bits y. Queue entries add the faces to visit and two flags.
+// place is a position within a job: 20 bits x, 20 bits z, 13 bits y. Queue entries add the faces to visit and two flags.
 type place uint64
 
 const (
@@ -17,10 +17,10 @@ const (
 
 	inSection = 15 | 15<<zShift | 15<<yShift
 
-	facesShift = 50
+	facesShift = 53
 	allFaces   = 63 << facesShift
-	emits      = 1 << 56 // the entry itself is a source and still has to be written
-	shaped     = 1 << 57 // the block may have a shape that holds light back
+	emits      = 1 << 59 // the entry itself is a source and still has to be written
+	shaped     = 1 << 60 // the block may have a shape that holds light back
 
 	positionMask = 1<<facesShift - 1
 )

@@ -91,7 +91,7 @@ type Column struct {
 	LightValid bool
 	Rev        uint32
 	Sec        []Section
-	Heights    [6][43]uint64           // indexed by heightmap type id
+	Heights    [6][wordsPerMap]uint64  // indexed by heightmap type id
 	Entities   map[uint32]*BlockEntity // y<<8 | z<<4 | x, y relative to MinY
 	BlockTicks []ScheduledTick
 	FluidTicks []ScheduledTick

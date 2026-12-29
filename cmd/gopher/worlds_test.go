@@ -89,7 +89,7 @@ func writeSky(t *testing.T, k *kit, pack string) {
 	if err := json.Unmarshal(content, &kind); err != nil {
 		t.Fatal(err)
 	}
-	kind["height"], kind["logical_height"] = 704, 704
+	kind["min_y"], kind["height"], kind["logical_height"] = -2032, 4064, 4064
 	const layers = `{"type":"minecraft:flat","settings":{"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:glass","height":3}],"structure_overrides":[]}}`
 	content, err := json.Marshal(kind)
 	if err != nil {
@@ -122,13 +122,13 @@ func TestDimensionsOfADatapack(t *testing.T) {
 			t.Error("nobody says that a dimension stays closed")
 		}
 		alice := r.join(client.Options{Name: "Alice"})
-		r.command("execute in mine:sky/high run tp Alice 8.5 630 8.5")
+		r.command("execute in mine:sky/high run tp Alice 8.5 2022 8.5")
 		alice.until("the sky", func() bool { return alice.World() == "mine:sky/high" })
 		alice.must("arrive", alice.Ready(soon(t)))
-		top := geom.BlockPos{X: 9, Y: 639, Z: 8}
-		r.command("execute in mine:sky/high run setblock 9 639 8 minecraft:glowstone")
+		top := geom.BlockPos{X: 9, Y: 2031, Z: 8}
+		r.command("execute in mine:sky/high run setblock 9 2031 8 minecraft:glowstone")
 		alice.seesBlock(top, "minecraft:glowstone")
-		alice.seesBlock(geom.BlockPos{X: 9, Y: -62, Z: 8}, "minecraft:glass")
+		alice.seesBlock(geom.BlockPos{X: 9, Y: -2030, Z: 8}, "minecraft:glass")
 		stop(r)
 
 		r = k.start(t, dir)

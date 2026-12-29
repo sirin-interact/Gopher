@@ -60,11 +60,12 @@ func TestReplaceIsLikeManySets(t *testing.T) {
 		if a.ChangedSections() != b.ChangedSections() || a.RelightSections() != b.RelightSections() {
 			t.Fatal("other sections are marked")
 		}
+		changed, unlit := a.ChangedSections(), a.RelightSections()
 		for s := range len(a.Sec) {
-			if a.ChangedSections()>>s&1 != 0 && *a.ChangedCells(s) != *b.ChangedCells(s) {
+			if changed.Has(s) && *a.ChangedCells(s) != *b.ChangedCells(s) {
 				t.Fatal("other cells are marked as changed")
 			}
-			if a.RelightSections()>>s&1 != 0 && *a.RelightCells(s) != *b.RelightCells(s) {
+			if unlit.Has(s) && *a.RelightCells(s) != *b.RelightCells(s) {
 				t.Fatal("other cells wait for light")
 			}
 		}

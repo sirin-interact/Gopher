@@ -470,7 +470,7 @@ func TestDimensionsOfDatapacks(t *testing.T) {
 		must(t, err)
 		data := testData(t, version)
 		kinds := data.Reg["minecraft:dimension_type"]
-		for name, text := range map[key.Key]string{"my:high": `{min_y:-64,height:704,has_skylight:1b}`, "my:higher": `{min_y:-2032,height:4064,has_skylight:1b}`} {
+		for name, text := range map[key.Key]string{"my:high": `{min_y:-64,height:704,has_skylight:1b}`, "my:higher": `{min_y:-2032,height:4064,has_skylight:1b}`, "my:highest": `{min_y:-2032,height:4080}`} {
 			kinds.ByKey[name] = registry.ID(len(kinds.Keys))
 			kinds.Keys, kinds.Values = append(kinds.Keys, name), append(kinds.Values, snbt(t, text))
 		}
@@ -478,14 +478,14 @@ func TestDimensionsOfDatapacks(t *testing.T) {
 		l, info := openLevel(t, o)
 		must(t, l.Save(info))
 		must(t, l.Close())
-		o.Dimensions = snbt(t, `{"my:deep/cave":{type:"my:high",generator:{type:"minecraft:flat"}},"my:sky":{type:"my:higher",generator:{}},"my:gone":{type:"my:unknown",generator:{}},
+		o.Dimensions = snbt(t, `{"my:deep/cave":{type:"my:high",generator:{type:"minecraft:flat"}},"my:sky":{type:"my:higher",generator:{}},"my:gone":{type:"my:unknown",generator:{}},"my:tower":{type:"my:highest",generator:{}},
 			"minecraft:the_end":{type:"minecraft:the_end",generator:{type:"minecraft:flat"}}}`)
 		l, info = openLevel(t, o)
 		var names []key.Key
 		for _, d := range info.Dimensions {
 			names = append(names, d.Key)
 		}
-		if !slices.Equal(names, []key.Key{overworld, nether, end, "my:deep/cave"}) || info.Dimensions[3].Sections != 44 {
+		if !slices.Equal(names, []key.Key{overworld, nether, end, "my:deep/cave", "my:sky"}) || info.Dimensions[3].Sections != 44 || info.Dimensions[4].Sections != 254 {
 			t.Errorf("version %d: the dimensions are %q", version, names)
 		}
 		settings, err := l.Saved(info.Dimensions[0], genSettings)
@@ -499,7 +499,7 @@ func TestDimensionsOfDatapacks(t *testing.T) {
 		must(t, l.Save(info))
 		must(t, l.Close())
 		out.Close()
-		for _, want := range []string{"my:higher is 4064 blocks high", `"my:unknown"`} {
+		for _, want := range []string{"my:highest is 4080 blocks high", `"my:unknown"`} {
 			if !strings.Contains(lines.String(), want) {
 				t.Errorf("version %d: nobody says %s in %s", version, want, lines.String())
 			}
@@ -507,6 +507,7 @@ func TestDimensionsOfDatapacks(t *testing.T) {
 		o.Dimensions = nil
 		o.Log = log.Logger{}
 		delete(kinds.ByKey, "my:high")
+		delete(kinds.ByKey, "my:higher")
 		if _, info = openLevel(t, o); len(info.Dimensions) != 3 {
 			t.Errorf("version %d: without the datapack there are %d dimensions", version, len(info.Dimensions))
 		}
