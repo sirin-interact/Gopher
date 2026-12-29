@@ -203,6 +203,9 @@ func TestInsidersAlone(t *testing.T) {
 					if version != provision.Versions()[0] && p.name == "DecentHolograms" {
 						t.Skip("it has no release for this version")
 					}
+					if v := provision.Versions(); p.name == "Veinminer" && version != v[0] && version != v[len(v)-1] {
+						t.Skip("its file is for the internals of another version")
+					}
 					dir := k.pluginFolder(t, "", jars(append(slices.Clone(p.needs), p.jar)...)...)
 					if version == provision.Versions()[0] && !leaveNames(t, dir, version) && slices.Contains(spigotNamed, p.name) {
 						t.Skip("GOPHER_PAPER is not set, so nobody knows the names of Spigot")
