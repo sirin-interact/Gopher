@@ -470,14 +470,12 @@ func useTntWith(l *level, p pos, s state, c *Click) result {
 	if id != k.flint && id != k.fireCharge {
 		return passed
 	}
-	if !l.lights(p, s, FuseByPlayer, c.By.Body(), Nowhere) || !l.prime(p, c.By.Body(), primeFuse) {
+	if !l.flag("minecraft:tnt_explodes") || !l.lights(p, s, FuseByPlayer, c.By.Body(), Nowhere) || id == k.fireCharge && !l.spend(c) || !l.prime(p, c.By.Body(), primeFuse) {
 		return refused
 	}
 	l.set(p, block.Air, notify)
 	if id == k.flint {
 		l.wearOut(c, 1)
-	} else {
-		l.spend(c)
 	}
 	return done
 }
