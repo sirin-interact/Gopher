@@ -186,7 +186,7 @@ func equipment(e *Encoder, m *out.Equipment) {
 			slot |= 0x80
 		}
 		e.U8(slot)
-		e.Item(m.Slots[i].Item)
+		e.Shown(m.Slots[i].Item)
 	}
 }
 

@@ -133,7 +133,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 51+59+183+22 || count["silent"] != 54 {
+	if count["honoured"] != 51+65+183+22 || count["silent"] != 54 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -142,7 +142,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 		count        int
 	}{
 		{"server.properties", "", unsupported.properties, 11},
-		{"global", "", unsupported.global, 42},
+		{"global", "", unsupported.global, 36},
 		{"world", "", unsupported.world, 93},
 		{"spigot", "", unsupported.spigot, 2},
 		{"spigot", "world-settings.default.", unsupported.spigotWorld, 7},

@@ -178,7 +178,7 @@ type links struct {
 func (s *site) openLinks() (l *links, err error) {
 	c := s.settings
 	l = &links{limit: c.CompressionThreshold}
-	if l.codec, err = codec.New(codec.Config{Table: codec.NewTable(), Data: s.data, Packets: s.data.Packets, Warn: seldom(s.log.Warnf), Views: codec.Views{
+	if l.codec, err = codec.New(codec.Config{Table: codec.NewTable(), Data: s.data, Packets: s.data.Packets, Whole: c.WholeItems, Warn: seldom(s.log.Warnf), Views: codec.Views{
 		Blocks: func(c *world.Column, i int) codec.Cells { return codec.Cells(c.Blocks(i)) },
 		Biomes: func(c *world.Column, i int) codec.Cells { return codec.Cells(c.Biomes(i)) },
 		Sky:    func(c *world.Column, i int) *[2048]byte { return (*[2048]byte)(c.Levels(world.Sky, i)) },
@@ -334,7 +334,7 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Relist: f.guests.Reload, Keep: f.keeper.Keep,
 		Known: accounts.known, Joined: accounts.joined, Advancements: game.Advancements{Disabled: c.DisabledAdvancements, Strict: c.StrictAdvancements, Unsaved: !c.Save.Advancements},
 		PauseAfter: c.PauseWhenEmpty, DoublingPortals: c.Exploits.PortalDuplication, Obituaries: game.Obituaries{Named: c.LogNamedDeaths, Villagers: c.LogVillagerDeaths},
-		Books: container.BookLimit{Page: c.BookPage, Share: c.BookShare},
+		Books: container.BookLimit{Page: c.BookPage, Share: c.BookShare}, Hidden: hiddenItems(c),
 	}
 	if c.Unknown != nil {
 		o.Unknown = &c.Unknown.Text

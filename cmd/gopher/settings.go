@@ -5,8 +5,10 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/config"
+	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -182,6 +184,19 @@ func raiseLimits(d *registry.Data, highest map[string]float64) (unknown []string
 		d.Attributes[id].Max = max(most, d.Attributes[id].Min)
 	}
 	return unknown
+}
+
+// hiddenItems is nil when the settings hide nothing.
+func hiddenItems(c *config.Config) *game.HiddenItems {
+	h := &c.Hidden
+	if !h.Enabled {
+		return nil
+	}
+	x := &game.HiddenItems{All: item.Hidden(h.All), Models: map[string]item.Hidden{}}
+	for model, own := range h.Models {
+		x.Models[model] = item.Hidden(own)
+	}
+	return x
 }
 
 // packetLimit is the stricter one of the two that the files can have.

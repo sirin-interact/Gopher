@@ -1,16 +1,3 @@
-anticheat:
-  obfuscation: !together
-    items:
-      all-models:
-        also-obfuscate: []
-        dont-obfuscate: [minecraft:lodestone_tracker]
-        sanitize-count: true
-      enable-item-obfuscation: false
-      model-overrides: !whole
-        minecraft:elytra:
-          also-obfuscate: []
-          dont-obfuscate: [minecraft:damage]
-          sanitize-count: true
 commands:
   ride-command-allow-player-as-vehicle: false
   server-side-dimension-suggestions: true
@@ -63,8 +50,6 @@ time:
   affects-all-worlds: false
 unsupported-settings:
   allow-headless-pistons: false
-  oversized-item-component-sanitizer:
-    dont-sanitize: []
   skip-tripwire-hook-placement-validation: false
   skip-vanilla-damage-tick-when-shield-blocked: false
   update-equipment-on-player-actions: true

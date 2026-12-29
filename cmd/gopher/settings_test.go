@@ -15,9 +15,11 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/config"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
+	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -42,7 +44,7 @@ func TestEverySettingIsUsed(t *testing.T) {
 		source.Write(content)
 	}
 	// Whole parts go on to other packages, or a method of the configuration uses the field.
-	whole := []string{"AntiXray", "Tracking", "Properties", "Global", "Port", "Host"}
+	whole := []string{"AntiXray", "Hidden", "Tracking", "Properties", "Global", "Port", "Host"}
 	var visit func(path string, x reflect.Type)
 	visit = func(path string, x reflect.Type) {
 		for i := range x.NumField() {
@@ -291,6 +293,18 @@ func TestUsualSettingsAreThoseOfTheGame(t *testing.T) {
 	}
 	if rate, interval := packetLimit(c); rate != 500 || interval != 7*time.Second {
 		t.Errorf("got %v packets in %v", rate, interval)
+	}
+}
+
+func TestHiddenItems(t *testing.T) {
+	if hiddenItems(load(t, nil)) != nil {
+		t.Error("items are hidden although nobody wants it")
+	}
+	c := load(t, map[string]string{"config/paper-global.yml": "anticheat: {obfuscation: {items: {enable-item-obfuscation: true, all-models: {sanitize-count: false}, model-overrides: {minecraft:elytra: {}, a:b.c: {also-obfuscate: [glider]}}}}}\n"})
+	want := &game.HiddenItems{All: item.Hidden{More: []string{}, Less: []string{"minecraft:lodestone_tracker"}}, Models: map[string]item.Hidden{
+		"minecraft:elytra": {More: []string{}, Less: []string{"minecraft:damage"}, Count: true}, "a:b.c": {More: []string{"glider"}, Less: []string{}, Count: true}}}
+	if got := hiddenItems(c); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v", got)
 	}
 }
 

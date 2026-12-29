@@ -2,6 +2,7 @@ package game
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -35,6 +36,7 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 				g.commands.RunFunction(g.commands.EntitySource(e, l), function)
 			}
 		},
+		Seen: func(st item.Stack) item.Stack { return g.veil.Over(st) },
 		Seed: g.rand.Uint64(), Warn: func(err error) {
 			if said := err.Error(); !complained[said] {
 				complained[said] = true
@@ -42,7 +44,21 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 			}
 		},
 	})
+	if err == nil {
+		g.hide()
+	}
 	return err
+}
+
+// hide prepares what others do not see of items.
+func (g *Game) hide() {
+	if g.veil = nil; g.opt.Hidden == nil {
+		return
+	}
+	veil, unknown := g.items.NewVeil(g.opt.Hidden.All, g.opt.Hidden.Models, g.entities.Tint)
+	if g.veil = veil; len(unknown) > 0 {
+		g.log.Warnf("The settings name data of items that Minecraft %s does not have: %s", g.data.Version.Name, strings.Join(unknown, ", "))
+	}
 }
 
 // ground is what beings do to blocks.

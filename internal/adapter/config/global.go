@@ -40,6 +40,9 @@ type Global struct {
 	// Exploits are bugs of the game that Paper mends unless the owner wants them.
 	Exploits struct{ PistonDuplication, PermanentBlocks, PortalDuplication bool }
 
+	Hidden     HiddenItems
+	WholeItems []string // components whose content others get in full, however large it is
+
 	// Blocks that keep their state whatever is next to them, as plugins that make blocks of their own want it.
 	FrozenBlocks struct{ Chorus, Mushrooms, Notes, Strings bool }
 
@@ -74,6 +77,18 @@ type Global struct {
 
 	ProxyProtocol        bool
 	Velocity, BungeeCord Forwarding
+}
+
+// HiddenItems is what players do not learn of the items of others.
+type HiddenItems struct {
+	Enabled bool
+	All     Hidden
+	Models  map[string]Hidden // instead of All
+}
+
+type Hidden struct {
+	More, Less []string // components
+	Count      bool
 }
 
 // Kick holds what a player reads when the connection ends. A zero OutdatedClient or OutdatedServer stands for the message of the game.
@@ -164,6 +179,8 @@ func (s *settings) global(version string) Global {
 			Online:  s.flag("proxies.bungee-cord.online-mode", true),
 		},
 	}
+	g.Hidden = s.hidden()
+	g.WholeItems = s.list("unsupported-settings.oversized-item-component-sanitizer.dont-sanitize", []string{}...)
 	g.Exploits.PistonDuplication = s.flag("unsupported-settings.allow-piston-duplication", false)
 	g.Exploits.PermanentBlocks = s.flag("unsupported-settings.allow-permanent-block-break-exploits", false)
 	g.Exploits.PortalDuplication = s.flag("unsupported-settings.allow-unsafe-end-portal-teleportation", false)
@@ -204,6 +221,33 @@ func (s *settings) global(version string) Global {
 		g.MinimumAPI = ""
 	}
 	return g
+}
+
+func (s *settings) hidden() HiddenItems {
+	const prefix = "anticheat.obfuscation.items."
+	one := func(s *settings, prefix string, less ...string) Hidden {
+		return Hidden{s.list(prefix+"also-obfuscate", []string{}...), s.list(prefix+"dont-obfuscate", less...), s.flag(prefix+"sanitize-count", true)}
+	}
+	const elytra, worn = "minecraft:elytra", "minecraft:damage" // a broken one looks different
+	written := map[string]any{elytra: map[string]any{"also-obfuscate": []string{}, "dont-obfuscate": []string{worn}, "sanitize-count": true}}
+	return HiddenItems{
+		Enabled: s.flag(prefix+"enable-item-obfuscation", false),
+		All:     one(s, prefix+"all-models.", "minecraft:lodestone_tracker"),
+		Models: read(s, prefix+"model-overrides", map[string]Hidden{elytra: {[]string{}, []string{worn}, true}}, written, func(v value) (map[string]Hidden, error) {
+			if v.Kind != yaml.MappingNode {
+				return nil, fmt.Errorf("%s is not a group of settings", v)
+			}
+			models := map[string]Hidden{}
+			entries(v.Node, func(name string, n *yaml.Node) {
+				less := []string{}
+				if name == elytra {
+					less = append(less, worn)
+				}
+				models[name] = one(&settings{layers: []layer{{file: v.in.file, root: n, prefix: v.key + "." + name + "."}}, warnf: s.warnf}, "", less...)
+			})
+			return models, nil
+		}),
+	}
 }
 
 func (s *settings) kick(version string) Kick {

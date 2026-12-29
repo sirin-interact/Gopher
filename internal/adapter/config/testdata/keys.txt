@@ -367,3 +367,9 @@ honoured server.properties pause-when-empty-seconds 417
 honoured global unsupported-settings.allow-unsafe-end-portal-teleportation true
 honoured world unsupported-settings.disable-world-ticking-when-empty true
 honoured global chunk-loading-basic.player-max-chunk-generate-rate 3
+honoured global anticheat.obfuscation.items.all-models.also-obfuscate [minecraft:dyed_color]
+honoured global anticheat.obfuscation.items.all-models.dont-obfuscate []
+honoured global anticheat.obfuscation.items.all-models.sanitize-count false
+honoured global anticheat.obfuscation.items.enable-item-obfuscation true
+honoured global anticheat.obfuscation.items.model-overrides {a.b: {sanitize-count: false}}
+honoured global unsupported-settings.oversized-item-component-sanitizer.dont-sanitize [minecraft:container]

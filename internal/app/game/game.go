@@ -140,6 +140,7 @@ type Options struct {
 	Advancements Advancements
 	Books        container.BookLimit // the zero value for the usual one
 	Obituaries   Obituaries
+	Hidden       *HiddenItems // nil when everybody sees all of what others hold and wear
 	// DoublingPortals keep the bug of the game that lets farms for sand and gravel work.
 	DoublingPortals bool
 	PauseAfter      int // seconds without players after which the worlds stand still, not more than 0 for never
@@ -160,6 +161,12 @@ type Advancements struct {
 	Unsaved  bool     // they are forgotten when a player leaves
 }
 
+// HiddenItems says what nobody sees of what others hold and wear. Models have rules of their own.
+type HiddenItems struct {
+	All    item.Hidden
+	Models map[string]item.Hidden
+}
+
 // Game is the whole server behind its ports.
 type Game struct {
 	opt  Options
@@ -170,6 +177,7 @@ type Game struct {
 	pulse  pulse
 	goods  *bind.Goods
 	items  *item.Catalog // of goods, like the book
+	veil   *item.Veil    // nil when nothing is hidden
 	book   *recipe.Book
 	shapes *entity.Shapes
 	rand   *rand.Rand
@@ -375,7 +383,7 @@ func (o looks) Details(e *entity.Entity, dst []out.Message) []out.Message {
 		dst = append(dst, &out.Attributes{ID: int32(e.ID), Values: attributes})
 	}
 	if len(worn) > 0 {
-		dst = append(dst, &out.Equipment{ID: int32(e.ID), Slots: worn})
+		dst = append(dst, &out.Equipment{ID: int32(e.ID), Slots: o.Seen(worn)})
 	}
 	return dst
 }
