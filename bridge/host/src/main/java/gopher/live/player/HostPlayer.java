@@ -49,6 +49,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.UnaryOperator;
 import net.kyori.adventure.bossbar.BossBar;
@@ -76,9 +77,11 @@ import org.bukkit.GameMode;
 import org.bukkit.Instrument;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Note;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Particle;
+import org.bukkit.ServerLinks;
 import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
 import org.bukkit.Statistic;
@@ -183,6 +186,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     protected void gone(EntityInfo last, Why why) {
         super.gone(last, why);
         conversations.abandonAll();
+        Live.cookies().forget(getEntityId());
     }
 
     // ---- identity ----
@@ -561,6 +565,37 @@ public abstract class HostPlayer extends HostHuman implements Player {
         String name = StandardMessenger.validateAndCorrectChannel(channel);
         if (!isGone() && channels.contains(name)) {
             Live.core().playerPayload(getEntityId(), name, message);
+        }
+    }
+
+    @Override
+    public boolean isTransferred() {
+        return field("transferred") instanceof Number moved && moved.intValue() != 0;
+    }
+
+    @Override
+    public CompletableFuture<byte[]> retrieveCookie(NamespacedKey key) {
+        return isGone() ? CompletableFuture.completedFuture(null) : Live.cookies().ask(getEntityId(), key);
+    }
+
+    @Override
+    public void storeCookie(NamespacedKey key, byte[] value) {
+        if (!isGone()) {
+            Live.cookies().store(getEntityId(), key, value);
+        }
+    }
+
+    @Override
+    public void transfer(String host, int port) {
+        if (!isGone()) {
+            Others.transfer(getEntityId(), host, port);
+        }
+    }
+
+    @Override
+    public void sendLinks(ServerLinks links) {
+        if (!isGone()) {
+            Live.core().whoLinks(getEntityId(), HostLinks.toWire(links));
         }
     }
 

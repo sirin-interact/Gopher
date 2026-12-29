@@ -21,6 +21,7 @@ type (
 	EffectState  = event.EffectState
 	EnchantOffer = event.EnchantOffer
 	MapLook      = event.MapLook
+	Guest        = event.Guest
 )
 
 type WorldInfo struct {
@@ -262,6 +263,12 @@ type PackInfo struct {
 	Own     bool
 	Enabled bool
 	Problem string
+}
+
+type WebLink struct {
+	Kind  uint8
+	Title *text.Text
+	Url   string
 }
 
 type Err uint8
@@ -1393,6 +1400,18 @@ type Core interface {
 	DataRenew(ticket int64) (Renewal, error)                                                                                    // op 703, sync
 	DataPacks(look bool) ([]PackInfo, error)                                                                                    // op 704, sync
 	DataEnable(name string, on bool) error                                                                                      // op 705, main
+	GuestDialog(id int32, d any) error                                                                                          // op 800, free, oneway
+	GuestPack(id int32, pack [16]byte, url string, sha1 string, forced bool, prompt *text.Text) error                           // op 801, free, oneway
+	GuestPayload(id int32, channel string, data []byte) error                                                                   // op 802, free, oneway
+	GuestClose(id int32, why text.Text) error                                                                                   // op 803, free, oneway
+	GuestClearChat(id int32) error                                                                                              // op 804, free, oneway
+	GuestRelease(id int32) error                                                                                                // op 805, free, oneway
+	WhoStoreCookie(who int32, key string, data []byte) error                                                                    // op 806, free, oneway
+	WhoAskCookie(who int32, key string) error                                                                                   // op 807, free, oneway
+	WhoTransfer(who int32, host string, port int32) error                                                                       // op 808, free, oneway
+	WhoLinks(who int32, links []WebLink) error                                                                                  // op 809, free, oneway
+	WhoDetails(who int32, titles []string, texts []string) error                                                                // op 810, free, oneway
+	PlayerReconfigure(p int32) error                                                                                            // op 811, main
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1772,3 +1791,17 @@ func (Unsupported) StructureRenew(int64, []byte) (ret Renewal, err error)   { re
 func (Unsupported) DataRenew(int64) (ret Renewal, err error)                { return ret, ErrUnsupported }
 func (Unsupported) DataPacks(bool) (ret []PackInfo, err error)              { return ret, ErrUnsupported }
 func (Unsupported) DataEnable(string, bool) error                           { return ErrUnsupported }
+func (Unsupported) GuestDialog(int32, any) error                            { return ErrUnsupported }
+func (Unsupported) GuestPack(int32, [16]byte, string, string, bool, *text.Text) error {
+	return ErrUnsupported
+}
+func (Unsupported) GuestPayload(int32, string, []byte) error   { return ErrUnsupported }
+func (Unsupported) GuestClose(int32, text.Text) error          { return ErrUnsupported }
+func (Unsupported) GuestClearChat(int32) error                 { return ErrUnsupported }
+func (Unsupported) GuestRelease(int32) error                   { return ErrUnsupported }
+func (Unsupported) WhoStoreCookie(int32, string, []byte) error { return ErrUnsupported }
+func (Unsupported) WhoAskCookie(int32, string) error           { return ErrUnsupported }
+func (Unsupported) WhoTransfer(int32, string, int32) error     { return ErrUnsupported }
+func (Unsupported) WhoLinks(int32, []WebLink) error            { return ErrUnsupported }
+func (Unsupported) WhoDetails(int32, []string, []string) error { return ErrUnsupported }
+func (Unsupported) PlayerReconfigure(int32) error              { return ErrUnsupported }

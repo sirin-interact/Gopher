@@ -42,7 +42,7 @@ type Player struct {
 	previous int8
 	death    *out.Death // nil when it never died
 	op       int
-	forced   bool         // a plugin let the player in against the lists
+	given    pass
 	bring    func(*Place) // moves the place where the player begins, or nil
 	gone     bool
 	leaving  bool
@@ -64,8 +64,12 @@ func (p *Player) Level() *tick.Level      { return p.level }
 func (p *Player) Viewer() *publish.Viewer { return p.viewer }
 func (p *Player) Settings() in.Settings   { return p.settings }
 func (p *Player) Brand() string           { return p.brand }
-func (p *Player) Mode() uint8             { return uint8(p.mode) }
-func (p *Player) Op() int                 { return p.op }
+
+// Transferred reports whether another server has sent the player here.
+func (p *Player) Transferred() bool { return p.given.moved }
+
+func (p *Player) Mode() uint8 { return uint8(p.mode) }
+func (p *Player) Op() int     { return p.op }
 
 // Gone reports whether the player has left. Everything it does then has no effect.
 func (p *Player) Gone() bool { return p.gone }

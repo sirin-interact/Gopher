@@ -24,13 +24,13 @@ func (l *link) play(session *login.Session, door port.Door) {
 			}
 			inbox = next
 			l.listen()
-			if err := l.read(session.Reader, inbox); err != nil {
+			if err := l.read(session, inbox); err != nil {
 				return err
 			}
 			if err := l.release(); err != nil {
 				return broken(err)
 			}
-			if err := session.Reconfigure(l.ctx); err != nil {
+			if err := session.Reconfigure(l.ctx, door); err != nil {
 				return err
 			}
 			l.resume()
@@ -56,10 +56,10 @@ func (l *link) reason() error {
 }
 
 // read passes packets on until the connection ends. It returns nil when the client goes back to the configuration state.
-func (l *link) read(r *frame.Reader, inbox port.Inbox) error {
+func (l *link) read(session *login.Session, inbox port.Inbox) error {
 	limit := newLimiter(l.PacketRate, l.PacketInterval)
 	for {
-		packet, err := r.Next()
+		packet, err := session.Reader.Next()
 		if errors.Is(err, frame.ErrLength) || errors.Is(err, frame.ErrCompression) {
 			return broken(err)
 		}
@@ -84,6 +84,8 @@ func (l *link) read(r *frame.Reader, inbox port.Inbox) error {
 			if !l.answered(m.ID) {
 				return because("disconnect.timeout", errSilent)
 			}
+		case in.Settings:
+			session.Player.Settings = m // for the next time it joins
 		case in.Reconfigured:
 			if !l.leaving() {
 				return broken(errUnasked)

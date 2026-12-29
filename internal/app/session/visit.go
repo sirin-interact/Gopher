@@ -1,0 +1,207 @@
+package session
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+const (
+	doorstepSize = 64              // clients that wait between the two states, where they hear nothing
+	doorstepTime = 2 * time.Second // after which a client that does not answer makes room for others
+	lostAfter    = time.Minute
+	mostChannels = 128
+)
+
+// Visitor is somebody whose client is being configured. Any goroutine may use it.
+type Visitor struct {
+	port.Guest
+	s        *Service
+	again    bool
+	released chan struct{}
+	release  func() // closes released
+	depart   func(joined bool)
+
+	mu       sync.Mutex
+	player   port.Player
+	attempt  port.LoginAttempt
+	channels []string
+
+	// for the goroutine that prepares, and then for the one that joins
+	bring  func(*Place)
+	loan   *loan
+	expire func()
+	lost   *time.Timer
+}
+
+var _ port.Visit = (*Visitor)(nil)
+
+func (s *Service) Receive(g port.Guest, again bool) port.Visit {
+	v := &Visitor{Guest: g, s: s, again: again, released: make(chan struct{}), expire: func() {}}
+	v.release = sync.OnceFunc(func() { close(v.released) })
+	var once sync.Once
+	v.depart = func(joined bool) {
+		once.Do(func() { s.opt.Loop.Post(func() { s.events.Departed(v, joined) }) })
+	}
+	return v
+}
+
+// Player is what is known of him by now.
+func (v *Visitor) Player() port.Player {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.player
+}
+
+func (v *Visitor) Attempt() port.LoginAttempt {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.attempt
+}
+
+// Channels are those of plugins that the client listens to.
+func (v *Visitor) Channels() []string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return slices.Clone(v.channels)
+}
+
+// Again reports whether he comes from the game. Then he stays until somebody releases him.
+func (v *Visitor) Again() bool { return v.again }
+
+func (v *Visitor) Release() { v.release() }
+
+// Prepare lets plugins deal with a player and gets everything ready for him, while his client still answers keep-alives.
+func (v *Visitor) Prepare(ctx context.Context, who port.Player) error {
+	s, id := v.s, who.Profile.ID
+	given, admitted := s.passes.find(id, v.Remote())
+	if !admitted {
+		return refusal("the player was not admitted", "multiplayer.disconnect.generic")
+	}
+	attempt := port.LoginAttempt{Profile: who.Profile, Remote: v.Remote(), Host: given.host, Transferred: given.moved}
+	v.mu.Lock()
+	v.player, v.attempt = who, attempt
+	v.mu.Unlock()
+	if err := s.events.Configuring(ctx, v); err != nil {
+		return err
+	}
+	if v.again {
+		select {
+		case <-v.released:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if err := s.evictFrom(ctx, id); err != nil {
+		return err
+	}
+	loan, saved, err := s.borrow(ctx, who.Profile)
+	if err != nil {
+		return err
+	}
+	v.loan = loan
+	bring, reason, err := s.events.Arriving(ctx, v, saved == nil, func() (at Place, err error) {
+		err = s.opt.Loop.Ask(ctx, func() { at = s.opt.Game.Place(saved) })
+		return at, err
+	})
+	if err != nil {
+		return err
+	}
+	if reason.Value != nil {
+		s.turnedAway(attempt, reason)
+		return &ending{reason, errRefused}
+	}
+	v.bring = bring
+	select {
+	case s.doorstep <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	leave := sync.OnceFunc(func() {
+		<-s.doorstep
+		s.saves.giveBack(loan)
+	})
+	timer := time.AfterFunc(doorstepTime, leave)
+	v.expire = func() { timer.Stop(); leave() }
+	given.visitor = v
+	s.passes.give(id, v.Remote(), given)
+	return nil
+}
+
+func (v *Visitor) Hear(m in.Message) {
+	v.mu.Lock()
+	switch m := m.(type) {
+	case in.Settings:
+		v.player.Settings = m
+	case in.Payload:
+		v.listen(m)
+	}
+	v.mu.Unlock()
+	if v.s.opt.Events != nil {
+		v.s.opt.Loop.Post(func() { v.s.events.Heard(v, m) })
+	}
+}
+
+// listen keeps the channels that a client names, with zeros in between.
+func (v *Visitor) listen(m in.Payload) {
+	switch m.Channel {
+	case "minecraft:register":
+		for name := range strings.SplitSeq(string(m.Data), "\x00") {
+			if name != "" && len(v.channels) < mostChannels && !slices.Contains(v.channels, name) {
+				v.channels = append(v.channels, name)
+			}
+		}
+	case "minecraft:unregister":
+		gone := strings.Split(string(m.Data), "\x00")
+		v.channels = slices.DeleteFunc(v.channels, func(name string) bool { return slices.Contains(gone, name) })
+	}
+}
+
+func (v *Visitor) Over(err error) {
+	if err == nil {
+		v.lost = time.AfterFunc(lostAfter, func() { v.depart(false) }) // there may be no Join when the connection breaks now
+		return
+	}
+	v.expire()
+	if v.loan != nil {
+		v.s.saves.giveBack(v.loan)
+	}
+	v.s.passes.drop(v.Attempt().Profile.ID, v.Remote())
+	v.depart(false)
+}
+
+// enters is called by Join.
+func (v *Visitor) enters() {
+	if v.lost != nil {
+		v.lost.Stop()
+	}
+}
+
+// evictFrom ends the session of somebody who is in the game and comes in again.
+func (s *Service) evictFrom(ctx context.Context, id [16]byte) error {
+	if slices.ContainsFunc(s.Players(), func(p *Player) bool { return p.profile.ID == id }) {
+		return s.opt.Loop.Ask(ctx, func() { s.evict(id) })
+	}
+	return nil
+}
+
+// borrow reads the data of a player.
+func (s *Service) borrow(ctx context.Context, who port.Profile) (*loan, *nbt.Compound, error) {
+	l, data, err := s.saves.lend(ctx, who.ID)
+	if ctx.Err() != nil {
+		s.saves.giveBack(l)
+		return nil, nil, ctx.Err()
+	}
+	if err != nil {
+		s.saves.giveBack(l)
+		s.log.Errorf("The data of %s cannot be read, so the player cannot join: %v", who.Name, err)
+		return nil, nil, refusal("the player data cannot be read", "multiplayer.disconnect.invalid_player_data")
+	}
+	return l, data, nil
+}

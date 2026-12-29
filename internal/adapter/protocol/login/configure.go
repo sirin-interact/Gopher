@@ -1,6 +1,7 @@
 package login
 
 import (
+	"context"
 	"slices"
 	"time"
 
@@ -28,61 +29,119 @@ type answer uint8
 const (
 	knownPacks answer = iota
 	resourcePack
+	prepared // the door is at work
 	finished
 )
 
 // configuration is one pass through the configuration state.
 type configuration struct {
 	*attempt
+	guest   *guest
+	visit   visit
+	ctx     context.Context
 	player  *port.Player
 	waiting answer
 	beat    int64
 	beating bool // the last keep-alive is not answered yet
+	due     time.Time
 }
 
-func (a *attempt) configure(player *port.Player) error {
+// configure leaves the connection to the play state when it returns nil.
+func (a *attempt) configure(ctx context.Context, player *port.Player, again bool) (err error) {
 	g := &configuration{attempt: a, player: player}
+	g.guest = &guest{Server: a.Server, remote: a.remote, threshold: a.threshold, wake: func() { a.raw.SetReadDeadline(past) }}
+	g.ctx, g.visit.cancel = context.WithCancel(ctx)
+	g.visit.Visit = a.door.Receive(g.guest, again)
+	defer func() {
+		g.guest.seal()
+		g.visit.end(err)
+	}()
 	if err := g.schedule(); err != nil {
 		return err
 	}
-	a.idle = g.keepAlive
+	a.idle = g.interrupted
 	a.out = append(a.out, a.opening...)
-	for range maxPackets {
+	for packets := 0; packets < maxPackets; packets++ {
+		if err := g.pass(); err != nil {
+			return err
+		}
 		id, r, err := a.next()
 		if err != nil {
 			return err
 		}
+		if id == a.ids.config.in.alive {
+			packets-- // there is one every now and then for as long as it takes
+		}
 		if done, err := g.handle(id, r); err != nil {
 			return err
 		} else if done {
+			g.guest.seal()
 			return a.release()
 		}
 	}
 	return refuse("disconnect.exceeded_packet_rate")
 }
 
+// schedule begins the wait for the next keep-alive.
 func (g *configuration) schedule() error {
-	return g.raw.SetReadDeadline(time.Now().Add(g.beatInterval))
+	g.due = time.Now().Add(g.beatInterval)
+	return g.listen()
 }
 
-// keepAlive runs while the reader waits. The client leaves when it hears nothing for 30 seconds.
+func (g *configuration) listen() error {
+	g.guest.mu.Lock()
+	defer g.guest.mu.Unlock()
+	return g.raw.SetReadDeadline(g.due)
+}
+
+// interrupted runs while the reader waits, because it is time for a keep-alive or because somebody has something to send.
+func (g *configuration) interrupted() error {
+	if time.Now().Before(g.due) {
+		if err := g.listen(); err != nil {
+			return err
+		}
+	} else if err := g.keepAlive(); err != nil {
+		return err
+	}
+	if err := g.pass(); err != nil {
+		return err
+	}
+	return g.flush()
+}
+
+// keepAlive also finds out who is gone. The client leaves when it hears nothing for 30 seconds.
 func (g *configuration) keepAlive() error {
 	if g.beating {
 		return refuse("disconnect.timeout")
 	}
 	g.beat, g.beating = time.Now().UnixMilli(), true
-	if g.stage == silent {
-		return g.schedule()
-	}
-	g.begin(g.ids.config.out.alive).I64(g.beat)
-	g.end()
-	if err := g.flush(); err != nil {
-		return err
+	if g.stage != silent {
+		g.begin(g.ids.config.out.alive).I64(g.beat)
+		g.end()
 	}
 	return g.schedule()
 }
 
+// pass sends what others have left, and lets the client go on when it is time.
+func (g *configuration) pass() error {
+	queue, ready, err := g.guest.take()
+	if g.out = append(g.out, queue...); err != nil {
+		return err
+	}
+	if ready && g.stage != silent {
+		g.sendFinish()
+	}
+	return nil
+}
+
 func (g *configuration) handle(id int32, r *wire.Reader) (done bool, err error) {
+	body := r.Rest()
+	if m, err := g.guest.understand(id, body); err != nil {
+		return false, invalid("configuration packet %#x: %w", id, err)
+	} else if m != nil {
+		g.visit.Hear(m)
+	}
+	r.Reset(body)
 	var (
 		beat   int64
 		hasAll bool
@@ -109,7 +168,10 @@ func (g *configuration) handle(id int32, r *wire.Reader) (done bool, err error) 
 		r.Rest()
 	case in.finish:
 	case in.cookie:
-		return false, refuse("multiplayer.disconnect.unexpected_query_response")
+		if !g.guest.answered() {
+			return false, refuse("multiplayer.disconnect.unexpected_query_response")
+		}
+		r.Rest()
 	default:
 		return false, invalid("unexpected configuration packet %#x", id)
 	}
@@ -145,7 +207,7 @@ func (g *configuration) sendRegistries(hasVanilla bool) {
 		g.out = append(g.out, g.full...)
 	}
 	if g.Pack == nil {
-		g.sendFinish()
+		g.prepare()
 		return
 	}
 	g.out = append(g.out, g.pack...)
@@ -159,8 +221,14 @@ func (g *configuration) packAnswered(id [16]byte, status int32) error {
 	if status == packDeclined && g.Pack.Required {
 		return refuse("multiplayer.requiredTexturePrompt.disconnect")
 	}
-	g.sendFinish()
+	g.prepare()
 	return nil
+}
+
+// prepare gives the door its turn, which may show the client something and ask it for answers.
+func (g *configuration) prepare() {
+	g.waiting = prepared
+	g.visit.begin(g.ctx, g.guest, *g.player)
 }
 
 func (g *configuration) sendFinish() {

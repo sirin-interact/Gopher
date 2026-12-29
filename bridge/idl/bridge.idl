@@ -87,6 +87,8 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // logic from doing anything. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
 // block state.
 // Data for world.spawn and world.make are such fields.
+// Guests are players whose client is still being configured. They have numbers of their own below -1. Where somebody is called who,
+// a number may stand for a guest or for a player in the game.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
 // clearTicks, viewDistance, simulationDistance, spawn ({pos: [I;x,y,z], yaw, pitch}), data (the PublicBukkitValues), folder (a path),
 // type (normal, flat, large_biomes or amplified), and loadedChunks and forcedChunks (long arrays with z in the upper half).
@@ -496,6 +498,25 @@ op 704 data.packs(look bool) -> list<PackInfo> sync T3;
 // Lets a datapack count or not, a little later.
 op 705 data.enable(name str, on bool) main T3;
 
+// ---- players between two servers and before the game -----------------------------------------------------------------
+op 800 guest.dialog(id i32, d nbt) free oneway T2;
+op 801 guest.pack(id i32, pack uuid, url str, sha1 str, forced bool, prompt opt<text>) free oneway T2;
+op 802 guest.payload(id i32, channel str, data bytes) free oneway T2;
+op 803 guest.close(id i32, why text) free oneway T2;
+op 804 guest.clearChat(id i32) free oneway T2;
+// Lets somebody go on who has come back from the game.
+op 805 guest.release(id i32) free oneway T2;
+op 806 who.storeCookie(who i32, key str, data bytes) free oneway T2;
+// CookieAnswer brings the answer.
+op 807 who.askCookie(who i32, key str) free oneway T2;
+op 808 who.transfer(who i32, host str, port i32) free oneway T2;
+// The kind of a link counts as ServerLinks.Type does. It does not matter with a title.
+struct WebLink { kind u8; title opt<text>; url str; }
+op 809 who.links(who i32, links list<WebLink>) free oneway T2;
+op 810 who.details(who i32, titles list<str>, texts list<str>) free oneway T2;
+// Sends a player back to where clients are configured. It leaves the game and becomes a guest.
+op 811 player.reconfigure(p player) main T2;
+
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
 event 2 PlayerQuit main E0 { p player; mut message opt<text>; reason u8; }
@@ -684,8 +705,19 @@ event 226 BlockHears main cancel E2 { w world; block pos; what i32; by entity; }
 // A sculk catalyst takes the experience of somebody who has died.
 event 227 SculkBloom main cancel E2 { w world; block pos; mut charge i32; }
 
+struct Guest { id i32; profile Profile; address str; host str; transferred bool; locale str; left bool; view i32; brand opt<str>; channels list<str>; }
 // Somebody who may join comes into the world at this place next. fresh says that he has never been here. A reason sends him away.
-event 235 PlayerConfigured async E2 { profile Profile; address str; host str; transferred bool; fresh bool; locale str; left bool; view i32; mut at Loc; mut kick opt<text>; }
+event 235 PlayerConfigured async E2 { who Guest; fresh bool; mut at Loc; mut kick opt<text>; }
+// The client of somebody who may join knows all data of the server, and he waits until plugins are done with him. again is for
+// somebody who was in the game before. He stays until guest.release.
+event 355 GuestArrival async E2 { who Guest; again bool; }
+// He has joined or has lost the connection.
+event 356 GuestGone main E2 { who Guest; joined bool; }
+event 357 GuestClick main E2 { id i32; key str; data opt<nbt>; }
+event 358 GuestMessage main E2 { id i32; channel str; data bytes; }
+event 359 GuestPack main E2 { id i32; pack uuid; status u8; }
+event 360 CookieAnswer main E2 { who i32; key str; data opt<bytes>; }
+event 361 GuestSettings main E2 { id i32; locale str; left bool; view i32; }
 // A monitoring program asks. The host fills in how the server calls itself and, with listed, its plugins, each with its version. The line is the motd
 // with the signs for its colours.
 event 290 ServerQuery async E2 { address str; full bool; listed bool; motd text; mut line str; mut version str; mut map str; mut online i32; mut max i32; mut host str; mut port i32; mut names list<str>; mut software str; mut plugins list<str>; }
