@@ -20,6 +20,7 @@ const (
 type grill struct {
 	food         Inventory
 	done, needed [grillSlots]int32
+	stopped      [grillSlots]bool // by a plugin
 }
 
 func newGrill(l *level, _ pos, _ state) entityData {
@@ -41,12 +42,29 @@ func readGrill(b *Blocks, saved *nbt.Compound) entityData {
 		times, _ := v.([]int32)
 		copy(into[:], times)
 	}
+	v, _ := saved.Get(savedStopped)
+	stopped, _ := v.([]int32)
+	for i := range min(len(stopped), grillSlots) {
+		g.stopped[i] = stopped[i] != 0
+	}
 	return g
 }
 
 func (g *grill) Save(into *nbt.Compound) {
 	into.Put("Items", g.food.Write()).Put("CookingTimes", append([]int32{}, g.done[:]...)).Put("CookingTotalTimes", append([]int32{}, g.needed[:]...))
+	into.Delete(savedStopped)
+	if g.stopped != ([grillSlots]bool{}) {
+		list := make([]int32, grillSlots)
+		for i, on := range g.stopped {
+			if on {
+				list[i] = 1
+			}
+		}
+		into.Put(savedStopped, list)
+	}
 }
+
+const savedStopped = "Gopher.CookingDisabled"
 
 func (g *grill) ClientData() *nbt.Compound { return nbt.NewCompound().Put("Items", g.food.Write()) }
 
@@ -83,7 +101,7 @@ func runCampfire(l *level, p pos, s state, e *world.BlockEntity) {
 	lit, changed := l.b.table.Is(s, block.Lit), false
 	for i := range grillSlots {
 		food := g.food.Get(i)
-		if empty(food) {
+		if empty(food) || g.stopped[i] {
 			continue
 		}
 		if !lit {
@@ -138,23 +156,34 @@ const (
 	conduitFights = 8 // blocks around it
 )
 
+const (
+	savedReach     = "Paper.Range"
+	farthestBeacon = 1024
+)
+
 // beacon is the data of a beacon. The effects are names, empty without one.
 type beacon struct {
 	levels             int32
 	primary, secondary string
+	reach              float64 // blocks, below 0 for what the pyramid gives
 }
 
-func newBeacon(*level, pos, state) entityData { return &beacon{} }
+func newBeacon(*level, pos, state) entityData { return &beacon{reach: -1} }
 
 func readBeacon(_ *Blocks, saved *nbt.Compound) entityData {
-	d := &beacon{}
+	d := &beacon{reach: -1}
+	if own, ok := saved.Float64(savedReach); ok && own >= 0 {
+		d.reach = min(own, farthestBeacon)
+	}
 	d.primary, _ = saved.String("primary_effect")
 	d.secondary, _ = saved.String("secondary_effect")
 	return d
 }
 
 func (d *beacon) Save(into *nbt.Compound) {
-	into.Put("Levels", d.levels)
+	if into.Put("Levels", d.levels).Delete(savedReach); d.reach >= 0 {
+		into.Put(savedReach, d.reach)
+	}
 	for name, effect := range map[string]string{"primary_effect": d.primary, "secondary_effect": d.secondary} {
 		if into.Delete(name); effect != "" {
 			into.Put(name, effect)
@@ -267,6 +296,9 @@ func (l *level) shine(p pos, d *beacon) {
 		return
 	}
 	r := float64(d.levels*beaconReach + beaconReach)
+	if d.reach >= 0 {
+		r = d.reach
+	}
 	strong, lasts := int32(0), (9+2*d.levels)*ticksPerSecond
 	if d.levels >= beaconLayers && d.primary == d.secondary {
 		strong = 1

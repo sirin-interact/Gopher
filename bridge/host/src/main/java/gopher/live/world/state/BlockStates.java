@@ -33,6 +33,19 @@ public final class BlockStates {
     private static final Map<String, String> RENAMED = Map.of("mob_spawner", "CreatureSpawner",
             "trapped_chest", "Chest", "structure_block", "Structure", "piston", "MovingPiston");
     private static final Map<String, Class<?>> TRAITS = new LinkedHashMap<>();
+    /** The same for what is asked for less often. These win. */
+    private static final Map<String, Class<?>> RARE = Map.ofEntries(
+            Map.entry("org.bukkit.block.Bell", RareStates.OfBell.class),
+            Map.entry("org.bukkit.block.Dispenser", RareStates.OfDispensers.class),
+            Map.entry("org.bukkit.block.Dropper", RareStates.OfDispensers.class),
+            Map.entry("org.bukkit.block.DecoratedPot", RareStates.OfPot.class),
+            Map.entry("org.bukkit.block.Beacon", RareStates.OfBeacon.class),
+            Map.entry("org.bukkit.block.Furnace", RareStates.OfFurnace.class),
+            Map.entry("org.bukkit.block.Campfire", RareStates.OfCampfire.class),
+            Map.entry("org.bukkit.block.Jukebox", RareStates.OfJukebox.class),
+            Map.entry("org.bukkit.block.Beehive", RareStates.OfHive.class),
+            Map.entry("org.bukkit.block.TrialSpawner", RareStates.OfTrials.class),
+            Map.entry("org.bukkit.block.Vault", RareStates.OfVault.class));
     private static final Map<String, Supplier<HostBlockState>> FACTORIES = new ConcurrentHashMap<>();
 
     static {
@@ -164,11 +177,13 @@ public final class BlockStates {
         if (!kind.equals(PLAIN)) {
             Class<?> api = synthesizer.load(API + kind);
             List<String> traits = new ArrayList<>();
-            TRAITS.forEach((name, trait) -> {
-                if (synthesizer.exists(name) && synthesizer.load(name).isAssignableFrom(api)) {
-                    traits.add(trait.getName());
-                }
-            });
+            for (Map<String, Class<?>> known : List.of(RARE, TRAITS)) {
+                known.forEach((name, trait) -> {
+                    if (synthesizer.exists(name) && synthesizer.load(name).isAssignableFrom(api)) {
+                        traits.add(trait.getName());
+                    }
+                });
+            }
             spec.implementing(API + kind).traits(traits.toArray(String[]::new))
                     .genericBody(TileProperties.class.getName());
         }
