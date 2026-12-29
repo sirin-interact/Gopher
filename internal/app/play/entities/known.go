@@ -27,7 +27,7 @@ type known struct {
 	villager, unhappy                 entity.Slot
 	arrowFlags, inGround, arrows      entity.Slot
 	bubbles, ambience, sleepsAt       entity.Slot
-	rocking, leaning, cracks          entity.Slot
+	rocking, leaning, cracks, storm   entity.Slot
 	paddleLeft, paddleRight           entity.Slot
 
 	standing, gliding, sleeping, swimming, crouching, dying, spinning uint8
@@ -115,6 +115,7 @@ func (s *Entities) findKnown() (known, error) {
 		{&k.rocking, "VehicleEntity", "DATA_ID_HURT"},
 		{&k.leaning, "VehicleEntity", "DATA_ID_HURTDIR"},
 		{&k.cracks, "VehicleEntity", "DATA_ID_DAMAGE"},
+		{&k.storm, "AbstractBoat", "DATA_ID_BUBBLE_TIME"},
 		{&k.paddleLeft, "AbstractBoat", "DATA_ID_PADDLE_LEFT"},
 		{&k.paddleRight, "AbstractBoat", "DATA_ID_PADDLE_RIGHT"},
 	} {

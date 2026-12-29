@@ -129,8 +129,8 @@ func TestLevels(t *testing.T) {
 	_, c := stageGame()
 	before := []string{}
 	for level, want := range []string{
-		"help list me msg random tell trigger w gopher:about gopher:pl gopher:plugins gopher:ver gopher:version", "",
-		"attribute bossbar clear clone damage data defaultgamemode difficulty effect enchant execute experience fill forceload function gamemode gamerule give item kill locate loot particle playsound return ride rotate say schedule scoreboard seed setblock setworldspawn spawnpoint spreadplayers stopsound summon tag team teleport tellraw time title tp version weather worldborder xp",
+		"help list me msg random teammsg tell tm trigger w gopher:about gopher:pl gopher:plugins gopher:ver gopher:version", "",
+		"attribute bossbar clear clone damage data defaultgamemode difficulty effect enchant execute experience fill forceload function gamemode gamerule give item kill locate loot particle playsound return ride rotate say schedule scoreboard seed setblock setworldspawn spawnpoint spreadplayers stopsound stopwatch summon tag team teleport tellraw time title tp version weather worldborder xp",
 		"ban ban-ip banlist deop kick op pardon pardon-ip setidletimeout tick transfer whitelist", "save-all save-off save-on stop gopher:reload",
 	} {
 		names := c.Names(anyone(level))

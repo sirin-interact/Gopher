@@ -103,14 +103,62 @@ func followSign(l *level, p pos, s state, c *placing) {
 	}
 }
 
+// clicks returns what the lines of a side do when somebody clicks on them.
+func clicks(side *nbt.Compound) (list []*nbt.Compound) {
+	lines, _ := side.List("messages")
+	if lines == nil {
+		return nil
+	}
+	for _, line := range lines.Items {
+		if line, ok := line.(*nbt.Compound); ok {
+			if click, ok := line.Compound("click_event"); ok {
+				list = append(list, click)
+			}
+		}
+	}
+	return list
+}
+
+// runSign does what the side of a sign says that a player looks at. It reports false when that is nothing.
+func (l *level) runSign(p pos, s state, d *signData, c *Click) bool {
+	if l.b.env.Signs == nil {
+		return false
+	}
+	front, side := l.facingFront(p, s, c.By.Body().Body.Pos), d.sides[1]
+	if front {
+		side = d.sides[0]
+	}
+	list := clicks(side)
+	for _, click := range list {
+		l.b.env.Signs(c.By, l.place(p, s), front, click)
+	}
+	return len(list) > 0
+}
+
 func useSign(l *level, p pos, s state, c *Click) result {
 	d := l.signAt(p)
-	if d == nil || !c.By.Builds(p, s) {
+	if d == nil {
 		return passed
 	}
+	followed := l.runSign(p, s, d, c)
+	if l.signAt(p) != d {
+		return done
+	}
 	if d.waxed {
-		l.sound(p, l.b.sounds.SignWaxFail, 1, 1, 0)
+		sound := l.b.sounds.SignWaxFail
+		if strings.Contains(l.b.data.BlockOf(s).Class, "Hanging") {
+			sound = l.b.sounds.HangingWaxFail
+		}
+		l.sound(p, sound, 1, 1, 0)
+	}
+	if followed {
+		return done
+	}
+	if d.waxed {
 		return refused
+	}
+	if !c.By.Builds(p, s) {
+		return passed
 	}
 	if other := l.Ents.ByID(d.writer); d.writer != 0 && d.writer != c.By.Body().ID && other != nil && l.near(other, p) {
 		return refused

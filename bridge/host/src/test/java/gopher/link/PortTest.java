@@ -21,6 +21,7 @@ import gopher.gen.OpException;
 import gopher.gen.Out;
 import gopher.gen.PackInfo;
 import gopher.gen.PlayerInfo;
+import gopher.gen.Pos;
 import gopher.gen.Port;
 import gopher.gen.Why;
 import gopher.gen.WorldInfo;
@@ -135,6 +136,11 @@ class PortTest {
 
         @Override
         public void opChanged(UUID player, boolean op) {}
+
+        @Override
+        public String signCommand(int player, Pos block, boolean front, String line) {
+            return null;
+        }
 
         @Override
         public String generator(String key, String name, String wanted) {

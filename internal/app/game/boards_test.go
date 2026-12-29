@@ -164,3 +164,33 @@ func TestWaysCount(t *testing.T) {
 	before := r.score("time", "Alice")
 	r.until("the time", func() bool { return r.score("time", "Alice") > before && before > 0 })
 }
+
+// Datapacks notice who sneaks by a score that they set back to zero, so it has to count from there and stand still in between.
+func TestTimesCountOn(t *testing.T) {
+	r := start(t, newDisk(testData()), func(o *Options) { o.Statistics = true })
+	a := r.join("Alice")
+	a.push(in.Input{Flags: keyboardDown})
+	a.wait(20)
+	r.run("scoreboard objectives add sneaks minecraft.custom:minecraft.sneak_time")
+	r.run("scoreboard objectives add life minecraft.custom:minecraft.time_since_death")
+	r.run("scoreboard players set Alice life 1000")
+	a.wait(5)
+	if n := r.score("sneaks", "Alice"); n < 3 || n > 15 {
+		t.Errorf("a new objective counts %d ticks of sneaking", n)
+	}
+	if n := r.score("life", "Alice"); n < 1003 || n > 1015 {
+		t.Errorf("a score that was set goes on with %d", n)
+	}
+	a.push(in.Input{})
+	a.settle()
+	r.run("scoreboard players set Alice sneaks 0")
+	a.wait(5)
+	if n := r.score("sneaks", "Alice"); n != 0 {
+		t.Errorf("sneaking for %d ticks without the key", n)
+	}
+	r.run("damage Alice 1000 minecraft:generic_kill")
+	a.settle()
+	if n := r.score("life", "Alice"); n > 10 {
+		t.Errorf("%d ticks since a death just now", n)
+	}
+}
