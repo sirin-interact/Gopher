@@ -1015,3 +1015,10 @@ event 485 TickEnd main E1 { tick i64; took i64; left i64; }
 // each of them since open, and a line about each. More lines follow about all of them. about is the event of listeners, empty for a file with all.
 enum Ask : u8 { times, open, close, plugins, listeners, heap }
 event 486 HostReport main E2 { what u8; about str; mut names list<str>; mut nanos list<i64>; mut lines list<text>; }
+
+// ---- events: what villagers offer --------------------------------------------------------------------------------------
+
+// A villager is about to get another offer, or to fill one up that has been used.
+event 500 VillagerOffer main cancel E2 { id entity; fills bool; mut offer nbt; }
+// A villager takes up a profession.
+event 501 VillagerJob main cancel E2 { id entity; mut job str; }

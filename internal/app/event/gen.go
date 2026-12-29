@@ -258,6 +258,8 @@ const (
 	KindRiptide                 Kind = 333
 	KindTickEnd                 Kind = 485
 	KindHostReport              Kind = 486
+	KindVillagerOffer           Kind = 500
+	KindVillagerJob             Kind = 501
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -2841,3 +2843,20 @@ type HostReport struct { // event 486
 }
 
 func (*HostReport) Kind() Kind { return KindHostReport }
+
+type VillagerOffer struct { // event 500
+	Cancel
+	ID    int32
+	Fills bool
+	Offer any // mut
+}
+
+func (*VillagerOffer) Kind() Kind { return KindVillagerOffer }
+
+type VillagerJob struct { // event 501
+	Cancel
+	ID  int32
+	Job string // mut
+}
+
+func (*VillagerJob) Kind() Kind { return KindVillagerJob }

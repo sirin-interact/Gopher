@@ -36,6 +36,10 @@ type Minor interface {
 	// takes says whether it takes that along, pushes whether that pushes it.
 	Bumping(e *entity.Entity, at geom.BlockPos, speed geom.Vec3)
 	Meeting(e, other *entity.Entity, takes, pushes *bool)
+	// Offering is asked before a villager gets an offer, or fills up one that has been used. It may change the offer.
+	Offering(e *entity.Entity, o *item.Offer, fills bool) bool
+	// Hiring is asked before a villager takes up a profession. It may choose another one.
+	Hiring(e *entity.Entity, job *registry.ID) bool
 	// Ticked tells of every vehicle in every tick, when Wants has Drives.
 	Ticked(e *entity.Entity)
 }
@@ -237,6 +241,8 @@ func (Quiet) Lodging(*entity.Entity, int32, *int32, bool) bool { return true }
 func (Quiet) Bumping(*entity.Entity, geom.BlockPos, geom.Vec3) {}
 func (Quiet) Meeting(_, _ *entity.Entity, _, _ *bool)          {}
 func (Quiet) Ticked(*entity.Entity)                            {}
+func (Quiet) Offering(*entity.Entity, *item.Offer, bool) bool  { return true }
+func (Quiet) Hiring(*entity.Entity, *registry.ID) bool         { return true }
 func (Quiet) Planning(*tick.Level, geom.Vec3, registry.ID, Reason, *geom.BlockPos) (ok, stop bool) {
 	return true, false
 }
