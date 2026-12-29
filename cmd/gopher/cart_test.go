@@ -130,7 +130,7 @@ func testCarts(t *testing.T, version string) {
 	alice.must("use a rocket", alice.Use())
 	r.says("Saw boost Alice FIREWORK_ROCKET HAND Alice")
 	r.says("Saw launch FIREWORK_ROCKET Alice in world")
-	bob.sees("minecraft:firework_rocket")
+	bob.until("the rocket high above", func() bool { return len(bob.near("minecraft:firework_rocket")) == 1 })
 	if n := alice.carries("minecraft:firework_rocket"); n != 3 {
 		t.Errorf("Alice has %d rockets left", n)
 	}
