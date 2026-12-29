@@ -63,10 +63,8 @@ hopper:
   can-load-chunks: false
 misc:
   allow-remote-ender-dragon-respawning: false
-  show-sign-click-command-failure-msgs-to-player: false
   sound-radius:
     dragon-death: 0
-    end-portal: 0
     wither-spawn: 0
 scoreboards:
   use-vanilla-world-scoreboard-name-coloring: false
