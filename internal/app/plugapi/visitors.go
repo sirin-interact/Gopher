@@ -267,18 +267,18 @@ func (o ops) ServerLinks() ([]WebLink, error) {
 	return webLinks(o.api.game.Sessions.Settings().Links), nil
 }
 
-func (c crowd) Linking(ctx context.Context, v *session.Visitor, links []out.Link) []out.Link {
+func (c crowd) Linking(v *session.Visitor, links []out.Link, ask func(func()) error) ([]out.Link, error) {
 	if !c.bus.Wants(event.KindLinksSend) {
-		return links
+		return links, nil
 	}
 	x := event.LinksSend{Who: c.guestOf(v), Links: webLinks(links)}
-	if c.bus.FireAsync(ctx, &x) != nil {
-		return links
+	if err := ask(func() { c.bus.Fire(&x) }); err != nil {
+		return nil, err
 	}
 	if changed, err := linksOf(x.Links); err == nil {
-		return changed
+		return changed, nil
 	}
-	return links
+	return links, nil
 }
 
 func (v voice) WhoDetails(who int32, titles, texts []string) error {

@@ -89,10 +89,12 @@ func (v *Visitor) Prepare(ctx context.Context, who port.Player) error {
 	v.mu.Lock()
 	v.player, v.attempt = who, attempt
 	v.mu.Unlock()
-	if links := s.events.Linking(ctx, v, s.Settings().Links); len(links) > 0 {
-		if err := v.Send(&out.Links{List: links}); err != nil {
-			return err
-		}
+	links, err := s.events.Linking(v, s.Settings().Links, func(f func()) error { return s.opt.Loop.Ask(ctx, f) })
+	if err == nil && len(links) > 0 {
+		err = v.Send(&out.Links{List: links})
+	}
+	if err != nil {
+		return err
 	}
 	if err := s.events.Configuring(ctx, v); err != nil {
 		return err

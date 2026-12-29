@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x820a4ee7c6ab181f
+const Schema uint64 = 0x4e8e12fa677688fb
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -4529,7 +4529,7 @@ var events = [364]Event{
 	360: {Name: "CookieAnswer", Async: false, write: eventCookieAnswer, read: answerCookieAnswer},
 	361: {Name: "GuestSettings", Async: false, write: eventGuestSettings, read: answerGuestSettings},
 	363: {Name: "PlayerInput", Async: false, write: eventPlayerInput, read: answerPlayerInput},
-	362: {Name: "LinksSend", Async: true, write: eventLinksSend, read: answerLinksSend},
+	362: {Name: "LinksSend", Async: false, write: eventLinksSend, read: answerLinksSend},
 	290: {Name: "ServerQuery", Async: true, write: eventServerQuery, read: answerServerQuery},
 	291: {Name: "LootRefill", Async: false, write: eventLootRefill, read: answerLootRefill},
 	250: {Name: "PlayerPick", Async: false, write: eventPlayerPick, read: answerPlayerPick},

@@ -5,3 +5,5 @@ api-version: "1.21"
 commands:
   again:
     description: Sends a player back to where clients are configured, or to another server
+  show:
+    description: Uses what the client of a player can do

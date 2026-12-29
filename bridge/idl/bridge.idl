@@ -751,7 +751,7 @@ event 360 CookieAnswer main E2 { who i32; key str; data opt<bytes>; }
 event 361 GuestSettings main E2 { id i32; locale str; left bool; view i32; }
 // The links that a client gets, before GuestArrival.
 event 363 PlayerInput main E2 { p player; flags u8; }
-event 362 LinksSend async E2 { who Guest; mut links list<WebLink>; }
+event 362 LinksSend main E2 { who Guest; mut links list<WebLink>; }
 // A monitoring program asks. The host fills in how the server calls itself and, with listed, its plugins, each with its version. The line is the motd
 // with the signs for its colours.
 event 290 ServerQuery async E2 { address str; full bool; listed bool; motd text; mut line str; mut version str; mut map str; mut online i32; mut max i32; mut host str; mut port i32; mut names list<str>; mut software str; mut plugins list<str>; }
