@@ -152,6 +152,8 @@ func (s *Entities) Hurt(e *entity.Entity, src Source, amount float32) bool {
 		return s.hurtHanging(e, l, src, amount)
 	case *Knot:
 		return s.hurtKnot(e, src)
+	case *Cushion:
+		return s.hurtCushion(e, src, amount)
 	case *Crystal:
 		return s.hurtCrystal(e, l, src, amount)
 	case being:

@@ -165,7 +165,7 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 	switch x := e.Logic.(type) {
 	case thing:
 		return false
-	case *Hanging, *Knot:
+	case *Hanging, *Knot, *Cushion:
 		return s.Hurt(e, Source{Type: s.Damage(playerAttack).Type, By: p.Entity}, 0)
 	case *Projectile:
 		return s.deflect(p, e, x)

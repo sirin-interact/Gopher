@@ -352,6 +352,8 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 		return s.useFrame(p, e, x, t.Off)
 	case *Knot:
 		return s.useKnot(p, e, t)
+	case *Cushion:
+		return s.sitDown(p, e, t)
 	case *Stand:
 		if !x.Dead() && s.useStand(p, e, x, t) {
 			return true

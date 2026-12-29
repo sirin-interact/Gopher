@@ -223,6 +223,7 @@ var allLooks = []look{
 	{"ArmorStand", "DATA_RIGHT_LEG_POSE", "Pose", angles("RightLeg")},
 	{"HangingEntity", "DATA_DIRECTION", "Facing", face},
 	{"HangingEntity", "DATA_DIRECTION", "facing", hung},
+	{"Cushion", "DATA_COLOR", "color", colored},
 	{"EndCrystal", "DATA_SHOW_BOTTOM", "ShowBottom", unless},
 	{"EndCrystal", "DATA_BEAM_TARGET", "beam_target", place},
 	{"ItemFrame", "DATA_ITEM", "Item", stack},

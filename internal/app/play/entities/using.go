@@ -770,6 +770,9 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 		p.use(slot, st)
 		return true
 	}
+	if s.part(st, cushionPart) != nil {
+		return s.putCushion(p, slot, off, st, at, side)
+	}
 	kind := s.Types.ID(s.data.Items[st.Item].Key)
 	if kind == registry.None {
 		return false

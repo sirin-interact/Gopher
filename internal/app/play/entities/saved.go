@@ -141,6 +141,8 @@ func (s *Entities) Load(c *nbt.Compound) (*entity.Entity, error) {
 			s.loadStand(e, c)
 		case s.Types.Info(kind).Class == crystalClass:
 			s.loadCrystal(e)
+		case s.Types.Info(kind).Class == cushionClass:
+			s.loadCushion(e, c)
 		case s.Types.Info(kind).Class == eyeClass:
 			s.loadEye(e, c)
 		case s.Types.Info(kind).Class == "LeashFenceKnotEntity":
