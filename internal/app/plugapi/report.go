@@ -39,3 +39,10 @@ func (r reports) Close() (loads []cmds.PluginLoad, more []text.Text) {
 func (r reports) Describe() []text.Text             { return r.ask(AskPlugins, "").Lines }
 func (r reports) Listeners(name string) []text.Text { return r.ask(AskListeners, name).Lines }
 func (r reports) DumpHeap() []text.Text             { return r.ask(AskHeap, "").Lines }
+
+func (v voice) ServerUsage() (Usage, error) {
+	if v.api.game.Usage == nil {
+		return Usage{}, ErrUnsupported
+	}
+	return v.api.game.Usage(), nil
+}

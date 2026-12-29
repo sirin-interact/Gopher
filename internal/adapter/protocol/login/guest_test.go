@@ -285,3 +285,25 @@ func testCrammedClient(t *testing.T) {
 	}
 	<-v.over
 }
+
+// TestAgreement: the rules come in the language of the client, and nobody gets further without accepting them.
+func TestAgreement(t *testing.T) {
+	o := guestOptions()
+	o.Conduct = func(locale string) string { return map[string]string{"ko_kr": "be nice"}[locale] }
+	prepared := make(chan struct{}, 2)
+	d, _ := talking(func(context.Context, *talk, port.Player) error { prepared <- struct{}{}; return nil })
+	c, done := dial(t, newServer(t, o), d)
+	c.ready()
+	if got := c.want("code_of_conduct").String(100); got != "be nice" {
+		t.Errorf("the rules are %q", got)
+	}
+	if len(prepared) != 0 {
+		t.Error("the door did not wait")
+	}
+	c.send("accept_code_of_conduct", nil)
+	c.want("finish_configuration")
+	c.send("finish_configuration", nil)
+	if _, err := receive(t, done); err != nil {
+		t.Error(err)
+	}
+}

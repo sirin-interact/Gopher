@@ -85,6 +85,7 @@ public final class MemoryCore implements Link {
     private static final int SET_PROFILE = 450;
     private static final int CRAFT = 784;
     private static final int RULE_DEFAULT = 901;
+    private static final int SERVER_LINKS = 813;
 
     /** What came back from the handlers of an event. */
     public record Answer(int mask, In changed) {
@@ -881,6 +882,12 @@ public final class MemoryCore implements Link {
                 out.i64(ELSEWHERE.busy());
                 out.i64(ELSEWHERE.memory());
                 out.i64(ELSEWHERE.most());
+            }
+            case 8 -> {
+                if (op != SERVER_LINKS) {
+                    throw error(Err.UNSUPPORTED, "op " + op);
+                }
+                out.list(List.<String>of(), Out::str);
             }
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
