@@ -37,6 +37,7 @@ type person struct {
 	body     *entities.Player
 	session  *session.Player // nil until the player is in the world
 	screen   *container.Screen
+	here     bool         // as long as byBody knows it
 	told     clientChoice // to plugins
 	toldOnce bool
 	hand     blocks.Player
@@ -73,7 +74,16 @@ func (p *person) alive() bool               { return p.body.Removed == entity.Al
 func (p *person) Reward(points int32) {
 	p.game.entities.Award(p.session.Level(), p.body.Body.Pos, points)
 }
-func (g *Game) personOf(e *entity.Entity) *person { return g.byBody[e.ID] }
+
+// personOf returns nil for everything that is no player and for those who have left.
+func (g *Game) personOf(e *entity.Entity) *person {
+	if b, ok := e.Logic.(*entities.Player); ok {
+		if p, ok := b.Client.(*person); ok && p.here {
+			return p
+		}
+	}
+	return nil
+}
 
 // bodies owns the entities of players for the sessions.
 type bodies struct{ *Game }
@@ -106,7 +116,7 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 		}
 		at = g.start()
 	}
-	g.byBody[body.ID] = p
+	g.byBody[body.ID], p.here = p, true
 	a := session.Avatar{Body: body.Entity, At: session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}, Mode: int8(body.Mode), Previous: int8(body.Previous)}
 	if d := body.LastDeath; d != nil {
 		a.Death = &out.Death{World: d.Dim, Pos: d.Pos}
@@ -184,6 +194,7 @@ func (g bodies) Leave(e *entity.Entity) {
 	}
 	g.entities.Leave(p.body)
 	g.progress.Leave(p.body)
+	p.here = false
 	delete(g.byBody, e.ID)
 	delete(g.portals.by, e.ID)
 	g.people = slices.DeleteFunc(g.people, func(o *person) bool { return o == p })
