@@ -512,9 +512,9 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 	}
 	switch c.Stack.Item {
 	case k.shears:
-		l.sound(p, l.b.sounds.HiveShear, 1, 1, 0)
-		l.spoilTable(p, "minecraft:harvest/beehive", c.Stack, s)
+		l.combs(p, c.Stack)
 		l.wearOut(c, 1)
+		return done
 	case k.bottle:
 		l.sound(p, l.b.sounds.BottleFill, 1, 1, 0)
 		l.swapFor(c, one(k.honeyBottle))
@@ -523,6 +523,18 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 	}
 	l.set(p, l.b.table.With(s, block.Honey, 0), notify)
 	return done
+}
+
+// combs shears a full hive. It is false for everything else.
+func (l *level) combs(p pos, tool item.Stack) bool {
+	s := l.get(p)
+	if !l.kind(s).is(hive) || l.b.table.Get(s, block.Honey) < hiveFull {
+		return false
+	}
+	l.sound(p, l.b.sounds.HiveShear, 1, 1, 0)
+	l.spoilTable(p, "minecraft:harvest/beehive", tool, s)
+	l.set(p, l.b.table.With(s, block.Honey, 0), notify)
+	return true
 }
 
 func feedRooted(l *level, p pos, _ state, by Player) bool {

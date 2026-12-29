@@ -129,6 +129,9 @@ func (s *Entities) startUse(p *Player, slot int, off bool, st item.Stack) (begun
 		}
 		s.coolDown(p, st)
 		return true, casts
+	case name == "minecraft:glass_bottle":
+		done := s.bottleBreath(p, slot, st)
+		return done, done
 	case s.part(st, bookPart) != nil:
 		p.send(&out.OpenBook{Off: off})
 		return true, true

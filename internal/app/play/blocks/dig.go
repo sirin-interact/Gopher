@@ -228,6 +228,12 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 		loot = l.loot(&broken)
 	}
 	b.showBreak(l, at, s, p.Body().ID)
+	if k.is(tripwire) && broken.Tool.Item == b.known.shears && !empty(broken.Tool) {
+		if l.set(at, b.table.Put(s, block.Disarmed, true), rigid) {
+			s = l.get(at)
+			l.noiseAt(noise.Shear, at, p.Body(), 0)
+		}
+	}
 	if !l.remove(at, notify) && l.get(at) == s {
 		return false
 	}

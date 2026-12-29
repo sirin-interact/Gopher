@@ -261,6 +261,46 @@ func lingers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 	}
 }
 
+const (
+	breathReach = 2   // blocks around a player from which it fills a bottle
+	breathTaken = 0.5 // blocks of the radius that are gone then
+)
+
+// bottleBreath fills a bottle with the breath of a dragon.
+func (s *Entities) bottleBreath(p *Player, slot int, st item.Stack) bool {
+	r := s.roomOf(p.Entity)
+	breath := s.data.ID(itemTypes, "minecraft:dragon_breath")
+	var cloud *entity.Entity
+	r.ents.InBox(entity.Grow(p.Body.Box(), breathReach, breathReach, breathReach), func(e *entity.Entity) bool {
+		if c, ok := e.Logic.(*Cloud); ok && alive(e) {
+			if by := r.ents.ByUUID(c.Owner); by != nil && s.Types.Info(by.Type).Class == "EnderDragon" {
+				cloud = e
+			}
+		}
+		return cloud == nil
+	})
+	if cloud == nil || breath == registry.None {
+		return false
+	}
+	c := cloud.Logic.(*Cloud)
+	c.Radius -= breathTaken
+	c.show(s, cloud)
+	s.play(p.Entity, "minecraft:item.bottle.fill_dragonbreath", 1, 1, true)
+	full := item.Stack{Item: breath, Count: 1}
+	switch {
+	case p.Abilities.Instabuild:
+		p.Inventory.Give(full, p.Held)
+	case st.Count == 1:
+		p.Inventory.Set(slot, full)
+	default:
+		p.Inventory.Set(slot, st.WithCount(st.Count-1))
+		if left := p.Inventory.Give(full, p.Held); left.Count > 0 {
+			s.Throw(p, left)
+		}
+	}
+	return true
+}
+
 func (c *Cloud) fill(s *Entities, contents any, scale float64) {
 	c.contents, c.scale, c.touched = contents, scale, map[entity.ID]int32{}
 	c.list, c.tint = s.brewed(contents, scale)

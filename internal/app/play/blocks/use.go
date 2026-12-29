@@ -164,6 +164,14 @@ func (l *level) apply(at pos, c *Click) result {
 		}
 	}
 	switch id {
+	case k.shears:
+		return l.trim(at, c)
+	case k.potion:
+		if c.Side == geom.Down || !b.env.Items.IsWater(c.Stack) || !l.muddy(at, c.By.Body()) {
+			return passed
+		}
+		l.swapFor(c, one(k.bottle))
+		return done
 	case k.boneMeal:
 		return l.useBoneMeal(at, c)
 	case k.flint, k.fireCharge:
@@ -179,6 +187,38 @@ func (l *level) apply(at pos, c *Click) result {
 		return l.build(at, c)
 	}
 	return passed
+}
+
+// trim keeps a vine from growing any longer.
+func (l *level) trim(at pos, c *Click) result {
+	s := l.get(at)
+	if !l.b.table.In(s, l.b.tips) || fullyGrownVine(l, at, s) {
+		return passed
+	}
+	next := l.b.table.With(s, block.Age, maxVineAge)
+	if !c.By.Allowed(at, next) {
+		return refused
+	}
+	l.sound(at, l.b.sounds.VineCrop, 1, 1, 0)
+	l.set(at, next, notify)
+	l.wearOut(c, 1)
+	return done
+}
+
+// muddy lets water soak into soil. It is false for all other blocks.
+func (l *level) muddy(at pos, by being) bool {
+	s := l.get(at)
+	if !l.b.table.In(s, l.b.soaks) || l.b.known.mud == block.Air || !l.b.env.Listener.Touching(by, l.place(at, s), l.b.known.mud) || l.get(at) != s {
+		return false
+	}
+	top := block.Middle(at)
+	top.Y += 0.5
+	l.smoke(top, "splash", 5, 0.25, 1)
+	l.sound(at, l.b.sounds.Splash, 1, 1, 0)
+	l.sound(at, l.b.sounds.BottleEmpty, 1, 1, 0)
+	l.noiseAt(noise.FluidPlace, at, by, 0)
+	l.set(at, l.b.known.mud, notify)
+	return true
 }
 
 // smother puts out a campfire with a shovel.

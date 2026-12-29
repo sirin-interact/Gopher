@@ -1092,6 +1092,12 @@ func (l *level) lengthen(tip pos, way face, s state) {
 func (l *level) drip(tip, source pos, roll float32) {
 	t, k := l.b.table, &l.b.known
 	fluid := t.Liquid(l.get(source))
+	if s := l.get(source); s == k.mud && s != block.Air && !l.hot {
+		if clay, ok := t.Find("minecraft:clay"); ok && l.turn(source, s, clay, Dries, source) {
+			l.happen(tip, "DRIPSTONE_DRIP", 0, 0)
+		}
+		return
+	}
 	chance, empty := float32(0.17578125), k.waterCauldron
 	switch fluid {
 	case block.Water:

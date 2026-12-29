@@ -181,7 +181,7 @@ const tridentPierces = 0.6 // blocks per tick
 
 // struckSpike breaks a spike that a fast trident hits.
 func struckSpike(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
-	if by == nil || by.Type != l.b.known.trident || !l.smashes(by) {
+	if by == nil || by.Type != l.b.known.trident || !l.flag("minecraft:projectiles_can_break_blocks") {
 		return
 	}
 	v := by.Body.Vel
