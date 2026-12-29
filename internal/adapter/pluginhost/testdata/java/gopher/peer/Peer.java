@@ -540,8 +540,8 @@ public final class Peer implements Calls {
         Class<?> c = (Class<?>) type;
         if (c == int.class || c == Integer.class) {
             return empty ? 0 : 7;
-        } else if (c == long.class) {
-            return 1L << 40;
+        } else if (c == long.class || c == Long.class) {
+            return c == Long.class && empty ? null : (Object) (1L << 40);
         } else if (c == short.class) {
             return (short) -3;
         } else if (c == byte.class) {

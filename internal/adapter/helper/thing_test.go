@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func TestOldThingsAreUpgraded(t *testing.T) {
@@ -61,18 +62,20 @@ func fixed(tb testing.TB, h *Helper, kind port.OldKind, from int32, thing string
 }
 
 func TestNamesOfAnotherVersionAreForgotten(t *testing.T) {
-	n := &names{file: filepath.Join(t.TempDir(), "deep", namesFile), head: "version 5"}
+	dir := filepath.Join(t.TempDir(), "deep")
+	of := func(version int32) *names {
+		return newNames(dir, &registry.Data{Version: registry.Version{Data: version}})
+	}
+	n := of(5)
 	must(t, n.add(port.OldItem, 3, "a:b", "a:c"))
 	must(t, n.add(port.OldBlock, 3, "a:b[c=d]", "a:e"))
 	must(t, n.add(port.OldBlock, 3, "a:\n", "a:e"))
-	for head, want := range map[string]string{"version 5": "a:e", "version 6": ""} {
-		other := &names{file: n.file, head: head}
-		if got, _ := other.find(port.OldBlock, 3, "a:b[c=d]"); got != want {
-			t.Errorf("%s knows %q, want %q", head, got, want)
+	for version, want := range map[int32]string{5: "a:e", 6: ""} {
+		if got, _ := of(version).find(port.OldBlock, 3, "a:b[c=d]"); got != want {
+			t.Errorf("version %d knows %q, want %q", version, got, want)
 		}
 	}
-	other := &names{file: n.file, head: "version 6"}
-	must(t, other.add(port.OldItem, 3, "a:b", "a:d"))
+	must(t, of(6).add(port.OldItem, 3, "a:b", "a:d"))
 	text, err := os.ReadFile(n.file)
 	must(t, err)
 	if strings.Count(string(text), "\n") != 2 {
