@@ -23,6 +23,8 @@ type computed struct {
 	valid bool
 	made  item.Stack
 	told  func(made *item.Stack) // may change what is offered; may be nil
+	// finish completes what somebody takes; may be nil
+	finish func(item.Stack) item.Stack
 }
 
 func (c *computed) Offer() item.Stack {
@@ -40,6 +42,9 @@ func (c *computed) Take() item.Stack {
 	if !made.Empty() {
 		c.valid = false
 		c.use()
+		if c.finish != nil {
+			made = c.finish(made)
+		}
 	}
 	return made
 }
@@ -105,7 +110,7 @@ func (w *Window) Recipe() (recipe.Crafted, bool) {
 func (s *Screen) craftingWindow(kind string, st Station, width int) *Window {
 	w := newWindow(s, kind, st)
 	c := &crafting{screen: s, width: width}
-	c.work, c.use = c.craft, c.consume
+	c.work, c.use, c.finish = c.craft, c.consume, s.book.Finish
 	c.told = func(made *item.Stack) {
 		if s.listener != nil && !blank(c.in) {
 			s.listener.Making(w, made, c.entry != nil && c.entry.Name == "minecraft:repair_item")

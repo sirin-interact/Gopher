@@ -382,6 +382,26 @@ func (p *Publisher) Frame(m out.Message) *buf.Frame {
 	return f
 }
 
+// FrameOn is Frame for one of the workers of the publish phase.
+func (p *Publisher) FrameOn(worker int, m out.Message) *buf.Frame { return p.workers[worker].share(m) }
+
+// Watchers calls f with the bodies of all viewers whose clients know e.
+func (p *Publisher) Watchers(e *entity.Entity, f func(entity.ID)) {
+	l := p.byDim[e.Dim]
+	if l == nil {
+		return
+	}
+	t := l.entities[e.ID]
+	if t == nil || t.cell == nil || t.cell.watchers == 0 {
+		return
+	}
+	for _, v := range p.viewers {
+		if v.level == l && int(t.slot) < len(v.seen)*64 && v.seen.has(t.slot) {
+			f(v.body.ID)
+		}
+	}
+}
+
 // Entity sends m with the next publish to everyone who sees e, and to the player whose body e is if self is set.
 func (p *Publisher) Entity(e *entity.Entity, m out.Message, self bool) {
 	var t *tracked

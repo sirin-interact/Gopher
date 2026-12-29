@@ -215,11 +215,17 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
     /** What a plugin puts into the official form of a chest has to be in the real one later. */
     private void rummage(Player player) throws ReflectiveOperationException {
         Block chest = player.getLocation().getBlock().getRelative(3, 0, 0);
-        new Rummage(player, getLogger()::warning).run(chest);
+        Rummage rummage = new Rummage(player, getLogger()::warning);
+        rummage.run(chest);
         Bukkit.getScheduler().runTaskLater(this, () -> {
+            try {
+                rummage.look();
+            } catch (ReflectiveOperationException e) {
+                getLogger().warning("There is no crowd: " + e);
+            }
             boolean kept = ((Container) chest.getState()).getInventory().containsAtLeast(new ItemStack(Material.GOLD_INGOT), 3);
             getLogger().info(kept ? "Rummaged through everything" : "The chest has lost the gold");
-        }, 3);
+        }, 5);
     }
 
     private void fail() throws ReflectiveOperationException {

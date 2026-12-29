@@ -74,6 +74,10 @@ type oven struct {
 type Book struct {
 	Items        *item.Catalog
 	Enchantments *enchant.Table
+	// Grows reports whether there can be a map with more land than one has. Nil stands for never.
+	Grows func(item.Stack) bool
+	// Finish completes what somebody takes out of a crafting grid. It may be nil.
+	Finish func(item.Stack) item.Stack
 
 	crafting   []*Entry
 	byItem     map[registry.ID][]*Entry

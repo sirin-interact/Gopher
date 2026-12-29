@@ -85,6 +85,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.loot.LootTable;
+import org.bukkit.map.MapView;
 import org.bukkit.permissions.Permissible;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.messaging.StandardMessenger;
@@ -726,6 +727,21 @@ public abstract class LiveServer extends ValueServer {
     @Override
     public Criteria getScoreboardCriteria(String name) {
         return HostCriteria.of(name);
+    }
+
+    // ---- maps ----
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public MapView getMap(int id) {
+        return Live.maps().byId(id);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public MapView createMap(World world) {
+        Location spawn = world.getSpawnLocation();
+        return Live.maps().create(((HostWorld) world).id(), spawn.getBlockX(), spawn.getBlockZ(), MapView.Scale.FAR.getValue());
     }
 
     // ---- recipes ----

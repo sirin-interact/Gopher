@@ -110,8 +110,12 @@ final class Game {
         call(access, "close");
     }
 
+    Object level(String dimension) {
+        return levels().stream().filter(l -> nameOf(l).equals(dimension)).findAny().orElseThrow();
+    }
+
     int[] origin(String dimension) {
-        Object level = levels().stream().filter(l -> nameOf(l).equals(dimension)).findAny().orElseThrow();
+        Object level = level(dimension);
         Object chunks = call(level, "getChunkSource");
         Object generator = call(chunks, "getGenerator");
         Object random = call(chunks, "randomState");
