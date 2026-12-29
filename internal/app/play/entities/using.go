@@ -770,6 +770,9 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 		p.use(slot, st)
 		return true
 	}
+	if s.isItem(st, compass) && s.data.BlockOf(state).Key == lodestone {
+		return s.bindCompass(p, slot, st, at)
+	}
 	if s.part(st, cushionPart) != nil {
 		return s.putCushion(p, slot, off, st, at, side)
 	}

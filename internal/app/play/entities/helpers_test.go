@@ -174,7 +174,7 @@ func (v *testInventory) Give(st item.Stack, _ int) item.Stack {
 	for _, empty := range [...]bool{false, true} {
 		for i := range v.slots[:mainSlots] {
 			have := &v.slots[i]
-			if st.Count <= 0 || (have.Count <= 0) != empty || !empty && have.Item != st.Item {
+			if st.Count <= 0 || (have.Count <= 0) != empty || !empty && !item.Same(*have, st) {
 				continue
 			}
 			n := min(size-have.Count, st.Count)

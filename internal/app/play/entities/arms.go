@@ -84,6 +84,10 @@ const (
 	omenPart
 	bundlePart
 	cushionPart
+	lodestonePart
+	containerPart
+	recipesPart
+	debugPart
 	itemParts
 )
 
@@ -93,6 +97,7 @@ var partNames = [itemParts]key.Key{
 	"minecraft:written_book_content", "minecraft:custom_name", "minecraft:fireworks",
 	"minecraft:attack_range", "minecraft:piercing_weapon", "minecraft:kinetic_weapon", "minecraft:minimum_attack_charge",
 	"minecraft:instrument", "minecraft:ominous_bottle_amplifier", "minecraft:bundle_contents", "minecraft:cushion/color",
+	"minecraft:lodestone_tracker", "minecraft:container", "minecraft:recipes", "minecraft:debug_stick_state",
 }
 
 // readParts finds the components of the plain items.
