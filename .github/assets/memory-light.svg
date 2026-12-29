@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 318" width="880" height="318" role="img" aria-label="Memory of a chunk section: a 32-byte header with four 32-bit references points into slabs of 2 MiB outside of the Go heap. Blocks take nothing, 2,112, 5,120 or 8,192 bytes, light 2,048 bytes for sky and for blocks." font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+<rect x="8" y="14" width="268" height="290" rx="8" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.5" />
+<text x="24" y="40" font-size="15" fill="#1f2328" font-weight="700" text-anchor="start">Go heap</text>
+<text x="24" y="60" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">an Overworld chunk: 26 headers of 32 bytes,</text>
+<text x="24" y="75" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">no pointers for the collector to follow</text>
+<rect x="24" y="92" width="236" height="28" rx="5" fill="#ffffff" stroke="#d1d9e0" stroke-width="1" />
+<text x="48" y="110" font-size="11" fill="#59636e" font-weight="400" text-anchor="middle">blocks</text>
+<text x="95" y="110" font-size="11" fill="#59636e" font-weight="400" text-anchor="middle">biomes</text>
+<text x="142" y="110" font-size="11" fill="#59636e" font-weight="400" text-anchor="middle">sky</text>
+<text x="189" y="110" font-size="11" fill="#59636e" font-weight="400" text-anchor="middle">light</text>
+<text x="236" y="110" font-size="11" fill="#59636e" font-weight="400" text-anchor="middle">counts</text>
+<path d="M71.5 92v28" fill="none" stroke="#d1d9e0" stroke-width="1" />
+<path d="M118.5 92v28" fill="none" stroke="#d1d9e0" stroke-width="1" />
+<path d="M165.5 92v28" fill="none" stroke="#d1d9e0" stroke-width="1" />
+<path d="M212.5 92v28" fill="none" stroke="#d1d9e0" stroke-width="1" />
+<rect x="24" y="126" width="236" height="28" rx="5" fill="#ffffff" stroke="#d1d9e0" stroke-width="1" />
+<text x="48" y="144" font-size="11" fill="#59636e" font-weight="400" text-anchor="middle">blocks</text>
+<text x="95" y="144" font-size="11" fill="#59636e" font-weight="400" text-anchor="middle">biomes</text>
+<text x="142" y="144" font-size="11" fill="#59636e" font-weight="400" text-anchor="middle">sky</text>
+<text x="189" y="144" font-size="11" fill="#59636e" font-weight="400" text-anchor="middle">light</text>
+<text x="236" y="144" font-size="11" fill="#59636e" font-weight="400" text-anchor="middle">counts</text>
+<path d="M71.5 126v28" fill="none" stroke="#d1d9e0" stroke-width="1" />
+<path d="M118.5 126v28" fill="none" stroke="#d1d9e0" stroke-width="1" />
+<path d="M165.5 126v28" fill="none" stroke="#d1d9e0" stroke-width="1" />
+<path d="M212.5 126v28" fill="none" stroke="#d1d9e0" stroke-width="1" />
+<rect x="24" y="160" width="236" height="28" rx="5" fill="#ffffff" stroke="#d1d9e0" stroke-width="1" />
+<text x="48" y="178" font-size="11" fill="#59636e" font-weight="400" text-anchor="middle">blocks</text>
+<text x="95" y="178" font-size="11" fill="#59636e" font-weight="400" text-anchor="middle">biomes</text>
+<text x="142" y="178" font-size="11" fill="#59636e" font-weight="400" text-anchor="middle">sky</text>
+<text x="189" y="178" font-size="11" fill="#59636e" font-weight="400" text-anchor="middle">light</text>
+<text x="236" y="178" font-size="11" fill="#59636e" font-weight="400" text-anchor="middle">counts</text>
+<path d="M71.5 160v28" fill="none" stroke="#d1d9e0" stroke-width="1" />
+<path d="M118.5 160v28" fill="none" stroke="#d1d9e0" stroke-width="1" />
+<path d="M165.5 160v28" fill="none" stroke="#d1d9e0" stroke-width="1" />
+<path d="M212.5 160v28" fill="none" stroke="#d1d9e0" stroke-width="1" />
+<rect x="24" y="194" width="236" height="28" rx="5" fill="#ffffff" stroke="#0a7ea4" stroke-width="1.5" />
+<text x="48" y="212" font-size="11" fill="#1f2328" font-weight="400" text-anchor="middle">blocks</text>
+<text x="95" y="212" font-size="11" fill="#1f2328" font-weight="400" text-anchor="middle">biomes</text>
+<text x="142" y="212" font-size="11" fill="#1f2328" font-weight="400" text-anchor="middle">sky</text>
+<text x="189" y="212" font-size="11" fill="#1f2328" font-weight="400" text-anchor="middle">light</text>
+<text x="236" y="212" font-size="11" fill="#1f2328" font-weight="400" text-anchor="middle">counts</text>
+<path d="M71.5 194v28" fill="none" stroke="#d1d9e0" stroke-width="1" />
+<path d="M118.5 194v28" fill="none" stroke="#d1d9e0" stroke-width="1" />
+<path d="M165.5 194v28" fill="none" stroke="#d1d9e0" stroke-width="1" />
+<path d="M212.5 194v28" fill="none" stroke="#d1d9e0" stroke-width="1" />
+<text x="24" y="252" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">A reference is a 32-bit number:</text>
+<text x="24" y="267" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">offset / 64. A freed slot is given out</text>
+<text x="24" y="282" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">again after the tick, when no worker</text>
+<text x="24" y="297" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">can still read it.</text>
+<rect x="336" y="14" width="536" height="290" rx="8" fill="#eaf6fb" stroke="#0a7ea4" stroke-width="1.5" />
+<text x="352" y="40" font-size="15" fill="#0a7ea4" font-weight="700" text-anchor="start">Arena</text>
+<text x="402" y="40" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">slabs of 2 MiB, one size of slot each, unknown to the garbage collector</text>
+<text x="436" y="79" font-size="12" fill="#1f2328" font-weight="400" text-anchor="end">1 block state</text>
+<path d="M448 62v24" fill="none" stroke="#0a7ea4" stroke-width="2" />
+<text x="458" y="79" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">no slot</text>
+<text x="436" y="121" font-size="12" fill="#1f2328" font-weight="400" text-anchor="end">up to 16 states</text>
+<rect x="448" y="104" width="60.8438" height="24" rx="3" fill="#0a7ea4"/>
+<text x="518.844" y="115" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">2,112 B</text>
+<text x="518.844" y="129" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">4 bits per block, palette</text>
+<text x="436" y="163" font-size="12" fill="#1f2328" font-weight="400" text-anchor="end">up to 256</text>
+<rect x="448" y="146" width="147.5" height="24" rx="3" fill="#0a7ea4"/>
+<text x="605.5" y="157" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">5,120 B</text>
+<text x="605.5" y="171" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">8 bits, palette, hash table</text>
+<text x="436" y="205" font-size="12" fill="#1f2328" font-weight="400" text-anchor="end">more</text>
+<rect x="448" y="188" width="236" height="24" rx="3" fill="#0a7ea4"/>
+<text x="694" y="199" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">8,192 B</text>
+<text x="694" y="213" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">16 bits, no palette</text>
+<path d="M352 238H856" fill="none" stroke="#d1d9e0" stroke-width="1" />
+<text x="436" y="262" font-size="12" fill="#1f2328" font-weight="400" text-anchor="end">light</text>
+<rect x="448" y="246" width="59" height="24" rx="3" fill="#8fb8c8"/>
+<text x="517" y="257" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">2,048 B</text>
+<text x="517" y="271" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">each for sky and blocks, nothing if a section is all dark or all lit</text>
+<path d="M47 222v5q0 7 7 7h243q9 0 9 -9v-112q0 -9 9 -9h14" fill="none" stroke="#0a7ea4" stroke-width="1.5" />
+<path d="M336 104l-9 -5v10z" fill="#0a7ea4"/>
+<text x="352" y="293" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">A full palette first drops what no block uses any more. If that is too little, the section moves up.</text>
+</svg>

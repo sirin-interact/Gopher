@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 190" width="880" height="190" role="img" aria-label="Saving a chunk: the tick goroutine copies it at the end of a tick, a worker compresses it, new data goes to free sectors, fsync, the table is changed, fsync, and only then the old sectors are free. The two fsyncs need sync-chunk-writes, which is on by default." font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+<rect x="8" y="30" width="128" height="78" rx="7" fill="#ffffff" stroke="#d1d9e0" stroke-width="1" />
+<rect x="8" y="30" width="128" height="5" rx="2" fill="#f47230"/>
+<text x="20" y="58" font-size="13.5" fill="#1f2328" font-weight="600" text-anchor="start">Copy</text>
+<text x="20" y="77" font-size="11.2" fill="#59636e" font-weight="400" text-anchor="start">end of a tick, about</text>
+<text x="20" y="92" font-size="11.2" fill="#59636e" font-weight="400" text-anchor="start">1 ms for all worlds</text>
+<rect x="156" y="30" width="128" height="78" rx="7" fill="#ffffff" stroke="#d1d9e0" stroke-width="1" />
+<rect x="156" y="30" width="128" height="5" rx="2" fill="#8fb8c8"/>
+<text x="168" y="58" font-size="13.5" fill="#1f2328" font-weight="600" text-anchor="start">Compress</text>
+<text x="168" y="77" font-size="11.2" fill="#59636e" font-weight="400" text-anchor="start">a worker, up to</text>
+<text x="168" y="92" font-size="11.2" fill="#59636e" font-weight="400" text-anchor="start">8 chunks per file</text>
+<path d="M136 69L154 69" fill="none" stroke="#59636e" stroke-width="1.5" />
+<path d="M154 69L146 73L146 65z" fill="#59636e"/>
+<rect x="304" y="30" width="128" height="78" rx="7" fill="#ffffff" stroke="#d1d9e0" stroke-width="1" />
+<rect x="304" y="30" width="128" height="5" rx="2" fill="#8fb8c8"/>
+<text x="316" y="58" font-size="13.5" fill="#1f2328" font-weight="600" text-anchor="start">Write</text>
+<text x="316" y="77" font-size="11.2" fill="#59636e" font-weight="400" text-anchor="start">into sectors that</text>
+<text x="316" y="92" font-size="11.2" fill="#59636e" font-weight="400" text-anchor="start">nobody uses</text>
+<path d="M284 69L302 69" fill="none" stroke="#59636e" stroke-width="1.5" />
+<path d="M302 69L294 73L294 65z" fill="#59636e"/>
+<rect x="452" y="30" width="128" height="78" rx="7" fill="#ffffff" stroke="#d1d9e0" stroke-width="1" />
+<rect x="452" y="30" width="128" height="5" rx="2" fill="#8fb8c8"/>
+<text x="464" y="58" font-size="13.5" fill="#1f2328" font-weight="600" text-anchor="start">fsync</text>
+<text x="464" y="77" font-size="11.2" fill="#59636e" font-weight="400" text-anchor="start">the new data</text>
+<text x="464" y="92" font-size="11.2" fill="#59636e" font-weight="400" text-anchor="start">is on the disk</text>
+<path d="M432 69L450 69" fill="none" stroke="#59636e" stroke-width="1.5" />
+<path d="M450 69L442 73L442 65z" fill="#59636e"/>
+<rect x="600" y="30" width="128" height="78" rx="7" fill="#ffffff" stroke="#d1d9e0" stroke-width="1" />
+<rect x="600" y="30" width="128" height="5" rx="2" fill="#8fb8c8"/>
+<text x="612" y="58" font-size="13.5" fill="#1f2328" font-weight="600" text-anchor="start">Table</text>
+<text x="612" y="77" font-size="11.2" fill="#59636e" font-weight="400" text-anchor="start">points to the</text>
+<text x="612" y="92" font-size="11.2" fill="#59636e" font-weight="400" text-anchor="start">new sectors</text>
+<path d="M580 69L598 69" fill="none" stroke="#59636e" stroke-width="1.5" />
+<path d="M598 69L590 73L590 65z" fill="#59636e"/>
+<rect x="748" y="30" width="128" height="78" rx="7" fill="#ffffff" stroke="#d1d9e0" stroke-width="1" />
+<rect x="748" y="30" width="128" height="5" rx="2" fill="#8fb8c8"/>
+<text x="760" y="58" font-size="13.5" fill="#1f2328" font-weight="600" text-anchor="start">fsync</text>
+<text x="760" y="77" font-size="11.2" fill="#59636e" font-weight="400" text-anchor="start">now the old</text>
+<text x="760" y="92" font-size="11.2" fill="#59636e" font-weight="400" text-anchor="start">sectors are free</text>
+<path d="M728 69L746 69" fill="none" stroke="#59636e" stroke-width="1.5" />
+<path d="M746 69L738 73L738 65z" fill="#59636e"/>
+<path d="M156 124v10H600v-10" fill="none" stroke="#59636e" stroke-width="1" />
+<text x="378" y="152" font-size="12" fill="#1f2328" font-weight="400" text-anchor="middle">killed here: the file still has the old chunk</text>
+<path d="M612 124v10H876v-10" fill="none" stroke="#59636e" stroke-width="1" />
+<text x="744" y="152" font-size="12" fill="#1f2328" font-weight="400" text-anchor="middle">killed here: old or new, never half</text>
+<text x="8" y="180" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">A test kills the process 24 times while it saves and then reads every chunk back. Until a chunk is on disk, loading it returns the copy.</text>
+<text x="8" y="18" font-size="14" fill="#1f2328" font-weight="700" text-anchor="start">Saving a chunk</text>
+<text x="120" y="18" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">fsync with sync-chunk-writes=true, the default</text>
+</svg>

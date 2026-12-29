@@ -6,109 +6,188 @@
 [![Go version](https://img.shields.io/github/go-mod/go-version/sirin-interact/Gopher?logo=go&logoColor=white&color=007d9c)](go.mod)
 [![License](https://img.shields.io/badge/license-MIT-376591)](LICENSE)
 
-Gopher is a Minecraft: Java Edition server written in Go that runs your existing Bukkit, Spigot and Paper plugins.
+Gopher is a Minecraft: Java Edition server written in Go that runs existing Bukkit, Spigot and Paper plugins.
 
 The network, the tick loop, the world and the storage are Go. Plugins run unmodified in a JVM next to it and talk to the server through shared memory. One binary covers Minecraft 1.21.11, 26.1.2, 26.2, 26.3 and 26.4.1.
 
-There is no stable release yet. Survival is playable and most plugins we tried do their job, but keep a backup of any world you care about. See [what's missing](#whats-missing).
+There is no stable release yet. Survival is playable and most plugins we tried do their job, but parts of the game are still being built, so keep a backup of any world you care about.
 
 ## Performance
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/paper-dark.svg">
-  <img src=".github/assets/paper-light.svg" alt="Median tick time. 100 players: Gopher 3.1 ms, Paper 22.3 ms. 200 players: Gopher 5.0 ms, Paper 36.5 ms">
+  <img src=".github/assets/paper-light.svg" alt="Median tick time. 100 players: Gopher 0.9 ms, Paper 6.5 ms. 300 players: Gopher 1.8 ms, Paper 27.7 ms. 500 players: Gopher 2.9 ms, Paper 79.9 ms. A tick must stay below 50 ms.">
 </picture>
 
-| | Gopher, 100 players | Paper, 100 players | Gopher, 200 players | Paper, 200 players |
-|---|---:|---:|---:|---:|
-| Median tick | 3.1 ms | 22.3 ms | 5.0 ms | 36.5 ms |
-| 99th percentile | 4.8 ms | 58.8 ms | 7.9 ms | 169.0 ms |
-| Ticks over 50 ms | 0 of 843 | 11 of 846 | 0 of 827 | 61 of 821 |
-| CPU cores in use | 0.3 | 4.5 | 0.7 | 5.0 |
+| Players | Server | Median tick | 99th percentile | Slowest | Ticks per second | CPU cores in use |
+|---:|---|---:|---:|---:|---:|---:|
+| 100 | Gopher | 0.9 ms | 1.5 ms | 1.7 ms | 20.0 | 0.6 |
+| | Paper | 6.5 ms | 9.4 ms | 11.2 ms | 20.0 | 0.5 |
+| 300 | Gopher | 1.8 ms | 2.4 ms | 3.4 ms | 20.0 | 0.8 |
+| | Paper | 27.7 ms | 73.9 ms | 106.0 ms | 19.8 | 3.0 |
+| 500 | Gopher | 2.9 ms | 3.7 ms | 4.5 ms | 20.0 | 0.9 |
+| | Paper | 79.9 ms | 119.1 ms | 128.8 ms | 12.5 | 3.4 |
 
-Both servers ran Minecraft 26.3 (Paper build 278, 10 GB heap, Aikar's flags) on a flat world with 300 to 400 mobs, view distance 10. The players are bots that walk, dig, build, chat and fight around spawn. Each server had eight E-cores of an i9-14900K to itself, 45 seconds to warm up, and was then measured for 40 seconds. Gopher needed 127 and 172 MB of memory.
+Median and 99th percentile of other runs:
 
-This is a single benchmark with everybody crowded at spawn, on slow cores. Paper also simulates things that Gopher [doesn't have yet](#whats-missing).
+| | Gopher | Paper |
+|---|---:|---:|
+| 100 players with 12 plugins, among them LuckPerms, EssentialsX, HuskHomes and Plan | 0.9 / 2.4 ms | 6.6 / 8.9 ms |
+| 100 players spread over generated terrain | 1.2 / 2.0 ms | 9.9 / 13.4 ms |
+| 1,000 players, bots on the server itself | 6.3 / 7.7 ms | not run |
 
-Gopher on its own, Minecraft 26.4.1, with the bots on the same eight cores and all logins included:
+On the flat world Gopher took 256 MB of memory with 100 players, 533 MB with 500 and 905 MB with 1,000. With the 12 plugins it was 1.0 GB together with their JVM, on generated terrain 1.3 GB together with the terrain JVM.
 
-| Players | Median tick | 99th percentile | Ticks over 50 ms | Memory | Traffic per player |
-|---:|---:|---:|---:|---:|---:|
-| 100 | 2.5 ms | 5.5 ms | 0 of 2,054 | 215 MB | 26 KB/s |
-| 300 | 6.4 ms | 13.3 ms | 0 of 2,280 | 323 MB | 49 KB/s |
-| 500 | 9.7 ms | 20.0 ms | 1 of 2,510 | 473 MB | 71 KB/s |
-| 1,000 | 15.6 ms | 45.3 ms | 15 of 3,008 | 770 MB | 123 KB/s |
+**How it was measured.** Minecraft 26.3, Paper build 278 with a heap of 10 GB and Aikar's flags. The servers ran one after the other on a Ryzen 9 9950X with Debian 13 and could use all 16 cores. The players are bots on another machine that walk, dig, build, chat and fight within 48 blocks of spawn, on a flat world with view distance 10. Each number comes from one run: 45 seconds to warm up after the last login, then 60 seconds measured.
 
-On generated terrain, 100 players spread out came to 3.0 ms, 99th percentile 6.0 ms. With twelve plugins installed it was 3.6 ms, with spikes up to 290 ms while everybody logged in.
+Paper sends about three times as much, which filled the line between the two machines at 300 and 500 players, and 29 of the 500 bots dropped out. We repeated these runs with the bots on the server itself: Paper had a median of 33.5 ms with 300 players and fell to 3.5 ticks per second with 500, Gopher took 3.4 ms with 500 and kept 20. Mobs on Gopher do less than on Paper so far.
 
-To try it on your hardware, start a server with `online-mode=false` and run the bots:
+To try it on your hardware, set `online-mode=false`, `white-list=false` and `max-players=500`, and run the bots from this repository:
 
 ```sh
-go run ./tools/bots -pack .gopher/cache/packs/<file>.gvp -addr 127.0.0.1:25565 -count 500 -time 2m
+go run ./tools/bots -pack <server folder>/.gopher/cache/packs/<file>.gvp -addr 127.0.0.1:25565 -count 500 -time 2m
 ```
 
-## How it works
+## Architecture
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/processes-dark.svg">
-  <img src=".github/assets/processes-light.svg" alt="The Go process with network, tick loop, world and storage, connected to a plugin JVM through shared memory and to a terrain JVM through a socket">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/overview-dark.svg">
+  <img src=".github/assets/overview-light.svg" alt="One Go process holds the network, the tick engine, the world and the storage. The plugin host, a JVM, is connected by three pairs of ring buffers in shared memory. A second JVM, connected by a loopback socket, runs Mojang's terrain generator.">
 </picture>
 
-### A tick uses all cores without locks
+Blocks, entities, inventories and players live in the Go process. The JVM with the plugins works with copies and asks for everything else. New land comes from Mojang's own generator in a second JVM, which ends after a few minutes without work. Without plugins and on finished land, the server is a single process.
+
+### Tick engine
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/tick-dark.svg">
-  <img src=".github/assets/tick-light.svg" alt="Phases of a tick: input, plugins and serial on one core, compute and apply on all cores, commit on one core, light and publish on all cores">
+  <img src=".github/assets/tick-light.svg" alt="One tick on a machine with n hardware threads. Input, plugins, serial, commit and end run on one goroutine. Compute, apply, light and publish run on three quarters of the threads. The last quarter loads, decodes, lights and saves chunks while the tick runs, and packets are sent after publish.">
 </picture>
 
-During `compute` nobody may write to the world. Mobs, redstone, fluids and random ticks run in parallel, read the same frozen state and record what they want to change. `apply` then carries out the changes that stay inside one region, again in parallel. Whatever crosses a region border, or has a plugin listening for it, goes through `commit` one after the other, and the plugin's event fires first.
+Three quarters of the hardware threads belong to the phases of the tick and one quarter to background work: 6 and 2 of eight, 24 and 8 of 32.
 
-The outcome does not depend on the number of cores. Tests run the same scene with different numbers of workers and compare the result.
+**The world is read-only while it is computed.** Every entity has its position and speed twice, now and next. Workers read the current ones of everybody and write only the next ones of the entity at hand, so a mob sees its neighbours where they were when the phase began, whichever thread it runs on. What a worker wants to change elsewhere it writes down as an *intent*: damage, a spawn, a move into another chunk. `commit` carries the intents out in a fixed order, first the spawns, then what entities do, each by dimension, region and chunk. It checks every one again, because the block or the mob may be gone by then. There are no locks around entities and no rollbacks.
 
-### Blocks stay out of the garbage collector's way
+**The number of threads does not change the game.** Random numbers in parallel code come from the tick, the chunk or the entity, never from a shared generator, and path finding has a budget in places looked at, not in time. Tests run the same scene of mobs, items, arrows and boats with 1, 2, 4 and 8 workers and compare a hash of every entity at the end.
 
-A chunk section takes 1 to 8 KB depending on how many kinds of blocks it holds, and nothing if they are all the same. Sections live in an arena that Go's garbage collector never scans. A freed slot is reused only once no reader can be left.
+**Expensive regions go first.** Work is handed out in regions of 4×4 chunks. The engine remembers what each one has cost, starts with the most expensive and splits those that would hold up the others into single chunks. A phase with less than 30 µs of work stays on one thread, since waking the others would take longer.
 
-### Packets are built once
+**Players join between ticks.** Their chunks and data are read in the background. The join itself, with the handlers of plugins, runs in the time that is left before the next tick. If there is none, the player still gets in after a tick or two.
 
-When 300 players see a zombie move, the packet is encoded once and the same bytes go to all 300. Compressed chunks are cached. A connection is written once per tick, and AES encrypts eight connections at a time.
+Redstone, fluids, pistons and hoppers run one after the other, as their order is part of the game.
 
-### Plugins see a Paper server
+### Memory
 
-The plugin host downloads the real `paper-api` for your Minecraft version and generates the classes behind its interfaces at startup, so one host serves five API versions. Old plugins are adapted while they load, back to the material names from before 1.13.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/memory-dark.svg">
+  <img src=".github/assets/memory-light.svg" alt="Memory of a chunk section: a 32-byte header with four 32-bit references points into slabs of 2 MiB outside of the Go heap. Blocks take nothing, 2,112, 5,120 or 8,192 bytes, light 2,048 bytes for sky and for blocks.">
+</picture>
 
-With a warm JVM, an event takes about 0.4 µs to a plugin and back, and a call from a plugin into the server 0.3 µs. Block reads take 4 ns, because the JVM keeps copies of the chunk sections it reads. Events that no plugin listens to are never sent.
+The arrays for blocks, light and biomes grow with every loaded chunk, and the garbage collector never sees them. They live in an arena of 2 MiB slabs that Gopher takes from the system itself, with `mmap` or `VirtualAlloc` and without cgo. A section refers to its data by 32-bit numbers, so there is nothing for the collector to follow.
 
-If a plugin freezes or crashes the JVM, Gopher saves the world, disconnects the players with a message, starts a new plugin host and lets them back in.
+Freeing a slot only marks it. Marked slots become available at the end of the tick, when every worker is done, so nobody reads a slot that already holds something else. Slab 0 never gets memory: a read through an empty reference faults, and the fault becomes a panic that saves the world.
 
-Plugins that use `net.minecraft` or hook into Netty, such as ProtocolLib, ViaVersion and TAB, get the original classes from Mojang's server file on your machine. Packets take the detour through the JVM only while such a plugin is installed.
+Reading a block is a hash, a header and one or two array accesses, without a lock. On quiet ticks the engine, publishing, light, the moves of mobs and items and the sending of packets allocate nothing, and tests fail if one of them starts to.
 
-On 1.21.11, plugins built against the names of Spigot are translated as on Paper; the names come from the server jar that Paper left in `versions`, or that you put into `.gopher/names`.
+At the start Gopher looks for the memory limit of the container, or for what is free without one, and divides it between the plugin JVM, the terrain JVM, the arena and the Go heap. Go's own limit follows the arena slab by slab, so the collector works harder before the system runs out. `-Xmx` in the start line is the heap of the plugin JVM; worlds and players come on top.
 
-### New Minecraft versions are mostly data
+### Network
 
-Blocks, items, recipes, loot tables, packet IDs and collision shapes are not in this repository. On the first start Gopher reads them from the official server and keeps them as a compact pack. A new version needs code only where a packet layout or a game mechanic changed. A conformance test then feeds our packets to Mojang's own decoders.
+Each connection has one goroutine that reads, decrypts, checks the packet rate and decodes. The tick then takes finished messages out of an inbox.
 
-Terrain works the same way: Mojang's generator runs in a second JVM that exits when there is nothing to do. It also upgrades chunks from older versions.
+On the way out, the changes of a chunk in a tick are encoded once into one buffer: changed blocks, then its entities, those visible from farthest away first. A player who is farther off gets a shorter piece of the same bytes. Compressed chunks are cached and shared by all players until they change.
+
+With `online-mode=true` every player's bytes are then encrypted. Minecraft uses AES in CFB8 mode, which needs a whole AES operation for every single byte, each depending on the one before, so a connection cannot be split up. Gopher interleaves eight connections instead, in hand-written AVX assembly on amd64, and keeps the AES unit busy that way.
+
+A connection normally gets one write per tick. The tick does not wait for it: a few goroutines, shared by all connections, send as soon as publishing is done. A client that does not keep up gets no new chunks above 256 KiB of backlog and is disconnected at 2 MiB. Keep-alives are independent of the tick, so a slow tick costs nobody the connection.
+
+### Plugins
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/event-dark.svg">
+  <img src=".github/assets/event-light.svg" alt="A block break travels to a plugin and back: the server checks a bit, writes a record into the ring, the JVM runs the handlers, repeated block reads come from a local copy, other calls go back through the ring, and the answer holds only what the plugins have changed.">
+</picture>
+
+Both processes map the same 15 MiB of memory. It holds three pairs of ring buffers, one ring for each direction:
+
+| Channel | Size | Used by |
+|---|---|---|
+| main | 1 MiB each way | the tick goroutine and the server thread of the JVM, without any lock |
+| async | 1 MiB down, 4 MiB up | all other threads of plugins, chat, server list pings |
+| packets | 4 MiB each way | packets that plugins read or change, untouched unless a plugin uses server internals |
+
+On the main channel the side that waits first spins, usually for up to 200 µs, and then sleeps. Only a sleeping side is woken through the kernel, with one byte over a socket. While both sides are awake, an event there and back takes 0.2 to 0.4 µs and a call into the server 0.2 µs, measured on the machine above without Bukkit on top.
+
+The 228 calls and 152 events of the bridge are declared in [`bridge.idl`](bridge/idl/bridge.idl), and the code that packs and unpacks them is generated from it for both sides.
+
+- **Events that nobody listens to stay in Go.** The JVM keeps one bit per event in shared memory, and the server looks at it before it builds an event.
+- **Repeated block reads stay in the JVM.** When a plugin reads a chunk section for the second time in a tick, the JVM gets a copy of all of it. Counters in shared memory go up with every change, and a read compares them before it uses the copy. That takes a few nanoseconds.
+- **The API comes from Paper.** Plugins link against the `paper-api` jar of your Minecraft version. The classes that connect its interfaces to our code are written as bytecode when they are first used, with the class file API of the JDK. That is how one plugin host serves five versions of the API. The log names methods and events that a plugin uses and Gopher does not have.
+- **Old plugins are adapted while they load.** Every jar is compared with the API, and calls that no longer fit are rewritten. Plugins from before 1.13 can go on using the old material names. On 1.21.11, plugins built against the names of Spigot are translated as on Paper; the names come from the server jar that Paper left in `versions`, or that you put into `.gopher/names`.
+- **Server internals exist when they are asked for.** ProtocolLib, ViaVersion or TAB reach for `net.minecraft`. If a jar needs that, the classes of Mojang's server jar on your machine are loaded, and what Paper adds to them is patched in. The server object that plugins find never ran; it holds what they usually read there, filled in from the Go side. A player's packets pass through the JVM only if a plugin has hooked into that connection, or into all of them.
+
+### Storage
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/save-dark.svg">
+  <img src=".github/assets/save-light.svg" alt="Saving a chunk: the tick goroutine copies it at the end of a tick, a worker compresses it, new data goes to free sectors, fsync, the table is changed, fsync, and only then the old sectors are free. The two fsyncs need sync-chunk-writes, which is on by default.">
+</picture>
+
+Worlds stay in the format of Minecraft and Paper, and data that Gopher does not know is written back as it was. Chunks have no save tick: autosave looks at an even share of them in every tick and stops after about 1 ms. The tick only copies a chunk; compression and disk are left to the background.
+
+### Minecraft versions
+
+Blocks, items, recipes, loot tables and collision shapes are not in this repository. On the first start Gopher downloads the official server, or takes it from Paper's `cache`, loads its registries in a JVM and writes them, with the data files of the game, into a *version pack* of 11 to 13 MB. Later starts read it in a fraction of a second.
+
+The pack also holds a fingerprint for the layout of every packet, item component, particle and metadata type, 559 for 26.4.1. At each start they are compared with the ones that the code was written for. A layout that has changed stops the start with its name, instead of disconnecting players later.
+
+All five versions share one codec. A layout is registered under the first protocol that uses it, and later versions add only what is different: 1.21.11 brings 98 encoders and 60 decoders, the four versions after it 24 and 7 more.
+
+### When something goes wrong
+
+| | |
+|---|---|
+| A plugin hangs | After 10 s the console names plugin and event and prints the stacks of the JVM. After 60 s the JVM is ended. |
+| The plugin JVM dies | From that moment events count as cancelled, so nobody slips past a protection plugin. Gopher saves, disconnects the players with a message, starts a new JVM and lets them in again. The third time within ten minutes it stops. |
+| The server panics | It writes a report, disables the plugins, saves players and worlds and exits. |
+| `kill -9` or power loss | Every chunk has its old or its new blocks. What changed since the last autosave is lost. For power loss this needs `sync-chunk-writes=true`, the default. |
+| The disk fails | Chunks that cannot be written stay in memory and are tried again every ten seconds. Until that works no new land is made. |
+| A chunk is damaged | Players see a gap there. It is never saved, so its data stays as it was. |
+| Memory runs short | Above 90 % of the memory for chunks no more are loaded, except those a plugin waits for, and chunks that nobody needs leave at once. |
+
+### Code
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/layers-dark.svg">
+  <img src=".github/assets/layers-light.svg" alt="Layers of the code: platform and domain at the bottom, app above them with ports, adapters outside, and only cmd/gopher knows all of them.">
+</picture>
+
+[A test](internal/arch/arch_test.go) checks which of our packages may import which, and allows `unsafe` in nine of them only.
+
+Every change is tested on Linux and Windows, there also with the race detector, with the arena in ordinary memory so that the detector sees block data as well. Every night 36 fuzz targets run for ten minutes each, and the plugin bridge for half an hour with 32 threads that call the server at once. Before larger merges we also run by hand what needs files of Minecraft or Paper:
+
+- the most frequent packets, chunks, a join and a session of a bot, decoded and encoded again by the classes of Mojang's client and server, for all five versions
+- 228 scenes that bots play on Paper and on Gopher, comparing what the clients receive
+- light computed anew for worlds that Minecraft has saved, compared level by level
 
 ## Plugins
 
-We ran 67 popular plugins on a real server and had bots use them: buy from a shop, roll back griefing, log in, claim land. 54 work, 5 work in part, 8 don't.
+We put 67 popular plugins on Gopher and had bots use them: buy from a shop, roll back griefing, log in, claim land. 54 work, 5 work in part, 8 don't.
 
 | | Working |
 |---|---|
-| Permissions, economy, chat | LuckPerms, Vault, EssentialsX, PlaceholderAPI, PlayerPoints, CarbonChat, LPC, InteractiveChat |
+| Permissions, economy, chat | LuckPerms, VaultUnlocked, EssentialsX, PlaceholderAPI, PlayerPoints, CarbonChat, LPC, InteractiveChat |
 | Protection, moderation | WorldGuard, GriefPrevention, Towny, CoreProtect, LibertyBans, AuthMe, Grimac |
 | Building, worlds | WorldEdit, FastAsyncWorldEdit, Multiverse-Core, Chunky, HuskHomes |
-| Gameplay | Skript, AuraSkills, LevelledMobs, SmartSpawner, LifeStealZ, QuickShop, ChestShop, CrazyCrates, DeluxeMenus, zMenu, GSit, InvSee++, Parkour |
+| Gameplay | Skript, AuraSkills, LevelledMobs, SmartSpawner, LifeStealZ, QuickShop-Hikari, ChestShop, CrazyCrates, DeluxeMenus, zMenu, GSit, InvSee++, Parkour |
 | Packets, display | ProtocolLib, PacketEvents, ViaVersion, TAB, FancyNpcs, FancyHolograms, NBT-API, SimpleScore |
-| Other | Geyser, Floodgate, BedrockParity, DiscordSRV, Simple Voice Chat, SkinsRestorer, Votifier, Plan, MiniMOTD |
+| Other | Geyser, Floodgate, BedrockParity, DiscordSRV, Simple Voice Chat, SkinsRestorer, AzuVotifier, Plan, MiniMOTD |
 
 - In part: BentoBox, BlueMap, CrateReloaded, ScreamingBedWars, VeinMiner
 - Not yet: Orebfuscator
-- Abandoned, or without a release for 26.4.1: DecentHolograms, BedWars1058, EzChestShop, Themis, ZNPCsPlus, Novaconomy, ServerUtils
+- No release for 26.4.1: DecentHolograms (works on 1.21.11), BedWars1058, EzChestShop, Themis, ZNPCsPlus, Novaconomy, ServerUtils
 
-The bots check what a plugin is mainly used for, not every setting. If yours misbehaves, open an issue with its name and version.
+The bots check what a plugin is mainly used for, not every setting. ViaVersion and PacketEvents only ran along, and Geyser and DiscordSRV were tried without a Bedrock client and without Discord. If yours misbehaves, open an issue with its name and version.
 
 ## Getting started
 
@@ -122,8 +201,8 @@ packaging/build.sh dev
 
 Take the binary for your system from `dist` and start it in an empty folder. It writes `eula.txt` and exits. If you agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA), set `eula=true` and start it again. That start downloads the official server from Mojang and prepares its data.
 
-- The whitelist is on by default, as in Minecraft 26.4.1. `white-list=false` in `server.properties` lets everybody in.
-- `gopher --minecraft 1.21.11` creates a world for another version. Existing worlds start with the version that saved them.
+- From Minecraft 26.3 on the whitelist is on by default. `white-list=false` in `server.properties` lets everybody in.
+- `gopher --minecraft 1.21.11` creates a world for another version. An existing world starts with the version that saved it, or is converted to the next one that Gopher has.
 - Plugins go into `plugins`.
 
 [packaging](packaging/README.md) has a systemd unit, a Dockerfile and a Pterodactyl egg.
@@ -132,13 +211,7 @@ Take the binary for your system from `dist` and start it in an empty folder. It 
 
 Copy the binary into the server folder and start it instead of the jar. `-Xmx4G -jar paper.jar nogui` can stay in the start line. This works for Paper, Spigot, CraftBukkit and vanilla.
 
-The first start copies the world to `.gopher/backups`, converts it if necessary, and writes `.gopher/report.txt` with what changed, which plugins and settings won't work, and how to go back.
-
-## What's missing
-
-- Raids, the wither and the dragon fight, and the AI of some mobs
-- Some settings of Paper, such as the obfuscation of items. The server names those you have changed at startup.
-- macOS builds exist but are barely tested
+The first start copies the main world and the settings to `.gopher/backups`, converts the world if necessary, and writes `.gopher/report.txt`: what changed, which plugins may have trouble, which settings have no effect, and how to go back. Copy `plugins` and worlds of plugins yourself.
 
 ## Development
 
@@ -149,14 +222,14 @@ cd bridge && ./gradlew build
 
 | Folder | |
 |---|---|
-| `internal/domain` | The rules of the game, without dependencies |
-| `internal/app` | Tick loop, simulation, sessions, plugin API |
-| `internal/adapter` | Protocol, network, region files, plugin host, version packs |
-| `internal/platform` | Memory arena, shared memory, worker pools |
-| `bridge` | The Java side: plugin host, terrain helper, data extractor |
-| `tools/bots` | The load test client |
+| `cmd/gopher` | The server |
+| `internal` | [Layers](#code) of the Go side |
+| `bridge` | The Java side: plugin host, terrain helper, data extractor, and the declaration of all calls between Go and Java |
+| `tools/bots` | Bots for load tests, and for playing the same scenes on two servers |
+| `conformance` | Checks our packets with the classes of Minecraft |
+| `packaging` | Release builds, systemd, container, Pterodactyl |
 
-`domain` can't import `app`, and `app` can't import `adapter`; [a test](internal/arch/arch_test.go) checks that. The calls between Go and Java are declared in [`bridge.idl`](bridge/idl/bridge.idl), and both sides are generated from it.
+After a change of `bridge.idl`, `bridge/helper` or `bridge/extractor` run `go generate ./...`; CI refuses generated files that are out of date.
 
 ## License
 

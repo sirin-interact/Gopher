@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 584" width="880" height="584" role="img" aria-label="One Go process holds the network, the tick engine, the world and the storage. The plugin host, a JVM, is connected by three pairs of ring buffers in shared memory. A second JVM, connected by a loopback socket, runs Mojang&#x27;s terrain generator." font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+<rect x="92" y="14" width="392" height="556" rx="8" fill="#0d232d" stroke="#4cc3e8" stroke-width="1.5" />
+<text x="110" y="42" font-size="17" fill="#4cc3e8" font-weight="700" text-anchor="start">gopher</text>
+<text x="178" y="42" font-size="12.5" fill="#9198a1" font-weight="400" text-anchor="start">the server, one Go process without cgo</text>
+<rect x="110" y="58" width="356" height="58" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1" />
+<text x="122" y="78" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">Network</text>
+<text x="122" y="95" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">one goroutine per player reads, a few shared ones write</text>
+<rect x="110" y="128" width="356" height="58" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1" />
+<text x="122" y="148" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">Sessions</text>
+<text x="122" y="165" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">login, keep-alive, an inbox of 8,192 packets per player</text>
+<rect x="110" y="198" width="356" height="118" rx="6" fill="#0d1117" stroke="#4cc3e8" stroke-width="1.5" />
+<text x="122" y="218" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">Tick engine</text>
+<text x="122" y="235" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">nine phases, 20 times a second</text>
+<rect x="122" y="246" width="33" height="8" rx="2" fill="#e76624"/>
+<rect x="122" y="256" width="33" height="8" rx="2" fill="#1c232c"/>
+<rect x="122" y="266" width="33" height="8" rx="2" fill="#1c232c"/>
+<rect x="122" y="276" width="33" height="8" rx="2" fill="#1c232c"/>
+<text x="138.5" y="300" font-size="9.5" fill="#9198a1" font-weight="400" text-anchor="middle">input</text>
+<rect x="159.2" y="246" width="33" height="8" rx="2" fill="#e76624"/>
+<rect x="159.2" y="256" width="33" height="8" rx="2" fill="#1c232c"/>
+<rect x="159.2" y="266" width="33" height="8" rx="2" fill="#1c232c"/>
+<rect x="159.2" y="276" width="33" height="8" rx="2" fill="#1c232c"/>
+<text x="175.7" y="300" font-size="9.5" fill="#9198a1" font-weight="400" text-anchor="middle">plugins</text>
+<rect x="196.4" y="246" width="33" height="8" rx="2" fill="#e76624"/>
+<rect x="196.4" y="256" width="33" height="8" rx="2" fill="#1c232c"/>
+<rect x="196.4" y="266" width="33" height="8" rx="2" fill="#1c232c"/>
+<rect x="196.4" y="276" width="33" height="8" rx="2" fill="#1c232c"/>
+<text x="212.9" y="300" font-size="9.5" fill="#9198a1" font-weight="400" text-anchor="middle">serial</text>
+<rect x="233.6" y="246" width="33" height="8" rx="2" fill="#2ba3cc"/>
+<rect x="233.6" y="256" width="33" height="8" rx="2" fill="#2ba3cc"/>
+<rect x="233.6" y="266" width="33" height="8" rx="2" fill="#2ba3cc"/>
+<rect x="233.6" y="276" width="33" height="8" rx="2" fill="#2ba3cc"/>
+<text x="250.1" y="300" font-size="9.5" fill="#9198a1" font-weight="400" text-anchor="middle">compute</text>
+<rect x="270.8" y="246" width="33" height="8" rx="2" fill="#2ba3cc"/>
+<rect x="270.8" y="256" width="33" height="8" rx="2" fill="#2ba3cc"/>
+<rect x="270.8" y="266" width="33" height="8" rx="2" fill="#2ba3cc"/>
+<rect x="270.8" y="276" width="33" height="8" rx="2" fill="#2ba3cc"/>
+<text x="287.3" y="300" font-size="9.5" fill="#9198a1" font-weight="400" text-anchor="middle">apply</text>
+<rect x="308" y="246" width="33" height="8" rx="2" fill="#e76624"/>
+<rect x="308" y="256" width="33" height="8" rx="2" fill="#1c232c"/>
+<rect x="308" y="266" width="33" height="8" rx="2" fill="#1c232c"/>
+<rect x="308" y="276" width="33" height="8" rx="2" fill="#1c232c"/>
+<text x="324.5" y="300" font-size="9.5" fill="#9198a1" font-weight="400" text-anchor="middle">commit</text>
+<rect x="345.2" y="246" width="33" height="8" rx="2" fill="#2ba3cc"/>
+<rect x="345.2" y="256" width="33" height="8" rx="2" fill="#2ba3cc"/>
+<rect x="345.2" y="266" width="33" height="8" rx="2" fill="#2ba3cc"/>
+<rect x="345.2" y="276" width="33" height="8" rx="2" fill="#2ba3cc"/>
+<text x="361.7" y="300" font-size="9.5" fill="#9198a1" font-weight="400" text-anchor="middle">light</text>
+<rect x="382.4" y="246" width="33" height="8" rx="2" fill="#2ba3cc"/>
+<rect x="382.4" y="256" width="33" height="8" rx="2" fill="#2ba3cc"/>
+<rect x="382.4" y="266" width="33" height="8" rx="2" fill="#2ba3cc"/>
+<rect x="382.4" y="276" width="33" height="8" rx="2" fill="#2ba3cc"/>
+<text x="398.9" y="300" font-size="9.5" fill="#9198a1" font-weight="400" text-anchor="middle">publish</text>
+<rect x="419.6" y="246" width="33" height="8" rx="2" fill="#e76624"/>
+<rect x="419.6" y="256" width="33" height="8" rx="2" fill="#1c232c"/>
+<rect x="419.6" y="266" width="33" height="8" rx="2" fill="#1c232c"/>
+<rect x="419.6" y="276" width="33" height="8" rx="2" fill="#1c232c"/>
+<text x="436.1" y="300" font-size="9.5" fill="#9198a1" font-weight="400" text-anchor="middle">end</text>
+<rect x="110" y="328" width="172" height="74" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1" />
+<text x="122" y="348" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">World</text>
+<text x="122" y="365" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">blocks, light, entities,</text>
+<text x="122" y="380" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">worked on in 4×4 chunks</text>
+<rect x="294" y="328" width="172" height="74" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1" />
+<text x="306" y="348" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">Block arena</text>
+<text x="306" y="365" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">2 MiB slabs outside</text>
+<text x="306" y="380" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">of the Go heap</text>
+<rect x="110" y="414" width="172" height="74" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1" />
+<text x="122" y="434" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">Storage</text>
+<text x="122" y="451" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">Anvil region files,</text>
+<text x="122" y="466" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">the same as Paper&#x27;s</text>
+<rect x="294" y="414" width="172" height="74" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1" />
+<text x="306" y="434" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">Background pool</text>
+<text x="306" y="451" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">loads, decodes, lights</text>
+<text x="306" y="466" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">and saves chunks</text>
+<rect x="110" y="500" width="356" height="56" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1" />
+<text x="122" y="520" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">Version pack</text>
+<text x="122" y="537" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">blocks, items, recipes, packet ids, read from the official jar</text>
+<rect x="8" y="58" width="62" height="58" rx="8" fill="#151b23" stroke="#3d444d" stroke-width="1.5" />
+<text x="39" y="84" font-size="12.5" fill="#f0f6fc" font-weight="600" text-anchor="middle">Players</text>
+<text x="39" y="101" font-size="11" fill="#9198a1" font-weight="400" text-anchor="middle">TCP</text>
+<path d="M70 87L110 87" fill="none" stroke="#9198a1" stroke-width="1.5" />
+<path d="M110 87L102 91L102 83z" fill="#9198a1"/>
+<path d="M70 87L78 83L78 91z" fill="#9198a1"/>
+<rect x="516" y="58" width="116" height="300" rx="8" fill="#1f1830" stroke="#b794f4" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="574" y="82" font-size="12.5" fill="#b794f4" font-weight="700" text-anchor="middle">Shared memory</text>
+<text x="574" y="98" font-size="11" fill="#9198a1" font-weight="400" text-anchor="middle">15 MiB</text>
+<rect x="526" y="116" width="96" height="66" rx="5" fill="#0d1117" stroke="#3d444d" stroke-width="1" />
+<text x="574" y="134" font-size="12" fill="#f0f6fc" font-weight="600" text-anchor="middle">main</text>
+<rect x="533" y="144" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="542" y="144" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="551" y="144" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="560" y="144" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="569" y="144" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="578" y="144" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="587" y="144" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="596" y="144" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="605" y="144" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="533" y="155" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="542" y="155" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="551" y="155" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="560" y="155" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="569" y="155" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="578" y="155" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="587" y="155" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="596" y="155" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="605" y="155" width="7" height="7" rx="1" fill="#b794f4"/>
+<text x="574" y="176" font-size="10" fill="#9198a1" font-weight="400" text-anchor="middle">1 MiB each way</text>
+<path d="M484 149L526 149" fill="none" stroke="#b794f4" stroke-width="1.5" />
+<path d="M526 149L518 153L518 145z" fill="#b794f4"/>
+<path d="M484 149L492 145L492 153z" fill="#b794f4"/>
+<path d="M622 149L664 149" fill="none" stroke="#b794f4" stroke-width="1.5" />
+<path d="M664 149L656 153L656 145z" fill="#b794f4"/>
+<path d="M622 149L630 145L630 153z" fill="#b794f4"/>
+<rect x="526" y="194" width="96" height="66" rx="5" fill="#0d1117" stroke="#3d444d" stroke-width="1" />
+<text x="574" y="212" font-size="12" fill="#f0f6fc" font-weight="600" text-anchor="middle">async</text>
+<rect x="533" y="222" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="542" y="222" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="551" y="222" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="560" y="222" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="569" y="222" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="578" y="222" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="587" y="222" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="596" y="222" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="605" y="222" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="533" y="233" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="542" y="233" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="551" y="233" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="560" y="233" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="569" y="233" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="578" y="233" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="587" y="233" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="596" y="233" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="605" y="233" width="7" height="7" rx="1" fill="#b794f4"/>
+<text x="574" y="254" font-size="10" fill="#9198a1" font-weight="400" text-anchor="middle">1 and 4 MiB</text>
+<path d="M484 227L526 227" fill="none" stroke="#b794f4" stroke-width="1.5" />
+<path d="M526 227L518 231L518 223z" fill="#b794f4"/>
+<path d="M484 227L492 223L492 231z" fill="#b794f4"/>
+<path d="M622 227L664 227" fill="none" stroke="#b794f4" stroke-width="1.5" />
+<path d="M664 227L656 231L656 223z" fill="#b794f4"/>
+<path d="M622 227L630 223L630 231z" fill="#b794f4"/>
+<rect x="526" y="272" width="96" height="66" rx="5" fill="#0d1117" stroke="#3d444d" stroke-width="1" />
+<text x="574" y="290" font-size="12" fill="#f0f6fc" font-weight="600" text-anchor="middle">packets</text>
+<rect x="533" y="300" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="542" y="300" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="551" y="300" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="560" y="300" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="569" y="300" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="578" y="300" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="587" y="300" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="596" y="300" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="605" y="300" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="533" y="311" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="542" y="311" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="551" y="311" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="560" y="311" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="569" y="311" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="578" y="311" width="7" height="7" rx="1" fill="#1c232c"/>
+<rect x="587" y="311" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="596" y="311" width="7" height="7" rx="1" fill="#b794f4"/>
+<rect x="605" y="311" width="7" height="7" rx="1" fill="#b794f4"/>
+<text x="574" y="332" font-size="10" fill="#9198a1" font-weight="400" text-anchor="middle">4 MiB each way</text>
+<path d="M484 305L526 305" fill="none" stroke="#b794f4" stroke-width="1.5" />
+<path d="M526 305L518 309L518 301z" fill="#b794f4"/>
+<path d="M484 305L492 301L492 309z" fill="#b794f4"/>
+<path d="M622 305L664 305" fill="none" stroke="#b794f4" stroke-width="1.5" />
+<path d="M664 305L656 309L656 301z" fill="#b794f4"/>
+<path d="M622 305L630 301L630 309z" fill="#b794f4"/>
+<rect x="664" y="14" width="208" height="392" rx="8" fill="#2a1c0e" stroke="#f0a35e" stroke-width="1.5" />
+<text x="680" y="42" font-size="17" fill="#f0a35e" font-weight="700" text-anchor="start">Plugin host</text>
+<text x="680" y="60" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">JVM, started if there are plugins</text>
+<rect x="678" y="74" width="180" height="58" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1" />
+<text x="690" y="94" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">Your plugin jars</text>
+<text x="690" y="111" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">unmodified</text>
+<rect x="678" y="142" width="180" height="74" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1" />
+<text x="690" y="162" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">paper-api</text>
+<text x="690" y="179" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">the real jar, with our</text>
+<text x="690" y="194" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">own code behind it</text>
+<rect x="678" y="226" width="180" height="74" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1" />
+<text x="690" y="246" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">Copies of sections</text>
+<text x="690" y="263" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">repeated block reads</text>
+<text x="690" y="278" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">without a call</text>
+<rect x="678" y="310" width="180" height="82" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1" />
+<text x="690" y="330" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">Server internals</text>
+<text x="690" y="347" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">official classes, only if</text>
+<text x="690" y="362" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">a plugin asks for them</text>
+<rect x="664" y="426" width="208" height="144" rx="8" fill="#2a1c0e" stroke="#f0a35e" stroke-width="1.5" />
+<text x="680" y="454" font-size="17" fill="#f0a35e" font-weight="700" text-anchor="start">Terrain helper</text>
+<text x="680" y="472" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">JVM, ends when it is idle</text>
+<rect x="678" y="486" width="180" height="74" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1" />
+<text x="690" y="506" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">Mojang&#x27;s generator</text>
+<text x="690" y="523" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">new chunks, upgrades of</text>
+<text x="690" y="538" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">chunks from old versions</text>
+<path d="M484 498L664 498" fill="none" stroke="#9198a1" stroke-width="1.5" />
+<path d="M664 498L656 502L656 494z" fill="#9198a1"/>
+<path d="M484 498L492 494L492 502z" fill="#9198a1"/>
+<text x="574" y="489" font-size="11" fill="#9198a1" font-weight="400" text-anchor="middle">loopback socket</text>
+</svg>

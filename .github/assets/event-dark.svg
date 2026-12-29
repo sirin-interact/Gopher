@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 400" width="880" height="400" role="img" aria-label="A block break travels to a plugin and back: the server checks a bit, writes a record into the ring, the JVM runs the handlers, repeated block reads come from a local copy, other calls go back through the ring, and the answer holds only what the plugins have changed." font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+<rect x="118" y="10" width="220" height="38" rx="6" fill="#0d232d" stroke="#4cc3e8" stroke-width="1.5" />
+<text x="228" y="34" font-size="13.5" fill="#4cc3e8" font-weight="700" text-anchor="middle">tick goroutine, Go</text>
+<rect x="364" y="10" width="152" height="38" rx="6" fill="#1f1830" stroke="#b794f4" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="440" y="34" font-size="13.5" fill="#b794f4" font-weight="700" text-anchor="middle">main ring</text>
+<rect x="542" y="10" width="220" height="38" rx="6" fill="#2a1c0e" stroke="#f0a35e" stroke-width="1.5" />
+<text x="652" y="34" font-size="13.5" fill="#f0a35e" font-weight="700" text-anchor="middle">server thread, JVM</text>
+<path d="M228 48V392" fill="none" stroke="#4cc3e8" stroke-width="1" stroke-dasharray="3 4"/>
+<path d="M652 48V392" fill="none" stroke="#f0a35e" stroke-width="1" stroke-dasharray="3 4"/>
+<rect x="223" y="66" width="10" height="72" rx="2" fill="#4cc3e8"/>
+<text x="212" y="80" font-size="12" fill="#f0f6fc" font-weight="600" text-anchor="end">A player breaks a block</text>
+<text x="212" y="95" font-size="12" fill="#9198a1" font-weight="400" text-anchor="end">Does any plugin listen?</text>
+<text x="212" y="110" font-size="12" fill="#9198a1" font-weight="400" text-anchor="end">That is one bit in shared</text>
+<text x="212" y="125" font-size="12" fill="#9198a1" font-weight="400" text-anchor="end">memory. If not, go on.</text>
+<path d="M235 128L645 150" fill="none" stroke="#f0f6fc" stroke-width="1.5" />
+<path d="M645 150L636.8 153.57L637.23 145.58z" fill="#f0f6fc"/>
+<text x="440" y="118" font-size="12" fill="#f0f6fc" font-weight="400" text-anchor="middle">BlockBreak: header of 16 bytes, payload</text>
+<rect x="647" y="150" width="10" height="178" rx="2" fill="#f0a35e"/>
+<text x="668" y="164" font-size="12" fill="#f0f6fc" font-weight="600" text-anchor="start">A Bukkit event for the handlers</text>
+<text x="668" y="179" font-size="12" fill="#9198a1" font-weight="400" text-anchor="start">Plugin and event are noted for</text>
+<text x="668" y="194" font-size="12" fill="#9198a1" font-weight="400" text-anchor="start">the watchdog.</text>
+<path d="M657 226h22v22h-14" fill="none" stroke="#f0a35e" stroke-width="1.5" />
+<path d="M658 248l8 -4v8z" fill="#f0a35e"/>
+<text x="690" y="234" font-size="11.5" fill="#f0f6fc" font-weight="400" text-anchor="start" font-family="ui-monospace,SFMono-Regular,'Cascadia Mono',Consolas,'Liberation Mono',monospace">block.getType()</text>
+<text x="690" y="250" font-size="12" fill="#9198a1" font-weight="400" text-anchor="start">the JVM&#x27;s copy, if it has one</text>
+<path d="M645 268L235 268" fill="none" stroke="#f0a35e" stroke-width="1.5" />
+<path d="M235 268L243 264L243 272z" fill="#f0a35e"/>
+<text x="440" y="260" font-size="12" fill="#f0f6fc" font-weight="400" text-anchor="middle">any other call into the server</text>
+<rect x="223" y="262" width="10" height="32" rx="2" fill="#4cc3e8"/>
+<text x="212" y="275" font-size="12" fill="#f0f6fc" font-weight="600" text-anchor="end">The server carries it out</text>
+<text x="212" y="290" font-size="12" fill="#9198a1" font-weight="400" text-anchor="end">It may fire more events,</text>
+<text x="212" y="305" font-size="12" fill="#9198a1" font-weight="400" text-anchor="end">up to 256 deep.</text>
+<path d="M235 288L645 288" fill="none" stroke="#f0f6fc" stroke-width="1.5" />
+<path d="M645 288L637 292L637 284z" fill="#f0f6fc"/>
+<text x="440" y="304" font-size="12" fill="#f0f6fc" font-weight="400" text-anchor="middle">result</text>
+<path d="M645 328L235 346" fill="none" stroke="#f0a35e" stroke-width="1.5" />
+<path d="M235 346L242.82 341.65L243.17 349.65z" fill="#f0a35e"/>
+<text x="440" y="358" font-size="12" fill="#f0f6fc" font-weight="400" text-anchor="middle">answer: a mask of 32 bits and only</text>
+<text x="440" y="373" font-size="12" fill="#f0f6fc" font-weight="400" text-anchor="middle">the fields that a handler has changed</text>
+<rect x="223" y="342" width="10" height="44" rx="2" fill="#4cc3e8"/>
+<text x="212" y="357" font-size="12" fill="#f0f6fc" font-weight="600" text-anchor="end">The block breaks</text>
+<text x="212" y="372" font-size="12" fill="#9198a1" font-weight="400" text-anchor="end">or stays, if a plugin said so.</text>
+</svg>

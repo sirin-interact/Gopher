@@ -1,86 +1,134 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 246" width="760" height="246" role="img" aria-label="The phases of a tick: input, plugins and serial work run alone, compute reads a frozen world on all cores, apply changes regions in parallel, commit fires events in order, light and publish run on all cores" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
-<text x="16" y="26" font-size="15" fill="#f0f6fc" font-weight="700" text-anchor="start">One tick</text>
-<text x="84" y="26" font-size="12.5" fill="#9198a1" font-weight="400" text-anchor="start">on eight cores, not to scale</text>
-<rect x="16" y="44" width="38" height="13" rx="2" fill="#e76624"/>
-<rect x="16" y="60" width="38" height="13" rx="2" fill="#151b23"/>
-<rect x="16" y="76" width="38" height="13" rx="2" fill="#151b23"/>
-<rect x="16" y="92" width="38" height="13" rx="2" fill="#151b23"/>
-<rect x="16" y="108" width="38" height="13" rx="2" fill="#151b23"/>
-<rect x="16" y="124" width="38" height="13" rx="2" fill="#151b23"/>
-<rect x="16" y="140" width="38" height="13" rx="2" fill="#151b23"/>
-<rect x="16" y="156" width="38" height="13" rx="2" fill="#151b23"/>
-<text x="16" y="188" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">input</text>
-<rect x="73" y="44" width="64" height="13" rx="2" fill="#e76624"/>
-<rect x="73" y="60" width="64" height="13" rx="2" fill="#151b23"/>
-<rect x="73" y="76" width="64" height="13" rx="2" fill="#151b23"/>
-<rect x="73" y="92" width="64" height="13" rx="2" fill="#151b23"/>
-<rect x="73" y="108" width="64" height="13" rx="2" fill="#151b23"/>
-<rect x="73" y="124" width="64" height="13" rx="2" fill="#151b23"/>
-<rect x="73" y="140" width="64" height="13" rx="2" fill="#151b23"/>
-<rect x="73" y="156" width="64" height="13" rx="2" fill="#151b23"/>
-<text x="73" y="188" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">plugins</text>
-<rect x="156" y="44" width="36" height="13" rx="2" fill="#e76624"/>
-<rect x="156" y="60" width="36" height="13" rx="2" fill="#151b23"/>
-<rect x="156" y="76" width="36" height="13" rx="2" fill="#151b23"/>
-<rect x="156" y="92" width="36" height="13" rx="2" fill="#151b23"/>
-<rect x="156" y="108" width="36" height="13" rx="2" fill="#151b23"/>
-<rect x="156" y="124" width="36" height="13" rx="2" fill="#151b23"/>
-<rect x="156" y="140" width="36" height="13" rx="2" fill="#151b23"/>
-<rect x="156" y="156" width="36" height="13" rx="2" fill="#151b23"/>
-<text x="156" y="188" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">serial</text>
-<rect x="211" y="44" width="157" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="211" y="60" width="159" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="211" y="76" width="160" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="211" y="92" width="162" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="211" y="108" width="149" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="211" y="124" width="151" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="211" y="140" width="153" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="211" y="156" width="156" height="13" rx="2" fill="#2ba3cc"/>
-<text x="211" y="188" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">compute</text>
-<text x="211" y="205" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">the world is read-only,</text>
-<text x="211" y="220" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">workers collect changes</text>
-<rect x="396" y="44" width="53.2273" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="396" y="60" width="54" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="396" y="76" width="48.9773" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="396" y="92" width="49.75" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="396" y="108" width="50.5227" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="396" y="124" width="51.6818" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="396" y="140" width="52.0682" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="396" y="156" width="52.8409" height="13" rx="2" fill="#2ba3cc"/>
-<text x="396" y="188" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">apply</text>
-<rect x="473" y="44" width="58" height="13" rx="2" fill="#e76624"/>
-<rect x="473" y="60" width="58" height="13" rx="2" fill="#151b23"/>
-<rect x="473" y="76" width="58" height="13" rx="2" fill="#151b23"/>
-<rect x="473" y="92" width="58" height="13" rx="2" fill="#151b23"/>
-<rect x="473" y="108" width="58" height="13" rx="2" fill="#151b23"/>
-<rect x="473" y="124" width="58" height="13" rx="2" fill="#151b23"/>
-<rect x="473" y="140" width="58" height="13" rx="2" fill="#151b23"/>
-<rect x="473" y="156" width="58" height="13" rx="2" fill="#151b23"/>
-<text x="473" y="188" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">commit</text>
-<text x="473" y="205" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">the rest in order,</text>
-<text x="473" y="220" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">events fire here</text>
-<rect x="550" y="44" width="43.3409" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="550" y="60" width="44" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="550" y="76" width="39.7159" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="550" y="92" width="40.375" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="550" y="108" width="41.0341" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="550" y="124" width="42.0227" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="550" y="140" width="42.3523" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="550" y="156" width="43.0114" height="13" rx="2" fill="#2ba3cc"/>
-<text x="550" y="188" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">light</text>
-<rect x="617" y="44" width="106.477" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="617" y="60" width="107.886" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="617" y="76" width="108.591" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="617" y="92" width="110" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="617" y="108" width="100.841" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="617" y="124" width="102.25" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="617" y="140" width="103.659" height="13" rx="2" fill="#2ba3cc"/>
-<rect x="617" y="156" width="105.773" height="13" rx="2" fill="#2ba3cc"/>
-<text x="617" y="188" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">publish</text>
-<text x="617" y="205" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">packets are encoded</text>
-<text x="617" y="220" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="start">once and shared</text>
-<rect x="566" y="16" width="12" height="12" rx="2" fill="#e76624"/>
-<text x="584" y="27" font-size="12.5" fill="#f0f6fc" font-weight="400" text-anchor="start">one core</text>
-<rect x="656" y="16" width="12" height="12" rx="2" fill="#2ba3cc"/>
-<text x="674" y="27" font-size="12.5" fill="#f0f6fc" font-weight="400" text-anchor="start">all cores</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 312" width="880" height="312" role="img" aria-label="One tick on a machine with n hardware threads. Input, plugins, serial, commit and end run on one goroutine. Compute, apply, light and publish run on three quarters of the threads. The last quarter loads, decodes, lights and saves chunks while the tick runs, and packets are sent after publish." font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+<text x="8" y="24" font-size="15" fill="#f0f6fc" font-weight="700" text-anchor="start">One tick on n threads</text>
+<text x="172" y="24" font-size="12" fill="#9198a1" font-weight="400" text-anchor="start">n is as many as the CPU has</text>
+<rect x="520" y="14" width="12" height="12" rx="2" fill="#e76624"/>
+<text x="538" y="24.5" font-size="12" fill="#f0f6fc" font-weight="400" text-anchor="start">one goroutine</text>
+<rect x="640" y="14" width="12" height="12" rx="2" fill="#2ba3cc"/>
+<text x="658" y="24.5" font-size="12" fill="#f0f6fc" font-weight="400" text-anchor="start">workers</text>
+<rect x="724" y="14" width="12" height="12" rx="2" fill="#2f6072"/>
+<text x="742" y="24.5" font-size="12" fill="#f0f6fc" font-weight="400" text-anchor="start">background</text>
+<text x="40" y="56" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="end">1</text>
+<text x="40" y="76" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="end">2</text>
+<text x="40" y="96" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="end">3</text>
+<text x="40" y="116" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="end">4</text>
+<text x="40" y="156" font-size="11.5" fill="#f0f6fc" font-weight="600" text-anchor="end">¾ n</text>
+<text x="40" y="216" font-size="11.5" fill="#f0f6fc" font-weight="600" text-anchor="end">n</text>
+<path d="M48 44h6v116h-6" fill="none" stroke="#9198a1" stroke-width="1" />
+<path d="M48 172h6v48h-6" fill="none" stroke="#9198a1" stroke-width="1" />
+<rect x="70" y="44" width="44" height="16" rx="3" fill="#e76624"/>
+<rect x="70" y="64" width="44" height="16" rx="3" fill="#1c232c"/>
+<rect x="70" y="84" width="44" height="16" rx="3" fill="#1c232c"/>
+<rect x="70" y="104" width="44" height="16" rx="3" fill="#1c232c"/>
+<rect x="70" y="144" width="44" height="16" rx="3" fill="#1c232c"/>
+<circle cx="85" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="92" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="99" cy="132" r="1.8" fill="#9198a1"/>
+<text x="70" y="254" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">input</text>
+<text x="70" y="271" font-size="11" fill="#9198a1" font-weight="400" text-anchor="start">packets</text>
+<rect x="127" y="44" width="50" height="16" rx="3" fill="#e76624"/>
+<rect x="127" y="64" width="50" height="16" rx="3" fill="#1c232c"/>
+<rect x="127" y="84" width="50" height="16" rx="3" fill="#1c232c"/>
+<rect x="127" y="104" width="50" height="16" rx="3" fill="#1c232c"/>
+<rect x="127" y="144" width="50" height="16" rx="3" fill="#1c232c"/>
+<circle cx="145" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="152" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="159" cy="132" r="1.8" fill="#9198a1"/>
+<text x="127" y="254" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">plugins</text>
+<text x="127" y="271" font-size="11" fill="#9198a1" font-weight="400" text-anchor="start">scheduler</text>
+<rect x="190" y="44" width="56" height="16" rx="3" fill="#e76624"/>
+<rect x="190" y="64" width="56" height="16" rx="3" fill="#1c232c"/>
+<rect x="190" y="84" width="56" height="16" rx="3" fill="#1c232c"/>
+<rect x="190" y="104" width="56" height="16" rx="3" fill="#1c232c"/>
+<rect x="190" y="144" width="56" height="16" rx="3" fill="#1c232c"/>
+<circle cx="211" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="218" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="225" cy="132" r="1.8" fill="#9198a1"/>
+<text x="190" y="254" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">serial</text>
+<text x="190" y="271" font-size="11" fill="#9198a1" font-weight="400" text-anchor="start">redstone,</text>
+<text x="190" y="285" font-size="11" fill="#9198a1" font-weight="400" text-anchor="start">fluids</text>
+<rect x="259" y="44" width="143.385" height="16" rx="3" fill="#2ba3cc"/>
+<rect x="259" y="64" width="152" height="16" rx="3" fill="#2ba3cc"/>
+<rect x="259" y="84" width="140.923" height="16" rx="3" fill="#2ba3cc"/>
+<rect x="259" y="104" width="145.846" height="16" rx="3" fill="#2ba3cc"/>
+<rect x="259" y="144" width="149.538" height="16" rx="3" fill="#2ba3cc"/>
+<circle cx="328" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="335" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="342" cy="132" r="1.8" fill="#9198a1"/>
+<text x="259" y="254" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">compute</text>
+<text x="259" y="271" font-size="11" fill="#9198a1" font-weight="400" text-anchor="start">nobody writes to the</text>
+<text x="259" y="285" font-size="11" fill="#9198a1" font-weight="400" text-anchor="start">world, mobs plan ahead</text>
+<rect x="424" y="44" width="38.5385" height="16" rx="3" fill="#2ba3cc"/>
+<rect x="424" y="64" width="40.0769" height="16" rx="3" fill="#2ba3cc"/>
+<rect x="424" y="84" width="37.3846" height="16" rx="3" fill="#2ba3cc"/>
+<rect x="424" y="104" width="41.2308" height="16" rx="3" fill="#2ba3cc"/>
+<rect x="424" y="144" width="42" height="16" rx="3" fill="#2ba3cc"/>
+<circle cx="438" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="445" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="452" cy="132" r="1.8" fill="#9198a1"/>
+<text x="424" y="254" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">apply</text>
+<text x="424" y="271" font-size="11" fill="#9198a1" font-weight="400" text-anchor="start">moves</text>
+<rect x="479" y="44" width="88" height="16" rx="3" fill="#e76624"/>
+<rect x="479" y="64" width="88" height="16" rx="3" fill="#1c232c"/>
+<rect x="479" y="84" width="88" height="16" rx="3" fill="#1c232c"/>
+<rect x="479" y="104" width="88" height="16" rx="3" fill="#1c232c"/>
+<rect x="479" y="144" width="88" height="16" rx="3" fill="#1c232c"/>
+<circle cx="516" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="523" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="530" cy="132" r="1.8" fill="#9198a1"/>
+<text x="479" y="254" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">commit</text>
+<text x="479" y="271" font-size="11" fill="#9198a1" font-weight="400" text-anchor="start">damage, spawns,</text>
+<text x="479" y="285" font-size="11" fill="#9198a1" font-weight="400" text-anchor="start">pistons, hoppers</text>
+<rect x="580" y="44" width="40.4" height="16" rx="3" fill="#2ba3cc"/>
+<rect x="580" y="64" width="42" height="16" rx="3" fill="#2ba3cc"/>
+<rect x="580" y="84" width="39.2" height="16" rx="3" fill="#2ba3cc"/>
+<rect x="580" y="104" width="43.2" height="16" rx="3" fill="#2ba3cc"/>
+<rect x="580" y="144" width="44" height="16" rx="3" fill="#2ba3cc"/>
+<circle cx="595" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="602" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="609" cy="132" r="1.8" fill="#9198a1"/>
+<text x="580" y="254" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">light</text>
+<text x="580" y="271" font-size="11" fill="#9198a1" font-weight="400" text-anchor="start">islands</text>
+<rect x="637" y="44" width="103.646" height="16" rx="3" fill="#2ba3cc"/>
+<rect x="637" y="64" width="110" height="16" rx="3" fill="#2ba3cc"/>
+<rect x="637" y="84" width="101.831" height="16" rx="3" fill="#2ba3cc"/>
+<rect x="637" y="104" width="105.462" height="16" rx="3" fill="#2ba3cc"/>
+<rect x="637" y="144" width="108.185" height="16" rx="3" fill="#2ba3cc"/>
+<circle cx="685" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="692" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="699" cy="132" r="1.8" fill="#9198a1"/>
+<text x="637" y="254" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">publish</text>
+<text x="637" y="271" font-size="11" fill="#9198a1" font-weight="400" text-anchor="start">encode once,</text>
+<text x="637" y="285" font-size="11" fill="#9198a1" font-weight="400" text-anchor="start">copy to players</text>
+<rect x="760" y="44" width="38" height="16" rx="3" fill="#e76624"/>
+<rect x="760" y="64" width="38" height="16" rx="3" fill="#1c232c"/>
+<rect x="760" y="84" width="38" height="16" rx="3" fill="#1c232c"/>
+<rect x="760" y="104" width="38" height="16" rx="3" fill="#1c232c"/>
+<rect x="760" y="144" width="38" height="16" rx="3" fill="#1c232c"/>
+<circle cx="772" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="779" cy="132" r="1.8" fill="#9198a1"/>
+<circle cx="786" cy="132" r="1.8" fill="#9198a1"/>
+<text x="760" y="254" font-size="13" fill="#f0f6fc" font-weight="600" text-anchor="start">end</text>
+<text x="760" y="271" font-size="11" fill="#9198a1" font-weight="400" text-anchor="start">saves,</text>
+<text x="760" y="285" font-size="11" fill="#9198a1" font-weight="400" text-anchor="start">reclaim</text>
+<rect x="70" y="172" width="176" height="16" rx="3" fill="#2f6072"/>
+<text x="76" y="184" font-size="10.5" fill="#f0f6fc" font-weight="400" text-anchor="start">load</text>
+<rect x="252" y="172" width="138" height="16" rx="3" fill="#2f6072"/>
+<text x="258" y="184" font-size="10.5" fill="#f0f6fc" font-weight="400" text-anchor="start">decode</text>
+<rect x="396" y="172" width="206" height="16" rx="3" fill="#2f6072"/>
+<text x="402" y="184" font-size="10.5" fill="#f0f6fc" font-weight="400" text-anchor="start">light new chunks</text>
+<rect x="608" y="172" width="189" height="16" rx="3" fill="#2f6072"/>
+<text x="614" y="184" font-size="10.5" fill="#f0f6fc" font-weight="400" text-anchor="start">compress and save</text>
+<rect x="70" y="204" width="288" height="16" rx="3" fill="#2f6072"/>
+<text x="76" y="216" font-size="10.5" fill="#f0f6fc" font-weight="400" text-anchor="start">decode chunks from the generator</text>
+<rect x="364" y="204" width="196" height="16" rx="3" fill="#2f6072"/>
+<text x="370" y="216" font-size="10.5" fill="#f0f6fc" font-weight="400" text-anchor="start">compress and save</text>
+<rect x="566" y="204" width="231" height="16" rx="3" fill="#2f6072"/>
+<text x="572" y="216" font-size="10.5" fill="#f0f6fc" font-weight="400" text-anchor="start">load</text>
+<circle cx="426" cy="194" r="1.8" fill="#9198a1"/>
+<circle cx="433" cy="194" r="1.8" fill="#9198a1"/>
+<circle cx="440" cy="194" r="1.8" fill="#9198a1"/>
+<rect x="808" y="44" width="64" height="116" rx="4" fill="#151b23"/>
+<text x="840" y="92" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="middle">send</text>
+<text x="840" y="107" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="middle">packets</text>
+<text x="840" y="122" font-size="11.5" fill="#9198a1" font-weight="400" text-anchor="middle">to clients</text>
 </svg>
