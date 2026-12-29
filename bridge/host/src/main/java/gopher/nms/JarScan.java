@@ -133,7 +133,7 @@ final class JarScan {
                     linked |= text.contains(INTERNALS) || text.contains(ACCOUNTS) || place != null && text.contains(place);
                 }
                 case 8 -> looking |= isNamed(text(in, offsets, at + 1)) && !isEasyGoing(text(in, offsets, offset(in, offsets, self) + 1));
-                case 9, 10, 11 -> {
+                case 10, 11 -> {
                     int owner = offset(in, offsets, at + 1);
                     boolean official = text(in, offsets, owner + 1).startsWith(INTERNALS);
                     if (official || isChild && owner == offset(in, offsets, self)) {

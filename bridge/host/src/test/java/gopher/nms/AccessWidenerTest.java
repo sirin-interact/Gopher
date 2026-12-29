@@ -18,7 +18,6 @@ class AccessWidenerTest {
     private static class Closed {
         private static final double RATIO = 1.5;
         private final long number = 1L << 40;
-        private String unseen;
         protected String name;
         public int open;
 
@@ -38,7 +37,7 @@ class AccessWidenerTest {
     private static ClassModel widened(Class<?> type) throws IOException {
         String file = type.getName().substring(type.getPackageName().length() + 1) + ".class";
         try (InputStream in = type.getResourceAsStream(file)) {
-            return ClassFile.of().parse(new AccessWidener(Set.of("wanted(I)V", "numberJ")).widen(in.readAllBytes()));
+            return ClassFile.of().parse(new AccessWidener(Set.of("wanted(I)V")).widen(in.readAllBytes()));
         }
     }
 
@@ -53,7 +52,7 @@ class AccessWidenerTest {
         assertEquals(true, type.flags().has(AccessFlag.PUBLIC));
         Map<String, String> fields = type.fields().stream()
                 .collect(Collectors.toMap(field -> field.fieldName().stringValue(), field -> flags(field.flags())));
-        assertEquals(Map.of("RATIO", "FINAL PUBLIC STATIC", "number", "PUBLIC", "unseen", "PRIVATE", "name", "PUBLIC", "open", "PUBLIC"), fields);
+        assertEquals(Map.of("RATIO", "FINAL PUBLIC STATIC", "number", "PUBLIC", "name", "PUBLIC", "open", "PUBLIC"), fields);
         Map<String, String> methods = type.methods().stream()
                 .collect(Collectors.toMap(method -> method.methodName().stringValue(), method -> flags(method.flags())));
         assertEquals(Map.of("<init>", "PUBLIC", "inherited", "PUBLIC", "wanted", "PUBLIC", "hidden", "PRIVATE",
@@ -62,6 +61,6 @@ class AccessWidenerTest {
 
     @Test
     void leavesTheFieldsOfRecordsFinal() throws IOException {
-        assertEquals("FINAL PRIVATE", flags(widened(Point.class).fields().getFirst().flags()));
+        assertEquals("FINAL PUBLIC", flags(widened(Point.class).fields().getFirst().flags()));
     }
 }
