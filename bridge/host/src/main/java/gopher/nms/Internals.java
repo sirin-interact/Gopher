@@ -3,6 +3,7 @@ package gopher.nms;
 import gopher.boot.launch.ApiLoader;
 import gopher.gen.MapInfo;
 import gopher.link.Region;
+import gopher.live.player.HostPlayer;
 import gopher.live.map.HostMapView;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.io.File;
@@ -199,6 +200,13 @@ public final class Internals {
             if (objects != null) {
                 objects.adorn(server);
             }
+        }
+    }
+
+    /** Somebody is about to leave, and the core still takes what he has. */
+    public static void leaving(HostPlayer player) {
+        if (current != null && player.window() != null) {
+            Menus.leave(player);
         }
     }
 

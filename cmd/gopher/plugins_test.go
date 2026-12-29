@@ -97,7 +97,8 @@ func (k *kit) pluginFolder(t *testing.T, properties string, jars ...string) stri
 		t.Fatal(err)
 	}
 	port := free.Addr().(*net.TCPAddr).Port
-	if err := errors.Join(free.Close(), os.MkdirAll(filepath.Join(dir, "plugins", "Plan"), 0o755),
+	if err := errors.Join(free.Close(), os.MkdirAll(filepath.Join(dir, "plugins", "Plan"), 0o755), os.MkdirAll(filepath.Join(dir, "plugins", "bStats"), 0o755),
+		os.WriteFile(filepath.Join(dir, "plugins", "bStats", "config.yml"), []byte("enabled: false\n"), 0o644),
 		os.WriteFile(filepath.Join(dir, "plugins", "Plan", "config.yml"), fmt.Appendf(nil, "Webserver:\n    Port: %d\n    Internal_IP: 127.0.0.1\n", port), 0o644)); err != nil {
 		t.Fatal(err)
 	}

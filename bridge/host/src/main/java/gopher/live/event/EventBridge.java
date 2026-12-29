@@ -24,6 +24,7 @@ public final class EventBridge {
     /** Must run after all API constants are initialised, because it loads event classes. */
     public void start() {
         subscriptions = PluginHost.current().subscriptions();
+        LoginEvents.register(this);
         PlayerEvents.register(this);
         BlockEvents.register(this);
         EntityEvents.register(this);

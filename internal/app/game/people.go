@@ -107,6 +107,19 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	return a, nil
 }
 
+func (g bodies) Place(saved *nbt.Compound) session.Place {
+	if saved != nil {
+		if at := g.entities.SavedPlace(saved); at.Level != nil && !g.land(at.Level).closed {
+			return session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}
+		}
+	}
+	if g.main().level == nil {
+		return session.Place{}
+	}
+	at := g.start()
+	return session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}
+}
+
 // start is a place at the spawn of the world.
 func (g *Game) start() entities.Place {
 	l, info := g.main().level, g.levels.info

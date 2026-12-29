@@ -21,6 +21,15 @@ var orders = map[string]func(a *API, e *entity.Entity, v any) (bool, error){
 	"swing":   (*API).swing,
 	"explode": (*API).blowUp,
 	"respawn": (*API).setHome,
+	"place":   (*API).put,
+	"still": func(_ *API, e *entity.Entity, v any) (bool, error) {
+		on, ok := nbt.AsInt64(v)
+		if _, isPlayer := e.Logic.(*entities.Player); isPlayer || !ok {
+			return false, nil
+		}
+		e.Still = on != 0
+		return true, nil
+	},
 	"healthScale": func(_ *API, e *entity.Entity, v any) (bool, error) {
 		scale, ok := nbt.AsFloat64(v)
 		p, isPlayer := e.Logic.(*entities.Player)
@@ -85,6 +94,29 @@ func (a *API) swing(e *entity.Entity, v any) (bool, error) {
 		a.game.Publisher.Entity(e, &out.Animation{ID: int32(e.ID), Code: arms[slot]}, true)
 	}
 	return ok, nil
+}
+
+// put moves an entity within its world without a word to other plugins. v is x, y, z, yaw and pitch.
+func (a *API) put(e *entity.Entity, v any) (bool, error) {
+	list, ok := v.(*nbt.List)
+	if _, isPlayer := e.Logic.(*entities.Player); isPlayer || !ok || list.Len() != 5 {
+		return false, nil
+	}
+	var to [5]float64
+	for i, x := range list.Items {
+		if to[i], ok = nbt.AsFloat64(x); !ok || !finite(to[i]) {
+			return false, nil
+		}
+	}
+	l := a.game.Entities.Level(e)
+	if l == nil {
+		return false, ErrGone
+	}
+	_, p, r, err := a.place(Loc{W: int32(l.Index), X: to[0], Y: to[1], Z: to[2], Yaw: float32(to[3]), Pitch: float32(to[4])})
+	if err == nil {
+		a.game.Entities.Move(e, entities.Place{Level: l, Pos: p, Rot: r})
+	}
+	return true, err
 }
 
 const (

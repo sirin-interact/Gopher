@@ -178,6 +178,11 @@ public abstract class HostMapView implements MapView {
     }
 
     public boolean isContextual() {
+        return looksDifferent();
+    }
+
+    /** Whether some renderer draws another picture for each player. */
+    public boolean looksDifferent() {
         return renderers.stream().anyMatch(MapRenderer::isContextual);
     }
 

@@ -51,6 +51,7 @@ type Entity struct {
 	Extra    *nbt.Compound
 	Age      int32
 	Seen     bool // its id crossed the bridge, so the JVM must be told when it goes
+	Still    bool // a plugin moves it, so its logic rests
 	Removed  Removal
 }
 

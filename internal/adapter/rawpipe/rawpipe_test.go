@@ -460,7 +460,7 @@ func TestStrangeRecords(t *testing.T) {
 	attach(t, h, true)
 	s, _ := pair(t, h)
 	for _, r := range []record{
-		{ring.PacketAnswer, s.id, nil}, {ring.PacketMark, s.id, []byte{1}}, {ring.PacketIn, s.id, nil}, {ring.PacketOut, s.id, nil}, {ring.PacketInject, s.id, nil}, {99, s.id, nil},
+		{ring.PacketAnswer, s.id, nil}, {ring.PacketMark, s.id, []byte{1}}, {ring.PacketIn, s.id, nil}, {ring.PacketOut, s.id, nil}, {ring.PacketInject, s.id, nil}, {ring.PacketAdmit, s.id, nil}, {99, s.id, nil},
 	} {
 		if h.Receive(r.method, r.connection, r.body) == nil {
 			t.Errorf("record %d with %d bytes was taken", r.method, len(r.body))

@@ -137,6 +137,10 @@ func (g *game) Create(p port.Profile, saved *nbt.Compound) (Avatar, error) {
 	return Avatar{Body: e, At: at, Mode: g.mode, Previous: -1}, nil
 }
 
+func (g *game) Place(*nbt.Compound) Place {
+	return Place{Level: g.level, Pos: geom.Vec3{X: 8, Y: 64, Z: 8}}
+}
+
 func (g *game) Save(e *entity.Entity) *nbt.Compound {
 	if g.cursed != 0 && e.ID == g.cursed {
 		panic("the entity is broken")

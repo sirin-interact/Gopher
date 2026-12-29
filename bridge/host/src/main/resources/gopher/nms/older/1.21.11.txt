@@ -2,6 +2,7 @@
 #   spigot PLACE         Spigot had names of its own for the official classes, and CraftBukkit at this place
 
 without net.minecraft.network.protocol.game.ServerboundAttackPacket
+without net.minecraft.world.item.ItemInstance
 
 was net.minecraft.world.level.storage.SavedDataStorage net.minecraft.world.level.storage.DimensionDataStorage
 

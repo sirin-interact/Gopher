@@ -93,6 +93,7 @@ final class HollowLevels {
         set(chunks, Official.hasField(chunks.getClass(), "savedDataStorage") ? "savedDataStorage" : "dataStorage", store);
         set(chunkMap, "level", level);
         set(chunkMap, "worldGenContext", worldGenContext(level));
+        set(level, "entityManager", Newcomers.manager(level));
         addBiomes(level);
         return level;
     }

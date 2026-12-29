@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x449b769fe8ecfef0
+const Schema uint64 = 0xd061fc98397233c1
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -673,7 +673,7 @@ func readMapLook(args *msg.Reader) (v plugapi.MapLook) {
 	return v
 }
 
-var ops = [611]Op{
+var ops = [622]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -877,6 +877,8 @@ var ops = [611]Op{
 	608: {Name: "map.last", Thread: Sync, Oneway: false, run: opMapLast},
 	609: {Name: "map.crowds", Thread: Sync, Oneway: false, run: opMapCrowds},
 	610: {Name: "sender.block", Thread: Sync, Oneway: false, run: opSenderBlock},
+	620: {Name: "server.keep", Thread: Sync, Oneway: false, run: opServerKeep},
+	621: {Name: "block.setBiomes", Thread: Main, Oneway: false, run: opBlockSetBiomes},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -3324,6 +3326,30 @@ func opSenderBlock(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return nil
 }
 
+func opServerKeep(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, data := args.UUID(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerKeep(id, data)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
+	return nil
+}
+
+func opBlockSetBiomes(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, x, y, z, biomes := args.I32(), args.I32(), args.I32(), args.I32(), args.Bytes()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.BlockSetBiomes(w, x, y, z, biomes)
+	res.Reset()
+	return err
+}
+
 const (
 	CallBoot         uint16 = 1
 	CallLoad         uint16 = 2
@@ -3521,7 +3547,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [228]Event{
+var events = [236]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -3655,6 +3681,7 @@ var events = [228]Event{
 	225: {Name: "GameNoise", Async: false, write: eventGameNoise, read: answerGameNoise},
 	226: {Name: "BlockHears", Async: false, write: eventBlockHears, read: answerBlockHears},
 	227: {Name: "SculkBloom", Async: false, write: eventSculkBloom, read: answerSculkBloom},
+	235: {Name: "PlayerConfigured", Async: true, write: eventPlayerConfigured, read: answerPlayerConfigured},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -6821,5 +6848,40 @@ func answerSculkBloom(args *msg.Reader, ev event.Event) error {
 		*e = next
 	}
 	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventPlayerConfigured(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerConfigured)
+	if !ok {
+		return false
+	}
+	writeProfile(res, e.Profile)
+	res.Str(e.Address)
+	res.Str(e.Host)
+	res.Bool(e.Transferred)
+	res.Bool(e.Fresh)
+	res.Str(e.Locale)
+	res.Bool(e.Left)
+	res.I32(e.View)
+	writeLoc(res, e.At)
+	writeOpt(res, e.Kick, (*msg.Writer).Text)
+	return true
+}
+
+func answerPlayerConfigured(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x3)
+	e := ev.(*event.PlayerConfigured)
+	next := *e
+	if changed&0x1 != 0 {
+		next.At = readLoc(args)
+	}
+	if changed&0x2 != 0 {
+		next.Kick = readOpt(args, (*msg.Reader).Text)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
 	return err
 }

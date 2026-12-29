@@ -77,6 +77,9 @@ final class JarScan {
 
     private void read(ByteBuffer in) {
         int[] offsets = ConstantOffsets.of(in);
+        int self = offsets[offsets.length - 1] + 2;
+        boolean isChild = !text(in, offsets, offset(in, offsets, self + 2) + 1).equals("java/lang/Object");
+        Set<String> inherited = new HashSet<>();
         for (int i = 1; i < offsets.length; i++) {
             int at = offsets[i];
             if (at == 0) {
@@ -88,18 +91,49 @@ final class JarScan {
                     linked |= text.contains(INTERNALS) || text.contains(ACCOUNTS);
                 }
                 case 10, 11 -> {
-                    int owner = offsets[Short.toUnsignedInt(in.getShort(at + 1))];
-                    if (text(in, offsets, owner + 1).startsWith(INTERNALS)) {
-                        int type = offsets[Short.toUnsignedInt(in.getShort(at + 3))];
-                        calls.add(text(in, offsets, type + 1) + text(in, offsets, type + 3));
+                    int owner = offset(in, offsets, at + 1);
+                    boolean official = text(in, offsets, owner + 1).startsWith(INTERNALS);
+                    if (official || isChild && owner == offset(in, offsets, self)) {
+                        int type = offset(in, offsets, at + 3);
+                        (official ? calls : inherited).add(text(in, offsets, type + 1) + text(in, offsets, type + 3));
                     }
                 }
                 default -> { }
             }
         }
+        if (linked && !inherited.isEmpty()) {
+            inherited.removeAll(declared(in, offsets));
+            calls.addAll(inherited);
+        }
+    }
+
+    /** The methods of the class itself, so that what is left comes from above. */
+    private static Set<String> declared(ByteBuffer in, int[] offsets) {
+        int at = offsets[offsets.length - 1] + 6;
+        at += 2 + 2 * Short.toUnsignedInt(in.getShort(at));
+        Set<String> names = new HashSet<>();
+        for (boolean methods : new boolean[] {false, true}) {
+            int left = Short.toUnsignedInt(in.getShort(at));
+            at += 2;
+            for (; left > 0; left--) {
+                if (methods) {
+                    names.add(text(in, offsets, at + 2) + text(in, offsets, at + 4));
+                }
+                int attributes = Short.toUnsignedInt(in.getShort(at + 6));
+                at += 8;
+                for (; attributes > 0; attributes--) {
+                    at += 6 + in.getInt(at + 2);
+                }
+            }
+        }
+        return names;
+    }
+
+    private static int offset(ByteBuffer in, int[] offsets, int reference) {
+        return offsets[Short.toUnsignedInt(in.getShort(reference))];
     }
 
     private static String text(ByteBuffer in, int[] offsets, int reference) {
-        return ConstantOffsets.text(in, offsets[Short.toUnsignedInt(in.getShort(reference))]);
+        return ConstantOffsets.text(in, offset(in, offsets, reference));
     }
 }

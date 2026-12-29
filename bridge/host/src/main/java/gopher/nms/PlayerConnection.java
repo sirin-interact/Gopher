@@ -4,6 +4,7 @@ import static gopher.nms.Official.constant;
 import static gopher.nms.Official.create;
 import static gopher.nms.Official.type;
 
+import com.google.common.collect.ImmutableMultimap;
 import gopher.gen.Layout;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandler;
@@ -11,11 +12,14 @@ import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPipeline;
 import java.lang.invoke.MethodHandle;
+import java.net.InetSocketAddress;
 import java.net.SocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.logging.Level;
+import org.bukkit.Bukkit;
 
 /**
  * One connection as plugins see it: a channel with the pipeline of the official server and its Connection at the end. It
@@ -29,6 +33,8 @@ final class PlayerConnection implements PlayerChannel.Wire {
     private static final Class<?> DELIMITER = type("network.protocol.game.ClientboundBundleDelimiterPacket");
     private static final Class<?> BUNDLE = type("network.protocol.game.ClientboundBundlePacket");
     private static final Class<?> INTENTION = type("network.protocol.handshake.ClientIntentionPacket");
+    private static final Class<?> HELLO = type("network.protocol.login.ServerboundHelloPacket");
+    private static final Object PROFILE = constant(type("network.codec.ByteBufCodecs"), "GAME_PROFILE");
     private static final List<String> ENCODERS = List.of("encoder", "outbound_config");
 
     final int id;
@@ -48,6 +54,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
     private boolean inBundle;
     private boolean closedByCore;
     private boolean complained;
+    private boolean admitted;
     private List<Object> bundle;
     private UUID player;
 
@@ -85,6 +92,16 @@ final class PlayerConnection implements PlayerChannel.Wire {
         diverted = everybody || isTouched();
         passing = diverted;
         connections.send(Layout.PACKET_ANSWER, id, new byte[] {(byte) (diverted ? 1 : 0)});
+    }
+
+    /** From now on the packets of the client pass here. */
+    void watch() {
+        if (!channel.eventLoop().inEventLoop()) {
+            channel.eventLoop().execute(this::watch);
+        } else if (answered && !diverted) {
+            diverted = true;
+            connections.send(Layout.PACKET_DIVERT, id, new byte[0]);
+        }
     }
 
     private void pipelineChanged() {
@@ -197,9 +214,55 @@ final class PlayerConnection implements PlayerChannel.Wire {
         }
     }
 
+    /** The core lets the player in under this profile instead of asking him for an account. */
+    void admit(Object profile) {
+        if (!channel.eventLoop().inEventLoop()) {
+            channel.eventLoop().execute(() -> admit(profile));
+            return;
+        }
+        if (inbound != connections.protocols().login || admitted) {
+            throw new IllegalStateException("the login of this player is over");
+        }
+        ByteBuf body = channel.alloc().buffer();
+        try {
+            Official.call(PROFILE, "encode", body, profile);
+            if (Official.get(connection, "address") instanceof InetSocketAddress now && now.getAddress() != null
+                    && !now.equals(channel.remoteAddress())) {
+                body.writeCharSequence(now.getAddress().getHostAddress().replaceAll("%.*", ""), StandardCharsets.UTF_8);
+            }
+            connections.send(Layout.PACKET_ADMIT, id, body);
+        } finally {
+            body.release();
+        }
+        admitted = true;
+        received(create(HELLO, Official.call(profile, "name"), Official.call(profile, "id")));
+    }
+
+    /** Plugins that know a player better than the client does say so in these fields. A server that checks accounts ignores them. */
+    private Object spoofed(Object hello) {
+        UUID id = (UUID) Official.get(connection, "spoofedUUID");
+        if (id == null || Bukkit.getOnlineMode()) {
+            return null;
+        }
+        ImmutableMultimap.Builder<String, Object> properties = ImmutableMultimap.builder();
+        if (Official.get(connection, "spoofedProfile") instanceof Object[] all) {
+            for (Object property : all) {
+                properties.put((String) Official.call(property, "name"), property);
+            }
+        }
+        return Hollow.newProfile(id, (String) Official.call(hello, "name"), properties.build());
+    }
+
     /** What the client sent has reached the end of the pipeline. */
     void received(Object packet) {
         Protocols.Phase phase = inbound;
+        if (Menus.takes(player, packet)) {
+            return;
+        }
+        if (!admitted && HELLO.isInstance(packet) && spoofed(packet) instanceof Object profile) {
+            admit(profile);
+            return;
+        }
         ByteBuf bytes = channel.alloc().buffer();
         try {
             phase.encode(bytes, packet);

@@ -46,6 +46,9 @@ func (w *writer) end() {
 type Cover interface {
 	Secure(*crypt.Session)
 	Compress(threshold int)
+	// Admitted is what somebody there knows of a player for whom he vouches, empty when nobody does: the profile in the form of
+	// the packet that ends a login, and then the address if it is another one than usual.
+	Admitted() []byte
 }
 
 // stream reads and writes the packets of one connection on one goroutine.

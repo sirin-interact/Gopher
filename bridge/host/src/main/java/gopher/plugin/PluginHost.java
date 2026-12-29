@@ -342,7 +342,7 @@ public final class PluginHost implements DependencyContext {
         }
         JarFile jar = new JarFile(entry.file.toFile(), true, ZipFile.OPEN_READ, Runtime.version());
         try {
-            JavaPlugin plugin = new PluginClassLoader(context.loader(), description, dataFolder(entry).toFile(),
+            JavaPlugin plugin = new PluginClassLoader(sight(entry), description, dataFolder(entry).toFile(),
                     entry.file.toFile(), libraries, jar, this).getPlugin();
             Adapters.install(plugin.getClass().getClassLoader(), logger);
             return plugin;
@@ -350,6 +350,10 @@ public final class PluginHost implements DependencyContext {
             jar.close();
             throw e;
         }
+    }
+
+    private ClassLoader sight(PluginEntry entry) {
+        return new InternalsList().hides(entry.name()) ? new Blinkers(context.loader()) : context.loader();
     }
 
     private void onLoad(PluginEntry entry) {

@@ -33,7 +33,19 @@ func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (po
 		s.log.Errorf("The data of %s cannot be read, so the player cannot join: %v", who.Profile.Name, err)
 		return nil, refusal("the player data cannot be read", "multiplayer.disconnect.invalid_player_data")
 	}
-	p := &Player{s: s, link: link, profile: who.Profile, brand: who.Brand, settings: who.Settings, forced: given.forced}
+	attempt := port.LoginAttempt{Profile: who.Profile, Remote: link.Remote(), Host: given.host, Transferred: given.moved}
+	bring, reason, err := s.events.Arriving(ctx, attempt, who.Settings, saved == nil, func() (at Place, err error) {
+		err = s.opt.Loop.Ask(ctx, func() { at = s.opt.Game.Place(saved) })
+		return at, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if reason.Value != nil {
+		s.turnedAway(attempt, reason)
+		return nil, &ending{reason, errRefused}
+	}
+	p := &Player{s: s, link: link, profile: who.Profile, brand: who.Brand, settings: who.Settings, forced: given.forced, bring: bring}
 	p.ctx, p.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	p.unlisted.Store(!who.Settings.Listed)
 	if err := s.arrive(ctx, func() error { return s.enter(p, saved, given.opening) }); err != nil {
@@ -63,6 +75,9 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	}
 	set := s.Settings()
 	p.body, p.level, p.mode, p.previous = a.Body, a.At.Level, a.Mode, a.Previous
+	if p.bring != nil {
+		p.bring(&a.At)
+	}
 	s.events.Settling(p, &a.At)
 	p.body, p.level, p.mode, p.previous = a.Body, a.At.Level, a.Mode, a.Previous
 	p.refresh()

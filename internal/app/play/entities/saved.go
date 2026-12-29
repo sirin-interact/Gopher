@@ -179,16 +179,23 @@ const savedAge = "Spigot.ticksLived"
 
 const fastest = 10 // blocks per tick, a saved entity that is faster stands still
 
+func savedTurn(c *nbt.Compound) (geom.Rot, bool) {
+	l, _ := c.List("Rotation")
+	if l.Len() != 2 {
+		return geom.Rot{}, false
+	}
+	yaw, _ := nbt.AsFloat64(l.Items[0])
+	pitch, _ := nbt.AsFloat64(l.Items[1])
+	return turned(geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}), true
+}
+
 func (s *Entities) loadBody(e *entity.Entity, c *nbt.Compound) {
 	b := &e.Body
 	if v, ok := vector(c, "Motion"); ok && max(math.Abs(v.X), math.Abs(v.Y), math.Abs(v.Z)) <= fastest {
 		b.Vel = v
 	}
-	if l, _ := c.List("Rotation"); l.Len() == 2 {
-		yaw, _ := nbt.AsFloat64(l.Items[0])
-		pitch, _ := nbt.AsFloat64(l.Items[1])
-		b.Rot = turned(geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)})
-		b.HeadYaw = b.Rot.Yaw
+	if r, ok := savedTurn(c); ok {
+		b.Rot, b.HeadYaw = r, r.Yaw
 	}
 	b.OnGround, _ = c.Bool("OnGround")
 	e.Next, e.Age = *b, max(number(c, savedAge, 0), 0)
@@ -359,15 +366,23 @@ func (s *Entities) LoadPlayer(p *Player, c *nbt.Compound) (at Place) {
 		forced, _ := home.Bool("forced")
 		p.Home = &Home{spot, turned(geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}), forced}
 	}
+	at = s.SavedPlace(c)
+	// Somebody who leaves before joining is saved where it was.
+	dim, _ := c.String("Dimension")
+	p.Dim = canonical(dim)
+	s.setPlace(p.Entity, at.Pos, at.Rot)
+	return at
+}
+
+// SavedPlace is where a player with this data was. The level is nil when it is not open.
+func (s *Entities) SavedPlace(c *nbt.Compound) (at Place) {
 	dim, _ := c.String("Dimension")
 	pos, ok := vector(c, "Pos")
 	if r := s.byName[canonical(dim)]; r != nil && ok {
 		at.Level = r.Level
 	}
-	at.Pos, at.Rot = bounded(pos), p.Body.Rot
-	// Somebody who leaves before joining is saved where it was.
-	p.Dim = canonical(dim)
-	s.setPlace(p.Entity, at.Pos, at.Rot)
+	at.Pos = bounded(pos)
+	at.Rot, _ = savedTurn(c)
 	return at
 }
 
