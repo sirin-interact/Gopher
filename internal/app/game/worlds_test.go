@@ -8,12 +8,14 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
+	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -91,6 +93,33 @@ func (r *rig) create(w plugapi.NewWorld) (l *tick.Level) {
 		}
 	})
 	return l
+}
+
+func TestEveryWorldHasItsOwnTime(t *testing.T) {
+	r, a := startWithAtlas(t)
+	l := r.create(arena(stoneFloor))
+	r.run("time set 6000")
+	var main *tick.Level
+	r.do(func() {
+		main = r.main().level
+		(rules{r.Game}).SetRule(l, "minecraft:advance_time", 0)
+		timepiece{r.Game}.SetClock(l, r.land(l).clock, cmds.Clock{Ticks: 13000, Rate: 1})
+	})
+	r.until("another tick", func() (gone bool) {
+		r.do(func() { gone = (timepiece{r.Game}).Clock(main, r.land(main).clock).Ticks > 6001 })
+		return gone
+	})
+	r.do(func() {
+		if at := (timepiece{r.Game}).Clock(l, r.land(l).clock).Ticks; at != 13000 {
+			t.Errorf("the time of the arena is %d", at)
+		}
+	})
+	r.stop(server.ExitOK)
+	saved, _ := a.Saved(l.Dim, clocksData)
+	clock, _ := saved.Compound(string(overworld))
+	if ticks, _ := clock.Int64("total_ticks"); ticks != 13000 {
+		t.Errorf("the arena saves %v", saved)
+	}
 }
 
 func TestAWorldComesAndGoes(t *testing.T) {

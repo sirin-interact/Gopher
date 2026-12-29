@@ -344,6 +344,13 @@ func (b *Bot) CloseWindow() error {
 	})
 }
 
+// Window returns the number of the open window, 0 without one.
+func (b *Bot) Window() int32 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.windows.id
+}
+
 // Slots returns the content of the open window or, without one, of the inventory.
 func (b *Bot) Slots() []layout.Stack {
 	b.mu.Lock()
@@ -432,4 +439,22 @@ func (b *Bot) Ping(ctx context.Context) (time.Duration, error) {
 		return p.answered, nil
 	})
 	return p.took, err
+}
+
+// Strike begins to dig a block, and Finish says that it is broken, without waiting for what the server thinks.
+func (b *Bot) Strike(p geom.BlockPos, face geom.Face) error { return b.touch(startDig, p, face) }
+
+func (b *Bot) Finish(p geom.BlockPos, face geom.Face) error {
+	return b.touch(b.game.habits.endDig, p, face)
+}
+
+func (b *Bot) touch(action int32, p geom.BlockPos, face geom.Face) error {
+	return b.act(func() error {
+		if err := b.lookAt(center(p, face)); err != nil {
+			return err
+		}
+		b.sendDig(action, p, face, b.nextSequence())
+		b.swing()
+		return nil
+	})
 }

@@ -268,7 +268,7 @@ func (c curtains) SetTime(s *session.Player, ticks int64, fixed bool) {
 func (c curtains) ResetTime(s *session.Player) {
 	p := c.personOf(s.Body())
 	p.curtain.timed = false
-	p.Send(c.allClocks())
+	p.Send(c.allClocks(c.land(s.Level())))
 }
 
 // drawTime comes after every message about the clocks of the world.
@@ -277,7 +277,7 @@ func (g *Game) drawTime(p *person) {
 	if !p.curtain.timed || !l.timed {
 		return
 	}
-	m := g.clockMessage(l.clock)
+	m := g.clockMessage(l, l.clock)
 	if p.curtain.fixed {
 		m.Ticks, m.Partial, m.Rate = p.curtain.ticks, 0, 0
 	} else {

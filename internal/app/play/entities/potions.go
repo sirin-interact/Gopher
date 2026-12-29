@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -175,6 +176,7 @@ func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entit
 		}
 	}
 	s.happen(r.Level, blockAt(at), event, tint)
+	s.happen(r.Level, blockAt(at), strings.Replace(event, "PARTICLES", "SOUND", 1), 0) // versions that lack it play the sound themselves
 }
 
 // happen shows an event of the game to everybody around.

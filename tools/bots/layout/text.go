@@ -3,6 +3,7 @@ package layout
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -14,6 +15,11 @@ func (r *Reader) Text() string {
 	v := r.NBT()
 	if r.Err() != nil {
 		return ""
+	}
+	if r.trace != nil {
+		var b strings.Builder
+		message(&b, v)
+		r.trace.words[len(r.trace.words)-1] = b.String()
 	}
 	s, err := appendText(nil, v)
 	if err != nil {

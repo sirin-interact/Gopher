@@ -43,6 +43,10 @@ final class Chat {
     }
 
     static void handle(Events.AsyncChat e) {
+        if (Live.entities().byId(e.p()) == null) { // left meanwhile
+            e.cancelled(true);
+            return;
+        }
         Chat chat = new Chat(e);
         if (EventBridge.hasListener(AsyncPlayerChatEvent.getHandlerList()) && !chat.askOld()
                 || EventBridge.hasListener(PlayerChatEvent.getHandlerList()) && !chat.askOldest()) {

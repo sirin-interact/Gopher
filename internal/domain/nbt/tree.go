@@ -277,3 +277,11 @@ func Equal(a, b any) bool {
 	}
 	return a == b
 }
+
+// Unwrap takes a value out of the compound that it has in a list with several kinds of values.
+func Unwrap(v any) any {
+	if c, ok := v.(*Compound); ok && c.Len() == 1 && c.Has("") {
+		_, v = c.At(0)
+	}
+	return v
+}

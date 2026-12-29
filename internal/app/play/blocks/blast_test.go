@@ -1,6 +1,8 @@
 package blocks
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -38,6 +40,28 @@ func TestSandFalls(t *testing.T) {
 	s.expect(p3(5, 2, 5), "air")
 	if s.crowd.dropped["gravel"] != 1 {
 		t.Errorf("dropped %v", s.crowd.dropped)
+	}
+}
+
+func TestFallingBlocksThatHoverOrVanish(t *testing.T) {
+	s := newScene(t).floor()
+	for x, name := range []string{"NoGravity", "CancelDrop"} {
+		s.put(p3(int32(x), 5, 0), "sand")
+		s.run(3)
+		e := s.l.bodies[len(s.l.bodies)-1]
+		saved := nbt.NewCompound().PutBool(name, true).Put("BlockState", stateName(s.b.table, e.Logic.(*Falling).State))
+		s.b.readBody(e, saved)
+		s.b.known.hovers, e.Meta = 0, []any{name == "NoGravity"}
+		e.Body.Vel = geom.Vec3{}
+		s.run(60)
+		if hovers := e.Removed == entity.Alive; hovers != (name == "NoGravity") {
+			t.Errorf("%s: removed %v", name, e.Removed)
+		}
+		s.expect(p3(int32(x), 1, 0), "air")
+		into := nbt.NewCompound()
+		if e.Logic.(*Falling).Save(into); !into.Has("CancelDrop") {
+			t.Error("CancelDrop is not saved")
+		}
 	}
 }
 
@@ -392,6 +416,14 @@ func TestLongChainsAreCut(t *testing.T) {
 	}
 	if s.l.updates.count != 0 || len(s.l.updates.stack) != 0 || len(s.l.updates.fresh) != 0 {
 		t.Error("the queue is not empty")
+	}
+	for range 50 {
+		s.put(p3(0, 1, 0), "glass")
+		s.put(p3(0, 1, 0), "stone")
+	}
+	said := slices.DeleteFunc(*s.b.env.Log.(logs).warns, func(line string) bool { return !strings.Contains(line, "chained") })
+	if len(said) != 1 {
+		t.Errorf("warnings in one tick: %q", said)
 	}
 	// The next change works as always.
 	r.scene = nil

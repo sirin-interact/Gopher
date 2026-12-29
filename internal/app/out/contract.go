@@ -209,6 +209,26 @@ type (
 		Cause, Direct int32 // entity ids, -1 = none
 		At            *geom.Vec3
 	}
+	HurtTilt struct { // shakes the view of a player that is hit
+		base
+		ID  int32
+		Yaw float32 // where the hit comes from, relative to the view
+	}
+	Dying struct { // what the screen of a dead player says
+		base
+		ID      int32
+		Message text.Text
+	}
+	Difficulty struct {
+		base
+		Level  uint8
+		Locked bool
+	}
+	ServerInfo struct {
+		base
+		MOTD text.Text
+		Icon []byte // PNG, may be empty
+	}
 	Effect struct {
 		base
 		ID        int32
@@ -356,6 +376,16 @@ type (
 		Entity        int32 // >= 0: follows the entity, At is ignored
 		Volume, Pitch float32
 		Seed          int64
+	}
+	// Waypoint is a mark on the locator bar.
+	Waypoint struct {
+		base
+		ID    [16]byte
+		Op    uint8 // 0 track, 1 forget, 2 update
+		Kind  uint8 // of Place: 0 nothing, 1 a block, 2 a chunk, 3 only the angle
+		Color int32 // RGB, below 0 for the usual one
+		Place geom.BlockPos
+		Angle float32
 	}
 	StopSound struct {
 		base

@@ -213,7 +213,11 @@ func entityEvent(r *Reader) {
 	}
 }
 
-func cell(r *Reader) { r.state(int32(r.VarLong() >> 12)) }
+func cell(r *Reader) {
+	v := r.VarLong()
+	r.note("")
+	r.state(int32(v >> 12))
+}
 
 func equipment(r *Reader) {
 	var seen uint8
@@ -363,10 +367,12 @@ const endOfMetadata = 0xFF
 
 func metadata(r *Reader) {
 	for {
+		from := r.words()
 		if r.U8() == endOfMetadata || r.Err() != nil {
 			return
 		}
 		pick(r, r.VarInt(), r.version.serializers)
+		r.join(from)
 	}
 }
 

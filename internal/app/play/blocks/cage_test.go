@@ -4,12 +4,36 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func caged(kind string) *nbt.Compound {
 	return nbt.NewCompound().Put("entity", nbt.NewCompound().Put("id", kind))
+}
+
+// TestOnlyOperatorsPlaceHarmfulData: creative players could otherwise make up spawners for anything.
+func TestOnlyOperatorsPlaceHarmfulData(t *testing.T) {
+	for _, c := range []struct {
+		item   string
+		master bool
+		want   bool
+	}{{"spawner", false, false}, {"spawner", true, true}, {"chest", false, true}} {
+		s := newScene(t).floor()
+		p := s.player()
+		p.creative, p.master = true, c.master
+		p.stand(0.5, 1, 0.5, south, 50)
+		p.hold(c.item, 1)
+		p.hands[0].Patch = &item.Patch{}
+		p.click(p3(0, 0, 2), geom.Up)
+		data := s.b.EntityData(s.l.Level, p3(0, 1, 2))
+		delay, _ := data.Int32("Delay")
+		name, _ := data.String("CustomName")
+		if got := delay == 7 || name == "x"; got != c.want {
+			t.Errorf("%+v: the block has %s", c, nbt.Format(data))
+		}
+	}
 }
 
 func TestSpawners(t *testing.T) {

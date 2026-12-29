@@ -2,8 +2,10 @@ package entities
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -128,6 +130,25 @@ func TestDifferentItemsStayApart(t *testing.T) {
 	equal(t, "stacks", b.rooms[0].ents.Len(), 3)
 }
 
+// TestHeapsOfDifferentItems: somebody can throw thousands of items of one kind on a heap that never flow together.
+func TestHeapsOfDifferentItems(t *testing.T) {
+	b := newLab(t, nil)
+	floor(b)
+	const all = 3000
+	name := b.data.ID(components, "minecraft:custom_name")
+	for i := range all {
+		st := b.stack("stone", 1)
+		st.Patch = &item.Patch{Set: []item.Value{{Type: name, Data: fmt.Sprint(i)}}}
+		b.DropItem(b.level, geom.Vec3{X: 5, Y: 64, Z: 5}, geom.Vec3{}, st, 0)
+	}
+	start := time.Now()
+	b.pass(2 * mergeResting)
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("%d ticks took %v", 2*mergeResting, took)
+	}
+	equal(t, "stacks", b.rooms[0].ents.Len(), all)
+}
+
 func TestItemsEnd(t *testing.T) {
 	b := newLab(t, nil)
 	floor(b)
@@ -250,6 +271,15 @@ func TestOrbs(t *testing.T) {
 	b.pass(60)
 	_, points := b.things()
 	equal(t, "points after a while", points, 1+2+10+99+1234+5000)
+}
+
+func TestLargeOrbsAreSaved(t *testing.T) {
+	b := newLab(t, nil)
+	again, err := b.Load(b.Save(b.newOrb(geom.Vec3{X: 5, Y: 64, Z: 5}, 100000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "value", again.Logic.(*Orb).Value, 100000)
 }
 
 func TestEqualOrbsFlowTogether(t *testing.T) {

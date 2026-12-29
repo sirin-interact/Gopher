@@ -28,6 +28,7 @@ type Living struct {
 	Lungs              int32                 // the most air it has, 0 for the usual
 	Shock              int32                 // ticks after a hit in which others count less, 0 for the usual, -1 for none
 	Aloof              bool                  // it pushes nobody and nobody pushes it
+	dressed            bool                  // what it puts on from now on can be heard
 	tread              tread
 
 	ailments []ailment       // by id

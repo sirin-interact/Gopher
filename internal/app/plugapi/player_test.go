@@ -220,6 +220,8 @@ func TestKick(t *testing.T) {
 		}
 	})
 	r.do(func() {
+		body := bodyOf(r.sessions.ByName("Steve"))
+		body.Kept().Put("Paper", nbt.NewCompound().Put("LastSeen", int64(1)).Put("LastLogin", int64(1)).Put("other", int32(1)))
 		core := r.api.Core()
 		if err := core.PlayerKick(c.id, text.Plain("no")); err != nil {
 			t.Error(err)
@@ -237,6 +239,11 @@ func TestKick(t *testing.T) {
 			t.Errorf("causes %v, quit %+v", causes, quit)
 		}
 		r.wantErr("a kick of somebody who is gone", core.PlayerKick(c.id, text.Plain("again")), ErrGone)
+		visits, _ := body.Kept().Compound("Paper")
+		login, _ := visits.Int64("LastLogin")
+		if seen, _ := visits.Int64("LastSeen"); login <= 1 || seen < login || !visits.Has("other") {
+			t.Errorf("the visit is saved as %v", visits)
+		}
 		if g := r.host.gone; len(g) != 1 || g[0].why != WhyQuit || g[0].last.UUID != idFor("Steve") || g[0].last.At.X != 8.5 {
 			t.Errorf("the plugins heard %+v", g)
 		}

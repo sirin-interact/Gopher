@@ -8,7 +8,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
-	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -24,6 +23,7 @@ const (
 	mergeMoving   = 2 // ticks between looks for equal items
 	mergeResting  = 40
 	mostPerThing  = 64
+	mostCompared  = 32 // items of the same kind that one looks at, or heaps of them cost more than a tick has
 	settledBounce = -0.5
 )
 
@@ -156,7 +156,7 @@ func (it *Item) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	if blockAt(b.Pos) != blockAt(e.Body.Pos) {
 		every = mergeMoving
 	}
-	if now%every == 0 && it.mergeable(s) && w.partner(e, it) {
+	if (now+int32(e.ID))%every == 0 && it.mergeable(s) && w.partner(e, it) {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: it.merge})
 	}
 	if moves {
@@ -228,11 +228,13 @@ func (r *room) mergeBox(b *entity.Body) geom.AABB {
 
 // partner reports whether something around e may flow together with it.
 func (w *worker) partner(e *entity.Entity, it *Item) bool {
-	found := false
+	found, compared := false, 0
 	w.room.ents.Around(w.room.mergeBox(&e.Body), func(o *entity.Entity) bool {
-		other, ok := o.Logic.(*Item)
-		found = ok && o != e && w.s.together(it, other)
-		return !found
+		if other, ok := o.Logic.(*Item); ok && o != e && other.Stack.Item == it.Stack.Item && other.mergeable(w.s) {
+			found = w.s.together(it, other)
+			compared++
+		}
+		return !found && compared < mostCompared
 	})
 	return found
 }
@@ -240,16 +242,7 @@ func (w *worker) partner(e *entity.Entity, it *Item) bool {
 // together reports whether two items fit into one stack.
 func (s *Entities) together(a, b *Item) bool {
 	return a.Stack.Item == b.Stack.Item && a.Owner == b.Owner && a.mergeable(s) && b.mergeable(s) &&
-		a.Stack.Count+b.Stack.Count <= min(s.env.Items.StackSize(a.Stack), mostPerThing) && s.same(a.Stack, b.Stack)
-}
-
-// same reports whether two stacks of one item have the same components.
-func (s *Entities) same(a, b item.Stack) bool {
-	if a.Patch == b.Patch {
-		return true
-	}
-	a.Count, b.Count = 1, 1
-	return nbt.Equal(s.env.Items.Encode(a), s.env.Items.Encode(b))
+		a.Stack.Count+b.Stack.Count <= min(s.env.Items.StackSize(a.Stack), mostPerThing) && item.Same(a.Stack, b.Stack)
 }
 
 func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {

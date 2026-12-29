@@ -233,8 +233,9 @@ func (b *Blocks) runBlockEvents(*tick.Tick) {
 			if !ok || b.table.Block(s) != e.id {
 				continue
 			}
+			unseen := l.world.Column(e.at.Chunk()).Changed(e.at)
 			if k := l.kind(s); k.event != nil && k.event(l, e.at, s, e.a, e.b) {
-				l.show(e)
+				l.show(e, s, unseen)
 			}
 		}
 		l.events = l.events[:later]
