@@ -54,7 +54,8 @@ func (g *Game) addPlugins() listeners {
 		return listeners{entities: entities.Quiet{}, commands: typed{g}}
 	}
 	g.api = plugapi.New(plugapi.Options{Data: g.data, Loop: g.opt.Engine, Now: g.opt.Clock, Bus: p.Bus, Host: p.Host, Touch: p.Touch, Log: g.log})
-	g.opt.Lists.Ops = g.api.Operators(g.opt.Lists.Ops)
+	g.goods.Found = g.api.Looting
+	g.opt.Lists.Ops, g.opt.Lists.Whitelist = g.api.Operators(g.opt.Lists.Ops), g.api.Whitelist(g.opt.Lists.Whitelist)
 	return listeners{g.api.Lands(), g.api.Beings(), g.api.Sessions(), g.api.Commands(typed{g})}
 }
 
@@ -74,7 +75,7 @@ func (g *Game) attachPlugins() {
 		Players: o.Players, Access: o.Lists, OpLevel: o.OpLevel, Known: o.Known, Properties: g.properties,
 		Enforce: g.enforce, WelcomeAs: func(m entities.Mode) { o.Mode = uint8(m) }, Protect: func(blocks int) { o.SpawnProtection = blocks }, PauseAfter: func(seconds int) { g.rest.after = seconds }, Awake: func(on bool) { g.rest.awake = on },
 		QuietRemote: o.QuietRemote, Unknown: o.Unknown, Chunks: plugapi.ChunksOf(g.chunks), Blocks: yard{g}, Works: works{g}, Effects: ailments{g}, Commands: g.commands, Crowd: crowd{g}, Rules: rules{g}, Difficulty: rules{g},
-		Clocks: timepiece{g}, Sky: skies{g}, Private: curtains{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Usage: o.Usage, Stop: o.Stop, Restart: o.Restart,
+		Clocks: timepiece{g, plugapi.SkipCustom}, Sky: skies{g}, Private: curtains{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Usage: o.Usage, Stop: o.Stop, Restart: o.Restart,
 		Statistic: g.statistic, SetStatistic: g.setStatistic,
 		Pace: o.Engine, Atlas: g.atlas, Structures: shapes{g}, Nature: nature{g}, Data: g.packsForPlugins(), Spectated: g.spectatedBy, Spectate: g.letSpectate, Maps: shelf{g.atlas}, Boards: g.boards, Seat: func(p *entities.Player) boards.Seat { return g.byBody[p.ID] },
 	})
@@ -110,7 +111,7 @@ func (g *Game) blockEvents() bind.Events {
 			return g.api.CargoOf(at.Cart)
 		}
 		return g.api.HolderOf(at.Level, at.Pos, false)
-	}}
+	}, Yields: g.api.Yielding}
 }
 
 // yard is what plugins do to blocks.

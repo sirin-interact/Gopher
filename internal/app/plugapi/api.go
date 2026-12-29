@@ -277,6 +277,7 @@ type API struct {
 	wanted    [world.Volume]uint16 // buffer for edits
 	moves     spare[event.PlayerMove]
 	hits      spare[event.EntityDamage]
+	steps     spare[event.EntityMove]
 	byPlugin  int // ops that run now and cause events which name their cause
 	took      [tickSamples]int64
 	ticks     uint64

@@ -55,13 +55,16 @@ public final class EventSamples {
             Map.entry("EntityTransform.id", "slime"), Map.entry("VehicleDestroy.id", "minecart"),
             Map.entry("LightningStrike.id", "lightning_bolt"), Map.entry("EntityZap.bolt", "lightning_bolt"),
             Map.entry("PlayerExperience.orb", "experience_orb"), Map.entry("Cloud.id", "area_effect_cloud"),
+            Map.entry("EntitySheds.it", "item"), Map.entry("VehicleBump.id", "minecart"), Map.entry("VehicleTick.id", "minecart"),
+            Map.entry("OrbMerge.id", "experience_orb"), Map.entry("OrbMerge.into", "experience_orb"),
+            Map.entry("BlockDrops.items", "item"), Map.entry("TargetHit.id", "arrow"),
             Map.entry("Cloud.potion", "lingering_potion"), Map.entry("ItemFate.id", "item"), Map.entry("ItemFate.into", "item"),
             Map.entry("TradeDone.id", "villager"), Map.entry("PlayerThrow.id", "snowball"));
     /** Entities that change what an event is about, and are missing here. */
-    private static final Set<String> NOBODY = Set.of("EntityPickupItem.arrow", "ItemWear.orb");
+    private static final Set<String> NOBODY = Set.of("EntityPickupItem.arrow", "ItemWear.orb", "BlockDispense.onto");
     /** Events of several kinds are tried once for each that can be forbidden. */
     private static final Map<String, int[]> KINDS = Map.of("Animal", new int[] {0, 1, 2, 3}, "PlayerExperience", new int[] {0},
-            "Cook", new int[] {0, 2});
+            "Cook", new int[] {0, 2}, "BodyCount", new int[] {0, 1});
     /** Blocks that an event is about. Everywhere else it is stone. */
     private static final Map<String, Material> BLOCKS = Map.ofEntries(Map.entry("SignChange", Material.OAK_SIGN),
             Map.entry("PlayerBedEnter", Material.RED_BED), Map.entry("BlockDispense", Material.DISPENSER),
@@ -70,7 +73,8 @@ public final class EventSamples {
             Map.entry("CauldronLevel", Material.CAULDRON), Map.entry("CrafterCraft", Material.CRAFTER),
             Map.entry("LecternTake", Material.LECTERN), Map.entry("LecternInsert", Material.LECTERN),
             Map.entry("LecternPage", Material.LECTERN),
-            Map.entry("LootRefill", Material.CHEST));
+            Map.entry("LootRefill", Material.CHEST), Map.entry("NotePlays", Material.NOTE_BLOCK),
+            Map.entry("WorkBegins", Material.BREWING_STAND), Map.entry("BeaconShines", Material.BEACON));
     /** Items that an event is about. Everywhere else they are stones. */
     private static final Map<String, Material> ITEMS =
             Map.of("PlayerEditBook", Material.WRITABLE_BOOK, "LecternInsert", Material.WRITTEN_BOOK);
@@ -186,7 +190,7 @@ public final class EventSamples {
             case "player" -> out.i32(player.getEntityId());
             case "entity" -> out.i32(entity(event, name));
             case "world" -> out.i32(0);
-            case "state" -> out.i32(MemoryCore.state(event.equals("AnvilWear") ? Material.CHIPPED_ANVIL : Material.STONE));
+            case "state" -> out.i32(MemoryCore.state(event.equals("NotePlays") ? Material.NOTE_BLOCK : event.equals("AnvilWear") ? Material.CHIPPED_ANVIL : Material.STONE));
             case "inv" -> out.i32(inventory());
             case "i32", "u32" -> out.i32(name.equals("view") && (event.startsWith("Lectern") || WINDOWS.contains(event))
                     ? ((HostView) player.getOpenInventory()).id() : 0);
@@ -196,7 +200,7 @@ public final class EventSamples {
             case "f32" -> out.f32(1);
             case "f64" -> out.f64(1);
             case "bool" -> out.bool(true);
-            case "str" -> out.str(text(name));
+            case "str" -> out.str(event.equals("WorkBegins") ? "" : text(name));
             case "text" -> out.bytes(Texts.toBytes(Component.text(name)));
             case "bytes", "nbt" -> out.bytes(event.equals("TradeDone") ? offer() : new byte[0]);
             case "uuid" -> out.uuid(new UUID(5, number()));
@@ -249,6 +253,10 @@ public final class EventSamples {
             case "address" -> "127.0.0.1:50000";
             case "host" -> "localhost";
             case "channel" -> "gopher:test";
+            case "table" -> "minecraft:chests/simple_dungeon";
+            case "clock" -> "minecraft:overworld";
+            case "rule" -> "minecraft:keep_inventory";
+            case "v" -> "true";
             case "recipe" -> "minecraft:stick";
             case "advancement" -> "gopher:first";
             case "line" -> "/help";

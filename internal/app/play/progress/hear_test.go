@@ -350,7 +350,7 @@ type builder struct {
 	do      func()
 }
 
-func (x *builder) Placing(blocks.Player, blocks.Place, registry.State, geom.BlockPos, bool) bool {
+func (x *builder) Placing(blocks.Player, blocks.Place, registry.State, []blocks.Change, geom.BlockPos, bool) bool {
 	if x.do != nil {
 		x.do()
 	}
@@ -370,7 +370,7 @@ func TestPlacing(t *testing.T) {
 	place := func(next blocks.Listener, off bool) bool {
 		s.blocks.Put(2, 64, 0, "snow[layers=3]") // it is in the world already when listeners are asked
 		at := blocks.Place{Level: s.level, Pos: geom.BlockPos{X: 2, Y: 64}, State: s.state("snow[layers=3]")}
-		return s.Ground(next).Placing(h, at, 0, geom.BlockPos{X: 2, Y: 63}, off)
+		return s.Ground(next).Placing(h, at, 0, nil, geom.BlockPos{X: 2, Y: 63}, off)
 	}
 	if !place(nil, false) {
 		t.Error("forbidden by nobody")

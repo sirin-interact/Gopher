@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -13,6 +14,7 @@ import (
 // and the world.
 type Listener interface {
 	Details
+	Minor
 	Doings
 
 	Hurting(e *entity.Entity, h *Hit) bool
@@ -63,7 +65,7 @@ type Listener interface {
 	Cracking(e, by *entity.Entity, points *float32) bool
 	// Placing is asked before a player puts up a frame, a painting, a knot or an armor stand. side is above East where none was clicked.
 	Placing(p *Player, e *entity.Entity, on geom.BlockPos, side geom.Face, off bool, st item.Stack) bool
-	// Unhanging is asked before something comes off its wall. by may be nil.
+	// Unhanging is asked before something comes off its wall, or a cushion breaks. by may be nil.
 	Unhanging(e, by *entity.Entity, why Unhanging) bool
 	// Framing is asked before a player changes what is in an item frame. It may exchange the item.
 	Framing(p *Player, e *entity.Entity, st *item.Stack, how FrameDeed) bool
@@ -132,13 +134,30 @@ type Hit struct {
 // Death is what a being leaves behind.
 type Death struct {
 	Source     Source
-	Message    *text.Text // nil when nobody is told
+	Message    *text.Text // nil without one
+	Screen     *text.Text // what the client of the dead shows instead, or nil
+	Shown      bool       // whether anybody gets to see the message
 	Drops      []item.Stack
+	Kept       []item.Stack // of the items of a player, or what it gets besides them
 	Experience int32
 	KeepItems  bool
 	KeepLevels bool
+	Next       Legacy
+	Health     float64 // of who lives on after all
+	Cry        Cry
 
 	worth int32 // what a catalyst gets out of it, also when no player had a part in it
+}
+
+// Legacy is the experience that a player begins its next life with.
+type Legacy struct{ Level, Total, Points int32 }
+
+// Cry is the sound of a death.
+type Cry struct {
+	Plays         bool
+	Name          key.Key
+	Source        uint8
+	Volume, Pitch float32
 }
 
 // Heal says why health comes back, in the words of the plugin API.

@@ -347,11 +347,16 @@ func (l *level) build(at pos, c *Click) result {
 		}
 	}
 	s, ok := l.choose(w, c.Stack.Item)
-	s = l.b.marked(s, c.Stack)
-	if !ok || !p.Allowed(w.at, s) || !l.free(w.at, s) {
+	if s == block.Air {
+		return refused
+	}
+	if s = l.b.marked(s, c.Stack); !p.Allowed(w.at, s) {
 		return refused
 	}
 	old := l.get(w.at)
+	if !l.b.env.Listener.Fitting(p, l.place(w.at, s), c.Off, ok && l.free(w.at, s)) || l.get(w.at) != old {
+		return refused
+	}
 	if !l.announcePlacing(w, s, old, at, c.Off) {
 		return refused
 	}
@@ -408,7 +413,12 @@ func (l *level) announcePlacing(w *placing, s, old state, against pos, off bool)
 	if _, ok := l.world.Set(w.at, s); !ok {
 		return false
 	}
-	allowed := l.b.env.Listener.Placing(w.by, l.place(w.at, s), old, against, off)
+	var more []Change
+	if l.kind(s).followed != nil {
+		half := block.Next(w.at, l.otherHalf(s))
+		more = []Change{{half, l.get(half)}}
+	}
+	allowed := l.b.env.Listener.Placing(w.by, l.place(w.at, s), old, more, against, off)
 	if l.get(w.at) != s {
 		return false
 	}

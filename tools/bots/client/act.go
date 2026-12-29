@@ -464,6 +464,11 @@ func (b *Bot) Finish(p geom.BlockPos, face geom.Face) error {
 	return b.touch(b.game.habits.endDig, p, face)
 }
 
+// Stop tells that the bot does not dig a block any more.
+func (b *Bot) Stop(p geom.BlockPos, face geom.Face) error {
+	return b.touch(b.game.habits.abortDig, p, face)
+}
+
 func (b *Bot) touch(action int32, p geom.BlockPos, face geom.Face) error {
 	return b.act(func() error {
 		if err := b.lookAt(center(p, face)); err != nil {
