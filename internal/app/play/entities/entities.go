@@ -67,7 +67,6 @@ type Env struct {
 	Feats feat.Hear
 	Count feat.Count
 	Seed  uint64
-	World int64 // seed of the terrain, which decides where slimes live
 }
 
 // Items answers questions about stacks. The item catalog implements it.
@@ -203,6 +202,7 @@ type room struct {
 	space    *entity.Space
 	players  []*Player
 	set      Settings
+	seed     int64                 // of the terrain
 	doze     float64               // blocks from a player to where everything dozes, 0 when nothing does
 	tired    [Herds]int32          // that wanted to wake up in the last tick
 	groups   []registry.Category   // with the limits of the settings
@@ -302,8 +302,8 @@ func (s *Entities) SetFeeling(f Feeling) {
 	}
 }
 
-// SetWorldSeed names the seed of the terrain, before anything moves.
-func (s *Entities) SetWorldSeed(seed int64) { s.env.World = seed }
+// SetWorldSeed names the seed of the terrain of a level that was just added.
+func (s *Entities) SetWorldSeed(l *tick.Level, seed int64) { s.rooms[l.Index].seed = seed }
 
 // NewID returns the next network id.
 func (s *Entities) NewID() entity.ID {
