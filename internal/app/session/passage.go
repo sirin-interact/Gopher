@@ -17,7 +17,7 @@ type passage struct {
 	passed  int           // players for whom there was time since the last tick
 	held    bool          // there was time for nobody, so one of those who wait gets through anyway
 	posted  bool          // the engine will come for the next one
-	cost    time.Duration // of the most expensive one of late
+	cost    time.Duration // of one of them, on average of late
 }
 
 const mostCost = tick.Period / 2 // or somebody expensive would never find enough time
@@ -28,8 +28,14 @@ func (w *passage) tick() {
 }
 
 // fits reports whether there is time for one more before the next tick.
-func (s *Service) fits() bool {
-	return s.opt.Left == nil || s.opt.Left() >= min(s.passage.cost, mostCost)
+func (s *Service) fits() bool { return s.opt.Left == nil || s.opt.Left() >= s.passage.cost }
+
+func (w *passage) learn(cost time.Duration) {
+	cost = min(cost, mostCost)
+	if w.cost == 0 {
+		w.cost = cost
+	}
+	w.cost += (cost - w.cost) / 4
 }
 
 // arrival is a player who waits to enter.
@@ -122,7 +128,7 @@ func (s *Service) pass() {
 			}
 		}
 	}
-	w.cost = max(s.opt.Now()-start, w.cost*7/8)
+	w.learn(s.opt.Now() - start)
 	s.next()
 }
 
