@@ -203,6 +203,9 @@ func TestInsidersAlone(t *testing.T) {
 					if version != provision.Versions()[0] && p.name == "DecentHolograms" {
 						t.Skip("it has no release for this version")
 					}
+					if v := provision.Versions(); p.name == "Veinminer" && version != v[0] && version != v[len(v)-1] {
+						t.Skip("its file is for the internals of another version")
+					}
 					dir := k.pluginFolder(t, "", jars(append(slices.Clone(p.needs), p.jar)...)...)
 					if version == provision.Versions()[0] && !leaveNames(t, dir, version) && slices.Contains(spigotNamed, p.name) {
 						t.Skip("GOPHER_PAPER is not set, so nobody knows the names of Spigot")
@@ -526,20 +529,33 @@ func tryGraves(e *insider) {
 }
 
 func tryVeins(e *insider) {
-	e.alice.runs("veinminer blocks add minecraft:coal_ore")
-	e.alice.hears("Added minecraft:coal_ore")
 	e.command("gamemode survival Bob")
+	e.command("scoreboard objectives add xp dummy")
+	e.command("scoreboard objectives add levels dummy")
 	at := e.bob.feet()
 	first, second := geom.BlockPos{X: at.X + 1, Y: at.Y, Z: at.Z}, geom.BlockPos{X: at.X + 1, Y: at.Y + 1, Z: at.Z}
-	for _, p := range []geom.BlockPos{first, second} {
-		e.command(fmt.Sprintf("setblock %d %d %d minecraft:coal_ore", p.X, p.Y, p.Z))
-		e.bob.seesBlock(p, "minecraft:coal_ore")
+	for i := range int32(4) {
+		e.command(fmt.Sprintf("setblock %d %d %d minecraft:emerald_ore", first.X, first.Y+i, first.Z))
+		e.bob.seesBlock(geom.BlockPos{X: first.X, Y: first.Y + i, Z: first.Z}, "minecraft:emerald_ore")
 	}
 	e.command("give Bob minecraft:diamond_pickaxe")
 	e.bob.until("a pickaxe", func() bool { return e.bob.carries("minecraft:diamond_pickaxe") == 1 })
 	e.bob.must("hold", e.bob.Hold(0))
 	e.bob.must("dig", e.bob.Dig(soon(e.T), first, geom.North))
 	e.bob.seesBlock(second, "minecraft:air")
+	for end := time.Now().Add(patience); ; time.Sleep(100 * time.Millisecond) {
+		e.command("tp @e[type=experience_orb] Bob")
+		e.command("execute store result score Bob xp run xp query Bob points")
+		e.command("execute store result score Bob levels run xp query Bob levels")
+		e.command("execute if score Bob levels matches 2.. run say the whole vein had something")
+		e.command("execute if score Bob levels matches 1 if score Bob xp matches 1.. run say the whole vein had something") // one block gives at most 7 points
+		if strings.Contains(e.output(), "the whole vein had something") {
+			break
+		}
+		if time.Now().After(end) {
+			e.Fatal("only one block of the vein had experience")
+		}
+	}
 }
 
 func tryChatItems(e *insider) {

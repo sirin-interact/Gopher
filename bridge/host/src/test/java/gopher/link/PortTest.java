@@ -8,15 +8,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import gopher.gen.Calls;
 import gopher.gen.Core;
+import gopher.gen.Discovery;
 import gopher.gen.EntityInfo;
 import gopher.gen.Err;
 import gopher.gen.Event;
 import gopher.gen.Events;
 import gopher.gen.In;
+import gopher.gen.Item;
 import gopher.gen.Layout;
 import gopher.gen.Node;
 import gopher.gen.OpException;
 import gopher.gen.Out;
+import gopher.gen.PackInfo;
 import gopher.gen.PlayerInfo;
 import gopher.gen.Port;
 import gopher.gen.Why;
@@ -70,6 +73,21 @@ class PortTest {
 
         @Override
         public void boot(byte[] data, String dir, String version) {}
+
+        @Override
+        public Discovery discover(List<PackInfo> known) {
+            return new Discovery(List.of(), List.of(), false);
+        }
+
+        @Override
+        public byte[] compose(byte[] files, boolean again) {
+            return files;
+        }
+
+        @Override
+        public boolean fits(int choice, Item item) {
+            return false;
+        }
 
         @Override
         public List<String> load() {

@@ -48,8 +48,13 @@ func EntriesOf(d *registry.Data, name key.Key) func(*Completion) {
 
 // ReadSelector reads a name, a UUID or a selector as an argument for entities would.
 func ReadSelector(d *registry.Data, s string, src Source) (*Selector, bool) {
+	return ReadWhole[*Selector](Entities(d), s, src)
+}
+
+// ReadWhole reads an argument that is all of a text in a file or in another argument.
+func ReadWhole[T any](t Type, s string, src Source) (v T, ok bool) {
 	r := &Reader{line: s}
-	v, failure := Entities(d).parse(r, src)
-	who, ok := v.(*Selector)
-	return who, ok && failure == nil && !r.more()
+	x, failure := t.parse(r, src)
+	v, ok = x.(T)
+	return v, ok && failure == nil && !r.more()
 }

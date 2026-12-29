@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -15,7 +16,7 @@ import (
 type Pack struct {
 	Name        string
 	Description text.Text
-	Own         bool // it comes with the game and always counts
+	Source      port.PackSource
 	Enabled     bool
 	Problem     string // why it cannot be used
 }
@@ -62,14 +63,22 @@ func (c *Commands) addDatapacks() {
 
 // label shows a pack with where it comes from.
 func (p *Pack) label() text.Text {
-	source, colour := "pack.source.world", "red"
-	if p.Own {
-		source = "pack.source.builtin"
-	}
+	colour := "red"
 	if p.Enabled {
 		colour = "green"
 	}
-	t := command.Translate("chat.square_brackets", command.Translate("pack.nameAndSource", p.Name, command.Translate(source)))
+	var source text.Text
+	switch p.Source {
+	case port.OfGame:
+		source = command.Translate("pack.source.builtin")
+	case port.Experiment:
+		source = command.Translate("pack.source.feature")
+	case port.OfWorld:
+		source = command.Translate("pack.source.world")
+	default:
+		source = text.Plain("plugin")
+	}
+	t := command.Translate("chat.square_brackets", command.Translate("pack.nameAndSource", p.Name, source))
 	c, ok := t.Value.(*nbt.Compound)
 	if !ok {
 		return t
@@ -184,7 +193,7 @@ func (c *Commands) disablePack(src *Source, line *command.Context) (int, error) 
 					return 0, command.Fail("commands.datapack.unknown", name)
 				case !p.Enabled:
 					return 0, command.Fail("commands.datapack.disable.failed", name)
-				case p.Own:
+				case p.Source == port.OfGame:
 					return 0, command.Fail("commands.datapack.disable.failed.feature", name)
 				}
 				names := []string{}

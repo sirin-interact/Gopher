@@ -8,6 +8,7 @@ import gopher.command.CommandHub;
 import gopher.gen.Core;
 import gopher.gen.EntityInfo;
 import gopher.gen.Event;
+import gopher.gen.Item;
 import gopher.gen.PlayerInfo;
 import gopher.gen.Why;
 import gopher.gen.WorldInfo;
@@ -25,6 +26,7 @@ import gopher.live.map.Maps;
 import gopher.live.player.HostBanList;
 import gopher.live.player.Players;
 import gopher.live.progress.Advancements;
+import gopher.live.recipe.Choices;
 import gopher.live.schedule.Schedulers;
 import gopher.live.terrain.Terrains;
 import gopher.live.trade.Merchants;
@@ -38,6 +40,7 @@ import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import gopher.value.block.BlockForms;
 import gopher.value.block.BlockWorld;
+import gopher.value.item.Stacks;
 import gopher.value.meta.EntitySnapshots;
 import gopher.value.text.Texts;
 import java.util.ArrayList;
@@ -92,13 +95,17 @@ public final class LiveModule implements LiveObjects {
         this.server = (LiveServer) server;
         Registries.initialise();
         events.start();
+        prepare();
+    }
+
+    @Override
+    public void begun() {
         Live.operators().load();
         List<CommandHub.CoreCommand> commands = new ArrayList<>();
         Live.core().serverCommands().forEach(command ->
                 commands.add(new CommandHub.CoreCommand(command.name(), command.about(), command.permission())));
         server.commands().addCoreCommands(commands, (sender, line) -> Live.core().serverDispatch(idOf(sender), line));
         server.commands().onTreeChange(() -> Live.players().online().forEach(Player::updateCommands));
-        prepare();
     }
 
     /** Builds what the first event of a kind needs, because a tick would wait for it later. */
@@ -180,6 +187,11 @@ public final class LiveModule implements LiveObjects {
     @Override
     public void opChanged(UUID player, boolean op) {
         Live.operators().changed(player, op);
+    }
+
+    @Override
+    public boolean fits(int choice, Item item) {
+        return Choices.fits(choice, Stacks.fromWire(item));
     }
 
     @Override

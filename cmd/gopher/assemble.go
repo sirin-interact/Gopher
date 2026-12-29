@@ -46,7 +46,12 @@ const (
 )
 
 // assemble builds everything that needs the version data. It runs on the tick goroutine.
-func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
+func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, error) {
+	if s.early {
+		if err := s.askEarly(ctx); err != nil {
+			return nil, err
+		}
+	}
 	s.log.Infof("Loaded the data of Minecraft %s with %d blocks and %d items", s.data.Version.Name, len(s.data.Blocks), len(s.data.Items))
 	files, err := s.openFiles()
 	if err != nil {
@@ -70,8 +75,7 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 	boot := port.Boot{Data: s.data, Version: s.terminal.version}
 	if s.host != nil {
 		s.host.Attach(pluginhost.Game{Core: g.API().Core(), Async: g.API().Async(), Loop: s.server.Engine()})
-		boot.Flags = s.hostFlags()
-		if boot.Dir, err = os.Getwd(); err != nil {
+		if boot, err = s.boot(); err != nil {
 			return nil, err
 		}
 	}
@@ -313,7 +317,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		o.Unknown = &c.Unknown.Text
 	}
 	if !s.line.SafeMode {
-		o.Datapacks = &datapacks{pack: s.pack, dir: levelDir(c), data: s.data}
+		o.Datapacks = s.shelf
 	}
 	if s.host != nil {
 		o.Plugins = s.pluginAccess(online)

@@ -167,6 +167,9 @@ func (s *Screen) Stonecutter(st Station) *Window {
 		if picked == nonePicked {
 			return item.Stack{}
 		}
+		if !choices[picked].Fits(x) {
+			return item.Stack{}
+		}
 		return choices[picked].Result
 	}, func(in *inventory.Inventory) {
 		used := in.Take(0, 1)

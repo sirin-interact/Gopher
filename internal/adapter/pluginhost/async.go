@@ -17,7 +17,6 @@ import (
 // async is the channel for every thread of the host except the server thread.
 type async struct {
 	channel
-	core plugapi.Core
 
 	args msg.Reader
 	res  msg.Writer
@@ -36,8 +35,8 @@ type answer struct {
 	err     error
 }
 
-func newAsync(s *session, core plugapi.Core) *async {
-	a := &async{core: core, waiting: map[uint32]*answer{}}
+func newAsync(s *session) *async {
+	a := &async{waiting: map[uint32]*answer{}}
 	a.open(s, ring.AsyncChannel, s.doors[ring.AsyncChannel])
 	a.args.Table, a.res.Table = s.table, s.table
 	a.requests.New = func() any {
@@ -67,7 +66,7 @@ func (a *async) handle(rec ring.Record, release func()) error {
 	}
 	if op.Thread == gen.Free {
 		a.args.Reset(rec.Payload, release)
-		err := a.guarded(op, a.core, &a.args, &a.res)
+		err := a.guarded(op, a.s.game.Load().Async, &a.args, &a.res)
 		if errors.Is(err, msg.ErrMalformed) {
 			return a.s.lose(violation("%w", err))
 		}
@@ -133,7 +132,7 @@ func (r *request) serve() {
 		return
 	}
 	r.args.Reset(r.body, nil)
-	err := r.op.Run(r.a.core, &r.args, &r.res)
+	err := r.op.Run(r.a.s.game.Load().Async, &r.args, &r.res)
 	if retry, ok := err.(*plugapi.Retry); ok {
 		go r.elsewhere(retry.With)
 		return

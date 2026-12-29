@@ -78,7 +78,7 @@ type Goods interface {
 	// Machine makes what works in the blocks of a class.
 	Machine(class string) Machine
 	// Fill puts the content of a loot table into a container that nobody has opened yet.
-	Fill(at Place, table key.Key, seed int64, into Inventory)
+	Fill(at Place, table key.Key, seed int64, by *entity.Entity, into Inventory)
 	// Roast returns what a campfire makes of a stack, the ticks it needs, and the name of the recipe. It fails for what no
 	// campfire cooks.
 	Roast(s item.Stack) (meal item.Stack, ticks int32, recipe key.Key, ok bool)
@@ -269,7 +269,7 @@ func (l *level) storageFor(p pos, by *entity.Entity) *Storage {
 	}
 	d.refill = d.refill.Filled(&l.settings.Refills, table, seed, who, now, l.b.rand)
 	s := l.get(p)
-	l.b.env.Goods.Fill(l.place(p, s), table, seed, d.Inventory)
+	l.b.env.Goods.Fill(l.place(p, s), table, seed, by, d.Inventory)
 	l.feat(p, s, LootFound, table, 0)
 	return d
 }

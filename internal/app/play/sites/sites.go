@@ -31,6 +31,9 @@ func (s Site) Biome(p geom.BlockPos) registry.ID {
 
 func (s Site) Dimension() key.Key { return s.Dim.Key }
 
+// Place returns the level.
+func (s Site) Place() *tick.Level { return s.Level }
+
 const smokeRises = 5 // blocks above a campfire
 
 // Smokey looks for a burning campfire below. Smoke gets through one solid block, if that lies right on the campfire.

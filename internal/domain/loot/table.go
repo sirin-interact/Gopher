@@ -36,6 +36,11 @@ type Tables struct {
 	mu     sync.Mutex
 	loaded map[key.Key]loaded
 	read   atomic.Int64 // bytes of files, and what tags stand for
+
+	// Server and Warn may be set before the first use. Warn hears of what a file has that no version knows. Without it, such a
+	// file cannot be used at all.
+	Server Server
+	Warn   func(error)
 }
 
 type loaded struct {
@@ -49,8 +54,9 @@ type parser struct {
 	recipes      *recipe.Book
 	book         registry.ID
 	tables       *Tables
-	nested       int // files read inside each other
-	files        int // read as parts of others
+	nested       int    // files read inside each other
+	files        int    // read as parts of others
+	within       string // the file, "" for what a command writes out
 }
 
 // noLoot is the name of a table without a file, for beings and chests that shall have nothing.
@@ -106,6 +112,7 @@ func (t *Tables) Table(name key.Key) (*Table, error) {
 	}
 	if err == nil {
 		p := t.parser
+		p.within = "loot table " + string(name)
 		l.table = p.table(n)
 		err = n.Err()
 	}
@@ -114,6 +121,15 @@ func (t *Tables) Table(name key.Key) (*Table, error) {
 	}
 	t.loaded[name] = l
 	return l.table, l.err
+}
+
+// unknown notes a type that no version of the game has. In a file it spoils only itself, in a command it is a mistake.
+func (p *parser) unknown(n datafile.Node, what, kind string) {
+	if p.within == "" || p.tables.Warn == nil || kind == "minecraft:" {
+		n.Failf("unknown %s %q", what, kind)
+	} else if n.Err() == nil {
+		p.tables.Warn(fmt.Errorf("%s: unknown %s %q, the rest still counts", p.within, what, kind))
+	}
 }
 
 func (p *parser) document(kind string, name key.Key) ([]byte, bool) {
@@ -181,10 +197,10 @@ func (p *parser) table(n datafile.Node) *Table {
 	for _, v := range n.Field("pools").List() {
 		q := pool{
 			when: p.condition(v.Field("condition", "conditions")), apply: p.modifiers(v.Field("modifier", "functions")),
-			rolls: readNumber(v.Field("rolls")), bonus: constant(0), entries: p.entries(v.Field("entries")),
+			rolls: p.count(v.Field("rolls")), bonus: constant(0), entries: p.entries(v.Field("entries")),
 		}
 		if bonus := v.Field("bonus_rolls"); bonus.Present() {
-			q.bonus = readNumber(bonus)
+			q.bonus = p.number(bonus)
 		}
 		t.pools = append(t.pools, q)
 	}
@@ -262,8 +278,15 @@ func (p *parser) unconditional(n datafile.Node) entry {
 		})
 	case "minecraft:loot_table":
 		return p.single(n, p.tableEntry(n.Field("value")))
+	case "minecraft:slots":
+		from := p.slotSource(n.Field("slot_source"))
+		return p.single(n, func(x *Context) {
+			for _, s := range from(x) {
+				x.emit(s)
+			}
+		})
 	default:
-		n.Failf("unknown entry %q", kind)
+		p.unknown(n, "entry", kind)
 		return func(*Context) bool { return false }
 	}
 }

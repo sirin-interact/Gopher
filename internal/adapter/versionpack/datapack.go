@@ -23,6 +23,17 @@ import (
 type Datapack struct {
 	Name string
 	FS   fs.FS
+
+	files map[string][]byte // instead of FS, by path
+}
+
+// Unbundle turns what Bundle has written, or a plugin host in the same form, into a datapack.
+func Unbundle(name string, bundle []byte) (Datapack, error) {
+	set, err := parseBundle(bundle)
+	if err != nil {
+		return Datapack{}, fmt.Errorf("%s: %w", name, err)
+	}
+	return Datapack{Name: name, files: set.files}, nil
 }
 
 type packMeta struct {
@@ -139,22 +150,24 @@ func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)
 	added := map[string]string{}
 	for _, p := range packs {
 		report := func(err error) { warn(fmt.Errorf("datapack %s: %w", p.Name, err)) }
-		var meta packMeta
-		b, err := fs.ReadFile(p.FS, "pack.mcmeta")
-		if err == nil {
-			err = json.Unmarshal(b, &meta)
-		}
-		if err != nil {
-			if s.live != nil {
-				return fmt.Errorf("datapack %s: pack.mcmeta: %w", p.Name, err)
+		docs := p.files
+		if docs == nil {
+			var meta packMeta
+			b, err := fs.ReadFile(p.FS, "pack.mcmeta")
+			if err == nil {
+				err = json.Unmarshal(b, &meta)
 			}
-			report(fmt.Errorf("skipped, pack.mcmeta: %w", err))
-			continue
-		}
-		s.hide(files, &meta, report)
-		docs, err := readDatapack(p.FS, &meta, s.packFormat, report)
-		if err != nil {
-			return fmt.Errorf("datapack %s: %w", p.Name, err)
+			if err != nil {
+				if s.live != nil {
+					return fmt.Errorf("datapack %s: pack.mcmeta: %w", p.Name, err)
+				}
+				report(fmt.Errorf("skipped, pack.mcmeta: %w", err))
+				continue
+			}
+			s.hide(files, &meta, report)
+			if docs, err = readDatapack(p.FS, &meta, s.packFormat, report); err != nil {
+				return fmt.Errorf("datapack %s: %w", p.Name, err)
+			}
 		}
 		for _, dir := range ruleDirs {
 			n := 0
