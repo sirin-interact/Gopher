@@ -199,6 +199,7 @@ func tryScript(e *insider) {
 	e.alice.until("the menu", func() bool { return e.alice.carries("minecraft:diamond") == 1 })
 	e.alice.must("click", e.alice.Click(13, 0, client.Pickup))
 	e.alice.hears("Bought!")
+	e.alice.until("both diamonds", func() bool { return e.alice.carries("minecraft:diamond") == 2 })
 	e.alice.must("close", e.alice.CloseWindow())
 	e.alice.until("her diamond", func() bool { return e.alice.carries("minecraft:diamond") == 1 })
 	e.alice.runs("later")
@@ -363,6 +364,7 @@ func trySkills(e *insider) {
 
 func tryLevels(e *insider) {
 	e.settle()
+	e.command("minecraft:effect give Alice minecraft:resistance 600 4 true") // or the zombies win
 	e.alice.runs("lm summon 1 zombie 30")
 	e.alice.hears("Lvl.30")
 	e.gets(e.toAlice, "set_entity_data", "30 ", "entity.minecraft.zombie") // the names are packets
