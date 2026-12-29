@@ -2,6 +2,7 @@ package gopher.plugin;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.logging.Logger;
 
@@ -14,8 +15,8 @@ final class LibrarySource {
     private static final String SESSION = "session";
     private static final String PROPERTIES = "configProperties";
     static final String LIMIT = "aether.connector.requestTimeout";
-    private static final int SILENCE = Integer.getInteger("gopher.libraries.silence", 15_000);
-    /** What has arrived stays, so each try goes on where the one before has stopped. */
+    private static final int SILENCE = Integer.getInteger("gopher.libraries.silence", 10_000);
+    /** For each file. What has arrived stays, so the next try goes on where the one before has stopped. */
     private static final int TRIES = 5;
 
     interface Fetch<T> {
@@ -26,12 +27,13 @@ final class LibrarySource {
 
     static <T> T fetch(Object source, String plugin, Logger logger, Fetch<T> fetch) throws Exception {
         limit(source, logger);
-        for (int tries = 1; ; tries++) {
+        Map<String, Integer> tries = new HashMap<>();
+        while (true) {
             try {
                 return fetch.run();
             } catch (Exception e) {
                 String trouble = trouble(e);
-                if (trouble == null || tries == TRIES) {
+                if (trouble == null || tries.merge(trouble, 1, Integer::sum) == TRIES) {
                     throw e;
                 }
                 logger.warning("Fetching the libraries of " + plugin + " once more: " + trouble);
@@ -39,11 +41,11 @@ final class LibrarySource {
         }
     }
 
-    /** What went wrong with a connection, null when that was not the reason. */
+    /** What went wrong with a connection, and for which file. Null when that was not the reason. */
     private static String trouble(Throwable e) {
         for (Throwable reason = e; reason != null; reason = reason.getCause()) {
-            if (reason instanceof IOException) {
-                return reason.toString();
+            if (reason.getCause() instanceof IOException) {
+                return reason.getMessage();
             }
         }
         return null;

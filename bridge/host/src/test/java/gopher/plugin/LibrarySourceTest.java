@@ -30,7 +30,7 @@ class LibrarySourceTest {
         source.session.setReadOnly();
         assertEquals("found", LibrarySource.fetch(source, "Plugin", LOGGER, () -> source.answer(3)));
         assertEquals(4, source.asked);
-        assertEquals(15_000, source.session.getConfigProperties().get(LibrarySource.LIMIT));
+        assertEquals(10_000, source.session.getConfigProperties().get(LibrarySource.LIMIT));
     }
 
     @Test
@@ -38,6 +38,17 @@ class LibrarySourceTest {
         Source source = new Source();
         assertThrows(RuntimeException.class, () -> LibrarySource.fetch(source, "Plugin", LOGGER, () -> source.answer(100)));
         assertEquals(5, source.asked);
+    }
+
+    @Test
+    void countsForEachFile() throws Exception {
+        int[] asked = {0};
+        assertEquals("found", LibrarySource.fetch(new Source(), "Plugin", LOGGER, () -> {
+            if (asked[0]++ < 12) {
+                throw new RuntimeException("Could not transfer file " + asked[0] / 4, new SocketTimeoutException("Read timed out"));
+            }
+            return "found";
+        }));
     }
 
     @Test
