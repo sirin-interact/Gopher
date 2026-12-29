@@ -93,12 +93,12 @@ func blows(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) 
 	if !alive(e) || s.env.Blasts == nil {
 		return
 	}
-	power := float32(gustPower)
+	power, works := float32(gustPower), true
 	if s.Types.Info(e.Type).Class == "BreezeWindCharge" {
-		power = breezePower
+		power, works = breezePower, s.rule(s.Level(e), "minecraft:mob_griefing")
 	}
 	by, at := s.shooterOf(e, x), e.Body.Pos
-	s.env.Blasts.Explode(s.Level(e), Blast{At: at, Power: power, Spares: true, Push: gustPush, Source: e})
+	s.env.Blasts.Explode(s.Level(e), Blast{At: at, Power: power, Spares: true, Works: works, Push: gustPush, Source: e, By: by})
 	if p, ok := s.playerOf(by); ok && alive(by) && between(by.Body.Pos, at) < float64(4*power*power) {
 		// What it falls from here on counts only below this place.
 		height := by.Body.Pos.Y

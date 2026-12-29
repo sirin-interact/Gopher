@@ -67,6 +67,17 @@ func (b *Blocks) Strike(l *tick.Level, at geom.BlockPos, side geom.Face, where g
 	}
 }
 
+// Form lets a being turn a block into another one.
+func (b *Blocks) Form(l *tick.Level, at geom.BlockPos, to registry.State, by *entity.Entity) bool {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	if !b.env.Listener.Forming(lvl.place(at, s), to, by) || lvl.get(at) != s {
+		return false
+	}
+	defer b.acting(by, at)()
+	return lvl.set(at, to, notify)
+}
+
 // Kindle lets a fireball or an end crystal light a fire at a place that is empty.
 func (b *Blocks) Kindle(l *tick.Level, at geom.BlockPos, by *entity.Entity) {
 	why := ByFireball

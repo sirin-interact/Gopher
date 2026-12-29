@@ -191,6 +191,15 @@ func (l Events) Becoming(at blocks.Place, to registry.State, why blocks.Reason, 
 	return true
 }
 
+func (l Events) Forming(at blocks.Place, to registry.State, by *entity.Entity) bool {
+	if !l.Bus.Wants(event.KindBlockForm) {
+		return true
+	}
+	e := event.BlockForm{W: int32(at.Level.Index), Block: at.Pos, S: at.State, To: to, By: idOf(by)}
+	l.Bus.Fire(&e)
+	return !e.Cancelled
+}
+
 func (l Events) Flowing(at blocks.Place, to geom.BlockPos, side geom.Face) bool {
 	if !l.Bus.Wants(event.KindBlockFromTo) {
 		return true
@@ -282,7 +291,7 @@ func (l Events) Exploding(b *blocks.Blast) bool {
 		if !l.Bus.Wants(event.KindEntityExplode) {
 			return true
 		}
-		e := event.EntityExplode{ID: idOf(b.Source), At: event.Loc{W: w, X: b.At.X, Y: b.At.Y, Z: b.At.Z}, Blocks: b.Blocks, Yield: b.Yield}
+		e := event.EntityExplode{ID: idOf(b.Source), At: event.Loc{W: w, X: b.At.X, Y: b.At.Y, Z: b.At.Z}, Blocks: b.Blocks, Yield: b.Yield, Result: uint8(b.How)}
 		l.Bus.Fire(&e)
 		b.Blocks, b.Yield = e.Blocks, e.Yield
 		return !e.Cancelled

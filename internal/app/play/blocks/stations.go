@@ -549,6 +549,16 @@ func tiltDripleaf(l *level, p pos, s state, to int, sound registry.ID, delay int
 	}
 }
 
+func struckDripleaf(l *level, p pos, s state, _ being, _ face, _ geom.Vec3) {
+	tiltDripleaf(l, p, s, block.TiltFull, l.b.sounds.DripleafDown, 100)
+}
+
+func struckAmethyst(l *level, p pos, _ state, _ being, _ face, _ geom.Vec3) {
+	for _, sound := range [...]registry.ID{l.b.sounds.AmethystHit, l.b.sounds.AmethystChime} {
+		l.sound(p, sound, 1, 0.5+l.b.rand.Float32()*1.2, 0)
+	}
+}
+
 func insideDripleaf(l *level, p pos, s state, e being) {
 	t := l.b.table
 	if t.Get(s, block.Tilt) != block.TiltNone || l.powered(p) || !e.Body.OnGround || e.Body.Pos.Y <= float64(p.Y)+11./16 {

@@ -51,7 +51,8 @@ func (w ground) Measured(l *tick.Level, at geom.BlockPos) { w.blocks.Measured(l,
 
 func (w ground) Explode(l *tick.Level, x entities.Blast) {
 	w.blocks.Explode(l, blocks.Explosion{
-		At: x.At, Power: x.Power, Fire: x.Fire, Spares: x.Spares, Source: x.Source, By: x.By, Gust: x.Push, Decay: rules(w).on(l, w.decayOf(x.Source)),
+		At: x.At, Power: x.Power, Fire: x.Fire, Spares: x.Spares, Source: x.Source, By: x.By, Gust: x.Push, Decay: x.Source != nil && rules(w).on(l, w.decayOf(x.Source)),
+		Works: x.Works, Walls: x.Walls, Harm: x.Harm, Small: x.Small, Large: x.Large, Sound: x.Sound,
 	})
 }
 

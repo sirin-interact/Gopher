@@ -23,8 +23,15 @@ type Blast struct {
 	At     geom.Vec3
 	Power  float32
 	Fire   bool
-	Spares bool           // blocks stay whole
-	Push   float32        // it only pushes, with this force, 0 for a real explosion
+	Spares bool    // blocks stay whole
+	Push   float32 // it pushes with this force, 0 for a real explosion
+
+	Works        bool          // it does not break blocks but works them, such as buttons and doors
+	Walls        []registry.ID // when it works blocks, only these let nothing through; nil for the usual ones
+	Harm         key.Key       // damage type of one that pushes and hurts, empty when it does not hurt
+	Small, Large registry.ID   // particles, 0 for the usual ones
+	Sound        registry.ID   // 0 for the usual one
+
 	Source *entity.Entity // what explodes
 	By     *entity.Entity // who is to blame, nil when that is Source or nobody
 }
