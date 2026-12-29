@@ -97,6 +97,9 @@ final class ServerEvents {
 
     private static void complete(Events.AsyncTabComplete e) {
         CommandSender sender = LiveModule.senderOf(e.sender());
+        if (sender == null) { // left meanwhile
+            return;
+        }
         Location at = sender instanceof Entity entity ? entity.getLocation() : null;
         AsyncTabCompleteEvent event = new AsyncTabCompleteEvent(
                 sender, new ArrayList<>(e.list()), e.line(), e.line().startsWith("/"), at);
