@@ -358,7 +358,7 @@ func (x spawning) Regions(t *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 		if t.Number%spawnTurns == 0 || r.census.total == nil {
 			s.count(r)
 		}
-		monsters := r.difficulty != peaceful && s.rule(r.Level, "minecraft:spawn_monsters")
+		monsters := (r.difficulty != peaceful || s.gentle()) && s.rule(r.Level, "minecraft:spawn_monsters")
 		for i := range r.groups {
 			c := &r.groups[i]
 			if c.Cap < 0 || !c.Friendly && !monsters || c.Friendly && r.set.NoAnimals || r.attempts(i, t.Number) == 0 {
@@ -452,7 +452,7 @@ func (w *worker) attempt(d *dice, p geom.ChunkPos, group uint8, dst []tick.Inten
 				continue
 			}
 			dst = append(dst, tick.Intent{Kind: tick.SpawnEntity, Pos: at, State: registry.State(pick.kind)})
-			if made++; made >= mostInGroup {
+			if made++; made >= s.flock(pick.kind) {
 				return dst
 			}
 		}
@@ -499,10 +499,16 @@ func (s *Entities) affords(r *room, h *habitat, kind registry.ID, at geom.Vec3) 
 func (w *worker) suits(d *dice, kind registry.ID, at geom.BlockPos, far float64) bool {
 	s, r := w.s, w.room
 	info := &s.data.Entities[kind]
-	if about := &r.groups[info.Category]; !info.SpawnsFar && far > sq(about.Vanish) || !s.roomy(r, kind, at) {
+	about, k := &r.groups[info.Category], s.kinds[kind]
+	if !info.SpawnsFar && far > sq(about.Vanish) || !s.roomy(r, kind, at) || r.difficulty == peaceful && !about.Friendly && (k == nil || !k.gentle) {
 		return false
 	}
 	switch {
+	case k != nil && k.spawns != nil:
+		if !k.spawns(w, *d, at) {
+			return false
+		}
+		d.next()
 	case info.Class == "Slime":
 		if !w.slimes(d, at) {
 			return false
@@ -528,7 +534,7 @@ func (s *Entities) sizeOf(kind registry.ID) entity.Size {
 // roomy reports whether the blocks at a place let a type stand there.
 func (s *Entities) roomy(r *room, kind registry.ID, at geom.BlockPos) bool {
 	if s.data.Entities[kind].Placement != "on_ground" {
-		return s.data.Entities[kind].Placement == "no_restrictions"
+		return s.data.Entities[kind].Placement == "no_restrictions" || s.floats(r, kind, at)
 	}
 	below, ok := r.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y - 1, Z: at.Z})
 	if !ok {

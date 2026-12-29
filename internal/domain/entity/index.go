@@ -43,7 +43,13 @@ type cell struct {
 	// The same entities by tile, as Arrange has left them.
 	order uint64                 // 0 since somebody came or left
 	tiles [tiles*tiles + 1]int32 // where each tile begins
-	laid  []*Entity
+	laid  []laid
+}
+
+// laid has the box of an entity next to it, so that a search does not load all those it passes by.
+type laid struct {
+	box geom.AABB
+	ent *Entity
 }
 
 // A crowded chunk is cut into tiles, so that looking for neighbors does not take longer with everybody in it.
@@ -212,7 +218,7 @@ func (c *cell) arrange(order uint64) {
 	next := c.tiles
 	for _, e := range c.ents {
 		i := c.tileOf(e)
-		c.laid[next[i]] = e
+		c.laid[next[i]] = laid{e.Body.Box(), e}
 		next[i]++
 	}
 }
@@ -225,8 +231,9 @@ func (c *cell) forget() {
 func (c *cell) visitTiles(box geom.AABB, reach float64, visit func(*Entity) bool) bool {
 	left, right := c.tile(box.Min.X-reach, c.pos.X), c.tile(box.Max.X+reach, c.pos.X)
 	for z := c.tile(box.Min.Z-reach, c.pos.Z); z <= c.tile(box.Max.Z+reach, c.pos.Z); z++ {
-		for _, e := range c.laid[c.tiles[z*tiles+left]:c.tiles[z*tiles+right+1]] {
-			if Overlap(e.Body.Box(), box) && !visit(e) {
+		in := c.laid[c.tiles[z*tiles+left]:c.tiles[z*tiles+right+1]]
+		for i := range in {
+			if Overlap(in[i].box, box) && !visit(in[i].ent) {
 				return false
 			}
 		}

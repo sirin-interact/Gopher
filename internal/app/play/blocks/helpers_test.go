@@ -330,6 +330,8 @@ type crowd struct {
 	sneaks   bool
 
 	shattered int
+	keen      []*entity.Entity
+	heard     []registry.ID
 }
 
 type flash struct {
@@ -460,6 +462,10 @@ func (c *crowd) Warn(*tick.Level, geom.BlockPos, *entity.Entity) (int32, bool) {
 }
 func (c *crowd) Darken(_ *tick.Level, _ geom.BlockPos, level int32) {
 	c.darkened = append(c.darkened, level)
+}
+func (c *crowd) Keen(*tick.Level) []*entity.Entity { return c.keen }
+func (c *crowd) Hear(e *entity.Entity, what registry.ID, _ geom.Vec3, _ *entity.Entity) {
+	c.heard = append(c.heard, what)
 }
 func (*crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool                { return true }
 func (c *crowd) Blasted(*tick.Level, *out.Explosion, map[entity.ID]geom.Vec3) { c.blasts++ }

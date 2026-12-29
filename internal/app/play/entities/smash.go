@@ -83,6 +83,11 @@ func (s *Entities) smashes(p *Player, e *entity.Entity) {
 }
 
 func (s *Entities) tamedBy(e *entity.Entity, owner entity.UUID) bool {
+	if m, ok := e.Logic.(*Mob); ok {
+		if x, ok := m.Nature.(pet); ok {
+			return x.pet().Owner == owner
+		}
+	}
 	id, ok := e.Extra.Get("Owner")
 	if !ok {
 		return false

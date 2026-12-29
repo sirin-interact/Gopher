@@ -18,6 +18,7 @@ func placedHead(l *level, p pos, s, old state, _ bool) {
 		l.takeApart(append([]pos{p}, g.parts...)...)
 		if g.box != block.Air {
 			l.set(block.Next(p, geom.Down), l.b.table.Turn(g.box, l.b.table.Facing(s)), notify)
+			l.sound(p, l.b.sounds.GolemRises, 1, 1, 0)
 		}
 	}
 }

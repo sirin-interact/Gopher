@@ -166,6 +166,8 @@ func (s *Entities) Hurt(e *entity.Entity, src Source, amount float32) bool {
 		return s.hurtThing(e, l, src, amount)
 	case vessel:
 		return s.hurtVessel(e, l, src, amount)
+	case *Projectile:
+		return s.hitBack(e, l, src)
 	}
 	return false
 }
@@ -335,7 +337,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		}
 		hit.Amount -= l.lastHurt
 	}
-	if !s.permits(e, &hit) || !alive(e) || l.Dead() {
+	if s.wards(e, &hit) || !s.permits(e, &hit) || !alive(e) || LivingOf(e) != l || l.Dead() {
 		return false
 	}
 	l.lastHurt = amount
@@ -356,7 +358,8 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		s.WakeUp(p)
 	}
 	l.blame(e, src.By)
-	if s.data.Tagged(damageTypes, "minecraft:panic_causes", src.Type) {
+	s.credit(e, l, src.By)
+	if s.data.Tagged(damageTypes, dreaded(e), src.Type) {
 		l.scared = e.Age + fright
 	}
 	if m, ok := e.Logic.(*Mob); ok {
@@ -365,8 +368,12 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	s.takeHealth(e, l, &src, h, countable(hit.Amount))
 	s.smarts(e, l)
 	s.noise(e, noise.Hurt)
-	if fresh {
+	ends := l.Dead()
+	if s.wounded(e, &hit); fresh && alive(e) {
 		s.showHit(e, l, &src, h)
+	}
+	if !alive(e) || l.Dead() && !ends {
+		return true // what the hit has set off has ended it already
 	}
 	if l.Dead() && !s.savedByTotem(e, l, h) {
 		s.die(e, l, src)

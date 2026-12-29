@@ -1,0 +1,357 @@
+package entities
+
+import (
+	"math/rand/v2"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/entity/path"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const (
+	axolotlAir       = 6000 // ticks on dry land
+	axolotlDrink     = 1800 // air that a bottle of water gives
+	axolotlSight     = 8.0  // blocks from which it notices prey
+	axolotlSated     = 2400 // ticks in which it leaves fish alone after a kill
+	axolotlPlays     = 200  // ticks that it plays dead
+	axolotlPlayOdds  = 3
+	axolotlLosesFoes = 16.0 // blocks
+	axolotlHelp      = 100  // ticks of Regeneration for one kill
+	axolotlMostHelp  = 2400
+	axolotlBlue      = 4
+	axolotlBlueOdds  = 1200
+	axolotlCommon    = 4 // colors that appear by themselves
+	axolotlStrays    = 8 // blocks from the water
+	axolotlFinds     = 16
+	axolotlLookOdds  = 50 // of so many tries to look for water, because it looks at many blocks
+
+	axolotlCruise = 0.15
+	axolotlCrawl  = 0.15 // most of its pace on land
+	axolotlHomely = 10   // one of so many times that it finds water it goes back, however close it is
+	axolotlFamily = 16.0 // blocks around one of a group that has just appeared
+
+	axolotlHunted = "minecraft:has_hunting_cooldown" // a memory
+)
+
+const byAxolotl Dose = "AXOLOTL"
+
+var axolotlColors = [...]string{"lucy", "wild", "gold", "cyan", "blue"}
+
+// Axolotl is what only axolotls have.
+type Axolotl struct {
+	Color int32 // an index into the colors, blue is the rare one
+	Sated int32 // ticks in which it hunts no fish
+
+	other   int32     // color of the others of its group
+	playing int32     // ticks that it still plays dead
+	weak    bool      // it was before the last hit
+	foe     entity.ID // whom it hunted in its last tick
+	shoreStroke
+}
+
+func newAxolotl(x *shoreline) *species {
+	k := animal("axolotl", 1, 1, 1, "minecraft:axolotl_food")
+	k.goals = []goal{
+		axolotlLies(0), breeds(1, 1), fights(2, 1, nil), tempted(3, 1), heels(4, 1), axolotlSeeksWater(4), followsParent(4, 1), stroll(5, 1), watches(6, 6), glances(7),
+	}
+	k.hunts = []goal{huntsAny(1, 5, &x.hostile, axolotlSees), huntsAny(2, 10, &x.prey, axolotlHungers)}
+	k.costs[path.Water], k.costs[path.NearWater] = 0, 0
+	k.grazes, k.act, k.nature = false, axolotlLives, func() nature { return &Axolotl{} }
+	k.hit = func(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) {
+		s.play(e, "minecraft:entity.axolotl.attack", 0.5, 1, true)
+		if l := LivingOf(victim); l != nil && l.Dead() && contains(x.prey, victim.Type) {
+			m.Nature.(*Axolotl).Sated = axolotlSated
+		}
+	}
+	k.hooks = hooks{
+		roams: wades, cruise: axolotlCruise, airs: axolotlBreathes, sound: axolotlSound,
+		spawns: func(w *worker, _ dice, at geom.BlockPos) bool {
+			return w.wet(at) && w.stands(at, "minecraft:axolotls_spawnable_on")
+		},
+		spares:  func(t *thought, o *entity.Entity) bool { return !t.w.wet(blockAt(o.Body.Pos)) },
+		born:    axolotlBorn,
+		uses:    axolotlUses,
+		bears:   axolotlBears,
+		wounded: axolotlWounded,
+		wards: func(s *Entities, _ *entity.Entity, m *Mob, _ *Hit) bool {
+			m.Nature.(*Axolotl).weak = m.Health < float32(m.Value(s.known.maxHealth))/2
+			return false
+		},
+	}
+	return k
+}
+
+func (x *Axolotl) load(_ *Entities, e *entity.Entity, c *nbt.Compound) {
+	x.Color, x.Sated = number(c, "Variant", 0), number(farmMemory(c, axolotlHunted), "ttl", 0)
+	if _, known := c.Get("Air"); !known {
+		e.Logic.(*Mob).Air = axolotlAir
+	}
+}
+
+func (x *Axolotl) save(_ *Entities, c *nbt.Compound) {
+	c.Put("Variant", x.Color)
+	if x.Sated > 0 {
+		farmRemembers(c, axolotlHunted, nbt.NewCompound().PutBool("value", true).Put("ttl", int64(x.Sated)))
+	} else {
+		farmRemembers(c, axolotlHunted, nil)
+	}
+}
+
+func (x *Axolotl) show(s *Entities, e *entity.Entity) {
+	s.mark(e, "Axolotl", "DATA_VARIANT", x.color())
+	s.mark(e, "Axolotl", "DATA_PLAYING_DEAD", x.playing > 0)
+}
+
+func (x *Axolotl) color() int32 {
+	if x.Color < 0 || int(x.Color) >= len(axolotlColors) {
+		return 0
+	}
+	return x.Color
+}
+
+func axolotlSound(m *Mob, sound string) (key.Key, float32, float32) {
+	switch {
+	case sound == "step", sound == "eat":
+		return "", 0, 0
+	case sound == "ambient" && m.fluids.Water > 0:
+		sound = "idle_water"
+	case sound == "ambient":
+		sound = "idle_air"
+	}
+	return key.Key("minecraft:entity.axolotl." + sound), 1, 1
+}
+
+func axolotlSees(t *thought, o *entity.Entity, _ *Mob) bool {
+	return t.m.Nature.(*Axolotl).playing <= 0 && between(o.Body.Pos, t.b.Pos) <= axolotlSight*axolotlSight
+}
+
+func axolotlHungers(t *thought, o *entity.Entity, m *Mob) bool {
+	return t.m.Nature.(*Axolotl).Sated <= 0 && axolotlSees(t, o, m)
+}
+
+func axolotlLives(t *thought) {
+	x := t.m.Nature.(*Axolotl)
+	x.Sated = max(x.Sated-1, 0)
+	if x.playing > 0 {
+		t.halt()
+		t.m.mind.want.on = false
+		if x.playing--; x.playing == 0 {
+			t.plan(deed{do: axolotlWakes})
+		}
+	}
+	foe, _ := t.mob(t.m.mind.target)
+	if foe == nil && x.foe != 0 {
+		t.plan(deed{do: axolotlHelps, other: x.foe})
+	}
+	if x.foe = 0; foe != nil {
+		x.foe = foe.ID
+	}
+	x.goes(t)
+	shoreCrawls(t, axolotlCrawl)
+}
+
+// --- air ----------------------------------------------------------------------------------------------------------------
+
+func axolotlMostAir(m *Mob) int32 {
+	if m.Lungs > 0 {
+		return m.Lungs
+	}
+	return axolotlAir
+}
+
+func axolotlBreathes(t *thought) bool {
+	m := t.m
+	if m.fluids.Water > 0 || t.w.s.rained(t.w.room, blockAt(t.b.Pos)) {
+		m.Air = axolotlMostAir(m)
+		return true
+	}
+	if m.Air--; m.Air <= drownsAt {
+		m.Air = 0
+		t.hurt(driedOut, drownDamage)
+	}
+	return true
+}
+
+// axolotlBottles are the bottles that give axolotls air when they break.
+func axolotlBottles(about *shoreline) map[string]*flight {
+	all, some := newFlights(), map[string]*flight{}
+	for _, class := range [...]string{"ThrownSplashPotion", "ThrownLingeringPotion"} {
+		f := all[class]
+		lands := f.lands
+		f.lands = func(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
+			if id := s.axolotlPotion(x.Item); id != registry.None && contains(about.quench, id) {
+				s.axolotlsDrink(e)
+			}
+			lands(s, e, x, victim)
+		}
+		some[class] = f
+	}
+	return some
+}
+
+func (s *Entities) axolotlPotion(st item.Stack) registry.ID {
+	saved := s.part(st, potionPart)
+	name, _ := saved.(string)
+	if c, ok := saved.(*nbt.Compound); ok {
+		name, _ = c.String("potion")
+	}
+	return s.data.ID(potions, canonical(name))
+}
+
+func (s *Entities) axolotlsDrink(bottle *entity.Entity) {
+	s.roomOf(bottle).ents.InBox(entity.Grow(bottle.Body.Box(), splashSide, splashUp, splashSide), func(o *entity.Entity) bool {
+		if m, ok := o.Logic.(*Mob); ok && !m.Dead() && between(o.Body.Pos, bottle.Body.Pos) < splashReach {
+			if _, ok := m.Nature.(*Axolotl); ok {
+				s.setAir(o, &m.Living, min(m.Air+axolotlDrink, axolotlMostAir(m)))
+			}
+		}
+		return true
+	})
+}
+
+func axolotlSeeksWater(rank int8) goal {
+	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+		m := &t.m.mind
+		if t.m.fluids.Water > 0 || m.dice.below(axolotlLookOdds) != 0 || !t.mayLook() {
+			return false
+		}
+		at, ok := shoreFind(t, axolotlFinds, -4, 2, shoreDeep)
+		if !ok || between(middle(at), t.b.Pos) <= axolotlStrays*axolotlStrays && m.dice.below(axolotlHomely) != 0 {
+			return false
+		}
+		return t.leave(middle(at), 1)
+	}, stay: walking, end: halts}
+}
+
+// --- playing dead -------------------------------------------------------------------------------------------------------
+
+// axolotlFaints decides whether a hit makes an axolotl play dead. lot and force are drawn, both below 3.
+func axolotlFaints(lot, force int32, damage float32, weak bool) bool {
+	return lot == 0 && (float32(force) < damage || weak)
+}
+
+func axolotlWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
+	x := m.Nature.(*Axolotl)
+	if m.Dead() || m.Still || x.playing > 0 || m.fluids.Water <= 0 || !axolotlFaints(s.rand.Int32N(axolotlPlayOdds), s.rand.Int32N(3), h.Amount, x.weak) {
+		return
+	}
+	x.playing = axolotlPlays
+	x.show(s, e)
+	s.AddEffect(e, Effect{ID: s.known.regeneration, Ticks: axolotlPlays, Flags: Visible | Icon}, ByUnknown, nil)
+	r := s.roomOf(e)
+	var foes []*entity.Entity
+	r.ents.InBox(entity.Grow(e.Body.Box(), axolotlLosesFoes, axolotlLosesFoes, axolotlLosesFoes), func(o *entity.Entity) bool {
+		if TargetOf(o) == e.ID {
+			foes = append(foes, o)
+		}
+		return true
+	})
+	for _, o := range append(foes, e) {
+		if s.in(r, o) {
+			s.SetTarget(o, nil, Forgotten)
+		}
+	}
+}
+
+func axolotlLies(rank int8) goal {
+	lies := func(t *thought) bool { return t.m.Nature.(*Axolotl).playing > 0 }
+	return goal{rank: rank, uses: walks | looks | jumps, begin: lies, stay: lies}
+}
+
+func axolotlWakes(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.show(s, e) }
+
+// axolotlHelps thanks the player who has killed what an axolotl fought.
+func axolotlHelps(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
+	o := s.roomOf(e).ents.ByID(d.other)
+	if l := LivingOf(o); l != nil && l.Dead() {
+		by := s.culprit(o, l)
+		if _, ok := s.playerOf(by); ok {
+			was, _ := LivingOf(by).effect(s.known.regeneration)
+			s.AddEffect(by, Effect{ID: s.known.regeneration, Ticks: min(was.Ticks+axolotlHelp, axolotlMostHelp), Flags: Visible | Icon}, byAxolotl, e)
+			s.RemoveEffect(by, s.known.fatigue, byAxolotl)
+		}
+	}
+}
+
+// --- where they come from -----------------------------------------------------------------------------------------------
+
+func axolotlBorn(s *Entities, e *entity.Entity, m *Mob, b *birth) {
+	m.Air = axolotlMostAir(m)
+	x := m.Nature.(*Axolotl)
+	if b.why == FromBucket {
+		return
+	}
+	x.Color, x.other = number(e.Extra, "Variant", 0), s.rand.Int32N(axolotlCommon)
+	r := s.rooms[b.level.Index]
+	if r == nil || b.why != Naturally {
+		return
+	}
+	r.ents.InBox(entity.Grow(e.Body.Box(), axolotlFamily, axolotlFamily, axolotlFamily), func(o *entity.Entity) bool {
+		first, ok := o.Logic.(*Mob)
+		if !ok || o.Type != e.Type || o.Age > 1 {
+			return true
+		}
+		x.Color, x.other = first.Nature.(*Axolotl).Color, first.Nature.(*Axolotl).other
+		if s.rand.IntN(2) == 0 {
+			x.Color, x.other = x.other, x.Color
+		}
+		return false
+	})
+}
+
+func axolotlBears(s *Entities, child, a, b *entity.Entity) {
+	m := child.Logic.(*Mob)
+	m.Air = axolotlMostAir(m)
+	m.Nature.(*Axolotl).Color = axolotlColor(s.rand, a.Logic.(*Mob).Nature.(*Axolotl).Color, b.Logic.(*Mob).Nature.(*Axolotl).Color)
+}
+
+// axolotlColor returns the color of a child of two others.
+func axolotlColor(r *rand.Rand, a, b int32) int32 {
+	switch {
+	case r.IntN(axolotlBlueOdds) == 0:
+		return axolotlBlue
+	case r.IntN(2) == 0:
+		return a
+	}
+	return b
+}
+
+// --- buckets ------------------------------------------------------------------------------------------------------------
+
+func axolotlUses(s *Entities, c *click) (done, swings bool) {
+	if !c.m.kind.eats(c.st) {
+		return false, false
+	}
+	switch {
+	case c.m.Growth == 0 && s.court(c.e, c.price()):
+		s.givesBack(c, s.one("minecraft:water_bucket"))
+	case c.m.Baby() && !s.locked(c.e) && c.p.Inventory.Get(c.slot) == c.st:
+		s.swap(c.p, c.slot, s.one("minecraft:water_bucket"))
+		s.ages(c.e, c.m, max(-c.m.Growth/perSecond/mealShare, 1))
+		s.show(c.e, &out.EntityStatus{ID: int32(c.e.ID), Code: s.known.happy})
+	default:
+		return true, false
+	}
+	s.munches(c.e, c.m)
+	return true, true
+}
+
+const axolotlRests = "HuntingCooldown" // name in buckets
+
+// axolotlKeeps puts into a bucket for how long the axolotl in it does not hunt, axolotlRecalls takes that out again.
+func axolotlKeeps(kept, saved *nbt.Compound) {
+	if left := number(farmMemory(saved, axolotlHunted), "ttl", 0); left > 0 {
+		kept.Put(axolotlRests, left)
+	}
+}
+
+func axolotlRecalls(saved, kept *nbt.Compound) {
+	if left := number(kept, axolotlRests, 0); left > 0 {
+		farmRemembers(saved, axolotlHunted, nbt.NewCompound().PutBool("value", true).Put("ttl", int64(left)))
+	}
+}

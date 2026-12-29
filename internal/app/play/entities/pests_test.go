@@ -1,0 +1,1625 @@
+package entities
+
+import (
+	"cmp"
+	"math"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// inEveryPack runs a test in every version that has all of the given types.
+func inEveryPack(t *testing.T, sky testSky, f func(t *testing.T, b *lab), types ...string) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			own := sky
+			b := newPackLab(t, version, &own)
+			for _, name := range types {
+				if !b.has(key.MC(name)) {
+					t.Skipf("no %s", name)
+				}
+			}
+			f(t, b)
+		})
+	}
+}
+
+func (b *lab) soundsOf(name string) (list []*out.Sound) {
+	for _, m := range b.audience.near {
+		if x, ok := m.(*out.Sound); ok && x.Name == key.MC(name) {
+			list = append(list, x)
+		}
+	}
+	return list
+}
+
+func (b *lab) blockIn(x, y, z int32) string {
+	state, _ := b.blocks.Get(geom.BlockPos{X: x, Y: y, Z: z})
+	return strings.TrimPrefix(string(b.data.AppendState(nil, state)), "minecraft:")
+}
+
+func (b *lab) hits(p *Player, e *entity.Entity, points float32) bool {
+	return b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, points)
+}
+
+// pestMeddler does something of its own whenever it is asked about a being, and counts how often.
+type pestMeddler struct {
+	Quiet
+	does   func(e *entity.Entity) bool
+	asked  int
+	deaths int
+	parts  int32
+	why    Shove
+}
+
+func (x *pestMeddler) ask(e *entity.Entity) bool { x.asked++; return x.does == nil || x.does(e) }
+
+func (x *pestMeddler) Dying(*entity.Entity, *Death) bool                     { x.deaths++; return true }
+func (x *pestMeddler) Teleporting(e *entity.Entity, _ *Place, _ string) bool { return x.ask(e) }
+func (x *pestMeddler) Changing(e *entity.Entity, _ geom.BlockPos, _ registry.State) bool {
+	return x.ask(e)
+}
+func (x *pestMeddler) Priming(e *entity.Entity, _ *float32, _ *bool) bool { return x.ask(e) }
+func (x *pestMeddler) Shearing(e *entity.Entity, _ *Shears) bool          { return x.ask(e) }
+func (x *pestMeddler) Transforming(_ *entity.Entity, into []*entity.Entity, _ string) bool {
+	return x.ask(into[0])
+}
+
+func (x *pestMeddler) Dividing(_ *entity.Entity, count *int32) bool {
+	*count = x.parts
+	return true
+}
+
+func (x *pestMeddler) Wearing(_ *Player, _ item.Stack, _ uint8, _, points int32) int32 {
+	x.ask(nil)
+	return points
+}
+
+func (x *pestMeddler) Shoving(_, _ *entity.Entity, why Shove, _ float64, push geom.Vec3) (geom.Vec3, bool) {
+	x.why = why
+	return push, true
+}
+
+// traits are the numbers of a being that its page lists.
+func (b *lab) traits(m *Mob) [3]float64 {
+	return [3]float64{m.Value(b.known.maxHealth), m.Value(b.known.attackDamage), m.Value(b.known.armor)}
+}
+
+var silverfishBlocks = map[string]string{
+	"stone": "infested_stone", "cobblestone": "infested_cobblestone", "stone_bricks": "infested_stone_bricks", "mossy_stone_bricks": "infested_mossy_stone_bricks",
+	"cracked_stone_bricks": "infested_cracked_stone_bricks", "chiseled_stone_bricks": "infested_chiseled_stone_bricks", "deepslate[axis=x]": "infested_deepslate[axis=x]",
+}
+
+func TestSilverfishHide(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		homes := newSilverfishHomes(b.data)
+		n := 0
+		for _, host := range homes.hosts {
+			if host != 0 {
+				n++
+			}
+		}
+		equal(t, "states to live in", n, 6+3)
+		for host, home := range silverfishBlocks {
+			b.blocks.Fill(-1, 63, -1, 1, 63, 1, host)
+			e, m := b.put("silverfish", 0.5, 64, 0.5)
+			equal(t, "health, attack and armor", b.traits(m), [3]float64{8, 1, 0})
+			b.rules.off["minecraft:mob_griefing"] = true
+			b.pass(600)
+			equal(t, "stays outside", alive(e), true)
+			b.rules.off["minecraft:mob_griefing"] = false
+			b.audience.watchers = nil
+			b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
+			b.until("it hides in "+host, 3000, func() bool { return !alive(e) })
+			found := 0
+			for x := int32(-1); x <= 1; x++ {
+				for z := int32(-1); z <= 1; z++ {
+					if b.blockIn(x, 63, z) == home {
+						found++
+					}
+				}
+			}
+			equal(t, home, found, 1)
+			equal(t, "puffs", b.shown("SILVERFISH_MERGE_ANIM"), 1)
+		}
+	}, "silverfish")
+}
+
+func TestSilverfishCallOthers(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 3.5)
+		b.SetMode(p, Creative)
+		far := geom.BlockPos{X: silverfishSide + 1, Y: 65}
+		for i, c := range []struct {
+			name  string
+			hurt  func(e *entity.Entity)
+			off   string
+			want  string
+			comes int
+		}{
+			{"hit", func(e *entity.Entity) { b.hits(p, e, 1) }, "", "air", 1},
+			{"magic", func(e *entity.Entity) { b.Hurt(e, b.Damage(magic), 1) }, "", "air", 1},
+			{"fall", func(e *entity.Entity) { b.Hurt(e, b.Damage(Fall), 1) }, "", "infested_stone", 0},
+			{"death", func(e *entity.Entity) { b.hits(p, e, 100) }, "", "infested_stone", 0},
+			{"no griefing", func(e *entity.Entity) { b.hits(p, e, 1) }, "minecraft:mob_griefing", "stone", 0},
+			{"no drops", func(e *entity.Entity) { b.hits(p, e, 1) }, "minecraft:block_drops", "air", 0},
+		} {
+			at := geom.BlockPos{X: silverfishSide, Y: 64 + silverfishUp, Z: -silverfishSide}
+			if i%2 == 1 {
+				at = geom.BlockPos{X: -silverfishSide, Y: 64 - silverfishUp, Z: silverfishSide}
+			}
+			b.blocks.Put(at.X, at.Y, at.Z, "infested_stone")
+			b.blocks.Put(far.X, far.Y, far.Z, "infested_stone")
+			e, _ := b.put("silverfish", 0.5, 64, 0.5)
+			b.rules.off[key.Key(c.off)] = true
+			c.hurt(e)
+			for n := range silverfishDelay - 1 {
+				if n == silverfishDelay-5 {
+					c.hurt(e) // it does not wait longer then
+				}
+				b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
+				b.pass(1)
+			}
+			equal(t, c.name+" too early", b.blockIn(at.X, at.Y, at.Z), "infested_stone")
+			b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
+			b.pass(3)
+			equal(t, c.name, b.blockIn(at.X, at.Y, at.Z), c.want)
+			equal(t, c.name+" beyond", b.blockIn(far.X, far.Y, far.Z), "infested_stone")
+			list, others := b.of("silverfish"), 0
+			for _, o := range list {
+				if o != e && o.Body.Pos.X == float64(at.X)+0.5 && o.Body.Pos.Z == float64(at.Z)+0.5 {
+					others++
+				}
+				if alive(o) {
+					b.Vanish(o)
+				}
+			}
+			equal(t, c.name+" lets out", others, c.comes)
+			b.rules.off[key.Key(c.off)] = false
+			b.blocks.Put(at.X, at.Y, at.Z, "air")
+		}
+
+		const calls = 300
+		came, from := 0, map[geom.BlockPos]bool{}
+		for range calls {
+			b.blocks.Fill(-4, 67, -4, 4, 67, 4, "infested_stone")
+			e, m := b.put("silverfish", 0.5, 64, 0.5)
+			silverfishCalls(b.Entities, e, m, nil)
+			for _, o := range b.of("silverfish") {
+				if o != e {
+					came++
+					from[blockAt(o.Body.Pos)] = true
+				}
+				b.Vanish(o)
+			}
+		}
+		b.env.Listener = &pestMeddler{does: func(e *entity.Entity) bool {
+			b.Kill(e)
+			return true
+		}}
+		for range 20 {
+			b.blocks.Fill(-4, 67, -4, 4, 67, 4, "infested_stone")
+			e, m := b.put("silverfish", 0.5, 64, 0.5)
+			silverfishCalls(b.Entities, e, m, nil)
+			equal(t, "calls after its death", len(b.of("silverfish")), 2)
+			for _, o := range b.of("silverfish") {
+				b.Vanish(o)
+			}
+		}
+		if mean := float64(came) / calls; math.Abs(mean-silverfishLast) > 0.5 || len(from) < 60 {
+			t.Errorf("%v come for each call, from %d of 81 places", mean, len(from))
+		}
+	}, "silverfish")
+}
+
+func TestSilverfishFeelPlayers(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.blocks.Fill(-4, 64, 3, 4, 68, 3, "stone")
+		p, _ := b.join("Anna", 0.5, 64, 8.5)
+		e, m := b.put("silverfish", 0.5, 64, 0.5)
+		b.until("it hunts behind a wall", 200, func() bool { return TargetOf(e) == p.ID })
+		b.pass(2 * forgets * 2)
+		equal(t, "still", TargetOf(e), p.ID)
+		equal(t, "experience", m.kind.worth, int32(5))
+
+		b.blocks.Put(-20, 64, -20, "powder_snow")
+		for _, kind := range []string{"silverfish", "endermite"} {
+			small, x := b.put(kind, -19.5, 65, -19.5)
+			x.Still = true
+			b.pass(20)
+			near(t, kind+" on powder snow", small.Body.Pos.Y, 65)
+			b.Vanish(small)
+		}
+
+		w := &worker{s: b.Entities, room: b.rooms[0], space: b.rooms[0].space}
+		equal(t, "appears in the light", m.kind.spawns(w, 1, geom.BlockPos{X: 20, Y: 64, Z: 20}), false)
+		w.room.darkness = night
+		equal(t, "appears in the dark", m.kind.spawns(w, 1, geom.BlockPos{X: 20, Y: 64, Z: 20}), true)
+		equal(t, "appears next to a player", m.kind.spawns(w, 1, geom.BlockPos{X: 4, Y: 64, Z: 8}), false)
+	}, "silverfish")
+}
+
+func TestEndermitesGoAway(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		e, m := b.put("endermite", 0.5, 64, 0.5)
+		equal(t, "health, attack and armor", b.traits(m), [3]float64{8, 2, 0})
+		equal(t, "experience", m.kind.worth, int32(3))
+		named, x := b.put("endermite", 4.5, 64, 0.5)
+		x.Stays = true
+		b.pass(1000)
+		saved := b.again(e)
+		equal(t, "saved age", number(saved, "Lifetime", -1), int32(1000))
+		b.pass(endermiteLife - 1000)
+		equal(t, "is there", alive(e), true)
+		b.pass(1)
+		equal(t, "is gone", alive(e), false)
+		equal(t, "one with a name", alive(named), true)
+	}, "endermite")
+}
+
+func TestEndermitesFollowPearls(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		b.SetMode(p, Creative)
+		const throws = 1000
+		throw := func() (came int) {
+			b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+			pearl := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:ender_pearl"), By: p.Entity, At: geom.Vec3{X: 9.5, Y: 64, Z: 0.5}, Way: geom.Vec3{X: 1}, Force: 1})
+			x := pearl.Logic.(*Projectile)
+			x.start = pearl.Body.Pos
+			x.flight.lands(b.Entities, pearl, x, nil)
+			near(t, "the player is there", p.Body.Pos.X, 9.5)
+			b.Vanish(pearl)
+			for _, e := range b.of("endermite") {
+				near(t, "where the player was", e.Body.Pos.X, 0.5)
+				b.Vanish(e)
+				came++
+			}
+			return came
+		}
+		came := 0
+		for range throws {
+			came += throw()
+		}
+		if want := endermiteOdds * throws; math.Abs(float64(came)-want) > 5*math.Sqrt(want) {
+			t.Errorf("%d endermites after %d pearls, want about %v", came, throws, want)
+		}
+		b.rules.off["minecraft:spawn_monsters"] = true
+		for range 200 {
+			if throw() > 0 {
+				t.Fatal("an endermite in a world without monsters")
+			}
+		}
+
+		b.rules.off["minecraft:spawn_monsters"] = false
+		b.env.Listener = &pestMeddler{does: func(*entity.Entity) bool { return false }}
+		for range 200 {
+			boat := b.Launch(b.level, b.Types.ID("minecraft:oak_boat"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, 0)
+			b.Seat(p.Entity, boat)
+			pearl := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:ender_pearl"), By: p.Entity, At: geom.Vec3{X: 9.5, Y: 64, Z: 0.5}, Way: geom.Vec3{X: 1}, Force: 1})
+			x := pearl.Logic.(*Projectile)
+			x.flight.lands(b.Entities, pearl, x, nil)
+			b.Vanish(pearl)
+			b.Vanish(boat)
+		}
+		equal(t, "endermites of a player who may not jump", len(b.of("endermite")), 0)
+	}, "endermite")
+}
+
+func TestCubesOfEverySize(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			name                  string
+			size                  int32
+			health, attack, armor float64
+			least, most           int32 // ticks between two jumps
+			jump, hurt            string
+			pitch                 float32
+		}{
+			{"slime", 1, 1, 1, 0, 10, 29, "slime.jump_small", "", 1.4},
+			{"slime", 2, 4, 2, 0, 10, 29, "slime.jump", "", 0.8},
+			{"slime", 4, 16, 4, 0, 10, 29, "slime.jump", "", 0.8},
+			{"magma_cube", 1, 1, 3, 3, 40, 119, "magma_cube.jump", "magma_cube.hurt_small", 1.4},
+			{"magma_cube", 2, 4, 4, 6, 40, 119, "magma_cube.jump", "magma_cube.hurt", 0.8},
+			{"magma_cube", 4, 16, 6, 12, 40, 119, "magma_cube.jump", "magma_cube.hurt", 0.8},
+		} {
+			e, m := b.put(c.name, 0.5, 64, 0.5)
+			x := m.Nature.(*Slime)
+			x.become(b.Entities, e, c.size)
+			equal(t, c.name+" health, attack and armor", b.traits(m), [3]float64{c.health, c.attack, c.armor})
+			near(t, "speed", m.Value(b.known.speed), 0.2+0.1*float64(c.size))
+			least, most := int32(math.MaxInt32), int32(0)
+			for range 400 {
+				b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
+				e.Next.OnGround, e.Body.OnGround, x.resting = true, true, 0
+				b.pass(1)
+				least, most = min(least, x.resting), max(most, x.resting)
+			}
+			if least < c.least || most > c.most || least > c.least*3/2 || most < c.most*3/4 {
+				t.Errorf("%s of size %d rests %d to %d ticks", c.name, c.size, least, most)
+			}
+			b.audience.near = nil
+			bounces(b.Entities, e, m, nil)
+			if s, ok := last[*out.Sound](b.audience.near); !ok || s.Name != key.MC("entity."+c.jump) || s.ID == registry.None || s.Pitch < c.pitch*0.8 || s.Pitch > c.pitch*1.2 {
+				t.Errorf("%s of size %d sounds like %+v", c.name, c.size, s)
+			}
+			if c.hurt != "" {
+				name, volume, pitch := m.kind.sound(m, "hurt")
+				equal(t, "hurt", name, key.MC("entity."+c.hurt))
+				equal(t, "volume and pitch", [2]float32{volume, pitch}, [2]float32{0.4 * float32(c.size), c.pitch})
+				for _, sound := range []string{"hurt", "death", "jump", "squish"} {
+					if name, _, _ := m.kind.sound(m, sound); b.data.ID(sounds, name) == registry.None {
+						t.Errorf("there is no sound %s", name)
+					}
+				}
+			}
+			b.Vanish(e)
+		}
+	}, "magma_cube")
+}
+
+// TestMonstersFindTheirVictims has those whom no other test lets hunt and hit by themselves.
+func TestMonstersFindTheirVictims(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		b.shorePond(-2, -2, 2, 8, 3)
+		for _, x := range []struct {
+			hunter, victim string
+			y              float64
+			hurt           bool // the victim hits first
+		}{
+			{"breeze", "player", 64, false}, {"endermite", "player", 64, false}, {"silverfish", "player", 64, false}, {"guardian", "player", 61, false},
+			{"breeze", "iron_golem", 64, false}, {"witch", "player", 64, false}, {"drowned", "player", 61, false}, {"zoglin", "player", 64, false},
+			{"witch", "cow", 64, true}, {"vex", "cow", 64, true}, {"llama", "cow", 64, true}, {"polar_bear", "cow", 64, true},
+		} {
+			z := 12.5
+			if x.y < 64 {
+				z = 0.5
+			}
+			e, _ := b.put(x.hunter, 0.5, x.y, z)
+			var victim *entity.Entity
+			if x.victim == "player" {
+				p, _ := b.join("Anna", 0.5, x.y, z+6)
+				victim = p.Entity
+				b.afflict(victim, "water_breathing", 0, 1000)
+			} else {
+				o, m := b.put(x.victim, 0.5, x.y, z+6)
+				victim, m.Still = o, true
+			}
+			if x.hurt {
+				b.Hurt(e, Source{Type: b.Damage(mobAttack).Type, By: victim}, 1)
+			}
+			full := LivingOf(victim).Health
+			b.until(x.hunter+" hunts a "+x.victim, 200, func() bool { return TargetOf(e) == victim.ID })
+			if !x.hurt {
+				b.until(x.hunter+" hurts a "+x.victim, 400, func() bool { return LivingOf(victim).Health < full })
+			}
+			b.exit(e, entity.Discarded)
+			b.exit(victim, entity.Discarded)
+			b.shoreClear()
+		}
+	})
+}
+
+func TestCubesBite(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			name string
+			size int32
+			want float32 // damage
+		}{{"slime", 1, 0}, {"slime", 2, 2}, {"magma_cube", 1, 3}, {"magma_cube", 2, 4}} {
+			p, _ := b.join(c.name, 0.5, 64, 0.5)
+			e, m := b.put(c.name, 0.5, 64, 0.5)
+			m.Nature.(*Slime).become(b.Entities, e, c.size)
+			b.audience.near = nil
+			b.pass(3)
+			equal(t, c.name+" bites", float32(p.Value(b.known.maxHealth))-p.Health, c.want)
+			equal(t, c.name+" sounds", len(b.soundsOf("entity.slime.attack")) > 0, c.want > 0)
+			b.Vanish(e)
+			b.Leave(p)
+
+			golem, g := b.put("iron_golem", 8.5, 64, 0.5)
+			g.Still = true
+			g.SetBase(b.known.maxHealth, 1024)
+			b.SetHealth(golem, 1024)
+			e, m = b.put(c.name, 6.5, 64, 0.5)
+			m.Nature.(*Slime).become(b.Entities, e, c.size)
+			b.until(c.name+" hunts the golem", 200, func() bool { return TargetOf(e) == golem.ID })
+			equal(t, "remembers", b.until(c.name+" forgets the golem", cubeMemory+20, func() bool { return TargetOf(e) == 0 }) > cubeMemory-20, true)
+			b.Vanish(e)
+			b.Vanish(golem)
+		}
+	}, "magma_cube")
+}
+
+func TestCubesBurnWhoTheyReach(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		e, m := b.put("magma_cube", 4.5, 64, 0.5)
+		m.Nature.(*Slime).become(b.Entities, e, smallSlime)
+		b.until("the first hit", 200, func() bool { return p.Health < 20 })
+		hits := 0
+		for range 10 * perSecond {
+			if p.Health < 20 {
+				hits, p.Health = hits+1, 20
+			}
+			b.pass(1)
+		}
+		if hits < 10 {
+			t.Errorf("only %d hits in 10 s", hits)
+		}
+	}, "magma_cube")
+}
+
+func TestCubesHitGolemsNextToThem(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 9.5)
+		golem, g := b.put("iron_golem", 4.5, 64, 0.5)
+		g.Still = true
+		full := g.Health
+		e, m := b.put("magma_cube", 0.5, 64, 0.5)
+		m.Nature.(*Slime).become(b.Entities, e, smallSlime)
+		x := golem.Body.Box().Min.X - float64(e.Body.Size.Width)/2 - strikeReach/2
+		b.until("it hits without touching", 300, func() bool {
+			b.pin(e, x, 64, 0.5)
+			b.aimAt(m, golem)
+			return g.Health < full
+		})
+	}, "magma_cube")
+}
+
+func TestCubesKeepTheirAttributes(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		for _, name := range []string{"slime", "magma_cube", "sulfur_cube"} {
+			if !b.has(key.MC(name)) {
+				continue
+			}
+			c := nbt.NewCompound().Put("id", "minecraft:"+name).Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5})).Put("Size", int32(1)).Put("Health", float32(70)).
+				Put("attributes", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:max_health").Put("base", 77.0)))
+			e, err := b.Load(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := e.Logic.(*Mob)
+			equal(t, name+": health", [2]float64{float64(m.Health), m.Value(b.known.maxHealth)}, [2]float64{70, 77})
+			near(t, name+": speed", m.Value(b.known.speed), 0.4)
+		}
+	})
+}
+
+func TestCubesInLava(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.blocks.Fill(-6, 58, -6, 6, 62, 6, "lava[level=0]")
+		b.blocks.Fill(-6, 63, -6, 6, 63, 6, "air")
+		e, m := b.put("magma_cube", 0.5, 59, 0.5)
+		m.Nature.(*Slime).become(b.Entities, e, 2)
+		highest, health := 0.0, m.Health
+		for range 100 {
+			b.pass(1)
+			highest = max(highest, e.Body.Pos.Y)
+		}
+		if highest < 63 {
+			t.Errorf("it rose only to %v", highest)
+		}
+		equal(t, "health", m.Health, health)
+		b.setPlace(e, geom.Vec3{X: 0.5, Y: 60, Z: 0.5}, geom.Rot{})
+		b.SetVelocity(e, geom.Vec3{X: 1})
+		b.pass(1)
+		equal(t, "is not slowed", e.Body.Vel.X > 0.8, true)
+		e, m = b.put("magma_cube", 20.5, 100, 20.5)
+		b.until("it lands", 200, func() bool { return e.Body.OnGround })
+		b.pass(2)
+		equal(t, "health after a fall", m.Health, float32(m.Value(b.known.maxHealth)))
+	}, "magma_cube")
+}
+
+func TestCubesAndEggs(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 2.5)
+		for _, name := range []string{"slime", "magma_cube"} {
+			e, _ := b.put(name, 0.5, 64, 0.5)
+			b.hold(p, name+"_spawn_egg", 1)
+			equal(t, name, b.Interact(p, e, Touch{}), false)
+			equal(t, "how many", len(b.of(name)), 1)
+			b.Vanish(e)
+		}
+		w := &worker{s: b.Entities, room: b.rooms[0], space: b.rooms[0].space}
+		spawns := b.kinds[b.Types.ID("minecraft:magma_cube")].spawns
+		equal(t, "in the light", spawns(w, 1, geom.BlockPos{X: 10, Y: 64, Z: 10}), true)
+		b.blocks.Put(11, 65, 10, "stone")
+		equal(t, "no room", spawns(w, 1, geom.BlockPos{X: 10, Y: 64, Z: 10}), false)
+		b.blocks.Put(11, 65, 10, "lava[level=0]")
+		equal(t, "next to lava", spawns(w, 1, geom.BlockPos{X: 10, Y: 64, Z: 10}), false)
+	}, "magma_cube")
+}
+
+func TestCubesClimb(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.blocks.Fill(0, 64, 2, 0, 72, 2, "stone")
+		b.blocks.Fill(0, 64, 1, 0, 72, 1, "ladder[facing=north]")
+		b.blocks.Fill(-1, 64, 0, -1, 72, 1, "stone")
+		b.blocks.Fill(1, 64, 0, 1, 72, 1, "stone")
+		e, m := b.put("slime", 0.5, 64, 1.2)
+		m.Nature.(*Slime).become(b.Entities, e, 1)
+		b.until("it climbs", 200, func() bool {
+			m.Nature.(*Slime).heading, m.Nature.(*Slime).turning = 0, 20
+			return e.Body.Pos.Y > 68
+		})
+	}, "slime")
+}
+
+func TestEndermenHuntEndermites(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		mite, m := b.put("endermite", 30.5, 64, 0.5)
+		m.Still = true
+		e, x := b.put("enderman", 0.5, 64, 0.5)
+		b.until("it hunts", 400, func() bool { return TargetOf(e) == mite.ID })
+		b.audience.near = nil
+		b.call(e, "ambient")
+		x.mind.target, x.Nature.(*Enderman).angry = 0, true
+		b.call(e, "ambient")
+		equal(t, "screams", len(b.soundsOf("entity.enderman.scream")), 2)
+		x.Nature.(*Enderman).angry = false
+		b.call(e, "ambient")
+		equal(t, "calm", len(b.soundsOf("entity.enderman.ambient")), 1)
+		b.until("it kills", 3000, func() bool { return m.Dead() || !alive(mite) })
+	}, "endermite")
+}
+
+func TestEndermenDropTheirBlock(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 2.5)
+		b.SetMode(p, Creative)
+		kill := func(carries string) map[string]int32 {
+			e, m := b.put("enderman", 0.5, 64, 0.5)
+			state, err := b.data.ParseState(carries)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.Nature.(*Enderman).Carries = state
+			b.hits(p, e, 1000)
+			equal(t, "it has nothing any more", m.Nature.(*Enderman).Carries, registry.State(0))
+			b.pass(25)
+			all := b.dropped()
+			delete(all, "minecraft:ender_pearl")
+			for _, o := range b.of("item") {
+				b.Vanish(o)
+			}
+			return all
+		}
+		for block, want := range map[string]string{"grass_block": "minecraft:grass_block", "melon": "minecraft:melon", "infested_stone": "minecraft:stone"} {
+			got := kill(block)
+			if len(got) != 1 || got[want] != 1 {
+				t.Errorf("one with %s drops %v", block, got)
+			}
+		}
+		equal(t, "bedrock", len(kill("bedrock")), 0)
+		b.rules.off["minecraft:mob_drops"] = true
+		equal(t, "without drops", len(kill("grass_block")), 0)
+	}, "enderman")
+}
+
+func TestEndermenJumpAway(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 6.5)
+		start := geom.Vec3{X: 0.5, Y: 64, Z: 0.5}
+		jumped := func(hurt func(e *entity.Entity)) bool {
+			e, _ := b.put("enderman", 0.5, 64, 0.5)
+			b.audience.watchers = nil
+			hurt(e)
+			b.pass(1)
+			defer b.Vanish(e)
+			return b.shown("TELEPORT") == 1 && e.Body.Pos != start
+		}
+		for _, name := range []key.Key{onFire, cactus, hotFloor, Fall, drowning, magic} {
+			equal(t, string(name), jumped(func(e *entity.Entity) { b.Hurt(e, b.Damage(name), 1) }), true)
+		}
+		equal(t, "a hit", jumped(func(e *entity.Entity) { b.hits(p, e, 1) }), false)
+		equal(t, "death", jumped(func(e *entity.Entity) { b.Hurt(e, b.Damage(magic), 1000) }), false)
+
+		boat := b.Launch(b.level, b.Types.ID("minecraft:oak_boat"), start, 0)
+		e, m := b.put("enderman", 0.5, 64, 0.5)
+		equal(t, "sits", b.Seat(e, boat), true)
+		b.Hurt(e, b.Damage(magic), 1)
+		m.fluids.Water = 1
+		b.rooms[0].raining = true
+		b.env.Sky.(*testSky).raining = true
+		b.pass(100)
+		equal(t, "still sits", e.Vehicle, boat.ID)
+		if len(b.data.Tags[blocks][endermanShuns]) == 0 {
+			health := m.Health
+			at := e.Body.Pos
+			arrow := b.Shoot(b.level, Shot{Kind: b.known.arrow, By: p.Entity, At: geom.Vec3{X: at.X, Y: at.Y + 1.5, Z: at.Z + 4}, Way: geom.Vec3{Z: -1}, Force: 2})
+			b.pass(4)
+			equal(t, "in the boat after an arrow", [2]any{e.Vehicle, m.Health}, [2]any{boat.ID, health})
+			equal(t, "the arrow comes back", arrow.Body.Pos.Z > at.Z, true)
+			b.pass(20)
+			equal(t, "the arrow falls down", arrow.Logic.(*Projectile).stuck, true)
+			ball := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:snowball"), By: p.Entity, At: geom.Vec3{X: at.X, Y: at.Y + 1.5, Z: at.Z + 4}, Way: geom.Vec3{Z: -1}, Force: 2})
+			b.pass(4)
+			equal(t, "a snowball bounces", alive(ball), false)
+		}
+	}, "enderman")
+}
+
+func TestEndermenDieOnce(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		x := &pestMeddler{}
+		b.env.Listener = x
+		x.does = func(e *entity.Entity) bool {
+			b.Kill(e)
+			return false
+		}
+		e, m := b.put("enderman", 0.5, 64, 0.5)
+		m.Nature.(*Enderman).Carries = b.state("grass_block")
+		b.Hurt(e, b.Damage(magic), 1)
+		b.pass(3)
+		equal(t, "deaths", x.deaths, 1)
+		equal(t, "blocks", b.dropped()["minecraft:grass_block"], int32(1))
+	}, "enderman")
+}
+
+func TestEndermenAvoidSomeGround(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		b.blocks.Fill(-48, 63, -48, 48, 63, 48, "bedrock")
+		picky := len(b.data.Tags[blocks][endermanShuns]) > 0
+		equal(t, "tag", picky, b.has("minecraft:sulfur_cube") && b.data.ID(blocks, "minecraft:poplar_log") != registry.None)
+		e, m := b.put("enderman", 0.5, 64, 0.5)
+		b.Hurt(e, b.Damage(magic), 1)
+		b.pass(1)
+		equal(t, "stays off bedrock", b.shown("TELEPORT") == 0, picky)
+		e, m = b.put("enderman", 0.5, 64, 0.5)
+		b.env.Sky.(*testSky).raining = true
+		m.Invulnerable = true
+		b.pass(60)
+		equal(t, "stays in the rain", math.Hypot(e.Body.Pos.X, e.Body.Pos.Z) < 20, picky)
+		b.env.Sky.(*testSky).raining = false
+		b.blocks.Put(1, 64, 0, "grass_block")
+		b.until("it takes a block from that ground", 10000, func() bool {
+			b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
+			return m.Nature.(*Enderman).Carries != 0
+		})
+	}, "enderman")
+}
+
+func TestEndermenForgetByDay(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			name     string
+			darkness uint8
+			roof     bool
+			age      int32
+			forgets  bool
+		}{{"day", 0, false, 0, true}, {"night", night, false, 0, false}, {"under a roof", 0, true, 0, false}, {"at another time", 0, false, 1, false}} {
+			b.env.Sky.(*testSky).darkness = c.darkness
+			b.blocks.Column(geom.ChunkPos{}).LightValid = !c.roof
+			cow, x := b.put("cow", 30.5, 64, 0.5)
+			x.Still = true
+			const tries = 20
+			forgot := 0
+			b.audience.watchers = nil
+			for range tries {
+				e, m := b.put("enderman", 0.5, 64, 0.5)
+				e.Age = endermanTires - int32(e.ID)%endermanTires + c.age
+				b.aimAt(m, cow)
+				if b.pass(1); m.mind.target == 0 {
+					forgot++
+				}
+				b.Vanish(e)
+			}
+			equal(t, c.name, forgot, map[bool]int{false: 0, true: tries}[c.forgets])
+			equal(t, c.name+": jumps", b.shown("TELEPORT") > 0, c.forgets)
+			b.Vanish(cow)
+		}
+	}, "enderman")
+}
+
+// sulfur is a sulfur cube with a block in it, "" for none.
+func (b *lab) sulfur(block string, x, y, z float64) (*entity.Entity, *Mob, *SulfurCube) {
+	e, m := b.put("sulfur_cube", x, y, z)
+	if block != "" {
+		b.sulfurSwallows(e, m, b.stack(block, 1))
+	}
+	return e, m, m.Nature.(*SulfurCube)
+}
+
+func (b *lab) settles(e *entity.Entity, at geom.Vec3) {
+	b.setPlace(e, at, geom.Rot{})
+	b.SetVelocity(e, geom.Vec3{})
+}
+
+func TestSulfurTraits(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		all, err := b.readSulfurTraits()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cold := b.has("minecraft:frostbite")
+		files := b.data.Dir(sulfurFolder)
+		equal(t, "archetypes", len(all.list), len(files))
+		equal(t, "archetypes", len(files), map[bool]int{false: 12, true: 13}[cold])
+		type numbers struct {
+			steady, bounce, friction, drag float64
+			floats                         bool
+			ahead, up                      float64
+		}
+		sliding := numbers{.5, .1, .05, .01, false, .6625, .09}
+		for block, want := range map[string]numbers{
+			"dirt": {-1, .5, .3, .1, true, .4125, .09}, "oak_planks": {-2, .9, .3, .01, true, .4125, .105}, "white_wool": {-1, 1, .3, 1.8, true, .4125, .18},
+			"tnt": {-1, .5, .3, .3, true, .4125, .09}, "magma_block": {-1, .5, .3, .1, true, .4125, .09}, "melon": {-1, .5, .2, .01, false, .9125, .09},
+			"iron_block": {.5, .4, .4, .1, false, .4125, .105}, "stone": {.4, .6, .3, .05, false, .4125, .24}, "packed_ice": sliding, "blue_ice": sliding,
+			"mycelium": {.8, .1, .05, .01, false, .4125, .09}, "soul_sand": {.7, .2, 1, .01, false, .4125, .09}, "honeycomb_block": {-2, 0, 2, .01, false, .4125, .09},
+		} {
+			e, m, x := b.sulfur(block, 0.5, 64, 0.5)
+			near(t, block+" steadiness", m.Value(b.known.steadiness), want.steady)
+			near(t, block+" steadiness in blasts", m.Value(b.data.ID(attributes, "minecraft:explosion_knockback_resistance")), max(want.steady, 0))
+			near(t, block+" bounciness", m.Value(all.bounces), want.bounce)
+			near(t, block+" friction", m.Value(all.slides), want.friction)
+			near(t, block+" drag", m.Value(all.drags), want.drag)
+			near(t, block+" ahead", x.trait.ahead, want.ahead)
+			near(t, block+" up", x.trait.up, want.up)
+			equal(t, block+" floats", x.trait.floats, want.floats)
+			b.sulfurSpits(e, m)
+			b.pass(2)
+			near(t, "steadiness without "+block, m.Value(b.known.steadiness), 0)
+			near(t, "friction without "+block, m.Value(all.slides), 1)
+			b.Vanish(e)
+		}
+		equal(t, "blue ice freezes", all.of(b.data, b.stack("blue_ice", 1)).freezes, map[bool]float64{false: 0, true: 3}[cold])
+		equal(t, "packed ice freezes", all.of(b.data, b.stack("packed_ice", 1)).freezes, 0.0)
+		for _, id := range b.data.Tags[itemTypes][sulfurMeals] {
+			x := all.of(b.data, item.Stack{Item: id, Count: 1})
+			if x == sulfurPlain {
+				t.Errorf("%s has no archetype", b.data.Items[id].Key)
+			}
+			if b.data.ID(sounds, x.hit) == registry.None || b.data.ID(sounds, x.push) == registry.None || x.pause <= 0 || x.loud <= 0 {
+				t.Errorf("%s sounds like %+v", b.data.Items[id].Key, x)
+			}
+		}
+	}, "sulfur_cube")
+}
+
+func TestSulfurCubeGrows(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		look := func(name string, e *entity.Entity, m *Mob, health, speed, width float64) {
+			t.Helper()
+			near(t, name+" health", m.Value(b.known.maxHealth), health)
+			near(t, name+" speed", m.Value(b.known.speed), speed)
+			near(t, name+" width", float64(e.Body.Size.Width), width)
+			near(t, name+" height", float64(e.Body.Size.Height), width)
+			equal(t, name+" shows its size", e.Meta[b.known.size], any(int32(health/4)))
+		}
+		e, m, x := b.sulfur("", 0.5, 64, 0.5)
+		look("a large one", e, m, 8, 0.4, 0.98)
+		equal(t, "health", m.Health, float32(8))
+		equal(t, "size", m.Nature.(interface{ detail(kind, name string) any }).detail("cube", "size"), any(int32(2)))
+		b.SetGrowth(e, -childhood)
+		b.pass(1)
+		look("a small one", e, m, 4, 0.3, 0.49)
+		equal(t, "health", m.Health, float32(4))
+		saved := b.again(e)
+		equal(t, "saved size", number(saved, "Size", -1), int32(0))
+		b.pass(childhood - 100)
+		equal(t, "is small", m.Baby(), true)
+		b.pass(110)
+		look("a grown one", e, m, 8, 0.4, 0.98)
+		b.SetGrowth(e, -childhood)
+		b.pass(1)
+		b.SetGrowth(e, 0)
+		grown, err := b.Load(b.Save(e))
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "is small again after it was saved when it grew up", grown.Logic.(*Mob).Baby(), false)
+		b.pass(1)
+
+		x.Wait = 50
+		b.sulfurSwallows(e, m, b.stack("tnt", 1))
+		b.sulfurLights(e, x, 120)
+		saved = b.again(e)
+		equal(t, "saved numbers", [3]int32{number(saved, "Size", -1), number(saved, "pickup_timer", -1), number(saved, "fuse", -1)}, [3]int32{1, 50, 120})
+		fresh, err := b.Load(saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "loaded block", fresh.Logic.(*Mob).Gear[BodyArmor], b.stack("tnt", 1))
+		near(t, "loaded steadiness", fresh.Logic.(*Mob).Value(b.known.steadiness), -1)
+		fresh, err = b.Load(nbt.NewCompound().Put("id", "minecraft:sulfur_cube").Put("Size", int32(0)).Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5})))
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "a small one without an age", fresh.Logic.(*Mob).Baby(), true)
+
+		p, _ := b.join("Anna", 0.5, 64, 2.5)
+		small, own, _ := b.sulfur("", 0.5, 64, 0.5)
+		b.SetGrowth(small, -childhood)
+		b.pass(1)
+		b.hold(p, "slime_ball", 2)
+		b.audience.near = nil
+		equal(t, "eats", b.Interact(p, small, Touch{}), true)
+		equal(t, "sound", len(b.soundsOf("entity.small_sulfur_cube.eat")), 1)
+		equal(t, "is older by a tenth", -own.Growth < childhood*91/100, true)
+		b.Vanish(e)
+	}, "sulfur_cube")
+}
+
+func TestSulfurCubeSwallows(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 2.5)
+		e, m, x := b.sulfur("", 0.5, 64, 0.5)
+		b.hold(p, "dirt", 2)
+		b.audience.near = nil
+		equal(t, "takes dirt", b.Interact(p, e, Touch{}), true)
+		equal(t, "has", m.Gear[BodyArmor], b.stack("dirt", 1))
+		equal(t, "left", p.Inventory.Get(p.Held).Count, int32(1))
+		equal(t, "sound", len(b.soundsOf("entity.sulfur_cube.absorb")), 1)
+		at := e.Body.Pos
+		b.pass(100)
+		equal(t, "lies still", e.Body.Pos, at)
+		equal(t, "and is silent", len(b.soundsOf("entity.sulfur_cube.bounce")), 0)
+		b.hold(p, "stone", 1)
+		equal(t, "takes stone", b.Interact(p, e, Touch{}), true)
+		equal(t, "has", m.Gear[BodyArmor], b.stack("stone", 1))
+		equal(t, "drops the dirt", b.dropped()["minecraft:dirt"], int32(1))
+		b.hold(p, "stick", 1)
+		equal(t, "does not take a stick", b.Interact(p, e, Touch{}), false)
+
+		melon := b.DropItem(b.level, e.Body.Pos, geom.Vec3{}, b.stack("melon", 1), 0)
+		sulfurTakes(b.Entities, e, m, &deed{other: melon.ID})
+		equal(t, "takes nothing when it has a block", [2]any{m.Gear[BodyArmor], alive(melon)}, [2]any{b.stack("stone", 1), true})
+		b.Vanish(melon)
+
+		b.hold(p, "shears", 1)
+		b.env.Listener = &pestMeddler{does: func(e *entity.Entity) bool {
+			b.DropItem(b.level, e.Body.Pos, geom.Vec3{}, b.sulfurSpits(e, m), 0)
+			return true
+		}}
+		equal(t, "shears one whose block somebody takes", b.Interact(p, e, Touch{}), false)
+		equal(t, "drops the stone", b.dropped()["minecraft:stone"], int32(1))
+		b.env.Listener = Quiet{}
+		for _, o := range b.of("item") {
+			b.Vanish(o)
+		}
+		b.sulfurSwallows(e, m, b.stack("stone", 1))
+		equal(t, "sheared", b.Interact(p, e, Touch{}), true)
+		equal(t, "shears twice", b.Interact(p, e, Touch{}), false)
+		equal(t, "drops the stone", b.dropped()["minecraft:stone"], int32(1))
+		equal(t, "is empty", [2]any{m.Gear[BodyArmor].Count, x.trait == nil}, [2]any{int32(0), true})
+		equal(t, "pause", x.Wait, int32(100))
+		b.Vanish(p.Entity)
+		for _, o := range b.of("item") {
+			b.Vanish(o)
+		}
+		lies := func() {
+			b.settles(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+			if len(b.of("item")) == 0 {
+				b.DropItem(b.level, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Vec3{}, b.stack("melon", 3), 0)
+			}
+			b.pass(1)
+		}
+		for range 95 {
+			lies()
+		}
+		equal(t, "waits", m.Gear[BodyArmor].Count, int32(0))
+		b.rules.off["minecraft:mob_griefing"] = true
+		for range 60 {
+			lies()
+		}
+		equal(t, "may not", m.Gear[BodyArmor].Count, int32(0))
+		b.rules.off["minecraft:mob_griefing"] = false
+		for range 25 {
+			lies()
+		}
+		equal(t, "takes one off the ground", m.Gear[BodyArmor], b.stack("melon", 1))
+		equal(t, "leaves the others", b.dropped()["minecraft:melon"], int32(2))
+	}, "sulfur_cube")
+}
+
+func TestSulfurCubeFollows(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			name, holds, lies string
+			small, comes      bool
+			off               key.Key
+			mode              Mode
+		}{
+			{"block", "dirt", "", false, true, "", Survival}, {"block on the ground", "", "dirt", false, true, "", Spectator}, {"slime ball", "slime_ball", "", true, true, "", Survival},
+			{"slime ball for a large one", "slime_ball", "", false, false, "", Survival}, {"block for a small one", "dirt", "dirt", true, false, "", Survival},
+			{"block of a spectator", "dirt", "", false, false, "", Spectator}, {"block on the ground that it may not take", "", "dirt", false, false, "minecraft:mob_griefing", Spectator},
+		} {
+			comes := 0
+			b.rules.off[c.off] = true
+			for range 4 {
+				e, m, _ := b.sulfur("", 0.5, 64, 0.5)
+				if c.small {
+					b.SetGrowth(e, -childhood)
+				}
+				at := geom.Vec3{X: 0.5, Y: 64, Z: 5}
+				p, _ := b.join(c.name, at.X, at.Y, at.Z+1)
+				if c.holds != "" {
+					b.hold(p, c.holds, 1)
+				}
+				b.SetMode(p, c.mode)
+				var o *entity.Entity
+				if c.lies != "" {
+					o = b.DropItem(b.level, at, geom.Vec3{}, b.stack(c.lies, 1), 0)
+				}
+				for range 400 {
+					if b.pass(1); between(e.Body.Pos, at) < 4 || m.Gear[BodyArmor].Count > 0 {
+						comes++
+						break
+					}
+				}
+				if alive(o) {
+					b.Vanish(o)
+				}
+				b.Leave(p)
+				b.Vanish(e)
+			}
+			b.rules.off[c.off] = false
+			if c.comes && comes < 4 || !c.comes && comes == 4 {
+				t.Errorf("%s: %d of 4 came", c.name, comes)
+			}
+		}
+
+		e, _, x := b.sulfur("", 0.5, 64, 0.5)
+		drawn := func(want bool, z float64) {
+			t.Helper()
+			for range sulfurLooks {
+				b.settles(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+				b.pass(1)
+			}
+			if equal(t, "is drawn", x.tempted, want); want {
+				near(t, "the closest one", x.lure.Z, z)
+			}
+		}
+		for _, z := range []float64{6.5, 4.5, 7.5} {
+			b.DropItem(b.level, geom.Vec3{X: 0.5, Y: 64, Z: z}, geom.Vec3{}, b.stack("dirt", 1), 0)
+		}
+		drawn(true, 4.5)
+		x.Wait = sulfurSheds
+		drawn(false, 0)
+		x.Wait = 0
+		drawn(true, 4.5)
+		for _, o := range b.of("item") {
+			b.Vanish(o)
+		}
+		drawn(false, 0)
+		b.audience.near = nil
+		b.pass(200)
+		equal(t, "sounds when it hops", len(b.soundsOf("entity.sulfur_cube.jump")) > 0 && len(b.soundsOf("entity.sulfur_cube.squish")) > 0, true)
+		b.settles(e, geom.Vec3{X: 0.5, Y: 110, Z: 0.5})
+		b.pass(1)
+		b.audience.near = nil
+		b.pass(30)
+		equal(t, "jumps in the air", len(b.soundsOf("entity.sulfur_cube.jump")), 0)
+	}, "sulfur_cube")
+}
+
+func TestSulfurCubeDivides(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 20.5)
+		inherits := b.has("minecraft:frostbite")
+		for _, scooped := range []bool{false, true} {
+			e, m, x := b.sulfur("dirt", 0.5, 64, 0.5)
+			b.hold(p, "name_tag", 1)
+			x.Bucket = scooped
+			e.Replace(b.known.customName, &text.Text{Value: "Bob"})
+			points := m.kind.pays(b.Entities, m)
+			equal(t, "experience of a large one", points == 1 || points == 2, true)
+			b.Hurt(e, b.Damage(magic), 100)
+			equal(t, "drops its block", b.dropped()["minecraft:dirt"], int32(1))
+			for _, o := range b.of("sulfur_cube") {
+				if o != e {
+					equal(t, "health and size at once", [2]any{o.Logic.(*Mob).Value(b.known.maxHealth), o.Meta[b.known.size]}, [2]any{4.0, any(int32(1))})
+				}
+			}
+			b.pass(25)
+			small := b.of("sulfur_cube")
+			equal(t, "small ones", len(small), 2)
+			for _, o := range small {
+				own := o.Logic.(*Mob)
+				equal(t, "size, health and experience", [3]any{own.Baby(), own.Health, own.kind.pays(b.Entities, own)}, [3]any{true, float32(4), int32(0)})
+				equal(t, "name", o.Meta[b.known.customName].(*text.Text).Value, any("Bob"))
+				equal(t, "from a bucket", own.Nature.(*SulfurCube).Bucket, scooped && inherits)
+				equal(t, "remains", own.kind.stays(own), scooped && inherits)
+				b.Hurt(o, b.Damage(magic), 100)
+			}
+			b.pass(25)
+			equal(t, "small ones leave nothing", len(b.of("sulfur_cube")), 0)
+			for _, o := range b.of("item") {
+				b.Vanish(o)
+			}
+		}
+		for _, c := range []struct{ stays, scooped, named, want bool }{
+			{false, false, false, false}, {true, false, false, true}, {true, true, false, inherits}, {true, true, true, true},
+		} {
+			e, m, x := b.sulfur("", 0.5, 64, 0.5)
+			if m.Stays, x.Bucket = c.stays, c.scooped; c.named {
+				e.Replace(b.known.customName, &text.Text{Value: "Bob"})
+			}
+			b.Vanish(e)
+			x.divide(b.Entities, e)
+			for _, o := range b.of("sulfur_cube") {
+				equal(t, "stays", o.Logic.(*Mob).Stays, c.want)
+				b.Vanish(o)
+			}
+		}
+		for _, parts := range []int32{-1, 0, 3} {
+			l := &pestMeddler{parts: parts, does: func(first *entity.Entity) bool {
+				equal(t, "level of the first", b.Level(first), b.level)
+				b.enter(first, b.level)
+				b.Vanish(first)
+				return true
+			}}
+			b.env.Listener = l
+			e, _, x := b.sulfur("", 0.5, 64, 0.5)
+			b.Vanish(e)
+			x.divide(b.Entities, e)
+			equal(t, "parts without the first", len(b.of("sulfur_cube")), int(max(parts-1, 0)))
+			for _, o := range b.of("sulfur_cube") {
+				b.Vanish(o)
+			}
+		}
+	}, "sulfur_cube")
+}
+
+func TestSulfurCubeFlies(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, -44.5)
+		b.SetMode(p, Creative)
+		start := geom.Vec3{X: 0.5, Y: 64, Z: -42.5}
+		flight := func(block string, points float32) (far, high float64) {
+			e, m, _ := b.sulfur(block, start.X, start.Y, start.Z)
+			b.pass(3)
+			b.audience.near = nil
+			health := m.Health
+			equal(t, block+" is hurt", b.hits(p, e, points), false)
+			equal(t, block+" health", m.Health, health)
+			equal(t, block+" sound", len(b.soundsOf("entity.sulfur_cube."+map[string]string{"dirt": "regular", "oak_planks": "bouncy", "packed_ice": "fast_sliding", "honeycomb_block": "sticky", "iron_block": "slow_flat", "white_wool": "light"}[block]+".hit")), 1)
+			for range 500 {
+				b.pass(1)
+				high = max(high, e.Body.Pos.Y-64)
+			}
+			equal(t, block+" goes away from the player", e.Body.Pos.Z > start.Z, true)
+			near(t, block+" does not go aside", e.Body.Pos.X, start.X)
+			if rest := math.Hypot(e.Body.Vel.X, e.Body.Vel.Z); rest > 0.02 {
+				t.Errorf("%s still moves by %v", block, rest)
+			}
+			far = e.Body.Pos.Z - start.Z
+			b.Vanish(e)
+			return far, high
+		}
+		weak, low := flight("dirt", 1)
+		strong, high := flight("dirt", 8)
+		if strong < weak*1.3 || high < low*1.3 {
+			t.Errorf("a weak hit: %v ahead, %v up, a strong one: %v, %v", weak, low, strong, high)
+		}
+		bouncy, _ := flight("oak_planks", 1)
+		sticky, _ := flight("honeycomb_block", 1)
+		heavy, _ := flight("iron_block", 1)
+		light, _ := flight("white_wool", 1)
+		if bouncy < weak || sticky > weak || heavy > weak || light > weak {
+			t.Errorf("dirt flies %v, planks %v, honeycomb %v, iron %v, wool %v", weak, bouncy, sticky, heavy, light)
+		}
+
+		e, m, _ := b.sulfur("dirt", 0.5, 80, 0.5)
+		b.hits(p, e, 1)
+		up := e.Body.Vel.Y
+		b.hits(p, e, 1)
+		equal(t, "goes higher with a hit in the air", e.Body.Vel.Y > up*1.5, true)
+		b.settles(e, e.Body.Pos)
+		b.hits(p, e, 7)
+		usual := e.Body.Vel.Y
+		b.env.Spells = testSpells{}
+		p.Inventory.Set(p.Held, b.enchanted("diamond_sword"))
+		b.settles(e, e.Body.Pos)
+		b.hits(p, e, 7)
+		m.Fire = 0
+		equal(t, "goes higher with an enchantment", e.Body.Vel.Y > usual*1.3, true)
+		b.env.Spells = nil
+		p.Inventory.Set(p.Held, item.Stack{})
+
+		x := &pestMeddler{}
+		b.env.Listener = x
+		at := e.Body.Pos
+		away := plus(at, geom.Vec3{Z: -2})
+		pushed := func(before geom.Vec3, src Source) geom.Vec3 {
+			b.settles(e, at)
+			b.SetVelocity(e, before)
+			b.Hurt(e, src, 1)
+			return e.Body.Vel
+		}
+		hit := func(name key.Key) Source { return Source{Type: b.data.ID(damageTypes, name), By: p.Entity, At: &away} }
+		still := pushed(geom.Vec3{}, hit(playerAttack))
+		equal(t, "why", x.why, ShovedByHit)
+		near(t, "straight away", still.X, 0)
+		b.audience.near = nil
+		b.pass(3)
+		equal(t, "bounces on its way up", len(b.soundsOf("entity.sulfur_cube.bounce")), 0)
+		falling := pushed(geom.Vec3{X: 1, Y: -1}, hit(playerAttack))
+		near(t, "half of its speed is left", falling.X, 0.5)
+		near(t, "and nothing of its fall", falling.Y, still.Y)
+		equal(t, "a spear", pushed(geom.Vec3{}, hit("minecraft:spear")), still)
+		equal(t, "an explosion", pushed(geom.Vec3{}, hit("minecraft:player_explosion")), geom.Vec3{})
+		equal(t, "ground that is hot", pushed(geom.Vec3{}, Source{Type: b.data.ID(damageTypes, hotFloor), At: &away}), geom.Vec3{})
+		equal(t, "somebody inside", pushed(geom.Vec3{}, Source{Type: b.Damage(playerAttack).Type, At: &at}).Y, still.Y)
+		equal(t, "why", x.why, ShovedByDamage)
+		m.SetBase(b.known.steadiness, 3)
+		equal(t, "one that stands firm", pushed(geom.Vec3{X: 1}, hit(playerAttack)), geom.Vec3{X: 1})
+		m.SetBase(b.known.steadiness, 0)
+		b.env.Listener = Quiet{}
+		for _, name := range b.data.Tags[damageTypes][sulfurImmune] {
+			b.Hurt(e, Source{Type: name}, 5)
+		}
+		equal(t, "health", m.Health, float32(8))
+		b.Hurt(e, b.Damage(inFire), 3)
+		equal(t, "health after fire", m.Health, float32(5))
+		b.settles(e, geom.Vec3{X: 0.5, Y: 66, Z: 0.5})
+		b.audience.near = nil
+		b.until("it bounces", 100, func() bool { return len(b.soundsOf("entity.sulfur_cube.bounce")) > 0 })
+		b.pass(100)
+		b.audience.near = nil
+		b.pass(50)
+		equal(t, "sounds when it has come to rest", len(b.soundsOf("entity.sulfur_cube.bounce")), 0)
+		b.settles(e, geom.Vec3{X: 0.5, Y: 80, Z: 0.5})
+		b.AddEffect(e, Effect{ID: b.effect("slow_falling"), Ticks: 20}, ByUnknown, nil)
+		b.pass(19)
+		equal(t, "falls slowly", e.Body.Vel.Y > -0.2, true)
+		b.AddEffect(e, Effect{ID: b.effect("levitation"), Ticks: 40}, ByUnknown, nil)
+		b.pass(30)
+		equal(t, "rises", e.Body.Vel.Y > 0, true)
+		b.Vanish(e)
+		e, _, _ = b.sulfur("honeycomb_block", 0.5, 66, 0.5)
+		b.audience.near = nil
+		b.pass(40)
+		equal(t, "a sticky one bounces", len(b.soundsOf("entity.sulfur_cube.bounce")), 0)
+		b.Vanish(e)
+		e, _, _ = b.sulfur("dirt", 0.5, 70, 0.5)
+		e.Set(b.known.noGravity, true)
+		b.pass(20)
+		near(t, "height without gravity", e.Body.Pos.Y, 70)
+		b.Vanish(e)
+		b.blocks.Fill(8, 64, 8, 8, 80, 8, "vine[south=true]")
+		e, _, _ = b.sulfur("dirt", 8.5, 78, 8.5)
+		b.pass(20)
+		equal(t, "is slow on vines", e.Body.Pos.Y > 74, true)
+		b.Vanish(e)
+
+		b.blocks.Fill(-3, 60, -3, 3, 63, 3, "water[level=0]")
+		for block, floats := range map[string]bool{"dirt": true, "iron_block": false} {
+			e, _, _ := b.sulfur(block, 0.5, 62, 0.5)
+			b.pass(200)
+			equal(t, block+" floats", e.Body.Pos.Y > 62, floats)
+			b.Vanish(e)
+		}
+	}, "sulfur_cube")
+}
+
+func TestSulfurCubePushed(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0)
+		e, _, x := b.sulfur("packed_ice", 0.5, 64, 0.5)
+		b.audience.near = nil
+		times := 0
+		for range 60 {
+			b.setPlace(p.Entity, geom.Vec3{X: 0.5, Y: 64, Z: e.Body.Pos.Z - 0.6}, geom.Rot{})
+			b.pass(1)
+		}
+		times = len(b.soundsOf("entity.sulfur_cube.fast_sliding.push"))
+		equal(t, "pause", x.trait.pause, int32(20))
+		if e.Body.Pos.Z < 2 || times < 2 || times > 3 {
+			t.Errorf("got to %v and sounded %d times in 60 ticks", e.Body.Pos.Z, times)
+		}
+		b.SetMode(p, Spectator)
+		b.audience.near = nil
+		for range 30 {
+			b.SetVelocity(e, geom.Vec3{X: 0.3})
+			b.setPlace(p.Entity, e.Body.Pos, geom.Rot{})
+			b.pass(1)
+		}
+		equal(t, "sounds of a spectator", len(b.soundsOf("entity.sulfur_cube.fast_sliding.push")), 0)
+	}, "sulfur_cube")
+}
+
+// griefs notes whether the last explosion has kept the blocks.
+type griefs struct {
+	testBlasts
+	keeps bool
+}
+
+func (g *griefs) Explode(_ *tick.Level, x Blast) { g.keeps = x.Spares }
+
+func TestSulfurCubeExplodes(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		blasts := &testBlasts{}
+		b.env.Blasts = blasts
+		p, _ := b.join("Anna", 0.5, 64, 2.5)
+		for _, name := range []string{"flint_and_steel", "fire_charge"} {
+			e, m, x := b.sulfur("tnt", 0.5, 64, 0.5)
+			equal(t, "shows no fuse", e.Meta[b.Types.Of(e.Type, "SulfurCube", "MAX_FUSE")], any(int32(-1)))
+			b.hold(p, name, 1)
+			b.audience.near, b.audience.watchers = nil, nil
+			equal(t, "lights it with "+name, b.Interact(p, e, Touch{}), true)
+			equal(t, "fuse", x.Fuse, int32(120))
+			equal(t, "shows its fuse", e.Meta[b.Types.Of(e.Type, "SulfurCube", "MAX_FUSE")], any(int32(120)))
+			equal(t, "event and sound", [2]int{b.shown("TNT_PRIME"), len(b.soundsOf("entity.tnt.primed"))}, [2]int{1, 1})
+			shorn := &pestMeddler{}
+			b.env.Listener = shorn
+			for _, tool := range []string{"shears", "bucket", "dirt", "flint_and_steel"} {
+				b.hold(p, tool, 1)
+				equal(t, tool+" on a lit one", b.Interact(p, e, Touch{}), false)
+			}
+			equal(t, "questions about shears", shorn.asked, 0)
+			b.env.Listener = Quiet{}
+			b.Hurt(e, b.Damage(magic), 5)
+			equal(t, "health of a lit one", m.Health, float32(8))
+			b.pass(119)
+			equal(t, "explosions too early", len(blasts.list), 0)
+			b.pass(1)
+			equal(t, "explosions", len(blasts.list) == 1 && blasts.list[0] == 3, true)
+			equal(t, "is gone, also in parts", len(b.of("sulfur_cube")), 0)
+			blasts.list = nil
+		}
+		least, most := int32(1000), int32(0)
+		for range 1000 {
+			e, _, x := b.sulfur("tnt", 0.5, 64, 0.5)
+			b.Hurt(e, Source{Type: b.data.ID(damageTypes, "minecraft:explosion")}, 1)
+			least, most = min(least, x.Fuse), max(most, x.Fuse)
+			b.Vanish(e)
+		}
+		equal(t, "fuse from an explosion", [2]int32{least, most}, [2]int32{15, 44})
+		e, m, x := b.sulfur("tnt", 0.5, 64, 0.5)
+		m.Fire = 100
+		b.until("fire lights it", 40, func() bool { return x.Fuse > 0 })
+		b.Vanish(e)
+		b.env.Spells = testSpells{}
+		p.Inventory.Set(p.Held, b.enchanted("diamond_sword"))
+		e, _, x = b.sulfur("tnt", 0.5, 64, 0.5)
+		b.hits(p, e, 7)
+		b.until("a burning weapon lights it", 40, func() bool { return x.Fuse > 0 })
+		b.Vanish(e)
+		e, m, x = b.sulfur("tnt", 0.5, 64, 0.5)
+		b.sulfurLights(e, x, 5)
+		b.sulfurSwallows(e, m, b.stack("dirt", 1))
+		b.pass(10)
+		equal(t, "one that lost its TNT", [2]any{alive(e), x.Fuse}, [2]any{true, int32(-1)})
+		b.Vanish(e)
+		e, _, x = b.sulfur("tnt", 0.5, 64, 0.5)
+		x.Fuse = 0
+		saved := b.Save(e)
+		b.Vanish(e)
+		e, err := b.Load(saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.Enter(e, b.level); err != nil {
+			t.Fatal(err)
+		}
+		b.pass(1)
+		equal(t, "one that was saved at the last moment", alive(e), false)
+
+		e, m, x = b.sulfur("tnt", 0.5, 64, 0.5)
+		b.sulfurLights(e, x, 90)
+		fresh, err := b.Load(b.Save(e))
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "a loaded one shows its fuse", fresh.Meta[b.Types.Of(e.Type, "SulfurCube", "MAX_FUSE")], any(int32(90)))
+		b.pass(10)
+		b.Hurt(e, b.Damage(inFire), 1)
+		equal(t, "fire does not light it again", x.Fuse, int32(80))
+		b.Kill(e)
+		equal(t, "one that is killed", m.Dead(), true)
+		b.Vanish(e)
+
+		blasts.list = nil
+		b.env.Listener = &pestMeddler{does: func(*entity.Entity) bool { return false }}
+		e, _, x = b.sulfur("tnt", 0.5, 64, 0.5)
+		b.sulfurLights(e, x, 2)
+		b.pass(5)
+		equal(t, "one that may not explode", [3]any{alive(e), x.Fuse, e.Meta[b.Types.Of(e.Type, "SulfurCube", "MAX_FUSE")]}, [3]any{true, int32(-1), any(int32(-1))})
+		b.Vanish(e)
+		b.env.Listener = &pestMeddler{does: func(e *entity.Entity) bool {
+			b.Vanish(e)
+			return true
+		}}
+		e, _, x = b.sulfur("tnt", 0.5, 64, 0.5)
+		b.sulfurLights(e, x, 2)
+		b.pass(5)
+		b.env.Listener = Quiet{}
+		e, m, _ = b.sulfur("", 0.5, 64, 0.5)
+		sulfurExplodes(b.Entities, e, m, nil)
+		equal(t, "explosions of others", len(blasts.list), 0)
+		b.Vanish(e)
+		grief := &griefs{}
+		b.env.Blasts = grief
+		for _, off := range []bool{false, true} {
+			b.rules.off["minecraft:mob_griefing"] = off
+			e, _, x = b.sulfur("tnt", 0.5, 64, 0.5)
+			b.sulfurLights(e, x, 1)
+			b.pass(1)
+			equal(t, "keeps the blocks", grief.keeps, off)
+		}
+		b.env.Blasts = blasts
+		e, m, x = b.sulfur("tnt", 0.5, 64, 0.5)
+		b.hold(p, "flint_and_steel", 1)
+		b.env.Listener = &pestMeddler{does: func(*entity.Entity) bool {
+			b.sulfurSpits(e, m)
+			x.show(b.Entities, e)
+			return true
+		}}
+		equal(t, "lights one that loses its TNT then", b.Interact(p, e, Touch{}), true)
+		equal(t, "fuse without TNT", x.Fuse, int32(-1))
+		b.env.Listener = Quiet{}
+		b.Vanish(e)
+		e, _, x = b.sulfur("dirt", 0.5, 64, 0.5)
+		b.hold(p, "flint_and_steel", 1)
+		equal(t, "lights dirt", b.Interact(p, e, Touch{}), false)
+		b.Hurt(e, b.Damage(inFire), 1)
+		equal(t, "fuse of dirt", x.Fuse, int32(-1))
+	}, "sulfur_cube")
+}
+
+func TestSulfurCubeBurnsOthers(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.sulfur("magma_block", 0.5, 64, 0.5)
+		p, _ := b.join("Anna", 0.9, 64, 0.5)
+		cow, m := b.put("cow", 0.1, 64, 0.5)
+		other, own, _ := b.sulfur("dirt", 0.5, 64, 0.9)
+		_, stand := b.stand(t, geom.Vec3{X: 0.5, Y: 64, Z: 0.1})
+		q, _ := b.join("Bela", 0.5, 64, 0.5)
+		b.SetMode(q, Spectator)
+		b.pass(3)
+		equal(t, "the player", p.Health, float32(19))
+		equal(t, "a cow", m.Health, float32(9))
+		equal(t, "a spectator", q.Health, float32(20))
+		equal(t, "a stand", stand.Health, float32(20))
+		equal(t, "a cube with a block", [2]any{alive(other), own.Health}, [2]any{true, float32(8)})
+		b.Vanish(cow)
+		b.pass(8)
+		b.AddEffect(p.Entity, Effect{ID: b.effect("fire_resistance"), Ticks: 1000}, ByUnknown, nil)
+		health := p.Health
+		b.pass(30)
+		equal(t, "with fire resistance", p.Health >= health, true)
+	}, "sulfur_cube")
+}
+
+func TestSulfurCubeFreezes(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		cold := b.has("minecraft:frostbite")
+		for _, c := range []struct {
+			name, block, water string
+			griefs, freezes    bool
+		}{{"blue ice", "blue_ice", "water[level=0]", true, cold}, {"no griefing", "blue_ice", "water[level=0]", false, false}, {"flowing", "blue_ice", "water[level=1]", true, false}, {"packed ice", "packed_ice", "water[level=0]", true, false}, {"lava", "blue_ice", "lava[level=0]", true, false}} {
+			b.blocks.Fill(-6, 63, -6, 6, 63, 6, c.water)
+			b.blocks.Put(0, 63, 0, "stone")
+			b.blocks.Put(1, 64, 0, "torch")
+			b.rules.off["minecraft:mob_griefing"] = !c.griefs
+			cow, x := b.put("cow", -1.5, 63, 0.5)
+			x.Still = true
+			e, _, _ := b.sulfur(c.block, 0.5, 64, 0.5)
+			b.pass(3)
+			n := 0
+			for x := int32(-6); x <= 6; x++ {
+				for z := int32(-6); z <= 6; z++ {
+					if b.blockIn(x, 63, z) == "frosted_ice[age=0]" {
+						n++
+						if x*x+z*z >= 9 {
+							t.Errorf("%s: ice at %d %d", c.name, x, z)
+						}
+					}
+				}
+			}
+			want := 0
+			if c.freezes {
+				want = 25 - 3 // the stone, the water below the torch and the one with the cow stay
+			}
+			equal(t, c.name, n, want)
+			b.Vanish(e)
+			b.Vanish(cow)
+			b.blocks.Put(1, 64, 0, "air")
+		}
+		if !cold {
+			return
+		}
+
+		b.rules.off["minecraft:mob_griefing"] = false
+		frozen := func(e *entity.Entity) bool {
+			b.blocks.Fill(-6, 63, -6, 6, 63, 6, "water[level=0]")
+			b.blocks.Put(0, 63, 0, "stone")
+			b.pass(3)
+			defer b.Vanish(e)
+			return b.blockIn(1, 63, 0) != "water[level=0]"
+		}
+		e, _, _ := b.sulfur("blue_ice", 0.5, 64, 0.5)
+		equal(t, "where it gets to", frozen(e), true)
+		e, _, _ = b.sulfur("blue_ice", 0.5, 64, 0.5)
+		b.pass(3)
+		equal(t, "again below one that lies there", frozen(e), false)
+		e, _, _ = b.sulfur("blue_ice", 0.5, 64.8, 0.5)
+		e.Set(b.known.noGravity, true)
+		equal(t, "below one in the air", frozen(e), false)
+		e, _, _ = b.sulfur("blue_ice", 0.5, 64, 0.5)
+		boat := b.Launch(b.level, b.Types.ID("minecraft:oak_boat"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, 0)
+		equal(t, "sits", b.Seat(e, boat), true)
+		equal(t, "below one in a boat", frozen(e), false)
+		x := &pestMeddler{does: func(e *entity.Entity) bool {
+			b.Vanish(e)
+			return true
+		}}
+		b.env.Listener = x
+		e, _, _ = b.sulfur("blue_ice", 0.5, 64, 0.5)
+		frozen(e)
+		equal(t, "questions about one that goes with the first", x.asked, 1)
+	}, "sulfur_cube")
+}
+
+func TestSulfurCubeInBucket(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 2.5)
+		small, _, _ := b.sulfur("", 0.5, 64, 0.5)
+		b.SetGrowth(small, -childhood)
+		b.hold(p, "bucket", 1)
+		equal(t, "scoops a small one", b.Interact(p, small, Touch{}), false)
+		b.Vanish(small)
+		for _, block := range []string{"", "tnt"} {
+			e, _, _ := b.sulfur(block, 0.5, 64, 0.5)
+			b.SetHealth(e, 5)
+			e.Replace(b.known.customName, &text.Text{Value: "Bob"})
+			b.hold(p, "bucket", 1)
+			b.audience.near = nil
+			equal(t, "scoops", b.Interact(p, e, Touch{}), true)
+			equal(t, "is gone", len(b.of("sulfur_cube")), 0)
+			equal(t, "sound", len(b.soundsOf("item.bucket.fill_sulfur_cube")), 1)
+			full := p.Inventory.Get(p.Held)
+			equal(t, "bucket", b.isItem(full, "minecraft:sulfur_cube_bucket"), true)
+			out := b.Hatch(b.level, nil, full, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, FromBucket)
+			m, x := out.Logic.(*Mob), out.Logic.(*Mob).Nature.(*SulfurCube)
+			want := item.Stack{}
+			if block != "" {
+				want = b.stack(block, 1)
+			}
+			equal(t, "block", m.Gear[BodyArmor], want)
+			equal(t, "health, bucket and fuse", [3]any{m.Health, x.Bucket, x.Fuse}, [3]any{float32(5), true, int32(-1)})
+			equal(t, "shows the bucket", out.Meta[b.Types.Of(e.Type, "SulfurCube", "FROM_BUCKET")], any(true))
+			equal(t, "name", out.Meta[b.known.customName].(*text.Text).Value, any("Bob"))
+			on, _ := b.again(out).Bool("from_bucket")
+			equal(t, "saved bucket", on, true)
+			b.Vanish(out)
+		}
+
+		b.SetMode(p, Creative)
+		b.hold(p, "bucket", 1)
+		e, m, _ := b.sulfur("dirt", 0.5, 64, 0.5)
+		m.Still, m.Invulnerable = true, true
+		e.Set(b.known.silent, true)
+		var filled item.Stack
+		b.env.Feats = func(by *entity.Entity, f feat.Feat) {
+			if by == p.Entity && f.Kind == "minecraft:filled_bucket" {
+				filled = f.Item
+			}
+		}
+		equal(t, "scoops in creative mode", b.Interact(p, e, Touch{}), true)
+		equal(t, "keeps its bucket", p.Inventory.Get(p.Held), b.stack("bucket", 1))
+		full := 0
+		for i := range allSlots {
+			if b.isItem(p.Inventory.Get(i), "minecraft:sulfur_cube_bucket") {
+				full++
+			}
+		}
+		equal(t, "gets another one", full, 1)
+		equal(t, "counts", b.isItem(filled, "minecraft:sulfur_cube_bucket"), true)
+		out := b.Hatch(b.level, nil, filled, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, FromBucket)
+		m = out.Logic.(*Mob)
+		equal(t, "still, invulnerable and silent", [3]any{m.Still, m.Invulnerable, out.Meta[b.known.silent]}, [3]any{true, true, any(true)})
+	}, "sulfur_cube")
+}
+
+func TestSulfurCubeAppears(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.rules.difficulty = peaceful
+		w := &worker{s: b.Entities, room: b.rooms[0], space: b.rooms[0].space}
+		k := b.kinds[b.Types.ID("minecraft:sulfur_cube")]
+		equal(t, "in peaceful worlds and the light", k.gentle && k.spawns(w, 1, geom.BlockPos{X: 8, Y: 64, Z: 8}), true)
+		b.blocks.Put(8, 64, 8, "water[level=0]")
+		equal(t, "in water", k.spawns(w, 1, geom.BlockPos{X: 8, Y: 64, Z: 8}), false)
+		e, m, _ := b.sulfur("", 0.5, 64, 0.5)
+		p, _ := b.join("Anna", 0.5, 64, 2.5)
+		b.hold(p, "sulfur_cube_spawn_egg", 1)
+		equal(t, "egg on a cube", b.Interact(p, e, Touch{}), false)
+		equal(t, "how many", len(b.of("sulfur_cube")), 1)
+		for _, sound := range []string{"hurt", "death", "jump", "squish"} {
+			for _, age := range []int32{0, -childhood} {
+				b.SetGrowth(e, age)
+				if name, _, _ := m.kind.sound(m, sound); b.data.ID(sounds, name) == registry.None {
+					t.Errorf("there is no sound %s", name)
+				}
+			}
+		}
+		equal(t, "dispensers put something on it", m.kind.wears(m, BodyArmor), false)
+		b.SetGrowth(e, 0)
+		boat := b.Launch(b.level, b.Types.ID("minecraft:oak_boat"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, 0)
+		b.pass(20)
+		equal(t, "takes no seat", [2]any{e.Vehicle, len(boat.Riders)}, [2]any{entity.ID(0), 0})
+	}, "sulfur_cube")
+}
+
+// thinkers runs a tick in which several workers think at once.
+func (b *lab) thinkers() {
+	m, tk := motion{b.Entities}, &tick.Tick{}
+	regions := m.Regions(tk, nil)
+	slices.SortFunc(regions, func(a, b tick.RegionKey) int { return cmp.Or(cmp.Compare(a.Z, b.Z), cmp.Compare(a.X, b.X)) })
+	regions = slices.Compact(regions)
+	intents := make([][]tick.Intent, len(regions))
+	var all sync.WaitGroup
+	for n := range b.workers {
+		all.Go(func() {
+			for i := n; i < len(regions); i += len(b.workers) {
+				var chunks []geom.ChunkPos
+				for j := range int32(16) {
+					chunks = append(chunks, geom.ChunkPos{X: regions[i].X<<2 + j&3, Z: regions[i].Z<<2 + j>>2})
+				}
+				intents[i] = m.Compute(tk, n, regions[i], chunks, nil)
+			}
+		})
+	}
+	all.Wait()
+	list := slices.Concat(intents...)
+	for i := range list {
+		if in := &list[i]; in.Kind == tick.MoveEntity && b.applyMove(tk, b.level, in) {
+			in.Entity = 0
+		}
+	}
+	for i := range list {
+		b.commit(tk, b.level, &list[i])
+	}
+	b.sweep(tk)
+}
+
+func TestPestsOnAnyNumberOfWorkers(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			got := map[int]string{}
+			for _, workers := range []int{1, 4} {
+				b := newPackLab(t, version, &testSky{darkness: night})
+				b.workers = make([]worker, workers)
+				p, _ := b.join("Anna", 0.5, 64, 0.5)
+				b.hold(p, "dirt", 1)
+				b.blocks.Fill(-40, 63, -40, 40, 63, -20, "stone")
+				b.blocks.Fill(-40, 60, 20, 40, 63, 40, "water[level=0]")
+				r := rand.New(rand.NewPCG(1, 1))
+				for i := range 120 {
+					x, z := r.Float64()*80-40, r.Float64()*80-40
+					b.DropItem(b.level, geom.Vec3{X: z, Y: 64, Z: x}, geom.Vec3{}, b.stack("dirt", 1), 0)
+					if kind := i % 6; kind < 5 {
+						e, m := b.put([]string{"silverfish", "endermite", "enderman", "slime", "magma_cube"}[kind], x, 64, z)
+						if x, ok := m.Nature.(*Slime); ok {
+							x.become(b.Entities, e, 2)
+						}
+					} else if b.has("minecraft:sulfur_cube") {
+						e, _, _ := b.sulfur([]string{"", "dirt", "magma_block", "blue_ice"}[i/6%4], x, 64, z)
+						b.SetVelocity(e, geom.Vec3{X: r.Float64() - 0.5, Y: 0.3, Z: r.Float64() - 0.5})
+					}
+				}
+				for range 100 {
+					b.thinkers()
+				}
+				got[workers] = b.hash()
+			}
+			equal(t, "with four workers", got[4], got[1])
+		})
+	}
+}

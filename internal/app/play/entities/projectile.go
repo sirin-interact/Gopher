@@ -38,6 +38,7 @@ type Projectile struct {
 	Kindle bool       // that explosion leaves fire
 	Push   float64    // speed that a fireball gains in every tick
 
+	guided
 	rocket    *rocket // nil for everything but fireworks
 	carried   bool    // the file of the player who threw it has it, not that of its chunk
 	flight    *flight
@@ -94,6 +95,8 @@ type flight struct {
 	fallback               key.Key                                                     // item when the saved form names none
 	taints                 func(s *Entities, x *Projectile, victim, by *entity.Entity) // what an arrow does besides its damage; may be nil
 	lands                  func(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity)
+
+	course
 }
 
 const (
@@ -173,6 +176,9 @@ func (w *worker) gateAhead(from, speed geom.Vec3) (at geom.Vec3, ok bool) {
 
 func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
 	b, r := &e.Next, w.room
+	if x.flight.warlike && r.difficulty == peaceful {
+		return append(dst, removeLater(e.ID, Despawned))
+	}
 	e.Next, x.start = e.Body, e.Body.Pos
 	dst = append(dst, moved(e))
 	if r.void(b.Pos.Y) {
@@ -185,7 +191,7 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 		return x.soar(w, e, dst)
 	}
 	if x.loyalty > 0 && (x.dealt || x.stuck && x.life > returnAfter) {
-		if by := x.shooterIn(r); by != nil && hittable(by) {
+		if by := x.shooterIn(r); by != nil && isPlayer(by) && hittable(by) { // nobody else would catch it
 			x.comeBack(b, by, float64(w.s.eye(by)))
 			return dst
 		}
@@ -219,6 +225,9 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	}
 	if x.Fire > 0 {
 		x.Fire--
+	}
+	if x.flight.steers != nil {
+		x.flight.steers(w, e, x)
 	}
 	speed := b.Vel
 	if !x.flight.arrow {
@@ -404,7 +413,7 @@ func hittable(e *entity.Entity) bool {
 	case *Cart, *Boat, *Hanging, *Knot, *Crystal, *Cushion:
 		return true
 	case *Projectile:
-		return l.flight.large
+		return l.flight.large || l.flight.struck != nil
 	}
 	return false
 }
@@ -447,7 +456,7 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 			return
 		}
 	}
-	if !s.env.Listener.Striking(e, &h) || !s.in(r, e) || h.Entity != nil && !s.in(r, h.Entity) {
+	if !s.env.Listener.Striking(e, &h) || !s.in(r, e) || h.Entity != nil && (!s.in(r, h.Entity) || s.dodges(h.Entity, e, x)) {
 		return
 	}
 	x.landing = h

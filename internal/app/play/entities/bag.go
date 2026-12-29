@@ -123,22 +123,21 @@ func (m *Mob) keepBag(s *Entities, e *entity.Entity, was *Mob) {
 // emptied are the beings that leave what they carry when they die.
 var emptied = []string{"Allay", "Piglin", "AbstractChestedHorse"}
 
-func (s *Entities) emptyBag(e *entity.Entity) (left []item.Stack) {
+// emptyBag calls f for every slot with something in it, or does nothing for a being that keeps what it has.
+func (s *Entities) emptyBag(e *entity.Entity, f func(v Hold, slot int)) {
 	info := s.Types.Info(e.Type)
 	if !slices.ContainsFunc(emptied, info.Is) {
-		return nil
+		return
 	}
 	v := s.Bag(e)
 	if v == nil {
-		return nil
+		return
 	}
 	for i := range v.Len() {
-		if st := v.Get(i); st.Count > 0 {
-			left = append(left, st)
-			v.Set(i, item.Stack{})
+		if v.Get(i).Count > 0 {
+			f(v, i)
 		}
 	}
-	return left
 }
 
 // Harness puts a saddle or armor on an animal. It leaves both when it dies.

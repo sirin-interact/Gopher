@@ -166,6 +166,7 @@ type Heal string
 const (
 	Satiated  Heal = "SATIATED"
 	Peaceful  Heal = "REGEN"
+	Eating    Heal = "EATING"
 	ByCommand Heal = "CUSTOM"
 
 	ByMagic         Heal = "MAGIC"

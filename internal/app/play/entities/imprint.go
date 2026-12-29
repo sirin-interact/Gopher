@@ -241,16 +241,26 @@ func merged(old, now any) any {
 	return a
 }
 
-// Hatch is Spawn for the being in an egg or a bucket, with everything the item says about it. costs is nil when no player pays for it.
-func (s *Entities) Hatch(l *tick.Level, costs *price, st item.Stack, at geom.Vec3, why Reason) *entity.Entity {
-	kind := s.data.Items[st.Item].Entity
+// inside returns the type of the being in an egg or a bucket.
+func (s *Entities) inside(st item.Stack) registry.ID {
 	if data, ok := s.own(st, "minecraft:entity_data").(*nbt.Compound); ok {
 		name, _ := data.String("id")
 		if other := s.Types.ID(canonical(name)); other != registry.None {
-			kind = other
+			return other
 		}
 	}
-	if kind == registry.None || !s.isMob(kind) {
+	return s.data.Items[st.Item].Entity
+}
+
+// banned reports whether a type cannot be in a level because that is peaceful.
+func (s *Entities) banned(l *tick.Level, kind registry.ID) bool {
+	return kind != registry.None && s.env.Rules.Difficulty(l) == peaceful && !s.Types.Info(kind).Peaceful
+}
+
+// Hatch is Spawn for the being in an egg or a bucket, with everything the item says about it. costs is nil when no player pays for it.
+func (s *Entities) Hatch(l *tick.Level, costs *price, st item.Stack, at geom.Vec3, why Reason) *entity.Entity {
+	kind := s.inside(st)
+	if kind == registry.None || !s.isMob(kind) || s.banned(l, kind) {
 		return nil
 	}
 	e := s.newMob(kind, at)

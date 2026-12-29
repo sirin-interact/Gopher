@@ -121,10 +121,12 @@ type thought struct {
 	near  *Player // the closest one, nil for nobody
 	far   float64 // squared distance to near
 	asked bool    // whether near is known
+	drift drift   // of a move that is not the usual one
 
-	sleeps bool // no player is near, so it only looks after its body
-	looked bool // for a way, in the goal that begins
-	aimed  bool // at somebody, in the same way
+	sleeps bool      // no player is near, so it only looks after its body
+	looked bool      // for a way, in the goal that begins
+	aimed  bool      // at somebody, in the same way
+	found  entity.ID // whom it has aimed at in this tick
 }
 
 func (t *thought) plan(d deed) { t.m.deeds = append(t.m.deeds, d) }
@@ -134,6 +136,7 @@ func (t *thought) hurt(name key.Key, amount float32) {
 }
 
 func (m *Mob) bind(s *Entities, l *tick.Level, id entity.ID) {
+	s.hurries(m, s.rooms[l.Index])
 	m.work = func(*tick.Tick) { s.carryOut(l, id) }
 }
 
@@ -146,25 +149,21 @@ func (s *Entities) carryOut(l *tick.Level, id entity.ID) {
 	if !ok {
 		return
 	}
-	// Who was killed since it planned them does nothing any more.
-	for i := 0; i < len(m.deeds) && alive(e) && (!m.Dead() || m.DeadFor > 0); i++ {
-		d := m.deeds[i]
-		d.do(s, e, m, &d)
+	// Who was killed or rewritten since it planned them does nothing any more.
+	for i := 0; i < len(m.deeds) && alive(e) && e.Logic == m && (!m.Dead() || m.DeadFor > 0); i++ {
+		if d := m.deeds[i]; d.do != nil {
+			d.do(s, e, m, &d)
+		}
 	}
 	m.deeds = m.deeds[:0]
 }
 
 func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
+	if w.room.difficulty == peaceful && !w.s.Types.Info(e.Type).Peaceful {
+		return append(dst, removeLater(e.ID, Despawned)) // whatever its state is
+	}
 	if m.kind == nil && m.pause == 0 && !m.Dead() && len(e.Riders) == 0 {
 		return dst
-	}
-	if m.ridden(w, e) {
-		e.Next = e.Body
-		e.Next.Vel = geom.Vec3{}
-		if m.dash.left > 0 {
-			m.dash.left--
-		}
-		return append(dst, moved(e))
 	}
 	t := &w.now
 	*t = thought{w: w, e: e, m: m, b: &e.Next, dst: dst}
@@ -208,20 +207,29 @@ func (t *thought) live() {
 	rests := t.rests()
 	if !rests {
 		m.fluids = w.space.Immerse(b, m.eyes)
-		m.fluids.Push(&b.Vel, w.room.fastLava, false)
+		if !t.free() {
+			m.fluids.Push(&b.Vel, w.room.fastLava, false)
+		}
 	}
 	if m.fluids.Water > 0 {
 		m.Fallen = 0
 	}
 	if !m.Dead() {
 		t.suffer(rests)
+		t.sheds()
 	}
 	b.Vel = halted(b.Vel)
+	led := t.led()
+	if m.stale() {
+		t.plan(deed{do: tellsTraits})
+	}
 	switch {
 	case t.sleeps:
 		t.labors()
 		t.startles()
 	case m.Dead(), m.Still:
+	case led:
+		t.obeys()
 	case m.Dull:
 		t.gait.jump = w.room.set.DullSwim && swimming(t) && m.mind.dice.share() < 0.8
 	default:
@@ -234,6 +242,10 @@ func (t *thought) live() {
 		t.hold()
 		return
 	}
+	if led && t.driven() {
+		t.touches()
+		return
+	}
 	if g := &t.gait; rests && g.ahead == 0 && g.side == 0 && !g.jump && b.Vel == m.rest.speed {
 		t.crowd()
 		return
@@ -241,7 +253,7 @@ func (t *thought) live() {
 	t.gait.jump = t.leap(t.gait.jump)
 	d := drift{grip: m.grip, fallen: m.Fallen}
 	speed := b.Vel
-	if !t.stride(t.gait, &d) {
+	if !t.moves(t.gait, &d) {
 		e.Next = e.Body
 		return
 	}
@@ -319,13 +331,14 @@ func (t *thought) suffer(rests bool) {
 		}
 		t.plan(d)
 	}
-	if !rests && w.s.stifled(w.space, b, m.eyes) {
+	if !rests && m.kind.roams != passes && w.s.stifled(w.space, b, m.eyes) {
 		t.hurt(inWall, 1)
 	}
 	m.inhaled = m.Air
 	switch {
+	case m.kind.airs != nil && m.kind.airs(t):
 	case m.kind.gills || !m.fluids.EyesWet || m.breathesWater(&w.s.known):
-		m.Air = min(m.Air+breath, fullAir)
+		m.Air = min(m.Air+breath, m.MostAir())
 	default:
 		if m.Air--; m.Air <= drownsAt {
 			m.Air = 0
@@ -348,6 +361,7 @@ func (t *thought) suffer(rests bool) {
 			m.Fire--
 		}
 	}
+	t.turns()
 }
 
 // bear is what the blocks do that a being got into.
@@ -399,7 +413,11 @@ const (
 
 // feelsTheSun burns those who cannot stand it. A helmet protects them until it breaks.
 func feelsTheSun(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	helmet := m.Gear[Head]
+	place := Head
+	if m.kind != nil && m.kind.shade != 0 {
+		place = m.kind.shade
+	}
+	helmet := m.Gear[place]
 	if helmet.Count <= 0 {
 		s.Ignite(e, sunFire)
 		return
@@ -409,13 +427,13 @@ func feelsTheSun(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		return
 	}
 	s.dress(e, &m.Living, func(slot uint8) item.Stack {
-		if slot == Head {
+		if slot == place {
 			return left
 		}
 		return m.Gear[slot]
 	})
 	if broke {
-		s.shatter(e, Head)
+		s.shatter(e, place)
 	}
 }
 
@@ -433,7 +451,7 @@ func (t *thought) speak() {
 	}
 	if m.quiet++; m.quiet > 0 && m.dice.below(1000) < m.quiet {
 		m.quiet = -t.m.kind.calls
-		if _, far := t.nearest(); far < soundReach*soundReach {
+		if _, far := t.nearest(); far < sq(int32(soundReach*max(t.m.kind.loud, 1))) {
 			t.plan(deed{do: speaks})
 		}
 	}
@@ -442,6 +460,13 @@ func (t *thought) speak() {
 func enchants(s *Entities, e *entity.Entity, m *Mob, _ *deed) { s.enchant(s.roomOf(e), e, &m.Living) }
 
 func speaks(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.call(e, "ambient") }
+
+// tellsTraits shows changed attributes to clients, which move what their players ride by them.
+func tellsTraits(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	if list := m.news(false); list != nil {
+		s.show(e, &out.Attributes{ID: int32(e.ID), Values: list})
+	}
+}
 
 func rots(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	if s.farewell(e, &m.Living); !alive(e) {
@@ -468,12 +493,10 @@ func (t *thought) vanishes() bool {
 	if (t.e.Age+int32(t.e.ID))%watchEvery != 0 {
 		return false
 	}
-	m, info := t.m, t.w.s.Types.Info(t.e.Type)
-	if t.w.room.difficulty == peaceful && !info.Peaceful {
-		return true
-	}
+	m := t.m
 	p, far := t.nearest()
-	about, up := &t.w.room.groups[info.Category], t.w.room.heights[info.Category]
+	group := t.w.s.Types.Info(t.e.Type).Category
+	about, up := &t.w.room.groups[group], t.w.room.heights[group]
 	near := p != nil && far < sq(about.Stay)
 	if p != nil && !t.w.room.round {
 		near = !t.w.room.beyond(p, t.e.Body.Pos, about.Stay, up[0])
@@ -483,22 +506,25 @@ func (t *thought) vanishes() bool {
 		return false
 	}
 	m.mind.idle += watchEvery
-	if p == nil || about.Persistent || m.remains(t.e) {
+	if p == nil || about.Persistent || m.remains(t.e) || t.tied() {
 		return false
 	}
 	gone := far > sq(about.Vanish)
 	if !t.w.room.round {
 		gone = t.w.room.beyond(p, t.e.Body.Pos, about.Vanish, up[1])
 	}
-	return gone || m.mind.idle > boredAfter && m.mind.dice.below(vanishOdds) == 0
+	return gone || m.mind.idle > boredAfter && m.mind.dice.below(vanishOdds) == 0 && !patrolling(t.e)
 }
 
 // remains reports whether a being never vanishes, whatever its species does.
 func (m *Mob) remains(e *entity.Entity) bool {
 	x, ok := m.Nature.(*Enderman)
 	poured, _ := e.Extra.Bool(savedBucket)
-	return m.Stays || poured || e.Vehicle != 0 || ok && x.Carries != 0
+	return m.Stays || poured || e.Vehicle != 0 || ok && x.Carries != 0 || m.kind.stays != nil && m.kind.stays(m)
 }
+
+// tied reports whether a being is on a lead. Nobody vanishes from one.
+func (t *thought) tied() bool { return t.w.room.leadOf(t.e) != nil }
 
 func sq(v int32) float64 { return float64(v) * float64(v) }
 
@@ -524,7 +550,7 @@ const (
 
 // crowd pushes a being away from those it overlaps, and hurts it where too many are in one place.
 func (t *thought) crowd() {
-	if t.sleeps || t.m.Dead() {
+	if t.sleeps || t.m.Dead() || t.m.apart() {
 		return
 	}
 	climbs := t.climbs(t.b)
@@ -593,7 +619,7 @@ func pushes(e *entity.Entity) bool {
 	case *Player:
 		return l.Mode != Spectator && !l.Dead()
 	case *Mob:
-		return !l.Dead()
+		return !l.Dead() && !l.apart()
 	}
 	return false
 }

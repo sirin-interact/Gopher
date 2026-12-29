@@ -72,7 +72,7 @@ func (s *Entities) newMob(kind registry.ID, at geom.Vec3) *entity.Entity {
 func (s *Entities) welcome(e *entity.Entity, l *tick.Level, why Reason) bool {
 	e.Dim = l.Dim.Key
 	Arrived(e, why)
-	return s.env.Listener.Spawning(e, l, why)
+	return s.env.Listener.Spawning(e, l, why) && alive(e)
 }
 
 // Arrived takes down how something came into the world, and where.
@@ -199,6 +199,7 @@ func (s *Entities) finish(e *entity.Entity, l *tick.Level, why Reason) {
 		x.settleIn(s, biome)
 	}
 	s.vary(e, m, l, biome, hard)
+	s.born(e, m, &birth{l, biome, hard, why})
 	s.SetHealth(e, float32(m.Value(s.known.maxHealth)))
 	s.present(e, m)
 }
@@ -211,8 +212,6 @@ func (s *Entities) present(e *entity.Entity, m *Mob) {
 	s.dressUp(e)
 	if m.Nature != nil {
 		m.Nature.show(s, e)
-	} else if s.isCube(e.Type) {
-		s.resize(e, m)
 	}
 	gear := m.Gear
 	m.Gear = [gearSlots]item.Stack{}
@@ -370,10 +369,13 @@ func (s *Entities) battered(st item.Stack) item.Stack {
 func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 	l, info := s.Level(e), s.Types.Info(e.Type)
 	byPlayer := m.byPlayer && e.Age-m.blamedAt <= blameTicks
-	d.Drops = s.emptyBag(e)
-	young := m.Baby() && !info.Is("Monster")
-	if young || !s.rule(l, "minecraft:mob_drops") {
+	d.Drops = s.holdings(e, m)
+	if !s.rule(l, "minecraft:mob_drops") {
 		return
+	}
+	young, own := m.Baby() && !info.Is("Monster"), int32(usually)
+	if m.kind != nil && m.kind.pays != nil {
+		own = m.kind.pays(s, m)
 	}
 	table := info.Loot
 	if own, ok := e.Extra.String("DeathLootTable"); ok {
@@ -383,7 +385,9 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 	if src.By != nil {
 		tool = held(src.By)
 	}
-	d.Drops = append(d.Drops, s.roll(e, table, Occasion{Source: src, Damage: true, ByPlayer: byPlayer, Tool: tool})...)
+	if !young {
+		d.Drops = append(d.Drops, s.roll(e, table, Occasion{Source: src, Damage: true, ByPlayer: byPlayer, Tool: tool})...)
+	}
 	s.skulls(e, src, d)
 	chances, _ := e.Extra.Compound(savedChances)
 	worn := int32(0)
@@ -397,17 +401,19 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 		}
 		if chance > 1 {
 			d.Drops = append(d.Drops, st)
-		} else if byPlayer && s.rand.Float64() < chance {
+		} else if byPlayer && !young && s.rand.Float64() < chance {
 			d.Drops = append(d.Drops, s.battered(st))
 		}
 		if chance <= 1 {
 			worn += 1 + s.rand.Int32N(gearPoints)
 		}
 	}
-	if x, ok := m.Nature.(*Slime); ok {
+	if x, ok := m.Nature.(*Slime); own != usually {
+		d.worth = own
+	} else if ok {
 		d.worth = x.Size
-	} else if m.kind != nil {
-		if d.worth = m.kind.worth; m.kind.breeds {
+	} else if m.kind != nil && !young {
+		if d.worth = m.kind.worth; m.kind.worth == 1 {
 			d.worth += s.rand.Int32N(3)
 		} else if m.Baby() {
 			d.worth = d.worth * 5 / 2

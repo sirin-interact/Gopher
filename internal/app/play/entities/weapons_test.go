@@ -57,6 +57,7 @@ func (b *lab) used() (n int32) {
 
 func TestEnchantedWeapons(t *testing.T) {
 	b := newMeadow(t, func(e *Env) { e.Spells = testSpells{} })
+	b.mindless("horse")
 	p, _ := b.join("Anna", 0.5, 64, 2.5)
 	b.Look(p.Entity, geom.Rot{Yaw: 180})
 	e, m := b.put("horse", 0.5, 64, 0.5)

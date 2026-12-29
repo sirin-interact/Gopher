@@ -1,0 +1,134 @@
+package entities
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+// hives lets bees go home. While the blocks do not know it, bees stay outside.
+type hives interface {
+	EnterHive(l *tick.Level, at geom.BlockPos, bee *nbt.Compound, stays int32) bool // false: full, burnt or gone
+}
+
+// FromHive is the reason of a bee that leaves a hive.
+const FromHive Reason = "BEEHIVE"
+
+const (
+	beeRange  = 22.0 // blocks around its hive in which it stays
+	beeWorks  = 2400 // ticks that it is in a hive with its nectar
+	beeSearch = 10   // blocks
+
+	beeSleeps  = 600  // ticks in a hive without nectar
+	beeTired   = 3600 // ticks without nectar after which it goes home
+	beeDoor    = 2.0  // blocks from which it gets into a hive
+	beeResting = 200  // ticks between two searches for a hive
+	beeLost    = 2400 // ticks on its way home before it looks for another one
+	beeShuns   = 3    // hives without room or a way that it remembers
+)
+
+// beeHomesick reports whether a bee wants to be in a hive.
+func (t *thought) beeHomesick(x *Bee, lore *beeLore) bool {
+	if x.Barred > 0 || x.gathers || x.Stung || t.m.mind.target != 0 || !x.Nectar && x.Fed <= beeTired && !t.beeRests(lore) {
+		return false
+	}
+	_, ok := t.w.s.feeling.(hives)
+	return ok
+}
+
+// shun makes a bee look for another hive than its own.
+func (x *Bee) shun() {
+	if len(x.shuns) == beeShuns {
+		x.shuns = x.shuns[:0]
+	}
+	x.shuns, x.Lives = append(x.shuns, x.Hive), false
+}
+
+func beeEnters(rank int8, lore *beeLore) goal {
+	return goal{rank: rank, begin: func(t *thought) bool {
+		x := t.m.Nature.(*Bee)
+		if x.Lives && between(middle(x.Hive), t.b.Pos) < beeDoor*beeDoor && t.beeHomesick(x, lore) {
+			t.plan(deed{do: beeGoesIn})
+		}
+		return false
+	}}
+}
+
+// beeGoesIn hands a bee over to its hive.
+func beeGoesIn(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	x, l := m.Nature.(*Bee), s.Level(e)
+	home, ok := s.feeling.(hives)
+	if !ok || e.Vehicle != 0 || len(e.Riders) > 0 || s.roomOf(e).leadOf(e) != nil {
+		return
+	}
+	stays := int32(beeSleeps)
+	if x.Nectar {
+		stays = beeWorks
+	}
+	if !home.EnterHive(l, x.Hive, s.Save(e), stays) {
+		x.shun()
+		return
+	}
+	s.sound(l, middle(x.Hive), "minecraft:block.beehive.enter", sourceBlocks, 1, 1)
+	if alive(e) {
+		s.exitAs(e, entity.Discarded, GoneInside)
+	}
+}
+
+// beeSettles looks for a hive.
+func beeSettles(rank int8, lore *beeLore) goal {
+	return goal{rank: rank, begin: func(t *thought) bool {
+		x := t.m.Nature.(*Bee)
+		if x.Lives || x.search > 0 || !t.beeHomesick(x, lore) {
+			return false
+		}
+		if x.Hive, x.Lives = t.seekBut(beeSearch, beeSearch, lore.hives, x.shuns); !x.Lives {
+			x.search, x.shuns = beeResting, x.shuns[:0]
+		}
+		return false
+	}}
+}
+
+func beeReturns(rank int8, pace float64, lore *beeLore) goal {
+	wants := func(t *thought) bool {
+		x := t.m.Nature.(*Bee)
+		return x.Lives && between(middle(x.Hive), t.b.Pos) >= beeDoor*beeDoor && t.beeHomesick(x, lore)
+	}
+	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+		t.m.Nature.(*Bee).travels, t.m.mind.retry = 0, 0
+		return wants(t)
+	}, stay: wants, run: func(t *thought) {
+		x := t.m.Nature.(*Bee)
+		if x.travels += 2; x.travels > beeLost {
+			x.shun()
+			return
+		}
+		if t.m.mind.retry--; !t.walking() && t.m.mind.retry <= 0 && t.mayLook() {
+			t.m.mind.retry = beeChecks / 2
+			t.walk(middle(x.Hive), pace, 1)
+		}
+	}, end: halts}
+}
+
+// LeaveHive lets a bee out in front of a hive. It is false while it has no room there.
+func (s *Entities) LeaveHive(l *tick.Level, front geom.BlockPos, bee *nbt.Compound, angryAt *entity.Entity) bool {
+	at, space := middle(front), s.rooms[l.Index].space
+	e := s.skyReturns(l, at, bee)
+	if e == nil || !space.Free(e.Body.Size.At(at), entity.Stance{}) {
+		return false
+	}
+	x := beeOf(e)
+	if x != nil {
+		x.Nectar, x.Fed, x.Grown = false, 0, 0
+		x.show(s, e)
+	}
+	if !s.appear(e, l, FromHive) {
+		return false
+	}
+	s.sound(l, at, "minecraft:block.beehive.exit", sourceBlocks, 1, 1)
+	if x != nil && angryAt != nil {
+		s.beeProvoked(e, angryAt)
+	}
+	return true
+}

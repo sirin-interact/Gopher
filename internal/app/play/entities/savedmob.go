@@ -14,7 +14,6 @@ import (
 // loadMob gives a loaded being its logic and look.
 func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
 	m := s.newLogic(e)
-	m.Attributes.load(first(c.List("attributes")))
 	s.loadEffects(e, &m.Living, c)
 	m.Gear = s.savedGear(c)
 	m.Growth, m.Love = number(c, "Age", 0), number(c, "InLove", 0)
@@ -38,7 +37,8 @@ func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
 	if m.Nature != nil {
 		m.Nature.load(s, e, c)
 	}
-	if m.Baby() {
+	m.Attributes.load(first(c.List("attributes"))) // after what the nature sets by itself
+	if m.Baby() || m.kind != nil && m.kind.scale != nil {
 		s.resize(e, m)
 	}
 	s.SetHealth(e, float32(decimal(c, "Health", m.Value(s.known.maxHealth))))

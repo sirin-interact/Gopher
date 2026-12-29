@@ -1,0 +1,49 @@
+package entities
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+)
+
+const (
+	phantomsEvery = 1200  // ticks between two tries at least, and at most twice as many
+	phantomsAwake = 72000 // ticks without sleep before they come
+	usualSea      = 63    // height of the sea, below which nobody is looked for
+	phantomsHard  = 3     // difficulty of a place that is enough in any case
+	phantomsLow   = 20    // blocks above the player
+	phantomsHigh  = 34
+	phantomsSide  = 10
+)
+
+func (s *Entities) phantomsPause() int32 { return phantomsEvery + s.rand.Int32N(phantomsEvery+1) }
+
+// phantomsCome looks for players under the open sky who have not slept for long.
+func (s *Entities) phantomsCome(r *room) {
+	kind, ok := s.visitorKind("minecraft:phantom")
+	// A thunderstorm is darker than sunset, too.
+	if !ok || s.env.Rested == nil || r.darkness < sunset || !s.visitorFoes(r, "minecraft:spawn_phantoms") {
+		return
+	}
+	sea := int32(usualSea)
+	if s.env.Sea != nil {
+		sea = s.env.Sea(r.Level)
+	}
+	for _, p := range slices.Clone(r.players) {
+		at := blockAt(p.Body.Pos)
+		if !s.in(r, p.Entity) || p.Mode == Spectator || p.Unnoticed || p.Dead() || at.Y < sea || !r.Open(at) ||
+			float64(s.adversity(r.Level, at)) <= s.rand.Float64()*phantomsHard || s.rand.Int64N(max(s.env.Rested(p), 1)) < phantomsAwake {
+			continue
+		}
+		at.X += s.rand.Int32N(2*phantomsSide+1) - phantomsSide
+		at.Y += phantomsLow + s.rand.Int32N(phantomsHigh-phantomsLow+1)
+		at.Z += s.rand.Int32N(2*phantomsSide+1) - phantomsSide
+		spot := middle(at)
+		if !s.active(r, at.Chunk()) || s.wetAt(r.Blocks, spot) || !r.space.Free(s.sizeOf(kind).At(spot), entity.Stance{}) {
+			continue
+		}
+		for range 1 + s.rand.Int32N(int32(r.difficulty)+1) {
+			s.Spawn(r.Level, kind, spot, Naturally)
+		}
+	}
+}

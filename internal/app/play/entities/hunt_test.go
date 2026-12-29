@@ -214,7 +214,7 @@ func TestEndermen(t *testing.T) {
 		t.Errorf("speed while it hunts %v", v)
 	}
 	from := e.Body.Pos
-	arrow := b.Shoot(b.level, Shot{Kind: b.known.arrow, At: geom.Vec3{X: from.X, Y: from.Y + 1, Z: from.Z - 3}, Way: geom.Vec3{Z: 1}, Force: 2})
+	arrow := b.Shoot(b.level, Shot{Kind: b.known.arrow, At: geom.Vec3{X: from.X - 1, Y: from.Y + 1, Z: from.Z}, Way: geom.Vec3{X: 1}, Force: 2})
 	health := m.Health
 	b.pass(5)
 	if m.Health != health || math.Hypot(e.Body.Pos.X-from.X, e.Body.Pos.Z-from.Z) < 1 || arrow == nil {
@@ -252,6 +252,7 @@ func TestVillagersFlee(t *testing.T) {
 
 func TestAttack(t *testing.T) {
 	b := newMeadow(t, nil)
+	b.mindless("horse")
 	p, _ := b.join("Anna", 0.5, 64, 1.5)
 	hitting := func(prepare func()) (float32, *entity.Entity, bool) {
 		e, m := b.put("horse", 0.5, 64, 0.5)

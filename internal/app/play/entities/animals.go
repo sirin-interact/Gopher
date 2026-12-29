@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -41,14 +42,12 @@ func (s *Entities) resize(e *entity.Entity, m *Mob) {
 	size, eyes := s.Types.Size(e.Type, e.Body.Pose, m.Baby())
 	if x, ok := m.Nature.(*Slime); ok {
 		size, eyes = entity.Size{Width: size.Width * float32(x.Size), Height: size.Height * float32(x.Size)}, eyes*float32(x.Size)
-	} else if s.isCube(e.Type) {
-		if n, ok := e.Meta[s.known.size].(int32); ok {
-			size, eyes = entity.Size{Width: size.Width * float32(n), Height: size.Height * float32(n)}, eyes*float32(n)
-		}
 	}
+	size, eyes = m.scaled(size, eyes)
 	m.eyes = eyes
 	edit(e, func(b *entity.Body) { b.Size = size })
 	e.Set(s.babies[e.Type], m.Baby())
+	s.hurries(m, s.roomOf(e))
 	if r := s.roomOf(e); r != nil && r.ents.ByID(e.ID) == e {
 		r.ents.Moved(e)
 	}
@@ -113,22 +112,24 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !ok || x.Dead() || !m.ready() || !x.ready() {
 		return
 	}
-	child := s.newMob(e.Type, e.Body.Pos)
-	s.SetGrowth(child, -childhood)
-	s.inherit(child, e, o)
-	s.present(child, child.Logic.(*Mob))
-	child.Dim = e.Dim
-	feeder, points := s.roomOf(e).ents.ByID(m.fed), 1+s.rand.Int32N(birthWorth)
+	child, points := s.child(e, o), 1+s.rand.Int32N(birthWorth)
+	feeder := s.roomOf(e).ents.ByID(m.fed)
 	if feeder == nil {
 		feeder = s.roomOf(e).ents.ByID(x.fed)
 	}
-	if !s.env.Listener.Breeding(child, e, o, feeder, m.meal, &points) || !alive(e) || !alive(o) {
-		m.Love, x.Love = 0, 0
-		return
+	if child != nil {
+		child.Dim = e.Dim
+		if !s.env.Listener.Breeding(child, e, o, feeder, m.meal, &points) || !alive(e) || !alive(o) {
+			m.Love, x.Love = 0, 0
+			return
+		}
 	}
 	m.Growth, x.Growth, m.Love, x.Love = recovery, recovery, 0, 0
-	if !alive(child) || !s.appear(child, s.Level(e), Bred) || !alive(e) {
+	if child != nil && (!alive(child) || !s.appear(child, s.Level(e), Bred)) || !alive(e) {
 		return
+	}
+	if child == nil { // otherwise Breeding has told it
+		s.env.Feats.Tell(feeder, feat.Feat{Kind: "minecraft:bred_animals", Entity: e, Partner: o})
 	}
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.hearts})
 	if level := s.Level(e); level != nil && s.rule(level, "minecraft:mob_drops") {
@@ -212,6 +213,7 @@ func bites(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	if !ok {
 		return
 	}
+	s.noise(e, noise.Eat)
 	if s.rule(r.Level, "minecraft:mob_griefing") {
 		if !s.change(e, at, left) || !s.in(r, e) {
 			return
@@ -248,6 +250,9 @@ func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 	m, ok := e.Logic.(*Mob)
 	if !ok || !alive(e) {
 		return false
+	}
+	if m.kind != nil && m.kind.shears != nil {
+		return !m.Dead() && m.kind.shears(s, e, m, by)
 	}
 	x, ok := m.Nature.(*Sheep)
 	if !ok || x.Sheared || m.Baby() || m.Dead() {
@@ -382,6 +387,11 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 	}
 	slot := p.slot(t.Off)
 	st := p.Inventory.Get(slot)
+	if !s.isItem(st, "minecraft:name_tag") {
+		if done, swings := s.useOn(&click{p, e, m, slot, st, t}); done {
+			return swings
+		}
+	}
 	costs := &price{p, slot, st}
 	switch {
 	case st.Count <= 0:
@@ -437,7 +447,7 @@ func (s *Entities) feed(e *entity.Entity, m *Mob, costs *price) bool {
 	default:
 		return false
 	}
-	s.play(e, "minecraft:entity.generic.eat", 1, s.voice(), true)
+	s.munches(e, m)
 	return true
 }
 
@@ -485,7 +495,7 @@ func (s *Entities) swap(p *Player, slot int, made item.Stack) bool {
 
 // interactWith is what a click on a being does when the item in the hand does nothing.
 func (s *Entities) interactWith(p *Player, e *entity.Entity, m *Mob, t Touch) bool {
-	if x, ok := m.Nature.(*Villager); ok && !t.Off {
+	if x := shopOf(m); x != nil && !t.Off {
 		return s.trade(p, e, m, x)
 	}
 	if m.Gear[Saddle].Count > 0 && s.rodFor(e) != "" && len(e.Riders) == 0 && !t.Sneaks {
@@ -522,6 +532,7 @@ func (s *Entities) hatchBeside(e *entity.Entity, costs *price) bool {
 		}
 	}
 	s.SetGrowth(child, -childhood)
+	s.bears(child, e, e)
 	s.present(child, child.Logic.(*Mob))
 	return s.bring(costs, child, l, Hatched)
 }

@@ -395,7 +395,7 @@ func (s *Entities) useLead(p *Player, e *entity.Entity, t Touch) (done bool) {
 		}
 		return true
 	case s.isItem(st, "minecraft:lead"):
-		if tied != nil && (tied.holder == nil || isPlayer(tied.holder)) {
+		if m, ok := e.Logic.(*Mob); ok && m.kind != nil && m.kind.balks != nil && m.kind.balks(s, e, m) || tied != nil && (tied.holder == nil || isPlayer(tied.holder)) {
 			return false
 		}
 		if !s.env.Listener.Tying(e, p.Entity, p, t.Off) {
@@ -406,7 +406,9 @@ func (s *Entities) useLead(p *Player, e *entity.Entity, t Touch) (done bool) {
 			return true
 		}
 		if tied != nil {
-			s.untie(r, e, true)
+			if s.untie(r, e, true); p.Inventory.Get(slot) != st || r.leadOf(e) != nil {
+				return true
+			}
 		}
 		if s.in(r, e) && s.in(r, p.Entity) && (&price{p, slot, st}).paid() && s.Lead(e, p.Entity) {
 			s.play(e, "minecraft:item.lead.tied", 1, 1, true)
@@ -421,6 +423,15 @@ func holderID(t *lead) int32 {
 		return 0
 	}
 	return int32(t.holder.ID)
+}
+
+// monsterRides is a balks hook.
+func monsterRides(s *Entities, e *entity.Entity, _ *Mob) bool {
+	if len(e.Riders) == 0 {
+		return false
+	}
+	by := s.roomOf(e).ents.ByID(e.Riders[0])
+	return by != nil && s.Types.Info(by.Type).Is("Monster")
 }
 
 // tieAll ties everything that a player leads to another holder.

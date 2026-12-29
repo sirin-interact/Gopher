@@ -9,6 +9,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/codec"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -41,6 +42,7 @@ func newPackLab(t *testing.T, version string, sky *testSky) *lab {
 		t.Fatal(err)
 	}
 	b := newLabWith(t, d, func(e *Env) {
+		e.Stores = packStores{&testStores{}, items}
 		e.Component = c.Component
 		e.Items, e.Loot, e.Sky, e.Shops = items, loot.New(book), sky, &testShop{}
 		e.Warn = func(err error) { t.Error(err) }
@@ -48,6 +50,39 @@ func newPackLab(t *testing.T, version string, sky *testSky) *lab {
 	b.blocks.Fill(-48, 63, -48, 48, 63, 48, "grass_block")
 	b.sunlight()
 	return b
+}
+
+// quiet forgets what others have heard and seen so far.
+func (b *lab) quiet() { b.audience.near, b.audience.watchers = nil, nil }
+
+// heard counts the sounds with a name since quiet, and checks that the version knows all of them.
+func (b *lab) heard(name key.Key) (n int) {
+	b.t.Helper()
+	for _, m := range b.audience.near {
+		if x, ok := m.(*out.Sound); ok {
+			if x.ID == registry.None {
+				b.t.Errorf("no sound %s", x.Name)
+			}
+			if x.Name == name {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// shown counts the events of a name that others have seen since quiet.
+func (b *lab) shown(name string) (n int) {
+	code, ok := b.data.EntityEvents[name]
+	if !ok {
+		b.t.Fatalf("no event %s", name)
+	}
+	for _, m := range b.audience.watchers {
+		if x, ok := m.(*out.EntityStatus); ok && x.Code == code {
+			n++
+		}
+	}
+	return n
 }
 
 var versions = []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"}
@@ -316,6 +351,7 @@ func TestPaintedLooksAreSaved(t *testing.T) {
 	for _, version := range []string{versions[0], versions[len(versions)-1]} {
 		t.Run(version, func(t *testing.T) {
 			b := newPackLab(t, version, &testSky{})
+			b.env.Clock = func(*tick.Level) int64 { return 0 }
 			stone := item.Stack{Item: b.data.ID(itemTypes, "minecraft:stone"), Count: 1}
 			dirt := b.data.Blocks[b.data.ID(blocks, "minecraft:dirt")].Default
 			// The values of a field, of which one is not the default.
@@ -325,7 +361,7 @@ func TestPaintedLooksAreSaved(t *testing.T) {
 				"DATA_OWNERUUID_ID": {&entity.UUID{1, 2}}, "DATA_ID_CUSTOM_DISPLAY_BLOCK": {dirt}, "DATA_ID_COMMAND_NAME": {"say"}, "DATA_ID_LAST_OUTPUT": {text.Text{Value: "done"}},
 				"DATA_ANGER_END_TIME": {int64(77)}, "DATA_ATTACH_FACE_ID": {geom.North}, "DATA_DIRECTION": {geom.North},
 				"DATA_COLOR": {uint8(3)}, "DATA_PROFILE": {nbt.NewCompound().Put("name", "Alice")}, "DATA_DESCRIPTION": {&text.Text{Value: "sells hay"}}, "DATA_PARTICLE": {nbt.NewCompound().Put("type", "minecraft:flame")},
-				"DATA_TYPE": {int32(0), int32(1)}, "DATA_TYPE_ID": {int32(1)}, "FROM_BUCKET": {true},
+				"DATA_TYPE": {int32(0), int32(1)}, "DATA_TYPE_ID": {int32(1)}, "FROM_BUCKET": {true}, "PUFF_STATE": {int32(2), int32(1)},
 			}
 			seen := map[string]bool{}
 			for i := range b.data.Entities {
@@ -335,6 +371,9 @@ func TestPaintedLooksAreSaved(t *testing.T) {
 				}
 				for _, l := range b.looks[i] {
 					list, ok := values[l.field]
+					if info.Class == "SulfurCube" && l.slot == b.known.size {
+						list, ok = []any{int32(sulfurLarge), int32(sulfurSmall)}, true
+					}
 					if !ok {
 						switch was := b.defaultOf(registry.ID(i), l.slot).(type) {
 						case bool:
@@ -431,9 +470,9 @@ func TestVariety(t *testing.T) {
 				return e, e.Logic.(*Mob)
 			}
 			for name, held := range map[string]string{"skeleton": "bow", "stray": "bow", "wither_skeleton": "stone_sword", "pillager": "crossbow", "vindicator": "iron_axe",
-				"zombified_piglin": "golden_sword", "piglin_brute": "golden_axe"} {
+				"zombified_piglin": "golden_sword golden_spear", "piglin_brute": "golden_axe"} {
 				_, m := fresh(name)
-				if got := b.data.Items[m.Gear[MainHand].Item].Key; m.Gear[MainHand].Count != 1 || got != key.MC(held) {
+				if got := b.data.Items[m.Gear[MainHand].Item].Key; m.Gear[MainHand].Count != 1 || !strings.Contains(held, strings.TrimPrefix(string(got), "minecraft:")) {
 					t.Errorf("a %s holds %s", name, got)
 				}
 			}

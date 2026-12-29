@@ -159,7 +159,9 @@ func tickGhast(l *level, p pos, s state) {
 	switch wet := t.Is(s, block.Waterlogged); {
 	case wet && n == ghastWet:
 		l.remove(p, notify)
-		l.b.env.Beings.Hatch(l.Level, "minecraft:happy_ghast", geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}, "REHYDRATION")
+		if l.b.env.Beings.Hatch(l.Level, "minecraft:happy_ghast", geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}, "REHYDRATION") {
+			l.sound(p, l.b.sounds.GhastRises, 1, 1, 0)
+		}
 		return
 	case wet:
 		n++

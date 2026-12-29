@@ -67,6 +67,8 @@ type Env struct {
 	Feats feat.Hear
 	Count feat.Count
 	Seed  uint64
+
+	Wild
 }
 
 // Items answers questions about stacks. The item catalog implements it.
@@ -145,6 +147,8 @@ type Entities struct {
 
 	partTypes [itemParts]registry.ID
 	feeling   Feeling // nil when blocks feel nothing
+	visits    visits
+	lore      []batch
 	env       Env
 	data      *registry.Data
 	shapes    *entity.Shapes
@@ -235,6 +239,7 @@ type room struct {
 	gloom  gloom
 	zone   zone
 	census census
+	keen   keen
 
 	stopped stopped
 }
@@ -296,6 +301,7 @@ func (s *Entities) Renew() {
 			k.food = s.data.TagsOf(itemTypes)[k.diet]
 		}
 	}
+	s.learn()
 	for i := range s.data.Blocks {
 		s.fodder[i] = s.data.Blocks[i].Key == "minecraft:short_grass" || s.data.Tagged(blocks, "minecraft:edible_for_sheep", registry.ID(i))
 	}
@@ -390,6 +396,8 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.AddCommit(tick.Entities, system{"status effects", s.tickEffects})
 	e.AddCommit(tick.Entities, tick.Resting(system{"noises", s.tickNoises}))
 	e.AddCommit(tick.Entities, tick.Resting(system{"traps", s.tickTraps}))
+	e.AddCommit(tick.Entities, system{"shoulders", s.tickShoulders})
+	e.AddCommit(tick.Entities, tick.Resting(system{"visitors", s.tickVisitors}))
 	e.AddEnd(system{"removed entities", s.sweep})
 }
 

@@ -41,6 +41,7 @@ func (s *Entities) swimsOut(c *nbt.Compound, st item.Stack) {
 			c.Put(name, v)
 		}
 	}
+	axolotlRecalls(c, kept)
 }
 
 // inBucket returns the bucket with a being in it.
@@ -53,6 +54,7 @@ func (s *Entities) inBucket(e *entity.Entity, full registry.ID) item.Stack {
 		}
 	}
 	kept.Put("Health", LivingOf(e).Health)
+	axolotlKeeps(kept, saved)
 	st := s.env.Items.With(item.Stack{Item: full, Count: 1}, s.data.ID(components, bucketData), kept)
 	if name, ok := saved.Get("CustomName"); ok {
 		st = s.env.Items.With(st, s.data.ID(components, "minecraft:custom_name"), name)
