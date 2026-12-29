@@ -2,6 +2,7 @@ package game
 
 import (
 	"math/rand/v2"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 var everywhere = geom.AABB{Min: geom.Vec3{X: -1e6, Y: -1e6, Z: -1e6}, Max: geom.Vec3{X: 1e6, Y: 1e6, Z: 1e6}}
@@ -132,12 +134,20 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 				}
 			},
 			"removes everything": func(event.Event) { clean() },
+			"kicks the player": func(event.Event) {
+				if who := r.sessions.ByName("Alice"); who != nil {
+					who.Kick(text.Plain("away"))
+				}
+			},
 		}
 		var ways []string
 		for name := range meddles {
 			ways = append(ways, name)
 		}
 		slices.Sort(ways)
+		if one := os.Getenv("GOPHER_WAY"); one != "" {
+			ways = []string{one}
+		}
 		some := slices.Clone(deeds)
 		if !*everyOddItem {
 			rand.Shuffle(len(some), func(i, j int) { some[i], some[j] = some[j], some[i] })
@@ -156,11 +166,19 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 				names = append(names, d.as)
 			}
 			total := func() (n int) {
+				here := true
+				r.do(func() { here = r.sessions.ByName("Alice") != nil })
+				if !here { // what was saved counts
+					r.until("the inventory", func() bool {
+						c, _ := r.disk.players.Load(t.Context(), idOf("Alice"))
+						n = amount(c, names...)
+						return c != nil
+					})
+				}
 				r.do(func() {
-					if alice.body.Dead() {
+					if alice.body.Dead() && here {
 						n += amount(population{r.Game}.Save(alice.body.Entity), names...)
 					}
-					n += amount(r.items.Encode(alice.screen.Window().Carried), names...)
 					for _, l := range []*tick.Level{main, nether} {
 						l.Ents.InBox(everywhere, func(e *entity.Entity) bool {
 							if x := entities.LivingOf(e); x == nil || !x.Dead() {
@@ -187,7 +205,13 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 			}
 			for _, way := range ways {
 				for i := range 60 {
-					r.do(func() { at = -1 })
+					gone := false
+					r.do(func() { at, gone = -1, r.sessions.ByName("Alice") == nil })
+					if gone {
+						a = r.join("Alice")
+						alice = a.person()
+					}
+					_ = r.disk.players.Save(t.Context(), idOf("Alice"), nil)
 					if !r.lives(alice) {
 						a.push(in.Respawn{})
 						a.settle()
@@ -255,10 +279,10 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 					case "hold":
 						a.push(in.Use{Seq: 1, Rot: geom.Rot{Pitch: 60}})
 						a.wait(42)
-						a.push(in.Dig{Action: in.ReleaseUse})
+						_ = a.inbox.Push(in.Dig{Action: in.ReleaseUse})
 						if strings.HasPrefix(d.give, "crossbow") {
 							a.wait(2)
-							a.push(in.Use{Seq: 2, Rot: geom.Rot{Pitch: 60}})
+							_ = a.inbox.Push(in.Use{Seq: 2, Rot: geom.Rot{Pitch: 60}})
 						}
 					case "block", "north":
 						face := geom.Up
