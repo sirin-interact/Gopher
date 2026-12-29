@@ -80,6 +80,9 @@ func (p *Player) Wake()        { p.active = p.s.now }
 // Transferred reports whether another server has sent the player here.
 func (p *Player) Transferred() bool { return p.given.moved }
 
+// Host returns the host:port that the player typed to get here.
+func (p *Player) Host() string { return p.given.host }
+
 func (p *Player) Mode() uint8 { return uint8(p.mode) }
 func (p *Player) Op() int     { return p.op }
 

@@ -202,6 +202,12 @@ const (
 	KindLoadCrossbow            Kind = 440
 	KindChatDecorate            Kind = 441
 	KindTracking                Kind = 443
+	KindPlayerHandshake         Kind = 444
+	KindAdvancementRevoke       Kind = 447
+	KindAdvancementUndone       Kind = 448
+	KindSignText                Kind = 449
+	KindClientTick              Kind = 450
+	KindWordsSend               Kind = 451
 	KindDataRenewed             Kind = 300
 	KindPlayerSpectate          Kind = 301
 	KindBucketEntity            Kind = 330
@@ -617,8 +623,9 @@ type AsyncTabComplete struct { // event 37
 	Cancel
 	Sender int32
 	Line   string
-	Done   bool     // mut
-	List   []string // mut
+	Done   bool        // mut
+	List   []string    // mut
+	Tips   []text.Text // mut
 }
 
 func (*AsyncTabComplete) Kind() Kind { return KindAsyncTabComplete }
@@ -2226,6 +2233,64 @@ type Tracking struct { // event 443
 }
 
 func (*Tracking) Kind() Kind { return KindTracking }
+
+type PlayerHandshake struct { // event 444
+	Cancel
+	Original  string
+	From      string
+	Forwarded bool
+	Host      string     // mut
+	Address   string     // mut
+	ID        *[16]byte  // mut
+	Props     string     // mut
+	Refusal   *text.Text // mut
+}
+
+func (*PlayerHandshake) Kind() Kind { return KindPlayerHandshake }
+
+type AdvancementRevoke struct { // event 447
+	Cancel
+	P           int32
+	Advancement string
+	Criterion   string
+}
+
+func (*AdvancementRevoke) Kind() Kind { return KindAdvancementRevoke }
+
+type AdvancementUndone struct { // event 448
+	P           int32
+	Advancement string
+}
+
+func (*AdvancementUndone) Kind() Kind { return KindAdvancementUndone }
+
+type SignText struct { // event 449
+	Cancel
+	P     int32
+	Block geom.BlockPos
+	Front bool
+	Lines []string
+}
+
+func (*SignText) Kind() Kind { return KindSignText }
+
+type ClientTick struct { // event 450
+	P int32
+}
+
+func (*ClientTick) Kind() Kind { return KindClientTick }
+
+type WordsSend struct { // event 451
+	Cancel
+	P      int32
+	Line   string
+	Start  int32       // mut
+	Length int32       // mut
+	List   []string    // mut
+	Tips   []text.Text // mut
+}
+
+func (*WordsSend) Kind() Kind { return KindWordsSend }
 
 type DataRenewed struct { // event 300
 	Files  []byte
