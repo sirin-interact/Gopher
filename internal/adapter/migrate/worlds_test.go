@@ -284,3 +284,20 @@ func TestCopiesOfLandAloneHaveNoBackup(t *testing.T) {
 		t.Error("a world that was there before has no backup")
 	}
 }
+
+// A folder that comes while the server runs may be the only one of its kind, although a world of the same seed has a backup.
+func TestWorldsWithTheSeedOfAnotherLoseNothing(t *testing.T) {
+	o, w := guest(t, v1211, v2641, "minecraft:overworld")
+	worlds := NewWorlds(o)
+	must(t, worlds.TakeOver(t.Context(), w))
+	other := World{Name: "Older", Kind: w.Kind, Dir: filepath.Join(filepath.Dir(o.Dir), "Older"), To: filepath.Join(filepath.Dir(w.To), "older")}
+	lobby(t, other.Dir, v1211, w.Kind)
+	write(t, filepath.Join(other.Dir, "data", "scoreboard.dat"), "of this world")
+	must(t, worlds.TakeOver(t.Context(), other))
+	if len(backupsOf(t, o, "Older")) != 0 {
+		t.Skip("it has a backup")
+	}
+	if all := strings.Join(namesOf(contentOf(t, other.To)), " "); !strings.Contains(all, "scoreboard.dat") {
+		t.Errorf("the scoreboard is gone: %s", all)
+	}
+}
