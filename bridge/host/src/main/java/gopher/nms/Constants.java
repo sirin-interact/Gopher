@@ -5,6 +5,7 @@ import static gopher.nms.Official.constant;
 import static gopher.nms.Official.create;
 import static gopher.nms.Official.type;
 
+import java.util.Map;
 import java.util.Optional;
 import net.kyori.adventure.key.Key;
 import org.bukkit.Keyed;
@@ -15,6 +16,7 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.SpawnCategory;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.map.MapCursor;
 import org.bukkit.potion.PotionEffect;
@@ -23,6 +25,16 @@ import org.bukkit.potion.PotionType;
 
 /** Finds the official counterparts of the constants of the API, and the other way round. Both sides know the same keys. */
 public final class Constants {
+    private static final Map<SpawnCategory, String> CATEGORIES = Map.of(
+            SpawnCategory.MONSTER, "MONSTER",
+            SpawnCategory.ANIMAL, "CREATURE",
+            SpawnCategory.AMBIENT, "AMBIENT",
+            SpawnCategory.AXOLOTL, "AXOLOTLS",
+            SpawnCategory.WATER_UNDERGROUND_CREATURE, "UNDERGROUND_WATER_CREATURE",
+            SpawnCategory.WATER_ANIMAL, "WATER_CREATURE",
+            SpawnCategory.WATER_AMBIENT, "WATER_AMBIENT",
+            SpawnCategory.MISC, "MISC");
+
     private Constants() {}
 
     private static Object holder(String registry, Key key) {
@@ -97,8 +109,32 @@ public final class Constants {
         return Material.matchMaterial(key.toString());
     }
 
-    static Object entityType(EntityType kind) {
+    public static Object entityType(EntityType kind) {
         return builtIn("ENTITY_TYPE", kind);
+    }
+
+    public static EntityType ofEntityType(Object kind) {
+        Object key = call(constant(type("core.registries.BuiltInRegistries"), "ENTITY_TYPE"), "getKey", kind);
+        return Registry.ENTITY_TYPE.get(Bridges.fromOfficialNamespacedKey(key));
+    }
+
+    public static Object holderOf(EntityType kind) {
+        return holder("ENTITY_TYPE", kind.key());
+    }
+
+    public static SpawnCategory spawnCategory(Object category) {
+        String name = ((Enum<?>) category).name();
+        return CATEGORIES.entrySet().stream().filter(entry -> entry.getValue().equals(name)).map(Map.Entry::getKey).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("the API has no category " + name));
+    }
+
+    public static Object mobCategory(SpawnCategory category) {
+        return constant(type("world.entity.MobCategory"), CATEGORIES.get(category));
+    }
+
+    /** Only things of the category for all others do not appear by themselves. */
+    public static boolean isLimited(SpawnCategory category) {
+        return category != SpawnCategory.MISC;
     }
 
     public static Object item(Material material) {

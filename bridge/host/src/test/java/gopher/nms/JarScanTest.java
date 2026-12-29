@@ -71,6 +71,17 @@ class JarScanTest {
         assertFalse(scan("name: New", caller(ClassDesc.of("org.bukkit.entity.Player"))).isLinked());
     }
 
+    private static byte[] speaker(String text) {
+        return ClassFile.of().build(ClassDesc.of("Main"), type -> type.withMethodBody("run",
+                ConstantDescs.MTD_void, ClassFile.ACC_STATIC, code -> code.ldc(text).pop().return_()));
+    }
+
+    @Test
+    void findsWhoLooksUpTheMetaOfItems() throws IOException {
+        assertTrue(scan("name: New", speaker("inventory.CraftMetaItem")).isLinked());
+        assertFalse(scan("name: New", speaker("inventory.Crafting")).isLinked());
+    }
+
     @Test
     void doesNotSearchKnownPlugins() throws IOException {
         assertFalse(scan("main: Main\nname: WorldEdit\n", caller(PLAYER)).isLinked());
