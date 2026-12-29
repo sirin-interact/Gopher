@@ -97,7 +97,9 @@ func testTinker(t *testing.T, k *kit) {
 	puts("minecraft:blaze_powder", 4)
 	puts("minecraft:sugar", 3)
 	r.command("tick sprint 500")
-	alice.until("a tonic", func() bool { return alice.Slots()[0].Item == int32(k.data.ID("minecraft:item", "minecraft:honey_bottle")) })
+	alice.until("a tonic", func() bool {
+		return alice.Slots()[0].Item == int32(k.data.ID("minecraft:item", "minecraft:honey_bottle"))
+	})
 	r.command("stop")
 	r.wantEnd(exitOK)
 }
