@@ -27,6 +27,8 @@ type Player interface {
 	Master() bool
 	Held(off bool) item.Stack
 	SetHeld(off bool, s item.Stack)
+	// Hand is the slot of the hotbar that is held.
+	Hand() int
 	// Slot returns what is in a slot of the hotbar.
 	Slot(i int) item.Stack
 	SetSlot(i int, s item.Stack)
@@ -43,6 +45,29 @@ type Player interface {
 	Open(at Place, w Window)
 	Sleep(at geom.BlockPos)
 	SetHome(l *tick.Level, at geom.BlockPos)
+}
+
+// steady is a player whose main hand stays the slot it began with, whatever a listener selects meanwhile.
+type steady struct {
+	Player
+	slot int
+}
+
+func (x steady) Hand() int { return x.slot }
+
+func (x steady) Held(off bool) item.Stack {
+	if off {
+		return x.Player.Held(true)
+	}
+	return x.Slot(x.slot)
+}
+
+func (x steady) SetHeld(off bool, s item.Stack) {
+	if off {
+		x.Player.SetHeld(true, s)
+	} else {
+		x.SetSlot(x.slot, s)
+	}
 }
 
 // Digging is what a player adds to the speed of a tool.

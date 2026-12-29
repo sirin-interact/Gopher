@@ -192,6 +192,54 @@ func TestPluginsDoNotHearOfFarBlocks(t *testing.T) {
 	}
 }
 
+// TestHandsInEvents changes what a player holds, or kills it, while plugins hear of its deed.
+func TestHandsInEvents(t *testing.T) {
+	d := newDisk(testData())
+	r, h := startWithPlugins(t, d)
+	a := r.join("Alice")
+	who, at := a.person(), a.at()
+	stone := stateOf(d.data, "minecraft:stone")
+	var during func()
+	hear(h, func(*event.PlayerSwapHands) { during() })
+	hear(h, func(*event.BlockPlace) { during() })
+	holds := func(slot int, want int32) {
+		t.Helper()
+		r.do(func() {
+			if n := who.screen.Inv.Get(slot).Count; n != want {
+				t.Errorf("slot %d has %d, not %d", slot, n, want)
+			}
+		})
+	}
+	r.hold(who, 0, "minecraft:stone", 5)
+	r.hold(who, inventory.Offhand, "minecraft:glass", 2)
+	during = func() { who.screen.Inv.Set(0, item.Stack{}) }
+	a.push(in.Dig{Action: in.SwapHands})
+	a.settle()
+	holds(0, 2)
+	holds(inventory.Offhand, 0)
+
+	place := func(z int32) bool {
+		on := geom.BlockPos{X: int32(at.X), Y: 3, Z: int32(at.Z) + z}
+		a.push(in.UseOn{Pos: on, Face: geom.Up, Cursor: [3]float32{0.5, 1, 0.5}, Seq: 1})
+		a.settle()
+		on.Y++
+		return r.block(on) == stone
+	}
+	r.hold(who, 0, "minecraft:stone", 5)
+	r.hold(who, 3, "minecraft:glass", 5)
+	during = func() { r.entities.Select(who.body, 3) }
+	if !place(2) {
+		t.Error("the block is not there")
+	}
+	holds(0, 4)
+	holds(3, 5)
+	r.do(func() { r.entities.Select(who.body, 0) })
+	during = func() { r.entities.Kill(who.body.Entity) }
+	if place(3) {
+		t.Error("somebody dead places a block")
+	}
+}
+
 func TestPluginsHearOfHands(t *testing.T) {
 	d := newDisk(testData())
 	r, h := startWithPlugins(t, d)

@@ -189,15 +189,15 @@ func (s *Entities) pull(p *Player, off bool, st item.Stack) bool {
 	if e == nil {
 		return false
 	}
-	x, uses := e.Logic.(*Projectile), true
+	x, uses, slot := e.Logic.(*Projectile), true, p.slot(off)
 	x.shooter, x.Owner, x.rocket.pulls, e.Dim = p.ID, p.UUID, p.ID, p.Dim
 	e.SetInt(s.Types.Slot(rocketClass, "DATA_ATTACHED_TO_TARGET"), int32(p.ID))
-	if !s.env.Listener.Boosting(p, e, st, off, &uses) || !alive(p.Entity) || !s.env.Listener.Launching(e, p.Entity) || !alive(p.Entity) {
+	if !s.env.Listener.Boosting(p, e, st, off, &uses) || !alive(p.Entity) || !s.env.Listener.Launching(e, p.Entity) || p.gone() {
 		return false
 	}
 	s.enter(e, s.Level(p.Entity))
 	if uses {
-		p.use(p.slot(off), st)
+		p.use(slot, st)
 	}
 	return true
 }
@@ -240,7 +240,7 @@ func (s *Entities) setOff(p *Player, st item.Stack, at geom.Vec3, side geom.Face
 	}
 	x := e.Logic.(*Projectile)
 	x.shooter, x.Owner, e.Dim = p.ID, p.UUID, p.Dim
-	if !s.env.Listener.Launching(e, p.Entity) || !alive(p.Entity) {
+	if !s.env.Listener.Launching(e, p.Entity) || p.gone() {
 		return false
 	}
 	s.enter(e, s.Level(p.Entity))

@@ -301,10 +301,14 @@ func TestVehiclesOfTheAbsent(t *testing.T) {
 // tinker puts another stack of the same kind into the hand of whoever places something.
 type tinker struct {
 	Quiet
-	b *lab
+	b     *lab
+	kills bool
 }
 
 func (x *tinker) Setting(p *Player, _ *entity.Entity, _ geom.BlockPos, _ geom.Face, _ bool) bool {
+	if x.kills {
+		x.b.Kill(p.Entity)
+	}
 	x.b.hold(p, "oak_boat", 3)
 	return true
 }
@@ -318,4 +322,8 @@ func TestBoatsAreUsedUp(t *testing.T) {
 	p.Body.Rot.Pitch = 60
 	equal(t, "places it", b.UseItem(p, false), true)
 	equal(t, "boats that are left", p.Inventory.Get(p.Held).Count, 2)
+	b.only("Boat")
+	x.kills = true
+	equal(t, "somebody dead places one", b.UseItem(p, false), false)
+	b.only("Boat")
 }

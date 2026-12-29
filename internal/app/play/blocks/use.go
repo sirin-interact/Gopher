@@ -58,6 +58,7 @@ func (b *Blocks) ClickOn(p Player, m *in.UseOn) Reaction {
 		b.correct(p, m.Pos)
 		return Passed
 	}
+	p = steady{p, p.Hand()}
 	c := &Click{By: p, Off: m.Off, Side: m.Face, Stack: p.Held(m.Off)}
 	for i, at := range [3]*float64{&c.Cursor.X, &c.Cursor.Y, &c.Cursor.Z} {
 		if v := float64(m.Cursor[i]); math.Abs(v-0.5) <= 0.5000001 {
@@ -420,6 +421,7 @@ func (l *level) attack(p Player, at pos, s state) {
 // Use handles the use of an item in the air: buckets, bottles and plants that float find their own target.
 func (b *Blocks) Use(p Player, off bool) bool {
 	l, k := b.of(p.Level()), &b.known
+	p = steady{p, p.Hand()}
 	c := &Click{By: p, Off: off, Stack: p.Held(off)}
 	if empty(c.Stack) || p.Spectator() {
 		return false

@@ -51,9 +51,9 @@ func (l Events) Pouring(at blocks.Place, to *registry.State, why blocks.Pour, by
 		return true
 	}
 	e := event.CauldronLevel{W: int32(at.Level.Index), Block: at.Pos, By: idOf(by), Reason: uint8(why), To: *to}
-	l.Bus.Fire(&e)
+	lives := l.asks(&e, by)
 	*to = e.To
-	return !e.Cancelled
+	return lives && !e.Cancelled
 }
 
 func (l Events) Ringing(at blocks.Place, side geom.Face, by *entity.Entity) bool {

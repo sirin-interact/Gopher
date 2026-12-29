@@ -106,6 +106,7 @@ func (x player) Builds(at geom.BlockPos, s registry.State) bool {
 
 func (x player) Master() bool { return x.Creative() && x.h.Master != nil && x.h.Master(x.p) }
 
+func (x player) Hand() int                      { return x.p.Held }
 func (x player) Held(off bool) item.Stack       { return x.p.Inventory.Get(x.slot(off)) }
 func (x player) SetHeld(off bool, s item.Stack) { x.p.Inventory.Set(x.slot(off), s) }
 

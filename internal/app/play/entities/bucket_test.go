@@ -58,7 +58,7 @@ func TestBuckets(t *testing.T) {
 				full := p.Inventory.Get(p.Held)
 				equal(t, "bucket", string(b.data.Items[full.Item].Key), "minecraft:"+fish.id+"_bucket")
 				equal(t, "hatches on a block", b.UseOn(p, false, geom.BlockPos{Y: 63}, geom.Up, [3]float32{}), false)
-				out := b.Hatch(b.level, full, at, FromBucket)
+				out := b.Hatch(b.level, nil, full, at, FromBucket)
 				if out == nil {
 					t.Fatalf("no %s comes out", fish.id)
 				}
