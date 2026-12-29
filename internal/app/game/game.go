@@ -171,6 +171,7 @@ type Game struct {
 	publisher *publish.Publisher
 	boards    *boards.Boards
 	atlas     *cartography.Atlas
+	sought    sought
 	templates *templates
 	packs     *packs // nil when nobody keeps the datapacks
 	beings    *bind.Beings

@@ -29,8 +29,8 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 	g.entities, err = entities.New(entities.Env{
 		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: g.progress.Beings(factions{listener, g}), Spells: spells, Loot: g.goods.Loot, Shops: shops{g}, Stores: stores{g}, Machines: orders{g}, Feats: g.feats,
 		Sky: heavens{g}, Blasts: ground{g}, Ground: ground{g}, Active: g.chunks.Active, Settings: func(l *tick.Level) entities.Settings { return g.landOf(l.Dim).settings.Beings }, Component: g.opt.Component, Travel: g.travel, Parting: g.part,
-		Framed: func(e *entity.Entity, st item.Stack) { g.atlas.Framed(e, st) },
-		Seed:   g.rand.Uint64(), Warn: func(err error) {
+		Framed: func(e *entity.Entity, st item.Stack) { g.atlas.Framed(e, st) }, Seek: g.seek,
+		Seed: g.rand.Uint64(), Warn: func(err error) {
 			if said := err.Error(); !complained[said] {
 				complained[said] = true
 				g.log.Warnf("%s", said)
@@ -49,8 +49,10 @@ func (w ground) Change(l *tick.Level, at geom.BlockPos, to registry.State) bool 
 
 func (w ground) Measured(l *tick.Level, at geom.BlockPos) { w.blocks.Measured(l, at) }
 
-func (w ground) Explode(l *tick.Level, at geom.Vec3, power float32, fire, spares bool, source *entity.Entity) {
-	w.blocks.Explode(l, blocks.Explosion{At: at, Power: power, Fire: fire, Spares: spares, Source: source, Decay: rules(w).on(l, w.decayOf(source))})
+func (w ground) Explode(l *tick.Level, x entities.Blast) {
+	w.blocks.Explode(l, blocks.Explosion{
+		At: x.At, Power: x.Power, Fire: x.Fire, Spares: x.Spares, Source: x.Source, By: x.By, Gust: x.Push, Decay: rules(w).on(l, w.decayOf(x.Source)),
+	})
 }
 
 // decayOf names the rule about how much is left of what an entity blows up.
@@ -62,10 +64,6 @@ func (w ground) decayOf(source *entity.Entity) key.Key {
 		return "minecraft:block_explosion_drop_decay"
 	}
 	return "minecraft:mob_explosion_drop_decay"
-}
-
-func (w ground) Gust(l *tick.Level, at geom.Vec3, power, push float32, source *entity.Entity) {
-	w.blocks.Explode(l, blocks.Explosion{At: at, Power: power, Spares: true, Source: source, Gust: push})
 }
 
 // stores are the chests and hoppers on vehicles.

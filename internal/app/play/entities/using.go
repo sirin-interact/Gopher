@@ -108,6 +108,8 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 		return s.begin(p, using{what: holdsSpear, off: off, st: st, lasts: forEver})
 	case name == rocketItem:
 		return s.pull(p, off, st)
+	case name == eyeItem:
+		return s.throwEye(p, off, st)
 	case name == fishingRod:
 		if !s.fish(p, off) {
 			return false
@@ -770,6 +772,8 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 		return false
 	}
 	switch info := s.Types.Info(kind); {
+	case info.Class == crystalClass:
+		return s.putCrystal(p, slot, off, kind, st, at, side)
 	case info.Is("HangingEntity"):
 		return s.putUp(p, slot, off, kind, st, at, side)
 	case s.isStand(kind):

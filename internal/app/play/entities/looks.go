@@ -105,6 +105,13 @@ func hung(_ *Entities, v any) any {
 	return [...]geom.Face{geom.South, geom.West, geom.North, geom.East}[n&3]
 }
 
+func place(_ *Entities, v any) any {
+	if at, ok := v.([]int32); ok && len(at) == 3 {
+		return &geom.BlockPos{X: at[0], Y: at[1], Z: at[2]}
+	}
+	return nil
+}
+
 func owner(_ *Entities, v any) any {
 	if id, ok := uuidOf(v); ok {
 		return &id
@@ -213,6 +220,8 @@ var allLooks = []look{
 	{"ArmorStand", "DATA_RIGHT_LEG_POSE", "Pose", angles("RightLeg")},
 	{"HangingEntity", "DATA_DIRECTION", "Facing", face},
 	{"HangingEntity", "DATA_DIRECTION", "facing", hung},
+	{"EndCrystal", "DATA_SHOW_BOTTOM", "ShowBottom", unless},
+	{"EndCrystal", "DATA_BEAM_TARGET", "beam_target", place},
 	{"ItemFrame", "DATA_ITEM", "Item", stack},
 	{"ItemFrame", "DATA_ROTATION", "ItemRotation", asInt},
 	{"Painting", "DATA_PAINTING_VARIANT_ID", "variant", entry("minecraft:painting_variant")},

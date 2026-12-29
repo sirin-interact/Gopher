@@ -67,9 +67,13 @@ func (b *Blocks) Strike(l *tick.Level, at geom.BlockPos, side geom.Face, where g
 	}
 }
 
-// Kindle lets a fireball light a fire at a place that is empty.
+// Kindle lets a fireball or an end crystal light a fire at a place that is empty.
 func (b *Blocks) Kindle(l *tick.Level, at geom.BlockPos, by *entity.Entity) {
-	b.of(l).ignite(at, ByFireball, by)
+	why := ByFireball
+	if b.data.Entities[by.Type].Class == "EndCrystal" {
+		why = ByCrystal
+	}
+	b.of(l).ignite(at, why, by)
 }
 
 var plateArea = geom.AABB{Min: geom.Vec3{X: 0.0625, Z: 0.0625}, Max: geom.Vec3{X: 0.9375, Y: 0.25, Z: 0.9375}}

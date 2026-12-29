@@ -59,16 +59,16 @@ func blazes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity)
 	if victim != nil {
 		s.ballHurts(e, x, victim, blazeHurts)
 	}
-	s.blast(e, x.Power, x.Kindle && s.rule(s.Level(e), "minecraft:mob_griefing"))
+	s.blast(e, s.shooterOf(e, x), x.Power, x.Kindle && s.rule(s.Level(e), "minecraft:mob_griefing"))
 }
 
 // blast lets a projectile explode unless somebody objects.
-func (s *Entities) blast(e *entity.Entity, power float32, fire bool) {
+func (s *Entities) blast(e, by *entity.Entity, power float32, fire bool) {
 	if !alive(e) || !s.env.Listener.Priming(e, &power, &fire) || !alive(e) || s.env.Blasts == nil {
 		return
 	}
 	l := s.Level(e)
-	s.env.Blasts.Explode(l, e.Body.Pos, power, fire, !s.rule(l, "minecraft:mob_griefing"), e)
+	s.env.Blasts.Explode(l, Blast{At: e.Body.Pos, Power: power, Fire: fire, Spares: !s.rule(l, "minecraft:mob_griefing"), Source: e, By: by})
 }
 
 func withers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
@@ -82,7 +82,7 @@ func withers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 			}
 		}
 	}
-	s.blast(e, skullPower, false)
+	s.blast(e, s.shooterOf(e, x), skullPower, false)
 }
 
 // blows is what a wind charge does: it hurts little, and pushes everybody away.
@@ -98,7 +98,7 @@ func blows(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) 
 		power = breezePower
 	}
 	by, at := s.shooterOf(e, x), e.Body.Pos
-	s.env.Blasts.Gust(s.Level(e), at, power, gustPush, e)
+	s.env.Blasts.Explode(s.Level(e), Blast{At: at, Power: power, Spares: true, Push: gustPush, Source: e})
 	if p, ok := s.playerOf(by); ok && alive(by) && between(by.Body.Pos, at) < float64(4*power*power) {
 		// What it falls from here on counts only below this place.
 		height := by.Body.Pos.Y
