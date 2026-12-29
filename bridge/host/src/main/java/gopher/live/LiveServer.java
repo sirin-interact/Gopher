@@ -113,7 +113,7 @@ public abstract class LiveServer extends ValueServer {
 
     private final TickClock clock = new TickClock();
     private final Set<Plugin> sleepless = new HashSet<>();
-    private final ServerLinks links = new HostLinks(List.of());
+    private ServerLinks links;
     private Recipes recipes;
     private ScoreboardManager scoreboards;
     private StructureManager structures;
@@ -124,7 +124,10 @@ public abstract class LiveServer extends ValueServer {
     }
 
     @Override
-    public ServerLinks getServerLinks() {
+    public synchronized ServerLinks getServerLinks() {
+        if (links == null) {
+            links = HostLinks.ofServer();
+        }
         return links;
     }
 

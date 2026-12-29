@@ -24,6 +24,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
+import net.kyori.adventure.key.Key;
+import org.bukkit.Color;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -58,6 +60,8 @@ import org.bukkit.util.Vector;
 public abstract class HostLiving extends HostEntity implements LivingEntity {
     private static final double MOST_LIFT = 0.4;
     private static final int BYTES_PER_EFFECT = 13;
+    private static final String ICON = "locator_bar_icon";
+    private static final Key USUAL_STYLE = Key.key("minecraft", "default");
 
     private volatile HostEquipment equipment;
 
@@ -697,5 +701,43 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
         change.accept(projectile);
         Spawner.add(projectile, SpawnReason.CUSTOM);
         return projectile;
+    }
+
+    // ---- the locator bar ----
+
+    private Compound icon() {
+        return field(ICON) instanceof Compound icon ? icon : Compound.EMPTY;
+    }
+
+    private void icon(String name, Object value) {
+        Compound.Builder icon = Compound.builder();
+        icon().forEach(icon::put);
+        field(ICON, icon.put(name, value).build());
+    }
+
+    @Override
+    public Key getWaypointStyle() {
+        String style = icon().string("style");
+        return style == null ? USUAL_STYLE : Key.key(style);
+    }
+
+    @Override
+    public void setWaypointStyle(Key style) {
+        icon("style", (style == null ? USUAL_STYLE : style).asString());
+    }
+
+    @Override
+    public Color getWaypointColor() {
+        return icon().get("color") instanceof Number color ? Color.fromRGB(color.intValue() & 0xFFFFFF) : null;
+    }
+
+    @Override
+    public void setWaypointColor(Color color) {
+        if (color == null) {
+            Key style = getWaypointStyle();
+            field(ICON, Compound.of("style", style.asString()));
+        } else {
+            icon("color", color.asRGB());
+        }
     }
 }

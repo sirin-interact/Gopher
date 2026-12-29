@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -19,6 +20,8 @@ type Events interface {
 	Chatting(context.Context, *Player, *Said) error
 	Completing(ctx context.Context, p *Player, line string, c *Completion) error
 
+	// Linking may change the links that a client gets. ask runs something on the tick goroutine.
+	Linking(v *Visitor, links []out.Link, ask func(func()) error) ([]out.Link, error)
 	// Configuring lets plugins deal with somebody whose client is being configured, for as long as they like. An error sends him away.
 	Configuring(context.Context, *Visitor) error
 	// Arriving asks whether he may come into the world then, and where. A reason sends him away. find tells where he would begin,
@@ -94,8 +97,11 @@ func (NoEvents) Joined(*Player, *text.Text)                                     
 func (NoEvents) Left(*Player, *text.Text)                                           {}
 func (NoEvents) Changed(*Player, *tick.Level)                                       {}
 func (NoEvents) Configuring(context.Context, *Visitor) error                        { return nil }
-func (NoEvents) Heard(*Visitor, in.Message)                                         {}
-func (NoEvents) Departed(*Visitor, bool)                                            {}
+func (NoEvents) Linking(_ *Visitor, links []out.Link, _ func(func()) error) ([]out.Link, error) {
+	return links, nil
+}
+func (NoEvents) Heard(*Visitor, in.Message) {}
+func (NoEvents) Departed(*Visitor, bool)    {}
 func (NoEvents) Arriving(context.Context, *Visitor, bool, func() (Place, error)) (func(*Place), text.Text, error) {
 	return nil, text.Text{}, nil
 }

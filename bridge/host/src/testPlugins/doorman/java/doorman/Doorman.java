@@ -14,14 +14,17 @@ import io.papermc.paper.event.connection.configuration.PlayerConnectionReconfigu
 import io.papermc.paper.event.player.AsyncPlayerSpawnLocationEvent;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
 import io.papermc.paper.event.player.PlayerServerFullCheckEvent;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import net.kyori.adventure.text.Component;
 import org.bukkit.NamespacedKey;
+import org.bukkit.ServerLinks;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerLinksSendEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -88,6 +91,13 @@ public final class Doorman extends JavaPlugin implements Listener {
     }
 
     @EventHandler
+    public void onLinks(PlayerLinksSendEvent event) {
+        ServerLinks.ServerLink bugs = event.getLinks().getLink(ServerLinks.Type.REPORT_BUG);
+        say("links with " + (bugs == null ? "nothing" : bugs.getUrl() + " " + bugs.getDisplayName()));
+        event.getLinks().addLink("Map", URI.create("https://map.example"));
+    }
+
+    @EventHandler
     public void onReturn(PlayerConnectionReconfigureEvent event) {
         PlayerConfigurationConnection connection = event.getConnection();
         say(connection.getProfile().getName() + " is back, online: " + (getServer().getPlayer(connection.getProfile().getId()) != null));
@@ -108,6 +118,10 @@ public final class Doorman extends JavaPlugin implements Listener {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] arguments) {
         Player player = getServer().getPlayerExact(arguments[0]);
+        if (label.equals("show")) {
+            Show.to(player, getServer().getPlayerExact(arguments[1]), this::say);
+            return true;
+        }
         PlayerGameConnection connection = player.getConnection();
         connection.retrieveCookie(new NamespacedKey(this, "seal")).thenAccept(value -> {
             say("cookie of " + player.getName() + ": " + (value == null ? "none" : new String(value, StandardCharsets.UTF_8)));

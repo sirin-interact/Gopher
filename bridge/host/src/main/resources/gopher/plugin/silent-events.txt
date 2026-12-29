@@ -130,7 +130,6 @@ org.bukkit.event.entity.VillagerAcquireTradeEvent
 org.bukkit.event.entity.VillagerCareerChangeEvent
 org.bukkit.event.entity.VillagerReplenishTradeEvent
 org.bukkit.event.inventory.HopperInventorySearchEvent
-org.bukkit.event.player.PlayerLinksSendEvent
 org.bukkit.event.raid.RaidFinishEvent
 org.bukkit.event.raid.RaidSpawnWaveEvent
 org.bukkit.event.raid.RaidStopEvent

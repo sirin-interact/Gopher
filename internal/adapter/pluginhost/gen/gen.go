@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x63345aa9157e0a23
+const Schema uint64 = 0xcb124e724c83bc81
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -1167,6 +1167,12 @@ var ops = [840]Op{
 	808: {Name: "who.transfer", Thread: Free, Oneway: true, run: opWhoTransfer},
 	809: {Name: "who.links", Thread: Free, Oneway: true, run: opWhoLinks},
 	810: {Name: "who.details", Thread: Free, Oneway: true, run: opWhoDetails},
+	812: {Name: "server.setLinks", Thread: Free, Oneway: true, run: opServerSetLinks},
+	813: {Name: "server.links", Thread: Sync, Oneway: false, run: opServerLinks},
+	814: {Name: "player.list", Thread: Free, Oneway: true, run: opPlayerList},
+	815: {Name: "player.words", Thread: Free, Oneway: true, run: opPlayerWords},
+	816: {Name: "player.hurt", Thread: Free, Oneway: true, run: opPlayerHurt},
+	817: {Name: "player.look", Thread: Free, Oneway: true, run: opPlayerLook},
 	811: {Name: "player.reconfigure", Thread: Main, Oneway: false, run: opPlayerReconfigure},
 	830: {Name: "view.make", Thread: Main, Oneway: false, run: opViewMake},
 	831: {Name: "view.show", Thread: Main, Oneway: false, run: opViewShow},
@@ -4092,6 +4098,69 @@ func opWhoDetails(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return err
 }
 
+func opServerSetLinks(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	links := readList(args, 6, readWebLink)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.ServerSetLinks(links)
+	res.Reset()
+	return err
+}
+
+func opServerLinks(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerLinks()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeWebLink)
+	return nil
+}
+
+func opPlayerList(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, others, on := args.I32(), readList(args, 4, (*msg.Reader).I32), args.Bool()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerList(p, others, on)
+	res.Reset()
+	return err
+}
+
+func opPlayerWords(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, what, words := args.I32(), args.U8(), readList(args, 4, (*msg.Reader).Str)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerWords(p, what, words)
+	res.Reset()
+	return err
+}
+
+func opPlayerHurt(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, yaw := args.I32(), args.F32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerHurt(p, yaw)
+	res.Reset()
+	return err
+}
+
+func opPlayerLook(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, from, at, id, to := args.I32(), args.U8(), args.Vec(), args.I32(), args.U8()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerLook(p, from, at, id, to)
+	res.Reset()
+	return err
+}
+
 func opPlayerReconfigure(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	p := args.I32()
 	if err := args.End(); err != nil {
@@ -4618,6 +4687,7 @@ var events = [444]Event{
 	359: {Name: "GuestPack", Async: false, write: eventGuestPack, read: answerGuestPack},
 	360: {Name: "CookieAnswer", Async: false, write: eventCookieAnswer, read: answerCookieAnswer},
 	361: {Name: "GuestSettings", Async: false, write: eventGuestSettings, read: answerGuestSettings},
+	362: {Name: "LinksSend", Async: false, write: eventLinksSend, read: answerLinksSend},
 	290: {Name: "ServerQuery", Async: true, write: eventServerQuery, read: answerServerQuery},
 	291: {Name: "LootRefill", Async: false, write: eventLootRefill, read: answerLootRefill},
 	250: {Name: "PlayerPick", Async: false, write: eventPlayerPick, read: answerPlayerPick},
@@ -8199,6 +8269,30 @@ func eventGuestSettings(res *msg.Writer, ev event.Event) bool {
 func answerGuestSettings(args *msg.Reader, ev event.Event) error {
 	args.Mask(0)
 	return args.End()
+}
+
+func eventLinksSend(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.LinksSend)
+	if !ok {
+		return false
+	}
+	writeGuest(res, e.Who)
+	writeList(res, e.Links, writeWebLink)
+	return true
+}
+
+func answerLinksSend(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.LinksSend)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Links = readList(args, 6, readWebLink)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
 }
 
 func eventServerQuery(res *msg.Writer, ev event.Event) bool {

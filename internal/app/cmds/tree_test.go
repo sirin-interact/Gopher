@@ -44,8 +44,8 @@ func TestTypesExist(t *testing.T) {
 			_, name, _ := strings.Cut(string(k), ":") // some have another namespace in older versions
 			known[name] = true
 		}
-		known["word"], known["greedy_string"] = true, true          // kinds of string
-		known["team_color"] = known["team_color"] || known["color"] // its name before 26.2
+		known["word"], known["greedy_string"], known["quoted_string"] = true, true, true // kinds of string
+		known["team_color"] = known["team_color"] || known["color"]                      // its name before 26.2
 		everyNode(c.root, func(n *command.Node) {
 			if n.Arg != nil {
 				_, name, _ := strings.Cut(string(n.Arg.Spec().Type), ":")

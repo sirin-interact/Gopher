@@ -1,21 +1,49 @@
 package gopher.live.player;
 
 import gopher.gen.WebLink;
+import gopher.live.Live;
 import gopher.value.text.Texts;
 import java.net.URI;
+import java.net.URISyntaxException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import net.kyori.adventure.text.Component;
 import org.bukkit.ServerLinks;
 
 /** Links that clients show in the pause menu. */
 public final class HostLinks implements ServerLinks {
     private final List<ServerLink> links;
+    private final Consumer<ServerLinks> changed;
 
-    public HostLinks(List<? extends ServerLink> links) {
+    private HostLinks(List<? extends ServerLink> links, Consumer<ServerLinks> changed) {
         this.links = new CopyOnWriteArrayList<>(links);
+        this.changed = changed;
+    }
+
+    /** Those of the server. What plugins change is for everybody who joins later. */
+    public static HostLinks ofServer() {
+        return new HostLinks(fromWire(Live.core().serverLinks()), links -> Live.core().serverSetLinks(toWire(links)));
+    }
+
+    public static HostLinks of(List<WebLink> links) {
+        return new HostLinks(fromWire(links), ignored -> {});
+    }
+
+    private static List<ServerLink> fromWire(List<WebLink> links) {
+        List<ServerLink> list = new ArrayList<>(links.size());
+        for (WebLink link : links) {
+            try {
+                list.add(new Link(link.title() == null ? Type.values()[link.kind()] : null,
+                        link.title() == null ? null : Texts.fromBytes(link.title()), new URI(link.url())));
+            } catch (URISyntaxException e) {
+                Live.logger().warning("The link " + link.url() + " is no address: " + e.getMessage());
+            }
+        }
+        return list;
     }
 
     private record Link(Type type, Component title, URI url) implements ServerLink {
@@ -90,16 +118,21 @@ public final class HostLinks implements ServerLinks {
 
     private ServerLink add(ServerLink link) {
         links.add(link);
+        changed.accept(this);
         return link;
     }
 
     @Override
     public boolean removeLink(ServerLink link) {
-        return links.remove(link);
+        boolean gone = links.remove(link);
+        if (gone) {
+            changed.accept(this);
+        }
+        return gone;
     }
 
     @Override
     public ServerLinks copy() {
-        return new HostLinks(links);
+        return new HostLinks(links, ignored -> {});
     }
 }

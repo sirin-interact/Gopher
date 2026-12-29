@@ -41,6 +41,7 @@ func eachVersion(t *testing.T, f func(*testing.T, *game, *Commands)) {
 			if env.Lang, err = command.ParseLang(messages, renames); err != nil {
 				t.Fatal(err)
 			}
+			env.Marks = &badges{game: g}
 			f(t, g, New(env))
 		})
 	}

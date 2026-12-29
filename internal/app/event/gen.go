@@ -160,6 +160,7 @@ const (
 	KindGuestPack               Kind = 359
 	KindCookieAnswer            Kind = 360
 	KindGuestSettings           Kind = 361
+	KindLinksSend               Kind = 362
 	KindServerQuery             Kind = 290
 	KindLootRefill              Kind = 291
 	KindPlayerPick              Kind = 250
@@ -270,6 +271,12 @@ type MapInfo struct {
 	Tracking  bool
 	Unlimited bool
 	Locked    bool
+}
+
+type WebLink struct {
+	Kind  uint8
+	Title *text.Text
+	Url   string
 }
 
 type EffectState struct {
@@ -1799,6 +1806,13 @@ type GuestSettings struct { // event 361
 }
 
 func (*GuestSettings) Kind() Kind { return KindGuestSettings }
+
+type LinksSend struct { // event 362
+	Who   Guest
+	Links []WebLink // mut
+}
+
+func (*LinksSend) Kind() Kind { return KindLinksSend }
 
 type ServerQuery struct { // event 290
 	Address  string
