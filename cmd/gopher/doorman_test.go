@@ -48,7 +48,7 @@ func testDoorman(t *testing.T, version string) {
 	r.says("Alice begins, new: true aside")
 	alice.arrives(geom.Vec3{X: 100.5, Y: -60, Z: 100.5})
 	alice.must("arrive", alice.Ready(soon(t)))
-	if !seen.has("commands", "trigger") || seen.has("commands", "teammsg") {
+	if !seen.has("commands", "trigger") || seen.has("commands", "random") {
 		t.Error("the plugin could not take a command away")
 	}
 	refused("Bob", "multiplayer.disconnect.server_full")
