@@ -143,6 +143,9 @@ func (c *Commands) scatter(f *field, spots []spot) (least float64, ok bool, err 
 		for i := range spots {
 			moved = f.shove(spots, i, &least) || moved
 		}
+		if len(spots) == 1 {
+			least = 0 // it has no neighbour
+		}
 		if moved {
 			continue
 		}

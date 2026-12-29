@@ -188,6 +188,12 @@ func TestPluginsWithoutAnyPlugin(t *testing.T) {
 	g.says(t, New(env), "plugins", "Server Plugins (0):")
 }
 
+func TestSpreadOverNothing(t *testing.T) {
+	g := newGame()
+	g.join("Ann", 0, 0, 40, 0)
+	g.says(t, New(g.env()), "spreadplayers 5 5 1 4 false Ann", "commands.spreadplayers.failed.entities(1, 5.5, 5.5, 0.00)")
+}
+
 func TestSpreadplayers(t *testing.T) {
 	g := newGame()
 	c := New(g.env())

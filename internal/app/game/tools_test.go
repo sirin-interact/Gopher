@@ -42,6 +42,12 @@ func TestBrushesAndHornsOfEveryVersion(t *testing.T) {
 		r.must("give Alice minecraft:brush")
 		a.look(0, 40)
 		brush := in.UseOn{Pos: at, Face: geom.North, Cursor: [3]float32{0.5, 0.5, 0}}
+		who := b.person()
+		r.until("the land around Bob", func() (there bool) {
+			b.push(in.BatchDone{ChunksPerTick: 64})
+			r.do(func() { there = who.session.Viewer().Has(at.Chunk()) })
+			return there
+		})
 		a.push(brush)
 		a.wait(30)
 		a.push(in.Dig{Action: in.ReleaseUse})

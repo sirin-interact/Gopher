@@ -2,6 +2,7 @@ package main
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -33,9 +34,10 @@ func testPlainCommands(t *testing.T, k *kit) {
 
 	r.command("forceload add 1600 1600")
 	r.says("Marked chunk [100, 100] in minecraft:overworld to be force loaded")
-	r.command("spreadplayers 100 100 5 40 false @a")
+	r.command("spreadplayers " + place[1] + " " + place[2] + " 5 40 false @a")
 	r.says("Spread 1 ")
-	alice.until("the new place", func() bool { at := alice.feet(); return at.X >= 59 && at.X <= 141 })
+	village, _ := strconv.Atoi(place[1])
+	alice.until("the new place", func() bool { at := int(alice.feet().X); return at >= village-41 && at <= village+41 })
 	r.command("random value 0..1000000 test:one")
 	first := r.expect(regexp.MustCompile(`Randomized value: \d+`), patience)
 	r.command("random reset test:one")
