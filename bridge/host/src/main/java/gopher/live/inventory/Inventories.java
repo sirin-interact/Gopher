@@ -210,7 +210,8 @@ public final class Inventories {
     /** An inventory for the window of a menu. */
     Inventory create(MenuType menu, Component title) {
         for (InventoryType type : InventoryType.values()) {
-            if (type != InventoryType.CHEST && type.getMenuType() == menu && !SAME_AS_OTHERS.contains(type.name())) {
+            if (type != InventoryType.CHEST && !SAME_AS_OTHERS.contains(type.name())
+                    && (type.getMenuType() == menu || type.name().equalsIgnoreCase(menu.getKey().getKey()))) {
                 return create(null, type, type.getDefaultSize(), menu, title);
             }
         }
