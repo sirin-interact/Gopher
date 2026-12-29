@@ -284,6 +284,10 @@ func (s *Service) Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, crea
 	c := lv.get(p)
 	s.hold(lv, c, create, 0, nil)
 	defer s.release(lv, c, create)
+	if c.state != loaded {
+		since := s.opt.Clock()
+		defer func() { s.waited(l, p, since) }()
+	}
 	for c.state != loaded {
 		if lv.closed.Load() { // perhaps by somebody who has just heard of the chunk
 			return nil, ErrClosed

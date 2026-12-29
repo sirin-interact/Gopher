@@ -41,6 +41,11 @@ type Settings struct {
 	DoublingPistons bool // a block that goes in the middle of a stroke is moved all the same, as in the game
 	BreakingPistons bool // one that retracts takes away whatever is in the place of its head, as in the game
 
+	HeadlessPistons bool // one may lose its head without breaking, as in the game
+	LooseHooks      bool // tripwire hooks appear again that go while they look at their string, as in the game
+
+	Still, StillEntities bool // no random ticks, weather and lightning; block entities do nothing
+
 	PortalReach int32 // blocks from a traveller within which a new portal is made
 }
 

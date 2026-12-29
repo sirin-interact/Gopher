@@ -61,7 +61,12 @@ func (m *meter) skip(n uint64) {
 }
 
 // AddPluginWait counts time the tick goroutine spent waiting for plugins.
-func (e *Engine) AddPluginWait(d time.Duration) { e.meter.wait += d }
+func (e *Engine) AddPluginWait(d time.Duration) {
+	e.meter.wait += d
+	if e.survey != nil {
+		e.survey.plugins(d)
+	}
+}
 
 // Stats may be called from any goroutine. Phase and PluginWait are averages over 5 s.
 func (e *Engine) Stats() Stats {

@@ -351,7 +351,7 @@ func (x spawning) Regions(t *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 		s.look(r)
 		r.zone.move(r)
 		r.dwell(t.Number)
-		if r.census.open = 0; len(r.zone.homes) == 0 || !s.rule(r.Level, "minecraft:spawn_mobs") {
+		if r.census.open = 0; len(r.zone.homes) == 0 || r.set.NoArrivals || !s.rule(r.Level, "minecraft:spawn_mobs") {
 			continue
 		}
 		if t.Number%spawnTurns == 0 || r.census.total == nil {
@@ -360,7 +360,7 @@ func (x spawning) Regions(t *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 		monsters := r.difficulty != peaceful && s.rule(r.Level, "minecraft:spawn_monsters")
 		for i := range r.groups {
 			c := &r.groups[i]
-			if c.Cap < 0 || !c.Friendly && !monsters || r.attempts(i, t.Number) == 0 {
+			if c.Cap < 0 || !c.Friendly && !monsters || c.Friendly && r.set.NoAnimals || r.attempts(i, t.Number) == 0 {
 				continue
 			}
 			if !r.full(i) {

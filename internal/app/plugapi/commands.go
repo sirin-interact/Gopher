@@ -61,6 +61,36 @@ func (o ops) ServerDispatch(sender int32, line string) (bool, error) {
 	return ok, nil
 }
 
+// listener keeps what a command says to a sender that a plugin has made.
+type listener struct{ heard []text.Text }
+
+func (*listener) May(int, string) bool { return true }
+func (*listener) Name() text.Text      { return text.Plain("Server") }
+func (l *listener) Send(m text.Text)   { l.heard = append(l.heard, m) }
+
+// ServerAsk runs a line like the console, but only whoever asks hears of it.
+func (o ops) ServerAsk(line string) (Heard, error) {
+	g, who := &o.api.game, &listener{}
+	src := g.Commands.ConsoleSource(false)
+	src.Sender, src.Quiet = who, true
+	src.Outside = func(line string) (bool, error) { return o.api.opt.Host().Command(console, line) }
+	_, ok := g.Commands.Run(src, line)
+	return Heard{Ok: ok, Texts: who.heard}, nil
+}
+
+// TextResolve does nothing to a text without anything to replace.
+func (o ops) TextResolve(t text.Text, as int32) (text.Text, error) {
+	e, err := o.api.optional(as)
+	if err != nil {
+		return t, err
+	}
+	l := (*o.api.levels.Load())[0]
+	if e != nil {
+		l = o.api.game.Entities.Level(e)
+	}
+	return text.Text{Value: o.api.game.Commands.Resolve(t.Value, e, l)}, nil
+}
+
 func (a *API) trust(s *session.Player, line string) (*cmds.Source, error) {
 	p, ok := a.game.Crowd.Of(s.Body())
 	if !ok {

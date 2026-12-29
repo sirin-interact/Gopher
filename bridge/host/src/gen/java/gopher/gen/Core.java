@@ -2514,6 +2514,81 @@ public final class Core {
         return ans.bool();
     }
 
+    /** Op 840, main. */
+    public boolean worldBlast(Loc at, float power, boolean fire, boolean breaks, int source, boolean hurts) {
+        Stack.check(840);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        Loc.write(req, at);
+        req.f32(power);
+        req.bool(fire);
+        req.bool(breaks);
+        req.i32(source);
+        req.bool(hurts);
+        In ans = port.call(840);
+        return ans.bool();
+    }
+
+    /** Op 841, main. */
+    public byte[] entityOrder(int id, String what, byte[] v) {
+        Stack.check(841);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(id);
+        req.str(what);
+        req.bytes(v);
+        In ans = port.call(841);
+        return ans.bytes();
+    }
+
+    /** Op 842, main, loads. */
+    public byte[] blockOrder(int w, int pX, int pY, int pZ, String what, byte[] v) {
+        Stack.check(842);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(pX);
+        req.i32(pY);
+        req.i32(pZ);
+        req.str(what);
+        req.bytes(v);
+        In ans = port.call(842);
+        return ans.bytes();
+    }
+
+    /** Op 843, main. */
+    public byte[] worldFind(Loc at, String what, byte[] v) {
+        Stack.check(843);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        Loc.write(req, at);
+        req.str(what);
+        req.bytes(v);
+        In ans = port.call(843);
+        return ans.bytes();
+    }
+
+    /** Op 844, main. */
+    public Heard serverAsk(String line) {
+        Stack.check(844);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.str(line);
+        In ans = port.call(844);
+        return Heard.read(ans);
+    }
+
+    /** Op 845, main. */
+    public byte[] textResolve(byte[] t, int as) {
+        Stack.check(845);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.bytes(t);
+        req.i32(as);
+        In ans = port.call(845);
+        return ans.bytes();
+    }
+
     /** Op 700, sync. */
     public byte[] structureGet(String name) {
         Stack.check(700);
@@ -2817,5 +2892,23 @@ public final class Core {
         Out req = port.out;
         req.i32(p);
         port.call(811);
+    }
+
+    /** Op 900, free. */
+    public Usage serverUsage() {
+        Stack.check(900);
+        Port port = link.port(Link.FREE);
+        In ans = port.call(900);
+        return Usage.read(ans);
+    }
+
+    /** Op 901, sync. */
+    public String serverRuleDefault(String name) {
+        Stack.check(901);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.str(name);
+        In ans = port.call(901);
+        return ans.str();
     }
 }

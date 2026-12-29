@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -21,6 +22,7 @@ type Config struct {
 	Data    *registry.Data
 	Packets map[string][]string // names by id for "play.serverbound" and "play.clientbound"
 	Views   Views
+	Whole   []string    // components with other items that everybody gets in full, however large they are
 	Warn    func(error) // receives item components that had to be left out, on any goroutine; may be nil
 }
 
@@ -35,6 +37,7 @@ type Codec struct {
 	components []Shape // by id, zero when the component is unknown
 	particles  []Shape // by id, zero when the type has no options
 	metadata   [][]metaField
+	bags       []registry.ID      // components with other items that others get without details when they are large
 	toWire     map[string][]int16 // neutral constant to ordinal, -1 when the version lacks it
 	fromWire   map[string][]int16
 	chunk      chunkLayout
@@ -70,6 +73,11 @@ func New(c Config) (*Codec, error) {
 	problems := slices.Concat(x.bindOut(t, c.Packets["play.clientbound"]), x.bindIn(t, c.Packets["play.serverbound"]), x.bindEnums(), x.bindMetadata(t))
 	x.components = bindShapes(d, componentTypes, t.components, &problems)
 	x.particles = bindShapes(d, particleTypes, t.particles, &problems)
+	for _, name := range [...]string{"minecraft:container", "minecraft:charged_projectiles", "minecraft:bundle_contents"} {
+		if id := d.ID(componentTypes, key.Key(name)); id != registry.None && !slices.ContainsFunc(c.Whole, func(own string) bool { return item.Canonical(own) == name }) {
+			x.bags = append(x.bags, id)
+		}
+	}
 	if len(problems) > 0 {
 		slices.SortFunc(problems, func(a, b error) int { return strings.Compare(a.Error(), b.Error()) })
 		return nil, fmt.Errorf("codec: version %s: %w", d.Version.Name, errors.Join(problems...))

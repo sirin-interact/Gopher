@@ -85,9 +85,10 @@ type Team struct {
 }
 
 type AttrMod struct {
-	Key    string
-	Amount float64
-	Op     uint8
+	Key     string
+	Amount  float64
+	Op      uint8
+	Passing bool
 }
 
 type CoreCommand struct {
@@ -272,6 +273,11 @@ type Pace struct {
 	Sprint int32
 }
 
+type Heard struct {
+	Ok    bool
+	Texts []text.Text
+}
+
 type Renewal struct {
 	Ticket int64
 	Done   bool
@@ -298,6 +304,12 @@ type NewChunk struct {
 	Blocks [][]byte
 	Biomes [][]byte
 	Tiles  []byte
+}
+
+type Usage struct {
+	Busy   int64
+	Memory int64
+	Most   int64
 }
 
 type Err uint8
@@ -1219,6 +1231,26 @@ func (v Old) String() string {
 	return "unknown"
 }
 
+type Ask uint8
+
+const (
+	AskTimes Ask = iota
+	AskOpen
+	AskClose
+	AskPlugins
+	AskListeners
+	AskHeap
+)
+
+var namesAsk = [...]string{"times", "open", "close", "plugins", "listeners", "heap"}
+
+func (v Ask) String() string {
+	if int(v) < len(namesAsk) {
+		return namesAsk[v]
+	}
+	return "unknown"
+}
+
 // Core answers the calls of plugins. Ops of class free also run on goroutines other than the tick goroutine.
 type Core interface {
 	ServerOnline() ([]PlayerInfo, error)                                                                                        // op 100, sync
@@ -1445,6 +1477,12 @@ type Core interface {
 	WorldRefills(w int32) (Refills, error)                                                                                      // op 693, sync
 	TickPace() (Pace, error)                                                                                                    // op 640, sync
 	TickChange(what uint8, v float32) (bool, error)                                                                             // op 641, sync
+	WorldBlast(at Loc, power float32, fire bool, breaks bool, source int32, hurts bool) (bool, error)                           // op 840, main
+	EntityOrder(id int32, what string, v any) (any, error)                                                                      // op 841, main
+	BlockOrder(w int32, p geom.BlockPos, what string, v any) (any, error)                                                       // op 842, main, loads
+	WorldFind(at Loc, what string, v any) (any, error)                                                                          // op 843, main
+	ServerAsk(line string) (Heard, error)                                                                                       // op 844, main
+	TextResolve(t text.Text, as int32) (text.Text, error)                                                                       // op 845, main
 	StructureGet(name string) (*[]byte, error)                                                                                  // op 700, sync
 	StructurePut(name string, file *[]byte) error                                                                               // op 701, main
 	StructureRenew(ticket int64, file []byte) (Renewal, error)                                                                  // op 702, sync
@@ -1474,6 +1512,8 @@ type Core interface {
 	PlayerHurt(p int32, yaw float32) error                                                                                      // op 816, free, oneway
 	PlayerLook(p int32, from uint8, at geom.Vec3, id int32, to uint8) error                                                     // op 817, free, oneway
 	PlayerReconfigure(p int32) error                                                                                            // op 811, main
+	ServerUsage() (Usage, error)                                                                                                // op 900, free
+	ServerRuleDefault(name string) (string, error)                                                                              // op 901, sync
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1853,13 +1893,25 @@ func (Unsupported) ChunkSlimes(int32, int32, int32) (ret bool, err error)   { re
 func (Unsupported) WorldRefills(int32) (ret Refills, err error)             { return ret, ErrUnsupported }
 func (Unsupported) TickPace() (ret Pace, err error)                         { return ret, ErrUnsupported }
 func (Unsupported) TickChange(uint8, float32) (ret bool, err error)         { return ret, ErrUnsupported }
-func (Unsupported) StructureGet(string) (ret *[]byte, err error)            { return ret, ErrUnsupported }
-func (Unsupported) StructurePut(string, *[]byte) error                      { return ErrUnsupported }
-func (Unsupported) StructureRenew(int64, []byte) (ret Renewal, err error)   { return ret, ErrUnsupported }
-func (Unsupported) DataRenew(int64) (ret Renewal, err error)                { return ret, ErrUnsupported }
-func (Unsupported) DataPacks(bool) (ret []PackInfo, err error)              { return ret, ErrUnsupported }
-func (Unsupported) DataEnable(string, bool) error                           { return ErrUnsupported }
-func (Unsupported) DataFix(uint8, int32, []byte) (ret []byte, err error)    { return ret, ErrUnsupported }
+func (Unsupported) WorldBlast(Loc, float32, bool, bool, int32, bool) (ret bool, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) EntityOrder(int32, string, any) (ret any, err error) { return ret, ErrUnsupported }
+func (Unsupported) BlockOrder(int32, geom.BlockPos, string, any) (ret any, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) WorldFind(Loc, string, any) (ret any, err error) { return ret, ErrUnsupported }
+func (Unsupported) ServerAsk(string) (ret Heard, err error)         { return ret, ErrUnsupported }
+func (Unsupported) TextResolve(text.Text, int32) (ret text.Text, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) StructureGet(string) (ret *[]byte, err error)          { return ret, ErrUnsupported }
+func (Unsupported) StructurePut(string, *[]byte) error                    { return ErrUnsupported }
+func (Unsupported) StructureRenew(int64, []byte) (ret Renewal, err error) { return ret, ErrUnsupported }
+func (Unsupported) DataRenew(int64) (ret Renewal, err error)              { return ret, ErrUnsupported }
+func (Unsupported) DataPacks(bool) (ret []PackInfo, err error)            { return ret, ErrUnsupported }
+func (Unsupported) DataEnable(string, bool) error                         { return ErrUnsupported }
+func (Unsupported) DataFix(uint8, int32, []byte) (ret []byte, err error)  { return ret, ErrUnsupported }
 func (Unsupported) WorldDraw(int32, geom.BlockPos, bool, string, int64) (ret *Drawing, err error) {
 	return ret, ErrUnsupported
 }
@@ -1888,3 +1940,5 @@ func (Unsupported) PlayerWords(int32, uint8, []string) error               { ret
 func (Unsupported) PlayerHurt(int32, float32) error                        { return ErrUnsupported }
 func (Unsupported) PlayerLook(int32, uint8, geom.Vec3, int32, uint8) error { return ErrUnsupported }
 func (Unsupported) PlayerReconfigure(int32) error                          { return ErrUnsupported }
+func (Unsupported) ServerUsage() (ret Usage, err error)                    { return ret, ErrUnsupported }
+func (Unsupported) ServerRuleDefault(string) (ret string, err error)       { return ret, ErrUnsupported }

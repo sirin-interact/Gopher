@@ -23,6 +23,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/proc"
 )
 
 var (
@@ -561,6 +562,26 @@ func (h *Helper) try(ctx context.Context, places int, kind byte, request []byte,
 		return ErrClosed
 	}
 	return err
+}
+
+// Usage is what the JVM takes, nothing while there is none.
+func (h *Helper) Usage() proc.Usage {
+	h.mu.Lock()
+	s := h.session
+	h.mu.Unlock()
+	if s == nil {
+		return proc.Usage{}
+	}
+	select {
+	case <-s.ready:
+	default:
+		return proc.Usage{}
+	}
+	if s.child == nil {
+		return proc.Usage{}
+	}
+	u, _ := s.child.Usage() // it may just have ended
+	return u
 }
 
 func (h *Helper) isClosed() bool {
