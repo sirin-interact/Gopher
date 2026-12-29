@@ -91,7 +91,7 @@ func (p *packet) parser() out.Parser {
 	case "resource", "resource_or_tag", "resource_selector", "resource_key", "resource_or_tag_key":
 		r.Registry = key.Key(p.string())
 	case "context_float_provider", "context_int_provider", "loot_modifier", "loot_predicate", "loot_table", "slot_source":
-		p.varint()
+		p.varint() // what they may ask, which clients do not use
 	}
 	return r
 }
@@ -174,6 +174,21 @@ func describe(tree *out.Commands, i int32, path string, lines []string) []string
 	return lines
 }
 
+// alike lets nodes look the same that clients treat in the same way: they ask the server for names that only it knows, told to or not.
+func alike(tree *out.Commands) {
+	for i := range tree.Nodes {
+		n := &tree.Nodes[i]
+		switch p := &n.Parser; {
+		case p.Registry == "minecraft:advancement" || p.Registry == "minecraft:recipe":
+			n.AskServer, n.Parser = true, out.Parser{Type: "minecraft:resource_location"}
+		case slices.Contains(documents, strings.TrimPrefix(string(p.Type), "minecraft:")):
+			n.AskServer, p.Registry = true, ""
+		}
+	}
+}
+
+var documents = []string{"context_float_provider", "context_int_provider", "loot_modifier", "loot_predicate", "loot_table", "slot_source"}
+
 func child(tree *out.Commands, name string) int32 {
 	for _, c := range tree.Nodes[tree.Root].Children {
 		if tree.Nodes[c].Name == name {
@@ -194,6 +209,8 @@ func TestTreeLikeVanilla(t *testing.T) {
 				}
 			}
 		}
+		alike(vanilla)
+		alike(ours)
 		checked := 0
 		for _, i := range ours.Nodes[0].Children {
 			name, builtin := strings.CutPrefix(ours.Nodes[i].Name, vanillaSpace)

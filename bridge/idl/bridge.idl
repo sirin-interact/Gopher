@@ -721,7 +721,7 @@ event 103 UnknownCommand main E2 { sender entity; line str; mut message opt<text
 // client is the protocol of who asks. The icon is a PNG or nothing, the sample are the players that a client shows by name. With -1 players online, clients see no number at all.
 event 104 ServerListPing async E2 { address str; host str; mut motd text; mut max i32; mut online i32; mut icon bytes; mut version str; mut protocol i32; mut sample list<Profile>; mut hidden bool; client i32; }
 event 105 BlockRedstone main E2 { w world; block pos; old u8; mut now u8; }
-event 106 EntityPortal main cancel E2 { id entity; from Loc; mut to Loc; mut search i32; through bool; }
+event 106 EntityPortal main cancel E2 { id entity; from Loc; mut to Loc; mut search i32; through bool; gateway bool; }
 event 107 ExplosionPrime main cancel E2 { id entity; mut radius f32; mut fire bool; }
 // The last two count for the next offers of the same window: from how many levels on it refuses, and whether enchantments may get any level.
 event 108 PrepareAnvil main E2 { p player; view i32; mut result item; mut cost i32; mut materials i32; mut most i32; mut beyond bool; }

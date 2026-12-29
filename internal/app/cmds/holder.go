@@ -26,11 +26,17 @@ func (h *holder) says(what string, first []any, last ...any) (string, []any) {
 	return "commands.data." + h.kind + "." + what, slices.Concat(first, h.name, last)
 }
 
+// plainNames reports whether blocks are arguments with the same name as entities, as since 26.3.
+func (c *Commands) plainNames() bool { return command.HasType(c.env.Data, "slot_source") }
+
 // finder reads which holder a line names.
 type finder func(src *Source, line *command.Context) (*holder, error)
 
 // holders are the words for what has data. role and place name the arguments, change leaves out what nobody can change.
 func (c *Commands) holders(role, place string, change bool, next func(at *command.Node, find finder)) []*command.Node {
+	if c.plainNames() {
+		place = role
+	}
 	var nodes []*command.Node
 	add := func(kind string, arg *command.Node, find finder) {
 		next(arg, find)

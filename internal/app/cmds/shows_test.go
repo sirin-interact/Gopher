@@ -168,7 +168,7 @@ func TestTextsAboutData(t *testing.T) {
 		`{"nbt":"list[]","storage":"a:b","separator":" and "}`:                        "x and y",
 		`{"nbt":"said","storage":"a:b","interpret":true}`:                             "deep 42",
 		`{"nbt":"none","storage":"a:b"}`:                                              "",
-		`{"nbt":"Pos[0]","entity":"Bob"}`:                                             "20d",
+		`{"nbt":"Pos[0]","entity":"Bob"}`:                                             "20.0d",
 		`{"nbt":"Items[0].id","block":"0 0 0"}`:                                       "",
 		`{"selector":"@a","separator":"/"}`:                                           "Alice/Bob",
 		`{"selector":"@a","extra":["!"]}`:                                             "Alice, Bob!",
@@ -285,6 +285,8 @@ func TestBeings(t *testing.T) {
 		{"setblock 1 1 1 stone", "commands.setblock.success(1, 1, 1)"}, {"clone 1 1 1 2 1 2 5 1 5", "commands.clone.success(1)"},
 		{"clone 5 1 5 5 1 5 5 2 5 filtered dirt", "commands.clone.failed"}, {"clone 5 1 5 5 1 5 6 1 5 masked move", "commands.clone.success(1)"},
 		{"clone 0 0 0 9 9 9 0 11 0", "commands.clone.toobig(100, 1000)"},
+		{"clone 6 1 5 6 1 5 to the_nether 6 1 5 strict", "commands.clone.success(1)"}, {"clone from the_nether 6 1 5 6 1 5 to overworld 7 1 5 strict masked move", "commands.clone.success(1)"},
+		{"clone from the_nether 6 1 5 6 1 5 8 1 5", "commands.clone.failed"}, {"clone 6 1 5 6 1 5 to a:b 6 1 5", "argument.dimension.invalid(a:b)"},
 	} {
 		c.Run(src, x[0])
 		said := alice.said()
@@ -296,7 +298,7 @@ func TestBeings(t *testing.T) {
 	same(t, "completion", c.Complete("tag Alice remove b"), "tag Alice remove blue")
 	equal(t, "yaw", alice.body.Body.Rot.Yaw, 90)
 	same(t, "tags of the cow", cow.Tags, "a")
-	for at, want := range map[geom.BlockPos]registry.State{{X: 1, Y: 1, Z: 1}: 1, {X: 5, Y: 1, Z: 5}: 0, {X: 6, Y: 1, Z: 5}: 1} {
+	for at, want := range map[geom.BlockPos]registry.State{{X: 1, Y: 1, Z: 1}: 1, {X: 5, Y: 1, Z: 5}: 0, {X: 6, Y: 1, Z: 5}: 1, {X: 7, Y: 1, Z: 5}: 1} {
 		s, _ := g.levels[0].Blocks.Get(at)
 		equal(t, fmt.Sprint("block at ", at), s, want)
 	}

@@ -383,6 +383,7 @@ func testSnooping(t *testing.T, version string) {
 	e.command("snoop rummage Alice")
 	e.says("Rummaged through everything")
 	e.gets(e.toAlice, "level_particles")
+	e.gets(e.toAlice, "custom_payload", "snoop:note", "a note")
 	e.bob.Close()
 	e.says("Remembers")
 	e.command("snoop trip Alice")

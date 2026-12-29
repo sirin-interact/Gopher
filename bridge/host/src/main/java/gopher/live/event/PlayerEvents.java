@@ -247,7 +247,7 @@ final class PlayerEvents {
         moved(to, event.getTo(), e.to(), e::to);
     }
 
-    private static EndGateway gatewayAt(Location at) {
+    static EndGateway gatewayAt(Location at) {
         for (int y = -1; y <= 1; y++) {
             for (int x = -1; x <= 1; x++) {
                 for (int z = -1; z <= 1; z++) {

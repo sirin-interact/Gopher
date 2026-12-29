@@ -6,7 +6,6 @@ com.destroystokyo.paper.event.entity.EndermanAttackPlayerEvent
 com.destroystokyo.paper.event.entity.EndermanEscapeEvent
 com.destroystokyo.paper.event.entity.EntityJumpEvent
 com.destroystokyo.paper.event.entity.EntityPathfindEvent
-com.destroystokyo.paper.event.entity.EntityTeleportEndGatewayEvent
 com.destroystokyo.paper.event.entity.PhantomPreSpawnEvent
 com.destroystokyo.paper.event.entity.PlayerNaturallySpawnCreaturesEvent
 com.destroystokyo.paper.event.entity.SkeletonHorseTrapEvent

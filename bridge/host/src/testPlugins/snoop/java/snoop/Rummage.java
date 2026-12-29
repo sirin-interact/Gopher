@@ -4,6 +4,7 @@ import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -84,6 +85,17 @@ final class Rummage {
         texts();
         people();
         maps();
+        note();
+    }
+
+    /** Sends a message that the game does not know. */
+    private void note() throws ReflectiveOperationException {
+        Object id = invoke(CRAFT + "util.CraftNamespacedKey", "toMinecraft", new NamespacedKey("snoop", "note"));
+        Class<?> message = Class.forName("net.minecraft.network.protocol.common.custom.DiscardedPayload");
+        Object payload = message.getConstructor(id.getClass(), byte[].class).newInstance(id, "a note".getBytes(StandardCharsets.UTF_8));
+        Class<?> packet = Class.forName("net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket");
+        Object listener = SnoopPlugin.field(invoke(player, "getHandle"), "connection");
+        invoke(listener, "send", packet.getConstructors()[0].newInstance(payload));
     }
 
     private void blocks(Block chest) throws ReflectiveOperationException {
