@@ -71,6 +71,11 @@ public final class ValueObjects {
         if (field.isEmpty()) {
             return Forms.toJava(type, stored.value, stored.shape);
         }
+        int slash = field.indexOf('/');
+        if (slash >= 0) {
+            Compound inner = ((Compound) stored.value).compound(field.substring(0, slash));
+            return inner == null ? null : read(new Stored(inner, null), field.substring(slash + 1), type);
+        }
         Object part = ((Compound) stored.value).get(field);
         Shape shape = stored.shape == null ? null : stored.shape.field(field);
         if (part == null && stored.shape != null) {

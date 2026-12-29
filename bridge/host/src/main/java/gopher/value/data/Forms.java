@@ -4,6 +4,7 @@ import static gopher.value.data.Elements.rawType;
 
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
+import com.google.common.collect.ImmutableList;
 import gopher.synth.HostObject;
 import gopher.value.component.Shape;
 import gopher.value.item.Stacks;
@@ -16,6 +17,7 @@ import io.papermc.paper.potion.SuspiciousEffectEntry;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.TypedKey;
+import io.papermc.paper.registry.data.client.ClientTextureAsset;
 import io.papermc.paper.registry.holder.RegistryHolder;
 import io.papermc.paper.registry.set.RegistryKeySet;
 import io.papermc.paper.registry.set.RegistrySet;
@@ -46,6 +48,8 @@ import org.bukkit.Keyed;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.banner.Pattern;
 import org.bukkit.block.banner.PatternType;
+import org.bukkit.damage.DamageEffect;
+import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ItemType;
 import org.bukkit.inventory.meta.trim.ArmorTrim;
@@ -82,6 +86,15 @@ public final class Forms {
         }
         if (raw == Color.class) {
             return color((Number) stored);
+        }
+        if (raw == ClientTextureAsset.class) {
+            return ClientTextureAsset.clientTextureAsset(Key.key((String) stored));
+        }
+        if (raw == DamageEffect.class) {
+            return EntryValues.damageEffect((String) stored);
+        }
+        if (raw == EquipmentSlotGroup.class) {
+            return EquipmentSlotGroup.getByName((String) stored);
         }
         if (type instanceof ParameterizedType generic) {
             Object converted = generic(raw, generic.getActualTypeArguments(), stored, shape);
@@ -125,6 +138,9 @@ public final class Forms {
         }
         if (raw == RegistryHolder.class) {
             return RegistryValues.holder(Elements.registryOf(rawType(arguments[0])), stored);
+        }
+        if (raw == TypedKey.class) {
+            return TypedKey.create(Elements.registryOf(rawType(arguments[0])), Key.key((String) stored));
         }
         if (raw == TagKey.class) {
             String tag = ((String) stored).substring(stored.toString().startsWith(TAG) ? 1 : 0);
@@ -327,7 +343,19 @@ public final class Forms {
             case ComponentLike text -> Texts.toNbt(text.asComponent());
             case BinaryTagHolder tag -> Snbt.parse(tag.string());
             case PlayerProfile profile -> StoredProfiles.stored(profile);
-            default -> throw new IllegalArgumentException(value.getClass().getName() + " cannot be stored in an item");
+            case EquipmentSlotGroup group -> group.toString();
+            case ClientTextureAsset asset -> asset.identifier().asString();
+            case HostObject object when object.gopher$state() instanceof String name -> name;
+            case Iterable<?> elements -> toStored(ImmutableList.copyOf(elements));
+            default -> partOfEntry(value);
         };
+    }
+
+    private static Object partOfEntry(Object value) {
+        Object stored = EntryValues.stored(value);
+        if (stored == null) {
+            throw new IllegalArgumentException(value.getClass().getName() + " cannot be stored in an item");
+        }
+        return stored;
     }
 }

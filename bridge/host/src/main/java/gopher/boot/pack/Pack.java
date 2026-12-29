@@ -8,7 +8,9 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -21,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class Pack {
     private static final String DEFAULT_NAMESPACE = "minecraft:";
     private static final String JSON = ".json";
+    private static final String TAG = "#";
 
     private final PackTables tables;
     /** Of the game, and then of the server. Nobody changes the lists once others can see them. */
@@ -29,6 +32,7 @@ public final class Pack {
     /** The entries of registries, which stay as they were at the start when the datapacks change. */
     private final Map<String, List<String>> fixed = new ConcurrentHashMap<>();
     private final Map<String, List<String>> registries = new HashMap<>();
+    private final Set<String> data = new HashSet<>();
     private final Map<String, Map<String, Set<String>>> tags = new ConcurrentHashMap<>();
 
     /** Reads the archives in the order in which they were concatenated. Each one knows its own length. */
@@ -62,13 +66,22 @@ public final class Pack {
         PackTables.Table registry = tables.table("registry");
         String[] names = registry.strings("name");
         String[][] entries = registry.stringLists("entries");
+        int[] builtin = registry.ints("builtin");
         for (int i = 0; i < names.length; i++) {
             List<String> keys = new ArrayList<>(entries[i].length);
             for (String entry : entries[i]) {
                 keys.add(qualified(entry));
             }
             registries.put(names[i], keys);
+            if (builtin[i] == 0) {
+                data.add(names[i]);
+            }
         }
+    }
+
+    /** Whether datapacks may add entries. */
+    public boolean isData(String registry) {
+        return data.contains(registry);
     }
 
     private void add(Datapack datapack) {
@@ -92,6 +105,13 @@ public final class Pack {
         tags.clear();
     }
 
+    /** Before there is a game: these bundles come after the files of the game, and may add entries to registries. */
+    public synchronized void begin(List<byte[]> bundles) {
+        List<Datapack> all = new ArrayList<>(List.of(datapacks.getFirst()));
+        bundles.forEach(bundle -> all.add(new Datapack(ByteBuffer.wrap(bundle))));
+        use(all);
+    }
+
     /** Takes over other datapacks of the server while it runs. */
     public synchronized void renew(byte[] bundle) {
         if (fixed.isEmpty()) {
@@ -108,7 +128,7 @@ public final class Pack {
         return key.indexOf(':') < 0 ? DEFAULT_NAMESPACE + key : key;
     }
 
-    /** Keys in the order of their network ids. Entries that only a server datapack has follow at the end, by name. */
+    /** Keys in the order of their network ids. Entries that only a server datapack has follow at the end, by the path of their file. */
     public List<String> keys(String registry) {
         List<String> settled = fixed.get(registry);
         if (settled != null) {
@@ -121,7 +141,7 @@ public final class Pack {
     }
 
     private Collection<String> filesOf(String registry) {
-        Set<String> keys = new TreeSet<>();
+        Set<String> keys = new TreeSet<>(Comparator.comparing(key -> path(registry, key)));
         for (String namespace : namespaces) {
             collect("data/" + namespace + "/" + registry + "/", namespace, keys);
         }
@@ -138,10 +158,15 @@ public final class Pack {
         }
     }
 
+    /** The file of an entry, or with tags/ in front of the registry, of a tag. */
+    public static String path(String registry, String key) {
+        int colon = key.indexOf(':');
+        return "data/" + key.substring(0, colon) + "/" + registry + "/" + key.substring(colon + 1) + JSON;
+    }
+
     /** The definition of a data-driven entry, or an empty object. */
     public JsonObject element(String registry, String key) {
-        int colon = key.indexOf(':');
-        String path = "data/" + key.substring(0, colon) + "/" + registry + "/" + key.substring(colon + 1) + JSON;
+        String path = path(registry, key);
         for (Datapack datapack : datapacks.reversed()) {
             byte[] content = datapack.read(path);
             if (content != null) {
@@ -164,25 +189,29 @@ public final class Pack {
         return tags.computeIfAbsent(registry, this::resolveTags);
     }
 
-    private Map<String, Set<String>> resolveTags(String registry) {
+    /** One line of a tag. The name of another tag begins with #. */
+    public record Line(String name, boolean required) {}
+
+    /** The lines of all tags of a registry. */
+    public Map<String, List<Line>> lines(String registry) {
         Set<String> names = new TreeSet<>();
-        Map<String, List<String>> declared = new HashMap<>();
         for (String namespace : namespaces) {
-            String folder = "data/" + namespace + "/tags/" + registry + "/";
-            Set<String> own = new TreeSet<>();
-            collect(folder, namespace, own);
-            for (String name : own) {
-                declared.put(name, entries(folder + name.substring(namespace.length() + 1) + JSON));
-            }
-            names.addAll(own);
+            collect("data/" + namespace + "/tags/" + registry + "/", namespace, names);
         }
+        Map<String, List<Line>> declared = new LinkedHashMap<>();
+        names.forEach(name -> declared.put(name, entries(path("tags/" + registry, name))));
+        return declared;
+    }
+
+    private Map<String, Set<String>> resolveTags(String registry) {
+        Map<String, List<Line>> declared = lines(registry);
         Map<String, Set<String>> resolved = new LinkedHashMap<>();
-        names.forEach(name -> resolve(name, declared, resolved));
+        declared.keySet().forEach(name -> resolve(name, declared, resolved));
         return resolved;
     }
 
-    private List<String> entries(String path) {
-        List<String> entries = new ArrayList<>();
+    private List<Line> entries(String path) {
+        List<Line> entries = new ArrayList<>();
         for (Datapack datapack : datapacks) {
             byte[] content = datapack.read(path);
             if (content == null) {
@@ -193,25 +222,28 @@ public final class Pack {
                 entries.clear();
             }
             for (JsonElement value : tag.getAsJsonArray("values")) {
-                entries.add(value.isJsonObject() ? value.getAsJsonObject().get("id").getAsString() : value.getAsString());
+                JsonObject detailed = value.isJsonObject() ? value.getAsJsonObject() : null;
+                String name = detailed == null ? value.getAsString() : detailed.get("id").getAsString();
+                boolean required = detailed == null || !detailed.has("required") || detailed.get("required").getAsBoolean();
+                entries.add(new Line(name.startsWith(TAG) ? TAG + qualified(name.substring(1)) : qualified(name), required));
             }
         }
         return entries;
     }
 
     private static Set<String> resolve(
-            String name, Map<String, List<String>> declared, Map<String, Set<String>> resolved) {
+            String name, Map<String, List<Line>> declared, Map<String, Set<String>> resolved) {
         Set<String> members = resolved.get(name);
         if (members != null) {
             return members;
         }
         members = new LinkedHashSet<>();
         resolved.put(name, members);
-        for (String entry : declared.getOrDefault(name, List.of())) {
-            if (entry.startsWith("#")) {
-                members.addAll(resolve(qualified(entry.substring(1)), declared, resolved));
+        for (Line entry : declared.getOrDefault(name, List.of())) {
+            if (entry.name.startsWith(TAG)) {
+                members.addAll(resolve(entry.name.substring(1), declared, resolved));
             } else {
-                members.add(qualified(entry));
+                members.add(entry.name);
             }
         }
         return members;

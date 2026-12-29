@@ -46,7 +46,12 @@ const (
 )
 
 // assemble builds everything that needs the version data. It runs on the tick goroutine.
-func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
+func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, error) {
+	if s.early {
+		if err := s.askEarly(ctx); err != nil {
+			return nil, err
+		}
+	}
 	s.log.Infof("Loaded the data of Minecraft %s with %d blocks and %d items", s.data.Version.Name, len(s.data.Blocks), len(s.data.Items))
 	files, err := s.openFiles()
 	if err != nil {
@@ -70,8 +75,7 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 	boot := port.Boot{Data: s.data, Version: s.terminal.version}
 	if s.host != nil {
 		s.host.Attach(pluginhost.Game{Core: g.API().Core(), Async: g.API().Async(), Loop: s.server.Engine()})
-		boot.Flags = s.hostFlags()
-		if boot.Dir, err = os.Getwd(); err != nil {
+		if boot, err = s.boot(); err != nil {
 			return nil, err
 		}
 	}
@@ -286,7 +290,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Data: s.data,
 		Memory: s.memory,
-		Levels: helped{f.level, s.helper, lands, s.log, &root{}}, Chunks: f.chunks, Datapacks: &datapacks{pack: s.pack, dir: levelDir(c), data: s.data}, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
+		Levels: helped{f.level, s.helper, lands, s.log, &root{}}, Chunks: f.chunks, Datapacks: s.shelf, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
 		Sessions: session.Settings{
 			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
 			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,

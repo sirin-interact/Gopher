@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
@@ -59,7 +60,9 @@ type site struct {
 	shares     *mem.Shares
 	files      *provision.Provisioner
 	pack       provision.Pack
+	shelf      *datapacks
 	data       *registry.Data
+	early      bool             // a plugin wants to change data before anybody uses it
 	helper     *helper.Helper   // nil until the data is there
 	host       *pluginhost.Host // nil without plugins
 	flags      []string         // for its JVM
@@ -118,11 +121,9 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 			if err != nil {
 				return err
 			}
-			if s.data, err = loadData(s.pack, levelDir(s.settings), s.log); err != nil {
+			s.shelf = &datapacks{pack: s.pack, dir: levelDir(s.settings)}
+			if err := s.readData(); err != nil {
 				return err
-			}
-			for _, name := range raiseLimits(s.data, settings.Highest) {
-				s.log.Warnf("attributes.overrides names %s, which Minecraft %s does not have", name, t.version)
 			}
 			return s.takeOver(ctx)
 		}},
@@ -148,6 +149,16 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		s.startAgain()
 	}
 	return code, nil
+}
+
+func (s *site) readData() (err error) {
+	if s.data, err = s.shelf.load(s.log); err != nil {
+		return err
+	}
+	for _, name := range raiseLimits(s.data, s.settings.Highest) {
+		s.shelf.warn(s.log, fmt.Errorf("attributes.overrides names %s, which Minecraft %s does not have", name, s.data.Version.Name))
+	}
+	return nil
 }
 
 // causeOf: Windows reports a closed console as SIGTERM and ends the process a few seconds later.

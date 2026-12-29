@@ -92,13 +92,17 @@ public final class LiveModule implements LiveObjects {
         this.server = (LiveServer) server;
         Registries.initialise();
         events.start();
+        prepare();
+    }
+
+    @Override
+    public void begun() {
         Live.operators().load();
         List<CommandHub.CoreCommand> commands = new ArrayList<>();
         Live.core().serverCommands().forEach(command ->
                 commands.add(new CommandHub.CoreCommand(command.name(), command.about(), command.permission())));
         server.commands().addCoreCommands(commands, (sender, line) -> Live.core().serverDispatch(idOf(sender), line));
         server.commands().onTreeChange(() -> Live.players().online().forEach(Player::updateCommands));
-        prepare();
     }
 
     /** Builds what the first event of a kind needs, because a tick would wait for it later. */

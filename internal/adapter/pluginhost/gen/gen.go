@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x3462682436467167
+const Schema uint64 = 0x773a742d98fa412a
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -413,6 +413,38 @@ func readNode(args *msg.Reader) (v plugapi.Node) {
 	return v
 }
 
+func writeFoundPack(res *msg.Writer, v plugapi.FoundPack) {
+	res.Str(v.Name)
+	res.Str(v.File)
+	res.Str(v.Inside)
+	res.Bool(v.Always)
+	res.Bool(v.Bottom)
+	res.Bool(v.Fixed)
+}
+
+func readFoundPack(args *msg.Reader) (v plugapi.FoundPack) {
+	v.Name = args.Str()
+	v.File = args.Str()
+	v.Inside = args.Str()
+	v.Always = args.Bool()
+	v.Bottom = args.Bool()
+	v.Fixed = args.Bool()
+	return v
+}
+
+func writeDiscovery(res *msg.Writer, v plugapi.Discovery) {
+	writeList(res, v.Packs, writeFoundPack)
+	writeList(res, v.Gone, (*msg.Writer).Str)
+	res.Bool(v.Changes)
+}
+
+func readDiscovery(args *msg.Reader) (v plugapi.Discovery) {
+	v.Packs = readList(args, 15, readFoundPack)
+	v.Gone = readList(args, 4, (*msg.Reader).Str)
+	v.Changes = args.Bool()
+	return v
+}
+
 func writeInvInfo(res *msg.Writer, v plugapi.InvInfo) {
 	res.Str(v.Kind)
 	res.I32(v.Size)
@@ -761,6 +793,7 @@ func writePackInfo(res *msg.Writer, v plugapi.PackInfo) {
 	res.Bool(v.Own)
 	res.Bool(v.Enabled)
 	res.Str(v.Problem)
+	res.U8(v.Source)
 }
 
 func readPackInfo(args *msg.Reader) (v plugapi.PackInfo) {
@@ -769,6 +802,7 @@ func readPackInfo(args *msg.Reader) (v plugapi.PackInfo) {
 	v.Own = args.Bool()
 	v.Enabled = args.Bool()
 	v.Problem = args.Str()
+	v.Source = args.U8()
 	return v
 }
 
@@ -3816,6 +3850,8 @@ func opDataEnable(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 const (
 	CallBoot         uint16 = 1
 	CallLoad         uint16 = 2
+	CallDiscover     uint16 = 780
+	CallCompose      uint16 = 781
 	CallEnable       uint16 = 3
 	CallHeartbeat    uint16 = 4
 	CallDisable      uint16 = 5
@@ -3835,6 +3871,8 @@ const (
 var calls = map[uint16]string{
 	CallBoot:         "boot",
 	CallLoad:         "load",
+	CallDiscover:     "discover",
+	CallCompose:      "compose",
 	CallEnable:       "enable",
 	CallHeartbeat:    "heartbeat",
 	CallDisable:      "disable",
@@ -3873,6 +3911,31 @@ func (c Client) Load() ([]string, error) {
 		return none, err
 	}
 	ret := readList(args, 4, (*msg.Reader).Str)
+	return ret, c.T.End(args)
+}
+
+func (c Client) Discover(known []plugapi.PackInfo) (plugapi.Discovery, error) {
+	res := c.T.Begin()
+	writeList(res, known, writePackInfo)
+	args, err := c.T.Call(CallDiscover)
+	if err != nil {
+		var none plugapi.Discovery
+		return none, err
+	}
+	ret := readDiscovery(args)
+	return ret, c.T.End(args)
+}
+
+func (c Client) Compose(files []byte, again bool) ([]byte, error) {
+	res := c.T.Begin()
+	res.Bytes(files)
+	res.Bool(again)
+	args, err := c.T.Call(CallCompose)
+	if err != nil {
+		var none []byte
+		return none, err
+	}
+	ret := args.Bytes()
 	return ret, c.T.End(args)
 }
 

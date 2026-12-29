@@ -16,7 +16,7 @@ final class FieldNames {
             "OminousBottleAmplifier", "JukeboxPlayable", "SulfurCubeContent", "UseRemainder", "SuspiciousStewEffects",
             "ItemAdventurePredicate", "ItemAttributeModifiers", "MapDecorations", "ItemArmorTrim");
 
-    /** Where the API uses another word than the game. */
+    /** Where the API uses another word than the game. A slash leads into a value inside. */
     private static final Map<String, String> RENAMED = Map.ofEntries(
             Map.entry("Consumable.consumeEffects", "on_consume_effects"),
             Map.entry("Consumable.effects", "on_consume_effects"),
@@ -37,6 +37,22 @@ final class FieldNames {
             Map.entry("SoundEventRegistryEntry.fixedRange", "range"),
             Map.entry("TrimMaterialRegistryEntry.baseAssetPath", "asset_name"),
             Map.entry("TrimMaterialRegistryEntry.assetPathOverrides", "override_armor_assets"),
+            Map.entry("EnchantmentRegistryEntry.minimumCost", "min_cost"),
+            Map.entry("EnchantmentRegistryEntry.maximumCost", "max_cost"),
+            Map.entry("EnchantmentRegistryEntry.activeSlots", "slots"),
+            Map.entry("EnchantmentRegistryEntry.exclusiveWith", "exclusive_set"),
+            Map.entry("EnchantmentCost.baseCost", "base"),
+            Map.entry("EnchantmentCost.additionalPerLevelCost", "per_level_above_first"),
+            Map.entry("DamageTypeRegistryEntry.damageScaling", "scaling"),
+            Map.entry("DamageTypeRegistryEntry.damageEffect", "effects"),
+            Map.entry("WolfVariantRegistryEntry.angryClientTextureAsset", "assets/angry"),
+            Map.entry("WolfVariantRegistryEntry.wildClientTextureAsset", "assets/wild"),
+            Map.entry("WolfVariantRegistryEntry.tameClientTextureAsset", "assets/tame"),
+            Map.entry("WolfVariantRegistryEntry.babyAngryClientTextureAsset", "baby_assets/angry"),
+            Map.entry("WolfVariantRegistryEntry.babyWildClientTextureAsset", "baby_assets/wild"),
+            Map.entry("WolfVariantRegistryEntry.babyTameClientTextureAsset", "baby_assets/tame"),
+            Map.entry("ExplosionSettings.incendiary", "causes_fire"),
+            Map.entry("ExplosionSettings.fuseTicks", "fuse"),
             Map.entry("WritableBookContent.addFilteredPage", "pages"),
             Map.entry("WrittenBookContent.addFilteredPage", "pages"),
             Map.entry("WrittenBookContent.filteredTitle", "title"));
@@ -63,7 +79,14 @@ final class FieldNames {
             return WHOLE;
         }
         String renamed = RENAMED.get(type + '.' + method);
-        return renamed != null ? renamed : snake(method);
+        if (renamed != null) {
+            return renamed;
+        }
+        return switch (method) {
+            case "clientTextureAsset" -> "asset_id";
+            case "babyClientTextureAsset" -> "baby_asset_id";
+            default -> snake(method);
+        };
     }
 
     private static String snake(String name) {

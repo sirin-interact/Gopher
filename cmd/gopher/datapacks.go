@@ -17,10 +17,12 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
 const (
@@ -29,18 +31,23 @@ const (
 	packFile    = "pack.mcmeta"
 )
 
-// datapacks finds and reads those in the folder of a world.
+// datapacks finds and reads those in the folder of a world and those that plugins bring along.
 type datapacks struct {
 	pack provision.Pack
 	dir  string         // of the world
 	data *registry.Data // that is in use, nil at the start
+
+	plugins []plugapi.FoundPack
+	gone    []string              // that a plugin hides
+	changes *versionpack.Datapack // of registries and tags by plugins, on top of everything else; may be nil
+	said    map[string]bool       // problems, because the start may read the same files again
 }
 
 func (d *datapacks) options(packs []versionpack.Datapack, warn func(error)) versionpack.Options {
 	return versionpack.Options{Pack: d.pack.Static, Bundle: d.pack.Datapack, Datapacks: packs, Layouts: codec.Layouts, Warn: warn}
 }
 
-// found lists the names of what may be a datapack.
+// found lists the names of what may be a datapack in the folder of the world.
 func (d *datapacks) found() (names []string, err error) {
 	entries, err := os.ReadDir(filepath.Join(d.dir, "datapacks"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -55,9 +62,9 @@ func (d *datapacks) found() (names []string, err error) {
 	return names, nil
 }
 
-// chosen returns the datapacks that count at the start, lowest priority first. Those that the world does not know yet come last.
-func (d *datapacks) chosen() ([]string, error) {
-	found, err := d.found()
+// chosen returns the datapacks that count at the start, lowest priority first.
+func (d *datapacks) chosen(warn func(error)) ([]string, error) {
+	found, err := d.list()
 	if err != nil {
 		return nil, err
 	}
@@ -66,36 +73,53 @@ func (d *datapacks) chosen() ([]string, error) {
 	listed := func(list string) (names []string) {
 		l, _ := state.List(list)
 		for i := range l.Len() {
-			if name, ok := l.Items[i].(string); ok && slices.Contains(found, name) {
+			if name, ok := l.Items[i].(string); ok {
 				names = append(names, name)
 			}
 		}
 		return names
 	}
-	names, off := listed("Enabled"), listed("Disabled")
-	for _, name := range found {
-		if !slices.Contains(names, name) && !slices.Contains(off, name) {
-			names = append(names, name)
+	off := listed("Disabled")
+	for _, p := range found {
+		if p.Problem != "" && !slices.Contains(off, p.Name) {
+			warn(fmt.Errorf("datapack %s: skipped, %s", p.Name, p.Problem))
 		}
 	}
-	return names, nil
+	return port.OrderPacks(found, listed("Enabled"), off, true), nil
+}
+
+// place returns where the files of a datapack are, and the folder in there.
+func (d *datapacks) place(name string) (file, inside string) {
+	for _, p := range d.plugins {
+		if p.Name == name {
+			return p.File, p.Inside
+		}
+	}
+	return filepath.Join(d.dir, "datapacks", filepath.Base(name)), ""
 }
 
 // openPack returns the files of a datapack.
-func (d *datapacks) openPack(name string) (fs.FS, io.Closer, error) {
-	file := filepath.Join(d.dir, "datapacks", filepath.Base(name))
+func (d *datapacks) openPack(name string) (files fs.FS, closer io.Closer, err error) {
+	file, inside := d.place(name)
 	info, err := os.Stat(file)
 	if err != nil {
 		return nil, nil, err
 	}
 	if info.IsDir() {
-		return os.DirFS(file), io.NopCloser(nil), nil
+		files, closer = os.DirFS(file), io.NopCloser(nil)
+	} else {
+		z, err := zip.OpenReader(file)
+		if err != nil {
+			return nil, nil, err
+		}
+		files, closer = z, z
 	}
-	z, err := zip.OpenReader(file)
-	if err != nil {
-		return nil, nil, err
+	if inside != "" {
+		if files, err = fs.Sub(files, inside); err != nil {
+			return nil, nil, errors.Join(err, closer.Close())
+		}
 	}
-	return z, z, nil
+	return files, closer, nil
 }
 
 func (d *datapacks) open(names []string, broken func(error)) (packs []versionpack.Datapack, done func()) {
@@ -106,7 +130,7 @@ func (d *datapacks) open(names []string, broken func(error)) (packs []versionpac
 		}
 	}
 	for _, name := range names {
-		if !strings.HasPrefix(name, inFolder) {
+		if name == vanillaPack {
 			continue
 		}
 		files, closer, err := d.openPack(name)
@@ -117,18 +141,38 @@ func (d *datapacks) open(names []string, broken func(error)) (packs []versionpac
 		open = append(open, closer)
 		packs = append(packs, versionpack.Datapack{Name: name, FS: files})
 	}
+	if d.changes != nil {
+		packs = append(packs, *d.changes)
+	}
 	return packs, done
 }
 
 func (d *datapacks) Datapacks() ([]port.Datapack, error) {
+	list, err := d.list()
+	if err == nil {
+		list[0].Description = text.Text{Value: "The data of Minecraft " + d.data.Version.Name}
+	}
+	return list, err
+}
+
+// list begins with the one of the game.
+func (d *datapacks) list() ([]port.Datapack, error) {
 	names, err := d.found()
 	if err != nil {
 		return nil, err
 	}
-	list := []port.Datapack{{Name: vanillaPack, Own: true, Description: text.Text{Value: "The data of Minecraft " + d.data.Version.Name}}}
+	list := []port.Datapack{{Name: vanillaPack, Source: port.OfGame}}
 	for _, name := range names {
-		p := port.Datapack{Name: name}
-		files, closer, err := d.openPack(name)
+		if !slices.Contains(d.gone, name) {
+			list = append(list, port.Datapack{Name: name, Source: port.OfWorld})
+		}
+	}
+	for _, p := range d.plugins {
+		list = append(list, port.Datapack{Name: p.Name, Source: port.OfPlugin, Always: p.Always, Bottom: p.Bottom, Fixed: p.Fixed})
+	}
+	for i := range list[1:] {
+		p := &list[i+1]
+		files, closer, err := d.openPack(p.Name)
 		if err == nil {
 			p.Description, err = describePack(files)
 			err = errors.Join(err, closer.Close())
@@ -136,9 +180,32 @@ func (d *datapacks) Datapacks() ([]port.Datapack, error) {
 		if err != nil {
 			p.Problem = err.Error()
 		}
-		list = append(list, p)
 	}
 	return list, nil
+}
+
+// warn says everything only once.
+func (d *datapacks) warn(logger log.Logger, err error) {
+	if d.said == nil {
+		d.said = map[string]bool{}
+	}
+	if text := err.Error(); !d.said[text] {
+		d.said[text] = true
+		logger.Warnf("%s", text)
+	}
+}
+
+// load reads everything at the start.
+func (d *datapacks) load(logger log.Logger) (*registry.Data, error) {
+	warn := func(err error) { d.warn(logger, err) }
+	names, err := d.chosen(warn)
+	if err != nil {
+		warn(err)
+	}
+	packs, done := d.open(names, warn)
+	defer done()
+	d.data, err = versionpack.Load(d.options(packs, warn))
+	return d.data, err
 }
 
 func describePack(files fs.FS) (t text.Text, err error) {

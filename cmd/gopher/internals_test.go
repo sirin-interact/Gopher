@@ -526,8 +526,6 @@ func tryGraves(e *insider) {
 }
 
 func tryVeins(e *insider) {
-	e.alice.runs("veinminer blocks add minecraft:coal_ore")
-	e.alice.hears("Added minecraft:coal_ore")
 	e.command("gamemode survival Bob")
 	at := e.bob.feet()
 	first, second := geom.BlockPos{X: at.X + 1, Y: at.Y, Z: at.Z}, geom.BlockPos{X: at.X + 1, Y: at.Y + 1, Z: at.Z}

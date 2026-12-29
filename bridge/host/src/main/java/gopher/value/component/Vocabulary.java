@@ -20,6 +20,11 @@ public final class Vocabulary {
         this.pack = pack;
     }
 
+    /** Reads the names again, which plugins may have changed before there is a game. */
+    public void renew() {
+        registries.clear();
+    }
+
     private Entries entries(String registry) {
         Entries known = registries.get(registry);
         if (known == null) {

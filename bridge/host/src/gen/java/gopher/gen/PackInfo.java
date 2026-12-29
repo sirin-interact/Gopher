@@ -2,16 +2,17 @@
 
 package gopher.gen;
 
-public record PackInfo(String name, byte[] about, boolean own, boolean enabled, String problem) {
+public record PackInfo(String name, byte[] about, boolean own, boolean enabled, String problem, int source) {
     static void write(Out out, PackInfo v) {
         out.str(v.name());
         out.bytes(v.about());
         out.bool(v.own());
         out.bool(v.enabled());
         out.str(v.problem());
+        out.u8(v.source());
     }
 
     static PackInfo read(In in) {
-        return new PackInfo(in.str(), in.bytes(), in.bool(), in.bool(), in.str());
+        return new PackInfo(in.str(), in.bytes(), in.bool(), in.bool(), in.str(), in.u8());
     }
 }

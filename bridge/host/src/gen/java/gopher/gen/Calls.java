@@ -13,6 +13,12 @@ public interface Calls {
     /** Call 2. */
     List<String> load();
 
+    /** Call 780. */
+    Discovery discover(List<PackInfo> known);
+
+    /** Call 781. */
+    byte[] compose(byte[] files, boolean again);
+
     /** Call 3. */
     void enable(boolean postworld);
 
@@ -71,6 +77,21 @@ public interface Calls {
                 List<String> ret = calls.load();
                 out.reset();
                 out.list(ret, Out::str);
+            }
+            case 780 -> {
+                List<PackInfo> known = in.list(PackInfo::read);
+                in.end();
+                Discovery ret = calls.discover(known);
+                out.reset();
+                Discovery.write(out, ret);
+            }
+            case 781 -> {
+                byte[] files = in.bytes();
+                boolean again = in.bool();
+                in.end();
+                byte[] ret = calls.compose(files, again);
+                out.reset();
+                out.bytes(ret);
             }
             case 3 -> {
                 boolean postworld = in.bool();

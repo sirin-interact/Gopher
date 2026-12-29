@@ -107,6 +107,21 @@ type Node struct {
 	Literals []string
 }
 
+type FoundPack struct {
+	Name   string
+	File   string
+	Inside string
+	Always bool
+	Bottom bool
+	Fixed  bool
+}
+
+type Discovery struct {
+	Packs   []FoundPack
+	Gone    []string
+	Changes bool
+}
+
 type InvInfo struct {
 	Kind   string
 	Size   int32
@@ -262,6 +277,7 @@ type PackInfo struct {
 	Own     bool
 	Enabled bool
 	Problem string
+	Source  uint8
 }
 
 type Err uint8
@@ -1399,6 +1415,8 @@ type Core interface {
 type Host interface {
 	Boot(data []byte, dir string, version string) error                // call 1
 	Load() ([]string, error)                                           // call 2
+	Discover(known []PackInfo) (Discovery, error)                      // call 780
+	Compose(files []byte, again bool) ([]byte, error)                  // call 781
 	Enable(postworld bool) error                                       // call 3
 	Heartbeat(tick int64) error                                        // call 4
 	Disable() error                                                    // call 5

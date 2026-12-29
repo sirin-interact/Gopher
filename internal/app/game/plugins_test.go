@@ -37,13 +37,15 @@ type host struct {
 	core            plugapi.Core
 }
 
-func (*host) Boot([]byte, string, string) error  { return nil }
-func (*host) Load() ([]string, error)            { return nil, nil }
-func (*host) Enable(bool) error                  { return nil }
-func (*host) Heartbeat(int64) error              { return nil }
-func (*host) Disable() error                     { return nil }
-func (*host) Tree(int32) ([]plugapi.Node, error) { return nil, nil }
-func (*host) WorldRemoved(int32) error           { return nil }
+func (*host) Boot([]byte, string, string) error                            { return nil }
+func (*host) Load() ([]string, error)                                      { return nil, nil }
+func (*host) Discover([]plugapi.PackInfo) (d plugapi.Discovery, err error) { return d, nil }
+func (*host) Compose([]byte, bool) ([]byte, error)                         { return nil, nil }
+func (*host) Enable(bool) error                                            { return nil }
+func (*host) Heartbeat(int64) error                                        { return nil }
+func (*host) Disable() error                                               { return nil }
+func (*host) Tree(int32) ([]plugapi.Node, error)                           { return nil, nil }
+func (*host) WorldRemoved(int32) error                                     { return nil }
 func (h *host) Generator(_, name, wanted string) (*string, error) {
 	h.lines = append(h.lines, wanted+" for "+name)
 	return h.under, nil
