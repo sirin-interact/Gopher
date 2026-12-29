@@ -685,6 +685,7 @@ func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 	if info.Is("AbstractMinecart") {
 		x := &Cart{Hull: h, Seat: info.Class == "Minecart"}
 		x.turned, _ = c.Bool("FlippedRotation")
+		x.tuning = readTuning(c)
 		x.Fuel, x.Push = number(c, "Fuel", 0), geom.Vec3{X: decimal(c, "PushX", 0), Z: decimal(c, "PushZ", 0)}
 		if x.drag = freeDrag; info.Is("AbstractMinecartContainer") {
 			x.drag = float64(fullDrag + emptyBonus*fullest)

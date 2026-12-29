@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -62,6 +63,7 @@ type Level struct {
 	open   bool         // changes with mu and inUse held, one of them is enough to read it
 	locks  []*os.File
 	levels map[string]*nbt.Compound // Data of level.dat by folder. Only 1.21.11 on Paper has more than one
+	drafts drafts
 	ids    worldIDs
 }
 
@@ -255,7 +257,7 @@ func (l *Level) readLevel(dir string) (*nbt.Compound, error) {
 
 func (l *Level) writeLevel(dir string, data *nbt.Compound) error {
 	name := levelFile(dir)
-	if err := writeNBT(name, name+"_old", nbt.NewCompound().Put("Data", data)); err != nil {
+	if err := l.putNBT(name, name+"_old", nbt.NewCompound().Put("Data", data)); err != nil {
 		return err
 	}
 	l.levels[dir] = data
@@ -348,15 +350,38 @@ func (l *Level) info(main *nbt.Compound, dims []*world.Dimension, seed int64) (*
 	return i, nil
 }
 
-// Save writes level.dat. The caller sets "initialized" in info.Raw once the spawn of a new world is chosen.
+// Save writes level.dat. The caller sets "initialized" in info.Raw once the spawn of a new world is chosen. Others get their turn between two
+// files, and worlds that were dropped meanwhile are left out. One that cannot be written does not stop the others.
 func (l *Level) Save(info *port.LevelInfo) error {
+	if int(info.Difficulty) >= len(difficulties) {
+		return fmt.Errorf("save world %s: unknown difficulty %d", l.o.Dir, info.Difficulty)
+	}
+	errs := []error{l.settleAll()}
+	others, err := l.saveLevel(info)
+	if errors.Is(err, ErrClosed) {
+		return err
+	}
+	errs = append(errs, err)
+	for _, dir := range others {
+		errs = append(errs, l.saveRoot(dir, info))
+	}
+	if !l.layout.old && l.layout.paper {
+		for _, d := range info.Dimensions {
+			errs = append(errs, l.saveTime(d.Key, info))
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("save world %s: %w", l.o.Dir, err)
+	}
+	return nil
+}
+
+// saveLevel writes the level.dat of the level and returns the folders of those that other worlds have.
+func (l *Level) saveLevel(info *port.LevelInfo) (others []string, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if !l.open {
-		return ErrClosed
-	}
-	if int(info.Difficulty) >= len(difficulties) {
-		return fmt.Errorf("save world %s: unknown difficulty %d", l.o.Dir, info.Difficulty)
+		return nil, ErrClosed
 	}
 	data := info.Raw.Clone()
 	if data == nil {
@@ -373,24 +398,41 @@ func (l *Level) Save(info *port.LevelInfo) error {
 	}
 	l.describe(data, info)
 	for dir := range l.levels {
-		d := data
-		if dir != l.o.Dir { // the other worlds of Paper have rules, weather and a spawn of their own
-			d = l.levels[dir].Clone()
-			d.Put("Time", info.GameTime).Put("LastPlayed", time.Now().UnixMilli())
-		}
-		if err := l.writeLevel(dir, d); err != nil {
-			return fmt.Errorf("save world %s: %w", l.o.Dir, err)
+		if dir != l.o.Dir {
+			others = append(others, dir)
 		}
 	}
-	if l.layout.old || !l.layout.paper {
+	return others, l.writeLevel(l.o.Dir, data)
+}
+
+// saveRoot writes the level.dat of another world of Paper, which has rules, weather and a spawn of its own.
+func (l *Level) saveRoot(dir string, info *port.LevelInfo) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.open {
+		return ErrClosed
+	}
+	data := l.levels[dir].Clone()
+	if data == nil {
 		return nil
 	}
-	for _, d := range info.Dimensions {
-		if err := l.saveOverrides(d.Key, info); err != nil {
-			return fmt.Errorf("save world %s: %w", l.o.Dir, err)
-		}
+	return l.writeLevel(dir, data.Put("Time", info.GameTime).Put("LastPlayed", time.Now().UnixMilli()))
+}
+
+// saveTime is saveOverrides for a world that may be gone.
+func (l *Level) saveTime(dim key.Key, info *port.LevelInfo) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.open {
+		return ErrClosed
 	}
-	return nil
+	if _, ok := l.ids.id(dim); !ok {
+		return nil
+	}
+	if err := l.settle(dim); err != nil {
+		return err
+	}
+	return l.saveOverrides(dim, info)
 }
 
 func (l *Level) describe(data *nbt.Compound, info *port.LevelInfo) {
@@ -447,7 +489,10 @@ func (l *Level) saveOverrides(dim key.Key, info *port.LevelInfo) error {
 		data = nbt.NewCompound().Put("game_type", kind)
 	}
 	initialized, _ := info.Raw.Bool("initialized")
-	data.Put("game_time", info.GameTime).PutBool("initialized", initialized)
+	data.Put("game_time", info.GameTime)
+	if _, added := l.layout.added.of(dim); !added { // the others know it themselves
+		data.PutBool("initialized", initialized)
+	}
 	if fresh || dim == overworld {
 		spawn, _ := data.Compound("spawn")
 		if spawn == nil {
@@ -477,7 +522,17 @@ func (l *Level) Saved(d *world.Dimension, name key.Key) (*nbt.Compound, error) {
 	if name == genSettings && dimensionKey(d) == overworld {
 		return l.settings()
 	}
-	return l.saved(dimensionKey(d), name)
+	data, err := l.saved(dimensionKey(d), name)
+	if errors.Is(err, ErrCorrupted) && !vital(name) {
+		l.o.Log.Errorf("The server goes on without this, and a copy of the file is next to it: %v", err)
+		return nil, nil
+	}
+	return data, err
+}
+
+// vital data has to be repaired, because new land and maps would spoil the old ones without it.
+func vital(name key.Key) bool {
+	return name == genSettings || strings.HasPrefix(string(name), "minecraft:maps/") || strings.HasSuffix(string(name), ":command_storage")
 }
 
 // settings returns those of the level together with what the datapacks say about its dimensions.
@@ -501,7 +556,7 @@ func (l *Level) saved(dim, name key.Key) (*nbt.Compound, error) {
 		}
 	}
 	path, other := l.layout.file(dim, name)
-	root, err := readNBT(path, "data")
+	root, err := l.readNBT(path, "data")
 	if errors.Is(err, fs.ErrNotExist) && other != "" {
 		root, err = readNBT(other, "data")
 	}
@@ -522,6 +577,9 @@ func (l *Level) PutSaved(d *world.Dimension, name key.Key, data *nbt.Compound) e
 	if !l.open {
 		return ErrClosed
 	}
+	if err := l.settle(dimensionKey(d)); err != nil {
+		return err
+	}
 	return l.putSaved(dimensionKey(d), name, data)
 }
 
@@ -537,7 +595,7 @@ func (l *Level) putSaved(dim, name key.Key, data *nbt.Compound) error {
 		err = l.writeLevel(dir, level)
 	} else {
 		path, _ := l.layout.file(dim, name)
-		err = writeNBT(path, "", nbt.NewCompound().Put("DataVersion", l.version).Put("data", data))
+		err = l.putNBT(path, "", nbt.NewCompound().Put("DataVersion", l.version).Put("data", data))
 	}
 	if err != nil {
 		return fmt.Errorf("saved data %s: %w", name, err)
@@ -567,7 +625,7 @@ func (l *Level) worldID(dim key.Key) ([16]byte, error) {
 	switch {
 	case err != nil || stored:
 	case l.layout.old:
-		err = replaceFile(l.layout.uid(dim), "", id[:])
+		err = l.put(l.layout.uid(dim), "", id[:])
 	default:
 		err = l.putSaved(dim, metadata, nbt.NewCompound().Put("uuid", wordsOf(id)))
 	}
@@ -607,9 +665,11 @@ func newID() (id [16]byte) {
 
 // Close gives the world free for other processes. Players cannot be loaded or saved from then on.
 func (l *Level) Close() error {
+	err := l.settleAll()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.setOpen(false)
+	l.drafts.set(nil)
 	l.unlock()
-	return nil
+	return err
 }

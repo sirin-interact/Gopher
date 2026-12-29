@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 )
 
 // Keeper writes changed settings into server.properties, so that they survive a restart. Everything else there stays as it is.
@@ -81,14 +82,26 @@ func (c *Config) setProperties(changes map[string]string) error {
 	if content == string(old) {
 		return nil
 	}
-	if err := replaceFile(path, content); err == nil {
-		return nil
+	err = replaceFile(path, content)
+	// A file that a container has mounted alone cannot be replaced. When the disk is full, the old content is better than a part of the new one.
+	if in := new(os.LinkError); errors.As(err, &in) || errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS) {
+		err = overwrite(path, content)
 	}
-	// A file that a container has mounted alone cannot be replaced.
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+	if err != nil {
 		return fmt.Errorf("config: keep a setting: %w", err)
 	}
 	return nil
+}
+
+func overwrite(path, content string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	if _, err = f.WriteAt([]byte(content), 0); err == nil {
+		err = f.Truncate(int64(len(content)))
+	}
+	return errors.Join(err, f.Sync(), f.Close())
 }
 
 // withProperty changes the last line with this name, which is the one that counts, or adds one.

@@ -106,7 +106,8 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 
 	login := s.opt.Worlds.Login(p.level)
 	login.Entity, login.Online = int32(p.body.ID), set.Online
-	login.MaxPlayers, login.View, login.Simulation = int32(set.Max), set.View, set.Simulation
+	p.reach(true)
+	login.MaxPlayers, login.View, login.Simulation = int32(set.Max), p.told.view, p.told.simulation
 	p.death = a.Death
 	p.personal(&login.Spawn)
 	login.Spawn.PortalCooldown = a.PortalCooldown
@@ -233,6 +234,7 @@ func (p *Player) spawn(keep uint8) {
 	spawn := p.s.opt.Worlds.Login(p.level).Spawn
 	p.personal(&spawn)
 	p.viewer.Send(&out.Respawn{Spawn: spawn, Keep: keep})
+	p.reach(false)
 	p.sendRights()
 }
 

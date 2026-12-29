@@ -32,7 +32,7 @@ What is not in this line works, with one exception. Settings that only tune the 
 | `chunk-loading-advanced.player-max-concurrent-chunk-loads`, `player-max-concurrent-chunk-generates` | No limit. The rates in `chunk-loading-basic` work. |
 | `max-tick-time` in `server.properties` | `watchdog.timeout-seconds` ends a server that hangs (`settings.timeout-time` in `spigot.yml`). |
 | `environment.optimize-explosions` | There is only one implementation. |
-| `spark.*` | spark is not built in. Use `/mspt` and `/gopher plugins`. |
+| `spark.*` | spark is not built in. Its plugin works, and `/gopher report` needs no plugin, see [a slow server](troubleshooting.md#the-server-is-slow). |
 
 Other differences:
 
@@ -66,13 +66,29 @@ The commands of Minecraft have their usual permissions, `minecraft.command.<name
 
 | Command | Permission | Without a permission plugin | |
 |---|---|---|---|
-| `/gopher plugins` | `gopher.command` | operators from level 3 | How much time each plugin has used, slowest first |
+| `/gopher report [seconds]` | `gopher.command` | operators from level 3 | Measures for ten seconds what a tick is made of, see [a slow server](troubleshooting.md#the-server-is-slow) |
+| `/gopher plugins` | `gopher.command` | operators from level 3 | How much time each plugin has used in its event handlers since the start, slowest first |
+| `/gopher profile [seconds]` | `gopher.command` | operators from level 3 | Writes which code of Gopher itself was busy to `.gopher/profiles` |
 | `/plugins`, `/pl` | `bukkit.command.plugins` | everybody | Loaded plugins. With `gopher.command` also what may not work in them |
 | `/version`, `/ver`, `/about` | `bukkit.command.version` | everybody | Version of the server or of a plugin |
 | `/tps` | `bukkit.command.tps` | operators from level 2 | Ticks per second |
 | `/mspt` | `bukkit.command.mspt` | operators from level 2 | Time that a tick takes |
 | `/restart` | `bukkit.command.restart` | operators of level 4 | Stops the server and starts it again, see [restarts](hosting.md#restarts) |
 | `/reload` | `bukkit.command.reload` | operators of level 4 | Without plugins the same as `/minecraft:reload`, otherwise it says why plugins are not loaded again |
+| `/paper` and its parts | `bukkit.command.paper.<part>` | operators of level 4 | See below |
+
+`/paper` has these parts. Files go to the folders `debug` and `dumps`.
+
+| | |
+|---|---|
+| `reload` | Reads the settings again, like `/spigot reload` |
+| `entity list [type]`, `mobcaps`, `playermobcaps` | Which entities there are, where most of them are, and how many more may spawn |
+| `syncloadinfo` | For which plugin or part of the server everything had to wait until a chunk was there |
+| `debug chunks` | Writes all chunks that the server deals with to a file |
+| `fixlight [radius]` | Computes the light of the chunks around you again |
+| `dumpplugins`, `dumplisteners [event]` | Writes what is known about the plugins and who listens to which event to a file, or shows it for one event |
+| `heap` | Writes the memory of the plugins and of the server to files. The server stands still meanwhile |
+| `dumpitem`, `version` | The data of the item in your hand, the version |
 
 ## Proxies
 
