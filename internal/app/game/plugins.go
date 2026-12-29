@@ -109,7 +109,7 @@ func (g *Game) blockEvents() bind.Events {
 			return g.api.CargoOf(at.Cart)
 		}
 		return g.api.HolderOf(at.Level, at.Pos, false)
-	}}
+	}, Yields: g.api.Yielding}
 }
 
 // yard is what plugins do to blocks.

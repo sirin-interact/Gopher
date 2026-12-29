@@ -81,6 +81,7 @@ type Player struct {
 	slept       int32
 	pauses      []pause
 	keepsLevels bool // when it respawns
+	legacy      Legacy
 	dying       bool
 	afterwards  []func()
 	line        line  // of its fishing rod

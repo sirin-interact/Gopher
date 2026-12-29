@@ -321,9 +321,10 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	if isMob {
 		s.leave(e, m, src, &d)
 	}
+	d.Cry, d.Health = s.lastCry(e), l.Value(s.known.maxHealth)
 	if !s.env.Listener.Dying(e, &d) {
 		if alive(e) && l.Dead() {
-			s.SetHealth(e, float32(l.Value(s.known.maxHealth)))
+			s.SetHealth(e, float32(min(d.Health, l.Value(s.known.maxHealth))))
 		}
 		return
 	}
@@ -338,7 +339,7 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	}
 	// The listener may have brought it back to life, but what it leaves behind it has lost.
 	if l.Dead() {
-		s.cryOut(e)
+		s.cryOut(e, d.Cry)
 		l.Fire = min(l.Fire, 0)
 		e.SetFlag(s.known.flags, flagBurning, false)
 		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
@@ -395,11 +396,29 @@ func (s *Entities) cry(e *entity.Entity, damage registry.ID) {
 	}
 }
 
-func (s *Entities) cryOut(e *entity.Entity) {
-	s.call(e, "death")
-	if _, ok := e.Logic.(*Player); ok {
-		s.play(e, "minecraft:entity.player.death", 1, s.voice(), false)
+// lastCry is the sound that a being makes when it dies.
+func (s *Entities) lastCry(e *entity.Entity) Cry {
+	c := Cry{Source: s.sourceOf(e), Volume: 1, Pitch: 1}
+	if quiet, _ := e.Meta[s.known.silent].(bool); !quiet {
+		if _, ok := e.Logic.(*Player); ok {
+			c.Name, c.Pitch = "minecraft:entity.player.death", s.voice()
+		} else {
+			c.Name, c.Volume, c.Pitch = s.voiceOf(e, "death")
+		}
+		c.Plays = c.Name != ""
 	}
+	return c
+}
+
+func (s *Entities) cryOut(e *entity.Entity, c Cry) {
+	if !c.Plays || c.Name == "" {
+		return
+	}
+	except := e
+	if !isPlayer(e) {
+		except = nil
+	}
+	s.soundExcept(s.Level(e), e.Body.Pos, c.Name, c.Source, c.Volume, c.Pitch, except)
 }
 
 // Sound sources, which players can turn down one by one.
@@ -450,24 +469,29 @@ func (s *Entities) soundExcept(l *tick.Level, at geom.Vec3, name key.Key, source
 
 // call lets a mob make one of its sounds.
 func (s *Entities) call(e *entity.Entity, sound string) {
+	if name, volume, pitch := s.voiceOf(e, sound); name != "" {
+		s.play(e, name, volume, pitch, true)
+	}
+}
+
+// voiceOf returns one of the sounds of a mob, or no name.
+func (s *Entities) voiceOf(e *entity.Entity, sound string) (name key.Key, volume, pitch float32) {
 	m, ok := e.Logic.(*Mob)
 	if !ok || m.kind == nil || m.kind.voice == "" {
-		return
+		return "", 0, 0
 	}
-	pitch := s.voice()
-	if m.Baby() {
+	if pitch = s.voice(); m.Baby() {
 		pitch += 0.5
 	}
 	if x, ok := m.Nature.(*Slime); ok {
-		s.play(e, x.voice(sound), 0.4*float32(x.Size), pitch*0.8, true)
-		return
+		return x.voice(sound), 0.4 * float32(x.Size), pitch * 0.8
 	}
-	name := key.Key("minecraft:entity." + m.kind.voice + "." + sound)
+	name = key.Key("minecraft:entity." + m.kind.voice + "." + sound)
 	if kind, ok := e.Extra.String("sound_variant"); ok {
 		_, kind, _ = strings.Cut(string(canonical(kind)), ":")
 		if own := key.Key("minecraft:entity." + m.kind.voice + "_" + kind + "." + sound); s.data.ID(sounds, own) != registry.None {
 			name = own
 		}
 	}
-	s.play(e, name, m.kind.loud, pitch, true)
+	return name, m.kind.loud, pitch
 }

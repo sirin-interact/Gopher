@@ -47,6 +47,8 @@ type Source struct {
 	By     *entity.Entity // who is to blame, nil for nobody
 	Direct *entity.Entity // what hit when it was not By itself, such as an arrow
 	At     *geom.Vec3     // where it came from without an entity
+
+	Critical bool // by a player who falls, or an arrow of a bow that was drawn to the end
 }
 
 // Damage returns a source without anybody to blame.

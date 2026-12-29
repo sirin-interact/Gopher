@@ -402,6 +402,11 @@ func (c *crowd) Pop(_ *tick.Level, _ geom.BlockPos, s item.Stack) {
 	}
 }
 
+func (c *crowd) Withhold(do func()) []*entity.Entity { do(); return nil }
+func (c *crowd) Let(*tick.Level, []*entity.Entity)   {}
+
+func (c *crowd) Wearer(Place, geom.Face, item.Stack) *entity.Entity { return nil }
+
 func (c *crowd) Throw(l *tick.Level, _, _ geom.Vec3, s item.Stack) { c.Pop(l, pos{}, s) }
 func (c *crowd) Award(_ *tick.Level, _ geom.Vec3, points int32)    { c.points += points }
 

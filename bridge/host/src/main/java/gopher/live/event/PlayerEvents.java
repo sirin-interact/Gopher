@@ -7,6 +7,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.tree.RootCommandNode;
 import gopher.gen.Action;
 import gopher.gen.BedResult;
+import gopher.gen.DeathCry;
 import gopher.gen.Events;
 import gopher.gen.Fishing;
 import gopher.gen.Item;
@@ -17,14 +18,12 @@ import gopher.gen.QuitReason;
 import gopher.gen.Toggle;
 import gopher.live.Enums;
 import gopher.live.Live;
-import gopher.live.Registries;
 import gopher.live.boss.Bars;
 import gopher.live.entity.Teleports;
 import gopher.live.player.HostPlayer;
 import gopher.live.world.Places;
 import gopher.live.world.Worlds;
 import gopher.nms.Internals;
-import gopher.value.damage.DamageSources;
 import gopher.value.data.DialogCallbacks;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
@@ -32,7 +31,6 @@ import gopher.value.nbt.NbtReader;
 import io.papermc.paper.block.bed.BedEnterAction;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
-import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -277,20 +275,47 @@ final class PlayerEvents {
 
     private static void death(Events.PlayerDeath e) {
         HostPlayer player = Wire.player(e.p());
-        Entity by = Wire.entity(e.by());
-        DamageSource source = DamageSources.of(Registries.DAMAGE.get(e.type()), by, by, null);
+        DamageSource source = Wire.source(e.type(), e.by(), e.direct(), e.at());
         Component message = Wire.text(e.message());
         List<ItemStack> drops = Wire.items(e.drops());
-        PlayerDeathEvent event = new PlayerDeathEvent(player, source, drops, e.xp(), e.newXp(), 0, 0, message, true);
+        PlayerDeathEvent event = new PlayerDeathEvent(player, source, drops, e.xp(), e.newXp(), e.newTotal(), e.newLevel(),
+                message, e.shown(), true);
         event.setKeepInventory(e.keepInv());
         event.setKeepLevel(e.keepLevel());
+        DeathCry cry = EntityEvents.lend(event, e.cry());
+        if (e.health() > 0) {
+            event.setReviveHealth(e.health());
+        }
         EventBridge.call(e, event);
         e.drops(Wire.wire(event.getDrops()));
         if (event.deathMessage() != message) {
             e.message(Wire.text(event.deathMessage()));
         }
-        if (event.getDroppedExp() != e.xp()) {
-            e.xp(event.getDroppedExp());
+        if (event.deathScreenMessageOverride() != null) {
+            e.screen(Wire.text(event.deathScreenMessageOverride()));
+        }
+        if (event.getShowDeathMessages() != e.shown()) {
+            e.shown(event.getShowDeathMessages());
+        }
+        if (!event.getItemsToKeep().isEmpty()) {
+            e.kept(Wire.wire(event.getItemsToKeep()));
+        }
+        int points = event.shouldDropExperience() ? event.getDroppedExp() : 0;
+        if (points != e.xp()) {
+            e.xp(points);
+        }
+        if (event.getNewLevel() != e.newLevel()) {
+            e.newLevel(event.getNewLevel());
+        }
+        if (event.getNewTotalExp() != e.newTotal()) {
+            e.newTotal(event.getNewTotalExp());
+        }
+        if (event.getReviveHealth() != e.health()) {
+            e.health(event.getReviveHealth());
+        }
+        DeathCry now = EntityEvents.cry(event);
+        if (!now.equals(cry)) {
+            e.cry(now);
         }
         if (event.getKeepInventory() != e.keepInv()) {
             e.keepInv(event.getKeepInventory());

@@ -371,6 +371,11 @@ func (l *level) hitBelow(e being, f *Falling) {
 
 // --- TNT ------------------------------------------------------------------------------------------------------------
 
+// lights asks before TNT is lit.
+func (l *level) lights(p pos, s state, why Fuse, by being, from pos) bool {
+	return !l.flag("minecraft:tnt_explodes") || l.b.env.Listener.Lighting(l.place(p, s), why, by, from) && l.get(p) == s
+}
+
 // prime replaces the TNT at p by a lit one, which has to be gone from the world already or is taken away.
 func (l *level) prime(p pos, by being, fuse int32) bool {
 	b := l.b
@@ -428,13 +433,13 @@ func (l *level) runPrimed(e being, p *Primed) {
 }
 
 func placedTnt(l *level, p pos, s, old state, _ bool) {
-	if l.kind(s) != l.kind(old) && l.powered(p) && l.prime(p, nil, primeFuse) {
+	if l.kind(s) != l.kind(old) && l.powered(p) && l.lights(p, s, FuseBySignal, nil, Nowhere) && l.prime(p, nil, primeFuse) {
 		l.remove(p, notify)
 	}
 }
 
-func updateTnt(l *level, p pos, _ state, _ registry.ID, _ bool) {
-	if l.powered(p) && l.prime(p, nil, primeFuse) {
+func updateTnt(l *level, p pos, s state, _ registry.ID, _ bool) {
+	if l.powered(p) && l.lights(p, s, FuseBySignal, nil, Nowhere) && l.prime(p, nil, primeFuse) {
 		l.remove(p, notify)
 	}
 }
@@ -444,7 +449,7 @@ func useTntWith(l *level, p pos, s state, c *Click) result {
 	if id != k.flint && id != k.fireCharge {
 		return passed
 	}
-	if !l.b.env.Listener.Igniting(l.place(p, s), ByFlint, c.By.Body(), p) || l.get(p) != s || !l.prime(p, c.By.Body(), primeFuse) {
+	if !l.lights(p, s, FuseByPlayer, c.By.Body(), Nowhere) || !l.prime(p, c.By.Body(), primeFuse) {
 		return refused
 	}
 	l.set(p, block.Air, notify)
@@ -457,16 +462,23 @@ func useTntWith(l *level, p pos, s state, c *Click) result {
 }
 
 func struckTnt(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
-	if by == nil || !l.b.env.Beings.Describe(by).Burning || !l.b.env.Listener.Igniting(l.place(p, s), ByArrow, by, p) || l.get(p) != s {
+	if by == nil || !l.b.env.Beings.Describe(by).Burning || !l.b.env.Listener.Touching(by, l.place(p, s), block.Air) || l.get(p) != s {
 		return
 	}
-	if l.prime(p, by, primeFuse) {
+	if l.lights(p, s, FuseByProjectile, by, Nowhere) && l.prime(p, by, primeFuse) {
 		l.remove(p, notify)
 	}
 }
 
 func dugTnt(l *level, p pos, s state, _ *Broken, by Player) {
-	if l.b.table.Is(s, block.Unstable) && (by == nil || !by.Creative()) {
+	if !l.b.table.Is(s, block.Unstable) || by != nil && by.Creative() {
+		return
+	}
+	var who being
+	if by != nil {
+		who = by.Body()
+	}
+	if l.lights(p, l.get(p), FuseByDigging, who, Nowhere) {
 		l.prime(p, nil, primeFuse)
 	}
 }

@@ -123,47 +123,62 @@ func (s *Entities) beingsIn(l *tick.Level, p geom.BlockPos) (list []*entity.Enti
 	return list
 }
 
-// dispenseArmor puts a piece of armor on the first being in front that has room for it.
-func (s *Entities) dispenseArmor(d Dispenser, front geom.BlockPos) bool {
+// Wearer returns who would get a piece of armor from a dispenser, or nil.
+func (s *Entities) Wearer(d Dispenser) *entity.Entity {
+	e, _ := s.wearer(d, beside(d.At, d.Way))
+	return e
+}
+
+// wearer finds the first being in front that has room for a piece of armor, and the place for it.
+func (s *Entities) wearer(d Dispenser, front geom.BlockPos) (*entity.Entity, int) {
 	about := s.compoundPart(d.Item, wornPart)
 	place, _ := about.String("slot")
 	gear := slices.Index(gearNames[:], place)
 	if can, known := about.Bool("dispensable"); gear < 0 || known && !can {
-		return false
+		return nil, 0
 	}
 	wearers, limited := about.Get("allowed_entities")
 	for _, e := range s.beingsIn(d.Level, front) {
 		if limited && !slices.Contains(s.named(entityTypes, wearers), e.Type) {
 			continue
 		}
-		l, one := LivingOf(e), d.Item.WithCount(1)
-		if p, ok := e.Logic.(*Player); ok {
+		room := false
+		switch x := e.Logic.(type) {
+		case *Player:
 			slot := inventorySlots[gear]
-			if slot < 0 || p.Inventory.Get(slot).Count > 0 {
-				continue
-			}
-			p.Inventory.Set(slot, one)
-			return true
-		}
-		if x, ok := e.Logic.(*Stand); ok {
+			room = slot >= 0 && x.Inventory.Get(slot).Count <= 0
+		case *Stand:
 			disabled, _ := e.Extra.Int32("DisabledSlots")
-			if x.Gear[gear].Count > 0 || disabled>>disabledBits[gear]&1 != 0 {
-				continue
-			}
-			s.wear(e, l, uint8(gear), one)
-			return true
+			room = x.Gear[gear].Count <= 0 && disabled>>disabledBits[gear]&1 == 0
+		case *Mob:
+			room = x.Gear[gear].Count <= 0 && (limited || x.kind != nil && s.Types.Info(e.Type).Is("Monster"))
 		}
-		if m, ok := e.Logic.(*Mob); !ok || l.Gear[gear].Count > 0 || !limited && (m.kind == nil || !s.Types.Info(e.Type).Is("Monster")) {
-			continue
+		if room {
+			return e, gear
 		}
+	}
+	return nil, 0
+}
+
+func (s *Entities) dispenseArmor(d Dispenser, front geom.BlockPos) bool {
+	e, gear := s.wearer(d, front)
+	if e == nil {
+		return false
+	}
+	l, one := LivingOf(e), d.Item.WithCount(1)
+	switch x := e.Logic.(type) {
+	case *Player:
+		x.Inventory.Set(inventorySlots[gear], one)
+	case *Stand:
+		s.wear(e, l, uint8(gear), one)
+	case *Mob:
 		s.dress(e, l, func(slot uint8) item.Stack {
 			if int(slot) == gear {
 				return one
 			}
 			return l.Gear[slot]
 		})
-		e.Logic.(*Mob).Stays = true
-		return true
+		x.Stays = true
 	}
-	return false
+	return true
 }

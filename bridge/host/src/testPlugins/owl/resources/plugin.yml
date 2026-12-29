@@ -1,0 +1,7 @@
+name: OwlPlugin
+version: "1.0"
+main: owl.OwlPlugin
+api-version: "1.21"
+commands:
+  owl:
+    description: Refuses and changes events

@@ -47,6 +47,9 @@ var everyEvent = []event.Event{
 	&event.PlayerPick{}, &event.BellRing{}, &event.BeaconEffect{}, &event.PlayerEditBook{}, &event.PlayerNameEntity{},
 	&event.DataRenewed{}, &event.PlayerSpectate{}, &event.GuestArrival{}, &event.GuestGone{}, &event.GuestClick{}, &event.GuestMessage{},
 	&event.GuestPack{}, &event.CookieAnswer{}, &event.GuestSettings{},
+	&event.BlockDrops{}, &event.BlockFits{}, &event.DigAborted{}, &event.BlockDestroyed{}, &event.BlockOusted{}, &event.Moisture{}, &event.FluidLevel{},
+	&event.SpongeSoaks{}, &event.NotePlays{}, &event.TntLit{}, &event.WorkBegins{}, &event.TargetHit{}, &event.Compost{}, &event.BeaconShines{},
+	&event.DispenserPicks{}, &event.LootEjected{}, &event.VaultShows{}, &event.VaultTurns{},
 }
 
 func testData() *registry.Data {

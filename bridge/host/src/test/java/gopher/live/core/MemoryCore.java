@@ -545,6 +545,7 @@ public final class MemoryCore implements Link {
             out.pos(new Pos(x, y, z));
             out.i32(old);
             out.i32(state(material));
+            out.list(List.<BlockSet>of(), (o, none) -> { });
             out.pos(new Pos(x, y - 1, z));
             out.item(new Item(item(material), 1, new byte[0]));
             out.u8(0);
@@ -1714,6 +1715,8 @@ public final class MemoryCore implements Link {
             out.i32(by);
             out.i32(by);
             out.pos(new Pos(0, Integer.MIN_VALUE, 0));
+            out.bool(false);
+            out.bool(false);
             out.f64(amount);
             out.doubles(new double[] {amount});
         });
@@ -1727,8 +1730,16 @@ public final class MemoryCore implements Link {
                 out.i32(entity.id);
                 out.i32(type);
                 out.i32(by);
+                out.i32(NONE);
+                out.opt(null, (o, at) -> { });
                 out.i32(0);
                 out.i32(5);
+                out.f64(entity.get(Num.MAXHEALTH));
+                out.bool(false);
+                out.str("");
+                out.u8(0);
+                out.f32(1);
+                out.f32(1);
             });
             remove(entity.id, Why.KILLED);
         }

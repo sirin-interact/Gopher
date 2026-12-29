@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -445,7 +446,7 @@ type thief struct {
 	act func(from, to Place)
 }
 
-func (h *thief) Transferring(from, to Place, _ item.Stack, _ bool) bool {
+func (h *thief) Transferring(from, to Place, _ *item.Stack, _ bool) bool {
 	h.act(from, to)
 	return true
 }
@@ -499,7 +500,7 @@ type swapper struct {
 	act func(at Place, s *item.Stack)
 }
 
-func (w *swapper) Dispensing(at Place, s *item.Stack, _ *geom.Vec3) bool {
+func (w *swapper) Dispensing(at Place, _ *entity.Entity, s *item.Stack, _ *geom.Vec3) bool {
 	w.act(at, s)
 	return true
 }

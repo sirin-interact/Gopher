@@ -307,7 +307,7 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 	for i := len(breaks) - 1; i >= 0; i-- {
 		at := breaks[i]
 		gone[i] = l.get(at)
-		l.spoil(&Broken{Pos: at, State: gone[i], Entity: l.entity(at)})
+		l.oust(&Broken{Pos: at, State: gone[i], Entity: l.entity(at)}, p)
 		if !l.kind(gone[i]).is(fire) {
 			l.b.showBreak(l, at, gone[i], 0)
 		}

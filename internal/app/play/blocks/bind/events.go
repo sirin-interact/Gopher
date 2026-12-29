@@ -19,6 +19,8 @@ type Events struct {
 	Data *registry.Data
 	// Holder returns the number plugins know the inventory of a block by. Nil leaves out the events of hoppers.
 	Holder func(blocks.Place) int32
+	// Yields shows plugins the items of a broken block, which are in no level yet, and returns those that they leave. Nil leaves that out.
+	Yields func(by *entity.Entity, was blocks.Place, items []*entity.Entity) []*entity.Entity
 }
 
 var _ blocks.Listener = Events{}
@@ -63,7 +65,7 @@ func (l Events) Wants() (f blocks.Frequent) {
 	if l.Bus.Wants(event.KindBlockRedstone) {
 		f |= blocks.Currents
 	}
-	if l.Bus.Wants(event.KindCook) || l.Bus.Wants(event.KindBrew) {
+	if l.Bus.Wants(event.KindCook) || l.Bus.Wants(event.KindBrew) || l.Bus.Wants(event.KindWorkBegins) {
 		f |= blocks.Works
 	}
 	if l.Bus.Wants(event.KindGameNoise) {
@@ -71,6 +73,9 @@ func (l Events) Wants() (f blocks.Frequent) {
 	}
 	if l.Bus.Wants(event.KindBlockHears) {
 		f |= blocks.Hearings
+	}
+	if l.Yields != nil && l.Bus.Wants(event.KindBlockDrops) {
+		f |= blocks.Yields
 	}
 	return f
 }
@@ -113,12 +118,13 @@ func (l Events) Breaking(p blocks.Player, b *blocks.Break) bool {
 	return !e.Cancelled
 }
 
-func (l Events) Placing(p blocks.Player, at blocks.Place, old registry.State, against geom.BlockPos, off bool) bool {
+func (l Events) Placing(p blocks.Player, at blocks.Place, old registry.State, more []blocks.Change, against geom.BlockPos, off bool) bool {
 	if !l.Bus.Wants(event.KindBlockPlace) {
 		return true
 	}
 	e := event.BlockPlace{
-		P: idOfPlayer(p), W: int32(at.Level.Index), Block: at.Pos, Old: old, S: at.State, Against: against, Held: p.Held(off), Hand: hand(off), Build: true,
+		P: idOfPlayer(p), W: int32(at.Level.Index), Block: at.Pos, Old: old, S: at.State, More: toSets(more), Against: against, Held: p.Held(off),
+		Hand: hand(off), Build: true,
 	}
 	l.Bus.Fire(&e)
 	return !e.Cancelled && e.Build
@@ -184,6 +190,12 @@ func (l Events) Becoming(at blocks.Place, to registry.State, why blocks.Reason, 
 	case blocks.Spreads:
 		if l.Bus.Wants(event.KindBlockSpread) {
 			e := event.BlockSpread{W: w, Block: at.Pos, From: from, To: to}
+			l.Bus.Fire(&e)
+			return !e.Cancelled
+		}
+	case blocks.Dries:
+		if l.Bus.Wants(event.KindMoisture) {
+			e := event.Moisture{W: w, Block: at.Pos, To: to}
 			l.Bus.Fire(&e)
 			return !e.Cancelled
 		}
@@ -325,11 +337,11 @@ func (l Events) Triggering(by *entity.Entity, at blocks.Place) bool {
 	return !e.Cancelled
 }
 
-func (l Events) Dispensing(at blocks.Place, s *item.Stack, speed *geom.Vec3) bool {
+func (l Events) Dispensing(at blocks.Place, onto *entity.Entity, s *item.Stack, speed *geom.Vec3) bool {
 	if !l.Bus.Wants(event.KindBlockDispense) {
 		return true
 	}
-	e := event.BlockDispense{W: int32(at.Level.Index), Block: at.Pos, It: *s, Vel: *speed}
+	e := event.BlockDispense{W: int32(at.Level.Index), Block: at.Pos, Onto: idOf(onto), It: *s, Vel: *speed}
 	l.Bus.Fire(&e)
 	*s, *speed = e.It, e.Vel
 	return !e.Cancelled
@@ -354,12 +366,13 @@ func (l Events) Cooking(at blocks.Place, food item.Stack, meal *item.Stack, reci
 	return !e.Cancelled
 }
 
-func (l Events) Transferring(from, to blocks.Place, s item.Stack, pull bool) bool {
+func (l Events) Transferring(from, to blocks.Place, s *item.Stack, pull bool) bool {
 	if l.Holder == nil || !l.Bus.Wants(event.KindInventoryMoveItem) {
 		return true
 	}
-	e := event.InventoryMoveItem{From: l.Holder(from), To: l.Holder(to), It: s, Pull: pull}
+	e := event.InventoryMoveItem{From: l.Holder(from), To: l.Holder(to), It: *s, Pull: pull}
 	l.Bus.Fire(&e)
+	*s = e.It
 	return !e.Cancelled
 }
 

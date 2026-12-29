@@ -74,6 +74,9 @@ func (b *Blocks) Dig(p Player, m *in.Dig) {
 		b.startDigging(p, m.Pos, m.Face)
 	case in.AbortDig:
 		b.StopDigging(p)
+		if l := b.of(p.Level()); l.loaded(m.Pos) && b.inReach(p, m.Pos) {
+			b.env.Listener.Aborting(p, l.place(m.Pos, l.get(m.Pos)))
+		}
 	case in.FinishDig:
 		b.finishDigging(p, m.Pos)
 	}
@@ -216,6 +219,22 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 	if l.get(at) != s {
 		return true
 	}
+	if !br.Drops || b.hot&Yields == 0 {
+		return b.takeApart(p, br, tool, harvests)
+	}
+	var gone bool
+	items := b.env.Beings.Withhold(func() { gone = b.takeApart(p, br, tool, harvests) })
+	if gone {
+		items = b.env.Listener.Yielding(p, br.Place, items)
+	}
+	b.env.Beings.Let(l.Level, items)
+	return gone
+}
+
+// takeApart is what happens to a block when nobody objects.
+func (b *Blocks) takeApart(p Player, br *Break, tool Tool, harvests bool) bool {
+	l, at, s := b.of(br.Level), br.Pos, br.State
+	k := l.kind(s)
 	broken := Broken{Pos: at, State: s, Entity: l.entity(at), Tool: p.Held(false), By: p.Body()}
 	if k.cabinet == pottery && b.shatters(broken.Tool) {
 		broken.State = b.table.Put(s, block.Cracked, true)

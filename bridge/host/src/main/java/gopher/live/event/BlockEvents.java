@@ -10,6 +10,7 @@ import gopher.gen.Pos;
 import gopher.gen.Tree;
 import gopher.gen.Vec;
 import gopher.live.Enums;
+import gopher.live.entity.Entities;
 import gopher.live.player.HostPlayer;
 import gopher.live.terrain.Populating;
 import gopher.live.terrain.Terrain;
@@ -31,11 +32,13 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.sign.Side;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockCookEvent;
 import org.bukkit.event.block.BlockDamageEvent;
+import org.bukkit.event.block.BlockDispenseArmorEvent;
 import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockFadeEvent;
@@ -44,6 +47,7 @@ import org.bukkit.event.block.BlockFormEvent;
 import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockGrowEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
+import org.bukkit.event.block.BlockMultiPlaceEvent;
 import org.bukkit.event.block.BlockPhysicsEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
@@ -62,6 +66,7 @@ import org.bukkit.event.world.StructureGrowEvent;
 import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.inventory.CookingRecipe;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.util.Vector;
 
@@ -127,8 +132,14 @@ final class BlockEvents {
         BlockState replaced = Wire.state(block, e.old());
         BlockPlaceEvent event;
         try (PlannedBlock ignored = PlannedBlock.show(world, e.block(), e.s())) {
-            event = new BlockPlaceEvent(block, replaced, Wire.block(e.w(), e.against()),
-                    player.getInventory().held(e.hand(), e.held()), player, e.build(), Wire.hand(e.hand()));
+            ItemStack held = player.getInventory().held(e.hand(), e.held());
+            if (e.more().isEmpty()) {
+                event = new BlockPlaceEvent(block, replaced, Wire.block(e.w(), e.against()), held, player, e.build(), Wire.hand(e.hand()));
+            } else {
+                List<BlockState> all = new ArrayList<>(List.of(replaced));
+                all.addAll(Wire.states(world, e.more()));
+                event = new BlockMultiPlaceEvent(all, Wire.block(e.w(), e.against()), held, player, e.build(), Wire.hand(e.hand()));
+            }
             EventBridge.call(e, event);
         }
         if (event.canBuild() != e.build()) {
@@ -182,14 +193,17 @@ final class BlockEvents {
 
     private static void dispensed(Events.BlockDispense e) {
         Vector velocity = Wire.vector(e.vel());
-        BlockDispenseEvent event = new BlockDispenseEvent(Wire.block(e.w(), e.block()), Wire.item(e.it()), velocity);
+        Block block = Wire.block(e.w(), e.block());
+        BlockDispenseEvent event = Wire.entity(e.onto()) instanceof LivingEntity wearer
+                ? new BlockDispenseArmorEvent(block, Wire.item(e.it()), wearer)
+                : new BlockDispenseEvent(block, Wire.item(e.it()), velocity);
         EventBridge.call(e, event);
         Item item = Stacks.toWire(event.getItem());
         if (!Wire.same(item, e.it())) {
             e.it(item);
         }
         Vector now = event.getVelocity();
-        if (!now.equals(velocity)) {
+        if (e.onto() == Entities.NOBODY && !now.equals(velocity)) {
             e.vel(new Vec(now.getX(), now.getY(), now.getZ()));
         }
     }

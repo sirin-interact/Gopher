@@ -509,7 +509,7 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	if !(damage > 0) {
 		damage = 0
 	}
-	if x.Crit {
+	if src.Critical = x.Crit; x.Crit {
 		damage += float64(s.rand.Int64N(int64(damage)/2 + 2))
 	}
 	if x.Fire > 0 {

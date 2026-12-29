@@ -131,7 +131,7 @@ func (s *Entities) blowOf(p *Player, e *entity.Entity) blow {
 	set := &s.roomOf(p.Entity).set
 	x.crit = !set.NoCrits && x.strong && !x.runs && p.Fallen > 0 && !p.Body.OnGround && p.Vehicle == 0 && p.fluids.Water <= 0 && !p.Abilities.Flying &&
 		p.Effect(s.known.blindness) == 0 && LivingOf(e) != nil
-	if x.crit {
+	if x.src.Critical = x.crit; x.crit {
 		x.damage *= critical
 	}
 	x.damage += extra * x.force

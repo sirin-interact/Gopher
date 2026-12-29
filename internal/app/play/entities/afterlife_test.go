@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -230,4 +231,72 @@ func TestMending(t *testing.T) {
 	equal(t, "wear of what lies in the bag", worn(1), 10)
 	b.Award(b.level, p.Body.Pos, 7)
 	b.until("the experience", 100, func() bool { return p.XP.Total == 7 })
+}
+
+// heir decides what is left of a player.
+type heir struct {
+	Quiet
+	will func(*Death) bool
+}
+
+func (h heir) Dying(_ *entity.Entity, d *Death) bool { return h.will(d) }
+
+func TestSomeItemsStay(t *testing.T) {
+	var kept []item.Stack
+	b := newMeadow(t, func(e *Env) { e.Listener = heir{will: func(d *Death) bool { d.Kept = kept; return true }} })
+	p, client := b.join("Anna", 0.5, 64, 0.5)
+	p.Inventory.Set(3, b.stack("iron_sword", 1))
+	p.Inventory.Set(4, b.stack("stone", 7))
+	kept = []item.Stack{b.stack("iron_sword", 1), b.stack("bread", 2)}
+	b.Kill(p.Entity)
+	equal(t, "in its old place", p.Inventory.Get(3), kept[0])
+	bread, stones := int32(0), int32(0)
+	for i := range allSlots {
+		switch st := p.Inventory.Get(i); {
+		case b.isItem(st, "minecraft:bread"):
+			bread += st.Count
+		case b.isItem(st, "minecraft:stone"):
+			stones += st.Count
+		}
+	}
+	equal(t, "bread", bread, 2)
+	equal(t, "stones", stones, 0)
+	if m, ok := last[*out.Dying](client.got); !ok || m.Message.Value == nil {
+		t.Errorf("the client hears %+v", m)
+	}
+}
+
+func TestWhatADeathLeaves(t *testing.T) {
+	b := newMeadow(t, func(e *Env) {
+		e.Listener = heir{will: func(d *Death) bool {
+			d.Next, d.Shown = Legacy{Level: 7, Total: 100, Points: 3}, false
+			d.Cry.Name = "minecraft:entity.parrot.ambient"
+			return true
+		}}
+	})
+	p, client := b.join("Anna", 0.5, 64, 0.5)
+	b.SetExperience(p, 30, 5)
+	b.Kill(p.Entity)
+	if m, _ := last[*out.Dying](client.got); m.Message.Value != nil {
+		t.Errorf("the client hears %+v", m)
+	}
+	equal(t, "messages for all", len(b.audience.everyone), 0)
+	if m, ok := last[*out.Sound](b.audience.near); !ok || m.Name != "minecraft:entity.parrot.ambient" {
+		t.Errorf("the last sound is %+v", m)
+	}
+	saved := b.SavePlayer(p)
+	b.Leave(p)
+	q := b.NewPlayer(p.UUID, p.Name, &testInventory{s: b.Entities}, Survival)
+	b.Join(q, b.LoadPlayer(q, saved))
+	b.Respawn(q, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+	equal(t, "level", q.XP.Level, 7)
+	equal(t, "points", q.XP.Points(), 3)
+	equal(t, "points in all", q.XP.Total, 103)
+}
+
+func TestSomeHealthAfterADeath(t *testing.T) {
+	b := newMeadow(t, func(e *Env) { e.Listener = heir{will: func(d *Death) bool { d.Health = 4; return false }} })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.Kill(p.Entity)
+	equal(t, "health", p.Health, 4)
 }

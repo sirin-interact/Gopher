@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -131,13 +132,30 @@ type Hit struct {
 // Death is what a being leaves behind.
 type Death struct {
 	Source     Source
-	Message    *text.Text // nil when nobody is told
+	Message    *text.Text // nil without one
+	Screen     *text.Text // what the client of the dead shows instead, or nil
+	Shown      bool       // whether anybody gets to see the message
 	Drops      []item.Stack
+	Kept       []item.Stack // of the items of a player, or what it gets besides them
 	Experience int32
 	KeepItems  bool
 	KeepLevels bool
+	Next       Legacy
+	Health     float64 // of who lives on after all
+	Cry        Cry
 
 	worth int32 // what a catalyst gets out of it, also when no player had a part in it
+}
+
+// Legacy is the experience that a player begins its next life with.
+type Legacy struct{ Level, Total, Points int32 }
+
+// Cry is the sound of a death.
+type Cry struct {
+	Plays         bool
+	Name          key.Key
+	Source        uint8
+	Volume, Pitch float32
 }
 
 // Heal says why health comes back, in the words of the plugin API.

@@ -104,6 +104,9 @@ type Beings interface {
 	Hang(l *tick.Level, at geom.Vec3, s item.Stack) *entity.Entity
 	// Pop drops an item somewhere inside of a block.
 	Pop(l *tick.Level, p geom.BlockPos, s item.Stack)
+	// Withhold collects what Pop makes during a call instead of dropping it. Let drops such items.
+	Withhold(do func()) []*entity.Entity
+	Let(l *tick.Level, items []*entity.Entity)
 	// Throw makes an item that flies.
 	Throw(l *tick.Level, at, speed geom.Vec3, s item.Stack)
 	// Award leaves experience.
@@ -136,6 +139,8 @@ type Beings interface {
 	// Dispense does what dispensers do with entities: shooting, dressing, shearing, spawning. It returns what is left of
 	// the stack, and false when this kind has nothing to do here.
 	Dispense(at Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool)
+	// Wearer returns who would get a piece of armor from a dispenser, or nil.
+	Wearer(at Place, way geom.Face, s item.Stack) *entity.Entity
 	PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool
 	// Thunder lets lightning of a thunderstorm strike. rod says whether that is on top of a lightning rod.
 	Thunder(l *tick.Level, at geom.BlockPos, rod bool)

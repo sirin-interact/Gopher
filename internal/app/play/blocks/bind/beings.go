@@ -138,6 +138,14 @@ func (b *Beings) Hang(l *tick.Level, at geom.Vec3, s item.Stack) *entity.Entity 
 
 func (b *Beings) Pop(l *tick.Level, p geom.BlockPos, s item.Stack) { b.Ents.Pop(l, p, s) }
 
+func (b *Beings) Withhold(do func()) []*entity.Entity { return b.Ents.Withhold(do) }
+
+func (b *Beings) Let(l *tick.Level, items []*entity.Entity) { b.Ents.Let(l, items) }
+
+func (b *Beings) Wearer(at blocks.Place, way geom.Face, s item.Stack) *entity.Entity {
+	return b.Ents.Wearer(entities.Dispenser{Level: at.Level, At: at.Pos, Way: way, Item: s})
+}
+
 const throwPause = 10 // ticks until a thrown item can be picked up
 
 func (b *Beings) Throw(l *tick.Level, at, speed geom.Vec3, s item.Stack) {

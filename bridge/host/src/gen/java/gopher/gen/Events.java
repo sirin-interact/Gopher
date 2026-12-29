@@ -149,6 +149,24 @@ public final class Events {
             case 277 -> new LecternTake(in);
             case 278 -> new LecternInsert(in);
             case 279 -> new LecternPage(in);
+            case 365 -> new BlockDrops(in);
+            case 366 -> new BlockFits(in);
+            case 367 -> new DigAborted(in);
+            case 368 -> new BlockDestroyed(in);
+            case 369 -> new BlockOusted(in);
+            case 370 -> new Moisture(in);
+            case 371 -> new FluidLevel(in);
+            case 372 -> new SpongeSoaks(in);
+            case 373 -> new NotePlays(in);
+            case 374 -> new TntLit(in);
+            case 375 -> new WorkBegins(in);
+            case 376 -> new TargetHit(in);
+            case 377 -> new Compost(in);
+            case 378 -> new BeaconShines(in);
+            case 379 -> new DispenserPicks(in);
+            case 380 -> new LootEjected(in);
+            case 381 -> new VaultShows(in);
+            case 382 -> new VaultTurns(in);
             case 224 -> new EntityZap(in);
             case 225 -> new GameNoise(in);
             case 226 -> new BlockHears(in);
@@ -517,6 +535,7 @@ public final class Events {
         private final Pos block;
         private final int old;
         private final int s;
+        private final List<BlockSet> more;
         private final Pos against;
         private final Item held;
         private final int hand;
@@ -529,6 +548,7 @@ public final class Events {
             this.block = in.pos();
             this.old = in.i32();
             this.s = in.i32();
+            this.more = in.list(BlockSet::read);
             this.against = in.pos();
             this.held = in.item();
             this.hand = in.u8();
@@ -553,6 +573,10 @@ public final class Events {
 
         public int s() {
             return this.s;
+        }
+
+        public List<BlockSet> more() {
+            return this.more;
         }
 
         public Pos against() {
@@ -693,24 +717,42 @@ public final class Events {
         private final int p;
         private final int type;
         private final int by;
+        private final int direct;
+        private final Loc at;
         private byte[] message;
+        private byte[] screen;
+        private boolean shown;
         private List<Item> drops;
+        private List<Item> kept;
         private int xp;
         private boolean keepInv;
         private boolean keepLevel;
         private int newXp;
+        private int newLevel;
+        private int newTotal;
+        private double health;
+        private DeathCry cry;
 
         PlayerDeath(In in) {
             super(NUMBER, true);
             this.p = in.i32();
             this.type = in.i32();
             this.by = in.i32();
+            this.direct = in.i32();
+            this.at = in.opt(Loc::read);
             this.message = in.opt(In::bytes);
+            this.screen = in.opt(In::bytes);
+            this.shown = in.bool();
             this.drops = in.list(In::item);
+            this.kept = in.list(In::item);
             this.xp = in.i32();
             this.keepInv = in.bool();
             this.keepLevel = in.bool();
             this.newXp = in.i32();
+            this.newLevel = in.i32();
+            this.newTotal = in.i32();
+            this.health = in.f64();
+            this.cry = DeathCry.read(in);
         }
 
         public int p() {
@@ -725,6 +767,14 @@ public final class Events {
             return this.by;
         }
 
+        public int direct() {
+            return this.direct;
+        }
+
+        public Loc at() {
+            return this.at;
+        }
+
         public byte[] message() {
             return this.message;
         }
@@ -734,13 +784,40 @@ public final class Events {
             changed |= 0x1;
         }
 
+        public byte[] screen() {
+            return this.screen;
+        }
+
+        public void screen(byte[] v) {
+            this.screen = v;
+            changed |= 0x2;
+        }
+
+        public boolean shown() {
+            return this.shown;
+        }
+
+        public void shown(boolean v) {
+            this.shown = v;
+            changed |= 0x4;
+        }
+
         public List<Item> drops() {
             return this.drops;
         }
 
         public void drops(List<Item> v) {
             this.drops = v;
-            changed |= 0x2;
+            changed |= 0x8;
+        }
+
+        public List<Item> kept() {
+            return this.kept;
+        }
+
+        public void kept(List<Item> v) {
+            this.kept = v;
+            changed |= 0x10;
         }
 
         public int xp() {
@@ -749,7 +826,7 @@ public final class Events {
 
         public void xp(int v) {
             this.xp = v;
-            changed |= 0x4;
+            changed |= 0x20;
         }
 
         public boolean keepInv() {
@@ -758,7 +835,7 @@ public final class Events {
 
         public void keepInv(boolean v) {
             this.keepInv = v;
-            changed |= 0x8;
+            changed |= 0x40;
         }
 
         public boolean keepLevel() {
@@ -767,7 +844,7 @@ public final class Events {
 
         public void keepLevel(boolean v) {
             this.keepLevel = v;
-            changed |= 0x10;
+            changed |= 0x80;
         }
 
         public int newXp() {
@@ -776,7 +853,43 @@ public final class Events {
 
         public void newXp(int v) {
             this.newXp = v;
-            changed |= 0x20;
+            changed |= 0x100;
+        }
+
+        public int newLevel() {
+            return this.newLevel;
+        }
+
+        public void newLevel(int v) {
+            this.newLevel = v;
+            changed |= 0x200;
+        }
+
+        public int newTotal() {
+            return this.newTotal;
+        }
+
+        public void newTotal(int v) {
+            this.newTotal = v;
+            changed |= 0x400;
+        }
+
+        public double health() {
+            return this.health;
+        }
+
+        public void health(double v) {
+            this.health = v;
+            changed |= 0x800;
+        }
+
+        public DeathCry cry() {
+            return this.cry;
+        }
+
+        public void cry(DeathCry v) {
+            this.cry = v;
+            changed |= 0x1000;
         }
 
         @Override
@@ -785,19 +898,40 @@ public final class Events {
                 out.opt(this.message, Out::bytes);
             }
             if ((changed & 0x2) != 0) {
-                out.list(this.drops, Out::item);
+                out.opt(this.screen, Out::bytes);
             }
             if ((changed & 0x4) != 0) {
-                out.i32(this.xp);
+                out.bool(this.shown);
             }
             if ((changed & 0x8) != 0) {
-                out.bool(this.keepInv);
+                out.list(this.drops, Out::item);
             }
             if ((changed & 0x10) != 0) {
-                out.bool(this.keepLevel);
+                out.list(this.kept, Out::item);
             }
             if ((changed & 0x20) != 0) {
+                out.i32(this.xp);
+            }
+            if ((changed & 0x40) != 0) {
+                out.bool(this.keepInv);
+            }
+            if ((changed & 0x80) != 0) {
+                out.bool(this.keepLevel);
+            }
+            if ((changed & 0x100) != 0) {
                 out.i32(this.newXp);
+            }
+            if ((changed & 0x200) != 0) {
+                out.i32(this.newLevel);
+            }
+            if ((changed & 0x400) != 0) {
+                out.i32(this.newTotal);
+            }
+            if ((changed & 0x800) != 0) {
+                out.f64(this.health);
+            }
+            if ((changed & 0x1000) != 0) {
+                DeathCry.write(out, this.cry);
             }
         }
     }
@@ -843,6 +977,7 @@ public final class Events {
         private final int direct;
         private final Pos block;
         private final boolean refused;
+        private final boolean crit;
         private double damage;
         private double[] parts;
 
@@ -855,6 +990,7 @@ public final class Events {
             this.direct = in.i32();
             this.block = in.pos();
             this.refused = in.bool();
+            this.crit = in.bool();
             this.damage = in.f64();
             this.parts = in.doubles();
         }
@@ -885,6 +1021,10 @@ public final class Events {
 
         public boolean refused() {
             return this.refused;
+        }
+
+        public boolean crit() {
+            return this.crit;
         }
 
         public double damage() {
@@ -1681,16 +1821,24 @@ public final class Events {
         private final int id;
         private final int type;
         private final int by;
+        private final int direct;
+        private final Loc at;
         private List<Item> drops;
         private int xp;
+        private double health;
+        private DeathCry cry;
 
         EntityDeath(In in) {
             super(NUMBER, true);
             this.id = in.i32();
             this.type = in.i32();
             this.by = in.i32();
+            this.direct = in.i32();
+            this.at = in.opt(Loc::read);
             this.drops = in.list(In::item);
             this.xp = in.i32();
+            this.health = in.f64();
+            this.cry = DeathCry.read(in);
         }
 
         public int id() {
@@ -1703,6 +1851,14 @@ public final class Events {
 
         public int by() {
             return this.by;
+        }
+
+        public int direct() {
+            return this.direct;
+        }
+
+        public Loc at() {
+            return this.at;
         }
 
         public List<Item> drops() {
@@ -1723,6 +1879,24 @@ public final class Events {
             changed |= 0x2;
         }
 
+        public double health() {
+            return this.health;
+        }
+
+        public void health(double v) {
+            this.health = v;
+            changed |= 0x4;
+        }
+
+        public DeathCry cry() {
+            return this.cry;
+        }
+
+        public void cry(DeathCry v) {
+            this.cry = v;
+            changed |= 0x8;
+        }
+
         @Override
         void body(Out out) {
             if ((changed & 0x1) != 0) {
@@ -1730,6 +1904,12 @@ public final class Events {
             }
             if ((changed & 0x2) != 0) {
                 out.i32(this.xp);
+            }
+            if ((changed & 0x4) != 0) {
+                out.f64(this.health);
+            }
+            if ((changed & 0x8) != 0) {
+                DeathCry.write(out, this.cry);
             }
         }
     }
@@ -1926,6 +2106,7 @@ public final class Events {
         public static final int NUMBER = 44;
         private final int w;
         private final Pos block;
+        private final int onto;
         private Item it;
         private Vec vel;
 
@@ -1933,6 +2114,7 @@ public final class Events {
             super(NUMBER, true);
             this.w = in.i32();
             this.block = in.pos();
+            this.onto = in.i32();
             this.it = in.item();
             this.vel = in.vec();
         }
@@ -1943,6 +2125,10 @@ public final class Events {
 
         public Pos block() {
             return this.block;
+        }
+
+        public int onto() {
+            return this.onto;
         }
 
         public Item it() {
@@ -6315,6 +6501,826 @@ public final class Events {
             if ((changed & 0x1) != 0) {
                 out.i32(this.now);
             }
+        }
+    }
+
+    public static final class BlockDrops extends Event {
+        public static final int NUMBER = 365;
+        private final int p;
+        private final int w;
+        private final Pos block;
+        private final int s;
+        private int[] items;
+
+        BlockDrops(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.w = in.i32();
+            this.block = in.pos();
+            this.s = in.i32();
+            this.items = in.ints();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int s() {
+            return this.s;
+        }
+
+        public int[] items() {
+            return this.items;
+        }
+
+        public void items(int[] v) {
+            this.items = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.ints(this.items);
+            }
+        }
+    }
+
+    public static final class BlockFits extends Event {
+        public static final int NUMBER = 366;
+        private final int p;
+        private final int w;
+        private final Pos block;
+        private final int s;
+        private final int hand;
+        private boolean fits;
+
+        BlockFits(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.w = in.i32();
+            this.block = in.pos();
+            this.s = in.i32();
+            this.hand = in.u8();
+            this.fits = in.bool();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int s() {
+            return this.s;
+        }
+
+        public int hand() {
+            return this.hand;
+        }
+
+        public boolean fits() {
+            return this.fits;
+        }
+
+        public void fits(boolean v) {
+            this.fits = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.bool(this.fits);
+            }
+        }
+    }
+
+    public static final class DigAborted extends Event {
+        public static final int NUMBER = 367;
+        private final int p;
+        private final Pos block;
+        private final Item it;
+
+        DigAborted(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.block = in.pos();
+            this.it = in.item();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class BlockDestroyed extends Event {
+        public static final int NUMBER = 368;
+        private final int w;
+        private final Pos block;
+        private final int to;
+        private int effect;
+        private int xp;
+        private boolean drops;
+        private boolean shows;
+
+        BlockDestroyed(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.to = in.i32();
+            this.effect = in.i32();
+            this.xp = in.i32();
+            this.drops = in.bool();
+            this.shows = in.bool();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int to() {
+            return this.to;
+        }
+
+        public int effect() {
+            return this.effect;
+        }
+
+        public void effect(int v) {
+            this.effect = v;
+            changed |= 0x1;
+        }
+
+        public int xp() {
+            return this.xp;
+        }
+
+        public void xp(int v) {
+            this.xp = v;
+            changed |= 0x2;
+        }
+
+        public boolean drops() {
+            return this.drops;
+        }
+
+        public void drops(boolean v) {
+            this.drops = v;
+            changed |= 0x4;
+        }
+
+        public boolean shows() {
+            return this.shows;
+        }
+
+        public void shows(boolean v) {
+            this.shows = v;
+            changed |= 0x8;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.effect);
+            }
+            if ((changed & 0x2) != 0) {
+                out.i32(this.xp);
+            }
+            if ((changed & 0x4) != 0) {
+                out.bool(this.drops);
+            }
+            if ((changed & 0x8) != 0) {
+                out.bool(this.shows);
+            }
+        }
+    }
+
+    public static final class BlockOusted extends Event {
+        public static final int NUMBER = 369;
+        private final int w;
+        private final Pos block;
+        private final Pos source;
+        private List<Item> drops;
+        private int xp;
+
+        BlockOusted(In in) {
+            super(NUMBER, false);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.source = in.pos();
+            this.drops = in.list(In::item);
+            this.xp = in.i32();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public Pos source() {
+            return this.source;
+        }
+
+        public List<Item> drops() {
+            return this.drops;
+        }
+
+        public void drops(List<Item> v) {
+            this.drops = v;
+            changed |= 0x1;
+        }
+
+        public int xp() {
+            return this.xp;
+        }
+
+        public void xp(int v) {
+            this.xp = v;
+            changed |= 0x2;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.list(this.drops, Out::item);
+            }
+            if ((changed & 0x2) != 0) {
+                out.i32(this.xp);
+            }
+        }
+    }
+
+    public static final class Moisture extends Event {
+        public static final int NUMBER = 370;
+        private final int w;
+        private final Pos block;
+        private final int to;
+
+        Moisture(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.to = in.i32();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int to() {
+            return this.to;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class FluidLevel extends Event {
+        public static final int NUMBER = 371;
+        private final int w;
+        private final Pos block;
+        private int to;
+
+        FluidLevel(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.to = in.i32();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int to() {
+            return this.to;
+        }
+
+        public void to(int v) {
+            this.to = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.to);
+            }
+        }
+    }
+
+    public static final class SpongeSoaks extends Event {
+        public static final int NUMBER = 372;
+        private final int w;
+        private final Pos block;
+        private List<BlockSet> blocks;
+
+        SpongeSoaks(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.blocks = in.list(BlockSet::read);
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public List<BlockSet> blocks() {
+            return this.blocks;
+        }
+
+        public void blocks(List<BlockSet> v) {
+            this.blocks = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.list(this.blocks, BlockSet::write);
+            }
+        }
+    }
+
+    public static final class NotePlays extends Event {
+        public static final int NUMBER = 373;
+        private final int w;
+        private final Pos block;
+        private int now;
+
+        NotePlays(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.now = in.i32();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int now() {
+            return this.now;
+        }
+
+        public void now(int v) {
+            this.now = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.now);
+            }
+        }
+    }
+
+    public static final class TntLit extends Event {
+        public static final int NUMBER = 374;
+        private final int w;
+        private final Pos block;
+        private final int why;
+        private final int by;
+        private final Pos from;
+
+        TntLit(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.why = in.u8();
+            this.by = in.i32();
+            this.from = in.pos();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int why() {
+            return this.why;
+        }
+
+        public int by() {
+            return this.by;
+        }
+
+        public Pos from() {
+            return this.from;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class WorkBegins extends Event {
+        public static final int NUMBER = 375;
+        private final int w;
+        private final Pos block;
+        private final Item it;
+        private final String recipe;
+        private int ticks;
+
+        WorkBegins(In in) {
+            super(NUMBER, false);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.it = in.item();
+            this.recipe = in.str();
+            this.ticks = in.i32();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public String recipe() {
+            return this.recipe;
+        }
+
+        public int ticks() {
+            return this.ticks;
+        }
+
+        public void ticks(int v) {
+            this.ticks = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.ticks);
+            }
+        }
+    }
+
+    public static final class TargetHit extends Event {
+        public static final int NUMBER = 376;
+        private final int id;
+        private final Pos block;
+        private final int face;
+        private int power;
+
+        TargetHit(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.block = in.pos();
+            this.face = in.u8();
+            this.power = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int face() {
+            return this.face;
+        }
+
+        public int power() {
+            return this.power;
+        }
+
+        public void power(int v) {
+            this.power = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.power);
+            }
+        }
+    }
+
+    public static final class Compost extends Event {
+        public static final int NUMBER = 377;
+        private final int w;
+        private final Pos block;
+        private final Item it;
+        private final int by;
+        private int layers;
+
+        Compost(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.it = in.item();
+            this.by = in.i32();
+            this.layers = in.i32();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public int by() {
+            return this.by;
+        }
+
+        public int layers() {
+            return this.layers;
+        }
+
+        public void layers(int v) {
+            this.layers = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.layers);
+            }
+        }
+    }
+
+    public static final class BeaconShines extends Event {
+        public static final int NUMBER = 378;
+        private final int w;
+        private final Pos block;
+        private final boolean on;
+
+        BeaconShines(In in) {
+            super(NUMBER, false);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.on = in.bool();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public boolean on() {
+            return this.on;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class DispenserPicks extends Event {
+        public static final int NUMBER = 379;
+        private final int w;
+        private final Pos block;
+        private final Item it;
+        private final int slot;
+        private boolean clicks;
+
+        DispenserPicks(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.it = in.item();
+            this.slot = in.i32();
+            this.clicks = in.bool();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public int slot() {
+            return this.slot;
+        }
+
+        public boolean clicks() {
+            return this.clicks;
+        }
+
+        public void clicks(boolean v) {
+            this.clicks = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.bool(this.clicks);
+            }
+        }
+    }
+
+    public static final class LootEjected extends Event {
+        public static final int NUMBER = 380;
+        private final int p;
+        private final int w;
+        private final Pos block;
+        private final String table;
+        private List<Item> items;
+
+        LootEjected(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.w = in.i32();
+            this.block = in.pos();
+            this.table = in.str();
+            this.items = in.list(In::item);
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public String table() {
+            return this.table;
+        }
+
+        public List<Item> items() {
+            return this.items;
+        }
+
+        public void items(List<Item> v) {
+            this.items = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.list(this.items, Out::item);
+            }
+        }
+    }
+
+    public static final class VaultShows extends Event {
+        public static final int NUMBER = 381;
+        private final int w;
+        private final Pos block;
+        private Item it;
+
+        VaultShows(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.it = in.item();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public void it(Item v) {
+            this.it = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.item(this.it);
+            }
+        }
+    }
+
+    public static final class VaultTurns extends Event {
+        public static final int NUMBER = 382;
+        private final int p;
+        private final int w;
+        private final Pos block;
+        private final int was;
+        private final int now;
+
+        VaultTurns(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.w = in.i32();
+            this.block = in.pos();
+            this.was = in.u8();
+            this.now = in.u8();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int was() {
+            return this.was;
+        }
+
+        public int now() {
+            return this.now;
+        }
+
+        @Override
+        void body(Out out) {
         }
     }
 

@@ -148,6 +148,24 @@ const (
 	KindLecternTake             Kind = 277
 	KindLecternInsert           Kind = 278
 	KindLecternPage             Kind = 279
+	KindBlockDrops              Kind = 365
+	KindBlockFits               Kind = 366
+	KindDigAborted              Kind = 367
+	KindBlockDestroyed          Kind = 368
+	KindBlockOusted             Kind = 369
+	KindMoisture                Kind = 370
+	KindFluidLevel              Kind = 371
+	KindSpongeSoaks             Kind = 372
+	KindNotePlays               Kind = 373
+	KindTntLit                  Kind = 374
+	KindWorkBegins              Kind = 375
+	KindTargetHit               Kind = 376
+	KindCompost                 Kind = 377
+	KindBeaconShines            Kind = 378
+	KindDispenserPicks          Kind = 379
+	KindLootEjected             Kind = 380
+	KindVaultShows              Kind = 381
+	KindVaultTurns              Kind = 382
 	KindEntityZap               Kind = 224
 	KindGameNoise               Kind = 225
 	KindBlockHears              Kind = 226
@@ -231,6 +249,14 @@ type MapInfo struct {
 	Tracking  bool
 	Unlimited bool
 	Locked    bool
+}
+
+type DeathCry struct {
+	Plays  bool
+	Name   string
+	Source uint8
+	Volume float32
+	Pitch  float32
 }
 
 type EffectState struct {
@@ -339,6 +365,7 @@ type BlockPlace struct { // event 7
 	Block   geom.BlockPos
 	Old     registry.State
 	S       registry.State
+	More    []BlockSet
 	Against geom.BlockPos
 	Held    item.Stack
 	Hand    uint8
@@ -378,12 +405,21 @@ type PlayerDeath struct { // event 20
 	P         int32
 	Type      int32
 	By        int32
+	Direct    int32
+	At        *Loc
 	Message   *text.Text   // mut
+	Screen    *text.Text   // mut
+	Shown     bool         // mut
 	Drops     []item.Stack // mut
+	Kept      []item.Stack // mut
 	XP        int32        // mut
 	KeepInv   bool         // mut
 	KeepLevel bool         // mut
 	NewXP     int32        // mut
+	NewLevel  int32        // mut
+	NewTotal  int32        // mut
+	Health    float64      // mut
+	Cry       DeathCry     // mut
 }
 
 func (*PlayerDeath) Kind() Kind { return KindPlayerDeath }
@@ -405,6 +441,7 @@ type EntityDamage struct { // event 22
 	Direct  int32
 	Block   geom.BlockPos
 	Refused bool
+	Crit    bool
 	Damage  float64   // mut
 	Parts   []float64 // mut
 }
@@ -577,11 +614,15 @@ func (*AsyncPlayerPreLogin) Kind() Kind { return KindAsyncPlayerPreLogin }
 
 type EntityDeath struct { // event 39
 	Cancel
-	ID    int32
-	Type  int32
-	By    int32
-	Drops []item.Stack // mut
-	XP    int32        // mut
+	ID     int32
+	Type   int32
+	By     int32
+	Direct int32
+	At     *Loc
+	Drops  []item.Stack // mut
+	XP     int32        // mut
+	Health float64      // mut
+	Cry    DeathCry     // mut
 }
 
 func (*EntityDeath) Kind() Kind { return KindEntityDeath }
@@ -632,6 +673,7 @@ type BlockDispense struct { // event 44
 	Cancel
 	W     int32
 	Block geom.BlockPos
+	Onto  int32
 	It    item.Stack // mut
 	Vel   geom.Vec3  // mut
 }
@@ -1641,6 +1683,187 @@ type LecternPage struct { // event 279
 }
 
 func (*LecternPage) Kind() Kind { return KindLecternPage }
+
+type BlockDrops struct { // event 365
+	Cancel
+	P     int32
+	W     int32
+	Block geom.BlockPos
+	S     registry.State
+	Items []int32 // mut
+}
+
+func (*BlockDrops) Kind() Kind { return KindBlockDrops }
+
+type BlockFits struct { // event 366
+	P     int32
+	W     int32
+	Block geom.BlockPos
+	S     registry.State
+	Hand  uint8
+	Fits  bool // mut
+}
+
+func (*BlockFits) Kind() Kind { return KindBlockFits }
+
+type DigAborted struct { // event 367
+	P     int32
+	Block geom.BlockPos
+	It    item.Stack
+}
+
+func (*DigAborted) Kind() Kind { return KindDigAborted }
+
+type BlockDestroyed struct { // event 368
+	Cancel
+	W      int32
+	Block  geom.BlockPos
+	To     registry.State
+	Effect registry.State // mut
+	XP     int32          // mut
+	Drops  bool           // mut
+	Shows  bool           // mut
+}
+
+func (*BlockDestroyed) Kind() Kind { return KindBlockDestroyed }
+
+type BlockOusted struct { // event 369
+	W      int32
+	Block  geom.BlockPos
+	Source geom.BlockPos
+	Drops  []item.Stack // mut
+	XP     int32        // mut
+}
+
+func (*BlockOusted) Kind() Kind { return KindBlockOusted }
+
+type Moisture struct { // event 370
+	Cancel
+	W     int32
+	Block geom.BlockPos
+	To    registry.State
+}
+
+func (*Moisture) Kind() Kind { return KindMoisture }
+
+type FluidLevel struct { // event 371
+	Cancel
+	W     int32
+	Block geom.BlockPos
+	To    registry.State // mut
+}
+
+func (*FluidLevel) Kind() Kind { return KindFluidLevel }
+
+type SpongeSoaks struct { // event 372
+	Cancel
+	W      int32
+	Block  geom.BlockPos
+	Blocks []BlockSet // mut
+}
+
+func (*SpongeSoaks) Kind() Kind { return KindSpongeSoaks }
+
+type NotePlays struct { // event 373
+	Cancel
+	W     int32
+	Block geom.BlockPos
+	Now   registry.State // mut
+}
+
+func (*NotePlays) Kind() Kind { return KindNotePlays }
+
+type TntLit struct { // event 374
+	Cancel
+	W     int32
+	Block geom.BlockPos
+	Why   uint8
+	By    int32
+	From  geom.BlockPos
+}
+
+func (*TntLit) Kind() Kind { return KindTntLit }
+
+type WorkBegins struct { // event 375
+	W      int32
+	Block  geom.BlockPos
+	It     item.Stack
+	Recipe string
+	Ticks  int32 // mut
+}
+
+func (*WorkBegins) Kind() Kind { return KindWorkBegins }
+
+type TargetHit struct { // event 376
+	Cancel
+	ID    int32
+	Block geom.BlockPos
+	Face  uint8
+	Power int32 // mut
+}
+
+func (*TargetHit) Kind() Kind { return KindTargetHit }
+
+type Compost struct { // event 377
+	Cancel
+	W      int32
+	Block  geom.BlockPos
+	It     item.Stack
+	By     int32
+	Layers int32 // mut
+}
+
+func (*Compost) Kind() Kind { return KindCompost }
+
+type BeaconShines struct { // event 378
+	W     int32
+	Block geom.BlockPos
+	On    bool
+}
+
+func (*BeaconShines) Kind() Kind { return KindBeaconShines }
+
+type DispenserPicks struct { // event 379
+	Cancel
+	W      int32
+	Block  geom.BlockPos
+	It     item.Stack
+	Slot   int32
+	Clicks bool // mut
+}
+
+func (*DispenserPicks) Kind() Kind { return KindDispenserPicks }
+
+type LootEjected struct { // event 380
+	Cancel
+	P     int32
+	W     int32
+	Block geom.BlockPos
+	Table string
+	Items []item.Stack // mut
+}
+
+func (*LootEjected) Kind() Kind { return KindLootEjected }
+
+type VaultShows struct { // event 381
+	Cancel
+	W     int32
+	Block geom.BlockPos
+	It    item.Stack // mut
+}
+
+func (*VaultShows) Kind() Kind { return KindVaultShows }
+
+type VaultTurns struct { // event 382
+	Cancel
+	P     int32
+	W     int32
+	Block geom.BlockPos
+	Was   uint8
+	Now   uint8
+}
+
+func (*VaultTurns) Kind() Kind { return KindVaultTurns }
 
 type EntityZap struct { // event 224
 	Cancel
