@@ -52,8 +52,8 @@ func tickDispenser(l *level, p pos, s state) {
 }
 
 func (b *Blocks) dispenses(s item.Stack) *registry.Dispense {
-	if int(s.Item) < len(b.data.Dispense) {
-		return &b.data.Dispense[s.Item]
+	if how := b.env.Items.Dispense(s); how != nil {
+		return how
 	}
 	return &onlyDrops
 }
@@ -339,11 +339,11 @@ func (d *dispensing) chargeAnchor() bool {
 func (d *dispensing) transform() bool {
 	l, at := d.l, d.front()
 	s := l.get(at)
-	tool := l.b.data.Items[d.stack.Item].Transformer
+	tool := l.b.env.Items.Transformer(d.stack)
 	for i := range l.b.data.Transforms {
 		t := &l.b.data.Transforms[i]
 		to, ok := t.Change(l.b.table.Block(s))
-		if t.Tool != tool || !ok {
+		if t.Tool != tool || tool == "" || !ok {
 			continue
 		}
 		next := to.To

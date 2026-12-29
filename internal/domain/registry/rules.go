@@ -18,6 +18,7 @@ type Fuel struct {
 type Compost struct {
 	Item   ID
 	Chance float32
+	Layers int32 // at once, 0 stands for one
 }
 
 type BrewingFuel struct {
