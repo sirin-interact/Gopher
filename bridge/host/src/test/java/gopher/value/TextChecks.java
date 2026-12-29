@@ -9,12 +9,14 @@ import gopher.value.text.Texts;
 import java.util.List;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.TranslationArgument;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Material;
@@ -69,6 +71,21 @@ final class TextChecks {
                 Snbt.print(Texts.toNbt(GsonComponentSerializer.gson().deserialize(json))));
     }
 
+    /** Plugins compare what an item says with what they gave it. */
+    public static void loreIsWhatAPluginGave() {
+        for (String text : List.of("<gradient:#FFFF66:#FFD700>Level 1</gradient>", "<white>Right click: <red>boom</red></white>",
+                "<!italic><green>Lightning Gem", "plain", "")) {
+            Component line = MiniMessage.miniMessage().deserialize(text);
+            ItemStack stone = new ItemStack(Material.STONE);
+            stone.editMeta(meta -> {
+                meta.lore(List.of(line));
+                meta.displayName(line);
+            });
+            same(List.of(line), stone.getItemMeta().lore());
+            same(line, stone.getItemMeta().displayName());
+        }
+    }
+
     /** What a plugin sets is what it reads, and names in colour are not italic. */
     public static void sectionSignsSurvive() {
         for (String text : List.of("\u00a76Blade", "Blade", "\u00a76\u00a7lBig \u00a7cBlade", "\u00a7lBig",
@@ -80,6 +97,36 @@ final class TextChecks {
                 + "text:\"\"}", Snbt.print(Texts.toNbt(Texts.fromLegacy("\u00a76Blade"))));
         same("\u00a76ab\u00a7r c", Texts.toLegacy(Component.text().append(
                 Component.text("a", NamedTextColor.GOLD).append(Component.text("b"))).append(Component.text(" c")).asComponent()));
+    }
+
+    /** The address and the one that is opened, or null. */
+    private static void link(String text, String shown, String opened) {
+        Component part = Texts.fromLegacy(text).children().stream()
+                .filter(child -> child.clickEvent() != null).findFirst().orElse(null);
+        same(shown, part == null ? null : ((TextComponent) part).content());
+        same(opened == null ? null : ClickEvent.openUrl(opened), part == null ? null : part.clickEvent());
+        same(text, Texts.toLegacy(Texts.fromLegacy(text)));
+    }
+
+    public static void addressesBecomeLinks() {
+        link("see example.com now", "example.com", "http://example.com");
+        link("§aSee https://example.com/a?b=c.", "https://example.com/a?b=c", "https://example.com/a?b=c");
+        link("§aplay.example.com:25565§b!", "play.example.com:25565", "http://play.example.com:25565");
+        link("example.com/store, or not", "example.com/store", "http://example.com/store");
+        for (String none : List.of("version 1.21.11", "costs 1,000.50", "10.0.0.1:25565", "so... this", "<name.log>", "a.b", "http://a")) {
+            link(none, null, null);
+        }
+        same(null, Texts.fromPlainLegacy("example.com").children().getFirst().clickEvent());
+    }
+
+    public static void namesAndLoreHaveOneLineEach() {
+        ItemStack stone = new ItemStack(Material.STONE);
+        stone.editMeta(meta -> {
+            meta.setDisplayName("§6Name\nand more");
+            meta.setLore(List.of("a\nb", ""));
+        });
+        same("§6Name", stone.getItemMeta().getDisplayName());
+        same(List.of("a", ""), stone.getItemMeta().getLore());
     }
 
     public static void serializerOfAdventureKnowsFreeColours() {

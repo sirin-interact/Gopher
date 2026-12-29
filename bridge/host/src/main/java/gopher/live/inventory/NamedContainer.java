@@ -30,6 +30,6 @@ public abstract class NamedContainer {
     /** The title that a plugin has put here, or the usual one. */
     Component titleOr(Component usual) {
         String now = field$title();
-        return now == null || now.equals(given) ? usual : Texts.fromLegacy(now);
+        return now == null || now.equals(given) ? usual : Texts.fromPlainLegacy(now);
     }
 }

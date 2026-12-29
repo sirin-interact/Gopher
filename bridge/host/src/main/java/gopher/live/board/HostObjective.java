@@ -79,7 +79,7 @@ public abstract class HostObjective implements Objective {
     @Override
     @SuppressWarnings("deprecation")
     public void setDisplayName(String displayName) {
-        displayName(Texts.fromLegacy(Objects.requireNonNull(displayName, "displayName")));
+        displayName(Texts.fromPlainLegacy(Objects.requireNonNull(displayName, "displayName")));
     }
 
     @Override

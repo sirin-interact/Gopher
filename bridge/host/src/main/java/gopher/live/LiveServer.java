@@ -535,7 +535,7 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public Inventory createInventory(InventoryHolder holder, InventoryType type, String title) {
-        return createInventory(holder, type, title == null ? null : Texts.fromLegacy(title));
+        return createInventory(holder, type, title == null ? null : Texts.fromPlainLegacy(title));
     }
 
     @Override
@@ -550,7 +550,7 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public Inventory createInventory(InventoryHolder holder, int size, String title) {
-        return createInventory(holder, size, title == null ? null : Texts.fromLegacy(title));
+        return createInventory(holder, size, title == null ? null : Texts.fromPlainLegacy(title));
     }
 
     @Override
@@ -718,7 +718,7 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public Component motd() {
-        return Texts.fromLegacy(ServerState.text("motd"));
+        return Texts.fromPlainLegacy(ServerState.text("motd"));
     }
 
     @Override
@@ -735,7 +735,7 @@ public abstract class LiveServer extends ValueServer {
     @Override
     @SuppressWarnings("deprecation")
     public void setMotd(String motd) {
-        motd(Texts.fromLegacy(motd));
+        motd(Texts.fromPlainLegacy(motd));
     }
 
     @Override
@@ -942,7 +942,7 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public Merchant createMerchant(String title) {
-        return Merchants.create(title == null ? null : Texts.fromLegacy(title));
+        return Merchants.create(title == null ? null : Texts.fromPlainLegacy(title));
     }
 
     @Override

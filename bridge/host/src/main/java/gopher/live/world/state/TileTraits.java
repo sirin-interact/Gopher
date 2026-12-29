@@ -241,7 +241,7 @@ public final class TileTraits {
 
         @Override
         public void setLine(int index, String line) {
-            line(index, line == null ? null : Texts.fromLegacy(line));
+            line(index, line == null ? null : Texts.fromPlainLegacy(line));
         }
 
         @Override

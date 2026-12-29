@@ -29,6 +29,7 @@ public final class ValueModule implements HostModule {
         context.synthesizer().register(ClassSpec.named(ITEM_FACTORY).extending(HostItemFactory.class.getName()));
         context.provider(Texts.Conversions.SERVICE, Texts.Conversions.class.getName());
         context.provider(LegacySections.SERVICE, LegacySections.class.getName());
+        context.provider(MiniMessages.SERVICE, MiniMessages.class.getName());
         context.elementTraits("item", ItemTypeTraits.class.getName());
         context.elementTraits("block", BlockTypeTraits.class.getName());
         ElementKinds.install(context);

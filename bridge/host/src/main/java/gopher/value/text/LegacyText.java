@@ -1,12 +1,18 @@
 package gopher.value.text;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.MatchResult;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.flattener.ComponentFlattener;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.Style;
@@ -37,9 +43,18 @@ public final class LegacyText {
                     TextDecoration.STRIKETHROUGH, TextDecoration.State.FALSE,
                     TextDecoration.OBFUSCATED, TextDecoration.State.FALSE)).build();
 
+    /** Something with a dot and letters behind it, up to the next space. A mark at the end belongs to the sentence. */
+    private static final Pattern LINK =
+            Pattern.compile("(https?://)?[-\\w.]{2,}\\.[a-z]{2,4}\\S*?(?=[.?!,;:]?(?:\\s|$))", Pattern.CASE_INSENSITIVE);
+
     private LegacyText() {}
 
+    /** With addresses that players can click on. */
     public static Component parse(String text) {
+        return parse(text, true);
+    }
+
+    public static Component parse(String text, boolean linked) {
         TextComponent.Builder root = Component.text();
         Style style = Style.empty();
         int start = 0;
@@ -50,18 +65,39 @@ public final class LegacyText {
                 i++;
                 continue;
             }
-            append(root, text.substring(start, i), style);
+            append(root, text.substring(start, i), style, linked);
             style = styled(style, text.substring(i, i + length).toLowerCase(Locale.ROOT));
             i += length;
             start = i;
         }
-        append(root, text.substring(start), style);
+        append(root, text.substring(start), style, linked);
         return root.asComponent();
+    }
+
+    private static void append(TextComponent.Builder root, String text, Style style, boolean linked) {
+        int start = 0;
+        if (linked && text.indexOf('.') > 0) {
+            for (Matcher link = LINK.matcher(text); link.find(); start = link.end()) {
+                append(root, text.substring(start, link.start()), style);
+                append(root, link.group(), opening(style, link));
+            }
+        }
+        append(root, text.substring(start), style);
     }
 
     private static void append(TextComponent.Builder root, String text, Style style) {
         if (!text.isEmpty()) {
             root.append(Component.text(text, style));
+        }
+    }
+
+    /** No client would open what is no address. */
+    private static Style opening(Style style, MatchResult link) {
+        String address = link.group(1) == null ? "http://" + link.group() : link.group();
+        try {
+            return style.clickEvent(ClickEvent.openUrl(new URI(address).toString()));
+        } catch (URISyntaxException e) {
+            return style;
         }
     }
 

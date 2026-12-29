@@ -113,7 +113,7 @@ public final class HostLinks implements ServerLinks {
 
     @Override
     public ServerLink addLink(String title, URI url) {
-        return addLink(Texts.fromLegacy(title), url);
+        return addLink(Texts.fromPlainLegacy(title), url);
     }
 
     private ServerLink add(ServerLink link) {

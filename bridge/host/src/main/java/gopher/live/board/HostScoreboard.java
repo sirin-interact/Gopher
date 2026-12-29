@@ -77,25 +77,25 @@ public abstract class HostScoreboard implements Scoreboard {
     @Override
     @SuppressWarnings("deprecation")
     public Objective registerNewObjective(String name, String criteria, String displayName, RenderType renderType) {
-        return registerNewObjective(name, criteria, Texts.fromLegacy(displayName), renderType);
+        return registerNewObjective(name, criteria, Texts.fromPlainLegacy(displayName), renderType);
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public Objective registerNewObjective(String name, String criteria, String displayName) {
-        return registerNewObjective(name, criteria, Texts.fromLegacy(displayName));
+        return registerNewObjective(name, criteria, Texts.fromPlainLegacy(displayName));
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public Objective registerNewObjective(String name, Criteria criteria, String displayName) {
-        return registerNewObjective(name, criteria, Texts.fromLegacy(displayName));
+        return registerNewObjective(name, criteria, Texts.fromPlainLegacy(displayName));
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public Objective registerNewObjective(String name, Criteria criteria, String displayName, RenderType renderType) {
-        return registerNewObjective(name, criteria, Texts.fromLegacy(displayName), renderType);
+        return registerNewObjective(name, criteria, Texts.fromPlainLegacy(displayName), renderType);
     }
 
     @Override
