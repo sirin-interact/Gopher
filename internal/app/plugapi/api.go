@@ -71,8 +71,9 @@ type Game struct {
 	Atlas  *cartography.Atlas // nil when there are no maps
 	Maps   container.Maps     // for cartography tables, which only make copies without them
 	Boards *boards.Boards
-	// Structures may be nil.
+	// Structures and Nature may be nil.
 	Structures Structures
+	Nature     Nature
 	Data       DataFiles // nil when the datapacks stay as they are
 	// Spectated returns through whose eyes a player looks, nil for its own. Spectate changes that.
 	Spectated func(*entities.Player) *entity.Entity
@@ -165,6 +166,9 @@ type Chunks interface {
 	// Force keeps a chunk loaded like the command of the game, also after a restart. It reports false when that was so already.
 	Force(l *tick.Level, p geom.ChunkPos, on bool) bool
 	Forced(l *tick.Level) []geom.ChunkPos
+	// WriteLevel waits until the files have every change of a level. SaveAll does so for all of them and calls done later.
+	WriteLevel(ctx context.Context, l *tick.Level) error
+	SaveAll(sync bool, done func(error))
 }
 
 // Blocks changes blocks by the rules of the game.

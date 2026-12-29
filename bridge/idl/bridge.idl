@@ -414,7 +414,7 @@ op 580 block.power(w world, p pos, face u8, strong bool) -> i32 sync loads T3;
 op 581 block.lid(w world, p pos, open bool) -> bool main loads T3;
 op 582 block.fertilize(w world, p pos) -> bool main loads T3;
 // The blocks of a tree that could grow there, none when it cannot. It does not change the world.
-op 583 world.tree(at Loc, species u8, seed i64) -> list<BlockSet> main loads T3;
+op 583 world.tree(at Loc, species u8, seed i64) -> list<BlockSet> sync loads T3;
 
 // ---- maps -----------------------------------------------------------------------------------------------------------
 // The world is -1 when it is not open. Marks count from the middle of the map in half pixels, a turn is a sixteenth of a circle, and types are ids of
@@ -515,6 +515,21 @@ struct PackInfo { name str; about text; own bool; enabled bool; problem str; sou
 op 704 data.packs(look bool) -> list<PackInfo> sync T3;
 // Lets a datapack count or not, a little later.
 op 705 data.enable(name str, on bool) main T3;
+
+// ---- what the code of the game makes for editors --------------------------------------------------------------------------
+// All of this can take seconds, for which the caller waits.
+enum Old : u8 { blockState, item, biome, blockEntity, entity, chunk }
+// Brings one thing of an older version up to date. The first three are texts and the others files with a compound. Blocks look like
+// minecraft:oak_log[axis=x]. Nothing comes back for what the game does not know.
+op 890 data.fix(kind u8, from i32, thing bytes) -> bytes sync T3;
+// Blocks that would be different with a feature or structure of the game at a place, and a file with {tiles, entities}, each with its place.
+struct Drawing { blocks list<BlockSet>; rest bytes; }
+// Nothing when the game does not want to put it there.
+op 891 world.draw(w world, at pos, structure bool, name str, seed i64) -> opt<Drawing> sync T3;
+// A chunk as it was when it was new, with its lowest section first. tiles is a file with {tiles}.
+struct NewChunk { x i32; z i32; blocks list<bytes>; biomes list<bytes>; tiles bytes; }
+// Makes chunks once more without a change of the world. Without a seed they are those of this world. Unsupported where a plugin makes the land.
+op 892 world.remake(w world, seed opt<i64>, x list<i32>, z list<i32>) -> list<NewChunk> sync T3;
 
 // ---- the server itself ------------------------------------------------------------------------------------------------
 // Stops the server and runs the script of the settings, if there is one.

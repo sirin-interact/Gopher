@@ -286,6 +286,19 @@ type PackInfo struct {
 	Source  uint8
 }
 
+type Drawing struct {
+	Blocks []BlockSet
+	Rest   []byte
+}
+
+type NewChunk struct {
+	X      int32
+	Z      int32
+	Blocks [][]byte
+	Biomes [][]byte
+	Tiles  []byte
+}
+
 type WebLink struct {
 	Kind  uint8
 	Title *text.Text
@@ -1191,6 +1204,26 @@ func (v PaceChange) String() string {
 	return "unknown"
 }
 
+type Old uint8
+
+const (
+	OldBlockState Old = iota
+	OldItem
+	OldBiome
+	OldBlockEntity
+	OldEntity
+	OldChunk
+)
+
+var namesOld = [...]string{"blockState", "item", "biome", "blockEntity", "entity", "chunk"}
+
+func (v Old) String() string {
+	if int(v) < len(namesOld) {
+		return namesOld[v]
+	}
+	return "unknown"
+}
+
 // Core answers the calls of plugins. Ops of class free also run on goroutines other than the tick goroutine.
 type Core interface {
 	ServerOnline() ([]PlayerInfo, error)                                                                                        // op 100, sync
@@ -1386,7 +1419,7 @@ type Core interface {
 	BlockPower(w int32, p geom.BlockPos, face uint8, strong bool) (int32, error)                                                // op 580, sync, loads
 	BlockLid(w int32, p geom.BlockPos, open bool) (bool, error)                                                                 // op 581, main, loads
 	BlockFertilize(w int32, p geom.BlockPos) (bool, error)                                                                      // op 582, main, loads
-	WorldTree(at Loc, species uint8, seed int64) ([]BlockSet, error)                                                            // op 583, main, loads
+	WorldTree(at Loc, species uint8, seed int64) ([]BlockSet, error)                                                            // op 583, sync, loads
 	MapCreate(w int32, x float64, z float64, scale uint8) (MapInfo, error)                                                      // op 600, main
 	MapInfo(id int32) (*MapInfo, error)                                                                                         // op 601, sync
 	MapSet(info MapInfo) error                                                                                                  // op 602, sync
@@ -1423,6 +1456,9 @@ type Core interface {
 	DataRenew(ticket int64) (Renewal, error)                                                                                    // op 703, sync
 	DataPacks(look bool) ([]PackInfo, error)                                                                                    // op 704, sync
 	DataEnable(name string, on bool) error                                                                                      // op 705, main
+	DataFix(kind uint8, from int32, thing []byte) ([]byte, error)                                                               // op 890, sync
+	WorldDraw(w int32, at geom.BlockPos, structure bool, name string, seed int64) (*Drawing, error)                             // op 891, sync
+	WorldRemake(w int32, seed *int64, x []int32, z []int32) ([]NewChunk, error)                                                 // op 892, sync
 	ServerRestart() error                                                                                                       // op 740, free, oneway
 	GuestDialog(id int32, d any) error                                                                                          // op 800, free, oneway
 	GuestPack(id int32, pack [16]byte, url string, sha1 string, forced bool, prompt *text.Text) error                           // op 801, free, oneway
@@ -1820,8 +1856,15 @@ func (Unsupported) StructureRenew(int64, []byte) (ret Renewal, err error)   { re
 func (Unsupported) DataRenew(int64) (ret Renewal, err error)                { return ret, ErrUnsupported }
 func (Unsupported) DataPacks(bool) (ret []PackInfo, err error)              { return ret, ErrUnsupported }
 func (Unsupported) DataEnable(string, bool) error                           { return ErrUnsupported }
-func (Unsupported) ServerRestart() error                                    { return ErrUnsupported }
-func (Unsupported) GuestDialog(int32, any) error                            { return ErrUnsupported }
+func (Unsupported) DataFix(uint8, int32, []byte) (ret []byte, err error)    { return ret, ErrUnsupported }
+func (Unsupported) WorldDraw(int32, geom.BlockPos, bool, string, int64) (ret *Drawing, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) WorldRemake(int32, *int64, []int32, []int32) (ret []NewChunk, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) ServerRestart() error         { return ErrUnsupported }
+func (Unsupported) GuestDialog(int32, any) error { return ErrUnsupported }
 func (Unsupported) GuestPack(int32, [16]byte, string, string, bool, *text.Text) error {
 	return ErrUnsupported
 }

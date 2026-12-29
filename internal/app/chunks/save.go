@@ -219,6 +219,14 @@ func (s *Service) SaveAll(sync bool, done func(error)) {
 
 // SaveLevel returns when the device has everything in a level. Plugin threads are served meanwhile.
 func (s *Service) SaveLevel(ctx context.Context, l *tick.Level) error {
+	if err := s.WriteLevel(ctx, l); err != nil {
+		return err
+	}
+	return s.offTick(ctx, func() error { return s.opt.Store.Sync(ctx, l.Dim) })
+}
+
+// WriteLevel is SaveLevel without the device: whoever reads the files finds everything in them.
+func (s *Service) WriteLevel(ctx context.Context, l *tick.Level) error {
 	lv := s.of(l)
 	if lv.closed.Load() {
 		return ErrClosed
@@ -226,7 +234,7 @@ func (s *Service) SaveLevel(ctx context.Context, l *tick.Level) error {
 	if err := s.settleLevel(ctx, lv, true); err != nil {
 		return fmt.Errorf("save %s: %w", lv.Dim.Key, err)
 	}
-	return s.offTick(ctx, func() error { return s.opt.Store.Sync(ctx, lv.Dim) })
+	return nil
 }
 
 func (s *Service) AutoSave() bool { return !s.manual }
