@@ -64,7 +64,7 @@ func testMason(t *testing.T, version string) {
 	x.order("gamerule minecraft:spawn_mobs false")
 	x.says("loaded one")
 	x.command("mason about")
-	x.hears("[Mason] tag [DIRT], recipe false, own true, packs [vanilla, file/one]")
+	x.hears("[Mason] tag [DIRT], recipe false, own true, feats [x][mine], packs [vanilla, file/one]")
 	x.order("advancement grant Alice only a:first")
 	x.says("[Alice] one")
 
@@ -116,7 +116,8 @@ func testMason(t *testing.T, version string) {
 	// Everything of a datapack changes while everybody goes on, and a damaged one changes nothing.
 	write(t, packs, map[string]string{
 		"one/data/a/function/say.mcfunction": "say two", "one/data/a/function/load.mcfunction": "say loaded two", "one/data/a/tags/block/soft.json": `{"values":["minecraft:stone"]}`,
-		"one/data/a/recipe/gem.json": `{"type":"minecraft:crafting_shapeless","ingredients":["minecraft:dirt"],"result":{"id":"minecraft:diamond"}}`,
+		"one/data/a/advancement/first.json": `{"criteria":{"y":{"trigger":"minecraft:impossible"}}}`,
+		"one/data/a/recipe/gem.json":        `{"type":"minecraft:crafting_shapeless","ingredients":["minecraft:dirt"],"result":{"id":"minecraft:diamond"}}`,
 	})
 	x.order("reload")
 	x.says("loaded two")
@@ -124,7 +125,7 @@ func testMason(t *testing.T, version string) {
 	x.order("function a:say")
 	x.says("two")
 	x.command("mason about")
-	x.hears("[Mason] tag [STONE], recipe true, own true, packs [vanilla, file/one]")
+	x.hears("[Mason] tag [STONE], recipe true, own true, feats [y][mine], packs [vanilla, file/one]")
 	write(t, packs, map[string]string{"two/pack.mcmeta": "damaged", "one/data/a/function/say.mcfunction": "say three"})
 	x.order("reload")
 	x.says("The datapack file/two stays out: pack.mcmeta")
@@ -143,7 +144,7 @@ func testMason(t *testing.T, version string) {
 	x.order(`datapack disable "file/two"`)
 	x.says("were read again")
 	x.command("mason about")
-	x.hears("[Mason] tag [STONE], recipe true, own true, packs [vanilla, file/one]")
+	x.hears("[Mason] tag [STONE], recipe true, own true, feats [y][mine], packs [vanilla, file/one]")
 
 	// A spectator.
 	x.returns()

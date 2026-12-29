@@ -34,6 +34,7 @@ public final class MasonPlugin extends JavaPlugin implements Listener {
     public void onEnable() {
         getServer().getPluginManager().registerEvents(this, this);
         Bukkit.addRecipe(new StonecuttingRecipe(new NamespacedKey(this, "own"), new ItemStack(Material.STICK), Material.DIRT));
+        Bukkit.getUnsafe().loadAdvancement(new NamespacedKey(this, "own"), "{\"criteria\":{\"mine\":{\"trigger\":\"minecraft:impossible\"}}}");
     }
 
     private void say(Object text) {
@@ -90,6 +91,8 @@ public final class MasonPlugin extends JavaPlugin implements Listener {
                 say("tag " + (Bukkit.getTag("blocks", soft, Material.class) == null ? null : Bukkit.getTag("blocks", soft, Material.class).getValues())
                         + ", recipe " + (Bukkit.getRecipe(NamespacedKey.fromString("a:gem")) != null)
                         + ", own " + (Bukkit.getRecipe(new NamespacedKey(this, "own")) != null)
+                        + ", feats " + Bukkit.getAdvancement(NamespacedKey.fromString("a:first")).getCriteria()
+                        + Bukkit.getAdvancement(new NamespacedKey(this, "own")).getCriteria()
                         + ", packs " + Bukkit.getDatapackManager().getEnabledPacks().stream().map(pack -> pack.getName()).toList());
             }
             case "watch" -> { // player and whom
