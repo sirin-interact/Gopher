@@ -178,6 +178,9 @@ final class LoginEvents {
     /** Runs beside the server thread, and the player waits for it. */
     private static void arrived(Events.GuestArrival e) {
         HostGuest.Configuration connection = Live.guests().meet(e.who());
+        if (connection == null) {
+            return;
+        }
         if (e.again()) {
             if (EventBridge.hasListener(PlayerConnectionReconfigureEvent.getHandlerList())) {
                 EventBridge.call(e, new PlayerConnectionReconfigureEvent(connection));
@@ -203,6 +206,9 @@ final class LoginEvents {
     /** Runs beside the server thread as well. */
     private static void configured(Events.PlayerConfigured e) {
         HostGuest.Configuration connection = Live.guests().meet(e.who());
+        if (connection == null) {
+            return;
+        }
         Location at = Wire.location(e.at());
         AsyncPlayerSpawnLocationEvent event = new AsyncPlayerSpawnLocationEvent(connection, at.clone(), e.fresh());
         EventBridge.call(e, event);
