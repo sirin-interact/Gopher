@@ -175,6 +175,9 @@ func (l *level) burn(p, from pos, odds, age int) {
 	if !l.b.env.Listener.Burning(l.place(p, s), from) || l.get(p) != s {
 		return
 	}
+	if l.kind(s).is(explosive) && !l.lights(p, s, FuseByFire, nil, from) {
+		return
+	}
 	if r.IntN(age+10) < 5 && !l.rainsOn(p) {
 		l.set(p, t.With(l.fireAt(p), block.Age, min(15, age+r.IntN(5)/4)), notify)
 	} else {

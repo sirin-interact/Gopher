@@ -72,6 +72,9 @@ func (a *API) throughBlocks(r *ray, l *tick.Level, fluid uint8, passable bool) {
 			next[i] = math.Inf(1)
 		}
 	}
+	if r.within(a, l, geom.BlockPos{X: cell[0], Y: cell[1], Z: cell[2]}, passable) {
+		return
+	}
 	for t := 0.0; t <= r.best; {
 		p := geom.BlockPos{X: cell[0], Y: cell[1], Z: cell[2]}
 		s, ok := l.Blocks.Get(p)
@@ -91,6 +94,30 @@ func (a *API) throughBlocks(r *ray, l *tick.Level, fluid uint8, passable bool) {
 		cell[i] += step[i]
 		next[i] += each[i]
 	}
+}
+
+// within hits the block that the ray begins in. Like in the game the place is a bit ahead, on the side that it came from.
+func (r *ray) within(a *API, l *tick.Level, p geom.BlockPos, passable bool) bool {
+	const ahead = 0.001 // of the ray
+	s, _ := l.Blocks.Get(p)
+	shape := a.data.Shapes[a.data.States[s].Outline]
+	if passable {
+		shape = a.data.Shapes[a.data.States[s].Collision]
+	}
+	at := r.at(r.best * ahead)
+	for _, b := range shape {
+		if b = moved(b, p); at.X >= b.Min.X && at.X < b.Max.X && at.Y >= b.Min.Y && at.Y < b.Max.Y && at.Z >= b.Min.Z && at.Z < b.Max.Z {
+			side := 0
+			for i := range r.dir {
+				if math.Abs(r.dir[i]) > math.Abs(r.dir[side]) {
+					side = i
+				}
+			}
+			r.best, r.found, r.hit = r.best*ahead, true, Hit{P: p, ID: nobody, At: at, Face: facing(side, r.dir[side] < 0)}
+			return true
+		}
+	}
+	return false
 }
 
 func (a *API) hitsBlock(r *ray, info *registry.StateInfo, p geom.BlockPos, fluid uint8, passable bool) bool {

@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -39,6 +40,8 @@ type Player interface {
 type Screen struct {
 	Inv   *inventory.Inventory
 	Books BookLimit
+	// Count adds to a statistic of the player. It may be nil.
+	Count func(kind, name key.Key, n int64)
 
 	book     *recipe.Book
 	player   Player
@@ -48,6 +51,7 @@ type Screen struct {
 	own      *Window
 	open     *Window
 	closing  bool // the listener hears about it
+	over     bool // the player has left, and its inventory is saved
 	full     bool // the next Sync sends the whole window
 	offhand  bool // the next Sync sends the other hand
 	lastID   int32
@@ -75,7 +79,7 @@ func (s *Screen) Window() *Window {
 func (s *Screen) Open(w *Window, title text.Text) bool {
 	former := s.open
 	s.Close(Replaced)
-	if s.closing || s.listener != nil && !s.listener.Opening(w, &title) {
+	if s.closing || s.listener != nil && !s.listener.Opening(w, &title) || s.over {
 		if former != nil && s.open == nil {
 			s.player.Send(&out.CloseScreen{Container: former.id})
 		}
@@ -112,7 +116,14 @@ func (s *Screen) Retitle(title text.Text) bool {
 // Close ends the open window. The client is told unless another one takes its place: it would put the pointer of the mouse
 // into the middle. Items that would be gone with the window go back to the player.
 func (s *Screen) Close(why Reason) {
+	s.over = s.over || why == Disconnected
 	if s.closing {
+		if s.over { // the listener has sent the player away, and what the window still has would miss the saved inventory
+			if s.open != nil {
+				s.release(s.open)
+			}
+			s.release(s.own)
+		}
 		return
 	}
 	if w := s.open; w != nil {
@@ -306,8 +317,8 @@ func (s *Screen) allowed(w *Window, c *inventory.Click) (cursor *item.Stack, ok 
 	return cursor, ok && s.shows(w, id) && w.valid()
 }
 
-// shows is false when the window was closed, even if it was opened again.
-func (s *Screen) shows(w *Window, id int32) bool { return s.Window() == w && w.id == id }
+// shows is false when the window was closed, even if it was opened again, and when the player has left.
+func (s *Screen) shows(w *Window, id int32) bool { return !s.over && s.Window() == w && w.id == id }
 
 // Button presses a button of the window, such as an offer of the enchanting table.
 func (s *Screen) Button(m in.ContainerButton) {

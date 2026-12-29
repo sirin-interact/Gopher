@@ -12,11 +12,14 @@ import static gopher.value.Check.same;
 import gopher.boot.HostContext;
 import gopher.gen.Loc;
 import gopher.live.entity.EntityKinds;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.DyeColor;
@@ -402,18 +405,23 @@ final class EntityChecks {
         same(List.of(), ops);
     }
 
-    /** What no plugin holds is forgotten, although it lives on in the core. */
-    public static void objectsNobodyHoldsAreForgotten() throws InterruptedException {
-        int before = Live.entities().count();
-        for (int i = 0; i < 1000; i++) {
-            Live.entities().byId(core.spawn("pig", new Loc(0, i, 64, 500, 0, 0)));
+    /** Editors and many others refer to entities weakly, so that these can go when they are gone. */
+    public static void weakReferencesLastAsLongAsTheEntity() throws InterruptedException {
+        int id = core.spawn("pig", new Loc(0, 0, 64, 500, 0, 0));
+        WeakReference<Entity> pig = new WeakReference<>(Live.entities().byId(id));
+        Map<Entity, String> notes = new WeakHashMap<>(Map.of(pig.get(), "fat"));
+        for (int i = 0; i < 5; i++) {
+            System.gc();
+            ticks(1);
         }
-        for (int i = 0; i < 50 && Live.entities().count() > before; i++) {
+        holds(pig.get() != null && notes.size() == 1, "nobody holds the pig, but it is still there");
+        core.kill(id);
+        for (int i = 0; i < 50 && pig.get() != null; i++) {
             System.gc();
             Thread.sleep(20);
             ticks(1);
         }
-        holds(Live.entities().count() <= before, Live.entities().count() + " are left");
+        holds(pig.get() == null, "the dead pig stays for ever");
     }
 
     /** Methods from the time when the game had fewer kinds. */

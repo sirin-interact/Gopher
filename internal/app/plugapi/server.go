@@ -28,11 +28,15 @@ const patience = 30 * time.Second // for the disk
 
 // aside runs f on another goroutine and waits for it, while plugin threads are still served. The log says what it is when it takes long.
 func aside[T any](a *API, what string, f func(context.Context) (T, error)) (v T, err error) {
+	return asideFor(a, patience, what, f)
+}
+
+func asideFor[T any](a *API, limit time.Duration, what string, f func(context.Context) (T, error)) (v T, err error) {
 	type outcome struct {
 		v   T
 		err error
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	done, result := make(chan struct{}), make(chan outcome, 1)
 	go func() {

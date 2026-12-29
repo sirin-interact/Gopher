@@ -39,6 +39,7 @@ type Worker interface {
 	Starting(in item.Stack, recipe key.Key, ticks int32) int32
 	Cooking(in item.Stack, recipe key.Key, made item.Stack) (item.Stack, bool)
 	Fueling(fuel item.Stack, times int32) (lasts int32, uses, ok bool)
+	Mixing(reagent item.Stack, ticks int32) int32
 	Brewing(made []item.Stack, fuel int32) bool
 }
 
@@ -310,6 +311,7 @@ func (s *Screen) Furnace(st Station, f *Furnace) *Window {
 	w.cooks = f
 	slots := f.slots()
 	slots[furnaceResult].Taken = func(x item.Stack) {
+		s.countMade(x)
 		if s.hooks.Cooked != nil && len(f.owed) > 0 {
 			s.hooks.Cooked(slices.Sorted(maps.Keys(f.owed)))
 		}

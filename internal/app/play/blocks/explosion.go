@@ -396,7 +396,15 @@ func (l *level) breakBlown(x *explosion) {
 			continue
 		}
 		k := l.kind(s)
-		if !k.is(explosive) {
+		if k.is(explosive) {
+			from := Nowhere
+			if x.source == nil {
+				from = block.At(x.at)
+			}
+			if !l.lights(p, s, FuseByBlast, x.source, from) {
+				continue
+			}
+		} else {
 			broken := Broken{Pos: p, State: s, Entity: l.entity(p), By: x.by}
 			if x.yield < 1 {
 				broken.Blast = 1 / max(x.yield, 0.001)

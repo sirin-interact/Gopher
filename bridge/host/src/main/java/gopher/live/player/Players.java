@@ -91,7 +91,7 @@ public final class Players {
         player.describe(new PlayerInfo(new EntityInfo(number, id, Registries.ENTITIES.of(EntityType.PLAYER), place, new Vec(0, 0, 0), 0, null),
                 name, new Profile(id, name, List.of()), "en_us", 0, "", 0, 0));
         player.field$perm(new PermissibleBase(player));
-        player.waitAt(Live.worlds().all().getFirst().getSpawnLocation());
+        player.standIn(Live.worlds().all().getFirst().getSpawnLocation());
     }
 
     public void refused(HostPlayer player) {

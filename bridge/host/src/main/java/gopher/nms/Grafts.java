@@ -38,13 +38,13 @@ import java.util.stream.Stream;
  * with the methods of this package that do the work. In those, every type that exists only at run time is an Object.
  */
 final class Grafts {
-    /** Methods that were replaced go on under a name with this in front. */
+    /** Replaced methods that somebody here still needs go on under a name with this in front. */
     static final String REPLACED = "official$";
     static final String GET_HANDLE = "getHandle";
     private static final String TABLE = "/gopher/nms/grafts.txt";
     private static final Pattern MEMBER = Pattern.compile(
             "(?<static>static )?(?<type>\\S+) (?<name>[\\w<>]+)(?:\\((?<parameters>[^)]*)\\)"
-                    + "(?: = (?:(?<helper>\\w+)\\.(?<method>\\w+)|this\\((?<passed>.*)\\)))?)?(?<set> = true)?");
+                    + "(?: = (?:(?<helper>\\w+)\\.(?<method>\\w+)(?<kept> with official)?|this\\((?<passed>.*)\\)))?)?(?<set> = true)?");
     private static final List<String> OFFICIAL = List.of("net.minecraft.", "com.mojang.", "org.bukkit.craftbukkit.",
             "io.papermc.paper.adventure.", "io.papermc.paper.network.");
     private static final Map<String, ClassDesc> PRIMITIVES = Map.of("void", ConstantDescs.CD_void,
@@ -56,7 +56,7 @@ final class Grafts {
 
     /** The helper is null for fields, abstract methods and constructors that pass some arguments to another one. */
     private record Member(boolean isStatic, ClassDesc type, String name, MethodTypeDesc method, ClassDesc helper,
-            String target, List<Integer> passed, boolean isSet) {}
+            String target, List<Integer> passed, boolean isSet, boolean isKept) {}
 
     /** The others are the superclass of a new class, or interfaces that an existing one gets. Its code gets other numbers. */
     private record Owner(String name, Kind kind, List<String> others, List<Member> members, Map<Integer, Integer> numbers) {}
@@ -109,7 +109,7 @@ final class Grafts {
             MethodTypeDesc method = MethodTypeDesc.ofDescriptor(descriptor);
             if (owner.members.stream().noneMatch(member -> member.name.equals(GET_HANDLE) && method.equals(member.method))) {
                 owner.members.add(new Member(false, method.returnType(), GET_HANDLE, method,
-                        ClassDesc.of(Handles.class.getName()), "entity", null, false));
+                        ClassDesc.of(Handles.class.getName()), "entity", null, false, false));
             }
         }
     }
@@ -153,7 +153,7 @@ final class Grafts {
         return new Member(parts.group("static") != null, type, parts.group("name"), method,
                 helper == null ? null : ClassDesc.of(Grafts.class.getPackageName() + "." + helper), parts.group("method"),
                 passed == null ? null : Arrays.stream(passed.split(", ")).map(Integer::valueOf).toList(),
-                parts.group("set") != null);
+                parts.group("set") != null, parts.group("kept") != null);
     }
 
     private String name(String type) {
@@ -239,10 +239,11 @@ final class Grafts {
     private static byte[] graft(String className, Owner owner, byte[] classFile) {
         ClassDesc self = ClassDesc.of(className);
         ClassTransform replace = (type, element) -> {
-            if (owner.members.stream().anyMatch(member -> isSame(element, member))) {
-                keep(type, element);
-            } else {
+            List<Member> replacing = owner.members.stream().filter(member -> isSame(element, member)).toList();
+            if (replacing.isEmpty()) {
                 type.with(element);
+            } else if (replacing.getFirst().isKept && element instanceof MethodModel method) {
+                keep(type, method);
             }
         };
         ClassTransform renumber = ClassTransform.transformingMethodBodies((code, element) -> {
@@ -289,11 +290,9 @@ final class Grafts {
         };
     }
 
-    private static void keep(ClassBuilder type, ClassElement element) {
-        if (element instanceof MethodModel method && !method.methodName().equalsString(ConstantDescs.INIT_NAME)) {
-            type.withMethod(REPLACED + method.methodName().stringValue(), method.methodTypeSymbol(),
-                    method.flags().flagsMask(), copy -> method.forEach(copy));
-        }
+    private static void keep(ClassBuilder type, MethodModel method) {
+        type.withMethod(REPLACED + method.methodName().stringValue(), method.methodTypeSymbol(), method.flags().flagsMask(),
+                copy -> method.forEach(copy));
     }
 
     private static void add(ClassBuilder type, ClassDesc self, ClassDesc parent, Member member) {

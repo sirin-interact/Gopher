@@ -77,6 +77,7 @@ func (p *Player) handle(m in.Message) {
 		return
 	case in.TickEnd:
 		p.walk.steps = 0
+		p.pass(m)
 		return
 	case in.TeleportDone:
 		p.confirm(m)
@@ -318,15 +319,17 @@ func (p *Player) suggest(m *in.Suggest, c *Completion) {
 	}
 	if c != nil && (c.Done || int(reply.Start) == word || len(reply.List) == 0) {
 		reply.Start = int32(word)
-		for _, s := range c.List {
-			reply.List = append(reply.List, out.Suggestion{Text: s})
+		for i, s := range c.List {
+			reply.List = append(reply.List, out.Suggestion{Text: s, Tip: c.Tip(i)})
 		}
-		slices.SortStableFunc(reply.List, func(a, b out.Suggestion) int {
-			return strings.Compare(strings.ToLower(a.Text), strings.ToLower(b.Text))
-		})
 	}
+	slices.SortStableFunc(reply.List, func(a, b out.Suggestion) int {
+		return strings.Compare(strings.ToLower(a.Text), strings.ToLower(b.Text))
+	})
 	reply.Length = int32(line) - reply.Start
-	p.viewer.Send(&reply)
+	if p.s.events.Suggesting(p, m.Line, &reply) && !p.gone {
+		p.viewer.Send(&reply)
+	}
 }
 
 // chat takes a line that everybody should read.

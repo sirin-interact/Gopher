@@ -36,6 +36,7 @@ func TestTally(t *testing.T) {
 		t.Errorf("played %d ticks after a look back", n)
 	}
 	c.died(80)
+	c.add(custom, deaths, 1)
 	if alive, all := c.get(custom, death, 85), c.get(custom, deaths, 85); alive != 5 || all != math.MaxInt32 {
 		t.Errorf("%d ticks after death number %d", alive, all)
 	}

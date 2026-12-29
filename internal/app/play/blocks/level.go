@@ -44,7 +44,9 @@ type level struct {
 	beside    []Port
 	lying     []being
 	omens     []omen
-	rung      map[pos]int64 // when bells rang
+	lids      map[pos]int      // how many players look into the ender chests
+	conduits  map[pos]*conduit // that have been awake
+	rung      map[pos]int64    // when bells rang
 
 	// Kept because making them anew every tick would cost memory.
 	ticks     func(*world.Column) bool
@@ -213,19 +215,26 @@ func (l *level) wreck(p pos, drops bool, by *entity.Entity, depth int) bool {
 	if l.b.table.Any(broken.State, registry.Air) {
 		return false
 	}
+	w := Wreck{To: l.remains(broken.State), Pieces: broken.State, Drops: drops, Shown: !l.kind(broken.State).is(fire)}
+	if !l.b.env.Listener.Wrecking(l.place(p, broken.State), &w) || l.get(p) != broken.State {
+		return false
+	}
 	var loot []item.Stack
-	if drops {
+	if w.Drops {
 		broken.Entity = l.entity(p)
 		loot = l.loot(&broken)
 	}
-	if !l.put(p, l.remains(broken.State), notify, depth) {
+	if !l.put(p, w.To, notify, depth) {
 		return false
 	}
-	if !l.kind(broken.State).is(fire) {
-		l.b.showBreak(l, p, broken.State, 0)
+	if w.Shown {
+		l.b.showBreak(l, p, w.Pieces, 0)
 	}
 	l.noiseAt(noise.BlockDestroy, p, by, broken.State)
 	l.scatter(p, loot)
+	if w.Experience > 0 {
+		l.b.env.Beings.Award(l.Level, block.Middle(p), w.Experience)
+	}
 	return true
 }
 
@@ -241,6 +250,16 @@ func (l *level) loot(broken *Broken) []item.Stack {
 
 // spoil drops what a broken block leaves.
 func (l *level) spoil(broken *Broken) { l.scatter(broken.Pos, l.loot(broken)) }
+
+// oust drops what a block leaves that a piston or a fluid breaks.
+func (l *level) oust(broken *Broken, by pos) {
+	loot, points := l.loot(broken), int32(0)
+	l.b.env.Listener.Ousting(l.place(broken.Pos, broken.State), by, &loot, &points)
+	l.scatter(broken.Pos, loot)
+	if points > 0 {
+		l.b.env.Beings.Award(l.Level, block.Middle(broken.Pos), points)
+	}
+}
 
 // takeDrops hands out the buffer for drops. Drops may cause others, which then get a buffer of their own.
 func (b *Blocks) takeDrops() []item.Stack {

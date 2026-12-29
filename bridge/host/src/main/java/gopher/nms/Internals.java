@@ -3,6 +3,7 @@ package gopher.nms;
 import gopher.boot.launch.ApiLoader;
 import gopher.gen.MapInfo;
 import gopher.link.Region;
+import gopher.live.Live;
 import gopher.live.player.HostPlayer;
 import gopher.live.map.HostMapView;
 import gopher.relink.SpigotNames;
@@ -63,7 +64,7 @@ public final class Internals {
         InternalsList known = new InternalsList();
         SpigotNames.prepare(serverFolder, logger);
         List<JarScan> needed = plugins.parallelStream().map(plugin -> scan(plugin, known, logger))
-                .filter(scan -> scan != null && (scan.isLinked() || known.wantsInternals(scan.plugin))).toList();
+                .filter(scan -> scan != null && (scan.isCurious() || known.wantsInternals(scan.plugin))).toList();
         if (needed.isEmpty() || shortage() != null) {
             addLibraries(loader, serverFolder, logger);
             return;
@@ -102,7 +103,7 @@ public final class Internals {
 
     /** Why there are none for any plugin, or null. */
     static String shortage() {
-        if (!Differences.VERSIONS.contains(System.getProperty("gopher.version"))) {
+        if (!Differences.VERSIONS.contains(System.getProperty("gopher.version", ""))) {
             return "Gopher only has them for Minecraft " + String.join(", ", Differences.VERSIONS);
         }
         String jars = System.getProperty(JARS);
@@ -206,6 +207,7 @@ public final class Internals {
             Hollow.warmUp();
             InetSocketAddress place = address.join();
             objects.connect(connections, connections.listen(region.openPackets(), place));
+            Live.schedulers().waiting(connections::turn);
             logger.info(String.format("Prepared server internals for plugins in %.1f s", (System.nanoTime() - begin) / 1e9));
             hollow.complete(objects);
         } catch (Throwable e) {

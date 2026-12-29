@@ -115,6 +115,7 @@ func (h *host) Compose([]byte, bool) ([]byte, error)         { return nil, h.los
 func (h *host) Disable() error                               { return h.lost }
 func (h *host) Enable(bool) error                            { return h.lost }
 func (h *host) Load() ([]string, error)                      { return nil, h.lost }
+func (h *host) Turn() error                                  { return h.lost }
 func (h *host) Dump() error                                  { return h.lost }
 
 func (h *host) Command(sender int32, line string) (bool, error) {
@@ -156,6 +157,8 @@ func (h *host) Generator(key, name, wanted string) (*string, error) {
 	h.note("generator %s for %s %s", wanted, key, name)
 	return &under, nil
 }
+
+func (h *host) SignCommand(int32, geom.BlockPos, bool, string) (*string, error) { return nil, h.lost }
 
 func (h *host) PlayerAdded(p PlayerInfo) error {
 	h.players = append(h.players, p)
@@ -423,6 +426,7 @@ func (bodies) Step(_ *tick.Level, _ *entity.Entity, by geom.Vec3) session.Step {
 }
 func (bodies) Stands(*tick.Level, *entity.Entity, float64) bool          { return false }
 func (bodies) Floats(*tick.Level, *entity.Entity) bool                   { return true }
+func (bodies) Hurries(*tick.Level, *entity.Entity) bool                  { return true }
 func (bodies) Own(_ *entity.Entity, dst []out.Message) []out.Message     { return dst }
 func (b bodies) Configure(*entity.Entity, in.Settings)                   {}
 func (bodies) Login(*tick.Level) out.Login                               { return out.Login{} }

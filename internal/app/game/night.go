@@ -7,10 +7,12 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -97,6 +99,12 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos) {
 	if who := g.personOf(p.Entity); who != nil {
 		who.bed = &berth{l, bed.Head}
 		who.tally.slept(g.now)
+		if bed.Straw {
+			who.count(custom, "minecraft:sleep_in_straw_bed", 1)
+		} else {
+			who.count(custom, sleeps, 1)
+		}
+		g.boards.Set(scoreboard.Criterion{Kind: custom, Name: sinceRest}, who.body.Name, 0)
 	}
 	g.countSleepers(place)
 }
@@ -215,7 +223,7 @@ func (g *Game) startDay(l *land) {
 	}
 	c := l.clockOf(l.clock).Clock
 	c.Ticks += morning - (c.Ticks%morning+morning)%morning
-	timepiece{g}.SetClock(l.level, l.clock, c)
+	timepiece{g, plugapi.SkipNightSkip}.SetClock(l.level, l.clock, c)
 }
 
 // home returns where a player comes back after its death, once reachHome is over. ok is false without a bed or anchor. The player

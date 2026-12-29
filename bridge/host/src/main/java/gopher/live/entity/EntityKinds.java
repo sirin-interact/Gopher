@@ -38,6 +38,9 @@ public final class EntityKinds {
         TRAITS.put("bukkit.entity.Minecart", RareTraits.OfMinecart.class);
         TRAITS.put("bukkit.entity.minecart.ExplosiveMinecart", RareTraits.OfBomb.class);
         TRAITS.put("bukkit.entity.AbstractArrow", RareTraits.OfAnyArrow.class);
+        TRAITS.put("bukkit.entity.Firework", RareTraits.OfRocket.class);
+        TRAITS.put("bukkit.entity.FallingBlock", RareTraits.OfFallingBlock.class);
+        TRAITS.put("bukkit.entity.MushroomCow", RareTraits.OfMooshroom.class);
         TRAITS.put("bukkit.entity.Panda", RareTraits.OfPanda.class);
         TRAITS.put("bukkit.entity.Warden", RareTraits.OfWarden.class);
         TRAITS.put("bukkit.entity.Wither", RareTraits.OfWither.class);

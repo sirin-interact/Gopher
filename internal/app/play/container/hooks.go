@@ -3,6 +3,7 @@ package container
 import (
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
@@ -37,6 +38,19 @@ func (s *Screen) Relearn() {
 		if made, _ := s.book.CraftIf(&c.grid, s.hooks.May); made.Recipe != c.entry {
 			w.again(&c.computed)
 		}
+	}
+}
+
+func (s *Screen) count(kind, name key.Key, n int64) {
+	if s.Count != nil {
+		s.Count(kind, name, n)
+	}
+}
+
+// countMade is about a stack that a recipe or a trade has made.
+func (s *Screen) countMade(x item.Stack) {
+	if !x.Empty() {
+		s.count(feat.Crafted, s.book.Items.Name(itemRegistry, x.Item), int64(x.Count))
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -52,8 +53,16 @@ func (h *host) Generator(_, name, wanted string) (*string, error) {
 	h.lines = append(h.lines, wanted+" for "+name)
 	return h.under, nil
 }
+func (h *host) SignCommand(p int32, _ geom.BlockPos, _ bool, line string) (*string, error) {
+	if h.lines = append(h.lines, "sign: "+line); line == h.own {
+		h.run(p)
+		return nil, nil
+	}
+	return &line, nil
+}
 func (*host) EntityGone(int32, plugapi.Why, plugapi.EntityInfo) error { return nil }
 func (*host) Done(int64, bool) error                                  { return nil }
+func (*host) Turn() error                                             { return nil }
 func (*host) Dump() error                                             { return nil }
 func (*host) OpChanged([16]byte, bool) error                          { return nil }
 func (h *host) WorldAdded(w plugapi.WorldInfo) error {
@@ -190,6 +199,100 @@ func TestPluginsDoNotHearOfFarBlocks(t *testing.T) {
 	a.settle()
 	if len(*clicks) != 1 {
 		t.Errorf("the plugins hear of %+v, not of the block below the feet", *clicks)
+	}
+}
+
+// TestHandsInEvents changes what a player holds, or kills it, while plugins hear of its deed.
+func TestHandsInEvents(t *testing.T) {
+	d := newDisk(testData())
+	r, h := startWithPlugins(t, d)
+	a := r.join("Alice")
+	who, at := a.person(), a.at()
+	stone := stateOf(d.data, "minecraft:stone")
+	var during func()
+	hear(h, func(*event.PlayerSwapHands) { during() })
+	hear(h, func(*event.BlockPlace) { during() })
+	holds := func(slot int, want int32) {
+		t.Helper()
+		r.do(func() {
+			if n := who.screen.Inv.Get(slot).Count; n != want {
+				t.Errorf("slot %d has %d, not %d", slot, n, want)
+			}
+		})
+	}
+	r.hold(who, 0, "minecraft:stone", 5)
+	r.hold(who, inventory.Offhand, "minecraft:glass", 2)
+	during = func() { who.screen.Inv.Set(0, item.Stack{}) }
+	a.push(in.Dig{Action: in.SwapHands})
+	a.settle()
+	holds(0, 2)
+	holds(inventory.Offhand, 0)
+
+	place := func(z int32) bool {
+		on := geom.BlockPos{X: int32(at.X), Y: 3, Z: int32(at.Z) + z}
+		a.push(in.UseOn{Pos: on, Face: geom.Up, Cursor: [3]float32{0.5, 1, 0.5}, Seq: 1})
+		a.settle()
+		on.Y++
+		return r.block(on) == stone
+	}
+	r.hold(who, 0, "minecraft:stone", 5)
+	r.hold(who, 3, "minecraft:glass", 5)
+	during = func() { r.entities.Select(who.body, 3) }
+	if !place(2) {
+		t.Error("the block is not there")
+	}
+	holds(0, 4)
+	holds(3, 5)
+	r.do(func() { r.entities.Select(who.body, 0) })
+	during = func() { r.entities.Kill(who.body.Entity) }
+	if place(3) {
+		t.Error("somebody dead places a block")
+	}
+	a.push(in.Respawn{})
+	a.confirm()
+	at = a.at()
+	r.hold(who, 0, "minecraft:stone", 5)
+	during = func() { who.session.Kick(text.Plain("away")) }
+	if place(1) {
+		t.Error("somebody places a block who was kicked for it")
+	}
+	if who := r.sessions.ByName("Alice"); who != nil {
+		t.Error("Alice is still here")
+	}
+}
+
+// TestKickedWhileDropping sends a player away while plugins hear that it drops something. Afterwards everything is there once.
+func TestKickedWhileDropping(t *testing.T) {
+	for name, deed := range map[string][]in.Message{
+		"out of the hand":   {in.Dig{Action: in.DropOne}},
+		"out of the window": {in.Click{Container: 0, Slot: 36, Mode: in.Throw}},
+		"from the cursor":   {in.Click{Container: 0, Slot: 36, Mode: in.Pickup}, in.CloseContainer{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDisk(testData())
+			r, h := startWithPlugins(t, d)
+			a := r.join("Alice")
+			who, main := a.person(), r.main().level
+			kick := func() { who.session.Kick(text.Plain("away")) }
+			hear(h, func(*event.InventoryClick) {
+				if len(deed) == 1 {
+					kick()
+				}
+			})
+			hear(h, func(*event.InventoryClose) { kick() })
+			hear(h, func(*event.PlayerDropItem) { kick() })
+			r.hold(who, 0, "minecraft:stone", 5)
+			a.push(deed...)
+			r.until("the inventory", func() bool { c, _ := d.players.Load(t.Context(), idOf("Alice")); return c != nil })
+			c, _ := d.players.Load(t.Context(), idOf("Alice"))
+			n := amount(c, "minecraft:stone")
+			r.do(func() {
+				main.Ents.InBox(everywhere, func(e *entity.Entity) bool { n += amount(population{r.Game}.Save(e), "minecraft:stone"); return true })
+			})
+			if n != 5 {
+				t.Errorf("5 stones became %d", n)
+			}
+		})
 	}
 }
 

@@ -389,7 +389,7 @@ func (h *Hanging) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Int
 		return dst
 	}
 	if h.wait = w.room.set.HangingCheck; e.Body.Pos.Y < float64(w.room.Dim.MinY-voidDepth) {
-		return append(dst, removeLater(e.ID))
+		return append(dst, removeLater(e.ID, LostInVoid))
 	}
 	if !w.s.holds(w.room, w.space, e, h) {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: h.fall})
@@ -415,6 +415,17 @@ func (s *Entities) comeDown(l *tick.Level, id entity.ID) {
 		why = ByLoss
 	}
 	s.unhang(e, h, why, nil)
+}
+
+// wrecker says what kind of damage takes something down.
+func (s *Entities) wrecker(src Source) Unhanging {
+	switch {
+	case s.data.Tagged(damageTypes, "minecraft:is_explosion", src.Type):
+		return ByBlast
+	case src.By != nil:
+		return ByBeing
+	}
+	return ByNobody
 }
 
 // unhang takes something down with what it leaves, unless somebody objects.
@@ -453,7 +464,7 @@ func (s *Entities) Dislodge(e *entity.Entity) bool {
 	case *Knot:
 		s.exit(e, entity.Killed)
 	case *Cushion:
-		s.wreckCushion(e, nil)
+		s.breakCushion(e, ByLoss, nil, nil)
 	default:
 		return false
 	}
@@ -473,7 +484,7 @@ func (s *Entities) leaveBefore(l *tick.Level, e *entity.Entity, h *Hanging, st i
 	}
 	out := facing(h.Side)
 	at := plus(e.Body.Pos, geom.Vec3{X: out.X * leavesAt, Z: out.Z * leavesAt})
-	s.DropItem(l, at, geom.Vec3{X: s.rand.Float64()*0.2 - 0.1, Y: 0.2, Z: s.rand.Float64()*0.2 - 0.1}, st, pickedAfter)
+	s.shed(e, l, at, geom.Vec3{X: s.rand.Float64()*0.2 - 0.1, Y: 0.2, Z: s.rand.Float64()*0.2 - 0.1}, st)
 }
 
 // --- what players and others do with them -------------------------------------------------------------------------------
@@ -564,7 +575,7 @@ func (s *Entities) useFrame(p *Player, e *entity.Entity, h *Hanging, off bool) b
 func (s *Entities) putUp(p *Player, slot int, off bool, kind registry.ID, st item.Stack, on geom.BlockPos, side geom.Face) bool {
 	r, at := s.roomOf(p.Entity), beside(on, side)
 	frame := s.Types.Info(kind).Is("ItemFrame")
-	if !p.Abilities.MayBuild || !frame && side <= geom.Up || at.Y < r.Dim.MinY || at.Y >= r.Dim.MinY+r.Dim.Height() {
+	if !frame && side <= geom.Up || at.Y < r.Dim.MinY || at.Y >= r.Dim.MinY+r.Dim.Height() {
 		return false
 	}
 	c := nbt.NewCompound().Put("block_pos", []int32{at.X, at.Y, at.Z})
@@ -589,7 +600,7 @@ func (s *Entities) putUp(p *Player, slot int, off bool, kind registry.ID, st ite
 	may := func() bool {
 		return s.in(r, p.Entity) && !p.Dead() && p.Inventory.Get(slot) == st && s.holds(r, r.space, e, h)
 	}
-	if !may() || !s.env.Listener.Placing(p, e, on, side, off, st) || !may() || !s.appear(e, r.Level, BySomebody) {
+	if !may() || !s.env.Listener.Placing(p, e, on, side, off, st) || !may() || !s.bring(p, e, r.Level, BySomebody) {
 		return false
 	}
 	name := s.Types.Info(kind).Key

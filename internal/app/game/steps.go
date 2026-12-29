@@ -7,15 +7,16 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 // Bits of the flags that all entities share.
 const (
-	bitSneaking  = 1
-	bitSprinting = 3
-	bitSwimming  = 4
-	bitGliding   = 7
+	bitSneaking  = 1 << 1
+	bitSprinting = 1 << 3
+	bitSwimming  = 1 << 4
+	bitGliding   = 1 << 7
 )
 
 const (
@@ -62,6 +63,33 @@ func (p *person) travelled(before *entity.Body) {
 	}
 }
 
+// mounts are the statistics of the ways on the back of something, by its class.
+var mounts = []struct{ class, name string }{
+	{"AbstractMinecart", "minecart_one_cm"}, {"AbstractBoat", "boat_one_cm"}, {"Pig", "pig_one_cm"}, {"AbstractHorse", "horse_one_cm"},
+	{"Strider", "strider_one_cm"}, {"HappyGhast", "happy_ghast_one_cm"}, {"AbstractNautilus", "nautilus_one_cm"},
+}
+
+// rode counts the way of a tick on the back of something.
+func (p *person) rode() {
+	now, was, from := p.body.Vehicle, p.mount, p.seat
+	p.mount, p.seat = now, p.body.Body.Pos
+	if now == 0 || now != was || p.session == nil {
+		return
+	}
+	way := int64(math.Round(math.Hypot(math.Hypot(p.seat.X-from.X, p.seat.Z-from.Z), p.seat.Y-from.Y) * perBlock))
+	v := p.session.Level().Ents.ByID(now)
+	if way <= 0 || v == nil {
+		return
+	}
+	info := p.game.entities.Types.Info(v.Type)
+	for _, m := range mounts {
+		if info.Is(m.class) {
+			p.count(custom, key.MC(m.name), uint64(way))
+			return
+		}
+	}
+}
+
 func (p *person) climbs() bool {
 	s, ok := p.session.Level().Blocks.Get(block.At(p.body.Body.Pos))
 	return ok && p.game.data.Tagged("minecraft:block", "minecraft:climbable", p.game.data.States[s].Block)
@@ -83,6 +111,16 @@ func (f factions) Dropping(p *entities.Player, dropped *entity.Entity) bool {
 		who.count(custom, "minecraft:drop", 1)
 	}
 	f.game.countItems(p.Entity, dropped, "minecraft:dropped", 0)
+	return true
+}
+
+func (f factions) Breeding(child, mother, father, by *entity.Entity, meal item.Stack, points *int32) bool {
+	if !f.Listener.Breeding(child, mother, father, by, meal, points) {
+		return false
+	}
+	if by != nil {
+		f.game.counts(by, custom, "minecraft:animals_bred", 1)
+	}
 	return true
 }
 

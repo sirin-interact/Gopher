@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
@@ -101,6 +102,17 @@ func TestTreesOfTheTestVersion(t *testing.T) {
 	soil, _ := table.Find("minecraft:grass_block")
 	check(t, f, "minecraft:oak", soil)
 	check(t, f, "minecraft:spruce", soil)
+	// New land grows its trees next to the game.
+	fresh := New(table)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if _, ok := fresh.Grow(level(soil, 0), "minecraft:oak", geom.BlockPos{Y: 64}, rand.New(rand.NewPCG(1, 1))); !ok {
+				t.Error("no tree")
+			}
+		})
+	}
+	wg.Wait()
 	stone, _ := table.Find("minecraft:stone")
 	for _, name := range []key.Key{"minecraft:oak", "minecraft:broken", "minecraft:missing"} {
 		if _, ok := f.Grow(level(stone, 0), name, geom.BlockPos{Y: 64}, rand.New(rand.NewPCG(1, 1))); ok {
@@ -155,6 +167,50 @@ func TestPlantsOfEveryVersion(t *testing.T) {
 			}
 			if !slices.Equal(none, want) {
 				t.Errorf("%v cannot grow, not only %v", none, want)
+			}
+		})
+	}
+}
+
+// TestTrimmingsOfEveryVersion looks for what trees bring along: podzol, vines, propagules and roots.
+func TestTrimmingsOfEveryVersion(t *testing.T) {
+	dir := os.Getenv("GOPHER_PACK_DIR")
+	if dir == "" {
+		t.Skip("GOPHER_PACK_DIR is not set")
+	}
+	for _, v := range []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"} {
+		t.Run(v, func(t *testing.T) {
+			path := filepath.Join(dir, v)
+			d, err := versionpack.Load(versionpack.Options{Pack: path + ".gvp", Bundle: path + ".gvpd"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			table, err := block.New(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, r := New(table), rand.New(rand.NewPCG(3, 4))
+			for feature, want := range map[key.Key]map[string]int{
+				"minecraft:mega_spruce": {"podzol": 300}, "minecraft:mega_jungle_tree": {"vine": 200}, "minecraft:jungle_tree": {"vine": 50, "cocoa": 1},
+				"minecraft:mangrove": {"mangrove_roots": 60, "mangrove_propagule": 5, "vine": 10}, "minecraft:tall_mangrove": {"mangrove_roots": 60, "moss_carpet": 5},
+			} {
+				soil, _ := table.Find("minecraft:grass_block")
+				n, grown := map[string]int{}, 0
+				for range 20 {
+					changes, ok := f.Grow(level(soil, 0), feature, geom.BlockPos{Y: 64}, r)
+					if !ok {
+						continue
+					}
+					grown++
+					for _, c := range changes {
+						n[plain(string(d.BlockOf(c.State).Key))]++
+					}
+				}
+				for what, least := range want {
+					if n[what] < least {
+						t.Errorf("%d of %s have %d %s: %v", grown, feature, n[what], what, n)
+					}
+				}
 			}
 		})
 	}

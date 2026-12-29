@@ -141,6 +141,10 @@ final class Hollow {
         }
     }
 
+    Connections connections() {
+        return connections;
+    }
+
     @SuppressWarnings("unchecked")
     void connect(Connections connections, ChannelFuture gate) {
         this.connections = connections;

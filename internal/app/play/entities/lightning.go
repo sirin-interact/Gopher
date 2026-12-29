@@ -403,7 +403,7 @@ func (s *Entities) turnsInto(l *tick.Level, e, bolt *entity.Entity, name key.Key
 	if !s.env.Listener.Zapping(e, bolt, o) || !alive(e) || !alive(o) {
 		return true
 	}
-	s.exit(e, entity.Discarded)
+	s.exitAs(e, entity.Discarded, Transformed)
 	s.appear(o, l, StruckByLightning)
 	return true
 }

@@ -425,10 +425,10 @@ public final class Core {
         return Border.read(ans);
     }
 
-    /** Op 221, main. */
+    /** Op 221, sync. */
     public int worldMake(Loc at, int type, byte[] data) {
         Stack.check(221);
-        Port port = link.port(Link.MAIN);
+        Port port = link.port(Link.SYNC);
         Out req = port.out;
         Loc.write(req, at);
         req.i32(type);
@@ -2182,10 +2182,10 @@ public final class Core {
         return ans.bool();
     }
 
-    /** Op 583, main, loads. */
+    /** Op 583, sync, loads. */
     public List<BlockSet> worldTree(Loc at, int species, long seed) {
         Stack.check(583);
-        Port port = link.port(Link.MAIN);
+        Port port = link.port(Link.SYNC);
         Out req = port.out;
         Loc.write(req, at);
         req.u8(species);
@@ -2589,6 +2589,34 @@ public final class Core {
         return ans.bytes();
     }
 
+    /** Op 846, free. */
+    public List<BlockSet> landTree(int pX, int pY, int pZ, int species, long seed, int reach, int depth, int top, byte[] around) {
+        Stack.check(846);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(pX);
+        req.i32(pY);
+        req.i32(pZ);
+        req.u8(species);
+        req.i64(seed);
+        req.u8(reach);
+        req.u8(depth);
+        req.i32(top);
+        req.bytes(around);
+        In ans = port.call(846);
+        return ans.list(BlockSet::read);
+    }
+
+    /** Op 847, sync. */
+    public byte[] landTake(int id) {
+        Stack.check(847);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(id);
+        In ans = port.call(847);
+        return ans.bytes();
+    }
+
     /** Op 700, sync. */
     public byte[] structureGet(String name) {
         Stack.check(700);
@@ -2650,11 +2678,59 @@ public final class Core {
         port.call(705);
     }
 
+    /** Op 890, sync. */
+    public byte[] dataFix(int kind, int from, byte[] thing) {
+        Stack.check(890);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.u8(kind);
+        req.i32(from);
+        req.bytes(thing);
+        In ans = port.call(890);
+        return ans.bytes();
+    }
+
+    /** Op 891, sync. */
+    public Drawing worldDraw(int w, int atX, int atY, int atZ, boolean structure, String name, long seed) {
+        Stack.check(891);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(atX);
+        req.i32(atY);
+        req.i32(atZ);
+        req.bool(structure);
+        req.str(name);
+        req.i64(seed);
+        In ans = port.call(891);
+        return ans.opt(Drawing::read);
+    }
+
+    /** Op 892, sync. */
+    public List<NewChunk> worldRemake(int w, Long seed, int[] x, int[] z) {
+        Stack.check(892);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        req.opt(seed, Out::i64);
+        req.ints(x);
+        req.ints(z);
+        In ans = port.call(892);
+        return ans.list(NewChunk::read);
+    }
+
     /** Op 740, free, oneway. */
     public void serverRestart() {
         Stack.check(740);
         Port port = link.port(Link.FREE);
         port.send(740);
+    }
+
+    /** Op 893, free, oneway. */
+    public void serverTurn() {
+        Stack.check(893);
+        Port port = link.port(Link.FREE);
+        port.send(893);
     }
 
     /** Op 800, free, oneway. */

@@ -84,6 +84,7 @@ import org.bukkit.inventory.HorseInventory;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.inventory.LlamaInventory;
 import org.bukkit.inventory.MainHand;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -486,6 +487,152 @@ public final class Herder extends JavaPlugin {
         check(alice.listPlayer(bob) && alice.isListed(bob), "Alice does not list Bob again");
     }
 
+    /** Methods that few plugins call. */
+    @SuppressWarnings("removal")
+    private void rare() throws ReflectiveOperationException {
+        World world = world();
+        Player alice = getServer().getPlayer("Alice");
+        ItemStack[] full = new ItemStack[36];
+        java.util.Arrays.fill(full, new ItemStack(Material.DIRT, 64));
+        full[20] = null;
+        alice.getInventory().setStorageContents(full);
+        var given = alice.give(List.of(new ItemStack(Material.STONE, 64), new ItemStack(Material.GRAVEL, 5)), true);
+        same(List.of(new ItemStack(Material.GRAVEL, 5)), List.copyOf(given.leftovers()), "what does not fit");
+        same(1, given.drops().size(), "what falls to the ground");
+        given.drops().forEach(Entity::remove);
+        same(Material.STONE, Objects.requireNonNull(alice.getInventory().getItem(20)).getType(), "what fits");
+        same(1, alice.give(List.of(new ItemStack(Material.GRAVEL)), false).leftovers().size(), "what does not fit at all");
+        alice.getInventory().clear();
+
+        Cow cow = world.spawn(alice.getLocation().add(1, 0, 0), Cow.class, one -> one.setAI(false));
+        List<Float> strength = new ArrayList<>();
+        var listener = new org.bukkit.event.Listener() {};
+        getServer().getPluginManager().registerEvent(org.bukkit.event.entity.EntityDamageByEntityEvent.class, listener,
+                org.bukkit.event.EventPriority.NORMAL, (all, event) -> strength.add(alice.getAttackCooldown()), this);
+        alice.attack(cow);
+        org.bukkit.event.HandlerList.unregisterAll(listener);
+        same(List.of(1f), strength, "the strength of a hit while it lands");
+        check(alice.getAttackCooldown() < 0.2, "the next hit has already the strength " + alice.getAttackCooldown());
+        check(alice.getCooldownPeriod() == 5 && alice.getCooledAttackStrength(5) == 1, "a hand is ready after " + alice.getCooldownPeriod());
+        cow.setVisualFire(net.kyori.adventure.util.TriState.TRUE);
+        check(cow.isVisualFire() && cow.getFireTicks() <= 0, "the cow does not look as if it burns");
+        try {
+            var kill = org.bukkit.entity.Damageable.class.getMethod("kill", org.bukkit.damage.DamageSource.class);
+            kill.invoke(cow, org.bukkit.damage.DamageSource.builder(org.bukkit.damage.DamageType.MAGIC).build());
+            check(cow.isDead(), "the cow lives");
+        } catch (NoSuchMethodException old) {
+            cow.remove();
+        }
+
+        check(alice.getAffectsSpawning(), "nothing appears because of Alice");
+        alice.setAffectsSpawning(false);
+        check(!alice.getAffectsSpawning(), "monsters still appear because of Alice");
+        alice.setAffectsSpawning(true);
+        alice.saveData();
+        alice.openVirtualSign(io.papermc.paper.math.Position.block(1, 200, 1), org.bukkit.block.sign.Side.FRONT);
+        same(null, alice.getFishHook(), "the bobber of Alice");
+        var pearl = alice.launchProjectile(org.bukkit.entity.EnderPearl.class);
+        same(List.of(pearl), List.copyOf(alice.getEnderPearls()), "the pearls of Alice");
+        pearl.remove();
+        alice.setGliding(true);
+        var rocket = alice.fireworkBoost(new ItemStack(Material.FIREWORK_ROCKET));
+        check(rocket != null && rocket.isValid(), "there is no rocket");
+        same(alice, rocket.getAttachedTo(), "whom the rocket pulls");
+        rocket.remove();
+        alice.setGliding(false);
+
+        var mooshroom = world.spawn(field(44.5), org.bukkit.entity.MushroomCow.class, one -> one.setVariant(org.bukkit.entity.MushroomCow.Variant.BROWN));
+        var blind = new org.bukkit.potion.PotionEffect(PotionEffectType.BLINDNESS, 100, 0);
+        check(mooshroom.addEffectToNextStew(blind, false) && !mooshroom.addEffectToNextStew(blind, false), "the stew is done twice");
+        check(mooshroom.hasEffectForNextStew(PotionEffectType.BLINDNESS) && mooshroom.getStewEffects().getFirst().duration() == 100, "the stew has " + mooshroom.getStewEffects());
+        mooshroom.clearEffectsForNextStew();
+        check(!mooshroom.hasEffectsForNextStew(), "the stew keeps its effects");
+        mooshroom.remove();
+        var falling = world.spawn(field(46.5).add(0, 20, 0), org.bukkit.entity.FallingBlock.class);
+        falling.setBlockState(Material.CHEST.createBlockData().createBlockState());
+        same(Material.CHEST, falling.getBlockState().getType(), "what falls");
+        falling.remove();
+
+        int before = world.getTileEntityCount();
+        var spot = world.getBlockAt(5, -60, 5);
+        spot.setType(Material.BREWING_STAND);
+        same(before + 1, world.getTileEntityCount(), "the blocks with something inside");
+        var stand = (org.bukkit.block.BrewingStand) spot.getState();
+        same(400, stand.getRecipeBrewTime(), "the usual time of a potion");
+        stand.setRecipeBrewTime(100);
+        same(100, stand.getRecipeBrewTime(), "the time of a potion");
+        var hit = world.rayTrace(ray -> ray.start(new Location(world, 5.5, -50, 5.5)).direction(new org.bukkit.util.Vector(0, -1, 0)).maxDistance(20)
+                .targets(io.papermc.paper.raytracing.RayTraceTarget.BLOCK));
+        check(hit != null && spot.equals(hit.getHitBlock()), "the ray hits " + hit);
+        hit = world.rayTrace(ray -> ray.start(new Location(world, 5.5, -50, 5.5)).direction(new org.bukkit.util.Vector(0, -1, 0)).maxDistance(20)
+                .blockFilter(block -> block.getType() != Material.BREWING_STAND).targets(io.papermc.paper.raytracing.RayTraceTarget.BLOCK));
+        check(hit != null && spot.getRelative(0, -1, 0).equals(hit.getHitBlock()), "the ray that leaves out stands hits " + hit);
+        spot.setType(Material.AIR);
+        check(getServer().getServerResourcePack() == null && getServer().getResourcePack().isEmpty() && getServer().isLoggingIPs()
+                && !getServer().getHideOnlinePlayers() && !getServer().isAcceptingTransfers(), "the settings of the server");
+    }
+
+    /** A world whose trees a plugin plants while its chunks are made. */
+    private void orchard(Runnable then) {
+        World orchard = new org.bukkit.WorldCreator("orchard").generator(new org.bukkit.generator.ChunkGenerator() {
+            @Override
+            public void generateSurface(org.bukkit.generator.WorldInfo info, java.util.Random random, int x, int z, ChunkData chunk) {
+                chunk.setRegion(0, 0, 0, 16, 4, 16, Material.GRASS_BLOCK);
+            }
+
+            @Override
+            public List<org.bukkit.generator.BlockPopulator> getDefaultPopulators(World world) {
+                return List.of(new org.bukkit.generator.BlockPopulator() {
+                    @Override
+                    public void populate(org.bukkit.generator.WorldInfo info, java.util.Random random, int x, int z,
+                            org.bukkit.generator.LimitedRegion region) {
+                        Location at = new Location(null, x * 16 + 8, 4, z * 16 + 8);
+                        if (!region.generateTree(at, random, org.bukkit.TreeType.TREE)) {
+                            throw new IllegalStateException("no tree at " + at);
+                        }
+                        region.generateTree(at.add(7, 0, 7), random, org.bukkit.TreeType.BIRCH, state -> state.getType() != Material.BIRCH_LEAVES);
+                        if (x == 1 && z == 0) {
+                            Location spot = new Location(null, 18.5, 4, 1.5);
+                            region.spawn(spot, Sheep.class, sheep -> {
+                                sheep.setColor(DyeColor.LIME);
+                                sheep.setAI(false);
+                                sheep.setRemoveWhenFarAway(false);
+                            });
+                            region.spawnEntity(spot, EntityType.SKELETON);
+                            if (region.getEntities().size() != 2 || region.getEntitiesByClass(Sheep.class).size() != 1) {
+                                throw new IllegalStateException("the region has " + region.getEntities());
+                            }
+                            region.setType(24, 9, 2, Material.WATER);
+                            region.scheduleFluidUpdate(24, 9, 2);
+                            region.setType(30, 9, 2, Material.WATER);
+                        }
+                    }
+                });
+            }
+        }).createWorld();
+        for (int chunk = 0; chunk < 3; chunk++) {
+            var counts = new java.util.EnumMap<Material, Integer>(Material.class);
+            for (int x = chunk * 16; x < chunk * 16 + 16; x++) {
+                for (int z = 0; z < 16; z++) {
+                    for (int y = 4; y < 30; y++) {
+                        counts.merge(orchard.getType(x, y, z), 1, Integer::sum);
+                    }
+                }
+            }
+            check(counts.getOrDefault(Material.OAK_LOG, 0) >= 3 && counts.getOrDefault(Material.OAK_LEAVES, 0) > 20
+                    && counts.getOrDefault(Material.BIRCH_LOG, 0) >= 3 && !counts.containsKey(Material.BIRCH_LEAVES), "the orchard has " + counts);
+        }
+        orchard.addPluginChunkTicket(1, 0, this);
+        getServer().getScheduler().runTaskLater(this, () -> {
+            var sheep = orchard.getEntitiesByClass(Sheep.class);
+            check(sheep.size() == 1 && sheep.iterator().next().getColor() == DyeColor.LIME, "the sheep of the orchard are " + sheep);
+            var skeletons = orchard.getEntitiesByClass(Skeleton.class);
+            check(skeletons.size() == 1 && skeletons.iterator().next().getEquipment().getItemInMainHand().getType() == Material.BOW, "the skeletons of the orchard are " + skeletons);
+            same(List.of(Material.WATER, Material.AIR), List.of(orchard.getType(24, 6, 2), orchard.getType(30, 6, 2)), "what flows and what waits");
+            then.run();
+        }, 100);
+    }
+
     /** What the API does behind its doors. */
     @SuppressWarnings("deprecation")
     private void doors() throws ReflectiveOperationException, java.io.IOException {
@@ -622,12 +769,18 @@ public final class Herder extends JavaPlugin {
                 examine();
                 modifiers(false);
             }
-            case "worlds", "land", "doors" -> {
+            case "orchard" -> {
+                orchard(() -> tell("the orchard"));
+                return true;
+            }
+            case "worlds", "land", "doors", "rare" -> {
                 try {
                     if (words[0].equals("land")) {
                         land();
                     } else if (words[0].equals("doors")) {
                         doors();
+                    } else if (words[0].equals("rare")) {
+                        rare();
                     } else {
                         worlds();
                     }

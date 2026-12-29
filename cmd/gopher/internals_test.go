@@ -36,6 +36,7 @@ var insiders = []struct {
 	{"packetevents", "packetevents", nil, func(*insider) {}},
 	{"grimac", "GrimAC", nil, tryAntiCheat},
 	{"protocollib", "ProtocolLib", nil, tryPacketListener},
+	{"orebfuscator", "Orebfuscator", []string{"protocollib"}, tryHiddenOres},
 	{"viaversion", "ViaVersion", nil, func(*insider) {}},
 	{"nbtapi", "NBTAPI", nil, tryItemData},
 	{"simplescore", "SimpleScore", nil, tryScoreboard},
@@ -56,8 +57,9 @@ var spigotNamed = []string{"AxGraves", "GSit", "ImageFrame", "InteractiveChat"}
 
 // innerComplaints are errors that these plugins report on every server like this one, or without their own servers.
 var innerComplaints = []string{"[missing] org.bukkit.OfflinePlayer#incrementStatistic", "ailed to check for update",
-	"[GrimAC] Failed to register Brigadier native completions", // its library looks for a class that 26.4 has no longer
-	"[com.sk89q.worldedit.world.registry.LegacyMapper] Unknown", "UpdateNotification] Failed to check"}
+	"[GrimAC] Failed to register Brigadier native completions",  // its library looks for a class that 26.4 has no longer
+	"Unable to read packet ServerboundChunkBatchReceivedPacket", // from somebody who has just left
+	"[com.sk89q.worldedit.world.registry.LegacyMapper] Unknown"}
 
 // insider is a server with such a plugin and two players, of whom Alice is an operator.
 type insider struct {
@@ -369,6 +371,11 @@ func testSnooping(t *testing.T, version string) {
 	e.command("snoop later Alice")
 	e.says("Others did not wait")
 	e.says("The later task ran after 3")
+	e.command("snoop pretend Alice")
+	e.says("Heard the command of Alice")
+	e.command("snoop detour Alice")
+	e.alice.hears("The first of two")
+	e.alice.hears("The second of two")
 	e.command("snoop fail")
 	e.says("The next task runs")
 	e.command("snoop beasts")
@@ -398,6 +405,7 @@ func testSnooping(t *testing.T, version string) {
 		t.Error(complaint)
 	}
 	e.command("snoop grumble")
+	e.says("Grumbles from now on")
 	e.bob, e.toBob = e.enter("Bob")
 	e.says("Could not pass event PlayerLoginEvent to SnoopPlugin")
 	e.command("stop")
@@ -482,6 +490,40 @@ func tryPacketListener(e *insider) {
 	e.command("say What a day")
 	e.says("Sent SYSTEM_CHAT[class=ClientboundSystemChatPacket")
 	e.gets(e.toBob, "system_chat", "What a day")
+	e.command("packet add PLAY server MAP_CHUNK") // on the server thread, from where they must not come too late
+	e.says("Added listener")
+	e.enter("Carl")
+	e.says("Sent MAP_CHUNK[class=")
+}
+
+// tryHiddenOres: who comes near sees other blocks in place of ores until somebody digs next to them.
+func tryHiddenOres(e *insider) {
+	at := e.alice.feet()
+	from, to := geom.BlockPos{X: at.X + 2, Y: at.Y, Z: at.Z - 4}, geom.BlockPos{X: at.X + 10, Y: at.Y + 8, Z: at.Z + 4}
+	inside := [2]geom.BlockPos{{X: from.X + 1, Y: from.Y + 1, Z: from.Z + 1}, {X: to.X - 1, Y: to.Y - 1, Z: to.Z - 1}}
+	fill := func(from, to geom.BlockPos, block string) {
+		e.command(fmt.Sprintf("fill %d %d %d %d %d %d %s", from.X, from.Y, from.Z, to.X, to.Y, to.Z, block))
+	}
+	fill(from, to, "stone")
+	fill(inside[0], inside[1], "diamond_ore")
+	e.says("Successfully filled 343")
+	carl, _ := e.enter("Carl")
+	e.command("tp Carl Alice")
+	const ore = "minecraft:diamond_ore"
+	real := func() int {
+		return len(slices.DeleteFunc(carl.box(inside[0], inside[1]), func(k key.Key) bool { return k != ore }))
+	}
+	carl.seesBlock(from, "minecraft:stone")
+	if n := real(); n > 200 {
+		e.Errorf("Carl sees %d of 343 hidden ores", n)
+	}
+	hole := geom.BlockPos{X: from.X, Y: from.Y + 4, Z: from.Z + 4}
+	e.command("gamemode creative Alice")
+	e.says("Creative Mode")
+	e.alice.must("dig", e.alice.Dig(soon(e.T), hole, geom.West))
+	hole.X++
+	carl.seesBlock(hole, ore)
+	carl.Close()
 }
 
 func tryItemData(e *insider) {
@@ -640,6 +682,14 @@ func tryPockets(e *insider) {
 		e.alice.must("close the window", e.alice.CloseWindow())
 		e.alice.until("it in the inventory", func() bool { return e.alice.carries(name) > 0 })
 	}
+	carl, _ := e.enter("Carl") // nobody has looked at his things before he leaves
+	e.command("give Carl minecraft:emerald 4")
+	carl.until("emeralds", func() bool { return carl.carries("minecraft:emerald") == 4 })
+	carl.Close()
+	e.says("Carl left the game")
+	e.alice.runs("invsee Carl")
+	moves("minecraft:emerald")
+
 	e.command("give Bob minecraft:diamond 5")
 	e.command("give Bob minecraft:apple 3")
 	e.bob.until("his things", func() bool { return e.bob.carries(diamond) == 5 && e.bob.carries(apple) == 3 })

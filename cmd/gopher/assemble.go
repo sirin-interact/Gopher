@@ -314,6 +314,7 @@ func (s *site) loginOptions() login.Options {
 	if c.CodeOfConduct {
 		o.Conduct = s.conduct()
 	}
+	o.Auth = auth.Offline{}
 	switch {
 	case c.Velocity.Enabled:
 		o.Proxy, o.Online = auth.Velocity{Secret: []byte(c.Velocity.Secret)}, c.Velocity.Online
@@ -323,8 +324,6 @@ func (s *site) loginOptions() login.Options {
 		mojang := auth.NewMojang()
 		mojang.Client, mojang.Down, mojang.CheckAddr = sessionClient(mojang.Client), c.Kick.AuthenticationDown, c.SameAddress
 		o.Auth, o.Online = mojang, true
-	default:
-		o.Auth = auth.Offline{}
 	}
 	return o
 }

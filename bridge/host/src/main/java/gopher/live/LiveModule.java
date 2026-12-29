@@ -13,6 +13,7 @@ import gopher.gen.Heard;
 import gopher.gen.Item;
 import gopher.gen.OpException;
 import gopher.gen.PlayerInfo;
+import gopher.gen.Pos;
 import gopher.gen.Why;
 import gopher.gen.WorldInfo;
 import gopher.link.LiveObjects;
@@ -217,6 +218,11 @@ public final class LiveModule implements LiveObjects {
     }
 
     @Override
+    public String signCommand(int player, Pos block, boolean front, String line) {
+        return events.signCommand(player, block, front, line);
+    }
+
+    @Override
     public boolean fits(int choice, Item item) {
         return Choices.fits(choice, Stacks.fromWire(item));
     }
@@ -238,9 +244,13 @@ public final class LiveModule implements LiveObjects {
         events.tickBegins((int) tick);
         live.runLater();
         Live.schedulers().tick();
-        Live.entities().sweep();
         Live.inventories().sweep();
         Live.boards().sweep();
+    }
+
+    @Override
+    public void turn() {
+        Live.schedulers().takeTurns();
     }
 
     @Override

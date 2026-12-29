@@ -5,8 +5,11 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -52,6 +55,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			said    = session.Said{}
 			reply   port.StatusReply
 			words   session.Completion
+			hints   = out.Suggestions{List: []out.Suggestion{{Text: "a"}}}
 			message = text.Plain("a")
 			line    = "a"
 			hit     entities.Hit
@@ -76,6 +80,9 @@ func TestNothingWithoutListeners(t *testing.T) {
 			catch   = entities.Catch{Hook: it}
 			color   uint8
 			levels  []enchant.Level
+			yes     = true
+			ticks   = int64(1)
+			border  = cmds.Border{Size: 5}
 			name    key.Key
 			effect  registry.ID
 			state   registry.State
@@ -189,6 +196,12 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"keys":        func() { r.api.Pressing(p) },
 			"statistic":   func() { r.api.Counting(p, name, name, 0, 1) },
 			"mistake":     func() { crowd.Failing(s, geom.Vec3{}, &mistake) },
+			"handshake":   func() { crowd.Greeter() },
+			"words":       func() { crowd.Suggesting(s, "", &hints) },
+			"client tick": func() { r.api.Ticked(p.Entity) },
+			"sign":        func() { r.api.Lettering(p, &in.SignText{}) },
+			"revoking":    func() { feats.Revoking(p, name, "") },
+			"undone":      func() { feats.Undone(p, name) },
 			"options":     func() { crowd.Adjusting(s, in.Settings{}) },
 			"crafted":     func() { windows.Crafted(w, stack) },
 			"choice":      func() { windows.Choosing(w, &name) },
@@ -209,10 +222,37 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"loaded":      func() { crowd.Shown(s, false) },
 			"jump":        func() { crowd.Jumping(s, &place) },
 			"first place": func() { crowd.Settling(s, &place) },
+
+			"entering":   func() { beings.Entered(it, r.levels[0]) },
+			"going":      func() { beings.Going(it, r.levels[0], entities.Died) },
+			"shedding":   func() { beings.Shedding(it, it) },
+			"planning":   func() { beings.Planning(r.levels[0], geom.Vec3{}, 0, "", nil) },
+			"fusing":     func() { beings.Fusing(it, it) },
+			"pose":       func() { beings.Posed(p.Entity, 0) },
+			"step":       func() { beings.Moving(it, &to, &to) },
+			"breath":     func() { beings.Breathing(p.Entity, &number) },
+			"arrows":     func() { beings.Lodging(p.Entity, 0, &number, false) },
+			"bump":       func() { beings.Bumping(it, geom.BlockPos{}, geom.Vec3{}) },
+			"touch":      func() { beings.Meeting(it, it, &yes, &yes) },
+			"ride":       func() { beings.Ticked(it) },
+			"ready":      func() { r.api.Readying(it, 0, nil) },
+			"exit":       func() { r.api.Exiting(it, Loc{}, geom.Vec3{}, &to) },
+			"clock":      func() { r.api.Skipping(r.levels[0], "", true, 0, &ticks) },
+			"spawn":      func() { r.api.SpawnMoved(r.levels[0], geom.BlockPos{}, geom.Rot{}) },
+			"loot":       func() { r.api.Looting(blocks.Place{}, nil, "", 0, nil) },
+			"rule":       func() { r.api.Ruling(nil, r.levels[0], cmds.Rule{}, 1) },
+			"difficulty": func() { r.api.Hardening(nil, r.levels[0], 1) },
+			"border":     func() { r.api.Bordering(r.levels[0], cmds.Border{}, &border) },
+			"new border": func() { r.api.Bordered(r.levels[0], 0, 0, 0) },
+			"whitelist":  func() { r.api.Guarded(true) },
 		} {
 			bus.asked.Store(0)
 			report()
-			if n := bus.asked.Load(); n != 1 {
+			want := int64(1)
+			if name == "join" { // also for those who hear of every entity
+				want = 2
+			}
+			if n := bus.asked.Load(); n != want {
 				t.Errorf("%s asked the bus %d times", name, n)
 			}
 			if n := testing.AllocsPerRun(100, report); n != 0 {
@@ -246,6 +286,7 @@ func TestOpsAllocateOnlyTheirAnswer(t *testing.T) {
 		}
 		turn := 0
 		place := session.Place{Level: r.levels[0], Pos: geom.Vec3{X: 9}}
+		here := entities.Place{Level: r.levels[0]}
 		crowd, beings, hit := r.api.Sessions(), r.api.Beings(), entities.Hit{Source: r.entities.Damage("minecraft:cactus"), Amount: 1}
 		for name, x := range map[string]struct {
 			most float64
@@ -271,6 +312,7 @@ func TestOpsAllocateOnlyTheirAnswer(t *testing.T) {
 			"gone":             {0, func() { _, _ = core.EntityLoc(4711) }},
 			"a move":           {0, func() { crowd.Moving(s, &place) }},
 			"a hit":            {0, func() { beings.Hurting(s.Body(), &hit) }},
+			"a step":           {0, func() { beings.Moving(s.Body(), &here, &here) }},
 		} {
 			if n := testing.AllocsPerRun(200, x.op); n > x.most {
 				t.Errorf("%s allocates %v times, at most %v", name, n, x.most)

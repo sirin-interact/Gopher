@@ -71,7 +71,7 @@ func (l *looks) Details(e *entity.Entity, dst []out.Message) []out.Message {
 
 type tickets map[uint32]area
 
-func (c tickets) View(id uint32, _ *tick.Level, center geom.ChunkPos, radius int32) {
+func (c tickets) View(id uint32, _ *tick.Level, center geom.ChunkPos, radius int32, _ bool) {
 	c[id] = area{center, radius}
 }
 func (c tickets) Forget(id uint32) { delete(c, id) }

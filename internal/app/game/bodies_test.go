@@ -1,0 +1,86 @@
+package game
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+)
+
+func TestThingsFeelBlocksInEveryVersion(t *testing.T) {
+	inHaste(t, 4, func(t *testing.T, r *rig, _ *host) {
+		a := r.join("Alice")
+		at := block.At(a.at())
+		place := func(dx, dy, dz int32) string { return fmt.Sprintf("%d %d %d", at.X+dx, at.Y+dy, at.Z+dz) }
+		is := func(p, name string) bool {
+			t.Helper()
+			return strings.Contains(r.run("execute if block "+p+" minecraft:"+name), "passed")
+		}
+		height := func(name string) (y float64) {
+			e := r.being(key.Key(name))
+			r.do(func() { y = e.Body.Pos.Y - float64(at.Y) })
+			return y
+		}
+		r.must("gamerule minecraft:mob_griefing false")
+
+		// A column of bubbles between walls of glass.
+		r.must("fill " + place(4, -1, 3) + " " + place(6, 7, 5) + " minecraft:glass")
+		r.must("setblock " + place(5, -1, 4) + " minecraft:soul_sand")
+		r.must("fill " + place(5, 0, 4) + " " + place(5, 7, 4) + " minecraft:water")
+		r.until("bubbles", func() bool { return is(place(5, 7, 4), "bubble_column") })
+		r.must(fmt.Sprintf("summon minecraft:tnt %d.5 %d %d.5 {fuse:1000}", at.X+5, at.Y+1, at.Z+4))
+		a.wait(40)
+		if y := height("tnt"); y < 6 {
+			t.Errorf("bubbles lift TNT only %v blocks", y)
+		}
+		r.must("kill @e[type=tnt]")
+
+		// A cobweb holds sand, and sand presses a plate.
+		r.must("setblock " + place(-3, 5, 2) + " minecraft:cobweb")
+		r.must("summon minecraft:falling_block " + place(-3, 5, 2) + ` {BlockState:{Name:"minecraft:sand"},Time:1,NoGravity:0b}`)
+		a.wait(20)
+		if y := height("falling_block"); y < 4 {
+			t.Errorf("sand falls through a cobweb down to %v", y)
+		}
+		r.must("kill @e[type=falling_block]")
+		r.must("setblock " + place(-3, 0, 4) + " minecraft:oak_pressure_plate")
+		r.must("summon minecraft:tnt " + place(-3, 1, 4) + " {fuse:1000}")
+		a.wait(20)
+		if !is(place(-3, 0, 4), "oak_pressure_plate[powered=true]") {
+			t.Error("TNT does not press a plate")
+		}
+		r.must("kill @e[type=tnt]")
+
+		// Whirlpools sink boats.
+		r.must("fill " + place(-7, 0, -6) + " " + place(-1, 3, -1) + " minecraft:glass")
+		r.must("fill " + place(-6, 0, -5) + " " + place(-2, 2, -2) + " minecraft:water")
+		r.must("fill " + place(-6, -1, -5) + " " + place(-2, -1, -2) + " minecraft:magma_block")
+		r.must("fill " + place(-6, 3, -5) + " " + place(-2, 3, -2) + " minecraft:air")
+		r.until("a whirlpool", func() bool { return is(place(-4, 2, -3), "bubble_column[drag=true]") })
+		r.must("summon minecraft:oak_boat " + place(-4, 3, -3))
+		a.wait(30)
+		if y := height("oak_boat"); y < 2 {
+			t.Errorf("the boat is at %v at once", y)
+		}
+		r.must("summon minecraft:pig " + place(-4, 5, -3) + " {NoAI:1b,Tags:[rider]}")
+		r.must("ride @e[tag=rider,limit=1] mount @e[type=oak_boat,limit=1]")
+		pig := r.being("pig")
+		r.until("the pig to swim", func() (alone bool) {
+			r.do(func() { alone = pig.Vehicle == 0 })
+			return alone
+		})
+
+		// Fields and nests.
+		r.must("kill @e[type=pig]")
+		r.must("setblock " + place(3, -1, -3) + " minecraft:farmland")
+		for range 6 {
+			r.must("summon minecraft:cow " + place(3, 6, -3))
+		}
+		a.wait(40)
+		if !is(place(3, -1, -3), "farmland") {
+			t.Error("cows trample a field although they may not")
+		}
+	})
+}

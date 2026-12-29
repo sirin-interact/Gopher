@@ -32,6 +32,7 @@ func useJukeboxWith(l *level, p pos, _ state, c *Click) result {
 	if d := l.peek(p); d == nil || d.Machine == nil || !l.stow(c, d.Machine.Reach(geom.Up)) {
 		return passed
 	}
+	l.b.env.Count.Once(c.By.Body(), "minecraft:play_record")
 	return done
 }
 

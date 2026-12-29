@@ -36,7 +36,7 @@ type Stores interface {
 	Hold(slots int) Hold
 	// Fill puts the content of a loot table into a hold that nobody has opened yet.
 	// Fill lays out the loot of a table. by opens the vehicle, or is nil when nobody does.
-	Fill(l *tick.Level, at geom.BlockPos, table key.Key, seed int64, by *entity.Entity, into Hold)
+	Fill(l *tick.Level, vehicle *entity.Entity, table key.Key, seed int64, by *entity.Entity, into Hold)
 	Show(p *Player, vehicle *entity.Entity, v Hold) bool
 }
 
@@ -181,7 +181,7 @@ func (s *Entities) cargoFor(e *entity.Entity, by *Player) Hold {
 		table, seed = x.refill.Table, x.refill.Seed
 	}
 	x.table, x.refill = "", x.refill.Filled(&r.set.Refills, table, seed, who, now, s.rand)
-	s.env.Stores.Fill(r.Level, blockAt(e.Body.Pos), table, seed, opener, x.hold)
+	s.env.Stores.Fill(r.Level, e, table, seed, opener, x.hold)
 	return x.hold
 }
 
@@ -258,4 +258,4 @@ func (s *Entities) empty(e *entity.Entity, l *tick.Level, why entity.Removal) {
 }
 
 // Vanish takes an entity that is no player out of the world, and what it carries falls to the ground.
-func (s *Entities) Vanish(e *entity.Entity) { s.exit(e, entity.Discarded) }
+func (s *Entities) Vanish(e *entity.Entity) { s.exitAs(e, entity.Discarded, Erased) }

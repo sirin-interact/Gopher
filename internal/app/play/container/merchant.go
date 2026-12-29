@@ -115,6 +115,7 @@ func (s *Screen) Merchant(st Station, trader *Trader) *Window {
 	t := &trading{trader: trader, items: s.book.Items}
 	w.trading = t
 	made := w.station(s, false, t.find, t.pay, inventory.Slot{}, inventory.Slot{})
+	made.count = s.countMade
 	w.Slots[result].Output = till{made, s, w, t}
 	w.addPlayer()
 	w.NoCollect = true
