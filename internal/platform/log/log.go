@@ -28,6 +28,7 @@ const closeTimeout = 2 * time.Second
 type Logger struct {
 	out          *Output
 	thread, name string
+	heard        bool
 }
 
 // Thread returns a Logger whose lines name another thread. Only the log file shows it.
@@ -39,6 +40,12 @@ func (l Logger) Thread(name string) Logger {
 // Named returns a Logger that puts the name of a plugin before every message.
 func (l Logger) Named(plugin string) Logger {
 	l.name = string(appendClean(nil, plugin))
+	return l
+}
+
+// Heard returns a Logger for messages that whoever called Ask knows already.
+func (l Logger) Heard() Logger {
+	l.heard = true
 	return l
 }
 
@@ -59,12 +66,21 @@ func (l Logger) Log(level Level, message string) {
 	}
 	e := entries.Get().(*entry)
 	e.time, e.level, e.thread, e.name = l.out.now(), min(level, Error), l.thread, l.name
-	e.text = appendClean(e.text[:0], message)
-	l.out.console.add(e)
-	if l.out.file != nil {
-		l.out.file.add(e)
+	e.text, e.shown = appendClean(e.text[:0], message), e.shown[:0]
+	if l.out.colour && hasColours(message) {
+		e.shown = appendShown(e.shown, message)
+	}
+	if l.heard || !l.out.gate.on.Load() || !l.out.gate.hold(e, message) {
+		l.out.write(e)
 	}
 	entries.Put(e)
+}
+
+func (o *Output) write(e *entry) {
+	o.console.add(e)
+	if o.file != nil {
+		o.file.add(e)
+	}
 }
 
 var entries = sync.Pool{New: func() any { return new(entry) }}
@@ -74,6 +90,8 @@ type Output struct {
 	console *sink
 	file    *sink
 	archive *archive
+	gate    gate
+	colour  bool
 	now     func() time.Time
 }
 
@@ -83,7 +101,8 @@ func Open(dir string, console io.Writer, colour bool) (*Output, error) {
 }
 
 func open(dir string, console io.Writer, colour bool, now func() time.Time) (*Output, error) {
-	o := &Output{now: now}
+	o := &Output{now: now, colour: colour, gate: gate{wait: patience}}
+	o.gate.write = o.write
 	format := appendConsole
 	if colour {
 		format = appendColoured
@@ -124,6 +143,7 @@ func (o *Output) Logger() Logger { return Logger{out: o, thread: "Server thread"
 
 // Flush waits until everything logged so far is written and reports whether that worked in time.
 func (o *Output) Flush(timeout time.Duration) bool {
+	o.gate.decided(time.After(timeout / 2))
 	deadline := time.After(timeout)
 	for _, s := range []*sink{o.console, o.file} {
 		if s == nil {
@@ -140,6 +160,7 @@ func (o *Output) Flush(timeout time.Duration) bool {
 
 // Close writes what is left, but gives up after two seconds when the console or the disk hangs. Later lines are discarded.
 func (o *Output) Close() {
+	o.Ask(nil)
 	deadline := time.After(closeTimeout)
 	waits := []<-chan struct{}{o.console.close()}
 	if o.file != nil {

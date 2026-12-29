@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -31,14 +30,29 @@ var hostDir = filepath.Join(".gopher", "cache", "host")
 const serverList = "server-jars.txt"
 
 func (s *site) newHost(packets *rawpipe.Hub) *pluginhost.Host {
+	orders := s.hearsLog
 	return pluginhost.New(pluginhost.Options{
 		Main:      pluginhost.Main,
 		Data:      s.hostData,
 		Component: s.component,
-		Output:    pluginhost.NewJournal(passOn(s.log)),
+		Output:    pluginhost.NewJournal(passOn(s.log.Heard()), orders),
+		Orders:    orders,
 		Log:       slog.New(records{logger: s.log}),
 		Packets:   packets,
 	})
+}
+
+// hearsLog lets the filters and appenders of plugins have a say in the log of the server.
+func (s *site) hearsLog(o pluginhost.Order) {
+	output := s.terminal.output
+	switch {
+	case o.Verdict:
+		output.Answer(o.Number, o.Keep)
+	case o.Listening:
+		output.Ask(func(l log.Line) bool { return s.host.Tell(l.Number, uint8(l.Level), l.Thread, l.Name, l.Text) })
+	default:
+		output.Ask(nil)
+	}
 }
 
 // passOn writes the messages of the host into the log of the server.
@@ -154,11 +168,11 @@ func (s *site) hostFlags() []string {
 }
 
 // tunnel lets plugins see the packets of a connection when any of them wants to.
-func (s *site) tunnel() func(context.Context, *net.TCPConn, netip.AddrPort) (network.Tunnel, error) {
+func (s *site) tunnel() func(context.Context, network.Socket, netip.AddrPort) (network.Tunnel, error) {
 	if s.packets == nil {
 		return nil
 	}
-	return func(ctx context.Context, tcp *net.TCPConn, remote netip.AddrPort) (network.Tunnel, error) {
+	return func(ctx context.Context, tcp network.Socket, remote netip.AddrPort) (network.Tunnel, error) {
 		c, err := s.packets.Accept(ctx, tcp, remote)
 		if c == nil {
 			return nil, err

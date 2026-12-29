@@ -49,6 +49,7 @@ type Options struct {
 	Data      func(port.Boot) ([]byte, error)    // the version pack the host boots from
 	Component func(id registry.ID, disk any) any // turns the disk form of an item component into the one of package item
 	Output    io.Writer                          // standard output and error of the host
+	Orders    func(Order)                        // hears what the plugins think about the log, may be nil; a Journal has them too
 	Log       *slog.Logger
 	Packets   Packets // for plugins that look at packets, may be nil
 
@@ -73,6 +74,9 @@ var _ port.Plugins = (*Host)(nil)
 func New(o Options) *Host {
 	if o.Output == nil {
 		o.Output = os.Stderr
+	}
+	if o.Orders == nil {
+		o.Orders = func(Order) {}
 	}
 	if o.Log == nil {
 		o.Log = slog.Default()
@@ -316,9 +320,7 @@ func (s *session) exit(ctx context.Context) error {
 	if s.child == nil {
 		return nil
 	}
-	if err := s.child.CloseInput(); err != nil {
-		return err
-	}
+	s.letters.finish()
 	select {
 	case <-s.child.Done():
 		return nil

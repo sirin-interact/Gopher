@@ -6,6 +6,7 @@ import gopher.boot.HostRuntime;
 import gopher.boot.launch.ApiLoader;
 import gopher.boot.log.LogOutput;
 import gopher.boot.log.Logging;
+import gopher.boot.log.ServerLines;
 import gopher.command.TreeNode;
 import gopher.gen.Calls;
 import gopher.gen.Core;
@@ -64,16 +65,15 @@ public final class HostProcess implements Calls {
         server.start();
     }
 
-    /** The core closes our input to end us. When that comes unasked, the core is gone. */
+    /** Our input has lines of the log for the plugins. The core closes it to end us. When that comes unasked, the core is gone. */
     private static void awaitEnd(InputStream lifeline) {
         try {
-            while (lifeline.read() >= 0) {
-                continue;
-            }
+            ServerLines.read(lifeline);
         } catch (IOException e) {
             assert !disabled : e;
         }
         if (disabled) {
+            ServerLines.finish();
             Exit.orderly(0);
         }
         Runtime.getRuntime().halt(Exit.CORE_LOST);

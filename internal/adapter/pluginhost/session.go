@@ -67,12 +67,14 @@ type session struct {
 	plugins  atomic.Pointer[[]string]
 	failure  atomic.Pointer[error]
 	stopping atomic.Bool
+	letters  letters
 	ended    chan struct{}
 	tasks    sync.WaitGroup
 }
 
 func newSession(region *ring.Region, doors [ring.Channels]net.Conn, table *msg.Table, g Game, log *slog.Logger) *session {
 	s := &session{region: region, doors: doors, table: table, loop: g.Loop, core: g.Core, log: log, ended: make(chan struct{})}
+	s.letters.wake = make(chan struct{}, 1)
 	s.main = newMainline(s)
 	s.async = newAsync(s, g.Async)
 	return s
@@ -88,6 +90,7 @@ func (s *session) run() {
 		}
 	})
 	if s.child != nil {
+		s.tasks.Go(s.deliver)
 		s.tasks.Go(func() {
 			<-s.child.Done()
 			s.lose(fmt.Errorf("%w: %s", ErrLost, s.child.Exit()))

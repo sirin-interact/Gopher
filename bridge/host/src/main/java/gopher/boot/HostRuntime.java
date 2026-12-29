@@ -2,6 +2,7 @@ package gopher.boot;
 
 import gopher.boot.launch.ApiLoader;
 import gopher.boot.log.ComponentLoggers;
+import gopher.boot.log.Logging;
 import gopher.boot.pack.Pack;
 import gopher.boot.registry.RegistryCatalog;
 import gopher.boot.registry.WarmUp;
@@ -44,6 +45,7 @@ public final class HostRuntime {
     static final String HELP_MAP_CLASS = "gopher.impl.HostHelpMap";
     static final String CONSOLE_CLASS = "org.bukkit.craftbukkit.command.CraftConsoleCommandSender";
     private static final String STRICT = "compat.missing";
+    private static final int LOOK_TICKS = 20;
 
     private final ApiLoader loader;
     private final List<HostModule> modules = new ArrayList<>();
@@ -128,11 +130,18 @@ public final class HostRuntime {
     /** Creates all plugins and runs onLoad. The result lists them in the order of their indexes. */
     public List<String> load() {
         Internals.await(server);
-        return plugins.load();
+        List<String> names = plugins.load();
+        Logging.look();
+        return names;
     }
 
     /** Runs onEnable. Worlds have to be registered between the two stages, never before the first. */
     public void enable(boolean postWorld) {
+        enableStage(postWorld);
+        Logging.look();
+    }
+
+    private void enableStage(boolean postWorld) {
         if (!postWorld) {
             if (HostSettings.PERMISSIONS_FIRST) {
                 plugins.permissionFile().reload();
@@ -158,6 +167,9 @@ public final class HostRuntime {
         Internals.heartbeat();
         commands().heartbeat();
         plugins.heartbeat();
+        if (tick % LOOK_TICKS == 0) {
+            Logging.look();
+        }
     }
 
     /** Disables all plugins and stops our own threads. Names the plugins whose threads go on. */

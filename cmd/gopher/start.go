@@ -41,7 +41,7 @@ func start(line cli.Line) int {
 	signal.Ignore(syscall.SIGPIPE) // a panel that goes away must not take the server with it
 	signal.Notify(t.signals, stopSignals()...)
 	t.screen = console.Open(console.Options{
-		In: os.Stdin, Out: os.Stdout, Colour: line.Colour, NoInput: line.NoConsole, NoEditor: line.NoEditor, Interrupt: func() {
+		In: os.Stdin, Out: os.Stdout, Colour: line.Colour, NoInput: line.NoConsole, NoEditor: line.NoEditor, History: ".console_history", Interrupt: func() {
 			select {
 			case t.signals <- os.Interrupt:
 			default:
