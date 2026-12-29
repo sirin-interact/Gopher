@@ -97,7 +97,7 @@ func TestStationsSoundInEveryVersion(t *testing.T) {
 		a.wait(170)
 		heard("block.conduit.activate")
 		heard("block.conduit.ambient")
-		r.must(fmt.Sprintf("setblock %d %d %d minecraft:air", here.X, here.Y+3, here.Z))
+		r.must(fmt.Sprintf("setblock %d %d %d minecraft:stone", here.X, here.Y+3, here.Z))
 		a.wait(50)
 		heard("block.conduit.deactivate")
 	})

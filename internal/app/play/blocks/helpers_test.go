@@ -49,7 +49,7 @@ func sceneOf(t testing.TB, d *registry.Data, dimension key.Key, change ...func(*
 	t.Helper()
 	s := &scene{t: t, data: d, news: &news{}, sky: &sky{}, rules: rules{
 		"minecraft:random_tick_speed": 3, "minecraft:block_drops": 1, "minecraft:entity_drops": 1, "minecraft:water_source_conversion": 1,
-		"minecraft:tnt_explodes": 1, "minecraft:fire_spread_radius_around_player": -1, "minecraft:spread_vines": 1, "minecraft:max_snow_accumulation_height": 1,
+		"minecraft:tnt_explodes": 1, "minecraft:projectiles_can_break_blocks": 1, "minecraft:fire_spread_radius_around_player": -1, "minecraft:spread_vines": 1, "minecraft:max_snow_accumulation_height": 1,
 		"minecraft:block_explosion_drop_decay": 1, "minecraft:mob_griefing": 1, "minecraft:command_blocks_work": 1, "minecraft:send_command_feedback": 1,
 		"minecraft:max_command_sequence_length": 65536,
 	}}
