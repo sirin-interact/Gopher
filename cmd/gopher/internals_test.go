@@ -176,6 +176,7 @@ func insiderFolder(t *testing.T, version string) (*kit, func(names ...string) []
 	if jars == "" || hostProgram() == "" {
 		t.Skip("GOPHER_INSIDERS is not set, or the plugin host is not built")
 	}
+	t.Setenv("LUCKPERMS_AUTO_INSTALL_TRANSLATIONS", "false") // it does not stop before the download has ended
 	k := *endToEnd(t, version)
 	k.args = hostOptions
 	return &k, func(names ...string) []string {
