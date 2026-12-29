@@ -58,6 +58,7 @@ number 1024 32767
 
 in net.minecraft.network.protocol.common.custom.DiscardedPayload
 byte[] data
+void <init>(Identifier, byte[]) = Payloads.around
 static net.minecraft.network.codec.StreamCodec codec(Identifier, int) = Payloads.codec
 
 in net.minecraft.network.protocol.login.custom.DiscardedQueryPayload

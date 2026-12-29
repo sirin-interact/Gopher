@@ -1215,6 +1215,7 @@ type EntityPortal struct { // event 106
 	To      Loc   // mut
 	Search  int32 // mut
 	Through bool
+	Gateway bool
 }
 
 func (*EntityPortal) Kind() Kind { return KindEntityPortal }

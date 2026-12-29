@@ -8,6 +8,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
+import io.papermc.paper.command.brigadier.ApiMirrorRootNode;
 import io.papermc.paper.command.brigadier.BasicCommand;
 import io.papermc.paper.command.brigadier.CommandRegistrationFlag;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
@@ -32,7 +33,12 @@ public abstract class PluginCommands implements Commands {
     private record Registration(
             LiteralCommandNode<CommandSourceStack> node, PluginMeta owner, String description) {}
 
-    private final CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
+    private final CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>(new ApiMirrorRootNode() {
+        @Override
+        public CommandDispatcher<CommandSourceStack> getDispatcher() {
+            return dispatcher;
+        }
+    });
     private final Map<String, Registration> registrations = new LinkedHashMap<>();
     private Predicate<String> taken = label -> false;
     private PluginMeta current;

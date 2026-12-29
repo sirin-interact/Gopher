@@ -3,6 +3,7 @@ package gopher.plugin;
 import com.destroystokyo.paper.utils.PaperPluginLogger;
 import gopher.relink.Relinker;
 import io.papermc.paper.plugin.configuration.PluginMeta;
+import io.papermc.paper.plugin.entrypoint.classloader.PaperPluginClassLoader;
 import io.papermc.paper.plugin.provider.classloader.ConfiguredPluginClassLoader;
 import io.papermc.paper.plugin.provider.classloader.PaperClassLoaderStorage;
 import io.papermc.paper.plugin.provider.classloader.PluginClassLoaderGroup;
@@ -11,7 +12,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.MalformedURLException;
 import java.net.URL;
-import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.security.CodeSource;
 import java.util.ArrayList;
@@ -29,7 +29,7 @@ import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Class loader of a plugin with a paper-plugin.yml. The one in the API only takes a plugin.yml. */
-final class PaperPluginLoader extends URLClassLoader implements ConfiguredPluginClassLoader {
+final class PaperPluginLoader extends PaperPluginClassLoader {
     static {
         registerAsParallelCapable();
     }
@@ -40,14 +40,13 @@ final class PaperPluginLoader extends URLClassLoader implements ConfiguredPlugin
     private final JarFile jar;
     private final Manifest manifest;
     private final URL location;
-    private final URLClassLoader libraries;
     private final Relinker relinker;
     private final PluginClassLoaderGroup group;
     private JavaPlugin plugin;
 
     PaperPluginLoader(PaperPluginMeta meta, Path file, File dataFolder, List<Path> libraryFiles, Relinker relinker,
             ClassLoader parent) throws IOException {
-        super(meta.getName(), new URL[] {file.toUri().toURL()}, parent);
+        super(meta.getName(), file.toUri().toURL(), urls(libraryFiles), parent);
         this.meta = meta;
         this.file = file;
         this.dataFolder = dataFolder;
@@ -55,8 +54,6 @@ final class PaperPluginLoader extends URLClassLoader implements ConfiguredPlugin
         location = file.toUri().toURL();
         jar = new JarFile(file.toFile(), true, ZipFile.OPEN_READ, Runtime.version());
         manifest = jar.getManifest();
-        libraries = libraryFiles.isEmpty() ? null
-                : new URLClassLoader(meta.getName() + "-libraries", urls(libraryFiles), parent);
         PaperClassLoaderStorage storage = PaperClassLoaderStorage.instance();
         group = meta.hasOpenClassLoader()
                 ? storage.registerOpenGroup(this)
@@ -69,6 +66,11 @@ final class PaperPluginLoader extends URLClassLoader implements ConfiguredPlugin
             urls.add(file.toUri().toURL());
         }
         return urls.toArray(URL[]::new);
+    }
+
+    /** Plugins may add some at any time. */
+    private boolean hasLibraries() {
+        return libraryLoader.getURLs().length > 0;
     }
 
     private boolean mayUse(ConfiguredPluginClassLoader other) {
@@ -94,9 +96,9 @@ final class PaperPluginLoader extends URLClassLoader implements ConfiguredPlugin
         try {
             return super.loadClass(name, resolve);
         } catch (ClassNotFoundException notHere) {
-            if (checkLibraries && libraries != null) {
+            if (checkLibraries && hasLibraries()) {
                 try {
-                    return libraries.loadClass(name);
+                    return libraryLoader.loadClass(name);
                 } catch (ClassNotFoundException notThereEither) {
                     notHere.addSuppressed(notThereEither);
                 }
@@ -149,14 +151,14 @@ final class PaperPluginLoader extends URLClassLoader implements ConfiguredPlugin
     @Override
     public URL getResource(String name) {
         URL own = findResource(name);
-        return own == null && libraries != null ? libraries.getResource(name) : own;
+        return own == null && hasLibraries() ? libraryLoader.getResource(name) : own;
     }
 
     @Override
     public Enumeration<URL> getResources(String name) throws IOException {
         List<URL> all = Collections.list(findResources(name));
-        if (libraries != null) {
-            all.addAll(Collections.list(libraries.getResources(name)));
+        if (hasLibraries()) {
+            all.addAll(Collections.list(libraryLoader.getResources(name)));
         }
         return Collections.enumeration(all);
     }
@@ -199,7 +201,7 @@ final class PaperPluginLoader extends URLClassLoader implements ConfiguredPlugin
     @Override
     public void close() throws IOException {
         PaperClassLoaderStorage.instance().unregisterClassloader(this);
-        try (jar; libraries) {
+        try (jar; libraryLoader) {
             super.close();
         }
     }

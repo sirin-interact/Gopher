@@ -29,8 +29,8 @@ func (c *Commands) addCompute() {
 			return c.compute(src, line, x)
 		})
 		return at.Then(
-			command.Word("float").Then(c.amountArg("provider", realNumber, context).Do(run).Then(command.Arg("scale", command.Float()).Do(run))),
-			command.Word("integer").Then(c.amountArg("provider", wholeNumber, context).Do(run)))
+			command.Word("float").Then(c.amountArg(realNumber, context).Do(run).Then(command.Arg("scale", command.Float()).Do(run))),
+			command.Word("integer").Then(c.amountArg(wholeNumber, context).Do(run)))
 	}
 	c.add(c.occasions(builtin("compute", command.Gamemaster), amounts))
 }
