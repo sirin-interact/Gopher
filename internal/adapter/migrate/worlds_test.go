@@ -262,3 +262,25 @@ func TestWorldsWithoutABackupLoseNothing(t *testing.T) {
 		}
 	}
 }
+
+// Many plugins copy only the land of a map, without its level.dat.
+func TestCopiesOfLandAloneHaveNoBackup(t *testing.T) {
+	o, w := guest(t, v1211, v1211, "minecraft:overworld")
+	worlds := NewWorlds(o)
+	for round := range 3 {
+		next := w
+		next.Name = fmt.Sprintf("round%d", round)
+		next.Dir = filepath.Join(filepath.Dir(o.Dir), next.Name)
+		region(t, next.Dir, "a map")
+		must(t, worlds.TakeOver(t.Context(), next))
+	}
+	if exists(filepath.Join(o.Own, backups)) {
+		t.Error("the copies fill the disk with backups")
+	}
+	must(t, os.Remove(filepath.Join(w.Dir, "level.dat")))
+	must(t, os.Remove(filepath.Join(w.Dir, "level.dat_old")))
+	must(t, worlds.TakeOver(t.Context(), w))
+	if len(backupsOf(t, o, "Lobby")) != 1 {
+		t.Error("a world that was there before has no backup")
+	}
+}
