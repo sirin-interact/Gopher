@@ -7,6 +7,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -52,6 +53,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			said    = session.Said{}
 			reply   port.StatusReply
 			words   session.Completion
+			hints   = out.Suggestions{List: []out.Suggestion{{Text: "a"}}}
 			message = text.Plain("a")
 			line    = "a"
 			hit     entities.Hit
@@ -191,6 +193,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"statistic":   func() { r.api.Counting(p, name, name, 0, 1) },
 			"mistake":     func() { crowd.Failing(s, geom.Vec3{}, &mistake) },
 			"handshake":   func() { crowd.Greeter() },
+			"words":       func() { crowd.Suggesting(s, "", &hints) },
 			"client tick": func() { r.api.Ticked(p.Entity) },
 			"sign":        func() { r.api.Lettering(p, &in.SignText{}) },
 			"revoking":    func() { feats.Revoking(p, name, "") },

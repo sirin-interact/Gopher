@@ -244,6 +244,7 @@ final class EventChecks {
                     out.str("/hel");
                     out.bool(false);
                     out.list(List.<String>of(), Out::str);
+                    out.list(List.<byte[]>of(), Out::bytes);
                 }));
             } catch (InterruptedException e) {
                 throw new IllegalStateException(e);

@@ -333,8 +333,28 @@ func (c crowd) Completing(ctx context.Context, p *session.Player, line string, r
 	if err := c.bus.FireAsync(ctx, &e); err != nil {
 		return err
 	}
-	if r.List, r.Done = e.List, e.Done; e.Cancelled {
+	if r.List, r.Tips, r.Done = e.List, e.Tips, e.Done; e.Cancelled {
 		r.List, r.Done = nil, true
 	}
 	return nil
+}
+
+func (c crowd) Suggesting(p *session.Player, line string, words *out.Suggestions) bool {
+	if !c.bus.Wants(event.KindWordsSend) {
+		return true
+	}
+	e := event.WordsSend{P: idOf(p.Body()), Line: line, Start: words.Start, Length: words.Length, List: make([]string, len(words.List))}
+	for i, s := range words.List {
+		if e.List[i] = s.Text; s.Tip != nil {
+			e.Tips = slices.Grow(e.Tips, len(e.List))[:len(e.List)]
+			e.Tips[i] = *s.Tip
+		}
+	}
+	c.bus.Fire(&e)
+	now := session.Completion{List: e.List, Tips: e.Tips}
+	words.Start, words.Length, words.List = e.Start, e.Length, make([]out.Suggestion, len(e.List))
+	for i, s := range e.List {
+		words.List[i] = out.Suggestion{Text: s, Tip: now.Tip(i)}
+	}
+	return !e.Cancelled
 }

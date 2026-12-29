@@ -1,6 +1,5 @@
 com.destroystokyo.paper.event.block.BlockDestroyEvent
 com.destroystokyo.paper.event.block.TNTPrimeEvent
-com.destroystokyo.paper.event.brigadier.AsyncPlayerSendSuggestionsEvent
 com.destroystokyo.paper.event.entity.CreeperIgniteEvent
 com.destroystokyo.paper.event.entity.EnderDragonFireballHitEvent
 com.destroystokyo.paper.event.entity.EnderDragonFlameEvent

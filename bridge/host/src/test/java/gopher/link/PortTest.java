@@ -563,6 +563,7 @@ class PortTest {
         out.str("line");
         out.bool(false);
         out.list(List.<String>of(), Out::str);
+        out.list(List.<byte[]>of(), Out::bytes);
         return out;
     }
 

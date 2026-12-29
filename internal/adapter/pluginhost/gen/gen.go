@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xcdae314513077bcc
+const Schema uint64 = 0x171cee9cd9c8f312
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -4536,7 +4536,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [451]Event{
+var events = [452]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -4735,6 +4735,7 @@ var events = [451]Event{
 	448: {Name: "AdvancementUndone", Async: false, write: eventAdvancementUndone, read: answerAdvancementUndone},
 	449: {Name: "SignText", Async: false, write: eventSignText, read: answerSignText},
 	450: {Name: "ClientTick", Async: false, write: eventClientTick, read: answerClientTick},
+	451: {Name: "WordsSend", Async: false, write: eventWordsSend, read: answerWordsSend},
 	300: {Name: "DataRenewed", Async: false, write: eventDataRenewed, read: answerDataRenewed},
 	301: {Name: "PlayerSpectate", Async: false, write: eventPlayerSpectate, read: answerPlayerSpectate},
 	330: {Name: "BucketEntity", Async: false, write: eventBucketEntity, read: answerBucketEntity},
@@ -5452,11 +5453,12 @@ func eventAsyncTabComplete(res *msg.Writer, ev event.Event) bool {
 	res.Str(e.Line)
 	res.Bool(e.Done)
 	writeList(res, e.List, (*msg.Writer).Str)
+	writeList(res, e.Tips, (*msg.Writer).Text)
 	return true
 }
 
 func answerAsyncTabComplete(args *msg.Reader, ev event.Event) error {
-	changed := args.Mask(0x80000003)
+	changed := args.Mask(0x80000007)
 	e := ev.(*event.AsyncTabComplete)
 	next := *e
 	if changed&0x1 != 0 {
@@ -5464,6 +5466,9 @@ func answerAsyncTabComplete(args *msg.Reader, ev event.Event) error {
 	}
 	if changed&0x2 != 0 {
 		next.List = readList(args, 4, (*msg.Reader).Str)
+	}
+	if changed&0x4 != 0 {
+		next.Tips = readList(args, 4, (*msg.Reader).Text)
 	}
 	err := args.End()
 	if err == nil {
@@ -9457,6 +9462,44 @@ func eventClientTick(res *msg.Writer, ev event.Event) bool {
 func answerClientTick(args *msg.Reader, ev event.Event) error {
 	args.Mask(0)
 	return args.End()
+}
+
+func eventWordsSend(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.WordsSend)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Str(e.Line)
+	res.I32(e.Start)
+	res.I32(e.Length)
+	writeList(res, e.List, (*msg.Writer).Str)
+	writeList(res, e.Tips, (*msg.Writer).Text)
+	return true
+}
+
+func answerWordsSend(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x8000000f)
+	e := ev.(*event.WordsSend)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Start = args.I32()
+	}
+	if changed&0x2 != 0 {
+		next.Length = args.I32()
+	}
+	if changed&0x4 != 0 {
+		next.List = readList(args, 4, (*msg.Reader).Str)
+	}
+	if changed&0x8 != 0 {
+		next.Tips = readList(args, 4, (*msg.Reader).Text)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
 }
 
 func eventDataRenewed(res *msg.Writer, ev event.Event) bool {

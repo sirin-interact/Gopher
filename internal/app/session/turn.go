@@ -286,12 +286,14 @@ func (p *Player) suggest(m *in.Suggest, c *Completion) {
 	}
 	if c != nil && (c.Done || int(reply.Start) == word || len(reply.List) == 0) {
 		reply.Start = int32(word)
-		for _, s := range c.List {
-			reply.List = append(reply.List, out.Suggestion{Text: s})
+		for i, s := range c.List {
+			reply.List = append(reply.List, out.Suggestion{Text: s, Tip: c.Tip(i)})
 		}
 	}
 	reply.Length = int32(line) - reply.Start
-	p.viewer.Send(&reply)
+	if p.s.events.Suggesting(p, m.Line, &reply) && !p.gone {
+		p.viewer.Send(&reply)
+	}
 }
 
 // chat takes a line that everybody should read.

@@ -209,6 +209,7 @@ public final class Events {
             case 448 -> new AdvancementUndone(in);
             case 449 -> new SignText(in);
             case 450 -> new ClientTick(in);
+            case 451 -> new WordsSend(in);
             case 300 -> new DataRenewed(in);
             case 301 -> new PlayerSpectate(in);
             case 330 -> new BucketEntity(in);
@@ -1603,6 +1604,7 @@ public final class Events {
         private final String line;
         private boolean done;
         private List<String> list;
+        private List<byte[]> tips;
 
         AsyncTabComplete(In in) {
             super(NUMBER, true);
@@ -1610,6 +1612,7 @@ public final class Events {
             this.line = in.str();
             this.done = in.bool();
             this.list = in.list(In::str);
+            this.tips = in.list(In::bytes);
         }
 
         public int sender() {
@@ -1638,6 +1641,15 @@ public final class Events {
             changed |= 0x2;
         }
 
+        public List<byte[]> tips() {
+            return this.tips;
+        }
+
+        public void tips(List<byte[]> v) {
+            this.tips = v;
+            changed |= 0x4;
+        }
+
         @Override
         void body(Out out) {
             if ((changed & 0x1) != 0) {
@@ -1645,6 +1657,9 @@ public final class Events {
             }
             if ((changed & 0x2) != 0) {
                 out.list(this.list, Out::str);
+            }
+            if ((changed & 0x4) != 0) {
+                out.list(this.tips, Out::bytes);
             }
         }
     }
@@ -9078,6 +9093,86 @@ public final class Events {
 
         @Override
         void body(Out out) {
+        }
+    }
+
+    public static final class WordsSend extends Event {
+        public static final int NUMBER = 451;
+        private final int p;
+        private final String line;
+        private int start;
+        private int length;
+        private List<String> list;
+        private List<byte[]> tips;
+
+        WordsSend(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.line = in.str();
+            this.start = in.i32();
+            this.length = in.i32();
+            this.list = in.list(In::str);
+            this.tips = in.list(In::bytes);
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public String line() {
+            return this.line;
+        }
+
+        public int start() {
+            return this.start;
+        }
+
+        public void start(int v) {
+            this.start = v;
+            changed |= 0x1;
+        }
+
+        public int length() {
+            return this.length;
+        }
+
+        public void length(int v) {
+            this.length = v;
+            changed |= 0x2;
+        }
+
+        public List<String> list() {
+            return this.list;
+        }
+
+        public void list(List<String> v) {
+            this.list = v;
+            changed |= 0x4;
+        }
+
+        public List<byte[]> tips() {
+            return this.tips;
+        }
+
+        public void tips(List<byte[]> v) {
+            this.tips = v;
+            changed |= 0x8;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.start);
+            }
+            if ((changed & 0x2) != 0) {
+                out.i32(this.length);
+            }
+            if ((changed & 0x4) != 0) {
+                out.list(this.list, Out::str);
+            }
+            if ((changed & 0x8) != 0) {
+                out.list(this.tips, Out::bytes);
+            }
         }
     }
 

@@ -126,7 +126,15 @@ func TestSuggestions(t *testing.T) {
 	}
 	r.host.On(event.KindAsyncTabComplete, func(e event.Event) {
 		if x := e.(*event.AsyncTabComplete); strings.HasPrefix(strings.TrimPrefix(x.Line, "/"), "warp") {
-			x.Done, x.List = true, []string{"spawn"}
+			x.Done, x.List, x.Tips = true, []string{"spawn"}, []text.Text{text.Plain("where it all began")}
+		}
+	})
+	r.host.On(event.KindWordsSend, func(e event.Event) {
+		switch x := e.(*event.WordsSend); x.Line {
+		case "/home c":
+			x.Start, x.Length, x.List, x.Tips = 0, 7, []string{"/home no", x.List[1]}, []text.Text{text.Plain("never"), text.Plain("")}
+		case "/home s":
+			x.Cancelled = true
 		}
 	})
 	c := r.join("Steve")
@@ -135,7 +143,9 @@ func TestSuggestions(t *testing.T) {
 		start  int32
 		length int32
 		want   string
-	}{{"/home ca", 6, 2, "cave castle"}, {"/gamemode cr", 10, 2, "creative"}, {"/warp ", 6, 0, "spawn"}, {"/ho", 1, 2, "cave castle"}} {
+		tip    string // beside the first
+	}{{"/home ca", 6, 2, "cave castle", ""}, {"/gamemode cr", 10, 2, "creative", ""}, {"/warp ", 6, 0, "spawn", "where it all began"}, {"/ho", 1, 2, "cave castle", ""},
+		{"/home c", 0, 7, "/home no castle", "never"}} {
 		c.push(in.Suggest{ID: int32(i), Line: x.line})
 		r.until("suggestions", func() bool { return count[*out.Suggestions](c) == i+1 })
 		m := last[*out.Suggestions](c)
@@ -146,9 +156,18 @@ func TestSuggestions(t *testing.T) {
 		if m.Start != x.start || m.Length != x.length || strings.Join(got, " ") != x.want {
 			t.Errorf("%q: %+v, want %+v", x.line, m, x)
 		}
+		if tip := m.List[0].Tip; (x.tip == "") != (tip == nil) || tip != nil && *tip != text.Plain(x.tip) {
+			t.Errorf("%q: the tip is %v", x.line, tip)
+		}
+	}
+	n := count[*out.Suggestions](c)
+	c.push(in.Suggest{ID: 9, Line: "/home s"})
+	r.ticks(5)
+	if count[*out.Suggestions](c) != n {
+		t.Error("a plugin keeps the words, and yet they are sent")
 	}
 	r.do(func() {
-		if !slices.Equal(asked, []string{"home ca", "ho"}) {
+		if !slices.Equal(asked, []string{"home ca", "ho", "home c", "home s"}) {
 			t.Errorf("the plugins completed %q", asked)
 		}
 		if list := r.api.ConsoleComplete("/home ca"); !slices.Equal(list, []string{"/home cave", "/home castle"}) {
