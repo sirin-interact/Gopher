@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/tools/bots/client"
 )
@@ -23,15 +24,18 @@ func testHerder(t *testing.T, version string) {
 	}
 	k := *endToEnd(t, version)
 	k.args = hostOptions
-	dir := k.pluginFolder(t, "spawn-monsters=false\nspawn-animals=false\n", jar)
+	dir := k.pluginFolder(t, "level-type=flat\ngenerate-structures=true\n", jar)
 	r := k.start(t, dir)
 	alice := r.join(client.Options{Name: "Alice"})
 	alice.must("arrive", alice.Ready(soon(t)))
+	bob := r.join(client.Options{Name: "Bob"})
+	bob.must("arrive", bob.Ready(soon(t)))
 	r.command("herder items")
 	r.says("the items lay there: all is well")
-	for _, part := range []string{"variety", "bags", "paint", "examine"} {
+	for _, part := range []string{"beings", "blocks", "worlds", "variety", "bags", "land", "paint", "examine"} {
 		if part == "examine" {
 			alice.Close()
+			bob.Close()
 			r.command("stop")
 			r.wantEnd(exitOK)
 			herderIsWell(t, r.output())
@@ -40,6 +44,10 @@ func testHerder(t *testing.T, version string) {
 			alice.must("arrive again", alice.Ready(soon(t)))
 		}
 		r.command("herder " + part)
+		// The first look at the land starts the generator of the game, which takes its time.
+		for start := time.Now(); part == "land" && !strings.Contains(r.output(), "] the land: ") && time.Since(start) < 4*time.Minute; {
+			time.Sleep(time.Second)
+		}
 		r.says("the " + part + ": all is well")
 	}
 	r.command("stop")

@@ -1,5 +1,7 @@
 package herder;
 
+import com.destroystokyo.paper.entity.villager.Reputation;
+import com.destroystokyo.paper.entity.villager.ReputationType;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -9,17 +11,32 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.DyeColor;
+import org.bukkit.GameRule;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.block.Beacon;
+import org.bukkit.block.Beehive;
+import org.bukkit.block.Bell;
+import org.bukkit.block.Biome;
+import org.bukkit.block.Campfire;
+import org.bukkit.block.Dispenser;
+import org.bukkit.block.Furnace;
+import org.bukkit.block.Jukebox;
+import org.bukkit.block.TrialSpawner;
+import org.bukkit.block.Vault;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Allay;
+import org.bukkit.entity.AreaEffectCloud;
 import org.bukkit.entity.Axolotl;
+import org.bukkit.entity.Bee;
 import org.bukkit.entity.Cat;
 import org.bukkit.entity.Chicken;
 import org.bukkit.entity.Cow;
@@ -30,6 +47,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Fox;
 import org.bukkit.entity.Horse;
+import org.bukkit.entity.Interaction;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Llama;
@@ -40,16 +58,21 @@ import org.bukkit.entity.Panda;
 import org.bukkit.entity.Parrot;
 import org.bukkit.entity.Piglin;
 import org.bukkit.entity.Pillager;
+import org.bukkit.entity.Player;
 import org.bukkit.entity.Rabbit;
 import org.bukkit.entity.Sheep;
 import org.bukkit.entity.Shulker;
 import org.bukkit.entity.Skeleton;
 import org.bukkit.entity.Slime;
+import org.bukkit.entity.SpawnCategory;
 import org.bukkit.entity.TropicalFish;
 import org.bukkit.entity.Villager;
 import org.bukkit.entity.Wolf;
 import org.bukkit.entity.ZombieVillager;
+import org.bukkit.entity.memory.MemoryKey;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
+import org.bukkit.generator.structure.Structure;
+import org.bukkit.generator.structure.StructureType;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.HorseInventory;
 import org.bukkit.inventory.Inventory;
@@ -57,6 +80,7 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.LlamaInventory;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.util.Vector;
 
 /** Makes beings the way plugins do and looks whether they stay like that. */
 public final class Herder extends JavaPlugin {
@@ -305,6 +329,240 @@ public final class Herder extends JavaPlugin {
         check(health.getModifier(stays) != null && before == (health.getModifier(passes) != null), "the modifiers are " + health.getModifiers());
     }
 
+    /** What a plugin decides about one world. */
+    private void worlds() throws ReflectiveOperationException {
+        World world = world();
+        World other = getServer().getWorlds().get(1);
+        for (SpawnCategory category : SpawnCategory.values()) {
+            if (category == SpawnCategory.MISC) {
+                continue;
+            }
+            int limit = world.getSpawnLimit(category);
+            long pace = world.getTicksPerSpawns(category);
+            check(limit > 0 && pace > 0, category + " has the limit " + limit + " and comes every " + pace + " ticks");
+            world.setSpawnLimit(category, 3);
+            world.setTicksPerSpawns(category, 50);
+            same(3, world.getSpawnLimit(category), "the limit of " + category);
+            same(50L, world.getTicksPerSpawns(category), "the pace of " + category);
+            same(limit, other.getSpawnLimit(category), "the limit of the other world for " + category);
+            world.setSpawnLimit(category, -1);
+            world.setTicksPerSpawns(category, -1);
+            same(limit, world.getSpawnLimit(category), "the usual limit of " + category);
+            same(pace, world.getTicksPerSpawns(category), "the usual pace of " + category);
+        }
+        world.setSpawnFlags(false, false);
+        check(!world.getAllowAnimals() && !world.getAllowMonsters() && other.getAllowAnimals() && other.getAllowMonsters(), "the flags of worlds");
+        world.setSpawnFlags(true, true);
+        check(world.getAllowAnimals() && world.getAllowMonsters(), "nothing may appear any more");
+        int view = other.getViewDistance();
+        int alive = other.getSimulationDistance();
+        world.setViewDistance(view + 1);
+        world.setSimulationDistance(alive + 1);
+        world.setAutoSave(false);
+        same(List.of(view + 1, alive + 1, false), List.of(world.getViewDistance(), world.getSimulationDistance(), world.isAutoSave()), "the first world");
+        same(List.of(view, alive, true), List.of(other.getViewDistance(), other.getSimulationDistance(), other.isAutoSave()), "the other world");
+        world.setAutoSave(true);
+        float hurt = world.getVoidDamageAmount();
+        double depth = world.getVoidDamageMinBuildHeightOffset();
+        world.setVoidDamageAmount(hurt + 1);
+        world.setVoidDamageMinBuildHeightOffset(depth - 1);
+        world.setVoidDamageEnabled(false);
+        same(List.of(hurt + 1, depth - 1, false), List.of(world.getVoidDamageAmount(), world.getVoidDamageMinBuildHeightOffset(), world.isVoidDamageEnabled()), "the void");
+        world.setVoidDamageEnabled(true);
+        Cow cow = world.spawn(field(40.5), Cow.class, one -> one.setAI(false));
+        world.createExplosion(cow, cow.getLocation(), 1, false, false, true);
+        same(10.0, cow.getHealth(), "the health of a cow that explodes");
+        world.createExplosion(cow, cow.getLocation(), 1, false, false, false);
+        check(cow.getHealth() < 10, "a cow does not hurt itself");
+        cow.remove();
+        try {
+            Object usual = World.class.getMethod("getGameRuleDefault", GameRule.class).invoke(world, GameRule.KEEP_INVENTORY);
+            same(false, usual, "whether inventories are kept");
+        } catch (NoSuchMethodException gone) {
+            // The API of newer versions does without it.
+        }
+    }
+
+    /** Rarer methods of beings. */
+    private void beings() {
+        Player alice = getServer().getPlayer("Alice");
+        Villager villager = world().spawn(field(50.5), Villager.class, one -> one.setAI(false));
+        villager.setMemory(MemoryKey.HOME, new Location(world(), 7, 8, 9));
+        villager.setMemory(MemoryKey.LAST_SLEPT, 77L);
+        same(new Location(world(), 7, 8, 9), villager.getMemory(MemoryKey.HOME), "the home of a villager");
+        same(77L, villager.getMemory(MemoryKey.LAST_SLEPT), "when it slept");
+        villager.setMemory(MemoryKey.HOME, null);
+        same(null, villager.getMemory(MemoryKey.HOME), "the home that is gone");
+        Reputation good = new Reputation(java.util.Map.of(ReputationType.MAJOR_POSITIVE, 20));
+        villager.setReputation(alice.getUniqueId(), good);
+        same(20, villager.getReputation(alice.getUniqueId()).getReputation(ReputationType.MAJOR_POSITIVE), "what it thinks of Alice");
+        check(villager.sleep(villager.getLocation()) && villager.isSleeping(), "the villager does not sleep");
+        villager.wakeup();
+        check(!villager.isSleeping(), "the villager does not wake up");
+        villager.setProfession(Villager.Profession.LIBRARIAN);
+        int offers = villager.getRecipeCount();
+        check(offers > 0 && villager.addTrades(1) && villager.getRecipeCount() == offers + 1, "a librarian has " + offers + " offers");
+        ZombieVillager zombie = villager.zombify();
+        check(zombie != null && !villager.isValid() && zombie.getVillagerProfession() == Villager.Profession.LIBRARIAN, "the zombie is " + zombie);
+        if (zombie != null) {
+            check(zombie.shouldBurnInDay(), "a zombie does not burn");
+            zombie.setShouldBurnInDay(false);
+            check(!zombie.shouldBurnInDay(), "a zombie still burns");
+            zombie.remove();
+        }
+        same(Material.COW_SPAWN_EGG, world().spawn(field(50.5), Cow.class, one -> getServer().getScheduler().runTask(this, one::remove))
+                .getPickItemStack().getType(), "what stands for a cow");
+        Sheep sheep = world().spawn(field(50.5), Sheep.class);
+        check(sheep.readyToBeSheared(), "a sheep has no wool");
+        sheep.shear();
+        check(sheep.isSheared() && !sheep.readyToBeSheared(), "a shorn sheep has wool");
+        sheep.remove();
+        Minecart cart = world().spawn(field(50.5), Minecart.class);
+        same(List.of(0.4, true, new Vector(0.95, 0.95, 0.95)), List.of(cart.getMaxSpeed(), cart.isSlowWhenEmpty(), cart.getFlyingVelocityMod()), "a minecart");
+        cart.setMaxSpeed(1.2);
+        cart.setSlowWhenEmpty(false);
+        cart.setDerailedVelocityMod(new Vector(0.9, 0.9, 0.9));
+        same(List.of(1.2, false, new Vector(0.9, 0.9, 0.9)), List.of(cart.getMaxSpeed(), cart.isSlowWhenEmpty(), cart.getDerailedVelocityMod()), "a fast minecart");
+        cart.remove();
+        AreaEffectCloud cloud = world().spawn(field(50.5), AreaEffectCloud.class);
+        same(600, cloud.getDuration(), "how long a cloud lasts");
+        cloud.setRadius(5);
+        cloud.setParticle(Particle.HEART);
+        same(List.of(5f, Particle.HEART), List.of(cloud.getRadius(), cloud.getParticle()), "a cloud");
+        cloud.remove();
+        Interaction box = world().spawn(field(50.5), Interaction.class);
+        same(null, box.getLastInteraction(), "who has clicked");
+        box.remove();
+        Allay allay = world().spawn(field(50.5), Allay.class, one -> one.setAI(false));
+        allay.startDancing();
+        Allay twin = allay.duplicateAllay();
+        check(allay.isDancing() && twin.isValid() && twin.getDuplicationCooldown() > 0, "the allay has no twin");
+        twin.remove();
+        allay.remove();
+        Enderman enderman = world().spawn(field(50.5), Enderman.class);
+        boolean jumped = false;
+        for (int i = 0; i < 50 && !jumped; i++) {
+            jumped = enderman.teleport();
+        }
+        check(jumped, "an enderman does not jump");
+        enderman.remove();
+        alice.setExpCooldown(9);
+        alice.setWardenWarningLevel(3);
+        alice.setSaturatedRegenRate(30);
+        alice.setLastDeathLocation(new Location(world(), 1, 2, 3));
+        same(List.of(9, 3, 30, 80, new Location(world(), 1, 2, 3)), List.of(alice.getExpCooldown(), alice.getWardenWarningLevel(), alice.getSaturatedRegenRate(),
+                alice.getStarvationRate(), alice.getLastDeathLocation()), "the numbers of Alice");
+        check(!alice.getSentChunkKeys().isEmpty() && alice.getSentChunks().size() == alice.getSentChunkKeys().size(), "Alice has no chunks");
+        check(alice.getIdleDuration().toMillis() >= 0 && !alice.getCurrentInput().isJump() && alice.getResourcePackStatus() == null, "what Alice does");
+        same(true, alice.getClientOption(com.destroystokyo.paper.ClientOption.ALLOW_SERVER_LISTINGS), "whether Alice is listed");
+        alice.clearActiveItem();
+        alice.playHurtAnimation(90);
+        alice.addCustomChatCompletions(List.of("moo", "baa"));
+        alice.broadcastSlotBreak(EquipmentSlot.HAND);
+        var links = getServer().getServerLinks().copy();
+        links.addLink(org.bukkit.ServerLinks.Type.WEBSITE, java.net.URI.create("https://example.org"));
+        links.addLink(net.kyori.adventure.text.Component.text("Farm"), java.net.URI.create("https://example.org/farm"));
+        alice.sendLinks(links);
+        Player bob = getServer().getPlayer("Bob");
+        check(alice.isListed(bob) && alice.unlistPlayer(bob) && !alice.isListed(bob) && alice.canSee(bob) && !alice.unlistPlayer(bob), "Alice still lists Bob");
+        check(alice.listPlayer(bob) && alice.isListed(bob), "Alice does not list Bob again");
+    }
+
+    private <T extends org.bukkit.block.BlockState> T place(Material material, Class<T> type) {
+        org.bukkit.block.Block block = world().getBlockAt(60, -60, 8);
+        block.setType(Material.AIR);
+        block.setType(material);
+        return type.cast(block.getState(false));
+    }
+
+    /** What blocks do at once, and what they remember. */
+    private void blocks() {
+        Bell bell = place(Material.BELL, Bell.class);
+        check(!bell.isShaking() && bell.ring() && bell.isShaking() && bell.getShakingTicks() > 0, "the bell does not ring");
+        Furnace furnace = place(Material.FURNACE, Furnace.class);
+        furnace.setCookSpeedMultiplier(50);
+        same(50.0, furnace.getCookSpeedMultiplier(), "how fast a furnace is");
+        furnace.getInventory().setSmelting(new ItemStack(Material.IRON_ORE, 3));
+        furnace.getInventory().setFuel(new ItemStack(Material.COAL));
+        getServer().getScheduler().runTaskLater(this, () -> {
+            ItemStack made = ((Furnace) world().getBlockAt(60, -60, 8).getState(false)).getInventory().getResult();
+            check(made != null && made.getAmount() == 3, "the fast furnace has made " + made);
+            Dispenser dispenser = place(Material.DISPENSER, Dispenser.class);
+            check(!dispenser.dispense(), "an empty dispenser works");
+            dispenser.getInventory().addItem(new ItemStack(Material.STICK));
+            check(dispenser.dispense() && dispenser.getInventory().isEmpty(), "the dispenser keeps its stick");
+            Jukebox jukebox = place(Material.JUKEBOX, Jukebox.class);
+            jukebox.getInventory().setItem(0, new ItemStack(Material.MUSIC_DISC_CAT));
+            jukebox = (Jukebox) world().getBlockAt(60, -60, 8).getState(false);
+            check(jukebox.startPlaying() && ((Jukebox) world().getBlockAt(60, -60, 8).getState(false)).isPlaying(), "the jukebox is silent");
+            jukebox.stopPlaying();
+            check(!((Jukebox) world().getBlockAt(60, -60, 8).getState(false)).isPlaying(), "the jukebox plays on");
+            check(((Jukebox) world().getBlockAt(60, -60, 8).getState(false)).eject(), "the disc does not come out");
+            check(((Jukebox) world().getBlockAt(60, -60, 8).getState(false)).getInventory().isEmpty(), "the disc is still there");
+            Beehive hive = place(Material.BEEHIVE, Beehive.class);
+            hive.setMaxEntities(5);
+            hive.addEntity(world().spawn(field(60.5), Bee.class));
+            hive = (Beehive) world().getBlockAt(60, -60, 8).getState(false);
+            same(List.of(1, 5), List.of(hive.getEntityCount(), hive.getMaxEntities()), "bees in the hive");
+            List<Bee> bees = hive.releaseEntities();
+            check(bees.size() == 1 && bees.getFirst().isValid() && ((Beehive) world().getBlockAt(60, -60, 8).getState(false)).getEntityCount() == 0, "the bees stay");
+            bees.forEach(Entity::remove);
+            Campfire fire = place(Material.CAMPFIRE, Campfire.class);
+            fire.stopCooking(2);
+            fire = (Campfire) world().getBlockAt(60, -60, 8).getState(false);
+            check(fire.isCookingDisabled(2) && !fire.isCookingDisabled(1) && fire.startCooking(2), "the campfire goes on");
+            Beacon beacon = place(Material.BEACON, Beacon.class);
+            beacon.setEffectRange(77);
+            same(77.0, ((Beacon) world().getBlockAt(60, -60, 8).getState(false)).getEffectRange(), "how far a beacon shines");
+            TrialSpawner trial = place(Material.TRIAL_SPAWNER, TrialSpawner.class);
+            trial.getNormalConfiguration().setSpawnedType(EntityType.HUSK);
+            trial.getNormalConfiguration().setBaseSpawnsBeforeCooldown(9);
+            var rules = ((TrialSpawner) world().getBlockAt(60, -60, 8).getState(false)).getNormalConfiguration();
+            same(List.of(EntityType.HUSK, 9f, 4), List.of(rules.getSpawnedType(), rules.getBaseSpawnsBeforeCooldown(), rules.getSpawnRange()), "a trial");
+            Vault vault = place(Material.VAULT, Vault.class);
+            vault.setKeyItem(new ItemStack(Material.STICK));
+            vault.addRewardedPlayer(new java.util.UUID(3, 4));
+            vault = (Vault) world().getBlockAt(60, -60, 8).getState(false);
+            check(vault.getKeyItem().getType() == Material.STICK && vault.hasRewardedPlayer(new java.util.UUID(3, 4)), "the vault opens with " + vault.getKeyItem());
+            world().getBlockAt(60, -60, 8).setType(Material.DIRT);
+            world().getBlockAt(60, -60, 8).randomTick();
+            world().getBlockAt(60, -60, 8).setType(Material.AIR);
+            tell("the blocks");
+        }, 60);
+    }
+
+    /** Looks for something in the land that the game makes. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private void land() throws ReflectiveOperationException {
+        World wild = new org.bukkit.WorldCreator("wild").seed(12345).createWorld();
+        Location from = new Location(wild, 0, 64, 0);
+        var village = wild.locateNearestStructure(from, StructureType.JIGSAW, 100, false);
+        check(village != null, "there is no village and no outpost");
+        if (village != null) {
+            Chunk chunk = village.getLocation().getChunk();
+            var here = chunk.getStructures();
+            check(here.stream().anyMatch(each -> each.getStructure() == village.getStructure()), "the chunk has only " + here);
+            for (var each : here) {
+                var piece = each.getPieces().iterator().next().getBoundingBox();
+                check(each.getBoundingBox().contains(piece) && wild.hasStructureAt(io.papermc.paper.math.Position.block(
+                        (int) piece.getMinX(), (int) piece.getMinY(), (int) piece.getMinZ()), each.getStructure()), "there is nothing of " + each.getStructure());
+            }
+        }
+        same(null, wild.locateNearestStructure(from, Structure.FORTRESS, 5, false), "a fortress in the overworld");
+        var forest = wild.locateNearestBiome(from, 2000, Biome.FOREST, Biome.PLAINS);
+        check(forest != null && Set.of(Biome.FOREST, Biome.PLAINS).contains(forest.getBiome()), "there is no forest and no field");
+        world().getBlockAt(3, -60, 3).setType(Material.COMPOSTER);
+        try {
+            Class<?> type = Class.forName("io.papermc.paper.entity.poi.PoiType");
+            Object farmer = getServer().getRegistry((Class) type).get(NamespacedKey.minecraft("farmer"));
+            same(new Location(world(), 3, -60, 3), World.class.getMethod("locateNearestPoi", Location.class, type, int.class)
+                    .invoke(world(), new Location(world(), 0, -60, 0), farmer, 20), "the composter");
+        } catch (ClassNotFoundException old) {
+            // The oldest version has no such type.
+        }
+        world().getBlockAt(3, -60, 3).setType(Material.AIR);
+    }
+
     private void tell(String done) {
         getLogger().info(done + (wrong.isEmpty() ? ": all is well" : ": " + String.join("; ", wrong)));
         wrong.clear();
@@ -321,7 +579,23 @@ public final class Herder extends JavaPlugin {
                 examine();
                 modifiers(false);
             }
+            case "worlds", "land" -> {
+                try {
+                    if (words[0].equals("land")) {
+                        land();
+                    } else {
+                        worlds();
+                    }
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
             case "variety" -> variety();
+            case "beings" -> beings();
+            case "blocks" -> {
+                blocks();
+                return true;
+            }
             case "bags" -> bags();
             case "items" -> {
                 items(getServer().getPlayer("Alice").getLocation());
