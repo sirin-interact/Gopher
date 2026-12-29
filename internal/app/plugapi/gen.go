@@ -11,16 +11,17 @@ import (
 )
 
 type (
-	Loc          = event.Loc
-	EntityInfo   = event.EntityInfo
-	PlayerInfo   = event.PlayerInfo
-	Profile      = event.Profile
-	Prop         = event.Prop
-	BlockSet     = event.BlockSet
-	MapInfo      = event.MapInfo
-	EffectState  = event.EffectState
-	EnchantOffer = event.EnchantOffer
-	MapLook      = event.MapLook
+	Loc            = event.Loc
+	EntityInfo     = event.EntityInfo
+	PlayerInfo     = event.PlayerInfo
+	Profile        = event.Profile
+	Prop           = event.Prop
+	BlockSet       = event.BlockSet
+	MapInfo        = event.MapInfo
+	EffectState    = event.EffectState
+	EnchantOffer   = event.EnchantOffer
+	MapLook        = event.MapLook
+	ClientSettings = event.ClientSettings
 )
 
 type WorldInfo struct {
@@ -1393,6 +1394,16 @@ type Core interface {
 	DataRenew(ticket int64) (Renewal, error)                                                                                    // op 703, sync
 	DataPacks(look bool) ([]PackInfo, error)                                                                                    // op 704, sync
 	DataEnable(name string, on bool) error                                                                                      // op 705, main
+	ViewMake(p int32, menu int32, at *Loc, trader int32) (int32, error)                                                         // op 830, main
+	ViewShow(p int32, top int32, title text.Text) (int32, error)                                                                // op 831, main
+	ViewNumbers(p int32, top int32) ([]int32, error)                                                                            // op 832, sync
+	ViewTune(p int32, top int32, what int32, v int32) error                                                                     // op 833, sync
+	ViewChoices(p int32, top int32) ([]string, error)                                                                           // op 834, sync
+	PlayerMine(p int32, pos geom.BlockPos) (bool, error)                                                                        // op 835, main, loads
+	PlayerHit(p int32, id int32) error                                                                                          // op 836, main
+	EntityHeal(id int32, amount float64, reason string) error                                                                   // op 837, main
+	EntityHurt(id int32, amount float64, type_ int32, by int32, direct int32, at *Loc) error                                    // op 838, main
+	BlockBreakWhole(w int32, p geom.BlockPos, tool item.Stack) (bool, error)                                                    // op 839, main, loads
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1772,3 +1783,19 @@ func (Unsupported) StructureRenew(int64, []byte) (ret Renewal, err error)   { re
 func (Unsupported) DataRenew(int64) (ret Renewal, err error)                { return ret, ErrUnsupported }
 func (Unsupported) DataPacks(bool) (ret []PackInfo, err error)              { return ret, ErrUnsupported }
 func (Unsupported) DataEnable(string, bool) error                           { return ErrUnsupported }
+func (Unsupported) ViewMake(int32, int32, *Loc, int32) (ret int32, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) ViewShow(int32, int32, text.Text) (ret int32, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) ViewNumbers(int32, int32) (ret []int32, err error)          { return ret, ErrUnsupported }
+func (Unsupported) ViewTune(int32, int32, int32, int32) error                  { return ErrUnsupported }
+func (Unsupported) ViewChoices(int32, int32) (ret []string, err error)         { return ret, ErrUnsupported }
+func (Unsupported) PlayerMine(int32, geom.BlockPos) (ret bool, err error)      { return ret, ErrUnsupported }
+func (Unsupported) PlayerHit(int32, int32) error                               { return ErrUnsupported }
+func (Unsupported) EntityHeal(int32, float64, string) error                    { return ErrUnsupported }
+func (Unsupported) EntityHurt(int32, float64, int32, int32, int32, *Loc) error { return ErrUnsupported }
+func (Unsupported) BlockBreakWhole(int32, geom.BlockPos, item.Stack) (ret bool, err error) {
+	return ret, ErrUnsupported
+}

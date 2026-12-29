@@ -454,6 +454,9 @@ func usePotWith(l *level, p pos, s state, c *Click) result {
 	case l.kind(s).into != block.Air:
 		return refused
 	}
+	if !l.b.env.Listener.Potting(c.By, l.place(p, s), c.Stack, true) || l.get(p) != s {
+		return refused
+	}
 	l.set(p, planted, notify)
 	l.spend(c)
 	return done
@@ -464,7 +467,11 @@ func usePot(l *level, p pos, s state, c *Click) result {
 	if plant == block.Air {
 		return passed
 	}
-	c.By.Give(one(l.b.data.Blocks[l.b.table.Block(plant)].Item))
+	flower := one(l.b.data.Blocks[l.b.table.Block(plant)].Item)
+	if !l.b.env.Listener.Potting(c.By, l.place(p, s), flower, false) || l.get(p) != s {
+		return refused
+	}
+	c.By.Give(flower)
 	l.set(p, l.b.emptyPot, notify)
 	return done
 }
@@ -473,13 +480,17 @@ func usePumpkinWith(l *level, p pos, s state, c *Click) result {
 	if c.Stack.Item != l.b.known.shears || l.b.known.carved == block.Air {
 		return passed
 	}
+	drops := l.rolled(p, "minecraft:carve/pumpkin", c.Stack, s)
+	if !l.b.env.Listener.Shearing(c.By, l.place(p, s), c.Stack, c.Off, &drops) || l.get(p) != s {
+		return refused
+	}
 	side := c.Side
 	if !block.Horizontal(side) {
 		side = block.Opposite(block.Looking(c.By.Body().Body.Rot.Yaw))
 	}
 	l.sound(p, l.b.sounds.PumpkinCarve, 1, 1, 0)
 	l.set(p, l.b.table.Turn(l.b.known.carved, side), notify)
-	l.spoilTable(p, "minecraft:carve/pumpkin", c.Stack, s)
+	l.scatter(p, drops)
 	l.wearOut(c, 1)
 	return done
 }
@@ -495,8 +506,12 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 	}
 	switch c.Stack.Item {
 	case k.shears:
+		drops := l.rolled(p, "minecraft:harvest/beehive", c.Stack, s)
+		if !l.b.env.Listener.Shearing(c.By, l.place(p, s), c.Stack, c.Off, &drops) || l.get(p) != s {
+			return refused
+		}
 		l.sound(p, l.b.sounds.HiveShear, 1, 1, 0)
-		l.spoilTable(p, "minecraft:harvest/beehive", c.Stack, s)
+		l.scatter(p, drops)
 		l.wearOut(c, 1)
 	case k.bottle:
 		l.sound(p, l.b.sounds.BottleFill, 1, 1, 0)
@@ -514,12 +529,12 @@ func feedRooted(l *level, p pos, _ state, by Player) bool {
 	return ok && l.air(down) && l.fertilized(p, l.get(p), by, Change{down, roots})
 }
 
-// spoilTable drops what a loot table gives without destroying the block.
-func (l *level) spoilTable(p pos, table key.Key, tool item.Stack, s state) {
+// rolled returns what a loot table gives for a block that stays.
+func (l *level) rolled(p pos, table key.Key, tool item.Stack, s state) []item.Stack {
 	if l.b.env.Spoils == nil {
-		return
+		return nil
 	}
-	l.scatter(p, l.b.env.Spoils.Roll(l.Level, l.b.takeDrops(), table, &Broken{Pos: p, State: s, Tool: tool}))
+	return l.b.env.Spoils.Roll(l.Level, l.b.takeDrops(), table, &Broken{Pos: p, State: s, Tool: tool})
 }
 
 func dugInfested(l *level, p pos, s state, broken *Broken, by Player) {

@@ -94,7 +94,7 @@ final class PlayerEvents {
             PlayerGameModeChangeEvent.Cause.class, ModeCause.values(), PlayerGameModeChangeEvent.Cause.UNKNOWN);
     private static final PlayerFishEvent.State[] FISHING =
             Enums.table(PlayerFishEvent.State.class, Fishing.values(), PlayerFishEvent.State.FISHING);
-    private static final PlayerBedEnterEvent.BedEnterResult[] BEDS = Enums.table(
+    static final PlayerBedEnterEvent.BedEnterResult[] BEDS = Enums.table(
             PlayerBedEnterEvent.BedEnterResult.class, BedResult.values(), PlayerBedEnterEvent.BedEnterResult.OTHER_PROBLEM);
 
     private PlayerEvents() {}

@@ -154,16 +154,24 @@ final class InventoryEvents {
 
     private static void repaired(Events.PrepareAnvil e) {
         HostView view = Wire.player(e.p()).view(e.view());
-        AnvilTraits.prepare(view, e.cost());
         PrepareAnvilEvent event = new PrepareAnvilEvent((AnvilView) view, Wire.itemOrNull(e.result()));
-        Bukkit.getPluginManager().callEvent(event);
+        int[] now = AnvilTraits.ask(view, new int[] {e.cost(), e.materials(), e.most(), e.beyond() ? 1 : 0},
+                () -> Bukkit.getPluginManager().callEvent(event));
         Item result = Stacks.toWire(event.getResult());
         if (!Wire.same(result, e.result())) {
             e.result(result);
         }
-        int cost = ((AnvilView) view).getRepairCost();
-        if (cost != e.cost()) {
-            e.cost(cost);
+        if (now[0] != e.cost()) {
+            e.cost(now[0]);
+        }
+        if (now[1] != e.materials()) {
+            e.materials(now[1]);
+        }
+        if (now[2] != e.most()) {
+            e.most(now[2]);
+        }
+        if (now[3] != 0 != e.beyond()) {
+            e.beyond(now[3] != 0);
         }
     }
 }

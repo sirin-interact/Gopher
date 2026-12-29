@@ -198,6 +198,13 @@ func (s *Screen) Stonecutter(st Station) *Window {
 		}
 	}
 	w.props = func(p *properties) { p.add(int16(picked)) }
+	w.choices = func() (list []key.Key) {
+		made.Offer()
+		for _, c := range choices {
+			list = append(list, c.Name)
+		}
+		return list
+	}
 	return w
 }
 
@@ -262,6 +269,13 @@ func (s *Screen) Loom(st Station) *Window {
 		}
 	}
 	w.props = func(p *properties) { p.add(int16(l.picked)) }
+	w.choices = func() (list []key.Key) {
+		made.Offer()
+		for _, id := range l.patterns {
+			list = append(list, c.Name(patternRegistry, id))
+		}
+		return list
+	}
 	return w
 }
 
@@ -381,5 +395,18 @@ func (s *Screen) Beacon(st Station, b *Beacon) *Window {
 		w.used()
 	}
 	w.props = func(p *properties) { p.add(int16(b.Levels), int16(b.Primary+1), int16(b.Secondary+1)) }
+	w.numbers = func() []int32 { return []int32{b.Levels, int32(b.Primary), int32(b.Secondary)} }
+	w.tune = func(what int, v int32) bool {
+		switch what {
+		case 1:
+			b.Primary = registry.ID(max(v, -1))
+		case 2:
+			b.Secondary = registry.ID(max(v, -1))
+		default:
+			return false
+		}
+		w.used()
+		return true
+	}
 	return w
 }

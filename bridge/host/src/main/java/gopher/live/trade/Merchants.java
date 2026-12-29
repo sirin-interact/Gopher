@@ -94,7 +94,7 @@ public final class Merchants {
         return view == REFUSED ? null : player.getOpenInventory();
     }
 
-    private static int idOf(Merchant merchant) {
+    public static int idOf(Merchant merchant) {
         return merchant instanceof Entity trader ? trader.getEntityId() : HostObject.<Shop>stateOf(merchant).id();
     }
 

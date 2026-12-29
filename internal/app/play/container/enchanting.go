@@ -130,6 +130,30 @@ func (s *Screen) EnchantingTable(st Station, shelves func() int32) *Window {
 		return nil
 	}
 	w.refresh, w.button = e.refresh, e.take
+	w.numbers = func() []int32 {
+		e.refresh()
+		return []int32{
+			e.costs[0], e.costs[1], e.costs[2], s.player.EnchantSeed(), int32(e.clues[0].ID), int32(e.clues[1].ID), int32(e.clues[2].ID),
+			e.clues[0].Level, e.clues[1].Level, e.clues[2].Level,
+		}
+	}
+	w.tune = func(what int, v int32) bool {
+		e.refresh()
+		switch {
+		case what < enchantOffers:
+			e.costs[what] = v
+		case what == enchantOffers:
+			s.player.SetEnchantSeed(v)
+			e.ready = false
+		case what < 1+2*enchantOffers:
+			e.clues[what-1-enchantOffers].ID = registry.ID(v)
+		case what < 1+3*enchantOffers:
+			e.clues[what-1-2*enchantOffers].Level = v
+		default:
+			return false
+		}
+		return true
+	}
 	w.props = func(p *properties) {
 		for _, cost := range e.costs {
 			p.add(int16(cost))

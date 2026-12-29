@@ -323,6 +323,8 @@ func (s *Screen) Furnace(st Station, f *Furnace) *Window {
 		return w.to(w.otherRow(at))
 	}
 	w.props = func(p *properties) { p.add(int16(f.lit), int16(f.burn), int16(f.done), int16(f.needed)) }
+	w.numbers = func() []int32 { return []int32{f.lit, f.burn, f.done, f.needed} }
+	w.tune = func(what int, v int32) bool { return tuned(what, v, &f.lit, &f.burn, &f.done, &f.needed) }
 	return w
 }
 

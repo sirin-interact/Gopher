@@ -85,6 +85,12 @@ type Listener interface {
 	Opening(l *tick.Level, by *entity.Entity, paired bool, changes *[]Change) bool
 	// Storing is asked before a player puts a book on a lectern.
 	Storing(p Player, at Place, book *item.Stack) bool
+	// Harvesting is asked before a player takes something out of a block that stays, and Shearing before it does so with shears. Both may
+	// change what it gets.
+	Harvesting(p Player, at Place, off bool, drops *[]item.Stack) bool
+	Shearing(p Player, at Place, tool item.Stack, off bool, drops *[]item.Stack) bool
+	// Potting is asked before a player puts a plant into a flower pot or takes it out.
+	Potting(p Player, at Place, plant item.Stack, in bool) bool
 	// Crafting is asked before a crafter uses up its ingredients.
 	Crafting(at Place, recipe key.Key, made *item.Stack) bool
 	// Working returns who is asked about the furnace or brewing stand at a place, when Wants has Works.
@@ -217,5 +223,8 @@ func (Quiet) Ringing(Place, geom.Face, *entity.Entity) bool                     
 func (Quiet) Blessing(Place, *entity.Entity, *Blessing) bool                           { return true }
 func (Quiet) Opening(*tick.Level, *entity.Entity, bool, *[]Change) bool                { return true }
 func (Quiet) Storing(Player, Place, *item.Stack) bool                                  { return true }
+func (Quiet) Harvesting(Player, Place, bool, *[]item.Stack) bool                       { return true }
+func (Quiet) Shearing(Player, Place, item.Stack, bool, *[]item.Stack) bool             { return true }
+func (Quiet) Potting(Player, Place, item.Stack, bool) bool                             { return true }
 func (Quiet) Crafting(Place, key.Key, *item.Stack) bool                                { return true }
 func (Quiet) Working(Place) Worker                                                     { return nil }

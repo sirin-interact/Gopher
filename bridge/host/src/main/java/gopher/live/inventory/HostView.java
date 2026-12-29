@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.kyori.adventure.text.Component;
 import org.bukkit.GameMode;
 import org.bukkit.entity.HumanEntity;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.inventory.InventoryType.SlotType;
 import org.bukkit.inventory.Inventory;
@@ -26,6 +27,8 @@ public abstract class HostView implements InventoryView {
     public static final int CURRENT = -1;
     /** The window that is always there. */
     private static final int OWN = 0;
+    private static final int PLANNED = -2;
+    private static final int REFUSED = -1;
     private static final String PREFIX = "org.bukkit.craftbukkit.inventory.Craft";
     private static final int HOTBAR = 9;
     private static final int UPPER_ROWS = 27;
@@ -38,6 +41,9 @@ public abstract class HostView implements InventoryView {
     private ViewInfo info;
     private Inventory top;
     private Component title;
+    /** How a plugin has made it. */
+    private MenuBuilder<?> plan;
+    private boolean shown;
 
     static void install(Synthesizer synthesizer) {
         synthesizer.register(ClassSpec.named(PREFIX + "InventoryView").extending(HostView.class.getName()));
@@ -80,6 +86,61 @@ public abstract class HostView implements InventoryView {
         return create(player, new ViewInfo(number, CURRENT, Registries.MENUS.of(menu), Texts.toBytes(title)), top, menu);
     }
 
+    /** A window that the player does not see yet. */
+    static HostView planned(HumanEntity player, Inventory top, MenuType menu, Component title, MenuBuilder<?> plan) {
+        HostView view = around(player, PLANNED, top, menu, title);
+        view.plan = plan;
+        return view;
+    }
+
+    public boolean isPlanned() {
+        return plan != null && !shown;
+    }
+
+    /** Whether it is this one that has been opened. Then it has the number of that window from now on. */
+    public boolean becomes(HostView open) {
+        if (open.top != top) {
+            return false;
+        }
+        info = open.info;
+        title = open.title;
+        shown = true;
+        return true;
+    }
+
+    /** Opens a window of a plugin. Answers whether nobody refused. */
+    public boolean show() {
+        byte[] text = Texts.toBytes(title);
+        int number = plan.isTable() ? Live.core().viewShow(player.getEntityId(), ((HostInventory) top).id(), text)
+                : Live.core().viewOpen(player.getEntityId(), ((HostInventory) top).id(), text);
+        if (number != REFUSED && plan.hasConditions()) {
+            Live.nextTick(this::check);
+        }
+        return number != REFUSED;
+    }
+
+    private void check() {
+        if (!shown || !player.isValid() || player.getOpenInventory() != this) {
+            return;
+        }
+        if (plan.allows(player)) {
+            Live.nextTick(this::check);
+        } else {
+            player.closeInventory(InventoryCloseEvent.Reason.CANT_USE);
+        }
+    }
+
+    /** A plugin can open it again. A table begins empty then. */
+    public void over() {
+        if (plan != null) {
+            shown = false;
+            info = new ViewInfo(PLANNED, CURRENT, info.menu(), info.title());
+            if (plan.isTable()) {
+                top = null;
+            }
+        }
+    }
+
     /** For a player who has left. */
     public static HostView closed(HumanEntity player) {
         ViewInfo nothing = new ViewInfo(0, CURRENT, CURRENT, Texts.toBytes(Component.empty()));
@@ -93,6 +154,9 @@ public abstract class HostView implements InventoryView {
 
     @Override
     public Inventory getTopInventory() {
+        if (top == null) {
+            top = plan.top(player);
+        }
         return top;
     }
 
@@ -107,12 +171,12 @@ public abstract class HostView implements InventoryView {
     }
 
     private boolean isOwn() {
-        return top.getType() == InventoryType.CRAFTING;
+        return getTopInventory().getType() == InventoryType.CRAFTING;
     }
 
     @Override
     public InventoryType getType() {
-        return isOwn() && player.getGameMode() == GameMode.CREATIVE ? InventoryType.CREATIVE : top.getType();
+        return isOwn() && player.getGameMode() == GameMode.CREATIVE ? InventoryType.CREATIVE : getTopInventory().getType();
     }
 
     @Override
@@ -161,7 +225,7 @@ public abstract class HostView implements InventoryView {
 
     @Override
     public int countSlots() {
-        return top.getSize() + getBottomInventory().getSize();
+        return getTopInventory().getSize() + getBottomInventory().getSize();
     }
 
     @Override
@@ -175,12 +239,12 @@ public abstract class HostView implements InventoryView {
         if (raw >= countSlots()) {
             throw new IllegalArgumentException("the window has only " + countSlots() + " slots, not " + raw);
         }
-        return raw < top.getSize() ? top : getBottomInventory();
+        return raw < getTopInventory().getSize() ? getTopInventory() : getBottomInventory();
     }
 
     @Override
     public int convertSlot(int raw) {
-        int slots = top.getSize();
+        int slots = getTopInventory().getSize();
         if (raw < slots) {
             return raw;
         }
@@ -215,18 +279,18 @@ public abstract class HostView implements InventoryView {
         if (raw < 0) {
             return SlotType.OUTSIDE;
         }
-        if (raw >= top.getSize()) {
+        if (raw >= getTopInventory().getSize()) {
             int slot = convertSlot(raw);
             return slot < HOTBAR || slot == HostPlayerInventory.SIZE - 1 ? SlotType.QUICKBAR
                     : slot >= HostPlayerInventory.STORAGE ? SlotType.ARMOR : SlotType.CONTAINER;
         }
-        return switch (top.getType()) {
+        return switch (getTopInventory().getType()) {
             case FURNACE, BLAST_FURNACE, SMOKER ->
                     raw == 2 ? SlotType.RESULT : raw == 1 ? SlotType.FUEL : SlotType.CRAFTING;
             case BREWING -> raw == 3 ? SlotType.FUEL : SlotType.CRAFTING;
             case WORKBENCH, CRAFTING -> raw == 0 ? SlotType.RESULT : SlotType.CRAFTING;
             case ANVIL, SMITHING, GRINDSTONE, CARTOGRAPHY, STONECUTTER, MERCHANT, LOOM ->
-                    raw == top.getSize() - 1 ? SlotType.RESULT : SlotType.CRAFTING;
+                    raw == getTopInventory().getSize() - 1 ? SlotType.RESULT : SlotType.CRAFTING;
             case ENCHANTING, BEACON -> SlotType.CRAFTING;
             default -> SlotType.CONTAINER;
         };
@@ -254,7 +318,7 @@ public abstract class HostView implements InventoryView {
 
     @Override
     public boolean equals(Object other) {
-        return other instanceof HostView view && view.id() == id() && view.player.equals(player);
+        return this == other || id() != PLANNED && other instanceof HostView view && view.id() == id() && view.player.equals(player);
     }
 
     @Override

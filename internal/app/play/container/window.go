@@ -51,8 +51,8 @@ type Listener interface {
 	Clicking(w *Window, c inventory.Click, a inventory.Action) bool
 	// Dragging may replace what stays on the cursor.
 	Dragging(w *Window, d *inventory.Spread) bool
-	// Preparing may replace what an anvil offers, and its price.
-	Preparing(w *Window, result *item.Stack, cost *int32)
+	// Preparing may change what an anvil offers, its price, and what counts for the next offers.
+	Preparing(w *Window, x *Repair)
 	// Making may replace what a grid, a grindstone or a smithing table offers. repairs tells whether it is one item out of two.
 	Making(w *Window, result *item.Stack, repairs bool)
 	// Offering may change what an enchanting table offers, or forbid it. Enchanting is asked before it does that, and may change
@@ -77,6 +77,20 @@ type Listener interface {
 	Emptying(w *Window, x item.Stack, points *int32)
 	// Scrolled is told that a player has chosen an item in a bundle, or -1 for none.
 	Scrolled(w *Window, slot, was, now int)
+}
+
+// Repair is what an anvil offers.
+type Repair struct {
+	Made      item.Stack
+	Cost      int32 // levels
+	Materials int32 // taken from the second slot
+	Limits
+}
+
+// Limits are the rules of one anvil.
+type Limits struct {
+	Most   int32 // levels from which on it refuses to work
+	Beyond bool  // enchantments may get levels that they do not have
 }
 
 // Deal is a trade that is about to happen.
@@ -116,6 +130,9 @@ type Window struct {
 	trade   func(int32)
 	effects func(primary, secondary registry.ID)
 	toggle  func(slot int, on bool) // of a slot whose state is the property of the same number
+	numbers func() []int32          // instead of props for plugins
+	tune    func(what int, v int32) bool
+	choices func() []key.Key
 	opened  func()
 	crafts  *crafting
 	trading *trading

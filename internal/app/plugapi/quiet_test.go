@@ -82,6 +82,11 @@ func TestNothingWithoutListeners(t *testing.T) {
 			flag    bool
 			deal    container.Deal
 			feats   = r.api.Feats()
+			thrown  entities.Throw
+			home    entities.Homing
+			repair  container.Repair
+			note    *text.Text
+			mistake session.Mistake
 			at      = &container.Window{Station: container.Station{At: &geom.BlockPos{}}}
 		)
 		for name, report := range map[string]func(){
@@ -121,7 +126,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"open":       func() { windows.Opening(w, &message) },
 			"click":      func() { windows.Clicking(w, inventory.Click{}, 0) },
 			"drag":       func() { windows.Dragging(w, &spread) },
-			"anvil":      func() { windows.Preparing(w, &stack, &number) },
+			"anvil":      func() { windows.Preparing(w, &repair) },
 			"close":      func() { windows.Closed(w, "") },
 			"world load": func() { lands.WorldLoaded(r.levels[0]) },
 			"chunk load": func() { lands.ChunkLoaded(r.levels[0], geom.ChunkPos{}, true) },
@@ -165,6 +170,24 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"speed":       func() { beings.Hurling(p, geom.Vec3{}) },
 			"clothes":     func() { beings.Dresses() },
 			"grid":        func() { windows.Making(w, &stack, false) },
+			"attack":      func() { beings.Attacking(p, it, true) },
+			"reset":       func() { beings.Resetting(p, it, 1) },
+			"throw":       func() { beings.Throwing(p, it, &thrown) },
+			"ready arrow": func() { beings.Readying(p, stack, stack) },
+			"crossbow":    func() { beings.Loading(it, stack, false, &flag) },
+			"let go":      func() { beings.Letting(p, stack, 1) },
+			"cooldown":    func() { beings.Cooling(p, stack, name, &number) },
+			"shield":      func() { beings.Disabling(p, it, &number) },
+			"gear":        func() { beings.Exchanging(p, stack, 0, stack) },
+			"home":        func() { beings.Homing(p, &home) },
+			"dream":       func() { beings.Dreaming(p) },
+			"sated":       func() { beings.Sated(p, 1) },
+			"effort":      func() { beings.Tiring(p, entities.Sprinting, 1) },
+			"restless":    func() { r.api.Restless(p, geom.BlockPos{}, entities.NotNow, &note) },
+			"keys":        func() { r.api.Pressing(p) },
+			"statistic":   func() { r.api.Counting(p, name, name, 0, 1) },
+			"mistake":     func() { crowd.Failing(s, geom.Vec3{}, &mistake) },
+			"options":     func() { crowd.Adjusting(s, in.Settings{}) },
 			"crafted":     func() { windows.Crafted(w, stack) },
 			"choice":      func() { windows.Choosing(w, &name) },
 			"beacon":      func() { windows.Tuning(at, &effect, &effect, &flag) },

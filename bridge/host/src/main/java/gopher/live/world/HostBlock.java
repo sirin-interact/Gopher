@@ -326,11 +326,10 @@ public abstract class HostBlock implements Block {
         return breakNaturally(tool, effect, experience, false);
     }
 
-    /** Blocks give no experience this way yet. */
     @Override
     public boolean breakNaturally(ItemStack tool, boolean effect, boolean experience, boolean forceEffect) {
         int state = state();
-        boolean broken = breakNaturally(tool);
+        boolean broken = experience ? Live.core().blockBreakWhole(world.id(), x, y, z, Stacks.toWire(tool)) : breakNaturally(tool);
         if (broken && effect || forceEffect) {
             Live.core().worldEffect(world.id(), x, y, z, BREAKS, state, new int[0]);
         }

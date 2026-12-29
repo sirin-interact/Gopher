@@ -262,6 +262,7 @@ type judge struct {
 	clicking func(*Window, inventory.Click, inventory.Action) bool
 	dragging func(*Window, *inventory.Spread) bool
 	prepare  func(*Window, *item.Stack, *int32)
+	limits   func(*Repair)
 	closed   func(*Window, Reason)
 	turning  func(old int32, page *int32) bool
 	removing func() bool
@@ -280,9 +281,12 @@ func (j *judge) Dragging(w *Window, d *inventory.Spread) bool {
 	return j.dragging == nil || j.dragging(w, d)
 }
 
-func (j *judge) Preparing(w *Window, result *item.Stack, cost *int32) {
+func (j *judge) Preparing(w *Window, x *Repair) {
 	if j.prepare != nil {
-		j.prepare(w, result, cost)
+		j.prepare(w, &x.Made, &x.Cost)
+	}
+	if j.limits != nil {
+		j.limits(x)
 	}
 }
 

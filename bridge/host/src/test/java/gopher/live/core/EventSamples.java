@@ -56,7 +56,7 @@ public final class EventSamples {
             Map.entry("LightningStrike.id", "lightning_bolt"), Map.entry("EntityZap.bolt", "lightning_bolt"),
             Map.entry("PlayerExperience.orb", "experience_orb"), Map.entry("Cloud.id", "area_effect_cloud"),
             Map.entry("Cloud.potion", "lingering_potion"), Map.entry("ItemFate.id", "item"), Map.entry("ItemFate.into", "item"),
-            Map.entry("TradeDone.id", "villager"));
+            Map.entry("TradeDone.id", "villager"), Map.entry("PlayerThrow.id", "snowball"));
     /** Entities that change what an event is about, and are missing here. */
     private static final Set<String> NOBODY = Set.of("EntityPickupItem.arrow", "ItemWear.orb");
     /** Events of several kinds are tried once for each that can be forbidden. */
@@ -253,6 +253,9 @@ public final class EventSamples {
             case "advancement" -> "gopher:first";
             case "line" -> "/help";
             case "choice" -> "minecraft:creeper";
+            case "group" -> "gopher:test";
+            case "kind" -> "minecraft:mined";
+            case "name" -> "minecraft:stone";
             case "id" -> "gopher:test";
             default -> name;
         };

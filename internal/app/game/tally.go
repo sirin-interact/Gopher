@@ -54,7 +54,11 @@ func loadTally(saved *nbt.Compound, now uint64) *tally {
 
 func (t *tally) add(kind, name key.Key, n uint64) {
 	s := statistic{kind, name}
-	t.counts[s] = int32(min(max(int64(t.counts[s]), 0)+int64(min(n, math.MaxInt32)), math.MaxInt32))
+	t.counts[s] = grown(t.counts[s], n)
+}
+
+func grown(was int32, n uint64) int32 {
+	return int32(min(max(int64(was), 0)+int64(min(n, math.MaxInt32)), math.MaxInt32))
 }
 
 // settle brings the durations up to date.

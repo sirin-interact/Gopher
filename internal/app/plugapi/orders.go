@@ -52,6 +52,17 @@ var told = map[string]func(p *entities.Player, s *session.Player, a *API) any{
 	"locale":             func(_ *entities.Player, s *session.Player, _ *API) any { return s.Settings().Locale },
 	"brand":              func(_ *entities.Player, s *session.Player, _ *API) any { return s.Brand() },
 	"clientViewDistance": func(_ *entities.Player, s *session.Player, _ *API) any { return int32(s.Settings().ViewDistance) },
+	"keys":               func(p *entities.Player, _ *session.Player, _ *API) any { return int32(p.Keys) },
+	"clientOptions": func(_ *entities.Player, s *session.Player, _ *API) any {
+		x := s.Settings()
+		flag := func(on bool) int32 {
+			if on {
+				return 1
+			}
+			return 0
+		}
+		return []int32{int32(x.ViewDistance), int32(x.ChatMode), flag(x.ChatColors), int32(x.SkinParts), flag(x.LeftHanded), flag(x.Filter), flag(x.Listed), int32(x.Particles)}
+	},
 	"anvilText": func(p *entities.Player, _ *session.Player, a *API) any {
 		return a.game.Screen(p).Window().Name()
 	},
@@ -154,7 +165,7 @@ func (a *API) setHome(e *entity.Entity, v any) (bool, error) {
 		return false, nil
 	}
 	if c.Len() == 0 {
-		p.Home = nil
+		a.game.Entities.SetHome(p, nil, entities.HomeByPlugin)
 		return true, nil
 	}
 	dimension, _ := c.String("dimension")
@@ -166,8 +177,8 @@ func (a *API) setHome(e *entity.Entity, v any) (bool, error) {
 	if len(pos) != 3 || !finite(yaw, pitch) || !a.hasWorld(key.Key(dimension)) {
 		return false, nil
 	}
-	p.Home = &entities.Home{Spot: entities.Spot{Dim: key.Key(dimension), Pos: geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}},
-		Rot: geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}, Forced: forced}
+	a.game.Entities.SetHome(p, &entities.Home{Spot: entities.Spot{Dim: key.Key(dimension), Pos: geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}},
+		Rot: geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}, Forced: forced}, entities.HomeByPlugin)
 	return true, nil
 }
 

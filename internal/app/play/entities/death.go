@@ -115,12 +115,17 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 	return to, true
 }
 
-// SetHome lets a player come back at a bed or respawn anchor after its death.
-func (s *Entities) SetHome(p *Player, h Home) {
-	if p.Home == nil || p.Home.Spot != h.Spot {
-		p.Tell(translate("block.minecraft.set_spawn"), false)
+// SetHome lets a player come back somewhere else after its death, or at the spawn of the world without a place. It returns false when a listener objects.
+func (s *Entities) SetHome(p *Player, h *Home, why Homecoming) bool {
+	note := translate("block.minecraft.set_spawn")
+	x := Homing{To: h, Why: why, Tells: h != nil && (why == HomeByBed || why == HomeByAnchor) && (p.Home == nil || p.Home.Spot != h.Spot), Note: &note}
+	if (h != nil || p.Home != nil) && (h == nil || p.Home == nil || *h != *p.Home) && !s.env.Listener.Homing(p, &x) {
+		return false
 	}
-	p.Home = &h
+	if p.Home = x.To; x.Tells && x.Note != nil {
+		p.Tell(*x.Note, false)
+	}
+	return true
 }
 
 // Tell shows a message to a player, above its hotbar or in the chat.

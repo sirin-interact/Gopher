@@ -10,6 +10,7 @@ import gopher.gen.Num;
 import gopher.live.FieldTable;
 import gopher.live.Live;
 import gopher.live.Registries;
+import gopher.live.world.Places;
 import gopher.live.world.Rays;
 import gopher.value.attribute.AttributeValues;
 import gopher.value.attribute.HostAttribute;
@@ -118,8 +119,8 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public void heal(double amount, RegainReason reason) {
-        if (!isDead()) {
-            setHealth(Math.min(getMaxHealth(), getHealth() + amount));
+        if (amount > 0) {
+            change(core -> core.entityHeal(getEntityId(), amount, reason.name()));
         }
     }
 
@@ -230,7 +231,10 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public void damage(double amount, DamageSource source) {
-        damage(amount, source.getDamageType(), Entities.idOf(source.getDirectEntity()));
+        Location from = source.getDamageLocation();
+        change(core -> core.entityHurt(getEntityId(), amount, Registries.DAMAGE.of(source.getDamageType()),
+                Entities.idOf(source.getCausingEntity()), Entities.idOf(source.getDirectEntity()),
+                from == null || from.getWorld() == null ? null : Places.toWire(from)));
     }
 
     private void damage(double amount, DamageType type, int source) {

@@ -2,6 +2,7 @@ package game
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -661,5 +662,45 @@ func TestPluginCommandsBehindOthers(t *testing.T) {
 	})
 	if answer := r.run("execute as @a run nonsense 1 2"); strings.Count(answer, "command.unknown.command") != 1 || !strings.Contains(answer, "nonsense 1 2") {
 		t.Errorf("a command of nobody: %q", answer)
+	}
+}
+
+// TestPluginsHearOfKeysAndCounts follows the keys, the statistics and the hands of a player.
+func TestPluginsHearOfKeysAndCounts(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	a := r.join("Alice")
+	a.settle()
+	who := a.person()
+	keys := hear[event.PlayerInput](h, nil)
+	counts := hear(h, func(e *event.StatisticGrow) { e.Cancelled = e.Name == "minecraft:drop" })
+	slots := hear[event.SlotChange](h, nil)
+	a.push(in.Input{Flags: 5}, in.Input{Flags: 5}, in.Input{Flags: 0})
+	a.settle()
+	if len(*keys) != 2 || (*keys)[0].Keys != 5 || (*keys)[1].Keys != 0 {
+		t.Errorf("the plugins heard of the keys %+v", *keys)
+	}
+	r.hold(who, 0, "minecraft:stone", 3)
+	a.settle()
+	if s := *slots; len(s) != 1 || s[0].Raw != 36 || s[0].Was.Count != 0 || s[0].Now.Count != 3 {
+		t.Errorf("the plugins heard of the slots %+v", s)
+	}
+	a.push(in.Dig{Action: in.DropOne})
+	a.settle()
+	r.do(func() {
+		if got := r.statistic(who.body, custom, "minecraft:drop"); got != 0 {
+			t.Errorf("a statistic that a plugin forbids is %d", got)
+		}
+	})
+	var named []string
+	for _, c := range *counts {
+		named = append(named, fmt.Sprintf("%s %s %d", c.Kind_, c.Name, c.Now-c.Was))
+	}
+	if want := []string{"minecraft:custom minecraft:drop 1", "minecraft:dropped minecraft:stone 1"}; !slices.Equal(named, want) {
+		t.Errorf("counted %q, want %q", named, want)
+	}
+	a.walk(0.1, 0, 0)
+	a.settle()
+	for _, c := range (*counts)[2:] {
+		t.Errorf("a step counts as %s", c.Name)
 	}
 }

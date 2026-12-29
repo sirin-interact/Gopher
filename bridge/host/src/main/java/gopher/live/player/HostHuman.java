@@ -52,6 +52,8 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     /** The ticks in which items may be used again, by their group. */
     private HostPlayerInventory inventory;
     private HostView view;
+    /** A window of a plugin that is being opened. */
+    private HostView planned;
     /** What a plugin shows instead of a window of the core, or null. */
     private volatile PluginWindow window;
 
@@ -107,6 +109,9 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
         HostView known = view;
         if (known == null || id == HostView.CURRENT || known.id() != id) {
             HostView fresh = HostView.current(this);
+            if (planned != null && planned.becomes(fresh)) {
+                fresh = planned;
+            }
             if (known != null && known.id() == fresh.id()) {
                 return known;
             }
@@ -119,6 +124,7 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     public void closed(int id) {
         HostView known = view;
         if (known != null && known.id() == id) {
+            known.over();
             view = null;
         }
     }
@@ -136,7 +142,28 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
 
     @Override
     public void openInventory(InventoryView view) {
-        openInventory(view.getTopInventory());
+        if (!(view instanceof HostView made) || !made.isPlanned()) {
+            openInventory(view.getTopInventory());
+            return;
+        }
+        if (made.getPlayer() != this) {
+            throw new IllegalArgumentException("the window belongs to " + made.getPlayer().getName());
+        }
+        replaceWindow();
+        HostView before = planned;
+        planned = made;
+        try {
+            made.getTopInventory();
+            if (!isGone() && made.show()) {
+                view(HostView.CURRENT);
+            }
+        } catch (OpException e) {
+            if (e.code != Err.STATE) {
+                Live.requireRefusal(e);
+            }
+        } finally {
+            planned = before;
+        }
     }
 
     @Override
@@ -260,6 +287,12 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     @SuppressWarnings("deprecation")
     public void setItemInHand(ItemStack item) {
         getInventory().setItemInMainHand(item);
+    }
+
+    /** With what the player holds, as if he had hit the entity himself. */
+    @Override
+    public void attack(Entity target) {
+        change(core -> core.playerHit(getEntityId(), Entities.idOf(target)));
     }
 
     @Override

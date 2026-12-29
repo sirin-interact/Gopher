@@ -173,6 +173,11 @@ func (p *Player) SetView(chunks int32) {
 }
 
 func (p *Player) configure(m in.Settings) {
+	if m != p.settings {
+		if p.s.events.Adjusting(p, m); p.gone {
+			return
+		}
+	}
 	p.settings = m
 	p.unlisted.Store(!m.Listed)
 	p.viewer.SetView(p.View())
