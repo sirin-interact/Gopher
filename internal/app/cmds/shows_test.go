@@ -38,6 +38,8 @@ func (s screen) Show(p Player, m out.Message) {
 		said = fmt.Sprintf("silence %d %s", m.Source, m.Name)
 	case *out.Particles:
 		said = fmt.Sprintf("particles %d x%d at %v spread %v speed %v force %v", m.Type, m.Count, m.At, m.Spread, m.Speed, m.Force)
+	case *out.Transfer:
+		said = fmt.Sprintf("to %s:%d", m.Host, m.Port)
 	case *out.BossBar:
 		said = fmt.Sprintf("boss %d %s %v %d %d", m.Op, lang.Plain(m.Title), m.Value, m.Color, m.Style)
 	}

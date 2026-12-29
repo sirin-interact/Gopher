@@ -207,7 +207,11 @@ func waypoint(e *Encoder, m *out.Waypoint) {
 	e.VarInt(int32(m.Op))
 	e.Bool(true) // an id, not a name
 	e.UUID(m.ID)
-	e.String("minecraft:default")
+	if m.Style == "" {
+		e.String("minecraft:default")
+	} else {
+		e.Key(m.Style)
+	}
 	if e.Bool(m.Color >= 0); m.Color >= 0 {
 		e.U8(uint8(m.Color >> 16))
 		e.U8(uint8(m.Color >> 8))
@@ -276,6 +280,13 @@ func score(e *Encoder, m *out.Score) {
 	e.VarInt(m.Value)
 	e.OptComponent(m.Shown)
 	e.numberFormat(m.Format)
+}
+
+func postEffects(e *Encoder, m *out.PostEffects) {
+	e.VarInt(int32(len(m.List)))
+	for _, name := range m.List {
+		e.Key(name)
+	}
 }
 
 func dialog(e *Encoder, m *out.Dialog) {

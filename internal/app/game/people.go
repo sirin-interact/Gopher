@@ -289,6 +289,9 @@ func (g bodies) Own(e *entity.Entity, dst []out.Message) []out.Message {
 	p.screen.Resend()
 	g.atlas.Renew(p.body)
 	g.entities.Refresh(p.body)
+	if list := postEffectsOf(e); len(list) > 0 {
+		dst = append(dst, &out.PostEffects{List: list})
+	}
 	return g.entities.EffectMessages(p.body, append(dst, p.body.Abilities.Message(), &out.HeldSlot{Slot: int32(p.body.Held)}))
 }
 

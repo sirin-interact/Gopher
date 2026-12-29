@@ -147,6 +147,7 @@ func (g *Game) beginMap(p *person, off bool) bool {
 const (
 	takesMap    key.Key = "minecraft:ui.cartography_table.take_result"
 	soundReach          = 16
+	fromBeings          = 6
 	fromPlayers         = 7
 )
 

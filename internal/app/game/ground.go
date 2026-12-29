@@ -106,6 +106,24 @@ func (o others) Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) boo
 	return err == nil
 }
 
+func (o others) Revive(l *tick.Level, at geom.Vec3, yaw float32, name any) bool {
+	id := o.data.ID("minecraft:entity_type", "minecraft:copper_golem")
+	if id == registry.None {
+		return false
+	}
+	data := nbt.NewCompound()
+	if name != nil {
+		data.Put("CustomName", name)
+	}
+	e, err := spawner{o.Game}.bring(l, id, at, geom.Rot{Yaw: yaw}, data, "REANIMATE")
+	if err != nil {
+		return false
+	}
+	o.publisher.Nearby(l, e.Body.Pos, soundReach, 0, &out.Sound{ID: o.data.ID("minecraft:sound_event", "minecraft:entity.copper_golem.spawn"), At: at, Entity: -1,
+		Range: -1, Source: fromBeings, Volume: 1, Pitch: 1, Seed: o.rand.Int64()})
+	return true
+}
+
 func (o others) Release(at blocks.Place, b *blocks.Brood) blocks.Birth {
 	why := entities.FromCage
 	if b.Trial {

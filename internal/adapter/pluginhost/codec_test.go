@@ -47,7 +47,7 @@ var everyEvent = []event.Event{
 	&event.SpawnerSpawn{}, &event.BlockCook{}, &event.EntityZap{}, &event.GameNoise{}, &event.BlockHears{}, &event.SculkBloom{},
 	&event.PlayerPick{}, &event.BellRing{}, &event.BeaconEffect{}, &event.PlayerEditBook{}, &event.PlayerNameEntity{},
 	&event.DataRenewed{}, &event.PlayerSpectate{}, &event.GuestArrival{}, &event.GuestGone{}, &event.GuestClick{}, &event.GuestMessage{},
-	&event.GuestPack{}, &event.CookieAnswer{}, &event.GuestSettings{},
+	&event.GuestPack{}, &event.CookieAnswer{}, &event.GuestSettings{}, &event.LinksSend{},
 	&event.BucketEntity{}, &event.SmashAttack{}, &event.SpinAttack{}, &event.Riptide{},
 }
 

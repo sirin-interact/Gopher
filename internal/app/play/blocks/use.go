@@ -157,6 +157,11 @@ func (l *level) apply(at pos, c *Click) result {
 		if r := l.transform(at, c, tool); r != passed {
 			return r
 		}
+		if tool == "axe" {
+			if r := l.reviveStatue(at, c); r != passed {
+				return r
+			}
+		}
 		if tool == "shovel" {
 			if s := l.get(at); l.kind(s).is(campfire) && b.table.Is(s, block.Lit) {
 				return l.smother(at, s, c)

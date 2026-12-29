@@ -371,6 +371,11 @@ func (c *crowd) add(kind string, at geom.Vec3) *entity.Entity {
 	return c.Spawn(nil, c.scene.data.ID("minecraft:entity_type", key.MC(kind)), at, geom.Vec3{}, nil)
 }
 
+func (c *crowd) Revive(*tick.Level, geom.Vec3, float32, any) bool {
+	c.hatched = append(c.hatched, "minecraft:copper_golem")
+	return !c.refuses
+}
+
 func (c *crowd) Hatch(_ *tick.Level, kind key.Key, _ geom.Vec3, _ string) bool {
 	c.hatched = append(c.hatched, kind)
 	return !c.refuses

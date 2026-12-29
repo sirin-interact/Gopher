@@ -33,6 +33,7 @@ import gopher.value.nbt.NbtReader;
 import io.papermc.paper.block.bed.BedEnterAction;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
+import io.papermc.paper.event.player.PlayerSignCommandPreprocessEvent;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -111,7 +112,8 @@ final class PlayerEvents {
                 PlayerTeleportEndGatewayEvent.class);
         bridge.on(Events.PlayerChangedWorld.NUMBER, PlayerEvents::changedWorld, PlayerChangedWorldEvent.class);
         bridge.on(Events.PlayerDeath.NUMBER, PlayerEvents::death, PlayerDeathEvent.class);
-        bridge.on(Events.PlayerCommandPreprocess.NUMBER, PlayerEvents::command, PlayerCommandPreprocessEvent.class);
+        bridge.on(Events.PlayerCommandPreprocess.NUMBER, PlayerEvents::command, PlayerCommandPreprocessEvent.class,
+                PlayerSignCommandPreprocessEvent.class);
         bridge.on(Events.PlayerRespawn.NUMBER, PlayerEvents::respawn, PlayerRespawnEvent.class,
                 PlayerPostRespawnEvent.class);
         bridge.on(Events.PlayerDropItem.NUMBER, PlayerEvents::drop, PlayerDropItemEvent.class);

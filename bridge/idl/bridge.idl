@@ -82,7 +82,7 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // The generator of a new world is a type of world (normal, flat, void, large_biomes, amplified), then a semicolon and settings if there are any.
 // The type plugin makes chunks with ChunkGenerate. Its settings are such a generator for what is underneath, or nothing.
 // Some fields of entity.setMeta are orders: effect (the number of an entity event of the game), swing (a slot of equipment), explode, and respawn ({dimension,
-// pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, clientViewDistance and anvilText, and take healthScale
+// pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, transferred, clientViewDistance, idle (ticks) and anvilText, and take healthScale
 // (0 for none) and cooldown:GROUP (ticks). place ([x, y, z, yaw, pitch]) moves an entity that is no player without an event, and still (0 or 1) keeps its own
 // logic from doing anything. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
 // block state.
@@ -538,6 +538,16 @@ op 808 who.transfer(who i32, host str, port i32) free oneway T2;
 struct WebLink { kind u8; title opt<text>; url str; }
 op 809 who.links(who i32, links list<WebLink>) free oneway T2;
 op 810 who.details(who i32, titles list<str>, texts list<str>) free oneway T2;
+// What everybody gets who joins from now on, and what that is now.
+op 812 server.setLinks(links list<WebLink>) free oneway T2;
+op 813 server.links() -> list<WebLink> sync T2;
+// Whether a player sees others in the list of players. Nothing else changes.
+op 814 player.list(p player, others list<player>, on bool) free oneway T2;
+// Words that a client completes in the chat. what: 0 adds some, 1 takes some away, 2 replaces those of before.
+op 815 player.words(p player, what u8, words list<str>) free oneway T2;
+op 816 player.hurt(p player, yaw f32) free oneway T2;
+// Turns a player to a place, or to an entity while that is there. Anchors: 0 feet, 1 eyes.
+op 817 player.look(p player, from u8, at vec, id entity, to u8) free oneway T2;
 // Sends a player back to where clients are configured. It leaves the game and becomes a guest.
 op 811 player.reconfigure(p player) main T2;
 
@@ -742,6 +752,8 @@ event 358 GuestMessage main E2 { id i32; channel str; data bytes; }
 event 359 GuestPack main E2 { id i32; pack uuid; status u8; }
 event 360 CookieAnswer main E2 { who i32; key str; data opt<bytes>; }
 event 361 GuestSettings main E2 { id i32; locale str; left bool; view i32; }
+// The links that a client gets, before GuestArrival.
+event 362 LinksSend main E2 { who Guest; mut links list<WebLink>; }
 // A monitoring program asks. The host fills in how the server calls itself and, with listed, its plugins, each with its version. The line is the motd
 // with the signs for its colours.
 event 290 ServerQuery async E2 { address str; full bool; listed bool; motd text; mut line str; mut version str; mut map str; mut online i32; mut max i32; mut host str; mut port i32; mut names list<str>; mut software str; mut plugins list<str>; }

@@ -105,6 +105,8 @@ type Beings interface {
 	Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) bool
 	// Pour lets the being out of a bucket.
 	Pour(l *tick.Level, at geom.BlockPos, bucket item.Stack)
+	// Revive lets a copper golem out of its statue. name is nil when it has none.
+	Revive(l *tick.Level, at geom.Vec3, yaw float32, name any) bool
 	// Release lets one being out of a spawner when there is room for it.
 	Release(at Place, b *Brood) Birth
 	// Hang shows an item in the air that is going to fall. It is not saved. It returns nil in versions that do not have this.

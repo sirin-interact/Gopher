@@ -123,7 +123,7 @@ const (
 
 func (s *Service) Status(ctx context.Context, q port.StatusQuery) port.StatusReply {
 	set, players := s.Settings(), s.Players()
-	r := port.StatusReply{Hidden: set.Hidden, MOTD: set.MOTD, Online: len(players), Max: set.Max, Icon: set.Icon, VersionName: set.VersionName}
+	r := port.StatusReply{Hidden: set.Hidden, MOTD: set.MOTD, Online: len(players), Max: set.Max, Icon: set.Icon, VersionName: set.VersionName, Contact: set.Contact}
 	if set.Hidden {
 		return r
 	}
