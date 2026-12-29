@@ -4,13 +4,13 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 
 /** Finds the entries of the constant pool of a class file. The last offset is the end of the pool. */
-final class ConstantOffsets {
+public final class ConstantOffsets {
     private static final int START = 8;
 
     private ConstantOffsets() {}
 
     /** One offset per entry, 0 for the numbers that no entry has. */
-    static int[] of(ByteBuffer in) {
+    public static int[] of(ByteBuffer in) {
         int count = Short.toUnsignedInt(in.getShort(START));
         int[] offsets = new int[count + 1];
         int at = START + 2;
