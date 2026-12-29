@@ -165,6 +165,26 @@ func TestPluginsGuardBlocks(t *testing.T) {
 	}
 }
 
+// TestPluginsDoNotHearOfFarBlocks: they would sell from any shop and load any land for a client that only claims to click there.
+func TestPluginsDoNotHearOfFarBlocks(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	a := r.join("Alice")
+	clicks := hear[event.PlayerInteract](h, nil)
+	at := a.at()
+	for _, far := range []geom.BlockPos{{X: int32(at.X) + 12, Y: 3, Z: int32(at.Z)}, {X: 29_000_000, Y: 3}, {X: int32(at.X), Y: -2000, Z: int32(at.Z)}} {
+		a.push(in.Dig{Action: in.StartDig, Pos: far, Seq: 1}, in.Dig{Action: in.FinishDig, Pos: far, Seq: 2}, in.UseOn{Pos: far, Seq: 3})
+	}
+	a.settle()
+	if len(*clicks) != 0 {
+		t.Errorf("the plugins hear of %+v", *clicks)
+	}
+	a.push(in.Dig{Action: in.StartDig, Pos: geom.BlockPos{X: int32(at.X), Y: int32(at.Y) - 1, Z: int32(at.Z)}, Seq: 4})
+	a.settle()
+	if len(*clicks) != 1 {
+		t.Errorf("the plugins hear of %+v, not of the block below the feet", *clicks)
+	}
+}
+
 func TestPluginsHearOfHands(t *testing.T) {
 	d := newDisk(testData())
 	r, h := startWithPlugins(t, d)
