@@ -281,15 +281,12 @@ func (p *PhasePool) await(items uint32) {
 	if p.done.Load() == items {
 		return
 	}
-	for end, round := clock.Now()+p.wait, 1; clock.Now() < end; round++ {
+	for end := clock.Now() + p.wait; clock.Now() < end; {
 		for range 16 {
 			if p.done.Load() == items {
 				return
 			}
 			spin.Pause(4)
-		}
-		if round%yieldEvery == 0 {
-			yield()
 		}
 	}
 	for {
