@@ -8,6 +8,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func TestAdventurersOfEveryVersion(t *testing.T) {
@@ -99,6 +101,22 @@ func TestAdventurersOfEveryVersion(t *testing.T) {
 			t.Error("no armor stand is placed")
 		}
 		r.must("kill @e[type=armor_stand]")
+		r.must("setblock " + place(-2, 0, 0) + " minecraft:obsidian")
+		for thing, being := range map[string]string{"end_crystal": "end_crystal", "red_cushion": "cushion"} {
+			if r.data.ID("minecraft:entity_type", key.MC(being)) == registry.None || r.data.ID("minecraft:item", key.MC(thing)) == registry.None {
+				continue
+			}
+			hold(thing)
+			if click(-2, 0, 0, geom.Up); r.beings(being) != 0 {
+				t.Errorf("a plain %s is placed", thing)
+			}
+			hold(thing + `[can_place_on={blocks:"minecraft:obsidian"}]`)
+			if click(-2, 0, 0, geom.Up); r.beings(being) != 1 {
+				t.Errorf("no %s is placed", thing)
+			}
+			r.must("kill @e[type=" + being + "]")
+		}
+		r.must("setblock " + place(-2, 0, 0) + " minecraft:grass_block")
 		hold("bone_meal")
 		if click(-2, 0, 0, geom.Up); a.count("bone_meal") != 1 {
 			t.Error("plain bone meal works")
