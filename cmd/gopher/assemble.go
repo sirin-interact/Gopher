@@ -282,11 +282,15 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		players = 0
 	}
 	accounts := &accounts{names: f.names, online: online}
+	convert, err := s.converter(f)
+	if err != nil {
+		return game.Options{}, err
+	}
 	o := game.Options{
 		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Data: s.data,
 		Memory: s.memory,
-		Levels: helped{f.level, s.helper, s.guests, lands, s.log, &root{}}, Chunks: f.chunks, Datapacks: &datapacks{pack: s.pack, dir: levelDir(c), data: s.data}, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
+		Levels: helped{f.level, s.helper, s.guests, lands, s.log, &root{}, convert}, Chunks: f.chunks, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
 		Sessions: session.Settings{
 			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
 			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
@@ -305,6 +309,9 @@ func (s *site) rules(f *archive) (game.Options, error) {
 	}
 	if c.Unknown != nil {
 		o.Unknown = &c.Unknown.Text
+	}
+	if !s.line.SafeMode {
+		o.Datapacks = &datapacks{pack: s.pack, dir: levelDir(c), data: s.data}
 	}
 	if s.host != nil {
 		o.Plugins = s.pluginAccess(online)

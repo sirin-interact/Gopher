@@ -168,19 +168,15 @@ func (l *Level) start() (*port.LevelInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	if l.layout.old && l.o.Dimensions.Len() > 0 { // up to 1.21.11 Paper notes them, and a conversion looks for their folders there
-		settings, err := l.settings()
-		if err == nil {
-			err = l.putSaved(overworld, genSettings, settings)
-		}
-		if err != nil {
-			return nil, err
-		}
-		main = l.levels[l.o.Dir]
-	}
 	dims, seed, err := l.dimensions()
 	if err != nil {
 		return nil, err
+	}
+	if l.layout.old && l.o.Dimensions.Len() > 0 {
+		if err := l.noteDimensions(dims); err != nil {
+			return nil, err
+		}
+		main = l.levels[l.o.Dir]
 	}
 	for _, d := range dims {
 		root := l.layout.root(d.Key)
@@ -206,6 +202,21 @@ func (l *Level) start() (*port.LevelInfo, error) {
 		}
 	}
 	return l.info(main, dims, seed)
+}
+
+// noteDimensions writes those of the datapacks into level.dat, as Paper does up to 1.21.11. A conversion looks there for their folders.
+func (l *Level) noteDimensions(open []*world.Dimension) error {
+	settings, err := l.saved(overworld, genSettings)
+	if err != nil {
+		return err
+	}
+	dims, _ := settings.Compound("dimensions")
+	for _, d := range open {
+		if entry, ok := l.o.Dimensions.Compound(string(d.Key)); ok {
+			dims.Put(string(d.Key), entry.Clone())
+		}
+	}
+	return l.putSaved(overworld, genSettings, settings)
 }
 
 func (l *Level) lock(dir string) error {
