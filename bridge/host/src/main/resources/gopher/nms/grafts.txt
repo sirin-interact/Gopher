@@ -85,12 +85,16 @@ in net.minecraft.server.level.ServerEntity
 void <init>(net.minecraft.server.level.ServerLevel, Entity, net.minecraft.world.entity.UpdateInterval, boolean, net.minecraft.server.level.ServerEntity$Synchronizer, java.util.Set) = this(0, 1, 2, 3, 4)
 
 in net.minecraft.world.entity.LivingEntity
+boolean collides = true
 boolean hurtServer(net.minecraft.server.level.ServerLevel, net.minecraft.world.damagesource.DamageSource, float) = Blows.hurt
 ItemStack getItemBySlot(net.minecraft.world.entity.EquipmentSlot) = PlayerAccess.item with official
 void setItemSlot(net.minecraft.world.entity.EquipmentSlot, ItemStack) = PlayerAccess.setItem with official
 void startUsingItem(net.minecraft.world.InteractionHand, boolean) = Handles.useItem
 void dismountVehicle(Entity) = Newcomers.gotOff
 CraftLivingEntity getBukkitEntity() = Handles.entityOf
+
+in net.minecraft.world.entity.Mob
+boolean aware = true
 
 in net.minecraft.world.entity.TamableAnimal
 void setInSittingPose(boolean, boolean) = Handles.sitInPose
