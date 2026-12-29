@@ -77,7 +77,7 @@ func (l *level) explode(x *explosion) bool {
 		l.showBlast(x, pushed)
 		return true
 	}
-	blast := &Blast{Level: l.Level, At: x.at, Source: x.source, Block: x.block, Blocks: x.broken, Yield: x.yield}
+	blast := &Blast{Level: l.Level, At: x.at, Source: x.source, Block: x.block, Blocks: x.broken, Yield: x.yield, Spares: x.spares, Decays: x.decay}
 	if !l.b.env.Listener.Exploding(blast) {
 		return false
 	}

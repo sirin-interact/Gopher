@@ -1,0 +1,238 @@
+package entities
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Minor is the part of a Listener for what happens in the course of a life. False forbids what is about to happen here, too.
+type Minor interface {
+	// Wants returns the frequent events to report. It is asked once per tick.
+	Wants() Frequent
+	// Entered tells that an entity is in a level now, and Going that it is about to leave it.
+	Entered(e *entity.Entity, l *tick.Level)
+	Going(e *entity.Entity, l *tick.Level, why Exit)
+	// Shedding is asked before an entity leaves an item that is no part of its death.
+	Shedding(e, dropped *entity.Entity) bool
+	// Planning is asked before a being is made that would appear by itself. cage is the spawner it comes from, or nil. stop keeps
+	// others of its group from appearing, too.
+	Planning(l *tick.Level, at geom.Vec3, kind registry.ID, why Reason, cage *geom.BlockPos) (ok, stop bool)
+	// Fusing is asked before an orb becomes a part of another one.
+	Fusing(orb, into *entity.Entity) bool
+	Posed(e *entity.Entity, pose uint8)
+
+	// Moving is asked about the steps of beings that are no players, when Wants has Moves. It may change both places.
+	Moving(e *entity.Entity, from, to *Place) bool
+	// Breathing is asked before a being has another amount of air, when Wants has Breaths.
+	Breathing(e *entity.Entity, air *int32) bool
+	// Lodging is asked before another number of arrows sticks in a body. anew says that a new life begins.
+	Lodging(e *entity.Entity, was int32, now *int32, anew bool) bool
+	// Bumping tells of a block that stops a vehicle, and Meeting asks about an entity that it touches, when Wants has Bumps.
+	// takes says whether it takes that along, pushes whether that pushes it.
+	Bumping(e *entity.Entity, at geom.BlockPos, speed geom.Vec3)
+	Meeting(e, other *entity.Entity, takes, pushes *bool)
+	// Ticked tells of every vehicle in every tick, when Wants has Drives.
+	Ticked(e *entity.Entity)
+}
+
+// Frequent is a set of events that are too frequent to report them to nobody.
+type Frequent uint8
+
+const (
+	Moves Frequent = 1 << iota
+	Breaths
+	Bumps
+	Drives
+)
+
+// Exit says why an entity leaves a level, in the words of the plugin API. It is empty when it only goes to another one.
+type Exit string
+
+const (
+	Died        Exit = "DEATH"
+	Despawned   Exit = "DESPAWN"
+	Exploded    Exit = "EXPLODE"
+	HitTarget   Exit = "HIT"
+	Merged      Exit = "MERGE"
+	LostInVoid  Exit = "OUT_OF_WORLD"
+	Taken       Exit = "PICKUP"
+	LeftBehind  Exit = "PLAYER_QUIT"
+	Erased      Exit = "PLUGIN"
+	Transformed Exit = "TRANSFORMATION"
+	PutAway     Exit = "UNLOAD"
+	Dropped     Exit = "DISCARD"
+)
+
+// exits are those that travel in intents.
+var exits = [...]Exit{"", Dropped, Despawned, LostInVoid, Merged}
+
+const removalBits = 8
+
+func removeLater(id entity.ID, why Exit) tick.Intent {
+	return tick.Intent{Kind: tick.RemoveEntity, Entity: id, State: registry.State(entity.Discarded) | registry.State(slices.Index(exits[:], why))<<removalBits}
+}
+
+func usualExit(why entity.Removal) Exit {
+	switch why {
+	case entity.Killed:
+		return Died
+	case entity.Unloaded:
+		return PutAway
+	case entity.Quit:
+		return LeftBehind
+	case entity.ChangedWorld:
+		return ""
+	}
+	return Dropped
+}
+
+// tellExit reports whether an entity is still there after others have heard that it goes.
+func (s *Entities) tellExit(e *entity.Entity, l *tick.Level, why Exit) bool {
+	if slices.Contains(s.going, e.ID) {
+		return true
+	}
+	n := len(s.going)
+	s.going = append(s.going, e.ID)
+	s.env.Listener.Going(e, l, why)
+	s.going = s.going[:n]
+	return alive(e)
+}
+
+// Erase takes an entity that is no player out of the world, and says why.
+func (s *Entities) Erase(e *entity.Entity, why Exit) {
+	if alive(e) && !isPlayer(e) {
+		s.exitAs(e, entity.Discarded, why)
+	}
+}
+
+// shed lets an entity leave an item that is no part of its death.
+func (s *Entities) shed(e *entity.Entity, l *tick.Level, at, speed geom.Vec3, st item.Stack) {
+	if st.Count <= 0 {
+		return
+	}
+	x := s.newItem(at, speed, st, pickedAfter)
+	x.Dim = l.Dim.Key
+	if s.env.Listener.Shedding(e, x) && alive(x) {
+		s.release(x, l, x.Logic.(*Item).Stack)
+	}
+}
+
+// askMove asks whether a being may go where it is about to go.
+func (s *Entities) askMove(l *tick.Level, e *entity.Entity) {
+	if e.Next.Pos == e.Body.Pos && e.Next.Rot == e.Body.Rot || LivingOf(e) == nil || isPlayer(e) {
+		return
+	}
+	was := e.Body
+	from, to := Place{Level: l, Pos: was.Pos, Rot: was.Rot}, Place{Level: l, Pos: e.Next.Pos, Rot: e.Next.Rot}
+	goal := to
+	ok := s.env.Listener.Moving(e, &from, &to)
+	switch {
+	case !alive(e):
+	case e.Body.Pos != was.Pos: // it was sent elsewhere meanwhile
+		e.Next = e.Body
+	case !ok:
+		e.Next.Pos, e.Next.Rot = from.Pos, from.Rot
+	case to.Level != l:
+		e.Next = e.Body
+		s.Move(e, to)
+	case to != goal:
+		e.Next.Pos, e.Next.Rot = to.Pos, to.Rot
+	}
+}
+
+// setAir changes how much air a being has left.
+func (s *Entities) setAir(e *entity.Entity, l *Living, air int32) {
+	if air == l.Air {
+		return
+	}
+	if s.hears&Breaths != 0 && !s.env.Listener.Breathing(e, &air) {
+		return
+	}
+	l.Air = air
+}
+
+// lodge changes how many arrows stick in a body.
+func (s *Entities) lodge(e *entity.Entity, n int32, anew bool) {
+	was, _ := e.Meta[s.known.arrows].(int32)
+	if n != was && s.env.Listener.Lodging(e, was, &n, anew) && alive(e) {
+		e.SetInt(s.known.arrows, max(n, 0))
+	}
+}
+
+// bumps remembers what a vehicle runs into during a move, for those who want to know.
+type bumps struct {
+	wall  *geom.BlockPos
+	speed geom.Vec3
+	met   []entity.ID
+	takes bool // it has a seat for one of them
+	force float64
+}
+
+// hits notes the block that has stopped a move.
+func (h *Hull) hits(w *worker, b *entity.Body, speed geom.Vec3, x, z bool) {
+	if w.s.hears&Bumps == 0 || !x && !z {
+		return
+	}
+	at := blockAt(b.Pos)
+	switch {
+	case x && speed.X > 0:
+		at.X++
+	case x:
+		at.X--
+	case speed.Z > 0:
+		at.Z++
+	default:
+		at.Z--
+	}
+	h.bumps.wall, h.bumps.speed = &at, speed
+}
+
+// tellBumps reports what a vehicle has touched in its last move, and does what comes of it.
+func (s *Entities) tellBumps(l *tick.Level, e *entity.Entity, h *Hull) {
+	x := h.bumps
+	h.bumps.wall, h.bumps.met = nil, h.bumps.met[:0]
+	if x.wall != nil {
+		if state, ok := l.Blocks.Get(*x.wall); ok && s.data.States[state].Flags&registry.Air == 0 {
+			s.env.Listener.Bumping(e, *x.wall, x.speed)
+		}
+	}
+	for _, id := range slices.Clone(x.met) {
+		o := l.Ents.ByID(id)
+		if !alive(e) || !alive(o) {
+			continue
+		}
+		m, isMob := o.Logic.(*Mob)
+		mounts := isMob && x.takes && o.Vehicle == 0 && len(o.Riders) == 0 && o.Body.Size.Width < e.Body.Size.Width && m.kind != nil
+		takes, pushes := mounts, !mounts
+		s.env.Listener.Meeting(e, o, &takes, &pushes)
+		switch {
+		case !alive(e) || !alive(o):
+		case mounts && takes:
+			x.takes = !s.Mount(o, e)
+		case pushes:
+			push := apart(e.Body.Pos, o.Body.Pos, x.force)
+			edit(e, func(b *entity.Body) { b.Vel = plus(b.Vel, push) })
+		}
+	}
+}
+
+func (Quiet) Wants() Frequent                                  { return 0 }
+func (Quiet) Entered(*entity.Entity, *tick.Level)              {}
+func (Quiet) Going(*entity.Entity, *tick.Level, Exit)          {}
+func (Quiet) Shedding(_, _ *entity.Entity) bool                { return true }
+func (Quiet) Fusing(_, _ *entity.Entity) bool                  { return true }
+func (Quiet) Posed(*entity.Entity, uint8)                      {}
+func (Quiet) Moving(_ *entity.Entity, _, _ *Place) bool        { return true }
+func (Quiet) Breathing(*entity.Entity, *int32) bool            { return true }
+func (Quiet) Lodging(*entity.Entity, int32, *int32, bool) bool { return true }
+func (Quiet) Bumping(*entity.Entity, geom.BlockPos, geom.Vec3) {}
+func (Quiet) Meeting(_, _ *entity.Entity, _, _ *bool)          {}
+func (Quiet) Ticked(*entity.Entity)                            {}
+func (Quiet) Planning(*tick.Level, geom.Vec3, registry.ID, Reason, *geom.BlockPos) (ok, stop bool) {
+	return true, false
+}

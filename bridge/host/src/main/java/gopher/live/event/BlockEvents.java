@@ -25,7 +25,6 @@ import java.util.List;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
-import org.bukkit.ExplosionResult;
 import org.bukkit.NamespacedKey;
 import org.bukkit.TreeType;
 import org.bukkit.block.Block;
@@ -162,7 +161,7 @@ final class BlockEvents {
         Block block = Wire.block(e.w(), e.block());
         List<Block> blocks = Wire.blocks(Wire.world(e.w()), e.blocks());
         BlockExplodeEvent event = new BlockExplodeEvent(
-                block, Wire.state(block, e.s()), blocks, e.yield(), ExplosionResult.DESTROY);
+                block, Wire.state(block, e.s()), blocks, e.yield(), EntityEvents.BLASTS[e.result()]);
         EventBridge.call(e, event);
         List<Pos> left = Wire.places(event.blockList());
         if (!left.equals(e.blocks())) {

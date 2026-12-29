@@ -127,7 +127,7 @@ func explodes(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		s.env.Blasts.Explode(l, e.Body.Pos, power, fire, !s.rule(l, "minecraft:mob_griefing"), e)
 	}
 	if alive(e) {
-		s.exit(e, entity.Killed)
+		s.exitAs(e, entity.Killed, Exploded)
 	}
 }
 

@@ -117,6 +117,13 @@ func (c *Commands) addRules() {
 	c.add(node)
 }
 
+// Changes hears of what a source changes in a level.
+type Changes interface {
+	// Ruling returns the value that a game rule gets, or false when it stays as it is.
+	Ruling(src *Source, l *tick.Level, r Rule, value int32) (int32, bool)
+	Hardening(src *Source, l *tick.Level, difficulty uint8)
+}
+
 // short leaves the default namespace out.
 func short(k key.Key) string { return strings.TrimPrefix(string(k), vanillaSpace) }
 
@@ -136,6 +143,13 @@ func (c *Commands) setRule(src *Source, line *command.Context, r Rule) (int, err
 		if err := c.unchanged("commands.gamerule.not_set", short(r.Name), r.show(value)); err != nil {
 			return 0, err
 		}
+	}
+	if c.env.Changes != nil {
+		now, ok := c.env.Changes.Ruling(src, src.Level, r, value)
+		if !ok {
+			return 0, nil
+		}
+		value = now
 	}
 	c.env.Rules.SetRule(src.Level, r.Name, value)
 	c.report(src, "commands.gamerule.set", short(r.Name), r.show(value))
@@ -166,6 +180,9 @@ func difficultyName(d uint8) text.Text {
 func (c *Commands) difficulty(src *Source, value uint8) (int, error) {
 	if c.env.Difficulty.Difficulty(src.Level) == value {
 		return 0, command.Fail("commands.difficulty.failure", difficultyName(value))
+	}
+	if c.env.Changes != nil {
+		c.env.Changes.Hardening(src, src.Level, value)
 	}
 	c.env.Difficulty.SetDifficulty(src.Level, value)
 	c.report(src, "commands.difficulty.success", difficultyName(value))

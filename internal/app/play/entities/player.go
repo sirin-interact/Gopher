@@ -236,7 +236,7 @@ func (p *Player) pluck(s *Entities) {
 		p.plucked = pluckPause * max(arrowsAtOnce-n, 0)
 	}
 	if p.plucked--; p.plucked <= 0 {
-		p.SetInt(s.known.arrows, n-1)
+		s.lodge(p.Entity, n-1, false)
 	}
 }
 

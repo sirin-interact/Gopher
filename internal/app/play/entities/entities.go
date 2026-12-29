@@ -163,6 +163,8 @@ type Entities struct {
 	byName    map[key.Key]*room
 	players   []*Player
 	leaving   []entity.ID // riders about whom the listener is asked
+	going     []entity.ID // entities that the listener is told about right now
+	hears     Frequent    // events somebody waits for
 	byBody    map[entity.ID]*Player
 	traps     []trap
 	hangings  hangings
@@ -208,6 +210,8 @@ type room struct {
 	gloom  gloom
 	zone   zone
 	census census
+
+	stopped stopped
 }
 
 func New(env Env) (*Entities, error) {
@@ -345,6 +349,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.SetRule(tick.Damage, tick.Rule{Commit: s.commitDamage})
 	e.SetRule(tick.RemoveEntity, tick.Rule{Commit: s.commitRemoval})
 	e.SetRule(tick.SpawnEntity, tick.Rule{Commit: s.commitSpawn})
+	e.AddSerial(system{"hearers", func(*tick.Tick) { s.hears = s.env.Listener.Wants() }})
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(spawning{s}))
 	e.AddParallel(tick.Entities, tick.RestingWorkers(motion{s}))
 	e.AddCommit(tick.Entities, system{"players", s.tickPlayers})

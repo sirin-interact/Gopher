@@ -6,6 +6,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -188,7 +189,11 @@ func (l *level) enterPortal(e being) {
 	}
 }
 
-func insidePortal(l *level, p pos, s state, e being) { l.b.env.Beings.InPortal(e, l.place(p, s)) }
+func insidePortal(l *level, p pos, s state, e being) {
+	if e.Vehicle == 0 && l.b.env.Listener.Entering(e, l.place(p, s)) && e.Removed == entity.Alive {
+		l.b.env.Beings.InPortal(e, l.place(p, s))
+	}
+}
 
 // FindPortal returns the lowest block of the closest nether portal within a distance in the loaded chunks.
 func (b *Blocks) FindPortal(l *tick.Level, near geom.BlockPos, distance int32) (geom.BlockPos, bool) {

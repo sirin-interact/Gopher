@@ -330,9 +330,18 @@ func (b beings) Bending(by, arrow *entity.Entity, s *entities.BowShot) bool {
 	return b.introducing(arrow, func() bool {
 		x := event.EntityShootBow{ID: idOf(by), Bow: s.Bow, Arrow: s.Arrow, Projectile: idOf(arrow), Hand: handOf(s.Off), Force: s.Force, Consume: s.Uses}
 		b.bus.Fire(&x)
-		s.Uses = x.Consume
-		return !x.Cancelled
-	})
+		s.Uses, s.Replaced = x.Consume, !x.Cancelled && x.Projectile != idOf(arrow)
+		return !x.Cancelled && !s.Replaced
+	}) || s.Replaced
+}
+
+// landing tells what a projectile has hit, in the form of events.
+func landing(e *entity.Entity) (hit int32, at geom.BlockPos, face uint8) {
+	h, ok := entities.LandingOf(e)
+	if !ok || h.Entity != nil {
+		return idOf(h.Entity), noBlock, noFace
+	}
+	return nobody, h.Block, uint8(h.Face)
 }
 
 func (b beings) Splashing(e *entity.Entity, wet []entities.Splash) bool {
@@ -340,6 +349,7 @@ func (b beings) Splashing(e *entity.Entity, wet []entities.Splash) bool {
 		return true
 	}
 	x := event.PotionSplash{ID: idOf(e)}
+	x.Struck, x.Block, x.Face = landing(e)
 	for _, w := range wet {
 		x.Hit, x.Intensity = append(x.Hit, idOf(w.Entity)), append(x.Intensity, w.Share)
 	}

@@ -207,7 +207,7 @@ func (s *Entities) absorb(r *room, at geom.Vec3) (points int32) {
 		return true
 	})
 	for _, x := range near {
-		s.exit(x, entity.Discarded)
+		s.exitAs(x, entity.Discarded, Merged)
 	}
 	return points
 }

@@ -350,20 +350,14 @@ func (o ops) WorldSetRule(w int32, name, value string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	v, err := strconv.ParseInt(value, 10, 32)
-	if r.Switch {
-		v, err = 0, nil
-		if value == "true" {
-			v = 1
-		} else if value != "false" {
-			return false, nil
-		}
+	v, ok := ruleValue(r, value)
+	if ok {
+		v, ok = o.api.Ruling(nil, l, r, v)
 	}
-	if err != nil || !r.Switch && (v < int64(r.Min) || v > int64(r.Max)) {
-		return false, nil
+	if ok {
+		o.api.game.Rules.SetRule(l, r.Name, v)
 	}
-	o.api.game.Rules.SetRule(l, r.Name, int32(v))
-	return true, nil
+	return ok, nil
 }
 
 func (o ops) WorldExplode(where Loc, power float32, fire, breaks bool, source int32) (bool, error) {

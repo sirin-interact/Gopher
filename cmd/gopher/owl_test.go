@@ -65,6 +65,9 @@ func testSmallThings(t *testing.T, version string) {
 	x.redstone()
 	x.water()
 	x.machines()
+	x.beings()
+	x.vehicles()
+	x.worlds()
 	x.deaths()
 	if strings.Contains(r.output(), "wrong thread") || strings.Contains(r.output(), "Could not pass event") {
 		t.Error("an event did not work")
@@ -267,6 +270,160 @@ func (x *owl) uuidOf(name string) string {
 		x.Fatal(err)
 	}
 	u := who.ID
-	at := func(i int) int32 { return int32(uint32(u[i])<<24 | uint32(u[i+1])<<16 | uint32(u[i+2])<<8 | uint32(u[i+3])) }
+	at := func(i int) int32 {
+		return int32(uint32(u[i])<<24 | uint32(u[i+1])<<16 | uint32(u[i+2])<<8 | uint32(u[i+3]))
+	}
 	return fmt.Sprintf("[I;%d,%d,%d,%d]", at(0), at(4), at(8), at(12))
+}
+
+func (x *owl) beings() {
+	x.Helper()
+	alice, block := x.alice, x.at(3, 0, 0)
+	x.summons("cow", 3, "{NoAI:1b}")
+	x.hears("Heard EntityAddToWorldEvent COW in world true")
+	x.while("refuse", "EntityPortalEnterEvent", func() {
+		x.sets(block, "minecraft:end_portal")
+		x.hears("Heard EntityInsideBlockEvent COW in END_PORTAL", "Refused EntityPortalEnterEvent COW ENDER END_PORTAL")
+		time.Sleep(200 * time.Millisecond)
+		if alice.count("minecraft:cow") != 1 {
+			x.Error("the cow has gone through a portal that the plugin has closed")
+		}
+	})
+	x.hears("Heard EntityPortalExitEvent COW from world to world_the_end")
+	x.sets(block, "minecraft:air")
+	x.order("summon minecraft:pig %d %d %d", block.X, block.Y+4, block.Z)
+	x.hears("Heard EntityMoveEvent PIG down")
+	x.order("kill @e[type=pig]")
+	x.hears("Heard EntityRemoveEvent PIG by DEATH", "Heard EntityRemoveFromWorldEvent PIG from world")
+
+	x.while("refuse", "PreSpawnerSpawnEvent", func() {
+		x.sets(block, `minecraft:spawner{Delay:1s,MinSpawnDelay:1s,MaxSpawnDelay:1s,SpawnCount:4s,SpawnData:{entity:{id:"minecraft:goat"}}}`)
+		x.hears("Refused PreSpawnerSpawnEvent GOAT from SPAWNER")
+	})
+	x.sets(block, "minecraft:air")
+
+	x.summons("sheep", 2, "{NoAI:1b}")
+	x.holds("minecraft:shears", "")
+	alice.must("shear", alice.Meet(alice.sees("minecraft:sheep").ID))
+	x.hears("Heard EntityDropItemEvent SHEEP WHITE_WOOL")
+	x.order("kill @e[type=!player]")
+	x.hears("Heard EntityRemoveEvent AIR by PICKUP") // of the emeralds before, whose stack is empty then
+
+	alice.Sneak(true)
+	x.hears("Heard EntityPoseChangeEvent Alice SNEAKING")
+	alice.Sneak(false)
+	x.sets(x.at(0, 1, 0), "minecraft:water")
+	x.hears("Heard EntityAirChangeEvent Alice gets less")
+	x.sets(x.at(0, 1, 0), "minecraft:air")
+	x.hears("Heard EntityAirChangeEvent Alice has enough")
+	alice.within(patience, "dry land", func() bool { return alice.block(x.spot) == "minecraft:air" })
+
+	x.holds("minecraft:egg", "")
+	x.looksDown(3)
+	alice.must("throw", alice.Use())
+	x.hears("Heard ThrownEggHatchEvent EGG")
+	alice.sees("minecraft:rabbit")
+	x.holds("minecraft:splash_potion", `[minecraft:potion_contents="minecraft:swiftness"]`)
+	x.looksDown(2)
+	alice.must("throw", alice.Use())
+	x.hears("Heard PotionSplashEvent at GRASS_BLOCK UP")
+	x.holds("minecraft:bow", "")
+	x.order("give Alice minecraft:arrow 3")
+	alice.until("arrows", func() bool { return alice.carries("minecraft:arrow") == 3 })
+	shots := strings.Count(x.output(), "Heard EntityAddToWorldEvent ")
+	x.while("change", "EntityShootBowEvent", func() {
+		alice.must("draw", alice.Use())
+		time.Sleep(500 * time.Millisecond)
+		alice.must("shoot", alice.Release())
+		x.hears("Heard EntityShootBowEvent Alice ARROW", "Heard EntityAddToWorldEvent SNOWBALL in world true")
+	})
+	if n := alice.count("minecraft:arrow"); n != 0 || strings.Count(x.output(), "Heard EntityAddToWorldEvent ") != shots+1 {
+		x.Errorf("%d arrows fly that the plugin has replaced", n)
+	}
+	x.order("kill @e[type=!player]")
+	x.order("clear Alice")
+}
+
+func (x *owl) vehicles() {
+	x.Helper()
+	x.sets(x.at(3, 0, 2), "minecraft:stone")
+	x.order("summon minecraft:minecart %.1f %d %.1f {Motion:[0.6d,0.0d,0.0d]}", float64(x.spot.X)+1.5, x.spot.Y, float64(x.spot.Z)+2.5)
+	x.hears("Heard VehicleUpdateEvent MINECART", "Heard VehicleBlockCollisionEvent MINECART into STONE true")
+	x.order("summon minecraft:goat %.1f %d %.1f {NoAI:1b}", float64(x.spot.X)+2.2, x.spot.Y, float64(x.spot.Z)+2.5)
+	x.hears("Heard VehicleEntityCollisionEvent MINECART into GOAT")
+	x.sets(x.at(3, 0, 2), "minecraft:air")
+	x.order("kill @e[type=!player]")
+}
+
+func (x *owl) worlds() {
+	x.Helper()
+	alice := x.alice
+	x.hears("Heard ServerTickStartEvent now", "Heard ServerTickEndEvent in time")
+	x.while("change", "TimeSkipEvent", func() {
+		x.order("time set 1000")
+		x.hears("Heard TimeSkipEvent COMMAND back")
+	})
+	x.order("time query day")
+	x.order("time set 18000")
+	x.hears("Heard TimeSkipEvent COMMAND ahead")
+	bed := x.at(2, 0, 0)
+	x.sets(bed, "minecraft:red_bed[part=foot,facing=east]")
+	x.sets(x.at(3, 0, 0), "minecraft:red_bed[part=head,facing=east]")
+	alice.seesBlock(bed, "minecraft:red_bed")
+	x.order("gamerule minecraft:advance_time true")
+	alice.must("sleep", alice.Press(soon(x.T), bed, geom.Up))
+	x.hears("Heard TimeSkipEvent NIGHT_SKIP ahead")
+	x.order("gamerule minecraft:advance_time false")
+	x.returns()
+	x.order("fill %d %d %d %d %d %d minecraft:air", x.spot.X+2, x.spot.Y, x.spot.Z, x.spot.X+3, x.spot.Y, x.spot.Z)
+
+	x.order("setworldspawn %d %d %d", x.spot.X, x.spot.Y, x.spot.Z)
+	x.order("setworldspawn %d %d %d", x.spot.X, x.spot.Y+1, x.spot.Z)
+	x.hears(fmt.Sprintf("Heard SpawnChangeEvent from %d", x.spot.Y))
+	x.order("setworldspawn %d %d %d", x.spot.X, x.spot.Y, x.spot.Z)
+
+	chest := x.at(2, 0, 0)
+	x.sets(chest, `minecraft:barrel{LootTable:"minecraft:chests/simple_dungeon"}`)
+	alice.seesBlock(chest, "minecraft:barrel")
+	alice.must("open the barrel", alice.Open(soon(x.T), chest, geom.Up))
+	x.hears("Heard LootGenerateEvent minecraft:chests/simple_dungeon for Alice in BARREL true false")
+	alice.until("the loot of the plugin", func() bool { return alice.inWindow("minecraft:emerald", 27) == 7 })
+	alice.must("close the barrel", alice.CloseWindow())
+	x.sets(chest, "minecraft:air")
+
+	x.order("whitelist on")
+	x.hears("Heard WhitelistToggleEvent true")
+	x.order("whitelist off")
+	x.hears("Heard WhitelistToggleEvent false")
+	x.while("refuse", "WhitelistStateUpdateEvent", func() {
+		x.order("whitelist add Alice")
+		x.hears("Refused WhitelistStateUpdateEvent Alice ADDED")
+	})
+	x.order("whitelist list")
+	x.says("no whitelisted players")
+	x.order("whitelist add Alice")
+	x.order("whitelist remove Alice")
+	x.hears("Heard WhitelistStateUpdateEvent Alice ADDED", "Heard WhitelistStateUpdateEvent Alice REMOVED")
+
+	x.order("difficulty hard")
+	x.hears("Heard WorldDifficultyChangeEvent HARD by CONSOLE")
+	x.order("difficulty easy")
+	x.while("change", "WorldGameRuleChangeEvent", func() {
+		x.order("gamerule minecraft:random_tick_speed 9")
+		x.hears("Heard WorldGameRuleChangeEvent random_tick_speed 9 by CONSOLE")
+		x.says("random_tick_speed is now set to")
+	})
+	x.order("gamerule minecraft:random_tick_speed")
+	x.says("random_tick_speed is currently set to: 7")
+
+	x.order("worldborder center 3 3")
+	x.hears("Heard WorldBorderCenterChangeEvent 3 after 0")
+	x.order("worldborder center 0 0")
+	x.order("worldborder set 60")
+	x.hears("Heard WorldBorderBoundsChangeEvent INSTANT_MOVE from 59999968 to 60.0 in 0")
+	x.order("worldborder get")
+	x.says("70 block(s) wide")
+	x.order("worldborder set 80 1s")
+	x.hears("Heard WorldBorderBoundsChangeEvent STARTED_MOVE from 70 to 80.0 in 20", "Heard WorldBorderBoundsChangeFinishEvent 70.0 to 80.0")
+	x.order("worldborder set 59999968")
 }

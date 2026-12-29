@@ -54,6 +54,7 @@ type BowShot struct {
 	Off        bool
 	Force      float32
 	Uses       bool
+	Replaced   bool // by a projectile that somebody else takes care of
 }
 
 // Shoot lets a projectile fly. It returns nil when somebody objects, or the type is none.
@@ -106,7 +107,15 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	e.Next, e.Dim = *b, l.Dim.Key
 	s.wrap(e, p)
 	e.Dim = l.Dim.Key
-	if x.Bow != nil && x.By != nil && !s.env.Listener.Bending(x.By, e, x.Bow) || !s.env.Listener.Launching(e, x.By) || x.By != nil && !alive(x.By) {
+	if x.Bow != nil && x.By != nil {
+		if !s.env.Listener.Bending(x.By, e, x.Bow) {
+			return nil
+		}
+		if x.Bow.Replaced {
+			return e
+		}
+	}
+	if !s.env.Listener.Launching(e, x.By) || x.By != nil && !alive(x.By) {
 		return nil
 	}
 	if x.Bow != nil && !x.Bow.Uses && p.Pickup == Anybody {
@@ -382,7 +391,7 @@ func (s *Entities) collect(p *Player, e *entity.Entity, x *Projectile) {
 		}
 	}
 	s.taken(e, p.Entity, 1)
-	s.exit(e, entity.Discarded)
+	s.exitAs(e, entity.Discarded, Taken)
 }
 
 // --- what they do when they land ----------------------------------------------------------------------------------------
@@ -395,9 +404,8 @@ func hatches(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 	if !b.Shown {
 		b.N = 0
 	}
-	if p, ok := s.playerOf(s.shooterOf(e, x)); ok {
-		s.env.Listener.Bursting(e, p, victim, &b)
-	}
+	p, _ := s.playerOf(s.shooterOf(e, x))
+	s.env.Listener.Bursting(e, p, victim, &b)
 	kind := b.Kind
 	if !b.Shown || !alive(e) || kind < 0 || int(kind) >= len(s.data.Entities) || !s.Types.Info(kind).Is("Mob") {
 		return

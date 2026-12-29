@@ -149,7 +149,7 @@ func (s *Entities) untie(r *room, e *entity.Entity, drops bool) {
 		s.freeKnot(r, t.holder)
 	}
 	if st := s.one("minecraft:lead"); drops && st.Count > 0 {
-		s.DropItem(r.Level, e.Body.Pos, s.scattered(), st, pickedAfter)
+		s.shed(e, r.Level, e.Body.Pos, s.scattered(), st)
 	}
 }
 
@@ -336,7 +336,7 @@ func (k *Knot) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 		return dst
 	}
 	if k.wait = looksEvery; !w.s.isFence(w.room, k.At) || !slices.ContainsFunc(w.room.tied, func(t *lead) bool { return t.holder == e }) {
-		dst = append(dst, removeLater(e.ID))
+		dst = append(dst, removeLater(e.ID, Dropped))
 	}
 	return dst
 }

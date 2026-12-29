@@ -7,6 +7,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -45,6 +46,8 @@ type land struct {
 	rules    []int32       // by registry id
 	ruleData *nbt.Compound // as it was read, with what this version does not know
 	border   cmds.Border
+	began    float64 // size of the border when it began to change
+	takes    int64   // ticks
 	wallData *nbt.Compound
 	sky      sky
 	rests    bool // nobody is there and nothing runs
@@ -252,6 +255,17 @@ func (l *land) turnBorder() {
 	}
 }
 
+// settled reports whether a border has got its size in this tick.
+func (l *land) settled(before int64) bool { return before > 0 && l.border.Ticks <= 0 }
+
+// clockName is the name of a clock, also of the only one of versions that do not have a registry of them.
+func (g *Game) clockName(id registry.ID) key.Key {
+	if g.dayOnly() || id == registry.None {
+		return overworld
+	}
+	return g.data.Reg[clockRegistry].Key(id)
+}
+
 type borders struct{ *Game }
 
 func (b borders) Border(l *tick.Level) cmds.Border { return b.land(l).border }
@@ -260,7 +274,14 @@ func (b borders) SetBorder(l *tick.Level, to cmds.Border) {
 	if to.Ticks <= 0 {
 		to.Target = to.Size
 	}
-	b.land(l).border = to
+	place := b.land(l)
+	if b.api != nil && !b.api.Bordering(l, place.border, &to) && to == place.border {
+		return
+	}
+	if to.Ticks > 0 && (to.Target != place.border.Target || to.Ticks != place.border.Ticks) {
+		place.began, place.takes = to.Size, to.Ticks
+	}
+	place.border = to
 	b.publisher.Everywhere(l, b.land(l).wall())
 }
 
@@ -384,7 +405,11 @@ func (g *Game) allClocks(l *land) *out.Time {
 	return m
 }
 
-type timepiece struct{ *Game }
+// timepiece sets clocks for a reason.
+type timepiece struct {
+	*Game
+	why plugapi.Skip
+}
 
 func (t timepiece) GameTime(*tick.Level) int64 { return t.levels.info.GameTime }
 
@@ -402,8 +427,13 @@ func (t timepiece) Clock(l *tick.Level, id registry.ID) cmds.Clock {
 func (t timepiece) SetClock(l *tick.Level, id registry.ID, to cmds.Clock) {
 	place := t.placeOf(l)
 	c := place.clockOf(id)
-	if to.Ticks != c.Ticks {
-		c.partial = 0
+	if skip := to.Ticks - c.Ticks; skip != 0 {
+		if t.api != nil && !t.api.Skipping(place.level, t.clockName(id), id == place.clock, t.why, &skip) {
+			skip = 0
+		}
+		if to.Ticks = c.Ticks + skip; skip != 0 {
+			c.partial = 0
+		}
 	}
 	c.Clock = to
 	t.publisher.Everywhere(place.level, &out.Time{Game: t.levels.info.GameTime, Clocks: []out.Clock{t.clockMessage(place, id)}})
@@ -419,7 +449,10 @@ func (g *Game) turnSky(t *tick.Tick) {
 	}
 	g.turnClocks()
 	for l := range g.all() {
-		l.turnBorder()
+		before := l.border.Ticks
+		if l.turnBorder(); l.settled(before) && g.api != nil && l.level != nil {
+			g.api.Bordered(l.level, l.began, l.border.Size, l.takes)
+		}
 		if l.sky.open {
 			g.turnWeather(l)
 		}

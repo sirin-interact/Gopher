@@ -283,7 +283,7 @@ func (l *level) runFalling(e being, f *Falling) {
 		return
 	}
 	if f.Never {
-		l.Ents.Remove(e.ID, entity.Discarded)
+		l.b.env.Beings.Erase(e, "DESPAWN")
 		return
 	}
 	l.land(e, f, p, here)
@@ -310,14 +310,14 @@ func (l *level) land(e being, f *Falling, p pos, here state) {
 		s = k.into
 	}
 	if !b.env.Listener.Touching(e, l.place(p, here), s) || l.get(p) != here {
-		l.Ents.Remove(e.ID, entity.Discarded)
+		l.b.env.Beings.Erase(e, "DESPAWN")
 		return
 	}
 	if !l.set(p, s, notify) {
 		l.loseBody(e, f)
 		return
 	}
-	l.Ents.Remove(e.ID, entity.Discarded)
+	l.b.env.Beings.Erase(e, "DESPAWN")
 	if f.Data != nil {
 		b.SetEntityData(l.Level, p, f.Data)
 	}
@@ -327,7 +327,7 @@ func (l *level) land(e being, f *Falling, p pos, here state) {
 }
 
 func (l *level) loseBody(e being, f *Falling) {
-	l.Ents.Remove(e.ID, entity.Discarded)
+	l.b.env.Beings.Erase(e, "DROP")
 	if f.NoItem || !l.flag("minecraft:entity_drops") {
 		return
 	}
@@ -406,7 +406,7 @@ func (l *level) runPrimed(e being, p *Primed) {
 	}
 	l.enterPortal(e)
 	if high := l.settings.TNTCeiling; high != nil && e.Body.Pos.Y > float64(*high) {
-		l.Ents.Remove(e.ID, entity.Discarded)
+		l.b.env.Beings.Erase(e, "OUT_OF_WORLD")
 		return
 	}
 	e.Body.Vel = scale(e.Body.Vel, airDrag)
@@ -424,7 +424,7 @@ func (l *level) runPrimed(e being, p *Primed) {
 	}
 	radius, burning := p.Power, p.Fire
 	allowed := l.b.env.Listener.Priming(e, &radius, &burning)
-	l.Ents.Remove(e.ID, entity.Discarded)
+	l.b.env.Beings.Erase(e, "EXPLODE")
 	if allowed {
 		at := e.Body.Pos
 		at.Y += float64(e.Body.Size.Height) * 0.0625

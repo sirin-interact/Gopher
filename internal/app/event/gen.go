@@ -166,6 +166,32 @@ const (
 	KindLootEjected             Kind = 380
 	KindVaultShows              Kind = 381
 	KindVaultTurns              Kind = 382
+	KindEntityEnters            Kind = 383
+	KindEntityLeaves            Kind = 384
+	KindEntitySheds             Kind = 385
+	KindPortalTouch             Kind = 386
+	KindPortalExit              Kind = 387
+	KindPortalReady             Kind = 388
+	KindSpawnPlan               Kind = 389
+	KindVehicleBump             Kind = 390
+	KindVehicleTick             Kind = 391
+	KindBodyCount               Kind = 392
+	KindEntityMove              Kind = 393
+	KindInsideBlock             Kind = 394
+	KindOrbMerge                Kind = 395
+	KindPoseChange              Kind = 396
+	KindTickBegins              Kind = 397
+	KindTickEnds                Kind = 398
+	KindTimeSkips               Kind = 399
+	KindSpawnMoved              Kind = 400
+	KindLootMade                Kind = 401
+	KindWhitelistSwitch         Kind = 402
+	KindWhitelistEntry          Kind = 403
+	KindDifficultyChange        Kind = 404
+	KindRuleChange              Kind = 405
+	KindBorderMove              Kind = 406
+	KindBorderRest              Kind = 407
+	KindBorderCenter            Kind = 408
 	KindEntityZap               Kind = 224
 	KindGameNoise               Kind = 225
 	KindBlockHears              Kind = 226
@@ -558,6 +584,7 @@ type BlockExplode struct { // event 33
 	W      int32
 	Block  geom.BlockPos
 	S      registry.State
+	Result uint8
 	Blocks []geom.BlockPos // mut
 	Yield  float32         // mut
 }
@@ -950,6 +977,9 @@ func (*EntityTarget) Kind() Kind { return KindEntityTarget }
 type PotionSplash struct { // event 90
 	Cancel
 	ID        int32
+	Struck    int32
+	Block     geom.BlockPos
+	Face      uint8
 	Hit       []int32
 	Intensity []float64 // mut
 }
@@ -1000,7 +1030,7 @@ type EntityShootBow struct { // event 95
 	ID         int32
 	Bow        item.Stack
 	Arrow      item.Stack
-	Projectile int32
+	Projectile int32 // mut
 	Hand       uint8
 	Force      float32
 	Consume    bool // mut
@@ -1214,6 +1244,8 @@ type Shatter struct { // event 162
 	P     int32
 	ID    int32
 	Hit   int32
+	Block geom.BlockPos
+	Face  uint8
 	N     int32 // mut
 	On    bool  // mut
 	Kind_ int32 // mut
@@ -1316,6 +1348,8 @@ type Cloud struct { // event 171
 	ID     int32
 	Potion int32
 	Hit    int32
+	Block  geom.BlockPos
+	Face   uint8
 	Near   []int32 // mut
 }
 
@@ -1864,6 +1898,239 @@ type VaultTurns struct { // event 382
 }
 
 func (*VaultTurns) Kind() Kind { return KindVaultTurns }
+
+type EntityEnters struct { // event 383
+	Info EntityInfo
+	W    int32
+}
+
+func (*EntityEnters) Kind() Kind { return KindEntityEnters }
+
+type EntityLeaves struct { // event 384
+	ID  int32
+	W   int32
+	Why string
+}
+
+func (*EntityLeaves) Kind() Kind { return KindEntityLeaves }
+
+type EntitySheds struct { // event 385
+	Cancel
+	ID int32
+	It int32
+}
+
+func (*EntitySheds) Kind() Kind { return KindEntitySheds }
+
+type PortalTouch struct { // event 386
+	Cancel
+	ID    int32
+	W     int32
+	Block geom.BlockPos
+	Kind_ uint8
+}
+
+func (*PortalTouch) Kind() Kind { return KindPortalTouch }
+
+type PortalExit struct { // event 387
+	Cancel
+	ID     int32
+	From   Loc
+	To     Loc // mut
+	Before geom.Vec3
+	After  geom.Vec3 // mut
+}
+
+func (*PortalExit) Kind() Kind { return KindPortalExit }
+
+type PortalReady struct { // event 388
+	Cancel
+	ID    int32
+	Kind_ uint8
+	To    int32 // mut
+}
+
+func (*PortalReady) Kind() Kind { return KindPortalReady }
+
+type SpawnPlan struct { // event 389
+	Cancel
+	At     Loc
+	Kind_  int32
+	Reason string
+	Cage   geom.BlockPos
+	Stop   bool // mut
+}
+
+func (*SpawnPlan) Kind() Kind { return KindSpawnPlan }
+
+type VehicleBump struct { // event 390
+	Cancel
+	ID     int32
+	Block  geom.BlockPos
+	Other  int32
+	V      geom.Vec3
+	Takes  bool // mut
+	Pushes bool // mut
+}
+
+func (*VehicleBump) Kind() Kind { return KindVehicleBump }
+
+type VehicleTick struct { // event 391
+	ID int32
+}
+
+func (*VehicleTick) Kind() Kind { return KindVehicleTick }
+
+type BodyCount struct { // event 392
+	Cancel
+	ID   int32
+	What uint8
+	Was  int32
+	Now  int32 // mut
+	Anew bool
+}
+
+func (*BodyCount) Kind() Kind { return KindBodyCount }
+
+type EntityMove struct { // event 393
+	Cancel
+	ID   int32
+	From Loc // mut
+	To   Loc // mut
+}
+
+func (*EntityMove) Kind() Kind { return KindEntityMove }
+
+type InsideBlock struct { // event 394
+	Cancel
+	ID    int32
+	W     int32
+	Block geom.BlockPos
+}
+
+func (*InsideBlock) Kind() Kind { return KindInsideBlock }
+
+type OrbMerge struct { // event 395
+	Cancel
+	ID   int32
+	Into int32
+}
+
+func (*OrbMerge) Kind() Kind { return KindOrbMerge }
+
+type PoseChange struct { // event 396
+	ID   int32
+	Pose uint8
+}
+
+func (*PoseChange) Kind() Kind { return KindPoseChange }
+
+type TickBegins struct { // event 397
+	N int64
+}
+
+func (*TickBegins) Kind() Kind { return KindTickBegins }
+
+type TickEnds struct { // event 398
+	N    int64
+	Took int64
+	Left int64
+}
+
+func (*TickEnds) Kind() Kind { return KindTickEnds }
+
+type TimeSkips struct { // event 399
+	Cancel
+	W     int32
+	Clock string
+	Own   bool
+	Why   uint8
+	Ticks int64 // mut
+}
+
+func (*TimeSkips) Kind() Kind { return KindTimeSkips }
+
+type SpawnMoved struct { // event 400
+	W   int32
+	Was Loc
+}
+
+func (*SpawnMoved) Kind() Kind { return KindSpawnMoved }
+
+type LootMade struct { // event 401
+	Cancel
+	By     int32
+	Holder int32
+	W      int32
+	Block  geom.BlockPos
+	Table  string
+	Luck   float32
+	Items  []item.Stack // mut
+}
+
+func (*LootMade) Kind() Kind { return KindLootMade }
+
+type WhitelistSwitch struct { // event 402
+	On bool
+}
+
+func (*WhitelistSwitch) Kind() Kind { return KindWhitelistSwitch }
+
+type WhitelistEntry struct { // event 403
+	Cancel
+	Who   Profile
+	Added bool
+}
+
+func (*WhitelistEntry) Kind() Kind { return KindWhitelistEntry }
+
+type DifficultyChange struct { // event 404
+	W      int32
+	Sender int32
+	Api    bool
+	Now    uint8
+}
+
+func (*DifficultyChange) Kind() Kind { return KindDifficultyChange }
+
+type RuleChange struct { // event 405
+	Cancel
+	W      int32
+	Sender int32
+	Api    bool
+	Rule   string
+	V      string // mut
+}
+
+func (*RuleChange) Kind() Kind { return KindRuleChange }
+
+type BorderMove struct { // event 406
+	Cancel
+	W     int32
+	Was   float64
+	Now   float64 // mut
+	Ticks int64   // mut
+}
+
+func (*BorderMove) Kind() Kind { return KindBorderMove }
+
+type BorderRest struct { // event 407
+	W     int32
+	Was   float64
+	Now   float64
+	Ticks int64
+}
+
+func (*BorderRest) Kind() Kind { return KindBorderRest }
+
+type BorderCenter struct { // event 408
+	Cancel
+	W   int32
+	Was geom.Vec3
+	Now geom.Vec3 // mut
+}
+
+func (*BorderCenter) Kind() Kind { return KindBorderCenter }
 
 type EntityZap struct { // event 224
 	Cancel

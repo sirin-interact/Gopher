@@ -389,7 +389,7 @@ func (h *Hanging) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Int
 		return dst
 	}
 	if h.wait = w.room.set.HangingCheck; e.Body.Pos.Y < float64(w.room.Dim.MinY-voidDepth) {
-		return append(dst, removeLater(e.ID))
+		return append(dst, removeLater(e.ID, LostInVoid))
 	}
 	if !w.s.holds(w.room, w.space, e, h) {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: h.fall})
@@ -471,7 +471,7 @@ func (s *Entities) leaveBefore(l *tick.Level, e *entity.Entity, h *Hanging, st i
 	}
 	out := facing(h.Side)
 	at := plus(e.Body.Pos, geom.Vec3{X: out.X * leavesAt, Z: out.Z * leavesAt})
-	s.DropItem(l, at, geom.Vec3{X: s.rand.Float64()*0.2 - 0.1, Y: 0.2, Z: s.rand.Float64()*0.2 - 0.1}, st, pickedAfter)
+	s.shed(e, l, at, geom.Vec3{X: s.rand.Float64()*0.2 - 0.1, Y: 0.2, Z: s.rand.Float64()*0.2 - 0.1}, st)
 }
 
 // --- what players and others do with them -------------------------------------------------------------------------------

@@ -50,6 +50,10 @@ var everyEvent = []event.Event{
 	&event.BlockDrops{}, &event.BlockFits{}, &event.DigAborted{}, &event.BlockDestroyed{}, &event.BlockOusted{}, &event.Moisture{}, &event.FluidLevel{},
 	&event.SpongeSoaks{}, &event.NotePlays{}, &event.TntLit{}, &event.WorkBegins{}, &event.TargetHit{}, &event.Compost{}, &event.BeaconShines{},
 	&event.DispenserPicks{}, &event.LootEjected{}, &event.VaultShows{}, &event.VaultTurns{},
+	&event.EntityEnters{}, &event.EntityLeaves{}, &event.EntitySheds{}, &event.PortalTouch{}, &event.PortalExit{}, &event.PortalReady{}, &event.SpawnPlan{},
+	&event.VehicleBump{}, &event.VehicleTick{}, &event.BodyCount{}, &event.EntityMove{}, &event.InsideBlock{}, &event.OrbMerge{}, &event.PoseChange{},
+	&event.TickBegins{}, &event.TickEnds{}, &event.TimeSkips{}, &event.SpawnMoved{}, &event.LootMade{}, &event.WhitelistSwitch{}, &event.WhitelistEntry{},
+	&event.DifficultyChange{}, &event.RuleChange{}, &event.BorderMove{}, &event.BorderRest{}, &event.BorderCenter{},
 }
 
 func testData() *registry.Data {

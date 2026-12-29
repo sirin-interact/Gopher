@@ -21,6 +21,8 @@ import (
 // Env is what the commands act on. The first block is always needed.
 // A command is left out while a part it needs is nil.
 type Env struct {
+	// Changes is asked about what a source is about to change. It may be nil.
+	Changes    Changes
 	Data       *registry.Data
 	Lang       *command.Lang
 	Print      func(line string) // writes to the console and the log

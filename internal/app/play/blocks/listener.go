@@ -142,6 +142,7 @@ const (
 	Noises
 	Hearings // of single blocks
 	Yields
+	Insides
 )
 
 // Reason says how a block turns into another one.
@@ -184,6 +185,8 @@ type Blast struct {
 	Block  registry.State // of the block that exploded
 	Blocks []geom.BlockPos
 	Yield  float32 // share of the blocks that drop something
+	Spares bool    // it breaks nothing
+	Decays bool    // blocks near its middle leave less
 }
 
 // Quiet is a listener that lets everything happen.

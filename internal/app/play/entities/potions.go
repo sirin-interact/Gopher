@@ -291,7 +291,7 @@ func (c *Cloud) act(_ *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	e.Next = e.Body
 	dst = append(dst, moved(e))
 	if c.Lasts != Endless && int64(e.Age) >= int64(c.Waits)+int64(c.Lasts) || c.Radius < cloudLeast {
-		return append(dst, removeLater(e.ID))
+		return append(dst, removeLater(e.ID, Despawned))
 	}
 	if e.Age >= c.Waits {
 		c.Radius = min(c.Radius+c.Fades, cloudWidest)

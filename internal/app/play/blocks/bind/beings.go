@@ -167,7 +167,7 @@ func (b *Beings) SetStack(l *tick.Level, e *entity.Entity, s item.Stack) {
 		return
 	}
 	if s.Count <= 0 {
-		l.Ents.Remove(e.ID, entity.Discarded)
+		b.Ents.Erase(e, entities.Taken)
 		return
 	}
 	it.Stack = s
@@ -212,6 +212,8 @@ func (b *Beings) Omen(e *entity.Entity) bool {
 }
 
 func (b *Beings) Dismiss(e *entity.Entity) { b.Ents.Dismiss(e) }
+
+func (b *Beings) Erase(e *entity.Entity, why string) { b.Ents.Erase(e, entities.Exit(why)) }
 
 func (b *Beings) Catch(e *entity.Entity) {
 	if l := entities.LivingOf(e); l != nil {

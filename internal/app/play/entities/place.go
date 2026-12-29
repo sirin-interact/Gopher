@@ -92,6 +92,7 @@ func (s *Entities) enter(e *entity.Entity, l *tick.Level) {
 		s.setTrap(e, l)
 		s.remindLead(r, e)
 	}
+	s.env.Listener.Entered(e, l)
 }
 
 // Dismiss takes an entity out of the world without a trace of it.
@@ -101,7 +102,13 @@ func (s *Entities) Dismiss(e *entity.Entity) {
 	}
 }
 
-func (s *Entities) exit(e *entity.Entity, why entity.Removal) {
+func (s *Entities) exit(e *entity.Entity, why entity.Removal) { s.exitAs(e, why, usualExit(why)) }
+
+// exitAs is exit for something else than the usual reason.
+func (s *Entities) exitAs(e *entity.Entity, why entity.Removal, as Exit) {
+	if !s.tellExit(e, s.Level(e), as) {
+		return
+	}
 	r := s.roomOf(e)
 	s.letGo(r, e)
 	r.ents.Remove(e.ID, why)

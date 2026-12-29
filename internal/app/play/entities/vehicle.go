@@ -30,6 +30,7 @@ type Hull struct {
 	work    func(*tick.Tick)
 	cargo   *cargo // nil for one that carries nothing
 	noticed bool   // a block wants to hear of it
+	bumps   bumps
 }
 
 // vessel is something to sit in.
@@ -74,10 +75,15 @@ func (h *Hull) show(s *Entities, e *entity.Entity) {
 // meet pushes a vessel away from the beings around it, and finds one that it takes along.
 func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, strength float64, takes bool) {
 	h.taking, h.pushed = 0, geom.Vec3{}
-	others := 0
+	others, tells := 0, w.s.hears&Bumps != 0
+	h.bumps.met, h.bumps.takes, h.bumps.force = h.bumps.met[:0], takes, strength
 	w.room.ents.Around(entity.Grow(b.Box(), shipReach, -0.01, shipReach), func(o *entity.Entity) bool {
 		if o == e || o.Vehicle == e.ID || e.Vehicle == o.ID || !pushes(o) && !isVessel(o) {
 			return true
+		}
+		if tells {
+			h.bumps.met = append(h.bumps.met, o.ID)
+			return len(h.bumps.met) < mostShoving
 		}
 		if m, ok := o.Logic.(*Mob); ok && takes && h.taking == 0 && o.Vehicle == 0 && len(o.Riders) == 0 && o.Body.Size.Width < b.Size.Width && m.kind != nil {
 			h.taking = o.ID
@@ -516,7 +522,7 @@ func (s *Entities) tellWay(e *entity.Entity, from entity.Body) {
 
 // tickVehicles tells of the ways of all vehicles when somebody wants to know.
 func (s *Entities) tickVehicles(*tick.Tick) {
-	if !s.env.Listener.Rolls() {
+	if !s.env.Listener.Rolls() && s.hears&(Bumps|Drives) == 0 {
 		return
 	}
 	var list []*entity.Entity
@@ -531,8 +537,15 @@ func (s *Entities) tickVehicles(*tick.Tick) {
 			}
 		}
 		for _, e := range list {
-			if v, ok := e.Logic.(vessel); ok && alive(e) {
+			v, ok := e.Logic.(vessel)
+			if ok && s.hears&Drives != 0 && alive(e) {
+				s.env.Listener.Ticked(e)
+			}
+			if ok && alive(e) {
 				s.tellWay(e, v.hull().was)
+			}
+			if ok && s.hears&Bumps != 0 && alive(e) {
+				s.tellBumps(r.Level, e, v.hull())
 			}
 		}
 	}
@@ -583,7 +596,7 @@ func (s *Entities) hurtVessel(e *entity.Entity, v vessel, src Source, amount flo
 	}
 	s.exit(e, entity.Killed)
 	if !creative && s.rule(l, "minecraft:entity_drops") {
-		s.DropItem(l, at, s.hopping(), left, pickedAfter)
+		s.shed(e, l, at, s.hopping(), left)
 	}
 	return true
 }

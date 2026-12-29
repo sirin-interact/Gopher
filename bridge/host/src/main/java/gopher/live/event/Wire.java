@@ -22,6 +22,7 @@ import java.util.List;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Entity;
@@ -37,6 +38,7 @@ final class Wire {
     private static final int NOWHERE = Integer.MIN_VALUE;
     private static final int OFF_HAND = 1;
     private static final int NO_HAND = 255;
+    private static final int NO_FACE = 255;
     private static final Result[] RESULTS = {Result.DENY, Result.DEFAULT, Result.ALLOW};
 
     private Wire() {}
@@ -72,6 +74,11 @@ final class Wire {
 
     static Block block(int world, Pos at) {
         return at.y() == NOWHERE ? null : world(world).getBlockAt(at.x(), at.y(), at.z());
+    }
+
+    /** The side of a block that something has hit, or null. */
+    static BlockFace face(int face) {
+        return face == NO_FACE ? null : Places.face(face);
     }
 
     static Block block(Entity where, Pos at) {

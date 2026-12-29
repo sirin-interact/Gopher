@@ -173,6 +173,45 @@ func (l Events) Displaying(at blocks.Place, s *item.Stack) bool {
 	return !e.Cancelled
 }
 
+func (l Events) Entering(e *entity.Entity, at blocks.Place) bool {
+	if !l.Bus.Wants(event.KindPortalTouch) {
+		return true
+	}
+	x := event.PortalTouch{ID: idOf(e), W: int32(at.Level.Index), Block: at.Pos}
+	if l.Data != nil {
+		x.Kind_ = PortalKind(l.Data, at.State)
+	}
+	l.Bus.Fire(&x)
+	return !x.Cancelled
+}
+
+// Kinds of portals, as the bridge counts them.
+const (
+	NetherPortal uint8 = iota
+	EndPortal
+	EndGateway
+)
+
+// PortalKind tells which portal a block belongs to.
+func PortalKind(d *registry.Data, s registry.State) uint8 {
+	switch d.BlockOf(s).Class {
+	case "NetherPortalBlock":
+		return NetherPortal
+	case "EndGatewayBlock":
+		return EndGateway
+	}
+	return EndPortal
+}
+
+func (l Events) Crossing(e *entity.Entity, at blocks.Place) bool {
+	if !l.Bus.Wants(event.KindInsideBlock) {
+		return true
+	}
+	x := event.InsideBlock{ID: idOf(e), W: int32(at.Level.Index), Block: at.Pos}
+	l.Bus.Fire(&x)
+	return !x.Cancelled
+}
+
 func (l Events) Turning(at blocks.Place, p blocks.Player, to int) bool {
 	if !l.Bus.Wants(event.KindVaultTurns) {
 		return true

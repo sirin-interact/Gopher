@@ -12,7 +12,7 @@ import (
 type Details interface {
 	// Taking is asked before a player takes an arrow that is stuck. It returns what the player gets for it.
 	Taking(p *Player, arrow *entity.Entity, st item.Stack, left int32) (item.Stack, bool)
-	// Bursting may change what comes out of an egg or a bottle with experience. p is nil for bottles.
+	// Bursting may change what comes out of an egg or a bottle with experience. p is nil for bottles, and for eggs of nobody.
 	Bursting(e *entity.Entity, p *Player, victim *entity.Entity, x *Burst)
 	Shearing(e *entity.Entity, x *Shears) bool
 	Dyeing(e *entity.Entity, p *Player, color *uint8) bool

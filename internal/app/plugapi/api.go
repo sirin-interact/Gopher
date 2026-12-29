@@ -263,6 +263,7 @@ type API struct {
 	wanted    [world.Volume]uint16 // buffer for edits
 	moves     spare[event.PlayerMove]
 	hits      spare[event.EntityDamage]
+	steps     spare[event.EntityMove]
 	byPlugin  int // ops that run now and cause events which name their cause
 	took      [tickSamples]int64
 	ticks     uint64
@@ -288,7 +289,18 @@ func (a *API) Attach(g Game) {
 
 // Install adds the end-of-tick work to the engine. It must come after the chunk service, which unloads there, and before
 // the entities are installed, which forget who is gone.
-func (a *API) Install(e interface{ AddEnd(tick.Serial) }) { e.AddEnd(endOfTick{a}) }
+func (a *API) Install(e interface {
+	AddInput(tick.Serial)
+	AddEnd(tick.Serial)
+}) {
+	e.AddInput(startOfTick{a})
+	e.AddEnd(endOfTick{a})
+}
+
+type startOfTick struct{ *API }
+
+func (startOfTick) Name() string       { return "plugins hear of the tick" }
+func (s startOfTick) Run(t *tick.Tick) { s.Beginning(t) }
 
 // Core serves the server thread of the plugin host, Async every other thread.
 func (a *API) Core() Core  { return a.main }
@@ -342,8 +354,10 @@ func (e endOfTick) Run(t *tick.Tick) {
 	if e.shelves.sweep(t.Number); t.Number%sweepEvery == 0 && len(e.shelves.byID) > manyShelves {
 		e.log.Warnf("The plugins keep %d inventories. One of them may create them again and again without letting go", len(e.shelves.byID))
 	}
-	e.took[t.Number%tickSamples] = int64(e.opt.Now() - t.Start)
+	took := int64(e.opt.Now() - t.Start)
+	e.took[t.Number%tickSamples] = took
 	e.ticks = t.Number
+	e.Ending(t, took)
 }
 
 // tickSamples is how many ticks the plugin API remembers the length of.

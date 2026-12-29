@@ -102,7 +102,7 @@ func (o *Orb) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	e.Next, n.drift, n.target = e.Body, o.drift, o.target
 	dst = append(dst, moved(e))
 	if w.room.void(b.Pos.Y) {
-		return append(dst, removeLater(e.ID))
+		return append(dst, removeLater(e.ID, LostInVoid))
 	}
 	im := w.fluidsAround(b, s.Types.Info(e.Type).Eye)
 	dst = w.smoulder(e, &n.drift, &im, dst)
@@ -231,10 +231,13 @@ func (s *Entities) mergeOrbs(l *tick.Level, id entity.ID) {
 		return true
 	})
 	for _, x := range near {
+		if !alive(e) || !alive(x) || !s.env.Listener.Fusing(x, e) || !alive(e) || !alive(x) {
+			continue
+		}
 		other := x.Logic.(*Orb)
 		o.Count += other.Count
 		o.age, o.next.age = min(o.age, other.age), min(o.next.age, other.next.age)
-		s.exit(x, entity.Discarded)
+		s.exitAs(x, entity.Discarded, Merged)
 	}
 }
 
@@ -247,7 +250,7 @@ func (s *Entities) takeOrb(p *Player, e *entity.Entity, o *Orb) {
 	s.taken(e, p.Entity, 1)
 	o.Count--
 	if o.Count <= 0 {
-		s.exit(e, entity.Killed)
+		s.exitAs(e, entity.Killed, Taken)
 	}
 	if left := s.mend(p, e, o.Value); left > 0 {
 		if left = s.env.Listener.Learning(p, e, left); left != 0 {

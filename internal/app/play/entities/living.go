@@ -255,14 +255,14 @@ func (s *Entities) breathe(r *room, e *entity.Entity, l *Living, eye float32) {
 	state, _ := r.Blocks.Get(blockAt(head))
 	switch {
 	case !l.fluids.EyesWet || s.data.BlockOf(state).Class == "BubbleColumnBlock":
-		l.Air = min(l.Air+breath, l.MostAir())
+		s.setAir(e, l, min(l.Air+breath, l.MostAir()))
 	case isPlayer && p.Abilities.Invulnerable, l.breathesWater(&s.known):
 	default:
 		if spare := l.Value(s.known.oxygen); spare <= 0 || s.rand.Float64() < 1/(spare+1) {
-			l.Air--
+			s.setAir(e, l, l.Air-1)
 		}
 		if l.Air <= drownsAt {
-			l.Air = 0
+			s.setAir(e, l, 0)
 			s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.drowning})
 			s.Hurt(e, s.Damage(drowning), drownDamage)
 		}
@@ -404,6 +404,9 @@ func (s *Entities) lastCry(e *entity.Entity) Cry {
 			c.Name, c.Pitch = "minecraft:entity.player.death", s.voice()
 		} else {
 			c.Name, c.Volume, c.Pitch = s.voiceOf(e, "death")
+			if usual := "minecraft:entity." + s.Types.Info(e.Type).Key[len("minecraft:"):] + ".death"; c.Name == "" && s.data.ID(sounds, usual) != registry.None {
+				c.Name, c.Volume, c.Pitch = usual, 1, s.voice()
+			}
 		}
 		c.Plays = c.Name != ""
 	}

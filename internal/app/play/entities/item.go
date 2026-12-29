@@ -147,7 +147,7 @@ func (it *Item) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	e.Next, n.drift, n.delay = e.Body, it.drift, it.Delay
 	dst = append(dst, moved(e))
 	if it.Stack.Count <= 0 || w.room.void(b.Pos.Y) {
-		return append(dst, removeLater(e.ID))
+		return append(dst, removeLater(e.ID, LostInVoid))
 	}
 	if it.lies(w, e) {
 		if n.delay > 0 && n.delay != NeverPicked {
@@ -317,7 +317,7 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 			continue
 		}
 		s.join(to, from)
-		s.exit(from, entity.Discarded)
+		s.exitAs(from, entity.Discarded, Merged)
 		if from == e {
 			return
 		}
@@ -418,7 +418,7 @@ func (s *Entities) pick(p *Player, e *entity.Entity, it *Item) {
 			s.setStack(e, it, left)
 		} else {
 			s.setStack(e, it, item.Stack{})
-			s.exit(e, entity.Killed)
+			s.exitAs(e, entity.Killed, Taken)
 		}
 	}
 }

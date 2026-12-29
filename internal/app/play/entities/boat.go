@@ -78,7 +78,7 @@ func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	x.calm()
 	dst = append(dst, moved(e))
 	if w.room.void(b.Pos.Y) {
-		return append(dst, removeLater(e.ID))
+		return append(dst, removeLater(e.ID, LostInVoid))
 	}
 	if x.noticed = w.notice(b); x.rowed(w, e) {
 		b.Vel = geom.Vec3{}
@@ -91,10 +91,13 @@ func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	im.Push(&b.Vel, w.room.fastLava, false)
 	x.meet(w, e, b, boatPush, len(e.Riders) < x.seats())
 	x.float(w, b)
-	if _, ok := w.space.Move(b, &entity.Traits{Gravity: boatWeight, Drag: 1}); !ok {
+	speed := b.Vel
+	hit, ok := w.space.Move(b, &entity.Traits{Gravity: boatWeight, Drag: 1})
+	if !ok {
 		e.Next = e.Body
 		return dst
 	}
+	x.hits(w, b, speed, hit.X, hit.Z)
 	b.Vel = plus(b.Vel, x.pushed)
 	if x.taking != 0 || x.noticed {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})

@@ -46,6 +46,11 @@ type Minor interface {
 	// Displaying is asked before a vault shows an item, Turning before it changes its state.
 	Displaying(at Place, s *item.Stack) bool
 	Turning(at Place, p Player, to int) bool
+
+	// Entering is asked in every tick in which something touches a portal.
+	Entering(e *entity.Entity, at Place) bool
+	// Crossing is asked before a block does something to what is inside of it, when Wants has Insides.
+	Crossing(e *entity.Entity, at Place) bool
 }
 
 // Nowhere stands for a missing place.
@@ -92,4 +97,6 @@ func (Quiet) Choosing(Place, int, item.Stack) bool                         { ret
 func (Quiet) Missing(Place) bool                                           { return true }
 func (Quiet) Ejecting(Place, Player, key.Key, *[]item.Stack) bool          { return true }
 func (Quiet) Displaying(Place, *item.Stack) bool                           { return true }
+func (Quiet) Entering(*entity.Entity, Place) bool                          { return true }
+func (Quiet) Crossing(*entity.Entity, Place) bool                          { return true }
 func (Quiet) Turning(Place, Player, int) bool                              { return true }

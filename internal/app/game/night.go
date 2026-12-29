@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -185,7 +186,7 @@ func (g *Game) startDay(l *land) {
 	}
 	c := l.clockOf(l.clock).Clock
 	c.Ticks += morning - (c.Ticks%morning+morning)%morning
-	timepiece{g}.SetClock(l.level, l.clock, c)
+	timepiece{g, plugapi.SkipNightSkip}.SetClock(l.level, l.clock, c)
 }
 
 // home returns where a player comes back after its death, once reachHome is over. ok is false without a bed or anchor. The player

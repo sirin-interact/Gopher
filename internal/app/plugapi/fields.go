@@ -111,7 +111,12 @@ func setting(part func(*session.Settings) *int32) worldField {
 // worldFields are the values of world.get and world.set.
 var worldFields = map[string]worldField{
 	"difficulty": numberField(0, 3, func(a *API, l *tick.Level) int32 { return int32(a.game.Difficulty.Difficulty(l)) },
-		func(a *API, l *tick.Level, v int32) { a.game.Difficulty.SetDifficulty(l, uint8(v)) }),
+		func(a *API, l *tick.Level, v int32) {
+			if a.game.Difficulty.Difficulty(l) != uint8(v) {
+				a.Hardening(nil, l, uint8(v))
+			}
+			a.game.Difficulty.SetDifficulty(l, uint8(v))
+		}),
 	"gameTime": {get: func(a *API, l *tick.Level) any { return a.game.Clocks.GameTime(l) }},
 	"hardcore": flagField(func(a *API, _ *tick.Level) bool { return a.levelInfo().Hardcore },
 		func(a *API, _ *tick.Level, on bool) { a.levelInfo().Hardcore = on }),

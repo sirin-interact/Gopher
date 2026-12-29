@@ -201,6 +201,7 @@ func (s *Entities) setPose(e *entity.Entity, pose uint8) {
 	if e.Body.Pose == pose {
 		return
 	}
+	s.env.Listener.Posed(e, pose)
 	size, _ := s.Types.Size(e.Type, pose, false)
 	edit(e, func(b *entity.Body) { b.Pose, b.Size = pose, size })
 	e.Set(s.known.pose, pose)

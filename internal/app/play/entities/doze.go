@@ -168,7 +168,7 @@ func (t *thought) nap() bool {
 		return false
 	}
 	if t.vanishes() {
-		t.dst = append(t.dst, removeLater(e.ID))
+		t.dst = append(t.dst, removeLater(e.ID, Despawned))
 		return true
 	}
 	t.labors()

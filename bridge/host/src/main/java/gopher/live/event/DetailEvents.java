@@ -1,5 +1,6 @@
 package gopher.live.event;
 
+import com.destroystokyo.paper.event.entity.ThrownEggHatchEvent;
 import com.destroystokyo.paper.event.player.PlayerArmorChangeEvent;
 import com.destroystokyo.paper.event.player.PlayerJumpEvent;
 import com.destroystokyo.paper.event.player.PlayerPickupExperienceEvent;
@@ -11,7 +12,6 @@ import gopher.gen.Learning;
 import gopher.gen.PackStatus;
 import gopher.gen.Vec;
 import gopher.live.Enums;
-import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
 import gopher.live.entity.HostLiving;
@@ -19,7 +19,6 @@ import gopher.live.player.HostPlayer;
 import gopher.live.world.Places;
 import gopher.synth.Constructors;
 import gopher.value.damage.DamageSources;
-import gopher.value.item.Stacks;
 import io.papermc.paper.event.entity.EntityEquipmentChangedEvent;
 import io.papermc.paper.event.entity.EntityKnockbackEvent;
 import io.papermc.paper.event.packet.PlayerChunkLoadEvent;
@@ -119,7 +118,8 @@ final class DetailEvents {
         bridge.on(Events.PlayerSettings.NUMBER, DetailEvents::adjusted, PlayerLocaleChangeEvent.class,
                 PlayerChangedMainHandEvent.class);
         bridge.on(Events.PlayerChunk.NUMBER, DetailEvents::seen, PlayerChunkLoadEvent.class, PlayerChunkUnloadEvent.class);
-        bridge.on(Events.Shatter.NUMBER, DetailEvents::burst, PlayerEggThrowEvent.class, ExpBottleEvent.class);
+        bridge.on(Events.Shatter.NUMBER, DetailEvents::burst, PlayerEggThrowEvent.class, ThrownEggHatchEvent.class,
+                ExpBottleEvent.class);
         bridge.on(Events.EntityShear.NUMBER, DetailEvents::sheared, PlayerShearEntityEvent.class, BlockShearEntityEvent.class);
         bridge.on(Events.Animal.NUMBER, DetailEvents::kept, SheepDyeWoolEvent.class, SheepRegrowWoolEvent.class,
                 EntityEnterLoveModeEvent.class, EntityBreedEvent.class);
@@ -176,7 +176,8 @@ final class DetailEvents {
             if (!EventBridge.hasListener(ExpBottleEvent.getHandlerList())) {
                 return;
             }
-            ExpBottleEvent event = new ExpBottleEvent(bottle, Wire.entity(e.hit()), null, null, e.n());
+            ExpBottleEvent event = new ExpBottleEvent(bottle, Wire.entity(e.hit()),
+                    Wire.block(bottle, e.block()), Wire.face(e.face()), e.n());
             event.setShowEffect(e.on());
             EventBridge.call(e, event);
             if (event.getExperience() != e.n()) {
@@ -187,21 +188,33 @@ final class DetailEvents {
             }
             return;
         }
-        if (!EventBridge.hasListener(PlayerEggThrowEvent.getHandlerList())) {
-            return;
+        Egg egg = Wire.entity(e.id(), Egg.class);
+        EntityType usual = Registries.ENTITIES.get(e.kind());
+        EntityType kind = usual;
+        boolean hatches = e.on();
+        int chicks = e.n();
+        if (e.p() != Entities.NOBODY && EventBridge.hasListener(PlayerEggThrowEvent.getHandlerList())) {
+            PlayerEggThrowEvent event = new PlayerEggThrowEvent(Wire.player(e.p()), egg, hatches, (byte) chicks, kind);
+            EventBridge.call(e, event);
+            chicks = event.getNumHatches();
+            hatches = event.isHatching();
+            kind = event.getHatchingType();
         }
-        EntityType kind = Registries.ENTITIES.get(e.kind());
-        PlayerEggThrowEvent event = new PlayerEggThrowEvent(Wire.player(e.p()), Wire.entity(e.id(), Egg.class),
-                e.on(), (byte) e.n(), kind);
-        EventBridge.call(e, event);
-        if (event.getNumHatches() != e.n()) {
-            e.n(event.getNumHatches());
+        if (EventBridge.hasListener(ThrownEggHatchEvent.getHandlerList())) {
+            ThrownEggHatchEvent event = new ThrownEggHatchEvent(egg, hatches, (byte) chicks, kind);
+            EventBridge.call(e, event);
+            chicks = event.getNumHatches();
+            hatches = event.isHatching();
+            kind = event.getHatchingType();
         }
-        if (event.isHatching() != e.on()) {
-            e.on(event.isHatching());
+        if (chicks != e.n()) {
+            e.n(chicks);
         }
-        if (event.getHatchingType() != kind) {
-            e.kind(Registries.ENTITIES.of(event.getHatchingType()));
+        if (hatches != e.on()) {
+            e.on(hatches);
+        }
+        if (kind != usual) {
+            e.kind(Registries.ENTITIES.of(kind));
         }
     }
 
@@ -389,8 +402,9 @@ final class DetailEvents {
         AreaEffectCloud cloud = Wire.entity(e.id(), AreaEffectCloud.class);
         if (e.potion() != Entities.NOBODY) {
             if (EventBridge.hasListener(LingeringPotionSplashEvent.getHandlerList())) {
-                EventBridge.call(e, new LingeringPotionSplashEvent(
-                        Wire.entity(e.potion(), ThrownPotion.class), Wire.entity(e.hit()), null, null, cloud));
+                ThrownPotion potion = Wire.entity(e.potion(), ThrownPotion.class);
+                EventBridge.call(e, new LingeringPotionSplashEvent(potion, Wire.entity(e.hit()),
+                        Wire.block(potion, e.block()), Wire.face(e.face()), cloud));
             }
             return;
         }

@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -137,12 +138,14 @@ func (c crowd) Login(a port.LoginAttempt, v *port.Admission) {
 
 func (c crowd) Joined(p *session.Player, message *text.Text) {
 	id := c.meet(p).id
-	if !c.bus.Wants(event.KindPlayerJoin) {
-		return
+	if c.bus.Wants(event.KindPlayerJoin) {
+		e := event.PlayerJoin{P: id, Message: shown(message)}
+		c.bus.Fire(&e)
+		put(message, e.Message)
 	}
-	e := event.PlayerJoin{P: id, Message: shown(message)}
-	c.bus.Fire(&e)
-	put(message, e.Message)
+	if body := p.Body(); c.bus.Wants(event.KindEntityEnters) && body.Removed == entity.Alive {
+		c.entering(body, p.Level())
+	}
 }
 
 // Left closes the window first, because afterwards the player is nobody any more to the plugins.
@@ -161,6 +164,9 @@ func (c crowd) Left(p *session.Player, message *text.Text) {
 		e := event.PlayerQuit{P: x.id, Message: shown(message), Reason: uint8(reason)}
 		c.bus.Fire(&e)
 		put(message, e.Message)
+	}
+	if body := p.Body(); body.Removed == entity.Alive {
+		beings{API: c.API}.Going(body, p.Level(), entities.LeftBehind)
 	}
 	c.part(x)
 }

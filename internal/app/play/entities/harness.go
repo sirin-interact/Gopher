@@ -90,7 +90,7 @@ func (s *Entities) unharness(p *Player, e *entity.Entity, m *Mob, slot int, st i
 		}
 		at := e.Body.Pos
 		at.Y += float64(e.Body.Size.Height) / 2
-		s.DropItem(s.Level(e), at, geom.Vec3{Y: 0.2}, worn, pickedAfter)
+		s.shed(e, s.Level(e), at, geom.Vec3{Y: 0.2}, worn)
 		s.noise(p.Entity, noise.Shear)
 		s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:player_sheared_equipment", Item: worn, Entity: e})
 		s.blunt(p, slot, st, 1)

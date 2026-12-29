@@ -325,6 +325,9 @@ func (g *Game) readData() (table *block.Table, err error) {
 	if g.goods, err = bind.NewGoods(table, types, g.log, g.rand.Uint64()); err != nil {
 		return nil, fmt.Errorf("items: %w", err)
 	}
+	if g.api != nil {
+		g.goods.Found = g.api.Looting
+	}
 	g.goods.Loot.Server, g.goods.Loot.Warn = facts{g}, func(err error) { g.log.Warnf("%v", err) }
 	g.items, g.book, g.armor = g.goods.Items, g.goods.Book, g.data.ID("minecraft:attribute", "minecraft:armor")
 	g.softBoots = g.items.Item("minecraft:leather_boots")

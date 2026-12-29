@@ -1,5 +1,6 @@
 package gopher.live.event;
 
+import com.destroystokyo.paper.event.entity.ProjectileCollideEvent;
 import com.destroystokyo.paper.event.player.PlayerElytraBoostEvent;
 import com.google.common.base.Function;
 import gopher.gen.Blast;
@@ -91,7 +92,7 @@ import org.bukkit.inventory.ItemStack;
 /** What happens to entities. */
 final class EntityEvents {
     private static final DamageModifier[] MODIFIERS = DamageModifier.values();
-    private static final ExplosionResult[] BLASTS =
+    static final ExplosionResult[] BLASTS =
             Enums.table(ExplosionResult.class, Blast.values(), ExplosionResult.DESTROY);
     private static final LightningStrikeEvent.Cause[] BOLTS =
             Enums.table(LightningStrikeEvent.Cause.class, Bolt.values(), LightningStrikeEvent.Cause.UNKNOWN);
@@ -117,7 +118,7 @@ final class EntityEvents {
         bridge.on(Events.SpawnerSpawn.NUMBER, EntityEvents::released, SpawnerSpawnEvent.class,
                 TrialSpawnerSpawnEvent.class, EntitySpawnEvent.class);
         bridge.on(Events.EntityRegainHealth.NUMBER, EntityEvents::healed, EntityRegainHealthEvent.class);
-        bridge.on(Events.ProjectileHit.NUMBER, EntityEvents::hit, ProjectileHitEvent.class);
+        bridge.on(Events.ProjectileHit.NUMBER, EntityEvents::hit, ProjectileCollideEvent.class, ProjectileHitEvent.class);
         bridge.on(Events.VehicleDamage.NUMBER, EntityEvents::vehicleDamaged, VehicleDamageEvent.class);
         bridge.on(Events.EntityInteract.NUMBER, EntityEvents::interacted, EntityInteractEvent.class);
         bridge.on(Events.EntityTarget.NUMBER, EntityEvents::targeted, EntityTargetEvent.class);
@@ -291,10 +292,20 @@ final class EntityEvents {
         }
     }
 
+    /** Old plugins know another event for entities that are hit. */
+    @SuppressWarnings("deprecation")
     private static void hit(Events.ProjectileHit e) {
         Projectile projectile = Wire.entity(e.id(), Projectile.class);
         Block block = Wire.block(projectile, e.block());
-        EventBridge.call(e, new ProjectileHitEvent(projectile, Wire.entity(e.hit()), block,
+        Entity target = Wire.entity(e.hit());
+        if (target != null && EventBridge.hasListener(ProjectileCollideEvent.getHandlerList())
+                && !EventBridge.call(e, new ProjectileCollideEvent(projectile, target))) {
+            return;
+        }
+        if (!EventBridge.hasListener(ProjectileHitEvent.getHandlerList())) {
+            return;
+        }
+        EventBridge.call(e, new ProjectileHitEvent(projectile, target, block,
                 block == null ? null : Places.face(e.face())));
     }
 
@@ -340,7 +351,8 @@ final class EntityEvents {
             hit[i] = Wire.entity(e.hit()[i], LivingEntity.class);
             affected.put(hit[i], e.intensity()[i]);
         }
-        PotionSplashEvent event = new PotionSplashEvent(potion, null, null, null, affected);
+        PotionSplashEvent event = new PotionSplashEvent(potion, Wire.entity(e.struck()),
+                Wire.block(potion, e.block()), Wire.face(e.face()), affected);
         EventBridge.call(e, event);
         double[] intensity = new double[hit.length];
         for (int i = 0; i < hit.length; i++) {
@@ -372,6 +384,10 @@ final class EntityEvents {
         EventBridge.call(e, event);
         if (event.shouldConsumeItem() != e.consume()) {
             e.consume(event.shouldConsumeItem());
+        }
+        int projectile = Entities.idOf(event.getProjectile());
+        if (projectile != e.projectile()) {
+            e.projectile(projectile);
         }
     }
 

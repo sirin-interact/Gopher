@@ -126,6 +126,8 @@ type Beings interface {
 	Omen(e *entity.Entity) bool
 	// Dismiss takes a being out of the world, without its loot.
 	Dismiss(e *entity.Entity)
+	// Erase takes something out of the world for a reason in the words of the plugin API.
+	Erase(e *entity.Entity, why string)
 	// Catch keeps a being from falling any farther.
 	Catch(*entity.Entity)
 	// Push changes the speed of an entity. The client of a player is told.

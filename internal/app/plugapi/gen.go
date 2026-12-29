@@ -1213,6 +1213,23 @@ func (v Fuse) String() string {
 	return "unknown"
 }
 
+type Skip uint8
+
+const (
+	SkipCommand Skip = iota
+	SkipNightSkip
+	SkipCustom
+)
+
+var namesSkip = [...]string{"command", "nightSkip", "custom"}
+
+func (v Skip) String() string {
+	if int(v) < len(namesSkip) {
+		return namesSkip[v]
+	}
+	return "unknown"
+}
+
 // Core answers the calls of plugins. Ops of class free also run on goroutines other than the tick goroutine.
 type Core interface {
 	ServerOnline() ([]PlayerInfo, error)                                                                                        // op 100, sync

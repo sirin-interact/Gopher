@@ -113,14 +113,14 @@ func TestEveryWorldHasItsOwnTime(t *testing.T) {
 	r.do(func() {
 		main = r.main().level
 		(rules{r.Game}).SetRule(l, "minecraft:advance_time", 0)
-		timepiece{r.Game}.SetClock(l, r.land(l).clock, cmds.Clock{Ticks: 13000, Rate: 1})
+		timepiece{Game: r.Game}.SetClock(l, r.land(l).clock, cmds.Clock{Ticks: 13000, Rate: 1})
 	})
 	r.until("another tick", func() (gone bool) {
-		r.do(func() { gone = (timepiece{r.Game}).Clock(main, r.land(main).clock).Ticks > 6001 })
+		r.do(func() { gone = (timepiece{Game: r.Game}).Clock(main, r.land(main).clock).Ticks > 6001 })
 		return gone
 	})
 	r.do(func() {
-		if at := (timepiece{r.Game}).Clock(l, r.land(l).clock).Ticks; at != 13000 {
+		if at := (timepiece{Game: r.Game}).Clock(l, r.land(l).clock).Ticks; at != 13000 {
 			t.Errorf("the time of the arena is %d", at)
 		}
 	})
