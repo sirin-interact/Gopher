@@ -2,6 +2,7 @@ package blocks
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -244,7 +245,7 @@ func (l *level) build(at pos, c *Click) result {
 		return refused
 	}
 	if now := l.get(w.at); l.kind(now) == l.kind(s) {
-		l.imprint(w.at, c.Stack)
+		l.imprint(w.at, c.Stack, p)
 		if k := l.kind(now); k.followed != nil {
 			k.followed(l, w.at, now, w)
 		}
@@ -258,12 +259,16 @@ func (l *level) build(at pos, c *Click) result {
 	return done
 }
 
-// imprint gives a new block entity what its item carried.
-func (l *level) imprint(p pos, s item.Stack) {
+// harmful are the classes of blocks that can spawn anything or run commands, so only operators may place them with data of their own.
+var harmful = []string{"CommandBlock", "LecternBlock", "StandingSignBlock", "WallSignBlock", "CeilingHangingSignBlock", "WallHangingSignBlock", "SpawnerBlock", "TrialSpawnerBlock"}
+
+// imprint gives a new block entity what its item carried. by is nil when no player has placed it.
+func (l *level) imprint(p pos, s item.Stack, by Player) {
 	if l.entity(p) == nil {
 		return
 	}
-	more := l.b.env.Items.Imprint(s)
+	bare := slices.Contains(harmful, l.b.table.Data.BlockOf(l.get(p)).Class) && (by == nil || !by.Master())
+	more := l.b.env.Items.Imprint(s, bare)
 	if more == nil {
 		return
 	}

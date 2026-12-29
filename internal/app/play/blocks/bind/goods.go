@@ -230,11 +230,15 @@ func (r *wire) flag() bool     { return r.take(1)[0] != 0 }
 func (r *wire) float() float32 { return math.Float32frombits(binary.BigEndian.Uint32(r.take(4))) }
 func (r *wire) text() string   { return string(r.take(r.count())) }
 
+const mostRolls = 1000 // tools made up by creative players can lose any number of points at once
+
 func (g *Goods) Wear(s item.Stack, points int32) int32 {
 	if !g.Items.Damageable(s) {
 		return 0
 	}
-	if level := g.Enchants.Active(s, g.unbreak); level > 0 {
+	if level := g.Enchants.Active(s, g.unbreak); level > 0 && points > mostRolls {
+		points /= level + 1
+	} else if level > 0 {
 		for range points {
 			if g.rand.Int32N(level+1) > 0 {
 				points--
@@ -283,7 +287,7 @@ func (g *Goods) Washed(s item.Stack) (item.Stack, bool) {
 }
 
 // Imprint moves the components that block entities know into their place and keeps the others as components.
-func (g *Goods) Imprint(s item.Stack) *nbt.Compound {
+func (g *Goods) Imprint(s item.Stack, bare bool) *nbt.Compound {
 	if s.Patch == nil {
 		return nil
 	}
@@ -291,7 +295,7 @@ func (g *Goods) Imprint(s item.Stack) *nbt.Compound {
 	for _, v := range s.Patch.Set {
 		switch name := g.Items.Name("minecraft:data_component_type", v.Type); name {
 		case "minecraft:block_entity_data":
-			if own, ok := v.Data.(*nbt.Compound); ok {
+			if own, ok := v.Data.(*nbt.Compound); ok && !bare {
 				for field, x := range own.All() {
 					if field != "id" {
 						data.Put(field, x)

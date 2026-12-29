@@ -585,8 +585,14 @@ func (t tools) Bottled() item.Stack {
 func (t tools) IsWater(s item.Stack) bool {
 	return s.Item == t.d.ID("minecraft:item", "minecraft:potion")
 }
-func (tools) FitsInBox(item.Stack) bool              { return true }
-func (tools) Imprint(item.Stack) *nbt.Compound       { return nil }
+func (tools) FitsInBox(item.Stack) bool { return true }
+func (tools) Imprint(s item.Stack, bare bool) *nbt.Compound {
+	if s.Patch == nil || bare {
+		return nil
+	}
+	return nbt.NewCompound().Put("CustomName", "x").Put("Delay", int16(7))
+}
+
 func (tools) Washed(s item.Stack) (item.Stack, bool) { return s, false }
 
 // builder is a player who stands where the test puts it.
@@ -597,6 +603,7 @@ type builder struct {
 	hands     [2]item.Stack
 	bar       [9]item.Stack
 	creative  bool
+	master    bool
 	spectator bool
 	sneaking  bool
 	digging   Digging
@@ -620,6 +627,7 @@ func (b *builder) Sneaking() bool           { return b.sneaking }
 func (*builder) Reach() float64             { return 4.5 }
 func (*builder) Builds(pos, state) bool     { return true }
 func (b *builder) Creative() bool           { return b.creative }
+func (b *builder) Master() bool             { return b.master }
 func (b *builder) Spectator() bool          { return b.spectator }
 func (b *builder) Digging() Digging         { return b.digging }
 func (*builder) Tire(float32)               {}

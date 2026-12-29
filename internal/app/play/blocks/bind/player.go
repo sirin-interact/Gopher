@@ -99,10 +99,12 @@ func (x player) Builds(at geom.BlockPos, s registry.State) bool {
 	}
 	now, _ := x.Level().Blocks.Get(at)
 	if x.h.table.In(s, x.h.masters) || x.h.table.In(now, x.h.masters) {
-		return x.Creative() && x.h.Master != nil && x.h.Master(x.p)
+		return x.Master()
 	}
 	return true
 }
+
+func (x player) Master() bool { return x.Creative() && x.h.Master != nil && x.h.Master(x.p) }
 
 func (x player) Held(off bool) item.Stack       { return x.p.Inventory.Get(x.slot(off)) }
 func (x player) SetHeld(off bool, s item.Stack) { x.p.Inventory.Set(x.slot(off), s) }

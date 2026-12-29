@@ -322,7 +322,7 @@ func (d *dispensing) placeBlock() bool {
 	if ok {
 		s := l.b.table.Turn(l.soaked(at, l.b.kinds[id].base), side)
 		if ok = l.free(at, s) && l.set(at, s, notify); ok {
-			l.imprint(at, d.stack)
+			l.imprint(at, d.stack, nil)
 			d.spend(item.Stack{})
 		}
 	}
