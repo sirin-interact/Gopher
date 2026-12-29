@@ -23,6 +23,7 @@ const (
 
 	eventGameMode     = 3
 	eventChunksFollow = 13
+	eventCredits      = 4
 
 	flagFlying       = 2
 	flagMayFly       = 4
@@ -362,6 +363,8 @@ func (b *Bot) onGameEvent(r *layout.Reader) error {
 		}
 	case eventChunksFollow:
 		b.chunksFollow = true
+	case eventCredits: // nobody reads them
+		b.send("client_command", func(w *wire.Writer) { w.VarInt(performRespawn) })
 	}
 	return nil
 }

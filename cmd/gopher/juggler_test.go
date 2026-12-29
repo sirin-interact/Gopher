@@ -147,7 +147,10 @@ func (x *eavesdropper) gateways() {
 	x.order("execute in minecraft:the_end run setblock 100 80 0 minecraft:end_gateway")
 	x.alice.within(landLimit, "the outer islands", func() bool { at := x.alice.Position(); return math.Hypot(at.X, at.Z) > 700 })
 	x.hears("Heard PlayerTeleportEndGatewayEvent Alice END_GATEWAY END_GATEWAY")
-	x.order("execute in minecraft:overworld run tp Alice %d %d %d", x.spot.X, x.spot.Y, x.spot.Z)
+	x.alice.must("arrive again", x.alice.Ready(soon(x.T)))
+	time.Sleep(time.Second) // no portal works for somebody who has just come out of one
+	x.order("execute at Alice run setblock ~ ~ ~ minecraft:end_portal")
+	x.alice.until("the way home after the credits", func() bool { return x.alice.World() == "minecraft:overworld" })
 }
 
 // TestEyesFindStrongholds throws an eye of ender in the land of the game.
