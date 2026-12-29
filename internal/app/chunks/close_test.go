@@ -115,7 +115,7 @@ func TestNothingIsLeftOfAWorldThatCouldNotBeSaved(t *testing.T) {
 	if err := f.CloseLevel(t.Context(), l, true); err == nil || len(f.disk.left) != 0 {
 		t.Errorf("closing says %v, given up is %v", err, f.disk.left)
 	}
-	_ = f.CloseLevel(t.Context(), l, false)
+	must(t, f.CloseLevel(t.Context(), l, false)) // although the disk still complains
 	if !slices.Equal(f.disk.left, []key.Key{lobby}) {
 		t.Errorf("given up is %v", f.disk.left)
 	}
