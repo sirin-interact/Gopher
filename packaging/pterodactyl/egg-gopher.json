@@ -14,7 +14,7 @@
     "Java 25": "ghcr.io/pterodactyl/yolks:java_25"
   },
   "file_denylist": [],
-  "startup": "./gopher -Dterminal.jline=false -Dterminal.ansi=true",
+  "startup": "./gopher -Dterminal.jline=false -Dterminal.ansi=true {{GOPHER_OPTIONS}}",
   "config": {
     "files": "{\"server.properties\": {\"parser\": \"properties\", \"find\": {\"server-ip\": \"0.0.0.0\", \"server-port\": \"{{server.build.default.port}}\", \"query.port\": \"{{server.build.default.port}}\"}}}",
     "startup": "{\"done\": \")! For help, type \"}",
@@ -31,12 +31,32 @@
   "variables": [
     {
       "name": "Gopher version",
-      "description": "A version from the releases page, for example v0.1.0. The newest one if this is latest. Reinstall the server after a change.",
+      "description": "A version from the releases page, for example v0.1.0. The newest one if this is latest. Reinstall the server after a change, its worlds and plugins stay.",
       "env_variable": "GOPHER_VERSION",
       "default_value": "latest",
       "user_viewable": true,
       "user_editable": true,
       "rules": "required|string|max:40|regex:/^[\\w.+-]+$/",
+      "field_type": "text"
+    },
+    {
+      "name": "Minecraft version",
+      "description": "auto takes the version that saved the world, and the newest one for a new world. An existing world is converted if you choose a newer version.",
+      "env_variable": "GOPHER_MINECRAFT",
+      "default_value": "auto",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|in:auto,1.21.11,26.1.2,26.2,26.3,26.4.1",
+      "field_type": "text"
+    },
+    {
+      "name": "Options",
+      "description": "Added to the start command, for example -Xmx2G for the memory of the plugins. Gopher divides the memory of the server by itself if this is empty.",
+      "env_variable": "GOPHER_OPTIONS",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|max:500",
       "field_type": "text"
     }
   ]

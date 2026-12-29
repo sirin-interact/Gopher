@@ -70,3 +70,36 @@ func TestVersionInTheLog(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionOfAPanel(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range []struct{ value, line, want string }{
+		{"1.21.11", "", " for Minecraft 1.21.11\n"},
+		{"1.21.11", "--minecraft 26.2", " for Minecraft 26.2\n"},
+		{"auto", "", " for Minecraft 26.4.1\n"},
+		{"", "", " for Minecraft 26.4.1\n"},
+		{"1.0", "", "gopher: GOPHER_MINECRAFT: Minecraft 1.0 is not supported"},
+		{"1.0", "version", "gopher dev"},
+	} {
+		t.Setenv("GOPHER_MINECRAFT", c.value)
+		if r := gopher(t, dir, c.line); !strings.Contains(r.out+r.problems, c.want) {
+			t.Errorf("%s with %q: got %+v", c.value, c.line, r)
+		}
+	}
+}
+
+func TestPackagingKnowsEveryVersion(t *testing.T) {
+	packaging := filepath.Join("..", "..", "packaging")
+	for file, want := range map[string]string{
+		filepath.Join("pterodactyl", "egg-gopher.json"): "in:auto," + strings.ReplaceAll(supported(), ", ", ","),
+		"release-notes.md": strings.Replace(supported(), ", "+newest(), " and "+newest(), 1),
+	} {
+		content, err := os.ReadFile(filepath.Join(packaging, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(content), want) {
+			t.Errorf("%s does not name the versions as %q", file, want)
+		}
+	}
+}
