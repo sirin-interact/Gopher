@@ -48,11 +48,15 @@ func (l *land) edges() (west, north, east, south float64) {
 	return keep(b.X - half), keep(b.Z - half), keep(b.X + half), keep(b.Z + half)
 }
 
-func (l *land) holds(at geom.BlockPos) bool {
+func (l *land) holds(at geom.BlockPos) bool { return l.within(float64(at.X), float64(at.Z)) }
+
+func (l *land) within(x, z float64) bool {
 	west, north, east, south := l.edges()
-	x, z := float64(at.X), float64(at.Z)
 	return x >= west && x < east && z >= north && z < south
 }
+
+// leaves reports whether a step goes through the border. Those who are outside already may go where they want.
+func (l *land) leaves(from, to geom.Vec3) bool { return !l.within(to.X, to.Z) && l.within(from.X, from.Z) }
 
 // burnBeyond hurts a player who is outside of the border and farther away from it than the settings of the border forgive.
 func (g *Game) burnBeyond(p *person) {

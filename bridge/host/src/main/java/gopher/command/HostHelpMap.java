@@ -1,5 +1,6 @@
 package gopher.command;
 
+import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -13,6 +14,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandMap;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.PluginIdentifiableCommand;
+import org.bukkit.command.defaults.BukkitCommand;
 import org.bukkit.help.GenericCommandHelpTopic;
 import org.bukkit.help.HelpMap;
 import org.bukkit.help.HelpTopic;
@@ -23,10 +25,19 @@ import org.bukkit.help.IndexHelpTopic;
 /** Topics behind /help: one per command, one per plugin and an index over everything. */
 public abstract class HostHelpMap implements HelpMap {
     private static final Logger LOG = Logger.getLogger("Gopher");
+    private static final String EVERYTHING = "All";
 
     private final Map<String, HelpTopic> topics =
             Collections.synchronizedMap(new TreeMap<>(HelpTopicComparator.topicNameComparatorInstance()));
     private final Map<Class<?>, HelpTopicFactory<Command>> factories = new HashMap<>();
+    private HelpFile file = HelpFile.EMPTY;
+
+    /** Topics of the administrator come first, so that no plugin takes their names. */
+    public synchronized void open(Path path) {
+        file = HelpFile.read(path, LOG);
+        file.texts().forEach(this::addTopic);
+        file.lists(topics).forEach(this::addTopic);
+    }
 
     @Override
     public synchronized HelpTopic getHelpTopic(String name) {
@@ -51,7 +62,7 @@ public abstract class HostHelpMap implements HelpMap {
 
     @Override
     public List<String> getIgnoredPlugins() {
-        return List.of();
+        return file.ignoredPlugins();
     }
 
     @Override
@@ -62,9 +73,11 @@ public abstract class HostHelpMap implements HelpMap {
 
     /** Adds what the command map offers. Topics that plugins added themselves stay. */
     synchronized void index(CommandMap commands) {
+        List<String> silent = getIgnoredPlugins();
+        boolean none = silent.contains(EVERYTHING);
         Map<String, Collection<HelpTopic>> byPlugin = new TreeMap<>();
         for (Command command : commands.getKnownCommands().values()) {
-            boolean hidden = commands.getCommand(command.getLabel()) != command;
+            boolean hidden = none || commands.getCommand(command.getLabel()) != command || silent.contains(ownerOf(command));
             HelpTopic topic = hidden ? null : topicOf(command);
             if (topic == null) {
                 continue;
@@ -76,9 +89,22 @@ public abstract class HostHelpMap implements HelpMap {
         }
         byPlugin.forEach((plugin, own) -> topics.putIfAbsent(plugin, new IndexHelpTopic(
                 plugin, "All commands for " + plugin, null, own, "Below is a list of all " + plugin + " commands:")));
+        file.amend(topics);
         Collection<HelpTopic> all = newTopicSet();
-        all.addAll(topics.values());
+        topics.forEach((name, topic) -> {
+            if (!name.isEmpty() && (file.listsCommands() || !name.startsWith("/"))) {
+                all.add(topic);
+            }
+        });
         topics.put("", new IndexHelpTopic("Index", null, null, all, "Use /help [n] to get page n of help."));
+    }
+
+    /** Who a command belongs to in the words of help.yml. */
+    private static String ownerOf(Command command) {
+        if (command instanceof PluginIdentifiableCommand owned && owned.getPlugin() != null) {
+            return owned.getPlugin().getName();
+        }
+        return command instanceof BukkitCommand ? "Bukkit" : "Minecraft";
     }
 
     private static Collection<HelpTopic> newTopicSet() {

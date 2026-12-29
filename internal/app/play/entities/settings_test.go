@@ -308,3 +308,19 @@ func TestSettingsOfDespawning(t *testing.T) {
 	}
 	equal(t, "a zombie 40 blocks away", [2]bool{left(-1, -1), left(-1, 36)}, [2]bool{true, false})
 }
+
+func TestAgeIsSaved(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	horse, _ := b.put("horse", 5.5, 64, 0.5)
+	b.pass(30)
+	for name, saved := range map[string]*nbt.Compound{"horse": b.Save(horse), "player": b.SavePlayer(p)} {
+		equal(t, "age of the "+name, number(saved, "Spigot.ticksLived", 0), 30)
+	}
+	old, err := b.Load(nbt.NewCompound().Put("id", "minecraft:cow").Put("Pos", doubles(geom.Vec3{X: 9.5, Y: 64, Z: 0.5})).Put("Spigot.ticksLived", int32(5000)))
+	if err != nil || b.Enter(old, b.level) != nil {
+		t.Fatal(err)
+	}
+	b.pass(5)
+	equal(t, "age of a cow", number(b.Save(old), "Spigot.ticksLived", 0), 5005)
+}

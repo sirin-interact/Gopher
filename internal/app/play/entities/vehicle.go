@@ -330,9 +330,7 @@ func (s *Entities) remount(r *room, p *Player) {
 		return
 	}
 	p.data.Delete(rootVehicle)
-	if s.Enter(e, r.Level) != nil {
-		return // it was saved with its chunk, too
-	}
+	_ = s.Enter(e, r.Level) // which fails when it was saved with its chunk, too
 	seat, _ := saved.Get("Attach")
 	id, _ := uuidOf(seat)
 	if v := r.ents.ByUUID(id); v != nil && p.Vehicle == 0 && !p.Dead() && !p.sleeps && between(v.Body.Pos, p.Body.Pos) < besideMount {
@@ -657,9 +655,17 @@ func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 // TakeVehicle moves what a player rides into its file, together with the other riders, when it leaves the game. A vehicle that
 // carries another player stays.
 func (s *Entities) TakeVehicle(p *Player, file *nbt.Compound) {
+	if root := s.NoteVehicle(p, file); root != nil {
+		s.unload(root)
+	}
+}
+
+// NoteVehicle writes what a player rides into its file, so that both are together again after a crash. It returns the lowest
+// of the vehicles, or nil when the player rides on nothing of its own.
+func (s *Entities) NoteVehicle(p *Player, file *nbt.Compound) *entity.Entity {
 	r := s.roomOf(p.Entity)
 	if r == nil || !s.in(r, p.Entity) || p.Vehicle == 0 {
-		return
+		return nil
 	}
 	seat := r.ents.ByID(p.Vehicle)
 	root := seat
@@ -669,12 +675,12 @@ func (s *Entities) TakeVehicle(p *Player, file *nbt.Compound) {
 		}
 	}
 	if !alive(seat) || !alive(root) || isPlayer(root) || s.crew(r, root, 0) != 1 {
-		return
+		return nil
 	}
 	if !Fleeting(root) {
 		file.Put(rootVehicle, nbt.NewCompound().Put("Attach", uuidInts(seat.UUID)).Put("Entity", s.Save(root)))
 	}
-	s.unload(root)
+	return root
 }
 
 func entityOf(e *entity.Entity) *entity.Entity {

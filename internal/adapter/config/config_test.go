@@ -586,11 +586,15 @@ func TestManyChangesAreNamedOnce(t *testing.T) {
 	}
 }
 
-func TestHelpIsNamed(t *testing.T) {
+func TestHelpNeedsPlugins(t *testing.T) {
 	for content, want := range map[string]string{
 		"# nothing but comments\n": "", "ignore-plugins: [All]\ngeneral-topics: {Rules: {}}\n": "ignore-plugins, general-topics in help.yml", "a: b: c\n": "help.yml: ",
 	} {
-		_, log := files{"server.properties": "white-list=false\n", "help.yml": content}.load(t)
+		c, log := files{"server.properties": "white-list=false\n", "help.yml": content}.load(t)
+		if len(log.warn) > 0 {
+			t.Errorf("%q: got %q although there may be plugins", content, log.warn)
+		}
+		c.WithoutPlugins()
 		if want == "" && len(log.warn) > 0 || want != "" && (len(log.warn) != 1 || !strings.Contains(log.warn[0], want)) {
 			t.Errorf("%q: got %q", content, log.warn)
 		}
