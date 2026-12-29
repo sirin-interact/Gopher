@@ -31,6 +31,8 @@ type Map struct {
 	Banners                     []Banner
 	Frames                      []Frame
 
+	Quest *Quest // of maps that lead somewhere, nil for all others
+
 	Edition uint64  // grows with everything that its file does not know yet
 	Fresh   Changes // of the picture, for those who look at it
 	extra   *nbt.Compound
@@ -48,6 +50,25 @@ type Frame struct {
 	At     geom.BlockPos
 	Turn   int32 // degrees
 	Entity int32
+}
+
+// Quest is what a map leads to. Looking for it takes a while, so somebody may have the map before it is done.
+type Quest struct {
+	From        geom.BlockPos
+	Destination string // a tag of structures
+	Decoration  string
+	Radius      int32
+	Fresh, Done bool
+	Goal        *nbt.Compound // the marks that belong to the item, nil when nothing was found
+}
+
+// Reach ends the quest of a map with what was found.
+func (m *Map) Reach(x, z, middleX, middleZ int32, pixels []byte) {
+	m.X, m.Z = middleX, middleZ
+	copy(m.Pixels[:], pixels)
+	m.Quest.Done = true
+	m.Quest.Goal = nbt.NewCompound().Put("+", nbt.NewCompound().Put("type", m.Quest.Decoration).Put("x", float64(x)).Put("z", float64(z)).Put("rotation", float32(180)))
+	m.Edition++
 }
 
 // New returns the empty map of the tile of a dimension that has a place in it.

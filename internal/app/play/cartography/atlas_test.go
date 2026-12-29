@@ -8,6 +8,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/chart"
 	"github.com/sirin-interact/gopher/internal/domain/chart/charttest"
@@ -419,6 +420,65 @@ func TestBanners(t *testing.T) {
 	d.world.Set(at, charttest.Air)
 	if d.steps(200); len(m.Banners) != 0 {
 		t.Error("the mark of a banner that is gone stays")
+	}
+}
+
+// TestQuests gives somebody a map before anybody knows where it leads.
+func TestQuests(t *testing.T) {
+	d := newDesk(t)
+	var asked []chart.Quest
+	var answers []func(*port.Found)
+	d.atlas.opt.Seek = func(_ key.Key, zoom uint8, q chart.Quest, done func(*port.Found)) {
+		if zoom != 1 {
+			t.Errorf("a map of the scale %d", zoom)
+		}
+		asked, answers = append(asked, q), append(answers, done)
+	}
+	alice := d.join(geom.Vec3{})
+	want := chart.Quest{From: geom.BlockPos{X: 5}, Destination: "minecraft:on_treasure_maps", Decoration: "minecraft:red_x", Radius: 50}
+	blank := item.Stack{Item: d.items.Item("minecraft:map"), Count: 1}
+	st := d.atlas.Lead(blank, overworld, 1, want)
+	if d.items.Name("minecraft:item", st.Item) != "minecraft:filled_map" || d.atlas.Grows(st) {
+		t.Fatalf("the map is %+v", st)
+	}
+	alice.goods.Set(0, st)
+	alice.goods.Set(1, d.atlas.Lead(blank, overworld, 1, want))
+	d.steps(5)
+
+	// The server stops before the first answer comes. The next one asks again.
+	saved := d.atlas.Of(st).Save()
+	again, err := chart.Read(0, saved)
+	if err != nil || again.Quest == nil || again.Quest.Done || again.Quest.From != want.From || again.Quest.Destination != want.Destination || len(asked) != 2 {
+		t.Fatalf("saved as %+v, %v", again.Quest, err)
+	}
+	pixels := make([]byte, chart.Side*chart.Side)
+	pixels[7] = 3
+	found := &port.Found{X: 640, Z: 0, Pixels: pixels}
+	found.At.X, found.At.Z = 700, 10
+	answers[0](found)
+	answers[0](nil)
+	answers[1](nil)
+	alice.take()
+	d.steps(3)
+	marks, _ := d.items.Get(alice.goods.Get(0), d.items.Types.MapDecorations)
+	c, _ := marks.(*nbt.Compound)
+	if goal, _ := c.Compound("+"); goal == nil || alice.goods.Get(1) != blank {
+		t.Fatalf("Alice has %+v and %+v", alice.goods.Get(0), alice.goods.Get(1))
+	}
+	d.steps(5)
+	got := alice.take()
+	last := got[len(got)-1]
+	red := 0
+	for _, m := range last.Marks {
+		if m.Type == 4 && m.X == 60 && m.Y == 10 && m.Turn == 8 {
+			red++
+		}
+	}
+	if red != 1 || last.Pixels[7] != 3 {
+		t.Errorf("Alice sees %+v", last.Marks)
+	}
+	if again, _ = chart.Read(0, d.atlas.Of(st).Save()); again.X != 640 || !again.Quest.Done || again.Quest.Goal == nil {
+		t.Errorf("saved as %+v", again.Quest)
 	}
 }
 

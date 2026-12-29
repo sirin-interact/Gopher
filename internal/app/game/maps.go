@@ -1,16 +1,25 @@
 package game
 
 import (
+	"context"
+	"strings"
+	"time"
+
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/cartography"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/chart"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 func (g *Game) addAtlas() {
@@ -30,8 +39,48 @@ func (g *Game) addAtlas() {
 	if g.api != nil {
 		o.Listener = g.api.Charts()
 	}
+	if t, ok := g.opt.Terrain.(port.Treasurer); ok {
+		o.Seek = g.seeker(t)
+		g.goods.Treasure = g.treasure
+	}
 	g.atlas = cartography.New(o)
 	g.book.Grows, g.book.Finish = g.atlas.Grows, g.atlas.Finish
+}
+
+const longestQuest = 5 * time.Minute
+
+// seeker asks the generator of the game, on a goroutine of its own because that takes long.
+func (g *Game) seeker(t port.Treasurer) func(key.Key, uint8, chart.Quest, func(*port.Found)) {
+	return func(name key.Key, zoom uint8, q chart.Quest, done func(*port.Found)) {
+		var dim *world.Dimension
+		for l := range g.all() {
+			if l.dim.Key == name {
+				dim = l.dim
+			}
+		}
+		if dim == nil {
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), longestQuest)
+			defer cancel()
+			found, err := t.Treasure(ctx, dim, port.Treasure{From: q.From, Destination: q.Destination, Radius: q.Radius, Fresh: q.Fresh, Zoom: zoom})
+			if err != nil {
+				g.log.Warnf("A map finds no treasure for now: %v", err)
+				return
+			}
+			g.opt.Engine.Post(func() { done(found) })
+		}()
+	}
+}
+
+// treasure makes a map in a chest lead somewhere, in worlds that have structures.
+func (g *Game) treasure(at blocks.Place, st item.Stack, want loot.Treasure) item.Stack {
+	name := g.data.Items[st.Item].Key
+	if maker, _ := g.levels.generator(at.Level.Dim); !g.levels.structures || maker != g.opt.Terrain || !strings.HasSuffix(string(name), "map") {
+		return st
+	}
+	return g.atlas.Lead(st, at.Level.Dim.Key, want.Zoom, chart.Quest{From: at.Pos, Destination: want.Destination, Decoration: want.Decoration, Radius: want.Radius, Fresh: want.Fresh})
 }
 
 // Pending, HidesAnybody and Hides make a person somebody who looks at maps.

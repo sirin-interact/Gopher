@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/chart"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -35,6 +36,7 @@ type Goods interface {
 	Rev() uint64
 	Len() int
 	Get(slot int) item.Stack
+	Set(slot int, st item.Stack)
 }
 
 // Listener hears of maps before anybody sees them, and draws those that are not only of land.
@@ -64,6 +66,8 @@ type Options struct {
 	Background work.Background
 	Post       func(func()) // to the tick goroutine
 	Listener   Listener     // may be nil
+	// Seek looks for what a map leads to and calls done on the tick goroutine, or never when it cannot. It may be nil.
+	Seek func(dim key.Key, zoom uint8, q chart.Quest, done func(*port.Found))
 }
 
 // Atlas knows the maps that somebody uses.
@@ -174,6 +178,12 @@ func (a *Atlas) arrive(s *sheet, saved *nbt.Compound, err error) {
 
 func (a *Atlas) begin(s *sheet) {
 	s.state, s.stale = ready, true
+	if s.Quest != nil {
+		s.note(s.Quest.Goal)
+		if !s.Quest.Done && a.opt.Seek != nil {
+			a.opt.Seek(s.Dim, s.Scale, *s.Quest, func(found *port.Found) { a.reach(s, found) })
+		}
+	}
 	if a.opt.Listener != nil {
 		a.born = append(a.born, s)
 	}
@@ -249,7 +259,7 @@ func (a *Atlas) Item(m *chart.Map) item.Stack {
 // Grows reports whether a map can show more land: it is not locked, has not the largest scale and leads to no treasure.
 func (a *Atlas) Grows(st item.Stack) bool {
 	m := a.Of(st)
-	return m != nil && !m.Locked && m.Scale < chart.Coarse && !a.leads(st)
+	return m != nil && !m.Locked && m.Scale < chart.Coarse && m.Quest == nil && !a.leads(st)
 }
 
 // leads reports whether an item has a mark of its own, as maps to treasures do.

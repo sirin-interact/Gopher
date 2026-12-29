@@ -8,7 +8,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
-var known = []string{"dimension", "xCenter", "zCenter", "scale", "colors", "trackingPosition", "unlimitedTracking", "locked", "banners", "frames"}
+var known = []string{"dimension", "xCenter", "zCenter", "scale", "colors", "trackingPosition", "unlimitedTracking", "locked", "banners", "frames", questKey}
+
+// questKey is where files have what the game itself does not know: a map whose target is still looked for.
+const questKey = "gopher:quest"
 
 // Read makes a map of its saved form, which the map keeps.
 func Read(id int32, c *nbt.Compound) (*Map, error) {
@@ -43,10 +46,38 @@ func Read(id int32, c *nbt.Compound) (*Map, error) {
 		entity, _ := f.Int32("entity_id")
 		m.Frames = append(m.Frames, Frame{At: at, Turn: turn, Entity: entity})
 	})
+	if q, ok := c.Compound(questKey); ok {
+		m.Quest = readQuest(q)
+	}
 	for _, name := range known {
 		m.extra.Delete(name)
 	}
 	return m, nil
+}
+
+func readQuest(c *nbt.Compound) *Quest {
+	q := &Quest{}
+	if v, _ := c.Get("from"); v != nil {
+		if at, ok := v.([]int32); ok && len(at) == 3 {
+			q.From = geom.BlockPos{X: at[0], Y: at[1], Z: at[2]}
+		}
+	}
+	q.Destination, _ = c.String("destination")
+	q.Decoration, _ = c.String("decoration")
+	q.Radius, _ = c.Int32("radius")
+	q.Fresh, _ = c.Bool("fresh")
+	q.Done, _ = c.Bool("done")
+	q.Goal, _ = c.Compound("goal")
+	return q
+}
+
+func (q *Quest) save() *nbt.Compound {
+	c := nbt.NewCompound().Put("from", []int32{q.From.X, q.From.Y, q.From.Z}).Put("destination", q.Destination).Put("decoration", q.Decoration)
+	c.Put("radius", q.Radius).PutBool("fresh", q.Fresh).PutBool("done", q.Done)
+	if q.Goal != nil {
+		c.Put("goal", q.Goal)
+	}
+	return c
 }
 
 func each(c *nbt.Compound, name string, f func(*nbt.Compound, geom.BlockPos)) {
@@ -80,6 +111,9 @@ func (m *Map) Save() *nbt.Compound {
 		frames.Append(nbt.NewCompound().Put("pos", []int32{f.At.X, f.At.Y, f.At.Z}).Put("rotation", f.Turn).Put("entity_id", f.Entity))
 	}
 	c.Put("banners", banners).Put("frames", frames)
+	if m.Quest != nil {
+		c.Put(questKey, m.Quest.save())
+	}
 	for name, v := range m.extra.All() {
 		c.Put(name, v)
 	}

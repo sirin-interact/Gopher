@@ -28,6 +28,10 @@ func (a *Atlas) Turn(t *tick.Tick) {
 				a.want(s)
 				continue
 			}
+			if q := s.Quest; q != nil && q.Done && c.marks == nil {
+				a.settle(r, c, q)
+				break // the slots are others now
+			}
 			at := a.look(s, r)
 			if at.carried+1 < a.now {
 				s.stale = true
@@ -117,7 +121,7 @@ const mostNotes = 16
 
 // note remembers the marks that an item brings along.
 func (s *sheet) note(marks *nbt.Compound) {
-	if marks.Len() > 0 && len(s.extra) < mostNotes && !slices.Contains(s.extra, marks) {
+	if marks.Len() > 0 && len(s.extra) < mostNotes && !slices.ContainsFunc(s.extra, func(o *nbt.Compound) bool { return o == marks || nbt.Equal(o, marks) }) {
 		s.extra = append(s.extra, marks)
 		s.stale = true
 	}

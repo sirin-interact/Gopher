@@ -254,3 +254,48 @@ func testWallOfMaps(t *testing.T, k *kit) {
 	}
 	r.stop()
 }
+
+// TestTreasureMaps opens a chest from a shipwreck, whose map the code of the game completes meanwhile.
+func TestTreasureMaps(t *testing.T) { oneByOne(t, testTreasureMaps) }
+
+func testTreasureMaps(t *testing.T, k *kit) {
+	r := k.startLand(t, k.landFolder(t, "difficulty=peaceful\n"))
+	alice := r.join(client.Options{Name: "Alice"})
+	at := geom.BlockPos{X: 8, Y: 280, Z: 8}
+	r.command("minecraft:tp Alice 6.5 280 8.5")
+	alice.within(landLimit, "the land", func() bool { _, loaded := alice.Block(at); return loaded && alice.feet().X == 6 })
+	r.command("fill 4 279 4 12 279 12 minecraft:stone")
+	r.command(fmt.Sprintf("setblock %d %d %d minecraft:chest{LootTable:%q}", at.X, at.Y, at.Z, "minecraft:chests/shipwreck_map"))
+	r.command("minecraft:tp Alice 6.5 280 8.5")
+	r.command("gamemode survival Alice")
+	alice.seesBlock(at, "minecraft:chest")
+	alice.until("the place", func() bool { return alice.feet() == geom.BlockPos{X: 6, Y: 280, Z: 8} })
+	alice.must("open the chest", alice.Open(soon(t), at, geom.West))
+	name := key.Key("minecraft:filled_map")
+	if k.data.ID("minecraft:item", "minecraft:buried_treasure_map") > 0 {
+		name = "minecraft:buried_treasure_map"
+	}
+	slot := alice.slotOf(name)
+	if slot < 0 {
+		t.Fatalf("there is no map in the chest: %v", alice.Slots())
+	}
+	alice.must("take the map", alice.Click(slot, 0, client.QuickMove))
+	alice.must("close the chest", alice.CloseWindow())
+	started := time.Now()
+	var m client.Map
+	alice.within(landLimit, "where the treasure is", func() bool { m, _ = alice.Map(0); return hasMark("red_x")(m) })
+	t.Logf("the treasure was found after %v", time.Since(started).Round(100*time.Millisecond))
+	drawn := 0
+	for _, c := range m.Pixels {
+		if c != 0 {
+			drawn++
+		}
+	}
+	if drawn < 1000 || m.Scale != 1 {
+		t.Errorf("%d pixels of the coast are drawn with the scale %d", drawn, m.Scale)
+	}
+	if n := alice.carries(name); n != 1 {
+		t.Errorf("Alice has %d maps", n)
+	}
+	r.stop()
+}

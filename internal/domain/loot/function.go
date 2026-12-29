@@ -3,6 +3,7 @@ package loot
 import (
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
@@ -122,8 +123,20 @@ func (p *parser) function(n datafile.Node) modifier {
 			return s
 		}
 	case "minecraft:exploration_map":
-		// Vanilla returns the item as it was when it finds no structure. The search needs terrain data this server lacks.
-		return unchanged
+		want := Treasure{Destination: "minecraft:on_treasure_maps", Decoration: "minecraft:mansion", Zoom: uint8(min(max(n.Field("zoom").IntOr(2), 0), 4)),
+			Radius: n.Field("search_radius").IntOr(50), Fresh: n.Field("skip_existing_chunks").BoolOr(true)}
+		if to := n.Field("destination"); to.IsText() {
+			want.Destination = strings.TrimPrefix(to.Name(), "#")
+		}
+		if sign := n.Field("decoration"); sign.Present() {
+			want.Decoration = sign.Name()
+		}
+		return func(x *Context, s item.Stack) item.Stack {
+			if x.Treasure == nil || x.World == nil {
+				return s
+			}
+			return x.Treasure(s, want)
+		}
 	case "minecraft:set_components":
 		patch := n.Field("components").Patch(c)
 		return func(_ *Context, s item.Stack) item.Stack { return c.Overlay(s, patch) }
