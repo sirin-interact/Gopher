@@ -154,8 +154,12 @@ func (s *Entities) detonate(r *room, to *entity.Entity, d *deedOf) {
 	}
 	about := d.Blast
 	x := Blast{
-		At: plus(to.Body.Pos, about.Offset), Power: about.Radius, Fire: about.Fire, Spares: !about.Breaks, Push: about.Push, Works: about.Works, Walls: about.Immune,
-		Small: max(about.Small, 0), Large: max(about.Large, 0), Sound: max(about.Sound, 0), By: d.owner,
+		At: plus(to.Body.Pos, about.Offset), Power: about.Radius, Fire: about.Fire, Push: about.Push, Works: about.Works, Walls: about.Immune, Decay: about.Breaks,
+		Spares: about.Breaks == "" || about.Breaks == "minecraft:mob_explosion_drop_decay" && !s.rule(r.Level, "minecraft:mob_griefing"),
+		Small:  max(about.Small, 0), Large: max(about.Large, 0), Sound: max(about.Sound, 0), By: d.owner,
+	}
+	if x.Push == 0 {
+		x.Push = math.SmallestNonzeroFloat32 // or it would be a real explosion
 	}
 	if about.Damage != registry.None {
 		x.Harm = s.data.Reg[damageTypes].Key(about.Damage)
