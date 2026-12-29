@@ -184,10 +184,10 @@ jobs:
       - name: Pterodactyl
         run: |
           egg=packaging/pterodactyl/egg-gopher.json
-          mkdir egg tools
-          jq -r .scripts.installation.script "$egg" >tools/install
-          install -m 755 packaging/pterodactyl/curl-of-the-tests tools/curl
-          docker run --rm --volume "$PWD/egg:/mnt/server" --volume "$PWD/dist:/dist" --volume "$PWD/tools:/tools" --env GOPHER_VERSION=latest \
+          mkdir egg egg-tools
+          jq -r .scripts.installation.script "$egg" >egg-tools/install
+          install -m 755 packaging/pterodactyl/curl-of-the-tests egg-tools/curl
+          docker run --rm --volume "$PWD/egg:/mnt/server" --volume "$PWD/dist:/dist" --volume "$PWD/egg-tools:/tools" --env GOPHER_VERSION=latest \
             ghcr.io/pterodactyl/installers:alpine ash -c 'PATH=/tools:$PATH ash /tools/install'
           cmp egg/gopher dist/gopher-linux-amd64
           sudo chown -R 988:988 egg
