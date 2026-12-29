@@ -2,6 +2,7 @@ package cmds
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -62,6 +63,7 @@ func TestSuggestionLimit(t *testing.T) {
 func TestTree(t *testing.T) {
 	g := newGame()
 	c := New(g.env())
+	before := len(c.Whole().Nodes)
 	if err := c.AddAliases(Aliases{"msg": {"say $1-"}, "hello": {"say hello"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +104,9 @@ func TestTree(t *testing.T) {
 		t.Error(names(spaced, 0))
 	}
 	spaced = c.Tree(anyone(command.Owner), true)
+	if whole := c.Whole(); len(whole.Nodes) <= before || !reflect.DeepEqual(whole, spaced) {
+		t.Errorf("the whole tree has %d nodes, %d without aliases, and that of an owner has %d", len(whole.Nodes), before, len(spaced.Nodes))
+	}
 	same(t, "a command with its namespace", names(spaced, child(spaced, "minecraft:give")), "targets")
 	if long, short := spaced.Nodes[child(spaced, "minecraft:give")], spaced.Nodes[child(spaced, "give")]; !slices.Equal(long.Children, short.Children) {
 		t.Errorf("has children of its own: %v and %v", long.Children, short.Children)

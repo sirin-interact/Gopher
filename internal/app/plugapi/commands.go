@@ -278,8 +278,8 @@ func (a *API) treeFor(p *peer) *out.Commands {
 		tree.Nodes[i] = nodeOf(n)
 	}
 	p.core = coreNames(tree)
-	if own := a.ownTree(p); own != nil {
-		graft(tree, own, p.core)
+	if _, ok := a.game.Crowd.Of(p.Body()); ok {
+		graft(tree, a.game.Commands.Whole(), p.core)
 	}
 	tree.Nodes[0].Children = a.offered(p, tree, tree.Nodes[0].Children)
 	return tree
@@ -293,14 +293,6 @@ func connected(nodes []Node) bool {
 		}
 	}
 	return true
-}
-
-func (a *API) ownTree(p *peer) *out.Commands {
-	player, ok := a.game.Crowd.Of(p.Body())
-	if !ok {
-		return nil
-	}
-	return a.game.Commands.Tree(&lister{Sender: player}, true)
 }
 
 func nodeOf(n Node) out.CommandNode {
