@@ -125,7 +125,27 @@ func (h hot) kinds() []kind {
 			}
 			return &m, fields{"entityIds": ids}
 		}},
-	}, append(h.changing(), h.away()...)...)
+	}, append(append(h.changing(), h.away()...), h.asked()...)...)
+}
+
+// asked lists what plugins and commands ask a client to do.
+func (h hot) asked() []kind {
+	list := []kind{
+		{"player_look_at", func() (out.Message, fields) {
+			m := out.LookAt{At: h.place(), Entity: -1}
+			return &m, fields{"x": m.At.X, "y": m.At.Y, "z": m.At.Z, "atEntity": false, "entity": 0.0, "fromAnchor": "FEET", "toAnchor": nil}
+		}},
+		{"custom_chat_completions", func() (out.Message, fields) {
+			n := h.IntN(3)
+			return &out.ChatWords{Op: uint8(n), List: []string{"hi"}}, fields{"action": [...]string{"ADD", "REMOVE", "SET"}[n], "entries": []any{"hi"}}
+		}},
+	}
+	if h.since(777) {
+		list = append(list, kind{"post_effects", func() (out.Message, fields) {
+			return &out.PostEffects{List: []key.Key{"minecraft:invert"}}, fields{"postEffects": []any{"minecraft:invert"}}
+		}})
+	}
+	return list
 }
 
 // away lists what a client is told about other servers and about this one, in the game and while it is being configured.
