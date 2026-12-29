@@ -40,7 +40,7 @@ func TestWitherRosesHurt(t *testing.T) {
 func TestEggsHatch(t *testing.T) {
 	whereKnown(t, "minecraft:sniffer_egg", func(t *testing.T, s *scene) {
 		s.put(p3(0, 1, 0), "sniffer_egg")
-		s.until(3*(snifferStage+snifferLate), "a sniffer", func() bool { return len(s.crowd.hatched) > 0 })
+		s.until(int(Usual().Hatch)+3*snifferLate, "a sniffer", func() bool { return len(s.crowd.hatched) > 0 })
 		if s.expect(p3(0, 1, 0), "air"); s.crowd.hatched[0] != "minecraft:sniffer" {
 			t.Errorf("%v hatches", s.crowd.hatched)
 		}

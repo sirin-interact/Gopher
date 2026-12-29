@@ -89,6 +89,9 @@ func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, strength float6
 			h.taking = o.ID
 			return true
 		}
+		if w.room.set.FreeVessels && w.room.set.OnlyPlayersPush && !isPlayer(o) {
+			return true
+		}
 		h.pushed = plus(h.pushed, apart(b.Pos, o.Body.Pos, strength))
 		others++
 		return others < mostShoving

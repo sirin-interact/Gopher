@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"go.yaml.in/yaml/v3"
@@ -58,6 +59,7 @@ type Global struct {
 	// Blocks that keep their state whatever is next to them, as plugins that make blocks of their own want it.
 	FrozenBlocks struct{ Chorus, Mushrooms, Notes, Strings bool }
 
+	OrbGroups     Int                // orbs of experience of different ones never flow together
 	ForcedStats   map[string]int     // custom statistics that never change
 	Highest       map[string]float64 // of attributes, where it is not that of the game
 	Timeout       time.Duration      // after which a server that hangs is ended, 0 for never
@@ -80,6 +82,13 @@ type Global struct {
 	LookForUpdates     bool
 	CheckNames         bool
 	PacketLimit        PacketLimit
+	TabLimit           SpamLimit // requests for suggestions
+	RecipeLimit        SpamLimit // clicks in the recipe book
+	CatchUp            Int       // ticks that follow each other without a pause after a slow one
+	Leniency           float64   // blocks that a client may touch beyond its reach
+	EmptyTeams         bool      // are saved
+	LuckyLoot          bool      // luck counts for all loot, not only for what has a quality
+	KindTraders        bool      // prices never fall because nobody buys something
 
 	MinimumAPI       string // empty for any
 	PermissionsFile  string
@@ -122,7 +131,17 @@ type PacketLimit struct {
 	Interval time.Duration
 	Drop     bool // drop packets instead of ending the connection
 	Message  text.Text
+	Own      map[string]PacketRule // for kinds of packets, by their names
 }
+
+type PacketRule struct {
+	Rate     float64
+	Interval time.Duration
+	Drop     bool
+}
+
+// SpamLimit is how much of something a client may ask for. The count rises by Step each time and falls by one per tick. Without Most there is no limit.
+type SpamLimit struct{ Step, Most int }
 
 // Forwarding is the way a proxy tells who a player is.
 type Forwarding struct {
@@ -180,7 +199,15 @@ func (s *settings) global(version string) Global {
 			Interval: time.Duration(min(max(0, s.decimal("packet-limiter.all-packets.interval", 7)), 3600) * float64(time.Second)),
 			Drop:     s.choice("packet-limiter.all-packets.action", 0, "KICK", "DROP") == 1,
 			Message:  s.message("packet-limiter.kick-message", "<red><lang:disconnect.exceeded_packet_rate>", ""),
+			Own:      s.packetRules("packet-limiter.overrides"),
 		},
+		TabLimit:    SpamLimit{s.number("spam-limiter.tab-spam-increment", 1, 0, math.MaxInt16), s.number("spam-limiter.tab-spam-limit", 500, 0, math.MaxInt32)},
+		RecipeLimit: SpamLimit{s.number("spam-limiter.recipe-spam-increment", 1, 0, math.MaxInt16), s.number("spam-limiter.recipe-spam-limit", 20, 0, math.MaxInt32)},
+		CatchUp:     s.optional("misc.catchup-ticks", byGame, 0),
+		Leniency:    s.decimalOr("misc.client-interaction-leniency-distance", byGame, 3),
+		EmptyTeams:  s.flag("scoreboards.save-empty-scoreboard-teams", true),
+		LuckyLoot:   s.flag("misc.use-alternative-luck-formula", false),
+		KindTraders: s.flag("misc.prevent-negative-villager-demand", false),
 
 		MinimumAPI:       s.text("misc.minimum-api", "none"),
 		PermissionsFile:  s.text("misc.permissions-file", "permissions.yml"),
@@ -215,6 +242,7 @@ func (s *settings) global(version string) Global {
 	g.Save.Players = !s.flag("players.disable-saving", false)
 	g.Save.Stats = !s.flag("stats.disable-saving", false)
 	g.Save.Advancements = !s.flag("advancements.disable-saving", false)
+	g.OrbGroups = s.optional("misc.xp-orb-groups-per-area", byGame, 1)
 	g.ForcedStats = s.numbers("stats.forced-custom-stat-values", map[string]int{})
 	g.DisabledAdvancements = s.list("advancements.disabled", []string{}...)
 	g.StrictAdvancements = s.flag("advancements.strict-dimension-check", false)
@@ -246,6 +274,44 @@ func (s *settings) global(version string) Global {
 		g.MinimumAPI = ""
 	}
 	return g
+}
+
+const recipeClick = "minecraft:place_recipe"
+
+func (s *settings) packetRules(key string) map[string]PacketRule {
+	second := float64(time.Second)
+	usual := PacketRule{Rate: 5, Interval: 4 * time.Second, Drop: true}
+	written := map[string]any{recipeClick: map[string]any{"action": "DROP", "interval": usual.Interval.Seconds(), "max-packet-rate": usual.Rate}}
+	return read(s, key, map[string]PacketRule{recipeClick: usual}, written, func(v value) (map[string]PacketRule, error) {
+		if v.Kind != yaml.MappingNode {
+			return nil, fmt.Errorf("%s is not a group of settings", v)
+		}
+		rules := map[string]PacketRule{}
+		entries(v.Node, func(name string, n *yaml.Node) {
+			one := &settings{layers: []layer{{file: v.in.file, root: n, prefix: v.key + "." + name + "."}}, warnf: s.warnf}
+			r := PacketRule{Rate: max(0, one.decimal("max-packet-rate", 0)), Drop: one.choice("action", 0, "KICK", "DROP") == 1}
+			if r.Interval = time.Duration(min(max(0, one.decimal("interval", 0)), 3600) * second); r.Rate > 0 && r.Interval > 0 {
+				rules[packetName(name)] = r
+			}
+		})
+		return rules, nil
+	})
+}
+
+// packetName also understands the names of classes in older files, such as ServerboundPlaceRecipePacket.
+func packetName(name string) string {
+	class, ok := strings.CutPrefix(name, "Serverbound")
+	if class, ok = strings.CutSuffix(class, "Packet"); !ok || class == "" {
+		return name
+	}
+	var b strings.Builder
+	for i, c := range class {
+		if c >= 'A' && c <= 'Z' && i > 0 {
+			b.WriteByte('_')
+		}
+		b.WriteRune(unicode.ToLower(c))
+	}
+	return "minecraft:" + b.String()
 }
 
 func (s *settings) hidden() HiddenItems {

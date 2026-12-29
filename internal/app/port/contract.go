@@ -98,6 +98,7 @@ type Inbox interface {
 }
 
 type StatusQuery struct {
+	Legacy   bool // a client before 1.7
 	Protocol int32
 	Host     string
 	Remote   netip.AddrPort

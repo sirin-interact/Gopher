@@ -92,7 +92,10 @@ func (m *meddler) Exploding(*Blast) bool                                      { 
 func TestRandomPlay(t *testing.T) {
 	for seed := range uint64(12) {
 		m := &meddler{r: dice(seed)}
-		s := newScene(t, func(e *Env) { e.Listener, e.Flora, e.Chained = m, bush{}, 2000 }).floor()
+		s := newScene(t, func(e *Env) {
+			e.Listener, e.Flora, e.Chained = m, bush{}, 2000
+			e.Settings = decided(func(set *Settings) { set.Wires.Quick = seed%3 == 1 })
+		}).floor()
 		m.s, s.random = s, true
 		s.rules["minecraft:random_tick_speed"] = 30
 		s.sky.rain = seed%2 == 0

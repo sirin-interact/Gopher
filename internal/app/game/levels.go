@@ -185,7 +185,7 @@ func (s *levels) take() *snapshot {
 	t.info.Raw = s.info.Raw.Clone()
 	t.maps = s.game.atlas.Unsaved()
 	clocks := s.game.clockNames()
-	t.add(s.game.main().dim, boardData, s.game.boards.Main().Save())
+	t.add(s.game.main().dim, boardData, s.game.boards.Main().Save(!s.game.opt.NoEmptyTeams))
 	for name, body := range s.game.commands.Files() {
 		t.add(s.game.main().dim, name, body)
 	}

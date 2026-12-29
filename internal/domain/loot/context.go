@@ -29,6 +29,8 @@ type Context struct {
 	At    geom.BlockPos
 	World World // nil: no place
 
+	Hoarding bool // stacks may be larger than their item allows
+
 	// Exact is the place of an entity, which is not the middle of At. It counts with IsExact.
 	Exact   geom.Vec3
 	IsExact bool

@@ -19,6 +19,7 @@ type (
 	BlockSet       = event.BlockSet
 	MapInfo        = event.MapInfo
 	WebLink        = event.WebLink
+	DeathCry       = event.DeathCry
 	EffectState    = event.EffectState
 	EnchantOffer   = event.EnchantOffer
 	MapLook        = event.MapLook
@@ -1195,6 +1196,44 @@ var namesPaceChange = [...]string{"rate", "frozen", "step", "stopStep", "sprint"
 func (v PaceChange) String() string {
 	if int(v) < len(namesPaceChange) {
 		return namesPaceChange[v]
+	}
+	return "unknown"
+}
+
+type Fuse uint8
+
+const (
+	FuseFire Fuse = iota
+	FuseRedstone
+	FusePlayer
+	FuseExplosion
+	FuseProjectile
+	FuseBlockBreak
+	FuseDispenser
+)
+
+var namesFuse = [...]string{"fire", "redstone", "player", "explosion", "projectile", "blockBreak", "dispenser"}
+
+func (v Fuse) String() string {
+	if int(v) < len(namesFuse) {
+		return namesFuse[v]
+	}
+	return "unknown"
+}
+
+type Skip uint8
+
+const (
+	SkipCommand Skip = iota
+	SkipNightSkip
+	SkipCustom
+)
+
+var namesSkip = [...]string{"command", "nightSkip", "custom"}
+
+func (v Skip) String() string {
+	if int(v) < len(namesSkip) {
+		return namesSkip[v]
 	}
 	return "unknown"
 }

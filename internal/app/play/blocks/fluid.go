@@ -50,8 +50,17 @@ func (l *level) fluidDelay(kind block.Liquid) int32 {
 // wake makes the fluid in a state look around again soon.
 func (l *level) wake(p pos, s state) {
 	if f := l.b.table.Fluid(s); f.Amount > 0 {
-		l.world.FluidTicks.Schedule(p, f.Fluid, l.fluidDelay(l.b.table.Liquid(s)), 0)
+		kind := l.b.table.Liquid(s)
+		l.world.FluidTicks.Schedule(p, f.Fluid, l.slowed(p, kind, l.fluidDelay(kind)), 0)
 	}
+}
+
+// slowed returns how long a fluid takes at a place that normally takes some ticks.
+func (l *level) slowed(p pos, kind block.Liquid, delay int32) int32 {
+	if own := l.settings.OverLava; own != delay && kind == block.Water && l.b.table.Liquid(l.get(block.Next(p, geom.Down))) == block.Lava {
+		return own
+	}
+	return delay
 }
 
 // flowing returns the state of a fluid that is not a source.
@@ -119,7 +128,7 @@ func (l *level) spreadFluid(p pos, s state) {
 			return
 		}
 		if next != s {
-			delay := n.delay
+			delay := l.slowed(p, kind, n.delay)
 			// Lava rises slowly.
 			if now := t.Fluid(next); kind == block.Lava && !f.Falling && !now.Falling && now.Height > f.Height && !l.oneIn(4) {
 				delay *= 4

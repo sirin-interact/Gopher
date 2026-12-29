@@ -116,6 +116,50 @@ func TestSettingsOfSpam(t *testing.T) {
 	}
 }
 
+func TestSpamOfRequests(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Settings.Tabs, o.Settings.Recipes = Spam{1, 20}, Spam{1, 20} })
+	r.access.Ops.Put(port.Access{ID: dashed(profile("Admin").ID), Level: 4})
+	for _, m := range []in.Message{in.Suggest{Line: "/he"}, in.Recipe{}} {
+		calm, wild, admin := r.ready("Calm"), r.ready("Wild"), r.ready("Admin")
+		for range 20 {
+			calm.push(m)
+			wild.push(m, m)
+			admin.push(m, m)
+		}
+		if r.step(); calm.Gone() || admin.Gone() || wild.ended() != "disconnect.spam" {
+			t.Errorf("%T: gone %v and %v, ended with %q", m, calm.Gone(), admin.Gone(), wild.ended())
+		}
+		for range 100 {
+			calm.push(m)
+			r.step()
+		}
+		if calm.Gone() {
+			t.Errorf("%T: one in each tick is too much", m)
+		}
+		for _, c := range []*client{calm, admin} {
+			c.Kick(text.Plain("bye"))
+		}
+		r.step()
+	}
+}
+
+func TestDoors(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Settings.Doors, o.Settings.NoLegacy = []string{"front", "back"}, true })
+	for host, opens := range map[string]bool{"front@play.example:25565": true, "back@x": true, "front": false, "play.example:25565": false, "side@x": false, "@front": false} {
+		if s := r.Status(context.Background(), port.StatusQuery{Host: host}); s.Hidden == opens {
+			t.Errorf("%s: hidden %v", host, s.Hidden)
+		}
+		a := r.attempt("Steve")
+		a.Host = host
+		if v := r.admit(a); v.OK != opens {
+			t.Errorf("%s: may join %v", host, v.OK)
+		}
+	}
+	if !r.Status(context.Background(), port.StatusQuery{Host: "front@x", Legacy: true}).Hidden {
+		t.Error("old clients get an answer")
+	}
+}
+
 func TestNoTabCompletion(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.Settings.NoTab = true })
 	c := r.ready("Steve")

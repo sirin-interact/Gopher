@@ -281,7 +281,7 @@ func TestFilesComeBackUnchanged(t *testing.T) {
 	c.told()
 	b.Tell(c)
 	c.agrees(b)
-	if got := b.Save(); !nbt.Equal(got, file) {
+	if got := b.Save(true); !nbt.Equal(got, file) {
 		t.Errorf("saved\n%v\nwas\n%v", got, file)
 	}
 	red, kills := b.Team("red"), b.Objective("kills")
@@ -365,8 +365,8 @@ func TestRandomBoards(t *testing.T) {
 			t.Fatal(c.log[max(len(c.log)-20, 0):])
 		}
 	}
-	again, broken := Load(newClient(t), b.Save())
-	if len(broken) > 0 || !nbt.Equal(again.Save(), b.Save()) {
+	again, broken := Load(newClient(t), b.Save(true))
+	if len(broken) > 0 || !nbt.Equal(again.Save(true), b.Save(true)) {
 		t.Error("a saved board differs")
 	}
 }
