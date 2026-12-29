@@ -59,6 +59,11 @@ public final class EventBridge {
         return (Consumer<Event>) (Consumer<?>) handler;
     }
 
+    /** Comes before the tasks of the tick. */
+    public void tickBegins(int tick) {
+        ServerEvents.tickBegins(tick);
+    }
+
     public void dispatch(Event event) {
         Consumer<Event> handler = event.number < MOST_EVENTS ? handlers[event.number] : null;
         if (handler == null) {

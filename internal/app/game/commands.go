@@ -32,7 +32,7 @@ const lookupTimeout = 15 * time.Second
 func (g *Game) addCommands() {
 	o := &g.opt
 	env := cmds.Env{
-		Data: g.data, Lang: g.lang, Version: o.Version, Newer: o.Newer, Stop: o.Stop, Restart: o.Restart, Settings: census{g}, Discreet: o.QuietConsole, Unknown: o.Unknown,
+		Data: g.data, Lang: g.lang, Version: o.Version, Newer: o.Newer, Stop: o.Stop, Restart: o.Restart, Settings: census{g}, Watch: o.Engine, Machine: o.Machine, Lands: g.chunks, Profiler: o.Profiler, Discreet: o.QuietConsole, Unknown: o.Unknown,
 		Print:   func(line string) { g.log.Infof("%s", line) },
 		Levels:  g.openLevels,
 		Seed:    func(l *tick.Level) int64 { return g.land(l).seed },
@@ -47,6 +47,9 @@ func (g *Game) addCommands() {
 			Door: keeper{g}, Profiles: profiles{g}, OpLevel: o.OpLevel,
 		},
 		Parts: g.parts(), Ways: o.Ways,
+	}
+	if g.api != nil {
+		env.Host = g.api.Reports()
 	}
 	g.commands = cmds.New(env)
 	o.Engine.OnPace(g.tellPace, g.commands.Sprinted)

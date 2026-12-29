@@ -14,8 +14,8 @@ class ActivityTest {
     @Test
     void leavingReturnsToTheOneOutside() {
         activity.sendTo((plugin, since, depth) -> updates.add(plugin + "@" + depth));
-        activity.enter(4);
-        activity.enter(2);
+        activity.enter(4, "a");
+        activity.enter(2, "b");
         activity.leave();
         activity.leave();
         assertEquals(List.of("4@1", "2@2", "4@1", "-1@0"), updates);
@@ -27,9 +27,9 @@ class ActivityTest {
         activity.sendTo((plugin, since, depth) -> {
             throw new StackOverflowError();
         });
-        assertThrows(StackOverflowError.class, () -> activity.enter(4));
+        assertThrows(StackOverflowError.class, () -> activity.enter(4, "a"));
         activity.sendTo((plugin, since, depth) -> updates.add(plugin + "@" + depth));
-        activity.enter(2);
+        activity.enter(2, "b");
         activity.leave();
         assertEquals(List.of("2@1", "-1@0"), updates);
     }

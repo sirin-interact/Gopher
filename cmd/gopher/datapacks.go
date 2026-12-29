@@ -30,6 +30,7 @@ import (
 const (
 	inFolder    = "file/" // in front of the names of datapacks in the folder of the world
 	vanillaPack = "vanilla"
+	paperPack   = "paper" // in all worlds of Paper, for a few tags that nothing here needs
 	packFile    = "pack.mcmeta"
 )
 
@@ -90,7 +91,7 @@ func (d *datapacks) chosen(warn func(error)) ([]string, error) {
 	}
 	for _, name := range on {
 		known := slices.ContainsFunc(found, func(p port.Datapack) bool { return p.Name == name })
-		if !known && !strings.Contains(name, "/") {
+		if !known && !strings.Contains(name, "/") && name != paperPack {
 			found = append(found, port.Datapack{Name: name, Source: port.Experiment}) // nobody knows before the data is there
 		}
 	}

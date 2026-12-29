@@ -233,6 +233,7 @@ public final class LiveModule implements LiveObjects {
     public void heartbeat(long tick) {
         live.tick((int) tick);
         server.clock().tick();
+        events.tickBegins((int) tick);
         live.runLater();
         Live.schedulers().tick();
         Live.entities().sweep();

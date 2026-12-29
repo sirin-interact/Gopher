@@ -333,11 +333,19 @@ func (o ops) WorldRule(w int32, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	v := o.api.game.Rules.Rule(l, r.Name)
+	return ruleText(r, o.api.game.Rules.Rule(l, r.Name)), nil
+}
+
+func ruleText(r cmds.Rule, v int32) string {
 	if r.Switch {
-		return strconv.FormatBool(v != 0), nil
+		return strconv.FormatBool(v != 0)
 	}
-	return strconv.Itoa(int(v)), nil
+	return strconv.Itoa(int(v))
+}
+
+func (o ops) ServerRuleDefault(name string) (string, error) {
+	r, err := o.api.rule(name)
+	return ruleText(r, r.Default), err
 }
 
 // WorldSetRule reports false for a value the rule cannot have.
