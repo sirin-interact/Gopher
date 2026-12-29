@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 
+	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -19,7 +20,7 @@ type Events interface {
 
 	// Arriving asks whether somebody who has logged in may come into the world, and where. A reason sends him away. find tells
 	// where he would begin, and bring changes that later in the tick goroutine; it may be nil.
-	Arriving(ctx context.Context, a port.LoginAttempt, fresh bool, find func() (Place, error)) (bring func(*Place), reason text.Text, err error)
+	Arriving(ctx context.Context, a port.LoginAttempt, set in.Settings, fresh bool, find func() (Place, error)) (bring func(*Place), reason text.Text, err error)
 
 	// Login may turn the verdict of the access lists around.
 	Login(port.LoginAttempt, *port.Admission)
@@ -69,7 +70,7 @@ func (NoEvents) Login(port.LoginAttempt, *port.Admission)                       
 func (NoEvents) Joined(*Player, *text.Text)                                         {}
 func (NoEvents) Left(*Player, *text.Text)                                           {}
 func (NoEvents) Changed(*Player, *tick.Level)                                       {}
-func (NoEvents) Arriving(context.Context, port.LoginAttempt, bool, func() (Place, error)) (func(*Place), text.Text, error) {
+func (NoEvents) Arriving(context.Context, port.LoginAttempt, in.Settings, bool, func() (Place, error)) (func(*Place), text.Text, error) {
 	return nil, text.Text{}, nil
 }
 func (NoEvents) Settling(*Player, *Place)                 {}

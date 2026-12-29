@@ -34,7 +34,7 @@ func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (po
 		return nil, refusal("the player data cannot be read", "multiplayer.disconnect.invalid_player_data")
 	}
 	attempt := port.LoginAttempt{Profile: who.Profile, Remote: link.Remote(), Host: given.host, Transferred: given.moved}
-	bring, reason, err := s.events.Arriving(ctx, attempt, saved == nil, func() (at Place, err error) {
+	bring, reason, err := s.events.Arriving(ctx, attempt, who.Settings, saved == nil, func() (at Place, err error) {
 		err = s.opt.Loop.Ask(ctx, func() { at = s.opt.Game.Place(saved) })
 		return at, err
 	})

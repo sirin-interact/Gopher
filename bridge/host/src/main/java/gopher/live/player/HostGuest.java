@@ -1,5 +1,6 @@
 package gopher.live.player;
 
+import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import gopher.boot.HostContext;
 import io.papermc.paper.connection.PlayerConfigurationConnection;
@@ -11,6 +12,7 @@ import java.util.Set;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.inventory.MainHand;
 
 /** The connection of somebody who is not in the game yet. It lives as long as the event that shows it. */
 public abstract class HostGuest implements PlayerConnection {
@@ -97,9 +99,25 @@ public abstract class HostGuest implements PlayerConnection {
 
     /** Before the player comes into the world. */
     public abstract static class Configuration extends HostGuest implements PlayerConfigurationConnection {
+        private String locale;
+        private MainHand hand;
+        private int view;
+
+        public Configuration with(String locale, MainHand hand, int view) {
+            this.locale = locale;
+            this.hand = hand;
+            this.view = view;
+            return this;
+        }
+
         @Override
         public PlayerProfile getProfile() {
             return ((HostGuest) this).profile;
+        }
+
+        @Override
+        public <T> T getClientOption(ClientOption<T> option) {
+            return ClientOptions.find(option, locale, hand, view);
         }
 
         @Override

@@ -1,5 +1,6 @@
 package doorman;
 
+import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.event.brigadier.AsyncPlayerSendCommandsEvent;
 import com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent;
 import com.destroystokyo.paper.event.profile.ProfileWhitelistVerifyEvent;
@@ -55,7 +56,7 @@ public final class Doorman extends JavaPlugin implements Listener {
     @EventHandler
     public void onConfigure(AsyncPlayerConnectionConfigureEvent event) throws InterruptedException {
         String name = event.getConnection().getProfile().getName();
-        say(name + " gets ready");
+        say(name + " gets ready, speaks " + event.getConnection().getClientOption(ClientOption.LOCALE));
         if (name.equals("Slow")) {
             Thread.sleep(500);
             event.getConnection().disconnect(Component.text("Come back later"));

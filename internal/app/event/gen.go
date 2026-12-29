@@ -1563,6 +1563,9 @@ type PlayerConfigured struct { // event 235
 	Host        string
 	Transferred bool
 	Fresh       bool
+	Locale      string
+	Left        bool
+	View        int32
 	At          Loc        // mut
 	Kick        *text.Text // mut
 }

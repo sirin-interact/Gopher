@@ -608,4 +608,4 @@ event 226 BlockHears main cancel E2 { w world; block pos; what i32; by entity; }
 event 227 SculkBloom main cancel E2 { w world; block pos; mut charge i32; }
 
 // Somebody who may join comes into the world at this place next. fresh says that he has never been here. A reason sends him away.
-event 235 PlayerConfigured async E2 { profile Profile; address str; host str; transferred bool; fresh bool; mut at Loc; mut kick opt<text>; }
+event 235 PlayerConfigured async E2 { profile Profile; address str; host str; transferred bool; fresh bool; locale str; left bool; view i32; mut at Loc; mut kick opt<text>; }

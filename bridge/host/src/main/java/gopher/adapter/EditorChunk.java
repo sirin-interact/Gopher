@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -68,8 +69,6 @@ public class EditorChunk {
                 Editor.finder().hidden(PARENT, "handleCallFinalizer", List.class, Runnable.class, Runnable.class);
         private static final MethodHandle COPIES = Editor.finder().field(PARENT, "copies");
         private static final MethodHandle WANTS_COPY = Editor.finder().field(PARENT, "createCopy");
-        private static final MethodHandle BLOCKS = Editor.finder().field(PARENT, "blocks");
-        private static final MethodHandle OWN = Editor.finder().hidden(PARENT, "load", int.class);
 
         private static final MethodHandle HAS = Editor.finder().hidden(SET, "hasSection", int.class);
         private static final MethodHandle LOAD = Editor.finder().hidden(SET, "load", int.class);
@@ -85,9 +84,11 @@ public class EditorChunk {
         /** The plugin's number of each state, and the other way around. */
         private static final char[] NUMBERS;
         private static final char[] STATES;
+        private static final Object[] ALL = (Object[]) Editor.finder().constant(Editor.OWN_NUMBERS, "states");
+        private static final char AIR;
 
         static {
-            Object[] all = (Object[]) Editor.finder().constant(Editor.OWN_NUMBERS, "states");
+            Object[] all = ALL;
             STATES = new char[all.length];
             NUMBERS = new char[Editor.count()];
             char air = (char) BlockForms.stateOf(BlockForms.of(org.bukkit.Material.AIR));
@@ -105,6 +106,7 @@ public class EditorChunk {
             } catch (Throwable e) {
                 throw Finder.failure(e);
             }
+            AIR = NUMBERS[air];
         }
 
         private static MethodHandle make() {
@@ -122,9 +124,15 @@ public class EditorChunk {
     private final int lowest;
     /** The object that the plugin has. */
     private Object self;
-    private final char[][] biomes;
+    /** The sections as they were at a count of their changes. Editors keep a chunk longer than for one edit. */
+    private final AtomicReferenceArray<Copy> copies;
+    /** What an edit makes of a section, until it is in the world. */
+    private final AtomicReferenceArray<char[]> ahead;
+    private final AtomicReferenceArray<Copy> biomes;
     /** What was there before an edit, or null when this is the chunk itself. */
     private Before before;
+
+    private record Copy(int revision, char[] numbers) {}
 
     private record Before(char[][] blocks, Map<Object, Object> tiles, List<Object> entities) {}
 
@@ -133,7 +141,10 @@ public class EditorChunk {
         this.chunkX = chunkX;
         this.chunkZ = chunkZ;
         lowest = world.getMinHeight() >> 4;
-        biomes = new char[world.getMaxHeight() - world.getMinHeight() >> 4][];
+        int sections = world.getMaxHeight() - world.getMinHeight() >> 4;
+        copies = new AtomicReferenceArray<>(sections);
+        ahead = new AtomicReferenceArray<>(sections);
+        biomes = new AtomicReferenceArray<>(sections);
     }
 
     static Object of(HostWorld world, int chunkX, int chunkZ) {
@@ -152,35 +163,75 @@ public class EditorChunk {
     // ---- what is there ----
 
     public boolean hasSection(int y) {
-        return y >= lowest && y < lowest + biomes.length;
+        return y >= lowest && y < lowest + copies.length();
     }
 
-    public char[] update(int index, char[] into, boolean aggressive) {
-        char[] numbers = into == null || into.length != Sections.VOLUME ? new char[Sections.VOLUME] : into;
+    /** The blocks of a section, which nobody may change. */
+    private char[] section(int index) {
         if (before != null && before.blocks[index] != null) {
-            System.arraycopy(before.blocks[index], 0, numbers, 0, numbers.length);
-            return numbers;
+            return before.blocks[index];
         }
-        char[] states = Sections.chars(Live.core().blockSection(world.id(), chunkX, lowest + index, chunkZ));
+        char[] next = ahead.get(index);
+        if (next != null) {
+            return next;
+        }
+        int revision = Live.region().sectionRevision(world.id(), chunkX, lowest + index, chunkZ);
+        Copy known = copies.get(index);
+        if (known == null || known.revision != revision) {
+            known = new Copy(revision, numbers(Sections.chars(Live.core().blockSection(world.id(), chunkX, lowest + index, chunkZ))));
+            copies.set(index, known);
+        }
+        return known.numbers;
+    }
+
+    private static char[] numbers(char[] states) {
+        char[] numbers = new char[Sections.VOLUME];
         if (states.length == 1) {
             Arrays.fill(numbers, Of.NUMBERS[states[0]]);
-        } else {
-            for (int i = 0; i < numbers.length; i++) {
-                numbers[i] = Of.NUMBERS[states[i]];
-            }
+            return numbers;
+        }
+        for (int i = 0; i < numbers.length; i++) {
+            numbers[i] = Of.NUMBERS[states[i]];
         }
         return numbers;
     }
 
+    public char[] load(int y) {
+        return section(y - lowest);
+    }
+
+    public char[] loadIfPresent(int y) {
+        return hasSection(y) ? section(y - lowest) : null;
+    }
+
+    public char[] update(int index, char[] into, boolean aggressive) {
+        return section(index).clone();
+    }
+
+    public char get(int x, int y, int z) {
+        return hasSection(y >> 4) ? section((y >> 4) - lowest)[Sections.index(x, y, z)] : Of.AIR;
+    }
+
+    public Object getBlock(int x, int y, int z) {
+        return Of.ALL[get(x, y, z)];
+    }
+
     public Object getBiomeType(int x, int y, int z) {
-        int index = Math.clamp((y >> 4) - lowest, 0, biomes.length - 1);
-        char[] section = biomes[index];
-        if (section == null) {
-            section = Sections.chars(Live.core().blockBiomes(world.id(), chunkX, lowest + index, chunkZ));
-            biomes[index] = section;
+        int index = Math.clamp((y >> 4) - lowest, 0, biomes.length() - 1);
+        Copy known = biomes.get(index);
+        if (known == null || before == null && known.revision != Live.tick()) {
+            known = land(index);
         }
+        char[] section = known.numbers;
         int cell = section.length == 1 ? 0 : section.length == BIOME_CELLS ? cell(x, y, z) : Sections.index(x, y, z);
         return Editor.biome(Registries.BIOMES.get(section[cell]).getKey().toString());
+    }
+
+    /** Nobody counts the changes of biomes, so a copy of them is good for one tick. */
+    private Copy land(int index) {
+        Copy fresh = new Copy(Live.tick(), Sections.chars(Live.core().blockBiomes(world.id(), chunkX, lowest + index, chunkZ)));
+        biomes.set(index, fresh);
+        return fresh;
     }
 
     private static int cell(int x, int y, int z) {
@@ -320,17 +371,18 @@ public class EditorChunk {
 
     /** Runs on a thread of the plugin, which waits for the future that comes back. */
     public Object internalCall(Object wanted, Runnable after, int copy, Object chunk, Object level) throws Throwable {
-        char[][] blocks = (char[][]) Of.BLOCKS.invoke(self);
-        char[][] old = new char[blocks.length][];
+        char[][] old = new char[copies.length()][];
+        char[][] merged = new char[copies.length()][];
         List<Cells> cells = new ArrayList<>();
-        for (int i = 0; i < blocks.length; i++) {
+        for (int i = 0; i < old.length; i++) {
             if ((boolean) Of.HAS.invokeExact(wanted, lowest + i)) {
-                old[i] = ((char[]) Of.OWN.invokeExact(self, lowest + i)).clone();
-                char[] merged = old[i].clone();
-                Cells changes = merge(i, (char[]) Of.LOAD.invokeExact(wanted, lowest + i), merged);
+                old[i] = section(i);
+                char[] next = old[i].clone();
+                Cells changes = merge(i, (char[]) Of.LOAD.invokeExact(wanted, lowest + i), next);
                 if (changes != null) {
                     cells.add(changes);
-                    blocks[i] = merged;
+                    merged[i] = next;
+                    ahead.set(i, next);
                 }
             }
         }
@@ -345,10 +397,19 @@ public class EditorChunk {
         }
         List<Runnable> changes = new ArrayList<>();
         if (!cells.isEmpty()) {
-            changes.add(() -> Live.core().blockEdit(world.id(), cells));
+            changes.add(() -> {
+                try {
+                    Live.core().blockEdit(world.id(), cells);
+                } finally {
+                    for (int i = 0; i < merged.length; i++) {
+                        if (merged[i] != null) {
+                            ahead.compareAndSet(i, merged[i], null);
+                        }
+                    }
+                }
+            });
         }
         if (land != null) {
-            Arrays.fill(biomes, null);
             changes.add(() -> settle(land));
         }
         if (!tiles.isEmpty()) {
@@ -396,7 +457,7 @@ public class EditorChunk {
         if (wanted == null) {
             return null;
         }
-        Object[][] land = new Object[biomes.length][];
+        Object[][] land = new Object[biomes.length()][];
         for (int i = Math.max(0, lowest - from); i < wanted.length && from + i - lowest < land.length; i++) {
             land[from + i - lowest] = wanted[i];
         }
@@ -416,7 +477,7 @@ public class EditorChunk {
         }
         for (int i = 0; land != null && i < land.length; i++) {
             if (land[i] != null) {
-                past.biomes[i] = Sections.chars(Live.core().blockBiomes(world.id(), chunkX, lowest + i, chunkZ));
+                past.land(i);
             }
         }
         @SuppressWarnings("unchecked")

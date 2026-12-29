@@ -25,6 +25,7 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.event.player.PlayerLoginEvent;
+import org.bukkit.inventory.MainHand;
 
 /** Whether somebody may join, until he is in the world. */
 final class LoginEvents {
@@ -136,7 +137,8 @@ final class LoginEvents {
     /** Runs beside the server thread, and the player waits for it. */
     private static void configured(Events.PlayerConfigured e) {
         HostGuest.Configuration connection =
-                HostGuest.configuration(Profiles.fromWire(e.profile()), e.address(), e.host(), e.transferred());
+                HostGuest.configuration(Profiles.fromWire(e.profile()), e.address(), e.host(), e.transferred())
+                        .with(e.locale(), e.left() ? MainHand.LEFT : MainHand.RIGHT, e.view());
         if (EventBridge.hasListener(AsyncPlayerConnectionConfigureEvent.getHandlerList())) {
             EventBridge.call(e, new AsyncPlayerConnectionConfigureEvent(connection));
         }

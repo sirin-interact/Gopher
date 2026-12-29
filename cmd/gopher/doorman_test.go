@@ -34,7 +34,7 @@ func testDoorman(t *testing.T, version string) {
 	seen := &trace{names: k.data.Packets["play.clientbound"]}
 	alice := r.join(client.Options{Name: "Alice", Record: seen.record})
 	r.says("Alice knocks from 127.0.0.1 at 127.0.0.1, allowed: true")
-	r.says("Alice gets ready aside")
+	r.says("Alice gets ready, speaks en_us aside")
 	r.says("Alice begins, new: true aside")
 	alice.arrives(geom.Vec3{X: 100.5, Y: -60, Z: 100.5})
 	alice.must("arrive", alice.Ready(soon(t)))

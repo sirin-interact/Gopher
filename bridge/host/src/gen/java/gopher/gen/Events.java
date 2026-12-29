@@ -6086,6 +6086,9 @@ public final class Events {
         private final String host;
         private final boolean transferred;
         private final boolean fresh;
+        private final String locale;
+        private final boolean left;
+        private final int view;
         private Loc at;
         private byte[] kick;
 
@@ -6096,6 +6099,9 @@ public final class Events {
             this.host = in.str();
             this.transferred = in.bool();
             this.fresh = in.bool();
+            this.locale = in.str();
+            this.left = in.bool();
+            this.view = in.i32();
             this.at = Loc.read(in);
             this.kick = in.opt(In::bytes);
         }
@@ -6118,6 +6124,18 @@ public final class Events {
 
         public boolean fresh() {
             return this.fresh;
+        }
+
+        public String locale() {
+            return this.locale;
+        }
+
+        public boolean left() {
+            return this.left;
+        }
+
+        public int view() {
+            return this.view;
         }
 
         public Loc at() {

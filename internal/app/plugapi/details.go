@@ -418,7 +418,7 @@ func (c crowd) begin(name string, to *session.Place, wanted Loc) {
 	*to = next
 }
 
-func (c crowd) Arriving(ctx context.Context, a port.LoginAttempt, fresh bool, find func() (session.Place, error)) (func(*session.Place), text.Text, error) {
+func (c crowd) Arriving(ctx context.Context, a port.LoginAttempt, set in.Settings, fresh bool, find func() (session.Place, error)) (func(*session.Place), text.Text, error) {
 	if !c.bus.Wants(event.KindPlayerConfigured) {
 		return nil, text.Text{}, nil
 	}
@@ -427,6 +427,7 @@ func (c crowd) Arriving(ctx context.Context, a port.LoginAttempt, fresh bool, fi
 		return nil, text.Text{}, err
 	}
 	x := event.PlayerConfigured{Profile: profileOf(a.Profile), Address: a.Remote.String(), Host: a.Host, Transferred: a.Transferred, Fresh: fresh,
+		Locale: set.Locale, Left: set.LeftHanded, View: int32(set.ViewDistance),
 		At: at(int32(place.Level.Index), place.Pos, place.Rot)}
 	before := x.At
 	if err := c.bus.FireAsync(ctx, &x); err != nil {
