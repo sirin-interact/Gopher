@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 // crafter is one way to use a crafting grid. craft returns the empty stack when the grid does not fit.
@@ -175,7 +176,10 @@ type Crafted struct {
 }
 
 // Craft returns what a grid makes.
-func (b *Book) Craft(g *Grid) (Crafted, bool) {
+func (b *Book) Craft(g *Grid) (Crafted, bool) { return b.CraftIf(g, nil) }
+
+// CraftIf is Craft with only the recipes that may allows. Two recipes can make the same from the same grid.
+func (b *Book) CraftIf(g *Grid, may func(recipe key.Key) bool) (Crafted, bool) {
 	if g.Filled == 0 {
 		return Crafted{}, false
 	}
@@ -191,7 +195,7 @@ func (b *Book) Craft(g *Grid) (Crafted, bool) {
 	}
 	for _, list := range [...][]*Entry{candidates, b.anyItem} {
 		for _, e := range list {
-			if out := e.crafter.craft(b, g); !out.Empty() {
+			if out := e.crafter.craft(b, g); !out.Empty() && (may == nil || may(e.Name)) {
 				return Crafted{e, out}, true
 			}
 		}

@@ -26,7 +26,7 @@ var componentNames = []string{
 	"repair_cost", "enchantment_glint_override", "food", "enchantable", "equippable", "repairable", "dyed_color", "bundle_contents", "container",
 	"potion_contents", "stored_enchantments", "banner_patterns", "base_color", "provides_banner_patterns", "provides_trim_material", "trim",
 	"firework_explosion", "fireworks", "written_book_content", "pot_decorations", "dye", "map_id", "block_state", "suspicious_stew_effects",
-	"attribute_modifiers", "creative_slot_lock",
+	"attribute_modifiers", "creative_slot_lock", "map_post_processing", "writable_book_content", "jukebox_playable",
 }
 
 // Data returns version data with the given items after air. Every item carries the components all items have.

@@ -40,7 +40,7 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 		return err
 	}
 	g.entities.SetFeeling(g.blocks)
-	g.windows = bind.Screens{Blocks: g.blocks, Ents: g.entities, Log: g.log, Rest: furniture{g}, Of: func(p *entities.Player) *container.Screen {
+	g.windows = bind.Screens{Blocks: g.blocks, Ents: g.entities, Log: g.log, Rest: furniture{g}, Maps: shelf{g.atlas}, Of: func(p *entities.Player) *container.Screen {
 		if who := g.byBody[p.ID]; who != nil {
 			return who.screen
 		}

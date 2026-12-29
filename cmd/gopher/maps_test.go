@@ -101,6 +101,7 @@ func testMaps(t *testing.T, k *kit) {
 	r.command("setblock 14 201 2 minecraft:lapis_block")
 	lapis := k.colorOf("minecraft:lapis_block")
 	bob.seesMap(0, "a change of the land", func(m client.Map) bool { return shows(m, 14, 2) == lapis && m.Whole == 1 })
+	copies := k.useTable(r, alice)
 	r.command("save-all flush")
 	r.says("Saved the game")
 	r.stop()
@@ -128,9 +129,34 @@ func testMaps(t *testing.T, k *kit) {
 	alice = r.join(client.Options{Name: "Alice"})
 	alice.holdsUp("minecraft:map")
 	alice.must("begin another map", alice.Use())
-	alice.until("a second map", func() bool { return alice.carries("minecraft:filled_map") == 2 })
-	alice.seesMap(1, "the second map", func(client.Map) bool { return true })
+	alice.until("another map", func() bool { return alice.carries("minecraft:filled_map") == copies+1 })
+	alice.seesMap(3, "the map after those from the table", func(client.Map) bool { return true })
 	r.stop()
+}
+
+// useTable makes a larger map and a locked one on a cartography table. It returns how many maps the player has then.
+func (k *kit) useTable(r *running, alice bot) int32 {
+	table := geom.BlockPos{X: 9, Y: 200, Z: 11}
+	r.command("setblock 9 200 11 minecraft:cartography_table")
+	r.command("give Alice minecraft:paper")
+	r.command("give Alice minecraft:glass_pane")
+	alice.seesBlock(table, "minecraft:cartography_table")
+	alice.until("paper and glass", func() bool { return alice.carries("minecraft:paper")+alice.carries("minecraft:glass_pane") == 2 })
+	want := func(id int32, what string, ok func(client.Map) bool) {
+		alice.holdsUp("minecraft:filled_map")
+		alice.seesMap(id, what, ok)
+	}
+	for i, extra := range []key.Key{"minecraft:paper", "minecraft:glass_pane"} {
+		alice.must("open the table", alice.Open(soon(alice.t), table, geom.Up))
+		for _, name := range []key.Key{"minecraft:filled_map", extra} {
+			alice.must("put in "+string(name), alice.Click(alice.slotOf(name), 0, client.QuickMove))
+		}
+		alice.until("an offer", func() bool { return alice.Slots()[2].Count == 1 })
+		alice.must("take the map", alice.Click(2, 0, client.QuickMove))
+		alice.must("close the table", alice.CloseWindow())
+		want(int32(i+1), "the map from the table", func(m client.Map) bool { return m.Scale == 1 && m.Locked == (i == 1) })
+	}
+	return alice.carries("minecraft:filled_map")
 }
 
 func easel(t *testing.T, k *kit) (*kit, string) {

@@ -64,7 +64,7 @@ func (c *crafting) craft() item.Stack {
 		cells[i] = c.in.Get(i)
 	}
 	c.grid = recipe.NewGrid(c.width, cells[:n])
-	made, _ := c.screen.book.Craft(&c.grid)
+	made, _ := c.screen.book.CraftIf(&c.grid, c.screen.hooks.May)
 	c.entry = made.Recipe
 	return made.Item
 }
@@ -85,16 +85,18 @@ func (c *crafting) consume() {
 		}
 		return
 	}
-	grid := c.grid
+	grid, name := c.grid, c.entry.Name
 	left := c.screen.book.Leftovers(c.entry, &grid)
 	cells := grid.Width * grid.Height
+	used := make([]item.Stack, cells)
 	for i := range cells {
-		c.in.Take(grid.Origin(i), 1)
+		used[i] = c.in.Take(grid.Origin(i), 1)
 	}
 	// Giving can drop an item, and a listener may close the window then. By now everything is paid for.
 	for i := range cells {
 		c.screen.Give(c.in.Put(grid.Origin(i), left[i]))
 	}
+	c.screen.crafted(name, used)
 }
 
 // Recipe returns what the crafting grid of the window makes now.

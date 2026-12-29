@@ -46,10 +46,7 @@ func (p *parser) condition(n datafile.Node) condition {
 	case "minecraft:all_of":
 		return p.every(n.Field("terms"))
 	case "minecraft:any_of":
-		var terms []condition
-		for _, t := range n.Field("terms").List() {
-			terms = append(terms, p.condition(t))
-		}
+		terms := p.terms(n.Field("terms"))
 		return func(x *Context) bool {
 			for _, t := range terms {
 				if t(x) {
@@ -59,11 +56,7 @@ func (p *parser) condition(n datafile.Node) condition {
 			return false
 		}
 	case "minecraft:inverted":
-		term := p.condition(n.Field("term"))
-		if term == nil {
-			n.Failf("nothing to invert")
-			return never
-		}
+		term := p.needed(n.Field("term"))
 		return func(x *Context) bool { return !term(x) }
 	case "minecraft:reference":
 		return p.predicateFile(n.Field("name"))
@@ -87,7 +80,7 @@ func (p *parser) condition(n datafile.Node) condition {
 		test := p.itemTest(n.Field("predicate"))
 		return func(x *Context) bool { return !x.Tool.Empty() && test(x.Tool) }
 	case "minecraft:block_state_property", "minecraft:match_block":
-		test := p.stateTest(n)
+		test := p.blockTest(n)
 		return func(x *Context) bool { return x.State != nil && test(*x.State) }
 	case "minecraft:table_bonus":
 		return p.tableBonus(n)
@@ -107,8 +100,11 @@ func (p *parser) condition(n datafile.Node) condition {
 		test := p.placeTest(n.Field("predicate"))
 		offset := geom.BlockPos{X: n.Field("offsetX").IntOr(0), Y: n.Field("offsetY").IntOr(0), Z: n.Field("offsetZ").IntOr(0)}
 		return func(x *Context) bool {
-			at := geom.BlockPos{X: x.At.X + offset.X, Y: x.At.Y + offset.Y, Z: x.At.Z + offset.Z}
-			return x.World != nil && test(x.World, at)
+			at := geom.Vec3{X: float64(x.At.X) + 0.5, Y: float64(x.At.Y) + 0.5, Z: float64(x.At.Z) + 0.5}
+			if x.IsExact {
+				at = x.Exact
+			}
+			return x.World != nil && test(x.World, geom.Vec3{X: at.X + float64(offset.X), Y: at.Y + float64(offset.Y), Z: at.Z + float64(offset.Z)})
 		}
 	default:
 		n.Failf("unknown condition %q", kind)
@@ -116,11 +112,27 @@ func (p *parser) condition(n datafile.Node) condition {
 	}
 }
 
-func (p *parser) every(n datafile.Node) condition {
-	var terms []condition
-	for _, t := range n.List() {
-		terms = append(terms, p.condition(t))
+// needed reads a condition where nothing is a mistake.
+func (p *parser) needed(n datafile.Node) condition {
+	if !n.Present() {
+		n.Failf("want a condition")
+		return never
 	}
+	return p.condition(n)
+}
+
+func (p *parser) terms(n datafile.Node) (terms []condition) {
+	if !n.Present() {
+		n.Failf("want conditions")
+	}
+	for _, t := range n.List() {
+		terms = append(terms, p.needed(t))
+	}
+	return terms
+}
+
+func (p *parser) every(n datafile.Node) condition {
+	terms := p.terms(n)
 	return func(x *Context) bool {
 		for _, t := range terms {
 			if !t(x) {

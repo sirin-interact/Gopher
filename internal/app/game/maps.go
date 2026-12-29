@@ -47,6 +47,17 @@ func (g *Game) addAtlas() {
 	g.book.Grows, g.book.Finish = g.atlas.Grows, g.atlas.Finish
 }
 
+// shelf has the maps for cartography tables.
+type shelf struct{ *cartography.Atlas }
+
+func (s shelf) Map(id int32) (scale int32, locked, ok bool) {
+	m := s.Known(id)
+	if m == nil || m.Quest != nil && !m.Quest.Done {
+		return 0, false, false
+	}
+	return int32(m.Scale), m.Locked, true
+}
+
 const longestQuest = 5 * time.Minute
 
 // seeker asks the generator of the game, on a goroutine of its own because that takes long.

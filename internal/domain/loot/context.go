@@ -27,6 +27,10 @@ type Context struct {
 	At    geom.BlockPos
 	World World // nil: no place
 
+	// Exact is the place of an entity, which is not the middle of At. It counts with IsExact.
+	Exact   geom.Vec3
+	IsExact bool
+
 	// BlockEntity returns a component of the block entity.
 	BlockEntity func(t registry.ID) (any, bool)
 	// Treasure makes a map to a structure of an item. Nil leaves the item as it is, as the game does when there is no structure.

@@ -300,8 +300,31 @@ func (a *Atlas) leads(st item.Stack) bool {
 	return c.Len() > 0
 }
 
-// Finish does what somebody has asked for by making an item of a map: crafting tables mark the result with "scale" and cartography tables
-// also with "lock". The result gets a map of its own.
+// Known returns a map that is in memory already. One that is not will be there a little later.
+func (a *Atlas) Known(id int32) *chart.Map {
+	s := a.sheet(id)
+	a.want(s)
+	return s.Map
+}
+
+// Extend makes a map of the land around another one, a scale larger, and returns its number.
+func (a *Atlas) Extend(id int32) int32 {
+	if m := a.Map(id); m != nil && m.Scale < chart.Coarse {
+		return a.add(m.Zoomed(a.next())).ID
+	}
+	return id
+}
+
+// Lock makes a copy that never changes again, and returns its number.
+func (a *Atlas) Lock(id int32) int32 {
+	if m := a.Map(id); m != nil {
+		return a.add(m.Copy(a.next())).ID
+	}
+	return id
+}
+
+// Finish does what an item asks for that somebody has made of a map: a larger one has a map of its own. Nobody knows how often an offer is
+// looked at, so this waits until it is taken.
 func (a *Atlas) Finish(st item.Stack) item.Stack {
 	v, _ := a.opt.Items.Get(st, a.opt.Items.Types.MapPostProcessing)
 	what, _ := v.(string)
@@ -309,18 +332,17 @@ func (a *Atlas) Finish(st item.Stack) item.Stack {
 		return st
 	}
 	st = a.opt.Items.Without(st, a.opt.Items.Types.MapPostProcessing)
-	m := a.Of(st)
-	switch {
-	case m == nil:
-		return st
-	case what == "scale" && m.Scale < chart.Coarse:
-		m = m.Zoomed(a.next())
-	case what == "lock":
-		m = m.Copy(a.next())
-	default:
+	id, ok := a.number(st)
+	if !ok {
 		return st
 	}
-	return a.opt.Items.With(st, a.opt.Items.Types.MapID, a.add(m).ID)
+	switch what {
+	case "scale":
+		id = a.Extend(id)
+	case "lock":
+		id = a.Lock(id)
+	}
+	return a.opt.Items.With(st, a.opt.Items.Types.MapID, id)
 }
 
 // Change lets f edit a map. All of it is shown and saved again.
