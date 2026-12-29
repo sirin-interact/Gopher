@@ -195,6 +195,7 @@ type Slime struct {
 const (
 	mostSlime  = 127
 	smallSlime = 1
+	magmaArmor = 3
 )
 
 func (x *Slime) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
@@ -211,12 +212,27 @@ func (x *Slime) show(s *Entities, e *entity.Entity) { e.SetInt(s.known.size, x.S
 // become gives a slime a size and everything that depends on it.
 func (x *Slime) become(s *Entities, e *entity.Entity, size int32) {
 	x.Size = min(max(size, smallSlime), mostSlime)
-	m := e.Logic.(*Mob)
-	m.SetBase(s.known.maxHealth, float64(x.Size)*float64(x.Size))
-	m.SetBase(s.known.speed, float64(float32(0.2)+float32(0.1)*float32(x.Size)))
-	m.SetBase(s.known.attackDamage, float64(x.Size))
-	s.resize(e, m)
 	x.show(s, e)
+	s.bulge(e, e.Logic.(*Mob), x.Size)
+}
+
+// isCube reports whether a type has the size of slimes.
+func (s *Entities) isCube(kind registry.ID) bool {
+	return s.Types.Of(kind, "AbstractCubeMob", "ID_SIZE") != entity.NoSlot
+}
+
+// bulge makes slimes and their like as strong and as large as their size says.
+func (s *Entities) bulge(e *entity.Entity, m *Mob, size int32) {
+	class := s.Types.Info(e.Type).Class
+	if class == "Slime" || class == "MagmaCube" {
+		m.SetBase(s.known.maxHealth, float64(size)*float64(size))
+		m.SetBase(s.known.speed, float64(float32(0.2)+float32(0.1)*float32(size)))
+		m.SetBase(s.known.attackDamage, float64(size))
+	}
+	if class == "MagmaCube" {
+		m.SetBase(s.known.armor, float64(size)*magmaArmor)
+	}
+	s.resize(e, m)
 }
 
 func level(t *thought) bool {

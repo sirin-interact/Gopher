@@ -11,6 +11,7 @@ import gopher.gen.Pos;
 import gopher.gen.Tree;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtWriter;
 import gopher.value.nbt.Snbt;
 import gopher.value.text.Texts;
 import java.util.HashMap;
@@ -212,6 +213,29 @@ public final class CoreExtras {
                 out.i64(ticket + 1); // asks three times
                 out.bool(ticket == 3);
                 out.bytes(new byte[0]);
+            }
+            case 840 -> out.bool(true);
+            // Nobody does anything at once here, and nobody finds anything.
+            case 841, 842, 843 -> {
+                switch (op) {
+                    case 841 -> in.i32();
+                    case 842 -> {
+                        in.i32();
+                        in.pos();
+                    }
+                    default -> MemoryCore.readLoc(in);
+                }
+                in.str();
+                in.bytes();
+                out.bytes(NbtWriter.network(Compound.EMPTY));
+            }
+            case 844 -> {
+                out.bool(true);
+                out.list(List.of(Texts.toBytes(Component.text("heard " + in.str()))), Out::bytes);
+            }
+            case 845 -> {
+                out.bytes(in.bytes());
+                in.i32();
             }
             default -> throw MemoryCore.error(Err.UNSUPPORTED, "op " + op);
         }

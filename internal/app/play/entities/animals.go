@@ -41,6 +41,10 @@ func (s *Entities) resize(e *entity.Entity, m *Mob) {
 	size, eyes := s.Types.Size(e.Type, e.Body.Pose, m.Baby())
 	if x, ok := m.Nature.(*Slime); ok {
 		size, eyes = entity.Size{Width: size.Width * float32(x.Size), Height: size.Height * float32(x.Size)}, eyes*float32(x.Size)
+	} else if s.isCube(e.Type) {
+		if n, ok := e.Meta[s.known.size].(int32); ok {
+			size, eyes = entity.Size{Width: size.Width * float32(n), Height: size.Height * float32(n)}, eyes*float32(n)
+		}
 	}
 	m.eyes = eyes
 	edit(e, func(b *entity.Body) { b.Size = size })
@@ -187,13 +191,15 @@ func (x *Sheep) save(_ *Entities, c *nbt.Compound) {
 	c.Put("Color", int8(x.Color)).PutBool("Sheared", x.Sheared)
 }
 
-func (x *Sheep) show(s *Entities, e *entity.Entity) {
+func (x *Sheep) look() int8 {
 	wool := x.Color
 	if x.Sheared {
 		wool |= shornBit
 	}
-	e.Set(s.known.wool, int8(wool))
+	return int8(wool)
 }
+
+func (x *Sheep) show(s *Entities, e *entity.Entity) { e.Set(s.known.wool, x.look()) }
 
 // bites eats the grass at the feet of a sheep.
 func bites(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
@@ -337,6 +343,7 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != r || !s.Reaches(p, e) {
 		return false
 	}
+	s.noteClick(p, e, "interaction")
 	if !s.env.Listener.Touching(p, e, t) || !s.in(r, e) || !s.in(r, p.Entity) || !s.interact(p, e, t) {
 		return false
 	}

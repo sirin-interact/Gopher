@@ -86,12 +86,15 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // (0 for none) and cooldown:GROUP (ticks). place ([x, y, z, yaw, pitch]) moves an entity that is no player without an event, and still (0 or 1) keeps its own
 // logic from doing anything. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
 // block state.
-// Data for world.spawn and world.make are such fields.
+// Data for world.spawn and world.make are such fields. With varied (1) the entity gets the equipment and the look of one that appears by itself.
 // Guests are players whose client is still being configured. They have numbers of their own below -1. Where somebody is called who,
 // a number may stand for a guest or for a player in the game.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
 // clearTicks, viewDistance, simulationDistance, spawn ({pos: [I;x,y,z], yaw, pitch}), data (the PublicBukkitValues), folder (a path),
 // type (normal, flat, large_biomes or amplified), blockEntities (how many are loaded), and loadedChunks and forcedChunks (long arrays with z in the upper half).
+// viewDistance, simulationDistance and autoSave are those of one world. animals and voidEnabled (0 or 1), voidDepth (blocks below the world) and voidDamage
+// last until the server stops, like spawnLimit:CATEGORY (mobs per player) and spawnPace:CATEGORY (ticks), which take -1 for what the settings say. A
+// category that never appears by itself has none. usualRule:NAME is the value that a game rule begins with.
 // Fields of server.state: onlineMode, proxyOnlineMode, hardcore, whitelist, enforceWhitelist, allowFlight, allowNether, allowEnd, paused (0 or 1), pauseWhenEmpty (seconds),
 // maxPlayers, port, viewDistance, simulationDistance, spawnProtection, idleTimeout, gameMode, tickTimes (nanoseconds, a long array), ip, motd, level (strings).
 // server.set takes whitelist, enforceWhitelist and idleTimeout, which server.properties keeps, and maxPlayers, gameMode, motd, pauseWhenEmpty and awake
@@ -129,7 +132,8 @@ struct NewWorld { key str; name str; env u8; seed i64; gen str; structures bool;
 struct Objective { name str; criterion str; title text; hearts bool; updates bool; format opt<nbt>; }
 struct Score { owner str; objective str; value i32; open bool; shown opt<text>; format opt<nbt>; }
 struct Team { name str; title text; prefix text; suffix text; color i8; options u8; tags u8; deaths u8; collision u8; members list<str>; }
-struct AttrMod { key str; amount f64; op u8; }
+// A passing modifier is not saved.
+struct AttrMod { key str; amount f64; op u8; passing bool; }
 struct CoreCommand { name str; about str; permission str; }
 struct Node { kind u8; name str; flags u8; children list<i32>; redirect i32; parser str; min opt<f64>; max opt<f64>; extra str; literals list<str>; }
 
@@ -495,6 +499,20 @@ op 640 tick.pace() -> Pace sync T3;
 enum PaceChange : u8 { rate, frozen, step, stopStep, sprint, stopSprint }
 // Reports whether steps were possible, or whether there was something to stop.
 op 641 tick.change(what u8, v f32) -> bool sync T3;
+
+// ---- what plugins do to beings and worlds ----------------------------------------------------------------------------
+// Like world.explode, but the source may be hurt as well.
+op 840 world.blast(at Loc, power f32, fire bool, breaks bool, source entity, hurts bool) -> bool main T3;
+// Rare things that an entity or a block does at once. what is a name that the core knows, v and the answer depend on it. Nothing stands for no.
+op 841 entity.order(id entity, what str, v nbt) -> nbt main T3;
+op 842 block.order(w world, p pos, what str, v nbt) -> nbt main loads T3;
+// Looks for something around a place, such as a biome or a structure.
+op 843 world.find(at Loc, what str, v nbt) -> nbt main T3;
+// Runs a line with the rights of the console and answers what whoever asked was told.
+struct Heard { ok bool; texts list<text>; }
+op 844 server.ask(line str) -> Heard main T3;
+// Replaces the names, scores and data that a text asks for, with an entity as @s or nobody.
+op 845 text.resolve(t text, as entity) -> text main T3;
 
 // ---- structures ------------------------------------------------------------------------------------------------------
 // The file of a structure that datapacks or the game have, or that is only in memory. Those in files of the world plugins read by themselves.

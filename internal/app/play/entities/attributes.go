@@ -111,6 +111,23 @@ func (a *Attributes) modify(m modifier) {
 	x.update(a.data)
 }
 
+// passOn takes over the modifiers that are never saved, except for those of equipment.
+func (a *Attributes) passOn(from *Attributes) {
+	for i := range from.changed {
+		for _, m := range from.changed[i].mods {
+			if m.passes && m.worn == 0 {
+				a.modify(m)
+			}
+		}
+	}
+}
+
+// Passing reports whether a modifier is never saved.
+func (a *Attributes) Passing(id registry.ID, k key.Key) bool {
+	x := a.find(id)
+	return x != nil && slices.ContainsFunc(x.mods, func(m modifier) bool { return m.Key == k && m.passes })
+}
+
 func (a *Attributes) modified(id registry.ID, k key.Key) bool {
 	x := a.find(id)
 	return x != nil && slices.ContainsFunc(x.mods, func(m modifier) bool { return m.Key == k })

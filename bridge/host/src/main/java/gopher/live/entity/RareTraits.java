@@ -1,0 +1,543 @@
+package gopher.live.entity;
+
+import com.destroystokyo.paper.SkinParts;
+import com.destroystokyo.paper.entity.villager.Reputation;
+import com.destroystokyo.paper.entity.villager.ReputationType;
+import gopher.gen.Num;
+import gopher.live.FieldTable;
+import gopher.live.Live;
+import gopher.live.world.Places;
+import gopher.value.HostSkinParts;
+import gopher.value.data.Forms;
+import gopher.value.item.HostStack;
+import gopher.value.item.Stacks;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.Nbt;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.ResolvableProfile;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import net.kyori.adventure.sound.Sound.Source;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.Sound;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.entity.Ageable;
+import org.bukkit.entity.Allay;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Interaction;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mannequin;
+import org.bukkit.entity.Sheep;
+import org.bukkit.entity.ZombieVillager;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.MainHand;
+import org.bukkit.projectiles.ProjectileSource;
+import org.bukkit.util.Vector;
+
+/** Methods that only one kind of entity has. */
+public final class RareTraits {
+    private RareTraits() {}
+
+    public static final class OfAllay {
+        private static final String DANCES = "DATA_DANCING";
+        private static final String COOLDOWN = "DuplicationCooldown";
+        private static final long PAUSE = 6000;
+
+        private OfAllay() {}
+
+        public static void startDancing(HostEntity self) {
+            self.field(DANCES, Nbt.flag(true));
+        }
+
+        public static void startDancing(HostEntity self, Location jukebox) {
+            startDancing(self);
+        }
+
+        public static void stopDancing(HostEntity self) {
+            self.field(DANCES, Nbt.flag(false));
+        }
+
+        public static void resetDuplicationCooldown(HostEntity self) {
+            self.field(COOLDOWN, PAUSE);
+        }
+
+        /** Both of them have to wait before they can do it again. */
+        public static Allay duplicateAllay(HostEntity self) {
+            resetDuplicationCooldown(self);
+            return self.getWorld().spawn(self.getLocation(), Allay.class, SpawnReason.DUPLICATION, false, twin -> {
+                twin.setRemoveWhenFarAway(false);
+                twin.resetDuplicationCooldown();
+            });
+        }
+    }
+
+    public static final class OfEnderman {
+        private OfEnderman() {}
+
+        public static boolean teleport(HostEntity self) {
+            return self.did("flit", Entities.NOBODY);
+        }
+
+        public static boolean teleportRandomly(HostEntity self) {
+            return teleport(self);
+        }
+
+        public static boolean teleportTowards(HostEntity self, Entity target) {
+            return self.did("flit", target.getEntityId());
+        }
+    }
+
+    public static final class OfInteraction {
+        private record Click(OfflinePlayer getPlayer, long getTimestamp) implements Interaction.PreviousInteraction {}
+
+        private OfInteraction() {}
+
+        private static Interaction.PreviousInteraction click(HostEntity self, String how) {
+            return self.field(how) instanceof Compound click && FieldTable.uuid(click.get("player")) instanceof UUID player
+                    ? new Click(Live.players().offline(player), click.longInteger("timestamp", 0)) : null;
+        }
+
+        public static Interaction.PreviousInteraction getLastInteraction(HostEntity self) {
+            return click(self, "interaction");
+        }
+
+        public static Interaction.PreviousInteraction getLastAttack(HostEntity self) {
+            return click(self, "attack");
+        }
+    }
+
+    /** The core reads how a minecart moves from its saved form. */
+    public static final class OfMinecart {
+        private static final String DERAILED = "derailedVelocity";
+        private static final String FLYING = "flyingVelocity";
+        private static final String PACE = "maxSpeed";
+        private static final double USUAL_PACE = 0.4;
+        private static final double ON_GROUND = 0.5;
+        private static final double IN_AIR = 0.95;
+
+        private OfMinecart() {}
+
+        private static Vector share(HostEntity self, String field, double usual) {
+            List<Object> share = Nbt.elements(self.field(field));
+            return share == null || share.size() < 3 ? new Vector(usual, usual, usual)
+                    : new Vector(((Number) share.get(0)).doubleValue(), ((Number) share.get(1)).doubleValue(),
+                            ((Number) share.get(2)).doubleValue());
+        }
+
+        private static void share(HostEntity self, String field, Vector share) {
+            self.field(field, List.of(share.getX(), share.getY(), share.getZ()));
+        }
+
+        public static Vector getDerailedVelocityMod(HostEntity self) {
+            return share(self, DERAILED, ON_GROUND);
+        }
+
+        public static void setDerailedVelocityMod(HostEntity self, Vector share) {
+            share(self, DERAILED, share);
+        }
+
+        public static Vector getFlyingVelocityMod(HostEntity self) {
+            return share(self, FLYING, IN_AIR);
+        }
+
+        public static void setFlyingVelocityMod(HostEntity self, Vector share) {
+            share(self, FLYING, share);
+        }
+
+        public static double getMaxSpeed(HostEntity self) {
+            return self.field(PACE) instanceof Number pace ? pace.doubleValue() : USUAL_PACE;
+        }
+
+        /** The API leaves out what makes no sense. */
+        public static void setMaxSpeed(HostEntity self, double pace) {
+            if (pace >= 0) {
+                self.field(PACE, pace);
+            }
+        }
+
+        public static boolean isSlowWhenEmpty(HostEntity self) {
+            return BeingTraits.flag(self, "slowWhenEmpty", true);
+        }
+
+        public static void setSlowWhenEmpty(HostEntity self, boolean slow) {
+            self.field("slowWhenEmpty", Nbt.flag(slow));
+        }
+    }
+
+    public static final class OfBomb {
+        private static final String FUSE = "fuse";
+        private static final String FACTOR = "explosion_speed_factor";
+        private static final int USUAL_FUSE = 80;
+
+        private OfBomb() {}
+
+        public static boolean isIgnited(HostEntity self) {
+            return BeingTraits.number(self, FUSE, -1) >= 0;
+        }
+
+        public static void ignite(HostEntity self) {
+            if (!isIgnited(self)) {
+                self.field(FUSE, USUAL_FUSE);
+            }
+        }
+
+        public static void explode(HostEntity self) {
+            self.did("detonate", 0.0);
+        }
+
+        public static void explode(HostEntity self, double power) {
+            if (power < 0 || power > 5) {
+                throw new IllegalArgumentException("the power is between 0 and 5, not " + power);
+            }
+            self.did("detonate", power);
+        }
+
+        public static float getExplosionSpeedFactor(HostEntity self) {
+            return self.field(FACTOR) instanceof Number factor ? factor.floatValue() : 1;
+        }
+
+        public static void setExplosionSpeedFactor(HostEntity self, float factor) {
+            self.field(FACTOR, factor);
+        }
+    }
+
+    public static final class OfAnyArrow {
+        private static final String WEAPON = "weapon";
+
+        private OfAnyArrow() {}
+
+        public static List<Block> getAttachedBlocks(HostEntity self) {
+            return self.field("stuckIn") instanceof int[] at ? List.of(BeingTraits.block(self, at).getBlock()) : List.of();
+        }
+
+        public static Block getAttachedBlock(HostEntity self) {
+            List<Block> blocks = getAttachedBlocks(self);
+            return blocks.isEmpty() ? null : blocks.getFirst();
+        }
+
+        public static ItemStack getWeapon(HostEntity self) {
+            return self.field(WEAPON) instanceof Compound weapon && !weapon.isEmpty() ? Stacks.fromForeign(weapon) : null;
+        }
+
+        public static void setWeapon(HostEntity self, ItemStack weapon) {
+            self.field(WEAPON, FieldTable.stored(weapon));
+        }
+
+        public static boolean isShotFromCrossbow(HostEntity self) {
+            ItemStack weapon = getWeapon(self);
+            return weapon != null && weapon.getType() == Material.CROSSBOW;
+        }
+
+        public static void setShotFromCrossbow(HostEntity self, boolean crossbow) {
+            if (crossbow != isShotFromCrossbow(self)) {
+                setWeapon(self, crossbow ? new ItemStack(Material.CROSSBOW) : null);
+            }
+        }
+
+        public static void setShooter(HostEntity self, ProjectileSource shooter, boolean resetPickup) {
+            ProjectileTraits.setShooter(self, shooter);
+        }
+
+        public static Sound getHitSound(HostEntity self) {
+            return Sound.ENTITY_ARROW_HIT;
+        }
+    }
+
+    public static final class OfPanda {
+        private static final String EATS = "EAT_COUNTER";
+
+        private OfPanda() {}
+
+        public static boolean isEating(HostEntity self) {
+            return BeingTraits.number(self, EATS, 0) > 0;
+        }
+
+        public static void setEating(HostEntity self, boolean eats) {
+            self.field(EATS, eats ? 1 : 0);
+        }
+
+        /** Worried pandas are while it thunders. */
+        public static boolean isScared(HostEntity self) {
+            return self.getWorld().isThundering()
+                    && ((org.bukkit.entity.Panda) self).getMainGene() == org.bukkit.entity.Panda.Gene.WORRIED;
+        }
+    }
+
+    public static final class OfVillager {
+        private static final String GOSSIPS = "Gossips";
+
+        private OfVillager() {}
+
+        public static boolean addTrades(HostEntity self, int count) {
+            return self.did("addTrades", count);
+        }
+
+        public static void restock(HostEntity self) {
+            self.did("restock", Compound.EMPTY);
+        }
+
+        public static void updateDemand(HostEntity self) {
+            self.did("restock", Compound.EMPTY);
+        }
+
+        public static void shakeHead(HostEntity self) {
+            self.field("DATA_UNHAPPY_COUNTER", 40);
+        }
+
+        public static boolean sleep(HostEntity self, Location at) {
+            return self.did("lie", Compound.of("pos", new int[] {at.getBlockX(), at.getBlockY(), at.getBlockZ()}));
+        }
+
+        public static void wakeup(HostEntity self) {
+            if (!self.did("wake", Compound.EMPTY)) {
+                throw new IllegalStateException("the villager does not sleep");
+            }
+        }
+
+        public static ZombieVillager zombify(HostEntity self) {
+            return self.order("zombify", Compound.EMPTY) instanceof Number id
+                    && Live.entities().byId(id.intValue()) instanceof ZombieVillager zombie ? zombie : null;
+        }
+
+        /** The core has one entry for each player and kind of gossip. */
+        public static Map<UUID, Reputation> getReputations(HostEntity self) {
+            Map<UUID, Reputation> all = new HashMap<>();
+            List<Object> gossips = Nbt.elements(self.field(GOSSIPS));
+            for (Object each : gossips == null ? List.of() : gossips) {
+                Compound gossip = (Compound) each;
+                UUID player = FieldTable.uuid(gossip.get("Target"));
+                if (player != null) {
+                    all.computeIfAbsent(player, ignored -> new Reputation()).setReputation(
+                            ReputationType.valueOf(gossip.string("Type").toUpperCase(Locale.ROOT)), gossip.integer("Value", 0));
+                }
+            }
+            return all;
+        }
+
+        public static Reputation getReputation(HostEntity self, UUID player) {
+            return getReputations(self).get(player);
+        }
+
+        public static void setReputations(HostEntity self, Map<UUID, Reputation> reputations) {
+            List<Object> gossips = new ArrayList<>();
+            reputations.forEach((player, reputation) -> {
+                for (ReputationType type : ReputationType.values()) {
+                    if (reputation.hasReputationSet(type)) {
+                        gossips.add(Compound.builder().put("Target", Forms.stored(player))
+                                .put("Type", type.name().toLowerCase(Locale.ROOT)).put("Value", reputation.getReputation(type)).build());
+                    }
+                }
+            });
+            self.field(GOSSIPS, gossips.isEmpty() ? Compound.EMPTY : gossips);
+        }
+
+        public static void setReputation(HostEntity self, UUID player, Reputation reputation) {
+            Map<UUID, Reputation> all = getReputations(self);
+            all.put(player, reputation);
+            setReputations(self, all);
+        }
+
+        public static void clearReputations(HostEntity self) {
+            setReputations(self, Map.of());
+        }
+    }
+
+    public static final class OfTrader {
+        private OfTrader() {}
+
+        public static void resetOffers(HostEntity self) {
+            self.did("forgetTrades", Compound.EMPTY);
+        }
+    }
+
+    /** Whom a warden is angry with, as it is saved. */
+    public static final class OfWarden {
+        private static final int MOST = 150;
+
+        private OfWarden() {}
+
+        private static Map<UUID, Integer> angers(HostEntity self) {
+            Map<UUID, Integer> angers = new HashMap<>();
+            List<Object> suspects = self.field("anger") instanceof Compound anger ? Nbt.elements(anger.get("suspects")) : null;
+            for (Object each : suspects == null ? List.of() : suspects) {
+                Compound suspect = (Compound) each;
+                angers.put(FieldTable.uuid(suspect.get("uuid")), suspect.integer("anger", 0));
+            }
+            return angers;
+        }
+
+        private static void angers(HostEntity self, Map<UUID, Integer> angers) {
+            List<Object> suspects = new ArrayList<>();
+            angers.forEach((who, anger) ->
+                    suspects.add(Compound.builder().put("uuid", Forms.stored(who)).put("anger", anger).build()));
+            self.field("anger", Compound.of("suspects", suspects));
+        }
+
+        public static int getAnger(HostEntity self) {
+            return getHighestAnger(self);
+        }
+
+        public static int getAnger(HostEntity self, Entity towards) {
+            return angers(self).getOrDefault(towards.getUniqueId(), 0);
+        }
+
+        public static int getHighestAnger(HostEntity self) {
+            return angers(self).values().stream().mapToInt(Integer::intValue).max().orElse(0);
+        }
+
+        public static void setAnger(HostEntity self, Entity towards, int anger) {
+            if (anger > MOST) {
+                throw new IllegalArgumentException("a warden cannot be angrier than " + MOST);
+            }
+            Map<UUID, Integer> angers = angers(self);
+            angers.put(towards.getUniqueId(), Math.max(anger, 0));
+            angers(self, angers);
+        }
+
+        public static void increaseAnger(HostEntity self, Entity towards, int by) {
+            setAnger(self, towards, Math.min(getAnger(self, towards) + by, MOST));
+        }
+
+        public static void clearAnger(HostEntity self, Entity towards) {
+            Map<UUID, Integer> angers = angers(self);
+            angers.remove(towards.getUniqueId());
+            angers(self, angers);
+        }
+
+        public static LivingEntity getEntityAngryAt(HostEntity self) {
+            return angers(self).entrySet().stream().max(Map.Entry.comparingByValue())
+                    .map(most -> Live.entities().byUuid(most.getKey()) instanceof LivingEntity being ? being : null).orElse(null);
+        }
+    }
+
+    public static final class OfWither {
+        private OfWither() {}
+
+        /** It shows its shield when half of its health is gone. */
+        public static boolean isCharged(HostLiving self) {
+            return self.getHealth() <= self.number(Num.MAXHEALTH) / 2;
+        }
+    }
+
+    public static final class Wool {
+        private Wool() {}
+
+        public static boolean readyToBeSheared(HostEntity self) {
+            if (self.isDead() || self instanceof Ageable being && !being.isAdult()) {
+                return false;
+            }
+            return !BeingTraits.flag(self, "DATA_SHEARED", false)
+                    && !(self instanceof Sheep sheep && sheep.isSheared())
+                    && !(self instanceof org.bukkit.entity.Snowman snowman && snowman.isDerp());
+        }
+
+        public static void shear(HostEntity self, Source source) {
+            self.did("shear", Compound.EMPTY);
+        }
+    }
+
+    public static final class Bucketed {
+        private Bucketed() {}
+
+        public static ItemStack getBaseBucketItem(HostEntity self) {
+            Material bucket = Material.getMaterial(self.getType().name() + "_BUCKET");
+            return new ItemStack(bucket == null ? Material.WATER_BUCKET : bucket);
+        }
+
+        public static Sound getPickupSound(HostEntity self) {
+            return switch (self.getType()) {
+                case AXOLOTL -> Sound.ITEM_BUCKET_FILL_AXOLOTL;
+                case TADPOLE -> Sound.ITEM_BUCKET_FILL_TADPOLE;
+                default -> Sound.ITEM_BUCKET_FILL_FISH;
+            };
+        }
+    }
+
+    /** Monsters that burn unless a plugin has forbidden it. */
+    public static final class Sunburnt {
+        private static final String BURNS = "Paper.ShouldBurnInDay";
+
+        private Sunburnt() {}
+
+        public static boolean shouldBurnInDay(HostEntity self) {
+            return BeingTraits.flag(self, BURNS, !self.getType().name().matches("HUSK|WITHER_SKELETON|PARCHED|ZOMBIFIED_PIGLIN"));
+        }
+
+        public static void setShouldBurnInDay(HostEntity self, boolean burns) {
+            self.field(BURNS, Nbt.flag(burns));
+        }
+    }
+
+    public static final class OfHoglin {
+        private OfHoglin() {}
+
+        public static boolean isConverting(HostEntity self) {
+            return BeingTraits.number(self, "TimeInOverworld", 0) > 0;
+        }
+    }
+
+    public static final class OfShulker {
+        private static final String FACE = "DATA_ATTACH_FACE_ID";
+
+        private OfShulker() {}
+
+        public static BlockFace getAttachedFace(HostEntity self) {
+            return Places.face(BeingTraits.number(self, FACE, 0));
+        }
+
+        public static void setAttachedFace(HostEntity self, BlockFace face) {
+            self.field(FACE, Places.number(face));
+        }
+    }
+
+    public static final class OfMannequin {
+        private static final String PARTS = "DATA_PLAYER_MODE_CUSTOMISATION";
+        private static final String HAND = "DATA_PLAYER_MAIN_HAND";
+
+        private static final String PROFILE = "DATA_PROFILE";
+        /** Heads have the same part, so one of them reads and writes it. */
+        private static final String COMPONENT = "minecraft:profile";
+
+        private OfMannequin() {}
+
+        public static ResolvableProfile getProfile(HostEntity self) {
+            HostStack head = Stacks.of(Material.PLAYER_HEAD, 1);
+            Object stored = self.field(PROFILE);
+            if (stored instanceof String || stored instanceof Compound profile && !profile.isEmpty()) {
+                head.component(COMPONENT, stored);
+                return head.getData(DataComponentTypes.PROFILE);
+            }
+            return Mannequin.defaultProfile();
+        }
+
+        public static void setProfile(HostEntity self, ResolvableProfile profile) {
+            HostStack head = Stacks.of(Material.PLAYER_HEAD, 1);
+            head.setData(DataComponentTypes.PROFILE, profile);
+            self.field(PROFILE, head.component(COMPONENT));
+        }
+
+        public static MainHand getMainHand(HostEntity self) {
+            return MainHand.values()[BeingTraits.number(self, HAND, MainHand.RIGHT.ordinal()) & 1];
+        }
+
+        public static void setMainHand(HostEntity self, MainHand hand) {
+            self.field(HAND, hand.ordinal());
+        }
+
+        public static SkinParts.Mutable getSkinParts(HostEntity self) {
+            return HostSkinParts.of(BeingTraits.number(self, PARTS, HostSkinParts.ALL));
+        }
+
+        public static void setSkinParts(HostEntity self, SkinParts parts) {
+            self.field(PARTS, (byte) parts.getRaw());
+        }
+    }
+}

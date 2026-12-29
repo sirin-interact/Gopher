@@ -304,10 +304,10 @@ func (s *Entities) Seen(worn []out.EquipmentSlot) []out.EquipmentSlot {
 	return worn
 }
 
-// rustle is the sound of something that is worn where it belongs.
+// rustle is the sound of something that is worn where it belongs. Nobody hears those who are still on their way into a level.
 func (s *Entities) rustle(e *entity.Entity, slot uint8, st item.Stack) {
-	about := s.compoundPart(st, wornPart)
-	if about == nil {
+	about, r := s.compoundPart(st, wornPart), s.roomOf(e)
+	if about == nil || r == nil || r.ents.ByID(e.ID) != e {
 		return
 	}
 	if place, _ := about.String("slot"); place != gearNames[slot] {

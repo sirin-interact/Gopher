@@ -141,6 +141,7 @@ type level struct {
 	busy      []*region
 	islands   light.Islands
 	unsaved   []geom.ChunkPos // what the running round of saving has not looked at
+	manual    bool            // it is not saved by itself
 	roundEnds uint64
 	said      map[string]bool // why chunks could not be made or upgraded, so that nobody reads it twice
 
@@ -225,6 +226,7 @@ func (s *Service) addLevel(d *world.Dimension) (*level, error) {
 		chunks:  map[geom.ChunkPos]*chunk{},
 		regions: map[tick.RegionKey]*region{},
 		said:    map[string]bool{},
+		manual:  s.manual,
 	}
 	lv.ctx, lv.cancel = context.WithCancel(context.Background())
 	lv.world.Time = s.info.GameTime

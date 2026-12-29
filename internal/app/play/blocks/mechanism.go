@@ -526,6 +526,7 @@ func ringBell(l *level, p pos, s state, side face, by being) {
 	if !l.b.env.Listener.Ringing(l.place(p, s), side, by) || l.get(p) != s {
 		return
 	}
+	l.swing(p)
 	l.announce(p, s, 1, uint8(side))
 	l.sound(p, l.b.sounds.BellUse, 2, 1, 0)
 	l.noiseAt(noise.BlockChange, p, l.b.deed.by, 0)
