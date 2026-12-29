@@ -491,7 +491,7 @@ public final class Herder extends JavaPlugin {
     private void doors() throws ReflectiveOperationException, java.io.IOException {
         List<String> heard = new ArrayList<>();
         CommandSender ear = getServer().createCommandSender(text -> heard.add(PlainTextComponentSerializer.plainText().serialize(text)));
-        check(getServer().dispatchCommand(ear, "minecraft:time query daytime") && heard.size() == 1, "whoever asks hears " + heard);
+        check(getServer().dispatchCommand(ear, "minecraft:difficulty") && heard.size() == 1, "whoever asks hears " + heard);
         int first = Bukkit.getUnsafe().getClass().getMethods().length;
         for (java.lang.reflect.Method method : org.bukkit.UnsafeValues.class.getMethods()) {
             if (method.getName().equals("nextEntityId")) {
