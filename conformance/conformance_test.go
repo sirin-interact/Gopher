@@ -427,6 +427,10 @@ func testSignedChat(t *testing.T, g game, d *registry.Data) {
 			w.Record("play", true, b)
 		}
 		play(&out.PlayerInfo{Mask: 0xff, Entries: entries}, 0)
+		say := func(m *signed.Message) {
+			play(&out.PlayerChat{Proof: m, Sender: m.Sender, Name: text.Plain("x")}, int32(len(list)))
+			list = append(list, m)
+		}
 		dice := rand.New(rand.NewPCG(1, 2))
 		var next [2]int32
 		for i := range int32(300) {
@@ -441,8 +445,10 @@ func testSignedChat(t *testing.T, g game, d *registry.Data) {
 				t.Fatal(err)
 			}
 			next[who]++
-			play(&out.PlayerChat{Proof: m, Sender: s.id, Name: text.Plain("x")}, i)
-			list = append(list, m)
+			say(m)
+			if dice.IntN(8) == 0 { // whoever whispers to several people hears itself as often
+				say(m)
+			}
 			if seen = append(slices.Clip(seen), m.Signature); len(seen) > signed.Width || dice.IntN(30) == 0 {
 				seen = slices.Delete(slices.Clone(seen), 0, 1)
 			}
@@ -472,8 +478,8 @@ func testSignedChat(t *testing.T, g game, d *registry.Data) {
 		}
 		answers++
 		got, ok := window.Take(signed.Seen{Passed: int32(r.Chat.Passed), Shown: r.Chat.Shown, Sum: int8(r.Chat.Sum)})
-		if want := min(i+1, signed.Width); !ok || len(got) != want || got[want-1] != list[i].Signature {
-			t.Fatalf("message %d: the client has seen %d messages, want %d; possible: %v", i, len(got), want, ok)
+		if !ok || got[len(got)-1] != list[i].Signature || i > 2*signed.Width && len(got) != signed.Width {
+			t.Fatalf("message %d: the client has seen %d messages; possible: %v", i, len(got), ok)
 		}
 	}
 	if answers < 10 {
