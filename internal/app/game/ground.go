@@ -36,6 +36,7 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 	if g.api != nil {
 		env.Listener = mining{clicks{g.blockEvents(), g}, g}
 	}
+	env.Listener = g.progress.Ground(env.Listener)
 	if g.blocks, err = blocks.New(env); err != nil {
 		return err
 	}
@@ -215,8 +216,16 @@ func (g *Game) useOn(p *person, m in.UseOn) {
 		return
 	}
 	held := p.hand.Held(m.Off)
-	if g.blocks.UseOn(p.hand, &m) || p.click.item && p.alive() && m.Face <= geom.East && g.blocks.Reaches(p.hand, m.Pos) && g.entities.UseOn(p.body, m.Off, m.Pos, m.Face, m.Cursor) {
+	before, known := p.session.Level().Blocks.Get(m.Pos)
+	by := g.blocks.ClickOn(p.hand, &m)
+	if by == blocks.Passed && p.click.item && p.alive() && m.Face <= geom.East && g.blocks.Reaches(p.hand, m.Pos) && g.entities.UseOn(p.body, m.Off, m.Pos, m.Face, m.Cursor) {
+		by = blocks.ByItem
+	}
+	if by != blocks.Passed {
 		g.used(p, m.Off)
+	}
+	if known {
+		g.progress.Used(p.body, m.Pos, before, held, by)
 	}
 	if !held.Empty() && g.data.Items[held.Item].Block > 0 && item.Equal(held, p.hand.Held(m.Off)) {
 		p.screen.Resend()

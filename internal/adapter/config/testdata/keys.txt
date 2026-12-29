@@ -44,6 +44,9 @@ honoured server.properties chat-spam-threshold-seconds 3
 honoured server.properties command-spam-threshold-seconds 3
 honoured server.properties rate-limit 3
 honoured server.properties prevent-proxy-connections true
+honoured global advancements.disable-saving true
+honoured global advancements.disabled [a:b]
+honoured global advancements.strict-dimension-check true
 honoured global anticheat.moved-too-quickly-multiplier 3
 honoured global anticheat.moved-wrongly-threshold 3
 honoured global chunk-loading-basic.player-max-chunk-send-rate 3

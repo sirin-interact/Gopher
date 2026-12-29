@@ -38,6 +38,7 @@ func (g *Game) addCommands() {
 		Players: crowd{g}, Entities: population{g}, Components: components{g}, Chat: chat{g}, Modes: modes{g}, Mover: mover{g},
 		Inventories: pockets{g}, Blocks: g.blocks, Spawner: spawner{g}, Vitals: vitals{g}, Experience: experience{g},
 		Clocks: timepiece{g}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Scoreboard: g.boards,
+		Advancements: g.progress, Recipes: g.progress,
 		Access: &cmds.Access{
 			Ops: o.Lists.Ops, Whitelist: o.Lists.Whitelist, Bans: o.Lists.Bans, AddressBans: o.Lists.AddressBans,
 			Door: keeper{g}, Profiles: profiles{g}, OpLevel: o.OpLevel,
@@ -152,8 +153,6 @@ func (p population) CustomName(e *entity.Entity) (text.Text, bool) {
 	return *name, true
 }
 
-func (population) Advanced(cmds.Player, key.Key, string) bool { return false }
-
 // Passes reports whether an entity passes a predicate of the datapacks.
 func (p population) Passes(e *entity.Entity, name key.Key) (passes, known bool) {
 	test, err := p.goods.Loot.Predicate(name)
@@ -178,6 +177,9 @@ func (l place) Biome(p geom.BlockPos) registry.ID {
 		return registry.None
 	}
 	return c.Biome(p.X, p.Y, p.Z)
+}
+func (p population) Advanced(who cmds.Player, advancement key.Key, criterion string) bool {
+	return p.progress.Has(who.Body(), advancement, criterion)
 }
 
 func (p population) Save(e *entity.Entity) *nbt.Compound {
