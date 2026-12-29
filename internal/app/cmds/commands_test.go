@@ -129,8 +129,8 @@ func TestLevels(t *testing.T) {
 	_, c := stageGame()
 	before := []string{}
 	for level, want := range []string{
-		"help list me msg random tell trigger w gopher:about gopher:pl gopher:plugins gopher:ver gopher:version", "",
-		"attribute bossbar clear clone damage data defaultgamemode difficulty effect enchant execute experience fill forceload function gamemode gamerule give item kill locate loot particle playsound return ride rotate say schedule scoreboard seed setblock setworldspawn spawnpoint spreadplayers stopsound summon tag team teleport tellraw time title tp version weather worldborder xp",
+		"help list me msg random teammsg tell tm trigger w gopher:about gopher:pl gopher:plugins gopher:ver gopher:version", "",
+		"attribute bossbar clear clone damage data defaultgamemode difficulty effect enchant execute experience fill forceload function gamemode gamerule give item kill locate loot particle playsound return ride rotate say schedule scoreboard seed setblock setworldspawn spawnpoint spreadplayers stopsound stopwatch summon tag team teleport tellraw time title tp version weather worldborder xp",
 		"ban ban-ip banlist deop kick op pardon pardon-ip setidletimeout tick transfer whitelist", "save-all save-off save-on stop gopher:reload",
 	} {
 		names := c.Names(anyone(level))
@@ -690,6 +690,20 @@ func TestServerCommands(t *testing.T) {
 	same(t, "failed save", g.console[1:], "The world could not be saved: disk full", "commands.save.failed")
 	g.says(t, c, "plugins", "Server Plugins (0):")
 	g.says(t, c, "reload", "Gopher does not reload plugins or data while it runs. Restart the server instead.")
+}
+
+func TestMistakesStayUnexplained(t *testing.T) {
+	g := newGame()
+	env := g.env()
+	env.QuietErrors = true
+	c, alice := New(env), g.join("Alice", 0, 0, 0, 4)
+	src := PlayerSource(alice, g.levels[0])
+	c.Run(src, "gamemode nonsense")
+	same(t, "a mistake", alice.said())
+	c.Run(src, "nonsense")
+	same(t, "a command that nobody knows", alice.said()[:1], "command.unknown.command")
+	c.Run(src, "kick Bob")
+	same(t, "a command that does not work", alice.said(), "argument.entity.notfound.player")
 }
 
 func TestAnswerToUnknownCommands(t *testing.T) {

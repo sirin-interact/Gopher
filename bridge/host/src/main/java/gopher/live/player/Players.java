@@ -9,6 +9,7 @@ import gopher.gen.Profile;
 import gopher.gen.Vec;
 import gopher.live.Live;
 import gopher.live.Registries;
+import gopher.live.entity.BeingTraits;
 import gopher.live.world.Places;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
@@ -48,7 +49,9 @@ public final class Players {
     /** Permission plugins look for the field perm in the class of humans. */
     public static void install(Synthesizer synthesizer) {
         synthesizer.register(ClassSpec.named(HUMAN).extending(HostPlayer.class.getName())
-                .traits(NewerPlayer.class.getName(), Shown.class.getName(), Clients.class.getName())
+                .traits(NewerPlayer.class.getName(), Shown.class.getName(), Clients.class.getName(),
+                        RarePlayer.class.getName(), BeingTraits.OfLiving.class.getName(),
+                        BeingTraits.OfAll.class.getName())
                 .field(HostSender.PERMISSION_FIELD, PermissibleBase.class.getName()).open());
         synthesizer.register(ClassSpec.named(PLAYER).extending(HUMAN).traits(HostPlayer.Traits.class.getName()));
         synthesizer.register(ClassSpec.named(OFFLINE).extending(HostOfflinePlayer.class.getName())
@@ -88,7 +91,7 @@ public final class Players {
         player.describe(new PlayerInfo(new EntityInfo(number, id, Registries.ENTITIES.of(EntityType.PLAYER), place, new Vec(0, 0, 0), 0, null),
                 name, new Profile(id, name, List.of()), "en_us", 0, "", 0, 0));
         player.field$perm(new PermissibleBase(player));
-        player.waitAt(Live.worlds().all().getFirst().getSpawnLocation());
+        player.standIn(Live.worlds().all().getFirst().getSpawnLocation());
     }
 
     public void refused(HostPlayer player) {

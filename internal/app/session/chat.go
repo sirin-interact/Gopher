@@ -10,10 +10,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/publish"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/signed"
 	"github.com/sirin-interact/gopher/internal/domain/text"
-	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
 const (
@@ -23,7 +24,8 @@ const (
 	quotable    = 1024                // messages that plugins can still send to somebody else
 )
 
-// proof is what a player needs to say something signed and to read what others have signed.
+// proof is what a player needs to say something signed and to read what others have signed. The publisher uses window, lost, flooded
+// and read when it sends the messages of a tick.
 type proof struct {
 	asked   bool            // the client was told that all chat is signed
 	excused bool            // the account service could not be asked about its key
@@ -32,6 +34,7 @@ type proof struct {
 	expired bool            // so newcomers do not hear of the session
 	window  signed.Window
 	lost    bool // nobody knows any more what the client has seen, so it gets nothing signed
+	flooded bool // it does not answer to signed messages, so it has to go
 	read    map[[16]byte]lastRead
 
 	checks  errands
@@ -232,7 +235,21 @@ func (p *Player) say(m *out.PlayerChat, said *Said) {
 	p.s.Chat(m, said.To)
 }
 
+func (p *Player) reading() publish.Reading {
+	return publish.Reading(min(p.settings.ChatMode, chatHidden))
+}
+
+// all reports whether a list is that of everybody who is in the game now.
+func (s *Service) all(list []*Player) bool {
+	now := s.Players()
+	return len(list) == len(now) && (len(list) == 0 || &list[0] == &now[0])
+}
+
 func (s *Service) toEach(to []*Player, m out.Message) {
+	if s.all(to) {
+		s.opt.Publisher.Readers(m)
+		return
+	}
 	f := s.opt.Publisher.Frame(m)
 	if f == nil {
 		return
@@ -240,7 +257,7 @@ func (s *Service) toEach(to []*Player, m out.Message) {
 	defer f.Release()
 	for _, p := range to {
 		if !p.gone && p.settings.ChatMode != chatHidden {
-			p.link.Queue(f)
+			p.viewer.Queue(f)
 		}
 	}
 }
@@ -248,35 +265,22 @@ func (s *Service) toEach(to []*Player, m out.Message) {
 // Chat sends a message of a player to those who want to read any. Clients count and check these messages, so there is no other way.
 // Those who would not accept it from the player get the same words without the claim that they are from it.
 func (s *Service) Chat(m *out.PlayerChat, to []*Player) {
-	var real, disguised *buf.Frame
-	defer func() {
-		for _, f := range [...]*buf.Frame{real, disguised} {
-			if f != nil {
-				f.Release()
-			}
-		}
-	}()
-	sender, short := s.byID[m.Sender], m.Proof != nil || units(m.Content) <= longestChat
-	for _, p := range to {
-		if p.gone || p.settings.ChatMode >= chatSystemOnly {
-			continue
-		}
-		if short && sender != nil && sender.listedFor(p) && p.reads(sender, m) {
-			if real == nil {
-				real = s.opt.Publisher.Frame(m)
-			}
-			if real != nil {
-				p.link.QueueChat(real, m.Proof)
-			}
-			continue
-		}
-		if disguised == nil {
-			disguised = s.opt.Publisher.Frame(disguise(m))
-		}
-		if disguised != nil {
-			p.link.Queue(disguised)
-		}
+	var sender entity.UUID
+	if from := s.byID[m.Sender]; from != nil && from.tab.ready && from.claims(m) {
+		sender = from.profile.ID
 	}
+	words := disguise(m)
+	if s.all(to) {
+		s.opt.Publisher.Chat(sender, m, words)
+		return
+	}
+	s.opt.Publisher.ChatTo(func(yield func(*publish.Viewer) bool) {
+		for _, p := range to {
+			if !p.gone && !yield(p.viewer) {
+				return
+			}
+		}
+	}, sender, m, words)
 }
 
 func disguise(m *out.PlayerChat) *out.DisguisedChat {
@@ -287,35 +291,41 @@ func disguise(m *out.PlayerChat) *out.DisguisedChat {
 	return &out.DisguisedChat{Text: content, Type: m.Type, Name: m.Name, Target: m.Target}
 }
 
-// reads reports whether the client accepts a message, and notes it then. A client that gets a wrong one shows nothing any more
-// of what its sender says.
-func (p *Player) reads(from *Player, m *out.PlayerChat) bool {
-	session := from.proof.session
+// claims reports whether clients may hear that a message is from p, as far as that is the same for all of them.
+func (p *Player) claims(m *out.PlayerChat) bool {
+	session := p.proof.session
 	if m.Proof == nil {
-		return session == nil && !p.proof.asked
+		return session == nil && units(m.Content) <= longestChat
 	}
-	if p.proof.lost || session == nil || from.proof.expired || session.ID != m.Proof.Session {
+	return session != nil && !p.proof.expired && session.ID == m.Proof.Session
+}
+
+// accepts reports whether the client takes a message for what somebody has said, and notes it then. A client that gets a wrong one
+// shows nothing any more of what its sender says. The publisher calls it when the message goes out, from any goroutine.
+func (p *Player) accepts(m *out.PlayerChat) bool {
+	if m.Proof == nil {
+		return !p.proof.asked
+	}
+	if p.proof.lost {
 		return false
 	}
 	last, known := p.proof.read[m.Sender]
-	if known && last.session == session.ID && (m.Proof.Index < last.index || m.Proof.Index == last.index && m.Shown != last.shown) {
+	if known && last.session == m.Proof.Session && (m.Proof.Index < last.index || m.Proof.Index == last.index && m.Shown != last.shown) {
 		return false
 	}
 	if p.proof.read == nil {
 		p.proof.read = map[[16]byte]lastRead{}
 	}
-	p.proof.read[m.Sender] = lastRead{session.ID, m.Proof.Index, m.Shown}
-	p.proof.window.Add(m.Proof.Signature)
-	return p.proof.window.Waiting() <= mostWaiting || p.flooded()
-}
-
-// flooded is for a client that does not answer to signed messages.
-func (p *Player) flooded() bool {
-	if p.proof.asked {
-		p.fault("multiplayer.disconnect.too_many_pending_chats")
-		return true
+	p.proof.read[m.Sender] = lastRead{m.Proof.Session, m.Proof.Index, m.Shown}
+	if p.proof.window.Add(m.Proof.Signature); p.proof.window.Waiting() > mostWaiting {
+		if p.proof.asked {
+			p.proof.flooded = true
+			return true
+		}
+		p.proof.lost, p.proof.window = true, signed.Window{}
+		return false
 	}
-	return !p.lose()
+	return true
 }
 
 // Vouched returns the proof that the player itself has typed this message in the command that runs now, or nil. It returns false

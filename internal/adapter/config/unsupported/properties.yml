@@ -1,6 +1,3 @@
-allowed-connection-ids: ''
-enable-legacy-status: true
-key-rotation-period-seconds: 60
 management-server-allowed-origins: ''
 management-server-enabled: false
 management-server-host: localhost

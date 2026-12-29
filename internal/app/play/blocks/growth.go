@@ -385,7 +385,11 @@ func usePlucked(l *level, p pos, s state, c *Click) result {
 	if !t.Is(s, block.Berries) {
 		return passed
 	}
-	l.spoilTable(p, "minecraft:harvest/cave_vine", c.Stack, s)
+	drops := l.rolled(p, "minecraft:harvest/cave_vine", c.Stack, s)
+	if !l.b.env.Listener.Harvesting(c.By, l.place(p, s), c.Off, &drops) || l.get(p) != s {
+		return refused
+	}
+	l.scatter(p, drops)
 	l.sound(p, l.b.sounds.CaveVinesPick, 1, 0.8+l.b.rand.Float32()*0.4, 0)
 	l.set(p, t.Put(s, block.Berries, false), 0)
 	return done
@@ -396,7 +400,11 @@ func useBerryBush(l *level, p pos, s state, c *Click) result {
 	if t.Get(s, block.Age) < 2 {
 		return passed
 	}
-	l.spoilTable(p, "minecraft:harvest/sweet_berry_bush", c.Stack, s)
+	drops := l.rolled(p, "minecraft:harvest/sweet_berry_bush", c.Stack, s)
+	if !l.b.env.Listener.Harvesting(c.By, l.place(p, s), c.Off, &drops) || l.get(p) != s {
+		return refused
+	}
+	l.scatter(p, drops)
 	l.sound(p, l.b.sounds.BerriesPick, 1, 0.8+l.b.rand.Float32()*0.4, 0)
 	l.set(p, t.With(s, block.Age, 1), 0)
 	return done
@@ -661,7 +669,7 @@ func shapeSoil(l *level, p pos, s state, side face, _ state) state {
 
 func landedFarmland(l *level, p pos, s state, e being, fallen float64) {
 	size := e.Body.Size
-	if l.b.rand.Float64() >= fallen-0.5 || !l.b.env.Beings.Describe(e).Living || size.Width*size.Width*size.Height <= 0.512 {
+	if l.b.rand.Float64() >= fallen-0.5 || !l.b.env.Beings.Describe(e).Living || size.Width*size.Width*size.Height <= 0.512 || !l.griefs(e) {
 		return
 	}
 	to := l.kind(s).into
@@ -706,6 +714,9 @@ func randomSnow(l *level, p pos, s state) {
 }
 
 func tickFrost(l *level, p pos, s state) {
+	if l.settings.LastingFrost {
+		return
+	}
 	t := l.b.table
 	if (l.oneIn(3) || l.frostBeside(p, s) < 4) && int(l.light(p)) > 11-t.Get(s, block.Age)-int(t.Info(s).Dampening) {
 		if age := t.Get(s, block.Age); age < 3 {
@@ -721,7 +732,8 @@ func tickFrost(l *level, p pos, s state) {
 			return
 		}
 	}
-	l.schedule(p, l.get(p), 20+l.b.rand.Int32N(20))
+	least, most := l.settings.FrostLeast, l.settings.FrostMost
+	l.schedule(p, l.get(p), least+l.b.rand.Int32N(max(most-least, 1)))
 }
 
 func (l *level) frostBeside(p pos, s state) (n int) {
@@ -989,7 +1001,7 @@ func randomEggs(l *level, p pos, s state) {
 
 // crackEggs breaks one of the eggs somebody walks or falls on.
 func (l *level) crackEggs(p pos, s state, e being, oneIn int) {
-	if !l.b.env.Beings.Describe(e).Living || !l.oneIn(oneIn) {
+	if !l.b.env.Beings.Describe(e).Living || !l.oneIn(oneIn) || l.b.data.Entities[e.Type].Is("Turtle") || l.b.data.Entities[e.Type].Is("Bat") || !l.griefs(e) {
 		return
 	}
 	if !l.b.env.Listener.Triggering(e, l.place(p, s)) || l.get(p) != s {
@@ -1092,6 +1104,12 @@ func (l *level) lengthen(tip pos, way face, s state) {
 func (l *level) drip(tip, source pos, roll float32) {
 	t, k := l.b.table, &l.b.known
 	fluid := t.Liquid(l.get(source))
+	if s := l.get(source); s == k.mud && s != block.Air && !l.hot {
+		if clay, ok := t.Find("minecraft:clay"); ok && l.turn(source, s, clay, Dries, source) {
+			l.happen(tip, "DRIPSTONE_DRIP", 0, 0)
+		}
+		return
+	}
 	chance, empty := float32(0.17578125), k.waterCauldron
 	switch fluid {
 	case block.Water:

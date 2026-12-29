@@ -7,10 +7,12 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -73,9 +75,10 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos) {
 	}
 	how = g.entities.GoToBed(p, entities.Bed{Head: bed.Head, Foot: bed.Foot, Way: bed.Way}, how)
 	if bed.Rule.Home.Now(dark) && (how == entities.Sleeps || how == entities.NotNow || how == entities.NotSafe || how == entities.NotHere) {
-		g.entities.SetHome(p, entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: bed.Head}, Rot: p.Body.Rot})
+		g.entities.SetHome(p, &entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: bed.Head}, Rot: p.Body.Rot}, entities.HomeByBed)
 	}
 	if how != entities.Sleeps {
+		var note *text.Text
 		if why, ok := refusals[how]; ok || how == entities.NotHere {
 			m := translated(why)
 			if how == entities.NotNow || how == entities.NotHere {
@@ -84,8 +87,11 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos) {
 				}
 			}
 			if ok {
-				p.Tell(m, true)
+				note = &m
 			}
+		}
+		if (g.api == nil || g.api.Restless(p, bed.Head, how, &note)) && note != nil {
+			p.Tell(*note, true)
 		}
 		return
 	}
@@ -93,6 +99,12 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos) {
 	if who := g.personOf(p.Entity); who != nil {
 		who.bed = &berth{l, bed.Head}
 		who.tally.slept(g.now)
+		if bed.Straw {
+			who.count(custom, "minecraft:sleep_in_straw_bed", 1)
+		} else {
+			who.count(custom, sleeps, 1)
+		}
+		g.boards.Set(scoreboard.Criterion{Kind: custom, Name: sinceRest}, who.body.Name, 0)
 	}
 	g.countSleepers(place)
 }
@@ -211,7 +223,7 @@ func (g *Game) startDay(l *land) {
 	}
 	c := l.clockOf(l.clock).Clock
 	c.Ticks += morning - (c.Ticks%morning+morning)%morning
-	timepiece{g}.SetClock(l.level, l.clock, c)
+	timepiece{g, plugapi.SkipNightSkip}.SetClock(l.level, l.clock, c)
 }
 
 // home returns where a player comes back after its death, once reachHome is over. ok is false without a bed or anchor. The player
@@ -238,7 +250,7 @@ func (g *Game) home(p *entities.Player) (to entities.Place, ok bool) {
 			at := geom.Vec3{X: float64(home.Pos.X) + 0.5, Y: float64(home.Pos.Y), Z: float64(home.Pos.Z) + 0.5}
 			return entities.Place{Level: l.level, Pos: at, Rot: home.Rot}, true
 		}
-		p.Home = nil
+		g.entities.SetHome(p, nil, entities.HomeIsGone)
 		break
 	}
 	return to, false

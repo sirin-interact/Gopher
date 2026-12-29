@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -80,6 +81,23 @@ func TestCommandBlocksOfEveryVersion(t *testing.T) {
 		if n, _ := run("stop").Int32("SuccessCount"); n != 0 {
 			t.Error("a block may stop the server")
 		}
+		most := 3
+		r.do(func() {
+			r.main().settings.Orders = Orders{Level: &most, Stamp: func(time.Time) string { return "tea time" }}
+		})
+		if c := run("save-off"); !strings.Contains(nbt.Format(c), "[tea time] ") {
+			t.Errorf("it saves %s", nbt.Format(c))
+		} else if n, _ := c.Int32("SuccessCount"); n != 0 {
+			t.Error("a block of level 3 may do what needs level 4")
+		}
+		if n, _ := run("setidletimeout 0").Int32("SuccessCount"); n != 1 {
+			t.Error("a block of level 3 may not do what needs it")
+		}
+		r.do(func() { r.main().settings.Orders = Orders{All: true} })
+		if n, _ := run("save-on").Int32("SuccessCount"); n != 1 && nbt.Format(saved()) == "" {
+			t.Error("a block may not do what permissions allow")
+		}
+		r.do(func() { r.main().settings.Orders = Orders{} })
 		run("summon minecraft:armor_stand ~ ~2 ~")
 		if n := r.beings("armor_stand"); n != 1 {
 			t.Errorf("there are %d armor stands", n)

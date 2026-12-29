@@ -49,7 +49,7 @@ func sceneOf(t testing.TB, d *registry.Data, dimension key.Key, change ...func(*
 	t.Helper()
 	s := &scene{t: t, data: d, news: &news{}, sky: &sky{}, rules: rules{
 		"minecraft:random_tick_speed": 3, "minecraft:block_drops": 1, "minecraft:entity_drops": 1, "minecraft:water_source_conversion": 1,
-		"minecraft:tnt_explodes": 1, "minecraft:fire_spread_radius_around_player": -1, "minecraft:spread_vines": 1, "minecraft:max_snow_accumulation_height": 1,
+		"minecraft:tnt_explodes": 1, "minecraft:projectiles_can_break_blocks": 1, "minecraft:fire_spread_radius_around_player": -1, "minecraft:spread_vines": 1, "minecraft:max_snow_accumulation_height": 1,
 		"minecraft:block_explosion_drop_decay": 1, "minecraft:mob_griefing": 1, "minecraft:command_blocks_work": 1, "minecraft:send_command_feedback": 1,
 		"minecraft:max_command_sequence_length": 65536,
 	}}
@@ -328,6 +328,8 @@ type crowd struct {
 	darkened []int32
 	hushed   bool
 	sneaks   bool
+
+	shattered int
 }
 
 type flash struct {
@@ -369,6 +371,11 @@ func (c *crowd) add(kind string, at geom.Vec3) *entity.Entity {
 	return c.Spawn(nil, c.scene.data.ID("minecraft:entity_type", key.MC(kind)), at, geom.Vec3{}, nil)
 }
 
+func (c *crowd) Revive(*tick.Level, geom.Vec3, float32, any) bool {
+	c.hatched = append(c.hatched, "minecraft:copper_golem")
+	return !c.refuses
+}
+
 func (c *crowd) Hatch(_ *tick.Level, kind key.Key, _ geom.Vec3, _ string) bool {
 	c.hatched = append(c.hatched, kind)
 	return !c.refuses
@@ -403,8 +410,20 @@ func (c *crowd) Pop(_ *tick.Level, _ geom.BlockPos, s item.Stack) {
 	}
 }
 
+func (c *crowd) Withhold(do func()) []*entity.Entity { do(); return nil }
+func (c *crowd) Let(*tick.Level, []*entity.Entity)   {}
+
+func (c *crowd) Erase(e *entity.Entity, _ string) { c.store.Remove(e.ID, entity.Discarded) }
+
+func (c *crowd) Wearer(Place, geom.Face, item.Stack) *entity.Entity { return nil }
+
 func (c *crowd) Throw(l *tick.Level, _, _ geom.Vec3, s item.Stack) { c.Pop(l, pos{}, s) }
 func (c *crowd) Award(_ *tick.Level, _ geom.Vec3, points int32)    { c.points += points }
+
+func (c *crowd) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool {
+	c.Hurt(e, damage, amount, by, direct)
+	return true
+}
 
 func (c *crowd) Hurt(_ *entity.Entity, damage key.Key, amount float32, _, _ *entity.Entity) {
 	if c.hurt == nil {
@@ -412,6 +431,7 @@ func (c *crowd) Hurt(_ *entity.Entity, damage key.Key, amount float32, _, _ *ent
 	}
 	c.hurt[damage] += amount
 }
+func (c *crowd) Shatter(*entity.Entity, bool)   { c.shattered++ }
 func (*crowd) Ignite(*entity.Entity, int32)     {}
 func (c *crowd) InPortal(*entity.Entity, Place) { c.portals++ }
 func (*crowd) Douse(*entity.Entity) bool        { return false }
@@ -680,6 +700,7 @@ type builder struct {
 	master    bool
 	spectator bool
 	sneaking  bool
+	fits      func(pos) bool // of an adventurer
 	digging   Digging
 	given     []item.Stack
 	windows   []Window
@@ -699,7 +720,10 @@ func (b *builder) Body() *entity.Entity     { return b.body }
 func (b *builder) Eyes() geom.Vec3          { p := b.body.Body.Pos; p.Y += 1.62; return p }
 func (b *builder) Sneaking() bool           { return b.sneaking }
 func (*builder) Reach() float64             { return 4.5 }
-func (*builder) Builds(pos, state) bool     { return true }
+func (b *builder) Builds(pos, state) bool   { return b.fits == nil }
+func (*builder) Allowed(pos, state) bool    { return true }
+func (b *builder) Fits(_ bool, p pos) bool  { return b.fits == nil || b.fits(p) }
+func (b *builder) Digs(p pos) bool          { return b.fits == nil || b.fits(p) }
 func (b *builder) Creative() bool           { return b.creative }
 func (b *builder) Master() bool             { return b.master }
 func (b *builder) Spectator() bool          { return b.spectator }
@@ -713,7 +737,13 @@ func (b *builder) Give(s item.Stack)        { b.given = append(b.given, s) }
 func (b *builder) Has(s item.Stack) bool {
 	return slices.ContainsFunc(append(b.given, b.hands[:]...), func(x item.Stack) bool { return item.Same(x, s) })
 }
-func (b *builder) SetHome(_ *tick.Level, p geom.BlockPos) { b.home = p }
+func (b *builder) SetHome(_ *tick.Level, p geom.BlockPos) bool {
+	was := b.home
+	b.home = p
+	return was != p
+}
+
+func (b *builder) Hand() int { return 0 }
 
 func (b *builder) Held(off bool) item.Stack {
 	if off {

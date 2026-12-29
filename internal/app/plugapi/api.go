@@ -73,17 +73,20 @@ type Game struct {
 	Atlas  *cartography.Atlas // nil when there are no maps
 	Maps   container.Maps     // for cartography tables, which only make copies without them
 	Boards *boards.Boards
-	// Structures may be nil.
+	// Structures and Nature may be nil.
 	Structures Structures
+	Nature     Nature
 	Data       DataFiles // nil when the datapacks stay as they are
 	// Spectated returns through whose eyes a player looks, nil for its own. Spectate changes that.
 	Spectated func(*entities.Player) *entity.Entity
 	Spectate  func(*entities.Player, *entity.Entity) bool
 	Seat      func(*entities.Player) boards.Seat // who sees a board
 
-	Level   func() *port.LevelInfo // while a level is open
-	Worlds  Worlds
-	Sea     func(*tick.Level) int32
+	Level  func() *port.LevelInfo // while a level is open
+	Worlds Worlds
+	Sea    func(*tick.Level) int32
+	// Seek looks for the nearest structure or biome, on any goroutine. It returns nil when there is none. nil when nobody can.
+	Seek    func(ctx context.Context, l *tick.Level, s port.Search) (*port.Spot, error)
 	Players port.PlayerStore
 	Access  session.Access
 	OpLevel int
@@ -111,8 +114,9 @@ type Game struct {
 	Spawns     cmds.Spawns
 	Borders    cmds.Borders
 	Saver      cmds.Saver
-	Stop       func() // on any goroutine
-	Restart    func() // like Stop, and the server comes back when its owner has a script for that
+	Usage      func() Usage // of everything but the plugin host, on any goroutine; may be nil
+	Stop       func()       // on any goroutine
+	Restart    func()       // like Stop, and the server comes back when its owner has a script for that
 	// QuietRemote keeps operators from reading what senders from outside do.
 	QuietRemote bool
 	// Unknown answers a command that nobody knows, nil for the message of the game. An empty one is not sent.
@@ -129,6 +133,11 @@ type Worlds interface {
 	// Values returns what plugins keep with a world. It is false for one that has no place for it.
 	Values(*tick.Level) (*nbt.Compound, bool)
 	SetValues(*tick.Level, *nbt.Compound)
+	// Reach returns how many chunks away players see a world, and how many around them are alive.
+	Reach(*tick.Level) (view, simulation int32)
+	SetReach(l *tick.Level, view, simulation int32)
+	AutoSave(*tick.Level) bool
+	SetAutoSave(l *tick.Level, on bool)
 }
 
 type About struct {
@@ -167,6 +176,9 @@ type Chunks interface {
 	// Force keeps a chunk loaded like the command of the game, also after a restart. It reports false when that was so already.
 	Force(l *tick.Level, p geom.ChunkPos, on bool) bool
 	Forced(l *tick.Level) []geom.ChunkPos
+	// WriteLevel waits until the files have every change of a level. SaveAll does so for all of them and calls done later.
+	WriteLevel(ctx context.Context, l *tick.Level) error
+	SaveAll(sync bool, done func(error))
 }
 
 // Blocks changes blocks by the rules of the game.
@@ -186,8 +198,8 @@ type Blocks interface {
 	// Break destroys a block with the drops a tool gets from it.
 	Break(l *tick.Level, at geom.BlockPos, tool item.Stack) bool
 	Drops(l *tick.Level, at geom.BlockPos, tool item.Stack, by *entity.Entity) []item.Stack
-	// Explode reports false when nothing happened.
-	Explode(l *tick.Level, at geom.Vec3, power float32, fire, breaks bool, source *entity.Entity) bool
+	// Explode reports false when nothing happened. The source is only hurt when hurts is set.
+	Explode(l *tick.Level, at geom.Vec3, power float32, fire, breaks bool, source *entity.Entity, hurts bool) bool
 	// EnchantingPower counts the bookshelves around a place.
 	EnchantingPower(l *tick.Level, at geom.BlockPos) int32
 	// Inventory returns what the container at a place holds, or nil. A large chest has two parts, of which only one
@@ -265,6 +277,7 @@ type API struct {
 	wanted    [world.Volume]uint16 // buffer for edits
 	moves     spare[event.PlayerMove]
 	hits      spare[event.EntityDamage]
+	steps     spare[event.EntityMove]
 	byPlugin  int // ops that run now and cause events which name their cause
 	took      [tickSamples]int64
 	ticks     uint64
@@ -339,6 +352,7 @@ func (e endOfTick) Run(t *tick.Tick) {
 	}
 	e.sendTrees()
 	e.tellChunks()
+	e.tellSights()
 	e.sayGoodbye()
 	e.guests.deliver()
 	if e.shelves.sweep(t.Number); t.Number%sweepEvery == 0 && len(e.shelves.byID) > manyShelves {

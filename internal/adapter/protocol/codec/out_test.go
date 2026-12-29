@@ -164,6 +164,7 @@ var outVectors = []struct {
 	{"minecraft:show_dialog [inline notice]", "show_dialog", &out.Dialog{ID: registry.None, Body: nbt.NewCompound().Put("action", nbt.NewCompound().Put("label", "OK")).
 		Put("title", "Hi").Put("type", "minecraft:notice")}, "000a0a0006616374696f6e0800056c6162656c00024f4b000800057469746c65000248690800047479706500106d696e6563726166743a6e6f7469636500"},
 	{"minecraft:clear_dialog", "clear_dialog", &out.Dialog{ID: registry.None}, ""},
+	{"minecraft:game_rule_values", "game_rule_values", &out.Rules{Values: []out.Rule{{Name: "minecraft:advance_time", Value: "true"}}}, "01166d696e6563726166743a616476616e63655f74696d650474727565"},
 	{"minecraft:award_stats", "award_stats", &out.Statistics{Values: []out.Statistic{{Kind: 8, Entry: 23, Value: 12}}}, "0108170c"},
 	{"minecraft:award_stats [item stat]", "award_stats", &out.Statistics{Values: []out.Statistic{{Kind: 2, Entry: 1, Value: 300}}}, "010201ac02"},
 	{"minecraft:set_player_team [create]", "set_player_team", &out.Team{Name: "red", Title: text.Plain("red"), Prefix: text.Plain("[R]"), Color: 12, Flags: 3, Members: []string{"Steve"}}, "03726564000800037265640800035b525d0800000000010c0301055374657665"},

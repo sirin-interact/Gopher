@@ -60,6 +60,19 @@ func (r realm) About(l *tick.Level) plugapi.About {
 	return a
 }
 
+func (r realm) Reach(l *tick.Level) (view, simulation int32) {
+	view, _ = r.sessions.Reach(l)
+	return view, int32(r.land(l).settings.Simulation)
+}
+
+func (r realm) SetReach(l *tick.Level, view, simulation int32) {
+	r.land(l).settings.Simulation = int(simulation)
+	r.sessions.SetReach(l, view, simulation)
+}
+
+func (r realm) AutoSave(l *tick.Level) bool        { return r.chunks.Saves(l) }
+func (r realm) SetAutoSave(l *tick.Level, on bool) { r.chunks.SetSaves(l, on) }
+
 // Create opens the folder of a world, or makes it, and chooses the spawn of a new one unless a plugin has done so.
 func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	store, ok := r.opt.Levels.(port.WorldStore)
@@ -82,7 +95,7 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	order := port.NewWorld{Key: key.Key(w.Key), Name: w.Name, Kind: kinds[w.Env], Seed: w.Seed, Generator: generator, Structures: w.Structures, Difficulty: easy}
 	ctx := context.Background()
 	var made *port.StoredWorld
-	if err := r.asideWith(r.opt.Engine.WaitLong, func() (err error) { // an old world may have to be copied first
+	if err := r.asideWith(waitUrgency, r.opt.Engine.WaitLong, func() (err error) { // an old world may have to be copied first
 		if made, err = store.AddWorld(order); err != nil {
 			return err
 		}
@@ -106,6 +119,7 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 		return nil, errors.Join(err, store.DropWorld(made.Dimension))
 	}
 	r.settle(ctx, place)
+	r.opt.Background.Go(ctx, finishUrgency, func(context.Context, func()) { r.levels.complain(store.FinishWorld(made.Dimension)) })
 	return l, nil
 }
 
@@ -138,19 +152,24 @@ func (r realm) Unload(l *tick.Level, save bool) error {
 	if err := r.chunks.CloseLevel(context.Background(), l, save); err != nil {
 		return err
 	}
-	var last *snapshot
-	if save {
-		last = r.levels.take()
+	var all, own *snapshot
+	switch {
+	case !save:
+	case place.own == nil: // a dimension of the level may share its files with the others
+		all = r.levels.take()
+	default:
+		own = &snapshot{states: map[*world.Dimension]port.WorldState{}}
+		r.levels.takeWorld(own, place, r.clockNames())
 	}
 	place.closed, place.gone = true, r.now+restBefore
+	r.sessions.SetReach(l, 0, 0)
 	r.levels.unlist(l.Dim)
 	newest := r.levels.seq
-	if err := r.aside(func() (err error) {
-		if last != nil {
-			err = r.levels.write(last)
-		}
-		return errors.Join(err, r.levels.drop(store, l.Dim, newest))
-	}); err != nil {
+	var err error
+	if all != nil {
+		err = r.aside(saveUrgency, func() error { return r.levels.write(all) })
+	}
+	if err := errors.Join(err, r.aside(waitUrgency, func() error { return r.levels.leave(store, l.Dim, own, newest) })); err != nil {
 		r.log.Errorf("%s is closed, but its settings may not be saved: %v", place.name, err)
 	}
 	return nil
@@ -159,7 +178,7 @@ func (r realm) Unload(l *tick.Level, save bool) error {
 func (r realm) Save(l *tick.Level, flush bool) error {
 	r.api.Lands().WorldSaving(l)
 	last := r.levels.take()
-	err := r.aside(func() error { return r.levels.write(last) })
+	err := r.aside(saveUrgency, func() error { return r.levels.write(last) })
 	if flush {
 		return errors.Join(err, r.chunks.SaveLevel(context.Background(), l))
 	}
@@ -171,12 +190,14 @@ func (r realm) Save(l *tick.Level, flush bool) error {
 	return err
 }
 
-// aside runs f in the background while plugin threads are still served.
-func (g *Game) aside(f func() error) error { return g.asideWith(g.opt.Engine.Wait, f) }
+// aside runs f in the background while plugin threads are still served. What writes a snapshot must have saveUrgency.
+func (g *Game) aside(urgency int, f func() error) error {
+	return g.asideWith(urgency, g.opt.Engine.Wait, f)
+}
 
-func (g *Game) asideWith(wait func(context.Context, <-chan struct{}) error, f func() error) error {
+func (g *Game) asideWith(urgency int, wait func(context.Context, <-chan struct{}) error, f func() error) error {
 	done, result := make(chan struct{}), errBroken
-	g.opt.Background.Go(context.Background(), saveUrgency, func(context.Context, func()) {
+	g.opt.Background.Go(context.Background(), urgency, func(context.Context, func()) {
 		defer close(done)
 		result = f()
 	})
@@ -225,17 +246,25 @@ func (s *levels) unlist(d *world.Dimension) {
 	delete(s.info.WorldIDs, d.Key)
 }
 
-// drop gives the files of a world free. No snapshot writes to them from then on, of which last is the newest.
-func (s *levels) drop(store port.WorldStore, d *world.Dimension, last uint64) error {
+// leave writes what a world keeps for itself, unless own is nil, and gives its files free. No snapshot writes to them from then on, of which
+// last is the newest. It does not wait for a snapshot that is being written, only for one of its files.
+func (s *levels) leave(store port.WorldStore, d *world.Dimension, own *snapshot, last uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	var errs []error
+	if own != nil {
+		errs = append(errs, s.putState(d, own.states[d]))
+		for _, x := range s.changed(own.data) {
+			errs = append(errs, s.putData(x))
+		}
+	}
 	if s.dropped == nil {
 		s.dropped = map[*world.Dimension]uint64{}
 	}
 	s.dropped[d] = last
 	delete(s.states, d)
 	maps.DeleteFunc(s.stored, func(k storedKey, _ []byte) bool { return k.dim == d.Key })
-	return store.DropWorld(d)
+	return errors.Join(append(errs, store.DropWorld(d))...)
 }
 
 // askForMaker finds out whether a plugin makes the chunks of a world because the settings of the server say so.

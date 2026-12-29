@@ -178,7 +178,7 @@ func (s *Entities) own(st item.Stack, name key.Key) any {
 
 // told returns what an item says about the being that comes out of it, in the form of saved entities. was is what the being is without that.
 // It is nil when the item says nothing.
-func (s *Entities) told(st item.Stack, kind registry.ID, was func() *nbt.Compound) *nbt.Compound {
+func (s *Entities) told(r *room, st item.Stack, kind registry.ID, was func() *nbt.Compound) *nbt.Compound {
 	if st.Patch == nil {
 		return nil
 	}
@@ -206,7 +206,7 @@ func (s *Entities) told(st item.Stack, kind registry.ID, was func() *nbt.Compoun
 		}
 	}
 	if data, ok := s.own(st, "minecraft:entity_data").(*nbt.Compound); ok {
-		for name, v := range data.All() {
+		for name, v := range r.harmless(data).All() {
 			if name != "id" && name != "UUID" && name != passengers {
 				old, _ := begin().Get(name)
 				c.Put(name, merged(old, v))
@@ -214,6 +214,17 @@ func (s *Entities) told(st item.Stack, kind registry.ID, was func() *nbt.Compoun
 		}
 	}
 	return c
+}
+
+// harmless leaves out of the data of an item what the settings do not allow.
+func (r *room) harmless(data *nbt.Compound) *nbt.Compound {
+	for i, path := range r.banned {
+		if i == 0 {
+			data = data.Clone()
+		}
+		path.Remove(data)
+	}
+	return data
 }
 
 func merged(old, now any) any {
@@ -230,8 +241,8 @@ func merged(old, now any) any {
 	return a
 }
 
-// Hatch is Spawn for the being in an egg or a bucket, with everything the item says about it.
-func (s *Entities) Hatch(l *tick.Level, st item.Stack, at geom.Vec3, why Reason) *entity.Entity {
+// Hatch is Spawn for the being in an egg or a bucket, with everything the item says about it. by is the player who pays with the item, or nil.
+func (s *Entities) Hatch(l *tick.Level, by *Player, st item.Stack, at geom.Vec3, why Reason) *entity.Entity {
 	kind := s.data.Items[st.Item].Entity
 	if data, ok := s.own(st, "minecraft:entity_data").(*nbt.Compound); ok {
 		name, _ := data.String("id")
@@ -244,7 +255,7 @@ func (s *Entities) Hatch(l *tick.Level, st item.Stack, at geom.Vec3, why Reason)
 	}
 	e := s.newMob(kind, at)
 	s.finish(e, l, why)
-	c := s.told(st, kind, func() *nbt.Compound { return s.Save(e) })
+	c := s.told(s.rooms[l.Index], st, kind, func() *nbt.Compound { return s.Save(e) })
 	if s.data.InBucket(st.Item) != registry.None {
 		if c == nil {
 			c = s.Save(e)
@@ -259,7 +270,7 @@ func (s *Entities) Hatch(l *tick.Level, st item.Stack, at geom.Vec3, why Reason)
 		}
 		e = fresh
 	}
-	if !s.appear(e, l, why) {
+	if by != nil && !s.bring(by, e, l, why) || by == nil && !s.appear(e, l, why) {
 		return nil
 	}
 	return e

@@ -51,6 +51,7 @@ type disk struct {
 	writes  int
 	ranks   map[geom.ChunkPos]int // how many images were written before the last one of a chunk
 	syncs   int
+	left    []key.Key // dimensions whose images nobody will save
 	closed  bool
 	gate    chan struct{} // reads wait while it is open
 }
@@ -187,6 +188,8 @@ func (d *disk) Sync(context.Context, *world.Dimension) error {
 	d.syncs++
 	return d.fail
 }
+
+func (d *disk) Abandon(dim *world.Dimension) { d.set(func() { d.left = append(d.left, dim.Key) }) }
 
 func (d *disk) Close() error {
 	d.mu.Lock()
@@ -517,7 +520,7 @@ func (f *fixture) ticks(n int) {
 	for range n {
 		f.tick()
 	}
-	for d := f.leaving.peek(); d != nil && d.at <= f.now; d = f.leaving.peek() {
+	for d := f.main.leaving.peek(); d != nil && d.at <= f.now; d = f.main.leaving.peek() {
 		f.tick()
 	}
 }

@@ -49,7 +49,7 @@ type Options struct {
 	// Codec knows the messages that others may send while a client is being configured. Without it there are hardly any.
 	Codec port.Codec
 
-	Auth   port.Auth
+	Auth   port.Auth // with a Proxy it is for those about whom a Door says that the proxy need not vouch for them
 	Online bool      // players have genuine accounts: checked here, or by the proxy when Proxy is set
 	Proxy  Forwarder // replaces Auth and encryption
 
@@ -164,7 +164,6 @@ func because(doing string, err error, key string) error {
 
 // Accept serves a new connection. After a status request the session is nil without an error. The caller always closes raw.
 func (s *Server) Accept(ctx context.Context, raw net.Conn, remote netip.AddrPort, door port.Door) (*Session, error) {
-	defer context.AfterFunc(ctx, func() { raw.Close() })()
 	remote = netip.AddrPortFrom(remote.Addr().Unmap(), remote.Port())
 	session, err := s.accept(ctx, raw, remote, door)
 	if err != nil && ctx.Err() != nil {
@@ -178,17 +177,19 @@ func (s *Server) accept(ctx context.Context, raw net.Conn, remote netip.AddrPort
 		return nil, fmt.Errorf("login: %w", err)
 	}
 	c := newStream(raw, s.frames)
+	defer c.leash(ctx, s.lingerTime)()
 	if done, err := s.legacyPing(ctx, c, remote, door); done || err != nil {
 		return nil, err
 	}
-	h, err := s.readIntention(c)
+	greet := door.Greeter()
+	h, err := s.readIntention(c, greet != nil)
 	if err != nil {
 		return nil, fmt.Errorf("login: handshake: %w", err)
 	}
 	if h.next == nextStatus {
 		return nil, s.status(ctx, c, h, remote, door)
 	}
-	a := &attempt{Server: s, stream: c, door: door, intention: h, remote: remote}
+	a := &attempt{Server: s, stream: c, door: door, greet: greet, intention: h, remote: remote}
 	session, err := a.run(ctx)
 	if err != nil {
 		return nil, a.fail(err)
@@ -198,17 +199,17 @@ func (s *Server) accept(ctx context.Context, raw net.Conn, remote netip.AddrPort
 
 // Reconfigure repeats the configuration once the client has left the play state. Nobody else may use the connection meanwhile.
 func (s *Session) Reconfigure(ctx context.Context, door port.Door) error {
-	defer context.AfterFunc(ctx, func() { s.stream.raw.Close() })()
+	defer s.stream.leash(ctx, s.server.lingerTime)()
 	s.Reader.SetLimit(frame.MaxEarly)
 	a := &attempt{Server: s.server, stream: s.stream, door: door, remote: s.Remote, name: s.Player.Profile.Name, stage: configuring}
 	err := a.configure(ctx, &s.Player, true)
-	if err != nil && ctx.Err() != nil {
+	if err == nil {
+		return nil
+	}
+	if err = a.fail(err); ctx.Err() != nil {
 		return fmt.Errorf("login: %w", context.Cause(ctx))
 	}
-	if err != nil {
-		return a.fail(err)
-	}
-	return nil
+	return err
 }
 
 // fail tells the client why the connection ends, if it can still understand it.

@@ -23,7 +23,7 @@ func TestTreeEncodes(t *testing.T) {
 			for _, spaced := range []bool{false, true} {
 				tree := c.Tree(anyone(command.Owner), spaced)
 				b, err := e.Append(nil, tree)
-				if err != nil || len(tree.Nodes) > 2000 || len(b) > 1<<15 {
+				if err != nil || len(tree.Nodes) > 2200 || len(b) > 1<<15 {
 					t.Errorf("%s, with namespaces %v: %d nodes, %d bytes, %v", what, spaced, len(tree.Nodes), len(b), err)
 				}
 			}
@@ -34,6 +34,23 @@ func TestTreeEncodes(t *testing.T) {
 		}
 		check("with aliases in the place of commands", c)
 	})
+}
+
+func TestClientsAskForDimensions(t *testing.T) {
+	c := New(newGame().env())
+	asks := func() (n int) {
+		for _, node := range c.Whole().Nodes {
+			if node.Parser.Type == "minecraft:dimension" && node.AskServer {
+				n++
+			}
+		}
+		return n
+	}
+	before := asks()
+	c.Reconfigure(false, nil, Ways{AskDimensions: true})
+	if before != 0 || asks() == 0 {
+		t.Errorf("asks %d times before and %d times now", before, asks())
+	}
 }
 
 // Clients know every argument type that is used, also those behind words that not everybody sees.

@@ -46,6 +46,7 @@ type Shot struct {
 	Fire   int32    // ticks
 	Turn   float32  // degrees to the side, for ShootFrom
 	Bow    *BowShot // nil for what no bow or crossbow shoots
+	Thrown *Throw   // nil for what no player throws
 }
 
 // BowShot is what a listener may know about a shot from a bow. It can keep the arrow from being used up.
@@ -54,6 +55,7 @@ type BowShot struct {
 	Off        bool
 	Force      float32
 	Uses       bool
+	Replaced   bool // by a projectile that somebody else takes care of
 }
 
 // Shoot lets a projectile fly. It returns nil when somebody objects, or the type is none.
@@ -106,7 +108,20 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	e.Next, e.Dim = *b, l.Dim.Key
 	s.wrap(e, p)
 	e.Dim = l.Dim.Key
-	if x.Bow != nil && x.By != nil && !s.env.Listener.Bending(x.By, e, x.Bow) || !s.env.Listener.Launching(e, x.By) || x.By != nil && !alive(x.By) {
+	by := LivingOf(x.By)
+	lives := by != nil && !by.Dead()
+	if p, ok := s.playerOf(x.By); ok && x.Thrown != nil && (!s.env.Listener.Throwing(p, e, x.Thrown) || !alive(x.By) || lives && by.Dead()) {
+		return nil
+	}
+	if x.Bow != nil && x.By != nil {
+		if !s.env.Listener.Bending(x.By, e, x.Bow) {
+			return nil
+		}
+		if x.Bow.Replaced {
+			return e
+		}
+	}
+	if !s.env.Listener.Launching(e, x.By) || x.By != nil && !alive(x.By) || lives && by.Dead() {
 		return nil
 	}
 	if x.Bow != nil && !x.Bow.Uses && p.Pickup == Anybody {
@@ -174,7 +189,7 @@ func (s *Entities) ShootFrom(by *entity.Entity, x Shot, lift float32) *entity.En
 	yaw, pitch := float64(look.Yaw+x.Turn)*math.Pi/180, float64(look.Pitch)*math.Pi/180
 	x.Way = geom.Vec3{X: -math.Sin(yaw) * math.Cos(pitch), Y: -math.Sin(pitch - float64(lift)*math.Pi/180), Z: math.Cos(yaw) * math.Cos(pitch)}
 	e := s.Shoot(s.Level(by), x)
-	if e != nil && !s.roomOf(by).set.LooseShots {
+	if r := s.roomOf(by); e != nil && r != nil && !r.set.LooseShots {
 		known := by.Body.Vel
 		if p, ok := by.Logic.(*Player); ok {
 			known = p.went
@@ -270,12 +285,15 @@ func (s *Entities) ThrowItem(p *Player, off bool) bool {
 	}
 	flying := st
 	flying.Count = 1
-	e := s.ShootFrom(p.Entity, Shot{Kind: s.Types.ID(how.kind), Item: flying, Force: how.force, Spread: 1}, how.lift)
+	thrown := Throw{Item: st, Uses: true}
+	e := s.ShootFrom(p.Entity, Shot{Kind: s.Types.ID(how.kind), Item: flying, Force: how.force, Spread: 1, Thrown: &thrown}, how.lift)
 	if e == nil {
 		return false
 	}
 	s.play(p.Entity, how.sound, 0.5, 0.4/(s.rand.Float32()*0.4+0.8), true)
-	p.use(slot, st)
+	if thrown.Uses {
+		p.use(slot, st)
+	}
 	return true
 }
 
@@ -293,19 +311,21 @@ func (p *Player) slot(off bool) int {
 	return p.Held
 }
 
-// ammunition finds the arrows that a player would shoot: in its hands first, then anywhere. Rockets only count in a hand.
-func (s *Entities) ammunition(p *Player, rockets bool) (slot int, ok bool) {
-	fits := func(i int) bool {
+// ammunition finds the arrows that a player would shoot with a weapon: in its hands first, then anywhere. Rockets only count in a hand, and for a crossbow.
+func (s *Entities) ammunition(p *Player, weapon item.Stack) (slot int, ok bool) {
+	rockets := s.isItem(weapon, crossbow)
+	fits := func(i int, rocket bool) bool {
 		st := p.Inventory.Get(i)
-		return st.Count > 0 && s.data.Tagged(itemTypes, "minecraft:arrows", st.Item)
+		return st.Count > 0 && (s.data.Tagged(itemTypes, "minecraft:arrows", st.Item) || rocket && s.isItem(st, rocketItem)) && s.env.Listener.Readying(p, weapon, st)
 	}
-	for _, i := range [...]int{inventorySlots[OffHand], p.Held} {
-		if fits(i) || rockets && s.isItem(p.Inventory.Get(i), rocketItem) {
+	hands := [...]int{inventorySlots[OffHand], p.Held}
+	for _, i := range hands {
+		if fits(i, rockets) {
 			return i, true
 		}
 	}
 	for i := range allSlots {
-		if fits(i) {
+		if i != hands[0] && i != hands[1] && fits(i, false) {
 			return i, true
 		}
 	}
@@ -313,14 +333,14 @@ func (s *Entities) ammunition(p *Player, rockets bool) (slot int, ok bool) {
 }
 
 // CanDraw reports whether a player has something to shoot with its bow.
-func (s *Entities) CanDraw(p *Player) bool {
-	_, ok := s.ammunition(p, false)
+func (s *Entities) CanDraw(p *Player, weapon item.Stack) bool {
+	_, ok := s.ammunition(p, weapon)
 	return ok || p.Abilities.Instabuild
 }
 
 // takeAmmunition finds what a player shoots with a weapon. free is set when it is not used up, slot is -1 when it comes from nowhere.
 func (s *Entities) takeAmmunition(p *Player, weapon item.Stack) (arrow item.Stack, slot int, free, ok bool) {
-	at, found := s.ammunition(p, s.isItem(weapon, crossbow))
+	at, found := s.ammunition(p, weapon)
 	if !found {
 		return s.one("minecraft:arrow"), -1, true, p.Abilities.Instabuild
 	}
@@ -363,6 +383,7 @@ func (s *Entities) ShootBow(p *Player, off bool, ticks int32) bool {
 	if shot.Bow.Uses && at >= 0 {
 		p.use(at, arrow)
 	}
+	s.tally(p, weapon)
 	s.blunt(p, slot, weapon, 1)
 	return true
 }
@@ -383,7 +404,7 @@ func (s *Entities) collect(p *Player, e *entity.Entity, x *Projectile) {
 		}
 	}
 	s.taken(e, p.Entity, 1)
-	s.exit(e, entity.Discarded)
+	s.exitAs(e, entity.Discarded, Taken)
 }
 
 // --- what they do when they land ----------------------------------------------------------------------------------------
@@ -396,9 +417,8 @@ func hatches(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 	if !b.Shown {
 		b.N = 0
 	}
-	if p, ok := s.playerOf(s.shooterOf(e, x)); ok {
-		s.env.Listener.Bursting(e, p, victim, &b)
-	}
+	p, _ := s.playerOf(s.shooterOf(e, x))
+	s.env.Listener.Bursting(e, p, victim, &b)
 	kind := b.Kind
 	if !b.Shown || !alive(e) || kind < 0 || int(kind) >= len(s.data.Entities) || !s.Types.Info(kind).Is("Mob") {
 		return
@@ -546,6 +566,7 @@ func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 	}
 	x.away, _ = c.Bool("LeftOwner")
 	e.Logic = x
+	s.dressUp(e)
 	s.wrap(e, x)
 }
 

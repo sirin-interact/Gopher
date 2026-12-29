@@ -13,6 +13,7 @@ import (
 const (
 	savedFleeting    = "Gopher.Fleeting"
 	savedKeepsLevels = "Gopher.KeepsLevels" // of somebody who is dead
+	savedLegacy      = "Gopher.Legacy"
 )
 
 // Fleeting reports whether an entity goes for good together with its chunk, because a plugin wants it so. Whoever freezes the
@@ -106,10 +107,16 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	if fresh.Type != e.Type {
 		return fmt.Errorf("%s cannot turn into %s", s.Types.Info(e.Type).Key, s.Types.Info(fresh.Type).Key)
 	}
+	_, mob := fresh.Logic.(*Mob)
 	for i, v := range fresh.Meta {
-		if v != nil || e.Meta[i] != nil {
-			e.Replace(entity.Slot(i), v)
+		if v == nil && (e.Meta[i] == nil || mob && s.unsaid[e.Type][i]) {
+			continue
 		}
+		if was, ok := e.Meta[i].(int8); ok && mob && entity.Slot(i) == s.known.flags {
+			now, _ := v.(int8)
+			v = int8(uint8(now) | uint8(was)&movingFlags)
+		}
+		e.Replace(entity.Slot(i), v)
 	}
 	switch x := fresh.Logic.(type) {
 	case *Item: // a move may be on the way
@@ -131,6 +138,8 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		}
 		now.pause, now.lastHurt, now.lastPain, now.scared = was.pause, was.lastHurt, was.lastPain, was.scared
 		now.attacker, now.byPlayer, now.blamedAt = was.attacker, was.byPlayer, was.blamedAt
+		now.Aloof, now.Lungs, now.Shock = was.Aloof, was.Lungs, was.Shock
+		now.passOn(&was.Attributes)
 	}
 	if was, ok := e.Logic.(*Mob); ok {
 		fresh.Logic.(*Mob).mind = was.mind
@@ -143,11 +152,16 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 			now.shooter = was.shooter
 		}
 		if was.rocket != nil && now.rocket != nil {
-			now.rocket.pulls = was.rocket.pulls
+			if now.rocket.pulls = was.rocket.pulls; now.rocket.pulls != 0 {
+				e.SetInt(s.Types.Slot(rocketClass, "DATA_ATTACHED_TO_TARGET"), int32(now.rocket.pulls))
+			}
 		}
 	}
+	if was, ok := e.Logic.(*Mob); ok {
+		fresh.Logic.(*Mob).keepBag(s, fresh, was)
+	}
 	led, _ := e.Extra.Get(savedLead)
-	e.Logic, e.Extra, e.Tags = fresh.Logic, fresh.Extra, fresh.Tags
+	e.Logic, e.Extra, e.Tags, e.Alight = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight
 	edit(e, func(b *entity.Body) {
 		if b.Size = fresh.Body.Size; fresh.Body.Hold != nil {
 			b.Pos, b.Rot, b.HeadYaw, b.Hold = fresh.Body.Pos, fresh.Body.Rot, fresh.Body.HeadYaw, fresh.Body.Hold

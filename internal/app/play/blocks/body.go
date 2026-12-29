@@ -26,6 +26,7 @@ type Falling struct {
 	Never  bool // it does not turn into a block again
 
 	fallen float64 // blocks since it started
+	grip   geom.Vec3
 	table  *block.Table
 }
 
@@ -37,6 +38,7 @@ type Primed struct {
 	State registry.State
 	Fire  bool // the explosion leaves fire
 
+	grip  geom.Vec3
 	table *block.Table
 }
 
@@ -136,10 +138,17 @@ func (l *level) drag(e being) {
 
 var stiff = entity.Traits{Drag: airDrag}
 
-// move moves a body by its speed. It fails while not everything around is loaded.
-func (l *level) move(e being) (grounded, ok bool) {
+// move moves a body by its speed, or by a part of it where something like a cobweb holds it. It fails while not everything around is loaded.
+func (l *level) move(e being, grip *geom.Vec3) (grounded, ok bool) {
+	held := *grip != geom.Vec3{}
+	if held {
+		e.Body.Vel = geom.Vec3{X: e.Body.Vel.X * grip.X, Y: e.Body.Vel.Y * grip.Y, Z: e.Body.Vel.Z * grip.Z}
+	}
 	if _, ok = l.space.Move(&e.Body, &stiff); !ok {
 		return false, false
+	}
+	if held {
+		e.Body.Vel, *grip = geom.Vec3{}, geom.Vec3{}
 	}
 	e.Next = e.Body
 	l.Ents.Moved(e)
@@ -254,11 +263,13 @@ func (l *level) runFalling(e being, f *Falling) {
 	f.Ticks++
 	l.drag(e)
 	was := e.Body.Pos.Y
-	grounded, ok := l.move(e)
+	grounded, ok := l.move(e, &f.grip)
 	if !ok {
 		return
 	}
-	l.enterPortal(e)
+	if f.grip = l.feel(e); e.Removed != entity.Alive {
+		return
+	}
 	if high := l.settings.FallCeiling; high != nil && e.Body.Pos.Y > float64(*high) {
 		l.loseBody(e, f)
 		return
@@ -283,7 +294,7 @@ func (l *level) runFalling(e being, f *Falling) {
 		return
 	}
 	if f.Never {
-		l.Ents.Remove(e.ID, entity.Discarded)
+		l.b.env.Beings.Erase(e, "DESPAWN")
 		return
 	}
 	l.land(e, f, p, here)
@@ -310,14 +321,14 @@ func (l *level) land(e being, f *Falling, p pos, here state) {
 		s = k.into
 	}
 	if !b.env.Listener.Touching(e, l.place(p, here), s) || l.get(p) != here {
-		l.Ents.Remove(e.ID, entity.Discarded)
+		l.b.env.Beings.Erase(e, "DESPAWN")
 		return
 	}
 	if !l.set(p, s, notify) {
 		l.loseBody(e, f)
 		return
 	}
-	l.Ents.Remove(e.ID, entity.Discarded)
+	l.b.env.Beings.Erase(e, "DESPAWN")
 	if f.Data != nil {
 		b.SetEntityData(l.Level, p, f.Data)
 	}
@@ -327,7 +338,7 @@ func (l *level) land(e being, f *Falling, p pos, here state) {
 }
 
 func (l *level) loseBody(e being, f *Falling) {
-	l.Ents.Remove(e.ID, entity.Discarded)
+	l.b.env.Beings.Erase(e, "DROP")
 	if f.NoItem || !l.flag("minecraft:entity_drops") {
 		return
 	}
@@ -371,6 +382,11 @@ func (l *level) hitBelow(e being, f *Falling) {
 
 // --- TNT ------------------------------------------------------------------------------------------------------------
 
+// lights asks before TNT is lit.
+func (l *level) lights(p pos, s state, why Fuse, by being, from pos) bool {
+	return !l.flag("minecraft:tnt_explodes") || l.b.env.Listener.Lighting(l.place(p, s), why, by, from) && l.get(p) == s
+}
+
 // prime replaces the TNT at p by a lit one, which has to be gone from the world already or is taken away.
 func (l *level) prime(p pos, by being, fuse int32) bool {
 	b := l.b
@@ -395,13 +411,15 @@ func (l *level) prime(p pos, by being, fuse int32) bool {
 
 func (l *level) runPrimed(e being, p *Primed) {
 	l.drag(e)
-	grounded, ok := l.move(e)
+	grounded, ok := l.move(e, &p.grip)
 	if !ok {
 		return
 	}
-	l.enterPortal(e)
+	if p.grip = l.feel(e); e.Removed != entity.Alive {
+		return
+	}
 	if high := l.settings.TNTCeiling; high != nil && e.Body.Pos.Y > float64(*high) {
-		l.Ents.Remove(e.ID, entity.Discarded)
+		l.b.env.Beings.Erase(e, "OUT_OF_WORLD")
 		return
 	}
 	e.Body.Vel = scale(e.Body.Vel, airDrag)
@@ -419,7 +437,7 @@ func (l *level) runPrimed(e being, p *Primed) {
 	}
 	radius, burning := p.Power, p.Fire
 	allowed := l.b.env.Listener.Priming(e, &radius, &burning)
-	l.Ents.Remove(e.ID, entity.Discarded)
+	l.b.env.Beings.Erase(e, "EXPLODE")
 	if allowed {
 		at := e.Body.Pos
 		at.Y += float64(e.Body.Size.Height) * 0.0625
@@ -428,13 +446,13 @@ func (l *level) runPrimed(e being, p *Primed) {
 }
 
 func placedTnt(l *level, p pos, s, old state, _ bool) {
-	if l.kind(s) != l.kind(old) && l.powered(p) && l.prime(p, nil, primeFuse) {
+	if l.kind(s) != l.kind(old) && l.powered(p) && l.lights(p, s, FuseBySignal, nil, Nowhere) && l.prime(p, nil, primeFuse) {
 		l.remove(p, notify)
 	}
 }
 
-func updateTnt(l *level, p pos, _ state, _ registry.ID, _ bool) {
-	if l.powered(p) && l.prime(p, nil, primeFuse) {
+func updateTnt(l *level, p pos, s state, _ registry.ID, _ bool) {
+	if l.powered(p) && l.lights(p, s, FuseBySignal, nil, Nowhere) && l.prime(p, nil, primeFuse) {
 		l.remove(p, notify)
 	}
 }
@@ -444,7 +462,7 @@ func useTntWith(l *level, p pos, s state, c *Click) result {
 	if id != k.flint && id != k.fireCharge {
 		return passed
 	}
-	if !l.b.env.Listener.Igniting(l.place(p, s), ByFlint, c.By.Body(), p) || l.get(p) != s || !l.prime(p, c.By.Body(), primeFuse) {
+	if !l.lights(p, s, FuseByPlayer, c.By.Body(), Nowhere) || !l.prime(p, c.By.Body(), primeFuse) {
 		return refused
 	}
 	l.set(p, block.Air, notify)
@@ -457,16 +475,23 @@ func useTntWith(l *level, p pos, s state, c *Click) result {
 }
 
 func struckTnt(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
-	if by == nil || !l.b.env.Beings.Describe(by).Burning || !l.b.env.Listener.Igniting(l.place(p, s), ByArrow, by, p) || l.get(p) != s {
+	if by == nil || !l.b.env.Beings.Describe(by).Burning || !l.b.env.Listener.Touching(by, l.place(p, s), block.Air) || l.get(p) != s {
 		return
 	}
-	if l.prime(p, by, primeFuse) {
+	if l.lights(p, s, FuseByProjectile, by, Nowhere) && l.prime(p, by, primeFuse) {
 		l.remove(p, notify)
 	}
 }
 
 func dugTnt(l *level, p pos, s state, _ *Broken, by Player) {
-	if l.b.table.Is(s, block.Unstable) && (by == nil || !by.Creative()) {
+	if !l.b.table.Is(s, block.Unstable) || by != nil && by.Creative() {
+		return
+	}
+	var who being
+	if by != nil {
+		who = by.Body()
+	}
+	if l.lights(p, l.get(p), FuseByDigging, who, Nowhere) {
 		l.prime(p, nil, primeFuse)
 	}
 }

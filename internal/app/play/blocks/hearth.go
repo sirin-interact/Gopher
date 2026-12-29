@@ -20,6 +20,7 @@ const (
 type grill struct {
 	food         Inventory
 	done, needed [grillSlots]int32
+	stopped      [grillSlots]bool // by a plugin
 }
 
 func newGrill(l *level, _ pos, _ state) entityData {
@@ -41,12 +42,29 @@ func readGrill(b *Blocks, saved *nbt.Compound) entityData {
 		times, _ := v.([]int32)
 		copy(into[:], times)
 	}
+	v, _ := saved.Get(savedStopped)
+	stopped, _ := v.([]int32)
+	for i := range min(len(stopped), grillSlots) {
+		g.stopped[i] = stopped[i] != 0
+	}
 	return g
 }
 
 func (g *grill) Save(into *nbt.Compound) {
 	into.Put("Items", g.food.Write()).Put("CookingTimes", append([]int32{}, g.done[:]...)).Put("CookingTotalTimes", append([]int32{}, g.needed[:]...))
+	into.Delete(savedStopped)
+	if g.stopped != ([grillSlots]bool{}) {
+		list := make([]int32, grillSlots)
+		for i, on := range g.stopped {
+			if on {
+				list[i] = 1
+			}
+		}
+		into.Put(savedStopped, list)
+	}
 }
+
+const savedStopped = "Gopher.CookingDisabled"
 
 func (g *grill) ClientData() *nbt.Compound { return nbt.NewCompound().Put("Items", g.food.Write()) }
 
@@ -59,15 +77,20 @@ func useCampfireWith(l *level, p pos, _ state, c *Click) result {
 	if !ok {
 		return passed
 	}
-	_, ticks, _, ok := l.b.env.Goods.Roast(c.Stack)
+	_, ticks, recipe, ok := l.b.env.Goods.Roast(c.Stack)
 	if !ok {
 		return passed
 	}
 	for i := range grillSlots {
 		if empty(g.food.Get(i)) {
+			ticks = l.b.env.Listener.Grilling(l.place(p, l.get(p)), c.Stack.WithCount(1), recipe, ticks)
+			if c.Stack = c.By.Held(c.Off); l.entity(p) != e || empty(c.Stack) || !empty(g.food.Get(i)) {
+				return refused
+			}
 			g.food.Set(i, c.Stack.WithCount(1))
 			g.done[i], g.needed[i] = 0, ticks
 			l.spend(c)
+			l.b.env.Count.Once(c.By.Body(), "minecraft:interact_with_campfire")
 			l.refresh(p)
 			return done
 		}
@@ -83,7 +106,7 @@ func runCampfire(l *level, p pos, s state, e *world.BlockEntity) {
 	lit, changed := l.b.table.Is(s, block.Lit), false
 	for i := range grillSlots {
 		food := g.food.Get(i)
-		if empty(food) {
+		if empty(food) || g.stopped[i] {
 			continue
 		}
 		if !lit {
@@ -132,29 +155,41 @@ const (
 	beaconLayers  = 4
 	beaconReach   = 10 // blocks for each layer, and once more
 	conduitEvery  = 40
+	conduitHums   = 80
 	conduitFrame  = 16 // blocks that wake a conduit
 	conduitWhole  = 42 // blocks with which it fights
 	conduitLasts  = 260
 	conduitFights = 8 // blocks around it
 )
 
+const (
+	savedReach     = "Paper.Range"
+	farthestBeacon = 1024
+)
+
 // beacon is the data of a beacon. The effects are names, empty without one.
 type beacon struct {
 	levels             int32
 	primary, secondary string
+	reach              float64 // blocks, below 0 for what the pyramid gives
 }
 
-func newBeacon(*level, pos, state) entityData { return &beacon{} }
+func newBeacon(*level, pos, state) entityData { return &beacon{reach: -1} }
 
 func readBeacon(_ *Blocks, saved *nbt.Compound) entityData {
-	d := &beacon{}
+	d := &beacon{reach: -1}
+	if own, ok := saved.Float64(savedReach); ok && own >= 0 {
+		d.reach = min(own, farthestBeacon)
+	}
 	d.primary, _ = saved.String("primary_effect")
 	d.secondary, _ = saved.String("secondary_effect")
 	return d
 }
 
 func (d *beacon) Save(into *nbt.Compound) {
-	into.Put("Levels", d.levels)
+	if into.Put("Levels", d.levels).Delete(savedReach); d.reach >= 0 {
+		into.Put(savedReach, d.reach)
+	}
 	for name, effect := range map[string]string{"primary_effect": d.primary, "secondary_effect": d.secondary} {
 		if into.Delete(name); effect != "" {
 			into.Put(name, effect)
@@ -218,9 +253,11 @@ func runBeacon(l *level, p pos, s state, e *world.BlockEntity) {
 	switch {
 	case was == 0 && d.levels > 0:
 		l.sound(p, l.b.sounds.BeaconOn, 1, 1, 0)
+		l.b.env.Listener.Shining(l.place(p, s), true)
 		l.feat(p, s, BeaconLit, "", int(d.levels))
 	case was > 0 && d.levels == 0:
 		l.sound(p, l.b.sounds.BeaconOff, 1, 1, 0)
+		l.b.env.Listener.Shining(l.place(p, s), false)
 	case d.levels > 0:
 		l.sound(p, l.b.sounds.BeaconHums, 1, 1, 0)
 	}
@@ -229,7 +266,10 @@ func runBeacon(l *level, p pos, s state, e *world.BlockEntity) {
 	}
 }
 
-func removedBeacon(l *level, p pos, _ state, _ bool) { l.sound(p, l.b.sounds.BeaconOff, 1, 1, 0) }
+func removedBeacon(l *level, p pos, s state, _ bool) {
+	l.sound(p, l.b.sounds.BeaconOff, 1, 1, 0)
+	l.b.env.Listener.Shining(l.place(p, s), false)
+}
 
 // pyramid counts the layers below a beacon.
 func (l *level) pyramid(p pos) (layers int32) {
@@ -267,6 +307,9 @@ func (l *level) shine(p pos, d *beacon) {
 		return
 	}
 	r := float64(d.levels*beaconReach + beaconReach)
+	if d.reach >= 0 {
+		r = d.reach
+	}
 	strong, lasts := int32(0), (9+2*d.levels)*ticksPerSecond
 	if d.levels >= beaconLayers && d.primary == d.secondary {
 		strong = 1
@@ -302,13 +345,39 @@ func (l *level) playersIn(box geom.AABB) []being {
 
 // --- conduits -------------------------------------------------------------------------------------------------------
 
+// conduit is one that is awake.
+type conduit struct{ murmurs int64 } // when it can be heard again
+
+func removedConduit(l *level, p pos, _ state, _ bool) { delete(l.conduits, p) }
+
 func runConduit(l *level, p pos, _ state, _ *world.BlockEntity) {
-	if (l.world.Time+int64(p.X)+int64(p.Z))%conduitEvery != 0 {
+	now, x := l.world.Time, l.conduits[p]
+	if x != nil {
+		if now%conduitHums == 0 {
+			l.sound(p, l.b.sounds.ConduitHums, 1, 1, 0)
+		}
+		if now > x.murmurs {
+			x.murmurs = now + 60 + l.b.rand.Int64N(40)
+			l.sound(p, l.b.sounds.ConduitMurmurs, 1, 1, 0)
+		}
+	}
+	if (now+int64(p.X)+int64(p.Z))%conduitEvery != 0 {
 		return
 	}
 	frame := l.conduitFrame(p)
 	if frame < conduitFrame {
+		if x != nil {
+			delete(l.conduits, p)
+			l.sound(p, l.b.sounds.ConduitOff, 1, 1, 0)
+		}
 		return
+	}
+	if x == nil {
+		if l.conduits == nil {
+			l.conduits = map[pos]*conduit{}
+		}
+		l.conduits[p] = &conduit{murmurs: now}
+		l.sound(p, l.b.sounds.ConduitOn, 1, 1, 0)
 	}
 	r := float64(frame / 7 * 16)
 	middle := block.Middle(p)

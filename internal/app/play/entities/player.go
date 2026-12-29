@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"math"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -10,11 +11,14 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // Inventory is what a player carries: 36 slots starting with the hotbar, then feet, legs, chest, head and the off hand.
 type Inventory interface {
 	Get(slot int) item.Stack
+	// Rev grows with every change.
+	Rev() uint64
 	Set(slot int, s item.Stack)
 	// Give adds a stack, first where the same item is, and returns the rest.
 	Give(s item.Stack, held int) item.Stack
@@ -46,6 +50,8 @@ type Player struct {
 	Inventory Inventory
 	Ender     Inventory // may be nil
 	Held      int       // hotbar slot
+	worn      outfit    // when it last got dressed
+	wielded   registry.ID
 	dread     dread
 	Mode      Mode
 	Previous  Mode // NoMode when it never changed
@@ -56,6 +62,7 @@ type Player struct {
 	LastDeath *Spot // nil when it never died
 	Home      *Home // nil for the spawn of the world
 	Sleepless bool  // the night ends without its sleep
+	Unnoticed bool  // no monsters appear because of it
 	Away      bool  // it watches the end of the game, and nothing hurts it
 	Keys      uint8 // that its client holds down, as in in.Input
 	// HealthScale is what the own client believes the most health to be, 0 for the truth.
@@ -80,12 +87,14 @@ type Player struct {
 	bed         Bed // while it sleeps
 	sleeps      bool
 	slept       int32
+	dreams      bool // slept long enough once
 	pauses      []pause
 	seeks       bool      // the way for an eye of ender
 	spin        twirl     // with a trident
 	glided      int32     // ticks of its flight
 	flew        geom.Vec3 // in the last move of a flight, without up and down
 	keepsLevels bool      // when it respawns
+	legacy      Legacy
 	dying       bool
 	afterwards  []func()
 	line        line  // of its fishing rod
@@ -93,6 +102,12 @@ type Player struct {
 	level       int32 // tick of the last sound of a new level
 	shown       status
 	data        *nbt.Compound // keys nobody models, saved unchanged
+}
+
+// outfit is what the equipment of a player follows from.
+type outfit struct {
+	rev  uint64 // of the inventory
+	held int
 }
 
 // Blown is an explosion of its own that has thrown a player up.
@@ -240,14 +255,25 @@ func (p *Player) pluck(s *Entities) {
 		p.plucked = pluckPause * max(arrowsAtOnce-n, 0)
 	}
 	if p.plucked--; p.plucked <= 0 {
-		p.SetInt(s.known.arrows, n-1)
+		s.lodge(p.Entity, n-1, false)
 	}
 }
 
 func (p *Player) wear(s *Entities) {
-	held := p.Gear[MainHand].Item
-	if s.dress(p.Entity, &p.Living, p.equipment); p.Gear[MainHand].Item != held {
-		p.swung = 1 // the present tick counts
+	now := outfit{p.Inventory.Rev(), p.Held}
+	if p.dressed && p.worn == now {
+		return
+	}
+	p.worn = now
+	if s.dress(p.Entity, &p.Living, p.equipment); p.Gear[MainHand].Item != p.wielded {
+		p.wielded, p.swung = p.Gear[MainHand].Item, 1 // the present tick counts
+	}
+}
+
+// ready lets what somebody holds count now. Otherwise the damage of one item would go with the enchantments of another.
+func (p *Player) ready(s *Entities) {
+	if r := s.roomOf(p.Entity); r != nil && !r.set.LazyGear && !p.Dead() {
+		s.dress(p.Entity, &p.Living, p.equipment)
 	}
 }
 
@@ -299,7 +325,11 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		p.pluck(s)
 		s.tickUsing(p)
 		if p.sleeps {
-			p.slept = min(p.slept+1, DeeplyAfter)
+			if p.slept = min(p.slept+1, DeeplyAfter); p.slept == DeeplyAfter && !p.dreams {
+				if p.dreams = true; !s.env.Listener.Dreaming(p) {
+					p.slept = math.MinInt32 // until it goes to bed again
+				}
+			}
 		}
 		// Every step may ask a listener, who may send the player to another level.
 		if !ghost {
@@ -308,6 +338,9 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		}
 		if alive(e) {
 			s.stand(s.roomOf(e), p)
+		}
+		if alive(e) {
+			s.cramp(s.roomOf(e), p)
 		}
 	}
 	if !p.levelTold.known {

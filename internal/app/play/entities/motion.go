@@ -7,7 +7,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -72,6 +71,10 @@ func (m motion) Compute(_ *tick.Tick, n int, k tick.RegionKey, chunks []geom.Chu
 		}
 		w.turns, w.looked = max(m.s.turns, queue(list)), w.paths.Looked
 		for _, e := range list {
+			if r.ages != nil && e.Age >= r.ages[e.Type] {
+				dst = append(dst, removeLater(e.ID, Despawned))
+				continue
+			}
 			before := len(dst)
 			if a, ok := e.Logic.(actor); ok && !e.Still {
 				dst = a.act(w, e, dst)
@@ -108,7 +111,7 @@ func moved(e *entity.Entity) tick.Intent {
 
 func (s *Entities) applyMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) bool {
 	e := l.Ents.ByID(in.Entity)
-	if entity.ChunkAt(e.Body.Pos) != entity.ChunkAt(e.Next.Pos) {
+	if s.hears&(Moves|Breaths) != 0 || entity.ChunkAt(e.Body.Pos) != entity.ChunkAt(e.Next.Pos) {
 		return false
 	}
 	s.settle(e)
@@ -117,6 +120,18 @@ func (s *Entities) applyMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) bool 
 
 func (s *Entities) commitMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
 	e := l.Ents.ByID(in.Entity)
+	if s.hears&Breaths != 0 {
+		if m, ok := e.Logic.(*Mob); ok && m.Air != m.inhaled {
+			air := m.Air
+			m.Air = m.inhaled
+			s.setAir(e, &m.Living, air)
+		}
+	}
+	if s.hears&Moves != 0 {
+		if s.askMove(l, e); !alive(e) || s.Level(e) != l {
+			return
+		}
+	}
 	s.settle(e)
 	l.Ents.Moved(e)
 }
@@ -137,12 +152,8 @@ func (s *Entities) commitRemoval(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
 		return
 	}
 	if alive(e) {
-		s.exit(e, entity.Removal(in.State))
+		s.exitAs(e, entity.Removal(in.State&(1<<removalBits-1)), exits[in.State>>removalBits])
 	}
-}
-
-func removeLater(id entity.ID) tick.Intent {
-	return tick.Intent{Kind: tick.RemoveEntity, Entity: id, State: registry.State(entity.Discarded)}
 }
 
 // drift is the state of a loose thing that its motion changes.
@@ -266,7 +277,7 @@ func (d *drift) growTo(life int32, e *entity.Entity, dst []tick.Intent) []tick.I
 		d.age++
 	}
 	if d.age >= life {
-		dst = append(dst, removeLater(e.ID))
+		dst = append(dst, removeLater(e.ID, Despawned))
 	}
 	return dst
 }

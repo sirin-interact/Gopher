@@ -48,6 +48,8 @@ type Properties struct {
 	HideOnlinePlayers bool
 	MOTD              text.Text
 	ResourcePack      *out.Pack // nil without one
+	OldStatus         bool      // also for clients before 1.7
+	Doors             []string  // what has to stand before the @ in the address, nil when it does not matter
 	Contact           string    // for owners of server lists
 	BugReports        string    // address of the page where players report bugs
 	CodeOfConduct     bool      // players have to agree to the files of a folder before they join
@@ -166,6 +168,8 @@ func (s *settings) server(version string) Properties {
 		PauseWhenEmpty:       s.number("pause-when-empty-seconds", -1, math.MinInt32, math.MaxInt32),
 		RegionCompression:    s.regionCompression(),
 		ResourcePack:         s.resourcePack(),
+		OldStatus:            s.flag("enable-legacy-status", true),
+		Doors:                separated(s.free("allowed-connection-ids", "")),
 		Contact:              s.free("status-contact-details", ""),
 		BugReports:           s.word("bug-report-link", ""),
 		CodeOfConduct:        s.flag("enable-code-of-conduct", false),

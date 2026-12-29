@@ -16,7 +16,10 @@ import gopher.synth.Synthesizer;
 import gopher.value.text.Texts;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
@@ -42,6 +45,8 @@ public final class Inventories {
     private static final int ROW = 9;
     private static final int MOST_ROWS = 6;
     private static final int DOUBLE_CHEST = 54;
+    /** The windows of these look like those of other types. */
+    private static final Set<String> SAME_AS_OTHERS = Set.of("BARREL", "ENDER_CHEST", "DROPPER", "PLAYER");
     private static final Map<String, String> INTERFACES = Map.ofEntries(
             Map.entry("FURNACE", "FurnaceInventory"), Map.entry("BLAST_FURNACE", "FurnaceInventory"),
             Map.entry("SMOKER", "FurnaceInventory"), Map.entry("WORKBENCH", "CraftingInventory"),
@@ -54,6 +59,10 @@ public final class Inventories {
             Map.entry("STONECUTTER", "StonecutterInventory"), Map.entry("JUKEBOX", "JukeboxInventory"),
             Map.entry("CHISELED_BOOKSHELF", "ChiseledBookshelfInventory"), Map.entry("SHELF", "ShelfInventory"),
             Map.entry("DECORATED_POT", "DecoratedPotInventory"), Map.entry("CRAFTER", "CrafterInventory"));
+
+    /** What the API promises for animals that carry a saddle, armor or a chest. The older versions know only some of them. */
+    private static final List<String> OF_ANIMALS = List.of("AbstractHorseInventory", "ArmoredHorseInventory", "HorseInventory",
+            "SaddledHorseInventory", "LlamaInventory", "MountInventory", "SaddledMountInventory", "ArmoredMountInventory", "ArmoredSaddledMountInventory");
 
     private static final class Handle extends WeakReference<HostInventory> {
         private final int id;
@@ -74,7 +83,7 @@ public final class Inventories {
     public static void install(Synthesizer synthesizer) {
         synthesizer.register(ClassSpec.named(HostPlayerInventory.CLASS).extending(HostPlayerInventory.class.getName()));
         register(synthesizer, HostInventory.class, USUAL);
-        Stream.concat(INTERFACES.values().stream(), Stream.of("DoubleChestInventory")).distinct()
+        Stream.of(INTERFACES.values(), OF_ANIMALS, List.of("DoubleChestInventory")).flatMap(Collection::stream).distinct()
                 .filter(api -> synthesizer.exists(API + api)).forEach(api -> register(synthesizer, HostInventory.class, api));
         HalfInventory.install(synthesizer);
         HostView.install(synthesizer);
@@ -201,7 +210,32 @@ public final class Inventories {
             throw new IllegalArgumentException(
                     "an inventory has one to six rows of nine slots, not " + size + " slots");
         }
-        MenuType menu = switch (size / ROW) {
+        return create(holder, InventoryType.CHEST, size, menuOf(size / ROW), title);
+    }
+
+    /** An inventory for the window of a menu. */
+    Inventory create(MenuType menu, Component title) {
+        for (InventoryType type : InventoryType.values()) {
+            if (type != InventoryType.CHEST && !SAME_AS_OTHERS.contains(type.name())
+                    && (type.getMenuType() == menu || type.name().equalsIgnoreCase(menu.getKey().getKey()))) {
+                return create(null, type, type.getDefaultSize(), menu, title);
+            }
+        }
+        for (int rows = 1; rows <= MOST_ROWS; rows++) {
+            if (menuOf(rows) == menu) {
+                return create(null, InventoryType.CHEST, rows * ROW, menu, title);
+            }
+        }
+        throw new IllegalArgumentException("nobody can make a window of the type " + menu.getKey());
+    }
+
+    /** A window that the core has made for a plugin, and forgets when the plugin lets go of it. */
+    HostInventory made(int id, Component title) {
+        return enter(id, Live.core().invInfo(id), null, title);
+    }
+
+    private static MenuType menuOf(int rows) {
+        return switch (rows) {
             case 1 -> MenuType.GENERIC_9X1;
             case 2 -> MenuType.GENERIC_9X2;
             case 3 -> MenuType.GENERIC_9X3;
@@ -209,7 +243,6 @@ public final class Inventories {
             case 5 -> MenuType.GENERIC_9X5;
             default -> MenuType.GENERIC_9X6;
         };
-        return create(holder, InventoryType.CHEST, size, menu, title);
     }
 
     public Inventory create(InventoryHolder holder, InventoryType type, Component title) {

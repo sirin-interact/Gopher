@@ -113,3 +113,24 @@ func TestWorldsWithoutPlayersRest(t *testing.T) {
 	r.run("execute in minecraft:the_nether run tp Alice 0 70 0")
 	r.until("life in the nether", func() bool { return len(rests()) == 0 })
 }
+
+// Worlds of plugins are like one of the usual dimensions, but they have settings of their own.
+func TestNewSettingsReachEveryWorld(t *testing.T) {
+	r, _ := startWithAtlas(t)
+	l := r.create(arena(stoneFloor))
+	r.do(func() {
+		next := r.opt
+		next.World = func(dim key.Key, name string) World {
+			w := usualWorld()
+			if w.Linger = 1; dim == "minecraft:arena" && name == "Arena" {
+				w.Linger = 2
+			}
+			return w
+		}
+		before := r.opt
+		r.Reconfigure(&before, &next)
+		if main, own := r.main().settings.Linger, r.land(l).settings.Linger; main != 1 || own != 2 {
+			t.Errorf("the first world has %d, the arena %d", main, own)
+		}
+	})
+}

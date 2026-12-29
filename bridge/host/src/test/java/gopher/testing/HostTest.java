@@ -129,7 +129,7 @@ class HostTest {
                 () -> assertEquals(List.of("0"), run.results("threads")),
                 () -> assertTrue(run.logged("You do not have permission"), run::toString),
                 () -> assertTrue(run.logged("Could not pass event PlayerJoinEvent to PlainPlugin v1.0")),
-                () -> assertTrue(run.logged("[missing] org.bukkit.Server#getMaxChainedNeighborUpdates()I [PlainPlugin at")));
+                () -> assertTrue(run.logged("[missing] org.bukkit.Server#getInitialEnabledPacks()Ljava/util/List; [PlainPlugin at")));
         checkTree(run.results("node"));
     }
 
@@ -194,6 +194,25 @@ class HostTest {
                 () -> assertTrue(run.logged("A command of the core"), run::toString));
     }
 
+    /** Frameworks for commands tell clients in an event what words their commands take. */
+    @ParameterizedTest
+    @MethodSource("versions")
+    void pluginsOfferTreesForTheirCommands(String version) throws IOException {
+        install("plain", "eye");
+        HostRun run = HostRun.start(version, folder, "plugins", script("join Alice", "tree Alice", "as Alice eye lift").toString());
+        List<String> nodes = run.results("node");
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertTrue(nodes.stream().anyMatch(node -> node.contains("name=eye,")), run::toString),
+                () -> assertTrue(nodes.stream().anyMatch(node -> node.contains("name=lift,")), run::toString),
+                () -> assertTrue(nodes.stream().anyMatch(node ->
+                        node.contains("name=times,") && node.contains("minimum=1.0, maximum=5.0")), run::toString),
+                () -> assertTrue(nodes.stream().anyMatch(node -> node.contains("name=plain,")), run::toString),
+                () -> assertFalse(nodes.stream().anyMatch(node -> node.contains("name=secret,") || node.contains("eyeplugin:eye")),
+                        run::toString),
+                () -> assertFalse(run.logged("could not run the command"), run::toString));
+    }
+
     /** Plugins that make commands while the server runs ask for a reload of the data to have them registered. */
     @ParameterizedTest
     @MethodSource("versions")
@@ -242,13 +261,13 @@ class HostTest {
     @Test
     void pluginsThatCannotWorkAreNamedAndLeftOut() throws IOException {
         install("paper");
-        pluginNamed("Orebfuscator", folder.resolve("plugins/orebfuscator.jar"));
+        pluginNamed("ProtocolLib", folder.resolve("plugins/protocollib.jar"));
         Files.writeString(folder.resolve("plugins/broken.jar"), "this is no archive");
         HostRun run = HostRun.start(versions().getFirst(), folder, "plugins", script().toString());
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),
                 () -> assertEquals(List.of("[PaperPlugin]"), run.results("loaded")),
-                () -> assertTrue(run.logged("Orebfuscator 5 is not loaded: it reads chunk sections of server internals"),
+                () -> assertTrue(run.logged("ProtocolLib 5 is not loaded: it needs server internals, but"),
                         run::toString),
                 () -> assertTrue(run.logged("Could not load plugin file broken.jar")),
                 () -> assertTrue(run.logged("Could not load PaperPlugin v2.10: it needs the plugin PlainPlugin, "
@@ -265,11 +284,11 @@ class HostTest {
     @Test
     void pluginsThatCannotWorkAreRefusedLaterAsWell() throws IOException {
         Path late = folder.resolve("late.jar");
-        pluginNamed("Orebfuscator", late);
+        pluginNamed("ProtocolLib", late);
         HostRun run = HostRun.start(versions().getFirst(), folder, "plugins", script("load " + late).toString());
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),
-                () -> assertTrue(run.results("load").getFirst().startsWith("Orebfuscator 5 is not loaded: it reads chunk sections"),
+                () -> assertTrue(run.results("load").getFirst().startsWith("ProtocolLib 5 is not loaded: it needs server internals, but"),
                         run::toString));
     }
 

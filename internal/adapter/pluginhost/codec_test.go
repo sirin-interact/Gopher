@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/gen"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -48,6 +49,20 @@ var everyEvent = []event.Event{
 	&event.DataRenewed{}, &event.PlayerSpectate{}, &event.GuestArrival{}, &event.GuestGone{}, &event.GuestClick{}, &event.GuestMessage{},
 	&event.GuestPack{}, &event.CookieAnswer{}, &event.GuestSettings{}, &event.LinksSend{},
 	&event.BucketEntity{}, &event.SmashAttack{}, &event.SpinAttack{}, &event.Riptide{},
+	&event.BlockDrops{}, &event.BlockFits{}, &event.DigAborted{}, &event.BlockDestroyed{}, &event.BlockOusted{}, &event.Moisture{}, &event.FluidLevel{},
+	&event.SpongeSoaks{}, &event.NotePlays{}, &event.TntLit{}, &event.WorkBegins{}, &event.TargetHit{}, &event.Compost{}, &event.BeaconShines{},
+	&event.DispenserPicks{}, &event.LootEjected{}, &event.VaultShows{}, &event.VaultTurns{},
+	&event.EntityEnters{}, &event.EntityLeaves{}, &event.EntitySheds{}, &event.PortalTouch{}, &event.PortalExit{}, &event.PortalReady{}, &event.SpawnPlan{},
+	&event.VehicleBump{}, &event.VehicleTick{}, &event.BodyCount{}, &event.EntityMove{}, &event.InsideBlock{}, &event.OrbMerge{}, &event.PoseChange{},
+	&event.TimeSkips{}, &event.SpawnMoved{}, &event.LootMade{}, &event.WhitelistSwitch{}, &event.WhitelistEntry{},
+	&event.DifficultyChange{}, &event.RuleChange{}, &event.BorderMove{}, &event.BorderRest{}, &event.BorderCenter{},
+	&event.SlotChange{}, &event.TradeDone{}, &event.TradeSelect{}, &event.TakeMade{}, &event.ItemCrafted{}, &event.WindowChoice{}, &event.BeaconChoice{},
+	&event.FurnaceExtract{}, &event.AnvilWear{}, &event.BundleChoice{}, &event.PlayerInput{}, &event.StatisticGrow{}, &event.PlayerHome{},
+	&event.DeepSleep{}, &event.StopUsing{}, &event.Cooldown{}, &event.ShieldDisable{}, &event.ReadyArrow{}, &event.PlayerThrow{}, &event.PreAttack{},
+	&event.AttackReset{}, &event.ClientOptions{}, &event.BedFail{}, &event.Harvest{}, &event.FlowerPot{}, &event.ShearBlock{}, &event.OrbPause{},
+	&event.FailMove{}, &event.GearSwap{}, &event.Exhaustion{}, &event.LoadCrossbow{}, &event.ChatDecorate{}, &event.Tracking{},
+	&event.PlayerHandshake{}, &event.AdvancementRevoke{}, &event.AdvancementUndone{}, &event.SignText{}, &event.ClientTick{}, &event.WordsSend{},
+	&event.TickEnd{}, &event.HostReport{},
 }
 
 func testData() *registry.Data {
@@ -273,6 +288,9 @@ func TestCallsAndNotes(t *testing.T) {
 	}
 	if under, err := api.Generator("minecraft:void", "void", "Plots:big"); err != nil || under == nil || *under != "minecraft:void void Plots:big" {
 		t.Fatal(under, err)
+	}
+	if line, err := api.SignCommand(7, geom.BlockPos{X: 1, Y: -5, Z: 3}, true, "say hi"); err != nil || line == nil || *line != "7 -5 say hi" {
+		t.Errorf("the command of a sign: %v, %v", line, err)
 	}
 	if under, err := api.Generator("minecraft:void", "void", ""); err != nil || under != nil {
 		t.Fatal(under, err)

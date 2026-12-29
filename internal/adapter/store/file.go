@@ -72,6 +72,19 @@ func overwrite(name string, content []byte, cause error) (err error) {
 	return errors.Join(err, f.Sync(), f.Close())
 }
 
+// locked returns an error for a file that its owner has made read-only. Another one could take its place all the same.
+func locked(name string) error {
+	about, err := os.Stat(name)
+	if err != nil || about.Mode().Perm()&0o222 != 0 {
+		return nil
+	}
+	f, err := os.OpenFile(name, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
 // dropUnfinished deletes what a process that was killed has begun to write. Nobody may write to the folders meanwhile.
 func dropUnfinished(folders ...string) {
 	for _, folder := range folders {
@@ -230,15 +243,21 @@ func parseNBT(content []byte) (*nbt.Compound, error) {
 }
 
 func writeNBT(name, old string, root *nbt.Compound) error {
+	content, err := packNBT(root)
+	if err != nil {
+		return err
+	}
+	return replaceFile(name, old, content)
+}
+
+func packNBT(root *nbt.Compound) ([]byte, error) {
 	var b bytes.Buffer
 	w := gzip.NewWriter(&b)
 	if _, err := w.Write(nbt.Encode(nil, "", root)); err != nil {
-		return err
+		return nil, err
 	}
-	if err := w.Close(); err != nil {
-		return err
-	}
-	return replaceFile(name, old, b.Bytes())
+	err := w.Close()
+	return b.Bytes(), err
 }
 
 // exists is also true for a file that the system does not show, so that nothing is created in its place.

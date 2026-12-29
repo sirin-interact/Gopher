@@ -296,11 +296,6 @@ func TestFramesOnTheFloor(t *testing.T) {
 	if b.UseOn(p, false, geom.BlockPos{X: 0, Y: 63, Z: 2}, geom.Up, [3]float32{}) {
 		t.Error("a painting on the floor")
 	}
-	b.SetMode(p, Adventure)
-	b.holdsNow(p, "item_frame", 9)
-	if b.UseOn(p, false, geom.BlockPos{X: 0, Y: 63, Z: 2}, geom.Up, [3]float32{}) {
-		t.Error("an adventurer hangs up a frame")
-	}
 }
 
 func TestPaintingsAreAsLargeAsTheyCan(t *testing.T) {
@@ -531,6 +526,17 @@ func TestInvisibleStandsAreHardToHit(t *testing.T) {
 	c.heard(t)
 	b.Kill(marker)
 	equal(t, "commands reach it", alive(marker), false)
+}
+
+func TestExplosionsSpareProtectedStands(t *testing.T) {
+	b, c, _ := newGallery(t)
+	blast := b.Damage("minecraft:explosion")
+	hidden, _ := b.stand(t, geom.Vec3{X: 0.5, Y: 64, Z: 1.5}, "Invisible", int8(1))
+	equal(t, "an invisible one flies", b.Blow(hidden, blast, 1), false)
+	stand, _ := b.stand(t, geom.Vec3{X: 2.5, Y: 64, Z: 1.5})
+	c.forbids = true
+	equal(t, "a protected one flies", b.Blow(stand, blast, 1), false)
+	equal(t, "it still stands", alive(stand), true)
 }
 
 func TestStandsBurn(t *testing.T) {

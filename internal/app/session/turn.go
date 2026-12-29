@@ -26,12 +26,18 @@ const (
 type talk struct {
 	chatHeat   int
 	orderHeat  int
+	tabHeat    int
+	recipeHeat int
 	wanted     *in.Suggest // the newest request without an answer
 	completing bool        // plugins are at work on one
 }
 
 // turn handles what arrived since the last tick.
 func (p *Player) turn() {
+	if p.proof.flooded {
+		p.fault("multiplayer.disconnect.too_many_pending_chats")
+		return
+	}
 	p.walk.begin(p)
 	for _, m := range p.inbox.take() {
 		if p.handle(m); p.gone {
@@ -46,7 +52,9 @@ func (p *Player) turn() {
 	if p.walk.end(p); p.gone {
 		return
 	}
-	p.talk.chatHeat, p.talk.orderHeat = max(0, p.talk.chatHeat-1), max(0, p.talk.orderHeat-1)
+	for _, heat := range []*int{&p.talk.chatHeat, &p.talk.orderHeat, &p.talk.tabHeat, &p.talk.recipeHeat} {
+		*heat = max(0, *heat-1)
+	}
 	set, now := p.s.Settings(), p.s.now
 	if limit := uint64(set.IdleTimeout.Seconds() * ticksPerSecond); limit > 0 && now-p.active > limit {
 		p.active = now // a plugin may let the player stay
@@ -69,6 +77,7 @@ func (p *Player) handle(m in.Message) {
 		return
 	case in.TickEnd:
 		p.walk.steps = 0
+		p.pass(m)
 		return
 	case in.TeleportDone:
 		p.confirm(m)
@@ -86,7 +95,9 @@ func (p *Player) handle(m in.Message) {
 		p.configure(m)
 		return
 	case in.Suggest:
-		p.talk.wanted = &m
+		if !p.floods(&p.talk.tabHeat, p.s.Settings().Tabs) {
+			p.talk.wanted = &m
+		}
 		return
 	case in.ChatSession:
 		p.secure(&m.Session)
@@ -94,7 +105,11 @@ func (p *Player) handle(m in.Message) {
 	case in.ChatSeen:
 		p.passes(m.Passed)
 		return
-	case in.Payload, in.Pong, in.ResourcePack, in.CookieReply, in.Reconfigured:
+	case in.Payload:
+		p.channels.hear(m)
+		p.pass(m)
+		return
+	case in.Pong, in.ResourcePack, in.CookieReply, in.Reconfigured:
 		p.pass(m)
 		return
 	}
@@ -112,6 +127,10 @@ func (p *Player) handle(m in.Message) {
 		}
 	case in.UseOn:
 		p.change(m, m.Seq)
+	case in.Recipe:
+		if !p.floods(&p.talk.recipeHeat, p.s.Settings().Recipes) {
+			p.pass(m)
+		}
 	case in.Use:
 		p.change(m, m.Seq)
 	case in.Attack, in.Interact, in.Swing, in.Command:
@@ -156,7 +175,7 @@ func (p *Player) pass(m in.Message) {
 
 // View returns how many chunks away the player sees the world.
 func (p *Player) View() int32 {
-	most := p.s.Settings().View
+	most, _ := p.s.Reach(p.level)
 	if p.ownView > 0 {
 		most = p.ownView
 	}
@@ -169,16 +188,34 @@ func (p *Player) SetView(chunks int32) {
 		return
 	}
 	p.ownView = chunks
-	if chunks == 0 {
-		chunks = p.s.Settings().View
+	p.reach(false)
+}
+
+// reach tells the client how far it sees when that is news, or all of it when the client has just learned about the level.
+func (p *Player) reach(all bool) {
+	view, simulation := p.s.Reach(p.level)
+	if p.ownView > 0 {
+		view = p.ownView
 	}
-	p.viewer.Send(&out.ViewDistance{Chunks: chunks})
+	if view != p.told.view && !all {
+		p.viewer.Send(&out.ViewDistance{Chunks: view})
+	}
+	if simulation != p.told.simulation && !all {
+		p.viewer.Send(&out.SimulationDistance{Chunks: simulation})
+	}
+	p.told = reach{view, simulation}
 	p.viewer.SetView(p.View())
 }
 
 func (p *Player) configure(m in.Settings) {
+	if m != p.settings {
+		if p.s.events.Adjusting(p, m); p.gone {
+			return
+		}
+	}
 	p.settings = m
 	p.unlisted.Store(!m.Listed)
+	p.viewer.SetReading(p.reading())
 	p.viewer.SetView(p.View())
 	p.s.opt.Game.Configure(p.body, m)
 	p.pass(m)
@@ -187,6 +224,14 @@ func (p *Player) configure(m in.Settings) {
 // legal reports whether a line has only characters that somebody can type.
 func legal(line string) bool {
 	return !strings.ContainsFunc(line, func(r rune) bool { return r < ' ' || r == 0x7F || r == '§' })
+}
+
+// floods ends the session of a client that asks for too much.
+func (p *Player) floods(heat *int, limit Spam) bool {
+	if *heat += limit.Step; limit.Most > 0 && *heat > limit.Most && p.op == 0 {
+		p.Kick(translate("disconnect.spam"))
+	}
+	return p.gone
 }
 
 // typed checks a line and ends the session of those who type too much.
@@ -308,10 +353,12 @@ func (p *Player) suggest(m *in.Suggest, c *Completion) {
 	}
 	if c != nil && (c.Done || int(reply.Start) == word || len(reply.List) == 0) {
 		reply.Start = int32(word)
-		for _, s := range c.List {
-			reply.List = append(reply.List, out.Suggestion{Text: s})
+		for i, s := range c.List {
+			reply.List = append(reply.List, out.Suggestion{Text: s, Tip: c.Tip(i)})
 		}
 	}
 	reply.Length = int32(line) - reply.Start
-	p.viewer.Send(&reply)
+	if p.s.events.Suggesting(p, m.Line, &reply) && !p.gone {
+		p.viewer.Send(&reply)
+	}
 }

@@ -1,12 +1,18 @@
 package entities
 
-import "github.com/sirin-interact/gopher/internal/domain/nbt"
+import (
+	"cmp"
+
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
 
 // Food is how well a player is fed.
 type Food struct {
 	Level                  int32
 	Saturation, Exhaustion float32
 	timer                  int32
+
+	Quick, Slow, Starve int32 // ticks between two points of health, 0 for the usual
 }
 
 const (
@@ -39,9 +45,9 @@ func (f *Food) load(c *nbt.Compound) {
 }
 
 // Tire makes a player hungrier, unless it is invulnerable.
-func (p *Player) Tire(exhaustion float32) {
-	if !p.Abilities.Invulnerable {
-		p.Food.Exhaustion = min(p.Food.Exhaustion+exhaustion, mostExhaustion)
+func (s *Entities) Tire(p *Player, exhaustion float32, why Effort) {
+	if !p.Abilities.Invulnerable && exhaustion != 0 {
+		p.Food.Exhaustion = min(p.Food.Exhaustion+s.env.Listener.Tiring(p, why, exhaustion), mostExhaustion)
 	}
 }
 
@@ -85,12 +91,13 @@ func (s *Entities) digest(r *room, p *Player) {
 		}
 	}
 	hurt := p.Health > 0 && p.Health < float32(p.Value(s.known.maxHealth))
-	wait := int32(healTicks)
+	wait, quick := cmp.Or(f.Slow, healTicks), false
 	switch {
 	case regenerates && hurt && f.Saturation > 0 && f.Level >= fullFood:
-		wait = quickHealTicks
+		wait, quick = cmp.Or(f.Quick, quickHealTicks), true
 	case regenerates && hurt && f.Level >= healLevel:
 	case f.Level <= 0:
+		wait = cmp.Or(f.Starve, healTicks)
 	default:
 		f.timer = 0
 		return
@@ -100,13 +107,13 @@ func (s *Entities) digest(r *room, p *Player) {
 	}
 	f.timer = 0
 	switch {
-	case wait == quickHealTicks:
+	case quick:
 		spent := min(f.Saturation, healCost)
 		s.Heal(p.Entity, spent/healCost, Satiated)
-		p.Tire(spent)
+		s.Tire(p, spent, Recovering)
 	case f.Level > 0:
 		s.Heal(p.Entity, 1, Satiated)
-		p.Tire(r.set.Hunger.Heal)
+		s.Tire(p, r.set.Hunger.Heal, Recovering)
 	case p.Health > starveSafe || difficulty == hard || p.Health > 1 && difficulty == normal:
 		s.Hurt(p.Entity, s.Damage(starving), 1)
 	}

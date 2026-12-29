@@ -47,6 +47,7 @@ func (c *Commands) addServer() {
 		c.own(command.Word("tps").Need(command.Gamemaster, "bukkit.command.tps").Do(c.do(c.tps)),
 			command.Word("mspt").Need(command.Gamemaster, "bukkit.command.mspt").Do(c.do(c.mspt)))
 	}
+	c.addOwn()
 	c.addPaper()
 	c.own(command.Word("reload").Need(command.Owner, "bukkit.command.reload").Do(c.do(c.reload)))
 	for _, name := range [...]string{"plugins", "pl"} {

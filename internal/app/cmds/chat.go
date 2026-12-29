@@ -3,6 +3,7 @@ package cmds
 import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -98,6 +99,41 @@ func (c *Commands) addChat() {
 	msg := builtin("msg", command.Everyone).Then(
 		command.Arg("targets", command.Players(c.env.Data)).Then(message("message").Do(c.do(c.whisper))))
 	c.add(msg, shortcut("tell", msg), shortcut("w", msg))
+	if c.env.Scoreboard != nil {
+		team := builtin("teammsg", command.Everyone).Then(message("message").Do(c.do(c.tellTeam)))
+		c.add(team, shortcut("tm", team))
+	}
+}
+
+// tellTeam sends a message to everybody in the team of the source.
+func (c *Commands) tellTeam(src *Source, line *command.Context) (int, error) {
+	if src.Body == nil {
+		return 0, command.Fail("permissions.requires.entity")
+	}
+	t := c.board().TeamOf(c.ownerName(src.Body))
+	if t == nil {
+		return 0, command.Fail("commands.teammsg.failed.noteam")
+	}
+	var readers []Player
+	for _, p := range c.env.Players.Online() {
+		if c.board().TeamOf(c.ownerName(p.Body())) == t {
+			readers = append(readers, p)
+		}
+	}
+	label := teamLabel(t)
+	name := label.Value.(*nbt.Compound).Clone()
+	name.Put("click_event", nbt.NewCompound().Put("action", "suggest_command").Put("command", "/teammsg "))
+	name.Put("hover_event", nbt.NewCompound().Put("action", "show_text").Put("value", command.Translate("chat.type.team.hover").Value))
+	said := c.chatLine(src, line, "message", "minecraft:team_msg_command_incoming", len(readers))
+	said.Target = &text.Text{Value: name}
+	for _, p := range readers {
+		own := said
+		if p == src.Player {
+			own.Type = "minecraft:team_msg_command_outgoing"
+		}
+		c.env.Chat.Only(p, own)
+	}
+	return len(readers), nil
 }
 
 func (c *Commands) whisper(src *Source, line *command.Context) (int, error) {
@@ -135,6 +171,11 @@ func (c *Commands) chatLine(src *Source, line *command.Context, name string, kin
 		src = &by
 	}
 	l := Line{Type: kind, From: src, Content: content, Shown: shown}
+	if c.env.Decorated != nil {
+		if now := c.env.Decorated(src.typist, l.shown()); now != l.shown() {
+			l.Shown = &now
+		}
+	}
 	c.heard(command.Join(src.Name(), l.shown()), readers)
 	return l
 }

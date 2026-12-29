@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -40,10 +42,8 @@ func (p *Player) Settled(f func()) {
 // lastWill fills in what a dying player leaves behind unless a plugin changes it.
 func (s *Entities) lastWill(p *Player, d *Death) {
 	l := s.Level(p.Entity)
-	if s.rule(l, "minecraft:show_death_messages") {
-		m := s.deathMessage(p.Entity, &p.Living, d.Source)
-		d.Message = &m
-	}
+	m := s.deathMessage(p.Entity, &p.Living, d.Source)
+	d.Message, d.Shown = &m, s.rule(l, "minecraft:show_death_messages")
 	if p.Mode == Spectator || s.rule(l, "minecraft:keep_inventory") {
 		d.KeepItems, d.KeepLevels = true, true
 		return
@@ -60,20 +60,41 @@ func (s *Entities) lastWill(p *Player, d *Death) {
 // bury carries the last will out.
 func (s *Entities) bury(p *Player, d *Death, at Spot) {
 	if !d.KeepItems {
-		for i := range allSlots {
-			p.Inventory.Set(i, item.Stack{})
-		}
+		s.strip(p, d.Kept)
 		p.wear(s)
 	}
-	p.keepsLevels = d.KeepLevels
+	p.keepsLevels, p.legacy = d.KeepLevels, d.Next
 	p.LastDeath = &at
-	last := out.Dying{ID: int32(p.ID)}
-	if d.Message != nil {
+	last, told := out.Dying{ID: int32(p.ID)}, d.Shown && d.Message != nil
+	switch {
+	case d.Screen != nil:
+		last.Message = *d.Screen
+	case told:
 		last.Message = *d.Message
 	}
 	p.send(&last)
-	if d.Message != nil {
+	if told {
 		s.env.Audience.Everyone(&out.SystemChat{Text: *d.Message})
+	}
+}
+
+// strip empties what a player carries, except for some stacks. Those that it does not have it gets.
+func (s *Entities) strip(p *Player, kept []item.Stack) {
+	kept = slices.Clone(kept)
+	for i := range allSlots {
+		st := p.Inventory.Get(i)
+		if at := slices.IndexFunc(kept, func(k item.Stack) bool { return st.Count > 0 && item.Equal(k, st) }); at >= 0 {
+			kept = slices.Delete(kept, at, at+1)
+		} else {
+			p.Inventory.Set(i, item.Stack{})
+		}
+	}
+	for _, st := range kept {
+		if st.Count > 0 {
+			if rest := p.Inventory.Give(st, p.Held); rest.Count > 0 {
+				s.DropItem(s.Level(p.Entity), s.mouth(p.Entity), s.scattered(), rest, throwDelay)
+			}
+		}
 	}
 }
 
@@ -92,9 +113,13 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 	s.StopUsing(p)
 	p.Food, p.pauses = fed, nil
 	if !p.keepsLevels {
-		p.Score, p.XP = 0, Experience{Seed: p.XP.Seed}
+		p.Score, p.XP = 0, Experience{Seed: p.XP.Seed, Level: max(p.legacy.Level, 0), Total: max(p.legacy.Total, 0)}
 		p.SetInt(s.known.score, 0)
+		if p.legacy.Points > 0 {
+			s.AddExperience(p, p.legacy.Points)
+		}
 	}
+	p.legacy = Legacy{}
 	s.ClearEffects(p.Entity, ByDeath)
 	p.unmodifyAll()
 	p.reach(s)
@@ -115,12 +140,17 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 	return to, true
 }
 
-// SetHome lets a player come back at a bed or respawn anchor after its death.
-func (s *Entities) SetHome(p *Player, h Home) {
-	if p.Home == nil || p.Home.Spot != h.Spot {
-		p.Tell(translate("block.minecraft.set_spawn"), false)
+// SetHome lets a player come back somewhere else after its death, or at the spawn of the world without a place. It returns false when a listener objects.
+func (s *Entities) SetHome(p *Player, h *Home, why Homecoming) bool {
+	note := translate("block.minecraft.set_spawn")
+	x := Homing{To: h, Why: why, Tells: h != nil && (why == HomeByBed || why == HomeByAnchor) && (p.Home == nil || p.Home.Spot != h.Spot), Note: &note}
+	if (h != nil || p.Home != nil) && (h == nil || p.Home == nil || *h != *p.Home) && !s.env.Listener.Homing(p, &x) {
+		return false
 	}
-	p.Home = &h
+	if p.Home = x.To; x.Tells && x.Note != nil {
+		p.Tell(*x.Note, false)
+	}
+	return true
 }
 
 // Tell shows a message to a player, above its hotbar or in the chat.

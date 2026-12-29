@@ -10,8 +10,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks/bind"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/play/progress"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
@@ -175,7 +177,21 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 		return
 	}
 	to := g.otherSide(at.Level, nether)
-	if e == nil || to == nil {
+	if nether && e != nil && g.api != nil {
+		var there *tick.Level
+		if to != nil {
+			there = to.level
+		}
+		next, ok := g.api.Readying(e, bind.NetherPortal, there)
+		if !ok || next == nil || e.Removed != entity.Alive {
+			stay()
+			return
+		}
+		if next != there {
+			to = g.land(next)
+		}
+	}
+	if e == nil || to == nil || nether && to.dim.Key == theNether && !(rules{g}).on(at.Level, "minecraft:allow_entering_nether_using_portals") {
 		stay()
 		return
 	}
@@ -452,11 +468,23 @@ func (g *Game) forget(l *tick.Level, at geom.BlockPos) {
 func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *passage) {
 	id, party := e.ID, g.entities.Party(e)
 	delete(g.portals.by, id)
+	from, speed := e.Body, e.Body.Vel
+	was := g.entities.Level(e)
 	now := g.entities.Teleport(e, to, cause)
 	if now == nil {
 		x.rests = g.thisTick() + retryPortal
 		g.portals.by[id] = x
 		return
+	}
+	if g.personOf(now) == nil && g.api != nil {
+		there := to
+		g.api.Exiting(now, event.Loc{W: int32(was.Index), X: from.Pos.X, Y: from.Pos.Y, Z: from.Pos.Z, Yaw: from.Rot.Yaw, Pitch: from.Rot.Pitch}, speed, &there)
+		if there != to && now.Removed == entity.Alive {
+			now, to = g.entities.Move(now, there), there
+		}
+		if now.Removed != entity.Alive {
+			return
+		}
 	}
 	g.arrived(now, to.Level, x)
 	there := map[entity.ID]*entity.Entity{id: now}

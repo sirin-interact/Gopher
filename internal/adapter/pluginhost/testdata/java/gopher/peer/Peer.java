@@ -193,6 +193,9 @@ public final class Peer implements Calls {
     }
 
     @Override
+    public void turn() {}
+
+    @Override
     public void playerAdded(PlayerInfo info) {
         notes.append("player ").append(info.name()).append(' ').append(info.base().uuid()).append(' ').append(info.profile().props().get(0).value()).append(';');
     }
@@ -214,6 +217,11 @@ public final class Peer implements Calls {
 
     @Override
     public void opChanged(UUID id, boolean on) {}
+
+    @Override
+    public String signCommand(int player, Pos block, boolean front, String line) {
+        return front ? player + " " + block.y() + " " + line : null;
+    }
 
     @Override
     public String generator(String key, String name, String wanted) {
@@ -540,8 +548,8 @@ public final class Peer implements Calls {
         Class<?> c = (Class<?>) type;
         if (c == int.class || c == Integer.class) {
             return empty ? 0 : 7;
-        } else if (c == long.class) {
-            return 1L << 40;
+        } else if (c == long.class || c == Long.class) {
+            return c == Long.class && empty ? null : (Object) (1L << 40);
         } else if (c == short.class) {
             return (short) -3;
         } else if (c == byte.class) {

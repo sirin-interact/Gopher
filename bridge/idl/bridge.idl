@@ -82,16 +82,21 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // The generator of a new world is a type of world (normal, flat, void, large_biomes, amplified), then a semicolon and settings if there are any.
 // The type plugin makes chunks with ChunkGenerate. Its settings are such a generator for what is underneath, or nothing.
 // Some fields of entity.setMeta are orders: effect (the number of an entity event of the game), swing (a slot of equipment), explode, and respawn ({dimension,
-// pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, transferred, clientViewDistance, idle (ticks) and anvilText, and take healthScale
+// pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, host (as they typed it), transferred, clientViewDistance, idle (ticks), anvilText,
+// keys (as in PlayerInput) and client (what is in ClientSettings), and take healthScale
 // (0 for none) and cooldown:GROUP (ticks). place ([x, y, z, yaw, pitch]) moves an entity that is no player without an event, and still (0 or 1) keeps its own
 // logic from doing anything. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
 // block state.
-// Data for world.spawn and world.make are such fields.
+// Data for world.spawn and world.make are such fields. With varied (1) the entity gets the equipment and the look of one that appears by itself. With 2 its
+// chunk is not there yet, so its biome does not matter.
 // Guests are players whose client is still being configured. They have numbers of their own below -1. Where somebody is called who,
 // a number may stand for a guest or for a player in the game.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
 // clearTicks, viewDistance, simulationDistance, spawn ({pos: [I;x,y,z], yaw, pitch}), data (the PublicBukkitValues), folder (a path),
-// type (normal, flat, large_biomes or amplified), and loadedChunks and forcedChunks (long arrays with z in the upper half).
+// type (normal, flat, large_biomes or amplified), blockEntities (how many are loaded), and loadedChunks and forcedChunks (long arrays with z in the upper half).
+// viewDistance, simulationDistance and autoSave are those of one world. animals and voidEnabled (0 or 1), voidDepth (blocks below the world) and voidDamage
+// last until the server stops, like spawnLimit:CATEGORY (mobs per player) and spawnPace:CATEGORY (ticks), which take -1 for what the settings say. A
+// category that never appears by itself has none. usualRule:NAME is the value that a game rule begins with.
 // Fields of server.state: onlineMode, proxyOnlineMode, hardcore, whitelist, enforceWhitelist, allowFlight, allowNether, allowEnd, paused (0 or 1), pauseWhenEmpty (seconds),
 // maxPlayers, port, viewDistance, simulationDistance, spawnProtection, idleTimeout, gameMode, tickTimes (nanoseconds, a long array), ip, motd, level (strings).
 // server.set takes whitelist, enforceWhitelist and idleTimeout, which server.properties keeps, and maxPlayers, gameMode, motd, pauseWhenEmpty and awake
@@ -129,7 +134,8 @@ struct NewWorld { key str; name str; env u8; seed i64; gen str; structures bool;
 struct Objective { name str; criterion str; title text; hearts bool; updates bool; format opt<nbt>; }
 struct Score { owner str; objective str; value i32; open bool; shown opt<text>; format opt<nbt>; }
 struct Team { name str; title text; prefix text; suffix text; color i8; options u8; tags u8; deaths u8; collision u8; members list<str>; }
-struct AttrMod { key str; amount f64; op u8; }
+// A passing modifier is not saved.
+struct AttrMod { key str; amount f64; op u8; passing bool; }
 struct CoreCommand { name str; about str; permission str; }
 struct Node { kind u8; name str; flags u8; children list<i32>; redirect i32; parser str; min opt<f64>; max opt<f64>; extra str; literals list<str>; }
 
@@ -152,6 +158,9 @@ call 5 disable();
 call 6 command(sender entity, line str) -> bool;
 call 7 complete(sender entity, line str) -> list<str>;
 call 8 tree(p player) -> list<Node>;
+// Lets a player run a line of a sign. The answer is nothing when that is done, or the line of a command of the core, which the core runs with
+// the rights of a sign.
+call 870 signCommand(p player, block pos, front bool, line str) -> opt<str>;
 call 9 worldAdded(info WorldInfo);
 call 10 worldRemoved(w world);
 note 11 playerAdded(info PlayerInfo);
@@ -206,7 +215,7 @@ op 219 world.spawnPoint(w world) -> Loc sync T1;
 op 220 world.border(w world) -> Border sync T1;
 struct Box { min vec; max vec; }
 struct Border { x f64; z f64; size f64; target f64; millis i64; damage f64; buffer f64; warn i32; warnTime i32; }
-op 221 world.make(at Loc, type i32, data nbt) -> entity main T1;
+op 221 world.make(at Loc, type i32, data nbt) -> entity sync T1;
 op 222 world.add(id entity, reason str) -> bool main T1;
 op 223 world.get(w world, field str) -> nbt sync T1;
 op 224 world.set(w world, field str, v nbt) main T1;
@@ -414,7 +423,7 @@ op 580 block.power(w world, p pos, face u8, strong bool) -> i32 sync loads T3;
 op 581 block.lid(w world, p pos, open bool) -> bool main loads T3;
 op 582 block.fertilize(w world, p pos) -> bool main loads T3;
 // The blocks of a tree that could grow there, none when it cannot. It does not change the world.
-op 583 world.tree(at Loc, species u8, seed i64) -> list<BlockSet> main loads T3;
+op 583 world.tree(at Loc, species u8, seed i64) -> list<BlockSet> sync loads T3;
 
 // ---- maps -----------------------------------------------------------------------------------------------------------
 // The world is -1 when it is not open. Marks count from the middle of the map in half pixels, a turn is a sixteenth of a circle, and types are ids of
@@ -496,6 +505,26 @@ enum PaceChange : u8 { rate, frozen, step, stopStep, sprint, stopSprint }
 // Reports whether steps were possible, or whether there was something to stop.
 op 641 tick.change(what u8, v f32) -> bool sync T3;
 
+// ---- what plugins do to beings and worlds ----------------------------------------------------------------------------
+// Like world.explode, but the source may be hurt as well.
+op 840 world.blast(at Loc, power f32, fire bool, breaks bool, source entity, hurts bool) -> bool main T3;
+// Rare things that an entity or a block does at once. what is a name that the core knows, v and the answer depend on it. Nothing stands for no.
+op 841 entity.order(id entity, what str, v nbt) -> nbt main T3;
+op 842 block.order(w world, p pos, what str, v nbt) -> nbt main loads T3;
+// Looks for something around a place, such as a biome or a structure.
+op 843 world.find(at Loc, what str, v nbt) -> nbt main T3;
+// Runs a line with the rights of the console and answers what whoever asked was told.
+struct Heard { ok bool; texts list<text>; }
+op 844 server.ask(line str) -> Heard main T3;
+// Replaces the names, scores and data that a text asks for, with an entity as @s or nobody.
+op 845 text.resolve(t text, as entity) -> text main T3;
+// Like world.tree for land that is in no world yet. around are the states there, two bytes each with the upper one first: a square that ends
+// reach blocks from the trunk, layer by layer from depth blocks below it, each by rows from the north west. 65535 is no place at all, and
+// above what is given is only air, up to the height top.
+op 846 land.tree(p pos, species u8, seed i64, reach u8, depth u8, top i32, around bytes) -> list<BlockSet> free T3;
+// The saved form of an entity from world.make, which exists no longer after that. It comes back with the chunk that it is part of.
+op 847 land.take(id entity) -> nbt sync T3;
+
 // ---- structures ------------------------------------------------------------------------------------------------------
 // The file of a structure that datapacks or the game have, or that is only in memory. Those in files of the world plugins read by themselves.
 op 700 structure.get(name str) -> opt<bytes> sync T3;
@@ -516,9 +545,27 @@ op 704 data.packs(look bool) -> list<PackInfo> sync T3;
 // Lets a datapack count or not, a little later.
 op 705 data.enable(name str, on bool) main T3;
 
+// ---- what the code of the game makes for editors --------------------------------------------------------------------------
+// All of this can take seconds, for which the caller waits.
+enum Old : u8 { blockState, item, biome, blockEntity, entity, chunk }
+// Brings one thing of an older version up to date. The first three are texts and the others files with a compound. Blocks look like
+// minecraft:oak_log[axis=x]. Nothing comes back for what the game does not know.
+op 890 data.fix(kind u8, from i32, thing bytes) -> bytes sync T3;
+// Blocks that would be different with a feature or structure of the game at a place, and a file with {tiles, entities}, each with its place.
+struct Drawing { blocks list<BlockSet>; rest bytes; }
+// Nothing when the game does not want to put it there.
+op 891 world.draw(w world, at pos, structure bool, name str, seed i64) -> opt<Drawing> sync T3;
+// A chunk as it was when it was new, with its lowest section first. tiles is a file with {tiles}.
+struct NewChunk { x i32; z i32; blocks list<bytes>; biomes list<bytes>; tiles bytes; }
+// Makes chunks once more without a change of the world. Without a seed they are those of this world. Unsupported where a plugin makes the land.
+op 892 world.remake(w world, seed opt<i64>, x list<i32>, z list<i32>) -> list<NewChunk> sync T3;
+
 // ---- the server itself ------------------------------------------------------------------------------------------------
 // Stops the server and runs the script of the settings, if there is one.
 op 740 server.restart() free oneway T2;
+// The packets of a player wait for work on the server thread, so call 894 is wanted before the next tick.
+op 893 server.turn() free oneway T3;
+call 894 turn();
 // ---- players between two servers and before the game -----------------------------------------------------------------
 op 800 guest.dialog(id i32, d nbt) free oneway T2;
 op 801 guest.pack(id i32, pack uuid, url str, sha1 str, forced bool, prompt opt<text>) free oneway T2;
@@ -552,6 +599,36 @@ op 817 player.look(p player, from u8, at vec, id entity, to u8) free oneway T2;
 // Sends a player back to where clients are configured. It leaves the game and becomes a guest.
 op 811 player.reconfigure(p player) main T2;
 
+// ---- windows that plugins make -----------------------------------------------------------------------------------------
+// Makes a window of view.openBlock or of a merchant without showing it to the player. trader is a merchant as in trade.offers, or -1. The inventory
+// belongs to the plugin until the window closes.
+op 830 view.make(p player, menu i32, at opt<Loc>, trader i32) -> inv main T3;
+// Shows it. Answers the window or -1 when another plugin refused.
+op 831 view.show(p player, top inv, title text) -> i32 main T3;
+// What a window knows besides its items, as clients get it. Effects and enchantments are numbers of their registry, -1 for none, and an anvil has the
+// materials, the limit and the rule of PrepareAnvil behind its cost. The player may be -1 for a table.
+op 832 view.numbers(p player, top inv) -> list<i32> sync T3;
+op 833 view.tune(p player, top inv, what i32, v i32) sync T3;
+// The recipes of a stonecutter or the patterns of a loom that a player can choose now.
+op 834 view.choices(p player, top inv) -> list<str> sync T3;
+
+// ---- acting for a player -------------------------------------------------------------------------------------------------
+// Does to a block or an entity what the player does with what it holds, however far it is.
+op 835 player.mine(p player, pos pos) -> bool main loads T3;
+op 836 player.hit(p player, id entity) main T3;
+op 837 entity.heal(id entity, amount f64, reason str) main T3;
+// Like entity.damage, but with everybody who had a part in it, and with a place when it comes from one.
+op 838 entity.hurt(id entity, amount f64, type i32, by entity, direct entity, at opt<Loc>) main T3;
+// Like block.breakNaturally, and also gives the experience.
+op 839 block.breakWhole(w world, p pos, tool item) -> bool main loads T3;
+
+// ---- what the server costs -------------------------------------------------------------------------------------------
+// What all of it but the plugin host has used so far: nanoseconds of processor time, bytes of memory, and how many of them it may take.
+struct Usage { busy i64; memory i64; most i64; }
+op 900 server.usage() -> Usage free T3;
+// What a game rule is in a new world.
+op 901 server.ruleDefault(name str) -> str sync T3;
+
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
 event 2 PlayerQuit main E0 { p player; mut message opt<text>; reason u8; }
@@ -559,15 +636,20 @@ event 3 PlayerInteract main cancel E0 { p player; action u8; hand u8; held item;
 event 4 PlayerMove main cancel E0 { p player; from Loc; mut to Loc; ground bool; }
 event 5 InventoryClick main cancel E0 { p player; view i32; raw i16; click u8; action u8; hotbar i8; current item; cursor item; mut result u8; }
 event 6 BlockBreak main cancel E0 { p player; w world; block pos; s state; mut xp i32; mut drops bool; }
-event 7 BlockPlace main cancel E0 { p player; w world; block pos; old state; s state; against pos; held item; hand u8; mut build bool; }
+// more is what the other half of a door or a bed replaces.
+event 7 BlockPlace main cancel E0 { p player; w world; block pos; old state; s state; more list<BlockSet>; against pos; held item; hand u8; mut build bool; }
 event 8 PlayerTeleport main cancel E0 { p player; from Loc; mut to Loc; cause str; flags u32; }
 event 9 PlayerChangedWorld main E0 { p player; from world; }
 event 10 InventoryClose main E0 { p player; view i32; reason str; }
 
 // ---- E1, 8 to 19 plugins -------------------------------------------------------------------------------------------
-event 20 PlayerDeath main cancel E1 { p player; type i32; by entity; mut message opt<text>; mut drops list<item>; mut xp i32; mut keepInv bool; mut keepLevel bool; mut newXp i32; }
+// What somebody dies with. source counts as the categories of sounds do. health is what the being lives on with after all.
+struct DeathCry { plays bool; name str; source u8; volume f32; pitch f32; }
+// The entity direct has hit, or is -1 when by did that itself. Without a screen the client shows the message there, and none of both unless it is shown.
+// What is in kept stays where the player has it, or is given to it. The last three are what it has in its next life.
+event 20 PlayerDeath main cancel E1 { p player; type i32; by entity; direct entity; at opt<Loc>; mut message opt<text>; mut screen opt<text>; mut shown bool; mut drops list<item>; mut kept list<item>; mut xp i32; mut keepInv bool; mut keepLevel bool; mut newXp i32; mut newLevel i32; mut newTotal i32; mut health f64; mut cry DeathCry; }
 event 21 PlayerCommandPreprocess main cancel E1 { p player; mut line str; }
-event 22 EntityDamage main cancel E1 { id entity; cause str; type i32; by entity; direct entity; block pos; refused bool; mut damage f64; mut parts list<f64>; }
+event 22 EntityDamage main cancel E1 { id entity; cause str; type i32; by entity; direct entity; block pos; refused bool; crit bool; mut damage f64; mut parts list<f64>; }
 event 23 InventoryOpen main cancel E1 { p player; view i32; mut title opt<text>; }
 event 24 PlayerRespawn main E1 { p player; mut at Loc; bed bool; anchor bool; reason str; }
 event 25 PistonMove main cancel E1 { w world; block pos; s state; face u8; extend bool; blocks list<pos>; }
@@ -578,19 +660,21 @@ event 29 InventoryDrag main cancel E1 { p player; view i32; kind u8; slots list<
 event 30 PlayerDropItem main cancel E1 { p player; id entity; it item; }
 event 31 BlockBurn main cancel E1 { w world; block pos; s state; from pos; }
 event 32 AsyncChat async cancel E1 { p player; signed bool; mut message text; viewers list<player>; mut hidden list<player>; mut line opt<text>; proof bytes; time i64; salt i64; }
-event 33 BlockExplode main cancel E1 { w world; block pos; s state; mut blocks list<pos>; mut yield f32; }
+event 33 BlockExplode main cancel E1 { w world; block pos; s state; result u8; mut blocks list<pos>; mut yield f32; }
 // The arrow is -1 for what is no arrow. For one that was stuck, the item is only there while the event runs.
 event 34 EntityPickupItem main cancel E1 { id entity; it entity; left i32; arrow entity; }
 event 35 PlayerInteractEntity main cancel E1 { p player; id entity; hand u8; at vec; precise bool; }
 event 36 WorldLoad main E1 { w world; }
-event 37 AsyncTabComplete async cancel E1 { sender entity; line str; mut done bool; mut list list<str>; }
+// tips are what clients show beside the words, in the same order. An empty one shows nothing, and so do words that have none.
+event 37 AsyncTabComplete async cancel E1 { sender entity; line str; mut done bool; mut list list<str>; mut tips list<text>; }
 event 38 AsyncPlayerPreLogin async E1 { mut profile Profile; address str; host str; transferred bool; mut result u8; mut kick text; }
-event 39 EntityDeath main cancel E1 { id entity; type i32; by entity; mut drops list<item>; mut xp i32; }
+event 39 EntityDeath main cancel E1 { id entity; type i32; by entity; direct entity; at opt<Loc>; mut drops list<item>; mut xp i32; mut health f64; mut cry DeathCry; }
 event 40 SignChange main cancel E1 { p player; w world; block pos; front bool; mut lines list<text>; }
 event 41 InventoryMoveItem main cancel E1 { from inv; to inv; mut it item; pull bool; }
-event 42 PlayerFish main cancel E1 { p player; hook entity; caught entity; mut xp i32; state u8; }
+event 42 PlayerFish main cancel E1 { p player; hook entity; caught entity; mut xp i32; state u8; hand u8; }
 event 43 PlayerGameModeChange main cancel E1 { p player; mode u8; cause u8; mut message opt<text>; }
-event 44 BlockDispense main cancel E1 { w world; block pos; mut it item; mut vel vec; }
+// With onto it is a piece of armor that this being gets.
+event 44 BlockDispense main cancel E1 { w world; block pos; onto entity; mut it item; mut vel vec; }
 event 45 BlockFade main cancel E1 { w world; block pos; s state; to state; }
 event 46 BlockIgnite main cancel E1 { w world; block pos; cause u8; by entity; from pos; }
 event 47 FoodLevelChange main cancel E1 { p player; mut food i32; it opt<item>; }
@@ -621,12 +705,13 @@ event 86 BlockPhysics main cancel E2 { w world; block pos; changed state; from p
 event 87 BlockSpread main cancel E2 { w world; block pos; from pos; to state; }
 event 88 EntityInteract main cancel E2 { id entity; w world; block pos; }
 event 89 EntityTarget main cancel E2 { id entity; mut target entity; reason str; }
-event 90 PotionSplash main cancel E2 { id entity; hit list<entity>; mut intensity list<f64>; }
+event 90 PotionSplash main cancel E2 { id entity; struck entity; block pos; face u8; hit list<entity>; mut intensity list<f64>; }
 event 91 HangingPlace main cancel E2 { p player; id entity; block pos; face u8; hand u8; it item; }
 event 92 HangingBreak main cancel E2 { id entity; by entity; cause u8; }
 event 93 InventoryPickupItem main cancel E2 { i inv; it entity; }
 event 94 EntityCombust main cancel E2 { id entity; by entity; block pos; mut seconds f32; }
-event 95 EntityShootBow main cancel E2 { id entity; bow item; arrow item; projectile entity; hand u8; force f32; mut consume bool; }
+// Another projectile is the business of the plugin that names it.
+event 95 EntityShootBow main cancel E2 { id entity; bow item; arrow item; mut projectile entity; hand u8; force f32; mut consume bool; }
 event 96 ItemSpawn main cancel E2 { id entity; at Loc; it item; }
 event 97 CraftItem main cancel E2 { p player; view i32; recipe str; result item; click u8; action u8; hotbar i8; }
 event 98 PlayerBedEnter main cancel E2 { p player; bed pos; result u8; mut use u8; }
@@ -635,19 +720,20 @@ event 100 PlayerPortal main cancel E2 { p player; from Loc; mut to Loc; cause st
 event 101 PlayerToggle main cancel E2 { p player; what u8; on bool; }
 event 102 VehicleMove main E2 { id entity; from Loc; to Loc; }
 event 103 UnknownCommand main E2 { sender entity; line str; mut message opt<text>; }
-// The icon is a PNG or nothing, the sample are the players that a client shows by name. With -1 players online, clients see no number at all.
-event 104 ServerListPing async E2 { address str; host str; mut motd text; mut max i32; mut online i32; mut icon bytes; mut version str; mut protocol i32; mut sample list<Profile>; mut hidden bool; }
+// client is the protocol of who asks. The icon is a PNG or nothing, the sample are the players that a client shows by name. With -1 players online, clients see no number at all.
+event 104 ServerListPing async E2 { address str; host str; mut motd text; mut max i32; mut online i32; mut icon bytes; mut version str; mut protocol i32; mut sample list<Profile>; mut hidden bool; client i32; }
 event 105 BlockRedstone main E2 { w world; block pos; old u8; mut now u8; }
 event 106 EntityPortal main cancel E2 { id entity; from Loc; mut to Loc; mut search i32; through bool; }
 event 107 ExplosionPrime main cancel E2 { id entity; mut radius f32; mut fire bool; }
-event 108 PrepareAnvil main E2 { p player; view i32; mut result item; mut cost i32; }
+// The last two count for the next offers of the same window: from how many levels on it refuses, and whether enchantments may get any level.
+event 108 PrepareAnvil main E2 { p player; view i32; mut result item; mut cost i32; mut materials i32; mut most i32; mut beyond bool; }
 event 109 VehicleEnter main cancel E2 { id entity; by entity; exit bool; }
 event 110 LightningStrike main cancel E2 { id entity; at Loc; cause u8; }
 event 111 PlayerCustomClick main E2 { p player; id str; data opt<nbt>; }
 event 112 WorldSave main E2 { w world; }
 // Makes a chunk of a world with a generator of a plugin. Sections and biomes begin at the bottom of the world and have the forms of block.section and
 // block.biomes. A list that is too short stands for air and for the biome 0. What comes from the core is what is underneath.
-event 113 ChunkGenerate async E2 { w world; x i32; z i32; mut sections list<bytes>; mut biomes list<bytes>; mut tiles list<nbt>; mut entities list<nbt>; }
+event 113 ChunkGenerate async E2 { w world; x i32; z i32; mut sections list<bytes>; mut biomes list<bytes>; mut tiles list<nbt>; mut entities list<nbt>; mut blockTicks list<pos>; mut fluidTicks list<pos>; }
 // Somebody would die now. The hand holds a totem, or is 255 without one. Then nothing saves the being unless a handler wants it to live.
 event 140 EntityResurrect main cancel E2 { id entity; hand u8; }
 
@@ -655,8 +741,9 @@ event 140 EntityResurrect main cancel E2 { id entity; hand u8; }
 // Tells only what is new: the language is empty and the hand 255 when they stay the same.
 event 160 PlayerSettings main E2 { p player; locale str; hand u8; }
 event 161 PlayerChunk main E2 { p player; w world; x i32; z i32; on bool; }
-// An egg or a bottle with experience breaks: n are the chicks or the points, on says whether there are any or whether it is shown. Bottles have no player.
-event 162 Shatter main E2 { p player; id entity; hit entity; mut n i32; mut on bool; mut kind i32; }
+// An egg or a bottle with experience breaks at an entity or a block: n are the chicks or the points, on says whether there are any or whether it is
+// shown. Bottles have no player, and eggs may have none either.
+event 162 Shatter main E2 { p player; id entity; hit entity; block pos; face u8; mut n i32; mut on bool; mut kind i32; }
 // Without a player it is the dispenser at the block.
 event 163 EntityShear main cancel E2 { p player; id entity; block pos; tool item; hand u8; mut drops list<item>; }
 // n is the color, the time or the experience.
@@ -671,7 +758,7 @@ event 169 PlayerExperience main cancel E2 { p player; what u8; orb entity; was i
 struct EffectState { type i32; ticks i32; amp i32; flags u8; }
 event 170 EntityEffect main cancel E2 { id entity; was opt<EffectState>; now opt<EffectState>; how u8; cause str; by entity; mut replace bool; }
 // With a potion the cloud is new, without one it is about to touch those near.
-event 171 Cloud main cancel E2 { id entity; potion entity; hit entity; mut near list<entity>; }
+event 171 Cloud main cancel E2 { id entity; potion entity; hit entity; block pos; face u8; mut near list<entity>; }
 event 172 Weather main cancel E2 { w world; thunder bool; on bool; cause str; }
 event 173 PrepareResult main E2 { p player; view i32; mut result item; repair bool; }
 struct EnchantOffer { enchant i32; level i32; cost i32; }
@@ -730,6 +817,75 @@ event 277 LecternTake main cancel E2 { p player; view i32; block pos; }
 event 278 LecternInsert main cancel E2 { p player; block pos; mut it item; }
 event 279 LecternPage main cancel E2 { p player; view i32; block pos; old i32; mut now i32; }
 
+// ---- what blocks do ----------------------------------------------------------------------------------------------------
+// What a player has got out of a block. The items are not in the world yet. Those that come back get there, also ones that plugins have made.
+event 365 BlockDrops main cancel E2 { p player; w world; block pos; s state; mut items list<entity>; }
+// fits is what the game says. Nothing else speaks against the block.
+event 366 BlockFits main E2 { p player; w world; block pos; s state; hand u8; mut fits bool; }
+event 367 DigAborted main E2 { p player; block pos; it item; }
+// to is what stays there. Clients see the pieces of the block effect.
+event 368 BlockDestroyed main cancel E2 { w world; block pos; to state; mut effect state; mut xp i32; mut drops bool; mut shows bool; }
+// A piston or a fluid breaks it.
+event 369 BlockOusted main E2 { w world; block pos; source pos; mut drops list<item>; mut xp i32; }
+event 370 Moisture main cancel E2 { w world; block pos; to state; }
+event 371 FluidLevel main cancel E2 { w world; block pos; mut to state; }
+event 372 SpongeSoaks main cancel E2 { w world; block pos; mut blocks list<BlockSet>; }
+event 373 NotePlays main cancel E2 { w world; block pos; mut now state; }
+enum Fuse : u8 { fire, redstone, player, explosion, projectile, blockBreak, dispenser }
+event 374 TntLit main cancel E2 { w world; block pos; why u8; by entity; from pos; }
+// A campfire gets food, or a brewing stand begins. The latter has no recipe.
+event 375 WorkBegins main E2 { w world; block pos; it item; recipe str; mut ticks i32; }
+event 376 TargetHit main cancel E2 { id entity; block pos; face u8; mut power i32; }
+// by is nobody for a hopper.
+event 377 Compost main cancel E2 { w world; block pos; it item; by entity; mut layers i32; }
+event 378 BeaconShines main E2 { w world; block pos; on bool; }
+// The slot is -1 when a dispenser is empty. Then clicks says whether that can be heard.
+event 379 DispenserPicks main cancel E2 { w world; block pos; it item; slot i32; mut clicks bool; }
+event 380 LootEjected main cancel E2 { p player; w world; block pos; table str; mut items list<item>; }
+event 381 VaultShows main cancel E2 { w world; block pos; mut it item; }
+event 382 VaultTurns main cancel E2 { p player; w world; block pos; was u8; now u8; }
+
+// ---- what beings and things do -----------------------------------------------------------------------------------------
+// An entity has come into a world for whatever reason, or is about to leave it. why is a cause of the plugin API, empty for who only goes to
+// another world.
+event 383 EntityEnters main E2 { info EntityInfo; w world; }
+event 384 EntityLeaves main E2 { id entity; w world; why str; }
+// It leaves an item that is no part of its death.
+event 385 EntitySheds main cancel E2 { id entity; it entity; }
+// kind: 0 nether, 1 end, 2 gateway.
+event 386 PortalTouch main cancel E2 { id entity; w world; block pos; kind u8; }
+// It is on the other side now. after is its speed there.
+event 387 PortalExit main cancel E2 { id entity; from Loc; mut to Loc; before vec; mut after vec; }
+// Somebody has been in a portal for long enough. The world is -1 when nothing is behind it.
+event 388 PortalReady main cancel E2 { id entity; kind u8; mut to world; }
+// A being might appear. With a cage it comes out of the spawner there. stop keeps others of its group from appearing, too.
+event 389 SpawnPlan main cancel E2 { at Loc; kind i32; reason str; cage pos; mut stop bool; }
+// A block or another entity is in the way of a vehicle.
+event 390 VehicleBump main cancel E2 { id entity; block pos; other entity; v vec; mut takes bool; mut pushes bool; }
+event 391 VehicleTick main E2 { id entity; }
+// what: 0 the air that a being has left, 1 the arrows in its body. anew says that a new life begins.
+event 392 BodyCount main cancel E2 { id entity; what u8; was i32; mut now i32; anew bool; }
+event 393 EntityMove main cancel E2 { id entity; mut from Loc; mut to Loc; }
+event 394 InsideBlock main cancel E2 { id entity; w world; block pos; }
+event 395 OrbMerge main cancel E2 { id entity; into entity; }
+event 396 PoseChange main E2 { id entity; pose u8; }
+
+// ---- what worlds and the server do ------------------------------------------------------------------------------------------
+enum Skip : u8 { command, nightSkip, custom }
+// own says that it is the clock of day and night in the world.
+event 399 TimeSkips main cancel E2 { w world; clock str; own bool; why u8; mut ticks i64; }
+event 400 SpawnMoved main E2 { w world; was Loc; }
+// A container gets its loot: a vehicle, or the block without one.
+event 401 LootMade main cancel E2 { by entity; holder entity; w world; block pos; table str; luck f32; mut items list<item>; }
+event 402 WhitelistSwitch main E2 { on bool; }
+event 403 WhitelistEntry main cancel E2 { who Profile; added bool; }
+// api says that a plugin does it, not the sender.
+event 404 DifficultyChange main E2 { w world; sender entity; api bool; now u8; }
+event 405 RuleChange main cancel E2 { w world; sender entity; api bool; rule str; mut v str; }
+event 406 BorderMove main cancel E2 { w world; was f64; mut now f64; mut ticks i64; }
+event 407 BorderRest main E2 { w world; was f64; now f64; ticks i64; }
+event 408 BorderCenter main cancel E2 { w world; was vec; mut now vec; }
+
 // ---- lightning and noises ------------------------------------------------------------------------------------------
 // Lightning turns a being into another one, or supercharges a creeper when there is no other one.
 event 224 EntityZap main cancel E2 { id entity; bolt entity; into entity; }
@@ -772,6 +928,74 @@ event 254 PlayerNameEntity main cancel E2 { p player; id entity; mut name opt<te
 // A player opens a container, with a lock or without one. verdict counts as Result. Those who stay outside hear what is said and the sound.
 event 345 BlockLock main E2 { p player; w world; block pos; mut key item; mut verdict u8; mut said opt<text>; mut sound str; mut source u8; mut volume f32; mut pitch f32; }
 
+// ---- what players do in windows --------------------------------------------------------------------------------------
+// Something else lies in a place of what a player carries. raw is where the open window shows it. counts says whether advancements hear of it.
+event 410 SlotChange main E2 { p player; raw i32; was item; now item; mut counts bool; }
+// The merchant and the form of the offer are as in trade.offers. The offer that comes back is the one that counts as used. gives says whether
+// the player gets experience for it, uses whether it is used up a little.
+event 411 TradeDone main cancel E2 { p player; id entity; index i32; mut offer nbt; mut gives bool; mut uses bool; }
+event 412 TradeSelect main cancel E2 { p player; view i32; index i32; }
+// The click takes what a smithing or cartography table has made.
+event 413 TakeMade main cancel E2 { p player; view i32; raw i16; click u8; action u8; hotbar i8; }
+event 414 ItemCrafted main E2 { p player; it item; }
+// The name of a recipe of a stonecutter or of a pattern of a loom. Something that the window does not offer changes nothing.
+event 415 WindowChoice main cancel E2 { p player; view i32; mut choice str; }
+// Effects are -1 for none.
+event 416 BeaconChoice main cancel E2 { p player; block pos; mut primary i32; mut secondary i32; mut uses bool; }
+event 417 FurnaceExtract main E2 { p player; block pos; it item; mut xp i32; }
+// Air for an anvil that breaks.
+event 418 AnvilWear main cancel E2 { p player; view i32; s state; mut to state; }
+// Items in a bundle count from 0, -1 for none.
+event 419 BundleChoice main E2 { p player; view i32; raw i32; it item; was i32; now i32; }
+
+// ---- what players do with themselves and what they hold --------------------------------------------------------------------
+// Bits of keys: ahead, back, left, right, jump, sneak, sprint.
+event 420 PlayerInput main E2 { p player; keys u8; }
+// Kinds and names of statistics are as in player.stat. Those that grow all the time are left out.
+event 421 StatisticGrow main cancel E2 { p player; kind str; name str; was i32; now i32; }
+// Where a player comes back after its death, or the spawn of the world without a place. The note is for the player and shown only with tells.
+event 422 PlayerHome main cancel E2 { p player; mut at opt<Loc>; cause str; mut forced bool; mut tells bool; mut note opt<text>; }
+event 423 DeepSleep main cancel E2 { p player; }
+event 424 StopUsing main E2 { p player; it item; ticks i32; }
+// Without an item somebody else than an item is the reason.
+event 425 Cooldown main cancel E2 { p player; it item; group str; mut ticks i32; }
+event 426 ShieldDisable main cancel E2 { p player; by entity; mut ticks i32; }
+event 427 ReadyArrow main cancel E2 { p player; bow item; arrow item; }
+event 428 PlayerThrow main cancel E2 { p player; it item; id entity; mut uses bool; }
+// can is false for what nobody can hit. Then the event begins as cancelled, whatever a handler wants.
+event 429 PreAttack main cancel E2 { p player; id entity; can bool; }
+event 430 AttackReset main cancel E2 { p player; id entity; force f32; }
+// The numbers count as in the game. It comes before anything else knows the new settings.
+struct ClientSettings { locale str; distance i32; chat u8; colors bool; skin u8; left bool; filter bool; listed bool; particles u8; }
+event 431 ClientOptions main E2 { p player; now ClientSettings; }
+// result is what PlayerBedEnter has ended with.
+event 432 BedFail main cancel E2 { p player; bed pos; result u8; mut explodes bool; mut note opt<text>; }
+// Something falls out of a block that stays, such as berries.
+event 433 Harvest main cancel E2 { p player; block pos; hand u8; mut drops list<item>; }
+event 434 FlowerPot main cancel E2 { p player; block pos; it item; places bool; }
+event 435 ShearBlock main cancel E2 { p player; block pos; tool item; hand u8; mut drops list<item>; }
+event 436 OrbPause main E2 { p player; mut ticks i32; }
+// why: into a chunk that is not loaded, too quickly, wrongly, into a block.
+event 437 FailMove main E2 { p player; why u8; to Loc; mut allowed bool; mut warns bool; }
+event 438 GearSwap main cancel E2 { p player; held item; slot u8; worn item; }
+event 439 Exhaustion main cancel E2 { p player; why str; mut points f32; }
+event 440 LoadCrossbow main cancel E2 { id entity; bow item; hand u8; mut uses bool; }
+// A command such as /msg is about to say something. The speaker may be nobody.
+event 441 ChatDecorate main E2 { p entity; mut line text; }
+// A client is about to see an entity, one tick later than without this event, or sees it no more. That cannot be forbidden.
+event 443 Tracking main cancel E2 { p player; id entity; on bool; }
+// What a client says before it may log in. original is as received, from the address of the connection without a port. forwarded tells whether a proxy
+// writes into it who the player is; without that the event begins as cancelled. Unless it ends so, host, address and id replace what would count
+// otherwise. An empty host or address changes nothing. props are the properties of the account as JSON.
+event 444 PlayerHandshake async cancel E2 { original str; from str; forwarded bool; mut host str; mut address str; mut id opt<uuid>; mut props str; mut refusal opt<text>; }
+event 447 AdvancementRevoke main cancel E2 { p player; advancement str; criterion str; }
+event 448 AdvancementUndone main E2 { p player; advancement str; }
+// Before anybody has looked whether there is a sign.
+event 449 SignText main cancel E2 { p player; block pos; front bool; lines list<str>; }
+event 450 ClientTick main E2 { p player; }
+// Words are on their way to a client that asked for some behind line. They replace what it has typed there, counted in units of UTF-16.
+event 451 WordsSend main cancel E2 { p player; line str; mut start i32; mut length i32; mut list list<str>; mut tips list<text>; }
+
 // ---- events: datapacks and spectators ------------------------------------------------------------------------------
 // The datapacks were read again. files is a bundle with all files in which they differ from those of the game.
 event 300 DataRenewed main E1 { files bytes; plugin bool; }
@@ -787,3 +1011,11 @@ event 331 SmashAttack main E2 { id entity; target entity; it item; usual bool; m
 event 332 SpinAttack main cancel E2 { id entity; target entity; }
 // A trident pulls a player along.
 event 333 Riptide main cancel E2 { p player; it item; v vec; }
+
+// ---- events: how the server keeps up ----------------------------------------------------------------------------------
+// The end of a tick. took and left are nanoseconds, left those until the next one.
+event 485 TickEnd main E1 { tick i64; took i64; left i64; }
+// Asks the host about its plugins. The answer is for people, except that close has names of plugins, how many nanoseconds the server thread was busy with
+// each of them since open, and a line about each. More lines follow about all of them. about is the event of listeners, empty for a file with all.
+enum Ask : u8 { times, open, close, plugins, listeners, heap }
+event 486 HostReport main E2 { what u8; about str; mut names list<str>; mut nanos list<i64>; mut lines list<text>; }

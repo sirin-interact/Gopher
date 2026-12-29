@@ -281,6 +281,17 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         change(core -> core.entitySetMeta(id, name, written));
     }
 
+    /** Lets the entity do something at once. The answer is an empty compound for nothing. */
+    public final Object order(String what, Object value) {
+        byte[] written = NbtWriter.network(value);
+        byte[] answer = ask(now -> Live.core().entityOrder(now, what, written));
+        return answer == null ? Compound.EMPTY : NbtReader.network(answer);
+    }
+
+    public final boolean did(String what, Object value) {
+        return order(what, value) instanceof Number done && done.intValue() != 0;
+    }
+
     // ---- identity ----
 
     @Override
@@ -647,12 +658,12 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public boolean isVisualFire() {
-        return flag(Flag.BURNING);
+        return BeingTraits.flag(this, "alight", false);
     }
 
     @Override
     public void setVisualFire(boolean fire) {
-        flag(Flag.BURNING, fire);
+        field("alight", Nbt.flag(fire));
     }
 
     @Override

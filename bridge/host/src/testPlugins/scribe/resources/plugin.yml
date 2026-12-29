@@ -3,5 +3,7 @@ version: "1.0"
 main: scribe.Scribe
 api-version: "1.21"
 commands:
-  scribe:
-    description: Lets a player speak, sends again or deletes what somebody has said
+  shop:
+    description: what signs lead to
+  counted:
+    description: reads statistics

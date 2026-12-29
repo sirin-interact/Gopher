@@ -184,7 +184,10 @@ func (s *Entities) switches() [3]savedSwitch {
 	return [...]savedSwitch{{s.known.silent, "Silent"}, {s.known.noGravity, "NoGravity"}, {s.known.nameShown, "CustomNameVisible"}}
 }
 
-const savedAge = "Spigot.ticksLived"
+const (
+	savedAge    = "Spigot.ticksLived"
+	savedUnseen = "Bukkit.invisible" // of those that no potion hides
+)
 
 const fastest = 10 // blocks per tick, a saved entity that is faster stands still
 
@@ -227,8 +230,14 @@ func (s *Entities) loadBody(e *entity.Entity, c *nbt.Compound) {
 	if ticks := number(c, "TicksFrozen", 0); ticks > 0 {
 		e.SetInt(s.known.frozen, ticks)
 	}
+	if burns, _ := c.Bool("HasVisualFire"); burns {
+		s.SetAlight(e, true)
+	}
 	if glows, _ := c.Bool("Glowing"); glows {
 		e.SetFlag(s.known.flags, flagGlowing, true)
+	}
+	if hidden, _ := c.Bool(savedUnseen); hidden {
+		e.SetFlag(s.known.flags, flagInvisible, true)
 	}
 }
 
@@ -317,6 +326,9 @@ func (s *Entities) SavePlayer(p *Player) *nbt.Compound {
 	if c.Delete(savedKeepsLevels); p.keepsLevels && p.Dead() {
 		c.PutBool(savedKeepsLevels, true)
 	}
+	if c.Delete(savedLegacy); p.legacy != (Legacy{}) && p.Dead() {
+		c.Put(savedLegacy, []int32{p.legacy.Level, p.legacy.Total, p.legacy.Points})
+	}
 	c.Delete("LastDeathLocation")
 	if d := p.LastDeath; d != nil {
 		c.Put("LastDeathLocation", d.save())
@@ -367,6 +379,11 @@ func (s *Entities) LoadPlayer(p *Player, c *nbt.Compound) (at Place) {
 	absorption, _ := c.Float64("AbsorptionAmount")
 	s.SetAbsorption(p.Entity, float32(absorption))
 	p.keepsLevels, _ = c.Bool(savedKeepsLevels)
+	if v, _ := c.Get(savedLegacy); v != nil {
+		if n, _ := v.([]int32); len(n) == 3 {
+			p.legacy = Legacy{Level: n[0], Total: n[1], Points: n[2]}
+		}
+	}
 	if spot, ok := readSpot(first(c.Compound("LastDeathLocation"))); ok {
 		p.LastDeath = &spot
 	}

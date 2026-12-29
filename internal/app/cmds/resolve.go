@@ -13,7 +13,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
-const deepestText = 64 // texts inside of each other whose parts are replaced
+const (
+	deepestText = 64      // texts inside of each other whose parts are replaced
+	mostParts   = 1 << 13 // of one text that are looked at, because data may hold several texts that stand for the same data
+)
 
 // reading replaces the parts of texts that stand for names, scores and data.
 type reading struct {
@@ -22,7 +25,9 @@ type reading struct {
 	reader *entity.Entity // who will see it, nil for nobody in particular
 	whole  map[any]any    // texts that are the same for every reader
 	own    bool           // the present one is not
+	blind  bool           // selectors stay as they are
 	depth  int
+	parts  int
 }
 
 func (c *Commands) reading(src *Source) *reading { return &reading{c: c, src: src} }
@@ -41,6 +46,41 @@ func (c *Commands) Resolve(t any, as *entity.Entity, l *tick.Level) any {
 	return c.reading(src).text(text.Text{Value: t}, as).Value
 }
 
+// longestPage is how many letters a page of a book may have as JSON.
+const longestPage = 32767
+
+// Book fills in the names, scores and data in a written book for the player who opens it. It is false when there is nothing to do.
+func (c *Commands) Book(p Player, l *tick.Level, book *nbt.Compound) (*nbt.Compound, bool) {
+	if done, _ := book.Bool("resolved"); done || book == nil {
+		return book, false
+	}
+	now := book.Clone()
+	now.PutBool("resolved", true)
+	pages, _ := now.List("pages")
+	src := PlayerSource(p, l)
+	src.Sender, src.mute = narrator{}, true
+	r := c.reading(src)
+	r.blind = !c.env.BookSelectors
+	all, _ := command.Elements(pages)
+	filled := &nbt.List{}
+	for _, page := range all {
+		about, _ := page.(*nbt.Compound)
+		raw, filtered := about.Get("raw")
+		if !filtered {
+			raw = page
+		}
+		said := r.text(text.Text{Value: raw}, p.Body()).Value
+		if len(nbt.Format(said)) > longestPage {
+			return now, true
+		}
+		filled.Append(nbt.NewCompound().Put("raw", said))
+	}
+	if filled.Len() > 0 {
+		now.Put("pages", filled)
+	}
+	return now, true
+}
+
 // narrator asks for a text that is not part of a command.
 type narrator struct{}
 
@@ -53,7 +93,7 @@ func (r *reading) text(t text.Text, reader *entity.Entity) text.Text {
 	if ok && r.whole[c] != nil {
 		return text.Text{Value: r.whole[c]}
 	}
-	r.reader, r.own = reader, false
+	r.reader, r.own, r.parts = reader, false, 0
 	v := r.part(t.Value)
 	if ok && !r.own {
 		if r.whole == nil {
@@ -65,7 +105,7 @@ func (r *reading) text(t text.Text, reader *entity.Entity) text.Text {
 }
 
 func (r *reading) part(v any) any {
-	if r.depth >= deepestText {
+	if r.parts++; r.depth >= deepestText || r.parts > mostParts {
 		return v
 	}
 	r.depth++
@@ -86,6 +126,9 @@ func (r *reading) part(v any) any {
 		n := v.Clone()
 		switch {
 		case n.Has("selector"):
+			if r.blind {
+				return v
+			}
 			r.names(n)
 		case n.Has("score"):
 			r.score(n)

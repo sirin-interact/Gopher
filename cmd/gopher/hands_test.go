@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 // hands lets the plugin hear of what Alice picks, writes and names, and of bells and beacons.
@@ -16,6 +17,7 @@ func (x *eavesdropper) hands() {
 	pick := func(name string) {
 		x.Helper()
 		x.sets(at, name)
+		x.alice.seesBlock(at, key.Key(name))
 		x.alice.must("pick", x.alice.Raw("pick_item_from_block", func(w *wire.Writer) {
 			w.BlockPos(at.X, at.Y, at.Z)
 			w.Bool(false)

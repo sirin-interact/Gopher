@@ -107,9 +107,7 @@ public abstract class HostGuest implements PlayerConnection {
 
     @Override
     public InetSocketAddress getVirtualHost() {
-        int colon = host.lastIndexOf(':');
-        return host.isEmpty() ? null : colon < 0 ? InetSocketAddress.createUnresolved(host, Bukkit.getPort())
-                : InetSocketAddress.createUnresolved(host.substring(0, colon), Integer.parseInt(host.substring(colon + 1)));
+        return Addresses.typed(host);
     }
 
     @Override
@@ -183,7 +181,7 @@ public abstract class HostGuest implements PlayerConnection {
 
         @Override
         public <T> T getClientOption(ClientOption<T> option) {
-            return ClientOptions.find(option, locale, hand, view);
+            return ClientOptions.find(option, ClientOptions.of(locale, hand, view, Compound.EMPTY));
         }
 
         @Override
@@ -288,7 +286,11 @@ public abstract class HostGuest implements PlayerConnection {
 
         @Override
         public CompletableFuture<byte[]> retrieveCookie(NamespacedKey key) {
-            return over ? CompletableFuture.completedFuture(null) : Live.cookies().ask(id, key);
+            CompletableFuture<byte[]> answer = Live.cookies().ask(id, key);
+            if (over) { // perhaps just now
+                Live.cookies().forget(id);
+            }
+            return answer;
         }
 
         @Override

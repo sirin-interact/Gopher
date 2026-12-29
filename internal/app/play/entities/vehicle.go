@@ -30,6 +30,7 @@ type Hull struct {
 	work    func(*tick.Tick)
 	cargo   *cargo // nil for one that carries nothing
 	noticed bool   // a block wants to hear of it
+	bumps   bumps
 }
 
 // vessel is something to sit in.
@@ -74,13 +75,21 @@ func (h *Hull) show(s *Entities, e *entity.Entity) {
 // meet pushes a vessel away from the beings around it, and finds one that it takes along.
 func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, strength float64, takes bool) {
 	h.taking, h.pushed = 0, geom.Vec3{}
-	others := 0
+	others, tells := 0, w.s.hears&Bumps != 0
+	h.bumps.met, h.bumps.takes, h.bumps.force = h.bumps.met[:0], takes, strength
 	w.room.ents.Around(entity.Grow(b.Box(), shipReach, -0.01, shipReach), func(o *entity.Entity) bool {
 		if o == e || o.Vehicle == e.ID || e.Vehicle == o.ID || !pushes(o) && !isVessel(o) {
 			return true
 		}
+		if tells {
+			h.bumps.met = append(h.bumps.met, o.ID)
+			return len(h.bumps.met) < mostShoving
+		}
 		if m, ok := o.Logic.(*Mob); ok && takes && h.taking == 0 && o.Vehicle == 0 && len(o.Riders) == 0 && o.Body.Size.Width < b.Size.Width && m.kind != nil {
 			h.taking = o.ID
+			return true
+		}
+		if w.room.set.FreeVessels && w.room.set.OnlyPlayersPush && !isPlayer(o) {
 			return true
 		}
 		h.pushed = plus(h.pushed, apart(b.Pos, o.Body.Pos, strength))
@@ -145,6 +154,7 @@ func (s *Entities) climbOn(rider, vehicle *entity.Entity, may func(rider, vehicl
 	if rider.Vehicle != 0 && (!s.Dismount(rider) || !may(rider, vehicle)) {
 		return false
 	}
+	s.unseat(s.roomOf(rider), rider) // who changes vehicles while somebody is asked whether it may get off is still on the old one
 	s.mount(rider, vehicle)
 	s.sit(s.roomOf(vehicle), vehicle)
 	s.noise(rider, noise.Mount)
@@ -483,7 +493,7 @@ func (s *Entities) Drive(p *Player, to geom.Vec3, look geom.Rot, ground bool) bo
 	}
 	look, was := turned(look), v.Body
 	edit(v, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw, b.Vel, b.OnGround = to, look, look.Yaw, way, ground })
-	x.driven = v.Age
+	x.driven, x.level = v.Age, way.Y >= -leastSink
 	r.ents.Moved(v)
 	s.sit(r, v)
 	s.tellWay(v, was)
@@ -494,6 +504,28 @@ func (s *Entities) Drive(p *Player, to geom.Vec3, look geom.Rot, ground bool) bo
 type reins struct {
 	driven int32     // age of the vehicle when that happened last
 	start  geom.Vec3 // where it was then before the first move
+	level  bool      // it did not sink
+}
+
+const leastSink = 1.0 / 32 // blocks in a tick
+
+// Hovering returns the vehicle that the client of a player has just moved without letting it sink, or nil.
+func (s *Entities) Hovering(p *Player) *entity.Entity {
+	r := s.roomOf(p.Entity)
+	if r == nil {
+		return nil
+	}
+	v := r.ents.ByID(p.Vehicle)
+	if v == nil || v.Riders[0] != p.ID {
+		return nil
+	}
+	if weightless, _ := v.Meta[s.known.noGravity].(bool); weightless {
+		return nil
+	}
+	if x := s.reinsOf(p, v); x == nil || !x.level || v.Age-x.driven > 1 {
+		return nil
+	}
+	return v
 }
 
 // reinsOf returns nil when the client of a player does not move what it rides.
@@ -518,7 +550,7 @@ func (s *Entities) tellWay(e *entity.Entity, from entity.Body) {
 
 // tickVehicles tells of the ways of all vehicles when somebody wants to know.
 func (s *Entities) tickVehicles(*tick.Tick) {
-	if !s.env.Listener.Rolls() {
+	if !s.env.Listener.Rolls() && s.hears&(Bumps|Drives) == 0 {
 		return
 	}
 	var list []*entity.Entity
@@ -533,8 +565,15 @@ func (s *Entities) tickVehicles(*tick.Tick) {
 			}
 		}
 		for _, e := range list {
-			if v, ok := e.Logic.(vessel); ok && alive(e) {
+			v, ok := e.Logic.(vessel)
+			if ok && s.hears&Drives != 0 && alive(e) {
+				s.env.Listener.Ticked(e)
+			}
+			if ok && alive(e) {
 				s.tellWay(e, v.hull().was)
+			}
+			if ok && s.hears&Bumps != 0 && alive(e) {
+				s.tellBumps(r.Level, e, v.hull())
 			}
 		}
 	}
@@ -585,7 +624,7 @@ func (s *Entities) hurtVessel(e *entity.Entity, v vessel, src Source, amount flo
 	}
 	s.exit(e, entity.Killed)
 	if !creative && s.rule(l, "minecraft:entity_drops") {
-		s.DropItem(l, at, s.hopping(), left, pickedAfter)
+		s.shed(e, l, at, s.hopping(), left)
 	}
 	return true
 }
@@ -620,11 +659,11 @@ func (s *Entities) board(p *Player, e *entity.Entity, t Touch) bool {
 
 // Launch puts a new boat or minecart into the world. It returns nil when there is no room for it.
 func (s *Entities) Launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw float32) *entity.Entity {
-	return s.launch(l, kind, at, yaw, item.Stack{}, nil)
+	return s.launch(l, kind, at, yaw, item.Stack{}, nil, nil)
 }
 
-// launch makes a vehicle out of a stack, whose name it gets. ask may refuse it.
-func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw float32, from item.Stack, ask func(*entity.Entity) bool) *entity.Entity {
+// launch makes a vehicle out of a stack, whose name it gets. by is the player who pays with that, or nil, and ask may refuse it.
+func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw float32, from item.Stack, by *Player, ask func(*entity.Entity) bool) *entity.Entity {
 	if kind < 0 || int(kind) >= len(s.data.Entities) || !s.data.Entities[kind].Is("VehicleEntity") {
 		return nil
 	}
@@ -642,7 +681,7 @@ func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw flo
 		e.Set(s.known.customName, &text.Text{Value: name})
 	}
 	e.Dim = l.Dim.Key
-	if ask != nil && !ask(e) || !s.env.Listener.Spawning(e, l, ByDefault) || !alive(e) || l.Ents.ByID(e.ID) != nil {
+	if ask != nil && !ask(e) || !s.env.Listener.Spawning(e, l, ByDefault) || !alive(e) || l.Ents.ByID(e.ID) != nil || by != nil && by.gone() {
 		return nil
 	}
 	s.enter(e, l)
@@ -660,6 +699,7 @@ func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 	if info.Is("AbstractMinecart") {
 		x := &Cart{Hull: h, Seat: info.Class == "Minecart"}
 		x.turned, _ = c.Bool("FlippedRotation")
+		x.tuning = readTuning(c)
 		x.Fuel, x.Push = number(c, "Fuel", 0), geom.Vec3{X: decimal(c, "PushX", 0), Z: decimal(c, "PushZ", 0)}
 		if x.drag = freeDrag; info.Is("AbstractMinecartContainer") {
 			x.drag = float64(fullDrag + emptyBonus*fullest)

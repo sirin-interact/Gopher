@@ -38,7 +38,7 @@ var inVectors = []struct {
 	{"minecraft:chunk_batch_received", "0b 41180000", in.BatchDone{ChunksPerTick: 9.5}},
 	{"minecraft:client_command [PERFORM_RESPAWN]", "0c 00", in.Respawn{}},
 	{"minecraft:client_command [REQUEST_STATS]", "0c 01", in.WantStats{}},
-	{"minecraft:client_command [REQUEST_GAMERULE_VALUES]", "0c 02", in.Ignored{Name: "client_command"}},
+	{"minecraft:client_command [REQUEST_GAMERULE_VALUES]", "0c 02", in.WantRules{}},
 	{"minecraft:client_tick_end", "0d", in.TickEnd{}},
 	{"minecraft:client_information", "0e 05656e5f75730c00017f01000100", in.Settings{Locale: "en_us", ViewDistance: 12, ChatColors: true, SkinParts: 127, Listed: true}},
 	{"minecraft:command_suggestion", "0f 07042f67616d", in.Suggest{ID: 7, Line: "/gam"}},
@@ -84,6 +84,7 @@ var inVectors = []struct {
 	{"minecraft:select_trade", "34 02", in.Trade{Index: 2}},
 	{"minecraft:set_beacon", "35 010000", in.Beacon{Secondary: registry.None}},
 	{"minecraft:set_carried_item", "36 0008", in.HeldSlot{Slot: 8}},
+	{"minecraft:set_game_rule", "3a 01000474727565", in.SetRules{Rules: []in.Rule{{Name: "minecraft:advance_time", Value: "true"}}}},
 	{"minecraft:set_creative_mode_slot [plain]", "39 002440010000", in.CreativeSlot{Slot: 36, Item: item.Stack{Item: 1, Count: 64}}},
 	{"minecraft:set_creative_mode_slot [components are length prefixed]", "39 002401b10802010301050608080005426c6164650c", in.CreativeSlot{Slot: 36, Item: blade}},
 	{"minecraft:set_creative_mode_slot [clear]", "39 002400", in.CreativeSlot{Slot: 36}},
@@ -172,8 +173,8 @@ func TestGoldenPacketsDecode(t *testing.T) {
 }
 
 func TestIgnoredPackets(t *testing.T) {
-	later := map[string]int32{"set_game_rule": 775}
-	newest := []string{"debug_subscription_request", "lock_difficulty", "paddle_boat", "set_game_rule",
+	later := map[string]int32{}
+	newest := []string{"debug_subscription_request", "lock_difficulty", "paddle_boat",
 		"test_instance_block_action"}
 	for _, r := range releases {
 		var got []string

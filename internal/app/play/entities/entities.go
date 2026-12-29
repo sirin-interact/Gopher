@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
 	"github.com/sirin-interact/gopher/internal/app/play/sites"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -40,6 +41,10 @@ type Env struct {
 	Blasts   Blasts         // nil when nothing explodes
 	Ground   Ground         // nil when changed blocks concern nobody
 	Warn     func(error)    // hears of broken loot tables; may be nil
+	// Open fills in what a written book leaves open when a player reads it, and tells whether it has changed. It may be nil.
+	Open func(p *Player, book item.Stack) (item.Stack, bool)
+	// Seen returns what others see of something that a being wears or holds. Nil stands for all of it.
+	Seen func(item.Stack) item.Stack
 	// Component turns a component from its network form into the saved one. It may be nil when all items have the saved form.
 	Component func(t registry.ID, wire []byte) (any, error)
 	// Active tells in which loaded chunks entities move. Nil stands for all of them.
@@ -60,6 +65,7 @@ type Env struct {
 	Settings func(*tick.Level) Settings
 	// Feats hears of what players do that advancements ask for.
 	Feats feat.Hear
+	Count feat.Count
 	Seed  uint64
 	World int64 // seed of the terrain, which decides where slimes live
 }
@@ -154,6 +160,7 @@ type Entities struct {
 	looks     [][]seen     // by entity type
 	babies    []entity.Slot
 	locks     []entity.Slot // of babies that never grow up
+	unsaid    [][]bool      // the metadata of each type that no file has
 	breeds    map[registry.ID]*breed
 	classes   map[string][]registry.ID // entity types that extend a class
 	warmed    []bool                   // never freeze, by entity type
@@ -172,7 +179,10 @@ type Entities struct {
 	rooms     []*room          // by level index
 	byName    map[key.Key]*room
 	players   []*Player
-	leaving   []entity.ID // riders about whom the listener is asked
+	leaving   []entity.ID    // riders about whom the listener is asked
+	going     []entity.ID    // entities that the listener is told about right now
+	hears     Frequent       // events somebody waits for
+	protected *entity.Entity // the last one that the listener let nobody hurt
 	byBody    map[entity.ID]*Player
 	traps     []trap
 	hangings  hangings
@@ -184,8 +194,9 @@ type Entities struct {
 	striking  bool             // a player hits somebody right now
 	struck    []*entity.Entity // players who were pushed by it and hear of it at the end
 	last      entity.ID
-	turn      []*Player        // buffer
-	near      []*entity.Entity // buffer
+	withheld  *[]*entity.Entity // where Pop puts items while somebody collects them
+	turn      []*Player         // buffer
+	near      []*entity.Entity  // buffer
 }
 
 // room is one level with what it takes to move things in it.
@@ -201,6 +212,10 @@ type room struct {
 	every    []int32               // ticks between the attempts of each group
 	lives    map[registry.ID]int32 // of items that do not last as long as others
 	saved    map[registry.ID]int32 // the most of a type that a chunk may have on the disk
+	heights  [][2]int32            // Stay and Vanish of each group upwards and downwards
+	round    bool                  // they are the same as sideways
+	ages     []int32               // that an entity of a type reaches, nil when none has a limit
+	banned   []*command.Path       // what items say nothing about
 	fastLava bool
 
 	// What holds in the present tick, for the workers.
@@ -217,6 +232,8 @@ type room struct {
 	gloom  gloom
 	zone   zone
 	census census
+
+	stopped stopped
 }
 
 func New(env Env) (*Entities, error) {
@@ -309,6 +326,9 @@ func (s *Entities) newUUID() entity.UUID {
 	return u
 }
 
+// Rename gives an entity that is in no level another UUID.
+func (s *Entities) Rename(e *entity.Entity) { e.UUID = s.newUUID() }
+
 // AddLevel gives l its entity store. The engine must know the level already.
 func (s *Entities) AddLevel(l *tick.Level) {
 	r := &room{Site: sites.Site{Level: l, Data: s.data}, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type)}
@@ -357,6 +377,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.SetRule(tick.Damage, tick.Rule{Commit: s.commitDamage})
 	e.SetRule(tick.RemoveEntity, tick.Rule{Commit: s.commitRemoval})
 	e.SetRule(tick.SpawnEntity, tick.Rule{Commit: s.commitSpawn})
+	e.AddSerial(system{"hearers", func(*tick.Tick) { s.hears = s.env.Listener.Wants() }})
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(spawning{s}))
 	e.AddParallel(tick.Entities, tick.RestingWorkers(motion{s}))
 	e.AddCommit(tick.Entities, system{"players", s.tickPlayers})

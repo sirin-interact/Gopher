@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
 // voice sends things to players. On the tick goroutine they are queued in order with everything else a player gets.
@@ -43,7 +44,7 @@ func (a *API) tell(to []*peer, m out.Message) error {
 	}
 	defer f.Release()
 	for _, p := range to {
-		p.link.Queue(f)
+		p.Queue(f)
 	}
 	return nil
 }
@@ -64,7 +65,7 @@ func (a *API) tellFromAnywhere(to []*peer, m out.Message) error {
 	if len(waiting) > 0 {
 		a.later(func() {
 			for _, p := range waiting {
-				p.link.QueueOwn(frame)
+				p.Queue(&buf.Frame{B: frame})
 			}
 		})
 	}
@@ -327,6 +328,11 @@ func (v voice) InvFree(id int32) error {
 
 func (v voice) ServerRestart() error {
 	v.api.game.Restart()
+	return nil
+}
+
+func (v voice) ServerTurn() error {
+	v.api.later(func() { v.api.tellHost(func(h Host) error { return h.Turn() }) })
 	return nil
 }
 

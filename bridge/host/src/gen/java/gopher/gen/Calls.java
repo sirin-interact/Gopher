@@ -40,6 +40,9 @@ public interface Calls {
     /** Call 8. */
     List<Node> tree(int p);
 
+    /** Call 870. */
+    String signCommand(int p, Pos block, boolean front, String line);
+
     /** Call 9. */
     void worldAdded(WorldInfo info);
 
@@ -63,6 +66,9 @@ public interface Calls {
 
     /** Call 16. */
     String generator(String key, String name, String wanted);
+
+    /** Call 894. */
+    void turn();
 
     /** Runs a call or note. out holds nothing but the result afterwards. */
     static void run(Calls calls, int number, In in, Out out) {
@@ -144,6 +150,16 @@ public interface Calls {
                 out.reset();
                 out.list(ret, Node::write);
             }
+            case 870 -> {
+                int p = in.i32();
+                Pos block = in.pos();
+                boolean front = in.bool();
+                String line = in.str();
+                in.end();
+                String ret = calls.signCommand(p, block, front, line);
+                out.reset();
+                out.opt(ret, Out::str);
+            }
             case 9 -> {
                 WorldInfo info = WorldInfo.read(in);
                 in.end();
@@ -197,6 +213,11 @@ public interface Calls {
                 String ret = calls.generator(key, name, wanted);
                 out.reset();
                 out.opt(ret, Out::str);
+            }
+            case 894 -> {
+                in.end();
+                calls.turn();
+                out.reset();
             }
             default -> throw new IllegalArgumentException("unknown call " + number);
         }

@@ -1,9 +1,15 @@
 package gopher.live.event;
 
+import gopher.boot.HostContext;
 import gopher.gen.Event;
+import gopher.gen.Pos;
 import gopher.live.Live;
 import gopher.plugin.PluginHost;
 import gopher.plugin.Subscriptions;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import org.bukkit.Bukkit;
 import org.bukkit.event.Cancellable;
@@ -27,7 +33,10 @@ public final class EventBridge {
         LoginEvents.register(this);
         PlayerEvents.register(this);
         BlockEvents.register(this);
+        MinorEvents.register(this);
         EntityEvents.register(this);
+        LifeEvents.register(this);
+        WorldEvents.register(this);
         OrnamentEvents.register(this);
         InventoryEvents.register(this);
         ServerEvents.register(this);
@@ -38,6 +47,8 @@ public final class EventBridge {
         HandEvents.register(this);
         ItemEvents.register(this);
         DataEvents.register(this);
+        WindowEvents.register(this);
+        DoingEvents.register(this);
     }
 
     /** Names the events of the API that a listener may be registered for to get this one of the core. */
@@ -59,6 +70,11 @@ public final class EventBridge {
         return (Consumer<Event>) (Consumer<?>) handler;
     }
 
+    /** Comes before the tasks of the tick. */
+    public void tickBegins(int tick) {
+        ServerEvents.tickBegins(tick);
+    }
+
     public void dispatch(Event event) {
         Consumer<Event> handler = event.number < MOST_EVENTS ? handlers[event.number] : null;
         if (handler == null) {
@@ -66,6 +82,11 @@ public final class EventBridge {
             return;
         }
         handler.accept(event);
+    }
+
+    /** What is left of the command of a sign after the plugins had their say, or null for nothing. */
+    public String signCommand(int player, Pos block, boolean front, String line) {
+        return StationEvents.signCommand(player, block, front, line);
     }
 
     /** Runs the handlers. Answers whether the core may go on. */
@@ -76,6 +97,33 @@ public final class EventBridge {
             return false;
         }
         return true;
+    }
+
+    /** For the few events that belong there although others ask for them. */
+    static void callOnServerThread(org.bukkit.event.Event event) {
+        CompletableFuture<Void> done = new CompletableFuture<>();
+        Live.nextTick(() -> {
+            try {
+                Bukkit.getPluginManager().callEvent(event);
+            } finally {
+                done.complete(null);
+            }
+        });
+        while (!Bukkit.isStopping()) { // then no tick comes any more
+            try {
+                done.get(1, TimeUnit.SECONDS);
+                return;
+            } catch (TimeoutException e) {
+                continue;
+            } catch (InterruptedException | ExecutionException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    /** Some events are missing in older versions of the API. */
+    static boolean exists(String event) {
+        return HostContext.current().synthesizer().exists(event);
     }
 
     static boolean hasListener(HandlerList list) {

@@ -23,6 +23,7 @@ const (
 
 // opened is a world with the request that opens it, apart from the names.
 type opened struct {
+	world   World
 	request []byte
 	names   map[key.Key]string // of the dimensions, with those in the settings
 	begun   string             // the folder of its begun chunks
@@ -70,7 +71,7 @@ func (h *Helper) describe(w World) (*opened, error) {
 	if !ok || !w.Settings.Has("seed") {
 		return nil, errors.New("the seed or the dimensions of the world are missing")
 	}
-	made, folders, seeds := &opened{names: map[key.Key]string{}}, map[string]string{}, nbt.NewCompound()
+	made, folders, seeds := &opened{world: w, names: map[key.Key]string{}}, map[string]string{}, nbt.NewCompound()
 	place := func(name key.Key, dimension string) (err error) {
 		made.names[name] = dimension
 		if w.Seeds != nil {

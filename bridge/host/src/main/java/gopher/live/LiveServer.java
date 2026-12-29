@@ -94,6 +94,7 @@ import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.loot.LootTable;
 import org.bukkit.map.MapView;
+import org.bukkit.packs.ResourcePack;
 import org.bukkit.permissions.Permissible;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.messaging.StandardMessenger;
@@ -580,6 +581,56 @@ public abstract class LiveServer extends ValueServer {
     }
 
     // ---- settings ----
+
+    @Override
+    public ResourcePack getServerResourcePack() {
+        return ServerFile.pack();
+    }
+
+    @Override
+    public String getResourcePack() {
+        return ServerFile.text("resource-pack");
+    }
+
+    @Override
+    public String getResourcePackHash() {
+        return ServerFile.text("resource-pack-sha1");
+    }
+
+    @Override
+    public String getResourcePackPrompt() {
+        return ServerFile.text("resource-pack-prompt");
+    }
+
+    @Override
+    public boolean isResourcePackRequired() {
+        return ServerFile.flag("require-resource-pack", false);
+    }
+
+    @Override
+    public boolean isAcceptingTransfers() {
+        return ServerFile.flag("accepts-transfers", false);
+    }
+
+    @Override
+    public boolean getHideOnlinePlayers() {
+        return ServerFile.flag("hide-online-players", false);
+    }
+
+    @Override
+    public boolean isLoggingIPs() {
+        return ServerFile.flag("log-ips", true);
+    }
+
+    @Override
+    public int getMaxChainedNeighborUpdates() {
+        return ServerFile.number("max-chained-neighbor-updates", 1_000_000);
+    }
+
+    @Override
+    public boolean forcesDefaultGameMode() {
+        return ServerFile.flag("force-gamemode", false);
+    }
 
     @Override
     public boolean getOnlineMode() {

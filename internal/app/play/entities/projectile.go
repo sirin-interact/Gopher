@@ -58,6 +58,7 @@ type Projectile struct {
 	deeds     []impact
 	dice      dice
 	work      func(*tick.Tick)
+	landing   Impact           // what it has hit last
 	passes    func(*tick.Tick) // lets the portal it is in work
 }
 
@@ -96,17 +97,18 @@ type flight struct {
 }
 
 const (
-	arrowHook   = float64(float32(0.05)) // blocks that a stuck arrow stands out
-	arrowShake  = 7                      // ticks
-	arrowLife   = 1200
-	arrowSlack  = 0.06
-	turnShare   = 0.2 // of the way to its direction that a projectile turns
-	widestHit   = float64(float32(0.3))
-	fireOnHit   = 100
-	shotSpread  = 0.0172275
-	leastSpeed  = 1e-7
-	bounceShare = 0.2
-	arrowDamage = 2.0
+	arrowHook    = float64(float32(0.05)) // blocks that a stuck arrow stands out
+	arrowShake   = 7                      // ticks
+	arrowLife    = 1200
+	flyingArrows = 200
+	arrowSlack   = 0.06
+	turnShare    = 0.2 // of the way to its direction that a projectile turns
+	widestHit    = float64(float32(0.3))
+	fireOnHit    = 100
+	shotSpread   = 0.0172275
+	leastSpeed   = 1e-7
+	bounceShare  = 0.2
+	arrowDamage  = 2.0
 )
 
 func newFlights() map[string]*flight {
@@ -174,7 +176,7 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	e.Next, x.start = e.Body, e.Body.Pos
 	dst = append(dst, moved(e))
 	if r.void(b.Pos.Y) {
-		return append(dst, removeLater(e.ID))
+		return append(dst, removeLater(e.ID, LostInVoid))
 	}
 	if x.shake > 0 {
 		x.shake--
@@ -191,9 +193,14 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	if x.flight.arrow {
 		if x.stuck && !x.loose(w, b) {
 			if x.life++; x.life >= x.lasts(&r.set) {
-				dst = append(dst, removeLater(e.ID))
+				dst = append(dst, removeLater(e.ID, Despawned))
 			}
 			return dst
+		}
+		if limit := r.set.FlyingArrows; !x.stuck && limit >= 0 && e.Age > limit {
+			if x.life++; x.life >= x.lasts(&r.set) {
+				return append(dst, removeLater(e.ID, Despawned))
+			}
 		}
 		if !x.stuck && x.buried(w, b.Pos) {
 			b.Vel, x.stuck, x.in = geom.Vec3{}, true, blockAt(b.Pos)
@@ -403,7 +410,7 @@ func hittable(e *entity.Entity) bool {
 }
 
 func (x *Projectile) settle(s *Entities, e *entity.Entity) {
-	e.SetFlag(s.known.flags, flagBurning, x.Fire > 0 || x.flight.burns)
+	s.flame(e, x.Fire > 0 || x.flight.burns)
 	if x.flight.arrow {
 		e.SetFlag(s.known.arrowFlags, arrowCrit, x.Crit)
 		e.Set(s.known.inGround, x.stuck)
@@ -443,6 +450,7 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 	if !s.env.Listener.Striking(e, &h) || !s.in(r, e) || h.Entity != nil && !s.in(r, h.Entity) {
 		return
 	}
+	x.landing = h
 	if !x.flight.arrow {
 		if h.Entity != nil && x.flight.harm == "" && !x.flight.breaks {
 			points := float32(0)
@@ -466,7 +474,7 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 			if x.flight.harm == "" {
 				s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
 			}
-			s.exit(e, entity.Discarded)
+			s.exitAs(e, entity.Discarded, HitTarget)
 		}
 		return
 	}
@@ -540,7 +548,7 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	if !(damage > 0) {
 		damage = 0
 	}
-	if x.Crit {
+	if src.Critical = x.Crit; x.Crit {
 		damage += float64(s.rand.Int64N(int64(damage)/2 + 2))
 	}
 	if x.Fire > 0 {
@@ -568,7 +576,7 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	if l := LivingOf(o); l != nil && s.in(r, o) {
 		if x.Pierce <= 0 {
 			n, _ := o.Meta[s.known.arrows].(int32)
-			o.SetInt(s.known.arrows, n+1)
+			s.lodge(o, n+1, false)
 		}
 		if flat, push := math.Hypot(speed.X, speed.Z), s.punch(x.Weapon, o, src, 0); push > 0 && flat > 0 {
 			f := float64(push) * 0.6 * max(1-l.Value(s.known.steadiness), 0) / flat
@@ -594,7 +602,7 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	}
 	s.thud(r, e, x, false)
 	if x.spent() {
-		s.exit(e, entity.Discarded)
+		s.exitAs(e, entity.Discarded, HitTarget)
 	}
 }
 
@@ -608,4 +616,12 @@ func (s *Entities) thud(r *room, e *entity.Entity, x *Projectile, ground bool) {
 		name = "minecraft:item.crossbow.hit"
 	}
 	s.sound(r.Level, e.Body.Pos, name, sourceNeutral, 1, 1.2/(s.rand.Float32()*0.2+0.9))
+}
+
+// LandingOf returns what a projectile has hit last.
+func LandingOf(e *entity.Entity) (h Impact, ok bool) {
+	if x, is := e.Logic.(*Projectile); is {
+		return x.landing, x.landing != Impact{}
+	}
+	return h, false
 }

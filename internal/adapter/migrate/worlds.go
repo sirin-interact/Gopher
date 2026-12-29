@@ -160,7 +160,7 @@ func (t *takeover) bring(ctx context.Context) error {
 	}
 	t.Log.Infof("Moving the world %q from %s to %s, as Paper does", t.world.Name, t.Dir, t.world.To)
 	work := filepath.Join(t.level, workDir)
-	if err := t.settle(ctx, w, files[""], work); err != nil {
+	if err := t.settle(ctx, w, files[""], work, r.Backup == ""); err != nil {
 		return errors.Join(err, os.RemoveAll(work))
 	}
 	t.unlockAll()
@@ -174,7 +174,7 @@ func (t *takeover) bring(ctx context.Context) error {
 }
 
 // settle changes nothing in the folder of the world before its last step, which gives the converted one its place at once.
-func (t *takeover) settle(ctx context.Context, w origin, files tree, work string) error {
+func (t *takeover) settle(ctx context.Context, w origin, files tree, work string, whole bool) error {
 	if err := os.RemoveAll(work); err != nil {
 		return err
 	}
@@ -198,7 +198,7 @@ func (t *takeover) settle(ctx context.Context, w origin, files tree, work string
 	if err := placed.describe(folder, made, t.Dir); err != nil {
 		return err
 	}
-	if t.NoBackup { // nothing else has what is left over
+	if whole { // nothing else has what is left over
 		if err := placed.gather(made, folder, []place{{"", ""}}, true); err != nil {
 			return err
 		}

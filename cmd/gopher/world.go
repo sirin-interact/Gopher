@@ -189,7 +189,8 @@ func (l *lands) orUsual(dim key.Key, name string) *land {
 func (l *lands) world(dim key.Key, name string) game.World {
 	w := l.orUsual(dim, name)
 	return game.World{
-		Radius: l.config.MaxWorldSize, OpenSigns: w.SignsInSpawnProtection, NoTreasure: !w.TreasureMaps, NoCredits: !w.EndCredits, OldTreasures: w.OldTreasures, Frames: cartography.Frames{Marks: w.FramedMaps.Marks, Every: w.FramedMaps.Every}, PortalFar: !w.PortalSearchScaled, Beings: beingsOf(&w.World, dim), Blocks: blocksOf(&w.World, l.config),
+		Orders: ordersOf(&w.World, l.site.log.Warnf), WindowPause: w.WindowPause, Twins: twinsOf(&w.World), OnlyPlayerTeams: !w.TeamsOfAll,
+		Radius: l.config.MaxWorldSize, OpenSigns: w.SignsInSpawnProtection, NoTreasure: !w.TreasureMaps, NoCredits: !w.EndCredits, OldTreasures: w.OldTreasures, Frames: cartography.Frames{Marks: w.FramedMaps.Marks, Every: w.FramedMaps.Every}, PortalFar: !w.PortalSearchScaled, Beings: beingsOf(&w.World, l.config, dim), Blocks: blocksOf(&w.World, l.config),
 		Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, Linger: int(w.UnloadDelay / tick.Period), RestsAlone: w.RestsAlone, PortalSearch: w.PortalSearchRadius, Generator: w.generator, AntiXray: publish.AntiXray(w.AntiXray), Reach: func(kind registry.ID) int32 { return w.reach[kind] },
 	}
 }

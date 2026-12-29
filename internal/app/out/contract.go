@@ -614,7 +614,12 @@ type (
 		base
 		List []Detail
 	}
-	ClearChat  struct{ base } // only while the client is being configured
+	ClearChat struct{ base } // only while the client is being configured
+	// Rules are the values of the game rules by name, for a screen of operators.
+	Rules struct {
+		base
+		Values []Rule
+	}
 	Statistics struct {
 		base
 		Values []Statistic
@@ -794,3 +799,9 @@ type BookRecipe struct {
 }
 
 type BookState struct{ Open, Filtering bool }
+
+// Rule is a game rule with its value as a text.
+type Rule struct {
+	Name  key.Key
+	Value string
+}

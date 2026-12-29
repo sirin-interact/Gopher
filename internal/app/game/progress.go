@@ -24,6 +24,13 @@ func (g *Game) feats(by *entity.Entity, f feat.Feat) {
 	}
 }
 
+// counts adds to the statistics of players.
+func (g *Game) counts(by *entity.Entity, kind, name key.Key, n int64) {
+	if p := g.personOf(by); p != nil {
+		p.credit(kind, name, uint64(n))
+	}
+}
+
 // newProgress runs before the entities and blocks exist, because they tell it what happens.
 func (g *Game) newProgress() *progress.Service {
 	o := &g.opt.Advancements
@@ -46,6 +53,7 @@ func (g *Game) newProgress() *progress.Service {
 		Warn:     func(err error) { g.log.Warnf("%v", err) },
 		About:    func(e *entity.Entity) loot.Entity { return g.entities.About(e) },
 		Weather:  func(l *tick.Level) (rain, thunder bool) { h := heavens{g}; return h.Raining(l), h.Thundering(l) },
+		Ailing:   func(p *entities.Player) bool { return p.Ailing() },
 		Effect: func(p *entities.Player, id registry.ID) (progress.Effect, bool) {
 			if p.Effect(id) == 0 {
 				return progress.Effect{}, false

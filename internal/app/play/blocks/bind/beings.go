@@ -21,6 +21,7 @@ func floor(v float64) int32 { return int32(math.Floor(v)) }
 // Others is what entities do that this server may not know yet.
 type Others interface {
 	Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) bool
+	Revive(l *tick.Level, at geom.Vec3, yaw float32, name any) bool
 	Release(at blocks.Place, b *blocks.Brood) blocks.Birth
 	InPortal(e *entity.Entity, at blocks.Place)
 	Dispense(at blocks.Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool)
@@ -137,10 +138,18 @@ func (b *Beings) Hang(l *tick.Level, at geom.Vec3, s item.Stack) *entity.Entity 
 }
 
 func (b *Beings) Pour(l *tick.Level, at geom.BlockPos, bucket item.Stack) {
-	b.Ents.Hatch(l, bucket, geom.Vec3{X: float64(at.X) + 0.5, Y: float64(at.Y), Z: float64(at.Z) + 0.5}, entities.FromBucket)
+	b.Ents.Hatch(l, nil, bucket, geom.Vec3{X: float64(at.X) + 0.5, Y: float64(at.Y), Z: float64(at.Z) + 0.5}, entities.FromBucket)
 }
 
 func (b *Beings) Pop(l *tick.Level, p geom.BlockPos, s item.Stack) { b.Ents.Pop(l, p, s) }
+
+func (b *Beings) Withhold(do func()) []*entity.Entity { return b.Ents.Withhold(do) }
+
+func (b *Beings) Let(l *tick.Level, items []*entity.Entity) { b.Ents.Let(l, items) }
+
+func (b *Beings) Wearer(at blocks.Place, way geom.Face, s item.Stack) *entity.Entity {
+	return b.Ents.Wearer(entities.Dispenser{Level: at.Level, At: at.Pos, Way: way, Item: s})
+}
 
 const throwPause = 10 // ticks until a thrown item can be picked up
 
@@ -163,7 +172,7 @@ func (b *Beings) SetStack(l *tick.Level, e *entity.Entity, s item.Stack) {
 		return
 	}
 	if s.Count <= 0 {
-		l.Ents.Remove(e.ID, entity.Discarded)
+		b.Ents.Erase(e, entities.Taken)
 		return
 	}
 	it.Stack = s
@@ -171,12 +180,16 @@ func (b *Beings) SetStack(l *tick.Level, e *entity.Entity, s item.Stack) {
 }
 
 func (b *Beings) Hurt(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) {
-	src := b.Ents.Damage(damage)
-	if src.Type == registry.None {
-		return
+	if src := b.Ents.Damage(damage); src.Type != registry.None {
+		src.By, src.Direct = by, direct
+		b.Ents.Hurt(e, src, amount)
 	}
+}
+
+func (b *Beings) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool {
+	src := b.Ents.Damage(damage)
 	src.By, src.Direct = by, direct
-	b.Ents.Hurt(e, src, amount)
+	return src.Type == registry.None || b.Ents.Blow(e, src, amount)
 }
 
 func (b *Beings) Afflict(e *entity.Entity, effect key.Key, level, ticks int32, ambient bool, cause string) {
@@ -208,6 +221,8 @@ func (b *Beings) Omen(e *entity.Entity) bool {
 }
 
 func (b *Beings) Dismiss(e *entity.Entity) { b.Ents.Dismiss(e) }
+
+func (b *Beings) Erase(e *entity.Entity, why string) { b.Ents.Erase(e, entities.Exit(why)) }
 
 func (b *Beings) Catch(e *entity.Entity) {
 	if l := entities.LivingOf(e); l != nil {
@@ -292,6 +307,14 @@ func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, pushed map[entity.ID]g
 }
 
 func (b *Beings) Thunder(l *tick.Level, at geom.BlockPos, rod bool) { b.Ents.Thunder(l, at, rod) }
+
+func (b *Beings) Shatter(e *entity.Entity, off bool) {
+	gear := entities.MainHand
+	if off {
+		gear = entities.OffHand
+	}
+	b.Ents.Shatter(e, gear)
+}
 
 func (b *Beings) PlayerBehind(e *entity.Entity) entity.ID { return b.Ents.PlayerBehind(e) }
 

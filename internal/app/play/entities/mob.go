@@ -17,17 +17,20 @@ import (
 // is its own: its act changes it on a worker, the tick goroutine at any other time.
 type Mob struct {
 	Living
-	Growth int32      // ticks until a baby has grown up below 0, until it can breed again above 0
-	Love   int32      // ticks in which it looks for a partner
-	fed    entity.ID  // who has made it look for a partner
-	meal   item.Stack // that was used for it
-	Stays  bool       // never vanishes by itself
-	Still  bool       // has no will of its own
-	Dull   bool       // does nothing by itself, but moves when something else moves it
-	wild   bool       // it appeared by itself
-	Nature nature     // what only its species has, such as *Sheep, or nil
+	inhaled int32      // air before the present move
+	Growth  int32      // ticks until a baby has grown up below 0, until it can breed again above 0
+	Love    int32      // ticks in which it looks for a partner
+	fed     entity.ID  // who has made it look for a partner
+	meal    item.Stack // that was used for it
+	Stays   bool       // never vanishes by itself
+	Still   bool       // has no will of its own
+	Dull    bool       // does nothing by itself, but moves when something else moves it
+	wild    bool       // it appeared by itself
+	shaded  bool       // the sun does it no harm
+	Nature  nature     // what only its species has, such as *Sheep, or nil
 
 	kind   *species // nil for beings that only stand there
+	bag    Hold     // what it carries, once somebody has asked for it
 	reins  reins
 	dash   dash
 	awake  uint64 // tick until which it does not doze
@@ -199,7 +202,7 @@ func (t *thought) live() {
 		t.hurt(belowWorld, w.room.set.VoidDamage)
 	}
 	if !m.Dead() && t.vanishes() {
-		t.dst = append(t.dst, removeLater(e.ID))
+		t.dst = append(t.dst, removeLater(e.ID, Despawned))
 		return
 	}
 	rests := t.rests()
@@ -319,6 +322,7 @@ func (t *thought) suffer(rests bool) {
 	if !rests && w.s.stifled(w.space, b, m.eyes) {
 		t.hurt(inWall, 1)
 	}
+	m.inhaled = m.Air
 	switch {
 	case m.kind.gills || !m.fluids.EyesWet || m.breathesWater(&w.s.known):
 		m.Air = min(m.Air+breath, fullAir)
@@ -329,7 +333,7 @@ func (t *thought) suffer(rests bool) {
 			t.hurt(drowning, drownDamage)
 		}
 	}
-	if m.kind.burns && w.room.sunny && m.fluids.Water <= 0 && m.mind.dice.below(sunOdds) == 0 {
+	if m.kind.burns && !m.shaded && w.room.sunny && m.fluids.Water <= 0 && m.mind.dice.below(sunOdds) == 0 {
 		if at := b.Pos; w.room.Open(blockAt(geom.Vec3{X: at.X, Y: at.Y + float64(m.eyes), Z: at.Z})) {
 			t.plan(deed{do: feelsTheSun})
 		}
@@ -469,8 +473,12 @@ func (t *thought) vanishes() bool {
 		return true
 	}
 	p, far := t.nearest()
-	about := &t.w.room.groups[info.Category]
-	if p != nil && far < sq(about.Stay) {
+	about, up := &t.w.room.groups[info.Category], t.w.room.heights[info.Category]
+	near := p != nil && far < sq(about.Stay)
+	if p != nil && !t.w.room.round {
+		near = !t.w.room.beyond(p, t.e.Body.Pos, about.Stay, up[0])
+	}
+	if near {
 		m.mind.idle = 0
 		return false
 	}
@@ -478,7 +486,11 @@ func (t *thought) vanishes() bool {
 	if p == nil || about.Persistent || m.remains(t.e) {
 		return false
 	}
-	return far > sq(about.Vanish) || m.mind.idle > boredAfter && m.mind.dice.below(vanishOdds) == 0
+	gone := far > sq(about.Vanish)
+	if !t.w.room.round {
+		gone = t.w.room.beyond(p, t.e.Body.Pos, about.Vanish, up[1])
+	}
+	return gone || m.mind.idle > boredAfter && m.mind.dice.below(vanishOdds) == 0
 }
 
 // remains reports whether a being never vanishes, whatever its species does.
@@ -512,7 +524,11 @@ const (
 
 // crowd pushes a being away from those it overlaps, and hurts it where too many are in one place.
 func (t *thought) crowd() {
-	if t.sleeps || t.m.Dead() || t.climbs(t.b) {
+	if t.sleeps || t.m.Dead() {
+		return
+	}
+	climbs := t.climbs(t.b)
+	if climbs && !t.w.room.set.CrampedClimbers {
 		return
 	}
 	others, most, pushed := int32(0), t.w.room.cramming, t.w.room.set.Pushes
@@ -520,13 +536,31 @@ func (t *thought) crowd() {
 		if o == t.e || !pushes(o) || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
 			return true
 		}
-		if others++; others <= pushed && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
+		if others++; others <= pushed && !climbs && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
 			t.b.Vel = plus(t.b.Vel, apart(t.b.Pos, o.Body.Pos, shove))
 		}
 		return others < max(most, pushed)
 	})
 	if most > 0 && others >= most && t.m.mind.dice.below(4) == 0 {
 		t.hurt(cramming, crampedHit)
+	}
+}
+
+// cramp hurts a player where too many beings are in one place. Its client moves it out of their way.
+func (s *Entities) cramp(r *room, p *Player) {
+	most := s.env.Rules.Rule(r.Level, "minecraft:max_entity_cramming")
+	if !r.set.CrampedPlayers || most <= 0 || p.Mode == Spectator {
+		return
+	}
+	others := int32(0)
+	r.ents.InBox(p.Body.Box(), func(o *entity.Entity) bool {
+		if o != p.Entity && pushes(o) && o.Vehicle != p.ID && (p.Vehicle == 0 || o.Vehicle != p.Vehicle) {
+			others++
+		}
+		return others < most
+	})
+	if others >= most && s.rand.IntN(4) == 0 {
+		s.Hurt(p.Entity, s.Damage(cramming), crampedHit)
 	}
 }
 
@@ -554,7 +588,7 @@ func pushes(e *entity.Entity) bool {
 }
 
 func (m *Mob) settle(s *Entities, e *entity.Entity) {
-	e.SetFlag(s.known.flags, flagBurning, m.Fire > 0)
+	s.flame(e, m.Fire > 0)
 	e.SetInt(s.known.air, m.Air)
 	if m.Love > 0 {
 		m.Love--

@@ -67,6 +67,8 @@ type Options struct {
 	Linger func(*world.Dimension) int
 	// AutoSave is the number of ticks between two saves of a chunk, 0 for never.
 	AutoSave func(*world.Dimension) int
+	// Blame names who is at work on the tick goroutine. It may be nil.
+	Blame func() string
 }
 
 // Service implements server.Worlds. Its methods belong to the tick goroutine unless they say otherwise.
@@ -96,7 +98,6 @@ type Service struct {
 	joinCost  time.Duration // of the light phase for each of them
 	litFrom   time.Duration
 	loading   int // chunks in state loading
-	leaving   fifo[deadline]
 	failed    fifo[deadline]
 	unloads   fifo[spot] // asked for by plugins
 	raw       fifo[spot] // chunks to settle
@@ -113,6 +114,7 @@ type Service struct {
 	reported  uint64
 	manual    bool // automatic saving is off
 	flushes   []*flush
+	waits     []Wait
 	cancelAll context.CancelFunc
 }
 
@@ -139,6 +141,7 @@ type level struct {
 	busy      []*region
 	islands   light.Islands
 	unsaved   []geom.ChunkPos // what the running round of saving has not looked at
+	manual    bool            // it is not saved by itself
 	roundEnds uint64
 	said      map[string]bool // why chunks could not be made or upgraded, so that nobody reads it twice
 
@@ -146,6 +149,7 @@ type level struct {
 	otherTickets []any                     // in the file, which this server does not know
 	keepsTickets bool                      // there is a file, or has to be
 	resting      bool                      // nothing in it runs
+	leaving      fifo[deadline]            // chunks without tickets
 
 	closed atomic.Bool // nothing is read or made for it any more
 	ctx    context.Context
@@ -222,6 +226,7 @@ func (s *Service) addLevel(d *world.Dimension) (*level, error) {
 		chunks:  map[geom.ChunkPos]*chunk{},
 		regions: map[tick.RegionKey]*region{},
 		said:    map[string]bool{},
+		manual:  s.manual,
 	}
 	lv.ctx, lv.cancel = context.WithCancel(context.Background())
 	lv.world.Time = s.info.GameTime

@@ -32,6 +32,7 @@ type Cart struct {
 	bumped float64 // squared speed at which it ran into something, 0 while it did not
 	fallen float64
 	landed float64 // blocks that it fell until this tick
+	tuning *tuning // nil for the motion of the game
 }
 
 // pulse is what the activator rail below a minecart says.
@@ -180,7 +181,7 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	x.calm()
 	dst = append(dst, moved(e))
 	if w.room.void(b.Pos.Y) {
-		return append(dst, removeLater(e.ID))
+		return append(dst, removeLater(e.ID, LostInVoid))
 	}
 	im := w.space.Immerse(b, 0)
 	im.Push(&b.Vel, w.room.fastLava, false)
@@ -192,8 +193,11 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 		b.Vel.Y -= cartWeight
 	}
 	pace := cartPace
+	if x.tuning != nil {
+		pace = x.tuning.pace
+	}
 	if wet {
-		pace = wetPace
+		pace *= wetPace / cartPace
 	}
 	at, rail := w.trackAt(b.Pos)
 	ok := true
@@ -248,19 +252,24 @@ func limitedTo(v, most float64) float64 { return min(max(v, -most), most) }
 // tumble moves a cart without a rail.
 func (x *Cart) tumble(w *worker, b *entity.Body, pace float64) bool {
 	b.Vel.X, b.Vel.Z = limitedTo(b.Vel.X, pace), limitedTo(b.Vel.Z, pace)
-	if b.OnGround {
-		b.Vel = overlay(b.Vel, groundDrag, groundDrag, groundDrag)
+	derailed, flying := geom.Vec3{X: groundDrag, Y: groundDrag, Z: groundDrag}, geom.Vec3{X: flyDrag, Y: flyDrag, Z: flyDrag}
+	if x.tuning != nil {
+		derailed, flying = x.tuning.derailed, x.tuning.flying
 	}
-	speed := flatSquare(b.Vel)
+	if b.OnGround {
+		b.Vel = overlay(b.Vel, derailed.X, derailed.Y, derailed.Z)
+	}
+	speed, way := flatSquare(b.Vel), b.Vel
 	hit, ok := w.space.Move(b, &entity.Traits{Gravity: cartWeight, Drag: float32(flyDrag)})
 	if !ok {
 		return false
 	}
 	if hit.X || hit.Z {
 		x.bumped = speed
+		x.hits(w, b, way, hit.X, hit.Z)
 	}
 	if !b.OnGround {
-		b.Vel = overlay(b.Vel, flyDrag, flyDrag, flyDrag)
+		b.Vel = overlay(b.Vel, flying.X, flying.Y, flying.Z)
 	}
 	return true
 }
@@ -301,6 +310,7 @@ func (x *Cart) roll(w *worker, e *entity.Entity, b *entity.Body, at geom.BlockPo
 	}
 	if hit.X || hit.Z {
 		x.bumped = flatSquare(speed)
+		x.hits(w, b, speed, hit.X, hit.Z)
 	}
 	if b.Vel.X != 0 {
 		b.Vel.X = speed.X
@@ -379,7 +389,7 @@ func (x *Cart) slow(w *worker, e *entity.Entity, b *entity.Body, wet bool) {
 			drag = float64(fullDrag + emptyBonus*float32(fullest-c.count(w.s)))
 		}
 	}
-	if len(e.Riders) > 0 {
+	if len(e.Riders) > 0 || x.tuning != nil && x.tuning.steady {
 		drag = loadDrag
 	}
 	if x.burner {
@@ -553,7 +563,7 @@ func (s *Entities) burst(e *entity.Entity, x *Cart, speed float64) {
 	l := s.Level(e)
 	if !s.rule(l, "minecraft:tnt_explodes") {
 		if x.bomb.fuse >= 0 {
-			s.exit(e, entity.Discarded)
+			s.exitAs(e, entity.Discarded, Exploded)
 		}
 		return
 	}
@@ -566,7 +576,7 @@ func (s *Entities) burst(e *entity.Entity, x *Cart, speed float64) {
 		s.env.Blasts.Explode(l, Blast{At: e.Body.Pos, Power: power, Fire: fire, Source: e})
 	}
 	if alive(e) {
-		s.exit(e, entity.Discarded)
+		s.exitAs(e, entity.Discarded, Exploded)
 	}
 }
 
@@ -581,4 +591,40 @@ func (s *Entities) stoke(p *Player, e *entity.Entity, x *Cart, off bool) bool {
 		x.Push = geom.Vec3{X: e.Body.Pos.X - p.Body.Pos.X, Z: e.Body.Pos.Z - p.Body.Pos.Z}
 	}
 	return true
+}
+
+// tuning is what a plugin has decided about the motion of a minecart.
+type tuning struct {
+	pace             float64 // most blocks per tick
+	steady           bool    // an empty one rolls as far as a full one
+	derailed, flying geom.Vec3
+}
+
+// Keys of the saved form for a tuning.
+const (
+	savedPace     = "maxSpeed"
+	savedEases    = "slowWhenEmpty"
+	savedDerailed = "derailedVelocity"
+	savedFlying   = "flyingVelocity"
+)
+
+// readTuning returns nil for the motion of the game.
+func readTuning(c *nbt.Compound) *tuning {
+	if !c.Has(savedPace) && !c.Has(savedEases) && !c.Has(savedDerailed) && !c.Has(savedFlying) {
+		return nil
+	}
+	t := &tuning{
+		pace: min(max(decimal(c, savedPace, cartPace), 0), mostPace), derailed: geom.Vec3{X: groundDrag, Y: groundDrag, Z: groundDrag},
+		flying: geom.Vec3{X: flyDrag, Y: flyDrag, Z: flyDrag},
+	}
+	if eases, said := c.Bool(savedEases); said {
+		t.steady = !eases
+	}
+	if v, ok := vector(c, savedDerailed); ok {
+		t.derailed = v
+	}
+	if v, ok := vector(c, savedFlying); ok {
+		t.flying = v
+	}
+	return t
 }

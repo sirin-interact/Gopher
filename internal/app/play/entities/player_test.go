@@ -94,6 +94,26 @@ func TestArmor(t *testing.T) {
 	near(t, "damage without armor", float64(health-p.Health), 2)
 }
 
+func TestOthersSeeWhatIsShown(t *testing.T) {
+	b := newLab(t, func(e *Env) {
+		e.Seen = func(st item.Stack) item.Stack { return item.Stack{Item: st.Item, Count: min(st.Count, 1)} }
+	})
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	p.Inventory.Set(p.Held, b.enchanted("stone"))
+	b.pass(1)
+	worn, _ := last[*out.Equipment](b.audience.watchers)
+	if want := b.stack("stone", 1); worn == nil || len(worn.Slots) != 1 || worn.Slots[0].Item != want {
+		t.Fatalf("others see %+v", worn)
+	}
+	_, traits := p.Traits()
+	equal(t, "for newcomers", b.Seen(traits)[0].Item, b.stack("stone", 1))
+	before := count[*out.Equipment](b.audience.watchers)
+	p.Inventory.Set(p.Held, b.stack("stone", 5))
+	b.pass(1)
+	equal(t, "what the player holds", p.Gear[MainHand], b.stack("stone", 5))
+	equal(t, "messages about what nobody sees", count[*out.Equipment](b.audience.watchers), before)
+}
+
 func TestEnchantedArmor(t *testing.T) {
 	b := newLab(t, func(e *Env) { e.Spells = testSpells{} })
 	p, c := b.join("Anna", 0.5, 64, 0.5)

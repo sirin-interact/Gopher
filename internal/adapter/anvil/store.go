@@ -32,7 +32,9 @@ const batch = 64
 type Options struct {
 	Data *registry.Data
 	// Folder returns the directory in which region, entities and poi of a dimension are.
-	Folder      func(key.Key) string
+	Folder func(key.Key) string
+	// Settle runs before chunks of a dimension are written, which fails when it does. May be nil.
+	Settle      func(key.Key) error
 	Compression Compression // Deflate when it is 0
 	// Durable (sync-chunk-writes) also protects saved chunks from a power loss, not only from a killed process.
 	Durable bool
@@ -50,6 +52,7 @@ type EntityUpgrader interface {
 type Store struct {
 	dialect  *dialect
 	folder   func(key.Key) string
+	settle   func(key.Key) error
 	compress Compression
 	upgrader port.Upgrader
 	log      log.Logger
@@ -71,12 +74,14 @@ func newStore(o Options, d disk) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("chunk store: %w", err)
 	}
+	c.log = o.Log
 	if o.Compression == 0 {
 		o.Compression = Deflate
 	}
 	return &Store{
 		dialect:  c,
 		folder:   o.Folder,
+		settle:   o.Settle,
 		compress: o.Compression,
 		upgrader: o.Upgrader,
 		log:      o.Log,
@@ -347,6 +352,12 @@ func (s *Store) Save(ctx context.Context, images []*world.Image) error {
 	}
 	var errs []error
 	for k, group := range groups {
+		if s.settle != nil {
+			if err := s.settle(group[0].Dim.Key); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+		}
 		for part := range slices.Chunk(group, batch) {
 			if err := ctx.Err(); err != nil {
 				return errors.Join(append(errs, err)...)
@@ -472,6 +483,9 @@ func (s *Store) Sync(ctx context.Context, d *world.Dimension) error {
 	dir := s.folder(d.Key)
 	return s.files.sync(filepath.Join(dir, regionDir), filepath.Join(dir, entityDir), filepath.Join(dir, poiDir))
 }
+
+// Abandon must come after the last Save of the dimension.
+func (s *Store) Abandon(d *world.Dimension) { s.pending.drop(d.Key) }
 
 // Close waits for Save, writes everything to the device and fails when an image from Freeze was never saved.
 func (s *Store) Close() error {

@@ -51,9 +51,9 @@ func (l Events) Pouring(at blocks.Place, to *registry.State, why blocks.Pour, by
 		return true
 	}
 	e := event.CauldronLevel{W: int32(at.Level.Index), Block: at.Pos, By: idOf(by), Reason: uint8(why), To: *to}
-	l.Bus.Fire(&e)
+	lives := l.asks(&e, by)
 	*to = e.To
-	return !e.Cancelled
+	return lives && !e.Cancelled
 }
 
 func (l Events) Ringing(at blocks.Place, side geom.Face, by *entity.Entity) bool {
@@ -75,6 +75,35 @@ func (l Events) Blessing(at blocks.Place, p *entity.Entity, x *blocks.Blessing) 
 		Now: event.EffectState{Type: int32(effects.ID(x.Effect)), Ticks: x.Ticks, Amp: x.Level, Flags: usual}}
 	l.Bus.Fire(&e)
 	x.Effect, x.Ticks, x.Level = effects.Key(registry.ID(e.Now.Type)), e.Now.Ticks, e.Now.Amp
+	return !e.Cancelled
+}
+
+func (l Events) Harvesting(p blocks.Player, at blocks.Place, off bool, drops *[]item.Stack) bool {
+	if !l.Bus.Wants(event.KindHarvest) {
+		return true
+	}
+	e := event.Harvest{P: idOfPlayer(p), Block: at.Pos, Hand: hand(off), Drops: *drops}
+	l.Bus.Fire(&e)
+	*drops = e.Drops
+	return !e.Cancelled
+}
+
+func (l Events) Shearing(p blocks.Player, at blocks.Place, tool item.Stack, off bool, drops *[]item.Stack) bool {
+	if !l.Bus.Wants(event.KindShearBlock) {
+		return true
+	}
+	e := event.ShearBlock{P: idOfPlayer(p), Block: at.Pos, Tool: tool, Hand: hand(off), Drops: *drops}
+	l.Bus.Fire(&e)
+	*drops = e.Drops
+	return !e.Cancelled
+}
+
+func (l Events) Potting(p blocks.Player, at blocks.Place, plant item.Stack, in bool) bool {
+	if !l.Bus.Wants(event.KindFlowerPot) {
+		return true
+	}
+	e := event.FlowerPot{P: idOfPlayer(p), Block: at.Pos, It: plant, Places: in}
+	l.Bus.Fire(&e)
 	return !e.Cancelled
 }
 

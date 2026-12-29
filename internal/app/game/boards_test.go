@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/server"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
 )
 
@@ -54,6 +55,37 @@ func TestScoreboardSurvivesARestart(t *testing.T) {
 	if got := r.run("list"); !strings.Contains(got, "[R] Alice") {
 		t.Errorf("the list says %s", got)
 	}
+}
+
+func TestEmptyTeamsAreNotSaved(t *testing.T) {
+	for _, all := range []bool{true, false} {
+		d := newDisk(testData())
+		r := start(t, d, func(o *Options) { o.NoEmptyTeams = !all })
+		r.run("team add red")
+		r.run("team add blue")
+		r.run("team join red Alice")
+		r.stop(server.ExitOK)
+		if teams, _ := d.saved(boardData).List("Teams"); teams.Len() != map[bool]int{true: 2, false: 1}[all] {
+			t.Errorf("all %v: %d teams are saved", all, teams.Len())
+		}
+	}
+}
+
+func TestTeamsOfPlayersOnly(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
+	r.run("team add red")
+	r.run("summon cow 1 5 1 {Tags:[x]}")
+	r.run("team join red @e[tag=x]")
+	r.do(func() {
+		for _, only := range []bool{false, true} {
+			r.main().settings.OnlyPlayerTeams = only
+			for _, e := range r.main().level.Ents.InChunk(geom.ChunkPos{}) {
+				if in := r.teamOf(e) != nil; in == only {
+					t.Errorf("only players %v: the cow has a team: %v", only, in)
+				}
+			}
+		}
+	})
 }
 
 func TestObjectivesCount(t *testing.T) {
@@ -131,4 +163,34 @@ func TestWaysCount(t *testing.T) {
 	}
 	before := r.score("time", "Alice")
 	r.until("the time", func() bool { return r.score("time", "Alice") > before && before > 0 })
+}
+
+// Datapacks notice who sneaks by a score that they set back to zero, so it has to count from there and stand still in between.
+func TestTimesCountOn(t *testing.T) {
+	r := start(t, newDisk(testData()), func(o *Options) { o.Statistics = true })
+	a := r.join("Alice")
+	a.push(in.Input{Flags: keyboardDown})
+	a.wait(20)
+	r.run("scoreboard objectives add sneaks minecraft.custom:minecraft.sneak_time")
+	r.run("scoreboard objectives add life minecraft.custom:minecraft.time_since_death")
+	r.run("scoreboard players set Alice life 1000")
+	a.wait(5)
+	if n := r.score("sneaks", "Alice"); n < 3 || n > 15 {
+		t.Errorf("a new objective counts %d ticks of sneaking", n)
+	}
+	if n := r.score("life", "Alice"); n < 1003 || n > 1015 {
+		t.Errorf("a score that was set goes on with %d", n)
+	}
+	a.push(in.Input{})
+	a.settle()
+	r.run("scoreboard players set Alice sneaks 0")
+	a.wait(5)
+	if n := r.score("sneaks", "Alice"); n != 0 {
+		t.Errorf("sneaking for %d ticks without the key", n)
+	}
+	r.run("damage Alice 1000 minecraft:generic_kill")
+	a.settle()
+	if n := r.score("life", "Alice"); n > 10 {
+		t.Errorf("%d ticks since a death just now", n)
+	}
 }

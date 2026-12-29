@@ -1,6 +1,7 @@
 package gopher.live.event;
 
 import com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent;
+import com.destroystokyo.paper.event.player.PlayerHandshakeEvent;
 import com.destroystokyo.paper.event.profile.ProfileWhitelistVerifyEvent;
 import gopher.gen.Admission;
 import gopher.gen.Events;
@@ -28,6 +29,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.Objects;
 import java.util.UUID;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.resource.ResourcePackStatus;
@@ -52,6 +54,7 @@ final class LoginEvents {
     private LoginEvents() {}
 
     static void register(EventBridge bridge) {
+        bridge.on(Events.PlayerHandshake.NUMBER, LoginEvents::greeted, PlayerHandshakeEvent.class);
         bridge.on(Events.PlayerLogin.NUMBER, LoginEvents::login, PlayerLoginEvent.class, ProfileWhitelistVerifyEvent.class,
                 PlayerServerFullCheckEvent.class, PlayerConnectionValidateLoginEvent.class);
         bridge.on(Events.GuestArrival.NUMBER, LoginEvents::arrived, PlayerConnectionInitialConfigureEvent.class,
@@ -64,6 +67,22 @@ final class LoginEvents {
         bridge.on(Events.GuestPack.NUMBER, LoginEvents::unpacked);
         bridge.on(Events.GuestSettings.NUMBER, LoginEvents::changed);
         bridge.on(Events.CookieAnswer.NUMBER, (Events.CookieAnswer e) -> Live.cookies().answered(e.who(), e.key(), e.data()));
+    }
+
+    /** Without a proxy that tells who the players are, nothing counts until a listener takes the refusal back. */
+    private static void greeted(Events.PlayerHandshake e) {
+        PlayerHandshakeEvent event = new PlayerHandshakeEvent(e.original(), e.from(), !e.forwarded());
+        if (!EventBridge.call(e, event)) {
+            return;
+        }
+        if (event.isFailed()) {
+            e.refusal(Wire.text(Objects.requireNonNullElse(event.failMessage(), Component.empty())));
+            return;
+        }
+        e.host(Objects.requireNonNullElse(event.getServerHostname(), ""));
+        e.address(Objects.requireNonNullElse(event.getSocketAddressHostname(), ""));
+        e.id(event.getUniqueId());
+        e.props(Objects.requireNonNullElse(event.getPropertiesJson(), ""));
     }
 
     /** Each listener sees what the ones before it have decided. */
@@ -159,6 +178,9 @@ final class LoginEvents {
     /** Runs beside the server thread, and the player waits for it. */
     private static void arrived(Events.GuestArrival e) {
         HostGuest.Configuration connection = Live.guests().meet(e.who());
+        if (connection == null) {
+            return;
+        }
         if (e.again()) {
             if (EventBridge.hasListener(PlayerConnectionReconfigureEvent.getHandlerList())) {
                 EventBridge.call(e, new PlayerConnectionReconfigureEvent(connection));
@@ -184,6 +206,9 @@ final class LoginEvents {
     /** Runs beside the server thread as well. */
     private static void configured(Events.PlayerConfigured e) {
         HostGuest.Configuration connection = Live.guests().meet(e.who());
+        if (connection == null) {
+            return;
+        }
         Location at = Wire.location(e.at());
         AsyncPlayerSpawnLocationEvent event = new AsyncPlayerSpawnLocationEvent(connection, at.clone(), e.fresh());
         EventBridge.call(e, event);

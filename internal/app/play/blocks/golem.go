@@ -14,14 +14,29 @@ func placedHead(l *level, p pos, s, old state, _ bool) {
 	if l.kind(old).placed != nil && l.b.data.Blocks[l.kind(old).id].Class == l.b.data.Blocks[l.kind(s).id].Class {
 		return
 	}
+	if g, ok := l.bodyBelow(p); ok && l.assemble(g.kind, g.at, g.why) {
+		l.takeApart(append([]pos{p}, g.parts...)...)
+		if g.box != block.Air {
+			l.set(block.Next(p, geom.Down), l.b.table.Turn(g.box, l.b.table.Facing(s)), notify)
+		}
+	}
+}
+
+// torso is a golem that only lacks its head.
+type torso struct {
+	kind  key.Key
+	why   string
+	at    geom.Vec3
+	parts []pos // that go with it
+	box   state // what is left of its chest, air for nothing
+}
+
+func (l *level) bodyBelow(p pos) (torso, bool) {
 	k := &l.b.known
 	chest, feet := block.Next(p, geom.Down), block.Far(p, geom.Down, 2)
-	feetAt := geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y) - 1.95, Z: float64(p.Z) + 0.5}
+	at := geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y) - 1.95, Z: float64(p.Z) + 0.5}
 	if l.b.is(l.get(chest), k.snowBlock) && l.b.is(l.get(feet), k.snowBlock) {
-		if l.assemble("minecraft:snow_golem", feetAt, "BUILD_SNOWMAN") {
-			l.takeApart(p, chest, feet)
-		}
-		return
+		return torso{kind: "minecraft:snow_golem", why: "BUILD_SNOWMAN", at: at, parts: []pos{chest, feet}}, true
 	}
 	if l.b.is(l.get(chest), k.ironBlock) && l.b.is(l.get(feet), k.ironBlock) {
 		for _, side := range [2]face{geom.East, geom.South} {
@@ -30,19 +45,15 @@ func placedHead(l *level, p pos, s, old state, _ bool) {
 				return l.air(block.Next(row, side)) && l.air(block.Next(row, block.Opposite(side)))
 			}
 			if l.b.is(l.get(left), k.ironBlock) && l.b.is(l.get(right), k.ironBlock) && free(p) && free(feet) {
-				if l.assemble("minecraft:iron_golem", feetAt, "BUILD_IRONGOLEM") {
-					l.takeApart(p, chest, left, right, feet)
-				}
-				return
+				return torso{kind: "minecraft:iron_golem", why: "BUILD_IRONGOLEM", at: at, parts: []pos{chest, left, right, feet}}, true
 			}
 		}
 	}
 	if box, ok := l.b.copperBox(l.get(chest)); ok {
-		if l.assemble("minecraft:copper_golem", geom.Vec3{X: feetAt.X, Y: float64(p.Y) + 0.05, Z: feetAt.Z}, "BUILD_COPPERGOLEM") {
-			l.takeApart(p)
-			l.set(chest, l.b.table.Turn(box, l.b.table.Facing(s)), notify)
-		}
+		at.Y = float64(p.Y) + 0.05
+		return torso{kind: "minecraft:copper_golem", why: "BUILD_COPPERGOLEM", at: at, box: box}, true
 	}
+	return torso{}, false
 }
 
 // assemble lets a golem appear, in versions that have it.

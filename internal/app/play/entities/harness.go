@@ -57,12 +57,7 @@ func (s *Entities) harness(p *Player, e *entity.Entity, m *Mob, slot int, st ite
 	if uint8(gear) == BodyArmor || uint8(gear) == Saddle {
 		m.Stays = true
 	}
-	s.wear(e, &m.Living, uint8(gear), st.WithCount(1))
-	chances, ok := e.Extra.Compound("drop_chances")
-	if !ok {
-		chances = nbt.NewCompound()
-	}
-	e.Extra.Put("drop_chances", chances.Clone().Put(place, alwaysDropped))
+	s.Harness(e, uint8(gear), st.WithCount(1))
 	p.use(slot, st)
 	return true
 }
@@ -90,7 +85,7 @@ func (s *Entities) unharness(p *Player, e *entity.Entity, m *Mob, slot int, st i
 		}
 		at := e.Body.Pos
 		at.Y += float64(e.Body.Size.Height) / 2
-		s.DropItem(s.Level(e), at, geom.Vec3{Y: 0.2}, worn, pickedAfter)
+		s.shed(e, s.Level(e), at, geom.Vec3{Y: 0.2}, worn)
 		s.noise(p.Entity, noise.Shear)
 		s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:player_sheared_equipment", Item: worn, Entity: e})
 		s.blunt(p, slot, st, 1)

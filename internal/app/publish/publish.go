@@ -30,7 +30,7 @@ type Looks interface {
 // chunks before it returns.
 type Chunks interface {
 	// View replaces what this viewer asked for before.
-	View(viewer uint32, l *tick.Level, center geom.ChunkPos, radius int32)
+	View(viewer uint32, l *tick.Level, center geom.ChunkPos, radius int32, makes bool)
 	Forget(viewer uint32)
 }
 
@@ -52,12 +52,15 @@ type Options struct {
 	Signal func(*entity.Entity) Signal
 	// Trusted reports whether a player sees hidden blocks in levels with AntiXray.Permission.
 	Trusted func(*entity.Entity) bool
-	Log     tick.Logger
+	// Explores reports whether spectators make new land in a level. Nil stands for yes.
+	Explores func(*tick.Level) bool
+	Log      tick.Logger
 }
 
 // Publisher owns everything between the state of the game and the frames of the connections.
 type Publisher struct {
 	Watch bool // collects News. Change it only on the tick goroutine
+	Asks  bool // entities wait for Viewer.Admit before a client sees them. Change it only on the tick goroutine
 
 	data    *registry.Data
 	codec   port.Codec
@@ -70,6 +73,7 @@ type Publisher struct {
 
 	antiXray func(*tick.Level) AntiXray
 	trusted  func(*entity.Entity) bool
+	explores func(*tick.Level) bool
 
 	signalOf     func(*entity.Entity) Signal
 	locatorPause uint64 // ticks after which a client is next
@@ -87,6 +91,12 @@ type Publisher struct {
 	groups []group
 	jobs   []*cell
 	stale  []stale // chunks that plugins want to be sent again
+
+	shared         []shared
+	sharedBytes    int
+	unsharedBefore uint64    // how many shared frames are gone
+	handedOut      uint64    // number of the first one that the workers have not given to everybody
+	watched        []*Viewer // that never wait for shared frames
 
 	cached      []*cell // with a chunk frame
 	hand        int     // where the search for old frames goes on
@@ -107,7 +117,7 @@ const ticksPerSecond = 20
 func New(o Options) *Publisher {
 	p := &Publisher{
 		data: o.Data, codec: o.Codec, framer: o.Framer, network: o.Network, looks: o.Looks, chunks: o.Chunks, reachOf: o.Reach, log: o.Log,
-		antiXray: o.AntiXray, trusted: o.Trusted, signalOf: o.Signal,
+		antiXray: o.AntiXray, trusted: o.Trusted, explores: o.Explores, signalOf: o.Signal,
 		sendRate: math.MaxFloat32, workers: make([]worker, max(1, o.Workers)), bodies: map[entity.ID]*Viewer{}, byDim: map[key.Key]*level{},
 	}
 	p.SetSendRate(o.SendRate)
@@ -201,6 +211,7 @@ func (p *Publisher) prepare(*tick.Tick) int {
 	}
 	p.refresh()
 	p.signal()
+	p.handedOut = p.unsharedBefore + uint64(len(p.shared))
 	return p.viewerItems()
 }
 
@@ -211,6 +222,7 @@ func (p *Publisher) send(worker, item int) {
 	w := &p.workers[worker]
 	first := (item + int(p.now)) % p.viewerItems() * viewersPerItem
 	for _, v := range p.viewers[first:min(first+viewersPerItem, len(p.viewers))] {
+		v.catchUp()
 		w.serve(v)
 		w.links = append(w.links, v.link)
 	}
@@ -221,6 +233,7 @@ func (p *Publisher) send(worker, item int) {
 
 func (p *Publisher) finish(*tick.Tick) int {
 	p.network.Dispatch()
+	p.unshare()
 	for i := range p.workers {
 		w := &p.workers[i]
 		for _, t := range w.made {
@@ -331,11 +344,12 @@ func (p *Publisher) orderOf(radius int32) []geom.ChunkPos {
 
 // Add makes a viewer of a client in the play state. It sees nothing until it enters a level.
 func (p *Publisher) Add(link port.Link, body *entity.Entity, view int32) *Viewer {
-	v := &Viewer{p: p, link: link, body: body, rate: firstRate, openLimit: 1, acknowledge: noAck, index: len(p.viewers)}
+	v := &Viewer{p: p, link: link, body: body, rate: firstRate, openLimit: 1, acknowledge: noAck, index: len(p.viewers), heard: p.unsharedBefore + uint64(len(p.shared))}
 	v.SetView(view)
 	v.sent, v.old = newChunkSet(minView), newChunkSet(minView)
 	p.viewers = append(p.viewers, v)
 	p.bodies[body.ID] = v
+	p.watch(v)
 	return v
 }
 
@@ -344,6 +358,8 @@ func (p *Publisher) Remove(v *Viewer) {
 	if v.index < 0 {
 		return
 	}
+	v.catchUp()
+	p.unwatch(v)
 	if v.level != nil {
 		v.detach()
 	}
@@ -359,26 +375,12 @@ func (p *Publisher) Remove(v *Viewer) {
 	}
 }
 
-// Everyone sends m to all viewers at once.
-func (p *Publisher) Everyone(m out.Message) { p.share(m, func(*Viewer) bool { return true }) }
+// Everyone sends m to all viewers.
+func (p *Publisher) Everyone(m out.Message) { p.share(shared{frame: p.Frame(m)}) }
 
-// Everywhere sends m to all viewers in a level at once.
+// Everywhere sends m to all viewers in a level.
 func (p *Publisher) Everywhere(l *tick.Level, m out.Message) {
-	in := p.levelOf(l)
-	p.share(m, func(v *Viewer) bool { return v.level == in })
-}
-
-func (p *Publisher) share(m out.Message, wants func(*Viewer) bool) {
-	f := p.Frame(m)
-	if f == nil {
-		return
-	}
-	defer f.Release()
-	for _, v := range p.viewers {
-		if wants(v) {
-			v.link.Queue(f)
-		}
-	}
+	p.share(shared{frame: p.Frame(m), to: inLevel, level: p.levelOf(l)})
 }
 
 // Flush sends what is queued on a link that is not served any more.

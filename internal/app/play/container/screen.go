@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -39,6 +40,8 @@ type Player interface {
 type Screen struct {
 	Inv   *inventory.Inventory
 	Books BookLimit
+	// Count adds to a statistic of the player. It may be nil.
+	Count func(kind, name key.Key, n int64)
 
 	book     *recipe.Book
 	player   Player
@@ -48,6 +51,7 @@ type Screen struct {
 	own      *Window
 	open     *Window
 	closing  bool // the listener hears about it
+	over     bool // the player has left, and its inventory is saved
 	full     bool // the next Sync sends the whole window
 	offhand  bool // the next Sync sends the other hand
 	lastID   int32
@@ -74,7 +78,7 @@ func (s *Screen) Window() *Window {
 // of another window.
 func (s *Screen) Open(w *Window, title text.Text) bool {
 	s.Close(Replaced)
-	if s.closing || s.listener != nil && !s.listener.Opening(w, &title) {
+	if s.closing || s.listener != nil && !s.listener.Opening(w, &title) || s.over {
 		s.release(w)
 		return false
 	}
@@ -107,7 +111,14 @@ func (s *Screen) Retitle(title text.Text) bool {
 
 // Close ends the open window and tells the client. Items that would be gone with it go back to the player.
 func (s *Screen) Close(why Reason) {
+	s.over = s.over || why == Disconnected
 	if s.closing {
+		if s.over { // the listener has sent the player away, and what the window still has would miss the saved inventory
+			if s.open != nil {
+				s.release(s.open)
+			}
+			s.release(s.own)
+		}
 		return
 	}
 	if w := s.open; w != nil {
@@ -172,11 +183,19 @@ func (s *Screen) Give(x item.Stack) {
 
 // Sync runs once per tick, after the client's packets. It closes a window whose station is gone and sends what the client
 // does not know yet.
-func (s *Screen) Sync() {
+func (s *Screen) Sync() { s.turn(false) }
+
+// Rest stands for Sync in ticks in which changes may wait. What the client has asked for still goes out.
+func (s *Screen) Rest() { s.turn(true) }
+
+func (s *Screen) turn(calm bool) {
 	if s.open != nil && !s.open.valid() {
 		s.Close(OutOfReach)
 	}
 	s.drops, s.writing = max(s.drops-1, 0), max(s.writing-1, 0)
+	if calm && !s.full && !s.offhand {
+		return
+	}
 	w := s.refreshed()
 	if s.offhand && w != s.own {
 		s.syncOffhand()
@@ -196,6 +215,12 @@ func (s *Screen) refreshed() *Window {
 		w.refresh()
 	}
 	return s.Window()
+}
+
+// SlotOf returns the slot of the open window for a place in the inventory of the player. It is false when the window does not show it.
+func (s *Screen) SlotOf(place int) (slot int, ok bool) {
+	slot = s.Window().places[place]
+	return slot, slot != notInWindow
 }
 
 // Resend makes the next Sync send the whole window again.
@@ -287,8 +312,8 @@ func (s *Screen) allowed(w *Window, c *inventory.Click) (cursor *item.Stack, ok 
 	return cursor, ok && s.shows(w, id) && w.valid()
 }
 
-// shows is false when the window was closed, even if it was opened again.
-func (s *Screen) shows(w *Window, id int32) bool { return s.Window() == w && w.id == id }
+// shows is false when the window was closed, even if it was opened again, and when the player has left.
+func (s *Screen) shows(w *Window, id int32) bool { return !s.over && s.Window() == w && w.id == id }
 
 // Button presses a button of the window, such as an offer of the enchanting table.
 func (s *Screen) Button(m in.ContainerButton) {
@@ -318,8 +343,16 @@ func (s *Screen) Rename(m in.Rename) {
 
 // ChooseItem sets which item the bundle in a slot gives out next.
 func (s *Screen) ChooseItem(m in.BundleItem) {
-	if w := s.usable(); w != nil {
-		w.Choose(int(m.Slot), int(m.Item))
+	w := s.usable()
+	if w == nil {
+		return
+	}
+	slot := int(m.Slot)
+	was := w.Chosen(slot)
+	if w.Choose(slot, int(m.Item)); s.listener != nil {
+		if now := w.Chosen(slot); now != was {
+			s.listener.Scrolled(w, slot, was, now)
+		}
 	}
 }
 

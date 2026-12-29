@@ -2,7 +2,6 @@ package game
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 
@@ -18,7 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/structure"
 )
 
-// painter has the generator of the game put things into worlds that it has made.
+// painter has the game put things into worlds.
 type painter struct {
 	*Game
 	port.Painter
@@ -31,14 +30,8 @@ func (g *Game) painter() cmds.Painter {
 	return nil
 }
 
-var errNotOfTheGame = errors.New("only worlds with the terrain of Minecraft can have features and structures of the game")
-
 // Paint saves the chunks first, because the generator reads them from the disk.
 func (p painter) Paint(l *tick.Level, what port.Painting, done func(error)) {
-	if maker, _ := p.levels.generator(l.Dim); maker != p.opt.Terrain {
-		done(errNotOfTheGame)
-		return
-	}
 	if what.Seed == 0 {
 		what.Seed = p.rand.Int64()
 	}

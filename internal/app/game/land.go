@@ -7,9 +7,12 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -45,6 +48,8 @@ type land struct {
 	rules    []int32       // by registry id
 	ruleData *nbt.Compound // as it was read, with what this version does not know
 	border   cmds.Border
+	began    float64 // size of the border when it began to change
+	takes    int64   // ticks
 	wallData *nbt.Compound
 	sky      sky
 	rests    bool // nobody is there and nothing runs
@@ -158,7 +163,7 @@ func (r rules) Rules() []cmds.Rule {
 	var list []cmds.Rule
 	for id, d := range r.data.GameRules {
 		if !d.Hidden {
-			list = append(list, cmds.Rule{Name: r.ruleName(registry.ID(id)), Switch: d.Switch, Min: d.Min, Max: d.Max})
+			list = append(list, cmds.Rule{Name: r.ruleName(registry.ID(id)), Switch: d.Switch, Min: d.Min, Max: d.Max, Default: d.Default})
 		}
 	}
 	return list
@@ -252,6 +257,17 @@ func (l *land) turnBorder() {
 	}
 }
 
+// settled reports whether a border has got its size in this tick.
+func (l *land) settled(before int64) bool { return before > 0 && l.border.Ticks <= 0 }
+
+// clockName is the name of a clock, also of the only one of versions that do not have a registry of them.
+func (g *Game) clockName(id registry.ID) key.Key {
+	if g.dayOnly() || id == registry.None {
+		return overworld
+	}
+	return g.data.Reg[clockRegistry].Key(id)
+}
+
 type borders struct{ *Game }
 
 func (b borders) Border(l *tick.Level) cmds.Border { return b.land(l).border }
@@ -260,7 +276,14 @@ func (b borders) SetBorder(l *tick.Level, to cmds.Border) {
 	if to.Ticks <= 0 {
 		to.Target = to.Size
 	}
-	b.land(l).border = to
+	place := b.land(l)
+	if b.api != nil && !b.api.Bordering(l, place.border, &to) && to == place.border {
+		return
+	}
+	if to.Ticks > 0 && (to.Target != place.border.Target || to.Ticks != place.border.Ticks) {
+		place.began, place.takes = to.Size, to.Ticks
+	}
+	place.border = to
 	b.publisher.Everywhere(l, b.land(l).wall())
 }
 
@@ -384,7 +407,11 @@ func (g *Game) allClocks(l *land) *out.Time {
 	return m
 }
 
-type timepiece struct{ *Game }
+// timepiece sets clocks for a reason.
+type timepiece struct {
+	*Game
+	why plugapi.Skip
+}
 
 func (t timepiece) GameTime(*tick.Level) int64 { return t.levels.info.GameTime }
 
@@ -400,10 +427,26 @@ func (t timepiece) Clock(l *tick.Level, id registry.ID) cmds.Clock {
 }
 
 func (t timepiece) SetClock(l *tick.Level, id registry.ID, to cmds.Clock) {
-	place := t.placeOf(l)
+	if !t.opt.SharedTime {
+		t.turn(t.placeOf(l), id, to)
+		return
+	}
+	for place := range t.all() {
+		if place.level != nil {
+			t.turn(place, id, to)
+		}
+	}
+}
+
+func (t timepiece) turn(place *land, id registry.ID, to cmds.Clock) {
 	c := place.clockOf(id)
-	if to.Ticks != c.Ticks {
-		c.partial = 0
+	if skip := to.Ticks - c.Ticks; skip != 0 {
+		if t.api != nil && !t.api.Skipping(place.level, t.clockName(id), id == place.clock, t.why, &skip) {
+			skip = 0
+		}
+		if to.Ticks = c.Ticks + skip; skip != 0 {
+			c.partial = 0
+		}
 	}
 	c.Clock = to
 	t.publisher.Everywhere(place.level, &out.Time{Game: t.levels.info.GameTime, Clocks: []out.Clock{t.clockMessage(place, id)}})
@@ -419,7 +462,10 @@ func (g *Game) turnSky(t *tick.Tick) {
 	}
 	g.turnClocks()
 	for l := range g.all() {
-		l.turnBorder()
+		before := l.border.Ticks
+		if l.turnBorder(); l.settled(before) && g.api != nil && l.level != nil {
+			g.api.Bordered(l.level, l.began, l.border.Size, l.takes)
+		}
 		if l.sky.open {
 			g.turnWeather(l)
 		}
@@ -461,4 +507,31 @@ func (g *Game) spawnMessage(l *land) *out.SpawnPoint {
 	}
 	at, look := g.spawnIn(l)
 	return &out.SpawnPoint{World: l.dim.Key, Pos: at, Rot: look}
+}
+
+const loudReach = 32 // blocks from a player at which it hears what is farther away
+
+// loud lets everybody hear an event from the direction it comes from, when the rules want that.
+func (g *Game) loud(l *tick.Level, event string, at geom.BlockPos) bool {
+	code, known := g.data.LevelEvents[event]
+	if !known || !(rules{g}).on(l, "minecraft:global_sound_events") {
+		return false
+	}
+	for _, p := range g.people {
+		if p.session == nil || p.session.Gone() {
+			continue
+		}
+		here := p.body.Body.Pos
+		if p.session.Level() == l {
+			to := block.Middle(at)
+			d := geom.Vec3{X: to.X - here.X, Y: to.Y - here.Y, Z: to.Z - here.Z}
+			if n := math.Sqrt(d.X*d.X + d.Y*d.Y + d.Z*d.Z); n < loudReach {
+				here = to
+			} else {
+				here = geom.Vec3{X: here.X + d.X/n*loudReach, Y: here.Y + d.Y/n*loudReach, Z: here.Z + d.Z/n*loudReach}
+			}
+		}
+		p.Send(&out.WorldEvent{Code: code, Pos: block.At(here), Global: true})
+	}
+	return true
 }

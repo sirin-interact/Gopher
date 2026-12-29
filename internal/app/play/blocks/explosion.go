@@ -24,10 +24,11 @@ type Explosion struct {
 	Source *entity.Entity
 	By     *entity.Entity // who is to blame
 	Block  registry.State // the block that exploded, air without one
-	Gust   float32        // it pushes with this force, 0 for a real explosion
+	Gust   float32        // it pushes with this force, or pulls with one below 0, and does no harm; 0 for a real explosion
+	Hurts  bool           // the source too
 
 	Works        bool          // it does not break blocks but works them, such as buttons and doors
-	Walls        []registry.ID // when it works blocks, only these let nothing through; nil for the usual ones
+	Walls        []registry.ID // only these let nothing through; nil for the usual ones
 	Harm         key.Key       // damage type of a gust that hurts; empty for one that does not
 	Small, Large registry.ID   // particles, 0 for the usual ones
 	Sound        registry.ID   // 0 for the usual one
@@ -36,7 +37,7 @@ type Explosion struct {
 // Explode lets something explode. It reports false when a listener forbade it.
 func (b *Blocks) Explode(l *tick.Level, x Explosion) bool {
 	return b.of(l).explode(&explosion{
-		at: x.At, power: x.Power, fire: x.Fire, spares: x.Spares, decay: x.Decay, source: x.Source, by: x.By, block: x.Block, gust: x.Gust,
+		at: x.At, power: x.Power, fire: x.Fire, spares: x.Spares, decay: x.Decay, source: x.Source, by: x.By, block: x.Block, gust: x.Gust, hurts: x.Hurts,
 		works: x.Works, walls: x.Walls, harm: x.Harm, particles: [2]registry.ID{x.Small, x.Large}, sound: x.Sound,
 	})
 }
@@ -48,6 +49,7 @@ type explosion struct {
 	spares     bool
 	decay      bool
 	source, by being
+	hurts      bool // the source too
 	block      state
 	gust       float32
 	works      bool
@@ -89,7 +91,7 @@ func (l *level) explode(x *explosion) bool {
 	}
 	// A listener protects blocks, not beings. Those are hurt before it is asked.
 	pushed := l.hurtNear(x)
-	if x.gust > 0 && !x.works {
+	if x.gust != 0 && x.spares && !x.works {
 		l.showBlast(x, pushed)
 		return true
 	}
@@ -144,7 +146,7 @@ func (l *level) findBroken(x *explosion) {
 						break
 					}
 					switch {
-					case x.works:
+					case x.works || x.walls != nil:
 						if slices.Contains(x.walls, l.b.table.Block(s)) {
 							force = 0
 						}
@@ -153,12 +155,36 @@ func (l *level) findBroken(x *explosion) {
 					}
 					if force > 0 && !l.b.table.Any(s, registry.Air) && x.reach(p) {
 						x.broken = append(x.broken, p)
+						l.behead(x, p)
 					}
 					at = geom.Vec3{X: at.X + step.X, Y: at.Y + step.Y, Z: at.Z + step.Z}
 				}
 			}
 		}
 	}
+}
+
+// behead takes along the piston whose head is on its way through a place.
+func (l *level) behead(x *explosion, p pos) {
+	if base, ok := l.beheaded(p); ok && x.near(base) && x.reach(base) {
+		x.broken = append(x.broken, base)
+	}
+}
+
+func (l *level) beheaded(p pos) (base pos, ok bool) {
+	m := l.movingAt(p)
+	if l.settings.HeadlessPistons || m == nil || !m.source || !m.extending {
+		return base, false
+	}
+	base = block.Next(p, block.Opposite(m.facing))
+	s := l.get(base)
+	return base, l.kind(s).is(pistonBase) && l.extended(s) && l.b.table.Facing(s) == m.facing
+}
+
+// near tells whether a place is in the cube around the explosion.
+func (x *explosion) near(p pos) bool {
+	inside := func(v, low int32) bool { return v >= low && v < low+x.side }
+	return inside(p.X, x.corner.X) && inside(p.Y, x.corner.Y) && inside(p.Z, x.corner.Z)
 }
 
 // reach marks a place and reports whether it is new.
@@ -191,7 +217,7 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 	}
 	var near []being
 	l.Ents.InBox(box, func(e being) bool {
-		if e != x.source {
+		if e != x.source || x.hurts {
 			near = append(near, e)
 		}
 		return true
@@ -227,11 +253,11 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 			source = x.harm
 		}
 		if x.gust == 0 || x.harm != "" {
-			if l.b.env.Beings.Hurt(e, source, damage, x.by, x.source); e.Removed != entity.Alive {
+			if !l.b.env.Beings.Blow(e, source, damage, x.by, x.source) || e.Removed != entity.Alive {
 				continue
 			}
 		}
-		if x.gust > 0 {
+		if x.gust != 0 {
 			force *= float64(x.gust)
 		}
 		if who.Living && l.settings.NoKnockback {
@@ -370,7 +396,15 @@ func (l *level) breakBlown(x *explosion) {
 			continue
 		}
 		k := l.kind(s)
-		if !k.is(explosive) {
+		if k.is(explosive) {
+			from := Nowhere
+			if x.source == nil {
+				from = block.At(x.at)
+			}
+			if !l.lights(p, s, FuseByBlast, x.source, from) {
+				continue
+			}
+		} else {
 			broken := Broken{Pos: p, State: s, Entity: l.entity(p), By: x.by}
 			if x.yield < 1 {
 				broken.Blast = 1 / max(x.yield, 0.001)
@@ -402,7 +436,7 @@ func (l *level) showBlast(x *explosion, pushed map[entity.ID]geom.Vec3) {
 		name = l.b.large
 	}
 	m.Particle, m.Sound = name, l.b.sounds.Explode
-	if x.gust > 0 {
+	if x.gust != 0 {
 		m.Particle, m.Sound = l.b.breath, l.b.sounds.WindBurst
 		if x.power >= 2 {
 			m.Particle = l.b.storm

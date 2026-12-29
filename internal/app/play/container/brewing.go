@@ -86,6 +86,9 @@ func (b *Brewing) Tick() Brewed {
 		if b.speed > 0 {
 			b.needed = int32(math.Ceil(float64(brewTicks / b.speed)))
 		}
+		if b.Listener != nil {
+			b.needed = max(b.Listener.Mixing(reagent, b.needed), 1)
+		}
 		b.left, b.reagent = b.needed, reagent.Item
 	default:
 		b.idle = b.Slots.Rev()
@@ -209,5 +212,7 @@ func (s *Screen) BrewingStand(st Station, b *Brewing) *Window {
 			p.add(int16(b.needed), int16(b.full))
 		}
 	}
+	w.numbers = func() []int32 { return []int32{b.left, b.fuel, b.needed, b.full} }
+	w.tune = func(what int, v int32) bool { return tuned(what, v, &b.left, &b.fuel, &b.needed, &b.full) }
 	return w
 }

@@ -24,12 +24,10 @@ type intention struct {
 	next     int32
 }
 
-func (s *Server) readIntention(c *stream) (h intention, err error) {
+func (s *Server) readIntention(c *stream, long bool) (h intention, err error) {
 	limit := maxHost
-	if s.Proxy != nil {
-		if channel, _ := s.Proxy.Query(); channel == "" {
-			limit = wire.MaxString
-		}
+	if long || s.forwarded() {
+		limit = wire.MaxString
 	}
 	id, r, err := c.next()
 	if err != nil {
@@ -48,13 +46,28 @@ func (s *Server) readIntention(c *stream) (h intention, err error) {
 	return h, nil
 }
 
+// forwarded reports whether a proxy writes into the host who the player is.
+func (s *Server) forwarded() bool {
+	if s.Proxy == nil {
+		return false
+	}
+	channel, _ := s.Proxy.Query()
+	return channel == ""
+}
+
 // typed returns the host:port that the player typed. Newer clients keep it in the query when an SRV record led elsewhere.
 func (h intention) typed() string {
 	host, _, _ := strings.Cut(h.host, "\x00")
 	host, query, found := strings.Cut(host, "?")
 	if found {
 		if q, _ := url.ParseQuery(query); q.Get("_o") != "" {
-			return q.Get("_o")
+			typed := q.Get("_o")
+			_, number, err := net.SplitHostPort(typed)
+			if err != nil {
+				host = typed
+			} else if _, err := strconv.ParseUint(number, 10, 16); err == nil {
+				return typed
+			}
 		}
 	}
 	return net.JoinHostPort(strings.TrimSuffix(host, "."), strconv.Itoa(int(h.port)))

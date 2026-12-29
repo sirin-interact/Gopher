@@ -168,7 +168,7 @@ func testMason(t *testing.T, version string) {
 	r = k.start(t, dir)
 	r.command("minecraft:datapack list")
 	r.says("There are 2 data pack(s) enabled: [vanilla (built-in)], [file/one (world)]")
-	r.says("There are 1 data pack(s) available: [file/two (world)]")
+	r.says("data pack(s) available: [file/two (world)]") // and the experiments of the game
 	r.stop()
 }
 

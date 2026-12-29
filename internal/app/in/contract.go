@@ -210,6 +210,7 @@ type (
 	}
 	Respawn      struct{ base }
 	WantStats    struct{ base }
+	WantRules    struct{ base }
 	ResourcePack struct {
 		base
 		ID     [16]byte
@@ -263,6 +264,10 @@ type (
 	ChooseDifficulty struct {
 		base
 		Difficulty uint8
+	}
+	SetRules struct { // of the game, as an operator has typed them
+		base
+		Rules []Rule
 	}
 	Visit struct { // a spectator goes to somebody
 		base
@@ -384,4 +389,10 @@ type Signed struct {
 	Time, Salt int64
 	Signatures []*signed.Signature
 	Seen       signed.Seen
+}
+
+// Rule is a game rule with its value as a text.
+type Rule struct {
+	Name  key.Key
+	Value string
 }

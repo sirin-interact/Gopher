@@ -113,11 +113,16 @@ func (h *hall) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, _ entity.ID, m out.
 func (h *hall) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
 func (h *hall) Send(m out.Message)                            { h.heard = append(h.heard, m) }
 
-type pockets struct{ slots [41]item.Stack }
+type pockets struct {
+	slots [41]item.Stack
+	rev   uint64
+}
 
 func (p *pockets) Get(i int) item.Stack    { return p.slots[i] }
-func (p *pockets) Set(i int, s item.Stack) { p.slots[i] = s }
+func (p *pockets) Set(i int, s item.Stack) { p.slots[i], p.rev = s, p.rev+1 }
+func (p *pockets) Rev() uint64             { return p.rev }
 func (p *pockets) Give(s item.Stack, _ int) item.Stack {
+	p.rev++
 	for i := range p.slots {
 		if p.slots[i].Count == 0 {
 			p.slots[i] = s
@@ -140,6 +145,7 @@ type nothing struct{ portals int }
 
 func (*nothing) Release(blocks.Place, *blocks.Brood) blocks.Birth { return blocks.NoRoom }
 
+func (*nothing) Revive(*tick.Level, geom.Vec3, float32, any) bool   { return true }
 func (*nothing) Hatch(*tick.Level, key.Key, geom.Vec3, string) bool { return true }
 func (n *nothing) InPortal(*entity.Entity, blocks.Place)            { n.portals++ }
 func (*nothing) Dispense(_ blocks.Place, _ geom.Face, _ string, s item.Stack, _ *registry.Dispense) (item.Stack, bool) {
@@ -149,9 +155,9 @@ func (*nothing) Dispense(_ blocks.Place, _ geom.Face, _ string, s item.Stack, _ 
 // trunks are the chests and hoppers on vehicles.
 type trunks struct{ blocks.Goods }
 
-func (x *trunks) Hold(slots int) entities.Hold                                                 { return x.Inventory(slots).(entities.Hold) }
-func (*trunks) Fill(*tick.Level, geom.BlockPos, key.Key, int64, *entity.Entity, entities.Hold) {}
-func (*trunks) Show(*entities.Player, *entity.Entity, entities.Hold) bool                      { return false }
+func (x *trunks) Hold(slots int) entities.Hold                                                  { return x.Inventory(slots).(entities.Hold) }
+func (*trunks) Fill(*tick.Level, *entity.Entity, key.Key, int64, *entity.Entity, entities.Hold) {}
+func (*trunks) Show(*entities.Player, *entity.Entity, entities.Hold) bool                       { return false }
 
 type quietLog struct{ t testing.TB }
 

@@ -58,6 +58,7 @@ func (b *Blocks) ClickOn(p Player, m *in.UseOn) Reaction {
 		b.correct(p, m.Pos)
 		return Passed
 	}
+	p = steady{p, p.Hand()}
 	c := &Click{By: p, Off: m.Off, Side: m.Face, Stack: p.Held(m.Off)}
 	for i, at := range [3]*float64{&c.Cursor.X, &c.Cursor.Y, &c.Cursor.Z} {
 		if v := float64(m.Cursor[i]); math.Abs(v-0.5) <= 0.5000001 {
@@ -112,6 +113,9 @@ func (l *level) click(at pos, c *Click) result {
 	if useBlock && !(c.By.Sneaking() && hands) {
 		if k.useWith != nil && !empty(c.Stack) {
 			if r := k.useWith(l, at, s, c); r != passed {
+				if r == done && !l.b.table.In(s, l.b.unsung) {
+					l.b.countUse(c)
+				}
 				return r
 			}
 		}
@@ -124,7 +128,16 @@ func (l *level) click(at pos, c *Click) result {
 	if !useItem || empty(c.Stack) {
 		return passed
 	}
-	return l.apply(at, c)
+	r := l.apply(at, c)
+	if r == done {
+		l.b.countUse(c)
+	}
+	return r
+}
+
+// countUse adds the item of a click to the statistics.
+func (b *Blocks) countUse(c *Click) {
+	b.env.Count.Add(c.By.Body(), feat.Used, b.data.Items[c.Stack.Item].Key, 1)
 }
 
 func byBlock(r result) result {
@@ -137,10 +150,18 @@ func byBlock(r result) result {
 // apply uses the item in the hand on a block.
 func (l *level) apply(at pos, c *Click) result {
 	b, k := l.b, &l.b.known
+	if !c.By.Fits(c.Off, at) {
+		return passed
+	}
 	id := c.Stack.Item
 	if tool := b.env.Items.Transformer(c.Stack); tool != "" {
 		if r := l.transform(at, c, tool); r != passed {
 			return r
+		}
+		if tool == "axe" {
+			if r := l.reviveStatue(at, c); r != passed {
+				return r
+			}
 		}
 		if tool == "shovel" {
 			if s := l.get(at); l.kind(s).is(campfire) && b.table.Is(s, block.Lit) {
@@ -149,6 +170,14 @@ func (l *level) apply(at pos, c *Click) result {
 		}
 	}
 	switch id {
+	case k.shears:
+		return l.trim(at, c)
+	case k.potion:
+		if c.Side == geom.Down || !b.env.Items.IsWater(c.Stack) || !l.muddy(at, c.By.Body()) {
+			return passed
+		}
+		l.swapFor(c, one(k.bottle))
+		return done
 	case k.boneMeal:
 		return l.useBoneMeal(at, c)
 	case k.flint, k.fireCharge:
@@ -166,10 +195,42 @@ func (l *level) apply(at pos, c *Click) result {
 	return passed
 }
 
+// trim keeps a vine from growing any longer.
+func (l *level) trim(at pos, c *Click) result {
+	s := l.get(at)
+	if !l.b.table.In(s, l.b.tips) || fullyGrownVine(l, at, s) {
+		return passed
+	}
+	next := l.b.table.With(s, block.Age, maxVineAge)
+	if !c.By.Allowed(at, next) {
+		return refused
+	}
+	l.sound(at, l.b.sounds.VineCrop, 1, 1, 0)
+	l.set(at, next, notify)
+	l.wearOut(c, 1)
+	return done
+}
+
+// muddy lets water soak into soil. It is false for all other blocks.
+func (l *level) muddy(at pos, by being) bool {
+	s := l.get(at)
+	if !l.b.table.In(s, l.b.soaks) || l.b.known.mud == block.Air || !l.b.env.Listener.Touching(by, l.place(at, s), l.b.known.mud) || l.get(at) != s {
+		return false
+	}
+	top := block.Middle(at)
+	top.Y += 0.5
+	l.smoke(top, "splash", 5, 0.25, 1)
+	l.sound(at, l.b.sounds.Splash, 1, 1, 0)
+	l.sound(at, l.b.sounds.BottleEmpty, 1, 1, 0)
+	l.noiseAt(noise.FluidPlace, at, by, 0)
+	l.set(at, l.b.known.mud, notify)
+	return true
+}
+
 // smother puts out a campfire with a shovel.
 func (l *level) smother(at pos, s state, c *Click) result {
 	next := l.b.table.Put(s, block.Lit, false)
-	if !c.By.Builds(at, next) || !l.b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s {
+	if !c.By.Allowed(at, next) || !l.b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s {
 		return refused
 	}
 	l.happen(at, "SOUND_EXTINGUISH_FIRE", 0, 0)
@@ -232,7 +293,11 @@ func (b *Blocks) wear(p Player, off bool, held item.Stack, points int32) {
 	lost = b.env.Listener.Wearing(p, off, points, lost)
 	// The listener may have changed the item, but only the same kind of tool wears off.
 	if now := p.Held(off); lost > 0 && now.Item == held.Item && now.Count > 0 {
-		p.SetHeld(off, b.env.Items.Worn(now, lost))
+		left := b.env.Items.Worn(now, lost)
+		if p.SetHeld(off, left); empty(left) {
+			b.env.Count.Add(p.Body(), feat.Broken, b.data.Items[now.Item].Key, 1)
+			b.env.Beings.Shatter(p.Body(), off)
+		}
 	}
 }
 
@@ -282,11 +347,16 @@ func (l *level) build(at pos, c *Click) result {
 		}
 	}
 	s, ok := l.choose(w, c.Stack.Item)
-	s = l.b.marked(s, c.Stack)
-	if !ok || !p.Builds(w.at, s) || !l.free(w.at, s) {
+	if s == block.Air {
+		return refused
+	}
+	if s = l.b.marked(s, c.Stack); !p.Allowed(w.at, s) {
 		return refused
 	}
 	old := l.get(w.at)
+	if !l.b.env.Listener.Fitting(p, l.place(w.at, s), c.Off, ok && l.free(w.at, s)) || l.get(w.at) != old {
+		return refused
+	}
 	if !l.announcePlacing(w, s, old, at, c.Off) {
 		return refused
 	}
@@ -343,7 +413,12 @@ func (l *level) announcePlacing(w *placing, s, old state, against pos, off bool)
 	if _, ok := l.world.Set(w.at, s); !ok {
 		return false
 	}
-	allowed := l.b.env.Listener.Placing(w.by, l.place(w.at, s), old, against, off)
+	var more []Change
+	if l.kind(s).followed != nil {
+		half := block.Next(w.at, l.otherHalf(s))
+		more = []Change{{half, l.get(half)}}
+	}
+	allowed := l.b.env.Listener.Placing(w.by, l.place(w.at, s), old, more, against, off)
 	if l.get(w.at) != s {
 		return false
 	}
@@ -371,7 +446,7 @@ func (l *level) transform(at pos, c *Click, tool string) result {
 		if to.KeepProperties {
 			next = b.table.Copy(s, next)
 		}
-		if !c.By.Builds(at, next) || !b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s {
+		if !c.By.Allowed(at, next) || !b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s {
 			return refused
 		}
 		how := change(0)
@@ -387,7 +462,8 @@ func (l *level) transform(at pos, c *Click, tool string) result {
 			l.showEvent(at, t.LevelEvent, 0, 0)
 		}
 		if t.Loot != "" {
-			l.spoilTable(block.Next(at, c.Side), t.Loot, c.Stack, s)
+			to := block.Next(at, c.Side)
+			l.scatter(to, l.rolled(to, t.Loot, c.Stack, s))
 		}
 		if l.b.env.Items.StackSize(c.Stack) == 1 {
 			l.wearOut(c, t.Damage)
@@ -419,11 +495,18 @@ func (l *level) attack(p Player, at pos, s state) {
 
 // Use handles the use of an item in the air: buckets, bottles and plants that float find their own target.
 func (b *Blocks) Use(p Player, off bool) bool {
-	l, k := b.of(p.Level()), &b.known
+	l := b.of(p.Level())
+	p = steady{p, p.Hand()}
 	c := &Click{By: p, Off: off, Stack: p.Held(off)}
-	if empty(c.Stack) || p.Spectator() {
+	if empty(c.Stack) || p.Spectator() || !l.useInAir(c) {
 		return false
 	}
+	b.countUse(c)
+	return true
+}
+
+func (l *level) useInAir(c *Click) bool {
+	b, k, p, off := l.b, &l.b.known, c.By, c.Off
 	switch id := c.Stack.Item; {
 	case id == k.bucket:
 		return l.scoop(c)
@@ -437,7 +520,7 @@ func (b *Blocks) Use(p Player, off bool) bool {
 		return l.fillBottle(c)
 	case b.data.Items[id].Block > 0 && b.kinds[b.data.Items[id].Block].is(floating):
 		at, side, ok := l.aim(p, true)
-		if !ok {
+		if !ok || !p.Fits(off, at) {
 			return false
 		}
 		c.Side = side
@@ -483,7 +566,7 @@ func (l *level) scooped(s state) bool {
 func (l *level) scoop(c *Click) bool {
 	t, k := l.b.table, &l.b.known
 	at, side, ok := l.aim(c.By, true)
-	if !ok || !c.By.Builds(at, block.Air) {
+	if !ok || !c.By.Fits(c.Off, at) || !c.By.Allowed(at, block.Air) {
 		return false
 	}
 	s := l.get(at)
@@ -520,7 +603,7 @@ func (l *level) scoop(c *Click) bool {
 
 func (l *level) pour(c *Click, fluid state) bool {
 	at, side, ok := l.aim(c.By, false)
-	if !ok {
+	if !ok || !c.By.Fits(c.Off, at) {
 		return false
 	}
 	t := l.b.table
@@ -529,20 +612,20 @@ func (l *level) pour(c *Click, fluid state) bool {
 	}
 	full := c.Stack
 	s, ok := l.world.Get(at)
-	if !ok || !l.inside(at) || !c.By.Builds(at, fluid) || !l.b.env.Listener.Filling(c.By, l.place(at, s), side, false, c.Off) || l.get(at) != s {
+	if !ok || !l.inside(at) || !c.By.Allowed(at, fluid) || !l.b.env.Listener.Filling(c.By, l.place(at, s), side, false, c.Off) || l.get(at) != s {
 		l.b.correct(c.By, at)
 		return false
 	}
-	if !l.empty(at, fluid, full) {
+	if !l.empty(at, fluid, full, func() { l.swapFor(c, one(l.b.known.bucket)) }) {
 		l.b.correct(c.By, at)
 		return false
 	}
-	l.swapFor(c, one(l.b.known.bucket))
 	return true
 }
 
 // empty lets everything out of a bucket: a fluid, and the being that swims in it. Some beings need no water.
-func (l *level) empty(at pos, fluid state, bucket item.Stack) bool {
+// paid takes the bucket away, before anybody hears of the being.
+func (l *level) empty(at pos, fluid state, bucket item.Stack, paid func()) bool {
 	b, sound := l.b, registry.ID(0)
 	kind := b.data.InBucket(bucket.Item)
 	if kind != registry.None {
@@ -557,6 +640,7 @@ func (l *level) empty(at pos, fluid state, bucket item.Stack) bool {
 				return false
 			}
 			l.sound(at, b.sounds.BucketEmptyCube, 1, 1, 0)
+			paid()
 			b.env.Beings.Pour(l.Level, at, bucket)
 			return true
 		}
@@ -564,7 +648,7 @@ func (l *level) empty(at pos, fluid state, bucket item.Stack) bool {
 	if !l.pourInto(at, fluid, sound) {
 		return false
 	}
-	if kind != registry.None {
+	if paid(); kind != registry.None {
 		b.env.Beings.Pour(l.Level, at, bucket)
 	}
 	return true
@@ -645,7 +729,7 @@ func (l *level) kindle(at pos, c *Click) result {
 		}
 	}
 	old := l.get(target)
-	if !c.By.Builds(target, now) || !b.env.Listener.Igniting(l.place(target, old), spark, c.By.Body(), at) || l.get(target) != old {
+	if !c.By.Allowed(target, now) || !b.env.Listener.Igniting(l.place(target, old), spark, c.By.Body(), at) || l.get(target) != old {
 		return refused
 	}
 	sound, pitch := b.sounds.FlintUse, b.rand.Float32()*0.4+0.8
@@ -663,11 +747,21 @@ func (l *level) kindle(at pos, c *Click) result {
 }
 
 func (l *level) useBoneMeal(at pos, c *Click) result {
-	if !l.fertilize(at, c.By) {
+	if !l.fertilize(at, c.By) && !l.fertilizeWater(at, c.Side, c.By) {
 		return passed
 	}
 	l.spend(c)
 	return done
+}
+
+// fertilizeWater lets something grow in the water on a side of a block.
+func (l *level) fertilizeWater(at pos, side face, by Player) bool {
+	to := block.Next(at, side)
+	if !l.b.table.Sturdy(l.get(at), side, block.Full) || !l.feedWater(to, side, by) {
+		return false
+	}
+	l.happen(to, "PARTICLES_AND_SOUND_PLANT_GROWTH", 15, 0)
+	return true
 }
 
 func (l *level) fertilize(at pos, by Player) bool {

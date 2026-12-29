@@ -42,9 +42,9 @@ func TestAdvancements(t *testing.T) {
 		}},
 		{"trade", "villager_trade", `"item":{"items":"glass"}`, func() {
 			r.do(func() {
-				shop := container.Trader{Traded: func(*item.Offer) {}}
+				shop := container.Trader{Traded: func(*item.Offer, bool) {}}
 				shops{r.Game}.Open(who.body, who.body.Entity, &shop)
-				shop.Traded(&item.Offer{Result: item.Stack{Item: itemOf(r.data, "minecraft:glass"), Count: 1}})
+				shop.Traded(&item.Offer{Result: item.Stack{Item: itemOf(r.data, "minecraft:glass"), Count: 1}}, true)
 			})
 		}},
 		{"portal", "enter_block", `"block":"obsidian"`, func() {

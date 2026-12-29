@@ -219,6 +219,14 @@ func (s *Service) SaveAll(sync bool, done func(error)) {
 
 // SaveLevel returns when the device has everything in a level. Plugin threads are served meanwhile.
 func (s *Service) SaveLevel(ctx context.Context, l *tick.Level) error {
+	if err := s.WriteLevel(ctx, l); err != nil {
+		return err
+	}
+	return s.offTick(ctx, func() error { return s.opt.Store.Sync(ctx, l.Dim) })
+}
+
+// WriteLevel is SaveLevel without the device: whoever reads the files finds everything in them.
+func (s *Service) WriteLevel(ctx context.Context, l *tick.Level) error {
 	lv := s.of(l)
 	if lv.closed.Load() {
 		return ErrClosed
@@ -226,12 +234,22 @@ func (s *Service) SaveLevel(ctx context.Context, l *tick.Level) error {
 	if err := s.settleLevel(ctx, lv, true); err != nil {
 		return fmt.Errorf("save %s: %w", lv.Dim.Key, err)
 	}
-	return s.offTick(ctx, func() error { return s.opt.Store.Sync(ctx, lv.Dim) })
+	return nil
 }
 
 func (s *Service) AutoSave() bool { return !s.manual }
 
-func (s *Service) SetAutoSave(on bool) { s.manual = !on }
+// SetAutoSave says whether levels are saved by themselves, those that are open and all that come.
+func (s *Service) SetAutoSave(on bool) {
+	s.manual = !on
+	for _, lv := range s.open {
+		lv.manual = !on
+	}
+}
+
+// Saves reports whether a level is saved by itself, and SetSaves changes that for it alone.
+func (s *Service) Saves(l *tick.Level) bool        { return !s.of(l).manual }
+func (s *Service) SetSaves(l *tick.Level, on bool) { s.of(l).manual = !on }
 
 // newRound lists the chunks to look at. Those that come later were just read or made and can wait for the next round.
 func (s *Service) newRound(lv *level) {
@@ -246,7 +264,7 @@ func (s *Service) newRound(lv *level) {
 func (s *Service) saveSome(until time.Duration) {
 	open := false
 	for _, lv := range s.open {
-		if len(s.flushes) == 0 && (s.manual || s.opt.AutoSave(lv.Dim) <= 0) {
+		if len(s.flushes) == 0 && (lv.manual || s.opt.AutoSave(lv.Dim) <= 0) {
 			continue
 		}
 		if len(lv.unsaved) == 0 && s.now >= lv.roundEnds && len(s.flushes) == 0 {

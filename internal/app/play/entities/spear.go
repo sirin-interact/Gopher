@@ -62,7 +62,7 @@ func (s *Entities) Stab(p *Player) bool {
 		return false
 	}
 	ready, _ := nbt.AsFloat64(s.part(st, readyPart))
-	force := p.force(s)
+	force := s.Force(p)
 	if float64(force) < ready {
 		return false
 	}
@@ -81,7 +81,7 @@ func (s *Entities) Stab(p *Player) bool {
 		s.blunt(p, slot, st, points)
 	}
 	s.spearSounds(p, about, hit)
-	p.Tire(attackCost)
+	s.Tire(p, attackCost, Hitting)
 	s.lunges(p, MainHand, st)
 	return true
 }

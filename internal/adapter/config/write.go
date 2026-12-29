@@ -52,12 +52,7 @@ func (c *Config) appendProperties() error {
 	if len(missing) == 0 {
 		return nil
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
-	if err != nil {
-		return fmt.Errorf("config: add missing settings: %w", err)
-	}
-	_, err = f.Write(missing)
-	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+	if err := change(path, string(old)+string(missing)); err != nil {
 		return fmt.Errorf("config: add missing settings: %w", err)
 	}
 	return nil

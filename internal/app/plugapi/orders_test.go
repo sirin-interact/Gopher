@@ -121,7 +121,7 @@ func TestToldFields(t *testing.T) {
 			t.Fatalf("anvil: %d, %v", number, err)
 		}
 		r.screen(c).Rename(in.Rename{Name: "Excalibur"})
-		for field, want := range map[string]any{"locale": "de_de", "brand": "", "clientViewDistance": int32(3), "anvilText": "Excalibur"} {
+		for field, want := range map[string]any{"locale": "de_de", "brand": "", "host": "play.example", "clientViewDistance": int32(3), "anvilText": "Excalibur"} {
 			if v, err := core.EntityMeta(c.id, field); v != want || err != nil {
 				t.Errorf("%s is %v, %v", field, v, err)
 			}
@@ -135,7 +135,7 @@ func TestToldFields(t *testing.T) {
 				t.Errorf("a shield that waits for %d ticks waits for %v, %v", ticks, v, err)
 			}
 		}
-		for _, field := range []string{"hurtDirection", "drop_chances:mainhand"} {
+		for _, field := range []string{"hurtDirection"} {
 			r.wantErr(field, core.EntitySetMeta(c.id, field, int32(5)), ErrUnsupported)
 			if v, err := core.EntityMeta(c.id, field); err != nil || v.(*nbt.Compound).Len() != 0 {
 				t.Errorf("%s is %v, %v", field, v, err)

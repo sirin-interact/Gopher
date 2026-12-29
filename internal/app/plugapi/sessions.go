@@ -2,7 +2,11 @@ package plugapi
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"net/netip"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -11,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -19,6 +24,9 @@ import (
 func (a *API) Sessions() session.Events { return crowd{a} }
 
 type crowd struct{ *API }
+
+// knownChannels tells the host what a client has registered before the game, for which there is no event.
+const knownChannels = "gopher:channels"
 
 // shown turns a message that nobody sees into none at all.
 func shown(t *text.Text) *text.Text {
@@ -41,7 +49,7 @@ func (c crowd) Ping(ctx context.Context, q port.StatusQuery, r *port.StatusReply
 		return
 	}
 	e := event.ServerListPing{Address: q.Remote.String(), Host: q.Host, Motd: r.MOTD, Max: int32(r.Max), Online: int32(r.Online), Icon: r.Icon,
-		Version: r.VersionName, Protocol: c.data.Version.Protocol, Hidden: r.Hidden}
+		Version: r.VersionName, Protocol: c.data.Version.Protocol, Hidden: r.Hidden, Client: q.Protocol}
 	for _, p := range r.Sample {
 		e.Sample = append(e.Sample, profileOf(p))
 	}
@@ -67,6 +75,43 @@ func (a *API) Query(ctx context.Context, from string, full, listed bool, motd te
 		return
 	}
 	*x = port.Census{MOTD: e.Line, Version: e.Version, Map: e.Map, Online: int(e.Online), Max: int(e.Max), Host: e.Host, Port: uint16(e.Port), Names: e.Names, Software: e.Software, Plugins: e.Plugins}
+}
+
+func (c crowd) Greeter() func(context.Context, *port.Greeting) (bool, error) {
+	if !c.bus.Wants(event.KindPlayerHandshake) {
+		return nil
+	}
+	return c.greet
+}
+
+func (c crowd) greet(ctx context.Context, g *port.Greeting) (heard bool, err error) {
+	e := event.PlayerHandshake{Original: g.Host, From: g.Remote.Addr().String(), Forwarded: g.Forwarded}
+	if err := c.bus.FireAsync(ctx, &e); err != nil || e.Cancelled {
+		return false, err
+	}
+	if e.Refusal != nil {
+		g.Refusal = *e.Refusal
+		return true, nil
+	}
+	if e.Host != "" {
+		g.Host = e.Host
+	}
+	if e.Address != "" {
+		addr, err := netip.ParseAddr(e.Address)
+		if err != nil {
+			return false, fmt.Errorf("address of a plugin: %w", err)
+		}
+		g.Remote = netip.AddrPortFrom(addr.Unmap(), g.Remote.Port())
+	}
+	if e.ID != nil {
+		g.Known = &port.Profile{ID: *e.ID}
+		if e.Props != "" {
+			if err := json.Unmarshal([]byte(e.Props), &g.Known.Properties); err != nil {
+				return false, fmt.Errorf("properties of a plugin: %w", err)
+			}
+		}
+	}
+	return true, nil
 }
 
 func (c crowd) PreLogin(ctx context.Context, a port.LoginAttempt, v *port.Admission) error {
@@ -137,12 +182,17 @@ func (c crowd) Login(a port.LoginAttempt, v *port.Admission) {
 
 func (c crowd) Joined(p *session.Player, message *text.Text) {
 	id := c.meet(p).id
-	if !c.bus.Wants(event.KindPlayerJoin) {
-		return
+	if list := p.Channels(); len(list) > 0 && c.bus.Wants(event.KindPluginMessage) {
+		c.bus.Fire(&event.PluginMessage{P: id, Channel: knownChannels, Data: []byte(strings.Join(list, "\x00"))})
 	}
-	e := event.PlayerJoin{P: id, Message: shown(message)}
-	c.bus.Fire(&e)
-	put(message, e.Message)
+	if c.bus.Wants(event.KindPlayerJoin) {
+		e := event.PlayerJoin{P: id, Message: shown(message)}
+		c.bus.Fire(&e)
+		put(message, e.Message)
+	}
+	if body := p.Body(); c.bus.Wants(event.KindEntityEnters) && body.Removed == entity.Alive {
+		c.entering(body, p.Level())
+	}
 }
 
 // Left closes the window first, because afterwards the player is nobody any more to the plugins.
@@ -161,6 +211,9 @@ func (c crowd) Left(p *session.Player, message *text.Text) {
 		e := event.PlayerQuit{P: x.id, Message: shown(message), Reason: uint8(reason)}
 		c.bus.Fire(&e)
 		put(message, e.Message)
+	}
+	if body := p.Body(); body.Removed == entity.Alive {
+		beings{API: c.API}.Going(body, p.Level(), entities.LeftBehind)
 	}
 	c.part(x)
 }
@@ -289,8 +342,31 @@ func (c crowd) Completing(ctx context.Context, p *session.Player, line string, r
 	if err := c.bus.FireAsync(ctx, &e); err != nil {
 		return err
 	}
-	if r.List, r.Done = e.List, e.Done; e.Cancelled {
+	if r.List, r.Tips, r.Done = e.List, e.Tips, e.Done; e.Cancelled {
 		r.List, r.Done = nil, true
 	}
 	return nil
+}
+
+func (c crowd) Suggesting(p *session.Player, line string, words *out.Suggestions) bool {
+	if !c.bus.Wants(event.KindWordsSend) {
+		return true
+	}
+	e := event.WordsSend{P: idOf(p.Body()), Line: line, Start: words.Start, Length: words.Length, List: make([]string, len(words.List))}
+	for i, s := range words.List {
+		if e.List[i] = s.Text; s.Tip == nil {
+			continue
+		}
+		if e.Tips == nil {
+			e.Tips = slices.Repeat([]text.Text{text.Plain("")}, len(e.List))
+		}
+		e.Tips[i] = *s.Tip
+	}
+	c.bus.Fire(&e)
+	now := session.Completion{List: e.List, Tips: e.Tips}
+	words.Start, words.Length, words.List = e.Start, e.Length, make([]out.Suggestion, len(e.List))
+	for i, s := range e.List {
+		words.List[i] = out.Suggestion{Text: s, Tip: now.Tip(i)}
+	}
+	return !e.Cancelled
 }

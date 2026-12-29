@@ -169,6 +169,7 @@ func (g *game) Stands(l *tick.Level, e *entity.Entity, depth float64) bool {
 	return !s.Loaded || s.Stuck || s.Got.Y > -depth
 }
 func (g *game) Floats(*tick.Level, *entity.Entity) bool { return g.floats }
+func (*game) Hurries(*tick.Level, *entity.Entity) bool  { return true }
 
 func (g *game) Join(e *entity.Entity, at Place) {
 	g.edit(e, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = at.Pos, at.Rot, at.Rot.Yaw })
@@ -256,7 +257,7 @@ type events struct {
 	chatting    func(context.Context, *Player, *Said) error
 	completing  func(context.Context, string, *Completion) error
 	configuring func(context.Context, *Visitor) error
-	arriving    func(*Visitor, Place) (func(*Place), text.Text)
+	arriving    func(*Visitor, Place) (func(*Place), text.Text, error)
 	heard       func(*Visitor, in.Message)
 	departed    func(*Visitor, bool)
 }
@@ -272,8 +273,10 @@ func (e *events) Arriving(_ context.Context, v *Visitor, _ bool, find func() (Pl
 		return nil, text.Text{}, nil
 	}
 	at, err := find()
-	bring, why := e.arriving(v, at)
-	return bring, why, err
+	if err != nil {
+		return nil, text.Text{}, err
+	}
+	return e.arriving(v, at)
 }
 func (e *events) Heard(v *Visitor, m in.Message) {
 	if e.heard != nil {
@@ -291,6 +294,7 @@ func (e *events) Ping(ctx context.Context, _ port.StatusQuery, _ *port.StatusRep
 		e.ping(ctx)
 	}
 }
+func (e *events) Greeter() func(context.Context, *port.Greeting) (bool, error) { return nil }
 func (e *events) PreLogin(_ context.Context, a port.LoginAttempt, v *port.Admission) error {
 	if e.preLogin == nil {
 		return nil
@@ -340,8 +344,8 @@ func (e *events) Completing(ctx context.Context, _ *Player, line string, c *Comp
 
 type tickets struct{ open map[uint32]bool }
 
-func (t *tickets) View(id uint32, _ *tick.Level, _ geom.ChunkPos, _ int32) { t.open[id] = true }
-func (t *tickets) Forget(id uint32)                                        { delete(t.open, id) }
+func (t *tickets) View(id uint32, _ *tick.Level, _ geom.ChunkPos, _ int32, _ bool) { t.open[id] = true }
+func (t *tickets) Forget(id uint32)                                                { delete(t.open, id) }
 
 type network struct{}
 

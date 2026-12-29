@@ -3,6 +3,7 @@ package plugapi
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -93,6 +94,7 @@ var told = map[string]func(p *entities.Player, s *session.Player, a *API) any{
 	"idle":               func(_ *entities.Player, s *session.Player, _ *API) any { return int64(s.Idle()) },
 	"transferred":        func(_ *entities.Player, s *session.Player, _ *API) any { return truth(s.Transferred()) },
 	"brand":              func(_ *entities.Player, s *session.Player, _ *API) any { return s.Brand() },
+	"host":               func(_ *entities.Player, s *session.Player, _ *API) any { return s.Host() },
 	"clientViewDistance": func(_ *entities.Player, s *session.Player, _ *API) any { return int32(s.Settings().ViewDistance) },
 	"anvilText": func(p *entities.Player, _ *session.Player, a *API) any {
 		return a.game.Screen(p).Window().Name()
@@ -105,10 +107,22 @@ func undone(name string) bool {
 	case "hurtDirection":
 		return true
 	}
-	return strings.HasPrefix(name, cooldownField) || strings.HasPrefix(name, "drop_chances:")
+	return strings.HasPrefix(name, cooldownField)
 }
 
-const cooldownField = "cooldown:"
+const (
+	cooldownField = "cooldown:"
+	chanceField   = "drop_chances:" // with the number of the slot behind it
+)
+
+// chanceOf returns the chance that a mob drops a piece of its equipment. Everybody else drops all of it.
+func chanceOf(e *entity.Entity, slot string) any {
+	n, err := strconv.Atoi(slot)
+	if _, ok := e.Logic.(*entities.Mob); !ok || err != nil || n < 0 || n >= gearSlots {
+		return float32(1)
+	}
+	return entities.DropChance(e, uint8(n))
+}
 
 // coolDown keeps a player from using a group of items for some ticks.
 func (a *API) coolDown(e *entity.Entity, group string, v any) (bool, error) {
@@ -184,7 +198,7 @@ func (a *API) blowUp(e *entity.Entity, _ any) (bool, error) {
 	if a.extra(e, savedPowered) {
 		radius *= supercharged
 	}
-	a.game.Blocks.Explode(l, e.Body.Pos, float32(radius), false, true, e)
+	a.game.Blocks.Explode(l, e.Body.Pos, float32(radius), false, true, e, false)
 	return true, a.main.EntityRemove(int32(e.ID))
 }
 
@@ -196,7 +210,7 @@ func (a *API) setHome(e *entity.Entity, v any) (bool, error) {
 		return false, nil
 	}
 	if c.Len() == 0 {
-		p.Home = nil
+		a.game.Entities.SetHome(p, nil, entities.HomeByPlugin)
 		return true, nil
 	}
 	dimension, _ := c.String("dimension")
@@ -208,8 +222,8 @@ func (a *API) setHome(e *entity.Entity, v any) (bool, error) {
 	if len(pos) != 3 || !finite(yaw, pitch) || !a.hasWorld(key.Key(dimension)) {
 		return false, nil
 	}
-	p.Home = &entities.Home{Spot: entities.Spot{Dim: key.Key(dimension), Pos: geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}},
-		Rot: geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}, Forced: forced}
+	a.game.Entities.SetHome(p, &entities.Home{Spot: entities.Spot{Dim: key.Key(dimension), Pos: geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}},
+		Rot: geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}, Forced: forced}, entities.HomeByPlugin)
 	return true, nil
 }
 

@@ -43,6 +43,8 @@ func (a *API) make(where Loc, kind int32, data any) (*entity.Entity, error) {
 	if saved = saved.Clone(); saved == nil {
 		saved = nbt.NewCompound()
 	}
+	varied, _ := saved.Int32(fieldVaried)
+	saved.Delete(fieldVaried)
 	saved.Put("id", string(a.data.Entities[kind].Key)).Put("Pos", nbt.NewList(nbt.Double, p.X, p.Y, p.Z))
 	saved.Put("Rotation", nbt.NewList(nbt.Float, r.Yaw, r.Pitch))
 	a.ornament(kind, entities.Place{Level: l, Pos: p}, saved)
@@ -51,7 +53,36 @@ func (a *API) make(where Loc, kind int32, data any) (*entity.Entity, error) {
 		return nil, fmt.Errorf("%w: %w", ErrArgument, err)
 	}
 	e.Dim = l.Dim.Key
+	if varied != 0 {
+		// The biome decides about some looks. Without the chunk there is none.
+		if varied != variedInNewLand {
+			if _, _, err := a.chunk(int32(l.Index), blockAt(p).Chunk()); err != nil {
+				return nil, err
+			}
+		}
+		a.game.Entities.Vary(e, l, entities.ByPlugin)
+	}
 	return e, nil
+}
+
+// fieldVaried asks for a being like one that appears by itself.
+const (
+	fieldVaried     = "varied"
+	variedInNewLand = 2
+)
+
+// LandTake ends an entity from WorldMake that is going to be part of a new chunk.
+func (o ops) LandTake(id int32) (any, error) {
+	e, err := o.api.entity(id)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(o.api.unborn, e) {
+		return nil, fmt.Errorf("%w: entity %d is in a world already", ErrArgument, id)
+	}
+	saved := o.api.game.Entities.Save(e).Put("id", string(o.api.data.Entities[e.Type].Key))
+	o.api.abort(e)
+	return saved, nil
 }
 
 // WorldAdd puts an entity that was made before into its level. It reports false when another plugin refused.
@@ -63,6 +94,7 @@ func (o ops) WorldAdd(id int32, reason string) (bool, error) {
 	if !slices.Contains(o.api.unborn, e) || slices.Contains(o.api.arriving, e) {
 		return false, fmt.Errorf("%w: the entity is in a world or on its way there", ErrState)
 	}
+	entities.Arrived(e, entities.Reason(reason))
 	return o.api.add(e, func() bool { return o.api.spawning(e, reason) })
 }
 
@@ -72,6 +104,7 @@ func (o ops) WorldSpawn(where Loc, kind int32, data any, reason string) (int32, 
 	if err != nil {
 		return nobody, err
 	}
+	entities.Arrived(e, entities.Reason(reason))
 	if ok, err := o.api.add(e, func() bool { return o.api.spawning(e, reason) }); !ok || err != nil {
 		return nobody, err
 	}

@@ -41,6 +41,14 @@ type line struct {
 	uses int8      // in that tick
 }
 
+// Cast returns the bobber on the line of a player, or nil.
+func (s *Entities) Cast(p *Player) *entity.Entity {
+	if l := s.Level(p.Entity); l != nil && p.line.hook != 0 {
+		return l.Ents.ByID(p.line.hook)
+	}
+	return nil
+}
+
 const (
 	fishingRod key.Key = "minecraft:fishing_rod"
 
@@ -107,6 +115,7 @@ func (s *Entities) cast(p *Player, off bool) bool {
 
 // holdsRod reports whether a player still has a bobber on its line.
 func (s *Entities) holdsRod(p *Player, e *entity.Entity) bool {
-	return p.line.hook == e.ID && !p.Dead() && p.Mode != Spectator && between(p.Body.Pos, e.Body.Pos) <= sq(lineLength) &&
+	how := s.Angling(e)
+	return p.line.hook == e.ID && !p.Dead() && p.Mode != Spectator && how.reaches(p.Body.Pos, e.Body.Pos) &&
 		(s.isItem(p.equipment(MainHand), fishingRod) || s.isItem(p.equipment(OffHand), fishingRod))
 }

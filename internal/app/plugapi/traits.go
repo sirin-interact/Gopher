@@ -18,6 +18,7 @@ import (
 const (
 	savedPicksUp  = "CanPickUpLoot"
 	savedCooldown = "PortalCooldown"
+	savedHidden   = "Bukkit.invisible"
 )
 
 // shared are the flags of the schema that are bits of the flags every entity has.
@@ -158,6 +159,9 @@ func (o ops) EntitySetFlags(id int32, mask, value uint32) error {
 			} else {
 				e.SetFlag(a.known.flags, s.bit, on)
 			}
+			if s.flag == FlagInvisible && !isPlayer {
+				kept(e).PutBool(savedHidden, on)
+			}
 		})
 	}
 	each(FlagSilent, func(on bool) { e.Set(a.known.silent, on) })
@@ -217,14 +221,13 @@ func (a *API) tellAbilities(p *entities.Player) {
 }
 
 const (
-	fullAir      = 300
-	childhood    = 24000 // ticks
-	hurtPause    = 20
-	mostShock    = 72000
-	mostFood     = 20
-	hotbar       = 9
-	noAttackWait = 1 // of the strength of an attack
-	speedOfAPI   = 2 // times the speed that the game has
+	fullAir    = 300
+	childhood  = 24000 // ticks
+	hurtPause  = 20
+	mostShock  = 72000
+	mostFood   = 20
+	hotbar     = 9
+	speedOfAPI = 2 // times the speed that the game has
 )
 
 func (o ops) EntityGetNumber(id int32, what uint16) (float64, error) {
@@ -452,7 +455,7 @@ func (a *API) playerNumber(e *entity.Entity, n Num) (float64, bool) {
 	case NumWalkSpeed:
 		return float64(p.Abilities.WalkSpeed * speedOfAPI), true
 	case NumAttackCooldown:
-		return noAttackWait, true
+		return float64(a.game.Entities.Force(p)), true
 	case NumSleptFor:
 		return 0, true
 	}
@@ -466,7 +469,8 @@ func (a *API) playerNumber(e *entity.Entity, n Num) (float64, bool) {
 	case NumViewDistance:
 		return float64(s.View()), true
 	case NumSimulationDistance:
-		return float64(a.game.Sessions.Settings().Simulation), true
+		_, simulation := a.game.Worlds.Reach(s.Level())
+		return float64(simulation), true
 	}
 	return 0, false
 }
@@ -530,6 +534,9 @@ func (a *API) setBody(e *entity.Entity, n Num, v float64) (bool, error) {
 		age, err := whole(v, 0, math.MaxInt32)
 		if err == nil {
 			e.Age = age
+			if it, ok := e.Logic.(*entities.Item); ok {
+				it.SetAge(age)
+			}
 		}
 		return true, err
 	case NumPortalCooldown:

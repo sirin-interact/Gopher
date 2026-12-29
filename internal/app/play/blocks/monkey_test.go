@@ -15,6 +15,8 @@ import (
 // bush is what the saplings of these tests become.
 type bush struct{}
 
+func (bush) Flower(*tick.Level, geom.BlockPos, *rand.Rand) (registry.State, bool) { return 0, false }
+
 func (bush) Knows(feature key.Key) bool { return feature == "minecraft:spruce" }
 
 func (bush) Grow(l *tick.Level, feature key.Key, at geom.BlockPos, _ *rand.Rand) ([]Change, bool) {
@@ -73,24 +75,29 @@ func (m *meddler) act() bool {
 	return m.r.IntN(10) != 0
 }
 
-func (m *meddler) Wants() Frequent                                                 { return Updates | Currents }
-func (m *meddler) Updating(Place, geom.BlockPos) bool                              { return m.act() }
-func (m *meddler) Powering(_ Place, _ int, now *int)                               { *now = (*now + m.r.IntN(3)) % 20 }
-func (m *meddler) Damaging(Player, Place, geom.Face, *bool) bool                   { return m.act() }
-func (m *meddler) Breaking(Player, *Break) bool                                    { return m.act() }
-func (m *meddler) Placing(Player, Place, registry.State, geom.BlockPos, bool) bool { return m.act() }
-func (m *meddler) Using(Player, Place, *Click) (bool, bool)                        { return m.act(), m.act() }
-func (m *meddler) Filling(Player, Place, geom.Face, bool, bool) bool               { return m.act() }
-func (m *meddler) Becoming(Place, registry.State, Reason, geom.BlockPos) bool      { return m.act() }
-func (m *meddler) Flowing(Place, geom.BlockPos, geom.Face) bool                    { return m.act() }
-func (m *meddler) Moving(Place, geom.Face, bool, []geom.BlockPos) bool             { return m.act() }
-func (m *meddler) Exploding(*Blast) bool                                           { return m.act() }
+func (m *meddler) Wants() Frequent                               { return Updates | Currents }
+func (m *meddler) Updating(Place, geom.BlockPos) bool            { return m.act() }
+func (m *meddler) Powering(_ Place, _ int, now *int)             { *now = (*now + m.r.IntN(3)) % 20 }
+func (m *meddler) Damaging(Player, Place, geom.Face, *bool) bool { return m.act() }
+func (m *meddler) Breaking(Player, *Break) bool                  { return m.act() }
+func (m *meddler) Placing(Player, Place, registry.State, []Change, geom.BlockPos, bool) bool {
+	return m.act()
+}
+func (m *meddler) Using(Player, Place, *Click) (bool, bool)                   { return m.act(), m.act() }
+func (m *meddler) Filling(Player, Place, geom.Face, bool, bool) bool          { return m.act() }
+func (m *meddler) Becoming(Place, registry.State, Reason, geom.BlockPos) bool { return m.act() }
+func (m *meddler) Flowing(Place, geom.BlockPos, geom.Face) bool               { return m.act() }
+func (m *meddler) Moving(Place, geom.Face, bool, []geom.BlockPos) bool        { return m.act() }
+func (m *meddler) Exploding(*Blast) bool                                      { return m.act() }
 
 // Nothing a player, a machine and a plugin do together may break the rules of the package.
 func TestRandomPlay(t *testing.T) {
 	for seed := range uint64(12) {
 		m := &meddler{r: dice(seed)}
-		s := newScene(t, func(e *Env) { e.Listener, e.Flora, e.Chained = m, bush{}, 2000 }).floor()
+		s := newScene(t, func(e *Env) {
+			e.Listener, e.Flora, e.Chained = m, bush{}, 2000
+			e.Settings = decided(func(set *Settings) { set.Wires.Quick = seed%3 == 1 })
+		}).floor()
 		m.s, s.random = s, true
 		s.rules["minecraft:random_tick_speed"] = 30
 		s.sky.rain = seed%2 == 0

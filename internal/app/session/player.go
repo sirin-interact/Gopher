@@ -32,12 +32,14 @@ type Player struct {
 	errands  errands
 	latency  atomic.Int32 // milliseconds
 	unlisted atomic.Bool  // wants no mention in the server list
+	channels channels
 
 	body     *entity.Entity
 	level    *tick.Level
 	viewer   *publish.Viewer
 	settings in.Settings
 	ownView  int32 // chunks instead of those of the server, 0 for the same
+	told     reach // what the client knows
 	mode     int8
 	previous int8
 	death    *out.Death // nil when it never died
@@ -67,6 +69,9 @@ func (p *Player) Viewer() *publish.Viewer { return p.viewer }
 func (p *Player) Settings() in.Settings   { return p.settings }
 func (p *Player) Brand() string           { return p.brand }
 
+// Channels are those of plugins that the client listens to. Nobody may change the result.
+func (p *Player) Channels() []string { return p.channels }
+
 // Idle returns for how many ticks the player has done nothing, and Wake begins to count again.
 func (p *Player) Idle() uint64 { return p.s.now - min(p.active, p.s.now) }
 func (p *Player) Wake()        { p.active = p.s.now }
@@ -74,14 +79,27 @@ func (p *Player) Wake()        { p.active = p.s.now }
 // Transferred reports whether another server has sent the player here.
 func (p *Player) Transferred() bool { return p.given.moved }
 
+// Host returns the host:port that the player typed to get here.
+func (p *Player) Host() string { return p.given.host }
+
 func (p *Player) Mode() uint8 { return uint8(p.mode) }
 func (p *Player) Op() int     { return p.op }
 
 // Gone reports whether the player has left. Everything it does then has no effect.
 func (p *Player) Gone() bool { return p.gone }
 
-// Link is the connection. Its methods for any goroutine may be used while the player is in the game.
+// Link is the connection. Its methods for any goroutine may be used while the player is in the game. What it queues itself may
+// overtake messages for everybody, so everything else goes through Queue and Send.
 func (p *Player) Link() port.Link { return p.link }
+
+// Queue sends a frame that the caller releases afterwards.
+func (p *Player) Queue(f *buf.Frame) {
+	if p.viewer == nil {
+		p.link.Queue(f)
+		return
+	}
+	p.viewer.Queue(f)
+}
 
 // Latency may be called from any goroutine.
 func (p *Player) Latency() time.Duration { return time.Duration(p.latency.Load()) * time.Millisecond }
@@ -108,6 +126,9 @@ func (p *Player) Kick(reason text.Text) {
 func (p *Player) end(reason text.Text) {
 	if p.gone || p.leaving {
 		return
+	}
+	if p.viewer != nil {
+		p.viewer.CatchUp()
 	}
 	p.link.Close(reason)
 	p.s.leave(p, p.s.opt.Plain(reason))

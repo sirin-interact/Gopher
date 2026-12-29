@@ -42,6 +42,12 @@ func (s *Entities) potionIn(st item.Stack, scale float64) (list []Effect, tint i
 	return s.brewed(s.part(st, potionPart), s.scaleOf(st, scale))
 }
 
+// Tint is the color of a potion or a dipped arrow. Any goroutine.
+func (s *Entities) Tint(st item.Stack) int32 {
+	_, tint := s.potionIn(st, 1)
+	return tint
+}
+
 func (s *Entities) scaleOf(st item.Stack, usual float64) float64 {
 	if own, ok := s.part(st, scalePart).(float32); ok {
 		return float64(own)
@@ -241,6 +247,7 @@ type Cloud struct {
 	OnUse, Fades  float64 // change of the radius for everybody it touches, and for every tick
 	Waits, Pauses int32   // ticks until it touches anybody, and somebody again
 	Lasts         int32   // Endless when it stays
+	Spends        int32   // change of Lasts for everybody it touches
 
 	contents any // of the potion, as they are saved
 	scale    float64
@@ -278,6 +285,46 @@ func lingers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 	}
 }
 
+const (
+	breathReach = 2   // blocks around a player from which it fills a bottle
+	breathTaken = 0.5 // blocks of the radius that are gone then
+)
+
+// bottleBreath fills a bottle with the breath of a dragon.
+func (s *Entities) bottleBreath(p *Player, slot int, st item.Stack) bool {
+	r := s.roomOf(p.Entity)
+	breath := s.data.ID(itemTypes, "minecraft:dragon_breath")
+	var cloud *entity.Entity
+	r.ents.InBox(entity.Grow(p.Body.Box(), breathReach, breathReach, breathReach), func(e *entity.Entity) bool {
+		if c, ok := e.Logic.(*Cloud); ok && alive(e) {
+			if by := r.ents.ByUUID(c.Owner); by != nil && s.Types.Info(by.Type).Class == "EnderDragon" {
+				cloud = e
+			}
+		}
+		return cloud == nil
+	})
+	if cloud == nil || breath == registry.None {
+		return false
+	}
+	c := cloud.Logic.(*Cloud)
+	c.Radius -= breathTaken
+	c.show(s, cloud)
+	s.play(p.Entity, "minecraft:item.bottle.fill_dragonbreath", 1, 1, true)
+	full := item.Stack{Item: breath, Count: 1}
+	switch {
+	case p.Abilities.Instabuild:
+		p.Inventory.Give(full, p.Held)
+	case st.Count == 1:
+		p.Inventory.Set(slot, full)
+	default:
+		p.Inventory.Set(slot, st.WithCount(st.Count-1))
+		if left := p.Inventory.Give(full, p.Held); left.Count > 0 {
+			s.Throw(p, left)
+		}
+	}
+	return true
+}
+
 func (c *Cloud) fill(s *Entities, contents any, scale float64) {
 	c.contents, c.scale, c.touched = contents, scale, map[entity.ID]int32{}
 	c.list, c.tint = s.brewed(contents, scale)
@@ -308,7 +355,7 @@ func (c *Cloud) act(_ *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	e.Next = e.Body
 	dst = append(dst, moved(e))
 	if c.Lasts != Endless && int64(e.Age) >= int64(c.Waits)+int64(c.Lasts) || c.Radius < cloudLeast {
-		return append(dst, removeLater(e.ID))
+		return append(dst, removeLater(e.ID, Despawned))
 	}
 	if e.Age >= c.Waits {
 		c.Radius = min(c.Radius+c.Fades, cloudWidest)
@@ -362,6 +409,12 @@ func (s *Entities) haunt(l *tick.Level, id entity.ID) {
 			}
 		}
 		c.Radius = min(c.Radius+c.OnUse, cloudWidest)
+		if c.Spends != 0 && c.Lasts != Endless {
+			if c.Lasts += c.Spends; c.Lasts <= 0 {
+				s.exit(e, entity.Discarded)
+				return
+			}
+		}
 	}
 }
 
@@ -382,6 +435,7 @@ func (c *Cloud) save(s *Entities, e *entity.Entity, into *nbt.Compound) {
 	if c.contents != nil {
 		into.Put("potion_contents", c.contents)
 	}
+	note(into, "DurationOnUse", c.Spends, c.Spends == 0)
 }
 
 func (s *Entities) loadCloud(e *entity.Entity, saved *nbt.Compound) {
@@ -390,9 +444,11 @@ func (s *Entities) loadCloud(e *entity.Entity, saved *nbt.Compound) {
 	}
 	c := &Cloud{Radius: limited("Radius", cloudRadius, 0), OnUse: limited("RadiusOnUse", 0, -cloudWidest), Fades: limited("RadiusPerTick", 0, -cloudWidest)}
 	c.Waits, c.Pauses, c.Lasts = number(saved, "WaitTime", cloudWaits), number(saved, "ReapplicationDelay", cloudPause), number(saved, "Duration", Endless)
+	c.Spends = number(saved, "DurationOnUse", 0)
 	c.Owner, _ = uuidOf(first(saved.Get("Owner")))
 	contents, _ := saved.Get("potion_contents")
 	c.fill(s, contents, decimal(saved, "potion_duration_scale", 1))
 	e.Age, e.Logic = number(saved, "Age", 0), c
+	s.dressUp(e)
 	c.show(s, e)
 }

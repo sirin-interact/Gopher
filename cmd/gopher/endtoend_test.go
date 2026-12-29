@@ -262,8 +262,8 @@ func link(from, to string) error {
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o755)
 		}
-		if os.Link(path, target) == nil {
-			return nil
+		if err := os.Link(path, target); err == nil || errors.Is(err, fs.ErrExist) {
+			return nil // writing to a link would change the files of everybody else
 		}
 		content, err := os.ReadFile(path)
 		if err != nil {

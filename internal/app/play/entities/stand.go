@@ -255,7 +255,7 @@ func (x *Stand) settleDown(w *worker, e *entity.Entity) {
 }
 
 func (x *Stand) settle(s *Entities, e *entity.Entity) {
-	e.SetFlag(s.known.flags, flagBurning, x.Fire > 0)
+	s.flame(e, x.Fire > 0)
 }
 
 // --- hits ---------------------------------------------------------------------------------------------------------------
@@ -276,7 +276,7 @@ func (s *Entities) hurtStand(e *entity.Entity, x *Stand, src Source, amount floa
 	}
 	// Plugins hear of hits on one that nobody sees, too, but have to allow them.
 	hit := Hit{Source: src, Amount: amount, Refused: hidden && !about.ignoresInvulnerable}
-	if !s.env.Listener.Hurting(e, &hit) || hit.Refused || !alive(e) || x.Dead() {
+	if !s.permits(e, &hit) || !alive(e) || x.Dead() {
 		return false
 	}
 	switch {
@@ -492,7 +492,7 @@ func (s *Entities) Wear(e *entity.Entity, gear uint8, st item.Stack) {
 
 // putStand lets a player put an armor stand on a block. It returns false when nothing happens.
 func (s *Entities) putStand(p *Player, slot int, off bool, kind registry.ID, st item.Stack, on geom.BlockPos, side geom.Face) bool {
-	if side == geom.Down || !p.Abilities.MayBuild {
+	if side == geom.Down {
 		return false
 	}
 	r, at := s.roomOf(p.Entity), on
@@ -514,12 +514,12 @@ func (s *Entities) putStand(p *Player, slot int, off bool, kind registry.ID, st 
 		return false
 	}
 	yaw := math.Floor((float64(between180(p.Body.Rot.Yaw-180))+eighth/2)/eighth) * eighth
-	e := s.unpack(kind, st, middle(at), nbt.NewCompound().Put("Rotation", nbt.NewList(nbt.Float, float32(yaw), float32(0))))
+	e := s.unpack(s.roomOf(p.Entity), kind, st, middle(at), nbt.NewCompound().Put("Rotation", nbt.NewList(nbt.Float, float32(yaw), float32(0))))
 	if e == nil {
 		return false
 	}
 	e.Dim = r.Dim.Key
-	if !s.env.Listener.Placing(p, e, on, side, off, st) || !may() || !s.appear(e, r.Level, BySomebody) {
+	if !s.env.Listener.Placing(p, e, on, side, off, st) || !may() || !s.bring(p, e, r.Level, BySomebody) {
 		return false
 	}
 	s.play(e, "minecraft:entity.armor_stand.place", 0.75, 0.8, true)
@@ -533,7 +533,7 @@ func (s *Entities) dispenseStand(d Dispenser, front geom.BlockPos) bool {
 		return false
 	}
 	c := nbt.NewCompound().Put("Rotation", nbt.NewList(nbt.Float, yawTo(facing(d.Way)), float32(0)))
-	e := s.unpack(kind, d.Item, middle(front), c)
+	e := s.unpack(s.rooms[d.Level.Index], kind, d.Item, middle(front), c)
 	if e == nil {
 		return false
 	}

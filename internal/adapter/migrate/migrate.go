@@ -94,8 +94,8 @@ func (t *takeover) run(ctx context.Context) error {
 	}
 	if lost {
 		w.version, w.oldest, w.name = t.Version.Data, t.Version.Data, t.Version.Name
-		if t.world != nil && !hasChunks(t.Dir) {
-			return nil
+		if t.world != nil && (t.late || !hasChunks(t.Dir)) {
+			return nil // many plugins copy only the land of a map
 		}
 		if files, err := list(t.Dir); err != nil && !errors.Is(err, fs.ErrNotExist) || len(files) == 0 {
 			return errors.Join(ignoreMissing(err), t.remember(record{To: t.Version.Name, Version: t.Version.Data}))
@@ -114,7 +114,7 @@ func (t *takeover) run(ctx context.Context) error {
 	}
 	convert := w.oldest < t.Version.Data || !lost && !w.old && len(w.sides) > 0
 	switch {
-	case !convert && t.world != nil && t.late && !lost:
+	case !convert && t.world != nil && t.late:
 		return nil // a plugin has just made this copy
 	case convert || !isKnown && !w.ours():
 		return t.takeOver(ctx, w, convert, isKnown)

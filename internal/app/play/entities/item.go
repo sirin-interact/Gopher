@@ -59,7 +59,31 @@ func (s *Entities) Pop(l *tick.Level, p geom.BlockPos, st item.Stack) *entity.En
 	around := func(v int32) float64 { return float64(v) + 0.25 + s.rand.Float64()*0.5 }
 	size, _ := s.Types.Size(s.known.item, 0, false)
 	at := geom.Vec3{X: around(p.X), Y: around(p.Y) - float64(size.Height)/2, Z: around(p.Z)}
+	if s.withheld != nil && st.Count > 0 {
+		e := s.newItem(at, s.hopping(), st, pickedAfter)
+		e.Dim = l.Dim.Key
+		*s.withheld = append(*s.withheld, e)
+		return e
+	}
 	return s.DropItem(l, at, s.hopping(), st, pickedAfter)
+}
+
+// Withhold collects what Pop makes during a call instead of dropping it.
+func (s *Entities) Withhold(do func()) (items []*entity.Entity) {
+	outer := s.withheld
+	s.withheld = &items
+	defer func() { s.withheld = outer }()
+	do()
+	return items
+}
+
+// Let drops items that are not in the world yet.
+func (s *Entities) Let(l *tick.Level, items []*entity.Entity) {
+	for _, e := range items {
+		if it, ok := e.Logic.(*Item); ok && alive(e) {
+			s.release(e, l, it.Stack)
+		}
+	}
 }
 
 // DropItem puts a stack into the world. It returns nil when there is nothing to drop or a plugin refuses.
@@ -109,6 +133,13 @@ func (s *Entities) release(e *entity.Entity, l *tick.Level, st item.Stack) bool 
 // SetDelay changes after how many ticks the item can be picked up, also while a move of it is on the way.
 func (it *Item) SetDelay(ticks int32) { it.Delay, it.next.delay = ticks, ticks }
 
+// SetAge changes how long the item lies there, unless it stays for ever.
+func (it *Item) SetAge(ticks int32) {
+	if it.age != ageless {
+		it.age, it.next.age = ticks, ticks
+	}
+}
+
 func (it *Item) bind(s *Entities, l *tick.Level, id entity.ID) {
 	it.life = s.rooms[l.Index].itemLife(it.Stack.Item)
 	it.merge = func(*tick.Tick) { s.mergeItem(l, id) }
@@ -118,12 +149,23 @@ func (it *Item) mergeable(s *Entities) bool {
 	return it.Delay != NeverPicked && it.age != ageless && it.age < it.life && it.Stack.Count < s.env.Items.StackSize(it.Stack)
 }
 
+// walled reports whether a block between two things keeps them from flowing together.
+func (r *room) walled(space *entity.Space, a, b *entity.Entity) bool {
+	return r.set.WalledMerge && !space.Clear(middleOf(a), middleOf(b))
+}
+
+func middleOf(e *entity.Entity) geom.Vec3 {
+	at := e.Body.Pos
+	at.Y += float64(e.Body.Size.Height) / 2
+	return at
+}
+
 func (it *Item) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
 	s, n, b := w.s, &it.next, &e.Next
 	e.Next, n.drift, n.delay = e.Body, it.drift, it.Delay
 	dst = append(dst, moved(e))
 	if it.Stack.Count <= 0 || w.room.void(b.Pos.Y) {
-		return append(dst, removeLater(e.ID))
+		return append(dst, removeLater(e.ID, LostInVoid))
 	}
 	if it.lies(w, e) {
 		if n.delay > 0 && n.delay != NeverPicked {
@@ -224,7 +266,7 @@ func (w *worker) step(e *entity.Entity, n *itemMotion, gravity float64) (f felt,
 
 func (it *Item) settle(s *Entities, e *entity.Entity) {
 	it.drift, it.Delay, it.calm, it.speed = it.next.drift, it.next.delay, it.next.calm, it.next.speed
-	e.SetFlag(s.known.flags, flagBurning, it.fire > 0)
+	s.flame(e, it.fire > 0)
 }
 
 func (it *Item) survives(s *Entities, damage registry.ID) bool { return s.resists(it.Stack, damage) }
@@ -247,7 +289,7 @@ func (w *worker) partner(e *entity.Entity, it *Item) bool {
 	found, compared := false, 0
 	w.room.ents.Around(w.room.mergeBox(&e.Body), func(o *entity.Entity) bool {
 		if other, ok := o.Logic.(*Item); ok && o != e && other.Stack.Item == it.Stack.Item && other.mergeable(w.s) {
-			found = w.s.together(it, other)
+			found = w.s.together(it, other) && !w.room.walled(w.space, e, o)
 			compared++
 		}
 		return !found && compared < mostCompared
@@ -268,8 +310,9 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 	}
 	it := e.Logic.(*Item)
 	var near []*entity.Entity
-	l.Ents.InBox(s.rooms[l.Index].mergeBox(&e.Body), func(o *entity.Entity) bool {
-		if _, ok := o.Logic.(*Item); ok && o != e {
+	r := s.rooms[l.Index]
+	l.Ents.InBox(r.mergeBox(&e.Body), func(o *entity.Entity) bool {
+		if _, ok := o.Logic.(*Item); ok && o != e && !r.walled(r.space, e, o) {
 			near = append(near, o)
 		}
 		return true
@@ -293,7 +336,7 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 			continue
 		}
 		s.join(to, from)
-		s.exit(from, entity.Discarded)
+		s.exitAs(from, entity.Discarded, Merged)
 		if from == e {
 			return
 		}
@@ -348,7 +391,7 @@ func (s *Entities) Throw(p *Player, st item.Stack) bool {
 	e := s.throwItem(p.Entity, st)
 	it := e.Logic.(*Item)
 	it.Thrower, e.Dim = p.UUID, p.Dim
-	if !s.env.Listener.Dropping(p, e) {
+	if !s.env.Listener.Dropping(p, e) && alive(p.Entity) {
 		s.takeBack(p, it.Stack)
 		return false
 	}
@@ -394,7 +437,7 @@ func (s *Entities) pick(p *Player, e *entity.Entity, it *Item) {
 			s.setStack(e, it, left)
 		} else {
 			s.setStack(e, it, item.Stack{})
-			s.exit(e, entity.Killed)
+			s.exitAs(e, entity.Killed, Taken)
 		}
 	}
 }

@@ -6,8 +6,10 @@ import (
 	"errors"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -23,6 +25,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 // atlas keeps added worlds in memory.
@@ -53,6 +56,8 @@ func (a *atlas) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 	a.open[w.Key] = true
 	return &made, nil
 }
+
+func (a *atlas) FinishWorld(*world.Dimension) error { return nil }
 
 func (a *atlas) PutWorld(d *world.Dimension, s port.WorldState) error {
 	a.mu.Lock()
@@ -113,14 +118,14 @@ func TestEveryWorldHasItsOwnTime(t *testing.T) {
 	r.do(func() {
 		main = r.main().level
 		(rules{r.Game}).SetRule(l, "minecraft:advance_time", 0)
-		timepiece{r.Game}.SetClock(l, r.land(l).clock, cmds.Clock{Ticks: 13000, Rate: 1})
+		timepiece{Game: r.Game}.SetClock(l, r.land(l).clock, cmds.Clock{Ticks: 13000, Rate: 1})
 	})
 	r.until("another tick", func() (gone bool) {
-		r.do(func() { gone = (timepiece{r.Game}).Clock(main, r.land(main).clock).Ticks > 6001 })
+		r.do(func() { gone = (timepiece{Game: r.Game}).Clock(main, r.land(main).clock).Ticks > 6001 })
 		return gone
 	})
 	r.do(func() {
-		if at := (timepiece{r.Game}).Clock(l, r.land(l).clock).Ticks; at != 13000 {
+		if at := (timepiece{Game: r.Game}).Clock(l, r.land(l).clock).Ticks; at != 13000 {
 			t.Errorf("the time of the arena is %d", at)
 		}
 	})
@@ -130,6 +135,19 @@ func TestEveryWorldHasItsOwnTime(t *testing.T) {
 	if ticks, _ := clock.Int64("total_ticks"); ticks != 13000 {
 		t.Errorf("the arena saves %v", saved)
 	}
+}
+
+func TestWorldsShareTheTimeWhenTheOwnerWantsIt(t *testing.T) {
+	r, _ := startWithAtlas(t)
+	l := r.create(arena(stoneFloor))
+	r.do(func() {
+		r.opt.SharedTime = true
+		main := r.main()
+		(timepiece{Game: r.Game}).SetClock(main.level, main.clock, cmds.Clock{Ticks: 13000, Rate: 1})
+		if at := (timepiece{Game: r.Game}).Clock(l, r.land(l).clock).Ticks; at != 13000 {
+			t.Errorf("the time of the arena is %d", at)
+		}
+	})
 }
 
 func TestAWorldComesAndGoes(t *testing.T) {
@@ -146,6 +164,9 @@ func TestAWorldComesAndGoes(t *testing.T) {
 		}
 		if !slices.Contains(r.openLevels(), l) || len(r.levels.info.Dimensions) != 3 {
 			t.Error("the world is not listed")
+		}
+		if _, err := r.chunks.Load(context.Background(), l, geom.ChunkPos{X: 90}, true); err != nil {
+			t.Error(err)
 		}
 		if id := r.data.ID(ruleRegistry, "minecraft:respawn_radius"); true {
 			rules{r.Game}.SetRule(l, "minecraft:respawn_radius", 3)
@@ -181,6 +202,10 @@ func TestAWorldComesAndGoes(t *testing.T) {
 		r.do(func() { gone = r.lands[l.Index] == nil })
 		return gone
 	})
+	r.do(func() { r.commands.Run(r.commands.ConsoleSource(false), "paper syncloadinfo") })
+	if r.log.count("(minecraft:arena)") != 1 {
+		t.Errorf("nobody has waited for the arena: %q", r.log.lines)
+	}
 	c.walk(0, 0, 0.2)
 	if len(a.late) > 0 {
 		t.Errorf("written after the end: %q", a.late)
@@ -203,6 +228,119 @@ func TestAWorldComesAndGoes(t *testing.T) {
 			t.Error(err)
 		}
 	})
+}
+
+// slowAtlas notes every file and takes its time for each.
+type slowAtlas struct {
+	*atlas
+	mu    sync.Mutex
+	pace  time.Duration
+	order []string
+}
+
+func (a *slowAtlas) note(what string, d *world.Dimension) {
+	a.mu.Lock()
+	a.order = append(a.order, what+" "+strings.TrimPrefix(string(d.Key), "minecraft:"))
+	pace := a.pace
+	a.mu.Unlock()
+	time.Sleep(pace)
+}
+
+// begin forgets the order and returns the old one.
+func (a *slowAtlas) begin(pace time.Duration) []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	order := a.order
+	a.order, a.pace = nil, pace
+	return order
+}
+
+func (a *slowAtlas) PutSaved(d *world.Dimension, name key.Key, c *nbt.Compound) error {
+	a.note("data", d)
+	return a.atlas.PutSaved(d, name, c)
+}
+
+func (a *slowAtlas) FinishWorld(d *world.Dimension) error {
+	a.note("finish", d)
+	return a.atlas.FinishWorld(d)
+}
+
+func (a *slowAtlas) DropWorld(d *world.Dimension) error {
+	a.note("drop", d)
+	return a.atlas.DropWorld(d)
+}
+
+// TestTheTickWaitsForOneWorldOnly has a single worker in the background, as small servers do.
+func TestTheTickWaitsForOneWorldOnly(t *testing.T) {
+	d := newDisk(testData())
+	a := &slowAtlas{atlas: &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}}
+	jobs := work.NewBackground(1, func(p *work.Panic) { t.Errorf("a job failed: %v", p) })
+	t.Cleanup(jobs.Close)
+	r := start(t, d, func(o *Options) { o.Levels, o.Background, o.Workers, o.SaveEvery = a, jobs, 1, 0 })
+	settled := func() {
+		t.Helper()
+		done := make(chan error, 1)
+		r.do(func() { r.levels.saveLater(func(err error) { done <- err }) })
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := r.create(arena(stoneFloor))
+	settled()
+	if order := a.begin(0); !slices.Contains(order, "finish arena") {
+		t.Errorf("nobody has finished the new world: %q", order)
+	}
+
+	radius := func(n int32) {
+		for _, place := range r.lands {
+			place.rules[r.data.ID(ruleRegistry, "minecraft:respawn_radius")] = n
+			place.border.Size = float64(100 * n)
+		}
+	}
+	r.do(func() {
+		radius(3)
+		if err := (realm{r.Game}).Unload(l, true); err != nil {
+			t.Error(err)
+		}
+	})
+	order := a.begin(0)
+	if i := slices.Index(order, "data arena"); i < 0 || order[len(order)-1] != "drop arena" || slices.ContainsFunc(order, func(s string) bool { return !strings.HasSuffix(s, " arena") }) {
+		t.Errorf("closing the arena has written %q", order)
+	}
+
+	l = r.create(arena(stoneFloor))
+	settled()
+	saved := make(chan error, 1)
+	r.do(func() {
+		radius(4)
+		a.begin(100 * time.Millisecond) // for each of six files and more
+		r.levels.saveLater(func(err error) { saved <- err })
+	})
+	r.until("the save has begun", func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return len(a.order) > 0
+	})
+	r.do(func() {
+		if err := (realm{r.Game}).Unload(l, true); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := <-saved; err != nil {
+		t.Error(err)
+	}
+	order = a.begin(0)
+	if i := slices.Index(order, "drop arena"); i < 0 || i == len(order)-1 || slices.ContainsFunc(order[i+1:], func(s string) bool { return strings.HasSuffix(s, " arena") }) {
+		t.Errorf("the arena has waited for the whole save, or was written after its end: %q", order)
+	}
+	if v, _ := a.Levels.Saved(l.Dim, rulesData); v == nil {
+		t.Error("the rules are lost")
+	} else if n, _ := v.Int32("minecraft:respawn_radius"); n != 4 {
+		t.Errorf("the radius is %d", n)
+	}
+	if len(a.late) > 0 {
+		t.Errorf("written after the end: %q", a.late)
+	}
 }
 
 func TestWorldsThatCannotBeMade(t *testing.T) {
@@ -391,7 +529,7 @@ func TestBlocksOfAWorldThatIsGone(t *testing.T) {
 		if n := r.blocks.EnchantingPower(l, at); n != 0 {
 			t.Errorf("%d shelves", n)
 		}
-		r.blocks.AnvilUsed(l, at)
+		r.blocks.AnvilUsed(l, at, nil)
 		r.blocks.Closed(l, at)
 		r.blocks.Occupy(blocks.Place{Level: l, Pos: at}, false)
 		if r.blocks.Set(l, at, 1, true) || r.blocks.EntityData(l, at) != nil || len(r.blocks.Inventories(l, at, true)) > 0 {
@@ -425,6 +563,35 @@ func TestAWorldWithinAWorld(t *testing.T) {
 		}
 		if list, _ := h.core.ServerWorlds(); len(list) != 3 || list[2].Name != "world_nether" || list[2].Env != 1 {
 			t.Errorf("worlds are %+v", list)
+		}
+	})
+}
+
+func TestABrokenSaveDoesNotBlockTheLastOne(t *testing.T) {
+	r := start(t, newDisk(testData()), func(o *Options) { o.SaveEvery = 0 })
+	r.do(func() {
+		broken := r.levels.take()
+		what := nbt.NewList(nbt.String)
+		what.Items = append(what.Items, struct{}{})
+		broken.add(r.main().dim, rulesData, nbt.NewCompound().Put("what", what))
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error("nothing is broken")
+				}
+			}()
+			_ = r.levels.write(broken)
+		}()
+		done := make(chan error, 1)
+		last := r.levels.take()
+		go func() { done <- r.levels.write(last) }()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("the last save waits for ever")
 		}
 	})
 }

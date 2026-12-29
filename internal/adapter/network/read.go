@@ -30,7 +30,8 @@ func (l *link) play(session *login.Session, door port.Door) {
 			if err := l.release(); err != nil {
 				return broken(err)
 			}
-			if err := session.Reconfigure(l.ctx, door); err != nil {
+			err = session.Reconfigure(l.ctx, door)
+			if l.regain(); err != nil {
 				return err
 			}
 			l.resume()
@@ -57,7 +58,7 @@ func (l *link) reason() error {
 
 // read passes packets on until the connection ends. It returns nil when the client goes back to the configuration state.
 func (l *link) read(session *login.Session, inbox port.Inbox) error {
-	limit := newLimiter(l.PacketRate, l.PacketInterval)
+	limit, kinds := newLimiter(l.PacketRate, l.PacketInterval), newKinds(l.Rules)
 	for {
 		packet, err := session.Reader.Next()
 		if errors.Is(err, frame.ErrLength) || errors.Is(err, frame.ErrCompression) {
@@ -66,8 +67,13 @@ func (l *link) read(session *login.Session, inbox port.Inbox) error {
 		if err != nil {
 			return fmt.Errorf("network: %w", err)
 		}
-		if !limit.allow(clock.Now(), len(packet)) {
-			if l.DropPackets {
+		now := clock.Now()
+		ok, drop := limit.allow(now, len(packet)), l.DropPackets
+		if ok {
+			ok, drop = kinds.allow(now, packet)
+		}
+		if !ok {
+			if drop {
 				continue
 			}
 			return &ending{l.TooManyPackets, errRate}

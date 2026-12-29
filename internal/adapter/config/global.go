@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"go.yaml.in/yaml/v3"
@@ -33,16 +34,33 @@ type Global struct {
 	SilentCommandBlocks bool
 	FreeCommands        []string // a player may repeat these without end
 
-	Kick         Kick
+	Kick            Kick
+	RidePlayers     bool // /ride also puts somebody on a player
+	AskDimensions   bool // clients ask for the names of dimensions
+	SuggestPlayers  bool // where a plugin suggests nothing
+	ExplainMistakes bool // in commands, to players
+	BookSelectors   bool // written books may contain them
+	QuitAsDisplayed bool // the message about it has the name that plugins have given
+	SharedTime      bool // all worlds follow one clock
+
 	NoPermission string // in MiniMessage
 	Unknown      *Reply // to a command that nobody knows, nil for the message of the game
 
 	// Exploits are bugs of the game that Paper mends unless the owner wants them.
-	Exploits struct{ PistonDuplication, PermanentBlocks, PortalDuplication bool }
+	Exploits struct{ PistonDuplication, PermanentBlocks, PortalDuplication, HeadlessPistons, TripwireHooks bool }
+	// QuickShields leave no pause after a hit that they stop.
+	QuickShields bool
+	// GearAtOnce lets what a player takes into the hand count before the next tick.
+	GearAtOnce bool
+
+	Hidden     HiddenItems
+	WholeItems []string // components whose content others get in full, however large it is
 
 	// Blocks that keep their state whatever is next to them, as plugins that make blocks of their own want it.
 	FrozenBlocks struct{ Chorus, Mushrooms, Notes, Strings bool }
 
+	OrbGroups     Int                // orbs of experience of different ones never flow together
+	ForcedStats   map[string]int     // custom statistics that never change
 	Highest       map[string]float64 // of attributes, where it is not that of the game
 	Timeout       time.Duration      // after which a server that hangs is ended, 0 for never
 	RestartScript string
@@ -64,6 +82,13 @@ type Global struct {
 	LookForUpdates     bool
 	CheckNames         bool
 	PacketLimit        PacketLimit
+	TabLimit           SpamLimit // requests for suggestions
+	RecipeLimit        SpamLimit // clicks in the recipe book
+	CatchUp            Int       // ticks that follow each other without a pause after a slow one
+	Leniency           float64   // blocks that a client may touch beyond its reach
+	EmptyTeams         bool      // are saved
+	LuckyLoot          bool      // luck counts for all loot, not only for what has a quality
+	KindTraders        bool      // prices never fall because nobody buys something
 
 	MinimumAPI       string // empty for any
 	PermissionsFile  string
@@ -76,9 +101,21 @@ type Global struct {
 	Velocity, BungeeCord Forwarding
 }
 
+// HiddenItems is what players do not learn of the items of others.
+type HiddenItems struct {
+	Enabled bool
+	All     Hidden
+	Models  map[string]Hidden // instead of All
+}
+
+type Hidden struct {
+	More, Less []string // components
+	Count      bool
+}
+
 // Kick holds what a player reads when the connection ends. A zero OutdatedClient or OutdatedServer stands for the message of the game.
 type Kick struct {
-	AuthenticationDown, ConnectionThrottle, FlyingPlayer                     text.Text
+	AuthenticationDown, ConnectionThrottle, FlyingPlayer, FlyingVehicle      text.Text
 	OutdatedClient, OutdatedServer, Restart, ServerFull, Shutdown, Whitelist text.Text
 }
 
@@ -94,7 +131,17 @@ type PacketLimit struct {
 	Interval time.Duration
 	Drop     bool // drop packets instead of ending the connection
 	Message  text.Text
+	Own      map[string]PacketRule // for kinds of packets, by their names
 }
+
+type PacketRule struct {
+	Rate     float64
+	Interval time.Duration
+	Drop     bool
+}
+
+// SpamLimit is how much of something a client may ask for. The count rises by Step each time and falls by one per tick. Without Most there is no limit.
+type SpamLimit struct{ Step, Most int }
 
 // Forwarding is the way a proxy tells who a player is.
 type Forwarding struct {
@@ -115,6 +162,13 @@ func (s *settings) global(version string) Global {
 		TabCompletion:       s.flag("commands.tab-completion", true),
 		SilentCommandBlocks: s.flag("commands.silent-command-block-console", false),
 		NamespacedCommands:  s.flag("commands.send-namespaced-commands", true),
+		RidePlayers:         s.flag("commands.ride-command-allow-player-as-vehicle", false),
+		AskDimensions:       s.flag("commands.server-side-dimension-suggestions", true),
+		SuggestPlayers:      s.flag("commands.suggest-player-names-when-null-tab-completions", true),
+		ExplainMistakes:     s.flag("messages.send-command-parse-failure-message", true),
+		BookSelectors:       s.flag("item-validation.resolve-selectors-in-books", false),
+		QuitAsDisplayed:     s.flag("messages.use-display-name-in-quit-message", false),
+		SharedTime:          s.flag("time.affects-all-worlds", false),
 		LogCommands:         s.flag("logging.command-execution", true),
 		LogNamedDeaths:      s.flag("logging.named-living-entity-deaths", true),
 		LogVillagerDeaths:   s.flag("logging.villager-deaths", true),
@@ -145,7 +199,15 @@ func (s *settings) global(version string) Global {
 			Interval: time.Duration(min(max(0, s.decimal("packet-limiter.all-packets.interval", 7)), 3600) * float64(time.Second)),
 			Drop:     s.choice("packet-limiter.all-packets.action", 0, "KICK", "DROP") == 1,
 			Message:  s.message("packet-limiter.kick-message", "<red><lang:disconnect.exceeded_packet_rate>", ""),
+			Own:      s.packetRules("packet-limiter.overrides"),
 		},
+		TabLimit:    SpamLimit{s.number("spam-limiter.tab-spam-increment", 1, 0, math.MaxInt16), s.number("spam-limiter.tab-spam-limit", 500, 0, math.MaxInt32)},
+		RecipeLimit: SpamLimit{s.number("spam-limiter.recipe-spam-increment", 1, 0, math.MaxInt16), s.number("spam-limiter.recipe-spam-limit", 20, 0, math.MaxInt32)},
+		CatchUp:     s.optional("misc.catchup-ticks", byGame, 0),
+		Leniency:    s.decimalOr("misc.client-interaction-leniency-distance", byGame, 3),
+		EmptyTeams:  s.flag("scoreboards.save-empty-scoreboard-teams", true),
+		LuckyLoot:   s.flag("misc.use-alternative-luck-formula", false),
+		KindTraders: s.flag("misc.prevent-negative-villager-demand", false),
 
 		MinimumAPI:       s.text("misc.minimum-api", "none"),
 		PermissionsFile:  s.text("misc.permissions-file", "permissions.yml"),
@@ -164,9 +226,15 @@ func (s *settings) global(version string) Global {
 			Online:  s.flag("proxies.bungee-cord.online-mode", true),
 		},
 	}
+	g.Hidden = s.hidden()
+	g.WholeItems = s.list("unsupported-settings.oversized-item-component-sanitizer.dont-sanitize", []string{}...)
 	g.Exploits.PistonDuplication = s.flag("unsupported-settings.allow-piston-duplication", false)
 	g.Exploits.PermanentBlocks = s.flag("unsupported-settings.allow-permanent-block-break-exploits", false)
 	g.Exploits.PortalDuplication = s.flag("unsupported-settings.allow-unsafe-end-portal-teleportation", false)
+	g.Exploits.HeadlessPistons = s.flag("unsupported-settings.allow-headless-pistons", false)
+	g.Exploits.TripwireHooks = s.flag("unsupported-settings.skip-tripwire-hook-placement-validation", false)
+	g.QuickShields = s.flag("unsupported-settings.skip-vanilla-damage-tick-when-shield-blocked", false)
+	g.GearAtOnce = s.flag("unsupported-settings.update-equipment-on-player-actions", true)
 	g.FrozenBlocks.Chorus = s.flag("block-updates.disable-chorus-plant-updates", false)
 	g.FrozenBlocks.Mushrooms = s.flag("block-updates.disable-mushroom-block-updates", false)
 	g.FrozenBlocks.Notes = s.flag("block-updates.disable-noteblock-updates", false)
@@ -174,6 +242,8 @@ func (s *settings) global(version string) Global {
 	g.Save.Players = !s.flag("players.disable-saving", false)
 	g.Save.Stats = !s.flag("stats.disable-saving", false)
 	g.Save.Advancements = !s.flag("advancements.disable-saving", false)
+	g.OrbGroups = s.optional("misc.xp-orb-groups-per-area", byGame, 1)
+	g.ForcedStats = s.numbers("stats.forced-custom-stat-values", map[string]int{})
 	g.DisabledAdvancements = s.list("advancements.disabled", []string{}...)
 	g.StrictAdvancements = s.flag("advancements.strict-dimension-check", false)
 	free, commands := s.flag("spam-limiter.commands.enabled", false), s.list("spam-limiter.commands.exclusions", "/skill")
@@ -206,6 +276,71 @@ func (s *settings) global(version string) Global {
 	return g
 }
 
+const recipeClick = "minecraft:place_recipe"
+
+func (s *settings) packetRules(key string) map[string]PacketRule {
+	second := float64(time.Second)
+	usual := PacketRule{Rate: 5, Interval: 4 * time.Second, Drop: true}
+	written := map[string]any{recipeClick: map[string]any{"action": "DROP", "interval": usual.Interval.Seconds(), "max-packet-rate": usual.Rate}}
+	return read(s, key, map[string]PacketRule{recipeClick: usual}, written, func(v value) (map[string]PacketRule, error) {
+		if v.Kind != yaml.MappingNode {
+			return nil, fmt.Errorf("%s is not a group of settings", v)
+		}
+		rules := map[string]PacketRule{}
+		entries(v.Node, func(name string, n *yaml.Node) {
+			one := &settings{layers: []layer{{file: v.in.file, root: n, prefix: v.key + "." + name + "."}}, warnf: s.warnf}
+			r := PacketRule{Rate: max(0, one.decimal("max-packet-rate", 0)), Drop: one.choice("action", 0, "KICK", "DROP") == 1}
+			if r.Interval = time.Duration(min(max(0, one.decimal("interval", 0)), 3600) * second); r.Rate > 0 && r.Interval > 0 {
+				rules[packetName(name)] = r
+			}
+		})
+		return rules, nil
+	})
+}
+
+// packetName also understands the names of classes in older files, such as ServerboundPlaceRecipePacket.
+func packetName(name string) string {
+	class, ok := strings.CutPrefix(name, "Serverbound")
+	if class, ok = strings.CutSuffix(class, "Packet"); !ok || class == "" {
+		return name
+	}
+	var b strings.Builder
+	for i, c := range class {
+		if c >= 'A' && c <= 'Z' && i > 0 {
+			b.WriteByte('_')
+		}
+		b.WriteRune(unicode.ToLower(c))
+	}
+	return "minecraft:" + b.String()
+}
+
+func (s *settings) hidden() HiddenItems {
+	const prefix = "anticheat.obfuscation.items."
+	one := func(s *settings, prefix string, less ...string) Hidden {
+		return Hidden{s.list(prefix+"also-obfuscate", []string{}...), s.list(prefix+"dont-obfuscate", less...), s.flag(prefix+"sanitize-count", true)}
+	}
+	const elytra, worn = "minecraft:elytra", "minecraft:damage" // a broken one looks different
+	written := map[string]any{elytra: map[string]any{"also-obfuscate": []string{}, "dont-obfuscate": []string{worn}, "sanitize-count": true}}
+	return HiddenItems{
+		Enabled: s.flag(prefix+"enable-item-obfuscation", false),
+		All:     one(s, prefix+"all-models.", "minecraft:lodestone_tracker"),
+		Models: read(s, prefix+"model-overrides", map[string]Hidden{elytra: {[]string{}, []string{worn}, true}}, written, func(v value) (map[string]Hidden, error) {
+			if v.Kind != yaml.MappingNode {
+				return nil, fmt.Errorf("%s is not a group of settings", v)
+			}
+			models := map[string]Hidden{}
+			entries(v.Node, func(name string, n *yaml.Node) {
+				less := []string{}
+				if name == elytra {
+					less = append(less, worn)
+				}
+				models[name] = one(&settings{layers: []layer{{file: v.in.file, root: n, prefix: v.key + "." + name + "."}}, warnf: s.warnf}, "", less...)
+			})
+			return models, nil
+		}),
+	}
+}
+
 func (s *settings) kick(version string) Kick {
 	outdated := func(key, usual string) text.Text {
 		t := s.message(key, usual, version)
@@ -218,6 +353,7 @@ func (s *settings) kick(version string) Kick {
 		AuthenticationDown: s.message("messages.kick.authentication-servers-down", "<lang:multiplayer.disconnect.authservers_down>", ""),
 		ConnectionThrottle: s.message("messages.kick.connection-throttle", "Connection throttled! Please wait before reconnecting.", ""),
 		FlyingPlayer:       s.message("messages.kick.flying-player", "<lang:multiplayer.disconnect.flying>", ""),
+		FlyingVehicle:      s.message("messages.kick.flying-vehicle", "<lang:multiplayer.disconnect.flying>", ""),
 		OutdatedClient:     outdated("messages.kick.outdated-client", "<lang:multiplayer.disconnect.outdated_client>"),
 		OutdatedServer:     outdated("messages.kick.outdated-server", "<lang:multiplayer.disconnect.outdated_server>"),
 		Restart:            s.message("messages.kick.restart", "Server is restarting", ""),

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -181,6 +182,27 @@ func TestTextsAboutData(t *testing.T) {
 	same(t, "everybody reads his own", append(alice.said(), bob.said()...), "3", "9")
 }
 
+func TestTextsThatNameThemselves(t *testing.T) {
+	g, c := stageGame()
+	alice := g.join("Alice", 0, 0, 0, 4)
+	src := PlayerSource(alice, g.levels[0])
+	c.Run(src, `data merge storage a:b {x:[{text:"a"},{nbt:"x[]",storage:"a:b",interpret:1b},{nbt:"x[]",storage:"a:b",interpret:1b}]}`)
+	alice.said()
+	done := make(chan struct{})
+	go func() {
+		c.Run(src, `tellraw @a [{"nbt":"x[]","storage":"a:b","interpret":true},{"selector":"@s"}]`)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the text never ends")
+	}
+	if said := alice.said(); len(said) != 1 || len(said[0]) > 1<<20 {
+		t.Errorf("%d texts", len(said))
+	}
+}
+
 func TestBossBars(t *testing.T) {
 	g, c := stageGame()
 	alice := g.join("Alice", 0, 0, 0, 4)
@@ -223,6 +245,15 @@ func TestBossBars(t *testing.T) {
 	alice.said()
 	c.Run(src, "bossbar list")
 	same(t, "nothing left", alice.said(), "commands.bossbar.list.bars.none")
+}
+
+func TestPlayersCarryOthersWhenTheOwnerWantsIt(t *testing.T) {
+	g, c := stageGame()
+	c.Reconfigure(false, nil, Ways{RidePlayers: true})
+	alice := g.join("Alice", 0, 0, 0, 4)
+	g.spawn(0, 0, 5, 0, 0)
+	c.Run(PlayerSource(alice, g.levels[0]), "ride @e[type=cow,limit=1] mount Alice")
+	same(t, "answer", alice.said(), "commands.ride.mount.success(entity.minecraft.cow, Alice)")
 }
 
 func TestBeings(t *testing.T) {

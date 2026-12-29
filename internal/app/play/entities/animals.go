@@ -41,6 +41,10 @@ func (s *Entities) resize(e *entity.Entity, m *Mob) {
 	size, eyes := s.Types.Size(e.Type, e.Body.Pose, m.Baby())
 	if x, ok := m.Nature.(*Slime); ok {
 		size, eyes = entity.Size{Width: size.Width * float32(x.Size), Height: size.Height * float32(x.Size)}, eyes*float32(x.Size)
+	} else if s.isCube(e.Type) {
+		if n, ok := e.Meta[s.known.size].(int32); ok {
+			size, eyes = entity.Size{Width: size.Width * float32(n), Height: size.Height * float32(n)}, eyes*float32(n)
+		}
 	}
 	m.eyes = eyes
 	edit(e, func(b *entity.Body) { b.Size = size })
@@ -187,13 +191,15 @@ func (x *Sheep) save(_ *Entities, c *nbt.Compound) {
 	c.Put("Color", int8(x.Color)).PutBool("Sheared", x.Sheared)
 }
 
-func (x *Sheep) show(s *Entities, e *entity.Entity) {
+func (x *Sheep) look() int8 {
 	wool := x.Color
 	if x.Sheared {
 		wool |= shornBit
 	}
-	e.Set(s.known.wool, int8(wool))
+	return int8(wool)
 }
+
+func (x *Sheep) show(s *Entities, e *entity.Entity) { e.Set(s.known.wool, x.look()) }
 
 // bites eats the grass at the feet of a sheep.
 func bites(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
@@ -258,7 +264,7 @@ func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 		up := e.Body.Pos
 		up.Y++
 		spread := func() float64 { return (s.rand.Float64() - s.rand.Float64()) * 0.1 }
-		s.DropItem(s.Level(e), up, geom.Vec3{X: spread(), Y: s.rand.Float64() * 0.05, Z: spread()}, st, pickedAfter)
+		s.shed(e, s.Level(e), up, geom.Vec3{X: spread(), Y: s.rand.Float64() * 0.05, Z: spread()}, st)
 	}
 	return true
 }
@@ -270,7 +276,7 @@ func (s *Entities) Dye(e *entity.Entity, p *Player, color uint8) bool {
 		return false
 	}
 	x, ok := m.Nature.(*Sheep)
-	if !ok || x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) {
+	if !ok || x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) || p != nil && p.gone() {
 		return false
 	}
 	x.Color = color & woolBits
@@ -317,7 +323,7 @@ func broods(t *thought) {
 func lays(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	s.play(e, "minecraft:entity.chicken.egg", 1, s.voice(), true)
 	for _, st := range s.roll(e, eggsTable, Occasion{}) {
-		s.DropItem(s.Level(e), e.Body.Pos, geom.Vec3{X: s.rand.Float64()*0.2 - 0.1, Y: 0.2, Z: s.rand.Float64()*0.2 - 0.1}, st, pickedAfter)
+		s.shed(e, s.Level(e), e.Body.Pos, geom.Vec3{X: s.rand.Float64()*0.2 - 0.1, Y: 0.2, Z: s.rand.Float64()*0.2 - 0.1}, st)
 	}
 }
 
@@ -337,6 +343,7 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != r || !s.Reaches(p, e) {
 		return false
 	}
+	s.noteClick(p, e, "interaction")
 	if !s.env.Listener.Touching(p, e, t) || !s.in(r, e) || !s.in(r, p.Entity) || !s.interact(p, e, t) {
 		return false
 	}
@@ -393,9 +400,12 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 			return true
 		}
 	case s.isItem(st, "minecraft:bucket") && s.Types.Info(e.Type).Is("AbstractCow") && !m.Baby():
-		return s.milk(p, e, slot, "minecraft:milk_bucket", "minecraft:entity.cow.milk")
+		return s.milk(p, e, slot, s.one("minecraft:milk_bucket"), "minecraft:entity.cow.milk")
 	case s.isItem(st, "minecraft:bowl") && s.Types.Info(e.Type).Is("MushroomCow") && !m.Baby():
-		return s.milk(p, e, slot, "minecraft:mushroom_stew", "minecraft:entity.mooshroom.milk")
+		if stew := s.brew(e); stew.Count > 0 {
+			return s.milk(p, e, slot, stew, "minecraft:entity.mooshroom.suspicious_milk")
+		}
+		return s.milk(p, e, slot, s.one("minecraft:mushroom_stew"), "minecraft:entity.mooshroom.milk")
 	case s.data.Tagged(itemTypes, "minecraft:creeper_igniters", st.Item):
 		if x, ok := m.Nature.(*Creeper); ok {
 			x.Lit = true
@@ -428,14 +438,30 @@ func (s *Entities) feed(p *Player, e *entity.Entity, m *Mob, st item.Stack, use 
 	return true
 }
 
-func (s *Entities) milk(p *Player, e *entity.Entity, slot int, what, sound key.Key) bool {
-	full := s.data.ID(itemTypes, what)
-	if full == registry.None {
+func (s *Entities) milk(p *Player, e *entity.Entity, slot int, full item.Stack, sound key.Key) bool {
+	if full.Count <= 0 {
 		return false
 	}
 	s.play(e, sound, 1, 1, true)
-	return s.swap(p, slot, item.Stack{Item: full, Count: 1})
+	return s.swap(p, slot, full)
 }
+
+// brew takes the suspicious stew out of a mooshroom that has eaten a flower. It returns nothing for any other.
+func (s *Entities) brew(e *entity.Entity) item.Stack {
+	effects, _ := e.Extra.List(savedStew)
+	if effects.Len() == 0 {
+		return item.Stack{}
+	}
+	e.Extra.Delete(savedStew)
+	stew, err := s.env.Items.Decode(nbt.NewCompound().Put("id", "minecraft:suspicious_stew").Put("count", int32(1)).
+		Put("components", nbt.NewCompound().Put("minecraft:suspicious_stew_effects", effects)))
+	if err != nil {
+		return item.Stack{}
+	}
+	return stew
+}
+
+const savedStew = "stew_effects"
 
 // swap uses up one item of a slot and gives the player another one for it.
 func (s *Entities) swap(p *Player, slot int, made item.Stack) bool {
@@ -472,7 +498,7 @@ func (s *Entities) christen(p *Player, e *entity.Entity, tag item.Stack, use fun
 		return false
 	}
 	x := Naming{Of: e, Name: &text.Text{Value: name}, Stays: true}
-	if !s.env.Listener.Naming(p, &x) || !alive(x.Of) {
+	if !s.env.Listener.Naming(p, &x) || !alive(x.Of) || p.gone() {
 		return false
 	}
 	x.Of.Replace(s.known.customName, x.Name)

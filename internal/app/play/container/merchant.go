@@ -15,8 +15,8 @@ type Trader struct {
 	Offers    []item.Offer
 	Level, XP int32
 	Villager  bool // has levels and restocks
-	// Traded is told about every trade, after it was paid. Rewards and experience are up to the villager.
-	Traded func(*item.Offer)
+	// Traded is told about every trade, after it was paid. Rewards and experience are up to the villager; gives says whether the player gets any.
+	Traded func(o *item.Offer, gives bool)
 }
 
 type trading struct {
@@ -25,6 +25,7 @@ type trading struct {
 	chosen int
 
 	offer  *item.Offer // that the inputs pay for now
+	deal   Deal        // about it, once the listener has agreed
 	price  item.Stack
 	payer  int // slot of the first item
 	second item.Stack
@@ -59,13 +60,52 @@ func (t *trading) match(first, second item.Stack) *item.Offer {
 }
 
 func (t *trading) pay(in *inventory.Inventory) {
-	o := t.offer
+	d := t.deal
 	in.Take(t.payer, t.price.Count)
 	in.Take(1-t.payer, t.second.Count)
-	o.Uses++
-	if t.trader.Traded != nil {
-		t.trader.Traded(o)
+	if d.Uses {
+		d.Offer.Uses++
 	}
+	if t.trader.Traded != nil {
+		t.trader.Traded(d.Offer, d.Gives)
+	}
+}
+
+// till is the output of a merchant, which asks the listener before every trade.
+type till struct {
+	*computed
+	screen *Screen
+	window *Window
+	*trading
+}
+
+func (o till) Take() item.Stack {
+	made := o.Offer()
+	if made.Empty() {
+		return made
+	}
+	offer := o.offer
+	deal := Deal{Trader: o.trader, Index: o.trader.index(offer), Offer: offer, Gives: offer.Rewards(), Uses: true}
+	if l := o.screen.listener; l != nil {
+		if !l.Trading(o.window, &deal) || !item.Equal(o.Offer(), made) {
+			o.screen.Resend()
+			return item.Stack{}
+		}
+		if deal.Offer == offer {
+			deal.Offer = o.offer // the listener may have changed the offers
+		}
+	}
+	o.deal = deal
+	return o.computed.Take()
+}
+
+func (t *Trader) index(o *item.Offer) int {
+	for i := range t.Offers {
+		if &t.Offers[i] == o {
+			return i
+		}
+	}
+	return 0
 }
 
 // Merchant returns the window of a trader.
@@ -75,6 +115,8 @@ func (s *Screen) Merchant(st Station, trader *Trader) *Window {
 	t := &trading{trader: trader, items: s.book.Items}
 	w.trading = t
 	made := w.station(s, false, t.find, t.pay, inventory.Slot{}, inventory.Slot{})
+	made.count = s.countMade
+	w.Slots[result].Output = till{made, s, w, t}
 	w.addPlayer()
 	w.NoCollect = true
 	w.Route = func(at int, _ item.Stack) []inventory.Range {
@@ -84,6 +126,13 @@ func (s *Screen) Merchant(st Station, trader *Trader) *Window {
 		return w.to(w.otherRow(at))
 	}
 	w.trade = func(n int32) {
+		if s.listener != nil && !s.listener.Selecting(w, int(n)) {
+			s.Resend()
+			return
+		}
+		if s.Window() != w {
+			return
+		}
 		t.chosen = int(n)
 		w.again(made)
 		if n >= 0 && int(n) < len(trader.Offers) && s.returnPayment(made.in) {

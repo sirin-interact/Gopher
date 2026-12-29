@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/play/sites"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -32,21 +33,31 @@ const lookupTimeout = 15 * time.Second
 func (g *Game) addCommands() {
 	o := &g.opt
 	env := cmds.Env{
-		Data: g.data, Lang: g.lang, Version: o.Version, Newer: o.Newer, Stop: o.Stop, Restart: o.Restart, Settings: census{g}, Discreet: o.QuietConsole, Unknown: o.Unknown,
+		Data: g.data, Lang: g.lang, Version: o.Version, Newer: o.Newer, Stop: o.Stop, Restart: o.Restart, Settings: census{g}, Watch: o.Engine, Machine: o.Machine, Lands: g.chunks, Profiler: o.Profiler, Discreet: o.QuietConsole, Unknown: o.Unknown,
 		Print:   func(line string) { g.log.Infof("%s", line) },
 		Levels:  g.openLevels,
 		Seed:    func(l *tick.Level) int64 { return g.land(l).seed },
 		Players: crowd{g}, Entities: population{g}, Components: components{g}, Chat: chat{g}, Modes: modes{g}, Mover: mover{g},
 		Inventories: pockets{g}, Blocks: g.blocks, Spawner: spawner{g}, Vitals: vitals{g}, Experience: experience{g}, Beings: bodily{g}, Display: display{g}, Rates: g.rates,
 		DefaultMode: func(mode uint8) { g.opt.Mode = mode },
-		Clocks:      timepiece{g}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Scoreboard: g.boards,
+		Clocks:      timepiece{g, plugapi.SkipCommand}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Scoreboard: g.boards,
 		Advancements: g.progress, Recipes: g.progress, Forced: g.chunks, Reach: g.open, Pace: o.Engine, Locator: g.locator(), Templates: g.templates, Painter: g.painter(), Packs: g.packsOf(), Cameras: cameras{g}, Marks: marks{g}, Interests: landmarks{g},
 		Check: func(m out.Message) error { _, err := g.opt.Encode(m); return err },
 		Access: &cmds.Access{
 			Ops: o.Lists.Ops, Whitelist: o.Lists.Whitelist, Bans: o.Lists.Bans, AddressBans: o.Lists.AddressBans,
 			Door: keeper{g}, Profiles: profiles{g}, OpLevel: o.OpLevel,
 		},
-		Parts: g.parts(),
+		Parts: g.parts(), Ways: o.Ways,
+	}
+	if g.api != nil {
+		env.Changes = g.api
+		env.Decorated = func(p cmds.Player, line text.Text) text.Text {
+			if p == nil {
+				return g.api.Decorated(nil, line)
+			}
+			return g.api.Decorated(personIn(p).body, line)
+		}
+		env.Host = g.api.Reports()
 	}
 	g.commands = cmds.New(env)
 	o.Engine.OnPace(g.tellPace, g.commands.Sprinted)
@@ -362,6 +373,9 @@ func (s spawner) bring(l *tick.Level, kind registry.ID, at geom.Vec3, rot geom.R
 	if err := s.open(l, at); err != nil {
 		return nil, fmt.Errorf("%w: %w", cmds.ErrSummon, err)
 	}
+	if data.Len() == 0 {
+		s.entities.Vary(e, l, why)
+	}
 	if ok, err := s.entities.Introduce(e, l, why); errors.Is(err, entities.ErrDuplicate) {
 		return nil, cmds.ErrDuplicate
 	} else if err != nil {
@@ -403,7 +417,12 @@ func (s spawns) WorldSpawn(l *tick.Level) geom.BlockPos {
 
 // SetWorldSpawn knows one spawn for all dimensions of the level, in the first of them.
 func (s spawns) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
-	switch place := s.land(l); {
+	place := s.land(l)
+	was, wasLook := s.spawnIn(place)
+	if s.api != nil && (place.own != nil || place == s.main()) && (was != at || wasLook != look) {
+		defer s.api.SpawnMoved(l, was, wasLook)
+	}
+	switch {
 	case place.own != nil:
 		place.own.Spawn, place.own.SpawnRot, place.own.Begun = at, look, true
 		s.publisher.Everywhere(l, s.spawnMessage(place))
@@ -417,7 +436,7 @@ func (s spawns) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
 }
 
 func (s spawns) SetSpawn(p cmds.Player, l *tick.Level, at geom.BlockPos, look geom.Rot) {
-	personIn(p).body.Home = &entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: at}, Rot: look, Forced: true}
+	s.entities.SetHome(personIn(p).body, &entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: at}, Rot: look, Forced: true}, entities.HomeByCommand)
 }
 
 type saver struct{ *Game }
@@ -478,6 +497,9 @@ func (keeper) Changed(p cmds.Player)    { personIn(p).session.Promoted() }
 // switched writes down what outlasts the server.
 func (g *Game) switched(before, now *session.Settings) {
 	if now.Whitelist != before.Whitelist {
+		if g.api != nil {
+			g.api.Guarded(now.Whitelist)
+		}
 		g.keep("white-list", now.Whitelist)
 	}
 	if now.IdleTimeout != before.IdleTimeout {

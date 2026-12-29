@@ -380,6 +380,10 @@ func (b *Blocks) Closed(l *tick.Level, at geom.BlockPos) { b.of(l).look(at, -1) 
 
 func (l *level) look(p pos, by int) {
 	s := l.get(p)
+	if n, open := l.lids[p]; open || l.b.table.In(s, l.b.enders) {
+		l.moveEnderLid(p, s, n, max(n+by, 0))
+		return
+	}
 	first, second, double := l.halves(p, s)
 	for _, at := range [2]pos{first, second} {
 		if at == second && !double {
@@ -427,6 +431,28 @@ func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
 	if k.power != nil && was != d.viewers {
 		aroundWithBelow(l, p, s)
 	}
+}
+
+// moveEnderLid is moveLid for an ender chest, whose block entity knows nothing.
+func (l *level) moveEnderLid(p pos, s state, was, now int) {
+	if delete(l.lids, p); !l.b.table.In(s, l.b.enders) {
+		return
+	}
+	if now > 0 {
+		if l.lids == nil {
+			l.lids = map[pos]int{}
+		}
+		l.lids[p] = now
+	}
+	if (was == 0) != (now == 0) {
+		sound, what := l.b.sounds.EnderClose, noise.ContainerClose
+		if now > 0 {
+			sound, what = l.b.sounds.EnderOpen, noise.ContainerOpen
+		}
+		l.noiseAt(what, p, l.b.deed.by, s)
+		l.sound(p, sound, 0.5, l.b.rand.Float32()*0.1+0.9, 0)
+	}
+	l.announce(p, s, 1, uint8(min(now, 255)))
 }
 
 func trappedPower(l *level, p pos, _ state, _ face) int {
@@ -572,8 +598,17 @@ func (l *level) moveOne(from []Port, a Place, to []Port, b Place, pull bool) boo
 			continue
 		}
 		n := min(max(l.settings.HopperAmount, 1), s.Count)
-		if !l.settings.HopperQuiet && !l.b.env.Listener.Transferring(a, b, s.WithCount(n), pull) || !item.Equal(port.Inventory.Get(port.Index), s) {
-			continue
+		if !l.settings.HopperQuiet && l.b.hot&Transfers != 0 {
+			given := s.WithCount(n)
+			if !l.b.env.Listener.Transferring(a, b, &given, pull) || !item.Equal(port.Inventory.Get(port.Index), s) {
+				continue
+			}
+			if !item.Equal(given, s.WithCount(n)) {
+				if l.swapped(port, n, to, given, a.Pos) {
+					return true
+				}
+				continue
+			}
 		}
 		// A listener can break either block as soon as its content changes, so an item is never in both.
 		moved := int32(0)
@@ -592,6 +627,24 @@ func (l *level) moveOne(from []Port, a Place, to []Port, b Place, pull bool) boo
 		if moved > 0 {
 			return true
 		}
+	}
+	return false
+}
+
+// swapped lets something else arrive than the n items that leave a port. What does not fit any more goes back in their form.
+func (l *level) swapped(from Port, n int32, to []Port, given item.Stack, at pos) bool {
+	taken := from.Inventory.Take(from.Index, n)
+	if empty(taken) {
+		return false
+	}
+	moved := int32(0)
+	for ; moved < given.Count && insert(to, given); moved++ {
+	}
+	if moved > 0 || empty(given) {
+		return true
+	}
+	if rest := from.Inventory.Put(from.Index, taken); !empty(rest) {
+		l.toss(at, rest)
 	}
 	return false
 }
@@ -624,7 +677,7 @@ func (c compostSlot) Get(int) item.Stack {
 }
 
 func (c compostSlot) Put(_ int, s item.Stack) item.Stack {
-	if now := c.l.get(c.p); !c.l.kind(now).is(composter) || !c.l.compost(c.p, now, s) {
+	if now := c.l.get(c.p); !c.l.kind(now).is(composter) || !c.l.compost(c.p, now, s.WithCount(1), nil) {
 		return s
 	}
 	return item.Stack{}

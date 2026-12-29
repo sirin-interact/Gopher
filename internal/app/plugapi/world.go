@@ -333,11 +333,19 @@ func (o ops) WorldRule(w int32, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	v := o.api.game.Rules.Rule(l, r.Name)
+	return ruleText(r, o.api.game.Rules.Rule(l, r.Name)), nil
+}
+
+func ruleText(r cmds.Rule, v int32) string {
 	if r.Switch {
-		return strconv.FormatBool(v != 0), nil
+		return strconv.FormatBool(v != 0)
 	}
-	return strconv.Itoa(int(v)), nil
+	return strconv.Itoa(int(v))
+}
+
+func (o ops) ServerRuleDefault(name string) (string, error) {
+	r, err := o.api.rule(name)
+	return ruleText(r, r.Default), err
 }
 
 // WorldSetRule reports false for a value the rule cannot have.
@@ -350,23 +358,22 @@ func (o ops) WorldSetRule(w int32, name, value string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	v, err := strconv.ParseInt(value, 10, 32)
-	if r.Switch {
-		v, err = 0, nil
-		if value == "true" {
-			v = 1
-		} else if value != "false" {
-			return false, nil
-		}
+	v, ok := ruleValue(r, value)
+	if ok {
+		v, ok = o.api.Ruling(nil, l, r, v)
 	}
-	if err != nil || !r.Switch && (v < int64(r.Min) || v > int64(r.Max)) {
-		return false, nil
+	if ok {
+		o.api.game.Rules.SetRule(l, r.Name, v)
 	}
-	o.api.game.Rules.SetRule(l, r.Name, int32(v))
-	return true, nil
+	return ok, nil
 }
 
 func (o ops) WorldExplode(where Loc, power float32, fire, breaks bool, source int32) (bool, error) {
+	return o.WorldBlast(where, power, fire, breaks, source, false)
+}
+
+// WorldBlast is WorldExplode for a source that may be hurt as well.
+func (o ops) WorldBlast(where Loc, power float32, fire, breaks bool, source int32, hurts bool) (bool, error) {
 	if o.api.game.Blocks == nil {
 		return false, ErrUnsupported
 	}
@@ -378,7 +385,7 @@ func (o ops) WorldExplode(where Loc, power float32, fire, breaks bool, source in
 	if err != nil {
 		return false, err
 	}
-	return o.api.game.Blocks.Explode(l, p, power, fire, breaks, e), nil
+	return o.api.game.Blocks.Explode(l, p, power, fire, breaks, e, hurts), nil
 }
 
 // heightmaps are the maps by their place in the HeightMap enum of the Bukkit API. The two of world generation are gone in a

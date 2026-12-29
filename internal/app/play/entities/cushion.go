@@ -59,11 +59,27 @@ func colored(s *Entities, v any) any {
 	return nil
 }
 
+func uncolored(s *Entities, v any) any {
+	names := s.data.Enums["DyeColor"]
+	if i, ok := v.(uint8); ok && int(i) < len(names) {
+		return strings.ToLower(names[i])
+	}
+	return nil
+}
+
 func (x *Cushion) bind(s *Entities, l *tick.Level, id entity.ID) {
 	x.wait = 1 + int32(id)%s.rooms[l.Index].set.HangingCheck
 	x.fall = func(*tick.Tick) {
-		if e := l.Ents.ByID(id); alive(e) {
-			s.wreckCushion(e, nil)
+		e := l.Ents.ByID(id)
+		if !alive(e) {
+			return
+		}
+		why := ByNobody
+		if x.fire < cushionBurns {
+			why = ByLoss
+		}
+		if !s.breakCushion(e, why, nil, nil) {
+			x.fire = 0
 		}
 	}
 }
@@ -82,7 +98,7 @@ func (x *Cushion) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Int
 		return dst
 	}
 	if x.wait = w.room.set.HangingCheck; e.Body.Pos.Y < float64(w.room.Dim.MinY-voidDepth) {
-		return append(dst, removeLater(e.ID))
+		return append(dst, removeLater(e.ID, LostInVoid))
 	}
 	top, ok := w.s.groundIn(w.room, blockAt(geom.Vec3{X: e.Body.Pos.X, Y: e.Body.Pos.Y + touchMargin, Z: e.Body.Pos.Z}))
 	if !ok || math.Abs(top-e.Body.Pos.Y) > cushionSlack {
@@ -123,7 +139,7 @@ func (s *Entities) groundIn(r *room, p geom.BlockPos) (y float64, ok bool) {
 // putCushion lets a player put a cushion on a block, or into one that is not full.
 func (s *Entities) putCushion(p *Player, slot int, off bool, st item.Stack, on geom.BlockPos, side geom.Face) bool {
 	kind := s.Types.ID("minecraft:cushion")
-	if kind == registry.None || !p.Abilities.MayBuild {
+	if kind == registry.None {
 		return false
 	}
 	r, at := s.roomOf(p.Entity), on
@@ -140,7 +156,7 @@ func (s *Entities) putCushion(p *Player, slot int, off bool, st item.Stack, on g
 	if own, ok := s.part(st, cushionPart).(string); ok {
 		color = own
 	}
-	e := s.unpack(kind, st, spot, nbt.NewCompound().Put("block_pos", []int32{at.X, at.Y, at.Z}).Put("color", color))
+	e := s.unpack(s.roomOf(p.Entity), kind, st, spot, nbt.NewCompound().Put("block_pos", []int32{at.X, at.Y, at.Z}).Put("color", color))
 	if e == nil {
 		return false
 	}
@@ -154,7 +170,7 @@ func (s *Entities) putCushion(p *Player, slot int, off bool, st item.Stack, on g
 		return free && s.in(r, p.Entity) && !p.Dead() && p.Inventory.Get(slot) == st
 	}
 	e.Dim = r.Dim.Key
-	if !may() || !s.env.Listener.Setting(p, e, on, side, off) || !may() || !s.appear(e, r.Level, ByDefault) {
+	if !may() || !s.env.Listener.Setting(p, e, on, side, off) || !may() || !s.bring(p, e, r.Level, ByDefault) {
 		return false
 	}
 	s.play(e, "minecraft:entity.cushion.place", 1, 1, true)
@@ -183,12 +199,14 @@ func (s *Entities) hurtCushion(e *entity.Entity, src Source, amount float32) boo
 	if !s.env.Listener.Hurting(e, &h) || !alive(e) {
 		return false
 	}
-	s.wreckCushion(e, p)
-	return true
+	return s.breakCushion(e, s.wrecker(src), src.By, p)
 }
 
-// wreckCushion breaks a cushion, which leaves itself.
-func (s *Entities) wreckCushion(e *entity.Entity, by *Player) {
+// breakCushion breaks a cushion, which leaves itself, unless somebody objects. p is the player who does it, or nil.
+func (s *Entities) breakCushion(e *entity.Entity, why Unhanging, by *entity.Entity, p *Player) bool {
+	if !s.env.Listener.Unhanging(e, by, why) || !alive(e) {
+		return false
+	}
 	l, at := s.Level(e), e.Body.Pos
 	color, _ := e.Meta[s.Types.Slot(cushionClass, "DATA_COLOR")].(uint8)
 	st := s.one(key.Key("minecraft:" + s.dye(color) + "_cushion"))
@@ -197,7 +215,8 @@ func (s *Entities) wreckCushion(e *entity.Entity, by *Player) {
 	}
 	s.play(e, "minecraft:entity.cushion.break", 1, 1, true)
 	s.exit(e, entity.Killed)
-	if s.rule(l, "minecraft:entity_drops") && (by == nil || !by.Abilities.Instabuild) {
+	if s.rule(l, "minecraft:entity_drops") && (p == nil || !p.Abilities.Instabuild) {
 		s.DropItem(l, at, s.hopping(), st, pickedAfter)
 	}
+	return true
 }
