@@ -64,6 +64,10 @@ public final class StrangerPlugin extends JavaPlugin {
             return call(types, "minecraftToBukkit", official, cow) + " " + call(inside(CRAFT, "util.CraftSpawnCategory"),
                     "toBukkit", inside("net.minecraft.world.entity", "MobCategory"), category);
         });
+        check("permission", () -> {
+            getServer().getPluginManager().recalculatePermissionDefaults(null);
+            return "none";
+        });
         check("limits", () -> call(inside(CRAFT, "util.CraftSpawnCategory"), "isValidForLimits", SpawnCategory.class, SpawnCategory.MISC));
         check("ansi", () -> inside("net.kyori.adventure.text.serializer.ansi", "ANSIComponentSerializer").getMethod("ansi").invoke(null) != null);
         check("asm", () -> inside("org.objectweb.asm", "ClassReader") != null && inside("org.objectweb.asm.commons", "Remapper") != null);
