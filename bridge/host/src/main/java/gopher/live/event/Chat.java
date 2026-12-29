@@ -34,20 +34,20 @@ final class Chat {
     private ChatRenderer renderer = ChatRenderer.defaultRenderer();
     private boolean usual = true;
 
-    private Chat(Events.AsyncChat core) {
+    private Chat(Events.AsyncChat core, HostPlayer player) {
         this.core = core;
-        player = Wire.player(core.p());
+        this.player = player;
         original = Wire.text(core.message());
         message = original;
         readers.addAll(Live.players().of(core.viewers()));
     }
 
     static void handle(Events.AsyncChat e) {
-        if (Live.entities().byId(e.p()) == null) { // left meanwhile
+        if (!(Live.entities().byId(e.p()) instanceof HostPlayer player)) { // left meanwhile, or at any moment from here on
             e.cancelled(true);
             return;
         }
-        Chat chat = new Chat(e);
+        Chat chat = new Chat(e, player);
         if (EventBridge.hasListener(AsyncPlayerChatEvent.getHandlerList()) && !chat.askOld()
                 || EventBridge.hasListener(PlayerChatEvent.getHandlerList()) && !chat.askOldest()) {
             e.cancelled(true);
