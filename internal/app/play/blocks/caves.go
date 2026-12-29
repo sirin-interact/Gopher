@@ -27,7 +27,12 @@ func (l *level) heavy(e being) bool {
 	if !e.Body.OnGround || e.Vehicle != 0 || !b.env.Beings.Describe(e).Living || b.data.Tagged("minecraft:entity_type", "minecraft:does_not_break_brittle_ice", e.Type) {
 		return false
 	}
-	return e.Type == b.known.player || l.flag("minecraft:mob_griefing")
+	return l.griefs(e)
+}
+
+// griefs reports whether a being may change blocks.
+func (l *level) griefs(e being) bool {
+	return e.Type == l.b.known.player || l.flag("minecraft:mob_griefing")
 }
 
 func steppedBrittle(l *level, p pos, s state, e being) {
@@ -181,7 +186,7 @@ const tridentPierces = 0.6 // blocks per tick
 
 // struckSpike breaks a spike that a fast trident hits.
 func struckSpike(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
-	if by == nil || by.Type != l.b.known.trident {
+	if by == nil || by.Type != l.b.known.trident || !l.flag("minecraft:projectiles_can_break_blocks") {
 		return
 	}
 	v := by.Body.Vel

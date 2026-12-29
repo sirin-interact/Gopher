@@ -15,6 +15,8 @@ import (
 // bush is what the saplings of these tests become.
 type bush struct{}
 
+func (bush) Flower(*tick.Level, geom.BlockPos, *rand.Rand) (registry.State, bool) { return 0, false }
+
 func (bush) Knows(feature key.Key) bool { return feature == "minecraft:spruce" }
 
 func (bush) Grow(l *tick.Level, feature key.Key, at geom.BlockPos, _ *rand.Rand) ([]Change, bool) {

@@ -1,5 +1,6 @@
 package gopher.live.event;
 
+import com.destroystokyo.paper.event.brigadier.AsyncPlayerSendSuggestionsEvent;
 import com.destroystokyo.paper.event.server.AsyncTabCompleteEvent;
 import com.destroystokyo.paper.event.server.GS4QueryEvent;
 import com.destroystokyo.paper.event.server.GS4QueryEvent.QueryResponse;
@@ -10,6 +11,9 @@ import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import com.destroystokyo.paper.event.server.ServerTickStartEvent;
 import com.destroystokyo.paper.network.StatusClient;
 import com.destroystokyo.paper.profile.PlayerProfile;
+import com.mojang.brigadier.context.StringRange;
+import com.mojang.brigadier.suggestion.Suggestion;
+import com.mojang.brigadier.suggestion.Suggestions;
 import gopher.boot.HostContext;
 import gopher.command.CommandSource;
 import gopher.command.HostReports;
@@ -28,6 +32,7 @@ import gopher.synth.HostObject;
 import gopher.value.Values;
 import gopher.value.item.Stacks;
 import gopher.value.profile.Profiles;
+import io.papermc.paper.command.brigadier.MessageComponentSerializer;
 import io.papermc.paper.connection.PlayerLoginConnection;
 import io.papermc.paper.event.player.AsyncChatCommandDecorateEvent;
 import io.papermc.paper.event.player.AsyncChatDecorateEvent;
@@ -84,6 +89,7 @@ final class ServerEvents {
                 AsyncPlayerChatEvent.class, PlayerChatEvent.class, AsyncChatDecorateEvent.class, ChatEvent.class);
         bridge.on(Events.ChatDecorate.NUMBER, Chat::decorate, AsyncChatCommandDecorateEvent.class);
         bridge.on(Events.AsyncTabComplete.NUMBER, ServerEvents::complete, AsyncTabCompleteEvent.class);
+        bridge.on(Events.WordsSend.NUMBER, ServerEvents::words, AsyncPlayerSendSuggestionsEvent.class);
         bridge.on(Events.UnknownCommand.NUMBER, ServerEvents::unknown, UnknownCommandEvent.class);
         bridge.on(Events.ServerListPing.NUMBER, ServerEvents::ping, ServerListPingEvent.class);
         bridge.on(Events.ServerQuery.NUMBER, ServerEvents::query, GS4QueryEvent.class);
@@ -180,10 +186,41 @@ final class ServerEvents {
         if (event.isHandled() != e.done()) {
             e.done(event.isHandled());
         }
-        List<String> names = event.getCompletions();
+        List<AsyncTabCompleteEvent.Completion> words = event.completions();
+        List<String> names = words.stream().map(AsyncTabCompleteEvent.Completion::suggestion).toList();
         if (!names.equals(e.list())) {
             e.list(names);
         }
+        if (words.stream().anyMatch(word -> word.tooltip() != null)) {
+            e.tips(words.stream().map(word -> tip(word.tooltip())).toList());
+        }
+    }
+
+    private static byte[] tip(Component tooltip) {
+        return Wire.text(tooltip == null ? Component.empty() : tooltip);
+    }
+
+    /** What clients show beside words is a component here and a message for the library that reads commands. */
+    private static void words(Events.WordsSend e) {
+        StringRange range = StringRange.between(e.start(), e.start() + e.length());
+        List<Suggestion> list = new ArrayList<>(e.list().size());
+        for (int i = 0; i < e.list().size(); i++) {
+            Component tooltip = i < e.tips().size() ? Wire.text(e.tips().get(i)) : Component.empty();
+            list.add(new Suggestion(range, e.list().get(i), tooltip.equals(Component.empty()) ? null
+                    : MessageComponentSerializer.message().serialize(tooltip)));
+        }
+        List<Suggestion> before = List.copyOf(list);
+        Suggestions words = new Suggestions(range, list);
+        AsyncPlayerSendSuggestionsEvent event = new AsyncPlayerSendSuggestionsEvent(Wire.player(e.p()), words, e.line());
+        if (!EventBridge.call(e, event) || event.getSuggestions() == words && list.equals(before)) {
+            return;
+        }
+        Suggestions now = event.getSuggestions();
+        e.start(now.getRange().getStart());
+        e.length(now.getRange().getLength());
+        e.list(now.getList().stream().map(Suggestion::getText).toList());
+        e.tips(now.getList().stream().map(word -> tip(word.getTooltip() == null
+                ? null : MessageComponentSerializer.message().deserialize(word.getTooltip()))).toList());
     }
 
     private static void unknown(Events.UnknownCommand e) {

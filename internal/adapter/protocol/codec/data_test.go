@@ -56,6 +56,7 @@ var known = map[string]struct {
 	"sound_event": {2049, map[string]ids{"entity.generic.eat": {667, 696, 698, 702, 500}, "entity.generic.explode": {668, 697, 699, 703, 501},
 		"entity.item.break": {869, 908, 910, 914, 653}, "item.armor.equip_generic": {70, 70, 70, 70, 50}, "item.shears.snip": {1382, 1439, 1443, 1447, 999}}},
 	"menu":                          {26, map[string]ids{"generic_9x3": always(2)}},
+	"game_rule":                     {59, map[string]ids{"advance_time": always(0)}},
 	"damage_type":                   {51, map[string]ids{"arrow": always(0)}},
 	"dimension_type":                {4, map[string]ids{"overworld": always(0)}},
 	"chat_type":                     {7, map[string]ids{"chat": always(0)}},

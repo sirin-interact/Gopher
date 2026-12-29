@@ -38,6 +38,21 @@ func (f Feats) Done(p *entities.Player, advancement key.Key, message **text.Text
 	*message = e.Message
 }
 
+func (f Feats) Revoking(p *entities.Player, advancement key.Key, criterion string) bool {
+	if !f.api.bus.Wants(event.KindAdvancementRevoke) {
+		return true
+	}
+	e := event.AdvancementRevoke{P: idOf(p.Entity), Advancement: string(advancement), Criterion: criterion}
+	f.api.bus.Fire(&e)
+	return !e.Cancelled
+}
+
+func (f Feats) Undone(p *entities.Player, advancement key.Key) {
+	if f.api.bus.Wants(event.KindAdvancementUndone) {
+		f.api.bus.Fire(&event.AdvancementUndone{P: idOf(p.Entity), Advancement: string(advancement)})
+	}
+}
+
 func (f Feats) Discovering(p *entities.Player, recipe key.Key, toast *bool) bool {
 	if !f.api.bus.Wants(event.KindRecipeDiscover) {
 		return true

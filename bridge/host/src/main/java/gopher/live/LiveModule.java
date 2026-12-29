@@ -13,6 +13,7 @@ import gopher.gen.Heard;
 import gopher.gen.Item;
 import gopher.gen.OpException;
 import gopher.gen.PlayerInfo;
+import gopher.gen.Pos;
 import gopher.gen.Why;
 import gopher.gen.WorldInfo;
 import gopher.link.LiveObjects;
@@ -214,6 +215,11 @@ public final class LiveModule implements LiveObjects {
     @Override
     public void opChanged(UUID player, boolean op) {
         Live.operators().changed(player, op);
+    }
+
+    @Override
+    public String signCommand(int player, Pos block, boolean front, String line) {
+        return events.signCommand(player, block, front, line);
     }
 
     @Override

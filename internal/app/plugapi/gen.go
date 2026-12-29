@@ -1492,25 +1492,26 @@ type Core interface {
 
 // Host is the plugin host seen from the core. Tick goroutine only.
 type Host interface {
-	Boot(data []byte, dir string, version string) error                // call 1
-	Load() ([]string, error)                                           // call 2
-	Discover(known []PackInfo) (Discovery, error)                      // call 780
-	Compose(files []byte, again bool) ([]byte, error)                  // call 781
-	Fits(choice int32, it item.Stack) (bool, error)                    // call 782
-	Enable(postworld bool) error                                       // call 3
-	Heartbeat(tick int64) error                                        // call 4
-	Disable() error                                                    // call 5
-	Command(sender int32, line string) (bool, error)                   // call 6
-	Complete(sender int32, line string) ([]string, error)              // call 7
-	Tree(p int32) ([]Node, error)                                      // call 8
-	WorldAdded(info WorldInfo) error                                   // call 9
-	WorldRemoved(w int32) error                                        // call 10
-	PlayerAdded(info PlayerInfo) error                                 // note 11
-	EntityGone(id int32, why Why, last EntityInfo) error               // note 12
-	Done(token int64, ok bool) error                                   // note 13
-	Dump() error                                                       // note 14
-	OpChanged(id [16]byte, on bool) error                              // note 15
-	Generator(key string, name string, wanted string) (*string, error) // call 16
+	Boot(data []byte, dir string, version string) error                                 // call 1
+	Load() ([]string, error)                                                            // call 2
+	Discover(known []PackInfo) (Discovery, error)                                       // call 780
+	Compose(files []byte, again bool) ([]byte, error)                                   // call 781
+	Fits(choice int32, it item.Stack) (bool, error)                                     // call 782
+	Enable(postworld bool) error                                                        // call 3
+	Heartbeat(tick int64) error                                                         // call 4
+	Disable() error                                                                     // call 5
+	Command(sender int32, line string) (bool, error)                                    // call 6
+	Complete(sender int32, line string) ([]string, error)                               // call 7
+	Tree(p int32) ([]Node, error)                                                       // call 8
+	SignCommand(p int32, block geom.BlockPos, front bool, line string) (*string, error) // call 870
+	WorldAdded(info WorldInfo) error                                                    // call 9
+	WorldRemoved(w int32) error                                                         // call 10
+	PlayerAdded(info PlayerInfo) error                                                  // note 11
+	EntityGone(id int32, why Why, last EntityInfo) error                                // note 12
+	Done(token int64, ok bool) error                                                    // note 13
+	Dump() error                                                                        // note 14
+	OpChanged(id [16]byte, on bool) error                                               // note 15
+	Generator(key string, name string, wanted string) (*string, error)                  // call 16
 }
 
 // Retry is returned by an op of a plugin thread that would have to wait on the tick goroutine.

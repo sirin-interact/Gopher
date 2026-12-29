@@ -280,6 +280,16 @@ public final class CommandHub {
         }
     }
 
+    /** Runs the command of a sign for a player. Returns the line when the core has to do that, which lends it the rights of the sign, or null. */
+    public String fromSign(CommandSender sender, String line) {
+        String label = labelOf(line);
+        if (commandMap.getCommand(label) instanceof DelegatedCommand command) {
+            return command.getName() + line.substring(label.length());
+        }
+        execute(sender, line);
+        return null;
+    }
+
     /** Names like WorldEdit's /wand start with a slash of their own, so it only goes when there is no such command. */
     private boolean runEither(CommandSender sender, String line) {
         return run(sender, line) || line.startsWith("/") && run(sender, withoutSlash(line));

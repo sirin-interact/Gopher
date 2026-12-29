@@ -49,7 +49,7 @@ type Options struct {
 	// Codec knows the messages that others may send while a client is being configured. Without it there are hardly any.
 	Codec port.Codec
 
-	Auth   port.Auth
+	Auth   port.Auth // with a Proxy it is for those about whom a Door says that the proxy need not vouch for them
 	Online bool      // players have genuine accounts: checked here, or by the proxy when Proxy is set
 	Proxy  Forwarder // replaces Auth and encryption
 
@@ -181,14 +181,15 @@ func (s *Server) accept(ctx context.Context, raw net.Conn, remote netip.AddrPort
 	if done, err := s.legacyPing(ctx, c, remote, door); done || err != nil {
 		return nil, err
 	}
-	h, err := s.readIntention(c)
+	greet := door.Greeter()
+	h, err := s.readIntention(c, greet != nil)
 	if err != nil {
 		return nil, fmt.Errorf("login: handshake: %w", err)
 	}
 	if h.next == nextStatus {
 		return nil, s.status(ctx, c, h, remote, door)
 	}
-	a := &attempt{Server: s, stream: c, door: door, intention: h, remote: remote}
+	a := &attempt{Server: s, stream: c, door: door, greet: greet, intention: h, remote: remote}
 	session, err := a.run(ctx)
 	if err != nil {
 		return nil, a.fail(err)
