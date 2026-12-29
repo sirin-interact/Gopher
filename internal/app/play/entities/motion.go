@@ -27,7 +27,6 @@ type worker struct {
 	paths  *path.Finder
 	who    path.Walker
 	now    thought
-	close  []geom.Vec3    // players around the region at hand
 	guards []geom.Vec3    // players who keep what is in the region at hand awake
 	tired  [][Herds]int32 // that wanted to wake up in this tick, by level index
 

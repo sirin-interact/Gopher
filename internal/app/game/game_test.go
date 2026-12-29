@@ -421,6 +421,7 @@ func TestStepsAndFloating(t *testing.T) {
 	e := who.body.Entity
 	r.run("setblock 12 4 8 minecraft:stone")
 	r.run("setblock 12 5 8 minecraft:stone")
+	r.run("setblock 13 4 8 minecraft:stone")
 	r.do(func() {
 		b, l := bodies{r.Game}, r.main().level
 		place := func(x, y, z float64) {
@@ -435,12 +436,29 @@ func TestStepsAndFloating(t *testing.T) {
 			t.Errorf("into a wall: %+v", s)
 		}
 		place(12.5, 4, 8.5)
-		if s := b.Step(l, e, geom.Vec3{X: 0.1}); !s.Stuck || s.Blocked {
+		if s := b.Step(l, e, geom.Vec3{X: 0.1}); !s.Loaded || s.Blocked || s.Got.X != 0.1 {
 			t.Errorf("inside of a block: %+v", s)
+		}
+		if s := b.Step(l, e, geom.Vec3{X: 0.5}); !s.Stuck || !s.Blocked || s.Got.X > 0.3 {
+			t.Errorf("from one block into another: %+v", s)
 		}
 		place(1000, 4, 1000)
 		if s := b.Step(l, e, geom.Vec3{X: 0.1}); s.Loaded {
 			t.Errorf("beyond the chunks: %+v", s)
+		}
+		for _, at := range []struct {
+			y      float64
+			stands bool
+		}{{4, true}, {4.5, true}, {4.6, false}, {8, false}} {
+			if place(8.5, at.y, 8.5); b.Stands(l, e, 0.55) != at.stands {
+				t.Errorf("%v above the ground: %v", at.y-4, !at.stands)
+			}
+		}
+		if place(12.5, 4.9, 8.5); !b.Stands(l, e, 0.55) {
+			t.Error("inside of a block nobody floats")
+		}
+		if place(1000, 90, 1000); !b.Stands(l, e, 0.55) {
+			t.Error("where nothing is known nobody floats")
 		}
 		place(8.5, 4, 8.5)
 		if !b.Floats(l, e) {

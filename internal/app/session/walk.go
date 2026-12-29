@@ -163,8 +163,7 @@ func (p *Player) step(m in.Move) {
 
 // stands reports whether something is right below the player, whatever its client says.
 func (p *Player) stands() bool {
-	s := p.s.opt.Game.Step(p.level, p.body, geom.Vec3{Y: -reachDown})
-	if !s.Loaded || s.Stuck || s.Got.Y > -reachDown {
+	if p.s.opt.Game.Stands(p.level, p.body, reachDown) {
 		return true
 	}
 	at, found := p.body.Body.Pos, false

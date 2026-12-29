@@ -137,6 +137,8 @@ func (l *wire) Close(reason text.Text) {
 type wires struct{}
 
 func (wires) Serve(context.Context, port.Door) error { return nil }
+func (wires) Dispatch()                              {}
+
 func (wires) Flush(_ int, links []port.Link) {
 	for _, l := range links {
 		l := l.(*wire)

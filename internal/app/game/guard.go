@@ -56,7 +56,9 @@ func (l *land) within(x, z float64) bool {
 }
 
 // leaves reports whether a step goes through the border. Those who are outside already may go where they want.
-func (l *land) leaves(from, to geom.Vec3) bool { return !l.within(to.X, to.Z) && l.within(from.X, from.Z) }
+func (l *land) leaves(from, to geom.Vec3) bool {
+	return !l.within(to.X, to.Z) && l.within(from.X, from.Z)
+}
 
 // burnBeyond hurts a player who is outside of the border and farther away from it than the settings of the border forgive.
 func (g *Game) burnBeyond(p *person) {

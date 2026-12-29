@@ -73,7 +73,11 @@ func (v *Viewer) News() []News {
 // Send queues m for this client alone.
 func (v *Viewer) Send(m out.Message) {
 	w := &v.p.workers[0]
-	w.out = w.append(w.out[:0], m)
+	if _, ok := m.(*out.Commands); ok {
+		w.out = v.p.again(w.out[:0], m)
+	} else {
+		w.out = w.append(w.out[:0], m)
+	}
 	if len(w.out) > 0 {
 		v.link.QueueOwn(w.out)
 	}

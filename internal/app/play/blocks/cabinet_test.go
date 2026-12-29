@@ -3,6 +3,7 @@ package blocks
 import (
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
@@ -168,7 +169,12 @@ func TestCampfiresCook(t *testing.T) {
 
 func TestBeacons(t *testing.T) {
 	whereKnown(t, "minecraft:beacon", func(t *testing.T, s *scene) {
-		at := p3(0, 5, 0)
+		at, lit := p3(0, 5, 0), 0
+		s.b.env.Feat = func(at Place, what Feat, _ *entity.Entity, _ key.Key, n int) {
+			if what == BeaconLit && at.Pos == p3(0, 5, 0) {
+				lit = n
+			}
+		}
 		s.fill(p3(-1, 4, -1), p3(1, 4, 1), "iron_block")
 		s.fill(p3(-2, 3, -2), p3(2, 3, 2), "iron_block")
 		s.raw(p3(2, 3, 2), "stone")
@@ -188,6 +194,9 @@ func TestBeacons(t *testing.T) {
 		s.run(beaconEvery)
 		if n, _, _ := s.b.Beacon(place); n != 0 || len(s.crowd.ailing) != 1 {
 			t.Errorf("%d layers below a roof", n)
+		}
+		if lit != 1 {
+			t.Errorf("the beacon was lit with %d layers", lit)
 		}
 	})
 }

@@ -3,15 +3,46 @@ package session
 import (
 	"context"
 	"sync/atomic"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
 )
 
 // passage lets players come and go one at a time. Plugins can take milliseconds for each of them, so all other work of the
-// engine gets its turn in between.
+// engine gets its turn in between. Nobody goes when that would delay the next tick, except now and then somebody who would never go.
 type passage struct {
 	out     []func()
 	in      []*arrival
-	entered int  // arrivals since the last tick
-	posted  bool // the engine will come for the next one
+	entered int           // arrivals since the last tick
+	passed  int           // players for whom there was time since the last tick
+	saved   time.Duration // for the one who waits, as long as there is time for nobody
+	held    bool          // that is enough, so one gets through anyway
+	posted  bool          // the engine will come for the next one
+	cost    time.Duration // of one of them, on average of late
+}
+
+const (
+	mostCost   = tick.Period / 2 // or somebody expensive would never find enough time
+	savedATick = tick.Period / 4 // somebody cheap gets through in every tick, and a tick that is late can be made up for after somebody expensive
+)
+
+func (w *passage) tick() {
+	if w.saved += savedATick; w.passed > 0 || len(w.out)+len(w.in) == 0 {
+		w.saved = 0
+	}
+	w.held = w.saved > 0 && w.saved >= w.cost
+	w.entered, w.passed = 0, 0
+}
+
+// fits reports whether there is time for one more before the next tick.
+func (s *Service) fits() bool { return s.opt.Left == nil || s.opt.Left() >= s.passage.cost }
+
+func (w *passage) learn(cost time.Duration) {
+	cost = min(cost, mostCost)
+	if w.cost == 0 {
+		w.cost = cost
+	}
+	w.cost += (cost - w.cost) / 4
 }
 
 // arrival is a player who waits to enter.
@@ -81,6 +112,13 @@ func (s *Service) next() {
 func (s *Service) pass() {
 	w := &s.passage
 	w.posted = false
+	if s.fits() {
+		w.passed++
+	} else if !w.held {
+		return // the next tick comes back to this
+	}
+	w.held, w.saved = false, 0
+	start := s.opt.Now()
 	if len(w.out) > 0 {
 		leave := w.out[0]
 		w.out[0] = nil
@@ -97,6 +135,7 @@ func (s *Service) pass() {
 			}
 		}
 	}
+	w.learn(s.opt.Now() - start)
 	s.next()
 }
 

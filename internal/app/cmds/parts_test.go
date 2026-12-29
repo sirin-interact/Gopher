@@ -216,6 +216,11 @@ func (g editor) Inventory(l *tick.Level, at geom.BlockPos, _ bool) []*inventory.
 	return nil
 }
 
+func (g editor) Stow(l *tick.Level, at geom.BlockPos, s item.Stack) item.Stack {
+	v := g.Inventory(l, at, false)[0]
+	return v.Add(s, 0, v.Len())
+}
+
 // Rewrite takes only data that describes the same entity at some place, and leaves it where it is.
 func (g *game) Rewrite(e *entity.Entity, data *nbt.Compound) error {
 	id, _ := data.String("id")

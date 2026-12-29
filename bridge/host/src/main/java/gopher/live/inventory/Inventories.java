@@ -75,6 +75,12 @@ public final class Inventories {
         HostView.install(synthesizer);
     }
 
+    public static void prepare() {
+        classFor(InventoryType.CHEST);
+        classFor(InventoryType.CRAFTING);
+        HostView.prepare();
+    }
+
     public static Class<?> classFor(InventoryType type) {
         return classFor(HostInventory.class, type);
     }

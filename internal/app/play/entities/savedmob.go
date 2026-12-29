@@ -63,6 +63,49 @@ func note(c *nbt.Compound, name string, v any, usual bool) {
 	}
 }
 
+// Describe is Save for those who ask for single values, also for ones that a file does without because they are as usual.
+func (s *Entities) Describe(e *entity.Entity) *nbt.Compound {
+	c := s.Save(e)
+	usual := func(name string, v any) {
+		if !c.Has(name) {
+			c.Put(name, v)
+		}
+	}
+	usual("Air", int16(fullAir))
+	usual("Fire", short(Fire(e)))
+	usual("fall_distance", Fallen(e))
+	usual("Invulnerable", int8(0))
+	usual("PortalCooldown", int32(0))
+	l := LivingOf(e)
+	if l == nil {
+		return c
+	}
+	c.Put("HurtTime", l.hurtTime())
+	usual("Health", l.Health)
+	usual("AbsorptionAmount", l.Absorption)
+	usual("DeathTime", short(l.DeadFor))
+	if _, ok := e.Logic.(*Mob); !ok {
+		return c
+	}
+	for _, name := range []string{"PersistenceRequired", "NoAI", "CanPickUpLoot", "LeftHanded"} {
+		usual(name, int8(0))
+	}
+	if s.Types.Info(e.Type).Is("AgeableMob") {
+		usual("Age", int32(0))
+		usual("InLove", int32(0))
+	} else if s.babies[e.Type] != entity.NoSlot {
+		usual("IsBaby", int8(0))
+	}
+	return c
+}
+
+const redFor = 10 // ticks after a hit
+
+// hurtTime is how long a being still looks hurt.
+func (l *Living) hurtTime() int16 {
+	return int16(min(max(l.pause-(l.MostPause()-redFor), 0), redFor))
+}
+
 func switched(on bool) int8 {
 	if on {
 		return 1

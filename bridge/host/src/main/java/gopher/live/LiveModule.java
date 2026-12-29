@@ -15,6 +15,7 @@ import gopher.link.LiveObjects;
 import gopher.link.Region;
 import gopher.live.board.Boards;
 import gopher.live.boss.Bars;
+import gopher.live.entity.EntityKinds;
 import gopher.live.entity.HostEntity;
 import gopher.live.entity.HostEquipment;
 import gopher.live.entity.Snapshots;
@@ -29,15 +30,19 @@ import gopher.live.trade.Merchants;
 import gopher.live.world.Edits;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Worlds;
+import gopher.live.world.state.BlockStates;
 import gopher.live.world.state.LiveBlocks;
 import gopher.nms.Internals;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
+import gopher.value.block.BlockForms;
 import gopher.value.block.BlockWorld;
 import gopher.value.meta.EntitySnapshots;
+import gopher.value.text.Texts;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.command.BlockCommandSender;
 import org.bukkit.command.CommandSender;
@@ -91,6 +96,16 @@ public final class LiveModule implements LiveObjects {
                 commands.add(new CommandHub.CoreCommand(command.name(), command.about(), command.permission())));
         server.commands().addCoreCommands(commands, (sender, line) -> Live.core().serverDispatch(idOf(sender), line));
         server.commands().onTreeChange(() -> Live.players().online().forEach(Player::updateCommands));
+        prepare();
+    }
+
+    /** Builds what the first event of a kind needs, because a tick would wait for it later. */
+    private static void prepare() {
+        EntityKinds.prepare();
+        BlockStates.prepare();
+        Inventories.prepare();
+        BlockForms.of(1);
+        Texts.toLegacy(Texts.fromBytes(Texts.toBytes(Component.translatable("container.crafting"))));
     }
 
     private static int idOf(CommandSender sender) {

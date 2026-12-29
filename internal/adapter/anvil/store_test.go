@@ -859,7 +859,7 @@ func TestManyUsersAtOnce(t *testing.T) {
 		o.Folder = func(key.Key) string { return dir }
 	})
 	f.files.limit = 2
-	var wg sync.WaitGroup
+	var wg, saves sync.WaitGroup
 	for worker := range int32(8) {
 		wg.Go(func() {
 			rng := rand.New(rand.NewPCG(uint64(worker), 1))
@@ -883,7 +883,7 @@ func TestManyUsersAtOnce(t *testing.T) {
 				im := f.Freeze(c, []*nbt.Compound{nbt.NewCompound().Put("id", "minecraft:pig")})
 				c.Release()
 				if round%3 == 0 {
-					go func() { _ = f.Save(background, []*world.Image{im}) }()
+					saves.Go(func() { _ = f.Save(background, []*world.Image{im}) })
 				} else if err := f.Save(background, []*world.Image{im}); err != nil {
 					t.Error(err)
 					return
@@ -897,6 +897,7 @@ func TestManyUsersAtOnce(t *testing.T) {
 		})
 	}
 	wg.Wait()
+	saves.Wait()
 	for f.pending.len() > 0 {
 		var rest []*world.Image
 		f.pending.mu.Lock()

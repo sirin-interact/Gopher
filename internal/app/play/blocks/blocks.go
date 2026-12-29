@@ -56,7 +56,9 @@ type Env struct {
 	Conceals func(*tick.Level, geom.BlockPos) bool
 	// Frozen are the classes of blocks that keep their state, whatever is next to them.
 	Frozen []string
-	Seed   uint64
+	// Feat hears of what players can be proud of. by is who or what is at work, nil for a machine. It may be nil.
+	Feat func(at Place, what Feat, by *entity.Entity, name key.Key, n int)
+	Seed uint64
 }
 
 type Logger interface {

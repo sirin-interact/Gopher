@@ -90,7 +90,7 @@ func TestRealPack(t *testing.T) {
 	chat := shared(&out.PlayerChat{Content: "hi", Name: text.Plain("Steve")})
 	for index := range int32(2) {
 		player.link.QueueChat(chat)
-		n.Flush(0, []port.Link{player.link})
+		n.flushNow([]port.Link{player.link})
 		if got := c.want(t, id("clientbound", "player_chat")).VarInt(); got != index {
 			t.Errorf("chat index %d, want %d", got, index)
 		}
@@ -102,7 +102,7 @@ func TestRealPack(t *testing.T) {
 	}
 
 	player.link.Queue(shared(&out.Reconfigure{}))
-	n.Flush(0, []port.Link{player.link})
+	n.flushNow([]port.Link{player.link})
 	c.want(t, id("clientbound", "start_configuration"))
 	c.add(id("serverbound", "configuration_acknowledged"), nil)
 	if err := c.configure(); err != nil {

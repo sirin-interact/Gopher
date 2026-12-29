@@ -66,6 +66,7 @@ type Game struct {
 	RecipesChanged func()
 
 	Atlas  *cartography.Atlas // nil when there are no maps
+	Maps   container.Maps     // for cartography tables, which only make copies without them
 	Boards *boards.Boards
 	Seat   func(*entities.Player) boards.Seat // who sees a board
 

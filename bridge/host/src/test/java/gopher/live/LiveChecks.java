@@ -2,15 +2,21 @@ package gopher.live;
 
 import gopher.boot.HostRuntime;
 import gopher.live.core.MemoryCore;
+import gopher.live.entity.EntityKinds;
+import gopher.live.inventory.HostView;
+import gopher.live.inventory.Inventories;
+import gopher.live.world.state.BlockStates;
 import gopher.scenario.Scenario;
 import gopher.value.Check;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
@@ -41,6 +47,10 @@ public final class LiveChecks {
         core.addWorld("minecraft:overworld", "world", 0);
         core.addWorld("minecraft:the_nether", "world_nether", 1);
         runtime.enable(true);
+        built(EntityKinds.class, "FACTORIES");
+        built(BlockStates.class, "FACTORIES");
+        built(Inventories.class, "CLASSES");
+        built(HostView.class, "CLASSES");
         int passed = 0;
         for (Class<?> group : GROUPS) {
             for (Method check : group.getDeclaredMethods()) {
@@ -51,6 +61,19 @@ public final class LiveChecks {
         }
         Scenario.result("live.passed", passed);
         stop();
+    }
+
+    /** The first event of a kind must not have to build all of its classes. */
+    private static void built(Class<?> owner, String known) {
+        try {
+            Field field = owner.getDeclaredField(known);
+            field.setAccessible(true);
+            if (((Map<?, ?>) field.get(null)).isEmpty()) {
+                Scenario.result("live.failed", owner.getSimpleName() + " has nothing ready for the first event");
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** A task that still writes when the server stops gets its time, and is not interrupted. */

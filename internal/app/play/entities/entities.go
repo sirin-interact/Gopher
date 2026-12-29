@@ -266,6 +266,7 @@ func (s *Entities) newUUID() entity.UUID {
 // AddLevel gives l its entity store. The engine must know the level already.
 func (s *Entities) AddLevel(l *tick.Level) {
 	r := &room{Level: l, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type)}
+	r.ents.Common = s.known.player
 	r.settle(s, s.settingsOf(l))
 	l.Ents = r.ents
 	for len(s.rooms) <= int(l.Index) {

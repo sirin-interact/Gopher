@@ -43,6 +43,25 @@ func BenchmarkOps(b *testing.B) {
 	}
 }
 
+// BenchmarkTree is what everybody costs who joins, once or twice.
+func BenchmarkTree(b *testing.B) {
+	r := newRig(b)
+	r.join("Steve")
+	s := r.sessions.ByName("Steve")
+	nodes := []Node{{Redirect: -1}}
+	for name := range r.api.permissions() {
+		nodes = append(nodes, literal(name), literal("minecraft:"+name))
+	}
+	args := int32(len(nodes))
+	for i := range nodes[1:] {
+		nodes[0].Children, nodes[i+1].Children = append(nodes[0].Children, int32(i+1)), []int32{args}
+	}
+	nodes = append(nodes, Node{Kind: 2, Name: "args", Flags: nodeRuns | nodeAsksServer, Redirect: -1, Parser: "minecraft:greedy_string"})
+	r.host.tree = func(int32) []Node { return nodes }
+	own := r.api.Commands(nil)
+	onTick(b, r, func() { own.Tree(s) })
+}
+
 func BenchmarkEvents(b *testing.B) {
 	r := newRig(b)
 	r.join("Steve")

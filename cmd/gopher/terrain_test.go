@@ -219,7 +219,7 @@ func (l likeness) String() string {
 }
 
 // isTheSameLand allows for trees and ores: they depend on the order in which threads get to neighbours, so that two worlds that Minecraft makes
-// of the same seed differ in up to 0.1 % of their blocks where there are forests. What flows and falls while players are near comes on top of that.
+// of the same seed differ in 0.2 % of their blocks when it makes the chunks in another order. What flows and falls while players are near comes on top of that.
 func (l likeness) isTheSameLand() bool {
 	return l.chunks > 0 && l.biomes == 0 && l.blocks <= l.chunks*world.Volume/25
 }

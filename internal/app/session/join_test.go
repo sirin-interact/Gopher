@@ -596,6 +596,54 @@ func TestJoinsInOneTick(t *testing.T) {
 	}
 }
 
+func TestJoinsWaitForSpareTime(t *testing.T) {
+	cost, left := 10*time.Millisecond, time.Duration(0)
+	r := newRig(t, func(o *Options) { o.Left = func() time.Duration { return left } })
+	r.game.spot = func(port.Profile) geom.Vec3 {
+		r.time.Add(int64(cost))
+		left = max(left-cost, 0)
+		return geom.Vec3{X: 8, Y: floor, Z: 8}
+	}
+	const players = 24
+	var admitted []port.LoginAttempt
+	for i := range players {
+		admitted = append(admitted, r.attempt(fmt.Sprint("P", i)))
+		r.admit(admitted[i])
+	}
+	for i, a := range admitted {
+		go r.Join(context.Background(), &nobody{remote: a.Remote}, port.Player{Profile: a.Profile})
+		waitFor(t, "the join", func() bool { r.loop.pump(); return r.Online()+len(r.passage.in) > i })
+	}
+	between := func(spare time.Duration) (came int) {
+		before := r.Online()
+		left = spare
+		for range players {
+			r.loop.pump()
+		}
+		left = 0
+		return r.Online() - before
+	}
+	if r.Online() != 1 {
+		t.Fatalf("%d players came although only the first one costs nothing as far as anybody knows", r.Online())
+	}
+	r.step()
+	const ms = time.Millisecond
+	for i, tick := range []struct {
+		cost, spare time.Duration
+		came        int
+	}{
+		{10 * ms, 35 * ms, 3}, {10 * ms, 5 * ms, 0}, {10 * ms, 5 * ms, 1}, {10 * ms, 25 * ms, 2}, {10 * ms, 0, 0}, {10 * ms, 0, 1}, {10 * ms, 0, 1},
+		{100 * ms, 45 * ms, 1}, {100 * ms, 0, 0}, {100 * ms, 0, 0}, {100 * ms, 0, 1}, {100 * ms, 0, 0}, {100 * ms, 0, 1}, {1 * ms, 0, 0}, {1 * ms, 0, 1},
+		{1 * ms, 0, 0}, {1 * ms, 0, 1}, {1 * ms, 0, 1}, {1 * ms, 0, 1},
+	} {
+		cost = tick.cost
+		if came := between(tick.spare); came != tick.came {
+			t.Errorf("tick %d: %d players came in %v, want %d", i, came, tick.spare, tick.came)
+		}
+		r.step()
+	}
+}
+
 // TestSilentPlugins: a plugin that hangs costs neither the entry in the server list nor the reason why nobody can join.
 func TestSilentPlugins(t *testing.T) {
 	r := newRig(t, func(o *Options) {

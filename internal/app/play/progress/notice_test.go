@@ -64,7 +64,7 @@ func (s *scene) noticed(p *person) []string {
 	clear(st.open)
 	for _, c := range s.tree.criteria {
 		if c.trigger != nil {
-			st.open[c.trigger]++
+			st.open[c.trigger.index]++
 		}
 	}
 	return slices.Compact(list)

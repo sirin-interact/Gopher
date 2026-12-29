@@ -27,8 +27,23 @@ const (
 	caveSky      = 32
 )
 
+// flock is the players of one chunk, so that looking for the nearest player does not take longer with many of them.
+type flock struct {
+	home     geom.ChunkPos
+	box      geom.AABB // around their feet
+	from, to int       // in zone.feet
+}
+
+// foot is where a player is.
+type foot struct {
+	home geom.ChunkPos
+	at   geom.Vec3
+}
+
 // zone is the part of a level in which beings appear by themselves.
 type zone struct {
+	feet    []foot // of all players but spectators, by home
+	flocks  []flock
 	homes   []geom.ChunkPos          // of players, each one once
 	chunks  map[geom.ChunkPos]int32  // number of homes that are close
 	regions map[tick.RegionKey]int32 // number of its chunks in the zone
@@ -36,16 +51,59 @@ type zone struct {
 	next    []geom.ChunkPos // buffer
 }
 
-// move follows the players.
-func (z *zone) move(r *room) {
-	z.next = z.next[:0]
-	for _, p := range r.players {
+func (z *zone) gather(players []*Player) {
+	z.feet, z.flocks = z.feet[:0], z.flocks[:0]
+	for _, p := range players {
 		if p.Mode != Spectator {
-			z.next = append(z.next, entity.ChunkAt(p.Body.Pos))
+			z.feet = append(z.feet, foot{entity.ChunkAt(p.Body.Pos), p.Body.Pos})
 		}
 	}
-	slices.SortFunc(z.next, byPlace)
-	z.next = slices.Compact(z.next)
+	slices.SortFunc(z.feet, func(a, b foot) int { return byPlace(a.home, b.home) })
+	for i, f := range z.feet {
+		if i == 0 || f.home != z.feet[i-1].home {
+			z.flocks = append(z.flocks, flock{home: f.home, box: geom.AABB{Min: f.at, Max: f.at}, from: i})
+		}
+		k := &z.flocks[len(z.flocks)-1]
+		k.box, k.to = geom.AABB{
+			Min: geom.Vec3{X: min(k.box.Min.X, f.at.X), Y: min(k.box.Min.Y, f.at.Y), Z: min(k.box.Min.Z, f.at.Z)},
+			Max: geom.Vec3{X: max(k.box.Max.X, f.at.X), Y: max(k.box.Max.Y, f.at.Y), Z: max(k.box.Max.Z, f.at.Z)},
+		}, i+1
+	}
+}
+
+// near reports whether somebody may be within the given distance of a place along both axes.
+func (z *zone) near(at geom.Vec3, reach float64) bool {
+	return slices.ContainsFunc(z.flocks, func(f flock) bool {
+		return f.box.Min.X < at.X+reach && f.box.Max.X > at.X-reach && f.box.Min.Z < at.Z+reach && f.box.Max.Z > at.Z-reach
+	})
+}
+
+// distance returns the squared distance to the nearest player, or any that is not above enough when there is one.
+func (z *zone) distance(at geom.Vec3, enough float64) float64 {
+	far := math.Inf(1)
+	for i := range z.flocks {
+		f := &z.flocks[i]
+		closest := geom.Vec3{X: min(max(at.X, f.box.Min.X), f.box.Max.X), Y: min(max(at.Y, f.box.Min.Y), f.box.Max.Y), Z: min(max(at.Z, f.box.Min.Z), f.box.Max.Z)}
+		if between(closest, at) >= far {
+			continue
+		}
+		for _, p := range z.feet[f.from:f.to] {
+			far = min(far, between(p.at, at))
+		}
+		if far <= enough {
+			return far
+		}
+	}
+	return far
+}
+
+// move follows the players.
+func (z *zone) move(r *room) {
+	z.gather(r.players)
+	z.next = z.next[:0]
+	for _, f := range z.flocks {
+		z.next = append(z.next, f.home)
+	}
 	if slices.Equal(z.next, z.homes) {
 		return
 	}
@@ -245,15 +303,9 @@ func (x spawning) Compute(t *tick.Tick, n int, k tick.RegionKey, chunks []geom.C
 	s := x.s
 	w, r := &s.workers[n], s.rooms[k.Dim]
 	w.enter(s, r)
-	w.close = w.close[:0]
 	const half = 8 << tick.RegionShift
 	middle := geom.Vec3{X: float64(k.X)*2*half + half, Z: float64(k.Z)*2*half + half}
-	for _, p := range r.players {
-		if at := p.Body.Pos; p.Mode != Spectator && max(math.Abs(at.X-middle.X), math.Abs(at.Z-middle.Z)) < half+eyesight+spawnSide*mostInGroup {
-			w.close = append(w.close, at)
-		}
-	}
-	if len(w.close) == 0 {
+	if !r.zone.near(middle, half+eyesight+spawnSide*mostInGroup) {
 		return dst
 	}
 	for _, p := range chunks {
@@ -292,10 +344,7 @@ func (w *worker) attempt(d *dice, p geom.ChunkPos, group uint8, dst []tick.Inten
 			at.X += d.below(spawnSide) - d.below(spawnSide)
 			at.Z += d.below(spawnSide) - d.below(spawnSide)
 			spot := middle(at)
-			far := math.Inf(1)
-			for _, q := range w.close {
-				far = min(far, between(q, spot))
-			}
+			far := r.zone.distance(spot, leastFar*leastFar)
 			if far <= leastFar*leastFar || far > eyesight*eyesight {
 				continue
 			}

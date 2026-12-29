@@ -91,6 +91,7 @@ type Publisher struct {
 	cached      []*cell // with a chunk frame
 	hand        int     // where the search for old frames goes on
 	cachedBytes int64
+	twins       []twin // the last ones
 
 	reported   atomic.Uint64 // tick of the last report plus one
 	suppressed atomic.Int64
@@ -214,6 +215,7 @@ func (p *Publisher) send(worker, item int) {
 }
 
 func (p *Publisher) finish(*tick.Tick) int {
+	p.network.Dispatch()
 	for i := range p.workers {
 		w := &p.workers[i]
 		for _, t := range w.made {
@@ -375,7 +377,10 @@ func (p *Publisher) share(m out.Message, wants func(*Viewer) bool) {
 }
 
 // Flush sends what is queued on a link that is not served any more.
-func (p *Publisher) Flush(link port.Link) { p.network.Flush(0, []port.Link{link}) }
+func (p *Publisher) Flush(link port.Link) {
+	p.network.Flush(0, []port.Link{link})
+	p.network.Dispatch()
+}
 
 // Frame encodes a message that the caller queues on several links and then releases. It is nil when the message cannot be encoded
 // or the version does not have it.

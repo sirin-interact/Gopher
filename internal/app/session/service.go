@@ -45,7 +45,7 @@ type Avatar struct {
 // Step is what the blocks say about a step of a player.
 type Step struct {
 	Got     geom.Vec3 // how far the player gets
-	Stuck   bool      // the player is inside a block already
+	Stuck   bool      // the player is inside a block already, only told of somebody who does not get all the way
 	Blocked bool      // at the end the player would be in a block that is not in the way now
 	Loaded  bool      // false when a chunk is missing, then the rest means nothing
 }
@@ -65,6 +65,8 @@ type Game interface {
 	Walk(e *entity.Entity, to geom.Vec3, ground bool) bool
 	// Step looks at the blocks in the way of a player and changes nothing.
 	Step(l *tick.Level, e *entity.Entity, by geom.Vec3) Step
+	// Stands reports whether a block is less than depth below the feet of a player, or around them. It is true where a chunk is missing.
+	Stands(l *tick.Level, e *entity.Entity, depth float64) bool
 	// Floats reports whether e may stay in the air, because it can fly or because a fluid, a ladder or the like holds it.
 	// It is not asked about players with something right below their feet.
 	Floats(l *tick.Level, e *entity.Entity) bool
@@ -141,6 +143,7 @@ func (s Settings) completed() *Settings {
 type Options struct {
 	Loop      tick.Loop
 	Now       func() time.Duration // the clock that keep-alives are stamped with
+	Left      func() time.Duration // how long something may take without holding up the next tick, nil for any time
 	Data      *registry.Data
 	Publisher *publish.Publisher
 	Encode    func(out.Message) ([]byte, error) // makes a frame, on any goroutine
@@ -316,7 +319,8 @@ const latencyEvery = 600 // ticks
 
 // Run handles what the players sent since the last tick.
 func (s *Service) Run(t *tick.Tick) {
-	s.now, s.passage.entered = t.Number, 0
+	s.now = t.Number
+	s.passage.tick()
 	s.next()
 	s.turns = append(s.turns[:0], s.players...)
 	for _, p := range s.turns {

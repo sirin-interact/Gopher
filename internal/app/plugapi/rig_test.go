@@ -413,6 +413,7 @@ func (b bodies) Walk(e *entity.Entity, to geom.Vec3, ground bool) bool {
 func (bodies) Step(_ *tick.Level, _ *entity.Entity, by geom.Vec3) session.Step {
 	return session.Step{Got: by, Loaded: true}
 }
+func (bodies) Stands(*tick.Level, *entity.Entity, float64) bool          { return false }
 func (bodies) Floats(*tick.Level, *entity.Entity) bool                   { return true }
 func (bodies) Own(_ *entity.Entity, dst []out.Message) []out.Message     { return dst }
 func (b bodies) Configure(*entity.Entity, in.Settings)                   {}
@@ -537,6 +538,7 @@ func (a audience) Everyone(m out.Message) { a.publisher.Everyone(m) }
 type silence struct{}
 
 func (silence) Flush(int, []port.Link)                       {}
+func (silence) Dispatch()                                    {}
 func (silence) Serve(ctx context.Context, _ port.Door) error { <-ctx.Done(); return nil }
 
 type system func(*tick.Tick)

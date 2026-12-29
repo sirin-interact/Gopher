@@ -5,8 +5,10 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -26,11 +28,13 @@ func (x *plugin) answer() bool {
 	return !x.refuses
 }
 
-func (x *plugin) Hurting(*entity.Entity, *entities.Hit) bool   { return x.answer() }
-func (x *plugin) Dying(*entity.Entity, *entities.Death) bool   { return x.answer() }
-func (x *plugin) Picking(_, _ *entity.Entity, _ int32) bool    { return x.answer() }
-func (x *plugin) Burning(_ *entity.Entity, ticks *int32) bool  { *ticks = 7; return x.answer() }
-func (x *plugin) Respawning(*entities.Player, *entities.Place) { x.answer() }
+func (x *plugin) Fishing(*entities.Player, *entities.Catch) bool             { return x.answer() }
+func (x *plugin) Spawning(*entity.Entity, *tick.Level, entities.Reason) bool { return x.answer() }
+func (x *plugin) Hurting(*entity.Entity, *entities.Hit) bool                 { return x.answer() }
+func (x *plugin) Dying(*entity.Entity, *entities.Death) bool                 { return x.answer() }
+func (x *plugin) Picking(_, _ *entity.Entity, _ int32) bool                  { return x.answer() }
+func (x *plugin) Burning(_ *entity.Entity, ticks *int32) bool                { *ticks = 7; return x.answer() }
+func (x *plugin) Respawning(*entities.Player, *entities.Place)               { x.answer() }
 
 func (x *plugin) Bending(_, _ *entity.Entity, _ *entities.BowShot) bool           { return x.answer() }
 func (x *plugin) Breeding(_, _, _, _ *entity.Entity, _ item.Stack, _ *int32) bool { return x.answer() }
@@ -383,4 +387,86 @@ func TestPlacing(t *testing.T) {
 	place(&builder{do: func() { h.main = item.Stack{} }}, false)
 	s.expect(p, "a plugin has emptied the hand", "place", "placed", "state", "stick", "under")
 	place(&builder{do: func() { s.Service.Leave(p.Player) }}, false) // must not crash
+}
+
+func TestFishingAndTotems(t *testing.T) {
+	s := noticing(t, map[string][2]string{
+		"hooked": {"fishing_rod_hooked", ""}, "egg": {"fishing_rod_hooked", `{"item":{"items":"egg"}}`}, "rod": {"fishing_rod_hooked", `{"rod":{"items":"stick"}}`},
+		"cow":   {"fishing_rod_hooked", `{"entity":{"type":"minecraft:entity_properties","entity":"this","predicate":{"type":"cow"}}}`},
+		"saved": {"used_totem", ""}, "stick": {"used_totem", `{"item":{"items":"stick"}}`}, "coal": {"used_totem", `{"item":{"items":"coal"}}`},
+	}, nil)
+	p, cow, hook := s.enter("Alice"), s.spawn("cow", 1, 64, 1), s.spawn("cow", 2, 64, 1)
+	egg := s.beings.DropItem(s.level, geom.Vec3{Y: 70}, geom.Vec3{}, s.stack("egg", 1), 0)
+	hook.Type = egg.Type
+	catches := func(state entities.FishState, got *entity.Entity) func(entities.Listener) bool {
+		return func(l entities.Listener) bool {
+			return l.Fishing(p.Player, &entities.Catch{State: state, Hook: hook, Got: got, Rod: s.stack("stick", 1)})
+		}
+	}
+	revives := func(e *entity.Entity, hand uint8) func(entities.Listener) bool {
+		return func(l entities.Listener) bool { return l.Reviving(e, hand) == (hand != entities.NoTotem) }
+	}
+	p.screen.Inv.Set(p.Player.Held, s.stack("stick", 1))
+	p.screen.Inv.Set(inventory.Offhand, s.stack("coal", 1))
+	s.turns(1, p)
+	s.noticed(p)
+	for _, x := range []struct {
+		about string
+		do    func(entities.Listener) bool
+		want  []string
+	}{
+		{"casts", catches(entities.Casting, nil), nil}, {"reels in", catches(entities.ReelIn, nil), nil},
+		{"catches an egg", catches(entities.CaughtFish, egg), []string{"egg", "hooked", "rod"}},
+		{"pulls a cow", catches(entities.CaughtEntity, cow), []string{"cow", "hooked", "rod"}},
+		{"is saved by the main hand", revives(p.Entity, entities.MainHand), []string{"saved", "stick"}},
+		{"is saved by the other hand", revives(p.Entity, entities.OffHand), []string{"coal", "saved"}},
+		{"has no totem", revives(p.Entity, entities.NoTotem), nil}, {"a cow is saved", revives(cow, entities.MainHand), nil},
+	} {
+		s.Beings(&plugin{refuses: true}).Fishing(p.Player, &entities.Catch{State: entities.CaughtFish, Hook: hook, Got: egg})
+		s.expect(p, x.about+", which is refused")
+		if !x.do(s.Beings(nil)) {
+			t.Errorf("%s: a wrong answer", x.about)
+		}
+		s.expect(p, x.about, x.want...)
+	}
+}
+
+func TestFeats(t *testing.T) {
+	s := noticing(t, map[string][2]string{
+		"golem": {"summoned_entity", `{"entity":{"type":"minecraft:entity_properties","entity":"this","predicate":{"type":"cow"}}}`},
+		"hit":   {"target_hit", ""}, "bullseye": {"target_hit", `{"signal_strength":15,"projectile":{"type":"minecraft:entity_properties","entity":"this","predicate":{"distance":{"horizontal":{"min":30}}}}}`},
+		"beacon": {"construct_beacon", `{"level":{"min":1}}`}, "full": {"construct_beacon", `{"level":4}`},
+		"glass": {"crafter_recipe_crafted", `{"recipe_id":"a:glass"}`}, "loot": {"player_generates_container_loot", `{"loot_table":"a:chest"}`},
+		"touched": {"player_interacted_with_entity", `{"item":{"items":"egg"}}`},
+	}, nil)
+	a, far := s.enter("Alice"), s.enter("Bob")
+	s.move(far, s.level, 40, 64, 1)
+	s.noticed(far)
+	at := blocks.Place{Level: s.level, Pos: geom.BlockPos{X: 1, Y: 64, Z: 1}}
+	arrow := s.spawn("cow", 1, 64, 1)
+	arrow.Logic = &entities.Projectile{Owner: far.UUID}
+	cow := s.spawn("cow", 1, 64, 1)
+	for _, x := range []struct {
+		about  string
+		do     func()
+		a, far []string
+	}{
+		{"a golem", func() { s.Beings(nil).Spawning(cow, s.level, "BUILD_IRONGOLEM") }, []string{"golem"}, nil},
+		{"a cow", func() { s.Beings(nil).Spawning(cow, s.level, entities.Naturally) }, nil, nil},
+		{"a refused golem", func() { s.Beings(&plugin{refuses: true}).Spawning(cow, s.level, "BUILD_IRONGOLEM") }, nil, nil},
+		{"a shot from afar", func() { s.Feat(at, blocks.TargetHit, arrow, "", 15) }, nil, []string{"bullseye", "hit"}},
+		{"a bad shot", func() { s.Feat(at, blocks.TargetHit, arrow, "", 3) }, nil, []string{"hit"}},
+		{"a target hit by nobody", func() { s.Feat(at, blocks.TargetHit, cow, "", 15) }, nil, nil},
+		{"a small beacon", func() { s.Feat(at, blocks.BeaconLit, nil, "", 1) }, []string{"beacon"}, nil},
+		{"a big beacon", func() { s.Feat(at, blocks.BeaconLit, nil, "", 4) }, []string{"beacon", "full"}, nil},
+		{"a craft", func() { s.Feat(at, blocks.CrafterThrew, nil, "a:glass", 0) }, []string{"glass"}, nil},
+		{"another craft", func() { s.Feat(at, blocks.CrafterThrew, nil, "a:stone", 0) }, nil, nil},
+		{"loot", func() { s.Feat(at, blocks.LootFound, far.Entity, "a:chest", 0) }, nil, []string{"loot"}},
+		{"loot for a hopper", func() { s.Feat(at, blocks.LootFound, nil, "a:chest", 0) }, nil, nil},
+		{"a cow and an egg", func() { s.Touched(a.Player, cow, s.stack("egg", 1)) }, []string{"touched"}, nil},
+	} {
+		x.do()
+		s.expect(a, x.about, x.a...)
+		s.expect(far, x.about, x.far...)
+	}
 }

@@ -53,6 +53,8 @@ type Link interface {
 type Network interface {
 	// Flush sends everything queued on the links with one write each. Encryption happens here, eight links at a time.
 	Flush(worker int, links []Link)
+	// Dispatch follows the last Flush of a tick. Until then the frames may stay where they are.
+	Dispatch()
 	Serve(ctx context.Context, d Door) error
 }
 

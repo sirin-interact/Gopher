@@ -76,14 +76,14 @@ func (s *Service) look(st *state, now uint64) {
 	if w.level != l {
 		s.arrive(st, l)
 	}
-	s.Happened(p, "minecraft:tick", Happening{})
+	s.happened(st, "minecraft:tick", Happening{})
 	if (now+uint64(p.ID))%placeEvery == 0 {
-		s.Happened(p, "minecraft:location", Happening{})
+		s.happened(st, "minecraft:location", Happening{})
 	}
 	s.lookInside(st)
 	s.lookAround(st, l)
 	if w.fall.goes && p.Fallen <= 0 {
-		s.Happened(p, "minecraft:fall_from_height", Happening{Start: &w.fall.from})
+		s.happened(st, "minecraft:fall_from_height", Happening{Start: &w.fall.from})
 	}
 	w.fall.follow(p.Fallen > 0, w.at, now) // it was still standing there a tick ago
 	s.lookBelow(st, l, now)
@@ -107,9 +107,9 @@ func (s *Service) arrive(st *state, l *tick.Level) {
 		start = entrance(p.Kept())
 		p.Kept().Delete(savedEntrance)
 	}
-	s.Happened(p, "minecraft:changed_dimension", Happening{From: from, Name: to})
+	s.happened(st, "minecraft:changed_dimension", Happening{From: from, Name: to})
 	if from == nether && to == overworld && start != nil {
-		s.Happened(p, "minecraft:nether_travel", Happening{Start: start})
+		s.happened(st, "minecraft:nether_travel", Happening{Start: start})
 	}
 }
 
@@ -142,7 +142,7 @@ func (s *Service) lookInside(st *state) {
 	}
 	for i, x := range w.carried {
 		if changed[i] {
-			s.Happened(st.p, "minecraft:inventory_changed", Happening{Item: x, Items: w.carried[:]})
+			s.happened(st, "minecraft:inventory_changed", Happening{Item: x, Items: w.carried[:]})
 		}
 	}
 }
@@ -150,7 +150,7 @@ func (s *Service) lookInside(st *state) {
 // lookAround tells of the blocks that a player is in.
 func (s *Service) lookAround(st *state, l *tick.Level) {
 	p := st.p
-	if p.Mode == entities.Spectator || !s.Wants(p, "minecraft:enter_block") {
+	if p.Mode == entities.Spectator || !s.asks(st, "minecraft:enter_block") {
 		return
 	}
 	box := entity.Grow(p.Body.Box(), -touchMargin, -touchMargin, -touchMargin)
@@ -160,7 +160,7 @@ func (s *Service) lookAround(st *state, l *tick.Level) {
 			for x := from.X; x <= to.X; x++ {
 				at := geom.BlockPos{X: x, Y: y, Z: z}
 				if state, ok := l.Blocks.Get(at); ok && s.env.Items.Data.States[state].Flags&registry.Air == 0 && s.mayEnter(st, state) {
-					s.inside(p, at, state)
+					s.inside(st, at, state)
 				}
 			}
 		}
@@ -176,8 +176,8 @@ func (s *Service) mayEnter(st *state, state registry.State) bool {
 	})
 }
 
-func (s *Service) inside(p *entities.Player, at geom.BlockPos, state registry.State) {
-	s.Happened(p, "minecraft:enter_block", Happening{At: &at, State: &state})
+func (s *Service) inside(st *state, at geom.BlockPos, state registry.State) {
+	s.happened(st, "minecraft:enter_block", Happening{At: &at, State: &state})
 }
 
 // lookBelow follows what a player rides.
@@ -192,12 +192,12 @@ func (s *Service) lookBelow(st *state, l *tick.Level, now uint64) {
 	more := v.ID != w.vehicle || slices.ContainsFunc(v.Riders, func(id entity.ID) bool { return !slices.Contains(w.riders, id) })
 	w.vehicle, w.riders = v.ID, append(w.riders[:0], v.Riders...)
 	if more {
-		s.Happened(p, "minecraft:started_riding", Happening{Entity: v})
+		s.happened(st, "minecraft:started_riding", Happening{Entity: v})
 	}
 	body := entities.LivingOf(v)
 	w.lava.follow(body != nil && body.Fluids().Lava > 0, p.Body.Pos, now)
 	if w.lava.goes {
-		s.Happened(p, "minecraft:ride_entity_in_lava", Happening{Entity: v, Start: &w.lava.from})
+		s.happened(st, "minecraft:ride_entity_in_lava", Happening{Entity: v, Start: &w.lava.from})
 	}
 }
 
@@ -222,10 +222,10 @@ func (s *Service) lookForEffects(st *state, now uint64) {
 		changed = changed || longer || is != was
 	}
 	if changed {
-		s.Happened(p, "minecraft:effects_changed", Happening{})
+		s.happened(st, "minecraft:effects_changed", Happening{})
 	}
-	if w.lift.follow(floats, p.Body.Pos, now); floats && s.Wants(p, "minecraft:levitation") {
+	if w.lift.follow(floats, p.Body.Pos, now); floats && s.asks(st, "minecraft:levitation") {
 		n := float64(now - w.lift.since)
-		s.Happened(p, "minecraft:levitation", Happening{Start: &w.lift.from, Number: &n})
+		s.happened(st, "minecraft:levitation", Happening{Start: &w.lift.from, Number: &n})
 	}
 }

@@ -16,14 +16,24 @@ import (
 // Wants reports whether a player can still earn something by a trigger. It is cheap, for callers that would have to gather a lot.
 func (s *Service) Wants(p *entities.Player, trigger key.Key) bool {
 	st := s.players[p.ID]
-	return st != nil && st.joined && st.open[s.tree.triggers[trigger]] > 0
+	return st != nil && s.asks(st, trigger)
+}
+
+func (s *Service) asks(st *state, trigger key.Key) bool {
+	t := s.tree.triggers[trigger]
+	return t != nil && st.joined && st.open[t.index] > 0
 }
 
 // Happened tests the criteria of a trigger. What is met is granted in the next Turn, so nothing changes in the middle of an action.
 func (s *Service) Happened(p *entities.Player, trigger key.Key, h Happening) {
-	if s.Wants(p, trigger) {
+	if st := s.players[p.ID]; st != nil {
+		s.happened(st, trigger, h)
+	}
+}
+
+func (s *Service) happened(st *state, trigger key.Key, h Happening) {
+	if s.asks(st, trigger) {
 		what := h
-		st := s.players[p.ID]
 		s.try(st, trigger, s.occasion(st, &what))
 	}
 }

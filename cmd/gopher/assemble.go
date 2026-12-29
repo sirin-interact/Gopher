@@ -179,8 +179,12 @@ func (s *site) openLinks() (l *links, err error) {
 		return nil, err
 	}
 	rate, interval := packetLimit(c)
+	writers := s.pool.Workers()
+	if writers == 1 {
+		writers = 0
+	}
 	l.network, err = network.New(network.Options{
-		Login: door, Codec: l.codec, Workers: s.pool.Workers(), Level: level, Throttle: c.ConnectionThrottle, LoginsPerAddr: cmp.Or(c.LoginsPerIP, -1),
+		Login: door, Codec: l.codec, Workers: s.pool.Workers(), Writers: writers, Level: level, Throttle: c.ConnectionThrottle, LoginsPerAddr: cmp.Or(c.LoginsPerIP, -1),
 		PacketRate: rate, PacketInterval: interval, DropPackets: c.PacketLimit.Drop, ProxyProtocol: c.ProxyProtocol, HideAddrs: !c.LogIPs,
 		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Tunnel: s.tunnel(), Log: s.log,
 	})
