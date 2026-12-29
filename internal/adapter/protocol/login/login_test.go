@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"net"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/auth"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/crypt"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -80,6 +82,39 @@ func TestJoin(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+// covered is a connection with plugins in between, which translate for a client of another version.
+type covered struct {
+	net.Conn
+	speaks int32
+}
+
+func (c covered) Cover() Cover        { return c }
+func (covered) Secure(*crypt.Session) {}
+func (covered) Compress(int, bool)    {}
+func (covered) Admitted() []byte      { return nil }
+func (c covered) Speaks() int32       { return c.speaks }
+
+// TestClientsWithAnotherWayToCompress: they agree on it in packets that no older version has, so they are not told of it.
+func TestClientsWithAnotherWayToCompress(t *testing.T) {
+	v := versions[0]
+	if v.Protocol >= firstAcknowledged {
+		t.Fatalf("%s is too new", v.Name)
+	}
+	for speaks, want := range map[int32]string{v.Protocol: "login_compression", firstAcknowledged: "login_finished"} {
+		o := options(v)
+		o.Threshold = 256
+		server, conn := pipe(t)
+		c, _ := connect(t, newServer(t, o), &door{}, covered{server, speaks}, conn)
+		c.hello("Steve")
+		if speaks >= firstAcknowledged {
+			c.compress(256) // nobody takes it off in this test
+		}
+		if got, _, err := c.read(); got != want {
+			t.Errorf("a client with protocol %d gets %q first, not %q: %v", speaks, got, want, err)
 		}
 	}
 }

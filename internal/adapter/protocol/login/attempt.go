@@ -25,7 +25,8 @@ const (
 
 	keyServerID       = "server" // part of the X25519 key schedule
 	transaction       = 1        // a connection asks one question at most
-	firstIncompatible = 754      // older clients know only the older message
+	firstAcknowledged = 778
+	firstIncompatible = 754 // older clients know only the older message
 )
 
 // stage tells how a message can reach the client.
@@ -363,13 +364,22 @@ func (a *attempt) query(channel string, payload []byte) ([]byte, error) {
 	return data, nil
 }
 
+// wouldAcknowledge finds clients that change formats only after an exchange that this version does not know. Nobody can tell when
+// that is over, so what goes to them stays uncompressed.
+func (a *attempt) wouldAcknowledge() bool {
+	return a.cover != nil && !a.layout.acknowledged && a.cover.Speaks() >= firstAcknowledged
+}
+
 func (a *attempt) finish(profile port.Profile) error {
 	compress := a.Threshold >= 0
 	if compress {
-		a.begin(a.ids.login.out.compression).VarInt(int32(a.Threshold))
-		a.end()
+		plain := a.wouldAcknowledge()
+		if !plain {
+			a.begin(a.ids.login.out.compression).VarInt(int32(a.Threshold))
+			a.end()
+		}
 		if !a.layout.acknowledged {
-			a.compress(a.Threshold)
+			a.compress(a.Threshold, plain)
 		}
 	}
 	w := a.begin(a.ids.login.out.finished)
@@ -392,7 +402,7 @@ func (a *attempt) finish(profile port.Profile) error {
 		return err
 	}
 	if compress && a.layout.acknowledged {
-		a.compress(a.Threshold)
+		a.compress(a.Threshold, false)
 	}
 	a.stage = configuring
 	return nil
