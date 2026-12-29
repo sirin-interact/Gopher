@@ -76,7 +76,10 @@ final class InventoryEvents {
     }
 
     private static void refilled(Events.LootRefill e) {
-        LootableInventory inventory = (LootableInventory) (e.w() < 0 ? Wire.entity(e.id(), Entity.class) : Wire.block(e.w(), e.block()).getState(false));
+        Object holder = e.w() < 0 ? Wire.entity(e.id(), Entity.class) : Wire.block(e.w(), e.block()).getState(false);
+        if (!(holder instanceof LootableInventory inventory)) {
+            return;
+        }
         LootableInventoryReplenishEvent event = new LootableInventoryReplenishEvent(Wire.player(e.p()), inventory);
         event.setCancelled(!e.allowed());
         Bukkit.getPluginManager().callEvent(event);
