@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -40,7 +41,9 @@ func (s *Server) shutdown() {
 	if s.stopServe != nil {
 		s.stopServe()
 	}
-	defer s.reassure()()
+	defer s.reassure(s.limits.saveWord, func() {
+		s.log.Infof("Still saving. The disk takes its time, please do not end the server")
+	})()
 	if err := s.await(context.Background(), first.wait); err != nil {
 		s.log.Warnf("The first save failed, everything depends on the second one: %v", err)
 	}
@@ -58,14 +61,14 @@ func (s *Server) shutdown() {
 	}
 }
 
-// reassure tells the operator that a server with a slow disk has not hung, until the returned function is called.
-func (s *Server) reassure() (stop func()) {
-	ticker, quit := time.NewTicker(s.limits.saveWord), make(chan struct{})
+// reassure tells the operator now and then that the server has not hung, until the returned function is called.
+func (s *Server) reassure(every time.Duration, tell func()) (stop func()) {
+	ticker, quit := time.NewTicker(every), make(chan struct{})
 	go func() {
 		for {
 			select {
 			case <-ticker.C:
-				s.log.Infof("Still saving. The disk takes its time, please do not end the server")
+				tell()
 			case <-quit:
 				return
 			}
@@ -96,6 +99,9 @@ func (s *Server) disablePlugins(limit time.Duration) {
 	ctx, cancel := context.WithTimeout(s.patience, limit)
 	defer cancel()
 	defer context.AfterFunc(ctx, s.host.Kill)()
+	defer s.reassure(s.limits.pluginWord, func() {
+		s.log.Infof("Still waiting for the plugins to finish: %s. Pressing Ctrl+C twice ends them at once", cmp.Or(s.host.Health().Where, "unknown"))
+	})()
 	if err := s.host.Disable(ctx); err != nil {
 		s.log.Errorf("Not all plugins were disabled: %v", err)
 	}
