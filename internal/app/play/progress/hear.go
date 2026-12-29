@@ -157,10 +157,20 @@ func (b beings) Bending(by, arrow *entity.Entity, x *entities.BowShot) bool {
 
 func (b beings) Resting(p *entities.Player, bed geom.BlockPos, how entities.BedResult) entities.BedResult {
 	how = b.Listener.Resting(p, bed, how)
-	if how == entities.Sleeps {
+	if how == entities.Sleeps && !b.s.strewn(p, bed) {
 		b.s.Happened(p, "minecraft:slept_in_bed", Happening{})
 	}
 	return how
+}
+
+// strewn reports whether a bed is one of straw, which does not count.
+func (s *Service) strewn(p *entities.Player, bed geom.BlockPos) bool {
+	l := s.env.Entities().Level(p.Entity)
+	if l == nil {
+		return false
+	}
+	state, _ := l.Blocks.Get(bed)
+	return s.env.Items.Data.BlockOf(state).Class == "StrawBedBlock"
 }
 
 func (b beings) Breeding(child, mother, father, by *entity.Entity, meal item.Stack, points *int32) bool {

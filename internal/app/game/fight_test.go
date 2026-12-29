@@ -448,6 +448,9 @@ func TestStrawBeds(t *testing.T) {
 			r.entities.WakeUp(who.body)
 		})
 		a.settle()
+		if said := r.run("execute if entity @a[advancements={minecraft:adventure/sleep_in_bed=true}] run say dreams"); strings.Contains(said, "dreams") {
+			t.Error("the dreams on straw are sweet")
+		}
 		r.do(func() {
 			for dx := range int32(2) {
 				if s, _ := who.session.Level().Blocks.Get(geom.BlockPos{X: foot.X + dx, Y: foot.Y, Z: foot.Z}); s != 0 {
