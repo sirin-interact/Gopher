@@ -144,6 +144,8 @@ const (
 	KindBlockHears              Kind = 226
 	KindSculkBloom              Kind = 227
 	KindPlayerConfigured        Kind = 235
+	KindServerQuery             Kind = 290
+	KindLootRefill              Kind = 291
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -1571,3 +1573,32 @@ type PlayerConfigured struct { // event 235
 }
 
 func (*PlayerConfigured) Kind() Kind { return KindPlayerConfigured }
+
+type ServerQuery struct { // event 290
+	Address  string
+	Full     bool
+	Listed   bool
+	Motd     text.Text
+	Line     string   // mut
+	Version  string   // mut
+	Map      string   // mut
+	Online   int32    // mut
+	Max      int32    // mut
+	Host     string   // mut
+	Port     int32    // mut
+	Names    []string // mut
+	Software string   // mut
+	Plugins  []string // mut
+}
+
+func (*ServerQuery) Kind() Kind { return KindServerQuery }
+
+type LootRefill struct { // event 291
+	P       int32
+	ID      int32
+	W       int32
+	Block   geom.BlockPos
+	Allowed bool // mut
+}
+
+func (*LootRefill) Kind() Kind { return KindLootRefill }

@@ -135,7 +135,7 @@ The first start copies the world to `.gopher/backups`, converts it if necessary,
 ## What's missing
 
 - Raids, the wither and the dragon fight, and the AI of some mobs
-- Some settings of Paper, such as the seeds of structures. The server names those you have changed at startup.
+- Some settings of Paper, such as the obfuscation of items. The server names those you have changed at startup.
 - macOS builds exist but are barely tested
 
 ## Development

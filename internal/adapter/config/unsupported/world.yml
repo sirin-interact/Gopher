@@ -1,6 +1,4 @@
 chunks:
-  delay-chunk-unloads-by: 10s
-  fixed-chunk-inhabited-time: -1
   unload-frozen-chunks: false
 collisions:
   allow-player-cramming-damage: false
@@ -23,7 +21,6 @@ entities:
       zombie_villager: [HARD]
       zombified_piglin: [HARD]
     ender-dragons-death-always-places-dragon-egg: false
-    inactive-mob-goal-selector-throttle-rate: disabled
     mobs-can-always-pick-up-loot:
       skeletons: false
       zombies: false
@@ -44,11 +41,8 @@ entities:
         per-player: false
     player-insomnia-start-ticks: 72000
     should-remove-dragon: false
-    stuck-entity-poi-retry-delay: 200
     zombie-villager-infection-chance: default
     zombies-target-turtle-eggs: true
-  markers:
-    tick: true
   mob-effects: !together
     immune-to-wither-effect:
       wither: true
@@ -63,17 +57,11 @@ entities:
       llama_spit: disabled
       snowball: disabled
     disable-mob-spawner-spawn-egg-transformation: false
-    duplicate-uuid:
-      mode: SAFE_REGEN
-      safe-regen-delete-range: 32
-    filter-bad-tile-entity-nbt-from-falling-blocks: true
-    filtered-entity-tag-nbt-paths: [Pos, Motion, sleeping_pos]
     iron-golems-can-spawn-in-air: false
     max-arrow-despawn-invulnerability: 200
     portal-zombified-piglins:
       enabled: true
       nerf: false
-    scan-for-legacy-ender-dragon: true
     wandering-trader: !together
       spawn-chance-failure-increment: 25
       spawn-chance-max: 75
@@ -102,7 +90,6 @@ environment:
   locate-structures-outside-world-border: false
   treasure-maps: !together
     find-already-discovered:
-      loot-tables: default
       villager-trade: false
   water-over-lava-flow-speed: 5
 fixes:
@@ -125,14 +112,6 @@ misc:
 scoreboards:
   allow-non-player-entities-on-scoreboards: true
   use-vanilla-world-scoreboard-name-coloring: false
-tick-rates:
-  behavior:
-    villager:
-      validatenearbypoi: -1
-  container-update: 1
-  sensor:
-    villager:
-      secondarypoisensor: 40
 unsupported-settings:
   disable-world-ticking-when-empty: false
   fix-invulnerable-end-crystal-exploit: true

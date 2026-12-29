@@ -24,7 +24,6 @@ public abstract class HostChunk implements Chunk {
     static final String CLASS = "org.bukkit.craftbukkit.CraftChunk";
     private static final int WIDTH = 16;
     /** Slime chunks come from this formula over the seed of the world, which players know by heart. */
-    private static final long SLIME_SALT = 987234911L;
 
     private HostWorld world;
     private int x;
@@ -167,8 +166,17 @@ public abstract class HostChunk implements Chunk {
 
     @Override
     public boolean isSlimeChunk() {
-        return new java.util.Random(world.getSeed() + (long) (x * x * 4987142) + (long) (x * 5947611)
-                + (long) (z * z) * 4392871L + (long) (z * 389711) ^ SLIME_SALT).nextInt(10) == 0;
+        return Live.core().chunkSlimes(world.id(), x, z);
+    }
+
+    @Override
+    public long getInhabitedTime() {
+        return Live.core().chunkLived(world.id(), x, z);
+    }
+
+    @Override
+    public void setInhabitedTime(long ticks) {
+        Live.core().chunkSetLived(world.id(), x, z, ticks);
     }
 
     @Override

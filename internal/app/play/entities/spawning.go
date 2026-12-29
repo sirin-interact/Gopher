@@ -127,6 +127,48 @@ func (z *zone) move(r *room) {
 	}
 }
 
+const (
+	dwellsEvery = 200   // ticks after which the time of a chunk grows by as many
+	worthSaving = 36000 // ticks for which alone a chunk is saved, a hundredth of what matters
+)
+
+// dwell counts how long players have been near the chunks of the zone, a part of them in each tick.
+func (r *room) dwell(now uint64) {
+	if r.set.Lived >= 0 {
+		return
+	}
+	for _, k := range r.zone.list {
+		if (uint64(uint32(k.X*31+k.Z))+now)%dwellsEvery != 0 {
+			continue
+		}
+		for i := range int32(16) {
+			p := geom.ChunkPos{X: k.X<<tick.RegionShift + i&3, Z: k.Z<<tick.RegionShift + i>>2}
+			if r.zone.chunks[p] == 0 {
+				continue
+			}
+			if c := r.Blocks.Column(p); c != nil {
+				before := c.Inhabited / worthSaving
+				c.Inhabited += dwellsEvery
+				c.Dirty = c.Dirty || c.Inhabited/worthSaving != before
+			}
+		}
+	}
+}
+
+// Lived returns how many ticks players have spent near a chunk.
+func (s *Entities) Lived(l *tick.Level, c *world.Column) int64 {
+	if fixed := s.rooms[l.Index].set.Lived; fixed >= 0 {
+		return fixed
+	}
+	return c.Inhabited
+}
+
+// Slimes reports whether slimes live deep below a chunk.
+func (s *Entities) Slimes(l *tick.Level, p geom.ChunkPos) bool {
+	set := &s.rooms[l.Index].set.Slimes
+	return set.Everywhere || slimy(s.env.World, set.Salt, p.X, p.Z)
+}
+
 func byPlace(a, b geom.ChunkPos) int {
 	if a.Z != b.Z {
 		return int(a.Z) - int(b.Z)
@@ -269,6 +311,7 @@ func (x spawning) Regions(t *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 		}
 		s.look(r)
 		r.zone.move(r)
+		r.dwell(t.Number)
 		if r.census.open = 0; len(r.zone.homes) == 0 || !s.rule(r.Level, "minecraft:spawn_mobs") {
 			continue
 		}
@@ -482,8 +525,7 @@ func (w *worker) slimes(d *dice, at geom.BlockPos) bool {
 		int32(r.brightness(at)) <= d.below(surfaceSlime+1) {
 		return true
 	}
-	p := at.Chunk()
-	return float64(at.Y) < set.Deep && d.below(10) == 0 && (set.Everywhere || slimy(s.env.World, set.Salt, p.X, p.Z))
+	return float64(at.Y) < set.Deep && d.below(10) == 0 && s.Slimes(r.Level, at.Chunk())
 }
 
 // commitSpawn lets one being appear, if there is still room for it.

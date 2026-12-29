@@ -235,22 +235,30 @@ func (l *level) isVacant(p pos) bool {
 }
 
 // storageAt returns the content of a container, after its loot was laid out.
-func (l *level) storageAt(p pos) *Storage { return l.storageFor(p, entity.UUID{}) }
+func (l *level) storageAt(p pos) *Storage { return l.storageFor(p, nil) }
 
 // storageFor is storageAt for a player who opens the container, which may bring new loot.
-func (l *level) storageFor(p pos, who entity.UUID) *Storage {
+func (l *level) storageFor(p pos, by *entity.Entity) *Storage {
 	d := l.peek(p)
 	if d == nil {
 		return nil
 	}
 	table, seed := d.table, d.seed
-	if table == "" && (d.refill == nil || who == (entity.UUID{})) {
+	if table == "" && (d.refill == nil || by == nil) {
 		return d
+	}
+	var who entity.UUID
+	if by != nil {
+		who = by.UUID
 	}
 	now := time.Now().UnixMilli()
 	if table == "" {
-		if !d.refill.Due(&l.settings.Refills, who, now) {
+		how := &l.settings.Refills
+		if !d.refill.Due(how, now) || !l.b.env.Listener.Refilling(l.place(p, l.get(p)), by, d.refill.Allows(how, who, now)) {
 			return d
+		}
+		if l.peek(p) != d || d.refill == nil { // a plugin has changed it meanwhile
+			return l.peek(p)
 		}
 		table, seed = d.refill.Table, d.refill.Seed
 	}
@@ -353,12 +361,12 @@ func openStorage(l *level, p pos, s state, c *Click) result {
 		return done
 	}
 	w := Window{Kind: Container}
-	who := c.By.Body().UUID
-	if d := l.storageFor(first, who); d == nil {
+	by := c.By.Body()
+	if d := l.storageFor(first, by); d == nil {
 		return passed
 	}
 	w.Entities[0] = l.entity(first)
-	if double && l.storageFor(second, who) != nil {
+	if double && l.storageFor(second, by) != nil {
 		w.Entities[1] = l.entity(second)
 	}
 	c.By.Open(l.place(p, s), w)

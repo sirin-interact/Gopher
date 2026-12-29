@@ -35,6 +35,17 @@ type Found struct {
 	Pixels []byte
 }
 
+// Census is what monitoring programs learn about the server.
+type Census struct {
+	MOTD, Version, Map string
+	Online, Max        int
+	Host               string
+	Port               uint16
+	Names              []string // of players
+	Software           string
+	Plugins            []string // names with versions
+}
+
 // StagedStore is a ChunkStore that has another process work on some chunks. Load waits for it, and Begin leaves that to the caller.
 type StagedStore interface {
 	ChunkStore

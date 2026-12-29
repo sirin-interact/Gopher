@@ -245,7 +245,6 @@ func (c *Config) loadPaper() error {
 	}
 	c.lookForUnsupported(globalFile, "", global, unsupported.global)
 	c.lookForUnsupported(worldFile, "", worlds, unsupported.world)
-	c.lookForUnsupported(c.opt.BukkitFile, "", bukkit, unsupported.bukkit)
 	c.lookForUnsupported(c.opt.SpigotFile, "", spigot, unsupported.spigot)
 	entries(c.perWorld, func(name string, world *yaml.Node) {
 		c.lookForUnsupported(c.opt.SpigotFile, "world-settings."+name+".", world, unsupported.spigotWorld)

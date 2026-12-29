@@ -26,6 +26,8 @@ type Details interface {
 	// supercharges a creeper.
 	Flashing(bolt *entity.Entity, why Thunder) bool
 	Zapping(e, bolt, into *entity.Entity) bool
+	// Refilling is asked when a player opens a vehicle that it is time to fill again. allowed is what the settings say about this player.
+	Refilling(e *entity.Entity, by *Player, allowed bool) bool
 	Charging(e, bolt *entity.Entity) bool
 
 	Wrecking(e, by *entity.Entity) bool
@@ -126,6 +128,7 @@ func (Quiet) Breeding(_, _, _, _ *entity.Entity, _ item.Stack, _ *int32) bool {
 func (Quiet) Dividing(*entity.Entity, *int32) bool                                 { return true }
 func (Quiet) Transforming(*entity.Entity, []*entity.Entity, string) bool           { return true }
 func (Quiet) Flashing(*entity.Entity, Thunder) bool                                { return true }
+func (Quiet) Refilling(_ *entity.Entity, _ *Player, allowed bool) bool             { return allowed }
 func (Quiet) Zapping(_, _, _ *entity.Entity) bool                                  { return true }
 func (Quiet) Charging(_, _ *entity.Entity) bool                                    { return true }
 func (Quiet) Wrecking(_, _ *entity.Entity) bool                                    { return true }

@@ -1,0 +1,7 @@
+name: Clerk
+version: "1.0; draft"
+main: clerk.Clerk
+api-version: "1.21"
+commands:
+  clerk:
+    description: Tells about chunks and chests.

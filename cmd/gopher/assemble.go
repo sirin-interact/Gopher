@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image/png"
 	"math"
+	"net"
 	"os"
 	"slices"
 	"sync/atomic"
@@ -81,6 +82,7 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 	})
 	levels, worlds, players := g.Parts()
 	var far *remote
+	var asked *net.UDPConn
 	return &server.Game{
 		Boot: boot, Levels: levels, Worlds: worlds, Players: players,
 		Listen: func(context.Context) error {
@@ -88,13 +90,16 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 				return err
 			}
 			s.log.Infof("Players can connect to %s", links.network.Addr())
-			far = s.listenRemote(g.Remote)
+			far, asked = s.listenRemote(g.Remote), s.listenQuery()
 			return nil
 		},
 		Serve: func(ctx context.Context) error {
 			defer report()
 			if far != nil {
 				go far.serve(ctx, s.log)
+			}
+			if asked != nil {
+				go s.answerQueries(ctx, asked, g, links.network.Addr().(*net.TCPAddr).AddrPort().Port())
 			}
 			return links.network.Serve(ctx, g.Door())
 		},

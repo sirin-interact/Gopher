@@ -1,5 +1,7 @@
 package gopher.live.event;
 
+import com.destroystokyo.paper.loottable.LootableInventory;
+import com.destroystokyo.paper.loottable.LootableInventoryReplenishEvent;
 import gopher.gen.Click;
 import gopher.gen.Drag;
 import gopher.gen.Events;
@@ -16,6 +18,7 @@ import java.util.Map;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
+import org.bukkit.entity.Entity;
 import org.bukkit.event.Event.Result;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.CraftItemEvent;
@@ -46,6 +49,7 @@ final class InventoryEvents {
         bridge.on(Events.InventoryClose.NUMBER, InventoryEvents::closed, InventoryCloseEvent.class);
         bridge.always(Events.InventoryClose.NUMBER);
         bridge.on(Events.InventoryOpen.NUMBER, InventoryEvents::opened, InventoryOpenEvent.class);
+        bridge.on(Events.LootRefill.NUMBER, InventoryEvents::refilled, LootableInventoryReplenishEvent.class);
         bridge.on(Events.InventoryDrag.NUMBER, InventoryEvents::dragged, InventoryDragEvent.class);
         bridge.on(Events.InventoryMoveItem.NUMBER, InventoryEvents::moved, InventoryMoveItemEvent.class);
         bridge.on(Events.InventoryPickupItem.NUMBER, InventoryEvents::sucked, InventoryPickupItemEvent.class);
@@ -68,6 +72,16 @@ final class InventoryEvents {
         }
         if (event.isCancelled()) {
             e.cancelled(true);
+        }
+    }
+
+    private static void refilled(Events.LootRefill e) {
+        LootableInventory inventory = (LootableInventory) (e.w() < 0 ? Wire.entity(e.id(), Entity.class) : Wire.block(e.w(), e.block()).getState(false));
+        LootableInventoryReplenishEvent event = new LootableInventoryReplenishEvent(Wire.player(e.p()), inventory);
+        event.setCancelled(!e.allowed());
+        Bukkit.getPluginManager().callEvent(event);
+        if (event.isCancelled() == e.allowed()) {
+            e.allowed(!event.isCancelled());
         }
     }
 

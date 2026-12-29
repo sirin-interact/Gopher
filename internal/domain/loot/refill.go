@@ -84,12 +84,14 @@ func (r *Refill) Save(into *nbt.Compound) {
 	into.Put(SavedRefill, data)
 }
 
-// Due reports whether a container gets new loot when a player opens it. Nil has none to give.
-func (r *Refill) Due(how *Refills, who [16]byte, now int64) bool {
-	switch {
-	case r == nil || !how.On || r.next <= 0 || r.next > now || how.Most >= 0 && r.count >= how.Most:
-		return false
-	case how.Again:
+// Due reports whether it is time for new loot. Nil has none to give.
+func (r *Refill) Due(how *Refills, now int64) bool {
+	return r != nil && how.On && r.next > 0 && r.next <= now && (how.Most < 0 || r.count < how.Most)
+}
+
+// Allows reports whether a player may bring a container new loot by opening it.
+func (r *Refill) Allows(how *Refills, who [16]byte, now int64) bool {
+	if how.Again {
 		return true
 	}
 	i := slices.IndexFunc(r.looted, func(x looter) bool { return x.who == who })

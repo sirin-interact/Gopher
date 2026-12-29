@@ -237,7 +237,7 @@ func (s *Entities) adversity(l *tick.Level, at geom.BlockPos) float32 {
 	old := share(float64(day-start), month) * 0.25
 	lived := 0.0
 	if c := l.Blocks.Column(at.Chunk()); c != nil {
-		lived = share(float64(c.Inhabited), slow)
+		lived = share(float64(s.Lived(l, c)), slow)
 	}
 	if difficulty != hard {
 		lived *= 0.75

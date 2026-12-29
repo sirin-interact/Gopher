@@ -133,7 +133,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 46+57+178 || count["silent"] != 7+20+15+4+6 {
+	if count["honoured"] != 48+58+180 || count["silent"] != 7+20+15+4+6+21 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -141,11 +141,10 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 		root         *yaml.Node
 		count        int
 	}{
-		{"server.properties", "", unsupported.properties, 19},
-		{"global", "", unsupported.global, 50},
-		{"world", "", unsupported.world, 102},
-		{"bukkit", "", unsupported.bukkit, 3},
-		{"spigot", "", unsupported.spigot, 6},
+		{"server.properties", "", unsupported.properties, 17},
+		{"global", "", unsupported.global, 38},
+		{"world", "", unsupported.world, 88},
+		{"spigot", "", unsupported.spigot, 2},
 		{"spigot", "world-settings.default.", unsupported.spigotWorld, 7},
 	} {
 		n := 0
@@ -183,7 +182,7 @@ func eachLeaf(prefix string, table *yaml.Node, f func(key string, leaf *yaml.Nod
 
 func TestUnsupportedDefaultsAreSilent(t *testing.T) {
 	folder := files{"server.properties": "white-list=false\n"}
-	for name, file := range map[string]string{"global": globalPath, "world": worldPath, "bukkit": "bukkit.yml", "spigot": "spigot.yml"} {
+	for name, file := range map[string]string{"global": globalPath, "world": worldPath, "spigot": "spigot.yml"} {
 		data, err := unsupportedFiles.ReadFile("unsupported/" + name + ".yml")
 		if err != nil {
 			t.Fatal(err)
@@ -261,13 +260,13 @@ func TestWorldFiles(t *testing.T) {
 	folder := files{
 		"server.properties": "white-list=false\n",
 		worldPath:           "chunks: {view-distance: 6, simulation-distance: 5}\n",
-		former:              "chunks: {view-distance: 3}\ntick-rates: {container-update: 9}\n",
+		former:              "chunks: {view-distance: 3}\nmisc: {disable-end-credits: true}\n",
 	}
 	c, log := folder.load(t)
 	if w := world(t, c, "world", place, former); w.ViewDistance != 3 || w.SimulationDistance != 5 {
 		t.Errorf("former place: got %+v", w)
 	}
-	if len(log.warn) != 1 || !strings.HasSuffix(log.warn[0], "tick-rates.container-update in "+former) {
+	if len(log.warn) != 1 || !strings.HasSuffix(log.warn[0], "misc.disable-end-credits in "+former) {
 		t.Errorf("got %q", log.warn)
 	}
 	folder[place] = "chunks: {view-distance: 4}\n"
@@ -575,11 +574,11 @@ func TestReplyToUnknownCommands(t *testing.T) {
 
 func TestManyChangesAreNamedOnce(t *testing.T) {
 	_, log := files{
-		"server.properties": "white-list=false\nenable-query=true\n",
+		"server.properties": "white-list=false\nstatus-heartbeat-interval=5\n",
 		worldPath:           "entities: {spawning: {wandering-trader: {spawn-chance-max: 1, spawn-chance-min: 1, spawn-day-length: 1}}}\n",
 		"spigot.yml":        "world-settings:\n  default:\n    below-zero-generation-in-existing-chunks: false\n  world_nether:\n    unload-frozen-chunks: true\n",
 	}.load(t)
-	want := "These changed settings have no effect in Gopher: enable-query in server.properties; entities.spawning.wandering-trader.* in config/paper-world-defaults.yml; " +
+	want := "These changed settings have no effect in Gopher: status-heartbeat-interval in server.properties; entities.spawning.wandering-trader.* in config/paper-world-defaults.yml; " +
 		"world-settings.default.below-zero-generation-in-existing-chunks, world-settings.world_nether.unload-frozen-chunks in spigot.yml"
 	if len(log.warn) != 1 || log.warn[0] != want {
 		t.Errorf("got %q", log.warn)

@@ -151,22 +151,30 @@ func cargoOf(e *entity.Entity) *cargo {
 func Carries(e *entity.Entity) bool { return cargoOf(e) != nil }
 
 // Cargo returns what a vehicle carries, after its loot was laid out, or nil.
-func (s *Entities) Cargo(e *entity.Entity) Hold { return s.cargoFor(e, entity.UUID{}) }
+func (s *Entities) Cargo(e *entity.Entity) Hold { return s.cargoFor(e, nil) }
 
 // cargoFor is Cargo for a player who looks into the vehicle, which may bring new loot.
-func (s *Entities) cargoFor(e *entity.Entity, who entity.UUID) Hold {
+func (s *Entities) cargoFor(e *entity.Entity, by *Player) Hold {
 	x := cargoOf(e)
 	if x == nil {
 		return nil
 	}
 	r, table, seed := s.roomOf(e), x.table, x.seed
-	if r == nil || table == "" && (x.refill == nil || who == (entity.UUID{})) {
+	if r == nil || table == "" && (x.refill == nil || by == nil) {
 		return x.hold
+	}
+	var who entity.UUID
+	if by != nil {
+		who = by.UUID
 	}
 	now := time.Now().UnixMilli()
 	if table == "" {
-		if !x.refill.Due(&r.set.Refills, who, now) {
+		how := &r.set.Refills
+		if !x.refill.Due(how, now) || !s.env.Listener.Refilling(e, by, x.refill.Allows(how, who, now)) {
 			return x.hold
+		}
+		if x = cargoOf(e); x == nil || x.refill == nil { // a plugin has changed it meanwhile
+			return s.Cargo(e)
 		}
 		table, seed = x.refill.Table, x.refill.Seed
 	}
@@ -203,7 +211,7 @@ func (s *Entities) CargoIn(l *tick.Level, in geom.AABB) (found *entity.Entity) {
 
 // showCargo shows a player what a vehicle carries.
 func (s *Entities) showCargo(p *Player, e *entity.Entity) bool {
-	v := s.cargoFor(e, p.UUID)
+	v := s.cargoFor(e, p)
 	return v != nil && s.env.Stores.Show(p, e, v)
 }
 

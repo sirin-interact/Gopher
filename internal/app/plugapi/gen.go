@@ -200,6 +200,12 @@ type SenderBlock struct {
 	Name  text.Text
 }
 
+type Refills struct {
+	On    bool
+	Again bool
+	After int64
+}
+
 type Err uint8
 
 const (
@@ -1286,6 +1292,10 @@ type Core interface {
 	SenderBlock(sender int32) (*SenderBlock, error)                                                                             // op 610, sync
 	ServerKeep(id [16]byte, data any) (bool, error)                                                                             // op 620, sync
 	BlockSetBiomes(w int32, x int32, y int32, z int32, biomes []byte) error                                                     // op 621, main, loads
+	ChunkLived(w int32, x int32, z int32) (int64, error)                                                                        // op 690, sync, loads
+	ChunkSetLived(w int32, x int32, z int32, ticks int64) error                                                                 // op 691, main, loads
+	ChunkSlimes(w int32, x int32, z int32) (bool, error)                                                                        // op 692, sync
+	WorldRefills(w int32) (Refills, error)                                                                                      // op 693, sync
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1634,3 +1644,7 @@ func (Unsupported) MapCrowds() (ret []MapCrowd, err error)                  { re
 func (Unsupported) SenderBlock(int32) (ret *SenderBlock, err error)         { return ret, ErrUnsupported }
 func (Unsupported) ServerKeep([16]byte, any) (ret bool, err error)          { return ret, ErrUnsupported }
 func (Unsupported) BlockSetBiomes(int32, int32, int32, int32, []byte) error { return ErrUnsupported }
+func (Unsupported) ChunkLived(int32, int32, int32) (ret int64, err error)   { return ret, ErrUnsupported }
+func (Unsupported) ChunkSetLived(int32, int32, int32, int64) error          { return ErrUnsupported }
+func (Unsupported) ChunkSlimes(int32, int32, int32) (ret bool, err error)   { return ret, ErrUnsupported }
+func (Unsupported) WorldRefills(int32) (ret Refills, err error)             { return ret, ErrUnsupported }

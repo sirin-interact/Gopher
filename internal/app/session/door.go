@@ -130,6 +130,19 @@ func (s *Service) Status(ctx context.Context, q port.StatusQuery) port.StatusRep
 	return r
 }
 
+// Names lists the players for programs that ask for them, without those who want no mention.
+func (s *Service) Names() (names []string) {
+	if s.Settings().Anonymous {
+		return nil
+	}
+	for _, p := range s.Players() {
+		if !p.unlisted.Load() {
+			names = append(names, p.profile.Name)
+		}
+	}
+	return names
+}
+
 func deny(v *port.Admission, reason text.Text) { v.OK, v.Reason = false, reason }
 
 var (

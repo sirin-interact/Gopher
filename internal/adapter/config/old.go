@@ -16,6 +16,7 @@ var (
 		"misc.enable-end":          "settings.allow-end",
 		"misc.minimum-api":         "settings.minimum-api",
 		"misc.permissions-file":    "settings.permissions-file",
+		"misc.query-plugins":       "settings.query-plugins",
 		"misc.update-folder":       "settings.update-folder",
 		"misc.world-container":     "settings.world-container",
 	}

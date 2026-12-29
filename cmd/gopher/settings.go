@@ -47,7 +47,7 @@ func beingsOf(w *config.World, dim key.Key) entities.Settings {
 		}
 		s.Saved[canonical(name)] = int32(most)
 	}
-	s.Refills = refillsOf(w)
+	s.Refills, s.Lived = refillsOf(w), int64(w.Lived)
 	s.Unseen, s.Tireless, s.Fearful = w.Activation.IgnoreSpectators, w.Activation.WorkingVillagers, w.Activation.FrightenVillagers
 	for name, h := range w.Activation.Herds {
 		s.Dozes[herds[name]] = entities.Doze{Beyond: int32(h.Range), Every: int32(h.WakeEvery), For: int32(h.WakeFor), Most: int32(h.MostAwakened)}
