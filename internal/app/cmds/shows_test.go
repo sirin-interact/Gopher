@@ -225,6 +225,8 @@ func TestBeings(t *testing.T) {
 			t.Errorf("%s says %q, want %q", x[0], said, x[1])
 		}
 	}
+	alice.body.Tags = []string{"red", "blue"}
+	same(t, "completion", c.Complete("tag Alice remove b"), "tag Alice remove blue")
 	equal(t, "yaw", alice.body.Body.Rot.Yaw, 90)
 	same(t, "tags of the cow", cow.Tags, "a")
 	for at, want := range map[geom.BlockPos]registry.State{{X: 1, Y: 1, Z: 1}: 1, {X: 5, Y: 1, Z: 5}: 0, {X: 6, Y: 1, Z: 5}: 1} {

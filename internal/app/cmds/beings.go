@@ -48,8 +48,13 @@ func (c *Commands) addBeings() {
 	tag := func(name string, run command.Run) *command.Node {
 		return command.Word(name).Then(command.Arg("name", command.Name()).Do(run))
 	}
+	worn := command.Arg("name", command.Name()).Hint(func(q *command.Completion) {
+		for _, p := range c.env.Players.Online() {
+			q.Words(p.Body().Tags...)
+		}
+	})
 	c.add(builtin("tag", command.Gamemaster).Then(targets().Then(
-		tag("add", c.do(c.addTag)), tag("remove", c.do(c.removeTag)), command.Word("list").Do(c.do(c.listTags)))))
+		tag("add", c.do(c.addTag)), command.Word("remove").Then(worn.Do(c.do(c.removeTag))), command.Word("list").Do(c.do(c.listTags)))))
 	value := func(name string) *command.Node {
 		return command.Word(name).Then(command.Arg("range", command.IntRange()).Do(c.do(c.random)))
 	}
