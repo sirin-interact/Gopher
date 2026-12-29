@@ -98,6 +98,7 @@ func TestOptions(t *testing.T) {
 		"--forceUpgrade":               with(func(l *Line) { l.ConvertAll = true }),
 		"--eraseCache":                 with(func(l *Line) { l.EraseCache = true }),
 		"--recreateRegionFiles":        with(func(l *Line) { l.Rewrite = true }),
+		"--bonusChest":                 with(func(l *Line) { l.BonusChest = true }),
 		"--no-backup":                  with(func(l *Line) { l.NoBackup = true }),
 	} {
 		if got := parse(t, line); !reflect.DeepEqual(got, want) {
@@ -107,10 +108,10 @@ func TestOptions(t *testing.T) {
 }
 
 func TestUnusedOptionsAreNamed(t *testing.T) {
-	line := "--bonusChest --server-name a --serverId=b " +
+	line := "--server-name a --serverId=b " +
 		"--jfrProfile --demo --export-config-docs e"
 	l := parse(t, line)
-	if len(l.Notes) != 6 {
+	if len(l.Notes) != 5 {
 		t.Fatalf("got %d notes: %q", len(l.Notes), l.Notes)
 	}
 	for i, word := range slices.DeleteFunc(strings.Fields(line), func(w string) bool { return !strings.HasPrefix(w, "--") }) {

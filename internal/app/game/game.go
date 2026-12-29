@@ -143,6 +143,7 @@ type Options struct {
 	ForceMode bool                                 // also for those who come back
 	// SpawnProtection is how many blocks around the spawn only operators change, 0 for none.
 	SpawnProtection int
+	BonusChest      bool // near the spawn of a new world
 	OpLevel         int  // of new operators
 	FunctionLevel   *int // operator level of functions, nil for the usual one
 
@@ -238,9 +239,13 @@ type Game struct {
 	lands  []*land // by level index
 	spawn  *chunks.Ticket
 	people []*person // in the order they joined
-	byBody map[entity.ID]*person
-	saves  savings
-	online []cmds.Player // the same people for commands
+	turn   []*person // buffer
+	quiet  []bool    // by turn, those for whom there is nothing to do at the end of a tick
+
+	strollers []stroller // by worker
+	byBody    map[entity.ID]*person
+	saves     savings
+	online    []cmds.Player // the same people for commands
 
 	armor        registry.ID // the attribute
 	softBoots    registry.ID // of leather, which carry over powder snow
@@ -315,6 +320,7 @@ func New(o Options) (*Game, error) {
 		return nil, err
 	}
 	g.handle()
+	g.strollers = make([]stroller, o.Pool.Workers())
 	g.sessions.Attach(o.Engine)
 	o.Engine.AddInput(system{"rest", g.turnRest})
 	o.Engine.AddSerial(tick.Resting(system{"functions", g.turnFunctions}))
@@ -326,8 +332,8 @@ func New(o Options) (*Game, error) {
 	}
 	g.blocks.Install(o.Engine, o.Pool.Workers())
 	g.entities.Install(o.Engine, o.Pool.Workers())
-	o.Engine.AddCommit(tick.BlockEntities, system{"portals", g.turnPortals})
-	o.Engine.AddCommit(tick.BlockEntities, system{"windows", g.turnPeople})
+	o.Engine.AddCommit(tick.BlockEntities, doorways{g})
+	o.Engine.AddCommit(tick.BlockEntities, evenings{g})
 	o.Engine.AddCommit(tick.BlockEntities, system{"scoreboards", g.turnBoards})
 	o.Engine.AddCommit(tick.BlockEntities, system{"maps", g.atlas.Turn})
 	o.Engine.AddEnd(system{"level data", g.levels.autosave})

@@ -302,7 +302,8 @@ func TestLambsEatGrass(t *testing.T) {
 }
 
 func TestSlimesDeepBelow(t *testing.T) {
-	b := newMeadow(t, func(e *Env) { e.World = 12345 })
+	b := newMeadow(t, nil)
+	b.SetWorldSeed(b.level, 12345)
 	b.pass(1)
 	w := &b.workers[0]
 	w.enter(b.Entities, b.rooms[0])

@@ -305,7 +305,7 @@ func TestCrowd(t *testing.T) {
 	var measured []time.Duration
 	var moves int
 	ask(func() {
-		after, measured, moves = sum(), slices.Clone(times), g.moved
+		after, measured, moves = sum(), slices.Clone(times), int(g.moved.Load())
 		everybody := walkers[0].player.Viewer()
 		for _, w := range walkers[1:] {
 			if w.player.Gone() || !everybody.Sees(w.player.Body()) {

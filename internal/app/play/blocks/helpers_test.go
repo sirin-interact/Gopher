@@ -731,9 +731,14 @@ func (b *builder) Digging() Digging         { return b.digging }
 func (*builder) Tire(float32)               {}
 func (b *builder) Feed(int32, float32) bool { return !b.full }
 func (b *builder) Send(m out.Message)       { b.seen = append(b.seen, m) }
-func (b *builder) Open(_ Place, w Window)   { b.windows = append(b.windows, w) }
-func (b *builder) Sleep(p geom.BlockPos)    { b.slept = append(b.slept, p) }
-func (b *builder) Give(s item.Stack)        { b.given = append(b.given, s) }
+func (b *builder) Open(_ Place, w Window) {
+	if w.Fill != nil {
+		w.Entities = w.Fill()
+	}
+	b.windows = append(b.windows, w)
+}
+func (b *builder) Sleep(p geom.BlockPos) { b.slept = append(b.slept, p) }
+func (b *builder) Give(s item.Stack)     { b.given = append(b.given, s) }
 func (b *builder) Has(s item.Stack) bool {
 	return slices.ContainsFunc(append(b.given, b.hands[:]...), func(x item.Stack) bool { return item.Same(x, s) })
 }

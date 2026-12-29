@@ -337,6 +337,31 @@ func TestDetourReplacesTheRestOfTheTick(t *testing.T) {
 	}
 }
 
+func TestWorkersGoAheadOfASystem(t *testing.T) {
+	e := newEngine(t, 4)
+	var done [100]atomic.Bool
+	var before, after bool
+	e.AddCommit(Entities, serialFunc{"before", func(*Tick) { before = true }})
+	e.AddCommit(Entities, aheadFunc{serialFunc{"system", func(*Tick) {
+		for i := range done {
+			if !done[i].Load() {
+				t.Errorf("item %d is not done", i)
+			}
+		}
+		if e.InParallel() || after {
+			t.Error("the system does not run alone")
+		}
+	}}, len(done), func(_, item int) {
+		if !before || after || !e.InParallel() || done[item].Swap(true) {
+			t.Errorf("item %d comes at the wrong time", item)
+		}
+	}})
+	e.AddCommit(Entities, serialFunc{"after", func(*Tick) { after = true }})
+	if e.step(); !after {
+		t.Error("the stage has not ended")
+	}
+}
+
 func TestWorkerPanicEndsTheLoop(t *testing.T) {
 	e := newEngine(t, 4)
 	e.AddPublish(batchFunc{"broken", func(*Tick) int { return 100 }, func(_ *Tick, _, item int) {

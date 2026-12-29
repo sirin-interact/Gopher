@@ -168,8 +168,9 @@ func (s *Entities) Lived(l *tick.Level, c *world.Column) int64 {
 
 // Slimes reports whether slimes live deep below a chunk.
 func (s *Entities) Slimes(l *tick.Level, p geom.ChunkPos) bool {
-	set := &s.rooms[l.Index].set.Slimes
-	return set.Everywhere || slimy(s.env.World, set.Salt, p.X, p.Z)
+	r := s.rooms[l.Index]
+	set := &r.set.Slimes
+	return set.Everywhere || slimy(r.seed, set.Salt, p.X, p.Z)
 }
 
 func byPlace(a, b geom.ChunkPos) int {

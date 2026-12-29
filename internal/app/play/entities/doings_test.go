@@ -307,6 +307,47 @@ func (x *tired) Tiring(_ *Player, why Effort, points float32) float32 {
 	return points
 }
 
+func (x *tired) Tires() bool { return true }
+
+// TestStrolls: workers must not ask plugins, so a way that costs something is left to the tick goroutine when one wants to hear of it.
+func TestStrolls(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.pass(1)
+	stroll := func(want bool) {
+		t.Helper()
+		from := p.Body.Pos
+		to := geom.Vec3{X: from.X + 0.25, Y: from.Y, Z: from.Z}
+		if ok, crosses := b.Stroll(p, to, geom.Rot{Yaw: 9}); ok != want || crosses || ok && p.Body.Pos != to || !ok && p.Body.Pos != from {
+			t.Errorf("strolled %v from %v to %v, crosses %v", ok, from, p.Body.Pos, crosses)
+		}
+	}
+	stroll(true)
+	b.SetSprinting(p, true)
+	before := p.Food.Exhaustion
+	stroll(true)
+	if spent := p.Food.Exhaustion - before; spent < 0.0249 || spent > 0.0251 {
+		t.Errorf("a sprint costs %v", spent)
+	}
+	x := &tired{points: map[Effort]float32{}}
+	b.env.Listener = x
+	stroll(false)
+	b.SetSprinting(p, false)
+	stroll(true)
+	if len(x.points) != 0 {
+		t.Errorf("a worker has asked about %v", x.points)
+	}
+	to := geom.Vec3{X: p.Body.Pos.X + 16, Y: 64, Z: 0.5}
+	if ok, crosses := b.Stroll(p, to, p.Body.Rot); !ok || !crosses {
+		t.Errorf("into another chunk: %v, crosses %v", ok, crosses)
+	}
+	if b.Strolled(p); len(b.level.Ents.(interface {
+		InChunk(geom.ChunkPos) []*entity.Entity
+	}).InChunk(geom.ChunkPos{X: 1})) != 1 {
+		t.Error("nobody is in the other chunk")
+	}
+}
+
 func TestAskedAboutEfforts(t *testing.T) {
 	b := newMeadow(t, nil)
 	x := &tired{points: map[Effort]float32{}}

@@ -51,7 +51,7 @@ func NewImage(c *Column, data *nbt.Compound) *Image {
 		})
 	}
 	content := unsafe.Slice(unsafe.StringData(b.String()), end)
-	return &Image{Pos: c.Pos, Dim: c.Dim, Data: content, NBT: data, Rev: c.Rev, LightValid: c.LightValid && c.changes.relight == 0}
+	return &Image{Pos: c.Pos, Dim: c.Dim, Data: content, NBT: data, Rev: c.Rev, LightValid: c.LightValid && !c.changes.relight.Any()}
 }
 
 func (im *Image) section(i int) (*Section, memory) {

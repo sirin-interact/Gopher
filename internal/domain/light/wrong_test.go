@@ -45,7 +45,7 @@ func TestWrongLightStaysInItsIsland(t *testing.T) {
 		t.Fatalf("%d islands", len(islands))
 	}
 	k.Update(f.world, islands[0])
-	if f.world.Column(geom.ChunkPos{X: 2}).ChangedLight(world.Glow) != 0 {
+	if all := f.world.Column(geom.ChunkPos{X: 2}).ChangedLight(world.Glow); all.Any() {
 		t.Error("the island of the left torch wrote to a column of the other island")
 	}
 	k.Update(f.world, islands[1])

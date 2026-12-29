@@ -19,9 +19,6 @@ func (a *Atlas) Turn(t *tick.Tick) {
 	a.announce()
 	a.pens = a.pens[:0]
 	for _, r := range a.readers {
-		if r.whole = mostWhole; r.client.Pending() > farBehind {
-			r.whole = 0
-		}
 		for _, c := range r.carries(a) {
 			s := a.sheet(c.id)
 			if s.Map == nil {
@@ -48,6 +45,17 @@ func (a *Atlas) Turn(t *tick.Tick) {
 	a.askPlugins()
 	a.plan()
 	a.sweep()
+}
+
+// takes reports whether a client may get one more whole map in this tick, and counts it.
+func (r *Reader) takes(now uint64) bool {
+	if r.asked != now {
+		if r.asked, r.whole = now, mostWhole; r.client.Pending() > farBehind {
+			r.whole = 0
+		}
+	}
+	r.whole--
+	return r.whole >= 0
 }
 
 // draws reports whether somebody who holds a map adds to it in this tick.
@@ -195,8 +203,7 @@ func (a *Atlas) plan() {
 		}
 		if s.waiting > 0 && encoded < mostEncoded {
 			for _, at := range s.order {
-				if !at.knows && at.r.whole > 0 {
-					at.r.whole--
+				if !at.knows && at.r.takes(a.now) {
 					s.first = append(s.first, at)
 				}
 			}

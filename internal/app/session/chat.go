@@ -220,14 +220,18 @@ func (p *Player) speak(line string, at, salt int64, proof *signed.Message) {
 func (p *Player) say(m *out.PlayerChat, said *Said) {
 	m.Name, m.Type = p.Name(), p.s.opt.Data.ID("minecraft:chat_type", "minecraft:chat")
 	if said.Line != nil {
-		p.s.log.Infof("%s", p.s.opt.Plain(*said.Line))
+		if !said.Unlogged {
+			p.s.log.Infof("%s", p.s.opt.Plain(*said.Line))
+		}
 		if m.Proof == nil {
 			p.s.toEach(said.To, &out.SystemChat{Text: *said.Line})
 			return
 		}
 		m.Shown, m.Type = said.Line, registry.None
 	} else {
-		p.s.log.Infof("<%s> %s", p.profile.Name, p.s.opt.Plain(said.Content))
+		if !said.Unlogged {
+			p.s.log.Infof("<%s> %s", p.profile.Name, p.s.opt.Plain(said.Content))
+		}
 		if shown, plain := said.Content.Value.(string); !plain || shown != m.Content || m.Proof != nil && shown != m.Proof.Content {
 			m.Shown = &said.Content
 		}

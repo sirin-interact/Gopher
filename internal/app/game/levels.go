@@ -402,6 +402,9 @@ func (w worlds) Open(ctx context.Context, info *port.LevelInfo) error {
 	g := w.game
 	g.spawn = g.chunks.Ticket(g.main().level, info.Spawn.Chunk(), spawnView, -1)
 	if known && !begun {
+		if g.opt.BonusChest {
+			g.putBonusChest(info.Spawn)
+		}
 		g.levels.saveLater(g.levels.complain)
 	}
 	return nil

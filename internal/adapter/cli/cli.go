@@ -26,13 +26,14 @@ type Line struct {
 	Release   string   // of Gopher to install, empty for the newest
 	Offline   bool     // never download anything
 
-	Java      string   // executable or home
-	JVM       []string // options for the JVM that runs the plugins
-	Accounts  Accounts // from options for the JVM
-	KeepHeap  bool
-	NoPlugins bool
-	NoBackup  bool // of a world that Gopher has not had before
-	SafeMode  bool // without datapacks
+	Java       string   // executable or home
+	JVM        []string // options for the JVM that runs the plugins
+	Accounts   Accounts // from options for the JVM
+	KeepHeap   bool
+	NoPlugins  bool
+	NoBackup   bool // of a world that Gopher has not had before
+	SafeMode   bool // without datapacks
+	BonusChest bool // in a new world
 
 	ConvertAll bool // chunks, before the server starts
 	EraseCache bool // while it does so, compute light and heights anew

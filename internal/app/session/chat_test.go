@@ -366,6 +366,22 @@ func TestLostMessages(t *testing.T) {
 	}
 }
 
+// TestDeafReader has a client that never says what it has seen, although all chat is signed.
+func TestDeafReader(t *testing.T) {
+	_, options := secured(true)
+	r := newRig(t, options)
+	a, b := r.ready("A").introduce("good"), r.ready("B")
+	a.known()
+	for i := range int32(mostWaiting + 1) {
+		m := &signed.Message{Session: a.session.ID, Index: i, Content: "x", Signature: &signed.Signature{byte(i), byte(i >> 8)}}
+		r.Chat(&out.PlayerChat{Sender: a.Player.profile.ID, Proof: m}, []*Player{b.Player})
+	}
+	r.until("the end of B", b.Gone)
+	if why, _ := b.link.Closed(); plainText(why) != "multiplayer.disconnect.too_many_pending_chats" {
+		t.Errorf("B left with %v", why)
+	}
+}
+
 // TestOrderOfSignedMessages sends messages to somebody out of order, whose client would trust nothing any more.
 func TestOrderOfSignedMessages(t *testing.T) {
 	_, options := secured(false)

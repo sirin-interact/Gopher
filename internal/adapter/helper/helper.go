@@ -60,11 +60,11 @@ type Options struct {
 	EULAAccepted bool // by the operator; nothing is run otherwise
 	Runtime      func(context.Context) (Runtime, error)
 	Data         *registry.Data
-	Dir          string // for our own files, .gopher/helper in the server folder
-	Threads      int    // that make terrain; default: half of the processors, from two to eight
-	Heap         int64  // of the JVM in bytes, default 768 MiB, which is enough for eight threads
-	Small        bool   // save memory at the cost of speed
-	Plain        bool   // without the datapacks of the worlds
+	Dir          string       // for our own files, .gopher/helper in the server folder
+	Threads      int          // that make terrain; default: half of the processors, from two to eight
+	Heap         func() int64 // of the JVM in bytes, asked at every start; default 768 MiB, which is enough for eight threads
+	Small        bool         // save memory at the cost of speed
+	Plain        bool         // without the datapacks of the worlds
 	Output       io.Writer
 	Log          *slog.Logger
 	Running      func(bool) // is told when a JVM starts and when it has ended, may be nil
@@ -129,7 +129,9 @@ var (
 // New starts nothing yet.
 func New(o Options) *Helper {
 	o.Threads = cmp.Or(o.Threads, min(max(runtime.GOMAXPROCS(0)/2, 2), 8))
-	o.Heap = cmp.Or(o.Heap, defaultHeap)
+	if o.Heap == nil {
+		o.Heap = func() int64 { return defaultHeap }
+	}
 	o.Idle = cmp.Or(o.Idle, defaultIdle)
 	o.Silence = cmp.Or(o.Silence, defaultSilence)
 	if o.Log == nil {

@@ -479,8 +479,22 @@ func TestLookIsCheap(t *testing.T) {
 	s.blocks.Fill(0, 64, 0, 0, 65, 0, "cobweb")
 	p.inv.Set(3, s.stack("egg", 1))
 	s.turns(20, p)
-	if n := testing.AllocsPerRun(100, func() { s.turns(placeEvery, p) }); n > 5 {
+	tick := func() {
+		for range placeEvery {
+			s.now++
+			if s.Begin(s.now); !s.Idles(p.Player, s.now) {
+				s.Turn(p.Player, s.now)
+			}
+		}
+	}
+	if n := testing.AllocsPerRun(100, tick); n > 5 {
 		t.Errorf("%v allocations in %d ticks", n, placeEvery)
 	}
 	s.expect(p, "standing around", "web")
+	s.turns(1, p)
+	s.idle = 0
+	s.turns(placeEvery, p)
+	if s.idle != placeEvery-1 {
+		t.Errorf("%d of %d turns were idle", s.idle, placeEvery)
+	}
 }

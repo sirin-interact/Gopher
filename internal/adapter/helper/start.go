@@ -153,7 +153,7 @@ func (h *Helper) arguments(r Runtime, dir, jar string) ([]string, error) {
 		entries = append(entries, path)
 	}
 	args := []string{
-		"-Xmx" + strconv.FormatInt(h.o.Heap>>20, 10) + "m",
+		"-Xmx" + strconv.FormatInt(h.o.Heap()>>20, 10) + "m",
 		"-Dmax.bg.threads=" + strconv.Itoa(h.o.Threads),
 		"-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-Djava.awt.headless=true",
 		"-XX:+ExitOnOutOfMemoryError",
