@@ -135,7 +135,10 @@ type testAudience struct {
 }
 
 func (a *testAudience) Watchers(_ *entity.Entity, m out.Message) { a.watchers = append(a.watchers, m) }
-func (a *testAudience) Near(_ *tick.Level, _ geom.Vec3, _ float64, _ *entity.Entity, m out.Message) {
+func (a *testAudience) Near(l *tick.Level, _ geom.Vec3, _ float64, _ *entity.Entity, m out.Message) {
+	if l == nil {
+		panic("somebody in no level is heard")
+	}
 	a.near = append(a.near, m)
 }
 func (a *testAudience) Everyone(m out.Message) { a.everyone = append(a.everyone, m) }

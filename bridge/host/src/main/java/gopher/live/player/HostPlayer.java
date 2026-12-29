@@ -363,7 +363,8 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public <T> T getClientOption(ClientOption<T> option) {
-        return ClientOptions.find(option, getLocale(), getMainHand(), getClientViewDistance());
+        return ClientOptions.find(option, getLocale(), getMainHand(), getClientViewDistance(),
+                field("client") instanceof Compound client ? client : Compound.EMPTY);
     }
 
     @Override
@@ -607,7 +608,11 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public CompletableFuture<byte[]> retrieveCookie(NamespacedKey key) {
-        return isGone() ? CompletableFuture.completedFuture(null) : Live.cookies().ask(getEntityId(), key);
+        CompletableFuture<byte[]> answer = Live.cookies().ask(getEntityId(), key);
+        if (isGone()) { // perhaps just now
+            Live.cookies().forget(getEntityId());
+        }
+        return answer;
     }
 
     @Override
@@ -1201,11 +1206,6 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @SuppressWarnings("deprecation")
     public void showPlayer(Player player) {
         showEntity(Anonymous.PLUGIN, player);
-    }
-
-    @Override
-    public boolean isListed(Player other) {
-        return canSee(other);
     }
 
     @Override

@@ -20,6 +20,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/platform/clock"
+	"github.com/sirin-interact/gopher/internal/platform/proc"
 	"github.com/sirin-interact/gopher/internal/platform/shm"
 )
 
@@ -197,6 +198,24 @@ func (h *Host) Err() error {
 func (h *Host) Alive() bool {
 	s := h.current.Load()
 	return s != nil && s.err() == nil
+}
+
+// Usage is what the process of the host takes, nothing while there is none. Any goroutine may call it.
+func (h *Host) Usage() proc.Usage {
+	s := h.current.Load()
+	if s == nil || s.err() != nil {
+		return proc.Usage{}
+	}
+	u, _ := s.child.Usage() // it may just have ended
+	return u
+}
+
+// Doing names the plugin that has the server thread, and what for. It is empty when there is none. Any goroutine may call it.
+func (h *Host) Doing() string {
+	if s := h.current.Load(); s != nil && s.region.Status().Plugin != 0 {
+		return s.where()
+	}
+	return ""
 }
 
 // Kill ends the host at once, so that a waiting call returns, Load and Close included. Any goroutine may call it.

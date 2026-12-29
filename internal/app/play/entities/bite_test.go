@@ -281,11 +281,12 @@ func TestBitePace(t *testing.T) {
 			e.Body.Pos = geom.Vec3{X: 4.5, Y: 62.8, Z: 4.5}
 		}
 		b.look(r)
+		how := b.Angling(e)
 		const n = 8000
 		var sum [3]int32
 		for range n {
 			for now := range phase(len(sum)) {
-				sum[now] += b.pace(r, e, now)
+				sum[now] += b.pace(r, e, now, &how)
 			}
 		}
 		for now, want := range [...]float64{x.want, x.want, 1} {

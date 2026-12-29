@@ -21,6 +21,8 @@ public final class Activity {
     private long[] since = new long[16];
     private int depth;
     private Sink sink = (plugin, start, level) -> {};
+    /** Null while nobody wants to know what takes how long. */
+    private Ledger ledger;
 
     Activity(PluginHost plugins) {
         this.plugins = plugins;
@@ -30,15 +32,28 @@ public final class Activity {
         this.sink = sink;
     }
 
-    public void enter(Plugin plugin) {
-        enter(plugins.indexOf(plugin));
+    /** Adds up from now on what takes how long. Server thread only, like close. */
+    public void open() {
+        ledger = new Ledger();
+    }
+
+    /** Returns what has been added up, or null when nobody has begun. */
+    public Ledger close() {
+        Ledger full = ledger;
+        ledger = null;
+        return full;
+    }
+
+    /** The work is the object that the server calls, which tells a reader of a report what it is. */
+    public void enter(Plugin plugin, Object work) {
+        enter(plugins.indexOf(plugin), work);
     }
 
     public void enterCommand(Command command) {
-        enter(command instanceof PluginIdentifiableCommand owned ? plugins.indexOf(owned.getPlugin()) : NOBODY);
+        enter(command instanceof PluginIdentifiableCommand owned ? plugins.indexOf(owned.getPlugin()) : NOBODY, command);
     }
 
-    void enter(int plugin) {
+    void enter(int plugin, Object work) {
         if (Thread.currentThread() != serverThread) {
             return;
         }
@@ -51,6 +66,9 @@ public final class Activity {
         since[depth] = now;
         // Last, because nobody leaves when the stack overflows in here.
         sink.update(plugin, now, depth + 1);
+        if (ledger != null) {
+            ledger.enter(plugin, work, now);
+        }
         depth++;
     }
 
@@ -59,6 +77,9 @@ public final class Activity {
             return;
         }
         depth--;
+        if (ledger != null) {
+            ledger.leave(System.nanoTime());
+        }
         if (depth == 0) {
             sink.update(NOBODY, 0, 0);
         } else {

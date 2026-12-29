@@ -81,7 +81,7 @@ You need the program, an empty folder and your jar:
 gopher --minecraft 1.21.11 --add-plugin build/libs/MyPlugin.jar
 ```
 
-Repeat it for each version of Minecraft that you support, each in its own folder. Look for `[missing]` in `logs/latest.log`. `/gopher plugins` shows how much time your handlers take.
+Repeat it for each version of Minecraft that you support, each in its own folder. Look for `[missing]` in `logs/latest.log`. `/gopher report` shows how much time your handlers, tasks and commands take.
 
 Options of the JVM in the start line go to the one with the plugins, so a debugger connects as usual:
 

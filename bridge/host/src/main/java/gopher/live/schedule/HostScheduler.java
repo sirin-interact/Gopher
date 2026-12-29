@@ -36,21 +36,25 @@ public final class HostScheduler implements BukkitScheduler {
         if (action == null) {
             throw new IllegalArgumentException("nothing to run");
         }
-        return add(plugin, (Consumer<? super BukkitTask>) task -> action.run(), sync, delay, period);
+        return add(plugin, new Task.Code(action, task -> action.run()), sync, delay, period);
+    }
+
+    private Task add(Plugin plugin, Consumer<? super BukkitTask> action, boolean sync, long delay, long period) {
+        if (action == null) {
+            throw new IllegalArgumentException("nothing to run");
+        }
+        return add(plugin, new Task.Code(action, task -> action.accept(task.view())), sync, delay, period);
     }
 
     /**
      * Work for other threads starts with a tick, too. Plugins finish what the work needs in the time until then, although
      * nobody promises it to them. When the server stops, there are no more ticks to wait for.
      */
-    private Task add(Plugin plugin, Consumer<? super BukkitTask> action, boolean sync, long delay, long period) {
-        if (action == null) {
-            throw new IllegalArgumentException("nothing to run");
-        }
+    private Task add(Plugin plugin, Task.Code action, boolean sync, long delay, long period) {
         if (sync || delay > 0 || period > 0 || !Bukkit.isStopping()) {
-            return queue.add(plugin, task -> action.accept(task.view()), sync, delay, period);
+            return queue.add(plugin, action, sync, delay, period);
         }
-        Task task = new Task(queue.nextId(), plugin, now -> action.accept(now.view()), false, 0, ONCE);
+        Task task = new Task(queue.nextId(), plugin, action, false, 0, ONCE);
         queue.enter(task);
         workers.start(task);
         return task;

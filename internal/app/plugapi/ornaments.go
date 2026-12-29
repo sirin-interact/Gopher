@@ -44,9 +44,15 @@ func (o ops) EntityLead(id, holder int32) (bool, error) {
 	return o.api.game.Entities.Lead(e, by), nil
 }
 
+const cloudLasts = 600 // ticks
+
 // ornament finds out how a frame or painting hangs that a plugin puts somewhere without saying so.
 func (a *API) ornament(kind int32, at entities.Place, saved *nbt.Compound) {
 	info := &a.data.Entities[kind]
+	// A file without a duration means for ever, but a new cloud goes after a while.
+	if info.Class == "AreaEffectCloud" && !saved.Has("Duration") {
+		saved.Put("Duration", int32(cloudLasts))
+	}
 	if !info.Is("HangingEntity") {
 		return
 	}

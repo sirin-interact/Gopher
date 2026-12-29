@@ -58,6 +58,10 @@ func TestWorldsUntilKilled(t *testing.T) {
 		w.Key = key.Key("minecraft:" + w.Name)
 		s, err := l.AddWorld(w)
 		must(t, err)
+		if seed%2 == 0 { // chunks may be faster than everything else
+			must(t, l.Settle(w.Key))
+			must(t, os.MkdirAll(filepath.Join(l.Folder(w.Key), "region"), 0o755))
+		}
 		must(t, l.PutWorld(s.Dimension, port.WorldState{Spawn: geom.BlockPos{X: int32(s.Seed), Y: 70}, Begun: true}))
 		must(t, l.DropWorld(s.Dimension))
 		fmt.Println("saved", w.Name)
@@ -93,12 +97,16 @@ func TestKilledProcessKeepsItsWorlds(t *testing.T) {
 			}
 			l, _ := openLevel(t, Options{Dir: filepath.Join(dir, "world"), Data: testData(t, version)})
 			for i := range len(done) + 5 {
-				w := arena(t, -1)
+				unknown := int64(-1 - round) // the seed of a world that is made now
+				w := arena(t, unknown)
 				w.Name = fmt.Sprint("w", i)
 				w.Key = key.Key("minecraft:" + w.Name)
 				s, err := l.AddWorld(w)
 				if err != nil {
 					t.Fatalf("round %d: %v", round, err)
+				}
+				if s.Seed == unknown && exists(filepath.Join(l.Folder(w.Key), "region")) {
+					t.Errorf("round %d: %s has chunks but no seed", round, w.Name)
 				}
 				if done[w.Name] && !s.State.Begun || s.State.Begun && s.State.Spawn.X != int32(s.Seed) {
 					t.Errorf("round %d: %s came back as %+v", round, w.Name, s)
