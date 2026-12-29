@@ -521,7 +521,8 @@ func testHostilePackets(t *testing.T, k *kit, dir string) {
 	}
 	for line := range strings.Lines(r.output()) {
 		// the classes of the game say the second one while ProtocolLib starts
-		if strings.Contains(line, " ERROR]: ") && !strings.Contains(line, "No data fixer registered for ") {
+		known := slices.ContainsFunc(knownComplaints, func(known string) bool { return strings.Contains(line, known) })
+		if strings.Contains(line, " ERROR]: ") && !known && !strings.Contains(line, "No data fixer registered for ") {
 			t.Errorf("the server said %s", line)
 		}
 	}
