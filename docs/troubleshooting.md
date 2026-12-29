@@ -18,9 +18,45 @@ Look into `logs/latest.log` first. Most problems are named there, near the start
 | `The plugin host is gone` | The Java process of the plugins has ended, often from a lack of memory. Gopher saves, starts it again and lets the players back in. |
 | `Wrote a crash report to ...` | An error in Gopher. The worlds were saved. Please report it with the file. |
 
+## The server is slow
+
+A tick may take 50 ms. `/mspt` shows how long the last ones took, and `/tps` whether there were 20 in each second. If not, `/gopher report` measures ten seconds and shows what the ticks were made of:
+
+```
+Ticks in 10 seconds: 20.0 per second, on average 7.11 ms, the longest 8.29 ms
+Time of a tick, and of the longest one:
+  6.72 ms, 7.95 ms: plugins
+  0.11 ms, 0.09 ms: spawning
+  0.08 ms, 0.06 ms: random ticks
+  0.20 ms, 0.19 ms: everything else
+Plugins, each tick:
+  6.10 ms: Shop, task ShopTask 98%
+Places where entities and random ticks take the most time, on all processors together:
+  0.09 ms: world, blocks 0 0 to 63 63, entities: 8 (6 slime, 1 player, 1 zombie)
+Loaded now:
+  world: 169 chunks, entities: 61 (59 slime, 1 player, 1 zombie), block entities: 1 (1 chest)
+Machine:
+  0.2 of 16 threads busy with the server, 0.2 of them with plugins
+  163 of 2048 MiB of memory for worlds and players
+  46 of 1024 MiB of memory for plugins
+```
+
+| What is at the top | What helps |
+|---|---|
+| `plugins` | The lines below name the plugin and what it does: an event, a command or a task |
+| `entities`, `spawning` | Fewer entities in the places that are listed, lower `spawn-limits`, or a lower `simulation-distance` |
+| `block entities`, `block ticks`, `fluid ticks`, `block events` | Fewer hoppers, farms and redstone |
+| `random ticks` | A lower `simulation-distance` |
+| `light`, `chunks` | Lower rates in `chunk-loading-basic`, or players who explore less at once |
+| Memory near its limit | More memory, see [memory](getting-started.md#memory) |
+
+If only some ticks are long, look at the second number, which is about the longest one. `/paper syncloadinfo` shows for which plugin the server had to wait until a chunk was loaded. A longer measurement such as `/gopher report 60` catches what happens rarely. While nobody asks, nothing of this is measured.
+
+**spark** works as a plugin. Its ticks per second, tick durations, processor and memory are those of the whole server. Its profiles show only plugins, because the rest of the server is not Java. For that there is `/gopher profile`, which writes a file for the developers of Gopher. [Speedscope](https://www.speedscope.app) and `go tool pprof` open it.
+
 ## Is it a plugin?
 
-`/gopher plugins` shows how much time each plugin takes. `gopher --no-plugins` starts without any, on a copy of the server, as protections are off then as well.
+`/gopher report` and `/gopher plugins` show how much time each plugin takes. `gopher --no-plugins` starts without any, on a copy of the server, as protections are off then as well.
 
 `/plugins` shows, for operators, what may not work in a plugin. `.gopher/report.txt` has the same for the plugins of a server that you have moved.
 

@@ -1,0 +1,7 @@
+name: Gauge
+version: "1.0"
+main: gauge.Gauge
+api-version: "1.21"
+commands:
+  gauge:
+    description: Watches how the server keeps up, and slows it down.

@@ -9,6 +9,7 @@ import (
 	"math/bits"
 	"math/rand/v2"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -828,6 +829,27 @@ func TestFailedSaveCanBeRepeated(t *testing.T) {
 	}
 	got, entities := f.load(t, c.Pos)
 	if got.Get(0, 0, 0) != 5 || len(entities) != 1 {
+		t.Error("the chunk is not on disk")
+	}
+}
+
+// TestTheWorldComesBeforeItsChunks has a world whose own files cannot be written at first.
+func TestTheWorldComesBeforeItsChunks(t *testing.T) {
+	var asked []key.Key
+	missing := errors.New("the seed is not on the disk")
+	f := newFixture(t, 5141, func(o *Options) {
+		o.Settle = func(d key.Key) error {
+			asked = append(asked, d)
+			return missing
+		}
+	})
+	im := f.Freeze(f.dim.NewColumn(geom.ChunkPos{}), []*nbt.Compound{snbt(t, `{id:"minecraft:pig"}`)})
+	if err := f.Save(background, []*world.Image{im}); !errors.Is(err, missing) || len(f.disk.files) > 0 || !slices.Equal(asked, []key.Key{f.dim.Key}) {
+		t.Errorf("asked for %q, wrote %d files: %v", asked, len(f.disk.files), err)
+	}
+	missing = nil
+	must(t, f.Save(background, []*world.Image{im}))
+	if _, entities := f.load(t, im.Pos); len(entities) != 1 {
 		t.Error("the chunk is not on disk")
 	}
 }

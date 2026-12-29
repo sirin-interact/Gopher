@@ -220,7 +220,7 @@ public final class PluginHost implements DependencyContext {
             if (entry.paper() == null) {
                 continue;
             }
-            activity.enter(entry.index);
+            activity.enter(entry.index, Ledger.LIFE);
             try {
                 bootstrap(entry, entry.paper());
             } catch (Throwable e) {
@@ -325,7 +325,7 @@ public final class PluginHost implements DependencyContext {
     }
 
     private void construct(PluginEntry entry) {
-        activity.enter(entry.index);
+        activity.enter(entry.index, Ledger.LIFE);
         try {
             for (String name : entry.meta.getPluginDependencies()) {
                 PluginEntry dependency = find(name);
@@ -383,7 +383,7 @@ public final class PluginHost implements DependencyContext {
 
     private void onLoad(PluginEntry entry) {
         entry.plugin.getLogger().info("Loading server plugin " + entry.meta.getDisplayName());
-        activity.enter(entry.index);
+        activity.enter(entry.index, Ledger.LIFE);
         try {
             entry.plugin.onLoad();
         } catch (Throwable e) {
@@ -437,7 +437,7 @@ public final class PluginHost implements DependencyContext {
         }
         Thread thread = Thread.currentThread();
         ClassLoader contextLoader = thread.getContextClassLoader();
-        activity.enter(entry.index);
+        activity.enter(entry.index, Ledger.LIFE);
         try {
             addPermissions(entry);
             if (entry.paper() == null) {
@@ -506,7 +506,7 @@ public final class PluginHost implements DependencyContext {
             return;
         }
         plugin.getLogger().info("Disabling " + entry.meta.getDisplayName());
-        activity.enter(entry.index);
+        activity.enter(entry.index, Ledger.LIFE);
         try {
             step(entry, "telling others about", () ->
                     Bukkit.getPluginManager().callEvent(new PluginDisableEvent(plugin)));
@@ -691,6 +691,17 @@ public final class PluginHost implements DependencyContext {
         return null;
     }
 
+    /** The jar of a plugin, or null. */
+    public Path fileOf(Plugin plugin) {
+        PluginEntry entry = entryOf(plugin);
+        return entry == null ? null : entry.file;
+    }
+
+    /** The name of the plugin with an index of Activity, or null for nobody. */
+    public String nameOf(int index) {
+        return index == Activity.NOBODY ? null : plugins.get(index).name();
+    }
+
     /** Names the threads that plugins forgot to stop. Idle ones have no plugin code on their stack. */
     public void reportLeftoverThreads() {
         Map<String, Set<String>> threads = new TreeMap<>();
@@ -703,6 +714,11 @@ public final class PluginHost implements DependencyContext {
         });
         threads.forEach((owner, names) ->
                 logger.warning(owner + " did not stop its threads: " + String.join(", ", names)));
+    }
+
+    /** The class of the event that a listener is registered for, which only listeners of the plugin manager know. */
+    public static String eventOf(RegisteredListener listener) {
+        return listener instanceof HostListener own ? own.event.getName() : "registered in another way";
     }
 
     /** Handlers registered through the plugin manager, slowest first. */

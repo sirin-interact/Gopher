@@ -67,6 +67,8 @@ type Options struct {
 	Linger func(*world.Dimension) int
 	// AutoSave is the number of ticks between two saves of a chunk, 0 for never.
 	AutoSave func(*world.Dimension) int
+	// Blame names who is at work on the tick goroutine. It may be nil.
+	Blame func() string
 }
 
 // Service implements server.Worlds. Its methods belong to the tick goroutine unless they say otherwise.
@@ -112,6 +114,7 @@ type Service struct {
 	reported  uint64
 	manual    bool // automatic saving is off
 	flushes   []*flush
+	waits     []Wait
 	cancelAll context.CancelFunc
 }
 

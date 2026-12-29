@@ -136,7 +136,7 @@ func (s *site) openFiles() (*archive, error) {
 	if err != nil {
 		return nil, err
 	}
-	if f.chunks, err = anvil.New(anvil.Options{Data: s.data, Folder: f.level.Folder, Compression: compression, Durable: c.SyncChunkWrites, Upgrader: s.helper, Log: s.log}); err != nil {
+	if f.chunks, err = anvil.New(anvil.Options{Data: s.data, Folder: f.level.Folder, Settle: f.level.Settle, Compression: compression, Durable: c.SyncChunkWrites, Upgrader: s.helper, Log: s.log}); err != nil {
 		return nil, err
 	}
 	if f.names, err = store.OpenNames(c.UserCacheFile, c.UserCacheSize); err != nil {
@@ -348,7 +348,7 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 	o := game.Options{
 		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Reload: s.reload, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Newer: s.newer, Data: s.data,
-		Memory: s.memory,
+		Memory: s.memory, Usage: s.usage, Machine: s.machine, Profiler: profiler{s}, Blame: s.blame,
 		Levels: helped{f.level, s.helper, s.guests, lands, s.log, &root{}, convert}, Chunks: f.chunks, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
 		Sessions: session.Settings{
 			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Contact: c.Contact, Links: s.links(), Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,

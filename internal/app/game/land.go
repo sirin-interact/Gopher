@@ -158,7 +158,7 @@ func (r rules) Rules() []cmds.Rule {
 	var list []cmds.Rule
 	for id, d := range r.data.GameRules {
 		if !d.Hidden {
-			list = append(list, cmds.Rule{Name: r.ruleName(registry.ID(id)), Switch: d.Switch, Min: d.Min, Max: d.Max})
+			list = append(list, cmds.Rule{Name: r.ruleName(registry.ID(id)), Switch: d.Switch, Min: d.Min, Max: d.Max, Default: d.Default})
 		}
 	}
 	return list

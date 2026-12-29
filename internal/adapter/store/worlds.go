@@ -135,6 +135,7 @@ func (l layout) former(name string) string {
 	return folder
 }
 
+// AddWorld makes the folder of a new world, but its files are only drafts until FinishWorld or somebody who writes to the world.
 func (l *Level) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -148,7 +149,12 @@ func (l *Level) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 		}
 	}
 	l.layout.added.put(w.Key, at)
+	l.drafts.of = w.Key
 	s, err := l.openWorld(&w, at)
+	l.drafts.of = ""
+	if err == nil {
+		err = os.MkdirAll(at.folder, 0o755) // plugins put files of their own there at once
+	}
 	if err != nil {
 		l.closeWorld(w.Key, at)
 		return nil, fmt.Errorf("open world %s: %w", at.folder, err)
@@ -289,7 +295,11 @@ func (l *Level) PutWorld(d *world.Dimension, s port.WorldState) error {
 	if int(s.Difficulty) >= len(difficulties) {
 		return fmt.Errorf("save world %s: unknown difficulty %d", d.Key, s.Difficulty)
 	}
-	if err := l.putState(d.Key, s); err != nil {
+	err := l.settle(d.Key)
+	if err == nil {
+		err = l.putState(d.Key, s)
+	}
+	if err != nil {
 		return fmt.Errorf("save world %s: %w", d.Key, err)
 	}
 	return nil
@@ -327,8 +337,9 @@ func (l *Level) DropWorld(d *world.Dimension) error {
 	if _, ok := l.ids.id(d.Key); !ok || d.Key == overworld {
 		return ErrClosed
 	}
+	err := l.settle(d.Key)
 	l.closeWorld(d.Key, place{l.layout.root(d.Key), l.layout.folder(d.Key)})
-	return nil
+	return err
 }
 
 // WorldFolder returns what plugins may delete to get rid of a world.
@@ -340,6 +351,7 @@ func (l *Level) WorldFolder(d *world.Dimension) string {
 }
 
 func (l *Level) closeWorld(dim key.Key, at place) {
+	l.drafts.forget(func(d draft) bool { return d.dim == dim })
 	l.layout.added.remove(dim)
 	l.ids.remove(dim)
 	if at.root == l.o.Dir {

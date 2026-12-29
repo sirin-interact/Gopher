@@ -44,8 +44,6 @@ com.destroystokyo.paper.event.profile.FillProfileEvent
 com.destroystokyo.paper.event.profile.LookupProfileEvent
 com.destroystokyo.paper.event.profile.PreFillProfileEvent
 com.destroystokyo.paper.event.profile.PreLookupProfileEvent
-com.destroystokyo.paper.event.server.ServerTickEndEvent
-com.destroystokyo.paper.event.server.ServerTickStartEvent
 com.destroystokyo.paper.event.server.WhitelistToggleEvent
 io.papermc.paper.event.block.BeaconActivatedEvent
 io.papermc.paper.event.block.BeaconDeactivatedEvent

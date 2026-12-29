@@ -145,6 +145,9 @@ func (v *Visitor) Prepare(ctx context.Context, who port.Player) error {
 		return err
 	}
 	if err := s.events.Configuring(ctx, v); err != nil {
+		if !s.gate.stillOpen(given.opening) {
+			return s.closed()
+		}
 		return err
 	}
 	if v.again {
