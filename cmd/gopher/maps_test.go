@@ -142,10 +142,6 @@ func (k *kit) useTable(r *running, alice bot) int32 {
 	r.command("give Alice minecraft:glass_pane")
 	alice.seesBlock(table, "minecraft:cartography_table")
 	alice.until("paper and glass", func() bool { return alice.carries("minecraft:paper")+alice.carries("minecraft:glass_pane") == 2 })
-	want := func(id int32, what string, ok func(client.Map) bool) {
-		alice.holdsUp("minecraft:filled_map")
-		alice.seesMap(id, what, ok)
-	}
 	for i, extra := range []key.Key{"minecraft:paper", "minecraft:glass_pane"} {
 		alice.must("open the table", alice.Open(soon(alice.t), table, geom.Up))
 		for _, name := range []key.Key{"minecraft:filled_map", extra} {
@@ -154,7 +150,8 @@ func (k *kit) useTable(r *running, alice bot) int32 {
 		alice.until("an offer", func() bool { return alice.Slots()[2].Count == 1 })
 		alice.must("take the map", alice.Click(2, 0, client.QuickMove))
 		alice.must("close the table", alice.CloseWindow())
-		want(int32(i+1), "the map from the table", func(m client.Map) bool { return m.Scale == 1 && m.Locked == (i == 1) })
+		alice.until("the new map", func() bool { return alice.carries("minecraft:filled_map") == 1 })
+		alice.seesMap(int32(i+1), "the map from the table", func(m client.Map) bool { return m.Scale == 1 && m.Locked == (i == 1) })
 	}
 	return alice.carries("minecraft:filled_map")
 }
