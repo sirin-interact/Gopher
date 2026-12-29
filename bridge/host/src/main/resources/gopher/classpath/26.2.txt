@@ -34,11 +34,13 @@ d82d4e200456b8c5d8a1647a3724603f80616e5b35b9ada6e7a20d048f175075 552273 io/netty
 0184d173200e2eef8fbc791f622d1d58fd459f8930c616b5a4fe79e83eda6c55 11211 net/kyori/adventure-key/5.2.0/adventure-key-5.2.0.jar https://repo.maven.apache.org/maven2/
 ae79b7f3846c5d973b37c7eec03190bd44e182918d1346e7705c5991a1b5dfb3 24750 net/kyori/adventure-text-logger-slf4j/5.2.0/adventure-text-logger-slf4j-5.2.0.jar https://repo.maven.apache.org/maven2/
 e1871aba1511dbe49cff211c10f85682886014161e5d629318aa69583c31a2c0 203770 net/kyori/adventure-text-minimessage/5.2.0/adventure-text-minimessage-5.2.0.jar https://repo.maven.apache.org/maven2/
+9229d090832e288018f3df69027602dcda253118358585dc2728f84597e9ca9d 11583 net/kyori/adventure-text-serializer-ansi/5.2.0/adventure-text-serializer-ansi-5.2.0.jar https://repo.maven.apache.org/maven2/
 64b3e45d93aa57f4da9b257d16c8f2172612d9e3312b061f4892fd426922d2c3 3630 net/kyori/adventure-text-serializer-commons/5.2.0/adventure-text-serializer-commons-5.2.0.jar https://repo.maven.apache.org/maven2/
 5b2ad1c8a65e7fa0811279b51a45d5fc574b6a6354097b545e4fdb5b68aaed73 68158 net/kyori/adventure-text-serializer-gson/5.2.0/adventure-text-serializer-gson-5.2.0.jar https://repo.maven.apache.org/maven2/
 adb5410006175b9aa6343bfadd0bd11c4a6955ee2abc1a58abe2a3fa6cbd9ab5 15873 net/kyori/adventure-text-serializer-json/5.2.0/adventure-text-serializer-json-5.2.0.jar https://repo.maven.apache.org/maven2/
 1231a0de417de66c59e2f2a3892ecca6b8d48621df6f1d9a2f81b01f57e328b7 30336 net/kyori/adventure-text-serializer-legacy/5.2.0/adventure-text-serializer-legacy-5.2.0.jar https://repo.maven.apache.org/maven2/
 f6424cc038a631b79cc4b74b6b353d5d007c99b38f9be482e0c2448a00eecd21 8559 net/kyori/adventure-text-serializer-plain/5.2.0/adventure-text-serializer-plain-5.2.0.jar https://repo.maven.apache.org/maven2/
+b6c569e1a0925b9eeb349e12db35e2237556107e3336657e0b2ebde261d8afd7 25154 net/kyori/ansi/1.1.1/ansi-1.1.1.jar https://repo.maven.apache.org/maven2/
 97b69b4b17dfe02217c9131ad342564cbc9aebd04c75eb689639b5f78fd4b11c 32200 net/kyori/option/1.1.0/option-1.1.0.jar https://repo.maven.apache.org/maven2/
 ce930b3ee048520a0ab538eb8d1627b301367fc1b300837235387aded6d89ba1 168064 net/md-5/bungeecord-chat/1.21-R0.2-deprecated+build.21/bungeecord-chat-1.21-R0.2-deprecated+build.21.jar https://repo.papermc.io/repository/maven-public/
 2ea88052c8662bf51874f4159467ba24b040b22dfd54d2596e11936896c76192 764703 org/apache/commons/commons-lang3/3.22.0/commons-lang3-3.22.0.jar https://repo.maven.apache.org/maven2/
@@ -65,7 +67,12 @@ b3b5412ce17889103ea564bcdfcf9fb3dfa540344ffeac6b538a73c9d7182662 85348 org/codeh
 9b62bcfc352a2ec87da8b01e37c952a54d358bbb1af3f212648aeafe7ab2dbb5 424617 org/eclipse/sisu/org.eclipse.sisu.inject/0.9.0.M2/org.eclipse.sisu.inject-0.9.0.M2.jar https://repo.maven.apache.org/maven2/
 bf19510145178df82cd3bd37edd514c13f411531ec5545299fd3abcbc98fe7c2 778846 org/joml/joml/1.10.8/joml-1.10.8.jar https://repo.maven.apache.org/maven2/
 1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab 3819 org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar https://repo.maven.apache.org/maven2/
+6a5095ec53726156a78b2cd2efd45bc4e877754eca7c234f61224a53d6bfa661 77923 org/ow2/asm/asm-commons/9.11.1/asm-commons-9.11.1.jar https://repo.maven.apache.org/maven2/
+2b15c3c1b288a9fad3bb2cd6d988ba9521554914ed1f2a2029141fa3f483154a 51957 org/ow2/asm/asm-tree/9.11.1/asm-tree-9.11.1.jar https://repo.maven.apache.org/maven2/
+ae4e6e10d59d0a1500317764b21881ad883f8550e33c66e6142f7032c6fb566c 131138 org/ow2/asm/asm/9.11.1/asm-9.11.1.jar https://repo.maven.apache.org/maven2/
 ab57ca8fd223772c17365d121f59e94ecbf0ae59d08c03a3cb5b81071c019195 16555 org/slf4j/jcl-over-slf4j/1.7.36/jcl-over-slf4j-1.7.36.jar https://repo.maven.apache.org/maven2/
 7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832 69908 org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar https://repo.maven.apache.org/maven2/
+06c1e9f7789a189af0c0156ebe9f469da7cc674233f43e8133c83131edd9f7e0 364528 org/spongepowered/configurate-core/4.2.0/configurate-core-4.2.0.jar https://repo.maven.apache.org/maven2/
+6294f085316188bffb71bb05ef36bf8755a288ed925c791952e1e8d7bfc8ba4c 379214 org/spongepowered/configurate-yaml/4.2.0/configurate-yaml-4.2.0.jar https://repo.maven.apache.org/maven2/
 e3c658125a6faf6399baa84bb4418c739f4eab8266be9648c0c1a0df97ec2c0f 12391510 org/xerial/sqlite-jdbc/3.55.0.0/sqlite-jdbc-3.55.0.0.jar https://repo.maven.apache.org/maven2/
 1467931448a0817696ae2805b7b8b20bfb082652bf9c4efaed528930dc49389b 334352 org/yaml/snakeyaml/2.2/snakeyaml-2.2.jar https://repo.maven.apache.org/maven2/
