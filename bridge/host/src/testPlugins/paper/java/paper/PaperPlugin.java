@@ -5,7 +5,11 @@ import com.mojang.brigadier.tree.CommandNode;
 import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
+import io.papermc.paper.plugin.provider.classloader.ConfiguredPluginClassLoader;
+import io.papermc.paper.plugin.provider.classloader.PaperClassLoaderStorage;
+import io.papermc.paper.plugin.provider.classloader.PluginClassLoaderGroup;
 import java.lang.reflect.Field;
+import java.net.URLClassLoader;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import org.bukkit.Bukkit;
@@ -41,6 +45,26 @@ public final class PaperPlugin extends JavaPlugin implements Listener {
         }
     }
 
+    /** Plugins look for these behind the API. */
+    private void lookBehind(Commands commands) {
+        ConfiguredPluginClassLoader own = (ConfiguredPluginClassLoader) getClass().getClassLoader();
+        PaperClassLoaderStorage storage = PaperClassLoaderStorage.instance();
+        try {
+            Field libraries = Class.forName("io.papermc.paper.plugin.entrypoint.classloader.PaperPluginClassLoader")
+                    .getDeclaredField("libraryLoader");
+            libraries.setAccessible(true);
+            PluginClassLoaderGroup all = (PluginClassLoaderGroup) storage.getClass().getDeclaredMethod("getGlobalGroup")
+                    .invoke(storage);
+            getLogger().info("CHECK behind=" + (libraries.get(own) instanceof URLClassLoader) + " "
+                    + all.getClassByName("plain.PlainPlugin", false, own).getSimpleName() + " "
+                    + Class.forName("io.papermc.paper.util.MappingEnvironment").getMethod("reobf").invoke(null) + " "
+                    + (Class.forName("io.papermc.paper.command.brigadier.ApiMirrorRootNode").getMethod("getDispatcher")
+                            .invoke(commands.getDispatcher().getRoot()) == commands.getDispatcher()));
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     @Override
     public void onEnable() {
         getLogger().info("CHECK origin=" + origin);
@@ -70,6 +94,7 @@ public final class PaperPlugin extends JavaPlugin implements Listener {
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
             Commands commands = event.registrar();
             commands.register(Commands.literal("later").executes(context -> {
+                lookBehind(commands);
                 registerNow(commands);
                 return 1;
             }).build());
