@@ -80,7 +80,7 @@ func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
 	}
 	if e.Type == b.known.primed {
 		p := &Primed{
-			Fuse: int32(number("fuse", primeFuse)), Power: float32(min(max(number("yield", number("explosion_power", blastPower)), 0), 128)), State: b.readState(saved, "block_state"),
+			Fuse: int32(number("fuse", primeFuse)), Power: float32(min(max(number("yield", number("explosion_power", blastPower)), 0), 128)), State: b.stateOr(saved, "block_state", "minecraft:tnt"),
 			table: b.table,
 		}
 		p.Fire, _ = saved.Bool("incendiary")
@@ -94,7 +94,7 @@ func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
 		return
 	}
 	f := &Falling{
-		State: b.readState(saved, "BlockState"), Ticks: int32(number("Time", 0)), Hurts: float32(number("FallHurtAmount", 0)), Most: int32(number("FallHurtMax", 40)),
+		State: b.stateOr(saved, "BlockState", "minecraft:sand"), Ticks: int32(number("Time", 0)), Hurts: float32(number("FallHurtAmount", 0)), Most: int32(number("FallHurtMax", 40)),
 		fallen: min(number("fall_distance", 0), math.MaxInt32), table: b.table,
 	}
 	f.Data, _ = saved.Compound("TileEntityData")
@@ -103,6 +103,14 @@ func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
 		f.NoItem = !drops
 	}
 	e.Logic = f
+}
+
+// stateOr is readState for something that is usual when nothing is said.
+func (b *Blocks) stateOr(saved *nbt.Compound, name string, usual key.Key) state {
+	if s, ok := b.table.Find(usual); ok && !saved.Has(name) {
+		return s
+	}
+	return b.readState(saved, name)
 }
 
 // Save writes the logic of a falling block into the saved form of its entity.

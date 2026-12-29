@@ -288,3 +288,15 @@ func TestLootBehindALock(t *testing.T) {
 		tries("")
 	})
 }
+
+// TestSummonedBlocks: nobody would see TNT and falling blocks of air, which is what they were without a word about their block.
+func TestSummonedBlocks(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		for _, x := range [][3]string{{"tnt", "block_state", "minecraft:tnt"}, {"falling_block", "BlockState", "minecraft:sand"}} {
+			r.must("summon " + x[0] + " 3 90 3")
+			if said := r.run("data get entity @e[type=" + x[0] + ",limit=1] " + x[1]); !strings.Contains(said, x[2]) {
+				t.Errorf("%s: %s", x[0], said)
+			}
+		}
+	})
+}
