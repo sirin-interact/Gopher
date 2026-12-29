@@ -586,7 +586,7 @@ func pushes(e *entity.Entity) bool {
 }
 
 func (m *Mob) settle(s *Entities, e *entity.Entity) {
-	e.SetFlag(s.known.flags, flagBurning, m.Fire > 0)
+	s.flame(e, m.Fire > 0)
 	e.SetInt(s.known.air, m.Air)
 	if m.Love > 0 {
 		m.Love--

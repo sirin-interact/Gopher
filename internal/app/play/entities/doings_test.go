@@ -105,11 +105,11 @@ func TestAskedBeforeHits(t *testing.T) {
 	c.forbids["attack"], c.forbids["reset"] = false, true
 	equal(t, "a hit", b.Attack(p, cow), true)
 	c.hears(t, "attack true", "reset 1.0")
-	equal(t, "the pause stays over", p.force(b.Entities), 1)
+	equal(t, "the pause stays over", b.Force(p), 1)
 	c.forbids["reset"] = false
 	m.pause = 0
 	b.Attack(p, cow)
-	if p.force(b.Entities) >= 1 {
+	if b.Force(p) >= 1 {
 		t.Error("the next hit needs no pause")
 	}
 	c.heard = nil

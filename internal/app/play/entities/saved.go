@@ -230,6 +230,9 @@ func (s *Entities) loadBody(e *entity.Entity, c *nbt.Compound) {
 	if ticks := number(c, "TicksFrozen", 0); ticks > 0 {
 		e.SetInt(s.known.frozen, ticks)
 	}
+	if burns, _ := c.Bool("HasVisualFire"); burns {
+		s.SetAlight(e, true)
+	}
 	if glows, _ := c.Bool("Glowing"); glows {
 		e.SetFlag(s.known.flags, flagGlowing, true)
 	}

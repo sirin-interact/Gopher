@@ -391,6 +391,7 @@ func (g *Game) handle() {
 			}
 		}
 		g.swing(p, m.Off)
+		p.body.SetSinceSwing(0)
 	})
 	on(g, g.pickBlock)
 	on(g, g.chooseMode)

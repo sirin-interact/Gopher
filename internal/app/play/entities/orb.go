@@ -194,7 +194,7 @@ func (w *worker) attracts(e *entity.Entity) bool {
 
 func (o *Orb) settle(s *Entities, e *entity.Entity) {
 	o.drift, o.target = o.next.drift, o.next.target
-	e.SetFlag(s.known.flags, flagBurning, o.fire > 0)
+	s.flame(e, o.fire > 0)
 }
 
 func (o *Orb) survives(*Entities, registry.ID) bool { return false }
