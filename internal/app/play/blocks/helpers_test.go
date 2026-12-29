@@ -56,7 +56,7 @@ func sceneOf(t testing.TB, d *registry.Data, dimension key.Key, change ...func(*
 		t.Fatal(err)
 	}
 	s.crowd = &crowd{scene: s, store: entity.NewIndex(dimension), types: types}
-	env := Env{Data: d, Items: tools{d}, Rules: s.rules, Sky: s.sky, Audience: s.news, Beings: s.crowd, Spoils: spoils{d}, Goods: goods{}, Log: logs{t}, Chained: 100000, Seed: 7}
+	env := Env{Data: d, Items: tools{d}, Rules: s.rules, Sky: s.sky, Audience: s.news, Beings: s.crowd, Spoils: spoils{d}, Goods: goods{}, Log: logs{t, new([]string)}, Chained: 100000, Seed: 7}
 	for _, f := range change {
 		f(&env)
 	}
@@ -258,9 +258,14 @@ func (*sky) Thundering(*tick.Level) bool  { return false }
 func (s *sky) DayTime(*tick.Level) int64  { return s.time }
 func (s *sky) Darkness(*tick.Level) uint8 { return s.dark }
 
-type logs struct{ t testing.TB }
+type logs struct {
+	t     testing.TB
+	warns *[]string
+}
 
-func (logs) Warnf(string, ...any)                {}
+func (l logs) Warnf(format string, args ...any) {
+	*l.warns = append(*l.warns, fmt.Sprintf(format, args...))
+}
 func (l logs) Errorf(format string, args ...any) { l.t.Errorf(format, args...) }
 
 // news counts what players would hear.
