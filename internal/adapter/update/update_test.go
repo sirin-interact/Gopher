@@ -1,9 +1,13 @@
 package update
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +16,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestOrderOfVersions(t *testing.T) {
@@ -128,6 +134,19 @@ func TestInstall(t *testing.T) {
 		}
 	}
 	before = content(path)
+	if err := errors.Join(os.Remove(path+".old"), os.MkdirAll(filepath.Join(path+".old", "busy"), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	if old, err := g.source().Install(t.Context(), g.releases[1], path); err != nil || old == path+".old" || content(old) != before {
+		t.Errorf("while the last one is busy: %s, %v", old, err)
+	}
+	if err := os.RemoveAll(path + ".old"); err != nil {
+		t.Fatal(err)
+	}
+	if old, err := g.source().Install(t.Context(), g.releases[0], path); err != nil || old != path+".old" {
+		t.Errorf("when it no longer is: %s, %v", old, err)
+	}
+	before = content(path)
 	for file := range g.files {
 		if !strings.HasSuffix(file, sumsFile) {
 			g.files[file] = "torn"
@@ -143,3 +162,30 @@ func TestInstall(t *testing.T) {
 		t.Errorf("%d files, %v", len(left), err)
 	}
 }
+
+// TestStalledDownload: a connection that delivers nothing any more must not keep the command waiting for good.
+func TestStalledDownload(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		body, writer := io.Pipe()
+		s := Source{Client: &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+			context.AfterFunc(r.Context(), func() { _ = writer.CloseWithError(r.Context().Err()) })
+			return &http.Response{StatusCode: http.StatusOK, Body: body, Request: r}, nil
+		})}}
+		go func() {
+			for range 5 {
+				time.Sleep(patience / 2)
+				_, _ = writer.Write([]byte("slow"))
+			}
+		}()
+		begun := time.Now()
+		var got bytes.Buffer
+		err := s.get(t.Context(), "http://example.org", &got, maxProgram)
+		if took := time.Since(begun); err == nil || !strings.Contains(err.Error(), "nothing has come") || took != 5*patience/2+patience || got.Len() != 20 {
+			t.Errorf("%v after %v with %d bytes", err, took, got.Len())
+		}
+	})
+}
+
+type transport func(*http.Request) (*http.Response, error)
+
+func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

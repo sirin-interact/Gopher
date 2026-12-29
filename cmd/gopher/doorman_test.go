@@ -113,11 +113,13 @@ func talkToTraveller(r *running) {
 		}
 	}
 	mu.Unlock()
+	r.says("Traveller listens in the game to [doorman:bell]")
 	b.must("arrive", b.Ready(soon(r.T)))
 	r.command("again Traveller")
 	r.says("cookie of Traveller: none")
 	r.says("Traveller is back, online: false")
 	r.says("goes on, connected: true")
+	r.says("Traveller listens in the game to [doorman:bell]")
 	b.must("arrive again", b.Ready(soon(r.T)))
 	r.command("again Traveller far.example")
 	r.says("cookie of Traveller: wax")

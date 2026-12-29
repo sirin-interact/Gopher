@@ -32,6 +32,7 @@ type Player struct {
 	errands  errands
 	latency  atomic.Int32 // milliseconds
 	unlisted atomic.Bool  // wants no mention in the server list
+	channels channels
 
 	body     *entity.Entity
 	level    *tick.Level
@@ -65,6 +66,9 @@ func (p *Player) Level() *tick.Level      { return p.level }
 func (p *Player) Viewer() *publish.Viewer { return p.viewer }
 func (p *Player) Settings() in.Settings   { return p.settings }
 func (p *Player) Brand() string           { return p.brand }
+
+// Channels are those of plugins that the client listens to. Nobody may change the result.
+func (p *Player) Channels() []string { return p.channels }
 
 // Idle returns for how many ticks the player has done nothing, and Wake begins to count again.
 func (p *Player) Idle() uint64 { return p.s.now - min(p.active, p.s.now) }

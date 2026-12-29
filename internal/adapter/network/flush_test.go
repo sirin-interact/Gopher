@@ -142,6 +142,30 @@ func TestAnswersToPingsDoNotWaitForTheTick(t *testing.T) {
 	}
 }
 
+// TestNoAnswerBeforeTheLogin: a client understands nothing before the first tick of the play state, however early it asks.
+func TestNoAnswerBeforeTheLogin(t *testing.T) {
+	n, d := newNetwork(t, options(t, false)), newDoor()
+	d.quiet = true
+	answered := make(chan struct{}, 1)
+	d.join = func(_ context.Context, i *inbox) error {
+		i.push = func(m in.Message) error {
+			i.link.Inject(payload(n, uint32(m.(in.Ping).Time), 10))
+			answered <- struct{}{}
+			return nil
+		}
+		return nil
+	}
+	start(t, n, d)
+	c, player := connect(t, n, d, false)
+	c.send(sentPing, func(w *wire.Writer) { w.I64(2) })
+	receive(t, answered, "ping")
+	time.Sleep(20 * time.Millisecond)
+	player.link.QueueOwn(payload(n, 1, 10))
+	n.flushNow([]port.Link{player.link})
+	c.wantPayload(t, 1, 10)
+	c.wantPayload(t, 2, 10)
+}
+
 func TestManyPingsShareTheirAnswers(t *testing.T) {
 	const pings = 2000
 	n := newNetwork(t, options(t, false))
