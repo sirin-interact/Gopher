@@ -47,7 +47,9 @@ func (l *level) adoptData(p pos, kind registry.ID, d entityData) {
 // follow lets a block entity tick when its block has something to do for it.
 func (l *level) follow(e blockEntity) {
 	l.watch(e)
-	if k := l.kind(l.get(e.Pos)); k.run != nil {
+	k := l.kind(l.get(e.Pos))
+	l.hearsAt(e, k)
+	if k.run != nil {
 		l.tickers = append(l.tickers, &ticker{at: e.Pos, entity: e})
 	}
 }
@@ -71,6 +73,9 @@ func (l *level) dropEntity(p pos) {
 	}
 	if e := c.RemoveEntity(p); e != nil {
 		if d, ok := e.Data.(*Storage); ok {
+			if d.song() != registry.None {
+				l.happen(p, "SOUND_STOP_JUKEBOX_SONG", 0, 0)
+			}
 			d.retire()
 		}
 	}
@@ -269,6 +274,7 @@ func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compou
 		return false
 	}
 	was, _ := e.Data.(*Storage)
+	song := was.song()
 	e.Extra = data.Clone()
 	k := lvl.kind(lvl.get(at))
 	if k.read != nil {
@@ -282,8 +288,12 @@ func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compou
 			now.viewers = was.viewers
 		}
 	}
+	if d, ok := e.Data.(*commandData); ok && d.always && !d.powered {
+		lvl.startCommand(at, lvl.get(at), d)
+	}
 	lvl.watch(e)
 	lvl.refresh(at)
 	lvl.touched(at)
+	lvl.songChanged(at, song)
 	return true
 }

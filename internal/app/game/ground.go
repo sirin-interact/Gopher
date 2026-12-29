@@ -30,17 +30,18 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 	beings := bind.NewBeings(o.Data, g.entities, others{g}, g.rand.Uint64())
 	env := blocks.Env{
 		Data: o.Data, Items: g.goods, Goods: g.goods, Spoils: g.goods, Flora: flora.New(table), Rules: rules{g}, Sky: heavens{g}, Audience: g.publisher,
-		Beings: beings, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, Settings: func(l *tick.Level) blocks.Settings { return g.landOf(l.Dim).settings.Blocks }, Chained: o.Chained, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals,
+		Beings: beings, Machines: orders{g}, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, Settings: func(l *tick.Level) blocks.Settings { return g.landOf(l.Dim).settings.Blocks }, Chained: o.Chained, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals,
 	}
 	env.Listener = mining{blocks.Quiet{}, g}
 	if g.api != nil {
 		env.Listener = mining{clicks{g.blockEvents(), g}, g}
 	}
+	env.Listener = g.progress.Ground(env.Listener)
 	if g.blocks, err = blocks.New(env); err != nil {
 		return err
 	}
 	g.entities.SetFeeling(g.blocks)
-	g.windows = bind.Screens{Blocks: g.blocks, Ents: g.entities, Log: g.log, Rest: furniture{g}, Of: func(p *entities.Player) *container.Screen {
+	g.windows = bind.Screens{Blocks: g.blocks, Ents: g.entities, Log: g.log, Rest: furniture{g}, Maps: shelf{g.atlas}, Of: func(p *entities.Player) *container.Screen {
 		if who := g.byBody[p.ID]; who != nil {
 			return who.screen
 		}
@@ -215,8 +216,16 @@ func (g *Game) useOn(p *person, m in.UseOn) {
 		return
 	}
 	held := p.hand.Held(m.Off)
-	if g.blocks.UseOn(p.hand, &m) || p.click.item && p.alive() && m.Face <= geom.East && g.blocks.Reaches(p.hand, m.Pos) && g.entities.UseOn(p.body, m.Off, m.Pos, m.Face, m.Cursor) {
+	before, known := p.session.Level().Blocks.Get(m.Pos)
+	by := g.blocks.ClickOn(p.hand, &m)
+	if by == blocks.Passed && p.click.item && p.alive() && (g.markBanner(p, &m) || m.Face <= geom.East && g.blocks.Reaches(p.hand, m.Pos) && g.entities.UseOn(p.body, m.Off, m.Pos, m.Face, m.Cursor)) {
+		by = blocks.ByItem
+	}
+	if by != blocks.Passed {
 		g.used(p, m.Off)
+	}
+	if known {
+		g.progress.Used(p.body, m.Pos, before, held, by)
 	}
 	if !held.Empty() && g.data.Items[held.Item].Block > 0 && item.Equal(held, p.hand.Held(m.Off)) {
 		p.screen.Resend()
@@ -232,7 +241,7 @@ func (g *Game) use(p *person, m in.Use) {
 		return
 	}
 	held := p.hand.Held(m.Off)
-	if g.blocks.Use(p.hand, m.Off) || p.alive() && g.entities.UseItem(p.body, m.Off) {
+	if g.blocks.Use(p.hand, m.Off) || p.alive() && (g.beginMap(p, m.Off) || g.entities.UseItem(p.body, m.Off)) {
 		g.used(p, m.Off)
 	} else if !held.Empty() {
 		p.screen.Resend() // the client may have used it up

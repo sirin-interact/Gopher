@@ -37,6 +37,8 @@ var (
 		"entities.spawning.ticks-per-spawn.water_creature":             "ticks-per.water-spawns",
 	}
 	spigotGlobal = map[string]string{
+		"advancements.disable-saving":                       "advancements.disable-saving",
+		"advancements.disabled":                             "advancements.disabled",
 		"anticheat.moved-too-quickly-multiplier":            "settings.moved-too-quickly-multiplier",
 		"anticheat.moved-wrongly-threshold":                 "settings.moved-wrongly-threshold",
 		"commands.send-namespaced-commands":                 "commands.send-namespaced",
@@ -48,6 +50,7 @@ var (
 		"attributes.overrides.minecraft:max_absorption.max": "settings.attribute.maxAbsorption.max",
 		"attributes.overrides.minecraft:max_health.max":     "settings.attribute.maxHealth.max",
 		"attributes.overrides.minecraft:movement_speed.max": "settings.attribute.movementSpeed.max",
+		"commands.silent-command-block-console":             "commands.silent-commandblock-console",
 		"commands.tab-completion":                           "commands.tab-complete",
 		"logging.command-execution":                         "commands.log",
 		"messages.kick.outdated-client":                     "messages.outdated-client",
@@ -97,6 +100,7 @@ var (
 		"entities.spawning.item-despawn-rate":       "item-despawn-rate",
 		"entities.spawning.mob-spawn-range":         "mob-spawn-range",
 		"entities.tracking-range.animal":            "entity-tracking-range.animals",
+		"environment.thunder-chance":                "thunder-chance",
 		"entities.tracking-range.display":           "entity-tracking-range.display",
 		"entities.tracking-range.misc":              "entity-tracking-range.misc",
 		"entities.tracking-range.monster":           "entity-tracking-range.monsters",

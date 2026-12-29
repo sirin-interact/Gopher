@@ -384,6 +384,25 @@ func (b beings) Boosting(p *entities.Player, rocket *entity.Entity, st item.Stac
 	})
 }
 
+func (b beings) Fishing(p *entities.Player, c *entities.Catch) bool {
+	if !b.bus.Wants(event.KindPlayerFish) {
+		return true
+	}
+	ask := func() bool {
+		x := event.PlayerFish{P: idOf(p.Entity), Hook: idOf(c.Hook), Caught: idOf(c.Got), XP: c.XP, State: uint8(c.State)}
+		b.bus.Fire(&x)
+		c.XP = x.XP
+		return !x.Cancelled
+	}
+	switch c.State {
+	case entities.Casting:
+		return b.introducing(c.Hook, ask)
+	case entities.CaughtFish:
+		return b.introducing(c.Got, ask)
+	}
+	return ask()
+}
+
 func (b beings) Rolls() bool { return b.bus.Wants(event.KindVehicleMove) }
 
 func (b beings) Rolled(e *entity.Entity, from entity.Body) {

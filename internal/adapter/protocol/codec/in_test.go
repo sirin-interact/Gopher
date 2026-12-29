@@ -46,6 +46,7 @@ var inVectors = []struct {
 		in.Click{Container: 130, State: 300, Slot: -999, Button: 1, Mode: in.Throw, Changed: map[int16]in.Claim{36: {}},
 			Carried: in.Claim{Item: 1, Count: 64, Added: map[registry.ID]int32{3: 0x2672e6ef}, Removed: []registry.ID{12}}}},
 	{"minecraft:container_close", "13 02", in.CloseContainer{Container: 2}},
+	{"container_slot_state_changed", "14 040101", in.ToggleSlot{Slot: 4, Container: 1, On: true}},
 	{"minecraft:cookie_response", "15 03613a620103010203", in.CookieReply{Key: "a:b", Data: []byte{1, 2, 3}}},
 	{"minecraft:cookie_response [null]", "15 03613a6200", in.CookieReply{Key: "a:b"}},
 	{"minecraft:custom_payload [brand]", "16 0f6d696e6563726166743a6272616e640776616e696c6c61", in.Payload{Channel: "minecraft:brand", Data: []byte("\x07vanilla")}},
@@ -167,8 +168,7 @@ func TestGoldenPacketsDecode(t *testing.T) {
 func TestIgnoredPackets(t *testing.T) {
 	later := map[string]int32{"set_game_rule": 775, "spectator_action": 776}
 	newest := []string{"block_entity_tag_query", "bundle_item_selected", "change_difficulty", "change_game_mode", "chat_ack", "chat_session_update",
-		"container_slot_state_changed", "debug_subscription_request", "edit_book", "entity_tag_query", "jigsaw_generate", "lock_difficulty", "paddle_boat",
-		"recipe_book_change_settings", "recipe_book_seen_recipe", "seen_advancements", "set_command_block", "set_command_minecart", "set_game_rule",
+		"debug_subscription_request", "edit_book", "entity_tag_query", "jigsaw_generate", "lock_difficulty", "paddle_boat", "set_game_rule",
 		"set_jigsaw_block", "set_structure_block", "set_test_block", "spectator_action", "teleport_to_entity", "test_instance_block_action"}
 	for _, r := range releases {
 		var got []string
@@ -269,6 +269,7 @@ func TestCreativeItemsAreChecked(t *testing.T) {
 		{"custom_name", `{text:"a",click_event:{action:"open_file",path:"x"}}`, false},
 		{"custom_name", `{text:"a",click_event:{action:"run_command",command:"\n"}}`, false},
 		{"custom_name", `{text:"a",click_event:{action:"change_page",page:0}}`, false},
+		{"custom_name", `{text:"a",click_event:{action:"show_dialog",dialog:{type:"notice",title:"b"}}}`, false},
 		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"nonsense"}}`, false},
 		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"stone",components:{damage:1}}}`, false},
 		{"custom_name", `{selector:"@"}`, false},

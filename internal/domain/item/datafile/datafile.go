@@ -17,9 +17,15 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-const maxDepth = 128
+const (
+	maxDepth = 128
+	noNull   = "null has no meaning here"
+)
 
-type file struct{ err error }
+type file struct {
+	err  error
+	size int
+}
 
 // Node is a value of a file, or a missing value. The first problem anywhere in a file is kept with its place.
 type Node struct {
@@ -38,7 +44,32 @@ func Parse(doc []byte) (Node, error) {
 	if _, err := d.Token(); err != io.EOF {
 		return Node{}, errors.New("unexpected data after the document")
 	}
-	return Node{f: &file{}, v: v}, nil
+	return Node{f: &file{size: len(doc)}, v: v}, nil
+}
+
+// Of makes a file of an NBT value that a command wrote out. Its numbers and arrays keep their types.
+func Of(v any) Node { return Node{f: &file{size: len(nbt.Format(v))}, v: opened(v)} }
+
+// opened takes compounds and lists apart, also the compounds around the values of a list that has several kinds of them.
+func opened(v any) any {
+	switch v := v.(type) {
+	case *nbt.Compound:
+		m := make(map[string]any, v.Len())
+		for name, x := range v.All() {
+			m[name] = opened(x)
+		}
+		return m
+	case *nbt.List:
+		l := make([]any, v.Len())
+		for i, x := range v.Items {
+			if c, ok := x.(*nbt.Compound); ok && c.Len() == 1 && c.Has("") {
+				_, x = c.At(0)
+			}
+			l[i] = opened(x)
+		}
+		return l
+	}
+	return v
 }
 
 // Err returns the first problem found in the file.
@@ -57,6 +88,9 @@ func (n Node) Failf(format string, args ...any) {
 	}
 }
 
+// Size is how many bytes the whole file has.
+func (n Node) Size() int { return n.f.size }
+
 func (n Node) Present() bool { return n.v != nil }
 
 // Field returns the first of the named fields that is there.
@@ -71,9 +105,14 @@ func (n Node) Field(names ...string) Node {
 }
 
 func (n Node) IsText() bool   { _, ok := n.v.(string); return ok }
-func (n Node) IsNumber() bool { _, ok := n.v.(json.Number); return ok }
 func (n Node) IsObject() bool { _, ok := n.v.(map[string]any); return ok }
-func (n Node) IsList() bool   { _, ok := n.v.([]any); return ok }
+func (n Node) IsList() bool   { _, ok := elements(n.v); return ok }
+
+func (n Node) IsNumber() bool {
+	_, written := n.v.(json.Number)
+	_, typed := nbt.AsFloat64(n.v)
+	return written || typed
+}
 
 func (n Node) Text() string {
 	s, ok := n.v.(string)
@@ -95,9 +134,13 @@ func (n Node) Name() string {
 func (n Node) Key() key.Key { return key.Key(n.Name()) }
 
 func (n Node) Float() float64 {
-	x, ok := n.v.(json.Number)
-	f, err := x.Float64()
-	if !ok || err != nil {
+	f, ok := nbt.AsFloat64(n.v)
+	if x, written := n.v.(json.Number); written {
+		var err error
+		f, err = x.Float64()
+		ok = err == nil
+	}
+	if !ok {
 		n.Failf("want a number")
 	}
 	return f
@@ -127,19 +170,43 @@ func (n Node) IntOr(fallback int32) int32 {
 }
 
 func (n Node) BoolOr(fallback bool) bool {
-	b, ok := n.v.(bool)
-	if !ok {
-		if n.Present() {
-			n.Failf("want true or false")
-		}
+	switch b := n.v.(type) {
+	case bool:
+		return b
+	case int8: // NBT has no other way to say it
+		return b != 0
+	case nil:
 		return fallback
 	}
-	return b
+	n.Failf("want true or false")
+	return fallback
+}
+
+func elements(v any) ([]any, bool) {
+	switch v := v.(type) {
+	case []any:
+		return v, true
+	case []byte:
+		return boxed(v, func(x byte) any { return int8(x) }), true
+	case []int32:
+		return boxed(v, func(x int32) any { return x }), true
+	case []int64:
+		return boxed(v, func(x int64) any { return x }), true
+	}
+	return nil, false
+}
+
+func boxed[T any](v []T, box func(T) any) []any {
+	l := make([]any, len(v))
+	for i, x := range v {
+		l[i] = box(x)
+	}
+	return l
 }
 
 // List returns the elements of a list. A single value counts as a list of one, a missing value as an empty one.
 func (n Node) List() []Node {
-	l, ok := n.v.([]any)
+	l, ok := elements(n.v)
 	if !ok {
 		if !n.Present() {
 			return nil
@@ -149,6 +216,9 @@ func (n Node) List() []Node {
 	out := make([]Node, len(l))
 	for i, v := range l {
 		out[i] = Node{n.f, n.path + "[" + strconv.Itoa(i) + "]", v}
+		if v == nil {
+			out[i].Failf(noNull)
+		}
 	}
 	return out
 }
@@ -172,7 +242,7 @@ func (n Node) Fields() (names []string, values []Node) {
 	return names, values
 }
 
-// NBT converts the value to its closest NBT form. Numbers are ints or doubles until a component gives them a type.
+// NBT converts the value to its closest NBT form. Numbers of a JSON file are ints or doubles until a component gives them a type.
 func (n Node) NBT() any { return n.convert(n.v, 0) }
 
 // Compound is NBT for objects. A missing value gives an empty compound.
@@ -243,7 +313,10 @@ func (n Node) convert(v any, depth int) any {
 		}
 		return l
 	}
-	n.Failf("null has no meaning here")
+	if v != nil {
+		return nbt.Clone(v)
+	}
+	n.Failf(noNull)
 	return nbt.NewCompound()
 }
 

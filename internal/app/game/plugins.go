@@ -64,7 +64,7 @@ func (g *Game) API() *plugapi.API { return g.api }
 func (g *Game) attachPlugins() {
 	o := &g.opt
 	g.api.Attach(plugapi.Game{
-		Entities: g.entities, Sessions: g.sessions, Publisher: g.publisher, Encode: o.Encode, Items: g.items, Recipes: g.book,
+		Entities: g.entities, Sessions: g.sessions, Publisher: g.publisher, Encode: o.Encode, Items: g.items, Recipes: g.book, RecipesChanged: g.progress.RecipesChanged,
 		Screen:  func(p *entities.Player) *container.Screen { return g.byBody[p.ID].screen },
 		Entered: g.blocks.Track,
 		Level:   func() *port.LevelInfo { return g.levels.info },
@@ -75,7 +75,7 @@ func (g *Game) attachPlugins() {
 		QuietRemote: o.QuietRemote, Unknown: o.Unknown, Chunks: plugapi.ChunksOf(g.chunks), Blocks: yard{g}, Works: works{g}, Effects: ailments{g}, Commands: g.commands, Crowd: crowd{g}, Rules: rules{g}, Difficulty: rules{g},
 		Clocks: timepiece{g}, Sky: skies{g}, Private: curtains{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Stop: o.Stop,
 		Statistic: g.statistic, SetStatistic: g.setStatistic,
-		Boards: g.boards, Seat: func(p *entities.Player) boards.Seat { return g.byBody[p.ID] },
+		Atlas: g.atlas, Boards: g.boards, Seat: func(p *entities.Player) boards.Seat { return g.byBody[p.ID] },
 	})
 }
 

@@ -86,12 +86,14 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	p := &person{game: g.Game, body: body, tally: loadTally(counted, g.now)}
 	body.Client, p.hand = p, g.hands.Of(body)
 	p.screen = container.NewScreen(g.book, p, carried, g.windowsOf(body))
+	g.progress.Load(body, saved)
 	var at entities.Place
 	if saved != nil {
 		at = g.entities.LoadPlayer(body, saved)
 	}
 	if at.Level == nil || g.land(at.Level).closed {
 		if g.main().level == nil {
+			g.progress.Leave(body)
 			return session.Avatar{}, errors.New("no world is open")
 		}
 		at = g.start()
@@ -118,6 +120,7 @@ func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 		p.count(custom, leaves, 1)
 	}
 	c := g.entities.SavePlayer(p.body)
+	g.progress.Write(p.body, c)
 	if p.session != nil && p.session.Gone() {
 		g.entities.TakeVehicle(p.body, c)
 	}
@@ -133,9 +136,11 @@ func (g bodies) Join(e *entity.Entity, at session.Place) {
 	g.entities.Join(p.body, entities.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot})
 	g.entities.Refresh(p.body)
 	g.people = append(g.people, p)
+	g.progress.Join(p.body, p.screen)
 	g.listOnline()
 	g.loosen(p)
 	g.boards.Show(p, g.boards.Main())
+	g.atlas.Join(p.body, p, p.screen.Inv)
 	if tell := g.opt.Joined; tell != nil {
 		tell(p.session.Profile())
 	}
@@ -149,10 +154,12 @@ func (g bodies) Leave(e *entity.Entity) {
 	p := g.personOf(e)
 	g.blocks.StopDigging(p.hand)
 	g.entities.Leave(p.body)
+	g.progress.Leave(p.body)
 	delete(g.byBody, e.ID)
 	g.people = slices.DeleteFunc(g.people, func(o *person) bool { return o == p })
 	g.leaveBed(p)
 	g.boards.Leave(p)
+	g.atlas.Leave(p.body)
 	g.listOnline()
 }
 
@@ -238,6 +245,7 @@ func (g bodies) Own(e *entity.Entity, dst []out.Message) []out.Message {
 	p := g.personOf(e)
 	p.screen.Close(container.Teleported)
 	p.screen.Resend()
+	g.atlas.Renew(p.body)
 	g.entities.Refresh(p.body)
 	return g.entities.EffectMessages(p.body, append(dst, p.body.Abilities.Message(), &out.HeldSlot{Slot: int32(p.body.Held)}))
 }
@@ -281,10 +289,14 @@ func (g *Game) handle() {
 	on(g, func(p *person, m in.Click) { p.screen.Click(m) })
 	on(g, func(p *person, m in.CloseContainer) { p.screen.Closed(m) })
 	on(g, func(p *person, m in.ContainerButton) { p.screen.Button(m) })
+	on(g, func(p *person, m in.ToggleSlot) { p.screen.Toggle(m) })
 	on(g, func(p *person, m in.CreativeSlot) { p.screen.Creative(m) })
 	on(g, func(p *person, m in.Rename) { p.screen.Rename(m) })
 	on(g, func(p *person, m in.Trade) { p.screen.ChooseOffer(m) })
 	on(g, func(p *person, m in.Beacon) { p.screen.ChooseEffects(m) })
+	on(g, func(p *person, m in.Recipe) { g.progress.Place(p.body, m) })
+	on(g, func(p *person, m in.RecipeBook) { g.progress.Settings(p.body, m) })
+	on(g, func(p *person, m in.RecipeSeen) { g.progress.Seen(p.body, m) })
 	on(g, func(p *person, m in.Abilities) { g.entities.SetFlying(p.body, m.Flying) })
 	on(g, g.steer)
 	on(g, g.drive)
@@ -317,11 +329,14 @@ func (g *Game) handle() {
 	on(g, g.useOn)
 	on(g, g.use)
 	on(g, func(p *person, m in.SignText) { g.blocks.Write(p.hand, &m) })
+	on(g, g.editBlock)
+	on(g, g.editCart)
 	if g.api != nil {
 		session.Handle(g.sessions, func(s *session.Player, m in.ClickAction) { g.api.Clicked(g.personOf(s.Body()).body, m) })
 		session.Handle(g.sessions, func(s *session.Player, m in.ResourcePack) { g.api.Unpacked(g.personOf(s.Body()).body, m) })
 		session.Handle(g.sessions, func(s *session.Player, m in.Payload) { g.api.Received(g.personOf(s.Body()).body, m) })
 	}
+	session.Handle(g.sessions, func(s *session.Player, m in.AdvancementTab) { g.progress.Tab(g.personOf(s.Body()).body, m) })
 	session.Handle(g.sessions, func(s *session.Player, _ in.WantStats) { g.showStatistics(g.personOf(s.Body())) })
 	session.Handle(g.sessions, func(s *session.Player, _ in.Respawn) { g.respawn(g.personOf(s.Body())) })
 }

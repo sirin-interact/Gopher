@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -34,33 +35,43 @@ type Port struct {
 	Gives     func(item.Stack) bool
 }
 
-// Machine is a furnace or a brewing stand.
+// Machine is a container that does something by itself.
 type Machine interface {
 	Inventory() Inventory
-	// Listen names who is asked from now on, nil for nobody.
-	Listen(Worker)
 	// Tick works for one tick.
 	Tick() Work
-	// Working says how the block shows it: 1 for a burning furnace, one bit per bottle for a brewing stand.
+	// Working says how the block shows it: one bit per bottle for a brewing stand, 1 for others that burn, craft or hold something.
 	Working() int
 	// Experience returns what the work was worth since the last call.
 	Experience() int32
 	Reach(side geom.Face) []Port
+	// Read takes the state out of saved data. What it leaves there is saved again, unless Write puts something else.
 	Read(*nbt.Compound)
 	Write(*nbt.Compound)
 }
+
+// Asking is a machine that asks before it works.
+type Asking interface {
+	// Listen names who is asked from now on, nil for nobody.
+	Listen(Worker)
+}
+
+// Gauge is a machine in which comparators read something else than how full it is.
+type Gauge interface{ Signal() int }
 
 // Work is what a machine did in one tick.
 type Work struct {
 	Changed bool
 	Spill   item.Stack // has no room in the machine
 	Event   string     // name of a level event, or empty
+	Data    int32      // of the event
+	Power   bool       // a jukebox began or ended its signal, or somebody turned a page
 }
 
 // Goods makes what containers hold.
 type Goods interface {
 	Inventory(slots int) Inventory
-	// Machine makes the furnace or brewing stand of a block class.
+	// Machine makes what works in the blocks of a class.
 	Machine(class string) Machine
 	// Fill puts the content of a loot table into a container that nobody has opened yet.
 	Fill(at Place, table key.Key, seed int64, into Inventory)
@@ -236,7 +247,9 @@ func spill(l *level, p pos, _ state) {
 	if d == nil {
 		return
 	}
-	for _, s := range d.retire() {
+	content := d.retire()
+	l.dropEntity(p) // before others hear of this, because they may put another container here
+	for _, s := range content {
 		l.toss(p, s)
 	}
 	if d.Machine != nil {
@@ -293,6 +306,15 @@ func fullness(l *level, p pos, s state) int {
 		return 0
 	}
 	return 1 + int(filled/float32(slots)*14)
+}
+
+func gauge(l *level, p pos, _ state) int {
+	if d := l.peek(p); d != nil {
+		if m, ok := d.Machine.(Gauge); ok {
+			return m.Signal()
+		}
+	}
+	return 0
 }
 
 // lidBlocked reports whether something above keeps a chest shut.
@@ -353,10 +375,11 @@ func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
 		open, shut = k.lidOpen, k.lidShut
 	}
 	if (was == 0) != (d.viewers == 0) {
-		sound := shut
+		sound, what := shut, noise.ContainerClose
 		if d.viewers > 0 {
-			sound = open
+			sound, what = open, noise.ContainerOpen
 		}
+		l.noiseAt(what, p, l.b.deed.by, s)
 		if loud {
 			l.sound(p, sound, 0.5, l.b.rand.Float32()*0.1+0.9, 0)
 		}
@@ -386,21 +409,22 @@ func trappedStrong(l *level, p pos, s state, side face) int {
 	return 0
 }
 
-// runMachine lets a furnace or brewing stand work, and shows it.
-func runMachine(l *level, p pos, s state, e blockEntity) {
+func runMachine(l *level, p pos, s state, e blockEntity) { l.work(p, s, e) }
+
+// work lets a machine work for one tick, and shows it.
+func (l *level) work(p pos, s state, e blockEntity) (work Work) {
 	d, ok := e.Data.(*Storage)
 	if !ok || d.Machine == nil {
-		return
+		return work
 	}
-	var asked Worker
-	if l.b.hot&Works != 0 {
-		asked = l.b.env.Listener.Working(l.place(p, s))
+	if m, ok := d.Machine.(Asking); ok {
+		var asked Worker
+		if l.b.hot&Works != 0 {
+			asked = l.b.env.Listener.Working(l.place(p, s))
+		}
+		m.Listen(asked)
 	}
-	d.Machine.Listen(asked)
-	work := d.Machine.Tick()
-	if asked != nil && l.get(p) != s {
-		return
-	}
+	work = d.Machine.Tick()
 	if c := l.world.Column(p.Chunk()); work.Changed && c != nil {
 		c.Dirty = true
 	}
@@ -408,18 +432,25 @@ func runMachine(l *level, p pos, s state, e blockEntity) {
 		l.toss(p, work.Spill)
 	}
 	if work.Event != "" {
-		l.happen(p, work.Event, 0, 0)
+		l.happen(p, work.Event, work.Data, 0)
 	}
 	t, now := l.b.table, d.Machine.Working()
-	next := t.Put(s, block.Lit, now&1 != 0)
+	next := s
+	for _, shows := range [...]block.Property{block.Lit, block.Crafting, block.HasRecord, block.HasBook} {
+		if t.Has(s, shows) {
+			next = t.Put(s, shows, now&1 != 0)
+			break
+		}
+	}
 	if t.Has(s, block.HasBottle0) {
 		for i := range 3 {
 			next = t.Put(next, block.HasBottle0+block.Property(i), now>>i&1 != 0)
 		}
 	}
-	if next != s {
+	if next != s && l.get(p) == s { // a listener may have broken the block
 		l.set(p, next, notify)
 	}
+	return work
 }
 
 // ports adds the slots that a container offers at a side to list.
@@ -475,19 +506,40 @@ func insert(to []Port, s item.Stack) bool {
 func (l *level) moveOne(from []Port, a Place, to []Port, b Place, pull bool) bool {
 	for _, port := range from {
 		s := port.Inventory.Get(port.Index)
-		if empty(s) || port.Gives != nil && !port.Gives(s) {
+		if empty(s) || port.Gives != nil && !port.Gives(s) || !l.roomFor(to, s) {
 			continue
 		}
 		n := min(max(l.settings.HopperAmount, 1), s.Count)
 		if !l.settings.HopperQuiet && !l.b.env.Listener.Transferring(a, b, s.WithCount(n), pull) || !item.Equal(port.Inventory.Get(port.Index), s) {
 			continue
 		}
+		// A listener can break either block as soon as its content changes, so an item is never in both.
 		moved := int32(0)
-		for moved < n && insert(to, s) {
-			port.Inventory.Take(port.Index, 1)
-			moved++
+		for ; moved < n && item.Same(port.Inventory.Get(port.Index), s); moved++ {
+			moving := port.Inventory.Take(port.Index, 1)
+			if empty(moving) {
+				break
+			}
+			if !insert(to, moving) {
+				if rest := port.Inventory.Put(port.Index, moving); !empty(rest) {
+					l.toss(a.Pos, rest)
+				}
+				break
+			}
 		}
 		if moved > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// roomFor reports whether insert would find a place.
+func (l *level) roomFor(to []Port, s item.Stack) bool {
+	s.Count = 1
+	for _, port := range to {
+		have := port.Inventory.Get(port.Index)
+		if (empty(have) || item.Same(have, s) && have.Count < l.b.env.Items.StackSize(s)) && (port.Takes == nil || port.Takes(s)) {
 			return true
 		}
 	}
@@ -510,7 +562,7 @@ func (c compostSlot) Get(int) item.Stack {
 }
 
 func (c compostSlot) Put(_ int, s item.Stack) item.Stack {
-	if !c.l.compost(c.p, c.l.get(c.p), s.Item) {
+	if now := c.l.get(c.p); !c.l.kind(now).is(composter) || !c.l.compost(c.p, now, s.Item) {
 		return s
 	}
 	return item.Stack{}

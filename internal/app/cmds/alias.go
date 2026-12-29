@@ -58,7 +58,7 @@ func (c *Commands) AddAliases(aliases Aliases) error {
 		var missing []string
 		for _, line := range aliases[name] {
 			first, _, _ := strings.Cut(strings.TrimPrefix(line, "/"), " ")
-			if _, alias := aliases[first]; !alias && c.rootOf(first).Child(first) == nil {
+			if _, alias := aliases[first]; !alias && c.root.Child(first) == nil {
 				missing = append(missing, first)
 			}
 		}
@@ -113,8 +113,8 @@ func (c *Commands) runAlias(src *Source, name string, lines, args []string) (int
 // loginOf is the name plugins know src by. Unlike its display name nobody can choose it freely.
 func (c *Commands) loginOf(src *Source) string {
 	switch {
-	case src.Player != nil:
-		return src.Player.Login()
+	case src.typist != nil:
+		return src.typist.Login()
 	case src.isConsole():
 		return "CONSOLE"
 	}

@@ -18,12 +18,13 @@ import (
 // testSky is a sky that the test sets.
 type testSky struct {
 	raining  bool
+	thunder  bool
 	darkness uint8
 	day      int64
 }
 
 func (s *testSky) Raining(*tick.Level) bool    { return s.raining }
-func (s *testSky) Thundering(*tick.Level) bool { return false }
+func (s *testSky) Thundering(*tick.Level) bool { return s.thunder }
 func (s *testSky) DayTime(*tick.Level) int64   { return s.day }
 func (s *testSky) Darkness(*tick.Level) uint8  { return s.darkness }
 

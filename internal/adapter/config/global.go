@@ -11,18 +11,22 @@ import (
 
 // Global is paper-global.yml.
 type Global struct {
-	Save struct{ Players, Stats bool }
+	Save struct{ Players, Stats, Advancements bool }
+
+	DisabledAdvancements []string // names, "minecraft:*" or "*"
+	StrictAdvancements   bool     // worlds of plugins do not count as the dimension whose type they have
 
 	MovedTooQuickly  float64 // multiplier of the allowed speed
 	MovedWrongly     float64 // tolerated squared distance
 	PlayerCollisions bool
 	ChunkRate        float64 // chunks that a player gets in a second, negative for no limit
 
-	TabCompletion      bool
-	NamespacedCommands bool // list "plugin:command" too
-	LogCommands        bool
-	ConsoleMayAll      bool     // the console has every permission
-	FreeCommands       []string // a player may repeat these without end
+	TabCompletion       bool
+	NamespacedCommands  bool // list "plugin:command" too
+	LogCommands         bool
+	ConsoleMayAll       bool // the console has every permission
+	SilentCommandBlocks bool
+	FreeCommands        []string // a player may repeat these without end
 
 	Kick         Kick
 	NoPermission string // in MiniMessage
@@ -87,10 +91,11 @@ func (s *settings) global(version string) Global {
 		PlayerCollisions: s.flag("collisions.enable-player-collisions", true),
 		ChunkRate:        s.decimal("chunk-loading-basic.player-max-chunk-send-rate", 75),
 
-		TabCompletion:      s.flag("commands.tab-completion", true),
-		NamespacedCommands: s.flag("commands.send-namespaced-commands", true),
-		LogCommands:        s.flag("logging.command-execution", true),
-		ConsoleMayAll:      s.flag("console.has-all-permissions", false),
+		TabCompletion:       s.flag("commands.tab-completion", true),
+		SilentCommandBlocks: s.flag("commands.silent-command-block-console", false),
+		NamespacedCommands:  s.flag("commands.send-namespaced-commands", true),
+		LogCommands:         s.flag("logging.command-execution", true),
+		ConsoleMayAll:       s.flag("console.has-all-permissions", false),
 
 		Kick: s.kick(version),
 		NoPermission: s.free("messages.no-permission", "<red>I'm sorry, but you do not have permission to perform this command. "+
@@ -135,6 +140,9 @@ func (s *settings) global(version string) Global {
 	}
 	g.Save.Players = !s.flag("players.disable-saving", false)
 	g.Save.Stats = !s.flag("stats.disable-saving", false)
+	g.Save.Advancements = !s.flag("advancements.disable-saving", false)
+	g.DisabledAdvancements = s.list("advancements.disabled", []string{}...)
+	g.StrictAdvancements = s.flag("advancements.strict-dimension-check", false)
 	free, commands := s.flag("spam-limiter.commands.enabled", false), s.list("spam-limiter.commands.exclusions", "/skill")
 	if free {
 		g.FreeCommands = commands

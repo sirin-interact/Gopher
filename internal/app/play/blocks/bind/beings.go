@@ -37,6 +37,8 @@ type Beings struct {
 	firm  registry.ID // attribute
 	solid []bool      // entity types that leave no room for blocks
 	light []bool      // entity types that press nothing
+	hush  []bool      // entity types that sculk does not hear
+	soft  []bool      // items that it does not hear either
 	rand  *rand.Rand
 }
 
@@ -51,7 +53,13 @@ func NewBeings(d *registry.Data, ents *entities.Entities, others Others, seed ui
 	b := &Beings{
 		Ents: ents, Others: others, data: d, flags: ents.Types.Slot("Entity", "DATA_SHARED_FLAGS_ID"), stack: ents.Types.Slot("ItemEntity", "DATA_ITEM"),
 		firm: d.ID("minecraft:attribute", "minecraft:explosion_knockback_resistance"), solid: make([]bool, len(d.Entities)), light: make([]bool, len(d.Entities)),
-		rand: rand.New(rand.NewPCG(seed, 1)),
+		rand: rand.New(rand.NewPCG(seed, 1)), hush: make([]bool, len(d.Entities)), soft: make([]bool, len(d.Items)),
+	}
+	for i := range b.hush {
+		b.hush[i] = d.Tagged("minecraft:entity_type", "minecraft:dampens_vibrations", registry.ID(i))
+	}
+	for i := range b.soft {
+		b.soft[i] = d.Tagged("minecraft:item", "minecraft:dampens_vibrations", registry.ID(i))
 	}
 	for i := range d.Entities {
 		class := d.Entities[i].Class
@@ -67,7 +75,10 @@ func NewBeings(d *registry.Data, ents *entities.Entities, others Others, seed ui
 
 func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 	_, eyes := b.Ents.Types.Size(e.Type, e.Body.Pose, false)
-	d := blocks.Being{Eyes: eyes, Sneaking: e.Flag(b.flags, sneakingFlag), InTheWay: b.solid[e.Type], Weighs: !b.light[e.Type]}
+	d := blocks.Being{Eyes: eyes, Sneaking: e.Flag(b.flags, sneakingFlag), InTheWay: b.solid[e.Type], Weighs: !b.light[e.Type], Noisy: !b.hush[e.Type]}
+	if st := b.Stack(e); st.Item > 0 && b.soft[st.Item] {
+		d.Noisy = false
+	}
 	if l := entities.LivingOf(e); l != nil {
 		d.Living, d.InTheWay, d.Burning = true, true, l.Fire > 0
 		if b.firm != registry.None {
@@ -224,3 +235,13 @@ func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, pushed map[entity.ID]g
 	}
 	m.Knock = nil
 }
+
+func (b *Beings) Thunder(l *tick.Level, at geom.BlockPos, rod bool) { b.Ents.Thunder(l, at, rod) }
+
+func (b *Beings) PlayerBehind(e *entity.Entity) entity.ID { return b.Ents.PlayerBehind(e) }
+
+func (b *Beings) Warn(l *tick.Level, at geom.BlockPos, who *entity.Entity) (level int32, ok bool) {
+	return b.Ents.Warn(l, at, who)
+}
+
+func (b *Beings) Darken(l *tick.Level, at geom.BlockPos, level int32) { b.Ents.Darken(l, at, level) }

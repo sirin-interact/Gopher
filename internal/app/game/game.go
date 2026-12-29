@@ -16,7 +16,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks/bind"
 	"github.com/sirin-interact/gopher/internal/app/play/boards"
+	"github.com/sirin-interact/gopher/internal/app/play/cartography"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/progress"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/publish"
@@ -96,7 +98,8 @@ type Options struct {
 	Difficulty uint8
 	// SpawnProtection is how many blocks around the spawn only operators change, 0 for none.
 	SpawnProtection int
-	OpLevel         int // of new operators
+	OpLevel         int  // of new operators
+	FunctionLevel   *int // operator level of functions, nil for the usual one
 
 	NoCollisions bool       // between players
 	Unknown      *text.Text // answers a command that nobody knows; nil for the message of the game
@@ -111,6 +114,11 @@ type Options struct {
 	Enforced    bool // the whitelist also counts for those who are in already
 	Reload      func() error
 
+	VanillaOrders []string // commands of which blocks run the one of the game although a plugin has one of the same name, * for all
+	SilentOrders  bool     // the log does not tell what commands in blocks do
+
+	Advancements Advancements
+
 	// Known finds a player who has been here, by name or id, without waiting. Lookup may wait and runs on any goroutine; nil
 	// when nobody can be asked. Joined hears of everybody who comes in.
 	Known  func(nameOrID string) (port.Profile, bool)
@@ -118,6 +126,13 @@ type Options struct {
 	Joined func(port.Profile)
 
 	Plugins *Plugins // nil without a plugin host
+}
+
+// Advancements holds the settings of advancements.
+type Advancements struct {
+	Disabled []string // names that are left out, "minecraft:*" or "*"
+	Strict   bool     // worlds of plugins do not count as the dimension whose type they have
+	Unsaved  bool     // they are forgotten when a player leaves
 }
 
 // Game is the whole server behind its ports.
@@ -136,11 +151,13 @@ type Game struct {
 	api       *plugapi.API // nil without a plugin host
 	chunks    *chunks.Service
 	entities  *entities.Entities
+	progress  *progress.Service
 	blocks    *blocks.Blocks
 	hands     *bind.Hands
 	windows   bind.Screens
 	publisher *publish.Publisher
 	boards    *boards.Boards
+	atlas     *cartography.Atlas
 	sessions  *session.Service
 	commands  *cmds.Commands
 
@@ -178,6 +195,7 @@ func New(o Options) (*Game, error) {
 		return nil, err
 	}
 	listeners := g.addPlugins()
+	g.progress = g.newProgress()
 	if g.chunks, err = chunks.New(chunks.Options{
 		Engine: o.Engine, Pool: o.Pool, Background: o.Background, Workers: o.Workers, Clock: o.Clock, Log: o.Log, Data: o.Data,
 		Slots: o.Slots, Memory: o.Memory, Store: o.Chunks, Levels: g.levels, Generator: g.levels.maker, Entities: &herds{game: g}, Listener: listeners.chunks,
@@ -201,6 +219,7 @@ func New(o Options) (*Game, error) {
 	})
 	g.sharedFlags = g.entities.Types.Slot("Entity", "DATA_SHARED_FLAGS_ID")
 	g.addBoards()
+	g.addAtlas()
 	g.sessions = session.New(session.Options{
 		Loop: o.Engine, Now: o.Clock, Left: o.Engine.Left, Data: o.Data, Publisher: g.publisher, Encode: o.Encode, Store: o.Players,
 		Access: g.opt.Lists, Game: bodies{g}, Worlds: scenery{g}, Commands: listeners.commands, Events: listeners.sessions, Plain: g.lang.Plain, Static: g.greetings(),
@@ -215,6 +234,7 @@ func New(o Options) (*Game, error) {
 	}
 	g.handle()
 	g.sessions.Attach(o.Engine)
+	o.Engine.AddSerial(system{"functions", g.turnFunctions})
 	o.Engine.AddSerial(system{"clocks, weather and borders", g.turnSky})
 	o.Engine.AddSerial(system{"sleepers", g.turnNight})
 	if g.api != nil {
@@ -225,8 +245,12 @@ func New(o Options) (*Game, error) {
 	o.Engine.AddCommit(tick.BlockEntities, system{"portals", g.turnPortals})
 	o.Engine.AddCommit(tick.BlockEntities, system{"windows", g.turnPeople})
 	o.Engine.AddCommit(tick.BlockEntities, system{"scoreboards", g.turnBoards})
+	o.Engine.AddCommit(tick.BlockEntities, system{"maps", g.atlas.Turn})
 	o.Engine.AddEnd(system{"level data", g.levels.autosave})
 	o.Engine.AddEnd(system{"closed worlds", g.clearWorlds})
+	for _, step := range g.atlas.Steps() {
+		o.Engine.AddPublish(step)
+	}
 	g.publisher.Attach(o.Engine)
 	g.addCommands()
 	if g.api != nil {

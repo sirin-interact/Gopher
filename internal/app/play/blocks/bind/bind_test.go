@@ -86,16 +86,29 @@ func (stacks) Bottled() item.Stack                      { return item.Stack{} }
 func (stacks) IsWater(item.Stack) bool                  { return false }
 func (stacks) FitsInBox(item.Stack) bool                { return true }
 func (stacks) Imprint(item.Stack) *nbt.Compound         { return nil }
+func (stacks) Properties(item.Stack) *nbt.Compound      { return nil }
 func (stacks) Washed(s item.Stack) (item.Stack, bool)   { return s, false }
 
-type hall struct{ heard []out.Message }
+type hall struct {
+	heard []out.Message
+	near  []any // copies, because a message is only valid while it is sent
+}
 
-func (h *hall) Watchers(*entity.Entity, out.Message)                                     {}
-func (h *hall) Near(*tick.Level, geom.Vec3, float64, *entity.Entity, out.Message)        {}
-func (h *hall) Everyone(out.Message)                                                     {}
-func (h *hall) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, _ entity.ID, m out.Message) {}
-func (h *hall) Chunk(*tick.Level, geom.ChunkPos, out.Message)                            {}
-func (h *hall) Send(m out.Message)                                                       { h.heard = append(h.heard, m) }
+func (h *hall) Watchers(*entity.Entity, out.Message)                              {}
+func (h *hall) Near(*tick.Level, geom.Vec3, float64, *entity.Entity, out.Message) {}
+func (h *hall) Everyone(out.Message)                                              {}
+func (h *hall) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, _ entity.ID, m out.Message) {
+	switch m := m.(type) {
+	case *out.WorldEvent:
+		h.near = append(h.near, *m)
+	case *out.Sound:
+		h.near = append(h.near, *m)
+	case *out.Particles:
+		h.near = append(h.near, *m)
+	}
+}
+func (h *hall) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
+func (h *hall) Send(m out.Message)                            { h.heard = append(h.heard, m) }
 
 type pockets struct{ slots [41]item.Stack }
 
@@ -130,10 +143,25 @@ func (*nothing) Dispense(_ blocks.Place, _ geom.Face, _ string, s item.Stack, _ 
 	return s, false
 }
 
+// trunks are the chests and hoppers on vehicles.
+type trunks struct{ blocks.Goods }
+
+func (x *trunks) Hold(slots int) entities.Hold                                 { return x.Inventory(slots).(entities.Hold) }
+func (*trunks) Fill(*tick.Level, geom.BlockPos, key.Key, int64, entities.Hold) {}
+func (*trunks) Show(*entities.Player, *entity.Entity, entities.Hold) bool      { return false }
+
 type quietLog struct{ t testing.TB }
 
 func (quietLog) Warnf(string, ...any)                {}
 func (l quietLog) Errorf(format string, args ...any) { l.t.Errorf(format, args...) }
+
+// holder is how plugins in tests know an inventory: by the state of its block, or by the vehicle below zero.
+func holder(at blocks.Place) int32 {
+	if at.Cart != nil {
+		return -int32(at.Cart.ID)
+	}
+	return int32(at.State)
+}
 
 type game struct {
 	t       *testing.T
@@ -155,7 +183,8 @@ func newGame(t *testing.T, d *registry.Data, change ...func(*blocks.Env)) *game 
 	r := rules{"minecraft:block_drops": 1, "minecraft:entity_drops": 1, "minecraft:tnt_explodes": 1, "minecraft:fall_damage": 1}
 	g.rules = r
 	var err error
-	if g.ents, err = entities.New(entities.Env{Data: d, Items: stacks{}, Rules: r, Audience: g.hall}); err != nil {
+	cargo := &trunks{}
+	if g.ents, err = entities.New(entities.Env{Data: d, Items: stacks{}, Rules: r, Audience: g.hall, Stores: cargo}); err != nil {
 		t.Fatal(err)
 	}
 	beings := NewBeings(d, g.ents, &nothing{}, 1)
@@ -165,11 +194,13 @@ func newGame(t *testing.T, d *registry.Data, change ...func(*blocks.Env)) *game 
 	}
 	g.hands = NewHands(table, beings, g.windows)
 	env := blocks.Env{
-		Data: d, Items: stacks{}, Rules: r, Sky: sky{}, Audience: g.hall, Beings: beings, Listener: Events{Bus: g.bus}, Log: quietLog{t}, Chained: 10000,
+		Data: d, Items: stacks{}, Rules: r, Sky: sky{}, Audience: g.hall, Beings: beings, Log: quietLog{t}, Chained: 10000,
+		Listener: Events{Bus: g.bus, Holder: holder},
 	}
 	for _, f := range change {
 		f(&env)
 	}
+	cargo.Goods = env.Goods
 	if g.blocks, err = blocks.New(env); err != nil {
 		t.Fatal(err)
 	}

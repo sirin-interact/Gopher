@@ -1,0 +1,323 @@
+package progress
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+const (
+	mostGrants = 200    // of what was met, for one player in one tick
+	mostPaid   = 10_000 // at once, because a listener may grant without end
+)
+
+// gains is what a player has earned and not got yet.
+type gains struct {
+	asked  []int32 // criteria that wait for the answer of the listener, which may grant others meanwhile
+	unpaid []int32 // criteria that finished an advancement, until its rewards are paid
+	paying bool
+	saved  *nbt.Compound // as it was written last, nil after a change
+}
+
+// here reports whether a player is still the one it was before a listener was called.
+func (s *Service) here(st *state) bool { return s.players[st.p.ID] == st }
+
+// wants reports whether a criterion can still be met.
+func (st *state) wants(c *criterion, at int32) bool { return st.met[at] == 0 && !st.done[c.of.index] }
+
+// count adds by to the open criteria of each trigger for every one of a that is wanted.
+func (st *state) count(a *advancement, by int) {
+	for i := range a.criteria {
+		st.countOne(a, int32(a.first+i), by)
+	}
+}
+
+func (st *state) countOne(a *advancement, at int32, by int) {
+	if c := &a.criteria[int(at)-a.first]; c.trigger != nil && st.wants(c, at) {
+		st.open[c.trigger] += by
+	}
+}
+
+// finished reports whether every group has a criterion that is met and not in without.
+func (st *state) finished(a *advancement, without []int32) bool {
+	for i := range a.needs {
+		next := (st.lacks[a.index] + i) % len(a.needs)
+		if !slices.ContainsFunc(a.needs[next], func(i int) bool {
+			at := int32(a.first + i)
+			return st.met[at] != 0 && !slices.Contains(without, at)
+		}) {
+			st.lacks[a.index] = next
+			return false
+		}
+	}
+	return true
+}
+
+// set changes when some criteria of an advancement were met, 0 for never, and all that depends on it.
+func (st *state) set(a *advancement, when int64, criteria ...int32) {
+	for _, at := range criteria {
+		st.countOne(a, at, -1)
+		if when == 0 {
+			delete(st.met, at)
+		} else {
+			st.met[at] = when
+		}
+		st.countOne(a, at, 1)
+	}
+	if done := st.finished(a, st.gains.asked); done != st.done[a.index] {
+		st.count(a, -1)
+		st.done[a.index] = done
+		st.count(a, 1)
+	}
+	st.gains.saved = nil
+}
+
+// settle grants what is pending, as far as the budget of a tick goes.
+func (s *Service) settle(st *state) {
+	s.pay(st)
+	next := 0
+	for granted := 0; next < len(st.pending) && granted < mostGrants && s.here(st); next++ {
+		at := st.pending[next]
+		if !st.queued[at] {
+			continue // revoked since
+		}
+		delete(st.queued, at)
+		if st.wants(s.tree.criteria[at], at) {
+			s.award(st, at, false)
+			granted++
+		}
+	}
+	st.pending = slices.Delete(st.pending, 0, next)
+}
+
+// award grants a criterion with everything that follows, and reports whether it was new and the listener agreed.
+func (s *Service) award(st *state, at int32, quiet bool) bool {
+	if st.met[at] != 0 {
+		return false
+	}
+	c, g := s.tree.criteria[at], &st.gains
+	a := c.of
+	g.asked = append(g.asked, at)
+	st.set(a, max(s.env.Now().UnixMilli(), 1), at)
+	allowed := s.env.Listener.Granting(st.p, a.Name, c.name)
+	if !s.here(st) {
+		return false
+	}
+	g.asked = g.asked[:len(g.asked)-1]
+	if !allowed {
+		st.set(a, 0, at)
+	}
+	if st.met[at] == 0 {
+		return false
+	}
+	done := st.done[a.index]
+	st.changed(a, quiet || done)
+	if st.set(a, st.met[at], at); st.done[a.index] && !done { // it counts now that nobody is asked any more
+		g.unpaid = append(g.unpaid, at)
+		outer := g.paying
+		g.paying = true
+		s.learn(st, a.reward.recipes) // at once, or what Forget takes away meanwhile would come back, and before anything is paid
+		g.paying = outer
+		s.pay(st)
+	}
+	return true
+}
+
+// pay gives a player the rewards of what it has finished. What a listener or a reward finishes meanwhile has to wait.
+func (s *Service) pay(st *state) {
+	g := &st.gains
+	if g.paying || !st.joined || len(st.learned.asking) > 0 { // one may have skipped the recipe that the listener is asked about
+		return
+	}
+	g.paying = true
+	for paid := 0; paid < mostPaid && len(g.unpaid) > 0 && s.here(st); paid++ {
+		a := s.tree.criteria[g.unpaid[0]].of
+		owed := !a.reward.empty()
+		if !owed {
+			g.unpaid = g.unpaid[1:] // so that it is saved when the listener makes the player leave
+		}
+		message := s.message(st, a)
+		if s.env.Listener.Done(st.p, a.Name, &message); !s.here(st) {
+			return
+		}
+		if owed {
+			g.unpaid = g.unpaid[1:]
+			s.reward(st, a)
+		}
+		if message != nil {
+			s.env.Say(*message)
+		}
+	}
+	g.paying = false
+}
+
+// empty reports whether nothing is paid. The player knows the recipes already.
+func (r *reward) empty() bool { return r.experience == 0 && r.function == "" && len(r.loot) == 0 }
+
+// reward stops when one part of it makes the player leave.
+func (s *Service) reward(st *state, a *advancement) {
+	r := &a.reward
+	if r.experience != 0 {
+		s.env.Entities().AddExperience(st.p, r.experience)
+	}
+	for _, x := range s.goods(st, a) {
+		if s.here(st) {
+			s.env.Give(st.p, x)
+		}
+	}
+	if r.function != "" && s.env.Run != nil && s.here(st) {
+		s.env.Run(st.p, r.function)
+	}
+}
+
+// goods rolls the loot of an advancement.
+func (s *Service) goods(st *state, a *advancement) (list []item.Stack) {
+	if len(a.reward.loot) == 0 {
+		return nil
+	}
+	e := st.p.Entity
+	x := loot.Context{Rand: s.env.Rand, This: s.being(e, e.Body.Pos), At: command.BlockAt(e.Body.Pos), Exact: e.Body.Pos, IsExact: true}
+	if l := s.env.Entities().Level(e); l != nil {
+		s.locate(&x, l)
+	}
+	for _, name := range a.reward.loot {
+		var err error
+		if list, err = s.env.Loot.Roll(list, name, &x); err != nil {
+			s.env.Warn(fmt.Errorf("reward of advancement %s: %w", a.Name, err))
+		}
+	}
+	return list
+}
+
+var frames = [...]string{"task", "challenge", "goal"}
+
+const challenge = 1 // the frame
+
+// message is what everybody reads about a finished advancement, or nil.
+func (s *Service) message(st *state, a *advancement) *text.Text {
+	l := s.env.Entities().Level(st.p.Entity)
+	if a.Display == nil || !a.announced || l == nil || s.env.Rule(l, "minecraft:show_advancement_messages") == 0 {
+		return nil
+	}
+	title, _ := s.Title(a.Name)
+	m := command.Translate("chat.type.advancement."+frames[a.Display.Frame], s.env.Entities().NameOf(st.p.Entity), title)
+	return &m
+}
+
+// Title is how messages show an advancement.
+func (s *Service) Title(advancement key.Key) (title text.Text, ok bool) {
+	a := s.tree.byName[advancement]
+	if a == nil {
+		return title, false
+	}
+	if a.Display == nil {
+		return text.Plain(string(a.Name)), true
+	}
+	color := "green"
+	if a.Display.Frame == challenge {
+		color = "dark_purple"
+	}
+	styled := func(t text.Text) *nbt.Compound { return t.Value.(*nbt.Compound).Put("color", color) }
+	name := text.Text{Value: styled(command.Join(a.Display.Title))}
+	about := command.Join(name, text.Plain("\n"), a.Display.Description)
+	return text.Text{Value: styled(command.Translate("chat.square_brackets", a.Display.Title)).
+		Put("hover_event", nbt.NewCompound().Put("action", "show_text").Put("value", about.Value))}, true
+}
+
+// Grant and Revoke change one criterion, or the whole advancement for "". They report whether that did anything.
+func (s *Service) Grant(e *entity.Entity, advancement key.Key, criterion string, toast bool) bool {
+	st, a := s.of(e), s.tree.byName[advancement]
+	if st == nil || a == nil || criterion == "" && st.done[a.index] {
+		return false
+	}
+	changed := false
+	for _, at := range a.named(criterion) {
+		if s.here(st) && s.award(st, at, !toast) {
+			changed = true
+		}
+	}
+	return changed
+}
+
+func (s *Service) Revoke(e *entity.Entity, advancement key.Key, criterion string) bool {
+	st, a := s.of(e), s.tree.byName[advancement]
+	if st == nil || a == nil {
+		return false
+	}
+	list := a.named(criterion)
+	for _, at := range list {
+		delete(st.queued, at) // it was met before this
+	}
+	if !slices.ContainsFunc(list, func(at int32) bool { return st.met[at] != 0 }) {
+		return false
+	}
+	st.set(a, 0, list...)
+	st.changed(a, true)
+	return true
+}
+
+// named returns the numbers of the criteria with a name, or of all of them for "".
+func (a *advancement) named(criterion string) (list []int32) {
+	for i := range a.criteria {
+		if criterion == "" || a.criteria[i].name == criterion {
+			list = append(list, int32(a.first+i))
+		}
+	}
+	return list
+}
+
+// Has reports whether an advancement is done, or whether one of its criteria is met.
+func (s *Service) Has(e *entity.Entity, advancement key.Key, criterion string) bool {
+	st, a := s.of(e), s.tree.byName[advancement]
+	if st == nil || a == nil {
+		return false
+	}
+	if criterion == "" {
+		return st.done[a.index]
+	}
+	return slices.ContainsFunc(a.named(criterion), func(at int32) bool { return st.met[at] != 0 })
+}
+
+// Advancements returns all names, parents first.
+func (s *Service) Advancements() []key.Key { return namesOf(s.tree.all) }
+
+func namesOf(list []*advancement) []key.Key {
+	out := make([]key.Key, len(list))
+	for i, a := range list {
+		out[i] = a.Name
+	}
+	return out
+}
+
+func (s *Service) Criteria(advancement key.Key) (list []string) {
+	if a := s.tree.byName[advancement]; a != nil {
+		for i := range a.criteria {
+			list = append(list, a.criteria[i].name)
+		}
+	}
+	return list
+}
+
+// Related returns an advancement with all before it, all after it, or both.
+func (s *Service) Related(name key.Key, before, after bool) []key.Key {
+	a := s.tree.byName[name]
+	if a == nil {
+		return nil
+	}
+	list := []*advancement{a}
+	for p := a.parent; before && p != nil; p = p.parent {
+		list = append(list, p)
+	}
+	slices.Reverse(list)
+	if after {
+		list = append(list, s.tree.all[a.index+1:a.end]...)
+	}
+	return namesOf(list)
+}

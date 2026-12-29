@@ -59,6 +59,9 @@ func chestMenu(c *item.Catalog) *bench {
 	return b
 }
 
+// closed does to the cursor what the end of the window does.
+func (b *bench) closed() { b.give(b.Carried.Split(b.Carried.Count)) }
+
 func (b *bench) expect(t *testing.T, what string, carried item.Stack, chest ...item.Stack) {
 	t.Helper()
 	if !item.Equal(b.Carried, carried) {
@@ -96,6 +99,9 @@ func TestPickup(t *testing.T) {
 	b.Click(Click{Slot: 1})
 	b.Click(Click{Slot: 0})
 	b.expect(t, "a full slot leaves the rest on the cursor", stone(13), stone(64), none)
+	b.Carried = stone(100)
+	b.Click(Click{Slot: 0, Button: 1})
+	b.expect(t, "a full slot takes nothing of too many", stone(100), stone(64))
 }
 
 func TestQuickMove(t *testing.T) {
@@ -199,6 +205,24 @@ func TestCollectAndThrow(t *testing.T) {
 	b.expect(t, "clone", stone(64), stone(55))
 }
 
+// Whoever may not drop something gets it back, maybe into the same slot.
+func TestThrowOnceWhenItComesBack(t *testing.T) {
+	c := newCatalog(t)
+	b := chestMenu(c)
+	stone := of(c, "stone", 5)
+	b.Player.Set(0, stone)
+	thrown := 0
+	b.Drop = func(s item.Stack) {
+		if thrown++; thrown < 9 {
+			b.Player.Set(0, s)
+		}
+	}
+	b.Click(Click{Slot: 30, Button: 1, Mode: Throw})
+	if got := b.Player.Get(0); thrown != 1 || got != stone {
+		t.Errorf("thrown %d times, left %+v", thrown, got)
+	}
+}
+
 func TestBundleClicks(t *testing.T) {
 	c := newCatalog(t)
 	b := chestMenu(c)
@@ -239,6 +263,80 @@ func TestBundleClicks(t *testing.T) {
 	b.Click(Click{Slot: 1})
 	if !item.Equal(b.chest.Get(1), stone(3)) || b.Carried.Count != 2 {
 		t.Errorf("a stack of bundles was filled: %+v and %+v", b.chest.Get(1), b.Carried)
+	}
+	b.chest.Limit(4)
+	b.chest.Set(0, item.Stack{})
+	b.Carried = filled(stone(10))
+	b.Click(Click{Slot: 0, Button: 1})
+	b.expect(t, "unpack into a small slot", filled(stone(6)), stone(4))
+}
+
+// A plugin can close the window as soon as a slot changes. Then the player gets what is on the cursor.
+func TestCursorIsGivenBackWhileASlotChanges(t *testing.T) {
+	c := newCatalog(t)
+	stone, dirt := of(c, "stone", 10), of(c, "dirt", 3)
+	bundle := c.WithNested(of(c, "bundle", 1), c.Types.BundleContents, []item.Stack{stone})
+	click := func(c Click) func(*Menu) { return func(m *Menu) { m.Click(c) } }
+	for what, v := range map[string]struct {
+		cursor, slot item.Stack
+		limit        int32 // of the chest
+		do           func(*Menu)
+	}{
+		"left click":                  {stone, item.Stack{}, 0, click(Click{Slot: 0})},
+		"right click":                 {stone, item.Stack{}, 0, click(Click{Slot: 0, Button: 1})},
+		"exchange":                    {stone, dirt, 0, click(Click{Slot: 0})},
+		"drag":                        {stone, item.Stack{}, 0, func(m *Menu) { dragOver(m, dragSplit, false, 0, 1) }},
+		"unpacking":                   {bundle, item.Stack{}, 0, click(Click{Slot: 0, Button: 1})},
+		"unpacking into a small slot": {bundle, item.Stack{}, 4, click(Click{Slot: 0, Button: 1})},
+	} {
+		b := chestMenu(c)
+		b.chest.Limit(v.limit)
+		b.Carried = v.cursor
+		b.chest.Set(0, v.slot)
+		want, got := map[string]int{}, map[string]int{}
+		census(c, want, 1, v.cursor, v.slot)
+		b.chest.Watch(func(i int) {
+			if !b.chest.Get(i).Empty() {
+				b.closed()
+			}
+		})
+		v.do(b.Menu)
+		census(c, got, 1, append(append(b.chest.All(), b.Player.All()...), b.Carried)...)
+		if !maps.Equal(got, want) {
+			t.Errorf("%s: %v became %v", what, want, got)
+		}
+	}
+}
+
+func TestCursorIsSetDuringADrag(t *testing.T) {
+	c := newCatalog(t)
+	b := chestMenu(c)
+	b.Carried = of(c, "stone", 10)
+	b.chest.Watch(func(int) { b.Carried = of(c, "dirt", 3) })
+	dragOver(b.Menu, dragOneEach, false, 0, 1)
+	b.expect(t, "drag", of(c, "dirt", 3), of(c, "stone", 1), of(c, "stone", 1))
+	if got := b.Player.Get(0); got != of(c, "stone", 8) {
+		t.Errorf("the player gets %+v back", got)
+	}
+}
+
+func TestCursorIsSetDuringAClick(t *testing.T) {
+	c := newCatalog(t)
+	gift, dirt := of(c, "stone", 7), of(c, "dirt", 3)
+	for what, cursor := range map[string]item.Stack{"pick up": {}, "exchange": of(c, "stone", 10)} {
+		b := chestMenu(c)
+		b.Carried = cursor
+		b.chest.Set(0, dirt)
+		b.chest.Watch(func(int) {
+			if b.Carried.Empty() {
+				b.Carried = gift
+			}
+		})
+		b.Click(Click{Slot: 0})
+		b.expect(t, what, gift, cursor)
+		if got := b.Player.Get(0); got != dirt {
+			t.Errorf("%s: the player gets %+v", what, got)
+		}
 	}
 }
 
@@ -371,8 +469,16 @@ func checkedClicks(t *testing.T, seed uint64, next func(slots int) (Click, bool)
 	c := newCatalog(t)
 	pressed := 0
 	b, invs := oddMenu(c, &pressed)
-	fill(c, rand.New(rand.NewPCG(seed, 1)), invs)
+	r := rand.New(rand.NewPCG(seed, 1))
+	fill(c, r, invs)
 	invs[len(invs)-1].Set(0, of(c, "dirt", 64))
+	for _, v := range invs {
+		v.Watch(func(int) {
+			if seed%2 == 1 && r.IntN(4) == 0 {
+				b.closed()
+			}
+		})
+	}
 	count := func() map[string]int {
 		counts := map[string]int{}
 		for _, v := range invs {

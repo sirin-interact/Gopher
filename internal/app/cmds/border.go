@@ -103,7 +103,7 @@ func (c *Commands) center(src *Source, line *command.Context, b *Border) (int, e
 	switch {
 	case at.X == b.X && at.Z == b.Z:
 		return 0, command.Fail("commands.worldborder.center.failed")
-	case math.Abs(at.X) > farthestBorder || math.Abs(at.Z) > farthestBorder:
+	case !(math.Abs(at.X) <= farthestBorder && math.Abs(at.Z) <= farthestBorder): // or no number
 		return 0, command.Fail("commands.worldborder.set.failed.far", farthestBorder)
 	}
 	b.X, b.Z = at.X, at.Z

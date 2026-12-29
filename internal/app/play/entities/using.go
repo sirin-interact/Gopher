@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -89,6 +90,12 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 		return s.begin(p, using{what: holdsSpear, off: off, st: st, lasts: forEver})
 	case name == rocketItem:
 		return s.pull(p, off, st)
+	case name == fishingRod:
+		if !s.fish(p, off) {
+			return false
+		}
+		s.coolDown(p, st)
+		return true
 	case s.part(st, bookPart) != nil:
 		p.send(&out.OpenBook{Off: off})
 		return true
@@ -103,6 +110,7 @@ func (s *Entities) begin(p *Player, u using) bool {
 	p.using = u
 	p.SetFlag(s.known.living, usesItem, true)
 	p.SetFlag(s.known.living, otherHand, u.off)
+	s.noise(p.Entity, noise.UseStart)
 	return true
 }
 
@@ -111,6 +119,7 @@ func (s *Entities) StopUsing(p *Player) {
 	if p.using.what != idle {
 		p.using = using{}
 		p.SetFlag(s.known.living, usesItem|otherHand, false)
+		s.noise(p.Entity, noise.UseFinish)
 	}
 }
 
@@ -246,6 +255,11 @@ func (s *Entities) finishMeal(p *Player) {
 		}
 	}
 	s.coolDown(p, st)
+	if way, _ := s.compoundPart(eaten, consumablePart).String("animation"); way == "drink" {
+		s.noise(p.Entity, noise.Drink)
+	} else {
+		s.noise(p.Entity, noise.Eat)
+	}
 	s.digestMeal(p, eaten)
 }
 
@@ -537,7 +551,7 @@ func (s *Entities) throwTrident(p *Player, off bool, st item.Stack) bool {
 // whirl pulls a player along with its trident, in water and rain.
 func (s *Entities) whirl(p *Player, slot int, st item.Stack, force float64) {
 	r := s.roomOf(p.Entity)
-	if p.fluids.Water <= 0 && !(r.raining && r.open(blockAt(p.Body.Pos))) {
+	if p.fluids.Water <= 0 && !(r.raining && r.Open(blockAt(p.Body.Pos))) {
 		return
 	}
 	way := direction(p.Body.Rot)

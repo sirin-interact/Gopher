@@ -40,6 +40,10 @@ public final class Handles {
         return Internals.hollow().server();
     }
 
+    public static Object overworld(Object server) {
+        return level(Bukkit.getWorlds().getFirst());
+    }
+
     public static Object playerList(Object server) {
         return Official.get(Internals.hollow().server(), "playerList");
     }

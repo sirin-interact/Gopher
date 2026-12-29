@@ -15,6 +15,7 @@ import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.RootCommandNode;
 import gopher.gen.Events;
 import gopher.gen.Out;
+import gopher.live.core.CoreExtras;
 import gopher.live.player.Addresses;
 import gopher.synth.Missing;
 import gopher.value.nbt.Compound;
@@ -58,6 +59,7 @@ import org.bukkit.Statistic;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarFlag;
 import org.bukkit.boss.BarStyle;
+import org.bukkit.command.BlockCommandSender;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.entity.Cow;
@@ -69,6 +71,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.event.player.PlayerRegisterChannelEvent;
 import org.bukkit.event.server.RemoteServerCommandEvent;
+import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ShapelessRecipe;
 import org.bukkit.persistence.PersistentDataType;
@@ -147,6 +150,30 @@ final class PlayerChecks {
         holds(heard(since, "core command of guest -7: gamemode creative") && heard(since, "guest -7 <- \u00a7cReloading all plugins")
                 && heard(since, "guest -7 <- \u00a7aold colours") && heard(since, "guest -7 <- \u00a7fchat")
                 && heard(since, "guest -7 <- later"), core.sent().subList(since, core.sent().size()).toString());
+    }
+
+    public static void commandBlocksSendCommands() {
+        CommandSender sender = LiveModule.senderOf(CoreExtras.COMMAND_BLOCK);
+        holds(sender instanceof BlockCommandSender && !(sender instanceof RemoteConsoleCommandSender), "a block");
+        same(LiveChecks.world().getBlockAt(3, 70, 5), ((BlockCommandSender) sender).getBlock());
+        same("Machine", sender.getName());
+        holds(sender.isOp() && sender.hasPermission("some.permission"), "an operator");
+        List<String> heard = new ArrayList<>();
+        Listener listener = new Listener() {
+            @EventHandler
+            void onCommand(ServerCommandEvent event) {
+                heard.add(event.getClass().getSimpleName() + ' ' + event.getCommand());
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        int since = core.sent().size();
+        try {
+            holds(LiveChecks.runtime.commands().execute(sender, "minecraft:gamemode creative"), "a command");
+        } finally {
+            HandlerList.unregisterAll(listener);
+        }
+        same(List.of("ServerCommandEvent minecraft:gamemode creative"), heard);
+        holds(heard(since, "core command of guest -9: gamemode creative"), core.sent().subList(since, core.sent().size()).toString());
     }
 
     public static void playersAreChanged() {

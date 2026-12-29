@@ -44,6 +44,7 @@ func (t *Tables) Offers(set key.Key, x *Context) ([]item.Offer, error) {
 	if err := n.Err(); err != nil {
 		return nil, fmt.Errorf("trade set %s: %w", set, err)
 	}
+	x.effort = 0
 	var offers []item.Offer
 	for wanted := int(s.amount.whole(x)); len(offers) < wanted && len(s.trades) > 0; {
 		at := x.Rand.IntN(len(s.trades))

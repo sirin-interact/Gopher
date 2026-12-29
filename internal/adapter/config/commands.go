@@ -12,6 +12,10 @@ func (c *Config) loadCommands() error {
 		return err
 	}
 	c.lookForUnsupported(c.opt.CommandsFile, "", root, unsupported.commands)
+	c.VanillaOrders = nil
+	if list := child(root, "command-block-overrides"); list != nil {
+		c.VanillaOrders = words(list)
+	}
 	c.Aliases = map[string][]string{}
 	entries(child(root, "aliases"), func(name string, n *yaml.Node) {
 		if commands := words(n); len(commands) > 0 {

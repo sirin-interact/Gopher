@@ -3,6 +3,7 @@ package entities
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -112,6 +113,11 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 		p.Pickup = CreativeOnly
 	}
 	s.enter(e, l)
+	if x.By != nil && s.in(s.rooms[l.Index], x.By) {
+		s.noise(x.By, noise.Shoot)
+	} else {
+		s.noise(e, noise.Shoot)
+	}
 	return e
 }
 
@@ -420,6 +426,7 @@ func carries(s *Entities, e *entity.Entity, x *Projectile, _ *entity.Entity) {
 		return
 	}
 	s.sound(l, at, "minecraft:entity.player.teleport", sourcePlayers, 1, 1)
+	s.noise(by, noise.Teleport)
 	s.Hurt(by, Source{Type: s.Damage(pearlFall).Type, Direct: e}, pearlHurt)
 }
 

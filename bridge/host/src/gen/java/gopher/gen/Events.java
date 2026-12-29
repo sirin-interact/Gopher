@@ -137,6 +137,13 @@ public final class Events {
             case 199 -> new EntityUnleash(in);
             case 207 -> new FireworkExplode(in);
             case 208 -> new PlayerElytraBoost(in);
+            case 220 -> new MapBegin(in);
+            case 221 -> new MapRender(in);
+            case 222 -> new MapFill(in);
+            case 224 -> new EntityZap(in);
+            case 225 -> new GameNoise(in);
+            case 226 -> new BlockHears(in);
+            case 227 -> new SculkBloom(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -3959,13 +3966,19 @@ public final class Events {
 
     public static final class LightningStrike extends Event {
         public static final int NUMBER = 110;
+        private final int id;
         private final Loc at;
         private final int cause;
 
         LightningStrike(In in) {
             super(NUMBER, true);
+            this.id = in.i32();
             this.at = Loc.read(in);
             this.cause = in.u8();
+        }
+
+        public int id() {
+            return this.id;
         }
 
         public Loc at() {
@@ -5839,6 +5852,228 @@ public final class Events {
         void body(Out out) {
             if ((changed & 0x1) != 0) {
                 out.bool(this.consume);
+            }
+        }
+    }
+
+    public static final class MapBegin extends Event {
+        public static final int NUMBER = 220;
+        private final MapInfo info;
+
+        MapBegin(In in) {
+            super(NUMBER, false);
+            this.info = MapInfo.read(in);
+        }
+
+        public MapInfo info() {
+            return this.info;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class MapRender extends Event {
+        public static final int NUMBER = 221;
+        private final List<MapLook> looks;
+
+        MapRender(In in) {
+            super(NUMBER, false);
+            this.looks = in.list(MapLook::read);
+        }
+
+        public List<MapLook> looks() {
+            return this.looks;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class MapFill extends Event {
+        public static final int NUMBER = 222;
+        private final int p;
+        private final Item it;
+        private Item made;
+
+        MapFill(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.it = in.item();
+            this.made = in.item();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public Item made() {
+            return this.made;
+        }
+
+        public void made(Item v) {
+            this.made = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.item(this.made);
+            }
+        }
+    }
+
+    public static final class EntityZap extends Event {
+        public static final int NUMBER = 224;
+        private final int id;
+        private final int bolt;
+        private final int into;
+
+        EntityZap(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.bolt = in.i32();
+            this.into = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int bolt() {
+            return this.bolt;
+        }
+
+        public int into() {
+            return this.into;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class GameNoise extends Event {
+        public static final int NUMBER = 225;
+        private final Loc at;
+        private final int what;
+        private final int by;
+        private int radius;
+
+        GameNoise(In in) {
+            super(NUMBER, true);
+            this.at = Loc.read(in);
+            this.what = in.i32();
+            this.by = in.i32();
+            this.radius = in.i32();
+        }
+
+        public Loc at() {
+            return this.at;
+        }
+
+        public int what() {
+            return this.what;
+        }
+
+        public int by() {
+            return this.by;
+        }
+
+        public int radius() {
+            return this.radius;
+        }
+
+        public void radius(int v) {
+            this.radius = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.radius);
+            }
+        }
+    }
+
+    public static final class BlockHears extends Event {
+        public static final int NUMBER = 226;
+        private final int w;
+        private final Pos block;
+        private final int what;
+        private final int by;
+
+        BlockHears(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.what = in.i32();
+            this.by = in.i32();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int what() {
+            return this.what;
+        }
+
+        public int by() {
+            return this.by;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class SculkBloom extends Event {
+        public static final int NUMBER = 227;
+        private final int w;
+        private final Pos block;
+        private int charge;
+
+        SculkBloom(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.charge = in.i32();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int charge() {
+            return this.charge;
+        }
+
+        public void charge(int v) {
+            this.charge = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.charge);
             }
         }
     }

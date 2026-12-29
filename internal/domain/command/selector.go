@@ -258,8 +258,11 @@ func (p *selectorReader) readName(start int) *Error {
 
 // ParseUUID accepts five groups of hexadecimal digits. Groups may be shorter than usual.
 func ParseUUID(s string) (id [16]byte, ok bool) {
+	if len(s) > 36 {
+		return id, false
+	}
 	groups := strings.Split(s, "-")
-	if len(groups) != 5 || len(s) > 36 {
+	if len(groups) != 5 {
 		return id, false
 	}
 	var v [5]uint64

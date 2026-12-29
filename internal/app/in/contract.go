@@ -105,6 +105,11 @@ type (
 		base
 		Container, Button int32
 	}
+	ToggleSlot struct { // of a crafter
+		base
+		Slot, Container int32
+		On              bool
+	}
 	CreativeSlot struct {
 		base
 		Slot int16
@@ -119,6 +124,19 @@ type (
 		Pos   geom.BlockPos
 		Front bool
 		Lines [4]string
+	}
+	CommandBlock struct {
+		base
+		Pos                        geom.BlockPos
+		Command                    string
+		Mode                       uint8 // chain, repeat or impulse
+		Track, Conditional, Always bool
+	}
+	CommandCart struct {
+		base
+		Entity  int32
+		Command string
+		Track   bool
 	}
 	Chat struct {
 		base
@@ -184,6 +202,19 @@ type (
 		base
 		Container, Display int32
 		All                bool
+	}
+	RecipeBook struct { // the player opened, closed or filtered one of its recipe books
+		base
+		Book            uint8 // 0 crafting, 1 furnace, 2 blast furnace, 3 smoker
+		Open, Filtering bool
+	}
+	RecipeSeen struct { // the player has looked at a recipe that stood out
+		base
+		Display int32
+	}
+	AdvancementTab struct {
+		base
+		Tab key.Key // "" when the player closed the advancements
 	}
 	Trade struct {
 		base

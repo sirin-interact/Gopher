@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -20,14 +21,19 @@ type Click struct {
 	Stack  item.Stack
 }
 
-// result tells what a click did.
-type result uint8
+// Reaction tells what a click did.
+type Reaction uint8
 
 const (
-	passed  result = iota // nothing, somebody else may try
-	refused               // nothing, and nobody else may
-	done
+	Passed  Reaction = iota // nothing, somebody else may try
+	Denied                  // nothing, and nobody else may
+	ByItem                  // the item in the hand had an effect
+	ByBlock                 // the block reacted as it does to any hand, such as a door
 )
+
+type result = Reaction
+
+const passed, refused, done = Passed, Denied, ByItem
 
 const looseReach = 1 // how much farther than its reach a client may click, because it moved meanwhile
 
@@ -40,25 +46,30 @@ func within(p Player, at pos, more float64) bool {
 	return x*x+y*y+z*z <= reach*reach
 }
 
-// UseOn handles a click on a block. It reports false when neither the block nor the item had a use for it.
-func (b *Blocks) UseOn(p Player, m *in.UseOn) bool {
+// UseOn is ClickOn for whoever does not care what reacted. It reports false when neither the block nor the item had a use for it.
+func (b *Blocks) UseOn(p Player, m *in.UseOn) bool { return b.ClickOn(p, m) != Passed }
+
+// ClickOn handles a click on a block.
+func (b *Blocks) ClickOn(p Player, m *in.UseOn) Reaction {
 	l := b.of(p.Level())
 	if m.Face > geom.East || !b.inReach(p, m.Pos) || !l.loaded(m.Pos) {
 		b.correct(p, m.Pos)
-		return false
+		return Passed
 	}
 	c := &Click{By: p, Off: m.Off, Side: m.Face, Stack: p.Held(m.Off)}
 	for i, at := range [3]*float64{&c.Cursor.X, &c.Cursor.Y, &c.Cursor.Z} {
 		if v := float64(m.Cursor[i]); math.Abs(v-0.5) <= 0.5000001 {
 			*at = v
 		} else {
-			return false
+			return Passed
 		}
 	}
+	done := b.acting(p.Body(), m.Pos)
 	r := l.click(m.Pos, c)
+	done()
 	b.correct(p, m.Pos)
 	b.correct(p, block.Next(m.Pos, m.Face))
-	return r != passed
+	return r
 }
 
 // correct tells a client what is really there, because it guessed what its click does. A client that was sent elsewhere may
@@ -88,7 +99,7 @@ func (l *level) click(at pos, c *Click) result {
 	}
 	if c.By.Spectator() {
 		if d := l.peek(at); useBlock && d != nil && d.table == "" {
-			return k.use(l, at, s, c)
+			return byBlock(k.use(l, at, s, c))
 		}
 		return passed
 	}
@@ -101,7 +112,7 @@ func (l *level) click(at pos, c *Click) result {
 		}
 		if k.use != nil && !c.Off {
 			if r := k.use(l, at, s, c); r != passed {
-				return r
+				return byBlock(r)
 			}
 		}
 	}
@@ -109,6 +120,13 @@ func (l *level) click(at pos, c *Click) result {
 		return passed
 	}
 	return l.apply(at, c)
+}
+
+func byBlock(r result) result {
+	if r == done {
+		return ByBlock
+	}
+	return r
 }
 
 // apply uses the item in the hand on a block.
@@ -149,6 +167,18 @@ func (l *level) spend(c *Click) {
 		s = item.Stack{}
 	}
 	c.By.SetHeld(c.Off, s)
+}
+
+// stow moves one item from the hand into the first port that takes it. The hand is empty before anybody hears of it.
+func (l *level) stow(c *Click, to []Port) bool {
+	x := c.Stack.WithCount(1)
+	if !l.roomFor(to, x) {
+		return false
+	}
+	if l.spend(c); !insert(to, x) && !c.By.Creative() {
+		c.By.Give(x)
+	}
+	return true
 }
 
 // swapFor replaces one of the used items by another, such as a full bucket by an empty one.
@@ -230,6 +260,7 @@ func (l *level) build(at pos, c *Click) result {
 		}
 	}
 	s, ok := l.choose(w, c.Stack.Item)
+	s = l.b.marked(s, c.Stack)
 	if !ok || !p.Builds(w.at, s) || !l.free(w.at, s) {
 		return refused
 	}
@@ -247,12 +278,22 @@ func (l *level) build(at pos, c *Click) result {
 		}
 	}
 	l.ownSound(w.at, s, placeSound, p.Body().ID)
+	l.noiseAt(noise.BlockPlace, w.at, p.Body(), s)
 	if c.Stack.Item == l.b.known.snowBucket {
 		l.swapFor(c, one(l.b.known.bucket))
 	} else {
 		l.spend(c)
 	}
 	return done
+}
+
+// marked changes a state the way the item wants it.
+func (b *Blocks) marked(s state, by item.Stack) state {
+	for name, v := range b.env.Items.Properties(by).All() {
+		value, _ := v.(string)
+		s, _ = b.data.BlockOf(s).With(s, name, value)
+	}
+	return s
 }
 
 // imprint gives a new block entity what its item carried.
@@ -443,6 +484,7 @@ func (l *level) scoop(c *Click) bool {
 		l.b.showBreak(l, at, s, 0)
 	}
 	l.sound(at, sound, 1, 1, 0)
+	l.noiseAt(noise.FluidPickup, at, c.By.Body(), 0)
 	l.swapFor(c, one(full))
 	return true
 }
@@ -506,6 +548,7 @@ func (l *level) pourInto(at pos, fluid state) bool {
 		sound = l.b.sounds.BucketEmpty
 	}
 	l.sound(at, sound, 1, 1, 0)
+	l.noiseAt(noise.FluidPlace, at, l.b.deed.by, 0)
 	return true
 }
 

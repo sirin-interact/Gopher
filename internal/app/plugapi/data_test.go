@@ -28,7 +28,7 @@ const testRules = `{"commands.gamemode.success.self":"Set own game mode to %s","
 // testData is a small version: entitytest has the blocks and beings, itemtest the items.
 func testData() *registry.Data {
 	d := entitytest.New()
-	things := itemtest.Data(itemtest.Spec{Name: "stone"}, itemtest.Spec{Name: "written_book", Stack: 1}, itemtest.Spec{Name: "leather_boots", Stack: 1})
+	things := itemtest.Data(itemtest.Spec{Name: "stone"}, itemtest.Spec{Name: "written_book", Stack: 1}, itemtest.Spec{Name: "leather_boots", Stack: 1}, itemtest.Spec{Name: "fishing_rod", Stack: 1})
 	d.Items, d.Enums["DyeColor"] = things.Items, things.Enums["DyeColor"]
 	for _, name := range []key.Key{"minecraft:item", "minecraft:data_component_type"} {
 		d.Reg[name] = things.Reg[name]

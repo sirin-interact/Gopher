@@ -46,6 +46,7 @@ type Player struct {
 	Inventory Inventory
 	Ender     Inventory // may be nil
 	Held      int       // hotbar slot
+	dread     dread
 	Mode      Mode
 	Previous  Mode // NoMode when it never changed
 	Abilities Abilities
@@ -79,6 +80,7 @@ type Player struct {
 	keepsLevels bool // when it respawns
 	dying       bool
 	afterwards  []func()
+	line        line  // of its fishing rod
 	plucked     int32 // ticks until an arrow falls off its body
 	level       int32 // tick of the last sound of a new level
 	shown       status
@@ -146,6 +148,9 @@ func (s *Entities) Leave(p *Player) {
 		return
 	}
 	if alive(p.Entity) {
+		if e := s.roomOf(p.Entity).ents.ByID(p.line.hook); e != nil {
+			s.exit(e, entity.Discarded) // nothing moves here once nobody is near
+		}
 		s.exit(p.Entity, entity.Quit)
 	}
 	s.players = slices.DeleteFunc(s.players, func(o *Player) bool { return o == p })
@@ -265,6 +270,7 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 	if !alive(e) {
 		return
 	}
+	p.dread.turn()
 	p.pace, p.went = p.went, geom.Vec3{}
 	p.swung++
 	edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })

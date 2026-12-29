@@ -4,6 +4,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
@@ -20,6 +21,10 @@ func (someone) Equipment(string) item.Stack  { return item.Stack{} }
 func (someone) Flag(string) bool             { return false }
 func (someone) Component(key.Key) any        { return nil }
 func (someone) Detail(kind, name string) any { return nil }
+
+// Place is somewhere under the sky.
+func (someone) Place() (w World, at, origin geom.Vec3) { return place{}, at, origin }
+func (someone) Passengers() []Entity                   { return nil }
 
 // TestPackSpells checks what enchantments do in every version against public facts of the game.
 func TestPackSpells(t *testing.T) {
@@ -62,6 +67,9 @@ func TestPackSpells(t *testing.T) {
 			{ProjectileCount, "", with("crossbow", "multishot", 1), hit(player, nil, nil, "arrow"), 1, 3},
 			{ChargeTime, "", with("crossbow", "quick_charge", 3), hit(player, nil, nil, "arrow"), 1.25, 0.5},
 			{ReturnSpeed, "", with("trident", "loyalty", 3), hit(player, nil, nil, "arrow"), 0, 3},
+			{FishingTime, "", with("fishing_rod", "lure", 3), hit(player, nil, nil, "arrow"), 0, 15},
+			{FishingTime, "offhand", with("fishing_rod", "lure", 3), hit(player, nil, nil, "arrow"), 0, 0},
+			{FishingLuck, "", with("fishing_rod", "luck_of_the_sea", 3), hit(player, nil, nil, "arrow"), 0, 3},
 			{RepairByXP, "", with("iron_sword", "mending", 1), hit(player, nil, nil, "arrow"), 5, 10},
 		} {
 			if got := s.Change(c.q, c.slot, c.st, c.from, c.x); !near(got, c.want) {
@@ -100,6 +108,24 @@ func TestPackSpells(t *testing.T) {
 		}
 		if flame := s.Launched(nil, with("bow", "flame", 1), hit(player, nil, nil, "arrow")); len(flame) != 1 || flame[0].Kind != Ignites || flame[0].Amount != 100 {
 			t.Errorf("flame does %+v", flame)
+		}
+		storm := hit(cow, player, kind("trident"), "trident")
+		if calm := s.After(nil, Attacker, "mainhand", with("trident", "channeling", 1), storm); len(calm) != 0 {
+			t.Errorf("channeling works without a thunderstorm: %+v", calm)
+		}
+		storm.Thunder = true
+		bolt := Deed{Kind: Summons, Entity: d.ID("minecraft:entity_type", "minecraft:lightning_bolt")}
+		if deeds := s.After(nil, Attacker, "mainhand", with("trident", "channeling", 1), storm); len(deeds) != 2 || deeds[0] != bolt ||
+			deeds[1] != (Deed{Kind: Sounds, Amount: 5, Pitch: 1, Sound: d.ID("minecraft:sound_event", "minecraft:item.trident.thunder")}) {
+			t.Errorf("channeling does %+v", deeds)
+		}
+		rod, _ := d.ParseState("lightning_rod")
+		storm.This, storm.World = kind("trident"), place{state: rod}
+		if deeds := s.Grounded(nil, with("trident", "channeling", 1), storm); len(deeds) != 2 || deeds[0] != bolt {
+			t.Errorf("channeling does %+v to a lightning rod", deeds)
+		}
+		if storm.World = (place{state: 1}); len(s.Grounded(nil, with("trident", "channeling", 1), storm)) != 0 {
+			t.Error("channeling works on stone")
 		}
 		if b := s.Boosts(nil, "mainhand", with("iron_pickaxe", "efficiency", 5)); len(b) != 1 || b[0].Amount != 26 || b[0].Key != "minecraft:enchantment.efficiency/mainhand" ||
 			b[0].Attribute != d.ID("minecraft:attribute", "minecraft:mining_efficiency") {

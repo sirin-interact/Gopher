@@ -211,6 +211,33 @@ func (r *fireworkRocket) craft(b *Book, g *Grid) item.Stack {
 	return b.Items.With(r.result, b.Items.Types.Fireworks, fireworks)
 }
 
+// mapExtending wants a map in the middle of eight sheets. The new map is made when somebody takes the result.
+type mapExtending struct {
+	chart, material Ingredient
+	result          Result
+}
+
+func (r *mapExtending) ingredients() ([]Ingredient, bool) {
+	return []Ingredient{r.chart, r.material}, true
+}
+
+func (r *mapExtending) craft(b *Book, g *Grid) item.Stack {
+	const middle = maxCells / 2
+	if g.Filled != maxCells {
+		return item.Stack{}
+	}
+	cells := g.used()
+	for i, s := range cells {
+		if want := r.material; i != middle && !want.Has(s) {
+			return item.Stack{}
+		}
+	}
+	if old := cells[middle]; r.chart.Has(old) && b.Grows != nil && b.Grows(old) {
+		return b.Items.With(r.result.from(b.Items, old), b.Items.Types.MapPostProcessing, "scale")
+	}
+	return item.Stack{}
+}
+
 type bookCloning struct {
 	source, material Ingredient
 	result           Result

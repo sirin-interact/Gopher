@@ -101,6 +101,9 @@ func (b *Blocks) findKnown() error {
 	}
 	k.falling, k.primed = b.entityNamed("minecraft:falling_block"), b.entityNamed("minecraft:tnt")
 	k.player, k.trident = b.entityNamed("minecraft:player"), b.entityNamed("minecraft:trident")
+	for i, name := range driveBlocks {
+		b.drives[i] = b.data.ID("minecraft:block", key.MC(string(name)))
+	}
 	k.pistonEntity = b.data.ID("minecraft:block_entity_type", "minecraft:piston")
 	for _, name := range b.data.Enums["DyeColor"] {
 		b.dyes = append(b.dyes, strings.ToLower(name))
@@ -125,7 +128,7 @@ func (b *Blocks) findKnown() error {
 // tags are the groups of blocks that rules ask for.
 type tags struct {
 	Leaves, WoodenFences, CampfireSmoke, KeepsFarmland, GrowsCrops, StopsLeafDecay, SoulBase, WallPost, FluidDams                                block.Set
-	WarmsEggs, BeaconBase, ConduitFrame, MeltsIcicles, FeedsGeyser, StirsGeyser                                                                  block.Set
+	WarmsEggs, BeaconBase, ConduitFrame, MeltsIcicles, FeedsGeyser, StirsGeyser, Rods, Muffles, StopsNoise, Resonates, FeedsSculk                block.Set
 	ShadyMushrooms, NoSnow, SnowAnyway, BubblesDown, BubblesUp, NoHopperBlock, StopsLavaFire, Sand, HoldsLily, PowerProviders, PowerTransmitters block.Set
 }
 
@@ -154,6 +157,8 @@ var tagSources = map[string][]string{
 	"HoldsLily": {"supports_lily_pad", "@IceBlock/FrostedIceBlock"},
 	"WarmsEggs": {"sniffer_egg_hatch_boost"}, "BeaconBase": {"beacon_base_blocks"}, "ConduitFrame": {"conduit_effect_block", "prismarine", "prismarine_bricks", "dark_prismarine", "sea_lantern"},
 	"MeltsIcicles": {"melts_icicle_above", "@MagmaBlock"}, "FeedsGeyser": {"causes_continuous_geyser_eruptions", "lava"}, "StirsGeyser": {"causes_periodic_geyser_eruptions", "@MagmaBlock"},
+	"Rods": {"lightning_rods", "@LightningRodBlock"}, "Muffles": {"dampens_vibrations"}, "StopsNoise": {"occludes_vibration_signals"}, "Resonates": {"vibration_resonators"},
+	"FeedsSculk": {"sculk_replaceable"},
 }
 
 func (b *Blocks) findTags() {

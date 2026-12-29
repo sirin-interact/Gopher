@@ -14,6 +14,27 @@ type Unavailable struct{ Reason error }
 func (u Unavailable) Error() string { return u.Reason.Error() }
 func (u Unavailable) Unwrap() error { return u.Reason }
 
+// Treasurer finds structures. A Generator may implement it. It may take minutes.
+type Treasurer interface {
+	// Treasure returns nil when there is no such structure near enough.
+	Treasure(ctx context.Context, d *world.Dimension, w Treasure) (*Found, error)
+}
+
+// Treasure is what a map is to lead to.
+type Treasure struct {
+	From        geom.BlockPos
+	Destination string // a tag of structures
+	Radius      int32  // in chunks, counted as the game does
+	Fresh       bool   // leaves out where somebody has been
+	Zoom        uint8  // scale of the map
+}
+
+type Found struct {
+	At     struct{ X, Z int32 } // the structure, in blocks
+	X, Z   int32                // the middle of the map
+	Pixels []byte
+}
+
 // StagedStore is a ChunkStore that has another process work on some chunks. Load waits for it, and Begin leaves that to the caller.
 type StagedStore interface {
 	ChunkStore

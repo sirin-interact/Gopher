@@ -40,6 +40,9 @@ func (n *Node) describe(src Source, optional, short bool) string {
 	if short {
 		return self
 	}
+	if n.Redirect != nil && n.Redirect.usage() == "" {
+		return self + " ..."
+	}
 	if n.Redirect != nil {
 		return self + " -> " + n.Redirect.usage()
 	}

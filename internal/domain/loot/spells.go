@@ -38,6 +38,8 @@ const (
 	SpinForce
 	ChargeTime // seconds
 	RepairByXP
+	FishingLuck
+	FishingTime // seconds that a fish comes earlier
 	quantities
 )
 
@@ -45,7 +47,7 @@ var quantityNames = [quantities]string{
 	"minecraft:damage", "minecraft:damage_protection", "minecraft:knockback", "minecraft:smash_damage_per_fallen_block", "minecraft:armor_effectiveness",
 	"minecraft:item_damage", "minecraft:equipment_drops", "minecraft:ammo_use", "minecraft:projectile_count", "minecraft:projectile_spread",
 	"minecraft:projectile_piercing", "minecraft:trident_return_acceleration", "minecraft:trident_spin_attack_strength", "minecraft:crossbow_charge_time",
-	"minecraft:repair_with_xp",
+	"minecraft:repair_with_xp", "minecraft:fishing_luck_bonus", "minecraft:fishing_time_reduction",
 }
 
 // Boost changes an attribute of whoever wears an item.
@@ -72,6 +74,8 @@ const (
 	Hurts                    // Amount points of the type Damage
 	WearsOff                 // Amount points of the item itself
 	Afflicts                 // the status effect Effect of Level for Amount seconds
+	Summons                  // an entity of the type Entity
+	Sounds                   // the sound Sound, as loud as Amount
 )
 
 // Deed is something an enchantment does after a hit.
@@ -80,7 +84,9 @@ type Deed struct {
 	To             Side
 	Amount         float32
 	Damage, Effect registry.ID
+	Entity, Sound  registry.ID
 	Level          int32
+	Pitch          float32
 }
 
 type spell struct {
@@ -89,6 +95,7 @@ type spell struct {
 	boosts            []boost
 	after             []aftermath
 	flames            []aftermath // of new projectiles
+	grounds           []aftermath // of a block that was hit
 	binding, vanishes bool
 }
 
@@ -174,6 +181,8 @@ func (p *parser) spell(n datafile.Node, s *spell) error {
 			entries(values[i], func(n datafile.Node) { s.after = p.aftermath(n, s.after) })
 		case "minecraft:projectile_spawned":
 			entries(values[i], func(n datafile.Node) { s.flames = p.aftermath(n, s.flames) })
+		case "minecraft:hit_block":
+			entries(values[i], func(n datafile.Node) { s.grounds = p.aftermath(n, s.grounds) })
 		case "minecraft:prevent_armor_change":
 			s.binding = true
 		case "minecraft:prevent_equipment_drop":
@@ -312,7 +321,19 @@ func (p *parser) outcomes(n datafile.Node, a *aftermath) {
 		add(func(x *Context) Deed {
 			return Deed{Kind: Afflicts, To: to, Effect: effects[x.Rand.IntN(len(effects))], Amount: between(x, least, most), Level: round(between(x, low, high))}
 		})
-	case "minecraft:summon_entity", "minecraft:play_sound", "minecraft:explode", "minecraft:spawn_particles":
+	case "minecraft:summon_entity":
+		kinds := n.Field("entity").Set(p.items, "minecraft:entity_type")
+		if len(kinds) == 0 {
+			n.Failf("no entity type")
+			return
+		}
+		add(func(x *Context) Deed { return Deed{Kind: Summons, To: to, Entity: kinds[x.Rand.IntN(len(kinds))]} })
+	case "minecraft:play_sound":
+		if kind := n.Field("sound"); kind.IsText() && n.Field("volume").IsNumber() && n.Field("pitch").IsNumber() {
+			d := Deed{Kind: Sounds, To: to, Sound: p.items.ID("minecraft:sound_event", kind.Key()), Amount: float32(n.Field("volume").Float()), Pitch: float32(n.Field("pitch").Float())}
+			add(func(*Context) Deed { return d })
+		}
+	case "minecraft:explode", "minecraft:spawn_particles":
 		// They are only for show, or nobody here can do them yet.
 	default:
 		n.Failf("unknown effect %q", kind)
@@ -362,6 +383,12 @@ func (s *Spells) After(dst []Deed, by Side, slot string, st item.Stack, x *Conte
 // Launched appends what the enchantments of a weapon do to a projectile that it shoots.
 func (s *Spells) Launched(dst []Deed, st item.Stack, x *Context) []Deed {
 	s.each("", st, func(m *spell, level int32) { dst = aftermaths(dst, m.flames, Attacker, level, x) })
+	return dst
+}
+
+// Grounded appends what the enchantments of an item do to a block that it hits.
+func (s *Spells) Grounded(dst []Deed, st item.Stack, x *Context) []Deed {
+	s.each("", st, func(m *spell, level int32) { dst = aftermaths(dst, m.grounds, Attacker, level, x) })
 	return dst
 }
 

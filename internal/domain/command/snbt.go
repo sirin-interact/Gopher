@@ -2,6 +2,7 @@ package command
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -76,15 +77,36 @@ func Covers(v, pattern any) bool {
 			return ok && l.Len() == 0
 		}
 		for _, want := range p.Items {
-			found := false
-			for _, got := range l.Items {
-				found = found || Covers(got, want)
-			}
-			if !found {
+			want = bare(want)
+			if !slices.ContainsFunc(l.Items, func(got any) bool { return Covers(bare(got), want) }) {
 				return false
 			}
 		}
 		return true
 	}
 	return nbt.Equal(v, pattern)
+}
+
+// Effort is how many values Covers compares at most. Long texts and arrays count as several.
+func Effort(v, pattern any) int {
+	n := 1
+	switch p := pattern.(type) {
+	case *nbt.Compound:
+		if c, ok := v.(*nbt.Compound); ok {
+			for k, want := range p.All() {
+				got, ok := c.Get(k)
+				if !ok { // nor does Covers look at the others
+					break
+				}
+				n += Effort(got, want)
+			}
+		}
+	case *nbt.List:
+		if l, ok := v.(*nbt.List); ok {
+			n += Size(l) / perValue * (Size(p) / perValue)
+		}
+	default:
+		n = Size(p) / perValue
+	}
+	return n
 }

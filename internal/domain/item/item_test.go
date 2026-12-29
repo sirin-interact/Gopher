@@ -3,6 +3,8 @@ package item_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,6 +26,27 @@ func testCatalog(t testing.TB) *item.Catalog {
 
 func stack(c *item.Catalog, name string, n int32) item.Stack {
 	return item.Stack{Item: c.Item(key.MC(name)), Count: n}
+}
+
+// A list may name the same long tag again and again.
+func TestSetWithRepeats(t *testing.T) {
+	d := itemtest.Data(itemtest.Spec{Name: "stone"}, itemtest.Spec{Name: "sword"})
+	const long = 1000
+	tag := make([]registry.ID, long)
+	for i := range tag {
+		tag[i] = registry.ID(i + 1)
+	}
+	d.Tags = map[key.Key]map[key.Key][]registry.ID{"minecraft:item": {"mod:all": tag}}
+	names := nbt.NewList(nbt.String)
+	for range 1000 {
+		names.Append("#mod:all")
+	}
+	names.Append("stone")
+	c := catalog(t, d)
+	ids, err := c.Set("minecraft:item", names)
+	if err != nil || !slices.IsSorted(ids) || !slices.Contains(ids, c.Item("minecraft:stone")) || len(ids) < long || len(ids) > long+1 || cap(ids) > 4*long {
+		t.Errorf("%d ids with room for %d, %v", len(ids), cap(ids), err)
+	}
 }
 
 func TestSplit(t *testing.T) {
@@ -116,6 +139,27 @@ func TestSavedForm(t *testing.T) {
 	}
 }
 
+func TestSongsOfRecords(t *testing.T) {
+	for _, v := range []struct {
+		protocol int32
+		wire     string
+		want     any
+	}{
+		{774, "\x01\x02", "minecraft:cat"}, {774, "\x00\x0dminecraft:cat", "minecraft:cat"}, {775, "\x02", "minecraft:cat"},
+		{775, "\x04", item.Opaque("\x04")}, {775, "\x00\x01", item.Opaque("\x00\x01")},
+	} {
+		d := itemtest.Data(itemtest.Spec{Name: "disc", Components: map[string]any{"jukebox_playable": nil}})
+		d.Version.Protocol = v.protocol
+		itemtest.Registry(d, "jukebox_song", []string{"13", "cat"})
+		disc := d.Items[1].Components
+		disc[len(disc)-1].Wire = []byte(v.wire)
+		c := catalog(t, d)
+		if got, _ := c.Get(stack(c, "disc", 1), c.Types.JukeboxPlayable); !reflect.DeepEqual(got, v.want) {
+			t.Errorf("%q of protocol %d is the song %v", v.wire, v.protocol, got)
+		}
+	}
+}
+
 func TestFilesGiveExactTypes(t *testing.T) {
 	c := testCatalog(t)
 	doc, err := datafile.Parse([]byte(`{"id":"stone","count":2,"components":{"potion_contents":{"potion":"water","custom_effects":[{"id":"speed","duration":3.0}]},
@@ -171,6 +215,26 @@ func TestMatches(t *testing.T) {
 		hash, _ := c.Hash(c.Types.Damage, i%200+1)
 		if claim := map[registry.ID]int32{c.Types.Damage: hash}; !h.Matches(x, x.Item, 1, claim, nil) || h.Matches(x, x.Item, 1, map[registry.ID]int32{c.Types.Damage: hash + 1}, nil) {
 			t.Fatalf("wrong answer for sword %d", i)
+		}
+	}
+}
+
+func TestSameByHash(t *testing.T) {
+	c := testCatalog(t)
+	h, stone, sword := item.NewHashes(c), stack(c, "stone", 1), stack(c, "sword", 1)
+	var all []item.Stack
+	for range 2 { // equal ones that share nothing
+		all = append(all, item.Stack{}, stone, stone.WithCount(3), sword, c.WithDamage(sword, 5), c.WithDamage(sword, 6),
+			c.With(stone, c.Types.CustomName, "Blade"), c.With(sword, c.Types.CustomName, "Blade"), c.With(c.WithDamage(sword, 5), c.Types.CustomName, "Blade"),
+			c.With(stone, component(c, "custom_data"), nbt.NewCompound().Put("a", int32(1)).Put("b", int32(2))),
+			c.With(stone, component(c, "custom_data"), nbt.NewCompound().Put("b", int32(2)).Put("a", int32(1))),
+			c.With(stone, component(c, "creative_slot_lock"), item.Opaque{1}), c.With(stone, component(c, "creative_slot_lock"), item.Opaque{2})) // without a hash
+	}
+	for i, a := range all {
+		for j, b := range all {
+			if want := item.Same(a, b); h.Same(a, b) != want {
+				t.Errorf("%d and %d are the same: want %v", i, j, want)
+			}
 		}
 	}
 }

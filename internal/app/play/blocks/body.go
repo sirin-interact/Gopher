@@ -1,9 +1,11 @@
 package blocks
 
 import (
+	"encoding/binary"
 	"math"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -30,7 +32,7 @@ type Falling struct {
 type Primed struct {
 	Fuse  int32
 	Power float32
-	By    entity.ID
+	By    entity.UUID // zero when nobody lit it
 	State registry.State
 	Fire  bool // the explosion leaves fire
 
@@ -74,16 +76,23 @@ func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
 		return fallback
 	}
 	if e.Type == b.known.primed {
-		e.Logic = &Primed{
+		p := &Primed{
 			Fuse: int32(number("fuse", primeFuse)), Power: float32(min(max(number("yield", number("explosion_power", blastPower)), 0), 128)), State: b.readState(saved, "block_state"),
 			table: b.table,
 		}
-		e.Logic.(*Primed).Fire, _ = saved.Bool("incendiary")
+		p.Fire, _ = saved.Bool("incendiary")
+		owner, _ := saved.Get("owner")
+		if ints, ok := owner.([]int32); ok && len(ints) == 4 {
+			for i, v := range ints {
+				binary.BigEndian.PutUint32(p.By[4*i:], uint32(v))
+			}
+		}
+		e.Logic = p
 		return
 	}
 	f := &Falling{
 		State: b.readState(saved, "BlockState"), Ticks: int32(number("Time", 0)), Hurts: float32(number("FallHurtAmount", 0)), Most: int32(number("FallHurtMax", 40)),
-		table: b.table,
+		fallen: min(number("fall_distance", 0), math.MaxInt32), table: b.table,
 	}
 	f.Data, _ = saved.Compound("TileEntityData")
 	if drops, ok := saved.Bool("DropItem"); ok {
@@ -95,7 +104,7 @@ func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
 // Save writes the logic of a falling block into the saved form of its entity.
 func (f *Falling) Save(into *nbt.Compound) {
 	into.Put("BlockState", stateName(f.table, f.State)).Put("Time", f.Ticks).PutBool("DropItem", !f.NoItem).PutBool("HurtEntities", f.Hurts > 0).
-		Put("FallHurtAmount", f.Hurts).Put("FallHurtMax", f.Most)
+		Put("FallHurtAmount", f.Hurts).Put("FallHurtMax", f.Most).Put("fall_distance", f.fallen)
 	if f.Data != nil {
 		into.Put("TileEntityData", f.Data)
 	}
@@ -103,6 +112,14 @@ func (f *Falling) Save(into *nbt.Compound) {
 
 func (p *Primed) Save(into *nbt.Compound) {
 	into.Put("fuse", int16(min(max(p.Fuse, 0), math.MaxInt16))).Put("explosion_power", p.Power).Put("block_state", stateName(p.table, p.State))
+	into.Delete("yield") // of a plugin, it would win over a power that is written later
+	if p.By != (entity.UUID{}) {
+		owner := make([]int32, 4)
+		for i := range owner {
+			owner[i] = int32(binary.BigEndian.Uint32(p.By[4*i:]))
+		}
+		into.Put("owner", owner)
+	}
 }
 
 var stiff = entity.Traits{Drag: airDrag}
@@ -198,7 +215,13 @@ func (b *Blocks) runBodies(*tick.Tick) {
 		lit := 0
 		// What appears meanwhile moves from the next tick on.
 		for _, e := range l.bodies[:len(l.bodies):len(l.bodies)] {
-			if e.Removed != entity.Alive || !b.active(l.Level, block.At(e.Body.Pos).Chunk()) {
+			if e.Removed != entity.Alive {
+				continue
+			}
+			if e.Logic == nil { // somebody gave it new data, which clients see even where nothing moves
+				b.readBody(e, e.Extra)
+			}
+			if !b.active(l.Level, block.At(e.Body.Pos).Chunk()) {
 				continue
 			}
 			switch g := e.Logic.(type) {
@@ -337,7 +360,7 @@ func (l *level) prime(p pos, by being, fuse int32) bool {
 	turn := b.rand.Float64() * 2 * halfTurn
 	logic := &Primed{Fuse: fuse, Power: blastPower, State: b.known.tnt, table: b.table}
 	if by != nil {
-		logic.By = by.ID
+		logic.By = by.UUID
 	}
 	e := b.env.Beings.Spawn(l.Level, b.known.primed, at, geom.Vec3{X: -sin(turn) * 0.02, Y: 0.2, Z: -cos(turn) * 0.02}, logic)
 	if e == nil {
@@ -345,6 +368,7 @@ func (l *level) prime(p pos, by being, fuse int32) bool {
 	}
 	l.bodies = append(l.bodies, e)
 	l.soundAt(at, b.sounds.TntPrimed, 1, 1, 0)
+	l.noise(noise.PrimeFuse, at, by, 0)
 	return true
 }
 
@@ -371,7 +395,7 @@ func (l *level) runPrimed(e being, p *Primed) {
 	if allowed {
 		at := e.Body.Pos
 		at.Y += float64(e.Body.Size.Height) * 0.0625
-		l.explode(&explosion{at: at, power: radius, fire: burning, source: e, by: l.Ents.ByID(p.By), decay: l.flag("minecraft:tnt_explosion_drop_decay")})
+		l.explode(&explosion{at: at, power: radius, fire: burning, source: e, by: l.Ents.ByUUID(p.By), decay: l.flag("minecraft:tnt_explosion_drop_decay")})
 	}
 }
 

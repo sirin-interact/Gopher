@@ -56,6 +56,8 @@ Chicken EggLayTime EggLayTime number
 Chicken SoundVariant DATA_SOUND_VARIANT_ID key
 Chicken Variant DATA_VARIANT_ID key
 CommandMinecart Command DATA_ID_COMMAND_NAME string
+CommandMinecart LastOutput DATA_ID_LAST_OUTPUT text
+CommandMinecart SuccessCount SuccessCount number
 CopperGolem GolemState COPPER_GOLEM_STATE enum
 Cow SoundVariant DATA_SOUND_VARIANT_ID key
 Cow Variant DATA_VARIANT_ID key
@@ -138,7 +140,9 @@ ItemDisplay ItemStack Display$ItemDisplay.DATA_ITEM_STACK_ID item
 ItemFrame Fixed Fixed flag
 ItemFrame ItemDropChance ItemDropChance number
 ItemFrame Rotation DATA_ROTATION enum
+LightningStrike Effect visualOnly flag
 LightningStrike FlashCount flashes number
+LightningStrike Flashes flashes number
 LightningStrike LifeTicks life number
 Llama Color DATA_VARIANT_ID enum
 Llama Strength DATA_STRENGTH_ID number

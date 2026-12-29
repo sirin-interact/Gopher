@@ -101,31 +101,54 @@ func (c *Commands) addEntities() {
 }
 
 func (c *Commands) summon(src *Source, line *command.Context) (int, error) {
-	kind := command.Value[registry.ID](line, "entity")
-	if t := &c.env.Data.Entities[kind]; !t.Summon {
-		return 0, command.Fail("entity.not_summonable", t.Key)
-	}
 	at := src.Pos
 	if p, ok := command.Optional[command.Position](line, "pos"); ok {
 		at = p.Resolve(src.origin())
 	}
-	if src.Level == nil || !inBounds(at) {
-		return 0, command.Fail("commands.summon.invalidPosition")
-	}
 	data, _ := command.Optional[*nbt.Compound](line, "nbt")
-	e, err := c.env.Spawner.Summon(src.Level, kind, at, src.Rot, data)
-	switch {
-	case errors.Is(err, ErrPeaceful):
-		return 0, command.Fail("commands.summon.failed.peaceful")
-	case errors.Is(err, ErrDuplicate):
-		return 0, command.Fail("commands.summon.failed.uuid")
-	case errors.Is(err, ErrSummon):
-		return 0, command.Fail("commands.summon.failed")
-	case err != nil:
+	e, err := c.spawn(src, command.Value[registry.ID](line, "entity"), at, data)
+	if err != nil {
 		return 0, err
 	}
 	c.report(src, "commands.summon.success", c.nameOf(e))
 	return 1, nil
+}
+
+func (c *Commands) spawn(src *Source, kind registry.ID, at geom.Vec3, data *nbt.Compound) (*entity.Entity, error) {
+	if t := &c.env.Data.Entities[kind]; !t.Summon {
+		return nil, command.Fail("entity.not_summonable", t.Key)
+	}
+	if src.Level == nil || !inBounds(at) {
+		return nil, command.Fail("commands.summon.invalidPosition")
+	}
+	if err := c.claim(data, 1); err != nil {
+		return nil, err
+	}
+	if !c.work(riders(data)*dropEffort) || !c.reach(src.Level, at) {
+		return nil, errVoid
+	}
+	e, err := c.env.Spawner.Summon(src.Level, kind, at, src.Rot, data)
+	switch {
+	case errors.Is(err, ErrPeaceful):
+		err = command.Fail("commands.summon.failed.peaceful")
+	case errors.Is(err, ErrDuplicate):
+		err = command.Fail("commands.summon.failed.uuid")
+	case errors.Is(err, ErrSummon):
+		err = command.Fail("commands.summon.failed")
+	}
+	return e, err
+}
+
+// riders counts the entities that come with one that has this data.
+func riders(data *nbt.Compound) (n int) {
+	if list, ok := data.List("Passengers"); ok {
+		for _, x := range list.Items {
+			if rider, ok := x.(*nbt.Compound); ok {
+				n += 1 + riders(rider)
+			}
+		}
+	}
+	return n
 }
 
 func (c *Commands) kill(src *Source, line *command.Context) (int, error) {

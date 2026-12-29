@@ -83,8 +83,12 @@ func (s *Entities) enter(e *entity.Entity, l *tick.Level) {
 		r.players = append(r.players, x)
 	case bound:
 		x.bind(s, l, e.ID)
+		if h, ok := x.(*Hanging); ok && h.frame {
+			s.framedNow(e)
+		}
 	}
 	if e.Extra != nil {
+		s.setTrap(e, l)
 		s.remindLead(r, e)
 	}
 }

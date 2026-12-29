@@ -1,0 +1,386 @@
+package progress
+
+import (
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// plugin is a listener that does something before it answers.
+type plugin struct {
+	entities.Quiet
+	refuses bool
+	do      func()
+}
+
+func (x *plugin) answer() bool {
+	if x.do != nil {
+		x.do()
+	}
+	return !x.refuses
+}
+
+func (x *plugin) Hurting(*entity.Entity, *entities.Hit) bool   { return x.answer() }
+func (x *plugin) Dying(*entity.Entity, *entities.Death) bool   { return x.answer() }
+func (x *plugin) Picking(_, _ *entity.Entity, _ int32) bool    { return x.answer() }
+func (x *plugin) Burning(_ *entity.Entity, ticks *int32) bool  { *ticks = 7; return x.answer() }
+func (x *plugin) Respawning(*entities.Player, *entities.Place) { x.answer() }
+
+func (x *plugin) Bending(_, _ *entity.Entity, _ *entities.BowShot) bool           { return x.answer() }
+func (x *plugin) Breeding(_, _, _, _ *entity.Entity, _ item.Stack, _ *int32) bool { return x.answer() }
+func (x *plugin) Consuming(*entities.Player, *item.Stack, bool, **item.Stack) bool {
+	return x.answer()
+}
+func (x *plugin) Resting(_ *entities.Player, _ geom.BlockPos, how entities.BedResult) entities.BedResult {
+	if !x.answer() {
+		return entities.NoReason
+	}
+	return how
+}
+
+func (s *scene) source(name string, by *entity.Entity) entities.Source {
+	src := s.beings.Damage(key.MC(name))
+	src.By = by
+	return src
+}
+
+func (s *scene) stand() *entity.Entity {
+	e := s.spawn("armor_stand", 2, 64, 1)
+	e.Logic = &entities.Stand{Living: entities.Living{Health: 1}}
+	return e
+}
+
+func TestHurting(t *testing.T) {
+	s := noticing(t, map[string][2]string{
+		"cow":   {"player_hurt_entity", `{"entity":{"type":"minecraft:entity_properties","entity":"this","predicate":{"type":"cow"}}}`},
+		"melee": {"player_hurt_entity", `{"damage":{"type":{"direct_entity":{"type":"player"},"source_entity":{"type":"player"}}}}`},
+		"shot":  {"player_hurt_entity", `{"damage":{"type":{"direct_entity":{"type":"item"}}}}`},
+		"hurt":  {"entity_hurt_player", ""}, "burnt": {"entity_hurt_player", `{"damage":{"type":{"tags":[{"id":"is_fire","expected":true}]}}}`},
+		"by_cow": {"entity_hurt_player", `{"damage":{"source_entity":{"type":"cow"}}}`}, "hard": {"entity_hurt_player", `{"damage":{"dealt":{"min":1}}}`},
+	}, nil)
+	a, b, cow := s.enter("Alice"), s.enter("Bob"), s.spawn("cow", 1, 64, 1)
+	thing := s.beings.DropItem(s.level, geom.Vec3{Y: 70}, geom.Vec3{}, s.stack("egg", 1), 0)
+	arrow := s.source("player_attack", a.Entity)
+	arrow.Direct = thing
+	for _, x := range []struct {
+		about  string
+		victim *entity.Entity
+		src    entities.Source
+		a, b   []string
+	}{
+		{"a player hits a cow", cow, s.source("player_attack", a.Entity), []string{"cow", "melee"}, nil},
+		{"with an arrow", cow, arrow, []string{"cow", "shot"}, nil},
+		{"a player hits a player", b.Entity, s.source("player_attack", a.Entity), []string{"melee"}, []string{"hurt"}},
+		{"a cow hits a player", b.Entity, s.source("mob_attack", cow), nil, []string{"by_cow", "hurt"}},
+		{"fire", a.Entity, s.source("in_fire", nil), []string{"burnt", "hurt"}, nil},
+		{"a player hits a thing", thing, s.source("player_attack", a.Entity), nil, nil},
+		{"a player hits an armor stand", s.stand(), s.source("player_attack", a.Entity), nil, nil},
+		{"an arrow hits an armor stand", s.stand(), arrow, nil, nil},
+	} {
+		for _, next := range []*plugin{{}, {refuses: true}} {
+			h := &entities.Hit{Source: x.src, Amount: 3}
+			if got := s.Beings(next).Hurting(x.victim, h); got == next.refuses {
+				t.Errorf("%s: %v", x.about, got)
+			}
+			if next.refuses {
+				x.a, x.b = nil, nil
+			}
+			s.expect(a, x.about, x.a...)
+			s.expect(b, x.about, x.b...)
+		}
+	}
+	// A listener may do anything before it allows a hit.
+	hits := s.Beings(&plugin{do: func() { s.beings.SetHealth(b.Entity, 0) }})
+	hits.Hurting(b.Entity, &entities.Hit{Source: s.source("player_attack", a.Entity), Amount: 1})
+	s.expect(a, "the victim died in the middle")
+	hits = s.Beings(&plugin{do: func() { s.Service.Leave(a.Player) }})
+	if !hits.Hurting(cow, &entities.Hit{Source: s.source("player_attack", a.Entity), Amount: 1}) || len(s.heard.hits) != 2 {
+		t.Errorf("%d victims are remembered", len(s.heard.hits)) // the cow and Bob, of before
+	}
+}
+
+// Methods of the listener that nobody here cares about reach the next one.
+func TestListenersPassOn(t *testing.T) {
+	s := noticing(t, nil, nil)
+	ticks := int32(1)
+	if s.Beings(&plugin{refuses: true}).Burning(nil, &ticks) || ticks != 7 {
+		t.Error("the listener of a plugin was left out")
+	}
+	asked := false
+	s.Beings(&plugin{do: func() { asked = true }}).Respawning(s.enter("Alice").Player, &entities.Place{})
+	if !asked {
+		t.Error("the listener of a plugin was not told of a respawn")
+	}
+	if !s.Beings(nil).Burning(nil, &ticks) || s.Ground(nil).Wants() != 0 {
+		t.Error("without a listener something is forbidden")
+	}
+}
+
+func TestDying(t *testing.T) {
+	s := noticing(t, map[string][2]string{
+		"kill": {"player_killed_entity", ""}, "cow": {"player_killed_entity", `{"entity":{"type":"minecraft:entity_properties","entity":"this","predicate":{"type":"cow"}}}`},
+		"far":    {"player_killed_entity", `{"entity":{"type":"minecraft:entity_properties","entity":"this","predicate":{"distance":{"horizontal":{"min":20}}}}}`},
+		"fell":   {"player_killed_entity", `{"killing_blow":{"tags":[{"id":"is_fall","expected":true}]}}`},
+		"killed": {"entity_killed_player", ""}, "by_cow": {"entity_killed_player", `{"entity":{"type":"minecraft:entity_properties","entity":"this","predicate":{"type":"cow"}}}`},
+	}, nil)
+	a, b, cow := s.enter("Alice"), s.enter("Bob"), s.spawn("cow", 1, 64, 1)
+	thing := s.beings.DropItem(s.level, geom.Vec3{Y: 70}, geom.Vec3{}, s.stack("egg", 1), 0)
+	fall := s.source("fall", nil)
+	for _, x := range []struct {
+		about  string
+		victim *entity.Entity
+		src    entities.Source
+		hitBy  *entity.Entity
+		ago    uint64
+		a, b   []string
+	}{
+		{"by a player", cow, s.source("player_attack", a.Entity), nil, 0, []string{"cow", "kill"}, nil},
+		{"far away", s.spawn("cow", 30, 64, 0), s.source("player_attack", a.Entity), nil, 0, []string{"cow", "far", "kill"}, nil},
+		{"by itself", cow, fall, nil, 0, nil, nil},
+		{"by itself, long after a hit", cow, fall, a.Entity, 101, nil, nil},
+		{"by itself, after a hit", cow, fall, a.Entity, 100, []string{"cow", "fell", "kill"}, nil},
+		{"by another being, after a hit", cow, s.source("mob_attack", s.spawn("cow", 2, 64, 1)), a.Entity, 40, []string{"cow", "kill"}, nil},
+		{"by another player, after a hit", cow, s.source("player_attack", b.Entity), a.Entity, 40, nil, []string{"cow", "kill"}},
+		{"after a hit by a cow", b.Entity, fall, cow, 1, nil, nil},
+		{"a player by a player", b.Entity, s.source("player_attack", a.Entity), nil, 0, []string{"kill"}, []string{"killed"}},
+		{"a player by a cow", b.Entity, s.source("mob_attack", cow), nil, 0, nil, []string{"by_cow", "killed"}},
+		{"a player by itself", b.Entity, s.source("player_attack", b.Entity), nil, 0, nil, nil},
+		{"a player by itself, after a hit", b.Entity, s.source("player_attack", b.Entity), a.Entity, 9, []string{"kill"}, nil},
+		{"a player by falling, after it hit itself", b.Entity, fall, b.Entity, 1, nil, nil},
+		{"a player by a thing", b.Entity, s.source("cactus", thing), nil, 0, nil, nil},
+		{"an armor stand by a player", s.stand(), s.source("player_attack", a.Entity), nil, 0, nil, nil},
+		{"an armor stand by falling, after a hit", s.stand(), fall, a.Entity, 1, nil, nil},
+	} {
+		for _, age := range []int32{0, 5000} { // time does not depend on the age of the victim
+			for _, next := range []*plugin{{refuses: true}, {}} {
+				if x.hitBy != nil {
+					s.Beings(nil).Hurting(x.victim, &entities.Hit{Source: s.source("player_attack", x.hitBy), Amount: 1})
+				}
+				for range x.ago {
+					x.victim.Age += age
+					s.turns(1, a, b)
+				}
+				s.noticed(a)
+				s.noticed(b)
+				if got := s.Beings(next).Dying(x.victim, &entities.Death{Source: x.src}); got == next.refuses {
+					t.Errorf("%s: %v", x.about, got)
+				}
+				if next.refuses {
+					s.expect(a, x.about+", which is refused")
+					s.expect(b, x.about+", which is refused")
+					continue
+				}
+				s.expect(a, x.about, x.a...)
+				s.expect(b, x.about, x.b...)
+				if len(s.heard.hits) > 0 {
+					t.Errorf("%s: the dead are remembered", x.about)
+				}
+			}
+		}
+	}
+	s.Beings(nil).Hurting(cow, &entities.Hit{Source: s.source("player_attack", a.Entity), Amount: 1})
+	s.Service.Leave(a.Player)
+	s.Beings(nil).Dying(cow, &entities.Death{Source: fall})
+	s.expect(b, "the killer has left")
+}
+
+// Nobody is remembered for ever.
+func TestOldHits(t *testing.T) {
+	s := noticing(t, nil, nil)
+	p := s.enter("Alice")
+	for i := range 400 {
+		cow := s.spawn("cow", 1, 64, 1)
+		s.Beings(nil).Hurting(cow, &entities.Hit{Source: s.source("player_attack", p.Entity), Amount: 1})
+		if s.turns(1, p); len(s.heard.hits) > creditLasts+sweepEvery+1 {
+			t.Fatalf("%d victims are remembered in tick %d", len(s.heard.hits), i)
+		}
+	}
+	s.turns(creditLasts+sweepEvery, p)
+	if len(s.heard.hits) != 0 {
+		t.Errorf("%d victims are still remembered", len(s.heard.hits))
+	}
+}
+
+func TestPicking(t *testing.T) {
+	s := noticing(t, map[string][2]string{
+		"player": {"thrown_item_picked_up_by_player", ""}, "being": {"thrown_item_picked_up_by_entity", ""},
+		"from_cow": {"thrown_item_picked_up_by_player", `{"item":{"items":"egg"},"entity":{"type":"minecraft:entity_properties","entity":"this","predicate":{"type":"cow"}}}`},
+		"to_cow":   {"thrown_item_picked_up_by_entity", `{"item":{"items":"egg"},"entity":{"type":"minecraft:entity_properties","entity":"this","predicate":{"type":"cow"}}}`},
+	}, nil)
+	below := s.addLevel(1, nether, 1)
+	a, b, cow := s.enter("Alice"), s.enter("Bob"), s.spawn("cow", 1, 64, 1)
+	for _, x := range []struct {
+		about string
+		taker *entity.Entity
+		by    entity.UUID
+		a, b  []string
+	}{
+		{"from a dispenser", a.Entity, entity.UUID{}, nil, nil}, {"its own", a.Entity, a.UUID, nil, nil},
+		{"from somebody unknown", a.Entity, entity.UUID{9: 9}, nil, nil},
+		{"from another player", a.Entity, b.UUID, []string{"player"}, nil}, {"from a cow", a.Entity, cow.UUID, []string{"from_cow", "player"}, nil},
+		{"a cow from a player", cow, b.UUID, nil, []string{"being", "to_cow"}}, {"a cow from a cow", cow, s.spawn("cow", 5, 64, 1).UUID, nil, nil},
+	} {
+		dropped := func() *entity.Entity {
+			e := s.beings.DropItem(s.level, geom.Vec3{X: 1, Y: 64, Z: 1}, geom.Vec3{}, s.stack("egg", 1), 0)
+			e.Logic.(*entities.Item).Thrower = x.by
+			return e
+		}
+		if s.Beings(&plugin{refuses: true}).Picking(x.taker, dropped(), 0) {
+			t.Error("a listener was not heard")
+		}
+		s.expect(a, x.about+", which is refused")
+		s.expect(b, x.about+", which is refused")
+		gone := dropped()
+		s.Beings(&plugin{do: func() { s.level.Ents.Remove(gone.ID, entity.Discarded) }}).Picking(x.taker, gone, 0)
+		s.expect(a, x.about+", which a plugin took away")
+		s.expect(b, x.about+", which a plugin took away")
+		s.Beings(nil).Picking(x.taker, dropped(), 0)
+		s.expect(a, x.about, x.a...)
+		s.expect(b, x.about, x.b...)
+	}
+	s.move(b, below, 0, 64, 0)
+	e := s.beings.DropItem(s.level, geom.Vec3{X: 1, Y: 64, Z: 1}, geom.Vec3{}, s.stack("egg", 1), 0)
+	e.Logic.(*entities.Item).Thrower = b.UUID
+	s.Beings(nil).Picking(cow, e, 0)
+	s.expect(b, "from another level", "being", "to_cow")
+}
+
+func TestEatingShootingAndSleeping(t *testing.T) {
+	s := noticing(t, map[string][2]string{
+		"ate": {"consume_item", ""}, "egg": {"consume_item", `{"item":{"items":"egg"}}`},
+		"shot": {"shot_crossbow", ""}, "crossbow": {"shot_crossbow", `{"item":{"items":"crossbow"}}`}, "slept": {"slept_in_bed", ""},
+	}, nil)
+	p, cow := s.enter("Alice"), s.spawn("cow", 1, 64, 1)
+	eats := func(name string) func(entities.Listener) bool {
+		return func(l entities.Listener) bool {
+			st, left := s.stack(name, 1), (*item.Stack)(nil)
+			return l.Consuming(p.Player, &st, false, &left)
+		}
+	}
+	shoots := func(by *entity.Entity, bow string) func(entities.Listener) bool {
+		return func(l entities.Listener) bool {
+			return l.Bending(by, cow, &entities.BowShot{Bow: s.stack(bow, 1), Arrow: s.stack("stick", 1)})
+		}
+	}
+	sleeps := func(how entities.BedResult) func(entities.Listener) bool {
+		return func(l entities.Listener) bool { return l.Resting(p.Player, geom.BlockPos{}, how) == how }
+	}
+	for _, x := range []struct {
+		about string
+		do    func(entities.Listener) bool
+		want  []string
+	}{
+		{"eats an egg", eats("egg"), []string{"ate", "egg"}}, {"eats coal", eats("coal"), []string{"ate"}},
+		{"shoots a crossbow", shoots(p.Entity, "crossbow"), []string{"crossbow", "shot"}}, {"shoots a bow", shoots(p.Entity, "bow"), nil},
+		{"a cow shoots", shoots(cow, "crossbow"), nil},
+		{"sleeps", sleeps(entities.Sleeps), []string{"slept"}}, {"cannot sleep", sleeps(entities.NotNow), nil},
+	} {
+		if x.do(s.Beings(&plugin{refuses: true})) {
+			t.Errorf("%s: a listener was not heard", x.about)
+		}
+		s.expect(p, x.about+", which is refused")
+		if !x.do(s.Beings(nil)) {
+			t.Errorf("%s: forbidden by nobody", x.about)
+		}
+		s.expect(p, x.about, x.want...)
+	}
+	eats("egg")(s.Beings(&plugin{do: func() { s.Service.Leave(p.Player) }})) // must not crash
+}
+
+func TestBreeding(t *testing.T) {
+	is := func(kind string) string {
+		return `{"type":"minecraft:entity_properties","entity":"this","predicate":{"type":"` + kind + `"}}`
+	}
+	s := noticing(t, map[string][2]string{
+		"bred": {"bred_animals", ""}, "calf": {"bred_animals", `{"child":` + is("cow") + `}`},
+		"parents": {"bred_animals", `{"parent":` + is("cow") + `,"partner":` + is("player") + `}`},
+	}, nil)
+	a, b := s.enter("Alice"), s.enter("Bob")
+	mother, child, points := s.spawn("cow", 1, 64, 1), s.spawn("cow", 1, 64, 1), int32(1)
+	breeds := func(l entities.Listener, father, by *entity.Entity) bool {
+		return l.Breeding(child, mother, father, by, item.Stack{}, &points)
+	}
+	if breeds(s.Beings(&plugin{refuses: true}), mother, a.Entity) {
+		t.Error("a listener was not heard")
+	}
+	s.expect(a, "refused")
+	for _, by := range []*entity.Entity{nil, mother} {
+		if !breeds(s.Beings(nil), mother, by) {
+			t.Error("forbidden by nobody")
+		}
+		s.expect(a, "no player has fed them")
+	}
+	breeds(s.Beings(nil), mother, a.Entity)
+	s.expect(a, "fed by Alice", "bred", "calf")
+	breeds(s.Beings(nil), b.Entity, a.Entity)
+	s.expect(a, "each parent", "bred", "calf", "parents")
+	s.expect(b, "somebody else")
+	breeds(s.Beings(&plugin{do: func() { mother.Removed = entity.Discarded }}), mother, a.Entity)
+	s.expect(a, "a parent has gone meanwhile")
+}
+
+// hand is a player as blocks see it.
+type hand struct {
+	blocks.Player
+	p         *person
+	main, off item.Stack
+}
+
+func (h *hand) Body() *entity.Entity { return h.p.Entity }
+func (h *hand) Held(off bool) item.Stack {
+	if off {
+		return h.off
+	}
+	return h.main
+}
+
+type builder struct {
+	blocks.Quiet
+	refuses bool
+	do      func()
+}
+
+func (x *builder) Placing(blocks.Player, blocks.Place, registry.State, geom.BlockPos, bool) bool {
+	if x.do != nil {
+		x.do()
+	}
+	return !x.refuses
+}
+
+func TestPlacing(t *testing.T) {
+	s := noticing(t, map[string][2]string{
+		"placed": {"placed_block", ""}, "stick": {"placed_block", `{"location":{"type":"minecraft:match_tool","predicate":{"items":"stick"}}}`},
+		"state": {"placed_block", `{"location":{"type":"minecraft:match_block","blocks":"snow","state":{"layers":"3"}}}`},
+		"place": {"placed_block", `{"location":{"type":"minecraft:location_check","predicate":{"block":{"blocks":"snow"}}}}`},
+		"under": {"placed_block", `{"location":{"type":"minecraft:location_check","offsetY":-1,"predicate":{"block":{"blocks":"stone"}}}}`},
+	}, nil)
+	p := s.enter("Alice")
+	h := &hand{p: p, main: s.stack("stick", 1), off: s.stack("coal", 1)}
+	s.blocks.Put(2, 63, 0, "stone")
+	place := func(next blocks.Listener, off bool) bool {
+		s.blocks.Put(2, 64, 0, "snow[layers=3]") // it is in the world already when listeners are asked
+		at := blocks.Place{Level: s.level, Pos: geom.BlockPos{X: 2, Y: 64}, State: s.state("snow[layers=3]")}
+		return s.Ground(next).Placing(h, at, 0, geom.BlockPos{X: 2, Y: 63}, off)
+	}
+	if !place(nil, false) {
+		t.Error("forbidden by nobody")
+	}
+	s.expect(p, "with the main hand", "place", "placed", "state", "stick", "under")
+	place(nil, true)
+	s.expect(p, "with the other hand", "place", "placed", "state", "under")
+	if place(&builder{refuses: true}, false) {
+		t.Error("a listener was not heard")
+	}
+	s.expect(p, "refused")
+	place(&builder{do: func() { s.blocks.Put(2, 64, 0, "stone") }}, false)
+	s.expect(p, "a plugin has put something else there")
+	place(&builder{do: func() { h.main = item.Stack{} }}, false)
+	s.expect(p, "a plugin has emptied the hand", "place", "placed", "state", "stick", "under")
+	place(&builder{do: func() { s.Service.Leave(p.Player) }}, false) // must not crash
+}

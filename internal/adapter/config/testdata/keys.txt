@@ -22,6 +22,7 @@ honoured server.properties motd changed
 honoured server.properties network-compression-threshold 257
 honoured server.properties online-mode false
 honoured server.properties op-permission-level 3
+honoured server.properties function-permission-level 3
 honoured server.properties player-idle-timeout 1
 honoured server.properties rcon.password word
 honoured server.properties rcon.port 25576
@@ -43,11 +44,15 @@ honoured server.properties chat-spam-threshold-seconds 3
 honoured server.properties command-spam-threshold-seconds 3
 honoured server.properties rate-limit 3
 honoured server.properties prevent-proxy-connections true
+honoured global advancements.disable-saving true
+honoured global advancements.disabled [a:b]
+honoured global advancements.strict-dimension-check true
 honoured global anticheat.moved-too-quickly-multiplier 3
 honoured global anticheat.moved-wrongly-threshold 3
 honoured global chunk-loading-basic.player-max-chunk-send-rate 3
 honoured global collisions.enable-player-collisions false
 honoured global commands.send-namespaced-commands false
+honoured global commands.silent-command-block-console true
 honoured global commands.tab-completion false
 honoured global console.has-all-permissions true
 honoured global logging.command-execution false
@@ -147,6 +152,8 @@ honoured world entities.tracking-range.monster 3
 honoured world entities.tracking-range.other 3
 honoured world entities.tracking-range.player 3
 honoured world environment.disable-ice-and-snow true
+honoured world environment.disable-thunder true
+honoured world environment.thunder-chance 3
 honoured world environment.nether-ceiling-void-damage-height 3
 honoured world environment.portal-create-radius 3
 honoured world environment.portal-search-radius 3
@@ -240,7 +247,6 @@ silent world environment.optimize-explosions 9
 silent world misc.alternate-current-update-order 9
 silent world misc.redstone-implementation 9
 silent world misc.update-pathfinding-on-block-update 9
-silent world environment.disable-thunder true
 silent world hopper.cooldown-when-full false
 silent world chunks.prevent-moving-into-unloaded-chunks true
 silent bukkit settings.use-map-color-cache 9

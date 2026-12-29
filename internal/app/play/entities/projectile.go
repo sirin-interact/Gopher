@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -434,9 +435,25 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 		if s.feeling != nil {
 			s.feeling.Strike(r.Level, h.Block, h.Face, h.At, e)
 		}
+		s.grounded(r, e, x, &h)
 		return
 	}
+	s.noise(e, noise.Land)
 	s.pierce(r, e, x, h.Entity, d.speed)
+}
+
+// grounded lets the enchantments of a weapon do what they do to a block.
+func (s *Entities) grounded(r *room, e *entity.Entity, x *Projectile, h *Impact) {
+	if x.Weapon.Patch == nil || !s.in(r, e) {
+		return
+	}
+	keep := func(v float64, low int32) float64 { return min(max(v, float64(low)+1e-5), float64(low)+1-1e-5) }
+	at := geom.Vec3{X: keep(h.At.X, h.Block.X), Y: keep(h.At.Y, h.Block.Y), Z: keep(h.At.Z, h.Block.Z)}
+	c := s.context(e, Occasion{})
+	c.At = h.Block
+	for _, d := range s.env.Spells.Grounded(nil, x.Weapon, c) {
+		s.conjure(r.Level, at, &d, s.shooterOf(e, x))
+	}
 }
 
 // pierce is an arrow that hits a being.

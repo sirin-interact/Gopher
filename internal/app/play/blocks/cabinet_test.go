@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 func TestChiseledBookshelf(t *testing.T) {
@@ -78,6 +79,20 @@ func TestDecoratedPot(t *testing.T) {
 			t.Errorf("dropped %v", s.crowd.dropped)
 		}
 	})
+}
+
+func TestOnlySomeProjectilesSmash(t *testing.T) {
+	for _, name := range []string{"decorated_pot", "chorus_flower"} {
+		whereKnown(t, key.MC(name), func(t *testing.T, s *scene) {
+			at := p3(0, 1, 0)
+			s.put(p3(0, 0, 0), "end_stone")
+			s.put(at, name)
+			s.b.Strike(s.l.Level, at, geom.North, geom.Vec3{}, s.crowd.add("fishing_bobber", geom.Vec3{}))
+			s.expect(at, name)
+			s.b.Strike(s.l.Level, at, geom.North, geom.Vec3{}, s.crowd.add("arrow", geom.Vec3{}))
+			s.expect(at, "air")
+		})
+	}
 }
 
 func TestShelves(t *testing.T) {

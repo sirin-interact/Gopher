@@ -1,6 +1,7 @@
 package bind
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -19,22 +20,25 @@ import (
 )
 
 // stocked gives the items of the test version the components of real ones.
-func stocked(t *testing.T) *Goods {
+func stocked(t *testing.T) *Goods { return stockedWith(t, blocktest.New()) }
+
+func stockedWith(t *testing.T, d *registry.Data) *Goods {
 	t.Helper()
-	d, x := blocktest.New(), itemtest.Data(itemtest.Spec{Name: "pick", Durability: 100})
+	x := itemtest.Data(itemtest.Spec{Name: "pick", Durability: 100}, itemtest.Spec{Name: "disc", Stack: 1, Components: map[string]any{"jukebox_playable": "minecraft:13"}})
 	kinds := x.Reg["minecraft:data_component_type"]
 	kinds.ByKey["minecraft:tool"] = registry.ID(len(kinds.Keys))
 	kinds.Keys = append(kinds.Keys, "minecraft:tool")
 	for name, r := range x.Reg {
-		if d.Reg[name] == nil {
+		if d.Reg[name] == nil || r == kinds {
 			d.Reg[name] = r
 		}
 	}
-	plain, pick := x.Items[0].Components, x.Items[1].Components
+	plain, pick, disc := x.Items[0].Components, x.Items[1].Components, x.Items[2].Components
 	for i := range d.Items {
 		d.Items[i].Components = plain
 	}
 	d.Items[d.ID("minecraft:item", "minecraft:diamond_pickaxe")].Components = pick
+	d.Items[d.ID("minecraft:item", "minecraft:music_disc_13")].Components = disc
 	d.Enums["DyeColor"] = x.Enums["DyeColor"]
 	itemtest.Registry(d, "enchantment", []string{"unbreaking"}, nbt.NewCompound())
 	table, err := block.New(d)
@@ -132,6 +136,32 @@ func TestContentTravelsWithTheItem(t *testing.T) {
 	if g.Imprint(item.Stack{Item: dirt, Count: 1}) != nil {
 		t.Error("a plain item leaves a mark")
 	}
+}
+
+// Hives with honey and light blocks keep the state of their block in the item.
+func TestStateTravelsWithTheItem(t *testing.T) {
+	eachShop(t, func(t *testing.T, g *shop) {
+		at := geom.BlockPos{X: 1, Y: 1, Z: 2}
+		for _, c := range []struct{ item, state, property, want string }{
+			{"beehive", `{honey_level:"5"}`, "honey_level", "5"}, {"oak_log", `{axis:"x"}`, "axis", "x"}, {"oak_log", `{axis:"up",lit:"true"}`, "axis", "y"},
+		} {
+			saved, err := nbt.Parse(fmt.Sprintf(`{id:"minecraft:%s",count:1,components:{"minecraft:block_state":%s}}`, c.item, c.state))
+			if err != nil {
+				t.Fatal(err)
+			}
+			st, err := g.goods.Items.Decode(saved.(*nbt.Compound))
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.blocks.Set(g.level, at, block.Air, false)
+			g.me.SetHeld(false, st)
+			g.blocks.UseOn(g.me, &in.UseOn{Pos: geom.BlockPos{X: 1, Z: 2}, Face: geom.Up, Cursor: [3]float32{0.5, 1, 0.5}})
+			s, _ := g.world.Get(at)
+			if got, _ := g.d.BlockOf(s).Value(s, c.property); g.name(at) != "minecraft:"+c.item || got != c.want {
+				t.Errorf("%s%s becomes %s with %s=%s", c.item, c.state, g.name(at), c.property, got)
+			}
+		}
+	})
 }
 
 // The whole chain runs on real versions: items, tools, loot, recipes, entities and blocks.

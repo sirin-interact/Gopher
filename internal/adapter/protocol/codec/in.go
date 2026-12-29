@@ -81,6 +81,9 @@ func addServerbound(t *Table) {
 	t.In(774, "container_button_click", func(d *Decoder) in.Message {
 		return in.ContainerButton{Container: d.VarInt(), Button: d.VarInt()}
 	})
+	t.In(774, "container_slot_state_changed", func(d *Decoder) in.Message {
+		return in.ToggleSlot{Slot: d.VarInt(), Container: d.VarInt(), On: d.Bool()}
+	})
 	t.In(774, "set_creative_mode_slot", func(d *Decoder) in.Message {
 		return in.CreativeSlot{Slot: d.I16(), Item: d.Untrusted()}
 	})
@@ -92,6 +95,15 @@ func addServerbound(t *Table) {
 		m := in.SignText{Pos: d.Pos(), Lines: d.signLines()}
 		m.Front = d.Choice(2) == 1
 		return m
+	})
+	t.In(774, "set_command_block", func(d *Decoder) in.Message {
+		m := in.CommandBlock{Pos: d.Pos(), Command: d.String(maxData), Mode: d.Choice(3)}
+		flags := d.U8()
+		m.Track, m.Conditional, m.Always = flags&1 != 0, flags&2 != 0, flags&4 != 0
+		return m
+	})
+	t.In(774, "set_command_minecart", func(d *Decoder) in.Message {
+		return in.CommandCart{Entity: d.VarInt(), Command: d.String(maxData), Track: d.Bool()}
 	})
 	t.In(774, "chat", func(d *Decoder) in.Message {
 		m := in.Chat{Text: d.String(maxChat), Time: d.I64(), Salt: d.I64(), Signed: d.Bool()}

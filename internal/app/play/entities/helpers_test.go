@@ -29,6 +29,7 @@ type testItems struct {
 var lasting = map[key.Key]bool{
 	"minecraft:iron_sword": true, "minecraft:iron_shovel": true, "minecraft:iron_axe": true, "minecraft:bow": true, "minecraft:crossbow": true, "minecraft:trident": true,
 	"minecraft:shield": true, "minecraft:leather_boots": true, "minecraft:iron_boots": true, "minecraft:iron_chestplate": true, "minecraft:flint_and_steel": true, "minecraft:shears": true,
+	"minecraft:fishing_rod": true,
 }
 
 func (t testItems) Damageable(s item.Stack) bool { return lasting[t.data.Items[s.Item].Key] }
@@ -298,6 +299,8 @@ func (b *lab) pass(n int) {
 		b.tickRiders(tk)
 		b.tickLeads(tk)
 		b.tickEffects(tk)
+		b.tickNoises(tk)
+		b.tickTraps(tk)
 		b.sweep(tk)
 	}
 }

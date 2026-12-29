@@ -1,7 +1,3 @@
-advancements:
-  disable-saving: false
-  disabled: [minecraft:story/disabled]
-  strict-dimension-check: false
 anticheat:
   obfuscation: !together
     items:
@@ -23,7 +19,6 @@ block-updates: !together
 chunk-system:
   plugin-loaded-chunk-timeout: 600
 commands:
-  silent-command-block-console: false
   ride-command-allow-player-as-vehicle: false
   server-side-dimension-suggestions: true
   suggest-player-names-when-null-tab-completions: true

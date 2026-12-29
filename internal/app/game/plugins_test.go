@@ -30,6 +30,7 @@ type host struct {
 	lines           []string
 	touched         int
 	own             string // the only command that the plugins have
+	dead            bool   // it runs no commands any more
 	run             func(sender int32)
 	added           func(world string)
 	under           *string // the generator below that of the plugins, nil when they have none
@@ -64,6 +65,9 @@ func (h *host) PlayerAdded(p plugapi.PlayerInfo) error {
 func (h *host) Complete(_ int32, line string) ([]string, error) { return []string{line + "!"}, nil }
 func (h *host) Touch(int32, int32, int32, int32) uint32         { h.touched++; return uint32(h.touched) }
 func (h *host) Command(sender int32, line string) (bool, error) {
+	if h.dead {
+		return false, errors.New("the plugins are gone")
+	}
 	h.lines = append(h.lines, line)
 	if line == h.own {
 		if h.run != nil {
