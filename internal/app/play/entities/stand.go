@@ -276,7 +276,7 @@ func (s *Entities) hurtStand(e *entity.Entity, x *Stand, src Source, amount floa
 	}
 	// Plugins hear of hits on one that nobody sees, too, but have to allow them.
 	hit := Hit{Source: src, Amount: amount, Refused: hidden && !about.ignoresInvulnerable}
-	if !s.env.Listener.Hurting(e, &hit) || hit.Refused || !alive(e) || x.Dead() {
+	if !s.permits(e, &hit) || !alive(e) || x.Dead() {
 		return false
 	}
 	switch {

@@ -91,8 +91,11 @@ func (w ground) Form(l *tick.Level, at geom.BlockPos, to registry.State, by *ent
 func (w ground) Measured(l *tick.Level, at geom.BlockPos) { w.blocks.Measured(l, at) }
 
 func (w ground) Explode(l *tick.Level, x entities.Blast) {
+	if x.Decay == "" && x.Source != nil {
+		x.Decay = w.decayOf(x.Source)
+	}
 	w.blocks.Explode(l, blocks.Explosion{
-		At: x.At, Power: x.Power, Fire: x.Fire, Spares: x.Spares, Source: x.Source, By: x.By, Gust: x.Push, Decay: x.Source != nil && rules(w).on(l, w.decayOf(x.Source)),
+		At: x.At, Power: x.Power, Fire: x.Fire, Spares: x.Spares, Source: x.Source, By: x.By, Gust: x.Push, Decay: x.Decay != "" && rules(w).on(l, x.Decay),
 		Works: x.Works, Walls: x.Walls, Harm: x.Harm, Small: x.Small, Large: x.Large, Sound: x.Sound,
 	})
 }
