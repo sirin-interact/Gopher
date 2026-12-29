@@ -473,6 +473,11 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     }
 
     @Override
+    public void attack(Entity target) {
+        did("attack", target.getEntityId());
+    }
+
+    @Override
     public float getAttackCooldown() {
         return (float) number(Num.ATTACKCOOLDOWN);
     }

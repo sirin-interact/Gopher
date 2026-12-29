@@ -54,7 +54,7 @@ type zone struct {
 func (z *zone) gather(players []*Player) {
 	z.feet, z.flocks = z.feet[:0], z.flocks[:0]
 	for _, p := range players {
-		if p.Mode != Spectator {
+		if p.Mode != Spectator && !p.Unnoticed {
 			z.feet = append(z.feet, foot{entity.ChunkAt(p.Body.Pos), p.Body.Pos})
 		}
 	}

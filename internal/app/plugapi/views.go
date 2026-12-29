@@ -27,6 +27,11 @@ var views = map[string]view{
 	"orbPause": {orbView, setOrb},
 	"score":    {scoreView, (*API).setScore},
 	"died":     {(*API).diedView, setDied},
+	"strikes":  {strikesView, setStrikes},
+	"ignored":  {ignoredView, setIgnored},
+	"alight":   {alightView, setAlight},
+	"cast":     {get: castView},
+	"luck":     {luckView, setLuck},
 }
 
 func playerIn(e *entity.Entity) *entities.Player {
@@ -216,6 +221,78 @@ func setDied(a *API, e *entity.Entity, v *nbt.Compound) bool {
 	return true
 }
 
+// strikesView is how long ago the last hit of a player was, and how long it has to wait for the next strong one.
+func strikesView(a *API, e *entity.Entity) any {
+	p := playerIn(e)
+	if p == nil {
+		return nil
+	}
+	return nbt.NewCompound().Put("since", p.SinceSwing()).Put("pause", a.game.Entities.SwingPause(p))
+}
+
+func setStrikes(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	n, ok := v.Int32("since")
+	p := playerIn(e)
+	if ok = ok && p != nil; ok {
+		p.SetSinceSwing(n)
+	}
+	return ok
+}
+
+func ignoredView(_ *API, e *entity.Entity) any {
+	if p := playerIn(e); p != nil {
+		return truth(p.Unnoticed)
+	}
+	return nil
+}
+
+func setIgnored(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	on, ok := v.Bool(theValue)
+	p := playerIn(e)
+	if ok = ok && p != nil; ok {
+		p.Unnoticed = on
+	}
+	return ok
+}
+
+func alightView(_ *API, e *entity.Entity) any { return truth(e.Alight) }
+
+func setAlight(a *API, e *entity.Entity, v *nbt.Compound) bool {
+	on, ok := v.Bool(theValue)
+	if !ok {
+		return false
+	}
+	a.game.Entities.SetAlight(e, on)
+	if playerIn(e) == nil {
+		kept(e).PutBool("HasVisualFire", on)
+	}
+	return true
+}
+
+// luckView is what the offers of enchanting tables depend on.
+func luckView(_ *API, e *entity.Entity) any {
+	if p := playerIn(e); p != nil {
+		return p.XP.Seed
+	}
+	return nil
+}
+
+func setLuck(_ *API, e *entity.Entity, v *nbt.Compound) bool {
+	n, ok := v.Int32(theValue)
+	p := playerIn(e)
+	if ok = ok && p != nil; ok {
+		p.XP.Seed = n
+	}
+	return ok
+}
+
+func castView(a *API, e *entity.Entity) any {
+	if p := playerIn(e); p != nil {
+		return idOf(a.game.Entities.Cast(p))
+	}
+	return nil
+}
+
 // theValue is the only entry of a compound that stands for a single number.
 const theValue = "value"
 
@@ -273,6 +350,11 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		}
 		return nil, err
 	},
+	"attack": func(a *API, e *entity.Entity, v any) (any, error) {
+		victim, err := a.entity(number(v, theValue))
+		p := playerIn(e)
+		return did(err == nil && p != nil && a.game.Entities.Strike(p, victim))
+	},
 	"stopUsing": func(a *API, e *entity.Entity, _ any) (any, error) {
 		if p := playerIn(e); p != nil {
 			a.game.Entities.StopUsing(p)
@@ -323,6 +405,13 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 	"detonate": func(a *API, e *entity.Entity, v any) (any, error) {
 		power, _ := asked(v).Float64(theValue)
 		return did(finite(power) && a.game.Entities.Detonate(e, power))
+	},
+	"save": func(a *API, e *entity.Entity, _ any) (any, error) {
+		s := a.sessionOf(e)
+		if s != nil {
+			a.game.Sessions.SaveOne(s)
+		}
+		return did(s != nil)
 	},
 	"sent": func(a *API, e *entity.Entity, _ any) (any, error) {
 		list := []int64{}

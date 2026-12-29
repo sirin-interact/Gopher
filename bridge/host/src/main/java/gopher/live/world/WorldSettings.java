@@ -33,6 +33,10 @@ public final class WorldSettings {
         return name;
     }
 
+    public static int getTileEntityCount(HostWorld self) {
+        return (int) self.number("blockEntities");
+    }
+
     private static int count(int number) {
         return Math.max(number, -1);
     }
