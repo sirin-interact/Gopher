@@ -135,7 +135,7 @@ func (l *link) QueueOwn(frame []byte) {
 }
 
 func (l *link) QueueChat(f *buf.Frame) {
-	message, err := l.chats.parse(l.Network, f.B)
+	message, err := l.chatOf(f)
 	if err != nil {
 		l.Log.Errorf("A chat message was dropped: %v", err)
 		return

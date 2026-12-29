@@ -37,7 +37,9 @@ func (f *Frame) Release() {
 	case left < 0:
 		panic("buf: frame released too often")
 	case left == 0 && f.Size != 0 && cap(f.B) == classes[f.Size-1]:
-		f.B = f.B[:0]
+		if f.B = f.B[:0]; f.Made.Load() != nil {
+			f.Made.Store(nil)
+		}
 		pools[f.Size-1].Put(f)
 	}
 }
