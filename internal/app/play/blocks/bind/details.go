@@ -78,6 +78,35 @@ func (l Events) Blessing(at blocks.Place, p *entity.Entity, x *blocks.Blessing) 
 	return !e.Cancelled
 }
 
+func (l Events) Harvesting(p blocks.Player, at blocks.Place, off bool, drops *[]item.Stack) bool {
+	if !l.Bus.Wants(event.KindHarvest) {
+		return true
+	}
+	e := event.Harvest{P: idOfPlayer(p), Block: at.Pos, Hand: hand(off), Drops: *drops}
+	l.Bus.Fire(&e)
+	*drops = e.Drops
+	return !e.Cancelled
+}
+
+func (l Events) Shearing(p blocks.Player, at blocks.Place, tool item.Stack, off bool, drops *[]item.Stack) bool {
+	if !l.Bus.Wants(event.KindShearBlock) {
+		return true
+	}
+	e := event.ShearBlock{P: idOfPlayer(p), Block: at.Pos, Tool: tool, Hand: hand(off), Drops: *drops}
+	l.Bus.Fire(&e)
+	*drops = e.Drops
+	return !e.Cancelled
+}
+
+func (l Events) Potting(p blocks.Player, at blocks.Place, plant item.Stack, in bool) bool {
+	if !l.Bus.Wants(event.KindFlowerPot) {
+		return true
+	}
+	e := event.FlowerPot{P: idOfPlayer(p), Block: at.Pos, It: plant, Places: in}
+	l.Bus.Fire(&e)
+	return !e.Cancelled
+}
+
 func (l Events) Opening(w *tick.Level, by *entity.Entity, paired bool, changes *[]blocks.Change) bool {
 	if !l.Bus.Wants(event.KindPortalCreate) {
 		return true

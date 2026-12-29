@@ -14,6 +14,8 @@ type Space struct {
 	Blocks world.Blocks
 	shapes *Shapes
 	found  []geom.AABB
+	odd    bool // some blocks of the last search are no cubes, so that what they put in the way depends on more than the place
+	swept  bool // found has everything on the last way
 	spare  []geom.AABB
 	steps  []float32
 }
@@ -38,13 +40,6 @@ func (c cells) tooMany() bool {
 	return x <= 0 || y <= 0 || z <= 0 || x > most || y > most || z > most || x*y > most || x*y*z > most
 }
 
-func outer(d, size int32) int {
-	if d == 0 || d == size {
-		return 1
-	}
-	return 0
-}
-
 // search calls visit with every state whose shape may reach into area until visit returns false. It fails when one of
 // the blocks inside of area is not loaded.
 func (s *Space) search(area geom.AABB, visit func(geom.BlockPos, registry.State) bool) (loaded bool) {
@@ -53,27 +48,34 @@ func (s *Space) search(area geom.AABB, visit func(geom.BlockPos, registry.State)
 		return false
 	}
 	blocks := world.ReaderOf(s.Blocks)
-	sx, sy, sz := c.to.X-c.from.X, c.to.Y-c.from.Y, c.to.Z-c.from.Z
-	for dy := range sy + 1 {
-		for dz := range sz + 1 {
-			sides := outer(dy, sy) + outer(dz, sz)
-			for dx := range sx + 1 {
-				outside := sides + outer(dx, sx)
-				if outside == 3 {
-					continue
-				}
-				p := geom.BlockPos{X: c.from.X + dx, Y: c.from.Y + dy, Z: c.from.Z + dz}
-				state, ok := blocks.Get(p)
-				if !ok && outside == 0 {
+	var states [16]registry.State
+	for y := c.from.Y; y <= c.to.Y; y++ {
+		outer := uint8(0)
+		if y == c.from.Y || y == c.to.Y {
+			outer = 1
+		}
+		for z := c.from.Z; z <= c.to.Z; z++ {
+			outside := outer
+			if z == c.from.Z || z == c.to.Z {
+				outside++
+			}
+			for x := c.from.X; x <= c.to.X; {
+				n, found := blocks.Row(geom.BlockPos{X: x, Y: y, Z: z}, c.to.X-x+1, &states)
+				if found == world.Missing && outside == 0 && x < c.to.X && x+n-1 > c.from.X {
 					return false
 				}
-				o := &s.shapes.states[state]
-				if !ok || o.kind == passable || outside > 0 && !o.large && !o.moves || outside == 2 && !o.moves {
-					continue
+				if found == world.Filled {
+					for i, state := range states[:n] {
+						at, sides := x+int32(i), outside
+						if at == c.from.X || at == c.to.X {
+							sides++
+						}
+						if s.shapes.states[state].reach > sides && !visit(geom.BlockPos{X: at, Y: y, Z: z}, state) {
+							return true
+						}
+					}
 				}
-				if !visit(p, state) {
-					return true
-				}
+				x += n
 			}
 		}
 	}
@@ -82,7 +84,7 @@ func (s *Space) search(area geom.AABB, visit func(geom.BlockPos, registry.State)
 
 // collect fills found with the boxes in area.
 func (s *Space) collect(area geom.AABB, feet float64, st Stance) bool {
-	s.found = s.found[:0]
+	s.found, s.odd = s.found[:0], false
 	return s.search(area, func(p geom.BlockPos, state registry.State) bool {
 		s.append(area, p, state, feet, st)
 		return true
@@ -96,6 +98,7 @@ func (s *Space) append(area geom.AABB, p geom.BlockPos, state registry.State, fe
 		}
 		return
 	}
+	s.odd = true
 	s.spare = s.shapes.appendBoxes(s.spare[:0], state, p, feet, st)
 	for _, b := range s.spare {
 		if collide(area, b) {
@@ -139,7 +142,7 @@ func (s *Space) Slide(box geom.AABB, d geom.Vec3, step float32, grounded bool, s
 	}
 	got := s.slide(box, d)
 	landed := d.Y < 0 && got.Y != d.Y
-	if step <= 0 || !landed && !grounded || got.X == d.X && got.Z == d.Z {
+	if s.swept = step <= 0 || !landed && !grounded || got.X == d.X && got.Z == d.Z; s.swept {
 		return got, true
 	}
 	base := box
@@ -169,6 +172,18 @@ func (s *Space) Slide(box geom.AABB, d geom.Vec3, step float32, grounded bool, s
 		}
 	}
 	return got, true
+}
+
+// Arrive is Slide, and it also tells whether something solid is inside of end, which is about where box is after the whole way d.
+func (s *Space) Arrive(box geom.AABB, d geom.Vec3, step float32, grounded bool, st Stance, end geom.AABB) (got geom.Vec3, blocked, loaded bool) {
+	s.swept = false
+	if got, loaded = s.Slide(box, d, step, grounded, st); !loaded {
+		return got, false, false
+	}
+	if !s.swept || s.odd {
+		return got, s.Stuck(end, st), true
+	}
+	return got, slices.ContainsFunc(s.found, func(b geom.AABB) bool { return Overlap(end, b) }), true
 }
 
 // slide moves along one axis after the other: up or down first, then the longer way.

@@ -10,6 +10,8 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/publish"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
@@ -28,6 +30,8 @@ const (
 type talk struct {
 	chatHeat   int
 	orderHeat  int
+	tabHeat    int
+	recipeHeat int
 	wanted     *in.Suggest // the newest request without an answer
 	completing bool        // plugins are at work on one
 }
@@ -48,7 +52,9 @@ func (p *Player) turn() {
 	if p.walk.end(p); p.gone {
 		return
 	}
-	p.talk.chatHeat, p.talk.orderHeat = max(0, p.talk.chatHeat-1), max(0, p.talk.orderHeat-1)
+	for _, heat := range []*int{&p.talk.chatHeat, &p.talk.orderHeat, &p.talk.tabHeat, &p.talk.recipeHeat} {
+		*heat = max(0, *heat-1)
+	}
 	set, now := p.s.Settings(), p.s.now
 	if limit := uint64(set.IdleTimeout.Seconds() * ticksPerSecond); limit > 0 && now-p.active > limit {
 		p.active = now // a plugin may let the player stay
@@ -88,7 +94,9 @@ func (p *Player) handle(m in.Message) {
 		p.configure(m)
 		return
 	case in.Suggest:
-		p.talk.wanted = &m
+		if !p.floods(&p.talk.tabHeat, p.s.Settings().Tabs) {
+			p.talk.wanted = &m
+		}
 		return
 	case in.Payload:
 		p.channels.hear(m)
@@ -112,6 +120,10 @@ func (p *Player) handle(m in.Message) {
 		}
 	case in.UseOn:
 		p.change(m, m.Seq)
+	case in.Recipe:
+		if !p.floods(&p.talk.recipeHeat, p.s.Settings().Recipes) {
+			p.pass(m)
+		}
 	case in.Use:
 		p.change(m, m.Seq)
 	case in.Attack, in.Interact, in.Swing, in.Command:
@@ -189,8 +201,14 @@ func (p *Player) reach(all bool) {
 }
 
 func (p *Player) configure(m in.Settings) {
+	if m != p.settings {
+		if p.s.events.Adjusting(p, m); p.gone {
+			return
+		}
+	}
 	p.settings = m
 	p.unlisted.Store(!m.Listed)
+	p.viewer.SetReading(p.reading())
 	p.viewer.SetView(p.View())
 	p.s.opt.Game.Configure(p.body, m)
 	p.pass(m)
@@ -199,6 +217,14 @@ func (p *Player) configure(m in.Settings) {
 // legal reports whether a line has only characters that somebody can type.
 func legal(line string) bool {
 	return !strings.ContainsFunc(line, func(r rune) bool { return r < ' ' || r == 0x7F || r == '§' })
+}
+
+// floods ends the session of a client that asks for too much.
+func (p *Player) floods(heat *int, limit Spam) bool {
+	if *heat += limit.Step; limit.Most > 0 && *heat > limit.Most && p.op == 0 {
+		p.Kick(translate("disconnect.spam"))
+	}
+	return p.gone
 }
 
 // typed checks a line and ends the session of those who type too much.
@@ -358,7 +384,21 @@ func (p *Player) say(m in.Chat, line string, said *Said) {
 	p.s.Chat(message, said.To)
 }
 
+func (p *Player) reading() publish.Reading {
+	return publish.Reading(min(p.settings.ChatMode, chatHidden))
+}
+
+// all reports whether a list is that of everybody who is in the game now.
+func (s *Service) all(list []*Player) bool {
+	now := s.Players()
+	return len(list) == len(now) && (len(list) == 0 || &list[0] == &now[0])
+}
+
 func (s *Service) toEach(to []*Player, m out.Message) {
+	if s.all(to) {
+		s.opt.Publisher.Readers(m)
+		return
+	}
 	f := s.opt.Publisher.Frame(m)
 	if f == nil {
 		return
@@ -366,7 +406,7 @@ func (s *Service) toEach(to []*Player, m out.Message) {
 	defer f.Release()
 	for _, p := range to {
 		if !p.gone && p.settings.ChatMode != chatHidden {
-			p.link.Queue(f)
+			p.viewer.Queue(f)
 		}
 	}
 }
@@ -374,6 +414,15 @@ func (s *Service) toEach(to []*Player, m out.Message) {
 // Chat sends a message of a player to those who want to read any. Clients count these messages, so there is no other way.
 // They refuse them from somebody who is not on their list, and get the same words as a system message then.
 func (s *Service) Chat(m *out.PlayerChat, to []*Player) {
+	sender := s.byID[m.Sender]
+	if s.all(to) {
+		var known entity.UUID
+		if sender != nil && sender.tab.ready {
+			known = sender.profile.ID
+		}
+		s.opt.Publisher.Chat(known, m, &out.SystemChat{Text: s.inWords(m)})
+		return
+	}
 	f := s.opt.Publisher.Frame(m)
 	if f == nil {
 		return
@@ -385,18 +434,17 @@ func (s *Service) Chat(m *out.PlayerChat, to []*Player) {
 			words.Release()
 		}
 	}()
-	sender := s.byID[m.Sender]
 	for _, p := range to {
 		switch {
 		case p.gone || p.settings.ChatMode >= chatSystemOnly:
 		case sender != nil && sender.listedFor(p):
-			p.link.QueueChat(f)
+			p.viewer.QueueChat(f)
 		default:
 			if words == nil {
 				words = s.opt.Publisher.Frame(&out.SystemChat{Text: s.inWords(m)})
 			}
 			if words != nil {
-				p.link.Queue(words)
+				p.viewer.Queue(words)
 			}
 		}
 	}

@@ -126,12 +126,25 @@ type Settings struct {
 	ChatLines, CommandLines int
 	Unlimited               []string
 	NoTab                   bool // clients neither learn the commands nor get suggestions
+	Tabs, Recipes           Spam // requests for suggestions, and clicks in the recipe book
+
+	NoLegacy bool     // clients before 1.7 get no answer
+	Doors    []string // what has to stand before the @ in the address, empty when it does not matter
 
 	HideAddrs bool // in the log
 
 	// These replace the usual messages when they are set.
 	Full, NotWhitelisted, Flying, FlyingVehicle text.Text
 	Closed                                      text.Text // while nobody can log in
+}
+
+// Spam limits what a client asks for. The count rises by Step each time and falls by one per tick. Without Most there is no limit.
+type Spam struct{ Step, Most int }
+
+// opens reports whether somebody may see and enter the server by an address.
+func (s *Settings) opens(host string) bool {
+	id, _, _ := strings.Cut(host, "@")
+	return len(s.Doors) == 0 || strings.Contains(host, "@") && slices.Contains(s.Doors, id)
 }
 
 func (s Settings) completed() *Settings {
@@ -357,6 +370,7 @@ func (s *Service) Save(done func(error)) {
 func (s *Service) Disconnect(reason text.Text) {
 	s.sendAway(reason)
 	for _, p := range slices.Clone(s.players) {
+		p.viewer.CatchUp()
 		p.link.Close(reason)
 		s.leave(p, s.opt.Plain(reason))
 	}
@@ -392,5 +406,5 @@ func (s *Service) Greet(with []out.Message) { s.opt.Static, s.static = with, nil
 // Broadcast shows a system message to everybody and writes it to the log.
 func (s *Service) Broadcast(t text.Text) {
 	s.log.Infof("%s", s.opt.Plain(t))
-	s.toEach(s.players, &out.SystemChat{Text: t})
+	s.opt.Publisher.Readers(&out.SystemChat{Text: t})
 }

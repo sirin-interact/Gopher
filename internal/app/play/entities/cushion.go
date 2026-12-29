@@ -148,7 +148,7 @@ func (s *Entities) putCushion(p *Player, slot int, off bool, st item.Stack, on g
 	if own, ok := s.part(st, cushionPart).(string); ok {
 		color = own
 	}
-	e := s.unpack(r.Level, kind, st, spot, nbt.NewCompound().Put("block_pos", []int32{at.X, at.Y, at.Z}).Put("color", color))
+	e := s.unpack(s.roomOf(p.Entity), kind, st, spot, nbt.NewCompound().Put("block_pos", []int32{at.X, at.Y, at.Z}).Put("color", color))
 	if e == nil {
 		return false
 	}

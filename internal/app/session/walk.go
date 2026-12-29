@@ -192,11 +192,17 @@ func (p *Player) allowed(from *entity.Body, to geom.Vec3) bool {
 	}
 	scale := set.MovedTooQuickly / usualSpeed
 	if whole := minus(to, w.start); squared(whole)-squared(from.Vel) > limit*scale*scale*float64(count) {
-		p.scold("%s moved too quickly! %v,%v,%v", p.profile.Name, whole.X, whole.Y, whole.Z)
-		return false
+		ok, warns := p.fails(to, TooQuickly, true)
+		if warns {
+			p.scold("%s moved too quickly! %v,%v,%v", p.profile.Name, whole.X, whole.Y, whole.Z)
+		}
+		if !ok {
+			return false
+		}
 	}
 	if p.level.Blocks.Column(chunkOf(to)) == nil {
-		return false
+		ok, _ := p.fails(to, IntoTheUnknown, false)
+		return ok
 	}
 	if p.mode == spectator {
 		return true
@@ -211,10 +217,27 @@ func (p *Player) allowed(from *entity.Body, to geom.Vec3) bool {
 		rest.Y = 0
 	}
 	if wrong := p.mode != creative && squared(rest) > set.MovedWrongly; wrong && !s.Stuck {
-		p.scold("%s moved wrongly!", p.profile.Name)
-		return false
+		ok, warns := p.fails(to, Wrongly, true)
+		if warns {
+			p.scold("%s moved wrongly!", p.profile.Name)
+		}
+		if !ok {
+			return false
+		}
 	}
-	return !s.Blocked
+	if s.Blocked {
+		ok, _ := p.fails(to, IntoBlock, false)
+		return ok
+	}
+	return true
+}
+
+// fails asks whether a player may go somewhere although it cannot, and whether that is worth a warning.
+func (p *Player) fails(to geom.Vec3, why uint8, warns bool) (ok, warn bool) {
+	x := Mistake{why, warns}
+	before := p.walk.last
+	ok = p.s.events.Failing(p, to, &x)
+	return ok && !p.gone && p.walk.last == before, x.Warns
 }
 
 const scoldEvery = 20 // ticks

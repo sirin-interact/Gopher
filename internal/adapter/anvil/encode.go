@@ -39,6 +39,8 @@ const (
 	keyBlockTicks    = "block_ticks"
 	keyFluidTicks    = "fluid_ticks"
 	keyPaperLight    = "starlight.light_version"
+	keyBlocks        = "block_states" // of a section
+	keyBiomes        = "biomes"
 	keyLegacy        = "entities" // of chunks, before they had files of their own
 )
 
@@ -244,7 +246,7 @@ func (p *packer) appendData(b []byte, n, atLeast int) []byte {
 func (c *dialect) appendBlocks(b []byte, p *packer, stored world.Packed) []byte {
 	p.open(stored, world.Volume)
 	defer p.close()
-	b = nbt.AppendHeader(b, nbt.CompoundKind, "block_states")
+	b = nbt.AppendHeader(b, nbt.CompoundKind, keyBlocks)
 	list := nbt.String
 	for i := range p.palette {
 		if !c.alone(registry.State(p.value(i))) {
@@ -262,7 +264,7 @@ func (c *dialect) appendBlocks(b []byte, p *packer, stored world.Packed) []byte 
 func (c *dialect) appendBiomes(b []byte, p *packer, stored world.Packed) []byte {
 	p.open(stored, c.data.BiomeSize)
 	defer p.close()
-	b = nbt.AppendHeader(b, nbt.CompoundKind, "biomes")
+	b = nbt.AppendHeader(b, nbt.CompoundKind, keyBiomes)
 	b = nbt.AppendListHeader(nbt.AppendHeader(b, nbt.ListKind, "palette"), nbt.String, len(p.palette))
 	for i := range p.palette {
 		b = nbt.AppendString(b, string(c.biomes.Key(registry.ID(p.value(i)))))
@@ -325,8 +327,16 @@ func (c *dialect) appendSections(b []byte, p *packer, im *world.Image, lowest in
 		n++
 		b = append(nbt.AppendHeader(b, nbt.Byte, "Y"), byte(lowest+int32(i)-1))
 		if blocks {
-			b = c.appendBlocks(b, p, im.Blocks(i))
-			b = c.appendBiomes(b, p, im.Biomes(i))
+			if v, foreign := more.Get(keyBlocks); foreign && c.keeps(v, im.Blocks(i), world.Volume, c.blockCells) {
+				b = appendEntry(b, keyBlocks, v)
+			} else {
+				b = c.appendBlocks(b, p, im.Blocks(i))
+			}
+			if v, foreign := more.Get(keyBiomes); foreign && c.keeps(v, im.Biomes(i), c.data.BiomeSize, c.biomeCells) {
+				b = appendEntry(b, keyBiomes, v)
+			} else {
+				b = c.appendBiomes(b, p, im.Biomes(i))
+			}
 		}
 		if sky {
 			b = appendLight(b, "SkyLight", im.Levels(world.Sky, i))
@@ -335,7 +345,9 @@ func (c *dialect) appendSections(b []byte, p *packer, im *world.Image, lowest in
 			b = appendLight(b, "BlockLight", im.Levels(world.Glow, i))
 		}
 		for name, v := range more.All() {
-			b = appendEntry(b, name, v)
+			if name != keyBlocks && name != keyBiomes || !blocks {
+				b = appendEntry(b, name, v)
+			}
 		}
 		b = append(b, byte(nbt.End))
 	}

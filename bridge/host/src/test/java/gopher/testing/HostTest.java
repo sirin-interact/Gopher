@@ -194,6 +194,25 @@ class HostTest {
                 () -> assertTrue(run.logged("A command of the core"), run::toString));
     }
 
+    /** Frameworks for commands tell clients in an event what words their commands take. */
+    @ParameterizedTest
+    @MethodSource("versions")
+    void pluginsOfferTreesForTheirCommands(String version) throws IOException {
+        install("plain", "eye");
+        HostRun run = HostRun.start(version, folder, "plugins", script("join Alice", "tree Alice", "as Alice eye lift").toString());
+        List<String> nodes = run.results("node");
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertTrue(nodes.stream().anyMatch(node -> node.contains("name=eye,")), run::toString),
+                () -> assertTrue(nodes.stream().anyMatch(node -> node.contains("name=lift,")), run::toString),
+                () -> assertTrue(nodes.stream().anyMatch(node ->
+                        node.contains("name=times,") && node.contains("minimum=1.0, maximum=5.0")), run::toString),
+                () -> assertTrue(nodes.stream().anyMatch(node -> node.contains("name=plain,")), run::toString),
+                () -> assertFalse(nodes.stream().anyMatch(node -> node.contains("name=secret,") || node.contains("eyeplugin:eye")),
+                        run::toString),
+                () -> assertFalse(run.logged("could not run the command"), run::toString));
+    }
+
     /** Plugins that make commands while the server runs ask for a reload of the data to have them registered. */
     @ParameterizedTest
     @MethodSource("versions")

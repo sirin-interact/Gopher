@@ -41,6 +41,7 @@ public final class LiveChecks {
     public static void run(HostRuntime started, MemoryCore memory, Path idl) throws IOException {
         runtime = started;
         core = memory;
+        core.meanwhile(() -> ticks(1));
         schema = idl;
         runtime.load();
         runtime.enable(false);

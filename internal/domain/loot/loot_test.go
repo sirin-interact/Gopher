@@ -102,6 +102,11 @@ func TestSmallTables(t *testing.T) {
 	if got := tally(t, l, "weights", Context{Luck: 1}, 4000); !near(got["apple"], 1500, 120) {
 		t.Errorf("weights with luck: %v", got)
 	}
+	l.Lucky = true
+	if got := tally(t, l, "weights", Context{}, 4000); !near(got["apple"], 3000, 120) {
+		t.Errorf("weights with the other formula and without luck: %v", got)
+	}
+	l.Lucky = false
 	split, err := l.Roll(nil, "minecraft:split", &Context{Rand: newRand()})
 	if err != nil || len(split) != 3 || split[0].Count != 16 || split[2].Count != 8 {
 		t.Errorf("split: %+v %v", split, err)
@@ -133,6 +138,9 @@ func TestSmallTables(t *testing.T) {
 	}
 	if got := len(must(t, l, "huge")); got != maxStacks {
 		t.Errorf("a huge table gave %d stacks", got)
+	}
+	if got, err := l.Roll(nil, "minecraft:raised", &Context{Rand: newRand(), Hoarding: true}); err != nil || len(got) != 1 || got[0].Count != 5 {
+		t.Errorf("stacks as large as they come: %+v (%v)", got, err)
 	}
 	if got, err := l.Roll(nil, "minecraft:partly", &Context{Rand: newRand()}); err == nil || len(got) != 1 {
 		t.Errorf("a partly broken table gave %+v (%v)", got, err)

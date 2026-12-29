@@ -33,6 +33,8 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 		Beings: g.beings, Machines: orders{g}, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, Settings: func(l *tick.Level) blocks.Settings { return g.landOf(l.Dim).settings.Blocks }, Chained: o.Chained, Frozen: o.Frozen, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals, Structures: g.workStructure,
 		Feat: g.progress.Feat, Feats: g.feats,
 	}
+	g.goods.Loot.Lucky = o.LuckyLoot
+	g.goods.Decided = func(l *tick.Level) *blocks.Settings { return &g.landOf(l.Dim).settings.Blocks }
 	env.Listener = mining{blocks.Quiet{}, g}
 	if g.api != nil {
 		env.Listener = mining{clicks{g.blockEvents(), g}, g}
@@ -50,6 +52,9 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 	}}
 	if g.opt.Plugins != nil {
 		g.windows.Bus = g.opt.Plugins.Bus
+	}
+	if g.api != nil {
+		g.windows.Worn = g.api.Worn
 	}
 	g.hands = bind.NewHands(g.blocks.Table(), g.beings, windows{g})
 	g.hands.Master = func(p *entities.Player) bool {

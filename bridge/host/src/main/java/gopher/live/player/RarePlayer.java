@@ -20,14 +20,6 @@ public final class RarePlayer {
     private static final int USUAL_SLOW = 80;
 
     /** What the client of a player holds down. */
-    private record Keys(boolean isForward, boolean isBackward, boolean isLeft, boolean isRight, boolean isJump,
-            boolean isSneak, boolean isSprint) implements Input {
-        static Keys of(int bits) {
-            return new Keys((bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0, (bits & 16) != 0,
-                    (bits & 32) != 0, (bits & 64) != 0);
-        }
-    }
-
     private RarePlayer() {}
 
     private static int number(HostEntity self, String field) {
@@ -43,7 +35,7 @@ public final class RarePlayer {
     }
 
     public static Input getCurrentInput(HostEntity self) {
-        return Keys.of(number(self, "keys"));
+        return new HostInput(number(self, "keys"));
     }
 
     // ---- what the client says ----

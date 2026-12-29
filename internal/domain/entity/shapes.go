@@ -16,8 +16,7 @@ type Shapes struct {
 
 type obstacle struct {
 	kind  solidity
-	large bool // reaches into other blocks
-	moves bool
+	reach uint8 // one more than the sides on which it may be outside of an area and still get in the way there
 	shape uint16
 }
 
@@ -93,9 +92,8 @@ func NewShapes(d *registry.Data) *Shapes {
 			s.dams[i] = d.Tagged(blocks, "minecraft:blocks_fluid_flow", info.Block)
 		}
 		o := &s.states[i]
-		o.shape, o.large = info.Collision, info.Flags&registry.LargeCollision != 0
+		o.shape = info.Collision
 		class, shape := d.Blocks[info.Block].Class, d.Shapes[info.Collision]
-		o.moves = class == "MovingPistonBlock"
 		switch {
 		case class == "ScaffoldingBlock":
 			o.kind = scaffold
@@ -108,6 +106,15 @@ func NewShapes(d *registry.Data) *Shapes {
 			o.kind = cube
 		default:
 			o.kind = boxes
+		}
+		switch {
+		case o.kind == passable:
+		case class == "MovingPistonBlock":
+			o.reach = 3
+		case info.Flags&registry.LargeCollision != 0:
+			o.reach = 2
+		default:
+			o.reach = 1
 		}
 	}
 	return s

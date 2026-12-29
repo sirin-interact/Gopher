@@ -2,6 +2,7 @@ package entities
 
 import (
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -24,6 +25,8 @@ type Settings struct {
 	ItemLives                           map[key.Key]int32 // of some items
 	ArrowLife, FreeArrowLife, MobArrows int32             // those of players, from creative mode and of everybody else
 	TridentLife                         int32
+	FlyingArrows                        int32             // ticks after which one ages as if it was stuck, below 0 for never
+	Lives                               map[key.Key]int32 // of entities of other types
 
 	Hunger Hunger
 
@@ -34,37 +37,48 @@ type Settings struct {
 
 	NoAnimals bool // nothing peaceful appears by itself
 
-	Pushes int32 // beings that push one in a tick
+	Leniency float64 // blocks that a player may touch beyond its reach, because its client is ahead
+
+	Pushes          int32 // beings that push one in a tick
+	CrampedPlayers  bool  // too many beings in one place hurt players too
+	CrampedClimbers bool  // and those that hold on to a ladder
+	FreeVessels     bool  // boats and minecarts obey OnlyPlayersPush too
 
 	SpawnReach int32 // chunks around a player in which beings appear
 	Shared     bool  // all players share one limit instead of having their own
 	SpawnLight int32 // most light of blocks that monsters stand, below 0 for that of the dimension
 	Groups     map[string]Group
+	Cylinder   bool // the distances in Groups count apart for the height, not as an ellipsoid
 	NoArrivals bool // nothing appears by itself
 
 	QuickShields bool // a hit that a shield stops is not followed by a pause
 	LazyGear     bool // what somebody holds counts from the next tick on, not at once
 
-	DullCaged, DullSwim bool    // what comes out of a spawner has no will of its own, but keeps its head above water
-	StillStands         bool    // armor stands never move
-	NoCrits, KeepSprint bool    // when players hit
-	MildZombies         bool    // that leave villagers alone
-	OnlyPlayersPush     bool    // beings
-	LooseShots          bool    // that do not get the speed of whoever shoots
-	LoosePearls         bool    // ender pearls belong to their chunks, as up to 1.21.1
-	Lead                float64 // blocks at which one breaks
-	BabySpeed           float64 // that small zombies have more, as a share
-	TrapOdds            float64 // of a skeleton horse in lightning, for each point of difficulty
-	FlatMerge           bool    // items flow together sideways only
-	MostInOrb           int32   // experience, below 1 for no limit
-	HangingCheck        int32   // ticks between two looks whether a wall is still there
-	BiteLeast, BiteMost int32   // ticks until a fish comes
-	CountAll            bool    // those that did not appear by themselves fill the limits too
+	DullCaged, DullSwim bool     // what comes out of a spawner has no will of its own, but keeps its head above water
+	StillStands         bool     // armor stands never move
+	NoCrits, KeepSprint bool     // when players hit
+	MildZombies         bool     // that leave villagers alone
+	OnlyPlayersPush     bool     // beings
+	LooseShots          bool     // that do not get the speed of whoever shoots
+	LoosePearls         bool     // ender pearls belong to their chunks, as up to 1.21.1
+	StrayPearls         bool     // and forget with them who threw them
+	Lead                float64  // blocks at which one breaks
+	BabySpeed           float64  // that small zombies have more, as a share
+	TrapOdds            float64  // of a skeleton horse in lightning, for each point of difficulty
+	FlatMerge           bool     // items flow together sideways only
+	WalledMerge         bool     // and not where a block is between them
+	OrbGroups           int32    // orbs of different ones never flow together
+	Banned              []string // NBT paths that items say nothing about to the beings that come out of them
+	MostInOrb           int32    // experience, below 1 for no limit
+	HangingCheck        int32    // ticks between two looks whether a wall is still there
+	BiteLeast, BiteMost int32    // ticks until a fish comes
+	CountAll            bool     // those that did not appear by themselves fill the limits too
 	Slimes              Slimes
 	Lived               int64             // ticks that players spent near any chunk, below 0 to count them
 	Refills             loot.Refills      // of what vehicles carry
+	KindTraders         bool              // prices never fall because nobody buys something
+	Hoarding            bool              // loot comes in stacks that are larger than usual when its table says so
 	Saved               map[key.Key]int32 // the most entities of a type that are saved with one chunk
-	Untold              []string          // paths in the data of entities that count for nothing in an item
 
 	Dozes    [Herds]Doze
 	Unseen   bool // spectators keep nothing awake
@@ -84,6 +98,8 @@ type Group struct {
 	Limit      int32 // for each player
 	Every      int32 // ticks between the attempts, 0 for never
 	Stay, Gone int32 // blocks from a player: they never vanish within the first, and at once beyond the second
+	// The same upwards and downwards.
+	StayUp, GoneUp int32
 }
 
 // Hunger is the exhaustion that actions cost.
@@ -95,11 +111,12 @@ type Hunger struct {
 // Usual are the settings of the game.
 func Usual() Settings {
 	return Settings{
-		Merge: 0.5, ItemLife: thingLife, ArrowLife: arrowLife, FreeArrowLife: arrowLife, MobArrows: arrowLife, TridentLife: arrowLife,
+		Merge: 0.5, ItemLife: thingLife, ArrowLife: arrowLife, FreeArrowLife: arrowLife, MobArrows: arrowLife, TridentLife: arrowLife, FlyingArrows: flyingArrows,
 		Hunger:     Hunger{Hit: attackCost, Jump: jumpCost, SprintJump: sprintJumpCost, Heal: healCost, Sprint: sprintCost, Swim: swimCost},
-		VoidDamage: voidDamage, VoidDepth: voidDepth, Pushes: mostPushes, SpawnReach: spawnReach, SpawnLight: -1, Lived: -1,
-		Lead: leadBreaks, BabySpeed: babySpeed, TrapOdds: trapOdds, MostInOrb: -1, HangingCheck: looksEvery, BiteLeast: 100, BiteMost: 600,
-		Slimes: Slimes{Salt: slimeSalt, Deep: deepSlime, Low: 50, High: 70}, Untold: []string{"Pos", "Motion", "sleeping_pos"},
+		VoidDamage: voidDamage, VoidDepth: voidDepth, Pushes: mostPushes, Leniency: lagReach, SpawnReach: spawnReach, SpawnLight: -1, Lived: -1,
+		Lead: leadBreaks, BabySpeed: babySpeed, TrapOdds: trapOdds, MostInOrb: -1, HangingCheck: looksEvery, BiteLeast: 100, BiteMost: 600, OrbGroups: orbGroups,
+		Banned: []string{"Pos", "Motion", "sleeping_pos"},
+		Slimes: Slimes{Salt: slimeSalt, Deep: deepSlime, Low: 50, High: 70},
 	}
 }
 
@@ -138,13 +155,26 @@ func (r *room) settle(s *Entities, set Settings) {
 			r.saved[id] = most
 		}
 	}
-	r.untold = nil
-	for _, written := range set.Untold {
-		if path, err := command.ParsePath(written); err != nil {
-			s.warn(fmt.Errorf("the path %q in the data of entities: %w", written, err))
-		} else {
-			r.untold = append(r.untold, path)
+	r.ages = nil
+	for name, life := range set.Lives {
+		if id := s.Types.ID(name); id != registry.None && id != s.known.player && life >= 0 {
+			if r.ages == nil {
+				r.ages = make([]int32, len(s.data.Entities))
+				for i := range r.ages {
+					r.ages[i] = math.MaxInt32
+				}
+			}
+			r.ages[id] = life
 		}
+	}
+	r.banned = nil
+	for _, text := range set.Banned {
+		path, err := command.ParsePath(text)
+		if err != nil {
+			s.warn(fmt.Errorf("%q is no path to data of entities: %w", text, err))
+			continue
+		}
+		r.banned = append(r.banned, path)
 	}
 	r.doze = 0
 	for _, d := range set.Dozes {
@@ -162,9 +192,10 @@ func (r *room) settle(s *Entities, set Settings) {
 		}
 	}
 	r.groups = append(r.groups[:0], s.data.Categories...)
-	r.every = make([]int32, len(r.groups))
+	r.every, r.heights, r.round = make([]int32, len(r.groups)), make([][2]int32, len(r.groups)), !set.Cylinder
 	for i := range r.groups {
 		c := &r.groups[i]
+		r.heights[i] = [2]int32{c.Stay, c.Vanish}
 		r.settleGroup(s, i)
 		own, ok := set.Groups[c.Name]
 		if !ok {
@@ -176,7 +207,23 @@ func (r *room) settle(s *Entities, set Settings) {
 		if own.Gone >= 0 {
 			c.Vanish = own.Gone
 		}
+		if own.StayUp >= 0 {
+			r.heights[i][0] = own.StayUp
+		}
+		if own.GoneUp >= 0 {
+			r.heights[i][1] = own.GoneUp
+		}
+		r.round = r.round && r.heights[i] == [2]int32{c.Stay, c.Vanish}
 	}
+}
+
+// beyond reports whether a player is further away than the distances of a group.
+func (r *room) beyond(p *Player, at geom.Vec3, side, up int32) bool {
+	x, y, z := p.Body.Pos.X-at.X, p.Body.Pos.Y-at.Y, p.Body.Pos.Z-at.Z
+	if r.set.Cylinder {
+		return x*x+z*z > sq(side) || y*y > sq(up)
+	}
+	return (x*x+z*z)/sq(max(side, 1))+y*y/sq(max(up, 1)) > 1
 }
 
 // settleGroup gives a category of mobs the limit and the pace that the owner wants.

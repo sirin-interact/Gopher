@@ -19,6 +19,12 @@ type Offer struct {
 
 func (o *Offer) SoldOut() bool { return o.Uses >= o.MaxUses }
 
+// Rewards reports whether a player gets experience for a trade.
+func (o *Offer) Rewards() bool {
+	on, known := o.Extra.Bool("rewardExp")
+	return on || !known
+}
+
 // Price returns the first item with the count that is asked for now.
 func (o *Offer) Price(c *Catalog) Stack {
 	extra := max(int32(math.Floor(float64(float32(o.First.Count)*float32(max(o.Demand, 0))*o.PriceFactor))), 0)

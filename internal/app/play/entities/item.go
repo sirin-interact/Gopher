@@ -125,6 +125,17 @@ func (it *Item) mergeable(s *Entities) bool {
 	return it.Delay != NeverPicked && it.age != ageless && it.age < it.life && it.Stack.Count < s.env.Items.StackSize(it.Stack)
 }
 
+// walled reports whether a block between two things keeps them from flowing together.
+func (r *room) walled(space *entity.Space, a, b *entity.Entity) bool {
+	return r.set.WalledMerge && !space.Clear(middleOf(a), middleOf(b))
+}
+
+func middleOf(e *entity.Entity) geom.Vec3 {
+	at := e.Body.Pos
+	at.Y += float64(e.Body.Size.Height) / 2
+	return at
+}
+
 func (it *Item) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
 	s, n, b := w.s, &it.next, &e.Next
 	e.Next, n.drift, n.delay = e.Body, it.drift, it.Delay
@@ -254,7 +265,7 @@ func (w *worker) partner(e *entity.Entity, it *Item) bool {
 	found, compared := false, 0
 	w.room.ents.Around(w.room.mergeBox(&e.Body), func(o *entity.Entity) bool {
 		if other, ok := o.Logic.(*Item); ok && o != e && other.Stack.Item == it.Stack.Item && other.mergeable(w.s) {
-			found = w.s.together(it, other)
+			found = w.s.together(it, other) && !w.room.walled(w.space, e, o)
 			compared++
 		}
 		return !found && compared < mostCompared
@@ -275,8 +286,9 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 	}
 	it := e.Logic.(*Item)
 	var near []*entity.Entity
-	l.Ents.InBox(s.rooms[l.Index].mergeBox(&e.Body), func(o *entity.Entity) bool {
-		if _, ok := o.Logic.(*Item); ok && o != e {
+	r := s.rooms[l.Index]
+	l.Ents.InBox(r.mergeBox(&e.Body), func(o *entity.Entity) bool {
+		if _, ok := o.Logic.(*Item); ok && o != e && !r.walled(r.space, e, o) {
 			near = append(near, o)
 		}
 		return true

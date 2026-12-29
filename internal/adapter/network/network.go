@@ -55,9 +55,10 @@ type Options struct {
 	LoginsPerAddr  int           // connections that are not in the game yet, 0 for 64, negative for no limit; Login.Proxy turns it off as well
 	PacketRate     float64       // per second, averaged over PacketInterval; 0 for no limit
 	PacketInterval time.Duration
-	DropPackets    bool // over the limit, instead of ending the connection
-	ProxyProtocol  bool // every connection starts with a PROXY header
-	HideAddrs      bool // in the log
+	DropPackets    bool           // over the limit, instead of ending the connection
+	Rules          map[int32]Rule // for packets of the play state, by their number
+	ProxyProtocol  bool           // every connection starts with a PROXY header
+	HideAddrs      bool           // in the log
 
 	// These replace the usual messages when they are set.
 	Throttled, TooManyPackets text.Text
@@ -66,6 +67,13 @@ type Options struct {
 	Tunnel func(context.Context, Socket, netip.AddrPort) (Tunnel, error)
 
 	Log log.Logger
+}
+
+// Rule limits one kind of packet.
+type Rule struct {
+	Rate     float64 // per second, averaged over Interval
+	Interval time.Duration
+	Drop     bool // over the limit, instead of ending the connection
 }
 
 // Tunnel is a connection whose packets others look at on the way. It encrypts and compresses by itself.
@@ -104,7 +112,6 @@ type Network struct {
 	mail        mail
 	throttle    throttle
 	quota       quota
-	chats       chatCache
 
 	lastID  atomic.Uint32
 	open    atomic.Int64

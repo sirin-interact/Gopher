@@ -41,8 +41,17 @@ func beingsOf(w *config.World, c *config.Config, dim key.Key) entities.Settings 
 	s.LoosePearls, s.NoArrivals, s.QuickShields, s.LazyGear = how.PearlsStay, !w.TicksChunks, c.QuickShields, !c.GearAtOnce
 	s.Lead, s.BabySpeed, s.TrapOdds, s.FlatMerge, s.MostInOrb = how.LeashLength, how.BabyZombieSpeed, how.TrapHorseChance, how.ItemsMergeFlat, int32(how.MostExperience)
 	s.HangingCheck, s.BiteLeast, s.BiteMost = int32(how.HangingCheck), int32(how.FishingLeast), int32(how.FishingMost)
+	s.CrampedPlayers, s.CrampedClimbers, s.FreeVessels, s.Cylinder = w.CrampedPlayers, w.CrampedClimbers, !w.VehiclesCollide, w.Spawning.Cylinder
+	s.StrayPearls, s.WalledMerge, s.Banned, s.Hoarding = how.StrayPearls, how.ItemsMergeWalled, how.Banned, w.WholeLoot
+	s.Leniency, s.KindTraders = c.Leniency, c.KindTraders
+	s.OrbGroups, s.FlyingArrows = int32(orElse(c.OrbGroups, int(entities.Usual().OrbGroups))), int32(w.FlyingArrows)
+	for name, life := range w.Lives {
+		if s.Lives == nil {
+			s.Lives = map[key.Key]int32{}
+		}
+		s.Lives[canonical(name)] = int32(life)
+	}
 	s.Slimes = entities.Slimes{Everywhere: how.Slimes.Everywhere, Salt: int64(how.Slimes.Salt), Deep: how.Slimes.ChunkHigh, Low: how.Slimes.SurfaceLow, High: how.Slimes.SurfaceHigh}
-	s.Untold = how.UntoldData
 	for name, most := range how.SaveLimits {
 		if most < 0 {
 			continue
@@ -68,7 +77,7 @@ func beingsOf(w *config.World, c *config.Config, dim key.Key) entities.Settings 
 		}
 	}
 	for name, far := range w.Spawning.Despawn {
-		g := entities.Group{Limit: -1, Every: -1, Stay: int32(orElse(far.Soft, -1)), Gone: int32(orElse(far.Hard, -1))}
+		g := entities.Group{Limit: -1, Every: -1, Stay: int32(orElse(far.Soft, -1)), Gone: int32(orElse(far.Hard, -1)), StayUp: int32(orElse(far.SoftUp, -1)), GoneUp: int32(orElse(far.HardUp, -1))}
 		if limit, ok := w.Spawning.Limits[name]; ok {
 			g.Limit, g.Every = int32(limit), int32(w.Spawning.Ticks[name])
 		}
@@ -142,6 +151,11 @@ func blocksOf(w *config.World, c *config.Config) blocks.Settings {
 		Refills: refillsOf(w), CageEvery: int32(w.SpawnerTicks), AnchoredTNT: !w.TNTSwims, NoKnockback: !w.Knockback, HopperShortens: w.Hopper.Blind, DoublingPistons: c.Exploits.PistonDuplication, BreakingPistons: c.Exploits.PermanentBlocks,
 		HeadlessPistons: c.Exploits.HeadlessPistons, LooseHooks: c.Exploits.TripwireHooks, Still: !w.TicksChunks, StillEntities: !w.TicksBlockEntities,
 	}
+	usual := blocks.Usual()
+	s.Hatch, s.WarmHatch = int32(orElse(w.Hatch, int(usual.Hatch))), int32(orElse(w.WarmHatch, int(usual.WarmHatch)))
+	s.Wires, s.FixedCages = blocks.Wires(w.Wires), w.FixedCages
+	s.LastingFrost, s.FrostLeast, s.FrostMost = !w.Frost.Ends, int32(w.Frost.Least), int32(w.Frost.Most)
+	s.OverLava, s.Hoarding, s.Forgetful = int32(w.OverLava), w.WholeLoot, !w.KeepsLoot
 	if w.TNTHeight.Set {
 		s.TNTCeiling = &w.TNTHeight.Value
 	}
@@ -213,6 +227,11 @@ func ordersOf(w *config.World, warnf func(string, ...any)) game.Orders {
 		o.Stamp = stamp
 	}
 	return o
+}
+
+func twinsOf(w *config.World) game.Twins {
+	t := game.Twins{Within: float64(w.Twins.Within), Drop: w.Twins.Drop, Quiet: w.Twins.Quiet}
+	return t
 }
 
 func forcedStats(c *config.Config) map[key.Key]int32 {

@@ -2,6 +2,7 @@ package network
 
 import (
 	"bytes"
+	"fmt"
 	"hash/adler32"
 	"math/rand/v2"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
 func chatFrame(n *Network, message string) []byte {
@@ -82,24 +84,39 @@ func TestDamagedChatIsRefused(t *testing.T) {
 	for name, b := range map[string][]byte{
 		"empty": {}, "cut": good[:len(good)-1], "two packets": append(bytes.Clone(good), good...), "no index": {2, 0, gotChat}, "no content": {3, 0, gotChat, 0},
 	} {
-		if _, err := n.chats.parse(n, b); err == nil {
+		if _, err := n.chatOf(&buf.Frame{B: b}); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
 }
 
-func TestChatCacheComparesContent(t *testing.T) {
+func TestChatIsCutOnce(t *testing.T) {
 	n := newNetwork(t, options(t, false))
-	b := chatFrame(n, "first")
-	first, err := n.chats.parse(n, b)
-	if err != nil {
-		t.Fatal(err)
+	var list [40]*buf.Frame // of one tick
+	var cut [len(list)]*chatMessage
+	for round := range 3 {
+		for i := range list {
+			if round == 0 {
+				list[i] = buf.Get(0)
+				list[i].B = append(list[i].B, chatFrame(n, fmt.Sprint("message ", i))...)
+			}
+			m, err := n.chatOf(list[i])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if round > 0 && m != cut[i] {
+				t.Fatal("cut twice")
+			}
+			cut[i] = m
+		}
 	}
-	if again, _ := n.chats.parse(n, b); again != first {
-		t.Error("parsed twice")
-	}
-	copy(b, chatFrame(n, "other"))
-	if other, _ := n.chats.parse(n, b); !strings.HasSuffix(string(other.rest), "other") {
-		t.Errorf("got the old message %q", other.rest)
+	for i, f := range list {
+		size := cap(f.B)
+		f.Release()
+		again := buf.Get(size)
+		again.B = append(again.B, chatFrame(n, fmt.Sprint("another ", i))...)
+		if m, err := n.chatOf(again); err != nil || !strings.HasSuffix(string(m.rest), fmt.Sprint("another ", i)) {
+			t.Fatalf("got the old message %q, %v", m.rest, err)
+		}
 	}
 }

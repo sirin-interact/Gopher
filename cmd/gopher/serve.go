@@ -77,6 +77,7 @@ type site struct {
 	left       atomic.Bool      // the script for a restart runs already
 	returning  atomic.Pointer[comeback]
 	adopt      func(*config.Config) error // takes over other settings, on the tick goroutine
+	unsettled  atomic.Pointer[[]func() error]
 
 	news atomic.Pointer[string] // about a newer release of Gopher
 }
@@ -122,7 +123,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	o := server.Options{
 		Clock:   tick.Clock{Now: clock.Now, Pause: func() { spin.Pause(shortSpin) }, Nap: clock.Nap},
 		Started: t.began,
-		Pool:    s.pool, Slots: s.arena, Log: s.log,
+		Pool:    s.pool, Slots: s.arena, Log: s.log, CatchUp: settings.CatchUp.Value,
 		Closed: settings.Kick.Shutdown, Restarted: settings.Kick.Restart,
 		CrashDir: filepath.Join(".gopher", "crash"),
 		Exit: func(code int) {
@@ -161,9 +162,13 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	quit := make(chan struct{})
 	defer close(quit)
 	go s.obey(quit)
+	go s.settleAgain(quit)
 	s.server.Engine().Post(func() { s.running.Store(true) })
 	go readCommands(t.screen.Lines(), s.execute)
 	code = s.server.Run(context.Background())
+	if err := s.settle(); err != nil {
+		s.log.Errorf("The last changes are lost: %v", err)
+	}
 	s.comeBack(code)
 	t.again = s.again.Load()
 	return code, nil

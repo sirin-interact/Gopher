@@ -196,6 +196,21 @@ func (b *Blocks) advanceDigging(*tick.Tick) {
 	}
 }
 
+// Mine lets a player destroy a block without digging, however far it is.
+func (b *Blocks) Mine(p Player, at geom.BlockPos) bool {
+	return b.of(p.Level()).loaded(at) && b.breakBy(p, at)
+}
+
+// Worth returns the experience that somebody gets for a block who breaks it with a tool.
+func (b *Blocks) Worth(l *tick.Level, at geom.BlockPos, tool item.Stack) int32 {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	if t := b.env.Items.Tool(tool); b.table.Any(s, registry.Air) || b.env.Spoils == nil || !b.harvests(&t, s) {
+		return 0
+	}
+	return lvl.experience(s, tool)
+}
+
 // breakBy lets a player destroy a block, with everything that follows from it.
 func (b *Blocks) breakBy(p Player, at pos) bool {
 	l := b.of(p.Level())
@@ -208,7 +223,7 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 	harvests := !p.Creative() && b.harvests(&tool, s)
 	br := &Break{Place: l.place(at, s), Drops: !p.Creative()}
 	if harvests {
-		br.Experience = l.experience(s, p)
+		br.Experience = l.experience(s, p.Held(false))
 	}
 	if !b.env.Listener.Breaking(p, br) {
 		return false
@@ -280,7 +295,7 @@ func (l *level) removeHalf(at pos, s state) {
 }
 
 // experience returns what is in a block, before the tool has its say.
-func (l *level) experience(s state, p Player) int32 {
+func (l *level) experience(s state, tool item.Stack) int32 {
 	info := &l.b.data.Blocks[l.b.table.Block(s)]
 	low, high := info.XPMin, info.XPMax
 	if info.Class == "SpawnerBlock" { // whatever the tool is
@@ -289,7 +304,7 @@ func (l *level) experience(s state, p Player) int32 {
 	if high <= 0 {
 		return 0
 	}
-	return l.b.env.Spoils.Experience(p.Held(false), low+l.b.rand.Int32N(high-low+1))
+	return l.b.env.Spoils.Experience(tool, low+l.b.rand.Int32N(high-low+1))
 }
 
 // BreakAt destroys a block for a being, or for nobody when by is nil.

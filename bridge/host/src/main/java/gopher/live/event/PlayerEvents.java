@@ -100,7 +100,7 @@ final class PlayerEvents {
             PlayerGameModeChangeEvent.Cause.class, ModeCause.values(), PlayerGameModeChangeEvent.Cause.UNKNOWN);
     private static final PlayerFishEvent.State[] FISHING =
             Enums.table(PlayerFishEvent.State.class, Fishing.values(), PlayerFishEvent.State.FISHING);
-    private static final PlayerBedEnterEvent.BedEnterResult[] BEDS = Enums.table(
+    static final PlayerBedEnterEvent.BedEnterResult[] BEDS = Enums.table(
             PlayerBedEnterEvent.BedEnterResult.class, BedResult.values(), PlayerBedEnterEvent.BedEnterResult.OTHER_PROBLEM);
 
     private PlayerEvents() {}
@@ -385,7 +385,7 @@ final class PlayerEvents {
 
     private static void fish(Events.PlayerFish e) {
         PlayerFishEvent event = new PlayerFishEvent(Wire.player(e.p()), Wire.entity(e.caught()),
-                Wire.entity(e.hook(), FishHook.class), FISHING[e.state()]);
+                Wire.entity(e.hook(), FishHook.class), Wire.hand(e.hand()), FISHING[e.state()]);
         event.setExpToDrop(e.xp());
         EventBridge.call(e, event);
         if (event.getExpToDrop() != e.xp()) {

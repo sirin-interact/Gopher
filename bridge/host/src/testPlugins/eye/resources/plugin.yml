@@ -1,0 +1,7 @@
+name: EyePlugin
+version: 1.0.0
+main: eye.EyePlugin
+api-version: '1.21'
+commands:
+  eye:
+    description: Refuses an event or allows it again, or does something for a player.

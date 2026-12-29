@@ -237,18 +237,18 @@ func (s *Entities) rocketAt(st item.Stack, at geom.Vec3) *entity.Entity {
 }
 
 // setOff lets a player start a rocket from the side of a block.
-func (s *Entities) setOff(p *Player, st item.Stack, at geom.Vec3, side geom.Face) bool {
+func (s *Entities) setOff(p *Player, thrown *Throw, at geom.Vec3, side geom.Face) bool {
 	if p.Flag(s.known.flags, flagGliding) {
 		return false
 	}
 	way := facing(side)
-	e := s.rocketAt(st, plus(at, overlay(way, rocketOffset, rocketOffset, rocketOffset)))
+	e := s.rocketAt(thrown.Item, plus(at, overlay(way, rocketOffset, rocketOffset, rocketOffset)))
 	if e == nil {
 		return false
 	}
 	x := e.Logic.(*Projectile)
 	x.shooter, x.Owner, e.Dim = p.ID, p.UUID, p.Dim
-	if !s.env.Listener.Launching(e, p.Entity) || p.gone() {
+	if !s.env.Listener.Throwing(p, e, thrown) || !s.env.Listener.Launching(e, p.Entity) || p.gone() {
 		return false
 	}
 	s.enter(e, s.Level(p.Entity))
