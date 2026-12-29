@@ -260,6 +260,9 @@ public final class Synthesizer {
                 }
                 writeConstructors(type);
                 spec.fields().forEach((name, fieldType) -> writeField(type, name, "boolean".equals(fieldType) ? ConstantDescs.CD_boolean : ClassDesc.of(fieldType)));
+                if (!spec.constants().isEmpty()) {
+                    writeConstants(type);
+                }
                 List<MethodInfo> missing = missingMethods();
                 writeOverridingTraits(type, missing);
                 missing.forEach(method -> writeMissing(type, method));
@@ -289,6 +292,19 @@ public final class Synthesizer {
                     code -> code.aload(0).getfield(self, name, fieldType).return_(TypeKind.from(fieldType)));
             method(type, accessor, MethodTypeDesc.of(CD_void, fieldType), ClassFile.ACC_PUBLIC,
                     code -> code.aload(0).loadLocal(TypeKind.from(fieldType), 1).putfield(self, name, fieldType).return_());
+        }
+
+        private void writeConstants(ClassBuilder type) {
+            spec.constants().forEach((name, constant) ->
+                    type.withField(name, ClassDesc.of(constant.typeName()), ClassFile.ACC_STATIC | ClassFile.ACC_FINAL));
+            type.withMethodBody(ConstantDescs.CLASS_INIT_NAME, ConstantDescs.MTD_void, ClassFile.ACC_STATIC, code -> {
+                spec.constants().forEach((name, constant) -> {
+                    ClassDesc fieldType = ClassDesc.of(constant.typeName());
+                    code.invokestatic(ClassDesc.of(constant.sourceClass()), constant.sourceMethod(), MethodTypeDesc.of(fieldType))
+                            .putstatic(self, name, fieldType);
+                });
+                code.return_();
+            });
         }
 
         /** Traits may also replace concrete methods: those of Object and the defaults of API interfaces. */
