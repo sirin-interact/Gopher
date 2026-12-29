@@ -227,7 +227,7 @@ func TestPlayersGetOnlySoManyNewChunks(t *testing.T) {
 	f.Ticket(l, at(100, 0), 2, -1)
 	f.until("chunks for the server itself", func() bool { return f.allIn(at(100, 0), 2) })
 	began := time.Now()
-	f.Viewers(func(*tick.Level) int { return 1 }).View(1, l, at(0, 0), 4, true)
+	f.Viewers(func(*tick.Level) int { return 1 }).View(1, l, at(0, 0), 4, 0, true)
 	f.until("a few chunks", func() bool { return f.in(at(0, 0)) && f.in(at(1, 0)) })
 	if n := len(r.made()) - 25; n > 40+int(25*time.Since(began).Seconds()) {
 		t.Errorf("%d chunks after %v", n, time.Since(began))
@@ -237,6 +237,6 @@ func TestPlayersGetOnlySoManyNewChunks(t *testing.T) {
 		t.Errorf("81 chunks took %v", took)
 	}
 	f.SetMakeRate(0)
-	f.Viewers(func(*tick.Level) int { return 1 }).View(2, l, at(50, 50), 4, true)
+	f.Viewers(func(*tick.Level) int { return 1 }).View(2, l, at(50, 50), 4, 0, true)
 	f.until("no limit", func() bool { return f.allIn(at(50, 50), 4) })
 }

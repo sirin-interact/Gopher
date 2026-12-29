@@ -470,8 +470,7 @@ func (a *API) playerNumber(e *entity.Entity, n Num) (float64, bool) {
 	case NumViewDistance:
 		return float64(s.View()), true
 	case NumSimulationDistance:
-		_, simulation := a.game.Worlds.Reach(s.Level())
-		return float64(simulation), true
+		return float64(s.Simulation()), true
 	}
 	return 0, false
 }
@@ -745,6 +744,12 @@ func (a *API) setPlayer(e *entity.Entity, n Num, v float64) (bool, error) {
 		chunks, err := whole(v, 2, farthest)
 		if s := a.game.Sessions.Of(e.ID); err == nil && s != nil {
 			s.SetView(chunks)
+		}
+		return true, err
+	case NumSimulationDistance:
+		chunks, err := whole(v, 2, farthest)
+		if s := a.game.Sessions.Of(e.ID); err == nil && s != nil {
+			s.SetSimulation(chunks)
 		}
 		return true, err
 	case NumFlySpeed:

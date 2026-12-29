@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"fmt"
 	"reflect"
 	"slices"
@@ -169,35 +170,46 @@ func (p *Player) pass(m in.Message) {
 
 // View returns how many chunks away the player sees the world.
 func (p *Player) View() int32 {
-	most, _ := p.s.Reach(p.level)
-	if p.ownView > 0 {
-		most = p.ownView
-	}
-	return min(int32(p.settings.ViewDistance), most)
+	return min(int32(p.settings.ViewDistance), p.reaches().view)
 }
 
 // SetView lets a player see more or less of the world than the others, 0 for the same as them.
 func (p *Player) SetView(chunks int32) {
-	if p.gone || p.ownView == chunks {
+	if p.gone || p.own.view == chunks {
 		return
 	}
-	p.ownView = chunks
+	p.own.view = chunks
 	p.reach(false)
+}
+
+// Simulation returns how many chunks around the player are alive.
+func (p *Player) Simulation() int32 { return p.reaches().simulation }
+
+// SetSimulation keeps more or fewer chunks around a player alive than around the others, 0 for the same as them.
+func (p *Player) SetSimulation(chunks int32) {
+	if p.gone || p.own.simulation == chunks {
+		return
+	}
+	p.own.simulation = chunks
+	p.viewer.SetAlive(chunks)
+	p.reach(false)
+}
+
+func (p *Player) reaches() reach {
+	view, simulation := p.s.Reach(p.level)
+	return reach{cmp.Or(p.own.view, view), cmp.Or(p.own.simulation, simulation)}
 }
 
 // reach tells the client how far it sees when that is news, or all of it when the client has just learned about the level.
 func (p *Player) reach(all bool) {
-	view, simulation := p.s.Reach(p.level)
-	if p.ownView > 0 {
-		view = p.ownView
+	now := p.reaches()
+	if now.view != p.told.view && !all {
+		p.viewer.Send(&out.ViewDistance{Chunks: now.view})
 	}
-	if view != p.told.view && !all {
-		p.viewer.Send(&out.ViewDistance{Chunks: view})
+	if now.simulation != p.told.simulation && !all {
+		p.viewer.Send(&out.SimulationDistance{Chunks: now.simulation})
 	}
-	if simulation != p.told.simulation && !all {
-		p.viewer.Send(&out.SimulationDistance{Chunks: simulation})
-	}
-	p.told = reach{view, simulation}
+	p.told = now
 	p.viewer.SetView(p.View())
 }
 

@@ -260,6 +260,13 @@ func TestPersonalSettings(t *testing.T) {
 		if v, _ := core.EntityGetNumber(c.id, uint16(NumViewDistance)); v != 2 || last[*out.ViewDistance](c).Chunks != 2 {
 			t.Errorf("Steve sees %v chunks", v)
 		}
+		if err := core.EntitySetNumber(c.id, uint16(NumSimulationDistance), 5); err != nil {
+			t.Fatal(err)
+		}
+		if v, _ := core.EntityGetNumber(c.id, uint16(NumSimulationDistance)); v != 5 || last[*out.SimulationDistance](c).Chunks != 5 {
+			t.Errorf("%v chunks around Steve run", v)
+		}
+		r.wantErr("too few chunks", core.EntitySetNumber(c.id, uint16(NumSimulationDistance), 1), ErrArgument)
 		if err := core.EntitySetMeta(c.id, "healthScale", float64(40)); err != nil {
 			t.Error(err)
 		}
