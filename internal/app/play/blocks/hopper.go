@@ -32,9 +32,14 @@ func runHopper(l *level, p pos, s state, e blockEntity) {
 	if d.cooldown > 0 {
 		d.cooldown--
 	}
-	if d.cooldown > 0 || !l.b.table.Is(s, block.Enabled) {
+	if d.cooldown > 0 {
 		return
 	}
+	if !l.b.table.Is(s, block.Enabled) {
+		l.idle = true
+		return
+	}
+	l.tried = false
 	d = l.storageAt(p)
 	l.own = allPorts(l.own[:0], d.Inventory, nil)
 	own := l.own
@@ -50,6 +55,7 @@ func runHopper(l *level, p pos, s state, e blockEntity) {
 	} else if l.settings.HopperCheck > 1 {
 		d.cooldown = l.settings.HopperCheck
 	}
+	l.idle = !moved && !l.tried
 }
 
 func isEmpty(v Inventory) bool {
@@ -187,6 +193,7 @@ func (l *level) addLying(e being) bool {
 
 // collect takes as much of an item on the ground as fits.
 func (l *level) collect(me Place, own []Port, e being) bool {
+	l.tried = true
 	if e.Removed != entity.Alive || !l.b.env.Listener.Collecting(me, e) || e.Removed != entity.Alive {
 		return false
 	}

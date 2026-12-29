@@ -47,6 +47,7 @@ func (l *level) adoptData(p pos, kind registry.ID, d entityData) {
 
 // follow lets a block entity tick when its block has something to do for it.
 func (l *level) follow(e blockEntity) {
+	l.wakeAt(e.Pos)
 	l.watch(e)
 	k := l.kind(l.get(e.Pos))
 	l.hearsAt(e, k)
@@ -73,6 +74,7 @@ func (l *level) dropEntity(p pos) {
 		return
 	}
 	if e := c.RemoveEntity(p); e != nil {
+		l.wakeAt(p)
 		if d, ok := e.Data.(*Storage); ok {
 			if d.song() != registry.None {
 				l.happen(p, "SOUND_STOP_JUKEBOX_SONG", 0, 0)
@@ -104,6 +106,7 @@ func (l *level) adopt(e blockEntity) {
 // touched marks the chunk of a block entity as changed and lets comparators look again, also those at the other half
 // of a double chest.
 func (l *level) touched(p pos) {
+	l.wakeAt(p)
 	if c := l.world.Column(p.Chunk()); c != nil {
 		c.Dirty = true
 	}

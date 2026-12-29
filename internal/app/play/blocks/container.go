@@ -604,6 +604,7 @@ func (l *level) moveOne(from []Port, a Place, to []Port, b Place, pull bool) boo
 		if empty(s) || port.Gives != nil && !port.Gives(s) || !l.roomFor(to, s) {
 			continue
 		}
+		l.tried = true
 		n := min(max(l.settings.HopperAmount, 1), s.Count)
 		if !l.settings.HopperQuiet && l.b.hot&Transfers != 0 {
 			given := s.WithCount(n)
