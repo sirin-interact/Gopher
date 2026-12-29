@@ -39,6 +39,7 @@ type Projectile struct {
 	Push   float64    // speed that a fireball gains in every tick
 
 	rocket    *rocket // nil for everything but fireworks
+	carried   bool    // the file of the player who threw it has it, not that of its chunk
 	flight    *flight
 	shooter   entity.ID
 	away      bool      // it is no longer inside of who shot it

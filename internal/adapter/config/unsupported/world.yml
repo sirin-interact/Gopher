@@ -103,7 +103,6 @@ lootables:
 misc:
   allow-remote-ender-dragon-respawning: false
   disable-end-credits: false
-  legacy-ender-pearl-behavior: false
   show-sign-click-command-failure-msgs-to-player: false
   sound-radius:
     dragon-death: 0
