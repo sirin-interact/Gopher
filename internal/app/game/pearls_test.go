@@ -3,9 +3,13 @@ package game
 import (
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -87,5 +91,57 @@ func TestPearlsBelongToTheirPlayer(t *testing.T) {
 		stays("the pearl of somebody dead")
 		r.must("gamerule ender_pearls_vanish_on_death true")
 		r.until("the pearl to vanish", func() bool { return len(r.pearlsAnywhere()) == 0 })
+	})
+}
+
+// TestPearlsFlyOn throws pearls through every kind of portal. Whoever threw them comes after them, but not before they land.
+func TestPearlsFlyOn(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		gates := hear[event.EntityPortal](h, nil)
+		alice := r.join("Alice")
+		who := alice.person()
+		r.must("gamerule fall_damage false")
+		throw := func(from geom.Vec3, way geom.Vec3) {
+			t.Helper()
+			r.do(func() {
+				if r.entities.Shoot(who.session.Level(), entities.Shot{Kind: r.entities.Types.ID(pearlType), By: who.body.Entity, At: from, Way: way, Force: 1.5}) == nil {
+					t.Fatal("nothing flies")
+				}
+			})
+		}
+		in := func() (name key.Key) {
+			r.do(func() { name = who.session.Level().Dim.Key })
+			return name
+		}
+		r.gate(4, 5, 20)
+		throw(geom.Vec3{X: 5, Y: 6.5, Z: 16.5}, geom.Vec3{Z: 1})
+		r.until("the nether", func() bool { return in() == theNether })
+		if len(r.pearlsAnywhere()) != 0 {
+			t.Error("the pearl flies on")
+		}
+		alice.confirm()
+		r.must("execute in minecraft:overworld run tp Alice 8 4 8")
+		alice.confirm()
+
+		r.must("setblock 4 4 26 minecraft:end_portal")
+		throw(geom.Vec3{X: 4.5, Y: 8, Z: 26.5}, geom.Vec3{Y: -1})
+		r.until("the End", func() bool { return in() == theEnd })
+		alice.confirm()
+		at := block.At(alice.at())
+		if at.X < 97 || at.X > 103 || at.Z < -3 || at.Z > 3 {
+			t.Errorf("the pearl took Alice to %v", at)
+		}
+		gate := geom.BlockPos{X: at.X + 6, Y: at.Y + 2, Z: at.Z}
+		r.do(func() {
+			end := who.session.Level()
+			r.blocks.Set(end, gate, stateOf(r.data, "minecraft:end_gateway"), true)
+			r.blocks.SetEntityData(end, gate, nbt.NewCompound().Put("exit_portal", []int32{600, 30, -40}))
+			*gates = (*gates)[:0]
+		})
+		throw(geom.Vec3{X: float64(at.X) + 0.5, Y: float64(gate.Y) + 0.8, Z: float64(at.Z) + 0.5}, geom.Vec3{X: 1})
+		r.until("the exit of the gateway", func() bool { return alice.at().X > 590 })
+		if len(*gates) != 1 || !(*gates)[0].Gateway || (*gates)[0].Through || (*gates)[0].To.X < 590 {
+			t.Errorf("the plugins heard of %+v", *gates)
+		}
 	})
 }
