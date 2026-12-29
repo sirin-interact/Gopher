@@ -73,8 +73,12 @@ func (s *Screen) Window() *Window {
 // Open shows a window in place of the present one. It is false when a listener refused, or is just hearing about the end
 // of another window.
 func (s *Screen) Open(w *Window, title text.Text) bool {
+	former := s.open
 	s.Close(Replaced)
 	if s.closing || s.listener != nil && !s.listener.Opening(w, &title) {
+		if former != nil && s.open == nil {
+			s.player.Send(&out.CloseScreen{Container: former.id})
+		}
 		s.release(w)
 		return false
 	}
@@ -105,13 +109,14 @@ func (s *Screen) Retitle(title text.Text) bool {
 	return true
 }
 
-// Close ends the open window and tells the client. Items that would be gone with it go back to the player.
+// Close ends the open window. The client is told unless another one takes its place: it would put the pointer of the mouse
+// into the middle. Items that would be gone with the window go back to the player.
 func (s *Screen) Close(why Reason) {
 	if s.closing {
 		return
 	}
 	if w := s.open; w != nil {
-		s.close(w, why, true)
+		s.close(w, why, why != Replaced)
 	}
 	s.release(s.own) // its cursor is in use when a listener set it while the other window opened
 }
