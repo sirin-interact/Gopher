@@ -31,7 +31,8 @@ type windows struct {
 	id     int32 // of the open container, 0 for none
 	menu   registry.ID
 	filled bool           // the server has sent the content
-	top    []layout.Stack // slots above those of the inventory
+	top    []layout.Stack // slots that are not those of the inventory
+	below  int            // how many of them come after the inventory
 	hidden bool           // the container does not show the inventory
 	closed int32          // container that was closed last, whose last updates may still arrive
 }
@@ -54,10 +55,14 @@ func (w *windows) slot(id int32, i int) *layout.Stack {
 	if id == 0 || i < 0 || i >= w.size() {
 		return nil
 	}
-	if i < len(w.top) {
+	above := len(w.top) - w.below
+	switch {
+	case i < above:
 		return &w.top[i]
+	case i >= above+carriedSize:
+		return &w.top[i-carriedSize]
 	}
-	return &w.inventory[firstCarried+i-len(w.top)]
+	return &w.inventory[firstCarried+i-above]
 }
 
 func (w *windows) close() {
@@ -77,7 +82,11 @@ func (w *windows) state(id int32) *int32 {
 
 func (b *Bot) onOpenWindow(r *layout.Reader) error {
 	id, menu := r.VarInt(), registry.ID(r.VarInt())
-	return b.windows.open(id, menu)
+	err := b.windows.open(id, menu)
+	if menu == b.id("minecraft:menu", "minecraft:crafter_3x3") {
+		b.windows.below = 1 // what it is about to make
+	}
+	return err
 }
 
 func (b *Bot) onOpenMount(r *layout.Reader) error { return b.windows.open(r.VarInt(), registry.None) }
@@ -86,7 +95,7 @@ func (w *windows) open(id int32, menu registry.ID) error {
 	if id == 0 {
 		return errors.New("window 0 is always open")
 	}
-	w.id, w.menu, w.top, w.filled = id, menu, nil, false
+	w.id, w.menu, w.top, w.below, w.filled = id, menu, nil, 0, false
 	return nil
 }
 

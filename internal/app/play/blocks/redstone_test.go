@@ -2,11 +2,14 @@ package blocks
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 func TestWireLosesPowerWithDistance(t *testing.T) {
@@ -405,5 +408,22 @@ func TestPistonsWaitForTheirChunk(t *testing.T) {
 	s.expect(p3(1, 1, 0), "piston_head")
 	if len(s.l.events)+len(s.l.announced) != 0 {
 		t.Error("events are left")
+	}
+}
+
+func TestTargetsTellHowWellTheyWereHit(t *testing.T) {
+	var told []string
+	s := newScene(t, func(e *Env) {
+		e.Feat = func(_ Place, what Feat, by *entity.Entity, _ key.Key, n int) {
+			told = append(told, fmt.Sprint(what == TargetHit, by.ID, n))
+		}
+	}).floor()
+	at, arrow := p3(0, 1, 0), s.crowd.add("arrow", geom.Vec3{})
+	s.put(at, "target")
+	s.b.Strike(s.l.Level, at, geom.North, geom.Vec3{X: 0.5, Y: 1.5}, arrow)
+	s.run(30)
+	s.b.Strike(s.l.Level, at, geom.North, geom.Vec3{X: 0.01, Y: 1.5}, arrow)
+	if want := []string{fmt.Sprint(true, arrow.ID, 15), fmt.Sprint(true, arrow.ID, 1)}; !slices.Equal(told, want) {
+		t.Errorf("told %q, want %q", told, want)
 	}
 }

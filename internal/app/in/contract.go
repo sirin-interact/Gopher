@@ -125,6 +125,13 @@ type (
 		Front bool
 		Lines [4]string
 	}
+	BookText struct { // Signed ends the changes to the book and gives it the title
+		base
+		Slot   int32 // in the inventory of the player, not in a window
+		Pages  []string
+		Title  string
+		Signed bool
+	}
 	CommandBlock struct {
 		base
 		Pos                        geom.BlockPos

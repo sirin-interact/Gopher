@@ -331,6 +331,7 @@ func (g *Game) handle() {
 	on(g, g.useOn)
 	on(g, g.use)
 	on(g, func(p *person, m in.SignText) { g.blocks.Write(p.hand, &m) })
+	on(g, func(p *person, m in.BookText) { p.screen.Write(m, p.body.Name) })
 	on(g, g.editBlock)
 	on(g, g.editCart)
 	if g.api != nil {

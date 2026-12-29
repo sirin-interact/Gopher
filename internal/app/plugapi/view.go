@@ -56,26 +56,32 @@ func (o ops) ViewOpen(id, i int32, title text.Text) (int32, error) {
 	return w.ID(), nil
 }
 
+// around is what the window of a table depends on.
+type around struct {
+	shelves func() int32
+	maps    container.Maps
+}
+
 // tables are the blocks whose windows a plugin can open anywhere, by their menu, and the names of these windows.
 var tables = map[key.Key]struct {
 	title string
-	open  func(s *container.Screen, shelves func() int32) *container.Window
+	open  func(*container.Screen, around) *container.Window
 }{
-	"minecraft:crafting": {"crafting", func(s *container.Screen, _ func() int32) *container.Window {
+	"minecraft:crafting": {"crafting", func(s *container.Screen, _ around) *container.Window {
 		return s.CraftingTable(container.Station{})
 	}},
-	"minecraft:anvil": {"repair", func(s *container.Screen, _ func() int32) *container.Window { return s.Anvil(container.Station{}) }},
-	"minecraft:enchantment": {"enchant", func(s *container.Screen, shelves func() int32) *container.Window {
-		return s.EnchantingTable(container.Station{}, shelves)
+	"minecraft:anvil": {"repair", func(s *container.Screen, _ around) *container.Window { return s.Anvil(container.Station{}) }},
+	"minecraft:enchantment": {"enchant", func(s *container.Screen, x around) *container.Window {
+		return s.EnchantingTable(container.Station{}, x.shelves)
 	}},
-	"minecraft:grindstone": {"grindstone_title", func(s *container.Screen, _ func() int32) *container.Window { return s.Grindstone(container.Station{}) }},
-	"minecraft:loom":       {"loom", func(s *container.Screen, _ func() int32) *container.Window { return s.Loom(container.Station{}) }},
-	"minecraft:smithing": {"upgrade", func(s *container.Screen, _ func() int32) *container.Window {
+	"minecraft:grindstone": {"grindstone_title", func(s *container.Screen, _ around) *container.Window { return s.Grindstone(container.Station{}) }},
+	"minecraft:loom":       {"loom", func(s *container.Screen, _ around) *container.Window { return s.Loom(container.Station{}) }},
+	"minecraft:smithing": {"upgrade", func(s *container.Screen, _ around) *container.Window {
 		return s.SmithingTable(container.Station{})
 	}},
-	"minecraft:stonecutter": {"stonecutter", func(s *container.Screen, _ func() int32) *container.Window { return s.Stonecutter(container.Station{}) }},
-	"minecraft:cartography_table": {"cartography_table", func(s *container.Screen, _ func() int32) *container.Window {
-		return s.CartographyTable(container.Station{}, nil)
+	"minecraft:stonecutter": {"stonecutter", func(s *container.Screen, _ around) *container.Window { return s.Stonecutter(container.Station{}) }},
+	"minecraft:cartography_table": {"cartography_table", func(s *container.Screen, x around) *container.Window {
+		return s.CartographyTable(container.Station{}, x.maps)
 	}},
 }
 
@@ -106,7 +112,7 @@ func (o ops) ViewOpenBlock(id, menu int32, where Loc) (int32, error) {
 		return a.game.Blocks.EnchantingPower(l, blockAt(pos))
 	}
 	screen := a.game.Screen(p)
-	w := table.open(screen, shelves)
+	w := table.open(screen, around{shelves, a.game.Maps})
 	title := text.Text{Value: nbt.NewCompound().Put("translate", "container."+table.title)}
 	if !screen.Open(w, title) || screen.Window() != w {
 		a.forgetWindow(w)

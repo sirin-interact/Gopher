@@ -206,7 +206,7 @@ func (b *Blocks) TuneBeacon(at Place, primary, secondary registry.ID) {
 	l.shine(at.Pos, d)
 }
 
-func runBeacon(l *level, p pos, _ state, e *world.BlockEntity) {
+func runBeacon(l *level, p pos, s state, e *world.BlockEntity) {
 	d, ok := e.Data.(*beacon)
 	if !ok || l.world.Time%beaconEvery != 0 {
 		return
@@ -218,6 +218,7 @@ func runBeacon(l *level, p pos, _ state, e *world.BlockEntity) {
 	switch {
 	case was == 0 && d.levels > 0:
 		l.sound(p, l.b.sounds.BeaconOn, 1, 1, 0)
+		l.feat(p, s, BeaconLit, "", int(d.levels))
 	case was > 0 && d.levels == 0:
 		l.sound(p, l.b.sounds.BeaconOff, 1, 1, 0)
 	case d.levels > 0:
