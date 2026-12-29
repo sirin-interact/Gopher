@@ -40,7 +40,6 @@ com.destroystokyo.paper.event.player.PlayerHandshakeEvent
 com.destroystokyo.paper.event.player.PlayerLaunchProjectileEvent
 com.destroystokyo.paper.event.player.PlayerReadyArrowEvent
 com.destroystokyo.paper.event.player.PlayerSetSpawnEvent
-com.destroystokyo.paper.event.player.PlayerTeleportEndGatewayEvent
 com.destroystokyo.paper.event.profile.FillProfileEvent
 com.destroystokyo.paper.event.profile.LookupProfileEvent
 com.destroystokyo.paper.event.profile.PreFillProfileEvent
@@ -66,8 +65,6 @@ io.papermc.paper.event.connection.configuration.PlayerCodeOfConductSendEvent
 io.papermc.paper.event.connection.configuration.PlayerConnectionInitialConfigureEvent
 io.papermc.paper.event.connection.configuration.PlayerConnectionReconfigureEvent
 io.papermc.paper.event.entity.ElderGuardianAppearanceEvent
-io.papermc.paper.event.entity.EntityAttemptSmashAttackEvent
-io.papermc.paper.event.entity.EntityAttemptSpinAttackEvent
 io.papermc.paper.event.entity.EntityBreakByEntityEvent
 io.papermc.paper.event.entity.EntityBreakEvent
 io.papermc.paper.event.entity.EntityCollideWithEntityEvent
@@ -177,8 +174,6 @@ org.bukkit.event.inventory.InventoryEvent
 org.bukkit.event.inventory.SmithItemEvent
 org.bukkit.event.inventory.TradeSelectEvent
 org.bukkit.event.player.AsyncPlayerChatPreviewEvent
-org.bukkit.event.player.PlayerBucketEntityEvent
-org.bukkit.event.player.PlayerBucketFishEvent
 org.bukkit.event.player.PlayerChatTabCompleteEvent
 org.bukkit.event.player.PlayerExpCooldownChangeEvent
 org.bukkit.event.player.PlayerHarvestBlockEvent
@@ -186,7 +181,6 @@ org.bukkit.event.player.PlayerHideEntityEvent
 org.bukkit.event.player.PlayerInputEvent
 org.bukkit.event.player.PlayerLinksSendEvent
 org.bukkit.event.player.PlayerPreLoginEvent
-org.bukkit.event.player.PlayerRiptideEvent
 org.bukkit.event.player.PlayerShowEntityEvent
 org.bukkit.event.player.PlayerSpawnChangeEvent
 org.bukkit.event.player.PlayerStatisticIncrementEvent

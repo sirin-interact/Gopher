@@ -1,0 +1,177 @@
+package main
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/tools/bots/client"
+)
+
+// TestJuggler lets a plugin hear of crystals, buckets, maces, tridents and gateways.
+func TestJuggler(t *testing.T) {
+	for _, version := range []string{"1.21.11", newest()} {
+		t.Run(version, func(t *testing.T) { testJuggler(t, version) })
+	}
+}
+
+func testJuggler(t *testing.T, version string) {
+	if hostProgram() == "" {
+		t.Skip("the plugin host is not built")
+	}
+	juggler := filepath.Join(filepath.Dir(hostProgram()), "..", "testPlugins", "juggler.jar")
+	if _, err := os.Stat(juggler); err != nil {
+		t.Skip("the plugin that juggles is not built")
+	}
+	k := *endToEnd(t, version)
+	k.args = hostOptions
+	r := k.start(t, k.pluginFolder(t, "level-type=flat\ndifficulty=normal\nspawn-protection=0\ngenerate-structures=false\n", juggler))
+	x := &eavesdropper{running: r, alice: r.join(client.Options{Name: "Alice"})}
+	alice := x.alice
+	x.order("gamerule minecraft:spawn_mobs false")
+	alice.must("arrive", alice.Ready(soon(t)))
+	const ground = -60
+	alice.until("ground", func() bool { return alice.Position().Y == ground })
+	x.spot = alice.feet()
+	x.order("kill @e[type=!player]")
+
+	x.command("juggle")
+	x.hears("Juggles ENDER_EYE true 0 12 10", "The timer is 75", "The crystal shows false true")
+	x.crystals()
+	x.buckets()
+	x.weapons()
+	x.gateways()
+	if strings.Contains(r.output(), "wrong thread") || strings.Contains(r.output(), "Could not pass event") {
+		t.Error("an event did not work")
+	}
+	(&evening{running: r}).end()
+}
+
+func (x *eavesdropper) crystals() {
+	x.Helper()
+	x.order("effect give Alice minecraft:resistance infinite 4")
+	below := x.at(3, -1, 0)
+	x.sets(below, "minecraft:obsidian")
+	x.holds("minecraft:end_crystal", " 2")
+	put := func() {
+		x.Helper()
+		x.alice.must("put it down", x.alice.Press(soon(x.T), below, geom.Up))
+	}
+	x.refuses("EntityPlaceEvent")
+	put()
+	x.hears("Refused EntityPlaceEvent Alice END_CRYSTAL on OBSIDIAN")
+	x.allows("EntityPlaceEvent")
+	put()
+	x.hears("Heard EntityPlaceEvent Alice END_CRYSTAL on OBSIDIAN")
+	crystal := x.alice.sees("minecraft:end_crystal")
+	x.refuses("ExplosionPrimeEvent")
+	x.alice.must("hit it", x.alice.Attack(crystal.ID))
+	x.hears("Heard EntityDamageByEntityEvent END_CRYSTAL by ENTITY_ATTACK", "Refused ExplosionPrimeEvent END_CRYSTAL 6.0")
+	x.allows("ExplosionPrimeEvent")
+	x.alice.must("hit it again", x.alice.Attack(crystal.ID))
+	x.hears("Heard EntityExplodeEvent END_CRYSTAL DESTROY_WITH_DECAY nothing", "Heard EntityDamageByEntityEvent Alice by ENTITY_EXPLOSION")
+	x.alice.until("nothing is left of it", func() bool { return x.alice.count("minecraft:end_crystal") == 0 })
+	x.order("fill %d %d %d %d %d %d minecraft:grass_block", x.spot.X-8, x.spot.Y-1, x.spot.Z-8, x.spot.X+8, x.spot.Y-1, x.spot.Z+8)
+	x.order("fill %d %d %d %d %d %d minecraft:dirt replace air", x.spot.X-8, x.spot.Y-3, x.spot.Z-8, x.spot.X+8, x.spot.Y-2, x.spot.Z+8)
+	x.returns()
+}
+
+func (x *eavesdropper) buckets() {
+	x.Helper()
+	x.order("kill @e[type=!player]")
+	fish := x.summons("axolotl", 2, "{NoAI:1b,Variant:4}")
+	x.holds("minecraft:water_bucket", "")
+	x.refuses("PlayerBucketEntityEvent")
+	x.alice.must("catch", x.alice.Meet(fish.ID))
+	x.hears("Refused PlayerBucketEntityEvent AXOLOTL by Alice WATER_BUCKET to AXOLOTL_BUCKET")
+	x.allows("PlayerBucketEntityEvent")
+	fish = x.alice.sees("minecraft:axolotl")
+	x.alice.must("catch again", x.alice.Meet(fish.ID))
+	x.alice.until("a full bucket", func() bool { return x.alice.carries("minecraft:axolotl_bucket") == 1 })
+	x.command(`minecraft:execute if items entity Alice hotbar.0 minecraft:axolotl_bucket[minecraft:axolotl/variant=blue] run say it is a blue one`)
+	x.says("it is a blue one")
+	x.looksDown(1)
+	x.alice.must("pour", x.alice.Use())
+	x.hears("Heard PlayerBucketEmptyEvent Alice AXOLOTL_BUCKET", "Heard CreatureSpawnEvent AXOLOTL by BUCKET")
+	x.alice.until("an empty bucket", func() bool { return x.alice.carries("minecraft:bucket") == 1 })
+	x.command(`minecraft:execute if entity @e[type=axolotl,nbt={Variant:4,FromBucket:1b}] run say it is blue again`)
+	x.says("it is blue again")
+	x.order("kill @e[type=!player]")
+	x.order("fill %d %d %d %d %d %d minecraft:air", x.spot.X-8, x.spot.Y, x.spot.Z-8, x.spot.X+8, x.spot.Y+1, x.spot.Z+8)
+	x.returns()
+}
+
+func (x *eavesdropper) weapons() {
+	x.Helper()
+	x.order("kill @e[type=!player]")
+	zombie := x.summons("husk", 2, "{NoAI:1b,Health:20f}")
+	x.holds("minecraft:mace", "")
+	x.alice.must("hit", x.alice.Attack(zombie.ID))
+	x.hears("Heard EntityAttemptSmashAttackEvent Alice at HUSK false")
+
+	x.order("fill %d %d %d %d %d %d minecraft:water", x.spot.X, x.spot.Y, x.spot.Z, x.spot.X, x.spot.Y+1, x.spot.Z)
+	x.holds("minecraft:trident", `[minecraft:enchantments={"minecraft:riptide":1}]`)
+	x.alice.must("look", x.alice.Aim(geom.Vec3{X: float64(x.spot.X) + 10, Y: float64(x.spot.Y) + 1, Z: float64(x.spot.Z) + 0.5}, 0))
+	x.alice.must("aim", x.alice.Use())
+	time.Sleep(time.Second)
+	x.alice.must("let go", x.alice.Release())
+	x.alice.walk(float64(x.spot.X)+2.4, float64(x.spot.Z)+0.5)
+	x.hears("Heard PlayerRiptideEvent Alice TRIDENT true", "Heard EntityAttemptSpinAttackEvent Alice at HUSK")
+	x.order("fill %d %d %d %d %d %d minecraft:air", x.spot.X-8, x.spot.Y, x.spot.Z-8, x.spot.X+8, x.spot.Y+1, x.spot.Z+8)
+	x.order("kill @e[type=!player]")
+	x.returns()
+
+	pool := x.at(3, -1, 0)
+	x.order("fill %d %d %d %d %d %d minecraft:water", pool.X, pool.Y, pool.Z-3, pool.X+5, pool.Y, pool.Z+3)
+	x.order(`item replace entity Alice armor.feet with minecraft:iron_boots[minecraft:enchantments={"minecraft:frost_walker":2}]`)
+	x.alice.walk(float64(pool.X)-0.5, float64(pool.Z)+0.5)
+	x.hears("Heard EntityBlockFormEvent Alice FROSTED_ICE")
+	x.order("fill %d %d %d %d %d %d minecraft:grass_block", pool.X, pool.Y, pool.Z-3, pool.X+5, pool.Y, pool.Z+3)
+	x.order("clear Alice")
+	x.returns()
+}
+
+func (x *eavesdropper) gateways() {
+	x.Helper()
+	x.order("execute in minecraft:the_end run tp Alice 100.5 80 0.5")
+	x.alice.until("the End", func() bool { return x.alice.World() == "minecraft:the_end" })
+	x.alice.must("arrive", x.alice.Ready(soon(x.T)))
+	x.order("execute in minecraft:the_end run forceload add 100 0")
+	x.order("execute in minecraft:the_end run setblock 100 79 0 minecraft:stone")
+	x.order("execute in minecraft:the_end run tp Alice 100.5 80 0.5")
+	x.alice.seesBlock(geom.BlockPos{X: 100, Y: 79}, "minecraft:stone")
+	x.order("execute in minecraft:the_end run setblock 100 80 0 minecraft:end_gateway")
+	x.alice.within(landLimit, "the outer islands", func() bool { at := x.alice.Position(); return math.Hypot(at.X, at.Z) > 700 })
+	x.hears("Heard PlayerTeleportEndGatewayEvent Alice END_GATEWAY END_GATEWAY")
+	x.order("execute in minecraft:overworld run tp Alice %d %d %d", x.spot.X, x.spot.Y, x.spot.Z)
+}
+
+// TestEyesFindStrongholds throws an eye of ender in the land of the game.
+func TestEyesFindStrongholds(t *testing.T) {
+	for _, version := range []string{"1.21.11", newest()} {
+		t.Run(version, func(t *testing.T) {
+			k := endToEnd(t, version)
+			r := k.startLand(t, k.landFolder(t, "difficulty=peaceful\n"))
+			alice := r.join(client.Options{Name: "Alice"})
+			r.command("minecraft:tp Alice 6.5 280 8.5")
+			at := geom.BlockPos{X: 6, Y: 279, Z: 8}
+			alice.within(landLimit, "the land", func() bool { _, loaded := alice.Block(at); return loaded && alice.feet().X == 6 })
+			r.command("fill 4 279 4 12 279 12 minecraft:stone")
+			r.command("minecraft:tp Alice 6.5 280 8.5")
+			r.command("gamemode survival Alice")
+			r.command("give Alice minecraft:ender_eye 2")
+			alice.until("eyes", func() bool { return alice.carries("minecraft:ender_eye") == 2 })
+			alice.must("hold them", alice.Hold(0))
+			alice.must("throw", alice.Use())
+			began := time.Now()
+			alice.within(landLimit, "an eye", func() bool { return alice.count("minecraft:eye_of_ender") > 0 })
+			t.Logf("the eye flies after %v", time.Since(began).Round(10*time.Millisecond))
+			alice.until("one eye less", func() bool { return alice.carries("minecraft:ender_eye") == 1 })
+			r.stop()
+		})
+	}
+}
