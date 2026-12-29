@@ -78,8 +78,10 @@ type Player struct {
 	sleeps      bool
 	slept       int32
 	pauses      []pause
-	seeks       bool // the way for an eye of ender
-	keepsLevels bool // when it respawns
+	seeks       bool      // the way for an eye of ender
+	glided      int32     // ticks of its flight
+	flew        geom.Vec3 // in the last move of a flight, without up and down
+	keepsLevels bool      // when it respawns
 	dying       bool
 	afterwards  []func()
 	line        line  // of its fishing rod

@@ -694,6 +694,44 @@ func TestLaddersEndFalls(t *testing.T) {
 	}
 }
 
+func TestWingsWearOff(t *testing.T) {
+	b := newPackLab(t, "1.21.11", &testSky{})
+	p, _ := b.join("Anna", 0.5, 100, 0.5)
+	wings := b.stack("elytra", 1)
+	p.Inventory.Set(inventorySlots[Chest], wings)
+	p.wear(b.Entities)
+	flies := func() bool {
+		p.Body.OnGround, p.Next.OnGround = false, false
+		return b.SetGliding(p, true)
+	}
+	equal(t, "gliding", flies(), true)
+	fly := func(way geom.Vec3) {
+		b.Walk(p, plus(p.Body.Pos, way), false)
+		b.pass(1)
+	}
+	for range 61 {
+		fly(geom.Vec3{X: 0.1})
+	}
+	equal(t, "wear after three seconds", b.env.Items.Damage(p.Inventory.Get(inventorySlots[Chest])), int32(3))
+	b.blocks.Fill(12, 90, -3, 12, 110, 3, "stone")
+	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 5.5, Y: 100, Z: 0.5}})
+	fly(geom.Vec3{X: 1.5, Y: -0.1})
+	fly(geom.Vec3{X: 1.5, Y: -0.1})
+	fly(geom.Vec3{X: 0.2, Y: -0.1})
+	equal(t, "health after a stop in the air", p.Health, float32(20))
+	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 8.5, Y: 100, Z: 0.5}})
+	fly(geom.Vec3{X: 1.5, Y: -0.1})
+	fly(geom.Vec3{X: 1.7, Y: -0.1})
+	fly(geom.Vec3{Y: -0.1})
+	near(t, "health after a crash", float64(p.Health), 20-(1.7*10-3))
+	b.pass(1)
+	last := b.env.Items.WithDamage(wings, b.env.Items.MaxDamage(wings)-1)
+	p.Inventory.Set(inventorySlots[Chest], last)
+	b.pass(2)
+	equal(t, "gliding with broken wings", p.Flag(b.known.flags, flagGliding), false)
+	equal(t, "begins to", flies(), false)
+}
+
 func TestGliding(t *testing.T) {
 	b := newLab(t, nil)
 	b.blocks.Fill(-100, 63, -4, 100, 63, 4, "stone")

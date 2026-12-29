@@ -31,6 +31,7 @@ const (
 	drowning   key.Key = "minecraft:drown"
 	starving   key.Key = "minecraft:starve"
 	inWall     key.Key = "minecraft:in_wall"
+	intoWall   key.Key = "minecraft:fly_into_wall"
 	belowWorld key.Key = "minecraft:out_of_world"
 	Killed     key.Key = "minecraft:generic_kill"
 	anything   key.Key = "minecraft:generic"
