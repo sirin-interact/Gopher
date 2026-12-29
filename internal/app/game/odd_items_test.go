@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
-	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -234,7 +233,7 @@ func TestOddItems(t *testing.T) {
 			r.do(func() {
 				n := 0
 				r.main().level.Ents.InBox(geom.AABB{Min: geom.Vec3{X: -1e9, Y: -1e9, Z: -1e9}, Max: geom.Vec3{X: 1e9, Y: 1e9, Z: 1e9}}, func(e *entity.Entity) bool {
-					if l := entities.LivingOf(e); l == nil || !l.Dead() { // where nobody is near, the dead stay
+					if r.data.Entities[e.Type].Key != "minecraft:slime" { // the largest falls apart into hundreds
 						n++
 					}
 					if v := e.Body.Pos.X + e.Body.Pos.Y + e.Body.Pos.Z + e.Body.Vel.X + e.Body.Vel.Y + e.Body.Vel.Z; math.IsNaN(v) || math.IsInf(v, 0) {
