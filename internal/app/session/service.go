@@ -180,6 +180,7 @@ type Service struct {
 	gate     gate
 	passes   passes
 	passage  passage
+	visits   visits
 	doorstep chan struct{}
 	saves    *saver
 
@@ -335,6 +336,7 @@ func (s *Service) Disconnect(reason text.Text) {
 		p.link.Close(reason)
 		s.leave(p, s.opt.Plain(reason))
 	}
+	s.visits.close(reason)
 }
 
 const latencyEvery = 600 // ticks

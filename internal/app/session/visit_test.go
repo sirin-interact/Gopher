@@ -188,3 +188,35 @@ func TestSlowClientsOnTheDoorstep(t *testing.T) {
 		t.Error("the data of too many waits in memory")
 	}
 }
+
+// TestVisitorsWithoutPlugins: nobody is left to release somebody whom a plugin has sent back into the configuration.
+func TestVisitorsWithoutPlugins(t *testing.T) {
+	r := newRig(t, nil)
+	a := r.attempt("Steve")
+	r.admit(a)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	v, prepare := r.visit(a, true)
+	late, _ := r.visit(r.attempt("Alex"), false)
+	late.Over(errors.New("gone"))
+	held := make(chan error, 1)
+	r.plugin.configuring = func(context.Context, *Visitor) error {
+		r.Disconnect(text.Plain("the plugins are gone"))
+		cancel()
+		return nil
+	}
+	go func() { held <- prepare(ctx) }()
+	if err := <-held; !errors.Is(err, context.Canceled) {
+		t.Error(err)
+	}
+	if why := v.(*Visitor).Guest.(*caller).why; plainText(why) != "the plugins are gone" {
+		t.Errorf("Steve hears %q", plainText(why))
+	}
+	if why := late.(*Visitor).Guest.(*caller).why; why.Value != nil {
+		t.Error("somebody hears it who has left")
+	}
+	v.Over(context.Canceled)
+	if len(r.visits.all) != 0 {
+		t.Error("visits are left over")
+	}
+}

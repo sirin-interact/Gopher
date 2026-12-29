@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 const (
@@ -43,6 +44,35 @@ type Visitor struct {
 
 var _ port.Visit = (*Visitor)(nil)
 
+// visits are those whose client is being configured right now.
+type visits struct {
+	mu  sync.Mutex
+	all map[*Visitor]struct{}
+}
+
+func (l *visits) begin(v *Visitor) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.all == nil {
+		l.all = map[*Visitor]struct{}{}
+	}
+	l.all[v] = struct{}{}
+}
+
+func (l *visits) end(v *Visitor) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.all, v)
+}
+
+func (l *visits) close(why text.Text) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for v := range l.all {
+		v.Close(why)
+	}
+}
+
 func (s *Service) Receive(g port.Guest, again bool) port.Visit {
 	v := &Visitor{Guest: g, s: s, again: again, released: make(chan struct{}), expire: func() {}}
 	v.release = sync.OnceFunc(func() { close(v.released) })
@@ -50,6 +80,7 @@ func (s *Service) Receive(g port.Guest, again bool) port.Visit {
 	v.depart = func(joined bool) {
 		once.Do(func() { s.opt.Loop.Post(func() { s.events.Departed(v, joined) }) })
 	}
+	s.visits.begin(v)
 	return v
 }
 
@@ -172,6 +203,7 @@ func (v *Visitor) listen(m in.Payload) {
 }
 
 func (v *Visitor) Over(err error) {
+	v.s.visits.end(v)
 	if err == nil {
 		v.lost = time.AfterFunc(lostAfter, func() { v.depart(false) }) // there may be no Join when the connection breaks now
 		return
