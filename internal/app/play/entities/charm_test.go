@@ -136,6 +136,31 @@ func TestLungeAndWindBurst(t *testing.T) {
 	}
 }
 
+func TestExplosionsOfEnchantments(t *testing.T) {
+	b, blasts := newSpellLab(t, "26.4.1")
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	e, _ := b.put("cow", 2.5, 64, 0.5)
+	bursts := func(about loot.Blast) Blast {
+		about.Radius, about.Damage = 2, registry.None
+		b.enact(b.roomOf(e), e, &deedOf{Deed: loot.Deed{Kind: loot.Explodes, Blast: &about}, owner: p.Entity})
+		return blasts.list[len(blasts.list)-1]
+	}
+	if x := bursts(loot.Blast{Push: 0}); x.Push == 0 || !x.Spares {
+		t.Errorf("one that neither pushes nor hurts is %+v", x)
+	}
+	const mobs = "minecraft:mob_explosion_drop_decay"
+	if x := bursts(loot.Blast{Push: 1, Breaks: mobs}); x.Spares || x.Decay != mobs {
+		t.Errorf("one like that of a mob is %+v", x)
+	}
+	b.rules.off["minecraft:mob_griefing"] = true
+	if x := bursts(loot.Blast{Push: 1, Breaks: mobs}); !x.Spares {
+		t.Errorf("one like that of a mob without mob_griefing is %+v", x)
+	}
+	if x := bursts(loot.Blast{Push: 1, Breaks: "minecraft:tnt_explosion_drop_decay"}); x.Spares {
+		t.Errorf("one like that of TNT is %+v", x)
+	}
+}
+
 func TestSmashes(t *testing.T) {
 	for _, version := range ends {
 		t.Run(version, func(t *testing.T) {

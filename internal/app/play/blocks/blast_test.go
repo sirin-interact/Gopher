@@ -296,6 +296,33 @@ func TestGustsWorkBlocks(t *testing.T) {
 	})
 }
 
+// An enchantment can let something explode that breaks blocks and pushes, but hurts nobody.
+func TestGustsBreakBlocks(t *testing.T) {
+	s := newScene(t).floor()
+	s.fill(p3(-3, -2, -3), p3(3, 0, 3), "obsidian")
+	s.put(p3(2, 1, 0), "glass")
+	cow := s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 2, Z: 0.5})
+	at := Explosion{At: geom.Vec3{X: 0.5, Y: 1.2, Z: 0.5}, Power: 3, Gust: 1}
+	s.b.Explode(s.l.Level, at)
+	s.expect(p3(2, 1, 0), "air")
+	s.expect(p3(0, 0, 0), "obsidian")
+	if up := cow.Body.Vel.Y; len(s.crowd.hurt) != 0 || up <= 0 {
+		t.Errorf("the cow lost %v and flies up with %v", s.crowd.hurt, up)
+	}
+	at.Walls = []registry.ID{s.data.ID("minecraft:block", "minecraft:glass")}
+	s.put(p3(2, 1, 0), "glass")
+	s.b.Explode(s.l.Level, at)
+	s.expect(p3(2, 1, 0), "glass")
+	s.expect(p3(0, 0, 0), "air")
+
+	// One that pulls.
+	cow.Body.Vel, at.Gust, at.Spares = geom.Vec3{}, -2, true
+	s.b.Explode(s.l.Level, at)
+	if up := cow.Body.Vel.Y; len(s.crowd.hurt) != 0 || up >= 0 {
+		t.Errorf("the cow lost %v and is pulled with %v", s.crowd.hurt, up)
+	}
+}
+
 type heardBlast struct {
 	Quiet
 	how BlastKind
