@@ -89,7 +89,7 @@ func (s *Screen) CartographyTable(st Station, maps Maps) *Window {
 		in.Take(chart, 1)
 		in.Take(extra, 1)
 	}, inputs[:]...)
-	w.Slots[result].Output = r
+	w.Slots[result].Output, r.count = r, s.countMade
 	w.addPlayer()
 	w.refresh = func() {
 		if r.about(r.in.Get(chart)) != r.known {

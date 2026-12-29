@@ -255,7 +255,7 @@ func (x *Stand) settleDown(w *worker, e *entity.Entity) {
 }
 
 func (x *Stand) settle(s *Entities, e *entity.Entity) {
-	e.SetFlag(s.known.flags, flagBurning, x.Fire > 0)
+	s.flame(e, x.Fire > 0)
 }
 
 // --- hits ---------------------------------------------------------------------------------------------------------------
@@ -492,7 +492,7 @@ func (s *Entities) Wear(e *entity.Entity, gear uint8, st item.Stack) {
 
 // putStand lets a player put an armor stand on a block. It returns false when nothing happens.
 func (s *Entities) putStand(p *Player, slot int, off bool, kind registry.ID, st item.Stack, on geom.BlockPos, side geom.Face) bool {
-	if side == geom.Down || !p.Abilities.MayBuild {
+	if side == geom.Down {
 		return false
 	}
 	r, at := s.roomOf(p.Entity), on
@@ -519,7 +519,7 @@ func (s *Entities) putStand(p *Player, slot int, off bool, kind registry.ID, st 
 		return false
 	}
 	e.Dim = r.Dim.Key
-	if !s.env.Listener.Placing(p, e, on, side, off, st) || !may() || !s.appear(e, r.Level, BySomebody) {
+	if !s.env.Listener.Placing(p, e, on, side, off, st) || !may() || !s.bring(p, e, r.Level, BySomebody) {
 		return false
 	}
 	s.play(e, "minecraft:entity.armor_stand.place", 0.75, 0.8, true)

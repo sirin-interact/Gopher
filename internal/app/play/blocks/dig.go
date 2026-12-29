@@ -87,7 +87,7 @@ func (b *Blocks) startDigging(p Player, at pos, side face) {
 		return
 	}
 	s := l.get(at)
-	if b.table.Any(s, registry.Air) || !p.Builds(at, block.Air) {
+	if b.table.Any(s, registry.Air) || !p.Digs(at) {
 		b.correct(p, at)
 		return
 	}
@@ -217,7 +217,7 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 	s := l.get(at)
 	k := l.kind(s)
 	tool := b.env.Items.Tool(p.Held(false))
-	if b.table.Any(s, registry.Air) || !p.Builds(at, block.Air) || p.Creative() && tool.Gentle || k.is(liquid) {
+	if b.table.Any(s, registry.Air) || !p.Digs(at) || p.Creative() && tool.Gentle || k.is(liquid) {
 		return false
 	}
 	harvests := !p.Creative() && b.harvests(&tool, s)
@@ -243,6 +243,12 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 		loot = l.loot(&broken)
 	}
 	b.showBreak(l, at, s, p.Body().ID)
+	if k.is(tripwire) && broken.Tool.Item == b.known.shears && !empty(broken.Tool) {
+		if l.set(at, b.table.Put(s, block.Disarmed, true), rigid) {
+			s = l.get(at)
+			l.noiseAt(noise.Shear, at, p.Body(), 0)
+		}
+	}
 	if !l.remove(at, notify) && l.get(at) == s {
 		return false
 	}
@@ -257,6 +263,9 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 	if p.Creative() {
 		l.scatter(at, loot)
 		return true
+	}
+	if tool.Wear > 0 || len(tool.Rules) > 0 {
+		b.env.Count.Add(p.Body(), feat.Used, b.data.Items[broken.Tool.Item].Key, 1)
 	}
 	if held := p.Held(false); (b.table.Info(s).Hardness != 0 || b.cuts(held, s)) && tool.Wear > 0 && item.Equal(held, broken.Tool) {
 		b.wear(p, false, held, tool.Wear)

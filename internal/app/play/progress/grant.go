@@ -289,11 +289,18 @@ func (s *Service) Revoke(e *entity.Entity, advancement key.Key, criterion string
 	for _, at := range list {
 		delete(st.queued, at) // it was met before this
 	}
-	if !slices.ContainsFunc(list, func(at int32) bool { return st.met[at] != 0 }) {
+	list = slices.DeleteFunc(list, func(at int32) bool {
+		return st.met[at] == 0 || !s.env.Listener.Revoking(st.p, a.Name, a.criteria[int(at)-a.first].name)
+	})
+	if len(list) == 0 || s.tree.byName[advancement] != a || !s.here(st) {
 		return false
 	}
+	was := st.done[a.slot]
 	st.set(a, 0, list...)
 	st.changed(a, true)
+	if was && !st.done[a.slot] {
+		s.env.Listener.Undone(st.p, a.Name)
+	}
 	return true
 }
 

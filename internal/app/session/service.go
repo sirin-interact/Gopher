@@ -73,6 +73,8 @@ type Game interface {
 	// Floats reports whether e may stay in the air, because it can fly or because a fluid, a ladder or the like holds it.
 	// It is not asked about players with something right below their feet.
 	Floats(l *tick.Level, e *entity.Entity) bool
+	// Hurries reports whether somebody has to be stopped who moves too quickly.
+	Hurries(l *tick.Level, e *entity.Entity) bool
 	// Own appends what only the player is told on entering a level: abilities, health, experience, inventory, effects.
 	Own(e *entity.Entity, dst []out.Message) []out.Message
 	// Configure takes over what others see of the settings of a client.
@@ -365,6 +367,9 @@ func (s *Service) Save(done func(error)) {
 	}
 	s.saves.flush(func(err error) { done(errors.Join(append(errs, err)...)) })
 }
+
+// SaveOne writes the data of one player in the background.
+func (s *Service) SaveOne(p *Player) { s.saves.put(p.profile.ID, s.opt.Game.Save(p.body)) }
 
 // Disconnect ends all sessions, also those that have not begun yet.
 func (s *Service) Disconnect(reason text.Text) {

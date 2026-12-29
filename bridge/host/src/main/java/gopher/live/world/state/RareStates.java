@@ -191,6 +191,25 @@ public final class RareStates {
         }
     }
 
+    public static final class OfStand {
+        private static final String NEEDED = "total_brew_time";
+        private static final int USUAL = 400;
+
+        private OfStand() {}
+
+        /** Older clients always show a bar for the usual time. */
+        public static int getRecipeBrewTime(HostBlockState self) {
+            return self.field(NEEDED) instanceof Number needed && needed.intValue() > 0 ? needed.intValue() : USUAL;
+        }
+
+        public static void setRecipeBrewTime(HostBlockState self, int ticks) {
+            if (ticks <= 0) {
+                throw new IllegalArgumentException("brewing takes some time, not " + ticks);
+            }
+            self.field(NEEDED, ticks);
+        }
+    }
+
     public static final class OfCampfire {
         private static final String STOPPED = "Gopher.CookingDisabled";
         private static final int SPOTS = 4;

@@ -10,6 +10,7 @@ import gopher.value.nbt.Nbt;
 import io.papermc.paper.entity.LookAnchor;
 import java.util.Collection;
 import java.util.UUID;
+import net.kyori.adventure.util.TriState;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
@@ -63,6 +64,26 @@ public final class BeingTraits {
             double height = from.ordinal() == FROM_FEET ? 0 : self.number(Num.EYEHEIGHT);
             at.setDirection(new Vector(x - at.getX(), y - at.getY() - height, z - at.getZ()));
             self.setRotation(at.getYaw(), at.getPitch());
+        }
+
+        public static TriState getVisualFire(HostEntity self) {
+            return self.isVisualFire() ? TriState.TRUE : TriState.NOT_SET;
+        }
+
+        public static void setVisualFire(HostEntity self, TriState fire) {
+            self.setVisualFire(fire == TriState.TRUE);
+        }
+
+        /** Nothing protects from it. Things without health just vanish. */
+        public static void kill(HostEntity self, DamageSource source) {
+            if (!(self instanceof LivingEntity living)) {
+                self.remove();
+                return;
+            }
+            living.damage(Float.MAX_VALUE, source);
+            if (!living.isDead()) {
+                living.setHealth(0);
+            }
         }
 
         private static Sound splash(HostEntity self, String how) {

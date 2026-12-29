@@ -80,59 +80,84 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 	if !alive(p.Entity) || p.Dead() || p.Mode == Spectator || st.Count <= 0 || p.using.what != idle || s.cools(p, st) {
 		return false
 	}
+	begun, counts := s.startUse(p, slot, off, st)
+	if counts {
+		s.tally(p, st)
+	}
+	return begun
+}
+
+// startUse also tells whether the use counts at once, and not only when it is over.
+func (s *Entities) startUse(p *Player, slot int, off bool, st item.Stack) (begun, counts bool) {
 	name := s.data.Items[st.Item].Key
 	switch {
 	case s.part(st, consumablePart) != nil:
-		return s.consume(p, off, st)
+		return s.consume(p, off, st), false
 	case name == bow:
-		return s.CanDraw(p, st) && s.begin(p, using{what: drawsBow, off: off, st: st, lasts: forEver})
+		return s.CanDraw(p, st) && s.begin(p, using{what: drawsBow, off: off, st: st, lasts: forEver}), false
 	case name == crossbow:
 		if s.loaded(st) {
-			return s.shootCrossbow(p, off, st)
+			return s.shootCrossbow(p, off, st), false
 		}
 		_, found := s.ammunition(p, st)
-		return (found || p.Abilities.Instabuild) && s.begin(p, using{what: loadsCrossbow, off: off, st: st, lasts: forEver})
+		return (found || p.Abilities.Instabuild) && s.begin(p, using{what: loadsCrossbow, off: off, st: st, lasts: forEver}), false
 	case name == trident:
-		return s.begin(p, using{what: aimsTrident, off: off, st: st, lasts: forEver})
+		return s.begin(p, using{what: aimsTrident, off: off, st: st, lasts: forEver}), false
 	case s.part(st, shieldPart) != nil:
 		raised := decimal(s.compoundPart(st, shieldPart), "block_delay_seconds", 0) * perSecond
-		return s.begin(p, using{what: holdsShield, off: off, st: st, lasts: forEver, ready: int32(min(raised, float64(forEver)))})
+		return s.begin(p, using{what: holdsShield, off: off, st: st, lasts: forEver, ready: int32(min(raised, float64(forEver)))}), false
 	case name == "minecraft:spyglass":
-		return s.begin(p, using{what: looksThrough, off: off, st: st, lasts: spyglass})
+		return s.begin(p, using{what: looksThrough, off: off, st: st, lasts: spyglass}), true
 	case s.urge(p, slot, st):
-		return true
+		return true, false
+	case name == rods["Pig"].item || name == rods["Strider"].item:
+		return false, true
 	case s.part(st, bundlePart) != nil:
-		return s.shake(p, off, st)
+		done := s.shake(p, off, st)
+		return done, done
 	case s.part(st, hornPart) != nil:
-		return s.blow(p, off, st)
+		done := s.blow(p, off, st)
+		return done, done
 	case s.part(st, kineticPart) != nil:
 		p.touched = p.touched[:0]
-		return s.begin(p, using{what: holdsSpear, off: off, st: st, lasts: forEver})
+		return s.begin(p, using{what: holdsSpear, off: off, st: st, lasts: forEver}), false
 	case name == rocketItem:
-		return s.pull(p, off, st)
+		done := s.pull(p, off, st)
+		return done, done
 	case s.data.Hatches(st.Item) != registry.None:
 		at, ok := s.pondAhead(p)
-		if !ok || s.Hatch(s.roomOf(p.Entity).Level, st, middle(at), Hatched) == nil {
-			return false
+		if !ok || s.Hatch(s.roomOf(p.Entity).Level, p, st, middle(at), Hatched) == nil {
+			return false, false
 		}
 		p.use(slot, st)
-		return true
+		return true, true
 	case name == eyeItem:
-		return s.throwEye(p, off, st)
+		done := s.throwEye(p, off, st)
+		return done, done
 	case name == fishingRod:
+		casts := s.roomOf(p.Entity).ents.ByID(p.line.hook) == nil
 		if !s.fish(p, off) {
-			return false
+			return false, false
 		}
 		s.coolDown(p, st)
-		return true
+		return true, casts
+	case name == "minecraft:glass_bottle":
+		done := s.bottleBreath(p, slot, st)
+		return done, done
 	case s.part(st, bookPart) != nil:
 		s.openBook(p, slot, off, st)
-		return true
+		return true, true
 	case s.ThrowItem(p, off):
 		s.coolDown(p, st)
-		return true
+		return true, true
 	}
-	return s.putOn(p, slot, st) || s.launchBoat(p, off, st)
+	done := s.putOn(p, slot, st) || s.launchBoat(p, off, st)
+	return done, done
+}
+
+// tally counts that a player has used an item.
+func (s *Entities) tally(p *Player, st item.Stack) {
+	s.env.Count.Add(p.Entity, feat.Used, s.data.Items[st.Item].Key, 1)
 }
 
 // openBook shows a book. One with names and scores in it is filled in first, and its reader gets it before it opens.
@@ -190,8 +215,9 @@ func (s *Entities) Release(p *Player) bool {
 		s.env.Listener.Letting(p, p.using.st, p.using.ticks)
 	}
 	u := p.using
+	s.StopUsing(p)
 	now := p.Inventory.Get(p.slot(u.off))
-	if s.StopUsing(p); u.what == idle || now.Count <= 0 || now.Item != u.st.Item {
+	if u.what == idle || now.Count <= 0 || now.Item != u.st.Item || p.gone() {
 		return true
 	}
 	u.st = now
@@ -289,16 +315,19 @@ func soundOf(v any) (key.Key, bool) {
 
 // finishMeal is the end of eating or drinking.
 func (s *Entities) finishMeal(p *Player) {
-	u := p.using
+	u, slot := p.using, p.slot(p.using.off)
 	s.StopUsing(p)
-	slot := p.slot(u.off)
 	st := p.Inventory.Get(slot)
+	if st.Count <= 0 || st.Item != u.st.Item {
+		return
+	}
 	eaten := st.WithCount(1)
 	var instead *item.Stack
 	if !s.env.Listener.Consuming(p, &eaten, u.off, &instead) || !alive(p.Entity) || p.Dead() || p.Inventory.Get(slot) != st {
 		return
 	}
 	p.send(&out.EntityStatus{ID: int32(p.ID), Code: s.known.eaten})
+	s.tally(p, eaten)
 	s.chew(p, eaten, 1)
 	left := item.Stack{}
 	if c := s.compoundPart(st, remainderPart); c != nil {
@@ -637,6 +666,7 @@ func (s *Entities) shootCrossbow(p *Player, off bool, st item.Stack) bool {
 	}
 	if flew {
 		s.play(p.Entity, "minecraft:item.crossbow.shoot", 1, 1, true)
+		s.tally(p, st)
 		s.blunt(p, slot, st, wear*int32(max(len(arrows), 1)))
 	}
 	return true
@@ -666,6 +696,7 @@ func (s *Entities) throwTrident(p *Player, off bool, st item.Stack) bool {
 		return false
 	}
 	s.play(p.Entity, "minecraft:item.trident.throw", 1, 1, true)
+	s.tally(p, st)
 	if shot.Thrown.Uses {
 		p.use(slot, st)
 	}
@@ -696,6 +727,8 @@ func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float
 	if blocked <= 0 {
 		return 0
 	}
+	s.tally(p, st)
+	s.env.Count.Add(e, feat.Custom, "minecraft:damage_blocked_by_shield", tenths(blocked))
 	wear, _ := about.Compound("item_damage")
 	if float64(amount) >= decimal(wear, "threshold", 1) {
 		points := math.Floor(decimal(wear, "base", 0) + decimal(wear, "factor", 1)*float64(amount))
@@ -782,6 +815,7 @@ func (s *Entities) savedByTotem(e *entity.Entity, l *Living, h *hurt) bool {
 		st = item.Stack{Item: s.data.ID("minecraft:item", "minecraft:totem_of_undying"), Count: 1}
 	} else if p, ok := e.Logic.(*Player); ok {
 		p.Inventory.Set(p.slot(hand == OffHand), shrunk(st))
+		s.tally(p, st)
 		p.wear(s)
 	} else {
 		s.dress(e, l, func(slot uint8) item.Stack {
@@ -835,7 +869,7 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 		if s.data.States[state].Collision != 0 {
 			at = beside(at, side)
 		}
-		if s.Hatch(r.Level, st, middle(at), Hatched) == nil {
+		if s.Hatch(r.Level, p, st, middle(at), Hatched) == nil {
 			return false
 		}
 		p.use(slot, st)
@@ -888,7 +922,7 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 	if s.tracks[state].rise != 0 {
 		spot.Y += 0.5
 	}
-	if s.launch(r.Level, kind, spot, 0, st, func(e *entity.Entity) bool { return s.env.Listener.Setting(p, e, at, side, off) }) == nil {
+	if s.launch(r.Level, kind, spot, 0, st, p, func(e *entity.Entity) bool { return s.env.Listener.Setting(p, e, at, side, off) }) == nil {
 		return false
 	}
 	p.use(slot, st)
@@ -948,15 +982,15 @@ func (s *Entities) launchBoat(p *Player, off bool, st item.Stack) bool {
 			break
 		}
 	}
-	side, clicked := geom.Up, blockAt(at)
+	side, clicked, slot := geom.Up, blockAt(at), p.slot(off)
 	if hit.At == at {
 		side, clicked = hit.Face, hit.Block
 	}
-	if !found || s.launch(r.Level, kind, at, p.Body.Rot.Yaw, st, func(e *entity.Entity) bool {
+	if !found || s.launch(r.Level, kind, at, p.Body.Rot.Yaw, st, p, func(e *entity.Entity) bool {
 		return s.env.Listener.Setting(p, e, clicked, side, off)
-	}) == nil || p.Inventory.Get(p.slot(off)) != st {
+	}) == nil {
 		return false
 	}
-	p.use(p.slot(off), st)
+	p.use(slot, st)
 	return true
 }

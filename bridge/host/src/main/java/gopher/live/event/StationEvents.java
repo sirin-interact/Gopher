@@ -7,7 +7,9 @@ import gopher.gen.EnchantOffer;
 import gopher.gen.Events;
 import gopher.gen.Item;
 import gopher.gen.PortalReason;
+import gopher.gen.Pos;
 import gopher.live.Enums;
+import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.inventory.HostView;
 import gopher.live.player.HostPlayer;
@@ -15,7 +17,9 @@ import gopher.live.world.HostWorld;
 import gopher.value.block.BlockForms;
 import gopher.value.item.Stacks;
 import io.papermc.paper.event.player.PlayerOpenSignEvent;
+import io.papermc.paper.event.player.PlayerSignCommandPreprocessEvent;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,6 +44,7 @@ import org.bukkit.event.inventory.FurnaceStartSmeltEvent;
 import org.bukkit.event.inventory.PrepareGrindstoneEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.inventory.PrepareSmithingEvent;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerSignOpenEvent;
 import org.bukkit.event.weather.ThunderChangeEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
@@ -162,6 +167,23 @@ final class StationEvents {
                     Registries.ENCHANTMENTS.of(offer.getEnchantment()), offer.getEnchantmentLevel(), offer.getCost()));
         }
         e.offers(now);
+    }
+
+    /** Returns the line without its slash, or null when a plugin does not want it to run. */
+    static String signCommand(int id, Pos block, boolean front, String line) {
+        HostPlayer player = Wire.player(id);
+        String whole = line.startsWith("/") ? line : '/' + line;
+        if (EventBridge.hasListener(PlayerCommandPreprocessEvent.getHandlerList())
+                && Wire.block(player, block).getState() instanceof Sign sign) {
+            PlayerCommandPreprocessEvent event = new PlayerSignCommandPreprocessEvent(player, whole,
+                    new HashSet<>(Live.players().online()), sign, front ? Side.FRONT : Side.BACK);
+            Bukkit.getPluginManager().callEvent(event);
+            if (event.isCancelled()) {
+                return null;
+            }
+            whole = event.getMessage();
+        }
+        return whole.startsWith("/") ? whole.substring(1) : whole;
     }
 
     private static void signOpened(Events.PlayerOpenSign e) {

@@ -1,6 +1,10 @@
 package game
 
 import (
+	"slices"
+	"strconv"
+
+	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
@@ -43,6 +47,49 @@ func (g *Game) chooseDifficulty(p *person, m in.ChooseDifficulty) {
 	if p.session.May(command.Gamemaster, "minecraft.command.difficulty") {
 		rules{g}.SetDifficulty(p.session.Level(), m.Difficulty)
 	}
+}
+
+// mayRule reports whether a player may change the rules of the game on the screen that its client has for that.
+func (p *person) mayRule() bool {
+	return p.session.May(command.Gamemaster, "minecraft.command.gamerule")
+}
+
+func (g *Game) showRules(p *person) {
+	if !p.mayRule() {
+		return
+	}
+	m := &out.Rules{}
+	r, l := rules{g}, p.session.Level()
+	for _, one := range r.Rules() {
+		v := r.Rule(l, one.Name)
+		value := strconv.Itoa(int(v))
+		if one.Switch {
+			value = strconv.FormatBool(v != 0)
+		}
+		m.Values = append(m.Values, out.Rule{Name: one.Name, Value: value})
+	}
+	p.Send(m)
+}
+
+// setRules takes over what an operator has chosen on that screen, as far as it makes sense.
+func (g *Game) setRules(p *person, m in.SetRules) {
+	if !p.mayRule() {
+		return
+	}
+	all := rules{g}.Rules()
+	for _, want := range m.Rules {
+		i := slices.IndexFunc(all, func(r cmds.Rule) bool { return r.Name == want.Name })
+		if i < 0 {
+			continue
+		}
+		line := "minecraft:gamerule " + string(want.Name) + " " + want.Value
+		if on, err := strconv.ParseBool(want.Value); all[i].Switch && err == nil && want.Value == strconv.FormatBool(on) {
+			g.commands.Run(typed{g}.source(p.session), line)
+		} else if n, err := strconv.ParseInt(want.Value, 10, 32); !all[i].Switch && err == nil && want.Value == strconv.FormatInt(n, 10) {
+			g.commands.Run(typed{g}.source(p.session), line)
+		}
+	}
+	g.showRules(p)
 }
 
 const bySpectating = "SPECTATE"

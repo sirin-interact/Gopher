@@ -6,11 +6,12 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/msg"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x103328367654347
+const Schema uint64 = 0x2f52f3520d4070be
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -990,7 +991,7 @@ var ops = [902]Op{
 	218: {Name: "world.particle", Thread: Free, Oneway: true, run: opWorldParticle},
 	219: {Name: "world.spawnPoint", Thread: Sync, Oneway: false, run: opWorldSpawnPoint},
 	220: {Name: "world.border", Thread: Sync, Oneway: false, run: opWorldBorder},
-	221: {Name: "world.make", Thread: Main, Oneway: false, run: opWorldMake},
+	221: {Name: "world.make", Thread: Sync, Oneway: false, run: opWorldMake},
 	222: {Name: "world.add", Thread: Main, Oneway: false, run: opWorldAdd},
 	223: {Name: "world.get", Thread: Sync, Oneway: false, run: opWorldGet},
 	224: {Name: "world.set", Thread: Main, Oneway: false, run: opWorldSet},
@@ -1184,6 +1185,8 @@ var ops = [902]Op{
 	843: {Name: "world.find", Thread: Main, Oneway: false, run: opWorldFind},
 	844: {Name: "server.ask", Thread: Main, Oneway: false, run: opServerAsk},
 	845: {Name: "text.resolve", Thread: Main, Oneway: false, run: opTextResolve},
+	846: {Name: "land.tree", Thread: Free, Oneway: false, run: opLandTree},
+	847: {Name: "land.take", Thread: Sync, Oneway: false, run: opLandTake},
 	700: {Name: "structure.get", Thread: Sync, Oneway: false, run: opStructureGet},
 	701: {Name: "structure.put", Thread: Main, Oneway: false, run: opStructurePut},
 	702: {Name: "structure.renew", Thread: Sync, Oneway: false, run: opStructureRenew},
@@ -4024,6 +4027,34 @@ func opTextResolve(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return nil
 }
 
+func opLandTree(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, species, seed, reach, depth, top, around := args.Pos(), args.U8(), args.I64(), args.U8(), args.U8(), args.I32(), args.Bytes()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.LandTree(p, species, seed, reach, depth, top, around)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeBlockSet)
+	return nil
+}
+
+func opLandTake(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.LandTake(id)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.NBT(ret)
+	return nil
+}
+
 func opStructureGet(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	name := args.Str()
 	if err := args.End(); err != nil {
@@ -4455,6 +4486,7 @@ const (
 	CallCommand      uint16 = 6
 	CallComplete     uint16 = 7
 	CallTree         uint16 = 8
+	CallSignCommand  uint16 = 870
 	CallWorldAdded   uint16 = 9
 	CallWorldRemoved uint16 = 10
 	CallPlayerAdded  uint16 = 11
@@ -4477,6 +4509,7 @@ var calls = map[uint16]string{
 	CallCommand:      "command",
 	CallComplete:     "complete",
 	CallTree:         "tree",
+	CallSignCommand:  "signCommand",
 	CallWorldAdded:   "worldAdded",
 	CallWorldRemoved: "worldRemoved",
 	CallPlayerAdded:  "playerAdded",
@@ -4614,6 +4647,21 @@ func (c Client) Tree(p int32) ([]plugapi.Node, error) {
 		return none, err
 	}
 	ret := readList(args, 28, readNode)
+	return ret, c.T.End(args)
+}
+
+func (c Client) SignCommand(p int32, block geom.BlockPos, front bool, line string) (*string, error) {
+	res := c.T.Begin()
+	res.I32(p)
+	res.Pos(block)
+	res.Bool(front)
+	res.Str(line)
+	args, err := c.T.Call(CallSignCommand)
+	if err != nil {
+		var none *string
+		return none, err
+	}
+	ret := readOpt(args, (*msg.Reader).Str)
 	return ret, c.T.End(args)
 }
 
@@ -4877,6 +4925,12 @@ var events = [487]Event{
 	440: {Name: "LoadCrossbow", Async: false, write: eventLoadCrossbow, read: answerLoadCrossbow},
 	441: {Name: "ChatDecorate", Async: false, write: eventChatDecorate, read: answerChatDecorate},
 	443: {Name: "Tracking", Async: false, write: eventTracking, read: answerTracking},
+	444: {Name: "PlayerHandshake", Async: true, write: eventPlayerHandshake, read: answerPlayerHandshake},
+	447: {Name: "AdvancementRevoke", Async: false, write: eventAdvancementRevoke, read: answerAdvancementRevoke},
+	448: {Name: "AdvancementUndone", Async: false, write: eventAdvancementUndone, read: answerAdvancementUndone},
+	449: {Name: "SignText", Async: false, write: eventSignText, read: answerSignText},
+	450: {Name: "ClientTick", Async: false, write: eventClientTick, read: answerClientTick},
+	451: {Name: "WordsSend", Async: false, write: eventWordsSend, read: answerWordsSend},
 	300: {Name: "DataRenewed", Async: false, write: eventDataRenewed, read: answerDataRenewed},
 	301: {Name: "PlayerSpectate", Async: false, write: eventPlayerSpectate, read: answerPlayerSpectate},
 	330: {Name: "BucketEntity", Async: false, write: eventBucketEntity, read: answerBucketEntity},
@@ -5596,11 +5650,12 @@ func eventAsyncTabComplete(res *msg.Writer, ev event.Event) bool {
 	res.Str(e.Line)
 	res.Bool(e.Done)
 	writeList(res, e.List, (*msg.Writer).Str)
+	writeList(res, e.Tips, (*msg.Writer).Text)
 	return true
 }
 
 func answerAsyncTabComplete(args *msg.Reader, ev event.Event) error {
-	changed := args.Mask(0x80000003)
+	changed := args.Mask(0x80000007)
 	e := ev.(*event.AsyncTabComplete)
 	next := *e
 	if changed&0x1 != 0 {
@@ -5608,6 +5663,9 @@ func answerAsyncTabComplete(args *msg.Reader, ev event.Event) error {
 	}
 	if changed&0x2 != 0 {
 		next.List = readList(args, 4, (*msg.Reader).Str)
+	}
+	if changed&0x4 != 0 {
+		next.Tips = readList(args, 4, (*msg.Reader).Text)
 	}
 	err := args.End()
 	if err == nil {
@@ -6987,11 +7045,13 @@ func eventChunkGenerate(res *msg.Writer, ev event.Event) bool {
 	writeList(res, e.Biomes, (*msg.Writer).Bytes)
 	writeList(res, e.Tiles, (*msg.Writer).NBT)
 	writeList(res, e.Entities, (*msg.Writer).NBT)
+	writeList(res, e.BlockTicks, (*msg.Writer).Pos)
+	writeList(res, e.FluidTicks, (*msg.Writer).Pos)
 	return true
 }
 
 func answerChunkGenerate(args *msg.Reader, ev event.Event) error {
-	changed := args.Mask(0xf)
+	changed := args.Mask(0x3f)
 	e := ev.(*event.ChunkGenerate)
 	next := *e
 	if changed&0x1 != 0 {
@@ -7005,6 +7065,12 @@ func answerChunkGenerate(args *msg.Reader, ev event.Event) error {
 	}
 	if changed&0x8 != 0 {
 		next.Entities = readList(args, 4, (*msg.Reader).NBT)
+	}
+	if changed&0x10 != 0 {
+		next.BlockTicks = readList(args, 12, (*msg.Reader).Pos)
+	}
+	if changed&0x20 != 0 {
+		next.FluidTicks = readList(args, 12, (*msg.Reader).Pos)
 	}
 	err := args.End()
 	if err == nil {
@@ -9480,6 +9546,149 @@ func eventTracking(res *msg.Writer, ev event.Event) bool {
 func answerTracking(args *msg.Reader, ev event.Event) error {
 	ev.(*event.Tracking).Cancelled = args.Mask(0x80000000) != 0
 	return args.End()
+}
+
+func eventPlayerHandshake(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerHandshake)
+	if !ok {
+		return false
+	}
+	res.Str(e.Original)
+	res.Str(e.From)
+	res.Bool(e.Forwarded)
+	res.Str(e.Host)
+	res.Str(e.Address)
+	writeOpt(res, e.ID, (*msg.Writer).UUID)
+	res.Str(e.Props)
+	writeOpt(res, e.Refusal, (*msg.Writer).Text)
+	return true
+}
+
+func answerPlayerHandshake(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x8000001f)
+	e := ev.(*event.PlayerHandshake)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Host = args.Str()
+	}
+	if changed&0x2 != 0 {
+		next.Address = args.Str()
+	}
+	if changed&0x4 != 0 {
+		next.ID = readOpt(args, (*msg.Reader).UUID)
+	}
+	if changed&0x8 != 0 {
+		next.Props = args.Str()
+	}
+	if changed&0x10 != 0 {
+		next.Refusal = readOpt(args, (*msg.Reader).Text)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventAdvancementRevoke(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.AdvancementRevoke)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Str(e.Advancement)
+	res.Str(e.Criterion)
+	return true
+}
+
+func answerAdvancementRevoke(args *msg.Reader, ev event.Event) error {
+	ev.(*event.AdvancementRevoke).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventAdvancementUndone(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.AdvancementUndone)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Str(e.Advancement)
+	return true
+}
+
+func answerAdvancementUndone(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventSignText(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.SignText)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Pos(e.Block)
+	res.Bool(e.Front)
+	writeList(res, e.Lines, (*msg.Writer).Str)
+	return true
+}
+
+func answerSignText(args *msg.Reader, ev event.Event) error {
+	ev.(*event.SignText).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventClientTick(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.ClientTick)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	return true
+}
+
+func answerClientTick(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventWordsSend(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.WordsSend)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Str(e.Line)
+	res.I32(e.Start)
+	res.I32(e.Length)
+	writeList(res, e.List, (*msg.Writer).Str)
+	writeList(res, e.Tips, (*msg.Writer).Text)
+	return true
+}
+
+func answerWordsSend(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x8000000f)
+	e := ev.(*event.WordsSend)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Start = args.I32()
+	}
+	if changed&0x2 != 0 {
+		next.Length = args.I32()
+	}
+	if changed&0x4 != 0 {
+		next.List = readList(args, 4, (*msg.Reader).Str)
+	}
+	if changed&0x8 != 0 {
+		next.Tips = readList(args, 4, (*msg.Reader).Text)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
 }
 
 func eventDataRenewed(res *msg.Writer, ev event.Event) bool {

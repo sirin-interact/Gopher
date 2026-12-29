@@ -564,7 +564,7 @@ func (s *Entities) useFrame(p *Player, e *entity.Entity, h *Hanging, off bool) b
 func (s *Entities) putUp(p *Player, slot int, off bool, kind registry.ID, st item.Stack, on geom.BlockPos, side geom.Face) bool {
 	r, at := s.roomOf(p.Entity), beside(on, side)
 	frame := s.Types.Info(kind).Is("ItemFrame")
-	if !p.Abilities.MayBuild || !frame && side <= geom.Up || at.Y < r.Dim.MinY || at.Y >= r.Dim.MinY+r.Dim.Height() {
+	if !frame && side <= geom.Up || at.Y < r.Dim.MinY || at.Y >= r.Dim.MinY+r.Dim.Height() {
 		return false
 	}
 	c := nbt.NewCompound().Put("block_pos", []int32{at.X, at.Y, at.Z})
@@ -589,7 +589,7 @@ func (s *Entities) putUp(p *Player, slot int, off bool, kind registry.ID, st ite
 	may := func() bool {
 		return s.in(r, p.Entity) && !p.Dead() && p.Inventory.Get(slot) == st && s.holds(r, r.space, e, h)
 	}
-	if !may() || !s.env.Listener.Placing(p, e, on, side, off, st) || !may() || !s.appear(e, r.Level, BySomebody) {
+	if !may() || !s.env.Listener.Placing(p, e, on, side, off, st) || !may() || !s.bring(p, e, r.Level, BySomebody) {
 		return false
 	}
 	name := s.Types.Info(kind).Key

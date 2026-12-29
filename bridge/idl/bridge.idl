@@ -82,12 +82,13 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // The generator of a new world is a type of world (normal, flat, void, large_biomes, amplified), then a semicolon and settings if there are any.
 // The type plugin makes chunks with ChunkGenerate. Its settings are such a generator for what is underneath, or nothing.
 // Some fields of entity.setMeta are orders: effect (the number of an entity event of the game), swing (a slot of equipment), explode, and respawn ({dimension,
-// pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, transferred, clientViewDistance, idle (ticks), anvilText,
+// pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, host (as they typed it), transferred, clientViewDistance, idle (ticks), anvilText,
 // keys (as in PlayerInput) and client (what is in ClientSettings), and take healthScale
 // (0 for none) and cooldown:GROUP (ticks). place ([x, y, z, yaw, pitch]) moves an entity that is no player without an event, and still (0 or 1) keeps its own
 // logic from doing anything. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
 // block state.
-// Data for world.spawn and world.make are such fields. With varied (1) the entity gets the equipment and the look of one that appears by itself.
+// Data for world.spawn and world.make are such fields. With varied (1) the entity gets the equipment and the look of one that appears by itself. With 2 its
+// chunk is not there yet, so its biome does not matter.
 // Guests are players whose client is still being configured. They have numbers of their own below -1. Where somebody is called who,
 // a number may stand for a guest or for a player in the game.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
@@ -157,6 +158,9 @@ call 5 disable();
 call 6 command(sender entity, line str) -> bool;
 call 7 complete(sender entity, line str) -> list<str>;
 call 8 tree(p player) -> list<Node>;
+// Lets a player run a line of a sign. The answer is nothing when that is done, or the line of a command of the core, which the core runs with
+// the rights of a sign.
+call 870 signCommand(p player, block pos, front bool, line str) -> opt<str>;
 call 9 worldAdded(info WorldInfo);
 call 10 worldRemoved(w world);
 note 11 playerAdded(info PlayerInfo);
@@ -211,7 +215,7 @@ op 219 world.spawnPoint(w world) -> Loc sync T1;
 op 220 world.border(w world) -> Border sync T1;
 struct Box { min vec; max vec; }
 struct Border { x f64; z f64; size f64; target f64; millis i64; damage f64; buffer f64; warn i32; warnTime i32; }
-op 221 world.make(at Loc, type i32, data nbt) -> entity main T1;
+op 221 world.make(at Loc, type i32, data nbt) -> entity sync T1;
 op 222 world.add(id entity, reason str) -> bool main T1;
 op 223 world.get(w world, field str) -> nbt sync T1;
 op 224 world.set(w world, field str, v nbt) main T1;
@@ -514,6 +518,12 @@ struct Heard { ok bool; texts list<text>; }
 op 844 server.ask(line str) -> Heard main T3;
 // Replaces the names, scores and data that a text asks for, with an entity as @s or nobody.
 op 845 text.resolve(t text, as entity) -> text main T3;
+// Like world.tree for land that is in no world yet. around are the states there, two bytes each with the upper one first: a square that ends
+// reach blocks from the trunk, layer by layer from depth blocks below it, each by rows from the north west. 65535 is no place at all, and
+// above what is given is only air, up to the height top.
+op 846 land.tree(p pos, species u8, seed i64, reach u8, depth u8, top i32, around bytes) -> list<BlockSet> free T3;
+// The saved form of an entity from world.make, which exists no longer after that. It comes back with the chunk that it is part of.
+op 847 land.take(id entity) -> nbt sync T3;
 
 // ---- structures ------------------------------------------------------------------------------------------------------
 // The file of a structure that datapacks or the game have, or that is only in memory. Those in files of the world plugins read by themselves.
@@ -628,7 +638,8 @@ event 33 BlockExplode main cancel E1 { w world; block pos; s state; mut blocks l
 event 34 EntityPickupItem main cancel E1 { id entity; it entity; left i32; arrow entity; }
 event 35 PlayerInteractEntity main cancel E1 { p player; id entity; hand u8; at vec; precise bool; }
 event 36 WorldLoad main E1 { w world; }
-event 37 AsyncTabComplete async cancel E1 { sender entity; line str; mut done bool; mut list list<str>; }
+// tips are what clients show beside the words, in the same order. An empty one shows nothing, and so do words that have none.
+event 37 AsyncTabComplete async cancel E1 { sender entity; line str; mut done bool; mut list list<str>; mut tips list<text>; }
 event 38 AsyncPlayerPreLogin async E1 { mut profile Profile; address str; host str; transferred bool; mut result u8; mut kick text; }
 event 39 EntityDeath main cancel E1 { id entity; type i32; by entity; mut drops list<item>; mut xp i32; }
 event 40 SignChange main cancel E1 { p player; w world; block pos; front bool; mut lines list<text>; }
@@ -693,7 +704,7 @@ event 111 PlayerCustomClick main E2 { p player; id str; data opt<nbt>; }
 event 112 WorldSave main E2 { w world; }
 // Makes a chunk of a world with a generator of a plugin. Sections and biomes begin at the bottom of the world and have the forms of block.section and
 // block.biomes. A list that is too short stands for air and for the biome 0. What comes from the core is what is underneath.
-event 113 ChunkGenerate async E2 { w world; x i32; z i32; mut sections list<bytes>; mut biomes list<bytes>; mut tiles list<nbt>; mut entities list<nbt>; }
+event 113 ChunkGenerate async E2 { w world; x i32; z i32; mut sections list<bytes>; mut biomes list<bytes>; mut tiles list<nbt>; mut entities list<nbt>; mut blockTicks list<pos>; mut fluidTicks list<pos>; }
 // Somebody would die now. The hand holds a totem, or is 255 without one. Then nothing saves the being unless a handler wants it to live.
 event 140 EntityResurrect main cancel E2 { id entity; hand u8; }
 
@@ -874,6 +885,17 @@ event 440 LoadCrossbow main cancel E2 { id entity; bow item; hand u8; mut uses b
 event 441 ChatDecorate main E2 { p entity; mut line text; }
 // A client is about to see an entity, one tick later than without this event, or sees it no more. That cannot be forbidden.
 event 443 Tracking main cancel E2 { p player; id entity; on bool; }
+// What a client says before it may log in. original is as received, from the address of the connection without a port. forwarded tells whether a proxy
+// writes into it who the player is; without that the event begins as cancelled. Unless it ends so, host, address and id replace what would count
+// otherwise. An empty host or address changes nothing. props are the properties of the account as JSON.
+event 444 PlayerHandshake async cancel E2 { original str; from str; forwarded bool; mut host str; mut address str; mut id opt<uuid>; mut props str; mut refusal opt<text>; }
+event 447 AdvancementRevoke main cancel E2 { p player; advancement str; criterion str; }
+event 448 AdvancementUndone main E2 { p player; advancement str; }
+// Before anybody has looked whether there is a sign.
+event 449 SignText main cancel E2 { p player; block pos; front bool; lines list<str>; }
+event 450 ClientTick main E2 { p player; }
+// Words are on their way to a client that asked for some behind line. They replace what it has typed there, counted in units of UTF-16.
+event 451 WordsSend main cancel E2 { p player; line str; mut start i32; mut length i32; mut list list<str>; mut tips list<text>; }
 
 // ---- events: datapacks and spectators ------------------------------------------------------------------------------
 // The datapacks were read again. files is a bundle with all files in which they differ from those of the game.

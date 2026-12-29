@@ -101,6 +101,8 @@ public final class Terrain {
             e.biomes(draft.packedBiomes());
             e.tiles(draft.packedTiles(e.x() << 4, minY, e.z() << 4));
             e.entities(draft.packedEntities());
+            e.blockTicks(draft.blockTicks);
+            e.fluidTicks(draft.fluidTicks);
         } finally {
             turns.release();
         }
@@ -164,8 +166,12 @@ public final class Terrain {
     private Decoration[] populate(int x, int z, Draft[] land, List<BlockPopulator> populators) {
         HostRegion region = HostRegion.around(world, x, z, land);
         Random random = decorating(world.getSeed(), x, z);
-        for (BlockPopulator populator : populators) {
-            populator.populate(world, random, x, z, region);
+        try {
+            for (BlockPopulator populator : populators) {
+                populator.populate(world, random, x, z, region);
+            }
+        } finally {
+            region.settle();
         }
         return region.changes();
     }

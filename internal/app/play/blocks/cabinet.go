@@ -158,7 +158,7 @@ func (b *Blocks) shatters(tool item.Stack) bool {
 
 // smashes reports whether something that flies breaks pots and chorus flowers. Rods, pearls and potions do not.
 func (l *level) smashes(by being) bool {
-	return by != nil && l.b.data.Tagged("minecraft:entity_type", "minecraft:impact_projectiles", by.Type)
+	return by != nil && l.flag("minecraft:projectiles_can_break_blocks") && l.b.data.Tagged("minecraft:entity_type", "minecraft:impact_projectiles", by.Type)
 }
 
 func struckPot(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {

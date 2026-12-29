@@ -100,7 +100,7 @@ func testData(more ...map[string]string) *registry.Data {
 	register(d, "minecraft:worldgen/biome", "plains")
 	register(d, "minecraft:menu", "generic_9x3")
 	register(d, "minecraft:stat_type", "mined", "custom")
-	register(d, "minecraft:custom_stat", "play_time", "walk_one_cm")
+	register(d, "minecraft:custom_stat", "play_time", "walk_one_cm", "sneak_time", "time_since_death")
 	params := func(name string, parts ...any) *nbt.Compound {
 		return nbt.NewCompound().Put("chat", nbt.NewCompound().Put("translation_key", name).Put("parameters", nbt.NewList(nbt.String, parts...)))
 	}

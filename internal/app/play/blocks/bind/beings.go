@@ -21,6 +21,7 @@ func floor(v float64) int32 { return int32(math.Floor(v)) }
 // Others is what entities do that this server may not know yet.
 type Others interface {
 	Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) bool
+	Revive(l *tick.Level, at geom.Vec3, yaw float32, name any) bool
 	Release(at blocks.Place, b *blocks.Brood) blocks.Birth
 	InPortal(e *entity.Entity, at blocks.Place)
 	Dispense(at blocks.Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool)
@@ -137,7 +138,7 @@ func (b *Beings) Hang(l *tick.Level, at geom.Vec3, s item.Stack) *entity.Entity 
 }
 
 func (b *Beings) Pour(l *tick.Level, at geom.BlockPos, bucket item.Stack) {
-	b.Ents.Hatch(l, bucket, geom.Vec3{X: float64(at.X) + 0.5, Y: float64(at.Y), Z: float64(at.Z) + 0.5}, entities.FromBucket)
+	b.Ents.Hatch(l, nil, bucket, geom.Vec3{X: float64(at.X) + 0.5, Y: float64(at.Y), Z: float64(at.Z) + 0.5}, entities.FromBucket)
 }
 
 func (b *Beings) Pop(l *tick.Level, p geom.BlockPos, s item.Stack) { b.Ents.Pop(l, p, s) }
@@ -296,6 +297,14 @@ func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, pushed map[entity.ID]g
 }
 
 func (b *Beings) Thunder(l *tick.Level, at geom.BlockPos, rod bool) { b.Ents.Thunder(l, at, rod) }
+
+func (b *Beings) Shatter(e *entity.Entity, off bool) {
+	gear := entities.MainHand
+	if off {
+		gear = entities.OffHand
+	}
+	b.Ents.Shatter(e, gear)
+}
 
 func (b *Beings) PlayerBehind(e *entity.Entity) entity.ID { return b.Ents.PlayerBehind(e) }
 

@@ -6,6 +6,7 @@ import gopher.gen.EntityInfo;
 import gopher.gen.Event;
 import gopher.gen.Item;
 import gopher.gen.PlayerInfo;
+import gopher.gen.Pos;
 import gopher.gen.Why;
 import gopher.gen.WorldInfo;
 import java.util.UUID;
@@ -35,6 +36,9 @@ public interface LiveObjects extends HostModule {
 
     /** What is underneath the chunks that a named generator makes for a world, or null when no plugin has it. */
     String generator(String key, String name, String wanted);
+
+    /** What is left of the command of a sign after the plugins had their say, or null for nothing. */
+    String signCommand(int player, Pos block, boolean front, String line);
 
     /** Whether an item is what a plugin wants in one of its recipes. */
     boolean fits(int choice, Item item);

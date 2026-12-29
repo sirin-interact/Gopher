@@ -131,7 +131,7 @@ func (s *Entities) groundIn(r *room, p geom.BlockPos) (y float64, ok bool) {
 // putCushion lets a player put a cushion on a block, or into one that is not full.
 func (s *Entities) putCushion(p *Player, slot int, off bool, st item.Stack, on geom.BlockPos, side geom.Face) bool {
 	kind := s.Types.ID("minecraft:cushion")
-	if kind == registry.None || !p.Abilities.MayBuild {
+	if kind == registry.None {
 		return false
 	}
 	r, at := s.roomOf(p.Entity), on
@@ -162,7 +162,7 @@ func (s *Entities) putCushion(p *Player, slot int, off bool, st item.Stack, on g
 		return free && s.in(r, p.Entity) && !p.Dead() && p.Inventory.Get(slot) == st
 	}
 	e.Dim = r.Dim.Key
-	if !may() || !s.env.Listener.Setting(p, e, on, side, off) || !may() || !s.appear(e, r.Level, ByDefault) {
+	if !may() || !s.env.Listener.Setting(p, e, on, side, off) || !may() || !s.bring(p, e, r.Level, ByDefault) {
 		return false
 	}
 	s.play(e, "minecraft:entity.cushion.place", 1, 1, true)

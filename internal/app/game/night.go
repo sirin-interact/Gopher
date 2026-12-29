@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -97,6 +98,12 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos) {
 	if who := g.personOf(p.Entity); who != nil {
 		who.bed = &berth{l, bed.Head}
 		who.tally.slept(g.now)
+		if bed.Straw {
+			who.count(custom, "minecraft:sleep_in_straw_bed", 1)
+		} else {
+			who.count(custom, sleeps, 1)
+		}
+		g.boards.Set(scoreboard.Criterion{Kind: custom, Name: sinceRest}, who.body.Name, 0)
 	}
 	g.countSleepers(place)
 }

@@ -3,6 +3,7 @@ package gopher.live.player;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.regex.Pattern;
+import org.bukkit.Bukkit;
 
 /** Addresses as the core writes them: 127.0.0.1:25565, [::1]:25565 or without a port. */
 public final class Addresses {
@@ -17,5 +18,12 @@ public final class Addresses {
         String host = withPort ? text.substring(0, colon) : text;
         InetAddress address = InetAddress.ofLiteral(ZONE.matcher(host).replaceFirst("").replace("[", "").replace("]", ""));
         return new InetSocketAddress(address, withPort ? Integer.parseInt(text.substring(colon + 1)) : 0);
+    }
+
+    /** What somebody has typed to get here, or null when nobody knows. */
+    static InetSocketAddress typed(String host) {
+        int colon = host.lastIndexOf(':');
+        return host.isEmpty() ? null : colon < 0 ? InetSocketAddress.createUnresolved(host, Bukkit.getPort())
+                : InetSocketAddress.createUnresolved(host.substring(0, colon), Integer.parseInt(host.substring(colon + 1)));
     }
 }

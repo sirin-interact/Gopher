@@ -47,6 +47,8 @@ type Goods struct {
 	roll      loot.Context
 	busy      bool // a roll is on its way
 	complains map[key.Key]bool
+	places    [2]registry.ID         // components can_place_on and can_break
+	fits      map[any]loot.BlockTest // by the value of the component
 }
 
 var (
@@ -76,7 +78,8 @@ func NewGoods(table *block.Table, types *entity.Types, log blocks.Logger, seed u
 		Items: items, Enchants: enchants, Book: book, Loot: loot.New(book), Log: log, table: table, rand: rand.New(rand.NewPCG(seed, 2)),
 		tools: map[registry.ID]blocks.Tool{}, complains: map[key.Key]bool{}, tool: table.Data.ID("minecraft:data_component_type", "minecraft:tool"),
 		unbreak: table.Data.ID(enchant.Registry, "minecraft:unbreaking"), potion: items.Item("minecraft:potion"),
-		flags: types.Slot("Entity", "DATA_SHARED_FLAGS_ID"),
+		flags: types.Slot("Entity", "DATA_SHARED_FLAGS_ID"), fits: map[any]loot.BlockTest{},
+		places: [2]registry.ID{table.Data.ID("minecraft:data_component_type", "minecraft:can_place_on"), table.Data.ID("minecraft:data_component_type", "minecraft:can_break")},
 	}, nil
 }
 
@@ -103,6 +106,7 @@ func (g *Goods) Prepare(d *registry.Data) (fresh *Goods, take func(), err error)
 	return &Goods{Items: items, Enchants: enchants, Book: book, Loot: tables}, func() {
 		clear(g.tools)
 		clear(g.complains)
+		clear(g.fits)
 		g.Enchants.Renew(enchants)
 		g.Book.Renew(book)
 		g.Loot.Renew()
@@ -165,6 +169,38 @@ func (g *Goods) Tool(s item.Stack) blocks.Tool {
 		g.tools[s.Item] = t
 	}
 	return t
+}
+
+const mostFits = 256 // values of can_place_on and can_break whose tests are kept
+
+// Fits reports whether a component of an item lets an adventurer place it on a block, or break the block with it.
+func (g *Goods) Fits(l *tick.Level, s item.Stack, breaks bool, at geom.BlockPos) bool {
+	kind := g.places[0]
+	if breaks {
+		kind = g.places[1]
+	}
+	if s.Empty() || kind == registry.None {
+		return false
+	}
+	v, ok := g.Items.Get(s, kind)
+	switch v.(type) {
+	case *nbt.Compound, *nbt.List:
+	default:
+		return false
+	}
+	test, known := g.fits[v]
+	if ok && !known {
+		var err error
+		if test, err = g.Loot.Blocks(v); err != nil {
+			g.complain(g.Items.Name("minecraft:item", s.Item), err)
+			test = func(loot.World, geom.BlockPos) bool { return false }
+		}
+		if len(g.fits) >= mostFits {
+			clear(g.fits)
+		}
+		g.fits[v] = test
+	}
+	return ok && test(sites.Site{Level: l, Data: g.table.Data}, at)
 }
 
 func (g *Goods) complain(about key.Key, err error) {
@@ -337,7 +373,11 @@ func (g *Goods) IsWater(s item.Stack) bool {
 
 func (g *Goods) Washed(s item.Stack) (item.Stack, bool) {
 	t := &g.Items.Types
-	if g.Items.Tagged("minecraft:item", "minecraft:dyeable", s.Item) && g.Items.Has(s, t.DyedColor) {
+	dyed := key.Key("minecraft:cauldron_can_remove_dye")
+	if _, known := g.Items.Data.TagsOf("minecraft:item")[dyed]; !known {
+		dyed = "minecraft:dyeable"
+	}
+	if g.Items.Tagged("minecraft:item", dyed, s.Item) && g.Items.Has(s, t.DyedColor) {
 		one := s.WithCount(1)
 		return g.Items.Without(one, t.DyedColor), true
 	}

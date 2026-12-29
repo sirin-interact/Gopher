@@ -191,7 +191,7 @@ func (p *Player) allowed(from *entity.Body, to geom.Vec3) bool {
 		count = 1
 	}
 	scale := set.MovedTooQuickly / usualSpeed
-	if whole := minus(to, w.start); squared(whole)-squared(from.Vel) > limit*scale*scale*float64(count) {
+	if whole := minus(to, w.start); squared(whole)-squared(from.Vel) > limit*scale*scale*float64(count) && p.s.opt.Game.Hurries(p.level, p.body) {
 		ok, warns := p.fails(to, TooQuickly, true)
 		if warns {
 			p.scold("%s moved too quickly! %v,%v,%v", p.profile.Name, whole.X, whole.Y, whole.Z)
