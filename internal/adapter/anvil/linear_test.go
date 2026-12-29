@@ -38,6 +38,56 @@ func linearFile(tb testing.TB, name string, version byte, chunks map[int]string,
 	}
 }
 
+// gridFile writes chunks in the second kind, with side streams on a side.
+func gridFile(tb testing.TB, name string, side int, chunks map[int]string, times map[int]uint32) {
+	tb.Helper()
+	w, err := zstd.NewWriter(nil)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	b := binary.BigEndian.AppendUint64(nil, linearMark)
+	b = append(binary.BigEndian.AppendUint64(append(b, 3), 5), byte(side))
+	b = append(b, make([]byte, 4+4+128)...)
+	b = append(append(append(b, 4), "size"...), 0, 0, 0, 9, 0) // one feature
+	var streams []byte
+	width := 32 / side
+	for gx := range side {
+		for gz := range side {
+			var raw []byte
+			for x := range width {
+				for z := range width {
+					i := gx*width + x + (gz*width+z)*32
+					size := len(chunks[i])
+					if size > 0 {
+						size += 8
+					}
+					raw = binary.BigEndian.AppendUint32(raw, uint32(size))
+					raw = append(binary.BigEndian.AppendUint64(raw, uint64(times[i])), chunks[i]...)
+				}
+			}
+			stream := w.EncodeAll(raw, nil)
+			b = append(binary.BigEndian.AppendUint32(b, uint32(len(stream))), 6)
+			b = binary.BigEndian.AppendUint64(b, xxh64(stream))
+			streams = append(streams, stream...)
+		}
+	}
+	b = binary.BigEndian.AppendUint64(append(b, streams...), linearMark)
+	if err := os.WriteFile(name, b, 0o644); err != nil {
+		tb.Fatal(err)
+	}
+}
+
+func TestXXH64(t *testing.T) {
+	for in, want := range map[string]uint64{
+		"": 0xef46db3751d8e999, "a": 0xd24ec4f1a98c6e5b, "abc": 0x44bc2cf5ad770999,
+		"Nobody inspects the spammish repetition": 0xfbcea83c8a378bf1,
+	} {
+		if got := xxh64([]byte(in)); got != want {
+			t.Errorf("%q: got %x instead of %x", in, got, want)
+		}
+	}
+}
+
 func chunkText(text string) string { return "\x0a\x00\x00" + text }
 
 func readBack(t *testing.T, dir string, x, z int32, i int) (string, uint32) {
@@ -63,7 +113,7 @@ func readBack(t *testing.T, dir string, x, z int32, i int) (string, uint32) {
 }
 
 func TestFromLinear(t *testing.T) {
-	for _, version := range []byte{1, 2} {
+	for version := range byte(7) {
 		from, to := t.TempDir(), t.TempDir()
 		name := filepath.Join(from, "r.-1.2.linear")
 		noise := make([]byte, 2<<20) // does not become smaller, so it needs a file of its own
@@ -71,7 +121,12 @@ func TestFromLinear(t *testing.T) {
 			noise[i] = byte(i * i >> 7 * 31 >> 3)
 		}
 		chunks := map[int]string{0: chunkText("first"), 77: chunkText(strings.Repeat("large ", 1<<20)), 78: chunkText(string(noise)), 1023: chunkText("last")}
-		linearFile(t, name, version, chunks, map[int]uint32{0: 10, 77: 20, 78: 25, 1023: 30})
+		times := map[int]uint32{0: 10, 77: 20, 78: 25, 1023: 30}
+		if version == 0 {
+			linearFile(t, name, 1, chunks, times)
+		} else {
+			gridFile(t, name, 1<<(version-1), chunks, times)
+		}
 		if known, err := KnownLinear(name); !known || err != nil {
 			t.Fatalf("version %d is not known, %v", version, err)
 		}
@@ -132,7 +187,7 @@ func TestDamagedLinear(t *testing.T) {
 		t.Fatal(err)
 	}
 	later := bytes.Clone(good)
-	later[8] = 3
+	later[8] = 4
 	broken := bytes.Clone(good)
 	broken[len(broken)/2] ^= 0xFF
 	for what, content := range map[string][]byte{"cut": good[:len(good)-9], "short": good[:20], "broken": broken, "later version": later} {

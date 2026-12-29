@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math/bits"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,14 +18,26 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-// The Linear format keeps all chunks of a region in one stream. Its numbers are big endian.
+// The Linear format keeps many chunks of a region in one stream. Its numbers are big endian.
 const (
 	linearMark    = 0xc3ff13183cca9d9a // the first and the last eight bytes of a file
+	linearVersion = 8                  // where it is
 	linearHead    = 32                 // mark, version, newest time, level of compression, chunks, length of the stream, reserved
 	linearTail    = 8
 	linearEntry   = 8 // size and time of a chunk, in front of all chunks
 	linearLargest = 2 << 30
 	linearSuffix  = ".linear"
+)
+
+// The second kind has a grid of streams, each with the chunks of a square.
+const (
+	gridVersion = 3
+	gridSize    = 17                   // where the streams on a side are, behind mark, version and newest time
+	gridHead    = gridSize + 1 + 4 + 4 // and the numbers of the region
+	gridBits    = perRegion / 8        // which chunks there are, wrong in some files
+	gridEntry   = 4 + 1 + 8            // size, level of compression and sum of a stream
+	gridChunk   = 4 + 8                // size, which includes that of the time, and time of a chunk
+	regionWidth = 32
 )
 
 // LinearFile returns the region of a file in the Linear format, going by its name.
@@ -56,7 +69,7 @@ func KnownLinear(name string) (bool, error) {
 }
 
 func knownHead(head []byte) bool {
-	return binary.BigEndian.Uint64(head) == linearMark && (head[8] == 1 || head[8] == 2)
+	return binary.BigEndian.Uint64(head) == linearMark && head[linearVersion] >= 1 && head[linearVersion] <= gridVersion
 }
 
 // linearRegion is what such a file holds.
@@ -81,6 +94,9 @@ func readLinear(content []byte) (*linearRegion, error) {
 		return nil, err
 	}
 	defer d.Close()
+	if content[linearVersion] == gridVersion {
+		return r, r.readGrid(content[:len(content)-linearTail], d)
+	}
 	raw, err := d.DecodeAll(content[linearHead:len(content)-linearTail], nil)
 	if err != nil {
 		return nil, damaged("%v", err)
@@ -101,6 +117,111 @@ func readLinear(content []byte) (*linearRegion, error) {
 		at += size
 	}
 	return r, nil
+}
+
+func (r *linearRegion) readGrid(content []byte, d *zstd.Decoder) error {
+	side := int(content[gridSize])
+	if side == 0 || side > regionWidth || regionWidth%side != 0 {
+		return damaged("it has %d streams on a side", side)
+	}
+	rest := cut(content, gridHead+gridBits)
+	for len(rest) > 0 && rest[0] != 0 {
+		rest = cut(rest, 1+int(rest[0])+4) // a name and a number about the server that wrote the file
+	}
+	heads := cut(rest, 1)
+	streams := cut(heads, side*side*gridEntry)
+	if streams == nil {
+		return damaged("it ends too early")
+	}
+	width := regionWidth / side
+	for i := range side * side {
+		head := heads[i*gridEntry:]
+		size, sum := uint64(binary.BigEndian.Uint32(head)), binary.BigEndian.Uint64(head[5:])
+		if size == 0 {
+			continue
+		}
+		if size > uint64(len(streams)) {
+			return damaged("stream %d has %d bytes, but only %d are left", i, size, len(streams))
+		}
+		stream := streams[:size]
+		streams = streams[size:]
+		if xxh64(stream) != sum {
+			return damaged("the sum of stream %d is wrong", i)
+		}
+		raw, err := d.DecodeAll(stream, nil)
+		if err != nil {
+			return damaged("%v", err)
+		}
+		for j := range width * width {
+			if len(raw) < gridChunk {
+				return damaged("stream %d has too few chunks", i)
+			}
+			at := i/side*width + j/width + (i%side*width+j%width)*regionWidth // along z first
+			size := uint64(binary.BigEndian.Uint32(raw))
+			r.times[at] = uint32(binary.BigEndian.Uint64(raw[4:]))
+			raw = raw[gridChunk:]
+			if size == 0 {
+				continue
+			}
+			if size -= min(size, 8); size > uint64(len(raw)) {
+				return damaged("chunk %d has %d bytes, but only %d are left", at, size, len(raw))
+			}
+			if size > 0 {
+				r.chunks[at] = raw[:size]
+			}
+			raw = raw[size:]
+		}
+	}
+	return nil
+}
+
+// xxh64 is the 64 bit xxHash without a seed.
+func xxh64(b []byte) uint64 {
+	const (
+		p1 = 0x9E3779B185EBCA87
+		p2 = 0xC2B2AE3D27D4EB4F
+		p3 = 0x165667B19E3779F9
+		p4 = 0x85EBCA77C2B2AE63
+		p5 = 0x27D4EB2F165667C5
+	)
+	round := func(h, in uint64) uint64 { return bits.RotateLeft64(h+in*p2, 31) * p1 }
+	h, size := uint64(p5), uint64(len(b))
+	if len(b) >= 32 {
+		v := [4]uint64{p1, p2, 0, 0}
+		v[0] += p2
+		v[3] -= p1
+		for ; len(b) >= 32; b = b[32:] {
+			for i := range v {
+				v[i] = round(v[i], binary.LittleEndian.Uint64(b[8*i:]))
+			}
+		}
+		h = bits.RotateLeft64(v[0], 1) + bits.RotateLeft64(v[1], 7) + bits.RotateLeft64(v[2], 12) + bits.RotateLeft64(v[3], 18)
+		for i := range v {
+			h = (h^round(0, v[i]))*p1 + p4
+		}
+	}
+	h += size
+	for ; len(b) >= 8; b = b[8:] {
+		h = bits.RotateLeft64(h^round(0, binary.LittleEndian.Uint64(b)), 27)*p1 + p4
+	}
+	if len(b) >= 4 {
+		h = bits.RotateLeft64(h^uint64(binary.LittleEndian.Uint32(b))*p1, 23)*p2 + p3
+		b = b[4:]
+	}
+	for _, c := range b {
+		h = bits.RotateLeft64(h^uint64(c)*p5, 11) * p1
+	}
+	h = (h ^ h>>33) * p2
+	h = (h ^ h>>29) * p3
+	return h ^ h>>32
+}
+
+// cut returns what is behind the first n bytes, or nil when there are fewer.
+func cut(b []byte, n int) []byte {
+	if len(b) < n {
+		return nil
+	}
+	return b[n:]
 }
 
 // FromLinear makes a region file in the folder to of one in the Linear format. A server that has changed its format has both kinds next to each
