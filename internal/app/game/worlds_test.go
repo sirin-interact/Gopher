@@ -105,7 +105,10 @@ func TestEveryWorldHasItsOwnTime(t *testing.T) {
 		(rules{r.Game}).SetRule(l, "minecraft:advance_time", 0)
 		timepiece{r.Game}.SetClock(l, r.land(l).clock, cmds.Clock{Ticks: 13000, Rate: 1})
 	})
-	r.until("another tick", func() bool { return (timepiece{r.Game}).Clock(main, r.land(main).clock).Ticks > 6001 })
+	r.until("another tick", func() (gone bool) {
+		r.do(func() { gone = (timepiece{r.Game}).Clock(main, r.land(main).clock).Ticks > 6001 })
+		return gone
+	})
 	r.do(func() {
 		if at := (timepiece{r.Game}).Clock(l, r.land(l).clock).Ticks; at != 13000 {
 			t.Errorf("the time of the arena is %d", at)
@@ -113,7 +116,8 @@ func TestEveryWorldHasItsOwnTime(t *testing.T) {
 	})
 	r.stop(server.ExitOK)
 	saved, _ := a.Saved(l.Dim, clocksData)
-	if clock, _ := saved.Compound(string(overworld)); func() int64 { n, _ := clock.Int64("total_ticks"); return n }() != 13000 {
+	clock, _ := saved.Compound(string(overworld))
+	if ticks, _ := clock.Int64("total_ticks"); ticks != 13000 {
 		t.Errorf("the arena saves %v", saved)
 	}
 }
