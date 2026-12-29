@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -559,4 +560,46 @@ func TestNobodyWaitsForeverForAnAnswer(t *testing.T) {
 	if got := console.String(); got != "[10:00:00 INFO]: one\n[10:00:00 INFO]: two\n[10:00:00 INFO]: three\n" {
 		t.Fatalf("%q", got)
 	}
+}
+
+// TestSlowAnswers: somebody who needs a while for every line must not keep the later ones back for the sum of all that.
+func TestSlowAnswers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var console buffer
+		o := start(t, "", &console, false, newClock("2026-12-27 10:00:00"))
+		l := o.Logger()
+		asked := make(chan uint64, 1000)
+		o.Ask(func(line Line) bool { asked <- line.Number; return true })
+		go func() {
+			for number := range asked {
+				time.Sleep(time.Second)
+				o.Answer(number, true)
+			}
+		}()
+		for range 100 {
+			l.Infof("start")
+		}
+		l.Infof("Done")
+		time.Sleep(patience + time.Second)
+		if !strings.Contains(console.String(), "Done") {
+			t.Error("the last line is still held back")
+		}
+		questions := len(asked)
+		l.Infof("one more")
+		synctest.Wait()
+		if len(asked) != questions || !strings.Contains(console.String(), "one more") {
+			t.Error("asked again before the old questions had an answer")
+		}
+		time.Sleep(2 * time.Minute)
+		l.Infof("last")
+		synctest.Wait()
+		if strings.Contains(console.String(), "last") {
+			t.Error("did not ask again after all answers")
+		}
+		time.Sleep(2 * time.Second)
+		if !strings.Contains(console.String(), "last") {
+			t.Error("the answer did not count")
+		}
+		close(asked)
+	})
 }
