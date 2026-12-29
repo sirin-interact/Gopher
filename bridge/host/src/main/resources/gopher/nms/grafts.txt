@@ -389,6 +389,7 @@ java.util.ArrayList cursors
 in org.bukkit.craftbukkit.map.CraftMapView
 net.minecraft.world.level.saveddata.maps.MapItemSavedData worldMap
 org.bukkit.craftbukkit.map.RenderData render(CraftPlayer) = MapAccess.render
+boolean isContextual() = MapAccess.isContextual
 
 class org.bukkit.craftbukkit.map.CraftMapCursor$CraftType
 static net.minecraft.core.Holder bukkitToMinecraftHolder(org.bukkit.map.MapCursor$Type) = Constants.holderOf

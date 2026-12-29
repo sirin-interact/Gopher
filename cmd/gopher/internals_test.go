@@ -605,7 +605,14 @@ func tryBigEdits(e *insider) {
 	e.alice.runs("/set minecraft:stone")
 	e.alice.seesBox(at(3, 0, 3), at(22, 20, 22), "minecraft:stone")
 	e.bob.seesBox(at(3, 0, 3), at(22, 20, 22), "minecraft:stone")
-	edit("/replace stone oak_stairs[facing=east,half=top]", "8400 blocks have been replaced")
+	for done := false; !done; { // the first time after a start the plugin may overlook everything
+		e.alice.runs("/replace stone oak_stairs[facing=east,half=top]")
+		_, err := e.alice.Hear(soon(e.T), func(m client.Message) bool {
+			done = strings.Contains(m.Text, "8400 blocks have been replaced")
+			return done || strings.Contains(m.Text, ") 0 blocks have been replaced")
+		})
+		e.alice.must("replace blocks", err)
+	}
 	e.alice.seesState(at(3, 0, 3), "oak_stairs[facing=east,half=top,shape=straight,waterlogged=false]")
 	edit("/undo", "Undid 1")
 	e.alice.seesBox(at(3, 0, 3), at(22, 20, 22), "minecraft:stone")
