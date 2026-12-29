@@ -1,12 +1,14 @@
 package main
 
 import (
+	"encoding/base64"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/tools/bots/capture"
 	"github.com/sirin-interact/gopher/tools/bots/client"
 	"github.com/sirin-interact/gopher/tools/bots/session"
 )
@@ -25,12 +27,20 @@ func testHerald(t *testing.T, k *kit) {
 		t.Fatal(err)
 	}
 	defer service.Close()
+	recordings := t.TempDir()
 	own := *k
 	own.args = hostOptions
 	k = &own
 	r := k.start(t, k.pluginFolder(t, "online-mode=true\n", jar), "GOPHER_SESSION_SERVICE="+service.URL())
+	tapes := map[string]*capture.Writer{}
+	recording := func(name string) string { return filepath.Join(recordings, name+".capture") }
 	join := func(name string, o client.Options) bot {
-		o.Name, o.Account = name, service.Account(name)
+		tape, err := capture.Create(recording(name), k.data.Version.Protocol)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tapes[name] = tape
+		o.Name, o.Account, o.Record = name, service.Account(name), tape.Record
 		return r.join(o)
 	}
 	alice, bob := join("Alice", client.Options{}), join("Bob", client.Options{})
@@ -104,6 +114,12 @@ func testHerald(t *testing.T, k *kit) {
 	say(alice, "the end")
 	gets(quiet, "Alice", "the end", "the end")
 	r.stop()
+	for name, tape := range tapes {
+		if err := tape.Close(); err != nil {
+			t.Fatal(err)
+		}
+		k.showToGame(t, recording(name), "CONFORMANCE_ACCOUNT_KEY="+base64.StdEncoding.EncodeToString(session.PublicKey()))
+	}
 }
 
 // TestChatWithoutService starts without the account service, and again with it and once more without it.

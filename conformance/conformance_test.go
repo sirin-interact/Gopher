@@ -4,6 +4,13 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto"
+	crand "crypto/rand"
+	"crypto/rsa"
+	"crypto/sha1"
+	"crypto/x509"
+	"encoding/base64"
+	"fmt"
 	"io"
 	"math/rand/v2"
 	"net"
@@ -11,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +35,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/signed"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/tools/bots/capture"
 	"github.com/sirin-interact/gopher/tools/bots/client"
@@ -352,6 +361,123 @@ func testSession(t *testing.T, g game, d *registry.Data) {
 	})
 	if err := summarize(t.Output(), "session", results); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestSignedChat shows signed messages to the game, which signs the same words with a key of its own and answers like a client.
+func TestSignedChat(t *testing.T) { eachVersion(t, testSignedChat) }
+
+func testSignedChat(t *testing.T, g game, d *registry.Data) {
+	newKey := func() *rsa.PrivateKey {
+		key, err := rsa.GenerateKey(crand.Reader, 2048)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	public := func(key *rsa.PrivateKey) []byte {
+		b, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	account := newKey()
+	t.Setenv("CONFORMANCE_ACCOUNT_KEY", base64.StdEncoding.EncodeToString(public(account)))
+	type speaker struct {
+		key     *rsa.PrivateKey
+		id      [16]byte
+		session signed.Session
+	}
+	speakers := []*speaker{{key: newKey(), id: [16]byte{1}}, {key: newKey(), id: [16]byte{2}}}
+	var entries []out.InfoEntry
+	for i, s := range speakers {
+		s.session = signed.Session{ID: [16]byte{9, byte(i)}, Expires: time.Now().Add(time.Hour).UnixMilli(), Key: public(s.key)}
+		sum := sha1.Sum(s.session.Claim(s.id))
+		var err error
+		if s.session.Voucher, err = rsa.SignPKCS1v15(nil, account, crypto.SHA1, sum[:]); err != nil {
+			t.Fatal(err)
+		}
+		entries = append(entries, out.InfoEntry{ID: s.id, Name: fmt.Sprint("Speaker", i), Session: &s.session})
+	}
+	packets, err := mini.NewCodec(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := mini.New(mini.Options{Data: d, Auth: auth.Offline{}, Threshold: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	var list []*signed.Message
+	var seen []*signed.Signature
+	results := record(t, g, d.Version.Protocol, func(w *capture.Writer) {
+		join(t, d, true, w, "login", func(conn net.Conn) { server.Handle(t.Context(), conn) })
+		play := func(m out.Message, index int32) {
+			b, err := packets.Append(nil, m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if index > 0 { // the network puts it in for each connection
+				r := wire.NewReader(b)
+				r.VarInt()
+				id := len(b) - r.Remaining()
+				b = append(wire.AppendVarInt(bytes.Clone(b[:id]), index), b[id+1:]...)
+			}
+			w.Record("play", true, b)
+		}
+		play(&out.PlayerInfo{Mask: 0xff, Entries: entries}, 0)
+		dice := rand.New(rand.NewPCG(1, 2))
+		var next [2]int32
+		for i := range int32(300) {
+			who := dice.IntN(len(speakers))
+			s := speakers[who]
+			content := strings.Repeat("Größe ", dice.IntN(30)) + strconv.Itoa(int(i))
+			if dice.IntN(8) == 0 {
+				content += "?"
+			}
+			m := &signed.Message{Sender: s.id, Session: s.session.ID, Index: next[who], Content: content, Time: time.Now().UnixMilli(), Salt: dice.Int64(), Seen: seen}
+			if err := m.Sign(s.key); err != nil {
+				t.Fatal(err)
+			}
+			next[who]++
+			play(&out.PlayerChat{Proof: m, Sender: s.id, Name: text.Plain("x")}, i)
+			list = append(list, m)
+			if seen = append(slices.Clip(seen), m.Signature); len(seen) > signed.Width || dice.IntN(30) == 0 {
+				seen = slices.Delete(slices.Clone(seen), 0, 1)
+			}
+		}
+	})
+	if err := summarize(t.Output(), "chat", results); err != nil {
+		t.Fatal(err)
+	}
+	var window signed.Window
+	next, answers := map[[16]byte]int32{}, 0
+	for i, r := range results[len(results)-len(list):] {
+		if r.Chat == nil {
+			t.Fatalf("message %d: the game has not signed it", i)
+		}
+		again := *list[i]
+		key, err := x509.ParsePKIXPublicKey(r.Chat.Key)
+		if err != nil || len(r.Chat.Signature) != signed.Size {
+			t.Fatalf("message %d: a signature of %d bytes, %v", i, len(r.Chat.Signature), err)
+		}
+		again.Index, again.Signature = next[again.Sender], (*signed.Signature)(r.Chat.Signature)
+		if next[again.Sender]++; !again.Verify(key.(*rsa.PublicKey)) {
+			t.Fatalf("message %d: the signature of the game is wrong", i)
+		}
+		window.Add(list[i].Signature)
+		if !strings.HasSuffix(again.Content, "?") {
+			continue
+		}
+		answers++
+		got, ok := window.Take(signed.Seen{Passed: int32(r.Chat.Passed), Shown: r.Chat.Shown, Sum: int8(r.Chat.Sum)})
+		if want := min(i+1, signed.Width); !ok || len(got) != want || got[want-1] != list[i].Signature {
+			t.Fatalf("message %d: the client has seen %d messages, want %d; possible: %v", i, len(got), want, ok)
+		}
+	}
+	if answers < 10 {
+		t.Errorf("the client has answered %d times", answers)
 	}
 }
 

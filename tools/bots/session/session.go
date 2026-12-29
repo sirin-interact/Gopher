@@ -131,6 +131,15 @@ func trust(claim, signature []byte) error {
 	return rsa.VerifyPKCS1v15(&ownKey().PublicKey, crypto.SHA1, sum[:], signature)
 }
 
+// PublicKey is that of the service, as DER.
+func PublicKey() []byte {
+	b, err := x509.MarshalPKIXPublicKey(&ownKey().PublicKey)
+	if err != nil {
+		panic("session service: " + err.Error())
+	}
+	return b
+}
+
 // Hide lets the service refuse to tell its public key, or tell it again.
 func (s *Service) Hide(hidden bool) { s.hidden.Store(hidden) }
 
@@ -139,12 +148,7 @@ func (s *Service) keys(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "not now", http.StatusServiceUnavailable)
 		return
 	}
-	key, err := x509.MarshalPKIXPublicKey(&ownKey().PublicKey)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	list := []map[string][]byte{{"publicKey": key}}
+	list := []map[string][]byte{{"publicKey": PublicKey()}}
 	json.NewEncoder(w).Encode(map[string]any{"profilePropertyKeys": list, "playerCertificateKeys": list})
 }
 
