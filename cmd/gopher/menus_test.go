@@ -169,6 +169,7 @@ func tryBedWars(e *evening) {
 	}
 	e.bob.within(startLimit, "the start of the round", func() bool { return e.bob.Position().X < x+41 && e.bob.Position().Z < z+15 })
 	e.bob.until("bronze", func() bool { return e.bob.carries("minecraft:brick") >= 8 })
+	e.bob.until("a hologram", func() bool { return len(e.bob.near("minecraft:armor_stand", "minecraft:text_display")) > 0 })
 	dealers := e.bob.near("minecraft:villager")
 	if len(dealers) == 0 {
 		e.Fatal("Bob sees no dealer")
