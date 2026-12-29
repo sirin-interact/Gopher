@@ -13,7 +13,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
-const deepestText = 64 // texts inside of each other whose parts are replaced
+const (
+	deepestText = 64      // texts inside of each other whose parts are replaced
+	mostParts   = 1 << 13 // of one text that are looked at, because data may hold several texts that stand for the same data
+)
 
 // reading replaces the parts of texts that stand for names, scores and data.
 type reading struct {
@@ -23,6 +26,7 @@ type reading struct {
 	whole  map[any]any    // texts that are the same for every reader
 	own    bool           // the present one is not
 	depth  int
+	parts  int
 }
 
 func (c *Commands) reading(src *Source) *reading { return &reading{c: c, src: src} }
@@ -53,7 +57,7 @@ func (r *reading) text(t text.Text, reader *entity.Entity) text.Text {
 	if ok && r.whole[c] != nil {
 		return text.Text{Value: r.whole[c]}
 	}
-	r.reader, r.own = reader, false
+	r.reader, r.own, r.parts = reader, false, 0
 	v := r.part(t.Value)
 	if ok && !r.own {
 		if r.whole == nil {
@@ -65,7 +69,7 @@ func (r *reading) text(t text.Text, reader *entity.Entity) text.Text {
 }
 
 func (r *reading) part(v any) any {
-	if r.depth >= deepestText {
+	if r.parts++; r.depth >= deepestText || r.parts > mostParts {
 		return v
 	}
 	r.depth++
