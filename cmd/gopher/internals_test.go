@@ -676,11 +676,13 @@ func tryPockets(e *insider) {
 	}
 	moves := func(name key.Key) {
 		e.Helper()
+		_, err := e.alice.Ping(soon(e.T)) // the content of the window comes after the window
+		e.alice.must("ping", err)
 		e.alice.until(string(name), func() bool { return len(where(name)) == 1 })
 		slots := len(e.alice.Slots())
 		e.alice.must("take it", e.alice.Click(where(name)[0], 0, client.Pickup))
 		e.alice.must("put it down", e.alice.Click(slots-1, 0, client.Pickup))
-		_, err := e.alice.Ping(soon(e.T))
+		_, err = e.alice.Ping(soon(e.T))
 		e.alice.must("ping", err)
 		e.alice.until("it in the last slot", func() bool { at := where(name); return len(at) == 1 && at[0] == slots-1 })
 		e.alice.must("close the window", e.alice.CloseWindow())
