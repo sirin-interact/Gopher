@@ -125,6 +125,7 @@ func talkToTraveller(r *running) {
 	if err := b.Err(); err == nil || !strings.Contains(err.Error(), "transferred to far.example:25567") {
 		r.Errorf("Traveller has left with %v", err)
 	}
+	r.says("Traveller has gone")
 }
 
 // showToTraveller uses what the client of a player can do in the game, by commands and by the plugin.
