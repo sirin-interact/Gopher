@@ -55,6 +55,12 @@ type Options struct {
 	Forwarded string
 	// Answer replies to questions that only proxies and modified clients understand. Without it the bot understands none.
 	Answer func(channel string, question []byte) []byte
+	// Channels are those of plugins that the bot listens to. Reply is asked for an answer to what comes there, nil for none.
+	Channels []string
+	Reply    func(channel string, data []byte) []byte
+	// Dialog is asked what to do with a dialog, during which it must not use the bot. Without it, or when it returns nil, dialogs
+	// stay open.
+	Dialog func(Dialog) *Answer
 	// Record sees every packet in both directions, before it is judged. It must not keep the packet, and it must be safe for
 	// concurrent use.
 	Record func(state string, clientbound bool, packet []byte)

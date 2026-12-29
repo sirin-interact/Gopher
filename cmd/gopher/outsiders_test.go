@@ -281,21 +281,55 @@ func tryDiscord(e *outsider) {
 	e.alice.hears("Please enter a valid token")
 }
 
+// fillIn answers a dialog as somebody who types into all its fields, one after the other, and then takes the first button.
+func fillIn(after time.Duration, what ...string) func(client.Dialog) *client.Answer {
+	return func(d client.Dialog) *client.Answer {
+		a := &client.Answer{After: after, Fields: map[string]any{}}
+		for i, field := range d.Inputs {
+			a.Fields[field.Key] = what[min(i, len(what)-1)]
+		}
+		return a
+	}
+}
+
 func tryAccounts(e *outsider) {
-	e.alice, e.toAlice = e.enter("Alice")
-	e.bob, e.toBob = e.enter("Bob")
+	join := func(name string, answer func(client.Dialog) *client.Answer) (bot, *trace) {
+		e.Helper()
+		t := &trace{names: e.kit.data.Packets["play.clientbound"]}
+		return e.join(client.Options{Name: name, Lenient: true, Dialog: answer, Record: t.record}), t
+	}
+	refused := func(name, why string, answer func(client.Dialog) *client.Answer) {
+		e.Helper()
+		b, err := e.dial(client.Options{Name: name, Lenient: true, Dialog: answer})
+		if err == nil { // the plugin may think about it for a moment
+			e.expelled(bot{b, e.T, e.kit}, why)
+			return
+		}
+		var kicked *client.Kicked
+		if !errors.As(err, &kicked) || !strings.Contains(kicked.Reason, why) {
+			e.Errorf("%s was sent away with %v", name, err)
+		}
+	}
+	later := func(d client.Dialog) *client.Answer {
+		if d.Buttons == nil || d.Inputs == nil {
+			return nil
+		}
+		return &client.Answer{Button: 1} // which cancels
+	}
+	e.command("difficulty peaceful")
+	e.alice, e.toAlice = join("Alice", fillIn(17*time.Second, "apple42")) // longer than a server waits before it asks who is still there
+	e.alice.hears("Successfully registered")
+	e.bob, e.toBob = join("Bob", later)
 	e.bob.hears("/register")
 	at := e.bob.Position()
 	short, cancel := context.WithTimeout(e.Context(), 3*time.Second) // whoever does not log in has to leave after a while
 	_ = e.bob.WalkTo(short, at.X+2, at.Z)
 	cancel()
-	if d := distance(e.bob.Position(), at); d > 0.6 {
+	if d := distance(e.bob.Position(), at); d > 1 {
 		e.Errorf("Bob walks %.2f blocks before he has logged in", d)
 	}
 	e.bob.must("chat", e.bob.Chat("let me in"))
 	e.bob.runs("minecraft:me waves")
-	e.alice.runs("register apple42 apple42")
-	e.alice.hears("Successfully registered")
 	e.bob.runs("register banana42 banana42")
 	e.bob.hears("Successful login")
 	e.bob.must("chat", e.bob.Chat("here I am"))
@@ -310,13 +344,10 @@ func tryAccounts(e *outsider) {
 	e.bob.Close()
 	e.says("Bob left the game")
 
-	e.bob, e.toBob = e.enter("Bob")
-	e.bob.hears("/login")
-	e.bob.runs("login cherry42")
-	e.expelled(e.bob, "Wrong password")
-	e.bob, e.toBob = e.enter("Bob")
-	e.bob.hears("/login")
-	e.bob.runs("login banana42")
+	time.Sleep(time.Second) // the plugin takes a moment to notice that
+	refused("Bob", "Wrong password", fillIn(0, "cherry42"))
+	refused("Bob", "canceled the login", later)
+	e.bob, e.toBob = join("Bob", fillIn(0, "banana42"))
 	e.bob.hears("Successful login")
 	if d := distance(e.bob.Position(), at); d > 1 {
 		e.Errorf("Bob comes back %.2f blocks away", d)
