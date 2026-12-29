@@ -447,3 +447,12 @@ honoured server.properties management-server-tls-enabled false
 honoured server.properties management-server-tls-keystore a.p12
 honoured server.properties management-server-tls-keystore-password abc
 honoured server.properties status-heartbeat-interval 5
+silent world entities.behavior.disable-chest-cat-detection true
+silent world entities.behavior.disable-creeper-lingering-effect true
+silent world entities.behavior.parrots-are-unaffected-by-player-movement true
+silent world entities.behavior.phantoms-do-not-spawn-on-creative-players false
+silent world entities.behavior.phantoms-only-attack-insomniacs false
+silent world entities.behavior.piglins-guard-chests false
+silent world entities.behavior.pillager-patrols.disable true
+silent world entities.behavior.zombies-target-turtle-eggs false
+silent world entities.spawning.portal-zombified-piglins.enabled false

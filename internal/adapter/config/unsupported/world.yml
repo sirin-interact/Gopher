@@ -1,9 +1,8 @@
+# Switches for beings and behaviour that do not exist yet are not named: whoever switches them off gets what he wants.
 entities:
   behavior:
     allow-spider-world-border-climbing: true
     cooldown-failed-beehive-releases: true
-    disable-chest-cat-detection: false
-    disable-creeper-lingering-effect: false
     door-breaking-difficulty:
       husk: [HARD]
       vindicator: [NORMAL, HARD]
@@ -14,14 +13,9 @@ entities:
     mobs-can-always-pick-up-loot:
       skeletons: false
       zombies: false
-    parrots-are-unaffected-by-player-movement: false
-    phantoms-do-not-spawn-on-creative-players: true
-    phantoms-only-attack-insomniacs: true
     phantoms-spawn-attempt-max-seconds: 119
     phantoms-spawn-attempt-min-seconds: 60
-    piglins-guard-chests: true
     pillager-patrols: !together
-      disable: false
       spawn-chance: 0.2
       spawn-delay:
         per-player: false
@@ -32,7 +26,6 @@ entities:
     player-insomnia-start-ticks: 72000
     should-remove-dragon: false
     zombie-villager-infection-chance: default
-    zombies-target-turtle-eggs: true
   mob-effects: !together
     immune-to-wither-effect:
       wither: true
@@ -41,7 +34,6 @@ entities:
   spawning:
     iron-golems-can-spawn-in-air: false
     portal-zombified-piglins:
-      enabled: true
       nerf: false
     wandering-trader: !together
       spawn-chance-failure-increment: 25
