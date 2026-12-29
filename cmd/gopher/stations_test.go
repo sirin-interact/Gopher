@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -133,6 +134,20 @@ func testStations(t *testing.T, k *kit) {
 	alice.hears("story.mine_stone.title")
 	r.command("execute as @a[advancements={minecraft:story/mine_stone=true}] run say has it")
 	alice.hears("has it")
+	gets(alice, "minecraft:totem_of_undying", 1)
+	alice.holdsUp("minecraft:totem_of_undying")
+	for _, feat := range []struct{ title, lines string }{
+		{"adventure.summon_iron_golem", "fill 7 201 4 9 201 4 iron_block; setblock 8 200 4 iron_block; setblock 8 202 4 carved_pumpkin"},
+		{"adventure.totem_of_undying", "effect give Alice instant_damage 1 10"},
+		{"nether.create_beacon", "fill 1 199 1 3 199 3 iron_block; setblock 2 200 2 beacon"},
+		{"adventure.crafters_crafting_crafters", "setblock 10 200 11 air; setblock 10 200 10 crafter[orientation=north_up]{Items:[" +
+			grid("iron_ingot", "iron_ingot", "iron_ingot", "iron_ingot", "crafting_table", "iron_ingot", "redstone", "dropper", "redstone") + "]}; setblock 10 200 11 redstone_block"},
+	} {
+		for line := range strings.SplitSeq(feat.lines, "; ") {
+			r.command(line)
+		}
+		alice.hears(feat.title + ".title")
+	}
 	alice.Close()
 	r.says("Alice left the game")
 	r.stop()
@@ -165,4 +180,12 @@ func testStations(t *testing.T, k *kit) {
 		t.Errorf("%d sticks are left", n)
 	}
 	r.stop()
+}
+
+// grid is what a crafter holds.
+func grid(names ...string) string {
+	for i, name := range names {
+		names[i] = fmt.Sprintf(`{Slot:%db,id:"minecraft:%s",count:1}`, i, name)
+	}
+	return strings.Join(names, ",")
 }
