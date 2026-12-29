@@ -333,6 +333,9 @@ func (p *parser) placeTest(n datafile.Node) placeTest {
 				s, ok := w.Block(blockAt(at))
 				return ok && test(s)
 			})
+		case "can_see_sky":
+			want := v.BoolOr(true)
+			tests = append(tests, func(w World, at geom.Vec3) bool { return w.Open(blockAt(at)) == want })
 		case "position":
 			r := Ranges(v, "x", "y", "z")
 			tests = append(tests, func(_ World, at geom.Vec3) bool { return r[0](at.X) && r[1](at.Y) && r[2](at.Z) })

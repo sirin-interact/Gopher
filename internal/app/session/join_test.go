@@ -28,13 +28,16 @@ func kinds(list []out.Message) string {
 func TestJoinOrder(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.Static = []out.Message{&out.Recipes{}} })
 	steve := r.join("Steve")
-	want := "Login Recipes EntityStatus Commands Abilities Health EntityData Position Border Time SpawnPoint Event PlayerInfo PlayerInfo SystemChat " +
+	want := "Login ServerInfo Recipes EntityStatus Commands Abilities Health EntityData Position Border Time SpawnPoint Event PlayerInfo PlayerInfo SystemChat " +
 		"Center BatchStart *publishtest.Chunk"
 	first := steve.read()
 	if got := kinds(first); !strings.HasPrefix(got, want) {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	login := first[0].(*out.Login)
+	if info := first[1].(*out.ServerInfo); info.MOTD != r.Settings().MOTD {
+		t.Errorf("the message of the day is %v", info.MOTD)
+	}
 	if login.Entity != int32(steve.Body().ID) || login.MaxPlayers != 20 || login.View != 4 || login.Spawn.Previous != -1 || login.SecureChat {
 		t.Errorf("login: %+v", login)
 	}

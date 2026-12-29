@@ -43,6 +43,20 @@ func addPlayer(t *Table) {
 		e.VarInt(m.Level)
 		e.VarInt(m.Total)
 	}, "set_experience")
+	Out(t, 774, func(e *Encoder, m *out.Dying) {
+		e.VarInt(m.ID)
+		e.Component(m.Message)
+	}, "player_combat_kill")
+	Out(t, 774, func(e *Encoder, m *out.Difficulty) {
+		e.VarInt(int32(m.Level))
+		e.Bool(m.Locked)
+	}, "change_difficulty")
+	Out(t, 774, func(e *Encoder, m *out.ServerInfo) {
+		e.Component(m.MOTD)
+		if e.Bool(len(m.Icon) > 0); len(m.Icon) > 0 {
+			e.Bytes(m.Icon)
+		}
+	}, "server_data")
 	Out(t, 774, func(e *Encoder, m *out.HeldSlot) { e.VarInt(m.Slot) }, "set_held_slot")
 	Out(t, 774, func(e *Encoder, m *out.Cooldown) {
 		e.Key(m.Group)

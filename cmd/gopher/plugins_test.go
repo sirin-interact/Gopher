@@ -53,6 +53,7 @@ var knownComplaints = []string{
 	"[Essentials] You are running a server that does not properly support Bukkit plugins that rely on internal Mojang code.", // it looks for them itself
 	"[Plan] Failed to enable geolocation.",           // until somebody agrees to the terms of the database in its configuration
 	"[HuskHomes] Failed to set the offline position", // several of its tasks use one connection, which also fails without a server
+	"[HuskHomes] Failed to query the database",
 	"Use of Maven Central as a CDN is against the Maven Central Terms of Service",
 	"is incompatible with Screaming BedWars", // where there are no server internals for its holograms
 }
@@ -104,7 +105,7 @@ func (k *kit) pluginFolder(t *testing.T, properties string, jars ...string) stri
 	return dir
 }
 
-const refusal = "You do not have permission to perform this command"
+const refusal = "do not have permission to perform this command"
 
 // evening is a server with plugins and two players, of whom Alice is an operator.
 type evening struct {

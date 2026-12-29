@@ -113,6 +113,41 @@ func TestDayOnTheServer(t *testing.T) {
 	}
 }
 
+func TestCommandsRefuseBrokenComponents(t *testing.T) {
+	d := newDisk(testData())
+	r := start(t, d, func(o *Options) {
+		o.Refuse = func(_ registry.ID, saved any) error {
+			if _, ok := saved.(*nbt.List); ok {
+				return errors.New("a list is not enough")
+			}
+			return nil
+		}
+	})
+	r.join("Alice")
+	if said := r.run(`give Alice stone[custom_data=[]]`); !strings.Contains(said, "component.malformed") {
+		t.Errorf("a broken component: %q", said)
+	}
+	if said := r.run(`give Alice stone[custom_data={}]`); strings.Contains(said, "malformed") {
+		t.Errorf("a good component: %q", said)
+	}
+	r.stop(server.ExitOK)
+}
+
+func TestAWorldKeepsItsDifficulty(t *testing.T) {
+	d := newDisk(testData())
+	d.levels.Info.Difficulty = 3
+	r := start(t, d, nil)
+	r.do(func() {
+		if got := (rules{r.Game}).Difficulty(r.main().level); got != 3 {
+			t.Errorf("the difficulty is %d", got)
+		}
+	})
+	r.stop(server.ExitOK)
+	if d.levels.Info.Difficulty != 3 {
+		t.Errorf("the difficulty is saved as %d", d.levels.Info.Difficulty)
+	}
+}
+
 func TestRestart(t *testing.T) {
 	d := newDisk(testData())
 	r := start(t, d, nil)
@@ -129,8 +164,8 @@ func TestRestart(t *testing.T) {
 	r = start(t, d, nil)
 	r.do(func() {
 		l := r.main().level
-		if (rules{r.Game}).Rule(l, "minecraft:respawn_radius") != 7 || r.levels.info.Spawn != (geom.BlockPos{X: 20, Y: 4, Z: 20}) || r.clocks[0].Ticks < 500 || r.clocks[1].Ticks > 500 {
-			t.Errorf("rules, spawn %v and clocks %+v did not survive", r.levels.info.Spawn, r.clocks)
+		if (rules{r.Game}).Rule(l, "minecraft:respawn_radius") != 7 || r.levels.info.Spawn != (geom.BlockPos{X: 20, Y: 4, Z: 20}) || r.main().clocks[0].Ticks < 500 || r.main().clocks[1].Ticks > 500 {
+			t.Errorf("rules, spawn %v and clocks %+v did not survive", r.levels.info.Spawn, r.main().clocks)
 		}
 	})
 	a = r.join("Alice")
@@ -270,6 +305,35 @@ func TestSwingOfUsedItems(t *testing.T) {
 		if placed := r.block(geom.BlockPos{X: on.X, Y: 4, Z: on.Z}) == stateOf(data, "minecraft:stone"); !placed || swings != want {
 			t.Errorf("clients with the packet %s: placed %v, Bob sees %d swings, want %d", packet, placed, swings, want)
 		}
+	}
+}
+
+// TestSwingsReachTheOthersOnlyAsFastAsArmsMove: otherwise one client could make the server send any number of packets to everybody.
+func TestSwingsReachTheOthersOnlyAsFastAsArmsMove(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
+	a, b := r.join("Alice"), r.join("Bob")
+	b.settle()
+	b.read()
+	seen := func() (main, other int) {
+		b.settle()
+		b.read()
+		for _, m := range b.got {
+			if s, ok := m.(*out.Animation); ok && s.Code == out.SwingMain {
+				main++
+			} else if ok && s.Code == out.SwingOff {
+				other++
+			}
+		}
+		return main, other
+	}
+	many := make([]in.Message, 0, 1000)
+	for i := range cap(many) {
+		many = append(many, in.Swing{Off: i%2 == 1})
+	}
+	a.push(many...)
+	a.settle()
+	if main, other := seen(); main < 1 || main > 2 || other < 1 || other > 2 {
+		t.Errorf("Bob sees %d and %d swings of a thousand in one tick", main, other)
 	}
 }
 
@@ -429,7 +493,7 @@ func TestCommandsReachTheGame(t *testing.T) {
 		if at := bob.body.Body.Pos; at != (geom.Vec3{X: 20.5, Y: 4, Z: 20.5}) {
 			t.Errorf("Bob is at %v", at)
 		}
-		if !r.clocks[0].Paused || r.main().border.Target != 500 || !r.main().sky.thundering || r.levels.info.Difficulty != 3 || !r.levels.off {
+		if !r.main().clocks[0].Paused || r.main().border.Target != 500 || !r.main().sky.thundering || r.levels.info.Difficulty != 3 || !r.levels.off {
 			t.Error("a command has no effect")
 		}
 		if got, ok := (pockets{r.Game}).Held(bob.body.Entity); !ok || got.Count == 0 {

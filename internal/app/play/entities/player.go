@@ -46,6 +46,7 @@ type Player struct {
 	Inventory Inventory
 	Ender     Inventory // may be nil
 	Held      int       // hotbar slot
+	dread     dread
 	Mode      Mode
 	Previous  Mode // NoMode when it never changed
 	Abilities Abilities
@@ -182,7 +183,7 @@ func (p *Player) room(s *Entities, st item.Stack) int32 {
 		switch {
 		case have.Count <= 0 && slot < mainSlots:
 			room += size
-		case have.Count > 0 && have.Item == st.Item && have.Count < size && s.same(have, st):
+		case have.Count > 0 && have.Count < size && item.Same(have, st):
 			room += size - have.Count
 		}
 	}
@@ -232,7 +233,7 @@ func (p *Player) pluck(s *Entities) {
 func (p *Player) wear(s *Entities) {
 	held := p.Gear[MainHand].Item
 	if s.dress(p.Entity, &p.Living, p.equipment); p.Gear[MainHand].Item != held {
-		p.swung = 0
+		p.swung = 1 // the present tick counts
 	}
 }
 
@@ -269,6 +270,7 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 	if !alive(e) {
 		return
 	}
+	p.dread.turn()
 	p.pace, p.went = p.went, geom.Vec3{}
 	p.swung++
 	edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })

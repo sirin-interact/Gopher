@@ -128,6 +128,8 @@ func (s *Entities) Load(c *nbt.Compound) (*entity.Entity, error) {
 			s.loadCloud(e, c)
 		case s.Types.Info(kind).Is("HangingEntity"):
 			s.loadHanging(e, c)
+		case s.isBolt(kind):
+			s.loadBolt(e, c)
 		case s.isStand(kind):
 			s.loadStand(e, c)
 		case s.Types.Info(kind).Class == "LeashFenceKnotEntity":
@@ -258,7 +260,7 @@ func (s *Entities) loadItem(e *entity.Entity, c *nbt.Compound) error {
 }
 
 func (o *Orb) save(c *nbt.Compound) {
-	c.Put("Age", short(o.age)).Put("Health", short(o.Health)).Put("Value", short(o.Value)).Put("Count", o.Count).Put("Fire", short(o.fire))
+	c.Put("Age", short(o.age)).Put("Health", short(o.Health)).Put("Value", o.Value).Put("Count", o.Count).Put("Fire", short(o.fire))
 }
 
 func (s *Entities) loadOrb(e *entity.Entity, c *nbt.Compound) {
@@ -298,6 +300,9 @@ func (s *Entities) SavePlayer(p *Player) *nbt.Compound {
 	c.Delete("LastDeathLocation")
 	if d := p.LastDeath; d != nil {
 		c.Put("LastDeathLocation", d.save())
+	}
+	if c.Has(savedDread) || p.dread.level > 0 {
+		c.Put(savedDread, p.dread.save())
 	}
 	c.Delete("respawn")
 	if h := p.Home; h != nil {
@@ -345,6 +350,7 @@ func (s *Entities) LoadPlayer(p *Player, c *nbt.Compound) (at Place) {
 	if spot, ok := readSpot(first(c.Compound("LastDeathLocation"))); ok {
 		p.LastDeath = &spot
 	}
+	p.dread.load(first(c.Compound(savedDread)))
 	home := first(c.Compound("respawn"))
 	if spot, ok := readSpot(home); ok {
 		yaw, _ := home.Float64("yaw")

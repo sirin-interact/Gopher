@@ -36,8 +36,9 @@ func (g *Game) addCommands() {
 		Levels:  g.openLevels,
 		Seed:    func(l *tick.Level) int64 { return g.land(l).seed },
 		Players: crowd{g}, Entities: population{g}, Components: components{g}, Chat: chat{g}, Modes: modes{g}, Mover: mover{g},
-		Inventories: pockets{g}, Blocks: g.blocks, Spawner: spawner{g}, Vitals: vitals{g}, Experience: experience{g},
-		Clocks: timepiece{g}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Scoreboard: g.boards,
+		Inventories: pockets{g}, Blocks: g.blocks, Spawner: spawner{g}, Vitals: vitals{g}, Experience: experience{g}, Beings: bodily{g}, Display: display{g}, Rates: g.rates,
+		DefaultMode: func(mode uint8) { g.opt.Mode = mode },
+		Clocks:      timepiece{g}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Scoreboard: g.boards,
 		Advancements: g.progress, Recipes: g.progress,
 		Access: &cmds.Access{
 			Ops: o.Lists.Ops, Whitelist: o.Lists.Whitelist, Bans: o.Lists.Bans, AddressBans: o.Lists.AddressBans,
@@ -192,6 +193,14 @@ func (p population) Save(e *entity.Entity) *nbt.Compound {
 type components struct{ *Game }
 
 func (c components) Check(id registry.ID, value any) (any, error) {
+	v, err := c.read(id, value)
+	if err == nil && c.opt.Refuse != nil {
+		err = c.opt.Refuse(id, v)
+	}
+	return v, err
+}
+
+func (c components) read(id registry.ID, value any) (any, error) {
 	name := string(c.items.Name("minecraft:data_component_type", id))
 	patch, err := c.items.DecodePatch(nbt.NewCompound().Put(name, value))
 	if err != nil {
@@ -207,7 +216,7 @@ func (c components) Get(s item.Stack, id registry.ID) (any, bool) { return c.ite
 
 // Component turns the saved form of an item component into the one the game works with. Any goroutine.
 func (g *Game) Component(id registry.ID, saved any) any {
-	if v, err := (components{g}).Check(id, saved); err == nil {
+	if v, err := (components{g}).read(id, saved); err == nil {
 		return v
 	}
 	return saved
@@ -307,24 +316,8 @@ func (k pockets) Give(p cmds.Player, s item.Stack) {
 	personIn(p).screen.Give(k.items.Overlay(item.Stack{Item: s.Item, Count: s.Count}, s.Patch))
 }
 
-func (k pockets) Clear(p cmds.Player, match func(item.Stack) bool, most int) (count int) {
-	inv := personIn(p).screen.Inv
-	for i := range inv.Len() {
-		s := inv.Get(i)
-		if s.Empty() || !match(s) {
-			continue
-		}
-		n := s.Count
-		if most > 0 {
-			if n = min(n, int32(most-count)); n == 0 {
-				break
-			}
-		}
-		if count += int(n); most != 0 {
-			inv.Take(i, n)
-		}
-	}
-	return count
+func (k pockets) Clear(p cmds.Player, match func(item.Stack) bool, most int) int {
+	return personIn(p).screen.Clear(match, most)
 }
 
 func (k pockets) Held(e *entity.Entity) (item.Stack, bool) {

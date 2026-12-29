@@ -65,6 +65,7 @@ type Treasure struct {
 type World interface {
 	Block(geom.BlockPos) (registry.State, bool)
 	Biome(geom.BlockPos) registry.ID
+	Open(geom.BlockPos) bool // to the sky
 }
 
 // Entity answers questions about an entity.

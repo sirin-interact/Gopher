@@ -32,6 +32,10 @@ var (
 	flame     = behavior{stands: fireBurns, shape: shapeFire, placed: placedFire, traits: fire}
 	lamp      = behavior{place: placeLantern, stands: hangsLantern}
 
+	hearing = behavior{
+		place: placeSoaked, entity: newSensor, read: readSensor, placed: placedSensor, removed: removedSensor, tick: tickSensor, stepOn: steppedSensor,
+		power: sensorPower, strong: sensorStrong, measure: sensorMeasure, hears: sensorReach,
+	}
 	kelpHead  = behavior{place: placeGrowing, stands: vineStands, slow: true, shape: shapeGrowing, random: randomVine, idle: fullyGrownVine, fertilize: feedVine, grows: geom.Up, traits: submerged | waterPlant}
 	kelpBody  = behavior{stands: vineStands, slow: true, shape: shapeGrowing, fertilize: feedVine, grows: geom.Up, traits: submerged | waterPlant}
 	vineHead  = behavior{place: placeGrowing, stands: vineStands, slow: true, shape: shapeGrowing, random: randomVine, idle: fullyGrownVine, fertilize: feedVine}
@@ -99,7 +103,7 @@ var classes = map[string]behavior{
 	"DropExperienceBlock": inert, "HalfTransparentBlock": inert, "HeavyCoreBlock": facing(placeSoaked), "HoneyBlock": inert, "MangroveRootsBlock": facing(placeSoaked),
 	"MudBlock": inert, "SlimeBlock": inert, "SoulSandBlock": {shape: shapeBubbler, placed: placedBubbler, tick: tickBubbler}, "StainedGlassBlock": inert,
 	"StructureVoidBlock": inert, "TintedGlassBlock": inert, "TransparentBlock": inert, "WaterloggedTransparentBlock": inert,
-	"WebBlock": inert, "SculkBlock": inert, "PowderSnowBlock": at(inert, powderSnow), "LightBlock": inert,
+	"WebBlock": inert, "SculkBlock": inert, "PowderSnowBlock": at(inert, powderSnow), "LightBlock": {use: useLight},
 	"MagmaBlock":                 {shape: shapeBubbler, placed: placedBubbler, tick: tickBubbler},
 	"PumpkinBlock":               {useWith: usePumpkinWith, traits: aloof},
 	"CarvedPumpkinBlock":         {place: placeToward, placed: placedHead, traits: aloof},
@@ -272,7 +276,7 @@ var classes = map[string]behavior{
 	"LightningRodBlock":     rod,
 	"TripWireBlock":         {place: placeTripwire, shape: shapeString, placed: placedString, removed: removedString, tick: tickString, inside: insideString, traits: tripwire},
 	"TripWireHookBlock":     {place: placeHook, followed: followHook, stands: onWall, tick: tickHook, removed: removedHook, power: whenPowered, strong: hookStrong, traits: tripwireHook},
-	"NoteBlock":             {place: placeNoteBlock, shape: shapeNoteBlock, update: updateNote, use: useNote, attacked: attackNote, event: silentEvent},
+	"NoteBlock":             {place: placeNoteBlock, shape: shapeNoteBlock, update: updateNote, use: useNote, attacked: attackNote, event: eventNote},
 	"TntBlock":              {placed: placedTnt, update: updateTnt, useWith: useTntWith, struck: struckTnt, dug: dugTnt, blown: blownTnt, traits: explosive},
 	"RailBlock":             {place: placeRail, placed: placedRail, removed: removedRail, update: updateRail, stands: railStands, needs: below, traits: rail},
 	"PoweredRailBlock":      {place: placeRail, placed: placedRail, removed: removedRail, update: updateRail, runs: runPoweredRail, stands: railStands, needs: below, traits: rail | straightRail},
@@ -341,11 +345,18 @@ var classes = map[string]behavior{
 	"BeaconBlock":  {use: opening(Beacon), entity: newBeacon, read: readBeacon, run: runBeacon, removed: removedBeacon},
 	"ConduitBlock": {place: placeSoaked, run: runConduit},
 	"SpawnerBlock": {entity: newCage, read: readCage, run: runCage, useWith: useCageWith, event: silentEvent}, "TrialSpawnerBlock": {entity: newTrial, read: readTrial, run: runTrial, useWith: useTrialWith},
-	"VaultBlock": {place: placeToward, entity: newVault, read: readVault, run: runVault, useWith: useVaultWith, emptied: spillVault}, "CommandBlock": facing(placeTowardAny), "StructureBlock": inert,
+	"VaultBlock": {place: placeToward, entity: newVault, read: readVault, run: runVault, useWith: useVaultWith, emptied: spillVault}, "StructureBlock": inert,
+	"CommandBlock": {
+		place: placeTowardAny, followed: followCommand, entity: newCommand, read: readCommand, update: updateCommand, tick: tickCommand, measure: commandMeasure,
+		use: useCommand, traits: keepsEntity,
+	},
 	"TestBlock": inert, "TestInstanceBlock": inert,
-	"JigsawBlock": facing(placeJigsaw), "CreakingHeartBlock": pillar, "SculkCatalystBlock": inert, "SculkSensorBlock": facing(placeSoaked),
-	"CalibratedSculkSensorBlock": facing(placeAhead), "SculkShriekerBlock": facing(placeSoaked), "DriedGhastBlock": {place: placeToward, placed: placedGhast, shape: shapeGhast, tick: tickGhast},
-	"SnifferEggBlock": {placed: placedSniffer, tick: tickSniffer},
+	"JigsawBlock": facing(placeJigsaw), "CreakingHeartBlock": pillar,
+	"SculkCatalystBlock": {entity: newCatalyst, read: readCatalyst, tick: tickCatalyst, hears: sensorReach}, "SculkSensorBlock": hearing,
+	"CalibratedSculkSensorBlock": with(hearing, func(b *behavior) { b.place, b.hears = placeAhead, calibratedReach }),
+	"SculkShriekerBlock":         {place: placeSoaked, entity: newShrieker, read: readShrieker, tick: tickShrieker, stepOn: steppedShrieker, hears: sensorReach},
+	"DriedGhastBlock":            {place: placeToward, placed: placedGhast, shape: shapeGhast, tick: tickGhast},
+	"SnifferEggBlock":            {placed: placedSniffer, tick: tickSniffer},
 
 	"BeehiveBlock":   {place: placeToward, useWith: useHiveWith, measure: hiveMeasure, traits: hive},
 	"TurtleEggBlock": {place: placeEggs, merges: mergeEggs, random: randomEggs, stepOn: steppedEggs, landed: landedEggs, dug: dugEggs},

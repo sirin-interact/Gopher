@@ -58,6 +58,7 @@ const (
 	pickBlock pickKind = iota
 	pickFluid
 	pickWeather
+	pickThunder
 )
 
 type randomTicks struct{ b *Blocks }
@@ -69,7 +70,7 @@ func (r randomTicks) Regions(_ *tick.Tick, dst []tick.RegionKey) []tick.RegionKe
 		if l == nil {
 			continue
 		}
-		if l.speed = min(max(l.rule("minecraft:random_tick_speed"), 0), mostRandom); l.speed == 0 {
+		if l.speed = min(max(l.rule("minecraft:random_tick_speed"), 0), mostRandom); l.speed == 0 && !l.stormy() {
 			continue
 		}
 		if r.b.env.Regions != nil {
@@ -125,6 +126,12 @@ func (r randomTicks) Compute(t *tick.Tick, w int, key tick.RegionKey, chunks []g
 				}
 			}
 		}
+		if l.stormy() && source.Uint64()%uint64(l.settings.Thunder) == 0 {
+			n := source.Uint64()
+			x, z := int32(n&15), int32(n>>4&15)
+			p := pos{X: at.X<<4 | x, Y: c.Height(world.MotionBlocking, x, z), Z: at.Z<<4 | z}
+			picks = append(picks, pick{level: key.Dim, kind: pickThunder, chunk: at, at: p})
+		}
 		for range l.speed {
 			if n := source.Uint64(); n>>32%weatherOneIn == 0 {
 				x, z := int32(n&15), int32(n>>4&15)
@@ -151,6 +158,10 @@ func (b *Blocks) runRandomTicks(*tick.Tick) {
 		l := b.levels[p.level]
 		if p.kind == pickWeather {
 			l.weather(p.at)
+			continue
+		}
+		if p.kind == pickThunder {
+			l.thunder(p.at)
 			continue
 		}
 		s := l.get(p.at)
@@ -222,8 +233,9 @@ func (b *Blocks) runBlockEvents(*tick.Tick) {
 			if !ok || b.table.Block(s) != e.id {
 				continue
 			}
+			unseen := l.world.Column(e.at.Chunk()).Changed(e.at)
 			if k := l.kind(s); k.event != nil && k.event(l, e.at, s, e.a, e.b) {
-				l.show(e)
+				l.show(e, s, unseen)
 			}
 		}
 		l.events = l.events[:later]

@@ -139,6 +139,10 @@ const (
 	KindMapBegin                Kind = 220
 	KindMapRender               Kind = 221
 	KindMapFill                 Kind = 222
+	KindEntityZap               Kind = 224
+	KindGameNoise               Kind = 225
+	KindBlockHears              Kind = 226
+	KindSculkBloom              Kind = 227
 	KindPlayerConfigured        Kind = 235
 )
 
@@ -1065,6 +1069,7 @@ func (*VehicleEnter) Kind() Kind { return KindVehicleEnter }
 
 type LightningStrike struct { // event 110
 	Cancel
+	ID    int32
 	At    Loc
 	Cause uint8
 }
@@ -1513,6 +1518,44 @@ type MapFill struct { // event 222
 }
 
 func (*MapFill) Kind() Kind { return KindMapFill }
+
+type EntityZap struct { // event 224
+	Cancel
+	ID   int32
+	Bolt int32
+	Into int32
+}
+
+func (*EntityZap) Kind() Kind { return KindEntityZap }
+
+type GameNoise struct { // event 225
+	Cancel
+	At     Loc
+	What   int32
+	By     int32
+	Radius int32 // mut
+}
+
+func (*GameNoise) Kind() Kind { return KindGameNoise }
+
+type BlockHears struct { // event 226
+	Cancel
+	W     int32
+	Block geom.BlockPos
+	What  int32
+	By    int32
+}
+
+func (*BlockHears) Kind() Kind { return KindBlockHears }
+
+type SculkBloom struct { // event 227
+	Cancel
+	W      int32
+	Block  geom.BlockPos
+	Charge int32 // mut
+}
+
+func (*SculkBloom) Kind() Kind { return KindSculkBloom }
 
 type PlayerConfigured struct { // event 235
 	Profile     Profile

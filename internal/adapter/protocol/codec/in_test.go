@@ -168,7 +168,7 @@ func TestGoldenPacketsDecode(t *testing.T) {
 func TestIgnoredPackets(t *testing.T) {
 	later := map[string]int32{"set_game_rule": 775, "spectator_action": 776}
 	newest := []string{"block_entity_tag_query", "bundle_item_selected", "change_difficulty", "change_game_mode", "chat_ack", "chat_session_update",
-		"debug_subscription_request", "edit_book", "entity_tag_query", "jigsaw_generate", "lock_difficulty", "paddle_boat", "set_command_block", "set_command_minecart", "set_game_rule",
+		"debug_subscription_request", "edit_book", "entity_tag_query", "jigsaw_generate", "lock_difficulty", "paddle_boat", "set_game_rule",
 		"set_jigsaw_block", "set_structure_block", "set_test_block", "spectator_action", "teleport_to_entity", "test_instance_block_action"}
 	for _, r := range releases {
 		var got []string
@@ -316,6 +316,9 @@ func TestCreativeItemsAreChecked(t *testing.T) {
 		"use_remainder":        "00010000",
 		"can_break":            "01000000" + "00" + "01" + "0100" + "0a00",
 		"damage":               "",
+		"food":                 "05" + "7fc00000" + "00",
+		"use_cooldown":         "7f800000" + "00",
+		"attribute_modifiers":  "01" + "00" + "03613a62" + "7ff8000000000000" + "000000",
 		"rarity":               "0000",
 		"item_model":           "0141",
 		"profile":              "00010120000000000000",

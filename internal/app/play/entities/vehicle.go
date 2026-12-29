@@ -5,6 +5,8 @@ import (
 	"math"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/machine"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -46,6 +48,7 @@ const (
 	shipReach   = float64(float32(0.2))
 	exitUp      = 1
 	pickUpSpeed = 0.01
+	mostShoving = 24 // others that push a vessel in a tick, or crowds of them cost more than a tick has
 )
 
 func (h *Hull) bind(s *Entities, l *tick.Level, id entity.ID) {
@@ -71,6 +74,7 @@ func (h *Hull) show(s *Entities, e *entity.Entity) {
 // meet pushes a vessel away from the beings around it, and finds one that it takes along.
 func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, strength float64, takes bool) {
 	h.taking, h.pushed = 0, geom.Vec3{}
+	others := 0
 	w.room.ents.Around(entity.Grow(b.Box(), shipReach, -0.01, shipReach), func(o *entity.Entity) bool {
 		if o == e || o.Vehicle == e.ID || e.Vehicle == o.ID || !pushes(o) && !isVessel(o) {
 			return true
@@ -80,7 +84,8 @@ func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, strength float6
 			return true
 		}
 		h.pushed = plus(h.pushed, apart(b.Pos, o.Body.Pos, strength))
-		return true
+		others++
+		return others < mostShoving
 	})
 }
 
@@ -142,6 +147,7 @@ func (s *Entities) climbOn(rider, vehicle *entity.Entity, may func(rider, vehicl
 	}
 	s.mount(rider, vehicle)
 	s.sit(s.roomOf(vehicle), vehicle)
+	s.noise(rider, noise.Mount)
 	return true
 }
 
@@ -243,6 +249,7 @@ func (s *Entities) Dismount(rider *entity.Entity) bool {
 	if p, ok := rider.Logic.(*Player); ok {
 		p.put = true
 	}
+	s.noise(rider, noise.Dismount)
 	return true
 }
 
@@ -619,6 +626,7 @@ func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw flo
 		return nil
 	}
 	s.enter(e, l)
+	s.noise(e, noise.Place)
 	return e
 }
 
@@ -641,6 +649,10 @@ func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 		case "MinecartHopper":
 			enabled, known := c.Bool("Enabled")
 			x.sucks, x.halted = x.cargo != nil, known && !enabled
+		case "MinecartCommandBlock":
+			m := machine.Read(c)
+			x.order = &m
+			s.showOrder(e, x)
 		case "MinecartTNT":
 			x.bomb = &bomb{fuse: number(c, "fuse", unlit), power: decimal(c, "explosion_power", bombPower), factor: decimal(c, "explosion_speed_factor", 1)}
 		}

@@ -30,7 +30,7 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 	beings := bind.NewBeings(o.Data, g.entities, others{g}, g.rand.Uint64())
 	env := blocks.Env{
 		Data: o.Data, Items: g.goods, Goods: g.goods, Spoils: g.goods, Flora: flora.New(table), Rules: rules{g}, Sky: heavens{g}, Audience: g.publisher,
-		Beings: beings, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, Settings: func(l *tick.Level) blocks.Settings { return g.landOf(l.Dim).settings.Blocks }, Chained: o.Chained, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals,
+		Beings: beings, Machines: orders{g}, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, Settings: func(l *tick.Level) blocks.Settings { return g.landOf(l.Dim).settings.Blocks }, Chained: o.Chained, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals,
 	}
 	env.Listener = mining{blocks.Quiet{}, g}
 	if g.api != nil {
@@ -134,7 +134,7 @@ func (h heavens) Darkness(l *tick.Level) uint8  { return h.land(l).sky.darkness 
 
 func (h heavens) DayTime(l *tick.Level) int64 {
 	if at := h.land(l); at.timed {
-		return h.clock(at.clock).Ticks
+		return at.clockOf(at.clock).Ticks
 	}
 	return 0
 }
@@ -178,7 +178,7 @@ func (g *Game) dig(p *person, m in.Dig) {
 	case in.CancelUse:
 		g.entities.StopUsing(p.body)
 	case in.StartDig:
-		if p.busy = g.thisTick(); g.api != nil && !g.api.Striking(p.body, m.Pos, m.Face) {
+		if p.busy = g.thisTick(); g.api != nil && g.blocks.Reaches(p.hand, m.Pos) && !g.api.Striking(p.body, m.Pos, m.Face) {
 			g.blocks.StopDigging(p.hand)
 			g.showBlock(p, m.Pos)
 			return

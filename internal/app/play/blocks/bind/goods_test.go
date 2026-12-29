@@ -1,6 +1,7 @@
 package bind
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -123,7 +124,7 @@ func TestContentTravelsWithTheItem(t *testing.T) {
 	v := g.Inventory(27)
 	v.Set(4, item.Stack{Item: dirt, Count: 7})
 	box := g.Items.With(item.Stack{Item: dirt, Count: 1}, g.Items.Types.Container, g.contentOf(v))
-	data := g.Imprint(box)
+	data := g.Imprint(box, false)
 	items, ok := data.List("Items")
 	if !ok {
 		t.Fatalf("the block gets %v", data)
@@ -132,9 +133,35 @@ func TestContentTravelsWithTheItem(t *testing.T) {
 	if again.Read(items); again.Get(4) != (item.Stack{Item: dirt, Count: 7}) {
 		t.Errorf("slot 4 holds %v", again.Get(4))
 	}
-	if g.Imprint(item.Stack{Item: dirt, Count: 1}) != nil {
+	if g.Imprint(item.Stack{Item: dirt, Count: 1}, false) != nil {
 		t.Error("a plain item leaves a mark")
 	}
+}
+
+// Hives with honey and light blocks keep the state of their block in the item.
+func TestStateTravelsWithTheItem(t *testing.T) {
+	eachShop(t, func(t *testing.T, g *shop) {
+		at := geom.BlockPos{X: 1, Y: 1, Z: 2}
+		for _, c := range []struct{ item, state, property, want string }{
+			{"beehive", `{honey_level:"5"}`, "honey_level", "5"}, {"oak_log", `{axis:"x"}`, "axis", "x"}, {"oak_log", `{axis:"up",lit:"true"}`, "axis", "y"},
+		} {
+			saved, err := nbt.Parse(fmt.Sprintf(`{id:"minecraft:%s",count:1,components:{"minecraft:block_state":%s}}`, c.item, c.state))
+			if err != nil {
+				t.Fatal(err)
+			}
+			st, err := g.goods.Items.Decode(saved.(*nbt.Compound))
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.blocks.Set(g.level, at, block.Air, false)
+			g.me.SetHeld(false, st)
+			g.blocks.UseOn(g.me, &in.UseOn{Pos: geom.BlockPos{X: 1, Z: 2}, Face: geom.Up, Cursor: [3]float32{0.5, 1, 0.5}})
+			s, _ := g.world.Get(at)
+			if got, _ := g.d.BlockOf(s).Value(s, c.property); g.name(at) != "minecraft:"+c.item || got != c.want {
+				t.Errorf("%s%s becomes %s with %s=%s", c.item, c.state, g.name(at), c.property, got)
+			}
+		}
+	})
 }
 
 // The whole chain runs on real versions: items, tools, loot, recipes, entities and blocks.

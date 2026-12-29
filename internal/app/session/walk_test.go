@@ -523,3 +523,20 @@ func TestHeldPlayersStay(t *testing.T) {
 		t.Errorf("at %v", c.pos())
 	}
 }
+
+func TestRefusedMovesDoNotFloodTheLog(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	for i := range 3 * scoldEvery {
+		for range 50 {
+			c.push(in.Move{Pos: geom.Vec3{X: 100, Y: 64, Z: 8}, HasPos: true}, in.TickEnd{}, in.TeleportDone{ID: c.walk.last, Pos: geom.Vec3{X: 8, Y: 64, Z: 8}})
+			r.step()
+		}
+		if n := r.log.count("Steve moved too quickly!"); n == 0 && i > 0 {
+			t.Fatal("nobody hears of it")
+		}
+	}
+	if n := r.log.count("Steve moved too quickly!"); n > 3*50+1 {
+		t.Errorf("%d warnings in %d ticks", n, 3*scoldEvery*50)
+	}
+}

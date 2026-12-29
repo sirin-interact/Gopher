@@ -292,6 +292,37 @@ func (b *Bot) Write(p geom.BlockPos, lines [4]string) error {
 	})
 }
 
+// Program gives a command block a command, as its editor does. Mode counts chain, repeating and impulse blocks from 0.
+func (b *Bot) Program(p geom.BlockPos, command string, mode int32, tracks, conditional, always bool) error {
+	return b.act(func() error {
+		flags := byte(0)
+		for i, on := range [...]bool{tracks, conditional, always} {
+			if on {
+				flags |= 1 << i
+			}
+		}
+		b.send("set_command_block", func(w *wire.Writer) {
+			w.BlockPos(p.X, p.Y, p.Z)
+			w.String(command)
+			w.VarInt(mode)
+			w.U8(flags)
+		})
+		return nil
+	})
+}
+
+// ProgramCart is Program for a minecart.
+func (b *Bot) ProgramCart(entity int32, command string, tracks bool) error {
+	return b.act(func() error {
+		b.send("set_command_minecart", func(w *wire.Writer) {
+			w.VarInt(entity)
+			w.String(command)
+			w.Bool(tracks)
+		})
+		return nil
+	})
+}
+
 // Open uses a block and waits for the window that it opens and its content.
 func (b *Bot) Open(ctx context.Context, p geom.BlockPos, face geom.Face) error {
 	if err := b.use(ctx, p, face); err != nil {
@@ -311,6 +342,13 @@ func (b *Bot) CloseWindow() error {
 		b.send("container_close", func(w *wire.Writer) { w.VarInt(id) })
 		return nil
 	})
+}
+
+// Window returns the number of the open window, 0 without one.
+func (b *Bot) Window() int32 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.windows.id
 }
 
 // Slots returns the content of the open window or, without one, of the inventory.
@@ -401,4 +439,22 @@ func (b *Bot) Ping(ctx context.Context) (time.Duration, error) {
 		return p.answered, nil
 	})
 	return p.took, err
+}
+
+// Strike begins to dig a block, and Finish says that it is broken, without waiting for what the server thinks.
+func (b *Bot) Strike(p geom.BlockPos, face geom.Face) error { return b.touch(startDig, p, face) }
+
+func (b *Bot) Finish(p geom.BlockPos, face geom.Face) error {
+	return b.touch(b.game.habits.endDig, p, face)
+}
+
+func (b *Bot) touch(action int32, p geom.BlockPos, face geom.Face) error {
+	return b.act(func() error {
+		if err := b.lookAt(center(p, face)); err != nil {
+			return err
+		}
+		b.sendDig(action, p, face, b.nextSequence())
+		b.swing()
+		return nil
+	})
 }

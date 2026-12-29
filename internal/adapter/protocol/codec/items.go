@@ -177,6 +177,19 @@ func (c *Codec) Component(id registry.ID, wire []byte) (any, error) {
 	return v, nil
 }
 
+// CheckComponent tells why clients cannot get the saved form of a component. One without a layout passes.
+func (c *Codec) CheckComponent(id registry.ID, saved any) error {
+	e := c.encoder(nil)
+	e.component(&item.Value{Type: id, Data: saved})
+	err := e.err
+	e.B, e.err = nil, nil
+	c.encoders.Put(e)
+	if errors.Is(err, errNoShape) {
+		return nil
+	}
+	return err
+}
+
 // detached decodes one component on its own. A type without a layout stays as it came.
 func (d *Decoder) detached(id registry.ID, raw []byte) (any, error) {
 	s := d.codec.components[id]

@@ -23,6 +23,8 @@ type Player interface {
 	Builds(at geom.BlockPos, s registry.State) bool
 	Creative() bool
 	Spectator() bool
+	// Master is true for operators in creative mode, who may use command blocks and the like.
+	Master() bool
 	Held(off bool) item.Stack
 	SetHeld(off bool, s item.Stack)
 	// Slot returns what is in a slot of the hotbar.
@@ -115,5 +117,5 @@ const (
 	Book
 	Beacon
 	SignText
-	Command
+	CommandEditor
 )

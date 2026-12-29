@@ -33,6 +33,7 @@ public final class EventBridge {
         ServerEvents.register(this);
         DetailEvents.register(this);
         StationEvents.register(this);
+        NoiseEvents.register(this);
     }
 
     /** Names the events of the API that a listener may be registered for to get this one of the core. */

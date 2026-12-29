@@ -131,6 +131,9 @@ func (s *Entities) seat(e *entity.Entity, depth int) {
 	}
 	left := nbt.NewList(nbt.CompoundKind)
 	for c := range compounds(list) {
+		if !c.Has("Pos") { // commands and plugins leave it out
+			c = c.Clone().Put("Pos", doubles(e.Body.Pos))
+		}
 		rider, err := s.Load(c)
 		if err != nil || s.roomOf(e).ents.ByUUID(rider.UUID) != nil {
 			if err != nil {

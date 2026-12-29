@@ -30,6 +30,7 @@ type host struct {
 	lines           []string
 	touched         int
 	own             string // the only command that the plugins have
+	dead            bool   // it runs no commands any more
 	run             func(sender int32)
 	added           func(world string)
 	under           *string // the generator below that of the plugins, nil when they have none
@@ -64,6 +65,9 @@ func (h *host) PlayerAdded(p plugapi.PlayerInfo) error {
 func (h *host) Complete(_ int32, line string) ([]string, error) { return []string{line + "!"}, nil }
 func (h *host) Touch(int32, int32, int32, int32) uint32         { h.touched++; return uint32(h.touched) }
 func (h *host) Command(sender int32, line string) (bool, error) {
+	if h.dead {
+		return false, errors.New("the plugins are gone")
+	}
 	h.lines = append(h.lines, line)
 	if line == h.own {
 		if h.run != nil {
@@ -162,6 +166,26 @@ func TestPluginsGuardBlocks(t *testing.T) {
 	above := geom.BlockPos{X: at.X, Y: 4, Z: at.Z}
 	if len(*placed) != 1 || (*placed)[0].Block != above || r.block(above) != 0 || !has(a, func(*out.Contents) bool { return true }) {
 		t.Errorf("a refused block stands there or was taken from the client: %+v", *placed)
+	}
+}
+
+// TestPluginsDoNotHearOfFarBlocks: they would sell from any shop and load any land for a client that only claims to click there.
+func TestPluginsDoNotHearOfFarBlocks(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	a := r.join("Alice")
+	clicks := hear[event.PlayerInteract](h, nil)
+	at := a.at()
+	for _, far := range []geom.BlockPos{{X: int32(at.X) + 12, Y: 3, Z: int32(at.Z)}, {X: 29_000_000, Y: 3}, {X: int32(at.X), Y: -2000, Z: int32(at.Z)}} {
+		a.push(in.Dig{Action: in.StartDig, Pos: far, Seq: 1}, in.Dig{Action: in.FinishDig, Pos: far, Seq: 2}, in.UseOn{Pos: far, Seq: 3})
+	}
+	a.settle()
+	if len(*clicks) != 0 {
+		t.Errorf("the plugins hear of %+v", *clicks)
+	}
+	a.push(in.Dig{Action: in.StartDig, Pos: geom.BlockPos{X: int32(at.X), Y: int32(at.Y) - 1, Z: int32(at.Z)}, Seq: 4})
+	a.settle()
+	if len(*clicks) != 1 {
+		t.Errorf("the plugins hear of %+v, not of the block below the feet", *clicks)
 	}
 }
 

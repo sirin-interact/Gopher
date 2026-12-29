@@ -1,6 +1,10 @@
 package blocks
 
 import (
+	"math"
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -472,6 +476,7 @@ func updateNote(l *level, p pos, s state, _ registry.ID, _ bool) {
 func (l *level) playNote(p pos, s state) {
 	if up := l.get(block.Next(p, geom.Up)); l.kind(up).is(skull) || l.b.table.Any(up, registry.Air) {
 		l.announce(p, s, 0, 0)
+		l.noiseAt(noise.NoteBlock, p, l.b.deed.by, 0)
 	}
 }
 
@@ -482,11 +487,36 @@ func useNote(l *level, p pos, s state, _ *Click) result {
 	return done
 }
 
+const (
+	notesPerOctave = 12
+	noteReach      = 3
+	records        = 2 // number of out.Sound.Source
+)
+
+// eventNote lets everybody hear a note. Clients only draw it.
+func eventNote(l *level, p pos, s state, _, _ uint8) bool {
+	b := l.b.data.BlockOf(s)
+	i := slices.IndexFunc(b.Props, func(p registry.Property) bool { return p.Name == "instrument" })
+	if i < 0 {
+		return true
+	}
+	name, pitch := b.Props[i].Values[b.Index(s, i)], math.Pow(2, float64(l.b.table.Get(s, block.Note)-notesPerOctave)/notesPerOctave)
+	switch name {
+	case "zombie", "skeleton", "creeper", "wither_skeleton", "piglin":
+		name, pitch = "imitate."+name, 1
+	case "dragon":
+		name, pitch = "imitate.ender_dragon", 1
+	}
+	l.soundFrom(records, block.Middle(p), l.b.soundNamed("minecraft:block.note_block."+name), noteReach, float32(pitch), 0)
+	return true
+}
+
 func attackNote(l *level, p pos, s state, _ Player) { l.playNote(p, s) }
 
 func ringBell(l *level, p pos, s state, side face) {
 	l.announce(p, s, 1, uint8(side))
 	l.sound(p, l.b.sounds.BellUse, 2, 1, 0)
+	l.noiseAt(noise.BlockChange, p, l.b.deed.by, 0)
 }
 
 func updateBell(l *level, p pos, s state, _ registry.ID, _ bool) {

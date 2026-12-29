@@ -58,7 +58,8 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 	if err != nil {
 		return nil, err
 	}
-	o.Codec, o.Framer, o.Encode, o.Network, o.Component = links.codec, links.framer, links.encode, links.network, links.codec.Component
+	o.Codec, o.Framer, o.Encode, o.Network = links.codec, links.framer, links.encode, links.network
+	o.Component, o.Refuse = links.codec.Component, links.codec.CheckComponent
 	g, err := game.New(o)
 	if err != nil {
 		return nil, err
@@ -286,9 +287,9 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		},
 		World: lands.world, Terrain: watchLand(s.helper), Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
 		SendRate: float32(max(c.ChunkRate, 0)), Chained: c.NeighborUpdates, SaveEvery: autosave,
-		Mode: c.Gamemode, ForceMode: c.ForceGamemode, Difficulty: c.Difficulty, OpLevel: c.OpLevel, FunctionLevel: &c.FunctionLevel,
+		Mode: c.Gamemode, ForceMode: c.ForceGamemode, OpLevel: c.OpLevel, FunctionLevel: &c.FunctionLevel,
 		SpawnProtection: c.SpawnProtection, NoCollisions: !c.PlayerCollisions, QuietConsole: !c.TellConsole, QuietRemote: !c.TellRemote,
-		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload,
+		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload,
 		Known: accounts.known, Joined: accounts.joined, Advancements: game.Advancements{Disabled: c.DisabledAdvancements, Strict: c.StrictAdvancements, Unsaved: !c.Save.Advancements},
 	}
 	if c.Unknown != nil {

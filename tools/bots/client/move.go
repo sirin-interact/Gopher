@@ -57,7 +57,8 @@ type body struct {
 	sentBlocked bool
 	sentInput   uint8
 	sneaking    bool
-	sinceSent   int // ticks since the last position
+	jumps       bool // with the next tick
+	sinceSent   int  // ticks since the last position
 }
 
 type goal struct {
@@ -105,6 +106,10 @@ func (b *Bot) move() {
 		return
 	}
 	input := b.steer()
+	if a.jumps && a.onGround {
+		input |= inputJump
+	}
+	a.jumps = false
 	b.fall(input&inputJump != 0)
 	if a.sneaking {
 		input |= inputSneak
@@ -415,4 +420,18 @@ func (b *Bot) goTo(ctx context.Context, g *goal) error {
 		}
 	}
 	return err
+}
+
+// Jump lets the bot jump once, with the next tick.
+func (b *Bot) Jump() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.body.jumps = true
+}
+
+// Self is the number of the bot's own entity.
+func (b *Bot) Self() int32 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.self
 }

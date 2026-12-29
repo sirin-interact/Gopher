@@ -15,6 +15,7 @@ import (
 // Spells answers what the enchantments of items do. An empty slot stands for any. *loot.Spells implements it.
 type Spells interface {
 	Change(q loot.Quantity, slot string, st item.Stack, v float32, x *loot.Context) float32
+	Grounded(dst []loot.Deed, st item.Stack, x *loot.Context) []loot.Deed
 	After(dst []loot.Deed, by loot.Side, slot string, st item.Stack, x *loot.Context) []loot.Deed
 	Launched(dst []loot.Deed, weapon item.Stack, x *loot.Context) []loot.Deed
 	Boosts(dst []loot.Boost, slot string, st item.Stack) []loot.Boost
@@ -31,6 +32,7 @@ func (noSpells) Change(_ loot.Quantity, _ string, _ item.Stack, v float32, _ *lo
 func (noSpells) After(dst []loot.Deed, _ loot.Side, _ string, _ item.Stack, _ *loot.Context) []loot.Deed {
 	return dst
 }
+func (noSpells) Grounded(dst []loot.Deed, _ item.Stack, _ *loot.Context) []loot.Deed { return dst }
 func (noSpells) Launched(dst []loot.Deed, _ item.Stack, _ *loot.Context) []loot.Deed { return dst }
 func (noSpells) Boosts(dst []loot.Boost, _ string, _ item.Stack) []loot.Boost        { return dst }
 func (noSpells) Binds(item.Stack) bool                                               { return false }
@@ -281,6 +283,8 @@ func (s *Entities) aftermath(victim *entity.Entity, src Source, weapon item.Stac
 			s.Hurt(to, Source{Type: d.Damage, By: d.owner}, d.Amount)
 		case loot.Afflicts:
 			s.AddEffect(to, Effect{ID: d.Effect, Level: d.Level, Ticks: int32(d.Amount * perSecond), Flags: Visible | Icon}, ByHit, d.owner)
+		case loot.Summons, loot.Sounds:
+			s.conjure(r.Level, to.Body.Pos, &d.Deed, d.owner)
 		case loot.WearsOff:
 			if p, ok := d.owner.Logic.(*Player); ok {
 				slot := inventorySlots[d.gear]

@@ -109,6 +109,7 @@ type blow struct {
 	runs   bool
 	crit   bool
 	smash  bool // a mace after a fall
+	magic  bool // an enchantment adds to the damage
 }
 
 func (s *Entities) blowOf(p *Player, e *entity.Entity) blow {
@@ -133,6 +134,7 @@ func (s *Entities) blowOf(p *Player, e *entity.Entity) blow {
 		x.damage *= critical
 	}
 	x.damage += extra * x.force
+	x.magic = extra*x.force > 0
 	return x
 }
 
@@ -161,6 +163,8 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 	}
 	x := s.blowOf(p, e)
 	p.swung = 0
+	s.striking = true
+	defer s.struckAll()
 	if x.damage <= 0 {
 		return false
 	}
@@ -172,6 +176,9 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 		return true
 	}
 	if alive(e) {
+		if m, ok := e.Logic.(*Mob); ok && !m.Dead() && s.Types.Info(e.Type).Is("Villager") {
+			s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.angry})
+		}
 		s.shove(e, p.Entity, x.push)
 	}
 	if x.push > 0 {
@@ -192,6 +199,9 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 	default:
 		s.play(p.Entity, "minecraft:entity.player.attack.weak", 1, 1, true)
 	}
+	if x.magic {
+		s.show(e, &out.Animation{ID: int32(e.ID), Code: out.MagicCriticalHit})
+	}
 	s.aftermath(e, x.src, x.weapon)
 	if LivingOf(e) != nil && alive(p.Entity) {
 		if points := s.attackWear(x.weapon); points > 0 {
@@ -200,6 +210,21 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 	}
 	p.Tire(s.hunger(p).Hit)
 	return true
+}
+
+// struckAll ends a strike and tells players how far it pushed them, once for all that pushed.
+func (s *Entities) struckAll() {
+	list := s.struck
+	s.striking, s.struck = false, nil
+	for _, e := range list {
+		if alive(e) {
+			s.SetVelocity(e, e.Body.Vel)
+		}
+	}
+	clear(list)
+	if s.struck == nil {
+		s.struck = list[:0]
+	}
 }
 
 // attackWear returns how much a hit wears off a weapon. What is none does not suffer.
@@ -230,4 +255,25 @@ func (s *Entities) sweepAside(p *Player, e *entity.Entity, src Source, damage fl
 		}
 	}
 	s.play(p.Entity, "minecraft:entity.player.attack.sweep", 1, 1, true)
+	sin, cos := math.Sincos(float64(p.Body.Rot.Yaw) * math.Pi / 180)
+	if kind := s.data.ID(particleTypes, "minecraft:sweep_attack"); kind != registry.None {
+		at := geom.Vec3{X: p.Body.Pos.X - sin, Y: p.Body.Pos.Y + float64(p.Body.Size.Height)/2, Z: p.Body.Pos.Z + cos}
+		s.env.Audience.Near(r.Level, at, particleReach, nil, &out.Particles{Type: kind, At: at, Spread: [3]float32{float32(-sin), 0, float32(cos)}})
+	}
+}
+
+const (
+	particleTypes = "minecraft:particle_type"
+	particleReach = 32
+)
+
+// spray lets particles fly around the middle of a being.
+func (s *Entities) spray(by, e *entity.Entity, name key.Key, count int32, spread [3]float32, speed float32) {
+	kind := s.data.ID(particleTypes, name)
+	if kind == registry.None || count <= 0 {
+		return
+	}
+	at := e.Body.Pos
+	at.Y += float64(e.Body.Size.Height) / 2
+	s.env.Audience.Near(s.Level(e), at, particleReach, nil, &out.Particles{Type: kind, At: at, Spread: spread, Speed: speed, Count: count})
 }

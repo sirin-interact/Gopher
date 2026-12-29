@@ -122,7 +122,7 @@ func (x *cargo) count(s *Entities) int {
 // takeOver keeps the hold of a vehicle whose state is replaced, because windows show it and others work in it.
 func (x *cargo) takeOver(s *Entities, was *cargo) {
 	for i := range min(was.hold.Len(), x.hold.Len()) {
-		if a, b := was.hold.Get(i), x.hold.Get(i); a.Count != b.Count || a.Item != b.Item || !s.same(a, b) {
+		if a, b := was.hold.Get(i), x.hold.Get(i); !item.Equal(a, b) {
 			was.hold.Set(i, b)
 		}
 	}

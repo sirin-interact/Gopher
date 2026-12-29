@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/machine"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -19,12 +20,14 @@ type Cart struct {
 	Push geom.Vec3 // direction in which it does
 
 	burner bool
-	drag   float64     // share of its speed that it keeps without a rider and without cargo
-	lamp   entity.Slot // shows that its furnace burns
-	bomb   *bomb       // nil for one without TNT
-	sucks  bool        // has a hopper
-	halted bool        // an activator rail has stopped the hopper
-	turned bool        // looks backwards
+	drag   float64          // share of its speed that it keeps without a rider and without cargo
+	lamp   entity.Slot      // shows that its furnace burns
+	order  *machine.Machine // nil for one without a command
+	ran    int32            // its age when the command ran
+	bomb   *bomb            // nil for one without TNT
+	sucks  bool             // has a hopper
+	halted bool             // an activator rail has stopped the hopper
+	turned bool             // looks backwards
 	pulse  pulse
 	bumped float64 // squared speed at which it ran into something, 0 while it did not
 	fallen float64
@@ -234,6 +237,8 @@ func (x *Cart) busy(e *entity.Entity) bool {
 		return x.bomb.fuse >= 0 || x.pulse == railOn || x.bumped >= pickUpSpeed || x.landed >= bombFalls
 	case x.sucks:
 		return !x.halted || x.pulse == railOff
+	case x.order != nil:
+		return x.pulse == railOn && e.Age-x.ran >= orderPause
 	}
 	return x.Seat && x.pulse == railOn
 }
@@ -453,7 +458,7 @@ func (x *Cart) settle(s *Entities, e *entity.Entity) {
 	}
 }
 
-func (x *Cart) save(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
+func (x *Cart) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 	note(c, "FlippedRotation", switched(x.turned), !x.turned)
 	x.cargo.save(c)
 	if x.burner {
@@ -461,6 +466,10 @@ func (x *Cart) save(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 	}
 	if x.sucks {
 		c.PutBool("Enabled", !x.halted)
+	}
+	if x.order != nil {
+		s.readOrder(e, x)
+		x.order.Save(c)
 	}
 	if b := x.bomb; b != nil {
 		c.Put("fuse", b.fuse)
@@ -510,6 +519,11 @@ func (s *Entities) runCart(l *tick.Level, e *entity.Entity, x *Cart) bool {
 		}
 		if !x.halted && s.feeling != nil {
 			s.feeling.Siphon(l, e)
+		}
+	case x.order != nil:
+		if x.pulse == railOn && e.Age-x.ran >= orderPause {
+			x.ran = e.Age
+			s.runOrder(l, e, x)
 		}
 	case x.pulse == railOn:
 		if x.rocking == 0 {

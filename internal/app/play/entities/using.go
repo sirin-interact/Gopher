@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -35,6 +36,7 @@ type using struct {
 	st    item.Stack
 	ticks int32
 	lasts int32
+	wound int // sounds of a crossbow so far
 }
 
 const (
@@ -46,6 +48,7 @@ const (
 	crossbowTime        = 25 // ticks
 	crossbowForce       = 3.15
 	crossbowPitch       = 10 // degrees between the arrows of a volley
+	mostLoaded          = 32 // arrows, whatever creative players or commands put into a crossbow
 	tridentTime         = 10
 	tridentForce        = 2.5
 	tridentDamage       = 8
@@ -109,6 +112,7 @@ func (s *Entities) begin(p *Player, u using) bool {
 	p.using = u
 	p.SetFlag(s.known.living, usesItem, true)
 	p.SetFlag(s.known.living, otherHand, u.off)
+	s.noise(p.Entity, noise.UseStart)
 	return true
 }
 
@@ -117,6 +121,7 @@ func (s *Entities) StopUsing(p *Player) {
 	if p.using.what != idle {
 		p.using = using{}
 		p.SetFlag(s.known.living, usesItem|otherHand, false)
+		s.noise(p.Entity, noise.UseFinish)
 	}
 }
 
@@ -141,7 +146,7 @@ func (s *Entities) Release(p *Player) bool {
 	case drawsBow:
 		return s.ShootBow(p, u.off, u.ticks)
 	case loadsCrossbow:
-		if u.ticks >= s.loadTime(u.st) {
+		if u.ticks >= s.loadTime(u.st) && !s.loaded(u.st) {
 			s.load(p, u.off, u.st)
 		}
 	case aimsTrident:
@@ -169,6 +174,9 @@ func (s *Entities) tickUsing(p *Player) {
 	}
 	if u.what == holdsSpear {
 		s.charge(p, u.st, u.ticks)
+	}
+	if u.what == loadsCrossbow {
+		s.winds(p, u)
 	}
 	if u.ticks < u.lasts {
 		return
@@ -252,6 +260,11 @@ func (s *Entities) finishMeal(p *Player) {
 		}
 	}
 	s.coolDown(p, st)
+	if way, _ := s.compoundPart(eaten, consumablePart).String("animation"); way == "drink" {
+		s.noise(p.Entity, noise.Drink)
+	} else {
+		s.noise(p.Entity, noise.Eat)
+	}
 	s.digestMeal(p, eaten)
 }
 
@@ -428,9 +441,6 @@ func (s *Entities) putOn(p *Player, slot int, st item.Stack) bool {
 		p.Inventory.Set(slot, was)
 	}
 	p.Inventory.Set(to, st.WithCount(1))
-	if name, ok := soundOf(first(about.Get("equip_sound"))); ok {
-		s.play(p.Entity, name, 1, 1, true)
-	}
 	return true
 }
 
@@ -451,6 +461,34 @@ func (s *Entities) loadTime(st item.Stack) int32 {
 	return max(int32(seconds*perSecond), 0)
 }
 
+const (
+	windStart  = 0.2 // parts of the time that a crossbow takes, after which it can be heard
+	windMiddle = 0.5
+)
+
+// winds lets everybody hear how a crossbow is drawn, and loads it as soon as that is done.
+func (s *Entities) winds(p *Player, u *using) {
+	if s.loaded(u.st) {
+		return
+	}
+	part := float32(u.ticks) / float32(max(s.loadTime(u.st), 1))
+	if part >= 1 {
+		s.load(p, u.off, u.st)
+		return
+	}
+	sound := key.Key("")
+	switch {
+	case part >= windStart && u.wound == 0:
+		sound = "minecraft:item.crossbow.loading_start"
+	case part >= windMiddle && u.wound == 1:
+		sound = "minecraft:item.crossbow.loading_middle"
+	default:
+		return
+	}
+	u.wound++
+	s.play(p.Entity, sound, 0.5, 1, true)
+}
+
 // load puts an arrow into a crossbow.
 func (s *Entities) load(p *Player, off bool, st item.Stack) {
 	arrow, at, free, ok := s.takeAmmunition(p, st)
@@ -460,7 +498,7 @@ func (s *Entities) load(p *Player, off bool, st item.Stack) {
 	if !free && at >= 0 {
 		p.use(at, arrow)
 	}
-	count := int(min(max(s.env.Spells.Change(loot.ProjectileCount, "", st, 1, &loot.Context{Rand: s.rand, Tool: st}), 1), 32))
+	count := int(min(max(s.env.Spells.Change(loot.ProjectileCount, "", st, 1, &loot.Context{Rand: s.rand, Tool: st}), 1), mostLoaded))
 	list := nbt.NewList(nbt.CompoundKind)
 	for range count {
 		list.Append(s.env.Items.Encode(arrow))
@@ -480,6 +518,9 @@ func (s *Entities) shootCrossbow(p *Player, off bool, st item.Stack) bool {
 	for c := range compounds(list) {
 		if arrow, err := s.env.Items.Decode(c); err == nil && arrow.Count > 0 {
 			arrows = append(arrows, arrow)
+		}
+		if len(arrows) == mostLoaded {
+			break
 		}
 	}
 	slot := p.slot(off)
@@ -543,7 +584,7 @@ func (s *Entities) throwTrident(p *Player, off bool, st item.Stack) bool {
 // whirl pulls a player along with its trident, in water and rain.
 func (s *Entities) whirl(p *Player, slot int, st item.Stack, force float64) {
 	r := s.roomOf(p.Entity)
-	if p.fluids.Water <= 0 && !(r.raining && r.open(blockAt(p.Body.Pos))) {
+	if p.fluids.Water <= 0 && !(r.raining && r.Open(blockAt(p.Body.Pos))) {
 		return
 	}
 	way := direction(p.Body.Rot)

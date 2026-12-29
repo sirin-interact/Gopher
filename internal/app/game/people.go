@@ -43,11 +43,12 @@ type person struct {
 	click    click
 	curtain  curtain
 	tally    *tally
-	gauges   gauges // as boards show them
-	measured bool   // gauges have been read
-	bed      *berth // nil while it is up
-	busy     uint64 // tick in which the player last did something to a block or with an item
-	counted  uint64 // tick in which its client last got the statistics
+	gauges   gauges    // as boards show them
+	measured bool      // gauges have been read
+	bed      *berth    // nil while it is up
+	busy     uint64    // tick in which the player last did something to a block or with an item
+	counted  uint64    // tick in which its client last got the statistics
+	swings   [2]uint64 // until when the main and the other arm swing
 }
 
 func (p *person) Send(m out.Message) {
@@ -153,6 +154,7 @@ func (g bodies) Join(e *entity.Entity, at session.Place) {
 	g.listOnline()
 	g.loosen(p)
 	g.boards.Show(p, g.boards.Main())
+	g.commands.Welcome(player{p})
 	g.atlas.Join(p.body, p, p.screen.Inv)
 	if tell := g.opt.Joined; tell != nil {
 		tell(p.session.Profile())
@@ -334,6 +336,8 @@ func (g *Game) handle() {
 	on(g, g.useOn)
 	on(g, g.use)
 	on(g, func(p *person, m in.SignText) { g.blocks.Write(p.hand, &m) })
+	on(g, g.editBlock)
+	on(g, g.editCart)
 	if g.api != nil {
 		session.Handle(g.sessions, func(s *session.Player, m in.ClickAction) { g.api.Clicked(g.personOf(s.Body()).body, m) })
 		session.Handle(g.sessions, func(s *session.Player, m in.ResourcePack) { g.api.Unpacked(g.personOf(s.Body()).body, m) })
@@ -344,12 +348,18 @@ func (g *Game) handle() {
 	session.Handle(g.sessions, func(s *session.Player, _ in.Respawn) { g.respawn(g.personOf(s.Body())) })
 }
 
+const swingTicks = 3 // half of a swing, after which clients can show the next one
+
 // swing shows the movement of an arm to everybody else.
 func (g *Game) swing(p *person, off bool) {
-	code := out.SwingMain
+	code, arm := out.SwingMain, &p.swings[0]
 	if off {
-		code = out.SwingOff
+		code, arm = out.SwingOff, &p.swings[1]
 	}
+	if *arm > g.thisTick() {
+		return
+	}
+	*arm = g.thisTick() + swingTicks
 	g.publisher.Entity(p.body.Entity, &out.Animation{ID: int32(p.body.ID), Code: code}, false)
 }
 
@@ -411,6 +421,9 @@ func (g *Game) revive(p *person, had bool) {
 		}
 	}
 	if at, ok := g.entities.Respawn(p.body, to); ok {
+		if d := p.body.LastDeath; d != nil {
+			p.session.Died(out.Death{World: d.Dim, Pos: d.Pos})
+		}
 		p.session.Respawn(session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}, 0)
 	}
 }

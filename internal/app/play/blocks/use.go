@@ -2,9 +2,11 @@ package blocks
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -63,7 +65,9 @@ func (b *Blocks) ClickOn(p Player, m *in.UseOn) Reaction {
 			return Passed
 		}
 	}
+	done := b.acting(p.Body(), m.Pos)
 	r := l.click(m.Pos, c)
+	done()
 	b.correct(p, m.Pos)
 	b.correct(p, block.Next(m.Pos, m.Face))
 	return r
@@ -73,6 +77,9 @@ func (b *Blocks) ClickOn(p Player, m *in.UseOn) Reaction {
 // not have the chunk any more.
 func (b *Blocks) correct(p Player, at pos) {
 	if !within(p, at, looseReach+1) { // the block next to the clicked one counts too
+		return
+	}
+	if !b.of(p.Level()).inside(at) {
 		return
 	}
 	if b.env.Conceals != nil && b.env.Conceals(p.Level(), at) {
@@ -134,6 +141,11 @@ func (l *level) apply(at pos, c *Click) result {
 		if r := l.transform(at, c, tool); r != passed {
 			return r
 		}
+		if tool == "shovel" {
+			if s := l.get(at); l.kind(s).is(campfire) && b.table.Is(s, block.Lit) {
+				return l.smother(at, s, c)
+			}
+		}
 	}
 	switch id {
 	case k.boneMeal:
@@ -151,6 +163,18 @@ func (l *level) apply(at pos, c *Click) result {
 		return l.build(at, c)
 	}
 	return passed
+}
+
+// smother puts out a campfire with a shovel.
+func (l *level) smother(at pos, s state, c *Click) result {
+	next := l.b.table.Put(s, block.Lit, false)
+	if !c.By.Builds(at, next) || !l.b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s {
+		return refused
+	}
+	l.happen(at, "SOUND_EXTINGUISH_FIRE", 0, 0)
+	l.set(at, next, notify)
+	l.wearOut(c, 1)
+	return done
 }
 
 // spend takes one of the used items away, except from players in creative mode.
@@ -257,6 +281,7 @@ func (l *level) build(at pos, c *Click) result {
 		}
 	}
 	s, ok := l.choose(w, c.Stack.Item)
+	s = l.b.marked(s, c.Stack)
 	if !ok || !p.Builds(w.at, s) || !l.free(w.at, s) {
 		return refused
 	}
@@ -268,12 +293,13 @@ func (l *level) build(at pos, c *Click) result {
 		return refused
 	}
 	if now := l.get(w.at); l.kind(now) == l.kind(s) {
-		l.imprint(w.at, c.Stack)
+		l.imprint(w.at, c.Stack, p)
 		if k := l.kind(now); k.followed != nil {
 			k.followed(l, w.at, now, w)
 		}
 	}
 	l.ownSound(w.at, s, placeSound, p.Body().ID)
+	l.noiseAt(noise.BlockPlace, w.at, p.Body(), s)
 	if c.Stack.Item == l.b.known.snowBucket {
 		l.swapFor(c, one(l.b.known.bucket))
 	} else {
@@ -282,12 +308,25 @@ func (l *level) build(at pos, c *Click) result {
 	return done
 }
 
-// imprint gives a new block entity what its item carried.
-func (l *level) imprint(p pos, s item.Stack) {
+// marked changes a state the way the item wants it.
+func (b *Blocks) marked(s state, by item.Stack) state {
+	for name, v := range b.env.Items.Properties(by).All() {
+		value, _ := v.(string)
+		s, _ = b.data.BlockOf(s).With(s, name, value)
+	}
+	return s
+}
+
+// harmful are the classes of blocks that can spawn anything or run commands, so only operators may place them with data of their own.
+var harmful = []string{"CommandBlock", "LecternBlock", "StandingSignBlock", "WallSignBlock", "CeilingHangingSignBlock", "WallHangingSignBlock", "SpawnerBlock", "TrialSpawnerBlock"}
+
+// imprint gives a new block entity what its item carried. by is nil when no player has placed it.
+func (l *level) imprint(p pos, s item.Stack, by Player) {
 	if l.entity(p) == nil {
 		return
 	}
-	more := l.b.env.Items.Imprint(s)
+	bare := slices.Contains(harmful, l.b.table.Data.BlockOf(l.get(p)).Class) && (by == nil || !by.Master())
+	more := l.b.env.Items.Imprint(s, bare)
 	if more == nil {
 		return
 	}
@@ -342,7 +381,7 @@ func (l *level) transform(at pos, c *Click, tool string) result {
 			l.transformHalf(at, s, next, how)
 		}
 		l.set(at, next, how)
-		l.sound(at, t.Sound, 1, 1, 0)
+		l.sound(at, t.Sound, 1, 1, c.By.Body().ID)
 		if t.LevelEvent.Number != 0 {
 			l.showEvent(at, t.LevelEvent, 0, 0)
 		}
@@ -470,6 +509,7 @@ func (l *level) scoop(c *Click) bool {
 		l.b.showBreak(l, at, s, 0)
 	}
 	l.sound(at, sound, 1, 1, 0)
+	l.noiseAt(noise.FluidPickup, at, c.By.Body(), 0)
 	l.swapFor(c, one(full))
 	return true
 }
@@ -533,6 +573,7 @@ func (l *level) pourInto(at pos, fluid state) bool {
 		sound = l.b.sounds.BucketEmpty
 	}
 	l.sound(at, sound, 1, 1, 0)
+	l.noiseAt(noise.FluidPlace, at, l.b.deed.by, 0)
 	return true
 }
 
@@ -575,7 +616,7 @@ func (l *level) kindle(at pos, c *Click) result {
 	if spark == ByFireball {
 		sound, pitch = b.sounds.ChargeUse, (b.rand.Float32()-b.rand.Float32())*0.2+1
 	}
-	l.sound(target, sound, 1, pitch, 0)
+	l.sound(target, sound, 1, pitch, c.By.Body().ID)
 	l.set(target, now, notify)
 	if spark == ByFireball {
 		l.spend(c)

@@ -84,6 +84,10 @@ func (p *printer) write(v any) {
 			p.write(part)
 		}
 	case *nbt.Compound:
+		if inner := nbt.Unwrap(v); inner != any(v) {
+			p.write(inner)
+			return
+		}
 		p.writeContent(v)
 		if extra, ok := v.Get("extra"); ok {
 			p.write(extra)

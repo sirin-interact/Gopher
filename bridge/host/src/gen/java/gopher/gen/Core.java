@@ -2281,6 +2281,16 @@ public final class Core {
         return ans.list(MapCrowd::read);
     }
 
+    /** Op 610, sync. */
+    public SenderBlock senderBlock(int sender) {
+        Stack.check(610);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(sender);
+        In ans = port.call(610);
+        return ans.opt(SenderBlock::read);
+    }
+
     /** Op 620, sync. */
     public boolean serverKeep(UUID id, byte[] data) {
         Stack.check(620);

@@ -4,9 +4,11 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -246,6 +248,7 @@ func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 		return false
 	}
 	s.play(e, "minecraft:entity.sheep.shear", 1, 1, true)
+	s.noise(e, noise.Shear)
 	x.Sheared = true
 	x.show(s, e)
 	for _, st := range by.Drops {
@@ -334,9 +337,16 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != r || !s.Reaches(p, e) {
 		return false
 	}
-	if !s.env.Listener.Touching(p, e, t) || !s.in(r, e) || !s.in(r, p.Entity) {
+	if !s.env.Listener.Touching(p, e, t) || !s.in(r, e) || !s.in(r, p.Entity) || !s.interact(p, e, t) {
 		return false
 	}
+	if _, ok := e.Logic.(*Mob); ok && s.feeling != nil && s.feeling.Listens(r.Level) {
+		s.feeling.Noise(r.Level, noise.Interact, e.Body.Pos, p.Entity, 0)
+	}
+	return true
+}
+
+func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 	switch x := e.Logic.(type) {
 	case *Hanging:
 		return s.useFrame(p, e, x, t.Off)
@@ -375,7 +385,9 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 			return true
 		}
 	case s.isItem(st, "minecraft:bucket") && s.Types.Info(e.Type).Is("AbstractCow") && !m.Baby():
-		return s.milk(p, e, slot)
+		return s.milk(p, e, slot, "minecraft:milk_bucket", "minecraft:entity.cow.milk")
+	case s.isItem(st, "minecraft:bowl") && s.Types.Info(e.Type).Is("MushroomCow") && !m.Baby():
+		return s.milk(p, e, slot, "minecraft:mushroom_stew", "minecraft:entity.mooshroom.milk")
 	case s.data.Tagged(itemTypes, "minecraft:creeper_igniters", st.Item):
 		if x, ok := m.Nature.(*Creeper); ok {
 			x.Lit = true
@@ -408,12 +420,12 @@ func (s *Entities) feed(p *Player, e *entity.Entity, m *Mob, st item.Stack, use 
 	return true
 }
 
-func (s *Entities) milk(p *Player, e *entity.Entity, slot int) bool {
-	full := s.data.ID(itemTypes, "minecraft:milk_bucket")
+func (s *Entities) milk(p *Player, e *entity.Entity, slot int, what, sound key.Key) bool {
+	full := s.data.ID(itemTypes, what)
 	if full == registry.None {
 		return false
 	}
-	s.play(e, "minecraft:entity.cow.milk", 1, 1, true)
+	s.play(e, sound, 1, 1, true)
 	return s.swap(p, slot, item.Stack{Item: full, Count: 1})
 }
 

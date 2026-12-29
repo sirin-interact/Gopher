@@ -84,10 +84,12 @@ func (b *Bot) inView(p geom.ChunkPos) error {
 
 func (b *Bot) onChunk(r *layout.Reader) error {
 	p := geom.ChunkPos{X: r.I32(), Z: r.I32()}
-	if b.batch < 0 {
+	switch {
+	case b.batch >= 0:
+		b.batch++
+	case !b.options.Lenient: // Paper sends some chunks on their own
 		return fmt.Errorf("%w: outside of a batch", errOrder)
 	}
-	b.batch++
 	if err := b.inView(p); err != nil {
 		return err
 	}

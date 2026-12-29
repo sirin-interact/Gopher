@@ -71,6 +71,7 @@ public class EditorChunk {
 
         private static final MethodHandle HAS = Editor.finder().hidden(SET, "hasSection", int.class);
         private static final MethodHandle LOAD = Editor.finder().hidden(SET, "load", int.class);
+        private static final MethodHandle LOWEST = Editor.finder().hidden(SET, "getMinSectionPosition");
         private static final MethodHandle BIOMES = Editor.finder().hidden(SET, "getBiomes");
         private static final MethodHandle TILES = Editor.finder().hidden(SET, "tiles");
         private static final MethodHandle ENTITIES = Editor.finder().hidden(SET, "entities");
@@ -336,7 +337,7 @@ public class EditorChunk {
         Set<?> removed = (Set<?>) Of.REMOVED.invokeExact(wanted);
         Set<?> leaving = removed == null ? Set.of() : Set.copyOf(removed);
         Object biomesToSet = (Object) Of.BIOMES.invokeExact(wanted);
-        Object[][] land = (Object[][]) biomesToSet;
+        Object[][] land = landOf((Object[][]) biomesToSet, (int) Of.LOWEST.invokeExact(wanted));
         if ((boolean) Of.WANTS_COPY.invoke(self)) {
             keep(copy, old, land, leaving);
         }
@@ -376,6 +377,18 @@ public class EditorChunk {
         return changes ? CellSet.cells(chunkX, lowest + index, chunkZ, mask, states) : null;
     }
 
+    /** What the plugin wants to change may begin at another height than the world. */
+    private Object[][] landOf(Object[][] wanted, int from) {
+        if (wanted == null) {
+            return null;
+        }
+        Object[][] land = new Object[biomes.length][];
+        for (int i = Math.max(0, lowest - from); i < wanted.length && from + i - lowest < land.length; i++) {
+            land[from + i - lowest] = wanted[i];
+        }
+        return land;
+    }
+
     /** The plugin takes this apart when it writes down what it has changed. */
     private void keep(int copy, char[][] old, Object[][] land, Set<?> leaving) throws Throwable {
         EditorChunk past = new EditorChunk(world, chunkX, chunkZ);
@@ -387,7 +400,7 @@ public class EditorChunk {
                 past.before.entities.add(entity);
             }
         }
-        for (int i = 0; land != null && i < biomes.length; i++) {
+        for (int i = 0; land != null && i < land.length; i++) {
             if (land[i] != null) {
                 past.biomes[i] = Sections.chars(Live.core().blockBiomes(world.id(), chunkX, lowest + i, chunkZ));
             }

@@ -2,9 +2,11 @@ package blocks
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -46,12 +48,16 @@ func TestSign(t *testing.T) {
 	}
 	p.stand(0.5, 1, 4.5, north, 30)
 	p.hold("glow_ink_sac", 1)
+	if p.click(at, geom.South); len(p.windows) != 3 || p.holds() != "1 glow_ink_sac" {
+		t.Errorf("ink on an empty side: %d windows, the hand holds %s", len(p.windows), p.holds())
+	}
+	s.b.Write(p, &in.SignText{Pos: at, Lines: [4]string{"behind"}})
 	p.click(at, geom.South)
 	if _, _, glows := s.sign(at, "back_text"); !glows {
 		t.Error("the back does not glow")
 	}
 	p.click(at, geom.South)
-	if n := len(p.windows); n != 3 || p.windows[2].Front {
+	if n := len(p.windows); n != 4 || p.windows[3].Front {
 		t.Errorf("%d windows", n)
 	}
 	s.b.Write(p, &in.SignText{Pos: at, Lines: [4]string{"back"}})
@@ -61,7 +67,7 @@ func TestSign(t *testing.T) {
 	p.hold("honeycomb", 1)
 	p.click(at, geom.South)
 	p.click(at, geom.South)
-	if len(p.windows) != 3 {
+	if len(p.windows) != 4 {
 		t.Error("a waxed sign opens")
 	}
 	saved := s.b.Saved(s.l.Level, at)
@@ -72,6 +78,36 @@ func TestSign(t *testing.T) {
 	other.b.Attach(other.l.Level, c)
 	if !nbt.Equal(saved, other.b.Saved(other.l.Level, at)) {
 		t.Error("the sign changes when it is loaded")
+	}
+}
+
+func TestSignsTakeOnlyWhatOneCanType(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	p.stand(0.5, 1, 0.5, south, 50)
+	p.hold("oak_sign", 1)
+	p.click(p3(0, 0, 2), geom.Up)
+	s.b.Write(p, &in.SignText{Pos: p3(0, 1, 2), Front: true, Lines: [4]string{"§k§csecret", "a\nb\x00", "50§ 값", "§§4x§"}})
+	want := []any{"secret", "ab", "50 값", "x"}
+	if lines, _, _ := s.sign(p3(0, 1, 2), "front_text"); !slices.Equal(lines, want) {
+		t.Errorf("the sign says %q, want %q", lines, want)
+	}
+}
+
+// TestNoAnswersFromOutsideOfTheWorld clicks below the lowest block, where clients keep nothing.
+func TestNoAnswersFromOutsideOfTheWorld(t *testing.T) {
+	s := newScene(t).floor()
+	p := s.player()
+	lowest := s.l.Dim.MinY
+	p.stand(0.5, float64(lowest), 0.5, south, 50)
+	for _, at := range []pos{p3(0, lowest, 0), p3(0, lowest-1, 0)} {
+		s.b.UseOn(p, &in.UseOn{Pos: at, Face: geom.Down, Cursor: [3]float32{0.5, 0, 0.5}})
+		s.b.Dig(p, &in.Dig{Action: in.StartDig, Pos: at})
+	}
+	for _, m := range p.seen {
+		if c, ok := m.(*out.BlockChange); ok && c.Pos.Y < lowest {
+			t.Errorf("the client hears of %v", c.Pos)
+		}
 	}
 }
 

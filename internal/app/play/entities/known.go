@@ -47,9 +47,9 @@ type known struct {
 	healthBoost, haste, fatigue      registry.ID
 	blindness                        registry.ID
 
-	death, poof, drowning         registry.EntityEvent
-	hearts, happy, eatGrass, jump registry.EntityEvent
-	eaten, revived, fireworks     registry.EntityEvent
+	death, poof, drowning                registry.EntityEvent
+	hearts, happy, angry, eatGrass, jump registry.EntityEvent
+	eaten, revived, fireworks            registry.EntityEvent
 
 	dirt registry.State // 0 when there is none
 }
@@ -152,7 +152,7 @@ func (s *Entities) findKnown() (known, error) {
 		to   *registry.EntityEvent
 		name string
 	}{
-		{&k.death, "DEATH"}, {&k.poof, "POOF"}, {&k.drowning, "DROWN_PARTICLES"}, {&k.hearts, "IN_LOVE_HEARTS"}, {&k.happy, "VILLAGER_HAPPY"},
+		{&k.death, "DEATH"}, {&k.poof, "POOF"}, {&k.drowning, "DROWN_PARTICLES"}, {&k.hearts, "IN_LOVE_HEARTS"}, {&k.happy, "VILLAGER_HAPPY"}, {&k.angry, "VILLAGER_ANGRY"},
 		{&k.eatGrass, "EAT_GRASS"}, {&k.jump, "TELEPORT"}, {&k.eaten, "USE_ITEM_COMPLETE"}, {&k.revived, "PROTECTED_FROM_DEATH"},
 		{&k.fireworks, "FIREWORKS_EXPLODE"},
 	} {

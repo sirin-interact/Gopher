@@ -67,6 +67,11 @@ func (s *Entities) bury(p *Player, d *Death, at Spot) {
 	}
 	p.keepsLevels = d.KeepLevels
 	p.LastDeath = &at
+	last := out.Dying{ID: int32(p.ID)}
+	if d.Message != nil {
+		last.Message = *d.Message
+	}
+	p.send(&last)
 	if d.Message != nil {
 		s.env.Audience.Everyone(&out.SystemChat{Text: *d.Message})
 	}

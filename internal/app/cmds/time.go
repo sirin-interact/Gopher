@@ -19,12 +19,12 @@ type Clock struct {
 	Paused bool
 }
 
-// Clocks are shared by all levels. A clock is an entry of minecraft:world_clock.
+// Clocks belong to a level, nil for the first one. A clock is an entry of minecraft:world_clock.
 // Versions without that registry have a single one, registry.None, which counts the time of day.
 type Clocks interface {
 	GameTime(*tick.Level) int64
-	Clock(registry.ID) Clock
-	SetClock(registry.ID, Clock)
+	Clock(*tick.Level, registry.ID) Clock
+	SetClock(*tick.Level, registry.ID, Clock)
 }
 
 const (
@@ -124,8 +124,9 @@ func (t clockwork) nodes(query *command.Node) []*command.Node {
 // moment is a clock a command works on.
 type moment struct {
 	Clock
-	id   registry.ID
-	name key.Key
+	level *tick.Level
+	id    registry.ID
+	name  key.Key
 }
 
 func (t clockwork) onClock(run func(*Source, *command.Context, moment) (int, error)) command.Run {
@@ -139,7 +140,7 @@ func (t clockwork) onClock(run func(*Source, *command.Context, moment) (int, err
 				return 0, command.Fail("commands.time.no_default_clock", src.Level.Dim.Key)
 			}
 		}
-		return run(src, line, moment{t.env.Clocks.Clock(id), id, t.env.Data.Reg[clocks].Keys[id]})
+		return run(src, line, moment{t.env.Clocks.Clock(src.Level, id), src.Level, id, t.env.Data.Reg[clocks].Keys[id]})
 	})
 }
 
@@ -192,7 +193,7 @@ func (t clockwork) set(src *Source, line *command.Context, m moment) (int, error
 		}
 	}
 	m.Ticks = int64(ticks)
-	t.env.Clocks.SetClock(m.id, m.Clock)
+	t.env.Clocks.SetClock(m.level, m.id, m.Clock)
 	t.report(src, "commands.time.set.absolute", m.name, ticks)
 	return int(ticks), nil
 }
@@ -213,7 +214,7 @@ func (t clockwork) setMarker(src *Source, m moment, name key.Key) (int, error) {
 		}
 	}
 	m.Ticks = next
-	t.env.Clocks.SetClock(m.id, m.Clock)
+	t.env.Clocks.SetClock(m.level, m.id, m.Clock)
 	t.report(src, "commands.time.set.time_marker", m.name, name)
 	return int(next % timeLimit), nil
 }
@@ -231,7 +232,7 @@ func (t clockwork) find(clock, name key.Key) (timeline, marker, bool) {
 
 func (t clockwork) add(src *Source, line *command.Context, m moment) (int, error) {
 	m.Ticks = max(m.Ticks+int64(command.Value[int32](line, "time")), 0)
-	t.env.Clocks.SetClock(m.id, m.Clock)
+	t.env.Clocks.SetClock(m.level, m.id, m.Clock)
 	t.report(src, "commands.time.set.absolute", m.name, m.Ticks)
 	return int(m.Ticks % timeLimit), nil
 }
@@ -248,7 +249,7 @@ func (t clockwork) pause(src *Source, line *command.Context, m moment) (int, err
 		}
 	}
 	m.Paused = pause
-	t.env.Clocks.SetClock(m.id, m.Clock)
+	t.env.Clocks.SetClock(m.level, m.id, m.Clock)
 	if pause {
 		t.report(src, "commands.time.pause", m.name)
 	} else {
@@ -265,7 +266,7 @@ func (t clockwork) rate(src *Source, line *command.Context, m moment) (int, erro
 		}
 	}
 	m.Rate = rate
-	t.env.Clocks.SetClock(m.id, m.Clock)
+	t.env.Clocks.SetClock(m.level, m.id, m.Clock)
 	t.report(src, "commands.time.rate", m.name, rate)
 	return 1, nil
 }

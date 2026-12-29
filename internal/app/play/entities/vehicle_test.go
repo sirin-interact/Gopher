@@ -55,6 +55,21 @@ func TestRiding(t *testing.T) {
 	equal(t, "riders after one has left the game", len(boat.Riders), 0)
 }
 
+func TestCrowdsOfVehicles(t *testing.T) {
+	push := func(n int) float64 {
+		b := newMeadow(t, nil)
+		one := b.launch("oak_boat", 0.5, 64, 0.5)
+		for range n {
+			b.launch("oak_boat", 1.2, 64, 0.5)
+		}
+		b.pass(1)
+		return one.Body.Vel.X
+	}
+	single := push(1)
+	near(t, "ten times", push(10)/single, 10)
+	near(t, "a crowd", push(300)/single, mostShoving)
+}
+
 // pusher helps everybody off who is about to get off anyway.
 type pusher struct {
 	Quiet

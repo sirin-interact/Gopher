@@ -216,6 +216,7 @@ type place struct {
 
 func (p place) Block(geom.BlockPos) (registry.State, bool) { return p.state, true }
 func (p place) Biome(geom.BlockPos) registry.ID            { return p.biome }
+func (place) Open(geom.BlockPos) bool                      { return true }
 
 func TestPackTables(t *testing.T) {
 	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {

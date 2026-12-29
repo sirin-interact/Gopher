@@ -619,12 +619,32 @@ func randomFarmland(l *level, p pos, s state) {
 		l.turn(p, s, t.With(s, block.Moisture, wet-1), Dries, p)
 	case !t.In(l.get(block.Next(p, geom.Up)), l.b.tags.KeepsFarmland):
 		l.turn(p, s, l.kind(s).into, Fades, p)
+		l.raise(p, s)
+	}
+}
+
+// raise puts those onto a block who stood on the lower one that was there.
+func (l *level) raise(p pos, was state) {
+	if l.get(p) == was {
+		return
+	}
+	top := float64(p.Y) + 1
+	l.riders = l.riders[:0]
+	l.Ents.InBox(block.Placed(block.Cube, p), func(e being) bool {
+		if e.Body.Pos.Y < top && e.Body.Pos.Y > top-0.5 {
+			l.riders = append(l.riders, e)
+		}
+		return true
+	})
+	for _, e := range l.riders {
+		l.b.env.Beings.Lift(e, top-e.Body.Pos.Y)
 	}
 }
 
 func tickSoil(l *level, p pos, s state) {
 	if !farmlandStands(l, p, s) {
 		l.turn(p, s, l.kind(s).into, Fades, p)
+		l.raise(p, s)
 	}
 }
 
@@ -644,6 +664,7 @@ func landedFarmland(l *level, p pos, s state, e being, fallen float64) {
 	to := l.kind(s).into
 	if l.b.env.Listener.Touching(e, l.place(p, s), to) && l.get(p) == s {
 		l.set(p, to, notify)
+		l.raise(p, s)
 	}
 }
 
@@ -770,24 +791,24 @@ func randomClimber(l *level, p pos, s state) {
 		at := block.Next(p, side)
 		there := l.get(at)
 		if !t.Any(there, registry.Air) {
-			if t.Sturdy(there, block.Opposite(side), block.Full) {
+			if l.lets(there, block.Opposite(side)) {
 				l.grow(p, s, t.Put(s, block.SideProperty(side), true))
 			}
 			return
 		}
 		for _, turn := range [2]face{block.Right(side), block.Left(side)} {
-			if t.Is(s, block.SideProperty(turn)) && l.holds(at, turn, block.Full) {
+			if t.Is(s, block.SideProperty(turn)) && l.clings(at, turn) {
 				l.turn(at, there, t.Put(t.Default(t.Block(s)), block.SideProperty(turn), true), Spreads, p)
 				return
 			}
 		}
-		if t.Sturdy(l.get(block.Next(at, geom.Up)), geom.Down, block.Full) && l.chance(0.05) {
+		if l.clings(at, geom.Up) && l.chance(0.05) {
 			l.turn(at, there, t.Put(t.Default(t.Block(s)), block.Up, true), Spreads, p)
 		}
 		return
 	}
 	if side == geom.Up && l.inside(up) {
-		if l.holds(p, geom.Up, block.Full) {
+		if l.clings(p, geom.Up) {
 			l.grow(p, s, t.Put(s, block.Up, true))
 			return
 		}
@@ -797,7 +818,7 @@ func randomClimber(l *level, p pos, s state) {
 			}
 			next := s
 			for _, d := range block.Sides {
-				if r.IntN(2) == 0 || !l.holds(up, d, block.Full) {
+				if r.IntN(2) == 0 || !l.clings(up, d) {
 					next = t.Put(next, block.SideProperty(d), false)
 				}
 			}
@@ -1112,14 +1133,22 @@ func (l *level) drip(tip, source pos, roll float32) {
 // learnAging reads from the scraping rules of axes how copper gets older: scraping backwards.
 func (b *Blocks) learnAging() {
 	b.older, b.agedness = make([]registry.ID, len(b.data.Blocks)), make([]uint8, len(b.data.Blocks))
+	b.younger, b.waxed = make([]registry.ID, len(b.data.Blocks)), make([]bool, len(b.data.Blocks))
 	for i := range b.older {
-		b.older[i] = registry.None
+		b.older[i], b.younger[i] = registry.None, registry.None
 	}
 	notNew := b.table.NewSet()
-	scrape := b.data.LevelEvents["PARTICLES_SCRAPE"]
+	scrape, dewax := b.data.LevelEvents["PARTICLES_SCRAPE"], b.data.LevelEvents["PARTICLES_WAX_OFF"]
 	for i := range b.data.Transforms {
-		if t := &b.data.Transforms[i]; t.LevelEvent == scrape && scrape.Number != 0 {
+		t := &b.data.Transforms[i]
+		if t.LevelEvent == dewax && dewax.Number != 0 {
 			for _, c := range t.Changes {
+				b.waxed[c.From] = true
+			}
+		}
+		if t.LevelEvent == scrape && scrape.Number != 0 {
+			for _, c := range t.Changes {
+				b.younger[c.From] = b.table.Block(c.To)
 				b.older[b.table.Block(c.To)] = c.From
 				notNew.Add(c.From)
 			}

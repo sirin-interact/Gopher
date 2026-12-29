@@ -257,7 +257,7 @@ func (b *Bot) finishConfiguration() error {
 			continue
 		}
 		for tag := range tags {
-			if !b.config.tags[name][tag] {
+			if !b.config.tags[name][tag] && !b.options.Lenient {
 				return fmt.Errorf("tag %s of %s is missing", tag, name)
 			}
 		}

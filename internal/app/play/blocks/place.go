@@ -517,7 +517,7 @@ func placeFaces(l *level, c *placing, s state) (state, bool) {
 		s = there
 	}
 	for _, way := range c.tries() {
-		if side := block.SideProperty(way); !t.Is(s, side) && l.holds(c.at, way, block.Full) {
+		if side := block.SideProperty(way); !t.Is(s, side) && l.clings(c.at, way) {
 			return t.Put(s, side, true), true
 		}
 	}
@@ -544,7 +544,7 @@ func placeVine(l *level, c *placing, s state) (state, bool) {
 		if way == geom.Down || t.Is(s, side) {
 			continue
 		}
-		if l.holds(c.at, way, block.Full) || block.Horizontal(way) && l.kind(up) == l.kind(s) && t.Is(up, side) {
+		if l.clings(c.at, way) || block.Horizontal(way) && l.kind(up) == l.kind(s) && t.Is(up, side) {
 			return t.Put(s, side, true), true
 		}
 	}

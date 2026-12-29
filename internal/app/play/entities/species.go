@@ -161,9 +161,3 @@ func (r *room) brightness(p geom.BlockPos) uint8 {
 	sky := c.LightAt(world.Sky, p.X, p.Y, p.Z)
 	return max(sky-min(sky, r.darkness), c.LightAt(world.Glow, p.X, p.Y, p.Z))
 }
-
-// open reports whether there is nothing but sky above a place.
-func (r *room) open(p geom.BlockPos) bool {
-	c := r.Blocks.Column(p.Chunk())
-	return c != nil && r.Dim.SkyLight && c.LightValid && c.LightAt(world.Sky, p.X, p.Y, p.Z) == 15
-}

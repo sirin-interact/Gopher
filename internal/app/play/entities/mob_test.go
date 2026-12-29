@@ -18,12 +18,13 @@ import (
 // testSky is a sky that the test sets.
 type testSky struct {
 	raining  bool
+	thunder  bool
 	darkness uint8
 	day      int64
 }
 
 func (s *testSky) Raining(*tick.Level) bool    { return s.raining }
-func (s *testSky) Thundering(*tick.Level) bool { return false }
+func (s *testSky) Thundering(*tick.Level) bool { return s.thunder }
 func (s *testSky) DayTime(*tick.Level) int64   { return s.day }
 func (s *testSky) Darkness(*tick.Level) uint8  { return s.darkness }
 
@@ -420,6 +421,19 @@ func TestSavedMobs(t *testing.T) {
 			t.Errorf("%s changes when it is saved twice:\n%s\n%s", name, nbt.Format(again), nbt.Format(third))
 		}
 	}
+}
+
+func TestPassengersWithoutAPlace(t *testing.T) {
+	b := newMeadow(t, nil)
+	below, err := b.Load(nbt.NewCompound().Put("id", "minecraft:chicken").Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5})).
+		Put("Passengers", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:zombie"))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := b.Introduce(below, b.level, Summoned); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	equal(t, "riders", len(below.Riders), 1)
 }
 
 func TestPassengers(t *testing.T) {

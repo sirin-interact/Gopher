@@ -64,6 +64,12 @@ func (l Events) Wants() (f blocks.Frequent) {
 	if l.Bus.Wants(event.KindCook) || l.Bus.Wants(event.KindBrew) {
 		f |= blocks.Works
 	}
+	if l.Bus.Wants(event.KindGameNoise) {
+		f |= blocks.Noises
+	}
+	if l.Bus.Wants(event.KindBlockHears) {
+		f |= blocks.Hearings
+	}
 	return f
 }
 

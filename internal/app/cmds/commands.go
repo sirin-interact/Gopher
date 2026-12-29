@@ -36,6 +36,10 @@ type Env struct {
 	Blocks      Blocks
 	Spawner     Spawner
 	Vitals      Vitals
+	Beings      Beings
+	Display     Display
+	Rates       func() Rates
+	DefaultMode func(uint8) // sets the mode of new players
 	Experience  Experience
 	Rules       Rules
 	Clocks      Clocks
@@ -70,6 +74,7 @@ type Commands struct {
 	kinds  []string      // English names of the entity types
 	types  *entity.Types
 
+	bars      []*bossBar
 	aliasRuns int // since the source typed the line
 	budget
 	storages storages
@@ -81,6 +86,9 @@ type Commands struct {
 func New(env Env) *Commands {
 	c := &Commands{env: env, root: command.Root(), spaced: command.Root(), storages: storages{}, files: map[string][]key.Key{}, kinds: make([]string, len(env.Data.Entities))}
 	c.root.Spaced = c.spaced
+	if env.Bars == nil && env.Display != nil {
+		c.env.Bars = barsOf{c}
+	}
 	c.types, _ = entity.NewTypes(env.Data) // the entities of the game do not start with data that is wrong
 	for i := range c.kinds {
 		c.kinds[i] = env.Lang.Plain(c.kindName(registry.ID(i)))
@@ -103,6 +111,11 @@ func New(env Env) *Commands {
 	c.addScoreboard()
 	c.addTeams()
 	c.addServer()
+	c.addShows()
+	c.addBeings()
+	c.addClone()
+	c.addReplace()
+	c.addBars()
 	c.addExecute()
 	c.addData()
 	c.addLoot()
@@ -156,12 +169,24 @@ func (c *Commands) unchanged(key string, args ...any) error {
 	return command.Fail(key, args...)
 }
 
+// Has reports whether there is a command of this name, with or without a namespace.
+func (c *Commands) Has(name string) bool {
+	return slices.ContainsFunc(slices.Concat(c.root.Children, c.spaced.Children), func(n *command.Node) bool { return n.Name == name })
+}
+
 // Run executes one line, with or without its slash. ok is false when it failed; the source was told why.
 func (c *Commands) Run(src *Source, line string) (result int, ok bool) {
 	line = strings.TrimPrefix(line, "/")
 	defer c.begin(src)()
 	own := *src
 	own.frame, own.wants, own.forked = &frame{}, nil, false
+	if n := src.Tally; n != nil {
+		own.want(func(ok bool, _ int) {
+			if ok {
+				*n++
+			}
+		})
+	}
 	parsed, err := command.Parse(c.root, line, &own)
 	if err == nil {
 		result, err = c.perform(parsed.Stages(), &own)
