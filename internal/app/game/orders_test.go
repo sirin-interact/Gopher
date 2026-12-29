@@ -2,6 +2,7 @@ package game
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -86,7 +87,9 @@ func TestCommandBlocksOfEveryVersion(t *testing.T) {
 		if n, _ := run("give @p minecraft:stone").Int32("SuccessCount"); n != 1 {
 			t.Error("a block does not find the closest player")
 		}
+		var block int32
 		h.run = func(sender int32) {
+			block = sender
 			about, err := h.core.SenderBlock(sender)
 			if err != nil || about == nil || about.Block != at || plain(about.Name) != `"@"` {
 				t.Errorf("plugins hear of %+v, %v", about, err)
@@ -98,11 +101,40 @@ func TestCommandBlocksOfEveryVersion(t *testing.T) {
 		} else if n, _ := c.Int32("SuccessCount"); n != 1 {
 			t.Error("the command of a plugin fails")
 		}
-		h.dead = true
-		if n, _ := run("say alone").Int32("SuccessCount"); n != 1 {
+		// Plugins answer later as well, from any thread, and go on with what the block wants.
+		if err := r.API().Async().PlayerMessage(block, text.Plain("sorry, I am late"), false); err != nil {
+			t.Error(err)
+		}
+		a.settle()
+		if c := saved(); !strings.Contains(nbt.Format(c), "I am late") {
+			t.Errorf("it saves %s", nbt.Format(c))
+		}
+		r.do(func() {
+			if ok, err := h.core.ServerDispatch(block, "summon minecraft:minecart ~ ~3 ~"); !ok || err != nil {
+				t.Errorf("a command that comes later: %v, %v", ok, err)
+			}
+			for e := range r.main().level.Ents.(*entity.Index).All() {
+				if e.Type == r.data.ID("minecraft:entity_type", "minecraft:minecart") && geom.BlockPos.Chunk(at) != (geom.BlockPos{X: int32(math.Floor(e.Body.Pos.X)), Z: int32(math.Floor(e.Body.Pos.Z))}).Chunk() {
+					t.Errorf("the minecart is at %v", e.Body.Pos)
+				}
+			}
+			if ok, err := h.core.ServerDispatch(-2_000_000_000, "stop"); ok || err == nil {
+				t.Error("a block that nobody knows may do everything")
+			}
+		})
+		if n := r.beings("minecart"); n != 1 {
+			t.Errorf("there are %d minecarts", n)
+		}
+		r.must("kill @e[type=minecraft:minecart]")
+		set(0, 0, 1, "air")
+		r.do(func() { h.dead = true })
+		a.push(in.CommandBlock{Pos: at, Command: "say alone", Mode: 2, Always: true})
+		a.settle()
+		a.settle()
+		if n, _ := saved().Int32("SuccessCount"); n != 1 {
 			t.Error("a block needs plugins for a command of the game")
 		}
-		h.dead = false
+		r.do(func() { h.dead = false })
 		if about, err := h.core.SenderBlock(-1); about != nil || err != nil {
 			t.Errorf("the console is a block: %+v, %v", about, err)
 		}

@@ -36,6 +36,9 @@ func (o ops) ServerDispatch(sender int32, line string) (bool, error) {
 		who.failed = !worked
 		return worked, nil
 	}
+	if sender <= firstBlock {
+		return false, ErrGone
+	}
 	if sender <= console {
 		src := g.Commands.ConsoleSource(false)
 		if who := o.api.guests.find(sender); who != nil {

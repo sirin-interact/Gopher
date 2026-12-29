@@ -3,6 +3,7 @@ package plugapi
 import (
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Operator is a command block or its minecart while it runs a command.
@@ -16,6 +17,7 @@ type Operator interface {
 type machinist struct {
 	Operator
 	failed bool
+	late   *text.Text // see guests.answer
 }
 
 // OperatorRun lets the plugins and the commands of the core run a line for a command block. It reports whether that worked.
@@ -25,10 +27,10 @@ func (a *API) OperatorRun(who Operator, line string) bool {
 	if cart := who.Place().Cart; cart != nil {
 		id = idOf(cart)
 		a.guests.enterAs(id, m)
+		defer a.guests.leave(id)
 	} else {
-		id = a.guests.enter(m)
+		id = a.guests.enterBlock(m)
 	}
-	defer a.guests.leave(id)
 	known, err := a.opt.Host().Command(id, line)
 	if err != nil { // the commands of the game go on without plugins
 		_, ok := a.game.Commands.Run(who.Source(), line)
