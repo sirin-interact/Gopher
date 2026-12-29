@@ -59,6 +59,7 @@ public final class StrangerPlugin extends JavaPlugin {
             return type.isInstance(new ItemStack(Material.STONE).getItemMeta()) + " " + lore.getType().equals(List.class)
                     + " " + name.getType().getSimpleName();
         });
+        check("head", () -> new ItemStack(Material.PLAYER_HEAD).getItemMeta().getClass().getDeclaredField("profile").getName());
         check("type", () -> {
             Class<?> types = inside(CRAFT, "entity.CraftEntityType");
             Object cow = call(types, "bukkitToMinecraft", EntityType.class, EntityType.COW);
@@ -101,6 +102,11 @@ public final class StrangerPlugin extends JavaPlugin {
             Object official = cow.getClass().getMethod("getHandle").invoke(cow);
             grow(official, Attribute.FLYING_SPEED);
             return cow.getAttribute(Attribute.LUCK).getValue() + " " + (cow.getAttribute(Attribute.FLYING_SPEED) != null);
+        });
+        check("creature", () -> {
+            Class<?> creature = inside(CRAFT, "entity.CraftCreature");
+            return creature.isInstance(cow) + " " + creature.getSuperclass().getSimpleName() + " "
+                    + creature.getMethod("getHandle").invoke(cow).getClass().getSimpleName();
         });
         check("hurt", () -> {
             Object official = cow.getClass().getMethod("getHandle").invoke(cow);
