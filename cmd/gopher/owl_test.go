@@ -353,9 +353,9 @@ func (x *owl) villagers() {
 	x.Helper()
 	v := x.summons("villager", 2, "{VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:farmer\",level:1}}")
 	x.alice.must("trade", x.alice.Meet(v.ID))
-	x.hears("Heard VillagerAcquireTradeEvent VILLAGER")
+	x.says("Heard VillagerAcquireTradeEvent VILLAGER")
 	x.command("data get entity @e[type=villager,limit=1] Offers.Recipes[0].maxUses")
-	x.hears("has the following entity data: 77")
+	x.says("has the following entity data: 77")
 	x.alice.must("close", x.alice.CloseWindow())
 	x.order("kill @e[type=!player]")
 }
