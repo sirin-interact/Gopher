@@ -326,4 +326,8 @@ honoured world lootables.restrict-player-reloot false
 honoured world lootables.restrict-player-reloot-time 1d12h
 honoured world maps.item-frame-cursor-limit 417
 honoured world maps.item-frame-map-update-interval 417
+honoured world structure-seeds.structure-sets.minecraft:villages 417
+honoured world structure-seeds.generate-random-seeds-for-all true
+honoured world feature-seeds.features.minecraft:ore_iron -8585005412882693964
+honoured world feature-seeds.generate-random-seeds-for-all true
 silent world maps.item-frame-map-cursor-update-interval 417

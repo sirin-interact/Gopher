@@ -89,7 +89,7 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 	for _, d := range info.Dimensions {
 		entry, _ := generators.Compound(string(d.Key))
 		generator, _ := entry.Compound("generator")
-		name := nameOf(info.Name, d.Key)
+		name := WorldName(info.Name, d.Key)
 		l := &land{dim: d, name: name, kind: d.Key, settings: g.opt.World(d.Key, name), seed: info.Seed, generator: generator}
 		if err := l.load(s, g); err != nil {
 			return nil, err

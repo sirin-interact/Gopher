@@ -142,8 +142,38 @@ var (
 		"hunger.regen-exhaustion":                                                 "hunger.regen-exhaustion",
 		"hunger.sprint-multiplier":                                                "hunger.sprint-multiplier",
 		"hunger.swim-multiplier":                                                  "hunger.swim-multiplier",
+		"structure-seeds.structure-sets.minecraft:ancient_cities":                 "seed-ancientcity",
+		"structure-seeds.structure-sets.minecraft:buried_treasures":               "seed-buriedtreasure",
+		"structure-seeds.structure-sets.minecraft:desert_pyramids":                "seed-desert",
+		"structure-seeds.structure-sets.minecraft:end_cities":                     "seed-endcity",
+		"structure-seeds.structure-sets.minecraft:igloos":                         "seed-igloo",
+		"structure-seeds.structure-sets.minecraft:jungle_temples":                 "seed-jungle",
+		"structure-seeds.structure-sets.minecraft:mineshafts":                     "seed-mineshaft",
+		"structure-seeds.structure-sets.minecraft:nether_complexes":               "seed-nether",
+		"structure-seeds.structure-sets.minecraft:nether_fossils":                 "seed-fossil",
+		"structure-seeds.structure-sets.minecraft:ocean_monuments":                "seed-monument",
+		"structure-seeds.structure-sets.minecraft:ocean_ruins":                    "seed-ocean",
+		"structure-seeds.structure-sets.minecraft:pillager_outposts":              "seed-outpost",
+		"structure-seeds.structure-sets.minecraft:ruined_portals":                 "seed-portal",
+		"structure-seeds.structure-sets.minecraft:shipwrecks":                     "seed-shipwreck",
+		"structure-seeds.structure-sets.minecraft:strongholds":                    "seed-stronghold",
+		"structure-seeds.structure-sets.minecraft:swamp_huts":                     "seed-swamp",
+		"structure-seeds.structure-sets.minecraft:trail_ruins":                    "seed-trailruins",
+		"structure-seeds.structure-sets.minecraft:trial_chambers":                 "seed-trialchambers",
+		"structure-seeds.structure-sets.minecraft:villages":                       "seed-village",
+		"structure-seeds.structure-sets.minecraft:woodland_mansions":              "seed-mansion",
 	}
 )
+
+// structureSets are those for which spigot.yml has a seed.
+var structureSets = func() (names []string) {
+	for name := range spigotWorlds {
+		if set, ok := strings.CutPrefix(name, structureSeeds+"."); ok {
+			names = append(names, set)
+		}
+	}
+	return names
+}()
 
 // unknownCommand is only in spigot.yml. The files of Paper 26.4 have no place for it.
 const unknownCommand = "messages.unknown-command"

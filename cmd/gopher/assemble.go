@@ -280,7 +280,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Data: s.data,
 		Memory: s.memory,
-		Levels: helped{f.level, s.helper, s.log, &root{}}, Chunks: f.chunks, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
+		Levels: helped{f.level, s.helper, lands, s.log, &root{}}, Chunks: f.chunks, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
 		Sessions: session.Settings{
 			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
 			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,

@@ -133,7 +133,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 46+57+174 || count["silent"] != 7+20+15+4+6 {
+	if count["honoured"] != 46+57+178 || count["silent"] != 7+20+15+4+6 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -143,10 +143,10 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 	}{
 		{"server.properties", "", unsupported.properties, 19},
 		{"global", "", unsupported.global, 50},
-		{"world", "", unsupported.world, 106},
+		{"world", "", unsupported.world, 102},
 		{"bukkit", "", unsupported.bukkit, 3},
 		{"spigot", "", unsupported.spigot, 6},
-		{"spigot", "world-settings.default.", unsupported.spigotWorld, 27},
+		{"spigot", "world-settings.default.", unsupported.spigotWorld, 7},
 	} {
 		n := 0
 		eachLeaf(table.prefix, table.root, func(key string, leaf *yaml.Node) {
@@ -577,10 +577,10 @@ func TestManyChangesAreNamedOnce(t *testing.T) {
 	_, log := files{
 		"server.properties": "white-list=false\nenable-query=true\n",
 		worldPath:           "entities: {spawning: {wandering-trader: {spawn-chance-max: 1, spawn-chance-min: 1, spawn-day-length: 1}}}\n",
-		"spigot.yml":        "world-settings:\n  default:\n    below-zero-generation-in-existing-chunks: false\n  world_nether:\n    seed-village: 5\n",
+		"spigot.yml":        "world-settings:\n  default:\n    below-zero-generation-in-existing-chunks: false\n  world_nether:\n    unload-frozen-chunks: true\n",
 	}.load(t)
 	want := "These changed settings have no effect in Gopher: enable-query in server.properties; entities.spawning.wandering-trader.* in config/paper-world-defaults.yml; " +
-		"world-settings.default.below-zero-generation-in-existing-chunks, world-settings.world_nether.seed-village in spigot.yml"
+		"world-settings.default.below-zero-generation-in-existing-chunks, world-settings.world_nether.unload-frozen-chunks in spigot.yml"
 	if len(log.warn) != 1 || log.warn[0] != want {
 		t.Errorf("got %q", log.warn)
 	}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/sirin-interact/gopher/internal/adapter/config"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
@@ -113,15 +114,19 @@ type land struct {
 	reach     []int32 // in chunks, by entity type
 }
 
-// lands reads the settings of dimensions when they are first needed. Only the tick goroutine uses it.
+// lands reads the settings of dimensions when they are first needed.
 type lands struct {
 	site  *site
 	level *store.Level
+
+	mu    sync.Mutex
 	known map[key.Key]*land
 }
 
 // of also takes what plugins call the world, because the settings name it so.
 func (l *lands) of(dim key.Key, name string) (*land, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if w := l.known[dim]; w != nil {
 		return w, nil
 	}
@@ -129,9 +134,11 @@ func (l *lands) of(dim key.Key, name string) (*land, error) {
 	w := &land{generator: c.Generators[name].Generator}
 	var err error
 	// Up to 1.21.11 the file is in the world folder, not in that of the dimension.
-	if w.World, err = c.World(name, filepath.Join(l.level.Folder(dim), worldFile), filepath.Join(c.WorldContainer, name, worldFile)); err != nil {
+	files := []string{filepath.Join(l.level.Folder(dim), worldFile), filepath.Join(c.WorldContainer, name, worldFile)}
+	if w.World, err = c.World(name, files...); err != nil {
 		return nil, err
 	}
+	l.site.drawSeeds(&w.Seeds, name, files)
 	if p := c.Generators[name].BiomeProvider; p != "" {
 		l.site.log.Warnf("The settings name the biome provider %s for %s, but only a generator can bring one yet", p, name)
 	}
@@ -140,13 +147,20 @@ func (l *lands) of(dim key.Key, name string) (*land, error) {
 	return w, nil
 }
 
-func (l *lands) world(dim key.Key, name string) game.World {
+func (l *lands) orUsual(dim key.Key, name string) *land {
 	w, err := l.of(dim, name)
 	if err != nil {
 		l.site.log.Errorf("The settings of %s cannot be read, so it gets those of the overworld: %v", dim, err)
+		l.mu.Lock()
+		defer l.mu.Unlock()
 		w = l.known[overworld]
 		l.known[dim] = w
 	}
+	return w
+}
+
+func (l *lands) world(dim key.Key, name string) game.World {
+	w := l.orUsual(dim, name)
 	return game.World{
 		Radius: l.site.settings.MaxWorldSize, OpenSigns: w.SignsInSpawnProtection, NoTreasure: !w.TreasureMaps, Frames: cartography.Frames{Marks: w.FramedMaps.Marks, Every: w.FramedMaps.Every}, PortalFar: !w.PortalSearchScaled, Beings: beingsOf(&w.World, dim), Blocks: blocksOf(&w.World),
 		Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, PortalSearch: w.PortalSearchRadius, Generator: w.generator, AntiXray: publish.AntiXray(w.AntiXray), Reach: func(kind registry.ID) int32 { return w.reach[kind] },

@@ -31,6 +31,7 @@ type World struct {
 	Knockback     bool // of explosions, for beings
 	TreasureMaps  bool
 	Refills       Refills
+	Seeds         Seeds
 	FramedMaps    struct{ Marks, Every int } // in item frames
 
 	Growth      map[string]int // percent, by the names of the file
@@ -112,6 +113,12 @@ type Activation struct {
 	IgnoreSpectators  bool
 	WorkingVillagers  bool // also while they rest
 	FrightenVillagers bool // those that rest wake up to flee
+}
+
+// Seeds are those of the owner's choice for parts of the land. Everything else depends on the seed of the world alone.
+type Seeds struct {
+	Structures, Features       map[string]int64 // by the names of structure sets and features
+	AllStructures, AllFeatures bool             // those that have none get one by chance
 }
 
 // Refills says whether chests with loot get new one.
@@ -221,6 +228,10 @@ func (s *settings) world(server Properties) World {
 			NewSeed:       s.flag("lootables.reset-seed-on-fill", true),
 			OncePerPlayer: s.flag("lootables.restrict-player-reloot", true),
 			Forgets:       s.duration("lootables.restrict-player-reloot-time", disabled),
+		},
+		Seeds: Seeds{
+			Structures: s.seeds(structureSeeds, structureSets...), AllStructures: s.flag("structure-seeds.generate-random-seeds-for-all", false),
+			Features: s.seeds(featureSeeds), AllFeatures: s.flag("feature-seeds.generate-random-seeds-for-all", false),
 		},
 		GrassSpread:       s.number("tick-rates.grass-spread", 1, 0, math.MaxInt32),
 		DryFarmland:       s.number("tick-rates.dry-farmland", 1, 0, math.MaxInt32),

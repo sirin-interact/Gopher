@@ -105,9 +105,6 @@ environment:
       loot-tables: default
       villager-trade: false
   water-over-lava-flow-speed: 5
-feature-seeds:
-  features: {}
-  generate-random-seeds-for-all: false
 fixes:
   disable-unloaded-chunk-enderpearl-exploit: false
   fix-items-merging-through-walls: false
@@ -128,9 +125,6 @@ misc:
 scoreboards:
   allow-non-player-entities-on-scoreboards: true
   use-vanilla-world-scoreboard-name-coloring: false
-structure-seeds:
-  generate-random-seeds-for-all: false
-  structure-sets: {}
 tick-rates:
   behavior:
     villager:
