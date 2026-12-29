@@ -130,3 +130,27 @@ func TestThrottle(t *testing.T) {
 		t.Error("throttled although it is off")
 	}
 }
+
+func TestLimitsOfKinds(t *testing.T) {
+	k := newKinds(map[int32]Rule{3: {Rate: 5, Interval: 4 * time.Second, Drop: true}, 200: {Rate: 1, Interval: time.Second}, 5: {}, -1: {Rate: 1}, 1 << 20: {Rate: 1}})
+	drops := func(packet ...byte) (n int, drop bool) {
+		for range 30 {
+			ok, dropped := k.allow(time.Second, packet)
+			if !ok {
+				n, drop = n+1, dropped
+			}
+		}
+		return n, drop
+	}
+	if n, drop := drops(3, 9); n != 10 || !drop {
+		t.Errorf("%d packets of 30 are refused, dropped: %v", n, drop)
+	}
+	if n, drop := drops(200, 1); n != 29 || drop {
+		t.Errorf("%d packets of 30 are refused, dropped: %v", n, drop)
+	}
+	for _, packet := range [][]byte{{5}, {4}, {201, 1}, {}, {255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255}} {
+		if n, _ := drops(packet...); n != 0 {
+			t.Errorf("%v: %d packets are refused", packet, n)
+		}
+	}
+}

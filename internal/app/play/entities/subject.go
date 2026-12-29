@@ -49,6 +49,7 @@ func (s *Entities) context(e *entity.Entity, x Occasion) *loot.Context {
 	c := &s.rolling
 	*c = loot.Context{
 		Rand: s.rand, Luck: x.Luck, Tool: x.Tool, ByPlayer: x.ByPlayer, This: subject{s, e}, Damage: x.Damage, DamageType: x.Source.Type, At: blockAt(e.Body.Pos), World: s.roomOf(e),
+		Hoarding: s.roomOf(e).set.Hoarding,
 	}
 	if s.env.Sky != nil {
 		if l := s.Level(e); l != nil {

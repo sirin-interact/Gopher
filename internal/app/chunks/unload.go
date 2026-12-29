@@ -14,7 +14,7 @@ const unloadDelay = 200 // ticks
 func (s *Service) linger(lv *level, c *chunk) {
 	if leaves := s.now + uint64(max(0, s.opt.Linger(lv.Dim))); c.leaves != leaves {
 		c.leaves = leaves
-		s.leaving.push(deadline{spot{lv, c.pos}, leaves})
+		lv.leaving.push(deadline{spot{lv, c.pos}, leaves})
 	}
 }
 
@@ -38,14 +38,17 @@ func (s *Service) unloadSome(until time.Duration) {
 	for n := s.unloads.len(); n > 0 && s.opt.Clock() < until; n-- {
 		s.unload(s.unloads.pop())
 	}
-	for n := s.leaving.len(); n > 0 && s.opt.Clock() < until; n-- {
-		if d := s.leaving.peek(); d.at > s.now && !s.pressed {
-			return
-		}
-		d := s.leaving.pop()
-		if c := d.level.chunks[d.pos]; c != nil && c.leaves == d.at {
-			c.leaves = 0
-			s.unload(d.spot)
+	for i := range s.open {
+		lv := s.open[(uint64(i)+s.now)%uint64(len(s.open))] // each has the first turn once
+		for n := lv.leaving.len(); n > 0 && s.opt.Clock() < until; n-- {
+			if d := lv.leaving.peek(); d.at > s.now && !s.pressed {
+				break
+			}
+			d := lv.leaving.pop()
+			if c := lv.chunks[d.pos]; c != nil && c.leaves == d.at {
+				c.leaves = 0
+				s.unload(d.spot)
+			}
 		}
 	}
 }

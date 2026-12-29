@@ -1,7 +1,9 @@
 package anvil
 
 import (
+	"bytes"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -370,9 +372,9 @@ func (c *dialect) readSection(r *nbt.Reader, data []byte, u *unpacker, col *worl
 		switch string(name) {
 		case "Y":
 			y, _ = nbt.AsInt64(r.Value(kind))
-		case "block_states":
+		case keyBlocks:
 			blocks = r.Raw(kind)
-		case "biomes":
+		case keyBiomes:
 			biomes = r.Raw(kind)
 		case "SkyLight", "BlockLight":
 			l := world.Sky
@@ -431,6 +433,30 @@ func (c *dialect) readSection(r *nbt.Reader, data []byte, u *unpacker, col *worl
 			}
 		}
 	}
+	keep := func(name string, raw nbt.Raw) {
+		if unknown == nil {
+			unknown = nbt.NewCompound()
+		}
+		unknown.Put(name, nbt.Raw{Kind: raw.Kind, Data: bytes.Clone(raw.Data)})
+	}
+	if inside && blocks.Data != nil {
+		foreign, err := c.readBlocks(blocks, u, col, i)
+		if err != nil {
+			return fmt.Errorf("section %d: %w", y, err)
+		}
+		if foreign {
+			keep(keyBlocks, blocks)
+		}
+	}
+	if inside && biomes.Data != nil {
+		foreign, err := c.readBiomes(biomes, u, col, i)
+		if err != nil {
+			return fmt.Errorf("section %d: %w", y, err)
+		}
+		if hasBiomes[i] = true; foreign {
+			keep(keyBiomes, biomes)
+		}
+	}
 	if unknown != nil {
 		all, _ := col.Extra.Compound(keySections)
 		if all == nil {
@@ -438,20 +464,6 @@ func (c *dialect) readSection(r *nbt.Reader, data []byte, u *unpacker, col *worl
 			col.Extra.Put(keySections, all)
 		}
 		all.Put(strconv.FormatInt(y, 10), unknown)
-	}
-	if !inside {
-		return nil
-	}
-	if blocks.Data != nil {
-		if err := c.readBlocks(blocks, u, col, i); err != nil {
-			return fmt.Errorf("section %d: %w", y, err)
-		}
-	}
-	if biomes.Data != nil {
-		if err := c.readBiomes(biomes, u, col, i); err != nil {
-			return fmt.Errorf("section %d: %w", y, err)
-		}
-		hasBiomes[i] = true
 	}
 	return nil
 }
@@ -481,55 +493,83 @@ func containerOf(raw nbt.Raw) (palette nbt.Reader, kind nbt.Kind, entries int, d
 	return palette, kind, entries, data, err
 }
 
-func (c *dialect) readBlocks(raw nbt.Raw, u *unpacker, col *world.Column, i int) error {
+// readBlocks reports whether some are foreign: of a mod. Like in vanilla they turn into air.
+func (c *dialect) readBlocks(raw nbt.Raw, u *unpacker, col *world.Column, i int) (foreign bool, err error) {
+	if foreign, err = c.blockCells(raw, u); err != nil {
+		return foreign, err
+	}
+	if len(u.palette) == 1 && u.palette[0] == 0 {
+		return foreign, nil // sections of a new column are air
+	}
+	return foreign, col.Fill(i, &u.cells)
+}
+
+func (c *dialect) blockCells(raw nbt.Raw, u *unpacker) (foreign bool, err error) {
 	r, kind, n, data, err := containerOf(raw)
 	if err != nil {
-		return err
+		return false, err
 	}
 	u.palette = u.palette[:0]
 	for range n {
-		s, err := c.readState(&r, kind)
+		s, unknown, err := c.readState(&r, kind)
 		if err != nil {
-			return err
+			return false, err
 		}
+		foreign = foreign || unknown
 		u.palette = append(u.palette, uint16(s))
 	}
 	if r.Err() != nil {
-		return damaged("%v", r.Err())
+		return false, damaged("%v", r.Err())
 	}
-	if n == 1 && u.palette[0] == 0 {
-		return nil // sections of a new column are air
-	}
-	if err := u.unpack(data, blockBits, world.Volume); err != nil {
-		return err
-	}
-	return col.Fill(i, &u.cells)
+	return foreign, u.unpack(data, blockBits, world.Volume)
 }
 
-func (c *dialect) readBiomes(raw nbt.Raw, u *unpacker, col *world.Column, i int) error {
+// readBiomes reports whether some are foreign: of a datapack or plugin that is gone. Like in vanilla they turn into plains.
+func (c *dialect) readBiomes(raw nbt.Raw, u *unpacker, col *world.Column, i int) (foreign bool, err error) {
+	if foreign, err = c.biomeCells(raw, u); err != nil {
+		return foreign, err
+	}
+	return foreign, col.FillBiomes(i, u.cells[:c.data.BiomeSize])
+}
+
+func (c *dialect) biomeCells(raw nbt.Raw, u *unpacker) (foreign bool, err error) {
 	r, kind, n, data, err := containerOf(raw)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if kind != nbt.String {
-		return damaged("biomes of kind %v", kind)
+		return false, damaged("biomes of kind %v", kind)
 	}
 	u.palette = u.palette[:0]
 	for range n {
 		name := r.StringBytes()
 		id := find(c.biomes, name)
 		if id == registry.None {
-			return damaged("unknown biome %q", name)
+			c.miss("Nothing on this server brings the biome %q any more. Its land looks like plains, and the files keep its name", name)
+			foreign, id = true, registry.ID(c.plains)
 		}
 		u.palette = append(u.palette, uint16(id))
 	}
-	if n == 1 {
-		return u.fillBiomes(col, i, u.palette[0], c.data.BiomeSize)
+	if r.Err() != nil {
+		return false, damaged("%v", r.Err())
 	}
-	if err := u.unpack(data, 1, c.data.BiomeSize); err != nil {
-		return err
+	return foreign, u.unpack(data, 1, c.data.BiomeSize)
+}
+
+// keeps reports whether a section still has what cells made of raw, so that raw can go back into the file.
+func (c *dialect) keeps(raw any, stored world.Packed, size int, cells func(nbt.Raw, *unpacker) (bool, error)) bool {
+	saved, ok := raw.(nbt.Raw)
+	if !ok {
+		return false
 	}
-	return col.FillBiomes(i, u.cells[:c.data.BiomeSize])
+	u := unpackers.Get().(*unpacker)
+	defer unpackers.Put(u)
+	if _, err := cells(saved, u); err != nil {
+		return false
+	}
+	now := make([]uint16, size)
+	stored.Unpack(now)
+	return slices.Equal(now, u.cells[:size])
 }
 
 func (u *unpacker) fillBiomes(col *world.Column, i int, biome uint16, size int) error {
