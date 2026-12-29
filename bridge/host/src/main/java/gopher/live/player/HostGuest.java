@@ -53,7 +53,16 @@ public abstract class HostGuest implements PlayerConnection {
 
     /** It lives as long as the event that shows it. */
     public static Login login(PlayerProfile profile, String address, String host, boolean transferred) {
-        return fill(HostContext.current().synthesizer().create(LOGIN), profile, address, host, transferred);
+        Login connection = login(0, profile, address, host, transferred);
+        connection.over = true;
+        return connection;
+    }
+
+    /** One that can still be asked for what the client keeps. */
+    public static Login login(int id, PlayerProfile profile, String address, String host, boolean transferred) {
+        Login connection = fill(HostContext.current().synthesizer().create(LOGIN), profile, address, host, transferred);
+        connection.id = id;
+        return connection;
     }
 
     static Configuration configuration(Guest guest) {
@@ -117,6 +126,27 @@ public abstract class HostGuest implements PlayerConnection {
 
     /** While the server decides who may join. */
     public abstract static class Login extends HostGuest implements PlayerLoginConnection {
+        private int id;
+        private volatile boolean over;
+
+        /** The server has decided. */
+        public void over() {
+            over = true;
+            Live.cookies().forget(id);
+        }
+
+        @Override
+        public CompletableFuture<byte[]> retrieveCookie(NamespacedKey key) {
+            if (over) {
+                throw new IllegalStateException("the login is over");
+            }
+            CompletableFuture<byte[]> answer = Live.cookies().ask(id, key);
+            if (over) { // perhaps just now
+                Live.cookies().forget(id);
+            }
+            return answer;
+        }
+
         @Override
         public PlayerProfile getAuthenticatedProfile() {
             return ((HostGuest) this).profile;

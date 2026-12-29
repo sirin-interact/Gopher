@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -392,6 +393,60 @@ func TestAdmission(t *testing.T) {
 	if _, err := receive(t, done); err == nil || !strings.Contains(err.Error(), "plugin host is gone") {
 		t.Error(err)
 	}
+}
+
+// TestCookiesBeforeTheGame: a plugin may ask the client for what it keeps, while it decides who may come.
+func TestCookiesBeforeTheGame(t *testing.T) {
+	for _, version := range versions {
+		s := newServer(t, options(version))
+		var ask func(key.Key) ([]byte, error)
+		c, done := dial(t, s, &door{admit: func(_ context.Context, a port.LoginAttempt) (port.Admission, error) {
+			ask = a.Cookie
+			found := make(chan string, 2)
+			for _, name := range []key.Key{"my:ticket", "my:other"} {
+				data, err := a.Cookie(name)
+				found <- fmt.Sprintf("%s %t %t", data, data == nil, err == nil)
+			}
+			return port.Admission{Reason: text.Plain(<-found + ", " + <-found)}, nil
+		}})
+		c.hello("Steve")
+		for _, value := range []string{"42", ""} {
+			name := c.want("cookie_request").String(wire.MaxString)
+			c.send("cookie_response", func(w *wire.Writer) {
+				w.String(name)
+				if w.Bool(value != ""); value != "" {
+					w.VarInt(int32(len(value)))
+					w.Raw([]byte(value))
+				}
+			})
+		}
+		c.wantDisconnect(`"42 false true,  true true"`)
+		receive(t, done)
+		if _, err := ask("my:ticket"); !errors.Is(err, port.ErrOver) {
+			t.Errorf("a cookie after the login: %v", err)
+		}
+	}
+	s := newServer(t, options(latest))
+	s.loginTimeout = 100 * time.Millisecond
+	c, done := dial(t, s, &door{admit: func(ctx context.Context, a port.LoginAttempt) (port.Admission, error) {
+		go a.Cookie("my:ticket")
+		<-ctx.Done()
+		return port.Admission{}, ctx.Err()
+	}})
+	c.hello("Steve")
+	c.want("cookie_request")
+	c.wantDisconnect("multiplayer.disconnect.slow_login")
+	receive(t, done)
+
+	c, done = dial(t, newServer(t, options(latest)), &door{admit: func(_ context.Context, a port.LoginAttempt) (port.Admission, error) {
+		a.Cookie("my:ticket")
+		return port.Admission{OK: true, Profile: a.Profile}, nil
+	}})
+	c.hello("Steve")
+	c.want("cookie_request")
+	c.send("cookie_response", func(w *wire.Writer) { w.String("my:other"); w.Bool(false) })
+	c.wantDisconnect("multiplayer.disconnect.unexpected_query_response")
+	receive(t, done)
 }
 
 func TestSlowLogin(t *testing.T) {
