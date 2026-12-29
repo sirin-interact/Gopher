@@ -3060,4 +3060,12 @@ public final class Core {
         In ans = port.call(901);
         return ans.str();
     }
+
+    /** Op 910, free. */
+    public List<String> serverWords() {
+        Stack.check(910);
+        Port port = link.port(Link.FREE);
+        In ans = port.call(910);
+        return ans.list(In::str);
+    }
 }

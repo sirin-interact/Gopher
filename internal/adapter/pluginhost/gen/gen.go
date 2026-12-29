@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x1b364376c5f56334
+const Schema uint64 = 0x4d9769ab040a4d8c
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -1008,7 +1008,7 @@ func readClientSettings(args *msg.Reader) (v plugapi.ClientSettings) {
 	return v
 }
 
-var ops = [902]Op{
+var ops = [911]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -1282,6 +1282,7 @@ var ops = [902]Op{
 	839: {Name: "block.breakWhole", Thread: Main, Oneway: false, run: opBlockBreakWhole},
 	900: {Name: "server.usage", Thread: Free, Oneway: false, run: opServerUsage},
 	901: {Name: "server.ruleDefault", Thread: Sync, Oneway: false, run: opServerRuleDefault},
+	910: {Name: "server.words", Thread: Free, Oneway: false, run: opServerWords},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -4580,6 +4581,19 @@ func opServerRuleDefault(core plugapi.Core, args *msg.Reader, res *msg.Writer) e
 		return err
 	}
 	res.Str(ret)
+	return nil
+}
+
+func opServerWords(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerWords()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, (*msg.Writer).Str)
 	return nil
 }
 

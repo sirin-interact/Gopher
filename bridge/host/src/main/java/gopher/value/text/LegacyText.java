@@ -13,7 +13,6 @@ import java.util.regex.Pattern;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.event.ClickEvent;
-import net.kyori.adventure.text.flattener.ComponentFlattener;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.Style;
 import net.kyori.adventure.text.format.TextColor;
@@ -71,6 +70,9 @@ public final class LegacyText {
             start = i;
         }
         append(root, text.substring(start), style, linked);
+        if (start == text.length() && start > 0) { // plugins expect to read the codes at the end again
+            root.append(Component.text("", style));
+        }
         return root.asComponent();
     }
 
@@ -155,20 +157,33 @@ public final class LegacyText {
 
         void print(Component component, Style inherited) {
             Style style = component.style().merge(inherited, Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
-            ComponentFlattener.basic().flatten(component.children(List.of()), part -> append(part, style));
+            boolean coloured = component.style().color() != null;
+            if (component instanceof TextComponent text && text.content().isEmpty()) {
+                if (coloured || FORMATS.values().stream().anyMatch(component::hasDecoration)) {
+                    printCodes(style, coloured);
+                    current = style;
+                }
+            } else {
+                boolean[] first = {coloured};
+                English.FLATTENER.flatten(component.children(List.of()), part -> {
+                    append(part, style, first[0]);
+                    first[0] &= part.isEmpty();
+                });
+            }
             component.children().forEach(child -> print(child, style));
         }
 
-        private void append(String text, Style style) {
+        private void append(String text, Style style, boolean coloured) {
             if (!text.isEmpty()) {
-                printCodes(style);
+                printCodes(style, coloured);
                 current = style;
                 out.append(text);
             }
         }
 
-        private void printCodes(Style style) {
-            boolean same = Objects.equals(style.color(), current.color());
+        /** When a part has a colour of its own and yet looks like the one before, somebody wrote the same colour twice. */
+        private void printCodes(Style style, boolean coloured) {
+            boolean same = !(coloured && style.equals(current)) && Objects.equals(style.color(), current.color());
             for (TextDecoration format : FORMATS.values()) {
                 same &= style.hasDecoration(format) || !current.hasDecoration(format);
             }

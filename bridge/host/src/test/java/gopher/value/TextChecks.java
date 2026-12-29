@@ -5,6 +5,7 @@ import static gopher.value.Check.same;
 import com.google.gson.JsonParser;
 import gopher.value.nbt.Snbt;
 import gopher.value.text.BungeeTexts;
+import gopher.value.text.English;
 import gopher.value.text.Texts;
 import java.util.List;
 import net.kyori.adventure.key.Key;
@@ -19,6 +20,7 @@ import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 
@@ -117,6 +119,35 @@ final class TextChecks {
             link(none, null, null);
         }
         same(null, Texts.fromPlainLegacy("example.com").children().getFirst().clickEvent());
+    }
+
+    /** Plugins compare what they read with what they wrote. */
+    public static void codesAreReadBack() {
+        for (String text : List.of("§c", "a§c", "§c§l", "§l", "§cA§cB", "§7Price: §7100", "§lA§cB§rC", "§r§f ", "x§zy", "§")) {
+            ItemStack stone = new ItemStack(Material.STONE);
+            stone.editMeta(meta -> {
+                meta.setDisplayName(text);
+                meta.setLore(List.of(text));
+            });
+            String wanted = text.replace("§r§f", "§f");
+            same(wanted, stone.getItemMeta().getDisplayName());
+            same(List.of(wanted), stone.getItemMeta().getLore());
+        }
+        same("", Texts.toLegacy(Texts.fromLegacy("§r")));
+        same("§cOne §ltwo§c three", Texts.toLegacy(MiniMessage.miniMessage().deserialize("<red>One <bold>two</bold> three")));
+    }
+
+    public static void textsOfTheGameAreEnglish() {
+        English.from(() -> List.of("death.attack.player", "%1$s was slain by %2$s", "chat.sum", "%s of %s, 100%% %s"));
+        Component death = Component.translatable("death.attack.player", Component.text("Bob"), Component.text("Alice", NamedTextColor.RED))
+                .append(Component.text("!"));
+        same("Bob was slain by Alice!", PlainTextComponentSerializer.plainText().serialize(death));
+        same("Bob was slain by §cAlice§r!", LegacyComponentSerializer.legacySection().serialize(death));
+        same("Bob was slain by Alice!", Texts.toLegacy(death));
+        same("1 of 2, 100% %s", Texts.toLegacy(Component.translatable("chat.sum", Component.text(1), Component.text(2))));
+        same("of.a.plugin", Texts.toLegacy(Component.translatable("of.a.plugin")));
+        same("Known", Texts.toLegacy(Component.translatable("of.a.plugin", "Known")));
+        English.from(List::of);
     }
 
     public static void namesAndLoreHaveOneLineEach() {

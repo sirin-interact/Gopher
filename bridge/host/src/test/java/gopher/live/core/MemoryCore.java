@@ -87,6 +87,7 @@ public final class MemoryCore implements Link {
     private static final int SET_PROFILE = 450;
     private static final int CRAFT = 784;
     private static final int RULE_DEFAULT = 901;
+    private static final int WORDS = 910;
     private static final int SERVER_LINKS = 813;
 
     /** What came back from the handlers of an event. */
@@ -894,6 +895,10 @@ public final class MemoryCore implements Link {
             case 9 -> {
                 if (op == RULE_DEFAULT) {
                     out.str(in.str().equals("minecraft:random_tick_speed") ? "3" : "true");
+                    return;
+                }
+                if (op == WORDS) {
+                    out.list(List.of("container.crafting", "Crafting"), Out::str);
                     return;
                 }
                 out.i64(ELSEWHERE.busy());
