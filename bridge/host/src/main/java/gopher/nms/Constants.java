@@ -14,6 +14,7 @@ import org.bukkit.Keyed;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
+import org.bukkit.Sound;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.damage.DamageType;
@@ -76,6 +77,10 @@ public final class Constants {
         return holder("MOB_EFFECT", effect.key());
     }
 
+    public static Object holderOf(Sound sound) {
+        return holder("SOUND_EVENT", Registry.SOUNDS.getKeyOrThrow(sound));
+    }
+
     public static Object holderOf(MapCursor.Type mark) {
         return holder("MAP_DECORATION_TYPE", mark.key());
     }
@@ -96,6 +101,18 @@ public final class Constants {
         return Registry.POTION.get(keyOf(holder));
     }
 
+    public static PotionEffectType effectType(Object holder) {
+        return Registry.MOB_EFFECT.get(keyOf(holder));
+    }
+
+    public static Object effectOf(PotionEffectType effect) {
+        return call(holderOf(effect), "value");
+    }
+
+    public static PotionEffectType ofEffect(Object effect) {
+        return Registry.MOB_EFFECT.get(keyIn("MOB_EFFECT", effect));
+    }
+
     public static Object effect(PotionEffect effect) {
         return create(type("world.effect.MobEffectInstance"), holderOf(effect.getType()), effect.getDuration(),
                 effect.getAmplifier(), effect.isAmbient(), effect.hasParticles(), effect.hasIcon());
@@ -111,18 +128,33 @@ public final class Constants {
         return call(constant(type("core.registries.BuiltInRegistries"), registry), "getValue", Bridges.toOfficial(constant.key()));
     }
 
+    private static NamespacedKey keyIn(String registry, Object value) {
+        return Bridges.fromOfficialNamespacedKey(call(constant(type("core.registries.BuiltInRegistries"), registry), "getKey", value));
+    }
+
     private static Material material(String registry, Object value) {
-        Object key = call(constant(type("core.registries.BuiltInRegistries"), registry), "getKey", value);
-        return Material.matchMaterial(key.toString());
+        return Material.matchMaterial(keyIn(registry, value).toString());
+    }
+
+    public static Object sound(Sound sound) {
+        return call(holderOf(sound), "value");
+    }
+
+    /** Null for sounds that only a resource pack knows. */
+    public static Sound ofSound(Object sound) {
+        return Registry.SOUNDS.get(Bridges.fromOfficialNamespacedKey(call(sound, "location")));
+    }
+
+    public static Sound ofSoundHolder(Object holder) {
+        return ofSound(call(holder, "value"));
+    }
+
+    public static EntityType ofEntityType(Object kind) {
+        return Registry.ENTITY_TYPE.get(keyIn("ENTITY_TYPE", kind));
     }
 
     public static Object entityType(EntityType kind) {
         return builtIn("ENTITY_TYPE", kind);
-    }
-
-    public static EntityType ofEntityType(Object kind) {
-        Object key = call(constant(type("core.registries.BuiltInRegistries"), "ENTITY_TYPE"), "getKey", kind);
-        return Registry.ENTITY_TYPE.get(Bridges.fromOfficialNamespacedKey(key));
     }
 
     public static Object holderOf(EntityType kind) {
