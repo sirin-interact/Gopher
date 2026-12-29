@@ -127,6 +127,7 @@ func (e *evening) begin() {
 	e.alice.seesPlayer(e.bob.Position())
 	e.command("op Alice")
 	e.says("Made Alice a server operator")
+	e.command("minecraft:gamerule minecraft:spawn_mobs false") // slimes would kill who waits for a teleport
 }
 
 // play is what everybody does on every server.
