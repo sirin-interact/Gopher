@@ -8,4 +8,5 @@ type Frame struct {
 	B    []byte
 	Refs atomic.Int32
 	Size uint8
+	Made atomic.Pointer[any] // what those who send the frame have worked out about it, nil for nothing
 }

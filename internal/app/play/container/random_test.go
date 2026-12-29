@@ -538,7 +538,7 @@ func testRoom(t testing.TB, r *rand.Rand) *room {
 	p := newTest(t)
 	g := newRoom(t, r, p.book, testKinds(p))
 	g.stock = supplies(p)
-	g.trader = Trader{Villager: true, Traded: func(*item.Offer) {}, Offers: []item.Offer{
+	g.trader = Trader{Villager: true, Traded: func(*item.Offer, bool) {}, Offers: []item.Offer{
 		{First: p.of("emerald", 2), Result: p.of("bread", 1), MaxUses: 50},
 		{First: p.of("emerald", 1), Second: p.of("book", 1), Result: p.of("map", 1), MaxUses: 50},
 		{First: p.of("bread", 1), Result: p.of("emerald", 2), MaxUses: 2},

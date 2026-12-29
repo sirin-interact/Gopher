@@ -52,6 +52,30 @@ func TestTally(t *testing.T) {
 	}
 }
 
+func TestTallyOfWays(t *testing.T) {
+	c := loadTally(nbt.NewCompound().Put("minecraft:custom", nbt.NewCompound().Put("minecraft:walk_one_cm", int32(math.MaxInt32-5)).Put("minecraft:jump", int32(2))), 7)
+	for i := range ways {
+		c.gone[i] += uint64(i) + 1
+	}
+	again := loadTally(c.save(7), 7) // in the tick in which the player came
+	for i, name := range wayNames {
+		want := int32(i) + 1
+		switch way(i) {
+		case walks:
+			want = math.MaxInt32 - 4
+		case jumps:
+			want += 2
+		}
+		if n, saved := c.get(custom, name, 7), again.get(custom, name, 7); n != want || saved != want {
+			t.Errorf("%s: %d and %d after a restart, want %d", name, n, saved, want)
+		}
+	}
+	c.gone[walks] = math.MaxUint32
+	if n := c.get(custom, wayNames[walks], 7); n != math.MaxInt32 {
+		t.Errorf("%d for a long way", n)
+	}
+}
+
 // TestStatisticsAreAskedForOften has a client ask far more often than a person can.
 func TestStatisticsAreAskedForOften(t *testing.T) {
 	r := start(t, newDisk(testData()), nil)

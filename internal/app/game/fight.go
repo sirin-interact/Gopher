@@ -148,8 +148,8 @@ func (w shops) Open(p *entities.Player, trader *entity.Entity, t *container.Trad
 		return false
 	}
 	pay := t.Traded
-	t.Traded = func(o *item.Offer) {
-		pay(o)
+	t.Traded = func(o *item.Offer, gives bool) {
+		pay(o, gives)
 		w.counts(p.Entity, custom, "minecraft:traded_with_villager", 1)
 		w.progress.Happened(p, "minecraft:villager_trade", progress.Happening{Item: o.Result, Entity: trader})
 	}
@@ -186,7 +186,7 @@ func (g *Game) attack(p *person, m in.Attack) {
 		g.spectate(p, in.Spectate{Entity: m.Entity, Named: true})
 		return
 	}
-	if e := p.session.Level().Ents.ByID(entity.ID(m.Entity)); e != nil && !p.session.Viewer().Hides(e.UUID) && !g.spares(p, e) {
+	if e := p.session.Level().Ents.ByID(entity.ID(m.Entity)); e != nil && !p.session.Viewer().Ignores(e.UUID) && !g.spares(p, e) {
 		g.entities.Attack(p.body, e)
 	}
 }
@@ -194,7 +194,7 @@ func (g *Game) attack(p *person, m in.Attack) {
 // meet lets a player use an entity, once the plugins have had their say.
 func (g *Game) meet(p *person, m in.Interact) {
 	e := p.session.Level().Ents.ByID(entity.ID(m.Entity))
-	if p.busy = g.thisTick(); e == nil || e == p.body.Entity || p.Spectator() || !g.entities.Reaches(p.body, e) || p.session.Viewer().Hides(e.UUID) {
+	if p.busy = g.thisTick(); e == nil || e == p.body.Entity || p.Spectator() || !g.entities.Reaches(p.body, e) || p.session.Viewer().Ignores(e.UUID) {
 		return
 	}
 	held := p.hand.Held(m.Off)
@@ -224,7 +224,14 @@ func (g *Game) missed(p *person, e *entity.Entity, held item.Stack) {
 
 // steer takes over what the keys of a player ask for.
 func (g *Game) steer(p *person, m in.Input) {
-	p.body.Keys = m.Flags
+	if p.body.Keys != m.Flags {
+		if p.body.Keys = m.Flags; g.api != nil {
+			g.api.Pressing(p.body)
+		}
+		if !p.alive() {
+			return
+		}
+	}
 	g.entities.SetSneaking(p.body, m.Flags&keyboardDown != 0)
 	p.tally.sneak(p.body.Flag(g.sharedFlags, bitSneaking), g.now)
 	if m.Flags&keyboardDown != 0 && p.camera.of != 0 {
@@ -239,7 +246,6 @@ func (g *Game) steer(p *person, m in.Input) {
 			wants |= want
 		}
 	}
-	p.body.Keys = m.Flags
 	g.entities.Steer(p.body, wants)
 }
 

@@ -521,9 +521,9 @@ func TestCommandsReachTheGame(t *testing.T) {
 			t.Errorf("counted %d items", n)
 		}
 	})
-	if !has(a, func(m *out.Time) bool { return len(m.Clocks) == 1 && m.Clocks[0].Rate == 0 }) || !has(a, func(m *out.Border) bool { return m.To == 500 && m.Millis == 200 }) {
-		t.Error("the clients do not hear of the commands")
-	}
+	r.until("the clients hear of the commands", func() bool {
+		return has(a, func(m *out.Time) bool { return len(m.Clocks) == 1 && m.Clocks[0].Rate == 0 }) && has(a, func(m *out.Border) bool { return m.To == 500 && m.Millis == 200 })
+	})
 	r.until("rain", func() bool { return has(a, func(m *out.Event) bool { return m.Code == eventRain }) })
 	a.push(in.RunCommand{Line: "tell Bob hi"})
 	a.settle()

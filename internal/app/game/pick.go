@@ -24,7 +24,7 @@ func (g *Game) pickBlock(p *person, m in.PickBlock) {
 
 func (g *Game) pickEntity(p *person, m in.PickEntity) {
 	e := p.session.Level().Ents.ByID(entity.ID(m.Entity))
-	if e == nil || e == p.body.Entity || !g.entities.Reaches(p.body, e) || p.session.Viewer().Hides(e.UUID) {
+	if e == nil || e == p.body.Entity || !g.entities.Reaches(p.body, e) || p.session.Viewer().Ignores(e.UUID) {
 		return
 	}
 	g.pick(p, g.entities.Pick(e), &plugapi.Pick{Entity: e, Whole: m.Data})

@@ -171,6 +171,11 @@ func (c *Commands) chatLine(src *Source, line *command.Context, name string, kin
 		src = &by
 	}
 	l := Line{Type: kind, From: src, Content: content, Shown: shown}
+	if c.env.Decorated != nil {
+		if now := c.env.Decorated(src.typist, l.shown()); now != l.shown() {
+			l.Shown = &now
+		}
+	}
 	c.heard(command.Join(src.Name(), l.shown()), readers)
 	return l
 }

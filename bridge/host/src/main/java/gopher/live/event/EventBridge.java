@@ -1,10 +1,15 @@
 package gopher.live.event;
 
+import gopher.boot.HostContext;
 import gopher.gen.Event;
 import gopher.gen.Pos;
 import gopher.live.Live;
 import gopher.plugin.PluginHost;
 import gopher.plugin.Subscriptions;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import org.bukkit.Bukkit;
 import org.bukkit.event.Cancellable;
@@ -39,6 +44,8 @@ public final class EventBridge {
         HandEvents.register(this);
         ItemEvents.register(this);
         DataEvents.register(this);
+        WindowEvents.register(this);
+        DoingEvents.register(this);
     }
 
     /** Names the events of the API that a listener may be registered for to get this one of the core. */
@@ -87,6 +94,33 @@ public final class EventBridge {
             return false;
         }
         return true;
+    }
+
+    /** For the few events that belong there although others ask for them. */
+    static void callOnServerThread(org.bukkit.event.Event event) {
+        CompletableFuture<Void> done = new CompletableFuture<>();
+        Live.nextTick(() -> {
+            try {
+                Bukkit.getPluginManager().callEvent(event);
+            } finally {
+                done.complete(null);
+            }
+        });
+        while (!Bukkit.isStopping()) { // then no tick comes any more
+            try {
+                done.get(1, TimeUnit.SECONDS);
+                return;
+            } catch (TimeoutException e) {
+                continue;
+            } catch (InterruptedException | ExecutionException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    /** Some events are missing in older versions of the API. */
+    static boolean exists(String event) {
+        return HostContext.current().synthesizer().exists(event);
     }
 
     static boolean hasListener(HandlerList list) {

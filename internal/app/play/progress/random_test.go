@@ -67,6 +67,9 @@ func (x *meddler) Granting(*entities.Player, key.Key, string) bool   { return x.
 func (x *meddler) Done(*entities.Player, key.Key, **text.Text)       { x.answer() }
 func (x *meddler) Discovering(*entities.Player, key.Key, *bool) bool { return x.answer() }
 func (x *meddler) Configured(*entities.Player, uint8, bool, bool)    { x.answer() }
+func (x *meddler) Carrying(*entities.Player, int, item.Stack, item.Stack) bool {
+	return x.answer()
+}
 func (x *meddler) Choosing(_ *entities.Player, _ *key.Key, all *bool) bool {
 	*all = !*all
 	return x.answer()

@@ -27,6 +27,7 @@ import gopher.live.entity.HostEquipment;
 import gopher.live.entity.Snapshots;
 import gopher.live.event.EventBridge;
 import gopher.live.inventory.Inventories;
+import gopher.live.inventory.MenuBuilder;
 import gopher.live.map.Maps;
 import gopher.live.player.HostBanList;
 import gopher.live.player.Players;
@@ -84,6 +85,7 @@ public final class LiveModule implements LiveObjects {
         Players.install(synthesizer);
         HostBanList.install(synthesizer);
         Inventories.install(synthesizer);
+        context.elementTraits("menu", MenuBuilder.Traits.class.getName());
         Bars.install(context);
         Merchants.install(synthesizer);
         Boards.install(synthesizer);

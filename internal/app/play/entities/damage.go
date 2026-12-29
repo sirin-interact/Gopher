@@ -420,7 +420,7 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 		s.spray(p.Entity, e, "minecraft:damage_indicator", int32(left/2), [3]float32{0.1, 0, 0.1}, 0.2)
 	}
 	if p, ok := e.Logic.(*Player); ok {
-		p.Tire(h.exhaustion)
+		s.Tire(p, h.exhaustion, Suffering)
 		s.env.Count.Add(e, feat.Custom, "minecraft:damage_taken", tenths(left))
 	}
 	l.remember(e, h)

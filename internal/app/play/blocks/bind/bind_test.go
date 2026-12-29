@@ -113,11 +113,16 @@ func (h *hall) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, _ entity.ID, m out.
 func (h *hall) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
 func (h *hall) Send(m out.Message)                            { h.heard = append(h.heard, m) }
 
-type pockets struct{ slots [41]item.Stack }
+type pockets struct {
+	slots [41]item.Stack
+	rev   uint64
+}
 
 func (p *pockets) Get(i int) item.Stack    { return p.slots[i] }
-func (p *pockets) Set(i int, s item.Stack) { p.slots[i] = s }
+func (p *pockets) Set(i int, s item.Stack) { p.slots[i], p.rev = s, p.rev+1 }
+func (p *pockets) Rev() uint64             { return p.rev }
 func (p *pockets) Give(s item.Stack, _ int) item.Stack {
+	p.rev++
 	for i := range p.slots {
 		if p.slots[i].Count == 0 {
 			p.slots[i] = s

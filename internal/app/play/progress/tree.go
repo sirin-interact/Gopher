@@ -57,11 +57,28 @@ type trigger struct {
 	byName map[key.Key][]int32
 }
 
+// steady are the triggers that every look at a player asks about, nil when nothing wants to hear of them.
+type steady struct{ tick, place, enter, lift *trigger }
+
+func (s *steady) learn(kind key.Key, g *trigger) {
+	switch kind {
+	case tickTrigger:
+		s.tick = g
+	case placeTrigger:
+		s.place = g
+	case enterTrigger:
+		s.enter = g
+	case liftTrigger:
+		s.lift = g
+	}
+}
+
 type tree struct {
 	all      []*advancement // every one before its descendants, so that a subtree is one run
 	byName   map[key.Key]*advancement
 	criteria []*criterion // their numbers never change
 	triggers map[key.Key]*trigger
+	steady   steady
 	open     []int // by trigger, the criteria of somebody who has met none
 	slots    int
 
@@ -328,6 +345,7 @@ func (t *tree) index(c *criterion, at int32) {
 	if g == nil {
 		g = &trigger{index: len(t.triggers), byItem: map[registry.ID][]int32{}, byName: map[key.Key][]int32{}}
 		t.triggers[c.kind] = g
+		t.steady.learn(c.kind, g)
 		t.open = append(t.open, 0)
 	}
 	c.trigger = g

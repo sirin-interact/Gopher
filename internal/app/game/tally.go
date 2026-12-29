@@ -36,11 +36,32 @@ var durations = [...]key.Key{"minecraft:play_time", "minecraft:total_world_time"
 
 type statistic struct{ kind, name key.Key }
 
+// way is how a player gets around.
+type way uint8
+
+const (
+	walks way = iota
+	sprints
+	crouches
+	swims
+	dives
+	wades
+	climbs
+	glides
+	flies
+	jumps
+	ways
+)
+
+var wayNames = [ways]key.Key{"minecraft:walk_one_cm", "minecraft:sprint_one_cm", "minecraft:crouch_one_cm", "minecraft:swim_one_cm", "minecraft:walk_under_water_one_cm",
+	"minecraft:walk_on_water_one_cm", "minecraft:climb_one_cm", "minecraft:aviate_one_cm", "minecraft:fly_one_cm", "minecraft:jump"}
+
 // tally is what a player has done so far. Kinds that the game does not count keep their saved numbers.
 type tally struct {
 	counts map[statistic]int32
 	until  uint64 // tick up to which the durations are counted
 	sneaks bool
+	gone   [ways]uint64      // not in counts yet, because it grows with nearly every move
 	forced map[key.Key]int32 // custom ones that always have the same number
 }
 
@@ -71,11 +92,21 @@ func (t *tally) set(s statistic, n int32) {
 
 func (t *tally) add(kind, name key.Key, n uint64) {
 	s := statistic{kind, name}
-	t.set(s, int32(min(max(int64(t.counts[s]), 0)+int64(min(n, math.MaxInt32)), math.MaxInt32)))
+	t.set(s, grown(t.counts[s], n))
 }
 
-// settle brings the durations up to date.
+func grown(was int32, n uint64) int32 {
+	return int32(min(max(int64(was), 0)+int64(min(n, math.MaxInt32)), math.MaxInt32))
+}
+
+// settle brings the durations and ways up to date.
 func (t *tally) settle(now uint64) {
+	for i, n := range t.gone {
+		if n > 0 {
+			t.add(custom, wayNames[i], n)
+		}
+	}
+	t.gone = [ways]uint64{}
 	if now <= t.until {
 		return
 	}

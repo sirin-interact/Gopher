@@ -1142,3 +1142,57 @@ func TestEqualTreesAreCompressedOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestSomebodyDecidesWhoSeesAnEntity(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 6)
+	a, b, c := r.join(l, 1, 1, 3), r.join(l, 2, 2, 3), r.join(l, 3, 3, 3)
+	r.Asks = true
+	r.settled()
+	if a.Sees(b.body) || a.Sees(c.body) || !a.Ignores(b.body.UUID) || len(a.entities) != 0 {
+		t.Fatal("she sees them before anybody has allowed it")
+	}
+	asked := a.Sights()
+	if len(asked) != 2 || !asked[0].On || !asked[1].On {
+		t.Fatalf("asked about %v", asked)
+	}
+	a.Admit(b.body.UUID)
+	b.Sights()
+	b.body.Meta, c.body.Meta = []any{int8(0)}, []any{int8(0)}
+	for i := range 20 {
+		r.moveTo(l, b.body, 2+float64(i)/3, 2)
+		r.moveTo(l, c.body, 3+float64(i)/3, 3)
+		c.body.Meta[0], c.body.MetaDirt = int8(i), 1
+		r.step()
+	}
+	if !a.Sees(b.body) || a.Ignores(b.body.UUID) || a.Sees(c.body) || len(a.entities) != 1 {
+		t.Fatal("she does not see just the one who was allowed")
+	}
+	if len(a.Sights()) != 0 {
+		t.Error("asked again about somebody who was refused and stays")
+	}
+	for _, x := range []*client{b, c} {
+		r.moveTo(l, x.body, 90, 90)
+	}
+	r.step()
+	if gone := a.Sights(); len(gone) != 1 || gone[0].On || gone[0].Entity != b.body {
+		t.Fatalf("lost sight of %v", gone)
+	}
+	r.moveTo(l, c.body, 3, 3)
+	r.step()
+	if again := a.Sights(); len(again) != 1 || !again[0].On || again[0].Entity != c.body {
+		t.Fatalf("asked about %v when he came back", again)
+	}
+	r.Asks = false
+	a.AdmitAll()
+	r.step()
+	if !a.Sees(c.body) {
+		t.Error("he is still not there")
+	}
+	for _, x := range []*client{a, b, c} {
+		r.leave(x)
+	}
+	r.step()
+	r.checkEmpty()
+}

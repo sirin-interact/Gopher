@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -35,6 +36,8 @@ type Screens struct {
 	Maps container.Maps
 	// Count adds to the statistics of players. It may be nil.
 	Count feat.Count
+	// Worn is asked before an anvil wears off, and may be nil.
+	Worn func(p *entities.Player, w *container.Window, now registry.State, to *registry.State) bool
 }
 
 // visits are the statistics of opened windows by the class of their block.
@@ -170,7 +173,11 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 	case blocks.Crafting:
 		window = screen.CraftingTable(st)
 	case blocks.Anvil:
-		st.Used = func() { s.Blocks.AnvilUsed(at.Level, at.Pos) }
+		st.Used = func() {
+			s.Blocks.AnvilUsed(at.Level, at.Pos, func(now registry.State, to *registry.State) bool {
+				return s.Worn == nil || s.Worn(p, window, now, to)
+			})
+		}
 		window = screen.Anvil(st)
 	case blocks.Enchanting:
 		st.Used = func() { s.Blocks.Enchanted(at.Level, at.Pos) }

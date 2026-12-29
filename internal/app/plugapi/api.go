@@ -347,6 +347,7 @@ func (e endOfTick) Run(t *tick.Tick) {
 	}
 	e.sendTrees()
 	e.tellChunks()
+	e.tellSights()
 	e.sayGoodbye()
 	e.guests.deliver()
 	if e.shelves.sweep(t.Number); t.Number%sweepEvery == 0 && len(e.shelves.byID) > manyShelves {

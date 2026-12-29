@@ -23,8 +23,9 @@ func TestEvents(t *testing.T) {
 // eavesdropper is a server with a plugin that says once what it hears of each event.
 type eavesdropper struct {
 	*running
-	alice bot
-	spot  geom.BlockPos
+	alice  bot
+	spot   geom.BlockPos
+	orders string // the command of the plugin
 }
 
 // hears waits until the plugin has said something, now or before.
@@ -46,13 +47,13 @@ func (x *eavesdropper) order(format string, args ...any) {
 
 func (x *eavesdropper) refuses(event string) {
 	x.Helper()
-	x.command("ear refuse " + event)
+	x.command(x.orders + " refuse " + event)
 	x.hears("Now to refuse " + event)
 }
 
 func (x *eavesdropper) allows(event string) {
 	x.Helper()
-	x.command("ear allow " + event)
+	x.command(x.orders + " allow " + event)
 	x.hears("Now to allow " + event)
 }
 
@@ -93,29 +94,41 @@ func (x *eavesdropper) looksDown(dx float64) {
 	x.alice.must("look", x.alice.Aim(geom.Vec3{X: float64(x.spot.X) + 0.5 + dx, Y: float64(x.spot.Y), Z: float64(x.spot.Z) + 0.5}, 0))
 }
 
-func testEvents(t *testing.T, version string) {
+// eavesdrop starts a server with one of our plugins and a player.
+func eavesdrop(t *testing.T, version, plugin string) *eavesdropper {
+	t.Helper()
 	if hostProgram() == "" {
 		t.Skip("the plugin host is not built")
 	}
-	ear := filepath.Join(filepath.Dir(hostProgram()), "..", "testPlugins", "ear.jar")
-	if _, err := os.Stat(ear); err != nil {
+	jar := filepath.Join(filepath.Dir(hostProgram()), "..", "testPlugins", plugin+".jar")
+	if _, err := os.Stat(jar); err != nil {
 		t.Skip("the plugin that listens is not built")
 	}
 	k := *endToEnd(t, version)
 	k.args = hostOptions
-	r := k.start(t, k.pluginFolder(t, "level-type=flat\ndifficulty=easy\nspawn-protection=0\ngenerate-structures=false\n", ear))
-	x := &eavesdropper{running: r, alice: r.join(client.Options{Name: "Alice"})}
-	alice := x.alice
-	x.hears("EarPlugin listens to events that this server does not have yet: PlayerStatisticIncrementEvent",
-		"Heard PlayerSpawnLocationEvent Alice", "Heard PlayerChunkLoadEvent", "Heard EntitiesLoadEvent", "Heard PlayerClientLoadedWorldEvent")
+	r := k.start(t, k.pluginFolder(t, "level-type=flat\ndifficulty=easy\nspawn-protection=0\ngenerate-structures=false\n", jar))
+	return &eavesdropper{running: r, alice: r.join(client.Options{Name: "Alice"}), orders: plugin}
+}
+
+// settles brings Alice to the ground, in a world where nothing happens by itself.
+func (x *eavesdropper) settles() {
+	x.Helper()
 	x.order("gamerule minecraft:spawn_mobs false")
 	x.order("gamerule minecraft:advance_time false")
 	x.order("time set noon")
-	alice.must("arrive", alice.Ready(soon(t)))
+	x.alice.must("arrive", x.alice.Ready(soon(x.T)))
 	const ground = -60
-	alice.until("ground", func() bool { return alice.Position().Y == ground })
-	x.spot = alice.feet()
+	x.alice.until("ground", func() bool { return x.alice.Position().Y == ground })
+	x.spot = x.alice.feet()
 	x.order("kill @e[type=!player]")
+}
+
+func testEvents(t *testing.T, version string) {
+	x := eavesdrop(t, version, "ear")
+	r := x.running
+	x.hears("EarPlugin listens to events that this server does not have yet: EntityTameEvent",
+		"Heard PlayerSpawnLocationEvent Alice", "Heard PlayerChunkLoadEvent", "Heard EntitiesLoadEvent", "Heard PlayerClientLoadedWorldEvent")
+	x.settles()
 
 	x.effects()
 	x.belongings()
