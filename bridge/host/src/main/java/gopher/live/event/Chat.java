@@ -15,6 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.chat.SignedMessage;
 import net.kyori.adventure.text.Component;
@@ -31,6 +32,8 @@ import org.bukkit.event.player.PlayerChatEvent;
 final class Chat {
     private static final String USUAL_FORMAT = "<%1$s> %2$s";
     private static final long LONGEST_WAIT_MILLIS = 500;
+    /** Among those who do not see a line. */
+    private static final int CONSOLE = -1;
 
     private final Events.AsyncChat core;
     private final HostPlayer player;
@@ -164,8 +167,10 @@ final class Chat {
                 viewer.sendMessage(render(event, viewer));
             }
         }
-        int[] hidden = Live.players().of(core.viewers()).stream().filter(reader -> !sameForAll || !kept.contains(reader))
-                .mapToInt(Player::getEntityId).toArray();
+        IntStream hiddenPlayers = Live.players().of(core.viewers()).stream().filter(reader -> !sameForAll || !kept.contains(reader))
+                .mapToInt(Player::getEntityId);
+        boolean logged = event.viewers().contains(Bukkit.getConsoleSender());
+        int[] hidden = (logged ? hiddenPlayers : IntStream.concat(hiddenPlayers, IntStream.of(CONSOLE))).toArray();
         if (hidden.length > 0) {
             core.hidden(hidden);
         }

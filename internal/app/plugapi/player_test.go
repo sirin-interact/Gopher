@@ -433,7 +433,7 @@ func TestChatEvent(t *testing.T) {
 		case text.Plain("secret"):
 			x.Cancelled = true
 		case text.Plain("team"):
-			x.Hidden = []int32{c.id}
+			x.Hidden = []int32{c.id, -1}
 		default:
 			line := text.Plain("[Admin] Steve: hi")
 			x.Line = &line
@@ -448,6 +448,11 @@ func TestChatEvent(t *testing.T) {
 	}
 	if n := count[*out.PlayerChat](c); n != 0 {
 		t.Errorf("Eve got %d lines", n)
+	}
+	r.log.mu.Lock()
+	defer r.log.mu.Unlock()
+	if said := strings.Join(r.log.lines, "\n"); strings.Contains(said, "team") || !strings.Contains(said, "[Admin] Steve: hi") {
+		t.Errorf("the console hears %s", said)
 	}
 }
 

@@ -77,6 +77,7 @@ type Said struct {
 	Content   text.Text
 	To        []*Player
 	Line      *text.Text // shown instead of the name and the content
+	Unlogged  bool
 	Cancelled bool
 }
 

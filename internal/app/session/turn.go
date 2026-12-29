@@ -379,11 +379,15 @@ func (p *Player) say(m in.Chat, line string, said *Said) {
 		said.Line = &words
 	}
 	if said.Line != nil {
-		p.s.log.Infof("%s", p.s.opt.Plain(*said.Line))
+		if !said.Unlogged {
+			p.s.log.Infof("%s", p.s.opt.Plain(*said.Line))
+		}
 		p.s.toEach(said.To, &out.SystemChat{Text: *said.Line})
 		return
 	}
-	p.s.log.Infof("<%s> %s", p.profile.Name, p.s.opt.Plain(said.Content))
+	if !said.Unlogged {
+		p.s.log.Infof("<%s> %s", p.profile.Name, p.s.opt.Plain(said.Content))
+	}
 	p.s.Chat(message, said.To)
 }
 
