@@ -330,7 +330,14 @@ func trySpawners(e *insider) {
 	slowly, done := context.WithTimeout(e.Context(), time.Minute) // bots dig as if with bare hands
 	defer done()
 	go func() { _ = e.alice.Dig(slowly, spawnerAt, geom.West) }() // it would wait for the block to go, but the other spawners stay
-	e.alice.within(time.Minute, "a spawner of the stack", func() bool { return e.alice.carries(spawner) == 2 })
+	e.alice.within(time.Minute, "a spawner of the stack", func() bool {
+		for _, seen := range e.alice.Entities() {
+			if seen.Type == "minecraft:item" { // it may fall behind the other spawners
+				e.command("minecraft:tp @e[type=item] Alice")
+			}
+		}
+		return e.alice.carries(spawner) == 2
+	})
 	e.alice.seesBlock(spawnerAt, spawner)
 	e.toAlice.forget()
 	e.alice.must("open", e.alice.Open(soon(e.T), spawnerAt, geom.West))
