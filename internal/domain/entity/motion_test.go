@@ -115,6 +115,41 @@ func TestNothingGetsIntoBlocks(t *testing.T) {
 	}
 }
 
+func TestArriveSeesWhatIsAtTheEnd(t *testing.T) {
+	d := entitytest.New()
+	names := []string{"stone", "stone", "stone", "oak_slab", "oak_fence", "oak_stairs[facing=west]", "bamboo", "scaffolding", "powder_snow"}
+	r := rand.New(rand.NewPCG(5, 6))
+	counts := map[bool]int{}
+	for round := range 2 {
+		b := entitytest.NewBlocks(d, 2)
+		b.Fill(-20, 60, -20, 20, 60, 20, "stone")
+		for range 2500 {
+			b.Put(r.Int32N(40)-20, 61+r.Int32N(6), r.Int32N(40)-20, names[r.IntN(3+round*6)])
+		}
+		space, check := entity.NewShapes(d).Space(b), entity.NewShapes(d).Space(b)
+		for range 20_000 {
+			body := entity.Body{Pos: geom.Vec3{X: r.Float64()*30 - 15, Y: 61 + float64(r.IntN(12))/2, Z: r.Float64()*30 - 15}, Size: entity.Size{Width: 0.6, Height: 1.8}}
+			by := geom.Vec3{X: r.Float64() - 0.5, Z: r.Float64() - 0.5}
+			if r.IntN(2) == 0 {
+				by.Y = r.Float64() - 0.5
+			}
+			st := entity.Stance{Fallen: r.Float64() * 4, Sinks: r.IntN(2) == 0, Snow: r.IntN(2) == 0}
+			ground := r.IntN(2) == 0
+			end := entity.Grow(body.Size.At(geom.Vec3{X: body.Pos.X + by.X, Y: body.Pos.Y + by.Y, Z: body.Pos.Z + by.Z}), -1e-5, -1e-5, -1e-5)
+			want, loaded := check.Slide(body.Box(), by, 0.6, ground, st)
+			inside := loaded && check.Stuck(end, st)
+			got, blocked, ok := space.Arrive(body.Box(), by, 0.6, ground, st, end)
+			if got != want || ok != loaded || blocked != inside {
+				t.Fatalf("from %v by %v: got %v %v %v, want %v %v %v", body.Pos, by, got, blocked, ok, want, inside, loaded)
+			}
+			counts[blocked]++
+		}
+	}
+	if counts[true] < 1000 || counts[false] < 1000 {
+		t.Errorf("%v do not say much", counts)
+	}
+}
+
 func TestMoveWaitsForChunks(t *testing.T) {
 	d := entitytest.New()
 	b := entitytest.NewBlocks(d, 1)

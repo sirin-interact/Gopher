@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"image/png"
+	"maps"
 	"math"
 	"net"
 	"os"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -44,6 +47,8 @@ const (
 	iconSide   = 64
 	fastest    = 1 // compression level
 	complaints = time.Second
+
+	settleEvery = 20 * time.Second
 )
 
 // assemble builds everything that needs the version data. It runs on the tick goroutine.
@@ -142,7 +147,10 @@ func (s *site) openFiles() (*archive, error) {
 	// Changes come from the tick goroutine, which must not wait for the disk.
 	later := func(f func()) { s.background.Go(context.Background(), 0, func(context.Context, func()) { f() }) }
 	f.names.WriteLater(later, func(err error) { s.log.Warnf("Names of players could not be noted: %v", err) })
-	f.keeper = c.Keeper(later, func(err error) { s.log.Warnf("The next start will not know what was changed: %v", err) })
+	f.keeper = c.Keeper(later, func(err error) {
+		s.log.Warnf("The next start only knows what was changed when the file can be written until then: %v", err)
+	})
+	unsettled := []func() error{f.names.Settle, f.keeper.Settle}
 	for _, l := range []struct {
 		name string
 		kind store.ListKind
@@ -158,12 +166,36 @@ func (s *site) openFiles() (*archive, error) {
 		if err := list.Create(); err != nil {
 			s.log.Warnf("%v", err)
 		}
-		list.WriteLater(later, func(err error) { s.log.Errorf("The last changes will be lost when the server stops: %v", err) })
+		list.WriteLater(later, func(err error) { s.log.Errorf("The last changes wait until the file can be written: %v", err) })
+		unsettled = append(unsettled, list.Settle)
 		if *l.to = list; l.kind == store.Whitelist {
 			f.guests = list
 		}
 	}
+	s.unsettled.Store(&unsettled)
 	return f, nil
+}
+
+// settle writes the lists and settings that could not be written when they changed, for example because the disk was full.
+func (s *site) settle() error {
+	var errs []error
+	if all := s.unsettled.Load(); all != nil {
+		for _, f := range *all {
+			errs = append(errs, f())
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *site) settleAgain(quit <-chan struct{}) {
+	for {
+		select {
+		case <-quit:
+			return
+		case <-time.After(settleEvery):
+			_ = s.settle() // the first failure is in the log
+		}
+	}
 }
 
 // links is everything between the game and the sockets.
@@ -206,7 +238,7 @@ func (s *site) openLinks() (l *links, err error) {
 	}
 	l.network, err = network.New(network.Options{
 		Login: door, Codec: l.codec, Workers: s.pool.Workers(), Writers: writers, Level: level, Throttle: c.ConnectionThrottle, LoginsPerAddr: cmp.Or(c.LoginsPerIP, -1),
-		PacketRate: rate, PacketInterval: interval, DropPackets: c.PacketLimit.Drop, ProxyProtocol: c.ProxyProtocol, HideAddrs: !c.LogIPs,
+		PacketRate: rate, PacketInterval: interval, DropPackets: c.PacketLimit.Drop, Rules: s.packetRules(), ProxyProtocol: c.ProxyProtocol, HideAddrs: !c.LogIPs,
 		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Tunnel: s.tunnel(), Log: s.log,
 	})
 	return l, err
@@ -238,6 +270,21 @@ func (l *links) encode(m out.Message) ([]byte, error) {
 func (s *site) packetID(state, direction, name string) (int32, bool) {
 	id := slices.Index(s.data.Packets[state+"."+direction], name)
 	return int32(id), id >= 0
+}
+
+func (s *site) packetRules() map[int32]network.Rule {
+	rules, unknown := map[int32]network.Rule{}, []string{}
+	for _, name := range slices.Sorted(maps.Keys(s.settings.PacketLimit.Own)) {
+		if id, ok := s.packetID("play", "serverbound", strings.TrimPrefix(name, "minecraft:")); ok {
+			rules[id] = network.Rule(s.settings.PacketLimit.Own[name])
+		} else {
+			unknown = append(unknown, name)
+		}
+	}
+	if len(unknown) > 0 {
+		s.log.Warnf("packet-limiter.overrides names packets that players do not send in Minecraft %s: %s", s.data.Version.Name, strings.Join(unknown, ", "))
+	}
+	return rules
 }
 
 func (s *site) loginOptions() login.Options {
@@ -325,6 +372,7 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 			AllowFlight: c.AllowFlight, MovedTooQuickly: c.MovedTooQuickly, MovedWrongly: c.MovedWrongly, IdleTimeout: c.IdleTimeout,
 			Autosave: players, LogCommands: c.LogCommands, HideAddrs: !c.LogIPs,
 			Sample: cmp.Or(c.StatusSample, -1), ChatLines: cmp.Or(c.ChatLines, -1), CommandLines: cmp.Or(c.CommandLines, -1), Unlimited: c.FreeCommands, NoTab: !c.TabCompletion,
+			Tabs: session.Spam(c.TabLimit), Recipes: session.Spam(c.RecipeLimit), NoLegacy: !c.OldStatus, Doors: c.Doors,
 			Full: c.Kick.ServerFull, NotWhitelisted: c.Kick.Whitelist, Flying: c.Kick.FlyingPlayer, FlyingVehicle: c.Kick.FlyingVehicle, Closed: c.Kick.Shutdown,
 		},
 		World: lands.world, Terrain: watchLand(s.helper), Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
@@ -334,7 +382,7 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Relist: f.guests.Reload, Keep: f.keeper.Keep,
 		Known: accounts.known, Joined: accounts.joined, Advancements: game.Advancements{Disabled: c.DisabledAdvancements, Strict: c.StrictAdvancements, Unsaved: !c.Save.Advancements},
 		PauseAfter: c.PauseWhenEmpty, DoublingPortals: c.Exploits.PortalDuplication, Obituaries: game.Obituaries{Named: c.LogNamedDeaths, Villagers: c.LogVillagerDeaths},
-		Books: container.BookLimit{Page: c.BookPage, Share: c.BookShare}, Hidden: hiddenItems(c), SharedTime: c.SharedTime, Forced: forcedStats(c),
+		Books: container.BookLimit{Page: c.BookPage, Share: c.BookShare}, Hidden: hiddenItems(c), SharedTime: c.SharedTime, Forced: forcedStats(c), NoEmptyTeams: !c.EmptyTeams, LuckyLoot: c.LuckyLoot,
 		Ways: cmds.Ways{RidePlayers: c.RidePlayers, AskDimensions: c.AskDimensions, BookSelectors: c.BookSelectors, QuietErrors: !c.ExplainMistakes},
 	}
 	if c.Unknown != nil {

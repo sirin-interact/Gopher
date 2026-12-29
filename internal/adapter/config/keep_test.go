@@ -66,11 +66,17 @@ func TestKeeperWritesTheLastValueAndTriesAgain(t *testing.T) {
 	}
 	k.Keep("white-list", "false")
 	jobs[1]()
-	if len(failures) != 1 {
+	if len(failures) != 1 || k.Settle() == nil {
 		t.Fatalf("%v", failures)
 	}
 	if err := errors.Join(os.Remove(path), os.Rename(path+".away", path)); err != nil {
 		t.Fatal(err)
+	}
+	if err := k.Settle(); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := complete(t, dir, newest); again.Whitelist {
+		t.Error("the change is not written when the file is there again")
 	}
 	k.Keep("enforce-whitelist", "true")
 	jobs[2]()
@@ -110,6 +116,37 @@ func TestSettingsThatCannotBeKeptLeaveTheFileAlone(t *testing.T) {
 	job()
 	if got, err := os.ReadFile(path); failure == nil || err != nil || string(got) != before {
 		t.Errorf("the file has %q, %v, the failure is %v", got, err, failure)
+	}
+}
+
+func TestSettingsAreAddedCompletelyOrNotAtAll(t *testing.T) {
+	const before = "motd=Hi\n"
+	dir := folder(t, files{"server.properties": before})
+	c, err := Load(Options{Dir: dir, Version: newest, Log: &messages{}})
+	path := filepath.Join(dir, "server.properties")
+	if err := errors.Join(err, os.MkdirAll(filepath.Join(path+".tmp", "x"), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	failure := c.WriteMissing()
+	if got, err := os.ReadFile(path); failure == nil || err != nil || string(got) != before {
+		t.Errorf("the file has %q, %v, the failure is %v", got, err, failure)
+	}
+}
+
+func TestReadOnlySettingsStayAsTheyAre(t *testing.T) {
+	dir := folder(t, nil)
+	c, _ := complete(t, dir, newest)
+	path := filepath.Join(dir, "server.properties")
+	before := contents(t, dir)["server.properties"]
+	if err := os.Chmod(path, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
+	if err := c.setProperties(map[string]string{"motd": "Bye"}); err == nil && os.Getuid() != 0 {
+		t.Error("no error for a file that cannot be written")
+	}
+	if contents(t, dir)["server.properties"] != before && os.Getuid() != 0 {
+		t.Error("the file has changed")
 	}
 }
 

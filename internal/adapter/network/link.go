@@ -112,6 +112,9 @@ func (n *Network) newLink(ctx context.Context, conn Socket, tunnel Tunnel, sessi
 	return l, nil
 }
 
+// Watched reports whether plugins look at the frames on their way.
+func (l *link) Watched() bool { return l.tunnel != nil }
+
 func (l *link) ID() uint32             { return l.id }
 func (l *link) Remote() netip.AddrPort { return l.remote }
 
@@ -133,7 +136,7 @@ func (l *link) QueueOwn(frame []byte) {
 }
 
 func (l *link) QueueChat(f *buf.Frame) {
-	message, err := l.chats.parse(l.Network, f.B)
+	message, err := l.chatOf(f)
 	if err != nil {
 		l.Log.Errorf("A chat message was dropped: %v", err)
 		return

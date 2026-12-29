@@ -57,6 +57,10 @@ type Viewer struct {
 	open, openLimit int // batches
 	acknowledge     int32
 	centered        bool
+
+	heard   uint64 // number of the next shared frame
+	reading Reading
+	listed  bool // has the list of players
 }
 
 // News is a chunk that a client has got or has to forget.
@@ -81,7 +85,7 @@ func (v *Viewer) Send(m out.Message) {
 		w.out = w.append(w.out[:0], m)
 	}
 	if len(w.out) > 0 {
-		v.link.QueueOwn(w.out)
+		v.queueOwn(w.out)
 	}
 }
 
@@ -98,6 +102,7 @@ func (v *Viewer) Revive() {
 // Enter moves the viewer to a level, after its client was told to forget everything. The chunks come again from the next publish on.
 func (v *Viewer) Enter(l *tick.Level) {
 	v.Leave()
+	v.catchUp()
 	v.level = v.p.levelOf(l)
 	v.level.viewers++
 	if t := v.level.entities[v.body.ID]; t != nil {
@@ -111,6 +116,7 @@ func (v *Viewer) Leave() {
 	if l == nil {
 		return
 	}
+	v.catchUp()
 	w := &v.p.workers[0]
 	w.removed = w.removed[:0]
 	for i := range uint32(len(v.seen) * 64) {
@@ -163,6 +169,7 @@ func (v *Viewer) Acknowledge(seq int32) { v.acknowledge = max(v.acknowledge, seq
 
 // Hide takes an entity out of the viewer's sight until Show is called, also when it leaves and comes back.
 func (v *Viewer) Hide(id entity.UUID) {
+	v.catchUp()
 	if v.hidden == nil {
 		v.hidden = map[entity.UUID]struct{}{}
 	}
@@ -171,6 +178,7 @@ func (v *Viewer) Hide(id entity.UUID) {
 }
 
 func (v *Viewer) Show(id entity.UUID) {
+	v.catchUp()
 	delete(v.hidden, id)
 	v.turned = true
 }
@@ -269,7 +277,7 @@ func (v *Viewer) follow() {
 	}
 	v.area, v.next, v.turned = to, 0, true
 	if len(w.out) > 0 {
-		v.link.QueueOwn(w.out)
+		v.queueOwn(w.out)
 	}
 	v.p.chunks.View(v.link.ID(), v.level.Level, to.center, to.radius)
 }
@@ -359,7 +367,7 @@ func (w *worker) sounds(v *Viewer, list []nearby) {
 
 func (w *worker) flush(v *Viewer) {
 	if len(w.out) > 0 {
-		v.link.QueueOwn(w.out)
+		v.queueOwn(w.out)
 		w.out = w.out[:0]
 	}
 }
@@ -506,7 +514,7 @@ func (w *worker) sendChunk(v *Viewer, c *cell, first bool) bool {
 		w.out = w.append(w.out, &w.begin)
 		w.flush(v)
 	}
-	v.link.Queue(f)
+	v.Queue(f)
 	if v.trusted {
 		f.Release()
 	}

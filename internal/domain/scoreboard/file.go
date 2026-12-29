@@ -177,8 +177,8 @@ func (b *Board) loadTeam(c *nbt.Compound) error {
 	return nil
 }
 
-// Save returns the form of files, with everything that Load did not understand.
-func (b *Board) Save() *nbt.Compound {
+// Save returns the form of files, with everything that Load did not understand. Teams without members may be left out.
+func (b *Board) Save(empty bool) *nbt.Compound {
 	c := again(b.rest)
 	objectives, scores, teams := nbt.NewList(nbt.CompoundKind), nbt.NewList(nbt.CompoundKind), nbt.NewList(nbt.CompoundKind)
 	for _, o := range b.objectives {
@@ -188,7 +188,9 @@ func (b *Board) Save() *nbt.Compound {
 		}
 	}
 	for _, t := range b.teams {
-		teams.Append(t.save())
+		if empty || len(t.members) > 0 {
+			teams.Append(t.save())
+		}
 	}
 	slots := nbt.NewCompound()
 	for s, o := range b.slots {

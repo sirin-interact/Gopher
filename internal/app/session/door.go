@@ -125,8 +125,8 @@ const (
 
 func (s *Service) Status(ctx context.Context, q port.StatusQuery) port.StatusReply {
 	set, players := s.Settings(), s.Players()
-	r := port.StatusReply{Hidden: set.Hidden, MOTD: set.MOTD, Online: len(players), Max: set.Max, Icon: set.Icon, VersionName: set.VersionName, Contact: set.Contact}
-	if set.Hidden {
+	r := port.StatusReply{Hidden: set.Hidden || q.Legacy && set.NoLegacy || !set.opens(q.Host), MOTD: set.MOTD, Online: len(players), Max: set.Max, Icon: set.Icon, VersionName: set.VersionName, Contact: set.Contact}
+	if r.Hidden {
 		return r
 	}
 	if !set.Anonymous && set.Sample > 0 && len(players) > 0 {
@@ -178,6 +178,11 @@ func (s *Service) Admit(ctx context.Context, a port.LoginAttempt) (port.Admissio
 	verdict := port.Admission{Profile: a.Profile, Reason: s.closed().message}
 	opening, open := s.gate.opening()
 	if !open {
+		return verdict, nil
+	}
+	if !s.Settings().opens(a.Host) {
+		verdict.Reason = translate("multiplayer.disconnect.generic")
+		s.turnedAway(a, verdict.Reason)
 		return verdict, nil
 	}
 	verdict.OK = true

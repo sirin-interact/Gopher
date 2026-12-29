@@ -99,13 +99,12 @@ func TestStalledReaderDelaysNobody(t *testing.T) {
 			for number := range ticks {
 				slow.wantPayload(t, number, size)
 			}
-			for i := range 5 {
+			for range 5 {
 				tick()
 				slow.wantPayload(t, ticks-1, size)
-				if i == 4 && stalled.Pending() != 0 {
-					t.Error("the backlog does not end")
-				}
 			}
+			// The client may have everything before the writer has noted that it is sent.
+			eventually(t, "the end of the backlog", func() bool { return stalled.Pending() == 0 })
 		})
 	}
 }

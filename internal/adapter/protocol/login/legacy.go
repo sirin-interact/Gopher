@@ -89,7 +89,7 @@ func (s *Server) legacyPing(ctx context.Context, c *stream, remote netip.AddrPor
 }
 
 func legacyQuery(b []byte, remote netip.AddrPort) port.StatusQuery {
-	q := port.StatusQuery{Remote: remote}
+	q := port.StatusQuery{Legacy: true, Remote: remote}
 	if len(b) < legacyHeader+3 {
 		return q
 	}

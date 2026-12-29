@@ -16,12 +16,17 @@ type World struct {
 	TicksChunks, TicksBlockEntities  bool
 
 	MaxEntityCollisions int
+	CrampedPlayers      bool    // too many beings in one place hurt players too
+	CrampedClimbers     bool    // and those on a ladder
+	VehiclesCollide     bool    // also where only players do
 	ItemMergeRadius     float64 // blocks
 	OrbMergeRadius      float64 // blocks, not more than 0 to leave that to the orbs
 	ArrowDespawnTicks   int
 	Arrows              Arrows
 	ItemDespawnTicks    int
-	OwnDespawnTicks     OwnTimes // of some items
+	OwnDespawnTicks     OwnTimes       // of some items
+	Lives               map[string]int // ticks after which entities of a type vanish
+	FlyingArrows        int            // ticks after which an arrow ages without being stuck
 	MaxTNTPerTick       int
 	Tracking            Tracking
 	BlockTicks          int // scheduled ones in one tick
@@ -33,12 +38,25 @@ type World struct {
 	TNTSwims      bool
 	Knockback     bool // of explosions, for beings
 	TreasureMaps  bool
-	EndCredits    bool
-	OldTreasures  bool // maps also lead to where somebody has been
-	Refills       Refills
-	Seeds         Seeds
-	Lived         int                        // ticks that players spent near any chunk, below 0 to count them
-	FramedMaps    struct{ Marks, Every int } // in item frames
+	Frost         struct {
+		Ends        bool
+		Least, Most int // ticks between its steps
+	}
+	OverLava         int // ticks that water takes for each block above lava
+	Wires            Wires
+	Twins            Twins
+	TeamsOfAll       bool // not only players can be in a team
+	FixedCages       bool // eggs do not change what spawners make
+	Hatch, WarmHatch Int  // ticks of the egg of a sniffer
+	WholeLoot        bool // loot is not split into usual stacks
+	KeepsLoot        bool // shulker boxes that something else than a player breaks
+	WindowPause      int  // ticks between two looks for changes
+	EndCredits       bool
+	OldTreasures     bool // maps also lead to where somebody has been
+	Refills          Refills
+	Seeds            Seeds
+	Lived            int                        // ticks that players spent near any chunk, below 0 to count them
+	FramedMaps       struct{ Marks, Every int } // in item frames
 
 	Orders Orders
 
@@ -74,6 +92,15 @@ type Orders struct {
 }
 
 // Arrows are the times after which special ones vanish, where they are not those of all arrows.
+// Twins says what happens to an entity whose UUID another one has: it gets a new one unless they are Within blocks.
+type Twins struct {
+	Drop, Quiet bool
+	Within      int
+}
+
+// Wires says how redstone wires tell others about a new power.
+type Wires struct{ Quick, Inward, Vertical bool }
+
 type Arrows struct{ Creative, OfMobs, Trident Int }
 
 type OwnTimes struct {
@@ -117,6 +144,7 @@ type Spawning struct {
 	Limits    map[string]int // mobs per player
 	Ticks     map[string]int // between attempts, 0 for never
 	Despawn   map[string]DespawnRange
+	Cylinder  bool // the height counts on its own in Despawn
 	PerPlayer bool
 	Range     int  // chunks around a player
 	CountAll  bool // also mobs from spawners and plugins fill the limits
@@ -160,6 +188,9 @@ type Behavior struct {
 	BabyZombieSpeed                 float64
 	TrapHorseChance                 float64 // for each point of difficulty
 	ItemsMergeFlat                  bool
+	ItemsMergeWalled                bool           // never through blocks
+	StrayPearls                     bool           // in unloaded chunks forget who threw them
+	Banned                          []string       // NBT paths that spawn eggs and the like keep to themselves
 	MostExperience                  int            // in one orb, less than 1 for no limit
 	HangingCheck                    int            // ticks
 	FishingLeast, FishingMost       int            // ticks until something bites
@@ -179,8 +210,8 @@ type Herd struct {
 	MostAwakened       int // in one tick
 }
 
-// DespawnRange is a distance in blocks: from Soft on mobs may vanish, from Hard on they do.
-type DespawnRange struct{ Soft, Hard Int }
+// DespawnRange is a distance in blocks: from Soft on mobs may vanish, from Hard on they do. The others are for the height.
+type DespawnRange struct{ Soft, Hard, SoftUp, HardUp Int }
 
 func (s *settings) world(server Properties) World {
 	w := World{
@@ -208,6 +239,17 @@ func (s *settings) world(server Properties) World {
 		UnloadDelay:        s.duration("chunks.delay-chunk-unloads-by", "10s"),
 
 		MaxEntityCollisions: s.number("collisions.max-entity-collisions", 8, 0, math.MaxInt32),
+		CrampedPlayers:      s.flag("collisions.allow-player-cramming-damage", false),
+		CrampedClimbers:     s.flag("collisions.fix-climbing-bypassing-cramming-rule", false),
+		VehiclesCollide:     s.flag("collisions.allow-vehicle-collisions", true),
+		Lives:               s.times("entities.spawning.despawn-time", "llama_spit", "snowball"),
+		FlyingArrows:        s.number("entities.spawning.max-arrow-despawn-invulnerability", 200, math.MinInt32, math.MaxInt32),
+		OverLava:            s.number("environment.water-over-lava-flow-speed", 5, 1, math.MaxInt32),
+		Hatch:               s.optional("entities.sniffer.hatch-time", byGame, 0),
+		WarmHatch:           s.optional("entities.sniffer.boosted-hatch-time", byGame, 0),
+		WholeLoot:           !s.flag("fixes.split-overstacked-loot", true),
+		KeepsLoot:           s.flag("lootables.retain-unlooted-shulker-box-loot-table-on-non-player-break", true),
+		WindowPause:         s.number("tick-rates.container-update", 1, 1, math.MaxInt32),
 		ItemMergeRadius:     min(s.decimal("entities.behavior.merge-radius.item", 0.5), widestSearch),
 		OrbMergeRadius:      min(s.decimal("entities.behavior.merge-radius.experience", -1), widestSearch),
 		Arrows: Arrows{
@@ -303,6 +345,20 @@ func (s *settings) world(server Properties) World {
 		VoidDamageOffset:       s.decimal("environment.void-damage-min-build-height-offset", -64),
 		SignsInSpawnProtection: s.flag("spawn.allow-using-signs-inside-spawn-protection", false),
 	}
+	order := s.choice("misc.alternate-current-update-order", 0, "HORIZONTAL_FIRST_OUTWARD", "HORIZONTAL_FIRST_INWARD", "VERTICAL_FIRST_OUTWARD", "VERTICAL_FIRST_INWARD")
+	w.Wires = Wires{Quick: s.choice("misc.redstone-implementation", 0, "VANILLA", "EIGENCRAFT", "ALTERNATE_CURRENT") > 0, Inward: order%2 == 1, Vertical: order > 1}
+	switch s.choice("entities.spawning.duplicate-uuid.mode", 0, "SAFE_REGEN", "DELETE", "NOTHING", "WARN") {
+	case 1, 2:
+		w.Twins = Twins{Drop: true, Quiet: true}
+	case 3:
+		w.Twins = Twins{Drop: true}
+	}
+	w.Twins.Within = s.number("entities.spawning.duplicate-uuid.safe-regen-delete-range", 32, 0, math.MaxInt32)
+	w.TeamsOfAll = s.flag("scoreboards.allow-non-player-entities-on-scoreboards", true)
+	w.FixedCages = s.flag("entities.spawning.disable-mob-spawner-spawn-egg-transformation", false)
+	w.Frost.Ends = s.flag("environment.frosted-ice.enabled", true)
+	w.Frost.Least = s.number("environment.frosted-ice.delay.min", 20, 1, longestWait)
+	w.Frost.Most = s.number("environment.frosted-ice.delay.max", 40, 1, longestWait)
 	w.FramedMaps.Marks = s.number("maps.item-frame-cursor-limit", 128, 0, math.MaxInt32)
 	w.FramedMaps.Every = s.number("maps.item-frame-map-update-interval", 10, 1, math.MaxInt32)
 	for _, plant := range plants {
@@ -346,6 +402,9 @@ func (s *settings) behavior() Behavior {
 		LeashLength:          s.decimalOr("misc.max-leash-distance", byGame, 12),
 		BabyZombieSpeed:      s.decimal(acts+"baby-zombie-movement-modifier", 0.5),
 		TrapHorseChance:      s.decimalOr(spawns+"skeleton-horse-thunder-spawn-chance", byGame, 0.01),
+		ItemsMergeWalled:     s.flag("fixes.fix-items-merging-through-walls", false),
+		StrayPearls:          s.flag("fixes.disable-unloaded-chunk-enderpearl-exploit", false),
+		Banned:               s.list(spawns+"filtered-entity-tag-nbt-paths", "Pos", "Motion", "sleeping_pos"),
 		ItemsMergeFlat:       s.flag(acts+"only-merge-items-horizontally", false),
 		MostExperience:       s.number(acts+"experience-merge-max-value", -1, math.MinInt32, math.MaxInt32),
 		HangingCheck:         s.number("tick-rates.hanging-entity-check", 100, 1, math.MaxInt32),
@@ -397,6 +456,7 @@ func (s *settings) spawning() Spawning {
 	const prefix = "entities.spawning."
 	sp := Spawning{
 		Limits: map[string]int{}, Ticks: map[string]int{}, Despawn: map[string]DespawnRange{},
+		Cylinder:  s.choice(prefix+"despawn-range-shape", 0, "ELLIPSOID", "CYLINDER") == 1,
 		PerPlayer: s.flag(prefix+"per-player-mob-spawns", true),
 		Range:     s.number(prefix+"mob-spawn-range", 8, 0, math.MaxInt32),
 		CountAll:  s.flag(prefix+"count-all-mobs-for-spawning", false),
@@ -413,10 +473,10 @@ func (s *settings) spawning() Spawning {
 		sp.Ticks[c.name] = s.number(prefix+"ticks-per-spawn."+c.name, c.ticks, 0, math.MaxInt32)
 	}
 	for _, category := range []string{"ambient", "axolotls", "creature", "misc", "monster", "underground_water_creature", "water_ambient", "water_creature"} {
-		sp.Despawn[category] = DespawnRange{
-			Soft: s.optional(prefix+"despawn-ranges."+category+".soft", byGame, 0),
-			Hard: s.optional(prefix+"despawn-ranges."+category+".hard", byGame, 0),
-		}
+		r := DespawnRange{}
+		r.Soft, r.SoftUp = s.reach(prefix + "despawn-ranges." + category + ".soft")
+		r.Hard, r.HardUp = s.reach(prefix + "despawn-ranges." + category + ".hard")
+		sp.Despawn[category] = r
 	}
 	return sp
 }
