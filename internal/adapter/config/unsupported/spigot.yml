@@ -1,8 +1,4 @@
 settings:
-  debug: false
-  log-named-deaths: true
-  log-villager-deaths: true
   restart-on-crash: true
-  save-user-cache-on-stop-only: false
 stats:
   forced-stats: {}

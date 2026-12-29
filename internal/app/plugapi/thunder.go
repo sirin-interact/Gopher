@@ -31,6 +31,15 @@ func (a *API) flashing(bolt *entity.Entity, why entities.Thunder) bool {
 	})
 }
 
+func (b beings) Refilling(e *entity.Entity, by *entities.Player, allowed bool) bool {
+	if !b.bus.Wants(event.KindLootRefill) {
+		return allowed
+	}
+	x := event.LootRefill{P: idOf(by.Entity), ID: idOf(e), W: -1, Allowed: allowed}
+	b.bus.Fire(&x)
+	return x.Allowed
+}
+
 func (b beings) Zapping(e, bolt, into *entity.Entity) bool {
 	ok := true
 	if b.bus.Wants(event.KindEntityZap) {

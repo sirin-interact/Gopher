@@ -47,11 +47,12 @@ var insiders = []struct {
 	{"floodgate", "floodgate", nil, tryConsoles},
 	{"bedrockparity", "BedrockParity", []string{"floodgate"}, tryConsoles},
 	{"fastasyncworldedit", "FastAsyncWorldEdit", nil, tryBigEdits},
+	{"decentholograms", "DecentHolograms", nil, tryOldHolograms},
 	{"interactivechat", "InteractiveChat", []string{"protocollib", "luckperms", "placeholderapi", "vaultunlocked"}, tryChatItems},
 }
 
-// spigotNamed use the names of Spigot on versions before 26.1, which only Paper can translate.
-var spigotNamed = []string{"AxGraves", "InteractiveChat"}
+// spigotNamed use the names of Spigot on versions before 26.1.
+var spigotNamed = []string{"AxGraves", "GSit", "ImageFrame", "InteractiveChat"}
 
 // innerComplaints are errors that these plugins report on every server like this one, or without their own servers.
 var innerComplaints = []string{"[missing] org.bukkit.OfflinePlayer#incrementStatistic", "ailed to check for update",
@@ -175,6 +176,7 @@ func insiderFolder(t *testing.T, version string) (*kit, func(names ...string) []
 	if jars == "" || hostProgram() == "" {
 		t.Skip("GOPHER_INSIDERS is not set, or the plugin host is not built")
 	}
+	t.Setenv("LUCKPERMS_AUTO_INSTALL_TRANSLATIONS", "false") // it does not stop before the download has ended
 	k := *endToEnd(t, version)
 	k.args = hostOptions
 	return &k, func(names ...string) []string {
@@ -198,17 +200,16 @@ func TestInsidersAlone(t *testing.T) {
 			k, jars := insiderFolder(t, version)
 			for _, p := range insiders {
 				t.Run(p.name, func(t *testing.T) {
-					if version == provision.Versions()[0] && p.name == "GSit" {
-						t.Skip("its seats for this version know only the names of Spigot")
+					if version != provision.Versions()[0] && p.name == "DecentHolograms" {
+						t.Skip("it has no release for this version")
 					}
-					e := &insider{running: k.start(t, k.pluginFolder(t, "", jars(append(slices.Clone(p.needs), p.jar)...)...))}
+					dir := k.pluginFolder(t, "", jars(append(slices.Clone(p.needs), p.jar)...)...)
+					if version == provision.Versions()[0] && !leaveNames(t, dir, version) && slices.Contains(spigotNamed, p.name) {
+						t.Skip("GOPHER_PAPER is not set, so nobody knows the names of Spigot")
+					}
+					e := &insider{running: k.start(t, dir)}
 					if p.name != "FastAsyncWorldEdit" { // it has an adapter of its own
 						e.hasSaid("Prepared server internals for plugins")
-					}
-					if version == provision.Versions()[0] && slices.Contains(spigotNamed, p.name) {
-						e.hasSaid(p.name + " uses server internals under the names of Spigot")
-						e.join(client.Options{Name: "Alice"})
-						return
 					}
 					e.begin()
 					p.try(e)
@@ -217,6 +218,57 @@ func TestInsidersAlone(t *testing.T) {
 			}
 		})
 	}
+}
+
+// leaveNames puts the server jar of Paper into a folder, where Paper leaves it too. It needs GOPHER_PAPER, a folder in which Paper
+// of the oldest version has run.
+func leaveNames(t *testing.T, dir, version string) bool {
+	t.Helper()
+	paper := os.Getenv("GOPHER_PAPER")
+	if paper == "" {
+		return false
+	}
+	name := filepath.Join("versions", version, "paper-"+version+".jar")
+	content, err := os.ReadFile(filepath.Join(paper, name))
+	if err == nil {
+		err = os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755)
+	}
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, name), content, 0o644)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return true
+}
+
+// TestNamesOfSpigot: without the names, only the plugins that need them fail. Once they were here, they stay.
+func TestNamesOfSpigot(t *testing.T) {
+	version := provision.Versions()[0]
+	k, jars := insiderFolder(t, version)
+	dir := k.pluginFolder(t, "", jars("axgraves", "gsit", "tab")...)
+	e := &insider{running: k.start(t, dir)}
+	e.says("names of Spigot for server internals: axgraves.jar, gsit.jar. To have them translated, copy")
+	e.enter("Alice")
+	e.command("stop")
+	e.wantEnd(exitOK)
+	if n := strings.Count(e.output(), "names of Spigot"); n != 1 {
+		t.Errorf("the server spoke %d times about the names", n)
+	}
+	if !leaveNames(t, dir, version) {
+		return
+	}
+	e = &insider{running: k.start(t, dir)}
+	e.enter("Alice")
+	e.command("stop")
+	e.wantEnd(exitOK)
+	if err := os.RemoveAll(filepath.Join(dir, "versions")); err != nil {
+		t.Fatal(err)
+	}
+	e = &insider{running: k.start(t, dir)}
+	e.begin()
+	tryGraves(e)
+	e.end()
 }
 
 // TestInsidersTogether runs several of them with the plugins of the gate, which must not notice.
@@ -233,7 +285,11 @@ func testInsidersTogether(t *testing.T, version string) {
 	for _, p := range gate {
 		files = append(files, filepath.Join(others, p.jar+".jar"))
 	}
-	e := &insider{running: k.start(t, k.pluginFolder(t, "", files...))}
+	dir := k.pluginFolder(t, "", files...)
+	if version == provision.Versions()[0] {
+		leaveNames(t, dir, version)
+	}
+	e := &insider{running: k.start(t, dir)}
 	e.begin()
 	tryTabList(e)
 	tryHolograms(e)
@@ -384,6 +440,15 @@ func tryHolograms(e *insider) {
 	e.gets(e.toBob, "set_entity_data", "Hello_everybody")
 	e.toBob.forget()
 	e.alice.runs("hologram remove greeting")
+	e.gets(e.toBob, "remove_entities")
+}
+
+func tryOldHolograms(e *insider) {
+	e.alice.runs("dh create greeting Hello_everybody")
+	e.gets(e.toBob, "add_entity")
+	e.gets(e.toBob, "set_entity_data", "Hello_everybody")
+	e.toBob.forget()
+	e.alice.runs("dh delete greeting")
 	e.gets(e.toBob, "remove_entities")
 }
 

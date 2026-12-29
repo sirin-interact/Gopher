@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image/png"
 	"math"
+	"net"
 	"os"
 	"slices"
 	"sync/atomic"
@@ -81,6 +82,7 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 	})
 	levels, worlds, players := g.Parts()
 	var far *remote
+	var asked *net.UDPConn
 	return &server.Game{
 		Boot: boot, Levels: levels, Worlds: worlds, Players: players,
 		Listen: func(context.Context) error {
@@ -88,13 +90,16 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 				return err
 			}
 			s.log.Infof("Players can connect to %s", links.network.Addr())
-			far = s.listenRemote(g.Remote)
+			far, asked = s.listenRemote(g.Remote), s.listenQuery()
 			return nil
 		},
 		Serve: func(ctx context.Context) error {
 			defer report()
 			if far != nil {
 				go far.serve(ctx, s.log)
+			}
+			if asked != nil {
+				go s.answerQueries(ctx, asked, g, links.network.Addr().(*net.TCPAddr).AddrPort().Port())
 			}
 			return links.network.Serve(ctx, g.Door())
 		},
@@ -280,7 +285,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Data: s.data,
 		Memory: s.memory,
-		Levels: helped{f.level, s.helper, s.log, &root{}}, Chunks: f.chunks, Datapacks: &datapacks{pack: s.pack, dir: levelDir(c), data: s.data}, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
+		Levels: helped{f.level, s.helper, lands, s.log, &root{}}, Chunks: f.chunks, Datapacks: &datapacks{pack: s.pack, dir: levelDir(c), data: s.data}, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
 		Sessions: session.Settings{
 			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
 			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,

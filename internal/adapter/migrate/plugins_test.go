@@ -87,7 +87,7 @@ func TestReport(t *testing.T) {
 	o.Log = out.Logger()
 	must(t, Run(t.Context(), o))
 	out.Close()
-	if !strings.Contains(lines.String(), "will not work or only in part: Beta, Golf\n") {
+	if !strings.Contains(lines.String(), "may work only in part: Beta, Golf\n") {
 		t.Errorf("the log says\n%s", lines.String())
 	}
 	content, err := os.ReadFile(filepath.Join(o.Own, reportFile))
@@ -104,8 +104,8 @@ func TestReport(t *testing.T) {
 		{section("\nBackup\n", "\nGoing back\n"), "has the settings and the lists of players as they were"},
 		{section("\nGoing back\n", "\nOther worlds\n"), "delete world. Then copy from the backup: world, world_nether, world_the_end."},
 		{section("\nOther worlds\n", "\nPlugins\n"), "lobby\n"},
-		{section("\nPlugins\n", "These contain"), "There are 6."},
-		{section("These contain", "These look"), "- Beta 2.5.1\n  - Golf 7\n"},
+		{section("\nPlugins\n", "These use"), "There are 6."},
+		{section("These use", "These look"), "- Beta 2.5.1\n  - Golf 7\n"},
 		{section("These look", "These need"), "- Charlie 3\n"},
 		{section("These need", "These cannot"), "- Beta 2.5.1 needs Gamma\n"},
 		{section("These cannot", "\nSettings\n"), "d.jar: it is not a plugin"},
@@ -132,6 +132,24 @@ func TestReportOfThreeFolders(t *testing.T) {
 	const want = "To go back to Minecraft 1.20.4 with Paper, stop Gopher and delete world, world_nether, world_the_end. Then copy from the backup: world, world_nether, world_the_end.\n"
 	if text := string(content); !strings.Contains(text, want) || strings.Contains(text, "Other worlds") {
 		t.Errorf("the report is\n%s", text)
+	}
+}
+
+func TestReportOfNamesOfSpigot(t *testing.T) {
+	for _, version := range []registry.Version{v1211, v2641} {
+		dir := t.TempDir()
+		o := options(dir, version)
+		oldBukkit(t, o.Dir, v1211)
+		o.PluginFolders = []string{filepath.Join(dir, "plugins")}
+		jar(t, filepath.Join(dir, "plugins", "a.jar"), "name: Alpha\n", classFile([]string{"net/minecraft/A"}, nil))
+		names := filepath.Join(dir, "versions", version.Name, "paper-"+version.Name+".jar")
+		write(t, names, "names")
+		must(t, Run(t.Context(), o))
+		content, err := os.ReadFile(filepath.Join(o.Own, reportFile))
+		must(t, err)
+		if told := strings.Contains(string(content), "need the names in "+names); told != (version == v1211) {
+			t.Errorf("on %s the report is\n%s", version.Name, content)
+		}
 	}
 }
 

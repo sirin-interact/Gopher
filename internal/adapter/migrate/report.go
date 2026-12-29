@@ -39,6 +39,9 @@ func (t *takeover) report(ctx context.Context, r record) error {
 		p.items(other)
 	}
 	trouble := p.plugins(found)
+	if names := t.spigotNames(); names != "" && len(trouble) > 0 {
+		fmt.Fprintf(&p, "  Plugins that were built for Spigot need the names in %s. Leave that file where it is.\n", names)
+	}
 	if len(t.Settings) > 0 {
 		p.section("Settings", "Gopher uses the files of the server as they are, with these exceptions.")
 		p.items(t.Settings)
@@ -48,10 +51,19 @@ func (t *takeover) report(ctx context.Context, r record) error {
 		return err
 	}
 	if len(trouble) > 0 {
-		t.Log.Warnf("These plugins use the inside of the original server, so they will not work or only in part: %s", strings.Join(trouble, ", "))
+		t.Log.Warnf("These plugins use the inside of the original server, so some of them may work only in part: %s", strings.Join(trouble, ", "))
 	}
 	t.Log.Infof("Everything about the change to Gopher, and how to go back, is in %s", name)
 	return nil
+}
+
+// spigotNames finds the server jar that Paper made. Up to Minecraft 1.21.11 it says what Spigot calls the inside of the server.
+func (t *takeover) spigotNames() string {
+	name := filepath.Join(filepath.Dir(t.Own), "versions", t.Version.Name, "paper-"+t.Version.Name+".jar")
+	if !strings.HasPrefix(t.Version.Name, "1.") || !exists(name) {
+		return ""
+	}
+	return name
 }
 
 // page is a text in sections.
@@ -155,7 +167,7 @@ func (p *page) plugins(all []plugin) (trouble []string) {
 		title string
 		list  []string
 	}{
-		{"These contain code for the inside of the original server, which Gopher does not have. They will not work, or only in part:", links},
+		{"These use the inside of the original server. Gopher has the parts that most plugins need, but some may work only in part:", links},
 		{"These look for the inside of the original server when they start. Some can do without it:", looks},
 		{"These need other plugins that are not here:", lonely},
 		{"These cannot be loaded:", broken},

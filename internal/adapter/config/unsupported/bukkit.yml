@@ -1,5 +1,0 @@
-chunk-gc:
-  period-in-ticks: 600
-settings:
-  deprecated-verbose: default
-  query-plugins: true

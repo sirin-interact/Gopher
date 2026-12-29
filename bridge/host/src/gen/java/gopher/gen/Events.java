@@ -145,6 +145,8 @@ public final class Events {
             case 226 -> new BlockHears(in);
             case 227 -> new SculkBloom(in);
             case 235 -> new PlayerConfigured(in);
+            case 290 -> new ServerQuery(in);
+            case 291 -> new LootRefill(in);
             case 250 -> new PlayerPick(in);
             case 251 -> new BellRing(in);
             case 252 -> new BeaconEffect(in);
@@ -6170,6 +6172,232 @@ public final class Events {
             }
             if ((changed & 0x2) != 0) {
                 out.opt(this.kick, Out::bytes);
+            }
+        }
+    }
+
+    public static final class ServerQuery extends Event {
+        public static final int NUMBER = 290;
+        private final String address;
+        private final boolean full;
+        private final boolean listed;
+        private final byte[] motd;
+        private String line;
+        private String version;
+        private String map;
+        private int online;
+        private int max;
+        private String host;
+        private int port_;
+        private List<String> names;
+        private String software;
+        private List<String> plugins;
+
+        ServerQuery(In in) {
+            super(NUMBER, false);
+            this.address = in.str();
+            this.full = in.bool();
+            this.listed = in.bool();
+            this.motd = in.bytes();
+            this.line = in.str();
+            this.version = in.str();
+            this.map = in.str();
+            this.online = in.i32();
+            this.max = in.i32();
+            this.host = in.str();
+            this.port_ = in.i32();
+            this.names = in.list(In::str);
+            this.software = in.str();
+            this.plugins = in.list(In::str);
+        }
+
+        public String address() {
+            return this.address;
+        }
+
+        public boolean full() {
+            return this.full;
+        }
+
+        public boolean listed() {
+            return this.listed;
+        }
+
+        public byte[] motd() {
+            return this.motd;
+        }
+
+        public String line() {
+            return this.line;
+        }
+
+        public void line(String v) {
+            this.line = v;
+            changed |= 0x1;
+        }
+
+        public String version() {
+            return this.version;
+        }
+
+        public void version(String v) {
+            this.version = v;
+            changed |= 0x2;
+        }
+
+        public String map() {
+            return this.map;
+        }
+
+        public void map(String v) {
+            this.map = v;
+            changed |= 0x4;
+        }
+
+        public int online() {
+            return this.online;
+        }
+
+        public void online(int v) {
+            this.online = v;
+            changed |= 0x8;
+        }
+
+        public int max() {
+            return this.max;
+        }
+
+        public void max(int v) {
+            this.max = v;
+            changed |= 0x10;
+        }
+
+        public String host() {
+            return this.host;
+        }
+
+        public void host(String v) {
+            this.host = v;
+            changed |= 0x20;
+        }
+
+        public int port_() {
+            return this.port_;
+        }
+
+        public void port_(int v) {
+            this.port_ = v;
+            changed |= 0x40;
+        }
+
+        public List<String> names() {
+            return this.names;
+        }
+
+        public void names(List<String> v) {
+            this.names = v;
+            changed |= 0x80;
+        }
+
+        public String software() {
+            return this.software;
+        }
+
+        public void software(String v) {
+            this.software = v;
+            changed |= 0x100;
+        }
+
+        public List<String> plugins() {
+            return this.plugins;
+        }
+
+        public void plugins(List<String> v) {
+            this.plugins = v;
+            changed |= 0x200;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.str(this.line);
+            }
+            if ((changed & 0x2) != 0) {
+                out.str(this.version);
+            }
+            if ((changed & 0x4) != 0) {
+                out.str(this.map);
+            }
+            if ((changed & 0x8) != 0) {
+                out.i32(this.online);
+            }
+            if ((changed & 0x10) != 0) {
+                out.i32(this.max);
+            }
+            if ((changed & 0x20) != 0) {
+                out.str(this.host);
+            }
+            if ((changed & 0x40) != 0) {
+                out.i32(this.port_);
+            }
+            if ((changed & 0x80) != 0) {
+                out.list(this.names, Out::str);
+            }
+            if ((changed & 0x100) != 0) {
+                out.str(this.software);
+            }
+            if ((changed & 0x200) != 0) {
+                out.list(this.plugins, Out::str);
+            }
+        }
+    }
+
+    public static final class LootRefill extends Event {
+        public static final int NUMBER = 291;
+        private final int p;
+        private final int id;
+        private final int w;
+        private final Pos block;
+        private boolean allowed;
+
+        LootRefill(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.id = in.i32();
+            this.w = in.i32();
+            this.block = in.pos();
+            this.allowed = in.bool();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public boolean allowed() {
+            return this.allowed;
+        }
+
+        public void allowed(boolean v) {
+            this.allowed = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.bool(this.allowed);
             }
         }
     }

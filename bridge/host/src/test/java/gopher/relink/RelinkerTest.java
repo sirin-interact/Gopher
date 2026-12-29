@@ -76,14 +76,14 @@ class RelinkerTest {
                     jar.write(damage(entry.getValue(), random));
                 }
             }
-            assertDoesNotThrow(() -> new Relinker(INDEX, file, true, QUIET));
+            assertDoesNotThrow(() -> new Relinker(INDEX, file, true, true, QUIET));
         }
     }
 
     @Test
     void damagedClassesAreLeftForTheVirtualMachineToRefuse() throws IOException {
         Map<String, byte[]> classes = classesOf(OLD_PLUGIN);
-        Relinker relinker = new Relinker(INDEX, OLD_PLUGIN, true, QUIET);
+        Relinker relinker = new Relinker(INDEX, OLD_PLUGIN, true, true, QUIET);
         Random random = new Random(1);
         for (int round = 0; round < 2000; round++) {
             classes.forEach((name, bytes) -> {
@@ -116,7 +116,7 @@ class RelinkerTest {
             jar.putNextEntry(new ZipEntry(path));
             jar.write(original);
         }
-        byte[] adapted = new Relinker(INDEX, file, false, QUIET).process(path, original);
+        byte[] adapted = new Relinker(INDEX, file, false, true, QUIET).process(path, original);
         Class<?> types = new ClassLoader(RelinkerTest.class.getClassLoader()) {
             Class<?> define() {
                 return defineClass(name, adapted, 0, adapted.length);

@@ -1,7 +1,11 @@
 package gopher.nms;
 
+import gopher.relink.SpigotNames;
+import gopher.relink.Translation;
+import gopher.synth.ClassIndex;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -22,22 +26,28 @@ final class JarScan {
     private static final String INTERNALS = "net/minecraft/";
     /** Comes with the official server, too. */
     private static final String ACCOUNTS = "com/mojang/authlib/";
+    private static final String CRAFT = Differences.spigotPlace();
 
     final String plugin;
     /** Name and descriptor of each method that is called on an official class. */
     final Set<String> calls = new HashSet<>();
+    private final Path file;
     private boolean linked;
+    /** Whether it names internals like Spigot does. */
+    private boolean foreign;
 
     /** Reads only the name. */
-    private JarScan(JarFile jar) throws IOException {
+    private JarScan(Path file, JarFile jar) throws IOException {
+        this.file = file;
         plugin = name(jar);
     }
 
     static JarScan of(Path file, InternalsList known) throws IOException {
         try (JarFile jar = new JarFile(file.toFile(), false)) {
-            JarScan scan = new JarScan(jar);
+            JarScan scan = new JarScan(file, jar);
             if (known.mayNeedInternals(scan.plugin)) {
-                scan.readClasses(jar);
+                scan.readClasses(jar, null);
+                scan.foreign = scan.linked && SpigotNames.concern(jar);
             }
             return scan;
         }
@@ -46,6 +56,23 @@ final class JarScan {
     /** Whether any class names an official one, be it only in the type of a method. */
     boolean isLinked() {
         return linked;
+    }
+
+    /** Finds the calls of a foreign plugin once more under the names that the methods have here. */
+    void translate(ClassIndex official) {
+        try (JarFile jar = new JarFile(file.toFile(), false)) {
+            Translation translation = Translation.of(jar, official);
+            if (translation != null) {
+                calls.clear();
+                readClasses(jar, translation);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("reading " + file, e);
+        }
+    }
+
+    boolean isForeign() {
+        return foreign;
     }
 
     private static String name(JarFile jar) throws IOException {
@@ -63,12 +90,13 @@ final class JarScan {
         return "";
     }
 
-    private void readClasses(JarFile jar) throws IOException {
+    private void readClasses(JarFile jar, Translation translation) throws IOException {
         for (JarEntry entry : Collections.list(jar.entries())) {
             if (entry.getName().endsWith(".class")) {
                 try (InputStream in = jar.getInputStream(entry)) {
-                    read(ByteBuffer.wrap(in.readAllBytes()));
-                } catch (IndexOutOfBoundsException e) {
+                    byte[] classFile = in.readAllBytes();
+                    read(ByteBuffer.wrap(translation == null ? classFile : translation.translate(classFile)));
+                } catch (RuntimeException e) {
                     continue; // obfuscators leave files that are no classes
                 }
             }
@@ -76,6 +104,7 @@ final class JarScan {
     }
 
     private void read(ByteBuffer in) {
+        String place = CRAFT == null ? null : CRAFT.replace('.', '/');
         int[] offsets = ConstantOffsets.of(in);
         int self = offsets[offsets.length - 1] + 2;
         boolean isChild = !text(in, offsets, offset(in, offsets, self + 2) + 1).equals("java/lang/Object");
@@ -88,7 +117,7 @@ final class JarScan {
             switch (in.get(at)) {
                 case 1 -> {
                     String text = ConstantOffsets.text(in, at);
-                    linked |= text.contains(INTERNALS) || text.contains(ACCOUNTS);
+                    linked |= text.contains(INTERNALS) || text.contains(ACCOUNTS) || place != null && text.contains(place);
                 }
                 case 10, 11 -> {
                     int owner = offset(in, offsets, at + 1);

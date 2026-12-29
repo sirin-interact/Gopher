@@ -59,7 +59,7 @@ var outsiders = []struct {
 		"CarbonChat/channels/global.conf": channelOf("global", "<display_name>: <message>"),
 		"CarbonChat/channels/staff.conf":  channelOf("staff", "[staff] <display_name>: <message>")}, nil, tryChannels},
 	{"bluemap", "BlueMap", "26.1.2", nil, nil, nil, tryMap},
-	{"imageframe", "ImageFrame", "26.1.2", nil, map[string]string{"ImageFrame/config.yml": "UploadService:\n  Enabled: false\n  WebServer:\n    Host: 127.0.0.1\n    Port: PORT\n" +
+	{"imageframe", "ImageFrame", "", nil, map[string]string{"ImageFrame/config.yml": "UploadService:\n  Enabled: false\n  WebServer:\n    Host: 127.0.0.1\n    Port: PORT\n" +
 		"Updater: false\n"}, nil, tryPictures},
 }
 
@@ -101,6 +101,9 @@ func TestOutsiders(t *testing.T) {
 						files = append(files, jar)
 					}
 					e := &outsider{dir: k.pluginFolder(t, "", files...)}
+					if version == versions[0] && !leaveNames(t, e.dir, version) && slices.Contains(spigotNamed, p.name) {
+						t.Skip("GOPHER_PAPER is not set, so nobody knows the names of Spigot")
+					}
 					e.prepare(t, p.files)
 					e.running = k.start(t, e.dir)
 					p.try(e)

@@ -92,6 +92,7 @@ public final class Relinker {
     /** Only used once server internals are there. */
     private static final ClassDesc BRIDGES = ClassDesc.of("gopher.nms.Bridges");
     private static final ClassDesc HANDLES = ClassDesc.of("gopher.nms.Handles");
+    private static final ClassDesc REFLECTIONS = descOf(Reflections.class);
     private static final MethodTypeDesc CONVERSION = MethodTypeDesc.of(CD_Object, CD_Object, CD_Class);
 
     private final ClassIndex index;
@@ -100,35 +101,81 @@ public final class Relinker {
     private final Map<String, String> types;
     /** Whether the plugin is from before 1.13 and means the old materials. */
     private final boolean legacy;
+    private final boolean hasInternals;
     private final LinkReport report;
     private final Logger logger;
+    /** Null when the plugin has the right names. */
+    private Translation translation;
+    /** Whether the plugin may have names of Spigot. The first scan finds out whether it has any at all. */
+    private boolean foreign;
+    /** Whether the plugin has names that nobody can translate here. */
+    private boolean untranslated;
 
     private static ClassDesc descOf(Class<?> type) {
         return type.describeConstable().orElseThrow();
     }
 
-    /** Scans the jar. Plugins from before 1.13 have no API version, but others may have forgotten it. */
-    public Relinker(ClassIndex index, Path jar, boolean versionless, Logger logger) {
+    /**
+     * Scans the jar. Plugins from before 1.13 have no API version, but others may have forgotten it. Some plugins do not
+     * see the internals that are there for others.
+     */
+    public Relinker(ClassIndex index, Path jar, boolean versionless, boolean seesInternals, Logger logger) {
         this.index = index;
         this.jar = jar;
         this.logger = logger;
+        hasInternals = seesInternals && index.find(OFFICIAL_SERVER) != null;
         names = new ApiNames(index);
         types = names.renamedTypes();
         legacy = versionless && !namesNewMaterial();
-        report = scan();
+        foreign = hasInternals && isForeign();
+        LinkReport first = scan();
+        if (foreign) {
+            readNames();
+        }
+        report = translation == null ? first : scan();
     }
 
     public LinkReport report() {
         return report;
     }
 
-    private boolean hasInternals() {
-        return index.find(OFFICIAL_SERVER) != null;
+    private boolean isForeign() {
+        try (JarFile file = new JarFile(jar.toFile(), false)) {
+            return SpigotNames.concern(file);
+        } catch (IOException e) {
+            logger.log(Level.FINE, "Cannot read the manifest of " + jar.getFileName(), e);
+            return false;
+        }
+    }
+
+    private void readNames() {
+        try (JarFile file = new JarFile(jar.toFile(), false)) {
+            translation = Translation.of(file, index);
+            untranslated = translation == null;
+        } catch (IOException e) {
+            logger.log(Level.WARNING, "Cannot translate " + jar.getFileName(), e);
+        }
+    }
+
+    private byte[] translated(String path, byte[] classFile) {
+        if (translation == null) {
+            if (untranslated && SpigotNames.areNeeded(classFile)) {
+                untranslated = false;
+                SpigotNames.missedBy(jar);
+            }
+            return classFile;
+        }
+        try {
+            return translation.translate(classFile);
+        } catch (RuntimeException e) {
+            logger.log(Level.WARNING, "Cannot translate " + path + " of " + jar.getFileName() + ", using it as it is", e);
+            return classFile;
+        }
     }
 
     /** Cloud, which many plugins carry along for their commands, looks for the argument types of the game there. */
     private boolean findsArguments(String type) {
-        return type.endsWith(CLOUD_ARGUMENTS) && !hasInternals();
+        return type.endsWith(CLOUD_ARGUMENTS) && !hasInternals;
     }
 
     private static byte[] withOwnArguments(ClassModel model) {
@@ -153,7 +200,8 @@ public final class Relinker {
     }
 
     /** The class as it can be linked today. Most classes are returned untouched. */
-    public byte[] process(String path, byte[] classFile) {
+    public byte[] process(String path, byte[] original) {
+        byte[] classFile = translated(path, original);
         if (!report.adapted().contains(path)) {
             return classFile;
         }
@@ -162,13 +210,14 @@ public final class Relinker {
             if (findsArguments(model.thisClass().asInternalName())) {
                 return withOwnArguments(model);
             }
+            ClassDesc self = model.thisClass().asSymbol();
             boolean formerEnums = mentionsFormerEnum(model);
             boolean keepsSets = givesSetsToTheGame(model);
             byte[] rewritten = writer().transformClass(model, ClassTransform.transformingMethodBodies(
                     (code, element) -> {
                         boolean kept = keepsSets && element instanceof InvokeInstruction call
                                 && call.owner().asInternalName().equals(ENUM_SET);
-                        if (kept || !rewrite(code, element, formerEnums)) {
+                        if (kept || !rewrite(code, element, formerEnums, self)) {
                             code.with(element);
                         }
                     }));
@@ -288,7 +337,7 @@ public final class Relinker {
                     }
                 } else if (entry instanceof MemberRefEntry member) {
                     changed |= ApiNames.isApi(member.owner().asInternalName()) ? needsWork(member)
-                            : readsHandle(member) || isOfficialTick(member);
+                            : readsHandle(member) || isOfficialTick(member) || looksForNames(member);
                 }
             }
             if (enumSet) {
@@ -305,7 +354,12 @@ public final class Relinker {
             String owner = member.owner().asInternalName();
             boolean direct = owner.equals(CRAFT_STACK) && member.name().equalsString(HANDLE);
             boolean reflected = owner.equals(FIELD) && member.name().equalsString("get");
-            return (direct || reflected) && hasInternals();
+            return (direct || reflected) && hasInternals;
+        }
+
+        private boolean looksForNames(MemberRefEntry member) {
+            return translation != null && Reflections.replace(member.owner().asInternalName(), member.name().stringValue(),
+                    member.type().stringValue());
         }
 
         private boolean needsWork(MemberRefEntry member) {
@@ -372,10 +426,13 @@ public final class Relinker {
                 }
             }
             Scan scan = new Scan(own);
+            boolean namesInternals = false;
             for (String name : own) {
                 String path = name + CLASS_SUFFIX;
                 try (InputStream in = file.getInputStream(file.getJarEntry(path))) {
                     byte[] classFile = in.readAllBytes();
+                    namesInternals = namesInternals || foreign && SpigotNames.areInternalsIn(classFile);
+                    classFile = translation == null ? classFile : translation.translate(classFile);
                     byte[] renamed = withRenamedTypes(classFile);
                     if (renamed != classFile) {
                         scan.adapted.add(path);
@@ -385,6 +442,7 @@ public final class Relinker {
                     logger.log(Level.FINE, "Cannot read " + name + " of " + jar.getFileName(), e);
                 }
             }
+            foreign = namesInternals;
             return scan.finish();
         } catch (IOException e) {
             logger.log(Level.WARNING, "Cannot scan " + jar.getFileName() + ", its classes are used as they are", e);
@@ -468,7 +526,7 @@ public final class Relinker {
         return List.of("compareTo", "getDeclaringClass", "name", "ordinal", "equals", "hashCode", "toString").contains(name);
     }
 
-    private boolean rewrite(CodeBuilder code, CodeElement element, boolean formerEnums) {
+    private boolean rewrite(CodeBuilder code, CodeElement element, boolean formerEnums, ClassDesc self) {
         return switch (element) {
             case NewObjectInstruction creation
                     when formerEnums && creation.className().asInternalName().equals(ENUM_MAP) -> {
@@ -477,8 +535,8 @@ public final class Relinker {
             }
             case FieldInstruction access -> rewriteField(code, access);
             case InvokeInstruction call when legacy && passesMaterial(call.owner().asInternalName(),
-                    call.name().stringValue(), call.type().stringValue()) -> rewriteOldCall(code, call, formerEnums);
-            case InvokeInstruction call -> rewriteCall(code, call, formerEnums);
+                    call.name().stringValue(), call.type().stringValue()) -> rewriteOldCall(code, call, formerEnums, self);
+            case InvokeInstruction call -> rewriteCall(code, call, formerEnums, self);
             case InvokeDynamicInstruction call -> rewriteReferences(code, call);
             default -> false;
         };
@@ -522,7 +580,7 @@ public final class Relinker {
     }
 
     /** Old code only sees old materials, everything else only those of today. */
-    private boolean rewriteOldCall(CodeBuilder code, InvokeInstruction call, boolean formerEnums) {
+    private boolean rewriteOldCall(CodeBuilder code, InvokeInstruction call, boolean formerEnums, ClassDesc self) {
         String owner = call.owner().asInternalName();
         String name = call.name().stringValue();
         MethodTypeDesc type = call.typeSymbol();
@@ -533,7 +591,7 @@ public final class Relinker {
             }
             modernMaterials(code, arguments);
         }
-        if (!rewriteCall(code, call, formerEnums)) {
+        if (!rewriteCall(code, call, formerEnums, self)) {
             code.with(call);
         }
         if (type.returnType().equals(CD_MATERIAL)) {
@@ -571,7 +629,7 @@ public final class Relinker {
                 && member.name().equalsString("tick") && member.type().equalsString("()V");
     }
 
-    private boolean rewriteCall(CodeBuilder code, InvokeInstruction call, boolean formerEnums) {
+    private boolean rewriteCall(CodeBuilder code, InvokeInstruction call, boolean formerEnums, ClassDesc self) {
         if (call.opcode() == Opcode.INVOKESPECIAL && isOfficialTick(call.method())) {
             code.pop();
             return true;
@@ -579,9 +637,13 @@ public final class Relinker {
         String owner = call.owner().asInternalName();
         String name = call.name().stringValue();
         MethodTypeDesc type = call.typeSymbol();
+        if (translation != null && call.opcode() != Opcode.INVOKESPECIAL
+                && Reflections.replace(owner, name, type.descriptorString())) {
+            return lookUp(code, call, self);
+        }
         switch (owner) {
             case FIELD -> {
-                boolean concernsUs = name.equals("get") && hasInternals();
+                boolean concernsUs = name.equals("get") && hasInternals;
                 if (concernsUs) {
                     code.invokestatic(HANDLES, "read", type.insertParameterTypes(0, ClassDesc.ofInternalName(FIELD)));
                 }
@@ -603,6 +665,19 @@ public final class Relinker {
                 return ApiNames.isApi(owner) && index.find(owner) != null && rewriteApiCall(code, call, owner, name, type);
             }
         }
+    }
+
+    private static boolean lookUp(CodeBuilder code, InvokeInstruction call, ClassDesc self) {
+        String name = call.name().stringValue();
+        MethodTypeDesc type = call.typeSymbol();
+        if (Reflections.needsCaller(name, type.descriptorString())) {
+            code.loadConstant(self);
+            type = type.insertParameterTypes(type.parameterCount(), CD_Class);
+        } else if (call.opcode() != Opcode.INVOKESTATIC) {
+            type = type.insertParameterTypes(0, call.owner().asSymbol());
+        }
+        code.invokestatic(REFLECTIONS, name, type);
+        return true;
     }
 
     /** Method references such as InventoryView::getTitle name the kind of their owner as well. */

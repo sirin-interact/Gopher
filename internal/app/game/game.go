@@ -54,6 +54,8 @@ type World struct {
 	Frames cartography.Frames
 	// NoTreasure keeps maps in chests from leading somewhere.
 	NoTreasure bool
+	// OldTreasures lets them also lead to where somebody has been.
+	OldTreasures bool
 	// OpenSigns lets everybody use the signs near the spawn.
 	OpenSigns bool
 	// Beings and Blocks are what the owner has decided about them.

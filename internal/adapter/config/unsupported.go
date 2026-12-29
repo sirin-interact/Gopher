@@ -13,11 +13,10 @@ import (
 var unsupportedFiles embed.FS
 
 // unsupported holds the settings without effect and their defaults. What has no meaning in Gopher is not listed and passes silently.
-var unsupported = struct{ properties, global, world, bukkit, spigot, spigotWorld, commands *yaml.Node }{
+var unsupported = struct{ properties, global, world, spigot, spigotWorld, commands *yaml.Node }{
 	properties:  table("properties"),
 	global:      table("global"),
 	world:       table("world"),
-	bukkit:      table("bukkit"),
 	spigot:      table("spigot"),
 	spigotWorld: table("spigot-world"),
 	commands:    table("commands"),

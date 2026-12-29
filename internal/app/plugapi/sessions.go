@@ -55,6 +55,20 @@ func (c crowd) Ping(ctx context.Context, q port.StatusQuery, r *port.StatusReply
 	}
 }
 
+const queryLimit = 3 * time.Second // for the plugins
+
+// Query lets the plugins have a say in what a monitoring program learns. They are only named with listed.
+func (a *API) Query(ctx context.Context, from string, full, listed bool, motd text.Text, x *port.Census) {
+	ctx, cancel := context.WithTimeout(ctx, queryLimit)
+	defer cancel()
+	e := event.ServerQuery{Address: from, Full: full, Listed: listed, Motd: motd, Line: x.MOTD, Version: x.Version, Map: x.Map,
+		Online: int32(x.Online), Max: int32(x.Max), Host: x.Host, Port: int32(x.Port), Names: x.Names, Software: x.Software}
+	if a.bus.FireAsync(ctx, &e) != nil {
+		return
+	}
+	*x = port.Census{MOTD: e.Line, Version: e.Version, Map: e.Map, Online: int(e.Online), Max: int(e.Max), Host: e.Host, Port: uint16(e.Port), Names: e.Names, Software: e.Software, Plugins: e.Plugins}
+}
+
 func (c crowd) PreLogin(ctx context.Context, a port.LoginAttempt, v *port.Admission) error {
 	if !c.bus.Wants(event.KindAsyncPlayerPreLogin) {
 		return nil

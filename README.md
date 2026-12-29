@@ -83,6 +83,8 @@ If a plugin freezes or crashes the JVM, Gopher saves the world, disconnects the 
 
 Plugins that use `net.minecraft` or hook into Netty, such as ProtocolLib, ViaVersion and TAB, get the original classes from Mojang's server file on your machine. Packets take the detour through the JVM only while such a plugin is installed.
 
+On 1.21.11, plugins built against the names of Spigot are translated as on Paper; the names come from the server jar that Paper left in `versions`, or that you put into `.gopher/names`.
+
 ### New Minecraft versions are mostly data
 
 Blocks, items, recipes, loot tables, packet IDs and collision shapes are not in this repository. On the first start Gopher reads them from the official server and keeps them as a compact pack. A new version needs code only where a packet layout or a game mechanic changed. A conformance test then feeds our packets to Mojang's own decoders.
@@ -135,7 +137,7 @@ The first start copies the world to `.gopher/backups`, converts it if necessary,
 ## What's missing
 
 - Raids, the wither and the dragon fight, and the AI of some mobs
-- Some settings of Paper, such as the seeds of structures. The server names those you have changed at startup.
+- Some settings of Paper, such as the obfuscation of items. The server names those you have changed at startup.
 - macOS builds exist but are barely tested
 
 ## Development

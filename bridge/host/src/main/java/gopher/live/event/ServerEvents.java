@@ -1,6 +1,10 @@
 package gopher.live.event;
 
 import com.destroystokyo.paper.event.server.AsyncTabCompleteEvent;
+import com.destroystokyo.paper.event.server.GS4QueryEvent;
+import com.destroystokyo.paper.event.server.GS4QueryEvent.QueryResponse;
+import com.destroystokyo.paper.event.server.GS4QueryEvent.QueryResponse.PluginInformation;
+import com.destroystokyo.paper.event.server.GS4QueryEvent.QueryType;
 import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
 import com.destroystokyo.paper.network.StatusClient;
 import com.destroystokyo.paper.profile.PlayerProfile;
@@ -29,9 +33,12 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.command.CommandSender;
@@ -58,6 +65,7 @@ final class ServerEvents {
             CachedServerIcon.class, String.class));
 
     private static final int UNTOLD = -1;
+    private static final int LAST_PORT = 65535;
 
     private ServerEvents() {}
 
@@ -68,6 +76,8 @@ final class ServerEvents {
         bridge.on(Events.AsyncTabComplete.NUMBER, ServerEvents::complete, AsyncTabCompleteEvent.class);
         bridge.on(Events.UnknownCommand.NUMBER, ServerEvents::unknown, UnknownCommandEvent.class);
         bridge.on(Events.ServerListPing.NUMBER, ServerEvents::ping, ServerListPingEvent.class);
+        bridge.on(Events.ServerQuery.NUMBER, ServerEvents::query, GS4QueryEvent.class);
+        bridge.always(Events.ServerQuery.NUMBER);
         bridge.<Events.MapBegin>on(Events.MapBegin.NUMBER, e -> Live.maps().begin(e.info()), MapInitializeEvent.class);
         bridge.<Events.MapRender>on(Events.MapRender.NUMBER, e -> Live.maps().render(e.looks()));
         bridge.always(Events.MapRender.NUMBER);
@@ -167,6 +177,36 @@ final class ServerEvents {
             String host = client(self).host;
             return host.isEmpty() ? null : InetSocketAddress.createUnresolved(host, Bukkit.getPort());
         }
+    }
+
+    /** Always runs, because only the host knows the plugins. */
+    private static void query(Events.ServerQuery e) {
+        String motd = LegacyComponentSerializer.legacySection().serialize(Wire.text(e.motd()));
+        String software = Bukkit.getName() + " on " + Bukkit.getBukkitVersion();
+        Collection<PluginInformation> plugins = !e.listed() ? List.of() : Arrays.stream(Bukkit.getPluginManager().getPlugins())
+                .map(plugin -> PluginInformation.of(plugin.getName(), plugin.getPluginMeta().getVersion())).toList();
+        if (EventBridge.hasListener(GS4QueryEvent.getHandlerList())) {
+            QueryResponse usual = QueryResponse.builder().motd(motd).gameVersion(e.version()).map(e.map())
+                    .currentPlayers(e.online()).maxPlayers(e.max()).hostname(e.host()).port(Math.clamp(e.port_(), 1, LAST_PORT)).players(e.names())
+                    .serverVersion(software).plugins(plugins).build();
+            GS4QueryEvent event = new GS4QueryEvent(e.full() ? QueryType.FULL : QueryType.BASIC,
+                    Addresses.parse(e.address()).getAddress(), usual);
+            Bukkit.getPluginManager().callEvent(event);
+            QueryResponse answer = event.getResponse();
+            motd = answer.getMotd();
+            software = answer.getServerVersion();
+            plugins = answer.getPlugins();
+            e.version(answer.getGameVersion());
+            e.map(answer.getMap());
+            e.online(answer.getCurrentPlayers());
+            e.max(answer.getMaxPlayers());
+            e.host(answer.getHostname());
+            e.port_(answer.getPort());
+            e.names(List.copyOf(answer.getPlayers()));
+        }
+        e.line(motd);
+        e.software(software);
+        e.plugins(plugins.stream().map(plugin -> (plugin.getName() + ' ' + plugin.getVersion()).replace(';', ',')).toList());
     }
 
     private static void ping(Events.ServerListPing e) {

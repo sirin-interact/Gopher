@@ -59,7 +59,7 @@ public final class EventSamples {
     /** Blocks that an event is about. Everywhere else it is stone. */
     private static final Map<String, Material> BLOCKS = Map.of("SignChange", Material.OAK_SIGN,
             "PlayerBedEnter", Material.RED_BED, "BlockDispense", Material.DISPENSER, "BlockRedstone", Material.REDSTONE_WIRE, "PlayerOpenSign", Material.OAK_SIGN,
-            "Cook", Material.FURNACE, "Brew", Material.BREWING_STAND, "CauldronLevel", Material.CAULDRON);
+            "Cook", Material.FURNACE, "Brew", Material.BREWING_STAND, "CauldronLevel", Material.CAULDRON, "LootRefill", Material.CHEST);
     private static final Pos PLACE = new Pos(4, 100, 4);
 
     /** An event of the schema. */

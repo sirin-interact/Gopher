@@ -100,7 +100,7 @@ func (g *Game) treasure(at blocks.Place, st item.Stack, want loot.Treasure) item
 	if maker, _ := g.levels.generator(at.Level.Dim); !g.levels.structures || g.land(at.Level).settings.NoTreasure || maker != g.opt.Terrain || !strings.HasSuffix(string(name), "map") {
 		return st
 	}
-	return g.atlas.Lead(st, at.Level.Dim.Key, want.Zoom, chart.Quest{From: at.Pos, Destination: want.Destination, Decoration: want.Decoration, Radius: want.Radius, Fresh: want.Fresh})
+	return g.atlas.Lead(st, at.Level.Dim.Key, want.Zoom, chart.Quest{From: at.Pos, Destination: want.Destination, Decoration: want.Decoration, Radius: want.Radius, Fresh: want.Fresh && !g.land(at.Level).settings.OldTreasures})
 }
 
 // Pending, HidesAnybody and Hides make a person somebody who looks at maps.

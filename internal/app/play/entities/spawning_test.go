@@ -344,3 +344,39 @@ func TestNearestPlayerOfZone(t *testing.T) {
 		}
 	}
 }
+
+func TestChunksGrowOldWithPlayers(t *testing.T) {
+	b := newWild(t, oldBiome, &testSky{})
+	anna, _ := b.join("Anna", 0.5, 64, 0.5)
+	at := func(x, z int32) *world.Column { return b.level.Blocks.Column(geom.ChunkPos{X: x, Z: z}) }
+	here, edge, beyond := at(0, 0), at(-8, 8), at(9, 0)
+	if here == nil || edge == nil || beyond == nil {
+		t.Fatal("the field is too small")
+	}
+	here.Dirty, here.Inhabited = false, worthSaving-3*dwellsEvery
+	b.appearFor(2 * dwellsEvery)
+	equal(t, "time here", here.Inhabited, worthSaving-dwellsEvery)
+	equal(t, "time at the edge", edge.Inhabited, 2*dwellsEvery)
+	equal(t, "time beyond", beyond.Inhabited, 0)
+	equal(t, "worth saving yet", here.Dirty, false)
+	b.appearFor(dwellsEvery)
+	equal(t, "worth saving", here.Dirty, true)
+	anna.Mode = Spectator
+	b.appearFor(dwellsEvery)
+	equal(t, "time with a spectator", here.Inhabited, worthSaving)
+
+	where := geom.BlockPos{X: 0, Y: 64, Z: 0}
+	young := b.adversity(b.level, where)
+	here.Inhabited = 3600000
+	old := b.adversity(b.level, where)
+	if old <= young {
+		t.Errorf("the difficulty is %v after a long time and %v before", old, young)
+	}
+	b.rooms[0].set.Lived = 0
+	if fixed := b.adversity(b.level, where); fixed >= young {
+		t.Errorf("the difficulty is %v with a fixed time of nothing, and %v before", fixed, young)
+	}
+	anna.Mode = Survival
+	b.appearFor(dwellsEvery)
+	equal(t, "time that does not count", here.Inhabited, 3600000)
+}
