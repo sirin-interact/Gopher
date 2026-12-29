@@ -1,6 +1,7 @@
 package gopher.live.entity;
 
 import gopher.gen.Item;
+import gopher.gen.Num;
 import gopher.live.FieldTable;
 import gopher.live.Live;
 import gopher.live.inventory.Mirrors;
@@ -69,6 +70,44 @@ public final class ThingTraits {
 
         public static void setOwner(HostEntity self, UUID owner) {
             self.field("Owner", FieldTable.stored(owner));
+        }
+
+        private static final String AGE = "Age";
+        private static final int AGELESS = -32768;
+        private static final int NEVER_PICKED = 32767;
+        private static final String FOR_MOBS = "Paper.CanMobPickup";
+
+        /** One that does not grow older stays for ever. */
+        public static boolean willAge(HostEntity self) {
+            return !(self.field(AGE) instanceof Number age) || age.intValue() != AGELESS;
+        }
+
+        public static void setWillAge(HostEntity self, boolean ages) {
+            self.field(AGE, (short) (ages ? 0 : AGELESS));
+        }
+
+        public static boolean isUnlimitedLifetime(HostEntity self) {
+            return !willAge(self);
+        }
+
+        public static void setUnlimitedLifetime(HostEntity self, boolean unlimited) {
+            self.field(AGE, (short) (unlimited ? AGELESS : Math.min(self.getTicksLived(), Short.MAX_VALUE)));
+        }
+
+        public static boolean canPlayerPickup(HostEntity self) {
+            return self.integer(Num.PICKUPDELAY) != NEVER_PICKED;
+        }
+
+        public static void setCanPlayerPickup(HostEntity self, boolean may) {
+            self.number(Num.PICKUPDELAY, may ? 0 : NEVER_PICKED);
+        }
+
+        public static boolean canMobPickup(HostEntity self) {
+            return !(self.field(FOR_MOBS) instanceof Number may) || may.intValue() != 0;
+        }
+
+        public static void setCanMobPickup(HostEntity self, boolean may) {
+            self.field(FOR_MOBS, Nbt.flag(may));
         }
 
         public static UUID getThrower(HostEntity self) {

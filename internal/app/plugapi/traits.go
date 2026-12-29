@@ -534,6 +534,9 @@ func (a *API) setBody(e *entity.Entity, n Num, v float64) (bool, error) {
 		age, err := whole(v, 0, math.MaxInt32)
 		if err == nil {
 			e.Age = age
+			if it, ok := e.Logic.(*entities.Item); ok {
+				it.SetAge(age)
+			}
 		}
 		return true, err
 	case NumPortalCooldown:

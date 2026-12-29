@@ -130,11 +130,7 @@ Interaction InteractionWidth DATA_WIDTH_ID number
 Interaction Responsive DATA_RESPONSE_ID flag
 IronGolem PlayerCreated DATA_FLAGS_ID bit 1
 Item Health Health number
-Item MobPickup Paper.CanMobPickup flag
 Item PickupDelay PickupDelay number
-Item PlayerPickup Paper.CanPlayerPickup flag
-Item UnlimitedLifetime unlimitedLifetime flag
-Item WillAge Paper.WillAge flag
 ItemDisplay ItemDisplayTransform Display$ItemDisplay.DATA_ITEM_DISPLAY_ID enum
 ItemDisplay ItemStack Display$ItemDisplay.DATA_ITEM_STACK_ID item
 ItemFrame Fixed Fixed flag
