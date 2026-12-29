@@ -49,7 +49,8 @@ func TestConsoleOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env.Lang = english
+	news := ""
+	env.Lang, env.Newer = english, func() string { return news }
 	c := New(env)
 	g.says(t, c, "list", "There are 0 of a max of 20 players online: ")
 	alice := g.join("Alice", 1, 2, 3, 4)
@@ -65,6 +66,8 @@ func TestConsoleOutput(t *testing.T) {
 	g.says(t, c, "op Bob", "Bob is an operator")
 	g.says(t, c, "nonsense here", "unknown", "nonsense here <- here")
 	g.says(t, c, "version", "This server is running Gopher version 1.2.3 (Implementing API version 26.4.1)")
+	news = "Gopher 1.2.4 is out"
+	g.says(t, c, "version", "This server is running Gopher version 1.2.3 (Implementing API version 26.4.1)", news)
 	g.console = nil
 	c.Run(PlayerSource(alice, g.levels[0]), "gamemode creative")
 	same(t, "command of a player", g.console, "<Alice> my mode is creative")

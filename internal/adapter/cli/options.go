@@ -87,6 +87,7 @@ func find(name string) *option {
 
 const usage = `Usage: gopher [options]               start the server in this folder
        gopher provision [version...]  prepare game data without starting
+       gopher update [version]        replace this program by the newest or the named release of Gopher
        gopher version
 
 A start line written for Paper works as it is: gopher java -Xmx4G -jar paper.jar nogui

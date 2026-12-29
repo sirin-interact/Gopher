@@ -167,6 +167,11 @@ func (c *Commands) vanillaVersion(src *Source, _ *command.Context) (int, error) 
 
 func (c *Commands) version(src *Source, _ *command.Context) (int, error) {
 	src.Send(text.Plain(fmt.Sprintf("This server is running Gopher version %s (Implementing API version %s)", c.env.Version, c.env.Data.Version.Name)))
+	if c.env.Newer != nil && src.May(command.Admin, ownPermission) {
+		if news := c.env.Newer(); news != "" {
+			src.Send(styled(text.Plain(news), "yellow", false))
+		}
+	}
 	return 1, nil
 }
 

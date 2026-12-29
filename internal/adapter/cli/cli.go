@@ -15,6 +15,7 @@ const (
 	Help
 	Version
 	Provision
+	Update
 )
 
 // Line is a parsed command line. Zero values mean that the operator said nothing.
@@ -22,6 +23,7 @@ type Line struct {
 	Action    Action
 	Minecraft string   // version to run; empty means that of the folder
 	Versions  []string // to provision; none means the one to run
+	Release   string   // of Gopher to install, empty for the newest
 	Offline   bool     // never download anything
 
 	Java      string   // executable or home
@@ -66,6 +68,8 @@ func Parse(args []string) (Line, error) {
 		p.args, p.line.Action = p.args[1:], Version
 	case "provision":
 		p.args, p.line.Action = p.args[1:], Provision
+	case "update":
+		p.args, p.line.Action = p.args[1:], Update
 	}
 	if program := p.peek(); isJava(program) {
 		p.dropped = append(p.dropped, program)
@@ -118,6 +122,9 @@ func (p *parser) next() error {
 		return fmt.Errorf("argument files such as %s are not supported, write their content into the start line", arg)
 	case p.line.Action == Provision && !strings.HasPrefix(arg, "-"):
 		p.line.Versions = append(p.line.Versions, arg)
+		return nil
+	case p.line.Action == Update && p.line.Release == "" && !strings.HasPrefix(arg, "-"):
+		p.line.Release = arg
 		return nil
 	case !strings.HasPrefix(arg, "-"):
 		return fmt.Errorf("unknown argument %q", arg)

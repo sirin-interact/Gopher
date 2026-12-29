@@ -61,14 +61,15 @@ type site struct {
 	files      *provision.Provisioner
 	pack       provision.Pack
 	data       *registry.Data
-	helper     *helper.Helper   // nil until the data is there
-	guests     *migrate.Worlds  // those of plugins
-	host       *pluginhost.Host // nil without plugins
-	flags      []string         // for its JVM
-	packets    *rawpipe.Hub     // nil without plugins
-	game       *game.Game       // belongs to the tick goroutine
-	running    atomic.Bool      // ticks have begun
-	returns    atomic.Bool      // the script for a restart runs at the end
+	helper     *helper.Helper         // nil until the data is there
+	guests     *migrate.Worlds        // those of plugins
+	host       *pluginhost.Host       // nil without plugins
+	flags      []string               // for its JVM
+	packets    *rawpipe.Hub           // nil without plugins
+	game       *game.Game             // belongs to the tick goroutine
+	running    atomic.Bool            // ticks have begun
+	returns    atomic.Bool            // the script for a restart runs at the end
+	news       atomic.Pointer[string] // about a newer release of Gopher
 }
 
 // serve runs the server until it is told to stop and returns the exit code.

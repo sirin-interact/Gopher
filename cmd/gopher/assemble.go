@@ -99,6 +99,7 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 			if far != nil {
 				go far.serve(ctx, s.log)
 			}
+			go s.lookForUpdates(ctx)
 			if asked != nil {
 				go s.answerQueries(ctx, asked, g, links.network.Addr().(*net.TCPAddr).AddrPort().Port())
 			}
@@ -284,7 +285,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 	accounts := &accounts{names: f.names, online: online}
 	o := game.Options{
 		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Clock: clock.Now, Pool: s.pool, Background: s.background,
-		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Data: s.data,
+		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Newer: s.newer, Data: s.data,
 		Memory: s.memory,
 		Levels: helped{f.level, s.helper, s.guests, lands, s.log, &root{}}, Chunks: f.chunks, Datapacks: &datapacks{pack: s.pack, dir: levelDir(c), data: s.data}, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
 		Sessions: session.Settings{

@@ -48,6 +48,8 @@ func run(args []string, out, problems io.Writer) int {
 		fmt.Fprintf(out, "gopher %s (Minecraft %s)\n", buildinfo.String(), supported())
 	case cli.Provision:
 		return prepare(line, problems)
+	case cli.Update:
+		return renew(line, out, problems)
 	default:
 		return start(line)
 	}

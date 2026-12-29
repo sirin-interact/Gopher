@@ -51,6 +51,7 @@ type Global struct {
 	UserCacheSize      int
 	StatusSample       int // names in the server list
 	QueryPlugins       bool
+	LookForUpdates     bool
 	CheckNames         bool
 	PacketLimit        PacketLimit
 
@@ -121,6 +122,7 @@ func (s *settings) global(version string) Global {
 		End:                s.flag("misc.enable-end", true),
 		UserCacheSize:      s.number("players.user-cache-size", 1000, 0, math.MaxInt32),
 		QueryPlugins:       s.flag("misc.query-plugins", true),
+		LookForUpdates:     s.flag("update-checker.enabled", true),
 		StatusSample:       s.number("players.sample-count", 12, 0, math.MaxInt32),
 		CheckNames:         s.flag("unsupported-settings.perform-username-validation", true),
 		PacketLimit: PacketLimit{
