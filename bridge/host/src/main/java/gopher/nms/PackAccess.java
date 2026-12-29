@@ -39,7 +39,7 @@ public final class PackAccess {
 
     private static HostPlayer owner(Object pack) {
         return EntityAccess.get(get(pack, "player"), "bukkitEntity") instanceof HostPlayer player && player.official() != null
-                ? player : null;
+                && !player.isStandIn() ? player : null;
     }
 
     /** Whether the slot is one that players have on the side of the API. */

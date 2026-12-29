@@ -121,6 +121,9 @@ class PortTest {
         public void worldRemoved(int world) {}
 
         @Override
+        public void turn() {}
+
+        @Override
         public void playerAdded(PlayerInfo info) {}
 
         @Override

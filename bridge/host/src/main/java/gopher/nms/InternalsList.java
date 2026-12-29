@@ -29,12 +29,7 @@ public final class InternalsList {
 
     /** Why a plugin cannot work, or null. */
     public String refusal(String plugin) {
-        String line = lines.getProperty(plugin, WITHOUT);
-        return switch (line) {
-            case WITHOUT, LOOKS_AROUND, BETTER_WITH -> null;
-            case WITH -> Internals.shortage() == null ? null : "needs server internals, but " + Internals.shortage();
-            default -> line;
-        };
+        return needsInternals(plugin) && Internals.shortage() != null ? "needs server internals, but " + Internals.shortage() : null;
     }
 
     /** The refusal of a plugin that comes while the server runs. By then it is too late to prepare anything. */

@@ -116,6 +116,19 @@ func (o ops) WorldTree(where Loc, species uint8, seed int64) ([]BlockSet, error)
 	return a.game.Works.Tree(l, at, species, seed)
 }
 
+// WorldTree does not wait for chunks, which a plugin thread has nothing to do with.
+func (t pluginThread) WorldTree(where Loc, species uint8, seed int64) ([]BlockSet, error) {
+	at := geom.Vec3{X: where.X, Y: where.Y, Z: where.Z}
+	for x := -treeReach; x <= treeReach; x++ {
+		for z := -treeReach; z <= treeReach; z++ {
+			if p := blockAt(at).Chunk(); !t.ops.api.loaded(where.W, geom.ChunkPos{X: p.X + int32(x), Z: p.Z + int32(z)}) {
+				return nil, ErrUnloaded
+			}
+		}
+	}
+	return t.ops.WorldTree(where, species, seed)
+}
+
 // plot is a piece of land that is in no world yet.
 type plot struct {
 	world.Blocks
