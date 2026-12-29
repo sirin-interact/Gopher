@@ -41,6 +41,10 @@ type Env struct {
 	Blasts   Blasts         // nil when nothing explodes
 	Ground   Ground         // nil when changed blocks concern nobody
 	Warn     func(error)    // hears of broken loot tables; may be nil
+	// Open fills in what a written book leaves open when a player reads it, and tells whether it has changed. It may be nil.
+	Open func(p *Player, book item.Stack) (item.Stack, bool)
+	// Seen returns what others see of something that a being wears or holds. Nil stands for all of it.
+	Seen func(item.Stack) item.Stack
 	// Component turns a component from its network form into the saved one. It may be nil when all items have the saved form.
 	Component func(t registry.ID, wire []byte) (any, error)
 	// Active tells in which loaded chunks entities move. Nil stands for all of them.
@@ -155,6 +159,7 @@ type Entities struct {
 	looks     [][]seen     // by entity type
 	babies    []entity.Slot
 	locks     []entity.Slot // of babies that never grow up
+	unsaid    [][]bool      // the metadata of each type that no file has
 	breeds    map[registry.ID]*breed
 	classes   map[string][]registry.ID // entity types that extend a class
 	warmed    []bool                   // never freeze, by entity type

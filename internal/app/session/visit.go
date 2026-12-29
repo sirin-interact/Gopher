@@ -125,11 +125,19 @@ func (v *Visitor) Release() { v.release() }
 
 // Prepare lets plugins deal with a player and gets everything ready for him, while his client still answers keep-alives.
 func (v *Visitor) Prepare(ctx context.Context, who port.Player) error {
-	s, id := v.s, who.Profile.ID
-	given, admitted := s.passes.find(id, v.Remote())
+	given, admitted := v.s.passes.find(who.Profile.ID, v.Remote())
 	if !admitted {
 		return refusal("the player was not admitted", "multiplayer.disconnect.generic")
 	}
+	err := v.prepare(ctx, who, given)
+	if err != nil && !v.s.gate.stillOpen(given.opening) {
+		return v.s.closed()
+	}
+	return err
+}
+
+func (v *Visitor) prepare(ctx context.Context, who port.Player, given pass) error {
+	s, id := v.s, who.Profile.ID
 	attempt := port.LoginAttempt{Profile: who.Profile, Remote: v.Remote(), Host: given.host, Transferred: given.moved}
 	v.mu.Lock()
 	v.player, v.attempt = who, attempt
@@ -180,8 +188,8 @@ func (v *Visitor) Prepare(ctx context.Context, who port.Player) error {
 		return ctx.Err()
 	}
 	leave := sync.OnceFunc(func() {
-		<-s.doorstep
 		s.saves.giveBack(loan)
+		<-s.doorstep
 	})
 	timer := time.AfterFunc(doorstepTime, leave)
 	v.expire = func() { timer.Stop(); leave() }

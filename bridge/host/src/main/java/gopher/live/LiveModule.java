@@ -4,11 +4,14 @@ import gopher.boot.HostContext;
 import gopher.boot.HostModule;
 import gopher.boot.HostSender;
 import gopher.boot.HostServer;
+import gopher.boot.MovedMethods;
 import gopher.command.CommandHub;
 import gopher.gen.Core;
 import gopher.gen.EntityInfo;
 import gopher.gen.Event;
+import gopher.gen.Heard;
 import gopher.gen.Item;
+import gopher.gen.OpException;
 import gopher.gen.PlayerInfo;
 import gopher.gen.Why;
 import gopher.gen.WorldInfo;
@@ -16,6 +19,7 @@ import gopher.link.LiveObjects;
 import gopher.link.Region;
 import gopher.live.board.Boards;
 import gopher.live.boss.Bars;
+import gopher.live.entity.Entities;
 import gopher.live.entity.EntityKinds;
 import gopher.live.entity.HostEntity;
 import gopher.live.entity.HostEquipment;
@@ -51,6 +55,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.command.BlockCommandSender;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.RemoteConsoleCommandSender;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 
 /** Everything that exists in the core and not here: worlds, entities, players and inventories. */
@@ -104,7 +109,8 @@ public final class LiveModule implements LiveObjects {
         List<CommandHub.CoreCommand> commands = new ArrayList<>();
         Live.core().serverCommands().forEach(command ->
                 commands.add(new CommandHub.CoreCommand(command.name(), command.about(), command.permission())));
-        server.commands().addCoreCommands(commands, (sender, line) -> Live.core().serverDispatch(idOf(sender), line));
+        server.commands().addCoreCommands(commands, LiveModule::dispatch);
+        MovedMethods.resolveWith(LiveModule::resolve);
         server.commands().onTreeChange(() -> Live.players().online().forEach(Player::updateCommands));
     }
 
@@ -115,6 +121,25 @@ public final class LiveModule implements LiveObjects {
         Inventories.prepare();
         BlockForms.of(1);
         Texts.toLegacy(Texts.fromBytes(Texts.toBytes(Component.translatable("container.crafting"))));
+    }
+
+    private static Component resolve(Component text, Entity as) {
+        try {
+            return Texts.fromBytes(Live.core().textResolve(Texts.toBytes(text), Entities.idOf(as)));
+        } catch (OpException e) {
+            Live.requireRefusal(e);
+            return text;
+        }
+    }
+
+    /** Only the core knows its commands, and it does not know the senders that plugins have made. */
+    private static boolean dispatch(CommandSender sender, String line) {
+        if (!FeedbackTraits.listens(sender)) {
+            return Live.core().serverDispatch(idOf(sender), line);
+        }
+        Heard heard = Live.core().serverAsk(line);
+        heard.texts().forEach(text -> sender.sendMessage(Texts.fromBytes(text)));
+        return heard.ok();
     }
 
     private static int idOf(CommandSender sender) {
@@ -208,6 +233,7 @@ public final class LiveModule implements LiveObjects {
     public void heartbeat(long tick) {
         live.tick((int) tick);
         server.clock().tick();
+        events.tickBegins((int) tick);
         live.runLater();
         Live.schedulers().tick();
         Live.entities().sweep();

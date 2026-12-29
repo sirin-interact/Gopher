@@ -12,7 +12,7 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.command.CommandSender;
 import org.bukkit.permissions.PermissibleBase;
 
-/** Somebody with all rights who hands what he is told to a plugin. The core answers its own commands to the console. */
+/** Somebody with all rights who hands what he is told to a plugin. */
 public final class FeedbackTraits {
     private static final String CLASS = "io.papermc.paper.commands.FeedbackForwardingSender";
     private static final String NAME = "CONSOLE";
@@ -28,6 +28,10 @@ public final class FeedbackTraits {
         HostSender sender = synthesizer.instantiate(synthesizer.load(CLASS), receiver);
         sender.field$perm(new PermissibleBase(sender));
         return sender;
+    }
+
+    static boolean listens(CommandSender sender) {
+        return sender instanceof HostSender && HostObject.stateOf(sender) instanceof Consumer<?>;
     }
 
     public static String getName(Object self) {

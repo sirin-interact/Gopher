@@ -128,7 +128,8 @@ func (h *Host) start(ctx context.Context, b port.Boot) (s *session, err error) {
 }
 
 func (h *Host) arguments(b port.Boot) []string {
-	args := append([]string{}, b.Flags...)
+	// Profilers and some libraries load agents, and Java writes four lines of warnings about each. It comes first, so that operators may forbid it.
+	args := append([]string{"-XX:+EnableDynamicAgentLoading"}, b.Flags...)
 	args = append(args, "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
 		// Inlined, the stack check would guard its caller too late. Tuning flags of operators can cause that.
 		"-XX:CompileCommand=quiet", "-XX:CompileCommand=dontinline,gopher/gen/Stack.check")

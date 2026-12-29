@@ -2,6 +2,7 @@ package game
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -16,6 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -35,6 +37,8 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 				g.commands.RunFunction(g.commands.EntitySource(e, l), function)
 			}
 		},
+		Open: g.openBook,
+		Seen: func(st item.Stack) item.Stack { return g.veil.Over(st) },
 		Seed: g.rand.Uint64(), Warn: func(err error) {
 			if said := err.Error(); !complained[said] {
 				complained[said] = true
@@ -42,7 +46,35 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 			}
 		},
 	})
+	if err == nil {
+		g.hide()
+	}
 	return err
+}
+
+func (g *Game) openBook(p *entities.Player, book item.Stack) (item.Stack, bool) {
+	content, _ := g.items.Get(book, g.items.Types.WrittenBookContent)
+	written, _ := content.(*nbt.Compound)
+	reader, level := g.byBody[p.ID], g.entities.Level(p.Entity)
+	if written == nil || reader == nil || level == nil {
+		return book, false
+	}
+	now, changed := g.commands.Book(player{reader}, level, written)
+	if !changed {
+		return book, false
+	}
+	return g.items.With(book, g.items.Types.WrittenBookContent, now), true
+}
+
+// hide prepares what others do not see of items.
+func (g *Game) hide() {
+	if g.veil = nil; g.opt.Hidden == nil {
+		return
+	}
+	veil, unknown := g.items.NewVeil(g.opt.Hidden.All, g.opt.Hidden.Models, g.entities.Tint)
+	if g.veil = veil; len(unknown) > 0 {
+		g.log.Warnf("The settings name data of items that Minecraft %s does not have: %s", g.data.Version.Name, strings.Join(unknown, ", "))
+	}
 }
 
 // ground is what beings do to blocks.
@@ -191,6 +223,7 @@ func (g *Game) missed(p *person, e *entity.Entity, held item.Stack) {
 
 // steer takes over what the keys of a player ask for.
 func (g *Game) steer(p *person, m in.Input) {
+	p.body.Keys = m.Flags
 	g.entities.SetSneaking(p.body, m.Flags&keyboardDown != 0)
 	if m.Flags&keyboardDown != 0 && p.camera.of != 0 {
 		g.watch(p, nil)

@@ -9,7 +9,6 @@ AbstractArrow LifetimeTicks life number
 AbstractArrow NoPhysics ID_FLAGS bit 2
 AbstractArrow PickupStatus pickup enum
 AbstractArrow PierceLevel PIERCE_LEVEL number
-AbstractArrow ShotFromCrossbow shotFromCrossbow flag
 AbstractCubeMob Size ID_SIZE number
 AbstractHorse Domestication Temper number
 AbstractHorse Eating DATA_ID_FLAGS bit 16
@@ -22,7 +21,7 @@ Allay Duplicate DATA_CAN_DUPLICATE flag
 Allay DuplicationCooldown DuplicationCooldown number
 AreaEffectCloud Duration Duration number
 AreaEffectCloud DurationOnUse DurationOnUse number
-AreaEffectCloud Radius DATA_RADIUS number
+AreaEffectCloud Radius Radius number
 AreaEffectCloud RadiusOnUse RadiusOnUse number
 AreaEffectCloud RadiusPerTick RadiusPerTick number
 AreaEffectCloud ReapplicationDelay ReapplicationDelay number
@@ -59,6 +58,7 @@ CommandMinecart Command DATA_ID_COMMAND_NAME string
 CommandMinecart LastOutput DATA_ID_LAST_OUTPUT text
 CommandMinecart SuccessCount SuccessCount number
 CopperGolem GolemState COPPER_GOLEM_STATE enum
+CopperGolem WeatheringState DATA_WEATHER_STATE enum
 Cow SoundVariant DATA_SOUND_VARIANT_ID key
 Cow Variant DATA_VARIANT_ID key
 Creaking Active IS_ACTIVE flag
@@ -130,11 +130,7 @@ Interaction InteractionWidth DATA_WIDTH_ID number
 Interaction Responsive DATA_RESPONSE_ID flag
 IronGolem PlayerCreated DATA_FLAGS_ID bit 1
 Item Health Health number
-Item MobPickup Paper.CanMobPickup flag
 Item PickupDelay PickupDelay number
-Item PlayerPickup Paper.CanPlayerPickup flag
-Item UnlimitedLifetime unlimitedLifetime flag
-Item WillAge Paper.WillAge flag
 ItemDisplay ItemDisplayTransform Display$ItemDisplay.DATA_ITEM_DISPLAY_ID enum
 ItemDisplay ItemStack Display$ItemDisplay.DATA_ITEM_STACK_ID item
 ItemFrame Fixed Fixed flag
@@ -152,8 +148,6 @@ Mannequin Immovable DATA_IMMOVABLE flag
 Minecart Damage DATA_ID_DAMAGE number
 Minecart DisplayBlockData DATA_ID_CUSTOM_DISPLAY_BLOCK block
 Minecart DisplayBlockOffset DATA_ID_DISPLAY_OFFSET number
-Minecart MaxSpeed maxSpeed number
-Minecart SlowWhenEmpty slowWhenEmpty flag
 MushroomCow StewEffectType stew_effects number
 MushroomCow Variant DATA_TYPE enum
 Ocelot Trusting DATA_TRUSTING flag
@@ -168,7 +162,6 @@ Panda SneezeTicks SNEEZE_COUNTER number
 Panda Sneezing DATA_ID_FLAGS bit 2
 Panda UnhappyTicks UNHAPPY_COUNTER number
 Parrot Variant DATA_VARIANT_ID enum
-Phantom ShouldBurnInDay Paper.ShouldBurnInDay flag
 Phantom Size ID_SIZE number
 Pig SoundVariant DATA_SOUND_VARIANT_ID key
 Pig Variant DATA_VARIANT_ID key
@@ -243,6 +236,5 @@ Wolf Variant DATA_VARIANT_ID key
 Zombie ArmsRaised Aggressive flag
 Zombie BreakDoors CanBreakDoors flag
 Zombie ConversionTime DrownedConversionTime number
-Zombie ShouldBurnInDay Paper.ShouldBurnInDay flag
 ZombieNautilus Variant DATA_VARIANT_ID key
 ZombieVillager ConversionTime ConversionTime number

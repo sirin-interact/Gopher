@@ -39,6 +39,7 @@ type Player struct {
 	viewer   *publish.Viewer
 	settings in.Settings
 	ownView  int32 // chunks instead of those of the server, 0 for the same
+	told     reach // what the client knows
 	mode     int8
 	previous int8
 	death    *out.Death // nil when it never died

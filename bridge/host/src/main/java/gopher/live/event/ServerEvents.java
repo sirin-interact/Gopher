@@ -6,10 +6,13 @@ import com.destroystokyo.paper.event.server.GS4QueryEvent.QueryResponse;
 import com.destroystokyo.paper.event.server.GS4QueryEvent.QueryResponse.PluginInformation;
 import com.destroystokyo.paper.event.server.GS4QueryEvent.QueryType;
 import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
+import com.destroystokyo.paper.event.server.ServerTickEndEvent;
+import com.destroystokyo.paper.event.server.ServerTickStartEvent;
 import com.destroystokyo.paper.network.StatusClient;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import gopher.boot.HostContext;
 import gopher.command.CommandSource;
+import gopher.command.HostReports;
 import gopher.gen.Admission;
 import gopher.gen.Events;
 import gopher.gen.Item;
@@ -66,6 +69,7 @@ final class ServerEvents {
 
     private static final int UNTOLD = -1;
     private static final int LAST_PORT = 65535;
+    private static final double NANOS_PER_MILLI = 1e6;
 
     private ServerEvents() {}
 
@@ -84,6 +88,19 @@ final class ServerEvents {
         bridge.on(Events.MapFill.NUMBER, ServerEvents::mapFilled, PlayerMapFilledEvent.class);
         bridge.<Events.WorldSave>on(Events.WorldSave.NUMBER,
                 e -> EventBridge.call(e, new WorldSaveEvent(Live.worlds().byId(e.w()))), WorldSaveEvent.class);
+        bridge.on(Events.HostReport.NUMBER, HostReports::answer);
+        bridge.always(Events.HostReport.NUMBER);
+        bridge.on(Events.TickEnd.NUMBER, ServerEvents::tickEnded, ServerTickEndEvent.class);
+    }
+
+    static void tickBegins(int tick) {
+        if (EventBridge.hasListener(ServerTickStartEvent.getHandlerList())) {
+            Bukkit.getPluginManager().callEvent(new ServerTickStartEvent(tick));
+        }
+    }
+
+    private static void tickEnded(Events.TickEnd e) {
+        EventBridge.call(e, new ServerTickEndEvent((int) e.tick(), e.took() / NANOS_PER_MILLI, e.left()));
     }
 
     private static void mapFilled(Events.MapFill e) {

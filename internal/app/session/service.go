@@ -130,8 +130,8 @@ type Settings struct {
 	HideAddrs bool // in the log
 
 	// These replace the usual messages when they are set.
-	Full, NotWhitelisted, Flying text.Text
-	Closed                       text.Text // while nobody can log in
+	Full, NotWhitelisted, Flying, FlyingVehicle text.Text
+	Closed                                      text.Text // while nobody can log in
 }
 
 func (s Settings) completed() *Settings {
@@ -171,6 +171,7 @@ type Options struct {
 // Service implements port.Door and server.Players. Methods without a note belong to the tick goroutine.
 type Service struct {
 	opt      Options
+	reaches  map[*tick.Level]reach // of the levels that have their own
 	log      tick.Logger
 	events   Events
 	settings atomic.Pointer[Settings]
@@ -261,16 +262,35 @@ func (s *Service) Change(f func(*Settings)) {
 	if s.opt.Changed != nil {
 		s.opt.Changed(old, &next)
 	}
-	if next.View != old.View {
+	if next.View != old.View || next.Simulation != old.Simulation {
 		for _, p := range s.players {
-			if p.ownView == 0 {
-				p.viewer.Send(&out.ViewDistance{Chunks: next.View})
-				p.viewer.SetView(p.View())
-			}
+			p.reach(false)
 		}
 	}
-	if next.Simulation != old.Simulation {
-		s.opt.Publisher.Everyone(&out.SimulationDistance{Chunks: next.Simulation})
+}
+
+// reach is how many chunks away players see a level, and how many around them are alive.
+type reach struct{ view, simulation int32 }
+
+// Reach returns the distances for a level, which are those of the settings unless it has its own.
+func (s *Service) Reach(l *tick.Level) (view, simulation int32) {
+	set, own := s.Settings(), s.reaches[l]
+	return cmp.Or(own.view, set.View), cmp.Or(own.simulation, set.Simulation)
+}
+
+// SetReach gives a level distances of its own, 0 for those of the settings.
+func (s *Service) SetReach(l *tick.Level, view, simulation int32) {
+	if s.reaches == nil {
+		s.reaches = map[*tick.Level]reach{}
+	}
+	if s.reaches[l] = (reach{view, simulation}); view == 0 && simulation == 0 {
+		delete(s.reaches, l)
+	}
+	for _, p := range s.players {
+		if p.level == l {
+			p.reach(false)
+			p.viewer.Revive()
+		}
 	}
 }
 

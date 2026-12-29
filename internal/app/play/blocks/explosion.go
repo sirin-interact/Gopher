@@ -25,6 +25,7 @@ type Explosion struct {
 	By     *entity.Entity // who is to blame
 	Block  registry.State // the block that exploded, air without one
 	Gust   float32        // it pushes with this force, or pulls with one below 0, and does no harm; 0 for a real explosion
+	Hurts  bool           // the source too
 
 	Works        bool          // it does not break blocks but works them, such as buttons and doors
 	Walls        []registry.ID // only these let nothing through; nil for the usual ones
@@ -36,7 +37,7 @@ type Explosion struct {
 // Explode lets something explode. It reports false when a listener forbade it.
 func (b *Blocks) Explode(l *tick.Level, x Explosion) bool {
 	return b.of(l).explode(&explosion{
-		at: x.At, power: x.Power, fire: x.Fire, spares: x.Spares, decay: x.Decay, source: x.Source, by: x.By, block: x.Block, gust: x.Gust,
+		at: x.At, power: x.Power, fire: x.Fire, spares: x.Spares, decay: x.Decay, source: x.Source, by: x.By, block: x.Block, gust: x.Gust, hurts: x.Hurts,
 		works: x.Works, walls: x.Walls, harm: x.Harm, particles: [2]registry.ID{x.Small, x.Large}, sound: x.Sound,
 	})
 }
@@ -48,6 +49,7 @@ type explosion struct {
 	spares     bool
 	decay      bool
 	source, by being
+	hurts      bool // the source too
 	block      state
 	gust       float32
 	works      bool
@@ -153,12 +155,36 @@ func (l *level) findBroken(x *explosion) {
 					}
 					if force > 0 && !l.b.table.Any(s, registry.Air) && x.reach(p) {
 						x.broken = append(x.broken, p)
+						l.behead(x, p)
 					}
 					at = geom.Vec3{X: at.X + step.X, Y: at.Y + step.Y, Z: at.Z + step.Z}
 				}
 			}
 		}
 	}
+}
+
+// behead takes along the piston whose head is on its way through a place.
+func (l *level) behead(x *explosion, p pos) {
+	if base, ok := l.beheaded(p); ok && x.near(base) && x.reach(base) {
+		x.broken = append(x.broken, base)
+	}
+}
+
+func (l *level) beheaded(p pos) (base pos, ok bool) {
+	m := l.movingAt(p)
+	if l.settings.HeadlessPistons || m == nil || !m.source || !m.extending {
+		return base, false
+	}
+	base = block.Next(p, block.Opposite(m.facing))
+	s := l.get(base)
+	return base, l.kind(s).is(pistonBase) && l.extended(s) && l.b.table.Facing(s) == m.facing
+}
+
+// near tells whether a place is in the cube around the explosion.
+func (x *explosion) near(p pos) bool {
+	inside := func(v, low int32) bool { return v >= low && v < low+x.side }
+	return inside(p.X, x.corner.X) && inside(p.Y, x.corner.Y) && inside(p.Z, x.corner.Z)
 }
 
 // reach marks a place and reports whether it is new.
@@ -191,7 +217,7 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 	}
 	var near []being
 	l.Ents.InBox(box, func(e being) bool {
-		if e != x.source {
+		if e != x.source || x.hurts {
 			near = append(near, e)
 		}
 		return true

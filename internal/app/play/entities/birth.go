@@ -71,6 +71,12 @@ func (s *Entities) newMob(kind registry.ID, at geom.Vec3) *entity.Entity {
 // welcome asks whether a new being may appear in a level. Whoever is asked can see already where it is going to be.
 func (s *Entities) welcome(e *entity.Entity, l *tick.Level, why Reason) bool {
 	e.Dim = l.Dim.Key
+	Arrived(e, why)
+	return s.env.Listener.Spawning(e, l, why)
+}
+
+// Arrived takes down how something came into the world, and where.
+func Arrived(e *entity.Entity, why Reason) {
 	if e.Extra != nil {
 		e.Extra.Put(savedReason, string(why))
 		if !e.Extra.Has(savedOrigin) {
@@ -78,9 +84,8 @@ func (s *Entities) welcome(e *entity.Entity, l *tick.Level, why Reason) bool {
 		}
 	}
 	if m, ok := e.Logic.(*Mob); ok {
-		m.wild = why == Naturally
+		m.wild = why == Naturally || why == grownWith
 	}
-	return s.env.Listener.Spawning(e, l, why)
 }
 
 // What Paper saves about how something came into the world.
@@ -173,25 +178,11 @@ func (s *Entities) finish(e *entity.Entity, l *tick.Level, why Reason) {
 	case *Sheep:
 		x.Color = s.wool(biome)
 	case *Slime:
-		size := s.rand.Int32N(mostSpawned)
-		if size < mostSpawned-1 && s.rand.Float32() < hard*0.5 {
-			size++
-		}
-		x.become(s, e, 1<<size)
+		x.become(s, e, s.cubeSize(hard))
 	case *Villager:
 		x.settleIn(s, biome)
 	}
-	switch s.data.Entities[e.Type].Class {
-	case "Zombie":
-		if s.rand.Float64() < babyZombies {
-			s.SetGrowth(e, forever)
-			m.Modify(s.known.speed, out.Modifier{Key: babyKey, Amount: s.rooms[l.Index].set.BabySpeed, Op: addBase}, true)
-		}
-		s.arm(m, l, hard)
-	case "Skeleton":
-		s.armor(m, l, hard)
-		m.Gear[MainHand] = s.one(bow)
-	}
+	s.vary(e, m, l, biome, hard)
 	s.SetHealth(e, float32(m.Value(s.known.maxHealth)))
 	s.present(e, m)
 }
@@ -204,6 +195,8 @@ func (s *Entities) present(e *entity.Entity, m *Mob) {
 	s.dressUp(e)
 	if m.Nature != nil {
 		m.Nature.show(s, e)
+	} else if s.isCube(e.Type) {
+		s.resize(e, m)
 	}
 	gear := m.Gear
 	m.Gear = [gearSlots]item.Stack{}
@@ -361,6 +354,7 @@ func (s *Entities) battered(st item.Stack) item.Stack {
 func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 	l, info := s.Level(e), s.Types.Info(e.Type)
 	byPlayer := m.byPlayer && e.Age-m.blamedAt <= blameTicks
+	d.Drops = s.emptyBag(e)
 	young := m.Baby() && !info.Is("Monster")
 	if young || !s.rule(l, "minecraft:mob_drops") {
 		return
@@ -373,9 +367,9 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 	if src.By != nil {
 		tool = held(src.By)
 	}
-	d.Drops = s.roll(e, table, Occasion{Source: src, Damage: true, ByPlayer: byPlayer, Tool: tool})
+	d.Drops = append(d.Drops, s.roll(e, table, Occasion{Source: src, Damage: true, ByPlayer: byPlayer, Tool: tool})...)
 	s.skulls(e, src, d)
-	chances, _ := e.Extra.Compound("drop_chances")
+	chances, _ := e.Extra.Compound(savedChances)
 	worn := int32(0)
 	for slot, st := range m.Gear {
 		if st.Count <= 0 || s.env.Spells.Vanishes(st) {

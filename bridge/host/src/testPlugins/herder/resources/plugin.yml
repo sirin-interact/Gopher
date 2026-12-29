@@ -1,0 +1,7 @@
+name: Herder
+version: "1.0"
+main: herder.Herder
+api-version: "1.21"
+commands:
+  herder:
+    description: Keeps all kinds of animals.

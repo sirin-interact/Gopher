@@ -126,7 +126,7 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 		s.coolDown(p, st)
 		return true
 	case s.part(st, bookPart) != nil:
-		p.send(&out.OpenBook{Off: off})
+		s.openBook(p, slot, off, st)
 		return true
 	case s.ThrowItem(p, off):
 		s.coolDown(p, st)
@@ -134,6 +134,27 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 	}
 	return s.putOn(p, slot, st) || s.launchBoat(p, off, st)
 }
+
+// openBook shows a book. One with names and scores in it is filled in first, and its reader gets it before it opens.
+func (s *Entities) openBook(p *Player, slot int, off bool, book item.Stack) {
+	if s.env.Open != nil {
+		if now, changed := s.env.Open(p, book); changed {
+			p.Inventory.Set(slot, now)
+			at := int16(firstHotbar + p.Held)
+			if off {
+				at = shownOffhand
+			}
+			p.send(&out.Slot{Slot: at, Item: now})
+		}
+	}
+	p.send(&out.OpenBook{Off: off})
+}
+
+// Slots of the window that a client always has open.
+const (
+	firstHotbar  = 36
+	shownOffhand = 45
+)
 
 func (s *Entities) begin(p *Player, u using) bool {
 	p.using = u

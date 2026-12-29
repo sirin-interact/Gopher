@@ -13,6 +13,7 @@ type World struct {
 	AutoSaveInterval                 int // ticks, 0 for never
 	UnloadDelay                      time.Duration
 	RestsAlone                       bool // nothing runs while no player is there
+	TicksChunks, TicksBlockEntities  bool
 
 	MaxEntityCollisions int
 	ItemMergeRadius     float64 // blocks
@@ -39,6 +40,8 @@ type World struct {
 	Lived         int                        // ticks that players spent near any chunk, below 0 to count them
 	FramedMaps    struct{ Marks, Every int } // in item frames
 
+	Orders Orders
+
 	Growth      map[string]int // percent, by the names of the file
 	Heights     Heights
 	Hopper      Hopper
@@ -61,6 +64,13 @@ type World struct {
 	VoidDamage             float64
 	VoidDamageOffset       float64 // from the lowest block
 	SignsInSpawnProtection bool
+}
+
+// Orders is what the commands in blocks and minecarts may do.
+type Orders struct {
+	Level  int
+	Strict bool   // the level counts even where a permission would be enough
+	Time   string // the pattern of the time before what they say, "default" for the usual one
 }
 
 // Arrows are the times after which special ones vanish, where they are not those of all arrows.
@@ -194,6 +204,8 @@ func (s *settings) world(server Properties) World {
 		SimulationDistance: s.distance("chunks.simulation-distance", server.SimulationDistance, 0),
 		AutoSaveInterval:   s.number("chunks.auto-save-interval", 6000, 0, math.MaxInt32),
 		RestsAlone:         s.flag("unsupported-settings.disable-world-ticking-when-empty", false),
+		TicksChunks:        s.flag("unsupported-settings.ticking.chunks", true),
+		TicksBlockEntities: s.flag("unsupported-settings.ticking.block-entities", true),
 		UnloadDelay:        s.duration("chunks.delay-chunk-unloads-by", "10s"),
 
 		MaxEntityCollisions: s.number("collisions.max-entity-collisions", 8, 0, math.MaxInt32),
@@ -224,6 +236,11 @@ func (s *settings) world(server Properties) World {
 			Silent:   s.flag("hopper.disable-move-event", false),
 			Eager:    !s.flag("hopper.cooldown-when-full", true),
 			Blind:    s.flag("hopper.ignore-occluding-blocks", false),
+		},
+		Orders: Orders{
+			Level:  s.number("command-blocks.permissions-level", 2, 0, 4),
+			Strict: s.flag("command-blocks.force-follow-perm-level", true),
+			Time:   s.text("command-blocks.time-format-pattern", byGame),
 		},
 		SpawnerTicks:  s.number("tick-rates.mob-spawner", 1, -1, math.MaxInt32),
 		TNTHeight:     s.optional("fixes.tnt-entity-height-nerf", disabled, math.MinInt32),

@@ -5,19 +5,9 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
-	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
-	"github.com/sirin-interact/gopher/internal/domain/text"
 )
-
-// trait is one value of a display or an interaction, which clients see and files keep. read returns nil for what makes no sense.
-type trait struct {
-	class, field string // of the metadata
-	key          string
-	read         func(s *Entities, v any) any
-	write        func(s *Entities, v any) any
-}
 
 const (
 	textDisplay  = "Display$TextDisplay"
@@ -35,44 +25,40 @@ func real(_ *Entities, v any) any {
 	return nil
 }
 
-func choice(names ...string) (read, write func(*Entities, any) any) {
-	return amongBytes(names...), func(_ *Entities, v any) any {
+func choice(names ...string) form {
+	return form{amongBytes(names...).read, func(_ *Entities, v any) any {
 		i, _ := v.(int8)
 		return names[min(max(int(i), 0), len(names)-1)]
-	}
+	}}
 }
 
 var (
-	readBillboard, writeBillboard = choice("fixed", "vertical", "horizontal", "center")
-	readStance, writeStance       = choice("none", "thirdperson_lefthand", "thirdperson_righthand", "firstperson_lefthand", "firstperson_righthand", "head", "gui", "ground", "fixed", "on_shelf")
+	billboard = choice("fixed", "vertical", "horizontal", "center")
+	stance    = choice("none", "thirdperson_lefthand", "thirdperson_righthand", "firstperson_lefthand", "firstperson_righthand", "head", "gui", "ground", "fixed", "on_shelf")
 )
 
-var traits = []trait{
-	{"Display", "DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID", "interpolation_duration", asInt, same},
-	{"Display", "DATA_POS_ROT_INTERPOLATION_DURATION_ID", "teleport_duration", asInt, same},
-	{"Display", "DATA_BILLBOARD_RENDER_CONSTRAINTS_ID", "billboard", readBillboard, writeBillboard},
-	{"Display", "DATA_BRIGHTNESS_OVERRIDE_ID", "brightness", readBrightness, writeBrightness},
-	{"Display", "DATA_VIEW_RANGE_ID", "view_range", real, same},
-	{"Display", "DATA_SHADOW_RADIUS_ID", "shadow_radius", real, same},
-	{"Display", "DATA_SHADOW_STRENGTH_ID", "shadow_strength", real, same},
-	{"Display", "DATA_WIDTH_ID", "width", real, same},
-	{"Display", "DATA_HEIGHT_ID", "height", real, same},
-	{"Display", "DATA_GLOW_COLOR_OVERRIDE_ID", "glow_color_override", asInt, same},
-	{textDisplay, "DATA_TEXT_ID", "text", func(_ *Entities, v any) any { return text.Text{Value: v} }, func(_ *Entities, v any) any { t, _ := v.(text.Text); return t.Value }},
-	{textDisplay, "DATA_LINE_WIDTH_ID", "line_width", asInt, same},
-	{textDisplay, "DATA_BACKGROUND_COLOR_ID", "background", asInt, same},
-	{textDisplay, "DATA_TEXT_OPACITY_ID", "text_opacity", asByte, same},
-	{itemDisplay, "DATA_ITEM_STACK_ID", "item", stack, func(s *Entities, v any) any {
-		if st, _ := v.(item.Stack); !st.Empty() {
-			return s.env.Items.Encode(st)
-		}
-		return nil
-	}},
-	{itemDisplay, "DATA_ITEM_DISPLAY_ID", "item_display", readStance, writeStance},
-	{blockDisplay, "DATA_BLOCK_STATE_ID", "block_state", func(s *Entities, v any) any { return s.readState(v) }, func(s *Entities, v any) any { state, _ := v.(registry.State); return s.writeState(state) }},
-	{"Interaction", "DATA_WIDTH_ID", "width", real, same},
-	{"Interaction", "DATA_HEIGHT_ID", "height", real, same},
-	{"Interaction", "DATA_RESPONSE_ID", "response", asFlag, func(_ *Entities, v any) any { return switched(v == true) }},
+// traits are what displays and interactions show. Their files do without what nobody has changed.
+var traits = []look{
+	{"Display", "DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID", "interpolation_duration", integer},
+	{"Display", "DATA_POS_ROT_INTERPOLATION_DURATION_ID", "teleport_duration", integer},
+	{"Display", "DATA_BILLBOARD_RENDER_CONSTRAINTS_ID", "billboard", billboard},
+	{"Display", "DATA_BRIGHTNESS_OVERRIDE_ID", "brightness", form{readBrightness, writeBrightness}},
+	{"Display", "DATA_VIEW_RANGE_ID", "view_range", form{real, same}},
+	{"Display", "DATA_SHADOW_RADIUS_ID", "shadow_radius", form{real, same}},
+	{"Display", "DATA_SHADOW_STRENGTH_ID", "shadow_strength", form{real, same}},
+	{"Display", "DATA_WIDTH_ID", "width", form{real, same}},
+	{"Display", "DATA_HEIGHT_ID", "height", form{real, same}},
+	{"Display", "DATA_GLOW_COLOR_OVERRIDE_ID", "glow_color_override", integer},
+	{textDisplay, "DATA_TEXT_ID", "text", words},
+	{textDisplay, "DATA_LINE_WIDTH_ID", "line_width", integer},
+	{textDisplay, "DATA_BACKGROUND_COLOR_ID", "background", integer},
+	{textDisplay, "DATA_TEXT_OPACITY_ID", "text_opacity", octet},
+	{itemDisplay, "DATA_ITEM_STACK_ID", "item", piece},
+	{itemDisplay, "DATA_ITEM_DISPLAY_ID", "item_display", stance},
+	{blockDisplay, "DATA_BLOCK_STATE_ID", "block_state", form{func(s *Entities, v any) any { return s.readState(v) }, func(s *Entities, v any) any { state, _ := v.(registry.State); return s.writeState(state) }}},
+	{"Interaction", "DATA_WIDTH_ID", "width", form{real, same}},
+	{"Interaction", "DATA_HEIGHT_ID", "height", form{real, same}},
+	{"Interaction", "DATA_RESPONSE_ID", "response", flag},
 }
 
 func readBrightness(_ *Entities, v any) any {

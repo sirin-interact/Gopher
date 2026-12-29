@@ -5,15 +5,18 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/config"
+	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/machine"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // beingsOf translates the settings of a world for everything that moves.
-func beingsOf(w *config.World, dim key.Key) entities.Settings {
+func beingsOf(w *config.World, c *config.Config, dim key.Key) entities.Settings {
 	arrows := int32(w.ArrowDespawnTicks)
 	orUsual := func(n config.Int) int32 {
 		if n.Set {
@@ -35,7 +38,7 @@ func beingsOf(w *config.World, dim key.Key) entities.Settings {
 	how := &w.Behavior
 	s.DullCaged, s.DullSwim, s.StillStands, s.NoCrits, s.KeepSprint = how.NerfSpawnerMobs, how.NerfedMobsSwim, !how.ArmorStandsTick, !how.PlayerCrits, !how.AttacksEndSprint
 	s.MildZombies, s.OnlyPlayersPush, s.LooseShots, s.CountAll = !how.ZombiesHuntVillagers, how.OnlyPlayersCollide, !how.ShotsKeepSpeed, w.Spawning.CountAll
-	s.LoosePearls = how.PearlsStay
+	s.LoosePearls, s.NoArrivals, s.QuickShields, s.LazyGear = how.PearlsStay, !w.TicksChunks, c.QuickShields, !c.GearAtOnce
 	s.Lead, s.BabySpeed, s.TrapOdds, s.FlatMerge, s.MostInOrb = how.LeashLength, how.BabyZombieSpeed, how.TrapHorseChance, how.ItemsMergeFlat, int32(how.MostExperience)
 	s.HangingCheck, s.BiteLeast, s.BiteMost = int32(how.HangingCheck), int32(how.FishingLeast), int32(how.FishingMost)
 	s.Slimes = entities.Slimes{Everywhere: how.Slimes.Everywhere, Salt: int64(how.Slimes.Salt), Deep: how.Slimes.ChunkHigh, Low: how.Slimes.SurfaceLow, High: how.Slimes.SurfaceHigh}
@@ -137,6 +140,7 @@ func blocksOf(w *config.World, c *config.Config) blocks.Settings {
 		HopperPause: int32(w.Hopper.Transfer), HopperCheck: int32(w.Hopper.Check), HopperAmount: int32(w.Hopper.Amount), HopperQuiet: w.Hopper.Silent, HopperWaits: !w.Hopper.Eager,
 		NoFrost: !w.IceAndSnow, FireDelay: int32(w.FireTicks), PortalReach: int32(w.PortalCreateRadius),
 		Refills: refillsOf(w), CageEvery: int32(w.SpawnerTicks), AnchoredTNT: !w.TNTSwims, NoKnockback: !w.Knockback, HopperShortens: w.Hopper.Blind, DoublingPistons: c.Exploits.PistonDuplication, BreakingPistons: c.Exploits.PermanentBlocks,
+		HeadlessPistons: c.Exploits.HeadlessPistons, LooseHooks: c.Exploits.TripwireHooks, Still: !w.TicksChunks, StillEntities: !w.TicksBlockEntities,
 	}
 	if w.TNTHeight.Set {
 		s.TNTCeiling = &w.TNTHeight.Value
@@ -183,6 +187,40 @@ func raiseLimits(d *registry.Data, highest map[string]float64) (unknown []string
 		d.Attributes[id].Max = max(most, d.Attributes[id].Min)
 	}
 	return unknown
+}
+
+// hiddenItems is nil when the settings hide nothing.
+func hiddenItems(c *config.Config) *game.HiddenItems {
+	h := &c.Hidden
+	if !h.Enabled {
+		return nil
+	}
+	x := &game.HiddenItems{All: item.Hidden(h.All), Models: map[string]item.Hidden{}}
+	for model, own := range h.Models {
+		x.Models[model] = item.Hidden(own)
+	}
+	return x
+}
+
+// ordersOf also reads how command blocks write the time.
+func ordersOf(w *config.World, warnf func(string, ...any)) game.Orders {
+	o := game.Orders{Level: &w.Orders.Level, All: !w.Orders.Strict}
+	if w.Orders.Time != "default" {
+		stamp, err := machine.Stamp(w.Orders.Time)
+		if err != nil {
+			warnf("command-blocks.time-format-pattern: %v, so the usual one is used", err)
+		}
+		o.Stamp = stamp
+	}
+	return o
+}
+
+func forcedStats(c *config.Config) map[key.Key]int32 {
+	forced := map[key.Key]int32{}
+	for name, n := range c.ForcedStats {
+		forced[canonical(name)] = int32(n)
+	}
+	return forced
 }
 
 // packetLimit is the stricter one of the two that the files can have.

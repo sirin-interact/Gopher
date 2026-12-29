@@ -247,6 +247,15 @@ func TestBossBars(t *testing.T) {
 	same(t, "nothing left", alice.said(), "commands.bossbar.list.bars.none")
 }
 
+func TestPlayersCarryOthersWhenTheOwnerWantsIt(t *testing.T) {
+	g, c := stageGame()
+	c.Reconfigure(false, nil, Ways{RidePlayers: true})
+	alice := g.join("Alice", 0, 0, 0, 4)
+	g.spawn(0, 0, 5, 0, 0)
+	c.Run(PlayerSource(alice, g.levels[0]), "ride @e[type=cow,limit=1] mount Alice")
+	same(t, "answer", alice.said(), "commands.ride.mount.success(entity.minecraft.cow, Alice)")
+}
+
 func TestBeings(t *testing.T) {
 	g, c := stageGame()
 	alice, cow := g.join("Alice", 0, 0, 0, 4), g.spawn(0, 0, 5, 0, 0)
