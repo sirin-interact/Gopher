@@ -1,5 +1,8 @@
 package stage;
 
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Random;
 import net.kyori.adventure.text.Component;
@@ -7,6 +10,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.block.Biome;
@@ -46,6 +50,13 @@ public final class StagePlugin extends JavaPlugin {
                     player.teleport(world.getSpawnLocation().add(0.5, 0, 0.5));
                 }
             }
+            case "where" -> {
+                File container = Bukkit.getWorldContainer();
+                File world = Bukkit.getWorlds().getFirst().getWorldFolder();
+                sender.sendMessage("worlds are in " + container.getName() + ' ' + new File(container, "world/level.dat").exists() + ' '
+                        + world.getAbsoluteFile().toPath().normalize().startsWith(container.getAbsoluteFile().toPath().normalize()) + ' '
+                        + Files.exists(level().resolve("level.dat")));
+            }
             case "close" -> {
                 World world = Bukkit.getWorld(arguments[1]);
                 Location home = Bukkit.getWorlds().getFirst().getSpawnLocation();
@@ -63,6 +74,15 @@ public final class StagePlugin extends JavaPlugin {
             default -> throw new IllegalArgumentException(arguments[0]);
         }
         return true;
+    }
+
+    /** Servers have this since 26.1. */
+    private static Path level() {
+        try {
+            return (Path) Server.class.getMethod("getLevelDirectory").invoke(Bukkit.getServer());
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static void board(Player player) {

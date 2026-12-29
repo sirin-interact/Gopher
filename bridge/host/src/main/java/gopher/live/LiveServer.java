@@ -519,7 +519,7 @@ public abstract class LiveServer extends ValueServer {
     }
 
     public Path getLevelDirectory() {
-        return HostContext.current().serverFolder().resolve(ServerState.text("level"));
+        return getWorldContainer().toPath().resolve(ServerState.text("level"));
     }
 
     // ---- inventories and bars ----
@@ -635,6 +635,11 @@ public abstract class LiveServer extends ValueServer {
     @Override
     public boolean getOnlineMode() {
         return ServerState.flag("onlineMode");
+    }
+
+    @Override
+    public boolean isEnforcingSecureProfiles() {
+        return ServerState.flag("secureChat");
     }
 
     @Override

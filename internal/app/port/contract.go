@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/signed"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
@@ -44,7 +45,8 @@ type Link interface {
 	ID() uint32
 	Remote() netip.AddrPort
 	Queue(*buf.Frame)
-	QueueChat(*buf.Frame) // copies and patches the per-connection chat index
+	// QueueChat copies the frame and puts in what is different for every connection. proof is that of the message.
+	QueueChat(f *buf.Frame, proof *signed.Message)
 	QueueOwn(frame []byte)
 	Inject(frame []byte) // any goroutine; merged in front of the next flush
 	Pending() int        // bytes in the slow-client backlog
@@ -98,6 +100,17 @@ type Inbox interface {
 	Push(in.Message) error // error: session over, stop reading
 	Closed(err error)
 }
+
+// Notary asks the service that knows the accounts of players which keys belong to them. Any goroutine may call it.
+type Notary interface {
+	// Ready reports whether anything can be checked. It does not wait.
+	Ready() bool
+	// Vouches checks the signature under a claim of the service, and may wait a little for new keys of the service. The error is
+	// ErrForged when the service has not signed it, and something else when nobody can know.
+	Vouches(ctx context.Context, claim, signature []byte) error
+}
+
+var ErrForged = errors.New("the account service has not signed this")
 
 type StatusQuery struct {
 	Legacy   bool // a client before 1.7

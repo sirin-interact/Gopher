@@ -76,6 +76,7 @@ type Smithing struct {
 const forgedBase = 1 // among the inputs
 
 type brew struct {
+	name   key.Key // "" for those of a version without recipes for it
 	input  registry.ID
 	potion string // "" takes any
 	output item.Stack

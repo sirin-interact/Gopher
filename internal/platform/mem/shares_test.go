@@ -5,6 +5,24 @@ import (
 	"testing"
 )
 
+func TestTallWorlds(t *testing.T) {
+	percent, bytes := debug.SetGCPercent(100), debug.SetMemoryLimit(-1)
+	defer debug.SetMemoryLimit(bytes)
+	defer debug.SetGCPercent(percent)
+	for _, c := range []struct {
+		limit  int64
+		height int32
+		helper int64 // MiB
+	}{{64 * gib, 384, 768}, {64 * gib, 2032, 1472}, {64 * gib, 4064, 2304}, {8 * gib, 4064, 2048}, {gib, 4064, 384}} {
+		s := WithoutPlugins(c.limit).Share(c.limit)
+		s.Tall(c.height)
+		s.Tall(256)
+		if got := s.HelperHeap() / mib; got != c.helper || got > 384 && s.Cramped() {
+			t.Errorf("%d GiB and %d blocks: a helper with %d MiB, want %d", c.limit>>30, c.height, got, c.helper)
+		}
+	}
+}
+
 func TestShares(t *testing.T) {
 	percent, bytes := debug.SetGCPercent(100), debug.SetMemoryLimit(-1)
 	defer debug.SetMemoryLimit(bytes)

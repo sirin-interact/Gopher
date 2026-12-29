@@ -428,6 +428,7 @@ func (o ops) ServerState() (any, error) {
 	for name, on := range map[string]bool{
 		"paused": own.Paused, "onlineMode": set.Online, "proxyOnlineMode": own.ProxyOnline, "velocity": own.Velocity, "bungee": own.Bungee, "hardcore": info.Hardcore, "whitelist": set.Whitelist,
 		"enforceWhitelist": own.EnforceWhitelist, "allowFlight": set.AllowFlight, "allowNether": own.AllowNether, "allowEnd": own.AllowEnd,
+		"secureChat": g.Sessions.Enforced(),
 	} {
 		c.PutBool(name, on)
 	}

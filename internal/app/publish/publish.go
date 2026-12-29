@@ -29,8 +29,8 @@ type Looks interface {
 // Chunks keeps the surroundings of players loaded. The tick goroutine calls it during the publish phase, so it must not add or remove
 // chunks before it returns.
 type Chunks interface {
-	// View replaces what this viewer asked for before.
-	View(viewer uint32, l *tick.Level, center geom.ChunkPos, radius int32, makes bool)
+	// View replaces what this viewer asked for before. alive is how many chunks around the center run, 0 for as many as in the level.
+	View(viewer uint32, l *tick.Level, center geom.ChunkPos, radius, alive int32, makes bool)
 	Forget(viewer uint32)
 }
 

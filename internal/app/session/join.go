@@ -100,12 +100,16 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	p.viewer = s.opt.Publisher.Add(p.link, p.body, p.View())
 	p.viewer.SetSpectator(p.mode == spectator)
 	p.viewer.SetReading(p.reading())
+	if s.checksChat() {
+		p.viewer.SetAccepts(p.accepts)
+	}
 	s.players = append(s.players, p)
 	s.byBody[p.body.ID], s.byID[p.profile.ID] = p, p
 	s.list()
 
 	login := s.opt.Worlds.Login(p.level)
-	login.Entity, login.Online = int32(p.body.ID), set.Online
+	p.proof.asked, p.proof.since = s.Enforced(), s.now
+	login.Entity, login.Online, login.SecureChat = int32(p.body.ID), set.Online, p.proof.asked
 	p.reach(true)
 	login.MaxPlayers, login.View, login.Simulation = int32(set.Max), p.told.view, p.told.simulation
 	p.death = a.Death

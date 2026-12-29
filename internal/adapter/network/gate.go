@@ -9,6 +9,7 @@ type gate struct {
 	socket
 	tunnel Tunnel // nil for most
 	admit  func() error
+	known  func()
 
 	open  bool
 	sized bool
@@ -23,6 +24,9 @@ func (g *gate) Cover() login.Cover {
 	}
 	return g.tunnel
 }
+
+// Known lets the login keep its place while others wait for one.
+func (g *gate) Known() { g.known() }
 
 func (g *gate) Read(p []byte) (int, error) {
 	if g.open || len(p) == 0 {

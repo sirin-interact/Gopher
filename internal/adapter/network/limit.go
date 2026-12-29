@@ -1,6 +1,8 @@
 package network
 
 import (
+	"container/list"
+	"context"
 	"encoding/binary"
 	"maps"
 	"net/netip"
@@ -149,4 +151,43 @@ func (t *throttle) allow(addr netip.Addr, now time.Duration) bool {
 	at, seen := t.last[who]
 	t.last[who] = now
 	return !seen || now-at >= t.wait
+}
+
+// strangers are the connections of which nobody knows yet who it is, the longest waiting first.
+type strangers struct {
+	mu      sync.Mutex
+	waiting list.List // of *stranger
+}
+
+type stranger struct {
+	of    *strangers
+	place *list.Element
+	leave context.CancelCauseFunc
+}
+
+func (s *strangers) enter(leave context.CancelCauseFunc) *stranger {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	x := &stranger{of: s, leave: leave}
+	x.place = s.waiting.PushBack(x)
+	return x
+}
+
+// Known is called when a login has a name, or is over.
+func (x *stranger) Known() {
+	x.of.mu.Lock()
+	defer x.of.mu.Unlock()
+	x.of.waiting.Remove(x.place)
+}
+
+// makeRoom ends the connection that waits the longest, if there is one.
+func (s *strangers) makeRoom() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	first := s.waiting.Front()
+	if first == nil {
+		return false
+	}
+	s.waiting.Remove(first).(*stranger).leave(errNoRoom)
+	return true
 }

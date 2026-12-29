@@ -72,10 +72,10 @@ func testFounder(t *testing.T, k *kit) {
 	r.says("the tag of the pack counts")
 
 	r.command("gamemode creative Alice")
-	r.command("execute in mine:sky/high run tp Alice 8.5 630 8.5")
+	r.command("execute in mine:sky/high run tp Alice 8.5 2022 8.5")
 	alice.until("the sky", func() bool { return alice.World() == "mine:sky/high" })
 	alice.must("arrive", alice.Ready(soon(t)))
-	alice.seesBlock(geom.BlockPos{X: 9, Y: -62, Z: 8}, "minecraft:glass")
+	alice.seesBlock(geom.BlockPos{X: 9, Y: -2030, Z: 8}, "minecraft:glass")
 	r.command("minecraft:tp Alice 0 100 0")
 
 	r.command(`datapack disable "Founder/late"`)

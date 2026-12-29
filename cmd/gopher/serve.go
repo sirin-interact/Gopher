@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/adapter/auth"
 	"github.com/sirin-interact/gopher/internal/adapter/cli"
 	"github.com/sirin-interact/gopher/internal/adapter/config"
 	"github.com/sirin-interact/gopher/internal/adapter/console/query"
@@ -70,6 +71,7 @@ type site struct {
 	host       *pluginhost.Host // nil without plugins
 	flags      []string         // for its JVM
 	packets    *rawpipe.Hub     // nil without plugins
+	chatKeys   *auth.Keys       // nil when nobody has an account
 	game       *game.Game       // belongs to the tick goroutine
 	running    atomic.Bool      // ticks have begun
 	returns    atomic.Bool      // somebody asked for a restart

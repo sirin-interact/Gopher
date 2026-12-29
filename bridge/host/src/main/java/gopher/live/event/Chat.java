@@ -3,6 +3,7 @@ package gopher.live.event;
 import gopher.gen.Events;
 import gopher.live.Live;
 import gopher.live.player.HostPlayer;
+import gopher.live.player.PlayerMessage;
 import gopher.value.text.Texts;
 import io.papermc.paper.chat.ChatRenderer;
 import io.papermc.paper.event.player.AbstractChatEvent;
@@ -15,8 +16,11 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.chat.ChatType;
 import net.kyori.adventure.chat.SignedMessage;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
@@ -30,7 +34,10 @@ import org.bukkit.event.player.PlayerChatEvent;
  */
 final class Chat {
     private static final String USUAL_FORMAT = "<%1$s> %2$s";
+    private static final Key RAW = Key.key("paper:raw");
     private static final long LONGEST_WAIT_MILLIS = 500;
+    /** Among those who do not see a line. */
+    private static final int CONSOLE = -1;
 
     private final Events.AsyncChat core;
     private final HostPlayer player;
@@ -129,7 +136,10 @@ final class Chat {
     private void ask() {
         Set<Audience> viewers = new LinkedHashSet<>(readers);
         viewers.add(Bukkit.getConsoleSender());
-        SignedMessage signed = SignedMessage.system(PlainTextComponentSerializer.plainText().serialize(original), original);
+        SignedMessage signed = core.signed()
+                ? new PlayerMessage(player.getUniqueId(), core.time(), core.salt(), core.proof(),
+                        PlainTextComponentSerializer.plainText().serialize(typed), original.equals(typed) ? null : original)
+                : SignedMessage.system(PlainTextComponentSerializer.plainText().serialize(original), original);
         AsyncChatEvent first = new AsyncChatEvent(true, player, viewers, renderer, original, message, signed);
         first.message(message);
         if (!EventBridge.call(core, first)) {
@@ -158,16 +168,26 @@ final class Chat {
             if (viewer instanceof Player reader) {
                 kept.add(reader);
                 if (!sameForAll || !readers.contains(reader)) {
-                    reader.sendMessage(render(event, reader));
+                    tell(reader, render(event, reader));
                 }
             } else if (viewer != Bukkit.getConsoleSender()) {
                 viewer.sendMessage(render(event, viewer));
             }
         }
-        int[] hidden = Live.players().of(core.viewers()).stream().filter(reader -> !sameForAll || !kept.contains(reader))
-                .mapToInt(Player::getEntityId).toArray();
+        IntStream hiddenPlayers = Live.players().of(core.viewers()).stream().filter(reader -> !sameForAll || !kept.contains(reader))
+                .mapToInt(Player::getEntityId);
+        boolean logged = event.viewers().contains(Bukkit.getConsoleSender());
+        int[] hidden = (logged ? hiddenPlayers : IntStream.concat(hiddenPlayers, IntStream.of(CONSOLE))).toArray();
         if (hidden.length > 0) {
             core.hidden(hidden);
+        }
+    }
+
+    private void tell(Player reader, Component line) {
+        if (core.signed() && reader instanceof HostPlayer host) {
+            host.quote(core.proof(), line, ChatType.chatType(RAW).bind(player.displayName()));
+        } else {
+            reader.sendMessage(line);
         }
     }
 

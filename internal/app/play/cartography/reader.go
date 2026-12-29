@@ -21,7 +21,8 @@ type Reader struct {
 	rev    uint64
 	looked bool
 	maps   []carried
-	whole  int // pictures that he may still get in this tick
+	whole  int    // pictures that he may still get in this tick
+	asked  uint64 // tick that whole is about
 }
 
 type carried struct {

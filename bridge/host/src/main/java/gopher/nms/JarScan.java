@@ -27,7 +27,9 @@ final class JarScan {
     private static final String INTERNALS = "net/minecraft/";
     /** Comes with the official server, too. */
     private static final String ACCOUNTS = "com/mojang/authlib/";
-    private static final String CRAFT = Differences.spigotPlace();
+    private static final String CRAFT = "org/bukkit/craftbukkit/";
+    /** The class behind item meta. Builders of items look it up by this part of its name. */
+    private static final String CRAFT_META = "CraftMeta";
     /** What plugins look up by name while they run. */
     private static final String NAMED = "net.minecraft";
     /** Folders of libraries that look for internals but work without. Many plugins bring them along. */
@@ -117,7 +119,6 @@ final class JarScan {
     }
 
     private void read(ByteBuffer in) {
-        String place = CRAFT == null ? null : CRAFT.replace('.', '/');
         int[] offsets = ConstantOffsets.of(in);
         int self = offsets[offsets.length - 1] + 2;
         boolean isChild = !text(in, offsets, offset(in, offsets, self + 2) + 1).equals("java/lang/Object");
@@ -130,7 +131,7 @@ final class JarScan {
             switch (in.get(at)) {
                 case 1 -> {
                     String text = ConstantOffsets.text(in, at);
-                    linked |= text.contains(INTERNALS) || text.contains(ACCOUNTS) || place != null && text.contains(place);
+                    linked |= text.contains(INTERNALS) || text.contains(ACCOUNTS) || text.contains(CRAFT) || text.contains(CRAFT_META);
                 }
                 case 8 -> looking |= isNamed(text(in, offsets, at + 1)) && !isEasyGoing(text(in, offsets, offset(in, offsets, self) + 1));
                 case 10, 11 -> {

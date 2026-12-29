@@ -303,7 +303,11 @@ public final class PluginHost implements DependencyContext {
                 }
             });
             for (ClassPathLibrary library : requested) {
-                library.register(files::add);
+                files.addAll(LibrarySource.fetch(library, entry.meta.getName(), logger, () -> {
+                    List<Path> found = new ArrayList<>();
+                    library.register(found::add);
+                    return found;
+                }));
             }
         }
         return files;
@@ -362,7 +366,8 @@ public final class PluginHost implements DependencyContext {
             if (libraryLoader == null) {
                 libraryLoader = new LibraryLoader(logger);
             }
-            libraries = libraryLoader.createLoader(description, extra);
+            libraries = LibrarySource.fetch(libraryLoader, description.getName(), logger,
+                    () -> libraryLoader.createLoader(description, extra));
         }
         JarFile jar = new JarFile(entry.file.toFile(), true, ZipFile.OPEN_READ, Runtime.version());
         try {

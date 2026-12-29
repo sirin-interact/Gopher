@@ -114,6 +114,9 @@ func (a *attempt) run(ctx context.Context) (*Session, error) {
 		return nil, &Refusal{Message: admission.Reason}
 	}
 	a.name = admission.Profile.Name
+	if raw, ok := a.raw.(interface{ Known() }); ok {
+		raw.Known()
+	}
 	if err := a.finish(admission.Profile); err != nil {
 		return nil, err
 	}

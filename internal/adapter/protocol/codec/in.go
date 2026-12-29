@@ -1,12 +1,14 @@
 package codec
 
 import (
+	"bytes"
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/signed"
 )
 
 const (
@@ -23,8 +25,9 @@ const (
 	maxLocale     = 16
 	maxData       = 32767
 	maxBrand      = 3*maxData + 3 // a string with its length
-	signature     = 256
-	seenBits      = 3
+	maxSigned     = 8             // arguments of a command
+	maxChatKey    = 512
+	maxVoucher    = 4096
 
 	maxStructureData = 128
 	farthestCorner   = 48 // blocks from a structure block
@@ -123,22 +126,25 @@ func addServerbound(t *Table) {
 		return in.CommandCart{Entity: d.VarInt(), Command: d.String(maxData), Track: d.Bool()}
 	})
 	t.In(774, "chat", func(d *Decoder) in.Message {
-		m := in.Chat{Text: d.String(maxChat), Time: d.I64(), Salt: d.I64(), Signed: d.Bool()}
-		if m.Signed {
-			d.Take(signature)
+		m := in.Chat{Text: d.String(maxChat), Time: d.I64(), Salt: d.I64()}
+		if d.Bool() {
+			m.Signature = d.signature()
 		}
-		d.lastSeen()
+		m.Seen = d.seen()
 		return m
 	})
+	t.In(774, "chat_session_update", func(d *Decoder) in.Message {
+		return in.ChatSession{Session: signed.Session{ID: d.UUID(), Expires: d.I64(), Key: bytes.Clone(d.Bytes(maxChatKey)), Voucher: bytes.Clone(d.Bytes(maxVoucher))}}
+	})
+	t.In(774, "chat_ack", func(d *Decoder) in.Message { return in.ChatSeen{Passed: d.VarInt()} })
 	t.In(774, "chat_command", func(d *Decoder) in.Message { return in.RunCommand{Line: d.String(maxData)} })
 	t.In(774, "chat_command_signed", func(d *Decoder) in.Message {
-		m := in.RunCommand{Line: d.String(maxData)}
-		d.Take(16)
-		for range d.Count(8, signature+1) {
-			d.String(16)
-			d.Take(signature)
+		m := in.RunCommand{Line: d.String(maxData), Signed: &in.Signed{Time: d.I64(), Salt: d.I64()}}
+		for range d.Count(maxSigned, signed.Size+1) {
+			d.String(16) // the name of the argument
+			m.Signed.Signatures = append(m.Signed.Signatures, d.signature())
 		}
-		d.lastSeen()
+		m.Signed.Seen = d.seen()
 		return m
 	})
 	t.In(774, "command_suggestion", func(d *Decoder) in.Message {
@@ -304,11 +310,19 @@ func (d *Decoder) optEffect() registry.ID {
 	return registry.None
 }
 
-// lastSeen skips the acknowledgement of signed messages, which this server never sends.
-func (d *Decoder) lastSeen() {
-	d.VarInt()
-	d.Take(seenBits)
-	d.I8()
+func (d *Decoder) signature() *signed.Signature {
+	s := new(signed.Signature)
+	copy(s[:], d.Take(len(s)))
+	return s
+}
+
+func (d *Decoder) seen() signed.Seen {
+	s := signed.Seen{Passed: d.VarInt()}
+	for i, b := range d.Take((signed.Width + 7) / 8) {
+		s.Shown |= uint32(b) << (8 * i)
+	}
+	s.Sum = d.I8()
+	return s
 }
 
 func click(d *Decoder) in.Message {

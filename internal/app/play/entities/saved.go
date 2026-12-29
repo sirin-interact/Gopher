@@ -262,11 +262,14 @@ func number(c *nbt.Compound, name string, fallback int32) int32 {
 
 // decimal reads a number. What is none counts as missing.
 func decimal(c *nbt.Compound, name string, fallback float64) float64 {
-	if v, ok := c.Float64(name); ok && !math.IsNaN(v) {
+	if v, ok := c.Float64(name); ok && drawable(v) {
 		return v
 	}
 	return fallback
 }
+
+// drawable reports whether clients can work with a number.
+func drawable(v float64) bool { return math.Abs(v) <= math.MaxFloat32 }
 
 func (s *Entities) loadItem(e *entity.Entity, c *nbt.Compound) error {
 	saved, _ := c.Compound("Item")

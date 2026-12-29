@@ -12,8 +12,8 @@ var ErrFull = errors.New("world: no memory left for sections")
 // Volume is the number of cells of a section.
 const Volume = 4096
 
-// MaxSections is what light can count: 64 with the two that carry only light and the ones above and below them.
-const MaxSections = 60
+// MaxSections is what the game allows.
+const MaxSections = 254
 
 const refShift = 6
 

@@ -3,6 +3,7 @@ package entities
 import (
 	"cmp"
 
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -30,6 +31,8 @@ const (
 	sprintJumpCost = float32(0.2)
 	sprintCost     = float32(0.1) // per block
 	swimCost       = float32(0.01)
+
+	regeneration key.Key = "minecraft:natural_health_regeneration"
 )
 
 var fed = Food{Level: fullFood, Saturation: 5}
@@ -39,7 +42,7 @@ func (f *Food) save(c *nbt.Compound) {
 }
 
 func (f *Food) load(c *nbt.Compound) {
-	f.Level, f.timer = number(c, "foodLevel", fed.Level), number(c, "foodTickTimer", 0)
+	f.Level, f.timer = min(max(number(c, "foodLevel", fed.Level), 0), fullFood), number(c, "foodTickTimer", 0)
 	f.Saturation = float32(decimal(c, "foodSaturationLevel", float64(fed.Saturation)))
 	f.Exhaustion = float32(decimal(c, "foodExhaustionLevel", 0))
 }
@@ -47,7 +50,13 @@ func (f *Food) load(c *nbt.Compound) {
 // Tire makes a player hungrier, unless it is invulnerable.
 func (s *Entities) Tire(p *Player, exhaustion float32, why Effort) {
 	if !p.Abilities.Invulnerable && exhaustion != 0 {
-		p.Food.Exhaustion = min(p.Food.Exhaustion+s.env.Listener.Tiring(p, why, exhaustion), mostExhaustion)
+		p.exhaust(s.env.Listener.Tiring(p, why, exhaustion))
+	}
+}
+
+func (p *Player) exhaust(points float32) {
+	if !p.Abilities.Invulnerable {
+		p.Food.Exhaustion = min(p.Food.Exhaustion+points, mostExhaustion)
 	}
 }
 
@@ -72,7 +81,7 @@ func (s *Entities) Feed(p *Player, points int32, saturation float32) {
 
 func (s *Entities) digest(r *room, p *Player) {
 	f, difficulty := &p.Food, s.env.Rules.Difficulty(r.Level)
-	regenerates := s.rule(r.Level, "minecraft:natural_health_regeneration")
+	regenerates := s.rule(r.Level, regeneration)
 	if difficulty == peaceful && regenerates {
 		if p.Age%peacefulHeal == 0 {
 			s.Heal(p.Entity, 1, Peaceful)

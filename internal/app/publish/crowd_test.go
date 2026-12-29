@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/signed"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
@@ -36,14 +37,14 @@ type wire struct {
 	tick []byte
 }
 
-func (l *wire) ID() uint32             { return l.id }
-func (l *wire) Remote() netip.AddrPort { return netip.AddrPort{} }
-func (l *wire) Queue(f *buf.Frame)     { l.QueueOwn(f.B) }
-func (l *wire) QueueChat(f *buf.Frame) { l.QueueOwn(f.B) }
-func (l *wire) QueueOwn(b []byte)      { l.tick = append(l.tick, b...) }
-func (l *wire) Inject(b []byte)        { l.QueueOwn(b) }
-func (l *wire) Pending() int           { return 0 }
-func (l *wire) Close(text.Text)        {}
+func (l *wire) ID() uint32                                { return l.id }
+func (l *wire) Remote() netip.AddrPort                    { return netip.AddrPort{} }
+func (l *wire) Queue(f *buf.Frame)                        { l.QueueOwn(f.B) }
+func (l *wire) QueueChat(f *buf.Frame, _ *signed.Message) { l.QueueOwn(f.B) }
+func (l *wire) QueueOwn(b []byte)                         { l.tick = append(l.tick, b...) }
+func (l *wire) Inject(b []byte)                           { l.QueueOwn(b) }
+func (l *wire) Pending() int                              { return 0 }
+func (l *wire) Close(text.Text)                           {}
 
 type wires struct{}
 

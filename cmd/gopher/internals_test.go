@@ -585,6 +585,7 @@ func tryVeins(e *insider) {
 	e.command("scoreboard objectives add levels dummy")
 	e.command("execute at Alice run tp Alice ~ ~ ~30") // or she takes some of it
 	at := e.bob.feet()
+	e.command(fmt.Sprintf("tp Alice %d %d %d", at.X+30, at.Y, at.Z)) // she would take some of the experience
 	first, second := geom.BlockPos{X: at.X + 1, Y: at.Y, Z: at.Z}, geom.BlockPos{X: at.X + 1, Y: at.Y + 1, Z: at.Z}
 	for i := range int32(4) {
 		e.command(fmt.Sprintf("setblock %d %d %d minecraft:emerald_ore", first.X, first.Y+i, first.Z))
@@ -682,11 +683,13 @@ func tryPockets(e *insider) {
 	}
 	moves := func(name key.Key) {
 		e.Helper()
+		_, err := e.alice.Ping(soon(e.T)) // the content of the window comes after the window
+		e.alice.must("ping", err)
 		e.alice.until(string(name), func() bool { return len(where(name)) == 1 })
 		slots := len(e.alice.Slots())
 		e.alice.must("take it", e.alice.Click(where(name)[0], 0, client.Pickup))
 		e.alice.must("put it down", e.alice.Click(slots-1, 0, client.Pickup))
-		_, err := e.alice.Ping(soon(e.T))
+		_, err = e.alice.Ping(soon(e.T))
 		e.alice.must("ping", err)
 		e.alice.until("it in the last slot", func() bool { at := where(name); return len(at) == 1 && at[0] == slots-1 })
 		e.alice.must("close the window", e.alice.CloseWindow())

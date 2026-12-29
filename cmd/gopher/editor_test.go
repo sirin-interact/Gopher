@@ -335,12 +335,16 @@ func testGuard(t *testing.T, version string) {
 	// Mobs.
 	order("region flag home mob-spawning deny", "to 'DENY'")
 	e.command("minecraft:kill @e[type=cow]") // some come with the land
-	e.alice.until("no cows", func() bool { return len(e.alice.near("minecraft:cow")) == 0 })
+	cows := func() int {
+		here := e.alice.Position()
+		return len(slices.DeleteFunc(e.alice.near("minecraft:cow"), func(o client.Entity) bool { return distance(o.Pos, here) > 30 }))
+	}
+	e.alice.until("no cows", func() bool { return cows() == 0 })
 	summon := func(p geom.BlockPos) { e.command(fmt.Sprintf("minecraft:summon cow %d %d %d", p.X, p.Y, p.Z)) }
 	summon(at(16, 0, 3))
 	summon(at(2, 0, 3))
 	e.alice.sees("minecraft:cow")
-	if n := len(e.alice.near("minecraft:cow")); n != 1 {
+	if n := cows(); n != 1 {
 		t.Errorf("%d cows, want the one outside", n)
 	}
 

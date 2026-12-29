@@ -11,6 +11,7 @@ import (
 	"math"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -51,6 +52,8 @@ const (
 
 	settleEvery = 20 * time.Second
 )
+
+var chatKeysFile = filepath.Join(ownDir, "account-keys.json")
 
 // assemble builds everything that needs the version data. It runs on the tick goroutine.
 func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, error) {
@@ -100,7 +103,10 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 	var asked *net.UDPConn
 	return &server.Game{
 		Boot: boot, Levels: levels, Worlds: worlds, Players: players,
-		Listen: func(context.Context) error {
+		Listen: func(ctx context.Context) error {
+			if s.chatKeys != nil {
+				s.chatKeys.Await(ctx)
+			}
 			if err := links.network.Listen(s.settings.Address()); err != nil {
 				return err
 			}
@@ -119,6 +125,9 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 				last.Go(func() { manager.serve(ctx, s.log) })
 			}
 			go s.lookForUpdates(ctx)
+			if s.chatKeys != nil {
+				go s.chatKeys.Keep(ctx)
+			}
 			if asked != nil {
 				go s.answerQueries(ctx, asked, g, links.door())
 			}
@@ -351,8 +360,8 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 	if err != nil {
 		s.log.Warnf("%v", err)
 	}
-	online := c.OnlineMode
-	if c.Velocity.Enabled || c.BungeeCord.Enabled {
+	online, proxied := c.OnlineMode, c.Velocity.Enabled || c.BungeeCord.Enabled
+	if proxied {
 		online = c.Velocity.Enabled && c.Velocity.Online || !c.Velocity.Enabled && c.BungeeCord.Online
 	}
 	autosave := uint64(c.AutoSaveInterval)
@@ -372,10 +381,10 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Reload: s.reload, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Newer: s.newer, Data: s.data,
 		Memory: s.memory, Usage: s.usage, Machine: s.machine, Profiler: profiler{s}, Blame: s.blame,
-		Levels: helped{f.level, s.helper, s.guests, lands, s.log, &root{}, convert}, Chunks: f.chunks, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
+		Levels: helped{f.level, s.helper, s.guests, lands, s.log, &root{}, s.shares, convert}, Chunks: f.chunks, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
 		Sessions: session.Settings{
 			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Contact: c.Contact, Links: s.links(), Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
-			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
+			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, Secure: c.SecureChat && !proxied, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
 			AllowFlight: c.AllowFlight, MovedTooQuickly: c.MovedTooQuickly, MovedWrongly: c.MovedWrongly, IdleTimeout: c.IdleTimeout,
 			Autosave: players, LogCommands: c.LogCommands, HideAddrs: !c.LogIPs,
 			Sample: cmp.Or(c.StatusSample, -1), ChatLines: cmp.Or(c.ChatLines, -1), CommandLines: cmp.Or(c.CommandLines, -1), Unlimited: c.FreeCommands, NoTab: !c.TabCompletion,
@@ -385,7 +394,7 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 		World: lands.world, Terrain: watchLand(s.helper), Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
 		SendRate: chunkRate(c), MakeRate: float32(max(c.MakeRate, 0)), Chained: c.NeighborUpdates, Frozen: frozen(c), SaveEvery: autosave,
 		Mode: c.Gamemode, ForceMode: c.ForceGamemode, OpLevel: c.OpLevel, FunctionLevel: &c.FunctionLevel,
-		SpawnProtection: c.SpawnProtection, NoCollisions: !c.PlayerCollisions, QuietConsole: !c.TellConsole, QuietRemote: !c.TellRemote,
+		SpawnProtection: c.SpawnProtection, BonusChest: s.line.BonusChest, NoCollisions: !c.PlayerCollisions, QuietConsole: !c.TellConsole, QuietRemote: !c.TellRemote,
 		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Relist: f.guests.Reload, Keep: f.keeper.Keep,
 		Known: accounts.known, Joined: accounts.joined, Advancements: game.Advancements{Disabled: c.DisabledAdvancements, Strict: c.StrictAdvancements, Unsaved: !c.Save.Advancements},
 		PauseAfter: c.PauseWhenEmpty, DoublingPortals: c.Exploits.PortalDuplication, Obituaries: game.Obituaries{Named: c.LogNamedDeaths, Villagers: c.LogVillagerDeaths},
@@ -402,7 +411,11 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 		o.Plugins = s.pluginAccess(online)
 	}
 	if online {
-		o.Lookup = profiles.Service{Client: sessionClient(auth.NewMojang().Client)}.Lookup
+		client := sessionClient(auth.NewMojang().Client)
+		o.Lookup = profiles.Service{Client: client}.Lookup
+		s.chatKeys = auth.NewKeys(client, auth.PublicKeys, chatKeysFile, s.log.Warnf)
+		go s.chatKeys.Await(context.Background()) // so that there is less to wait for at the end of the start
+		o.Notary = s.chatKeys
 	}
 	return o, nil
 }

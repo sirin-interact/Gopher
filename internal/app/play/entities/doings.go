@@ -35,6 +35,8 @@ type Doings interface {
 	Sated(p *Player, ticks int32) int32
 	// Tiring is asked before something makes a player hungrier, and returns by how much.
 	Tiring(p *Player, why Effort, points float32) float32
+	// Tires reports whether Tiring has anybody to ask. Several goroutines may call it at once.
+	Tires() bool
 }
 
 // Throw is what a player throws.
@@ -96,3 +98,4 @@ func (Quiet) Homing(*Player, *Homing) bool                       { return true }
 func (Quiet) Dreaming(*Player) bool                              { return true }
 func (Quiet) Sated(_ *Player, ticks int32) int32                 { return ticks }
 func (Quiet) Tiring(_ *Player, _ Effort, points float32) float32 { return points }
+func (Quiet) Tires() bool                                        { return false }

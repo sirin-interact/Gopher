@@ -324,7 +324,7 @@ func TestReconfiguration(t *testing.T) {
 	c, player := connect(t, n, d, true)
 	chat := buf.Get(0)
 	chat.B = append(chat.B, chatFrame(n, "hi")...)
-	player.link.QueueChat(chat)
+	player.link.QueueChat(chat, nil)
 	player.link.QueueOwn(n.reconfigure)
 	player.link.QueueOwn(payload(n, 1, 10))
 	player.link.Inject(payload(n, 1, 10))
@@ -342,7 +342,7 @@ func TestReconfiguration(t *testing.T) {
 	if again.link != player.link {
 		t.Error("the link changed")
 	}
-	again.link.QueueChat(chat)
+	again.link.QueueChat(chat, nil)
 	n.flushNow([]port.Link{again.link})
 	if index := skipBeats(t, c, gotChat).VarInt(); index != 0 {
 		t.Errorf("chat goes on with index %d", index)
@@ -733,5 +733,62 @@ func TestSocketFile(t *testing.T) {
 	cancel()
 	if err := receive(t, ended, "end"); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestStrangersMakeRoom fills all places with connections that never log in. Players get in all the same, and stay.
+func TestStrangersMakeRoom(t *testing.T) {
+	for _, online := range []bool{false, true} {
+		n, d := newNetwork(t, options(t, online)), &holding{door: newDoor(), held: held{guests: make(chan port.Guest, 9)}, first: true}
+		n.mostLogins = 4
+		start(t, n, d)
+		addr := n.Addr().String()
+		for i := range 3 { // whose resource packs take their time
+			c, err := dial(addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.conn.Close()
+			go func() { _ = c.join(fmt.Sprint("Player", i), online) }()
+			receive(t, d.guests, "guest")
+		}
+		var before *client
+		for i := range 5 {
+			c, err := dial(addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.conn.Close()
+			if i%2 == 1 {
+				c.handshake(2)
+				if err := c.flush(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if before != nil {
+				before.wantEnd(t)
+			}
+			before = c
+			eventually(t, "connection", func() bool { return n.logins.Load() == 4 })
+		}
+		c, err := dial(addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.conn.Close()
+		go func() { _ = c.join("Player4", online) }()
+		receive(t, d.guests, "guest")
+		eventually(t, "end of the others", func() bool { return n.logins.Load() == 4 })
+
+		// All of them are known now.
+		last, err := dial(addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer last.conn.Close()
+		last.wantEnd(t)
+		if got := n.logins.Load(); got != 4 {
+			t.Errorf("%d of 4 players are still there", got)
+		}
 	}
 }
