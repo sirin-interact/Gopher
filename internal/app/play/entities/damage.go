@@ -167,6 +167,21 @@ func (s *Entities) Hurt(e *entity.Entity, src Source, amount float32) bool {
 	return false
 }
 
+// Blow is Hurt by an explosion. It reports whether e may fly away: not when a listener protects it from the damage.
+func (s *Entities) Blow(e *entity.Entity, src Source, amount float32) bool {
+	s.protected = nil
+	s.Hurt(e, src, amount)
+	return s.protected != e
+}
+
+func (s *Entities) permits(e *entity.Entity, h *Hit) bool {
+	ok := s.env.Listener.Hurting(e, h)
+	if !ok {
+		s.protected = e
+	}
+	return ok
+}
+
 // thing is an entity without a life of its own that breaks when it takes too much damage.
 type thing interface {
 	survives(s *Entities, damage registry.ID) bool
@@ -184,7 +199,7 @@ func (s *Entities) hurtThing(e *entity.Entity, l thing, src Source, amount float
 		}
 	}
 	h := Hit{Source: src, Amount: amount}
-	if !s.env.Listener.Hurting(e, &h) || !alive(e) {
+	if !s.permits(e, &h) || !alive(e) {
 		return false
 	}
 	left := l.wear(e, countable(h.Amount))
@@ -317,7 +332,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		}
 		hit.Amount -= l.lastHurt
 	}
-	if !s.env.Listener.Hurting(e, &hit) || !alive(e) || l.Dead() {
+	if !s.permits(e, &hit) || !alive(e) || l.Dead() {
 		return false
 	}
 	l.lastHurt = amount

@@ -172,7 +172,8 @@ type Entities struct {
 	rooms     []*room          // by level index
 	byName    map[key.Key]*room
 	players   []*Player
-	leaving   []entity.ID // riders about whom the listener is asked
+	leaving   []entity.ID    // riders about whom the listener is asked
+	protected *entity.Entity // the last one that the listener let nobody hurt
 	byBody    map[entity.ID]*Player
 	traps     []trap
 	hangings  hangings

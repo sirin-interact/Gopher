@@ -227,7 +227,7 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 			source = x.harm
 		}
 		if x.gust == 0 || x.harm != "" {
-			if l.b.env.Beings.Hurt(e, source, damage, x.by, x.source); e.Removed != entity.Alive {
+			if !l.b.env.Beings.Blow(e, source, damage, x.by, x.source) || e.Removed != entity.Alive {
 				continue
 			}
 		}
