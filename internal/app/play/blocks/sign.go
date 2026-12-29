@@ -1,7 +1,6 @@
 package blocks
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -106,59 +105,23 @@ func followSign(l *level, p pos, s state, c *placing) {
 
 func useSign(l *level, p pos, s state, c *Click) result {
 	d := l.signAt(p)
-	if d == nil {
+	if d == nil || !c.By.Builds(p, s) {
 		return passed
-	}
-	front := l.facingFront(p, s, c.By.Body().Body.Pos)
-	ran := l.obeySign(p, s, d, front, c.By)
-	if d = l.signAt(p); d == nil || ran && !d.waxed {
-		return done
 	}
 	if d.waxed {
-		if !ran {
-			l.sound(p, l.b.sounds.SignWaxFail, 1, 1, 0)
-		}
+		l.sound(p, l.b.sounds.SignWaxFail, 1, 1, 0)
 		return refused
-	}
-	if !c.By.Builds(p, s) {
-		return passed
 	}
 	if other := l.Ents.ByID(d.writer); d.writer != 0 && d.writer != c.By.Body().ID && other != nil && l.near(other, p) {
 		return refused
 	}
+	front := l.facingFront(p, s, c.By.Body().Body.Pos)
 	if !l.b.env.Listener.Signing(c.By, l.place(p, s), front, signClicked) || l.signAt(p) != d {
 		return refused
 	}
 	d.writer = c.By.Body().ID
 	c.By.Open(l.place(p, s), Window{Kind: SignText, Front: front})
 	return done
-}
-
-// obeySign runs the commands on one side of a sign. It reports whether there are any.
-func (l *level) obeySign(p pos, s state, d *signData, front bool, by Player) (ran bool) {
-	if l.b.env.Clicked == nil {
-		return false
-	}
-	side := d.sides[1]
-	if front {
-		side = d.sides[0]
-	}
-	lines, _ := side.List("messages")
-	if lines == nil {
-		return false
-	}
-	for _, line := range slices.Clone(lines.Items) {
-		about, _ := line.(*nbt.Compound)
-		click, _ := about.Compound("click_event")
-		if action, _ := click.String("action"); action != "run_command" && action != "minecraft:run_command" {
-			continue
-		}
-		if command, ok := click.String("command"); ok {
-			l.b.env.Clicked(by.Body(), l.place(p, s), command)
-			ran = true
-		}
-	}
-	return ran
 }
 
 // near tells whether a writer is still close to the sign.

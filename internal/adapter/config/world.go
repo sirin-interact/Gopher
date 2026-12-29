@@ -47,7 +47,6 @@ type World struct {
 	WholeLoot        bool // loot is not split into usual stacks
 	KeepsLoot        bool // shulker boxes that something else than a player breaks
 	WindowPause      int  // ticks between two looks for changes
-	ToldSigns        bool // players read why the command of a sign failed
 	EndCredits       bool
 	OldTreasures     bool // maps also lead to where somebody has been
 	Refills          Refills
@@ -238,7 +237,6 @@ func (s *settings) world(server Properties) World {
 		WholeLoot:           !s.flag("fixes.split-overstacked-loot", true),
 		KeepsLoot:           s.flag("lootables.retain-unlooted-shulker-box-loot-table-on-non-player-break", true),
 		WindowPause:         s.number("tick-rates.container-update", 1, 1, math.MaxInt32),
-		ToldSigns:           s.flag("misc.show-sign-click-command-failure-msgs-to-player", false),
 		ItemMergeRadius:     min(s.decimal("entities.behavior.merge-radius.item", 0.5), widestSearch),
 		OrbMergeRadius:      min(s.decimal("entities.behavior.merge-radius.experience", -1), widestSearch),
 		Arrows: Arrows{

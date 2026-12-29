@@ -61,8 +61,6 @@ type Env struct {
 	Frozen []string
 	// Feat hears of what players can be proud of. by is who or what is at work, nil for a machine. It may be nil.
 	Feat func(at Place, what Feat, by *entity.Entity, name key.Key, n int)
-	// Clicked runs a command of a sign for whoever has clicked on it. It may be nil.
-	Clicked func(by *entity.Entity, at Place, command string)
 	// Structures works a structure block that got power. It may be nil.
 	Structures func(l *tick.Level, at geom.BlockPos)
 	Seed       uint64

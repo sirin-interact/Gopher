@@ -79,6 +79,7 @@ misc:
   allow-remote-ender-dragon-respawning: false
   alternate-current-update-order: HORIZONTAL_FIRST_OUTWARD
   redstone-implementation: VANILLA
+  show-sign-click-command-failure-msgs-to-player: false
   sound-radius:
     dragon-death: 0
     end-portal: 0

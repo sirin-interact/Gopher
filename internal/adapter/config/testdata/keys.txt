@@ -413,6 +413,5 @@ honoured world fixes.disable-unloaded-chunk-enderpearl-exploit true
 honoured world fixes.fix-items-merging-through-walls true
 honoured world fixes.split-overstacked-loot false
 honoured world lootables.retain-unlooted-shulker-box-loot-table-on-non-player-break false
-honoured world misc.show-sign-click-command-failure-msgs-to-player true
 honoured world tick-rates.container-update 3
 honoured global misc.xp-orb-groups-per-area 2
