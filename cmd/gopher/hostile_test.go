@@ -639,6 +639,7 @@ func testSpoiltFiles(t *testing.T, k *kit) {
 			w.Raw(data)
 		})
 	}
+	r.lag(bot{v.self, t, k}) // until the server has seen the items
 	r.command("give Mallory minecraft:diamond 7")
 	r.command("summon minecraft:armor_stand 0.5 -60 0.5")
 	has := func(what string) {
@@ -658,6 +659,6 @@ func testSpoiltFiles(t *testing.T, k *kit) {
 	r.command("kill @e[type=armor_stand]")
 	r.says("Killed Armor Stand")
 	r.command("kill @e[type=item]")
-	r.says("Killed Stone")
+	r.says("Killed Item")
 	r.stop()
 }
