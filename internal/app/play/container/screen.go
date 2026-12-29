@@ -75,7 +75,7 @@ func (s *Screen) Window() *Window {
 // of another window.
 func (s *Screen) Open(w *Window, title text.Text) bool {
 	s.Close(Replaced)
-	if s.closing || s.listener != nil && !s.listener.Opening(w, &title) {
+	if s.closing || s.listener != nil && !s.listener.Opening(w, &title) || s.over {
 		s.release(w)
 		return false
 	}
