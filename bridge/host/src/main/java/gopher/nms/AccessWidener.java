@@ -11,7 +11,10 @@ import java.util.Set;
 final class AccessWidener {
     private static final int NOT_PUBLIC = ClassFile.ACC_PRIVATE | ClassFile.ACC_PROTECTED;
 
-    /** Name and descriptor of private methods that plugins call. Others stay private, so that nothing overrides them. */
+    /**
+     * Name and descriptor of private members that plugins use. Other methods stay private, so that nothing overrides them, and other
+     * fields, because some plugins look for them by that.
+     */
     private final Set<String> wanted;
 
     AccessWidener(Set<String> wanted) {
@@ -48,7 +51,7 @@ final class AccessWidener {
                 in.putShort(at, (short) flags);
             }
             if ((flags & ClassFile.ACC_PUBLIC) == 0 && !(methods && fixed)
-                    && (!methods || opens(flags, in, offsets[Short.toUnsignedInt(in.getShort(at + 2))], offsets[Short.toUnsignedInt(in.getShort(at + 4))]))) {
+                    && opens(flags, in, offsets[Short.toUnsignedInt(in.getShort(at + 2))], offsets[Short.toUnsignedInt(in.getShort(at + 4))])) {
                 in.putShort(at, (short) (flags & ~NOT_PUBLIC | ClassFile.ACC_PUBLIC));
             }
             int attributes = Short.toUnsignedInt(in.getShort(at + 6));
