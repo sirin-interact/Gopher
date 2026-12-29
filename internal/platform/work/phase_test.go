@@ -122,7 +122,7 @@ func (p *PhasePool) awake() int {
 	return n
 }
 
-func (p *PhasePool) wait(t *testing.T, awake int) {
+func (p *PhasePool) settle(t *testing.T, awake int) {
 	t.Helper()
 	for end := time.Now().Add(30 * time.Second); p.awake() != awake; time.Sleep(time.Millisecond) {
 		if time.Now().After(end) {
@@ -150,31 +150,31 @@ func TestOnlyNeededWorkersWakeUp(t *testing.T) {
 	defer p.Close()
 	p.overdue = patient
 	p.Rest()
-	p.wait(t, 1)
+	p.settle(t, 1)
 	p.Do(100, 3, func(_, _ int) {})
-	p.wait(t, 3)
+	p.settle(t, 3)
 	p.Do(100, 2, func(_, _ int) {})
-	p.wait(t, 3)
+	p.settle(t, 3)
 	p.Rest()
-	p.wait(t, 1)
+	p.settle(t, 1)
 	p.Wake(5)
-	p.wait(t, 5)
+	p.settle(t, 5)
 	p.Do(2, 8, func(_, _ int) {})
-	p.wait(t, 5)
+	p.settle(t, 5)
 	p.Rest()
-	p.wait(t, 1)
+	p.settle(t, 1)
 }
 
 func TestMoreWorkersJoinWhenItTakesLonger(t *testing.T) {
 	p := newPool(8, time.Hour)
 	defer p.Close()
 	p.Rest()
-	p.wait(t, 1)
+	p.settle(t, 1)
 	each := 2 * p.overdue
 	if spent := p.Do(100, 1, func(_, _ int) { time.Sleep(each) }); spent < 100*each {
 		t.Errorf("100 items of at least %v took %v together", each, spent)
 	}
-	p.wait(t, 8)
+	p.settle(t, 8)
 }
 
 func TestTimeBetweenPhasesDoesNotCount(t *testing.T) {

@@ -14,6 +14,7 @@ import (
 const (
 	cacheLine = 64
 	wakeAhead = time.Millisecond
+	longWait  = 250 * time.Microsecond
 
 	// Worth is how much work pays for waking one more worker.
 	Worth = 40 * time.Microsecond
@@ -43,28 +44,34 @@ type PhasePool struct {
 	waiting atomic.Bool
 	closed  atomic.Bool
 	failure atomic.Pointer[Panic]
-	alert   atomic.Int64 // workers do not park before this time
-	resting atomic.Bool  // workers park as soon as they have nothing to do
-	called  atomic.Int32 // workers that should be awake
-	spin    time.Duration
+	alert   atomic.Int64  // workers do not park before this time
+	resting atomic.Bool   // workers park as soon as they have nothing to do
+	called  atomic.Int32  // workers that should be awake
+	spin    time.Duration // of workers without work
+	wait    time.Duration // of the caller, until it sleeps
 	overdue time.Duration // a worker that is busy for longer looks for help
-	finish  chan struct{}
 	workers []phaseWorker
 	exited  sync.WaitGroup
 }
 
 // NewPool starts workers-1 goroutines; the caller of Do is the remaining worker.
 func NewPool(workers int) *PhasePool {
-	return newPool(max(1, workers), spinFor(runtime.GOMAXPROCS(0)))
+	procs := runtime.GOMAXPROCS(0)
+	p := newPool(max(1, workers), spinFor(procs))
+	if procs >= 4 {
+		p.wait = longWait
+	}
+	return p
 }
 
 func newPool(workers int, spin time.Duration) *PhasePool {
 	p := &PhasePool{
 		spin:    spin,
+		wait:    spin,
 		overdue: 2 * Worth,
-		finish:  make(chan struct{}, 1),
 		workers: make([]phaseWorker, workers),
 	}
+	p.workers[0].bed.prepare()
 	for i := 1; i < workers; i++ {
 		p.workers[i].bed.prepare()
 		p.exited.Go(func() { Roomy(func() { p.serve(i) }) })
@@ -151,7 +158,7 @@ func (p *PhasePool) Close() {
 	p.closed.Store(true)
 	p.unpark(len(p.workers))
 	p.exited.Wait()
-	for i := 1; i < len(p.workers); i++ {
+	for i := range p.workers {
 		p.workers[i].bed.close()
 	}
 }
@@ -261,7 +268,7 @@ func (p *PhasePool) claimItems(worker int) bool {
 func (p *PhasePool) complete(count, items uint32, spent time.Duration) {
 	p.spent.Add(int64(spent))
 	if p.done.Add(count) == items && p.waiting.CompareAndSwap(true, false) {
-		p.finish <- struct{}{}
+		p.workers[0].bed.wake()
 	}
 }
 
@@ -269,7 +276,7 @@ func (p *PhasePool) await(items uint32) {
 	if p.done.Load() == items {
 		return
 	}
-	for end := clock.Now() + p.spin; clock.Now() < end; {
+	for end := clock.Now() + p.wait; clock.Now() < end; {
 		for range 16 {
 			if p.done.Load() == items {
 				return
@@ -282,7 +289,7 @@ func (p *PhasePool) await(items uint32) {
 		if p.done.Load() == items && p.waiting.CompareAndSwap(true, false) {
 			return
 		}
-		<-p.finish
+		p.workers[0].bed.sleep()
 		if p.done.Load() == items {
 			return
 		}
