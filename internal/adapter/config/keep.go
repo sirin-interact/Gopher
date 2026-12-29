@@ -17,13 +17,14 @@ type Keeper struct {
 	run    func(func())
 	failed func(error)
 
+	file    sync.Mutex // held while the file is written
 	mu      sync.Mutex
 	waiting map[string]string
 	busy    bool
 }
 
 // Keeper leaves the file to run, which has to call its argument on another goroutine. What cannot be written goes to failed and is
-// tried again with the next change.
+// tried again with the next change and by Settle.
 func (c *Config) Keeper(run func(func()), failed func(error)) *Keeper {
 	return &Keeper{config: c, run: run, failed: failed, waiting: map[string]string{}}
 }
@@ -40,30 +41,43 @@ func (k *Keeper) Keep(name, value string) {
 }
 
 func (k *Keeper) work() {
-	for {
-		k.mu.Lock()
-		changes := k.waiting
-		if k.waiting = map[string]string{}; len(changes) == 0 {
-			k.busy = false
-			k.mu.Unlock()
+	for more := true; more; {
+		var err error
+		if more, err = k.write(); err != nil {
+			k.failed(err)
 			return
 		}
-		k.mu.Unlock()
-		err := k.config.setProperties(changes)
-		if err == nil {
-			continue
-		}
-		k.failed(err)
+	}
+}
+
+// Settle writes what could not be written before. It waits for the disk.
+func (k *Keeper) Settle() error {
+	_, err := k.write()
+	return err
+}
+
+func (k *Keeper) write() (found bool, err error) {
+	k.file.Lock()
+	defer k.file.Unlock()
+	k.mu.Lock()
+	changes := k.waiting
+	k.waiting = map[string]string{}
+	k.busy = k.busy && len(changes) > 0
+	k.mu.Unlock()
+	if len(changes) == 0 {
+		return false, nil
+	}
+	if err = k.config.setProperties(changes); err != nil {
 		k.mu.Lock()
+		defer k.mu.Unlock()
 		for name, value := range changes {
 			if _, newer := k.waiting[name]; !newer {
 				k.waiting[name] = value
 			}
 		}
 		k.busy = false
-		k.mu.Unlock()
-		return
 	}
+	return true, err
 }
 
 func (c *Config) setProperties(changes map[string]string) error {

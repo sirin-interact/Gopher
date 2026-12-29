@@ -66,11 +66,17 @@ func TestKeeperWritesTheLastValueAndTriesAgain(t *testing.T) {
 	}
 	k.Keep("white-list", "false")
 	jobs[1]()
-	if len(failures) != 1 {
+	if len(failures) != 1 || k.Settle() == nil {
 		t.Fatalf("%v", failures)
 	}
 	if err := errors.Join(os.Remove(path), os.Rename(path+".away", path)); err != nil {
 		t.Fatal(err)
+	}
+	if err := k.Settle(); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := complete(t, dir, newest); again.Whitelist {
+		t.Error("the change is not written when the file is there again")
 	}
 	k.Keep("enforce-whitelist", "true")
 	jobs[2]()

@@ -65,7 +65,7 @@ func (l *List) Create() error {
 }
 
 // WriteLater makes changes count at once and leaves the file to run, which has to call its argument on another goroutine.
-// What cannot be written goes to failed and is tried again with the next change. Call it before the list is shared.
+// What cannot be written goes to failed and is tried again with the next change and by Settle. Call it before the list is shared.
 func (l *List) WriteLater(run func(func()), failed func(error)) {
 	l.run, l.failed = run, failed
 	l.save = func() error {
@@ -82,7 +82,9 @@ func (l *List) Reload() error {
 	defer l.file.Unlock()
 	for {
 		before := l.count()
-		if _, err := l.flush(); err != nil {
+		if locked(l.name) != nil {
+			l.forget() // only the owner may change this file
+		} else if _, err := l.flush(); err != nil {
 			return err
 		}
 		entries, err := l.read()
