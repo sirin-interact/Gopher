@@ -207,12 +207,20 @@ func (s *session) receive(r io.Reader) error {
 		switch kind := head[frameHead+4]; kind {
 		case answered:
 		case refused:
-			a = answer{err: errors.New(string(data))}
+			a = answer{err: explained(string(data))}
 		default:
 			return fmt.Errorf("an answer of kind %d", kind)
 		}
 		s.deliver(binary.BigEndian.Uint32(head[frameHead:]), a)
 	}
+}
+
+// explained adds what an owner can do. Nothing works when Minecraft does not understand one of the datapacks.
+func explained(problem string) error {
+	if strings.Contains(problem, "Failed to load registries") {
+		problem += ". A datapack of the world does not fit this version of Minecraft. Replace it, or start with --safeMode, which leaves all of them out"
+	}
+	return errors.New(problem)
 }
 
 func (s *session) deliver(id uint32, a answer) {
