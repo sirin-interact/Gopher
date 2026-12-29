@@ -66,7 +66,7 @@ func (a *API) offline(ctx context.Context, id [16]byte) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the data of player %s: %w", dashed(id), err)
 	}
-	if c == nil {
+	if !port.HasPlayed(c) {
 		return nil, nil
 	}
 	return c, nil

@@ -39,18 +39,21 @@ func (a *Advancements) Load(ctx context.Context, id [16]byte) (*nbt.Compound, er
 	if err != nil {
 		return nil, err
 	}
-	earned, err := a.readAdvancements(id, data == nil)
+	earned, err := a.readAdvancements(id)
 	if err != nil {
 		return nil, fmt.Errorf("advancements of player %s: %w", FormatUUID(id), err)
 	}
 	if earned != nil {
+		if data == nil {
+			data = nbt.NewCompound()
+		}
 		data.Put(savedAdvancements, earned)
 	}
 	return data, nil
 }
 
 // readAdvancements returns nil when there are none to go on with. It keeps a copy of a file that the next save would replace.
-func (a *Advancements) readAdvancements(id [16]byte, isNew bool) (*nbt.Compound, error) {
+func (a *Advancements) readAdvancements(id [16]byte) (*nbt.Compound, error) {
 	unlock, err := a.lock(id)
 	if err != nil {
 		return nil, err
@@ -65,9 +68,6 @@ func (a *Advancements) readAdvancements(id [16]byte, isNew bool) (*nbt.Compound,
 		return nil, err
 	}
 	earned, err := parseAdvancements(content, a.version)
-	if isNew {
-		err = errors.New("the rest of the data is missing")
-	}
 	if err == nil {
 		return earned, nil
 	}
