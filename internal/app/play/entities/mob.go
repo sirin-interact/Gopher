@@ -214,6 +214,10 @@ func (t *thought) live() {
 	if e.Vehicle != 0 {
 		return // it goes where its vehicle goes
 	}
+	if m.Still {
+		t.hold()
+		return
+	}
 	if g := &t.gait; rests && g.ahead == 0 && g.side == 0 && !g.jump && b.Vel == m.rest.speed {
 		t.crowd()
 		return
@@ -238,6 +242,18 @@ func (t *thought) live() {
 	t.bear(&f)
 	t.settleDown()
 	t.crowd()
+}
+
+// hold is what remains of a tick for a being without a will of its own: nothing moves it, and it does not even fall.
+func (t *thought) hold() {
+	speed := overlay(t.b.Vel, airDrag, airDrag, airDrag)
+	f := t.w.feel(t.e, &drift{}, geom.Vec3{})
+	if f.noticed {
+		t.plan(deed{do: feelsBlocks})
+	}
+	t.bear(&f)
+	t.crowd()
+	t.b.Vel = speed
 }
 
 // land follows a fall and hurts the being when it ends.

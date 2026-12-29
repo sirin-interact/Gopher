@@ -336,7 +336,7 @@ func TestHarmfulPlacesForMobs(t *testing.T) {
 	for name, want := range map[string]string{"cactus": "dies", "fire": "burns", "lava": "burns", "magma_block": "dies", "sweet_berry_bush[age=3]": "nothing"} {
 		b := newMeadow(t, nil)
 		e, m := b.put("cow", 0.5, 64, 0.5)
-		m.Still = true
+		m.Dull = true
 		if name == "magma_block" {
 			b.blocks.Fill(-2, 63, -2, 2, 63, 2, name)
 		} else {
@@ -353,11 +353,32 @@ func TestHarmfulPlacesForMobs(t *testing.T) {
 	}
 }
 
+// TestNothingMovesTheStill: plugins make shopkeepers and holograms of beings that they take the will from, also in the air.
+func TestNothingMovesTheStill(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 2.5)
+	for _, y := range []float64{64, 70.5} {
+		cow, m := b.put("cow", 0.5, y, 0.5)
+		m.Still = true
+		b.put("cow", 0.7, y, 0.5)
+		b.Hurt(cow, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 1)
+		b.shove(cow, p.Entity, 2)
+		b.pass(100)
+		equal(t, "place", cow.Body.Pos, geom.Vec3{X: 0.5, Y: y, Z: 0.5})
+		equal(t, "health", m.Health, float32(9))
+	}
+	cow, m := b.put("cow", 5.5, 64, 5.5)
+	m.Still = true
+	b.blocks.Put(5, 64, 5, "lava")
+	b.pass(200)
+	equal(t, "dead in lava", m.Dead() || !alive(cow), true)
+}
+
 func TestMobsPushEachOther(t *testing.T) {
 	b := newMeadow(t, nil)
 	x, m := b.put("cow", 0.5, 64, 0.5)
 	y, n := b.put("cow", 0.7, 64, 0.5)
-	m.Still, n.Still = true, true
+	m.Dull, n.Dull = true, true
 	b.pass(60)
 	if entity.Overlap(x.Body.Box(), y.Body.Box()) {
 		t.Errorf("cows still overlap at %v and %v", x.Body.Pos, y.Body.Pos)
@@ -367,7 +388,7 @@ func TestMobsPushEachOther(t *testing.T) {
 	var herd []*Mob
 	for range 40 {
 		_, m := b.put("cow", 10.5, 64, 10.5)
-		m.Still = true
+		m.Dull = true
 		herd = append(herd, m)
 	}
 	b.rules.cramming = 24
