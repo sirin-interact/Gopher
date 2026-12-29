@@ -85,6 +85,11 @@ func (c *Commands) addOwn() {
 		node.Then(command.Word("profile").Do(run).Then(seconds(run)))
 	}
 	c.own(node)
+	// Guides for Paper begin with this one, and there it is always there.
+	c.own(command.Word("spark").Need(command.Admin, ownPermission).Do(c.do(func(src *Source, _ *command.Context) (int, error) {
+		src.Send(text.Plain("spark is not built in. Try /gopher report, or put the plugin from https://spark.lucko.me/download into the folder plugins."))
+		return 0, nil
+	})))
 }
 
 func (c *Commands) toHost(question func(Host) []text.Text) command.Run {
@@ -259,6 +264,9 @@ func (c *Commands) worldLines() []text.Text {
 					blocks = blocks.add(types.Key(b.Type))
 				}
 			}
+		}
+		if chunks == 0 && beings == nil {
+			continue
 		}
 		lines = append(lines, text.Plain(fmt.Sprintf("  %s: %d chunks, entities: %v, block entities: %v", c.worldName(l), chunks, beings, blocks)))
 	}

@@ -10,6 +10,8 @@ import org.bukkit.event.Event;
 
 /** Adds up what plugins do on the server thread. What one of them has others do in between counts for those. */
 public final class Ledger {
+    /** The work of a plugin that is loaded, enabled or disabled. */
+    static final String LIFE = "its start or end";
     private static final String LAMBDA = "$$Lambda";
 
     /** Something that a plugin does. The plugin is its index. */
@@ -50,6 +52,7 @@ public final class Ledger {
         return switch (work) {
             case Event event -> event.getEventName();
             case Command command -> "/" + command.getName();
+            case String text -> text;
             default -> "task " + codeOf(work.getClass());
         };
     }

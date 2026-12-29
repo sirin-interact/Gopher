@@ -114,7 +114,7 @@ public final class HostReports {
         works.forEach((plugin, entries) -> loads.add(new Load(plugin, total(entries), shares(entries))));
         loads.sort(Comparator.comparingLong(Load::nanos).reversed());
         e.names(loads.stream().map(Load::plugin).toList());
-        e.nanos(loads.stream().mapToLong(Load::nanos).toArray());
+        e.nanos(loads.stream().map(Load::nanos).toList());
         List<String> lines = new ArrayList<>(loads.stream().map(Load::line).toList());
         Runtime java = Runtime.getRuntime();
         lines.add("  " + mebibytes(java.totalMemory() - java.freeMemory()) + " of " + mebibytes(java.maxMemory())

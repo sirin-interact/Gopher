@@ -18,6 +18,7 @@ Everything that Gopher needs for itself is in `.gopher` in the folder of the ser
 | `worlds.json` | Which worlds Gopher has taken over | no |
 | `helper` | Land that is only half made, as it cannot be saved in a world | no |
 | `crash` | Reports about crashes of the server | yes |
+| `profiles` | What `/gopher profile` has written | yes |
 | `names` | Names of Spigot for old plugins, only if you put them there | |
 | `cache` | Data of Minecraft, libraries, Java | yes, while the server is stopped. The next start downloads it again |
 | `run` | Files of the running server | it is emptied at every start |

@@ -141,6 +141,7 @@ func TestLookingInside(t *testing.T) {
 	h.profile("a.pprof", nil)
 	h.profile("", errors.New("disk full"))
 	same(t, "profile", h.console, "Wrote the profile to a.pprof", "The profile could not be written: disk full")
+	h.says(t, c, "spark", "spark is not built in. Try /gopher report, or put the plugin from https://spark.lucko.me/download into the folder plugins.")
 	h.says(t, c, "paper dumpplugins", "plugins")
 	h.says(t, c, "paper dumplisteners", "listeners of []")
 	h.says(t, c, "paper dumplisteners tofile", "listeners of []")
