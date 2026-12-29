@@ -42,6 +42,7 @@ type Screen struct {
 	book     *recipe.Book
 	player   Player
 	listener Listener
+	hooks    Hooks
 	hashes   *item.Hashes
 	own      *Window
 	open     *Window

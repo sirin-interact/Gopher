@@ -190,6 +190,19 @@ type (
 		Container, Display int32
 		All                bool
 	}
+	RecipeBook struct { // the player opened, closed or filtered one of its recipe books
+		base
+		Book            uint8 // 0 crafting, 1 furnace, 2 blast furnace, 3 smoker
+		Open, Filtering bool
+	}
+	RecipeSeen struct { // the player has looked at a recipe that stood out
+		base
+		Display int32
+	}
+	AdvancementTab struct {
+		base
+		Tab key.Key // "" when the player closed the advancements
+	}
 	Trade struct {
 		base
 		Index int32

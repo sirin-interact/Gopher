@@ -128,6 +128,9 @@ func (t *Tables) BytesRead() int { return int(t.read.Load()) }
 
 // include reads another file as part of the one that names it.
 func (p *parser) include(kind string, n datafile.Node, read func(*parser, datafile.Node)) {
+	if n.Err() != nil {
+		return // or a file that names itself twice would be read 2^maxDepth times
+	}
 	inner := *p
 	inner.nested, inner.files = p.nested+1, p.files+1
 	if inner.nested > maxDepth || inner.files > maxFiles {
@@ -151,7 +154,7 @@ func (p *parser) include(kind string, n datafile.Node, read func(*parser, datafi
 func (p *parser) predicateFile(n datafile.Node) condition {
 	c := condition(never)
 	p.include("predicate", n, func(p *parser, doc datafile.Node) {
-		holds := p.condition(doc)
+		holds := p.needed(doc)
 		c = func(x *Context) bool { x.read(doc.Size()); return holds(x) }
 	})
 	return c

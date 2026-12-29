@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -432,6 +433,36 @@ type (
 		base
 		Data any // RecipeData
 	}
+	Advancements struct {
+		base
+		Reset    bool           // the client forgets all others
+		Toasts   bool           // those that are done now pop up
+		Added    []*Advancement // parents first
+		Removed  []key.Key
+		Progress []AdvancementProgress
+	}
+	AdvancementTab struct {
+		base
+		Tab key.Key // "" for the first one
+	}
+	RecipeBook struct { // recipes a player has learned
+		base
+		Reset bool // the client forgets all others
+		Added []BookRecipe
+	}
+	RecipesLost struct {
+		base
+		IDs []int32
+	}
+	RecipeSettings struct {
+		base
+		Books [4]BookState // by in.RecipeBook.Book
+	}
+	GhostRecipe struct { // shows in the grid what a recipe needs
+		base
+		Container int32
+		Recipe    *recipe.View
+	}
 	KeepAlive struct {
 		base
 		ID int64
@@ -599,3 +630,40 @@ type StonecutterRecipe struct {
 	Input  []registry.ID
 	Result item.Stack
 }
+
+// Advancement is not changed any more once it was sent.
+type Advancement struct {
+	Name, Parent key.Key             // no parent: a tab of its own
+	Display      *AdvancementDisplay // nil when it is never drawn
+	Requirements [][]string          // one criterion of each group is needed
+	Telemetry    bool
+	X, Y         float32 // place in the tab
+}
+
+type AdvancementDisplay struct {
+	Title, Description text.Text
+	Icon               item.Stack
+	Frame              uint8   // 0 task, 1 challenge, 2 goal
+	Background         key.Key // "" for none
+	Toast, Hidden      bool
+}
+
+type AdvancementProgress struct {
+	Name     key.Key
+	Criteria []Criterion
+}
+
+type Criterion struct {
+	Name string
+	At   int64 // milliseconds since 1970, 0 while it is not met
+}
+
+type BookRecipe struct {
+	ID     int32 // what the client calls the recipe
+	Group  int32 // recipes with the same number share a button, 0 for none
+	Recipe *recipe.View
+	Toast  bool
+	New    bool // stands out until the player has looked at it
+}
+
+type BookState struct{ Open, Filtering bool }
