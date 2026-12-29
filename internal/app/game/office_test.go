@@ -1,0 +1,72 @@
+package game
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/cmds"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+func TestOffice(t *testing.T) {
+	r, _ := startWithAtlas(t)
+	arena := r.create(arena(stoneFloor))
+	a, b := r.join("Alice"), r.join("Bob")
+	saved := false
+	r.do(func() {
+		o := r.Office()
+		if len(o.Online()) != 2 || o.Online()[0].Name != "Alice" || !o.AddrOf(o.Online()[0].ID).IsValid() || o.AddrOf([16]byte{9}).IsValid() {
+			t.Errorf("online are %+v", o.Online())
+		}
+		list, before := o.Rules()
+		i := slices.IndexFunc(list, func(x cmds.Rule) bool { return x.Switch })
+		o.SetRule(list[i].Name, 1-before[i])
+		if _, values := o.Rules(); values[i] == before[i] || (rules{r.Game}).Rule(arena, list[i].Name) != values[i] {
+			t.Error("the rule does not count everywhere")
+		}
+		o.SetDifficulty(3)
+		o.SetAutosave(false)
+		if o.Difficulty() != 3 || o.Autosave() {
+			t.Errorf("difficulty %d, autosave %v", o.Difficulty(), o.Autosave())
+		}
+		o.SetAutosave(true)
+		o.Say(text.Plain("to Bob"), true, [][16]byte{o.Online()[1].ID, {9}})
+		o.Say(text.Plain("to all"), false, nil)
+		o.Save(false, func(err error) { saved = err == nil })
+	})
+	r.until("the end of saving", func() bool { return saved })
+	r.do(func() {
+		if begun, done := r.Office().Saves(); begun != 1 || done != 1 {
+			t.Errorf("saved %d and %d times", begun, done)
+		}
+	})
+	ended := func(c *client) string {
+		why, gone := c.link.Closed()
+		if !gone {
+			return ""
+		}
+		return plain(why)
+	}
+	said := func(c *client, what string) bool {
+		return has(c, func(m *out.SystemChat) bool { return plain(m.Text) == plain(text.Plain(what)) })
+	}
+	r.until("the messages", func() bool { return said(a, "to all") && said(b, "to all") })
+	if said(a, "to Bob") || !said(b, "to Bob") {
+		t.Error("the wrong player hears it")
+	}
+	r.do(func() {
+		o := r.Office()
+		if err := o.Allowed().Put(port.Access{ID: dashed(idOf("Bob")), Name: "Bob"}); err != nil {
+			t.Fatal(err)
+		}
+		o.SetAllowlist(true, true)
+	})
+	r.until("that Alice has to go", func() bool { return ended(a) != "" })
+	if ended(b) != "" {
+		t.Error("Bob has to go although he is on the list")
+	}
+	r.do(func() { r.Office().Kick(r.Office().Online()[0].ID, text.Plain("bye")) })
+	r.until("the end of Bob", func() bool { return ended(b) == plain(text.Plain("bye")) })
+}
