@@ -39,7 +39,6 @@ type PhasePool struct {
 	_     [cacheLine - 12]byte
 
 	f       func(worker, item int)
-	round   uint32 // number of the phase
 	busy    atomic.Bool
 	waiting atomic.Bool
 	closed  atomic.Bool
@@ -100,7 +99,6 @@ func (p *PhasePool) Do(items, workers int, f func(worker, item int)) time.Durati
 	}
 	workers = max(1, min(workers, items))
 	p.f = f
-	p.round++
 	p.spent.Store(0)
 	p.done.Store(0)
 	p.resting.Store(false)
@@ -216,48 +214,50 @@ func (p *PhasePool) drain(worker int) {
 	}
 }
 
-// claimItems returns false when f panicked and items may be left.
+// claimItems returns false when f panicked and items may be left. What it has done counts at its end, so that the workers do
+// not fight over the counter.
 func (p *PhasePool) claimItems(worker int) bool {
-	var items, round, count uint32
+	var items, count uint32
 	var spent, since time.Duration
 	running := false
 	defer func() {
 		if running {
 			p.failure.CompareAndSwap(nil, newPanic(recover()))
-			p.complete(items)
+			p.complete(count+1, items, spent)
 		}
 	}()
 	for {
 		v := p.claim.Load()
 		item := uint32(v)
-		items = uint32(v >> 32)
-		if item >= items {
+		if item >= uint32(v>>32) {
+			if count > 0 {
+				p.complete(count, items, spent)
+			}
 			return true
 		}
 		if !p.claim.CompareAndSwap(v, v+1) {
 			continue
 		}
-		if p.round != round { // the next phase may begin right after the last item of this one
-			round, count, spent, since = p.round, 0, 0, clock.Now()
+		items = uint32(v >> 32)
+		if count == 0 {
+			since = clock.Now()
 		}
 		running = true
 		p.f(worker, int(item))
 		running = false
-		now := clock.Now()
-		took := now - since
-		since = now
-		spent += took
 		count++
-		p.spent.Add(int64(took))
+		now := clock.Now()
+		spent += now - since
+		since = now
 		if left := items - item - 1; left > 0 && spent > p.overdue {
 			p.recruit(int(left), spent/time.Duration(count))
 		}
-		p.complete(items)
 	}
 }
 
-func (p *PhasePool) complete(items uint32) {
-	if p.done.Add(1) == items && p.waiting.CompareAndSwap(true, false) {
+func (p *PhasePool) complete(count, items uint32, spent time.Duration) {
+	p.spent.Add(int64(spent))
+	if p.done.Add(count) == items && p.waiting.CompareAndSwap(true, false) {
 		p.finish <- struct{}{}
 	}
 }
