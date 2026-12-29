@@ -580,7 +580,7 @@ func TestSlowAnswers(t *testing.T) {
 			l.Infof("start")
 		}
 		l.Infof("Done")
-		time.Sleep(patience + time.Second)
+		time.Sleep(patience + time.Second/2) // in the middle of an answer
 		if !strings.Contains(console.String(), "Done") {
 			t.Error("the last line is still held back")
 		}
