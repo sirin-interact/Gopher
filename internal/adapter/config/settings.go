@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"go.yaml.in/yaml/v3"
@@ -159,6 +160,50 @@ func (s *settings) optional(key, word string, low int) Int {
 		return Int{n, true}, err
 	})
 }
+
+// duration reads a time such as 1d12h. A number without a unit counts seconds, and the word for a setting that is off is no time at all.
+func (s *settings) duration(key, usual string) time.Duration {
+	fallback, _ := parseDuration(usual)
+	return read(s, key, fallback, usual, func(v value) (time.Duration, error) {
+		word, err := v.text()
+		if err != nil {
+			return 0, err
+		}
+		d, ok := parseDuration(word)
+		if !ok {
+			return 0, fmt.Errorf("%s is not a time such as 12h", v)
+		}
+		return d, nil
+	})
+}
+
+const longestTime = 100 * 365 * 24 * time.Hour
+
+func parseDuration(word string) (sum time.Duration, ok bool) {
+	word = strings.ToLower(strings.TrimSpace(word))
+	if word == disabled {
+		return 0, true
+	}
+	for rest := word; rest != ""; ok = true {
+		digits := strings.TrimLeft(rest, "0123456789.")
+		n, err := strconv.ParseFloat(rest[:len(rest)-len(digits)], 64)
+		unit := time.Second
+		if digits != "" {
+			if unit = units[digits[0]]; unit == 0 {
+				return 0, false
+			}
+			digits = digits[1:]
+		}
+		if err != nil || n > float64(longestTime/unit) {
+			return 0, false
+		}
+		sum += time.Duration(n * float64(unit))
+		rest = strings.TrimSpace(digits)
+	}
+	return min(sum, longestTime), ok
+}
+
+var units = map[byte]time.Duration{'s': time.Second, 'm': time.Minute, 'h': time.Hour, 'd': 24 * time.Hour}
 
 func (s *settings) text(key, fallback string) string {
 	return read(s, key, fallback, fallback, value.text)

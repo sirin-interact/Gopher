@@ -114,19 +114,8 @@ fixes:
   split-overstacked-loot: true
 hopper:
   can-load-chunks: false
-lootables: !together
-  auto-replenish: false
-  max-refills: -1
-  refresh-max: 2d
-  refresh-min: 12h
-  reset-seed-on-fill: true
-  restrict-player-reloot: true
-  restrict-player-reloot-time: disabled
+lootables:
   retain-unlooted-shulker-box-loot-table-on-non-player-break: true
-maps: !together
-  item-frame-cursor-limit: 128
-  item-frame-map-cursor-update-interval: 50
-  item-frame-map-update-interval: 10
 misc:
   allow-remote-ender-dragon-respawning: false
   disable-end-credits: false

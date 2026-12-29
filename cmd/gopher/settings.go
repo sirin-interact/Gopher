@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -46,6 +47,7 @@ func beingsOf(w *config.World, dim key.Key) entities.Settings {
 		}
 		s.Saved[canonical(name)] = int32(most)
 	}
+	s.Refills = refillsOf(w)
 	s.Unseen, s.Tireless, s.Fearful = w.Activation.IgnoreSpectators, w.Activation.WorkingVillagers, w.Activation.FrightenVillagers
 	for name, h := range w.Activation.Herds {
 		s.Dozes[herds[name]] = entities.Doze{Beyond: int32(h.Range), Every: int32(h.WakeEvery), For: int32(h.WakeFor), Most: int32(h.MostAwakened)}
@@ -74,6 +76,17 @@ func beingsOf(w *config.World, dim key.Key) entities.Settings {
 var herds = map[string]entities.Herd{
 	"animals": entities.Animals, "flying-monsters": entities.Flying, "misc": entities.Things, "monsters": entities.Monsters,
 	"raiders": entities.Raiders, "villagers": entities.Villagers, "water": entities.Water,
+}
+
+func refillsOf(w *config.World) loot.Refills {
+	r := &w.Refills
+	if !r.Enabled {
+		return loot.Refills{}
+	}
+	return loot.Refills{
+		On: true, Most: int32(r.Most), Least: r.Least.Milliseconds(), Latest: r.Latest.Milliseconds(),
+		SameLoot: !r.NewSeed, Again: !r.OncePerPlayer, AgainAfter: r.Forgets.Milliseconds(),
+	}
 }
 
 func orElse(n config.Int, other int) int {
@@ -112,7 +125,7 @@ func blocksOf(w *config.World) blocks.Settings {
 		Cane: int32(w.Heights.Cane), Cactus: int32(w.Heights.Cactus), Bamboo: int32(w.Heights.Bamboo), Tops: int32(w.Heights.BambooLeast),
 		HopperPause: int32(w.Hopper.Transfer), HopperCheck: int32(w.Hopper.Check), HopperAmount: int32(w.Hopper.Amount), HopperQuiet: w.Hopper.Silent,
 		NoFrost: !w.IceAndSnow, FireDelay: int32(w.FireTicks), PortalReach: int32(w.PortalCreateRadius),
-		CageEvery: int32(w.SpawnerTicks), AnchoredTNT: !w.TNTSwims, NoKnockback: !w.Knockback, HopperShortens: w.Hopper.Blind,
+		Refills: refillsOf(w), CageEvery: int32(w.SpawnerTicks), AnchoredTNT: !w.TNTSwims, NoKnockback: !w.Knockback, HopperShortens: w.Hopper.Blind,
 	}
 	if w.TNTHeight.Set {
 		s.TNTCeiling = &w.TNTHeight.Value

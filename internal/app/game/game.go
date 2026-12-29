@@ -50,6 +50,8 @@ type World struct {
 	Reach func(registry.ID) int32
 	// Radius is where the world ends at the latest, in blocks from its middle. 0 stands for what the game allows.
 	Radius int
+	// Frames is about maps in item frames.
+	Frames cartography.Frames
 	// NoTreasure keeps maps in chests from leading somewhere.
 	NoTreasure bool
 	// OpenSigns lets everybody use the signs near the spawn.

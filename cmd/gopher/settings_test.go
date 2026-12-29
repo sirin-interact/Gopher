@@ -204,6 +204,9 @@ func TestMessagesWithPlugins(t *testing.T) {
 		for name, text := range map[string]string{
 			"spigot.yml":              "messages:\n  unknown-command: '&cWhat is that?'\n",
 			"config/paper-global.yml": "messages:\n  no-permission: <red>Not for you\n",
+			"help.yml":                "general-topics:\n  Rules:\n    shortText: What we want\n    fullText: Be nice to everybody\n",
+			"commands.yml":            "aliases:\n  wave:\n  - me waves at $1\n",
+			"permissions.yml":         "guests:\n  default: true\n  children: {gopher.secret: false}\n",
 		} {
 			path := filepath.Join(dir, name)
 			if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(text), 0o644)); err != nil {
@@ -217,6 +220,10 @@ func TestMessagesWithPlugins(t *testing.T) {
 		alice.hears("What is that?")
 		alice.runs("secret")
 		alice.hears("Not for you")
+		alice.runs("help Rules")
+		alice.hears("Be nice to everybody")
+		alice.runs("wave Bob")
+		alice.hears("waves at Bob")
 		r.command("op Bob")
 		r.says("Made Bob a server operator")
 		for _, b := range []bot{alice, bob} {

@@ -33,6 +33,14 @@ func (g *Game) addAtlas() {
 			}
 			return nil
 		},
+		Frames: func(dim key.Key) cartography.Frames {
+			for l := range g.all() {
+				if l.dim.Key == dim && l.settings.Frames.Every > 0 {
+					return l.settings.Frames
+				}
+			}
+			return cartography.UsualFrames
+		},
 		Read:       func(name key.Key) (*nbt.Compound, error) { return g.levels.Saved(g.levels.first, name) },
 		Background: g.opt.Background, Post: g.opt.Engine.Post,
 	}

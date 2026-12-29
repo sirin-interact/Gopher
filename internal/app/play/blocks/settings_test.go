@@ -2,11 +2,14 @@ package blocks
 
 import (
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -171,6 +174,33 @@ func TestFrozenBlocks(t *testing.T) {
 			if same := s.l.get(at) == before; same != on {
 				t.Errorf("%s, frozen %t: %s became %s", class, on, text, s.text(at))
 			}
+		}
+	}
+}
+
+func TestChestsGetNewLoot(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		s := newScene(t, func(e *Env) {
+			e.Settings = decided(func(set *Settings) { set.Refills = loot.Refills{On: on, Most: -1, Again: true} })
+		}).floor()
+		at := p3(0, 1, 2)
+		s.put(at, "chest")
+		s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("LootTable", "test:loot"))
+		p := s.player()
+		p.stand(0.5, 1, 0.5, south, 0)
+		look := func() int32 {
+			p.click(at, geom.North)
+			n := s.count(at)
+			s.l.peek(at).Inventory.Set(0, item.Stack{})
+			time.Sleep(2 * time.Millisecond)
+			return n
+		}
+		if first, second := look(), look(); first != 1 || (second == 1) != on {
+			t.Errorf("refills %t: %d and %d items", on, first, second)
+		}
+		saved := s.b.EntityData(s.l.Level, at)
+		if table, _ := saved.String("LootTable"); (table != "") != on || !saved.Has("Items") {
+			t.Errorf("refills %t: saved %s", on, nbt.Format(saved))
 		}
 	}
 }

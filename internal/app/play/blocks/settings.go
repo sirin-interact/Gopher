@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 )
 
 // Settings is what the owner of a server decides about the blocks of one level.
@@ -17,6 +18,8 @@ type Settings struct {
 	Growth                     map[key.Key]int
 	Grass, DryFarm, WetFarm    int32 // every how many random ticks grass spreads and farmland changes, 0 for never
 	Cane, Cactus, Bamboo, Tops int32 // heights of plants; bamboo may stop growing from Tops on
+
+	Refills loot.Refills // of chests
 
 	HopperPause  int32 // ticks after a hopper has moved something
 	HopperCheck  int32 // and after it had nothing to do

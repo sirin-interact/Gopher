@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -156,7 +157,7 @@ var shownClasses = []string{
 func (d *plainData) Save(*nbt.Compound) {}
 
 // hidden are the keys that say more than a client should know, or nothing to it.
-var hidden = [...]string{"id", "x", "y", "z", "keepPacked", "LootTable", "LootTableSeed", "lock", "components", "server_data", "SpawnPotentials"}
+var hidden = [...]string{"id", "x", "y", "z", "keepPacked", "LootTable", "LootTableSeed", loot.SavedRefill, "lock", "components", "server_data", "SpawnPotentials"}
 
 func (d *plainData) ClientData() *nbt.Compound {
 	if !d.shown || d.of == nil || d.of.Extra == nil {

@@ -1,6 +1,9 @@
 package config
 
-import "math"
+import (
+	"math"
+	"time"
+)
 
 // World is what paper-world-defaults.yml and the paper-world.yml of one world say together.
 type World struct {
@@ -27,6 +30,8 @@ type World struct {
 	TNTSwims      bool
 	Knockback     bool // of explosions, for beings
 	TreasureMaps  bool
+	Refills       Refills
+	FramedMaps    struct{ Marks, Every int } // in item frames
 
 	Growth      map[string]int // percent, by the names of the file
 	Heights     Heights
@@ -107,6 +112,16 @@ type Activation struct {
 	IgnoreSpectators  bool
 	WorkingVillagers  bool // also while they rest
 	FrightenVillagers bool // those that rest wake up to flee
+}
+
+// Refills says whether chests with loot get new one.
+type Refills struct {
+	Enabled       bool
+	Most          int           // for one chest, below 0 for no limit
+	Least, Latest time.Duration // between two of them
+	NewSeed       bool
+	OncePerPlayer bool
+	Forgets       time.Duration // after which a player counts as a new one, 0 for never
 }
 
 // Behavior is what single kinds of entities do.
@@ -192,12 +207,21 @@ func (s *settings) world(server Properties) World {
 			Silent:   s.flag("hopper.disable-move-event", false),
 			Blind:    s.flag("hopper.ignore-occluding-blocks", false),
 		},
-		SpawnerTicks:      s.number("tick-rates.mob-spawner", 1, -1, math.MaxInt32),
-		TNTHeight:         s.optional("fixes.tnt-entity-height-nerf", disabled, math.MinInt32),
-		FallingHeight:     s.optional("fixes.falling-block-height-nerf", disabled, math.MinInt32),
-		TNTSwims:          !s.flag("fixes.prevent-tnt-from-moving-in-water", false),
-		Knockback:         !s.flag("environment.disable-explosion-knockback", false),
-		TreasureMaps:      s.flag("environment.treasure-maps.enabled", true),
+		SpawnerTicks:  s.number("tick-rates.mob-spawner", 1, -1, math.MaxInt32),
+		TNTHeight:     s.optional("fixes.tnt-entity-height-nerf", disabled, math.MinInt32),
+		FallingHeight: s.optional("fixes.falling-block-height-nerf", disabled, math.MinInt32),
+		TNTSwims:      !s.flag("fixes.prevent-tnt-from-moving-in-water", false),
+		Knockback:     !s.flag("environment.disable-explosion-knockback", false),
+		TreasureMaps:  s.flag("environment.treasure-maps.enabled", true),
+		Refills: Refills{
+			Enabled:       s.flag("lootables.auto-replenish", false),
+			Most:          s.number("lootables.max-refills", -1, -1, math.MaxInt32),
+			Least:         s.duration("lootables.refresh-min", "12h"),
+			Latest:        s.duration("lootables.refresh-max", "2d"),
+			NewSeed:       s.flag("lootables.reset-seed-on-fill", true),
+			OncePerPlayer: s.flag("lootables.restrict-player-reloot", true),
+			Forgets:       s.duration("lootables.restrict-player-reloot-time", disabled),
+		},
 		GrassSpread:       s.number("tick-rates.grass-spread", 1, 0, math.MaxInt32),
 		DryFarmland:       s.number("tick-rates.dry-farmland", 1, 0, math.MaxInt32),
 		WetFarmland:       s.number("tick-rates.wet-farmland", 1, 0, math.MaxInt32),
@@ -238,6 +262,8 @@ func (s *settings) world(server Properties) World {
 		VoidDamageOffset:       s.decimal("environment.void-damage-min-build-height-offset", -64),
 		SignsInSpawnProtection: s.flag("spawn.allow-using-signs-inside-spawn-protection", false),
 	}
+	w.FramedMaps.Marks = s.number("maps.item-frame-cursor-limit", 128, 0, math.MaxInt32)
+	w.FramedMaps.Every = s.number("maps.item-frame-map-update-interval", 10, 1, math.MaxInt32)
 	for _, plant := range plants {
 		w.Growth[plant] = s.number("growth-modifiers."+plant, 100, 0, math.MaxInt32)
 	}

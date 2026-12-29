@@ -317,3 +317,13 @@ honoured global block-updates.disable-chorus-plant-updates true
 honoured global block-updates.disable-mushroom-block-updates true
 honoured global block-updates.disable-noteblock-updates true
 honoured global block-updates.disable-tripwire-updates true
+honoured world lootables.auto-replenish true
+honoured world lootables.max-refills 417
+honoured world lootables.refresh-min 1h
+honoured world lootables.refresh-max 5d
+honoured world lootables.reset-seed-on-fill false
+honoured world lootables.restrict-player-reloot false
+honoured world lootables.restrict-player-reloot-time 1d12h
+honoured world maps.item-frame-cursor-limit 417
+honoured world maps.item-frame-map-update-interval 417
+silent world maps.item-frame-map-cursor-update-interval 417

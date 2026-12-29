@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -48,6 +49,7 @@ type Settings struct {
 	BiteLeast, BiteMost int32   // ticks until a fish comes
 	CountAll            bool    // those that did not appear by themselves fill the limits too
 	Slimes              Slimes
+	Refills             loot.Refills      // of what vehicles carry
 	Saved               map[key.Key]int32 // the most entities of a type that are saved with one chunk
 
 	Dozes    [Herds]Doze

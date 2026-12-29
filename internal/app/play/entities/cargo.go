@@ -2,12 +2,14 @@ package entities
 
 import (
 	"math"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -39,9 +41,10 @@ type Stores interface {
 
 // cargo is what a vehicle with a chest or hopper carries.
 type cargo struct {
-	hold  Hold
-	table key.Key // loot that waits for the first look
-	seed  int64
+	hold   Hold
+	table  key.Key // loot that waits for the first look
+	seed   int64
+	refill *loot.Refill // nil when there will be no other loot
 
 	rev  uint64 // of the hold when full was counted
 	full int
@@ -80,12 +83,16 @@ func (s *Entities) stow(e *entity.Entity, c *nbt.Compound) *cargo {
 	if table, ok := c.String(savedLoot); ok {
 		x.table = key.Key(table)
 		x.seed, _ = c.Int64(savedSeed)
+		if x.refill = loot.ReadRefill(c, x.table, x.seed); x.refill != nil {
+			x.table = ""
+		}
 	}
 	x.count(s)
 	if e.Extra != nil {
 		e.Extra.Delete(savedItems)
 		e.Extra.Delete(savedLoot)
 		e.Extra.Delete(savedSeed)
+		e.Extra.Delete(loot.SavedRefill)
 	}
 	return x
 }
@@ -95,7 +102,9 @@ func (x *cargo) save(c *nbt.Compound) {
 		return
 	}
 	if x.table == "" {
-		c.Put(savedItems, x.hold.Write())
+		if c.Put(savedItems, x.hold.Write()); x.refill != nil {
+			x.refill.Save(c)
+		}
 		return
 	}
 	if c.Put(savedLoot, string(x.table)); x.seed != 0 {
@@ -142,16 +151,27 @@ func cargoOf(e *entity.Entity) *cargo {
 func Carries(e *entity.Entity) bool { return cargoOf(e) != nil }
 
 // Cargo returns what a vehicle carries, after its loot was laid out, or nil.
-func (s *Entities) Cargo(e *entity.Entity) Hold {
+func (s *Entities) Cargo(e *entity.Entity) Hold { return s.cargoFor(e, entity.UUID{}) }
+
+// cargoFor is Cargo for a player who looks into the vehicle, which may bring new loot.
+func (s *Entities) cargoFor(e *entity.Entity, who entity.UUID) Hold {
 	x := cargoOf(e)
 	if x == nil {
 		return nil
 	}
-	if l := s.Level(e); x.table != "" && l != nil {
-		table := x.table
-		x.table = ""
-		s.env.Stores.Fill(l, blockAt(e.Body.Pos), table, x.seed, x.hold)
+	r, table, seed := s.roomOf(e), x.table, x.seed
+	if r == nil || table == "" && (x.refill == nil || who == (entity.UUID{})) {
+		return x.hold
 	}
+	now := time.Now().UnixMilli()
+	if table == "" {
+		if !x.refill.Due(&r.set.Refills, who, now) {
+			return x.hold
+		}
+		table, seed = x.refill.Table, x.refill.Seed
+	}
+	x.table, x.refill = "", x.refill.Filled(&r.set.Refills, table, seed, who, now, s.rand)
+	s.env.Stores.Fill(r.Level, blockAt(e.Body.Pos), table, seed, x.hold)
 	return x.hold
 }
 
@@ -183,7 +203,7 @@ func (s *Entities) CargoIn(l *tick.Level, in geom.AABB) (found *entity.Entity) {
 
 // showCargo shows a player what a vehicle carries.
 func (s *Entities) showCargo(p *Player, e *entity.Entity) bool {
-	v := s.Cargo(e)
+	v := s.cargoFor(e, p.UUID)
 	return v != nil && s.env.Stores.Show(p, e, v)
 }
 
