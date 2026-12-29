@@ -54,6 +54,7 @@ func (g *Game) addPlugins() listeners {
 		return listeners{entities: entities.Quiet{}, commands: typed{g}}
 	}
 	g.api = plugapi.New(plugapi.Options{Data: g.data, Loop: g.opt.Engine, Now: g.opt.Clock, Bus: p.Bus, Host: p.Host, Touch: p.Touch, Log: g.log})
+	g.goods.Found = g.api.Looting
 	g.opt.Lists.Ops, g.opt.Lists.Whitelist = g.api.Operators(g.opt.Lists.Ops), g.api.Whitelist(g.opt.Lists.Whitelist)
 	return listeners{g.api.Lands(), g.api.Beings(), g.api.Sessions(), g.api.Commands(typed{g})}
 }
