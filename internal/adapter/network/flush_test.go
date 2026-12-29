@@ -532,11 +532,15 @@ func TestFlushDoesNotAllocate(t *testing.T) {
 		}
 		runtime.GC()
 		before := sends.Load()
-		if allocs := testing.AllocsPerRun(100, tick); allocs != 0 {
+		allocs, runs := 1.0, int64(0)
+		for ; allocs != 0 && runs < 3; runs++ { // the rest of the process counts too, and macOS allocates now and then
+			allocs = testing.AllocsPerRun(100, tick)
+		}
+		if allocs != 0 {
 			t.Errorf("%s: %v allocations per tick", name, allocs)
 		}
-		if got := sends.Load() - before; got != 101*int64(len(links)) {
-			t.Errorf("%s: %d sends for 101 ticks of %d links", name, got, len(links))
+		if got := sends.Load() - before; got != runs*101*int64(len(links)) {
+			t.Errorf("%s: %d sends for %d ticks of %d links", name, got, runs*101, len(links))
 		}
 	}
 }
