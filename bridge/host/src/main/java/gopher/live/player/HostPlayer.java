@@ -545,6 +545,15 @@ public abstract class HostPlayer extends HostHuman implements Player {
         }
     }
 
+    /** The channels that a client has named before the game come without events. */
+    public void known(String... names) {
+        for (String name : names) {
+            if (!name.isEmpty() && name.length() <= Messenger.MAX_CHANNEL_SIZE && channels.size() < MOST_CHANNELS) {
+                channels.add(name);
+            }
+        }
+    }
+
     /** For plugins that know better than the client which channels it understands. */
     public void addChannel(String channel) {
         listens(channel, true);

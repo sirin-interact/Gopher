@@ -16,6 +16,8 @@ const (
 	maxBrand   = 256
 	maxPackets = 4096 // that a client may send in one configuration
 
+	packetWeight = 8 << 10 // larger packets count more than once
+
 	packDeclined   = 1
 	packAccepted   = 3
 	packDownloaded = 4
@@ -70,7 +72,7 @@ func (a *attempt) configure(ctx context.Context, player *port.Player, again bool
 		if err != nil {
 			return err
 		}
-		if id == a.ids.config.in.alive {
+		if packets += r.Remaining() / packetWeight; id == a.ids.config.in.alive {
 			packets-- // there is one every now and then for as long as it takes
 		}
 		if done, err := g.handle(id, r); err != nil {

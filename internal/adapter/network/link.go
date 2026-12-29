@@ -160,7 +160,7 @@ func (l *link) Inject(frame []byte) {
 func (l *link) hurry() {
 	l.mu.Lock()
 	now := clock.Now()
-	if l.phase != open || l.side == nil || now < l.hurried {
+	if l.phase != open || !l.begun || l.side == nil || now < l.hurried {
 		l.mu.Unlock()
 		return
 	}
