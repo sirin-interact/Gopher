@@ -118,10 +118,14 @@ func testSpark(t *testing.T, k *kit) {
 	r.command("gauge slow 5 0")
 	r.command("spark profiler start --timeout 120")
 	time.Sleep(12 * time.Second)
-	for _, line := range []string{"spark tps", "spark health show --memory --network", "spark ping", "spark gc", "spark tickmonitor --threshold 1000", "spark profiler info", "spark profiler stop --save-to-file", "spark heapsummary --save-to-file"} {
+	for _, line := range []string{"spark tps", "spark health show --memory --network", "spark ping", "spark gc", "spark tickmonitor --threshold 1000", "spark profiler info"} {
 		r.command(line)
 		time.Sleep(3 * time.Second)
 	}
+	r.command("spark profiler stop --save-to-file")
+	r.says("Data has been written to: ")
+	r.command("spark heapsummary --save-to-file")
+	r.says("Heap dump summary written to: ")
 	profile, _ := filepath.Glob(filepath.Join(dir, "plugins", "spark", "*.sparkprofile"))
 	if len(profile) != 1 {
 		t.Fatalf("the profiles are %q", profile)
@@ -130,10 +134,8 @@ func testSpark(t *testing.T, k *kit) {
 		t.Errorf("the profile does not show the slow plugin: %v", err)
 	}
 	said := r.output()
-	for _, want := range []string{"*20.0, *20.0, *20.0", "Heap dump summary written to"} {
-		if !strings.Contains(said, want) {
-			t.Errorf("spark does not say %q", want)
-		}
+	if !strings.Contains(said, "*20.0, *20.0, *20.0") {
+		t.Error("spark does not say that there are 20 ticks in each second")
 	}
 	for _, unwanted := range []string{"[missing]", "Exception"} {
 		if strings.Contains(said, unwanted) {
