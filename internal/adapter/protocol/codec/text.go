@@ -6,7 +6,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 var errUnchecked = errors.New("content from a client that cannot be checked")
@@ -15,17 +17,9 @@ var errUnchecked = errors.New("content from a client that cannot be checked")
 var Text = Shape{writeText, readText}
 
 func writeText(e *Encoder, v any) {
-	switch v.(type) {
-	case string, *nbt.Compound, *nbt.List:
-	default:
-		e.want("text", v)
-		return
+	if checkText(e, v); !e.strict && e.err == nil {
+		e.NBT(v)
 	}
-	if e.strict {
-		checkText(e, v)
-		return
-	}
-	e.NBT(v)
 }
 
 func readText(d *Decoder) any {
@@ -42,18 +36,18 @@ func init() {
 		"open_url":          Record(Req("url", webAddress)),
 		"run_command":       Record(Req("command", chatLine)),
 		"suggest_command":   Record(Req("command", chatLine)),
-		"show_dialog":       Record(Req("dialog", ID("minecraft:dialog"))),
+		"show_dialog":       Record(Req("dialog", Shape{Write: checkDialog})),
 		"change_page":       Record(Req("page", Between(1, 1<<31-1))),
-		"copy_to_clipboard": Record(Req("value", String)),
+		"copy_to_clipboard": Record(Req("value", word)),
 		"custom":            Record(Req("id", Identifier)),
 	}
 	hoverEvents = map[string]Shape{
-		"show_text":   Record(Req("value", Text)),
+		"show_text":   Record(Req("value", checkedText)),
 		"show_item":   {Write: checkShownItem},
-		"show_entity": Record(Req("id", ID(entityTypes)), Req("uuid", UUID), Opt("name", Text)),
+		"show_entity": Record(Req("id", ID(entityTypes)), Req("uuid", Shape{Write: checkUUID}), Opt("name", checkedText)),
 	}
 	styles = map[string]Shape{
-		"color": textColor, "shadow_color": {Write: checkShadow}, "insertion": String, "font": Identifier,
+		"color": textColor, "shadow_color": {Write: checkShadow}, "insertion": word, "font": Identifier,
 		"bold": Bool, "italic": Bool, "underlined": Bool, "strikethrough": Bool, "obfuscated": Bool,
 		"click_event": {Write: checkEvent(clickEvents)}, "hover_event": {Write: checkEvent(hoverEvents)}, "extra": {Write: checkTexts},
 	}
@@ -79,12 +73,14 @@ var (
 
 	contents []content
 
-	textColor  = Shape{Write: checkColor}
-	chatLine   = Shape{Write: checkChatLine}
-	webAddress = Shape{Write: checkAddress}
+	word        = Shape{Write: checkWord}
+	textColor   = Shape{Write: checkColor}
+	chatLine    = Shape{Write: checkChatLine}
+	webAddress  = Shape{Write: checkAddress}
+	checkedText = Shape{Write: checkText} // part of a text that is written as a whole
 )
 
-// checkText accepts only what every client can parse. It refuses some valid text, such as unresolved selectors,
+// checkText accepts only what every client can parse. From clients it refuses some valid text, such as unresolved selectors,
 // and all unknown fields, because clients try to make sense of some of them.
 func checkText(e *Encoder, v any) {
 	switch v := v.(type) {
@@ -92,6 +88,10 @@ func checkText(e *Encoder, v any) {
 	case *nbt.List:
 		checkTexts(e, v)
 	case *nbt.Compound:
+		if !e.strict {
+			checkForm(e, v)
+			return
+		}
 		i := slices.IndexFunc(contents, func(c content) bool { return v.Has(c.field) })
 		if i < 0 {
 			e.Fail(errUnchecked)
@@ -113,6 +113,33 @@ func checkText(e *Encoder, v any) {
 	default:
 		e.want("text", v)
 	}
+}
+
+// forms are the fields that make a compound a text. All but the last two are strings.
+var forms = []string{"text", "translate", "keybind", "selector", "nbt", "sprite", "score", "player"}
+
+// checkForm trusts the server with everything but the form and the style of a text, because its files and plugins may use more than checkText knows.
+func checkForm(e *Encoder, c *nbt.Compound) {
+	i := slices.IndexFunc(forms, c.Has)
+	if i < 0 {
+		e.want("text", c)
+		return
+	}
+	if v, _ := c.Get(forms[i]); i < len(forms)-2 {
+		if _, ok := v.(string); !ok {
+			e.want(forms[i]+" to be a string", v)
+		}
+	}
+	if with, ok := c.Get("with"); ok && forms[i] == "translate" {
+		checkArguments(e, with)
+	}
+	at := len(e.B)
+	for name, x := range c.All() {
+		if s, ok := styles[name]; ok && e.err == nil {
+			s.Write(e, x)
+		}
+	}
+	e.B = e.B[:at] // the text is sent as it is
 }
 
 func checkTexts(e *Encoder, v any) {
@@ -154,9 +181,41 @@ func checkShownItem(e *Encoder, v any) {
 	c, _ := v.(*nbt.Compound)
 	id, _ := c.Get("id")
 	itemID.Write(e, id)
-	count, ok := c.Int64("count")
-	if c.Has("count") && (!ok || count < 1 || count > 99) || c.Has("components") || id == "air" || id == air {
+	if count, ok := c.Get("count"); ok {
+		Between(1, 99).Write(e, count)
+	}
+	components, ok := c.Get("components")
+	if e.strict && (ok || id == "air" || id == air) {
 		e.Fail(errUnchecked)
+		return
+	}
+	patch, isCompound := components.(*nbt.Compound)
+	if ok && !isCompound {
+		e.want("components", components)
+	}
+	e.persistentPatch(patch)
+}
+
+// checkUUID also takes text from the server.
+func checkUUID(e *Encoder, v any) {
+	if s, ok := v.(string); ok && !e.strict {
+		if _, ok := command.ParseUUID(s); ok {
+			return
+		}
+	}
+	UUID.Write(e, v)
+}
+
+// checkDialog also takes a whole dialog from the server.
+func checkDialog(e *Encoder, v any) {
+	if _, ok := v.(*nbt.Compound); !ok || e.strict {
+		ID("minecraft:dialog").Write(e, v)
+	}
+}
+
+func checkWord(e *Encoder, v any) {
+	if _, ok := v.(string); !ok {
+		e.want("a string", v)
 	}
 }
 
@@ -201,6 +260,12 @@ func checkChatLine(e *Encoder, v any) {
 
 func checkAddress(e *Encoder, v any) {
 	s, _ := v.(string)
+	if !e.strict {
+		if !text.IsWebAddress(s) {
+			e.want("an address with http or https", v)
+		}
+		return
+	}
 	rest, web := strings.CutPrefix(s, "https://")
 	if !web {
 		rest, web = strings.CutPrefix(s, "http://")

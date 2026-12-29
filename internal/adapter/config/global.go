@@ -11,7 +11,10 @@ import (
 
 // Global is paper-global.yml.
 type Global struct {
-	Save struct{ Players, Stats bool }
+	Save struct{ Players, Stats, Advancements bool }
+
+	DisabledAdvancements []string // names, "minecraft:*" or "*"
+	StrictAdvancements   bool     // worlds of plugins do not count as the dimension whose type they have
 
 	MovedTooQuickly  float64 // multiplier of the allowed speed
 	MovedWrongly     float64 // tolerated squared distance
@@ -135,6 +138,9 @@ func (s *settings) global(version string) Global {
 	}
 	g.Save.Players = !s.flag("players.disable-saving", false)
 	g.Save.Stats = !s.flag("stats.disable-saving", false)
+	g.Save.Advancements = !s.flag("advancements.disable-saving", false)
+	g.DisabledAdvancements = s.list("advancements.disabled", []string{}...)
+	g.StrictAdvancements = s.flag("advancements.strict-dimension-check", false)
 	free, commands := s.flag("spam-limiter.commands.enabled", false), s.list("spam-limiter.commands.exclusions", "/skill")
 	if free {
 		g.FreeCommands = commands

@@ -157,6 +157,26 @@ func TestModifiedUTF8(t *testing.T) {
 	}
 }
 
+// Two escaped halves are one character, as they are in a file, so that data stays the same after a restart.
+func TestEscapedHalves(t *testing.T) {
+	for in, want := range map[string]string{
+		`\ud83d\ude00`: "\U0001F600", `x\ud83d\ude00`: "x\U0001F600", `\ud83d`: "\xED\xA0\xBD", `\ude00\ud83d`: "\xED\xB8\x80\xED\xA0\xBD", `\ud83dx\ude00`: "\xED\xA0\xBDx\xED\xB8\x80", `한\ude00`: "한\xED\xB8\x80",
+	} {
+		v, err := Parse(`"` + in + `"`)
+		if err != nil || v != want {
+			t.Errorf("%s is %q, %v", in, v, err)
+			continue
+		}
+		_, back, err := Decode(Encode(nil, "", NewCompound().Put("s", v)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := back.String("s"); got != want {
+			t.Errorf("%s is %q in a file", in, got)
+		}
+	}
+}
+
 func TestCompoundIndex(t *testing.T) {
 	c := NewCompound()
 	key := func(i int) string { return "k" + string(rune('A'+i)) }
@@ -180,6 +200,17 @@ func TestCompoundIndex(t *testing.T) {
 			t.Errorf("key %d = %d, %v", i, v, ok)
 		}
 	}
+	for i := 39; c.Len() > 0; i = (i + 23) % 40 {
+		c.Delete(key(i))
+		for k := range c.All() {
+			if name, _ := c.At(c.Index(k)); name != k {
+				t.Fatalf("%s is in the place of %s", name, k)
+			}
+		}
+	}
+	if c.Index("x") != -1 {
+		t.Error("found a key that is not there")
+	}
 }
 
 func TestSNBT(t *testing.T) {
@@ -196,8 +227,6 @@ func TestSNBT(t *testing.T) {
 		`0x1F`:                                `31`,
 		`1_000L`:                              `1000L`,
 		`1e3`:                                 `1000d`,
-		`300b`:                                `"300b"`,
-		`99999999999`:                         `"99999999999"`,
 		`"\u0041\x42"`:                        `"AB"`,
 		` [ ] `:                               `[]`,
 	} {
@@ -209,6 +238,32 @@ func TestSNBT(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{``, `{`, `{a}`, `{a:}`, `[1 2]`, `"x`, `{a:1}x`, `[B;300]`, `"\q"`, strings.Repeat("[", 600)} {
+		if v, err := Parse(bad); err == nil {
+			t.Errorf("%q accepted as %s", bad, Format(v))
+		}
+	}
+}
+
+// The numbers and operations that the notation of commands has.
+func TestNumbersInSNBT(t *testing.T) {
+	for in, want := range map[string]string{
+		`0`: `0`, `-0`: `0`, `+5`: `5`, `7i`: `7`, `-128b`: `-128b`, `240uB`: `-16b`, `200ub`: `-56b`, `5sb`: `5b`, `15s`: `15s`, `15sS`: `15s`, `65535us`: `-1s`, `4294967295ui`: `-1`, `18446744073709551615UL`: `-1L`, `-9223372036854775808l`: `-9223372036854775808L`,
+		`0b`: `0b`, `0b101`: `5`, `0b1b`: `1b`, `0xbad`: `2989`, `0x11ub`: `17b`, `0x1b`: `27`, `0xFFFFs`: `-1s`, `-0x1ss`: `-1s`, `0xFFFFFFFF`: `-1`, `0xAB_CD`: `43981`, `0b10_01`: `9`, `1__0`: `10`,
+		`.1`: `0.1d`, `1.`: `1d`, `0.5f`: `0.5f`, `7f`: `7f`, `-3d`: `-3d`, `1.2E+3`: `1200d`, `12000e-1`: `1200d`, `1_2.3_4__5f`: `12.345f`, `1_2e3_4`: `1.2e+35d`,
+		`bool(5)`: `1b`, `bool( 0.0 )`: `0b`, `bool(true)`: `1b`, `{x:bool(1),bool:bool}`: `{x:1b,bool:"bool"}`, `uuid("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")`: `[I;-132296786,2112623056,-1486552928,-920753162]`,
+		`[I;1b,2s,3i]`: `[I;1,2,3]`, `{1.x:1,0123:2}`: `{1.x:1,0123:2}`, `u5`: `"u5"`, `e5.`: `"e5."`,
+	} {
+		if v, err := Parse(in); err != nil {
+			t.Errorf("%s: %v", in, err)
+		} else if s := Format(v); s != want {
+			t.Errorf("%s -> %s, want %s", in, s, want)
+		}
+	}
+	for _, bad := range []string{
+		`300b`, `128b`, `-129b`, `253sb`, `256ub`, `99999999999`, `2147483648`, `9223372036854775808L`, `18446744073709551616ul`, `82u`, `-87uI`, `0xFFFFss`, `-0x1s`, `0x`, `0b2`, `0123`, `00`, `1_`, `1_b`, `0x_1`,
+		`1e400`, `-1e400`, `1e39f`, `1_.5`, `1._5`, `1e_5`, `1.5b`, `1.5uf`, `.`, `-`, `+x`, `5abc`, `1.2.3`, `-inf`, `+nan`, `0x1p2`, `2026-01-01`,
+		`bool("foo")`, `bool()`, `bool(1`, `bool(1,2)`, `bool({})`, `uuid(5)`, `uuid("f81d4fae")`, `uuid("f81d4fae7dec-11d0-a765-00a0c91e6bf6-")`, `other(1)`, `bool(` + strings.Repeat("bool(", 600),
+	} {
 		if v, err := Parse(bad); err == nil {
 			t.Errorf("%q accepted as %s", bad, Format(v))
 		}

@@ -90,6 +90,12 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 		return s.begin(p, using{what: holdsSpear, off: off, st: st, lasts: forEver})
 	case name == rocketItem:
 		return s.pull(p, off, st)
+	case name == fishingRod:
+		if !s.fish(p, off) {
+			return false
+		}
+		s.coolDown(p, st)
+		return true
 	case s.part(st, bookPart) != nil:
 		p.send(&out.OpenBook{Off: off})
 		return true

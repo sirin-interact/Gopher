@@ -38,6 +38,8 @@ const (
 	SpinForce
 	ChargeTime // seconds
 	RepairByXP
+	FishingLuck
+	FishingTime // seconds that a fish comes earlier
 	quantities
 )
 
@@ -45,7 +47,7 @@ var quantityNames = [quantities]string{
 	"minecraft:damage", "minecraft:damage_protection", "minecraft:knockback", "minecraft:smash_damage_per_fallen_block", "minecraft:armor_effectiveness",
 	"minecraft:item_damage", "minecraft:equipment_drops", "minecraft:ammo_use", "minecraft:projectile_count", "minecraft:projectile_spread",
 	"minecraft:projectile_piercing", "minecraft:trident_return_acceleration", "minecraft:trident_spin_attack_strength", "minecraft:crossbow_charge_time",
-	"minecraft:repair_with_xp",
+	"minecraft:repair_with_xp", "minecraft:fishing_luck_bonus", "minecraft:fishing_time_reduction",
 }
 
 // Boost changes an attribute of whoever wears an item.

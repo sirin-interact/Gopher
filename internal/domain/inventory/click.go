@@ -39,8 +39,9 @@ type Range struct {
 
 // Menu is what a player sees in one window. Only the tick goroutine may use it.
 type Menu struct {
-	Items   *item.Catalog
-	Slots   []Slot
+	Items *item.Catalog
+	Slots []Slot
+	// Carried goes back to the player when a listener closes the window, so items leave it before a slot gets them.
 	Carried item.Stack
 	Player  *Inventory
 	// Route names the places a shift-click on a slot moves its item to. The first range that takes something is used.
@@ -174,8 +175,8 @@ func (m *Menu) pickup(s *Slot, right bool) {
 			m.place(s, right)
 		} else if m.Carried.Count <= s.size(m.Carried) {
 			got := s.take(have.Count)
-			rest := s.put(m.Carried)
-			m.Carried = got
+			rest := s.put(m.Carried.Split(m.Carried.Count))
+			m.carry(got)
 			m.give(rest)
 		}
 	case item.Same(have, m.Carried):
@@ -187,12 +188,14 @@ func (m *Menu) pickup(s *Slot, right bool) {
 
 // place moves the carried items, or one of them, into a slot.
 func (m *Menu) place(s *Slot, one bool) {
-	moving := m.Carried
-	if one {
-		moving = moving.WithCount(min(moving.Count, 1))
+	if !s.room(m.Carried) {
+		return
 	}
-	rest := s.put(moving)
-	m.Carried = m.Carried.WithCount(m.Carried.Count - moving.Count + rest.Count)
+	n := m.Carried.Count
+	if one {
+		n = 1
+	}
+	m.carry(s.put(m.Carried.Split(n)))
 }
 
 func (m *Menu) quickMove(at int) {
@@ -305,7 +308,8 @@ func (m *Menu) throw(s *Slot, all bool) {
 		}
 		got := s.take(n)
 		m.drop(got)
-		if !all || got.Empty() || s.Get().Item != first.Item {
+		// Only an output offers more. In any other slot it is the same item again, because the player may not drop it.
+		if !all || s.Output == nil || got.Empty() || s.Get().Item != first.Item {
 			return
 		}
 	}
@@ -344,7 +348,7 @@ func (m *Menu) dragged(c Click) {
 	case step == dragStart && d.phase == dragIdle && (kind == dragSplit || kind == dragOneEach || kind == dragClone && c.Creative):
 		d.phase, d.kind = dragging, kind
 	case step == dragAdd && d.phase == dragging:
-		if c.Slot >= 0 && m.dragFits(c.Slot, len(d.slots)+1) && !slices.Contains(d.slots, c.Slot) {
+		if c.Slot >= 0 && m.dragFits(m.Carried, c.Slot, len(d.slots)+1) && !slices.Contains(d.slots, c.Slot) {
 			d.slots = append(d.slots, c.Slot)
 		}
 	case step == dragEnd && d.phase == dragging:
@@ -360,17 +364,17 @@ func (m *Menu) dragged(c Click) {
 	}
 }
 
-func (m *Menu) dragFits(at, slots int) bool {
+func (m *Menu) dragFits(carried item.Stack, at, slots int) bool {
 	s := &m.Slots[at]
 	have := s.Get()
-	return s.accepts(m.Carried) && (have.Empty() || item.Same(have, m.Carried) && have.Count <= m.Items.StackSize(have)) &&
-		(m.drag.kind == dragClone || int(m.Carried.Count) >= slots)
+	return s.accepts(carried) && (have.Empty() || item.Same(have, carried) && have.Count <= m.Items.StackSize(have)) &&
+		(m.drag.kind == dragClone || int(carried.Count) >= slots)
 }
 
-// shares calls f with what every slot of a drag gets, and returns how much stays on the cursor.
-func (m *Menu) shares(f func(at int, share item.Stack) (rest item.Stack)) int32 {
+// shares calls f with what every slot of a drag gets of the carried items, and returns how many of them are left.
+func (m *Menu) shares(carried item.Stack, f func(at int, share item.Stack) (rest item.Stack)) int32 {
 	d := &m.drag
-	left := m.Carried.Count
+	left := carried.Count
 	if len(d.slots) == 0 {
 		return left
 	}
@@ -379,25 +383,27 @@ func (m *Menu) shares(f func(at int, share item.Stack) (rest item.Stack)) int32 
 	case dragSplit:
 		share = left / int32(len(d.slots))
 	case dragClone:
-		share = m.Items.StackSize(m.Carried)
+		share = m.Items.StackSize(carried)
 	}
 	for _, at := range d.slots {
-		if !m.dragFits(at, len(d.slots)) {
+		if !m.dragFits(carried, at, len(d.slots)) {
 			continue
 		}
 		n := share
 		if d.kind != dragClone {
 			n = min(n, left)
 		}
-		rest := f(at, m.Carried.WithCount(n))
+		rest := f(at, carried.WithCount(n))
 		left -= n - rest.Count
 	}
 	return left
 }
 
 func (m *Menu) spread() {
-	left := m.shares(func(at int, share item.Stack) item.Stack { return m.Slots[at].put(share) })
-	m.Carried = m.Carried.WithCount(left)
+	carried := m.Carried
+	m.Carried = item.Stack{}
+	left := m.shares(carried, func(at int, share item.Stack) item.Stack { return m.Slots[at].put(share) })
+	m.carry(carried.WithCount(left))
 }
 
 // Spread is what a drag over several slots will do.
@@ -414,7 +420,7 @@ func (m *Menu) Spreads(c Click) (Spread, bool) {
 		return Spread{}, false
 	}
 	d := Spread{One: m.drag.kind == dragOneEach}
-	left := m.shares(func(at int, share item.Stack) item.Stack {
+	left := m.shares(m.Carried, func(at int, share item.Stack) item.Stack {
 		s := &m.Slots[at]
 		have := s.Get().Count
 		n := min(share.Count, max(s.size(share)-have, 0))

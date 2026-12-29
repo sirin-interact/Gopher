@@ -27,6 +27,10 @@ type Context struct {
 	At    geom.BlockPos
 	World World // nil: no place
 
+	// Exact is the place of an entity, which is not the middle of At. It counts with IsExact.
+	Exact   geom.Vec3
+	IsExact bool
+
 	// BlockEntity returns a component of the block entity.
 	BlockEntity func(t registry.ID) (any, bool)
 	// Dynamic returns the content that only the block knows, such as the sherds of a pot.
@@ -38,7 +42,9 @@ type Context struct {
 	modifiers []modifier // around the present entry
 	options   []option
 	active    []*Table // those being rolled, the outermost first
+	effort    int      // so far, in random numbers that take as long to draw
 	rolls     int
+	invalid   bool // a sum did not fit
 	surcharge int32
 	level     int32 // of the enchantment that asks
 	err       error // of a table inside another one

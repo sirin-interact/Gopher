@@ -114,12 +114,17 @@ func (s *Screen) SmithingTable(st Station) *Window {
 	for i := range inputs {
 		inputs[i].Accept = func(x item.Stack) bool { return s.book.FitsSmithing(i, x) }
 	}
-	made := w.station(s, true, func(in *inventory.Inventory) item.Stack {
-		out, _ := s.book.Forge(in.Get(0), in.Get(1), in.Get(2))
+	var by *recipe.Smithing
+	made := w.station(s, true, func(in *inventory.Inventory) (out item.Stack) {
+		out, by = s.book.Forge(in.Get(0), in.Get(1), in.Get(2))
 		return out
 	}, func(in *inventory.Inventory) {
+		forged, used := by, make([]item.Stack, result)
 		for i := range result {
-			in.Take(i, 1)
+			used[i] = in.Take(i, 1)
+		}
+		if forged != nil { // otherwise only a listener has made something of it
+			s.crafted(forged.Name, used)
 		}
 	}, inputs[:]...)
 	w.addPlayer()
@@ -163,7 +168,12 @@ func (s *Screen) Stonecutter(st Station) *Window {
 			return item.Stack{}
 		}
 		return choices[picked].Result
-	}, func(in *inventory.Inventory) { in.Take(0, 1) }, inventory.Slot{})
+	}, func(in *inventory.Inventory) {
+		used := in.Take(0, 1)
+		if picked != nonePicked { // otherwise only a plugin has made something of it
+			s.crafted(choices[picked].Name, []item.Stack{used})
+		}
+	}, inventory.Slot{})
 	w.addPlayer()
 	w.Route = func(at int, x item.Stack) []inventory.Range {
 		switch {
@@ -200,8 +210,8 @@ func (s *Screen) Loom(st Station) *Window {
 	l := &loom{items: c, picked: nonePicked}
 	inputs := [result]inventory.Slot{
 		banner:  {Accept: func(x item.Stack) bool { return c.Tagged(itemRegistry, "minecraft:banners", x.Item) }},
-		dye:     {Accept: func(x item.Stack) bool { return c.Color(x) != "" && l.listed("minecraft:loom_dyes", x) }},
-		pattern: {Accept: func(x item.Stack) bool { return l.provides(x) != nil && l.listed("minecraft:loom_patterns", x) }},
+		dye:     {Accept: func(x item.Stack) bool { return c.Color(x) != "" && listed(c, "minecraft:loom_dyes", x) }},
+		pattern: {Accept: func(x item.Stack) bool { return l.provides(x) != nil && listed(c, "minecraft:loom_patterns", x) }},
 	}
 	made := w.station(s, false, func(in *inventory.Inventory) item.Stack {
 		return l.weave(in.Get(banner), in.Get(dye), in.Get(pattern))
@@ -233,9 +243,9 @@ func (s *Screen) Loom(st Station) *Window {
 }
 
 // listed checks a tag that older versions lack.
-func (l *loom) listed(tag key.Key, x item.Stack) bool {
-	_, known := l.items.Data.Tags[itemRegistry][tag]
-	return !known || l.items.Tagged(itemRegistry, tag, x.Item)
+func listed(c *item.Catalog, tag key.Key, x item.Stack) bool {
+	_, known := c.Data.Tags[itemRegistry][tag]
+	return !known || c.Tagged(itemRegistry, tag, x.Item)
 }
 
 func (l *loom) provides(x item.Stack) []registry.ID {

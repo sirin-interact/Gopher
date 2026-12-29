@@ -81,6 +81,9 @@ func addServerbound(t *Table) {
 	t.In(774, "container_button_click", func(d *Decoder) in.Message {
 		return in.ContainerButton{Container: d.VarInt(), Button: d.VarInt()}
 	})
+	t.In(774, "container_slot_state_changed", func(d *Decoder) in.Message {
+		return in.ToggleSlot{Slot: d.VarInt(), Container: d.VarInt(), On: d.Bool()}
+	})
 	t.In(774, "set_creative_mode_slot", func(d *Decoder) in.Message {
 		return in.CreativeSlot{Slot: d.I16(), Item: d.Untrusted()}
 	})

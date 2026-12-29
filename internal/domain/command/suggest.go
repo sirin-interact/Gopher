@@ -21,15 +21,13 @@ type Completion struct {
 	Source  Source
 	Line    string
 	Players []string // names of the players the source can see
-	parsed  *result
+	parsed  Context
 	start   int
 	found   []Suggestion
 }
 
-// Parsed returns an argument in front of the cursor.
-func Parsed[T any](c *Completion, name string) (T, bool) {
-	return Optional[T](&Context{args: c.parsed.args}, name)
-}
+// Parsed returns an argument in front of the cursor, of the same part of the line.
+func Parsed[T any](c *Completion, name string) (T, bool) { return Optional[T](&c.parsed, name) }
 
 // Input is the part of the argument that was typed already.
 func (c *Completion) Input() string { return c.Line[c.start:] }
@@ -100,7 +98,8 @@ func fits(input, s string) bool {
 // Suggest completes the end of line. The suggestions replace line[start:].
 func Suggest(root *Node, line string, src Source, players []string) (start int, list []Suggestion) {
 	got := walk(root, Reader{line: line}, src, nil, nil)
-	c := Completion{Source: src, Line: line, Players: players, parsed: &got}
+	parts := (&Context{path: got.path, args: got.args}).Stages()
+	c := Completion{Source: src, Line: line, Players: players, parsed: parts[len(parts)-1]}
 	parent := root
 	for _, s := range got.path {
 		if s.end >= len(line) {
@@ -108,7 +107,7 @@ func Suggest(root *Node, line string, src Source, players []string) (start int, 
 		}
 		parent, c.start = s.node.target(), s.end+1
 	}
-	for _, child := range parent.Children {
+	for _, child := range parent.under(c.Input()).Children {
 		switch {
 		case !child.Visible(src):
 		case child.Arg == nil:

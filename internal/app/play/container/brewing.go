@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -178,7 +179,15 @@ func (b *Brewing) Write(c *nbt.Compound) {
 // BrewingStand returns the window of a brewing stand.
 func (s *Screen) BrewingStand(st Station, b *Brewing) *Window {
 	w := newWindow(s, "brewing_stand", st)
-	w.add(b.slots()...)
+	slots := b.slots()
+	for i := range bottles {
+		slots[i].Taken = func(x item.Stack) {
+			if name := s.book.Potion(x); name != "" && s.hooks.Brewed != nil {
+				s.hooks.Brewed(key.Key(name))
+			}
+		}
+	}
+	w.add(slots...)
 	w.addPlayer()
 	w.Route = func(at int, x item.Stack) []inventory.Range {
 		switch {

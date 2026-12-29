@@ -1,16 +1,20 @@
 package game
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/progress"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -23,7 +27,7 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 	}
 	complained := map[string]bool{}
 	g.entities, err = entities.New(entities.Env{
-		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: factions{listener, g}, Spells: spells, Loot: g.goods.Loot, Shops: shops{g}, Stores: stores{g},
+		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: g.progress.Beings(factions{listener, g}), Spells: spells, Loot: g.goods.Loot, Shops: shops{g}, Stores: stores{g},
 		Sky: heavens{g}, Blasts: ground{g}, Ground: ground{g}, Active: g.chunks.Active, Settings: func(l *tick.Level) entities.Settings { return g.landOf(l.Dim).settings.Beings }, Component: g.opt.Component, Travel: g.travel, Parting: g.part,
 		Seed: g.rand.Uint64(), Warn: func(err error) {
 			if said := err.Error(); !complained[said] {
@@ -87,6 +91,11 @@ func (w shops) Open(p *entities.Player, trader *entity.Entity, t *container.Trad
 	who := w.personOf(p.Entity)
 	if who == nil {
 		return false
+	}
+	pay := t.Traded
+	t.Traded = func(o *item.Offer) {
+		pay(o)
+		w.progress.Happened(p, "minecraft:villager_trade", progress.Happening{Item: o.Result, Entity: trader})
 	}
 	window := who.screen.Merchant(container.Station{
 		Valid:  func() bool { return w.entities.Serves(p, trader) },
@@ -159,13 +168,15 @@ func (g *Game) drive(p *person, m in.VehicleMove) {
 
 // turnPeople runs at the end of the simulation, so that clients hear of everything that changed in this tick.
 func (g *Game) turnPeople(*tick.Tick) {
-	for _, p := range g.people {
+	for _, p := range slices.Clone(g.people) { // a plugin may kick somebody
 		if p.alive() {
 			g.burnBeyond(p)
 		}
 		if p.body.Placed() && p.alive() && p.session != nil && !p.session.Gone() {
 			p.session.Put()
 		}
-		p.screen.Sync()
+		if g.progress.Turn(p.body, g.now); !p.session.Gone() {
+			p.screen.Sync()
+		}
 	}
 }

@@ -10,14 +10,18 @@ import (
 const dispenserDelay = 4
 
 func updateDispenser(l *level, p pos, s state, _ registry.ID, _ bool) {
-	fed := l.powered(p) || l.powered(block.Next(p, geom.Up))
+	l.trigger(p, s, l.powered(p) || l.powered(block.Next(p, geom.Up)), 0)
+}
+
+// trigger lets a block work once for every new signal.
+func (l *level) trigger(p pos, s state, fed bool, how change) {
 	on := l.b.table.Is(s, block.Triggered)
 	switch {
 	case fed && !on:
 		l.schedule(p, s, dispenserDelay)
-		l.set(p, l.b.table.Put(s, block.Triggered, true), 0)
+		l.set(p, l.b.table.Put(s, block.Triggered, true), how)
 	case !fed && on:
-		l.set(p, l.b.table.Put(s, block.Triggered, false), 0)
+		l.set(p, l.b.table.Put(s, block.Triggered, false), how)
 	}
 }
 
@@ -67,7 +71,10 @@ func tickDropper(l *level, p pos, s state) {
 	way := l.b.table.Facing(s)
 	at := block.Next(p, way)
 	if to, whose := l.reach(nil, at, block.Opposite(way)); len(to) > 0 {
-		l.moveOne([]Port{{Inventory: d.Inventory, Index: slot}}, l.place(p, s), to, whose, false)
+		next := l.emptyHopper(at)
+		if l.moveOne([]Port{{Inventory: d.Inventory, Index: slot}}, l.place(p, s), to, whose, false) {
+			l.pause(next)
+		}
 		return
 	}
 	l.dispense(p, s, d, slot, func(item.Stack) *registry.Dispense { return &onlyDrops })
@@ -78,20 +85,16 @@ var onlyDrops = registry.Dispense{Kinds: []string{"drop_item"}}
 // dispense uses one item of a slot. how tells what the version does with an item.
 func (l *level) dispense(p pos, s state, d *Storage, slot int, how func(item.Stack) *registry.Dispense) {
 	single := d.Inventory.Get(slot).WithCount(1)
-	used := &dispensing{l: l, at: p, state: s, way: l.b.table.Facing(s), rest: d.Inventory}
+	used := &dispensing{l: l, at: p, state: s, way: l.b.table.Facing(s)}
 	used.speed = used.throwSpeed()
 	given := single
 	allowed := l.b.env.Listener.Dispensing(l.place(p, s), &given, &used.speed)
 	// The listener may have changed the content or taken the block away.
-	st := d.Inventory.Get(slot)
-	if given.Count = min(given.Count, 1); !allowed || empty(given) || l.get(p) != s || !item.Same(st, single) {
+	if given.Count = min(given.Count, 1); !allowed || empty(given) || l.get(p) != s || !item.Same(d.Inventory.Get(slot), single) {
 		return
 	}
-	replaced := !item.Same(given, single)
-	if used.stack = st; replaced {
-		used.stack = given
-	}
-	used.info = how(given)
+	d.Inventory.Take(slot, 1) // before others hear of its use, because they may break the block
+	used.stack, used.info = given, how(given)
 	for _, kind := range used.info.Kinds {
 		do, ok := dispensers[kind]
 		if !ok {
@@ -102,13 +105,16 @@ func (l *level) dispense(p pos, s state, d *Storage, slot int, how func(item.Sta
 			break
 		}
 	}
-	if replaced {
-		if item.Equal(used.stack, given) {
-			return
-		}
-		used.stack = st.WithCount(st.Count - 1)
+	left := used.stack
+	switch replaced := !item.Same(given, single); {
+	case replaced && item.Equal(used.stack, given):
+		left = single
+	case replaced:
+		left = item.Stack{}
 	}
-	d.Inventory.Set(slot, used.stack)
+	if left = d.Inventory.Put(slot, left); !empty(left) && !insert(allPorts(nil, d.Inventory, nil), left) {
+		used.throw(left)
+	}
 }
 
 // dispensing is one use of a dispenser.
@@ -118,24 +124,15 @@ type dispensing struct {
 	state state
 	way   face
 	kind  string
-	rest  Inventory
-	stack item.Stack
+	stack item.Stack // a single item, or what is left of it
 	info  *registry.Dispense
 	speed geom.Vec3 // of what is thrown
 }
 
 func (d *dispensing) front() pos { return block.Next(d.at, d.way) }
 
-// spend uses up one item, and puts what is left of it into the dispenser or in front of it.
-func (d *dispensing) spend(left item.Stack) {
-	if d.stack.Count--; d.stack.Count <= 0 {
-		d.stack = left
-		return
-	}
-	if !empty(left) && !insert(allPorts(nil, d.rest, nil), left) {
-		d.throw(left)
-	}
-}
+// spend uses up the item. left is what remains of it, such as an empty bucket.
+func (d *dispensing) spend(left item.Stack) { d.stack = left }
 
 func (d *dispensing) sound(ok bool) {
 	name := "SOUND_DISPENSER_DISPENSE"
@@ -172,13 +169,9 @@ func (d *dispensing) byBeing() bool {
 }
 
 func (d *dispensing) drop() bool {
-	single := d.stack
-	single.Count = 1
-	d.throw(single)
+	d.throw(d.stack)
 	d.sound(true)
-	if d.stack.Count--; d.stack.Count <= 0 {
-		d.stack = item.Stack{}
-	}
+	d.spend(item.Stack{})
 	return true
 }
 

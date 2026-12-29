@@ -8,7 +8,7 @@ import (
 // Tree returns the commands src may use, in the form clients get them.
 // spaced adds every command a second time with its namespace.
 func (c *Commands) Tree(src command.Source, spaced bool) *out.Commands {
-	x := exporter{src: src, index: map[*command.Node]int32{}}
+	x := exporter{src: src, index: map[*command.Node]int32{c.root: 0}}
 	x.nodes = append(x.nodes, out.CommandNode{Redirect: -1})
 	x.addChildren(0, c.root)
 	if spaced {
@@ -24,6 +24,7 @@ func (c *Commands) Tree(src command.Source, spaced bool) *out.Commands {
 		if target, ok := x.index[n.Redirect]; ok {
 			x.nodes[i].Redirect = target
 		} else {
+			x.index[n.Redirect] = int32(i)
 			x.addChildren(int32(i), n.Redirect)
 		}
 	}
@@ -51,6 +52,10 @@ type exporter struct {
 func (x *exporter) addChildren(parent int32, n *command.Node) {
 	for _, child := range n.Children {
 		if !child.Visible(x.src) {
+			continue
+		}
+		if i, ok := x.index[child]; ok { // a command and its name with a namespace have the same children
+			x.nodes[parent].Children = append(x.nodes[parent].Children, i)
 			continue
 		}
 		i := int32(len(x.nodes))

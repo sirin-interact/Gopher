@@ -210,7 +210,6 @@ org.bukkit.event.player.PlayerBucketFishEvent
 org.bukkit.event.player.PlayerChatTabCompleteEvent
 org.bukkit.event.player.PlayerEditBookEvent
 org.bukkit.event.player.PlayerExpCooldownChangeEvent
-org.bukkit.event.player.PlayerFishEvent PlayerFish
 org.bukkit.event.player.PlayerHarvestBlockEvent
 org.bukkit.event.player.PlayerHideEntityEvent
 org.bukkit.event.player.PlayerInputEvent

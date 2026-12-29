@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/progress"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -162,6 +163,11 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 		}
 	}
 	e := at.Level.Ents.ByID(id)
+	if e != nil {
+		if p, ok := e.Logic.(*entities.Player); ok {
+			g.progress.Happened(p, "minecraft:enter_block", progress.Happening{At: &at.Pos, State: &at.State})
+		}
+	}
 	if e != nil && g.data.BlockOf(at.State).Class == "EndGatewayBlock" {
 		g.throughGateway(e, at, stay)
 		return

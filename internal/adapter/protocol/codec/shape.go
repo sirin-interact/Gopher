@@ -126,7 +126,7 @@ func writeColor(e *Encoder, v any) {
 	}
 	argb := uint32(0xFF)
 	for i := range l.Items {
-		f, ok := nbt.AsFloat64(l.Items[i])
+		f, ok := nbt.AsFloat64(unwrap(l.Items[i]))
 		if !ok || len(l.Items) < 3 || len(l.Items) > 4 {
 			e.want("a colour", v)
 			return
@@ -263,7 +263,7 @@ func readCompound(d *Decoder) any {
 	return c
 }
 
-// NBT sends the persistent value itself. Values from clients must fit check, because the other clients parse them strictly.
+// NBT sends the persistent value itself. It must fit check, because clients parse it strictly.
 func NBT(check Shape) Shape {
 	return Shape{
 		func(e *Encoder, v any) {
@@ -274,10 +274,11 @@ func NBT(check Shape) Shape {
 				e.want("nbt", v)
 				return
 			}
-			if e.strict {
-				check.Write(e, v)
+			at := len(e.B)
+			if check.Write(e, v); e.strict || e.err != nil {
 				return
 			}
+			e.B = e.B[:at]
 			e.NBT(v)
 		},
 		func(d *Decoder) any {

@@ -37,6 +37,8 @@ var (
 		"entities.spawning.ticks-per-spawn.water_creature":             "ticks-per.water-spawns",
 	}
 	spigotGlobal = map[string]string{
+		"advancements.disable-saving":                       "advancements.disable-saving",
+		"advancements.disabled":                             "advancements.disabled",
 		"anticheat.moved-too-quickly-multiplier":            "settings.moved-too-quickly-multiplier",
 		"anticheat.moved-wrongly-threshold":                 "settings.moved-wrongly-threshold",
 		"commands.send-namespaced-commands":                 "commands.send-namespaced",
