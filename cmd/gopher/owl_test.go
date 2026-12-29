@@ -325,9 +325,10 @@ func (x *owl) beings() {
 	x.hears("Heard ThrownEggHatchEvent EGG")
 	alice.sees("minecraft:rabbit")
 	x.holds("minecraft:splash_potion", `[minecraft:potion_contents="minecraft:swiftness"]`)
+	x.order("fill %d %d %d %d %d %d minecraft:stone", x.spot.X+1, x.spot.Y-1, x.spot.Z-1, x.spot.X+3, x.spot.Y-1, x.spot.Z+1)
 	x.looksDown(2)
 	alice.must("throw", alice.Use())
-	x.hears("Heard PotionSplashEvent at GRASS_BLOCK UP")
+	x.hears("Heard PotionSplashEvent at STONE UP")
 	x.holds("minecraft:bow", "")
 	x.order("give Alice minecraft:arrow 3")
 	alice.until("arrows", func() bool { return alice.carries("minecraft:arrow") == 3 })
@@ -364,12 +365,12 @@ func (x *owl) cushions() {
 
 func (x *owl) vehicles() {
 	x.Helper()
-	x.sets(x.at(3, 0, 2), "minecraft:stone")
-	x.order("summon minecraft:minecart %.1f %d %.1f {Motion:[0.6d,0.0d,0.0d]}", float64(x.spot.X)+1.5, x.spot.Y, float64(x.spot.Z)+2.5)
+	x.sets(x.at(2, 0, 2), "minecraft:stone")
+	x.order("summon minecraft:minecart %.1f %d %.1f {Motion:[0.6d,0.0d,0.0d]}", float64(x.spot.X)+1, x.spot.Y, float64(x.spot.Z)+2.5)
 	x.hears("Heard VehicleUpdateEvent MINECART", "Heard VehicleBlockCollisionEvent MINECART into STONE true")
-	x.order("summon minecraft:goat %.1f %d %.1f {NoAI:1b}", float64(x.spot.X)+2.2, x.spot.Y, float64(x.spot.Z)+2.5)
+	x.order("summon minecraft:goat %.1f %d %.1f {NoAI:1b}", float64(x.spot.X)+1.2, x.spot.Y, float64(x.spot.Z)+2.5)
 	x.hears("Heard VehicleEntityCollisionEvent MINECART into GOAT")
-	x.sets(x.at(3, 0, 2), "minecraft:air")
+	x.sets(x.at(2, 0, 2), "minecraft:air")
 	x.order("kill @e[type=!player]")
 }
 

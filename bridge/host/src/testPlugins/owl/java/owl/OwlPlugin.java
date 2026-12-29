@@ -264,7 +264,7 @@ public final class OwlPlugin extends JavaPlugin implements Listener {
                 }
                 yield text;
             }
-            case ServerTickStartEvent e -> e.getTickNumber() == getServer().getCurrentTick() ? "now" : "late";
+            case ServerTickStartEvent e -> Math.abs(e.getTickNumber() - getServer().getCurrentTick()) < 2 ? "now" : "late";
             case ServerTickEndEvent e -> e.getTickDuration() > 0 && e.getTimeRemaining() < 50_000_000 ? "in time" : "at an odd time";
             case TimeSkipEvent e -> {
                 long ticks = e.getSkipAmount();

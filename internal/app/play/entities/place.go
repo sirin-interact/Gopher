@@ -131,7 +131,7 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 	if l := LivingOf(e); l != nil {
 		l.Fallen = 0
 	}
-	if p, ok := e.Logic.(*Player); ok && p.sleeps {
+	if p, ok := e.Logic.(*Player); ok && p.sleeps && (to.Level != s.Level(e) || to.Pos != e.Body.Pos) {
 		s.WakeUp(p)
 		p.put = false
 	}
