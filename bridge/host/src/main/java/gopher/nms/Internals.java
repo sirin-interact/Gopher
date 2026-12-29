@@ -1,7 +1,9 @@
 package gopher.nms;
 
 import gopher.boot.launch.ApiLoader;
+import gopher.gen.MapInfo;
 import gopher.link.Region;
+import gopher.live.map.HostMapView;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.io.File;
 import java.io.IOException;
@@ -203,6 +205,13 @@ public final class Internals {
     public static void worldRemoved(World world) {
         if (areReady()) {
             hollow().levels().forget(world);
+        }
+    }
+
+    /** Plugins read the official map of a view out of a field, so it has to be there from the beginning. */
+    public static void mapChanged(HostMapView view, MapInfo info) {
+        if (areReady()) {
+            MapAccess.adorn(view, info);
         }
     }
 

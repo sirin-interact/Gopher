@@ -13,6 +13,7 @@ import gopher.live.Live;
 import gopher.live.board.HostScoreboard;
 import gopher.live.boss.Bars;
 import gopher.live.entity.Entities;
+import gopher.live.map.HostMapView;
 import gopher.live.world.Effects;
 import gopher.live.world.HostBorder;
 import gopher.live.world.Places;
@@ -93,6 +94,7 @@ import org.bukkit.event.player.PlayerRegisterChannelEvent;
 import org.bukkit.event.player.PlayerUnregisterChannelEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.BookMeta;
+import org.bukkit.map.MapView;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.messaging.Messenger;
 import org.bukkit.plugin.messaging.StandardMessenger;
@@ -1219,6 +1221,11 @@ public abstract class HostPlayer extends HostHuman implements Player {
         if (!isGone()) {
             Live.core().playerStopSound(getEntityId(), sound, (byte) category);
         }
+    }
+
+    @Override
+    public void sendMap(MapView map) {
+        ((HostMapView) map).send(this);
     }
 
     @Override

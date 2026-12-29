@@ -30,6 +30,7 @@ const (
 	closeWorld
 	upgradeStatistics
 	awaitClosed
+	findTreasure
 )
 
 const (
@@ -134,7 +135,7 @@ func (s *session) expect(kind byte) (uint32, chan answer, error) {
 	if len(s.waiting) == 0 {
 		s.heard = time.Now()
 	}
-	if kind == upgradeFolder {
+	if lastsLong(kind) {
 		s.patient++
 	}
 	s.next++
@@ -147,10 +148,12 @@ func (s *session) forget(id uint32, kind byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.waiting, id)
-	if kind == upgradeFolder {
+	if lastsLong(kind) {
 		s.patient--
 	}
 }
+
+func lastsLong(kind byte) bool { return kind == upgradeFolder || kind == findTreasure }
 
 func frame(id uint32, kind byte, request []byte) net.Buffers {
 	head := make([]byte, 0, frameHead+answerHead)

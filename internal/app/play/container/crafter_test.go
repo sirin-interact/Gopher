@@ -10,6 +10,18 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
+func TestCrafterFinishesWhatItMakes(t *testing.T) {
+	p := newTest(t)
+	p.book.Finish = func(s item.Stack) item.Stack { return s.WithCount(7) }
+	c := NewCrafter(p.book)
+	for _, i := range []int{0, 3} {
+		c.Slots.Set(i, p.of("oak_planks", 1))
+	}
+	if out := c.Craft(); len(out) != 1 || !item.Equal(out[0], p.of("stick", 7)) {
+		t.Errorf("the crafter makes %+v", out)
+	}
+}
+
 func TestCrafter(t *testing.T) {
 	p := newTest(t)
 	c := NewCrafter(p.book)

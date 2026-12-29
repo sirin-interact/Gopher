@@ -288,6 +288,17 @@ func TestPackSpecials(t *testing.T) {
 		cells = b.cells("map", "map", "", "", "", "", "map")
 		cells[8] = with(b.stack("filled_map", 1), `{map_id:3}`)
 		check("map copies", cells, 4, "filled_map", `{"minecraft:map_id":3}`)
+		cells = slices.Repeat([]item.Stack{b.stack("paper", 1)}, maxCells)
+		cells[4] = with(b.stack("filled_map", 1), `{map_id:3}`)
+		if got, ok := craft(b, cells); ok {
+			t.Errorf("a map that cannot grow becomes %+v", got)
+		}
+		b.Grows = func(s item.Stack) bool { return item.Equal(s, cells[4]) }
+		check("a larger map", cells, 1, "filled_map", `{"minecraft:map_id":3,"minecraft:map_post_processing":scale}`)
+		cells[0] = item.Stack{}
+		if got, ok := craft(b, cells); ok {
+			t.Errorf("seven sheets make %+v", got)
+		}
 
 		cells = b.cells("writable_book", "writable_book")
 		cells[2] = with(b.stack("written_book", 1), `{written_book_content:{title:"T",author:"A",generation:1}}`)

@@ -79,6 +79,7 @@ type playState struct {
 	world, former world         // former is the one before the last respawn
 	body          body
 	windows       windows
+	maps          map[int32]*Map
 	digging       *digging
 	sequence      int32 // of the last action on a block in this world
 	oldSequence   int32 // of the last action in the former world, which the server may still acknowledge
@@ -131,7 +132,7 @@ type handler func(*Bot, *layout.Reader) error
 func (b *Bot) resetPlay() {
 	b.playState = playState{
 		bundle: -1, batch: -1, players: map[[16]byte]string{}, bossBars: map[[16]byte]bool{}, teams: map[string]map[string]bool{},
-		objectives: map[string]bool{}, scores: map[score]int32{}, questions: map[int32]*question{}, pings: map[int64]*ping{},
+		objectives: map[string]bool{}, scores: map[score]int32{}, maps: map[int32]*Map{}, questions: map[int32]*question{}, pings: map[int64]*ping{},
 	}
 }
 
@@ -198,6 +199,7 @@ var handlers = map[string]handler{
 	"entity_position_sync":      (*Bot).onEntitySync,
 	"teleport_entity":           (*Bot).onEntityTeleport,
 	"set_entity_data":           (*Bot).onEntityData,
+	"map_item_data":             (*Bot).onMap,
 	"set_passengers":            (*Bot).onPassengers,
 	"take_item_entity":          (*Bot).onPickup,
 	"move_entity_rot":           about((*layout.Reader).VarInt),
