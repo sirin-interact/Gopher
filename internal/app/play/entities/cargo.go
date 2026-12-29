@@ -35,7 +35,8 @@ type Hold interface {
 type Stores interface {
 	Hold(slots int) Hold
 	// Fill puts the content of a loot table into a hold that nobody has opened yet.
-	Fill(l *tick.Level, at geom.BlockPos, table key.Key, seed int64, into Hold)
+	// Fill lays out the loot of a table. by opens the vehicle, or is nil when nobody does.
+	Fill(l *tick.Level, at geom.BlockPos, table key.Key, seed int64, by *entity.Entity, into Hold)
 	Show(p *Player, vehicle *entity.Entity, v Hold) bool
 }
 
@@ -164,8 +165,9 @@ func (s *Entities) cargoFor(e *entity.Entity, by *Player) Hold {
 		return x.hold
 	}
 	var who entity.UUID
+	var opener *entity.Entity
 	if by != nil {
-		who = by.UUID
+		who, opener = by.UUID, by.Entity
 	}
 	now := time.Now().UnixMilli()
 	if table == "" {
@@ -179,7 +181,7 @@ func (s *Entities) cargoFor(e *entity.Entity, by *Player) Hold {
 		table, seed = x.refill.Table, x.refill.Seed
 	}
 	x.table, x.refill = "", x.refill.Filled(&r.set.Refills, table, seed, who, now, s.rand)
-	s.env.Stores.Fill(r.Level, blockAt(e.Body.Pos), table, seed, x.hold)
+	s.env.Stores.Fill(r.Level, blockAt(e.Body.Pos), table, seed, opener, x.hold)
 	return x.hold
 }
 

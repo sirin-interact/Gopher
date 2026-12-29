@@ -9,6 +9,7 @@ import gopher.gen.Item;
 import gopher.gen.SlotAction;
 import gopher.live.Enums;
 import gopher.live.Live;
+import gopher.live.LiveServer;
 import gopher.live.inventory.AnvilTraits;
 import gopher.live.inventory.HostView;
 import gopher.live.player.HostPlayer;
@@ -17,7 +18,6 @@ import java.util.HashMap;
 import java.util.Map;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
-import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Entity;
 import org.bukkit.event.Event.Result;
 import org.bukkit.event.inventory.ClickType;
@@ -32,7 +32,7 @@ import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryPickupItemEvent;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.ShapelessRecipe;
+import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.view.AnvilView;
 
 /** What happens in windows and between containers. */
@@ -139,13 +139,11 @@ final class InventoryEvents {
                 Live.inventories().byId(e.i()), Wire.entity(e.it(), org.bukkit.entity.Item.class)));
     }
 
-    /** The recipe tells plugins only its name and what comes out. The grid is in the inventory. */
     private static void crafted(Events.CraftItem e) {
         HostView view = Wire.player(e.p()).view(e.view());
-        ShapelessRecipe recipe = new ShapelessRecipe(NamespacedKey.fromString(e.recipe()), Wire.item(e.result()));
+        Recipe recipe = ((LiveServer) Bukkit.getServer()).crafted(e.recipe());
         CraftItemEvent event = new CraftItemEvent(recipe, view, view.getSlotType(0), 0, CLICKS[e.click()],
-                e.click() == Click.SHIFTLEFT.ordinal() || e.click() == Click.SHIFTRIGHT.ordinal()
-                        ? InventoryAction.MOVE_TO_OTHER_INVENTORY : InventoryAction.PICKUP_ALL);
+                ACTIONS[e.action()], e.hotbar());
         Bukkit.getPluginManager().callEvent(event);
         if (event.isCancelled()) {
             e.cancelled(true);

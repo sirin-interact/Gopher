@@ -3,11 +3,13 @@ package gopher.boot.pack;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.NavigableMap;
+import java.util.SortedMap;
 import java.util.TreeMap;
 
 /** One bundle of datapack files, indexed by path and left undecoded. */
-final class Datapack {
+public final class Datapack {
     private static final int MAGIC = 0x44505647;
     private static final int VERSION = 1;
     private static final int HEADER = 12;
@@ -42,6 +44,29 @@ final class Datapack {
             data.get(names + name, path);
             files.put(new String(path, StandardCharsets.UTF_8), new int[] {body, data.getInt(record + 12) - body});
         }
+    }
+
+    /** Writes files in the same form. */
+    public static byte[] bundle(SortedMap<String, byte[]> files) {
+        int names = 0;
+        int bodies = 0;
+        for (Map.Entry<String, byte[]> file : files.entrySet()) {
+            names += file.getKey().getBytes(StandardCharsets.UTF_8).length;
+            bodies += file.getValue().length;
+        }
+        int index = HEADER + 8 * (files.size() + 1);
+        ByteBuffer out = ByteBuffer.allocate(index + names + bodies).order(ByteOrder.LITTLE_ENDIAN);
+        out.putInt(MAGIC).putInt(VERSION).putInt(files.size());
+        ByteBuffer text = out.duplicate().position(index);
+        int start = index + names;
+        ByteBuffer body = out.duplicate().position(start);
+        files.forEach((path, content) -> {
+            out.putInt(text.position() - index).putInt(body.position() - start);
+            text.put(path.getBytes(StandardCharsets.UTF_8));
+            body.put(content);
+        });
+        out.putInt(names).putInt(bodies);
+        return out.array();
     }
 
     byte[] read(String path) {

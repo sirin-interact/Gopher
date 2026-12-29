@@ -334,7 +334,7 @@ func (s *schema) goCodec() ([]byte, error) {
 	s.goOps(g)
 	s.goClient(g)
 	s.goEventCodec(g)
-	g.imports("adapter/pluginhost/msg", "app/event", "app/plugapi")
+	g.imports("adapter/pluginhost/msg", "app/event", "app/plugapi", "domain/item")
 	return g.golang()
 }
 

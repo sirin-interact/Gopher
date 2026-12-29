@@ -13,6 +13,8 @@ import gopher.command.RemovableNodes;
 import gopher.command.HostHelpMap;
 import gopher.command.TextMessage;
 import gopher.command.VanillaArguments;
+import gopher.gen.Discovery;
+import gopher.gen.PackInfo;
 import gopher.nms.Internals;
 import gopher.plugin.ClassLoaders;
 import gopher.plugin.HostPluginLoader;
@@ -85,7 +87,6 @@ public final class HostRuntime {
         WarmUp.run(context);
         modules.forEach(module -> module.started(server));
 
-        Internals.serverStarted(server);
         plugins.discover();
         plugins.link();
         plugins.bootstrap();
@@ -127,8 +128,20 @@ public final class HostRuntime {
                 .implementing(ConsoleCommandSender.class.getName()).traits(ConsoleTraits.class.getName()));
     }
 
+    /** Asks bootstrappers which datapacks their plugins bring along. */
+    public Discovery discover(List<PackInfo> known) {
+        return plugins.changes().discover(known);
+    }
+
+    /** Lets bootstrappers change registries and tags. The answer has the files that are different then. */
+    public byte[] compose(byte[] files, boolean again) {
+        return plugins.changes().compose(files, again);
+    }
+
     /** Creates all plugins and runs onLoad. The result lists them in the order of their indexes. */
     public List<String> load() {
+        modules.forEach(HostModule::begun);
+        Internals.serverStarted(server);
         Internals.await(server);
         List<String> names = plugins.load();
         Logging.look();

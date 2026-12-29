@@ -14,18 +14,23 @@ import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEventType;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import io.papermc.paper.plugin.lifecycle.event.types.TagEventTypeProvider;
 import io.papermc.paper.registry.RegistryKey;
+import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.event.RegistryEventProvider;
 import io.papermc.paper.registry.event.type.RegistryEntryAddConfiguration;
 import io.papermc.paper.registry.event.type.RegistryEntryAddEventType;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -48,9 +53,16 @@ public class LifecycleTypes {
     static class EventType implements LifecycleEventType.Prioritizable, LifecycleEventType.Monitorable {
         private final String name;
         private final List<Registration> registrations = new CopyOnWriteArrayList<>();
+        /** What it is about, for types that exist once for every registry. */
+        private RegistryKey registry;
 
         EventType(String name) {
             this.name = name;
+        }
+
+        private EventType about(RegistryKey registry) {
+            this.registry = registry;
+            return this;
         }
 
         @Override
@@ -102,6 +114,8 @@ public class LifecycleTypes {
     }
 
     private static final class EntryAddConfiguration extends Configuration implements RegistryEntryAddConfiguration {
+        private Predicate filter = key -> true;
+
         EntryAddConfiguration(EventType type, LifecycleEventHandler handler) {
             super(type, handler);
         }
@@ -120,6 +134,7 @@ public class LifecycleTypes {
 
         @Override
         public EntryAddConfiguration filter(Predicate filter) {
+            this.filter = filter;
             return this;
         }
     }
@@ -149,36 +164,88 @@ public class LifecycleTypes {
     public static void fireCommands(Class<? extends LifecycleEventOwner> ownerType, Commands registrar,
             Consumer<PluginMeta> before, ReloadableRegistrarEvent.Cause cause) {
         LifecycleEvent event = new CommandsEvent(registrar, cause);
-        List<Registration> registrations = new ArrayList<>(((EventType) LifecycleEvents.COMMANDS).registrations);
+        fire((EventType) LifecycleEvents.COMMANDS, registration -> ownerType.isInstance(registration.owner), plugin -> {
+            before.accept(plugin);
+            return event;
+        }, "Could not register the commands of ");
+    }
+
+    private static void fire(EventType type, Predicate<Registration> wanted, Function<PluginMeta, LifecycleEvent> event,
+            String failure) {
+        List<Registration> registrations = new ArrayList<>(type.registrations);
         registrations.sort(FIRING_ORDER);
         PluginHost plugins = PluginHost.current();
         for (Registration registration : registrations) {
-            if (!ownerType.isInstance(registration.owner)) {
+            if (!wanted.test(registration)) {
                 continue;
             }
             PluginMeta plugin = registration.owner.getPluginMeta();
-            before.accept(plugin);
+            LifecycleEvent own = event.apply(plugin);
             plugins.activity().enter(plugins.indexOf(plugin));
             try {
-                registration.configuration.handler.run(event);
+                registration.configuration.handler.run(own);
             } catch (Throwable e) {
-                Logger.getLogger(plugin.getName()).log(Level.SEVERE, "Could not register the commands of "
-                        + plugin.getDisplayName(), e);
+                Logger.getLogger(plugin.getName()).log(Level.SEVERE, failure + plugin.getDisplayName(), e);
             } finally {
                 plugins.activity().leave();
             }
         }
     }
 
-    /** Names the plugins that want to change registries, tags or datapacks, which is not possible yet. */
-    static void reportUnsupported(Logger logger) {
-        TYPES.forEach((name, type) -> {
-            if (type != LifecycleEvents.COMMANDS) {
-                type.registrations.stream().map(registration -> registration.owner.getPluginMeta().getName())
-                        .distinct().forEach(plugin -> logger.warning(plugin + " wants to change " + name
-                                + " while the server starts. Gopher does not support that yet, the change is missing."));
-            }
-        });
+    /** The steps in which plugins change the data before anybody uses it. */
+    enum Step {
+        ADD("entries of registry "), COMPOSE("registry "), TAGS("tags of "), FLAT_TAGS("resolved tags of ");
+
+        private final String prefix;
+
+        Step(String prefix) {
+            this.prefix = prefix;
+        }
+
+        private String name(RegistryKey registry) {
+            return prefix + registry.key().value();
+        }
+    }
+
+    static void fireDiscovery(Function<PluginMeta, LifecycleEvent> event) {
+        fire((EventType) LifecycleEvents.DATAPACK_DISCOVERY, registration -> true, event,
+                "Could not take over the datapacks of ");
+    }
+
+    static void fire(Step step, RegistryKey<?> registry, LifecycleEvent event) {
+        EventType type = TYPES.get(step.name(registry));
+        if (type != null) {
+            fire(type, registration -> true, plugin -> event, "Could not change the " + step.name(registry) + " for ");
+        }
+    }
+
+    /** Runs the handlers that want to see this entry, and returns their event, or null when there are none. */
+    static <E extends LifecycleEvent> E fireAdd(TypedKey<?> key, Supplier<E> event) {
+        EventType type = TYPES.get(Step.ADD.name(key.registryKey()));
+        if (type == null) {
+            return null;
+        }
+        Predicate<Registration> wants = registration ->
+                ((EntryAddConfiguration) registration.configuration).filter.test(key);
+        if (type.registrations.stream().noneMatch(wants)) {
+            return null;
+        }
+        E own = event.get();
+        fire(type, wants, plugin -> own, "Could not change " + key.key() + " for ");
+        return own;
+    }
+
+    /** The registries that somebody wants to change in one of these steps. */
+    static Set<RegistryKey<?>> wanted(Step... steps) {
+        Set<RegistryKey<?>> registries = new LinkedHashSet<>();
+        for (Step step : steps) {
+            TYPES.values().stream()
+                    .filter(type -> type.registry != null && !type.registrations.isEmpty()
+                            && type.name.equals(step.name(type.registry)))
+                    .sorted(Comparator.comparing(EventType::name))
+                    .forEach(type -> registries.add(type.registry));
+        }
+        return registries;
     }
 
     public LifecycleEventType.Monitorable monitor(String name, Class eventType) {
@@ -193,12 +260,12 @@ public class LifecycleTypes {
         return new TagEventTypeProvider() {
             @Override
             public LifecycleEventType.Prioritizable preFlatten(RegistryKey registry) {
-                return type("tags of " + registry.key().value());
+                return type(Step.TAGS.name(registry)).about(registry);
             }
 
             @Override
             public LifecycleEventType.Prioritizable postFlatten(RegistryKey registry) {
-                return type("resolved tags of " + registry.key().value());
+                return type(Step.FLAT_TAGS.name(registry)).about(registry);
             }
         };
     }
@@ -207,18 +274,18 @@ public class LifecycleTypes {
     public static class Registries {
         public static final String SERVICE = "io.papermc.paper.registry.event.RegistryEventTypeProvider";
 
-        private static String path(Object registry) {
-            RegistryKey<?> key = registry instanceof RegistryKey<?> direct
+        private static RegistryKey<?> key(Object registry) {
+            return registry instanceof RegistryKey<?> direct
                     ? direct : ((RegistryEventProvider) registry).registryKey();
-            return key.key().value();
         }
 
         public RegistryEntryAddEventType registryEntryAdd(Object registry) {
-            return (EntryAddType) TYPES.computeIfAbsent("entries of registry " + path(registry), EntryAddType::new);
+            RegistryKey<?> key = key(registry);
+            return (EntryAddType) TYPES.computeIfAbsent(Step.ADD.name(key), EntryAddType::new).about(key);
         }
 
         public LifecycleEventType.Prioritizable registryCompose(Object registry) {
-            return type("registry " + path(registry));
+            return type(Step.COMPOSE.name(key(registry))).about(key(registry));
         }
     }
 }

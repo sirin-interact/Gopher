@@ -108,6 +108,7 @@ func (s *site) prepareHost(ctx context.Context, packed <-chan struct{}) error {
 		return fmt.Errorf("unpack the plugin host: %w", err)
 	}
 	s.host.SetProgram(java.Path, jar)
+	s.early = s.hasBootstrappers()
 	return nil
 }
 
@@ -126,7 +127,9 @@ func fetchLibraries(ctx context.Context, files *provision.Provisioner, version s
 
 // hostData comes at every start of the host, so that nothing stays of the one before.
 func (s *site) hostData(port.Boot) ([]byte, error) {
-	s.game.API().Reset()
+	if s.game != nil { // it is not there yet for plugins that change the data
+		s.game.API().Reset()
+	}
 	static, err := os.ReadFile(s.pack.Static)
 	if err != nil {
 		return nil, err
@@ -136,6 +139,11 @@ func (s *site) hostData(port.Boot) ([]byte, error) {
 		return append(static, files...), err
 	}
 	return slices.Concat(static, files, versionpack.Bundle(s.data)), nil
+}
+
+func (s *site) boot() (port.Boot, error) {
+	dir, err := os.Getwd()
+	return port.Boot{Data: s.data, Version: s.terminal.version, Dir: dir, Flags: s.hostFlags()}, err
 }
 
 // component runs on every goroutine that talks to the plugins, once the game is there.

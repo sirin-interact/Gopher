@@ -37,6 +37,7 @@ type session struct {
 	cookies      map[string][]byte
 	config       configuration
 	registries   map[key.Key][]key.Key
+	given        map[key.Key]any
 	dimensions   []layout.Dimension
 
 	playState

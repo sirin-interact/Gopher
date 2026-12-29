@@ -7,6 +7,7 @@ import gopher.gen.BlockSet;
 import gopher.gen.Border;
 import gopher.gen.Box;
 import gopher.gen.CoreCommand;
+import gopher.gen.Crafted;
 import gopher.gen.EntityInfo;
 import gopher.gen.Err;
 import gopher.gen.Event;
@@ -79,6 +80,7 @@ public final class MemoryCore implements Link {
     private static final int OWN_VIEW = 0;
     private static final int DEEPEST = 256;
     private static final int SET_PROFILE = 450;
+    private static final int CRAFT = 784;
 
     /** What came back from the handlers of an event. */
     public record Answer(int mask, In changed) {
@@ -104,6 +106,7 @@ public final class MemoryCore implements Link {
     private final Map<UUID, Compound> offline = new LinkedHashMap<>();
     private final Map<UUID, String> names = new LinkedHashMap<>();
     private final Map<String, Compound> recipes = new LinkedHashMap<>();
+    private Crafted crafted;
     private final Map<String, List<ListEntry>> lists = new LinkedHashMap<>();
     private final Map<String, Object> settings = new LinkedHashMap<>();
     private final Queue<Runnable> later = new ConcurrentLinkedQueue<>();
@@ -176,6 +179,11 @@ public final class MemoryCore implements Link {
     /** Trades, loot, plants and what only clients see. */
     public CoreExtras extras() {
         return extras;
+    }
+
+    /** What every grid makes from now on, or null for nothing. */
+    public void crafts(Crafted made) {
+        crafted = made;
     }
 
     /** What plugins have added. */
@@ -852,7 +860,15 @@ public final class MemoryCore implements Link {
                     extras.run(op, in, out);
                 }
             }
-            case 7 -> extras.run(op, in, out);
+            case 7 -> {
+                if (op == CRAFT) {
+                    in.list(In::item);
+                    out.str(crafted == null ? "" : crafted.recipe());
+                    out.item(crafted == null ? Stacks.toWire(null) : crafted.result());
+                } else {
+                    extras.run(op, in, out);
+                }
+            }
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
     }

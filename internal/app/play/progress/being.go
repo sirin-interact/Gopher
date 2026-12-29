@@ -41,6 +41,8 @@ func (s *Service) being(e *entity.Entity, origin geom.Vec3) loot.Entity {
 
 func (b being) Place() (w loot.World, at, origin geom.Vec3) { return b.world, b.e.Body.Pos, b.origin }
 
+func (b being) Being() *entity.Entity { return b.e }
+
 func (b being) Vehicle() loot.Entity {
 	if b.level == nil || b.e.Vehicle == 0 {
 		return nil

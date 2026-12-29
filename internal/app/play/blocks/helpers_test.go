@@ -485,7 +485,7 @@ func (goods) Roast(s item.Stack) (item.Stack, int32, key.Key, bool) {
 	return item.Stack{Item: s.Item + 1, Count: 1}, 10, "test:meal", s.Item > 0
 }
 
-func (goods) Fill(_ Place, _ key.Key, _ int64, into Inventory) {
+func (goods) Fill(_ Place, _ key.Key, _ int64, _ *entity.Entity, into Inventory) {
 	into.Set(0, item.Stack{Item: 1, Count: 1})
 }
 func (s *shelf) Len() int { return len(s.slots) }

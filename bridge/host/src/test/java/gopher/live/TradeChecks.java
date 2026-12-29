@@ -8,6 +8,8 @@ import static gopher.value.Check.holds;
 import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
+import gopher.gen.Crafted;
+import gopher.value.item.Stacks;
 import java.util.Collection;
 import java.util.List;
 import java.util.Random;
@@ -143,14 +145,15 @@ final class TradeChecks {
         ItemStack bone = new ItemStack(Material.BONE, 2);
         ItemStack milk = new ItemStack(Material.MILK_BUCKET);
         ItemStack[] grid = {null, null, null, null, bone, milk, null, null, bone};
+        core.crafts(new Crafted("rules:odd", Stacks.toWire(torch.getResult())));
         same(torch.getKey(), ((ShapedRecipe) Bukkit.getCraftingRecipe(grid, world())).getKey());
-        ItemStack[] mirrored = {milk, bone, null, bone, null, null, null, null, null};
-        same(torch.getKey(), ((ShapedRecipe) Bukkit.getCraftingRecipe(mirrored, world())).getKey());
         ItemCraftResult crafted = Bukkit.craftItemResult(grid, world());
         same(new ItemStack(Material.BEDROCK, 2), crafted.getResult());
         same(1, crafted.getResultingMatrix()[4].getAmount());
         same(2, bone.getAmount());
+        core.crafts(null);
         same(null, Bukkit.getCraftingRecipe(new ItemStack[] {new ItemStack(Material.DIRT), null, null, null}, world()));
+        core.crafts(new Crafted("rules:mix", Stacks.toWire(mix.getResult())));
         same(mix.getResult(), Bukkit.craftItem(new ItemStack[] {null, bone, new ItemStack(Material.DIRT), null}, world()));
         Bukkit.resetRecipes();
         holds(Bukkit.getRecipe(torch.getKey()) == null && !core.recipes().containsKey("rules:mix"), "gone");

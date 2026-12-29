@@ -10,10 +10,13 @@ import gopher.boot.log.ServerLines;
 import gopher.command.TreeNode;
 import gopher.gen.Calls;
 import gopher.gen.Core;
+import gopher.gen.Discovery;
 import gopher.gen.EntityInfo;
+import gopher.gen.Item;
 import gopher.gen.Layout;
 import gopher.gen.Link;
 import gopher.gen.Node;
+import gopher.gen.PackInfo;
 import gopher.gen.PlayerInfo;
 import gopher.gen.Port;
 import gopher.gen.Why;
@@ -175,6 +178,21 @@ public final class HostProcess implements Calls {
         runtime.plugins().activity().sendTo((plugin, since, depth) ->
                 region.busyWith(plugin, main.current(), since, depth));
         runtime.plugins().subscriptions().sendTo(region::wanted);
+    }
+
+    @Override
+    public Discovery discover(List<PackInfo> known) {
+        return settled(() -> runtime.discover(known));
+    }
+
+    @Override
+    public byte[] compose(byte[] files, boolean again) {
+        return settled(() -> runtime.compose(files, again));
+    }
+
+    @Override
+    public boolean fits(int choice, Item item) {
+        return settled(() -> live.fits(choice, item));
     }
 
     @Override

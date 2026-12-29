@@ -9,6 +9,7 @@ import gopher.value.Values;
 import gopher.value.block.BlockForms;
 import gopher.value.component.ComponentShapes;
 import gopher.value.data.Elements;
+import gopher.value.data.EntryValues;
 import gopher.value.data.EnumForms;
 import io.papermc.paper.world.WorldClock;
 import java.util.OptionalInt;
@@ -160,14 +161,7 @@ public final class ElementKinds {
         }
 
         public static DamageEffect getDamageEffect(Object self) {
-            return switch (Definitions.string(self, "effects", "hurt")) {
-                case "thorns" -> DamageEffect.THORNS;
-                case "drowning" -> DamageEffect.DROWNING;
-                case "burning" -> DamageEffect.BURNING;
-                case "poking" -> DamageEffect.POKING;
-                case "freezing" -> DamageEffect.FREEZING;
-                default -> DamageEffect.HURT;
-            };
+            return EntryValues.damageEffect(Definitions.string(self, "effects", "hurt"));
         }
 
         public static DeathMessageType getDeathMessageType(Object self) {
