@@ -50,12 +50,12 @@ func idOf(e *entity.Entity) int32 {
 	return int32(e.ID)
 }
 
-// asks tells plugins about something that by is doing, and reports whether by has survived that: nothing may come of it when its items lie around.
+// asks tells plugins about something that by is doing, and reports whether by is still there and alive: otherwise its items lie around or are saved, and nothing may come of them any more.
 func (l Events) asks(e event.Event, by *entity.Entity) bool {
 	x := entities.LivingOf(by)
 	lives := x != nil && !x.Dead()
 	l.Bus.Fire(e)
-	return !lives || !x.Dead()
+	return !lives || !x.Dead() && by.Removed == entity.Alive
 }
 
 func idOfPlayer(p blocks.Player) int32 {
