@@ -151,14 +151,16 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 			now.shooter = was.shooter
 		}
 		if was.rocket != nil && now.rocket != nil {
-			now.rocket.pulls = was.rocket.pulls
+			if now.rocket.pulls = was.rocket.pulls; now.rocket.pulls != 0 {
+				e.SetInt(s.Types.Slot(rocketClass, "DATA_ATTACHED_TO_TARGET"), int32(now.rocket.pulls))
+			}
 		}
 	}
 	if was, ok := e.Logic.(*Mob); ok {
 		fresh.Logic.(*Mob).keepBag(s, fresh, was)
 	}
 	led, _ := e.Extra.Get(savedLead)
-	e.Logic, e.Extra, e.Tags = fresh.Logic, fresh.Extra, fresh.Tags
+	e.Logic, e.Extra, e.Tags, e.Alight = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight
 	edit(e, func(b *entity.Body) {
 		if b.Size = fresh.Body.Size; fresh.Body.Hold != nil {
 			b.Pos, b.Rot, b.HeadYaw, b.Hold = fresh.Body.Pos, fresh.Body.Rot, fresh.Body.HeadYaw, fresh.Body.Hold

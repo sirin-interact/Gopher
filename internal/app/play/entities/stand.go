@@ -255,7 +255,7 @@ func (x *Stand) settleDown(w *worker, e *entity.Entity) {
 }
 
 func (x *Stand) settle(s *Entities, e *entity.Entity) {
-	e.SetFlag(s.known.flags, flagBurning, x.Fire > 0)
+	s.flame(e, x.Fire > 0)
 }
 
 // --- hits ---------------------------------------------------------------------------------------------------------------

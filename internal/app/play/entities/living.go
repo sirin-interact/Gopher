@@ -219,7 +219,7 @@ func (s *Entities) endure(r *room, e *entity.Entity, l *Living, ghost bool) {
 	}
 	if ghost || l.Dead() {
 		l.Fire = min(l.Fire, 0)
-		e.SetFlag(s.known.flags, flagBurning, false)
+		s.flame(e, false)
 		return
 	}
 	if s.stifled(r.space, &e.Body, eye) {
@@ -279,6 +279,17 @@ func (l *Living) breathesWater(k *known) bool {
 	return len(l.ailments) > 0 && (l.Effect(k.gills) > 0 || l.Effect(k.conduit) > 0 || l.Effect(k.nautilus) > 0)
 }
 
+// flame shows whether an entity burns. Those that are alight look as if they always did.
+func (s *Entities) flame(e *entity.Entity, burns bool) {
+	e.SetFlag(s.known.flags, flagBurning, burns || e.Alight)
+}
+
+// SetAlight lets an entity look as if it was on fire. Nothing hurts it.
+func (s *Entities) SetAlight(e *entity.Entity, on bool) {
+	e.Alight = on
+	s.flame(e, on)
+}
+
 func (s *Entities) burn(e *entity.Entity, l *Living) {
 	if l.Fire > 0 {
 		if s.Types.Info(e.Type).FireImmune {
@@ -290,7 +301,7 @@ func (s *Entities) burn(e *entity.Entity, l *Living) {
 			l.Fire--
 		}
 	}
-	e.SetFlag(s.known.flags, flagBurning, l.Fire > 0)
+	s.flame(e, l.Fire > 0)
 }
 
 // die is called once, right after the health ran out.
@@ -344,7 +355,7 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	if l.Dead() {
 		s.cryOut(e)
 		l.Fire = min(l.Fire, 0)
-		e.SetFlag(s.known.flags, flagBurning, false)
+		s.flame(e, false)
 		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
 		s.setPose(e, s.known.dying)
 	}
