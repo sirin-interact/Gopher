@@ -14,7 +14,7 @@ const (
 	longestNap = 200 * time.Microsecond // Reenter calls wait that long
 	minOvernap = 30 * time.Microsecond
 	maxOvernap = time.Millisecond
-	longTick   = time.Millisecond // a processor that has slept needs about that long to become fast again, so longer ticks come after spinning
+	longTick   = time.Millisecond // before longer ticks nobody naps, as a processor that has just slept begins slowly
 
 	overloadAfter = 2 * time.Second
 	overloadEvery = 15 * time.Second
