@@ -183,7 +183,7 @@ public abstract class HostGuest implements PlayerConnection {
 
         @Override
         public <T> T getClientOption(ClientOption<T> option) {
-            return ClientOptions.find(option, locale, hand, view);
+            return ClientOptions.find(option, locale, hand, view, Compound.EMPTY);
         }
 
         @Override

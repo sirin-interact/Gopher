@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/session"
@@ -17,6 +18,30 @@ import (
 
 // orders are fields of entity.setMeta that nobody keeps: they make something happen. They report false for a value that does not fit.
 var orders = map[string]func(a *API, e *entity.Entity, v any) (bool, error){
+	"active": func(a *API, e *entity.Entity, _ any) (bool, error) {
+		s := a.game.Sessions.Of(e.ID)
+		if s != nil {
+			s.Wake()
+		}
+		return s != nil, nil
+	},
+	"post_effects": func(a *API, e *entity.Entity, v any) (bool, error) {
+		list, _ := v.(*nbt.List)
+		names := make([]key.Key, 0, list.Len())
+		for i := range list.Len() {
+			if name, ok := list.Items[i].(string); ok {
+				names = append(names, key.Key(name))
+			}
+		}
+		if a.game.PostEffects == nil {
+			return false, ErrUnsupported
+		}
+		_, isPlayer := e.Logic.(*entities.Player)
+		if isPlayer {
+			a.game.PostEffects(e, names)
+		}
+		return isPlayer, nil
+	},
 	"effect":  (*API).playEffect,
 	"swing":   (*API).swing,
 	"explode": (*API).blowUp,
@@ -66,12 +91,20 @@ func (a *API) pointEye(e *entity.Entity, v any) (bool, error) {
 // told are fields of entity.meta that players or their clients say about themselves.
 var told = map[string]func(p *entities.Player, s *session.Player, a *API) any{
 	"locale":             func(_ *entities.Player, s *session.Player, _ *API) any { return s.Settings().Locale },
+	"input":              func(p *entities.Player, _ *session.Player, _ *API) any { return int8(p.Keys) },
+	"idle":               func(_ *entities.Player, s *session.Player, _ *API) any { return int64(s.Idle()) },
+	"clientOptions":      func(_ *entities.Player, s *session.Player, _ *API) any { return optionsOf(s.Settings()) },
 	"transferred":        func(_ *entities.Player, s *session.Player, _ *API) any { return truth(s.Transferred()) },
 	"brand":              func(_ *entities.Player, s *session.Player, _ *API) any { return s.Brand() },
 	"clientViewDistance": func(_ *entities.Player, s *session.Player, _ *API) any { return int32(s.Settings().ViewDistance) },
 	"anvilText": func(p *entities.Player, _ *session.Player, a *API) any {
 		return a.game.Screen(p).Window().Name()
 	},
+}
+
+func optionsOf(s in.Settings) *nbt.Compound {
+	return nbt.NewCompound().Put("chat", int32(s.ChatMode)).PutBool("colors", s.ChatColors).Put("parts", int32(s.SkinParts)).PutBool("filtered", s.Filter).
+		PutBool("listed", s.Listed).Put("particles", int32(s.Particles))
 }
 
 // undone tells whether a field means something that the game does not do yet, so that it must not end up in a file.

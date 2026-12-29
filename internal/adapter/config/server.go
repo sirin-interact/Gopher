@@ -47,6 +47,9 @@ type Properties struct {
 	HideOnlinePlayers bool
 	MOTD              text.Text
 	ResourcePack      *out.Pack // nil without one
+	Contact           string    // for owners of server lists
+	BugReports        string    // address of the page where players report bugs
+	CodeOfConduct     bool      // players have to agree to the files of a folder before they join
 
 	RCON  RCON
 	Query Query
@@ -148,6 +151,9 @@ func (s *settings) server(version string) Properties {
 		PauseWhenEmpty:       s.number("pause-when-empty-seconds", -1, math.MinInt32, math.MaxInt32),
 		RegionCompression:    s.regionCompression(),
 		ResourcePack:         s.resourcePack(),
+		Contact:              s.free("status-contact-details", ""),
+		BugReports:           s.word("bug-report-link", ""),
+		CodeOfConduct:        s.flag("enable-code-of-conduct", false),
 		Host:                 s.word("server-ip", ""),
 		Port:                 uint16(s.number("server-port", 25565, 0, math.MaxUint16)),
 		SimulationDistance:   s.number("simulation-distance", 10, 0, maxDistance),

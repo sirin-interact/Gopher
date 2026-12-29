@@ -201,6 +201,12 @@ func (g *Game) steer(p *person, m in.Input) {
 			wants |= want
 		}
 	}
+	if g.api != nil && p.body.Keys != m.Flags {
+		p.body.Keys = m.Flags
+		if g.api.Pressing(p.body, m.Flags); p.session.Gone() {
+			return
+		}
+	}
 	p.body.Keys = m.Flags
 	g.entities.Steer(p.body, wants)
 }

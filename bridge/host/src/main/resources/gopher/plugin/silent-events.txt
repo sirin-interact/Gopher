@@ -176,8 +176,6 @@ org.bukkit.event.player.PlayerChatTabCompleteEvent
 org.bukkit.event.player.PlayerExpCooldownChangeEvent
 org.bukkit.event.player.PlayerHarvestBlockEvent
 org.bukkit.event.player.PlayerHideEntityEvent
-org.bukkit.event.player.PlayerInputEvent
-org.bukkit.event.player.PlayerLinksSendEvent
 org.bukkit.event.player.PlayerPreLoginEvent
 org.bukkit.event.player.PlayerShowEntityEvent
 org.bukkit.event.player.PlayerSpawnChangeEvent

@@ -161,6 +161,8 @@ public final class Events {
             case 359 -> new GuestPack(in);
             case 360 -> new CookieAnswer(in);
             case 361 -> new GuestSettings(in);
+            case 363 -> new PlayerInput(in);
+            case 362 -> new LinksSend(in);
             case 290 -> new ServerQuery(in);
             case 291 -> new LootRefill(in);
             case 250 -> new PlayerPick(in);
@@ -6723,6 +6725,62 @@ public final class Events {
 
         @Override
         void body(Out out) {
+        }
+    }
+
+    public static final class PlayerInput extends Event {
+        public static final int NUMBER = 363;
+        private final int p;
+        private final int flags;
+
+        PlayerInput(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.flags = in.u8();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int flags() {
+            return this.flags;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class LinksSend extends Event {
+        public static final int NUMBER = 362;
+        private final Guest who;
+        private List<WebLink> links;
+
+        LinksSend(In in) {
+            super(NUMBER, false);
+            this.who = Guest.read(in);
+            this.links = in.list(WebLink::read);
+        }
+
+        public Guest who() {
+            return this.who;
+        }
+
+        public List<WebLink> links() {
+            return this.links;
+        }
+
+        public void links(List<WebLink> v) {
+            this.links = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.list(this.links, WebLink::write);
+            }
         }
     }
 

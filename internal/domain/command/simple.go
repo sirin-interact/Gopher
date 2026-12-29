@@ -53,6 +53,23 @@ func Swizzle() Type {
 	}}
 }
 
+// HexColor accepts three or six digits. The value is RGB as int32.
+func HexColor() Type {
+	return simple{spec: Spec{Type: "minecraft:hex_color"}, read: func(r *Reader) (any, *Error) {
+		start := r.pos
+		word := r.word()
+		digits := word
+		if len(word) == 3 {
+			digits = string([]byte{word[0], word[0], word[1], word[1], word[2], word[2]})
+		}
+		n, err := strconv.ParseUint(digits, 16, 32)
+		if err != nil || len(digits) != 6 {
+			return nil, r.failAt(start, "argument.hexcolor.invalid", word)
+		}
+		return int32(n), nil
+	}}
+}
+
 // Dimensions accepts the name of a dimension without checking it. The value is a key.Key.
 func Dimensions(names func() []key.Key) Type {
 	return simple{Spec{Type: "minecraft:dimension"}, func(r *Reader) (any, *Error) {

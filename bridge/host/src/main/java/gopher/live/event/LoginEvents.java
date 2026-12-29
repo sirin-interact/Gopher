@@ -8,6 +8,7 @@ import gopher.gen.PackStatus;
 import gopher.live.Enums;
 import gopher.live.Live;
 import gopher.live.player.HostGuest;
+import gopher.live.player.HostLinks;
 import gopher.live.player.HostPlayer;
 import gopher.live.world.Places;
 import gopher.synth.Constructors;
@@ -33,6 +34,8 @@ import net.kyori.adventure.resource.ResourcePackStatus;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.ServerLinks;
+import org.bukkit.event.player.PlayerLinksSendEvent;
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.plugin.messaging.Messenger;
 
@@ -54,6 +57,7 @@ final class LoginEvents {
         bridge.on(Events.GuestArrival.NUMBER, LoginEvents::arrived, PlayerConnectionInitialConfigureEvent.class,
                 AsyncPlayerConnectionConfigureEvent.class, PlayerConnectionReconfigureEvent.class);
         bridge.on(Events.PlayerConfigured.NUMBER, LoginEvents::configured, AsyncPlayerSpawnLocationEvent.class);
+        bridge.on(Events.LinksSend.NUMBER, LoginEvents::linked, PlayerLinksSendEvent.class);
         bridge.on(Events.GuestGone.NUMBER, LoginEvents::gone, PlayerConnectionCloseEvent.class);
         bridge.on(Events.GuestClick.NUMBER, LoginEvents::clicked, PlayerCustomClickEvent.class);
         bridge.on(Events.GuestMessage.NUMBER, LoginEvents::heard);
@@ -169,6 +173,12 @@ final class LoginEvents {
         if (connection.isConnected() && EventBridge.hasListener(AsyncPlayerConnectionConfigureEvent.getHandlerList())) {
             EventBridge.call(e, new AsyncPlayerConnectionConfigureEvent(connection));
         }
+    }
+
+    private static void linked(Events.LinksSend e) {
+        ServerLinks links = HostLinks.of(e.links());
+        EventBridge.call(e, new PlayerLinksSendEvent(Live.guests().meet(e.who()), links));
+        e.links(HostLinks.toWire(links));
     }
 
     /** Runs beside the server thread as well. */
