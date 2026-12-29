@@ -182,6 +182,9 @@ func (c *Commands) Files() map[key.Key]*nbt.Compound {
 	if c.diary.changed {
 		files[scheduleFile] = c.diary.save()
 	}
+	if d := &c.stopwatches; d.changed || len(d.began) > 0 {
+		files[stopwatchFile] = d.save()
+	}
 	if c.bars.changed {
 		files[barsFile] = c.bars.save()
 	}

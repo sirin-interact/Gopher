@@ -89,8 +89,10 @@ type Commands struct {
 	types  *entity.Types
 	whole  *out.Commands // nil until somebody asks for it
 
-	bars      barShelf
-	aliasRuns int // since the source typed the line
+	bars barShelf
+
+	stopwatches stopwatches
+	aliasRuns   int // since the source typed the line
 	budget
 	rewards  rewards
 	storages storages
@@ -106,6 +108,9 @@ func New(env Env) *Commands {
 	c.root.Spaced = c.spaced
 	if env.Bars == nil && env.Display != nil {
 		c.env.Bars = barsOf{c}
+	}
+	if env.Stopwatch == nil {
+		c.env.Stopwatch, c.env.Stopwatches = c.stopwatchTime, c.stopwatchNames
 	}
 	c.types, _ = entity.NewTypes(env.Data) // the entities of the game do not start with data that is wrong
 	for i := range c.kinds {
@@ -134,6 +139,9 @@ func New(env Env) *Commands {
 	c.addClone()
 	c.addReplace()
 	c.addBars()
+	c.addStopwatch()
+	c.addBiomes()
+	c.addCompute()
 	c.addExecute()
 	c.addData()
 	c.addLoot()

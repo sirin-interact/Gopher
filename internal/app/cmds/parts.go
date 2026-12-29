@@ -32,6 +32,8 @@ type Parts struct {
 	Stopwatch  func(name key.Key) (seconds float64, ok bool)
 	// Stopwatches lists the names of all stopwatches, which only completion needs.
 	Stopwatches func() []key.Key
+	// Repaint shows clients the biomes of a chunk that has got others. Nil leaves out fillbiome.
+	Repaint func(l *tick.Level, at geom.ChunkPos)
 	// FunctionLevel is the operator level of functions, nil for the usual one.
 	FunctionLevel *int
 }

@@ -111,7 +111,6 @@ io.papermc.paper.event.player.PlayerItemGroupCooldownEvent
 io.papermc.paper.event.player.PlayerLoomPatternSelectEvent
 io.papermc.paper.event.player.PlayerPurchaseEvent
 io.papermc.paper.event.player.PlayerShieldDisableEvent
-io.papermc.paper.event.player.PlayerSignCommandPreprocessEvent
 io.papermc.paper.event.player.PlayerStonecutterRecipeSelectEvent
 io.papermc.paper.event.player.PlayerStopUsingItemEvent
 io.papermc.paper.event.player.PlayerSwapWithEquipmentSlotEvent
