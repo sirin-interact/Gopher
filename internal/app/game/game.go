@@ -193,6 +193,7 @@ func New(o Options) (*Game, error) {
 		Data: o.Data, Codec: o.Codec, Framer: o.Framer, Network: o.Network, Looks: looks{g.entities}, Workers: o.Pool.Workers(), SendRate: o.SendRate, Log: o.Log,
 		Chunks:   g.chunks.Viewers(func(l *tick.Level) int { return g.land(l).settings.Simulation }),
 		Reach:    func(l *tick.Level, kind registry.ID) int32 { return g.land(l).settings.Reach(kind) },
+		Signal:   g.signal,
 		AntiXray: func(l *tick.Level) publish.AntiXray { return g.land(l).settings.AntiXray },
 		Trusted: func(e *entity.Entity) bool {
 			p := g.sessions.Of(e.ID)

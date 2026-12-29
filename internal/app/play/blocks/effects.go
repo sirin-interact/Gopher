@@ -153,8 +153,12 @@ func (l *level) announce(p pos, s state, a, b uint8) {
 	}
 }
 
-// show tells everybody near about a block event.
-func (l *level) show(e blockEvent) {
+// show tells everybody near about a block event. A block that is new in this tick
+// has to come first.
+func (l *level) show(e blockEvent, s state, unseen bool) {
+	if unseen {
+		l.b.env.Audience.Nearby(l.Level, block.Middle(e.at), farther, 0, &out.BlockChange{Pos: e.at, State: s})
+	}
 	m := &l.b.messages.event
 	*m = out.BlockEvent{Pos: e.at, A: e.a, B: e.b, Block: e.id}
 	l.b.env.Audience.Nearby(l.Level, block.Middle(e.at), farther, 0, m)

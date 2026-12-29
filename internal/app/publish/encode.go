@@ -54,6 +54,7 @@ type worker struct {
 	ack      out.BlockAck
 	center   out.Center
 	forget   out.ForgetChunk
+	waypoint out.Waypoint
 
 	_ [64]byte
 }

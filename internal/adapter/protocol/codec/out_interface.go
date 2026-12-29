@@ -26,6 +26,7 @@ func addInterface(t *Table) {
 		}
 	}, "player_info_remove")
 	Out(t, 774, bossBar, "boss_event")
+	Out(t, 774, waypoint, "waypoint")
 	Out(t, 774, commands(commandForm{brigadier("color"), askServer}), "commands")
 	Out(t, 776, commands(commandForm{brigadier("team_color"), askServer}), "commands")
 	Out(t, 779, commands(commandForm{(*Encoder).argument, (*Encoder).suggestion}), "commands")
@@ -196,6 +197,31 @@ func bossBar(e *Encoder, m *out.BossBar) {
 	}
 	if m.Op == add || m.Op == flags {
 		e.U8(m.Flags)
+	}
+}
+
+func waypoint(e *Encoder, m *out.Waypoint) {
+	const block, chunk, angle = 1, 2, 3
+	e.VarInt(int32(m.Op))
+	e.Bool(true) // an id, not a name
+	e.UUID(m.ID)
+	e.String("minecraft:default")
+	if e.Bool(m.Color >= 0); m.Color >= 0 {
+		e.U8(uint8(m.Color >> 16))
+		e.U8(uint8(m.Color >> 8))
+		e.U8(uint8(m.Color))
+	}
+	e.VarInt(int32(m.Kind))
+	switch m.Kind {
+	case block:
+		e.VarInt(m.Place.X)
+		e.VarInt(m.Place.Y)
+		e.VarInt(m.Place.Z)
+	case chunk:
+		e.VarInt(m.Place.X)
+		e.VarInt(m.Place.Z)
+	case angle:
+		e.F32(m.Angle)
 	}
 }
 

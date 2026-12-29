@@ -375,6 +375,16 @@ type (
 		Volume, Pitch float32
 		Seed          int64
 	}
+	// Waypoint is a mark on the locator bar.
+	Waypoint struct {
+		base
+		ID    [16]byte
+		Op    uint8 // 0 track, 1 forget, 2 update
+		Kind  uint8 // of Place: 0 nothing, 1 a block, 2 a chunk, 3 only the angle
+		Color int32 // RGB, below 0 for the usual one
+		Place geom.BlockPos
+		Angle float32
+	}
 	StopSound struct {
 		base
 		Source int8 // -1 = all
