@@ -79,9 +79,9 @@ func newRemedies() map[key.Key]remedy {
 			}
 		}},
 		"wither": {work: func(s *Entities, e *entity.Entity, _ *Living, _ int32) { s.Hurt(e, s.Damage(withering), 1) }},
-		"hunger": {work: func(_ *Entities, e *entity.Entity, _ *Living, level int32) {
+		"hunger": {work: func(s *Entities, e *entity.Entity, _ *Living, level int32) {
 			if p, ok := e.Logic.(*Player); ok {
-				p.Tire(pangs * float32(level))
+				s.Tire(p, pangs*float32(level), Hungering)
 			}
 		}},
 		"saturation": {atOnce: func(s *Entities, e *entity.Entity, _ *Living, level int32, _ float64, _ Source) {

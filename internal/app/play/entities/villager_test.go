@@ -48,7 +48,7 @@ func TestTrading(t *testing.T) {
 	trade := func() {
 		o := &shop.trader.Offers[0]
 		o.Uses++
-		shop.trader.Traded(o)
+		shop.trader.Traded(o, true)
 	}
 	trade()
 	trade()

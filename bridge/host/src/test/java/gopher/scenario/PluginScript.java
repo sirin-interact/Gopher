@@ -33,6 +33,7 @@ final class PluginScript {
     private PluginScript(HostRuntime runtime, MemoryCore core) {
         this.runtime = runtime;
         this.core = core;
+        core.meanwhile(this::tick);
     }
 
     static void run(HostRuntime runtime, MemoryCore core, Path script) throws IOException, InterruptedException {
@@ -196,10 +197,14 @@ final class PluginScript {
 
     private void ticks(int count) throws InterruptedException {
         for (int i = 0; i < count; i++) {
-            runtime.heartbeat(++tick);
-            core.tick();
+            tick();
             Thread.sleep(5);
         }
+    }
+
+    private void tick() {
+        runtime.heartbeat(++tick);
+        core.tick();
     }
 
     /** Threads that keep a process alive, apart from this one. */

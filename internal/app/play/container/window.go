@@ -51,8 +51,8 @@ type Listener interface {
 	Clicking(w *Window, c inventory.Click, a inventory.Action) bool
 	// Dragging may replace what stays on the cursor.
 	Dragging(w *Window, d *inventory.Spread) bool
-	// Preparing may replace what an anvil offers, and its price.
-	Preparing(w *Window, result *item.Stack, cost *int32)
+	// Preparing may change what an anvil offers, its price, and what counts for the next offers.
+	Preparing(w *Window, x *Repair)
 	// Making may replace what a grid, a grindstone or a smithing table offers. repairs tells whether it is one item out of two.
 	Making(w *Window, result *item.Stack, repairs bool)
 	// Offering may change what an enchanting table offers, or forbid it. Enchanting is asked before it does that, and may change
@@ -63,6 +63,43 @@ type Listener interface {
 	Turning(w *Window, old int32, page *int32) bool
 	Removing(w *Window) bool
 	Closed(w *Window, why Reason)
+
+	// Choosing is asked before a player picks a recipe of a stonecutter or a pattern of a loom, and may name another one.
+	Choosing(w *Window, choice *key.Key) bool
+	// Tuning is asked before a player sets the effects of a beacon. It may change them, and whether that costs anything.
+	Tuning(w *Window, primary, secondary *registry.ID, pays *bool) bool
+	// Selecting is asked before a player picks an offer of a merchant, and Trading before it pays for one.
+	Selecting(w *Window, offer int) bool
+	Trading(w *Window, d *Deal) bool
+	// Crafted is told what a player has taken out of a crafting grid.
+	Crafted(w *Window, x item.Stack)
+	// Emptying is told what a player takes out of a furnace, and may change the experience for it.
+	Emptying(w *Window, x item.Stack, points *int32)
+	// Scrolled is told that a player has chosen an item in a bundle, or -1 for none.
+	Scrolled(w *Window, slot, was, now int)
+}
+
+// Repair is what an anvil offers.
+type Repair struct {
+	Made      item.Stack
+	Cost      int32 // levels
+	Materials int32 // taken from the second slot
+	Limits
+}
+
+// Limits are the rules of one anvil.
+type Limits struct {
+	Most   int32 // levels from which on it refuses to work
+	Beyond bool  // enchantments may get levels that they do not have
+}
+
+// Deal is a trade that is about to happen.
+type Deal struct {
+	Trader *Trader
+	Index  int
+	Offer  *item.Offer // that counts as used
+	Gives  bool        // experience to the player
+	Uses   bool        // it is used up a little
 }
 
 // Offer is one of the lines of an enchanting table: what it says it gives, and the levels a player needs.
@@ -93,6 +130,9 @@ type Window struct {
 	trade   func(int32)
 	effects func(primary, secondary registry.ID)
 	toggle  func(slot int, on bool) // of a slot whose state is the property of the same number
+	numbers func() []int32          // instead of props for plugins
+	tune    func(what int, v int32) bool
+	choices func() []key.Key
 	opened  func()
 	crafts  *crafting
 	trading *trading

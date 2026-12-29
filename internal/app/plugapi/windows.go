@@ -90,6 +90,9 @@ func (w windows) Clicking(v *container.Window, c inventory.Click, a inventory.Ac
 		w.bus.Fire(&e)
 		return !e.Cancelled
 	}
+	if ok, asked := w.takes(x, v, c, click, a, hotbar); asked {
+		return ok
+	}
 	if !w.bus.Wants(event.KindInventoryClick) {
 		return true
 	}
@@ -120,14 +123,14 @@ func (w windows) Dragging(v *container.Window, d *inventory.Spread) bool {
 	return !e.Cancelled
 }
 
-func (w windows) Preparing(v *container.Window, result *item.Stack, cost *int32) {
+func (w windows) Preparing(v *container.Window, r *container.Repair) {
 	x := w.peer()
 	if x == nil || !w.bus.Wants(event.KindPrepareAnvil) {
 		return
 	}
-	e := event.PrepareAnvil{P: x.id, View: v.ID(), Result: *result, Cost: *cost}
+	e := event.PrepareAnvil{P: x.id, View: v.ID(), Result: r.Made, Cost: r.Cost, Materials: r.Materials, Most: r.Most, Beyond: r.Beyond}
 	w.bus.Fire(&e)
-	*result, *cost = e.Result, e.Cost
+	r.Made, r.Cost, r.Materials, r.Most, r.Beyond = e.Result, e.Cost, e.Materials, e.Most, e.Beyond
 }
 
 func (w windows) Making(v *container.Window, result *item.Stack, repairs bool) {

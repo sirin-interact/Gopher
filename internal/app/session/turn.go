@@ -209,6 +209,11 @@ func (p *Player) reach(all bool) {
 }
 
 func (p *Player) configure(m in.Settings) {
+	if m != p.settings {
+		if p.s.events.Adjusting(p, m); p.gone {
+			return
+		}
+	}
 	p.settings = m
 	p.unlisted.Store(!m.Listed)
 	p.viewer.SetReading(p.reading())

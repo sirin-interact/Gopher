@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"math"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -84,6 +85,7 @@ type Player struct {
 	bed         Bed // while it sleeps
 	sleeps      bool
 	slept       int32
+	dreams      bool // slept long enough once
 	pauses      []pause
 	seeks       bool      // the way for an eye of ender
 	spin        twirl     // with a trident
@@ -309,7 +311,11 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		p.pluck(s)
 		s.tickUsing(p)
 		if p.sleeps {
-			p.slept = min(p.slept+1, DeeplyAfter)
+			if p.slept = min(p.slept+1, DeeplyAfter); p.slept == DeeplyAfter && !p.dreams {
+				if p.dreams = true; !s.env.Listener.Dreaming(p) {
+					p.slept = math.MinInt32 // until it goes to bed again
+				}
+			}
 		}
 		// Every step may ask a listener, who may send the player to another level.
 		if !ghost {

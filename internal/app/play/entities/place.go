@@ -124,7 +124,7 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 	if l := LivingOf(e); l != nil {
 		l.Fallen = 0
 	}
-	if p, ok := e.Logic.(*Player); ok && p.sleeps {
+	if p, ok := e.Logic.(*Player); ok && p.sleeps && (to.Pos != e.Body.Pos || to.Level != s.Level(e)) { // a client may be sent back into its bed
 		s.WakeUp(p)
 		p.put = false
 	}
@@ -249,12 +249,16 @@ func (s *Entities) Stroll(p *Player, to geom.Vec3, rot geom.Rot) (ok, crosses bo
 		return false, false
 	}
 	d := geom.Vec3{X: to.X - from.Pos.X, Z: to.Z - from.Pos.Z}
+	cost, _ := p.effort(s, d)
+	if cost != 0 && s.env.Listener.Tires() {
+		return false, false
+	}
 	if rot != from.Rot {
 		s.Look(e, rot)
 	}
 	edit(e, func(b *entity.Body) { b.Pos, b.OnGround = to, true })
 	p.went = plus(p.went, d)
-	p.Tire(p.effort(s, d)) // which must not ask any listener here
+	p.exhaust(cost)
 	p.flew = d
 	return true, !s.roomOf(e).ents.Shifted(e)
 }
@@ -264,32 +268,35 @@ func (s *Entities) Strolled(p *Player) { s.roomOf(p.Entity).ents.Moved(p.Entity)
 func (p *Player) jump(s *Entities) {
 	h := s.hunger(p)
 	if p.Flag(s.known.flags, flagSprinting) {
-		p.Tire(h.SprintJump)
+		s.Tire(p, h.SprintJump, SprintJumps)
 	} else {
-		p.Tire(h.Jump)
+		s.Tire(p, h.Jump, Jumping)
 	}
 }
 
 // tread is the effort of a way.
 func (p *Player) tread(s *Entities, d geom.Vec3) {
 	if p.Vehicle == 0 {
-		p.Tire(p.effort(s, d))
+		cost, why := p.effort(s, d)
+		s.Tire(p, cost, why)
 	}
 }
 
-func (p *Player) effort(s *Entities, d geom.Vec3) float32 {
+func (p *Player) effort(s *Entities, d geom.Vec3) (exhaustion float32, why Effort) {
 	flat := math.Hypot(d.X, d.Z)
 	h := s.hunger(p)
-	cost, way := float32(0), flat
+	cost, way, why := float32(0), flat, Walking
 	switch {
-	case p.Flag(s.known.flags, flagSwimming), p.fluids.EyesWet:
-		cost, way = h.Swim, math.Sqrt(flat*flat+d.Y*d.Y)
+	case p.Flag(s.known.flags, flagSwimming):
+		cost, way, why = h.Swim, math.Sqrt(flat*flat+d.Y*d.Y), Swims
+	case p.fluids.EyesWet:
+		cost, way, why = h.Swim, math.Sqrt(flat*flat+d.Y*d.Y), Dives
 	case p.fluids.Water > 0:
-		cost = h.Swim
+		cost, why = h.Swim, Wades
 	case p.Body.OnGround && p.Flag(s.known.flags, flagSprinting):
-		cost = h.Sprint
+		cost, why = h.Sprint, Sprinting
 	case p.Body.OnGround:
 		cost = h.Walk
 	}
-	return cost * float32(math.Round(way*100)) * 0.01
+	return cost * float32(math.Round(way*100)) * 0.01, why
 }

@@ -48,6 +48,8 @@ type Viewer struct {
 	hears     float64 // how far, for the locator bar
 
 	hidden    map[entity.UUID]struct{}
+	waits     map[entity.UUID]wait
+	sights    []Sight
 	spectator bool
 	trusted   bool // gets chunks with everything in them
 
@@ -120,6 +122,9 @@ func (v *Viewer) Leave() {
 	for i := range uint32(len(v.seen) * 64) {
 		if v.seen.has(i) {
 			w.removed = append(w.removed, int32(l.bySlot[i].id))
+			if v.p.Asks {
+				v.sights = append(v.sights, Sight{Entity: l.bySlot[i].entity})
+			}
 		}
 	}
 	if len(w.removed) > 0 {
@@ -142,7 +147,7 @@ func (v *Viewer) detach() {
 		v.own.owner, v.own = nil, nil
 	}
 	l.viewers--
-	v.waypoints = nil
+	v.waypoints, v.waits = nil, nil
 	v.level, v.area, v.missing, v.again, v.centered = nil, area{}, 0, 0, false
 	v.quota, v.open = 0, 0
 }
@@ -290,13 +295,15 @@ func (v *Viewer) allowed(t *tracked) bool {
 	if t.owner != nil && (t.owner == v || t.owner.spectator && !v.spectator) {
 		return false
 	}
-	return len(v.hidden) == 0 || !v.Hides(t.entity.UUID)
+	return (len(v.hidden) == 0 || !v.Hides(t.entity.UUID)) && (len(v.waits) == 0 || !v.waiting(t.entity.UUID))
 }
 
-func (v *Viewer) wants(t *tracked) bool {
+func (v *Viewer) near(t *tracked) bool {
 	c := t.cell
-	return c != nil && t.reach >= distance(v.area.center, c.pos) && v.Has(c.pos) && v.allowed(t)
+	return c != nil && t.reach >= distance(v.area.center, c.pos) && v.Has(c.pos)
 }
+
+func (v *Viewer) wants(t *tracked) bool { return v.near(t) && v.allowed(t) }
 
 // serve puts together everything the client gets in this tick.
 func (w *worker) serve(v *Viewer) {
@@ -309,7 +316,7 @@ func (w *worker) serve(v *Viewer) {
 		w.review(v)
 		v.turned = false
 	}
-	w.near(v, l.ahead)
+	w.sounds(v, l.ahead)
 	again := v.again > 0 // before this tick, or nobody has asked whether the viewer is trusted
 	lowest := v.area.center.Z - v.area.radius
 	for _, c := range l.active[l.firstAt(lowest):] {
@@ -324,7 +331,7 @@ func (w *worker) serve(v *Viewer) {
 			w.cell(v, c, 0)
 		}
 	}
-	w.near(v, l.nearby)
+	w.sounds(v, l.nearby)
 	if own := v.own; own != nil && own.cell != nil {
 		w.out = append(w.out, own.cell.frame[own.mid:own.end]...)
 	}
@@ -350,7 +357,7 @@ func (w *worker) serve(v *Viewer) {
 	w.flush(v)
 }
 
-func (w *worker) near(v *Viewer, list []nearby) {
+func (w *worker) sounds(v *Viewer, list []nearby) {
 	for i := range list {
 		if n := &list[i]; n.concerns(v.body) {
 			w.out = append(w.out, v.level.sounds[n.from:n.to]...)
@@ -368,6 +375,9 @@ func (w *worker) flush(v *Viewer) {
 // review compares what the client knows with what it should see. What left the world is up to the cell it was in.
 func (w *worker) review(v *Viewer) {
 	l := v.level
+	if len(v.waits) > 0 {
+		v.lose()
+	}
 	for i, word := range v.seen {
 		for ; word != 0; word &= word - 1 {
 			t := l.bySlot[i*64+bits.TrailingZeros64(word)]
@@ -386,7 +396,7 @@ func (w *worker) review(v *Viewer) {
 }
 
 func (w *worker) show(v *Viewer, t *tracked) {
-	if v.seen.has(t.slot) || !v.wants(t) {
+	if v.seen.has(t.slot) || !v.wants(t) || v.p.Asks && v.asks(t) {
 		return
 	}
 	v.seen.add(t.slot)
@@ -396,6 +406,9 @@ func (w *worker) show(v *Viewer, t *tracked) {
 func (w *worker) hide(v *Viewer, t *tracked) {
 	v.seen.remove(t.slot)
 	w.removed = append(w.removed, int32(t.id))
+	if v.p.Asks {
+		v.sights = append(v.sights, Sight{Entity: t.entity})
+	}
 }
 
 // cell appends the news of a chunk the client has, without the first bytes of the frame.
@@ -405,10 +418,13 @@ func (w *worker) cell(v *Viewer, c *cell, from int) {
 	}
 	d := distance(v.area.center, c.pos)
 	end := c.upTo(d)
-	if len(v.hidden) == 0 && (c.holes == 0 || v.spectator) && (v.own == nil || v.own.cell != c) {
+	if len(v.hidden) == 0 && len(v.waits) == 0 && (c.holes == 0 || v.spectator) && (v.own == nil || v.own.cell != c) {
 		w.out = append(w.out, c.frame[from:end]...)
 	} else {
 		w.part(v, c, d, from, end)
+	}
+	if len(v.waits) > 0 && len(c.left) > 0 {
+		v.lose()
 	}
 	for _, t := range c.left {
 		if v.seen.has(t.slot) && !v.wants(t) {

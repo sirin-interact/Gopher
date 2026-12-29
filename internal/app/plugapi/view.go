@@ -6,7 +6,9 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -87,6 +89,15 @@ type around struct {
 	maps    container.Maps
 }
 
+func (a *API) around(l *tick.Level, at geom.BlockPos) around {
+	return around{func() int32 {
+		if a.game.Blocks == nil {
+			return 0
+		}
+		return a.game.Blocks.EnchantingPower(l, at)
+	}, a.game.Maps}
+}
+
 // tables are the blocks whose windows a plugin can open anywhere, by their menu, and the names of these windows.
 var tables = map[key.Key]struct {
 	title string
@@ -130,14 +141,8 @@ func (o ops) ViewOpenBlock(id, menu int32, where Loc) (int32, error) {
 	if err != nil {
 		return noView, err
 	}
-	shelves := func() int32 {
-		if a.game.Blocks == nil {
-			return 0
-		}
-		return a.game.Blocks.EnchantingPower(l, blockAt(pos))
-	}
 	screen := a.game.Screen(p)
-	w := table.open(screen, around{shelves, a.game.Maps})
+	w := table.open(screen, a.around(l, blockAt(pos)))
 	title := text.Text{Value: nbt.NewCompound().Put("translate", "container."+table.title)}
 	if !screen.Open(w, title) || screen.Window() != w {
 		a.forgetWindow(w)

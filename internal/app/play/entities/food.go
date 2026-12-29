@@ -48,9 +48,15 @@ func (f *Food) load(c *nbt.Compound) {
 }
 
 // Tire makes a player hungrier, unless it is invulnerable.
-func (p *Player) Tire(exhaustion float32) {
+func (s *Entities) Tire(p *Player, exhaustion float32, why Effort) {
+	if !p.Abilities.Invulnerable && exhaustion != 0 {
+		p.exhaust(s.env.Listener.Tiring(p, why, exhaustion))
+	}
+}
+
+func (p *Player) exhaust(points float32) {
 	if !p.Abilities.Invulnerable {
-		p.Food.Exhaustion = min(p.Food.Exhaustion+exhaustion, mostExhaustion)
+		p.Food.Exhaustion = min(p.Food.Exhaustion+points, mostExhaustion)
 	}
 }
 
@@ -113,10 +119,10 @@ func (s *Entities) digest(r *room, p *Player) {
 	case quick:
 		spent := min(f.Saturation, healCost)
 		s.Heal(p.Entity, spent/healCost, Satiated)
-		p.Tire(spent)
+		s.Tire(p, spent, Recovering)
 	case f.Level > 0:
 		s.Heal(p.Entity, 1, Satiated)
-		p.Tire(r.set.Hunger.Heal)
+		s.Tire(p, r.set.Hunger.Heal, Recovering)
 	case p.Health > starveSafe || difficulty == hard || p.Health > 1 && difficulty == normal:
 		s.Hurt(p.Entity, s.Damage(starving), 1)
 	}

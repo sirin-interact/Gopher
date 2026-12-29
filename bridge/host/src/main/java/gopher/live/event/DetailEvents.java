@@ -97,8 +97,8 @@ import org.spigotmc.event.player.PlayerSpawnLocationEvent;
 
 /** What happens to players and beings beside the large events. */
 final class DetailEvents {
-    /** Equipment in the order of the core. */
-    private static final EquipmentSlot[] GEAR = {EquipmentSlot.HAND, EquipmentSlot.OFF_HAND, EquipmentSlot.FEET,
+    /** In the order of the core. */
+    static final EquipmentSlot[] GEAR = {EquipmentSlot.HAND, EquipmentSlot.OFF_HAND, EquipmentSlot.FEET,
         EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD, EquipmentSlot.BODY, EquipmentSlot.SADDLE};
     private static final int HANDS = 2;
     private static final int SAME_HAND = 255;
@@ -443,7 +443,7 @@ final class DetailEvents {
 
     private static void rose(Events.PlayerBedLeave e) {
         HostPlayer player = Wire.player(e.p());
-        EventBridge.call(e, new PlayerBedLeaveEvent(player, Wire.block(player, e.bed()), false));
+        EventBridge.call(e, new PlayerBedLeaveEvent(player, Wire.block(player, e.bed()), true));
     }
 
     /** The event of Bukkit comes first. What it changes is what the one of Paper begins with. */
