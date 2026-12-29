@@ -296,6 +296,18 @@ class TranslationTest {
         assertArrayEquals(half, Arrays.copyOf(whole, whole.length / 2));
     }
 
+    /** Nothing here is ever loaded, but the scan sees it. */
+    @Test
+    void circlesEnd() throws Exception {
+        ClassDesc one = ClassDesc.of("plugin.One");
+        ClassDesc other = ClassDesc.of("plugin.Other");
+        byte[] circle = ClassFile.of().build(one, type -> type.withSuperclass(other).withInterfaceSymbols(game("Geschmack")));
+        byte[] back = ClassFile.of().build(other, type -> type.withSuperclass(one).withInterfaceSymbols(game("Geschmack")));
+        byte[] main = main(code -> code.iconst_1().ifThen(some -> some.iconst_5().ireturn())
+                .aconst_null().checkcast(one).invokevirtual(one, "z", TO_INT).ireturn());
+        assertEquals(5, run(Map.of("plugin.Main", main, "plugin.One", circle, "plugin.Other", back), "run"));
+    }
+
     @Test
     void onlyKnownNamesAreRead() {
         assertThrows(IOException.class, () -> SpigotNames.of("tiny\t2\t0\tofficial\tnamed\n", PLACE));

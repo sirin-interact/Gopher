@@ -218,6 +218,12 @@ public final class SpigotNames {
         }
     }
 
+    /** Whether a class file has any names of internals, also in texts. */
+    static boolean areInternalsIn(byte[] classFile) {
+        String all = new String(classFile, StandardCharsets.ISO_8859_1);
+        return all.contains(OFFICIAL) || all.contains("net.minecraft.") || all.contains("craftbukkit");
+    }
+
     /** Whether a class cannot work without the names, which is so for all that link to CraftBukkit under the name of Spigot. */
     static boolean areNeeded(byte[] classFile) {
         return ConstantPool.mentions(classFile, Differences.spigotPlace().replace('.', '/'));

@@ -47,6 +47,7 @@ var insiders = []struct {
 	{"floodgate", "floodgate", nil, tryConsoles},
 	{"bedrockparity", "BedrockParity", []string{"floodgate"}, tryConsoles},
 	{"fastasyncworldedit", "FastAsyncWorldEdit", nil, tryBigEdits},
+	{"decentholograms", "DecentHolograms", nil, tryOldHolograms},
 	{"interactivechat", "InteractiveChat", []string{"protocollib", "luckperms", "placeholderapi", "vaultunlocked"}, tryChatItems},
 }
 
@@ -198,6 +199,9 @@ func TestInsidersAlone(t *testing.T) {
 			k, jars := insiderFolder(t, version)
 			for _, p := range insiders {
 				t.Run(p.name, func(t *testing.T) {
+					if version != provision.Versions()[0] && p.name == "DecentHolograms" {
+						t.Skip("it has no release for this version")
+					}
 					dir := k.pluginFolder(t, "", jars(append(slices.Clone(p.needs), p.jar)...)...)
 					if version == provision.Versions()[0] && !leaveNames(t, dir, version) && slices.Contains(spigotNamed, p.name) {
 						t.Skip("GOPHER_PAPER is not set, so nobody knows the names of Spigot")
@@ -435,6 +439,15 @@ func tryHolograms(e *insider) {
 	e.gets(e.toBob, "set_entity_data", "Hello_everybody")
 	e.toBob.forget()
 	e.alice.runs("hologram remove greeting")
+	e.gets(e.toBob, "remove_entities")
+}
+
+func tryOldHolograms(e *insider) {
+	e.alice.runs("dh create greeting Hello_everybody")
+	e.gets(e.toBob, "add_entity")
+	e.gets(e.toBob, "set_entity_data", "Hello_everybody")
+	e.toBob.forget()
+	e.alice.runs("dh delete greeting")
 	e.gets(e.toBob, "remove_entities")
 }
 

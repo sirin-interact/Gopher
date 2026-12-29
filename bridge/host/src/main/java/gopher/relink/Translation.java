@@ -41,9 +41,9 @@ public final class Translation {
         this.index = index;
     }
 
-    /** What the plugin needs, or null when it needs nothing or the names are missing. */
+    /** For a plugin that has names of Spigot. Null when nobody knows these names. */
     public static Translation of(JarFile plugin, ClassIndex index) throws IOException {
-        SpigotNames names = SpigotNames.concern(plugin) ? SpigotNames.here() : null;
+        SpigotNames names = SpigotNames.here();
         if (names == null) {
             return null;
         }
@@ -89,23 +89,22 @@ public final class Translation {
 
     void forgetOthers() {
         Map<String, Boolean> known = new HashMap<>();
-        own.keySet().forEach(type -> isBelowOfficial(type, known));
+        own.keySet().forEach(type -> isBelowOfficial(type, known, new HashSet<>()));
         own.keySet().removeIf(type -> !known.get(type));
     }
 
-    private boolean isBelowOfficial(String type, Map<String, Boolean> known) {
+    private boolean isBelowOfficial(String type, Map<String, Boolean> known, Set<String> open) {
         Own info = own.get(type);
-        if (info == null) {
-            return names.concerns(type);
+        if (info == null || known.containsKey(type)) {
+            return info == null ? names.concerns(type) : known.get(type);
         }
-        Boolean before = known.putIfAbsent(type, false); // a broken plugin may have circles
-        if (before != null) {
-            return before;
-        }
+        open.add(type);
+        info.parents.removeIf(open::contains); // broken plugins have circles
         boolean below = false;
         for (String parent : info.parents) {
-            below |= isBelowOfficial(parent, known);
+            below |= isBelowOfficial(parent, known, open);
         }
+        open.remove(type);
         known.put(type, below);
         return below;
     }

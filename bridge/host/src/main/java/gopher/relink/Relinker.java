@@ -106,6 +106,8 @@ public final class Relinker {
     private final Logger logger;
     /** Null when the plugin has the right names. */
     private Translation translation;
+    /** Whether the plugin may have names of Spigot. The first scan finds out whether it has any at all. */
+    private boolean foreign;
     /** Whether the plugin has names that nobody can translate here. */
     private boolean untranslated;
 
@@ -125,22 +127,31 @@ public final class Relinker {
         names = new ApiNames(index);
         types = names.renamedTypes();
         legacy = versionless && !namesNewMaterial();
-        if (hasInternals) {
+        foreign = hasInternals && isForeign();
+        LinkReport first = scan();
+        if (foreign) {
             readNames();
         }
-        report = scan();
+        report = translation == null ? first : scan();
     }
 
     public LinkReport report() {
         return report;
     }
 
+    private boolean isForeign() {
+        try (JarFile file = new JarFile(jar.toFile(), false)) {
+            return SpigotNames.concern(file);
+        } catch (IOException e) {
+            logger.log(Level.FINE, "Cannot read the manifest of " + jar.getFileName(), e);
+            return false;
+        }
+    }
+
     private void readNames() {
         try (JarFile file = new JarFile(jar.toFile(), false)) {
-            if (SpigotNames.concern(file)) {
-                translation = Translation.of(file, index);
-                untranslated = translation == null;
-            }
+            translation = Translation.of(file, index);
+            untranslated = translation == null;
         } catch (IOException e) {
             logger.log(Level.WARNING, "Cannot translate " + jar.getFileName(), e);
         }
@@ -415,10 +426,13 @@ public final class Relinker {
                 }
             }
             Scan scan = new Scan(own);
+            boolean namesInternals = false;
             for (String name : own) {
                 String path = name + CLASS_SUFFIX;
                 try (InputStream in = file.getInputStream(file.getJarEntry(path))) {
-                    byte[] classFile = translation == null ? in.readAllBytes() : translated(path, in.readAllBytes());
+                    byte[] classFile = in.readAllBytes();
+                    namesInternals = namesInternals || foreign && SpigotNames.areInternalsIn(classFile);
+                    classFile = translation == null ? classFile : translation.translate(classFile);
                     byte[] renamed = withRenamedTypes(classFile);
                     if (renamed != classFile) {
                         scan.adapted.add(path);
@@ -428,6 +442,7 @@ public final class Relinker {
                     logger.log(Level.FINE, "Cannot read " + name + " of " + jar.getFileName(), e);
                 }
             }
+            foreign = namesInternals;
             return scan.finish();
         } catch (IOException e) {
             logger.log(Level.WARNING, "Cannot scan " + jar.getFileName() + ", its classes are used as they are", e);
