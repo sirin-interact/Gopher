@@ -113,6 +113,26 @@ func TestDayOnTheServer(t *testing.T) {
 	}
 }
 
+func TestCommandsRefuseBrokenComponents(t *testing.T) {
+	d := newDisk(testData())
+	r := start(t, d, func(o *Options) {
+		o.Refuse = func(_ registry.ID, saved any) error {
+			if _, ok := saved.(*nbt.List); ok {
+				return errors.New("a list is not enough")
+			}
+			return nil
+		}
+	})
+	r.join("Alice")
+	if said := r.run(`give Alice stone[custom_data=[]]`); !strings.Contains(said, "component.malformed") {
+		t.Errorf("a broken component: %q", said)
+	}
+	if said := r.run(`give Alice stone[custom_data={}]`); strings.Contains(said, "malformed") {
+		t.Errorf("a good component: %q", said)
+	}
+	r.stop(server.ExitOK)
+}
+
 func TestAWorldKeepsItsDifficulty(t *testing.T) {
 	d := newDisk(testData())
 	d.levels.Info.Difficulty = 3

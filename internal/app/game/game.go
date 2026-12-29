@@ -79,6 +79,8 @@ type Options struct {
 	Encode  func(out.Message) ([]byte, error) // makes a frame, on any goroutine
 	// Component turns an item component from its network form into the saved one.
 	Component func(t registry.ID, wire []byte) (any, error)
+	// Refuse tells what is wrong with the saved form of an item component, so that commands do not make it. May be nil.
+	Refuse func(t registry.ID, saved any) error
 	Levels    port.LevelStore
 	Chunks    port.ChunkStore
 	Players   port.PlayerStore

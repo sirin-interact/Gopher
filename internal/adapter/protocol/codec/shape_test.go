@@ -105,6 +105,25 @@ func checkComponent(t *testing.T, c *Codec, name, wire, persistent string) {
 	}
 }
 
+func TestCheckComponent(t *testing.T) {
+	c := small(t)
+	for _, v := range componentVectors {
+		saved, err := nbt.Parse(v.persistent)
+		if err != nil {
+			t.Fatal(v.name, err)
+		}
+		if err := c.CheckComponent(must(c.lookup(componentTypes, v.name)), saved); err != nil {
+			t.Errorf("%s: %v", v.persistent, err)
+		}
+	}
+	for name, text := range map[string]string{"pot_decorations": `["minecraft:brick","minecraft:brick"]`, "damage_type": "5", "container": "{}"} {
+		saved, _ := nbt.Parse(text)
+		if err := c.CheckComponent(must(c.lookup(componentTypes, name)), saved); err == nil {
+			t.Errorf("%s: %s passes", name, text)
+		}
+	}
+}
+
 func shapeOf(t *testing.T, c *Codec, component string) Shape {
 	t.Helper()
 	id, ok := c.lookup(componentTypes, component)
