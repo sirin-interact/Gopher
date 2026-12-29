@@ -608,6 +608,12 @@ final class PlayerChecks {
         same(List.of(alice), old.getPlayers());
         fails(IllegalArgumentException.class, () -> old.setProgress(2));
         old.setProgress(0.25);
+        int told = core.sent().size();
+        old.setProgress(0.25);
+        old.setTitle("old");
+        old.setColor(BarColor.BLUE);
+        old.setStyle(BarStyle.SOLID);
+        same(told, core.sent().size());
         old.removeAll();
         same(0, old.getPlayers().size());
         holds(heard(since, "bar old"), "bukkit");
