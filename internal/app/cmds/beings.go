@@ -246,7 +246,7 @@ func (c *Commands) mount(src *Source, line *command.Context) (int, error) {
 	}
 	_, player := c.env.Players.Of(v)
 	switch {
-	case player:
+	case player && !c.env.RidePlayers:
 		return 0, command.Fail("commands.ride.mount.failure.cant_ride_players")
 	case v == e || slices.Contains(e.Riders, v.ID):
 		return 0, command.Fail("commands.ride.mount.failure.loop")

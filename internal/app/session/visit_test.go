@@ -249,3 +249,46 @@ func TestSlowClientsOnTheDoorstep(t *testing.T) {
 		t.Error("the data of too many waits in memory")
 	}
 }
+
+// TestVisitorTwiceAtOnce: plugins must hear at once that the second of two connections is refused while the first one joins.
+func TestVisitorTwiceAtOnce(t *testing.T) {
+	r := newRig(t, nil)
+	var ends []bool
+	r.plugin.departed = func(_ *Visitor, joined bool) { ends = append(ends, joined) }
+	a, b := r.attempt("Steve"), r.attempt("Steve")
+	r.admit(a)
+	r.admit(b)
+	for _, x := range []port.LoginAttempt{a, b} {
+		v, prepare := r.visit(x, false)
+		if err := prepare(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		v.Over(nil)
+	}
+	if _, err := r.passes.use(a.Profile.ID, a.Remote); err != nil { // the first one is on his way into the world
+		t.Fatal(err)
+	}
+	if _, err := r.connect(context.Background(), b, in.Settings{}); err == nil {
+		t.Error("Steve joins twice")
+	}
+	r.step()
+	if !slices.Equal(ends, []bool{false}) {
+		t.Errorf("ends %v", ends)
+	}
+}
+
+// TestVisitorsOfAClosedServer: the plugins may end before the visitors are sent away, and players should not read of their trouble.
+func TestVisitorsOfAClosedServer(t *testing.T) {
+	r := newRig(t, nil)
+	r.Change(func(s *Settings) { s.Closed = text.Plain("closed for today") })
+	a := r.attempt("Steve")
+	r.admit(a)
+	r.plugin.configuring = func(ctx context.Context, _ *Visitor) error {
+		return errors.Join(r.loop.Ask(ctx, func() { r.Accept(false) }), errors.New("the plugins are gone"))
+	}
+	_, prepare := r.visit(a, false)
+	var why interface{ Reason() text.Text }
+	if err := prepare(context.Background()); !errors.As(err, &why) || plainText(why.Reason()) != "closed for today" {
+		t.Error(err)
+	}
+}

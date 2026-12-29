@@ -34,7 +34,7 @@ func testThunder(t *testing.T, version string) {
 		t.Fatal(err)
 	}
 	r := k.start(t, dir)
-	x := &eavesdropper{running: r, alice: r.join(client.Options{Name: "Alice"})}
+	x := &eavesdropper{running: r, alice: r.join(client.Options{Name: "Alice"}), orders: "ear"}
 	alice := x.alice
 	alice.must("arrive", alice.Ready(soon(t)))
 	x.order("gamerule minecraft:spawn_mobs false")
