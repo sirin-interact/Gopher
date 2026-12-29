@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x8436b430afd39cf4
+const Schema uint64 = 0xb5cb7dcf85401c5f
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -608,6 +608,17 @@ func readMapLand(args *msg.Reader) (v plugapi.MapLand) {
 	return v
 }
 
+func writeMapCrowd(res *msg.Writer, v plugapi.MapCrowd) {
+	res.I32(v.ID)
+	writeList(res, v.Players, (*msg.Writer).I32)
+}
+
+func readMapCrowd(args *msg.Reader) (v plugapi.MapCrowd) {
+	v.ID = args.I32()
+	v.Players = readList(args, 4, (*msg.Reader).I32)
+	return v
+}
+
 func writeEffectState(res *msg.Writer, v plugapi.EffectState) {
 	res.I32(v.Type)
 	res.I32(v.Ticks)
@@ -649,7 +660,7 @@ func readMapLook(args *msg.Reader) (v plugapi.MapLook) {
 	return v
 }
 
-var ops = [607]Op{
+var ops = [610]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -849,6 +860,9 @@ var ops = [607]Op{
 	604: {Name: "map.cover", Thread: Sync, Oneway: false, run: opMapCover},
 	605: {Name: "map.paint", Thread: Sync, Oneway: true, run: opMapPaint},
 	606: {Name: "player.map", Thread: Sync, Oneway: true, run: opPlayerMap},
+	607: {Name: "map.put", Thread: Main, Oneway: false, run: opMapPut},
+	608: {Name: "map.last", Thread: Sync, Oneway: false, run: opMapLast},
+	609: {Name: "map.crowds", Thread: Sync, Oneway: false, run: opMapCrowds},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -3244,6 +3258,42 @@ func opPlayerMap(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	err := core.PlayerMap(p, id)
 	res.Reset()
 	return err
+}
+
+func opMapPut(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	info, pixels := readMapInfo(args), args.Bytes()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.MapPut(info, pixels)
+	res.Reset()
+	return err
+}
+
+func opMapLast(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.MapLast()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I32(ret)
+	return nil
+}
+
+func opMapCrowds(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.MapCrowds()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeMapCrowd)
+	return nil
 }
 
 const (

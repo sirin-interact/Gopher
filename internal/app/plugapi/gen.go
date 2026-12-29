@@ -189,6 +189,11 @@ type MapLand struct {
 	Marks   []MapMark
 }
 
+type MapCrowd struct {
+	ID      int32
+	Players []int32
+}
+
 type Err uint8
 
 const (
@@ -1269,6 +1274,9 @@ type Core interface {
 	MapCover(id int32, how uint8, land bool) error                                                                              // op 604, sync
 	MapPaint(id int32, p int32, x uint8, y uint8, width uint8, height uint8, pixels []byte, marked bool, marks []MapMark) error // op 605, sync, oneway
 	PlayerMap(p int32, id int32) error                                                                                          // op 606, sync, oneway
+	MapPut(info MapInfo, pixels []byte) error                                                                                   // op 607, main
+	MapLast() (int32, error)                                                                                                    // op 608, sync
+	MapCrowds() ([]MapCrowd, error)                                                                                             // op 609, sync
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1610,4 +1618,7 @@ func (Unsupported) MapCover(int32, uint8, bool) error             { return ErrUn
 func (Unsupported) MapPaint(int32, int32, uint8, uint8, uint8, uint8, []byte, bool, []MapMark) error {
 	return ErrUnsupported
 }
-func (Unsupported) PlayerMap(int32, int32) error { return ErrUnsupported }
+func (Unsupported) PlayerMap(int32, int32) error           { return ErrUnsupported }
+func (Unsupported) MapPut(MapInfo, []byte) error           { return ErrUnsupported }
+func (Unsupported) MapLast() (ret int32, err error)        { return ret, ErrUnsupported }
+func (Unsupported) MapCrowds() (ret []MapCrowd, err error) { return ret, ErrUnsupported }

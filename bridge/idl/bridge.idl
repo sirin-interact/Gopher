@@ -414,6 +414,13 @@ op 604 map.cover(id i32, how u8, land bool) sync T3;
 op 605 map.paint(id i32, p player, x u8, y u8, width u8, height u8, pixels bytes, marked bool, marks list<MapMark>) sync oneway T3;
 // Sends a player the picture that everybody sees.
 op 606 player.map(p player, id i32) sync oneway T3;
+// Makes or replaces the map with the number in info, whose world must be open. Pixels may be empty for a map that shows nothing yet.
+op 607 map.put(info MapInfo, pixels bytes) main T3;
+// The number of the last map, -1 when there is none.
+op 608 map.last() -> i32 sync T3;
+// Everybody who has a map with him or sees one in a frame. Maps that nobody looks at are left out.
+struct MapCrowd { id i32; players list<player>; }
+op 609 map.crowds() -> list<MapCrowd> sync T3;
 
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }

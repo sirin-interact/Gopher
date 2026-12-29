@@ -5,6 +5,7 @@ import gopher.gen.MapInfo;
 import gopher.gen.MapMark;
 import gopher.live.Live;
 import gopher.live.world.HostWorld;
+import gopher.nms.Internals;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -44,10 +45,11 @@ public abstract class HostMapView implements MapView {
     private Picture shownToAll;
     private byte[] spare = new byte[SIDE * SIDE];
 
-    static HostMapView of(int id) {
+    static HostMapView of(MapInfo info) {
         HostMapView view = HostContext.current().synthesizer().create(CLASS);
-        view.id = id;
+        view.id = info.id();
         view.renderers.add(LandRenderer.create());
+        Internals.mapChanged(view, info);
         return view;
     }
 
@@ -60,7 +62,9 @@ public abstract class HostMapView implements MapView {
     }
 
     private void change(UnaryOperator<MapInfo> change) {
-        Live.core().mapSet(change.apply(info()));
+        MapInfo changed = change.apply(info());
+        Live.core().mapSet(changed);
+        Internals.mapChanged(this, changed);
     }
 
     @Override
@@ -298,6 +302,13 @@ public abstract class HostMapView implements MapView {
             }
         }
         return marks;
+    }
+
+    /** What a player sees on the map now. */
+    public synchronized byte[] picture(Player player, List<MapCursor> cursors) {
+        byte[] picture = new byte[SIDE * SIDE];
+        compose(player, picture, true).forEach(mark -> cursors.add(Cursors.of(mark)));
+        return picture;
     }
 
     /** Sends the whole map at once. */

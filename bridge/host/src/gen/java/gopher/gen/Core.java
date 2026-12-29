@@ -2254,4 +2254,30 @@ public final class Core {
         req.i32(id);
         port.send(606);
     }
+
+    /** Op 607, main. */
+    public void mapPut(MapInfo info, byte[] pixels) {
+        Stack.check(607);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        MapInfo.write(req, info);
+        req.bytes(pixels);
+        port.call(607);
+    }
+
+    /** Op 608, sync. */
+    public int mapLast() {
+        Stack.check(608);
+        Port port = link.port(Link.SYNC);
+        In ans = port.call(608);
+        return ans.i32();
+    }
+
+    /** Op 609, sync. */
+    public List<MapCrowd> mapCrowds() {
+        Stack.check(609);
+        Port port = link.port(Link.SYNC);
+        In ans = port.call(609);
+        return ans.list(MapCrowd::read);
+    }
 }

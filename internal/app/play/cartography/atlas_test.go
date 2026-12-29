@@ -338,6 +338,34 @@ func TestForgottenMapsAreSavedAgain(t *testing.T) {
 	}
 }
 
+// TestPut makes maps under numbers that plugins choose.
+func TestPut(t *testing.T) {
+	d := newDesk(t)
+	alice := d.join(geom.Vec3{X: 1000})
+	d.atlas.Put(&chart.Map{ID: 7, Dim: overworld, Scale: 1})
+	if next := d.atlas.Create(overworld, 0, 0, 0, true, false); next.ID != 8 || d.atlas.Last() != 8 {
+		t.Fatalf("the next map is %d, the last one %d", next.ID, d.atlas.Last())
+	}
+	alice.goods.Set(0, d.stack(7))
+	d.steps(3)
+	if got := alice.take(); len(got) == 0 || got[0].Scale != 1 {
+		t.Fatalf("Alice got %+v", got)
+	}
+	before := d.atlas.Map(7).Edition
+	other := &chart.Map{ID: 7, Dim: overworld}
+	other.Pixels[5] = 9
+	d.atlas.Put(other)
+	d.steps(3)
+	if got := alice.take(); len(got) == 0 || got[len(got)-1].Pixels[5] != 9 || got[len(got)-1].Scale != 0 || other.Edition <= before {
+		t.Fatalf("Alice got %d messages of the other map", len(got))
+	}
+	crowds := map[int32][]entity.ID{}
+	d.atlas.Crowds(func(id int32, crowd []entity.ID) { crowds[id] = slices.Clone(crowd) })
+	if len(crowds) != 1 || !slices.Equal(crowds[7], []entity.ID{alice.body.ID}) {
+		t.Errorf("the maps are seen by %v", crowds)
+	}
+}
+
 func TestWall(t *testing.T) {
 	d := newDesk(t)
 	var crowd []*client

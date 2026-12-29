@@ -146,6 +146,43 @@ func (o ops) MapLand(id int32, edition int64) (MapLand, error) {
 	return land, nil
 }
 
+func (o ops) MapPut(info MapInfo, pixels []byte) error {
+	maps, err := o.atlas()
+	if err != nil {
+		return err
+	}
+	if info.ID < 0 || info.Scale > chart.Coarse || len(pixels) != 0 && len(pixels) != chart.Side*chart.Side {
+		return fmt.Errorf("%w: a map %d with the scale %d and %d pixels", ErrArgument, info.ID, info.Scale, len(pixels))
+	}
+	l, err := o.api.level(info.W)
+	if err != nil {
+		return err
+	}
+	m := &chart.Map{ID: info.ID, Dim: l.Dim.Key, X: info.X, Z: info.Z, Scale: info.Scale, Tracking: info.Tracking, Unlimited: info.Unlimited, Locked: info.Locked}
+	copy(m.Pixels[:], pixels)
+	maps.Put(m)
+	return nil
+}
+
+func (o ops) MapLast() (int32, error) {
+	maps, err := o.atlas()
+	if err != nil {
+		return 0, err
+	}
+	return maps.Last(), nil
+}
+
+func (o ops) MapCrowds() (list []MapCrowd, err error) {
+	maps, err := o.atlas()
+	if err != nil {
+		return nil, err
+	}
+	maps.Crowds(func(id int32, crowd []entity.ID) {
+		list = append(list, MapCrowd{ID: id, Players: playerNumbers(crowd)})
+	})
+	return list, nil
+}
+
 const (
 	byServer uint8 = iota
 	byPlugins

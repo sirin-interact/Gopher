@@ -227,8 +227,11 @@ func (a *Atlas) next() int32 {
 }
 
 func (a *Atlas) add(m *chart.Map) *chart.Map {
-	m.Touched()
 	s := a.sheet(m.ID)
+	if m.Edition = a.newest; s.Map != nil {
+		m.Edition = max(m.Edition, s.Edition)
+	}
+	m.Touched()
 	s.Map = m
 	a.begin(s)
 	a.announce()
@@ -251,6 +254,32 @@ func (a *Atlas) Create(dim key.Key, x, z float64, scale uint8, tracking, unlimit
 	m := chart.New(a.next(), dim, x, z, scale)
 	m.Tracking, m.Unlimited = tracking, unlimited
 	return a.add(m)
+}
+
+// Put makes a map under a number of its own, in place of the one that has it.
+func (a *Atlas) Put(m *chart.Map) {
+	if m.ID > a.last {
+		a.last, a.counted = m.ID, true
+	}
+	a.add(m)
+	a.sheets[m.ID].renew()
+}
+
+// Last returns the number of the last map, or -1.
+func (a *Atlas) Last() int32 { return a.last }
+
+// Crowds calls f with every map that somebody looks at. f must not keep the list.
+func (a *Atlas) Crowds(f func(id int32, crowd []entity.ID)) {
+	var crowd []entity.ID
+	for _, s := range a.live {
+		crowd = crowd[:0]
+		for _, at := range s.order {
+			crowd = append(crowd, at.r.body.ID)
+		}
+		if len(crowd) > 0 {
+			f(s.id, crowd)
+		}
+	}
 }
 
 // Item returns the item of a map.

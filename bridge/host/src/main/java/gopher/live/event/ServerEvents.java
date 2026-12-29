@@ -68,7 +68,7 @@ final class ServerEvents {
         bridge.on(Events.AsyncTabComplete.NUMBER, ServerEvents::complete, AsyncTabCompleteEvent.class);
         bridge.on(Events.UnknownCommand.NUMBER, ServerEvents::unknown, UnknownCommandEvent.class);
         bridge.on(Events.ServerListPing.NUMBER, ServerEvents::ping, ServerListPingEvent.class);
-        bridge.<Events.MapBegin>on(Events.MapBegin.NUMBER, e -> Live.maps().begin(e.info().id()), MapInitializeEvent.class);
+        bridge.<Events.MapBegin>on(Events.MapBegin.NUMBER, e -> Live.maps().begin(e.info()), MapInitializeEvent.class);
         bridge.<Events.MapRender>on(Events.MapRender.NUMBER, e -> Live.maps().render(e.looks()));
         bridge.always(Events.MapRender.NUMBER);
         bridge.on(Events.MapFill.NUMBER, ServerEvents::mapFilled, PlayerMapFilledEvent.class);
