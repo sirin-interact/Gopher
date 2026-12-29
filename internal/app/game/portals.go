@@ -546,7 +546,7 @@ func (g *Game) throughGateway(e *entity.Entity, at blocks.Place, stay func()) {
 		return
 	}
 	middle := geom.BlockPos{X: exit[0], Y: exit[1], Z: exit[2]}
-	if by := g.entities.PearlOf(e); by != nil {
+	if by := g.entities.PearlOf(e); by != nil && !g.entities.Carried(e) {
 		// Nothing moves over there while nobody is near, so the pearl has arrived already.
 		g.entities.Dismiss(e)
 		e = by
@@ -558,6 +558,9 @@ func (g *Game) throughGateway(e *entity.Entity, at blocks.Place, stay func()) {
 		if exact, _ := saved.Bool("ExactTeleport"); !exact {
 			middle = tallestAround(g.data, at.Level, geom.BlockPos{X: middle.X, Y: middle.Y + 2, Z: middle.Z}, gatewayReach, false)
 			middle.Y++
+		}
+		if g.entities.Carried(e) {
+			g.entities.SetVelocity(e, geom.Vec3{Y: -1})
 		}
 		return entities.Place{Level: at.Level, Pos: middleOf(middle), Rot: e.Body.Rot}
 	})

@@ -3829,6 +3829,7 @@ public final class Events {
         private Loc to;
         private int search;
         private final boolean through;
+        private final boolean gateway;
 
         EntityPortal(In in) {
             super(NUMBER, true);
@@ -3837,6 +3838,7 @@ public final class Events {
             this.to = Loc.read(in);
             this.search = in.i32();
             this.through = in.bool();
+            this.gateway = in.bool();
         }
 
         public int id() {
@@ -3867,6 +3869,10 @@ public final class Events {
 
         public boolean through() {
             return this.through;
+        }
+
+        public boolean gateway() {
+            return this.gateway;
         }
 
         @Override
