@@ -621,3 +621,25 @@ func TestPluginsHearOfClients(t *testing.T) {
 		t.Errorf("the plugins saw the arm move like %+v", *swings)
 	}
 }
+
+func TestPluginCommandsBehindOthers(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	r.join("Alice")
+	r.join("Bob")
+	var senders []int32
+	h.run = func(sender int32) { senders = append(senders, sender) }
+	r.run("scoreboard objectives add done dummy")
+	r.run("execute as @a store success score @s done run greet")
+	if r.score("done", "Alice") != 1 || r.score("done", "Bob") != 1 {
+		t.Error("what a plugin did counts for nothing")
+	}
+	r.run("return run greet")
+	r.do(func() {
+		if len(senders) != 3 || senders[0] != senders[1] {
+			t.Errorf("the command ran for %v", senders)
+		}
+	})
+	if answer := r.run("execute as @a run nonsense 1 2"); strings.Count(answer, "command.unknown.command") != 1 || !strings.Contains(answer, "nonsense 1 2") {
+		t.Errorf("a command of nobody: %q", answer)
+	}
+}

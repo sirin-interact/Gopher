@@ -194,10 +194,30 @@ func (c *Commands) perform(stages []command.Context, src *Source) (total int, er
 	return total, nil
 }
 
+// misread is a failure that ends a line for all sources, as if it had not been understood.
+type misread struct{ error }
+
+func (m misread) Unwrap() error { return m.error }
+
 // isFailure tells what a line did wrong from what went wrong in the server.
 func isFailure(err error) bool {
 	var failure *command.Error
-	return errors.Is(err, errFailed) || errors.As(err, &failure)
+	var whole misread
+	return !errors.As(err, &whole) && (errors.Is(err, errFailed) || errors.As(err, &failure))
+}
+
+// outside hands what follows execute or return to the plugins.
+func (c *Commands) outside(src *Source, line *command.Context) (int, error) {
+	if src.Outside == nil {
+		return 0, misread{line.Unknown()}
+	}
+	switch known, err := src.Outside(command.Value[string](line, "command")); {
+	case err != nil:
+		return 0, err
+	case !known:
+		return 0, misread{line.Unknown()}
+	}
+	return 1, nil
 }
 
 func (s *Source) tell(ok bool, result int) {

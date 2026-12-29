@@ -40,6 +40,9 @@ type Source struct {
 	Rot    geom.Rot
 	Quiet  bool // operators are not told what the source did
 
+	// Outside runs a command of a plugin for the sender. known is false when there is none. It is nil without plugins.
+	Outside func(line string) (known bool, err error)
+
 	Machine  bool   // it is a command block or its minecart
 	Unlogged bool   // nor is the log
 	Tally    *int32 // counts how often the command at the end of the line has worked, may be nil
