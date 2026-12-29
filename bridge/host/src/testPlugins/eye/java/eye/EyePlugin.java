@@ -3,6 +3,7 @@ package eye;
 import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.brigadier.BukkitBrigadierCommandSource;
 import com.destroystokyo.paper.event.block.AnvilDamagedEvent;
+import com.destroystokyo.paper.event.brigadier.AsyncPlayerSendSuggestionsEvent;
 import com.destroystokyo.paper.event.brigadier.CommandRegisteredEvent;
 import com.destroystokyo.paper.event.player.PlayerAttackEntityCooldownResetEvent;
 import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
@@ -10,12 +11,15 @@ import com.destroystokyo.paper.event.player.PlayerHandshakeEvent;
 import com.destroystokyo.paper.event.player.PlayerLaunchProjectileEvent;
 import com.destroystokyo.paper.event.player.PlayerReadyArrowEvent;
 import com.destroystokyo.paper.event.player.PlayerSetSpawnEvent;
+import com.destroystokyo.paper.event.server.AsyncTabCompleteEvent;
 import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import com.destroystokyo.paper.event.server.ServerTickStartEvent;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import com.mojang.brigadier.suggestion.Suggestion;
+import com.mojang.brigadier.suggestion.Suggestions;
 import io.papermc.paper.entity.PlayerGiveResult;
 import io.papermc.paper.event.block.PlayerShearBlockEvent;
 import io.papermc.paper.event.inventory.ItemCraftedEvent;
@@ -111,7 +115,7 @@ public final class EyePlugin extends JavaPlugin implements Listener {
             PlayerStatisticIncrementEvent.class, PlayerStonecutterRecipeSelectEvent.class, PlayerStopUsingItemEvent.class,
             PlayerSwapWithEquipmentSlotEvent.class, PrepareAnvilEvent.class, PrePlayerAttackEntityEvent.class, SmithItemEvent.class,
             PlayerTrackEntityEvent.class, PlayerUntrackEntityEvent.class, TradeSelectEvent.class, ClientTickEndEvent.class,
-            PlayerHandshakeEvent.class, UncheckedSignChangeEvent.class);
+            PlayerHandshakeEvent.class, UncheckedSignChangeEvent.class, AsyncTabCompleteEvent.class, AsyncPlayerSendSuggestionsEvent.class);
     /** The older versions do not have these. */
     private static final List<String> NEWER = List.of("io.papermc.paper.event.player.PlayerAdvancementRevokeEvent",
             "io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent");
@@ -184,9 +188,30 @@ public final class EyePlugin extends JavaPlugin implements Listener {
         event.setPropertiesJson("[{\"name\":\"textures\",\"value\":\"e30=\"}]");
     }
 
+    /** The words get a tooltip on their way, and then others. */
+    private static void suggests(AsyncPlayerSendSuggestionsEvent event) {
+        if (!event.getBuffer().equals("/eye ti")) {
+            return;
+        }
+        Suggestion first = event.getSuggestions().getList().getFirst();
+        event.setSuggestions(Suggestions.create(event.getBuffer(), List.of(new Suggestion(event.getSuggestions().getRange(),
+                first.getText() + " with " + first.getTooltip().getString()))));
+    }
+
     private void see(Event event) {
         if (event instanceof PlayerHandshakeEvent handshake) {
             greets(handshake);
+            return;
+        }
+        if (event instanceof AsyncTabCompleteEvent asked) {
+            if (asked.getBuffer().equals("/eye ti")) {
+                asked.completions(List.of(AsyncTabCompleteEvent.Completion.completion("time", Component.text("a tip"))));
+                asked.setHandled(true);
+            }
+            return;
+        }
+        if (event instanceof AsyncPlayerSendSuggestionsEvent sent) {
+            suggests(sent);
             return;
         }
         if (event instanceof CommandRegisteredEvent<?>) {

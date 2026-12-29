@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +58,10 @@ func (x *eavesdropper) words() {
 	x.command("minecraft:msg Alice psst")
 	x.hears("Saw AsyncChatCommandDecorateEvent nobody psst")
 	x.says("Alice: psst!")
+	words, err := x.alice.Complete(soon(x.T), "/eye ti")
+	if x.alice.must("complete", err); !slices.Equal(words, []string{"time with a tip"}) {
+		x.Errorf("Alice can choose from %q", words)
+	}
 	x.alice.must("write", x.alice.Write(x.at(1, 0, 0), [4]string{"", "no sign here"}))
 	x.hears("Saw UncheckedSignChangeEvent FRONT no sign here 4 AIR", "Saw ClientTickEndEvent")
 }
