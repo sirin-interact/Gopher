@@ -39,7 +39,7 @@ func (f *Food) save(c *nbt.Compound) {
 }
 
 func (f *Food) load(c *nbt.Compound) {
-	f.Level, f.timer = number(c, "foodLevel", fed.Level), number(c, "foodTickTimer", 0)
+	f.Level, f.timer = min(max(number(c, "foodLevel", fed.Level), 0), fullFood), number(c, "foodTickTimer", 0)
 	f.Saturation = float32(decimal(c, "foodSaturationLevel", float64(fed.Saturation)))
 	f.Exhaustion = float32(decimal(c, "foodExhaustionLevel", 0))
 }

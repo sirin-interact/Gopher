@@ -215,6 +215,23 @@ func TestTimeOfDay(t *testing.T) {
 	}
 }
 
+func TestDamagedClock(t *testing.T) {
+	d := newDisk(testData())
+	bad := nbt.NewCompound().Put("total_ticks", int64(500)).Put("rate", math.Inf(1)).Put("partial_tick", math.NaN())
+	if _, err := d.levels.Open(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	d.put(clocksData, nbt.NewCompound().Put("minecraft:overworld", bad))
+	if err := d.levels.Close(); err != nil {
+		t.Fatal(err)
+	}
+	a := start(t, d, nil).join("Alice")
+	a.settle()
+	if c := last[*out.Time](a).Clocks; len(c) == 0 || c[0].Rate != 1 || !(c[0].Partial >= 0 && c[0].Partial < 1) {
+		t.Errorf("the clocks are %+v", c)
+	}
+}
+
 func TestBlocksWithContent(t *testing.T) {
 	d := newDisk(testData())
 	r := start(t, d, nil)

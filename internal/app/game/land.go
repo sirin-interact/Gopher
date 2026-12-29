@@ -217,7 +217,7 @@ const (
 )
 
 func number(c *nbt.Compound, name string, usual float64) float64 {
-	if v, ok := c.Float64(name); ok {
+	if v, ok := c.Float64(name); ok && math.Abs(v) <= math.MaxFloat32 {
 		return v
 	}
 	return usual
