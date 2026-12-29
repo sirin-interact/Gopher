@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // Immersion tells how deep a body is in fluids.
@@ -39,6 +40,9 @@ func (s *Space) Immerse(b *Body, eye float32) Immersion {
 	box := Grow(b.Box(), -fluidMargin, -fluidMargin, -fluidMargin)
 	from, to := blockAt(box.Min), geom.BlockPos{X: ceil(box.Max.X) - 1, Y: ceil(box.Max.Y) - 1, Z: ceil(box.Max.Z) - 1}
 	if (cells{from, to}).tooMany() {
+		return im
+	}
+	if blocks := world.ReaderOf(s.Blocks); blocks.Dry(from, to) {
 		return im
 	}
 	eyes := geom.Vec3{X: b.Pos.X, Y: b.Pos.Y + float64(eye), Z: b.Pos.Z}

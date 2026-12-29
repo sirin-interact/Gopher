@@ -202,6 +202,7 @@ type Game struct {
 
 	armor        registry.ID // the attribute
 	softBoots    registry.ID // of leather, which carry over powder snow
+	crouching    uint8       // the pose
 	sharedFlags  entity.Slot
 	boardEdition int                    // of the boards that the next two fields are about
 	followed     []int                  // indices of the gauges that objectives ask for
@@ -330,7 +331,7 @@ func (g *Game) readData() (table *block.Table, err error) {
 	}
 	g.goods.Loot.Server, g.goods.Loot.Warn = facts{g}, func(err error) { g.log.Warnf("%v", err) }
 	g.items, g.book, g.armor = g.goods.Items, g.goods.Book, g.data.ID("minecraft:attribute", "minecraft:armor")
-	g.softBoots = g.items.Item("minecraft:leather_boots")
+	g.softBoots, g.crouching = g.items.Item("minecraft:leather_boots"), types.Pose("crouching")
 	return table, nil
 }
 

@@ -213,26 +213,30 @@ func (g bodies) Walk(e *entity.Entity, to geom.Vec3, ground bool) bool {
 
 func (g *Game) stanceOf(p *person) entity.Stance {
 	boots := p.body.Inventory.Get(inventory.Feet)
-	return entity.Stance{Fallen: p.body.Fallen, Sinks: p.body.Body.Pose == g.entities.Types.Pose("crouching"),
+	return entity.Stance{Fallen: p.body.Fallen, Sinks: p.body.Body.Pose == g.crouching,
 		Snow: !boots.Empty() && boots.Item == g.softBoots}
 }
 
 func (g bodies) Step(l *tick.Level, e *entity.Entity, by geom.Vec3) session.Step {
 	space, stance, body := g.land(l).space, g.stanceOf(g.personOf(e)), &e.Body
-	got, loaded := space.Slide(body.Box(), by, playerStep, body.OnGround, stance)
+	end := geom.Vec3{X: body.Pos.X + by.X, Y: body.Pos.Y + by.Y, Z: body.Pos.Z + by.Z}
+	before, after := inner(body.Box()), inner(body.Size.At(end))
+	got, blocked, loaded := space.Arrive(body.Box(), by, playerStep, body.OnGround, stance, after)
 	if !loaded {
 		return session.Step{}
 	}
-	end := geom.Vec3{X: body.Pos.X + by.X, Y: body.Pos.Y + by.Y, Z: body.Pos.Z + by.Z}
 	if g.land(l).leaves(body.Pos, end) {
 		return session.Step{Got: got, Loaded: true, Blocked: true}
 	}
-	before, after := inner(body.Box()), inner(body.Size.At(end))
-	return session.Step{Got: got, Loaded: true, Stuck: got != by && space.Stuck(before, stance), Blocked: space.Stuck(after, stance) && entersBlock(space, before, after)}
+	return session.Step{Got: got, Loaded: true, Stuck: got != by && space.Stuck(before, stance), Blocked: blocked && entersBlock(space, before, after)}
 }
 
 func (g bodies) Stands(l *tick.Level, e *entity.Entity, depth float64) bool {
-	space, stance, body := g.land(l).space, g.stanceOf(g.personOf(e)), &e.Body
+	space, body := g.land(l).space, &e.Body
+	if space.Solid(command.BlockAt(geom.Vec3{X: body.Pos.X, Y: body.Pos.Y - touchMargin, Z: body.Pos.Z})) {
+		return true // what almost everybody does
+	}
+	stance := g.stanceOf(g.personOf(e))
 	got, loaded := space.Slide(body.Box(), geom.Vec3{Y: -depth}, playerStep, body.OnGround, stance)
 	return !loaded || got.Y > -depth || space.Stuck(inner(body.Box()), stance)
 }
