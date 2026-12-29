@@ -187,6 +187,9 @@ func (l *Living) Effect(id registry.ID) int32 {
 	return 0
 }
 
+// Ailing reports whether anything works on a being.
+func (l *Living) Ailing() bool { return len(l.ailments) > 0 }
+
 // Effects returns what works on a being, in the order of the numbers.
 func (l *Living) Effects() []Effect {
 	if len(l.ailments) == 0 {

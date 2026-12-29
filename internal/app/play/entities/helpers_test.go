@@ -166,12 +166,15 @@ func count[T out.Message](list []out.Message) (n int) {
 type testInventory struct {
 	s     *Entities
 	slots [allSlots]item.Stack
+	rev   uint64
 }
 
 func (v *testInventory) Get(i int) item.Stack     { return v.slots[i] }
-func (v *testInventory) Set(i int, st item.Stack) { v.slots[i] = st }
+func (v *testInventory) Set(i int, st item.Stack) { v.slots[i], v.rev = st, v.rev+1 }
+func (v *testInventory) Rev() uint64              { return v.rev }
 
 func (v *testInventory) Give(st item.Stack, _ int) item.Stack {
+	v.rev++
 	size := v.s.env.Items.StackSize(st)
 	for _, empty := range [...]bool{false, true} {
 		for i := range v.slots[:mainSlots] {
@@ -191,6 +194,7 @@ func (v *testInventory) Give(st item.Stack, _ int) item.Stack {
 }
 
 func (v *testInventory) Read(l *nbt.List) {
+	v.rev++
 	for c := range compounds(l) {
 		slot, _ := c.Int32("Slot")
 		if st, err := v.s.env.Items.Decode(c); err == nil {
