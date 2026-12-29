@@ -170,6 +170,62 @@ func TestHeldVisitor(t *testing.T) {
 	}
 }
 
+// TestVisitorsLeaveWithTheServer: the plugin that would let somebody go on may be gone together with its host.
+func TestVisitorsLeaveWithTheServer(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	c.Reconfigure()
+	r.step()
+	outside := &caller{addr: c.link.Addr}
+	v := r.Receive(outside, true)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- v.Prepare(ctx, port.Player{Profile: c.Profile()}) }()
+	r.Accept(false)
+	r.Disconnect(text.Plain("plugins start again"))
+	outside.mu.Lock()
+	why := plainText(outside.why)
+	outside.mu.Unlock()
+	if why != "plugins start again" {
+		t.Errorf("the visitor was told %q", why)
+	}
+	cancel()
+	err := <-done
+	v.Over(err)
+	if len(r.visitors) != 0 {
+		t.Error("the visitor is still known")
+	}
+}
+
+// TestFloodOfAVisitor: plugins hear of everything that somebody sends, in order, but no tick has to wait for all of it.
+func TestFloodOfAVisitor(t *testing.T) {
+	r := newRig(t, nil)
+	a := r.attempt("Steve")
+	r.admit(a)
+	heard, most, gone := 0, 0, false
+	r.plugin.heard = func(_ *Visitor, m in.Message) {
+		if n := int(m.(in.Payload).Data[0]) | int(m.(in.Payload).Data[1])<<8; n != heard || gone {
+			t.Fatalf("message %d after %d, gone: %v", n, heard, gone)
+		}
+		heard++
+	}
+	r.plugin.departed = func(*Visitor, bool) { gone = true }
+	v := r.Receive(&caller{addr: a.Remote}, false)
+	const flood = 4000
+	for i := range flood {
+		v.Hear(in.Payload{Channel: "a:b", Data: []byte{byte(i), byte(i >> 8)}})
+	}
+	v.Over(errors.New("connection lost"))
+	for range flood {
+		before := heard
+		r.step()
+		most = max(most, heard-before)
+	}
+	if heard != flood || !gone || most > 100 {
+		t.Errorf("heard %d, at most %d in one tick, gone: %v", heard, most, gone)
+	}
+}
+
 // TestSlowClientsOnTheDoorstep: clients that never go on must not keep everybody else outside.
 func TestSlowClientsOnTheDoorstep(t *testing.T) {
 	r := newRig(t, nil)

@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 const (
@@ -18,6 +19,7 @@ const (
 	doorstepTime = 2 * time.Second // after which a client that does not answer makes room for others
 	lostAfter    = time.Minute
 	mostChannels = 128
+	mostTold     = 32 // things that plugins hear of one visitor before others have their turn
 )
 
 // Visitor is somebody whose client is being configured. Any goroutine may use it.
@@ -33,6 +35,8 @@ type Visitor struct {
 	player   port.Player
 	attempt  port.LoginAttempt
 	channels []string
+	told     []func() // for the tick goroutine
+	telling  bool
 
 	// for the goroutine that prepares, and then for the one that joins
 	bring  func(*Place)
@@ -48,9 +52,49 @@ func (s *Service) Receive(g port.Guest, again bool) port.Visit {
 	v.release = sync.OnceFunc(func() { close(v.released) })
 	var once sync.Once
 	v.depart = func(joined bool) {
-		once.Do(func() { s.opt.Loop.Post(func() { s.events.Departed(v, joined) }) })
+		once.Do(func() { v.tell(func() { s.events.Departed(v, joined) }) })
 	}
+	s.visiting.Lock()
+	defer s.visiting.Unlock()
+	s.visitors[v] = struct{}{}
 	return v
+}
+
+// sendAway ends the connections of all visitors.
+func (s *Service) sendAway(reason text.Text) {
+	s.visiting.Lock()
+	defer s.visiting.Unlock()
+	for v := range s.visitors {
+		v.Close(reason)
+	}
+}
+
+// tell runs f on the tick goroutine, after all that came before.
+func (v *Visitor) tell(f func()) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.told = append(v.told, f)
+	if !v.telling {
+		v.telling = true
+		v.s.opt.Loop.Post(v.pass)
+	}
+}
+
+// pass does not hold up the tick for a client that sends thousands of messages.
+func (v *Visitor) pass() {
+	for range mostTold {
+		v.mu.Lock()
+		if len(v.told) == 0 {
+			v.telling, v.told = false, nil
+			v.mu.Unlock()
+			return
+		}
+		f := v.told[0]
+		v.told[0], v.told = nil, v.told[1:]
+		v.mu.Unlock()
+		f()
+	}
+	v.s.opt.Loop.Post(v.pass)
 }
 
 // Player is what is known of him by now.
@@ -152,7 +196,7 @@ func (v *Visitor) Hear(m in.Message) {
 	}
 	v.mu.Unlock()
 	if v.s.opt.Events != nil {
-		v.s.opt.Loop.Post(func() { v.s.events.Heard(v, m) })
+		v.tell(func() { v.s.events.Heard(v, m) })
 	}
 }
 
@@ -172,6 +216,9 @@ func (v *Visitor) listen(m in.Payload) {
 }
 
 func (v *Visitor) Over(err error) {
+	v.s.visiting.Lock()
+	delete(v.s.visitors, v)
+	v.s.visiting.Unlock()
 	if err == nil {
 		v.lost = time.AfterFunc(lostAfter, func() { v.depart(false) }) // there may be no Join when the connection breaks now
 		return
