@@ -23,6 +23,8 @@ type Mob struct {
 	meal   item.Stack // that was used for it
 	Stays  bool       // never vanishes by itself
 	Still  bool       // has no will of its own
+	Dull   bool       // does nothing by itself, but moves when something else moves it
+	wild   bool       // it appeared by itself
 	Nature nature     // what only its species has, such as *Sheep, or nil
 
 	kind   *species // nil for beings that only stand there
@@ -203,7 +205,10 @@ func (t *thought) live() {
 	case t.sleeps:
 		t.labors()
 		t.startles()
-	case !m.Dead() && !m.Still:
+	case m.Dead(), m.Still:
+	case m.Dull:
+		t.gait.jump = w.room.set.DullSwim && swimming(t) && m.mind.dice.share() < 0.8
+	default:
 		t.think()
 	}
 	if e.Vehicle != 0 {
@@ -469,7 +474,7 @@ func (t *thought) crowd() {
 		if o == t.e || !pushes(o) || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
 			return true
 		}
-		if others++; others <= pushed {
+		if others++; others <= pushed && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
 			t.b.Vel = plus(t.b.Vel, apart(t.b.Pos, o.Body.Pos, shove))
 		}
 		return others < max(most, pushed)

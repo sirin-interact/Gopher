@@ -59,7 +59,7 @@ func (s *Entities) herdOf(kind registry.ID) Herd {
 		return Villagers
 	case info.Is("Ghast"), info.Is("Phantom"):
 		return Flying
-	case !s.data.Categories[info.Category].Friendly:
+	case int(info.Category) < len(s.data.Categories) && !s.data.Categories[info.Category].Friendly:
 		return Monsters
 	case info.Placement == "in_water":
 		return Water

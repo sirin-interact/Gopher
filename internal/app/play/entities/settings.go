@@ -33,10 +33,34 @@ type Settings struct {
 	SpawnLight int32 // most light of blocks that monsters stand, below 0 for that of the dimension
 	Groups     map[string]Group
 
+	DullCaged, DullSwim bool    // what comes out of a spawner has no will of its own, but keeps its head above water
+	StillStands         bool    // armor stands never move
+	NoCrits, KeepSprint bool    // when players hit
+	MildZombies         bool    // that leave villagers alone
+	OnlyPlayersPush     bool    // beings
+	LooseShots          bool    // that do not get the speed of whoever shoots
+	Lead                float64 // blocks at which one breaks
+	BabySpeed           float64 // that small zombies have more, as a share
+	TrapOdds            float64 // of a skeleton horse in lightning, for each point of difficulty
+	FlatMerge           bool    // items flow together sideways only
+	MostInOrb           int32   // experience, below 1 for no limit
+	HangingCheck        int32   // ticks between two looks whether a wall is still there
+	BiteLeast, BiteMost int32   // ticks until a fish comes
+	CountAll            bool    // those that did not appear by themselves fill the limits too
+	Slimes              Slimes
+	Saved               map[key.Key]int32 // the most entities of a type that are saved with one chunk
+
 	Dozes    [Herds]Doze
 	Unseen   bool // spectators keep nothing awake
 	Tireless bool // villagers go on with their work while they doze
 	Fearful  bool // and wake up when a zombie comes
+}
+
+// Slimes says where they live.
+type Slimes struct {
+	Everywhere      bool
+	Salt            int64   // of the chunks that have them
+	Deep, Low, High float64 // below the first in those chunks, between the others in swamps
 }
 
 // Group is a category of mobs, such as "monster". Values below 0 stand for those of the game.
@@ -58,6 +82,8 @@ func Usual() Settings {
 		Merge: 0.5, ItemLife: thingLife, ArrowLife: arrowLife, FreeArrowLife: arrowLife, MobArrows: arrowLife, TridentLife: arrowLife,
 		Hunger:     Hunger{Hit: attackCost, Jump: jumpCost, SprintJump: sprintJumpCost, Heal: healCost, Sprint: sprintCost, Swim: swimCost},
 		VoidDamage: voidDamage, VoidDepth: voidDepth, Pushes: mostPushes, SpawnReach: spawnReach, SpawnLight: -1,
+		Lead: leadBreaks, BabySpeed: babySpeed, TrapOdds: trapOdds, MostInOrb: -1, HangingCheck: looksEvery, BiteLeast: 100, BiteMost: 600,
+		Slimes: Slimes{Salt: slimeSalt, Deep: deepSlime, Low: 50, High: 70},
 	}
 }
 
@@ -73,6 +99,15 @@ func (r *room) settle(s *Entities, set Settings) {
 	r.set = set
 	if set.SpawnLight >= 0 {
 		r.gloom.blocks = uint8(min(set.SpawnLight, 15))
+	}
+	r.saved = nil
+	for name, most := range set.Saved {
+		if id := s.Types.ID(name); id != registry.None && most >= 0 {
+			if r.saved == nil {
+				r.saved = map[registry.ID]int32{}
+			}
+			r.saved[id] = most
+		}
 	}
 	r.doze = 0
 	for _, d := range set.Dozes {
@@ -148,7 +183,7 @@ func (s *Entities) absorb(r *room, at geom.Vec3) (points int32) {
 	}
 	var near []*entity.Entity
 	r.ents.InBox(entity.Grow(geom.AABB{Min: at, Max: at}, reach, reach, reach), func(x *entity.Entity) bool {
-		if o, ok := x.Logic.(*Orb); ok && int64(points)+int64(o.Value)*int64(o.Count) <= mostInOrb {
+		if o, ok := x.Logic.(*Orb); ok && int64(points)+int64(o.Value)*int64(o.Count) <= int64(r.mostInOrb()) {
 			points += o.Value * o.Count
 			near = append(near, x)
 		}
@@ -161,3 +196,10 @@ func (s *Entities) absorb(r *room, at geom.Vec3) (points int32) {
 }
 
 const mostInOrb = 32767 // that a saved orb can hold
+
+func (r *room) mostInOrb() int32 {
+	if most := r.set.MostInOrb; most > 0 {
+		return min(most, mostInOrb)
+	}
+	return mostInOrb
+}

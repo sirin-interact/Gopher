@@ -29,6 +29,7 @@ type Stand struct {
 	floats bool      // while it rests
 	fixed  bool      // plugins want that nothing moves it
 	idle   bool      // or that nothing at all happens to it
+	lively bool      // or that it moves although the settings are against it
 }
 
 // stands are the metadata fields of armor stands.
@@ -108,7 +109,7 @@ func (s *Entities) loadStand(e *entity.Entity, c *nbt.Compound) {
 		x.fixed = !may
 	}
 	if may, said := c.Bool("Paper.CanTickOverride"); said {
-		x.idle = !may
+		x.idle, x.lively = !may, may
 	}
 	s.SetHealth(e, float32(decimal(c, "Health", x.Value(s.known.maxHealth))))
 	s.SetAbsorption(e, float32(decimal(c, "AbsorptionAmount", 0)))
@@ -156,7 +157,7 @@ func (x *Stand) weightless(s *Entities, e *entity.Entity) bool {
 }
 
 func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
-	if x.idle || e.Vehicle != 0 && x.Fire <= 0 || x.rests(w, e) {
+	if x.idle || w.room.set.StillStands && !x.lively || e.Vehicle != 0 && x.Fire <= 0 || x.rests(w, e) {
 		return dst
 	}
 	b := &e.Next

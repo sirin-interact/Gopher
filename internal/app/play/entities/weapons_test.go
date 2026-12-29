@@ -325,7 +325,7 @@ func TestSlimesDeepBelow(t *testing.T) {
 	equal(t, "in peace", appear(true, 20), 0)
 }
 
-func slimyAt(p geom.ChunkPos) bool { return slimy(12345, p.X, p.Z) }
+func slimyAt(p geom.ChunkPos) bool { return slimy(12345, slimeSalt, p.X, p.Z) }
 
 func TestLootSubjects(t *testing.T) {
 	b := newMeadow(t, nil)

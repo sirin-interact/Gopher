@@ -46,7 +46,7 @@ func (s *Entities) wait(r *room, p *Player, e *entity.Entity, h *Bobber) {
 		return s.env.Listener.Fishing(p, &Catch{State: state, Hook: e}) && s.in(r, e)
 	}
 	if h.phase == waiting && h.left <= 0 {
-		h.left, h.open = some(100, 600)-h.lure, true
+		h.left, h.open = some(r.set.BiteLeast, max(r.set.BiteLeast, r.set.BiteMost))-h.lure, true
 		return
 	}
 	h.left -= s.pace(r, e, h.phase)

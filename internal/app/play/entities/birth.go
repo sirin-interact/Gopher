@@ -38,7 +38,7 @@ func (s *Entities) isMob(kind registry.ID) bool { return s.data.Entities[kind].I
 // newLogic gives an entity of a living type its logic, with full health.
 func (s *Entities) newLogic(e *entity.Entity) *Mob {
 	m := &Mob{Living: newLiving(s.data, e.Type), kind: s.kinds[e.Type]}
-	m.mind.dice, m.mind.noted, m.awake = dice(s.rand.Uint64()), -1, s.clock
+	m.mind.dice, m.mind.noted, m.awake, m.wild = dice(s.rand.Uint64()), -1, s.clock, true
 	e.Logic = m
 	_, m.eyes = s.Types.Size(e.Type, e.Body.Pose, false)
 	if m.kind != nil {
@@ -71,8 +71,25 @@ func (s *Entities) newMob(kind registry.ID, at geom.Vec3) *entity.Entity {
 // welcome asks whether a new being may appear in a level. Whoever is asked can see already where it is going to be.
 func (s *Entities) welcome(e *entity.Entity, l *tick.Level, why Reason) bool {
 	e.Dim = l.Dim.Key
+	if e.Extra != nil {
+		e.Extra.Put(savedReason, string(why))
+		if !e.Extra.Has(savedOrigin) {
+			e.Extra.Put(savedOrigin, doubles(e.Body.Pos))
+		}
+	}
+	if m, ok := e.Logic.(*Mob); ok {
+		m.wild = why == Naturally
+	}
 	return s.env.Listener.Spawning(e, l, why)
 }
+
+// What Paper saves about how something came into the world.
+const (
+	savedReason = "Paper.SpawnReason"
+	savedOrigin = "Paper.Origin"
+	grownWith   = "CHUNK_GEN" // the land
+	savedAware  = "Bukkit.Aware"
+)
 
 // appear puts a new being into a level unless somebody objects.
 func (s *Entities) appear(e *entity.Entity, l *tick.Level, why Reason) bool {
@@ -156,7 +173,7 @@ func (s *Entities) finish(e *entity.Entity, l *tick.Level, why Reason) {
 	case "Zombie":
 		if s.rand.Float64() < babyZombies {
 			s.SetGrowth(e, forever)
-			m.Modify(s.known.speed, out.Modifier{Key: babyKey, Amount: babySpeed, Op: addBase}, true)
+			m.Modify(s.known.speed, out.Modifier{Key: babyKey, Amount: s.rooms[l.Index].set.BabySpeed, Op: addBase}, true)
 		}
 		s.arm(m, l, hard)
 	case "Skeleton":

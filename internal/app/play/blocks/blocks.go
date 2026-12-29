@@ -54,7 +54,9 @@ type Env struct {
 	Chained int
 	// Conceals names places that clients must not learn about. It may be nil.
 	Conceals func(*tick.Level, geom.BlockPos) bool
-	Seed     uint64
+	// Frozen are the classes of blocks that keep their state, whatever is next to them.
+	Frozen []string
+	Seed   uint64
 }
 
 type Logger interface {

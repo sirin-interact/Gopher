@@ -23,6 +23,7 @@ const (
 	animalLight  = 8
 	surfaceSlime = 7
 	deepSlime    = 40
+	slimeSalt    = 987234911
 	caveSky      = 32
 )
 
@@ -129,7 +130,7 @@ func (s *Entities) count(r *room) {
 		}
 		for _, e := range r.ents.InChunk(p) {
 			m, ok := e.Logic.(*Mob)
-			if !ok || m.kind == nil || m.remains(e) {
+			if !ok || m.kind == nil || !r.set.CountAll && (!m.wild || m.remains(e)) {
 				continue
 			}
 			group := s.data.Entities[e.Type].Category
@@ -427,12 +428,13 @@ func (w *worker) slimes(d *dice, at geom.BlockPos) bool {
 	if r.difficulty == peaceful {
 		return false
 	}
-	if at.Y > 50 && at.Y < 70 && s.data.Tagged(biomes, "minecraft:allows_surface_slime_spawns", r.Biome(at)) && d.share() < 0.5 && d.share() < r.moon &&
+	set := &r.set.Slimes
+	if y := float64(at.Y); y > set.Low && y < set.High && s.data.Tagged(biomes, "minecraft:allows_surface_slime_spawns", r.Biome(at)) && d.share() < 0.5 && d.share() < r.moon &&
 		int32(r.brightness(at)) <= d.below(surfaceSlime+1) {
 		return true
 	}
 	p := at.Chunk()
-	return at.Y < deepSlime && d.below(10) == 0 && slimy(s.env.World, p.X, p.Z)
+	return float64(at.Y) < set.Deep && d.below(10) == 0 && (set.Everywhere || slimy(s.env.World, set.Salt, p.X, p.Z))
 }
 
 // commitSpawn lets one being appear, if there is still room for it.

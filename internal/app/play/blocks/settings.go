@@ -27,6 +27,13 @@ type Settings struct {
 	NoFrost   bool  // water does not freeze and snow does not lie
 	FireDelay int32 // ticks until fire spreads
 
+	CageEvery      int32 // ticks between two turns of a spawner, less than 1 for never
+	TNTCeiling     *int  // height above which lit TNT vanishes, nil for none
+	FallCeiling    *int  // height above which falling blocks break, nil for none
+	AnchoredTNT    bool  // water does not carry it away
+	NoKnockback    bool  // explosions push no beings
+	HopperShortens bool  // it does not look for vehicles inside of full blocks
+
 	PortalReach int32 // blocks from a traveller within which a new portal is made
 }
 
@@ -34,7 +41,7 @@ type Settings struct {
 func Usual() Settings {
 	return Settings{
 		BlockTicks: 65536, FluidTicks: 65536, Grass: 1, DryFarm: 1, WetFarm: 1, Cane: 3, Cactus: 3, Bamboo: 16, Tops: 11,
-		HopperPause: 8, HopperCheck: 1, HopperAmount: 1, Thunder: usualThunder, FireDelay: 30, PortalReach: 16,
+		HopperPause: 8, HopperCheck: 1, HopperAmount: 1, Thunder: usualThunder, FireDelay: 30, PortalReach: 16, CageEvery: 1,
 	}
 }
 

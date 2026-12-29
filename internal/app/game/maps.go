@@ -88,7 +88,7 @@ func (g *Game) seeker(t port.Treasurer) func(key.Key, uint8, chart.Quest, func(*
 // treasure makes a map in a chest lead somewhere, in worlds that have structures.
 func (g *Game) treasure(at blocks.Place, st item.Stack, want loot.Treasure) item.Stack {
 	name := g.data.Items[st.Item].Key
-	if maker, _ := g.levels.generator(at.Level.Dim); !g.levels.structures || maker != g.opt.Terrain || !strings.HasSuffix(string(name), "map") {
+	if maker, _ := g.levels.generator(at.Level.Dim); !g.levels.structures || g.land(at.Level).settings.NoTreasure || maker != g.opt.Terrain || !strings.HasSuffix(string(name), "map") {
 		return st
 	}
 	return g.atlas.Lead(st, at.Level.Dim.Key, want.Zoom, chart.Quest{From: at.Pos, Destination: want.Destination, Decoration: want.Decoration, Radius: want.Radius, Fresh: want.Fresh})

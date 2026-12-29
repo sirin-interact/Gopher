@@ -235,7 +235,11 @@ func (it *Item) wear(_ *entity.Entity, amount float32) int32 {
 }
 
 func (r *room) mergeBox(b *entity.Body) geom.AABB {
-	return entity.Grow(b.Box(), r.set.Merge, 0, r.set.Merge)
+	up := 0.0
+	if !r.set.FlatMerge {
+		up = max(r.set.Merge-0.5, 0)
+	}
+	return entity.Grow(b.Box(), r.set.Merge, up, r.set.Merge)
 }
 
 // partner reports whether something around e may flow together with it.

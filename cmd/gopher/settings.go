@@ -31,6 +31,21 @@ func beingsOf(w *config.World, dim key.Key) entities.Settings {
 		SpawnReach: int32(min(w.Spawning.Range, w.SimulationDistance)), Shared: !w.Spawning.PerPlayer, SpawnLight: int32(orElse(w.Spawning.MaxLight, -1)),
 		Groups: map[string]entities.Group{},
 	}
+	how := &w.Behavior
+	s.DullCaged, s.DullSwim, s.StillStands, s.NoCrits, s.KeepSprint = how.NerfSpawnerMobs, how.NerfedMobsSwim, !how.ArmorStandsTick, !how.PlayerCrits, !how.AttacksEndSprint
+	s.MildZombies, s.OnlyPlayersPush, s.LooseShots, s.CountAll = !how.ZombiesHuntVillagers, how.OnlyPlayersCollide, !how.ShotsKeepSpeed, w.Spawning.CountAll
+	s.Lead, s.BabySpeed, s.TrapOdds, s.FlatMerge, s.MostInOrb = how.LeashLength, how.BabyZombieSpeed, how.TrapHorseChance, how.ItemsMergeFlat, int32(how.MostExperience)
+	s.HangingCheck, s.BiteLeast, s.BiteMost = int32(how.HangingCheck), int32(how.FishingLeast), int32(how.FishingMost)
+	s.Slimes = entities.Slimes{Everywhere: how.Slimes.Everywhere, Salt: int64(how.Slimes.Salt), Deep: how.Slimes.ChunkHigh, Low: how.Slimes.SurfaceLow, High: how.Slimes.SurfaceHigh}
+	for name, most := range how.SaveLimits {
+		if most < 0 {
+			continue
+		}
+		if s.Saved == nil {
+			s.Saved = map[key.Key]int32{}
+		}
+		s.Saved[canonical(name)] = int32(most)
+	}
 	s.Unseen, s.Tireless, s.Fearful = w.Activation.IgnoreSpectators, w.Activation.WorkingVillagers, w.Activation.FrightenVillagers
 	for name, h := range w.Activation.Herds {
 		s.Dozes[herds[name]] = entities.Doze{Beyond: int32(h.Range), Every: int32(h.WakeEvery), For: int32(h.WakeFor), Most: int32(h.MostAwakened)}
@@ -97,6 +112,13 @@ func blocksOf(w *config.World) blocks.Settings {
 		Cane: int32(w.Heights.Cane), Cactus: int32(w.Heights.Cactus), Bamboo: int32(w.Heights.Bamboo), Tops: int32(w.Heights.BambooLeast),
 		HopperPause: int32(w.Hopper.Transfer), HopperCheck: int32(w.Hopper.Check), HopperAmount: int32(w.Hopper.Amount), HopperQuiet: w.Hopper.Silent,
 		NoFrost: !w.IceAndSnow, FireDelay: int32(w.FireTicks), PortalReach: int32(w.PortalCreateRadius),
+		CageEvery: int32(w.SpawnerTicks), AnchoredTNT: !w.TNTSwims, NoKnockback: !w.Knockback, HopperShortens: w.Hopper.Blind,
+	}
+	if w.TNTHeight.Set {
+		s.TNTCeiling = &w.TNTHeight.Value
+	}
+	if w.FallingHeight.Set {
+		s.FallCeiling = &w.FallingHeight.Value
 	}
 	if w.Thunder {
 		s.Thunder = w.ThunderChance
@@ -113,6 +135,17 @@ func blocksOf(w *config.World) blocks.Settings {
 		}
 	}
 	return s
+}
+
+// frozen names the classes of the blocks that the settings keep as they are.
+func frozen(c *config.Config) (classes []string) {
+	still := &c.FrozenBlocks
+	for class, on := range map[string]bool{"ChorusPlantBlock": still.Chorus, "HugeMushroomBlock": still.Mushrooms, "NoteBlock": still.Notes, "TripWireBlock": still.Strings} {
+		if on {
+			classes = append(classes, class)
+		}
+	}
+	return classes
 }
 
 // raiseLimits changes how high the values of attributes can get.

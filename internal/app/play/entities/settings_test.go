@@ -4,8 +4,10 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 func decided(change func(*Settings)) func(*Env) {
@@ -120,4 +122,189 @@ func TestAttempts(t *testing.T) {
 		}
 		equal(t, "attempts in 2800 ticks", n, int(2800/every))
 	}
+}
+
+func TestMobsOfSpawnersWithoutWill(t *testing.T) {
+	b := newMeadow(t, decided(func(set *Settings) { set.DullCaged = true }))
+	b.join("Anna", 0.5, 64, 0.5)
+	var e *entity.Entity
+	for e == nil {
+		e, _ = b.Uncage(b.level, geom.BlockPos{X: 5, Y: 64}, &Caged{Being: nbt.NewCompound().Put("id", "minecraft:zombie"), Rules: anywhere(), Reach: 2, Crowd: 6, Why: FromCage})
+	}
+	b.pass(60)
+	at := e.Body.Pos
+	b.pass(200)
+	equal(t, "place of a zombie near a player", e.Body.Pos, at)
+	b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: b.Players()[0].Entity}, 1)
+	b.shove(e, b.Players()[0].Entity, 1)
+	b.pass(20)
+	equal(t, "it can be pushed", e.Body.Pos != at, true)
+	back, err := b.Load(b.Save(e))
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "after a restart", back.Logic.(*Mob).Dull, true)
+	wild, _ := b.put("zombie", 8.5, 64, 0.5)
+	equal(t, "others", wild.Logic.(*Mob).Dull, false)
+}
+
+func anywhere() *nbt.Compound {
+	all := nbt.NewCompound().Put("min_inclusive", int32(0)).Put("max_inclusive", int32(15))
+	return nbt.NewCompound().Put("block_light_limit", all).Put("sky_light_limit", all)
+}
+
+func TestReasonsAreSaved(t *testing.T) {
+	b := newMeadow(t, nil)
+	e := b.Spawn(b.level, b.Types.ID("minecraft:cow"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Hatched)
+	saved := b.Save(e)
+	why, _ := saved.String("Paper.SpawnReason")
+	origin, _ := vector(saved, "Paper.Origin")
+	equal(t, "reason", why, string(Hatched))
+	equal(t, "origin", origin, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+}
+
+func TestLimitsCountWhatAppearedByItself(t *testing.T) {
+	for all, want := range map[bool]int32{false: 2, true: 3} {
+		b := newMeadow(t, decided(func(set *Settings) { set.CountAll = all }))
+		b.join("Anna", 0.5, 64, 0.5)
+		kind := b.Types.ID("minecraft:zombie")
+		b.Spawn(b.level, kind, geom.Vec3{X: 5.5, Y: 64, Z: 0.5}, Naturally)
+		b.Spawn(b.level, kind, geom.Vec3{X: 7.5, Y: 64, Z: 0.5}, FromCage)
+		old, err := b.Load(nbt.NewCompound().Put("id", "minecraft:zombie").Put("Pos", doubles(geom.Vec3{X: 9.5, Y: 64, Z: 0.5})))
+		if err != nil || b.Enter(old, b.level) != nil {
+			t.Fatal(err)
+		}
+		r := b.rooms[0]
+		r.zone.move(r)
+		b.count(r)
+		equal(t, "zombies that count", r.census.total[b.data.Entities[kind].Category], want)
+	}
+}
+
+func TestSettingsOfPlayersInAFight(t *testing.T) {
+	for _, off := range []bool{false, true} {
+		b := newMeadow(t, decided(func(set *Settings) { set.NoCrits, set.KeepSprint = off, off }))
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		cow, m := b.put("cow", 2, 64, 0.5)
+		m.Still = true
+		b.pass(40)
+		p.Fallen, p.Body.OnGround = 1, false
+		equal(t, "critical", b.blowOf(p, cow).crit, !off)
+		p.Fallen, p.Body.OnGround = 0, true
+		b.SetSprinting(p, true)
+		b.Attack(p, cow)
+		equal(t, "still runs", p.Flag(b.known.flags, flagSprinting), off)
+	}
+}
+
+func TestZombiesLeaveVillagersAlone(t *testing.T) {
+	for _, mild := range []bool{false, true} {
+		b := newMeadow(t, decided(func(set *Settings) { set.MildZombies = mild }))
+		v, m := b.put("villager", 6.5, 64, 0.5)
+		m.Still = true
+		_, z := b.put("zombie", 0.5, 64, 0.5)
+		for range 200 {
+			if b.pass(1); z.mind.target == v.ID {
+				break
+			}
+		}
+		equal(t, "hunts the villager", z.mind.target == v.ID, !mild)
+	}
+}
+
+func TestSettingsOfLeadsAndStands(t *testing.T) {
+	b := newMeadow(t, decided(func(set *Settings) { set.Lead, set.StillStands = 20, true }))
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	cow, m := b.put("cow", 16.5, 64, 0.5)
+	m.Still = true
+	b.Lead(cow, p.Entity)
+	b.pass(1)
+	b.tickLeads(&tick.Tick{})
+	equal(t, "holder at 16 blocks", b.HolderOf(cow), p.Entity)
+	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: -10.5, Y: 64, Z: 0.5}})
+	b.tickLeads(&tick.Tick{})
+	equal(t, "holder at 27 blocks", b.HolderOf(cow), (*entity.Entity)(nil))
+
+	still, _ := b.stand(t, geom.Vec3{X: 5.5, Y: 70, Z: 5.5})
+	lively, _ := b.stand(t, geom.Vec3{X: 7.5, Y: 70, Z: 5.5}, "Paper.CanTickOverride", int8(1))
+	b.pass(60)
+	equal(t, "heights", [2]bool{still.Body.Pos.Y == 70, lively.Body.Pos.Y == 64}, [2]bool{true, true})
+	if still.Age < 60 {
+		t.Errorf("a stand that does nothing is %d ticks old", still.Age)
+	}
+}
+
+func TestSettingsOfMerging(t *testing.T) {
+	heaps := func(flat bool) bool {
+		b := newLab(t, decided(func(set *Settings) { set.Merge, set.FlatMerge = 2.5, flat }))
+		floor(b)
+		b.blocks.Fill(3, 64, -3, 3, 65, 3, "stone")
+		x, y := b.drop("stone", 1, 2.5, 64, 0.5), b.drop("stone", 1, 3.5, 66, 0.5)
+		b.pass(90)
+		return alive(x) != alive(y)
+	}
+	equal(t, "items of different heights flow together", heaps(false), true)
+	equal(t, "without that", heaps(true), false)
+
+	b := newLab(t, decided(func(set *Settings) { set.MergeOrbs, set.MostInOrb = 4, 50 }))
+	b.Award(b.level, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, 120)
+	most := int32(0)
+	for e := range b.rooms[0].ents.All() {
+		most = max(most, e.Logic.(*Orb).Value)
+	}
+	equal(t, "points in the largest of the orbs", most, 50)
+}
+
+func TestLimitOfWhatIsSaved(t *testing.T) {
+	b := newMeadow(t, decided(func(set *Settings) { set.Saved = map[key.Key]int32{"minecraft:cow": 3} }))
+	for i := range 6 {
+		b.put("cow", float64(i)+1.5, 64, 0.5)
+		b.put("pig", float64(i)+1.5, 64, 2.5)
+	}
+	count := map[string]int{}
+	for _, c := range b.SaveChunk(b.level, geom.ChunkPos{}) {
+		name, _ := c.String("id")
+		count[name]++
+	}
+	equal(t, "cows and pigs", [2]int{count["minecraft:cow"], count["minecraft:pig"]}, [2]int{3, 6})
+}
+
+func TestSettingsOfSlimes(t *testing.T) {
+	count := func(set Slimes) (n int) {
+		b := newWild(t, oldBiome, &testSky{darkness: night})
+		b.rooms[0].set.Slimes = set
+		b.look(b.rooms[0])
+		w, d := &b.workers[0], dice(3)
+		w.enter(b.Entities, b.rooms[0])
+		for x := range int32(100) {
+			for range 20 {
+				if w.slimes(&d, geom.BlockPos{X: x*16 - 800, Y: 20}) {
+					n++
+					break
+				}
+			}
+		}
+		return n
+	}
+	usual := Usual().Slimes
+	some := count(usual)
+	usual.Everywhere = true
+	all := count(usual)
+	usual.Deep = 10
+	if none := count(usual); some == 0 || some > 30 || all < 70 || none != 0 {
+		t.Errorf("slimes in %d, %d and %d of 100 chunks", some, all, none)
+	}
+}
+
+func TestSettingsOfDespawning(t *testing.T) {
+	left := func(stay, gone int32) bool {
+		b := newMeadow(t, decided(func(set *Settings) {
+			set.Groups = map[string]Group{"monster": {Limit: -1, Every: -1, Stay: stay, Gone: gone}}
+		}))
+		b.join("Anna", 0.5, 64, 0.5)
+		b.put("zombie", 40.5, 64, 0.5)
+		b.pass(8)
+		return len(b.of("zombie")) > 0
+	}
+	equal(t, "a zombie 40 blocks away", [2]bool{left(-1, -1), left(-1, 36)}, [2]bool{true, false})
 }

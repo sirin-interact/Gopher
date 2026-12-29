@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -239,7 +240,8 @@ func load(t *testing.T, files map[string]string) *config.Config {
 	t.Helper()
 	dir := t.TempDir()
 	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+		path := filepath.Join(dir, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(content), 0o644)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -286,11 +288,13 @@ func TestUsualSettingsAreThoseOfTheGame(t *testing.T) {
 
 func TestSettingsOfWorlds(t *testing.T) {
 	c := load(t, map[string]string{
-		"server.properties": "rate-limit=100\n",
-		"bukkit.yml":        "spawn-limits: {monsters: 20}\nticks-per: {monster-spawns: 5}\n",
+		"server.properties":               "rate-limit=100\n",
+		"config/paper-world-defaults.yml": "misc: {max-leash-distance: 30}\nchunks: {entity-per-chunk-save-limit: {arrow: 8, snowball: -1}}\nfixes: {tnt-entity-height-nerf: 90}\n",
+		"config/paper-global.yml":         "block-updates: {disable-noteblock-updates: true}\n",
+		"bukkit.yml":                      "spawn-limits: {monsters: 20}\nticks-per: {monster-spawns: 5}\n",
 		"spigot.yml": "settings: {attribute: {maxHealth: {max: 5000}}}\n" +
 			"world-settings: {default: {entity-activation-range: {animals: 5, tick-inactive-villagers: false, villagers-work-immunity-for: 0, ignore-spectators: true, " +
-			"wake-up-inactive: {animals-max-per-tick: 3}}, mob-spawn-range: 4, growth: {sapling-modifier: 50, glowberry-modifier: 300, wheat-modifier: 100}, trident-despawn-rate: 7, arrow-despawn-rate: 9}}\n",
+			"wake-up-inactive: {animals-max-per-tick: 3}}, nerf-spawner-mobs: true, zombie-aggressive-towards-villager: false, hanging-tick-frequency: 5, mob-spawn-range: 4, growth: {sapling-modifier: 50, glowberry-modifier: 300, wheat-modifier: 100}, trident-despawn-rate: 7, arrow-despawn-rate: 9}}\n",
 	})
 	w, err := c.World("world")
 	if err != nil {
@@ -303,6 +307,12 @@ func TestSettingsOfWorlds(t *testing.T) {
 	}
 	if d := b.Dozes[entities.Animals]; d != (entities.Doze{Beyond: 5, Every: 1200, For: 100, Most: 3}) || b.Tireless || !b.Unseen {
 		t.Errorf("got %+v", b)
+	}
+	if want := map[key.Key]int32{"minecraft:arrow": 8}; !b.DullCaged || !b.MildZombies || b.Lead != 30 || b.HangingCheck != 5 || !maps.Equal(b.Saved, want) {
+		t.Errorf("got %+v", b)
+	}
+	if got := frozen(c); !slices.Equal(got, []string{"NoteBlock"}) || !w.TreasureMaps || *blocksOf(&w).TNTCeiling != 90 {
+		t.Errorf("got %q, %+v", got, blocksOf(&w))
 	}
 	if beingsOf(&w, overworld).Ceiling != nil {
 		t.Error("the overworld has a ceiling")

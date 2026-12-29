@@ -136,6 +136,16 @@ func (s *settings) decimal(key string, fallback float64) float64 {
 	return read(s, key, fallback, fallback, value.decimal)
 }
 
+// decimalOr reads a number that can be replaced by a word for the usual one.
+func (s *settings) decimalOr(key, word string, usual float64) float64 {
+	return read(s, key, usual, word, func(v value) (float64, error) {
+		if v.Value == word {
+			return usual, nil
+		}
+		return v.decimal()
+	})
+}
+
 // optional reads a number that can be replaced by a word.
 func (s *settings) optional(key, word string, low int) Int {
 	return read(s, key, Int{}, word, func(v value) (Int, error) {

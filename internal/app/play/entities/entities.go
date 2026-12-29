@@ -177,6 +177,7 @@ type room struct {
 	groups   []registry.Category   // with the limits of the settings
 	every    []int32               // ticks between the attempts of each group
 	lives    map[registry.ID]int32 // of items that do not last as long as others
+	saved    map[registry.ID]int32 // the most of a type that a chunk may have on the disk
 	fastLava bool
 
 	// What holds in the present tick, for the workers.

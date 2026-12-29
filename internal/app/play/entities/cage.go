@@ -61,6 +61,10 @@ func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.
 			return nil, true
 		}
 	}
+	if m, ok := e.Logic.(*Mob); ok && c.Why == FromCage && r.set.DullCaged {
+		m.Dull = true
+		e.Extra.PutBool(savedAware, false)
+	}
 	c.Refused = true
 	if !s.env.Listener.Releasing(e, l, at) || l.Ents.ByID(e.ID) != nil {
 		return nil, false

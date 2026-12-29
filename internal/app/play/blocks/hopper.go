@@ -110,6 +110,9 @@ func (l *level) reach(list []Port, at pos, side face) ([]Port, Place) {
 	if list = l.ports(list, at, side); len(list) > 0 {
 		return list, whose
 	}
+	if l.settings.HopperShortens && l.b.table.Any(whose.State, registry.Conducts) {
+		return list, whose
+	}
 	if cart, v := l.b.env.Beings.CargoIn(l.Level, block.Placed(fullBlock, at)); cart != nil {
 		whose.Cart = cart
 		return allPorts(list, v, nil), whose

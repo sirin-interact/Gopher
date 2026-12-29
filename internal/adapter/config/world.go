@@ -21,6 +21,13 @@ type World struct {
 	BlockTicks          int // scheduled ones in one tick
 	FluidTicks          int
 
+	SpawnerTicks  int // between two looks of a spawner, less than 1 for never
+	TNTHeight     Int // above which lit TNT vanishes
+	FallingHeight Int // above which falling blocks break
+	TNTSwims      bool
+	Knockback     bool // of explosions, for beings
+	TreasureMaps  bool
+
 	Growth      map[string]int // percent, by the names of the file
 	Heights     Heights
 	Hopper      Hopper
@@ -31,6 +38,7 @@ type World struct {
 
 	Spawning   Spawning
 	Activation Activation
+	Behavior   Behavior
 	Hunger     Hunger
 
 	ThunderChance          int // ticks of a chunk between two flashes, 0 for never
@@ -59,6 +67,7 @@ type Hopper struct {
 	Transfer, Check int // ticks
 	Amount          int
 	Silent          bool // without events
+	Blind           bool // to vehicles inside of full blocks
 }
 
 type AntiXray struct {
@@ -87,8 +96,9 @@ type Spawning struct {
 	Ticks     map[string]int // between attempts, 0 for never
 	Despawn   map[string]DespawnRange
 	PerPlayer bool
-	Range     int // chunks around a player
-	MaxLight  Int // block light in which monsters still spawn
+	Range     int  // chunks around a player
+	CountAll  bool // also mobs from spawners and plugins fill the limits
+	MaxLight  Int  // block light in which monsters still spawn
 }
 
 // Activation says when entities rest because no player is near.
@@ -97,6 +107,31 @@ type Activation struct {
 	IgnoreSpectators  bool
 	WorkingVillagers  bool // also while they rest
 	FrightenVillagers bool // those that rest wake up to flee
+}
+
+// Behavior is what single kinds of entities do.
+type Behavior struct {
+	NerfSpawnerMobs, NerfedMobsSwim bool
+	ArmorStandsTick, PlayerCrits    bool
+	AttacksEndSprint                bool
+	ZombiesHuntVillagers            bool
+	OnlyPlayersCollide              bool
+	ShotsKeepSpeed                  bool    // projectiles get the speed of whoever shoots them
+	LeashLength                     float64 // blocks at which one breaks
+	BabyZombieSpeed                 float64
+	TrapHorseChance                 float64 // for each point of difficulty
+	ItemsMergeFlat                  bool
+	MostExperience                  int            // in one orb, less than 1 for no limit
+	HangingCheck                    int            // ticks
+	FishingLeast, FishingMost       int            // ticks until something bites
+	SaveLimits                      map[string]int // entities of a type that are saved with one chunk
+	Slimes                          Slimes
+}
+
+type Slimes struct {
+	Everywhere                         bool
+	Salt                               int // of the chunks that have them
+	ChunkHigh, SurfaceLow, SurfaceHigh float64
 }
 
 type Herd struct {
@@ -155,7 +190,14 @@ func (s *settings) world(server Properties) World {
 			Check:    s.number("tick-rates.hopper-check", 1, 1, math.MaxInt32),
 			Amount:   s.number("hopper.amount", 1, 1, 64),
 			Silent:   s.flag("hopper.disable-move-event", false),
+			Blind:    s.flag("hopper.ignore-occluding-blocks", false),
 		},
+		SpawnerTicks:      s.number("tick-rates.mob-spawner", 1, -1, math.MaxInt32),
+		TNTHeight:         s.optional("fixes.tnt-entity-height-nerf", disabled, math.MinInt32),
+		FallingHeight:     s.optional("fixes.falling-block-height-nerf", disabled, math.MinInt32),
+		TNTSwims:          !s.flag("fixes.prevent-tnt-from-moving-in-water", false),
+		Knockback:         !s.flag("environment.disable-explosion-knockback", false),
+		TreasureMaps:      s.flag("environment.treasure-maps.enabled", true),
 		GrassSpread:       s.number("tick-rates.grass-spread", 1, 0, math.MaxInt32),
 		DryFarmland:       s.number("tick-rates.dry-farmland", 1, 0, math.MaxInt32),
 		WetFarmland:       s.number("tick-rates.wet-farmland", 1, 0, math.MaxInt32),
@@ -174,6 +216,7 @@ func (s *settings) world(server Properties) World {
 
 		Spawning:   s.spawning(),
 		Activation: s.activation(),
+		Behavior:   s.behavior(),
 		Hunger: Hunger{
 			Combat:       s.decimal("hunger.combat-exhaustion", 0.1),
 			JumpSprint:   s.decimal("hunger.jump-sprint-exhaustion", 0.2),
@@ -203,7 +246,8 @@ func (s *settings) world(server Properties) World {
 
 const (
 	tallest      = 4064 // that a world can be
-	widestSearch = 128  // blocks to each side, more would hold up the server
+	longestWait  = 1 << 30
+	widestSearch = 128 // blocks to each side, more would hold up the server
 )
 
 var plants = []string{
@@ -217,6 +261,36 @@ func (s *settings) distance(key string, server, low int) int {
 		return min(d.Value, maxDistance)
 	}
 	return server
+}
+
+func (s *settings) behavior() Behavior {
+	const acts, spawns = "entities.behavior.", "entities.spawning."
+	return Behavior{
+		NerfSpawnerMobs:      s.flag(spawns+"spawner-mobs.nerf", false),
+		NerfedMobsSwim:       s.flag(spawns+"spawner-mobs.nerfed-should-jump", false),
+		ArmorStandsTick:      s.flag("entities.armor-stands.tick", true),
+		PlayerCrits:          !s.flag(acts+"disable-player-crits", false),
+		AttacksEndSprint:     !s.flag("misc.disable-sprint-interruption-on-attack", false),
+		ZombiesHuntVillagers: s.flag(acts+"zombie-aggressive-towards-villager", true),
+		OnlyPlayersCollide:   s.flag("collisions.only-players-collide", false),
+		ShotsKeepSpeed:       !s.flag("misc.disable-relative-projectile-velocity", false),
+		LeashLength:          s.decimalOr("misc.max-leash-distance", byGame, 12),
+		BabyZombieSpeed:      s.decimal(acts+"baby-zombie-movement-modifier", 0.5),
+		TrapHorseChance:      s.decimalOr(spawns+"skeleton-horse-thunder-spawn-chance", byGame, 0.01),
+		ItemsMergeFlat:       s.flag(acts+"only-merge-items-horizontally", false),
+		MostExperience:       s.number(acts+"experience-merge-max-value", -1, math.MinInt32, math.MaxInt32),
+		HangingCheck:         s.number("tick-rates.hanging-entity-check", 100, 1, math.MaxInt32),
+		FishingLeast:         s.number("fishing-time-range.minimum", 100, 0, longestWait),
+		FishingMost:          s.number("fishing-time-range.maximum", 600, 0, longestWait),
+		SaveLimits:           s.numbers("chunks.entity-per-chunk-save-limit", map[string]int{}),
+		Slimes: Slimes{
+			Everywhere:  s.flag(spawns+"all-chunks-are-slime-chunks", false),
+			Salt:        int(s.decimalOr(spawns+"slime-chunk-seed", byGame, 987234911)),
+			ChunkHigh:   s.decimal(spawns+"slime-spawn-height.slime-chunk.maximum", 40),
+			SurfaceLow:  s.decimal(spawns+"slime-spawn-height.surface-biome.minimum", 50),
+			SurfaceHigh: s.decimal(spawns+"slime-spawn-height.surface-biome.maximum", 70),
+		},
+	}
 }
 
 func (s *settings) activation() Activation {
@@ -256,6 +330,7 @@ func (s *settings) spawning() Spawning {
 		Limits: map[string]int{}, Ticks: map[string]int{}, Despawn: map[string]DespawnRange{},
 		PerPlayer: s.flag(prefix+"per-player-mob-spawns", true),
 		Range:     s.number(prefix+"mob-spawn-range", 8, 0, math.MaxInt32),
+		CountAll:  s.flag(prefix+"count-all-mobs-for-spawning", false),
 		MaxLight:  s.optional(prefix+"monster-spawn-max-light-level", byGame, 0),
 	}
 	for _, c := range []struct {

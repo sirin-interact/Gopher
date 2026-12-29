@@ -133,7 +133,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 46+53+135 || count["silent"] != 7+20+14+4+6 {
+	if count["honoured"] != 46+57+165 || count["silent"] != 7+20+14+4+6 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -142,11 +142,11 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 		count        int
 	}{
 		{"server.properties", "", unsupported.properties, 19},
-		{"global", "", unsupported.global, 54},
-		{"world", "", unsupported.world, 151},
+		{"global", "", unsupported.global, 50},
+		{"world", "", unsupported.world, 116},
 		{"bukkit", "", unsupported.bukkit, 3},
 		{"spigot", "", unsupported.spigot, 6},
-		{"spigot", "world-settings.default.", unsupported.spigotWorld, 31},
+		{"spigot", "world-settings.default.", unsupported.spigotWorld, 27},
 	} {
 		n := 0
 		eachLeaf(table.prefix, table.root, func(key string, leaf *yaml.Node) {
@@ -261,13 +261,13 @@ func TestWorldFiles(t *testing.T) {
 	folder := files{
 		"server.properties": "white-list=false\n",
 		worldPath:           "chunks: {view-distance: 6, simulation-distance: 5}\n",
-		former:              "chunks: {view-distance: 3}\ntick-rates: {mob-spawner: 9}\n",
+		former:              "chunks: {view-distance: 3}\ntick-rates: {container-update: 9}\n",
 	}
 	c, log := folder.load(t)
 	if w := world(t, c, "world", place, former); w.ViewDistance != 3 || w.SimulationDistance != 5 {
 		t.Errorf("former place: got %+v", w)
 	}
-	if len(log.warn) != 1 || !strings.HasSuffix(log.warn[0], "tick-rates.mob-spawner in "+former) {
+	if len(log.warn) != 1 || !strings.HasSuffix(log.warn[0], "tick-rates.container-update in "+former) {
 		t.Errorf("got %q", log.warn)
 	}
 	folder[place] = "chunks: {view-distance: 4}\n"

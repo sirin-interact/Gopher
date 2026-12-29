@@ -380,7 +380,7 @@ func (s *Entities) Signal(l *tick.Level, at geom.BlockPos, side geom.Face) int {
 // --- the wall it hangs on -----------------------------------------------------------------------------------------------
 
 func (h *Hanging) bind(s *Entities, l *tick.Level, id entity.ID) {
-	h.wait = 1 + int32(id)%looksEvery
+	h.wait = 1 + int32(id)%s.rooms[l.Index].set.HangingCheck
 	h.fall = func(*tick.Tick) { s.comeDown(l, id) }
 }
 
@@ -388,7 +388,7 @@ func (h *Hanging) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Int
 	if h.wait--; h.wait > 0 {
 		return dst
 	}
-	if h.wait = looksEvery; e.Body.Pos.Y < float64(w.room.Dim.MinY-voidDepth) {
+	if h.wait = w.room.set.HangingCheck; e.Body.Pos.Y < float64(w.room.Dim.MinY-voidDepth) {
 		return append(dst, removeLater(e.ID))
 	}
 	if !w.s.holds(w.room, w.space, e, h) {
