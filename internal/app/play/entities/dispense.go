@@ -29,7 +29,7 @@ func (s *Entities) Dispense(kind string, d Dispenser) (left item.Stack, ok bool)
 	case "shoot_projectile":
 		return used, s.dispenseShot(d)
 	case "spawn_mob":
-		return used, s.Hatch(d.Level, d.Item, middle(front), Dispensed) != nil
+		return used, s.Hatch(d.Level, nil, d.Item, middle(front), Dispensed) != nil
 	case "place_boat":
 		return used, s.dispenseBoat(d, front)
 	case "place_armor_stand":
@@ -94,7 +94,7 @@ func (s *Entities) dispenseBoat(d Dispenser, front geom.BlockPos) bool {
 	case !wet(beside(front, geom.Down)):
 		return false
 	}
-	return s.launch(d.Level, kind, at, yawTo(facing(d.Way)), d.Item, nil) != nil
+	return s.launch(d.Level, kind, at, yawTo(facing(d.Way)), d.Item, nil, nil) != nil
 }
 
 func (s *Entities) dispenseCart(d Dispenser, front geom.BlockPos) bool {
@@ -106,7 +106,7 @@ func (s *Entities) dispenseCart(d Dispenser, front geom.BlockPos) bool {
 		if state, _ := d.Level.Blocks.Get(p); s.tracks[state] != nil {
 			at := middle(p)
 			at.Y += railHeight
-			return s.launch(d.Level, kind, at, 0, d.Item, nil) != nil
+			return s.launch(d.Level, kind, at, 0, d.Item, nil, nil) != nil
 		}
 	}
 	return false

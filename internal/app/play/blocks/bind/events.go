@@ -4,6 +4,7 @@ package bind
 import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -49,6 +50,14 @@ func idOf(e *entity.Entity) int32 {
 	}
 	e.Seen = true
 	return int32(e.ID)
+}
+
+// asks tells plugins about something that by is doing, and reports whether by is still there and alive: otherwise its items lie around or are saved, and nothing may come of them any more.
+func (l Events) asks(e event.Event, by *entity.Entity) bool {
+	x := entities.LivingOf(by)
+	lives := x != nil && !x.Dead()
+	l.Bus.Fire(e)
+	return !lives || !x.Dead() && by.Removed == entity.Alive
 }
 
 func idOfPlayer(p blocks.Player) int32 {
@@ -135,8 +144,7 @@ func (l Events) Placing(p blocks.Player, at blocks.Place, old registry.State, mo
 		P: idOfPlayer(p), W: int32(at.Level.Index), Block: at.Pos, Old: old, S: at.State, More: toSets(more), Against: against, Held: p.Held(off),
 		Hand: hand(off), Build: true,
 	}
-	l.Bus.Fire(&e)
-	return !e.Cancelled && e.Build
+	return l.asks(&e, p.Body()) && !e.Cancelled && e.Build
 }
 
 func (l Events) Using(p blocks.Player, at blocks.Place, c *blocks.Click) (block, item bool) {
@@ -147,8 +155,7 @@ func (l Events) Using(p blocks.Player, at blocks.Place, c *blocks.Click) (block,
 		P: idOfPlayer(p), Action: rightClickBlock, Hand: hand(c.Off), Held: c.Stack, Block: at.Pos, Face: uint8(c.Side), At: c.Cursor,
 		UseBlock: resultPlay, UseItem: resultPlay,
 	}
-	l.Bus.Fire(&e)
-	if e.Cancelled {
+	if !l.asks(&e, p.Body()) || e.Cancelled {
 		return false, false
 	}
 	return e.UseBlock != resultDeny, e.UseItem != resultDeny
@@ -159,8 +166,7 @@ func (l Events) Filling(p blocks.Player, at blocks.Place, side geom.Face, take, 
 		return true
 	}
 	e := event.PlayerBucket{P: idOfPlayer(p), Block: at.Pos, Clicked: at.Pos, Face: uint8(side), Fill: take, Bucket: p.Held(off), Hand: hand(off)}
-	l.Bus.Fire(&e)
-	return !e.Cancelled
+	return l.asks(&e, p.Body()) && !e.Cancelled
 }
 
 func (l Events) Writing(p blocks.Player, at blocks.Place, front bool, lines *[4]text.Text) bool {
@@ -253,8 +259,7 @@ func (l Events) Igniting(at blocks.Place, why blocks.Spark, by *entity.Entity, f
 		return true
 	}
 	e := event.BlockIgnite{W: int32(at.Level.Index), Block: at.Pos, Cause: uint8(why), By: idOf(by), From: from}
-	l.Bus.Fire(&e)
-	return !e.Cancelled
+	return l.asks(&e, by) && !e.Cancelled
 }
 
 func locationOf(at blocks.Place) event.Loc {
@@ -342,8 +347,7 @@ func (l Events) Touching(by *entity.Entity, at blocks.Place, to registry.State) 
 		return true
 	}
 	e := event.EntityChangeBlock{ID: idOf(by), W: int32(at.Level.Index), Block: at.Pos, To: to}
-	l.Bus.Fire(&e)
-	return !e.Cancelled
+	return l.asks(&e, by) && !e.Cancelled
 }
 
 func (l Events) Triggering(by *entity.Entity, at blocks.Place) bool {
@@ -399,9 +403,9 @@ func (l Events) Storing(p blocks.Player, at blocks.Place, book *item.Stack) bool
 		return true
 	}
 	e := event.LecternInsert{P: idOfPlayer(p), Block: at.Pos, It: *book}
-	l.Bus.Fire(&e)
+	lives := l.asks(&e, p.Body())
 	*book = e.It
-	return !e.Cancelled
+	return lives && !e.Cancelled
 }
 
 func (l Events) Crafting(at blocks.Place, recipe key.Key, made *item.Stack) bool {

@@ -241,8 +241,8 @@ func merged(old, now any) any {
 	return a
 }
 
-// Hatch is Spawn for the being in an egg or a bucket, with everything the item says about it.
-func (s *Entities) Hatch(l *tick.Level, st item.Stack, at geom.Vec3, why Reason) *entity.Entity {
+// Hatch is Spawn for the being in an egg or a bucket, with everything the item says about it. by is the player who pays with the item, or nil.
+func (s *Entities) Hatch(l *tick.Level, by *Player, st item.Stack, at geom.Vec3, why Reason) *entity.Entity {
 	kind := s.data.Items[st.Item].Entity
 	if data, ok := s.own(st, "minecraft:entity_data").(*nbt.Compound); ok {
 		name, _ := data.String("id")
@@ -270,7 +270,7 @@ func (s *Entities) Hatch(l *tick.Level, st item.Stack, at geom.Vec3, why Reason)
 		}
 		e = fresh
 	}
-	if !s.appear(e, l, why) {
+	if by != nil && !s.bring(by, e, l, why) || by == nil && !s.appear(e, l, why) {
 		return nil
 	}
 	return e

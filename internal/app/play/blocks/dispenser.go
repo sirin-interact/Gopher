@@ -268,7 +268,7 @@ func (d *dispensing) emptyBucket() bool {
 		}
 		fluid = k.water
 	}
-	if fluid != block.Air && (!d.l.inside(d.front()) || !d.l.empty(d.front(), fluid, d.stack)) {
+	if fluid != block.Air && (!d.l.inside(d.front()) || !d.l.empty(d.front(), fluid, d.stack, func() {})) {
 		return false
 	}
 	d.spend(one(k.bucket))

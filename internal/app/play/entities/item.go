@@ -391,7 +391,7 @@ func (s *Entities) Throw(p *Player, st item.Stack) bool {
 	e := s.throwItem(p.Entity, st)
 	it := e.Logic.(*Item)
 	it.Thrower, e.Dim = p.UUID, p.Dim
-	if !s.env.Listener.Dropping(p, e) {
+	if !s.env.Listener.Dropping(p, e) && alive(p.Entity) {
 		s.takeBack(p, it.Stack)
 		return false
 	}

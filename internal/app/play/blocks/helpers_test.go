@@ -743,6 +743,8 @@ func (b *builder) SetHome(_ *tick.Level, p geom.BlockPos) bool {
 	return was != p
 }
 
+func (b *builder) Hand() int { return 0 }
+
 func (b *builder) Held(off bool) item.Stack {
 	if off {
 		return b.hands[1]

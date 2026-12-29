@@ -137,7 +137,7 @@ func TestItemsDoNotSayWhereBeingsAppear(t *testing.T) {
 		egg := b.stack("cow_spawn_egg", 1)
 		egg.Patch = &item.Patch{Set: []item.Value{{Type: b.data.ID("minecraft:data_component_type", "minecraft:entity_data"),
 			Data: nbt.NewCompound().Put("id", "minecraft:cow").Put("Pos", doubles(geom.Vec3{X: 90, Y: 70, Z: 90})).Put("Age", int32(-300))}}}
-		cow := b.Hatch(b.level, egg, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, FromBucket)
+		cow := b.Hatch(b.level, nil, egg, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, FromBucket)
 		want := 0.5
 		if banned == nil {
 			want = 90

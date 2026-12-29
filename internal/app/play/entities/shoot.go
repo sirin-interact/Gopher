@@ -108,7 +108,9 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	e.Next, e.Dim = *b, l.Dim.Key
 	s.wrap(e, p)
 	e.Dim = l.Dim.Key
-	if p, ok := s.playerOf(x.By); ok && x.Thrown != nil && (!s.env.Listener.Throwing(p, e, x.Thrown) || !alive(x.By)) {
+	by := LivingOf(x.By)
+	lives := by != nil && !by.Dead()
+	if p, ok := s.playerOf(x.By); ok && x.Thrown != nil && (!s.env.Listener.Throwing(p, e, x.Thrown) || !alive(x.By) || lives && by.Dead()) {
 		return nil
 	}
 	if x.Bow != nil && x.By != nil {
@@ -119,7 +121,7 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 			return e
 		}
 	}
-	if !s.env.Listener.Launching(e, x.By) || x.By != nil && !alive(x.By) {
+	if !s.env.Listener.Launching(e, x.By) || x.By != nil && !alive(x.By) || lives && by.Dead() {
 		return nil
 	}
 	if x.Bow != nil && !x.Bow.Uses && p.Pickup == Anybody {
@@ -187,7 +189,7 @@ func (s *Entities) ShootFrom(by *entity.Entity, x Shot, lift float32) *entity.En
 	yaw, pitch := float64(look.Yaw+x.Turn)*math.Pi/180, float64(look.Pitch)*math.Pi/180
 	x.Way = geom.Vec3{X: -math.Sin(yaw) * math.Cos(pitch), Y: -math.Sin(pitch - float64(lift)*math.Pi/180), Z: math.Cos(yaw) * math.Cos(pitch)}
 	e := s.Shoot(s.Level(by), x)
-	if e != nil && !s.roomOf(by).set.LooseShots {
+	if r := s.roomOf(by); e != nil && r != nil && !r.set.LooseShots {
 		known := by.Body.Vel
 		if p, ok := by.Logic.(*Player); ok {
 			known = p.went
