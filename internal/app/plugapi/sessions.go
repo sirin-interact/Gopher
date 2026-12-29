@@ -3,6 +3,7 @@ package plugapi
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -19,6 +20,9 @@ import (
 func (a *API) Sessions() session.Events { return crowd{a} }
 
 type crowd struct{ *API }
+
+// knownChannels tells the host what a client has registered before the game, for which there is no event.
+const knownChannels = "gopher:channels"
 
 // shown turns a message that nobody sees into none at all.
 func shown(t *text.Text) *text.Text {
@@ -137,6 +141,9 @@ func (c crowd) Login(a port.LoginAttempt, v *port.Admission) {
 
 func (c crowd) Joined(p *session.Player, message *text.Text) {
 	id := c.meet(p).id
+	if list := p.Channels(); len(list) > 0 && c.bus.Wants(event.KindPluginMessage) {
+		c.bus.Fire(&event.PluginMessage{P: id, Channel: knownChannels, Data: []byte(strings.Join(list, "\x00"))})
+	}
 	if !c.bus.Wants(event.KindPlayerJoin) {
 		return
 	}
