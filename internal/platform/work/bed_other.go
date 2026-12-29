@@ -17,3 +17,4 @@ type bed struct{ woken chan struct{} }
 func (b *bed) prepare() { b.woken = make(chan struct{}, 1) }
 func (b *bed) sleep()   { <-b.woken }
 func (b *bed) wake()    { b.woken <- struct{}{} }
+func (b *bed) close()   {}

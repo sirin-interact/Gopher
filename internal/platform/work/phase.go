@@ -27,7 +27,7 @@ func Split(procs int) (phase, background int) {
 type phaseWorker struct {
 	parked atomic.Bool
 	bed    bed
-	_      [cacheLine - 16]byte
+	_      [cacheLine]byte
 }
 
 // PhasePool is the Pool of the tick. Its workers claim items in order, so the most expensive items belong first.
@@ -151,6 +151,9 @@ func (p *PhasePool) Close() {
 	p.closed.Store(true)
 	p.unpark(len(p.workers))
 	p.exited.Wait()
+	for i := 1; i < len(p.workers); i++ {
+		p.workers[i].bed.close()
+	}
 }
 
 // unpark makes sure that the first n workers are awake or about to be.
