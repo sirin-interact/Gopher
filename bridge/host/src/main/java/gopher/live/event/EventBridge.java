@@ -1,5 +1,6 @@
 package gopher.live.event;
 
+import gopher.boot.HostContext;
 import gopher.gen.Event;
 import gopher.live.Live;
 import gopher.plugin.PluginHost;
@@ -37,6 +38,7 @@ public final class EventBridge {
         ProgressEvents.register(this);
         HandEvents.register(this);
         DataEvents.register(this);
+        WindowEvents.register(this);
     }
 
     /** Names the events of the API that a listener may be registered for to get this one of the core. */
@@ -75,6 +77,11 @@ public final class EventBridge {
             return false;
         }
         return true;
+    }
+
+    /** Some events are missing in older versions of the API. */
+    static boolean exists(String event) {
+        return HostContext.current().synthesizer().exists(event);
     }
 
     static boolean hasListener(HandlerList list) {

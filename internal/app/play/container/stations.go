@@ -184,15 +184,34 @@ func (s *Screen) Stonecutter(st Station) *Window {
 		}
 		return w.to(w.otherRow(at))
 	}
+	named := func(name key.Key) int {
+		return slices.IndexFunc(choices, func(c *recipe.Cutting) bool { return c.Name == name })
+	}
 	w.button = func(n int32) {
 		made.Offer()
-		if n >= 0 && int(n) < len(choices) {
-			picked = int(n)
+		if n < 0 || int(n) >= len(choices) {
+			return
+		}
+		if n, ok := s.chosen(w, choices[n].Name, int(n), named); ok {
+			picked = n
 			w.again(made)
 		}
 	}
 	w.props = func(p *properties) { p.add(int16(picked)) }
 	return w
+}
+
+// chosen asks the listener about a choice in a window and returns the one that counts. find looks for what the window offers by then.
+func (s *Screen) chosen(w *Window, name key.Key, n int, find func(key.Key) int) (int, bool) {
+	if s.listener == nil {
+		return n, true
+	}
+	ok := s.listener.Choosing(w, &name)
+	if n = find(name); !ok || n < 0 || s.Window() != w {
+		s.Resend()
+		return n, false
+	}
+	return n, true
 }
 
 // loom keeps the patterns a player can choose from.
@@ -231,10 +250,14 @@ func (s *Screen) Loom(st Station) *Window {
 		}
 		return w.to(w.otherRow(at))
 	}
+	named := func(name key.Key) int { return slices.Index(l.patterns, c.ID(patternRegistry, name)) }
 	w.button = func(n int32) {
 		made.Offer()
-		if n >= 0 && int(n) < len(l.patterns) {
-			l.picked = int(n)
+		if n < 0 || int(n) >= len(l.patterns) {
+			return
+		}
+		if n, ok := s.chosen(w, c.Name(patternRegistry, l.patterns[n]), int(n), named); ok {
+			l.picked = n
 			w.again(made)
 		}
 	}
@@ -346,7 +369,14 @@ func (s *Screen) Beacon(st Station, b *Beacon) *Window {
 		if payment.Get(0).Empty() || !b.allows(c, primary, secondary) {
 			return
 		}
-		payment.Take(0, 1)
+		pays := true
+		if s.listener != nil && (!s.listener.Tuning(w, &primary, &secondary, &pays) || s.Window() != w || !b.allows(c, primary, secondary)) {
+			s.Resend()
+			return
+		}
+		if pays {
+			payment.Take(0, 1)
+		}
 		b.Primary, b.Secondary = primary, secondary
 		w.used()
 	}

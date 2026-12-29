@@ -7,6 +7,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/session"
@@ -14,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -74,6 +76,13 @@ func TestNothingWithoutListeners(t *testing.T) {
 			catch   = entities.Catch{Hook: it}
 			color   uint8
 			levels  []enchant.Level
+			name    key.Key
+			effect  registry.ID
+			state   registry.State
+			flag    bool
+			deal    container.Deal
+			feats   = r.api.Feats()
+			at      = &container.Window{Station: container.Station{At: &geom.BlockPos{}}}
 		)
 		for name, report := range map[string]func(){
 			"ping":       func() { crowd.Ping(ctx, query, &reply) },
@@ -156,6 +165,15 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"speed":       func() { beings.Hurling(p, geom.Vec3{}) },
 			"clothes":     func() { beings.Dresses() },
 			"grid":        func() { windows.Making(w, &stack, false) },
+			"crafted":     func() { windows.Crafted(w, stack) },
+			"choice":      func() { windows.Choosing(w, &name) },
+			"beacon":      func() { windows.Tuning(at, &effect, &effect, &flag) },
+			"furnace":     func() { windows.Emptying(at, stack, &number) },
+			"bundle":      func() { windows.Scrolled(w, 0, 0, 1) },
+			"offer":       func() { windows.Selecting(w, 0) },
+			"trade":       func() { windows.Trading(w, &deal) },
+			"worn anvil":  func() { r.api.Worn(p, w, 0, &state) },
+			"place":       func() { feats.Carrying(p, 0, stack, stack) },
 			"offers":      func() { windows.Offering(w, stack, 0, nil) },
 			"enchantment": func() { windows.Enchanting(w, stack, 0, &number, &levels) },
 			"arm":         func() { r.api.Swinging(p, false) },

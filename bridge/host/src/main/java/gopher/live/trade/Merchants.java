@@ -78,7 +78,7 @@ public final class Merchants {
     }
 
     /** The merchant with a number, or null when a plugin has let go of it. */
-    private static Merchant byId(int id) {
+    public static Merchant byId(int id) {
         if (id > FIRST) {
             return Live.entities().byId(id) instanceof Merchant merchant ? merchant : null;
         }
@@ -131,6 +131,15 @@ public final class Merchants {
             all.set(index, Offer.write(offer));
             store(id, all);
         }
+    }
+
+    /** An offer in the form of the core that a player is about to accept. */
+    public static MerchantRecipe offer(byte[] form, int id, int index) {
+        return Offer.read((Compound) ((Compound) NbtReader.network(form)).list(LIST).getFirst(), id, index);
+    }
+
+    public static byte[] written(MerchantRecipe offer) {
+        return NbtWriter.network(Compound.of(LIST, List.of(Offer.write(offer))));
     }
 
     private static MerchantRecipe offer(int id, int index) {

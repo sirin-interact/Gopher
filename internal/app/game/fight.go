@@ -105,8 +105,8 @@ func (w shops) Open(p *entities.Player, trader *entity.Entity, t *container.Trad
 		return false
 	}
 	pay := t.Traded
-	t.Traded = func(o *item.Offer) {
-		pay(o)
+	t.Traded = func(o *item.Offer, gives bool) {
+		pay(o, gives)
 		w.progress.Happened(p, "minecraft:villager_trade", progress.Happening{Item: o.Result, Entity: trader})
 	}
 	window := who.screen.Merchant(container.Station{

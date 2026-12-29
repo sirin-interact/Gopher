@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x3462682436467167
+const Schema uint64 = 0x4ffdee79f2a1453e
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -4010,7 +4010,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [302]Event{
+var events = [420]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -4161,6 +4161,16 @@ var events = [302]Event{
 	252: {Name: "BeaconEffect", Async: false, write: eventBeaconEffect, read: answerBeaconEffect},
 	253: {Name: "PlayerEditBook", Async: false, write: eventPlayerEditBook, read: answerPlayerEditBook},
 	254: {Name: "PlayerNameEntity", Async: false, write: eventPlayerNameEntity, read: answerPlayerNameEntity},
+	410: {Name: "SlotChange", Async: false, write: eventSlotChange, read: answerSlotChange},
+	411: {Name: "TradeDone", Async: false, write: eventTradeDone, read: answerTradeDone},
+	412: {Name: "TradeSelect", Async: false, write: eventTradeSelect, read: answerTradeSelect},
+	413: {Name: "TakeMade", Async: false, write: eventTakeMade, read: answerTakeMade},
+	414: {Name: "ItemCrafted", Async: false, write: eventItemCrafted, read: answerItemCrafted},
+	415: {Name: "WindowChoice", Async: false, write: eventWindowChoice, read: answerWindowChoice},
+	416: {Name: "BeaconChoice", Async: false, write: eventBeaconChoice, read: answerBeaconChoice},
+	417: {Name: "FurnaceExtract", Async: false, write: eventFurnaceExtract, read: answerFurnaceExtract},
+	418: {Name: "AnvilWear", Async: false, write: eventAnvilWear, read: answerAnvilWear},
+	419: {Name: "BundleChoice", Async: false, write: eventBundleChoice, read: answerBundleChoice},
 	300: {Name: "DataRenewed", Async: false, write: eventDataRenewed, read: answerDataRenewed},
 	301: {Name: "PlayerSpectate", Async: false, write: eventPlayerSpectate, read: answerPlayerSpectate},
 }
@@ -7808,6 +7818,250 @@ func answerPlayerNameEntity(args *msg.Reader, ev event.Event) error {
 	}
 	e.Cancelled = changed>>31 != 0
 	return err
+}
+
+func eventSlotChange(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.SlotChange)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.Raw)
+	res.Item(e.Was)
+	res.Item(e.Now)
+	res.Bool(e.Counts)
+	return true
+}
+
+func answerSlotChange(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.SlotChange)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Counts = args.Bool()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
+func eventTradeDone(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.TradeDone)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.ID)
+	res.I32(e.Index)
+	res.NBT(e.Offer)
+	res.Bool(e.Gives)
+	res.Bool(e.Uses)
+	return true
+}
+
+func answerTradeDone(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000007)
+	e := ev.(*event.TradeDone)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Offer = args.NBT()
+	}
+	if changed&0x2 != 0 {
+		next.Gives = args.Bool()
+	}
+	if changed&0x4 != 0 {
+		next.Uses = args.Bool()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventTradeSelect(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.TradeSelect)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.View)
+	res.I32(e.Index)
+	return true
+}
+
+func answerTradeSelect(args *msg.Reader, ev event.Event) error {
+	ev.(*event.TradeSelect).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventTakeMade(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.TakeMade)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.View)
+	res.I16(e.Raw)
+	res.U8(e.Click)
+	res.U8(e.Action)
+	res.I8(e.Hotbar)
+	return true
+}
+
+func answerTakeMade(args *msg.Reader, ev event.Event) error {
+	ev.(*event.TakeMade).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventItemCrafted(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.ItemCrafted)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Item(e.It)
+	return true
+}
+
+func answerItemCrafted(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventWindowChoice(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.WindowChoice)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.View)
+	res.Str(e.Choice)
+	return true
+}
+
+func answerWindowChoice(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.WindowChoice)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Choice = args.Str()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventBeaconChoice(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.BeaconChoice)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Pos(e.Block)
+	res.I32(e.Primary)
+	res.I32(e.Secondary)
+	res.Bool(e.Uses)
+	return true
+}
+
+func answerBeaconChoice(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000007)
+	e := ev.(*event.BeaconChoice)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Primary = args.I32()
+	}
+	if changed&0x2 != 0 {
+		next.Secondary = args.I32()
+	}
+	if changed&0x4 != 0 {
+		next.Uses = args.Bool()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventFurnaceExtract(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.FurnaceExtract)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Pos(e.Block)
+	res.Item(e.It)
+	res.I32(e.XP)
+	return true
+}
+
+func answerFurnaceExtract(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.FurnaceExtract)
+	next := *e
+	if changed&0x1 != 0 {
+		next.XP = args.I32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
+func eventAnvilWear(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.AnvilWear)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.View)
+	res.State(e.S)
+	res.State(e.To)
+	return true
+}
+
+func answerAnvilWear(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.AnvilWear)
+	next := *e
+	if changed&0x1 != 0 {
+		next.To = args.State()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventBundleChoice(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.BundleChoice)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.View)
+	res.I32(e.Raw)
+	res.Item(e.It)
+	res.I32(e.Was)
+	res.I32(e.Now)
+	return true
+}
+
+func answerBundleChoice(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
 }
 
 func eventDataRenewed(res *msg.Writer, ev event.Event) bool {

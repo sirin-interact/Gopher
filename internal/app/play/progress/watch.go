@@ -139,15 +139,27 @@ func (s *Service) lookInside(st *state) {
 	}
 	w.rev = inv.Rev()
 	var changed [inventory.PlayerSize]bool
-	for i, was := range w.carried {
-		w.carried[i] = inv.Get(i)
-		changed[i] = !item.Equal(was, w.carried[i])
+	before := w.carried
+	for i, was := range before {
+		if now := inv.Get(i); !item.Equal(was, now) {
+			if _, shown := st.screen.SlotOf(i); shown {
+				w.carried[i], changed[i] = now, true
+			} else {
+				w.rev = 0 // look again until the window shows the place
+			}
+		}
 	}
 	for i, x := range w.carried {
-		if changed[i] {
+		if changed[i] && s.carries(st, i, before[i], x) {
 			s.happened(st, "minecraft:inventory_changed", Happening{Item: x, Items: w.carried[:]})
 		}
 	}
+}
+
+// carries tells the listener about a change and returns whether it counts. An earlier one may have closed the window.
+func (s *Service) carries(st *state, place int, was, now item.Stack) bool {
+	slot, shown := st.screen.SlotOf(place)
+	return !shown || s.env.Listener.Carrying(st.p, slot, was, now)
 }
 
 // lookAround tells of the blocks that a player is in.

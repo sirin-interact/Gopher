@@ -619,24 +619,35 @@ func (b *Blocks) EnchantingPower(l *tick.Level, table geom.BlockPos) (n int32) {
 	return n
 }
 
-// AnvilUsed wears an anvil out after somebody took something from it.
-func (b *Blocks) AnvilUsed(l *tick.Level, at geom.BlockPos) {
+// AnvilUsed wears an anvil out after somebody took something from it. ask may forbid that or change what the anvil becomes, air when it breaks.
+func (b *Blocks) AnvilUsed(l *tick.Level, at geom.BlockPos, ask func(now registry.State, to *registry.State) bool) {
 	lvl := b.of(l)
 	s := lvl.get(at)
 	k := lvl.kind(s)
 	if !k.is(anvil) {
 		return
 	}
-	switch {
-	case !lvl.chance(0.12):
-		lvl.happen(at, "SOUND_ANVIL_USED", 0, 0)
-	case k.second != block.Air:
-		lvl.set(at, b.table.Copy(s, k.second), 0)
-		lvl.happen(at, "SOUND_ANVIL_USED", 0, 0)
-	default:
+	to := s
+	if lvl.chance(0.12) {
+		if to = block.Air; k.second != block.Air {
+			to = b.table.Copy(s, k.second)
+		}
+		if ask != nil && !ask(s, &to) {
+			to = s
+		}
+		if lvl.get(at) != s {
+			return
+		}
+	}
+	if to == block.Air {
 		lvl.remove(at, 0)
 		lvl.happen(at, "SOUND_ANVIL_BROKEN", 0, 0)
+		return
 	}
+	if to != s {
+		lvl.set(at, to, 0)
+	}
+	lvl.happen(at, "SOUND_ANVIL_USED", 0, 0)
 }
 
 // MapMade plays the sound of a cartography table, unless it did so at the time last, and returns the time.

@@ -63,6 +63,29 @@ type Listener interface {
 	Turning(w *Window, old int32, page *int32) bool
 	Removing(w *Window) bool
 	Closed(w *Window, why Reason)
+
+	// Choosing is asked before a player picks a recipe of a stonecutter or a pattern of a loom, and may name another one.
+	Choosing(w *Window, choice *key.Key) bool
+	// Tuning is asked before a player sets the effects of a beacon. It may change them, and whether that costs anything.
+	Tuning(w *Window, primary, secondary *registry.ID, pays *bool) bool
+	// Selecting is asked before a player picks an offer of a merchant, and Trading before it pays for one.
+	Selecting(w *Window, offer int) bool
+	Trading(w *Window, d *Deal) bool
+	// Crafted is told what a player has taken out of a crafting grid.
+	Crafted(w *Window, x item.Stack)
+	// Emptying is told what a player takes out of a furnace, and may change the experience for it.
+	Emptying(w *Window, x item.Stack, points *int32)
+	// Scrolled is told that a player has chosen an item in a bundle, or -1 for none.
+	Scrolled(w *Window, slot, was, now int)
+}
+
+// Deal is a trade that is about to happen.
+type Deal struct {
+	Trader *Trader
+	Index  int
+	Offer  *item.Offer // that counts as used
+	Gives  bool        // experience to the player
+	Uses   bool        // it is used up a little
 }
 
 // Offer is one of the lines of an enchanting table: what it says it gives, and the levels a player needs.

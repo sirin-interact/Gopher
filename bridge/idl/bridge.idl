@@ -701,6 +701,26 @@ event 252 BeaconEffect main cancel E2 { w world; block pos; p player; primary bo
 event 253 PlayerEditBook main cancel E2 { p player; slot i32; old item; mut now item; mut signs bool; }
 event 254 PlayerNameEntity main cancel E2 { p player; id entity; mut name opt<text>; mut target entity; mut keeps bool; }
 
+// ---- what players do in windows --------------------------------------------------------------------------------------
+// Something else lies in a place of what a player carries. raw is where the open window shows it. counts says whether advancements hear of it.
+event 410 SlotChange main E2 { p player; raw i32; was item; now item; mut counts bool; }
+// The merchant and the form of the offer are as in trade.offers. The offer that comes back is the one that counts as used. gives says whether
+// the player gets experience for it, uses whether it is used up a little.
+event 411 TradeDone main cancel E2 { p player; id entity; index i32; mut offer nbt; mut gives bool; mut uses bool; }
+event 412 TradeSelect main cancel E2 { p player; view i32; index i32; }
+// The click takes what a smithing or cartography table has made.
+event 413 TakeMade main cancel E2 { p player; view i32; raw i16; click u8; action u8; hotbar i8; }
+event 414 ItemCrafted main E2 { p player; it item; }
+// The name of a recipe of a stonecutter or of a pattern of a loom. Something that the window does not offer changes nothing.
+event 415 WindowChoice main cancel E2 { p player; view i32; mut choice str; }
+// Effects are -1 for none.
+event 416 BeaconChoice main cancel E2 { p player; block pos; mut primary i32; mut secondary i32; mut uses bool; }
+event 417 FurnaceExtract main E2 { p player; block pos; it item; mut xp i32; }
+// Air for an anvil that breaks.
+event 418 AnvilWear main cancel E2 { p player; view i32; s state; mut to state; }
+// Items in a bundle count from 0, -1 for none.
+event 419 BundleChoice main E2 { p player; view i32; raw i32; it item; was i32; now i32; }
+
 // ---- events: datapacks and spectators ------------------------------------------------------------------------------
 // The datapacks were read again. files is a bundle with all files in which they differ from those of the game.
 event 300 DataRenewed main E1 { files bytes; plugin bool; }

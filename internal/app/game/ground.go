@@ -48,6 +48,9 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 		}
 		return nil
 	}}
+	if g.api != nil {
+		g.windows.Worn = g.api.Worn
+	}
 	g.hands = bind.NewHands(g.blocks.Table(), g.beings, windows{g})
 	g.hands.Master = func(p *entities.Player) bool {
 		s := g.sessions.Of(p.ID)

@@ -161,6 +161,16 @@ public final class Events {
             case 252 -> new BeaconEffect(in);
             case 253 -> new PlayerEditBook(in);
             case 254 -> new PlayerNameEntity(in);
+            case 410 -> new SlotChange(in);
+            case 411 -> new TradeDone(in);
+            case 412 -> new TradeSelect(in);
+            case 413 -> new TakeMade(in);
+            case 414 -> new ItemCrafted(in);
+            case 415 -> new WindowChoice(in);
+            case 416 -> new BeaconChoice(in);
+            case 417 -> new FurnaceExtract(in);
+            case 418 -> new AnvilWear(in);
+            case 419 -> new BundleChoice(in);
             case 300 -> new DataRenewed(in);
             case 301 -> new PlayerSpectate(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
@@ -7038,6 +7048,470 @@ public final class Events {
             if ((changed & 0x4) != 0) {
                 out.bool(this.keeps);
             }
+        }
+    }
+
+    public static final class SlotChange extends Event {
+        public static final int NUMBER = 410;
+        private final int p;
+        private final int raw;
+        private final Item was;
+        private final Item now;
+        private boolean counts;
+
+        SlotChange(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.raw = in.i32();
+            this.was = in.item();
+            this.now = in.item();
+            this.counts = in.bool();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int raw() {
+            return this.raw;
+        }
+
+        public Item was() {
+            return this.was;
+        }
+
+        public Item now() {
+            return this.now;
+        }
+
+        public boolean counts() {
+            return this.counts;
+        }
+
+        public void counts(boolean v) {
+            this.counts = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.bool(this.counts);
+            }
+        }
+    }
+
+    public static final class TradeDone extends Event {
+        public static final int NUMBER = 411;
+        private final int p;
+        private final int id;
+        private final int index;
+        private byte[] offer;
+        private boolean gives;
+        private boolean uses;
+
+        TradeDone(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.id = in.i32();
+            this.index = in.i32();
+            this.offer = in.bytes();
+            this.gives = in.bool();
+            this.uses = in.bool();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int index() {
+            return this.index;
+        }
+
+        public byte[] offer() {
+            return this.offer;
+        }
+
+        public void offer(byte[] v) {
+            this.offer = v;
+            changed |= 0x1;
+        }
+
+        public boolean gives() {
+            return this.gives;
+        }
+
+        public void gives(boolean v) {
+            this.gives = v;
+            changed |= 0x2;
+        }
+
+        public boolean uses() {
+            return this.uses;
+        }
+
+        public void uses(boolean v) {
+            this.uses = v;
+            changed |= 0x4;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.bytes(this.offer);
+            }
+            if ((changed & 0x2) != 0) {
+                out.bool(this.gives);
+            }
+            if ((changed & 0x4) != 0) {
+                out.bool(this.uses);
+            }
+        }
+    }
+
+    public static final class TradeSelect extends Event {
+        public static final int NUMBER = 412;
+        private final int p;
+        private final int view;
+        private final int index;
+
+        TradeSelect(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.view = in.i32();
+            this.index = in.i32();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int view() {
+            return this.view;
+        }
+
+        public int index() {
+            return this.index;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class TakeMade extends Event {
+        public static final int NUMBER = 413;
+        private final int p;
+        private final int view;
+        private final short raw;
+        private final int click;
+        private final int action;
+        private final byte hotbar;
+
+        TakeMade(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.view = in.i32();
+            this.raw = in.i16();
+            this.click = in.u8();
+            this.action = in.u8();
+            this.hotbar = in.i8();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int view() {
+            return this.view;
+        }
+
+        public short raw() {
+            return this.raw;
+        }
+
+        public int click() {
+            return this.click;
+        }
+
+        public int action() {
+            return this.action;
+        }
+
+        public byte hotbar() {
+            return this.hotbar;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class ItemCrafted extends Event {
+        public static final int NUMBER = 414;
+        private final int p;
+        private final Item it;
+
+        ItemCrafted(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.it = in.item();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class WindowChoice extends Event {
+        public static final int NUMBER = 415;
+        private final int p;
+        private final int view;
+        private String choice;
+
+        WindowChoice(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.view = in.i32();
+            this.choice = in.str();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int view() {
+            return this.view;
+        }
+
+        public String choice() {
+            return this.choice;
+        }
+
+        public void choice(String v) {
+            this.choice = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.str(this.choice);
+            }
+        }
+    }
+
+    public static final class BeaconChoice extends Event {
+        public static final int NUMBER = 416;
+        private final int p;
+        private final Pos block;
+        private int primary;
+        private int secondary;
+        private boolean uses;
+
+        BeaconChoice(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.block = in.pos();
+            this.primary = in.i32();
+            this.secondary = in.i32();
+            this.uses = in.bool();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int primary() {
+            return this.primary;
+        }
+
+        public void primary(int v) {
+            this.primary = v;
+            changed |= 0x1;
+        }
+
+        public int secondary() {
+            return this.secondary;
+        }
+
+        public void secondary(int v) {
+            this.secondary = v;
+            changed |= 0x2;
+        }
+
+        public boolean uses() {
+            return this.uses;
+        }
+
+        public void uses(boolean v) {
+            this.uses = v;
+            changed |= 0x4;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.primary);
+            }
+            if ((changed & 0x2) != 0) {
+                out.i32(this.secondary);
+            }
+            if ((changed & 0x4) != 0) {
+                out.bool(this.uses);
+            }
+        }
+    }
+
+    public static final class FurnaceExtract extends Event {
+        public static final int NUMBER = 417;
+        private final int p;
+        private final Pos block;
+        private final Item it;
+        private int xp;
+
+        FurnaceExtract(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.block = in.pos();
+            this.it = in.item();
+            this.xp = in.i32();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public int xp() {
+            return this.xp;
+        }
+
+        public void xp(int v) {
+            this.xp = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.xp);
+            }
+        }
+    }
+
+    public static final class AnvilWear extends Event {
+        public static final int NUMBER = 418;
+        private final int p;
+        private final int view;
+        private final int s;
+        private int to;
+
+        AnvilWear(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.view = in.i32();
+            this.s = in.i32();
+            this.to = in.i32();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int view() {
+            return this.view;
+        }
+
+        public int s() {
+            return this.s;
+        }
+
+        public int to() {
+            return this.to;
+        }
+
+        public void to(int v) {
+            this.to = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.to);
+            }
+        }
+    }
+
+    public static final class BundleChoice extends Event {
+        public static final int NUMBER = 419;
+        private final int p;
+        private final int view;
+        private final int raw;
+        private final Item it;
+        private final int was;
+        private final int now;
+
+        BundleChoice(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.view = in.i32();
+            this.raw = in.i32();
+            this.it = in.item();
+            this.was = in.i32();
+            this.now = in.i32();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int view() {
+            return this.view;
+        }
+
+        public int raw() {
+            return this.raw;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public int was() {
+            return this.was;
+        }
+
+        public int now() {
+            return this.now;
+        }
+
+        @Override
+        void body(Out out) {
         }
     }
 

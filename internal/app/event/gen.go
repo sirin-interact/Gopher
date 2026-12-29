@@ -160,6 +160,16 @@ const (
 	KindBeaconEffect            Kind = 252
 	KindPlayerEditBook          Kind = 253
 	KindPlayerNameEntity        Kind = 254
+	KindSlotChange              Kind = 410
+	KindTradeDone               Kind = 411
+	KindTradeSelect             Kind = 412
+	KindTakeMade                Kind = 413
+	KindItemCrafted             Kind = 414
+	KindWindowChoice            Kind = 415
+	KindBeaconChoice            Kind = 416
+	KindFurnaceExtract          Kind = 417
+	KindAnvilWear               Kind = 418
+	KindBundleChoice            Kind = 419
 	KindDataRenewed             Kind = 300
 	KindPlayerSpectate          Kind = 301
 )
@@ -1757,6 +1767,106 @@ type PlayerNameEntity struct { // event 254
 }
 
 func (*PlayerNameEntity) Kind() Kind { return KindPlayerNameEntity }
+
+type SlotChange struct { // event 410
+	P      int32
+	Raw    int32
+	Was    item.Stack
+	Now    item.Stack
+	Counts bool // mut
+}
+
+func (*SlotChange) Kind() Kind { return KindSlotChange }
+
+type TradeDone struct { // event 411
+	Cancel
+	P     int32
+	ID    int32
+	Index int32
+	Offer any  // mut
+	Gives bool // mut
+	Uses  bool // mut
+}
+
+func (*TradeDone) Kind() Kind { return KindTradeDone }
+
+type TradeSelect struct { // event 412
+	Cancel
+	P     int32
+	View  int32
+	Index int32
+}
+
+func (*TradeSelect) Kind() Kind { return KindTradeSelect }
+
+type TakeMade struct { // event 413
+	Cancel
+	P      int32
+	View   int32
+	Raw    int16
+	Click  uint8
+	Action uint8
+	Hotbar int8
+}
+
+func (*TakeMade) Kind() Kind { return KindTakeMade }
+
+type ItemCrafted struct { // event 414
+	P  int32
+	It item.Stack
+}
+
+func (*ItemCrafted) Kind() Kind { return KindItemCrafted }
+
+type WindowChoice struct { // event 415
+	Cancel
+	P      int32
+	View   int32
+	Choice string // mut
+}
+
+func (*WindowChoice) Kind() Kind { return KindWindowChoice }
+
+type BeaconChoice struct { // event 416
+	Cancel
+	P         int32
+	Block     geom.BlockPos
+	Primary   int32 // mut
+	Secondary int32 // mut
+	Uses      bool  // mut
+}
+
+func (*BeaconChoice) Kind() Kind { return KindBeaconChoice }
+
+type FurnaceExtract struct { // event 417
+	P     int32
+	Block geom.BlockPos
+	It    item.Stack
+	XP    int32 // mut
+}
+
+func (*FurnaceExtract) Kind() Kind { return KindFurnaceExtract }
+
+type AnvilWear struct { // event 418
+	Cancel
+	P    int32
+	View int32
+	S    registry.State
+	To   registry.State // mut
+}
+
+func (*AnvilWear) Kind() Kind { return KindAnvilWear }
+
+type BundleChoice struct { // event 419
+	P    int32
+	View int32
+	Raw  int32
+	It   item.Stack
+	Was  int32
+	Now  int32
+}
+
+func (*BundleChoice) Kind() Kind { return KindBundleChoice }
 
 type DataRenewed struct { // event 300
 	Files  []byte

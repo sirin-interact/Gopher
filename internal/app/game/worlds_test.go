@@ -391,7 +391,7 @@ func TestBlocksOfAWorldThatIsGone(t *testing.T) {
 		if n := r.blocks.EnchantingPower(l, at); n != 0 {
 			t.Errorf("%d shelves", n)
 		}
-		r.blocks.AnvilUsed(l, at)
+		r.blocks.AnvilUsed(l, at, nil)
 		r.blocks.Closed(l, at)
 		r.blocks.Occupy(blocks.Place{Level: l, Pos: at}, false)
 		if r.blocks.Set(l, at, 1, true) || r.blocks.EntityData(l, at) != nil || len(r.blocks.Inventories(l, at, true)) > 0 {

@@ -257,6 +257,7 @@ func TestHands(t *testing.T) {
 
 // judge is a listener whose answers a test chooses.
 type judge struct {
+	chooser
 	opening  func(*Window) bool
 	clicking func(*Window, inventory.Click, inventory.Action) bool
 	dragging func(*Window, *inventory.Spread) bool
