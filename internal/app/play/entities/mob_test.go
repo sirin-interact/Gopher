@@ -422,6 +422,19 @@ func TestSavedMobs(t *testing.T) {
 	}
 }
 
+func TestPassengersWithoutAPlace(t *testing.T) {
+	b := newMeadow(t, nil)
+	below, err := b.Load(nbt.NewCompound().Put("id", "minecraft:chicken").Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5})).
+		Put("Passengers", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:zombie"))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := b.Introduce(below, b.level, Summoned); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	equal(t, "riders", len(below.Riders), 1)
+}
+
 func TestPassengers(t *testing.T) {
 	b := newMeadow(t, nil)
 	at := doubles(geom.Vec3{X: 1.5, Y: 64, Z: 2.5})
