@@ -354,7 +354,7 @@ func TestRetryRunsElsewhere(t *testing.T) {
 		t.Fatalf("%+v %v", rec, x)
 	}
 
-	h.current.Load().async.core = retrying{then: panicking{}}
+	h.current.Load().game.Load().Async = retrying{then: panicking{}}
 	p.send(1, ring.Header{Kind: ring.Call, Method: opLoc, ID: 8}, le(42))
 	for !loop.Pending() {
 		time.Sleep(time.Millisecond)

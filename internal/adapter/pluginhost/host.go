@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -65,6 +66,8 @@ type Host struct {
 	running  atomic.Bool
 	restarts atomic.Int64
 	loaded   bool
+	early    *session           // has booted before there was a game, until Load
+	known    []plugapi.PackInfo // what Begin told the plugins, nil when it was not called
 	shelved  *shm.Region
 }
 
@@ -82,11 +85,15 @@ func New(o Options) *Host {
 }
 
 // Attach must come before the first Load. The parts of g usually need the Host themselves, so New cannot ask for them.
+// Begin only needs the Loop.
 func (h *Host) Attach(g Game) {
 	if g.Async == nil {
 		g.Async = g.Core
 	}
 	h.game = g
+	if h.early != nil {
+		h.early.game.Store(&g)
+	}
 }
 
 // SetProgram names the executable and the class path when they were not known to New. It must come before the first Load.
@@ -224,23 +231,81 @@ func (s *session) within(ctx context.Context, f func() error) error {
 	return f()
 }
 
-// Load starts a host. After a loss it replaces the old one.
+// Begin starts the host before there is a game, because bootstrappers of plugins may change the data that the game is made from.
+// known are the datapacks that are there without the plugins. compose gets those that the plugins bring along, and returns the
+// files that datapacks have changed then. Attach has to follow with the game. The result has what the plugins want to have different from that, in the form of versionpack.Bundle.
+func (h *Host) Begin(ctx context.Context, b port.Boot, known []plugapi.PackInfo, compose func(plugapi.Discovery) ([]byte, error)) (changes []byte, err error) {
+	h.game.Core, h.game.Async = plugapi.Unsupported{}, plugapi.Unsupported{}
+	ctx, cancel := h.guardLoading(ctx)
+	defer cancel(nil)
+	defer h.loading.Store(nil)
+	s, err := h.boot(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	h.early, h.known = s, slices.Clip(known)
+	err = s.within(ctx, func() error {
+		api := gen.Client{T: s.main}
+		found, err := api.Discover(known)
+		if err != nil {
+			return err
+		}
+		files, err := compose(found)
+		if err != nil || !found.Changes && len(found.Packs)+len(found.Gone) == 0 {
+			return err
+		}
+		changes, err = api.Compose(files, false)
+		return err
+	})
+	if err != nil {
+		err = fmt.Errorf("prepare the plugins: %w", err)
+	}
+	return changes, err
+}
+
+func (h *Host) guardLoading(ctx context.Context) (context.Context, context.CancelCauseFunc) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	h.loading.Store(&cancel)
+	return ctx, cancel
+}
+
+// Load starts a host, unless Begin has done so. After a loss it replaces the old one.
 func (h *Host) Load(ctx context.Context, b port.Boot) error {
 	if h.game.Core == nil || h.game.Loop == nil {
 		return errors.New("start plugin host: no game is attached")
 	}
-	ctx, cancel := context.WithCancelCause(ctx)
+	ctx, cancel := h.guardLoading(ctx)
 	defer cancel(nil)
-	h.loading.Store(&cancel)
 	defer h.loading.Store(nil)
+	s := h.early
+	if h.early = nil; s == nil {
+		var err error
+		if s, err = h.boot(ctx, b); err != nil {
+			return err
+		}
+	}
+	err := s.within(ctx, func() error {
+		plugins, err := gen.Client{T: s.main}.Load()
+		s.plugins.Store(&plugins)
+		return err
+	})
+	if err != nil {
+		s.close()
+		return fmt.Errorf("load plugins: %w", err)
+	}
+	h.running.Store(true)
+	return nil
+}
+
+func (h *Host) boot(ctx context.Context, b port.Boot) (*session, error) {
 	if old := h.current.Load(); old != nil {
 		if old.err() == nil {
-			return errors.New("the plugin host is already running")
+			return nil, errors.New("the plugin host is already running")
 		}
 		h.running.Store(false)
 		old.close()
 		if err := h.shelve(old); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if h.loaded {
@@ -251,29 +316,30 @@ func (h *Host) Load(ctx context.Context, b port.Boot) error {
 	if h.o.Data != nil {
 		var err error
 		if data, err = h.o.Data(b); err != nil {
-			return fmt.Errorf("data for the plugin host: %w", err)
+			return nil, fmt.Errorf("data for the plugin host: %w", err)
 		}
 	}
 	s, err := h.start(ctx, b)
 	if err != nil {
-		return fmt.Errorf("start plugin host: %w", err)
+		return nil, fmt.Errorf("start plugin host: %w", err)
 	}
 	h.current.Store(s)
 	err = s.within(ctx, func() error {
 		api := gen.Client{T: s.main}
-		if err := api.Boot(data, b.Dir, b.Version); err != nil {
+		if err := api.Boot(data, b.Dir, b.Version); err != nil || h.known == nil {
 			return err
 		}
-		plugins, err := api.Load()
-		s.plugins.Store(&plugins)
+		if _, err := api.Discover(h.known); err != nil {
+			return err
+		}
+		_, err := api.Compose(nil, true)
 		return err
 	})
 	if err != nil {
 		s.close()
-		return fmt.Errorf("load plugins: %w", err)
+		return nil, fmt.Errorf("load plugins: %w", err)
 	}
-	h.running.Store(true)
-	return nil
+	return s, nil
 }
 
 func (h *Host) Enable(ctx context.Context, postWorld bool) error {

@@ -32,7 +32,7 @@ public abstract class HostRegistry<T extends Keyed> implements Registry<T> {
         boolean allowsUnknown(NamespacedKey key);
     }
 
-    private final Map<NamespacedKey, Integer> ids = new LinkedHashMap<>();
+    private volatile Map<NamespacedKey, Integer> ids = Map.of();
     private final Map<NamespacedKey, T> elements = new ConcurrentHashMap<>();
     private RegistryKey<T> registryKey;
     private Class<?> apiType;
@@ -42,7 +42,19 @@ public abstract class HostRegistry<T extends Keyed> implements Registry<T> {
         this.registryKey = registryKey;
         this.apiType = apiType;
         this.source = source;
-        keys.forEach(key -> ids.putIfAbsent(key, ids.size()));
+        ids = numbered(keys);
+    }
+
+    private static Map<NamespacedKey, Integer> numbered(Iterable<NamespacedKey> keys) {
+        Map<NamespacedKey, Integer> numbers = new LinkedHashMap<>();
+        keys.forEach(key -> numbers.putIfAbsent(key, numbers.size()));
+        return numbers;
+    }
+
+    /** Plugins have changed what there is. Those that were there stay the same objects. */
+    void renew(Iterable<NamespacedKey> keys) {
+        ids = numbered(keys);
+        elements.forEach((key, element) -> Element.of(element).renew(ids.getOrDefault(key, -1)));
     }
 
     String path() {

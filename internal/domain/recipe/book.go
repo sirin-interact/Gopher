@@ -47,16 +47,33 @@ type Cooking struct {
 type Cutting struct {
 	Name   key.Key
 	Input  Ingredient
+	Exact  []item.Stack // inputs that also need the right components
 	Result item.Stack
+}
+
+// Fits reports whether a stack can be cut like this. Shows is also true for one with the wrong components, which clients cannot tell.
+func (r *Cutting) Fits(s item.Stack) bool { return r.Input.Has(s) || isOneOf(r.Exact, s) }
+
+func (r *Cutting) Shows(s item.Stack) bool { return r.Inputs().Has(s) }
+
+// Inputs are the items that clients offer it for.
+func (r *Cutting) Inputs() Ingredient {
+	if len(r.Exact) == 0 {
+		return r.Input
+	}
+	return union([]Ingredient{(&Choice{Items: r.Input, Exact: r.Exact}).all()})
 }
 
 // Smithing upgrades or trims a piece of equipment. Pattern is set for trims.
 type Smithing struct {
 	Name                     key.Key
 	Template, Base, Addition Ingredient
+	Exact                    [3][]item.Stack // of the three inputs, those that also need the right components
 	Result                   Result
 	Pattern                  string
 }
+
+const forgedBase = 1 // among the inputs
 
 type brew struct {
 	input  registry.ID
@@ -89,6 +106,7 @@ type Book struct {
 	smithing   []Smithing
 	first      *lists                 // before the first change, nil until then
 	brews      map[registry.ID][]brew // by reagent
+	mixes      []Mix
 	bottles    Ingredient
 	brewsFiled bool
 }
@@ -144,7 +162,7 @@ func (b *Book) indexCooking() {
 		b.cooking[i] = map[registry.ID][]*Cooking{}
 	}
 	for _, o := range b.ovens {
-		all := Choice{o.Input, o.Exact}
+		all := Choice{Items: o.Input, Exact: o.Exact}
 		for _, id := range union([]Ingredient{all.all()}) {
 			b.cooking[o.at][id] = append(b.cooking[o.at][id], o.Cooking)
 		}
@@ -211,10 +229,10 @@ func (b *Book) Cooking(name key.Key) *Cooking { return b.cooked[name] }
 // Cuttings returns every stonecutter recipe in the order clients number them.
 func (b *Book) Cuttings() []Cutting { return b.cutting }
 
-// Cut returns the choices a stonecutter offers for s.
+// Cut returns the choices that clients see in a stonecutter for s. Some of them may not fit.
 func (b *Book) Cut(dst []*Cutting, s item.Stack) []*Cutting {
 	for i := range b.cutting {
-		if b.cutting[i].Input.Has(s) {
+		if b.cutting[i].Shows(s) {
 			dst = append(dst, &b.cutting[i])
 		}
 	}
@@ -223,14 +241,14 @@ func (b *Book) Cut(dst []*Cutting, s item.Stack) []*Cutting {
 
 // Cuttable reports whether a stonecutter offers anything for s.
 func (b *Book) Cuttable(s item.Stack) bool {
-	return slices.ContainsFunc(b.cutting, func(r Cutting) bool { return r.Input.Has(s) })
+	return slices.ContainsFunc(b.cutting, func(r Cutting) bool { return r.Fits(s) })
 }
 
 // Forge returns what a smithing table makes.
 func (b *Book) Forge(template, base, addition item.Stack) (item.Stack, *Smithing) {
 	for i := range b.smithing {
 		r := &b.smithing[i]
-		if !r.Template.optional(template) || !r.Base.Has(base) || !r.Addition.optional(addition) {
+		if !r.takes(0, template) || !r.takes(forgedBase, base) || !r.takes(2, addition) {
 			continue
 		}
 		if r.Pattern == "" {
@@ -257,10 +275,26 @@ func (b *Book) trim(base, addition item.Stack, pattern string) item.Stack {
 }
 
 func (b *Book) FitsSmithing(slot int, s item.Stack) bool {
-	return slices.ContainsFunc(b.smithing, func(r Smithing) bool { return r.slot(slot).Has(s) })
+	return slices.ContainsFunc(b.smithing, func(r Smithing) bool { return r.input(slot).Has(s) || isOneOf(r.Exact[slot], s) })
 }
 
-func (r *Smithing) slot(n int) Ingredient { return [...]Ingredient{r.Template, r.Base, r.Addition}[n] }
+func (r *Smithing) input(n int) Ingredient { return [...]Ingredient{r.Template, r.Base, r.Addition}[n] }
+
+// slot returns the items that may lie in a slot, whatever their components are.
+func (r *Smithing) slot(n int) Ingredient {
+	if len(r.Exact[n]) == 0 {
+		return r.input(n)
+	}
+	return union([]Ingredient{(&Choice{Items: r.input(n), Exact: r.Exact[n]}).all()})
+}
+
+// takes reports whether s is right for an input. Only the base has to be there when a recipe names nothing.
+func (r *Smithing) takes(n int, s item.Stack) bool {
+	if len(r.Exact[n]) > 0 {
+		return r.input(n).Has(s) || isOneOf(r.Exact[n], s)
+	}
+	return n == forgedBase && r.Base.Has(s) || n != forgedBase && r.input(n).optional(s)
+}
 
 func (b *Book) Fuel(s item.Stack) (registry.Fuel, bool) {
 	if s.Empty() {
@@ -277,15 +311,24 @@ func (b *Book) BrewingFuel(s item.Stack) (registry.BrewingFuel, bool) {
 }
 
 // Reagent reports whether s can go on top of a brewing stand.
-func (b *Book) Reagent(s item.Stack) bool { return !s.Empty() && b.brews[s.Item] != nil }
+func (b *Book) Reagent(s item.Stack) bool {
+	return !s.Empty() && (b.brews[s.Item] != nil || slices.ContainsFunc(b.mixes, func(m Mix) bool { return m.Reagent.has(s) }))
+}
 
 // Bottle reports whether s can go below a brewing stand.
-func (b *Book) Bottle(s item.Stack) bool { return b.bottles.Has(s) }
+func (b *Book) Bottle(s item.Stack) bool {
+	return b.bottles.Has(s) || slices.ContainsFunc(b.mixes, func(m Mix) bool { return m.Input.has(s) })
+}
 
 // Brew returns what a reagent makes of one bottle.
 func (b *Book) Brew(bottle, reagent item.Stack) (item.Stack, bool) {
 	if bottle.Empty() || reagent.Empty() {
 		return item.Stack{}, false
+	}
+	for i := range b.mixes {
+		if m := &b.mixes[i]; m.Reagent.has(reagent) && m.Input.has(bottle) {
+			return m.Result, true
+		}
 	}
 	potion := b.Potion(bottle)
 	if potion == "" {
@@ -331,6 +374,9 @@ func (b *Book) Sets() map[key.Key][]registry.ID {
 			for _, r := range rows {
 				bottles = append(bottles, r.input)
 			}
+		}
+		for i := range b.mixes {
+			reagents, bottles = append(reagents, b.mixes[i].Reagent.all()...), append(bottles, b.mixes[i].Input.all()...)
 		}
 		sets["minecraft:brewing_reagent"], sets["minecraft:brewing_input"] = union([]Ingredient{reagents}), union([]Ingredient{bottles})
 	}

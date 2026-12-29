@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -20,6 +21,7 @@ type Context struct {
 	ByPlayer  bool    // a player had a part in the kill
 
 	This, Attacker, Direct Entity
+	Player                 Entity      // that had a part in the kill
 	DamageType             registry.ID // ignored without Damage
 	Damage                 bool
 	Thunder, Rain          bool // weather at the place
@@ -33,6 +35,10 @@ type Context struct {
 
 	// BlockEntity returns a component of the block entity.
 	BlockEntity func(t registry.ID) (any, bool)
+	// BlockData returns the saved form of the block entity, which nobody may change. It may be nil.
+	BlockData func() *nbt.Compound
+	// Active says whether the enchantment that asks works at present. Nil: no enchantment asks.
+	Active *bool
 	// Treasure makes a map to a structure of an item. Nil leaves the item as it is, as the game does when there is no structure.
 	Treasure func(item.Stack, Treasure) item.Stack
 	// Dynamic returns the content that only the block knows, such as the sherds of a pot.

@@ -60,7 +60,7 @@ func (t *Tables) Offers(set key.Key, x *Context) ([]item.Offer, error) {
 }
 
 func (p *parser) tradeSet(n datafile.Node) tradeSet {
-	s := tradeSet{amount: readNumber(n.Field("amount")), repeat: n.Field("allow_duplicates").BoolOr(false)}
+	s := tradeSet{amount: p.count(n.Field("amount")), repeat: n.Field("allow_duplicates").BoolOr(false)}
 	for _, v := range n.Field("trades").List() {
 		names := []string{v.Name()}
 		if tag, ok := strings.CutPrefix(names[0], "#"); ok {
@@ -106,7 +106,7 @@ func (p *parser) tradeTag(at datafile.Node, name key.Key, dst []string, depth in
 func (p *parser) trade(n datafile.Node) trade {
 	or := func(v datafile.Node, fallback float32) number {
 		if v.Present() {
-			return readNumber(v)
+			return p.number(v)
 		}
 		return constant(fallback)
 	}

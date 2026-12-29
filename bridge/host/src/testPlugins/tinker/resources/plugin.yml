@@ -1,0 +1,7 @@
+name: Tinker
+version: "1.0"
+main: tinker.TinkerPlugin
+api-version: "1.21"
+commands:
+  tinker:
+    description: looks at recipes

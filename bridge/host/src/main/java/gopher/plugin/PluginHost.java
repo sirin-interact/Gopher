@@ -66,6 +66,7 @@ public final class PluginHost implements DependencyContext {
     private final Activity activity = new Activity(this);
     private final Subscriptions subscriptions = new Subscriptions();
     private final Silence silence = new Silence();
+    private final EarlyChanges changes;
     private volatile List<PluginEntry> plugins = List.of();
     private ShownPlugins shown;
     private PermissionFile permissionFile;
@@ -76,6 +77,7 @@ public final class PluginHost implements DependencyContext {
         this.context = context;
         logger = context.logger();
         folder = context.pluginFolder();
+        changes = new EarlyChanges(context);
         current = this;
     }
 
@@ -95,6 +97,10 @@ public final class PluginHost implements DependencyContext {
 
     public Activity activity() {
         return activity;
+    }
+
+    public EarlyChanges changes() {
+        return changes;
     }
 
     public Subscriptions subscriptions() {
@@ -223,7 +229,6 @@ public final class PluginHost implements DependencyContext {
                 activity.leave();
             }
         }
-        LifecycleTypes.reportUnsupported(logger);
     }
 
     private void bootstrap(PluginEntry entry, PaperPluginMeta meta) throws Exception {

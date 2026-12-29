@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -61,7 +62,7 @@ func (p *parser) condition(n datafile.Node) condition {
 	case "minecraft:reference":
 		return p.predicateFile(n.Field("name"))
 	case "minecraft:random_chance":
-		chance := readNumber(n.Field("chance"))
+		chance := p.number(n.Field("chance"))
 		return func(x *Context) bool { return x.Rand.Float32() < chance.real(x) }
 	case "minecraft:random_chance_with_enchanted_bonus":
 		id, plain, enchanted := p.enchantment(n), float32(n.Field("unenchanted_chance").Float()), readPerLevel(n.Field("enchanted_chance"))
@@ -80,8 +81,10 @@ func (p *parser) condition(n datafile.Node) condition {
 		test := p.itemTest(n.Field("predicate"))
 		return func(x *Context) bool { return !x.Tool.Empty() && test(x.Tool) }
 	case "minecraft:block_state_property", "minecraft:match_block":
-		test := p.blockTest(n)
-		return func(x *Context) bool { return x.State != nil && test(*x.State) }
+		test, inside := p.stateTest(n.Field("blocks", "block"), n.Field("state", "properties")), p.insideTest(n)
+		return func(x *Context) bool {
+			return x.State != nil && test(*x.State) && (inside == nil || inside(holding{x.BlockData, x.BlockEntity}))
+		}
 	case "minecraft:table_bonus":
 		return p.tableBonus(n)
 	case "minecraft:entity_properties":
@@ -100,15 +103,77 @@ func (p *parser) condition(n datafile.Node) condition {
 		test := p.placeTest(n.Field("predicate"))
 		offset := geom.BlockPos{X: n.Field("offsetX").IntOr(0), Y: n.Field("offsetY").IntOr(0), Z: n.Field("offsetZ").IntOr(0)}
 		return func(x *Context) bool {
-			at := geom.Vec3{X: float64(x.At.X) + 0.5, Y: float64(x.At.Y) + 0.5, Z: float64(x.At.Z) + 0.5}
-			if x.IsExact {
-				at = x.Exact
-			}
+			at := x.place()
 			return x.World != nil && test(x.World, geom.Vec3{X: at.X + float64(offset.X), Y: at.Y + float64(offset.Y), Z: at.Z + float64(offset.Z)})
 		}
+	case "minecraft:entity_scores":
+		return p.scores(n)
+	case "minecraft:value_check":
+		value, test := p.number(n.Field("value")), p.span(n.Field("range"), p.number)
+		return func(x *Context) bool { return test.hasWhole(x, value.whole(x)) && !x.invalid }
+	case "minecraft:int_value_check":
+		value, test := p.count(n.Field("value")), p.span(n.Field("test", "range"), p.count)
+		return func(x *Context) bool { return test.hasWhole(x, value.whole(x)) && !x.invalid }
+	case "minecraft:float_value_check":
+		value, test := p.number(n.Field("value")), p.span(n.Field("test", "range"), p.number)
+		return func(x *Context) bool { return test.hasReal(x, value.real(x)) }
+	case "minecraft:time_check":
+		clock, period, test := key.Key(""), int64(n.Field("period").FloatOr(0)), p.span(n.Field("value"), p.count)
+		if named := n.Field("clock"); named.Present() {
+			clock = named.Key()
+		}
+		return func(x *Context) bool {
+			if x.World == nil {
+				return false
+			}
+			now, ok := p.server().Time(x.World, clock)
+			if period > 0 {
+				now %= period
+			}
+			return ok && test.hasWhole(x, int32(now))
+		}
+	case "minecraft:enchantment_active_check":
+		want := n.Field("active").BoolOr(true)
+		return func(x *Context) bool { return x.Active != nil && *x.Active == want }
+	case "minecraft:environment_attribute_check":
+		name, want := n.Field("attribute").Key(), n.Field("value").NBT()
+		return func(x *Context) bool {
+			if x.World == nil {
+				return false
+			}
+			have := p.server().Attribute(x.World, x.place(), name)
+			a, numeric := amount(have)
+			b, number := amount(want)
+			return sameValue(have, want) || numeric && number && a == b
+		}
 	default:
-		n.Failf("unknown condition %q", kind)
+		p.unknown(n, "condition", kind)
 		return never
+	}
+}
+
+func (p *parser) scores(n datafile.Node) condition {
+	who := entityOf(n.Field("entity"))
+	type wanted struct {
+		objective string
+		test      span
+	}
+	var list []wanted
+	names, values := n.Field("scores").Fields()
+	for i, name := range names {
+		list = append(list, wanted{name, p.span(values[i], p.count)})
+	}
+	return func(x *Context) bool {
+		e := beingOf(who(x))
+		if e == nil {
+			return false
+		}
+		for _, w := range list {
+			if v, ok := p.server().Score(e, w.objective); !ok || !w.test.hasWhole(x, v) {
+				return false
+			}
+		}
+		return true
 	}
 }
 
@@ -151,6 +216,12 @@ func entityOf(n datafile.Node) func(*Context) Entity {
 		return func(x *Context) Entity { return x.Attacker }
 	case "direct_attacker", "direct_killer":
 		return func(x *Context) Entity { return x.Direct }
+	case "attacking_player", "last_damage_player", "killer_player":
+		return func(x *Context) Entity { return x.Player }
+	case "attacking_entity":
+		return func(x *Context) Entity { return x.Attacker }
+	case "target_entity", "interacting_entity":
+		return func(*Context) Entity { return nil } // no table is rolled when somebody touches an entity
 	}
 	n.Failf("unknown entity")
 	return func(*Context) Entity { return nil }

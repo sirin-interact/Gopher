@@ -185,3 +185,81 @@ func TestAddedCuttingAndSmithing(t *testing.T) {
 		t.Error("recipes without an input are accepted")
 	}
 }
+
+func TestAddedRecipesWithExactItems(t *testing.T) {
+	b := smallBook(t)
+	special, plain := b.named("stick"), b.stack("stick", 1)
+	exactly := Choice{Exact: []item.Stack{special}}
+
+	if err := b.AddCutting(Cutting{Name: "my:cut", Exact: exactly.Exact, Result: b.stack("mix", 1)}); err != nil {
+		t.Fatal(err)
+	}
+	if !b.Cuttable(special) || b.Cuttable(plain) {
+		t.Error("the stonecutter takes the wrong stick")
+	}
+	if list := b.Cut(nil, plain); len(list) != 1 || list[0].Fits(plain) || !list[0].Fits(special) {
+		t.Errorf("clients offer it for every stick: %v", list)
+	}
+
+	forge := Smithing{Name: "my:forge", Exact: [3][]item.Stack{nil, exactly.Exact, nil}, Addition: b.some("coal").Items, Result: Result{Item: b.stack("mix", 1).Item, Count: 1}}
+	if err := b.AddSmithing(forge); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := b.Forge(item.Stack{}, special, b.stack("coal", 1)); out.Item != b.stack("mix", 1).Item {
+		t.Errorf("the special stick becomes %+v", out)
+	}
+	if out, _ := b.Forge(item.Stack{}, plain, b.stack("coal", 1)); !out.Empty() {
+		t.Errorf("the plain stick becomes %+v", out)
+	}
+	if !b.FitsSmithing(1, special) || b.FitsSmithing(1, plain) {
+		t.Error("the smithing table takes the wrong stick")
+	}
+
+	if err := b.AddTransmute("my:turn", exactly, b.some("coal"), Result{Item: b.stack("mix", 1).Item, Count: 1}); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := craft(b, []item.Stack{b.stack("coal", 1), {}, special, {}})
+	if name, _ := b.Items.Get(got.Item, b.Items.Types.CustomName); !ok || got.Item.Item != b.stack("mix", 1).Item || name != "special" {
+		t.Errorf("the turned stick is %+v", got.Item)
+	}
+	if got, ok := craft(b, []item.Stack{b.stack("coal", 1), {}, plain, {}}); ok && got.Recipe.Name == "my:turn" {
+		t.Error("the plain stick is turned as well")
+	}
+}
+
+func TestBrewingOfPlugins(t *testing.T) {
+	b := smallBook(t)
+	asked := 0
+	dust := Choice{Test: func(s item.Stack) bool { asked++; return b.Items.Has(s, b.Items.Types.CustomName) }}
+	if err := b.AddMix(Mix{Name: "my:brew", Input: b.some("stick"), Reagent: dust, Result: b.stack("mix", 1)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.AddMix(Mix{Name: "my:brew", Input: b.some("stick"), Reagent: b.some("coal"), Result: b.stack("mix", 1)}); !errors.Is(err, ErrTaken) {
+		t.Errorf("twice the same name: %v", err)
+	}
+	if !b.Bottle(b.stack("stick", 1)) || !b.Reagent(b.named("coal")) || b.Reagent(b.stack("coal", 1)) || asked == 0 {
+		t.Error("the brewing stand takes the wrong items")
+	}
+	if out, ok := b.Brew(b.stack("stick", 1), b.named("coal")); !ok || out.Item != b.stack("mix", 1).Item {
+		t.Errorf("it brews %+v", out)
+	}
+	if !b.RemoveMix("my:brew") || b.RemoveMix("my:brew") || b.Bottle(b.stack("stick", 1)) {
+		t.Error("a brewing recipe goes not at all, or twice")
+	}
+}
+
+func TestRecipesOfTheGameComeBack(t *testing.T) {
+	b := smallBook(t)
+	if err := b.Return("minecraft:torch"); err == nil {
+		t.Error("a recipe came back that was never gone")
+	}
+	if !b.Remove("minecraft:torch") || b.Has("minecraft:torch") {
+		t.Fatal("the recipe is still there")
+	}
+	if err := b.Return("minecraft:torch"); err != nil || !b.Has("minecraft:torch") {
+		t.Errorf("the recipe is gone for good: %v", err)
+	}
+	if got, ok := craft(b, b.cells("coal", "", "", "stick")); !ok || got.Recipe.Name != "minecraft:torch" {
+		t.Errorf("it makes %+v", got.Item)
+	}
+}

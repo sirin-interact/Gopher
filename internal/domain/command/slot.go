@@ -83,6 +83,12 @@ func slotsOf(d *registry.Data) *slotNames {
 	return n
 }
 
+// SlotsNamed returns the numbers of the slots that a name such as armor.* stands for.
+func SlotsNamed(d *registry.Data, name string) ([]int, bool) {
+	list, ok := slotsOf(d).lists[name]
+	return list, ok
+}
+
 // ItemSlot accepts the name of one slot, ItemSlots also those that stand for several. The value is a Slots.
 func ItemSlot(d *registry.Data) Type {
 	return slotsOf(d).typed(Spec{Type: "minecraft:item_slot"}, false)

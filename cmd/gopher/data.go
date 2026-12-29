@@ -12,8 +12,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/config"
 	"github.com/sirin-interact/gopher/internal/adapter/console"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
-	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
-	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
@@ -79,22 +77,6 @@ func provisioner(line cli.Line, agreed bool, logger log.Logger) (*provision.Prov
 		Offline:      line.Offline,
 		Log:          slog.New(records{logger: logger}),
 	})
-}
-
-// loadData also reads the datapacks of the world in dir, unless it should be safe.
-func loadData(files provision.Pack, dir string, safe bool, logger log.Logger) (*registry.Data, error) {
-	warn := func(err error) { logger.Warnf("%v", err) }
-	shelf := datapacks{pack: files, dir: dir}
-	var names []string
-	if !safe {
-		var err error
-		if names, err = shelf.chosen(); err != nil {
-			warn(err)
-		}
-	}
-	packs, done := shelf.open(names, warn)
-	defer done()
-	return versionpack.Load(shelf.options(packs, warn))
 }
 
 // records passes the records of slog to the log of the server.

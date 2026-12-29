@@ -40,7 +40,7 @@ class LiveTest {
                 () -> assertEquals(0, run.exitCode(), run::toString),
                 () -> assertEquals(List.of(), run.results("live.failed"), run::toString),
                 () -> assertEquals(Set.of("8x not in this core [host] -> ignored",
-                                "1x ingredients of the type Heavy [host] -> ignored", "1x no chorus plants [host] -> ignored"),
+                                "1x no chorus plants [host] -> ignored"),
                         run.results("missing").stream().filter(line -> line.endsWith("ignored")).collect(Collectors.toSet())),
                 () -> assertTrue(Integer.parseInt(run.results("live.passed").getFirst()) > 40, run::toString));
     }

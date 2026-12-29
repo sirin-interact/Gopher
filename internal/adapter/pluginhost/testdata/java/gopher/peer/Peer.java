@@ -2,14 +2,17 @@ package gopher.peer;
 
 import gopher.gen.Calls;
 import gopher.gen.Core;
-import gopher.gen.Event;
-import gopher.gen.Events;
+import gopher.gen.Discovery;
 import gopher.gen.EntityInfo;
 import gopher.gen.Err;
+import gopher.gen.Event;
+import gopher.gen.Events;
+import gopher.gen.Item;
 import gopher.gen.Layout;
 import gopher.gen.Link;
 import gopher.gen.Node;
 import gopher.gen.OpException;
+import gopher.gen.PackInfo;
 import gopher.gen.PlayerInfo;
 import gopher.gen.Pos;
 import gopher.gen.Vec;
@@ -116,6 +119,21 @@ public final class Peer implements Calls {
             Runtime.getRuntime().halt(3);
         }
         System.out.println("booted " + version + " with " + data.length + " bytes, " + Arrays.hashCode(data));
+    }
+
+    @Override
+    public Discovery discover(List<PackInfo> known) {
+        return new Discovery(List.of(), List.of(), false);
+    }
+
+    @Override
+    public byte[] compose(byte[] files, boolean again) {
+        return files;
+    }
+
+    @Override
+    public boolean fits(int choice, Item item) {
+        return false;
     }
 
     @Override

@@ -6,6 +6,8 @@ import gopher.synth.HostObject;
 import gopher.synth.Synthesizer;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
+import io.papermc.paper.registry.tag.Tag;
+import io.papermc.paper.registry.tag.TagKey;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
@@ -13,7 +15,6 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
@@ -130,11 +131,29 @@ public abstract class RegistryCatalog implements RegistryAccess {
             Map<NamespacedKey, Object> constants = constantsOf(type);
             registry.open(key, type, constants.keySet(), new ApiConstants(constants));
         } else {
-            List<NamespacedKey> known = new ArrayList<>();
-            context.pack().keys(key.key().value()).forEach(name -> known.add(NamespacedKey.fromString(name)));
-            registry.open(key, type, known, new GeneratedElements(registry, key.key().value(), type.getName()));
+            registry.open(key, type, keysOf(key), new GeneratedElements(registry, key.key().value(), type.getName()));
         }
         return registry;
+    }
+
+    /** Reads the registries that datapacks fill again. Only before there is a game. */
+    public void renew() {
+        registries.forEach((key, registry) -> {
+            if (!hasOwnConstants(types.get(key)) && context.pack().isData(key.key().value())) {
+                registry.renew(keysOf(key));
+            }
+        });
+    }
+
+    private List<NamespacedKey> keysOf(RegistryKey<?> key) {
+        return context.pack().keys(key.key().value()).stream().map(NamespacedKey::fromString).toList();
+    }
+
+    /** A tag, which is empty when nobody has made it yet. */
+    @SuppressWarnings("unchecked")
+    public static <T extends Keyed> Tag<T> tag(TagKey<T> key) {
+        Registry<T> registry = RegistryAccess.registryAccess().getRegistry(key.registryKey());
+        return registry.hasTag(key) ? registry.getTag(key) : new HostTag<>(key, List.of());
     }
 
     private static boolean hasOwnConstants(Class<?> type) {

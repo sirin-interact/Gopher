@@ -140,6 +140,9 @@ func New(o Options) *Helper {
 	}
 }
 
+// Renew takes over other data of the same version. It must come before the first Open.
+func (h *Helper) Renew(d *registry.Data) { h.o.Data = d }
+
 // Open lets Generate and Chunk work for a world.
 func (h *Helper) Open(w World) error {
 	made, err := h.describe(w)

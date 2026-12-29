@@ -133,6 +133,16 @@ struct Node { kind u8; name str; flags u8; children list<i32>; redirect i32; par
 // ---- control: core to JVM -----------------------------------------------------------------------------------------
 call 1 boot(data bytes, dir str, version str);
 call 2 load() -> list<str>;
+// Before load, and only when a plugin has a bootstrapper: asks which datapacks the plugins bring along. known are those that are there anyway, gone those
+// that nobody shall see. file is a folder or an archive, and inside the folder in there. changes says that plugins want to change registries or tags.
+struct FoundPack { name str; file str; inside str; always bool; bottom bool; fixed bool; }
+struct Discovery { packs list<FoundPack>; gone list<str>; changes bool; }
+call 780 discover(known list<PackInfo>) -> Discovery;
+// After discover. files is a bundle as in DataRenewed, and the answer one with what the plugins want to have different from that. With again, the core
+// has all of it already and is a host that came later.
+call 781 compose(files bytes, again bool) -> bytes;
+// Whether an item is what a plugin wants in a recipe, by the number that the plugin host has given to its question.
+call 782 fits(choice i32, it item) -> bool;
 call 3 enable(postworld bool);
 call 4 heartbeat(tick i64);
 call 5 disable();
@@ -302,9 +312,15 @@ struct ListEntry { id uuid; target str; why str; since i64; until i64; source st
 op 344 player.respawn(p player) main T2;
 // Opens what a click on a workbench, an anvil or a similar block at this place opens, whether or not there is one. Answers the window or -1.
 op 345 view.openBlock(p player, menu i32, at Loc) -> i32 main T2;
-// A recipe has the form of a datapack. An ingredient may also be {items: [stacks]}, for items with exactly these components.
+// A recipe has the form of a datapack. An ingredient may also be {items: [stacks]}, for items with exactly these components, or {test: n}, which asks
+// call fits. The type usual brings back a recipe of the game.
 op 346 recipe.add(key str, recipe nbt) main T2;
 op 347 recipe.remove(key str) main T2;
+// Adds a brewing recipe with input, ingredient and result, or removes it when there is nothing. An empty key removes those of all plugins.
+op 783 recipe.mix(key str, mix opt<nbt>) main T2;
+// What a grid of 4 or 9 places makes, row by row. The recipe is empty when it is nothing.
+struct Crafted { recipe str; result item; }
+op 784 recipe.craft(grid list<item>) -> Crafted sync T2;
 op 348 player.setStat(p player, kind str, key str, v i32) sync T2;
 
 // ---- T3: scoreboards -----------------------------------------------------------------------------------------------
@@ -490,7 +506,8 @@ op 702 structure.renew(ticket i64, file bytes) -> Renewal sync T3;
 // ---- datapacks -------------------------------------------------------------------------------------------------------
 // Reads the datapacks again, in the same way. The file is empty when that worked, and says why it did not otherwise.
 op 703 data.renew(ticket i64) -> Renewal sync T3;
-struct PackInfo { name str; about text; own bool; enabled bool; problem str; }
+// source: 0 comes with the game, 1 an experiment of the game, 2 of the world, 3 of a plugin.
+struct PackInfo { name str; about text; own bool; enabled bool; problem str; source u8; }
 // With look, the server looks at the disk again before it answers.
 op 704 data.packs(look bool) -> list<PackInfo> sync T3;
 // Lets a datapack count or not, a little later.
@@ -572,7 +589,7 @@ event 93 InventoryPickupItem main cancel E2 { i inv; it entity; }
 event 94 EntityCombust main cancel E2 { id entity; by entity; block pos; mut seconds f32; }
 event 95 EntityShootBow main cancel E2 { id entity; bow item; arrow item; projectile entity; hand u8; force f32; mut consume bool; }
 event 96 ItemSpawn main cancel E2 { id entity; at Loc; it item; }
-event 97 CraftItem main cancel E2 { p player; view i32; recipe str; result item; click u8; }
+event 97 CraftItem main cancel E2 { p player; view i32; recipe str; result item; click u8; action u8; hotbar i8; }
 event 98 PlayerBedEnter main cancel E2 { p player; bed pos; result u8; mut use u8; }
 event 99 PlayerItemConsume main cancel E2 { p player; mut it item; hand u8; mut left opt<item>; }
 event 100 PlayerPortal main cancel E2 { p player; from Loc; mut to Loc; cause str; mut create bool; mut search i32; }
