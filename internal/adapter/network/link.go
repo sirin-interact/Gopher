@@ -67,6 +67,7 @@ type link struct {
 	begun     bool          // the first tick of the play state is on its way, before which a client understands nothing
 	listening bool          // somebody reads the answers
 	switching bool          // the client was told to leave the play state
+	away      bool          // it did, and the login has the connection
 
 	// only for the goroutine that made the link busy
 	encrypt *crypt.CFB8
@@ -111,6 +112,9 @@ func (n *Network) newLink(ctx context.Context, conn Socket, tunnel Tunnel, sessi
 	return l, nil
 }
 
+// Watched reports whether plugins look at the frames on their way.
+func (l *link) Watched() bool { return l.tunnel != nil }
+
 func (l *link) ID() uint32             { return l.id }
 func (l *link) Remote() netip.AddrPort { return l.remote }
 
@@ -132,7 +136,7 @@ func (l *link) QueueOwn(frame []byte) {
 }
 
 func (l *link) QueueChat(f *buf.Frame) {
-	message, err := l.chats.parse(l.Network, f.B)
+	message, err := l.chatOf(f)
 	if err != nil {
 		l.Log.Errorf("A chat message was dropped: %v", err)
 		return
@@ -160,7 +164,7 @@ func (l *link) Inject(frame []byte) {
 func (l *link) hurry() {
 	l.mu.Lock()
 	now := clock.Now()
-	if l.phase != open || l.side == nil || now < l.hurried {
+	if l.phase != open || !l.begun || l.side == nil || now < l.hurried {
 		l.mu.Unlock()
 		return
 	}
@@ -346,6 +350,7 @@ func (l *link) release() error {
 		l.mu.Lock()
 		l.beats.Stop()
 		quiet := !l.busy && l.tick == nil
+		l.away = quiet
 		l.mu.Unlock()
 		if quiet {
 			return nil
@@ -353,6 +358,13 @@ func (l *link) release() error {
 		time.Sleep(10 * time.Millisecond)
 	}
 	return errTooEarly
+}
+
+// regain ends the time of the login.
+func (l *link) regain() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.away = false
 }
 
 // resume begins a new play state.
@@ -385,6 +397,11 @@ func (l *link) shut(cause error, withTick bool) {
 		return
 	}
 	l.mu.Lock()
+	if l.away { // the login tells the client why
+		l.cancel()
+		l.mu.Unlock()
+		return
+	}
 	if l.phase == open && l.switching {
 		l.drop(cause)
 	}

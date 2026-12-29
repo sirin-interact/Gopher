@@ -146,6 +146,39 @@ func TestHandsAreAsFastAsTheirPlayer(t *testing.T) {
 	equal(t, "the totem afterwards", q.Inventory.Get(inventorySlots[OffHand]), item.Stack{})
 }
 
+// The strength of one item must not go with the enchantments of another that takes its place in the same tick.
+func TestGearCountsBeforeAHit(t *testing.T) {
+	for lazy, armor := range map[bool]float64{false: 0, true: 6} {
+		b := newLab(t, decided(func(set *Settings) { set.LazyGear = lazy }))
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		q, _ := b.join("Bela", 1.5, 64, 0.5)
+		p.Inventory.Set(0, b.stack("iron_sword", 1))
+		p.Inventory.Set(inventorySlots[Chest], b.stack("iron_chestplate", 1))
+		b.pass(5)
+		p.Inventory.Set(inventorySlots[Chest], item.Stack{})
+		b.Select(p, 1)
+		b.Attack(p, q.Entity)
+		near(t, "armor", p.Value(b.known.armor), armor)
+		b.pass(1)
+		equal(t, "ticks since another item came into the hand", p.swung, 1)
+	}
+}
+
+func TestShieldsWithoutPause(t *testing.T) {
+	for _, quick := range []bool{false, true} {
+		b := newMeadow(t, decided(func(set *Settings) { set.QuickShields = quick }))
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		q, _ := b.join("Bela", 0.5, 64, 2.5)
+		q.Inventory.Set(inventorySlots[OffHand], b.stack("shield", 1))
+		b.Look(q.Entity, geom.Rot{Yaw: 180})
+		b.UseItem(q, true)
+		b.pass(10)
+		equal(t, "the shield is up", q.Blocking(), true)
+		b.Hurt(q.Entity, Source{Type: b.Damage("minecraft:mob_attack").Type, By: p.Entity}, 1)
+		equal(t, "pause", q.pause > 0, !quick)
+	}
+}
+
 type cursed struct{ noSpells }
 
 func (cursed) Vanishes(st item.Stack) bool { return st.Patch != nil }

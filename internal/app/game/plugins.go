@@ -70,10 +70,11 @@ func (g *Game) attachPlugins() {
 		Level:   func() *port.LevelInfo { return g.levels.info },
 		Worlds:  realm{g},
 		Sea:     func(l *tick.Level) int32 { return g.seaLevel(g.land(l)) },
+		Seek:    g.askTerrain(),
 		Players: o.Players, Access: o.Lists, OpLevel: o.OpLevel, Known: o.Known, Properties: g.properties,
 		Enforce: g.enforce, WelcomeAs: func(m entities.Mode) { o.Mode = uint8(m) }, Protect: func(blocks int) { o.SpawnProtection = blocks }, PauseAfter: func(seconds int) { g.rest.after = seconds }, Awake: func(on bool) { g.rest.awake = on },
 		QuietRemote: o.QuietRemote, Unknown: o.Unknown, Chunks: plugapi.ChunksOf(g.chunks), Blocks: yard{g}, Works: works{g}, Effects: ailments{g}, Commands: g.commands, Crowd: crowd{g}, Rules: rules{g}, Difficulty: rules{g},
-		Clocks: timepiece{g}, Sky: skies{g}, Private: curtains{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Stop: o.Stop, Restart: o.Restart,
+		Clocks: timepiece{g}, Sky: skies{g}, Private: curtains{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Usage: o.Usage, Stop: o.Stop, Restart: o.Restart,
 		Statistic: g.statistic, SetStatistic: g.setStatistic,
 		Pace: o.Engine, Atlas: g.atlas, Structures: shapes{g}, Data: g.packsForPlugins(), Spectated: g.spectatedBy, Spectate: g.letSpectate, Maps: shelf{g.atlas}, Boards: g.boards, Seat: func(p *entities.Player) boards.Seat { return g.byBody[p.ID] },
 	})
@@ -164,8 +165,8 @@ func (y yard) Break(l *tick.Level, at geom.BlockPos, tool item.Stack) bool {
 	return true
 }
 
-func (y yard) Explode(l *tick.Level, at geom.Vec3, power float32, fire, breaks bool, source *entity.Entity) bool {
-	return y.blocks.Explode(l, blocks.Explosion{At: at, Power: power, Fire: fire, Spares: !breaks, Source: source})
+func (y yard) Explode(l *tick.Level, at geom.Vec3, power float32, fire, breaks bool, source *entity.Entity, hurts bool) bool {
+	return y.blocks.Explode(l, blocks.Explosion{At: at, Power: power, Fire: fire, Spares: !breaks, Source: source, Hurts: hurts})
 }
 
 func (y yard) EnchantingPower(l *tick.Level, at geom.BlockPos) int32 {
@@ -194,9 +195,26 @@ func (w works) Power(l *tick.Level, at geom.BlockPos, side uint8, strong bool) i
 	return int32(w.blocks.Power(l, at, geom.Face(side), strong))
 }
 
+func (w works) Mine(p *entities.Player, at geom.BlockPos) bool {
+	return w.blocks.Mine(w.hands.Of(p), at)
+}
+
+func (w works) BreakWhole(l *tick.Level, at geom.BlockPos, tool item.Stack) bool {
+	points := w.blocks.Worth(l, at, tool)
+	if !(yard{w.Game}).Break(l, at, tool) {
+		return false
+	}
+	w.entities.Award(l, block.Middle(at), points)
+	return true
+}
+
 func (w works) Lid(l *tick.Level, at geom.BlockPos, open bool) bool {
 	return w.blocks.HoldLid(l, at, open)
 }
+func (w works) Order(l *tick.Level, at geom.BlockPos, what string, v *nbt.Compound) (any, bool) {
+	return w.blocks.Order(l, at, what, v)
+}
+
 func (w works) Fertilize(l *tick.Level, at geom.BlockPos) bool { return w.blocks.Fertilize(l, at) }
 
 func (w works) Tree(l *tick.Level, at geom.BlockPos, species uint8, seed int64) ([]plugapi.BlockSet, error) {

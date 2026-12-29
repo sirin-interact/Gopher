@@ -7,7 +7,11 @@ import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
 import static gopher.value.Check.same;
 
+import com.sun.management.OperatingSystemMXBean;
+import gopher.live.core.MemoryCore;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import java.lang.management.ManagementFactory;
+import java.lang.management.MemoryUsage;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,6 +20,10 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.management.JMException;
+import javax.management.MBeanServer;
+import javax.management.NotificationEmitter;
+import javax.management.ObjectName;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Cow;
@@ -51,6 +59,35 @@ final class ScheduleChecks {
         }.runTaskTimer(Anybody.PLUGIN, 0, 1);
         ticks(5);
         same(5, runs[0]);
+    }
+
+    /** Java alone knows nothing of the process with the worlds. */
+    public static void theWholeServerCounts() throws JMException {
+        OperatingSystemMXBean java = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
+        OperatingSystemMXBean all = (OperatingSystemMXBean) WholeServer.getOperatingSystemMXBean();
+        long busy = MemoryCore.ELSEWHERE.busy();
+        holds(all.getProcessCpuTime() >= java.getProcessCpuTime() - busy / 100 + busy, "processor time");
+        same(java.getAvailableProcessors(), all.getAvailableProcessors());
+        same(java.getTotalMemorySize(), all.getTotalMemorySize());
+        MBeanServer beans = WholeServer.getPlatformMBeanServer();
+        long asked = (long) beans.getAttribute(ObjectName.getInstance(ManagementFactory.OPERATING_SYSTEM_MXBEAN_NAME), "ProcessCpuTime");
+        holds(asked >= busy, "processor time of the bean");
+
+        MemoryUsage heap = ManagementFactory.getMemoryMXBean().getHeapMemoryUsage();
+        MemoryUsage memory = WholeServer.getMemoryMXBean().getHeapMemoryUsage();
+        same(heap.getMax() + MemoryCore.ELSEWHERE.most(), memory.getMax());
+        holds(memory.getUsed() > MemoryCore.ELSEWHERE.memory(), "memory");
+        holds(WholeServer.getMemoryMXBean() instanceof NotificationEmitter, "tells when memory is short");
+    }
+
+    public static void theLoadIsThatSinceTheLastQuestion() {
+        long second = 1_000_000_000;
+        WholeServer.Load load = new WholeServer.Load(4);
+        same(0.0, load.now(second, 100 * second));
+        same(0.5, load.now(2 * second, 102 * second));
+        same(0.5, load.now(2 * second + 1, 103 * second));
+        same(1.0, load.now(3 * second, 200 * second));
+        same(0.0, load.now(4 * second, 150 * second));
     }
 
     /** A task that throws does not stop the others, nor itself when it repeats. */

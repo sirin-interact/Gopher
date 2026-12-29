@@ -18,6 +18,7 @@ import (
 const (
 	savedPicksUp  = "CanPickUpLoot"
 	savedCooldown = "PortalCooldown"
+	savedHidden   = "Bukkit.invisible"
 )
 
 // shared are the flags of the schema that are bits of the flags every entity has.
@@ -157,6 +158,9 @@ func (o ops) EntitySetFlags(id int32, mask, value uint32) error {
 				a.game.Entities.Sprint(p, on)
 			} else {
 				e.SetFlag(a.known.flags, s.bit, on)
+			}
+			if s.flag == FlagInvisible && !isPlayer {
+				kept(e).PutBool(savedHidden, on)
 			}
 		})
 	}
@@ -466,7 +470,8 @@ func (a *API) playerNumber(e *entity.Entity, n Num) (float64, bool) {
 	case NumViewDistance:
 		return float64(s.View()), true
 	case NumSimulationDistance:
-		return float64(a.game.Sessions.Settings().Simulation), true
+		_, simulation := a.game.Worlds.Reach(s.Level())
+		return float64(simulation), true
 	}
 	return 0, false
 }
@@ -530,6 +535,9 @@ func (a *API) setBody(e *entity.Entity, n Num, v float64) (bool, error) {
 		age, err := whole(v, 0, math.MaxInt32)
 		if err == nil {
 			e.Age = age
+			if it, ok := e.Logic.(*entities.Item); ok {
+				it.SetAge(age)
+			}
 		}
 		return true, err
 	case NumPortalCooldown:

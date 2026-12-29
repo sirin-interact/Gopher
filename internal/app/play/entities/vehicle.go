@@ -83,6 +83,9 @@ func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, strength float6
 			h.taking = o.ID
 			return true
 		}
+		if w.room.set.FreeVessels && w.room.set.OnlyPlayersPush && !isPlayer(o) {
+			return true
+		}
 		h.pushed = plus(h.pushed, apart(b.Pos, o.Body.Pos, strength))
 		others++
 		return others < mostShoving
@@ -483,7 +486,7 @@ func (s *Entities) Drive(p *Player, to geom.Vec3, look geom.Rot, ground bool) bo
 	}
 	look, was := turned(look), v.Body
 	edit(v, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw, b.Vel, b.OnGround = to, look, look.Yaw, way, ground })
-	x.driven = v.Age
+	x.driven, x.level = v.Age, way.Y >= -leastSink
 	r.ents.Moved(v)
 	s.sit(r, v)
 	s.tellWay(v, was)
@@ -494,6 +497,28 @@ func (s *Entities) Drive(p *Player, to geom.Vec3, look geom.Rot, ground bool) bo
 type reins struct {
 	driven int32     // age of the vehicle when that happened last
 	start  geom.Vec3 // where it was then before the first move
+	level  bool      // it did not sink
+}
+
+const leastSink = 1.0 / 32 // blocks in a tick
+
+// Hovering returns the vehicle that the client of a player has just moved without letting it sink, or nil.
+func (s *Entities) Hovering(p *Player) *entity.Entity {
+	r := s.roomOf(p.Entity)
+	if r == nil {
+		return nil
+	}
+	v := r.ents.ByID(p.Vehicle)
+	if v == nil || v.Riders[0] != p.ID {
+		return nil
+	}
+	if weightless, _ := v.Meta[s.known.noGravity].(bool); weightless {
+		return nil
+	}
+	if x := s.reinsOf(p, v); x == nil || !x.level || v.Age-x.driven > 1 {
+		return nil
+	}
+	return v
 }
 
 // reinsOf returns nil when the client of a player does not move what it rides.
@@ -660,6 +685,7 @@ func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 	if info.Is("AbstractMinecart") {
 		x := &Cart{Hull: h, Seat: info.Class == "Minecart"}
 		x.turned, _ = c.Bool("FlippedRotation")
+		x.tuning = readTuning(c)
 		x.Fuel, x.Push = number(c, "Fuel", 0), geom.Vec3{X: decimal(c, "PushX", 0), Z: decimal(c, "PushZ", 0)}
 		if x.drag = freeDrag; info.Is("AbstractMinecartContainer") {
 			x.drag = float64(fullDrag + emptyBonus*fullest)

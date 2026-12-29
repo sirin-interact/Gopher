@@ -1,7 +1,12 @@
 package entities
 
 import (
+	"fmt"
+	"math"
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -20,38 +25,59 @@ type Settings struct {
 	ItemLives                           map[key.Key]int32 // of some items
 	ArrowLife, FreeArrowLife, MobArrows int32             // those of players, from creative mode and of everybody else
 	TridentLife                         int32
+	FlyingArrows                        int32             // ticks after which one ages as if it was stuck, below 0 for never
+	Lives                               map[key.Key]int32 // of entities of other types
 
 	Hunger Hunger
 
 	VoidDamage float32
 	VoidDepth  float64  // blocks below the level where it begins
 	Ceiling    *float64 // height from which on there is void too, nil for none
+	NoVoid     bool     // nothing ends there
 
-	Pushes int32 // beings that push one in a tick
+	NoAnimals bool // nothing peaceful appears by itself
+
+	Leniency float64 // blocks that a player may touch beyond its reach, because its client is ahead
+
+	Pushes          int32 // beings that push one in a tick
+	CrampedPlayers  bool  // too many beings in one place hurt players too
+	CrampedClimbers bool  // and those that hold on to a ladder
+	FreeVessels     bool  // boats and minecarts obey OnlyPlayersPush too
 
 	SpawnReach int32 // chunks around a player in which beings appear
 	Shared     bool  // all players share one limit instead of having their own
 	SpawnLight int32 // most light of blocks that monsters stand, below 0 for that of the dimension
 	Groups     map[string]Group
+	Cylinder   bool // the distances in Groups count apart for the height, not as an ellipsoid
+	NoArrivals bool // nothing appears by itself
 
-	DullCaged, DullSwim bool    // what comes out of a spawner has no will of its own, but keeps its head above water
-	StillStands         bool    // armor stands never move
-	NoCrits, KeepSprint bool    // when players hit
-	MildZombies         bool    // that leave villagers alone
-	OnlyPlayersPush     bool    // beings
-	LooseShots          bool    // that do not get the speed of whoever shoots
-	LoosePearls         bool    // ender pearls belong to their chunks, as up to 1.21.1
-	Lead                float64 // blocks at which one breaks
-	BabySpeed           float64 // that small zombies have more, as a share
-	TrapOdds            float64 // of a skeleton horse in lightning, for each point of difficulty
-	FlatMerge           bool    // items flow together sideways only
-	MostInOrb           int32   // experience, below 1 for no limit
-	HangingCheck        int32   // ticks between two looks whether a wall is still there
-	BiteLeast, BiteMost int32   // ticks until a fish comes
-	CountAll            bool    // those that did not appear by themselves fill the limits too
+	QuickShields bool // a hit that a shield stops is not followed by a pause
+	LazyGear     bool // what somebody holds counts from the next tick on, not at once
+
+	DullCaged, DullSwim bool     // what comes out of a spawner has no will of its own, but keeps its head above water
+	StillStands         bool     // armor stands never move
+	NoCrits, KeepSprint bool     // when players hit
+	MildZombies         bool     // that leave villagers alone
+	OnlyPlayersPush     bool     // beings
+	LooseShots          bool     // that do not get the speed of whoever shoots
+	LoosePearls         bool     // ender pearls belong to their chunks, as up to 1.21.1
+	StrayPearls         bool     // and forget with them who threw them
+	Lead                float64  // blocks at which one breaks
+	BabySpeed           float64  // that small zombies have more, as a share
+	TrapOdds            float64  // of a skeleton horse in lightning, for each point of difficulty
+	FlatMerge           bool     // items flow together sideways only
+	WalledMerge         bool     // and not where a block is between them
+	OrbGroups           int32    // orbs of different ones never flow together
+	Banned              []string // NBT paths that items say nothing about to the beings that come out of them
+	MostInOrb           int32    // experience, below 1 for no limit
+	HangingCheck        int32    // ticks between two looks whether a wall is still there
+	BiteLeast, BiteMost int32    // ticks until a fish comes
+	CountAll            bool     // those that did not appear by themselves fill the limits too
 	Slimes              Slimes
 	Lived               int64             // ticks that players spent near any chunk, below 0 to count them
 	Refills             loot.Refills      // of what vehicles carry
+	KindTraders         bool              // prices never fall because nobody buys something
+	Hoarding            bool              // loot comes in stacks that are larger than usual when its table says so
 	Saved               map[key.Key]int32 // the most entities of a type that are saved with one chunk
 
 	Dozes    [Herds]Doze
@@ -72,6 +98,8 @@ type Group struct {
 	Limit      int32 // for each player
 	Every      int32 // ticks between the attempts, 0 for never
 	Stay, Gone int32 // blocks from a player: they never vanish within the first, and at once beyond the second
+	// The same upwards and downwards.
+	StayUp, GoneUp int32
 }
 
 // Hunger is the exhaustion that actions cost.
@@ -83,10 +111,11 @@ type Hunger struct {
 // Usual are the settings of the game.
 func Usual() Settings {
 	return Settings{
-		Merge: 0.5, ItemLife: thingLife, ArrowLife: arrowLife, FreeArrowLife: arrowLife, MobArrows: arrowLife, TridentLife: arrowLife,
+		Merge: 0.5, ItemLife: thingLife, ArrowLife: arrowLife, FreeArrowLife: arrowLife, MobArrows: arrowLife, TridentLife: arrowLife, FlyingArrows: flyingArrows,
 		Hunger:     Hunger{Hit: attackCost, Jump: jumpCost, SprintJump: sprintJumpCost, Heal: healCost, Sprint: sprintCost, Swim: swimCost},
-		VoidDamage: voidDamage, VoidDepth: voidDepth, Pushes: mostPushes, SpawnReach: spawnReach, SpawnLight: -1, Lived: -1,
-		Lead: leadBreaks, BabySpeed: babySpeed, TrapOdds: trapOdds, MostInOrb: -1, HangingCheck: looksEvery, BiteLeast: 100, BiteMost: 600,
+		VoidDamage: voidDamage, VoidDepth: voidDepth, Pushes: mostPushes, Leniency: lagReach, SpawnReach: spawnReach, SpawnLight: -1, Lived: -1,
+		Lead: leadBreaks, BabySpeed: babySpeed, TrapOdds: trapOdds, MostInOrb: -1, HangingCheck: looksEvery, BiteLeast: 100, BiteMost: 600, OrbGroups: orbGroups,
+		Banned: []string{"Pos", "Motion", "sleeping_pos"},
 		Slimes: Slimes{Salt: slimeSalt, Deep: deepSlime, Low: 50, High: 70},
 	}
 }
@@ -126,6 +155,27 @@ func (r *room) settle(s *Entities, set Settings) {
 			r.saved[id] = most
 		}
 	}
+	r.ages = nil
+	for name, life := range set.Lives {
+		if id := s.Types.ID(name); id != registry.None && id != s.known.player && life >= 0 {
+			if r.ages == nil {
+				r.ages = make([]int32, len(s.data.Entities))
+				for i := range r.ages {
+					r.ages[i] = math.MaxInt32
+				}
+			}
+			r.ages[id] = life
+		}
+	}
+	r.banned = nil
+	for _, text := range set.Banned {
+		path, err := command.ParsePath(text)
+		if err != nil {
+			s.warn(fmt.Errorf("%q is no path to data of entities: %w", text, err))
+			continue
+		}
+		r.banned = append(r.banned, path)
+	}
 	r.doze = 0
 	for _, d := range set.Dozes {
 		if d.Beyond > 0 {
@@ -142,21 +192,14 @@ func (r *room) settle(s *Entities, set Settings) {
 		}
 	}
 	r.groups = append(r.groups[:0], s.data.Categories...)
-	r.every = make([]int32, len(r.groups))
+	r.every, r.heights, r.round = make([]int32, len(r.groups)), make([][2]int32, len(r.groups)), !set.Cylinder
 	for i := range r.groups {
 		c := &r.groups[i]
-		if r.every[i] = 1; c.Persistent {
-			r.every[i] = animalsEvery
-		}
+		r.heights[i] = [2]int32{c.Stay, c.Vanish}
+		r.settleGroup(s, i)
 		own, ok := set.Groups[c.Name]
 		if !ok {
 			continue
-		}
-		if own.Limit >= 0 && c.Cap >= 0 {
-			c.Cap = own.Limit
-		}
-		if own.Every >= 0 {
-			r.every[i] = own.Every
 		}
 		if own.Stay >= 0 {
 			c.Stay = own.Stay
@@ -164,7 +207,84 @@ func (r *room) settle(s *Entities, set Settings) {
 		if own.Gone >= 0 {
 			c.Vanish = own.Gone
 		}
+		if own.StayUp >= 0 {
+			r.heights[i][0] = own.StayUp
+		}
+		if own.GoneUp >= 0 {
+			r.heights[i][1] = own.GoneUp
+		}
+		r.round = r.round && r.heights[i] == [2]int32{c.Stay, c.Vanish}
 	}
+}
+
+// beyond reports whether a player is further away than the distances of a group.
+func (r *room) beyond(p *Player, at geom.Vec3, side, up int32) bool {
+	x, y, z := p.Body.Pos.X-at.X, p.Body.Pos.Y-at.Y, p.Body.Pos.Z-at.Z
+	if r.set.Cylinder {
+		return x*x+z*z > sq(side) || y*y > sq(up)
+	}
+	return (x*x+z*z)/sq(max(side, 1))+y*y/sq(max(up, 1)) > 1
+}
+
+// settleGroup gives a category of mobs the limit and the pace that the owner wants.
+func (r *room) settleGroup(s *Entities, i int) {
+	c := &r.groups[i]
+	c.Cap = s.data.Categories[i].Cap
+	if r.every[i] = 1; c.Persistent {
+		r.every[i] = animalsEvery
+	}
+	own, ok := r.set.Groups[c.Name]
+	if ok && own.Limit >= 0 && c.Cap >= 0 {
+		c.Cap = own.Limit
+	}
+	if ok && own.Every >= 0 {
+		r.every[i] = own.Every
+	}
+}
+
+// Quota returns how many mobs of a category may appear by themselves for each player, and the ticks between the attempts. ok is
+// false for a category that never does.
+func (s *Entities) Quota(l *tick.Level, category string) (limit, every int32, ok bool) {
+	r := s.rooms[l.Index]
+	i := slices.IndexFunc(r.groups, func(c registry.Category) bool { return c.Name == category })
+	if i < 0 || r.groups[i].Cap < 0 {
+		return 0, 0, false
+	}
+	return r.groups[i].Cap, r.every[i], true
+}
+
+// SetLimit and SetPace change what Quota returns until the server stops. Below 0 they bring back what the owner wants.
+func (s *Entities) SetLimit(l *tick.Level, category string, limit int32) bool {
+	return s.requote(l, category, func(r *room, i int) {
+		if limit >= 0 {
+			r.groups[i].Cap = limit
+			return
+		}
+		every := r.every[i]
+		r.settleGroup(s, i)
+		r.every[i] = every
+	})
+}
+
+func (s *Entities) SetPace(l *tick.Level, category string, every int32) bool {
+	return s.requote(l, category, func(r *room, i int) {
+		if every >= 0 {
+			r.every[i] = every
+			return
+		}
+		limit := r.groups[i].Cap
+		r.settleGroup(s, i)
+		r.groups[i].Cap = limit
+	})
+}
+
+func (s *Entities) requote(l *tick.Level, category string, change func(r *room, i int)) bool {
+	if _, _, ok := s.Quota(l, category); !ok {
+		return false
+	}
+	r := s.rooms[l.Index]
+	change(r, slices.IndexFunc(r.groups, func(c registry.Category) bool { return c.Name == category }))
+	return true
 }
 
 // attempts is how often a category has its turn in the ticks that a region makes up for.
@@ -179,7 +299,7 @@ func (r *room) attempts(group int, now uint64) (n int) {
 
 // void reports whether a height is so far outside of the level that everything ends there.
 func (r *room) void(y float64) bool {
-	return y < float64(r.Dim.MinY)-r.set.VoidDepth || r.set.Ceiling != nil && y >= *r.set.Ceiling
+	return (y < float64(r.Dim.MinY)-r.set.VoidDepth || r.set.Ceiling != nil && y >= *r.set.Ceiling) && !r.set.NoVoid
 }
 
 func (r *room) itemLife(item registry.ID) int32 {

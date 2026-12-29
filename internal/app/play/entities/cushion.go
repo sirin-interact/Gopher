@@ -59,6 +59,14 @@ func colored(s *Entities, v any) any {
 	return nil
 }
 
+func uncolored(s *Entities, v any) any {
+	names := s.data.Enums["DyeColor"]
+	if i, ok := v.(uint8); ok && int(i) < len(names) {
+		return strings.ToLower(names[i])
+	}
+	return nil
+}
+
 func (x *Cushion) bind(s *Entities, l *tick.Level, id entity.ID) {
 	x.wait = 1 + int32(id)%s.rooms[l.Index].set.HangingCheck
 	x.fall = func(*tick.Tick) {
@@ -140,7 +148,7 @@ func (s *Entities) putCushion(p *Player, slot int, off bool, st item.Stack, on g
 	if own, ok := s.part(st, cushionPart).(string); ok {
 		color = own
 	}
-	e := s.unpack(kind, st, spot, nbt.NewCompound().Put("block_pos", []int32{at.X, at.Y, at.Z}).Put("color", color))
+	e := s.unpack(s.roomOf(p.Entity), kind, st, spot, nbt.NewCompound().Put("block_pos", []int32{at.X, at.Y, at.Z}).Put("color", color))
 	if e == nil {
 		return false
 	}

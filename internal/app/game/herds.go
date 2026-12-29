@@ -1,11 +1,10 @@
 package game
 
 import (
-	"errors"
 	"slices"
 
-	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -44,12 +43,35 @@ func (h *herds) Load(l *tick.Level, p geom.ChunkPos, saved []*nbt.Compound) {
 			h.refused[spot{l.Index, p}] = append(h.refused[spot{l.Index, p}], c)
 			continue
 		}
-		if err := h.game.entities.Enter(e, l); errors.Is(err, entities.ErrDuplicate) {
-			h.game.log.Warnf("%s at %.0f %.0f %.0f is in %s twice, one is dropped", h.game.data.Entities[e.Type].Key, e.Body.Pos.X, e.Body.Pos.Y, e.Body.Pos.Z, l.Dim.Key)
+		if !h.unique(l, e) || h.game.entities.Enter(e, l) != nil {
 			continue
 		}
 		h.game.blocks.Track(l, e)
 	}
+}
+
+// unique makes sure that no other entity has the UUID of e. Copied chunks have the same ones.
+func (h *herds) unique(l *tick.Level, e *entity.Entity) bool {
+	other := l.Ents.ByUUID(e.UUID)
+	if other == nil {
+		return true
+	}
+	set, fate := h.game.land(l).settings.Twins, "it gets another one"
+	drop := set.Drop || other.Type == e.Type && within(other.Body.Pos, e.Body.Pos, set.Within)
+	if drop {
+		fate = "it is dropped"
+	} else {
+		h.game.entities.Rename(e)
+	}
+	if !set.Quiet {
+		h.game.log.Warnf("%s at %.0f %.0f %.0f in %s has the UUID of another entity, so %s", h.game.data.Entities[e.Type].Key, e.Body.Pos.X, e.Body.Pos.Y, e.Body.Pos.Z, l.Dim.Key, fate)
+	}
+	return !drop
+}
+
+func within(a, b geom.Vec3, blocks float64) bool {
+	x, y, z := a.X-b.X, a.Y-b.Y, a.Z-b.Z
+	return x*x+y*y+z*z <= blocks*blocks
 }
 
 func (h *herds) Freeze(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {

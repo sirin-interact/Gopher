@@ -27,7 +27,7 @@ type Bed struct {
 func (p *Player) Asleep() (Bed, bool) { return p.bed, p.sleeps }
 
 // Slept returns for how many ticks a player has been asleep.
-func (p *Player) Slept() int32 { return p.slept }
+func (p *Player) Slept() int32 { return max(p.slept, 0) }
 
 // GoToBed lets a player lie down. how is what speaks against it, seen from the world and the bed. It returns what has come of it.
 func (s *Entities) GoToBed(p *Player, bed Bed, how BedResult) BedResult {
@@ -48,7 +48,7 @@ func (s *Entities) GoToBed(p *Player, bed Bed, how BedResult) BedResult {
 		return NoReason
 	}
 	s.StopUsing(p)
-	p.bed, p.sleeps, p.slept, p.put = bed, true, 0, false
+	p.bed, p.sleeps, p.slept, p.dreams, p.put = bed, true, 0, false, false
 	at := middle(bed.Head)
 	at.Y += pillow
 	s.setPose(p.Entity, s.known.sleeping)

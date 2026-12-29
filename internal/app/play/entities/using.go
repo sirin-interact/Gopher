@@ -85,13 +85,13 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 	case s.part(st, consumablePart) != nil:
 		return s.consume(p, off, st)
 	case name == bow:
-		return s.CanDraw(p) && s.begin(p, using{what: drawsBow, off: off, st: st, lasts: forEver})
+		return s.CanDraw(p, st) && s.begin(p, using{what: drawsBow, off: off, st: st, lasts: forEver})
 	case name == crossbow:
 		if s.loaded(st) {
 			return s.shootCrossbow(p, off, st)
 		}
-		_, rocket := s.ammunition(p, true)
-		return (rocket || s.CanDraw(p)) && s.begin(p, using{what: loadsCrossbow, off: off, st: st, lasts: forEver})
+		_, found := s.ammunition(p, st)
+		return (found || p.Abilities.Instabuild) && s.begin(p, using{what: loadsCrossbow, off: off, st: st, lasts: forEver})
 	case name == trident:
 		return s.begin(p, using{what: aimsTrident, off: off, st: st, lasts: forEver})
 	case s.part(st, shieldPart) != nil:
@@ -126,7 +126,7 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 		s.coolDown(p, st)
 		return true
 	case s.part(st, bookPart) != nil:
-		p.send(&out.OpenBook{Off: off})
+		s.openBook(p, slot, off, st)
 		return true
 	case s.ThrowItem(p, off):
 		s.coolDown(p, st)
@@ -134,6 +134,27 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 	}
 	return s.putOn(p, slot, st) || s.launchBoat(p, off, st)
 }
+
+// openBook shows a book. One with names and scores in it is filled in first, and its reader gets it before it opens.
+func (s *Entities) openBook(p *Player, slot int, off bool, book item.Stack) {
+	if s.env.Open != nil {
+		if now, changed := s.env.Open(p, book); changed {
+			p.Inventory.Set(slot, now)
+			at := int16(firstHotbar + p.Held)
+			if off {
+				at = shownOffhand
+			}
+			p.send(&out.Slot{Slot: at, Item: now})
+		}
+	}
+	p.send(&out.OpenBook{Off: off})
+}
+
+// Slots of the window that a client always has open.
+const (
+	firstHotbar  = 36
+	shownOffhand = 45
+)
 
 func (s *Entities) begin(p *Player, u using) bool {
 	p.using = u
@@ -165,6 +186,9 @@ func (p *Player) Blocking() bool {
 // Release ends the use of an item as its player wants: a bow shoots. It returns false when nothing flies that its client may
 // have seen.
 func (s *Entities) Release(p *Player) bool {
+	if p.using.what != idle {
+		s.env.Listener.Letting(p, p.using.st, p.using.ticks)
+	}
 	u := p.using
 	now := p.Inventory.Get(p.slot(u.off))
 	if s.StopUsing(p); u.what == idle || now.Count <= 0 || now.Item != u.st.Item {
@@ -429,12 +453,19 @@ func (s *Entities) cools(p *Player, st item.Stack) bool {
 // coolDown keeps a player from using an item again too soon.
 func (s *Entities) coolDown(p *Player, st item.Stack) {
 	if c := s.compoundPart(st, cooldownPart); c != nil {
-		s.SetCooldown(p, s.groupOf(st), int32(decimal(c, "seconds", 0)*perSecond))
+		s.rest(p, st, s.groupOf(st), int32(decimal(c, "seconds", 0)*perSecond))
 	}
 }
 
 // SetCooldown keeps a player from using a group of items for some ticks.
 func (s *Entities) SetCooldown(p *Player, group key.Key, ticks int32) {
+	s.rest(p, item.Stack{}, group, ticks)
+}
+
+func (s *Entities) rest(p *Player, st item.Stack, group key.Key, ticks int32) {
+	if ticks > 0 && !s.env.Listener.Cooling(p, st, group, &ticks) {
+		return
+	}
 	p.pauses = slices.DeleteFunc(p.pauses, func(x pause) bool { return x.until <= p.Age || x.group == group })
 	if ticks > 0 {
 		p.pauses = append(p.pauses, pause{group, p.Age + min(ticks, math.MaxInt32-p.Age)})
@@ -473,10 +504,13 @@ func (s *Entities) putOn(p *Player, slot int, st item.Stack) bool {
 	if to == slot || item.Same(was, st) || s.env.Spells.Binds(was) && !p.Abilities.Instabuild {
 		return false
 	}
+	if st.Count > 1 && was.Count > 0 {
+		return false
+	}
+	if !s.env.Listener.Exchanging(p, st, uint8(gear), was) || p.Inventory.Get(slot) != st || p.Inventory.Get(to) != was {
+		return false
+	}
 	if st.Count > 1 {
-		if was.Count > 0 {
-			return false
-		}
 		p.Inventory.Set(slot, st.WithCount(st.Count-1))
 	} else {
 		p.Inventory.Set(slot, was)
@@ -541,7 +575,11 @@ func (s *Entities) load(p *Player, off bool, st item.Stack) {
 	if !ok {
 		return
 	}
-	if !free && at >= 0 {
+	uses := !free
+	if !s.env.Listener.Loading(p.Entity, st, off, &uses) || p.Inventory.Get(p.slot(off)) != st || at >= 0 && p.Inventory.Get(at).Item != arrow.Item {
+		return
+	}
+	if uses && at >= 0 {
 		p.use(at, arrow)
 	}
 	count := int(min(max(s.env.Spells.Change(loot.ProjectileCount, "", st, 1, &loot.Context{Rand: s.rand, Tool: st}), 1), mostLoaded))
@@ -623,11 +661,14 @@ func (s *Entities) throwTrident(p *Player, off bool, st item.Stack) bool {
 	if p.Abilities.Instabuild {
 		shot.Pickup = CreativeOnly
 	}
+	shot.Thrown = &Throw{Item: st, Uses: true}
 	if s.ShootFrom(p.Entity, shot, 0) == nil {
 		return false
 	}
 	s.play(p.Entity, "minecraft:item.trident.throw", 1, 1, true)
-	p.use(slot, st)
+	if shot.Thrown.Uses {
+		p.use(slot, st)
+	}
 	return true
 }
 
@@ -668,8 +709,9 @@ func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float
 		if l := LivingOf(by); l != nil {
 			s.Knock(by, l, e, ShovedByShield, 0.5, e.Body.Pos.X-by.Body.Pos.X, e.Body.Pos.Z-by.Body.Pos.Z)
 			seconds := decimal(s.compoundPart(held(by), weaponPart), "disable_blocking_for_seconds", 0) * decimal(about, "disable_cooldown_scale", 1)
-			if seconds > 0 {
-				s.SetCooldown(p, s.groupOf(st), int32(min(seconds*perSecond, math.MaxInt32)))
+			ticks := int32(min(seconds*perSecond, math.MaxInt32))
+			if ticks > 0 && s.env.Listener.Disabling(p, by, &ticks) {
+				s.rest(p, st, s.groupOf(st), ticks)
 				s.StopUsing(p)
 				if name, ok := soundOf(first(about.Get("disabled_sound"))); ok {
 					s.play(e, name, 0.8, 0.8+s.rand.Float32()*0.4, true)
@@ -812,10 +854,13 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 				*to += float64(v)
 			}
 		}
-		if !s.setOff(p, st, spot, side) {
+		thrown := Throw{Item: st, Uses: true}
+		if !s.setOff(p, &thrown, spot, side) {
 			return false
 		}
-		p.use(slot, st)
+		if thrown.Uses {
+			p.use(slot, st)
+		}
 		return true
 	}
 	if s.isItem(st, compass) && s.data.BlockOf(state).Key == lodestone {

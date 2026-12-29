@@ -8,6 +8,9 @@ import static gopher.value.Check.holds;
 import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
+import com.destroystokyo.paper.event.server.ServerTickEndEvent;
+import com.destroystokyo.paper.event.server.ServerTickStartEvent;
+import gopher.boot.HostContext;
 import gopher.gen.Events;
 import gopher.gen.Out;
 import gopher.live.core.EventSamples;
@@ -59,6 +62,7 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.server.ServiceRegisterEvent;
 import org.bukkit.event.server.ServiceUnregisterEvent;
@@ -68,10 +72,15 @@ import org.bukkit.plugin.RegisteredListener;
 final class EventChecks {
     /** The host deals with these itself, or they are about somebody whom it does not know here, see GuestChecks. */
     private static final Set<Integer> NOT_FOR_LISTENERS = Set.of(Events.PluginMessage.NUMBER, Events.MapRender.NUMBER, Events.GuestGone.NUMBER,
-            Events.GuestClick.NUMBER, Events.GuestMessage.NUMBER, Events.GuestPack.NUMBER, Events.GuestSettings.NUMBER, Events.CookieAnswer.NUMBER);
+            Events.GuestClick.NUMBER, Events.GuestMessage.NUMBER, Events.GuestPack.NUMBER, Events.GuestSettings.NUMBER, Events.CookieAnswer.NUMBER, Events.HostReport.NUMBER);
 
-    /** Only for servers that tick each region on a thread of its own. */
-    private static final Set<String> ELSEWHERE = Set.of("io.papermc.paper.threadedregions.RegionizedServerInitEvent");
+    /** Only for servers that tick each region on a thread of its own, or what no server fires any more. */
+    private static final Set<String> ELSEWHERE = Set.of("io.papermc.paper.threadedregions.RegionizedServerInitEvent",
+            "org.bukkit.event.inventory.InventoryEvent", "org.bukkit.event.player.AsyncPlayerChatPreviewEvent",
+            "org.bukkit.event.player.PlayerChatTabCompleteEvent");
+
+    private static final Map<String, String> NEWER = Map.of(
+            "BundleChoice", "io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent");
 
     private EventChecks() {}
 
@@ -111,6 +120,12 @@ final class EventChecks {
         return !Check.hasPack() && kind.name().startsWith("Lectern");
     }
 
+    /** The first versions do not have the event of the API for these. */
+    private static boolean isTooNew(EventSamples.Kind kind) {
+        String event = NEWER.get(kind.name());
+        return event != null && !HostContext.current().synthesizer().exists(event);
+    }
+
     /** Every event of the schema becomes one of the API, whose methods all answer. */
     public static void everyEventArrives() throws IOException {
         core.sendEverything(true);
@@ -123,7 +138,7 @@ final class EventChecks {
                 continue;
             }
             if (kind.number() == Events.PlayerOpenSign.NUMBER || kind.number() == Events.LootRefill.NUMBER || kind.number() == Events.BlockLock.NUMBER // need the block entities of a real pack
-                    || lacksLecterns(kind)) {
+                    || lacksLecterns(kind) || isTooNew(kind)) {
                 continue;
             }
             Set<String> seen = new HashSet<>();
@@ -202,7 +217,12 @@ final class EventChecks {
         List<String> heard = new ArrayList<>();
         MemoryCore.Answer[] chat = new MemoryCore.Answer[1];
         core.sendEverything(true);
-        listening(event -> heard.add(event.getEventName()), () -> {
+        Consumer<Event> hear = event -> {
+            if (!(event instanceof ServerTickStartEvent)) { // ticks go on
+                heard.add(event.getEventName());
+            }
+        };
+        listening(hear, () -> {
             try {
                 chat[0] = core.chat(gone, "bye");
                 elsewhere(() -> core.fire(Events.AsyncTabComplete.NUMBER, out -> {
@@ -235,8 +255,9 @@ final class EventChecks {
                 continue;
             }
             List<MemoryCore.Answer> answers = new ArrayList<>();
+            boolean opens = kind.number() == Events.InventoryOpen.NUMBER;
             listening(event -> {
-                if (event instanceof Cancellable cancellable) {
+                if (event instanceof Cancellable cancellable && (opens || !(event instanceof InventoryOpenEvent))) { // which other samples need
                     cancellable.setCancelled(true);
                 }
             }, () -> answers.add(fire(kind)));
@@ -359,6 +380,30 @@ final class EventChecks {
         same(true, core.wants(Events.EntityDamage.NUMBER));
         HandlerList.unregisterAll(listener);
         ticks(1);
+    }
+
+    public static void ticksBeginAndEnd() {
+        List<String> heard = new ArrayList<>();
+        long[] left = new long[1];
+        Consumer<Event> hear = event -> {
+            if (event instanceof ServerTickStartEvent start) {
+                heard.add("start " + (start.getTickNumber() - Bukkit.getCurrentTick()));
+            } else if (event instanceof ServerTickEndEvent end) {
+                heard.add("end " + end.getTickNumber() + ' ' + end.getTickDuration());
+                left[0] = end.getTimeRemaining();
+            }
+        };
+        listening(hear, () -> {
+            ticks(1);
+            holds(core.wants(Events.TickEnd.NUMBER), "asked for");
+            core.fire(Events.TickEnd.NUMBER, out -> {
+                out.i64(7);
+                out.i64(12_500_000);
+                out.i64(-3);
+            });
+        });
+        same(List.of("start 0", "end 7 12.5"), heard);
+        holds(left[0] <= -3 && left[0] > -60_000_000_000L, "time runs on during the event: " + left[0]);
     }
 
     /** During the event the new block seems to be there already. The core places it afterwards, or not at all. */

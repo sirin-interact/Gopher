@@ -13,6 +13,17 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
+func TestForcedStatistics(t *testing.T) {
+	c := loadTally(nil, 0)
+	c.force(map[key.Key]int32{sinceRest: 5, mobKills: 7})
+	c.slept(100)
+	c.add(custom, mobKills, 3)
+	c.add(killed, mobKills, 3)
+	if rest, kills, others := c.get(custom, sinceRest, 200), c.get(custom, mobKills, 200), c.get(killed, mobKills, 200); rest != 5 || kills != 7 || others != 3 {
+		t.Errorf("got %d, %d, %d", rest, kills, others)
+	}
+}
+
 func TestTally(t *testing.T) {
 	play, death := durations[0], sinceDeath
 	saved := nbt.NewCompound().Put("minecraft:custom", nbt.NewCompound().Put(string(play), int32(100)).Put(string(deaths), int32(math.MaxInt32))).
@@ -37,6 +48,30 @@ func TestTally(t *testing.T) {
 	}
 	if n := loadTally(nil, 0).get(mined, "a:b", 0); n != 0 {
 		t.Errorf("%d for somebody new", n)
+	}
+}
+
+func TestTallyOfWays(t *testing.T) {
+	c := loadTally(nbt.NewCompound().Put("minecraft:custom", nbt.NewCompound().Put("minecraft:walk_one_cm", int32(math.MaxInt32-5)).Put("minecraft:jump", int32(2))), 7)
+	for i := range ways {
+		c.gone[i] += uint64(i) + 1
+	}
+	again := loadTally(c.save(7), 7) // in the tick in which the player came
+	for i, name := range wayNames {
+		want := int32(i) + 1
+		switch way(i) {
+		case walks:
+			want = math.MaxInt32 - 4
+		case jumps:
+			want += 2
+		}
+		if n, saved := c.get(custom, name, 7), again.get(custom, name, 7); n != want || saved != want {
+			t.Errorf("%s: %d and %d after a restart, want %d", name, n, saved, want)
+		}
+	}
+	c.gone[walks] = math.MaxUint32
+	if n := c.get(custom, wayNames[walks], 7); n != math.MaxInt32 {
+		t.Errorf("%d for a long way", n)
 	}
 }
 

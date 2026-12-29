@@ -48,6 +48,12 @@ var everyEvent = []event.Event{
 	&event.DataRenewed{}, &event.PlayerSpectate{}, &event.GuestArrival{}, &event.GuestGone{}, &event.GuestClick{}, &event.GuestMessage{},
 	&event.GuestPack{}, &event.CookieAnswer{}, &event.GuestSettings{}, &event.LinksSend{},
 	&event.BucketEntity{}, &event.SmashAttack{}, &event.SpinAttack{}, &event.Riptide{},
+	&event.SlotChange{}, &event.TradeDone{}, &event.TradeSelect{}, &event.TakeMade{}, &event.ItemCrafted{}, &event.WindowChoice{}, &event.BeaconChoice{},
+	&event.FurnaceExtract{}, &event.AnvilWear{}, &event.BundleChoice{}, &event.PlayerInput{}, &event.StatisticGrow{}, &event.PlayerHome{},
+	&event.DeepSleep{}, &event.StopUsing{}, &event.Cooldown{}, &event.ShieldDisable{}, &event.ReadyArrow{}, &event.PlayerThrow{}, &event.PreAttack{},
+	&event.AttackReset{}, &event.ClientOptions{}, &event.BedFail{}, &event.Harvest{}, &event.FlowerPot{}, &event.ShearBlock{}, &event.OrbPause{},
+	&event.FailMove{}, &event.GearSwap{}, &event.Exhaustion{}, &event.LoadCrossbow{}, &event.ChatDecorate{}, &event.Tracking{},
+	&event.TickEnd{}, &event.HostReport{},
 }
 
 func testData() *registry.Data {

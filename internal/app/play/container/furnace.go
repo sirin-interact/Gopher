@@ -27,6 +27,8 @@ const (
 
 const (
 	coolingSpeed    = 2
+	slowestBoost    = 1e-3
+	savedBoost      = "Paper.CookSpeedMultiplier"
 	usualCookTicks  = 200
 	bottomTakeables = "minecraft:furnace_fuel_bottom_takeable"
 )
@@ -52,6 +54,7 @@ type Furnace struct {
 	lit, burn    int32 // ticks the fuel lasts from now and altogether
 	done, needed int32 // ticks of cooking
 	speed        float32
+	boost        float64             // how much faster it cooks because of a plugin
 	input        item.Stack          // what done counts for
 	owed         map[key.Key]int32   // results without experience so far, by recipe
 	idle         uint64              // revision of the slots with which nothing can happen
@@ -59,7 +62,7 @@ type Furnace struct {
 }
 
 func NewFurnace(b *recipe.Book, at recipe.Station) *Furnace {
-	f := &Furnace{Slots: inventory.New(b.Items, furnaceSlots), book: b, at: at, speed: 1, needed: usualCookTicks, owed: map[key.Key]int32{}}
+	f := &Furnace{Slots: inventory.New(b.Items, furnaceSlots), book: b, at: at, speed: 1, boost: 1, needed: usualCookTicks, owed: map[key.Key]int32{}}
 	all := f.slots()
 	below := []inventory.Slot{all[furnaceResult], all[furnaceFuel]}
 	below[1].Locked = func() bool { return !f.fallsOut(f.Slots.Get(furnaceFuel)) }
@@ -116,10 +119,14 @@ func (f *Furnace) ticks(r *recipe.Cooking) int32 {
 	if r == nil {
 		return usualCookTicks
 	}
-	if f.speed <= 0 {
-		return r.Ticks
+	ticks := float64(r.Ticks)
+	if f.speed > 0 {
+		ticks = float64(float32(r.Ticks) / f.speed)
 	}
-	return int32(math.Ceil(float64(float32(r.Ticks) / f.speed)))
+	if f.boost != 1 {
+		ticks = max(ticks/max(f.boost, slowestBoost), 1)
+	}
+	return int32(math.Ceil(min(ticks, math.MaxInt16)))
 }
 
 func (f *Furnace) fits(result item.Stack) bool {
@@ -257,7 +264,10 @@ func (f *Furnace) Read(c *nbt.Compound) {
 	f.input = f.Slots.Get(furnaceInput)
 	f.lit, f.burn = counter(c, "lit_time_remaining", 0), counter(c, "lit_total_time", 0)
 	f.done, f.needed = counter(c, "cooking_time_spent", 0), counter(c, "cooking_total_time", usualCookTicks)
-	f.speed = savedSpeed(c)
+	f.speed, f.boost = savedSpeed(c), 1
+	if boost, ok := c.Float64(savedBoost); ok && boost >= 0 {
+		f.boost = boost
+	}
 	clear(f.owed)
 	owed, _ := c.Compound("RecipesUsed")
 	for name, v := range owed.All() {
@@ -275,6 +285,9 @@ func (f *Furnace) Write(c *nbt.Compound) {
 	c.Put("cooking_time_spent", number(f.done)).Put("cooking_total_time", number(f.needed))
 	if f.book.Items.Data.Version.Protocol >= fuelHasSpeed {
 		c.Put("speed_multiplier", f.speed)
+	}
+	if f.boost != 1 {
+		c.Put(savedBoost, f.boost)
 	}
 	owed := nbt.NewCompound()
 	for _, name := range slices.Sorted(maps.Keys(f.owed)) {
@@ -296,11 +309,15 @@ func (s *Screen) Furnace(st Station, f *Furnace) *Window {
 	w := newWindow(s, [...]string{recipe.Furnace: "furnace", recipe.BlastFurnace: "blast_furnace", recipe.Smoker: "smoker"}[f.at], st)
 	w.cooks = f
 	slots := f.slots()
-	slots[furnaceResult].Taken = func(item.Stack) {
+	slots[furnaceResult].Taken = func(x item.Stack) {
 		if s.hooks.Cooked != nil && len(f.owed) > 0 {
 			s.hooks.Cooked(slices.Sorted(maps.Keys(f.owed)))
 		}
-		if points := f.Experience(s.player.Rand()); points > 0 {
+		points := f.Experience(s.player.Rand())
+		if s.listener != nil {
+			s.listener.Emptying(w, x, &points)
+		}
+		if points > 0 {
 			s.player.Reward(points)
 		}
 	}
@@ -319,6 +336,8 @@ func (s *Screen) Furnace(st Station, f *Furnace) *Window {
 		return w.to(w.otherRow(at))
 	}
 	w.props = func(p *properties) { p.add(int16(f.lit), int16(f.burn), int16(f.done), int16(f.needed)) }
+	w.numbers = func() []int32 { return []int32{f.lit, f.burn, f.done, f.needed} }
+	w.tune = func(what int, v int32) bool { return tuned(what, v, &f.lit, &f.burn, &f.done, &f.needed) }
 	return w
 }
 

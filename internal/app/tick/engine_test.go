@@ -457,6 +457,26 @@ func TestMarginFollowsTheTimers(t *testing.T) {
 	}
 }
 
+func TestSlowTicksAreMadeUpFor(t *testing.T) {
+	e := newEngine(t, 1)
+	now := time.Hour
+	e.clock.Now = func() time.Duration { return now }
+	e.period, e.due, e.catchUp = Period, now, 5
+	now += 260 * time.Millisecond
+	e.advance()
+	quick := 0
+	for ; e.due <= now; quick++ {
+		e.advance()
+	}
+	if quick != 5 || e.Stats().Skipped != 0 {
+		t.Errorf("%d quick ticks follow, %d are skipped", quick, e.Stats().Skipped)
+	}
+	now += 2 * time.Second
+	if e.advance(); e.Stats().Skipped == 0 || e.due != now {
+		t.Error("two seconds are made up for")
+	}
+}
+
 func TestSlowTicksAreSkippedAndReported(t *testing.T) {
 	e := newEngine(t, 1)
 	now := time.Hour
@@ -486,6 +506,35 @@ func TestSlowTicksAreSkippedAndReported(t *testing.T) {
 	}
 	if n := len(e.testLog.lines); n != 1 {
 		t.Errorf("%d warnings within 15 seconds", n)
+	}
+}
+
+func TestPluginsHearOfTheEndOfATick(t *testing.T) {
+	e := newEngine(t, 1)
+	e.period = 200 * time.Millisecond
+	slow := func(*Tick) {
+		for start := e.clock.Now(); e.clock.Now()-start < 5*time.Millisecond; {
+			runtime.Gosched()
+		}
+	}
+	e.AddEnd(serialFunc{"end", slow})
+	var heard []event.TickEnd
+	e.testPlugins.On(event.KindTickEnd, func(x event.Event) {
+		heard = append(heard, *x.(*event.TickEnd))
+		if len(heard) == 2 {
+			e.Stop("enough")
+		}
+	})
+	if err := e.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for i, x := range heard {
+		if x.Tick != int64(i+1) || x.Took < int64(5*time.Millisecond) || x.Left > int64(e.period)-x.Took || x.Left < int64(e.period)-x.Took-int64(e.period/2) {
+			t.Errorf("end of tick %d: %+v", i+1, x)
+		}
+	}
+	if len(heard) != 2 || time.Duration(heard[1].Took) > e.Stats().MSPT[0]*2 {
+		t.Errorf("heard %+v, the server says %v", heard, e.Stats().MSPT)
 	}
 }
 

@@ -172,11 +172,19 @@ func (s *Screen) Give(x item.Stack) {
 
 // Sync runs once per tick, after the client's packets. It closes a window whose station is gone and sends what the client
 // does not know yet.
-func (s *Screen) Sync() {
+func (s *Screen) Sync() { s.turn(false) }
+
+// Rest stands for Sync in ticks in which changes may wait. What the client has asked for still goes out.
+func (s *Screen) Rest() { s.turn(true) }
+
+func (s *Screen) turn(calm bool) {
 	if s.open != nil && !s.open.valid() {
 		s.Close(OutOfReach)
 	}
 	s.drops, s.writing = max(s.drops-1, 0), max(s.writing-1, 0)
+	if calm && !s.full && !s.offhand {
+		return
+	}
 	w := s.refreshed()
 	if s.offhand && w != s.own {
 		s.syncOffhand()
@@ -196,6 +204,12 @@ func (s *Screen) refreshed() *Window {
 		w.refresh()
 	}
 	return s.Window()
+}
+
+// SlotOf returns the slot of the open window for a place in the inventory of the player. It is false when the window does not show it.
+func (s *Screen) SlotOf(place int) (slot int, ok bool) {
+	slot = s.Window().places[place]
+	return slot, slot != notInWindow
 }
 
 // Resend makes the next Sync send the whole window again.
@@ -318,8 +332,16 @@ func (s *Screen) Rename(m in.Rename) {
 
 // ChooseItem sets which item the bundle in a slot gives out next.
 func (s *Screen) ChooseItem(m in.BundleItem) {
-	if w := s.usable(); w != nil {
-		w.Choose(int(m.Slot), int(m.Item))
+	w := s.usable()
+	if w == nil {
+		return
+	}
+	slot := int(m.Slot)
+	was := w.Chosen(slot)
+	if w.Choose(slot, int(m.Item)); s.listener != nil {
+		if now := w.Chosen(slot); now != was {
+			s.listener.Scrolled(w, slot, was, now)
+		}
 	}
 }
 

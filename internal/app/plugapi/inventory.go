@@ -72,6 +72,7 @@ type content struct {
 type shelf struct {
 	id     int32
 	key    content
+	mount  *mount // the first two slots, or nil
 	parts  []*inventory.Inventory
 	window *container.Window // instead of parts
 	kind   string
@@ -85,11 +86,32 @@ type shelf struct {
 	used   uint64
 }
 
+// mount is an animal whose saddle and armor are the first slots of an inventory.
+type mount struct {
+	game  *entities.Entities
+	beast *entity.Entity
+}
+
+var mountSlots = [...]uint8{entities.Saddle, entities.BodyArmor}
+
+func (m *mount) get(slot int) item.Stack {
+	if l := entities.LivingOf(m.beast); l != nil {
+		return l.Gear[mountSlots[slot]]
+	}
+	return item.Stack{}
+}
+
 func (s *shelf) len() int { return s.key.slots }
 
 func (s *shelf) get(slot int) item.Stack {
 	if s.window != nil {
 		return s.window.Slots[slot].Get()
+	}
+	if s.mount != nil {
+		if slot < len(mountSlots) {
+			return s.mount.get(slot)
+		}
+		slot -= len(mountSlots)
 	}
 	for _, p := range s.parts {
 		if slot < p.Len() {
@@ -108,6 +130,13 @@ func (s *shelf) set(slot int, it item.Stack) {
 			s.window.Replace(slot, it)
 		}
 		return
+	}
+	if s.mount != nil {
+		if slot < len(mountSlots) {
+			s.mount.game.Harness(s.mount.beast, mountSlots[slot], it)
+			return
+		}
+		slot -= len(mountSlots)
 	}
 	for _, p := range s.parts {
 		if slot < p.Len() {
@@ -290,10 +319,14 @@ func (a *API) shelve(x shelf) int32 {
 		}
 		x.key.slots += p.Len()
 	}
-	if len(x.parts) == 0 {
+	switch {
+	case x.mount != nil:
+		x.key.first, x.key.slots = x.mount.beast, x.key.slots+len(mountSlots)
+	case len(x.parts) == 0:
 		return noShelf
+	default:
+		x.key.first = x.parts[0]
 	}
-	x.key.first = x.parts[0]
 	return a.shelves.put(&x).id
 }
 
@@ -363,11 +396,11 @@ func (o ops) EntityInventory(id int32, which uint8) (int32, error) {
 	return o.api.shelve(x), nil
 }
 
-// CargoOf returns the number by which plugins know what a vehicle carries, or -1.
+// CargoOf returns the number by which plugins know what a vehicle or a being carries, or -1.
 func (a *API) CargoOf(e *entity.Entity) int32 {
 	v, ok := a.game.Entities.Cargo(e).(*inventory.Inventory)
 	if !ok {
-		return noShelf
+		return a.bagOf(e)
 	}
 	x := shelf{parts: []*inventory.Inventory{v}, kind: kindChest, holder: idOf(e)}
 	if v.Len() == hopperSize {
@@ -375,6 +408,20 @@ func (a *API) CargoOf(e *entity.Entity) int32 {
 	}
 	if x.menu = a.menuFor(x.kind); v.Len() == chestSize {
 		x.menu = a.data.ID(menuRegistry, "minecraft:generic_9x3")
+	}
+	return a.shelve(x)
+}
+
+func (a *API) bagOf(e *entity.Entity) int32 {
+	if _, ok := e.Logic.(*entities.Mob); !ok {
+		return noShelf
+	}
+	x := shelf{kind: kindChest, menu: registry.None, holder: idOf(e)}
+	if v, ok := a.game.Entities.Bag(e).(*inventory.Inventory); ok {
+		x.parts = []*inventory.Inventory{v}
+	}
+	if a.game.Entities.Saddled(e.Type) {
+		x.mount = &mount{a.game.Entities, e}
 	}
 	return a.shelve(x)
 }

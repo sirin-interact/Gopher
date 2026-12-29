@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -125,12 +126,25 @@ type Settings struct {
 	ChatLines, CommandLines int
 	Unlimited               []string
 	NoTab                   bool // clients neither learn the commands nor get suggestions
+	Tabs, Recipes           Spam // requests for suggestions, and clicks in the recipe book
+
+	NoLegacy bool     // clients before 1.7 get no answer
+	Doors    []string // what has to stand before the @ in the address, empty when it does not matter
 
 	HideAddrs bool // in the log
 
 	// These replace the usual messages when they are set.
-	Full, NotWhitelisted, Flying text.Text
-	Closed                       text.Text // while nobody can log in
+	Full, NotWhitelisted, Flying, FlyingVehicle text.Text
+	Closed                                      text.Text // while nobody can log in
+}
+
+// Spam limits what a client asks for. The count rises by Step each time and falls by one per tick. Without Most there is no limit.
+type Spam struct{ Step, Most int }
+
+// opens reports whether somebody may see and enter the server by an address.
+func (s *Settings) opens(host string) bool {
+	id, _, _ := strings.Cut(host, "@")
+	return len(s.Doors) == 0 || strings.Contains(host, "@") && slices.Contains(s.Doors, id)
 }
 
 func (s Settings) completed() *Settings {
@@ -170,6 +184,7 @@ type Options struct {
 // Service implements port.Door and server.Players. Methods without a note belong to the tick goroutine.
 type Service struct {
 	opt      Options
+	reaches  map[*tick.Level]reach // of the levels that have their own
 	log      tick.Logger
 	events   Events
 	settings atomic.Pointer[Settings]
@@ -180,9 +195,11 @@ type Service struct {
 	gate     gate
 	passes   passes
 	passage  passage
-	visits   visits
 	doorstep chan struct{}
 	saves    *saver
+
+	visiting sync.Mutex
+	visitors map[*Visitor]struct{} // whose clients are being configured
 
 	now      uint64
 	players  []*Player // in the order they joined
@@ -210,7 +227,7 @@ var rankEvents = [...]string{"PERMISSION_LEVEL_ALL", "PERMISSION_LEVEL_MODERATOR
 func New(o Options) *Service {
 	s := &Service{
 		opt: o, log: o.Log, events: o.Events, byBody: map[entity.ID]*Player{}, byID: map[[16]byte]*Player{},
-		handlers: map[reflect.Type]func(*Player, in.Message){}, doorstep: make(chan struct{}, doorstepSize),
+		handlers: map[reflect.Type]func(*Player, in.Message){}, doorstep: make(chan struct{}, doorstepSize), visitors: map[*Visitor]struct{}{},
 		strict:  o.Data.Version.Protocol >= protocol26_4,
 		settled: o.Data.Version.Protocol >= protocol26_3,
 	}
@@ -258,16 +275,35 @@ func (s *Service) Change(f func(*Settings)) {
 	if s.opt.Changed != nil {
 		s.opt.Changed(old, &next)
 	}
-	if next.View != old.View {
+	if next.View != old.View || next.Simulation != old.Simulation {
 		for _, p := range s.players {
-			if p.ownView == 0 {
-				p.viewer.Send(&out.ViewDistance{Chunks: next.View})
-				p.viewer.SetView(p.View())
-			}
+			p.reach(false)
 		}
 	}
-	if next.Simulation != old.Simulation {
-		s.opt.Publisher.Everyone(&out.SimulationDistance{Chunks: next.Simulation})
+}
+
+// reach is how many chunks away players see a level, and how many around them are alive.
+type reach struct{ view, simulation int32 }
+
+// Reach returns the distances for a level, which are those of the settings unless it has its own.
+func (s *Service) Reach(l *tick.Level) (view, simulation int32) {
+	set, own := s.Settings(), s.reaches[l]
+	return cmp.Or(own.view, set.View), cmp.Or(own.simulation, set.Simulation)
+}
+
+// SetReach gives a level distances of its own, 0 for those of the settings.
+func (s *Service) SetReach(l *tick.Level, view, simulation int32) {
+	if s.reaches == nil {
+		s.reaches = map[*tick.Level]reach{}
+	}
+	if s.reaches[l] = (reach{view, simulation}); view == 0 && simulation == 0 {
+		delete(s.reaches, l)
+	}
+	for _, p := range s.players {
+		if p.level == l {
+			p.reach(false)
+			p.viewer.Revive()
+		}
 	}
 }
 
@@ -330,13 +366,14 @@ func (s *Service) Save(done func(error)) {
 	s.saves.flush(func(err error) { done(errors.Join(append(errs, err)...)) })
 }
 
-// Disconnect ends all sessions.
+// Disconnect ends all sessions, also those that have not begun yet.
 func (s *Service) Disconnect(reason text.Text) {
+	s.sendAway(reason)
 	for _, p := range slices.Clone(s.players) {
+		p.viewer.CatchUp()
 		p.link.Close(reason)
 		s.leave(p, s.opt.Plain(reason))
 	}
-	s.visits.close(reason)
 }
 
 const latencyEvery = 600 // ticks
@@ -369,5 +406,5 @@ func (s *Service) Greet(with []out.Message) { s.opt.Static, s.static = with, nil
 // Broadcast shows a system message to everybody and writes it to the log.
 func (s *Service) Broadcast(t text.Text) {
 	s.log.Infof("%s", s.opt.Plain(t))
-	s.toEach(s.players, &out.SystemChat{Text: t})
+	s.opt.Publisher.Readers(&out.SystemChat{Text: t})
 }

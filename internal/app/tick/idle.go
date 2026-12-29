@@ -43,7 +43,11 @@ func (e *Engine) idle() {
 			break
 		}
 		if e.runPosted() {
-			e.meter.phase[PhaseIdle] += e.clock.Now() - now
+			took := e.clock.Now() - now
+			e.meter.phase[PhaseIdle] += took
+			if e.survey != nil {
+				e.survey.sum.Between += took
+			}
 			slept = false
 			continue
 		}
@@ -115,7 +119,7 @@ type lag struct {
 	total, last, warned time.Duration
 }
 
-// advance sets the next deadline. A loop more than one tick behind skips the missed ticks instead of catching up.
+// advance sets the next deadline. A loop more than catchUp ticks behind skips the missed ones.
 func (e *Engine) advance() {
 	if e.sprinted() {
 		return
@@ -123,7 +127,7 @@ func (e *Engine) advance() {
 	e.due += e.period
 	now := e.clock.Now()
 	behind := now - e.due
-	if behind <= e.period {
+	if behind <= time.Duration(e.catchUp)*e.period {
 		return
 	}
 	e.due = now

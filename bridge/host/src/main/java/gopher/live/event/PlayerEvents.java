@@ -6,6 +6,7 @@ import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent;
 import com.destroystokyo.paper.event.player.PlayerTeleportEndGatewayEvent;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.tree.RootCommandNode;
+import gopher.boot.HostSettings;
 import gopher.gen.Action;
 import gopher.gen.BedResult;
 import gopher.gen.Events;
@@ -41,6 +42,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TranslatableComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -86,6 +88,8 @@ import org.bukkit.plugin.messaging.Messenger;
 final class PlayerEvents {
     static final String REGISTER = "minecraft:register";
     static final String UNREGISTER = "minecraft:unregister";
+    /** What the client has registered before it came into the game. */
+    private static final String KNOWN = "gopher:channels";
     private static final PlayerQuitEvent.QuitReason[] QUITS = Enums.table(
             PlayerQuitEvent.QuitReason.class, QuitReason.values(), PlayerQuitEvent.QuitReason.DISCONNECTED);
     private static final org.bukkit.event.block.Action[] ACTIONS =
@@ -96,7 +100,7 @@ final class PlayerEvents {
             PlayerGameModeChangeEvent.Cause.class, ModeCause.values(), PlayerGameModeChangeEvent.Cause.UNKNOWN);
     private static final PlayerFishEvent.State[] FISHING =
             Enums.table(PlayerFishEvent.State.class, Fishing.values(), PlayerFishEvent.State.FISHING);
-    private static final PlayerBedEnterEvent.BedEnterResult[] BEDS = Enums.table(
+    static final PlayerBedEnterEvent.BedEnterResult[] BEDS = Enums.table(
             PlayerBedEnterEvent.BedEnterResult.class, BedResult.values(), PlayerBedEnterEvent.BedEnterResult.OTHER_PROBLEM);
 
     private PlayerEvents() {}
@@ -158,15 +162,22 @@ final class PlayerEvents {
     private static void quit(Events.PlayerQuit e) {
         HostPlayer player = Wire.player(e.p());
         Internals.leaving(player);
-        Component message = Wire.text(e.message());
+        Component usual = Wire.text(e.message());
+        Component message = HostSettings.QUIT_DISPLAYED ? displayed(usual, player.displayName()) : usual;
         PlayerQuitEvent event = new PlayerQuitEvent(player, message, QUITS[e.reason()]);
         EventBridge.call(e, event);
-        if (event.quitMessage() != message) {
+        if (event.quitMessage() != usual) {
             e.message(Wire.text(event.quitMessage()));
         }
         LoginEvents.closed(player);
         player.remember();
         Bars.left(player);
+    }
+
+    /** The message of the game with another name. */
+    private static Component displayed(Component message, Component name) {
+        return message instanceof TranslatableComponent text && text.arguments().size() == 1
+                ? text.arguments(name) : message;
     }
 
     private static void kick(Events.PlayerKick e) {
@@ -374,7 +385,7 @@ final class PlayerEvents {
 
     private static void fish(Events.PlayerFish e) {
         PlayerFishEvent event = new PlayerFishEvent(Wire.player(e.p()), Wire.entity(e.caught()),
-                Wire.entity(e.hook(), FishHook.class), FISHING[e.state()]);
+                Wire.entity(e.hook(), FishHook.class), Wire.hand(e.hand()), FISHING[e.state()]);
         event.setExpToDrop(e.xp());
         EventBridge.call(e, event);
         if (event.getExpToDrop() != e.xp()) {
@@ -438,6 +449,10 @@ final class PlayerEvents {
 
     private static void message(Events.PluginMessage e) {
         HostPlayer player = Wire.player(e.p());
+        if (e.channel().equals(KNOWN)) {
+            player.known(new String(e.data(), StandardCharsets.UTF_8).split("\0"));
+            return;
+        }
         boolean on = e.channel().equals(REGISTER);
         if (on || e.channel().equals(UNREGISTER)) {
             for (String channel : new String(e.data(), StandardCharsets.UTF_8).split("\0")) {

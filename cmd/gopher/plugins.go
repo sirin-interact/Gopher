@@ -163,6 +163,15 @@ func (s *site) hostFlags() []string {
 	if !slices.ContainsFunc(s.flags, picksCollector) {
 		flags = append(flags, "-XX:+UseG1GC")
 	}
+	if !c.SuggestPlayers {
+		flags = append(flags, "-Dgopher.commands.players=false")
+	}
+	if c.QuitAsDisplayed {
+		flags = append(flags, "-Dgopher.quit.displayed=true")
+	}
+	if len(c.CoreOrders) > 0 {
+		flags = append(flags, "-Dgopher.commands.core="+strings.Join(c.CoreOrders, ","))
+	}
 	if c.Unknown != nil {
 		flags = append(flags, "-Dgopher.commands.unknown="+c.Unknown.Codes)
 	}

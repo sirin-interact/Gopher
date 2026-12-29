@@ -734,25 +734,47 @@ func BenchmarkBuildHeights(b *testing.B) {
 }
 
 func TestReaderReadsTheSame(t *testing.T) {
-	w, _ := testWorld(t, 24)
-	r := seeded(3, 9)
-	for x := int32(-2); x < 2; x++ {
-		for z := int32(-2); z < 2; z += 2 { // with gaps
-			must(t, w.Add(w.Dim.NewColumn(geom.ChunkPos{X: x, Z: z})))
+	for _, kinds := range []int{1, 2, 9, 40, 300} {
+		w, _ := testWorld(t, 24)
+		r := seeded(3, uint64(kinds))
+		for x := int32(-2); x < 2; x++ {
+			for z := int32(-2); z < 2; z += 2 { // with gaps
+				c := w.Dim.NewColumn(geom.ChunkPos{X: x, Z: z})
+				var cells [Volume]uint16
+				for i := range cells {
+					cells[i] = uint16(1 + r.IntN(kinds))
+				}
+				must(t, c.Fill(2, &cells)) // one without air
+				must(t, w.Add(c))
+			}
 		}
-	}
-	at := func() geom.BlockPos {
-		return geom.BlockPos{X: r.Int32N(70) - 35, Y: w.Dim.MinY - 4 + r.Int32N(w.Dim.Height()+8), Z: r.Int32N(70) - 35}
-	}
-	for range 5000 {
-		w.Set(at(), registry.State(r.IntN(9)))
-	}
-	reader := ReaderOf(w)
-	for range 20_000 {
-		p := at()
-		want, there := w.Get(p)
-		if got, ok := reader.Get(p); got != want || ok != there {
-			t.Fatalf("read %d %v at %v, want %d %v", got, ok, p, want, there)
+		at := func() geom.BlockPos {
+			return geom.BlockPos{X: r.Int32N(70) - 35, Y: w.Dim.MinY - 4 + r.Int32N(w.Dim.Height()+8), Z: r.Int32N(70) - 35}
+		}
+		for range 5000 {
+			w.Set(at(), registry.State(r.IntN(kinds)))
+		}
+		reader, plain := ReaderOf(w), ReaderOf(struct{ Blocks }{w})
+		for range 20_000 {
+			p := at()
+			want, there := w.Get(p)
+			if got, ok := reader.Get(p); got != want || ok != there {
+				t.Fatalf("read %d %v at %v, want %d %v", got, ok, p, want, there)
+			}
+			for _, reader := range []*Reader{&reader, &plain} {
+				var row [16]registry.State
+				most := 1 + r.Int32N(20)
+				n, found := reader.Row(p, most, &row)
+				if n < 1 || n > most {
+					t.Fatalf("a row of %d blocks, want up to %d", n, most)
+				}
+				for i := range n {
+					want, there := w.Get(geom.BlockPos{X: p.X + i, Y: p.Y, Z: p.Z})
+					if there != (found != Missing) || found == Empty && want != 0 || found == Filled && row[i] != want {
+						t.Fatalf("%d of the row at %v is %d and it is %d, want %d %v", i, p, row[i], found, want, there)
+					}
+				}
+			}
 		}
 	}
 }

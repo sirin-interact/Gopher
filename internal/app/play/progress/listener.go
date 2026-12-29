@@ -2,6 +2,7 @@ package progress
 
 import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -18,6 +19,9 @@ type Listener interface {
 	Choosing(p *entities.Player, recipe *key.Key, all *bool) bool
 	// Configured is told when a player opened, closed or filtered a book: 0 crafting, 1 furnace, 2 blast furnace, 3 smoker.
 	Configured(p *entities.Player, book uint8, open, filtering bool)
+	// Carrying is told when something else lies in a place of what a player carries, with the slot where the open window shows it. It returns
+	// whether advancements hear of that.
+	Carrying(p *entities.Player, slot int, was, now item.Stack) bool
 }
 
 // Quiet is a listener that lets everything happen.
@@ -28,3 +32,6 @@ func (Quiet) Done(*entities.Player, key.Key, **text.Text)       {}
 func (Quiet) Discovering(*entities.Player, key.Key, *bool) bool { return true }
 func (Quiet) Choosing(*entities.Player, *key.Key, *bool) bool   { return true }
 func (Quiet) Configured(*entities.Player, uint8, bool, bool)    {}
+func (Quiet) Carrying(*entities.Player, int, item.Stack, item.Stack) bool {
+	return true
+}

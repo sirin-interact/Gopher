@@ -2,6 +2,7 @@ package gopher.boot;
 
 import gopher.plugin.LifecycleManager;
 import io.papermc.paper.plugin.lifecycle.event.LifecycleEventManager;
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.flattener.ComponentFlattener;
@@ -28,7 +29,14 @@ public final class MovedMethods {
 
     public static Component resolveWithContext(
             Object self, Component component, CommandSender sender, Entity subject, boolean elevated) {
-        return component;
+        return resolver.apply(component, subject != null ? subject : sender instanceof Entity entity ? entity : null);
+    }
+
+    /** Asks the core for names, scores and data. Without one, texts stay as they are. */
+    private static volatile BiFunction<Component, Entity, Component> resolver = (text, entity) -> text;
+
+    public static void resolveWith(BiFunction<Component, Entity, Component> core) {
+        resolver = core;
     }
 
     public static LegacyComponentSerializer legacyComponentSerializer(Object self) {

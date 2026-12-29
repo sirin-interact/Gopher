@@ -34,8 +34,12 @@ func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (_ 
 	if err != nil {
 		return nil, err
 	}
-	given.visitor = nil
-	p := &Player{s: s, link: link, profile: who.Profile, brand: who.Brand, settings: who.Settings, given: given, bring: bring}
+	names := given.channels
+	if given.visitor != nil {
+		names = given.visitor.Channels()
+	}
+	given.visitor, given.channels = nil, nil
+	p := &Player{s: s, link: link, profile: who.Profile, brand: who.Brand, settings: who.Settings, given: given, bring: bring, channels: names}
 	p.ctx, p.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	p.unlisted.Store(!who.Settings.Listed)
 	if err := s.arrive(ctx, func() error { return s.enter(p, saved, given.opening) }); err != nil {
@@ -95,20 +99,22 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	p.active = s.now
 	p.viewer = s.opt.Publisher.Add(p.link, p.body, p.View())
 	p.viewer.SetSpectator(p.mode == spectator)
+	p.viewer.SetReading(p.reading())
 	s.players = append(s.players, p)
 	s.byBody[p.body.ID], s.byID[p.profile.ID] = p, p
 	s.list()
 
 	login := s.opt.Worlds.Login(p.level)
 	login.Entity, login.Online = int32(p.body.ID), set.Online
-	login.MaxPlayers, login.View, login.Simulation = int32(set.Max), set.View, set.Simulation
+	p.reach(true)
+	login.MaxPlayers, login.View, login.Simulation = int32(set.Max), p.told.view, p.told.simulation
 	p.death = a.Death
 	p.personal(&login.Spawn)
 	login.Spawn.PortalCooldown = a.PortalCooldown
 	p.viewer.Send(&login)
 	p.viewer.Send(&out.ServerInfo{MOTD: set.MOTD, Icon: set.Icon})
 	for _, f := range s.greetings() {
-		p.link.Queue(f)
+		p.viewer.Queue(f)
 	}
 	p.sendRights()
 	s.opt.Game.Join(p.body, a.At)
@@ -125,6 +131,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 		return errGone
 	}
 	p.tab.ready, p.tab.hat = true, p.hat()
+	p.viewer.SetListed()
 	for _, other := range s.players {
 		if other != p {
 			other.introduce(p)
@@ -227,6 +234,7 @@ func (p *Player) spawn(keep uint8) {
 	spawn := p.s.opt.Worlds.Login(p.level).Spawn
 	p.personal(&spawn)
 	p.viewer.Send(&out.Respawn{Spawn: spawn, Keep: keep})
+	p.reach(false)
 	p.sendRights()
 }
 
@@ -253,10 +261,10 @@ func (p *Player) Reconfigure() {
 	p.returns = true
 	p.s.leave(p, "Reconfiguring")
 	given := p.given
-	given.opening = opening
+	given.opening, given.channels = opening, p.channels
 	p.s.passes.give(p.profile.ID, p.link.Remote(), given)
 	if f := p.s.opt.Publisher.Frame(&out.Reconfigure{}); f != nil {
-		p.link.Queue(f)
+		p.viewer.Queue(f)
 		p.s.opt.Publisher.Flush(p.link)
 		f.Release()
 	}

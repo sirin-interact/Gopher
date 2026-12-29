@@ -54,6 +54,14 @@ func (m *Menu) Choose(slot, item int) {
 	m.chosen = choice{&m.Slots[slot], item}
 }
 
+// Chosen returns which item of the bundle in a slot was chosen, or -1.
+func (m *Menu) Chosen(slot int) int {
+	if slot < 0 || slot >= len(m.Slots) || m.chosen.slot != &m.Slots[slot] {
+		return -1
+	}
+	return m.chosen.item
+}
+
 // choice is an item in a bundle that somebody has scrolled to.
 type choice struct {
 	slot *Slot

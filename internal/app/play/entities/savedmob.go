@@ -26,6 +26,9 @@ func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
 	if aware, said := c.Bool(savedAware); said {
 		m.Dull = !aware
 	}
+	if burns, said := c.Bool("Paper.ShouldBurnInDay"); said {
+		m.shaded = !burns
+	}
 	if why, said := c.String(savedReason); said {
 		m.wild = why == string(Naturally) || why == grownWith
 	}
@@ -138,6 +141,7 @@ func (m *Mob) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 		note(c, "IsBaby", switched(m.Baby()), !m.Baby())
 	}
 	m.saveGear(s, c)
+	m.saveBag(s, e, c)
 	s.saveEffects(&m.Living, c)
 	if m.Nature != nil {
 		m.Nature.save(s, c)
@@ -240,7 +244,11 @@ func (s *Entities) SaveChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 			}
 		}
 		if hasEntry(l, e) && !Fleeting(e) && !carried(e) {
-			list = append(list, s.Save(e))
+			c := s.Save(e)
+			if s.rooms[l.Index].set.StrayPearls && s.Types.Info(e.Type).Class == pearlClass {
+				c.Delete("Owner")
+			}
+			list = append(list, c)
 		}
 	}
 	return list

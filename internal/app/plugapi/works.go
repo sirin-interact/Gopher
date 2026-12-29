@@ -24,10 +24,16 @@ type Works interface {
 	// Lid is false for a block without one.
 	Lid(l *tick.Level, at geom.BlockPos, open bool) bool
 	Fertilize(l *tick.Level, at geom.BlockPos) bool
+	// Order lets a block do something at once. It is false when it cannot.
+	Order(l *tick.Level, at geom.BlockPos, what string, v *nbt.Compound) (answer any, ok bool)
 	// Tree plans one, or nothing when there is no room.
 	Tree(l *tick.Level, at geom.BlockPos, species uint8, seed int64) ([]BlockSet, error)
 	// EditSign is false where no sign is.
 	EditSign(p *entities.Player, at geom.BlockPos, front bool) bool
+	// Mine lets a player break a block with what it holds, however far it is.
+	Mine(p *entities.Player, at geom.BlockPos) bool
+	// BreakWhole destroys a block with the drops and the experience that a tool gets from it.
+	BreakWhole(l *tick.Level, at geom.BlockPos, tool item.Stack) bool
 	// Lectern returns the one at a place, or nil.
 	Lectern(l *tick.Level, at geom.BlockPos) *container.Lectern
 

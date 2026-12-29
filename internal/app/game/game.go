@@ -68,8 +68,28 @@ type World struct {
 	Blocks blocks.Settings
 	// PortalFar lets the search for a portal reach as far in the nether as elsewhere, although a block there is worth eight.
 	PortalFar bool
+	Orders    Orders
+	Twins     Twins
+	// OnlyPlayerTeams takes all other beings for ones without a team.
+	OnlyPlayerTeams bool
+	// WindowPause is how many ticks lie between two looks for changes in the windows of players. Less than 1 stands for 1.
+	WindowPause int
 	// AntiXray says which blocks clients do not learn about.
 	AntiXray publish.AntiXray
+}
+
+// Twins says what happens to an entity of a chunk whose UUID is in the world already.
+type Twins struct {
+	Drop   bool    // it goes, however far away the other one is
+	Within float64 // blocks of the other one, within which it goes. Elsewhere it gets a UUID of its own
+	Quiet  bool    // the log does not say so
+}
+
+// Orders is what the commands in blocks and minecarts may do.
+type Orders struct {
+	Level *int                   // of the operator they stand for, nil for the usual one
+	All   bool                   // they may everything that operators may
+	Stamp func(time.Time) string // the time before what they say; nil for the usual one
 }
 
 type Options struct {
@@ -84,6 +104,10 @@ type Options struct {
 	Workers    int // of Background
 	Slots      world.Slots
 	Memory     func() (used, limit int64) // behind Slots
+	Usage      func() plugapi.Usage       // of the whole server but the plugin host, on any goroutine; may be nil
+	Machine    func() cmds.Machine        // may be nil like Profiler
+	Profiler   cmds.Profiler
+	Blame      func() string // names who is at work on the tick goroutine; may be nil
 	Log        tick.Logger
 	Version    string        // of Gopher
 	Newer      func() string // tells about a newer release; may be nil
@@ -130,6 +154,7 @@ type Options struct {
 	Aliases     cmds.Aliases
 	Namespaces  bool                        // clients also learn commands with their namespace
 	Statistics  bool                        // what players do is counted and saved
+	Forced      map[key.Key]int32           // custom statistics that always have the same number
 	Enforced    bool                        // the whitelist also counts for those who are in already
 	Relist      func() error                // reads the whitelist again
 	Keep        func(setting, value string) // writes a setting into server.properties, nil when nothing outlasts the server
@@ -140,6 +165,11 @@ type Options struct {
 	Advancements Advancements
 	Books        container.BookLimit // the zero value for the usual one
 	Obituaries   Obituaries
+	SharedTime   bool // all worlds follow one clock
+	LuckyLoot    bool // luck counts for all loot
+	Ways         cmds.Ways
+	NoEmptyTeams bool         // are saved
+	Hidden       *HiddenItems // nil when everybody sees all of what others hold and wear
 	// DoublingPortals keep the bug of the game that lets farms for sand and gravel work.
 	DoublingPortals bool
 	PauseAfter      int // seconds without players after which the worlds stand still, not more than 0 for never
@@ -160,6 +190,12 @@ type Advancements struct {
 	Unsaved  bool     // they are forgotten when a player leaves
 }
 
+// HiddenItems says what nobody sees of what others hold and wear. Models have rules of their own.
+type HiddenItems struct {
+	All    item.Hidden
+	Models map[string]item.Hidden
+}
+
 // Game is the whole server behind its ports.
 type Game struct {
 	opt  Options
@@ -170,6 +206,7 @@ type Game struct {
 	pulse  pulse
 	goods  *bind.Goods
 	items  *item.Catalog // of goods, like the book
+	veil   *item.Veil    // nil when nothing is hidden
 	book   *recipe.Book
 	shapes *entity.Shapes
 	rand   *rand.Rand
@@ -202,6 +239,7 @@ type Game struct {
 
 	armor        registry.ID // the attribute
 	softBoots    registry.ID // of leather, which carry over powder snow
+	crouching    uint8       // the pose
 	sharedFlags  entity.Slot
 	boardEdition int                    // of the boards that the next two fields are about
 	followed     []int                  // indices of the gauges that objectives ask for
@@ -236,6 +274,7 @@ func New(o Options) (*Game, error) {
 		AutoSave: func(d *world.Dimension) int { return g.landOf(d).settings.AutoSave },
 		Linger:   func(d *world.Dimension) int { return g.landOf(d).settings.Linger },
 		Settle:   func(l *tick.Level, places []geom.BlockPos) { g.blocks.Finish(l, places) },
+		Blame:    o.Blame,
 	}); err != nil {
 		return nil, err
 	}
@@ -330,7 +369,7 @@ func (g *Game) readData() (table *block.Table, err error) {
 	}
 	g.goods.Loot.Server, g.goods.Loot.Warn = facts{g}, func(err error) { g.log.Warnf("%v", err) }
 	g.items, g.book, g.armor = g.goods.Items, g.goods.Book, g.data.ID("minecraft:attribute", "minecraft:armor")
-	g.softBoots = g.items.Item("minecraft:leather_boots")
+	g.softBoots, g.crouching = g.items.Item("minecraft:leather_boots"), types.Pose("crouching")
 	return table, nil
 }
 
@@ -375,7 +414,7 @@ func (o looks) Details(e *entity.Entity, dst []out.Message) []out.Message {
 		dst = append(dst, &out.Attributes{ID: int32(e.ID), Values: attributes})
 	}
 	if len(worn) > 0 {
-		dst = append(dst, &out.Equipment{ID: int32(e.ID), Slots: worn})
+		dst = append(dst, &out.Equipment{ID: int32(e.ID), Slots: o.Seen(worn)})
 	}
 	return dst
 }

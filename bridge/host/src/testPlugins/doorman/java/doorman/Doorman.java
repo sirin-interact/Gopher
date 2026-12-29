@@ -24,6 +24,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerLinksSendEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -145,6 +146,13 @@ public final class Doorman extends JavaPlugin implements Listener {
     public void onCommands(AsyncPlayerSendCommandsEvent<?> event) {
         if (event.isAsynchronous() || !event.hasFiredAsync()) {
             event.getCommandNode().getChildren().removeIf(node -> node.getName().endsWith("teammsg"));
+        }
+    }
+
+    @EventHandler
+    public void onJoin(PlayerJoinEvent event) {
+        if (event.getPlayer().getName().equals("Traveller")) {
+            say("Traveller listens in the game to " + event.getPlayer().getListeningPluginChannels());
         }
     }
 

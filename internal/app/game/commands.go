@@ -32,7 +32,7 @@ const lookupTimeout = 15 * time.Second
 func (g *Game) addCommands() {
 	o := &g.opt
 	env := cmds.Env{
-		Data: g.data, Lang: g.lang, Version: o.Version, Newer: o.Newer, Stop: o.Stop, Restart: o.Restart, Settings: census{g}, Discreet: o.QuietConsole, Unknown: o.Unknown,
+		Data: g.data, Lang: g.lang, Version: o.Version, Newer: o.Newer, Stop: o.Stop, Restart: o.Restart, Settings: census{g}, Watch: o.Engine, Machine: o.Machine, Lands: g.chunks, Profiler: o.Profiler, Discreet: o.QuietConsole, Unknown: o.Unknown,
 		Print:   func(line string) { g.log.Infof("%s", line) },
 		Levels:  g.openLevels,
 		Seed:    func(l *tick.Level) int64 { return g.land(l).seed },
@@ -46,7 +46,16 @@ func (g *Game) addCommands() {
 			Ops: o.Lists.Ops, Whitelist: o.Lists.Whitelist, Bans: o.Lists.Bans, AddressBans: o.Lists.AddressBans,
 			Door: keeper{g}, Profiles: profiles{g}, OpLevel: o.OpLevel,
 		},
-		Parts: g.parts(),
+		Parts: g.parts(), Ways: o.Ways,
+	}
+	if g.api != nil {
+		env.Decorated = func(p cmds.Player, line text.Text) text.Text {
+			if p == nil {
+				return g.api.Decorated(nil, line)
+			}
+			return g.api.Decorated(personIn(p).body, line)
+		}
+		env.Host = g.api.Reports()
 	}
 	g.commands = cmds.New(env)
 	o.Engine.OnPace(g.tellPace, g.commands.Sprinted)
@@ -353,6 +362,9 @@ func (s spawner) bring(l *tick.Level, kind registry.ID, at geom.Vec3, rot geom.R
 	if err := s.open(l, at); err != nil {
 		return nil, fmt.Errorf("%w: %w", cmds.ErrSummon, err)
 	}
+	if data.Len() == 0 {
+		s.entities.Vary(e, l, why)
+	}
 	if ok, err := s.entities.Introduce(e, l, why); errors.Is(err, entities.ErrDuplicate) {
 		return nil, cmds.ErrDuplicate
 	} else if err != nil {
@@ -408,7 +420,7 @@ func (s spawns) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
 }
 
 func (s spawns) SetSpawn(p cmds.Player, l *tick.Level, at geom.BlockPos, look geom.Rot) {
-	personIn(p).body.Home = &entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: at}, Rot: look, Forced: true}
+	s.entities.SetHome(personIn(p).body, &entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: at}, Rot: look, Forced: true}, entities.HomeByCommand)
 }
 
 type saver struct{ *Game }

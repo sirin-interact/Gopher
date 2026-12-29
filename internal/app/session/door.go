@@ -47,6 +47,8 @@ type pass struct {
 	moved   bool // by another server
 	at      time.Duration
 	visitor *Visitor // when everything is ready for him
+
+	channels channels // from the game, when he comes back to the configuration
 }
 
 // passes remembers who was admitted and which players are about to join.
@@ -90,7 +92,7 @@ func (p *passes) drop(id [16]byte, remote netip.AddrPort) {
 	delete(p.list, passKey{id, remote})
 }
 
-// use takes a pass back. Until done is called nobody else can join with the same id.
+// use takes a pass back, also together with an error. Until done is called nobody else can join with the same id.
 func (p *passes) use(id [16]byte, remote netip.AddrPort) (pass, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -101,7 +103,7 @@ func (p *passes) use(id [16]byte, remote netip.AddrPort) (pass, error) {
 	}
 	delete(p.list, k)
 	if p.joining[id] {
-		return pass{}, refusal("the player joins on another connection", "multiplayer.disconnect.duplicate_login")
+		return given, refusal("the player joins on another connection", "multiplayer.disconnect.duplicate_login")
 	}
 	if p.joining == nil {
 		p.joining = map[[16]byte]bool{}
@@ -123,8 +125,8 @@ const (
 
 func (s *Service) Status(ctx context.Context, q port.StatusQuery) port.StatusReply {
 	set, players := s.Settings(), s.Players()
-	r := port.StatusReply{Hidden: set.Hidden, MOTD: set.MOTD, Online: len(players), Max: set.Max, Icon: set.Icon, VersionName: set.VersionName, Contact: set.Contact}
-	if set.Hidden {
+	r := port.StatusReply{Hidden: set.Hidden || q.Legacy && set.NoLegacy || !set.opens(q.Host), MOTD: set.MOTD, Online: len(players), Max: set.Max, Icon: set.Icon, VersionName: set.VersionName, Contact: set.Contact}
+	if r.Hidden {
 		return r
 	}
 	if !set.Anonymous && set.Sample > 0 && len(players) > 0 {
@@ -172,6 +174,11 @@ func (s *Service) Admit(ctx context.Context, a port.LoginAttempt) (port.Admissio
 	verdict := port.Admission{Profile: a.Profile, Reason: s.closed().message}
 	opening, open := s.gate.opening()
 	if !open {
+		return verdict, nil
+	}
+	if !s.Settings().opens(a.Host) {
+		verdict.Reason = translate("multiplayer.disconnect.generic")
+		s.turnedAway(a, verdict.Reason)
 		return verdict, nil
 	}
 	verdict.OK = true

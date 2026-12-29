@@ -49,9 +49,9 @@ func (p *Publisher) refresh() {
 			}
 			v.Send(&out.BatchStart{})
 			if real != nil && p.trusts(v) {
-				v.link.Queue(real)
+				v.Queue(real)
 			} else {
-				v.link.Queue(f)
+				v.Queue(f)
 			}
 			v.Send(&out.BatchEnd{Chunks: 1})
 			v.open++

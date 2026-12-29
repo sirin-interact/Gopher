@@ -94,6 +94,22 @@ func TestFrostCanBeSwitchedOff(t *testing.T) {
 	s.expect(p3(2, 1, 2), "air")
 }
 
+func TestWorldsStandStill(t *testing.T) {
+	s := newScene(t, func(e *Env) { e.Settings = decided(func(set *Settings) { set.Still, set.StillEntities = true, true }) }).floor()
+	s.random = true
+	s.rules["minecraft:random_tick_speed"] = 100
+	s.put(p3(0, 0, 0), "farmland")
+	s.put(p3(0, 1, 0), "wheat")
+	s.put(p3(5, 2, 0), "hopper[facing=down]")
+	s.put(p3(5, 1, 0), "chest")
+	s.stock(p3(5, 2, 0), 0, "stone", 1)
+	s.run(200)
+	s.expect(p3(0, 1, 0), "wheat[age=0]")
+	if n := s.count(p3(5, 1, 0)); n != 0 {
+		t.Errorf("a hopper has moved %d items", n)
+	}
+}
+
 func TestSettingsOfBodies(t *testing.T) {
 	high := 6
 	s := newScene(t, func(e *Env) {
@@ -202,5 +218,38 @@ func TestChestsGetNewLoot(t *testing.T) {
 		if table, _ := saved.String("LootTable"); (table != "") != on || !saved.Has("Items") {
 			t.Errorf("refills %t: saved %s", on, nbt.Format(saved))
 		}
+	}
+}
+
+func TestWaterOverLava(t *testing.T) {
+	flows := func(ticks int32) int {
+		s := newScene(t, func(e *Env) { e.Settings = decided(func(set *Settings) { set.OverLava = ticks }) }).floor()
+		s.fill(p3(0, 0, 0), p3(1, 0, 0), "lava")
+		s.fill(p3(-1, 1, -1), p3(2, 1, 1), "stone")
+		s.fill(p3(0, 1, 0), p3(1, 1, 0), "air")
+		s.put(p3(0, 1, 0), "water")
+		return s.until(200, "water", func() bool { return s.name(p3(1, 1, 0)) == "water" })
+	}
+	if usual, slow := flows(5), flows(40); usual > 6 || slow < 39 {
+		t.Errorf("water needs %d and %d ticks over lava", usual, slow)
+	}
+}
+
+func TestFrostStays(t *testing.T) {
+	melts := func(change func(*Settings)) (ticks int) {
+		s := newScene(t, func(e *Env) { e.Settings = decided(change) }).floor()
+		for i := range int32(27) {
+			s.put(p3(i%3, 1+i/3%3, i/9), "frosted_ice")
+		}
+		for ; ticks < 3000 && s.name(p3(1, 2, 1)) == "frosted_ice"; ticks++ {
+			s.run(1)
+		}
+		return ticks
+	}
+	if got := melts(func(set *Settings) { set.LastingFrost = true }); got != 3000 {
+		t.Errorf("ice that stays melts after %d ticks", got)
+	}
+	if usual, slow := melts(func(*Settings) {}), melts(func(set *Settings) { set.FrostLeast, set.FrostMost = 400, 401 }); usual == 3000 || slow < usual+300 {
+		t.Errorf("ice melts after %d and %d ticks", usual, slow)
 	}
 }

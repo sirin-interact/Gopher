@@ -36,6 +36,23 @@ func TestTreeEncodes(t *testing.T) {
 	})
 }
 
+func TestClientsAskForDimensions(t *testing.T) {
+	c := New(newGame().env())
+	asks := func() (n int) {
+		for _, node := range c.Whole().Nodes {
+			if node.Parser.Type == "minecraft:dimension" && node.AskServer {
+				n++
+			}
+		}
+		return n
+	}
+	before := asks()
+	c.Reconfigure(false, nil, Ways{AskDimensions: true})
+	if before != 0 || asks() == 0 {
+		t.Errorf("asks %d times before and %d times now", before, asks())
+	}
+}
+
 // Clients know every argument type that is used, also those behind words that not everybody sees.
 func TestTypesExist(t *testing.T) {
 	eachVersion(t, func(t *testing.T, g *game, c *Commands) {

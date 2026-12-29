@@ -192,11 +192,17 @@ func (p *Player) allowed(from *entity.Body, to geom.Vec3) bool {
 	}
 	scale := set.MovedTooQuickly / usualSpeed
 	if whole := minus(to, w.start); squared(whole)-squared(from.Vel) > limit*scale*scale*float64(count) {
-		p.scold("%s moved too quickly! %v,%v,%v", p.profile.Name, whole.X, whole.Y, whole.Z)
-		return false
+		ok, warns := p.fails(to, TooQuickly, true)
+		if warns {
+			p.scold("%s moved too quickly! %v,%v,%v", p.profile.Name, whole.X, whole.Y, whole.Z)
+		}
+		if !ok {
+			return false
+		}
 	}
 	if p.level.Blocks.Column(chunkOf(to)) == nil {
-		return false
+		ok, _ := p.fails(to, IntoTheUnknown, false)
+		return ok
 	}
 	if p.mode == spectator {
 		return true
@@ -211,10 +217,27 @@ func (p *Player) allowed(from *entity.Body, to geom.Vec3) bool {
 		rest.Y = 0
 	}
 	if wrong := p.mode != creative && squared(rest) > set.MovedWrongly; wrong && !s.Stuck {
-		p.scold("%s moved wrongly!", p.profile.Name)
-		return false
+		ok, warns := p.fails(to, Wrongly, true)
+		if warns {
+			p.scold("%s moved wrongly!", p.profile.Name)
+		}
+		if !ok {
+			return false
+		}
 	}
-	return !s.Blocked
+	if s.Blocked {
+		ok, _ := p.fails(to, IntoBlock, false)
+		return ok
+	}
+	return true
+}
+
+// fails asks whether a player may go somewhere although it cannot, and whether that is worth a warning.
+func (p *Player) fails(to geom.Vec3, why uint8, warns bool) (ok, warn bool) {
+	x := Mistake{why, warns}
+	before := p.walk.last
+	ok = p.s.events.Failing(p, to, &x)
+	return ok && !p.gone && p.walk.last == before, x.Warns
 }
 
 const scoldEvery = 20 // ticks
@@ -346,13 +369,18 @@ func (w *walk) end(p *Player) {
 		w.sentAt = now
 		p.viewer.Send(&out.Position{ID: w.pending, Pos: p.body.Body.Pos, Rot: p.body.Body.Rot})
 	}
-	if !w.floating || p.body.Vehicle != 0 || p.mode == spectator || p.s.Settings().AllowFlight || p.stands() || p.s.opt.Game.Floats(p.level, p.body) {
+	riding := p.body.Vehicle != 0
+	if !riding && (!w.floating || p.stands()) || p.mode == spectator || p.s.Settings().AllowFlight || p.s.opt.Game.Floats(p.level, p.body) {
 		w.airborne = 0
 		return
 	}
 	if w.airborne++; w.airborne > longestFloat {
 		w.airborne = 0
-		p.s.log.Warnf("%s was kicked for floating too long!", p.profile.Name)
-		p.Kick(or(p.s.Settings().Flying, "multiplayer.disconnect.flying"))
+		why, what := p.s.Settings().Flying, ""
+		if riding {
+			why, what = p.s.Settings().FlyingVehicle, " a vehicle"
+		}
+		p.s.log.Warnf("%s was kicked for floating%s too long!", p.profile.Name, what)
+		p.Kick(or(why, "multiplayer.disconnect.flying"))
 	}
 }

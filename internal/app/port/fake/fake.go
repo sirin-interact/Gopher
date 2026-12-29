@@ -186,6 +186,7 @@ func (c *Chunks) Save(_ context.Context, images []*world.Image) error {
 }
 
 func (c *Chunks) Sync(context.Context, *world.Dimension) error { return c.Err }
+func (c *Chunks) Abandon(*world.Dimension)                     {}
 func (c *Chunks) Close() error                                 { return nil }
 
 // GeneratorFunc adapts a function to port.Generator.

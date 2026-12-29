@@ -46,7 +46,7 @@ public final class CommandHub {
     private static final String CORE_NAMESPACE = "minecraft:";
     private static final String ALIAS_FILE = "commands.yml";
     private static final String API_NAMESPACE = "bukkit";
-    private static final String OWN_NAMESPACE = "gopher:";
+    private static final String OWNER = "gopher.command";
 
     /** Runs a command that the core implements. */
     @FunctionalInterface
@@ -70,6 +70,8 @@ public final class CommandHub {
     private Runnable listener = () -> {};
     private boolean finished;
     private boolean treeChanged;
+    /** Null when plugins have to be asked again. */
+    private OfferedTrees offered;
 
     public CommandHub(HostServer server, HostContext context) {
         this.server = server;
@@ -83,7 +85,7 @@ public final class CommandHub {
             @Override
             public boolean execute(CommandSender sender, String label, String[] arguments) {
                 super.execute(sender, label, arguments);
-                if (sender.hasPermission(PluginTimes.PERMISSION)) {
+                if (sender.hasPermission(OWNER)) {
                     PluginHost.current().doubts().forEach(doubt -> sender.sendMessage(Component.text(doubt, NamedTextColor.YELLOW)));
                 }
                 return true;
@@ -98,10 +100,6 @@ public final class CommandHub {
                         ? own.execute(sender, label, arguments) : super.execute(sender, label, arguments);
             }
         });
-        Command times = new PluginTimes();
-        times.register(commandMap);
-        known.put(times.getName(), times);
-        known.put(OWN_NAMESPACE + times.getName(), times);
     }
 
     /** Plugins look for the map of commands in the superclass, because servers have had a class of their own since 1.13. */
@@ -133,6 +131,7 @@ public final class CommandHub {
         }
         if (known.changed() | treeChanged) {
             treeChanged = false;
+            offered = null;
             listener.run();
         }
     }
@@ -192,20 +191,31 @@ public final class CommandHub {
             }
         });
         if (finished) {
-            shortForms.forEach(known::putIfAbsent);
+            addShortForms();
             indexHelp();
         }
         treeChanged();
+    }
+
+    private void addShortForms() {
+        shortForms.forEach((label, command) -> {
+            if (HostSettings.CORE_COMMANDS.contains(label)) {
+                known.put(label, command);
+            } else {
+                known.putIfAbsent(label, command);
+            }
+        });
     }
 
     /** Commands that must not hide those of plugins, server aliases and help topics. */
     public void finish() {
         finished = true;
         commandMap.setFallbackCommands(); // with a /help that knows the topics of plugins
-        shortForms.forEach(known::putIfAbsent);
+        addShortForms();
         commandMap.registerServerAliases();
         indexHelp();
         treeChanged();
+        offered = null;
     }
 
     public Map<String, String[]> aliases() {
@@ -345,7 +355,22 @@ public final class CommandHub {
 
     /** The commands this sender may use, as the client needs them. */
     public List<TreeNode> tree(CommandSender sender) {
-        return TreeWriter.write(sender, known);
+        if (offered == null) {
+            offered = OfferedTrees.wanted() ? OfferedTrees.collect(known, this::isOwn) : new OfferedTrees();
+        }
+        try {
+            return TreeWriter.write(sender, known, offered);
+        } catch (RuntimeException e) {
+            logger.log(Level.SEVERE, "A plugin offers a tree of commands that cannot be shown, so clients get none from it", e);
+            offered = new OfferedTrees();
+            return TreeWriter.write(sender, known, offered);
+        }
+    }
+
+    /** Commands that do not come from plugins, or have a tree already. */
+    private boolean isOwn(Command command) {
+        return command instanceof BrigadierCommand || command instanceof DelegatedCommand
+                || command instanceof ClickCallbacks.CallbackCommand;
     }
 
     private static final class DelegatedCommand extends Command {

@@ -107,7 +107,7 @@ func (g *Game) spectate(p *person, m in.Spectate) {
 		return
 	}
 	e := p.session.Level().Ents.ByID(entity.ID(m.Entity))
-	if e != nil && !p.session.Viewer().Hides(e.UUID) && g.entities.Reaches(p.body, e) {
+	if e != nil && !p.session.Viewer().Ignores(e.UUID) && g.entities.Reaches(p.body, e) {
 		g.watch(p, e)
 	}
 }

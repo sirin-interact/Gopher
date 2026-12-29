@@ -50,10 +50,17 @@ func (b bot) tookOrbs() bool {
 	return len(orbs) == 0 || distance(orbs[0].Pos, b.Position()) > orbsReach
 }
 
+const sight = 48.0
+
+// sees waits for something near, because animals that have come by themselves may stand far away.
 func (b bot) sees(name key.Key) client.Entity {
 	b.t.Helper()
-	b.until("a "+string(name), func() bool { return len(b.near(name)) > 0 })
-	list := b.near(name)
+	near := func() []client.Entity {
+		at := b.Position()
+		return slices.DeleteFunc(b.near(name), func(e client.Entity) bool { return distance(e.Pos, at) > sight })
+	}
+	b.until("a "+string(name), func() bool { return len(near()) > 0 })
+	list := near()
 	if len(list) == 0 {
 		b.t.Fatalf("the %s has gone again", name)
 	}

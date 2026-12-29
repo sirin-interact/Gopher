@@ -5,9 +5,11 @@ import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
 import gopher.live.world.state.BlockStates;
+import gopher.live.world.state.RareStates;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
 import gopher.value.item.Stacks;
+import gopher.value.nbt.Compound;
 import java.util.Collection;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -286,6 +288,25 @@ public abstract class HostBlock implements Block {
         return getBlockData().getPistonMoveReaction();
     }
 
+    private void order(String what) {
+        RareStates.order(this, what, Compound.EMPTY);
+    }
+
+    @Override
+    public void tick() {
+        order("tick");
+    }
+
+    @Override
+    public void randomTick() {
+        order("randomTick");
+    }
+
+    @Override
+    public void fluidTick() {
+        order("fluidTick");
+    }
+
     @Override
     public SoundGroup getBlockSoundGroup() {
         return getBlockData().getSoundGroup();
@@ -326,11 +347,10 @@ public abstract class HostBlock implements Block {
         return breakNaturally(tool, effect, experience, false);
     }
 
-    /** Blocks give no experience this way yet. */
     @Override
     public boolean breakNaturally(ItemStack tool, boolean effect, boolean experience, boolean forceEffect) {
         int state = state();
-        boolean broken = breakNaturally(tool);
+        boolean broken = experience ? Live.core().blockBreakWhole(world.id(), x, y, z, Stacks.toWire(tool)) : breakNaturally(tool);
         if (broken && effect || forceEffect) {
             Live.core().worldEffect(world.id(), x, y, z, BREAKS, state, new int[0]);
         }

@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
 	"github.com/sirin-interact/gopher/internal/app/play/sites"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -40,6 +41,10 @@ type Env struct {
 	Blasts   Blasts         // nil when nothing explodes
 	Ground   Ground         // nil when changed blocks concern nobody
 	Warn     func(error)    // hears of broken loot tables; may be nil
+	// Open fills in what a written book leaves open when a player reads it, and tells whether it has changed. It may be nil.
+	Open func(p *Player, book item.Stack) (item.Stack, bool)
+	// Seen returns what others see of something that a being wears or holds. Nil stands for all of it.
+	Seen func(item.Stack) item.Stack
 	// Component turns a component from its network form into the saved one. It may be nil when all items have the saved form.
 	Component func(t registry.ID, wire []byte) (any, error)
 	// Active tells in which loaded chunks entities move. Nil stands for all of them.
@@ -154,6 +159,7 @@ type Entities struct {
 	looks     [][]seen     // by entity type
 	babies    []entity.Slot
 	locks     []entity.Slot // of babies that never grow up
+	unsaid    [][]bool      // the metadata of each type that no file has
 	breeds    map[registry.ID]*breed
 	classes   map[string][]registry.ID // entity types that extend a class
 	warmed    []bool                   // never freeze, by entity type
@@ -172,7 +178,8 @@ type Entities struct {
 	rooms     []*room          // by level index
 	byName    map[key.Key]*room
 	players   []*Player
-	leaving   []entity.ID // riders about whom the listener is asked
+	leaving   []entity.ID    // riders about whom the listener is asked
+	protected *entity.Entity // the last one that the listener let nobody hurt
 	byBody    map[entity.ID]*Player
 	traps     []trap
 	hangings  hangings
@@ -201,6 +208,10 @@ type room struct {
 	every    []int32               // ticks between the attempts of each group
 	lives    map[registry.ID]int32 // of items that do not last as long as others
 	saved    map[registry.ID]int32 // the most of a type that a chunk may have on the disk
+	heights  [][2]int32            // Stay and Vanish of each group upwards and downwards
+	round    bool                  // they are the same as sideways
+	ages     []int32               // that an entity of a type reaches, nil when none has a limit
+	banned   []*command.Path       // what items say nothing about
 	fastLava bool
 
 	// What holds in the present tick, for the workers.
@@ -308,6 +319,9 @@ func (s *Entities) newUUID() entity.UUID {
 	u[6], u[8] = u[6]&0x0F|0x40, u[8]&0x3F|0x80
 	return u
 }
+
+// Rename gives an entity that is in no level another UUID.
+func (s *Entities) Rename(e *entity.Entity) { e.UUID = s.newUUID() }
 
 // AddLevel gives l its entity store. The engine must know the level already.
 func (s *Entities) AddLevel(l *tick.Level) {

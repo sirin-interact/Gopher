@@ -2,6 +2,7 @@ package game
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -16,6 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -35,6 +37,8 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 				g.commands.RunFunction(g.commands.EntitySource(e, l), function)
 			}
 		},
+		Open: g.openBook,
+		Seen: func(st item.Stack) item.Stack { return g.veil.Over(st) },
 		Seed: g.rand.Uint64(), Warn: func(err error) {
 			if said := err.Error(); !complained[said] {
 				complained[said] = true
@@ -42,7 +46,35 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 			}
 		},
 	})
+	if err == nil {
+		g.hide()
+	}
 	return err
+}
+
+func (g *Game) openBook(p *entities.Player, book item.Stack) (item.Stack, bool) {
+	content, _ := g.items.Get(book, g.items.Types.WrittenBookContent)
+	written, _ := content.(*nbt.Compound)
+	reader, level := g.byBody[p.ID], g.entities.Level(p.Entity)
+	if written == nil || reader == nil || level == nil {
+		return book, false
+	}
+	now, changed := g.commands.Book(player{reader}, level, written)
+	if !changed {
+		return book, false
+	}
+	return g.items.With(book, g.items.Types.WrittenBookContent, now), true
+}
+
+// hide prepares what others do not see of items.
+func (g *Game) hide() {
+	if g.veil = nil; g.opt.Hidden == nil {
+		return
+	}
+	veil, unknown := g.items.NewVeil(g.opt.Hidden.All, g.opt.Hidden.Models, g.entities.Tint)
+	if g.veil = veil; len(unknown) > 0 {
+		g.log.Warnf("The settings name data of items that Minecraft %s does not have: %s", g.data.Version.Name, strings.Join(unknown, ", "))
+	}
 }
 
 // ground is what beings do to blocks.
@@ -59,8 +91,11 @@ func (w ground) Form(l *tick.Level, at geom.BlockPos, to registry.State, by *ent
 func (w ground) Measured(l *tick.Level, at geom.BlockPos) { w.blocks.Measured(l, at) }
 
 func (w ground) Explode(l *tick.Level, x entities.Blast) {
+	if x.Decay == "" && x.Source != nil {
+		x.Decay = w.decayOf(x.Source)
+	}
 	w.blocks.Explode(l, blocks.Explosion{
-		At: x.At, Power: x.Power, Fire: x.Fire, Spares: x.Spares, Source: x.Source, By: x.By, Gust: x.Push, Decay: x.Source != nil && rules(w).on(l, w.decayOf(x.Source)),
+		At: x.At, Power: x.Power, Fire: x.Fire, Spares: x.Spares, Source: x.Source, By: x.By, Gust: x.Push, Decay: x.Decay != "" && rules(w).on(l, x.Decay),
 		Works: x.Works, Walls: x.Walls, Harm: x.Harm, Small: x.Small, Large: x.Large, Sound: x.Sound,
 	})
 }
@@ -113,8 +148,8 @@ func (w shops) Open(p *entities.Player, trader *entity.Entity, t *container.Trad
 		return false
 	}
 	pay := t.Traded
-	t.Traded = func(o *item.Offer) {
-		pay(o)
+	t.Traded = func(o *item.Offer, gives bool) {
+		pay(o, gives)
 		w.progress.Happened(p, "minecraft:villager_trade", progress.Happening{Item: o.Result, Entity: trader})
 	}
 	window := who.screen.Merchant(container.Station{
@@ -150,7 +185,7 @@ func (g *Game) attack(p *person, m in.Attack) {
 		g.spectate(p, in.Spectate{Entity: m.Entity, Named: true})
 		return
 	}
-	if e := p.session.Level().Ents.ByID(entity.ID(m.Entity)); e != nil && !p.session.Viewer().Hides(e.UUID) && !g.spares(p, e) {
+	if e := p.session.Level().Ents.ByID(entity.ID(m.Entity)); e != nil && !p.session.Viewer().Ignores(e.UUID) && !g.spares(p, e) {
 		g.entities.Attack(p.body, e)
 	}
 }
@@ -158,7 +193,7 @@ func (g *Game) attack(p *person, m in.Attack) {
 // meet lets a player use an entity, once the plugins have had their say.
 func (g *Game) meet(p *person, m in.Interact) {
 	e := p.session.Level().Ents.ByID(entity.ID(m.Entity))
-	if p.busy = g.thisTick(); e == nil || e == p.body.Entity || p.Spectator() || !g.entities.Reaches(p.body, e) || p.session.Viewer().Hides(e.UUID) {
+	if p.busy = g.thisTick(); e == nil || e == p.body.Entity || p.Spectator() || !g.entities.Reaches(p.body, e) || p.session.Viewer().Ignores(e.UUID) {
 		return
 	}
 	held := p.hand.Held(m.Off)
@@ -188,6 +223,14 @@ func (g *Game) missed(p *person, e *entity.Entity, held item.Stack) {
 
 // steer takes over what the keys of a player ask for.
 func (g *Game) steer(p *person, m in.Input) {
+	if p.body.Keys != m.Flags {
+		if p.body.Keys = m.Flags; g.api != nil {
+			g.api.Pressing(p.body)
+		}
+		if !p.alive() {
+			return
+		}
+	}
 	g.entities.SetSneaking(p.body, m.Flags&keyboardDown != 0)
 	if m.Flags&keyboardDown != 0 && p.camera.of != 0 {
 		g.watch(p, nil)
@@ -201,7 +244,6 @@ func (g *Game) steer(p *person, m in.Input) {
 			wants |= want
 		}
 	}
-	p.body.Keys = m.Flags
 	g.entities.Steer(p.body, wants)
 }
 
@@ -234,7 +276,12 @@ func (g *Game) turnPeople(*tick.Tick) {
 			p.session.Put()
 		}
 		if g.progress.Turn(p.body, g.now); !p.session.Gone() {
-			p.screen.Sync()
+			every := uint64(max(g.landOf(p.session.Level().Dim).settings.WindowPause, 1))
+			if g.now%every == 0 {
+				p.screen.Sync()
+			} else {
+				p.screen.Rest()
+			}
 		}
 	}
 }

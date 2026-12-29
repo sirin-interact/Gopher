@@ -29,7 +29,9 @@ type Env struct {
 	Components command.Components
 	Levels     func() []*tick.Level // the overworld is the first
 
-	Chat        Chat
+	Chat Chat
+	// Decorated may change what a command such as /msg says, before anybody reads it. The player is nil when no player typed it. It may be nil.
+	Decorated   func(Player, text.Text) text.Text
 	Access      *Access
 	Modes       Modes
 	Mover       Mover
@@ -54,6 +56,11 @@ type Env struct {
 	Stop        func()
 	Restart     func()
 	Settings    Settings
+	Host        Host // nil without plugins
+	Watch       Watch
+	Profiler    Profiler
+	Machine     func() Machine
+	Lands       Lands
 	Forced      Forced
 	Pace        Pace
 	Locator     Locator
@@ -71,9 +78,18 @@ type Env struct {
 	Discreet bool          // operators do not read what the console does
 	Unknown  *text.Text    // replaces the answer to a command that nobody knows; an empty one is not sent
 	Parts
+	Ways
 
 	Advancements Advancements
 	Recipes      Recipes
+}
+
+// Ways are what the owner has decided about how commands work.
+type Ways struct {
+	RidePlayers   bool // /ride also puts somebody on a player
+	AskDimensions bool // clients ask the server for the names of dimensions
+	BookSelectors bool // written books may contain selectors
+	QuietErrors   bool // players do not read what is wrong with a line
 }
 
 const (
@@ -222,6 +238,12 @@ func (c *Commands) Run(src *Source, line string) (result int, ok bool) {
 		})
 	}
 	parsed, err := command.Parse(c.root, line, &own)
+	if err != nil && c.env.QuietErrors && src.Player != nil {
+		var failure *command.Error
+		if errors.As(err, &failure) && failure.Key != "command.unknown.command" {
+			return 0, false
+		}
+	}
 	if err == nil {
 		result, err = c.perform(parsed.Stages(), &own)
 	}
@@ -304,6 +326,6 @@ func units(s string) int {
 }
 
 // Reconfigure changes who reads what the console does, and the answer to a command that nobody knows.
-func (c *Commands) Reconfigure(discreet bool, unknown *text.Text) {
-	c.env.Discreet, c.env.Unknown = discreet, unknown
+func (c *Commands) Reconfigure(discreet bool, unknown *text.Text, ways Ways) {
+	c.env.Discreet, c.env.Unknown, c.env.Ways, c.whole = discreet, unknown, ways, nil
 }

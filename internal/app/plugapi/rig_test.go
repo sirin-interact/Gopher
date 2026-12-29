@@ -234,6 +234,7 @@ func (c *archive) Freeze(col *world.Column, mobs []*nbt.Compound) *world.Image {
 }
 func (*archive) Save(context.Context, []*world.Image) error   { return nil }
 func (*archive) Sync(context.Context, *world.Dimension) error { return nil }
+func (*archive) Abandon(*world.Dimension)                     {}
 func (*archive) Close() error                                 { return nil }
 
 // herds moves the entities of chunks between the levels and their saved form.
@@ -328,7 +329,7 @@ func (m *masonry) Drops(l *tick.Level, at geom.BlockPos, _ item.Stack, _ *entity
 	return []item.Stack{{Item: m.r.item("minecraft:stone"), Count: 1}}
 }
 
-func (m *masonry) Explode(_ *tick.Level, _ geom.Vec3, power float32, _, _ bool, _ *entity.Entity) bool {
+func (m *masonry) Explode(_ *tick.Level, _ geom.Vec3, power float32, _, _ bool, _ *entity.Entity, _ bool) bool {
 	m.blasts++
 	return power > 0
 }
@@ -637,6 +638,13 @@ func (x *atlas) About(l *tick.Level) About {
 	}
 	return About{Name: name, Kind: l.Dim.Key, ID: x.info.WorldIDs[l.Dim.Key], Seed: 42, Folder: "world", Type: "flat", Spawn: x.ether.spawn, Look: x.info.SpawnRot}
 }
+
+func (x *atlas) Reach(l *tick.Level) (view, simulation int32) { return x.sessions.Reach(l) }
+func (x *atlas) SetReach(l *tick.Level, view, simulation int32) {
+	x.sessions.SetReach(l, view, simulation)
+}
+func (x *atlas) AutoSave(l *tick.Level) bool        { return x.chunks.Saves(l) }
+func (x *atlas) SetAutoSave(l *tick.Level, on bool) { x.chunks.SetSaves(l, on) }
 
 func (x *atlas) Values(l *tick.Level) (*nbt.Compound, bool) {
 	v, own := x.values[l]

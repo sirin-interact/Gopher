@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/block/blocktest"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -282,6 +283,23 @@ func TestRealVersions(t *testing.T) {
 		if g.name(at) != "minecraft:shulker_box" || g.held(at, 3) != 9 {
 			t.Errorf("%s holds %d apples again", g.name(at), g.held(at, 3))
 		}
+
+		// One that nobody has opened still knows its loot, unless the owner does not want that.
+		for _, forgetful := range []bool{false, true} {
+			g.goods.Decided = func(*tick.Level) *blocks.Settings { return &blocks.Settings{Forgetful: forgetful} }
+			g.blocks.Set(g.level, at, g.state("shulker_box"), true)
+			g.blocks.SetEntityData(g.level, at, nbt.NewCompound().Put("LootTable", "minecraft:chests/igloo_chest").Put("LootTableSeed", int64(7)))
+			g.clean()
+			g.blocks.BreakAt(g.level, at, true, nil)
+			for e := range g.items() {
+				loot, _ := g.goods.Items.Get(g.hands.Beings.Stack(e), g.goods.Items.Types.ContainerLoot)
+				about, _ := loot.(*nbt.Compound)
+				if table, _ := about.String("loot_table"); (table == "minecraft:chests/igloo_chest") == forgetful {
+					t.Errorf("forgetful %v: the box has the loot %v", forgetful, loot)
+				}
+			}
+		}
+		g.goods.Decided = nil
 
 		// Two hoppers feed a furnace, a third one empties it.
 		f := geom.BlockPos{X: -4, Y: 3, Z: 4}
