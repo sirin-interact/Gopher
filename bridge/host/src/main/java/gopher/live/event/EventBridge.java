@@ -6,6 +6,9 @@ import gopher.live.Live;
 import gopher.plugin.PluginHost;
 import gopher.plugin.Subscriptions;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import org.bukkit.Bukkit;
 import org.bukkit.event.Cancellable;
@@ -92,7 +95,16 @@ public final class EventBridge {
                 done.complete(null);
             }
         });
-        done.join();
+        while (!Bukkit.isStopping()) { // then no tick comes any more
+            try {
+                done.get(1, TimeUnit.SECONDS);
+                return;
+            } catch (TimeoutException e) {
+                continue;
+            } catch (InterruptedException | ExecutionException e) {
+                throw new IllegalStateException(e);
+            }
+        }
     }
 
     /** Some events are missing in older versions of the API. */
