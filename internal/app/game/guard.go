@@ -82,17 +82,6 @@ func (w *World) farthest() float64 {
 	return math.Min(float64(w.Radius), borderLimit)
 }
 
-// farthestView is how many chunks beyond the end of the world somebody can see who stands there.
-const farthestView = 33
-
-// ends is how many chunks from the middle the land ends that anybody can come to see.
-func (l *land) ends() int32 {
-	if l.settings.Radius <= 0 {
-		return 0
-	}
-	return int32(l.settings.farthest())>>4 + farthestView
-}
-
 // untouchable corrects a client that has used a block it may not touch. It reports false for all others.
 func (g *Game) untouchable(p *person, m *in.UseOn) bool {
 	if m.Face > geom.East || !g.blocks.Reaches(p.hand, m.Pos) || g.mayTouch(p.body, m.Pos) || g.opensSign(p, m.Pos) {

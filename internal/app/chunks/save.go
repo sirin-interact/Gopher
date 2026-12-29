@@ -61,25 +61,7 @@ func (s *Service) collect() {
 
 // changed reports whether a chunk may differ from its file. Entities move without a trace, so chunks with entities always may.
 func (s *Service) changed(lv *level, c *chunk) bool {
-	return c.column.Status == world.Full && (c.column.Dirty && !lv.barren(c.column) || c.mobs || len(lv.Ents.InChunk(c.pos)) > 0)
-}
-
-// beyond reports whether a chunk is where no land is made.
-func (lv *level) beyond(p geom.ChunkPos) bool {
-	return lv.ends > 0 && max(p.X, -p.X, p.Z, -p.Z) > lv.ends
-}
-
-// barren reports whether a chunk is only empty because no land is made there. It must not stay so when the world grows.
-func (lv *level) barren(c *world.Column) bool {
-	if !lv.beyond(c.Pos) {
-		return false
-	}
-	for i := range int32(256) {
-		if c.Height(world.WorldSurface, i&15, i>>4) > c.Dim.MinY {
-			return false
-		}
-	}
-	return true
+	return c.column.Status == world.Full && (c.column.Dirty || c.mobs || len(lv.Ents.InChunk(c.pos)) > 0)
 }
 
 func (s *Service) save(lv *level, c *chunk, flushes ...*flush) {

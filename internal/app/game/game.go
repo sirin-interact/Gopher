@@ -204,7 +204,7 @@ func New(o Options) (*Game, error) {
 	g.progress = g.newProgress()
 	if g.chunks, err = chunks.New(chunks.Options{
 		Engine: o.Engine, Pool: o.Pool, Background: o.Background, Workers: o.Workers, Clock: o.Clock, Log: o.Log, Data: o.Data,
-		Slots: o.Slots, Memory: o.Memory, Store: o.Chunks, Levels: g.levels, Generator: g.levels.maker, Ends: func(d *world.Dimension) int32 { return g.landOf(d).ends() }, Entities: &herds{game: g}, Listener: listeners.chunks,
+		Slots: o.Slots, Memory: o.Memory, Store: o.Chunks, Levels: g.levels, Generator: g.levels.maker, Entities: &herds{game: g}, Listener: listeners.chunks,
 		AutoSave: func(d *world.Dimension) int { return g.landOf(d).settings.AutoSave },
 		Settle:   func(l *tick.Level, places []geom.BlockPos) { g.blocks.Finish(l, places) },
 	}); err != nil {

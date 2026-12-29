@@ -928,26 +928,3 @@ func (g *switchable) Generate(ctx context.Context, d *world.Dimension, p geom.Ch
 	}
 	return g.Generator.Generate(ctx, d, p)
 }
-
-func TestLandEnds(t *testing.T) {
-	f := open(t)
-	f.levels[0].ends = 5
-	l := f.level(0)
-	p := f.Ticket(l, at(5, 0), 2, 1)
-	f.until("25 chunks", func() bool { return f.allIn(at(5, 0), 2) })
-	for x := int32(3); x <= 7; x++ {
-		s, ok := l.Blocks.Get(geom.BlockPos{X: 16 * x, Y: -64, Z: 0})
-		if !ok || (s != 0) != (x <= 5) {
-			t.Errorf("chunk %d: block %d, there %v", x, s, ok)
-		}
-	}
-	f.put(geom.BlockPos{X: 16 * 7, Y: 0, Z: 0}, stone)
-	p.Release()
-	f.until("everything goes", func() bool { return len(f.levels[0].chunks) == 0 })
-	f.until("all is written", func() bool { return f.writes.bytes.Load() == 0 })
-	for x, want := range map[int32]bool{5: true, 6: false, 7: true} { // somebody has built in the last one
-		if saved := f.disk.image(l.Dim.Key, at(x, 0)) != nil; saved != want {
-			t.Errorf("chunk %d is saved: %v", x, saved)
-		}
-	}
-}
