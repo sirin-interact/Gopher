@@ -310,6 +310,7 @@ func TestSpawnedMobs(t *testing.T) {
 
 func TestNearestPlayerOfZone(t *testing.T) {
 	r := rand.New(rand.NewPCG(5, 5))
+	other := func(a, b float64) bool { return a != b && math.Abs(a-b) > 1e-9*b } // arm64 may round the same sum in another way
 	for round := range 200 {
 		var z zone
 		var players []*Player
@@ -333,17 +334,17 @@ func TestNearestPlayerOfZone(t *testing.T) {
 					near = near || max(math.Abs(b.X-at.X), math.Abs(b.Z-at.Z)) < 50
 				}
 			}
-			if got := z.distance(z.flocks, at, 0); got != want {
+			if got := z.distance(z.flocks, at, 0); other(got, want) {
 				t.Fatalf("round %d: %v from %v, want %v", round, got, at, want)
 			}
-			if got := z.distance(z.flocks, at, 1000); (got > 1000) != (want > 1000) || got > 1000 && got != want {
+			if got := z.distance(z.flocks, at, 1000); (got > 1000) != (want > 1000) || got > 1000 && other(got, want) {
 				t.Fatalf("round %d: %v from %v, want %v or less than 1000", round, got, at, want)
 			}
 			close := inReach(nil, z.flocks, at, 50)
 			if near && len(close) == 0 {
 				t.Fatalf("round %d: nobody is near %v", round, at)
 			}
-			if got := z.distance(close, at, 0); want <= 50*50 && got != want || want > 50*50 && got <= 50*50 {
+			if got := z.distance(close, at, 0); want <= 50*50 && other(got, want) || want > 50*50 && got <= 50*50 {
 				t.Fatalf("round %d: %v from %v with only those within 50 blocks, want %v", round, got, at, want)
 			}
 		}
