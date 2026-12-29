@@ -2554,4 +2554,11 @@ public final class Core {
         req.bool(on);
         port.call(705);
     }
+
+    /** Op 740, free, oneway. */
+    public void serverRestart() {
+        Stack.check(740);
+        Port port = link.port(Link.FREE);
+        port.send(740);
+    }
 }

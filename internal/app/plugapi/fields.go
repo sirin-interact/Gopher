@@ -380,7 +380,7 @@ func switchOf(part func(*session.Settings) *bool) func(*API, any) bool {
 	}
 }
 
-// ServerSet changes a setting until the server stops.
+// ServerSet changes a setting. The whitelist and the idle timeout outlast the server.
 func (o ops) ServerSet(field string, v any) error {
 	set := serverFields[field]
 	if set == nil {

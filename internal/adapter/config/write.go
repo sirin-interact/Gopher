@@ -127,8 +127,11 @@ func createFile(path, content string) error {
 }
 
 func replaceFile(path, content string) error {
-	temporary := path + ".tmp"
-	f, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	temporary, mode := path+".tmp", fs.FileMode(0o644)
+	if about, err := os.Stat(path); err == nil {
+		mode = about.Mode().Perm() // it may hold passwords
+	}
+	f, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}

@@ -232,6 +232,10 @@ func (c *Config) loadPaper() error {
 		return fmt.Errorf("config: %s: proxies.velocity.enabled is true but proxies.velocity.secret is empty, "+
 			"so anyone could join under any name", globalFile)
 	}
+	if c.SocketFile() && !c.Velocity.Enabled && !c.BungeeCord.Enabled && !c.ProxyProtocol {
+		return fmt.Errorf("config: %s: server-ip is a socket file, over which nobody has an address of his own. "+
+			"Turn on what the proxy uses to tell it: proxies.velocity, proxies.bungee-cord or proxies.proxy-protocol in %s", c.opt.PropertiesFile, globalFile)
+	}
 	c.UserCacheFile = c.path("usercache.json")
 	if c.opt.Universe != "" {
 		c.UserCacheFile = filepath.Join(c.path(c.opt.Universe), "usercache.json")

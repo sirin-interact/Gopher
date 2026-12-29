@@ -4,6 +4,7 @@ package proc
 
 import (
 	"os"
+	"os/exec"
 	"syscall"
 )
 
@@ -13,3 +14,6 @@ func exitOf(s *os.ProcessState) Exit {
 	}
 	return Exit{Code: s.ExitCode()}
 }
+
+// Leave starts a program that goes on when this process ends.
+func Leave(path string, args ...string) error { return exec.Command(path, args...).Start() }

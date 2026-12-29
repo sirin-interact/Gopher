@@ -46,6 +46,7 @@ var (
 		"spam-limiter.commands.enabled":                     "commands.enable-spam-exclusions",
 		"spam-limiter.commands.exclusions":                  "commands.spam-exclusions",
 		"watchdog.restart-script":                           "settings.restart-script",
+		"watchdog.restart-on-crash":                         "settings.restart-on-crash",
 		"watchdog.timeout-seconds":                          "settings.timeout-time",
 		"attributes.overrides.minecraft:attack_damage.max":  "settings.attribute.attackDamage.max",
 		"attributes.overrides.minecraft:max_absorption.max": "settings.attribute.maxAbsorption.max",

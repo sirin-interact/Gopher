@@ -35,6 +35,17 @@ func attributes() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW}
 }
 
+// Leave starts a program that goes on when this process ends.
+func Leave(path string, args ...string) error {
+	cmd := exec.Command(path, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_BREAKAWAY_FROM_JOB}
+	err := cmd.Start()
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) { // somebody else has put this process into a job
+		err = exec.Command(path, args...).Start()
+	}
+	return err
+}
+
 func watch(int) (func(), error)  { return func() {}, nil }
 func launch(cmd *exec.Cmd) error { return cmd.Start() }
 func adjust(int, int) error      { return nil }

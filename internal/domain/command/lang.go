@@ -66,10 +66,83 @@ func (l *Lang) Plain(t text.Text) string {
 	return p.String()
 }
 
+// Coded is Plain with section signs for colours and styles.
+func (l *Lang) Coded(t text.Text) string {
+	p := printer{messages: l.messages, coded: true}
+	p.write(t.Value)
+	if p.shown != "" {
+		p.Builder.WriteString("§r")
+	}
+	return p.String()
+}
+
 type printer struct {
 	strings.Builder
 	messages map[string]string
 	parts    int
+
+	coded         bool
+	style         lookOf
+	wanted, shown string // codes
+}
+
+// lookOf is what a text hands down to its parts.
+type lookOf struct {
+	colour string
+	marks  [len(marks)]bool
+}
+
+var marks = [...]struct{ name, code string }{{"obfuscated", "§k"}, {"bold", "§l"}, {"strikethrough", "§m"}, {"underlined", "§n"}, {"italic", "§o"}}
+
+var colours = map[string]string{
+	"black": "§0", "dark_blue": "§1", "dark_green": "§2", "dark_aqua": "§3", "dark_red": "§4", "dark_purple": "§5", "gold": "§6", "gray": "§7",
+	"dark_gray": "§8", "blue": "§9", "green": "§a", "aqua": "§b", "red": "§c", "light_purple": "§d", "yellow": "§e", "white": "§f",
+}
+
+func (s lookOf) with(c *nbt.Compound) lookOf {
+	if name, ok := c.String("color"); ok {
+		if digits, hex := strings.CutPrefix(name, "#"); hex && len(digits) == 6 {
+			s.colour = "§x"
+			for _, d := range digits {
+				s.colour += "§" + string(d)
+			}
+		} else if code := colours[name]; code != "" {
+			s.colour = code
+		}
+	}
+	for i, m := range marks {
+		if v, ok := c.Get(m.name); ok {
+			if on, whole := nbt.AsInt64(v); whole {
+				s.marks[i] = on != 0
+			}
+		}
+	}
+	return s
+}
+
+func (s lookOf) codes() string {
+	codes := s.colour
+	for i, on := range s.marks {
+		if on {
+			codes += marks[i].code
+		}
+	}
+	return codes
+}
+
+// WriteString puts the codes of the style in front of a text when they are not in effect yet.
+func (p *printer) WriteString(s string) {
+	if p.coded && s != "" && p.shown != p.wanted {
+		if p.shown != "" {
+			p.Builder.WriteString("§r")
+		}
+		p.Builder.WriteString(p.wanted)
+		p.shown = p.wanted
+	}
+	p.Builder.WriteString(s)
+	if p.coded && strings.Contains(s, "§") {
+		p.shown = "§"
+	}
 }
 
 func (p *printer) write(v any) {
@@ -87,6 +160,12 @@ func (p *printer) write(v any) {
 		if inner := nbt.Unwrap(v); inner != any(v) {
 			p.write(inner)
 			return
+		}
+		if p.coded {
+			before, codes := p.style, p.wanted
+			p.style = p.style.with(v)
+			p.wanted = p.style.codes()
+			defer func() { p.style, p.wanted = before, codes }()
 		}
 		p.writeContent(v)
 		if extra, ok := v.Get("extra"); ok {

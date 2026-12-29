@@ -39,6 +39,8 @@ type Global struct {
 	Highest       map[string]float64 // of attributes, where it is not that of the game
 	Timeout       time.Duration      // after which a server that hangs is ended, 0 for never
 	RestartScript string
+	// RestartOnCrash also runs the script when the server has crashed or hung.
+	RestartOnCrash bool
 
 	BookPage  int     // bytes that the first page of a book may have, 0 for no limit
 	BookShare float64 // of them for each page more than for the one before
@@ -111,7 +113,7 @@ func (s *settings) global(version string) Global {
 
 		Highest:       s.highest(),
 		Timeout:       time.Duration(max(0, s.number("watchdog.timeout-seconds", 60, -1, math.MaxInt32))) * time.Second,
-		RestartScript: s.free("watchdog.restart-script", "./start.sh"),
+		RestartScript: s.free("watchdog.restart-script", "./start.sh"), RestartOnCrash: s.flag("watchdog.restart-on-crash", true),
 
 		AutoSaveInterval:   s.number("misc.auto-save-interval", 6000, 0, math.MaxInt32),
 		CompressionLevel:   -1,

@@ -199,6 +199,11 @@ public abstract class LiveServer extends ValueServer {
         Live.core().serverStop();
     }
 
+    @Override
+    public void restart() {
+        Live.core().serverRestart();
+    }
+
     // ---- players ----
 
     @Override
@@ -984,6 +989,11 @@ public abstract class LiveServer extends ValueServer {
 
             public YamlConfiguration getPaperConfig() {
                 return RemovedMembers.paperConfig(this);
+            }
+
+            @Override
+            public void restart() {
+                Live.core().serverRestart();
             }
 
             @Override

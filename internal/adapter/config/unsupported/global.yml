@@ -57,5 +57,3 @@ unsupported-settings:
   skip-tripwire-hook-placement-validation: false
   skip-vanilla-damage-tick-when-shield-blocked: false
   update-equipment-on-player-actions: true
-watchdog:
-  restart-on-crash: true

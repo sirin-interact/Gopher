@@ -15,6 +15,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/anvil"
 	"github.com/sirin-interact/gopher/internal/adapter/auth"
+	"github.com/sirin-interact/gopher/internal/adapter/config"
 	"github.com/sirin-interact/gopher/internal/adapter/network"
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
 	"github.com/sirin-interact/gopher/internal/adapter/profiles"
@@ -100,7 +101,7 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 				go far.serve(ctx, s.log)
 			}
 			if asked != nil {
-				go s.answerQueries(ctx, asked, g, links.network.Addr().(*net.TCPAddr).AddrPort().Port())
+				go s.answerQueries(ctx, asked, g, links.door())
 			}
 			return links.network.Serve(ctx, g.Door())
 		},
@@ -112,6 +113,7 @@ type archive struct {
 	level  *store.Level
 	chunks *anvil.Store
 	names  *store.NameCache
+	keeper *config.Keeper
 	lists  session.Access
 	guests *store.List
 }
@@ -133,6 +135,7 @@ func (s *site) openFiles() (*archive, error) {
 	// Changes come from the tick goroutine, which must not wait for the disk.
 	later := func(f func()) { s.background.Go(context.Background(), 0, func(context.Context, func()) { f() }) }
 	f.names.WriteLater(later, func(err error) { s.log.Warnf("Names of players could not be noted: %v", err) })
+	f.keeper = c.Keeper(later, func(err error) { s.log.Warnf("The next start will not know what was changed: %v", err) })
 	for _, l := range []struct {
 		name string
 		kind store.ListKind
@@ -195,6 +198,14 @@ func (s *site) openLinks() (l *links, err error) {
 		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Tunnel: s.tunnel(), Log: s.log,
 	})
 	return l, err
+}
+
+// door is the open port, 0 for a unix socket.
+func (l *links) door() uint16 {
+	if tcp, ok := l.network.Addr().(*net.TCPAddr); ok {
+		return tcp.AddrPort().Port()
+	}
+	return 0
 }
 
 // encode makes a frame on any goroutine.
@@ -299,7 +310,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		SendRate: float32(max(c.ChunkRate, 0)), Chained: c.NeighborUpdates, Frozen: frozen(c), SaveEvery: autosave,
 		Mode: c.Gamemode, ForceMode: c.ForceGamemode, OpLevel: c.OpLevel, FunctionLevel: &c.FunctionLevel,
 		SpawnProtection: c.SpawnProtection, NoCollisions: !c.PlayerCollisions, QuietConsole: !c.TellConsole, QuietRemote: !c.TellRemote,
-		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload,
+		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload, Keep: f.keeper.Keep,
 		Known: accounts.known, Joined: accounts.joined, Advancements: game.Advancements{Disabled: c.DisabledAdvancements, Strict: c.StrictAdvancements, Unsaved: !c.Save.Advancements},
 		Books: container.BookLimit{Page: c.BookPage, Share: c.BookShare},
 	}

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -576,7 +578,7 @@ type forwarder struct{ login.Forwarder }
 // TestBrokenTunnel: when the plugins that look at packets do not answer, players are told, and the server stays in their list.
 func TestBrokenTunnel(t *testing.T) {
 	o := options(t, false)
-	o.Tunnel = func(context.Context, *net.TCPConn, netip.AddrPort) (Tunnel, error) {
+	o.Tunnel = func(context.Context, Socket, netip.AddrPort) (Tunnel, error) {
 		return nil, errors.New("no answer")
 	}
 	n, d := newNetwork(t, o), newDoor()
@@ -608,7 +610,7 @@ func TestRefusedWithoutPlugins(t *testing.T) {
 	o := options(t, false)
 	o.LoginsPerAddr, o.ProxyProtocol = 2, true
 	var tunnels atomic.Int32
-	o.Tunnel = func(context.Context, *net.TCPConn, netip.AddrPort) (Tunnel, error) {
+	o.Tunnel = func(context.Context, Socket, netip.AddrPort) (Tunnel, error) {
 		tunnels.Add(1)
 		return nil, nil
 	}
@@ -623,5 +625,49 @@ func TestRefusedWithoutPlugins(t *testing.T) {
 	}
 	if got := tunnels.Load(); got != 2 {
 		t.Errorf("%d connections went to the plugins", got)
+	}
+}
+
+func TestSocketFile(t *testing.T) {
+	dir, err := os.MkdirTemp("", "s") // the path has to be short
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	path := filepath.Join(dir, "door")
+	left, err := net.Listen("unix", path)
+	if err != nil {
+		t.Skip(err)
+	}
+	left.(*net.UnixListener).SetUnlinkOnClose(false)
+	n, d := newNetwork(t, options(t, false)), newDoor()
+	if err := n.Listen("unix:" + path); err == nil {
+		t.Fatal("took the socket of a server that runs")
+	}
+	left.Close()
+	if err := n.Listen("unix:" + path); err != nil {
+		t.Fatalf("a killed server is in the way: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	ended := make(chan error, 1)
+	go func() { ended <- n.Serve(ctx, d) }()
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newClient(conn)
+	if err := c.join("Steve", false); err != nil {
+		t.Fatal(err)
+	}
+	player := receive(t, d.joined, "player")
+	player.link.QueueOwn(payload(n, 1, 5000))
+	n.flushNow([]port.Link{player.link})
+	c.wantPayload(t, 1, 5000)
+	if at := player.link.Remote(); !at.Addr().IsLoopback() {
+		t.Errorf("the player comes from %v", at)
+	}
+	cancel()
+	if err := receive(t, ended, "end"); err != nil {
+		t.Error(err)
 	}
 }

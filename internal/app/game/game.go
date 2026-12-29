@@ -124,6 +124,7 @@ type Options struct {
 	Statistics  bool // what players do is counted and saved
 	Enforced    bool // the whitelist also counts for those who are in already
 	Reload      func() error
+	Keep        func(setting, value string) // writes a setting into server.properties, nil when nothing outlasts the server
 
 	VanillaOrders []string // commands of which blocks run the one of the game although a plugin has one of the same name, * for all
 	SilentOrders  bool     // the log does not tell what commands in blocks do
@@ -241,12 +242,12 @@ func New(o Options) (*Game, error) {
 	g.addAtlas()
 	g.sessions = session.New(session.Options{
 		Loop: o.Engine, Now: o.Clock, Left: o.Engine.Left, Data: o.Data, Publisher: g.publisher, Encode: o.Encode, Store: o.Players,
-		Access: g.opt.Lists, Game: bodies{g}, Worlds: scenery{g}, Commands: listeners.commands, Events: listeners.sessions, Plain: g.lang.Plain, Static: g.greetings(),
+		Access: g.opt.Lists, Game: bodies{g}, Worlds: scenery{g}, Commands: listeners.commands, Events: listeners.sessions, Plain: g.lang.Coded, Static: g.greetings(),
 		NameOf: func(p *session.Player) text.Text { return g.decorated(g.personOf(p.Body())) },
 		May: func(p *session.Player, level int, permission string) bool {
 			return o.Permissions.May(p.Op(), level, permission)
 		},
-		Settings: o.Sessions, Log: o.Log,
+		Settings: o.Sessions, Changed: g.switched, Log: o.Log,
 	})
 	if err := g.addBlocks(table); err != nil {
 		return nil, err
@@ -374,7 +375,7 @@ func (a audience) Near(l *tick.Level, at geom.Vec3, distance float64, except *en
 
 func (a audience) Everyone(m out.Message) {
 	if said, ok := m.(*out.SystemChat); ok {
-		a.log.Infof("%s", a.lang.Plain(said.Text))
+		a.log.Infof("%s", a.lang.Coded(said.Text))
 	}
 	a.publisher.Everyone(m)
 }
