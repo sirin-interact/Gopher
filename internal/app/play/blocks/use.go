@@ -654,11 +654,21 @@ func (l *level) kindle(at pos, c *Click) result {
 }
 
 func (l *level) useBoneMeal(at pos, c *Click) result {
-	if !l.fertilize(at, c.By) {
+	if !l.fertilize(at, c.By) && !l.fertilizeWater(at, c.Side, c.By) {
 		return passed
 	}
 	l.spend(c)
 	return done
+}
+
+// fertilizeWater lets something grow in the water on a side of a block.
+func (l *level) fertilizeWater(at pos, side face, by Player) bool {
+	to := block.Next(at, side)
+	if !l.b.table.Sturdy(l.get(at), side, block.Full) || !l.feedWater(to, side, by) {
+		return false
+	}
+	l.happen(to, "PARTICLES_AND_SOUND_PLANT_GROWTH", 15, 0)
+	return true
 }
 
 func (l *level) fertilize(at pos, by Player) bool {

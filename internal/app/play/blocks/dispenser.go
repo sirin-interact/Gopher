@@ -282,11 +282,12 @@ func (d *dispensing) ignite() bool {
 
 func (d *dispensing) growPlant() bool {
 	at := d.front()
-	s := d.l.get(at)
-	k := d.l.kind(s)
-	ok := k.fertilize != nil && k.fertilize(d.l, at, s, nil)
-	if ok {
+	ok := d.l.fertilize(at, nil)
+	if !ok && d.l.feedWater(at, noFace, nil) {
 		d.l.happen(at, "PARTICLES_AND_SOUND_PLANT_GROWTH", 15, 0)
+		ok = true
+	}
+	if ok {
 		d.spend(item.Stack{})
 	}
 	d.sound(ok)

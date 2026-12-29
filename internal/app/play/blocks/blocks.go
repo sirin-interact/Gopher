@@ -226,6 +226,8 @@ type Flora interface {
 	// Grow plans a feature and returns the changed blocks. It fails when there is no room.
 	Grow(l *tick.Level, feature key.Key, at geom.BlockPos, r *rand.Rand) ([]Change, bool)
 	Knows(feature key.Key) bool
+	// Flower returns one of the flowers that grow in the biome of a place. It is false where there are none.
+	Flower(l *tick.Level, at geom.BlockPos, r *rand.Rand) (registry.State, bool)
 }
 
 // Change is one block of a bigger change.
