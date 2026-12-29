@@ -46,6 +46,7 @@ func (g *Game) newProgress() *progress.Service {
 		Warn:     func(err error) { g.log.Warnf("%v", err) },
 		About:    func(e *entity.Entity) loot.Entity { return g.entities.About(e) },
 		Weather:  func(l *tick.Level) (rain, thunder bool) { h := heavens{g}; return h.Raining(l), h.Thundering(l) },
+		Ailing:   func(p *entities.Player) bool { return p.Ailing() },
 		Effect: func(p *entities.Player, id registry.ID) (progress.Effect, bool) {
 			if p.Effect(id) == 0 {
 				return progress.Effect{}, false

@@ -22,6 +22,11 @@ const (
 	effectTypes    = "minecraft:mob_effect"
 	savedEntrance  = "entered_nether_pos"
 	levitationName = "minecraft:levitation"
+
+	tickTrigger  key.Key = "minecraft:tick"
+	placeTrigger key.Key = "minecraft:location"
+	enterTrigger key.Key = "minecraft:enter_block"
+	liftTrigger  key.Key = "minecraft:levitation"
 )
 
 // watch is how a player was when somebody last looked.
@@ -37,6 +42,7 @@ type watch struct {
 	rev     uint64 // of the inventory
 	carried [inventory.PlayerSize]item.Stack
 	effects []effect // by id
+	ailed   bool     // there was one
 }
 
 // way is something that goes on for a while, and where it began.
@@ -76,9 +82,11 @@ func (s *Service) look(st *state, now uint64) {
 	if w.level != l {
 		s.arrive(st, l)
 	}
-	s.happened(st, "minecraft:tick", Happening{})
+	if st.awaits(s.tree.steady.tick) {
+		s.happened(st, tickTrigger, Happening{})
+	}
 	if (now+uint64(p.ID))%placeEvery == 0 {
-		s.happened(st, "minecraft:location", Happening{})
+		s.happened(st, placeTrigger, Happening{})
 	}
 	s.lookInside(st)
 	s.lookAround(st, l)
@@ -153,7 +161,7 @@ func (s *Service) lookInside(st *state) {
 // lookAround tells of the blocks that a player is in.
 func (s *Service) lookAround(st *state, l *tick.Level) {
 	p := st.p
-	if p.Mode == entities.Spectator || !s.asks(st, "minecraft:enter_block") {
+	if p.Mode == entities.Spectator || !st.awaits(s.tree.steady.enter) {
 		return
 	}
 	box := entity.Grow(p.Body.Box(), -touchMargin, -touchMargin, -touchMargin)
@@ -173,14 +181,14 @@ func (s *Service) lookAround(st *state, l *tick.Level) {
 // mayEnter saves describing blocks that nothing asks for, because players stand in grass and water all the time.
 func (s *Service) mayEnter(st *state, state registry.State) bool {
 	block := s.env.Items.Data.States[state].Block
-	return slices.ContainsFunc(s.tree.triggers["minecraft:enter_block"].any, func(at int32) bool {
+	return slices.ContainsFunc(s.tree.steady.enter.any, func(at int32) bool {
 		c := s.tree.criteria[at]
 		return st.wants(c, at) && (c.test.blocks == nil || slices.Contains(c.test.blocks, block))
 	})
 }
 
 func (s *Service) inside(st *state, at geom.BlockPos, state registry.State) {
-	s.happened(st, "minecraft:enter_block", Happening{At: &at, State: &state})
+	s.happened(st, enterTrigger, Happening{At: &at, State: &state})
 }
 
 // lookBelow follows what a player rides.
@@ -209,14 +217,18 @@ func (s *Service) lookForEffects(st *state, now uint64) {
 	if s.env.Effect == nil || kinds == nil {
 		return
 	}
-	if w.effects == nil {
+	if !w.ailed && s.env.Ailing != nil && !s.env.Ailing(p) {
+		w.lift.goes = false
+		return
+	}
+	if w.ailed = false; w.effects == nil {
 		w.effects = make([]effect, len(kinds.Keys))
 	}
 	changed, floats := false, false
 	for i, was := range w.effects {
 		var is effect
 		if e, ok := s.env.Effect(p, registry.ID(i)); ok {
-			is = effect{e, true}
+			is, w.ailed = effect{e, true}, true
 			floats = floats || kinds.Keys[i] == levitationName
 		}
 		w.effects[i] = is
@@ -227,8 +239,8 @@ func (s *Service) lookForEffects(st *state, now uint64) {
 	if changed {
 		s.happened(st, "minecraft:effects_changed", Happening{})
 	}
-	if w.lift.follow(floats, p.Body.Pos, now); floats && s.asks(st, "minecraft:levitation") {
+	if w.lift.follow(floats, p.Body.Pos, now); floats && st.awaits(s.tree.steady.lift) {
 		n := float64(now - w.lift.since)
-		s.happened(st, "minecraft:levitation", Happening{Start: &w.lift.from, Number: &n})
+		s.happened(st, liftTrigger, Happening{Start: &w.lift.from, Number: &n})
 	}
 }
