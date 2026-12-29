@@ -204,6 +204,11 @@ public final class Events {
             case 441 -> new ChatDecorate(in);
             case 443 -> new Tracking(in);
             case 442 -> new TickEnd(in);
+            case 444 -> new PlayerHandshake(in);
+            case 447 -> new AdvancementRevoke(in);
+            case 448 -> new AdvancementUndone(in);
+            case 449 -> new SignText(in);
+            case 450 -> new ClientTick(in);
             case 300 -> new DataRenewed(in);
             case 301 -> new PlayerSpectate(in);
             case 330 -> new BucketEntity(in);
@@ -8861,6 +8866,214 @@ public final class Events {
 
         public long left() {
             return this.left;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class PlayerHandshake extends Event {
+        public static final int NUMBER = 444;
+        private final String original;
+        private final String from;
+        private final boolean forwarded;
+        private String host;
+        private String address;
+        private UUID id;
+        private String props;
+        private byte[] refusal;
+
+        PlayerHandshake(In in) {
+            super(NUMBER, true);
+            this.original = in.str();
+            this.from = in.str();
+            this.forwarded = in.bool();
+            this.host = in.str();
+            this.address = in.str();
+            this.id = in.opt(In::uuid);
+            this.props = in.str();
+            this.refusal = in.opt(In::bytes);
+        }
+
+        public String original() {
+            return this.original;
+        }
+
+        public String from() {
+            return this.from;
+        }
+
+        public boolean forwarded() {
+            return this.forwarded;
+        }
+
+        public String host() {
+            return this.host;
+        }
+
+        public void host(String v) {
+            this.host = v;
+            changed |= 0x1;
+        }
+
+        public String address() {
+            return this.address;
+        }
+
+        public void address(String v) {
+            this.address = v;
+            changed |= 0x2;
+        }
+
+        public UUID id() {
+            return this.id;
+        }
+
+        public void id(UUID v) {
+            this.id = v;
+            changed |= 0x4;
+        }
+
+        public String props() {
+            return this.props;
+        }
+
+        public void props(String v) {
+            this.props = v;
+            changed |= 0x8;
+        }
+
+        public byte[] refusal() {
+            return this.refusal;
+        }
+
+        public void refusal(byte[] v) {
+            this.refusal = v;
+            changed |= 0x10;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.str(this.host);
+            }
+            if ((changed & 0x2) != 0) {
+                out.str(this.address);
+            }
+            if ((changed & 0x4) != 0) {
+                out.opt(this.id, Out::uuid);
+            }
+            if ((changed & 0x8) != 0) {
+                out.str(this.props);
+            }
+            if ((changed & 0x10) != 0) {
+                out.opt(this.refusal, Out::bytes);
+            }
+        }
+    }
+
+    public static final class AdvancementRevoke extends Event {
+        public static final int NUMBER = 447;
+        private final int p;
+        private final String advancement;
+        private final String criterion;
+
+        AdvancementRevoke(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.advancement = in.str();
+            this.criterion = in.str();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public String advancement() {
+            return this.advancement;
+        }
+
+        public String criterion() {
+            return this.criterion;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class AdvancementUndone extends Event {
+        public static final int NUMBER = 448;
+        private final int p;
+        private final String advancement;
+
+        AdvancementUndone(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.advancement = in.str();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public String advancement() {
+            return this.advancement;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class SignText extends Event {
+        public static final int NUMBER = 449;
+        private final int p;
+        private final Pos block;
+        private final boolean front;
+        private final List<String> lines;
+
+        SignText(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.block = in.pos();
+            this.front = in.bool();
+            this.lines = in.list(In::str);
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public boolean front() {
+            return this.front;
+        }
+
+        public List<String> lines() {
+            return this.lines;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class ClientTick extends Event {
+        public static final int NUMBER = 450;
+        private final int p;
+
+        ClientTick(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+        }
+
+        public int p() {
+            return this.p;
         }
 
         @Override

@@ -851,6 +851,15 @@ event 441 ChatDecorate main E2 { p entity; mut line text; }
 event 443 Tracking main cancel E2 { p player; id entity; on bool; }
 // Everything of a tick is done. left are the nanoseconds until the next one should begin.
 event 442 TickEnd main E2 { tick i64; nanos i64; left i64; }
+// What a client says before it may log in. original is as received, from the address of the connection without a port. forwarded tells whether a proxy
+// writes into it who the player is; without that the event begins as cancelled. Unless it ends so, host, address and id replace what would count
+// otherwise. An empty host or address changes nothing. props are the properties of the account as JSON.
+event 444 PlayerHandshake async cancel E2 { original str; from str; forwarded bool; mut host str; mut address str; mut id opt<uuid>; mut props str; mut refusal opt<text>; }
+event 447 AdvancementRevoke main cancel E2 { p player; advancement str; criterion str; }
+event 448 AdvancementUndone main E2 { p player; advancement str; }
+// Before anybody has looked whether there is a sign.
+event 449 SignText main cancel E2 { p player; block pos; front bool; lines list<str>; }
+event 450 ClientTick main E2 { p player; }
 
 // ---- events: datapacks and spectators ------------------------------------------------------------------------------
 // The datapacks were read again. files is a bundle with all files in which they differ from those of the game.

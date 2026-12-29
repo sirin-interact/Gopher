@@ -183,6 +183,8 @@ func (d *door) Status(context.Context, port.StatusQuery) port.StatusReply {
 	return port.StatusReply{Max: 20}
 }
 
+func (d *door) Greeter() func(context.Context, *port.Greeting) (bool, error) { return nil }
+
 func (d *door) Admit(_ context.Context, a port.LoginAttempt) (port.Admission, error) {
 	return port.Admission{OK: true, Profile: a.Profile}, nil
 }

@@ -62,6 +62,8 @@ type Network interface {
 // Door is implemented by app/session. All methods run on connection goroutines.
 type Door interface {
 	Status(context.Context, StatusQuery) StatusReply
+	// Greeter returns who hears what a client says first when it wants to play, nil for nobody. heard is false when that changes nothing.
+	Greeter() func(context.Context, *Greeting) (heard bool, err error)
 	// Admit runs after authentication: bans, whitelist, full server, AsyncPlayerPreLoginEvent.
 	Admit(context.Context, LoginAttempt) (Admission, error)
 	// Receive begins a visit when the client enters the configuration state. again is for somebody who comes back from the game.
@@ -119,6 +121,16 @@ type Profile struct {
 	ID         [16]byte
 	Name       string
 	Properties []out.Property
+}
+
+// Greeting is the first thing that a client says.
+type Greeting struct {
+	Host      string // as received: proxies and some clients append data
+	Remote    netip.AddrPort
+	Forwarded bool // the host should tell who the player is
+	// Known is an account that nobody else has to check, without its name.
+	Known   *Profile
+	Refusal text.Text // sends the client away
 }
 
 type LoginAttempt struct {

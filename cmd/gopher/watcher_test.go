@@ -26,6 +26,7 @@ func testWatcher(t *testing.T, version string) {
 		t.Error("the plugin waits for events that never come")
 	}
 	x.words()
+	x.strangers()
 	x.keysAndHands()
 	x.gardens()
 	x.tables()
@@ -56,6 +57,33 @@ func (x *eavesdropper) words() {
 	x.command("minecraft:msg Alice psst")
 	x.hears("Saw AsyncChatCommandDecorateEvent nobody psst")
 	x.says("Alice: psst!")
+	x.alice.must("write", x.alice.Write(x.at(1, 0, 0), [4]string{"", "no sign here"}))
+	x.hears("Saw UncheckedSignChangeEvent FRONT no sign here 4 AIR", "Saw ClientTickEndEvent")
+}
+
+// strangers come through a proxy that only a plugin understands.
+func (x *eavesdropper) strangers() {
+	x.Helper()
+	x.hears("Saw PlayerHandshakeEvent 127.0.0.1 127.0.0.1 true")
+	bob := x.join(client.Options{Name: "Bob", Forwarded: "play.example.org///192.0.2.44"})
+	bob.must("arrive", bob.Ready(soon(x.T)))
+	x.eye("who")
+	x.hears("Bob is 00000000-0000-000b-0000-00000000000c from 192.0.2.44 at play.example.org with 1")
+	bob.Close()
+	if _, err := x.dial(client.Options{Name: "Eve", Forwarded: "play.example.org///nobody"}); err == nil || !strings.Contains(err.Error(), "the proxy does not know you") {
+		x.Errorf("Eve is not told why she may not join: %v", err)
+	}
+	if strings.Contains(x.output(), "There is no ") { // before 26.3
+		return
+	}
+	advancement := func(what string) { x.order("advancement %s Alice only minecraft:story/root", what) }
+	advancement("grant")
+	x.refuses("PlayerAdvancementCriterionRevokeEvent")
+	advancement("revoke")
+	x.hears("Refused PlayerAdvancementCriterionRevokeEvent")
+	x.allows("PlayerAdvancementCriterionRevokeEvent")
+	advancement("revoke")
+	x.hears("Saw PlayerAdvancementCriterionRevokeEvent", "Saw PlayerAdvancementRevokeEvent")
 }
 
 func (x *eavesdropper) keysAndHands() {

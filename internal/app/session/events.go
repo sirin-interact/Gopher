@@ -16,6 +16,7 @@ import (
 type Events interface {
 	// Ping, PreLogin, Chatting and Completing run on goroutines of the connection. An error means that no plugin could be asked.
 	Ping(context.Context, port.StatusQuery, *port.StatusReply)
+	Greeter() func(context.Context, *port.Greeting) (heard bool, err error) // as in port.Door
 	PreLogin(context.Context, port.LoginAttempt, *port.Admission) error
 	Chatting(context.Context, *Player, *Said) error
 	Completing(ctx context.Context, p *Player, line string, c *Completion) error
@@ -89,6 +90,7 @@ type NoEvents struct{}
 var _ Events = NoEvents{}
 
 func (NoEvents) Ping(context.Context, port.StatusQuery, *port.StatusReply)          {}
+func (NoEvents) Greeter() func(context.Context, *port.Greeting) (bool, error)       { return nil }
 func (NoEvents) PreLogin(context.Context, port.LoginAttempt, *port.Admission) error { return nil }
 func (NoEvents) Chatting(context.Context, *Player, *Said) error                     { return nil }
 func (NoEvents) Completing(context.Context, *Player, string, *Completion) error     { return nil }

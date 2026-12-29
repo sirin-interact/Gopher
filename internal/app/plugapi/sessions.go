@@ -2,6 +2,9 @@ package plugapi
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -71,6 +74,43 @@ func (a *API) Query(ctx context.Context, from string, full, listed bool, motd te
 		return
 	}
 	*x = port.Census{MOTD: e.Line, Version: e.Version, Map: e.Map, Online: int(e.Online), Max: int(e.Max), Host: e.Host, Port: uint16(e.Port), Names: e.Names, Software: e.Software, Plugins: e.Plugins}
+}
+
+func (c crowd) Greeter() func(context.Context, *port.Greeting) (bool, error) {
+	if !c.bus.Wants(event.KindPlayerHandshake) {
+		return nil
+	}
+	return c.greet
+}
+
+func (c crowd) greet(ctx context.Context, g *port.Greeting) (heard bool, err error) {
+	e := event.PlayerHandshake{Original: g.Host, From: g.Remote.Addr().String(), Forwarded: g.Forwarded}
+	if err := c.bus.FireAsync(ctx, &e); err != nil || e.Cancelled {
+		return false, err
+	}
+	if e.Refusal != nil {
+		g.Refusal = *e.Refusal
+		return true, nil
+	}
+	if e.Host != "" {
+		g.Host = e.Host
+	}
+	if e.Address != "" {
+		addr, err := netip.ParseAddr(e.Address)
+		if err != nil {
+			return false, fmt.Errorf("address of a plugin: %w", err)
+		}
+		g.Remote = netip.AddrPortFrom(addr.Unmap(), g.Remote.Port())
+	}
+	if e.ID != nil {
+		g.Known = &port.Profile{ID: *e.ID}
+		if e.Props != "" {
+			if err := json.Unmarshal([]byte(e.Props), &g.Known.Properties); err != nil {
+				return false, fmt.Errorf("properties of a plugin: %w", err)
+			}
+		}
+	}
+	return true, nil
 }
 
 func (c crowd) PreLogin(ctx context.Context, a port.LoginAttempt, v *port.Admission) error {

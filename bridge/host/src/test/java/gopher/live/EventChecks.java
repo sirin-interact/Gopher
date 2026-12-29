@@ -8,15 +8,26 @@ import static gopher.value.Check.holds;
 import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
+import com.destroystokyo.paper.event.player.PlayerHandshakeEvent;
+import com.destroystokyo.paper.event.profile.FillProfileEvent;
+import com.destroystokyo.paper.event.profile.LookupProfileEvent;
+import com.destroystokyo.paper.event.profile.PreFillProfileEvent;
+import com.destroystokyo.paper.event.profile.PreLookupProfileEvent;
 import com.destroystokyo.paper.event.server.ServerTickStartEvent;
+import com.destroystokyo.paper.profile.PlayerProfile;
+import com.destroystokyo.paper.profile.ProfileProperty;
 import gopher.boot.HostContext;
 import gopher.gen.Events;
+import gopher.gen.In;
 import gopher.gen.Out;
 import gopher.live.core.EventSamples;
 import gopher.live.core.MemoryCore;
 import gopher.live.event.EventBridge;
 import gopher.plugin.Silence;
 import gopher.value.Check;
+import gopher.value.profile.ProfileSource;
+import gopher.value.profile.Profiles;
+import gopher.value.text.Texts;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -43,11 +54,14 @@ import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -79,7 +93,9 @@ final class EventChecks {
             "org.bukkit.event.player.PlayerChatTabCompleteEvent");
 
     private static final Map<String, String> NEWER = Map.of(
-            "BundleChoice", "io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent");
+            "BundleChoice", "io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent",
+            "AdvancementRevoke", "io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent",
+            "AdvancementUndone", "io.papermc.paper.event.player.PlayerAdvancementRevokeEvent");
 
     private EventChecks() {}
 
@@ -249,7 +265,7 @@ final class EventChecks {
         core.sendEverything(true);
         Set<String> ignored = new TreeSet<>();
         for (EventSamples.Kind kind : new EventSamples(LiveChecks.schema, core).kinds()) {
-            if (!kind.cancellable() || kind.number() == Events.PlayerOpenSign.NUMBER || lacksLecterns(kind)) {
+            if (!kind.cancellable() || kind.number() == Events.PlayerOpenSign.NUMBER || lacksLecterns(kind) || isTooNew(kind)) {
                 continue;
             }
             List<MemoryCore.Answer> answers = new ArrayList<>();
@@ -282,6 +298,115 @@ final class EventChecks {
             }
         }, () -> holds(!core.move(alice, 1, 64, 1), "refused"));
         same(aside, LiveChecks.player("Alice").getLocation());
+    }
+
+    /** Without a proxy the event begins as cancelled, and then nothing counts that plugins write into it. */
+    public static void pluginsHearHandshakes() {
+        UUID id = new UUID(3, 4);
+        List<String> heard = new ArrayList<>();
+        Map<String, Consumer<PlayerHandshakeEvent>> plugins = Map.of(
+                "changes nothing", event -> {},
+                "is cancelled", event -> {
+                    event.setServerHostname("elsewhere");
+                    event.setCancelled(true);
+                },
+                "changes", event -> {
+                    event.setServerHostname("play.example.org");
+                    event.setSocketAddressHostname("192.0.2.7");
+                    event.setUniqueId(id);
+                    event.setPropertiesJson("[]");
+                    event.setCancelled(false);
+                },
+                "fails", event -> {
+                    event.failMessage(Component.text("Not this way"));
+                    event.setFailed(true);
+                    event.setCancelled(false);
+                });
+        for (String plugin : new TreeSet<>(plugins.keySet())) {
+            for (boolean forwarded : new boolean[] {false, true}) {
+                MemoryCore.Answer[] answer = new MemoryCore.Answer[1];
+                listening(event -> {
+                    if (event instanceof PlayerHandshakeEvent handshake) {
+                        plugins.get(plugin).accept(handshake);
+                    }
+                }, () -> {
+                    try {
+                        elsewhere(() -> answer[0] = core.fire(Events.PlayerHandshake.NUMBER, out -> {
+                            out.str("localhost\0" + "192.0.2.1");
+                            out.str("127.0.0.1");
+                            out.bool(forwarded);
+                            out.str("");
+                            out.str("");
+                            out.opt(null, Out::uuid);
+                            out.str("");
+                            out.opt(null, Out::bytes);
+                        }));
+                    } catch (InterruptedException e) {
+                        throw new IllegalStateException(e);
+                    }
+                });
+                heard.add(plugin + (forwarded ? " with a proxy: " : ": ") + (answer[0].cancelled() ? "cancelled"
+                        : answer[0].has(4) ? PlainTextComponentSerializer.plainText().serialize(Texts.fromBytes(answer[0].changed().opt(In::bytes)))
+                        : answer[0].changed().str() + ' ' + answer[0].changed().str() + ' ' + answer[0].changed().opt(In::uuid) + ' '
+                                + answer[0].changed().str()));
+            }
+        }
+        same(List.of("changes: play.example.org 192.0.2.7 " + id + " []", "changes with a proxy: play.example.org 192.0.2.7 " + id + " []",
+                "changes nothing: cancelled", "changes nothing with a proxy:   null ", "fails: Not this way", "fails with a proxy: Not this way",
+                "is cancelled: cancelled", "is cancelled with a proxy: cancelled"), heard);
+    }
+
+    /** Plugins may know somebody before anybody asks the services of Mojang. */
+    public static void pluginsKnowProfiles() {
+        UUID id = new UUID(5, 6);
+        ProfileProperty skin = new ProfileProperty("textures", "e30=", "s");
+        List<String> asked = new ArrayList<>();
+        ProfileSource before = Profiles.source(new ProfileSource() {
+            @Override
+            public PlayerProfile cached(UUID who, String name) {
+                return null;
+            }
+
+            @Override
+            public UUID idOf(String name) {
+                asked.add(name);
+                return name.equals("Nobody") ? null : id;
+            }
+
+            @Override
+            public PlayerProfile find(UUID who) {
+                asked.add(who.toString());
+                return Profiles.of(who, "Alice", List.of(skin));
+            }
+        });
+        try {
+            List.of(PreLookupProfileEvent.getHandlerList(), LookupProfileEvent.getHandlerList(),
+                    PreFillProfileEvent.getHandlerList(), FillProfileEvent.getHandlerList()); // which makes the lists
+            List<String> heard = new ArrayList<>();
+            listening(event -> heard.add(event.getEventName()), () -> {
+                holds(Bukkit.createProfile("Alice").complete(true, true), "Alice is found");
+                holds(!Bukkit.createProfile("Nobody").complete(true, true), "nobody is found");
+            });
+            same(List.of("Alice", id.toString(), "Nobody"), asked);
+            same(List.of("PreLookupProfileEvent", "LookupProfileEvent", "PreFillProfileEvent", "FillProfileEvent", "PreLookupProfileEvent"),
+                    heard);
+            asked.clear();
+            listening(event -> {
+                if (event instanceof PreLookupProfileEvent lookup) {
+                    lookup.setUUID(new UUID(7, 8));
+                } else if (event instanceof PreFillProfileEvent fill) {
+                    fill.setProperties(List.of(skin));
+                }
+            }, () -> {
+                PlayerProfile bob = Bukkit.createProfile("Bob");
+                holds(bob.complete(true, true), "Bob is known");
+                same(new UUID(7, 8), bob.getId());
+                same(Set.of(skin), bob.getProperties());
+            });
+            same(List.of(), asked);
+        } finally {
+            Profiles.source(before);
+        }
     }
 
     /** The list has every event of the API that no class of the host makes, and those that the core never sends. */

@@ -6,6 +6,7 @@ import com.destroystokyo.paper.event.block.AnvilDamagedEvent;
 import com.destroystokyo.paper.event.brigadier.CommandRegisteredEvent;
 import com.destroystokyo.paper.event.player.PlayerAttackEntityCooldownResetEvent;
 import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
+import com.destroystokyo.paper.event.player.PlayerHandshakeEvent;
 import com.destroystokyo.paper.event.player.PlayerLaunchProjectileEvent;
 import com.destroystokyo.paper.event.player.PlayerReadyArrowEvent;
 import com.destroystokyo.paper.event.player.PlayerSetSpawnEvent;
@@ -18,6 +19,8 @@ import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import io.papermc.paper.entity.PlayerGiveResult;
 import io.papermc.paper.event.block.PlayerShearBlockEvent;
 import io.papermc.paper.event.inventory.ItemCraftedEvent;
+import io.papermc.paper.event.packet.ClientTickEndEvent;
+import io.papermc.paper.event.packet.UncheckedSignChangeEvent;
 import io.papermc.paper.event.player.AsyncChatCommandDecorateEvent;
 import io.papermc.paper.event.player.AsyncChatDecorateEvent;
 import io.papermc.paper.event.player.AsyncChatEvent;
@@ -38,10 +41,12 @@ import io.papermc.paper.event.player.PlayerTrackEntityEvent;
 import io.papermc.paper.event.player.PlayerTradeEvent;
 import io.papermc.paper.event.player.PlayerUntrackEntityEvent;
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Input;
@@ -105,7 +110,11 @@ public final class EyePlugin extends JavaPlugin implements Listener {
             PlayerShearBlockEvent.class, PlayerShowEntityEvent.class, PlayerSpawnChangeEvent.class,
             PlayerStatisticIncrementEvent.class, PlayerStonecutterRecipeSelectEvent.class, PlayerStopUsingItemEvent.class,
             PlayerSwapWithEquipmentSlotEvent.class, PrepareAnvilEvent.class, PrePlayerAttackEntityEvent.class, SmithItemEvent.class,
-            PlayerTrackEntityEvent.class, PlayerUntrackEntityEvent.class, TradeSelectEvent.class);
+            PlayerTrackEntityEvent.class, PlayerUntrackEntityEvent.class, TradeSelectEvent.class, ClientTickEndEvent.class,
+            PlayerHandshakeEvent.class, UncheckedSignChangeEvent.class);
+    /** The older versions do not have these. */
+    private static final List<String> NEWER = List.of("io.papermc.paper.event.player.PlayerAdvancementRevokeEvent",
+            "io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent");
 
     private final Set<String> said = new HashSet<>();
     private final Set<String> refused = new HashSet<>();
@@ -114,7 +123,15 @@ public final class EyePlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onEnable() {
-        for (Class<? extends Event> event : EVENTS) {
+        List<Class<? extends Event>> events = new ArrayList<>(EVENTS);
+        for (String newer : NEWER) {
+            try {
+                events.add(Class.forName(newer).asSubclass(Event.class));
+            } catch (ClassNotFoundException e) {
+                say("There is no " + newer);
+            }
+        }
+        for (Class<? extends Event> event : events) {
             getServer().getPluginManager().registerEvent(event, this, EventPriority.NORMAL, (listener, seen) -> {
                 if (event.isInstance(seen)) {
                     see(seen);
@@ -148,7 +165,30 @@ public final class EyePlugin extends JavaPlugin implements Listener {
         }
     }
 
+    /** What plugins do behind a proxy that writes into the host who somebody is. */
+    private void greets(PlayerHandshakeEvent event) {
+        String[] parts = event.getOriginalHandshake().split("///");
+        say("Saw PlayerHandshakeEvent " + parts[0] + ' ' + event.getOriginalSocketAddressHostname() + ' ' + event.isCancelled());
+        if (parts.length < 2) {
+            return;
+        }
+        event.setCancelled(false);
+        if (parts[1].equals("nobody")) {
+            event.setFailed(true);
+            event.failMessage(Component.text("the proxy does not know you"));
+            return;
+        }
+        event.setServerHostname(parts[0]);
+        event.setSocketAddressHostname(parts[1]);
+        event.setUniqueId(new UUID(11, 12));
+        event.setPropertiesJson("[{\"name\":\"textures\",\"value\":\"e30=\"}]");
+    }
+
     private void see(Event event) {
+        if (event instanceof PlayerHandshakeEvent handshake) {
+            greets(handshake);
+            return;
+        }
         if (event instanceof CommandRegisteredEvent<?>) {
             @SuppressWarnings("unchecked")
             CommandRegisteredEvent<BukkitBrigadierCommandSource> registered = (CommandRegisteredEvent<BukkitBrigadierCommandSource>) event;
@@ -268,6 +308,8 @@ public final class EyePlugin extends JavaPlugin implements Listener {
                 }
                 yield (e.getResult() == null ? "nothing" : e.getResult().getType()) + " for " + cost;
             }
+            case UncheckedSignChangeEvent e -> e.getSide() + " " + PlainTextComponentSerializer.plainText().serialize(e.lines().get(1)) + ' '
+                    + e.lines().size() + ' ' + e.getEditedBlockPosition().toLocation(e.getPlayer().getWorld()).getBlock().getType();
             case TradeSelectEvent e -> e.getIndex() + " of " + e.getMerchant().getRecipeCount();
             default -> "";
         };
@@ -377,6 +419,11 @@ public final class EyePlugin extends JavaPlugin implements Listener {
             case "options" -> say("Options " + player.getClientOption(ClientOption.VIEW_DISTANCE) + ' '
                     + player.getClientOption(ClientOption.SKIN_PARTS).hasCapeEnabled() + ' ' + player.getClientOption(ClientOption.CHAT_VISIBILITY));
             case "lift" -> lifts = true;
+            case "who" -> {
+                Player bob = getServer().getPlayer("Bob");
+                say("Bob is " + bob.getUniqueId() + " from " + bob.getAddress().getAddress().getHostAddress() + " at "
+                        + bob.getVirtualHost().getHostString() + " with " + bob.getPlayerProfile().getProperties().size());
+            }
             default -> throw new IllegalArgumentException(what);
         }
     }
