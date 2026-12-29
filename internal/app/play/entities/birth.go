@@ -50,7 +50,15 @@ func (s *Entities) newLogic(e *entity.Entity) *Mob {
 		}
 	}
 	s.SetHealth(e, float32(m.Value(s.known.maxHealth)))
+	s.reserve(e)
 	return m
+}
+
+// reserve keeps the ids free that clients give to the parts of a dragon, which follow its own.
+func (s *Entities) reserve(e *entity.Entity) {
+	if s.Types.Info(e.Type).Class == "EnderDragon" {
+		s.last += 8
+	}
 }
 
 // newMob returns a being that is in no level yet.
@@ -368,7 +376,7 @@ func (s *Entities) battered(st item.Stack) item.Stack {
 // leave fills in what a dead being that is no player leaves behind.
 func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 	l, info := s.Level(e), s.Types.Info(e.Type)
-	byPlayer := m.byPlayer && e.Age-m.blamedAt <= blameTicks
+	byPlayer := m.ByPlayer(e)
 	d.Drops = s.holdings(e, m)
 	if !s.rule(l, "minecraft:mob_drops") {
 		return

@@ -504,6 +504,9 @@ func (b *lab) loseNothing() {
 		if err := b.Enter(e, b.level); err != nil {
 			b.t.Fatal(err)
 		}
+		if h, ok := e.Logic.(*Hanging); ok {
+			h.wait = looksEvery // there is no wall
+		}
 		still := e.Body
 		b.pass(3)
 		if !alive(e) {

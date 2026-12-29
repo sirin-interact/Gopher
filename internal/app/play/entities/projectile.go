@@ -390,10 +390,10 @@ func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shoo
 	area := entity.Grow(sweptBox(e.Body.Box(), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}), 1, 1, 1)
 	share = math.Inf(1)
 	w.room.ents.Around(area, func(o *entity.Entity) bool {
-		if o == e || !x.away && shooter != nil && (o == shooter || o.Vehicle != 0 && o.Vehicle == shooter.Vehicle || o.Vehicle == shooter.ID) || !hittable(o) || slices.Contains(x.struck, o.ID) {
+		if o == e || !x.away && shooter != nil && (o == shooter || o.Vehicle != 0 && o.Vehicle == shooter.Vehicle || o.Vehicle == shooter.ID) || !hittable(o) || x.flight.clears(o) || slices.Contains(x.struck, o.ID) {
 			return true
 		}
-		if t, _, ok := entity.Clip(entity.Grow(o.Body.Box(), margin, margin, margin), from, to); ok && t < share {
+		if t, ok := Meets(o, from, to, margin); ok && t < share {
 			victim, share = o, t
 		}
 		return true
