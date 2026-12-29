@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -78,5 +79,38 @@ func TestModifiersCanBeRead(t *testing.T) {
 	p.Kept().Put("mod:key", int32(1))
 	if v, _ := b.SavePlayer(p).Int32("mod:key"); v != 1 {
 		t.Error("a key of somebody else is not saved")
+	}
+}
+
+// TestDescribe asks for what datapacks ask for, although no file needs it.
+func TestDescribe(t *testing.T) {
+	b := newLab(t, nil)
+	cow := b.cow(1.5, 64, 1.5)
+	zombie, _ := b.put("zombie", 4.5, 64, 1.5)
+	thing := b.drop("stone", 3, 1.5, 90, 1.5)
+	has := func(e *entity.Entity, want string) {
+		t.Helper()
+		x, err := nbt.Parse(want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := b.Describe(e)
+		for name, v := range x.(*nbt.Compound).All() {
+			if got, _ := c.Get(name); !nbt.Equal(got, v) {
+				t.Errorf("%s: %s is %v, want %v", b.Types.Info(e.Type).Key, name, got, v)
+			}
+		}
+	}
+	has(cow, `{Air:300s,Fire:0s,HurtTime:0s,DeathTime:0s,Age:0,InLove:0,AbsorptionAmount:0f,PersistenceRequired:0b,NoAI:0b,Invulnerable:0b,PortalCooldown:0}`)
+	has(zombie, `{Air:300s,IsBaby:0b,CanPickUpLoot:0b,LeftHanded:0b}`)
+	has(thing, `{Air:300s,Invulnerable:0b,Fire:0s}`)
+	b.Hurt(cow, b.Damage("minecraft:magic"), 1)
+	has(cow, `{HurtTime:10s}`)
+	b.pass(1)
+	has(cow, `{HurtTime:9s}`)
+	b.pass(12)
+	has(cow, `{HurtTime:0s}`)
+	if b.Save(cow).Has("InLove") {
+		t.Error("the file has more than it needs")
 	}
 }

@@ -31,8 +31,9 @@ func (t trusted) May(level int, permission string) bool {
 // ServerDispatch runs a command of the core after the plugins have checked the permission for it.
 func (o ops) ServerDispatch(sender int32, line string) (bool, error) {
 	g := &o.api.game
+	outside := func(line string) (bool, error) { return o.api.opt.Host().Command(sender, line) }
 	if who, ok := o.api.guests.find(sender).(*machinist); ok {
-		return who.run(g.Commands, line), nil
+		return who.run(g.Commands, line, outside), nil
 	}
 	if sender <= firstBlock {
 		return false, ErrGone
@@ -42,6 +43,7 @@ func (o ops) ServerDispatch(sender int32, line string) (bool, error) {
 		if who := o.api.guests.find(sender); who != nil {
 			src.Sender, src.Quiet = who, g.QuietRemote
 		}
+		src.Outside = outside
 		_, ok := g.Commands.Run(src, line)
 		return ok, nil
 	}
@@ -53,6 +55,7 @@ func (o ops) ServerDispatch(sender int32, line string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	src.Outside = outside
 	_, ok := g.Commands.Run(src, line)
 	return ok, nil
 }

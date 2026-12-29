@@ -91,7 +91,7 @@ func walk(n *Node, r Reader, src Source, path []step, args []argument) result {
 		found    bool
 		failures []*Error
 	)
-	children := n.target().candidates(&r)
+	children := n.following(&r)
 	if len(children) > 1 { // each of them needs lists of its own
 		path, args = slices.Clip(path), slices.Clip(args)
 	}
@@ -180,6 +180,11 @@ func (c *Context) Stages() []Context {
 	}
 	rest.path = c.path[from:]
 	return append(list, rest)
+}
+
+// Unknown is the failure of a line whose last argument is a command that nobody knows.
+func (c *Context) Unknown() error {
+	return (&Reader{line: c.Line, pos: c.path[len(c.path)-1].start}).fail("command.unknown.command")
 }
 
 // Step runs the step the part of a line ends with.

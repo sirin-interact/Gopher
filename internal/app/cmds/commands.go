@@ -121,6 +121,7 @@ func New(env Env) *Commands {
 	c.addLoot()
 	c.addFunctions()
 	c.readFunctions()
+	c.root.Foreign = command.Arg("command", command.Rest()).Do(c.do(c.outside)) // functions are read before there are plugins
 	return c
 }
 
