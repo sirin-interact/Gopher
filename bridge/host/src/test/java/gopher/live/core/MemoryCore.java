@@ -80,6 +80,7 @@ public final class MemoryCore implements Link {
     private static final int OWN_VIEW = 0;
     private static final int DEEPEST = 256;
     private static final int SET_PROFILE = 450;
+    private static final int CRAFT = 784;
 
     /** What came back from the handlers of an event. */
     public record Answer(int mask, In changed) {
@@ -859,7 +860,15 @@ public final class MemoryCore implements Link {
                     extras.run(op, in, out);
                 }
             }
-            case 7 -> extras.run(op, in, out);
+            case 7 -> {
+                if (op == CRAFT) {
+                    in.list(In::item);
+                    out.str(crafted == null ? "" : crafted.recipe());
+                    out.item(crafted == null ? Stacks.toWire(null) : crafted.result());
+                } else {
+                    extras.run(op, in, out);
+                }
+            }
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
     }
@@ -1674,11 +1683,6 @@ public final class MemoryCore implements Link {
             case 344 -> entity(in.i32()).at = worlds.get(0).spawn;
             case 346 -> recipes.put(in.str(), (Compound) nbt(in.bytes()));
             case 347 -> recipes.remove(in.str());
-            case 784 -> {
-                in.list(In::item);
-                out.str(crafted == null ? "" : crafted.recipe());
-                out.item(crafted == null ? Stacks.toWire(null) : crafted.result());
-            }
             case 345 -> {
                 CoreEntity player = entity(in.i32());
                 int menu = in.i32();

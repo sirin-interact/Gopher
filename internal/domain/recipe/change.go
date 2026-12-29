@@ -147,6 +147,7 @@ func (b *Book) keep() {
 
 // Restore undoes all changes.
 func (b *Book) Restore() {
+	b.mixes = nil
 	if b.first == nil {
 		return
 	}
