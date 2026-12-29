@@ -13,7 +13,10 @@ final class AccessWidener {
     private static final String PORTS = "net/minecraft/server/network/ServerConnectionListener";
     private static final int NOT_PUBLIC = ClassFile.ACC_PRIVATE | ClassFile.ACC_PROTECTED;
 
-    /** Name and descriptor of private methods that plugins call. Others stay private, so that nothing overrides them. */
+    /**
+     * Name and descriptor of private methods that plugins call. Others stay private, so that nothing overrides them, and nobody
+     * finds them who looks for a method by its parameters.
+     */
     private final Set<String> wanted;
 
     AccessWidener(Set<String> wanted) {
@@ -68,7 +71,6 @@ final class AccessWidener {
     }
 
     private boolean opens(int flags, ByteBuffer in, int name, int descriptor) {
-        boolean safe = (flags & ClassFile.ACC_PRIVATE) == 0 || (flags & ClassFile.ACC_STATIC) != 0;
-        return safe || in.get(name + 3) == '<' || wanted.contains(ConstantOffsets.text(in, name) + ConstantOffsets.text(in, descriptor));
+        return (flags & ClassFile.ACC_PRIVATE) == 0 || in.get(name + 3) == '<' || wanted.contains(ConstantOffsets.text(in, name) + ConstantOffsets.text(in, descriptor));
     }
 }

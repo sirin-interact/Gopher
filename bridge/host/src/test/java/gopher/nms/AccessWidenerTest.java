@@ -32,6 +32,8 @@ class AccessWidenerTest {
         private void hidden() {}
 
         private static void shared() {}
+
+        static void known() {}
     }
 
     private record Point(int x) {}
@@ -58,7 +60,7 @@ class AccessWidenerTest {
         Map<String, String> methods = type.methods().stream()
                 .collect(Collectors.toMap(method -> method.methodName().stringValue(), method -> flags(method.flags())));
         assertEquals(Map.of("<init>", "PUBLIC", "inherited", "PUBLIC", "wanted", "PUBLIC", "hidden", "PRIVATE",
-                "shared", "PUBLIC STATIC"), methods);
+                "shared", "PRIVATE STATIC", "known", "PUBLIC STATIC"), methods);
     }
 
     @Test
