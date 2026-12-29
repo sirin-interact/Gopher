@@ -833,6 +833,8 @@ event 437 FailMove main E2 { p player; why u8; to Loc; mut allowed bool; mut war
 event 438 GearSwap main cancel E2 { p player; held item; slot u8; worn item; }
 event 439 Exhaustion main cancel E2 { p player; why str; mut points f32; }
 event 440 LoadCrossbow main cancel E2 { id entity; bow item; hand u8; mut uses bool; }
+// A command such as /msg is about to say something. The speaker may be nobody.
+event 441 ChatDecorate main E2 { p entity; mut line text; }
 
 // ---- events: datapacks and spectators ------------------------------------------------------------------------------
 // The datapacks were read again. files is a bundle with all files in which they differ from those of the game.

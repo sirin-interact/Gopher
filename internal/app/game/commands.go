@@ -48,6 +48,14 @@ func (g *Game) addCommands() {
 		},
 		Parts: g.parts(),
 	}
+	if g.api != nil {
+		env.Decorated = func(p cmds.Player, line text.Text) text.Text {
+			if p == nil {
+				return g.api.Decorated(nil, line)
+			}
+			return g.api.Decorated(personIn(p).body, line)
+		}
+	}
 	g.commands = cmds.New(env)
 	o.Engine.OnPace(g.tellPace, g.commands.Sprinted)
 	if err := g.commands.AddAliases(o.Aliases); err != nil {

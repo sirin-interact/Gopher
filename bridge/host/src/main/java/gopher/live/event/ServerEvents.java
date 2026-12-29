@@ -25,7 +25,10 @@ import gopher.value.Values;
 import gopher.value.item.Stacks;
 import gopher.value.profile.Profiles;
 import io.papermc.paper.connection.PlayerLoginConnection;
+import io.papermc.paper.event.player.AsyncChatCommandDecorateEvent;
+import io.papermc.paper.event.player.AsyncChatDecorateEvent;
 import io.papermc.paper.event.player.AsyncChatEvent;
+import io.papermc.paper.event.player.ChatEvent;
 import io.papermc.paper.event.player.PlayerMapFilledEvent;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
@@ -72,7 +75,8 @@ final class ServerEvents {
     static void register(EventBridge bridge) {
         bridge.on(Events.AsyncPlayerPreLogin.NUMBER, ServerEvents::preLogin, AsyncPlayerPreLoginEvent.class);
         bridge.on(Events.AsyncChat.NUMBER, Chat::handle, AsyncChatEvent.class,
-                AsyncPlayerChatEvent.class, PlayerChatEvent.class);
+                AsyncPlayerChatEvent.class, PlayerChatEvent.class, AsyncChatDecorateEvent.class, ChatEvent.class);
+        bridge.on(Events.ChatDecorate.NUMBER, Chat::decorate, AsyncChatCommandDecorateEvent.class);
         bridge.on(Events.AsyncTabComplete.NUMBER, ServerEvents::complete, AsyncTabCompleteEvent.class);
         bridge.on(Events.UnknownCommand.NUMBER, ServerEvents::unknown, UnknownCommandEvent.class);
         bridge.on(Events.ServerListPing.NUMBER, ServerEvents::ping, ServerListPingEvent.class);

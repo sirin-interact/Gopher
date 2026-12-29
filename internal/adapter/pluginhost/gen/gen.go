@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x40635f5a300ccb6
+const Schema uint64 = 0x83f67e018cb86cf
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -4467,7 +4467,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [441]Event{
+var events = [442]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -4657,6 +4657,7 @@ var events = [441]Event{
 	438: {Name: "GearSwap", Async: false, write: eventGearSwap, read: answerGearSwap},
 	439: {Name: "Exhaustion", Async: false, write: eventExhaustion, read: answerExhaustion},
 	440: {Name: "LoadCrossbow", Async: false, write: eventLoadCrossbow, read: answerLoadCrossbow},
+	441: {Name: "ChatDecorate", Async: false, write: eventChatDecorate, read: answerChatDecorate},
 	300: {Name: "DataRenewed", Async: false, write: eventDataRenewed, read: answerDataRenewed},
 	301: {Name: "PlayerSpectate", Async: false, write: eventPlayerSpectate, read: answerPlayerSpectate},
 	330: {Name: "BucketEntity", Async: false, write: eventBucketEntity, read: answerBucketEntity},
@@ -9191,6 +9192,30 @@ func answerLoadCrossbow(args *msg.Reader, ev event.Event) error {
 		*e = next
 	}
 	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventChatDecorate(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.ChatDecorate)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Text(e.Line)
+	return true
+}
+
+func answerChatDecorate(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.ChatDecorate)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Line = args.Text()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
 	return err
 }
 

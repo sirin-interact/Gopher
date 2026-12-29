@@ -1,16 +1,25 @@
 package eye;
 
 import com.destroystokyo.paper.ClientOption;
+import com.destroystokyo.paper.brigadier.BukkitBrigadierCommandSource;
 import com.destroystokyo.paper.event.block.AnvilDamagedEvent;
+import com.destroystokyo.paper.event.brigadier.CommandRegisteredEvent;
 import com.destroystokyo.paper.event.player.PlayerAttackEntityCooldownResetEvent;
 import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
 import com.destroystokyo.paper.event.player.PlayerLaunchProjectileEvent;
 import com.destroystokyo.paper.event.player.PlayerReadyArrowEvent;
 import com.destroystokyo.paper.event.player.PlayerSetSpawnEvent;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import io.papermc.paper.entity.PlayerGiveResult;
 import io.papermc.paper.event.block.PlayerShearBlockEvent;
 import io.papermc.paper.event.inventory.ItemCraftedEvent;
+import io.papermc.paper.event.player.AsyncChatCommandDecorateEvent;
+import io.papermc.paper.event.player.AsyncChatDecorateEvent;
+import io.papermc.paper.event.player.AsyncChatEvent;
 import io.papermc.paper.event.player.CartographyItemEvent;
+import io.papermc.paper.event.player.ChatEvent;
 import io.papermc.paper.event.player.PlayerBedFailEnterEvent;
 import io.papermc.paper.event.player.PlayerChangeBeaconEffectEvent;
 import io.papermc.paper.event.player.PlayerDeepSleepEvent;
@@ -29,6 +38,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Input;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -76,7 +86,8 @@ import org.bukkit.plugin.java.JavaPlugin;
 /** Says once what it sees players do with themselves and in windows, and does some of it for them. */
 public final class EyePlugin extends JavaPlugin implements Listener {
     private static final List<Class<? extends Event>> EVENTS = List.of(
-            AnvilDamagedEvent.class, BlockBreakEvent.class, CartographyItemEvent.class, EntityDamageByEntityEvent.class,
+            AnvilDamagedEvent.class, AsyncChatCommandDecorateEvent.class, AsyncChatDecorateEvent.class, AsyncChatEvent.class,
+            ChatEvent.class, CommandRegisteredEvent.class, BlockBreakEvent.class, CartographyItemEvent.class, EntityDamageByEntityEvent.class,
             EntityExhaustionEvent.class, EntityRegainHealthEvent.class, FurnaceExtractEvent.class, ItemCraftedEvent.class,
             PlayerAttackEntityCooldownResetEvent.class, PlayerBedFailEnterEvent.class, PlayerChangeBeaconEffectEvent.class,
             PlayerClientOptionsChangeEvent.class, PlayerDeepSleepEvent.class, PlayerExpCooldownChangeEvent.class,
@@ -103,7 +114,42 @@ public final class EyePlugin extends JavaPlugin implements Listener {
         }
     }
 
+    /** What command frameworks do so that clients know the words of a command. */
+    private static void plants(CommandRegisteredEvent<BukkitBrigadierCommandSource> event) {
+        if (event.getCommandLabel().equals("eyeplugin:eye")) {
+            event.setCancelled(true);
+        } else if (event.getCommandLabel().equals("eye")) {
+            event.setLiteral(LiteralArgumentBuilder.<BukkitBrigadierCommandSource>literal("eye")
+                    .requires(event.getBrigadierCommand())
+                    .then(LiteralArgumentBuilder.<BukkitBrigadierCommandSource>literal("lift").executes(event.getBrigadierCommand()))
+                    .then(LiteralArgumentBuilder.<BukkitBrigadierCommandSource>literal("secret").requires(source -> false))
+                    .then(RequiredArgumentBuilder.<BukkitBrigadierCommandSource, Integer>argument("times", IntegerArgumentType.integer(1, 5))
+                            .suggests(event.getBrigadierCommand()).executes(event.getBrigadierCommand())).build());
+        }
+    }
+
+    /** The first makes a line louder, and the others have to see that. */
+    private void speaks(Event event) {
+        PlainTextComponentSerializer plain = PlainTextComponentSerializer.plainText();
+        if (event instanceof AsyncChatDecorateEvent decorated) {
+            decorated.result(Component.text(plain.serialize(decorated.originalMessage()) + '!'));
+            say("Saw " + event.getEventName() + ' ' + name(decorated.player()) + ' ' + plain.serialize(decorated.originalMessage()));
+        } else if (event instanceof AsyncChatEvent chat) {
+            say("Saw AsyncChatEvent " + plain.serialize(chat.message()));
+        }
+    }
+
     private void see(Event event) {
+        if (event instanceof CommandRegisteredEvent<?>) {
+            @SuppressWarnings("unchecked")
+            CommandRegisteredEvent<BukkitBrigadierCommandSource> registered = (CommandRegisteredEvent<BukkitBrigadierCommandSource>) event;
+            plants(registered);
+            return;
+        }
+        if (event instanceof AsyncChatEvent || event instanceof AsyncChatDecorateEvent) {
+            speaks(event);
+            return;
+        }
         if (!getServer().isPrimaryThread()) {
             getLogger().severe(event.getEventName() + " comes on a wrong thread");
         }
@@ -133,6 +179,7 @@ public final class EyePlugin extends JavaPlugin implements Listener {
         return switch (event) {
             case AnvilDamagedEvent e -> e.getDamageState().name();
             case BlockBreakEvent e -> name(e.getPlayer()) + ' ' + e.getBlock().getType() + " for " + (e.getExpToDrop() > 0 ? "some" : "no");
+            case ChatEvent e -> name(e.getPlayer()) + ' ' + PlainTextComponentSerializer.plainText().serialize(e.message());
             case SmithItemEvent e -> e.getInventory().getResult().getType() + " in slot " + e.getRawSlot() + " by " + e.getClick();
             case CartographyItemEvent e -> e.getInventory().getResult().getType() + " in slot " + e.getRawSlot() + " by " + e.getClick();
             case EntityDamageByEntityEvent e -> name(e.getEntity()) + " by " + name(e.getDamager()) + ' ' + e.getCause()

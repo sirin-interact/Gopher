@@ -1,7 +1,6 @@
 com.destroystokyo.paper.event.block.BlockDestroyEvent
 com.destroystokyo.paper.event.block.TNTPrimeEvent
 com.destroystokyo.paper.event.brigadier.AsyncPlayerSendSuggestionsEvent
-com.destroystokyo.paper.event.brigadier.CommandRegisteredEvent
 com.destroystokyo.paper.event.entity.CreeperIgniteEvent
 com.destroystokyo.paper.event.entity.EnderDragonFireballHitEvent
 com.destroystokyo.paper.event.entity.EnderDragonFlameEvent
@@ -84,9 +83,6 @@ io.papermc.paper.event.inventory.PrepareHopperTransferEvent
 io.papermc.paper.event.inventory.TradeResultUpdateEvent
 io.papermc.paper.event.packet.ClientTickEndEvent
 io.papermc.paper.event.packet.UncheckedSignChangeEvent
-io.papermc.paper.event.player.AsyncChatCommandDecorateEvent
-io.papermc.paper.event.player.AsyncChatDecorateEvent
-io.papermc.paper.event.player.ChatEvent
 io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent
 io.papermc.paper.event.player.PlayerAdvancementRevokeEvent
 io.papermc.paper.event.player.PlayerSignCommandPreprocessEvent
@@ -138,9 +134,6 @@ org.bukkit.event.entity.VillagerAcquireTradeEvent
 org.bukkit.event.entity.VillagerCareerChangeEvent
 org.bukkit.event.entity.VillagerReplenishTradeEvent
 org.bukkit.event.inventory.HopperInventorySearchEvent
-org.bukkit.event.inventory.InventoryEvent
-org.bukkit.event.player.AsyncPlayerChatPreviewEvent
-org.bukkit.event.player.PlayerChatTabCompleteEvent
 org.bukkit.event.player.PlayerLinksSendEvent
 org.bukkit.event.player.PlayerPreLoginEvent
 org.bukkit.event.raid.RaidFinishEvent

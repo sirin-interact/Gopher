@@ -199,6 +199,7 @@ const (
 	KindGearSwap                Kind = 438
 	KindExhaustion              Kind = 439
 	KindLoadCrossbow            Kind = 440
+	KindChatDecorate            Kind = 441
 	KindDataRenewed             Kind = 300
 	KindPlayerSpectate          Kind = 301
 	KindBucketEntity            Kind = 330
@@ -2190,6 +2191,13 @@ type LoadCrossbow struct { // event 440
 }
 
 func (*LoadCrossbow) Kind() Kind { return KindLoadCrossbow }
+
+type ChatDecorate struct { // event 441
+	P    int32
+	Line text.Text // mut
+}
+
+func (*ChatDecorate) Kind() Kind { return KindChatDecorate }
 
 type DataRenewed struct { // event 300
 	Files  []byte

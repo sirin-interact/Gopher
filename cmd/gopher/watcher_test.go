@@ -24,6 +24,7 @@ func testWatcher(t *testing.T, version string) {
 	if strings.Contains(x.output(), "this server does not have yet") {
 		t.Error("the plugin waits for events that never come")
 	}
+	x.words()
 	x.keysAndHands()
 	x.gardens()
 	x.tables()
@@ -42,6 +43,16 @@ func testWatcher(t *testing.T, version string) {
 func (x *eavesdropper) eye(what string) {
 	x.Helper()
 	x.alice.must("ask", x.alice.Command("eye "+what))
+}
+
+func (x *eavesdropper) words() {
+	x.Helper()
+	x.alice.must("speak", x.alice.Chat("hello"))
+	x.hears("Saw AsyncChatDecorateEvent Alice hello", "Saw AsyncChatEvent hello!", "Saw ChatEvent Alice hello!")
+	x.says("<Alice> hello!")
+	x.command("minecraft:msg Alice psst")
+	x.hears("Saw AsyncChatCommandDecorateEvent nobody psst")
+	x.says("Alice: psst!")
 }
 
 func (x *eavesdropper) keysAndHands() {

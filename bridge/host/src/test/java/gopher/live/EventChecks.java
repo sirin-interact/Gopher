@@ -72,8 +72,10 @@ final class EventChecks {
     private static final Set<Integer> NOT_FOR_LISTENERS = Set.of(Events.PluginMessage.NUMBER, Events.MapRender.NUMBER, Events.GuestGone.NUMBER,
             Events.GuestClick.NUMBER, Events.GuestMessage.NUMBER, Events.GuestPack.NUMBER, Events.GuestSettings.NUMBER, Events.CookieAnswer.NUMBER);
 
-    /** Only for servers that tick each region on a thread of its own. */
-    private static final Set<String> ELSEWHERE = Set.of("io.papermc.paper.threadedregions.RegionizedServerInitEvent");
+    /** Only for servers that tick each region on a thread of its own, or what no server fires any more. */
+    private static final Set<String> ELSEWHERE = Set.of("io.papermc.paper.threadedregions.RegionizedServerInitEvent",
+            "org.bukkit.event.inventory.InventoryEvent", "org.bukkit.event.player.AsyncPlayerChatPreviewEvent",
+            "org.bukkit.event.player.PlayerChatTabCompleteEvent");
 
     private static final Map<String, String> NEWER = Map.of(
             "BundleChoice", "io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent");

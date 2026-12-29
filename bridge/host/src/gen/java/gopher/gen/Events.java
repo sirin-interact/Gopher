@@ -200,6 +200,7 @@ public final class Events {
             case 438 -> new GearSwap(in);
             case 439 -> new Exhaustion(in);
             case 440 -> new LoadCrossbow(in);
+            case 441 -> new ChatDecorate(in);
             case 300 -> new DataRenewed(in);
             case 301 -> new PlayerSpectate(in);
             case 330 -> new BucketEntity(in);
@@ -8724,6 +8725,38 @@ public final class Events {
         void body(Out out) {
             if ((changed & 0x1) != 0) {
                 out.bool(this.uses);
+            }
+        }
+    }
+
+    public static final class ChatDecorate extends Event {
+        public static final int NUMBER = 441;
+        private final int p;
+        private byte[] line;
+
+        ChatDecorate(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.line = in.bytes();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public byte[] line() {
+            return this.line;
+        }
+
+        public void line(byte[] v) {
+            this.line = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.bytes(this.line);
             }
         }
     }

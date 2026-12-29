@@ -190,6 +190,16 @@ func (a *API) Pressing(p *entities.Player) {
 	}
 }
 
+// Decorated returns what plugins make of a line that a command says. p may be nil.
+func (a *API) Decorated(p *entities.Player, line text.Text) text.Text {
+	if !a.bus.Wants(event.KindChatDecorate) {
+		return line
+	}
+	x := event.ChatDecorate{P: idOfPlayer(p), Line: line}
+	a.bus.Fire(&x)
+	return x.Line
+}
+
 // Counting asks before a statistic of a player grows.
 func (a *API) Counting(p *entities.Player, kind, name key.Key, was, now int32) bool {
 	if !a.bus.Wants(event.KindStatisticGrow) {
