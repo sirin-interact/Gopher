@@ -57,6 +57,7 @@ func (c *Commands) recipe(src *Source, line *command.Context) (int, error) {
 			changed = append(changed, p)
 		}
 	}
+	c.work(changeEffort * len(list) * len(targets))
 	if total == 0 {
 		return 0, command.Fail(answer + ".failed")
 	}

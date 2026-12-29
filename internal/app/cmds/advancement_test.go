@@ -117,6 +117,9 @@ func (l *ledger) Revoke(e *entity.Entity, advancement key.Key, criterion string)
 	return l.change(e, advancement, criterion, false)
 }
 
+func (*ledger) Through(func(tick uint64, function key.Key, first bool, run func()) (ran, over bool)) {
+}
+
 // step is one line, its result and what it says after commands., in old versions and in new ones when that differs.
 type step struct {
 	line     string

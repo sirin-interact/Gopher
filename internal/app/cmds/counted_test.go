@@ -112,6 +112,28 @@ func TestCountedLists(t *testing.T) {
 	}
 }
 
+// Every advancement and every recipe counts for every player, and the line is done before that ends it.
+func TestCountedProgress(t *testing.T) {
+	for line, changes := range map[string]int{
+		"advancement grant @a everything": 2 * len(goals), "advancement grant Alice from story/stone": 3, "advancement grant @a only test:end": 2,
+		"recipe give @a *": 2 * 3, "recipe give Alice stick": 1,
+	} {
+		for _, left := range []int{usualEffort, changes*changeEffort - 1} {
+			g := newGame()
+			g.join("Alice", 0, 0, 0, 0)
+			g.join("Bob", 0, 0, 0, 0)
+			c := New(g.withLedger())
+			end := c.begin(c.ConsoleSource(true))
+			c.effort = left
+			n, ok := c.Run(c.ConsoleSource(true), line)
+			if used := left - c.effort; !ok || n != changes || used < changes*changeEffort || (c.left < 0) != (left < usualEffort) {
+				t.Errorf("%s with %d: result %d, %d work", line, left, n, used)
+			}
+			end()
+		}
+	}
+}
+
 // The log reads what is said when nobody is there.
 func TestCountedAlone(t *testing.T) {
 	for _, word := range []string{"say", "me"} {

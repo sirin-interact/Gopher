@@ -20,7 +20,11 @@ type Advancements interface {
 	// Grant and Revoke change one criterion, or all of them for "". They report whether anything changed.
 	Grant(e *entity.Entity, advancement key.Key, criterion string, toast bool) bool
 	Revoke(e *entity.Entity, advancement key.Key, criterion string) bool
+	// Through sets what runs the functions of rewards. first is false when another one led to it. One that has not run waits, and over ends all it led to.
+	Through(gate func(tick uint64, function key.Key, first bool, run func()) (ran, over bool))
 }
+
+const changeEffort = 4 // for an advancement or a recipe of a player, little enough that hundreds of players can get all of them
 
 // changedAdvancements is the protocol since when the answers count what has changed instead of what was selected.
 const changedAdvancements = 776
@@ -29,6 +33,7 @@ func (c *Commands) addAdvancements() {
 	if c.env.Advancements == nil {
 		return
 	}
+	c.env.Advancements.Through(c.reward)
 	run := c.do(c.advance)
 	name := func() *command.Node {
 		return command.Arg("advancement", command.Key()).Hint(func(s *command.Completion) { s.Keys(c.env.Advancements.Advancements()) }).Do(run)
@@ -107,6 +112,7 @@ func (c *Commands) advance(src *Source, line *command.Context) (int, error) {
 			changed = append(changed, p)
 		}
 	}
+	c.work(changeEffort * len(list) * len(targets)) // which ends the line after this command when it was too much
 	if total > 0 && c.env.Data.Version.Protocol >= changedAdvancements {
 		targets = changed
 		list = slices.DeleteFunc(slices.Clone(list), func(a key.Key) bool { return !moved[a] })

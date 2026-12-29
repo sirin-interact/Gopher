@@ -90,6 +90,7 @@ type Commands struct {
 	bars      []*bossBar
 	aliasRuns int // since the source typed the line
 	budget
+	rewards  rewards
 	storages storages
 	diary    diary
 	dice     dice

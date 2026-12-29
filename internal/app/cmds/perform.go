@@ -43,9 +43,14 @@ func (c *Commands) begin(src *Source) (end func()) {
 	if c.running {
 		return func() {}
 	}
-	left := max(c.limit(src, sequenceRule), 1)
-	c.budget = budget{running: true, left: left, forks: min(c.limit(src, forkRule), mostSources), effort: max(usualEffort, usualEffort/usualLimit*left)}
+	c.budget = c.unused(src)
 	return func() { c.running = false }
+}
+
+// unused is a budget that nothing has been taken from.
+func (c *Commands) unused(src *Source) budget {
+	left := max(c.limit(src, sequenceRule), 1)
+	return budget{running: true, left: left, forks: min(c.limit(src, forkRule), mostSources), effort: max(usualEffort, usualEffort/usualLimit*left)}
 }
 
 func (c *Commands) limit(src *Source, name key.Key) int {

@@ -23,6 +23,8 @@ type gains struct {
 	asked  []int32 // criteria that wait for the answer of the listener, which may grant others meanwhile
 	unpaid []int32 // criteria that finished an advancement, until its rewards are paid
 	paying bool
+	led    bool // a function ran since paying began, so the next one belongs to it
+	cut    int  // of the first in unpaid, whose functions are dropped with the one that led to them
 
 	saved *nbt.Compound             // as it was loaded or written last, and never changed itself because others read it
 	stale map[*advancement]struct{} // what is not in saved as it is now
@@ -151,7 +153,7 @@ func (s *Service) pay(st *state) {
 	if g.paying || !st.joined || len(st.learned.asking) > 0 { // one may have skipped the recipe that the listener is asked about
 		return
 	}
-	g.paying = true
+	g.paying, g.led = true, false
 	for paid := 0; paid < mostPaid && len(g.unpaid) > 0 && s.here(st); paid++ {
 		a := s.tree.criteria[g.unpaid[0]].of
 		owed := !a.reward.empty()
@@ -166,6 +168,7 @@ func (s *Service) pay(st *state) {
 			g.unpaid = g.unpaid[1:]
 			s.reward(st, a)
 		}
+		s.follow(st, a)
 		if message != nil {
 			s.env.Say(*message)
 		}
@@ -187,8 +190,24 @@ func (s *Service) reward(st *state, a *advancement) {
 			s.env.Give(st.p, x)
 		}
 	}
-	if r.function != "" && s.env.Run != nil && s.here(st) {
-		s.env.Run(st.p, r.function)
+}
+
+// follow runs the function of what was just paid. After another one those without a function count, too, or a chain with enough of them would never end.
+func (s *Service) follow(st *state, a *advancement) {
+	g := &st.gains
+	switch {
+	case !s.here(st) || s.env.Run == nil:
+	case g.cut > 0:
+		g.cut--
+	case g.led || a.reward.function != "":
+		ran, over := s.run(st.p, a, !g.led)
+		if !ran {
+			s.late.add(errand{st.p, a.Name})
+			return
+		}
+		if g.led = true; over {
+			g.cut = len(g.unpaid)
+		}
 	}
 }
 

@@ -65,6 +65,10 @@ type Service struct {
 	players map[entity.ID]*state
 	heard   heard
 	keeps   int // removed advancements
+
+	tick uint64 // the number of ticks so far, also while time is frozen
+	late late
+	gate func(tick uint64, function key.Key, first bool, run func()) (ran, over bool) // nil without commands
 }
 
 // state is what the package knows of one player.
@@ -72,6 +76,7 @@ type state struct {
 	p      *entities.Player
 	screen *container.Screen
 	joined bool
+	tick   uint64 // the last one with a turn
 
 	met     []int64                        // by criterion, when it was met in milliseconds since 1970
 	done    []bool                         // by advancement
@@ -111,6 +116,7 @@ func (s *Service) Load(p *entities.Player, saved *nbt.Compound) {
 	s.players[p.ID] = st
 	s.loadAdvancements(st, saved)
 	s.loadRecipes(st, saved)
+	s.loadLate(p, saved)
 }
 
 func (*Service) stateOf(p *entities.Player, t *tree) *state {
@@ -135,6 +141,11 @@ func (s *Service) Turn(p *entities.Player, now uint64) {
 	if st == nil || !st.joined {
 		return
 	}
+	if st.tick == s.tick { // it is the first one in a new tick
+		s.tick++
+		s.runLate()
+	}
+	st.tick = s.tick
 	s.look(st, now)
 	s.settle(st)
 	if s.here(st) {
@@ -150,6 +161,7 @@ func (s *Service) Write(p *entities.Player, c *nbt.Compound) {
 	if st := s.players[p.ID]; st != nil {
 		s.saveAdvancements(st, c)
 		s.saveRecipes(st, c)
+		s.saveLate(p, c)
 	}
 }
 
