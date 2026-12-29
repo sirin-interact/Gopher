@@ -160,3 +160,18 @@ func TestPackTables(t *testing.T) {
 		}
 	})
 }
+
+func TestLevelsHaveALimit(t *testing.T) {
+	c, table := smallTable(t)
+	sharp := c.ID(enchant.Registry, "minecraft:sharpness")
+	if sharp == registry.None {
+		t.Fatal("the test data has no sharpness")
+	}
+	sword := c.With(item.Stack{Item: c.Item("minecraft:sword"), Count: 1}, c.Types.Enchantments, nbt.NewCompound().Put("minecraft:sharpness", int32(1<<20)))
+	if got := table.Active(sword, sharp); got != enchant.MaxLevel {
+		t.Errorf("the level that works is %d", got)
+	}
+	if got := table.On(sword); len(got) != 1 || got[0].Level != enchant.MaxLevel {
+		t.Errorf("the levels are %v", got)
+	}
+}
