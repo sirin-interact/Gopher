@@ -145,6 +145,9 @@ func (c *Commands) savedEntity(e *entity.Entity) *nbt.Compound {
 	if _, player := c.env.Players.Of(e); !player {
 		return data
 	}
+	if c.env.Recipes != nil {
+		c.env.Recipes.WriteBook(e, data)
+	}
 	held, _ := data.Int64("SelectedItemSlot")
 	bag, _ := data.List("Inventory")
 	for i := range bag.Len() {

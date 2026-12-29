@@ -20,7 +20,7 @@ func TestBeing(t *testing.T) {
 			}
 		})
 		p := s.enter("Alice")
-		b, here := s.being(p.Entity, p.Body.Pos), site{Level: s.level, s: s.Service}
+		b, here := s.being(p.Entity, p.Body.Pos), s.site(s.level)
 		if b.Flag("is_baby") != wise || here.Within(geom.BlockPos{X: 5}, nil) != wise || here.Within(geom.BlockPos{X: 4}, nil) {
 			t.Errorf("asked %v: a baby %v, within %v", wise, b.Flag("is_baby"), here.Within(geom.BlockPos{X: 5}, nil))
 		}

@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -135,6 +136,27 @@ func TestContentTravelsWithTheItem(t *testing.T) {
 	}
 	if g.Imprint(item.Stack{Item: dirt, Count: 1}, false) != nil {
 		t.Error("a plain item leaves a mark")
+	}
+}
+
+// Blocks that break, tables that somebody asks and chests know where they are.
+func TestLootKnowsItsPlace(t *testing.T) {
+	d := version()
+	itemtest.Files(d, map[string]string{"data/a/loot_table/here.json": `{"pools":[{"rolls":1,"entries":[{"type":"item","name":"dirt"}],
+		"conditions":[{"condition":"location_check","predicate":{"dimension":"overworld","smokey":true}}]}]}`})
+	goods := stockedWith(t, d)
+	g := newGame(t, d)
+	for _, smoke := range []bool{false, true} {
+		if smoke {
+			g.put(block.Next(at, geom.Down), "campfire")
+		}
+		drops := goods.Roll(g.level, nil, "a:here", &blocks.Broken{Pos: at})
+		sample, err := goods.Sample(g.level, at, "a:here", 0, loot.Context{})
+		chest := goods.Inventory(1)
+		goods.Fill(blocks.Place{Level: g.level, Pos: at}, "a:here", 0, chest)
+		if len(drops) == 1 != smoke || len(sample) == 1 != smoke || chest.Get(0).Empty() == smoke || err != nil {
+			t.Errorf("smoke %v: %v drops, %v given, %v in the chest, %v", smoke, drops, sample, chest.Get(0), err)
+		}
 	}
 }
 

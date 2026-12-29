@@ -2,12 +2,14 @@ package cmds
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 const recipeLines = `recipe give Alice stick; recipe give Alice stick; recipe give @a *; recipe give @a *; recipe take Alice torch; recipe take Alice torch; recipe take @a *; recipe take @a *
@@ -31,6 +33,32 @@ func (l *ledger) teach(e *entity.Entity, recipes []key.Key, to bool) (n int) {
 		l.changed()
 	}
 	return n
+}
+
+func (l *ledger) WriteBook(e *entity.Entity, saved *nbt.Compound) {
+	names := nbt.NewList(nbt.String)
+	for _, r := range l.Recipes() {
+		if l.has[strconv.Itoa(int(e.ID))+" "+string(r)] {
+			names.Append(string(r))
+		}
+	}
+	saved.Put("recipeBook", nbt.NewCompound().Put("recipes", names))
+}
+
+// Commands find the recipes that somebody knows now, and not those of the last load.
+func TestRecipeBookData(t *testing.T) {
+	g := newGame()
+	c := New(g.withLedger())
+	alice := g.join("Alice", 0, 0, 0, 0)
+	alice.body.Extra = compound(`{recipeBook:{recipes:["test:old"]}}`)
+	g.spawn(0, 0, 1, 1, 1)
+	g.says(t, c, "data get entity Alice recipeBook.recipes", "commands.data.entity.query(Alice, [])")
+	c.Run(c.ConsoleSource(true), "recipe give Alice stick")
+	g.says(t, c, "data get entity Alice recipeBook.recipes", `commands.data.entity.query(Alice, ["minecraft:stick"])`)
+	g.says(t, c, `execute if entity @a[nbt={recipeBook:{recipes:["minecraft:stick"]}}]`, "commands.execute.conditional.pass_count(1)")
+	g.says(t, c, `execute if entity @a[nbt={recipeBook:{recipes:["test:old"]}}]`, "commands.execute.conditional.fail")
+	g.says(t, c, "execute if data entity @n[type=cow] recipeBook", "commands.execute.conditional.fail")
+	equal(t, "before", alice.body.Extra.Has("recipeBook"), true)
 }
 
 func TestRecipeAnswers(t *testing.T) {

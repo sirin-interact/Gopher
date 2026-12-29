@@ -106,6 +106,13 @@ func patched(list *nbt.List, names []key.Key, has func(key.Key) bool) *nbt.List 
 	return nbt.NewList(nbt.String, items...)
 }
 
+// WriteBook adds only the recipe book of a player. Nobody may change it there.
+func (s *Service) WriteBook(e *entity.Entity, saved *nbt.Compound) {
+	if st := s.of(e); st != nil {
+		s.saveRecipes(st, saved)
+	}
+}
+
 func (s *Service) saveRecipes(st *state, c *nbt.Compound) {
 	l := &st.learned
 	if l.saved == nil {

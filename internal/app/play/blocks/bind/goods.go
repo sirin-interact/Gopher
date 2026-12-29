@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/sites"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -502,18 +503,6 @@ func (b *stand) Working() (bits int) {
 
 // --- loot -----------------------------------------------------------------------------------------------------------
 
-// site answers what loot tables ask about a place.
-type site struct{ *tick.Level }
-
-func (s site) Block(p geom.BlockPos) (registry.State, bool) { return s.Blocks.Get(p) }
-
-func (s site) Biome(p geom.BlockPos) registry.ID {
-	if c := s.Blocks.Column(p.Chunk()); c != nil {
-		return c.Biome(p.X, p.Y, p.Z)
-	}
-	return registry.None
-}
-
 func (g *Goods) Drops(l *tick.Level, dst []item.Stack, b *blocks.Broken) []item.Stack {
 	return g.Roll(l, dst, g.table.Data.BlockOf(b.State).Loot, b)
 }
@@ -531,7 +520,7 @@ func (g *Goods) Roll(l *tick.Level, dst []item.Stack, table key.Key, b *blocks.B
 		defer func() { g.busy = false }()
 	}
 	state := b.State
-	x.Rand, x.Tool, x.State, x.Explosion, x.At, x.World = g.rand, b.Tool, &state, b.Blast, b.Pos, site{l}
+	x.Rand, x.Tool, x.State, x.Explosion, x.At, x.World = g.rand, b.Tool, &state, b.Blast, b.Pos, sites.Site{Level: l, Data: g.table.Data}
 	x.This, x.ByPlayer = nil, false
 	if b.By != nil {
 		x.This = self{b.By, g.flags}
@@ -548,7 +537,7 @@ func (g *Goods) Roll(l *tick.Level, dst []item.Stack, table key.Key, b *blocks.B
 
 // Sample returns what a table gives at a place on the occasion x. A seed of 0 is a random one.
 func (g *Goods) Sample(l *tick.Level, at geom.BlockPos, table key.Key, seed int64, x loot.Context) ([]item.Stack, error) {
-	x.At, x.World, x.Rand = at, site{l}, g.rand
+	x.At, x.World, x.Rand = at, sites.Site{Level: l, Data: g.table.Data}, g.rand
 	if seed != 0 {
 		x.Rand = enchant.NewSeeded(seed)
 	}
@@ -667,7 +656,7 @@ func (g *Goods) Roast(s item.Stack) (item.Stack, int32, key.Key, bool) {
 
 // Fill scatters the loot over the free slots.
 func (g *Goods) Fill(at blocks.Place, table key.Key, seed int64, into blocks.Inventory) {
-	x := &loot.Context{At: at.Pos, World: site{at.Level}, Rand: g.rand}
+	x := &loot.Context{At: at.Pos, World: sites.Site{Level: at.Level, Data: g.table.Data}, Rand: g.rand}
 	if g.Treasure != nil {
 		x.Treasure = func(s item.Stack, want loot.Treasure) item.Stack { return g.Treasure(at, s, want) }
 	}

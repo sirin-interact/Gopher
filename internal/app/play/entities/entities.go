@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
+	"github.com/sirin-interact/gopher/internal/app/play/sites"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
@@ -176,7 +177,7 @@ type Entities struct {
 
 // room is one level with what it takes to move things in it.
 type room struct {
-	*tick.Level
+	sites.Site
 	ents     *entity.Index
 	space    *entity.Space
 	players  []*Player
@@ -294,7 +295,7 @@ func (s *Entities) newUUID() entity.UUID {
 
 // AddLevel gives l its entity store. The engine must know the level already.
 func (s *Entities) AddLevel(l *tick.Level) {
-	r := &room{Level: l, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type)}
+	r := &room{Site: sites.Site{Level: l, Data: s.data}, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type)}
 	r.ents.Common = s.known.player
 	r.settle(s, s.settingsOf(l))
 	l.Ents = r.ents

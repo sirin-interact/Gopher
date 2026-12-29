@@ -62,6 +62,7 @@ const everyLine = executeLines + conditionLines + dataLines + lootLines + functi
 gamemode creative Alice; gamemode nonsense; tp Alice 1 2 3; tp @a Bob; tp Alice 30000000 0 0; tp Alice ^ 1 2; tp Alice 1; tp Alice 1 2; tp
 give Alice stone 65; give @a diamond_sword[damage=3]; give Alice stone 9999; give Alice nonsense; give Alice stone[nonsense=1]; clear Alice stone; clear Alice stone; clear @a
 clear @a dirt; clear Alice *[damage~{damage:3}] 0; enchant Alice sharpness; enchant Bob mending; enchant Alice sharpness 5; enchant Alice sharpness 6; enchant @a sharpness
+item replace entity Alice hotbar.3 with stone; item replace entity @a hotbar.3 with air; item replace entity Alice saddle with stone; item replace entity Alice hotbar.3 from entity Alice saddle
 setblock 1 2 3 oak_log[axis=z]; setblock 1 2 3 oak_log[axis=z]; setblock 1 2 3 oak_log[nonsense=z]; setblock 1 2 3 oak_log[axis=w]; setblock 100 2 3 stone; setblock 1 999 3 stone
 fill 0 0 0 1 1 1 stone; fill 0 0 0 1 1 1 stone; fill 0 0 0 9 9 9 stone; fill 0 0 0 1 1 1 dirt replace #nonsense; fill 0 0 0 1 1 1 dirt replace #logs[axis=x]
 summon cow; summon pig 1 2 3 {CustomName:"Babe"}; summon player; summon cow 30000001 0 0; summon cow ~ ~ ~ {a:

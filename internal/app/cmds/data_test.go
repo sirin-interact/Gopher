@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -87,7 +88,7 @@ func testData() *registry.Data {
 	for i := range d.States {
 		d.States[i].Heightmaps = 1<<world.WorldSurface | 1<<world.OceanFloor | 1<<world.MotionBlocking | 1<<world.MotionBlockingNoLeaves
 	}
-	d.States[0], d.BiomeSize = registry.StateInfo{Flags: registry.Air}, 64
+	d.States[0], d.BiomeSize, d.Shapes = registry.StateInfo{Flags: registry.Air}, 64, make([][]geom.AABB, 1)
 	components := d.Reg["minecraft:data_component_type"].ByKey
 	for _, k := range d.Reg["minecraft:item"].Keys {
 		block := registry.None

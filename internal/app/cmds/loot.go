@@ -180,7 +180,7 @@ func (c *Commands) killed(src *Source, line *command.Context) (haul, error) {
 	x := c.occasion(src, src.Pos)
 	x.Attacker, x.Direct, x.ByPlayer = x.This, x.This, src.Player != nil
 	if c.env.Subject != nil {
-		x.This = c.env.Subject(e)
+		x.This = seenFrom(src.Pos, c.env.Subject(e))
 	}
 	x.Damage, x.DamageType = true, c.id("minecraft:damage_type", "minecraft:magic")
 	return c.rollNamed(table, x)

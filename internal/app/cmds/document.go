@@ -4,13 +4,12 @@ import (
 	"math/rand/v2"
 	"strings"
 
-	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/app/play/sites"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
-	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // fileNames lists what the datapacks have in a folder such as loot_table.
@@ -55,27 +54,41 @@ func (c *Commands) document(kind, context, folder, starts string, read func(v an
 
 // occasion is what loot tables, predicates and numbers may ask when src uses them at a place.
 func (c *Commands) occasion(src *Source, at geom.Vec3) *loot.Context {
-	x := &loot.Context{Rand: enchant.NewSeeded(rand.Int64()), At: command.BlockAt(at)}
+	x := &loot.Context{Rand: enchant.NewSeeded(rand.Int64()), At: command.BlockAt(at), Exact: at, IsExact: true}
 	if src.Level != nil {
-		x.World = ground{src.Level}
+		x.World = sites.Site{Level: src.Level, Data: c.env.Data}
 		x.Rain = c.env.Raining != nil && c.env.Raining(src.Level)
 		x.Thunder = c.env.Thundering != nil && c.env.Thundering(src.Level)
 	}
 	if src.Body != nil && c.env.Subject != nil {
-		x.This = c.env.Subject(src.Body)
+		x.This = seenFrom(at, c.env.Subject(src.Body))
 	}
 	return x
 }
 
-// ground is a level as loot tables see it.
-type ground struct{ *tick.Level }
+// seen is an entity whose distance is measured from a place, and not from itself.
+type seen struct {
+	loot.Placed
+	from geom.Vec3
+}
 
-func (g ground) Block(p geom.BlockPos) (registry.State, bool) { return g.Blocks.Get(p) }
-
-func (g ground) Biome(p geom.BlockPos) registry.ID {
-	column := g.Blocks.Column(p.Chunk())
-	if column == nil || !inWorld(g.Level, p) {
-		return registry.None
+func seenFrom(from geom.Vec3, e loot.Entity) loot.Entity {
+	if p, ok := e.(loot.Placed); ok {
+		return seen{p, from}
 	}
-	return column.Biome(p.X, p.Y, p.Z)
+	return e
+}
+
+func (s seen) Place() (w loot.World, at, origin geom.Vec3) {
+	w, at, _ = s.Placed.Place()
+	return w, at, s.from
+}
+
+func (s seen) Vehicle() loot.Entity { return seenFrom(s.from, s.Placed.Vehicle()) }
+
+func (s seen) Passengers() (list []loot.Entity) {
+	for _, e := range s.Placed.Passengers() {
+		list = append(list, seenFrom(s.from, e))
+	}
+	return list
 }

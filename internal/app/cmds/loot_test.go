@@ -222,7 +222,7 @@ func TestLootOfTheKilled(t *testing.T) {
 	const (
 		byPlayer = `{"condition":"killed_by_player"}`
 		spell    = `{"condition":"damage_source_properties","predicate":{"tags":[{"id":"test:spells","expected":true}]}}`
-		cow      = `{"condition":"entity_properties","entity":"this","predicate":{"type":"cow"}}`
+		cow      = `{"condition":"entity_properties","entity":"this","predicate":{"type":"cow","distance":{"absolute":{"min":1}}}}`
 	)
 	for _, x := range []struct {
 		who, condition string

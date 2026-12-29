@@ -58,10 +58,12 @@ func (s *Service) Used(p *entities.Player, at geom.BlockPos, before registry.Sta
 		// Some criteria describe the block before the click, such as one without wax, and some the block after it.
 		st := s.players[p.ID]
 		x := s.occasion(st, &Happening{Item: with, At: &at, State: &before})
-		x.World = site{Level: l, s: s, at: at, was: &before}
+		here := s.site(l)
+		here.at, here.was = at, &before
+		x.World = here
 		s.try(st, trigger, x)
 		if now, ok := l.Blocks.Get(at); ok {
-			x.what.State, x.State, x.World = &now, &now, site{Level: l, s: s}
+			x.what.State, x.State, x.World = &now, &now, s.site(l)
 			s.try(st, trigger, x)
 		}
 	}

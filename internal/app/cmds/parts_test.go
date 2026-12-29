@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/play/sites"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -324,6 +325,21 @@ func (s subject) Vehicle() loot.Entity {
 		}
 	}
 	return nil
+}
+
+func (s subject) level() *tick.Level {
+	return s.g.levels[slices.IndexFunc(s.g.levels, func(l *tick.Level) bool { return l.Dim.Key == s.e.Dim })]
+}
+
+func (s subject) Place() (w loot.World, at, origin geom.Vec3) {
+	return sites.Site{Level: s.level(), Data: s.g.data}, s.e.Body.Pos, s.e.Body.Pos
+}
+
+func (s subject) Passengers() (list []loot.Entity) {
+	for _, id := range s.e.Riders {
+		list = append(list, subject{s.g, s.level().Ents.ByID(id)})
+	}
+	return list
 }
 
 func (s subject) Equipment(slot string) item.Stack {

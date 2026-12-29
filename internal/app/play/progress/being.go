@@ -2,6 +2,7 @@ package progress
 
 import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/sites"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -33,7 +34,7 @@ func (s *Service) being(e *entity.Entity, origin geom.Vec3) loot.Entity {
 		b.Entity = s.env.About(e)
 	}
 	if b.level != nil {
-		b.world = site{Level: b.level, s: s}
+		b.world = s.site(b.level)
 	}
 	return b
 }
@@ -93,34 +94,26 @@ func (x simple) Flag(name string) bool {
 func (simple) Component(key.Key) any     { return nil }
 func (simple) Detail(string, string) any { return nil }
 
-// site is a level as conditions see it. One block can be shown as it was before.
+// site is a level as the conditions of advancements see it. One block can be shown as it was before.
 type site struct {
-	*tick.Level
+	sites.Site
 	s   *Service
 	at  geom.BlockPos
 	was *registry.State
 }
 
-var _ loot.Site = site{}
+func (s *Service) site(l *tick.Level) site {
+	return site{Site: sites.Site{Level: l, Data: s.env.Items.Data}, s: s}
+}
 
 func (w site) Block(p geom.BlockPos) (registry.State, bool) {
 	if w.was != nil && p == w.at {
 		return *w.was, true
 	}
-	return w.Blocks.Get(p)
-}
-
-func (w site) Biome(p geom.BlockPos) registry.ID {
-	if c := w.Blocks.Column(p.Chunk()); c != nil {
-		return c.Biome(p.X, p.Y, p.Z)
-	}
-	return registry.None
+	return w.Site.Block(p)
 }
 
 func (w site) Dimension() key.Key { return w.s.dimension(w.Level) }
-
-// Smokey is false: nobody can tell yet whether a campfire is below.
-func (site) Smokey(geom.BlockPos) bool { return false }
 
 func (w site) Within(at geom.BlockPos, structures []registry.ID) bool {
 	return w.s.env.Within != nil && w.s.env.Within(w.Level, at, structures)
@@ -128,7 +121,7 @@ func (w site) Within(at geom.BlockPos, structures []registry.ID) bool {
 
 // locate tells conditions about the level where something happens.
 func (s *Service) locate(x *loot.Context, l *tick.Level) {
-	x.World = site{Level: l, s: s}
+	x.World = s.site(l)
 	if s.env.Weather != nil {
 		x.Rain, x.Thunder = s.env.Weather(l)
 	}

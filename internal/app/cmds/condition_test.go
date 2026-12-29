@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -183,6 +184,47 @@ func TestWeatherCondition(t *testing.T) {
 		equal(t, name+" is thunder", holds(c, "overworld", "thundering"), g.sky == Thunder)
 		equal(t, name+" elsewhere", holds(c, "the_nether", "raining"), false)
 		equal(t, name+" without the part", holds(blind, "overworld", "raining"), false)
+	}
+}
+
+// A predicate is asked about the very place where the command runs, and distances are measured from there.
+func TestPlaceConditions(t *testing.T) {
+	g := newGame()
+	c := New(g.env())
+	pig := g.spawn(1, 0, 1.2, 2, 3)
+	for _, e := range []*entity.Entity{g.spawn(0, 0, 1.2, 2, 3), g.spawn(2, 0, 1.2, 2, 3)} {
+		pig.Riders, e.Vehicle = append(pig.Riders, e.ID), pig.ID
+	}
+	place := func(what string) string { return `{condition:"location_check",predicate:{` + what + `}}` }
+	being := func(what string) string {
+		return `{condition:"entity_properties",entity:"this",predicate:{` + what + `}}`
+	}
+	near, far := "distance:{absolute:{min:2.4,max:2.6}}", "distance:{absolute:{max:2.4}}"
+	for _, x := range []struct {
+		where, predicate string
+		want             int
+	}{
+		{"in overworld", place(`dimension:"overworld"`), 1},
+		{"in overworld", place(`dimension:"the_nether"`), 0},
+		{"in the_nether", place(`dimension:"the_nether"`), 1},
+		{"in the_nether", `{condition:"inverted",term:` + place(`dimension:"the_nether"`) + `}`, 0},
+		{"in overworld", place("smokey:false"), 1},
+		{"in overworld", place("smokey:true"), 0},
+		{"positioned 1.2 2 3", place("position:{x:{max:1.3}}"), 1},
+		{"positioned 1.4 2 3", place("position:{x:{max:1.3}}"), 0},
+		{"as @e[type=cow] positioned 3.7 2 3", being(near), 1},
+		{"as @e[type=cow] positioned 3.7 2 3", being(far), 0},
+		{"as @e[type=cow] positioned 1.2 2 6.0", being("distance:{z:3}"), 1},
+		{"as @e[type=cow] positioned 1.2 2 6.0", being("vehicle:{distance:{z:3}}"), 1},
+		{"as @e[type=pig] positioned 1.2 2 6.0", being(`passenger:{type:"zombie",distance:{z:3}}`), 1},
+		{"as @e[type=pig] positioned 1.2 2 6.0", being(`passenger:{type:"zombie",distance:{z:0}}`), 0},
+		{"as @e[type=pig] positioned 9 2 6", being("location:{position:{x:{max:1.3}}}"), 1},
+		{"as @e[type=pig] in the_nether", being(`location:{dimension:"overworld"}`), 1},
+	} {
+		line := "execute " + x.where + " if predicate " + x.predicate
+		if n, _ := c.Run(c.ConsoleSource(true), line); n != x.want {
+			t.Errorf("%s: %d, want %d, %q", line, n, x.want, g.console)
+		}
 	}
 }
 

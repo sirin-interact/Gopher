@@ -3,6 +3,7 @@ package cmds
 import (
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/sites"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
@@ -140,7 +141,7 @@ func (c *Commands) inBiome(src *Source, line *command.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return slices.Contains(command.Value[[]registry.ID](line, "biome"), ground{src.Level}.Biome(at)), nil
+	return slices.Contains(command.Value[[]registry.ID](line, "biome"), sites.Site{Level: src.Level}.Biome(at)), nil
 }
 
 func (c *Commands) isBlock(src *Source, line *command.Context) (bool, error) {

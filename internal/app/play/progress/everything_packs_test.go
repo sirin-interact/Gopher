@@ -271,6 +271,7 @@ func (x *diligent) byClicks() {
 	x.clicks("oak_sign", "oak_sign", "glow_ink_sac")
 	x.clicks("vault[ominous=false]", "vault[ominous=false]", "trial_key")
 	x.clicks("vault[ominous=true]", "vault[ominous=true]", "ominous_trial_key")
+	x.blocks.Put(3, 60, 3, "campfire")
 	x.clicks("bee_nest[honey_level=5]", "bee_nest", "glass_bottle")
 	x.level.Blocks.(land).become(x.data.ID("minecraft:worldgen/biome", "minecraft:meadow"))
 	x.clicks("jukebox[has_record=false]", "jukebox[has_record=true]", "music_disc_cat")
@@ -348,9 +349,9 @@ func (x *diligent) byHearsay() {
 
 // Somebody does whatever there is, and has all advancements of every version in the end. Those that are drawn are counted after each part.
 func TestPackEverything(t *testing.T) {
-	want := map[string][3]int{"1.21.11": {40, 64, 75}, "26.1.2": {40, 64, 75}, "26.2": {40, 65, 76}, "26.3": {40, 65, 76}, "26.4.1": {40, 66, 77}}
-	never := []string{ // nobody knows what players look at or where there is smoke
-		"adventure/spyglass_at_parrot", "adventure/spyglass_at_ghast", "adventure/spyglass_at_dragon", "husbandry/safely_harvest_honey", "recipes/root",
+	want := map[string][3]int{"1.21.11": {40, 64, 76}, "26.1.2": {40, 64, 76}, "26.2": {40, 65, 77}, "26.3": {40, 65, 77}, "26.4.1": {40, 66, 78}}
+	never := []string{ // nobody knows what players look at
+		"adventure/spyglass_at_parrot", "adventure/spyglass_at_ghast", "adventure/spyglass_at_dragon", "recipes/root",
 	}
 	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
 		x := playEverything(t, d)

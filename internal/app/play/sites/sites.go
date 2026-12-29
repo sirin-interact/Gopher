@@ -1,0 +1,69 @@
+// Package sites shows levels to the conditions of loot tables and predicates.
+package sites
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Site is a level as conditions see it.
+type Site struct {
+	*tick.Level
+	Data *registry.Data
+}
+
+var _ loot.Site = Site{}
+
+func (s Site) Block(p geom.BlockPos) (registry.State, bool) { return s.Blocks.Get(p) }
+
+func (s Site) Biome(p geom.BlockPos) registry.ID {
+	c := s.Blocks.Column(p.Chunk())
+	if c == nil || p.Y < s.Dim.MinY || p.Y >= s.Dim.MinY+16*s.Dim.Sections {
+		return registry.None
+	}
+	return c.Biome(p.X, p.Y, p.Z)
+}
+
+func (s Site) Dimension() key.Key { return s.Dim.Key }
+
+const smokeRises = 5 // blocks above a campfire
+
+// Smokey looks for a burning campfire below. Smoke gets through one solid block, if that lies right on the campfire.
+func (s Site) Smokey(p geom.BlockPos) bool {
+	covered := false
+	for range smokeRises {
+		p.Y--
+		state, ok := s.Blocks.Get(p)
+		if !ok {
+			return false
+		}
+		b := s.Data.BlockOf(state)
+		if b.Class == "CampfireBlock" {
+			if lit, _ := b.Value(state, "lit"); lit == "true" {
+				return true
+			}
+		}
+		if covered {
+			return false
+		}
+		switch b.Class {
+		case "CarpetBlock", "WoolCarpetBlock", "MossyCarpetBlock", "WeatheringCopperGrateBlock", "WaterloggedTransparentBlock":
+		default:
+			covered = slices.ContainsFunc(s.Data.Shapes[s.Data.States[state].Collision], inTheMiddle)
+		}
+	}
+	return false
+}
+
+// inTheMiddle tells the walls that smoke meets from those beside it, such as an open trapdoor.
+func inTheMiddle(b geom.AABB) bool {
+	return b.Min.X < 0.5 && b.Max.X > 0.5 && b.Min.Z < 0.5 && b.Max.Z > 0.5
+}
+
+// Within is false: nobody can tell yet where structures are.
+func (Site) Within(geom.BlockPos, []registry.ID) bool { return false }

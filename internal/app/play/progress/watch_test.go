@@ -186,6 +186,9 @@ func TestLevelsOfPlugins(t *testing.T) {
 			"sky": {"changed_dimension", `{"to":"a:sky"}`}, "travel": {"nether_travel", ""}, "any": {"changed_dimension", ""},
 		}, func(e *Env) { e.Strict = strict })
 		mine, hell, sky := s.addLevel(1, "a:mine", 0), s.addLevel(2, "a:hell", 1), s.addLevel(3, "a:sky", registry.None)
+		if place := s.site(hell).Dimension(); (place == nether) == strict {
+			t.Errorf("strict %v: a place of a:hell is in %s", strict, place)
+		}
 		p := s.enter("Alice")
 		s.turns(1, p)
 		want := [][]string{nil, {"any", "nether"}, {"any", "travel"}, {"any", "sky"}}

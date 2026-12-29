@@ -335,6 +335,12 @@ func TestLootSubjects(t *testing.T) {
 	about := b.About(p.Entity)
 	equal(t, "vehicle", about.Vehicle().Type(), pig.Type)
 	equal(t, "vehicle of a pig", b.About(pig).Vehicle() == nil, true)
+	world, at, _ := about.(loot.Placed).Place()
+	place, ok := world.(loot.Site)
+	equal(t, "a world that knows more than blocks", ok, true)
+	equal(t, "dimension", place.Dimension(), p.Dim)
+	equal(t, "smoke", place.Smokey(blockAt(at)), false)
+	equal(t, "place", at, p.Body.Pos)
 	b.Dismount(p.Entity)
 	flags := map[string]func(on bool){
 		"is_on_fire":   func(on bool) { p.Fire = map[bool]int32{true: 9}[on] },

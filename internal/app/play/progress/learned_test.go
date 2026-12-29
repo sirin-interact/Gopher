@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
@@ -386,6 +387,12 @@ func TestSavedRecipes(t *testing.T) {
 	}
 	if savedRecipes(s, p) != first {
 		t.Error("saved again without a change")
+	}
+	alone, nobody := nbt.NewCompound(), nbt.NewCompound()
+	s.WriteBook(p.Entity, alone)
+	s.WriteBook(&entity.Entity{ID: -1}, nobody)
+	if !nbt.Equal(alone, nbt.NewCompound().Put("recipeBook", first)) || nobody.Len() != 0 {
+		t.Errorf("alone %v, and %v of nobody", alone, nobody)
 	}
 	changes := map[string]func(){
 		"learn":    func() { s.Learn(p.Entity, []key.Key{coal}) },

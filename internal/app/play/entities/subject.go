@@ -64,16 +64,6 @@ func (s *Entities) context(e *entity.Entity, x Occasion) *loot.Context {
 	return c
 }
 
-// Block and Biome make a room the world of a loot table.
-func (r *room) Block(p geom.BlockPos) (registry.State, bool) { return r.Blocks.Get(p) }
-
-func (r *room) Biome(p geom.BlockPos) registry.ID {
-	if c := r.Blocks.Column(p.Chunk()); c != nil {
-		return c.Biome(p.X, p.Y, p.Z)
-	}
-	return registry.None
-}
-
 // subject answers what loot tables ask about an entity.
 type subject struct {
 	s *Entities

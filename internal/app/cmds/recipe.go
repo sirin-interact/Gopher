@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 // Recipes changes which recipes players have in their book.
@@ -14,6 +15,8 @@ type Recipes interface {
 	// Learn and Forget return how many recipes that changed.
 	Learn(e *entity.Entity, recipes []key.Key) int
 	Forget(e *entity.Entity, recipes []key.Key) int
+	// WriteBook puts the present book of a player into its saved form. Nobody changes that part of it afterwards.
+	WriteBook(e *entity.Entity, saved *nbt.Compound)
 }
 
 // changedRecipes is the protocol since when the answers count the players that have changed instead of all that were selected.

@@ -44,3 +44,9 @@ func TestPockets(t *testing.T) {
 	equal(t, "refused", c.entityPocket(alice.body).set(0, item.Stack{}), false)
 	equal(t, "still there", alice.bag.Get(0), stone)
 }
+
+func TestItemThatNobodyTakes(t *testing.T) {
+	g := newGame()
+	g.spawn(0, 0, 0, 0, 0)
+	g.says(t, New(g.env()), "item replace entity @e hotbar.3 with stone", "commands.item.target.failed.known_item(chat.square_brackets(block.minecraft.stone))")
+}
