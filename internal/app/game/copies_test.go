@@ -109,6 +109,10 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 				}
 			}
 		}
+		early := func(e event.Event) bool { // in the others everything has happened, except that the item is used up
+			k := e.Kind()
+			return k != event.KindBlockPhysics && k != event.KindGameNoise && k != event.KindGearChange
+		}
 		meddles := map[string]func(event.Event){
 			"cancels": func(e event.Event) {
 				if f := reflect.ValueOf(e).Elem().FieldByName("Cancelled"); f.IsValid() && f.Kind() == reflect.Bool {
@@ -127,15 +131,13 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 				}
 			},
 			"kills the player": func(e event.Event) {
-				switch e.Kind() {
-				case event.KindBlockPhysics, event.KindGameNoise, event.KindGearChange: // by then everything has happened
-				default:
+				if early(e) {
 					r.entities.Kill(alice.body.Entity)
 				}
 			},
 			"removes everything": func(event.Event) { clean() },
-			"kicks the player": func(event.Event) {
-				if who := r.sessions.ByName("Alice"); who != nil {
+			"kicks the player": func(e event.Event) {
+				if who := r.sessions.ByName("Alice"); who != nil && early(e) {
 					who.Kick(text.Plain("away"))
 				}
 			},
