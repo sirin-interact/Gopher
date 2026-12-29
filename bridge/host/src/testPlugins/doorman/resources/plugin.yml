@@ -2,3 +2,6 @@ name: Doorman
 version: "1.0"
 main: doorman.Doorman
 api-version: "1.21"
+commands:
+  again:
+    description: Sends a player back to where clients are configured, or to another server

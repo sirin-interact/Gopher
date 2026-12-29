@@ -84,8 +84,8 @@ import org.bukkit.plugin.messaging.Messenger;
 
 /** What players do and what happens to them. */
 final class PlayerEvents {
-    private static final String REGISTER = "minecraft:register";
-    private static final String UNREGISTER = "minecraft:unregister";
+    static final String REGISTER = "minecraft:register";
+    static final String UNREGISTER = "minecraft:unregister";
     private static final PlayerQuitEvent.QuitReason[] QUITS = Enums.table(
             PlayerQuitEvent.QuitReason.class, QuitReason.values(), PlayerQuitEvent.QuitReason.DISCONNECTED);
     private static final org.bukkit.event.block.Action[] ACTIONS =

@@ -227,6 +227,14 @@ func (Door) Admit(_ context.Context, a port.LoginAttempt) (port.Admission, error
 	return port.Admission{OK: true, Profile: a.Profile}, nil
 }
 
+func (Door) Receive(port.Guest, bool) port.Visit { return visit{} }
+
+type visit struct{}
+
+func (visit) Prepare(context.Context, port.Player) error { return nil }
+func (visit) Hear(in.Message)                            {}
+func (visit) Over(error)                                 {}
+
 func (Door) Join(context.Context, port.Link, port.Player) (port.Inbox, error) {
 	return nil, errors.New("not used")
 }

@@ -214,7 +214,7 @@ func TestReconfigure(t *testing.T) {
 			t.Fatal(err)
 		}
 		again := make(chan error, 1)
-		go func() { again <- s.Reconfigure(t.Context()) }()
+		go func() { again <- s.Reconfigure(t.Context(), &door{}) }()
 		c.want("custom_payload")
 		c.want("update_enabled_features")
 		c.want("select_known_packs")

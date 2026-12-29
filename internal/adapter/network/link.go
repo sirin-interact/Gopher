@@ -64,6 +64,7 @@ type link struct {
 	beats     *time.Timer
 	due       time.Duration // when beats should fire
 	asked     []int64       // keep-alives without an answer, oldest first
+	begun     bool          // the first tick of the play state is on its way, before which a client understands nothing
 	listening bool          // somebody reads the answers
 	switching bool          // the client was told to leave the play state
 
@@ -295,8 +296,12 @@ func (l *link) beat() {
 		l.end(because("disconnect.timeout", errSilent))
 		return
 	}
-	l.asked = append(l.asked, id)
 	l.schedule(l.beatInterval)
+	if !l.begun {
+		l.mu.Unlock()
+		return
+	}
+	l.asked = append(l.asked, id)
 	l.ready = joined(l.ready, l.side)
 	l.side = nil
 	l.ready = room(l.ready, len(frame))
@@ -355,7 +360,7 @@ func (l *link) resume() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.phase == open {
-		l.switching, l.listening, l.asked, l.chat = false, false, l.asked[:0], 0
+		l.switching, l.begun, l.listening, l.asked, l.chat = false, false, false, l.asked[:0], 0
 		l.schedule(l.beatInterval)
 	}
 }

@@ -52,6 +52,7 @@ func linked(t testing.TB, n *Network, encrypted bool) (*link, *client) {
 		t.Fatal(err)
 	}
 	t.Cleanup(l.finish)
+	started(l)
 	return l, c
 }
 
@@ -347,10 +348,11 @@ func TestLastMessageDoesNotWaitForever(t *testing.T) {
 	stop()
 }
 
+// TestKeepAliveWithoutTicks: a client hears nothing before the login packet, and always something afterwards.
 func TestKeepAliveWithoutTicks(t *testing.T) {
 	const beats = 4
 	n, d := newNetwork(t, options(t, true)), newDoor()
-	if !perf {
+	if d.quiet = true; !perf {
 		n.beatInterval = time.Second
 	}
 	release := make(chan struct{})
@@ -371,10 +373,16 @@ func TestKeepAliveWithoutTicks(t *testing.T) {
 			c.send(sentKeepAlive, func(w *wire.Writer) { w.I64(id) })
 		}
 	}
-	stay()
+	time.Sleep(n.beatInterval * 3 / 2)
 	close(release)
 	player := receive(t, d.joined, "join")
 	player.link.Inject(payload(n, 1, 10))
+	player.link.QueueOwn(payload(n, 0, 10))
+	time.Sleep(n.beatInterval * 3 / 2)
+	n.flushNow([]port.Link{player.link})
+	if number := c.want(t, gotPayload).I32(); number != 0 {
+		t.Errorf("got payload %d before the login", number)
+	}
 	if number := skipBeats(t, c, gotPayload).I32(); number != 1 {
 		t.Errorf("got payload %d", number)
 	}

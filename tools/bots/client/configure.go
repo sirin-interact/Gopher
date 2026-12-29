@@ -113,6 +113,23 @@ func (b *Bot) common(packet string, r *layout.Reader) error {
 				w.VarInt(answer)
 			})
 		}
+	case "custom_payload":
+		channel := r.Identifier()
+		if data := slices.Clone(r.Rest()); b.options.Reply != nil && slices.Contains(b.options.Channels, channel) {
+			if answer := b.options.Reply(channel, data); answer != nil {
+				b.send("custom_payload", func(w *wire.Writer) {
+					w.String(channel)
+					w.Raw(answer)
+				})
+			}
+		}
+	case "show_dialog":
+		if b.state == layout.Play && r.VarInt() != 0 {
+			return nil // one that the bot would have to look up
+		}
+		if d, ok := r.NBT().(*nbt.Compound); ok {
+			b.shown(d)
+		}
 	case "transfer":
 		return &Transferred{Host: r.String(wire.MaxString), Port: r.VarInt()}
 	}

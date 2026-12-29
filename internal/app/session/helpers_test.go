@@ -249,6 +249,35 @@ type events struct {
 	command     func(*Player, *string) bool
 	chatting    func(context.Context, *Player, *Said) error
 	completing  func(context.Context, string, *Completion) error
+	configuring func(context.Context, *Visitor) error
+	arriving    func(*Visitor, Place) (func(*Place), text.Text)
+	heard       func(*Visitor, in.Message)
+	departed    func(*Visitor, bool)
+}
+
+func (e *events) Configuring(ctx context.Context, v *Visitor) error {
+	if e.configuring == nil {
+		return nil
+	}
+	return e.configuring(ctx, v)
+}
+func (e *events) Arriving(_ context.Context, v *Visitor, _ bool, find func() (Place, error)) (func(*Place), text.Text, error) {
+	if e.arriving == nil {
+		return nil, text.Text{}, nil
+	}
+	at, err := find()
+	bring, why := e.arriving(v, at)
+	return bring, why, err
+}
+func (e *events) Heard(v *Visitor, m in.Message) {
+	if e.heard != nil {
+		e.heard(v, m)
+	}
+}
+func (e *events) Departed(v *Visitor, joined bool) {
+	if e.departed != nil {
+		e.departed(v, joined)
+	}
 }
 
 func (e *events) Ping(ctx context.Context, _ port.StatusQuery, _ *port.StatusReply) {
@@ -357,6 +386,7 @@ func (l *testLog) count(part string) int {
 type players struct {
 	fake.Players
 	fail  atomic.Bool
+	loads atomic.Int32
 	panic func(id [16]byte) bool
 	block chan struct{}
 	saves atomic.Int32
@@ -366,6 +396,7 @@ func (p *players) Load(ctx context.Context, id [16]byte) (*nbt.Compound, error) 
 	if p.fail.Load() {
 		return nil, errors.New("disk is broken")
 	}
+	p.loads.Add(1)
 	return p.Players.Load(ctx, id)
 }
 

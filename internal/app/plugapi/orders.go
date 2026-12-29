@@ -66,6 +66,7 @@ func (a *API) pointEye(e *entity.Entity, v any) (bool, error) {
 // told are fields of entity.meta that players or their clients say about themselves.
 var told = map[string]func(p *entities.Player, s *session.Player, a *API) any{
 	"locale":             func(_ *entities.Player, s *session.Player, _ *API) any { return s.Settings().Locale },
+	"transferred":        func(_ *entities.Player, s *session.Player, _ *API) any { return truth(s.Transferred()) },
 	"brand":              func(_ *entities.Player, s *session.Player, _ *API) any { return s.Brand() },
 	"clientViewDistance": func(_ *entities.Player, s *session.Player, _ *API) any { return int32(s.Settings().ViewDistance) },
 	"anvilText": func(p *entities.Player, _ *session.Player, a *API) any {

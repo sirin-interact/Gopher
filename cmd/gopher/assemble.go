@@ -192,7 +192,9 @@ func (s *site) openLinks() (l *links, err error) {
 	if l.encoder, err = frame.NewEncoder(level); err != nil {
 		return nil, err
 	}
-	door, err := login.New(s.loginOptions())
+	o := s.loginOptions()
+	o.Codec = l.codec
+	door, err := login.New(o)
 	if err != nil {
 		return nil, err
 	}

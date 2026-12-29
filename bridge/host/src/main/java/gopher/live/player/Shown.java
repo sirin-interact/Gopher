@@ -40,7 +40,7 @@ import org.bukkit.potion.PotionEffectType;
 public final class Shown {
     private static final int LINES = 4;
     private static final int HASH_BYTES = 20;
-    private static final UUID EVERY_PACK = new UUID(0, 0);
+    static final UUID EVERY_PACK = new UUID(0, 0);
     private static final int CRACKS = 10;
     private static final int UNBROKEN = -1;
     private static final int FIRST_OPERATOR_EVENT = 24;

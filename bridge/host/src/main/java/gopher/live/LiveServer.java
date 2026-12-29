@@ -11,6 +11,7 @@ import gopher.live.boss.HostBossBar;
 import gopher.live.entity.Snapshots;
 import gopher.live.loot.LootTraits;
 import gopher.live.player.HostBanList;
+import gopher.live.player.HostLinks;
 import gopher.live.player.Whitelist;
 import gopher.live.recipe.HostBrewer;
 import gopher.live.recipe.Recipes;
@@ -65,6 +66,7 @@ import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
+import org.bukkit.ServerLinks;
 import org.bukkit.ServerTickManager;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
@@ -111,6 +113,7 @@ public abstract class LiveServer extends ValueServer {
 
     private final TickClock clock = new TickClock();
     private final Set<Plugin> sleepless = new HashSet<>();
+    private final ServerLinks links = new HostLinks(List.of());
     private Recipes recipes;
     private ScoreboardManager scoreboards;
     private StructureManager structures;
@@ -118,6 +121,11 @@ public abstract class LiveServer extends ValueServer {
 
     TickClock clock() {
         return clock;
+    }
+
+    @Override
+    public ServerLinks getServerLinks() {
+        return links;
     }
 
     // ---- schedulers and threads ----

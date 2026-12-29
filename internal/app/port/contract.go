@@ -3,6 +3,7 @@ package port
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"time"
 
@@ -63,8 +64,32 @@ type Door interface {
 	Status(context.Context, StatusQuery) StatusReply
 	// Admit runs after authentication: bans, whitelist, full server, AsyncPlayerPreLoginEvent.
 	Admit(context.Context, LoginAttempt) (Admission, error)
+	// Receive begins a visit when the client enters the configuration state. again is for somebody who comes back from the game.
+	Receive(g Guest, again bool) Visit
 	// Join hands the connection to the tick goroutine and returns once the player is in the world.
 	Join(context.Context, Link, Player) (Inbox, error)
+}
+
+// ErrOver means that a client is not being configured any more.
+var ErrOver = errors.New("the configuration is over")
+
+// Guest is a connection in the configuration state. Its methods may be called from any goroutine, and none of them waits.
+type Guest interface {
+	Remote() netip.AddrPort
+	// Send fails with ErrOver when the client is on its way to the play state, and when only that state knows the message.
+	Send(out.Message) error
+	Close(reason text.Text)
+}
+
+// Visit is one pass through the configuration state.
+type Visit interface {
+	// Prepare runs on a goroutine of its own once the client knows the data of the server, and takes as long as it likes.
+	// The client goes on to the play state when it returns nil.
+	Prepare(context.Context, Player) error
+	// Hear gets what the client says meanwhile, on the goroutine of the connection. It must not wait.
+	Hear(in.Message)
+	// Over comes at the end, after Prepare. The error is nil when the player is about to join.
+	Over(error)
 }
 
 type Inbox interface {
