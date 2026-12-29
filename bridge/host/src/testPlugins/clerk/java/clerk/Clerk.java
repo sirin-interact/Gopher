@@ -32,7 +32,7 @@ public final class Clerk extends JavaPlugin implements Listener {
         getLogger().info(event.getQueryType() + " question from " + event.getQuerierAddress().getHostAddress() + ": " + answer.getMotd() + ", "
                 + answer.getPlayers() + ", " + answer.getCurrentPlayers() + " of " + answer.getMaxPlayers() + " in " + answer.getMap()
                 + (getServer().isPrimaryThread() ? "" : " aside"));
-        event.setResponse(answer.toBuilder().map("den").players(List.of("Nobody")).build());
+        event.setResponse(answer.toBuilder().map("den").clearPlayers().players(List.of("Nobody")).build());
     }
 
     @EventHandler

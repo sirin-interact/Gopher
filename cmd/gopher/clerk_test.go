@@ -65,6 +65,8 @@ func testClerk(t *testing.T, version string) {
 	place := fmt.Sprintf("%d %d %d", at.X, at.Y, at.Z)
 	r.command("minecraft:tp Alice 0.5 -60 0.5")
 	r.command("minecraft:setblock " + place + ` minecraft:chest{LootTable:"minecraft:chests/simple_dungeon"}`)
+	alice.until("the place", func() bool { return alice.feet() == geom.BlockPos{Y: -60} })
+	alice.seesBlock(at, "minecraft:chest")
 	r.command("clerk chest " + place)
 	r.says("enabled true, filled false, pending false, looted false, may loot true, table true")
 	look := func(want string) {
