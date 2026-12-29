@@ -27,6 +27,8 @@ const (
 	holdsShield
 	looksThrough
 	holdsSpear
+	blowsHorn
+	brushes
 )
 
 // using is the item that a player uses at the moment.
@@ -60,6 +62,8 @@ const (
 	chewEvery           = 4
 	forEver       int32 = 72000
 	spyglass      int32 = 1200
+	brushing      int32 = 200
+	brushEvery          = 10 // ticks, in the middle of which dust flies
 )
 
 // UseItem lets a player begin to use what it holds, or use it up at once. It returns false when nothing happens.
@@ -87,6 +91,8 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 		return s.begin(p, using{what: holdsShield, off: off, st: st, lasts: forEver})
 	case name == "minecraft:spyglass":
 		return s.begin(p, using{what: looksThrough, off: off, st: st, lasts: spyglass})
+	case s.part(st, hornPart) != nil:
+		return s.blow(p, off, st)
 	case s.part(st, kineticPart) != nil:
 		p.touched = p.touched[:0]
 		return s.begin(p, using{what: holdsSpear, off: off, st: st, lasts: forEver})
@@ -177,6 +183,10 @@ func (s *Entities) tickUsing(p *Player) {
 	}
 	if u.what == loadsCrossbow {
 		s.winds(p, u)
+	}
+	if u.what == brushes && !s.brush(p, u) {
+		s.StopUsing(p)
+		return
 	}
 	if u.ticks < u.lasts {
 		return
@@ -717,6 +727,9 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 		}
 		p.use(slot, st)
 		return true
+	}
+	if s.isItem(st, "minecraft:brush") {
+		return p.using.what == idle && s.begin(p, using{what: brushes, off: off, st: st, lasts: brushing})
 	}
 	if s.isItem(st, "minecraft:lead") {
 		return s.Tie(p, at, off)

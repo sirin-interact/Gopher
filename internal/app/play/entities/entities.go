@@ -91,6 +91,8 @@ type Feeling interface {
 	Land(l *tick.Level, at geom.BlockPos, e *entity.Entity, fallen float64)
 	// Strike tells a block that a projectile has hit it.
 	Strike(l *tick.Level, at geom.BlockPos, side geom.Face, where geom.Vec3, by *entity.Entity)
+	// Brush takes dust off a block. It reports whether something came out, which wears off the brush.
+	Brush(l *tick.Level, at geom.BlockPos, side geom.Face, by *entity.Entity, tool item.Stack) bool
 	// Siphon lets a minecart with a hopper take one item from the container above, or from the ground.
 	Siphon(l *tick.Level, cart *entity.Entity) bool
 	// Kindle lights a fire at a place that is empty.

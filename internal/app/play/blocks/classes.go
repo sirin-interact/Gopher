@@ -242,7 +242,7 @@ var classes = map[string]behavior{
 	}),
 	"AnvilBlock":     with(falls, func(b *behavior) { b.place, b.use, b.traits = placeRightOf, opening(Anvil), anvil }),
 	"DragonEggBlock": with(falls, func(b *behavior) { b.use, b.attacked, b.traits = useEgg, attackEgg, dragonEgg }),
-	"BrushableBlock": with(falls, func(b *behavior) { b.tick = tickBrushable }),
+	"BrushableBlock": with(falls, func(b *behavior) { b.tick, b.entity, b.read = tickBrushable, newDusty, readDusty }),
 
 	// Redstone.
 	"RedstoneWireBlock": {
@@ -285,7 +285,7 @@ var classes = map[string]behavior{
 	"PistonHeadBlock":       {stands: pistonHeadStands, shape: shapeHead, removed: removedHead, update: updateHead, traits: pistonHead},
 	"MovingPistonBlock":     {entity: newMoving, read: readMoving, run: runMovingPiston, traits: movingPiston},
 	"RedStoneOreBlock":      {attacked: attackOre, stepOn: steppedOre, use: useOre, random: randomOre, idle: idleUnlit},
-	"BellBlock":             {place: placeBell, stands: holdsBell, shape: shapeBell, update: updateBell, use: useBell, event: silentEvent},
+	"BellBlock":             {place: placeBell, stands: holdsBell, shape: shapeBell, update: updateBell, use: useBell, struck: struckBell, event: silentEvent},
 
 	// Things to use.
 	"CraftingTableBlock":    {use: opening(Crafting)},
