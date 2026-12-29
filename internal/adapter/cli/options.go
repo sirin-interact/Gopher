@@ -16,10 +16,7 @@ type option struct {
 	unused string // why the option has no effect
 }
 
-const (
-	notYet      = "is not supported yet"
-	meaningless = "has no meaning in Gopher"
-)
+const meaningless = "has no meaning in Gopher"
 
 var options = []option{
 	{names: "--port --server-port -p", value: "port", help: "listen on this port", apply: property("server-port", number(0, 65535))},
@@ -55,6 +52,7 @@ var options = []option{
 	{names: "--eraseCache", help: "with --forceUpgrade, compute light and height maps of all chunks anew", apply: on(func(l *Line) *bool { return &l.EraseCache })},
 	{names: "--recreateRegionFiles", help: "with --forceUpgrade, write all chunks into new files, which can be smaller",
 		apply: on(func(l *Line) *bool { return &l.Rewrite })},
+	{names: "--bonusChest", help: "put a chest with a few things near the spawn of a new world", apply: on(func(l *Line) *bool { return &l.BonusChest })},
 	{names: "--initSettings", help: "write missing configuration files and exit", apply: on(func(l *Line) *bool { return &l.InitSettings })},
 	{names: "--java", value: "path", help: "Java executable or home", apply: text(func(l *Line) *string { return &l.Java })},
 	{names: "--keep-heap", help: "never lower the plugin heap set by -Xmx", apply: on(func(l *Line) *bool { return &l.KeepHeap })},
@@ -66,7 +64,6 @@ var options = []option{
 	{names: "--version -v", help: "show the version", apply: action(Version)},
 	{names: "--help -?", help: "show this help", apply: action(Help)},
 
-	{names: "--bonusChest", unused: notYet},
 	{names: "--server-name", value: "name", unused: meaningless},
 	{names: "--serverId", value: "id", unused: meaningless},
 	{names: "--jfrProfile", unused: meaningless},

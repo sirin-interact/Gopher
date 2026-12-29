@@ -46,7 +46,7 @@ func (s *site) newWorld(dir string) *store.NewWorld {
 		warnf = func(string, ...any) {} // about settings that only count for new worlds
 	}
 	return &store.NewWorld{
-		Seed: seed, GameType: int32(c.Gamemode), Difficulty: c.Difficulty, Hardcore: c.Hardcore, Structures: c.Structures,
+		Seed: seed, GameType: int32(c.Gamemode), Difficulty: c.Difficulty, Hardcore: c.Hardcore, Structures: c.Structures, BonusChest: s.line.BonusChest,
 		Dimensions: dimensionsOf(s.data, c.LevelType, c.GeneratorSettings, warnf),
 		DataPacks:  slices.DeleteFunc(slices.Clone(c.InitialPacks), func(name string) bool { return name == vanillaPack }), Disabled: c.InitialOff,
 		Features: s.shelf.features(c.InitialPacks),

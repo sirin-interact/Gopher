@@ -141,6 +141,7 @@ type Options struct {
 	ForceMode bool                                 // also for those who come back
 	// SpawnProtection is how many blocks around the spawn only operators change, 0 for none.
 	SpawnProtection int
+	BonusChest      bool // near the spawn of a new world
 	OpLevel         int  // of new operators
 	FunctionLevel   *int // operator level of functions, nil for the usual one
 
