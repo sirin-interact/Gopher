@@ -28,15 +28,23 @@ func TestBooksAreWritten(t *testing.T) {
 				}
 			}
 		}
+		rest := func() {
+			for range writeWait {
+				p.Sync()
+			}
+		}
 		p.Inv.Set(3, p.with(blank, p.c.Types.CustomName, "Diary"))
 		p.Write(in.BookText{Slot: 3, Pages: []string{"one", "", "drei ü"}}, "Alice")
 		wants("a draft", 3, `writable_book"`, `raw:"one"`, `raw:"drei ü"`, "Diary")
+		p.Write(in.BookText{Slot: 3, Pages: []string{"two"}, Title: "Mine", Signed: true}, "Alice")
+		wants("a book written twice at once", 3, `writable_book"`, `raw:"one"`)
+		rest()
 		p.Write(in.BookText{Slot: 3, Pages: []string{"two"}, Title: "Mine", Signed: true}, "Alice")
 		wants("a signed book", 3, `written_book"`, `raw:"two"`, `title:{raw:"Mine"}`, `author:"Alice"`, "resolved:1b", "Diary")
 		if strings.Contains(saved(3), "writable_book_content") || strings.Contains(saved(3), `"one"`) {
 			t.Errorf("a signed book keeps its draft: %s", saved(3))
 		}
-		p.Sync()
+		rest()
 		p.check("a signed book")
 
 		done := p.Inv.All()
@@ -48,6 +56,7 @@ func TestBooksAreWritten(t *testing.T) {
 		p.Inv.Set(inventory.Offhand, blank)
 		p.Write(in.BookText{Slot: inventory.Offhand, Pages: []string{"left"}}, "Alice")
 		wants("a book in the other hand", inventory.Offhand, `raw:"left"`)
+		rest()
 
 		p.Inv.Set(9, blank)
 		p.Inv.Set(0, p.of("stone", 1))

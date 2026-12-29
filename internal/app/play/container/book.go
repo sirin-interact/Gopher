@@ -8,8 +8,12 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
-// longestPage is in bytes. No client can fill a page with that much, but books full of it would make chunks too big to send.
-const longestPage = 2560
+const (
+	// No client can fill a page with that many bytes, but books full of it would make chunks too big to send.
+	longestPage = 2560
+	// Syncs between two changes of books, because everybody near gets to see what a player holds.
+	writeWait = 20
+)
 
 // Write puts the text of a player into a book in its hotbar or its other hand.
 func (s *Screen) Write(m in.BookText, author string) {
@@ -18,10 +22,11 @@ func (s *Screen) Write(m in.BookText, author string) {
 		return
 	}
 	book := s.Inv.Get(slot)
-	if !c.Has(book, c.Types.WritableBookContent) || slices.ContainsFunc(m.Pages, func(page string) bool { return len(page) > longestPage }) {
+	if s.writing > 0 || !c.Has(book, c.Types.WritableBookContent) || slices.ContainsFunc(m.Pages, func(page string) bool { return len(page) > longestPage }) {
 		s.Resend()
 		return
 	}
+	s.writing = writeWait
 	pages := nbt.NewList(nbt.CompoundKind)
 	for _, page := range m.Pages {
 		pages.Append(raw(page))
