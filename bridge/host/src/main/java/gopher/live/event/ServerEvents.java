@@ -65,6 +65,7 @@ final class ServerEvents {
             CachedServerIcon.class, String.class));
 
     private static final int UNTOLD = -1;
+    private static final int LAST_PORT = 65535;
 
     private ServerEvents() {}
 
@@ -186,10 +187,10 @@ final class ServerEvents {
                 .map(plugin -> PluginInformation.of(plugin.getName(), plugin.getPluginMeta().getVersion())).toList();
         if (EventBridge.hasListener(GS4QueryEvent.getHandlerList())) {
             QueryResponse usual = QueryResponse.builder().motd(motd).gameVersion(e.version()).map(e.map())
-                    .currentPlayers(e.online()).maxPlayers(e.max()).hostname(e.host()).port(e.port_()).players(e.names())
+                    .currentPlayers(e.online()).maxPlayers(e.max()).hostname(e.host()).port(Math.clamp(e.port_(), 1, LAST_PORT)).players(e.names())
                     .serverVersion(software).plugins(plugins).build();
             GS4QueryEvent event = new GS4QueryEvent(e.full() ? QueryType.FULL : QueryType.BASIC,
-                    InetAddress.ofLiteral(e.address()), usual);
+                    Addresses.parse(e.address()).getAddress(), usual);
             Bukkit.getPluginManager().callEvent(event);
             QueryResponse answer = event.getResponse();
             motd = answer.getMotd();

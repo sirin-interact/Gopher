@@ -39,7 +39,7 @@ const (
 // Server answers whoever proves to be at the address that the requests come from, so that nobody can send its answers to others.
 type Server struct {
 	// Answer is called by one goroutine at a time. It may take a while. Nobody gets an answer when it says no.
-	Answer func(ctx context.Context, from netip.Addr, full bool) (port.Census, bool)
+	Answer func(ctx context.Context, from netip.AddrPort, full bool) (port.Census, bool)
 
 	secret maphash.Seed
 	now    func() time.Duration // since any moment
@@ -110,7 +110,7 @@ func (s *Server) answer(ctx context.Context, conn *net.UDPConn, asked <-chan req
 		if ctx.Err() != nil {
 			continue
 		}
-		if a, ok := s.Answer(ctx, r.from.Addr().Unmap(), r.full); ok {
+		if a, ok := s.Answer(ctx, netip.AddrPortFrom(r.from.Addr().Unmap().WithZone(""), r.from.Port()), r.full); ok {
 			_, _ = conn.WriteToUDPAddrPort(encode(&a, r), r.from)
 		}
 	}

@@ -241,8 +241,8 @@ func (s *site) answerQueries(ctx context.Context, c *net.UDPConn, g *game.Game, 
 		Version: s.data.Version.Name, Map: s.settings.LevelName, Host: cmp.Or(s.settings.Host, "0.0.0.0"), Port: door,
 		Software: brand + " on " + s.data.Version.Name,
 	}
-	server := query.Server{Answer: func(ctx context.Context, from netip.Addr, full bool) (port.Census, bool) {
-		return g.Census(ctx, from.WithZone("").String(), full, s.settings.QueryPlugins, about), true
+	server := query.Server{Answer: func(ctx context.Context, from netip.AddrPort, full bool) (port.Census, bool) {
+		return g.Census(ctx, from.String(), full, s.settings.QueryPlugins, about), true
 	}}
 	if err := server.Serve(ctx, c); err != nil {
 		s.log.Errorf("Monitoring programs get no more answers: %v", err)

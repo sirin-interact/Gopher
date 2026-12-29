@@ -35,7 +35,9 @@ func TestAnswers(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error)
-	s := &Server{Answer: func(_ context.Context, from netip.Addr, _ bool) (port.Census, bool) { return sample, from.IsLoopback() }}
+	s := &Server{Answer: func(_ context.Context, from netip.AddrPort, _ bool) (port.Census, bool) {
+		return sample, from.Addr().IsLoopback()
+	}}
 	go func() { done <- s.Serve(ctx, conn) }()
 	client, err := net.Dial("udp", conn.LocalAddr().String())
 	if err != nil {
