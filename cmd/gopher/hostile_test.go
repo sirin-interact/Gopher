@@ -340,6 +340,7 @@ func TestHostileClients(t *testing.T) {
 			}
 			t.Run("connections", func(t *testing.T) { testHostileConnections(t, k) })
 			t.Run("thieves", func(t *testing.T) { testThieves(t, k) })
+			t.Run("files", func(t *testing.T) { testSpoiltFiles(t, k) })
 			if jars := os.Getenv("GOPHER_PLUGINS"); jars != "" && hostProgram() != "" {
 				t.Run("protocollib", func(t *testing.T) {
 					with := *k
@@ -610,5 +611,53 @@ func testThieves(t *testing.T, k *kit) {
 			t.Errorf("%d of %s, want %d", got, name, want)
 		}
 	}
+	r.stop()
+}
+
+// testSpoiltFiles stores items whose data is nested as deep as a packet may have it, which is too deep once a file is around them.
+func testSpoiltFiles(t *testing.T, k *kit) {
+	dir := k.folder(t, "gamemode=creative\n")
+	r := k.start(t, dir)
+	v := r.villain("Mallory")
+	const depth = 512
+	var deep wire.Writer
+	for range depth {
+		deep.Raw([]byte{10, 0, 1, 'a'}) // an unnamed compound at first, whose only entry is the next one
+	}
+	data := append([]byte{10}, deep.B[:len(deep.B)-4]...)
+	data = append(data, make([]byte, depth)...)
+	stone, custom := k.data.ID("minecraft:item", "minecraft:stone"), k.data.ID("minecraft:data_component_type", "minecraft:custom_data")
+	for _, slot := range []int16{36, -1} {
+		v.send("set_creative_mode_slot", func(w *wire.Writer) {
+			w.I16(slot)
+			w.VarInt(1)
+			w.VarInt(int32(stone))
+			w.VarInt(1)
+			w.VarInt(0)
+			w.VarInt(int32(custom))
+			w.VarInt(int32(len(data)))
+			w.Raw(data)
+		})
+	}
+	r.command("give Mallory minecraft:diamond 7")
+	r.command("summon minecraft:armor_stand 0.5 -60 0.5")
+	has := func(what string) {
+		t.Helper()
+		for item, want := range map[string]int{"stone": 1, "diamond": 7} {
+			r.command("clear Mallory minecraft:" + item + " 0")
+			if got := r.expect(regexp.MustCompile(`(Found \d+ matching|No items were found on)`), patience); got != fmt.Sprintf("Found %d matching", want) {
+				t.Errorf("%s: %s of %s, want %d", what, got, item, want)
+			}
+		}
+	}
+	has("before the restart")
+	r.stop()
+	r = k.start(t, dir)
+	v = r.villain("Mallory")
+	has("after the restart")
+	r.command("kill @e[type=armor_stand]")
+	r.says("Killed Armor Stand")
+	r.command("kill @e[type=item]")
+	r.says("Killed Stone")
 	r.stop()
 }

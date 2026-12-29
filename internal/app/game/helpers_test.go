@@ -38,6 +38,9 @@ import (
 
 const patience = 20 * time.Second
 
+// haste is how many times as fast as usual the ticks of the servers that start next follow each other.
+var haste = time.Duration(1)
+
 type testLog struct {
 	mu    sync.Mutex
 	lines []string
@@ -206,7 +209,7 @@ func start(t *testing.T, d *disk, change func(*Options)) *rig {
 	crashes := filepath.Join(t.TempDir(), "crash")
 	pool, background := work.NewPool(2), work.NewBackground(2, func(p *work.Panic) { t.Errorf("a job failed: %v", p) })
 	r.server = server.New(server.Options{
-		Clock: tick.Clock{Now: clock.Now, Pause: runtime.Gosched}, Pool: pool, Slots: arena, Log: r.log,
+		Clock: tick.Clock{Now: func() time.Duration { return clock.Now() * haste }, Pause: runtime.Gosched}, Pool: pool, Slots: arena, Log: r.log,
 		CrashDir: crashes, Exit: func(int) { t.Error("the server gave up") },
 		Assemble: func(_ context.Context, srv *server.Server) (*server.Game, error) {
 			o := Options{
