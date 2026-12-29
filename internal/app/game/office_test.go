@@ -2,6 +2,7 @@ package game
 
 import (
 	"slices"
+	"sync/atomic"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
@@ -14,7 +15,7 @@ func TestOffice(t *testing.T) {
 	r, _ := startWithAtlas(t)
 	arena := r.create(arena(stoneFloor))
 	a, b := r.join("Alice"), r.join("Bob")
-	saved := false
+	var saved atomic.Bool
 	r.do(func() {
 		o := r.Office()
 		if len(o.Online()) != 2 || o.Online()[0].Name != "Alice" || !o.AddrOf(o.Online()[0].ID).IsValid() || o.AddrOf([16]byte{9}).IsValid() {
@@ -34,9 +35,9 @@ func TestOffice(t *testing.T) {
 		o.SetAutosave(true)
 		o.Say(text.Plain("to Bob"), true, [][16]byte{o.Online()[1].ID, {9}})
 		o.Say(text.Plain("to all"), false, nil)
-		o.Save(false, func(err error) { saved = err == nil })
+		o.Save(false, func(err error) { saved.Store(err == nil) })
 	})
-	r.until("the end of saving", func() bool { return saved })
+	r.until("the end of saving", saved.Load)
 	r.do(func() {
 		if begun, done := r.Office().Saves(); begun != 1 || done != 1 {
 			t.Errorf("saved %d and %d times", begun, done)
