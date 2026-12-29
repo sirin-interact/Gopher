@@ -20,6 +20,7 @@ func (b *Blocks) learnForms() {
 	b.snow = b.group("snow")
 	b.breath, b.storm = b.data.ID("minecraft:particle_type", "minecraft:gust_emitter_small"), b.data.ID("minecraft:particle_type", "minecraft:gust_emitter_large")
 	b.small, b.large = b.data.ID("minecraft:particle_type", "minecraft:explosion"), b.data.ID("minecraft:particle_type", "minecraft:explosion_emitter")
+	b.unsung = b.table.Class("FlowerPotBlock", "CampfireBlock", "JukeboxBlock", "RespawnAnchorBlock")
 	b.learnBeings()
 	byClass := map[string]registry.ID{}
 	for i := range b.data.Blocks {

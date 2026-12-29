@@ -200,9 +200,13 @@ func (s *Entities) wearSlot(p *Player, slot int, gear uint8, was item.Stack, poi
 		p.Inventory.Set(slot, left)
 	}
 	if broke {
+		s.env.Count.Add(p.Entity, feat.Broken, s.data.Items[st.Item].Key, 1)
 		s.shatter(p.Entity, gear)
 	}
 }
+
+// Shatter shows how an item breaks that a being holds or wears.
+func (s *Entities) Shatter(e *entity.Entity, gear uint8) { s.shatter(e, gear) }
 
 func (s *Entities) shatter(e *entity.Entity, gear uint8) {
 	if code, err := s.data.EntityEvent(breakings[gear]); err == nil {

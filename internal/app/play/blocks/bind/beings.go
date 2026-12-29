@@ -289,6 +289,14 @@ func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, pushed map[entity.ID]g
 
 func (b *Beings) Thunder(l *tick.Level, at geom.BlockPos, rod bool) { b.Ents.Thunder(l, at, rod) }
 
+func (b *Beings) Shatter(e *entity.Entity, off bool) {
+	gear := entities.MainHand
+	if off {
+		gear = entities.OffHand
+	}
+	b.Ents.Shatter(e, gear)
+}
+
 func (b *Beings) PlayerBehind(e *entity.Entity) entity.ID { return b.Ents.PlayerBehind(e) }
 
 func (b *Beings) Warn(l *tick.Level, at geom.BlockPos, who *entity.Entity) (level int32, ok bool) {

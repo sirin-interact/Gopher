@@ -92,7 +92,9 @@ func (x player) Builds(at geom.BlockPos, s registry.State) bool {
 }
 
 func (x player) Fits(off bool, on geom.BlockPos) bool { return x.fits(off, false, on) }
-func (x player) Digs(at geom.BlockPos) bool           { return x.Allowed(at, block.Air) && x.fits(false, true, at) }
+func (x player) Digs(at geom.BlockPos) bool {
+	return x.Allowed(at, block.Air) && x.fits(false, true, at)
+}
 
 func (x player) fits(off, breaks bool, at geom.BlockPos) bool {
 	return x.p.Mode != entities.Adventure || x.h.Fits != nil && x.h.Fits(x.Level(), x.Held(off), breaks, at)

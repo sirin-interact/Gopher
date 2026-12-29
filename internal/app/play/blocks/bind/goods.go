@@ -338,7 +338,11 @@ func (g *Goods) IsWater(s item.Stack) bool {
 
 func (g *Goods) Washed(s item.Stack) (item.Stack, bool) {
 	t := &g.Items.Types
-	if g.Items.Tagged("minecraft:item", "minecraft:dyeable", s.Item) && g.Items.Has(s, t.DyedColor) {
+	dyed := key.Key("minecraft:cauldron_can_remove_dye")
+	if _, known := g.Items.Data.TagsOf("minecraft:item")[dyed]; !known {
+		dyed = "minecraft:dyeable"
+	}
+	if g.Items.Tagged("minecraft:item", dyed, s.Item) && g.Items.Has(s, t.DyedColor) {
 		one := s.WithCount(1)
 		return g.Items.Without(one, t.DyedColor), true
 	}

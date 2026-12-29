@@ -56,6 +56,7 @@ type Env struct {
 	Settings func(*tick.Level) Settings
 	// Feats hears of what players do that advancements ask for.
 	Feats feat.Hear
+	Count feat.Count
 	Seed  uint64
 	World int64 // seed of the terrain, which decides where slimes live
 }

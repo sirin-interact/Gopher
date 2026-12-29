@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks/flora"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -31,7 +32,7 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 	env := blocks.Env{
 		Data: o.Data, Items: g.goods, Goods: g.goods, Spoils: g.goods, Flora: flora.New(table), Rules: rules{g}, Sky: heavens{g}, Audience: g.publisher,
 		Beings: g.beings, Machines: orders{g}, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, Settings: func(l *tick.Level) blocks.Settings { return g.landOf(l.Dim).settings.Blocks }, Chained: o.Chained, Frozen: o.Frozen, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals, Structures: g.workStructure,
-		Feat: g.progress.Feat, Feats: g.feats,
+		Feat: g.progress.Feat, Feats: g.feats, Count: g.counts,
 	}
 	env.Listener = mining{blocks.Quiet{}, g}
 	if g.api != nil {
@@ -42,7 +43,7 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 		return err
 	}
 	g.entities.SetFeeling(g.blocks)
-	g.windows = bind.Screens{Blocks: g.blocks, Ents: g.entities, Log: g.log, Rest: furniture{g}, Maps: shelf{g.atlas}, Of: func(p *entities.Player) *container.Screen {
+	g.windows = bind.Screens{Blocks: g.blocks, Ents: g.entities, Log: g.log, Rest: furniture{g}, Maps: shelf{g.atlas}, Count: g.counts, Of: func(p *entities.Player) *container.Screen {
 		if who := g.byBody[p.ID]; who != nil {
 			return who.screen
 		}
@@ -221,6 +222,7 @@ func (g *Game) useOn(p *person, m in.UseOn) {
 	by := g.blocks.ClickOn(p.hand, &m)
 	if by == blocks.Passed && p.click.item && p.alive() && p.hand.Fits(m.Off, m.Pos) && (g.markBanner(p, &m) || m.Face <= geom.East && g.blocks.Reaches(p.hand, m.Pos) && g.entities.UseOn(p.body, m.Off, m.Pos, m.Face, m.Cursor)) {
 		by = blocks.ByItem
+		g.counts(p.body.Entity, feat.Used, g.data.Items[held.Item].Key, 1)
 	}
 	if by != blocks.Passed {
 		g.used(p, m.Off)

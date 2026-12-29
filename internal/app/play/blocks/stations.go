@@ -47,6 +47,12 @@ func cauldronMeasure(l *level, _ pos, s state) int {
 	return l.b.table.Get(s, block.Level)
 }
 
+// poured are the statistics of a cauldron.
+var poured = map[Pour]key.Key{
+	BucketFill: "minecraft:use_cauldron", BucketEmpty: "minecraft:fill_cauldron", BottleFill: "minecraft:use_cauldron", BottleEmpty: "minecraft:use_cauldron",
+	BannerWash: "minecraft:clean_banner", ArmorWash: "minecraft:clean_armor", ShulkerWash: "minecraft:clean_shulker_box",
+}
+
 func useCauldronWith(l *level, p pos, s state, c *Click) result {
 	k, t := &l.b.known, l.b.table
 	id := c.Stack.Item
@@ -56,6 +62,7 @@ func useCauldronWith(l *level, p pos, s state, c *Click) result {
 		if !l.stir(p, s, next, why, c.By.Body()) {
 			return refused
 		}
+		l.b.env.Count.Once(c.By.Body(), poured[why])
 		l.sound(p, sound, 1, 1, 0)
 		l.swapFor(c, to)
 		return done
@@ -96,6 +103,7 @@ func useCauldronWith(l *level, p pos, s state, c *Click) result {
 			if !l.stir(p, s, l.lowered(s), why, c.By.Body()) {
 				return refused
 			}
+			l.b.env.Count.Once(c.By.Body(), poured[why])
 			l.swapFor(c, washed)
 			return done
 		}
@@ -171,10 +179,13 @@ func struckCandle(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
 
 func cakeMeasure(l *level, _ pos, s state) int { return 14 - 2*l.b.table.Get(s, block.Bites) }
 
+const eatsCake = "minecraft:eat_cake_slice"
+
 func useCake(l *level, p pos, s state, c *Click) result {
 	if !c.By.Feed(2, 0.1) {
 		return passed
 	}
+	l.b.env.Count.Once(c.By.Body(), eatsCake)
 	t := l.b.table
 	if n := t.Get(s, block.Bites); n < 6 {
 		l.set(p, t.With(s, block.Bites, n+1), notify)
@@ -208,6 +219,7 @@ func useCandleCake(l *level, p pos, s state, c *Click) result {
 	if cake == block.Air || !c.By.Feed(2, 0.1) {
 		return passed
 	}
+	l.b.env.Count.Once(c.By.Body(), eatsCake)
 	l.spoil(&Broken{Pos: p, State: s, By: c.By.Body()})
 	l.set(p, l.b.table.With(cake, block.Bites, 1), notify)
 	return done
@@ -455,6 +467,7 @@ func usePotWith(l *level, p pos, s state, c *Click) result {
 		return refused
 	}
 	l.set(p, planted, notify)
+	l.b.env.Count.Once(c.By.Body(), "minecraft:pot_flower")
 	l.spend(c)
 	return done
 }

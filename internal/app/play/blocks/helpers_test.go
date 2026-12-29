@@ -327,6 +327,8 @@ type crowd struct {
 	darkened []int32
 	hushed   bool
 	sneaks   bool
+
+	shattered int
 }
 
 type flash struct {
@@ -411,6 +413,7 @@ func (c *crowd) Hurt(_ *entity.Entity, damage key.Key, amount float32, _, _ *ent
 	}
 	c.hurt[damage] += amount
 }
+func (c *crowd) Shatter(*entity.Entity, bool)   { c.shattered++ }
 func (*crowd) Ignite(*entity.Entity, int32)     {}
 func (c *crowd) InPortal(*entity.Entity, Place) { c.portals++ }
 func (*crowd) Douse(*entity.Entity) bool        { return false }

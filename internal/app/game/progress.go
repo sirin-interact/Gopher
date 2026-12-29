@@ -24,6 +24,13 @@ func (g *Game) feats(by *entity.Entity, f feat.Feat) {
 	}
 }
 
+// counts adds to the statistics of players.
+func (g *Game) counts(by *entity.Entity, kind, name key.Key, n int64) {
+	if p := g.personOf(by); p != nil {
+		p.count(kind, name, uint64(n))
+	}
+}
+
 // newProgress runs before the entities and blocks exist, because they tell it what happens.
 func (g *Game) newProgress() *progress.Service {
 	o := &g.opt.Advancements

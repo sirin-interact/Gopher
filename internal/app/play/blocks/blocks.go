@@ -57,6 +57,7 @@ type Env struct {
 	Conceals func(*tick.Level, geom.BlockPos) bool
 	// Feats hears of what players do that advancements ask for.
 	Feats feat.Hear
+	Count feat.Count
 	// Frozen are the classes of blocks that keep their state, whatever is next to them.
 	Frozen []string
 	// Feat hears of what players can be proud of. by is who or what is at work, nil for a machine. It may be nil.
@@ -149,6 +150,8 @@ type Beings interface {
 	Signal(l *tick.Level, at geom.BlockPos, side geom.Face) int
 	// Dislodge takes something off its wall. It returns false for everything that does not hang.
 	Dislodge(*entity.Entity) bool
+	// Shatter shows how what a player holds breaks.
+	Shatter(e *entity.Entity, off bool)
 	// Tie lets a player tie what it leads to a fence. It returns false when there is nothing.
 	Tie(by *entity.Entity, at geom.BlockPos, off bool) bool
 	// CargoIn returns a vehicle inside of a box that carries something, and what that is, or nil. Cargo asks one vehicle.
@@ -251,8 +254,9 @@ type Blocks struct {
 	candleCakes          []state       // by the block of the candle
 	potted               []state       // by the block of the plant
 	emptyPot             state
-	buds                 [4]state // of amethyst, the smallest first
-	meadow               []state  // flowers that sprout from bone meal
+	buds                 [4]state  // of amethyst, the smallest first
+	meadow               []state   // flowers that sprout from bone meal
+	unsung               block.Set // blocks that count items put into them in their own way
 	older                []registry.ID
 	younger              []registry.ID // what older leads from
 	waxed                []bool

@@ -3,6 +3,7 @@ package entities
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -15,6 +16,8 @@ const (
 	spikeExtra  = 2.5  // blocks a fall on a spike counts more
 	spikeDamage = 2
 	bigFall     = 4 // damage of falls with the loud sound
+
+	countedFall = 2 // blocks from which on a fall is one for the statistics
 
 	glideDrop  = 0.5 // blocks per tick, a flight that sinks more slowly is no fall
 	glideCount = 1   // blocks that it counts all the same
@@ -60,6 +63,9 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 func (s *Entities) land(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 	if p, ok := e.Logic.(*Player); ok && p.Abilities.MayFly {
 		return
+	}
+	if l.Fallen >= countedFall {
+		s.env.Count.Add(e, feat.Custom, "minecraft:fall_one_cm", int64(math.Round(min(l.Fallen, math.MaxInt32)*100)))
 	}
 	damage, points := s.impact(r.space, e, &e.Body, l, d)
 	if points <= 0 {

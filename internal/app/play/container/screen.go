@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -39,6 +40,8 @@ type Player interface {
 type Screen struct {
 	Inv   *inventory.Inventory
 	Books BookLimit
+	// Count adds to a statistic of the player. It may be nil.
+	Count func(kind, name key.Key, n int64)
 
 	book     *recipe.Book
 	player   Player

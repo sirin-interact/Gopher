@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
@@ -106,6 +107,7 @@ func (e *enchanting) take(n int32) {
 	p.SetEnchantSeed(int32(uint32(p.Rand().IntN(math.MaxUint32 + 1))))
 	p.AddLevels(-min(price, p.Levels()))
 	e.window.used()
+	e.screen.count(feat.Custom, "minecraft:enchant_item", 1)
 	if tell := e.screen.hooks.Enchanted; tell != nil {
 		tell(made, price)
 	}

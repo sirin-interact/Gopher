@@ -243,6 +243,9 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 		l.scatter(at, loot)
 		return true
 	}
+	if tool.Wear > 0 || len(tool.Rules) > 0 {
+		b.env.Count.Add(p.Body(), feat.Used, b.data.Items[broken.Tool.Item].Key, 1)
+	}
 	if held := p.Held(false); (b.table.Info(s).Hardness != 0 || b.cuts(held, s)) && tool.Wear > 0 && item.Equal(held, broken.Tool) {
 		b.wear(p, false, held, tool.Wear)
 	}

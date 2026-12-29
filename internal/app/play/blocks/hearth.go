@@ -68,6 +68,7 @@ func useCampfireWith(l *level, p pos, _ state, c *Click) result {
 			g.food.Set(i, c.Stack.WithCount(1))
 			g.done[i], g.needed[i] = 0, ticks
 			l.spend(c)
+			l.b.env.Count.Once(c.By.Body(), "minecraft:interact_with_campfire")
 			l.refresh(p)
 			return done
 		}

@@ -5,9 +5,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -23,6 +25,20 @@ type Screens struct {
 	Rest Windows
 	// Maps knows the maps of the server. While it is nil, a cartography table only copies them.
 	Maps container.Maps
+	// Count adds to the statistics of players. It may be nil.
+	Count feat.Count
+}
+
+// visits are the statistics of opened windows by the class of their block.
+var visits = map[string]key.Key{
+	"ChestBlock": "minecraft:open_chest", "CopperChestBlock": "minecraft:open_chest", "WeatheringCopperChestBlock": "minecraft:open_chest",
+	"TrappedChestBlock": "minecraft:trigger_trapped_chest", "BarrelBlock": "minecraft:open_barrel", "ShulkerBoxBlock": "minecraft:open_shulker_box",
+	"EnderChestBlock": "minecraft:open_enderchest", "DispenserBlock": "minecraft:inspect_dispenser", "DropperBlock": "minecraft:inspect_dropper",
+	"HopperBlock": "minecraft:inspect_hopper", "FurnaceBlock": "minecraft:interact_with_furnace", "BlastFurnaceBlock": "minecraft:interact_with_blast_furnace",
+	"SmokerBlock": "minecraft:interact_with_smoker", "BrewingStandBlock": "minecraft:interact_with_brewingstand", "LecternBlock": "minecraft:interact_with_lectern",
+	"CraftingTableBlock": "minecraft:interact_with_crafting_table", "AnvilBlock": "minecraft:interact_with_anvil", "BeaconBlock": "minecraft:interact_with_beacon",
+	"GrindstoneBlock": "minecraft:interact_with_grindstone", "LoomBlock": "minecraft:interact_with_loom", "SmithingTableBlock": "minecraft:interact_with_smithing_table",
+	"StonecutterBlock": "minecraft:interact_with_stonecutter", "CartographyTableBlock": "minecraft:interact_with_cartography_table",
 }
 
 var _ Windows = (*Screens)(nil)
@@ -116,8 +132,14 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 		s.Rest.Open(p, at, w)
 		return
 	}
-	if window != nil && screen.Open(window, s.title(at, &w)) && window.Station.Closed != nil {
+	if window == nil || !screen.Open(window, s.title(at, &w)) {
+		return
+	}
+	if window.Station.Closed != nil {
 		s.Blocks.Opened(at.Level, at.Pos)
+	}
+	if name := visits[s.Blocks.Table().Data.BlockOf(at.State).Class]; name != "" && p.Mode != entities.Spectator {
+		s.Count.Once(p.Entity, name)
 	}
 }
 

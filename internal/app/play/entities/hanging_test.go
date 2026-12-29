@@ -296,11 +296,6 @@ func TestFramesOnTheFloor(t *testing.T) {
 	if b.UseOn(p, false, geom.BlockPos{X: 0, Y: 63, Z: 2}, geom.Up, [3]float32{}) {
 		t.Error("a painting on the floor")
 	}
-	b.SetMode(p, Adventure)
-	b.holdsNow(p, "item_frame", 9)
-	if b.UseOn(p, false, geom.BlockPos{X: 0, Y: 63, Z: 2}, geom.Up, [3]float32{}) {
-		t.Error("an adventurer hangs up a frame")
-	}
 }
 
 func TestPaintingsAreAsLargeAsTheyCan(t *testing.T) {

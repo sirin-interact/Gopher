@@ -112,6 +112,9 @@ func (l *level) click(at pos, c *Click) result {
 	if useBlock && !(c.By.Sneaking() && hands) {
 		if k.useWith != nil && !empty(c.Stack) {
 			if r := k.useWith(l, at, s, c); r != passed {
+				if r == done && !l.b.table.In(s, l.b.unsung) {
+					l.b.countUse(c)
+				}
 				return r
 			}
 		}
@@ -124,7 +127,16 @@ func (l *level) click(at pos, c *Click) result {
 	if !useItem || empty(c.Stack) {
 		return passed
 	}
-	return l.apply(at, c)
+	r := l.apply(at, c)
+	if r == done {
+		l.b.countUse(c)
+	}
+	return r
+}
+
+// countUse adds the item of a click to the statistics.
+func (b *Blocks) countUse(c *Click) {
+	b.env.Count.Add(c.By.Body(), feat.Used, b.data.Items[c.Stack.Item].Key, 1)
 }
 
 func byBlock(r result) result {
@@ -235,7 +247,11 @@ func (b *Blocks) wear(p Player, off bool, held item.Stack, points int32) {
 	lost = b.env.Listener.Wearing(p, off, points, lost)
 	// The listener may have changed the item, but only the same kind of tool wears off.
 	if now := p.Held(off); lost > 0 && now.Item == held.Item && now.Count > 0 {
-		p.SetHeld(off, b.env.Items.Worn(now, lost))
+		left := b.env.Items.Worn(now, lost)
+		if p.SetHeld(off, left); empty(left) {
+			b.env.Count.Add(p.Body(), feat.Broken, b.data.Items[now.Item].Key, 1)
+			b.env.Beings.Shatter(p.Body(), off)
+		}
 	}
 }
 
@@ -422,11 +438,17 @@ func (l *level) attack(p Player, at pos, s state) {
 
 // Use handles the use of an item in the air: buckets, bottles and plants that float find their own target.
 func (b *Blocks) Use(p Player, off bool) bool {
-	l, k := b.of(p.Level()), &b.known
+	l := b.of(p.Level())
 	c := &Click{By: p, Off: off, Stack: p.Held(off)}
-	if empty(c.Stack) || p.Spectator() {
+	if empty(c.Stack) || p.Spectator() || !l.useInAir(c) {
 		return false
 	}
+	b.countUse(c)
+	return true
+}
+
+func (l *level) useInAir(c *Click) bool {
+	b, k, p, off := l.b, &l.b.known, c.By, c.Off
 	switch id := c.Stack.Item; {
 	case id == k.bucket:
 		return l.scoop(c)

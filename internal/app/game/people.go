@@ -18,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -51,6 +52,8 @@ type person struct {
 	camera   camera
 	swings   [2]uint64 // until when the main and the other arm swing
 	pearls   []*pearl
+	mount    entity.ID // what it rode in the last tick
+	seat     geom.Vec3 // where it was then
 }
 
 func (p *person) Send(m out.Message) {
@@ -93,6 +96,7 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	if g.opt.Books != (container.BookLimit{}) {
 		p.screen.Books = g.opt.Books
 	}
+	p.screen.Count = func(kind, name key.Key, n int64) { p.count(kind, name, uint64(n)) }
 	g.progress.Load(body, saved)
 	var at entities.Place
 	if known {
