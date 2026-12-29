@@ -130,7 +130,7 @@ func tryBedWars(e *evening) {
 		admin(fmt.Sprintf("pos%d", i+1), fmt.Sprintf("Position %d", i+1))
 	}
 	admin("spec", "Spectator spawn")
-	for _, option := range []string{"minplayers 2", "pausecountdown 11", "time 600", "config holoAboveBed false", "config spawnerholograms false"} {
+	for _, option := range []string{"minplayers 2", "pausecountdown 11", "time 600"} {
 		admin(option, "")
 	}
 	for _, team := range []struct {
