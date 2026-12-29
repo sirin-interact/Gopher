@@ -63,6 +63,8 @@ type Options struct {
 	// begin to flow, and blocks take the form that their neighbours give them. Tick goroutine only. Nil leaves everything as it was made.
 	Settle   func(l *tick.Level, places []geom.BlockPos)
 	Listener Listener // nil without plugins
+	// Linger is how many ticks a chunk stays after its last ticket. Nil stands for ten seconds.
+	Linger func(*world.Dimension) int
 	// AutoSave is the number of ticks between two saves of a chunk, 0 for never.
 	AutoSave func(*world.Dimension) int
 }
@@ -162,6 +164,9 @@ func New(o Options) (*Service, error) {
 	}
 	if o.Listener == nil {
 		o.Listener = silence{}
+	}
+	if o.Linger == nil {
+		o.Linger = func(*world.Dimension) int { return unloadDelay }
 	}
 	if o.Memory == nil {
 		o.Memory = func() (int64, int64) { return 0, 1 }

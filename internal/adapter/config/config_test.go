@@ -133,7 +133,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 48+58+182 || count["silent"] != 7+20+15+4+6+21 {
+	if count["honoured"] != 48+58+182+19 || count["silent"] != 55 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -141,9 +141,9 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 		root         *yaml.Node
 		count        int
 	}{
-		{"server.properties", "", unsupported.properties, 17},
-		{"global", "", unsupported.global, 36},
-		{"world", "", unsupported.world, 88},
+		{"server.properties", "", unsupported.properties, 16},
+		{"global", "", unsupported.global, 44},
+		{"world", "", unsupported.world, 96},
 		{"spigot", "", unsupported.spigot, 2},
 		{"spigot", "world-settings.default.", unsupported.spigotWorld, 7},
 	} {
@@ -178,6 +178,24 @@ func eachLeaf(prefix string, table *yaml.Node, f func(key string, leaf *yaml.Nod
 			f(prefix+name, n)
 		}
 	})
+}
+
+func TestFormerNames(t *testing.T) {
+	_, log := one(t, "global", "commands.time-command-affects-all-worlds", "true")
+	if len(log.warn) != 1 || !strings.Contains(log.warn[0], ": commands.time-command-affects-all-worlds in "+globalPath) {
+		t.Errorf("%q", log.warn)
+	}
+	_, log = one(t, "world", "entities.behavior.nerf-pigmen-from-nether-portals", "true")
+	if len(log.warn) != 1 || !strings.Contains(log.warn[0], ": entities.behavior.nerf-pigmen-from-nether-portals in "+worldPath) {
+		t.Errorf("%q", log.warn)
+	}
+	if _, log = one(t, "world", "entities.behavior.nerf-pigmen-from-nether-portals", "false"); len(log.warn) != 0 {
+		t.Errorf("%q", log.warn)
+	}
+	c, _ := files{globalPath: "misc: {strict-advancement-dimension-check: true}\nadvancements: {strict-dimension-check: false}\n"}.load(t)
+	if c.StrictAdvancements {
+		t.Error("the former name wins")
+	}
 }
 
 func TestUnsupportedDefaultsAreSilent(t *testing.T) {

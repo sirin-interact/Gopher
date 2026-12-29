@@ -41,7 +41,7 @@ func (p *Player) Settled(f func()) {
 func (s *Entities) lastWill(p *Player, d *Death) {
 	l := s.Level(p.Entity)
 	if s.rule(l, "minecraft:show_death_messages") {
-		m := s.deathMessage(p, d.Source)
+		m := s.deathMessage(p.Entity, &p.Living, d.Source)
 		d.Message = &m
 	}
 	if p.Mode == Spectator || s.rule(l, "minecraft:keep_inventory") {
@@ -167,9 +167,9 @@ func dotted(name string) string {
 	return string(b)
 }
 
-func (s *Entities) deathMessage(p *Player, src Source) text.Text {
-	h, victim := s.hurtOf(src.Type), s.NameOf(p.Entity)
-	if h.fallMessage && p.fellFrom > highDrop {
+func (s *Entities) deathMessage(e *entity.Entity, l *Living, src Source) text.Text {
+	h, victim := s.hurtOf(src.Type), s.NameOf(e)
+	if h.fallMessage && l.fellFrom > highDrop {
 		return translate("death.fell.accident.generic", victim)
 	}
 	name := "death.attack." + h.message
@@ -178,7 +178,7 @@ func (s *Entities) deathMessage(p *Player, src Source) text.Text {
 		by = src.Direct
 	}
 	if by == nil {
-		if by = s.culprit(p.Entity, &p.Living); by != nil {
+		if by = s.culprit(e, l); by != nil {
 			return translate(name+".player", victim, s.NameOf(by))
 		}
 		return translate(name, victim)

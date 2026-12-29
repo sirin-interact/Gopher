@@ -17,6 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/play/cartography"
 	"github.com/sirin-interact/gopher/internal/app/publish"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -162,8 +163,8 @@ func (l *lands) orUsual(dim key.Key, name string) *land {
 func (l *lands) world(dim key.Key, name string) game.World {
 	w := l.orUsual(dim, name)
 	return game.World{
-		Radius: l.site.settings.MaxWorldSize, OpenSigns: w.SignsInSpawnProtection, NoTreasure: !w.TreasureMaps, OldTreasures: w.OldTreasures, Frames: cartography.Frames{Marks: w.FramedMaps.Marks, Every: w.FramedMaps.Every}, PortalFar: !w.PortalSearchScaled, Beings: beingsOf(&w.World, dim), Blocks: blocksOf(&w.World),
-		Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, PortalSearch: w.PortalSearchRadius, Generator: w.generator, AntiXray: publish.AntiXray(w.AntiXray), Reach: func(kind registry.ID) int32 { return w.reach[kind] },
+		Radius: l.site.settings.MaxWorldSize, OpenSigns: w.SignsInSpawnProtection, NoTreasure: !w.TreasureMaps, OldTreasures: w.OldTreasures, Frames: cartography.Frames{Marks: w.FramedMaps.Marks, Every: w.FramedMaps.Every}, PortalFar: !w.PortalSearchScaled, Beings: beingsOf(&w.World, dim), Blocks: blocksOf(&w.World, l.site.settings),
+		Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, Linger: int(w.UnloadDelay / tick.Period), PortalSearch: w.PortalSearchRadius, Generator: w.generator, AntiXray: publish.AntiXray(w.AntiXray), Reach: func(kind registry.ID) int32 { return w.reach[kind] },
 	}
 }
 

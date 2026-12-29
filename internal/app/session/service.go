@@ -160,6 +160,7 @@ type Options struct {
 	NameOf    func(*Player) text.Text                            // how messages call a player, nil for Name
 	Static    []out.Message                                      // sent to everybody after the login, such as recipes
 	Settings  Settings
+	WorldName func(*tick.Level) string    // for the log, nil for the name of the dimension
 	Changed   func(before, now *Settings) // hears of every change, may be nil
 	Log       tick.Logger
 }
@@ -211,6 +212,9 @@ func New(o Options) *Service {
 	}
 	if s.events == nil {
 		s.events = NoEvents{}
+	}
+	if s.opt.WorldName == nil {
+		s.opt.WorldName = func(l *tick.Level) string { return string(l.Dim.Key) }
 	}
 	if s.opt.NameOf == nil {
 		s.opt.NameOf = (*Player).Name

@@ -44,6 +44,7 @@ import (
 type World struct {
 	Simulation int    // chunks around a player that run
 	AutoSave   int    // ticks between two saves of a chunk, 0 for never
+	Linger     int    // ticks that a chunk stays when nobody needs it any more
 	Generator  string // the plugin that makes the chunks, empty for none
 	// PortalSearch is how many blocks away a nether portal belongs to another one.
 	PortalSearch int
@@ -131,6 +132,8 @@ type Options struct {
 
 	Advancements Advancements
 	Books        container.BookLimit // the zero value for the usual one
+	Obituaries   Obituaries
+	PauseAfter   int // seconds without players after which the worlds stand still, not more than 0 for never
 
 	// Known finds a player who has been here, by name or id, without waiting. Lookup may wait and runs on any goroutine; nil
 	// when nobody can be asked. Joined hears of everybody who comes in.
@@ -195,6 +198,7 @@ type Game struct {
 	portals      portals
 	leaving      []func() // what portals do at the end of the simulation
 
+	rest      rest
 	limits    limits
 	returning map[entity.ID]uint64 // the dead who wait for the land around their bed, with the tick in which they began
 
@@ -204,7 +208,7 @@ type Game struct {
 // New builds the game and registers its systems with the engine.
 func New(o Options) (*Game, error) {
 	g := &Game{opt: o, log: o.Log, data: o.Data, byBody: map[entity.ID]*person{}, shapes: entity.NewShapes(o.Data), rand: rand.New(rand.NewPCG(rand.Uint64(), 0)),
-		limits: usualLimits, returning: map[entity.ID]uint64{}}
+		limits: usualLimits, rest: rest{after: o.PauseAfter}, returning: map[entity.ID]uint64{}}
 	g.levels, g.templates = &levels{LevelStore: o.Levels, game: g}, newTemplates(g)
 	if o.Datapacks != nil {
 		g.packs = &packs{Game: g, store: o.Datapacks}
@@ -219,6 +223,7 @@ func New(o Options) (*Game, error) {
 		Engine: o.Engine, Pool: o.Pool, Background: o.Background, Workers: o.Workers, Clock: o.Clock, Log: o.Log, Data: o.Data,
 		Slots: o.Slots, Memory: o.Memory, Store: o.Chunks, Levels: g.levels, Generator: g.levels.maker, Entities: &herds{game: g}, Listener: listeners.chunks,
 		AutoSave: func(d *world.Dimension) int { return g.landOf(d).settings.AutoSave },
+		Linger:   func(d *world.Dimension) int { return g.landOf(d).settings.Linger },
 		Settle:   func(l *tick.Level, places []geom.BlockPos) { g.blocks.Finish(l, places) },
 	}); err != nil {
 		return nil, err
@@ -247,13 +252,14 @@ func New(o Options) (*Game, error) {
 		May: func(p *session.Player, level int, permission string) bool {
 			return o.Permissions.May(p.Op(), level, permission)
 		},
-		Settings: o.Sessions, Changed: g.switched, Log: o.Log,
+		Settings: o.Sessions, WorldName: func(l *tick.Level) string { return g.land(l).name }, Changed: g.switched, Log: o.Log,
 	})
 	if err := g.addBlocks(table); err != nil {
 		return nil, err
 	}
 	g.handle()
 	g.sessions.Attach(o.Engine)
+	o.Engine.AddInput(system{"rest", g.turnRest})
 	o.Engine.AddSerial(tick.Resting(system{"functions", g.turnFunctions}))
 	o.Engine.AddSerial(tick.Resting(system{"clocks, weather and borders", g.turnSky}))
 	o.Engine.AddSerial(system{"sleepers", g.turnNight})

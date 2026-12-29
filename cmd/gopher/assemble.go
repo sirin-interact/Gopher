@@ -289,6 +289,9 @@ func (s *site) rules(f *archive) (game.Options, error) {
 	}
 	autosave := uint64(c.AutoSaveInterval)
 	players := autosave
+	if c.PlayerSaveInterval >= 0 {
+		players = uint64(c.PlayerSaveInterval)
+	}
 	if !c.Save.Players {
 		players = 0
 	}
@@ -307,11 +310,12 @@ func (s *site) rules(f *archive) (game.Options, error) {
 			Full: c.Kick.ServerFull, NotWhitelisted: c.Kick.Whitelist, Flying: c.Kick.FlyingPlayer, Closed: c.Kick.Shutdown,
 		},
 		World: lands.world, Terrain: watchLand(s.helper), Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
-		SendRate: float32(max(c.ChunkRate, 0)), Chained: c.NeighborUpdates, Frozen: frozen(c), SaveEvery: autosave,
+		SendRate: chunkRate(c), Chained: c.NeighborUpdates, Frozen: frozen(c), SaveEvery: autosave,
 		Mode: c.Gamemode, ForceMode: c.ForceGamemode, OpLevel: c.OpLevel, FunctionLevel: &c.FunctionLevel,
 		SpawnProtection: c.SpawnProtection, NoCollisions: !c.PlayerCollisions, QuietConsole: !c.TellConsole, QuietRemote: !c.TellRemote,
 		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload, Keep: f.keeper.Keep,
 		Known: accounts.known, Joined: accounts.joined, Advancements: game.Advancements{Disabled: c.DisabledAdvancements, Strict: c.StrictAdvancements, Unsaved: !c.Save.Advancements},
+		PauseAfter: c.PauseWhenEmpty, Obituaries: game.Obituaries{Named: c.LogNamedDeaths, Villagers: c.LogVillagerDeaths},
 		Books: container.BookLimit{Page: c.BookPage, Share: c.BookShare},
 	}
 	if c.Unknown != nil {

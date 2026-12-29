@@ -11,11 +11,22 @@ anticheat:
           also-obfuscate: []
           dont-obfuscate: [minecraft:damage]
           sanitize-count: true
+chunk-loading-basic:
+  player-max-chunk-generate-rate: -1
 commands:
   ride-command-allow-player-as-vehicle: false
   server-side-dimension-suggestions: true
   suggest-player-names-when-null-tab-completions: true
+console:
+  enable-brigadier-completions: true
+  enable-brigadier-highlighting: true
 item-validation:
+  book:
+    author: 8192
+    page: 16384
+    title: 8192
+  display-name: 8192
+  lore-line: 8192
   resolve-selectors-in-books: false
 messages:
   kick:
@@ -36,6 +47,9 @@ packet-limiter:
       action: DROP
       interval: 4.0
       max-packet-rate: 5.0
+players:
+  auto-save:
+    max-per-tick: -1
 scoreboards:
   save-empty-scoreboard-teams: true
   track-plugin-scoreboards: false
@@ -43,14 +57,14 @@ spam-limiter:
   incoming-packet-threshold: 300
   recipe-spam-increment: 1
   recipe-spam-limit: 20
+  tab-spam-increment: 1
+  tab-spam-limit: 500
 stats:
   forced-custom-stat-values: {}
 time:
   affects-all-worlds: false
 unsupported-settings:
   allow-headless-pistons: false
-  allow-permanent-block-break-exploits: false
-  allow-piston-duplication: false
   allow-unsafe-end-portal-teleportation: false
   oversized-item-component-sanitizer:
     dont-sanitize: []

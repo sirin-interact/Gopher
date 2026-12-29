@@ -697,6 +697,8 @@ func newRig(t testing.TB) *rig {
 		Properties: func() Properties { return r.properties },
 		Enforce:    func(on bool) { r.properties.EnforceWhitelist = on },
 		WelcomeAs:  func(m entities.Mode) { r.properties.Mode = uint8(m) },
+		PauseAfter: func(seconds int) { r.properties.PauseAfter = int32(seconds) },
+		Awake:      func(on bool) { r.properties.Paused = !on },
 		Chunks:     ChunksOf(r.chunks), Blocks: r.blocks, Effects: potions{r.ether}, Commands: r.commands, Crowd: r.ether, Rules: r.ether, Difficulty: r.ether,
 		Clocks: r.ether, Sky: r.ether, Private: curtains{r.ether}, Spawns: r.ether, Borders: r.ether, Saver: r.ether, Stop: func() { r.stopped.Add(1) }, Restart: func() { r.stopped.Add(100) },
 		Boards: r.boards, Seat: func(p *entities.Player) boards.Seat { return seat{r.sessions.Of(p.ID)} },

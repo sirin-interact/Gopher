@@ -70,7 +70,7 @@ func (network) Dispatch()                                    {}
 func (network) Serve(ctx context.Context, _ port.Door) error { <-ctx.Done(); return nil }
 
 func usualWorld() World {
-	return World{Simulation: 2, Reach: func(registry.ID) int32 { return 5 }, Beings: entities.Usual(), Blocks: blocks.Usual()}
+	return World{Simulation: 2, Linger: 200, Reach: func(registry.ID) int32 { return 5 }, Beings: entities.Usual(), Blocks: blocks.Usual()}
 }
 
 // disk is what survives a restart.

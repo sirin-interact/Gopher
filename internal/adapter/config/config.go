@@ -151,7 +151,7 @@ func (c *Config) loadProperties() error {
 	file := layer{file: c.opt.PropertiesFile, root: parseProperties(data), flat: true}
 	c.properties = settings{layers: []layer{file, {file: "command line", root: mapping(c.opt.Properties), flat: true}}, warnf: c.warnf}
 	c.Properties = c.properties.server(c.opt.Version)
-	c.lookForUnsupported(file.file, "", file.root, unsupported.properties)
+	c.lookForUnsupported(file.file, "", file.root, unsupported.properties, nil)
 	c.reportRemoved(file.root)
 	if child(file.root, "white-list") == nil && c.Whitelist {
 		c.warnf("%s does not say whether the whitelist is on. Minecraft %s then turns it on, so only listed players can join. "+
@@ -215,7 +215,7 @@ func (c *Config) loadPaper() error {
 	layers = append(layers,
 		layer{file: c.opt.BukkitFile, root: bukkit, keys: bukkitGlobal, adapt: adaptOld, markup: section},
 		layer{file: c.opt.SpigotFile, root: spigot, keys: spigotGlobal, adapt: adaptOld, markup: ampersand},
-		layer{file: globalFile, root: global},
+		layer{file: globalFile, root: global, former: formerGlobal},
 	)
 	given := map[string]string{}
 	if c.opt.Universe != "" {
@@ -247,11 +247,11 @@ func (c *Config) loadPaper() error {
 		spigotWorld(c.opt.SpigotFile, c.perWorld, "default"),
 		paperWorld(worldFile, worlds),
 	}
-	c.lookForUnsupported(globalFile, "", global, unsupported.global)
-	c.lookForUnsupported(worldFile, "", worlds, unsupported.world)
-	c.lookForUnsupported(c.opt.SpigotFile, "", spigot, unsupported.spigot)
+	c.lookForUnsupported(globalFile, "", global, unsupported.global, formerGlobal)
+	c.lookForUnsupported(worldFile, "", worlds, unsupported.world, formerWorld)
+	c.lookForUnsupported(c.opt.SpigotFile, "", spigot, unsupported.spigot, nil)
 	entries(c.perWorld, func(name string, world *yaml.Node) {
-		c.lookForUnsupported(c.opt.SpigotFile, "world-settings."+name+".", world, unsupported.spigotWorld)
+		c.lookForUnsupported(c.opt.SpigotFile, "world-settings."+name+".", world, unsupported.spigotWorld, nil)
 	})
 	return nil
 }
@@ -282,7 +282,7 @@ func (c *Config) World(name string, files ...string) (World, error) {
 		}
 		if root != nil {
 			layers = append(layers, paperWorld(file, root))
-			c.lookForUnsupported(file, "", root, unsupported.world)
+			c.lookForUnsupported(file, "", root, unsupported.world, formerWorld)
 			c.reportUnsupported()
 			break
 		}

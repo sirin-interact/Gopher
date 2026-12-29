@@ -115,17 +115,26 @@ var plants = map[string][]key.Key{
 	"twisting-vines": {"minecraft:twisting_vines"}, "vine": {"minecraft:vine"}, "weeping-vines": {"minecraft:weeping_vines"}, "wheat": {"minecraft:wheat"},
 }
 
+// chunkRate is how fast chunks come to a player. Those from the disk may be slower than those that are only sent.
+func chunkRate(c *config.Config) float32 {
+	send, load := c.ChunkRate, c.LoadRate
+	if send <= 0 || load > 0 && load < send {
+		send = load
+	}
+	return float32(max(send, 0))
+}
+
 const usualGrowth = 100 // percent
 
 // blocksOf translates the settings of a world for everything that stands.
-func blocksOf(w *config.World) blocks.Settings {
+func blocksOf(w *config.World, c *config.Config) blocks.Settings {
 	s := blocks.Settings{
 		MostTNT: max(w.MaxTNTPerTick, 0), BlockTicks: w.BlockTicks, FluidTicks: w.FluidTicks,
 		Grass: int32(w.GrassSpread), DryFarm: int32(w.DryFarmland), WetFarm: int32(w.WetFarmland),
 		Cane: int32(w.Heights.Cane), Cactus: int32(w.Heights.Cactus), Bamboo: int32(w.Heights.Bamboo), Tops: int32(w.Heights.BambooLeast),
-		HopperPause: int32(w.Hopper.Transfer), HopperCheck: int32(w.Hopper.Check), HopperAmount: int32(w.Hopper.Amount), HopperQuiet: w.Hopper.Silent,
+		HopperPause: int32(w.Hopper.Transfer), HopperCheck: int32(w.Hopper.Check), HopperAmount: int32(w.Hopper.Amount), HopperQuiet: w.Hopper.Silent, HopperWaits: !w.Hopper.Eager,
 		NoFrost: !w.IceAndSnow, FireDelay: int32(w.FireTicks), PortalReach: int32(w.PortalCreateRadius),
-		Refills: refillsOf(w), CageEvery: int32(w.SpawnerTicks), AnchoredTNT: !w.TNTSwims, NoKnockback: !w.Knockback, HopperShortens: w.Hopper.Blind,
+		Refills: refillsOf(w), CageEvery: int32(w.SpawnerTicks), AnchoredTNT: !w.TNTSwims, NoKnockback: !w.Knockback, HopperShortens: w.Hopper.Blind, DoublingPistons: c.Exploits.PistonDuplication, BreakingPistons: c.Exploits.PermanentBlocks,
 	}
 	if w.TNTHeight.Set {
 		s.TNTCeiling = &w.TNTHeight.Value

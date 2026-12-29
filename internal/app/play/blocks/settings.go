@@ -25,6 +25,7 @@ type Settings struct {
 	HopperCheck  int32 // and after it had nothing to do
 	HopperAmount int32 // items that move together
 	HopperQuiet  bool  // plugins do not hear of it
+	HopperWaits  bool  // a hopper also pauses when there is no room for what it has
 
 	Thunder   int   // ticks of a chunk in a thunderstorm between two flashes, 0 for never
 	NoFrost   bool  // water does not freeze and snow does not lie
@@ -37,6 +38,9 @@ type Settings struct {
 	NoKnockback    bool  // explosions push no beings
 	HopperShortens bool  // it does not look for vehicles inside of full blocks
 
+	DoublingPistons bool // a block that goes in the middle of a stroke is moved all the same, as in the game
+	BreakingPistons bool // one that retracts takes away whatever is in the place of its head, as in the game
+
 	PortalReach int32 // blocks from a traveller within which a new portal is made
 }
 
@@ -44,7 +48,7 @@ type Settings struct {
 func Usual() Settings {
 	return Settings{
 		BlockTicks: 65536, FluidTicks: 65536, Grass: 1, DryFarm: 1, WetFarm: 1, Cane: 3, Cactus: 3, Bamboo: 16, Tops: 11,
-		HopperPause: 8, HopperCheck: 1, HopperAmount: 1, Thunder: usualThunder, FireDelay: 30, PortalReach: 16, CageEvery: 1,
+		HopperPause: 8, HopperCheck: 1, HopperAmount: 1, HopperWaits: true, Thunder: usualThunder, FireDelay: 30, PortalReach: 16, CageEvery: 1,
 	}
 }
 

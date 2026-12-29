@@ -30,6 +30,7 @@ type layer struct {
 	root   *yaml.Node
 	flat   bool              // names contain dots instead of being nested
 	keys   map[string]string // from the current name to the name in this file; nil when they are equal
+	former map[string]string // names that count when there is nothing under the current one
 	prefix string            // where root is inside the file
 	adapt  func(key, value string) (string, bool)
 	markup markup
@@ -52,6 +53,11 @@ func (l *layer) find(key string) (value, bool) {
 		n = child(l.root, key)
 	} else {
 		n = at(l.root, key)
+	}
+	if n == nil && l.former != nil {
+		if old, was := former(l.root, l.former, key); old != nil {
+			n, key = old, was
+		}
 	}
 	if n == nil {
 		return value{}, false

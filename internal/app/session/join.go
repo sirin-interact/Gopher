@@ -105,7 +105,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	p.arrive()
 
 	at := p.body.Body.Pos
-	s.log.Infof("%s logged in with entity id %d at (%v, %v, %v)", s.nameFor(p.profile.Name, p.link.Remote()), p.body.ID, at.X, at.Y, at.Z)
+	s.log.Infof("%s logged in with entity id %d at ([%s]%v, %v, %v)", s.nameFor(p.profile.Name, p.link.Remote()), p.body.ID, s.opt.WorldName(p.level), at.X, at.Y, at.Z)
 	message := coloured("yellow", "multiplayer.player.joined", s.opt.NameOf(p))
 	s.events.Joined(p, &message)
 	if p.gone {

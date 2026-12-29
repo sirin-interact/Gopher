@@ -258,15 +258,22 @@ func eventPiston(l *level, p pos, s state, what, _ uint8) bool {
 			pulls := what == pistonPulls && !t.Any(there, registry.Air) && l.movable(far, there, block.Opposite(facing), false, facing) &&
 				(t.Info(there).Push == registry.PushPull || l.kind(there).is(pistonBase))
 			if !pulls || !l.stroke(p, s, facing, false) {
-				l.set(front, block.Air, notify)
+				l.dropHead(front, facing)
 			}
 		}
 	} else {
-		l.set(front, block.Air, notify)
+		l.dropHead(front, facing)
 	}
 	l.sound(p, l.b.sounds.PistonContract, 0.5, l.b.rand.Float32()*0.15+0.6, 0)
 	l.noiseAt(noise.BlockDeactivate, p, nil, s)
 	return true
+}
+
+// dropHead removes the head of a piston that retracts. Somebody may have put another block there.
+func (l *level) dropHead(front pos, facing face) {
+	if there := l.get(front); l.settings.BreakingPistons || l.kind(there).is(pistonHead) && l.b.table.Facing(there) == facing {
+		l.set(front, block.Air, notify)
+	}
 }
 
 // stroke moves everything one block.
@@ -293,6 +300,9 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 		way = block.Opposite(facing)
 	}
 	states, left := make([]state, len(push)), slices.Clone(push)
+	for i, at := range push {
+		states[i] = l.get(at)
+	}
 	gone := make([]state, len(breaks))
 	for i := len(breaks) - 1; i >= 0; i-- {
 		at := breaks[i]
@@ -308,13 +318,19 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 			left = slices.Delete(left, i, i+1)
 		}
 	}
+	how := rigid | moved | sealed
+	if l.settings.DoublingPistons {
+		how = moved | sealed
+	}
 	for i := len(push) - 1; i >= 0; i-- {
-		// Each block leaves its place first. An update on the way, such as from an observer that goes, would double it otherwise.
-		states[i] = l.get(push[i])
-		l.set(push[i], block.Air, rigid|moved)
+		if !l.settings.DoublingPistons {
+			// Each block leaves its place first. An update on the way, such as from an observer that goes, would double it otherwise.
+			states[i] = l.get(push[i])
+			l.set(push[i], block.Air, rigid|moved)
+		}
 		to := block.Next(push[i], way)
 		arrives(to)
-		l.putMoving(to, t.Turn(l.b.known.mover, facing), &movingData{state: states[i], facing: facing, extending: extend}, rigid|moved|sealed)
+		l.putMoving(to, t.Turn(l.b.known.mover, facing), &movingData{state: states[i], facing: facing, extending: extend}, how)
 	}
 	if extend {
 		head := t.With(t.Turn(l.b.known.pistonHead, facing), block.Type, block.PistonNormal)
@@ -327,6 +343,7 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 	was := func(at pos) state { return states[slices.Index(push, at)] }
 	for _, at := range left {
 		old := was(at)
+		l.set(at, block.Air, rigid|moved) // unless it is empty already
 		if k := l.kind(old); k.diagonal != nil {
 			k.diagonal(l, at, old, 0, deepest-1)
 		}

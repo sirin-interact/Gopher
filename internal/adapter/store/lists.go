@@ -40,7 +40,7 @@ type List struct {
 	changes uint64 // that were not written at once
 }
 
-// listEntry keeps the fields that port.Access has no place for, such as bypassesPlayerLimit.
+// listEntry keeps the fields as they were read, because port.Access has no place for all of them.
 type listEntry struct {
 	port.Access
 	fields map[string]json.RawMessage
@@ -151,6 +151,11 @@ func (k ListKind) parse(row map[string]json.RawMessage, now time.Time) (listEntr
 	if raw, ok := row["level"]; ok && k == Ops {
 		if err := json.Unmarshal(raw, &e.Level); err != nil {
 			return e, fmt.Errorf("level: %w", err)
+		}
+	}
+	if raw, ok := row["bypassesPlayerLimit"]; ok && k == Ops {
+		if err := json.Unmarshal(raw, &e.Bypasses); err != nil {
+			return e, fmt.Errorf("bypassesPlayerLimit: %w", err)
 		}
 	}
 	if e.ID == "" {

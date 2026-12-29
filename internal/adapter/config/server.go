@@ -37,6 +37,7 @@ type Properties struct {
 	MaxPlayers           int
 	LoginsPerIP          int           // connections of one address that are not in the game yet, 0 or less for no limit
 	IdleTimeout          time.Duration // 0 for never
+	PauseWhenEmpty       int           // seconds without players after which the worlds stand still, not more than 0 for never
 	CompressionThreshold int           // negative for never
 	PacketRate           int           // packets a player may send in a second, 0 for no limit besides PacketLimit
 	SameAddress          bool          // players must log in to their account from the address that connects
@@ -144,6 +145,7 @@ func (s *settings) server(version string) Properties {
 		OpLevel:              s.number("op-permission-level", 4, 0, 4),
 		FunctionLevel:        s.number("function-permission-level", 2, 0, 4),
 		IdleTimeout:          time.Duration(s.number("player-idle-timeout", 0, 0, maxIdleMinutes)) * time.Minute,
+		PauseWhenEmpty:       s.number("pause-when-empty-seconds", -1, math.MinInt32, math.MaxInt32),
 		RegionCompression:    s.regionCompression(),
 		ResourcePack:         s.resourcePack(),
 		Host:                 s.word("server-ip", ""),
