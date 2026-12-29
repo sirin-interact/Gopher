@@ -258,6 +258,31 @@ func TestExternalFiles(t *testing.T) {
 	t.Logf("%d files", n)
 }
 
+// TestDeepValuesDoNotSpoilFiles: a client can send almost as much nesting as a file may have, and then an item in a chest adds to it.
+func TestDeepValuesDoNotSpoilFiles(t *testing.T) {
+	for _, list := range []bool{false, true} {
+		var deep any = NewCompound().Put("end", int32(1))
+		for range 2 * MaxDepth {
+			if list {
+				deep = NewList(ListKind, deep)
+			} else {
+				deep = NewCompound().Put("a", deep)
+			}
+		}
+		if list {
+			deep = NewCompound().Put("list", deep)
+		}
+		file := NewCompound().Put("chest", NewList(CompoundKind, NewCompound().Put("tag", deep))).Put("kept", int32(7))
+		_, read, err := Decode(Encode(nil, "", file))
+		if err != nil {
+			t.Fatalf("list %v: the file is lost: %v", list, err)
+		}
+		if n, _ := read.Int32("kept"); n != 7 {
+			t.Errorf("list %v: the rest of the file is %d", list, n)
+		}
+	}
+}
+
 func FuzzDecode(f *testing.F) {
 	f.Add(Encode(nil, "root", sample()))
 	f.Fuzz(func(t *testing.T, b []byte) {
