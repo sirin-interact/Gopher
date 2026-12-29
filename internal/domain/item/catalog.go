@@ -119,8 +119,13 @@ func (c *Catalog) Set(reg key.Key, v any) ([]registry.ID, error) {
 		return nil, fmt.Errorf("want names from %s", reg)
 	}
 	var all []registry.ID
+	seen := map[string]bool{} // a long tag may be there again and again
 	for i := range n {
 		name, _ := element(v, i).(string)
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
 		ids, ok := c.Entries(reg, name)
 		if !ok {
 			return nil, fmt.Errorf("%s has no %q", reg, name)

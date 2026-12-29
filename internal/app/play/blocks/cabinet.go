@@ -155,8 +155,13 @@ func (b *Blocks) shatters(tool item.Stack) bool {
 	return !empty(tool) && b.data.Tagged("minecraft:item", "minecraft:breaks_decorated_pots", tool.Item) && (b.env.Spoils == nil || b.env.Spoils.Experience(tool, 1) != 0)
 }
 
+// smashes reports whether something that flies breaks pots and chorus flowers. Rods, pearls and potions do not.
+func (l *level) smashes(by being) bool {
+	return by != nil && l.b.data.Tagged("minecraft:entity_type", "minecraft:impact_projectiles", by.Type)
+}
+
 func struckPot(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
-	if by == nil || !l.b.env.Listener.Touching(by, l.place(p, s), l.remains(s)) || l.get(p) != s {
+	if !l.smashes(by) || !l.b.env.Listener.Touching(by, l.place(p, s), l.remains(s)) || l.get(p) != s {
 		return
 	}
 	l.set(p, l.b.table.Put(s, block.Cracked, true), rigid)
@@ -165,7 +170,7 @@ func struckPot(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
 
 // struckFlower breaks a chorus flower.
 func struckFlower(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
-	if by != nil && l.b.env.Listener.Touching(by, l.place(p, s), block.Air) && l.get(p) == s {
+	if l.smashes(by) && l.b.env.Listener.Touching(by, l.place(p, s), block.Air) && l.get(p) == s {
 		l.destroy(p, true)
 	}
 }

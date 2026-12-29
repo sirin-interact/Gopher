@@ -2,6 +2,7 @@ package cmds
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
@@ -12,6 +13,7 @@ const kills = "chat.square_brackets(Kills)"
 
 func TestScoreboardCommand(t *testing.T) {
 	g := newGame()
+	g.boards = newBoards() // without an objective
 	c := New(g.env())
 	g.join("Alice", 0, 0, 0, 4)
 	cow := g.spawn(0, 0, 3, 0, 0)
@@ -73,6 +75,17 @@ func TestScoreboardCommand(t *testing.T) {
 	if len(board.Owners()) != 0 || len(board.Objectives()) != 1 {
 		t.Error("something is left")
 	}
+}
+
+// A UUID stands for an entity in any world, and for a player it is another way to write the login.
+func TestOwnersByUUID(t *testing.T) {
+	g := newGame()
+	c := New(g.env())
+	alice, cow := g.join("Alice", 0, 0, 0, 4), g.spawn(0, 1, 0, 0, 0)
+	for who, name := range map[string]string{"alice": "Alice", alice.body.UUID.String(): "Alice", cow.UUID.String(): "entity.minecraft.cow"} {
+		g.says(t, c, "scoreboard players set "+strings.ToUpper(who)+" kills 1", "commands.scoreboard.players.set.success.single(chat.square_brackets(kills), "+name+", 1)")
+	}
+	same(t, "owners", g.boards.Main().Owners(), cow.UUID.String(), "Alice")
 }
 
 func TestTrigger(t *testing.T) {

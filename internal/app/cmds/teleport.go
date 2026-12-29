@@ -127,7 +127,7 @@ func (c *Commands) facing(src *Source, line *command.Context) (*geom.Vec3, error
 	}
 	at := e.Body.Pos
 	if anchor, _ := command.Optional[uint8](line, "facingAnchor"); anchor == 1 {
-		at.Y += float64(c.env.Data.Entities[e.Type].Eye)
+		at.Y += c.eye(e)
 	}
 	return &at, nil
 }
@@ -172,6 +172,13 @@ func inBounds(p geom.Vec3) bool {
 	return math.Abs(p.X) < farthest && math.Abs(p.Z) < farthest && p.Y >= -highest && p.Y < highest
 }
 
+const loadEffort = 1 << 14 // for a chunk that is read or made while everybody waits, 256 of them for a usual line
+
+// reach counts the work to load the chunk where an entity is about to appear. Players do not wait for theirs.
+func (c *Commands) reach(l *tick.Level, at geom.Vec3) bool {
+	return l.Blocks.Column(command.BlockAt(at).Chunk()) != nil || c.work(loadEffort)
+}
+
 // moveAll returns the entities that arrived.
 func (c *Commands) moveAll(targets []*entity.Entity, place func(*entity.Entity) Place) ([]*entity.Entity, error) {
 	var moved []*entity.Entity
@@ -179,6 +186,9 @@ func (c *Commands) moveAll(targets []*entity.Entity, place func(*entity.Entity) 
 		to := place(e)
 		if to.Level == nil || !inBounds(to.Pos) {
 			return nil, command.Fail("commands.teleport.invalidPosition")
+		}
+		if _, player := c.env.Players.Of(e); !player && !c.reach(to.Level, to.Pos) {
+			return nil, errVoid
 		}
 		to.Rot = geom.Rot{Yaw: float32(wrapDegrees(float64(to.Rot.Yaw))), Pitch: float32(wrapDegrees(float64(to.Rot.Pitch)))}
 		if arrived := c.env.Mover.Teleport(e, to); arrived != nil {

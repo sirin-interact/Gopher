@@ -27,53 +27,81 @@ func (c *Commands) ownerName(e *entity.Entity) string {
 
 func (c *Commands) ownerOf(e *entity.Entity) owner { return owner{c.ownerName(e), c.nameOf(e)} }
 
-// owners resolves the argument name. everybody is what a star stands for.
-func (c *Commands) owners(src *Source, line *command.Context, name string, everybody func() []string) ([]owner, error) {
+// whom resolves the argument name to entities, or to the names of those who are not in the game. everybody is what a star stands for.
+func (c *Commands) whom(src *Source, line *command.Context, name string, everybody func() []string) (found []*entity.Entity, names []string, err error) {
 	wanted := command.Value[command.Owners](line, name)
-	var list []owner
 	switch {
 	case wanted.Who != nil:
-		found := c.search(src, wanted.Who).run(src)
-		if len(found) == 0 {
-			return nil, command.Fail("argument.entity.notfound.entity")
-		}
-		for _, e := range found {
-			list = append(list, c.ownerOf(e))
+		if found = c.search(src, wanted.Who).run(src); len(found) == 0 {
+			return nil, nil, command.Fail("argument.entity.notfound.entity")
 		}
 	case wanted.All:
-		for _, name := range everybody() {
-			list = append(list, owner{name, text.Plain(name)})
+		if names = everybody(); len(names) == 0 {
+			return nil, nil, command.Fail("argument.scoreHolder.empty")
 		}
 	default:
-		list = append(list, c.ownerNamed(src, wanted.Name))
+		if e := c.entityNamed(wanted.Name); e != nil {
+			return []*entity.Entity{e}, nil, nil
+		}
+		names = []string{wanted.Name}
 	}
-	if len(list) == 0 {
-		return nil, command.Fail("argument.scoreHolder.empty")
-	}
-	return list, nil
+	return found, names, nil
 }
 
-func (c *Commands) ownerNamed(src *Source, name string) owner {
+// entityNamed finds a player by the login or any entity by its UUID.
+func (c *Commands) entityNamed(name string) *entity.Entity {
 	for _, p := range c.env.Players.Online() {
 		if strings.EqualFold(p.Login(), name) {
-			return c.ownerOf(p.Body())
+			return p.Body()
 		}
 	}
-	if id, ok := command.ParseUUID(name); ok && src.Level != nil {
-		if e := src.Level.Ents.ByUUID(id); e != nil {
-			return c.ownerOf(e)
+	if id, ok := command.ParseUUID(name); ok {
+		for _, l := range c.env.Levels() {
+			if e := l.Ents.ByUUID(id); e != nil {
+				return e
+			}
 		}
 	}
-	return owner{name, text.Plain(name)}
+	return nil
+}
+
+func (c *Commands) owners(src *Source, line *command.Context, name string, everybody func() []string) ([]owner, error) {
+	found, names, err := c.whom(src, line, name, everybody)
+	list := make([]owner, 0, len(found)+len(names))
+	for _, e := range found {
+		list = append(list, c.ownerOf(e))
+	}
+	for _, name := range names {
+		list = append(list, owner{name, text.Plain(name)})
+	}
+	return list, err
+}
+
+// ownerNames is owners without how messages call them.
+func (c *Commands) ownerNames(src *Source, line *command.Context, name string, everybody func() []string) ([]string, error) {
+	found, names, err := c.whom(src, line, name, everybody)
+	for _, e := range found {
+		names = append(names, c.ownerName(e))
+	}
+	return names, err
 }
 
 func (c *Commands) board() *boards.Board { return c.env.Scoreboard.Main() }
 
 func nobody() []string { return nil }
 
+// everybody returns who has a score. That is work, because the board goes through all of them.
+func (c *Commands) everybody() []string {
+	names := c.board().Owners()
+	if !c.work(len(names)) {
+		return nil
+	}
+	return names
+}
+
 // targets are the owners in the argument of most commands, where a star means everybody with a score.
 func (c *Commands) targets(src *Source, line *command.Context) ([]owner, error) {
-	return c.owners(src, line, "targets", c.board().Owners)
+	return c.owners(src, line, "targets", c.everybody)
 }
 
 // aboutOwners picks the message for one owner or for several of them, and what it says about them.
@@ -112,7 +140,10 @@ func objectiveLabel(o *scoreboard.Objective) text.Text {
 	return text.Text{Value: bracketed(o.Title, o.Name)}
 }
 
-func listed[T any](list []T, show func(T) text.Text) text.Text {
+const listEffort = 2 // for each entry of a list, which is made also when nobody reads it
+
+func listed[T any](c *Commands, list []T, show func(T) text.Text) text.Text {
+	c.work(listEffort * len(list))
 	names := make([]text.Text, len(list))
 	for i, v := range list {
 		names[i] = show(v)
@@ -120,23 +151,26 @@ func listed[T any](list []T, show func(T) text.Text) text.Text {
 	return joined(names)
 }
 
+func (c *Commands) objectiveNames(fits func(*scoreboard.Objective) bool) (list []string) {
+	for _, o := range c.board().Objectives() {
+		if fits(o) {
+			list = append(list, o.Name)
+		}
+	}
+	return list
+}
+
+func (c *Commands) objectiveArg(name string) *command.Node {
+	return command.Arg(name, command.Objective(func() []string { return c.objectiveNames(func(*scoreboard.Objective) bool { return true }) }))
+}
+
 func (c *Commands) addScoreboard() {
 	if c.env.Scoreboard == nil {
 		return
 	}
-	d := c.env.Data
-	names := func(fits func(*scoreboard.Objective) bool) (list []string) {
-		for _, o := range c.board().Objectives() {
-			if fits(o) {
-				list = append(list, o.Name)
-			}
-		}
-		return list
-	}
-	kind := command.Objective(func() []string { return names(func(*scoreboard.Objective) bool { return true }) })
-	objective := func(name string) *command.Node { return command.Arg(name, kind) }
+	d, objective := c.env.Data, c.objectiveArg
 	triggers := func(hints *command.Completion) {
-		hints.Words(names(func(o *scoreboard.Objective) bool { return o.Criterion.Name == scoreboard.Trigger })...)
+		hints.Words(c.objectiveNames(func(o *scoreboard.Objective) bool { return o.Criterion.Name == scoreboard.Trigger })...)
 	}
 	targets := func(next *command.Node) *command.Node {
 		return command.Arg("targets", command.ScoreHolders(d)).Then(next)
@@ -196,7 +230,7 @@ func (c *Commands) listObjectives(src *Source, _ *command.Context) (int, error) 
 		c.answer(src, "commands.scoreboard.objectives.list.empty")
 		return 0, nil
 	}
-	c.answer(src, "commands.scoreboard.objectives.list.success", len(list), listed(list, objectiveLabel))
+	c.answer(src, "commands.scoreboard.objectives.list.success", len(list), listed(c, list, objectiveLabel))
 	return len(list), nil
 }
 
@@ -317,12 +351,12 @@ func (c *Commands) formatObjective(src *Source, line *command.Context) (int, err
 }
 
 func (c *Commands) listOwners(src *Source, _ *command.Context) (int, error) {
-	names := c.board().Owners()
+	names := c.everybody()
 	if len(names) == 0 {
 		c.answer(src, "commands.scoreboard.players.list.empty")
 		return 0, nil
 	}
-	c.answer(src, "commands.scoreboard.players.list.success", len(names), listed(names, text.Plain))
+	c.answer(src, "commands.scoreboard.players.list.success", len(names), listed(c, names, text.Plain))
 	return len(names), nil
 }
 
@@ -341,6 +375,7 @@ func (c *Commands) listScores(src *Source, line *command.Context) (int, error) {
 		c.answer(src, "commands.scoreboard.players.list.entity.empty", who[0].shown)
 		return 0, nil
 	}
+	c.work(listEffort * len(having))
 	c.answer(src, "commands.scoreboard.players.list.entity.success", who[0].shown, len(having))
 	for _, o := range having {
 		c.answer(src, "commands.scoreboard.players.list.entity.entry", objectiveLabel(o), o.Score(who[0].name).Value)
@@ -523,13 +558,16 @@ func (c *Commands) calculate(src *Source, line *command.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	sources, err := c.owners(src, line, "source", c.board().Owners)
+	sources, err := c.owners(src, line, "source", c.everybody)
 	if err != nil {
 		return 0, err
 	}
 	from, err := c.objective(line, "sourceObjective")
 	if err != nil {
 		return 0, err
+	}
+	if !c.work(len(list) * len(sources)) {
+		return 0, errVoid
 	}
 	sign, sum := command.Value[string](line, "operation"), 0
 	for _, who := range list {

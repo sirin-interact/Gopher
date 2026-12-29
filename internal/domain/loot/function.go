@@ -49,11 +49,8 @@ func (p *parser) modifiers(n datafile.Node) modifier {
 func (p *parser) modifier(n datafile.Node) modifier {
 	apply := p.function(n)
 	when := p.condition(n.Field("condition", "conditions"))
-	if when == nil {
-		return apply
-	}
 	return func(x *Context, s item.Stack) item.Stack {
-		if !when(x) {
+		if x.effort += functionEffort; when != nil && !when(x) {
 			return s
 		}
 		return apply(x, s)
@@ -188,7 +185,9 @@ func (p *parser) function(n datafile.Node) modifier {
 		count, dyes := readNumber(n.Field("number_of_dyes")), c.DyeColors()
 		return func(x *Context, s item.Stack) item.Stack {
 			names := make([]string, 0, 4)
-			for range min(max(count.whole(x), 0), maxTrials) {
+			n := min(max(count.whole(x), 0), maxTrials)
+			x.effort += dyeEffort * int(n)
+			for range n {
 				names = append(names, dyes[x.Rand.IntN(len(dyes))])
 			}
 			if len(names) == 0 {
@@ -322,6 +321,7 @@ func (p *parser) stewEffect(n datafile.Node) modifier {
 		list := &nbt.List{}
 		if old, _ := c.Get(s, c.Types.SuspiciousStewEffects); old != nil {
 			if l, ok := old.(*nbt.List); ok && l.Kind == nbt.CompoundKind {
+				x.effort += effectEffort * l.Len()
 				list = l.Clone()
 			}
 		}

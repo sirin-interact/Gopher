@@ -33,7 +33,7 @@ func (c *Commands) help(src *Source, _ *command.Context) (int, error) {
 
 func (c *Commands) helpAbout(src *Source, line *command.Context) (int, error) {
 	about := command.Value[string](line, "command")
-	usage, err := command.UsageOf(c.rootOf(about), about, src)
+	usage, err := command.UsageOf(c.root, about, src)
 	if err != nil {
 		return 0, err
 	}
@@ -42,7 +42,7 @@ func (c *Commands) helpAbout(src *Source, line *command.Context) (int, error) {
 
 func (c *Commands) printUsage(src *Source, lines []string) (int, error) {
 	for _, l := range lines {
-		src.Send(text.Plain("/" + l))
+		c.send(src, text.Plain("/"+l))
 	}
 	return len(lines), nil
 }
@@ -86,12 +86,13 @@ func (c *Commands) addChat() {
 		return
 	}
 	message := func(name string) *command.Node { return command.Arg(name, command.Messages(c.env.Data)) }
+	everyone := func() int { return len(c.env.Players.Online()) + 1 } // the log reads it, too
 	c.add(builtin("say", command.Gamemaster).Then(message("message").Do(c.do(func(src *Source, line *command.Context) (int, error) {
-		c.env.Chat.Everyone(c.chatLine(src, line, "message", "minecraft:say_command"))
+		c.env.Chat.Everyone(c.chatLine(src, line, "message", "minecraft:say_command", everyone()))
 		return 1, nil
 	}))))
 	c.add(builtin("me", command.Everyone).Then(message("action").Do(c.do(func(src *Source, line *command.Context) (int, error) {
-		c.env.Chat.Everyone(c.chatLine(src, line, "action", "minecraft:emote_command"))
+		c.env.Chat.Everyone(c.chatLine(src, line, "action", "minecraft:emote_command", everyone()))
 		return 1, nil
 	}))))
 	msg := builtin("msg", command.Everyone).Then(
@@ -104,13 +105,13 @@ func (c *Commands) whisper(src *Source, line *command.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	said := c.chatLine(src, line, "message", "minecraft:msg_command_incoming")
+	said := c.chatLine(src, line, "message", "minecraft:msg_command_incoming", 2*len(targets)) // each is shown to the source, too
 	for _, p := range targets {
 		name := p.Name()
-		if src.Player != nil {
+		if src.typist != nil && !src.mute {
 			sent := said
 			sent.Type, sent.Target = "minecraft:msg_command_outgoing", &name
-			c.env.Chat.Only(src.Player, sent)
+			c.env.Chat.Only(src.typist, sent)
 		} else {
 			src.Send(styled(command.Translate("commands.message.display.outgoing", name, said.shown()), "gray", true))
 		}
@@ -126,9 +127,16 @@ func (l *Line) shown() text.Text {
 	return text.Plain(l.Content)
 }
 
-func (c *Commands) chatLine(src *Source, line *command.Context, name string, kind key.Key) Line {
+func (c *Commands) chatLine(src *Source, line *command.Context, name string, kind key.Key, readers int) Line {
 	content, shown := c.message(src, line, name)
-	return Line{Type: kind, From: src, Content: content, Shown: shown}
+	if src.Player != src.typist { // a player only says what it typed
+		by := *src
+		by.Player = nil
+		src = &by
+	}
+	l := Line{Type: kind, From: src, Content: content, Shown: shown}
+	c.heard(command.Join(src.Name(), l.shown()), readers)
+	return l
 }
 
 // mostNames is how many entities one message can name. Every player has to receive all of them.

@@ -23,6 +23,7 @@ type Occasion struct {
 	Damage   bool // Source says what killed the being
 	ByPlayer bool // a player had a part in it
 	Tool     item.Stack
+	Luck     float32
 }
 
 // roll returns what a loot table about a being gives.
@@ -47,7 +48,7 @@ func (s *Entities) warn(err error) {
 func (s *Entities) context(e *entity.Entity, x Occasion) *loot.Context {
 	c := &s.rolling
 	*c = loot.Context{
-		Rand: s.rand, Tool: x.Tool, ByPlayer: x.ByPlayer, This: subject{s, e}, Damage: x.Damage, DamageType: x.Source.Type, At: blockAt(e.Body.Pos), World: s.roomOf(e),
+		Rand: s.rand, Luck: x.Luck, Tool: x.Tool, ByPlayer: x.ByPlayer, This: subject{s, e}, Damage: x.Damage, DamageType: x.Source.Type, At: blockAt(e.Body.Pos), World: s.roomOf(e),
 	}
 	if by := x.Source.By; by != nil {
 		c.Attacker, c.Direct = subject{s, by}, subject{s, by}
@@ -160,6 +161,9 @@ func (s *Entities) dye(color uint8) string {
 }
 
 func (x subject) Detail(kind, name string) any {
+	if h, ok := x.e.Logic.(*Bobber); ok && name == "in_open_water" {
+		return h.open
+	}
 	m, ok := x.e.Logic.(*Mob)
 	if !ok {
 		return nil
