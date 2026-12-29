@@ -93,6 +93,7 @@ val testPlugins = mapOf(
     "snoop" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "clerk" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "janitor" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "gauge" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "bazaar" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "juggler" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "tinker" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",

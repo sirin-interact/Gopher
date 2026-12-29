@@ -203,7 +203,6 @@ public final class Events {
             case 440 -> new LoadCrossbow(in);
             case 441 -> new ChatDecorate(in);
             case 443 -> new Tracking(in);
-            case 442 -> new TickEnd(in);
             case 444 -> new PlayerHandshake(in);
             case 447 -> new AdvancementRevoke(in);
             case 448 -> new AdvancementUndone(in);
@@ -216,6 +215,8 @@ public final class Events {
             case 331 -> new SmashAttack(in);
             case 332 -> new SpinAttack(in);
             case 333 -> new Riptide(in);
+            case 485 -> new TickEnd(in);
+            case 486 -> new HostReport(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -8858,36 +8859,6 @@ public final class Events {
         }
     }
 
-    public static final class TickEnd extends Event {
-        public static final int NUMBER = 442;
-        private final long tick;
-        private final long nanos;
-        private final long left;
-
-        TickEnd(In in) {
-            super(NUMBER, false);
-            this.tick = in.i64();
-            this.nanos = in.i64();
-            this.left = in.i64();
-        }
-
-        public long tick() {
-            return this.tick;
-        }
-
-        public long nanos() {
-            return this.nanos;
-        }
-
-        public long left() {
-            return this.left;
-        }
-
-        @Override
-        void body(Out out) {
-        }
-    }
-
     public static final class PlayerHandshake extends Event {
         public static final int NUMBER = 444;
         private final String original;
@@ -9381,6 +9352,102 @@ public final class Events {
 
         @Override
         void body(Out out) {
+        }
+    }
+
+    public static final class TickEnd extends Event {
+        public static final int NUMBER = 485;
+        private final long tick;
+        private final long took;
+        private final long left;
+
+        TickEnd(In in) {
+            super(NUMBER, false);
+            this.tick = in.i64();
+            this.took = in.i64();
+            this.left = in.i64();
+        }
+
+        public long tick() {
+            return this.tick;
+        }
+
+        public long took() {
+            return this.took;
+        }
+
+        public long left() {
+            return this.left;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class HostReport extends Event {
+        public static final int NUMBER = 486;
+        private final int what;
+        private final String about;
+        private List<String> names;
+        private List<Long> nanos;
+        private List<byte[]> lines;
+
+        HostReport(In in) {
+            super(NUMBER, false);
+            this.what = in.u8();
+            this.about = in.str();
+            this.names = in.list(In::str);
+            this.nanos = in.list(In::i64);
+            this.lines = in.list(In::bytes);
+        }
+
+        public int what() {
+            return this.what;
+        }
+
+        public String about() {
+            return this.about;
+        }
+
+        public List<String> names() {
+            return this.names;
+        }
+
+        public void names(List<String> v) {
+            this.names = v;
+            changed |= 0x1;
+        }
+
+        public List<Long> nanos() {
+            return this.nanos;
+        }
+
+        public void nanos(List<Long> v) {
+            this.nanos = v;
+            changed |= 0x2;
+        }
+
+        public List<byte[]> lines() {
+            return this.lines;
+        }
+
+        public void lines(List<byte[]> v) {
+            this.lines = v;
+            changed |= 0x4;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.list(this.names, Out::str);
+            }
+            if ((changed & 0x2) != 0) {
+                out.list(this.nanos, Out::i64);
+            }
+            if ((changed & 0x4) != 0) {
+                out.list(this.lines, Out::bytes);
+            }
         }
     }
 }

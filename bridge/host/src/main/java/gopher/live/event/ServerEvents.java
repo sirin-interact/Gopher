@@ -8,6 +8,7 @@ import com.destroystokyo.paper.event.server.GS4QueryEvent.QueryResponse.PluginIn
 import com.destroystokyo.paper.event.server.GS4QueryEvent.QueryType;
 import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
+import com.destroystokyo.paper.event.server.ServerTickStartEvent;
 import com.destroystokyo.paper.network.StatusClient;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.mojang.brigadier.context.StringRange;
@@ -15,6 +16,7 @@ import com.mojang.brigadier.suggestion.Suggestion;
 import com.mojang.brigadier.suggestion.Suggestions;
 import gopher.boot.HostContext;
 import gopher.command.CommandSource;
+import gopher.command.HostReports;
 import gopher.gen.Admission;
 import gopher.gen.Events;
 import gopher.gen.Item;
@@ -76,15 +78,13 @@ final class ServerEvents {
             CachedServerIcon.class, String.class));
 
     private static final int UNTOLD = -1;
-    private static final double NANOS_PER_MILLI = 1_000_000;
     private static final int LAST_PORT = 65535;
+    private static final double NANOS_PER_MILLI = 1e6;
 
     private ServerEvents() {}
 
     static void register(EventBridge bridge) {
         bridge.on(Events.AsyncPlayerPreLogin.NUMBER, ServerEvents::preLogin, AsyncPlayerPreLoginEvent.class, PlayerPreLoginEvent.class);
-        bridge.<Events.TickEnd>on(Events.TickEnd.NUMBER, e -> Bukkit.getPluginManager().callEvent(new ServerTickEndEvent(
-                (int) e.tick(), e.nanos() / NANOS_PER_MILLI, e.left())), ServerTickEndEvent.class);
         bridge.on(Events.AsyncChat.NUMBER, Chat::handle, AsyncChatEvent.class,
                 AsyncPlayerChatEvent.class, PlayerChatEvent.class, AsyncChatDecorateEvent.class, ChatEvent.class);
         bridge.on(Events.ChatDecorate.NUMBER, Chat::decorate, AsyncChatCommandDecorateEvent.class);
@@ -100,6 +100,19 @@ final class ServerEvents {
         bridge.on(Events.MapFill.NUMBER, ServerEvents::mapFilled, PlayerMapFilledEvent.class);
         bridge.<Events.WorldSave>on(Events.WorldSave.NUMBER,
                 e -> EventBridge.call(e, new WorldSaveEvent(Live.worlds().byId(e.w()))), WorldSaveEvent.class);
+        bridge.on(Events.HostReport.NUMBER, HostReports::answer);
+        bridge.always(Events.HostReport.NUMBER);
+        bridge.on(Events.TickEnd.NUMBER, ServerEvents::tickEnded, ServerTickEndEvent.class);
+    }
+
+    static void tickBegins(int tick) {
+        if (EventBridge.hasListener(ServerTickStartEvent.getHandlerList())) {
+            Bukkit.getPluginManager().callEvent(new ServerTickStartEvent(tick));
+        }
+    }
+
+    private static void tickEnded(Events.TickEnd e) {
+        EventBridge.call(e, new ServerTickEndEvent((int) e.tick(), e.took() / NANOS_PER_MILLI, e.left()));
     }
 
     private static void mapFilled(Events.MapFill e) {

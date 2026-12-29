@@ -29,6 +29,9 @@ func (p Plan) Share(limit int64) *Shares {
 	return s
 }
 
+// Core is what everything but the plugin host may take.
+func (s *Shares) Core() int64 { return s.plan.Core }
+
 // HelperHeap is the -Xmx of the helper.
 func (s *Shares) HelperHeap() int64 { return s.helper }
 

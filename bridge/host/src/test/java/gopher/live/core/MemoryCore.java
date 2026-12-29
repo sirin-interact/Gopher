@@ -28,6 +28,7 @@ import gopher.gen.PlayerInfo;
 import gopher.gen.Port;
 import gopher.gen.Pos;
 import gopher.gen.Profile;
+import gopher.gen.Usage;
 import gopher.gen.Vec;
 import gopher.gen.ViewInfo;
 import gopher.gen.Why;
@@ -77,12 +78,15 @@ public final class MemoryCore implements Link {
     private static final Logger CHAT = Logger.getLogger("chat");
     /** A rule that the API knows and no world has. */
     public static final String EXPERIMENT = "minecraft:max_minecart_speed";
+    /** What the rest of the server takes. */
+    public static final Usage ELSEWHERE = new Usage(3_600_000_000_000L, 5L << 30, 7L << 30);
     private static final int NONE = -1;
     private static final int CONSOLE = -2;
     private static final int OWN_VIEW = 0;
     private static final int DEEPEST = 256;
     private static final int SET_PROFILE = 450;
     private static final int CRAFT = 784;
+    private static final int RULE_DEFAULT = 901;
     private static final int SERVER_LINKS = 813;
 
     /** What came back from the handlers of an event. */
@@ -883,6 +887,15 @@ public final class MemoryCore implements Link {
                 } else {
                     extras.run(op, in, out);
                 }
+            }
+            case 9 -> {
+                if (op == RULE_DEFAULT) {
+                    out.str(in.str().equals("minecraft:random_tick_speed") ? "3" : "true");
+                    return;
+                }
+                out.i64(ELSEWHERE.busy());
+                out.i64(ELSEWHERE.memory());
+                out.i64(ELSEWHERE.most());
             }
             case 8 -> {
                 if (op != SERVER_LINKS) {

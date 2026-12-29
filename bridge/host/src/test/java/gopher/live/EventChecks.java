@@ -13,6 +13,7 @@ import com.destroystokyo.paper.event.profile.FillProfileEvent;
 import com.destroystokyo.paper.event.profile.LookupProfileEvent;
 import com.destroystokyo.paper.event.profile.PreFillProfileEvent;
 import com.destroystokyo.paper.event.profile.PreLookupProfileEvent;
+import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import com.destroystokyo.paper.event.server.ServerTickStartEvent;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
@@ -85,7 +86,7 @@ import org.bukkit.plugin.RegisteredListener;
 final class EventChecks {
     /** The host deals with these itself, or they are about somebody whom it does not know here, see GuestChecks. */
     private static final Set<Integer> NOT_FOR_LISTENERS = Set.of(Events.PluginMessage.NUMBER, Events.MapRender.NUMBER, Events.GuestGone.NUMBER,
-            Events.GuestClick.NUMBER, Events.GuestMessage.NUMBER, Events.GuestPack.NUMBER, Events.GuestSettings.NUMBER, Events.CookieAnswer.NUMBER);
+            Events.GuestClick.NUMBER, Events.GuestMessage.NUMBER, Events.GuestPack.NUMBER, Events.GuestSettings.NUMBER, Events.CookieAnswer.NUMBER, Events.HostReport.NUMBER);
 
     /** Only for servers that tick each region on a thread of its own, or what no server fires any more. */
     private static final Set<String> ELSEWHERE = Set.of("io.papermc.paper.threadedregions.RegionizedServerInitEvent",
@@ -232,11 +233,12 @@ final class EventChecks {
         List<String> heard = new ArrayList<>();
         MemoryCore.Answer[] chat = new MemoryCore.Answer[1];
         core.sendEverything(true);
-        listening(event -> {
-            if (!(event instanceof ServerTickStartEvent)) { // the ticks go on
+        Consumer<Event> hear = event -> {
+            if (!(event instanceof ServerTickStartEvent)) { // ticks go on
                 heard.add(event.getEventName());
             }
-        }, () -> {
+        };
+        listening(hear, () -> {
             try {
                 chat[0] = core.chat(gone, "bye");
                 elsewhere(() -> core.fire(Events.AsyncTabComplete.NUMBER, out -> {
@@ -377,7 +379,7 @@ final class EventChecks {
             @Override
             public PlayerProfile find(UUID who) {
                 asked.add(who.toString());
-                return Profiles.of(who, "Alice", List.of(skin));
+                return Profiles.of(who, "Walter", List.of(skin));
             }
         });
         try {
@@ -385,10 +387,10 @@ final class EventChecks {
                     PreFillProfileEvent.getHandlerList(), FillProfileEvent.getHandlerList()); // which makes the lists
             List<String> heard = new ArrayList<>();
             listening(event -> heard.add(event.getEventName()), () -> {
-                holds(Bukkit.createProfile("Alice").complete(true, true), "Alice is found");
+                holds(Bukkit.createProfile("Walter").complete(true, true), "Walter is found");
                 holds(!Bukkit.createProfile("Nobody").complete(true, true), "nobody is found");
             });
-            same(List.of("Alice", id.toString(), "Nobody"), asked);
+            same(List.of("Walter", id.toString(), "Nobody"), asked);
             same(List.of("PreLookupProfileEvent", "LookupProfileEvent", "PreFillProfileEvent", "FillProfileEvent", "PreLookupProfileEvent"),
                     heard);
             asked.clear();
@@ -504,6 +506,30 @@ final class EventChecks {
         same(true, core.wants(Events.EntityDamage.NUMBER));
         HandlerList.unregisterAll(listener);
         ticks(1);
+    }
+
+    public static void ticksBeginAndEnd() {
+        List<String> heard = new ArrayList<>();
+        long[] left = new long[1];
+        Consumer<Event> hear = event -> {
+            if (event instanceof ServerTickStartEvent start) {
+                heard.add("start " + (start.getTickNumber() - Bukkit.getCurrentTick()));
+            } else if (event instanceof ServerTickEndEvent end) {
+                heard.add("end " + end.getTickNumber() + ' ' + end.getTickDuration());
+                left[0] = end.getTimeRemaining();
+            }
+        };
+        listening(hear, () -> {
+            ticks(1);
+            holds(core.wants(Events.TickEnd.NUMBER), "asked for");
+            core.fire(Events.TickEnd.NUMBER, out -> {
+                out.i64(7);
+                out.i64(12_500_000);
+                out.i64(-3);
+            });
+        });
+        same(List.of("start 0", "end 7 12.5"), heard);
+        holds(left[0] <= -3 && left[0] > -60_000_000_000L, "time runs on during the event: " + left[0]);
     }
 
     /** During the event the new block seems to be there already. The core places it afterwards, or not at all. */

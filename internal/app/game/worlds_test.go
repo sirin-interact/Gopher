@@ -165,6 +165,9 @@ func TestAWorldComesAndGoes(t *testing.T) {
 		if !slices.Contains(r.openLevels(), l) || len(r.levels.info.Dimensions) != 3 {
 			t.Error("the world is not listed")
 		}
+		if _, err := r.chunks.Load(context.Background(), l, geom.ChunkPos{X: 90}, true); err != nil {
+			t.Error(err)
+		}
 		if id := r.data.ID(ruleRegistry, "minecraft:respawn_radius"); true {
 			rules{r.Game}.SetRule(l, "minecraft:respawn_radius", 3)
 			if r.main().rules[id] == 3 {
@@ -199,6 +202,10 @@ func TestAWorldComesAndGoes(t *testing.T) {
 		r.do(func() { gone = r.lands[l.Index] == nil })
 		return gone
 	})
+	r.do(func() { r.commands.Run(r.commands.ConsoleSource(false), "paper syncloadinfo") })
+	if r.log.count("(minecraft:arena)") != 1 {
+		t.Errorf("nobody has waited for the arena: %q", r.log.lines)
+	}
 	c.walk(0, 0, 0.2)
 	if len(a.late) > 0 {
 		t.Errorf("written after the end: %q", a.late)

@@ -188,7 +188,6 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"restless":    func() { r.api.Restless(p, geom.BlockPos{}, entities.NotNow, &note) },
 			"decoration":  func() { r.api.Decorated(p, message) },
 			"sights":      func() { r.api.tellSights() },
-			"end":         func() { r.api.tickEnds(1, 0) },
 			"keys":        func() { r.api.Pressing(p) },
 			"statistic":   func() { r.api.Counting(p, name, name, 0, 1) },
 			"mistake":     func() { crowd.Failing(s, geom.Vec3{}, &mistake) },

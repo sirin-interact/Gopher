@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x171cee9cd9c8f312
+const Schema uint64 = 0xcba801aae4da155a
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -132,6 +132,9 @@ func readCauldron(args *msg.Reader) plugapi.Cauldron    { return plugapi.Cauldro
 
 func writePaceChange(res *msg.Writer, v plugapi.PaceChange) { res.U8(uint8(v)) }
 func readPaceChange(args *msg.Reader) plugapi.PaceChange    { return plugapi.PaceChange(args.Enum(6)) }
+
+func writeAsk(res *msg.Writer, v plugapi.Ask) { res.U8(uint8(v)) }
+func readAsk(args *msg.Reader) plugapi.Ask    { return plugapi.Ask(args.Enum(6)) }
 
 func writeLoc(res *msg.Writer, v plugapi.Loc) {
 	res.I32(v.W)
@@ -831,6 +834,19 @@ func readWebLink(args *msg.Reader) (v plugapi.WebLink) {
 	return v
 }
 
+func writeUsage(res *msg.Writer, v plugapi.Usage) {
+	res.I64(v.Busy)
+	res.I64(v.Memory)
+	res.I64(v.Most)
+}
+
+func readUsage(args *msg.Reader) (v plugapi.Usage) {
+	v.Busy = args.I64()
+	v.Memory = args.I64()
+	v.Most = args.I64()
+	return v
+}
+
 func writeEffectState(res *msg.Writer, v plugapi.EffectState) {
 	res.I32(v.Type)
 	res.I32(v.Ticks)
@@ -924,7 +940,7 @@ func readClientSettings(args *msg.Reader) (v plugapi.ClientSettings) {
 	return v
 }
 
-var ops = [840]Op{
+var ops = [902]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -1184,6 +1200,8 @@ var ops = [840]Op{
 	837: {Name: "entity.heal", Thread: Main, Oneway: false, run: opEntityHeal},
 	838: {Name: "entity.hurt", Thread: Main, Oneway: false, run: opEntityHurt},
 	839: {Name: "block.breakWhole", Thread: Main, Oneway: false, run: opBlockBreakWhole},
+	900: {Name: "server.usage", Thread: Free, Oneway: false, run: opServerUsage},
+	901: {Name: "server.ruleDefault", Thread: Sync, Oneway: false, run: opServerRuleDefault},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -4295,6 +4313,33 @@ func opBlockBreakWhole(core plugapi.Core, args *msg.Reader, res *msg.Writer) err
 	return nil
 }
 
+func opServerUsage(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerUsage()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeUsage(res, ret)
+	return nil
+}
+
+func opServerRuleDefault(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	name := args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerRuleDefault(name)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Str(ret)
+	return nil
+}
+
 const (
 	CallBoot         uint16 = 1
 	CallLoad         uint16 = 2
@@ -4536,7 +4581,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [452]Event{
+var events = [487]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -4729,7 +4774,6 @@ var events = [452]Event{
 	440: {Name: "LoadCrossbow", Async: false, write: eventLoadCrossbow, read: answerLoadCrossbow},
 	441: {Name: "ChatDecorate", Async: false, write: eventChatDecorate, read: answerChatDecorate},
 	443: {Name: "Tracking", Async: false, write: eventTracking, read: answerTracking},
-	442: {Name: "TickEnd", Async: false, write: eventTickEnd, read: answerTickEnd},
 	444: {Name: "PlayerHandshake", Async: true, write: eventPlayerHandshake, read: answerPlayerHandshake},
 	447: {Name: "AdvancementRevoke", Async: false, write: eventAdvancementRevoke, read: answerAdvancementRevoke},
 	448: {Name: "AdvancementUndone", Async: false, write: eventAdvancementUndone, read: answerAdvancementUndone},
@@ -4742,6 +4786,8 @@ var events = [452]Event{
 	331: {Name: "SmashAttack", Async: false, write: eventSmashAttack, read: answerSmashAttack},
 	332: {Name: "SpinAttack", Async: false, write: eventSpinAttack, read: answerSpinAttack},
 	333: {Name: "Riptide", Async: false, write: eventRiptide, read: answerRiptide},
+	485: {Name: "TickEnd", Async: false, write: eventTickEnd, read: answerTickEnd},
+	486: {Name: "HostReport", Async: false, write: eventHostReport, read: answerHostReport},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -9343,22 +9389,6 @@ func answerTracking(args *msg.Reader, ev event.Event) error {
 	return args.End()
 }
 
-func eventTickEnd(res *msg.Writer, ev event.Event) bool {
-	e, ok := ev.(*event.TickEnd)
-	if !ok {
-		return false
-	}
-	res.I64(e.Tick)
-	res.I64(e.Nanos)
-	res.I64(e.Left)
-	return true
-}
-
-func answerTickEnd(args *msg.Reader, ev event.Event) error {
-	args.Mask(0)
-	return args.End()
-}
-
 func eventPlayerHandshake(res *msg.Writer, ev event.Event) bool {
 	e, ok := ev.(*event.PlayerHandshake)
 	if !ok {
@@ -9617,4 +9647,53 @@ func eventRiptide(res *msg.Writer, ev event.Event) bool {
 func answerRiptide(args *msg.Reader, ev event.Event) error {
 	ev.(*event.Riptide).Cancelled = args.Mask(0x80000000) != 0
 	return args.End()
+}
+
+func eventTickEnd(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.TickEnd)
+	if !ok {
+		return false
+	}
+	res.I64(e.Tick)
+	res.I64(e.Took)
+	res.I64(e.Left)
+	return true
+}
+
+func answerTickEnd(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventHostReport(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.HostReport)
+	if !ok {
+		return false
+	}
+	res.U8(e.What)
+	res.Str(e.About)
+	writeList(res, e.Names, (*msg.Writer).Str)
+	writeList(res, e.Nanos, (*msg.Writer).I64)
+	writeList(res, e.Lines, (*msg.Writer).Text)
+	return true
+}
+
+func answerHostReport(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x7)
+	e := ev.(*event.HostReport)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Names = readList(args, 4, (*msg.Reader).Str)
+	}
+	if changed&0x2 != 0 {
+		next.Nanos = readList(args, 8, (*msg.Reader).I64)
+	}
+	if changed&0x4 != 0 {
+		next.Lines = readList(args, 4, (*msg.Reader).Text)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
 }

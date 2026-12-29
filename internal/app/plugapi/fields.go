@@ -131,6 +131,7 @@ var worldFields = map[string]worldField{
 	"folder":             {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Folder }},
 	"type":               {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Type }},
 	"loadedChunks":       {get: loadedChunks},
+	"blockEntities":      {get: blockEntities},
 	"forcedChunks":       {(*API).forcedChunks, (*API).forceChunks},
 	"refresh":            {set: refreshChunk},
 }
@@ -264,6 +265,16 @@ func loadedChunks(_ *API, l *tick.Level) any {
 		list = append(list, packed(c.Pos))
 	}
 	return list
+}
+
+func blockEntities(_ *API, l *tick.Level) any {
+	n := 0
+	if w, ok := l.Blocks.(*world.World); ok {
+		for c := range w.All() {
+			n += len(c.Entities)
+		}
+	}
+	return int32(n)
 }
 
 func (a *API) forcedChunks(l *tick.Level) any {

@@ -111,8 +111,9 @@ type Game struct {
 	Spawns     cmds.Spawns
 	Borders    cmds.Borders
 	Saver      cmds.Saver
-	Stop       func() // on any goroutine
-	Restart    func() // like Stop, and the server comes back when its owner has a script for that
+	Usage      func() Usage // of everything but the plugin host, on any goroutine; may be nil
+	Stop       func()       // on any goroutine
+	Restart    func()       // like Stop, and the server comes back when its owner has a script for that
 	// QuietRemote keeps operators from reading what senders from outside do.
 	QuietRemote bool
 	// Unknown answers a command that nobody knows, nil for the message of the game. An empty one is not sent.
@@ -347,7 +348,6 @@ func (e endOfTick) Run(t *tick.Tick) {
 	}
 	e.took[t.Number%tickSamples] = int64(e.opt.Now() - t.Start)
 	e.ticks = t.Number
-	e.tickEnds(t.Number, t.Start)
 }
 
 // tickSamples is how many ticks the plugin API remembers the length of.
