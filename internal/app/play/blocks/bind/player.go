@@ -176,6 +176,9 @@ func (x player) Send(m out.Message) {
 func (x player) Open(at blocks.Place, w blocks.Window) { x.h.Windows.Open(x.p, at, w) }
 func (x player) Sleep(at geom.BlockPos)                { x.h.Windows.Sleep(x.p, at) }
 
-func (x player) SetHome(l *tick.Level, at geom.BlockPos) {
-	x.h.Beings.Ents.SetHome(x.p, entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: at}, Rot: x.p.Entity.Body.Rot})
+func (x player) SetHome(l *tick.Level, at geom.BlockPos) bool {
+	was := x.p.Home
+	spot := entities.Spot{Dim: l.Dim.Key, Pos: at}
+	x.h.Beings.Ents.SetHome(x.p, entities.Home{Spot: spot, Rot: x.p.Entity.Body.Rot})
+	return was == nil || was.Spot != spot
 }

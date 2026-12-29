@@ -262,6 +262,7 @@ type Blocks struct {
 	emptyPot             state
 	buds                 [4]state  // of amethyst, the smallest first
 	meadow               []state   // flowers that sprout from bone meal
+	enders               block.Set // ender chests
 	unsung               block.Set // blocks that count items put into them in their own way
 	older                []registry.ID
 	younger              []registry.ID // what older leads from

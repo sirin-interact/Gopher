@@ -343,7 +343,7 @@ var classes = map[string]behavior{
 
 	// Blocks that hold something but do not yet work with it. They are placed and kept like in the game.
 	"BeaconBlock":  {use: opening(Beacon), entity: newBeacon, read: readBeacon, run: runBeacon, removed: removedBeacon},
-	"ConduitBlock": {place: placeSoaked, run: runConduit},
+	"ConduitBlock": {place: placeSoaked, run: runConduit, removed: removedConduit},
 	"SpawnerBlock": {entity: newCage, read: readCage, run: runCage, useWith: useCageWith, event: silentEvent}, "TrialSpawnerBlock": {entity: newTrial, read: readTrial, run: runTrial, useWith: useTrialWith},
 	"VaultBlock": {place: placeToward, entity: newVault, read: readVault, run: runVault, useWith: useVaultWith, emptied: spillVault}, "StructureBlock": {update: updateStructure},
 	"CommandBlock": {

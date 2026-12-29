@@ -357,7 +357,9 @@ func useAnchor(l *level, p pos, s state, c *Click) result {
 		l.burst(p, c.By)
 		return done
 	}
-	c.By.SetHome(l.Level, p)
+	if c.By.SetHome(l.Level, p) {
+		l.sound(p, l.b.sounds.AnchorSet, 1, 1, 0)
+	}
 	return done
 }
 
@@ -654,11 +656,21 @@ func (b *Blocks) AnvilUsed(l *tick.Level, at geom.BlockPos) {
 	}
 }
 
-// MapMade plays the sound of a cartography table, unless it did so at the time last, and returns the time.
-func (b *Blocks) MapMade(l *tick.Level, at geom.BlockPos, last int64) int64 {
+// Took lets everybody hear that somebody has taken what a station made, unless that was already so at the time last. It returns the time.
+func (b *Blocks) Took(l *tick.Level, at geom.BlockPos, sound key.Key, last int64) int64 {
 	lvl := b.of(l)
 	if lvl.world.Time != last {
-		lvl.sound(at, b.soundNamed("minecraft:ui.cartography_table.take_result"), 1, 1, 0)
+		lvl.sound(at, b.soundNamed(string(sound)), 1, 1, 0)
 	}
 	return lvl.world.Time
+}
+
+// Worked is Took for stations with an effect of their own.
+func (b *Blocks) Worked(l *tick.Level, at geom.BlockPos, event string) {
+	b.of(l).happen(at, event, 0, 0)
+}
+
+// Enchanted lets everybody hear an enchanting table.
+func (b *Blocks) Enchanted(l *tick.Level, at geom.BlockPos) {
+	b.of(l).sound(at, b.sounds.Enchants, 1, b.rand.Float32()*0.1+0.9, 0)
 }

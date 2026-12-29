@@ -99,6 +99,10 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 		return
 	}
 	st := s.station(p, at)
+	heard := func(sound key.Key) func() { // once in a tick
+		last := int64(-1)
+		return func() { last = s.Blocks.Took(at.Level, at.Pos, sound, last) }
+	}
 	var window *container.Window
 	switch w.Kind {
 	case blocks.Crafting:
@@ -107,23 +111,30 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 		st.Used = func() { s.Blocks.AnvilUsed(at.Level, at.Pos) }
 		window = screen.Anvil(st)
 	case blocks.Enchanting:
+		st.Used = func() { s.Blocks.Enchanted(at.Level, at.Pos) }
 		window = screen.EnchantingTable(st, func() int32 { return s.Blocks.EnchantingPower(at.Level, at.Pos) })
 	case blocks.Grindstone:
+		st.Used = func() { s.Blocks.Worked(at.Level, at.Pos, "SOUND_GRINDSTONE_USED") }
 		window = screen.Grindstone(st)
 	case blocks.Loom:
+		st.Used = heard("minecraft:ui.loom.take_result")
 		window = screen.Loom(st)
 	case blocks.Smithing:
+		st.Used = func() { s.Blocks.Worked(at.Level, at.Pos, "SOUND_SMITHING_TABLE_USED") }
 		window = screen.SmithingTable(st)
 	case blocks.Stonecutting:
+		st.Used = heard("minecraft:ui.stonecutter.take_result")
 		window = screen.Stonecutter(st)
 	case blocks.Beacon:
 		window = s.beacon(screen, st, at)
 	case blocks.Cartography:
-		last := int64(-1)
-		st.Used = func() { last = s.Blocks.MapMade(at.Level, at.Pos, last) }
+		st.Used = heard("minecraft:ui.cartography_table.take_result")
 		window = screen.CartographyTable(st, s.Maps)
 	case blocks.EnderChest:
 		if own, ok := p.Ender.(*inventory.Inventory); ok {
+			if p.Mode != entities.Spectator {
+				st.Closed = func() { s.Blocks.Closed(at.Level, at.Pos) }
+			}
 			window, _ = screen.Chest(st, own)
 		}
 	case blocks.Container:

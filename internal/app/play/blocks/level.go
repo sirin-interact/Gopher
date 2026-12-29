@@ -43,6 +43,8 @@ type level struct {
 	beside    []Port
 	lying     []being
 	omens     []omen
+	lids      map[pos]int      // how many players look into the ender chests
+	conduits  map[pos]*conduit // that have been awake
 
 	// Kept because making them anew every tick would cost memory.
 	ticks     func(*world.Column) bool

@@ -48,7 +48,8 @@ type Player interface {
 	// Open shows the window of a block. The block says what it is.
 	Open(at Place, w Window)
 	Sleep(at geom.BlockPos)
-	SetHome(l *tick.Level, at geom.BlockPos)
+	// SetHome is false when that was the place already.
+	SetHome(l *tick.Level, at geom.BlockPos) bool
 }
 
 // Digging is what a player adds to the speed of a tool.

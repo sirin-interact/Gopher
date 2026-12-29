@@ -145,7 +145,11 @@ func useSign(l *level, p pos, s state, c *Click) result {
 		return done
 	}
 	if d.waxed {
-		l.sound(p, l.b.sounds.SignWaxFail, 1, 1, 0)
+		sound := l.b.sounds.SignWaxFail
+		if strings.Contains(l.b.data.BlockOf(s).Class, "Hanging") {
+			sound = l.b.sounds.HangingWaxFail
+		}
+		l.sound(p, sound, 1, 1, 0)
 	}
 	if followed {
 		return done

@@ -133,6 +133,7 @@ const (
 	beaconLayers  = 4
 	beaconReach   = 10 // blocks for each layer, and once more
 	conduitEvery  = 40
+	conduitHums   = 80
 	conduitFrame  = 16 // blocks that wake a conduit
 	conduitWhole  = 42 // blocks with which it fights
 	conduitLasts  = 260
@@ -303,13 +304,39 @@ func (l *level) playersIn(box geom.AABB) []being {
 
 // --- conduits -------------------------------------------------------------------------------------------------------
 
+// conduit is one that is awake.
+type conduit struct{ murmurs int64 } // when it can be heard again
+
+func removedConduit(l *level, p pos, _ state, _ bool) { delete(l.conduits, p) }
+
 func runConduit(l *level, p pos, _ state, _ *world.BlockEntity) {
-	if (l.world.Time+int64(p.X)+int64(p.Z))%conduitEvery != 0 {
+	now, x := l.world.Time, l.conduits[p]
+	if x != nil {
+		if now%conduitHums == 0 {
+			l.sound(p, l.b.sounds.ConduitHums, 1, 1, 0)
+		}
+		if now > x.murmurs {
+			x.murmurs = now + 60 + l.b.rand.Int64N(40)
+			l.sound(p, l.b.sounds.ConduitMurmurs, 1, 1, 0)
+		}
+	}
+	if (now+int64(p.X)+int64(p.Z))%conduitEvery != 0 {
 		return
 	}
 	frame := l.conduitFrame(p)
 	if frame < conduitFrame {
+		if x != nil {
+			delete(l.conduits, p)
+			l.sound(p, l.b.sounds.ConduitOff, 1, 1, 0)
+		}
 		return
+	}
+	if x == nil {
+		if l.conduits == nil {
+			l.conduits = map[pos]*conduit{}
+		}
+		l.conduits[p] = &conduit{murmurs: now}
+		l.sound(p, l.b.sounds.ConduitOn, 1, 1, 0)
 	}
 	r := float64(frame / 7 * 16)
 	middle := block.Middle(p)

@@ -710,7 +710,11 @@ func (b *builder) Give(s item.Stack)        { b.given = append(b.given, s) }
 func (b *builder) Has(s item.Stack) bool {
 	return slices.ContainsFunc(append(b.given, b.hands[:]...), func(x item.Stack) bool { return item.Same(x, s) })
 }
-func (b *builder) SetHome(_ *tick.Level, p geom.BlockPos) { b.home = p }
+func (b *builder) SetHome(_ *tick.Level, p geom.BlockPos) bool {
+	was := b.home
+	b.home = p
+	return was != p
+}
 
 func (b *builder) Held(off bool) item.Stack {
 	if off {
