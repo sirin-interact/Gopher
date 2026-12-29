@@ -14,7 +14,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -54,6 +59,8 @@ var outsiders = []struct {
 		"CarbonChat/channels/global.conf": channelOf("global", "<display_name>: <message>"),
 		"CarbonChat/channels/staff.conf":  channelOf("staff", "[staff] <display_name>: <message>")}, nil, tryChannels},
 	{"bluemap", "BlueMap", "26.1.2", nil, nil, nil, tryMap},
+	{"imageframe", "ImageFrame", "26.1.2", nil, map[string]string{"ImageFrame/config.yml": "UploadService:\n  Enabled: false\n  WebServer:\n    Host: 127.0.0.1\n    Port: PORT\n" +
+		"Updater: false\n"}, nil, tryPictures},
 }
 
 const redSkin = "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvMCJ9fX0="
@@ -411,4 +418,39 @@ func tryMap(e *outsider) {
 	e.begin()
 	e.command("bluemap")
 	e.says("BlueMap")
+}
+
+// tryPictures puts a picture from a web server on this machine on two maps, one of them in a frame.
+func tryPictures(e *outsider) {
+	drawing := image.NewRGBA(image.Rect(0, 0, 256, 128))
+	for y := range 128 {
+		for x := range 256 {
+			drawing.Set(x, y, color.RGBA{R: uint8(255 * (1 - x/128)), B: uint8(255 * (x / 128)), A: 255})
+		}
+	}
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_ = png.Encode(w, drawing)
+	}))
+	defer web.Close()
+	e.begin()
+	e.settle("op Alice", "gamemode creative Alice")
+	e.alice.runs("imageframe create pair " + web.URL + "/pair.png 2 1")
+	e.alice.until("two maps", func() bool { return e.alice.carries("minecraft:filled_map") == 2 })
+	half := func(b bot, id int32) uint8 {
+		m := b.seesMap(id, "its half of the picture", func(m client.Map) bool { return m.At(1, 1) != 0 && m.At(1, 1) == m.At(126, 126) })
+		return m.At(1, 1)
+	}
+	shows := func(b bot) {
+		if red, blue := half(b, 0), half(b, 1); red == blue {
+			e.Errorf("both halves of the picture have the colour %d", red)
+		}
+	}
+	shows(e.alice)
+	e.command(`minecraft:summon item_frame 1 -59 4 {Facing:3b,Fixed:1b,Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":1}}}`)
+	half(e.bob, 1)
+	e.stop()
+	e.running = e.kit.start(e.T, e.dir)
+	e.alice, e.toAlice = e.enter("Alice")
+	shows(e.alice)
 }

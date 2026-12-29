@@ -249,6 +249,7 @@ func TestRecipes(t *testing.T) {
 			form("crafting_shaped", "pattern", nbt.NewList(nbt.String, "A ", " A"), "key", nbt.NewCompound().Put("A", stone)),
 			form("crafting_shapeless", "ingredients", nbt.NewList(nbt.ListKind, stone, stone)),
 			form("crafting_shapeless", "ingredients", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("items", nbt.NewList(nbt.CompoundKind, special)))),
+			form("crafting_shapeless", "ingredients", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("", stone), nbt.NewCompound().Put("items", nbt.NewList(nbt.CompoundKind, special)))),
 			form("smelting", "ingredient", stone, "experience", float32(0.5), "cookingtime", int32(100)),
 			form("campfire_cooking", "ingredient", nbt.NewCompound().Put("items", nbt.NewList(nbt.CompoundKind, special)), "cookingtime", int32(100)),
 			form("stonecutting", "ingredient", stone),

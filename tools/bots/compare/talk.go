@@ -48,7 +48,9 @@ var talking = []scene{
 		s.must(s.Chat("hello there"))
 		s.wait(6)
 		for _, e := range s.seen("player_chat", "disguised_chat", "system_chat") {
-			s.text("said", e.packet+" "+strings.Join(e.words, " "))
+			if e.packet == "player_chat" {
+				s.text("said", e.word(4)+" "+e.word(9))
+			}
 		}
 	}},
 	{"tab list", func(s *stage) {

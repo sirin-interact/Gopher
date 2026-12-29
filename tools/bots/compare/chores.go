@@ -221,7 +221,7 @@ var working = []scene{
 		s.text("block", s.block(s.at(8, 0, 10)))
 		e, ok := s.until(430, "container_set_slot", func(e event) bool { return e.words[2] == "0" })
 		s.number("after", when(e, ok), 6)
-		s.text("potion", e.String())
+		s.text("potion", strings.Join(e.words[min(len(e.words), 2):], " "))
 	}},
 	{"hopper", func(s *stage) {
 		s.do("setblock $8,0,10 hopper", `setblock $8,1,10 chest{Items:[{Slot:0b,id:"minecraft:stone",count:20}]}`)

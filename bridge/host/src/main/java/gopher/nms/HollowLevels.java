@@ -29,12 +29,13 @@ final class HollowLevels {
 
     private final OfficialData data;
     private final Object server;
+    private final Object store;
     private final Map<World, Object> levels = new HashMap<>();
     private final Map<World, Crowd> crowds = new ConcurrentHashMap<>();
 
     private record Crowd(int tick, List<Object> players) {}
 
-    HollowLevels(OfficialData data, Object server) {
+    HollowLevels(OfficialData data, Object server, Object store) {
         for (String owner : List.of("world.entity.Entity", "world.level.Level", "server.level.ServerLevel", "server.MinecraftServer")) {
             if (Official.hasField(type(owner), "ENTITY_COUNTER")) {
                 ((AtomicInteger) constant(type(owner), "ENTITY_COUNTER")).set(FIRST_ENTITY);
@@ -42,6 +43,7 @@ final class HollowLevels {
         }
         this.data = data;
         this.server = server;
+        this.store = store;
     }
 
     synchronized Object of(World world) {
@@ -88,6 +90,7 @@ final class HollowLevels {
                 call(callStatic(type("world.attribute.EnvironmentAttributeSystem"), "builder"), "build"));
         set(chunks, "chunkMap", chunkMap);
         set(chunks, "level", level);
+        set(chunks, Official.hasField(chunks.getClass(), "savedDataStorage") ? "savedDataStorage" : "dataStorage", store);
         set(chunkMap, "level", level);
         set(chunkMap, "worldGenContext", worldGenContext(level));
         addBiomes(level);

@@ -63,7 +63,8 @@ func (c *Crafter) Craft() []item.Stack {
 		return nil
 	}
 	left := c.book.Leftovers(made.Recipe, &grid)
-	out, taken, whole := []item.Stack{made.Item}, []item.Stack(nil), true
+	taken, whole := []item.Stack(nil), true
+	out := []item.Stack{made.Item}
 	for i, want := range grid.Cells[:grid.Width*grid.Height] {
 		if want.Empty() {
 			continue
@@ -80,6 +81,9 @@ func (c *Crafter) Craft() []item.Stack {
 	c.left = craftTicks
 	if !whole { // a listener changed the slots while they were emptied
 		return taken
+	}
+	if c.book.Finish != nil {
+		out[0] = c.book.Finish(made.Item)
 	}
 	return out
 }

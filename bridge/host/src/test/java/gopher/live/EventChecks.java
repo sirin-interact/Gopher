@@ -59,7 +59,7 @@ import org.bukkit.plugin.RegisteredListener;
 /** The way of events from the core to plugins and back. */
 final class EventChecks {
     /** The host deals with these itself. */
-    private static final Set<Integer> NOT_FOR_LISTENERS = Set.of(Events.PluginMessage.NUMBER);
+    private static final Set<Integer> NOT_FOR_LISTENERS = Set.of(Events.PluginMessage.NUMBER, Events.MapRender.NUMBER);
 
     /** Only for servers that tick each region on a thread of its own. */
     private static final Set<String> ELSEWHERE = Set.of("io.papermc.paper.threadedregions.RegionizedServerInitEvent");

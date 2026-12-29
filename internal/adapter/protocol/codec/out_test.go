@@ -14,6 +14,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/chart"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -119,6 +120,9 @@ var outVectors = []struct {
 	{"minecraft:stop_sound [source]", "stop_sound", &out.StopSound{Source: 1}, "0101"},
 	{"minecraft:stop_sound [name]", "stop_sound", &out.StopSound{Source: -1, Name: "a:b"}, "0203613a62"},
 	{"minecraft:stop_sound [both]", "stop_sound", &out.StopSound{Source: 1, Name: "a:b"}, "030103613a62"},
+	{"minecraft:map_item_data [patch + decoration]", "map_item_data", &out.MapData{ID: 3, Scale: 1, Marked: true, Marks: []chart.Mark{{X: -5, Y: 7, Turn: 8, Name: "x"}},
+		Areas: []chart.Area{{X: 1, Y: 2, W: 2, H: 1}}, Pixels: &chart.Pixels{2*chart.Side + 1: 4, 2*chart.Side + 2: 5}}, "030100010100fb0708010800017802010102020405"},
+	{"minecraft:map_item_data [no changes]", "map_item_data", &out.MapData{ID: 3, Scale: 1, Locked: true}, "0301010000"},
 	{"minecraft:initialize_border", "initialize_border", &out.Border{From: 5.9999968e7, To: 5.9999968e7, MaxSize: 29999984, Warn: 5, WarnTime: 15}, "00000000000000000000000000000000418c9c3700000000418c9c370000000000f086a70e050f"},
 	{"minecraft:game_event", "game_event", &out.Event{Code: 7, Value: 0.5}, "073f000000"},
 	{"minecraft:set_time", "set_time", &out.Time{Game: 1000, Clocks: []out.Clock{{Ticks: 6000, Rate: 1}}}, "00000000000003e80100f02e000000003f800000"},
@@ -236,7 +240,7 @@ var owners = map[string]key.Key{
 	"BlockEntityData.Type": blockEntityTypes, "BlockEvent.Block": blocks, "Explosion.Particle": particleTypes, "Explosion.Sound": sounds,
 	"Particles.Type": particleTypes, "Sound.ID": sounds, "Clock.ID": worldClocks, "Spawn.Dimension": dimensionTypes, "PlayerChat.Type": "minecraft:chat_type",
 	"RecipeData.Sets": items, "StonecutterRecipe.Input": items, "StonecutterRecipe.Result": items, "Claim.Item": items, "Claim.Added": componentTypes,
-	"Dialog.ID": "minecraft:dialog", "Statistic.Kind": "minecraft:stat_type", "Statistic.Entry": "minecraft:custom_stat",
+	"Dialog.ID": "minecraft:dialog", "Mark.Type": "minecraft:map_decoration_type", "Statistic.Kind": "minecraft:stat_type", "Statistic.Entry": "minecraft:custom_stat",
 	"Claim.Removed": componentTypes, "Beacon.Primary": effects, "Beacon.Secondary": effects,
 }
 
@@ -318,6 +322,14 @@ func split(t *testing.T, c *Codec, m out.Message) []string {
 		parts = append(parts, hex.EncodeToString(p))
 	}
 	return parts
+}
+
+func TestMapsOfSeveralAreas(t *testing.T) {
+	m := &out.MapData{ID: 3, Marked: true, Areas: []chart.Area{{W: 1, H: 2}, {X: 9, Y: 9, W: 1, H: 1}}, Pixels: &chart.Pixels{0: 7, chart.Side: 8, 9*chart.Side + 9: 6}}
+	got := split(t, small(t), m)
+	if len(got) != 2 || !strings.HasSuffix(got[0], "0300000100"+"010200000207"+"08") || !strings.HasSuffix(got[1], "03000000"+"010109090106") {
+		t.Errorf("a map with two changes: %v", got)
+	}
 }
 
 func TestMessagesOfSeveralPackets(t *testing.T) {

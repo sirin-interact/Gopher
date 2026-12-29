@@ -961,3 +961,13 @@ func TestLastWords(t *testing.T) {
 		t.Errorf("the screen says %+v, everybody hears %+v", m, told)
 	}
 }
+
+func TestPauseAfterAChangeOfWeapon(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	p.Inventory.Set(1, b.stack("iron_sword", 1))
+	b.pass(30)
+	b.Select(p, 1)
+	b.pass(3)
+	equal(t, "ticks", p.swung, 3)
+}
