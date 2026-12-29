@@ -39,6 +39,25 @@ func (e *Encoder) Item(s item.Stack) {
 	e.patch(s.Patch)
 }
 
+// mostShown is how many bytes an item takes that others see. Players could otherwise overload everybody around them.
+const mostShown = 8 << 10
+
+// Shown is Item for something that its viewers do not own.
+func (e *Encoder) Shown(s item.Stack) {
+	start := len(e.B)
+	if e.Item(s); s.Patch == nil || len(e.B)-start <= mostShown {
+		return
+	}
+	light := &item.Patch{Set: slices.Clone(s.Patch.Set), Removed: s.Patch.Removed}
+	for i := range light.Set {
+		if v := &light.Set[i]; slices.Contains(e.codec.bags, v.Type) {
+			v.Data = item.Bare(v.Data)
+		}
+	}
+	s.Patch, e.B = light, e.B[:start]
+	e.Item(s)
+}
+
 // Template writes the form without an empty state that is used inside other values.
 func (e *Encoder) Template(s item.Stack) {
 	e.ID(items, s.Item)

@@ -21,7 +21,7 @@ Files of forks, such as `purpur.yml` or `pufferfish.yml`, are not read. The log 
 At each start the log names the settings that you have changed and that do nothing here:
 
 ```
-[12:00:00 WARN]: These changed settings have no effect in Gopher: status-heartbeat-interval in server.properties; misc.disable-end-credits in config/paper-world-defaults.yml
+[12:00:00 WARN]: These changed settings have no effect in Gopher: status-heartbeat-interval in server.properties; collisions.allow-vehicle-collisions in config/paper-world-defaults.yml
 ```
 
 What is not in this line works, with one exception. Settings that only tune the inside of Paper pass without a word, because Gopher is built differently. These are the ones that people ask about:
