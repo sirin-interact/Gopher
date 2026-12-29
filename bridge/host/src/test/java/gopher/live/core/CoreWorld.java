@@ -45,6 +45,9 @@ final class CoreWorld {
         fields.put("viewDistance", 10);
         fields.put("simulationDistance", 10);
         fields.put("folder", name);
+        fields.put("animals", (byte) 1);
+        fields.put("spawnLimit:monster", 70);
+        fields.put("spawnPace:monster", 1);
         rules.put("minecraft:respawn_radius", "10");
     }
 

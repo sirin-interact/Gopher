@@ -554,6 +554,7 @@ func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 	}
 	x.away, _ = c.Bool("LeftOwner")
 	e.Logic = x
+	s.dressUp(e)
 	s.wrap(e, x)
 }
 

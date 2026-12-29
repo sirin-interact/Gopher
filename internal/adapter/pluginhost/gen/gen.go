@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x117a9ca6340126e4
+const Schema uint64 = 0xb9696696409ed682
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -374,12 +374,14 @@ func writeAttrMod(res *msg.Writer, v plugapi.AttrMod) {
 	res.Str(v.Key)
 	res.F64(v.Amount)
 	res.U8(v.Op)
+	res.Bool(v.Passing)
 }
 
 func readAttrMod(args *msg.Reader) (v plugapi.AttrMod) {
 	v.Key = args.Str()
 	v.Amount = args.F64()
 	v.Op = args.U8()
+	v.Passing = args.Bool()
 	return v
 }
 
@@ -519,7 +521,7 @@ func writeAttrState(res *msg.Writer, v plugapi.AttrState) {
 func readAttrState(args *msg.Reader) (v plugapi.AttrState) {
 	v.Base = args.F64()
 	v.Value = args.F64()
-	v.Mods = readList(args, 13, readAttrMod)
+	v.Mods = readList(args, 14, readAttrMod)
 	return v
 }
 
@@ -792,6 +794,17 @@ func readPace(args *msg.Reader) (v plugapi.Pace) {
 	v.Frozen = args.Bool()
 	v.Steps = args.I32()
 	v.Sprint = args.I32()
+	return v
+}
+
+func writeHeard(res *msg.Writer, v plugapi.Heard) {
+	res.Bool(v.Ok)
+	writeList(res, v.Texts, (*msg.Writer).Text)
+}
+
+func readHeard(args *msg.Reader) (v plugapi.Heard) {
+	v.Ok = args.Bool()
+	v.Texts = readList(args, 4, (*msg.Reader).Text)
 	return v
 }
 
@@ -1163,6 +1176,12 @@ var ops = [902]Op{
 	693: {Name: "world.refills", Thread: Sync, Oneway: false, run: opWorldRefills},
 	640: {Name: "tick.pace", Thread: Sync, Oneway: false, run: opTickPace},
 	641: {Name: "tick.change", Thread: Sync, Oneway: false, run: opTickChange},
+	840: {Name: "world.blast", Thread: Main, Oneway: false, run: opWorldBlast},
+	841: {Name: "entity.order", Thread: Main, Oneway: false, run: opEntityOrder},
+	842: {Name: "block.order", Thread: Main, Oneway: false, run: opBlockOrder},
+	843: {Name: "world.find", Thread: Main, Oneway: false, run: opWorldFind},
+	844: {Name: "server.ask", Thread: Main, Oneway: false, run: opServerAsk},
+	845: {Name: "text.resolve", Thread: Main, Oneway: false, run: opTextResolve},
 	700: {Name: "structure.get", Thread: Sync, Oneway: false, run: opStructureGet},
 	701: {Name: "structure.put", Thread: Main, Oneway: false, run: opStructurePut},
 	702: {Name: "structure.renew", Thread: Sync, Oneway: false, run: opStructureRenew},
@@ -2664,7 +2683,7 @@ func opEntityTarget(core plugapi.Core, args *msg.Reader, res *msg.Writer) error 
 }
 
 func opEntitySetModifiers(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
-	id, attr, mods := args.I32(), args.I32(), readList(args, 13, readAttrMod)
+	id, attr, mods := args.I32(), args.I32(), readList(args, 14, readAttrMod)
 	if err := args.End(); err != nil {
 		return err
 	}
@@ -3906,6 +3925,90 @@ func opTickChange(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	res.Bool(ret)
+	return nil
+}
+
+func opWorldBlast(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	at, power, fire, breaks, source, hurts := readLoc(args), args.F32(), args.Bool(), args.Bool(), args.I32(), args.Bool()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldBlast(at, power, fire, breaks, source, hurts)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
+	return nil
+}
+
+func opEntityOrder(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, what, v := args.I32(), args.Str(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.EntityOrder(id, what, v)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.NBT(ret)
+	return nil
+}
+
+func opBlockOrder(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, p, what, v := args.I32(), args.Pos(), args.Str(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BlockOrder(w, p, what, v)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.NBT(ret)
+	return nil
+}
+
+func opWorldFind(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	at, what, v := readLoc(args), args.Str(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldFind(at, what, v)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.NBT(ret)
+	return nil
+}
+
+func opServerAsk(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	line := args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerAsk(line)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeHeard(res, ret)
+	return nil
+}
+
+func opTextResolve(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	t, as := args.Text(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.TextResolve(t, as)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Text(ret)
 	return nil
 }
 

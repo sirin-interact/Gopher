@@ -79,7 +79,6 @@ import org.bukkit.entity.Item;
 import org.bukkit.entity.LightningStrike;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
-import org.bukkit.entity.SpawnCategory;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.BlockPopulator;
@@ -99,7 +98,6 @@ public abstract class HostWorld implements World {
     static final double FAR = 1e8;
     private static final int DAY = 24000;
     private static final double SCATTER = 0.0075;
-    private static final int TICKS_BETWEEN_ANIMALS = 400;
     private static final int ON_SERVER_CLOCK = -1;
     private static final Environment[] ENVIRONMENTS =
             {Environment.NORMAL, Environment.NETHER, Environment.THE_END, Environment.CUSTOM};
@@ -185,15 +183,15 @@ public abstract class HostWorld implements World {
         return info.sea();
     }
 
-    private Object field(String name) {
+    final Object field(String name) {
         return NbtReader.network(Live.core().worldGet(id(), name));
     }
 
-    private long number(String name) {
+    final long number(String name) {
         return field(name) instanceof Number number ? number.longValue() : 0;
     }
 
-    private void field(String name, Object value) {
+    final void field(String name, Object value) {
         Live.core().worldSet(id(), name, NbtWriter.network(value));
     }
 
@@ -577,23 +575,23 @@ public abstract class HostWorld implements World {
 
     @Override
     public <T extends Entity> T spawn(Location at, Class<T> type, Consumer<? super T> change, SpawnReason reason) {
-        return Spawner.spawn(at, type, change, reason);
+        return Spawner.spawn(at, type, true, change, reason);
     }
 
     @Override
     public <T extends Entity> T spawn(Location at, Class<T> type, boolean randomise, Consumer<? super T> change) {
-        return Spawner.spawn(at, type, change, SpawnReason.CUSTOM);
+        return Spawner.spawn(at, type, randomise, change, SpawnReason.CUSTOM);
     }
 
     @Override
     public <T extends LivingEntity> T spawn(
             Location at, Class<T> type, SpawnReason reason, boolean randomise, Consumer<? super T> change) {
-        return Spawner.spawn(at, type, change, reason);
+        return Spawner.spawn(at, type, randomise, change, reason);
     }
 
     @Override
     public Entity spawnEntity(Location at, EntityType type, boolean randomise) {
-        return Spawner.spawn(at, type, Compound.EMPTY, null, SpawnReason.CUSTOM);
+        return Spawner.spawn(at, type, randomise, null, SpawnReason.CUSTOM);
     }
 
     @Override
@@ -654,12 +652,6 @@ public abstract class HostWorld implements World {
     @Override
     public boolean createExplosion(Location at, float power, boolean fire, boolean breaks, Entity source) {
         return Live.core().worldExplode(Places.toWire(at), power, fire, breaks, Entities.idOf(source));
-    }
-
-    @Override
-    public boolean createExplosion(
-            Entity source, Location at, float power, boolean fire, boolean breaks, boolean sparesSource) {
-        return createExplosion(at, power, fire, breaks, source);
     }
 
     @Override
@@ -743,25 +735,6 @@ public abstract class HostWorld implements World {
     @Override
     public ChunkSnapshot getEmptyChunkSnapshot(int x, int z, boolean withBiomes, boolean withTemperature) {
         return HostChunkSnapshot.empty(this, x, z, withBiomes || withTemperature);
-    }
-
-    /** The caps that the core keeps, for each player. */
-    @Override
-    public int getSpawnLimit(SpawnCategory category) {
-        return switch (category) {
-            case MONSTER -> 70;
-            case ANIMAL -> 10;
-            case AMBIENT -> 15;
-            case WATER_AMBIENT -> 20;
-            case WATER_ANIMAL, WATER_UNDERGROUND_CREATURE, AXOLOTL -> 5;
-            default -> throw new IllegalArgumentException("nothing of the category " + category + " appears by itself");
-        };
-    }
-
-    @Override
-    public long getTicksPerSpawns(SpawnCategory category) {
-        getSpawnLimit(category);
-        return category == SpawnCategory.ANIMAL ? TICKS_BETWEEN_ANIMALS : 1;
     }
 
     @Override
@@ -1193,16 +1166,6 @@ public abstract class HostWorld implements World {
     @Override
     public boolean canGenerateStructures() {
         return true;
-    }
-
-    @Override
-    public boolean getAllowAnimals() {
-        return true;
-    }
-
-    @Override
-    public boolean getAllowMonsters() {
-        return getDifficulty() != Difficulty.PEACEFUL;
     }
 
     @Override

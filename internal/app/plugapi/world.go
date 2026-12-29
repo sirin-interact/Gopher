@@ -369,6 +369,11 @@ func (o ops) WorldSetRule(w int32, name, value string) (bool, error) {
 }
 
 func (o ops) WorldExplode(where Loc, power float32, fire, breaks bool, source int32) (bool, error) {
+	return o.WorldBlast(where, power, fire, breaks, source, false)
+}
+
+// WorldBlast is WorldExplode for a source that may be hurt as well.
+func (o ops) WorldBlast(where Loc, power float32, fire, breaks bool, source int32, hurts bool) (bool, error) {
 	if o.api.game.Blocks == nil {
 		return false, ErrUnsupported
 	}
@@ -380,7 +385,7 @@ func (o ops) WorldExplode(where Loc, power float32, fire, breaks bool, source in
 	if err != nil {
 		return false, err
 	}
-	return o.api.game.Blocks.Explode(l, p, power, fire, breaks, e), nil
+	return o.api.game.Blocks.Explode(l, p, power, fire, breaks, e, hurts), nil
 }
 
 // heightmaps are the maps by their place in the HeightMap enum of the Bukkit API. The two of world generation are gone in a

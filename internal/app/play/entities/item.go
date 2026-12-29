@@ -133,6 +133,13 @@ func (s *Entities) release(e *entity.Entity, l *tick.Level, st item.Stack) bool 
 // SetDelay changes after how many ticks the item can be picked up, also while a move of it is on the way.
 func (it *Item) SetDelay(ticks int32) { it.Delay, it.next.delay = ticks, ticks }
 
+// SetAge changes how long the item lies there, unless it stays for ever.
+func (it *Item) SetAge(ticks int32) {
+	if it.age != ageless {
+		it.age, it.next.age = ticks, ticks
+	}
+}
+
 func (it *Item) bind(s *Entities, l *tick.Level, id entity.ID) {
 	it.life = s.rooms[l.Index].itemLife(it.Stack.Item)
 	it.merge = func(*tick.Tick) { s.mergeItem(l, id) }

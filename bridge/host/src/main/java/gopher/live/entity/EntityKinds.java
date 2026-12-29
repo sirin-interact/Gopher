@@ -29,6 +29,26 @@ public final class EntityKinds {
     private static final Map<String, Class<?>> TRAITS = new LinkedHashMap<>();
 
     static {
+        TRAITS.put("bukkit.entity.Villager", RareTraits.OfVillager.class);
+        TRAITS.put("bukkit.entity.AbstractVillager", RareTraits.OfTrader.class);
+        TRAITS.put("bukkit.entity.Allay", RareTraits.OfAllay.class);
+        TRAITS.put("bukkit.entity.Enderman", RareTraits.OfEnderman.class);
+        TRAITS.put("bukkit.entity.Interaction", RareTraits.OfInteraction.class);
+        TRAITS.put("bukkit.entity.Minecart", RareTraits.OfMinecart.class);
+        TRAITS.put("bukkit.entity.minecart.ExplosiveMinecart", RareTraits.OfBomb.class);
+        TRAITS.put("bukkit.entity.AbstractArrow", RareTraits.OfAnyArrow.class);
+        TRAITS.put("bukkit.entity.Panda", RareTraits.OfPanda.class);
+        TRAITS.put("bukkit.entity.Warden", RareTraits.OfWarden.class);
+        TRAITS.put("bukkit.entity.Wither", RareTraits.OfWither.class);
+        TRAITS.put("bukkit.entity.Hoglin", RareTraits.OfHoglin.class);
+        TRAITS.put("bukkit.entity.Shulker", RareTraits.OfShulker.class);
+        TRAITS.put("bukkit.entity.Mannequin", RareTraits.OfMannequin.class);
+        TRAITS.put("bukkit.entity.FishHook", HookTraits.class);
+        TRAITS.put("paper.entity.Shearable", RareTraits.Wool.class);
+        TRAITS.put("paper.entity.Bucketable", RareTraits.Bucketed.class);
+        TRAITS.put("bukkit.entity.Zombie", RareTraits.Sunburnt.class);
+        TRAITS.put("bukkit.entity.AbstractSkeleton", RareTraits.Sunburnt.class);
+        TRAITS.put("bukkit.entity.Phantom", RareTraits.Sunburnt.class);
         TRAITS.put("Villager", VillagerTraits.OfVillager.class);
         TRAITS.put("AbstractVillager", Merchants.OfTrader.class);
         TRAITS.put("ZombieVillager", VillagerTraits.OfZombie.class);
@@ -37,6 +57,7 @@ public final class EntityKinds {
         TRAITS.put("Wolf", AnimalTraits.OfWolf.class);
         TRAITS.put("Bee", AnimalTraits.OfBee.class);
         TRAITS.put("PigZombie", MonsterTraits.OfPigZombie.class);
+        TRAITS.put("entity.minecart.SpawnerMinecart", SpawnerCart.class);
         TRAITS.put("minecart.SpawnerMinecart", SpawnerTraits.class);
         TRAITS.put("Rabbit", AnimalTraits.OfRabbit.class);
         TRAITS.put("Creeper", MonsterTraits.OfCreeper.class);
@@ -78,6 +99,10 @@ public final class EntityKinds {
         TRAITS.put("Ocelot", FormerTraits.OfOcelot.class);
         TRAITS.put("entity.Boat", FormerTraits.OfBoat.class);
         TRAITS.put("EvokerFangs", FormerTraits.OfFangs.class);
+        TRAITS.put("bukkit.entity.AreaEffectCloud", CloudTraits.class);
+        TRAITS.put("bukkit.entity.Mob", BeingTraits.OfMobs.class);
+        TRAITS.put("bukkit.entity.LivingEntity", BeingTraits.OfLiving.class);
+        TRAITS.put("bukkit.entity.Entity", BeingTraits.OfAll.class);
         TRAITS.put("Lootable", LootTraits.Hidden.class);
         TRAITS.put("LootableInventory", LootTraits.Refilled.class);
     }

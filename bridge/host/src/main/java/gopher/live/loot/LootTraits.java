@@ -41,7 +41,8 @@ public final class LootTraits {
         return Live.core().lootKnown(key.toString()) ? named(key) : null;
     }
 
-    private static LootTable named(NamespacedKey key) {
+    /** Whether or not the core has it. */
+    public static LootTable named(NamespacedKey key) {
         return HostContext.current().synthesizer().create(LootTable.class.getName(), key,
                 NewerLoot.class.getName(), LootTraits.class.getName());
     }

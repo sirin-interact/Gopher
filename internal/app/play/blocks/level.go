@@ -43,6 +43,7 @@ type level struct {
 	beside    []Port
 	lying     []being
 	omens     []omen
+	rung      map[pos]int64 // when bells rang
 
 	// Kept because making them anew every tick would cost memory.
 	ticks     func(*world.Column) bool

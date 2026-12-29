@@ -7,9 +7,11 @@ import gopher.gen.AttrState;
 import gopher.value.Values;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import net.kyori.adventure.key.Key;
 import org.bukkit.NamespacedKey;
@@ -35,6 +37,8 @@ public abstract class HostAttribute implements AttributeInstance {
     private double defaultBase;
     private Owner owner = instance -> { };
     private final Map<String, AttributeModifier> modifiers = new LinkedHashMap<>();
+    /** The keys of those that nobody saves. */
+    private final Set<String> passing = new HashSet<>();
 
     void fill(Attribute attribute, double base, Owner owner) {
         this.attribute = attribute;
@@ -47,7 +51,11 @@ public abstract class HostAttribute implements AttributeInstance {
     public void load(AttrState state) {
         base = state.base();
         modifiers.clear();
+        passing.clear();
         for (AttrMod modifier : state.mods()) {
+            if (modifier.passing()) {
+                passing.add(modifier.key());
+            }
             modifiers.put(modifier.key(), new AttributeModifier(NamespacedKey.fromString(modifier.key()),
                     modifier.amount(), AttributeModifier.Operation.values()[modifier.op()]));
         }
@@ -56,7 +64,7 @@ public abstract class HostAttribute implements AttributeInstance {
     public AttrState store() {
         List<AttrMod> mods = new ArrayList<>();
         modifiers.forEach((key, modifier) ->
-                mods.add(new AttrMod(key, modifier.getAmount(), modifier.getOperation().ordinal())));
+                mods.add(new AttrMod(key, modifier.getAmount(), modifier.getOperation().ordinal(), passing.contains(key))));
         return new AttrState(base, getValue(), mods);
     }
 
@@ -102,18 +110,27 @@ public abstract class HostAttribute implements AttributeInstance {
 
     @Override
     public void addModifier(AttributeModifier modifier) {
-        if (modifiers.putIfAbsent(modifier.getKey().toString(), modifier) != null) {
-            throw new IllegalArgumentException("the modifier " + modifier.getKey() + " is already there");
-        }
-        owner.changed(this);
+        add(modifier, false);
     }
 
     @Override
     public void addTransientModifier(AttributeModifier modifier) {
-        addModifier(modifier);
+        add(modifier, true);
+    }
+
+    private void add(AttributeModifier modifier, boolean passes) {
+        String key = modifier.getKey().toString();
+        if (modifiers.putIfAbsent(key, modifier) != null) {
+            throw new IllegalArgumentException("the modifier " + key + " is already there");
+        }
+        if (passes) {
+            passing.add(key);
+        }
+        owner.changed(this);
     }
 
     private void remove(String key) {
+        passing.remove(key);
         if (modifiers.remove(key) != null) {
             owner.changed(this);
         }

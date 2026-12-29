@@ -170,14 +170,21 @@ final class DataChecks {
         same(18.0, instance.getValue());
         same(3, changes.size());
         AttrState state = instance.store();
-        same(new AttrState(4, 18, List.of(new AttrMod("a:add", 2, 0), new AttrMod("a:share", 0.5, 1),
-                new AttrMod("a:factor", 1, 2))), state);
+        same(new AttrState(4, 18, List.of(new AttrMod("a:add", 2, 0, false), new AttrMod("a:share", 0.5, 1, false),
+                new AttrMod("a:factor", 1, 2, false))), state);
         HostAttribute loaded = AttributeValues.of(Attribute.ARMOR, 0, changes::add);
         loaded.load(state);
         same(18.0, loaded.getValue());
         same(3, changes.size());
         instance.removeModifier(new NamespacedKey("a", "factor"));
         same(9.0, instance.getValue());
+        instance.addTransientModifier(new AttributeModifier(new NamespacedKey("a", "factor"), 1,
+                AttributeModifier.Operation.ADD_NUMBER));
+        same(new AttrMod("a:factor", 1, 0, true), instance.store().mods().getLast());
+        instance.removeModifier(new NamespacedKey("a", "factor"));
+        instance.addModifier(new AttributeModifier(new NamespacedKey("a", "factor"), 1,
+                AttributeModifier.Operation.ADD_NUMBER));
+        same(new AttrMod("a:factor", 1, 0, false), instance.store().mods().getLast());
     }
 
     public static void damageSourcesAreBuilt() {
