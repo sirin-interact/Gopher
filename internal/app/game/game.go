@@ -145,8 +145,7 @@ type Game struct {
 
 	now    uint64 // number of the last simulated tick
 	levels *levels
-	lands  []*land      // by level index
-	clocks []worldClock // by registry id, or the time of day alone
+	lands  []*land // by level index
 	spawn  *chunks.Ticket
 	people []*person // in the order they joined
 	byBody map[entity.ID]*person

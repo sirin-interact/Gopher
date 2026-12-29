@@ -144,8 +144,8 @@ func TestRestart(t *testing.T) {
 	r = start(t, d, nil)
 	r.do(func() {
 		l := r.main().level
-		if (rules{r.Game}).Rule(l, "minecraft:respawn_radius") != 7 || r.levels.info.Spawn != (geom.BlockPos{X: 20, Y: 4, Z: 20}) || r.clocks[0].Ticks < 500 || r.clocks[1].Ticks > 500 {
-			t.Errorf("rules, spawn %v and clocks %+v did not survive", r.levels.info.Spawn, r.clocks)
+		if (rules{r.Game}).Rule(l, "minecraft:respawn_radius") != 7 || r.levels.info.Spawn != (geom.BlockPos{X: 20, Y: 4, Z: 20}) || r.main().clocks[0].Ticks < 500 || r.main().clocks[1].Ticks > 500 {
+			t.Errorf("rules, spawn %v and clocks %+v did not survive", r.levels.info.Spawn, r.main().clocks)
 		}
 	})
 	a = r.join("Alice")
@@ -444,7 +444,7 @@ func TestCommandsReachTheGame(t *testing.T) {
 		if at := bob.body.Body.Pos; at != (geom.Vec3{X: 20.5, Y: 4, Z: 20.5}) {
 			t.Errorf("Bob is at %v", at)
 		}
-		if !r.clocks[0].Paused || r.main().border.Target != 500 || !r.main().sky.thundering || r.levels.info.Difficulty != 3 || !r.levels.off {
+		if !r.main().clocks[0].Paused || r.main().border.Target != 500 || !r.main().sky.thundering || r.levels.info.Difficulty != 3 || !r.levels.off {
 			t.Error("a command has no effect")
 		}
 		if got, ok := (pockets{r.Game}).Held(bob.body.Entity); !ok || got.Count == 0 {

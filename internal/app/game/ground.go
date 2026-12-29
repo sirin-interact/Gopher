@@ -133,7 +133,7 @@ func (h heavens) Darkness(l *tick.Level) uint8  { return h.land(l).sky.darkness 
 
 func (h heavens) DayTime(l *tick.Level) int64 {
 	if at := h.land(l); at.timed {
-		return h.clock(at.clock).Ticks
+		return at.clockOf(at.clock).Ticks
 	}
 	return 0
 }

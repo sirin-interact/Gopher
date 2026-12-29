@@ -27,7 +27,7 @@ func (c *Commands) addDayTime() {
 		return c.setDayTime(src, ticks, ticks)
 	})))
 	add := command.Arg("time", command.Time(0)).Do(c.do(func(src *Source, line *command.Context) (int, error) {
-		ticks := c.dayTime() + int64(command.Value[int32](line, "time"))
+		ticks := c.dayTime(src.Level) + int64(command.Value[int32](line, "time"))
 		return c.setDayTime(src, ticks, ticks%dayLength)
 	}))
 	query := func(name string, read func(*tick.Level) int64) *command.Node {
@@ -38,18 +38,18 @@ func (c *Commands) addDayTime() {
 		}))
 	}
 	c.add(builtin("time", command.Gamemaster).Then(set, command.Word("add").Then(add), command.Word("query").Then(
-		query("daytime", func(*tick.Level) int64 { return c.dayTime() % dayLength }),
+		query("daytime", func(l *tick.Level) int64 { return c.dayTime(l) % dayLength }),
 		query("gametime", func(l *tick.Level) int64 { return c.env.Clocks.GameTime(l) % timeLimit }),
-		query("day", func(*tick.Level) int64 { return c.dayTime() / dayLength % timeLimit }))))
+		query("day", func(l *tick.Level) int64 { return c.dayTime(l) / dayLength % timeLimit }))))
 }
 
-func (c *Commands) dayTime() int64 { return c.env.Clocks.Clock(registry.None).Ticks }
+func (c *Commands) dayTime(l *tick.Level) int64 { return c.env.Clocks.Clock(l, registry.None).Ticks }
 
 // setDayTime tells the source the number shown.
 func (c *Commands) setDayTime(src *Source, ticks, shown int64) (int, error) {
-	clock := c.env.Clocks.Clock(registry.None)
+	clock := c.env.Clocks.Clock(src.Level, registry.None)
 	clock.Ticks = ticks
-	c.env.Clocks.SetClock(registry.None, clock)
+	c.env.Clocks.SetClock(src.Level, registry.None, clock)
 	c.report(src, "commands.time.set", shown)
 	return int(ticks % dayLength), nil
 }

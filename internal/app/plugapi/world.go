@@ -276,7 +276,7 @@ func (o ops) WorldTime(w int32) (int64, error) {
 	if err != nil {
 		return 0, nil
 	}
-	return o.api.game.Clocks.Clock(id).Ticks, nil
+	return o.api.game.Clocks.Clock(l, id).Ticks, nil
 }
 
 func (o ops) WorldSetTime(w, clock int32, ticks int64) error {
@@ -288,9 +288,9 @@ func (o ops) WorldSetTime(w, clock int32, ticks int64) error {
 	if err != nil {
 		return err
 	}
-	c := o.api.game.Clocks.Clock(id)
+	c := o.api.game.Clocks.Clock(l, id)
 	c.Ticks = ticks
-	o.api.game.Clocks.SetClock(id, c)
+	o.api.game.Clocks.SetClock(l, id, c)
 	return nil
 }
 

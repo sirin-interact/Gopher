@@ -92,12 +92,8 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 		}
 		g.lands = append(g.lands, l)
 	}
-	saved, err := s.Saved(main, clocksData)
+	saved, err := s.Saved(main, boardData)
 	if err != nil {
-		return nil, err
-	}
-	g.loadClocks(saved)
-	if saved, err = s.Saved(main, boardData); err != nil {
 		return nil, err
 	}
 	g.loadBoard(saved)
@@ -161,11 +157,11 @@ func (s *levels) take() *snapshot {
 	s.seq++
 	t := &snapshot{seq: s.seq, info: *s.info, states: map[*world.Dimension]port.WorldState{}}
 	t.info.Raw = s.info.Raw.Clone()
-	clocks := s.game.saveClocks()
+	clocks := s.game.clockNames()
 	t.data = append(t.data, savedData{s.game.main().dim, boardData, s.game.boards.Main().Save()})
 	// Vanilla has one file for all dimensions where Paper has several. The overworld comes last, so that it counts there.
 	for _, l := range slices.Backward(slices.Collect(s.game.all())) {
-		t.data = append(t.data, savedData{l.dim, rulesData, l.saveRules(s.game.data)}, savedData{l.dim, clocksData, clocks}, savedData{l.dim, borderData, l.saveBorder()})
+		t.data = append(t.data, savedData{l.dim, rulesData, l.saveRules(s.game.data)}, savedData{l.dim, clocksData, l.saveClocks(clocks)}, savedData{l.dim, borderData, l.saveBorder()})
 		if l.sky.open {
 			t.data = append(t.data, savedData{l.dim, weatherData, l.sky.save()})
 		}
