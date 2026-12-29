@@ -18,6 +18,8 @@ import gopher.live.world.Places;
 import gopher.live.world.PlannedBlock;
 import gopher.value.block.BlockForms;
 import gopher.value.item.Stacks;
+import io.papermc.paper.event.packet.UncheckedSignChangeEvent;
+import io.papermc.paper.math.Position;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -83,6 +85,7 @@ final class BlockEvents {
         bridge.on(Events.WorldLoad.NUMBER, BlockEvents::worldLoaded, WorldLoadEvent.class);
         bridge.on(Events.WorldUnload.NUMBER, BlockEvents::worldUnloaded, WorldUnloadEvent.class);
         bridge.on(Events.SignChange.NUMBER, BlockEvents::written, SignChangeEvent.class);
+        bridge.on(Events.SignText.NUMBER, BlockEvents::typed, UncheckedSignChangeEvent.class);
         bridge.on(Events.BlockDispense.NUMBER, BlockEvents::dispensed, BlockDispenseEvent.class);
         bridge.on(Events.BlockFade.NUMBER, BlockEvents::faded, BlockFadeEvent.class);
         bridge.on(Events.BlockCook.NUMBER, BlockEvents::cooked, BlockCookEvent.class);
@@ -178,6 +181,11 @@ final class BlockEvents {
         if (EventBridge.call(e, event) && !event.lines().equals(lines)) {
             e.lines(event.lines().stream().map(line -> Wire.text(line == null ? Component.empty() : line)).toList());
         }
+    }
+
+    private static void typed(Events.SignText e) {
+        EventBridge.call(e, new UncheckedSignChangeEvent(Wire.player(e.p()), Position.block(e.pos().x(), e.pos().y(), e.pos().z()),
+                e.front() ? Side.FRONT : Side.BACK, e.lines().stream().<Component>map(Component::text).toList()));
     }
 
     private static void dispensed(Events.BlockDispense e) {

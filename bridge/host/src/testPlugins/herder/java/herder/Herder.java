@@ -529,6 +529,7 @@ public final class Herder extends JavaPlugin {
         check(!alice.getAffectsSpawning(), "monsters still appear because of Alice");
         alice.setAffectsSpawning(true);
         alice.saveData();
+        alice.openVirtualSign(io.papermc.paper.math.Position.block(1, 200, 1), org.bukkit.block.sign.Side.FRONT);
         same(null, alice.getFishHook(), "the bobber of Alice");
         var pearl = alice.launchProjectile(org.bukkit.entity.EnderPearl.class);
         same(List.of(pearl), List.copyOf(alice.getEnderPearls()), "the pearls of Alice");

@@ -178,6 +178,7 @@ public final class Events {
             case 333 -> new Riptide(in);
             case 485 -> new TickEnd(in);
             case 486 -> new HostReport(in);
+            case 455 -> new SignText(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -7725,6 +7726,42 @@ public final class Events {
             if ((changed & 0x4) != 0) {
                 out.list(this.lines, Out::bytes);
             }
+        }
+    }
+
+    public static final class SignText extends Event {
+        public static final int NUMBER = 455;
+        private final int p;
+        private final Pos pos;
+        private final boolean front;
+        private final List<String> lines;
+
+        SignText(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.pos = in.pos();
+            this.front = in.bool();
+            this.lines = in.list(In::str);
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public Pos pos() {
+            return this.pos;
+        }
+
+        public boolean front() {
+            return this.front;
+        }
+
+        public List<String> lines() {
+            return this.lines;
+        }
+
+        @Override
+        void body(Out out) {
         }
     }
 }

@@ -91,7 +91,6 @@ io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent
 io.papermc.paper.event.inventory.PrepareHopperTransferEvent
 io.papermc.paper.event.inventory.TradeResultUpdateEvent
 io.papermc.paper.event.packet.ClientTickEndEvent
-io.papermc.paper.event.packet.UncheckedSignChangeEvent
 io.papermc.paper.event.player.AsyncChatCommandDecorateEvent
 io.papermc.paper.event.player.AsyncChatDecorateEvent
 io.papermc.paper.event.player.CartographyItemEvent

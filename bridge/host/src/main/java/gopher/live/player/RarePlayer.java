@@ -6,17 +6,20 @@ import gopher.live.Live;
 import gopher.live.entity.HostEntity;
 import gopher.value.data.Locations;
 import gopher.value.nbt.Compound;
+import gopher.value.nbt.Nbt;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import io.papermc.paper.entity.PlayerGiveResult;
+import io.papermc.paper.math.Position;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.Input;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.block.sign.Side;
 import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Firework;
 import org.bukkit.entity.FishHook;
@@ -140,6 +143,11 @@ public final class RarePlayer {
 
     public static void setAffectsSpawning(HostEntity self, boolean affects) {
         self.field("ignored", affects ? 0 : 1);
+    }
+
+    public static void openVirtualSign(HostEntity self, Position at, Side side) {
+        self.order("sign", Compound.builder().put("pos", new int[] {at.blockX(), at.blockY(), at.blockZ()})
+                .put("front", Nbt.flag(side == Side.FRONT)).build());
     }
 
     public static int getEnchantmentSeed(HostEntity self) {

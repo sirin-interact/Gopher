@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x2fcf1eaf11591d63
+const Schema uint64 = 0x5f7b075797654b4
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -4723,6 +4723,7 @@ var events = [487]Event{
 	333: {Name: "Riptide", Async: false, write: eventRiptide, read: answerRiptide},
 	485: {Name: "TickEnd", Async: false, write: eventTickEnd, read: answerTickEnd},
 	486: {Name: "HostReport", Async: false, write: eventHostReport, read: answerHostReport},
+	455: {Name: "SignText", Async: false, write: eventSignText, read: answerSignText},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -8723,4 +8724,21 @@ func answerHostReport(args *msg.Reader, ev event.Event) error {
 		*e = next
 	}
 	return err
+}
+
+func eventSignText(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.SignText)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Pos(e.Pos)
+	res.Bool(e.Front)
+	writeList(res, e.Lines, (*msg.Writer).Str)
+	return true
+}
+
+func answerSignText(args *msg.Reader, ev event.Event) error {
+	ev.(*event.SignText).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
 }

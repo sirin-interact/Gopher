@@ -355,6 +355,18 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		p := playerIn(e)
 		return did(err == nil && p != nil && a.game.Entities.Strike(p, victim))
 	},
+	// {pos, front} of a sign that only the client needs to have.
+	"sign": func(a *API, e *entity.Entity, v any) (any, error) {
+		at, _ := asked(v).Get("pos")
+		pos, _ := at.([]int32)
+		s := a.sessionOf(e)
+		if len(pos) != 3 || s == nil {
+			return nil, ErrArgument
+		}
+		front, _ := asked(v).Bool("front")
+		s.Viewer().Send(&out.OpenSign{Pos: geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}, Front: front})
+		return nil, nil
+	},
 	"stopUsing": func(a *API, e *entity.Entity, _ any) (any, error) {
 		if p := playerIn(e); p != nil {
 			a.game.Entities.StopUsing(p)

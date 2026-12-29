@@ -177,6 +177,7 @@ const (
 	KindRiptide                 Kind = 333
 	KindTickEnd                 Kind = 485
 	KindHostReport              Kind = 486
+	KindSignText                Kind = 455
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -1938,3 +1939,13 @@ type HostReport struct { // event 486
 }
 
 func (*HostReport) Kind() Kind { return KindHostReport }
+
+type SignText struct { // event 455
+	Cancel
+	P     int32
+	Pos   geom.BlockPos
+	Front bool
+	Lines []string
+}
+
+func (*SignText) Kind() Kind { return KindSignText }

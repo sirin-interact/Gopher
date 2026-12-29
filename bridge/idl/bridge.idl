@@ -675,8 +675,7 @@ event 111 PlayerCustomClick main E2 { p player; id str; data opt<nbt>; }
 event 112 WorldSave main E2 { w world; }
 // Makes a chunk of a world with a generator of a plugin. Sections and biomes begin at the bottom of the world and have the forms of block.section and
 // block.biomes. A list that is too short stands for air and for the biome 0. What comes from the core is what is underneath.
-event 113 ChunkGenerate async E2 { w world; x i32; z i32; mut sections list<bytes>; mut biomes list<bytes>; mut tiles list<nbt>; mut entities list<nbt>;
-	mut blockTicks list<pos>; mut fluidTicks list<pos>; }
+event 113 ChunkGenerate async E2 { w world; x i32; z i32; mut sections list<bytes>; mut biomes list<bytes>; mut tiles list<nbt>; mut entities list<nbt>; mut blockTicks list<pos>; mut fluidTicks list<pos>; }
 // Somebody would die now. The hand holds a totem, or is 255 without one. Then nothing saves the being unless a handler wants it to live.
 event 140 EntityResurrect main cancel E2 { id entity; hand u8; }
 
@@ -824,3 +823,5 @@ event 485 TickEnd main E1 { tick i64; took i64; left i64; }
 // each of them since open, and a line about each. More lines follow about all of them. about is the event of listeners, empty for a file with all.
 enum Ask : u8 { times, open, close, plugins, listeners, heap }
 event 486 HostReport main E2 { what u8; about str; mut names list<str>; mut nanos list<i64>; mut lines list<text>; }
+// A client has written on a sign, before anybody looks whether there is one. Plugins show signs that are nowhere to ask for a text.
+event 455 SignText main cancel E3 { p player; pos pos; front bool; lines list<str>; }
