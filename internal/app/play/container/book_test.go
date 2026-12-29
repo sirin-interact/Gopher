@@ -76,3 +76,21 @@ func TestBooksAreWritten(t *testing.T) {
 		}
 	})
 }
+
+func TestBookLimit(t *testing.T) {
+	page := func(n int) string { return strings.Repeat("x", n) }
+	for _, c := range []struct {
+		limit BookLimit
+		pages []string
+		want  bool
+	}{
+		{BookLimit{10, 0.5}, []string{page(10)}, true}, {BookLimit{10, 0.5}, []string{page(11)}, false},
+		{BookLimit{10, 0.5}, []string{page(8), page(7)}, true}, {BookLimit{10, 0.5}, []string{page(8), page(8)}, false},
+		{BookLimit{}, []string{page(5000)}, true}, {UsualBooks, slices.Repeat([]string{page(1023)}, 100), true},
+		{UsualBooks, slices.Repeat([]string{page(2560)}, 100), false},
+	} {
+		if got := c.limit.allows(c.pages); got != c.want {
+			t.Errorf("%+v allows %d pages: %v", c.limit, len(c.pages), got)
+		}
+	}
+}

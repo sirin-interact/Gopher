@@ -24,6 +24,7 @@ import gopher.live.inventory.Inventories;
 import gopher.live.map.Maps;
 import gopher.live.player.HostBanList;
 import gopher.live.player.Players;
+import gopher.live.progress.Advancements;
 import gopher.live.schedule.Schedulers;
 import gopher.live.terrain.Terrains;
 import gopher.live.trade.Merchants;
@@ -78,6 +79,7 @@ public final class LiveModule implements LiveObjects {
         Merchants.install(synthesizer);
         Boards.install(synthesizer);
         Maps.install(synthesizer);
+        Advancements.install(synthesizer);
         Terrains.install(synthesizer);
         BlockWorld.install(new LiveBlocks());
         EntitySnapshots.install(new Snapshots());

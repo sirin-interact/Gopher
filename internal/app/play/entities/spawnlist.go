@@ -140,7 +140,9 @@ func (s *Entities) readHabitat(b []byte) (h habitat, err error) {
 			if x.Count != nil {
 				x.MinCount, x.MaxCount = x.Count.least, x.Count.most
 			}
-			h.spawns[group] = append(h.spawns[group], spawn{kind, x.Weight, max(x.MinCount, 1), max(x.MaxCount, x.MinCount, 1)})
+			most := max(x.MaxCount, x.MinCount, 1)
+			s.largest = max(s.largest, most)
+			h.spawns[group] = append(h.spawns[group], spawn{kind, x.Weight, max(x.MinCount, 1), most})
 		}
 		if !slices.ContainsFunc(h.spawns[group], func(x spawn) bool { return x.kind != registry.None }) {
 			h.spawns[group] = nil

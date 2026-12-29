@@ -34,13 +34,11 @@ com.destroystokyo.paper.event.entity.WitchConsumePotionEvent
 com.destroystokyo.paper.event.entity.WitchReadyPotionEvent
 com.destroystokyo.paper.event.entity.WitchThrowPotionEvent
 com.destroystokyo.paper.event.player.IllegalPacketEvent
-com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent
 com.destroystokyo.paper.event.player.PlayerAttackEntityCooldownResetEvent
 com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent
 com.destroystokyo.paper.event.player.PlayerHandshakeEvent
 com.destroystokyo.paper.event.player.PlayerLaunchProjectileEvent
 com.destroystokyo.paper.event.player.PlayerReadyArrowEvent
-com.destroystokyo.paper.event.player.PlayerRecipeBookClickEvent
 com.destroystokyo.paper.event.player.PlayerSetSpawnEvent
 com.destroystokyo.paper.event.player.PlayerTeleportEndGatewayEvent
 com.destroystokyo.paper.event.profile.FillProfileEvent
@@ -113,11 +111,9 @@ io.papermc.paper.event.player.PlayerChangeBeaconEffectEvent
 io.papermc.paper.event.player.PlayerDeepSleepEvent
 io.papermc.paper.event.player.PlayerFailMoveEvent
 io.papermc.paper.event.player.PlayerFlowerPotManipulateEvent
-io.papermc.paper.event.player.PlayerInsertLecternBookEvent
 io.papermc.paper.event.player.PlayerInventorySlotChangeEvent
 io.papermc.paper.event.player.PlayerItemCooldownEvent
 io.papermc.paper.event.player.PlayerItemGroupCooldownEvent
-io.papermc.paper.event.player.PlayerLecternPageChangeEvent
 io.papermc.paper.event.player.PlayerLoomPatternSelectEvent
 io.papermc.paper.event.player.PlayerPurchaseEvent
 io.papermc.paper.event.player.PlayerShieldDisableEvent
@@ -147,7 +143,6 @@ org.bukkit.event.block.BlockDropItemEvent
 org.bukkit.event.block.BlockMultiPlaceEvent
 org.bukkit.event.block.BrewingStartEvent
 org.bukkit.event.block.CampfireStartEvent
-org.bukkit.event.block.CrafterCraftEvent
 org.bukkit.event.block.FluidLevelChangeEvent
 org.bukkit.event.block.MoistureChangeEvent
 org.bukkit.event.block.NotePlayEvent
@@ -182,7 +177,6 @@ org.bukkit.event.inventory.InventoryEvent
 org.bukkit.event.inventory.SmithItemEvent
 org.bukkit.event.inventory.TradeSelectEvent
 org.bukkit.event.player.AsyncPlayerChatPreviewEvent
-org.bukkit.event.player.PlayerAdvancementDoneEvent
 org.bukkit.event.player.PlayerBucketEntityEvent
 org.bukkit.event.player.PlayerBucketFishEvent
 org.bukkit.event.player.PlayerChatTabCompleteEvent
@@ -192,14 +186,10 @@ org.bukkit.event.player.PlayerHideEntityEvent
 org.bukkit.event.player.PlayerInputEvent
 org.bukkit.event.player.PlayerLinksSendEvent
 org.bukkit.event.player.PlayerPreLoginEvent
-org.bukkit.event.player.PlayerRecipeBookClickEvent
-org.bukkit.event.player.PlayerRecipeBookSettingsChangeEvent
-org.bukkit.event.player.PlayerRecipeDiscoverEvent
 org.bukkit.event.player.PlayerRiptideEvent
 org.bukkit.event.player.PlayerShowEntityEvent
 org.bukkit.event.player.PlayerSpawnChangeEvent
 org.bukkit.event.player.PlayerStatisticIncrementEvent
-org.bukkit.event.player.PlayerTakeLecternBookEvent
 org.bukkit.event.raid.RaidFinishEvent
 org.bukkit.event.raid.RaidSpawnWaveEvent
 org.bukkit.event.raid.RaidStopEvent

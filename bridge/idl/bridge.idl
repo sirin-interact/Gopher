@@ -423,6 +423,31 @@ op 608 map.last() -> i32 sync T3;
 struct MapCrowd { id i32; players list<player>; }
 op 609 map.crowds() -> list<MapCrowd> sync T3;
 
+// ---- advancements, recipe books and lecterns ----------------------------------------------------------------------
+// The name is as in messages. Without a look an advancement is never drawn. An empty parent or background stands for none.
+struct AdvancementLook { title text; about text; icon item; frame u8; toast bool; announced bool; hidden bool; background str; x f32; y f32; }
+struct AnyOf { criteria list<str>; }
+struct AdvancementInfo { key str; parent str; children list<str>; criteria list<str>; needs list<AnyOf>; name text; look opt<AdvancementLook>; }
+struct AdvancementFile { key str; json str; }
+// When the criteria were met, in the order of those in AdvancementInfo, in milliseconds and 0 for never.
+struct AdvancementState { done bool; at list<i64>; }
+op 660 advancement.get(key str) -> opt<AdvancementInfo> sync T3;
+op 661 advancement.list() -> list<str> sync T3;
+// Adds all of them or none.
+op 662 advancement.add(files list<AdvancementFile>) sync T3;
+// Works for what a plugin has added. Those who still use it may go on for a while, but it is not saved any more.
+op 663 advancement.remove(key str) -> bool sync T3;
+op 664 player.progress(p player, advancement str) -> AdvancementState sync T3;
+op 665 player.award(p player, advancement str, criterion str, on bool) -> bool main T3;
+// The recipes in the book of a player.
+op 666 player.recipes(p player) -> list<str> sync T3;
+op 667 player.knows(p player, recipe str) -> bool sync T3;
+// Answers how many of the recipes changed.
+op 668 player.learn(p player, recipes list<str>, on bool) -> i32 main T3;
+// The page of the lectern that a player looks at, counted from 0.
+op 669 view.page(p player) -> i32 sync T3;
+op 670 view.turn(p player, page i32) main T3;
+
 // ---- commands in blocks --------------------------------------------------------------------------------------------
 // Who sends a command, for a number below that of the console. Nothing stands for somebody outside, such as over RCON.
 struct SenderBlock { w world; block pos; name text; }
@@ -633,6 +658,21 @@ struct MapLook { id i32; all list<player>; fresh list<player>; }
 event 221 MapRender main E2 { looks list<MapLook>; }
 // Somebody turns an empty map into a real one.
 event 222 MapFill main E2 { p player; it item; mut made item; }
+
+// ---- advancements, recipe books and books --------------------------------------------------------------------------
+// The criterion counts already. When this is cancelled it does not any more.
+event 270 AdvancementGrant main cancel E2 { p player; advancement str; criterion str; }
+// Comes for advancements that are not drawn, too. Without a message nobody else hears of it.
+event 271 AdvancementDone main E1 { p player; advancement str; mut message opt<text>; }
+event 272 RecipeDiscover main cancel E2 { p player; recipe str; mut toast bool; }
+event 273 RecipeClick main cancel E2 { p player; mut recipe str; mut all bool; }
+// book: 0 crafting, 1 furnace, 2 blast furnace, 3 smoker.
+event 274 RecipeSettings main E2 { p player; book u8; open bool; filtering bool; }
+event 275 CrafterCraft main cancel E2 { w world; block pos; recipe str; mut result item; }
+// Lecterns that only a plugin shows have no block. Pages count from 0.
+event 277 LecternTake main cancel E2 { p player; view i32; block pos; }
+event 278 LecternInsert main cancel E2 { p player; block pos; mut it item; }
+event 279 LecternPage main cancel E2 { p player; view i32; block pos; old i32; mut now i32; }
 
 // ---- lightning and noises ------------------------------------------------------------------------------------------
 // Lightning turns a being into another one, or supercharges a creeper when there is no other one.

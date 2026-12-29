@@ -38,6 +38,7 @@ final class HandEvents {
             Player.class, Entity.class, ItemStack.class, boolean.class, int.class, int.class));
     private static final int HOTBAR = 9;
     private static final int CARRIED = 36;
+    private static final int OFF_HAND = 40;
 
     private HandEvents() {}
 
@@ -97,7 +98,8 @@ final class HandEvents {
         if (!(old.getItemMeta() instanceof BookMeta before) || !(now.getItemMeta() instanceof BookMeta after)) {
             return;
         }
-        PlayerEditBookEvent event = new PlayerEditBookEvent(Wire.player(e.p()), e.slot(), before, after, e.signs());
+        PlayerEditBookEvent event = new PlayerEditBookEvent(
+                Wire.player(e.p()), e.slot() == OFF_HAND ? -1 : e.slot(), before, after, e.signs());
         if (!EventBridge.call(e, event)) {
             return;
         }

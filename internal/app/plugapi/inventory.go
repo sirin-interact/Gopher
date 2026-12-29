@@ -28,7 +28,7 @@ var menus = map[key.Key]struct {
 	"minecraft:generic_3x3": {"DISPENSER", 9}, "minecraft:crafter_3x3": {"CRAFTER", 9}, "minecraft:anvil": {"ANVIL", 3},
 	"minecraft:beacon": {"BEACON", 1}, "minecraft:blast_furnace": {"BLAST_FURNACE", 3}, "minecraft:brewing_stand": {"BREWING", 5},
 	"minecraft:crafting": {"WORKBENCH", 10}, "minecraft:enchantment": {"ENCHANTING", 2}, "minecraft:furnace": {"FURNACE", 3},
-	"minecraft:grindstone": {"GRINDSTONE", 3}, "minecraft:hopper": {"HOPPER", 5}, "minecraft:lectern": {"LECTERN", 1},
+	"minecraft:grindstone": {"GRINDSTONE", 3}, "minecraft:hopper": {"HOPPER", 5}, "minecraft:lectern": {kindLectern, 1},
 	"minecraft:loom": {"LOOM", 4}, "minecraft:merchant": {"MERCHANT", 3}, "minecraft:shulker_box": {kindShulker, 27},
 	"minecraft:smithing": {"SMITHING", 4}, "minecraft:smoker": {"SMOKER", 3}, "minecraft:cartography_table": {"CARTOGRAPHY", 3},
 	"minecraft:stonecutter": {"STONECUTTER", 2}, "minecraft:jukebox": {"JUKEBOX", 1},
@@ -40,6 +40,7 @@ const (
 	kindCrafting = "CRAFTING" // the four slots next to the picture of a player
 	kindChest    = "CHEST"    // also of everything that plugins make without a menu
 	kindShulker  = "SHULKER_BOX"
+	kindLectern  = "LECTERN"
 )
 
 // kindsOfBlocks are the types of inventories whose blocks have another name.

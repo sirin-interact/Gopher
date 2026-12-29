@@ -1,6 +1,9 @@
 package progress
 
 import (
+	"fmt"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
@@ -22,36 +25,44 @@ func (s *Service) Prepare(items *item.Catalog, tables *loot.Tables) (take func()
 
 func (s *Service) renew(now *tree, labels map[key.Key]recipe.Label) {
 	type goal struct {
-		advancement *advancement
+		advancement key.Key
 		criterion   string
 	}
-	was := s.tree
-	for id, old := range s.players {
-		saved := nbt.NewCompound().Put(savedAdvancements, s.progressOf(old))
-		var waiting []goal
-		for _, at := range old.pending {
-			if old.queued[at] {
-				waiting = append(waiting, goal{was.criteria[at].of, was.criteria[at].name})
+	was, players := s.tree, s.players
+	saved, waiting := map[*state]*nbt.Compound{}, map[*state][]goal{}
+	for _, st := range players {
+		saved[st] = nbt.NewCompound().Put(savedAdvancements, s.progressOf(st))
+		for _, at := range st.pending {
+			if st.queued[at] {
+				c := was.criteria[at]
+				waiting[st] = append(waiting[st], goal{c.of.Name, c.name})
 			}
 		}
+	}
+	s.tree, s.players = now, make(map[entity.ID]*state, len(players))
+	for _, a := range was.all { // parents come first
+		if a.added && !a.removed && now.byName[a.Name] == nil {
+			if err := s.Add(map[key.Key][]byte{a.Name: a.doc}); err != nil {
+				s.env.Warn(fmt.Errorf("an advancement of a plugin is gone: %w", err))
+			}
+		}
+	}
+	for id, old := range players {
 		st := s.stateOf(old.p, now)
+		s.players[id] = st
 		st.screen, st.joined, st.watch, st.learned, st.view.tab = old.screen, old.joined, old.watch, old.learned, old.view.tab
-		s.tree = now // which load looks at
-		s.loadAdvancements(st, saved)
-		for _, g := range waiting {
-			if a := now.byName[g.advancement.Name]; a != nil {
+		s.loadAdvancements(st, saved[old])
+		for _, g := range waiting[old] {
+			if a := now.byName[g.advancement]; a != nil {
 				if i, ok := a.find(g.criterion); ok {
 					st.meet(int32(a.first + i))
 				}
 			}
 		}
-		s.tree = was
-		s.players[id] = st
 		if st.joined {
 			st.screen.SetHooks(s.hooks(st))
 		}
 	}
-	s.tree = now
 	s.recipes.labels = labels
 	s.recipes.stale = true
 }

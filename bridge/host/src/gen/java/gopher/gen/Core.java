@@ -2281,6 +2281,120 @@ public final class Core {
         return ans.list(MapCrowd::read);
     }
 
+    /** Op 660, sync. */
+    public AdvancementInfo advancementGet(String key) {
+        Stack.check(660);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.str(key);
+        In ans = port.call(660);
+        return ans.opt(AdvancementInfo::read);
+    }
+
+    /** Op 661, sync. */
+    public List<String> advancementList() {
+        Stack.check(661);
+        Port port = link.port(Link.SYNC);
+        In ans = port.call(661);
+        return ans.list(In::str);
+    }
+
+    /** Op 662, sync. */
+    public void advancementAdd(List<AdvancementFile> files) {
+        Stack.check(662);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.list(files, AdvancementFile::write);
+        port.call(662);
+    }
+
+    /** Op 663, sync. */
+    public boolean advancementRemove(String key) {
+        Stack.check(663);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.str(key);
+        In ans = port.call(663);
+        return ans.bool();
+    }
+
+    /** Op 664, sync. */
+    public AdvancementState playerProgress(int p, String advancement) {
+        Stack.check(664);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(p);
+        req.str(advancement);
+        In ans = port.call(664);
+        return AdvancementState.read(ans);
+    }
+
+    /** Op 665, main. */
+    public boolean playerAward(int p, String advancement, String criterion, boolean on) {
+        Stack.check(665);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(p);
+        req.str(advancement);
+        req.str(criterion);
+        req.bool(on);
+        In ans = port.call(665);
+        return ans.bool();
+    }
+
+    /** Op 666, sync. */
+    public List<String> playerRecipes(int p) {
+        Stack.check(666);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(p);
+        In ans = port.call(666);
+        return ans.list(In::str);
+    }
+
+    /** Op 667, sync. */
+    public boolean playerKnows(int p, String recipe) {
+        Stack.check(667);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(p);
+        req.str(recipe);
+        In ans = port.call(667);
+        return ans.bool();
+    }
+
+    /** Op 668, main. */
+    public int playerLearn(int p, List<String> recipes, boolean on) {
+        Stack.check(668);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(p);
+        req.list(recipes, Out::str);
+        req.bool(on);
+        In ans = port.call(668);
+        return ans.i32();
+    }
+
+    /** Op 669, sync. */
+    public int viewPage(int p) {
+        Stack.check(669);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(p);
+        In ans = port.call(669);
+        return ans.i32();
+    }
+
+    /** Op 670, main. */
+    public void viewTurn(int p, int page) {
+        Stack.check(670);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(p);
+        req.i32(page);
+        port.call(670);
+    }
+
     /** Op 610, sync. */
     public SenderBlock senderBlock(int sender) {
         Stack.check(610);

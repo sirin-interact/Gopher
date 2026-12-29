@@ -298,7 +298,7 @@ func (g *room) machines(p *tester, n int) string {
 		hop(g.crafter.Reach(geom.Down), chest)
 		return "hopper out of the crafter"
 	case 105, 106:
-		made := g.crafter.Craft()
+		made := craft(g.crafter)
 		g.taken = append(g.taken, made...)
 		return "craft"
 	case 107:

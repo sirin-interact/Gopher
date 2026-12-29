@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/cartography"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/progress"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/publish"
 	"github.com/sirin-interact/gopher/internal/app/session"
@@ -64,6 +65,7 @@ type Game struct {
 	SetStatistic func(p *entities.Player, kind, name key.Key, value int32) bool
 	// RecipesChanged hears that plugins have changed Recipes; may be nil.
 	RecipesChanged func()
+	Progress       *progress.Service // may be nil like Recipes
 
 	Pace   cmds.Pace          // nil when time always passes the same way
 	Atlas  *cartography.Atlas // nil when there are no maps

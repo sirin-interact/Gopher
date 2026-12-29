@@ -33,6 +33,8 @@ var everyEvent = []event.Event{
 	&event.EntityShootBow{}, &event.ItemSpawn{}, &event.CraftItem{}, &event.PlayerBedEnter{}, &event.PlayerItemConsume{}, &event.PlayerPortal{},
 	&event.ServerQuery{}, &event.LootRefill{}, &event.PlayerToggle{}, &event.VehicleMove{}, &event.UnknownCommand{}, &event.ServerListPing{}, &event.BlockRedstone{}, &event.EntityPortal{},
 	&event.FireworkExplode{}, &event.PlayerElytraBoost{},
+	&event.AdvancementGrant{}, &event.AdvancementDone{}, &event.RecipeDiscover{}, &event.RecipeClick{}, &event.RecipeSettings{}, &event.CrafterCraft{},
+	&event.LecternTake{}, &event.LecternInsert{}, &event.LecternPage{},
 	&event.MapBegin{}, &event.MapRender{}, &event.MapFill{},
 	&event.ExplosionPrime{}, &event.PrepareAnvil{}, &event.VehicleEnter{}, &event.LightningStrike{}, &event.PlayerCustomClick{}, &event.WorldSave{}, &event.ChunkGenerate{}, &event.EntityResurrect{},
 	&event.PlayerFrameChange{}, &event.PlayerArmorStand{}, &event.EntityLeash{}, &event.EntityUnleash{},
@@ -43,6 +45,7 @@ var everyEvent = []event.Event{
 	&event.PlayerJump{}, &event.GearChange{}, &event.PlayerSpawnPlace{}, &event.PlayerConfigured{}, &event.PlayerVelocity{},
 	&event.SpawnerSpawn{}, &event.BlockCook{}, &event.EntityZap{}, &event.GameNoise{}, &event.BlockHears{}, &event.SculkBloom{},
 	&event.PlayerPick{}, &event.BellRing{}, &event.BeaconEffect{}, &event.PlayerEditBook{}, &event.PlayerNameEntity{},
+	&event.DataRenewed{}, &event.PlayerSpectate{},
 }
 
 func testData() *registry.Data {

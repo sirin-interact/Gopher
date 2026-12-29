@@ -71,6 +71,8 @@ honoured global messages.kick.whitelist changed
 honoured global messages.no-permission No
 honoured global misc.auto-save-interval 1
 honoured global misc.compression-level 3
+honoured global item-validation.book-size.page-max 100
+honoured global item-validation.book-size.total-multiplier 0.5
 honoured global misc.connection-throttle 3
 honoured global misc.enable-end false
 honoured global misc.enable-nether false

@@ -106,6 +106,7 @@ func TestRandomPlay(t *testing.T) {
 		if len(s.warned) > 0 {
 			t.Fatal(s.warned)
 		}
+		s.keeps = 4
 		some := func(list []key.Key) key.Key { return list[rnd.IntN(len(list))] }
 		rest := func(list []key.Key) []key.Key { return list[min(rnd.IntN(3), len(list)):] }
 		p, client, depth := s.join("Alice", nil), &mirror{viewer: viewer{t: t}}, 0
@@ -116,7 +117,7 @@ func TestRandomPlay(t *testing.T) {
 			}
 			depth++
 			defer func() { depth-- }()
-			switch rnd.IntN(14) {
+			switch rnd.IntN(17) {
 			case 0, 1:
 				p.inv.Set(rnd.IntN(9), s.stack([]string{"oak_planks", "stick", "coal"}[rnd.IntN(3)], 1+rnd.Int32N(5)))
 			case 2, 3:
@@ -151,6 +152,14 @@ func TestRandomPlay(t *testing.T) {
 			case 13:
 				p.screen.Close(container.Disconnected)
 				saved = s.leave(p)
+			case 14, 15:
+				more := []string{"", drawn, `,"parent":"` + string(some(s.Advancements())) + `"` + drawn}[rnd.IntN(3)]
+				name := key.Key(fmt.Sprintf("p:%d", rnd.IntN(9)))
+				if err := s.Add(map[key.Key][]byte{name: []byte(goal(more, "x", "y z"[:1+rnd.IntN(3)]))}); err == nil {
+					s.Grant(p.Entity, name, "x", true)
+				}
+			case 16:
+				s.Remove(key.Key(fmt.Sprintf("p:%d", rnd.IntN(9))))
 			}
 		}
 		for range 150 {
@@ -197,7 +206,7 @@ func (s *scene) agrees(p *person, c *mirror) {
 			s.t.Errorf("%s: the client knows it: %v", a.Name, known)
 		}
 		for i, x := range c.progress[a.Name] {
-			if x.At != st.met[int32(a.first+i)] {
+			if x.At != st.met[a.first+i] {
 				s.t.Errorf("%s: the client knows %+v", a.Name, x)
 			}
 		}

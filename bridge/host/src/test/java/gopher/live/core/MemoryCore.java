@@ -111,6 +111,7 @@ public final class MemoryCore implements Link {
     private final Map<String, Integer> statistics = new LinkedHashMap<>();
     private final CoreBoards boards = new CoreBoards();
     private final CoreExtras extras = new CoreExtras(this);
+    private final CoreFeats feats = new CoreFeats(this);
     private final List<String> sent = new ArrayList<>();
     private LiveObjects live;
     private int lastEntity = 100;
@@ -844,7 +845,14 @@ public final class MemoryCore implements Link {
                     runEdits(op, in, out);
                 }
             }
-            case 5, 6, 7 -> extras.run(op, in, out);
+            case 5, 6 -> {
+                if (op >= 660) {
+                    feats.run(op, in, out);
+                } else {
+                    extras.run(op, in, out);
+                }
+            }
+            case 7 -> extras.run(op, in, out);
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
     }

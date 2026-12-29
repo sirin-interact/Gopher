@@ -42,11 +42,9 @@ func drawing(words string) (files map[string]string, finished []key.Key) {
 
 // put sets a criterion the way granting does, at 0 to take it back.
 func (st *state) put(a *advancement, criterion int, at int64, quiet bool) {
-	if st.met[int32(a.first+criterion)] = at; at == 0 {
-		delete(st.met, int32(a.first+criterion))
-	}
-	st.done[a.index] = !slices.ContainsFunc(a.needs, func(group []int) bool {
-		return !slices.ContainsFunc(group, func(i int) bool { return st.met[int32(a.first+i)] != 0 })
+	st.met[a.first+criterion] = at
+	st.done[a.slot] = !slices.ContainsFunc(a.needs, func(group []int) bool {
+		return !slices.ContainsFunc(group, func(i int) bool { return st.met[a.first+i] != 0 })
 	})
 	st.changed(a, quiet)
 }
@@ -295,7 +293,7 @@ func (v *viewer) Send(message out.Message) {
 func follow(t testing.TB, tr *tree, rnd *rand.Rand, ticks int, heard func(out.Message)) {
 	v := &viewer{t: t, heard: heard}
 	s := &Service{tree: tr, players: map[entity.ID]*state{}}
-	st := &state{p: &entities.Player{Client: v}, met: map[int32]int64{}, done: make([]bool, len(tr.all))}
+	st := &state{p: &entities.Player{Client: v}, met: make([]int64, len(tr.criteria)), done: make([]bool, tr.slots)}
 	some := slices.DeleteFunc(slices.Clone(tr.all), func(a *advancement) bool { // few of the many recipes
 		return a.index > 0 && a.root().Display == nil && rnd.IntN(20) > 0
 	})
@@ -310,7 +308,7 @@ func follow(t testing.TB, tr *tree, rnd *rand.Rand, ticks int, heard func(out.Me
 			}
 		}
 		for a, loud := range st.view.changes {
-			if loud && tick > 0 && st.done[a.index] && a.Display != nil && a.Display.Toast {
+			if loud && tick > 0 && st.done[a.slot] && a.Display != nil && a.Display.Toast {
 				want = append(want, a.Name)
 			}
 		}
@@ -329,8 +327,8 @@ func follow(t testing.TB, tr *tree, rnd *rand.Rand, ticks int, heard func(out.Me
 				return slices.ContainsFunc(a.children, seen)
 			}
 			p := a.parent
-			return below(a) || !a.Display.Hidden && p != nil && (st.done[p.index] ||
-				p.Display != nil && !p.Display.Hidden && p.parent != nil && st.done[p.parent.index])
+			return below(a) || !a.Display.Hidden && p != nil && (st.done[p.slot] ||
+				p.Display != nil && !p.Display.Hidden && p.parent != nil && st.done[p.parent.slot])
 		}
 		for _, a := range tr.all {
 			if known := v.known[a.Name] != nil; known != seen(a) {
@@ -342,7 +340,7 @@ func follow(t testing.TB, tr *tree, rnd *rand.Rand, ticks int, heard func(out.Me
 				t.Fatalf("%s: progress %v", a.Name, v.progress[a.Name])
 			}
 			for i, c := range v.progress[a.Name] {
-				if c.Name != a.criteria[i].name || c.At != st.met[int32(a.first+i)] {
+				if c.Name != a.criteria[i].name || c.At != st.met[a.first+i] {
 					t.Fatalf("%s: progress %v", a.Name, v.progress[a.Name])
 				}
 			}
@@ -389,7 +387,7 @@ func TestPackClient(t *testing.T) {
 		follow(t, tr, rand.New(rand.NewPCG(7, 8)), 200, check)
 
 		all := &viewer{t: t, heard: check}
-		s, st := &Service{tree: tr}, &state{p: &entities.Player{Client: all}, met: map[int32]int64{}, done: make([]bool, len(tr.all))}
+		s, st := &Service{tree: tr}, &state{p: &entities.Player{Client: all}, met: make([]int64, len(tr.criteria)), done: make([]bool, tr.slots)}
 		drawn := 0
 		for _, a := range tr.all {
 			if a.Display != nil {

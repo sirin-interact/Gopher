@@ -4,6 +4,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
@@ -144,11 +145,14 @@ func (w windows) Making(v *container.Window, result *item.Stack, repairs bool) {
 }
 
 func (w windows) enchant(v *container.Window, x item.Stack) event.Enchant {
-	e := event.Enchant{View: v.ID(), Block: noBlock, It: x}
+	return event.Enchant{View: v.ID(), Block: blockOf(v), It: x}
+}
+
+func blockOf(v *container.Window) geom.BlockPos {
 	if v.Station.At != nil {
-		e.Block = *v.Station.At
+		return *v.Station.At
 	}
-	return e
+	return noBlock
 }
 
 func (w windows) Offering(v *container.Window, x item.Stack, shelves int32, offers []container.Offer) bool {

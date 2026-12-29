@@ -23,14 +23,24 @@ type gains struct {
 	asked  []int32 // criteria that wait for the answer of the listener, which may grant others meanwhile
 	unpaid []int32 // criteria that finished an advancement, until its rewards are paid
 	paying bool
-	saved  *nbt.Compound // as it was written last, nil after a change
+
+	saved *nbt.Compound             // as it was loaded or written last, and never changed itself because others read it
+	stale map[*advancement]struct{} // what is not in saved as it is now
+}
+
+// touch remembers that an advancement has to be saved anew.
+func (st *state) touch(a *advancement) {
+	if st.gains.stale == nil {
+		st.gains.stale = map[*advancement]struct{}{}
+	}
+	st.gains.stale[a] = struct{}{}
 }
 
 // here reports whether a player is still the one it was before a listener was called.
 func (s *Service) here(st *state) bool { return s.players[st.p.ID] == st }
 
 // wants reports whether a criterion can still be met.
-func (st *state) wants(c *criterion, at int32) bool { return st.met[at] == 0 && !st.done[c.of.index] }
+func (st *state) wants(c *criterion, at int32) bool { return st.met[at] == 0 && !st.done[c.of.slot] }
 
 // count adds by to the open criteria of each trigger for every one of a that is wanted.
 func (st *state) count(a *advancement, by int) {
@@ -48,35 +58,37 @@ func (st *state) countOne(a *advancement, at int32, by int) {
 // finished reports whether every group has a criterion that is met and not in without.
 func (st *state) finished(a *advancement, without []int32) bool {
 	for i := range a.needs {
-		next := (st.lacks[a.index] + i) % len(a.needs)
-		if !slices.ContainsFunc(a.needs[next], func(i int) bool {
-			at := int32(a.first + i)
-			return st.met[at] != 0 && !slices.Contains(without, at)
-		}) {
-			st.lacks[a.index] = next
+		next := (st.lacks[a.slot] + i) % len(a.needs)
+		if !st.hasOne(a, a.needs[next], without) {
+			st.lacks[a.slot] = next
 			return false
 		}
 	}
 	return true
 }
 
+func (st *state) hasOne(a *advancement, group []int, without []int32) bool {
+	for _, i := range group {
+		if at := a.first + i; st.met[at] != 0 && (len(without) == 0 || !slices.Contains(without, int32(at))) {
+			return true
+		}
+	}
+	return false
+}
+
 // set changes when some criteria of an advancement were met, 0 for never, and all that depends on it.
 func (st *state) set(a *advancement, when int64, criteria ...int32) {
 	for _, at := range criteria {
 		st.countOne(a, at, -1)
-		if when == 0 {
-			delete(st.met, at)
-		} else {
-			st.met[at] = when
-		}
+		st.met[at] = when
 		st.countOne(a, at, 1)
 	}
-	if done := st.finished(a, st.gains.asked); done != st.done[a.index] {
+	if done := st.finished(a, st.gains.asked); done != st.done[a.slot] {
 		st.count(a, -1)
-		st.done[a.index] = done
+		st.done[a.slot] = done
 		st.count(a, 1)
 	}
-	st.gains.saved = nil
+	st.touch(a)
 }
 
 // settle grants what is pending, as far as the budget of a tick goes.
@@ -104,6 +116,9 @@ func (s *Service) award(st *state, at int32, quiet bool) bool {
 	}
 	c, g := s.tree.criteria[at], &st.gains
 	a := c.of
+	if s.tree.byName[a.Name] != a { // it was forgotten
+		return false
+	}
 	g.asked = append(g.asked, at)
 	st.set(a, max(s.env.Now().UnixMilli(), 1), at)
 	allowed := s.env.Listener.Granting(st.p, a.Name, c.name)
@@ -117,9 +132,9 @@ func (s *Service) award(st *state, at int32, quiet bool) bool {
 	if st.met[at] == 0 {
 		return false
 	}
-	done := st.done[a.index]
+	done := st.done[a.slot]
 	st.changed(a, quiet || done)
-	if st.set(a, st.met[at], at); st.done[a.index] && !done { // it counts now that nobody is asked any more
+	if st.set(a, st.met[at], at); st.done[a.slot] && !done { // it counts now that nobody is asked any more
 		g.unpaid = append(g.unpaid, at)
 		outer := g.paying
 		g.paying = true
@@ -234,7 +249,7 @@ func (s *Service) Title(advancement key.Key) (title text.Text, ok bool) {
 // Grant and Revoke change one criterion, or the whole advancement for "". They report whether that did anything.
 func (s *Service) Grant(e *entity.Entity, advancement key.Key, criterion string, toast bool) bool {
 	st, a := s.of(e), s.tree.byName[advancement]
-	if st == nil || a == nil || criterion == "" && st.done[a.index] {
+	if st == nil || a == nil || criterion == "" && st.done[a.slot] {
 		return false
 	}
 	changed := false
@@ -280,7 +295,7 @@ func (s *Service) Has(e *entity.Entity, advancement key.Key, criterion string) b
 		return false
 	}
 	if criterion == "" {
-		return st.done[a.index]
+		return st.done[a.slot]
 	}
 	return slices.ContainsFunc(a.named(criterion), func(at int32) bool { return st.met[at] != 0 })
 }

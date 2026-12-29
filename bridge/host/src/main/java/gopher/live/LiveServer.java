@@ -68,6 +68,7 @@ import org.bukkit.ServerTickManager;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import org.bukkit.WorldCreator;
+import org.bukkit.advancement.Advancement;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarFlag;
 import org.bukkit.boss.BarStyle;
@@ -749,7 +750,17 @@ public abstract class LiveServer extends ValueServer {
         return Live.maps().create(((HostWorld) world).id(), spawn.getBlockX(), spawn.getBlockZ(), MapView.Scale.FAR.getValue());
     }
 
-    // ---- recipes ----
+    // ---- advancements and recipes ----
+
+    @Override
+    public Advancement getAdvancement(NamespacedKey key) {
+        return Live.advancements().byName(key.toString());
+    }
+
+    @Override
+    public Iterator<Advancement> advancementIterator() {
+        return Live.advancements().all();
+    }
 
     private synchronized Recipes recipes() {
         if (recipes == null) {
@@ -762,6 +773,7 @@ public abstract class LiveServer extends ValueServer {
     public void dataRenewed(byte[] files) {
         HostContext.current().pack().renew(files);
         forgetTags();
+        Live.advancements().renew();
         synchronized (this) {
             if (recipes != null) {
                 recipes.renew();

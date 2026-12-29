@@ -15,6 +15,7 @@ import gopher.live.board.HostScoreboard;
 import gopher.live.boss.Bars;
 import gopher.live.entity.Entities;
 import gopher.live.map.HostMapView;
+import gopher.live.progress.HostProgress;
 import gopher.live.world.Effects;
 import gopher.live.world.HostBorder;
 import gopher.live.world.Places;
@@ -45,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -82,6 +84,8 @@ import org.bukkit.SoundCategory;
 import org.bukkit.Statistic;
 import org.bukkit.WeatherType;
 import org.bukkit.WorldBorder;
+import org.bukkit.advancement.Advancement;
+import org.bukkit.advancement.AdvancementProgress;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
@@ -1718,7 +1722,12 @@ public abstract class HostPlayer extends HostHuman implements Player {
         Statistics.take(this, statistic, type.getKey().toString(), amount);
     }
 
-    // ---- inventory and blocks ----
+    // ---- advancements, inventory and blocks ----
+
+    @Override
+    public AdvancementProgress getAdvancementProgress(Advancement advancement) {
+        return HostProgress.of(this, Objects.requireNonNull(advancement, "advancement"));
+    }
 
     @Override
     public void updateInventory() {

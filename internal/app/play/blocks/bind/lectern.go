@@ -17,6 +17,14 @@ type lectern struct{ *container.Lectern }
 
 func newLectern(c *item.Catalog) *lectern { return &lectern{container.NewLectern(c)} }
 
+// LecternIn returns the lectern in a machine, or nil.
+func LecternIn(m blocks.Machine) *container.Lectern {
+	if l, ok := m.(*lectern); ok {
+		return l.Lectern
+	}
+	return nil
+}
+
 func (l *lectern) Inventory() blocks.Inventory { return l.Slots }
 func (*lectern) Reach(geom.Face) []blocks.Port { return nil }
 func (*lectern) Experience() int32             { return 0 }

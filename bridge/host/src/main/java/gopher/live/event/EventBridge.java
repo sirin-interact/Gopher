@@ -34,6 +34,7 @@ public final class EventBridge {
         DetailEvents.register(this);
         StationEvents.register(this);
         NoiseEvents.register(this);
+        ProgressEvents.register(this);
         HandEvents.register(this);
         DataEvents.register(this);
     }

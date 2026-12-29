@@ -139,6 +139,15 @@ const (
 	KindMapBegin                Kind = 220
 	KindMapRender               Kind = 221
 	KindMapFill                 Kind = 222
+	KindAdvancementGrant        Kind = 270
+	KindAdvancementDone         Kind = 271
+	KindRecipeDiscover          Kind = 272
+	KindRecipeClick             Kind = 273
+	KindRecipeSettings          Kind = 274
+	KindCrafterCraft            Kind = 275
+	KindLecternTake             Kind = 277
+	KindLecternInsert           Kind = 278
+	KindLecternPage             Kind = 279
 	KindEntityZap               Kind = 224
 	KindGameNoise               Kind = 225
 	KindBlockHears              Kind = 226
@@ -1527,6 +1536,89 @@ type MapFill struct { // event 222
 }
 
 func (*MapFill) Kind() Kind { return KindMapFill }
+
+type AdvancementGrant struct { // event 270
+	Cancel
+	P           int32
+	Advancement string
+	Criterion   string
+}
+
+func (*AdvancementGrant) Kind() Kind { return KindAdvancementGrant }
+
+type AdvancementDone struct { // event 271
+	P           int32
+	Advancement string
+	Message     *text.Text // mut
+}
+
+func (*AdvancementDone) Kind() Kind { return KindAdvancementDone }
+
+type RecipeDiscover struct { // event 272
+	Cancel
+	P      int32
+	Recipe string
+	Toast  bool // mut
+}
+
+func (*RecipeDiscover) Kind() Kind { return KindRecipeDiscover }
+
+type RecipeClick struct { // event 273
+	Cancel
+	P      int32
+	Recipe string // mut
+	All    bool   // mut
+}
+
+func (*RecipeClick) Kind() Kind { return KindRecipeClick }
+
+type RecipeSettings struct { // event 274
+	P         int32
+	Book      uint8
+	Open      bool
+	Filtering bool
+}
+
+func (*RecipeSettings) Kind() Kind { return KindRecipeSettings }
+
+type CrafterCraft struct { // event 275
+	Cancel
+	W      int32
+	Block  geom.BlockPos
+	Recipe string
+	Result item.Stack // mut
+}
+
+func (*CrafterCraft) Kind() Kind { return KindCrafterCraft }
+
+type LecternTake struct { // event 277
+	Cancel
+	P     int32
+	View  int32
+	Block geom.BlockPos
+}
+
+func (*LecternTake) Kind() Kind { return KindLecternTake }
+
+type LecternInsert struct { // event 278
+	Cancel
+	P     int32
+	Block geom.BlockPos
+	It    item.Stack // mut
+}
+
+func (*LecternInsert) Kind() Kind { return KindLecternInsert }
+
+type LecternPage struct { // event 279
+	Cancel
+	P     int32
+	View  int32
+	Block geom.BlockPos
+	Old   int32
+	Now   int32 // mut
+}
+
+func (*LecternPage) Kind() Kind { return KindLecternPage }
 
 type EntityZap struct { // event 224
 	Cancel

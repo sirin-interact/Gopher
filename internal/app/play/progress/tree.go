@@ -24,8 +24,12 @@ type advancement struct {
 
 	parent     *advancement
 	children   []*advancement
-	index, end int // of itself and behind its last descendant, in tree.all
-	first      int // of its criteria, in tree.criteria
+	index, end int    // of itself and behind its last descendant, in tree.all
+	slot       int    // in what is kept by advancement, unlike index it never changes
+	first      int    // of its criteria, in tree.criteria
+	added      bool   // by a plugin
+	removed    bool   // by a plugin, so that it is not saved any more
+	doc        []byte // of one that a plugin added
 	criteria   []criterion
 	needs      [][]int // one criterion of each group, counted from first
 	reward     reward
@@ -56,8 +60,14 @@ type trigger struct {
 type tree struct {
 	all      []*advancement // every one before its descendants, so that a subtree is one run
 	byName   map[key.Key]*advancement
-	criteria []*criterion
+	criteria []*criterion // their numbers never change
 	triggers map[key.Key]*trigger
+	open     []int // by trigger, the criteria of somebody who has met none
+	slots    int
+
+	removed []*advancement // in the order in which plugins removed them
+	gone    []*advancement // forgotten ones, whose slot and numbers somebody may still use
+	free    []*advancement // the same when nobody does
 }
 
 type reader struct {
@@ -285,16 +295,29 @@ func (t *tree) link(disabled []string) (problems []error) {
 }
 
 func (t *tree) add(a *advancement) {
-	a.index, a.first = len(t.all), len(t.criteria)
+	t.number(a)
+	a.index = len(t.all)
 	t.all = append(t.all, a)
-	for i := range a.criteria {
-		t.criteria = append(t.criteria, &a.criteria[i])
-		t.index(&a.criteria[i], int32(a.first+i))
-	}
 	for _, x := range a.children {
 		t.add(x)
 	}
 	a.end = len(t.all)
+}
+
+// number gives an advancement its slot and its criteria their numbers, those of a forgotten one if there is any like it.
+func (t *tree) number(a *advancement) {
+	if i := slices.IndexFunc(t.free, func(f *advancement) bool { return len(f.criteria) == len(a.criteria) }); i >= 0 {
+		a.slot, a.first = t.free[i].slot, t.free[i].first
+		t.free = slices.Delete(t.free, i, i+1)
+	} else {
+		a.slot, a.first = t.slots, len(t.criteria)
+		t.slots++
+		t.criteria = append(t.criteria, make([]*criterion, len(a.criteria))...)
+	}
+	for i := range a.criteria {
+		t.criteria[a.first+i] = &a.criteria[i]
+		t.index(&a.criteria[i], int32(a.first+i))
+	}
 }
 
 func (t *tree) index(c *criterion, at int32) {
@@ -305,8 +328,10 @@ func (t *tree) index(c *criterion, at int32) {
 	if g == nil {
 		g = &trigger{index: len(t.triggers), byItem: map[registry.ID][]int32{}, byName: map[key.Key][]int32{}}
 		t.triggers[c.kind] = g
+		t.open = append(t.open, 0)
 	}
 	c.trigger = g
+	t.open[g.index]++
 	switch {
 	case c.test.items != nil:
 		for _, id := range c.test.items {

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,7 +49,9 @@ func testMenus(t *testing.T, k *kit, jars string) {
 			}
 			dir := k.pluginFolder(t, "", files...)
 			for name, content := range map[string]string{
-				"bStats/config.yml":           "enabled: false\n",
+				"bStats/config.yml": "enabled: false\n",
+				"zMenu/inventories/toast.yml": "name: Toast\nsize: 9\nitems:\n  one:\n    slot: 0\n    item:\n      material: STONE\n    actions:\n" +
+					"      - type: toast\n        material: DIAMOND\n        message: Look\n        toast-type: GOAL\n",
 				"faststats/config.properties": "configVersion=3\nenabled=false\nsubmitMetrics=false\nsubmitErrors=false\nsubmitAdditionalMetrics=false\n",
 			} {
 				path := filepath.Join(dir, "plugins", filepath.FromSlash(name))
@@ -88,6 +91,14 @@ func tryMenu(e *evening) {
 	if n := e.alice.carries("minecraft:grass_block"); n > 1 {
 		e.Errorf("Alice took %d of what the menu shows", n)
 	}
+	e.alice.must("close the menu", e.alice.CloseWindow())
+	e.command("zmenu open toast Alice")
+	e.alice.shows(0, "minecraft:stone")
+	time.Sleep(time.Second) // clicks count again after a while
+	e.alice.must("click", e.alice.Click(0, 0, client.Pickup))
+	toast := func(name string) bool { return strings.HasPrefix(name, "zmenu:") }
+	e.alice.until("a toast", func() bool { _, popped := e.alice.Advancements(); return slices.ContainsFunc(popped, toast) })
+	e.alice.until("the end of the toast", func() bool { known, _ := e.alice.Advancements(); return !slices.ContainsFunc(known, toast) })
 	e.alice.must("close the menu", e.alice.CloseWindow())
 	time.Sleep(time.Second) // it fills its windows in the background and does not like to be stopped then
 }

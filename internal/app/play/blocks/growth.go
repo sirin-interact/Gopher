@@ -564,10 +564,13 @@ func randomGrass(l *level, p pos, s state) {
 	}
 }
 
-// idleGrass lets workers skip the many places that have no plain soil near.
+// idleGrass lets workers skip the many places that are too dark for grass to spread or have no plain soil near.
 func idleGrass(l *level, p pos, s state) bool {
 	if !l.grassLives(p) {
 		return false
+	}
+	if l.light(block.Next(p, geom.Up)) < plantLight {
+		return true
 	}
 	soil := l.b.table.Block(l.kind(s).into)
 	for x := int32(-1); x <= 1; x++ {

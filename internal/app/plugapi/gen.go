@@ -194,6 +194,43 @@ type MapCrowd struct {
 	Players []int32
 }
 
+type AdvancementLook struct {
+	Title      text.Text
+	About      text.Text
+	Icon       item.Stack
+	Frame      uint8
+	Toast      bool
+	Announced  bool
+	Hidden     bool
+	Background string
+	X          float32
+	Y          float32
+}
+
+type AnyOf struct {
+	Criteria []string
+}
+
+type AdvancementInfo struct {
+	Key      string
+	Parent   string
+	Children []string
+	Criteria []string
+	Needs    []AnyOf
+	Name     text.Text
+	Look     *AdvancementLook
+}
+
+type AdvancementFile struct {
+	Key  string
+	Json string
+}
+
+type AdvancementState struct {
+	Done bool
+	At   []int64
+}
+
 type SenderBlock struct {
 	W     int32
 	Block geom.BlockPos
@@ -1330,6 +1367,17 @@ type Core interface {
 	MapPut(info MapInfo, pixels []byte) error                                                                                   // op 607, main
 	MapLast() (int32, error)                                                                                                    // op 608, sync
 	MapCrowds() ([]MapCrowd, error)                                                                                             // op 609, sync
+	AdvancementGet(key string) (*AdvancementInfo, error)                                                                        // op 660, sync
+	AdvancementList() ([]string, error)                                                                                         // op 661, sync
+	AdvancementAdd(files []AdvancementFile) error                                                                               // op 662, sync
+	AdvancementRemove(key string) (bool, error)                                                                                 // op 663, sync
+	PlayerProgress(p int32, advancement string) (AdvancementState, error)                                                       // op 664, sync
+	PlayerAward(p int32, advancement string, criterion string, on bool) (bool, error)                                           // op 665, main
+	PlayerRecipes(p int32) ([]string, error)                                                                                    // op 666, sync
+	PlayerKnows(p int32, recipe string) (bool, error)                                                                           // op 667, sync
+	PlayerLearn(p int32, recipes []string, on bool) (int32, error)                                                              // op 668, main
+	ViewPage(p int32) (int32, error)                                                                                            // op 669, sync
+	ViewTurn(p int32, page int32) error                                                                                         // op 670, main
 	SenderBlock(sender int32) (*SenderBlock, error)                                                                             // op 610, sync
 	ServerKeep(id [16]byte, data any) (bool, error)                                                                             // op 620, sync
 	BlockSetBiomes(w int32, x int32, y int32, z int32, biomes []byte) error                                                     // op 621, main, loads
@@ -1686,10 +1734,29 @@ func (Unsupported) MapCover(int32, uint8, bool) error             { return ErrUn
 func (Unsupported) MapPaint(int32, int32, uint8, uint8, uint8, uint8, []byte, bool, []MapMark) error {
 	return ErrUnsupported
 }
-func (Unsupported) PlayerMap(int32, int32) error                            { return ErrUnsupported }
-func (Unsupported) MapPut(MapInfo, []byte) error                            { return ErrUnsupported }
-func (Unsupported) MapLast() (ret int32, err error)                         { return ret, ErrUnsupported }
-func (Unsupported) MapCrowds() (ret []MapCrowd, err error)                  { return ret, ErrUnsupported }
+func (Unsupported) PlayerMap(int32, int32) error           { return ErrUnsupported }
+func (Unsupported) MapPut(MapInfo, []byte) error           { return ErrUnsupported }
+func (Unsupported) MapLast() (ret int32, err error)        { return ret, ErrUnsupported }
+func (Unsupported) MapCrowds() (ret []MapCrowd, err error) { return ret, ErrUnsupported }
+func (Unsupported) AdvancementGet(string) (ret *AdvancementInfo, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) AdvancementList() (ret []string, err error)     { return ret, ErrUnsupported }
+func (Unsupported) AdvancementAdd([]AdvancementFile) error         { return ErrUnsupported }
+func (Unsupported) AdvancementRemove(string) (ret bool, err error) { return ret, ErrUnsupported }
+func (Unsupported) PlayerProgress(int32, string) (ret AdvancementState, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) PlayerAward(int32, string, string, bool) (ret bool, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) PlayerRecipes(int32) (ret []string, err error)   { return ret, ErrUnsupported }
+func (Unsupported) PlayerKnows(int32, string) (ret bool, err error) { return ret, ErrUnsupported }
+func (Unsupported) PlayerLearn(int32, []string, bool) (ret int32, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) ViewPage(int32) (ret int32, err error)                   { return ret, ErrUnsupported }
+func (Unsupported) ViewTurn(int32, int32) error                             { return ErrUnsupported }
 func (Unsupported) SenderBlock(int32) (ret *SenderBlock, err error)         { return ret, ErrUnsupported }
 func (Unsupported) ServerKeep([16]byte, any) (ret bool, err error)          { return ret, ErrUnsupported }
 func (Unsupported) BlockSetBiomes(int32, int32, int32, int32, []byte) error { return ErrUnsupported }

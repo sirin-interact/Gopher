@@ -38,7 +38,7 @@ func TestLoadSmallPack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	equal(t, "version", d.Version, registry.Version{Name: "26.4.1", Protocol: 779, Data: 5141})
+	equal(t, "version", d.Version, registry.Version{Name: "26.4.1", Protocol: 779, Data: 5141, Packs: "129.1"})
 	equal(t, "bits", []uint8{d.StateBits, d.BiomeBits}, []uint8{4, 2})
 	equal(t, "biome size", d.BiomeSize, 4096)
 

@@ -43,13 +43,25 @@ func (b *Blocks) runFluidTicks(*tick.Tick) {
 
 // --- random ticks ---------------------------------------------------------------------------------------------------
 
+// picks is what one worker has chosen for random ticks.
+type picks struct {
+	list   []pick
+	chunks []picked
+}
+
 // pick is a block that was chosen for a random tick.
 type pick struct {
-	level int16
 	kind  pickKind
-	chunk geom.ChunkPos
 	at    pos
 	state state
+}
+
+// picked is where the picks of a chunk are, so that only the chunks have to be put in order.
+type picked struct {
+	level    int16
+	chunk    geom.ChunkPos
+	worker   int
+	from, to int // in the list of the worker
 }
 
 type pickKind uint8
@@ -96,12 +108,14 @@ const (
 func (r randomTicks) Compute(t *tick.Tick, w int, key tick.RegionKey, chunks []geom.ChunkPos, dst []tick.Intent) []tick.Intent {
 	b := r.b
 	l := b.levels[key.Dim]
-	picks := b.picks[w]
+	mine := &b.picks[w]
+	picks := mine.list
 	for _, at := range chunks {
 		c := l.world.Column(at)
 		if c == nil || c.Status != world.Full || !l.active(c) {
 			continue
 		}
+		first := len(picks)
 		var source rand.PCG
 		source.Seed(b.env.Seed^t.Number*0x9E3779B97F4A7C15, uint64(uint32(at.X))<<32|uint64(uint32(at.Z))^uint64(key.Dim)<<48)
 		for i := int32(1); i <= l.Dim.Sections; i++ {
@@ -118,11 +132,11 @@ func (r randomTicks) Compute(t *tick.Tick, w int, key tick.RegionKey, chunks []g
 				p := pos{X: at.X<<4 | int32(cell&15), Y: l.Dim.MinY + (i-1)<<4 + int32(cell>>8), Z: at.Z<<4 | int32(cell>>4&15)}
 				if flags&registry.TicksRandomly != 0 {
 					if k := &b.kinds[b.table.Block(s)]; k.random != nil && (k.idle == nil || !k.idle(l, p, s)) {
-						picks = append(picks, pick{key.Dim, pickBlock, at, p, s})
+						picks = append(picks, pick{pickBlock, p, s})
 					}
 				}
 				if flags&registry.FluidTicksRandomly != 0 {
-					picks = append(picks, pick{key.Dim, pickFluid, at, p, s})
+					picks = append(picks, pick{pickFluid, p, s})
 				}
 			}
 		}
@@ -130,17 +144,22 @@ func (r randomTicks) Compute(t *tick.Tick, w int, key tick.RegionKey, chunks []g
 			n := source.Uint64()
 			x, z := int32(n&15), int32(n>>4&15)
 			p := pos{X: at.X<<4 | x, Y: c.Height(world.MotionBlocking, x, z), Z: at.Z<<4 | z}
-			picks = append(picks, pick{level: key.Dim, kind: pickThunder, chunk: at, at: p})
+			picks = append(picks, pick{kind: pickThunder, at: p})
 		}
 		for range l.speed {
 			if n := source.Uint64(); n>>32%weatherOneIn == 0 {
 				x, z := int32(n&15), int32(n>>4&15)
 				p := pos{X: at.X<<4 | x, Y: c.Height(world.MotionBlocking, x, z), Z: at.Z<<4 | z}
-				picks = append(picks, pick{level: key.Dim, kind: pickWeather, chunk: at, at: p})
+				if !l.fairWeather(p) {
+					picks = append(picks, pick{kind: pickWeather, at: p})
+				}
 			}
 		}
+		if len(picks) > first {
+			mine.chunks = append(mine.chunks, picked{key.Dim, at, w, first, len(picks)})
+		}
 	}
-	b.picks[w] = picks
+	mine.list = picks
 	return dst
 }
 
@@ -148,32 +167,46 @@ func (r randomTicks) Compute(t *tick.Tick, w int, key tick.RegionKey, chunks []g
 func (b *Blocks) runRandomTicks(*tick.Tick) {
 	b.picked = b.picked[:0]
 	for w := range b.picks {
-		b.picked = append(b.picked, b.picks[w]...)
-		b.picks[w] = b.picks[w][:0]
+		b.picked = append(b.picked, b.picks[w].chunks...)
+		b.picks[w].chunks = b.picks[w].chunks[:0]
 	}
-	slices.SortStableFunc(b.picked, func(x, y pick) int {
+	slices.SortFunc(b.picked, func(x, y picked) int {
 		return cmp.Or(cmp.Compare(x.level, y.level), cmp.Compare(x.chunk.Z, y.chunk.Z), cmp.Compare(x.chunk.X, y.chunk.X))
 	})
-	for _, p := range b.picked {
-		l := b.levels[p.level]
-		if p.kind == pickWeather {
-			l.weather(p.at)
-			continue
-		}
-		if p.kind == pickThunder {
-			l.thunder(p.at)
-			continue
-		}
-		s := l.get(p.at)
-		if s != p.state {
-			continue
-		}
-		if p.kind == pickFluid {
-			randomLava(l, p.at, s)
-		} else {
-			l.ripen(p.at, s)
+	for _, c := range b.picked {
+		l := b.levels[c.level]
+		for _, p := range b.picks[c.worker].list[c.from:c.to] {
+			l.runPick(p)
 		}
 	}
+	for w := range b.picks {
+		b.picks[w].list = b.picks[w].list[:0]
+	}
+}
+
+func (l *level) runPick(p pick) {
+	switch p.kind {
+	case pickWeather:
+		l.weather(p.at)
+		return
+	case pickThunder:
+		l.thunder(p.at)
+		return
+	}
+	s := l.get(p.at)
+	if s != p.state {
+		return
+	}
+	if p.kind == pickFluid {
+		randomLava(l, p.at, s)
+	} else {
+		l.ripen(p.at, s)
+	}
+}
+
+// fairWeather tells that weather changes nothing at the top of a column. Workers call it while the world does not change.
+func (l *level) fairWeather(top pos) bool {
+	return !l.b.env.Sky.Raining(l.Level) && (l.settings.NoFrost || !l.freezes(top))
 }
 
 // weather freezes water and lets snow pile up on the highest block of a column.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -26,6 +27,8 @@ type Works interface {
 	Tree(l *tick.Level, at geom.BlockPos, species uint8, seed int64) ([]BlockSet, error)
 	// EditSign is false where no sign is.
 	EditSign(p *entities.Player, at geom.BlockPos, front bool) bool
+	// Lectern returns the one at a place, or nil.
+	Lectern(l *tick.Level, at geom.BlockPos) *container.Lectern
 
 	HasLoot(table key.Key) bool
 	Loot(l *tick.Level, at geom.BlockPos, table key.Key, o LootOf) ([]item.Stack, error)

@@ -2,19 +2,24 @@ package blocks
 
 import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
-	"github.com/sirin-interact/gopher/internal/domain/item"
 )
 
 const pagePulse = 2 // ticks
 
-func useLecternWith(l *level, p pos, _ state, c *Click) result {
+func useLecternWith(l *level, p pos, s state, c *Click) result {
 	d := l.peek(p)
 	if d == nil || d.Machine == nil || d.Machine.Working() != 0 {
 		return passed
 	}
-	book := Port{Inventory: d.Inventory, Takes: func(x item.Stack) bool { return l.b.data.Tagged("minecraft:item", "minecraft:lectern_books", x.Item) }}
-	if !l.stow(c, []Port{book}) {
+	slot, book := []Port{{Inventory: d.Inventory}}, c.Stack.WithCount(1)
+	if empty(book) || !l.b.data.Tagged("minecraft:item", "minecraft:lectern_books", book.Item) || !l.roomFor(slot, book) {
 		return passed
+	}
+	if !l.b.env.Listener.Storing(c.By, l.place(p, s), &book) || empty(book) || l.peek(p) != d || !l.roomFor(slot, book) {
+		return refused
+	}
+	if l.spend(c); !insert(slot, book) && !c.By.Creative() {
+		c.By.Give(book)
 	}
 	l.sound(p, l.b.soundNamed("minecraft:item.book.put"), 1, 1, 0)
 	return done

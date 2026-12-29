@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -332,14 +333,18 @@ func TestNearestPlayerOfZone(t *testing.T) {
 					near = near || max(math.Abs(b.X-at.X), math.Abs(b.Z-at.Z)) < 50
 				}
 			}
-			if got := z.distance(at, 0); got != want {
+			if got := z.distance(z.flocks, at, 0); got != want {
 				t.Fatalf("round %d: %v from %v, want %v", round, got, at, want)
 			}
-			if got := z.distance(at, 1000); (got > 1000) != (want > 1000) || got > 1000 && got != want {
+			if got := z.distance(z.flocks, at, 1000); (got > 1000) != (want > 1000) || got > 1000 && got != want {
 				t.Fatalf("round %d: %v from %v, want %v or less than 1000", round, got, at, want)
 			}
-			if near && !z.near(at, 50) {
+			close := inReach(nil, z.flocks, at, 50)
+			if near && len(close) == 0 {
 				t.Fatalf("round %d: nobody is near %v", round, at)
+			}
+			if got := z.distance(close, at, 0); want <= 50*50 && got != want || want > 50*50 && got <= 50*50 {
+				t.Fatalf("round %d: %v from %v with only those within 50 blocks, want %v", round, got, at, want)
 			}
 		}
 	}
@@ -379,4 +384,67 @@ func TestChunksGrowOldWithPlayers(t *testing.T) {
 	anna.Mode = Survival
 	b.appearFor(dwellsEvery)
 	equal(t, "time that does not count", here.Inhabited, 3600000)
+}
+
+// TestFarPlayersDoNotMatter compares what appears with what would if every place were compared with every player.
+func TestFarPlayersDoNotMatter(t *testing.T) {
+	b, _ := newPlain(t)
+	b.populate(0, 60)
+	b.nightfall()
+	h, err := b.readHabitat([]byte(strings.ReplaceAll(oldBiome, `"maxCount": 4`, `"maxCount": 9`)))
+	if err != nil || b.largest != 9 {
+		t.Fatalf("the largest group has %d members, %v", b.largest, err)
+	}
+	b.habitats = []habitat{h}
+	b.workers = make([]worker, 1)
+	x, largest, found, skipped := spawning{b.Entities}, b.largest, 0, 0
+	same := func(a, b tick.Intent) bool { return a.Kind == b.Kind && a.Pos == b.Pos && a.State == b.State }
+	for n := range 400 {
+		tk := &tick.Tick{Number: uint64(n)}
+		for _, k := range x.Regions(tk, nil) {
+			var chunks [16]geom.ChunkPos
+			for i := range int32(16) {
+				chunks[i] = geom.ChunkPos{X: k.X<<2 + i&3, Z: k.Z<<2 + i>>2}
+			}
+			got := x.Compute(tk, 0, k, chunks[:], nil)
+			some := len(b.workers[0].close)
+			b.largest = 1 << 20
+			want := x.Compute(tk, 0, k, chunks[:], nil)
+			b.largest = largest
+			if !slices.EqualFunc(got, want, same) {
+				t.Fatalf("tick %d, region %v: %v, want %v", n, k, got, want)
+			}
+			if found += len(got); some < len(b.workers[0].close) {
+				skipped++
+			}
+		}
+	}
+	if found < 100 || skipped < 100 {
+		t.Errorf("%d beings wanted to appear, and players were left out %d times", found, skipped)
+	}
+}
+
+// BenchmarkSpawning measures one tick of natural spawning with players all over the land.
+func BenchmarkSpawning(b *testing.B) {
+	for _, players := range []int{1, 100} {
+		b.Run(fmt.Sprint(players, " players"), func(b *testing.B) {
+			l, _ := newPlain(b)
+			l.populate(0, players)
+			l.nightfall()
+			l.workers = make([]worker, 1)
+			x := spawning{l.Entities}
+			var intents []tick.Intent
+			b.ReportAllocs()
+			for n := range b.N {
+				tk := &tick.Tick{Number: uint64(n)}
+				for _, k := range x.Regions(tk, nil) {
+					var chunks [16]geom.ChunkPos
+					for i := range int32(16) {
+						chunks[i] = geom.ChunkPos{X: k.X<<2 + i&3, Z: k.Z<<2 + i>>2}
+					}
+					intents = x.Compute(tk, 0, k, chunks[:], intents[:0])
+				}
+			}
+		})
+	}
 }

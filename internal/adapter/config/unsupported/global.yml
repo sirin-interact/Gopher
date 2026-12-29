@@ -15,10 +15,7 @@ commands:
   ride-command-allow-player-as-vehicle: false
   server-side-dimension-suggestions: true
   suggest-player-names-when-null-tab-completions: true
-item-validation: !together
-  book-size:
-    page-max: 2560
-    total-multiplier: 0.98
+item-validation:
   resolve-selectors-in-books: false
 messages:
   kick:

@@ -162,6 +162,14 @@ func (b *Blocks) Inventories(l *tick.Level, at geom.BlockPos, whole bool) (list 
 	return list
 }
 
+// Machine returns what works in a block, or nil.
+func (b *Blocks) Machine(l *tick.Level, at geom.BlockPos) Machine {
+	if d := b.of(l).storageAt(at); d != nil {
+		return d.Machine
+	}
+	return nil
+}
+
 // Power returns what the neighbour at a side gives to a block, or the most of all neighbours without a side. strong counts
 // only what also gets through solid blocks.
 func (b *Blocks) Power(l *tick.Level, at geom.BlockPos, side geom.Face, strong bool) int {

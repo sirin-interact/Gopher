@@ -3,6 +3,7 @@ package progress
 import (
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -35,20 +36,36 @@ type learned struct {
 	clicked bool       // a click was answered in this tick or at the end of the last one
 	again   *in.Recipe // the last click since then, which waits for the end of the tick
 	ghost   *out.GhostRecipe
+
 	saved   *nbt.Compound // nil after a change, and never changed itself because others read it
+	names   *nbt.List     // the known recipes in it, in order, or nil
+	marked  *nbt.List     // those of them that stand out
+	touched []key.Key     // recipes that these two lists may have wrong
 }
+
+// touch remembers that a recipe has to be saved anew.
+func (l *learned) touch(name key.Key) { l.saved, l.touched = nil, append(l.touched, name) }
 
 func (s *Service) loadRecipes(st *state, saved *nbt.Compound) {
 	l := &st.learned
-	l.known, l.fresh = map[key.Key]bool{}, map[key.Key]bool{}
+	l.fresh = map[key.Key]bool{}
 	c, _ := saved.Compound(savedBook)
-	for _, name := range savedNames(c, "recipes") {
+	names, sorted := savedNames(c, "recipes")
+	l.known = make(map[key.Key]bool, len(names))
+	for _, name := range names {
 		l.known[name] = false
 	}
-	for _, name := range savedNames(c, "toBeDisplayed") {
+	marked, marksSorted := savedNames(c, "toBeDisplayed")
+	for _, name := range marked {
 		if _, known := l.known[name]; known {
 			l.known[name] = true
+		} else {
+			marksSorted = false
 		}
+	}
+	if sorted && marksSorted {
+		l.names, _ = c.List("recipes")
+		l.marked, _ = c.List("toBeDisplayed")
 	}
 	for i, k := range savedStates {
 		l.books[i].Open, _ = c.Bool(k[0])
@@ -56,26 +73,55 @@ func (s *Service) loadRecipes(st *state, saved *nbt.Compound) {
 	}
 }
 
-func savedNames(c *nbt.Compound, field string) (names []key.Key) {
+// savedNames also reports whether the list is one that saveRecipes could have made.
+func savedNames(c *nbt.Compound, field string) (names []key.Key, sorted bool) {
 	list, _ := c.List(field)
+	names, sorted = make([]key.Key, 0, list.Len()), list.Len() > 0
 	for i := range list.Len() {
-		if name, _ := list.Items[i].(string); name != "" {
-			names = append(names, key.Key(item.Canonical(name)))
+		name, _ := list.Items[i].(string)
+		if name == "" {
+			sorted = false
+			continue
+		}
+		full := key.Key(item.Canonical(name))
+		sorted = sorted && string(full) == name && (i == 0 || names[i-1] < full)
+		names = append(names, full)
+	}
+	return names, sorted
+}
+
+const manyChanges = 100 // from which on a list is better built anew
+
+// patched returns a sorted list of names in which some of them are as has says now.
+func patched(list *nbt.List, names []key.Key, has func(key.Key) bool) *nbt.List {
+	items := slices.Clone(list.Items)
+	for _, name := range names {
+		at, found := slices.BinarySearchFunc(items, string(name), func(x any, name string) int { return strings.Compare(x.(string), name) })
+		if has(name) && !found {
+			items = slices.Insert(items, at, any(string(name)))
+		} else if !has(name) && found {
+			items = slices.Delete(items, at, at+1)
 		}
 	}
-	return names
+	return nbt.NewList(nbt.String, items...)
 }
 
 func (s *Service) saveRecipes(st *state, c *nbt.Compound) {
 	l := &st.learned
 	if l.saved == nil {
-		recipes, marked := nbt.NewList(nbt.String), nbt.NewList(nbt.String)
-		for _, name := range slices.Sorted(maps.Keys(l.known)) {
-			if recipes.Append(string(name)); l.known[name] {
-				marked.Append(string(name))
+		if l.names == nil || len(l.touched) > manyChanges {
+			l.names, l.marked = nbt.NewList(nbt.String), nbt.NewList(nbt.String)
+			for _, name := range slices.Sorted(maps.Keys(l.known)) {
+				if l.names.Append(string(name)); l.known[name] {
+					l.marked.Append(string(name))
+				}
 			}
+		} else if len(l.touched) > 0 {
+			l.names = patched(l.names, l.touched, func(name key.Key) bool { _, known := l.known[name]; return known })
+			l.marked = patched(l.marked, l.touched, func(name key.Key) bool { return l.known[name] })
 		}
-		l.saved = nbt.NewCompound().Put("recipes", recipes).Put("toBeDisplayed", marked)
+		l.touched = nil
+		l.saved = nbt.NewCompound().Put("recipes", l.names).Put("toBeDisplayed", l.marked)
 		for i, k := range savedStates {
 			l.saved.PutBool(k[0], l.books[i].Open).PutBool(k[1], l.books[i].Filtering)
 		}
@@ -176,7 +222,8 @@ func (s *Service) learn(st *state, names []key.Key) (n int) {
 			return n
 		}
 		if allowed && s.learnable(st, name) != nil {
-			l.known[name], l.fresh[name], l.saved = true, toast, nil
+			l.known[name], l.fresh[name] = true, toast
+			l.touch(name)
 			n++
 			s.Happened(st.p, "minecraft:recipe_unlocked", Happening{Name: name})
 		}
@@ -226,12 +273,11 @@ func (s *Service) Forget(e *entity.Entity, recipes []key.Key) (n int) {
 		}
 		delete(l.known, name)
 		delete(l.fresh, name)
+		l.touch(name)
 		n++
 	}
-	if n > 0 {
-		if l.saved = nil; st.screen != nil {
-			st.screen.Relearn()
-		}
+	if n > 0 && st.screen != nil {
+		st.screen.Relearn()
 	}
 	return n
 }
@@ -248,6 +294,19 @@ func (s *Service) settleRecipes(st *state) {
 			s.award(st, at, false)
 		}
 	}
+}
+
+// Learned returns the recipes that a player knows and that exist now, in order.
+func (s *Service) Learned(e *entity.Entity) (names []key.Key) {
+	if st := s.of(e); st != nil {
+		b := s.current()
+		for _, r := range b.all {
+			if _, known := st.learned.known[r.view.Name]; known {
+				names = append(names, r.view.Name)
+			}
+		}
+	}
+	return names
 }
 
 // Knows is false for a recipe that does not exist now.
@@ -306,6 +365,7 @@ func (s *Service) Settings(p *entities.Player, m in.RecipeBook) {
 func (s *Service) Seen(p *entities.Player, m in.RecipeSeen) {
 	st, e := s.players[p.ID], s.current().byID[m.Display]
 	if st != nil && e != nil && st.learned.known[e.view.Name] {
-		st.learned.known[e.view.Name], st.learned.saved = false, nil
+		st.learned.known[e.view.Name] = false
+		st.learned.touch(e.view.Name)
 	}
 }

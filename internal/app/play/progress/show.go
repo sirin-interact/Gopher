@@ -15,6 +15,7 @@ import (
 type view struct {
 	shown   []bool                // by advancement, nil before the first message
 	changes map[*advancement]bool // since the last message, true for those that may pop up
+	moved   map[*advancement]bool // roots of tabs whose advancements have other places than the client knows
 	tab     key.Key               // that the player opened last
 }
 
@@ -26,14 +27,25 @@ func (st *state) changed(a *advancement, quiet bool) {
 	st.view.changes[a] = st.view.changes[a] || !quiet
 }
 
+// redraw is told when something new in a tab has moved the rest.
+func (st *state) redraw(root *advancement) {
+	if st.view.moved == nil {
+		st.view.moved = map[*advancement]bool{}
+	}
+	st.view.moved[root] = true
+}
+
 // showAdvancements sends everything at first, and later what has changed.
 func (s *Service) showAdvancements(st *state) {
 	v := &st.view
 	first := v.shown == nil
-	if !first && len(v.changes) == 0 {
+	if !first && len(v.changes)+len(v.moved) == 0 {
 		return
 	}
 	marked := map[*advancement]bool{}
+	for root := range v.moved {
+		marked[root] = true
+	}
 	for a := range v.changes {
 		marked[a.root()] = true
 	}
@@ -45,14 +57,23 @@ func (s *Service) showAdvancements(st *state) {
 	}
 	calm, loud := &out.Advancements{Reset: first}, &out.Advancements{Toasts: true}
 	if first {
-		v.shown = make([]bool, len(s.tree.all))
+		v.shown = make([]bool, s.tree.slots)
 		clear(v.changes)
 		s.byAge(st, tabs)
 	}
 	for _, root := range tabs {
-		st.tell(s.tree.all[root.index:root.end], calm, loud)
+		tab := s.tree.all[root.index:root.end]
+		if v.moved[root] && !first {
+			for _, a := range tab { // a client takes them away before it adds others
+				if v.shown[a.slot] {
+					calm.Removed, v.shown[a.slot] = append(calm.Removed, a.Name), false
+				}
+			}
+		}
+		st.tell(tab, calm, loud)
 	}
 	clear(v.changes)
+	clear(v.moved)
 	if first || len(calm.Added)+len(calm.Removed)+len(calm.Progress) > 0 {
 		st.p.Client.Send(calm)
 	}
@@ -65,8 +86,8 @@ func (s *Service) showAdvancements(st *state) {
 func (st *state) tell(tab []*advancement, calm, loud *out.Advancements) {
 	seen := st.visible(tab)
 	for i, a := range tab {
-		was := st.view.shown[a.index]
-		st.view.shown[a.index] = seen[i]
+		was := st.view.shown[a.slot]
+		st.view.shown[a.slot] = seen[i]
 		pops, changed := st.view.changes[a]
 		switch {
 		case was && !seen[i]:
@@ -93,7 +114,7 @@ func (st *state) tell(tab []*advancement, calm, loud *out.Advancements) {
 func (st *state) visible(tab []*advancement) []bool {
 	done, seen := make([]bool, len(tab)), make([]bool, len(tab)) // done counts what is below, too
 	for i, a := range slices.Backward(tab) {
-		done[i] = done[i] || st.done[a.index]
+		done[i] = done[i] || st.done[a.slot]
 		seen[i] = seen[i] || a.Display != nil && (done[i] || st.near(a))
 		if a.parent != nil { // the client needs it for what is below, even when it is not drawn
 			up := a.parent.index - tab[0].index
@@ -109,7 +130,7 @@ func (st *state) near(a *advancement) bool {
 		if a == nil {
 			return false
 		}
-		if st.done[a.index] {
+		if st.done[a.slot] {
 			return true
 		}
 		if a.Display == nil || a.Display.Hidden {
@@ -124,7 +145,7 @@ func (st *state) near(a *advancement) bool {
 func (s *Service) byAge(st *state, tabs []*advancement) {
 	found := map[*advancement]int64{}
 	for _, a := range s.tree.all {
-		if a.Display == nil || !st.done[a.index] {
+		if a.Display == nil || !st.done[a.slot] {
 			continue
 		}
 		at, root := st.doneAt(a), a.root()
@@ -162,7 +183,7 @@ func (s *Service) Tab(p *entities.Player, m in.AdvancementTab) {
 	if st == nil || st.view.shown == nil || a == nil || a.parent != nil || a.Display == nil {
 		return
 	}
-	if !st.view.shown[a.index] || a.Name == st.view.tab {
+	if !st.view.shown[a.slot] || a.Name == st.view.tab {
 		return
 	}
 	st.view.tab = a.Name

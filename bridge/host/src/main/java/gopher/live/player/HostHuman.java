@@ -19,12 +19,17 @@ import gopher.live.world.Places;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import java.lang.ref.Reference;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import net.kyori.adventure.key.Key;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Item;
@@ -297,6 +302,49 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
                 change.accept(dropped);
             }
         });
+    }
+
+    // ---- recipe book ----
+
+    private int learn(Collection<NamespacedKey> recipes, boolean on) {
+        List<String> names = recipes.stream().map(NamespacedKey::toString).toList();
+        Integer changed = ask(id -> Live.core().playerLearn(id, names, on));
+        return changed == null ? 0 : changed;
+    }
+
+    @Override
+    public boolean discoverRecipe(NamespacedKey recipe) {
+        return learn(List.of(recipe), true) != 0;
+    }
+
+    @Override
+    public int discoverRecipes(Collection<NamespacedKey> recipes) {
+        return learn(recipes, true);
+    }
+
+    @Override
+    public boolean undiscoverRecipe(NamespacedKey recipe) {
+        return learn(List.of(recipe), false) != 0;
+    }
+
+    @Override
+    public int undiscoverRecipes(Collection<NamespacedKey> recipes) {
+        return learn(recipes, false);
+    }
+
+    @Override
+    public boolean hasDiscoveredRecipe(NamespacedKey recipe) {
+        return Boolean.TRUE.equals(ask(id -> Live.core().playerKnows(id, recipe.toString())));
+    }
+
+    @Override
+    public Set<NamespacedKey> getDiscoveredRecipes() {
+        List<String> names = ask(Live.core()::playerRecipes);
+        Set<NamespacedKey> recipes = new LinkedHashSet<>();
+        if (names != null) {
+            names.forEach(name -> recipes.add(NamespacedKey.fromString(name)));
+        }
+        return Collections.unmodifiableSet(recipes);
     }
 
     // ---- pauses between uses ----

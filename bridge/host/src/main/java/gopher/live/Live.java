@@ -11,6 +11,7 @@ import gopher.live.inventory.Inventories;
 import gopher.live.map.Maps;
 import gopher.live.player.Operators;
 import gopher.live.player.Players;
+import gopher.live.progress.Advancements;
 import gopher.live.schedule.Schedulers;
 import gopher.live.world.Worlds;
 import gopher.synth.Missing;
@@ -32,6 +33,7 @@ public final class Live {
     private final Inventories inventories = new Inventories();
     private final Boards boards = new Boards();
     private final Maps maps = new Maps();
+    private final Advancements advancements = new Advancements();
     private final Operators operators = new Operators();
     private final Metadata metadata = new Metadata();
     private final Pending pending = new Pending();
@@ -82,6 +84,10 @@ public final class Live {
 
     public static Maps maps() {
         return current.maps;
+    }
+
+    public static Advancements advancements() {
+        return current.advancements;
     }
 
     public static Operators operators() {

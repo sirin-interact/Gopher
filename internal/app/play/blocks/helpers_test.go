@@ -95,7 +95,7 @@ func sceneOf(t testing.TB, d *registry.Data, dimension key.Key, change ...func(*
 	}
 	l := &tick.Level{Dim: dim, Blocks: w, Ents: s.crowd.store}
 	s.b.AddLevel(l, w)
-	s.b.picks = make([][]pick, 1)
+	s.b.picks = make([]picks, 1)
 	s.l = s.b.of(l)
 	return s
 }

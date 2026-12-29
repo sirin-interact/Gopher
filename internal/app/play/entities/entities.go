@@ -150,6 +150,7 @@ type Entities struct {
 	carriers  []registry.ID // entity types that carry something
 	jobs      []registry.ID // professions that blocks lead to, by block
 	habitats  []habitat     // by biome
+	largest   int32         // most beings of a kind that appear together
 	rolling   loot.Context
 	parts     [][]any          // components of the plain items, by item and part
 	remedies  []remedy         // by status effect

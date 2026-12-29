@@ -2,6 +2,7 @@
 package progress
 
 import (
+	"slices"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/play/container"
@@ -63,6 +64,7 @@ type Service struct {
 	recipes book
 	players map[entity.ID]*state
 	heard   heard
+	keeps   int // removed advancements
 }
 
 // state is what the package knows of one player.
@@ -71,13 +73,13 @@ type state struct {
 	screen *container.Screen
 	joined bool
 
-	met     map[int32]int64 // when a criterion was met, in milliseconds since 1970
-	done    []bool          // by advancement
-	lacks   []int           // by advancement, the group that was the last one found without a met criterion
-	open    []int           // by trigger, the number of criteria that can still be met
-	pending []int32         // criteria that something has met, in order and once each
-	queued  map[int32]bool  // those in pending
-	unknown *nbt.Compound   // advancements of the save that the data does not have
+	met     []int64                        // by criterion, when it was met in milliseconds since 1970
+	done    []bool                         // by advancement
+	lacks   []int                          // by advancement, the group that was the last one found without a met criterion
+	open    []int                          // by trigger, the number of criteria that can still be met
+	pending []int32                        // criteria that something has met, in order and once each
+	queued  map[int32]bool                 // those in pending
+	unknown map[*advancement]*nbt.Compound // criteria of the save that the data does not have
 
 	gains   gains
 	view    view
@@ -92,7 +94,7 @@ func New(env Env) *Service {
 	if env.Now == nil {
 		env.Now = time.Now
 	}
-	s := &Service{env: env, players: map[entity.ID]*state{}}
+	s := &Service{env: env, players: map[entity.ID]*state{}, keeps: mostRemoved}
 	r := reader{items: env.Items, loot: env.Loot}
 	t, err := r.tree(env.Disabled)
 	if err != nil {
@@ -112,8 +114,7 @@ func (s *Service) Load(p *entities.Player, saved *nbt.Compound) {
 }
 
 func (*Service) stateOf(p *entities.Player, t *tree) *state {
-	n := len(t.all)
-	return &state{p: p, met: map[int32]int64{}, queued: map[int32]bool{}, done: make([]bool, n), lacks: make([]int, n), open: make([]int, len(t.triggers))}
+	return &state{p: p, met: make([]int64, len(t.criteria)), queued: map[int32]bool{}, done: make([]bool, t.slots), lacks: make([]int, t.slots), open: slices.Clone(t.open)}
 }
 
 // Join tells the client everything. The player is in the world, and screen is its own for as long as it plays.
@@ -129,6 +130,7 @@ func (s *Service) Join(p *entities.Player, screen *container.Screen) {
 
 // Turn runs once per tick for everybody in the world, before the windows are sent.
 func (s *Service) Turn(p *entities.Player, now uint64) {
+	s.tidy()
 	st := s.players[p.ID]
 	if st == nil || !st.joined {
 		return

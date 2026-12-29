@@ -1,10 +1,12 @@
 package blocks
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 func farm(t *testing.T) *scene {
@@ -255,8 +257,9 @@ func TestDripstone(t *testing.T) {
 
 func TestWorkersSkipOnlyWhatDoesNothing(t *testing.T) {
 	// The same world with and without the shortcut of the workers has to end the same way.
-	run := func(skip bool) string {
+	run := func(skip bool, over sky) string {
 		s := farm(t)
+		*s.sky = over
 		if !skip {
 			for i := range s.b.kinds {
 				s.b.kinds[i].idle = nil
@@ -275,8 +278,48 @@ func TestWorkersSkipOnlyWhatDoesNothing(t *testing.T) {
 		}
 		return all
 	}
-	if run(true) != run(false) {
-		t.Error("the shortcut changes the world")
+	worlds := map[string]string{}
+	for name, over := range map[string]sky{"day": {}, "dusk": {dark: 15 - plantLight}, "evening": {dark: 16 - plantLight}, "night": {dark: 11}} {
+		if worlds[name] = run(true, over); worlds[name] != run(false, over) {
+			t.Errorf("the shortcut changes the world, %s", name)
+		}
+	}
+	if grown := strings.Count(worlds["dusk"], "grass_block"); grown < 2 || strings.Count(worlds["evening"], "grass_block") != 1 {
+		t.Errorf("%d blocks of grass with just enough light, and %d with too little", grown, strings.Count(worlds["evening"], "grass_block"))
+	}
+}
+
+// TestFairWeatherChangesNothing lets the weather work where the workers do not look for it.
+func TestFairWeatherChangesNothing(t *testing.T) {
+	for _, noFrost := range []bool{false, true} {
+		for _, rain := range []bool{false, true} {
+			s := newScene(t, func(e *Env) { e.Settings = decided(func(set *Settings) { set.NoFrost = noFrost }) }).floor()
+			s.snowy()
+			s.sky.rain = rain
+			s.fill(p3(-8, 0, 0), p3(8, 0, 8), "water")
+			s.fill(p3(-8, 0, 9), p3(8, 0, 9), "cauldron")
+			fair, foul, before := 0, 0, s.hash()
+			for x := int32(-16); x < 16; x++ {
+				for z := int32(0); z < 16; z++ {
+					top := p3(x, s.l.world.Column(p3(x, 0, z).Chunk()).Height(world.MotionBlocking, x, z), z)
+					if !s.l.fairWeather(top) {
+						foul++
+						continue
+					}
+					fair++
+					for range 50 {
+						s.l.weather(top)
+					}
+				}
+			}
+			if s.hash() != before {
+				t.Errorf("fair weather changes the world, rain %v, no frost %v", rain, noFrost)
+			}
+			// Half of the places are in the cold.
+			if want := map[bool]int{false: 256, true: 0}[noFrost || rain]; !rain && foul != want || rain && fair != 0 {
+				t.Errorf("%d fair and %d foul places, rain %v, no frost %v", fair, foul, rain, noFrost)
+			}
+		}
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -97,5 +98,31 @@ func TestLecternOpensEveryBook(t *testing.T) {
 	l.Slots.Set(0, p.of("stone", 1)) // as a plugin does
 	if p.Sync(); p.Window() != p.own {
 		t.Error("the window stays open with a stone")
+	}
+}
+
+func TestAskedAtLectern(t *testing.T) {
+	j := &judge{turning: func(old int32, page *int32) bool { return false }, removing: func() bool { return false }}
+	p := newTester(t, newBook(t, testData()), j)
+	l := LecternOf(p.c, inventory.New(p.c, 1)) // without a block
+	l.Slots.Set(0, p.book3())
+	p.open(p.Lectern(Station{}, l, always))
+	press := func(n int32) {
+		p.Button(in.ContainerButton{Container: p.Window().ID(), Button: n})
+		p.Sync()
+	}
+	press(pageOn)
+	if press(takeBook); l.Page() != 0 || !l.HasBook() {
+		t.Error("the listener was not obeyed")
+	}
+	j.turning = func(old int32, page *int32) bool { *page = old + 2; return true }
+	if press(pageOn); l.Page() != 2 || p.Window().Book() != l {
+		t.Errorf("page %d", l.Page())
+	}
+	j.turning = func(int32, *int32) bool { t.Error("asked about the page that is open"); return true }
+	press(firstPage + 7)
+	j.removing = nil
+	if press(takeBook); l.HasBook() || p.Inv.Get(0).Count != 1 {
+		t.Error("the book was not taken")
 	}
 }

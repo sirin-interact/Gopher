@@ -14,6 +14,7 @@ import gopher.live.core.EventSamples;
 import gopher.live.core.MemoryCore;
 import gopher.live.event.EventBridge;
 import gopher.plugin.Silence;
+import gopher.value.Check;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -104,6 +105,11 @@ final class EventChecks {
         return answer[0];
     }
 
+    /** Only the blocks of a real pack have the state that these events show. */
+    private static boolean lacksLecterns(EventSamples.Kind kind) {
+        return !Check.hasPack() && kind.name().startsWith("Lectern");
+    }
+
     /** Every event of the schema becomes one of the API, whose methods all answer. */
     public static void everyEventArrives() throws IOException {
         core.sendEverything(true);
@@ -115,7 +121,8 @@ final class EventChecks {
             if (kind.number() == Events.DataRenewed.NUMBER) { // needs a real bundle, see dataIsRenewed
                 continue;
             }
-            if (kind.number() == Events.PlayerOpenSign.NUMBER || kind.number() == Events.LootRefill.NUMBER) { // need the block entities of a real pack
+            if (kind.number() == Events.PlayerOpenSign.NUMBER || kind.number() == Events.LootRefill.NUMBER // need the block entities of a real pack
+                    || lacksLecterns(kind)) {
                 continue;
             }
             Set<String> seen = new HashSet<>();
@@ -223,7 +230,7 @@ final class EventChecks {
         core.sendEverything(true);
         Set<String> ignored = new TreeSet<>();
         for (EventSamples.Kind kind : new EventSamples(LiveChecks.schema, core).kinds()) {
-            if (!kind.cancellable() || kind.number() == Events.PlayerOpenSign.NUMBER) {
+            if (!kind.cancellable() || kind.number() == Events.PlayerOpenSign.NUMBER || lacksLecterns(kind)) {
                 continue;
             }
             List<MemoryCore.Answer> answers = new ArrayList<>();

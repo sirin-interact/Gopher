@@ -71,18 +71,21 @@ func (z *zone) gather(players []*Player) {
 	}
 }
 
-// near reports whether somebody may be within the given distance of a place along both axes.
-func (z *zone) near(at geom.Vec3, reach float64) bool {
-	return slices.ContainsFunc(z.flocks, func(f flock) bool {
-		return f.box.Min.X < at.X+reach && f.box.Max.X > at.X-reach && f.box.Min.Z < at.Z+reach && f.box.Max.Z > at.Z-reach
-	})
+// inReach appends those of some flocks that may be within the given distance of a place along both axes.
+func inReach(dst, flocks []flock, at geom.Vec3, reach float64) []flock {
+	for i := range flocks {
+		if f := &flocks[i]; f.box.Min.X < at.X+reach && f.box.Max.X > at.X-reach && f.box.Min.Z < at.Z+reach && f.box.Max.Z > at.Z-reach {
+			dst = append(dst, *f)
+		}
+	}
+	return dst
 }
 
-// distance returns the squared distance to the nearest player, or any that is not above enough when there is one.
-func (z *zone) distance(at geom.Vec3, enough float64) float64 {
+// distance returns the squared distance to the nearest player of some flocks, or any that is not above enough when there is one.
+func (z *zone) distance(flocks []flock, at geom.Vec3, enough float64) float64 {
 	far := math.Inf(1)
-	for i := range z.flocks {
-		f := &z.flocks[i]
+	for i := range flocks {
+		f := &flocks[i]
 		closest := geom.Vec3{X: min(max(at.X, f.box.Min.X), f.box.Max.X), Y: min(max(at.Y, f.box.Min.Y), f.box.Max.Y), Z: min(max(at.Z, f.box.Min.Z), f.box.Max.Z)}
 		if between(closest, at) >= far {
 			continue
@@ -348,7 +351,7 @@ func (x spawning) Compute(t *tick.Tick, n int, k tick.RegionKey, chunks []geom.C
 	w.enter(s, r)
 	const half = 8 << tick.RegionShift
 	middle := geom.Vec3{X: float64(k.X)*2*half + half, Z: float64(k.Z)*2*half + half}
-	if !r.zone.near(middle, half+eyesight+spawnSide*mostInGroup) {
+	if w.around = inReach(w.around[:0], r.zone.flocks, middle, half+s.spawnSight()); len(w.around) == 0 {
 		return dst
 	}
 	for _, p := range chunks {
@@ -369,6 +372,11 @@ func (x spawning) Compute(t *tick.Tick, n int, k tick.RegionKey, chunks []geom.C
 	return dst
 }
 
+// spawnSight is how far from a chunk players matter for what appears there. A group may stray from the chunk where it begins.
+func (s *Entities) spawnSight() float64 {
+	return eyesight + spawnSide*float64(max(s.largest, mostInGroup))
+}
+
 // attempt tries to let a few beings of a category appear around a random place of a chunk.
 func (w *worker) attempt(d *dice, p geom.ChunkPos, group uint8, dst []tick.Intent) []tick.Intent {
 	r, s := w.room, w.s
@@ -378,6 +386,8 @@ func (w *worker) attempt(d *dice, p geom.ChunkPos, group uint8, dst []tick.Inten
 	if state, _ := r.Blocks.Get(geom.BlockPos{X: x, Y: y, Z: z}); y <= r.Dim.MinY || s.data.States[state].Flags&registry.Conducts != 0 {
 		return dst
 	}
+	const half = 8
+	w.close = inReach(w.close[:0], w.around, geom.Vec3{X: float64(p.X<<4 + half), Z: float64(p.Z<<4 + half)}, half+s.spawnSight())
 	made := 0
 	for range spawnGroups {
 		var pick *spawn
@@ -387,7 +397,7 @@ func (w *worker) attempt(d *dice, p geom.ChunkPos, group uint8, dst []tick.Inten
 			at.X += d.below(spawnSide) - d.below(spawnSide)
 			at.Z += d.below(spawnSide) - d.below(spawnSide)
 			spot := middle(at)
-			far := r.zone.distance(spot, leastFar*leastFar)
+			far := r.zone.distance(w.close, spot, leastFar*leastFar)
 			if far <= leastFar*leastFar || far > eyesight*eyesight {
 				continue
 			}
