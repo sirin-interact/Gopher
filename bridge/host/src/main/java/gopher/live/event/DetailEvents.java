@@ -488,7 +488,7 @@ final class DetailEvents {
         }
     }
 
-    private record Change(ItemStack oldItem, ItemStack newItem) implements EntityEquipmentChangedEvent.EquipmentChange {}
+    public record Change(ItemStack oldItem, ItemStack newItem) implements EntityEquipmentChangedEvent.EquipmentChange {}
 
     private static void dressed(Events.GearChange e) {
         LivingEntity entity = Wire.entity(e.id(), LivingEntity.class);

@@ -46,8 +46,8 @@ public final class HostLinks implements ServerLinks {
         return list;
     }
 
-    private record Link(Type type, Component title, URI url) implements ServerLink {
-        Link {
+    public record Link(Type type, Component title, URI url) implements ServerLink {
+        public Link {
             Objects.requireNonNull(url, "url");
         }
 

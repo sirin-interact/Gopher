@@ -259,7 +259,7 @@ public final class Texts {
     }
 
     /** Keeps the kinds of numbers that JSON would lose. */
-    private record StoredValue(Object value) implements DataComponentValue.TagSerializable {
+    public record StoredValue(Object value) implements DataComponentValue.TagSerializable {
         @Override
         public BinaryTagHolder asBinaryTag() {
             return BinaryTagHolder.binaryTagHolder(Snbt.print(value));

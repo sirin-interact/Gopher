@@ -33,7 +33,7 @@ final class OfferedTrees {
     private final Map<String, LiteralCommandNode<CommandSourceStack>> trees = new HashMap<>();
 
     /** Runs a command of the command map from a node. */
-    private record Delegate(Command command, String label) implements BukkitBrigadierCommand<BukkitBrigadierCommandSource> {
+    public record Delegate(Command command, String label) implements BukkitBrigadierCommand<BukkitBrigadierCommandSource> {
         @Override
         public int run(CommandContext<BukkitBrigadierCommandSource> context) {
             return Bukkit.dispatchCommand(context.getSource().getBukkitSender(), context.getRange().get(context.getInput())) ? 1 : 0;

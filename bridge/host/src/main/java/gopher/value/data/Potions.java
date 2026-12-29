@@ -89,7 +89,7 @@ public final class Potions {
         return new InternalData(potion);
     }
 
-    private record InternalData(NamespacedKey potion) implements PotionType.InternalPotionData {
+    public record InternalData(NamespacedKey potion) implements PotionType.InternalPotionData {
         private boolean hasVariant(String prefix) {
             return Values.current().shapes().vocabulary()
                     .id("potion", potion.getNamespace() + ':' + prefix + potion.getKey()) >= 0;

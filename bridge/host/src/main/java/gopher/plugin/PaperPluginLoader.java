@@ -29,7 +29,7 @@ import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Class loader of a plugin with a paper-plugin.yml. The one in the API only takes a plugin.yml. */
-final class PaperPluginLoader extends URLClassLoader implements ConfiguredPluginClassLoader {
+public final class PaperPluginLoader extends URLClassLoader implements ConfiguredPluginClassLoader {
     static {
         registerAsParallelCapable();
     }

@@ -21,7 +21,7 @@ public final class NewerPlayer {
         return new Drawn(self);
     }
 
-    private record Drawn(HostPlayer player) implements PlayerPostEffects {
+    public record Drawn(HostPlayer player) implements PlayerPostEffects {
         private static final String FIELD = "post_effects";
 
         @Override

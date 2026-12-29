@@ -65,7 +65,7 @@ public final class EarlyChanges {
         logger = context.logger();
     }
 
-    private record DiscoveryEvent(DatapackRegistrar registrar) implements RegistrarEvent<DatapackRegistrar> {}
+    public record DiscoveryEvent(DatapackRegistrar registrar) implements RegistrarEvent<DatapackRegistrar> {}
 
     public Discovery discover(List<PackInfo> known) {
         DatapackShelf shelf = new DatapackShelf(known, logger);
@@ -139,7 +139,7 @@ public final class EarlyChanges {
         return new Factory();
     }
 
-    private static final class Factory implements RegistryFactory {
+    public static final class Factory implements RegistryFactory {
         @Override
         public Tag getOrCreateTag(TagKey tag) {
             return RegistryCatalog.tag(tag);
@@ -161,7 +161,7 @@ public final class EarlyChanges {
         }
     }
 
-    private record AddEvent(TypedKey key, RegistryBuilder builder) implements RegistryEntryAddEvent {
+    public record AddEvent(TypedKey key, RegistryBuilder builder) implements RegistryEntryAddEvent {
         @Override
         public RegistryKey registryKey() {
             return key.registryKey();
@@ -178,7 +178,7 @@ public final class EarlyChanges {
         }
     }
 
-    private record ComposeEvent(RegistryKey registryKey, WritableRegistry registry) implements RegistryComposeEvent {
+    public record ComposeEvent(RegistryKey registryKey, WritableRegistry registry) implements RegistryComposeEvent {
         @Override
         public Tag getOrCreateTag(TagKey tag) {
             return RegistryCatalog.tag(tag);
@@ -191,7 +191,7 @@ public final class EarlyChanges {
     }
 
     /** One registry while plugins change it. */
-    private final class Entries implements WritableRegistry {
+    public final class Entries implements WritableRegistry {
         private final RegistryKey<?> registry;
         private final boolean again;
         private final Set<String> names;
@@ -257,7 +257,7 @@ public final class EarlyChanges {
         }
     }
 
-    private record TagsEvent(Registrar registrar, Cause cause) implements ReloadableRegistrarEvent<Registrar> {
+    public record TagsEvent(Registrar registrar, Cause cause) implements ReloadableRegistrarEvent<Registrar> {
         TagsEvent(Registrar registrar) {
             this(registrar, Cause.INITIAL);
         }
@@ -328,7 +328,7 @@ public final class EarlyChanges {
         return tags;
     }
 
-    private record Unresolved(Lines lines) implements PreFlattenTagRegistrar {
+    public record Unresolved(Lines lines) implements PreFlattenTagRegistrar {
         @Override
         public RegistryKey registryKey() {
             return lines.registry;
@@ -375,7 +375,7 @@ public final class EarlyChanges {
         }
     }
 
-    private record Resolved(Lines lines, Map<String, Set<String>> members) implements PostFlattenTagRegistrar {
+    public record Resolved(Lines lines, Map<String, Set<String>> members) implements PostFlattenTagRegistrar {
         Resolved(Lines lines) {
             this(lines, new LinkedHashMap<>(HostContext.current().pack().tags(path(lines.registry))));
         }

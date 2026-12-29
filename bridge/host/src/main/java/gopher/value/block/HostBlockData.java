@@ -184,7 +184,7 @@ public abstract class HostBlockData implements BlockData {
         return new Shape(states().collision(state));
     }
 
-    private record Shape(Collection<BoundingBox> boxes) implements VoxelShape {
+    public record Shape(Collection<BoundingBox> boxes) implements VoxelShape {
         @Override
         public Collection<BoundingBox> getBoundingBoxes() {
             return boxes;

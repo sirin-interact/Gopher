@@ -38,7 +38,7 @@ import org.bukkit.util.EntityTransformer;
 import org.bukkit.util.Vector;
 
 /** Blocks and entities that can be put down somewhere, as files of structures hold them. */
-final class HostStructure implements Structure {
+public final class HostStructure implements Structure {
     private static final String LOOT = "LootTable";
     private static final float FULL_TURN = 360;
 

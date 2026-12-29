@@ -199,7 +199,7 @@ public final class TileTraits {
     }
 
     /** One side of a sign. */
-    private record Text(HostBlockState sign, String key) implements SignSide {
+    public record Text(HostBlockState sign, String key) implements SignSide {
         private static final int LINES = 4;
         private static final String MESSAGES = "messages";
 

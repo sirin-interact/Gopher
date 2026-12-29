@@ -1827,7 +1827,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     }
 
     /** What the player gets, what had no room, and where that lies now. */
-    private record Given(Collection<ItemStack> leftovers, Collection<Item> drops) implements PlayerGiveResult {}
+    public record Given(Collection<ItemStack> leftovers, Collection<Item> drops) implements PlayerGiveResult {}
 
     @Override
     public PlayerGiveResult give(Collection<ItemStack> items, boolean dropsRest) {
