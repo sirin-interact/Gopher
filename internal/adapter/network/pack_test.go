@@ -89,7 +89,7 @@ func TestRealPack(t *testing.T) {
 
 	chat := shared(&out.PlayerChat{Content: "hi", Name: text.Plain("Steve")})
 	for index := range int32(2) {
-		player.link.QueueChat(chat)
+		player.link.QueueChat(chat, nil)
 		n.flushNow([]port.Link{player.link})
 		if got := c.want(t, id("clientbound", "player_chat")).VarInt(); got != index {
 			t.Errorf("chat index %d, want %d", got, index)

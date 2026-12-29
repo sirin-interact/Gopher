@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/login"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/signed"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
 	"github.com/sirin-interact/gopher/internal/platform/clock"
@@ -50,14 +51,15 @@ type link struct {
 	mu        sync.Mutex
 	phase     phase
 	cause     error
-	tick      *buf.Frame // queued since the last flush
-	side      *buf.Frame // injected since the last flush
-	ready     *buf.Frame // complete ticks, waiting until the link is no longer busy
-	unsent    int        // bytes of the buffer that is being written
-	busy      bool       // one goroutine encrypts and writes, all others only add to ready
-	usual     int        // size of the last tick
-	chat      int32      // index of the next chat message
-	flushed   bool       // everything is sent, also the last message
+	tick      *buf.Frame    // queued since the last flush
+	side      *buf.Frame    // injected since the last flush
+	ready     *buf.Frame    // complete ticks, waiting until the link is no longer busy
+	unsent    int           // bytes of the buffer that is being written
+	busy      bool          // one goroutine encrypts and writes, all others only add to ready
+	usual     int           // size of the last tick
+	chat      int32         // index of the next chat message
+	known     *signed.Cache // the signatures that the client remembers, nil before the first one
+	flushed   bool          // everything is sent, also the last message
 	lingering bool
 	hurried   time.Duration // until when nothing hurries again
 
@@ -135,8 +137,8 @@ func (l *link) QueueOwn(frame []byte) {
 	l.tick.B = append(l.tick.B, frame...)
 }
 
-func (l *link) QueueChat(f *buf.Frame) {
-	message, err := l.chatOf(f)
+func (l *link) QueueChat(f *buf.Frame, proof *signed.Message) {
+	message, err := l.chatOf(f, proof)
 	if err != nil {
 		l.Log.Errorf("A chat message was dropped: %v", err)
 		return
@@ -147,7 +149,16 @@ func (l *link) QueueChat(f *buf.Frame) {
 		return
 	}
 	l.reserve(message.size())
-	l.tick.B = message.append(l.tick.B, l.chat, l.Login.Threshold)
+	var space [64]byte
+	var seen []byte
+	if proof != nil {
+		if l.known == nil {
+			l.known = new(signed.Cache)
+		}
+		seen = appendSeen(space[:0], proof, l.known)
+		l.known.Push(proof)
+	}
+	l.tick.B = message.append(l.tick.B, l.chat, seen, l.Login.Threshold)
 	l.chat++
 }
 
@@ -372,7 +383,7 @@ func (l *link) resume() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.phase == open {
-		l.switching, l.begun, l.listening, l.asked, l.chat = false, false, false, l.asked[:0], 0
+		l.switching, l.begun, l.listening, l.asked, l.chat, l.known = false, false, false, l.asked[:0], 0, nil
 		l.schedule(l.beatInterval)
 	}
 }

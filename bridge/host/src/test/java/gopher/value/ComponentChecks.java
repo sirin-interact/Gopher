@@ -15,6 +15,7 @@ import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.NbtJson;
 import gopher.value.nbt.Snbt;
+import io.papermc.paper.datacomponent.DataComponentBuilder;
 import io.papermc.paper.datacomponent.DataComponentType;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.Consumable;
@@ -42,6 +43,7 @@ import io.papermc.paper.registry.set.RegistrySet;
 import io.papermc.paper.registry.tag.Tag;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -103,6 +105,26 @@ final class ComponentChecks {
         stack.setData(DataComponentTypes.UNBREAKABLE);
         patch("{'minecraft:unbreakable':{}}", stack);
         holds(stack.getItemMeta().isUnbreakable(), "the meta does not know");
+    }
+
+    public static void buildersNeedNothing() throws ReflectiveOperationException {
+        set("{'minecraft:food':{nutrition:5,saturation:0f}}", DataComponentTypes.FOOD, FoodProperties.food().nutrition(5).build());
+        set("{'minecraft:tool':{rules:[]}}", DataComponentTypes.TOOL, Tool.tool().build());
+        Class<?> bridge = Class.forName("io.papermc.paper.datacomponent.item.ItemComponentTypesBridge");
+        Method instance = bridge.getDeclaredMethod("bridge");
+        instance.setAccessible(true);
+        List<String> failed = new ArrayList<>();
+        for (Method method : bridge.getMethods()) {
+            if (method.getParameterCount() == 0 && method.getReturnType().getSimpleName().equals("Builder")) {
+                method.setAccessible(true);
+                try {
+                    ((DataComponentBuilder<?>) method.invoke(instance.invoke(null))).build();
+                } catch (RuntimeException e) {
+                    failed.add(method.getName() + ": " + e.getMessage());
+                }
+            }
+        }
+        same(List.of(), failed);
     }
 
     public static void buildersFillInWhatIsUsual() {

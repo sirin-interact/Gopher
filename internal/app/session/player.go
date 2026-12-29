@@ -38,7 +38,7 @@ type Player struct {
 	level    *tick.Level
 	viewer   *publish.Viewer
 	settings in.Settings
-	ownView  int32 // chunks instead of those of the server, 0 for the same
+	own      reach // instead of that of the level, 0 for the same
 	told     reach // what the client knows
 	mode     int8
 	previous int8
@@ -54,6 +54,8 @@ type Player struct {
 	tab  tab
 	walk walk
 	talk talk
+
+	proof proof
 
 	active uint64 // tick of the last sign of life
 

@@ -182,8 +182,16 @@ type result struct {
 	Value       any            // the decoded fields
 	Registries  map[string]int // sizes, once the configuration is complete
 	Sections    []section      // of a chunk
+	Chat        *signedAgain   // for a signed message
 
 	sent []byte
+}
+
+// signedAgain is the signature of the game for the same message with another key, and what the client answers to a question.
+type signedAgain struct {
+	Signature, Key []byte
+	Passed, Sum    int
+	Shown          uint32
 }
 
 type section struct {

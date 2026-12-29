@@ -87,6 +87,12 @@ public final class Factories {
             Map.entry("notice", "minecraft:notice"),
             Map.entry("serverLinks", "minecraft:server_links"));
 
+    /** What the builders of Paper begin with where the game itself has no value for something that is missing. */
+    private static final Map<String, Object> STARTS = Map.of(
+            "dyedItemColor", 0xFFFFFF, "mapItemColor", 0x46402E,
+            "food", Compound.builder().put("nutrition", 0).put("saturation", 0f).build(),
+            "tool", Compound.of("rules", List.of()));
+
     private Factories() {}
 
     public static void install(HostContext context) {
@@ -145,6 +151,9 @@ public final class Factories {
     private static Object start(String method, List<String> fields, Object[] arguments) {
         if (fields.equals(List.of(FieldNames.WHOLE))) {
             return Forms.toStored(arguments[0]);
+        }
+        if (arguments.length == 0 && STARTS.containsKey(method)) {
+            return STARTS.get(method);
         }
         Compound.Builder start = Compound.builder().put("type", TYPES.get(method));
         for (int i = 0; i < arguments.length; i++) {

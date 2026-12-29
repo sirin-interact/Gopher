@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x9e80cdea7f9c625f
+const Schema uint64 = 0xfcca45d2da0aafd8
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -885,6 +885,19 @@ func readWebLink(args *msg.Reader) (v plugapi.WebLink) {
 	return v
 }
 
+func writeProof(res *msg.Writer, v plugapi.Proof) {
+	res.Bytes(v.Signature)
+	res.I64(v.Time)
+	res.I64(v.Salt)
+}
+
+func readProof(args *msg.Reader) (v plugapi.Proof) {
+	v.Signature = args.Bytes()
+	v.Time = args.I64()
+	v.Salt = args.I64()
+	return v
+}
+
 func writeUsage(res *msg.Writer, v plugapi.Usage) {
 	res.I64(v.Busy)
 	res.I64(v.Memory)
@@ -1268,6 +1281,9 @@ var ops = [902]Op{
 	814: {Name: "player.list", Thread: Free, Oneway: true, run: opPlayerList},
 	815: {Name: "player.words", Thread: Free, Oneway: true, run: opPlayerWords},
 	816: {Name: "player.hurt", Thread: Free, Oneway: true, run: opPlayerHurt},
+	880: {Name: "player.quote", Thread: Free, Oneway: true, run: opPlayerQuote},
+	881: {Name: "player.unsay", Thread: Free, Oneway: true, run: opPlayerUnsay},
+	882: {Name: "player.signed", Thread: Main, Oneway: false, run: opPlayerSigned},
 	817: {Name: "player.look", Thread: Free, Oneway: true, run: opPlayerLook},
 	811: {Name: "player.reconfigure", Thread: Main, Oneway: false, run: opPlayerReconfigure},
 	830: {Name: "view.make", Thread: Main, Oneway: false, run: opViewMake},
@@ -4412,6 +4428,40 @@ func opPlayerHurt(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return err
 }
 
+func opPlayerQuote(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, proof, m, kind, name, target := args.I32(), args.Bytes(), args.Text(), args.Str(), args.Text(), readOpt(args, (*msg.Reader).Text)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerQuote(p, proof, m, kind, name, target)
+	res.Reset()
+	return err
+}
+
+func opPlayerUnsay(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, proof := args.I32(), args.Bytes()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerUnsay(p, proof)
+	res.Reset()
+	return err
+}
+
+func opPlayerSigned(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, words := args.I32(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.PlayerSigned(p, words)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeOpt(res, ret, writeProof)
+	return nil
+}
+
 func opPlayerLook(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	p, from, at, id, to := args.I32(), args.U8(), args.Vec(), args.I32(), args.U8()
 	if err := args.End(); err != nil {
@@ -5731,6 +5781,9 @@ func eventAsyncChat(res *msg.Writer, ev event.Event) bool {
 	writeList(res, e.Viewers, (*msg.Writer).I32)
 	writeList(res, e.Hidden, (*msg.Writer).I32)
 	writeOpt(res, e.Line, (*msg.Writer).Text)
+	res.Bytes(e.Proof)
+	res.I64(e.Time)
+	res.I64(e.Salt)
 	return true
 }
 

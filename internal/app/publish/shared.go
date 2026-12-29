@@ -1,6 +1,7 @@
 package publish
 
 import (
+	"iter"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -25,7 +26,7 @@ const (
 	inLevel
 	readers
 	knowing  // the player it is about
-	chatting // those who do not know the sender get words instead
+	chatting // those who do not accept it from the sender get words instead
 )
 
 // shared is a frame for many viewers. The workers of the publish phase hand it out, because copying it for everybody would keep the
@@ -36,6 +37,7 @@ type shared struct {
 	to           audience
 	level        *level
 	about        entity.UUID
+	said         *out.PlayerChat // when it is for those who are chatting
 }
 
 const mostShared = 4 << 20 // bytes that wait for the publish phase
@@ -63,11 +65,8 @@ func (p *Publisher) unshare() {
 			v.catchUp()
 		}
 	}
-	for _, s := range p.shared {
-		s.frame.Release()
-		if s.words != nil {
-			s.words.Release()
-		}
+	for i := range p.shared {
+		p.shared[i].release()
 	}
 	p.unsharedBefore += uint64(len(p.shared))
 	clear(p.shared)
@@ -83,16 +82,23 @@ func (v *Viewer) catchUp() {
 	for i := max(v.heard, v.p.unsharedBefore); i < end; i++ {
 		switch s := &v.p.shared[i-v.p.unsharedBefore]; {
 		case s.to == inLevel && v.level != s.level, s.to == readers && v.reading >= ReadsNothing, s.to == knowing && !v.knows(s.about):
-		case s.to != chatting:
+		case s.to == chatting:
+			v.hear(s)
+		default:
 			v.link.Queue(s.frame)
-		case v.reading >= ReadsSystem:
-		case s.about != entity.UUID{} && v.knows(s.about):
-			v.link.QueueChat(s.frame)
-		case s.words != nil:
-			v.link.Queue(s.words)
 		}
 	}
 	v.heard = end
+}
+
+func (v *Viewer) hear(s *shared) {
+	switch {
+	case v.reading >= ReadsSystem:
+	case s.about != entity.UUID{} && v.knows(s.about) && (v.accepts == nil || v.accepts(s.said)):
+		v.link.QueueChat(s.frame, s.said.Proof)
+	case s.words != nil:
+		v.link.Queue(s.words)
+	}
 }
 
 func (v *Viewer) queueOwn(b []byte) {
@@ -106,10 +112,11 @@ func (v *Viewer) Queue(f *buf.Frame) {
 	v.link.Queue(f)
 }
 
-// QueueChat is Queue for a chat message of a player whom this client knows.
-func (v *Viewer) QueueChat(f *buf.Frame) {
+// SetAccepts makes the client get words instead of the chat messages that accepts refuses. One goroutine at a time calls it, but not
+// always that of the tick.
+func (v *Viewer) SetAccepts(accepts func(*out.PlayerChat) bool) {
 	v.catchUp()
-	v.link.QueueChat(f)
+	v.accepts = accepts
 }
 
 // CatchUp lets nothing that everybody gets wait any longer, for a link that is about to be closed.
@@ -139,8 +146,33 @@ func (p *Publisher) Acquainted(id entity.UUID, m out.Message) {
 
 // Chat sends a chat message to everybody. Clients refuse it from somebody they do not know, so those get the words. The sender is
 // empty when nobody knows it.
-func (p *Publisher) Chat(sender entity.UUID, m, words out.Message) {
-	p.share(shared{frame: p.Frame(m), words: p.Frame(words), to: chatting, about: sender})
+func (p *Publisher) Chat(sender entity.UUID, m *out.PlayerChat, words out.Message) {
+	p.share(p.spoken(sender, m, words))
+}
+
+// ChatTo is Chat for some viewers.
+func (p *Publisher) ChatTo(to iter.Seq[*Viewer], sender entity.UUID, m *out.PlayerChat, words out.Message) {
+	s := p.spoken(sender, m, words)
+	defer s.release()
+	if s.frame == nil {
+		return
+	}
+	for v := range to {
+		v.catchUp()
+		v.hear(&s)
+	}
+}
+
+func (p *Publisher) spoken(sender entity.UUID, m *out.PlayerChat, words out.Message) shared {
+	return shared{frame: p.Frame(m), words: p.Frame(words), to: chatting, about: sender, said: m}
+}
+
+func (s *shared) release() {
+	for _, f := range [...]*buf.Frame{s.frame, s.words} {
+		if f != nil {
+			f.Release()
+		}
+	}
 }
 
 // watch keeps links apart whose frames plugins look at before the tick goes on.

@@ -181,6 +181,7 @@ type Options struct {
 	// when nobody can be asked. Joined hears of everybody who comes in.
 	Known  func(nameOrID string) (port.Profile, bool)
 	Lookup func(ctx context.Context, name string) (port.Profile, error)
+	Notary port.Notary // of signed chat, nil for none
 	Joined func(port.Profile)
 
 	Plugins *Plugins // nil without a plugin host
@@ -308,7 +309,7 @@ func New(o Options) (*Game, error) {
 	g.addAtlas()
 	g.sessions = session.New(session.Options{
 		Loop: o.Engine, Now: o.Clock, Left: o.Engine.Left, Data: o.Data, Publisher: g.publisher, Encode: o.Encode, Store: o.Players,
-		Access: g.opt.Lists, Game: bodies{g}, Worlds: scenery{g}, Commands: listeners.commands, Events: listeners.sessions, Plain: g.lang.Coded, Static: g.greetings(),
+		Access: g.opt.Lists, Game: bodies{g}, Worlds: scenery{g}, Commands: listeners.commands, Notary: o.Notary, Events: listeners.sessions, Plain: g.lang.Coded, Static: g.greetings(),
 		NameOf: func(p *session.Player) text.Text { return g.decorated(g.personOf(p.Body())) },
 		May: func(p *session.Player, level int, permission string) bool {
 			return g.opt.Permissions.May(p.Op(), level, permission)

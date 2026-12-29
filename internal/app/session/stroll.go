@@ -88,7 +88,7 @@ func (p *Player) walks(worker int, m in.Move) (ok, crosses bool) {
 // endsQuietly is the end of a turn in which nothing happens. It reports false, and has done nothing, when something may.
 func (p *Player) endsQuietly(worker int) bool {
 	w, set := &p.walk, p.s.Settings()
-	if p.talk.wanted != nil || p.hat() != p.tab.hat || !w.loaded || w.pending != 0 || p.sleeps(set) || p.saves(set) ||
+	if p.proof.flooded || p.talk.wanted != nil || p.hat() != p.tab.hat || !w.loaded || w.pending != 0 || p.sleeps(set) || p.saves(set) ||
 		w.floating && p.body.Vehicle == 0 && p.mode != spectator && !set.AllowFlight && !p.s.opt.Game.Rests(worker, p.level, p.body) {
 		return false
 	}

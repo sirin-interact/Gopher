@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/signed"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -81,6 +82,7 @@ type Said struct {
 	Line      *text.Text // shown instead of the name and the content
 	Unlogged  bool
 	Cancelled bool
+	Proof     *signed.Message // nil when nobody can be sure who said it
 }
 
 // Completion is the answer of plugins to an unfinished command.

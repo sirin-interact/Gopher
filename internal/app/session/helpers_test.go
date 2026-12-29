@@ -242,9 +242,15 @@ func (worlds) Scene(l *tick.Level, dst []out.Message) []out.Message {
 type commands struct {
 	lines    []string
 	suggests []string
+	run      func(p *Player, line string)
 }
 
-func (c *commands) Run(p *Player, line string) { c.lines = append(c.lines, p.Login()+": "+line) }
+func (c *commands) Run(p *Player, line string) {
+	c.lines = append(c.lines, p.Login()+": "+line)
+	if c.run != nil {
+		c.run(p, line)
+	}
+}
 func (c *commands) Suggest(_ *Player, line string) (int, []out.Suggestion) {
 	c.suggests = append(c.suggests, line)
 	return units(line[:strings.LastIndexByte(line, ' ')+1]), []out.Suggestion{{Text: "built-in"}}
@@ -355,8 +361,10 @@ func (e *events) Completing(ctx context.Context, _ *Player, line string, c *Comp
 
 type tickets struct{ open map[uint32]bool }
 
-func (t *tickets) View(id uint32, _ *tick.Level, _ geom.ChunkPos, _ int32, _ bool) { t.open[id] = true }
-func (t *tickets) Forget(id uint32)                                                { delete(t.open, id) }
+func (t *tickets) View(id uint32, _ *tick.Level, _ geom.ChunkPos, _, _ int32, _ bool) {
+	t.open[id] = true
+}
+func (t *tickets) Forget(id uint32) { delete(t.open, id) }
 
 type network struct{}
 
