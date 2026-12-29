@@ -428,7 +428,7 @@ func (o ops) WorldTickets(w, x, z int32, plugin string, add bool) (bool, error) 
 	if err != nil {
 		return false, err
 	}
-	if plugin == forcedBy {
+	if plugin == "" {
 		return false, fmt.Errorf("%w: a ticket of nobody", ErrArgument)
 	}
 	at := geom.ChunkPos{X: x, Z: z}

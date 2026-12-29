@@ -112,23 +112,30 @@ func (l *level) mayHoldAny(c *world.Column, section int, of block.Set) bool {
 }
 
 // Scorch lights the fires of lightning, at a place and as many more around it.
-func (b *Blocks) Scorch(l *tick.Level, at geom.BlockPos, more int, bolt *entity.Entity) {
+func (b *Blocks) Scorch(l *tick.Level, at geom.BlockPos, more int, bolt *entity.Entity) (fires int) {
 	lvl := b.of(l)
 	if !lvl.fireSpreads(at) {
-		return
+		return 0
 	}
-	lvl.ignite(at, ByLightning, bolt)
+	light := func(at pos) {
+		if lvl.ignite(at, ByLightning, bolt) {
+			fires++
+		}
+	}
+	light(at)
 	for range more {
-		lvl.ignite(block.Add(at, b.rand.Int32N(3)-1, b.rand.Int32N(3)-1, b.rand.Int32N(3)-1), ByLightning, bolt)
+		light(block.Add(at, b.rand.Int32N(3)-1, b.rand.Int32N(3)-1, b.rand.Int32N(3)-1))
 	}
+	return fires
 }
 
-// ignite lights a fire at a place that is empty.
-func (l *level) ignite(at pos, why Spark, by *entity.Entity) {
+// ignite lights a fire at a place that is empty. It reports whether that worked.
+func (l *level) ignite(at pos, why Spark, by *entity.Entity) bool {
 	s, fire := l.get(at), l.fireAt(at)
 	if l.loaded(at) && l.b.table.Any(s, registry.Air) && l.kind(fire).stands(l, at, fire) && l.b.env.Listener.Igniting(l.place(at, s), why, by, at) && l.get(at) == s {
-		l.set(at, fire, notify)
+		return l.set(at, fire, notify)
 	}
+	return false
 }
 
 // Discharge lets lightning hit a block.

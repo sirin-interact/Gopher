@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x17a439234b0d3359
+const Schema uint64 = 0x80e30ba66874ae41
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -128,6 +128,9 @@ func readPortalReason(args *msg.Reader) plugapi.PortalReason {
 
 func writeCauldron(res *msg.Writer, v plugapi.Cauldron) { res.U8(uint8(v)) }
 func readCauldron(args *msg.Reader) plugapi.Cauldron    { return plugapi.Cauldron(args.Enum(11)) }
+
+func writePaceChange(res *msg.Writer, v plugapi.PaceChange) { res.U8(uint8(v)) }
+func readPaceChange(args *msg.Reader) plugapi.PaceChange    { return plugapi.PaceChange(args.Enum(6)) }
 
 func writeLoc(res *msg.Writer, v plugapi.Loc) {
 	res.I32(v.W)
@@ -711,6 +714,21 @@ func readSenderBlock(args *msg.Reader) (v plugapi.SenderBlock) {
 	return v
 }
 
+func writePace(res *msg.Writer, v plugapi.Pace) {
+	res.F32(v.Rate)
+	res.Bool(v.Frozen)
+	res.I32(v.Steps)
+	res.I32(v.Sprint)
+}
+
+func readPace(args *msg.Reader) (v plugapi.Pace) {
+	v.Rate = args.F32()
+	v.Frozen = args.Bool()
+	v.Steps = args.I32()
+	v.Sprint = args.I32()
+	return v
+}
+
 func writeEffectState(res *msg.Writer, v plugapi.EffectState) {
 	res.I32(v.Type)
 	res.I32(v.Ticks)
@@ -969,6 +987,8 @@ var ops = [671]Op{
 	610: {Name: "sender.block", Thread: Sync, Oneway: false, run: opSenderBlock},
 	620: {Name: "server.keep", Thread: Sync, Oneway: false, run: opServerKeep},
 	621: {Name: "block.setBiomes", Thread: Main, Oneway: false, run: opBlockSetBiomes},
+	640: {Name: "tick.pace", Thread: Sync, Oneway: false, run: opTickPace},
+	641: {Name: "tick.change", Thread: Sync, Oneway: false, run: opTickChange},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -3585,6 +3605,33 @@ func opBlockSetBiomes(core plugapi.Core, args *msg.Reader, res *msg.Writer) erro
 	return err
 }
 
+func opTickPace(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.TickPace()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writePace(res, ret)
+	return nil
+}
+
+func opTickChange(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	what, v := args.U8(), args.F32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.TickChange(what, v)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
+	return nil
+}
+
 const (
 	CallBoot         uint16 = 1
 	CallLoad         uint16 = 2
@@ -3918,7 +3965,6 @@ var events = [280]Event{
 	273: {Name: "RecipeClick", Async: false, write: eventRecipeClick, read: answerRecipeClick},
 	274: {Name: "RecipeSettings", Async: false, write: eventRecipeSettings, read: answerRecipeSettings},
 	275: {Name: "CrafterCraft", Async: false, write: eventCrafterCraft, read: answerCrafterCraft},
-	276: {Name: "EditBook", Async: false, write: eventEditBook, read: answerEditBook},
 	277: {Name: "LecternTake", Async: false, write: eventLecternTake, read: answerLecternTake},
 	278: {Name: "LecternInsert", Async: false, write: eventLecternInsert, read: answerLecternInsert},
 	279: {Name: "LecternPage", Async: false, write: eventLecternPage, read: answerLecternPage},
@@ -3927,6 +3973,11 @@ var events = [280]Event{
 	226: {Name: "BlockHears", Async: false, write: eventBlockHears, read: answerBlockHears},
 	227: {Name: "SculkBloom", Async: false, write: eventSculkBloom, read: answerSculkBloom},
 	235: {Name: "PlayerConfigured", Async: true, write: eventPlayerConfigured, read: answerPlayerConfigured},
+	250: {Name: "PlayerPick", Async: false, write: eventPlayerPick, read: answerPlayerPick},
+	251: {Name: "BellRing", Async: false, write: eventBellRing, read: answerBellRing},
+	252: {Name: "BeaconEffect", Async: false, write: eventBeaconEffect, read: answerBeaconEffect},
+	253: {Name: "PlayerEditBook", Async: false, write: eventPlayerEditBook, read: answerPlayerEditBook},
+	254: {Name: "PlayerNameEntity", Async: false, write: eventPlayerNameEntity, read: answerPlayerNameEntity},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -7150,34 +7201,6 @@ func answerCrafterCraft(args *msg.Reader, ev event.Event) error {
 	return err
 }
 
-func eventEditBook(res *msg.Writer, ev event.Event) bool {
-	e, ok := ev.(*event.EditBook)
-	if !ok {
-		return false
-	}
-	res.I32(e.P)
-	res.I32(e.Slot)
-	res.Item(e.Was)
-	res.Item(e.Now)
-	res.Bool(e.Signing)
-	return true
-}
-
-func answerEditBook(args *msg.Reader, ev event.Event) error {
-	changed := args.Mask(0x80000001)
-	e := ev.(*event.EditBook)
-	next := *e
-	if changed&0x1 != 0 {
-		next.Now = args.Item()
-	}
-	err := args.End()
-	if err == nil {
-		*e = next
-	}
-	e.Cancelled = changed>>31 != 0
-	return err
-}
-
 func eventLecternTake(res *msg.Writer, ev event.Event) bool {
 	e, ok := ev.(*event.LecternTake)
 	if !ok {
@@ -7366,5 +7389,148 @@ func answerPlayerConfigured(args *msg.Reader, ev event.Event) error {
 	if err == nil {
 		*e = next
 	}
+	return err
+}
+
+func eventPlayerPick(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerPick)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Pos(e.Block)
+	res.I32(e.ID)
+	res.Item(e.It)
+	res.Bool(e.Data)
+	res.I8(e.From)
+	res.I8(e.To)
+	return true
+}
+
+func answerPlayerPick(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000003)
+	e := ev.(*event.PlayerPick)
+	next := *e
+	if changed&0x1 != 0 {
+		next.From = args.I8()
+	}
+	if changed&0x2 != 0 {
+		next.To = args.I8()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventBellRing(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.BellRing)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.U8(e.Face)
+	res.I32(e.By)
+	return true
+}
+
+func answerBellRing(args *msg.Reader, ev event.Event) error {
+	ev.(*event.BellRing).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventBeaconEffect(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.BeaconEffect)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.I32(e.P)
+	res.Bool(e.Primary)
+	writeEffectState(res, e.Now)
+	return true
+}
+
+func answerBeaconEffect(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.BeaconEffect)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Now = readEffectState(args)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventPlayerEditBook(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerEditBook)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.Slot)
+	res.Item(e.Old)
+	res.Item(e.Now)
+	res.Bool(e.Signs)
+	return true
+}
+
+func answerPlayerEditBook(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000003)
+	e := ev.(*event.PlayerEditBook)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Now = args.Item()
+	}
+	if changed&0x2 != 0 {
+		next.Signs = args.Bool()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventPlayerNameEntity(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerNameEntity)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.ID)
+	writeOpt(res, e.Name, (*msg.Writer).Text)
+	res.I32(e.Target)
+	res.Bool(e.Keeps)
+	return true
+}
+
+func answerPlayerNameEntity(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000007)
+	e := ev.(*event.PlayerNameEntity)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Name = readOpt(args, (*msg.Reader).Text)
+	}
+	if changed&0x2 != 0 {
+		next.Target = args.I32()
+	}
+	if changed&0x4 != 0 {
+		next.Keeps = args.Bool()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
 	return err
 }

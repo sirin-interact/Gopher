@@ -458,8 +458,8 @@ func (s *Entities) Drive(p *Player, to geom.Vec3, look geom.Rot, ground bool) bo
 	if v == nil || v.Riders[0] != p.ID {
 		return false
 	}
-	x, ok := v.Logic.(*Boat)
-	if !ok {
+	x := s.reinsOf(p, v)
+	if x == nil {
 		return false
 	}
 	if x.driven != v.Age {
@@ -485,6 +485,25 @@ func (s *Entities) Drive(p *Player, to geom.Vec3, look geom.Rot, ground bool) bo
 	s.sit(r, v)
 	s.tellWay(v, was)
 	return true
+}
+
+// reins are what the client of a player holds that moves a vehicle.
+type reins struct {
+	driven int32     // age of the vehicle when that happened last
+	start  geom.Vec3 // where it was then before the first move
+}
+
+// reinsOf returns nil when the client of a player does not move what it rides.
+func (s *Entities) reinsOf(p *Player, v *entity.Entity) *reins {
+	switch x := v.Logic.(type) {
+	case *Boat:
+		return &x.reins
+	case *Mob:
+		if rod := s.rodFor(v); rod != "" && x.Gear[Saddle].Count > 0 && !x.Dead() && (s.isItem(p.equipment(MainHand), rod) || s.isItem(p.equipment(OffHand), rod)) {
+			return &x.reins
+		}
+	}
+	return nil
 }
 
 // tellWay tells of the way of a vehicle.
@@ -658,7 +677,7 @@ func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 		s.dressUp(e)
 		return
 	}
-	x := &Boat{Hull: h, Chest: info.Is("AbstractChestBoat"), Raft: info.Is("Raft") || info.Is("ChestRaft"), driven: math.MinInt32 / 2}
+	x := &Boat{Hull: h, Chest: info.Is("AbstractChestBoat"), Raft: info.Is("Raft") || info.Is("ChestRaft"), reins: reins{driven: neverDriven}}
 	e.Logic = x
 }
 

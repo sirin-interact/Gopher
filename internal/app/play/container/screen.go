@@ -316,6 +316,13 @@ func (s *Screen) Rename(m in.Rename) {
 	}
 }
 
+// ChooseItem sets which item the bundle in a slot gives out next.
+func (s *Screen) ChooseItem(m in.BundleItem) {
+	if w := s.usable(); w != nil {
+		w.Choose(int(m.Slot), int(m.Item))
+	}
+}
+
 // ChooseOffer selects an offer of a villager.
 func (s *Screen) ChooseOffer(m in.Trade) {
 	if w := s.usable(); w != nil && w.trade != nil {

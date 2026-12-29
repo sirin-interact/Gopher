@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/progress"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -12,6 +13,14 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
+
+// feats passes on what players do.
+func (g *Game) feats(by *entity.Entity, f feat.Feat) {
+	if p, ok := by.Logic.(*entities.Player); ok && g.progress.Wants(p, f.Kind) {
+		g.progress.Happened(p, f.Kind, progress.Happening{Item: f.Item, Items: f.Items, Entity: f.Entity, Partner: f.Partner, Victims: f.Victims,
+			At: f.At, State: f.State, Name: f.Name, Number: f.Number, Durability: f.Durability})
+	}
+}
 
 // newProgress runs before the entities and blocks exist, because they tell it what happens.
 func (g *Game) newProgress() *progress.Service {

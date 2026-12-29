@@ -9,8 +9,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/play/progress"
-	"github.com/sirin-interact/gopher/internal/domain/inventory"
-	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -64,20 +62,6 @@ func (f Feats) Configured(p *entities.Player, book uint8, open, filtering bool) 
 	if f.api.bus.Wants(event.KindRecipeSettings) {
 		f.api.bus.Fire(&event.RecipeSettings{P: idOf(p.Entity), Book: book, Open: open, Filtering: filtering})
 	}
-}
-
-func (w windows) Writing(slot int, was item.Stack, now *item.Stack, signed bool) bool {
-	x := w.peer()
-	if x == nil || !w.bus.Wants(event.KindEditBook) {
-		return true
-	}
-	if slot == inventory.Offhand {
-		slot = -1
-	}
-	e := event.EditBook{P: x.id, Slot: int32(slot), Was: was, Now: *now, Signing: signed}
-	w.bus.Fire(&e)
-	*now = e.Now
-	return !e.Cancelled
 }
 
 func (w windows) Turning(v *container.Window, old int32, page *int32) bool {

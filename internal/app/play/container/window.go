@@ -62,8 +62,6 @@ type Listener interface {
 	// Turning is asked before a player opens another page of a book on a lectern, and Removing before it takes the book.
 	Turning(w *Window, old int32, page *int32) bool
 	Removing(w *Window) bool
-	// Writing is asked before a player changes a book. The slot is one of the inventory, and signed tells whether the book gets a title.
-	Writing(slot int, was item.Stack, now *item.Stack, signed bool) bool
 	Closed(w *Window, why Reason)
 }
 

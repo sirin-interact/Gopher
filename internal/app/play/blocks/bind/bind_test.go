@@ -419,3 +419,5 @@ func TestFallingBlockIsSavedAndLoaded(t *testing.T) {
 		}
 	})
 }
+
+func (stacks) Unpack(s item.Stack) (left, out item.Stack, ok bool) { return s, item.Stack{}, false }

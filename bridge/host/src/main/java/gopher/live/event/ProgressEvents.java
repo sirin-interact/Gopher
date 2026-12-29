@@ -15,14 +15,12 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
-import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.block.Lectern;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.CrafterCraftEvent;
 import org.bukkit.event.player.PlayerAdvancementDoneEvent;
-import org.bukkit.event.player.PlayerEditBookEvent;
 import org.bukkit.event.player.PlayerRecipeBookClickEvent;
 import org.bukkit.event.player.PlayerRecipeBookSettingsChangeEvent;
 import org.bukkit.event.player.PlayerRecipeBookSettingsChangeEvent.RecipeBookType;
@@ -33,9 +31,8 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.LecternInventory;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.ShapelessRecipe;
-import org.bukkit.inventory.meta.BookMeta;
 
-/** Advancements, recipe books, crafters and what players do with books. */
+/** Advancements, recipe books, crafters and lecterns. */
 final class ProgressEvents {
     /** Since 26.3 the lectern of an event need not have a block. */
     private static final MethodHandle TAKE = Constructors.of(MethodType.methodType(PlayerTakeLecternBookEvent.class,
@@ -56,7 +53,6 @@ final class ProgressEvents {
                 com.destroystokyo.paper.event.player.PlayerRecipeBookClickEvent.class);
         bridge.on(Events.RecipeSettings.NUMBER, ProgressEvents::configured, PlayerRecipeBookSettingsChangeEvent.class);
         bridge.on(Events.CrafterCraft.NUMBER, ProgressEvents::crafted, CrafterCraftEvent.class);
-        bridge.on(Events.EditBook.NUMBER, ProgressEvents::written, PlayerEditBookEvent.class);
         bridge.on(Events.LecternTake.NUMBER, ProgressEvents::taken, PlayerTakeLecternBookEvent.class);
         bridge.on(Events.LecternInsert.NUMBER, ProgressEvents::inserted, PlayerInsertLecternBookEvent.class);
         bridge.on(Events.LecternPage.NUMBER, ProgressEvents::turned, PlayerLecternPageChangeEvent.class);
@@ -131,23 +127,6 @@ final class ProgressEvents {
         Item made = Stacks.toWire(event.getResult());
         if (!Wire.same(made, e.result())) {
             e.result(made);
-        }
-    }
-
-    private static void written(Events.EditBook e) {
-        ItemStack now = Wire.item(e.now());
-        PlayerEditBookEvent event = new PlayerEditBookEvent(Wire.player(e.p()), e.slot(),
-                (BookMeta) Wire.item(e.was()).getItemMeta(), (BookMeta) now.getItemMeta(), e.signing());
-        if (!EventBridge.call(e, event)) {
-            return;
-        }
-        if (event.isSigning() != e.signing()) {
-            now = now.withType(event.isSigning() ? Material.WRITTEN_BOOK : Material.WRITABLE_BOOK);
-        }
-        now.setItemMeta(event.getNewBookMeta());
-        Item changed = Stacks.toWire(now);
-        if (!Wire.same(changed, e.now())) {
-            e.now(changed);
         }
     }
 

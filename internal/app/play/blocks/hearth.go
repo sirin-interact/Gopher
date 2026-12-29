@@ -275,10 +275,16 @@ func (l *level) shine(p pos, d *beacon) {
 		Min: geom.Vec3{X: float64(p.X) - r, Y: float64(p.Y) - r, Z: float64(p.Z) - r},
 		Max: geom.Vec3{X: float64(p.X) + 1 + r, Y: float64(l.Dim.MinY+l.Dim.Height()) + r, Z: float64(p.Z) + 1 + r},
 	}) {
-		l.b.env.Beings.Afflict(e, key.Key(d.primary), strong, lasts, true, "BEACON")
+		l.bless(p, e, Blessing{key.Key(d.primary), strong, lasts, true})
 		if d.levels >= beaconLayers && d.secondary != "" && d.secondary != d.primary {
-			l.b.env.Beings.Afflict(e, key.Key(d.secondary), 0, lasts, true, "BEACON")
+			l.bless(p, e, Blessing{key.Key(d.secondary), 0, lasts, false})
 		}
+	}
+}
+
+func (l *level) bless(p pos, e being, x Blessing) {
+	if l.b.env.Listener.Blessing(l.place(p, l.get(p)), e, &x) && x.Effect != "" {
+		l.b.env.Beings.Afflict(e, x.Effect, x.Level, x.Ticks, true, "BEACON")
 	}
 }
 

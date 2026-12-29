@@ -65,7 +65,7 @@ func TestServerKeepsItsWorld(t *testing.T) {
 	block := geom.BlockPos{X: 5, Y: -50, Z: 5}
 	n := 0
 	code := serve(t, f, func(srv *server.Server) {
-		f.Service.engine.AddSerial(system{"game", func() {
+		f.Service.engine.AddSerial(system{"game", func(*tick.Tick) {
 			if n++; n == 5 {
 				f.put(block, torch)
 				srv.Stop(server.Command)
@@ -88,7 +88,7 @@ func TestCrashSavesTheWorld(t *testing.T) {
 	f := newServed(t)
 	n := 0
 	code := serve(t, f, func(*server.Server) {
-		f.Service.engine.AddSerial(system{"game", func() {
+		f.Service.engine.AddSerial(system{"game", func(*tick.Tick) {
 			if n++; n == 3 {
 				f.put(geom.BlockPos{X: 5, Y: -50, Z: 5}, torch)
 				panic("a bug in the game")

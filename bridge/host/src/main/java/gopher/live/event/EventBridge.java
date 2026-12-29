@@ -35,6 +35,7 @@ public final class EventBridge {
         StationEvents.register(this);
         NoiseEvents.register(this);
         ProgressEvents.register(this);
+        HandEvents.register(this);
     }
 
     /** Names the events of the API that a listener may be registered for to get this one of the core. */

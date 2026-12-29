@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Details is the part of a Listener for what few want to hear. False forbids what is about to happen here, too.
@@ -17,6 +18,8 @@ type Details interface {
 	Dyeing(e *entity.Entity, p *Player, color *uint8) bool
 	Regrowing(e *entity.Entity) bool
 	Courting(e *entity.Entity, p *Player, ticks *int32) bool
+	// Naming is asked before a player uses a name tag. It may change everything about it.
+	Naming(p *Player, x *Naming) bool
 	Breeding(child, mother, father *entity.Entity, by *entity.Entity, meal item.Stack, points *int32) bool
 	// Dividing is asked before a slime falls apart into some others, Transforming before those appear.
 	Dividing(e *entity.Entity, count *int32) bool
@@ -66,6 +69,13 @@ type Burst struct {
 	N     int32
 	Shown bool
 	Kind  registry.ID
+}
+
+// Naming is what a name tag is about to do.
+type Naming struct {
+	Of    *entity.Entity
+	Name  *text.Text // nil takes the name away
+	Stays bool       // it does not vanish any more
 }
 
 // Shears is who takes the wool of an animal: a player, or a dispenser at a place.
@@ -120,6 +130,7 @@ func (Quiet) Shearing(*entity.Entity, *Shears) bool                    { return 
 func (Quiet) Dyeing(*entity.Entity, *Player, *uint8) bool              { return true }
 func (Quiet) Regrowing(*entity.Entity) bool                            { return true }
 func (Quiet) Courting(*entity.Entity, *Player, *int32) bool            { return true }
+func (Quiet) Naming(*Player, *Naming) bool                             { return true }
 func (Quiet) Breeding(_, _, _, _ *entity.Entity, _ item.Stack, _ *int32) bool {
 	return true
 }

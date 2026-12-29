@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -53,9 +54,14 @@ type Env struct {
 	Stop        func()
 	Restart     func()
 	Plugins     Plugins
-	Version     string     // of Gopher
-	Discreet    bool       // operators do not read what the console does
-	Unknown     *text.Text // replaces the answer to a command that nobody knows; an empty one is not sent
+	Forced      Forced
+	Pace        Pace
+	Locator     Locator
+	// Reach waits until the chunk around a place is there.
+	Reach    func(*tick.Level, geom.Vec3) error
+	Version  string     // of Gopher
+	Discreet bool       // operators do not read what the console does
+	Unknown  *text.Text // replaces the answer to a command that nobody knows; an empty one is not sent
 	Parts
 
 	Advancements Advancements
@@ -79,6 +85,8 @@ type Commands struct {
 	aliasRuns int // since the source typed the line
 	budget
 	storages storages
+	diary    diary
+	dice     dice
 	library  library
 	files    map[string][]key.Key // of the datapacks, by folder
 }
@@ -121,6 +129,12 @@ func New(env Env) *Commands {
 	c.addData()
 	c.addLoot()
 	c.addFunctions()
+	c.addSchedule()
+	c.addRandom()
+	c.addForced()
+	c.addPace()
+	c.addLocate()
+	c.addSpread()
 	c.readFunctions()
 	c.root.Foreign = command.Arg("command", command.Rest()).Do(c.do(c.outside)) // functions are read before there are plugins
 	return c

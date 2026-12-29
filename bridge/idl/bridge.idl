@@ -459,6 +459,14 @@ op 620 server.keep(id uuid, data nbt) -> bool sync T3;
 // Changes the biomes of a section, which come as from block.biomes. 0xFFFF leaves one as it is.
 op 621 block.setBiomes(w world, x i32, y i32, z i32, biomes bytes) main loads T3;
 
+// ---- how time passes ------------------------------------------------------------------------------------------------
+// Steps are ticks to come that count although time is frozen, a sprint is ticks to come without a pause.
+struct Pace { rate f32; frozen bool; steps i32; sprint i32; }
+op 640 tick.pace() -> Pace sync T3;
+enum PaceChange : u8 { rate, frozen, step, stopStep, sprint, stopSprint }
+// Reports whether steps were possible, or whether there was something to stop.
+op 641 tick.change(what u8, v f32) -> bool sync T3;
+
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
 event 2 PlayerQuit main E0 { p player; mut message opt<text>; reason u8; }
@@ -632,8 +640,6 @@ event 273 RecipeClick main cancel E2 { p player; mut recipe str; mut all bool; }
 // book: 0 crafting, 1 furnace, 2 blast furnace, 3 smoker.
 event 274 RecipeSettings main E2 { p player; book u8; open bool; filtering bool; }
 event 275 CrafterCraft main cancel E2 { w world; block pos; recipe str; mut result item; }
-// The slot is -1 for the other hand.
-event 276 EditBook main cancel E2 { p player; slot i32; was item; mut now item; signing bool; }
 // Lecterns that only a plugin shows have no block. Pages count from 0.
 event 277 LecternTake main cancel E2 { p player; view i32; block pos; }
 event 278 LecternInsert main cancel E2 { p player; block pos; mut it item; }
@@ -651,3 +657,12 @@ event 227 SculkBloom main cancel E2 { w world; block pos; mut charge i32; }
 
 // Somebody who may join comes into the world at this place next. fresh says that he has never been here. A reason sends him away.
 event 235 PlayerConfigured async E2 { profile Profile; address str; host str; transferred bool; fresh bool; locale str; left bool; view i32; mut at Loc; mut kick opt<text>; }
+
+// ---- what players do with their hands --------------------------------------------------------------------------------
+// The item of a block or an entity comes into the hand. from is -1 when the player does not have it yet.
+event 250 PlayerPick main cancel E2 { p player; block pos; id entity; it item; data bool; mut from i8; mut to i8; }
+event 251 BellRing main cancel E2 { w world; block pos; face u8; by entity; }
+event 252 BeaconEffect main cancel E2 { w world; block pos; p player; primary bool; mut now EffectState; }
+// Slots count as in entity.inventory, 40 for the off hand.
+event 253 PlayerEditBook main cancel E2 { p player; slot i32; old item; mut now item; mut signs bool; }
+event 254 PlayerNameEntity main cancel E2 { p player; id entity; mut name opt<text>; mut target entity; mut keeps bool; }

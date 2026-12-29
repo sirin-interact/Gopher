@@ -145,7 +145,6 @@ const (
 	KindRecipeClick             Kind = 273
 	KindRecipeSettings          Kind = 274
 	KindCrafterCraft            Kind = 275
-	KindEditBook                Kind = 276
 	KindLecternTake             Kind = 277
 	KindLecternInsert           Kind = 278
 	KindLecternPage             Kind = 279
@@ -154,6 +153,11 @@ const (
 	KindBlockHears              Kind = 226
 	KindSculkBloom              Kind = 227
 	KindPlayerConfigured        Kind = 235
+	KindPlayerPick              Kind = 250
+	KindBellRing                Kind = 251
+	KindBeaconEffect            Kind = 252
+	KindPlayerEditBook          Kind = 253
+	KindPlayerNameEntity        Kind = 254
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -1583,17 +1587,6 @@ type CrafterCraft struct { // event 275
 
 func (*CrafterCraft) Kind() Kind { return KindCrafterCraft }
 
-type EditBook struct { // event 276
-	Cancel
-	P       int32
-	Slot    int32
-	Was     item.Stack
-	Now     item.Stack // mut
-	Signing bool
-}
-
-func (*EditBook) Kind() Kind { return KindEditBook }
-
 type LecternTake struct { // event 277
 	Cancel
 	P     int32
@@ -1675,3 +1668,59 @@ type PlayerConfigured struct { // event 235
 }
 
 func (*PlayerConfigured) Kind() Kind { return KindPlayerConfigured }
+
+type PlayerPick struct { // event 250
+	Cancel
+	P     int32
+	Block geom.BlockPos
+	ID    int32
+	It    item.Stack
+	Data  bool
+	From  int8 // mut
+	To    int8 // mut
+}
+
+func (*PlayerPick) Kind() Kind { return KindPlayerPick }
+
+type BellRing struct { // event 251
+	Cancel
+	W     int32
+	Block geom.BlockPos
+	Face  uint8
+	By    int32
+}
+
+func (*BellRing) Kind() Kind { return KindBellRing }
+
+type BeaconEffect struct { // event 252
+	Cancel
+	W       int32
+	Block   geom.BlockPos
+	P       int32
+	Primary bool
+	Now     EffectState // mut
+}
+
+func (*BeaconEffect) Kind() Kind { return KindBeaconEffect }
+
+type PlayerEditBook struct { // event 253
+	Cancel
+	P     int32
+	Slot  int32
+	Old   item.Stack
+	Now   item.Stack // mut
+	Signs bool       // mut
+}
+
+func (*PlayerEditBook) Kind() Kind { return KindPlayerEditBook }
+
+type PlayerNameEntity struct { // event 254
+	Cancel
+	P      int32
+	ID     int32
+	Name   *text.Text // mut
+	Target int32      // mut
+	Keeps  bool       // mut
+}
+
+func (*PlayerNameEntity) Kind() Kind { return KindPlayerNameEntity }

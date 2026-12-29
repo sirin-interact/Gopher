@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -27,6 +28,9 @@ const (
 	holdsShield
 	looksThrough
 	holdsSpear
+	blowsHorn
+	brushes
+	empties // a bundle
 )
 
 // using is the item that a player uses at the moment.
@@ -60,6 +64,12 @@ const (
 	chewEvery           = 4
 	forEver       int32 = 72000
 	spyglass      int32 = 1200
+	brushing      int32 = 200
+	omenLasts     int32 = 120000
+	shaking       int32 = 200
+	shakeAfter          = 10 // ticks until a bundle gives out more than one item
+	shakeEvery          = 2
+	brushEvery          = 10 // ticks, in the middle of which dust flies
 )
 
 // UseItem lets a player begin to use what it holds, or use it up at once. It returns false when nothing happens.
@@ -87,6 +97,12 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 		return s.begin(p, using{what: holdsShield, off: off, st: st, lasts: forEver})
 	case name == "minecraft:spyglass":
 		return s.begin(p, using{what: looksThrough, off: off, st: st, lasts: spyglass})
+	case s.urge(p, slot, st):
+		return true
+	case s.part(st, bundlePart) != nil:
+		return s.shake(p, off, st)
+	case s.part(st, hornPart) != nil:
+		return s.blow(p, off, st)
 	case s.part(st, kineticPart) != nil:
 		p.touched = p.touched[:0]
 		return s.begin(p, using{what: holdsSpear, off: off, st: st, lasts: forEver})
@@ -169,6 +185,7 @@ func (s *Entities) tickUsing(p *Player) {
 		return
 	}
 	u.st = now
+	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:using_item", Item: u.st})
 	if u.ticks++; u.what == consumes && u.ticks > int32(float64(u.lasts)*quietShare) && u.ticks%chewEvery == 0 {
 		s.chew(p, u.st, 0.5)
 	}
@@ -177,6 +194,14 @@ func (s *Entities) tickUsing(p *Player) {
 	}
 	if u.what == loadsCrossbow {
 		s.winds(p, u)
+	}
+	if u.what == empties && u.ticks > shakeAfter && u.ticks%shakeEvery == 0 {
+		s.shakeOut(p, u.off)
+		return
+	}
+	if u.what == brushes && !s.brush(p, u) {
+		s.StopUsing(p)
+		return
 	}
 	if u.ticks < u.lasts {
 		return
@@ -279,6 +304,9 @@ func (s *Entities) digestMeal(p *Player, st item.Stack) {
 	for c := range compounds(stew) {
 		x := Effect{ID: s.data.ID(effectTypes, canonical(first(c.String("id")))), Ticks: number(c, "duration", 160), Flags: Visible | Icon}
 		list = append(list, x)
+	}
+	if level, ok := nbt.AsInt64(s.part(st, omenPart)); ok {
+		list = append(list, Effect{ID: s.data.ID(effectTypes, "minecraft:bad_omen"), Level: int32(level), Ticks: omenLasts, Flags: Visible | Icon})
 	}
 	why := ByFood
 	switch s.data.Items[st.Item].Key {
@@ -717,6 +745,9 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 		}
 		p.use(slot, st)
 		return true
+	}
+	if s.isItem(st, "minecraft:brush") {
+		return p.using.what == idle && s.begin(p, using{what: brushes, off: off, st: st, lasts: brushing})
 	}
 	if s.isItem(st, "minecraft:lead") {
 		return s.Tie(p, at, off)

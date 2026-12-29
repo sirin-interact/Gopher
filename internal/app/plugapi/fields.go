@@ -55,7 +55,6 @@ func refreshChunk(a *API, l *tick.Level, v any) bool {
 const (
 	rulePVP     = "minecraft:pvp"
 	savedWorlds = "GopherBukkitValues" // data of the worlds besides the main one, by dimension
-	forcedBy    = ""                   // stands for the server in the names of plugins that hold chunks
 	farthest    = 32
 )
 
@@ -269,10 +268,8 @@ func loadedChunks(_ *API, l *tick.Level) any {
 
 func (a *API) forcedChunks(l *tick.Level) any {
 	list := []int64{}
-	for k := range a.tickets {
-		if k.plugin == forcedBy && k.w == int32(l.Index) {
-			list = append(list, packed(k.at))
-		}
+	for _, at := range a.game.Chunks.Forced(l) {
+		list = append(list, packed(at))
 	}
 	return list
 }
@@ -284,12 +281,14 @@ func (a *API) forceChunks(l *tick.Level, v any) bool {
 	}
 	wanted := map[geom.ChunkPos]bool{}
 	for _, p := range list {
-		wanted[unpacked(p)] = true
-		a.hold(l, unpacked(p), forcedBy)
+		if at := unpacked(p); checkChunk(at) == nil {
+			wanted[at] = true
+			a.game.Chunks.Force(l, at, true)
+		}
 	}
-	for k := range a.tickets {
-		if k.plugin == forcedBy && k.w == int32(l.Index) && !wanted[k.at] {
-			a.letGo(k)
+	for _, at := range a.game.Chunks.Forced(l) {
+		if !wanted[at] {
+			a.game.Chunks.Force(l, at, false)
 		}
 	}
 	return true

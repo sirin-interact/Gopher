@@ -1,8 +1,6 @@
 package cmds
 
 import (
-	"math"
-	"math/rand/v2"
 	"slices"
 	"strconv"
 	"strings"
@@ -55,10 +53,6 @@ func (c *Commands) addBeings() {
 	})
 	c.add(builtin("tag", command.Gamemaster).Then(targets().Then(
 		tag("add", c.do(c.addTag)), command.Word("remove").Then(worn.Do(c.do(c.removeTag))), command.Word("list").Do(c.do(c.listTags)))))
-	value := func(name string) *command.Node {
-		return command.Word(name).Then(command.Arg("range", command.IntRange()).Do(c.do(c.random)))
-	}
-	c.add(builtin("random", command.Everyone).Then(value("value"), value("roll")))
 	if c.env.Mover != nil {
 		run := c.do(c.rotate)
 		c.add(builtin("rotate", command.Gamemaster).Then(target().Then(
@@ -149,34 +143,6 @@ func (c *Commands) listTags(src *Source, line *command.Context) (int, error) {
 		c.answer(src, "commands.tag.list.multiple.success", len(targets), len(tags), joined(shown))
 	}
 	return len(tags), nil
-}
-
-func (c *Commands) random(src *Source, line *command.Context) (int, error) {
-	low, high := int32(math.MinInt32), int32(math.MaxInt32)
-	span := command.Value[command.Bounds[int32]](line, "range")
-	if span.Min != nil {
-		low = *span.Min
-	}
-	if span.Max != nil {
-		high = *span.Max
-	}
-	switch n := int64(high) - int64(low) + 1; {
-	case n < 2:
-		return 0, command.Fail("commands.random.error.range_too_small")
-	case n >= 1<<31-1:
-		return 0, command.Fail("commands.random.error.range_too_large")
-	}
-	v := low + rand.Int32N(high-low+1)
-	if !line.Has("roll") {
-		c.answer(src, "commands.random.sample.success", v)
-		return int(v), nil
-	}
-	said := command.Translate("commands.random.roll", src.Name(), v, low, high)
-	for _, p := range c.env.Players.Online() {
-		p.Send(said)
-	}
-	c.env.Print(c.env.Lang.Plain(said))
-	return int(v), nil
 }
 
 func (c *Commands) rotate(src *Source, line *command.Context) (int, error) {

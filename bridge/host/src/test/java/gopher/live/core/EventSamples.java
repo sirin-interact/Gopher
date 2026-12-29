@@ -68,7 +68,7 @@ public final class EventSamples {
             Map.entry("LecternPage", Material.LECTERN));
     /** Items that an event is about. Everywhere else they are stones. */
     private static final Map<String, Material> ITEMS =
-            Map.of("EditBook", Material.WRITABLE_BOOK, "LecternInsert", Material.WRITTEN_BOOK);
+            Map.of("PlayerEditBook", Material.WRITABLE_BOOK, "LecternInsert", Material.WRITTEN_BOOK);
     private static final Pos PLACE = new Pos(4, 100, 4);
 
     /** An event of the schema. */

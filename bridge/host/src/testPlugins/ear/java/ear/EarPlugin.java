@@ -1,5 +1,6 @@
 package ear;
 
+import com.destroystokyo.paper.event.block.BeaconEffectEvent;
 import com.destroystokyo.paper.event.entity.EntityKnockbackByEntityEvent;
 import com.destroystokyo.paper.event.entity.EntityZapEvent;
 import com.destroystokyo.paper.event.player.PlayerArmorChangeEvent;
@@ -10,10 +11,14 @@ import io.papermc.paper.event.packet.PlayerChunkLoadEvent;
 import io.papermc.paper.event.packet.PlayerChunkUnloadEvent;
 import io.papermc.paper.event.player.PlayerArmSwingEvent;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
+import io.papermc.paper.event.player.PlayerNameEntityEvent;
 import io.papermc.paper.event.player.PlayerOpenSignEvent;
+import io.papermc.paper.event.player.PlayerPickBlockEvent;
+import io.papermc.paper.event.player.PlayerPickEntityEvent;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.BlockState;
@@ -29,6 +34,7 @@ import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BellRingEvent;
 import org.bukkit.event.block.BlockReceiveGameEvent;
 import org.bukkit.event.block.CauldronLevelChangeEvent;
 import org.bukkit.event.block.SculkBloomEvent;
@@ -62,6 +68,7 @@ import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.inventory.PrepareSmithingEvent;
 import org.bukkit.event.player.PlayerAnimationEvent;
 import org.bukkit.event.player.PlayerBedLeaveEvent;
+import org.bukkit.event.player.PlayerEditBookEvent;
 import org.bukkit.event.player.PlayerEggThrowEvent;
 import org.bukkit.event.player.PlayerExpChangeEvent;
 import org.bukkit.event.player.PlayerItemBreakEvent;
@@ -83,6 +90,7 @@ import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.event.world.GenericGameEvent;
 import org.bukkit.event.world.PortalCreateEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.BookMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.spigotmc.event.player.PlayerSpawnLocationEvent;
 
@@ -105,7 +113,9 @@ public final class EarPlugin extends JavaPlugin implements Listener {
             SheepRegrowWoolEvent.class, SlimeSplitEvent.class, ThunderChangeEvent.class, VehicleCreateEvent.class,
             BlockReceiveGameEvent.class, CreeperPowerEvent.class, EntityZapEvent.class, GenericGameEvent.class,
             LightningStrikeEvent.class, SculkBloomEvent.class, ServerCommandEvent.class,
-            VehicleDestroyEvent.class, WeatherChangeEvent.class, PlayerStatisticIncrementEvent.class);
+            VehicleDestroyEvent.class, WeatherChangeEvent.class, PlayerStatisticIncrementEvent.class,
+            BeaconEffectEvent.class, BellRingEvent.class, PlayerEditBookEvent.class, PlayerNameEntityEvent.class,
+            PlayerPickBlockEvent.class, PlayerPickEntityEvent.class);
 
     private final Set<String> said = new HashSet<>();
     private final Set<String> refused = new HashSet<>();
@@ -258,6 +268,21 @@ public final class EarPlugin extends JavaPlugin implements Listener {
             case ThunderChangeEvent e -> e.toThunderState() + " by " + e.getCause();
             case VehicleCreateEvent e -> name(e.getVehicle());
             case VehicleDestroyEvent e -> name(e.getVehicle()) + " by " + name(e.getAttacker());
+            case BeaconEffectEvent e -> e.getPlayer().getName() + ' ' + e.getEffect().getType().getKey().getKey() + " first " + e.isPrimary();
+            case BellRingEvent e -> name(e.getEntity()) + ' ' + e.getDirection();
+            case PlayerEditBookEvent e -> {
+                BookMeta made = e.getNewBookMeta();
+                String text = made.getPageCount() + " pages in " + e.getSlot() + ' ' + (e.isSigning() ? "signed " + made.getTitle() : "written");
+                made.addPage("by an ear");
+                e.setNewBookMeta(made);
+                yield text;
+            }
+            case PlayerNameEntityEvent e -> {
+                e.setName(Component.text("Named"));
+                yield name(e.getEntity()) + " by " + name(e.getPlayer());
+            }
+            case PlayerPickBlockEvent e -> e.getBlock().getType() + " from " + e.getSourceSlot() + " to " + e.getTargetSlot();
+            case PlayerPickEntityEvent e -> name(e.getEntity()) + " from " + e.getSourceSlot() + " to " + e.getTargetSlot();
             case WeatherChangeEvent e -> e.toWeatherState() + " by " + e.getCause();
             default -> "";
         };

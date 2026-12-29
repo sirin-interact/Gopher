@@ -237,6 +237,13 @@ type SenderBlock struct {
 	Name  text.Text
 }
 
+type Pace struct {
+	Rate   float32
+	Frozen bool
+	Steps  int32
+	Sprint int32
+}
+
 type Err uint8
 
 const (
@@ -1116,6 +1123,26 @@ func (v Cauldron) String() string {
 	return "unknown"
 }
 
+type PaceChange uint8
+
+const (
+	PaceChangeRate PaceChange = iota
+	PaceChangeFrozen
+	PaceChangeStep
+	PaceChangeStopStep
+	PaceChangeSprint
+	PaceChangeStopSprint
+)
+
+var namesPaceChange = [...]string{"rate", "frozen", "step", "stopStep", "sprint", "stopSprint"}
+
+func (v PaceChange) String() string {
+	if int(v) < len(namesPaceChange) {
+		return namesPaceChange[v]
+	}
+	return "unknown"
+}
+
 // Core answers the calls of plugins. Ops of class free also run on goroutines other than the tick goroutine.
 type Core interface {
 	ServerOnline() ([]PlayerInfo, error)                                                                                        // op 100, sync
@@ -1334,6 +1361,8 @@ type Core interface {
 	SenderBlock(sender int32) (*SenderBlock, error)                                                                             // op 610, sync
 	ServerKeep(id [16]byte, data any) (bool, error)                                                                             // op 620, sync
 	BlockSetBiomes(w int32, x int32, y int32, z int32, biomes []byte) error                                                     // op 621, main, loads
+	TickPace() (Pace, error)                                                                                                    // op 640, sync
+	TickChange(what uint8, v float32) (bool, error)                                                                             // op 641, sync
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1701,3 +1730,5 @@ func (Unsupported) ViewTurn(int32, int32) error                             { re
 func (Unsupported) SenderBlock(int32) (ret *SenderBlock, err error)         { return ret, ErrUnsupported }
 func (Unsupported) ServerKeep([16]byte, any) (ret bool, err error)          { return ret, ErrUnsupported }
 func (Unsupported) BlockSetBiomes(int32, int32, int32, int32, []byte) error { return ErrUnsupported }
+func (Unsupported) TickPace() (ret Pace, err error)                         { return ret, ErrUnsupported }
+func (Unsupported) TickChange(uint8, float32) (ret bool, err error)         { return ret, ErrUnsupported }

@@ -3,6 +3,7 @@ package entities
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -158,6 +159,9 @@ func (s *Entities) charge(p *Player, st item.Stack, ticks int32) {
 			damage = float32(p.Value(s.known.attackDamage)) + float32(math.Floor(gap*decimal(about, "damage_multiplier", 1)))
 		}
 		hit = s.spears(p, o, st, damage, 1, pushes, unseats) || hit
+	}
+	if hit {
+		s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:spear_mobs", Number: feat.Num(float64(len(p.touched)))})
 	}
 	if hit && alive(p.Entity) {
 		s.spearSounds(p, about, true)

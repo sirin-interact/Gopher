@@ -67,6 +67,7 @@ type Game struct {
 	RecipesChanged func()
 	Progress       *progress.Service // may be nil like Recipes
 
+	Pace   cmds.Pace          // nil when time always passes the same way
 	Atlas  *cartography.Atlas // nil when there are no maps
 	Maps   container.Maps     // for cartography tables, which only make copies without them
 	Boards *boards.Boards
@@ -149,6 +150,9 @@ type Chunks interface {
 	Unload(l *tick.Level, p geom.ChunkPos) bool
 	// Hold keeps a chunk loaded and running until release is called.
 	Hold(l *tick.Level, p geom.ChunkPos) (release func())
+	// Force keeps a chunk loaded like the command of the game, also after a restart. It reports false when that was so already.
+	Force(l *tick.Level, p geom.ChunkPos, on bool) bool
+	Forced(l *tick.Level) []geom.ChunkPos
 }
 
 // Blocks changes blocks by the rules of the game.

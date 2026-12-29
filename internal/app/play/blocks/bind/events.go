@@ -15,6 +15,8 @@ import (
 // Events implements blocks.Listener with the events that plugins hear.
 type Events struct {
 	Bus event.Bus
+	// Data names the effects of beacons.
+	Data *registry.Data
 	// Holder returns the number plugins know the inventory of a block by. Nil leaves out the events of hoppers.
 	Holder func(blocks.Place) int32
 }

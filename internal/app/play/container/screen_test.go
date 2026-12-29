@@ -264,7 +264,6 @@ type judge struct {
 	closed   func(*Window, Reason)
 	turning  func(old int32, page *int32) bool
 	removing func() bool
-	writing  func(slot int, was item.Stack, now *item.Stack, signed bool) bool
 }
 
 func (j *judge) Opening(w *Window, title *text.Text) bool {
@@ -498,10 +497,6 @@ func (j *judge) Turning(_ *Window, old int32, page *int32) bool {
 }
 
 func (j *judge) Removing(*Window) bool { return j.removing == nil || j.removing() }
-
-func (j *judge) Writing(slot int, was item.Stack, now *item.Stack, signed bool) bool {
-	return j.writing == nil || j.writing(slot, was, now, signed)
-}
 
 func (j *judge) Offering(*Window, item.Stack, int32, []Offer) bool { return true }
 
