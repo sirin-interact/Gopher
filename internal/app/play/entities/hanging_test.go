@@ -528,6 +528,17 @@ func TestInvisibleStandsAreHardToHit(t *testing.T) {
 	equal(t, "commands reach it", alive(marker), false)
 }
 
+func TestExplosionsSpareProtectedStands(t *testing.T) {
+	b, c, _ := newGallery(t)
+	blast := b.Damage("minecraft:explosion")
+	hidden, _ := b.stand(t, geom.Vec3{X: 0.5, Y: 64, Z: 1.5}, "Invisible", int8(1))
+	equal(t, "an invisible one flies", b.Blow(hidden, blast, 1), false)
+	stand, _ := b.stand(t, geom.Vec3{X: 2.5, Y: 64, Z: 1.5})
+	c.forbids = true
+	equal(t, "a protected one flies", b.Blow(stand, blast, 1), false)
+	equal(t, "it still stands", alive(stand), true)
+}
+
 func TestStandsBurn(t *testing.T) {
 	b, _, _ := newGallery(t)
 	e, x := b.stand(t, geom.Vec3{X: 0.5, Y: 64, Z: 1.5})

@@ -24,10 +24,10 @@ type Explosion struct {
 	Source *entity.Entity
 	By     *entity.Entity // who is to blame
 	Block  registry.State // the block that exploded, air without one
-	Gust   float32        // it pushes with this force, 0 for a real explosion
+	Gust   float32        // it pushes with this force, or pulls with one below 0, and does no harm; 0 for a real explosion
 
 	Works        bool          // it does not break blocks but works them, such as buttons and doors
-	Walls        []registry.ID // when it works blocks, only these let nothing through; nil for the usual ones
+	Walls        []registry.ID // only these let nothing through; nil for the usual ones
 	Harm         key.Key       // damage type of a gust that hurts; empty for one that does not
 	Small, Large registry.ID   // particles, 0 for the usual ones
 	Sound        registry.ID   // 0 for the usual one
@@ -89,7 +89,7 @@ func (l *level) explode(x *explosion) bool {
 	}
 	// A listener protects blocks, not beings. Those are hurt before it is asked.
 	pushed := l.hurtNear(x)
-	if x.gust > 0 && !x.works {
+	if x.gust != 0 && x.spares && !x.works {
 		l.showBlast(x, pushed)
 		return true
 	}
@@ -144,7 +144,7 @@ func (l *level) findBroken(x *explosion) {
 						break
 					}
 					switch {
-					case x.works:
+					case x.works || x.walls != nil:
 						if slices.Contains(x.walls, l.b.table.Block(s)) {
 							force = 0
 						}
@@ -227,11 +227,11 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 			source = x.harm
 		}
 		if x.gust == 0 || x.harm != "" {
-			if l.b.env.Beings.Hurt(e, source, damage, x.by, x.source); e.Removed != entity.Alive {
+			if !l.b.env.Beings.Blow(e, source, damage, x.by, x.source) || e.Removed != entity.Alive {
 				continue
 			}
 		}
-		if x.gust > 0 {
+		if x.gust != 0 {
 			force *= float64(x.gust)
 		}
 		if who.Living && l.settings.NoKnockback {
@@ -402,7 +402,7 @@ func (l *level) showBlast(x *explosion, pushed map[entity.ID]geom.Vec3) {
 		name = l.b.large
 	}
 	m.Particle, m.Sound = name, l.b.sounds.Explode
-	if x.gust > 0 {
+	if x.gust != 0 {
 		m.Particle, m.Sound = l.b.breath, l.b.sounds.WindBurst
 		if x.power >= 2 {
 			m.Particle = l.b.storm

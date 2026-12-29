@@ -172,12 +172,16 @@ func (b *Beings) SetStack(l *tick.Level, e *entity.Entity, s item.Stack) {
 }
 
 func (b *Beings) Hurt(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) {
-	src := b.Ents.Damage(damage)
-	if src.Type == registry.None {
-		return
+	if src := b.Ents.Damage(damage); src.Type != registry.None {
+		src.By, src.Direct = by, direct
+		b.Ents.Hurt(e, src, amount)
 	}
+}
+
+func (b *Beings) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool {
+	src := b.Ents.Damage(damage)
 	src.By, src.Direct = by, direct
-	b.Ents.Hurt(e, src, amount)
+	return src.Type == registry.None || b.Ents.Blow(e, src, amount)
 }
 
 func (b *Beings) Afflict(e *entity.Entity, effect key.Key, level, ticks int32, ambient bool, cause string) {
