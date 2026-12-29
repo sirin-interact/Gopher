@@ -570,7 +570,7 @@ func TestLandOfAddedWorlds(t *testing.T) {
 		}
 		must(t, alike.Close())
 
-		h := e.helper(t, func(o *Options) { own(o); o.Heap = 1 << 30 })
+		h := e.helper(t, func(o *Options) { own(o); o.Heap = func() int64 { return 1 << 30 } })
 		must(t, h.Open(World{Dir: root, Folder: folder, Settings: seeded(1234), Level: level}))
 		main := land(h, dimension(t, e.data, overworld))
 		names := map[key.Key]key.Key{"minecraft:first": overworld, "other:second": nether}

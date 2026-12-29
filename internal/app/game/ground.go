@@ -22,6 +22,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 const gamemasters = 2 // operator level from which on command blocks can be placed
@@ -71,7 +72,12 @@ type windows struct{ *Game }
 
 func (w windows) Open(p *entities.Player, at blocks.Place, what blocks.Window) {
 	if w.api != nil && what.Kind == blocks.Container {
-		w.api.HolderOf(at.Level, at.Pos, true)
+		fill := what.Fill
+		what.Fill = func() [2]*world.BlockEntity {
+			found := fill()
+			w.api.HolderOf(at.Level, at.Pos, true)
+			return found
+		}
 	}
 	w.Game.windows.Open(p, at, what)
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // Inventory holds stacks. The inventory package implements it.
@@ -360,16 +361,22 @@ func openStorage(l *level, p pos, s state, c *Click) result {
 	if l.kind(s).is(chest) && (l.lidBlocked(first) || double && l.lidBlocked(second)) {
 		return done
 	}
-	w := Window{Kind: Container}
-	by := c.By.Body()
-	if d := l.storageFor(first, by); d == nil {
+	if l.peek(first) == nil {
 		return passed
 	}
-	w.Entities[0] = l.entity(first)
-	if double && l.storageFor(second, by) != nil {
-		w.Entities[1] = l.entity(second)
+	halves := func(find func(pos) *Storage) (all [2]*world.BlockEntity) {
+		if find(first) != nil {
+			all[0] = l.entity(first)
+		}
+		if double && find(second) != nil {
+			all[1] = l.entity(second)
+		}
+		return all
 	}
-	c.By.Open(l.place(p, s), w)
+	by := c.By.Body()
+	c.By.Open(l.place(p, s), Window{Kind: Container, Entities: halves(l.peek), Fill: func() [2]*world.BlockEntity {
+		return halves(func(p pos) *Storage { return l.storageFor(p, by) })
+	}})
 	return done
 }
 

@@ -479,7 +479,7 @@ func TestOnlyChangedSectionsAreReported(t *testing.T) {
 		k.Update(f.world, island)
 	}
 	a, b, c := f.world.Column(geom.ChunkPos{}), f.world.Column(geom.ChunkPos{X: 1}), f.world.Column(geom.ChunkPos{X: 2})
-	if a.ChangedLight(world.Glow) != 0b1110 || b.ChangedLight(world.Glow) != 0b1110 || a.ChangedLight(world.Sky) != 0 {
+	if some := (world.Sections{0b1110}); a.ChangedLight(world.Glow) != some || b.ChangedLight(world.Glow) != some || a.ChangedLight(world.Sky) != (world.Sections{}) {
 		t.Fatalf("changed light %b %b %b", a.ChangedLight(world.Glow), b.ChangedLight(world.Glow), a.ChangedLight(world.Sky))
 	}
 	if a.Rev == revs[0] || b.Rev == revs[1] || !b.Dirty || c.Rev != revs[2] {

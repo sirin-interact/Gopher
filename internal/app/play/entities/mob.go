@@ -548,9 +548,22 @@ func (t *thought) crowd() {
 
 // cramp hurts a player where too many beings are in one place. Its client moves it out of their way.
 func (s *Entities) cramp(r *room, p *Player) {
-	most := s.env.Rules.Rule(r.Level, "minecraft:max_entity_cramming")
-	if !r.set.CrampedPlayers || most <= 0 || p.Mode == Spectator {
-		return
+	if s.cramped(r, p, s.mostAround(r)) && s.rand.IntN(4) == 0 {
+		s.Hurt(p.Entity, s.Damage(cramming), crampedHit)
+	}
+}
+
+// mostAround returns how many beings may be where a player is, 0 for any number.
+func (s *Entities) mostAround(r *room) int32 {
+	if !r.set.CrampedPlayers {
+		return 0
+	}
+	return s.env.Rules.Rule(r.Level, "minecraft:max_entity_cramming")
+}
+
+func (s *Entities) cramped(r *room, p *Player, most int32) bool {
+	if most <= 0 || p.Mode == Spectator {
+		return false
 	}
 	others := int32(0)
 	r.ents.InBox(p.Body.Box(), func(o *entity.Entity) bool {
@@ -559,9 +572,7 @@ func (s *Entities) cramp(r *room, p *Player) {
 		}
 		return others < most
 	})
-	if others >= most && s.rand.IntN(4) == 0 {
-		s.Hurt(p.Entity, s.Damage(cramming), crampedHit)
-	}
+	return others >= most
 }
 
 // apart returns the push that something at a gets from something at b.

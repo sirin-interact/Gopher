@@ -337,6 +337,15 @@ func (p *tester) open(w *Window) {
 	p.check("open")
 }
 
+// Sync also checks that a screen is not idle when it has something to say.
+func (p *tester) Sync() {
+	p.t.Helper()
+	idle, sent := p.Idle(), len(p.sent)
+	if p.Screen.Sync(); idle && len(p.sent) != sent {
+		p.t.Error("an idle screen has sent something")
+	}
+}
+
 func newTester(t testing.TB, b *recipe.Book, l Listener) *tester {
 	p := &tester{t: t, c: b.Items, rand: rand.New(rand.NewPCG(1, 1)), menu: registry.None, grid: map[int]item.Stack{}, props: map[int16]int16{}}
 	p.Screen = NewScreen(b, p, inventory.New(b.Items, inventory.PlayerSize), l)

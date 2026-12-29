@@ -67,7 +67,6 @@ type Env struct {
 	Feats feat.Hear
 	Count feat.Count
 	Seed  uint64
-	World int64 // seed of the terrain, which decides where slimes live
 }
 
 // Items answers questions about stacks. The item catalog implements it.
@@ -196,6 +195,7 @@ type Entities struct {
 	last      entity.ID
 	withheld  *[]*entity.Entity // where Pop puts items while somebody collects them
 	turn      []*Player         // buffer
+	quiet     []bool            // by turn, the players that a worker has dealt with
 	near      []*entity.Entity  // buffer
 }
 
@@ -206,6 +206,7 @@ type room struct {
 	space    *entity.Space
 	players  []*Player
 	set      Settings
+	seed     int64                 // of the terrain
 	doze     float64               // blocks from a player to where everything dozes, 0 when nothing does
 	tired    [Herds]int32          // that wanted to wake up in the last tick
 	groups   []registry.Category   // with the limits of the settings
@@ -217,6 +218,8 @@ type room struct {
 	ages     []int32               // that an entity of a type reaches, nil when none has a limit
 	banned   []*command.Path       // what items say nothing about
 	fastLava bool
+	feasts   bool  // players get healthy and fed without doing anything
+	around   int32 // as mostAround says in this tick
 
 	// What holds in the present tick, for the workers.
 	difficulty     uint8
@@ -307,8 +310,8 @@ func (s *Entities) SetFeeling(f Feeling) {
 	}
 }
 
-// SetWorldSeed names the seed of the terrain, before anything moves.
-func (s *Entities) SetWorldSeed(seed int64) { s.env.World = seed }
+// SetWorldSeed names the seed of the terrain of a level that was just added.
+func (s *Entities) SetWorldSeed(l *tick.Level, seed int64) { s.rooms[l.Index].seed = seed }
 
 // NewID returns the next network id.
 func (s *Entities) NewID() entity.ID {
@@ -380,7 +383,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.AddSerial(system{"hearers", func(*tick.Tick) { s.hears = s.env.Listener.Wants() }})
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(spawning{s}))
 	e.AddParallel(tick.Entities, tick.RestingWorkers(motion{s}))
-	e.AddCommit(tick.Entities, system{"players", s.tickPlayers})
+	e.AddCommit(tick.Entities, turns{s})
 	e.AddCommit(tick.Entities, system{"riders", s.tickRiders})
 	e.AddCommit(tick.Entities, tick.Resting(system{"vehicles", s.tickVehicles}))
 	e.AddCommit(tick.Entities, tick.Resting(system{"leads", s.tickLeads}))

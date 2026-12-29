@@ -322,7 +322,7 @@ func TestChunkBlockEntities(t *testing.T) {
 	if expected := []parsedEntity{{58, -64, 1, nil}, {255, 0, 7, nil}, {0, 65, 7, text}}; !reflect.DeepEqual(got, expected) {
 		t.Errorf("got %v", got)
 	}
-	c.Dim.Sections = 64
+	c.Dim.Sections = 256
 	if _, err := codec.AppendChunk(nil, c); err == nil {
 		t.Error("a world without room for its height maps was accepted")
 	}

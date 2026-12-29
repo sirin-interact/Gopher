@@ -5,11 +5,12 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // Renew takes over the recipes of a book that was loaded from newer files. What was added or taken away since the start stays so.
 func (b *Book) Renew(fresh *Book) {
-	was, now := b.first, lists{b.crafting, b.ovens, b.cooked, b.cutting, b.smithing}
+	was, now := b.first, lists{b.crafting, b.ovens, b.cooked, b.cutting, b.smithing, b.brews}
 	b.crafting, b.ovens, b.cooked, b.cutting, b.smithing = fresh.crafting, fresh.ovens, fresh.cooked, fresh.cutting, fresh.smithing
 	b.brews, b.bottles, b.brewsFiled, b.first = fresh.brews, fresh.bottles, fresh.brewsFiled, nil
 	if was != nil {
@@ -42,6 +43,16 @@ func (l *lists) entries() map[key.Key]any {
 	for _, r := range l.smithing {
 		all[r.Name] = r
 	}
+	for reagent, rows := range l.brews {
+		for _, r := range rows {
+			of, _ := all[r.name].(map[registry.ID][]brew)
+			if of == nil {
+				of = map[registry.ID][]brew{}
+				all[r.name] = of
+			}
+			of[reagent] = append(of[reagent], r)
+		}
+	}
 	return all
 }
 
@@ -56,6 +67,7 @@ func (b *Book) drop(which func(key.Key) bool) {
 		}
 		return gone
 	})
+	b.brews = brewsWith(b.brews, func(x key.Key) bool { return !which(x) })
 }
 
 // add puts some recipes of other lists where the methods that add one would have put them.

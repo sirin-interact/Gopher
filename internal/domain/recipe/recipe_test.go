@@ -67,6 +67,7 @@ func smallBook(t testing.TB) *Book {
 		"data/minecraft/recipe/mix.json":    `{"type":"crafting_shapeless","ingredients":["#coals","coal","milk"],"result":"mix"}`,
 		"data/minecraft/recipe/repair.json": `{"type":"crafting_special_repairitem"}`,
 		"data/minecraft/recipe/burn.json":   `{"type":"smelting","ingredient":"planks","result":{"id":"charcoal"},"experience":0.15}`,
+		"data/minecraft/recipe/brew.json":   `{"type":"brewing","input":{"item":"planks"},"reagent":{"item":"charcoal"},"output":{"id":"mix"}}`,
 		"data/minecraft/recipe/broken.json": `{"type":"crafting_shaped","key":{"#":"nothing"},"pattern":["#"],"result":{"id":"torch"}}`,
 		"data/minecraft/recipe/later.json":  `{"type":"crafting_telepathic"}`,
 		"data/minecraft/tags/item/x.json":   `{}`,

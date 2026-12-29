@@ -263,3 +263,27 @@ func TestRecipesOfTheGameComeBack(t *testing.T) {
 		t.Errorf("it makes %+v", got.Item)
 	}
 }
+
+func TestBrewingOfTheGameGoes(t *testing.T) {
+	b := smallBook(t)
+	brews := func() bool {
+		_, ok := b.Brew(b.withPotion(b.stack("planks", 1), "minecraft:water"), b.stack("charcoal", 1))
+		return ok
+	}
+	if !brews() || !b.Has("minecraft:brew") {
+		t.Fatal("nothing brews")
+	}
+	if !b.Remove("minecraft:brew") || b.Remove("minecraft:brew") || brews() || b.Reagent(b.stack("charcoal", 1)) {
+		t.Error("the recipe is still there")
+	}
+	if b.Renew(smallBook(t)); brews() {
+		t.Error("new datapacks bring it back")
+	}
+	if err := b.Return("minecraft:brew"); err != nil || !brews() {
+		t.Errorf("it is gone for good: %v", err)
+	}
+	b.Remove("minecraft:brew")
+	if b.Restore(); !brews() {
+		t.Error("the next plugin host does not begin with it")
+	}
+}

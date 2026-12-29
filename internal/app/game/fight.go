@@ -1,7 +1,6 @@
 package game
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -264,31 +263,4 @@ func (g *Game) drive(p *person, m in.VehicleMove) {
 		return
 	}
 	p.Send(&out.VehicleMove{Pos: v.Body.Pos, Rot: v.Body.Rot})
-}
-
-// turnPeople runs at the end of the simulation, so that clients hear of everything that changed in this tick.
-func (g *Game) turnPeople(*tick.Tick) {
-	g.settleCredits()
-	for _, p := range slices.Clone(g.people) { // a plugin may kick somebody
-		if p.alive() {
-			g.burnBeyond(p)
-		}
-		if p.body.Vehicle != 0 || p.mount != 0 {
-			p.rode()
-		}
-		if p.session != nil && !p.session.Gone() {
-			g.turnCamera(p)
-		}
-		if p.body.Placed() && p.alive() && p.session != nil && !p.session.Gone() {
-			p.session.Put()
-		}
-		if g.progress.Turn(p.body, g.now); !p.session.Gone() {
-			every := uint64(max(g.landOf(p.session.Level().Dim).settings.WindowPause, 1))
-			if g.now%every == 0 {
-				p.screen.Sync()
-			} else {
-				p.screen.Rest()
-			}
-		}
-	}
 }

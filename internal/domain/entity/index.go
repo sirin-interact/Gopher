@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"iter"
 	"slices"
+	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -286,6 +287,19 @@ func (x *Index) Moved(e *Entity) {
 	}
 	x.take(p)
 	x.put(e)
+}
+
+// Shifted is Moved for an entity that is still in the same chunk and no larger than before. It reports false, and does nothing, for
+// all others. Several goroutines may call it, each for its own entities.
+func (x *Index) Shifted(e *Entity) bool {
+	p, ok := x.ids[e.ID]
+	if !ok || p.ent != e || p.cell.pos != ChunkAt(e.Body.Pos) || e.Body.half() > x.reach {
+		return false
+	}
+	if atomic.LoadUint64(&p.cell.order) != 0 {
+		atomic.StoreUint64(&p.cell.order, 0)
+	}
+	return true
 }
 
 // Gone returns what was removed since the last Sweep, in that order. Players may be back in a level already.

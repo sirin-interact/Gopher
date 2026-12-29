@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
-	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -284,17 +283,6 @@ func (s *Entities) Select(p *Player, slot int) {
 	}
 }
 
-func (s *Entities) tickPlayers(*tick.Tick) {
-	turn := append(s.turn[:0], s.players...)
-	for _, p := range turn {
-		if alive(p.Entity) {
-			s.tickPlayer(s.roomOf(p.Entity), p)
-		}
-	}
-	clear(turn)
-	s.turn = turn[:0]
-}
-
 func (s *Entities) tickPlayer(r *room, p *Player) {
 	e := p.Entity
 	e.Age++
@@ -350,6 +338,11 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		s.env.Listener.Levelled(p, was)
 	}
 	s.inform(p)
+}
+
+// informed reports whether the own client knows everything that inform tells about.
+func (p *Player) informed() bool {
+	return p.shown == status{health: p.Health, scale: p.HealthScale, food: p.Food.Level, hungry: p.Food.Saturation == 0, xp: p.XP, known: true, xpKnown: true}
 }
 
 // inform tells clients what changed about a player.
@@ -416,12 +409,19 @@ const (
 	gatherUp   = 0.5
 )
 
+func gathers(e *entity.Entity) bool {
+	switch e.Logic.(type) {
+	case *Item, *Orb, *Projectile:
+		return true
+	}
+	return false
+}
+
 // gather lets a player take the items and one of the orbs it touches.
 func (s *Entities) gather(r *room, p *Player) {
 	s.near = s.near[:0]
 	r.ents.Others(entity.Grow(p.Body.Box(), gatherSide, gatherUp, gatherSide), func(e *entity.Entity) bool {
-		switch e.Logic.(type) {
-		case *Item, *Orb, *Projectile:
+		if gathers(e) {
 			s.near = append(s.near, e)
 		}
 		return true

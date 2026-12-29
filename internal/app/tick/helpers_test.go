@@ -131,6 +131,15 @@ type serialFunc struct {
 func (s serialFunc) Name() string { return s.name }
 func (s serialFunc) Run(t *Tick)  { s.run(t) }
 
+type aheadFunc struct {
+	serialFunc
+	items int
+	ahead func(worker, item int)
+}
+
+func (a aheadFunc) Items(*Tick) int            { return a.items }
+func (a aheadFunc) Ahead(_ *Tick, w, item int) { a.ahead(w, item) }
+
 type parallelFunc struct {
 	name    string
 	regions func(*Tick, []RegionKey) []RegionKey

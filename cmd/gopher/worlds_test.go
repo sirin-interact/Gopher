@@ -89,7 +89,7 @@ func writeSky(t *testing.T, k *kit, pack string) {
 	if err := json.Unmarshal(content, &kind); err != nil {
 		t.Fatal(err)
 	}
-	kind["height"], kind["logical_height"] = 704, 704
+	kind["min_y"], kind["height"], kind["logical_height"] = -2032, 4064, 4064
 	const layers = `{"type":"minecraft:flat","settings":{"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:glass","height":3}],"structure_overrides":[]}}`
 	content, err := json.Marshal(kind)
 	if err != nil {
@@ -122,13 +122,13 @@ func TestDimensionsOfADatapack(t *testing.T) {
 			t.Error("nobody says that a dimension stays closed")
 		}
 		alice := r.join(client.Options{Name: "Alice"})
-		r.command("execute in mine:sky/high run tp Alice 8.5 630 8.5")
+		r.command("execute in mine:sky/high run tp Alice 8.5 2022 8.5")
 		alice.until("the sky", func() bool { return alice.World() == "mine:sky/high" })
 		alice.must("arrive", alice.Ready(soon(t)))
-		top := geom.BlockPos{X: 9, Y: 639, Z: 8}
-		r.command("execute in mine:sky/high run setblock 9 639 8 minecraft:glowstone")
+		top := geom.BlockPos{X: 9, Y: 2031, Z: 8}
+		r.command("execute in mine:sky/high run setblock 9 2031 8 minecraft:glowstone")
 		alice.seesBlock(top, "minecraft:glowstone")
-		alice.seesBlock(geom.BlockPos{X: 9, Y: -62, Z: 8}, "minecraft:glass")
+		alice.seesBlock(geom.BlockPos{X: 9, Y: -2030, Z: 8}, "minecraft:glass")
 		stop(r)
 
 		r = k.start(t, dir)
@@ -170,13 +170,15 @@ func TestLandOfAPluginsDatapack(t *testing.T) {
 			t.Fatal(err)
 		}
 		noise["sea_level"] = 40
+		shape := noise["noise"].(map[string]any)
+		shape["min_y"], shape["height"] = -2032, 4064
 		content, err := json.Marshal(noise)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for name, content := range map[string]string{
 			"data/mine/worldgen/noise_settings/clear.json": string(content),
-			"data/mine/dimension/clear.json":               `{"type":"minecraft:overworld","generator":{"type":"minecraft:noise","settings":"mine:clear","biome_source":{"type":"minecraft:fixed","biome":"minecraft:plains"}}}`,
+			"data/mine/dimension/clear.json":               `{"type":"mine:tall","generator":{"type":"minecraft:noise","settings":"mine:clear","biome_source":{"type":"minecraft:fixed","biome":"minecraft:plains"}}}`,
 		} {
 			name = filepath.Join(pack, filepath.FromSlash(name))
 			if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o755), os.WriteFile(name, []byte(content), 0o644)); err != nil {
@@ -193,7 +195,7 @@ func TestLandOfAPluginsDatapack(t *testing.T) {
 		alice.until("the clear land", func() bool { return alice.World() == "mine:clear" })
 		alice.must("arrive there", alice.Ready(soon(t)))
 		alice.until("land", func() bool {
-			deep, there := alice.Block(geom.BlockPos{X: 8, Y: -50, Z: 8})
+			deep, there := alice.Block(geom.BlockPos{X: 8, Y: -2000, Z: 8})
 			return there && deep != 0
 		})
 		r.command("stop")
