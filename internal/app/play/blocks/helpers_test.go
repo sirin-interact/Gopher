@@ -410,6 +410,13 @@ func (c *crowd) Pop(_ *tick.Level, _ geom.BlockPos, s item.Stack) {
 	}
 }
 
+func (c *crowd) Withhold(do func()) []*entity.Entity { do(); return nil }
+func (c *crowd) Let(*tick.Level, []*entity.Entity)   {}
+
+func (c *crowd) Erase(e *entity.Entity, _ string) { c.store.Remove(e.ID, entity.Discarded) }
+
+func (c *crowd) Wearer(Place, geom.Face, item.Stack) *entity.Entity { return nil }
+
 func (c *crowd) Throw(l *tick.Level, _, _ geom.Vec3, s item.Stack) { c.Pop(l, pos{}, s) }
 func (c *crowd) Award(_ *tick.Level, _ geom.Vec3, points int32)    { c.points += points }
 
@@ -735,6 +742,8 @@ func (b *builder) SetHome(_ *tick.Level, p geom.BlockPos) bool {
 	b.home = p
 	return was != p
 }
+
+func (b *builder) Hand() int { return 0 }
 
 func (b *builder) Held(off bool) item.Stack {
 	if off {

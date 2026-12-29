@@ -115,6 +115,13 @@ func (l *level) spreadFluid(p pos, s state) {
 	f := t.Fluid(s)
 	if !f.Source && l.kind(s).is(liquid) {
 		next := l.levelAt(p, s, &n)
+		if next != s && l.b.hot&Levels != 0 {
+			to := next
+			if !l.b.env.Listener.Levelling(l.place(p, s), &to) || l.get(p) != s {
+				return
+			}
+			next = to
+		}
 		if next == block.Air {
 			s = block.Air
 			l.set(p, block.Air, notify)
@@ -329,7 +336,7 @@ func (l *level) flowTo(from pos, s state, to pos, there state, side face, next s
 		if n.liquid == block.Lava {
 			l.fizz(to)
 		} else {
-			l.spoil(&Broken{Pos: to, State: there, Entity: l.entity(to)})
+			l.oust(&Broken{Pos: to, State: there, Entity: l.entity(to)}, from)
 		}
 	}
 	l.set(to, next, notify)
@@ -531,18 +538,25 @@ func (l *level) absorb(p pos) {
 	if len(queue) == 1 {
 		return
 	}
+	changes := make([]Change, 0, len(queue)-1)
+	for _, q := range queue[1:] {
+		dry := block.Air
+		if s := l.get(q.at); t.Is(s, block.Waterlogged) {
+			dry = t.Put(s, block.Waterlogged, false)
+		}
+		changes = append(changes, Change{q.at, dry})
+	}
+	here := l.get(p)
+	if !l.b.env.Listener.Soaking(l.place(p, here), &changes) || l.get(p) != here {
+		return
+	}
 	// The sponge is wet before the water goes, or the missing water would let it soak again.
 	l.set(p, l.b.known.wetSponge, 0)
-	for _, q := range queue[1:] {
-		switch s := l.get(q.at); {
-		case t.Is(s, block.Waterlogged):
-			l.set(q.at, t.Put(s, block.Waterlogged, false), notify)
-		case l.kind(s).is(waterPlant):
-			l.spoil(&Broken{Pos: q.at, State: s})
-			l.set(q.at, block.Air, notify)
-		case l.kind(s).is(liquid | bubbles):
-			l.set(q.at, block.Air, notify)
+	for _, c := range changes {
+		if s := l.get(c.Pos); c.State == block.Air && l.kind(s).is(waterPlant) {
+			l.spoil(&Broken{Pos: c.Pos, State: s})
 		}
+		l.set(c.Pos, c.State, notify)
 	}
 	l.sound(p, l.b.sounds.SpongeAbsorb, 1, 1, 0)
 }

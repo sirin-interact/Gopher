@@ -7,20 +7,31 @@ import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.persistent.DataContainer;
 import io.papermc.paper.math.Position;
+import io.papermc.paper.raytracing.BlockCollisionMode;
+import io.papermc.paper.raytracing.PositionedRayTraceConfigurationBuilder;
+import io.papermc.paper.raytracing.RayTraceTarget;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import org.bukkit.FluidCollisionMode;
 import org.bukkit.Keyed;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.block.Biome;
+import org.bukkit.block.Block;
+import org.bukkit.entity.Entity;
 import org.bukkit.generator.structure.GeneratedStructure;
 import org.bukkit.generator.structure.Structure;
 import org.bukkit.generator.structure.StructurePiece;
@@ -28,7 +39,9 @@ import org.bukkit.generator.structure.StructureType;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.util.BiomeSearchResult;
 import org.bukkit.util.BoundingBox;
+import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.StructureSearchResult;
+import org.bukkit.util.Vector;
 
 /** Looks for structures and biomes. */
 public final class WorldSearches {
@@ -40,6 +53,39 @@ public final class WorldSearches {
             "woodland_mansion", "mansion", "endcity", "end_city", "jungle_temple", "jungle_pyramid");
 
     private WorldSearches() {}
+
+    /** A ray that a plugin describes step by step. What it says last counts. */
+    @SuppressWarnings("unchecked")
+    public static RayTraceResult rayTrace(HostWorld self, Consumer<PositionedRayTraceConfigurationBuilder> describe) {
+        Map<String, Object> said = new HashMap<>();
+        describe.accept((PositionedRayTraceConfigurationBuilder) Proxy.newProxyInstance(WorldSearches.class.getClassLoader(),
+                new Class<?>[] {PositionedRayTraceConfigurationBuilder.class}, (ray, method, values) -> {
+                    if (method.getDeclaringClass() == Object.class) {
+                        return method.invoke(said, values);
+                    }
+                    said.put(method.getName(), values.length == 1 ? values[0] : values);
+                    return ray;
+                }));
+        if (!(said.get("start") instanceof Location start) || !(said.get("direction") instanceof Vector direction)
+                || !(said.get("targets") instanceof Object[] targets)) {
+            throw new IllegalStateException("a ray needs a start, a direction and targets");
+        }
+        double distance = (double) said.getOrDefault("maxDistance", 0.0);
+        double size = (double) said.getOrDefault("raySize", 0.0);
+        FluidCollisionMode fluids = (FluidCollisionMode) said.getOrDefault("fluidCollisionMode", FluidCollisionMode.NEVER);
+        boolean passable = said.get("blockCollisionMode") instanceof BlockCollisionMode mode
+                ? mode == BlockCollisionMode.COLLIDER : (boolean) said.getOrDefault("ignorePassableBlocks", false);
+        Set<Object> wanted = new HashSet<>(Arrays.asList((Object[]) targets[1]));
+        wanted.add(targets[0]);
+        Predicate<? super Entity> entities = (Predicate<? super Entity>) said.get("entityFilter");
+        Predicate<? super Block> blocks = (Predicate<? super Block>) said.get("blockFilter");
+        if (!wanted.contains(RayTraceTarget.ENTITY)) {
+            return self.rayTraceBlocks(start, direction, distance, fluids, passable, blocks);
+        }
+        return wanted.contains(RayTraceTarget.BLOCK)
+                ? self.rayTrace(start, direction, distance, fluids, passable, size, entities, blocks)
+                : self.rayTraceEntities(start, direction, distance, size, entities);
+    }
 
     private record Place<T>(T what, Location where) {}
 

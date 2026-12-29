@@ -77,12 +77,16 @@ func useCampfireWith(l *level, p pos, _ state, c *Click) result {
 	if !ok {
 		return passed
 	}
-	_, ticks, _, ok := l.b.env.Goods.Roast(c.Stack)
+	_, ticks, recipe, ok := l.b.env.Goods.Roast(c.Stack)
 	if !ok {
 		return passed
 	}
 	for i := range grillSlots {
 		if empty(g.food.Get(i)) {
+			ticks = l.b.env.Listener.Grilling(l.place(p, l.get(p)), c.Stack.WithCount(1), recipe, ticks)
+			if c.Stack = c.By.Held(c.Off); l.entity(p) != e || empty(c.Stack) || !empty(g.food.Get(i)) {
+				return refused
+			}
 			g.food.Set(i, c.Stack.WithCount(1))
 			g.done[i], g.needed[i] = 0, ticks
 			l.spend(c)
@@ -249,9 +253,11 @@ func runBeacon(l *level, p pos, s state, e *world.BlockEntity) {
 	switch {
 	case was == 0 && d.levels > 0:
 		l.sound(p, l.b.sounds.BeaconOn, 1, 1, 0)
+		l.b.env.Listener.Shining(l.place(p, s), true)
 		l.feat(p, s, BeaconLit, "", int(d.levels))
 	case was > 0 && d.levels == 0:
 		l.sound(p, l.b.sounds.BeaconOff, 1, 1, 0)
+		l.b.env.Listener.Shining(l.place(p, s), false)
 	case d.levels > 0:
 		l.sound(p, l.b.sounds.BeaconHums, 1, 1, 0)
 	}
@@ -260,7 +266,10 @@ func runBeacon(l *level, p pos, s state, e *world.BlockEntity) {
 	}
 }
 
-func removedBeacon(l *level, p pos, _ state, _ bool) { l.sound(p, l.b.sounds.BeaconOff, 1, 1, 0) }
+func removedBeacon(l *level, p pos, s state, _ bool) {
+	l.sound(p, l.b.sounds.BeaconOff, 1, 1, 0)
+	l.b.env.Listener.Shining(l.place(p, s), false)
+}
 
 // pyramid counts the layers below a beacon.
 func (l *level) pyramid(p pos) (layers int32) {

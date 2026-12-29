@@ -52,7 +52,7 @@ func (x turns) Run(*tick.Tick) {
 func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	e, l, k, now := p.Entity, &p.Living, &s.known, p.Age+1
 	if p.Mode == Spectator || l.Dead() || p.sleeps || p.mounted || e.Vehicle != 0 || p.using.what != idle || p.spin.left > 0 ||
-		l.Fire > 0 || e.Flag(k.flags, flagGliding|flagSwimming) || r.void(e.Body.Pos.Y) || s.chilly(e, l, false) {
+		l.Fire > 0 || l.Air != l.MostAir() || e.Flag(k.flags, flagGliding|flagSwimming) || r.void(e.Body.Pos.Y) || s.chilly(e, l, false) {
 		return false
 	}
 	if n, _ := e.Meta[k.arrows].(int32); n > 0 {
@@ -92,9 +92,8 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	}
 	p.glided, p.flew = 0, geom.Vec3{}
 	l.fluids = entity.Immersion{}
-	l.Air = min(l.Air+breath, l.MostAir())
 	e.SetInt(k.air, l.Air)
-	e.SetFlag(k.flags, flagBurning, false)
+	s.flame(e, false)
 	l.Fire = -playerFirePause
 	p.dread.turn()
 	p.pace, p.went = p.went, geom.Vec3{}

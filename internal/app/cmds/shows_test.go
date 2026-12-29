@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -179,6 +180,27 @@ func TestTextsAboutData(t *testing.T) {
 	}
 	c.Run(src, `tellraw @a {"score":{"name":"*","objective":"kills"}}`)
 	same(t, "everybody reads his own", append(alice.said(), bob.said()...), "3", "9")
+}
+
+func TestTextsThatNameThemselves(t *testing.T) {
+	g, c := stageGame()
+	alice := g.join("Alice", 0, 0, 0, 4)
+	src := PlayerSource(alice, g.levels[0])
+	c.Run(src, `data merge storage a:b {x:[{text:"a"},{nbt:"x[]",storage:"a:b",interpret:1b},{nbt:"x[]",storage:"a:b",interpret:1b}]}`)
+	alice.said()
+	done := make(chan struct{})
+	go func() {
+		c.Run(src, `tellraw @a [{"nbt":"x[]","storage":"a:b","interpret":true},{"selector":"@s"}]`)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the text never ends")
+	}
+	if said := alice.said(); len(said) != 1 || len(said[0]) > 1<<20 {
+		t.Errorf("%d texts", len(said))
+	}
 }
 
 func TestBossBars(t *testing.T) {

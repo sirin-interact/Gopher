@@ -71,7 +71,7 @@ func (x *Projectile) soar(w *worker, e *entity.Entity, dst []tick.Intent) []tick
 	before := len(x.deeds)
 	if o := w.room.ents.ByID(r.pulls); r.pulls != 0 {
 		if o == nil {
-			return append(dst, removeLater(e.ID))
+			return append(dst, removeLater(e.ID, Despawned))
 		}
 		b.Pos, b.Vel = o.Body.Pos, geom.Vec3{}
 		if p, ok := o.Logic.(*Player); ok {
@@ -137,7 +137,7 @@ func (s *Entities) stars(st item.Stack) int {
 func (s *Entities) bang(e *entity.Entity, x *Projectile) {
 	if !s.env.Listener.Blasting(e) || !alive(e) {
 		if alive(e) {
-			s.exit(e, entity.Discarded)
+			s.exitAs(e, entity.Discarded, Exploded)
 		}
 		return
 	}
@@ -146,7 +146,7 @@ func (s *Entities) bang(e *entity.Entity, x *Projectile) {
 		s.singe(e, x, float32(bangDamage+starDamage*n))
 	}
 	if alive(e) {
-		s.exit(e, entity.Discarded)
+		s.exitAs(e, entity.Discarded, Exploded)
 	}
 }
 
@@ -189,15 +189,15 @@ func (s *Entities) pull(p *Player, off bool, st item.Stack) bool {
 	if e == nil {
 		return false
 	}
-	x, uses := e.Logic.(*Projectile), true
+	x, uses, slot := e.Logic.(*Projectile), true, p.slot(off)
 	x.shooter, x.Owner, x.rocket.pulls, e.Dim = p.ID, p.UUID, p.ID, p.Dim
 	e.SetInt(s.Types.Slot(rocketClass, "DATA_ATTACHED_TO_TARGET"), int32(p.ID))
-	if !s.env.Listener.Boosting(p, e, st, off, &uses) || !alive(p.Entity) || !s.env.Listener.Launching(e, p.Entity) || !alive(p.Entity) {
+	if !s.env.Listener.Boosting(p, e, st, off, &uses) || !alive(p.Entity) || !s.env.Listener.Launching(e, p.Entity) || p.gone() {
 		return false
 	}
 	s.enter(e, s.Level(p.Entity))
 	if uses {
-		p.use(p.slot(off), st)
+		p.use(slot, st)
 	}
 	return true
 }
@@ -248,7 +248,7 @@ func (s *Entities) setOff(p *Player, thrown *Throw, at geom.Vec3, side geom.Face
 	}
 	x := e.Logic.(*Projectile)
 	x.shooter, x.Owner, e.Dim = p.ID, p.UUID, p.Dim
-	if !s.env.Listener.Throwing(p, e, thrown) || !s.env.Listener.Launching(e, p.Entity) || !alive(p.Entity) {
+	if !s.env.Listener.Throwing(p, e, thrown) || !s.env.Listener.Launching(e, p.Entity) || p.gone() {
 		return false
 	}
 	s.enter(e, s.Level(p.Entity))

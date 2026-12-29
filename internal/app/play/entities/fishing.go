@@ -41,6 +41,14 @@ type line struct {
 	uses int8      // in that tick
 }
 
+// Cast returns the bobber on the line of a player, or nil.
+func (s *Entities) Cast(p *Player) *entity.Entity {
+	if l := s.Level(p.Entity); l != nil && p.line.hook != 0 {
+		return l.Ents.ByID(p.line.hook)
+	}
+	return nil
+}
+
 const (
 	fishingRod key.Key = "minecraft:fishing_rod"
 

@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -119,6 +120,7 @@ func TestChunksOfPlugins(t *testing.T) {
 		e.Sections, e.Biomes = [][]byte{numbers(stone), numbers(cells...)}, [][]byte{numbers(1)}
 		e.Tiles = []any{nbt.NewCompound().Put("x", int32(-32+3)).Put("y", int32(5)).Put("z", int32(48+4)).Put("id", "minecraft:chest").Put("LootTable", "a:b")}
 		e.Entities = []any{nbt.NewCompound().Put("id", "minecraft:cow")}
+		e.BlockTicks, e.FluidTicks = []geom.BlockPos{{X: -29, Y: 5, Z: 52}}, []geom.BlockPos{{X: -29, Y: 5, Z: 52}}
 	}
 	r.host.On(event.KindChunkGenerate, func(e event.Event) { seen = e.(*event.ChunkGenerate); answer(seen) })
 	c, mobs, err := m.Generate(t.Context(), dim, at)
@@ -137,6 +139,9 @@ func TestChunksOfPlugins(t *testing.T) {
 	if e := c.Entity(geom.BlockPos{X: -29, Y: 5, Z: 52}); e == nil || !e.Extra.Has("LootTable") || e.Extra.Has("x") {
 		t.Errorf("the chest is %+v", e)
 	}
+	if len(c.BlockTicks) != 1 || c.BlockTicks[0].Target != r.data.ID("minecraft:block", "minecraft:chest") || len(c.FluidTicks) != 0 {
+		t.Errorf("updates of blocks %+v and of fluids where none are %+v", c.BlockTicks, c.FluidTicks)
+	}
 	if h := c.Height(world.MotionBlocking, -29, 52); h != 6 {
 		t.Errorf("height is %d", h)
 	}
@@ -144,13 +149,14 @@ func TestChunksOfPlugins(t *testing.T) {
 
 	under := fake.GeneratorFunc(func(_ context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
 		c := d.NewColumn(p)
+		c.FluidTicks = []world.ScheduledTick{{Pos: geom.BlockPos{X: -30, Y: 5, Z: 52}}}
 		cells := [world.Volume]uint16(cells)
 		return c, []*nbt.Compound{nbt.NewCompound()}, c.Fill(2, &cells)
 	})
 	var given int
 	answer = func(e *event.ChunkGenerate) { given = len(e.Sections[1]) }
 	c, mobs, err = r.api.Maker(7, under).Generate(t.Context(), dim, at)
-	if err != nil || given != stateBytes*world.Volume || uint16(c.Get(-29, 5, 52)) != chest || len(mobs) != 1 {
+	if err != nil || given != stateBytes*world.Volume || uint16(c.Get(-29, 5, 52)) != chest || len(mobs) != 1 || len(c.FluidTicks) != 1 {
 		t.Errorf("what is underneath got lost: %d bytes, %v", given, err)
 	}
 	c.Release()
@@ -160,6 +166,7 @@ func TestChunksOfPlugins(t *testing.T) {
 		"section 0: ":      func(e *event.ChunkGenerate) { e.Sections = [][]byte{{1}} },
 		"biomes: ":         func(e *event.ChunkGenerate) { e.Biomes = [][]byte{numbers(65535)} },
 		"a block entity":   func(e *event.ChunkGenerate) { e.Tiles = []any{nbt.NewCompound()} },
+		"an update at":     func(e *event.ChunkGenerate) { e.FluidTicks = []geom.BlockPos{{X: 5}} },
 		"an entity that":   func(e *event.ChunkGenerate) { e.Entities = []any{"cow"} },
 		"at 0 0 0":         func(e *event.ChunkGenerate) { e.Tiles = []any{nil} },
 		"bytes for 4096 p": func(e *event.ChunkGenerate) { e.Sections = [][]byte{nil} },
@@ -171,6 +178,41 @@ func TestChunksOfPlugins(t *testing.T) {
 	}
 	if n, _ := m.(interface{ Parallel() int }); n == nil || n.Parallel() < 1 {
 		t.Error("a worker would wait for the plugin")
+	}
+}
+
+func TestNewLand(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		far := r.here(5000, 1, 3)
+		id, err := core.WorldMake(far, r.typeOf("cow"), nbt.NewCompound().Put("varied", int32(2)).Put("Age", int32(-5)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved, err := core.LandTake(id)
+		c, _ := saved.(*nbt.Compound)
+		if name, _ := c.String("id"); err != nil || name != "minecraft:cow" || number(c, "Age") != -5 {
+			t.Errorf("a cow in new land is saved as %v, %v", c, err)
+		}
+		_, err = core.LandTake(id)
+		r.wantErr("a cow that went into its chunk", err, ErrGone)
+		cow := r.spawnCow(r.here(3, 1, 3))
+		_, err = core.LandTake(cow)
+		r.wantErr("a cow of the world", err, ErrArgument)
+	})
+	x := plot{corner: geom.BlockPos{X: -1, Y: 60, Z: -1}, side: 3, top: 70, states: []byte{0, 1, 0, 2, 0xff, 0xff, 0, 4}}
+	for _, c := range []struct {
+		at   geom.BlockPos
+		want registry.State
+		ok   bool
+	}{
+		{geom.BlockPos{X: -1, Y: 60, Z: -1}, 1, true}, {geom.BlockPos{X: -1, Y: 60}, 4, true}, {geom.BlockPos{Y: 69}, 0, true},
+		{geom.BlockPos{X: 1, Y: 60, Z: -1}, nowhere, false}, {geom.BlockPos{Y: 70}, 0, false}, {geom.BlockPos{Y: 59}, 0, false}, {geom.BlockPos{X: 2, Y: 60}, 0, false},
+	} {
+		if s, ok := x.Get(c.at); s != c.want || ok != c.ok {
+			t.Errorf("at %v is %d, %v", c.at, s, ok)
+		}
 	}
 }
 

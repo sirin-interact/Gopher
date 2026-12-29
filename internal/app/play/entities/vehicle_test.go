@@ -97,6 +97,33 @@ func TestGettingOffTwice(t *testing.T) {
 	equal(t, "questions", listener.asked, 1)
 }
 
+// changer puts whoever gets off something onto another vehicle.
+type changer struct {
+	Quiet
+	b  *lab
+	to *entity.Entity
+}
+
+func (c *changer) Leaving(rider, _ *entity.Entity) bool {
+	if to := c.to; to != nil {
+		c.to = nil
+		c.b.Ride(rider, to)
+	}
+	return true
+}
+
+func TestVehiclesChangeWhileGettingOff(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 2.5)
+	boat, other := b.launch("oak_boat", 0.5, 64, 0.5), b.launch("oak_boat", 4.5, 64, 0.5)
+	b.Interact(p, boat, Touch{})
+	b.env.Listener = &changer{b: b, to: other}
+	equal(t, "gets off", b.Dismount(p.Entity), false)
+	equal(t, "vehicle", p.Vehicle, other.ID)
+	equal(t, "riders of the first one", len(boat.Riders), 0)
+	equal(t, "riders of the second one", len(other.Riders), 1)
+}
+
 func TestVehiclesBreak(t *testing.T) {
 	b, _ := newCargoLab(t)
 	p, _ := b.join("Anna", 0.5, 64, 2.5)
@@ -296,4 +323,34 @@ func TestVehiclesOfTheAbsent(t *testing.T) {
 	come("Bela")
 	b.pass(1)
 	equal(t, "pigs in two files", len(b.of("pig")), 1)
+}
+
+// tinker puts another stack of the same kind into the hand of whoever places something.
+type tinker struct {
+	Quiet
+	b     *lab
+	kills bool
+}
+
+func (x *tinker) Setting(p *Player, _ *entity.Entity, _ geom.BlockPos, _ geom.Face, _ bool) bool {
+	if x.kills {
+		x.b.Kill(p.Entity)
+	}
+	x.b.hold(p, "oak_boat", 3)
+	return true
+}
+
+func TestBoatsAreUsedUp(t *testing.T) {
+	x := &tinker{}
+	x.b = newMeadow(t, func(e *Env) { e.Listener = x })
+	b := x.b
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.hold(p, "oak_boat", 2)
+	p.Body.Rot.Pitch = 60
+	equal(t, "places it", b.UseItem(p, false), true)
+	equal(t, "boats that are left", p.Inventory.Get(p.Held).Count, 2)
+	b.only("Boat")
+	x.kills = true
+	equal(t, "somebody dead places one", b.UseItem(p, false), false)
+	b.only("Boat")
 }

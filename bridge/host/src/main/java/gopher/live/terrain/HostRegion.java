@@ -1,21 +1,38 @@
 package gopher.live.terrain;
 
 import gopher.boot.HostContext;
+import gopher.gen.BlockSet;
+import gopher.gen.Pos;
+import gopher.live.Live;
 import gopher.live.Registries;
+import gopher.live.entity.Spawner;
 import gopher.live.world.HostWorld;
+import gopher.live.world.Trees;
 import gopher.live.world.state.BlockStates;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
 import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtReader;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
+import java.util.Random;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.TreeType;
 import org.bukkit.block.Biome;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mob;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.generator.LimitedRegion;
 
 /** A chunk with those around it, as populators see them before they are in the world. */
@@ -40,6 +57,7 @@ public abstract class HostRegion implements LimitedRegion {
         region.centerZ = centerZ;
         region.minY = world.getMinHeight();
         region.land = land;
+        region.beings = new ArrayList<>();
         region.changes = new Decoration[CHUNKS];
         for (int i = 0; i < CHUNKS; i++) {
             region.changes[i] = new Decoration();
@@ -172,6 +190,165 @@ public abstract class HostRegion implements LimitedRegion {
     public void setBiome(int x, int y, int z, Biome biome) {
         check(x, y, z);
         changes[chunkAt(x, z)].biome(Decoration.key(x, y - minY, z), Registries.BIOMES.of(biome));
+    }
+
+    // ---- updates and beings ----
+
+    private static final Compound VARIED = Compound.of("varied", 2);
+
+    /** Those in the core are only there for as long as populators change them. The saved form goes into the chunk. */
+    private List<Entity> beings;
+
+    @Override
+    public void scheduleBlockUpdate(int x, int y, int z) {
+        check(x, y, z);
+        changes[chunkAt(x, z)].blockTicks.add(new Pos(x, y, z));
+    }
+
+    @Override
+    public void scheduleFluidUpdate(int x, int y, int z) {
+        check(x, y, z);
+        changes[chunkAt(x, z)].fluidTicks.add(new Pos(x, y, z));
+    }
+
+    void settle() {
+        for (Entity being : beings) {
+            Compound saved = (Compound) NbtReader.network(Live.core().landTake(being.getEntityId()));
+            Location at = being.getLocation();
+            if (isInRegion(at)) {
+                changes[chunkAt(at.getBlockX(), at.getBlockZ())].entities.add(saved);
+            }
+        }
+        beings.clear();
+    }
+
+    private Entity make(Location at, EntityType type, boolean varied) {
+        check(at.getBlockX(), at.getBlockY(), at.getBlockZ());
+        Location place = at.clone();
+        place.setWorld(world);
+        boolean mob = type.getEntityClass() != null && Mob.class.isAssignableFrom(type.getEntityClass());
+        return Spawner.make(place, type, varied && mob ? VARIED : Compound.EMPTY);
+    }
+
+    @Override
+    public Entity spawnEntity(Location at, EntityType type, boolean varied) {
+        return addEntity(make(at, type, varied));
+    }
+
+    @Override
+    public <T extends Entity> T createEntity(Location at, Class<T> type) {
+        return type.cast(make(at, Spawner.typeOf(type), false));
+    }
+
+    @Override
+    public <T extends Entity> T addEntity(T entity) {
+        beings.add(entity);
+        return entity;
+    }
+
+    private <T extends Entity> T bring(Location at, Class<T> type, boolean varied, Consumer<? super T> change) {
+        T entity = type.cast(make(at, Spawner.typeOf(type), varied));
+        if (change != null) {
+            change.accept(entity);
+        }
+        return addEntity(entity);
+    }
+
+    @Override
+    public <T extends Entity> T spawn(Location at, Class<T> type, Consumer<? super T> change, SpawnReason reason) {
+        return bring(at, type, true, change);
+    }
+
+    @Override
+    public <T extends Entity> T spawn(Location at, Class<T> type, boolean varied, Consumer<? super T> change) {
+        return bring(at, type, varied, change);
+    }
+
+    /** What the populators of this chunk have brought in so far. */
+    @Override
+    public List<Entity> getEntities() {
+        return List.copyOf(beings);
+    }
+
+    @Override
+    public List<LivingEntity> getLivingEntities() {
+        return List.copyOf(getEntitiesByClass(LivingEntity.class));
+    }
+
+    @Override
+    public <T extends Entity> Collection<T> getEntitiesByClass(Class<T> type) {
+        return beings.stream().filter(type::isInstance).map(type::cast).toList();
+    }
+
+    @Override
+    public Collection<Entity> getEntitiesByClasses(Class<?>... types) {
+        return beings.stream().filter(being -> Arrays.stream(types).anyMatch(type -> type.isInstance(being))).toList();
+    }
+
+    // ---- trees ----
+
+    private static final int REACH = 15;
+    private static final int DEPTH = 5;
+    private static final int TALL = 48;
+    private static final int NOWHERE = 0xFFFF;
+
+    /** The blocks around a place as the core reads them. It does not know this land. Nothing but air at the end is left out. */
+    private byte[] around(int x, int y, int z, int top) {
+        int side = 2 * REACH + 1;
+        int corner = y - DEPTH;
+        byte[] states = new byte[side * side * (Math.min(y + TALL, top) - corner) * 2];
+        int air = Values.current().blocks().of(Material.AIR).defaultState();
+        int at = 0;
+        int end = 0;
+        for (int dy = corner; dy < Math.min(y + TALL, top); dy++) {
+            for (int dz = z - REACH; dz <= z + REACH; dz++) {
+                for (int dx = x - REACH; dx <= x + REACH; dx++) {
+                    int state = isInRegion(dx, dy, dz) ? state(dx, dy, dz) : NOWHERE;
+                    states[at++] = (byte) (state >> 8);
+                    states[at++] = (byte) state;
+                    if (state != air) {
+                        end = at;
+                    }
+                }
+            }
+        }
+        return Arrays.copyOf(states, end);
+    }
+
+    @Override
+    public boolean generateTree(Location at, Random random, TreeType species) {
+        return generateTree(at, random, species, (Predicate<? super BlockState>) null);
+    }
+
+    @Override
+    public boolean generateTree(Location at, Random random, TreeType species, Consumer<? super BlockState> change) {
+        return generateTree(at, random, species, state -> {
+            if (change != null) {
+                change.accept(state);
+            }
+            return true;
+        });
+    }
+
+    @Override
+    public boolean generateTree(Location at, Random random, TreeType species, Predicate<? super BlockState> wanted) {
+        int x = at.getBlockX();
+        int y = at.getBlockY();
+        int z = at.getBlockZ();
+        check(x, y, z);
+        int top = minY + land[0].height();
+        List<BlockSet> blocks = Trees.grown(() -> Live.core().landTree(
+                x, y, z, Trees.number(species), random.nextLong(), REACH, DEPTH, top, around(x, y, z, top)));
+        for (BlockSet block : blocks) {
+            if (!isInRegion(block.x(), block.y(), block.z())) {
+                continue;
+            }
+            BlockState state = BlockStates.loose(BlockForms.of(block.s()), null);
+            if (wanted == null || wanted.test(state)) {
+                setBlockState(block.x(), block.y(), block.z(), state);
+            }
+        }
+        return !blocks.isEmpty();
     }
 
     @Override

@@ -598,8 +598,17 @@ func (l *level) moveOne(from []Port, a Place, to []Port, b Place, pull bool) boo
 			continue
 		}
 		n := min(max(l.settings.HopperAmount, 1), s.Count)
-		if !l.settings.HopperQuiet && !l.b.env.Listener.Transferring(a, b, s.WithCount(n), pull) || !item.Equal(port.Inventory.Get(port.Index), s) {
-			continue
+		if !l.settings.HopperQuiet && l.b.hot&Transfers != 0 {
+			given := s.WithCount(n)
+			if !l.b.env.Listener.Transferring(a, b, &given, pull) || !item.Equal(port.Inventory.Get(port.Index), s) {
+				continue
+			}
+			if !item.Equal(given, s.WithCount(n)) {
+				if l.swapped(port, n, to, given, a.Pos) {
+					return true
+				}
+				continue
+			}
 		}
 		// A listener can break either block as soon as its content changes, so an item is never in both.
 		moved := int32(0)
@@ -618,6 +627,24 @@ func (l *level) moveOne(from []Port, a Place, to []Port, b Place, pull bool) boo
 		if moved > 0 {
 			return true
 		}
+	}
+	return false
+}
+
+// swapped lets something else arrive than the n items that leave a port. What does not fit any more goes back in their form.
+func (l *level) swapped(from Port, n int32, to []Port, given item.Stack, at pos) bool {
+	taken := from.Inventory.Take(from.Index, n)
+	if empty(taken) {
+		return false
+	}
+	moved := int32(0)
+	for ; moved < given.Count && insert(to, given); moved++ {
+	}
+	if moved > 0 || empty(given) {
+		return true
+	}
+	if rest := from.Inventory.Put(from.Index, taken); !empty(rest) {
+		l.toss(at, rest)
 	}
 	return false
 }
@@ -650,7 +677,7 @@ func (c compostSlot) Get(int) item.Stack {
 }
 
 func (c compostSlot) Put(_ int, s item.Stack) item.Stack {
-	if now := c.l.get(c.p); !c.l.kind(now).is(composter) || !c.l.compost(c.p, now, s) {
+	if now := c.l.get(c.p); !c.l.kind(now).is(composter) || !c.l.compost(c.p, now, s.WithCount(1), nil) {
 		return s
 	}
 	return item.Stack{}

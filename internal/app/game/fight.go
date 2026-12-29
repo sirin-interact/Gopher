@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/progress"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
@@ -115,8 +116,8 @@ type stores struct{ *Game }
 
 func (w stores) Hold(slots int) entities.Hold { return inventory.New(w.items, slots) }
 
-func (w stores) Fill(l *tick.Level, at geom.BlockPos, table key.Key, seed int64, by *entity.Entity, into entities.Hold) {
-	w.goods.Fill(blocks.Place{Level: l, Pos: at}, table, seed, by, into)
+func (w stores) Fill(l *tick.Level, vehicle *entity.Entity, table key.Key, seed int64, by *entity.Entity, into entities.Hold) {
+	w.goods.Fill(blocks.Place{Level: l, Pos: block.At(vehicle.Body.Pos), Cart: vehicle}, table, seed, by, into)
 }
 
 func (w stores) Show(p *entities.Player, vehicle *entity.Entity, v entities.Hold) bool {

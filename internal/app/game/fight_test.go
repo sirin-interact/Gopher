@@ -20,6 +20,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -214,6 +215,43 @@ func (c *client) wait(ticks uint64) {
 	c.r.until("some ticks", func() bool { return c.r.server.Engine().Stats().Ticks >= from+ticks })
 }
 
+// TestSignsThatAreNowhere lets a plugin ask for a text with a sign that only the client has.
+func TestSignsThatAreNowhere(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	a := r.join("Alice")
+	id := int32(a.person().body.ID)
+	written := hear(h, func(e *event.SignText) { e.Cancelled = true })
+	at := geom.BlockPos{X: 3, Y: 200, Z: -4}
+	r.do(func() {
+		if _, err := r.API().Core().EntityOrder(id, "sign", nbt.NewCompound().Put("pos", []int32{at.X, at.Y, at.Z}).PutBool("front", true)); err != nil {
+			t.Error(err)
+		}
+	})
+	a.settle()
+	if !has(a, func(m *out.OpenSign) bool { return m.Pos == at && m.Front }) {
+		t.Error("no sign opens")
+	}
+	a.push(in.SignText{Pos: at, Front: true, Lines: [4]string{"42"}})
+	a.settle()
+	if len(*written) != 1 || (*written)[0].Block != at || (*written)[0].P != id || (*written)[0].Lines[0] != "42" {
+		t.Errorf("the plugin reads %+v", *written)
+	}
+}
+
+func TestASwingAtNothingTakesStrength(t *testing.T) {
+	r, _ := startWithPlugins(t, newDisk(testData()))
+	a := r.join("Alice")
+	alice := a.person().body
+	r.do(func() { alice.SetSinceSwing(1000) })
+	a.push(in.Swing{})
+	a.settle()
+	r.do(func() {
+		if n := alice.SinceSwing(); n >= 1000 {
+			t.Errorf("the last swing was %d ticks ago", n)
+		}
+	})
+}
+
 func TestCombatOfEveryVersion(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
 		a := r.join("Alice")
@@ -321,6 +359,23 @@ func TestLootOfEveryVersion(t *testing.T) {
 			}
 			return false
 		})
+	})
+}
+
+// TestPluginsChooseTheLoot opens a barrel for the first time.
+func TestPluginsChooseTheLoot(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		a := r.join("Alice")
+		p := a.at()
+		at := geom.BlockPos{X: int32(p.X) + 1, Y: int32(p.Y), Z: int32(p.Z)}
+		heard := hear(h, func(e *event.LootMade) { e.Items = []item.Stack{{Item: itemOf(r.data, "minecraft:emerald"), Count: 7}} })
+		r.must(fmt.Sprintf(`setblock %d %d %d minecraft:barrel{LootTable:"minecraft:chests/simple_dungeon"}`, at.X, at.Y, at.Z))
+		a.push(in.UseOn{Pos: at, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}})
+		a.settle()
+		if len(*heard) != 1 || (*heard)[0].Table != "minecraft:chests/simple_dungeon" || (*heard)[0].Block != at || (*heard)[0].By != int32(a.person().body.ID) {
+			t.Fatalf("heard %+v", *heard)
+		}
+		r.must(fmt.Sprintf(`execute if items block %d %d %d container.* minecraft:emerald[minecraft:count=7]`, at.X, at.Y, at.Z))
 	})
 }
 

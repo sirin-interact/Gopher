@@ -180,6 +180,8 @@ type Entities struct {
 	byName    map[key.Key]*room
 	players   []*Player
 	leaving   []entity.ID    // riders about whom the listener is asked
+	going     []entity.ID    // entities that the listener is told about right now
+	hears     Frequent       // events somebody waits for
 	protected *entity.Entity // the last one that the listener let nobody hurt
 	byBody    map[entity.ID]*Player
 	traps     []trap
@@ -192,9 +194,10 @@ type Entities struct {
 	striking  bool             // a player hits somebody right now
 	struck    []*entity.Entity // players who were pushed by it and hear of it at the end
 	last      entity.ID
-	turn      []*Player        // buffer
-	quiet     []bool           // by turn, the players that a worker has dealt with
-	near      []*entity.Entity // buffer
+	withheld  *[]*entity.Entity // where Pop puts items while somebody collects them
+	turn      []*Player         // buffer
+	quiet     []bool            // by turn, the players that a worker has dealt with
+	near      []*entity.Entity  // buffer
 }
 
 // room is one level with what it takes to move things in it.
@@ -232,6 +235,8 @@ type room struct {
 	gloom  gloom
 	zone   zone
 	census census
+
+	stopped stopped
 }
 
 func New(env Env) (*Entities, error) {
@@ -375,6 +380,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.SetRule(tick.Damage, tick.Rule{Commit: s.commitDamage})
 	e.SetRule(tick.RemoveEntity, tick.Rule{Commit: s.commitRemoval})
 	e.SetRule(tick.SpawnEntity, tick.Rule{Commit: s.commitSpawn})
+	e.AddSerial(system{"hearers", func(*tick.Tick) { s.hears = s.env.Listener.Wants() }})
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(spawning{s}))
 	e.AddParallel(tick.Entities, tick.RestingWorkers(motion{s}))
 	e.AddCommit(tick.Entities, turns{s})
