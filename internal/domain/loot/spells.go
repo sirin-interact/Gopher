@@ -129,7 +129,7 @@ type Blast struct {
 	Damage       registry.ID // None when it hurts nobody
 	Own          bool        // whoever the deed is for explodes, and is not pushed
 	Fire         bool
-	Breaks       bool          // blocks
+	Breaks       key.Key       // game rule about what is left of the blocks it breaks, empty when it breaks none
 	Works        bool          // such as buttons and doors
 	Immune       []registry.ID // blocks that let nothing through; the others do not weaken it when there are any
 	Small, Large registry.ID   // particles
@@ -499,7 +499,7 @@ func (p *parser) explode(n datafile.Node, to Side, add func(func(*Context) Deed)
 	case "trigger":
 		x.Works = true
 	case "block", "mob", "tnt":
-		x.Breaks = true
+		x.Breaks = key.MC(how + "_explosion_drop_decay")
 	default:
 		n.Failf("unknown block interaction %q", how)
 	}
