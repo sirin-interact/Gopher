@@ -18,6 +18,12 @@ public final class Payloads {
 
     private Payloads() {}
 
+    /** The constructor with which plugins make a message for a player. */
+    public static void around(Object payload, Object id, byte[] content) {
+        set(payload, "id", id);
+        set(payload, CONTENT, content);
+    }
+
     public static Object codec(Object id, int limit) {
         Stand.Reply decode = arguments -> holding(
                 create(type("network.protocol.common.custom.DiscardedPayload"), id), (ByteBuf) arguments[0], limit);

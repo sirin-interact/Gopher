@@ -115,8 +115,8 @@ type amount struct {
 	work  int
 }
 
-func (c *Commands) amountArg(name, kind, context string) *command.Node {
-	return command.Arg(name, c.document(kind, context, kind, "{-+.0123456789", func(v any) (any, error) {
+func (c *Commands) amountArg(kind, context string) *command.Node {
+	return command.Arg("provider", c.document(kind, context, kind, "{-+.0123456789", func(v any) (any, error) {
 		before := c.bytesRead()
 		whole, real, err := c.env.Loot.Number(v, kind)
 		size := c.bytesRead() - before
@@ -138,10 +138,7 @@ func (c *Commands) computed(end func(read valueReader) command.Run) *command.Nod
 			if err != nil {
 				return nil, err
 			}
-			n, fraction := command.Optional[amount](line, "floatProvider")
-			if !fraction {
-				n = command.Value[amount](line, "intProvider")
-			}
+			n, fraction := command.Value[amount](line, "provider"), line.Has("float")
 			if !c.work(n.work) {
 				return nil, errVoid
 			}
@@ -160,8 +157,8 @@ func (c *Commands) computed(end func(read valueReader) command.Run) *command.Nod
 			return []any{v}, nil
 		})
 		return at.Then(
-			command.Word("float").Then(c.amountArg("floatProvider", realNumber, context).Do(run)),
-			command.Word("integer").Then(c.amountArg("intProvider", wholeNumber, context).Do(run)))
+			command.Word("float").Then(c.amountArg(realNumber, context).Do(run)),
+			command.Word("integer").Then(c.amountArg(wholeNumber, context).Do(run)))
 	}
 	return c.occasions(command.Word("compute"), amounts)
 }

@@ -58,7 +58,7 @@ var outsiders = []struct {
 	{"carbon", "CarbonChat", "", []string{"luckperms"}, map[string]string{"CarbonChat/config.conf": "config-version=1\nupdate-checker=false\n",
 		"CarbonChat/channels/global.conf": channelOf("global", "<display_name>: <message>"),
 		"CarbonChat/channels/staff.conf":  channelOf("staff", "[staff] <display_name>: <message>")}, nil, tryChannels},
-	{"bluemap", "BlueMap", "26.1.2", nil, nil, nil, tryMap},
+	{"bluemap", "BlueMap", "26.1.2", nil, mapSettings(), nil, tryMap},
 	{"imageframe", "ImageFrame", "", nil, map[string]string{"ImageFrame/config.yml": "UploadService:\n  Enabled: false\n  WebServer:\n    Host: 127.0.0.1\n    Port: PORT\n" +
 		"Updater: false\n"}, nil, tryPictures},
 }
@@ -447,12 +447,51 @@ func tryChannels(e *outsider) {
 	}
 }
 
-// tryMap stops where the plugin asks its operator to agree to a download.
+const mapTile = "bluemap/web/maps/world/tiles/1/x0/z0.png" // seen from above, with a pixel for each block
+
+// mapSettings lets the plugin have the client of the game, but only where somebody has agreed to its terms and has it already.
+func mapSettings() map[string]string {
+	if os.Getenv("GOPHER_CLIENTS") == "" {
+		return nil
+	}
+	return map[string]string{
+		"BlueMap/core.conf":          "accept-download: true\ndata: \"bluemap\"\nrender-thread-count: 1\nscan-for-mod-resources: false\nmetrics: false\nupdate-cooldown: 1\n",
+		"BlueMap/webserver.conf":     "enabled: false\nwebroot: \"bluemap/web\"\nip: \"127.0.0.1\"\nport: 0\n",
+		"BlueMap/storages/file.conf": "storage-type: file\nroot: \"bluemap/web/maps\"\ncompression: none\n",
+	}
+}
+
+// tryMap looks at the map before and after somebody has built something.
 func tryMap(e *outsider) {
-	e.says("You must accept the required file download in order for BlueMap to work!")
+	if mapSettings() == nil {
+		e.says("You must accept the required file download in order for BlueMap to work!")
+		e.begin()
+		e.command("bluemap")
+		e.says("BlueMap")
+		return
+	}
 	e.begin()
-	e.command("bluemap")
-	e.says("BlueMap")
+	golden := func(want bool) {
+		e.Helper()
+		for end := time.Now().Add(startLimit); ; time.Sleep(200 * time.Millisecond) {
+			file, err := os.ReadFile(filepath.Join(e.dir, filepath.FromSlash(mapTile)))
+			if err == nil {
+				if picture, err := png.Decode(bytes.NewReader(file)); err == nil {
+					if r, g, b, a := picture.At(8, 8).RGBA(); a != 0 && (r > 0xC000 && g > 0x9000 && b < 0x8000) == want {
+						return
+					}
+				}
+			}
+			if time.Now().After(end) {
+				e.Fatalf("the map does not show gold %v (%v)", want, err)
+			}
+		}
+	}
+	e.command("tp Alice 8 -60 8")
+	golden(false)
+	e.command("fill 0 -60 0 15 -60 15 gold_block")
+	e.command("save-all")
+	golden(true)
 }
 
 // tryPictures puts a picture from a web server on this machine on two maps, one of them in a frame.

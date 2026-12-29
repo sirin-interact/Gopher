@@ -58,6 +58,7 @@ number 1024 32767
 
 in net.minecraft.network.protocol.common.custom.DiscardedPayload
 byte[] data
+void <init>(Identifier, byte[]) = Payloads.around
 static net.minecraft.network.codec.StreamCodec codec(Identifier, int) = Payloads.codec
 
 in net.minecraft.network.protocol.login.custom.DiscardedQueryPayload
@@ -337,6 +338,7 @@ com.mojang.authlib.GameProfile getProfile() = Handles.profile
 
 abstract org.bukkit.craftbukkit.block.CraftBlockState extends java.lang.Object
 net.minecraft.world.level.block.state.BlockState getHandle() = Handles.blockState
+net.minecraft.core.BlockPos getPosition() = Spots.position
 
 parent gopher.live.world.state.HostBlockState org.bukkit.craftbukkit.block.CraftBlockState
 
@@ -345,6 +347,12 @@ net.minecraft.core.BlockPos getPosition() = Handles.position
 net.minecraft.world.level.LevelAccessor getLevel() = Handles.levelAt
 net.minecraft.server.level.ServerLevel getHandle() = Handles.levelAt
 org.bukkit.craftbukkit.CraftWorld getCraftWorld() = Handles.craftWorld
+net.minecraft.world.level.block.state.BlockState getNMS() = Spots.state
+net.minecraft.world.level.block.state.BlockState getBlockState() = Spots.state
+net.minecraft.world.level.material.FluidState getNMSFluid() = Spots.fluid
+static org.bukkit.craftbukkit.block.CraftBlock at(net.minecraft.world.level.LevelAccessor, net.minecraft.core.BlockPos) = Spots.block
+static org.bukkit.block.BlockFace notchToBlockFace(net.minecraft.core.Direction) = Spots.face
+static net.minecraft.core.Direction blockFaceToNotch(org.bukkit.block.BlockFace) = Spots.direction
 
 class org.bukkit.craftbukkit.inventory.CraftItemStack extends org.bukkit.inventory.ItemStack
 ItemStack handle
@@ -383,6 +391,52 @@ static net.minecraft.world.level.block.Block getBlock(org.bukkit.Material) = Con
 static org.bukkit.Material getMaterial(net.minecraft.world.item.Item) = Constants.ofItem
 static org.bukkit.Material getMaterial(net.minecraft.world.level.block.Block) = Constants.ofBlock
 
+class org.bukkit.craftbukkit.util.CraftLocation
+static org.bukkit.Location toBukkit(net.minecraft.world.phys.Vec3) = Spots.location
+static org.bukkit.Location toBukkit(net.minecraft.world.phys.Vec3, org.bukkit.World) = Spots.location
+static org.bukkit.Location toBukkit(net.minecraft.world.phys.Vec3, org.bukkit.World, float, float) = Spots.location
+static org.bukkit.Location toBukkit(net.minecraft.world.phys.Vec3, net.minecraft.world.level.Level) = Spots.location
+static org.bukkit.Location toBukkit(net.minecraft.world.phys.Vec3, net.minecraft.world.level.Level, float, float) = Spots.location
+static org.bukkit.Location toBukkit(net.minecraft.core.Vec3i) = Spots.location
+static org.bukkit.Location toBukkit(net.minecraft.core.Vec3i, org.bukkit.World) = Spots.location
+static org.bukkit.Location toBukkit(net.minecraft.core.Vec3i, org.bukkit.World, float, float) = Spots.location
+static org.bukkit.Location toBukkit(net.minecraft.core.Vec3i, net.minecraft.world.level.Level) = Spots.location
+static org.bukkit.Location toBukkit(net.minecraft.core.Vec3i, net.minecraft.world.level.Level, float, float) = Spots.location
+static org.bukkit.Location toBukkit(net.minecraft.world.level.pathfinder.Node, net.minecraft.world.level.Level) = Spots.location
+static net.minecraft.core.BlockPos toBlockPosition(org.bukkit.Location) = Spots.whole
+static net.minecraft.core.BlockPos toBlockPos(org.bukkit.Location) = Spots.whole
+static net.minecraft.world.phys.Vec3 toVec3(org.bukkit.Location) = Spots.exact
+static net.minecraft.core.GlobalPos toGlobalPos(org.bukkit.Location) = Spots.global
+static org.bukkit.Location fromGlobalPos(net.minecraft.core.GlobalPos) = Spots.fromGlobal
+
+class org.bukkit.craftbukkit.util.CraftVector
+static org.bukkit.util.Vector toBukkit(net.minecraft.world.phys.Vec3) = Spots.vector
+static org.bukkit.util.Vector toBukkit(net.minecraft.core.BlockPos) = Spots.vector
+static net.minecraft.world.phys.Vec3 toVec3(org.bukkit.util.Vector) = Spots.exact
+static net.minecraft.core.BlockPos toBlockPos(org.bukkit.util.Vector) = Spots.whole
+
+class org.bukkit.craftbukkit.CraftSound
+static org.bukkit.Sound minecraftToBukkit(net.minecraft.sounds.SoundEvent) = Constants.ofSound
+static org.bukkit.Sound minecraftHolderToBukkit(net.minecraft.core.Holder) = Constants.ofSoundHolder
+static net.minecraft.sounds.SoundEvent bukkitToMinecraft(org.bukkit.Sound) = Constants.sound
+static net.minecraft.core.Holder bukkitToMinecraftHolder(org.bukkit.Sound) = Constants.holderOf
+
+class org.bukkit.craftbukkit.entity.CraftEntityType
+static org.bukkit.entity.EntityType minecraftToBukkit(net.minecraft.world.entity.EntityType) = Constants.ofEntityType
+static net.minecraft.world.entity.EntityType bukkitToMinecraft(org.bukkit.entity.EntityType) = Constants.entityType
+static net.minecraft.core.Holder bukkitToMinecraftHolder(org.bukkit.entity.EntityType) = Constants.holderOf
+
+class org.bukkit.craftbukkit.inventory.CraftItemType
+static org.bukkit.Material minecraftToBukkit(net.minecraft.world.item.Item) = Constants.ofItem
+static net.minecraft.world.item.Item bukkitToMinecraft(org.bukkit.Material) = Constants.item
+
+class org.bukkit.craftbukkit.block.CraftBlockType
+static org.bukkit.Material minecraftToBukkit(net.minecraft.world.level.block.Block) = Constants.ofBlock
+static net.minecraft.world.level.block.Block bukkitToMinecraft(org.bukkit.Material) = Constants.block
+
+class org.bukkit.craftbukkit.inventory.CraftContainer
+static net.minecraft.world.inventory.MenuType getNotchInventoryType(org.bukkit.inventory.Inventory) = Menus.typeFor
+
 class org.bukkit.craftbukkit.attribute.CraftAttribute
 static net.minecraft.core.Holder bukkitToMinecraftHolder(org.bukkit.attribute.Attribute) = Constants.holderOf
 static org.bukkit.attribute.Attribute minecraftHolderToBukkit(net.minecraft.core.Holder) = Constants.attribute
@@ -397,6 +451,9 @@ static org.bukkit.potion.PotionType minecraftHolderToBukkit(net.minecraft.core.H
 
 class org.bukkit.craftbukkit.potion.CraftPotionEffectType
 static net.minecraft.core.Holder bukkitToMinecraftHolder(org.bukkit.potion.PotionEffectType) = Constants.holderOf
+static org.bukkit.potion.PotionEffectType minecraftHolderToBukkit(net.minecraft.core.Holder) = Constants.effectType
+static net.minecraft.world.effect.MobEffect bukkitToMinecraft(org.bukkit.potion.PotionEffectType) = Constants.effectOf
+static org.bukkit.potion.PotionEffectType minecraftToBukkit(net.minecraft.world.effect.MobEffect) = Constants.ofEffect
 
 class org.bukkit.craftbukkit.potion.CraftPotionUtil
 static net.minecraft.world.effect.MobEffectInstance fromBukkit(org.bukkit.potion.PotionEffect) = Constants.effect

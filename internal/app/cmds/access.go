@@ -373,7 +373,7 @@ func (c *Commands) deop(src *Source, line *command.Context) (int, error) {
 		return done, err
 	})
 	if err == nil {
-		c.kickUnlisted()
+		c.KickUnlisted()
 	}
 	return n, err
 }
@@ -397,7 +397,7 @@ func (c *Commands) switchWhitelist(src *Source, on bool) (int, error) {
 	door.SetWhitelist(on)
 	if on {
 		c.report(src, "commands.whitelist.enabled")
-		c.kickUnlisted()
+		c.KickUnlisted()
 	} else {
 		c.report(src, "commands.whitelist.disabled")
 	}
@@ -437,7 +437,7 @@ func (c *Commands) whitelistRemove(src *Source, line *command.Context) (int, err
 	n, err := c.change(src, line, "commands.whitelist.remove.failed", func(p port.Profile) (bool, error) {
 		done, err := c.removeFrom(src, c.env.Access.Whitelist, p, "commands.whitelist.remove.success")
 		if done {
-			c.kickUnlisted()
+			c.KickUnlisted()
 		}
 		return done, err
 	})
@@ -449,12 +449,15 @@ func (c *Commands) reloadWhitelist(src *Source, _ *command.Context) (int, error)
 		return 0, err
 	}
 	c.report(src, "commands.whitelist.reloaded")
-	c.kickUnlisted()
+	c.KickUnlisted()
 	return 1, nil
 }
 
-// kickUnlisted removes players who are no longer on an enforced whitelist. Operators stay.
-func (c *Commands) kickUnlisted() {
+// SetOpLevel changes the level of new operators.
+func (c *Commands) SetOpLevel(level int) { c.env.Access.OpLevel = level }
+
+// KickUnlisted removes players who are no longer on an enforced whitelist. Operators stay.
+func (c *Commands) KickUnlisted() {
 	a := c.env.Access
 	if on, enforced := a.Door.Whitelisted(); !on || !enforced {
 		return

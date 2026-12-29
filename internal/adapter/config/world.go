@@ -45,12 +45,14 @@ type World struct {
 	OverLava         int // ticks that water takes for each block above lava
 	Wires            Wires
 	Twins            Twins
-	TeamsOfAll       bool // not only players can be in a team
-	FixedCages       bool // eggs do not change what spawners make
-	Hatch, WarmHatch Int  // ticks of the egg of a sniffer
-	WholeLoot        bool // loot is not split into usual stacks
-	KeepsLoot        bool // shulker boxes that something else than a player breaks
-	WindowPause      int  // ticks between two looks for changes
+	TeamsOfAll       bool    // not only players can be in a team
+	FixedCages       bool    // eggs do not change what spawners make
+	Hatch, WarmHatch Int     // ticks of the egg of a sniffer
+	WholeLoot        bool    // loot is not split into usual stacks
+	KeepsLoot        bool    // shulker boxes that something else than a player breaks
+	WindowPause      int     // ticks between two looks for changes
+	PortalHeard      float64 // blocks around a new portal to the end, 0 for the usual ones
+	ToldSigns        bool    // players read why the command of a sign failed
 	EndCredits       bool
 	OldTreasures     bool // maps also lead to where somebody has been
 	Refills          Refills
@@ -249,6 +251,8 @@ func (s *settings) world(server Properties) World {
 		WarmHatch:           s.optional("entities.sniffer.boosted-hatch-time", byGame, 0),
 		WholeLoot:           !s.flag("fixes.split-overstacked-loot", true),
 		KeepsLoot:           s.flag("lootables.retain-unlooted-shulker-box-loot-table-on-non-player-break", true),
+		PortalHeard:         s.decimal("misc.sound-radius.end-portal", 0),
+		ToldSigns:           s.flag("misc.show-sign-click-command-failure-msgs-to-player", false),
 		WindowPause:         s.number("tick-rates.container-update", 1, 1, math.MaxInt32),
 		ItemMergeRadius:     min(s.decimal("entities.behavior.merge-radius.item", 0.5), widestSearch),
 		OrbMergeRadius:      min(s.decimal("entities.behavior.merge-radius.experience", -1), widestSearch),

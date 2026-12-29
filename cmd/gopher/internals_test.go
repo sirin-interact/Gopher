@@ -382,6 +382,7 @@ func testSnooping(t *testing.T, version string) {
 	e.says("Looked behind all beasts")
 	e.command("snoop rummage Alice")
 	e.says("Rummaged through everything")
+	e.gets(e.toAlice, "custom_payload", "snoop:note", "a note")
 	e.bob.Close()
 	e.says("Remembers")
 	e.command("snoop trip Alice")
@@ -492,8 +493,9 @@ func tryPacketListener(e *insider) {
 	e.gets(e.toBob, "system_chat", "What a day")
 	e.command("packet add PLAY server MAP_CHUNK") // on the server thread, from where they must not come too late
 	e.says("Added listener")
-	e.enter("Carl")
+	carl, _ := e.enter("Carl")
 	e.says("Sent MAP_CHUNK[class=")
+	carl.Close()
 }
 
 // tryHiddenOres: who comes near sees other blocks in place of ores until somebody digs next to them.
@@ -550,7 +552,7 @@ func tryNPCs(e *insider) {
 	e.alice.runs("npc action Steve LEFT_CLICK add message A_fist")
 	e.alice.hears("Action has been added")
 	for _, seen := range e.bob.Entities() {
-		if seen.Type == "minecraft:player" && seen.Name != "Alice" {
+		if seen.Type == "minecraft:player" && seen.Name != "Alice" && seen.Name != "Carl" {
 			e.bob.must("greet", e.bob.Meet(seen.ID))
 			e.bob.hears("A_hand")
 			e.bob.must("hit", e.bob.Attack(seen.ID))
@@ -574,6 +576,7 @@ func tryVeins(e *insider) {
 	e.command("gamemode survival Bob")
 	e.command("scoreboard objectives add xp dummy")
 	e.command("scoreboard objectives add levels dummy")
+	e.command("execute at Alice run tp Alice ~ ~ ~30") // or she takes some of it
 	at := e.bob.feet()
 	first, second := geom.BlockPos{X: at.X + 1, Y: at.Y, Z: at.Z}, geom.BlockPos{X: at.X + 1, Y: at.Y + 1, Z: at.Z}
 	for i := range int32(4) {

@@ -8,7 +8,9 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -41,10 +43,17 @@ func eachVersion(t *testing.T, f func(*testing.T, *game, *Commands)) {
 			if env.Lang, err = command.ParseLang(messages, renames); err != nil {
 				t.Fatal(err)
 			}
-			env.Marks = &badges{game: g}
+			env.Marks, env.Interests = &badges{game: g}, nowhere{}
 			f(t, g, New(env))
 		})
 	}
+}
+
+// nowhere has no points of interest.
+type nowhere struct{}
+
+func (nowhere) Nearest(_ *tick.Level, _ geom.BlockPos, _ []registry.ID, done func(*geom.BlockPos, registry.ID)) {
+	done(nil, 0)
 }
 
 // Every item has a name, also string and carrots, whose blocks are called something else, and air.

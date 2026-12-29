@@ -506,6 +506,9 @@ func TestStrawBeds(t *testing.T) {
 			r.entities.WakeUp(who.body)
 		})
 		a.settle()
+		if said := r.run("execute if entity @a[advancements={minecraft:adventure/sleep_in_bed=true}] run say dreams"); strings.Contains(said, "dreams") {
+			t.Error("the dreams on straw are sweet")
+		}
 		r.do(func() {
 			for dx := range int32(2) {
 				if s, _ := who.session.Level().Blocks.Get(geom.BlockPos{X: foot.X + dx, Y: foot.Y, Z: foot.Z}); s != 0 {
@@ -786,6 +789,7 @@ func TestFriendsOfEveryVersion(t *testing.T) {
 
 		// A dispenser shoots at a pig.
 		pig := r.put("minecraft:pig", geom.Vec3{X: 1.5, Y: 4, Z: 6.5})
+		r.do(func() { pig.Still = true }) // it would walk out of the way
 		r.must("setblock 1 4 1 minecraft:dispenser[facing=south]{Items:[{Slot:0b,id:\"minecraft:arrow\",count:5}]}")
 		r.must("setblock 2 4 1 minecraft:redstone_block")
 		r.until("the arrow of the dispenser", func() (hit bool) {

@@ -630,6 +630,8 @@ func testPlay(t *testing.T, k *kit) {
 
 	t.Run("commands", func(t *testing.T) { testCommands(t, r, alice, bob) })
 
+	r.command("minecraft:kill @e[type=minecraft:item]") // or she may pick up what Bob has lost
+	alice.until("no items", func() bool { return len(alice.near("minecraft:item")) == 0 })
 	at, belongings := alice.Position(), alice.Slots()
 	alice.Close()
 	r.says("Alice left the game")

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/adapter/anvil"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -74,6 +75,7 @@ type origin struct {
 	version int32
 	old     bool   // folders as up to 1.21.11
 	paper   bool   // folders as Paper has them since 26.1
+	linear  bool   // there are chunks in files of the Linear format
 	bukkit  bool   // it belongs to a server with plugins
 	sides   []side // dimensions with a folder of their own
 
@@ -90,9 +92,11 @@ func look(dir string) (origin, error) {
 	}
 	for _, s := range sidesOf(w.dimensions()) {
 		if !w.paper && (exists(filepath.Join(dir+s.suffix, s.inside(w.old))) || w.old && exists(filepath.Join(dir+s.suffix, "level.dat"))) {
-			if err := onlyAnvil(dir + s.suffix); err != nil {
+			linear, err := hasLinear(dir + s.suffix)
+			if err != nil {
 				return w, err
 			}
+			w.linear = w.linear || linear
 			w.sides = append(w.sides, s)
 			w.compare(dir + s.suffix)
 		}
@@ -128,7 +132,7 @@ func lookAlone(dir string) (origin, error) {
 			return w, fmt.Errorf("the world %s has a dimension %q, whose files would not be in a folder of their own", dir, name)
 		}
 	}
-	if err := onlyAnvil(dir); err != nil {
+	if w.linear, err = hasLinear(dir); err != nil {
 		return w, err
 	}
 	w.oldest, w.newest, w.newestName = w.version, w.version, w.name
@@ -162,21 +166,32 @@ func regionFolders(dir string) (found []string) {
 // ErrFormat means that chunks are in files that only some servers can read.
 var ErrFormat = errors.New("a format that Gopher cannot read")
 
-// onlyAnvil keeps new land from being made next to chunks that nobody here can see.
-func onlyAnvil(dir string) error {
-	for _, folder := range regionFolders(dir) {
-		files, err := os.ReadDir(folder)
-		if err != nil {
-			return err
-		}
-		for _, f := range files {
-			if ext := filepath.Ext(f.Name()); strings.HasPrefix(f.Name(), "r.") && strings.HasSuffix(ext, "linear") {
-				return fmt.Errorf("the chunks in %s are in %w, such as %s. Have the server that wrote them, or a tool for the Linear format, "+
-					"turn them into .mca files, then start again. Nothing was changed", folder, ErrFormat, f.Name())
+// hasLinear reports whether a world has files in the Linear format. It fails for those of its relatives, so that no new land is made next to
+// chunks that nobody here can see.
+func hasLinear(dir string) (found bool, err error) {
+	for _, region := range regionFolders(dir) {
+		for _, kind := range []string{"region", "entities", "poi"} {
+			folder := filepath.Join(filepath.Dir(region), kind)
+			files, err := os.ReadDir(folder)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return false, err
+			}
+			for _, f := range files {
+				if !anvil.IsLinear(f.Name()) {
+					continue
+				}
+				name := filepath.Join(folder, f.Name())
+				if known, err := anvil.KnownLinear(name); err != nil {
+					return false, err
+				} else if !known {
+					return false, fmt.Errorf("%s is in %w. Have the server that wrote it, or a tool for its format, turn the files of the world into "+
+						".mca files, then start again. Nothing was changed", name, ErrFormat)
+				}
+				found = true
 			}
 		}
 	}
-	return nil
+	return found, nil
 }
 
 // compare takes the version of a side into account. One without a usable level.dat gets that of the first world.
