@@ -152,7 +152,11 @@ func blocksOf(w *config.World, c *config.Config) blocks.Settings {
 		HeadlessPistons: c.Exploits.HeadlessPistons, LooseHooks: c.Exploits.TripwireHooks, Still: !w.TicksChunks, StillEntities: !w.TicksBlockEntities,
 	}
 	usual := blocks.Usual()
+	s.PortalHeard = usual.PortalHeard
 	s.Hatch, s.WarmHatch = int32(orElse(w.Hatch, int(usual.Hatch))), int32(orElse(w.WarmHatch, int(usual.WarmHatch)))
+	if w.PortalHeard > 0 {
+		s.PortalHeard = w.PortalHeard
+	}
 	s.Wires, s.FixedCages = blocks.Wires(w.Wires), w.FixedCages
 	s.LastingFrost, s.FrostLeast, s.FrostMost = !w.Frost.Ends, int32(w.Frost.Least), int32(w.Frost.Most)
 	s.OverLava, s.Hoarding, s.Forgetful = int32(w.OverLava), w.WholeLoot, !w.KeepsLoot

@@ -699,6 +699,7 @@ type AsyncPlayerPreLogin struct { // event 38
 	Transferred bool
 	Result      uint8     // mut
 	Kick        text.Text // mut
+	ID          int32
 }
 
 func (*AsyncPlayerPreLogin) Kind() Kind { return KindAsyncPlayerPreLogin }

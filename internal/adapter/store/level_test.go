@@ -240,6 +240,56 @@ func TestOldWorldOfPaperInThreeFolders(t *testing.T) {
 	}
 }
 
+// TestBorderFromBefore1219: until 1.21.8 level.dat had the border, and Minecraft's upgrade leaves it there, in seconds and milliseconds.
+func TestBorderFromBefore1219(t *testing.T) {
+	const old = `{DataVersion:4671,world_border:{center_x:80.0d,center_z:-16.0d,size:500.0d,lerp_target:200.0d,lerp_time:5000L,warning_time:15,warning_blocks:9}}`
+	const name = key.Key("minecraft:world_border")
+	is := func(what string, l *Level, d *world.Dimension, x float64, warning int32) {
+		t.Helper()
+		c, err := l.Saved(d, name)
+		must(t, err)
+		gotX, _ := c.Float64("center_x")
+		size, _ := c.Float64("size")
+		time, _ := c.Int64("lerp_time")
+		if w, _ := c.Int32("warning_time"); gotX != x || size != 500 || time != 100 || w != warning {
+			t.Errorf("%s: the border is %s", what, nbt.Format(c))
+		}
+	}
+	for _, vanilla := range []bool{false, true} {
+		dir := filepath.Join(t.TempDir(), "world")
+		folders, x := []string{dir}, 10.0
+		if vanilla {
+			must(t, os.MkdirAll(filepath.Join(dir, "DIM-1"), 0o755))
+		} else {
+			folders, x = append(folders, dir+"_nether"), 80
+		}
+		for _, folder := range folders {
+			data := snbt(t, old)
+			intoLevel(data, genSettings, nbt.NewCompound().Put("seed", int64(3)).Put("dimensions", normalTerrain()))
+			must(t, writeNBT(levelFile(folder), "", nbt.NewCompound().Put("Data", data)))
+		}
+		o := Options{Dir: dir, Data: testData(t, 4671), New: &NewWorld{}}
+		l, info := openLevel(t, o)
+		is("overworld", l, nil, 80, 300)
+		is("nether", l, info.Dimensions[1], x, 300)
+		changed, _ := l.Saved(nil, name)
+		must(t, l.PutSaved(info.Dimensions[1], name, changed.Clone().Put("center_x", 3.0)))
+		is("overworld", l, nil, 80, 300)
+		must(t, l.PutSaved(nil, name, changed.Clone().Put("warning_time", int32(7))))
+		must(t, l.Save(info))
+		must(t, l.Close())
+		l, info = openLevel(t, o)
+		is("overworld", l, nil, 80, 7)
+		is("nether", l, info.Dimensions[1], 3, 300)
+		must(t, l.Close())
+		for _, folder := range folders {
+			if root, err := ReadLevel(folder); err != nil || root.Has("world_border") {
+				t.Errorf("%s still has the old border, %v", folder, err)
+			}
+		}
+	}
+}
+
 func TestIDOfAnUpgradedWorld(t *testing.T) {
 	o := Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 5141), New: &NewWorld{}}
 	l, _ := openLevel(t, o)

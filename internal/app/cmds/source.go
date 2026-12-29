@@ -39,6 +39,7 @@ type Source struct {
 	Pos    geom.Vec3
 	Rot    geom.Rot
 	Quiet  bool // operators are not told what the source did
+	Sullen bool // the sender hears only of failures
 
 	// Outside runs a command of a plugin for the sender. known is false when there is none. It is nil without plugins.
 	Outside func(line string) (known bool, err error)
@@ -66,7 +67,7 @@ func (s *Source) Name() text.Text {
 }
 
 func (s *Source) Send(t text.Text) {
-	if !s.mute {
+	if !s.mute && !s.Sullen {
 		s.Sender.Send(t)
 	}
 }

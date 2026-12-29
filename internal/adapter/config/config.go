@@ -157,7 +157,6 @@ func (c *Config) loadProperties() error {
 	file := layer{file: c.opt.PropertiesFile, root: parseProperties(data), flat: true}
 	c.properties = settings{layers: []layer{file, {file: "command line", root: mapping(c.opt.Properties), flat: true}}, warnf: c.warnf}
 	c.Properties = c.properties.server(c.opt.Version)
-	c.lookForUnsupported(file.file, "", file.root, unsupported.properties, nil)
 	c.reportRemoved(file.root)
 	if child(file.root, "white-list") == nil && c.Whitelist {
 		c.warnf("%s does not say whether the whitelist is on. Minecraft %s then turns it on, so only listed players can join. "+

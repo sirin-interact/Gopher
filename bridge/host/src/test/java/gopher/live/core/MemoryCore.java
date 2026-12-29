@@ -407,6 +407,7 @@ public final class MemoryCore implements Link {
             out.bool(false);
             out.u8(0);
             out.bytes(Texts.toBytes(Component.empty()));
+            out.i32(-2);
         }), "Authenticator");
         await(authenticator);
         if (early[0].has(1)) {
