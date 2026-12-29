@@ -131,7 +131,9 @@ func (g *Game) turnBoards(*tick.Tick) {
 		}
 		p.gauges, p.measured = now, true
 		for _, c := range g.timed {
-			g.boards.Set(c, p.body.Name, p.tally.get(c.Kind, c.Name, g.now))
+			if c.Name != sneaks || p.tally.sneaks {
+				g.boards.Count(c, p.body.Name, 1)
+			}
 		}
 	}
 }
@@ -176,7 +178,8 @@ func (f factions) Dying(e *entity.Entity, d *entities.Death) bool {
 
 func (p *person) died(by *entity.Entity) {
 	p.tally.died(p.game.now)
-	p.game.boards.Count(scoreboard.Criterion{Kind: custom, Name: deaths}, p.body.Name, 1)
+	p.game.boards.Set(scoreboard.Criterion{Kind: custom, Name: sinceDeath}, p.body.Name, 0)
+	p.count(custom, deaths, 1)
 	p.game.boards.Count(scoreboard.Criterion{Name: scoreboard.Deaths}, p.body.Name, 1)
 	if by == nil || by == p.body.Entity {
 		return

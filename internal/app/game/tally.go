@@ -87,13 +87,11 @@ func (t *tally) get(kind, name key.Key, now uint64) int32 {
 
 func (t *tally) died(now uint64) {
 	t.settle(now)
-	t.add(custom, deaths, 1)
 	t.counts[statistic{custom, sinceDeath}] = 0
 }
 
 func (t *tally) slept(now uint64) {
 	t.settle(now)
-	t.add(custom, sleeps, 1)
 	t.counts[statistic{custom, sinceRest}] = 0
 }
 
