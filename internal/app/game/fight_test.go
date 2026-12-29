@@ -214,6 +214,43 @@ func (c *client) wait(ticks uint64) {
 	c.r.until("some ticks", func() bool { return c.r.server.Engine().Stats().Ticks >= from+ticks })
 }
 
+// TestSignsThatAreNowhere lets a plugin ask for a text with a sign that only the client has.
+func TestSignsThatAreNowhere(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	a := r.join("Alice")
+	id := int32(a.person().body.ID)
+	written := hear(h, func(e *event.SignText) { e.Cancelled = true })
+	at := geom.BlockPos{X: 3, Y: 200, Z: -4}
+	r.do(func() {
+		if _, err := r.API().Core().EntityOrder(id, "sign", nbt.NewCompound().Put("pos", []int32{at.X, at.Y, at.Z}).PutBool("front", true)); err != nil {
+			t.Error(err)
+		}
+	})
+	a.settle()
+	if !has(a, func(m *out.OpenSign) bool { return m.Pos == at && m.Front }) {
+		t.Error("no sign opens")
+	}
+	a.push(in.SignText{Pos: at, Front: true, Lines: [4]string{"42"}})
+	a.settle()
+	if len(*written) != 1 || (*written)[0].Block != at || (*written)[0].P != id || (*written)[0].Lines[0] != "42" {
+		t.Errorf("the plugin reads %+v", *written)
+	}
+}
+
+func TestASwingAtNothingTakesStrength(t *testing.T) {
+	r, _ := startWithPlugins(t, newDisk(testData()))
+	a := r.join("Alice")
+	alice := a.person().body
+	r.do(func() { alice.SetSinceSwing(1000) })
+	a.push(in.Swing{})
+	a.settle()
+	r.do(func() {
+		if n := alice.SinceSwing(); n >= 1000 {
+			t.Errorf("the last swing was %d ticks ago", n)
+		}
+	})
+}
+
 func TestCombatOfEveryVersion(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
 		a := r.join("Alice")

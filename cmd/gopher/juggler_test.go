@@ -149,7 +149,7 @@ func (x *eavesdropper) gateways() {
 	x.holds("minecraft:ender_pearl", "")
 	x.alice.must("look", x.alice.Aim(geom.Vec3{X: 105.5, Y: 82.7, Z: 0.5}, 0))
 	x.alice.must("throw", x.alice.Use())
-	x.hears("Heard EntityTeleportEndGatewayEvent ENDER_PEARL END_GATEWAY true")
+	x.hears("Heard EntityTeleportEndGatewayEvent ENDER_PEARL END_GATEWAY 20")
 	x.alice.within(landLimit, "the other side of the gateway", func() bool { return x.alice.Position().Z > 15 })
 	x.alice.must("arrive with the pearl", x.alice.Ready(soon(x.T)))
 	x.order("execute in minecraft:the_end run tp Alice 100.5 80 0.5")

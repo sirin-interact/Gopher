@@ -221,14 +221,13 @@ func (a *API) tellAbilities(p *entities.Player) {
 }
 
 const (
-	fullAir      = 300
-	childhood    = 24000 // ticks
-	hurtPause    = 20
-	mostShock    = 72000
-	mostFood     = 20
-	hotbar       = 9
-	noAttackWait = 1 // of the strength of an attack
-	speedOfAPI   = 2 // times the speed that the game has
+	fullAir    = 300
+	childhood  = 24000 // ticks
+	hurtPause  = 20
+	mostShock  = 72000
+	mostFood   = 20
+	hotbar     = 9
+	speedOfAPI = 2 // times the speed that the game has
 )
 
 func (o ops) EntityGetNumber(id int32, what uint16) (float64, error) {
@@ -456,7 +455,7 @@ func (a *API) playerNumber(e *entity.Entity, n Num) (float64, bool) {
 	case NumWalkSpeed:
 		return float64(p.Abilities.WalkSpeed * speedOfAPI), true
 	case NumAttackCooldown:
-		return noAttackWait, true
+		return float64(a.game.Entities.Force(p)), true
 	case NumSleptFor:
 		return 0, true
 	}

@@ -92,11 +92,15 @@ func (s *Entities) gapTo(p *Player, e *entity.Entity) float64 {
 	return math.Sqrt(d.X*d.X + d.Y*d.Y + d.Z*d.Z)
 }
 
-// force returns how much of the pause since the last hit is over, from 0 to 1.
-func (p *Player) force(s *Entities) float32 {
-	pause := mostAttacks / p.Value(s.known.attackSpeed)
-	return float32(min(max((float64(p.swung)+halfSwing)/pause, 0), 1))
+// Force returns how much of the pause since the last hit of a player is over, from 0 to 1.
+func (s *Entities) Force(p *Player) float32 {
+	return float32(min(max((float64(p.swung)+halfSwing)/s.SwingPause(p), 0), 1))
 }
+
+// SwingPause is how many ticks a player has to wait for its next strong hit, and SinceSwing how many it did.
+func (s *Entities) SwingPause(p *Player) float64 { return mostAttacks / p.Value(s.known.attackSpeed) }
+func (p *Player) SinceSwing() int32              { return p.swung }
+func (p *Player) SetSinceSwing(ticks int32)      { p.swung = max(ticks, 0) }
 
 // blow is one hit of a player with what it holds.
 type blow struct {
@@ -114,7 +118,7 @@ type blow struct {
 }
 
 func (s *Entities) blowOf(p *Player, e *entity.Entity) blow {
-	x := blow{weapon: p.equipment(MainHand), slot: p.Held, force: p.force(s), src: Source{Type: s.Damage(playerAttack).Type, By: p.Entity}}
+	x := blow{weapon: p.equipment(MainHand), slot: p.Held, force: s.Force(p), src: Source{Type: s.Damage(playerAttack).Type, By: p.Entity}}
 	x.strong, x.runs = x.force > fullForce, p.Flag(s.known.flags, flagSprinting)
 	usual := float32(p.Value(s.known.attackDamage))
 	if p.spin.left > 0 {
@@ -183,15 +187,10 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 		return s.deflect(p, e, x)
 	}
 	x := s.blowOf(p, e)
-	if s.env.Listener.Resetting(p, e, x.force) {
-		p.swung = 0
-	}
-	if !alive(p.Entity) || !alive(e) || s.roomOf(e) != s.roomOf(p.Entity) {
-		return false
-	}
 	s.striking = true
 	defer s.struckAll()
 	if x.damage <= 0 {
+		s.exhaust(p, e, x.force)
 		return false
 	}
 	if x.runs && x.strong {
@@ -201,7 +200,11 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	if victim != nil {
 		before = victim.Health
 	}
-	if !s.Hurt(e, x.src, x.damage) {
+	hurt := s.Hurt(e, x.src, x.damage)
+	if s.exhaust(p, e, x.force); !alive(p.Entity) {
+		return hurt
+	}
+	if !hurt {
 		s.play(p.Entity, "minecraft:entity.player.attack.nodamage", 1, 1, true)
 		return true
 	}
@@ -247,6 +250,13 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	}
 	s.Tire(p, s.hunger(p).Hit, Hitting)
 	return true
+}
+
+// exhaust begins the pause after a hit. That is after listeners were asked about the damage, who can still see how strong the hit is.
+func (s *Entities) exhaust(p *Player, e *entity.Entity, force float32) {
+	if s.env.Listener.Resetting(p, e, force) {
+		p.swung = 0
+	}
 }
 
 // tenths is damage as statistics count it.
