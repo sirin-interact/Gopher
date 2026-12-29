@@ -33,8 +33,12 @@ const (
 	ticketData   = key.Key("minecraft:chunk_tickets")
 	valuesData   = key.Key("paper:persistent_data_container")
 	spawnView    = 1 // chunks around the spawn that stay loaded, so that nobody has to wait for them
-	saveUrgency  = 1 // among background jobs
 	flatSeaLevel = -63
+
+	// among background jobs, where loading chunks has 10
+	saveUrgency   = 1
+	finishUrgency = 15
+	waitUrgency   = 20 // the tick goroutine waits for it
 )
 
 // levels is the level store with the state of the worlds that no other part keeps: rules, clocks, weather and borders.
@@ -48,10 +52,12 @@ type levels struct {
 	structures bool // new chunks get villages and the like
 	first      *world.Dimension
 
-	mu      sync.Mutex // held while files are written
+	saving  sync.Mutex // held while a snapshot is written, which may take long. It comes before mu
 	written uint64
+	maps    map[key.Key]uint64 // editions in the files
+
+	mu      sync.Mutex           // held while a file is written that belongs to one world
 	stored  map[storedKey][]byte // what the files hold
-	maps    map[key.Key]uint64   // editions in the files
 	states  map[*world.Dimension]port.WorldState
 	dropped map[*world.Dimension]uint64 // by the last snapshot that may still know them
 	closed  bool
@@ -167,45 +173,54 @@ type savedData struct {
 	body *nbt.Compound
 }
 
+func (d savedData) key() storedKey { return storedKey{d.dim.Key, d.name} }
+
+func (t *snapshot) add(d *world.Dimension, name key.Key, body *nbt.Compound) {
+	t.data = append(t.data, savedData{d, name, body})
+}
+
 func (s *levels) take() *snapshot {
 	s.seq++
 	t := &snapshot{seq: s.seq, info: *s.info, states: map[*world.Dimension]port.WorldState{}}
 	t.info.Raw = s.info.Raw.Clone()
 	t.maps = s.game.atlas.Unsaved()
 	clocks := s.game.clockNames()
-	t.data = append(t.data, savedData{s.game.main().dim, boardData, s.game.boards.Main().Save()})
+	t.add(s.game.main().dim, boardData, s.game.boards.Main().Save())
 	for name, body := range s.game.commands.Files() {
-		t.data = append(t.data, savedData{s.game.main().dim, name, body})
+		t.add(s.game.main().dim, name, body)
 	}
 	// Vanilla has one file for all dimensions where Paper has several. The overworld comes last, so that it counts there.
 	for _, l := range slices.Backward(slices.Collect(s.game.all())) {
-		t.data = append(t.data, savedData{l.dim, rulesData, l.saveRules(s.game.data)}, savedData{l.dim, clocksData, l.saveClocks(clocks)}, savedData{l.dim, borderData, l.saveBorder()})
-		if l.sky.open {
-			t.data = append(t.data, savedData{l.dim, weatherData, l.sky.save()})
-		}
-		if l.level != nil {
-			if tickets := s.game.chunks.SaveForced(l.level); tickets != nil {
-				t.data = append(t.data, savedData{l.dim, ticketData, tickets})
-			}
-		}
-		if l.own != nil {
-			t.states[l.dim] = *l.own
-		}
-		if l.values != nil {
-			t.data = append(t.data, savedData{l.dim, valuesData, l.values.Clone()})
-		}
+		s.takeWorld(t, l, clocks)
 	}
 	return t
 }
 
+func (s *levels) takeWorld(t *snapshot, l *land, clocks []key.Key) {
+	t.add(l.dim, rulesData, l.saveRules(s.game.data))
+	t.add(l.dim, clocksData, l.saveClocks(clocks))
+	t.add(l.dim, borderData, l.saveBorder())
+	if l.sky.open {
+		t.add(l.dim, weatherData, l.sky.save())
+	}
+	if l.level != nil {
+		if tickets := s.game.chunks.SaveForced(l.level); tickets != nil {
+			t.add(l.dim, ticketData, tickets)
+		}
+	}
+	if l.own != nil {
+		t.states[l.dim] = *l.own
+	}
+	if l.values != nil {
+		t.add(l.dim, valuesData, l.values.Clone())
+	}
+}
+
 // changed leaves out what the files hold already. Dimensions may share a file, so all of them are written when one has changed.
 func (s *levels) changed(data []savedData) (list []savedData) {
-	if s.stored == nil {
-		s.stored = map[storedKey][]byte{}
-	}
 	fresh := map[key.Key]bool{}
 	for _, d := range data {
-		if !bytes.Equal(s.stored[storedKey{d.dim.Key, d.name}], nbt.Encode(nil, "", d.body)) {
+		if !bytes.Equal(s.stored[d.key()], nbt.Encode(nil, "", d.body)) {
 			fresh[d.name] = true
 		}
 	}
@@ -218,41 +233,84 @@ func (s *levels) changed(data []savedData) (list []savedData) {
 }
 
 // write may run on any goroutine. A snapshot never replaces a newer one.
-func (s *levels) write(t *snapshot) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *levels) write(t *snapshot) error { return s.writeBeside(t, func() {}) }
+
+// writeBeside calls pause between two files, so that more urgent jobs can go first. None of those may write a snapshot.
+func (s *levels) writeBeside(t *snapshot, pause func()) error {
+	s.saving.Lock()
+	defer s.saving.Unlock()
 	if s.closed {
 		return nil
 	}
-	lost := s.writeMaps(t.maps)
+	lost := s.writeMaps(t.maps, pause)
 	if t.seq <= s.written {
 		return lost
 	}
-	t.data = slices.DeleteFunc(t.data, func(d savedData) bool { return s.isDropped(d.dim) })
-	t.info.Dimensions = slices.DeleteFunc(slices.Clone(t.info.Dimensions), func(d *world.Dimension) bool { return s.isDropped(d) })
-	errs := s.writeStates(t.states)
-	for _, d := range s.changed(t.data) {
-		at := storedKey{d.dim.Key, d.name}
-		delete(s.stored, at)
-		if err := s.PutSaved(d.dim, d.name, d.body); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		s.stored[at] = nbt.Encode(nil, "", d.body)
+	var errs []error
+	for d, state := range t.states {
+		pause()
+		errs = append(errs, s.alone(d, func() error { return s.putState(d, state) }))
 	}
+	for _, d := range s.unsaved(t) {
+		pause()
+		errs = append(errs, s.alone(d.dim, func() error { return s.putData(d) }))
+	}
+	pause()
+	t.info.Dimensions = s.present(t.info.Dimensions)
 	if err := errors.Join(append(errs, s.LevelStore.Save(&t.info), lost)...); err != nil {
 		return err
 	}
 	s.written = t.seq
-	maps.DeleteFunc(s.dropped, func(_ *world.Dimension, last uint64) bool { return last <= t.seq })
+	s.forgetDropped(t.seq)
+	return nil
+}
+
+func (s *levels) unsaved(t *snapshot) []savedData {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.changed(slices.DeleteFunc(t.data, func(d savedData) bool { return s.isDropped(d.dim) }))
+}
+
+func (s *levels) present(dims []*world.Dimension) []*world.Dimension {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(dims), s.isDropped)
+}
+
+func (s *levels) forgetDropped(seq uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maps.DeleteFunc(s.dropped, func(_ *world.Dimension, last uint64) bool { return last <= seq })
+}
+
+// alone writes a file of a world that is still there. The world cannot go meanwhile.
+func (s *levels) alone(d *world.Dimension, put func() error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.isDropped(d) {
+		return nil
+	}
+	return put()
+}
+
+func (s *levels) putData(d savedData) error {
+	delete(s.stored, d.key())
+	if err := s.PutSaved(d.dim, d.name, d.body); err != nil {
+		return err
+	}
+	if s.stored == nil {
+		s.stored = map[storedKey][]byte{}
+	}
+	s.stored[d.key()] = nbt.Encode(nil, "", d.body)
 	return nil
 }
 
 // writeMaps also writes those of an old snapshot, because a newer one leaves out what is on its way.
-func (s *levels) writeMaps(list []cartography.Unsaved) error {
+func (s *levels) writeMaps(list []cartography.Unsaved, pause func()) error {
 	var errs []error
 	for _, m := range list {
 		if m.Edition > s.maps[m.Name] {
+			pause()
 			if err := s.PutSaved(s.first, m.Name, m.Body); err != nil {
 				errs = append(errs, err)
 				continue
@@ -272,33 +330,27 @@ func (s *levels) isDropped(d *world.Dimension) bool {
 	return ok
 }
 
-func (s *levels) writeStates(states map[*world.Dimension]port.WorldState) (errs []error) {
+func (s *levels) putState(d *world.Dimension, state port.WorldState) error {
 	store, ok := s.LevelStore.(port.WorldStore)
-	if !ok {
+	if known, written := s.states[d]; !ok || written && known == state {
 		return nil
 	}
-	for d, state := range states {
-		if s.isDropped(d) || s.states[d] == state {
-			continue
-		}
-		if err := store.PutWorld(d, state); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if s.states == nil {
-			s.states = map[*world.Dimension]port.WorldState{}
-		}
-		s.states[d] = state
+	if err := store.PutWorld(d, state); err != nil {
+		return err
 	}
-	return errs
+	if s.states == nil {
+		s.states = map[*world.Dimension]port.WorldState{}
+	}
+	s.states[d] = state
+	return nil
 }
 
 // Save is called while the tick goroutine waits, or by it.
 func (s *levels) Save(*port.LevelInfo) error { return s.write(s.take()) }
 
 func (s *levels) Close() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.saving.Lock()
+	defer s.saving.Unlock()
 	s.closed = true
 	return s.LevelStore.Close()
 }
@@ -306,7 +358,7 @@ func (s *levels) Close() error {
 // saveLater writes the present state in the background and calls done from there.
 func (s *levels) saveLater(done func(error)) {
 	t := s.take()
-	s.game.opt.Background.Go(context.Background(), saveUrgency, func(context.Context, func()) { done(s.write(t)) })
+	s.game.opt.Background.Go(context.Background(), saveUrgency, func(_ context.Context, pause func()) { done(s.writeBeside(t, pause)) })
 }
 
 func (s *levels) autosave(t *tick.Tick) {
