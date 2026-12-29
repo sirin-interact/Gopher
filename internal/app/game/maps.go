@@ -166,6 +166,33 @@ type seekers struct {
 	port.Locator
 }
 
+// sought is the last structure that somebody has looked for.
+type sought struct {
+	level *tick.Level
+	from  geom.ChunkPos
+	tag   key.Key
+	at    *geom.BlockPos
+}
+
+// seek finds the nearest structure with a tag. Many look for the same one from the same place.
+func (g *Game) seek(l *tick.Level, from geom.BlockPos, tag key.Key, done func(*geom.BlockPos)) {
+	if last := &g.sought; last.level == l && last.from == from.Chunk() && last.tag == tag {
+		done(last.at)
+		return
+	}
+	finder := g.locator()
+	if finder == nil {
+		done(nil)
+		return
+	}
+	finder.Locate(l, from, false, "#"+string(tag), func(at *geom.BlockPos, _ key.Key) {
+		if at != nil {
+			g.sought = sought{l, from.Chunk(), tag, at}
+		}
+		done(at)
+	})
+}
+
 func (g *Game) locator() cmds.Locator {
 	if l, ok := g.opt.Terrain.(port.Locator); ok {
 		return seekers{g, l}

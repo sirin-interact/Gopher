@@ -47,6 +47,9 @@ type Properties struct {
 	HideOnlinePlayers bool
 	MOTD              text.Text
 	ResourcePack      *out.Pack // nil without one
+	Contact           string    // for owners of server lists
+	BugReports        string    // address of the page where players report bugs
+	CodeOfConduct     bool      // players have to agree to the files of a folder before they join
 
 	RCON  RCON
 	Query Query
@@ -68,7 +71,9 @@ type Properties struct {
 	LevelType         key.Key
 	GeneratorSettings string // of flat worlds, as JSON
 	Structures        bool
-	Seed              *int64 // nil for a random one
+	InitialPacks      []string // datapacks that a new world begins with
+	InitialOff        []string // and those that it leaves out
+	Seed              *int64   // nil for a random one
 	MaxWorldSize      int
 	NeighborUpdates   int // longest chain, negative for no limit
 	SyncChunkWrites   bool
@@ -102,6 +107,15 @@ func (p Properties) SocketFile() bool { return strings.HasPrefix(p.Host, unixSoc
 
 const unixSocket = "unix:"
 
+func separated(list string) (names []string) {
+	for name := range strings.SplitSeq(list, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 func (s *settings) server(version string) Properties {
 	p := Properties{
 		AcceptsTransfers: s.flag("accepts-transfers", false),
@@ -134,6 +148,8 @@ func (s *settings) server(version string) Properties {
 		LevelType:            s.levelType(),
 		GeneratorSettings:    s.text("generator-settings", "{}"),
 		Structures:           s.flag("generate-structures", true),
+		InitialPacks:         separated(s.text("initial-enabled-packs", "vanilla")),
+		InitialOff:           separated(s.text("initial-disabled-packs", "")),
 		LogIPs:               s.flag("log-ips", true),
 		LoginsPerIP:          s.number("max-logins-per-ip", 64, -1, math.MaxInt32),
 		MaxPlayers:           s.number("max-players", 20, 0, math.MaxInt32),
@@ -148,6 +164,9 @@ func (s *settings) server(version string) Properties {
 		PauseWhenEmpty:       s.number("pause-when-empty-seconds", -1, math.MinInt32, math.MaxInt32),
 		RegionCompression:    s.regionCompression(),
 		ResourcePack:         s.resourcePack(),
+		Contact:              s.free("status-contact-details", ""),
+		BugReports:           s.word("bug-report-link", ""),
+		CodeOfConduct:        s.flag("enable-code-of-conduct", false),
 		Host:                 s.word("server-ip", ""),
 		Port:                 uint16(s.number("server-port", 25565, 0, math.MaxUint16)),
 		SimulationDistance:   s.number("simulation-distance", 10, 0, maxDistance),

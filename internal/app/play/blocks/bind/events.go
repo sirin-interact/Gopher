@@ -206,6 +206,15 @@ func (l Events) Becoming(at blocks.Place, to registry.State, why blocks.Reason, 
 	return true
 }
 
+func (l Events) Forming(at blocks.Place, to registry.State, by *entity.Entity) bool {
+	if !l.Bus.Wants(event.KindBlockForm) {
+		return true
+	}
+	e := event.BlockForm{W: int32(at.Level.Index), Block: at.Pos, S: at.State, To: to, By: idOf(by)}
+	l.Bus.Fire(&e)
+	return !e.Cancelled
+}
+
 func (l Events) Flowing(at blocks.Place, to geom.BlockPos, side geom.Face) bool {
 	if !l.Bus.Wants(event.KindBlockFromTo) {
 		return true
@@ -291,26 +300,13 @@ func (l Events) Moving(at blocks.Place, way geom.Face, extend bool, list []geom.
 	return !e.Cancelled
 }
 
-// Results of an explosion, as the bridge counts them.
-const (
-	blastKeeps = iota
-	blastDestroys
-	blastDecays
-)
-
 func (l Events) Exploding(b *blocks.Blast) bool {
-	w, result := int32(b.Level.Index), uint8(blastDestroys)
-	switch {
-	case b.Spares:
-		result = blastKeeps
-	case b.Decays:
-		result = blastDecays
-	}
+	w := int32(b.Level.Index)
 	if b.Source != nil {
 		if !l.Bus.Wants(event.KindEntityExplode) {
 			return true
 		}
-		e := event.EntityExplode{ID: idOf(b.Source), At: event.Loc{W: w, X: b.At.X, Y: b.At.Y, Z: b.At.Z}, Blocks: b.Blocks, Yield: b.Yield, Result: result}
+		e := event.EntityExplode{ID: idOf(b.Source), At: event.Loc{W: w, X: b.At.X, Y: b.At.Y, Z: b.At.Z}, Blocks: b.Blocks, Yield: b.Yield, Result: uint8(b.How)}
 		l.Bus.Fire(&e)
 		b.Blocks, b.Yield = e.Blocks, e.Yield
 		return !e.Cancelled
@@ -319,7 +315,7 @@ func (l Events) Exploding(b *blocks.Blast) bool {
 		return true
 	}
 	at := geom.BlockPos{X: floor(b.At.X), Y: floor(b.At.Y), Z: floor(b.At.Z)}
-	e := event.BlockExplode{W: w, Block: at, S: b.Block, Result: result, Blocks: b.Blocks, Yield: b.Yield}
+	e := event.BlockExplode{W: w, Block: at, S: b.Block, Result: uint8(b.How), Blocks: b.Blocks, Yield: b.Yield}
 	l.Bus.Fire(&e)
 	b.Blocks, b.Yield = e.Blocks, e.Yield
 	return !e.Cancelled

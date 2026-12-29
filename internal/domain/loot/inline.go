@@ -26,6 +26,13 @@ func (t *Tables) Predicate(v any) (func(*Context) bool, error) {
 	return holds, n.Err()
 }
 
+// Key returns the condition about an item that opens a lock.
+func (t *Tables) Key(v any) (func(item.Stack) bool, error) {
+	n := datafile.Of(v)
+	fits := t.Item(n)
+	return fits, n.Err()
+}
+
 // Number returns a number that a command writes out, or names in a folder of the datapacks, whole and as a fraction.
 func (t *Tables) Number(v any, folder string) (whole func(*Context) int32, real func(*Context) float32, err error) {
 	var n datafile.Node

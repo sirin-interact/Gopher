@@ -49,6 +49,8 @@ type Listener interface {
 
 	// Becoming is asked before a block turns into another one by itself. from is where the change comes from.
 	Becoming(at Place, to registry.State, why Reason, from geom.BlockPos) bool
+	// Forming is asked before a being turns a block into another one, such as water into ice.
+	Forming(at Place, to registry.State, by *entity.Entity) bool
 	Flowing(at Place, to geom.BlockPos, side geom.Face) bool
 	Decaying(at Place) bool
 	Burning(at Place, from geom.BlockPos) bool
@@ -185,9 +187,18 @@ type Blast struct {
 	Block  registry.State // of the block that exploded
 	Blocks []geom.BlockPos
 	Yield  float32 // share of the blocks that drop something
-	Spares bool    // it breaks nothing
-	Decays bool    // blocks near its middle leave less
+	How    BlastKind
 }
+
+// BlastKind is what an explosion does to blocks, in the order of the plugin API.
+type BlastKind uint8
+
+const (
+	KeepsBlocks BlastKind = iota
+	BreaksBlocks
+	LosesDrops
+	WorksBlocks
+)
 
 // Quiet is a listener that lets everything happen.
 type Quiet struct{}
@@ -208,6 +219,7 @@ func (Quiet) Using(Player, Place, *Click) (bool, bool)                       { r
 func (Quiet) Filling(Player, Place, geom.Face, bool, bool) bool              { return true }
 func (Quiet) Writing(Player, Place, bool, *[4]text.Text) bool                { return true }
 func (Quiet) Becoming(Place, registry.State, Reason, geom.BlockPos) bool     { return true }
+func (Quiet) Forming(Place, registry.State, *entity.Entity) bool             { return true }
 func (Quiet) Flowing(Place, geom.BlockPos, geom.Face) bool                   { return true }
 func (Quiet) Decaying(Place) bool                                            { return true }
 func (Quiet) Burning(Place, geom.BlockPos) bool                              { return true }

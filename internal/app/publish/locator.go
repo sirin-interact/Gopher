@@ -6,12 +6,14 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 // Signal is what the locator bars of others get from a player.
 type Signal struct {
 	Sends, Hears float64 // how far, in blocks
 	Color        int32   // RGB, below 0 for the usual one
+	Style        key.Key // empty for the usual one
 }
 
 const (
@@ -46,6 +48,7 @@ type beacon struct {
 type waypoint struct {
 	round uint64 // the last one that found it
 	color int32
+	style key.Key
 	kind  uint8
 	place geom.BlockPos
 	angle float32
@@ -90,7 +93,7 @@ func (w *worker) locate(v *Viewer) {
 		if !known && len(v.waypoints) >= mostWaypoints {
 			continue
 		}
-		next := waypoint{round: w.p.now, color: b.Color}
+		next := waypoint{round: w.p.now, color: b.Color, style: b.Style}
 		block := geom.BlockPos{X: int32(math.Floor(b.pos.X)), Y: int32(math.Floor(b.pos.Y)), Z: int32(math.Floor(b.pos.Z))}
 		switch chunk := block.Chunk(); {
 		case away >= roughFrom*roughFrom:
@@ -105,7 +108,7 @@ func (w *worker) locate(v *Viewer) {
 		}
 		found++
 		op := trackWaypoint
-		if known && old.kind == next.kind && old.color == next.color {
+		if known && old.kind == next.kind && old.color == next.color && old.style == next.style {
 			op = moveWaypoint
 		}
 		if old.round = next.round; old != next {
@@ -131,6 +134,6 @@ func (w *worker) locate(v *Viewer) {
 const locatorStride = 7
 
 func (w *worker) mark(id entity.UUID, op uint8, x waypoint) {
-	w.waypoint = out.Waypoint{ID: id, Op: op, Kind: x.kind, Color: x.color, Place: x.place, Angle: x.angle}
+	w.waypoint = out.Waypoint{ID: id, Op: op, Kind: x.kind, Color: x.color, Style: x.style, Place: x.place, Angle: x.angle}
 	w.out = w.append(w.out, &w.waypoint)
 }

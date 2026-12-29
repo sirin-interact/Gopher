@@ -226,7 +226,7 @@ func useComposterWith(l *level, p pos, s state, c *Click) result {
 	if l.b.table.Get(s, block.Level) >= compostReady {
 		return passed
 	}
-	if _, ok := l.b.data.Compost(c.Stack.Item); !ok {
+	if _, ok := l.b.env.Items.Compost(c.Stack); !ok {
 		return passed
 	}
 	if l.b.table.Get(s, block.Level) < compostFull {
@@ -239,8 +239,8 @@ func useComposterWith(l *level, p pos, s state, c *Click) result {
 }
 
 // compost puts one item into a composter. The first layer always succeeds.
-func (l *level) compost(p pos, s state, st item.Stack, by being) bool {
-	compost, ok := l.b.data.Compost(st.Item)
+func (l *level) compost(p pos, s state, waste item.Stack, by being) bool {
+	compost, ok := l.b.env.Items.Compost(waste)
 	n := l.b.table.Get(s, block.Level)
 	if !ok || n >= compostFull {
 		return false
@@ -248,9 +248,9 @@ func (l *level) compost(p pos, s state, st item.Stack, by being) bool {
 	raised := n == 0 && compost.Chance > 0 || l.b.rand.Float64() < float64(compost.Chance)
 	layers, up := int32(0), int32(0)
 	if raised {
-		layers = 1
+		layers = max(int32(compost.Layers), 1)
 	}
-	if !l.b.env.Listener.Composting(l.place(p, s), st, by, &layers) || l.get(p) != s {
+	if !l.b.env.Listener.Composting(l.place(p, s), waste, by, &layers) || l.get(p) != s {
 		return false
 	}
 	if layers > 0 {
@@ -301,7 +301,7 @@ func useBed(l *level, p pos, s state, c *Click) result {
 	if l.b.table.Get(s, block.Part) == block.Foot {
 		head, foot = other, p
 	}
-	if !l.explosiveBeds {
+	if !l.bedRule(s).bursts {
 		c.By.Sleep(head)
 		return done
 	}
@@ -310,10 +310,13 @@ func useBed(l *level, p pos, s state, c *Click) result {
 	return done
 }
 
-// useStrawBed is only for sleeping, whatever happens to other beds in the dimension.
+// useStrawBed is only for sleeping. Where nobody can, the bed falls apart without a bang.
 func useStrawBed(l *level, p pos, s state, c *Click) result {
-	if l.explosiveBeds {
-		return passed
+	if other := block.Next(p, l.otherHalf(s)); l.straws.bursts && l.completes(s, l.get(other)) {
+		l.remove(other, rigid)
+		l.remove(p, notify)
+		l.sound(p, l.b.soundNamed("minecraft:block.straw_bed.break_leave"), 1, 1, 0)
+		return done
 	}
 	return useBed(l, p, s, c)
 }
@@ -555,6 +558,16 @@ func tiltDripleaf(l *level, p pos, s state, to int, sound registry.ID, delay int
 	}
 	if delay > 0 {
 		l.schedule(p, s, delay)
+	}
+}
+
+func struckDripleaf(l *level, p pos, s state, _ being, _ face, _ geom.Vec3) {
+	tiltDripleaf(l, p, s, block.TiltFull, l.b.sounds.DripleafDown, 100)
+}
+
+func struckAmethyst(l *level, p pos, _ state, _ being, _ face, _ geom.Vec3) {
+	for _, sound := range [...]registry.ID{l.b.sounds.AmethystHit, l.b.sounds.AmethystChime} {
+		l.sound(p, sound, 1, 0.5+l.b.rand.Float32()*1.2, 0)
 	}
 }
 

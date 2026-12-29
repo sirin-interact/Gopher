@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x4ea3c039a5122644
+const Schema uint64 = 0x38063efac400f053
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -922,7 +922,7 @@ func readGuest(args *msg.Reader) (v plugapi.Guest) {
 	return v
 }
 
-var ops = [812]Op{
+var ops = [818]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -1165,6 +1165,12 @@ var ops = [812]Op{
 	808: {Name: "who.transfer", Thread: Free, Oneway: true, run: opWhoTransfer},
 	809: {Name: "who.links", Thread: Free, Oneway: true, run: opWhoLinks},
 	810: {Name: "who.details", Thread: Free, Oneway: true, run: opWhoDetails},
+	812: {Name: "server.setLinks", Thread: Free, Oneway: true, run: opServerSetLinks},
+	813: {Name: "server.links", Thread: Sync, Oneway: false, run: opServerLinks},
+	814: {Name: "player.list", Thread: Free, Oneway: true, run: opPlayerList},
+	815: {Name: "player.words", Thread: Free, Oneway: true, run: opPlayerWords},
+	816: {Name: "player.hurt", Thread: Free, Oneway: true, run: opPlayerHurt},
+	817: {Name: "player.look", Thread: Free, Oneway: true, run: opPlayerLook},
 	811: {Name: "player.reconfigure", Thread: Main, Oneway: false, run: opPlayerReconfigure},
 }
 
@@ -4080,6 +4086,69 @@ func opWhoDetails(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return err
 }
 
+func opServerSetLinks(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	links := readList(args, 6, readWebLink)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.ServerSetLinks(links)
+	res.Reset()
+	return err
+}
+
+func opServerLinks(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerLinks()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeWebLink)
+	return nil
+}
+
+func opPlayerList(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, others, on := args.I32(), readList(args, 4, (*msg.Reader).I32), args.Bool()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerList(p, others, on)
+	res.Reset()
+	return err
+}
+
+func opPlayerWords(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, what, words := args.I32(), args.U8(), readList(args, 4, (*msg.Reader).Str)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerWords(p, what, words)
+	res.Reset()
+	return err
+}
+
+func opPlayerHurt(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, yaw := args.I32(), args.F32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerHurt(p, yaw)
+	res.Reset()
+	return err
+}
+
+func opPlayerLook(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, from, at, id, to := args.I32(), args.U8(), args.Vec(), args.I32(), args.U8()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerLook(p, from, at, id, to)
+	res.Reset()
+	return err
+}
+
 func opPlayerReconfigure(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	p := args.I32()
 	if err := args.End(); err != nil {
@@ -4526,6 +4595,7 @@ var events = [409]Event{
 	359: {Name: "GuestPack", Async: false, write: eventGuestPack, read: answerGuestPack},
 	360: {Name: "CookieAnswer", Async: false, write: eventCookieAnswer, read: answerCookieAnswer},
 	361: {Name: "GuestSettings", Async: false, write: eventGuestSettings, read: answerGuestSettings},
+	362: {Name: "LinksSend", Async: false, write: eventLinksSend, read: answerLinksSend},
 	290: {Name: "ServerQuery", Async: true, write: eventServerQuery, read: answerServerQuery},
 	291: {Name: "LootRefill", Async: false, write: eventLootRefill, read: answerLootRefill},
 	250: {Name: "PlayerPick", Async: false, write: eventPlayerPick, read: answerPlayerPick},
@@ -4533,8 +4603,13 @@ var events = [409]Event{
 	252: {Name: "BeaconEffect", Async: false, write: eventBeaconEffect, read: answerBeaconEffect},
 	253: {Name: "PlayerEditBook", Async: false, write: eventPlayerEditBook, read: answerPlayerEditBook},
 	254: {Name: "PlayerNameEntity", Async: false, write: eventPlayerNameEntity, read: answerPlayerNameEntity},
+	345: {Name: "BlockLock", Async: false, write: eventBlockLock, read: answerBlockLock},
 	300: {Name: "DataRenewed", Async: false, write: eventDataRenewed, read: answerDataRenewed},
 	301: {Name: "PlayerSpectate", Async: false, write: eventPlayerSpectate, read: answerPlayerSpectate},
+	330: {Name: "BucketEntity", Async: false, write: eventBucketEntity, read: answerBucketEntity},
+	331: {Name: "SmashAttack", Async: false, write: eventSmashAttack, read: answerSmashAttack},
+	332: {Name: "SpinAttack", Async: false, write: eventSpinAttack, read: answerSpinAttack},
+	333: {Name: "Riptide", Async: false, write: eventRiptide, read: answerRiptide},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -9108,6 +9183,30 @@ func answerGuestSettings(args *msg.Reader, ev event.Event) error {
 	return args.End()
 }
 
+func eventLinksSend(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.LinksSend)
+	if !ok {
+		return false
+	}
+	writeGuest(res, e.Who)
+	writeList(res, e.Links, writeWebLink)
+	return true
+}
+
+func answerLinksSend(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.LinksSend)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Links = readList(args, 6, readWebLink)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
 func eventServerQuery(res *msg.Writer, ev event.Event) bool {
 	e, ok := ev.(*event.ServerQuery)
 	if !ok {
@@ -9341,6 +9440,56 @@ func answerPlayerNameEntity(args *msg.Reader, ev event.Event) error {
 	return err
 }
 
+func eventBlockLock(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.BlockLock)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.Item(e.Key)
+	res.U8(e.Verdict)
+	writeOpt(res, e.Said, (*msg.Writer).Text)
+	res.Str(e.Sound)
+	res.U8(e.Source)
+	res.F32(e.Volume)
+	res.F32(e.Pitch)
+	return true
+}
+
+func answerBlockLock(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x7f)
+	e := ev.(*event.BlockLock)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Key = args.Item()
+	}
+	if changed&0x2 != 0 {
+		next.Verdict = args.U8()
+	}
+	if changed&0x4 != 0 {
+		next.Said = readOpt(args, (*msg.Reader).Text)
+	}
+	if changed&0x8 != 0 {
+		next.Sound = args.Str()
+	}
+	if changed&0x10 != 0 {
+		next.Source = args.U8()
+	}
+	if changed&0x20 != 0 {
+		next.Volume = args.F32()
+	}
+	if changed&0x40 != 0 {
+		next.Pitch = args.F32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
 func eventDataRenewed(res *msg.Writer, ev event.Event) bool {
 	e, ok := ev.(*event.DataRenewed)
 	if !ok {
@@ -9380,4 +9529,80 @@ func answerPlayerSpectate(args *msg.Reader, ev event.Event) error {
 	}
 	e.Cancelled = changed>>31 != 0
 	return err
+}
+
+func eventBucketEntity(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.BucketEntity)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.ID)
+	res.Item(e.It)
+	res.Item(e.Made)
+	res.U8(e.Hand)
+	return true
+}
+
+func answerBucketEntity(args *msg.Reader, ev event.Event) error {
+	ev.(*event.BucketEntity).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventSmashAttack(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.SmashAttack)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Target)
+	res.Item(e.It)
+	res.Bool(e.Usual)
+	res.U8(e.Result)
+	return true
+}
+
+func answerSmashAttack(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.SmashAttack)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Result = args.U8()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
+func eventSpinAttack(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.SpinAttack)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Target)
+	return true
+}
+
+func answerSpinAttack(args *msg.Reader, ev event.Event) error {
+	ev.(*event.SpinAttack).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventRiptide(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.Riptide)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Item(e.It)
+	res.Vec(e.V)
+	return true
+}
+
+func answerRiptide(args *msg.Reader, ev event.Event) error {
+	ev.(*event.Riptide).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
 }

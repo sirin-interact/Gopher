@@ -138,6 +138,13 @@ func (x subject) Flag(name string) bool {
 		return e.Flag(k.flags, flagSprinting)
 	case "is_swimming":
 		return e.Flag(k.flags, flagSwimming)
+	case "is_fall_flying":
+		return e.Flag(k.flags, flagGliding)
+	case "is_in_water":
+		if l := LivingOf(e); l != nil {
+			return l.fluids.Water > 0
+		}
+		return false
 	case "is_flying":
 		p, ok := e.Logic.(*Player)
 		return ok && p.Abilities.Flying || e.Flag(k.flags, flagGliding)

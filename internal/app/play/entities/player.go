@@ -56,6 +56,7 @@ type Player struct {
 	LastDeath *Spot // nil when it never died
 	Home      *Home // nil for the spawn of the world
 	Sleepless bool  // the night ends without its sleep
+	Away      bool  // it watches the end of the game, and nothing hurts it
 	Keys      uint8 // that its client holds down, as in in.Input
 	// HealthScale is what the own client believes the most health to be, 0 for the truth.
 	HealthScale float32
@@ -80,7 +81,11 @@ type Player struct {
 	sleeps      bool
 	slept       int32
 	pauses      []pause
-	keepsLevels bool // when it respawns
+	seeks       bool      // the way for an eye of ender
+	spin        twirl     // with a trident
+	glided      int32     // ticks of its flight
+	flew        geom.Vec3 // in the last move of a flight, without up and down
+	keepsLevels bool      // when it respawns
 	legacy      Legacy
 	dying       bool
 	afterwards  []func()
@@ -288,6 +293,10 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		s.rot(e, &p.Living)
 	} else {
 		p.wear(s)
+		s.enchant(r, e, &p.Living)
+		s.spins(r, p)
+		s.checkCompasses(r, p)
+		s.breatheAhead(p)
 		p.pluck(s)
 		s.tickUsing(p)
 		if p.sleeps {

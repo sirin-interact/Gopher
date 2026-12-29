@@ -82,6 +82,7 @@ func (s *Entities) Stab(p *Player) bool {
 	}
 	s.spearSounds(p, about, hit)
 	p.Tire(attackCost)
+	s.lunges(p, MainHand, st)
 	return true
 }
 

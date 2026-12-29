@@ -143,9 +143,10 @@ func (b *Bot) dead() {
 		return
 	}
 	b.deadTicks = 0
-	const performRespawn = 0
 	b.send("client_command", func(w *wire.Writer) { w.VarInt(performRespawn) })
 }
+
+const performRespawn = 0
 
 // steer turns towards the goal and returns the keys that are held down.
 func (b *Bot) steer() (input uint8) {

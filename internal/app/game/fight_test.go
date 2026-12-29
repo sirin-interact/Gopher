@@ -2,6 +2,7 @@ package game
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -394,6 +395,72 @@ func TestBedsOfEveryVersion(t *testing.T) {
 	})
 }
 
+func TestSticksAndBooks(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		a := r.join("Alice")
+		who, p := a.person(), a.at()
+		at := geom.BlockPos{X: int32(p.X) + 2, Y: int32(p.Y), Z: int32(p.Z)}
+		r.must(fmt.Sprintf("setblock %d %d %d minecraft:oak_log", at.X, at.Y, at.Z))
+		r.must("give Alice minecraft:knowledge_book[minecraft:recipes=['minecraft:stick']]")
+		a.push(in.Use{})
+		a.settle()
+		r.do(func() {
+			if !r.progress.Knows(who.body.Entity, "minecraft:stick") || !who.screen.Inv.Get(0).Empty() {
+				t.Errorf("Alice knows sticks %v and holds %v", r.progress.Knows(who.body.Entity, "minecraft:stick"), who.screen.Inv.Get(0))
+			}
+		})
+		r.must("op Alice")
+		r.must("gamemode creative Alice")
+		r.must("give Alice minecraft:debug_stick")
+		a.push(in.Dig{Action: in.StartDig, Pos: at, Face: geom.Up})
+		a.settle()
+		a.push(in.UseOn{Pos: at, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}})
+		a.settle()
+		if axis, ok := r.blockName(at, "axis"); !ok || axis != "z" {
+			t.Errorf("the log lies along %q", axis)
+		}
+		for _, what := range []string{"select", "update"} {
+			if !has(a, func(m *out.SystemChat) bool { return m.ActionBar && strings.Contains(plain(m.Text), what) }) {
+				t.Errorf("nobody tells Alice about %s", what)
+			}
+		}
+	})
+}
+
+func TestStrawBeds(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		if r.data.ID("minecraft:block", "minecraft:straw_bed") < 0 {
+			return
+		}
+		a := r.join("Alice")
+		who, p := a.person(), a.at()
+		foot := geom.BlockPos{X: int32(p.X) + 1, Y: int32(p.Y), Z: int32(p.Z)}
+		r.must("time set midnight")
+		a.settle()
+		r.must(fmt.Sprintf("setblock %d %d %d minecraft:straw_bed[part=foot,facing=east] strict", foot.X, foot.Y, foot.Z))
+		r.must(fmt.Sprintf("setblock %d %d %d minecraft:straw_bed[part=head,facing=east] strict", foot.X+1, foot.Y, foot.Z))
+		a.push(in.UseOn{Pos: foot, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}})
+		a.settle()
+		r.do(func() {
+			if _, asleep := who.body.Asleep(); !asleep || who.body.Home != nil {
+				t.Fatalf("Alice sleeps %v and has the home %+v", asleep, who.body.Home)
+			}
+			r.entities.WakeUp(who.body)
+		})
+		a.settle()
+		r.do(func() {
+			for dx := range int32(2) {
+				if s, _ := who.session.Level().Blocks.Get(geom.BlockPos{X: foot.X + dx, Y: foot.Y, Z: foot.Z}); s != 0 {
+					t.Errorf("%s is left of the bed", r.data.BlockOf(s).Key)
+				}
+			}
+		})
+		if len(r.of("minecraft:item")) != 0 {
+			t.Error("the bed drops something")
+		}
+	})
+}
+
 func (p *person) back() (alive bool) {
 	p.game.opt.Engine.Post(func() {})
 	return !p.body.Dead() && p.body.Removed == entity.Alive
@@ -524,10 +591,40 @@ func TestTheEndOfEveryVersion(t *testing.T) {
 		}
 		a.confirm()
 		a.wait(15)
+		// A new gateway finds its other end by itself, and a pearl gets through.
+		near := block.At(a.at())
+		fresh := geom.BlockPos{X: near.X + 5, Y: near.Y + 6, Z: near.Z}
+		r.do(func() {
+			r.blocks.Set(end, fresh, stateOf(r.data, "minecraft:end_gateway"), true)
+			r.entities.Shoot(end, entities.Shot{Kind: r.entities.Types.ID("minecraft:ender_pearl"), By: who.body.Entity, At: geom.Vec3{X: float64(near.X) + 0.5, Y: float64(fresh.Y) + 0.8, Z: float64(near.Z) + 0.5}, Way: geom.Vec3{X: 1}, Force: 1.5})
+		})
+		r.until("the outer islands", func() bool { at := a.at(); return math.Hypot(at.X, at.Z) > 700 })
+		r.do(func() {
+			exit, _ := r.blocks.Saved(end, fresh).Get("exit_portal")
+			far, ok := exit.([]int32)
+			if !ok || math.Hypot(float64(far[0]), float64(far[2])) < 700 {
+				t.Fatalf("the gateway leads to %v", exit)
+			}
+			back, _ := r.blocks.Saved(end, geom.BlockPos{X: far[0], Y: far[1], Z: far[2]}).Get("exit_portal")
+			if home, ok := back.([]int32); !ok || home[0] != fresh.X || home[1] != fresh.Y {
+				t.Errorf("the gateway there leads to %v", back)
+			}
+		})
+		a.confirm()
+		a.wait(15)
 		r.do(func() {
 			here := block.At(who.body.Body.Pos)
 			r.blocks.Set(end, here, stateOf(r.data, "minecraft:end_portal"), true)
 		})
+		r.until("the credits", func() (rolls bool) {
+			r.do(func() { rolls = who.watched != nil })
+			return rolls
+		})
+		a.wait(5)
+		if level() != theEnd {
+			t.Error("Alice is home before the credits end")
+		}
+		a.push(in.Respawn{})
 		r.until("the way home", func() bool { return level() == overworld })
 		if at := a.at(); at.X < 8 || at.X > 11 || at.Z < 8 || at.Z > 11 {
 			t.Errorf("Alice comes home to %+v", at)

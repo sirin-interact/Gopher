@@ -15,10 +15,25 @@ import (
 
 // Blasts lets things explode.
 type Blasts interface {
-	// Explode hurts what is near and breaks blocks unless it spares them. source is what explodes.
-	Explode(l *tick.Level, at geom.Vec3, power float32, fire, spares bool, source *entity.Entity)
-	// Gust pushes everybody near away and does no harm.
-	Gust(l *tick.Level, at geom.Vec3, power, push float32, source *entity.Entity)
+	Explode(l *tick.Level, x Blast)
+}
+
+// Blast is an explosion. It hurts what is near and breaks blocks.
+type Blast struct {
+	At     geom.Vec3
+	Power  float32
+	Fire   bool
+	Spares bool    // blocks stay whole
+	Push   float32 // it pushes with this force, 0 for a real explosion
+
+	Works        bool          // it does not break blocks but works them, such as buttons and doors
+	Walls        []registry.ID // when it works blocks, only these let nothing through; nil for the usual ones
+	Harm         key.Key       // damage type of one that pushes and hurts, empty when it does not hurt
+	Small, Large registry.ID   // particles, 0 for the usual ones
+	Sound        registry.ID   // 0 for the usual one
+
+	Source *entity.Entity // what explodes
+	By     *entity.Entity // who is to blame, nil when that is Source or nobody
 }
 
 // --- creepers -----------------------------------------------------------------------------------------------------------
@@ -124,7 +139,7 @@ func explodes(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		return
 	}
 	if s.env.Blasts != nil {
-		s.env.Blasts.Explode(l, e.Body.Pos, power, fire, !s.rule(l, "minecraft:mob_griefing"), e)
+		s.env.Blasts.Explode(l, Blast{At: e.Body.Pos, Power: power, Fire: fire, Spares: !s.rule(l, "minecraft:mob_griefing"), Source: e})
 	}
 	if alive(e) {
 		s.exitAs(e, entity.Killed, Exploded)

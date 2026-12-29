@@ -1,9 +1,5 @@
 allowed-connection-ids: ''
-bug-report-link: ''
-enable-code-of-conduct: false
 enable-legacy-status: true
-initial-disabled-packs: ''
-initial-enabled-packs: vanilla
 key-rotation-period-seconds: 60
 management-server-allowed-origins: ''
 management-server-enabled: false
@@ -12,5 +8,4 @@ management-server-port: 0
 management-server-tls-enabled: true
 management-server-tls-keystore: ''
 management-server-tls-keystore-password: ''
-status-contact-details: ''
 status-heartbeat-interval: 0

@@ -98,6 +98,8 @@ type Beings interface {
 	Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity
 	// Hatch lets an animal or monster appear. why is a reason in the words of the plugin API. It fails when a plugin objects.
 	Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) bool
+	// Pour lets the being out of a bucket.
+	Pour(l *tick.Level, at geom.BlockPos, bucket item.Stack)
 	// Release lets one being out of a spawner when there is room for it.
 	Release(at Place, b *Brood) Birth
 	// Hang shows an item in the air that is going to fall. It is not saved. It returns nil in versions that do not have this.
@@ -191,6 +193,11 @@ type Items interface {
 	// Bottled returns a bottle of water, and IsWater recognises one.
 	Bottled() item.Stack
 	IsWater(item.Stack) bool
+	// Compost, Dispense and Transformer tell what a stack is good for in a composter, in a dispenser and on blocks.
+	// Dispense returns nil for what is only thrown out, Transformer "" for what changes no blocks.
+	Compost(item.Stack) (registry.Compost, bool)
+	Dispense(item.Stack) *registry.Dispense
+	Transformer(item.Stack) string
 	// FitsInBox is false for what may not go into a shulker box, such as another one.
 	FitsInBox(item.Stack) bool
 	// Imprint returns what a stack carries for the block entity it becomes, such as a name or the content of a shulker

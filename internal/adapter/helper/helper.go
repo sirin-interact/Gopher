@@ -93,6 +93,7 @@ type Seeds struct {
 // Helper implements port.Generator, port.Upgrader and anvil.EntityUpgrader. All methods may be called from any goroutine except the tick goroutine.
 type Helper struct {
 	o        Options
+	packs    string // a folder with datapacks instead of the one of the level
 	farewell time.Duration
 	grudge   time.Duration
 	room     chan struct{} // holds a value for each call, and as many as fit for one that may have crashed the JVM before
@@ -140,8 +141,9 @@ func New(o Options) *Helper {
 	}
 }
 
-// Renew takes over other data of the same version. It must come before the first Open.
-func (h *Helper) Renew(d *registry.Data) { h.o.Data = d }
+// Renew takes over other data of the same version, and the folder with the datapacks that it came from, "" for the one of
+// the level. It must come before the first Open.
+func (h *Helper) Renew(d *registry.Data, packs string) { h.o.Data, h.packs = d, packs }
 
 // Open lets Generate and Chunk work for a world.
 func (h *Helper) Open(w World) error {

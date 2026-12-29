@@ -17,6 +17,30 @@ import (
 
 // orders are fields of entity.setMeta that nobody keeps: they make something happen. They report false for a value that does not fit.
 var orders = map[string]func(a *API, e *entity.Entity, v any) (bool, error){
+	"active": func(a *API, e *entity.Entity, _ any) (bool, error) {
+		s := a.game.Sessions.Of(e.ID)
+		if s != nil {
+			s.Wake()
+		}
+		return s != nil, nil
+	},
+	"post_effects": func(a *API, e *entity.Entity, v any) (bool, error) {
+		list, _ := v.(*nbt.List)
+		names := make([]key.Key, 0, list.Len())
+		for i := range list.Len() {
+			if name, ok := list.Items[i].(string); ok {
+				names = append(names, key.Key(name))
+			}
+		}
+		if a.game.PostEffects == nil {
+			return false, ErrUnsupported
+		}
+		_, isPlayer := e.Logic.(*entities.Player)
+		if isPlayer {
+			a.game.PostEffects(e, names)
+		}
+		return isPlayer, nil
+	},
 	"effect":  (*API).playEffect,
 	"swing":   (*API).swing,
 	"explode": (*API).blowUp,
@@ -38,6 +62,7 @@ var orders = map[string]func(a *API, e *entity.Entity, v any) (bool, error){
 		}
 		return ok, nil
 	},
+	"target_location": (*API).pointEye,
 	"sleepingIgnored": func(_ *API, e *entity.Entity, v any) (bool, error) {
 		n, ok := nbt.AsInt64(v)
 		if p, isPlayer := e.Logic.(*entities.Player); isPlayer && ok {
@@ -47,9 +72,25 @@ var orders = map[string]func(a *API, e *entity.Entity, v any) (bool, error){
 	},
 }
 
+// pointEye takes the place that an eye of ender flies to, and whether its time begins again.
+func (a *API) pointEye(e *entity.Entity, v any) (bool, error) {
+	c, _ := v.(*nbt.Compound)
+	list, _ := c.List("Pos")
+	fresh, _ := c.Bool("fresh")
+	if list.Len() != 3 {
+		return false, nil
+	}
+	var at [3]float64
+	for i := range at {
+		at[i], _ = nbt.AsFloat64(list.Items[i])
+	}
+	return finite(at[:]...) && a.game.Entities.PointEye(e, geom.Vec3{X: at[0], Y: at[1], Z: at[2]}, fresh), nil
+}
+
 // told are fields of entity.meta that players or their clients say about themselves.
 var told = map[string]func(p *entities.Player, s *session.Player, a *API) any{
 	"locale":             func(_ *entities.Player, s *session.Player, _ *API) any { return s.Settings().Locale },
+	"idle":               func(_ *entities.Player, s *session.Player, _ *API) any { return int64(s.Idle()) },
 	"transferred":        func(_ *entities.Player, s *session.Player, _ *API) any { return truth(s.Transferred()) },
 	"brand":              func(_ *entities.Player, s *session.Player, _ *API) any { return s.Brand() },
 	"clientViewDistance": func(_ *entities.Player, s *session.Player, _ *API) any { return int32(s.Settings().ViewDistance) },

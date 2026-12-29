@@ -204,6 +204,7 @@ const (
 	KindGuestPack               Kind = 359
 	KindCookieAnswer            Kind = 360
 	KindGuestSettings           Kind = 361
+	KindLinksSend               Kind = 362
 	KindServerQuery             Kind = 290
 	KindLootRefill              Kind = 291
 	KindPlayerPick              Kind = 250
@@ -211,8 +212,13 @@ const (
 	KindBeaconEffect            Kind = 252
 	KindPlayerEditBook          Kind = 253
 	KindPlayerNameEntity        Kind = 254
+	KindBlockLock               Kind = 345
 	KindDataRenewed             Kind = 300
 	KindPlayerSpectate          Kind = 301
+	KindBucketEntity            Kind = 330
+	KindSmashAttack             Kind = 331
+	KindSpinAttack              Kind = 332
+	KindRiptide                 Kind = 333
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -275,6 +281,12 @@ type MapInfo struct {
 	Tracking  bool
 	Unlimited bool
 	Locked    bool
+}
+
+type WebLink struct {
+	Kind  uint8
+	Title *text.Text
+	Url   string
 }
 
 type DeathCry struct {
@@ -2234,6 +2246,13 @@ type GuestSettings struct { // event 361
 
 func (*GuestSettings) Kind() Kind { return KindGuestSettings }
 
+type LinksSend struct { // event 362
+	Who   Guest
+	Links []WebLink // mut
+}
+
+func (*LinksSend) Kind() Kind { return KindLinksSend }
+
 type ServerQuery struct { // event 290
 	Address  string
 	Full     bool
@@ -2319,6 +2338,21 @@ type PlayerNameEntity struct { // event 254
 
 func (*PlayerNameEntity) Kind() Kind { return KindPlayerNameEntity }
 
+type BlockLock struct { // event 345
+	P       int32
+	W       int32
+	Block   geom.BlockPos
+	Key     item.Stack // mut
+	Verdict uint8      // mut
+	Said    *text.Text // mut
+	Sound   string     // mut
+	Source  uint8      // mut
+	Volume  float32    // mut
+	Pitch   float32    // mut
+}
+
+func (*BlockLock) Kind() Kind { return KindBlockLock }
+
 type DataRenewed struct { // event 300
 	Files  []byte
 	Plugin bool
@@ -2334,3 +2368,41 @@ type PlayerSpectate struct { // event 301
 }
 
 func (*PlayerSpectate) Kind() Kind { return KindPlayerSpectate }
+
+type BucketEntity struct { // event 330
+	Cancel
+	P    int32
+	ID   int32
+	It   item.Stack
+	Made item.Stack
+	Hand uint8
+}
+
+func (*BucketEntity) Kind() Kind { return KindBucketEntity }
+
+type SmashAttack struct { // event 331
+	ID     int32
+	Target int32
+	It     item.Stack
+	Usual  bool
+	Result uint8 // mut
+}
+
+func (*SmashAttack) Kind() Kind { return KindSmashAttack }
+
+type SpinAttack struct { // event 332
+	Cancel
+	ID     int32
+	Target int32
+}
+
+func (*SpinAttack) Kind() Kind { return KindSpinAttack }
+
+type Riptide struct { // event 333
+	Cancel
+	P  int32
+	It item.Stack
+	V  geom.Vec3
+}
+
+func (*Riptide) Kind() Kind { return KindRiptide }

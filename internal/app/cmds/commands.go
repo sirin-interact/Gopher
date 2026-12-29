@@ -62,6 +62,7 @@ type Env struct {
 	Templates   Templates
 	Painter     Painter
 	Cameras     Cameras
+	Marks       Marks
 	Interests   Interests
 	Check       func(out.Message) error // whether a message can be sent; may be nil
 	Packs       Packs                   // nil when the datapacks stay as they are
@@ -148,6 +149,9 @@ func New(env Env) *Commands {
 	c.addPlace()
 	c.addDatapacks()
 	c.addSpectate()
+	c.addTransfer()
+	c.addWaypoint()
+	c.addPostEffect()
 	c.addDialog()
 	c.addFetchProfile()
 	c.readFunctions()

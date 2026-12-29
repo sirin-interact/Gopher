@@ -2,6 +2,7 @@ package blocks
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -23,13 +24,20 @@ type Explosion struct {
 	Source *entity.Entity
 	By     *entity.Entity // who is to blame
 	Block  registry.State // the block that exploded, air without one
-	Gust   float32        // it only pushes, with this force, 0 for a real explosion
+	Gust   float32        // it pushes with this force, 0 for a real explosion
+
+	Works        bool          // it does not break blocks but works them, such as buttons and doors
+	Walls        []registry.ID // when it works blocks, only these let nothing through; nil for the usual ones
+	Harm         key.Key       // damage type of a gust that hurts; empty for one that does not
+	Small, Large registry.ID   // particles, 0 for the usual ones
+	Sound        registry.ID   // 0 for the usual one
 }
 
 // Explode lets something explode. It reports false when a listener forbade it.
 func (b *Blocks) Explode(l *tick.Level, x Explosion) bool {
 	return b.of(l).explode(&explosion{
 		at: x.At, power: x.Power, fire: x.Fire, spares: x.Spares, decay: x.Decay, source: x.Source, by: x.By, block: x.Block, gust: x.Gust,
+		works: x.Works, walls: x.Walls, harm: x.Harm, particles: [2]registry.ID{x.Small, x.Large}, sound: x.Sound,
 	})
 }
 
@@ -42,6 +50,11 @@ type explosion struct {
 	source, by being
 	block      state
 	gust       float32
+	works      bool
+	walls      []registry.ID
+	harm       key.Key
+	particles  [2]registry.ID
+	sound      registry.ID
 	broken     []pos
 	seen       []uint64 // places the rays reached, one bit each
 	corner     pos
@@ -68,20 +81,28 @@ func (l *level) explode(x *explosion) bool {
 	if x.decay {
 		x.yield = min(1/x.power, 1)
 	}
-	if !x.spares {
+	if x.works && x.walls == nil {
+		x.walls = l.b.data.TagsOf("minecraft:block")["minecraft:blocks_wind_charge_explosions"]
+	}
+	if !x.spares || x.works {
 		l.findBroken(x)
 	}
 	// A listener protects blocks, not beings. Those are hurt before it is asked.
 	pushed := l.hurtNear(x)
-	if x.gust > 0 {
+	if x.gust > 0 && !x.works {
 		l.showBlast(x, pushed)
 		return true
 	}
-	blast := &Blast{Level: l.Level, At: x.at, Source: x.source, Block: x.block, Blocks: x.broken, Yield: x.yield, Spares: x.spares, Decays: x.decay}
+	blast := &Blast{Level: l.Level, At: x.at, Source: x.source, Block: x.block, Blocks: x.broken, Yield: x.yield, How: x.how()}
 	if !l.b.env.Listener.Exploding(blast) {
 		return false
 	}
-	x.broken, x.yield = blast.Blocks, blast.Yield
+	if x.broken, x.yield = blast.Blocks, blast.Yield; x.works {
+		l.workBlown(x)
+		x.broken = nil
+		l.showBlast(x, pushed)
+		return true
+	}
 	l.breakBlown(x)
 	if x.fire {
 		for _, p := range x.broken {
@@ -122,7 +143,12 @@ func (l *level) findBroken(x *explosion) {
 					if !ok || !l.inside(p) {
 						break
 					}
-					if !l.b.table.Any(s, registry.Air) {
+					switch {
+					case x.works:
+						if slices.Contains(x.walls, l.b.table.Block(s)) {
+							force = 0
+						}
+					case !l.b.table.Any(s, registry.Air):
 						force -= (l.toughness(s) + 0.3) * 0.3
 					}
 					if force > 0 && !l.b.table.Any(s, registry.Air) && x.reach(p) {
@@ -197,10 +223,16 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 		} else if x.block != block.Air {
 			source = "minecraft:bad_respawn_point"
 		}
+		if x.harm != "" {
+			source = x.harm
+		}
+		if x.gust == 0 || x.harm != "" {
+			if l.b.env.Beings.Hurt(e, source, damage, x.by, x.source); e.Removed != entity.Alive {
+				continue
+			}
+		}
 		if x.gust > 0 {
 			force *= float64(x.gust)
-		} else if l.b.env.Beings.Hurt(e, source, damage, x.by, x.source); e.Removed != entity.Alive {
-			continue
 		}
 		if who.Living && l.settings.NoKnockback {
 			continue
@@ -211,6 +243,59 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 		pushed[e.ID] = push
 	}
 	return pushed
+}
+
+func (x *explosion) how() BlastKind {
+	switch {
+	case x.works:
+		return WorksBlocks
+	case x.spares:
+		return KeepsBlocks
+	case x.decay:
+		return LosesDrops
+	}
+	return BreaksBlocks
+}
+
+// workBlown presses the buttons, opens the doors and blows out the candles that a gust reaches.
+func (l *level) workBlown(x *explosion) {
+	order := append([]pos(nil), x.broken...)
+	l.b.rand.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
+	for _, p := range order {
+		s := l.get(p)
+		if k := l.kind(s); k.gusted != nil {
+			done := l.b.acting(x.by, p)
+			k.gusted(l, p, s)
+			done()
+		}
+	}
+}
+
+func gustedDoor(l *level, p pos, s state) {
+	t := l.b.table
+	if t.Is(s, block.Powered) || !l.kind(s).wood.byHand && !l.kind(s).is(gate) || l.kind(s).is(door) && t.Get(s, block.Half) != block.Lower {
+		return
+	}
+	open := !t.Is(s, block.Open)
+	l.set(p, t.Put(s, block.Open, open), notify)
+	l.soak(p, s)
+	l.doorSound(p, s, open, nil)
+}
+
+func gustedButton(l *level, p pos, s state) {
+	if !l.b.table.Is(s, block.Powered) {
+		l.press(p, s)
+	}
+}
+
+func gustedLever(l *level, p pos, s state) { useLever(l, p, s, nil) }
+
+func gustedBell(l *level, p pos, s state) { ringBell(l, p, s, l.b.table.Facing(s), l.b.deed.by) }
+
+func gustedCandle(l *level, p pos, s state) {
+	if l.b.table.Is(s, block.Lit) {
+		l.set(p, l.doused(p, s), notify)
+	}
 }
 
 func squared(x, y, z float64) float64 { return x*x + y*y + z*z }
@@ -330,6 +415,12 @@ func (l *level) showBlast(x *explosion, pushed map[entity.ID]geom.Vec3) {
 		if x.power >= 2 {
 			m.Particle = l.b.storm
 		}
+	}
+	if own := x.particles[min(int(x.power/2), 1)]; own > 0 {
+		m.Particle = own
+	}
+	if x.sound > 0 {
+		m.Sound = x.sound
 	}
 	l.b.env.Beings.Blasted(l.Level, m, pushed)
 }

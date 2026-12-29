@@ -668,7 +668,7 @@ func (l *level) composterPorts(list []Port, p pos, side face) []Port {
 	switch {
 	case side == geom.Up && level < compostFull:
 		return append(list, Port{Inventory: compostSlot{l: l, p: p}, Takes: func(s item.Stack) bool {
-			_, ok := l.b.data.Compost(s.Item)
+			_, ok := l.b.env.Items.Compost(s)
 			return ok
 		}})
 	case side == geom.Down && level == compostReady:

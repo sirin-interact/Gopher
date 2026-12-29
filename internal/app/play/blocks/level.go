@@ -54,12 +54,12 @@ type level struct {
 	fits  bool // a block is being fitted to its neighbours
 	blind bool // and one of them is not loaded
 
-	speed         int32 // random ticks per section, for the present tick
-	hot           bool  // water evaporates
-	fastLava      bool
-	anchorsWork   bool
-	explosiveBeds bool
-	infiniburn    block.Set // fire on these never ends
+	speed        int32 // random ticks per section, for the present tick
+	hot          bool  // water evaporates
+	fastLava     bool
+	anchorsWork  bool
+	beds, straws BedRule   // of usual beds and of those made of straw
+	infiniburn   block.Set // fire on these never ends
 }
 
 // change says what happens besides the change itself.
@@ -95,8 +95,7 @@ func (l *level) learn() {
 		}
 	}
 	l.hot, l.fastLava, l.anchorsWork = doc.is("water_evaporates"), doc.is("fast_lava"), doc.is("respawn_anchor_works")
-	rule, _ := doc.Attributes["minecraft:gameplay/bed_rule"].(map[string]any)
-	l.explosiveBeds = rule["explodes"] == true || rule["destroy_on_use"] == true
+	l.beds, l.straws = doc.bedRule("bed_rule"), doc.bedRule("straw_bed_rule")
 }
 
 // get returns the state at p. Places that are not loaded look like air.

@@ -63,8 +63,8 @@ func tickDispenser(l *level, p pos, s state) {
 }
 
 func (b *Blocks) dispenses(s item.Stack) *registry.Dispense {
-	if int(s.Item) < len(b.data.Dispense) {
-		return &b.data.Dispense[s.Item]
+	if how := b.env.Items.Dispense(s); how != nil {
+		return how
 	}
 	return &onlyDrops
 }
@@ -220,9 +220,12 @@ func (d *dispensing) emptyBucket() bool {
 			return false
 		}
 	default:
-		return false
+		if d.l.b.data.InBucket(d.stack.Item) == registry.None {
+			return false
+		}
+		fluid = k.water
 	}
-	if fluid != block.Air && (!d.l.inside(d.front()) || !d.l.pourInto(d.front(), fluid)) {
+	if fluid != block.Air && (!d.l.inside(d.front()) || !d.l.empty(d.front(), fluid, d.stack)) {
 		return false
 	}
 	d.spend(one(k.bucket))
@@ -353,11 +356,11 @@ func (d *dispensing) chargeAnchor() bool {
 func (d *dispensing) transform() bool {
 	l, at := d.l, d.front()
 	s := l.get(at)
-	tool := l.b.data.Items[d.stack.Item].Transformer
+	tool := l.b.env.Items.Transformer(d.stack)
 	for i := range l.b.data.Transforms {
 		t := &l.b.data.Transforms[i]
 		to, ok := t.Change(l.b.table.Block(s))
-		if t.Tool != tool || !ok {
+		if t.Tool != tool || tool == "" || !ok {
 			continue
 		}
 		next := to.To

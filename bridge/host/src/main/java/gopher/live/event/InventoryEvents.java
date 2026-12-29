@@ -14,10 +14,16 @@ import gopher.live.inventory.AnvilTraits;
 import gopher.live.inventory.HostView;
 import gopher.live.player.HostPlayer;
 import gopher.value.item.Stacks;
+import io.papermc.paper.block.LockableTileState;
+import io.papermc.paper.event.block.BlockLockCheckEvent;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.block.Block;
 import org.bukkit.entity.Entity;
 import org.bukkit.event.Event.Result;
 import org.bukkit.event.inventory.ClickType;
@@ -41,6 +47,8 @@ final class InventoryEvents {
     private static final InventoryAction[] ACTIONS =
             Enums.table(InventoryAction.class, SlotAction.values(), InventoryAction.UNKNOWN);
 
+    private static final Sound.Source[] SOURCES = Sound.Source.values();
+
     private InventoryEvents() {}
 
     static void register(EventBridge bridge) {
@@ -50,6 +58,7 @@ final class InventoryEvents {
         bridge.always(Events.InventoryClose.NUMBER);
         bridge.on(Events.InventoryOpen.NUMBER, InventoryEvents::opened, InventoryOpenEvent.class);
         bridge.on(Events.LootRefill.NUMBER, InventoryEvents::refilled, LootableInventoryReplenishEvent.class);
+        bridge.on(Events.BlockLock.NUMBER, InventoryEvents::unlocked, BlockLockCheckEvent.class);
         bridge.on(Events.InventoryDrag.NUMBER, InventoryEvents::dragged, InventoryDragEvent.class);
         bridge.on(Events.InventoryMoveItem.NUMBER, InventoryEvents::moved, InventoryMoveItemEvent.class);
         bridge.on(Events.InventoryPickupItem.NUMBER, InventoryEvents::sucked, InventoryPickupItemEvent.class);
@@ -85,6 +94,33 @@ final class InventoryEvents {
         Bukkit.getPluginManager().callEvent(event);
         if (event.isCancelled() == e.allowed()) {
             e.allowed(!event.isCancelled());
+        }
+    }
+
+    private static void unlocked(Events.BlockLock e) {
+        Block block = Wire.block(e.w(), e.block());
+        if (!(block.getState(false) instanceof LockableTileState)) {
+            return;
+        }
+        Component said = Wire.text(e.said());
+        Sound sound = Sound.sound(Key.key(e.sound()), SOURCES[e.source()], e.volume(), e.pitch());
+        BlockLockCheckEvent event = new BlockLockCheckEvent(block, Wire.player(e.p()), said, sound);
+        Bukkit.getPluginManager().callEvent(event);
+        if (event.isUsingCustomKeyItemStack()) {
+            e.key(Stacks.toWire(event.getKeyItem()));
+        }
+        e.verdict(Wire.number(event.getResult()));
+        if (!Objects.equals(event.getLockedMessage(), said)) {
+            e.said(Wire.text(event.getLockedMessage()));
+        }
+        Sound now = event.getLockedSound();
+        if (now == null) {
+            e.sound("");
+        } else if (!now.equals(sound)) {
+            e.sound(now.name().asString());
+            e.source(now.source().ordinal());
+            e.volume(now.volume());
+            e.pitch(now.pitch());
         }
     }
 

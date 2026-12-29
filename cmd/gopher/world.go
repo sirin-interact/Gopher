@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -47,6 +48,8 @@ func (s *site) newWorld(dir string) *store.NewWorld {
 	return &store.NewWorld{
 		Seed: seed, GameType: int32(c.Gamemode), Difficulty: c.Difficulty, Hardcore: c.Hardcore, Structures: c.Structures,
 		Dimensions: dimensionsOf(s.data, c.LevelType, c.GeneratorSettings, warnf),
+		DataPacks:  slices.DeleteFunc(slices.Clone(c.InitialPacks), func(name string) bool { return name == vanillaPack }), Disabled: c.InitialOff,
+		Features: s.shelf.features(c.InitialPacks),
 	}
 }
 
@@ -186,7 +189,7 @@ func (l *lands) orUsual(dim key.Key, name string) *land {
 func (l *lands) world(dim key.Key, name string) game.World {
 	w := l.orUsual(dim, name)
 	return game.World{
-		Radius: l.config.MaxWorldSize, OpenSigns: w.SignsInSpawnProtection, NoTreasure: !w.TreasureMaps, OldTreasures: w.OldTreasures, Frames: cartography.Frames{Marks: w.FramedMaps.Marks, Every: w.FramedMaps.Every}, PortalFar: !w.PortalSearchScaled, Beings: beingsOf(&w.World, dim), Blocks: blocksOf(&w.World, l.config),
+		Radius: l.config.MaxWorldSize, OpenSigns: w.SignsInSpawnProtection, NoTreasure: !w.TreasureMaps, NoCredits: !w.EndCredits, OldTreasures: w.OldTreasures, Frames: cartography.Frames{Marks: w.FramedMaps.Marks, Every: w.FramedMaps.Every}, PortalFar: !w.PortalSearchScaled, Beings: beingsOf(&w.World, dim), Blocks: blocksOf(&w.World, l.config),
 		Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, Linger: int(w.UnloadDelay / tick.Period), RestsAlone: w.RestsAlone, PortalSearch: w.PortalSearchRadius, Generator: w.generator, AntiXray: publish.AntiXray(w.AntiXray), Reach: func(kind registry.ID) int32 { return w.reach[kind] },
 	}
 }

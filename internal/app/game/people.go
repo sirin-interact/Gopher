@@ -50,6 +50,7 @@ type person struct {
 	counted  uint64 // tick in which its client last got the statistics
 	camera   camera
 	swings   [2]uint64 // until when the main and the other arm swing
+	watched  func()    // goes on after the credits, nil when none are shown
 	pearls   []*pearl
 }
 
@@ -184,6 +185,7 @@ func (g bodies) Leave(e *entity.Entity) {
 	g.entities.Leave(p.body)
 	g.progress.Leave(p.body)
 	delete(g.byBody, e.ID)
+	delete(g.portals.by, e.ID)
 	g.people = slices.DeleteFunc(g.people, func(o *person) bool { return o == p })
 	g.leaveBed(p)
 	g.boards.Leave(p)
@@ -278,6 +280,9 @@ func (g bodies) Own(e *entity.Entity, dst []out.Message) []out.Message {
 	p.screen.Resend()
 	g.atlas.Renew(p.body)
 	g.entities.Refresh(p.body)
+	if list := postEffectsOf(e); len(list) > 0 {
+		dst = append(dst, &out.PostEffects{List: list})
+	}
 	return g.entities.EffectMessages(p.body, append(dst, p.body.Abilities.Message(), &out.HeldSlot{Slot: int32(p.body.Held)}))
 }
 
@@ -427,6 +432,9 @@ func (g *Game) selectSlot(p *person, m in.HeldSlot) {
 }
 
 func (g *Game) respawn(p *person) {
+	if g.rolled(p) {
+		return
+	}
 	id := p.body.ID
 	if _, waits := g.returning[id]; waits || !p.body.Dead() {
 		return

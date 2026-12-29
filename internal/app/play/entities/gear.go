@@ -261,6 +261,7 @@ func (s *Entities) dress(e *entity.Entity, l *Living, now func(slot uint8) item.
 			}
 		}
 		l.Gear[slot] = st
+		s.charm(l, slot, st)
 		changed = append(changed, out.EquipmentSlot{Slot: slot, Item: st})
 	}
 	l.dressed = true

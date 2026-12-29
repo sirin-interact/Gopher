@@ -106,6 +106,7 @@ public final class Shown {
             clearResourcePacks(self);
         }
         for (ResourcePackInfo info : request.packs()) {
+            self.packs().put(info.id(), request.callback());
             pack(self, info.id(), info.uri().toString(), info.hash(), request.prompt(), request.required());
         }
     }

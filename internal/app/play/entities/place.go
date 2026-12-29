@@ -135,6 +135,9 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		s.WakeUp(p)
 		p.put = false
 	}
+	if p, ok := e.Logic.(*Player); ok {
+		p.flew = geom.Vec3{}
+	}
 	if m, ok := e.Logic.(*Mob); ok {
 		m.ground, m.rest = entity.Contact{}, rest{}
 		m.mind.way, m.mind.at = m.mind.way[:0], 0
@@ -238,6 +241,9 @@ func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 	p.went = plus(p.went, d)
 	p.tread(s, d)
 	s.fall(r, e, &p.Living, d)
+	if s.in(r, e) && !p.Dead() {
+		s.crash(r, p, d)
+	}
 	return s.in(r, e) && !p.Dead() && e.Body.Pos == to
 }
 

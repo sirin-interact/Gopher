@@ -257,6 +257,9 @@ func (s *Entities) Dismount(rider *entity.Entity) bool {
 		p.put = true
 	}
 	s.noise(rider, noise.Dismount)
+	if _, ok := vehicle.Logic.(*Cushion); ok && alive(vehicle) {
+		s.play(vehicle, "minecraft:entity.cushion.get_up", 1, 1, true)
+	}
 	return true
 }
 

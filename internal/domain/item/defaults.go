@@ -1,6 +1,8 @@
 package item
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -37,6 +39,11 @@ var defaultDecoders = map[key.Key]wireDecoder{
 	"minecraft:provides_trim_material":   holder("minecraft:trim_material"),
 	"minecraft:instrument":               holder("minecraft:instrument"),
 	"minecraft:jukebox_playable":         holder("minecraft:jukebox_song"),
+	"minecraft:cooking_fuel":             providers("burn_time", "speed_multiplier"),
+	"minecraft:brewing_fuel":             providers("uses", "speed_multiplier"),
+	"minecraft:compostable":              providers("layers"),
+	"minecraft:block_transformer":        transformer,
+	"minecraft:dispense_behavior":        behaviour,
 }
 
 func (c *Catalog) readDefaults() {
@@ -47,6 +54,12 @@ func (c *Catalog) readDefaults() {
 	}
 	seen := map[blob]any{}
 	c.defaults = make([][]Value, len(c.Data.Items))
+	c.models = map[registry.ID][]model{}
+	for _, t := range [...]registry.ID{c.Types.CookingFuel, c.Types.BrewingFuel, c.Types.Compostable, c.Types.DispenseBehavior, c.Types.BlockTransformer} {
+		if t != registry.None {
+			c.models[t] = nil
+		}
+	}
 	c.stackSizes = make([]int32, len(c.Data.Items))
 	for i := range c.Data.Items {
 		components := c.Data.Items[i].Components
@@ -61,6 +74,9 @@ func (c *Catalog) readDefaults() {
 				}
 			}
 			values[k] = Value{Type: v.Type, Data: data}
+			if models, wanted := c.models[v.Type]; wanted && !slices.ContainsFunc(models, func(m model) bool { return equalData(m.data, data) }) {
+				c.models[v.Type] = append(models, model{data, registry.ID(i)})
+			}
 		}
 		c.defaults[i] = values
 		size, _ := c.Default(registry.ID(i), c.Types.MaxStackSize)
@@ -121,6 +137,39 @@ func dyeColor(c *Catalog, wire []byte) (any, bool) {
 func identifier(wire []byte) (any, bool) {
 	n, rest, ok := varInt(wire)
 	return Canonical(string(rest)), ok && int(n) == len(rest)
+}
+
+// providers reads fields that name where their numbers come from.
+func providers(fields ...string) wireDecoder {
+	return func(_ *Catalog, wire []byte) (any, bool) {
+		data := nbt.NewCompound()
+		for _, field := range fields {
+			if len(wire) == 0 || wire[0] != 0 {
+				return nil, false
+			}
+			n, rest, ok := varInt(wire[1:])
+			if !ok || n < 0 || int(n) > len(rest) {
+				return nil, false
+			}
+			data.Put(field, Canonical(string(rest[:n])))
+			wire = rest[n:]
+		}
+		return data, len(wire) == 0
+	}
+}
+
+func transformer(c *Catalog, wire []byte) (any, bool) {
+	id, rest, ok := varInt(wire)
+	name := c.Name("minecraft:block_transformer", registry.ID(id))
+	return string(name), ok && len(rest) == 0 && name != ""
+}
+
+// behaviour reads a name that is sent as NBT.
+func behaviour(_ *Catalog, wire []byte) (any, bool) {
+	if len(wire) < 3 || wire[0] != byte(nbt.String) || int(wire[1])<<8|int(wire[2]) != len(wire)-3 {
+		return nil, false
+	}
+	return Canonical(string(wire[3:])), true
 }
 
 func tag(wire []byte) (any, bool) {

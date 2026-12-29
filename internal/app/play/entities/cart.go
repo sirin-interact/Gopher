@@ -565,7 +565,7 @@ func (s *Entities) burst(e *entity.Entity, x *Cart, speed float64) {
 		return
 	}
 	if s.env.Blasts != nil {
-		s.env.Blasts.Explode(l, e.Body.Pos, power, fire, false, e)
+		s.env.Blasts.Explode(l, Blast{At: e.Body.Pos, Power: power, Fire: fire, Source: e})
 	}
 	if alive(e) {
 		s.exitAs(e, entity.Discarded, Exploded)

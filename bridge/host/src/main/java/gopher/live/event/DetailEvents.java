@@ -15,6 +15,7 @@ import gopher.live.Enums;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
 import gopher.live.entity.HostLiving;
+import gopher.live.player.Clients;
 import gopher.live.player.HostPlayer;
 import gopher.live.world.Places;
 import gopher.synth.Constructors;
@@ -138,6 +139,7 @@ final class DetailEvents {
         bridge.on(Events.EntityPose.NUMBER, DetailEvents::posed, EntityToggleGlideEvent.class, EntityToggleSwimEvent.class);
         bridge.on(Events.ClientState.NUMBER, DetailEvents::told, PlayerClientLoadedWorldEvent.class,
                 PlayerResourcePackStatusEvent.class);
+        bridge.always(Events.ClientState.NUMBER); // the host keeps what becomes of resource packs
         bridge.on(Events.PlayerBedLeave.NUMBER, DetailEvents::rose, PlayerBedLeaveEvent.class);
         bridge.on(Events.EntityPush.NUMBER, DetailEvents::pushed, EntityKnockbackEvent.class,
                 org.bukkit.event.entity.EntityKnockbackEvent.class);
@@ -446,6 +448,9 @@ final class DetailEvents {
 
     private static void told(Events.ClientState e) {
         HostPlayer player = Wire.player(e.p());
+        if (!e.loaded()) {
+            Clients.unpacked(player, e.pack(), e.status());
+        }
         EventBridge.call(e, e.loaded() ? new PlayerClientLoadedWorldEvent(player, e.late())
                 : new PlayerResourcePackStatusEvent(player, e.pack(), PACKS[e.status()]));
     }
