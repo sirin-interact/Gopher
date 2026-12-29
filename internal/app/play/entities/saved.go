@@ -51,6 +51,10 @@ func (s *Entities) Save(e *entity.Entity) *nbt.Compound {
 		l.save(s, e, c)
 	case interface{ Save(into *nbt.Compound) }: // falling blocks and lit TNT belong to the blocks
 		l.Save(c)
+	case nil:
+		if s.shows(e.Type) {
+			s.saveDisplay(e, c)
+		}
 	}
 	s.savePassengers(e, c)
 	return c
@@ -134,6 +138,8 @@ func (s *Entities) Load(c *nbt.Compound) (*entity.Entity, error) {
 			s.loadStand(e, c)
 		case s.Types.Info(kind).Class == "LeashFenceKnotEntity":
 			s.fasten(e, blockAt(e.Body.Pos))
+		case s.shows(kind):
+			s.loadDisplay(e, c)
 		default:
 			s.dressUp(e)
 		}
