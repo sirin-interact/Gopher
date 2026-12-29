@@ -3,6 +3,7 @@ package update
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -27,7 +28,7 @@ const (
 	sumsFile    = "SHA256SUMS"
 	maxDocument = 4 << 20
 	maxProgram  = 512 << 20
-	patience    = 30 * time.Second // until an answer begins
+	patience    = 30 * time.Second // until something comes
 )
 
 // Release is one that people can download.
@@ -102,9 +103,23 @@ func (e statusError) Error() string {
 	return fmt.Sprintf("server answered %d %s", int(e), http.StatusText(int(e)))
 }
 
-func (s Source) get(ctx context.Context, address string, to io.Writer, most int64) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+var errStalled = fmt.Errorf("nothing has come for %v", patience)
+
+// lively is a body that somebody waits for only as long as something comes.
+type lively struct {
+	io.Reader
+	slow *time.Timer
+}
+
+func (l lively) Read(b []byte) (int, error) {
+	n, err := l.Reader.Read(b)
+	l.slow.Reset(patience)
+	return n, err
+}
+
+func (s Source) get(ctx context.Context, address string, to io.Writer, most int64) (err error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return err
@@ -114,9 +129,14 @@ func (s Source) get(ctx context.Context, address string, to io.Writer, most int6
 	if client == nil {
 		client = http.DefaultClient
 	}
-	slow := time.AfterFunc(patience, cancel)
+	slow := time.AfterFunc(patience, func() { cancel(errStalled) })
+	defer slow.Stop()
+	defer func() {
+		if err != nil && errors.Is(context.Cause(ctx), errStalled) {
+			err = fmt.Errorf("%s: %w", address, errStalled)
+		}
+	}()
 	response, err := client.Do(request)
-	slow.Stop()
 	if err != nil {
 		return err
 	}
@@ -124,7 +144,7 @@ func (s Source) get(ctx context.Context, address string, to io.Writer, most int6
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s: %w", address, statusError(response.StatusCode))
 	}
-	n, err := io.Copy(to, io.LimitReader(response.Body, most+1))
+	n, err := io.Copy(to, io.LimitReader(lively{response.Body, slow}, most+1))
 	if err == nil && n > most {
 		err = fmt.Errorf("%s is larger than %d MiB", address, most>>20)
 	}
@@ -187,14 +207,29 @@ func (s Source) Install(ctx context.Context, r Release, path string) (old string
 	if err := os.Chmod(f.Name(), about.Mode().Perm()|0o100); err != nil {
 		return "", err
 	}
-	old = path + ".old"
-	if err := os.Rename(path, old); err != nil {
+	if old, err = setAside(path); err != nil {
 		return "", err
 	}
 	if err := os.Rename(f.Name(), path); err != nil {
 		return "", errors.Join(err, os.Rename(old, path))
 	}
 	return old, nil
+}
+
+// setAside gives the old program another name. Windows does not replace one that still runs, as after a restart in the same window.
+func setAside(path string) (old string, err error) {
+	names := []string{path + ".old", path + ".old2", path + ".old3"}
+	for _, name := range names[1:] {
+		_ = os.Remove(name)
+	}
+	for _, name := range names {
+		failed := os.Rename(path, name)
+		if failed == nil {
+			return name, nil
+		}
+		err = cmp.Or(err, failed)
+	}
+	return "", err
 }
 
 func sumOf(sums []byte, name string) (string, error) {
