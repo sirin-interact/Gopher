@@ -14,9 +14,7 @@ import (
 )
 
 func TestFeatsOfEveryVersion(t *testing.T) {
-	haste = 4
-	defer func() { haste = 1 }()
-	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+	inHaste(t, 4, func(t *testing.T, r *rig, _ *host) {
 		a := r.join("Alice")
 		at := block.At(a.at())
 		place := func(dx, dy, dz int32) string { return fmt.Sprintf("%d %d %d", at.X+dx, at.Y+dy, at.Z+dz) }

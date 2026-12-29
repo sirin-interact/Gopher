@@ -12,9 +12,7 @@ import (
 )
 
 func TestFrozenTimeOfEveryVersion(t *testing.T) {
-	haste = 4
-	defer func() { haste = 1 }()
-	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+	inHaste(t, 4, func(t *testing.T, r *rig, h *host) {
 		a := r.join("Alice")
 		p := a.at()
 		r.must("time set 1000")

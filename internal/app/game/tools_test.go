@@ -31,9 +31,7 @@ func (c *client) count(name key.Key) (n int32) {
 }
 
 func TestBrushesAndHornsOfEveryVersion(t *testing.T) {
-	haste = 4
-	defer func() { haste = 1 }()
-	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+	inHaste(t, 4, func(t *testing.T, r *rig, h *host) {
 		a, b := r.join("Alice"), r.join("Bob")
 		p := a.at()
 		at := block.At(p)

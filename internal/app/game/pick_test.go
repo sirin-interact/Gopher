@@ -166,9 +166,7 @@ func TestPickOfEveryVersion(t *testing.T) {
 }
 
 func TestPluginsAndBooksOfEveryVersion(t *testing.T) {
-	haste = 4
-	defer func() { haste = 1 }()
-	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+	inHaste(t, 4, func(t *testing.T, r *rig, h *host) {
 		a := r.join("Alice")
 		var refuse bool
 		edits := hear(h, func(e *event.PlayerEditBook) { e.Cancelled = refuse })
