@@ -16,6 +16,8 @@ const (
 	wakeAhead = time.Millisecond
 	longWait  = 250 * time.Microsecond
 
+	yieldEvery = 16 // rounds of spinning, some 10 us
+
 	// Worth is how much work pays for waking one more worker.
 	Worth = 40 * time.Microsecond
 )
@@ -206,7 +208,7 @@ func (p *PhasePool) pending() bool {
 }
 
 func (p *PhasePool) spinForWork() bool {
-	for end := clock.Now() + p.spin; ; {
+	for end, round := clock.Now()+p.spin, 1; ; round++ {
 		if now := clock.Now(); p.resting.Load() || now >= end && now >= time.Duration(p.alert.Load()) {
 			return p.pending()
 		}
@@ -215,6 +217,9 @@ func (p *PhasePool) spinForWork() bool {
 				return true
 			}
 			spin.Pause(4)
+		}
+		if round%yieldEvery == 0 {
+			yield()
 		}
 	}
 }
@@ -276,12 +281,15 @@ func (p *PhasePool) await(items uint32) {
 	if p.done.Load() == items {
 		return
 	}
-	for end := clock.Now() + p.wait; clock.Now() < end; {
+	for end, round := clock.Now()+p.wait, 1; clock.Now() < end; round++ {
 		for range 16 {
 			if p.done.Load() == items {
 				return
 			}
 			spin.Pause(4)
+		}
+		if round%yieldEvery == 0 {
+			yield()
 		}
 	}
 	for {

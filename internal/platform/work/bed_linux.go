@@ -13,6 +13,10 @@ const (
 	Patience = 50 * time.Microsecond
 )
 
+// yield lets a worker go on that has work but shares its processor with one that only spins. Without that it would wait for
+// up to a millisecond.
+func yield() { unix.RawSyscall(unix.SYS_SCHED_YIELD, 0, 0, 0) }
+
 var knock = [8]byte{1}
 
 // bed is where one worker sleeps. The runtime wakes goroutines one after the other, which takes 340 us for 23 of them.

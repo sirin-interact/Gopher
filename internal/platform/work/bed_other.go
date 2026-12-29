@@ -11,6 +11,8 @@ const (
 	Patience = 250 * time.Microsecond
 )
 
+func yield() {}
+
 // bed is where one worker sleeps.
 type bed struct{ woken chan struct{} }
 
