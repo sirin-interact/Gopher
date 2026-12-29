@@ -232,7 +232,7 @@ func TestSignsThatAreNowhere(t *testing.T) {
 	}
 	a.push(in.SignText{Pos: at, Front: true, Lines: [4]string{"42"}})
 	a.settle()
-	if len(*written) != 1 || (*written)[0].Pos != at || (*written)[0].P != id || (*written)[0].Lines[0] != "42" {
+	if len(*written) != 1 || (*written)[0].Block != at || (*written)[0].P != id || (*written)[0].Lines[0] != "42" {
 		t.Errorf("the plugin reads %+v", *written)
 	}
 }

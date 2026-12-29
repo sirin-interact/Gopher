@@ -42,6 +42,7 @@ type attempt struct {
 	*Server
 	*stream
 	door      port.Door
+	greet     func(context.Context, *port.Greeting) (heard bool, err error)
 	intention intention
 	remote    netip.AddrPort
 	name      string
@@ -50,6 +51,10 @@ type attempt struct {
 
 func (a *attempt) run(ctx context.Context) (*Session, error) {
 	if err := a.checkVersion(); err != nil {
+		return nil, err
+	}
+	known, heard, err := a.greeted(ctx)
+	if err != nil {
 		return nil, err
 	}
 	r, err := a.expect(a.ids.login.in.hello)
@@ -61,7 +66,7 @@ func (a *attempt) run(ctx context.Context) (*Session, error) {
 	if err := r.Close(); err != nil {
 		return nil, invalid("hello: %w", err)
 	}
-	known, admitted, err := a.admitted()
+	profile, admitted, err := a.admitted()
 	if err != nil {
 		return nil, because("admission", err, "multiplayer.disconnect.generic")
 	}
@@ -72,11 +77,17 @@ func (a *attempt) run(ctx context.Context) (*Session, error) {
 
 	limited, cancel := context.WithTimeout(ctx, a.loginTimeout*5/6) // the client hangs up at the end of it and would not see why
 	defer cancel()
-	profile := known
-	if !admitted {
-		if profile, err = a.identify(limited); err != nil {
-			return nil, err
-		}
+	switch {
+	case admitted:
+	case !heard:
+		profile, err = a.identify(limited)
+	case known != nil:
+		profile = port.Profile{ID: known.ID, Name: name, Properties: known.Properties}
+	default:
+		profile, err = a.verify(limited, "")
+	}
+	if err != nil {
+		return nil, err
 	}
 	a.name = profile.Name
 	login := port.LoginAttempt{
@@ -109,6 +120,27 @@ func (a *attempt) run(ctx context.Context) (*Session, error) {
 		stream:      a.stream,
 	}
 	return s, a.configure(ctx, &s.Player, false)
+}
+
+// greeted lets others hear the handshake. heard says that they decide who the player is, because neither accounts nor a query of a proxy do.
+func (a *attempt) greeted(ctx context.Context) (known *port.Profile, heard bool, err error) {
+	if a.greet == nil {
+		return nil, false, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, a.loginTimeout*5/6)
+	defer cancel()
+	g := port.Greeting{Host: a.intention.host, Remote: a.remote, Forwarded: a.forwarded()}
+	if heard, err = a.greet(ctx, &g); err != nil {
+		return nil, false, because("handshake", err, "multiplayer.disconnect.generic")
+	}
+	if !heard {
+		return nil, false, nil
+	}
+	if g.Refusal.Value != nil {
+		return nil, false, &Refusal{Message: g.Refusal}
+	}
+	a.intention.host, a.remote = g.Host, g.Remote
+	return g.Known, g.Forwarded || a.Proxy == nil && !a.Online, nil
 }
 
 // admitted returns a player for whom a plugin vouches. Nobody asks him for an account.
@@ -204,7 +236,7 @@ func (a *attempt) expectEmpty(want int32) error {
 func (a *attempt) identify(ctx context.Context) (port.Profile, error) {
 	switch {
 	case a.Proxy != nil:
-		return a.forwarded()
+		return a.vouched()
 	case !a.Online:
 		return a.verify(ctx, "")
 	case a.layout.acknowledged:
@@ -286,7 +318,7 @@ func (a *attempt) authenticateRSA(ctx context.Context) (port.Profile, error) {
 	return a.verify(ctx, keys.ServerID)
 }
 
-func (a *attempt) forwarded() (port.Profile, error) {
+func (a *attempt) vouched() (port.Profile, error) {
 	channel, payload := a.Proxy.Query()
 	data := []byte(a.intention.host)
 	if channel != "" {

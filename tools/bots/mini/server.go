@@ -223,6 +223,8 @@ func (Door) Status(context.Context, port.StatusQuery) port.StatusReply {
 	return port.StatusReply{Hidden: true}
 }
 
+func (Door) Greeter() func(context.Context, *port.Greeting) (bool, error) { return nil }
+
 func (Door) Admit(_ context.Context, a port.LoginAttempt) (port.Admission, error) {
 	return port.Admission{OK: true, Profile: a.Profile}, nil
 }

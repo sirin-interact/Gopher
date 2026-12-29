@@ -322,16 +322,6 @@ func (a *API) Swinging(p *entities.Player, off bool) bool {
 	return !x.Cancelled
 }
 
-// Written asks before the text of a client goes onto a sign, wherever that is.
-func (a *API) Written(p *entities.Player, m *in.SignText) bool {
-	if !a.bus.Wants(event.KindSignText) {
-		return true
-	}
-	x := event.SignText{P: idOf(p.Entity), Pos: m.Pos, Front: m.Front, Lines: m.Lines[:]}
-	a.bus.Fire(&x)
-	return !x.Cancelled
-}
-
 // Adjusted tells what a player has changed in the settings of the client. locale is empty when the language is the same.
 func (a *API) Adjusted(p *entities.Player, locale string, hand uint8) {
 	if a.bus.Wants(event.KindPlayerSettings) {

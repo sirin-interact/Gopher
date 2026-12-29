@@ -396,7 +396,7 @@ func (g *Game) handle() {
 	on(g, g.useOn)
 	on(g, g.use)
 	on(g, func(p *person, m in.SignText) {
-		if g.api == nil || g.api.Written(p.body, &m) {
+		if g.api == nil || g.api.Lettering(p.body, &m) {
 			g.blocks.Write(p.hand, &m)
 		}
 	})
@@ -409,6 +409,7 @@ func (g *Game) handle() {
 	on(g, g.editTest)
 	if g.api != nil {
 		session.Handle(g.sessions, func(s *session.Player, m in.ClickAction) { g.api.Clicked(g.personOf(s.Body()).body, m) })
+		session.Handle(g.sessions, func(s *session.Player, _ in.TickEnd) { g.api.Ticked(s.Body()) })
 		session.Handle(g.sessions, func(s *session.Player, m in.CookieReply) { g.api.Baked(g.personOf(s.Body()).body, m) })
 		session.Handle(g.sessions, func(s *session.Player, m in.ResourcePack) { g.api.Unpacked(g.personOf(s.Body()).body, m) })
 		session.Handle(g.sessions, func(s *session.Player, m in.Payload) { g.api.Received(g.personOf(s.Body()).body, m) })

@@ -18,6 +18,8 @@ import gopher.live.player.Statistics;
 import gopher.live.world.Places;
 import io.papermc.paper.event.block.PlayerShearBlockEvent;
 import io.papermc.paper.event.entity.EntityLoadCrossbowEvent;
+import io.papermc.paper.event.packet.ClientTickEndEvent;
+import io.papermc.paper.event.packet.UncheckedSignChangeEvent;
 import io.papermc.paper.event.player.PlayerBedFailEnterEvent;
 import io.papermc.paper.event.player.PlayerDeepSleepEvent;
 import io.papermc.paper.event.player.PlayerFailMoveEvent;
@@ -30,7 +32,9 @@ import io.papermc.paper.event.player.PlayerSwapWithEquipmentSlotEvent;
 import io.papermc.paper.event.player.PlayerTrackEntityEvent;
 import io.papermc.paper.event.player.PlayerUntrackEntityEvent;
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
+import io.papermc.paper.math.Position;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
@@ -38,6 +42,7 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.Statistic;
+import org.bukkit.block.sign.Side;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Projectile;
@@ -92,6 +97,16 @@ final class DoingEvents {
                 Wire.player(e.p()), Wire.item(e.held()), DetailEvents.GEAR[e.slot()], Wire.item(e.worn()))), PlayerSwapWithEquipmentSlotEvent.class);
         bridge.on(Events.Exhaustion.NUMBER, DoingEvents::tired, EntityExhaustionEvent.class);
         bridge.on(Events.LoadCrossbow.NUMBER, DoingEvents::loaded, EntityLoadCrossbowEvent.class);
+        bridge.<Events.ClientTick>on(Events.ClientTick.NUMBER,
+                e -> EventBridge.call(e, new ClientTickEndEvent(Wire.player(e.p()))), ClientTickEndEvent.class);
+        bridge.on(Events.SignText.NUMBER, DoingEvents::written, UncheckedSignChangeEvent.class);
+    }
+
+    private static void written(Events.SignText e) {
+        List<Component> lines = new ArrayList<>(e.lines().size());
+        e.lines().forEach(line -> lines.add(Component.text(line)));
+        EventBridge.call(e, new UncheckedSignChangeEvent(Wire.player(e.p()), Position.block(e.block().x(), e.block().y(), e.block().z()),
+                e.front() ? Side.FRONT : Side.BACK, Collections.unmodifiableList(lines)));
     }
 
     private static void tracked(Events.Tracking e) {
