@@ -683,6 +683,7 @@ type status struct {
 		Name     string
 		Protocol int32
 	}
+	EnforcesSecureChat bool
 }
 
 // status asks for what players see before they join.

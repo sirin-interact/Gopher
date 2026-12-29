@@ -288,7 +288,9 @@ func (b *Bot) onLogin(r *layout.Reader) error {
 	r.Take(3)
 	b.resetPlay()
 	b.joined, b.joinedAt, b.self, b.view, b.playedBefore = true, time.Now(), self, view, true
-	b.introduceInPlay()
+	if b.online && !b.options.Silent {
+		b.introduceInPlay()
+	}
 	if err := b.spawnIn(r); err != nil {
 		return err
 	}

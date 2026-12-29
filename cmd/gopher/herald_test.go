@@ -156,3 +156,46 @@ func TestChatWithoutService(t *testing.T) {
 		r.stop()
 	}
 }
+
+// TestChatBehindProxy signs what one player says, but asks nobody for it, because a proxy may change or hold back messages.
+func TestChatBehindProxy(t *testing.T) {
+	k := endToEnd(t, newest())
+	service, err := session.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	dir := k.folder(t, "")
+	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config", "paper-global.yml"), []byte("_version: 32\nproxies:\n  bungee-cord:\n    enabled: true\n    online-mode: true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := k.start(t, dir, "GOPHER_SESSION_SERVICE="+service.URL())
+	join := func(name string) bot {
+		account := service.Account(name)
+		return r.join(client.Options{Name: name, Account: account, Forwarded: fmt.Sprintf("play.example.com\x00198.51.100.4\x00%x", account.ID)})
+	}
+	alice, bob := join("Alice"), join("Bob")
+	if r.status().EnforcesSecureChat || alice.AllSigned() {
+		t.Error("everybody has to sign")
+	}
+	alice.must("send a key", alice.Introduce())
+	alice.must("speak", alice.Chat("hello"))
+	bob.must("speak", bob.Chat("good evening"))
+	gets := func(b bot, text, original string) {
+		t.Helper()
+		b.until(text, func() bool {
+			for _, m := range b.Heard() {
+				if m.Text == text && m.Original == original {
+					return true
+				}
+			}
+			return false
+		})
+	}
+	gets(bob, "hello", "hello")
+	gets(alice, "good evening", "")
+	r.stop()
+}

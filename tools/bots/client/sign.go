@@ -62,10 +62,13 @@ func (b *Bot) Introduce() error {
 	return b.act(func() error { b.introduceInPlay(); return nil })
 }
 
+// AllSigned reports whether the server has said that all chat has to be signed.
+func (b *Bot) AllSigned() (strict bool) {
+	b.act(func() error { strict = b.letters.strict; return nil })
+	return strict
+}
+
 func (b *Bot) introduceInPlay() {
-	if !b.online || b.options.Silent {
-		return
-	}
 	public, err := x509.MarshalPKIXPublicKey(&chatKey().PublicKey)
 	if err != nil {
 		panic("client: chat key: " + err.Error())

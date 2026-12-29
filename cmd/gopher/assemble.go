@@ -353,8 +353,8 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 	if err != nil {
 		s.log.Warnf("%v", err)
 	}
-	online := c.OnlineMode
-	if c.Velocity.Enabled || c.BungeeCord.Enabled {
+	online, proxied := c.OnlineMode, c.Velocity.Enabled || c.BungeeCord.Enabled
+	if proxied {
 		online = c.Velocity.Enabled && c.Velocity.Online || !c.Velocity.Enabled && c.BungeeCord.Online
 	}
 	autosave := uint64(c.AutoSaveInterval)
@@ -377,7 +377,7 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 		Levels: helped{f.level, s.helper, s.guests, lands, s.log, &root{}, convert}, Chunks: f.chunks, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
 		Sessions: session.Settings{
 			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Contact: c.Contact, Links: s.links(), Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
-			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, Secure: c.SecureChat, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
+			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, Secure: c.SecureChat && !proxied, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
 			AllowFlight: c.AllowFlight, MovedTooQuickly: c.MovedTooQuickly, MovedWrongly: c.MovedWrongly, IdleTimeout: c.IdleTimeout,
 			Autosave: players, LogCommands: c.LogCommands, HideAddrs: !c.LogIPs,
 			Sample: cmp.Or(c.StatusSample, -1), ChatLines: cmp.Or(c.ChatLines, -1), CommandLines: cmp.Or(c.CommandLines, -1), Unlimited: c.FreeCommands, NoTab: !c.TabCompletion,
