@@ -380,7 +380,9 @@ func (l *level) fillFrame(at pos, c *Click) result {
 				l.set(block.Add(corner, x, 0, z), l.b.known.endPortal, 0)
 			}
 		}
-		l.happen(block.Add(corner, 1, 0, 1), "SOUND_END_PORTAL_SPAWN", 0, 0)
+		if at := block.Add(corner, 1, 0, 1); l.b.env.Loud == nil || !l.b.env.Loud(l.Level, "SOUND_END_PORTAL_SPAWN", at) {
+			l.happen(at, "SOUND_END_PORTAL_SPAWN", 0, 0)
+		}
 	}
 	return done
 }

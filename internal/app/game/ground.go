@@ -31,7 +31,7 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 	g.beings = bind.NewBeings(o.Data, g.entities, others{g}, g.rand.Uint64())
 	env := blocks.Env{
 		Data: o.Data, Items: g.goods, Goods: g.goods, Spoils: g.goods, Flora: flora.New(table), Rules: rules{g}, Sky: heavens{g}, Audience: g.publisher,
-		Beings: g.beings, Machines: orders{g}, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, Settings: func(l *tick.Level) blocks.Settings { return g.landOf(l.Dim).settings.Blocks }, Chained: o.Chained, Frozen: o.Frozen, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals, Structures: g.workStructure,
+		Beings: g.beings, Machines: orders{g}, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, Settings: func(l *tick.Level) blocks.Settings { return g.landOf(l.Dim).settings.Blocks }, Chained: o.Chained, Frozen: o.Frozen, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals, Structures: g.workStructure, Signs: g.signed, Loud: g.loud,
 		Feat: g.progress.Feat, Feats: g.feats, Count: g.counts,
 	}
 	env.Listener = mining{blocks.Quiet{}, g}

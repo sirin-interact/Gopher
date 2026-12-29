@@ -9,7 +9,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -461,4 +463,31 @@ func (g *Game) spawnMessage(l *land) *out.SpawnPoint {
 	}
 	at, look := g.spawnIn(l)
 	return &out.SpawnPoint{World: l.dim.Key, Pos: at, Rot: look}
+}
+
+const loudReach = 32 // blocks from a player at which it hears what is farther away
+
+// loud lets everybody hear an event from the direction it comes from, when the rules want that.
+func (g *Game) loud(l *tick.Level, event string, at geom.BlockPos) bool {
+	code, known := g.data.LevelEvents[event]
+	if !known || !(rules{g}).on(l, "minecraft:global_sound_events") {
+		return false
+	}
+	for _, p := range g.people {
+		if p.session == nil || p.session.Gone() {
+			continue
+		}
+		here := p.body.Body.Pos
+		if p.session.Level() == l {
+			to := block.Middle(at)
+			d := geom.Vec3{X: to.X - here.X, Y: to.Y - here.Y, Z: to.Z - here.Z}
+			if n := math.Sqrt(d.X*d.X + d.Y*d.Y + d.Z*d.Z); n < loudReach {
+				here = to
+			} else {
+				here = geom.Vec3{X: here.X + d.X/n*loudReach, Y: here.Y + d.Y/n*loudReach, Z: here.Z + d.Z/n*loudReach}
+			}
+		}
+		p.Send(&out.WorldEvent{Code: code, Pos: block.At(here), Global: true})
+	}
+	return true
 }

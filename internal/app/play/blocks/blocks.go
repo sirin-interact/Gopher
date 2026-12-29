@@ -62,6 +62,10 @@ type Env struct {
 	Frozen []string
 	// Feat hears of what players can be proud of. by is who or what is at work, nil for a machine. It may be nil.
 	Feat func(at Place, what Feat, by *entity.Entity, name key.Key, n int)
+	// Signs does what a click on a line of a sign asks for. It may be nil.
+	Signs func(p Player, at Place, front bool, click *nbt.Compound)
+	// Loud lets all players of the server hear a level event. It is false when only those near shall hear it. It may be nil.
+	Loud func(l *tick.Level, event string, at geom.BlockPos) bool
 	// Structures works a structure block that got power. It may be nil.
 	Structures func(l *tick.Level, at geom.BlockPos)
 	Seed       uint64

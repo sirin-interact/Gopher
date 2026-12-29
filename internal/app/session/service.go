@@ -72,6 +72,8 @@ type Game interface {
 	// Floats reports whether e may stay in the air, because it can fly or because a fluid, a ladder or the like holds it.
 	// It is not asked about players with something right below their feet.
 	Floats(l *tick.Level, e *entity.Entity) bool
+	// Hurries reports whether somebody has to be stopped who moves too quickly.
+	Hurries(l *tick.Level, e *entity.Entity) bool
 	// Own appends what only the player is told on entering a level: abilities, health, experience, inventory, effects.
 	Own(e *entity.Entity, dst []out.Message) []out.Message
 	// Configure takes over what others see of the settings of a client.

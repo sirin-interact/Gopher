@@ -30,7 +30,7 @@ type Looks interface {
 // chunks before it returns.
 type Chunks interface {
 	// View replaces what this viewer asked for before.
-	View(viewer uint32, l *tick.Level, center geom.ChunkPos, radius int32)
+	View(viewer uint32, l *tick.Level, center geom.ChunkPos, radius int32, makes bool)
 	Forget(viewer uint32)
 }
 
@@ -52,7 +52,9 @@ type Options struct {
 	Signal func(*entity.Entity) Signal
 	// Trusted reports whether a player sees hidden blocks in levels with AntiXray.Permission.
 	Trusted func(*entity.Entity) bool
-	Log     tick.Logger
+	// Explores reports whether spectators make new land in a level. Nil stands for yes.
+	Explores func(*tick.Level) bool
+	Log      tick.Logger
 }
 
 // Publisher owns everything between the state of the game and the frames of the connections.
@@ -70,6 +72,7 @@ type Publisher struct {
 
 	antiXray func(*tick.Level) AntiXray
 	trusted  func(*entity.Entity) bool
+	explores func(*tick.Level) bool
 
 	signalOf     func(*entity.Entity) Signal
 	locatorPause uint64 // ticks after which a client is next
@@ -107,7 +110,7 @@ const ticksPerSecond = 20
 func New(o Options) *Publisher {
 	p := &Publisher{
 		data: o.Data, codec: o.Codec, framer: o.Framer, network: o.Network, looks: o.Looks, chunks: o.Chunks, reachOf: o.Reach, log: o.Log,
-		antiXray: o.AntiXray, trusted: o.Trusted, signalOf: o.Signal,
+		antiXray: o.AntiXray, trusted: o.Trusted, explores: o.Explores, signalOf: o.Signal,
 		sendRate: math.MaxFloat32, workers: make([]worker, max(1, o.Workers)), bodies: map[entity.ID]*Viewer{}, byDim: map[key.Key]*level{},
 	}
 	p.SetSendRate(o.SendRate)

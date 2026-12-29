@@ -49,6 +49,7 @@ type Viewer struct {
 
 	hidden    map[entity.UUID]struct{}
 	spectator bool
+	idle      bool // a spectator who makes no new land
 	trusted   bool // gets chunks with everything in them
 
 	rate, quota     float32
@@ -198,8 +199,12 @@ func (v *Viewer) follow() {
 	if v.level == nil {
 		return
 	}
-	old, to := v.area, area{chunkOf(v.body.Body.Pos), v.view}
+	old, to, idle := v.area, area{chunkOf(v.body.Body.Pos), v.view}, v.idle
+	v.idle = v.spectator && v.p.explores != nil && !v.p.explores(v.level.Level)
 	if to == old && v.centered {
+		if v.idle != idle {
+			v.p.chunks.View(v.link.ID(), v.level.Level, to.center, to.radius, !v.idle)
+		}
 		return
 	}
 	w := &v.p.workers[0]
@@ -249,7 +254,7 @@ func (v *Viewer) follow() {
 	if len(w.out) > 0 {
 		v.link.QueueOwn(w.out)
 	}
-	v.p.chunks.View(v.link.ID(), v.level.Level, to.center, to.radius)
+	v.p.chunks.View(v.link.ID(), v.level.Level, to.center, to.radius, !v.idle)
 }
 
 // fetched forgets that a chunk had to come again.

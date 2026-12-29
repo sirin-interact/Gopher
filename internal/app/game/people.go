@@ -257,6 +257,11 @@ func entersBlock(space *entity.Space, before, after geom.AABB) bool {
 	return false
 }
 
+func (g bodies) Hurries(l *tick.Level, e *entity.Entity) bool {
+	r := rules{g.Game}
+	return r.on(l, "minecraft:player_movement_check") && (!e.Flag(g.sharedFlags, bitGliding) || r.on(l, "minecraft:elytra_movement_check"))
+}
+
 func (g bodies) Floats(l *tick.Level, e *entity.Entity) bool {
 	if p := g.personOf(e); p.body.Abilities.MayFly || p.body.Vehicle != 0 {
 		return true

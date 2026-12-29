@@ -173,7 +173,7 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 		return
 	}
 	to := g.otherSide(at.Level, nether)
-	if e == nil || to == nil {
+	if e == nil || to == nil || nether && to.dim.Key == theNether && !(rules{g}).on(at.Level, "minecraft:allow_entering_nether_using_portals") {
 		stay()
 		return
 	}
