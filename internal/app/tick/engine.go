@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/work"
@@ -75,6 +76,8 @@ type Engine struct {
 	lag      lag
 	unruled  [256]bool // intent kinds already reported
 	meter    meter
+	over     event.TickEnd // reused by every tick
+	survey   *survey       // nil while nobody asks
 	pace     pacer
 	plan     plan
 	fanned   atomic.Bool
@@ -176,6 +179,9 @@ func (e *Engine) Where() string {
 func (e *Engine) enter(name *string) {
 	e.where.Store(name)
 	e.progress.Add(1)
+	if e.survey != nil {
+		e.survey.turn(e.clock.Now(), name)
+	}
 }
 
 func (e *Engine) Run(ctx context.Context) error {
@@ -217,6 +223,12 @@ func (e *Engine) step() {
 	e.worked = e.lap - t.Start
 	e.meter.record(e.worked)
 	e.dismiss()
+	if v := e.survey; v != nil {
+		if v.tick(e.lap, e.worked, e.parallel); e.lap >= v.until {
+			e.survey = nil
+			v.finish(e.lap)
+		}
+	}
 }
 
 func (e *Engine) phase(p Phase, t *Tick) {
@@ -248,8 +260,19 @@ func (e *Engine) phase(p Phase, t *Tick) {
 		e.runSerial(e.end, t)
 		if e.detour == nil {
 			e.slots.Reclaim()
+			e.tellEnd(t)
 		}
 	}
+}
+
+// tellEnd is for plugins that watch how the server keeps up, or finish something that they have collected.
+func (e *Engine) tellEnd(t *Tick) {
+	if !e.plugins.Wants(event.KindTickEnd) {
+		return
+	}
+	now := e.clock.Now()
+	e.over = event.TickEnd{Tick: int64(t.Number), Took: int64(now - t.Start), Left: int64(e.due + e.period - now)}
+	e.plugins.Fire(&e.over)
 }
 
 func (e *Engine) runPosted() bool {

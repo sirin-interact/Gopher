@@ -174,6 +174,8 @@ const (
 	KindSmashAttack             Kind = 331
 	KindSpinAttack              Kind = 332
 	KindRiptide                 Kind = 333
+	KindTickEnd                 Kind = 485
+	KindHostReport              Kind = 486
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -1902,3 +1904,21 @@ type Riptide struct { // event 333
 }
 
 func (*Riptide) Kind() Kind { return KindRiptide }
+
+type TickEnd struct { // event 485
+	Tick int64
+	Took int64
+	Left int64
+}
+
+func (*TickEnd) Kind() Kind { return KindTickEnd }
+
+type HostReport struct { // event 486
+	What  uint8
+	About string
+	Names []string    // mut
+	Nanos []int64     // mut
+	Lines []text.Text // mut
+}
+
+func (*HostReport) Kind() Kind { return KindHostReport }

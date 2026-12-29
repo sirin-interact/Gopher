@@ -215,6 +215,9 @@ func (p *plan) gather(t *Tick) {
 			total += tk.to - tk.from
 		}
 		j.open = total - j.local
+		if v := p.e.survey; v != nil {
+			v.computed(j, l.cost)
+		}
 		if total > 0 {
 			p.active = append(p.active, int32(i))
 		}

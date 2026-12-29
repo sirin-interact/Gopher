@@ -292,6 +292,12 @@ type WebLink struct {
 	Url   string
 }
 
+type Usage struct {
+	Busy   int64
+	Memory int64
+	Most   int64
+}
+
 type Err uint8
 
 const (
@@ -1191,6 +1197,26 @@ func (v PaceChange) String() string {
 	return "unknown"
 }
 
+type Ask uint8
+
+const (
+	AskTimes Ask = iota
+	AskOpen
+	AskClose
+	AskPlugins
+	AskListeners
+	AskHeap
+)
+
+var namesAsk = [...]string{"times", "open", "close", "plugins", "listeners", "heap"}
+
+func (v Ask) String() string {
+	if int(v) < len(namesAsk) {
+		return namesAsk[v]
+	}
+	return "unknown"
+}
+
 // Core answers the calls of plugins. Ops of class free also run on goroutines other than the tick goroutine.
 type Core interface {
 	ServerOnline() ([]PlayerInfo, error)                                                                                        // op 100, sync
@@ -1436,6 +1462,8 @@ type Core interface {
 	WhoLinks(who int32, links []WebLink) error                                                                                  // op 809, free, oneway
 	WhoDetails(who int32, titles []string, texts []string) error                                                                // op 810, free, oneway
 	PlayerReconfigure(p int32) error                                                                                            // op 811, main
+	ServerUsage() (Usage, error)                                                                                                // op 900, free
+	ServerRuleDefault(name string) (string, error)                                                                              // op 901, sync
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1825,13 +1853,15 @@ func (Unsupported) GuestDialog(int32, any) error                            { re
 func (Unsupported) GuestPack(int32, [16]byte, string, string, bool, *text.Text) error {
 	return ErrUnsupported
 }
-func (Unsupported) GuestPayload(int32, string, []byte) error   { return ErrUnsupported }
-func (Unsupported) GuestClose(int32, text.Text) error          { return ErrUnsupported }
-func (Unsupported) GuestClearChat(int32) error                 { return ErrUnsupported }
-func (Unsupported) GuestRelease(int32) error                   { return ErrUnsupported }
-func (Unsupported) WhoStoreCookie(int32, string, []byte) error { return ErrUnsupported }
-func (Unsupported) WhoAskCookie(int32, string) error           { return ErrUnsupported }
-func (Unsupported) WhoTransfer(int32, string, int32) error     { return ErrUnsupported }
-func (Unsupported) WhoLinks(int32, []WebLink) error            { return ErrUnsupported }
-func (Unsupported) WhoDetails(int32, []string, []string) error { return ErrUnsupported }
-func (Unsupported) PlayerReconfigure(int32) error              { return ErrUnsupported }
+func (Unsupported) GuestPayload(int32, string, []byte) error         { return ErrUnsupported }
+func (Unsupported) GuestClose(int32, text.Text) error                { return ErrUnsupported }
+func (Unsupported) GuestClearChat(int32) error                       { return ErrUnsupported }
+func (Unsupported) GuestRelease(int32) error                         { return ErrUnsupported }
+func (Unsupported) WhoStoreCookie(int32, string, []byte) error       { return ErrUnsupported }
+func (Unsupported) WhoAskCookie(int32, string) error                 { return ErrUnsupported }
+func (Unsupported) WhoTransfer(int32, string, int32) error           { return ErrUnsupported }
+func (Unsupported) WhoLinks(int32, []WebLink) error                  { return ErrUnsupported }
+func (Unsupported) WhoDetails(int32, []string, []string) error       { return ErrUnsupported }
+func (Unsupported) PlayerReconfigure(int32) error                    { return ErrUnsupported }
+func (Unsupported) ServerUsage() (ret Usage, err error)              { return ret, ErrUnsupported }
+func (Unsupported) ServerRuleDefault(string) (ret string, err error) { return ret, ErrUnsupported }

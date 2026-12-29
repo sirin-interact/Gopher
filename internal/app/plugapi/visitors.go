@@ -221,6 +221,13 @@ func (v voice) WhoTransfer(who int32, host string, port int32) error {
 // webKinds are the links that the game has a name for.
 const webKinds = 10
 
+func (v voice) ServerUsage() (Usage, error) {
+	if v.api.game.Usage == nil {
+		return Usage{}, ErrUnsupported
+	}
+	return v.api.game.Usage(), nil
+}
+
 func (v voice) WhoLinks(who int32, links []WebLink) error {
 	m := &out.Links{List: make([]out.Link, len(links))}
 	for i, l := range links {

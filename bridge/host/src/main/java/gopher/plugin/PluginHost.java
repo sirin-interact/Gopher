@@ -691,6 +691,17 @@ public final class PluginHost implements DependencyContext {
         return null;
     }
 
+    /** The jar of a plugin, or null. */
+    public Path fileOf(Plugin plugin) {
+        PluginEntry entry = entryOf(plugin);
+        return entry == null ? null : entry.file;
+    }
+
+    /** The name of the plugin with an index of Activity, or null for nobody. */
+    public String nameOf(int index) {
+        return index == Activity.NOBODY ? null : plugins.get(index).name();
+    }
+
     /** Names the threads that plugins forgot to stop. Idle ones have no plugin code on their stack. */
     public void reportLeftoverThreads() {
         Map<String, Set<String>> threads = new TreeMap<>();

@@ -1,13 +1,16 @@
 package cmds
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
+	"io"
 	"maps"
 	"math"
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -42,13 +45,85 @@ func (c *Commands) addPaper() {
 		return command.Word(name).Need(command.Owner, "bukkit.command.paper."+name).Do(run)
 	}
 	version, caps, own, beings := c.do(c.version), c.do(c.mobCaps), c.do(c.playerCaps), c.do(c.countBeings)
-	c.own(command.Word("paper").Need(command.Owner, "bukkit.command.paper").Then(
+	paper := command.Word("paper").Need(command.Owner, "bukkit.command.paper").Then(
 		part("reload", reload), part("version", version),
 		part("mobcaps", caps).Then(command.Arg("world", command.Rest()).Hint(c.worldNames).Do(caps)),
 		part("playermobcaps", own).Then(command.Arg("player", command.Player(c.env.Data)).Do(own)),
 		part("entity", beings).Then(command.Word("list").Do(beings).Then(command.Arg("type", command.Rest()).Hint(c.beingNames).Do(beings))),
 		part("dumpitem", c.do(c.dumpItem)),
-	))
+	)
+	if c.env.Host != nil {
+		run := c.do(c.listeners)
+		paper.Then(part("dumpplugins", c.toHost(Host.Describe)), part("dumplisteners", run).Then(command.Arg("event", command.Rest()).Hint(func(q *command.Completion) { q.Words(toFile) }).Do(run)))
+	}
+	if c.env.Host != nil || c.env.Profiler != nil {
+		paper.Then(part("heap", c.do(c.dumpHeap)))
+	}
+	if c.env.Lands != nil {
+		fix := c.do(c.fixLight)
+		paper.Then(part("syncloadinfo", c.do(c.waits)), part("fixlight", fix).Then(command.Arg("radius", command.Int(0, farthestLight)).Do(fix)))
+	}
+	if c.env.Lands != nil && c.env.Profiler != nil {
+		paper.Then(command.Word("debug").Need(command.Owner, "bukkit.command.paper.debug").Then(command.Word("chunks").Do(c.do(c.describeChunks))))
+	}
+	c.own(paper)
+}
+
+// Lands are the loaded chunks.
+type Lands interface {
+	Relight(l *tick.Level, at geom.ChunkPos, radius int32) int
+	Waits() []chunks.Wait
+	Describe(io.Writer) error
+}
+
+const (
+	usualLight    = 5
+	farthestLight = 32
+	mostWaits     = 10
+)
+
+func (c *Commands) fixLight(src *Source, line *command.Context) (int, error) {
+	if src.Player == nil {
+		return 0, command.Fail("permissions.requires.player")
+	}
+	radius, ok := command.Optional[int32](line, "radius")
+	if !ok {
+		radius = usualLight
+	}
+	body := src.Player.Body()
+	n := c.env.Lands.Relight(c.levelOf(body), chunkOf(body), radius)
+	src.Send(styled(text.Plain(fmt.Sprintf("The light of %d chunks is computed again", n)), "green", false))
+	return n, nil
+}
+
+// waits lists for whom the server has stood still until a chunk was there.
+func (c *Commands) waits(src *Source, _ *command.Context) (int, error) {
+	list := c.env.Lands.Waits()
+	if len(list) == 0 {
+		src.Send(text.Plain("The server has not waited for a chunk since it is ready"))
+		return 0, nil
+	}
+	src.Send(styled(text.Plain("The server stood still until a chunk was there, longest first:"), "gold", false))
+	for _, w := range list[:min(len(list), mostWaits)] {
+		src.Send(text.Plain(fmt.Sprintf("  %.0f ms in %d times, at most %.0f ms: %s, last for chunk %d, %d (%s)", w.Total.Seconds()*1000, w.Count, w.Longest.Seconds()*1000,
+			w.For, w.At.X, w.At.Z, c.worldName(w.Level))))
+	}
+	return len(list), nil
+}
+
+func (c *Commands) describeChunks(src *Source, _ *command.Context) (int, error) {
+	var content bytes.Buffer
+	err := c.env.Lands.Describe(&content)
+	file := ""
+	if err == nil {
+		file, err = c.env.Profiler.Keep("debug", "chunks-%s.txt", content.Bytes())
+	}
+	if err != nil {
+		src.Send(styled(text.Plain("The chunks could not be written: "+err.Error()), "red", false))
+		return 0, nil
+	}
+	src.Send(text.Plain("Wrote the chunks to " + file))
+	return 1, nil
 }
 
 func (c *Commands) reloadSettings(src *Source, _ *command.Context) (int, error) {
@@ -114,6 +189,10 @@ func (c *Commands) playerCaps(src *Source, line *command.Context) (int, error) {
 	return len(list), nil
 }
 
+func chunkOf(e *entity.Entity) geom.ChunkPos {
+	return geom.ChunkPos{X: int32(math.Floor(e.Body.Pos.X / 16)), Z: int32(math.Floor(e.Body.Pos.Z / 16))}
+}
+
 const mostPlaces = 10
 
 // countBeings lists how many entities of each type there are, or where most of one type are.
@@ -131,7 +210,7 @@ func (c *Commands) countBeings(src *Source, line *command.Context) (int, error) 
 		c.env.Entities.Each(l, func(e *entity.Entity) bool {
 			if kind := c.env.Data.Entities[e.Type].Key; !one || string(kind) == wanted {
 				kinds[kind]++
-				places[place{l, geom.ChunkPos{X: int32(math.Floor(e.Body.Pos.X / 16)), Z: int32(math.Floor(e.Body.Pos.Z / 16))}}]++
+				places[place{l, chunkOf(e)}]++
 				all++
 			}
 			return true
