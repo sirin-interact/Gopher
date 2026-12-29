@@ -2,8 +2,6 @@
 package machine
 
 import (
-	"time"
-
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -106,10 +104,10 @@ func (m *Machine) Run(r Runner, at Place, now int64) bool {
 	return true
 }
 
-// Say keeps something that the command says.
-func (m *Machine) Say(t text.Text) {
+// Say keeps something that the command says at a time.
+func (m *Machine) Say(t text.Text, at string) {
 	if m.Tracks {
-		m.Output = &text.Text{Value: nbt.NewCompound().Put("text", time.Now().Format("[15:04:05] ")).Put("extra", nbt.NewList(nbt.CompoundKind, whole(t)))}
+		m.Output = &text.Text{Value: nbt.NewCompound().Put("text", "["+at+"] ").Put("extra", nbt.NewList(nbt.CompoundKind, whole(t)))}
 	}
 }
 

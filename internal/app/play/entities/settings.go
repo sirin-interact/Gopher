@@ -33,6 +33,10 @@ type Settings struct {
 	Shared     bool  // all players share one limit instead of having their own
 	SpawnLight int32 // most light of blocks that monsters stand, below 0 for that of the dimension
 	Groups     map[string]Group
+	NoArrivals bool // nothing appears by itself
+
+	QuickShields bool // a hit that a shield stops is not followed by a pause
+	LazyGear     bool // what somebody holds counts from the next tick on, not at once
 
 	DullCaged, DullSwim bool    // what comes out of a spawner has no will of its own, but keeps its head above water
 	StillStands         bool    // armor stands never move

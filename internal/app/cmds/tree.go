@@ -8,7 +8,7 @@ import (
 // Tree returns the commands src may use, in the form clients get them.
 // spaced adds every command a second time with its namespace.
 func (c *Commands) Tree(src command.Source, spaced bool) *out.Commands {
-	x := exporter{src: src, index: map[*command.Node]int32{c.root: 0}}
+	x := exporter{src: src, ask: c.env.AskDimensions, index: map[*command.Node]int32{c.root: 0}}
 	x.nodes = append(x.nodes, out.CommandNode{Redirect: -1})
 	x.addChildren(0, c.root)
 	if spaced {
@@ -57,6 +57,7 @@ func (c *Commands) Names(src command.Source) []string {
 
 type exporter struct {
 	src   command.Source
+	ask   bool              // about dimensions
 	nodes []out.CommandNode // breadth first
 	queue []*command.Node   // the node behind nodes[i+1]
 	index map[*command.Node]int32
@@ -73,7 +74,9 @@ func (x *exporter) addChildren(parent int32, n *command.Node) {
 		}
 		i := int32(len(x.nodes))
 		x.nodes[parent].Children = append(x.nodes[parent].Children, i)
-		x.nodes = append(x.nodes, export(child))
+		node := export(child)
+		node.AskServer = node.AskServer || x.ask && node.Parser.Type == "minecraft:dimension"
+		x.nodes = append(x.nodes, node)
 		x.queue = append(x.queue, child)
 		x.index[child] = i
 	}

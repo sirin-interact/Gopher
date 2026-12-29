@@ -231,6 +231,9 @@ func eventPiston(l *level, p pos, s state, what, _ uint8) bool {
 		if !l.stroke(p, s, facing, true) {
 			return false
 		}
+		if l.kind(l.get(p)) != l.kind(s) && !l.settings.HeadlessPistons {
+			return true // the stroke has destroyed it
+		}
 		l.set(p, out, notify|moved)
 		l.sound(p, l.b.sounds.PistonExtend, 0.5, l.b.rand.Float32()*0.25+0.6, 0)
 		l.noiseAt(noise.BlockActivate, p, nil, s)

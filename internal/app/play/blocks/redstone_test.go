@@ -320,6 +320,16 @@ func TestRails(t *testing.T) {
 	s.expect(p3(11, 1, 0), "rail[shape=ascending_east]")
 }
 
+// A hook that is gone by the time it has looked at its string must not come back.
+func TestTripwireHooksDoNotComeBack(t *testing.T) {
+	for _, wanted := range []bool{false, true} {
+		s := newScene(t).floor()
+		s.l.settings.LooseHooks = wanted
+		s.l.tighten(p3(0, 1, 0), s.state("tripwire_hook[facing=south]"), false, true, -1, 0)
+		s.expect(p3(0, 1, 0), map[bool]string{false: "air", true: "tripwire_hook"}[wanted])
+	}
+}
+
 func TestTripwire(t *testing.T) {
 	s := newScene(t)
 	s.put(p3(0, 1, -1), "stone")

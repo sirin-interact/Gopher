@@ -425,7 +425,18 @@ func (t timepiece) Clock(l *tick.Level, id registry.ID) cmds.Clock {
 }
 
 func (t timepiece) SetClock(l *tick.Level, id registry.ID, to cmds.Clock) {
-	place := t.placeOf(l)
+	if !t.opt.SharedTime {
+		t.turn(t.placeOf(l), id, to)
+		return
+	}
+	for place := range t.all() {
+		if place.level != nil {
+			t.turn(place, id, to)
+		}
+	}
+}
+
+func (t timepiece) turn(place *land, id registry.ID, to cmds.Clock) {
 	c := place.clockOf(id)
 	if skip := to.Ticks - c.Ticks; skip != 0 {
 		if t.api != nil && !t.api.Skipping(place.level, t.clockName(id), id == place.clock, t.why, &skip) {

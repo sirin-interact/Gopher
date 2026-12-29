@@ -68,8 +68,16 @@ type World struct {
 	Blocks blocks.Settings
 	// PortalFar lets the search for a portal reach as far in the nether as elsewhere, although a block there is worth eight.
 	PortalFar bool
+	Orders    Orders
 	// AntiXray says which blocks clients do not learn about.
 	AntiXray publish.AntiXray
+}
+
+// Orders is what the commands in blocks and minecarts may do.
+type Orders struct {
+	Level *int                   // of the operator they stand for, nil for the usual one
+	All   bool                   // they may everything that operators may
+	Stamp func(time.Time) string // the time before what they say; nil for the usual one
 }
 
 type Options struct {
@@ -130,6 +138,7 @@ type Options struct {
 	Aliases     cmds.Aliases
 	Namespaces  bool                        // clients also learn commands with their namespace
 	Statistics  bool                        // what players do is counted and saved
+	Forced      map[key.Key]int32           // custom statistics that always have the same number
 	Enforced    bool                        // the whitelist also counts for those who are in already
 	Relist      func() error                // reads the whitelist again
 	Keep        func(setting, value string) // writes a setting into server.properties, nil when nothing outlasts the server
@@ -140,6 +149,9 @@ type Options struct {
 	Advancements Advancements
 	Books        container.BookLimit // the zero value for the usual one
 	Obituaries   Obituaries
+	SharedTime   bool // all worlds follow one clock
+	Ways         cmds.Ways
+	Hidden       *HiddenItems // nil when everybody sees all of what others hold and wear
 	// DoublingPortals keep the bug of the game that lets farms for sand and gravel work.
 	DoublingPortals bool
 	PauseAfter      int // seconds without players after which the worlds stand still, not more than 0 for never
@@ -160,6 +172,12 @@ type Advancements struct {
 	Unsaved  bool     // they are forgotten when a player leaves
 }
 
+// HiddenItems says what nobody sees of what others hold and wear. Models have rules of their own.
+type HiddenItems struct {
+	All    item.Hidden
+	Models map[string]item.Hidden
+}
+
 // Game is the whole server behind its ports.
 type Game struct {
 	opt  Options
@@ -170,6 +188,7 @@ type Game struct {
 	pulse  pulse
 	goods  *bind.Goods
 	items  *item.Catalog // of goods, like the book
+	veil   *item.Veil    // nil when nothing is hidden
 	book   *recipe.Book
 	shapes *entity.Shapes
 	rand   *rand.Rand
@@ -378,7 +397,7 @@ func (o looks) Details(e *entity.Entity, dst []out.Message) []out.Message {
 		dst = append(dst, &out.Attributes{ID: int32(e.ID), Values: attributes})
 	}
 	if len(worn) > 0 {
-		dst = append(dst, &out.Equipment{ID: int32(e.ID), Slots: worn})
+		dst = append(dst, &out.Equipment{ID: int32(e.ID), Slots: o.Seen(worn)})
 	}
 	return dst
 }
