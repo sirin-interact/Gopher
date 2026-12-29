@@ -221,7 +221,7 @@ func TestManyCommandTrees(t *testing.T) {
 	r.do(func() {
 		r.host.tree = func(p int32) []Node {
 			asked[r.engine.Stats().Ticks]++
-			time.Sleep(treeTime / 2)
+			time.Sleep(treeTime * 2 / 3)
 			return pluginTree(p)
 		}
 		for _, c := range all {
