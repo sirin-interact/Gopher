@@ -71,12 +71,8 @@ public final class MojangProfiles implements ProfileSource {
     }
 
     @Override
-    public PlayerProfile find(UUID id, String name) {
-        String compact = id == null ? idOf(name) : id.toString().replace("-", "");
-        if (compact == null) {
-            return null;
-        }
-        JsonObject profile = ask(profiles.resolve(compact + "?unsigned=false"));
+    public PlayerProfile find(UUID id) {
+        JsonObject profile = ask(profiles.resolve(id.toString().replace("-", "") + "?unsigned=false"));
         UUID known = profile == null ? null : idFrom(text(profile, "id"));
         String present = profile == null ? null : text(profile, "name");
         return known == null || present == null ? null : Profiles.of(known, present, propertiesOf(profile));
@@ -99,13 +95,13 @@ public final class MojangProfiles implements ProfileSource {
         return object.get(field) instanceof JsonPrimitive primitive ? primitive.getAsString() : null;
     }
 
-    private String idOf(String name) {
-        if (name == null || !name.matches("[A-Za-z0-9_]{1,16}")) {
+    @Override
+    public UUID idOf(String name) {
+        if (!name.matches("[A-Za-z0-9_]{1,16}")) {
             return null;
         }
         JsonObject answer = ask(names.resolve(name.toLowerCase(Locale.ROOT)));
-        String compact = answer == null ? null : text(answer, "id");
-        return idFrom(compact) == null ? null : compact;
+        return answer == null ? null : idFrom(text(answer, "id"));
     }
 
     private static UUID idFrom(String compact) {

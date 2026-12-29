@@ -24,12 +24,10 @@ type intention struct {
 	next     int32
 }
 
-func (s *Server) readIntention(c *stream) (h intention, err error) {
+func (s *Server) readIntention(c *stream, long bool) (h intention, err error) {
 	limit := maxHost
-	if s.Proxy != nil {
-		if channel, _ := s.Proxy.Query(); channel == "" {
-			limit = wire.MaxString
-		}
+	if long || s.forwarded() {
+		limit = wire.MaxString
 	}
 	id, r, err := c.next()
 	if err != nil {
@@ -46,6 +44,15 @@ func (s *Server) readIntention(c *stream) (h intention, err error) {
 		return h, invalid("next state %d", h.next)
 	}
 	return h, nil
+}
+
+// forwarded reports whether a proxy writes into the host who the player is.
+func (s *Server) forwarded() bool {
+	if s.Proxy == nil {
+		return false
+	}
+	channel, _ := s.Proxy.Query()
+	return channel == ""
 }
 
 // typed returns the host:port that the player typed. Newer clients keep it in the query when an SRV record led elsewhere.

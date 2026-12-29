@@ -287,6 +287,7 @@ func (e *events) Ping(ctx context.Context, _ port.StatusQuery, _ *port.StatusRep
 		e.ping(ctx)
 	}
 }
+func (e *events) Greeter() func(context.Context, *port.Greeting) (bool, error) { return nil }
 func (e *events) PreLogin(_ context.Context, a port.LoginAttempt, v *port.Admission) error {
 	if e.preLogin == nil {
 		return nil
