@@ -127,7 +127,7 @@ final class ServerEvents {
     private static void preLogin(Events.AsyncPlayerPreLogin e) {
         InetSocketAddress address = Addresses.parse(e.address());
         PlayerProfile profile = Profiles.fromWire(e.profile());
-        HostGuest.Login connection = HostGuest.login(profile, e.address(), e.host(), e.transferred());
+        HostGuest.Login connection = HostGuest.login(e.id(), profile, e.address(), e.host(), e.transferred());
         AsyncPlayerPreLoginEvent event;
         try {
             event = (AsyncPlayerPreLoginEvent) PRE_LOGIN.invokeExact(e.profile().name(), address.getAddress(),
@@ -140,6 +140,7 @@ final class ServerEvents {
             event.disallow(LOGINS[e.result()], Wire.text(e.kick()));
         }
         EventBridge.call(e, event);
+        connection.over();
         if (connection.refusal() != null) {
             event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, connection.refusal());
         }

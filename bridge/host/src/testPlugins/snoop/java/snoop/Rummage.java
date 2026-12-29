@@ -11,14 +11,19 @@ import java.util.Set;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Sound;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.Container;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.MenuType;
 import org.bukkit.inventory.meta.MapMeta;
 import org.bukkit.map.MapCanvas;
 import org.bukkit.map.MapCursor;
@@ -79,6 +84,7 @@ final class Rummage {
     void run(Block chest) throws ReflectiveOperationException {
         blocks(chest);
         constants();
+        places(chest);
         texts();
         people();
         maps();
@@ -164,11 +170,44 @@ final class Rummage {
         NamespacedKey key = new NamespacedKey("snoop", "key");
         String keys = CRAFT + "util.CraftNamespacedKey";
         expect("The key", key, invoke(keys, "fromMinecraft", invoke(keys, "toMinecraft", key)));
+        both("CraftSound", Sound.ENTITY_CAT_AMBIENT);
+        both("entity.CraftEntityType", EntityType.ZOMBIE);
+        both("potion.CraftPotionEffectType", PotionEffectType.SPEED);
+        String kinds = CRAFT + "entity.CraftEntityType";
+        expectText("The kind", "zombie", invoke(kinds, "bukkitToMinecraft", EntityType.ZOMBIE));
+        expect("The kind of an item", Material.STICK, invoke(CRAFT + "inventory.CraftItemType", "minecraftToBukkit",
+                invoke(CRAFT + "util.CraftMagicNumbers", "getItem", Material.STICK)));
+        expect("The window", invoke(CRAFT + "inventory.CraftMenuType", "bukkitToMinecraft", MenuType.GENERIC_9X4),
+                invoke(CRAFT + "inventory.CraftContainer", "getNotchInventoryType", Bukkit.createInventory(null, 36)));
         ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
         sword.addEnchantment(Enchantment.SHARPNESS, 3);
         sword.editMeta(meta -> meta.getPersistentDataContainer().set(key, PersistentDataType.INTEGER, 7));
         String stacks = CRAFT + "inventory.CraftItemStack";
         expect("The sword", sword, invoke(stacks, "asBukkitCopy", invoke(stacks, "asNMSCopy", sword)));
+    }
+
+    private void both(String converter, Object constant) throws ReflectiveOperationException {
+        Object official = invoke(CRAFT + converter, "bukkitToMinecraft", constant);
+        expect("There and back", constant, invoke(CRAFT + converter, "minecraftToBukkit", official));
+        Object holder = invoke(CRAFT + converter, "bukkitToMinecraftHolder", constant);
+        expect("The held one", official, invoke(holder, "value"));
+    }
+
+    private void places(Block block) throws ReflectiveOperationException {
+        String locations = CRAFT + "util.CraftLocation";
+        Location at = block.getLocation().add(0.5, 0.25, 0.75);
+        Object level = invoke(block.getWorld(), "getHandle");
+        Object exact = invoke(locations, "toVec3", at);
+        expect("The place", at, invoke(locations, "toBukkit", exact, block.getWorld()));
+        expect("The place", at, invoke(locations, "toBukkit", exact, level));
+        expect("The block at the place", invoke(block, "getPosition"), invoke(locations, "toBlockPosition", at));
+        expect("The place in all worlds", block.getLocation(), invoke(locations, "fromGlobalPos", invoke(locations, "toGlobalPos", at)));
+        expect("The vector", at.toVector(), invoke(CRAFT + "util.CraftVector", "toBukkit", exact));
+        String blocks = CRAFT + "block.CraftBlock";
+        expect("The same block", block, invoke(blocks, "at", level, invoke(block, "getPosition")));
+        expect("The state", invoke(block.getState(), "getHandle"), invoke(block, "getNMS"));
+        expect("The place of the state", invoke(block, "getPosition"), invoke(block.getState(), "getPosition"));
+        expect("The side", BlockFace.EAST, invoke(blocks, "notchToBlockFace", invoke(blocks, "blockFaceToNotch", BlockFace.EAST)));
     }
 
     private void texts() throws ReflectiveOperationException {
