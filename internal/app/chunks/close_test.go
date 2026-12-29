@@ -3,6 +3,7 @@ package chunks
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -100,6 +101,23 @@ func TestWorldsCanBeThrownAway(t *testing.T) {
 	}
 	if err := f.CloseLevel(t.Context(), f.level(0), false); err == nil {
 		t.Error("the main world was closed")
+	}
+}
+
+// Minigames throw a world away and open the next one under the same name.
+func TestNothingIsLeftOfAWorldThatCouldNotBeSaved(t *testing.T) {
+	f := open(t)
+	l := f.add(t)
+	_, err := f.Load(t.Context(), l, at(0, 0), true)
+	must(t, err)
+	l.Blocks.Set(geom.BlockPos{X: 5, Y: -50, Z: 5}, torch)
+	f.disk.set(func() { f.disk.fail = errors.New("the disk is full") })
+	if err := f.CloseLevel(t.Context(), l, true); err == nil || len(f.disk.left) != 0 {
+		t.Errorf("closing says %v, given up is %v", err, f.disk.left)
+	}
+	_ = f.CloseLevel(t.Context(), l, false)
+	if !slices.Equal(f.disk.left, []key.Key{lobby}) {
+		t.Errorf("given up is %v", f.disk.left)
 	}
 }
 

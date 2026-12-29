@@ -473,6 +473,9 @@ func (s *Store) Sync(ctx context.Context, d *world.Dimension) error {
 	return s.files.sync(filepath.Join(dir, regionDir), filepath.Join(dir, entityDir), filepath.Join(dir, poiDir))
 }
 
+// Abandon must come after the last Save of the dimension.
+func (s *Store) Abandon(d *world.Dimension) { s.pending.drop(d.Key) }
+
 // Close waits for Save, writes everything to the device and fails when an image from Freeze was never saved.
 func (s *Store) Close() error {
 	s.saving.Lock()

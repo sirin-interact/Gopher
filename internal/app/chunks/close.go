@@ -61,6 +61,7 @@ func (s *Service) CloseLevel(ctx context.Context, l *tick.Level, save bool) erro
 		}
 	}
 	s.loads.frozen.Store(len(s.failing) > 0)
+	s.opt.Store.Abandon(lv.Dim)
 	return s.offTick(ctx, func() error { return s.opt.Store.Sync(ctx, lv.Dim) })
 }
 

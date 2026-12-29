@@ -957,3 +957,19 @@ func FuzzChunk(f *testing.F) {
 		arena.Reclaim()
 	})
 }
+
+// Another world may get the name and the folder of one that could not be saved.
+func TestAbandonedImagesDoNotComeBack(t *testing.T) {
+	f := newFixture(t, 5141, nil)
+	column := f.dim.NewColumn(geom.ChunkPos{})
+	column.Status = world.Full
+	f.Freeze(column, nil)
+	if c, _, err := f.Load(background, f.dim, geom.ChunkPos{}); c == nil || err != nil {
+		t.Fatalf("the image is not used: %v, %v", c, err)
+	}
+	f.Abandon(f.dim)
+	if c, _, err := f.Load(background, f.dim, geom.ChunkPos{}); c != nil || err != nil {
+		t.Errorf("got %v, %v", c, err)
+	}
+	must(t, f.Close())
+}
