@@ -42,6 +42,7 @@ var everyEvent = []event.Event{
 	&event.Brew{}, &event.PortalCreate{}, &event.ClientState{}, &event.PlayerBedLeave{}, &event.CauldronLevel{}, &event.EntityPush{},
 	&event.PlayerJump{}, &event.GearChange{}, &event.PlayerSpawnPlace{}, &event.PlayerVelocity{},
 	&event.SpawnerSpawn{}, &event.BlockCook{}, &event.EntityZap{}, &event.GameNoise{}, &event.BlockHears{}, &event.SculkBloom{},
+	&event.PlayerPick{}, &event.BellRing{}, &event.BeaconEffect{}, &event.PlayerEditBook{}, &event.PlayerNameEntity{},
 }
 
 func testData() *registry.Data {

@@ -234,6 +234,64 @@ type (
 		Entity int32
 		Data   bool
 	}
+	EditBook struct {
+		base
+		Slot   int32
+		Pages  []string
+		Title  string
+		Signed bool
+	}
+	BundleItem struct { // the item that a bundle gives out next, -1 for the first one
+		base
+		Slot, Item int32
+	}
+	ChooseMode struct { // with the keys of the client
+		base
+		Mode uint8
+	}
+	ChooseDifficulty struct {
+		base
+		Difficulty uint8
+	}
+	Visit struct { // a spectator goes to somebody
+		base
+		Who [16]byte
+	}
+	AskBlock struct { // for the data of a block entity
+		base
+		ID  int32
+		Pos geom.BlockPos
+	}
+	AskEntity struct {
+		base
+		ID, Entity int32
+	}
+	StructureBlock struct {
+		base
+		Pos                 geom.BlockPos
+		Deed                uint8 // 0 only changes it, 1 saves, 2 loads, 3 looks for the corners
+		Mode                uint8 // save, load, corner, data
+		Name, Data          string
+		Offset, Size        [3]int8
+		Mirror, Turn        uint8
+		Integrity           float32
+		Seed                int64
+		Beings, Air, Strict bool // saves entities, shows air, puts blocks down without shaping them
+		Box                 bool // is shown
+	}
+	Jigsaw struct {
+		base
+		Pos                geom.BlockPos
+		Name, Target, Pool key.Key
+		Final, Joint       string
+		Selected, Placed   int32 // priorities
+	}
+	TestBlock struct {
+		base
+		Pos  geom.BlockPos
+		Mode uint8 // start, log, fail, accept
+		Text string
+	}
 	CookieReply struct {
 		base
 		Key  key.Key

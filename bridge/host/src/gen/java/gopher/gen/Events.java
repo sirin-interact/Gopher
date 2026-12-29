@@ -144,6 +144,11 @@ public final class Events {
             case 225 -> new GameNoise(in);
             case 226 -> new BlockHears(in);
             case 227 -> new SculkBloom(in);
+            case 250 -> new PlayerPick(in);
+            case 251 -> new BellRing(in);
+            case 252 -> new BeaconEffect(in);
+            case 253 -> new PlayerEditBook(in);
+            case 254 -> new PlayerNameEntity(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -6074,6 +6079,286 @@ public final class Events {
         void body(Out out) {
             if ((changed & 0x1) != 0) {
                 out.i32(this.charge);
+            }
+        }
+    }
+
+    public static final class PlayerPick extends Event {
+        public static final int NUMBER = 250;
+        private final int p;
+        private final Pos block;
+        private final int id;
+        private final Item it;
+        private final boolean data;
+        private byte from;
+        private byte to;
+
+        PlayerPick(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.block = in.pos();
+            this.id = in.i32();
+            this.it = in.item();
+            this.data = in.bool();
+            this.from = in.i8();
+            this.to = in.i8();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public boolean data() {
+            return this.data;
+        }
+
+        public byte from() {
+            return this.from;
+        }
+
+        public void from(byte v) {
+            this.from = v;
+            changed |= 0x1;
+        }
+
+        public byte to() {
+            return this.to;
+        }
+
+        public void to(byte v) {
+            this.to = v;
+            changed |= 0x2;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i8(this.from);
+            }
+            if ((changed & 0x2) != 0) {
+                out.i8(this.to);
+            }
+        }
+    }
+
+    public static final class BellRing extends Event {
+        public static final int NUMBER = 251;
+        private final int w;
+        private final Pos block;
+        private final int face;
+        private final int by;
+
+        BellRing(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.face = in.u8();
+            this.by = in.i32();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int face() {
+            return this.face;
+        }
+
+        public int by() {
+            return this.by;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class BeaconEffect extends Event {
+        public static final int NUMBER = 252;
+        private final int w;
+        private final Pos block;
+        private final int p;
+        private final boolean primary;
+        private EffectState now;
+
+        BeaconEffect(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.p = in.i32();
+            this.primary = in.bool();
+            this.now = EffectState.read(in);
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public boolean primary() {
+            return this.primary;
+        }
+
+        public EffectState now() {
+            return this.now;
+        }
+
+        public void now(EffectState v) {
+            this.now = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                EffectState.write(out, this.now);
+            }
+        }
+    }
+
+    public static final class PlayerEditBook extends Event {
+        public static final int NUMBER = 253;
+        private final int p;
+        private final int slot;
+        private final Item old;
+        private Item now;
+        private boolean signs;
+
+        PlayerEditBook(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.slot = in.i32();
+            this.old = in.item();
+            this.now = in.item();
+            this.signs = in.bool();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int slot() {
+            return this.slot;
+        }
+
+        public Item old() {
+            return this.old;
+        }
+
+        public Item now() {
+            return this.now;
+        }
+
+        public void now(Item v) {
+            this.now = v;
+            changed |= 0x1;
+        }
+
+        public boolean signs() {
+            return this.signs;
+        }
+
+        public void signs(boolean v) {
+            this.signs = v;
+            changed |= 0x2;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.item(this.now);
+            }
+            if ((changed & 0x2) != 0) {
+                out.bool(this.signs);
+            }
+        }
+    }
+
+    public static final class PlayerNameEntity extends Event {
+        public static final int NUMBER = 254;
+        private final int p;
+        private final int id;
+        private byte[] name;
+        private int target;
+        private boolean keeps;
+
+        PlayerNameEntity(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.id = in.i32();
+            this.name = in.opt(In::bytes);
+            this.target = in.i32();
+            this.keeps = in.bool();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public byte[] name() {
+            return this.name;
+        }
+
+        public void name(byte[] v) {
+            this.name = v;
+            changed |= 0x1;
+        }
+
+        public int target() {
+            return this.target;
+        }
+
+        public void target(int v) {
+            this.target = v;
+            changed |= 0x2;
+        }
+
+        public boolean keeps() {
+            return this.keeps;
+        }
+
+        public void keeps(boolean v) {
+            this.keeps = v;
+            changed |= 0x4;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.opt(this.name, Out::bytes);
+            }
+            if ((changed & 0x2) != 0) {
+                out.i32(this.target);
+            }
+            if ((changed & 0x4) != 0) {
+                out.bool(this.keeps);
             }
         }
     }

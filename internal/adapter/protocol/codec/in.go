@@ -21,6 +21,12 @@ const (
 	maxBrand      = 3*maxData + 3 // a string with its length
 	signature     = 256
 	seenBits      = 3
+
+	maxPages         = 100
+	maxPage          = 1024
+	maxTitle         = 32
+	maxStructureData = 128
+	farthestCorner   = 48 // blocks from a structure block
 )
 
 // The game itself reads these two, so the limit for plugin data does not apply.
@@ -179,6 +185,35 @@ func addServerbound(t *Table) {
 	})
 	t.In(774, "pick_item_from_block", func(d *Decoder) in.Message { return in.PickBlock{Pos: d.Pos(), Data: d.Bool()} })
 	t.In(774, "pick_item_from_entity", func(d *Decoder) in.Message { return in.PickEntity{Entity: d.VarInt(), Data: d.Bool()} })
+	t.In(774, "edit_book", func(d *Decoder) in.Message {
+		m := in.EditBook{Slot: d.VarInt()}
+		for range d.Count(maxPages, 1) {
+			m.Pages = append(m.Pages, d.String(maxPage))
+		}
+		if m.Signed = d.Bool(); m.Signed {
+			m.Title = d.String(maxTitle)
+		}
+		return m
+	})
+	t.In(774, "bundle_item_selected", func(d *Decoder) in.Message { return in.BundleItem{Slot: d.VarInt(), Item: d.VarInt()} })
+	t.In(774, "change_game_mode", func(d *Decoder) in.Message { return in.ChooseMode{Mode: d.Wrapped(4)} })
+	t.In(774, "change_difficulty", func(d *Decoder) in.Message { return in.ChooseDifficulty{Difficulty: d.Wrapped(4)} })
+	t.In(774, "teleport_to_entity", func(d *Decoder) in.Message { return in.Visit{Who: d.UUID()} })
+	t.In(774, "block_entity_tag_query", func(d *Decoder) in.Message { return in.AskBlock{ID: d.VarInt(), Pos: d.Pos()} })
+	t.In(774, "entity_tag_query", func(d *Decoder) in.Message { return in.AskEntity{ID: d.VarInt(), Entity: d.VarInt()} })
+	t.In(774, "set_structure_block", func(d *Decoder) in.Message {
+		m := in.StructureBlock{Pos: d.Pos(), Deed: d.Choice(4), Mode: d.Choice(4), Name: d.String(maxData),
+			Offset: d.near(-farthestCorner), Size: d.near(0), Mirror: d.Choice(3), Turn: d.Choice(4), Data: d.String(maxStructureData), Integrity: d.F32(), Seed: d.VarLong()}
+		flags := d.U8()
+		m.Beings, m.Air, m.Box, m.Strict = flags&1 == 0, flags&2 != 0, flags&4 != 0, flags&8 != 0
+		return m
+	})
+	t.In(774, "set_jigsaw_block", func(d *Decoder) in.Message {
+		return in.Jigsaw{Pos: d.Pos(), Name: d.Key(), Target: d.Key(), Pool: d.Key(), Final: d.String(maxData), Joint: d.String(maxData), Selected: d.VarInt(), Placed: d.VarInt()}
+	})
+	t.In(774, "set_test_block", func(d *Decoder) in.Message {
+		return in.TestBlock{Pos: d.Pos(), Mode: d.Wrapped(4), Text: d.String(maxData)}
+	})
 	t.In(774, "cookie_response", func(d *Decoder) in.Message {
 		m := in.CookieReply{Key: d.Key()}
 		if d.Bool() {
@@ -232,6 +267,14 @@ func (d *Decoder) signLines() (lines [4]string) {
 		lines[i] = d.String(maxSignLine)
 	}
 	return lines
+}
+
+// near reads the place of a corner of a structure.
+func (d *Decoder) near(least int8) (v [3]int8) {
+	for i := range v {
+		v[i] = min(max(d.I8(), least), farthestCorner)
+	}
+	return v
 }
 
 func (d *Decoder) offHand() bool { return d.Choice(2) == 1 }

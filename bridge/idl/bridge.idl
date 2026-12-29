@@ -599,3 +599,12 @@ event 225 GameNoise main cancel E2 { at Loc; what i32; by entity; mut radius i32
 event 226 BlockHears main cancel E2 { w world; block pos; what i32; by entity; }
 // A sculk catalyst takes the experience of somebody who has died.
 event 227 SculkBloom main cancel E2 { w world; block pos; mut charge i32; }
+
+// ---- what players do with their hands --------------------------------------------------------------------------------
+// The item of a block or an entity comes into the hand. from is -1 when the player does not have it yet.
+event 250 PlayerPick main cancel E2 { p player; block pos; id entity; it item; data bool; mut from i8; mut to i8; }
+event 251 BellRing main cancel E2 { w world; block pos; face u8; by entity; }
+event 252 BeaconEffect main cancel E2 { w world; block pos; p player; primary bool; mut now EffectState; }
+// Slots count as in entity.inventory, 40 for the off hand.
+event 253 PlayerEditBook main cancel E2 { p player; slot i32; old item; mut now item; mut signs bool; }
+event 254 PlayerNameEntity main cancel E2 { p player; id entity; mut name opt<text>; mut target entity; mut keeps bool; }

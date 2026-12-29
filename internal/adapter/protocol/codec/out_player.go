@@ -73,6 +73,19 @@ func addPlayer(t *Table) {
 	OutOf(t, 774, resourcePack, "resource_pack_push", "resource_pack_pop")
 	Out(t, 774, func(e *Encoder, m *out.Disconnect) { e.Component(m.Reason) }, "disconnect")
 	Out(t, 774, func(*Encoder, *out.Reconfigure) {}, "start_configuration")
+	Out(t, 774, func(e *Encoder, m *out.QueriedData) {
+		e.VarInt(m.ID)
+		if m.Data == nil {
+			e.NBT(nil)
+		} else {
+			e.NBT(m.Data)
+		}
+	}, "tag_query")
+	Out(t, 774, func(e *Encoder, m *out.TickRate) {
+		e.F32(m.Rate)
+		e.Bool(m.Frozen)
+	}, "ticking_state")
+	Out(t, 774, func(e *Encoder, m *out.TickSteps) { e.VarInt(m.Steps) }, "ticking_step")
 	Out(t, 774, func(e *Encoder, m *out.OpenBook) { e.VarInt(int32(flag(m.Off))) }, "open_book")
 	Out(t, 774, func(e *Encoder, m *out.OpenSign) {
 		e.Pos(m.Pos)

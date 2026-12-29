@@ -513,7 +513,10 @@ func eventNote(l *level, p pos, s state, _, _ uint8) bool {
 
 func attackNote(l *level, p pos, s state, _ Player) { l.playNote(p, s) }
 
-func ringBell(l *level, p pos, s state, side face) {
+func ringBell(l *level, p pos, s state, side face, by being) {
+	if !l.b.env.Listener.Ringing(l.place(p, s), side, by) || l.get(p) != s {
+		return
+	}
 	l.announce(p, s, 1, uint8(side))
 	l.sound(p, l.b.sounds.BellUse, 2, 1, 0)
 	l.noiseAt(noise.BlockChange, p, l.b.deed.by, 0)
@@ -525,7 +528,10 @@ func updateBell(l *level, p pos, s state, _ registry.ID, _ bool) {
 		return
 	}
 	if on {
-		ringBell(l, p, s, l.b.table.Facing(s))
+		ringBell(l, p, s, l.b.table.Facing(s), nil)
+		if l.b.table.Block(l.get(p)) != l.b.table.Block(s) {
+			return
+		}
 	}
 	l.set(p, l.b.table.Put(s, block.Powered, on), notify)
 }
@@ -534,8 +540,14 @@ func useBell(l *level, p pos, s state, c *Click) result {
 	if !l.bellHit(s, c.Side, c.Cursor.Y) {
 		return passed
 	}
-	ringBell(l, p, s, c.Side)
+	ringBell(l, p, s, c.Side, c.By.Body())
 	return done
+}
+
+func struckBell(l *level, p pos, s state, by being, side face, at geom.Vec3) {
+	if l.bellHit(s, side, at.Y-float64(p.Y)) {
+		ringBell(l, p, s, side, by)
+	}
 }
 
 // bellHit reports whether the bell itself was hit, not what carries it.

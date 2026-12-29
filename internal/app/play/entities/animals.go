@@ -373,7 +373,7 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 	switch {
 	case st.Count <= 0:
 	case s.isItem(st, "minecraft:name_tag"):
-		return s.christen(e, m, st, use)
+		return s.christen(p, e, st, use)
 	case m.kind != nil && m.kind.eats(st):
 		return s.feed(p, e, m, st, use)
 	case s.isItem(st, "minecraft:shears") && s.Shear(e, &Shears{By: p, Off: t.Off, Tool: st}):
@@ -455,13 +455,19 @@ func (s *Entities) interactWith(p *Player, e *entity.Entity, m *Mob, t Touch) bo
 }
 
 // christen gives a being the name on a name tag.
-func (s *Entities) christen(e *entity.Entity, m *Mob, tag item.Stack, use func()) bool {
+func (s *Entities) christen(p *Player, e *entity.Entity, tag item.Stack, use func()) bool {
 	name, plain := s.component(tag, "minecraft:custom_name")
 	if plain || name == nil {
 		return false
 	}
-	e.Replace(s.known.customName, &text.Text{Value: name})
-	m.Stays = true
+	x := Naming{Of: e, Name: &text.Text{Value: name}, Stays: true}
+	if !s.env.Listener.Naming(p, &x) || !alive(x.Of) {
+		return false
+	}
+	x.Of.Replace(s.known.customName, x.Name)
+	if m, ok := x.Of.Logic.(*Mob); ok && x.Stays {
+		m.Stays = true
+	}
 	use()
 	return true
 }

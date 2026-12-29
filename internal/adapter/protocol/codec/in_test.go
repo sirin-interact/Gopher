@@ -26,7 +26,7 @@ var inVectors = []struct {
 }{
 	{"minecraft:accept_teleportation", "00 033ff80000000000004050000000000000c00400000000000042b40000c1200000", in.TeleportDone{ID: 3, Pos: far, Rot: geom.Rot{Yaw: 90, Pitch: -10}}},
 	{"minecraft:attack", "01 ac02", in.Attack{Entity: 300}},
-	{"minecraft:block_entity_tag_query", "02 014607632c15b4833f", in.Ignored{Name: "block_entity_tag_query"}},
+	{"minecraft:block_entity_tag_query", "02 014607632c15b4833f", in.AskBlock{ID: 1, Pos: far2}},
 	{"minecraft:chat_command", "07 0468656c70", in.RunCommand{Line: "help"}},
 	{"minecraft:chat_command_signed", "08 076d7367206120620000018bcfe56800000000000000002a01076d657373616765" + strings.Repeat("00", 256) + "0101000809", in.RunCommand{Line: "msg a b"}},
 	{"minecraft:chat [unsigned]", "09 0568656c6c6f0000018bcfe568000000000000000000000101000809", in.Chat{Text: "hello", Time: 1700000000000}},
@@ -167,9 +167,8 @@ func TestGoldenPacketsDecode(t *testing.T) {
 
 func TestIgnoredPackets(t *testing.T) {
 	later := map[string]int32{"set_game_rule": 775, "spectator_action": 776}
-	newest := []string{"block_entity_tag_query", "bundle_item_selected", "change_difficulty", "change_game_mode", "chat_ack", "chat_session_update",
-		"debug_subscription_request", "edit_book", "entity_tag_query", "jigsaw_generate", "lock_difficulty", "paddle_boat", "set_game_rule",
-		"set_jigsaw_block", "set_structure_block", "set_test_block", "spectator_action", "teleport_to_entity", "test_instance_block_action"}
+	newest := []string{"chat_ack", "chat_session_update", "debug_subscription_request", "jigsaw_generate", "lock_difficulty", "paddle_boat", "set_game_rule",
+		"spectator_action", "test_instance_block_action"}
 	for _, r := range releases {
 		var got []string
 		for _, p := range smallOf(t, r).in {
@@ -179,7 +178,7 @@ func TestIgnoredPackets(t *testing.T) {
 		}
 		want := slices.DeleteFunc(slices.Clone(newest), func(name string) bool { return later[name] > r.protocol })
 		if r.protocol == 775 {
-			want = slices.Insert(want, slices.Index(want, "teleport_to_entity"), "spectate_entity")
+			want = slices.Insert(want, slices.Index(want, "test_instance_block_action"), "spectate_entity")
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: got %q", r.name, got)
