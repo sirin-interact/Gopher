@@ -335,6 +335,16 @@ func (x *eavesdropper) fights() {
 	x.eye("hide")
 	x.hears("Saw PlayerHideEntityEvent COW", "Saw PlayerShowEntityEvent COW")
 	x.order("kill @e[type=!player]")
+	x.hears("Saw PlayerTrackEntityEvent COW", "Saw PlayerUntrackEntityEvent COW")
+	x.refuses("PlayerTrackEntityEvent")
+	x.order("summon minecraft:pig %d %d %d {NoAI:1b}", x.spot.X+2, x.spot.Y, x.spot.Z)
+	x.hears("Refused PlayerTrackEntityEvent PIG")
+	x.allows("PlayerTrackEntityEvent")
+	x.summons("sheep", 1.5, "{NoAI:1b}")
+	if len(alice.near("minecraft:pig")) != 0 {
+		x.Error("Alice sees a pig that a plugin keeps from her")
+	}
+	x.order("kill @e[type=!player]")
 }
 
 func (x *eavesdropper) acts() {

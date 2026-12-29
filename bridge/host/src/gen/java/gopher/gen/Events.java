@@ -201,6 +201,7 @@ public final class Events {
             case 439 -> new Exhaustion(in);
             case 440 -> new LoadCrossbow(in);
             case 441 -> new ChatDecorate(in);
+            case 443 -> new Tracking(in);
             case 442 -> new TickEnd(in);
             case 300 -> new DataRenewed(in);
             case 301 -> new PlayerSpectate(in);
@@ -8771,6 +8772,36 @@ public final class Events {
             if ((changed & 0x1) != 0) {
                 out.bytes(this.line);
             }
+        }
+    }
+
+    public static final class Tracking extends Event {
+        public static final int NUMBER = 443;
+        private final int p;
+        private final int id;
+        private final boolean on;
+
+        Tracking(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.id = in.i32();
+            this.on = in.bool();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public boolean on() {
+            return this.on;
+        }
+
+        @Override
+        void body(Out out) {
         }
     }
 

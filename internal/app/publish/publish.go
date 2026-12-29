@@ -58,6 +58,7 @@ type Options struct {
 // Publisher owns everything between the state of the game and the frames of the connections.
 type Publisher struct {
 	Watch bool // collects News. Change it only on the tick goroutine
+	Asks  bool // entities wait for Viewer.Admit before a client sees them. Change it only on the tick goroutine
 
 	data    *registry.Data
 	codec   port.Codec

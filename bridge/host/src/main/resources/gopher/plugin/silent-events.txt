@@ -85,8 +85,6 @@ io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent
 io.papermc.paper.event.player.PlayerAdvancementRevokeEvent
 io.papermc.paper.event.player.PlayerSignCommandPreprocessEvent
 io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent
-io.papermc.paper.event.player.PlayerTrackEntityEvent
-io.papermc.paper.event.player.PlayerUntrackEntityEvent
 io.papermc.paper.event.server.AsyncServerDataFixerRemoveBlockEntityEvent
 io.papermc.paper.event.server.WhitelistStateUpdateEvent
 io.papermc.paper.event.world.StructuresLocateEvent

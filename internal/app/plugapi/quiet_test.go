@@ -185,6 +185,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"effort":      func() { beings.Tiring(p, entities.Sprinting, 1) },
 			"restless":    func() { r.api.Restless(p, geom.BlockPos{}, entities.NotNow, &note) },
 			"decoration":  func() { r.api.Decorated(p, message) },
+			"sights":      func() { r.api.tellSights() },
 			"end":         func() { r.api.tickEnds(1, 0) },
 			"keys":        func() { r.api.Pressing(p) },
 			"statistic":   func() { r.api.Counting(p, name, name, 0, 1) },

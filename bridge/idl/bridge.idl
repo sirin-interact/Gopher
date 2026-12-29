@@ -835,6 +835,8 @@ event 439 Exhaustion main cancel E2 { p player; why str; mut points f32; }
 event 440 LoadCrossbow main cancel E2 { id entity; bow item; hand u8; mut uses bool; }
 // A command such as /msg is about to say something. The speaker may be nobody.
 event 441 ChatDecorate main E2 { p entity; mut line text; }
+// A client is about to see an entity, one tick later than without this event, or sees it no more. That cannot be forbidden.
+event 443 Tracking main cancel E2 { p player; id entity; on bool; }
 // Everything of a tick is done. left are the nanoseconds until the next one should begin.
 event 442 TickEnd main E2 { tick i64; nanos i64; left i64; }
 

@@ -1,6 +1,7 @@
 package plugapi
 
 import (
+	"slices"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -201,6 +202,36 @@ func (a *API) Decorated(p *entities.Player, line text.Text) text.Text {
 	x := event.ChatDecorate{P: idOfPlayer(p), Line: line}
 	a.bus.Fire(&x)
 	return x.Line
+}
+
+// tellSights asks about the entities that clients are about to see, and tells which ones they see no more.
+func (a *API) tellSights() {
+	on := a.bus.Wants(event.KindTracking)
+	if pub := a.game.Publisher; pub.Asks != on {
+		if pub.Asks = on; !on {
+			for _, p := range a.game.Sessions.Players() {
+				p.Viewer().AdmitAll()
+			}
+		}
+	}
+	if !on {
+		return
+	}
+	for _, p := range slices.Clone(a.game.Sessions.Players()) {
+		for _, x := range p.Viewer().Sights() {
+			if p.Gone() {
+				break
+			}
+			gone := x.Entity.Removed != entity.Alive
+			if gone && (x.On || !x.Entity.Seen) { // plugins never knew it
+				continue
+			}
+			e := event.Tracking{P: idOf(p.Body()), ID: idOf(x.Entity), On: x.On}
+			if a.bus.Fire(&e); x.On && !e.Cancelled {
+				p.Viewer().Admit(x.Entity.UUID)
+			}
+		}
+	}
 }
 
 // tickEnds tells that a tick is over. Its length counts from start.

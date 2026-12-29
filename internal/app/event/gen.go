@@ -200,6 +200,7 @@ const (
 	KindExhaustion              Kind = 439
 	KindLoadCrossbow            Kind = 440
 	KindChatDecorate            Kind = 441
+	KindTracking                Kind = 443
 	KindTickEnd                 Kind = 442
 	KindDataRenewed             Kind = 300
 	KindPlayerSpectate          Kind = 301
@@ -2201,6 +2202,15 @@ type ChatDecorate struct { // event 441
 }
 
 func (*ChatDecorate) Kind() Kind { return KindChatDecorate }
+
+type Tracking struct { // event 443
+	Cancel
+	P  int32
+	ID int32
+	On bool
+}
+
+func (*Tracking) Kind() Kind { return KindTracking }
 
 type TickEnd struct { // event 442
 	Tick  int64

@@ -34,7 +34,9 @@ import io.papermc.paper.event.player.PlayerPurchaseEvent;
 import io.papermc.paper.event.player.PlayerStonecutterRecipeSelectEvent;
 import io.papermc.paper.event.player.PlayerStopUsingItemEvent;
 import io.papermc.paper.event.player.PlayerSwapWithEquipmentSlotEvent;
+import io.papermc.paper.event.player.PlayerTrackEntityEvent;
 import io.papermc.paper.event.player.PlayerTradeEvent;
+import io.papermc.paper.event.player.PlayerUntrackEntityEvent;
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -78,9 +80,9 @@ import org.bukkit.event.player.PlayerShowEntityEvent;
 import org.bukkit.event.player.PlayerSpawnChangeEvent;
 import org.bukkit.event.player.PlayerStatisticIncrementEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.MenuType;
 import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.MerchantRecipe;
-import org.bukkit.inventory.MenuType;
 import org.bukkit.inventory.view.AnvilView;
 import org.bukkit.inventory.view.EnchantmentView;
 import org.bukkit.inventory.view.FurnaceView;
@@ -103,7 +105,7 @@ public final class EyePlugin extends JavaPlugin implements Listener {
             PlayerShearBlockEvent.class, PlayerShowEntityEvent.class, PlayerSpawnChangeEvent.class,
             PlayerStatisticIncrementEvent.class, PlayerStonecutterRecipeSelectEvent.class, PlayerStopUsingItemEvent.class,
             PlayerSwapWithEquipmentSlotEvent.class, PrepareAnvilEvent.class, PrePlayerAttackEntityEvent.class, SmithItemEvent.class,
-            TradeSelectEvent.class);
+            PlayerTrackEntityEvent.class, PlayerUntrackEntityEvent.class, TradeSelectEvent.class);
 
     private final Set<String> said = new HashSet<>();
     private final Set<String> refused = new HashSet<>();
@@ -227,6 +229,8 @@ public final class EyePlugin extends JavaPlugin implements Listener {
             }
             case PlayerHideEntityEvent e -> name(e.getEntity());
             case PlayerShowEntityEvent e -> name(e.getEntity());
+            case PlayerTrackEntityEvent e -> name(e.getEntity());
+            case PlayerUntrackEntityEvent e -> name(e.getEntity());
             case PlayerInputEvent e -> keys(e.getInput()) + " after " + keys(e.getPlayer().getCurrentInput());
             case PlayerInventorySlotChangeEvent e -> e.getSlot() + " or " + e.getRawSlot() + " from " + e.getOldItemStack().getType() + " to "
                     + e.getNewItemStack().getType();

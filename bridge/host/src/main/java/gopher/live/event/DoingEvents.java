@@ -27,6 +27,8 @@ import io.papermc.paper.event.player.PlayerItemGroupCooldownEvent;
 import io.papermc.paper.event.player.PlayerShieldDisableEvent;
 import io.papermc.paper.event.player.PlayerStopUsingItemEvent;
 import io.papermc.paper.event.player.PlayerSwapWithEquipmentSlotEvent;
+import io.papermc.paper.event.player.PlayerTrackEntityEvent;
+import io.papermc.paper.event.player.PlayerUntrackEntityEvent;
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
 import java.util.ArrayList;
 import java.util.List;
@@ -62,6 +64,7 @@ final class DoingEvents {
     static void register(EventBridge bridge) {
         bridge.<Events.PlayerInput>on(Events.PlayerInput.NUMBER,
                 e -> EventBridge.call(e, new PlayerInputEvent(Wire.player(e.p()), new HostInput(e.keys()))), PlayerInputEvent.class);
+        bridge.on(Events.Tracking.NUMBER, DoingEvents::tracked, PlayerTrackEntityEvent.class, PlayerUntrackEntityEvent.class);
         bridge.on(Events.StatisticGrow.NUMBER, DoingEvents::counted, PlayerStatisticIncrementEvent.class);
         bridge.on(Events.PlayerHome.NUMBER, DoingEvents::settled, PlayerSpawnChangeEvent.class, PlayerSetSpawnEvent.class);
         bridge.<Events.DeepSleep>on(Events.DeepSleep.NUMBER,
@@ -89,6 +92,14 @@ final class DoingEvents {
                 Wire.player(e.p()), Wire.item(e.held()), DetailEvents.GEAR[e.slot()], Wire.item(e.worn()))), PlayerSwapWithEquipmentSlotEvent.class);
         bridge.on(Events.Exhaustion.NUMBER, DoingEvents::tired, EntityExhaustionEvent.class);
         bridge.on(Events.LoadCrossbow.NUMBER, DoingEvents::loaded, EntityLoadCrossbowEvent.class);
+    }
+
+    private static void tracked(Events.Tracking e) {
+        HostPlayer player = Wire.player(e.p());
+        Entity entity = Wire.entity(e.id());
+        if (entity != null) {
+            EventBridge.call(e, e.on() ? new PlayerTrackEntityEvent(player, entity) : new PlayerUntrackEntityEvent(player, entity));
+        }
     }
 
     private static void counted(Events.StatisticGrow e) {

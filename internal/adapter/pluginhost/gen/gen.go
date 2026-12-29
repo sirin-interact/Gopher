@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xf8e022e12dd1cafa
+const Schema uint64 = 0x63345aa9157e0a23
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -4467,7 +4467,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [443]Event{
+var events = [444]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -4658,6 +4658,7 @@ var events = [443]Event{
 	439: {Name: "Exhaustion", Async: false, write: eventExhaustion, read: answerExhaustion},
 	440: {Name: "LoadCrossbow", Async: false, write: eventLoadCrossbow, read: answerLoadCrossbow},
 	441: {Name: "ChatDecorate", Async: false, write: eventChatDecorate, read: answerChatDecorate},
+	443: {Name: "Tracking", Async: false, write: eventTracking, read: answerTracking},
 	442: {Name: "TickEnd", Async: false, write: eventTickEnd, read: answerTickEnd},
 	300: {Name: "DataRenewed", Async: false, write: eventDataRenewed, read: answerDataRenewed},
 	301: {Name: "PlayerSpectate", Async: false, write: eventPlayerSpectate, read: answerPlayerSpectate},
@@ -9220,6 +9221,22 @@ func answerChatDecorate(args *msg.Reader, ev event.Event) error {
 		*e = next
 	}
 	return err
+}
+
+func eventTracking(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.Tracking)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.ID)
+	res.Bool(e.On)
+	return true
+}
+
+func answerTracking(args *msg.Reader, ev event.Event) error {
+	ev.(*event.Tracking).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
 }
 
 func eventTickEnd(res *msg.Writer, ev event.Event) bool {
