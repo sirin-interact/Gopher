@@ -264,7 +264,7 @@ func TestTypesOfWorlds(t *testing.T) {
 			t.Errorf("%s has become %s", c.kind, kind)
 		}
 	}
-	for dim, want := range map[key.Key]string{overworld: "lobby", theNether: "lobby_nether", theEnd: "lobby_the_end", "mod:deep/caves": "lobby_mod_deep_caves"} {
+	for dim, want := range map[key.Key]string{overworld: "lobby", theNether: "lobby_nether", theEnd: "lobby_the_end", "mod:deep/caves": "lobby_mod_deep/caves"} {
 		if got := WorldName("lobby", dim); got != want {
 			t.Errorf("%s is called %s", dim, got)
 		}

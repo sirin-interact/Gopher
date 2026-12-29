@@ -122,6 +122,28 @@ func TestEditsAgainstOracle(t *testing.T) {
 	}
 }
 
+// TestTheTallestWorldAgainstOracle: the highest and the lowest places are at the ends of what light can count.
+func TestTheTallestWorldAgainstOracle(t *testing.T) {
+	for _, sky := range []bool{true, false} {
+		f := newFixture(t, testData(), -64, world.MaxSections, sky)
+		k, g, r := NewWorker(f.rules), new(Islands), seeded(4, 4)
+		addLandscape(t, f, k, r, 0, 0)
+		addLandscape(t, f, k, r, 1, 0)
+		o := newOracle(f.data, f.world)
+		for round := range 4 {
+			for _, y := range []int32{f.world.Dim.MinY, f.world.Dim.MinY + f.world.Dim.Height() - 1} {
+				f.world.Set(geom.BlockPos{X: r.Int32N(32), Y: y, Z: r.Int32N(16)}, []registry.State{glowstone, air, stone}[round%3])
+			}
+			for range 30 {
+				randomEdit(f.world, r, 1)
+			}
+			settle(k, g, f.world)
+			f.slots.Reclaim()
+			o.check(t, fmt.Sprintf("sky %v round %d", sky, round))
+		}
+	}
+}
+
 // copyColumn returns the blocks of c, and with lit also its light, as they would come from a file.
 func copyColumn(tb testing.TB, d *world.Dimension, c *world.Column, lit bool) *world.Column {
 	tb.Helper()

@@ -40,6 +40,7 @@ type Settings struct {
 	MildZombies         bool    // that leave villagers alone
 	OnlyPlayersPush     bool    // beings
 	LooseShots          bool    // that do not get the speed of whoever shoots
+	LoosePearls         bool    // ender pearls belong to their chunks, as up to 1.21.1
 	Lead                float64 // blocks at which one breaks
 	BabySpeed           float64 // that small zombies have more, as a share
 	TrapOdds            float64 // of a skeleton horse in lightning, for each point of difficulty

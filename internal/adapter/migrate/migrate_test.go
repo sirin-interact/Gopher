@@ -222,7 +222,7 @@ func TestDimensionsOfDatapacks(t *testing.T) {
 	oldBukkit(t, o.Dir, v1211)
 	more := strings.Replace(oldSettings, `"minecraft:the_end":`, `"mine:sky/high":{type:"mine:sky"},"minecraft:the_end":`, 1)
 	levelOf(t, o.Dir, v1211, 1, more)
-	folder := o.Dir + "_mine_sky_high"
+	folder := filepath.Join(o.Dir+"_mine_sky", "high")
 	levelOf(t, folder, v1211, 4, more)
 	write(t, filepath.Join(folder, "uid.dat"), uid('d'))
 	region(t, filepath.Join(folder, "dimensions", "mine", "sky", "high"), "sky")
@@ -233,6 +233,9 @@ func TestDimensionsOfDatapacks(t *testing.T) {
 	sky := filepath.Join(o.Dir, "dimensions", "mine", "sky", "high")
 	if content, err := os.ReadFile(filepath.Join(sky, "region", "r.0.0.mca")); err != nil || !strings.HasPrefix(string(content), "sky") {
 		t.Errorf("the chunks are lost: %.20q, %v", content, err)
+	}
+	if exists(o.Dir + "_mine_sky") {
+		t.Error("the old folder is left")
 	}
 	if rules, _ := readData(t, filepath.Join(sky, savedFile("game_rules"))).Compound("data"); nbt.Format(rules) != "{number:4L}" {
 		t.Errorf("it has the rules %s", nbt.Format(rules))
