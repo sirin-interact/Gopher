@@ -31,6 +31,11 @@ type Line struct {
 	KeepHeap  bool
 	NoPlugins bool
 	NoBackup  bool // of a world that Gopher has not had before
+	SafeMode  bool // without datapacks
+
+	ConvertAll bool // chunks, before the server starts
+	EraseCache bool // while it does so, compute light and heights anew
+	Rewrite    bool // while it does so, also those that need no conversion
 
 	NoConsole bool
 	NoEditor  bool
@@ -90,6 +95,20 @@ type parser struct {
 	args    []string
 	line    Line
 	dropped []string
+	inFile  bool // what is read now comes from an argument file
+}
+
+// insert reads arguments before the rest of the line. An option in them may have its value there.
+func (p *parser) insert(more []string) error {
+	rest := p.args
+	p.args, p.inFile = append(slices.Clone(more), rest...), true
+	for len(p.args) > len(rest) {
+		if err := p.next(); err != nil {
+			return err
+		}
+	}
+	p.inFile = false
+	return nil
 }
 
 func (p *parser) peek() string {
@@ -119,7 +138,14 @@ func (p *parser) next() error {
 	case isJVM(arg):
 		return p.jvm(arg)
 	case strings.HasPrefix(arg, "@"):
-		return fmt.Errorf("argument files such as %s are not supported, write their content into the start line", arg)
+		if p.inFile {
+			return fmt.Errorf("%s is in an argument file, which cannot name another one", arg)
+		}
+		more, err := argumentFile(arg[1:])
+		if err != nil {
+			return err
+		}
+		return p.insert(more)
 	case p.line.Action == Provision && !strings.HasPrefix(arg, "-"):
 		p.line.Versions = append(p.line.Versions, arg)
 		return nil

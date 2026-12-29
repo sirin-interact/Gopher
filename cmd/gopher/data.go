@@ -81,13 +81,16 @@ func provisioner(line cli.Line, agreed bool, logger log.Logger) (*provision.Prov
 	})
 }
 
-// loadData also reads the datapacks of the world in dir.
-func loadData(files provision.Pack, dir string, logger log.Logger) (*registry.Data, error) {
+// loadData also reads the datapacks of the world in dir, unless it should be safe.
+func loadData(files provision.Pack, dir string, safe bool, logger log.Logger) (*registry.Data, error) {
 	warn := func(err error) { logger.Warnf("%v", err) }
 	shelf := datapacks{pack: files, dir: dir}
-	names, err := shelf.chosen()
-	if err != nil {
-		warn(err)
+	var names []string
+	if !safe {
+		var err error
+		if names, err = shelf.chosen(); err != nil {
+			warn(err)
+		}
 	}
 	packs, done := shelf.open(names, warn)
 	defer done()

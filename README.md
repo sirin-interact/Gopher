@@ -210,7 +210,7 @@ Take the binary for your system from the [releases](https://github.com/sirin-int
 
 Copy the binary into the server folder and start it instead of the jar. `-Xmx4G -jar paper.jar nogui` can stay in the start line. This works for Paper, Spigot, CraftBukkit and vanilla.
 
-The first start copies the main world and the settings to `.gopher/backups`, converts the world if necessary, and writes `.gopher/report.txt`: what changed, which plugins may have trouble, which settings have no effect, and how to go back. Copy `plugins` and worlds of plugins yourself.
+The first start copies the main world and the settings to `.gopher/backups`, converts the world if necessary, and writes `.gopher/report.txt`: what changed, which plugins may have trouble, which settings have no effect, and how to go back. Worlds of plugins such as Multiverse are copied and converted when the plugin opens them. Copy `plugins` yourself. With `--forceUpgrade` all chunks are converted before the server starts, not as they are needed, and `--safeMode` leaves out the datapacks.
 
 ## Development
 

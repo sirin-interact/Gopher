@@ -42,7 +42,7 @@ Other differences:
 
 ## Start options
 
-`gopher --help` lists all of them. The options of Paper and the parts of its start line work, among them `--port`, `--world`, `--plugins`, `--add-plugin` and `--nogui`. Gopher has these in addition:
+`gopher --help` lists all of them. The options of Paper and the parts of its start line work, among them `--port`, `--world`, `--plugins`, `--add-plugin`, `--forceUpgrade` and `--nogui`. Gopher has these in addition:
 
 | Option | |
 |---|---|
@@ -54,7 +54,7 @@ Other differences:
 | `--offline` | Never download anything, see [without internet](files.md#without-internet) |
 | `--noconsole` | Do not read commands from the console |
 
-`--forceUpgrade`, `--eraseCache`, `--recreateRegionFiles`, `--safeMode`, `--bonusChest`, `--server-name` and `--serverId` are accepted and do nothing yet. The log says so.
+`--bonusChest`, `--server-name` and `--serverId` are accepted and do nothing yet. The log says so.
 
 Two commands do not start the server: `gopher provision` prepares the data of a version, and `gopher update` installs a new release.
 

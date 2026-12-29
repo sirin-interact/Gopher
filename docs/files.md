@@ -58,7 +58,7 @@ At the start and then once a day Gopher asks GitHub for its newest release. When
 
 In the folder of a system such as `/usr/local/bin`, `gopher update` needs `sudo`. In Docker pull the new image, and in Pterodactyl reinstall the server.
 
-Read the [notes of the release](https://github.com/sirin-interact/Gopher/releases) first. An update of Gopher does not change the Minecraft version of your world. For that, start once with `--minecraft <version>`; Gopher makes a backup before it converts the world.
+Read the [notes of the release](https://github.com/sirin-interact/Gopher/releases) first. An update of Gopher does not change the Minecraft version of your world. For that, start once with `--minecraft <version>`; Gopher makes a backup before it converts the world. Chunks are converted when they are first needed, or all of them at once with `--forceUpgrade`.
 
 ## Without internet
 

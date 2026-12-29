@@ -106,7 +106,7 @@ func (h *Helper) describe(w World) (*opened, error) {
 	}
 	level := nbt.NewCompound()
 	for _, name := range [...]string{"DataPacks", "enabled_features"} {
-		if v, ok := w.Level.Get(name); ok {
+		if v, ok := w.Level.Get(name); ok && !(h.o.Plain && name == "DataPacks") {
 			level.Put(name, v)
 		}
 	}
@@ -117,6 +117,10 @@ func (h *Helper) describe(w World) (*opened, error) {
 	root, err := filepath.Abs(h.o.Dir)
 	if err != nil {
 		return nil, err
+	}
+	packs := filepath.Join(dir, "datapacks")
+	if h.o.Plain {
+		packs = filepath.Join(root, "none")
 	}
 	from := dir
 	if w.Name != "" {
@@ -132,7 +136,7 @@ func (h *Helper) describe(w World) (*opened, error) {
 	request := appendCompound(nil, settings)
 	request = appendCompound(request, level)
 	request = appendCompound(request, seeds)
-	request = appendText(request, filepath.Join(dir, "datapacks"))
+	request = appendText(request, packs)
 	request = appendText(request, begun)
 	request = binary.BigEndian.AppendUint32(request, uint32(len(folders)))
 	for dimension, folder := range folders {

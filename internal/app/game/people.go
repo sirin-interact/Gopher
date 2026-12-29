@@ -50,6 +50,7 @@ type person struct {
 	counted  uint64 // tick in which its client last got the statistics
 	camera   camera
 	swings   [2]uint64 // until when the main and the other arm swing
+	pearls   []*pearl
 }
 
 func (p *person) Send(m out.Message) {
@@ -86,7 +87,7 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	body.Ender = inventory.New(g.items, enderSlots)
 	counted, _ := saved.Compound(savedTally)
 	saved.Delete(savedTally)
-	p := &person{game: g.Game, body: body, tally: loadTally(counted, g.now)}
+	p := &person{game: g.Game, body: body, tally: loadTally(counted, g.now), pearls: readPearls(saved)}
 	body.Client, p.hand = p, g.hands.Of(body)
 	p.screen = container.NewScreen(g.book, p, carried, g.windowsOf(body))
 	if g.opt.Books != (container.BookLimit{}) {
@@ -145,6 +146,7 @@ func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 	} else {
 		g.entities.NoteVehicle(p.body, c)
 	}
+	g.writePearls(p, c, p.session != nil && p.session.Gone())
 	if g.opt.Statistics {
 		c.Put(savedTally, p.tally.save(g.now))
 	}
@@ -176,6 +178,9 @@ func (g bodies) Move(e *entity.Entity, to session.Place) {
 func (g bodies) Leave(e *entity.Entity) {
 	p := g.personOf(e)
 	g.blocks.StopDigging(p.hand)
+	for _, x := range p.pearls {
+		x.letGo()
+	}
 	g.entities.Leave(p.body)
 	g.progress.Leave(p.body)
 	delete(g.byBody, e.ID)
