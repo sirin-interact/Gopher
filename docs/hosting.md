@@ -93,4 +93,4 @@ The environment variable `GOPHER_MINECRAFT` chooses the Minecraft version where 
 
 If the script of `watchdog.restart-script` exists (`settings.restart-script` in `spigot.yml` before Minecraft 26.4, normally `./start.sh`), Gopher ends and runs the script instead, as Paper does. A script that starts the server in a loop is not needed.
 
-After a crash Gopher ends with exit code 70 and does not come back by itself. systemd, WinSW, Docker and most panels start it again.
+After a crash Gopher ends with exit code 70. systemd, WinSW, Docker and most panels start it again then. Without one of them, the script above does it, unless `restart-on-crash` is off.

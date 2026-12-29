@@ -10,7 +10,7 @@
 
 Gopher reads the files of a Paper server where they are: `server.properties`, `bukkit.yml`, `spigot.yml`, `commands.yml`, `permissions.yml`, `help.yml`, the folder `config` with `paper-global.yml` and `paper-world-defaults.yml`, and `paper-world.yml` in the folder of a world. The names and values are those of the [Paper documentation](https://docs.papermc.io/paper/reference/configuration/).
 
-It adds missing entries to `server.properties` and creates files that a new server does not have. What you have written stays. Settings are read at the start, so restart the server after a change.
+It adds missing entries to `server.properties` and creates files that a new server does not have. What you have written stays, except that `/whitelist on`, `/setidletimeout` and the like are noted in `server.properties`. Restart the server after a change of a file. `/minecraft:reload` reads the settings again too, as far as they can change while the server runs.
 
 Since Minecraft 26.4 Paper has everything of `bukkit.yml` and `spigot.yml` in its own two files. Once `paper-global.yml` is that new, Gopher ignores the old files, as Paper does.
 
@@ -21,7 +21,7 @@ Files of forks, such as `purpur.yml` or `pufferfish.yml`, are not read. The log 
 At each start the log names the settings that you have changed and that do nothing here:
 
 ```
-[12:00:00 WARN]: These changed settings have no effect in Gopher: pause-when-empty-seconds in server.properties; misc.disable-end-credits in config/paper-world-defaults.yml
+[12:00:00 WARN]: These changed settings have no effect in Gopher: status-heartbeat-interval in server.properties; misc.disable-end-credits in config/paper-world-defaults.yml
 ```
 
 What is not in this line works, with one exception. Settings that only tune the inside of Paper pass without a word, because Gopher is built differently. These are the ones that people ask about:
@@ -29,16 +29,16 @@ What is not in this line works, with one exception. Settings that only tune the 
 | Setting | In Gopher |
 |---|---|
 | Threads (`chunk-system.*`, `misc.netty-threads`, `misc.chat-threads.*`) | The number of threads follows the processor. |
-| `chunk-loading-basic.player-max-chunk-load-rate`, `player-max-chunk-generate-rate` | No limit. `player-max-chunk-send-rate` works. |
+| `chunk-loading-advanced.player-max-concurrent-chunk-loads`, `player-max-concurrent-chunk-generates` | No limit. The rates in `chunk-loading-basic` work. |
 | `max-tick-time` in `server.properties` | `watchdog.timeout-seconds` ends a server that hangs (`settings.timeout-time` in `spigot.yml`). |
-| `misc.redstone-implementation`, `misc.alternate-current-update-order`, `environment.optimize-explosions` | There is only one implementation. |
+| `environment.optimize-explosions` | There is only one implementation. |
 | `spark.*` | spark is not built in. Use `/mspt` and `/gopher plugins`. |
 
 Other differences:
 
 - `-Xmx` is the memory of the plugins, see [memory](getting-started.md#memory).
 - `update-checker.enabled` decides whether Gopher looks for its own new releases, see [updates](files.md#updates).
-- `/reload` does not load plugins again. It would leave parts of the old ones behind, so restart the server.
+- `/reload` does not load plugins again. It would leave parts of the old ones behind, so restart the server. `/minecraft:reload` reads datapacks and settings.
 
 ## Start options
 
@@ -72,7 +72,7 @@ The commands of Minecraft have their usual permissions, `minecraft.command.<name
 | `/tps` | `bukkit.command.tps` | operators from level 2 | Ticks per second |
 | `/mspt` | `bukkit.command.mspt` | operators from level 2 | Time that a tick takes |
 | `/restart` | `bukkit.command.restart` | operators of level 4 | Stops the server and starts it again, see [restarts](hosting.md#restarts) |
-| `/reload` | `bukkit.command.reload` | operators of level 4 | Datapacks only |
+| `/reload` | `bukkit.command.reload` | operators of level 4 | Without plugins the same as `/minecraft:reload`, otherwise it says why plugins are not loaded again |
 
 ## Proxies
 
