@@ -1,5 +1,8 @@
 package gopher.boot;
 
+import java.util.List;
+import java.util.Set;
+
 /** What the operator has set for plugins. The core reads the configuration and hands these over as system properties. */
 public final class HostSettings {
     /** Inside the plugin folder. Empty when nobody wants updates from there. */
@@ -18,6 +21,15 @@ public final class HostSettings {
 
     /** The answer to a command that nobody knows, with section signs. Null for the message of the game. */
     public static final String UNKNOWN_COMMAND = System.getProperty("gopher.commands.unknown");
+
+    /** Whether a command that suggests nothing itself suggests players. */
+    public static final boolean SUGGEST_PLAYERS =
+            Boolean.parseBoolean(System.getProperty("gopher.commands.players", "true"));
+    /** Commands of the game that hide those of plugins with the same name. */
+    public static final Set<String> CORE_COMMANDS = Set.copyOf(
+            List.of(System.getProperty("gopher.commands.core", "").split(",")));
+    /** Whether the message about a player who leaves has the name that plugins gave. */
+    public static final boolean QUIT_DISPLAYED = Boolean.getBoolean("gopher.quit.displayed");
 
     private HostSettings() {}
 }

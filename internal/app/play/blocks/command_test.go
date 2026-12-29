@@ -21,7 +21,7 @@ type tape struct {
 
 func (r *tape) Run(m *machine.Machine, at machine.Place) int32 {
 	r.lines, r.ticks = append(r.lines, m.Command), append(r.ticks, r.s.l.world.Time)
-	m.Say(text.Plain("ran " + m.Command))
+	m.Say(text.Plain("ran "+m.Command), "now")
 	if strings.HasPrefix(m.Command, "no") {
 		return 0
 	}

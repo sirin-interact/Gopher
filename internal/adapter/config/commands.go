@@ -6,12 +6,18 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+// coreOrders is a setting of spigot.yml.
+const coreOrders = "commands.replace-commands"
+
+var usualCoreOrders = []string{"setblock", "summon", "testforblock", "tellraw"}
+
 func (c *Config) loadCommands() error {
 	root, err := c.yaml(c.opt.CommandsFile)
 	if err != nil {
 		return err
 	}
-	c.lookForUnsupported(c.opt.CommandsFile, "", root, unsupported.commands, nil)
+	flags := settings{layers: []layer{{file: c.opt.CommandsFile, root: root}}, warnf: c.warnf}
+	c.FlatOperators = flags.flag("ignore-vanilla-permissions", false)
 	c.VanillaOrders = nil
 	if list := child(root, "command-block-overrides"); list != nil {
 		c.VanillaOrders = words(list)
