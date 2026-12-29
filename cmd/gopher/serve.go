@@ -102,7 +102,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	}()
 	packed := make(chan struct{})
 	o := server.Options{
-		Clock:   tick.Clock{Now: clock.Now, Pause: func() { spin.Pause(shortSpin) }},
+		Clock:   tick.Clock{Now: clock.Now, Pause: func() { spin.Pause(shortSpin) }, Nap: clock.Nap},
 		Started: t.began,
 		Pool:    s.pool, Slots: s.arena, Log: s.log,
 		Closed: settings.Kick.Shutdown, Restarted: settings.Kick.Restart,

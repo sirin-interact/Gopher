@@ -30,14 +30,14 @@ func newPool(t testing.TB, workers int) *testPool {
 	return p
 }
 
-func (p *testPool) Wake() {
+func (p *testPool) Wake(workers int) {
 	p.wakes.Add(1)
-	p.PhasePool.Wake()
+	p.PhasePool.Wake(workers)
 }
 
-func (p *testPool) Do(items int, f func(worker, item int)) {
+func (p *testPool) Do(items, workers int, f func(worker, item int)) time.Duration {
 	p.runs.Add(1)
-	p.PhasePool.Do(items, f)
+	return p.PhasePool.Do(items, workers, f)
 }
 
 type testSlots struct {

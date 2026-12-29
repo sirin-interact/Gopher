@@ -51,9 +51,12 @@ func TestDoRunsEveryItemOnce(t *testing.T) {
 						items = rand.IntN(4)
 					}
 					if round%5 == 0 {
-						p.Wake()
+						p.Wake(1 + rand.IntN(workers))
 					}
-					p.Do(items, f)
+					if round%7 == 0 {
+						p.Rest()
+					}
+					p.Do(items, 1+rand.IntN(workers), f)
 					if running.Load() != 0 {
 						t.Fatal("Do returned while an item was running")
 					}
@@ -82,7 +85,7 @@ func TestWakeRespectsSmallMachines(t *testing.T) {
 	for !parked.Load() {
 		time.Sleep(time.Millisecond)
 	}
-	p.Wake()
+	p.Wake(2)
 	if !parked.Load() {
 		t.Fatal("a worker spins although it takes the processor from the caller")
 	}
@@ -95,7 +98,7 @@ func TestDoUsesAllWorkers(t *testing.T) {
 	for range 3 {
 		var arrived atomic.Int32
 		all := make(chan struct{})
-		p.Do(workers, func(_, _ int) {
+		p.Do(workers, workers, func(_, _ int) {
 			if arrived.Add(1) == workers {
 				close(all)
 			}
@@ -109,6 +112,84 @@ func TestDoUsesAllWorkers(t *testing.T) {
 	}
 }
 
+func (p *PhasePool) awake() int {
+	n := 1
+	for i := 1; i < len(p.workers); i++ {
+		if !p.workers[i].parked.Load() {
+			n++
+		}
+	}
+	return n
+}
+
+func (p *PhasePool) wait(t *testing.T, awake int) {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); p.awake() != awake; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d workers are awake, want %d", p.awake(), awake)
+		}
+	}
+}
+
+func TestNeed(t *testing.T) {
+	p := newPool(8, 0)
+	defer p.Close()
+	for _, c := range []struct {
+		work time.Duration
+		want int
+	}{{0, 1}, {Worth - 1, 1}, {Worth, 2}, {5 * Worth, 6}, {time.Hour, 8}} {
+		if n := p.Need(c.work); n != c.want {
+			t.Errorf("%d workers for %v, want %d", n, c.work, c.want)
+		}
+	}
+}
+
+func TestOnlyNeededWorkersWakeUp(t *testing.T) {
+	const patient = time.Hour // nobody parks without being told
+	p := newPool(8, patient)
+	defer p.Close()
+	p.overdue = patient
+	p.Rest()
+	p.wait(t, 1)
+	p.Do(100, 3, func(_, _ int) {})
+	p.wait(t, 3)
+	p.Do(100, 2, func(_, _ int) {})
+	p.wait(t, 3)
+	p.Rest()
+	p.wait(t, 1)
+	p.Wake(5)
+	p.wait(t, 5)
+	p.Do(2, 8, func(_, _ int) {})
+	p.wait(t, 5)
+	p.Rest()
+	p.wait(t, 1)
+}
+
+func TestMoreWorkersJoinWhenItTakesLonger(t *testing.T) {
+	p := newPool(8, time.Hour)
+	defer p.Close()
+	p.Rest()
+	p.wait(t, 1)
+	each := 2 * p.overdue
+	if spent := p.Do(100, 1, func(_, _ int) { time.Sleep(each) }); spent < 100*each {
+		t.Errorf("100 items of at least %v took %v together", each, spent)
+	}
+	p.wait(t, 8)
+}
+
+func TestTimeBetweenPhasesDoesNotCount(t *testing.T) {
+	const pause = 500 * time.Millisecond
+	p := newPool(4, time.Hour)
+	defer p.Close()
+	for range 3 {
+		p.Do(4, 4, func(_, _ int) {})
+		time.Sleep(pause)
+		if spent := p.Do(4, 4, func(_, _ int) {}); spent >= pause {
+			t.Errorf("four empty items took %v", spent)
+		}
+	}
+}
+
 func TestDoPassesPanicsToTheCaller(t *testing.T) {
 	cause := errors.New("bad region")
 	for _, workers := range []int{1, 4} {
@@ -117,7 +198,7 @@ func TestDoPassesPanicsToTheCaller(t *testing.T) {
 			var ran atomic.Int32
 			caught := func() (failure *Panic) {
 				defer func() { failure, _ = recover().(*Panic) }()
-				p.Do(100, func(_, item int) {
+				p.Do(100, workers, func(_, item int) {
 					ran.Add(1)
 					if item%10 == 3 {
 						panic(cause)
@@ -135,7 +216,7 @@ func TestDoPassesPanicsToTheCaller(t *testing.T) {
 				t.Fatalf("%d of 100 items ran", ran.Load())
 			}
 		}
-		p.Do(10, func(_, _ int) {})
+		p.Do(10, workers, func(_, _ int) {})
 		p.Close()
 	}
 }
@@ -146,7 +227,7 @@ func TestDoSurvivesAnExitingWorker(t *testing.T) {
 	var caught any
 	func() {
 		defer func() { caught = recover() }()
-		p.Do(2, func(worker, _ int) {
+		p.Do(2, 2, func(worker, _ int) {
 			if worker == 1 {
 				runtime.Goexit()
 			}
@@ -166,14 +247,14 @@ func TestNestedDoPanics(t *testing.T) {
 			t.Fatalf("got %v", failure)
 		}
 	}()
-	p.Do(1, func(_, _ int) { p.Do(1, func(_, _ int) {}) })
+	p.Do(1, 1, func(_, _ int) { p.Do(1, 1, func(_, _ int) {}) })
 }
 
 func TestCloseEndsTheWorkers(t *testing.T) {
 	before := runtime.NumGoroutine()
 	for range 20 {
 		p := NewPool(16)
-		p.Do(16, func(_, _ int) {})
+		p.Do(16, 16, func(_, _ int) {})
 		p.Close()
 	}
 	// A goroutine is still counted for a moment after its last statement.
@@ -192,8 +273,8 @@ func TestDoDoesNotAllocate(t *testing.T) {
 	defer p.Close()
 	f := func(_, _ int) {}
 	if n := testing.AllocsPerRun(1000, func() {
-		p.Wake()
-		p.Do(8, f)
+		p.Wake(8)
+		p.Do(8, 8, f)
 	}); n != 0 {
 		t.Fatalf("%v allocations", n)
 	}
@@ -209,7 +290,7 @@ func BenchmarkEmptyPhase(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				start := clock.Now()
-				p.Do(workers, f)
+				p.Do(workers, workers, f)
 				if len(took) < cap(took) {
 					took = append(took, clock.Now()-start)
 				}
@@ -244,7 +325,7 @@ func TestEmptyPhaseBudget(t *testing.T) {
 	took := make([]time.Duration, 20_000)
 	for i := range took {
 		start := clock.Now()
-		p.Do(8, func(_, _ int) {})
+		p.Do(8, 8, func(_, _ int) {})
 		took[i] = clock.Now() - start
 	}
 	if m := median(took); m > 10*time.Microsecond {
