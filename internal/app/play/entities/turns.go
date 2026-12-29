@@ -58,7 +58,7 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	if n, _ := e.Meta[k.arrows].(int32); n > 0 {
 		return false
 	}
-	if !p.dressed || p.worn != (outfit{p.Inventory.Rev(), p.Held}) || l.charms.due(e.Body.Pos) || (now+int32(p.ID))%compassEvery == 0 ||
+	if !p.dressed || p.worn != (outfit{p.Inventory.Rev(), p.Held}) || l.charms.due(e.Body.Pos) || (now+int32(p.ID))%compassEvery == 0 && s.hasLead(p) ||
 		s.isItem(l.Gear[Head], turtleHelmet) {
 		return false
 	}
