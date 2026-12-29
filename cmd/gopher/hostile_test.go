@@ -4,12 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"net"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,6 +20,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/tools/bots/client"
 )
 
@@ -34,7 +38,11 @@ type villain struct {
 func (r *running) villain(name string) *villain {
 	v := &villain{running: r, Rand: rand.New(rand.NewPCG(1, uint64(len(name)))), name: name}
 	v.enter()
-	r.Cleanup(func() { v.self.Close() })
+	r.Cleanup(func() {
+		if v.self != nil {
+			v.self.Close()
+		}
+	})
 	return v
 }
 
@@ -128,11 +136,102 @@ func (v *villain) text(limit int) string {
 func (v *villain) stack(w *wire.Writer) {
 	count := pick[int32](v, 1, 1, 64, 64, 99, 100, 0, -1, math.MaxInt32, math.MinInt32)
 	w.VarInt(count)
-	if count > 0 {
-		w.VarInt(int32(1 + v.IntN(len(v.kit.data.Items)-1)))
-		w.VarInt(0)
-		w.VarInt(0)
+	if count <= 0 {
+		return
 	}
+	w.VarInt(int32(1 + v.IntN(len(v.kit.data.Items)-1)))
+	if v.IntN(2) == 0 {
+		w.VarInt(0)
+		w.VarInt(0)
+		return
+	}
+	names := slices.Sorted(maps.Keys(oddComponents))
+	name := names[v.IntN(len(names))]
+	var value wire.Writer
+	oddComponents[name](v, &value)
+	w.VarInt(1)
+	w.VarInt(0)
+	w.VarInt(int32(v.kit.data.ID("minecraft:data_component_type", key.MC(name))))
+	w.VarInt(int32(len(value.B)))
+	w.Raw(value.B)
+}
+
+// nested returns a compound with others inside, in the form of a packet.
+func nested(depth int) []byte {
+	b := []byte{10}
+	for range depth - 1 {
+		b = append(b, 10, 0, 1, 'a')
+	}
+	return append(b, make([]byte, depth)...)
+}
+
+// oddComponents write what no item has, in the form of a packet.
+var oddComponents = map[string]func(*villain, *wire.Writer){
+	"custom_data":           func(v *villain, w *wire.Writer) { w.Raw(nested(pick(v, 1, 100, nbt.MaxDepth))) },
+	"custom_name":           func(v *villain, w *wire.Writer) { w.NBT(v.text(3000)) },
+	"max_stack_size":        func(v *villain, w *wire.Writer) { w.VarInt(v.number()) },
+	"max_damage":            func(v *villain, w *wire.Writer) { w.VarInt(v.number()) },
+	"damage":                func(v *villain, w *wire.Writer) { w.VarInt(v.number()) },
+	"repair_cost":           func(v *villain, w *wire.Writer) { w.VarInt(v.number()) },
+	"map_id":                func(v *villain, w *wire.Writer) { w.VarInt(v.number()) },
+	"unbreakable":           func(*villain, *wire.Writer) {},
+	"potion_duration_scale": func(v *villain, w *wire.Writer) { w.F32(v.anyFloat()) },
+	"food":                  func(v *villain, w *wire.Writer) { w.VarInt(v.number()); w.F32(v.anyFloat()); w.Bool(true) },
+	"use_cooldown":          func(v *villain, w *wire.Writer) { w.F32(v.anyFloat()); w.Bool(false) },
+	"lore": func(v *villain, w *wire.Writer) {
+		w.VarInt(256)
+		for range 256 {
+			w.NBT(v.text(100))
+		}
+	},
+	"enchantments": func(v *villain, w *wire.Writer) {
+		w.VarInt(20)
+		for i := range int32(20) {
+			w.VarInt(i)
+			w.VarInt(pick[int32](v, 0, 1, 255))
+		}
+	},
+	"attribute_modifiers": func(v *villain, w *wire.Writer) {
+		w.VarInt(20)
+		for i := range int32(20) {
+			w.VarInt(i)
+			w.String("a:" + strconv.Itoa(int(i)))
+			w.F64(float64(v.anyFloat()))
+			w.VarInt(int32(v.IntN(3)))
+			w.VarInt(0)
+			w.VarInt(0)
+		}
+	},
+	"potion_contents": func(v *villain, w *wire.Writer) {
+		w.Bool(false)
+		w.Bool(false)
+		w.VarInt(30)
+		for i := range int32(30) {
+			w.VarInt(i)
+			w.VarInt(v.number())
+			w.VarInt(v.number())
+			for range 4 {
+				w.Bool(false)
+			}
+		}
+		w.Bool(false)
+	},
+	"written_book_content": func(v *villain, w *wire.Writer) {
+		w.String("a")
+		w.Bool(false)
+		w.String(v.text(1000))
+		w.VarInt(int32(v.IntN(4)))
+		w.VarInt(100)
+		for range 100 {
+			w.NBT(v.text(1000))
+			w.Bool(false)
+		}
+		w.Bool(false)
+	},
+}
+
+func (v *villain) anyFloat() float32 {
+	return pick(v, 0, -1, 1, 1e30, -1e30, float32(math.NaN()), float32(math.Inf(1)), float32(math.Inf(-1)))
 }
 
 func (v *villain) claim(w *wire.Writer) {
@@ -342,10 +441,16 @@ func TestHostileClients(t *testing.T) {
 			t.Run("thieves", func(t *testing.T) { testThieves(t, k) })
 			t.Run("files", func(t *testing.T) { testSpoiltFiles(t, k) })
 			if jars := os.Getenv("GOPHER_PLUGINS"); jars != "" && hostProgram() != "" {
-				t.Run("protocollib", func(t *testing.T) {
+				t.Run("plugins", func(t *testing.T) {
 					with := *k
 					with.args = hostOptions
-					dir := with.pluginFolder(t, "gamemode=creative\nmax-players=200\ndifficulty=peaceful\n", filepath.Join(jars, "protocollib.jar"))
+					var others []string // these look closely at items and at what players do
+					for _, name := range []string{"protocollib", "coreprotect", "worldedit", "essentialsx", "worldguard"} {
+						if name != "worldguard" || version != oldest { // for which there is another file
+							others = append(others, filepath.Join(jars, name+".jar"))
+						}
+					}
+					dir := with.pluginFolder(t, "gamemode=creative\nmax-players=200\ndifficulty=peaceful\n", others...)
 					stats := filepath.Join(dir, "plugins", "bStats")
 					if err := errors.Join(os.MkdirAll(stats, 0o755), os.WriteFile(filepath.Join(stats, "config.yml"), []byte("enabled: false\n"), 0o644)); err != nil {
 						t.Fatal(err)
