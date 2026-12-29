@@ -46,7 +46,7 @@ func (g *Game) Reconfigure(before, now *Options) {
 	g.sessions.Change(func(s *session.Settings) { adopt(s, &was, &is) })
 
 	for l := range g.all() {
-		l.settings = g.opt.World(l.kind, l.name)
+		l.settings = g.opt.World(l.dim.Key, l.name)
 	}
 	g.entities.Reconfigure()
 	g.blocks.Reconfigure()

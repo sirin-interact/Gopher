@@ -250,7 +250,7 @@ type events struct {
 	chatting    func(context.Context, *Player, *Said) error
 	completing  func(context.Context, string, *Completion) error
 	configuring func(context.Context, *Visitor) error
-	arriving    func(*Visitor, Place) (func(*Place), text.Text)
+	arriving    func(*Visitor, Place) (func(*Place), text.Text, error)
 	heard       func(*Visitor, in.Message)
 	departed    func(*Visitor, bool)
 }
@@ -266,8 +266,10 @@ func (e *events) Arriving(_ context.Context, v *Visitor, _ bool, find func() (Pl
 		return nil, text.Text{}, nil
 	}
 	at, err := find()
-	bring, why := e.arriving(v, at)
-	return bring, why, err
+	if err != nil {
+		return nil, text.Text{}, err
+	}
+	return e.arriving(v, at)
 }
 func (e *events) Heard(v *Visitor, m in.Message) {
 	if e.heard != nil {

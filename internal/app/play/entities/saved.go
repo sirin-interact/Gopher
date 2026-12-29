@@ -184,7 +184,10 @@ func (s *Entities) switches() [3]savedSwitch {
 	return [...]savedSwitch{{s.known.silent, "Silent"}, {s.known.noGravity, "NoGravity"}, {s.known.nameShown, "CustomNameVisible"}}
 }
 
-const savedAge = "Spigot.ticksLived"
+const (
+	savedAge    = "Spigot.ticksLived"
+	savedUnseen = "Bukkit.invisible" // of those that no potion hides
+)
 
 const fastest = 10 // blocks per tick, a saved entity that is faster stands still
 
@@ -229,6 +232,9 @@ func (s *Entities) loadBody(e *entity.Entity, c *nbt.Compound) {
 	}
 	if glows, _ := c.Bool("Glowing"); glows {
 		e.SetFlag(s.known.flags, flagGlowing, true)
+	}
+	if hidden, _ := c.Bool(savedUnseen); hidden {
+		e.SetFlag(s.known.flags, flagInvisible, true)
 	}
 }
 

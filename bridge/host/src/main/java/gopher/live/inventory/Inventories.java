@@ -16,6 +16,8 @@ import gopher.synth.Synthesizer;
 import gopher.value.text.Texts;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -58,6 +60,10 @@ public final class Inventories {
             Map.entry("CHISELED_BOOKSHELF", "ChiseledBookshelfInventory"), Map.entry("SHELF", "ShelfInventory"),
             Map.entry("DECORATED_POT", "DecoratedPotInventory"), Map.entry("CRAFTER", "CrafterInventory"));
 
+    /** What the API promises for animals that carry a saddle, armor or a chest. The older versions know only some of them. */
+    private static final List<String> OF_ANIMALS = List.of("AbstractHorseInventory", "ArmoredHorseInventory", "HorseInventory",
+            "SaddledHorseInventory", "LlamaInventory", "MountInventory", "SaddledMountInventory", "ArmoredMountInventory", "ArmoredSaddledMountInventory");
+
     private static final class Handle extends WeakReference<HostInventory> {
         private final int id;
         private final boolean ours;
@@ -77,7 +83,7 @@ public final class Inventories {
     public static void install(Synthesizer synthesizer) {
         synthesizer.register(ClassSpec.named(HostPlayerInventory.CLASS).extending(HostPlayerInventory.class.getName()));
         register(synthesizer, HostInventory.class, USUAL);
-        Stream.concat(INTERFACES.values().stream(), Stream.of("DoubleChestInventory")).distinct()
+        Stream.of(INTERFACES.values(), OF_ANIMALS, List.of("DoubleChestInventory")).flatMap(Collection::stream).distinct()
                 .filter(api -> synthesizer.exists(API + api)).forEach(api -> register(synthesizer, HostInventory.class, api));
         HalfInventory.install(synthesizer);
         HostView.install(synthesizer);

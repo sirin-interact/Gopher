@@ -12,8 +12,9 @@ import (
 // Bobber is the logic of what hangs on a fishing rod.
 type Bobber struct {
 	owner entity.ID
-	luck  float32 // of the rod that cast it
-	lure  int32   // ticks that the rod saves
+	luck  float32  // of the rod that cast it
+	lure  int32    // ticks that the rod saves
+	own   *Angling // by a plugin
 
 	on     entity.ID   // what hangs on it, or 0
 	spared []entity.ID // what a listener does not want on it

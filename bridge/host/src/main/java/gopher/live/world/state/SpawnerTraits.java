@@ -132,8 +132,12 @@ public final class SpawnerTraits {
     }
 
     public static List<SpawnerEntry> getPotentialSpawns(Fields self) {
+        return readAll(self.field(CHOICE));
+    }
+
+    static List<SpawnerEntry> readAll(Object choice) {
         List<SpawnerEntry> entries = new ArrayList<>();
-        List<Object> saved = Nbt.elements(self.field(CHOICE));
+        List<Object> saved = Nbt.elements(choice);
         for (Object each : saved == null ? List.of() : saved) {
             Compound weighted = (Compound) each;
             entries.add(entry(weighted.compound("data"), weighted.integer("weight", 1)));
@@ -142,9 +146,13 @@ public final class SpawnerTraits {
     }
 
     public static void setPotentialSpawns(Fields self, Collection<SpawnerEntry> entries) {
+        self.field(CHOICE, storedAll(entries));
+    }
+
+    static Object storedAll(Collection<SpawnerEntry> entries) {
         List<Object> stored = new ArrayList<>();
         entries.forEach(entry -> stored.add(Compound.of("data", stored(entry)).with("weight", entry.getSpawnWeight())));
-        self.field(CHOICE, stored.isEmpty() ? Compound.EMPTY : stored);
+        return stored.isEmpty() ? Compound.EMPTY : stored;
     }
 
     public static void addPotentialSpawn(Fields self, SpawnerEntry entry) {

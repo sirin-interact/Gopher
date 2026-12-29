@@ -5,9 +5,11 @@ import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
 import gopher.live.world.state.BlockStates;
+import gopher.live.world.state.RareStates;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
 import gopher.value.item.Stacks;
+import gopher.value.nbt.Compound;
 import java.util.Collection;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -284,6 +286,25 @@ public abstract class HostBlock implements Block {
     @Override
     public PistonMoveReaction getPistonMoveReaction() {
         return getBlockData().getPistonMoveReaction();
+    }
+
+    private void order(String what) {
+        RareStates.order(this, what, Compound.EMPTY);
+    }
+
+    @Override
+    public void tick() {
+        order("tick");
+    }
+
+    @Override
+    public void randomTick() {
+        order("randomTick");
+    }
+
+    @Override
+    public void fluidTick() {
+        order("fluidTick");
     }
 
     @Override

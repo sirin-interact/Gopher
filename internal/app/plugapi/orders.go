@@ -3,6 +3,7 @@ package plugapi
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -94,17 +95,6 @@ var told = map[string]func(p *entities.Player, s *session.Player, a *API) any{
 	"transferred":        func(_ *entities.Player, s *session.Player, _ *API) any { return truth(s.Transferred()) },
 	"brand":              func(_ *entities.Player, s *session.Player, _ *API) any { return s.Brand() },
 	"clientViewDistance": func(_ *entities.Player, s *session.Player, _ *API) any { return int32(s.Settings().ViewDistance) },
-	"keys":               func(p *entities.Player, _ *session.Player, _ *API) any { return int32(p.Keys) },
-	"clientOptions": func(_ *entities.Player, s *session.Player, _ *API) any {
-		x := s.Settings()
-		flag := func(on bool) int32 {
-			if on {
-				return 1
-			}
-			return 0
-		}
-		return []int32{int32(x.ViewDistance), int32(x.ChatMode), flag(x.ChatColors), int32(x.SkinParts), flag(x.LeftHanded), flag(x.Filter), flag(x.Listed), int32(x.Particles)}
-	},
 	"anvilText": func(p *entities.Player, _ *session.Player, a *API) any {
 		return a.game.Screen(p).Window().Name()
 	},
@@ -116,10 +106,22 @@ func undone(name string) bool {
 	case "hurtDirection":
 		return true
 	}
-	return strings.HasPrefix(name, cooldownField) || strings.HasPrefix(name, "drop_chances:")
+	return strings.HasPrefix(name, cooldownField)
 }
 
-const cooldownField = "cooldown:"
+const (
+	cooldownField = "cooldown:"
+	chanceField   = "drop_chances:" // with the number of the slot behind it
+)
+
+// chanceOf returns the chance that a mob drops a piece of its equipment. Everybody else drops all of it.
+func chanceOf(e *entity.Entity, slot string) any {
+	n, err := strconv.Atoi(slot)
+	if _, ok := e.Logic.(*entities.Mob); !ok || err != nil || n < 0 || n >= gearSlots {
+		return float32(1)
+	}
+	return entities.DropChance(e, uint8(n))
+}
 
 // coolDown keeps a player from using a group of items for some ticks.
 func (a *API) coolDown(e *entity.Entity, group string, v any) (bool, error) {
@@ -195,7 +197,7 @@ func (a *API) blowUp(e *entity.Entity, _ any) (bool, error) {
 	if a.extra(e, savedPowered) {
 		radius *= supercharged
 	}
-	a.game.Blocks.Explode(l, e.Body.Pos, float32(radius), false, true, e)
+	a.game.Blocks.Explode(l, e.Body.Pos, float32(radius), false, true, e, false)
 	return true, a.main.EntityRemove(int32(e.ID))
 }
 

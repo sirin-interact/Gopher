@@ -327,7 +327,7 @@ func (o ops) EntityAttribute(id, attribute int32) (*AttrState, error) {
 	}
 	s := &AttrState{Base: l.Base(x), Value: l.Value(x)}
 	for _, m := range l.Modifiers(x) {
-		s.Mods = append(s.Mods, AttrMod{Key: string(m.Key), Amount: m.Amount, Op: m.Op})
+		s.Mods = append(s.Mods, AttrMod{Key: string(m.Key), Amount: m.Amount, Op: m.Op, Passing: l.Passing(x, m.Key)})
 	}
 	return s, nil
 }
@@ -479,8 +479,8 @@ func playerSlot(p *entities.Player, gear int) int {
 	return -1
 }
 
-// EntitySetEquip keeps no drop chance, because no mob drops its equipment yet.
-func (o ops) EntitySetEquip(id int32, slot uint8, it item.Stack, _ float32) error {
+// EntitySetEquip leaves the chance that a mob drops it as it is when chance is below 0.
+func (o ops) EntitySetEquip(id int32, slot uint8, it item.Stack, chance float32) error {
 	e, _, err := o.api.living(id)
 	if err != nil {
 		return err
@@ -497,6 +497,9 @@ func (o ops) EntitySetEquip(id int32, slot uint8, it item.Stack, _ float32) erro
 		return nil
 	}
 	o.api.game.Entities.Wear(e, slot, it)
+	if _, ok := e.Logic.(*entities.Mob); ok && chance >= 0 {
+		entities.SetDropChance(e, slot, chance)
+	}
 	return nil
 }
 
@@ -524,9 +527,9 @@ func (o ops) EntitySetModifiers(id, attribute int32, mods []AttrMod) error {
 			l.Unmodify(x, m.Key)
 		}
 	}
-	for _, m := range wanted {
+	for i, m := range wanted {
 		if !slices.Contains(before, m) {
-			l.Modify(x, m, false)
+			l.Modify(x, m, mods[i].Passing)
 		}
 	}
 	return nil

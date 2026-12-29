@@ -205,6 +205,14 @@ func (s *Entities) pull(p *Player, off bool, st item.Stack) bool {
 // Fasten lets a rocket pull somebody along when x is the number of a being and s the field for it.
 func (s *Entities) Fasten(e *entity.Entity, slot entity.Slot, x any) {
 	p, ok := e.Logic.(*Projectile)
+	if bits, isFlags := x.(int8); ok && isFlags && p.flight.arrow {
+		switch slot {
+		case s.known.arrowFlags:
+			p.Crit = uint8(bits)&arrowCrit != 0
+		case s.Types.Slot("AbstractArrow", "PIERCE_LEVEL"):
+			p.Pierce = bits
+		}
+	}
 	if id, isID := x.(int32); ok && p.rocket != nil && slot == s.Types.Slot(rocketClass, "DATA_ATTACHED_TO_TARGET") {
 		if p.rocket.pulls = 0; isID {
 			p.rocket.pulls = entity.ID(id)

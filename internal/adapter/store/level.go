@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -521,7 +522,17 @@ func (l *Level) Saved(d *world.Dimension, name key.Key) (*nbt.Compound, error) {
 	if name == genSettings && dimensionKey(d) == overworld {
 		return l.settings()
 	}
-	return l.saved(dimensionKey(d), name)
+	data, err := l.saved(dimensionKey(d), name)
+	if errors.Is(err, ErrCorrupted) && !vital(name) {
+		l.o.Log.Errorf("The server goes on without this, and a copy of the file is next to it: %v", err)
+		return nil, nil
+	}
+	return data, err
+}
+
+// vital data has to be repaired, because new land and maps would spoil the old ones without it.
+func vital(name key.Key) bool {
+	return name == genSettings || strings.HasPrefix(string(name), "minecraft:maps/") || strings.HasSuffix(string(name), ":command_storage")
 }
 
 // settings returns those of the level together with what the datapacks say about its dimensions.

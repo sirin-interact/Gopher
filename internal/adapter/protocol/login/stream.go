@@ -1,11 +1,13 @@
 package login
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/crypt"
@@ -61,6 +63,7 @@ type stream struct {
 	ahead   []byte       // read while looking for a legacy ping
 	idle    func() error // called when the read deadline passes; nil ends the connection instead
 	encrypt *crypt.CFB8
+	guest   atomic.Pointer[guest] // while the client is being configured, also when that has failed
 }
 
 func newStream(raw net.Conn, frames *frame.Encoder) *stream {
@@ -70,6 +73,17 @@ func newStream(raw net.Conn, frames *frame.Encoder) *stream {
 		c.cover = covered.Cover()
 	}
 	return c
+}
+
+// leash ends the connection together with ctx. Somebody whose client is being configured gets a moment to learn why.
+func (c *stream) leash(ctx context.Context, moment time.Duration) (stop func() bool) {
+	return context.AfterFunc(ctx, func() {
+		if g := c.guest.Load(); g != nil {
+			g.end(context.Cause(ctx))
+			time.Sleep(moment)
+		}
+		c.raw.Close()
+	})
 }
 
 // Read feeds the frame reader. Deadlines end here, because a frame reader cannot resume inside a frame.

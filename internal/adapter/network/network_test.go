@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
@@ -213,6 +214,69 @@ func TestShutdownInAnyState(t *testing.T) {
 			stop()
 			if took := time.Since(begin); took > quick {
 				t.Errorf("took %v", took)
+			}
+		})
+	}
+}
+
+// held is a visit that a plugin does not end.
+type held struct {
+	passing
+	guests chan port.Guest
+}
+
+func (h held) Prepare(ctx context.Context, _ port.Player) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+type holding struct {
+	*door
+	held
+	first bool // also those who have just logged in
+}
+
+func (h *holding) Receive(g port.Guest, again bool) port.Visit {
+	if !again && !h.first {
+		return passing{}
+	}
+	h.guests <- g
+	return h.held
+}
+
+// TestShutdownTellsThoseWhoWait: the server says why and ends all connections right after that.
+func TestShutdownTellsThoseWhoWait(t *testing.T) {
+	const many = 20
+	for _, first := range []bool{true, false} {
+		t.Run(fmt.Sprintf("first %v", first), func(t *testing.T) {
+			n := newNetwork(t, options(t, false))
+			d := &holding{newDoor(), held{guests: make(chan port.Guest, many)}, first}
+			stop := start(t, n, d)
+			var guests []port.Guest
+			ends := make(chan error, many)
+			for range many {
+				c, err := dial(n.Addr().String())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer c.conn.Close()
+				if first {
+					go func() { ends <- c.join("Steve", false) }()
+				} else {
+					leavePlay(t, n, d.door, c)
+					c.add(sentSwitched, nil)
+					go func() { ends <- c.configure() }()
+				}
+				guests = append(guests, receive(t, d.guests, "visit"))
+			}
+			for _, g := range guests {
+				g.Close(text.Plain("we close"))
+			}
+			stop()
+			for range many {
+				if err := receive(t, ends, "end"); err == nil || !strings.Contains(err.Error(), "we close") {
+					t.Errorf("a client ends with %v", err)
+				}
 			}
 		})
 	}
