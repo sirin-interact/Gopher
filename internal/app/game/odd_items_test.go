@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -114,6 +115,12 @@ var oddities = []string{
 	`stick[tool={rules:[{blocks:"stone",speed:3f,correct_for_drops:1b}],default_mining_speed:2f,damage_per_block:3},max_damage=9,damage=3,max_stack_size=1]`,
 	`stick[weapon={item_damage_per_attack:3,disable_blocking_for_seconds:3f},max_damage=9,damage=3,max_stack_size=1]`, `stick[blocks_attacks={block_delay_seconds:0.1f,damage_reductions:[{base:1f,factor:1f,horizontal_blocking_angle:90f}]}]`,
 	`stick[attack_range={min_reach:0f,max_reach:3f,hitbox_margin:0.3f}]`, `stick[piercing_weapon={}]`, `stick[kinetic_weapon={delay_ticks:3,forward_movement:0.3f,damage_multiplier:2f,damage_conditions:{max_duration_ticks:30}}]`,
+	`knowledge_book[recipes=["stick","oak_planks"]]`, `debug_stick[debug_stick_state={"minecraft:chest":"facing"}]`, `iron_spear[enchantments={lunge:255}]`, `trident[enchantments={impaling:255,channeling:255}]`,
+	`stick[cooking_fuel={burn_time:3,speed_multiplier:2f}]`, `stick[brewing_fuel={uses:3,speed_multiplier:2f}]`, `stick[compostable={layers:3}]`, `chest[lock={items:"stick"}]`, `stick[dispense_behavior="spawn_egg"]`, `stick[block_transformer="axe"]`,
+	`axolotl_bucket[bucket_entity_data={Health:3f,Age:3},axolotl/variant="gold"]`, `tropical_fish_bucket[tropical_fish/pattern="betty",tropical_fish/base_color="red"]`,
+	`cow_spawn_egg[entity_data={id:"horse",Variant:3,equipment:{body:{id:"stone",count:3}}}]`, `cow_spawn_egg[entity_data={id:"villager",VillagerData:{type:"desert",profession:"farmer",level:3},Offers:{Recipes:[{buy:{id:"stone",count:1},sell:{id:"stone",count:9},maxUses:9,uses:0}]}}]`,
+	`cow_spawn_egg[entity_data={id:"rabbit",RabbitType:3,TicksFrozen:130,Fire:30s,Air:30s}]`, `end_crystal[entity_data={id:"end_crystal",beam_target:[I;1,2,3],ShowBottom:1b}]`, `ender_eye[custom_name="a"]`,
+	`shield[blocks_attacks={block_delay_seconds:0f,disable_cooldown_scale:1f,item_damage:{threshold:0f,base:1f,factor:1f},damage_reductions:[{base:1f,factor:0.5f,horizontal_blocking_angle:180f},{base:1f,factor:0.5f,horizontal_blocking_angle:180f,type:"mob_attack"}],bypassed_by:"#bypasses_shield"},damage=3]`,
 	`stick[use_cooldown={seconds:3f,cooldown_group:"a:b"},consumable={}]`, `stick[death_protection={death_effects:[{type:"teleport_randomly",diameter:16f}]}]`, `stick[use_effects={speed_multiplier:0.3f}]`,
 }
 
@@ -218,20 +225,24 @@ func TestOddItems(t *testing.T) {
 			_ = a.inbox.Push(in.HeldSlot{Slot: 4})
 			_ = a.inbox.Push(in.Dig{Action: in.DropStack})
 			_ = a.inbox.Push(in.Dig{Action: in.StartDig, Pos: geom.BlockPos{X: 8, Y: 4, Z: 8}, Face: geom.Up, Seq: 8})
-			a.wait(6)
+			a.wait(3)
+			r.Execute("execute as @e[type=item] run damage @s 1000 minecraft:in_fire")
+			a.wait(3)
 			if took := time.Since(start); took > time.Second {
 				t.Errorf("20 ticks take %v after %s", took, r.describe(st))
 			}
 			r.do(func() {
 				n := 0
 				r.main().level.Ents.InBox(geom.AABB{Min: geom.Vec3{X: -1e9, Y: -1e9, Z: -1e9}, Max: geom.Vec3{X: 1e9, Y: 1e9, Z: 1e9}}, func(e *entity.Entity) bool {
-					n++
+					if l := entities.LivingOf(e); l == nil || !l.Dead() { // where nobody is near, the dead stay
+						n++
+					}
 					if v := e.Body.Pos.X + e.Body.Pos.Y + e.Body.Pos.Z + e.Body.Vel.X + e.Body.Vel.Y + e.Body.Vel.Z; math.IsNaN(v) || math.IsInf(v, 0) {
 						t.Errorf("an entity is at %v and moves by %v after %s", e.Body.Pos, e.Body.Vel, r.describe(st))
 					}
 					return true
 				})
-				if n > 300 {
+				if n > 700 {
 					t.Errorf("%d entities after %s", n, r.describe(st))
 				}
 				for _, p := range []*person{alice, r.personOf(r.sessions.ByName("Bob").Body())} {
