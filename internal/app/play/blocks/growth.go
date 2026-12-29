@@ -791,24 +791,24 @@ func randomClimber(l *level, p pos, s state) {
 		at := block.Next(p, side)
 		there := l.get(at)
 		if !t.Any(there, registry.Air) {
-			if t.Sturdy(there, block.Opposite(side), block.Full) {
+			if l.lets(there, block.Opposite(side)) {
 				l.grow(p, s, t.Put(s, block.SideProperty(side), true))
 			}
 			return
 		}
 		for _, turn := range [2]face{block.Right(side), block.Left(side)} {
-			if t.Is(s, block.SideProperty(turn)) && l.holds(at, turn, block.Full) {
+			if t.Is(s, block.SideProperty(turn)) && l.clings(at, turn) {
 				l.turn(at, there, t.Put(t.Default(t.Block(s)), block.SideProperty(turn), true), Spreads, p)
 				return
 			}
 		}
-		if t.Sturdy(l.get(block.Next(at, geom.Up)), geom.Down, block.Full) && l.chance(0.05) {
+		if l.clings(at, geom.Up) && l.chance(0.05) {
 			l.turn(at, there, t.Put(t.Default(t.Block(s)), block.Up, true), Spreads, p)
 		}
 		return
 	}
 	if side == geom.Up && l.inside(up) {
-		if l.holds(p, geom.Up, block.Full) {
+		if l.clings(p, geom.Up) {
 			l.grow(p, s, t.Put(s, block.Up, true))
 			return
 		}
@@ -818,7 +818,7 @@ func randomClimber(l *level, p pos, s state) {
 			}
 			next := s
 			for _, d := range block.Sides {
-				if r.IntN(2) == 0 || !l.holds(up, d, block.Full) {
+				if r.IntN(2) == 0 || !l.clings(up, d) {
 					next = t.Put(next, block.SideProperty(d), false)
 				}
 			}

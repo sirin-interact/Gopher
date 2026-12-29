@@ -193,6 +193,14 @@ func (p population) Save(e *entity.Entity) *nbt.Compound {
 type components struct{ *Game }
 
 func (c components) Check(id registry.ID, value any) (any, error) {
+	v, err := c.read(id, value)
+	if err == nil && c.opt.Refuse != nil {
+		err = c.opt.Refuse(id, v)
+	}
+	return v, err
+}
+
+func (c components) read(id registry.ID, value any) (any, error) {
 	name := string(c.items.Name("minecraft:data_component_type", id))
 	patch, err := c.items.DecodePatch(nbt.NewCompound().Put(name, value))
 	if err != nil {
@@ -208,7 +216,7 @@ func (c components) Get(s item.Stack, id registry.ID) (any, bool) { return c.ite
 
 // Component turns the saved form of an item component into the one the game works with. Any goroutine.
 func (g *Game) Component(id registry.ID, saved any) any {
-	if v, err := (components{g}).Check(id, saved); err == nil {
+	if v, err := (components{g}).read(id, saved); err == nil {
 		return v
 	}
 	return saved

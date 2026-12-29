@@ -253,7 +253,7 @@ func (s *Entities) loadItem(e *entity.Entity, c *nbt.Compound) error {
 }
 
 func (o *Orb) save(c *nbt.Compound) {
-	c.Put("Age", short(o.age)).Put("Health", short(o.Health)).Put("Value", short(o.Value)).Put("Count", o.Count).Put("Fire", short(o.fire))
+	c.Put("Age", short(o.age)).Put("Health", short(o.Health)).Put("Value", o.Value).Put("Count", o.Count).Put("Fire", short(o.fire))
 }
 
 func (s *Entities) loadOrb(e *entity.Entity, c *nbt.Compound) {

@@ -81,21 +81,22 @@ type Options struct {
 	Encode  func(out.Message) ([]byte, error) // makes a frame, on any goroutine
 	// Component turns an item component from its network form into the saved one.
 	Component func(t registry.ID, wire []byte) (any, error)
-	Levels    port.LevelStore
-	Chunks    port.ChunkStore
-	Players   port.PlayerStore
-	Lists     session.Access
+	// Refuse tells what is wrong with the saved form of an item component, so that commands do not make it. May be nil.
+	Refuse  func(t registry.ID, saved any) error
+	Levels  port.LevelStore
+	Chunks  port.ChunkStore
+	Players port.PlayerStore
+	Lists   session.Access
 
-	Sessions   session.Settings
-	World      func(dim key.Key, name string) World // settings of a dimension
-	Terrain    port.Generator                       // for all worlds that Gopher cannot make itself, nil when nobody can
-	Closed     map[key.Key]bool                     // dimensions that stay out of the game
-	SendRate   float32                              // chunks per second for one player, 0 for no limit
-	Chained    int                                  // longest chain of neighbour updates, negative for no limit
-	SaveEvery  uint64                               // ticks between two saves of the level data, 0 for never
-	Mode       uint8                                // of new players
-	ForceMode  bool                                 // also for those who come back
-	Difficulty uint8
+	Sessions  session.Settings
+	World     func(dim key.Key, name string) World // settings of a dimension
+	Terrain   port.Generator                       // for all worlds that Gopher cannot make itself, nil when nobody can
+	Closed    map[key.Key]bool                     // dimensions that stay out of the game
+	SendRate  float32                              // chunks per second for one player, 0 for no limit
+	Chained   int                                  // longest chain of neighbour updates, negative for no limit
+	SaveEvery uint64                               // ticks between two saves of the level data, 0 for never
+	Mode      uint8                                // of new players
+	ForceMode bool                                 // also for those who come back
 	// SpawnProtection is how many blocks around the spawn only operators change, 0 for none.
 	SpawnProtection int
 	OpLevel         int  // of new operators
@@ -164,8 +165,7 @@ type Game struct {
 
 	now    uint64 // number of the last simulated tick
 	levels *levels
-	lands  []*land      // by level index
-	clocks []worldClock // by registry id, or the time of day alone
+	lands  []*land // by level index
 	spawn  *chunks.Ticket
 	people []*person // in the order they joined
 	byBody map[entity.ID]*person

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -27,6 +28,7 @@ type known struct {
 	magicBook                                                         registry.ID
 
 	falling, primed, player, trident registry.ID
+	hovers                           entity.Slot // whether an entity knows no gravity
 
 	biomes []climate
 }
@@ -101,6 +103,14 @@ func (b *Blocks) findKnown() error {
 	}
 	k.falling, k.primed = b.entityNamed("minecraft:falling_block"), b.entityNamed("minecraft:tnt")
 	k.player, k.trident = b.entityNamed("minecraft:player"), b.entityNamed("minecraft:trident")
+	k.hovers = entity.NoSlot
+	if k.falling != registry.None {
+		for _, f := range b.data.Entities[k.falling].Fields {
+			if f.Name == "DATA_NO_GRAVITY" {
+				k.hovers = entity.Slot(f.Index)
+			}
+		}
+	}
 	for i, name := range driveBlocks {
 		b.drives[i] = b.data.ID("minecraft:block", key.MC(string(name)))
 	}

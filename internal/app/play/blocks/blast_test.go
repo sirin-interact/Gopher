@@ -43,6 +43,28 @@ func TestSandFalls(t *testing.T) {
 	}
 }
 
+func TestFallingBlocksThatHoverOrVanish(t *testing.T) {
+	s := newScene(t).floor()
+	for x, name := range []string{"NoGravity", "CancelDrop"} {
+		s.put(p3(int32(x), 5, 0), "sand")
+		s.run(3)
+		e := s.l.bodies[len(s.l.bodies)-1]
+		saved := nbt.NewCompound().PutBool(name, true).Put("BlockState", stateName(s.b.table, e.Logic.(*Falling).State))
+		s.b.readBody(e, saved)
+		s.b.known.hovers, e.Meta = 0, []any{name == "NoGravity"}
+		e.Body.Vel = geom.Vec3{}
+		s.run(60)
+		if hovers := e.Removed == entity.Alive; hovers != (name == "NoGravity") {
+			t.Errorf("%s: removed %v", name, e.Removed)
+		}
+		s.expect(p3(int32(x), 1, 0), "air")
+		into := nbt.NewCompound()
+		if e.Logic.(*Falling).Save(into); !into.Has("CancelDrop") {
+			t.Error("CancelDrop is not saved")
+		}
+	}
+}
+
 // Whoever gives them new data takes their logic away.
 func TestBodiesGoOnWithNewData(t *testing.T) {
 	s := newScene(t).floor()

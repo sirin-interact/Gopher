@@ -639,6 +639,29 @@ func TestVinesAndKelpContinue(t *testing.T) {
 	s.expect(at, "kelp_plant")
 }
 
+func TestVinesAndLichenHangOnLeaves(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 3, 1), "oak_leaves[persistent=true]")
+	s.put(p3(0, 3, 0), "vine[south=true]")
+	s.put(p3(0, 2, 0), "vine[south=true]")
+	s.put(p3(0, 3, 2), "glow_lichen[north=true]")
+	s.put(p3(0, 3, 1), "oak_leaves[persistent=true,distance=1]")
+	s.run(3)
+	s.expect(p3(0, 3, 0), "vine[south=true]")
+	s.expect(p3(0, 2, 0), "vine[south=true]")
+	s.expect(p3(0, 3, 2), "glow_lichen[north=true]")
+	p := s.player()
+	p.stand(0.5, 1, -1.5, south, 0)
+	s.put(p3(0, 1, 1), "oak_leaves[persistent=true]")
+	p.hold("vine", 1)
+	p.click(p3(0, 1, 1), geom.North)
+	s.expect(p3(0, 1, 0), "vine[south=true]")
+	s.put(p3(0, 3, 1), "air")
+	s.run(3)
+	s.expect(p3(0, 2, 0), "air")
+	s.expect(p3(0, 3, 2), "air")
+}
+
 func TestScaffoldingGrowsAtItsEnd(t *testing.T) {
 	s := newScene(t).floor()
 	p := s.player()

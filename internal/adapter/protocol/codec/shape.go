@@ -534,7 +534,7 @@ func plain(v any) any {
 	return v
 }
 
-// pack builds the list the game would write: arrays for integers and booleans, wrapped elements when kinds differ.
+// pack builds the list the game would write: elements are wrapped when kinds differ.
 func pack(items []any) any {
 	if len(items) == 0 {
 		return &nbt.List{}
@@ -547,26 +547,13 @@ func pack(items []any) any {
 		mixed = mixed || i > 0 && k != kind
 		kind = k
 	}
-	switch {
-	case mixed:
+	if mixed {
 		for i, v := range items {
 			if _, ok := v.(*nbt.Compound); !ok {
 				items[i] = nbt.NewCompound().Put("", v)
 			}
 		}
 		return &nbt.List{Kind: nbt.CompoundKind, Items: items}
-	case kind == nbt.Int:
-		out := make([]int32, len(items))
-		for i, v := range items {
-			out[i] = v.(int32)
-		}
-		return out
-	case kind == nbt.Byte:
-		out := make([]byte, len(items))
-		for i, v := range items {
-			out[i] = byte(v.(int8))
-		}
-		return out
 	}
 	return &nbt.List{Kind: kind, Items: items}
 }

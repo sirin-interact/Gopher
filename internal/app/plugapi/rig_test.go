@@ -468,21 +468,21 @@ func (x *ether) SetMode(p cmds.Player, mode uint8) bool {
 func (x *ether) Rules() []cmds.Rule {
 	return []cmds.Rule{{Name: "minecraft:pvp", Switch: true, Max: 1}, {Name: "minecraft:respawn_radius", Max: 100}}
 }
-func (x *ether) Rule(_ *tick.Level, name key.Key) int32       { return x.rules[name] }
-func (x *ether) SetRule(_ *tick.Level, name key.Key, v int32) { x.rules[name] = v }
-func (x *ether) Difficulty(*tick.Level) uint8                 { return x.difficulty }
-func (x *ether) SetDifficulty(_ *tick.Level, v uint8)         { x.difficulty = v }
-func (x *ether) GameTime(*tick.Level) int64                   { return 77 }
-func (x *ether) Clock(id registry.ID) cmds.Clock              { return x.clocks[id] }
-func (x *ether) SetClock(id registry.ID, c cmds.Clock)        { x.clocks[id] = c }
-func (x *ether) Weather(*tick.Level) Weather                  { return x.weather }
-func (x *ether) SetWeather(_ *tick.Level, w Weather)          { x.weather = w }
-func (x *ether) Border(*tick.Level) cmds.Border               { return x.border }
-func (x *ether) SetBorder(_ *tick.Level, b cmds.Border)       { x.border = b }
-func (x *ether) AutoSave() bool                               { return x.auto }
-func (x *ether) SetAutoSave(on bool)                          { x.auto = on }
-func (x *ether) Save(_ bool, done func(error))                { x.saves++; done(nil) }
-func (x *ether) WorldSpawn(*tick.Level) geom.BlockPos         { return x.spawn }
+func (x *ether) Rule(_ *tick.Level, name key.Key) int32               { return x.rules[name] }
+func (x *ether) SetRule(_ *tick.Level, name key.Key, v int32)         { x.rules[name] = v }
+func (x *ether) Difficulty(*tick.Level) uint8                         { return x.difficulty }
+func (x *ether) SetDifficulty(_ *tick.Level, v uint8)                 { x.difficulty = v }
+func (x *ether) GameTime(*tick.Level) int64                           { return 77 }
+func (x *ether) Clock(_ *tick.Level, id registry.ID) cmds.Clock       { return x.clocks[id] }
+func (x *ether) SetClock(_ *tick.Level, id registry.ID, c cmds.Clock) { x.clocks[id] = c }
+func (x *ether) Weather(*tick.Level) Weather                          { return x.weather }
+func (x *ether) SetWeather(_ *tick.Level, w Weather)                  { x.weather = w }
+func (x *ether) Border(*tick.Level) cmds.Border                       { return x.border }
+func (x *ether) SetBorder(_ *tick.Level, b cmds.Border)               { x.border = b }
+func (x *ether) AutoSave() bool                                       { return x.auto }
+func (x *ether) SetAutoSave(on bool)                                  { x.auto = on }
+func (x *ether) Save(_ bool, done func(error))                        { x.saves++; done(nil) }
+func (x *ether) WorldSpawn(*tick.Level) geom.BlockPos                 { return x.spawn }
 func (x *ether) SetWorldSpawn(_ *tick.Level, at geom.BlockPos, look geom.Rot) {
 	x.spawn, x.info.SpawnRot = at, look
 }

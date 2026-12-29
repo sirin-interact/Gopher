@@ -156,9 +156,10 @@ func eachRealVersion(t *testing.T, test func(t *testing.T, r *rig, h *host)) {
 			if err := d.levels.Close(); err != nil {
 				t.Fatal(err)
 			}
+			d.levels.Info.Difficulty = 2
 			h := &host{own: "greet"}
 			r := start(t, d, func(o *Options) {
-				o.Component, o.Difficulty = c.Component, 2
+				o.Component = c.Component
 				o.Plugins = &Plugins{Bus: h, Host: func() plugapi.Host { return h }, Touch: h.Touch}
 				world := o.World
 				o.World = func(dim key.Key, name string) World {
