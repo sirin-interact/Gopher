@@ -16,11 +16,18 @@ import (
 const (
 	javaTemporary = "/tmp" // of every Java on Linux, whatever TMPDIR says
 	systemLocales = "/usr/lib/locale"
+
+	// Windows heeds priorities, and by itself the compiler has a higher one than all other threads of the host and the server.
+	compilerPriority = "-XX:CompilerThreadPriority=0"
 )
 
 // surroundings makes up for what small systems, services and containers lack. The flags must come before those of the operator.
 func surroundings(environment []string, dir string) (env, flags []string, err error) {
-	if runtime.GOOS != "linux" {
+	switch runtime.GOOS {
+	case "linux":
+	case "windows":
+		return environment, []string{compilerPriority}, nil
+	default:
 		return environment, nil, nil
 	}
 	if !readsAllNames(environment, systemLocales) {

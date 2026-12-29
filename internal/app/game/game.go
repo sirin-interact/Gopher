@@ -202,7 +202,7 @@ func New(o Options) (*Game, error) {
 	g.sharedFlags = g.entities.Types.Slot("Entity", "DATA_SHARED_FLAGS_ID")
 	g.addBoards()
 	g.sessions = session.New(session.Options{
-		Loop: o.Engine, Now: o.Clock, Data: o.Data, Publisher: g.publisher, Encode: o.Encode, Store: o.Players,
+		Loop: o.Engine, Now: o.Clock, Left: o.Engine.Left, Data: o.Data, Publisher: g.publisher, Encode: o.Encode, Store: o.Players,
 		Access: g.opt.Lists, Game: bodies{g}, Worlds: scenery{g}, Commands: listeners.commands, Events: listeners.sessions, Plain: g.lang.Plain, Static: g.greetings(),
 		NameOf: func(p *session.Player) text.Text { return g.decorated(g.personOf(p.Body())) },
 		May: func(p *session.Player, level int, permission string) bool {

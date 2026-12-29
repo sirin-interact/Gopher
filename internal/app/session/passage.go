@@ -3,15 +3,33 @@ package session
 import (
 	"context"
 	"sync/atomic"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
 )
 
 // passage lets players come and go one at a time. Plugins can take milliseconds for each of them, so all other work of the
-// engine gets its turn in between.
+// engine gets its turn in between, and as long as somebody gets through in every tick nobody goes when that would delay the next one.
 type passage struct {
 	out     []func()
 	in      []*arrival
-	entered int  // arrivals since the last tick
-	posted  bool // the engine will come for the next one
+	entered int           // arrivals since the last tick
+	passed  int           // players for whom there was time since the last tick
+	held    bool          // there was time for nobody, so one of those who wait gets through anyway
+	posted  bool          // the engine will come for the next one
+	cost    time.Duration // of the most expensive one of late
+}
+
+const mostCost = tick.Period / 2 // or somebody expensive would never find enough time
+
+func (w *passage) tick() {
+	w.held = w.passed == 0 && len(w.out)+len(w.in) > 0
+	w.entered, w.passed = 0, 0
+}
+
+// fits reports whether there is time for one more before the next tick.
+func (s *Service) fits() bool {
+	return s.opt.Left == nil || s.opt.Left() >= min(s.passage.cost, mostCost)
 }
 
 // arrival is a player who waits to enter.
@@ -81,6 +99,13 @@ func (s *Service) next() {
 func (s *Service) pass() {
 	w := &s.passage
 	w.posted = false
+	if s.fits() {
+		w.passed++
+	} else if !w.held {
+		return // the next tick comes back to this
+	}
+	w.held = false
+	start := s.opt.Now()
 	if len(w.out) > 0 {
 		leave := w.out[0]
 		w.out[0] = nil
@@ -97,6 +122,7 @@ func (s *Service) pass() {
 			}
 		}
 	}
+	w.cost = max(s.opt.Now()-start, w.cost*7/8)
 	s.next()
 }
 

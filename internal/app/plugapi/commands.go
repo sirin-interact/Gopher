@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf16"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
@@ -223,8 +224,16 @@ func (o ops) PlayerSendCommands(id int32) error {
 	return nil
 }
 
+// treeTime is how long a tick may take for commands. A change of the rights of everybody can ask for thousands of trees at once.
+const treeTime = 5 * time.Millisecond
+
 func (a *API) sendTrees() {
-	for _, id := range a.peers.outdated() {
+	start := a.opt.Now()
+	for i, id := range a.peers.outdated() {
+		if i > 0 && a.opt.Now()-start >= treeTime {
+			a.peers.outdate(id) // the next tick goes on with it
+			continue
+		}
 		if p := a.peers.find(id); p != nil {
 			if tree := a.treeFor(p); tree != nil {
 				p.Viewer().Send(tree)

@@ -143,6 +143,7 @@ func (s Settings) completed() *Settings {
 type Options struct {
 	Loop      tick.Loop
 	Now       func() time.Duration // the clock that keep-alives are stamped with
+	Left      func() time.Duration // how long something may take without holding up the next tick, nil for any time
 	Data      *registry.Data
 	Publisher *publish.Publisher
 	Encode    func(out.Message) ([]byte, error) // makes a frame, on any goroutine
@@ -318,7 +319,8 @@ const latencyEvery = 600 // ticks
 
 // Run handles what the players sent since the last tick.
 func (s *Service) Run(t *tick.Tick) {
-	s.now, s.passage.entered = t.Number, 0
+	s.now = t.Number
+	s.passage.tick()
 	s.next()
 	s.turns = append(s.turns[:0], s.players...)
 	for _, p := range s.turns {
