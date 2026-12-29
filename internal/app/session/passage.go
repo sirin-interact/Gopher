@@ -9,21 +9,28 @@ import (
 )
 
 // passage lets players come and go one at a time. Plugins can take milliseconds for each of them, so all other work of the
-// engine gets its turn in between, and as long as somebody gets through in every tick nobody goes when that would delay the next one.
+// engine gets its turn in between. Nobody goes when that would delay the next tick, except now and then somebody who would never go.
 type passage struct {
 	out     []func()
 	in      []*arrival
 	entered int           // arrivals since the last tick
 	passed  int           // players for whom there was time since the last tick
-	held    bool          // there was time for nobody, so one of those who wait gets through anyway
+	saved   time.Duration // for the one who waits, as long as there is time for nobody
+	held    bool          // that is enough, so one gets through anyway
 	posted  bool          // the engine will come for the next one
 	cost    time.Duration // of one of them, on average of late
 }
 
-const mostCost = tick.Period / 2 // or somebody expensive would never find enough time
+const (
+	mostCost   = tick.Period / 2 // or somebody expensive would never find enough time
+	savedATick = tick.Period / 4 // somebody cheap gets through in every tick, and a tick that is late can be made up for after somebody expensive
+)
 
 func (w *passage) tick() {
-	w.held = w.passed == 0 && len(w.out)+len(w.in) > 0
+	if w.saved += savedATick; w.passed > 0 || len(w.out)+len(w.in) == 0 {
+		w.saved = 0
+	}
+	w.held = w.saved > 0 && w.saved >= w.cost
 	w.entered, w.passed = 0, 0
 }
 
@@ -110,7 +117,7 @@ func (s *Service) pass() {
 	} else if !w.held {
 		return // the next tick comes back to this
 	}
-	w.held = false
+	w.held, w.saved = false, 0
 	start := s.opt.Now()
 	if len(w.out) > 0 {
 		leave := w.out[0]
