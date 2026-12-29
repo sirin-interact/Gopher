@@ -23,7 +23,7 @@ func TestTreeEncodes(t *testing.T) {
 			for _, spaced := range []bool{false, true} {
 				tree := c.Tree(anyone(command.Owner), spaced)
 				b, err := e.Append(nil, tree)
-				if err != nil || len(tree.Nodes) > 2000 || len(b) > 1<<15 {
+				if err != nil || len(tree.Nodes) > 2200 || len(b) > 1<<15 {
 					t.Errorf("%s, with namespaces %v: %d nodes, %d bytes, %v", what, spaced, len(tree.Nodes), len(b), err)
 				}
 			}

@@ -39,7 +39,7 @@ func Functions(names, tags func() []key.Key) Type {
 
 // Document is something that a datapack has in a file and a line can also write out, such as a loot table.
 type Document struct {
-	Type     string // of the argument, such as loot_table
+	Type     string  // of the argument, such as loot_table
 	Context  key.Key // empty when clients do not get to know what it may ask about, nor ask for its names
 	Registry key.Key // in messages
 	Starts   string  // characters that begin a value instead of a name

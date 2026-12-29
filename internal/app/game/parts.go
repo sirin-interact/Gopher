@@ -20,6 +20,7 @@ func (g *Game) parts() cmds.Parts {
 		Saved:     func(name key.Key) (*nbt.Compound, error) { return g.levels.Saved(g.main().dim, name) },
 		BlockData: yard{g}, Rewriter: g.entities, Drops: g.entities, Slots: gear{g}, Loot: g.goods.Loot, Subject: g.entities.About, Remains: g.remains,
 		Related: g.related, Active: g.chunks.Active, Raining: sky.Raining, Thundering: sky.Thundering, FunctionLevel: g.opt.FunctionLevel,
+		Repaint: g.publisher.Refresh,
 	}
 }
 

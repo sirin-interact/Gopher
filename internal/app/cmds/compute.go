@@ -7,11 +7,17 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 )
 
-const computeAnswers = "command.compute.result.unnamed."
+// computeAnswer returns the name of a message, whose beginning was misspelt in 26.3.
+func (c *Commands) computeAnswer(name string) string {
+	if key := "commands.compute.result.unnamed." + name; c.env.Lang.Has(key) {
+		return key
+	}
+	return "command.compute.result.unnamed." + name
+}
 
 // addCompute shows numbers of the datapacks, in versions that have them.
 func (c *Commands) addCompute() {
-	if c.env.Loot == nil || !command.HasType(c.env.Data, wholeNumber) || !c.env.Lang.Has(computeAnswers+"exact") {
+	if c.env.Loot == nil || !command.HasType(c.env.Data, wholeNumber) || !c.env.Lang.Has(c.computeAnswer("exact")) {
 		return
 	}
 	amounts := func(at *command.Node, _ string, find occasion) *command.Node {
@@ -46,13 +52,13 @@ func (c *Commands) compute(src *Source, line *command.Context, x *loot.Context) 
 		return 0, errVoid
 	}
 	if x.Invalid() || math.IsNaN(exact) || math.IsInf(exact, 0) {
-		return 0, command.Fail(computeAnswers+"invalid", exact)
+		return 0, command.Fail(c.computeAnswer("invalid"), exact)
 	}
 	rounded := int(command.Whole(math.Floor(exact)))
 	if float64(rounded) == exact {
-		c.report(src, computeAnswers+"exact", rounded)
+		c.report(src, c.computeAnswer("exact"), rounded)
 	} else {
-		c.report(src, computeAnswers+"rounded", exact, rounded)
+		c.report(src, c.computeAnswer("rounded"), exact, rounded)
 	}
 	return rounded, nil
 }

@@ -58,9 +58,6 @@ func (c *Commands) stopwatchTime(name key.Key) (seconds float64, ok bool) {
 func (c *Commands) stopwatchNames() []key.Key { return slices.Sorted(maps.Keys(c.watches().began)) }
 
 func (c *Commands) addStopwatch() {
-	if !c.env.Lang.Has("commands.stopwatch.query") {
-		return
-	}
 	id := func() *command.Node {
 		return command.Arg("id", command.Key()).Hint(func(q *command.Completion) { q.Keys(c.stopwatchNames()) })
 	}
