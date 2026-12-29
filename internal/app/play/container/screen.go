@@ -48,6 +48,7 @@ type Screen struct {
 	own      *Window
 	open     *Window
 	closing  bool // the listener hears about it
+	over     bool // the player has left, and its inventory is saved
 	full     bool // the next Sync sends the whole window
 	offhand  bool // the next Sync sends the other hand
 	lastID   int32
@@ -107,7 +108,14 @@ func (s *Screen) Retitle(title text.Text) bool {
 
 // Close ends the open window and tells the client. Items that would be gone with it go back to the player.
 func (s *Screen) Close(why Reason) {
+	s.over = s.over || why == Disconnected
 	if s.closing {
+		if s.over { // the listener has sent the player away, and what the window still has would miss the saved inventory
+			if s.open != nil {
+				s.release(s.open)
+			}
+			s.release(s.own)
+		}
 		return
 	}
 	if w := s.open; w != nil {
@@ -287,8 +295,8 @@ func (s *Screen) allowed(w *Window, c *inventory.Click) (cursor *item.Stack, ok 
 	return cursor, ok && s.shows(w, id) && w.valid()
 }
 
-// shows is false when the window was closed, even if it was opened again.
-func (s *Screen) shows(w *Window, id int32) bool { return s.Window() == w && w.id == id }
+// shows is false when the window was closed, even if it was opened again, and when the player has left.
+func (s *Screen) shows(w *Window, id int32) bool { return !s.over && s.Window() == w && w.id == id }
 
 // Button presses a button of the window, such as an offer of the enchanting table.
 func (s *Screen) Button(m in.ContainerButton) {

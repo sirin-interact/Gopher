@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -248,6 +249,41 @@ func TestHandsInEvents(t *testing.T) {
 	}
 	if who := r.sessions.ByName("Alice"); who != nil {
 		t.Error("Alice is still here")
+	}
+}
+
+// TestKickedWhileDropping sends a player away while plugins hear that it drops something. Afterwards everything is there once.
+func TestKickedWhileDropping(t *testing.T) {
+	for name, deed := range map[string][]in.Message{
+		"out of the hand":   {in.Dig{Action: in.DropOne}},
+		"out of the window": {in.Click{Container: 0, Slot: 36, Mode: in.Throw}},
+		"from the cursor":   {in.Click{Container: 0, Slot: 36, Mode: in.Pickup}, in.CloseContainer{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDisk(testData())
+			r, h := startWithPlugins(t, d)
+			a := r.join("Alice")
+			who, main := a.person(), r.main().level
+			kick := func() { who.session.Kick(text.Plain("away")) }
+			hear(h, func(*event.InventoryClick) {
+				if len(deed) == 1 {
+					kick()
+				}
+			})
+			hear(h, func(*event.InventoryClose) { kick() })
+			hear(h, func(*event.PlayerDropItem) { kick() })
+			r.hold(who, 0, "minecraft:stone", 5)
+			a.push(deed...)
+			r.until("the inventory", func() bool { c, _ := d.players.Load(t.Context(), idOf("Alice")); return c != nil })
+			c, _ := d.players.Load(t.Context(), idOf("Alice"))
+			n := amount(c, "minecraft:stone")
+			r.do(func() {
+				main.Ents.InBox(everywhere, func(e *entity.Entity) bool { n += amount(population{r.Game}.Save(e), "minecraft:stone"); return true })
+			})
+			if n != 5 {
+				t.Errorf("5 stones became %d", n)
+			}
+		})
 	}
 }
 
