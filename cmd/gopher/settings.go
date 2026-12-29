@@ -152,6 +152,7 @@ func blocksOf(w *config.World, c *config.Config) blocks.Settings {
 	}
 	usual := blocks.Usual()
 	s.Hatch, s.WarmHatch = int32(orElse(w.Hatch, int(usual.Hatch))), int32(orElse(w.WarmHatch, int(usual.WarmHatch)))
+	s.Wires = blocks.Wires(w.Wires)
 	s.LastingFrost, s.FrostLeast, s.FrostMost = !w.Frost.Ends, int32(w.Frost.Least), int32(w.Frost.Most)
 	s.OverLava, s.Hoarding, s.Forgetful = int32(w.OverLava), w.WholeLoot, !w.KeepsLoot
 	if w.TNTHeight.Set {

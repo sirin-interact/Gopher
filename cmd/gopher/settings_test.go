@@ -44,7 +44,7 @@ func TestEverySettingIsUsed(t *testing.T) {
 		source.Write(content)
 	}
 	// Whole parts go on to other packages, or a method of the configuration uses the field.
-	whole := []string{"AntiXray", "Hidden", "Tracking", "Properties", "Global", "Port", "Host"}
+	whole := []string{"AntiXray", "Hidden", "Tracking", "Wires", "Properties", "Global", "Port", "Host"}
 	var visit func(path string, x reflect.Type)
 	visit = func(path string, x reflect.Type) {
 		for i := range x.NumField() {

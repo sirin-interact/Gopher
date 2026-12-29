@@ -415,3 +415,5 @@ honoured world fixes.split-overstacked-loot false
 honoured world lootables.retain-unlooted-shulker-box-loot-table-on-non-player-break false
 honoured world tick-rates.container-update 3
 honoured global misc.xp-orb-groups-per-area 2
+honoured world misc.redstone-implementation ALTERNATE_CURRENT
+honoured world misc.alternate-current-update-order VERTICAL_FIRST_INWARD

@@ -43,6 +43,7 @@ type Settings struct {
 
 	HeadlessPistons bool // one may lose its head without breaking, as in the game
 	LooseHooks      bool // tripwire hooks appear again that go while they look at their string, as in the game
+	Wires           Wires
 
 	Hatch, WarmHatch      int32 // ticks that the egg of a sniffer takes, and on moss
 	LastingFrost          bool  // the ice of frost walkers stays

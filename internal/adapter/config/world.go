@@ -42,7 +42,8 @@ type World struct {
 		Ends        bool
 		Least, Most int // ticks between its steps
 	}
-	OverLava         int  // ticks that water takes for each block above lava
+	OverLava         int // ticks that water takes for each block above lava
+	Wires            Wires
 	Hatch, WarmHatch Int  // ticks of the egg of a sniffer
 	WholeLoot        bool // loot is not split into usual stacks
 	KeepsLoot        bool // shulker boxes that something else than a player breaks
@@ -88,6 +89,9 @@ type Orders struct {
 }
 
 // Arrows are the times after which special ones vanish, where they are not those of all arrows.
+// Wires says how redstone wires tell others about a new power.
+type Wires struct{ Quick, Inward, Vertical bool }
+
 type Arrows struct{ Creative, OfMobs, Trident Int }
 
 type OwnTimes struct {
@@ -332,6 +336,8 @@ func (s *settings) world(server Properties) World {
 		VoidDamageOffset:       s.decimal("environment.void-damage-min-build-height-offset", -64),
 		SignsInSpawnProtection: s.flag("spawn.allow-using-signs-inside-spawn-protection", false),
 	}
+	order := s.choice("misc.alternate-current-update-order", 0, "HORIZONTAL_FIRST_OUTWARD", "HORIZONTAL_FIRST_INWARD", "VERTICAL_FIRST_OUTWARD", "VERTICAL_FIRST_INWARD")
+	w.Wires = Wires{Quick: s.choice("misc.redstone-implementation", 0, "VANILLA", "EIGENCRAFT", "ALTERNATE_CURRENT") > 0, Inward: order%2 == 1, Vertical: order > 1}
 	w.Frost.Ends = s.flag("environment.frosted-ice.enabled", true)
 	w.Frost.Least = s.number("environment.frosted-ice.delay.min", 20, 1, longestWait)
 	w.Frost.Most = s.number("environment.frosted-ice.delay.max", 40, 1, longestWait)
