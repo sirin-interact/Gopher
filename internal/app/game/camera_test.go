@@ -14,6 +14,7 @@ import (
 func TestSpectatorsOfEveryVersion(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
 		a, b := r.join("Alice"), r.join("Bob")
+		a.push(in.BatchDone{ChunksPerTick: 64}) // or no chunks come after the first ones
 		camera := func(c *client) (id int32) {
 			for _, m := range c.read() {
 				if m, ok := m.(*out.Camera); ok {
