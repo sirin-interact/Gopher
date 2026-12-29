@@ -144,7 +144,7 @@ func (t *Table) Active(s item.Stack, id registry.ID) int32 {
 	e := t.Get(id)
 	if c, ok := v.(*nbt.Compound); ok && e != nil {
 		n, _ := c.Int32(e.Name)
-		return n
+		return min(n, MaxLevel)
 	}
 	return 0
 }
@@ -164,7 +164,7 @@ func (t *Table) read(s item.Stack, component registry.ID) []Level {
 	for name, v := range c.All() {
 		n, _ := nbt.AsInt64(v)
 		if id := t.items.ID(Registry, key.Key(item.Canonical(name))); id != registry.None && n > 0 {
-			levels = append(levels, Level{id, int32(n)})
+			levels = append(levels, Level{id, int32(min(n, MaxLevel))})
 		}
 	}
 	slices.SortFunc(levels, func(a, b Level) int { return cmp.Compare(a.ID, b.ID) })
