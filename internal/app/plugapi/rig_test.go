@@ -110,6 +110,7 @@ func (h *host) note(format string, args ...any) { h.log = append(h.log, fmt.Spri
 func (h *host) Boot([]byte, string, string) error            { return h.lost }
 func (h *host) Heartbeat(int64) error                        { return h.lost }
 func (h *host) Discover([]PackInfo) (d Discovery, err error) { return d, h.lost }
+func (h *host) Fits(int32, item.Stack) (bool, error)         { return false, h.lost }
 func (h *host) Compose([]byte, bool) ([]byte, error)         { return nil, h.lost }
 func (h *host) Disable() error                               { return h.lost }
 func (h *host) Enable(bool) error                            { return h.lost }

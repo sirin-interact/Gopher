@@ -12,13 +12,16 @@ import org.bukkit.Material;
 import org.bukkit.inventory.BlastingRecipe;
 import org.bukkit.inventory.CampfireRecipe;
 import org.bukkit.inventory.CookingRecipe;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.inventory.ShapelessRecipe;
 import org.bukkit.inventory.SmithingTransformRecipe;
+import org.bukkit.inventory.SmithingTrimRecipe;
 import org.bukkit.inventory.SmokingRecipe;
 import org.bukkit.inventory.StonecuttingRecipe;
+import org.bukkit.inventory.TransmuteRecipe;
 
 /** Recipes of plugins in the form of a datapack. */
 final class RecipeForms {
@@ -26,7 +29,8 @@ final class RecipeForms {
 
     /** Fails with an UnsupportedOperationException for what the core cannot carry out yet. */
     static Compound of(Recipe recipe) {
-        Compound.Builder form = Compound.builder().put("result", Stacks.toTemplate(recipe.getResult()));
+        Compound.Builder form = Compound.builder().put("result",
+                recipe.getResult().isEmpty() ? null : Stacks.toTemplate(recipe.getResult()));
         switch (recipe) {
             case ShapedRecipe shaped -> shaped(shaped, form);
             case ShapelessRecipe shapeless -> form.put("type", "minecraft:crafting_shapeless")
@@ -37,6 +41,18 @@ final class RecipeForms {
                     .put("experience", cooking.getExperience()).put("cookingtime", cooking.getCookingTime());
             case StonecuttingRecipe cutting -> form.put("type", "minecraft:stonecutting").put("group", cutting.getGroup())
                     .put("ingredient", ingredient(cutting.getInputChoice()));
+            case TransmuteRecipe turned -> form.put("type", "minecraft:crafting_transmute").put("group", turned.getGroup())
+                    .put("category", name(turned.getCategory())).put("input", ingredient(turned.getInput()))
+                    .put("material", ingredient(turned.getMaterial()));
+            case SmithingTrimRecipe trim -> {
+                if (trim.getTrimPattern() == null) {
+                    throw new UnsupportedOperationException("trims without a pattern");
+                }
+                return Compound.builder().put("type", "minecraft:smithing_trim")
+                        .put("template", ingredient(trim.getTemplate())).put("base", ingredient(trim.getBase()))
+                        .put("addition", ingredient(trim.getAddition()))
+                        .put("pattern", trim.getTrimPattern().getKey().toString()).build();
+            }
             case SmithingTransformRecipe smithing -> form.put("type", "minecraft:smithing_transform")
                     .put("template", ingredient(smithing.getTemplate())).put("base", ingredient(smithing.getBase()))
                     .put("addition", ingredient(smithing.getAddition()));
@@ -44,6 +60,11 @@ final class RecipeForms {
                     "recipes of the type " + recipe.getClass().getSimpleName());
         }
         return form.build();
+    }
+
+    static Compound mix(RecipeChoice input, RecipeChoice ingredient, ItemStack result) {
+        return Compound.builder().put("input", ingredient(input)).put("ingredient", ingredient(ingredient))
+                .put("result", Stacks.toTemplate(result)).build();
     }
 
     /** Letters without an ingredient stand for empty slots, which a datapack writes as spaces. */
@@ -107,7 +128,7 @@ final class RecipeForms {
                 if (choice == RecipeChoice.empty()) {
                     yield null;
                 }
-                throw new UnsupportedOperationException("ingredients of the type " + choice.getClass().getSimpleName());
+                yield Compound.of("test", Choices.number(choice));
             }
         };
     }

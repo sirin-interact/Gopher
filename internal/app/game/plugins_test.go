@@ -40,6 +40,7 @@ type host struct {
 func (*host) Boot([]byte, string, string) error                            { return nil }
 func (*host) Load() ([]string, error)                                      { return nil, nil }
 func (*host) Discover([]plugapi.PackInfo) (d plugapi.Discovery, err error) { return d, nil }
+func (*host) Fits(int32, item.Stack) (bool, error)                         { return false, nil }
 func (*host) Compose([]byte, bool) ([]byte, error)                         { return nil, nil }
 func (*host) Enable(bool) error                                            { return nil }
 func (*host) Heartbeat(int64) error                                        { return nil }

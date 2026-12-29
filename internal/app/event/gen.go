@@ -962,6 +962,8 @@ type CraftItem struct { // event 97
 	Recipe string
 	Result item.Stack
 	Click  uint8
+	Action uint8
+	Hotbar int8
 }
 
 func (*CraftItem) Kind() Kind { return KindCraftItem }

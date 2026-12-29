@@ -86,7 +86,7 @@ func (w windows) Clicking(v *container.Window, c inventory.Click, a inventory.Ac
 	}
 	click, hotbar := clickOf(c)
 	if made, ok := v.Recipe(); ok && c.Slot == 0 && w.bus.Wants(event.KindCraftItem) {
-		e := event.CraftItem{P: x.id, View: v.ID(), Recipe: string(made.Recipe.Name), Result: made.Item, Click: uint8(click)}
+		e := event.CraftItem{P: x.id, View: v.ID(), Recipe: string(made.Recipe.Name), Result: made.Item, Click: uint8(click), Action: uint8(a), Hotbar: hotbar}
 		w.bus.Fire(&e)
 		return !e.Cancelled
 	}

@@ -11,6 +11,7 @@ import gopher.gen.Calls;
 import gopher.gen.Core;
 import gopher.gen.Discovery;
 import gopher.gen.EntityInfo;
+import gopher.gen.Item;
 import gopher.gen.Layout;
 import gopher.gen.Link;
 import gopher.gen.Node;
@@ -187,6 +188,11 @@ public final class HostProcess implements Calls {
     @Override
     public byte[] compose(byte[] files, boolean again) {
         return settled(() -> runtime.compose(files, again));
+    }
+
+    @Override
+    public boolean fits(int choice, Item item) {
+        return settled(() -> live.fits(choice, item));
     }
 
     @Override

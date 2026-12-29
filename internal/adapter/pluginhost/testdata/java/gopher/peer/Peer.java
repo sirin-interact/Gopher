@@ -7,6 +7,7 @@ import gopher.gen.EntityInfo;
 import gopher.gen.Err;
 import gopher.gen.Event;
 import gopher.gen.Events;
+import gopher.gen.Item;
 import gopher.gen.Layout;
 import gopher.gen.Link;
 import gopher.gen.Node;
@@ -128,6 +129,11 @@ public final class Peer implements Calls {
     @Override
     public byte[] compose(byte[] files, boolean again) {
         return files;
+    }
+
+    @Override
+    public boolean fits(int choice, Item item) {
+        return false;
     }
 
     @Override

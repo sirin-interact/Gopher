@@ -91,7 +91,7 @@ func (b *Book) Views(labels map[key.Key]Label) []View {
 	}
 	for _, e := range b.crafting {
 		l := labels[e.Name]
-		if _, added := e.crafter.(*chosen); l.Special && !added {
+		if l.Special && !isAdded(e.crafter) {
 			if b.Items.Data.Version.Protocol >= specialsAreLearned {
 				list = append(list, View{Name: e.Name, Form: Shapeless, Quiet: l.Quiet})
 			}
@@ -100,14 +100,20 @@ func (b *Book) Views(labels map[key.Key]Label) []View {
 		}
 	}
 	for _, o := range b.ovens {
-		add(o.Name, View{Form: Cooked, Inputs: []Choice{{o.Input, o.Exact}}, Result: o.Result, At: o.at, Ticks: o.Ticks, Experience: o.Experience})
+		add(o.Name, View{Form: Cooked, Inputs: []Choice{{Items: o.Input, Exact: o.Exact}}, Result: o.Result, At: o.at, Ticks: o.Ticks, Experience: o.Experience})
 	}
 	for i := range b.cutting {
-		add(b.cutting[i].Name, View{Form: Cut, Inputs: plainly(b.cutting[i].Input), Result: b.cutting[i].Result})
+		add(b.cutting[i].Name, View{Form: Cut, Inputs: []Choice{{Items: b.cutting[i].Input, Exact: b.cutting[i].Exact}}, Result: b.cutting[i].Result})
 	}
 	for i := range b.smithing {
 		r := &b.smithing[i]
 		v := View{Form: Forged, Inputs: plainly(r.Template, r.Base, r.Addition), Result: firstOf(r.Base)}
+		for k := range v.Inputs {
+			v.Inputs[k].Exact = r.Exact[k]
+		}
+		if len(r.Exact[forgedBase]) > 0 {
+			v.Result = r.Exact[forgedBase][0]
+		}
 		if r.Pattern == "" {
 			v.Result = r.Result.from(b.Items, v.Result)
 		}
@@ -162,6 +168,14 @@ func firstOf(in Ingredient) item.Stack {
 	return item.Stack{Item: in[0], Count: 1}
 }
 
+func isAdded(c crafter) bool {
+	switch c.(type) {
+	case *chosen, *turned:
+		return true
+	}
+	return false
+}
+
 func (b *Book) view(c crafter) (View, bool) {
 	switch r := c.(type) {
 	case *shaped:
@@ -175,6 +189,8 @@ func (b *Book) view(c crafter) (View, bool) {
 		return View{Form: Shaped, Width: r.width, Height: len(r.cells) / r.width, Inputs: r.cells, Result: r.result}, true
 	case *transmute:
 		return b.transmuted(r)
+	case *turned:
+		return View{Form: Shapeless, Inputs: r.parts[:], Result: r.result.from(b.Items, firstOf(r.parts[0].all()))}, true
 	case *dye:
 		return View{Form: Shapeless, Inputs: plainly(r.target, r.dyes), Result: r.result.from(b.Items, firstOf(r.target))}, true
 	case *imbue:

@@ -6,10 +6,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/msg"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x773a742d98fa412a
+const Schema uint64 = 0x11524a72e838a727
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -562,6 +563,17 @@ func readListEntry(args *msg.Reader) (v plugapi.ListEntry) {
 	return v
 }
 
+func writeCrafted(res *msg.Writer, v plugapi.Crafted) {
+	res.Str(v.Recipe)
+	res.Item(v.Result)
+}
+
+func readCrafted(args *msg.Reader) (v plugapi.Crafted) {
+	v.Recipe = args.Str()
+	v.Result = args.Item()
+	return v
+}
+
 func writeCells(res *msg.Writer, v plugapi.Cells) {
 	res.I32(v.X)
 	res.I32(v.Y)
@@ -847,7 +859,7 @@ func readMapLook(args *msg.Reader) (v plugapi.MapLook) {
 	return v
 }
 
-var ops = [706]Op{
+var ops = [785]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -987,6 +999,8 @@ var ops = [706]Op{
 	345: {Name: "view.openBlock", Thread: Main, Oneway: false, run: opViewOpenBlock},
 	346: {Name: "recipe.add", Thread: Main, Oneway: false, run: opRecipeAdd},
 	347: {Name: "recipe.remove", Thread: Main, Oneway: false, run: opRecipeRemove},
+	783: {Name: "recipe.mix", Thread: Main, Oneway: false, run: opRecipeMix},
+	784: {Name: "recipe.craft", Thread: Sync, Oneway: false, run: opRecipeCraft},
 	348: {Name: "player.setStat", Thread: Sync, Oneway: false, run: opPlayerSetStat},
 	400: {Name: "board.create", Thread: Sync, Oneway: false, run: opBoardCreate},
 	401: {Name: "board.free", Thread: Sync, Oneway: true, run: opBoardFree},
@@ -2754,6 +2768,30 @@ func opRecipeRemove(core plugapi.Core, args *msg.Reader, res *msg.Writer) error 
 	return err
 }
 
+func opRecipeMix(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	key, mix := args.Str(), readOptNBT(args)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.RecipeMix(key, mix)
+	res.Reset()
+	return err
+}
+
+func opRecipeCraft(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	grid := readList(args, 12, (*msg.Reader).Item)
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.RecipeCraft(grid)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeCrafted(res, ret)
+	return nil
+}
+
 func opPlayerSetStat(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	p, kind, key, v := args.I32(), args.Str(), args.Str(), args.I32()
 	if err := args.End(); err != nil {
@@ -3852,6 +3890,7 @@ const (
 	CallLoad         uint16 = 2
 	CallDiscover     uint16 = 780
 	CallCompose      uint16 = 781
+	CallFits         uint16 = 782
 	CallEnable       uint16 = 3
 	CallHeartbeat    uint16 = 4
 	CallDisable      uint16 = 5
@@ -3873,6 +3912,7 @@ var calls = map[uint16]string{
 	CallLoad:         "load",
 	CallDiscover:     "discover",
 	CallCompose:      "compose",
+	CallFits:         "fits",
 	CallEnable:       "enable",
 	CallHeartbeat:    "heartbeat",
 	CallDisable:      "disable",
@@ -3936,6 +3976,19 @@ func (c Client) Compose(files []byte, again bool) ([]byte, error) {
 		return none, err
 	}
 	ret := args.Bytes()
+	return ret, c.T.End(args)
+}
+
+func (c Client) Fits(choice int32, it item.Stack) (bool, error) {
+	res := c.T.Begin()
+	res.I32(choice)
+	res.Item(it)
+	args, err := c.T.Call(CallFits)
+	if err != nil {
+		var none bool
+		return none, err
+	}
+	ret := args.Bool()
 	return ret, c.T.End(args)
 }
 
@@ -5913,6 +5966,8 @@ func eventCraftItem(res *msg.Writer, ev event.Event) bool {
 	res.Str(e.Recipe)
 	res.Item(e.Result)
 	res.U8(e.Click)
+	res.U8(e.Action)
+	res.I8(e.Hotbar)
 	return true
 }
 

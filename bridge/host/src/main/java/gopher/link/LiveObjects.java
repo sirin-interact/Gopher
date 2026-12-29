@@ -4,6 +4,7 @@ import gopher.boot.HostModule;
 import gopher.gen.Core;
 import gopher.gen.EntityInfo;
 import gopher.gen.Event;
+import gopher.gen.Item;
 import gopher.gen.PlayerInfo;
 import gopher.gen.Why;
 import gopher.gen.WorldInfo;
@@ -34,6 +35,9 @@ public interface LiveObjects extends HostModule {
 
     /** What is underneath the chunks that a named generator makes for a world, or null when no plugin has it. */
     String generator(String key, String name, String wanted);
+
+    /** Whether an item is what a plugin wants in one of its recipes. */
+    boolean fits(int choice, Item item);
 
     /** The core made a player an operator, or no longer one. */
     void opChanged(UUID player, boolean op);

@@ -12,6 +12,7 @@ import gopher.live.entity.Snapshots;
 import gopher.live.loot.LootTraits;
 import gopher.live.player.HostBanList;
 import gopher.live.player.Whitelist;
+import gopher.live.recipe.HostBrewer;
 import gopher.live.recipe.Recipes;
 import gopher.live.structure.HostStructures;
 import gopher.live.terrain.Terrain;
@@ -94,6 +95,7 @@ import org.bukkit.map.MapView;
 import org.bukkit.permissions.Permissible;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.messaging.StandardMessenger;
+import org.bukkit.potion.PotionBrewer;
 import org.bukkit.scheduler.BukkitScheduler;
 import org.bukkit.scoreboard.Criteria;
 import org.bukkit.scoreboard.ScoreboardManager;
@@ -762,6 +764,8 @@ public abstract class LiveServer extends ValueServer {
         return Live.advancements().all();
     }
 
+    private final HostBrewer brewer = new HostBrewer();
+
     private synchronized Recipes recipes() {
         if (recipes == null) {
             recipes = new Recipes();
@@ -868,6 +872,16 @@ public abstract class LiveServer extends ValueServer {
     /** Every change is sent at once. */
     @Override
     public void updateRecipes() {}
+
+    /** The recipe with a name that the core has told. */
+    public Recipe crafted(String recipe) {
+        return recipes().crafted(recipe);
+    }
+
+    @Override
+    public PotionBrewer getPotionBrewer() {
+        return brewer;
+    }
 
     @Override
     public Recipe getCraftingRecipe(ItemStack[] grid, World world) {

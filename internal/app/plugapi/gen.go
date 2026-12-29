@@ -177,6 +177,11 @@ type ListEntry struct {
 	Source string
 }
 
+type Crafted struct {
+	Recipe string
+	Result item.Stack
+}
+
 type Cells struct {
 	X      int32
 	Y      int32
@@ -1320,6 +1325,8 @@ type Core interface {
 	ViewOpenBlock(p int32, menu int32, at Loc) (int32, error)                                                                   // op 345, main
 	RecipeAdd(key string, recipe any) error                                                                                     // op 346, main
 	RecipeRemove(key string) error                                                                                              // op 347, main
+	RecipeMix(key string, mix any) error                                                                                        // op 783, main
+	RecipeCraft(grid []item.Stack) (Crafted, error)                                                                             // op 784, sync
 	PlayerSetStat(p int32, kind string, key string, v int32) error                                                              // op 348, sync
 	BoardCreate() (int32, error)                                                                                                // op 400, sync
 	BoardFree(b int32) error                                                                                                    // op 401, sync, oneway
@@ -1417,6 +1424,7 @@ type Host interface {
 	Load() ([]string, error)                                           // call 2
 	Discover(known []PackInfo) (Discovery, error)                      // call 780
 	Compose(files []byte, again bool) ([]byte, error)                  // call 781
+	Fits(choice int32, it item.Stack) (bool, error)                    // call 782
 	Enable(postworld bool) error                                       // call 3
 	Heartbeat(tick int64) error                                        // call 4
 	Disable() error                                                    // call 5
@@ -1659,6 +1667,8 @@ func (Unsupported) ViewOpenBlock(int32, int32, Loc) (ret int32, err error) {
 }
 func (Unsupported) RecipeAdd(string, any) error                        { return ErrUnsupported }
 func (Unsupported) RecipeRemove(string) error                          { return ErrUnsupported }
+func (Unsupported) RecipeMix(string, any) error                        { return ErrUnsupported }
+func (Unsupported) RecipeCraft([]item.Stack) (ret Crafted, err error)  { return ret, ErrUnsupported }
 func (Unsupported) PlayerSetStat(int32, string, string, int32) error   { return ErrUnsupported }
 func (Unsupported) BoardCreate() (ret int32, err error)                { return ret, ErrUnsupported }
 func (Unsupported) BoardFree(int32) error                              { return ErrUnsupported }

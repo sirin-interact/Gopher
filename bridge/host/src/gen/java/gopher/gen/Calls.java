@@ -19,6 +19,9 @@ public interface Calls {
     /** Call 781. */
     byte[] compose(byte[] files, boolean again);
 
+    /** Call 782. */
+    boolean fits(int choice, Item it);
+
     /** Call 3. */
     void enable(boolean postworld);
 
@@ -92,6 +95,14 @@ public interface Calls {
                 byte[] ret = calls.compose(files, again);
                 out.reset();
                 out.bytes(ret);
+            }
+            case 782 -> {
+                int choice = in.i32();
+                Item it = in.item();
+                in.end();
+                boolean ret = calls.fits(choice, it);
+                out.reset();
+                out.bool(ret);
             }
             case 3 -> {
                 boolean postworld = in.bool();

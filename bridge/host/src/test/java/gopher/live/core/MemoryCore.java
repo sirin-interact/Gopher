@@ -7,6 +7,7 @@ import gopher.gen.BlockSet;
 import gopher.gen.Border;
 import gopher.gen.Box;
 import gopher.gen.CoreCommand;
+import gopher.gen.Crafted;
 import gopher.gen.EntityInfo;
 import gopher.gen.Err;
 import gopher.gen.Event;
@@ -104,6 +105,7 @@ public final class MemoryCore implements Link {
     private final Map<UUID, Compound> offline = new LinkedHashMap<>();
     private final Map<UUID, String> names = new LinkedHashMap<>();
     private final Map<String, Compound> recipes = new LinkedHashMap<>();
+    private Crafted crafted;
     private final Map<String, List<ListEntry>> lists = new LinkedHashMap<>();
     private final Map<String, Object> settings = new LinkedHashMap<>();
     private final Queue<Runnable> later = new ConcurrentLinkedQueue<>();
@@ -176,6 +178,11 @@ public final class MemoryCore implements Link {
     /** Trades, loot, plants and what only clients see. */
     public CoreExtras extras() {
         return extras;
+    }
+
+    /** What every grid makes from now on, or null for nothing. */
+    public void crafts(Crafted made) {
+        crafted = made;
     }
 
     /** What plugins have added. */
@@ -1667,6 +1674,11 @@ public final class MemoryCore implements Link {
             case 344 -> entity(in.i32()).at = worlds.get(0).spawn;
             case 346 -> recipes.put(in.str(), (Compound) nbt(in.bytes()));
             case 347 -> recipes.remove(in.str());
+            case 784 -> {
+                in.list(In::item);
+                out.str(crafted == null ? "" : crafted.recipe());
+                out.item(crafted == null ? Stacks.toWire(null) : crafted.result());
+            }
             case 345 -> {
                 CoreEntity player = entity(in.i32());
                 int menu = in.i32();

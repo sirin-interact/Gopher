@@ -320,7 +320,7 @@ func (g *Game) greetings() []out.Message {
 	cuttings := g.book.Cuttings()
 	stonecutter := make([]out.StonecutterRecipe, len(cuttings))
 	for i, c := range cuttings {
-		stonecutter[i] = out.StonecutterRecipe{Input: c.Input, Result: c.Result}
+		stonecutter[i] = out.StonecutterRecipe{Input: c.Inputs(), Result: c.Result}
 	}
 	return []out.Message{&out.Recipes{Data: out.RecipeData{Sets: g.book.Sets(), Stonecutter: stonecutter}}}
 }

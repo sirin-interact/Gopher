@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import gopher.boot.HostContext;
 import gopher.boot.pack.Pack;
+import gopher.gen.Crafted;
 import gopher.gen.OpException;
 import gopher.live.Live;
 import gopher.synth.Missing;
@@ -14,6 +15,7 @@ import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtJson;
 import gopher.value.nbt.NbtWriter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -23,8 +25,10 @@ import java.util.Map;
 import org.bukkit.Keyed;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.inventory.BlastingRecipe;
 import org.bukkit.inventory.CampfireRecipe;
+import org.bukkit.inventory.ComplexRecipe;
 import org.bukkit.inventory.CookingRecipe;
 import org.bukkit.inventory.CraftingRecipe;
 import org.bukkit.inventory.FurnaceRecipe;
@@ -35,18 +39,19 @@ import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.inventory.ShapelessRecipe;
 import org.bukkit.inventory.SmithingTransformRecipe;
+import org.bukkit.inventory.SmithingTrimRecipe;
 import org.bukkit.inventory.SmokingRecipe;
 import org.bukkit.inventory.StonecuttingRecipe;
+import org.bukkit.inventory.TransmuteRecipe;
 import org.bukkit.inventory.recipe.CookingBookCategory;
 import org.bukkit.inventory.recipe.CraftingBookCategory;
 
-/**
- * The recipes of the version and those that plugins have added. Those that the game works out itself have no form in
- * the API and are left out.
- */
+/** The recipes of the version and those that plugins have added. */
 public final class Recipes {
     private static final String REGISTRY = "recipe";
     private static final String TAG = "#";
+    /** Stands for a recipe of the game that comes back. */
+    private static final String USUAL = "usual";
 
     private final Map<NamespacedKey, Recipe> recipes = Collections.synchronizedMap(new LinkedHashMap<>());
 
@@ -106,7 +111,13 @@ public final class Recipes {
             throw new IllegalStateException("there is a recipe with the key " + key + " already");
         }
         try {
-            Live.core().recipeAdd(key.toString(), NbtWriter.network(RecipeForms.of(recipe)));
+            if (BrewingForms.isBrewing(recipe)) {
+                Live.core().recipeMix(key.toString(), NbtWriter.network(BrewingForms.of(recipe)));
+            } else {
+                boolean known = usual.get(key) == recipe && recipe instanceof ComplexRecipe;
+                Live.core().recipeAdd(key.toString(),
+                        NbtWriter.network(known ? Compound.of("type", USUAL) : RecipeForms.of(recipe)));
+            }
         } catch (OpException e) {
             Live.requireRefusal(e);
             return false;
@@ -119,11 +130,16 @@ public final class Recipes {
     }
 
     public boolean remove(NamespacedKey key) {
-        if (!recipes.containsKey(key)) {
+        Recipe recipe = recipes.get(key);
+        if (recipe == null) {
             return false;
         }
         try {
-            Live.core().recipeRemove(key.toString());
+            if (BrewingForms.isBrewing(recipe)) {
+                Live.core().recipeMix(key.toString(), null);
+            } else {
+                Live.core().recipeRemove(key.toString());
+            }
         } catch (OpException e) {
             Live.requireRefusal(e);
             return false;
@@ -133,11 +149,26 @@ public final class Recipes {
 
     /** The recipe for what lies in a grid, or null. */
     public Recipe crafting(ItemStack[] grid) {
-        return Crafting.find(all(), grid);
+        return crafted(ask(grid).recipe());
+    }
+
+    private static Crafted ask(ItemStack[] grid) {
+        return Live.core().recipeCraft(Arrays.stream(grid).map(Stacks::toWire).toList());
+    }
+
+    /** The recipe with this name, which may be one that nobody else can see, or null for no name. */
+    public Recipe crafted(String name) {
+        if (name.isEmpty()) {
+            return null;
+        }
+        NamespacedKey key = NamespacedKey.fromString(name);
+        Recipe known = recipes.get(key);
+        return known != null ? known : new WorkedRecipe(key);
     }
 
     public ItemCraftResult craft(ItemStack[] grid) {
-        return Crafting.craft(crafting(grid), grid);
+        Crafted made = ask(grid);
+        return Crafting.craft(made.recipe().isEmpty() ? null : Stacks.fromWire(made.result()), grid);
     }
 
     public void clear() {
@@ -176,8 +207,9 @@ public final class Recipes {
     }
 
     private static Recipe read(NamespacedKey key, JsonObject form) {
-        String kind = text(form, "type");
-        return switch (kind.substring(kind.indexOf(':') + 1)) {
+        String type = text(form, "type");
+        String kind = type.substring(type.indexOf(':') + 1);
+        return switch (kind) {
             case "crafting_shaped" -> described(shaped(key, form), form);
             case "crafting_shapeless" -> described(shapeless(key, form), form);
             case "smelting" -> described(new FurnaceRecipe(key, result(form), choice(form.get("ingredient")),
@@ -195,7 +227,12 @@ public final class Recipes {
             }
             case "smithing_transform" -> new SmithingTransformRecipe(key, result(form), choice(form.get("template")),
                     choice(form.get("base")), choice(form.get("addition")));
-            default -> null;
+            case "crafting_transmute" -> described(new TransmuteRecipe(key, result(form).getType(),
+                    choice(form.get("input")), choice(form.get("material"))), form);
+            case "smithing_trim" -> new SmithingTrimRecipe(key, choice(form.get("template")), choice(form.get("base")),
+                    choice(form.get("addition")), Registry.TRIM_PATTERN.get(NamespacedKey.fromString(text(form, "pattern"))));
+            case "brewing" -> BrewingForms.areKnown() ? BrewingForms.read(key, form) : null;
+            default -> kind.startsWith("crafting_") ? new WorkedRecipe(key) : null;
         };
     }
 
@@ -243,11 +280,16 @@ public final class Recipes {
     }
 
     private static ItemStack result(JsonObject form) {
-        return Stacks.fromForeign((Compound) NbtJson.fromJson(form.get("result")));
+        return result(form.get("result"));
+    }
+
+    static ItemStack result(JsonElement form) {
+        return Stacks.fromForeign(form.isJsonPrimitive() ? Compound.of("id", form.getAsString())
+                : (Compound) NbtJson.fromJson(form));
     }
 
     /** The name of an item, that of a tag, or a list of names. */
-    private static RecipeChoice choice(JsonElement ingredient) {
+    static RecipeChoice choice(JsonElement ingredient) {
         List<Material> materials = new ArrayList<>();
         if (ingredient instanceof JsonArray names) {
             names.forEach(name -> add(name.getAsString(), materials));
