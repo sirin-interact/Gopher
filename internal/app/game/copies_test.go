@@ -145,7 +145,7 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 			ways = append(ways, name)
 		}
 		slices.Sort(ways)
-		if one := os.Getenv("GOPHER_WAY"); one != "" {
+		if one := os.Getenv("GOPHER_WAY"); one != "" { // to look at a single one
 			ways = []string{one}
 		}
 		some := slices.Clone(deeds)

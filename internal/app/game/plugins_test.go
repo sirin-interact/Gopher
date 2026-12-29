@@ -238,6 +238,17 @@ func TestHandsInEvents(t *testing.T) {
 	if place(3) {
 		t.Error("somebody dead places a block")
 	}
+	a.push(in.Respawn{})
+	a.confirm()
+	at = a.at()
+	r.hold(who, 0, "minecraft:stone", 5)
+	during = func() { who.session.Kick(text.Plain("away")) }
+	if place(1) {
+		t.Error("somebody places a block who was kicked for it")
+	}
+	if who := r.sessions.ByName("Alice"); who != nil {
+		t.Error("Alice is still here")
+	}
 }
 
 func TestPluginsHearOfHands(t *testing.T) {
