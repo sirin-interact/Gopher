@@ -85,7 +85,7 @@ func (b *Blocks) runOmens(*tick.Tick) {
 // comeDown shoots what can be shot to the ground and drops everything else.
 func (l *level) comeDown(at geom.Vec3, s item.Stack) {
 	p := block.At(at)
-	if how := &l.b.data.Dispense[s.Item]; slices.Contains(how.Kinds, shoots) {
+	if how := l.b.dispenses(s); slices.Contains(how.Kinds, shoots) {
 		if left, ok := l.b.env.Beings.Dispense(l.place(block.Next(p, geom.Up), block.Air), geom.Down, shoots, s, how); ok && empty(left) {
 			return
 		} else if ok {

@@ -25,10 +25,10 @@ type Command struct {
 	OOMScore       int // Linux: 1 to 1000 makes the kernel prefer this child when memory runs out
 }
 
-// Process is a started child. Its standard input stays open and empty until CloseInput.
+// Process is a started child. Its standard input stays open until CloseInput.
 type Process struct {
 	cmd      *exec.Cmd
-	input    io.Closer
+	input    io.WriteCloser
 	done     chan struct{}
 	exit     Exit
 	killed   atomic.Bool
@@ -116,6 +116,9 @@ func (p *Process) Exit() Exit {
 
 // Degraded lists protections the system refused. The child runs without them.
 func (p *Process) Degraded() error { return p.degraded }
+
+// Write gives the child something to read on its standard input. It waits until the child has room for it.
+func (p *Process) Write(b []byte) (int, error) { return p.input.Write(b) }
 
 // CloseInput ends the standard input of the child, which asks a plugin host to exit.
 func (p *Process) CloseInput() error {

@@ -72,7 +72,7 @@ func files(t *testing.T, dir string) map[string]string {
 
 func names(files map[string]string) string { return strings.Join(slices.Sorted(maps.Keys(files)), " ") }
 
-const newFiles = "config/paper-global.yml config/paper-world-defaults.yml eula.txt logs/latest.log server.properties"
+const newFiles = "commands.yml config/paper-global.yml config/paper-world-defaults.yml eula.txt logs/latest.log server.properties"
 
 func TestStopsAtTheEULA(t *testing.T) {
 	dir := t.TempDir()
@@ -111,7 +111,7 @@ func TestStopsAtTheEULA(t *testing.T) {
 func TestPaperFolderStaysAsItIs(t *testing.T) {
 	dir := t.TempDir()
 	before := map[string]string{
-		"bukkit.yml": "settings: {allow-end: false}\n", "spigot.yml": "settings: {restart-on-crash: false}\n", "eula.txt": "eula=false\n",
+		"bukkit.yml": "settings: {allow-end: false}\n", "spigot.yml": "stats: {forced-stats: {a: 1}}\n", "eula.txt": "eula=false\n",
 		"config/paper-global.yml": "_version: 30 # old\n", "world/level.dat": "x", "world_nether/DIM-1/region/r.0.0.mca": "x", "paper.jar": "x",
 		"plugins/a.jar": "x", "cache/mojang.jar": "x", "ops.json": "[]", "server.properties": "motd=Hi\nwhite-list=false\npvp=false\n",
 	}
@@ -128,7 +128,7 @@ func TestPaperFolderStaysAsItIs(t *testing.T) {
 	if r.code != 0 || strings.Contains(r.out, "\x1b") {
 		t.Errorf("exit code %d, output %q", r.code, r.out)
 	}
-	for _, want := range []string{"pvp=false has no effect any more", "These changed settings have no effect in Gopher: settings.restart-on-crash in spigot.yml"} {
+	for _, want := range []string{"pvp=false has no effect any more", "These changed settings have no effect in Gopher: stats.forced-stats in spigot.yml"} {
 		if strings.Count(r.out, want) != 1 {
 			t.Errorf("want %q once in %q", want, r.out)
 		}
@@ -212,9 +212,6 @@ func TestNothingIsFetchedWithoutPermission(t *testing.T) {
 	} {
 		dir := t.TempDir()
 		r := gopher(t, dir, line)
-		if strings.Contains(r.out, "Java 25 or newer is needed") {
-			t.Skip("no Java 25 on this machine")
-		}
 		if r.code != 1 || !strings.Contains(r.out, " ERROR]: prepare Minecraft 26.4.1: "+want) {
 			t.Errorf("%s: got %+v", line, r)
 		}

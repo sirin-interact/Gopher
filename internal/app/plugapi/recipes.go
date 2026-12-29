@@ -17,6 +17,7 @@ import (
 type draft struct {
 	*nbt.Compound
 	items *item.Catalog
+	host  func() Host
 	err   error
 }
 
@@ -46,6 +47,9 @@ func (d *draft) choice(v any) (c recipe.Choice) {
 	}
 	names, ok := v.(*nbt.List)
 	if exact, isExact := v.(*nbt.Compound); isExact {
+		if number, asks := exact.Int32("test"); asks {
+			return d.asked(number)
+		}
 		stacks, _ := exact.List("items")
 		for i := range stacks.Len() {
 			c.Exact = append(c.Exact, d.stack(stacks.Items[i]).WithCount(1))
@@ -73,25 +77,58 @@ func (d *draft) choice(v any) (c recipe.Choice) {
 	return c
 }
 
+// asked is an ingredient about which a plugin decides.
+func (d *draft) asked(number int32) recipe.Choice {
+	known := map[item.Stack]bool{}
+	test := func(s item.Stack) bool {
+		s = s.WithCount(1)
+		fits, ok := known[s]
+		if !ok {
+			var err error
+			if fits, err = d.host().Fits(number, s); err != nil {
+				return false
+			}
+			if len(known) == mostKnown {
+				clear(known)
+			}
+			known[s] = fits
+		}
+		return fits
+	}
+	c := recipe.Choice{Test: test}
+	for id := range d.items.Data.Items {
+		if test(item.Stack{Item: registry.ID(id), Count: 1}) {
+			c.Items = append(c.Items, registry.ID(id))
+		}
+	}
+	return c
+}
+
+const mostKnown = 1 << 12 // answers about an ingredient that are kept
+
 func (d *draft) input(field string) recipe.Choice {
 	v, _ := d.Get(field)
 	return d.choice(v)
 }
 
-// plain is input for recipes that do not look at components.
-func (d *draft) plain(field string) recipe.Ingredient {
-	c := d.input(field)
-	if len(c.Exact) > 0 && d.err == nil {
-		d.err = fmt.Errorf("%w: a recipe of this type that asks for exact items", ErrUnsupported)
+// settled is input for recipes that cannot ask a plugin.
+func (d *draft) settled(field string) (recipe.Ingredient, []item.Stack) {
+	if v, _ := d.Get(field); v == nil {
+		return nil, nil
 	}
-	return c.Items
+	c := d.input(field)
+	if c.Test != nil && d.err == nil {
+		d.err = fmt.Errorf("%w: a recipe of this type with a condition of its own", ErrUnsupported)
+	}
+	return c.Items, c.Exact
 }
 
-func (d *draft) optional(field string) recipe.Ingredient {
-	if v, _ := d.Get(field); v == nil {
-		return nil
-	}
-	return d.plain(field)
+func (d *draft) smithing(name key.Key) recipe.Smithing {
+	r := recipe.Smithing{Name: name}
+	r.Template, r.Exact[0] = d.settled("template")
+	r.Base, r.Exact[1] = d.settled("base")
+	r.Addition, r.Exact[2] = d.settled("addition")
+	return r
 }
 
 func (d *draft) result() item.Stack {
@@ -151,7 +188,7 @@ func (o ops) RecipeAdd(name string, form any) error {
 	}
 	kind, _ := c.String("type")
 	kind = strings.TrimPrefix(kind, "minecraft:")
-	id, d := key.Key(name), &draft{Compound: c, items: o.api.game.Items}
+	id, d := key.Key(name), &draft{Compound: c, items: o.api.game.Items, host: o.api.opt.Host}
 	var add func() error
 	switch at, cooks := stations[kind]; {
 	case cooks:
@@ -177,13 +214,28 @@ func (o ops) RecipeAdd(name string, form any) error {
 		result := d.result()
 		add = func() error { return book.AddCrafting(id, 0, cells, result) }
 	case kind == "stonecutting":
-		in, result := d.plain("ingredient"), d.result()
-		add = func() error { return book.AddCutting(recipe.Cutting{Name: id, Input: in, Result: result}) }
+		in, exact := d.settled("ingredient")
+		result := d.result()
+		add = func() error {
+			return book.AddCutting(recipe.Cutting{Name: id, Input: in, Exact: exact, Result: result})
+		}
 	case kind == "smithing_transform":
-		made := d.result()
-		r := recipe.Smithing{Name: id, Template: d.optional("template"), Base: d.plain("base"), Addition: d.optional("addition"),
-			Result: recipe.Result{Item: made.Item, Count: made.Count, Patch: made.Patch}}
+		made, r := d.result(), d.smithing(id)
+		r.Result = recipe.Result{Item: made.Item, Count: made.Count, Patch: made.Patch}
 		add = func() error { return book.AddSmithing(r) }
+	case kind == "smithing_trim":
+		r := d.smithing(id)
+		if r.Pattern, _ = c.String("pattern"); d.items.ID("minecraft:trim_pattern", key.Key(r.Pattern)) == registry.None {
+			d.fail("no trim pattern %q", r.Pattern)
+		}
+		add = func() error { return book.AddSmithing(r) }
+	case kind == "crafting_transmute":
+		in, material, made := d.input("input"), d.input("material"), d.result()
+		add = func() error {
+			return book.AddTransmute(id, in, material, recipe.Result{Item: made.Item, Count: made.Count, Patch: made.Patch})
+		}
+	case kind == "usual":
+		add = func() error { return book.Return(id) }
 	default:
 		return fmt.Errorf("%w: recipes of the type %q", ErrUnsupported, kind)
 	}
@@ -211,4 +263,54 @@ func (o ops) RecipeRemove(name string) error {
 	}
 	o.api.recipesChanged()
 	return nil
+}
+
+// RecipeMix changes what brewing stands make.
+func (o ops) RecipeMix(name string, mix any) error {
+	book := o.api.game.Recipes
+	switch {
+	case book == nil:
+		return ErrUnsupported
+	case name == "":
+		book.ClearMixes()
+	case mix == nil:
+		if !book.RemoveMix(key.Key(name)) {
+			return fmt.Errorf("%w: no brewing recipe %q", ErrArgument, name)
+		}
+	default:
+		c, _ := mix.(*nbt.Compound)
+		if c == nil {
+			return fmt.Errorf("%w: a brewing recipe is a compound", ErrArgument)
+		}
+		d := &draft{Compound: c, items: o.api.game.Items, host: o.api.opt.Host}
+		m := recipe.Mix{Name: key.Key(name), Input: d.input("input"), Reagent: d.input("ingredient"), Result: d.result()}
+		if d.err != nil {
+			return d.err
+		}
+		if err := book.AddMix(m); err != nil {
+			return fmt.Errorf("%w: %w", ErrArgument, err)
+		}
+	}
+	o.api.recipesChanged()
+	return nil
+}
+
+func (o ops) RecipeCraft(grid []item.Stack) (Crafted, error) {
+	book := o.api.game.Recipes
+	if book == nil {
+		return Crafted{}, ErrUnsupported
+	}
+	width := side
+	if len(grid) == 4 {
+		width = 2
+	}
+	if len(grid) != width*width {
+		return Crafted{}, fmt.Errorf("%w: a grid of %d places", ErrArgument, len(grid))
+	}
+	g := recipe.NewGrid(width, grid)
+	made, ok := book.Craft(&g)
+	if !ok {
+		return Crafted{}, nil
+	}
+	return Crafted{Recipe: string(made.Recipe.Name), Result: made.Item}, nil
 }

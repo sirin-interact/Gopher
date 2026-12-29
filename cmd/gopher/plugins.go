@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -31,14 +30,29 @@ var hostDir = filepath.Join(".gopher", "cache", "host")
 const serverList = "server-jars.txt"
 
 func (s *site) newHost(packets *rawpipe.Hub) *pluginhost.Host {
+	orders := s.hearsLog
 	return pluginhost.New(pluginhost.Options{
 		Main:      pluginhost.Main,
 		Data:      s.hostData,
 		Component: s.component,
-		Output:    pluginhost.NewJournal(passOn(s.log)),
+		Output:    pluginhost.NewJournal(passOn(s.log.Heard()), orders),
+		Orders:    orders,
 		Log:       slog.New(records{logger: s.log}),
 		Packets:   packets,
 	})
+}
+
+// hearsLog lets the filters and appenders of plugins have a say in the log of the server.
+func (s *site) hearsLog(o pluginhost.Order) {
+	output := s.terminal.output
+	switch {
+	case o.Verdict:
+		output.Answer(o.Number, o.Keep)
+	case o.Listening:
+		output.Ask(func(l log.Line) bool { return s.host.Tell(l.Number, uint8(l.Level), l.Thread, l.Name, l.Text) })
+	default:
+		output.Ask(nil)
+	}
 }
 
 // passOn writes the messages of the host into the log of the server.
@@ -67,10 +81,6 @@ func passOn(logger log.Logger) func(pluginhost.Entry) {
 // prepareHost gets everything that takes long before the first start. Only one goroutine at a time can use the cache, so it
 // waits until the data of the version is there.
 func (s *site) prepareHost(ctx context.Context, packed <-chan struct{}) error {
-	java, err := provision.FindJava(ctx, s.line.Java)
-	if err != nil {
-		return err
-	}
 	jar, err := pluginhost.Jar(hostJar).Unpack(hostDir)
 	if err != nil {
 		return fmt.Errorf("unpack the plugin host: %w", err)
@@ -79,6 +89,10 @@ func (s *site) prepareHost(ctx context.Context, packed <-chan struct{}) error {
 	case <-packed:
 	case <-ctx.Done():
 		return ctx.Err()
+	}
+	java, err := s.files.Java(ctx)
+	if err != nil {
+		return err
 	}
 	if err := fetchLibraries(ctx, s.files, s.terminal.version); err != nil {
 		return err
@@ -94,6 +108,7 @@ func (s *site) prepareHost(ctx context.Context, packed <-chan struct{}) error {
 		return fmt.Errorf("unpack the plugin host: %w", err)
 	}
 	s.host.SetProgram(java.Path, jar)
+	s.early = s.hasBootstrappers()
 	return nil
 }
 
@@ -112,7 +127,9 @@ func fetchLibraries(ctx context.Context, files *provision.Provisioner, version s
 
 // hostData comes at every start of the host, so that nothing stays of the one before.
 func (s *site) hostData(port.Boot) ([]byte, error) {
-	s.game.API().Reset()
+	if s.game != nil { // it is not there yet for plugins that change the data
+		s.game.API().Reset()
+	}
 	static, err := os.ReadFile(s.pack.Static)
 	if err != nil {
 		return nil, err
@@ -122,6 +139,11 @@ func (s *site) hostData(port.Boot) ([]byte, error) {
 		return append(static, files...), err
 	}
 	return slices.Concat(static, files, versionpack.Bundle(s.data)), nil
+}
+
+func (s *site) boot() (port.Boot, error) {
+	dir, err := os.Getwd()
+	return port.Boot{Data: s.data, Version: s.terminal.version, Dir: dir, Flags: s.hostFlags()}, err
 }
 
 // component runs on every goroutine that talks to the plugins, once the game is there.
@@ -150,15 +172,20 @@ func (s *site) hostFlags() []string {
 	if more := slices.Concat(s.line.ExtraPluginDirs, s.line.ExtraPlugins); len(more) > 0 {
 		flags = append(flags, "-Dgopher.plugins.more="+strings.Join(more, string(os.PathListSeparator)))
 	}
+	for _, flag := range s.flags {
+		if strings.HasPrefix(flag, "-Dlog4j") && strings.Contains(flag, "onfigurationFile=") {
+			s.log.Warnf("%s has no effect, because Gopher writes the console and the log itself. Filters that plugins add do work", flag)
+		}
+	}
 	return append(flags, s.flags...)
 }
 
 // tunnel lets plugins see the packets of a connection when any of them wants to.
-func (s *site) tunnel() func(context.Context, *net.TCPConn, netip.AddrPort) (network.Tunnel, error) {
+func (s *site) tunnel() func(context.Context, network.Socket, netip.AddrPort) (network.Tunnel, error) {
 	if s.packets == nil {
 		return nil
 	}
-	return func(ctx context.Context, tcp *net.TCPConn, remote netip.AddrPort) (network.Tunnel, error) {
+	return func(ctx context.Context, tcp network.Socket, remote netip.AddrPort) (network.Tunnel, error) {
 		c, err := s.packets.Accept(ctx, tcp, remote)
 		if c == nil {
 			return nil, err

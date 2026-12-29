@@ -4,12 +4,22 @@ import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.event.brigadier.AsyncPlayerSendCommandsEvent;
 import com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent;
 import com.destroystokyo.paper.event.profile.ProfileWhitelistVerifyEvent;
+import io.papermc.paper.connection.PlayerConfigurationConnection;
+import io.papermc.paper.connection.PlayerGameConnection;
 import io.papermc.paper.connection.PlayerLoginConnection;
 import io.papermc.paper.event.connection.PlayerConnectionValidateLoginEvent;
 import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent;
+import io.papermc.paper.event.connection.configuration.PlayerConnectionInitialConfigureEvent;
+import io.papermc.paper.event.connection.configuration.PlayerConnectionReconfigureEvent;
 import io.papermc.paper.event.player.AsyncPlayerSpawnLocationEvent;
+import io.papermc.paper.event.player.PlayerCustomClickEvent;
 import io.papermc.paper.event.player.PlayerServerFullCheckEvent;
+import java.nio.charset.StandardCharsets;
 import net.kyori.adventure.text.Component;
+import org.bukkit.NamespacedKey;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -20,6 +30,8 @@ public final class Doorman extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         getServer().getPluginManager().registerEvents(this, this);
+        getServer().getMessenger().registerOutgoingPluginChannel(this, Talk.CHANNEL);
+        getServer().getMessenger().registerIncomingPluginChannel(this, Talk.CHANNEL, new Talk.Ear(this::say));
     }
 
     private void say(String text) {
@@ -58,9 +70,55 @@ public final class Doorman extends JavaPlugin implements Listener {
         String name = event.getConnection().getProfile().getName();
         say(name + " gets ready, speaks " + event.getConnection().getClientOption(ClientOption.LOCALE));
         if (name.equals("Slow")) {
-            Thread.sleep(500);
             event.getConnection().disconnect(Component.text("Come back later"));
+            Thread.sleep(500);
+        } else if (name.equals("Nomad")) {
+            event.getConnection().transfer("next.example", 25566);
+            Thread.sleep(500);
+        } else if (name.equals("Traveller")) {
+            Talk.with(event.getConnection(), this, this::say);
         }
+    }
+
+    @EventHandler
+    public void onBegin(PlayerConnectionInitialConfigureEvent event) {
+        if ("Traveller".equals(event.getConnection().getProfile().getName())) {
+            say("Traveller comes");
+        }
+    }
+
+    @EventHandler
+    public void onReturn(PlayerConnectionReconfigureEvent event) {
+        PlayerConfigurationConnection connection = event.getConnection();
+        say(connection.getProfile().getName() + " is back, online: " + (getServer().getPlayer(connection.getProfile().getId()) != null));
+        getServer().getScheduler().runTaskLater(this, () -> {
+            say("goes on, connected: " + connection.isConnected());
+            connection.completeReconfiguration();
+        }, 20);
+    }
+
+    @EventHandler
+    public void onClick(PlayerCustomClickEvent event) {
+        Talk.clicked(event);
+        if (event.getCommonConnection() instanceof PlayerGameConnection game) {
+            say(game.getPlayer().getName() + " clicks " + event.getIdentifier().asString());
+        }
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] arguments) {
+        Player player = getServer().getPlayerExact(arguments[0]);
+        PlayerGameConnection connection = player.getConnection();
+        connection.retrieveCookie(new NamespacedKey(this, "seal")).thenAccept(value -> {
+            say("cookie of " + player.getName() + ": " + (value == null ? "none" : new String(value, StandardCharsets.UTF_8)));
+            if (arguments.length > 1) {
+                player.transfer(arguments[1], 25567);
+            } else {
+                connection.reenterConfiguration();
+            }
+        });
+        player.storeCookie(new NamespacedKey(this, "seal"), "wax".getBytes(StandardCharsets.UTF_8));
+        return true;
     }
 
     @EventHandler

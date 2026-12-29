@@ -76,18 +76,21 @@ func (stacks) MaxDamage(item.Stack) int32                         { return 0 }
 func (stacks) WithDamage(s item.Stack, _ int32) item.Stack        { return s }
 func (stacks) With(s item.Stack, _ registry.ID, _ any) item.Stack { return s }
 
-func (stacks) StackSize(item.Stack) int32               { return 64 }
-func (stacks) Encode(s item.Stack) *nbt.Compound        { return nbt.NewCompound().Put("count", s.Count) }
-func (stacks) Decode(*nbt.Compound) (item.Stack, error) { return item.Stack{Item: 1, Count: 1}, nil }
-func (stacks) Tool(item.Stack) blocks.Tool              { return blocks.Tool{} }
-func (stacks) Wear(item.Stack, int32) int32             { return 0 }
-func (stacks) Worn(s item.Stack, _ int32) item.Stack    { return s }
-func (stacks) Bottled() item.Stack                      { return item.Stack{} }
-func (stacks) IsWater(item.Stack) bool                  { return false }
-func (stacks) FitsInBox(item.Stack) bool                { return true }
-func (stacks) Imprint(item.Stack, bool) *nbt.Compound   { return nil }
-func (stacks) Properties(item.Stack) *nbt.Compound      { return nil }
-func (stacks) Washed(s item.Stack) (item.Stack, bool)   { return s, false }
+func (stacks) StackSize(item.Stack) int32                  { return 64 }
+func (stacks) Encode(s item.Stack) *nbt.Compound           { return nbt.NewCompound().Put("count", s.Count) }
+func (stacks) Decode(*nbt.Compound) (item.Stack, error)    { return item.Stack{Item: 1, Count: 1}, nil }
+func (stacks) Tool(item.Stack) blocks.Tool                 { return blocks.Tool{} }
+func (stacks) Wear(item.Stack, int32) int32                { return 0 }
+func (stacks) Worn(s item.Stack, _ int32) item.Stack       { return s }
+func (stacks) Bottled() item.Stack                         { return item.Stack{} }
+func (stacks) IsWater(item.Stack) bool                     { return false }
+func (stacks) Compost(item.Stack) (registry.Compost, bool) { return registry.Compost{}, false }
+func (stacks) Dispense(item.Stack) *registry.Dispense      { return nil }
+func (stacks) Transformer(item.Stack) string               { return "" }
+func (stacks) FitsInBox(item.Stack) bool                   { return true }
+func (stacks) Imprint(item.Stack, bool) *nbt.Compound      { return nil }
+func (stacks) Properties(item.Stack) *nbt.Compound         { return nil }
+func (stacks) Washed(s item.Stack) (item.Stack, bool)      { return s, false }
 
 type hall struct {
 	heard []out.Message
@@ -146,9 +149,9 @@ func (*nothing) Dispense(_ blocks.Place, _ geom.Face, _ string, s item.Stack, _ 
 // trunks are the chests and hoppers on vehicles.
 type trunks struct{ blocks.Goods }
 
-func (x *trunks) Hold(slots int) entities.Hold                                 { return x.Inventory(slots).(entities.Hold) }
-func (*trunks) Fill(*tick.Level, geom.BlockPos, key.Key, int64, entities.Hold) {}
-func (*trunks) Show(*entities.Player, *entity.Entity, entities.Hold) bool      { return false }
+func (x *trunks) Hold(slots int) entities.Hold                                                 { return x.Inventory(slots).(entities.Hold) }
+func (*trunks) Fill(*tick.Level, geom.BlockPos, key.Key, int64, *entity.Entity, entities.Hold) {}
+func (*trunks) Show(*entities.Player, *entity.Entity, entities.Hold) bool                      { return false }
 
 type quietLog struct{ t testing.TB }
 

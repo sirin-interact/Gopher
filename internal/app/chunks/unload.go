@@ -8,11 +8,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
-const unloadDelay = 200 // ticks a chunk stays after its last ticket
+const unloadDelay = 200 // ticks
 
 // linger unloads a chunk later, unless somebody comes back for it.
 func (s *Service) linger(lv *level, c *chunk) {
-	if leaves := s.now + unloadDelay; c.leaves != leaves {
+	if leaves := s.now + uint64(max(0, s.opt.Linger(lv.Dim))); c.leaves != leaves {
 		c.leaves = leaves
 		s.leaving.push(deadline{spot{lv, c.pos}, leaves})
 	}
@@ -66,7 +66,7 @@ func (s *Service) unload(at spot) {
 		return // a plugin wants to keep it
 	}
 	if !discard && s.changed(lv, c) { // also by a handler
-		s.save(lv, c, s.flushes...)
+		s.save(lv, c)
 	}
 	s.evict(lv, c)
 }

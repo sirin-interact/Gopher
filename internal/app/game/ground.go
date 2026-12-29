@@ -42,12 +42,15 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 		return err
 	}
 	g.entities.SetFeeling(g.blocks)
-	g.windows = bind.Screens{Blocks: g.blocks, Ents: g.entities, Log: g.log, Rest: furniture{g}, Maps: shelf{g.atlas}, Of: func(p *entities.Player) *container.Screen {
+	g.windows = bind.Screens{Blocks: g.blocks, Ents: g.entities, Log: g.log, Unlocks: g.goods.Unlocks, Rest: furniture{g}, Maps: shelf{g.atlas}, Of: func(p *entities.Player) *container.Screen {
 		if who := g.byBody[p.ID]; who != nil {
 			return who.screen
 		}
 		return nil
 	}}
+	if g.opt.Plugins != nil {
+		g.windows.Bus = g.opt.Plugins.Bus
+	}
 	if g.api != nil {
 		g.windows.Worn = g.api.Worn
 	}
@@ -187,6 +190,11 @@ func (g *Game) dig(p *person, m in.Dig) {
 			g.showBlock(p, m.Pos)
 			return
 		}
+		if g.pokes(p, false, m.Pos, false) {
+			g.blocks.StopDigging(p.hand)
+			g.showBlock(p, m.Pos)
+			return
+		}
 		g.blocks.Dig(p.hand, &m)
 	default:
 		g.blocks.Dig(p.hand, &m)
@@ -222,7 +230,7 @@ func (g *Game) useOn(p *person, m in.UseOn) {
 	held := p.hand.Held(m.Off)
 	before, known := p.session.Level().Blocks.Get(m.Pos)
 	by := g.blocks.ClickOn(p.hand, &m)
-	if by == blocks.Passed && p.click.item && p.alive() && (g.markBanner(p, &m) || m.Face <= geom.East && g.blocks.Reaches(p.hand, m.Pos) && g.entities.UseOn(p.body, m.Off, m.Pos, m.Face, m.Cursor)) {
+	if by == blocks.Passed && p.click.item && p.alive() && (g.markBanner(p, &m) || g.pokes(p, m.Off, m.Pos, true) || m.Face <= geom.East && g.blocks.Reaches(p.hand, m.Pos) && g.entities.UseOn(p.body, m.Off, m.Pos, m.Face, m.Cursor)) {
 		by = blocks.ByItem
 	}
 	if by != blocks.Passed {
@@ -245,7 +253,7 @@ func (g *Game) use(p *person, m in.Use) {
 		return
 	}
 	held := p.hand.Held(m.Off)
-	if g.blocks.Use(p.hand, m.Off) || p.alive() && (g.beginMap(p, m.Off) || g.entities.UseItem(p.body, m.Off)) {
+	if g.blocks.Use(p.hand, m.Off) || p.alive() && (g.beginMap(p, m.Off) || g.studies(p, m.Off) || g.entities.UseItem(p.body, m.Off)) {
 		g.used(p, m.Off)
 	} else if !held.Empty() {
 		p.screen.Resend() // the client may have used it up

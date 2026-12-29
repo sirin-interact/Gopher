@@ -215,7 +215,7 @@ func (g *Game) announceDeath(e *entity.Entity, d *entities.Death) {
 	}
 	message := &out.SystemChat{Text: *d.Message}
 	d.Message = nil
-	g.log.Infof("%s", g.lang.Plain(message.Text))
+	g.log.Infof("%s", g.lang.Coded(message.Text))
 	for _, p := range g.people {
 		own := g.teamOf(p.body.Entity) == t
 		if t.Deaths == scoreboard.Others && own || t.Deaths == scoreboard.Own && !own {

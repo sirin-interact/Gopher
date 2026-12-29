@@ -35,6 +35,7 @@ func beingsOf(w *config.World, dim key.Key) entities.Settings {
 	how := &w.Behavior
 	s.DullCaged, s.DullSwim, s.StillStands, s.NoCrits, s.KeepSprint = how.NerfSpawnerMobs, how.NerfedMobsSwim, !how.ArmorStandsTick, !how.PlayerCrits, !how.AttacksEndSprint
 	s.MildZombies, s.OnlyPlayersPush, s.LooseShots, s.CountAll = !how.ZombiesHuntVillagers, how.OnlyPlayersCollide, !how.ShotsKeepSpeed, w.Spawning.CountAll
+	s.LoosePearls = how.PearlsStay
 	s.Lead, s.BabySpeed, s.TrapOdds, s.FlatMerge, s.MostInOrb = how.LeashLength, how.BabyZombieSpeed, how.TrapHorseChance, how.ItemsMergeFlat, int32(how.MostExperience)
 	s.HangingCheck, s.BiteLeast, s.BiteMost = int32(how.HangingCheck), int32(how.FishingLeast), int32(how.FishingMost)
 	s.Slimes = entities.Slimes{Everywhere: how.Slimes.Everywhere, Salt: int64(how.Slimes.Salt), Deep: how.Slimes.ChunkHigh, Low: how.Slimes.SurfaceLow, High: how.Slimes.SurfaceHigh}
@@ -115,17 +116,26 @@ var plants = map[string][]key.Key{
 	"twisting-vines": {"minecraft:twisting_vines"}, "vine": {"minecraft:vine"}, "weeping-vines": {"minecraft:weeping_vines"}, "wheat": {"minecraft:wheat"},
 }
 
+// chunkRate is how fast chunks come to a player. Those from the disk may be slower than those that are only sent.
+func chunkRate(c *config.Config) float32 {
+	rate := max(c.ChunkRate, 0)
+	if rate > 0 && c.LoadRate > 0 {
+		rate = min(rate, c.LoadRate)
+	}
+	return float32(rate)
+}
+
 const usualGrowth = 100 // percent
 
 // blocksOf translates the settings of a world for everything that stands.
-func blocksOf(w *config.World) blocks.Settings {
+func blocksOf(w *config.World, c *config.Config) blocks.Settings {
 	s := blocks.Settings{
 		MostTNT: max(w.MaxTNTPerTick, 0), BlockTicks: w.BlockTicks, FluidTicks: w.FluidTicks,
 		Grass: int32(w.GrassSpread), DryFarm: int32(w.DryFarmland), WetFarm: int32(w.WetFarmland),
 		Cane: int32(w.Heights.Cane), Cactus: int32(w.Heights.Cactus), Bamboo: int32(w.Heights.Bamboo), Tops: int32(w.Heights.BambooLeast),
-		HopperPause: int32(w.Hopper.Transfer), HopperCheck: int32(w.Hopper.Check), HopperAmount: int32(w.Hopper.Amount), HopperQuiet: w.Hopper.Silent,
+		HopperPause: int32(w.Hopper.Transfer), HopperCheck: int32(w.Hopper.Check), HopperAmount: int32(w.Hopper.Amount), HopperQuiet: w.Hopper.Silent, HopperWaits: !w.Hopper.Eager,
 		NoFrost: !w.IceAndSnow, FireDelay: int32(w.FireTicks), PortalReach: int32(w.PortalCreateRadius),
-		Refills: refillsOf(w), CageEvery: int32(w.SpawnerTicks), AnchoredTNT: !w.TNTSwims, NoKnockback: !w.Knockback, HopperShortens: w.Hopper.Blind,
+		Refills: refillsOf(w), CageEvery: int32(w.SpawnerTicks), AnchoredTNT: !w.TNTSwims, NoKnockback: !w.Knockback, HopperShortens: w.Hopper.Blind, DoublingPistons: c.Exploits.PistonDuplication, BreakingPistons: c.Exploits.PermanentBlocks,
 	}
 	if w.TNTHeight.Set {
 		s.TNTCeiling = &w.TNTHeight.Value

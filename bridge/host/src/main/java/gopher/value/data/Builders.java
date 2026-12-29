@@ -49,9 +49,18 @@ public final class Builders {
             if (field.isEmpty()) {
                 value = stored;
             } else {
-                Compound compound = value == null ? Compound.EMPTY : (Compound) value;
-                value = stored == null ? compound.without(field) : compound.with(field, stored);
+                value = with(value == null ? Compound.EMPTY : (Compound) value, field, stored);
             }
+        }
+
+        private static Compound with(Compound whole, String field, Object stored) {
+            int slash = field.indexOf('/');
+            if (slash < 0 || slash > field.indexOf(':') && field.indexOf(':') >= 0) {
+                return stored == null ? whole.without(field) : whole.with(field, stored);
+            }
+            String outer = field.substring(0, slash);
+            Compound inner = whole.compound(outer);
+            return whole.with(outer, with(inner == null ? Compound.EMPTY : inner, field.substring(slash + 1), stored));
         }
 
         void add(String field, Object stored) {

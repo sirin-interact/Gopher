@@ -218,7 +218,7 @@ func FuzzDetour(f *testing.F) {
 		h := newHub(t)
 		attach(t, h, interested)
 		s, p := pair(t, h)
-		for _, end := range []*net.TCPConn{s.tcp, p.conn} {
+		for _, end := range []*net.TCPConn{s.tcp.(*net.TCPConn), p.conn} {
 			end.SetLinger(0) // or the system runs out of ports
 		}
 		go io.Copy(io.Discard, s)

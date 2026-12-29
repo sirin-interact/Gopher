@@ -57,19 +57,21 @@ type Player struct {
 	LastDeath *Spot // nil when it never died
 	Home      *Home // nil for the spawn of the world
 	Sleepless bool  // the night ends without its sleep
+	Away      bool  // it watches the end of the game, and nothing hurts it
+	Keys      uint8 // that its client holds down, as in in.Input
 	// HealthScale is what the own client believes the most health to be, 0 for the truth.
 	HealthScale float32
 
-	went      geom.Vec3 // since the last tick
-	pace      geom.Vec3 // in the last tick
-	touched   []touched // by its spear
-	cushion   *float64  // height from which on a fall counts, after a push by its own wind charge
-	Blown     *Blown    // since its last landing
-	swung     int32     // ticks since its last hit
-	wants     uint8     // what its client wants a vehicle to do
-	Keys      uint8     // that its client holds down, as in.Input tells it
-	put       bool      // moved by the server without a teleport
-	mounted   bool      // its file has the vehicle that it left the game with
+	went      geom.Vec3        // since the last tick
+	pace      geom.Vec3        // in the last tick
+	touched   []touched        // by its spear
+	cushion   *float64         // height from which on a fall counts, after a push by its own wind charge
+	Blown     *Blown           // since its last landing
+	swung     int32            // ticks since its last hit
+	wants     uint8            // what its client wants a vehicle to do
+	put       bool             // moved by the server without a teleport
+	mounted   bool             // its file has the vehicle that it left the game with
+	thrown    []*entity.Entity // ender pearls that nobody has asked for yet
 	levelTold struct {
 		known bool
 		level int32
@@ -81,7 +83,11 @@ type Player struct {
 	slept       int32
 	dreams      bool // slept long enough once
 	pauses      []pause
-	keepsLevels bool // when it respawns
+	seeks       bool      // the way for an eye of ender
+	spin        twirl     // with a trident
+	glided      int32     // ticks of its flight
+	flew        geom.Vec3 // in the last move of a flight, without up and down
+	keepsLevels bool      // when it respawns
 	dying       bool
 	afterwards  []func()
 	line        line  // of its fishing rod
@@ -288,6 +294,10 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		s.rot(e, &p.Living)
 	} else {
 		p.wear(s)
+		s.enchant(r, e, &p.Living)
+		s.spins(r, p)
+		s.checkCompasses(r, p)
+		s.breatheAhead(p)
 		p.pluck(s)
 		s.tickUsing(p)
 		if p.sleeps {

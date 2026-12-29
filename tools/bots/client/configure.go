@@ -21,6 +21,7 @@ var packAnswers = []int32{3, 4, 0}
 // configuration is what one pass through the configuration state has brought so far.
 type configuration struct {
 	registries map[key.Key][]key.Key // entries in the order of their ids
+	given      map[key.Key]any       // what the server has sent of entries, by registry and name with a slash between
 	dimensions []layout.Dimension
 	tags       map[key.Key]map[key.Key]bool
 	hasPack    bool // the client may take entries from its own copy of the game
@@ -30,7 +31,7 @@ type configuration struct {
 // enterConfiguration forgets the world but not the registries, which a server may leave out the second time.
 func (b *Bot) enterConfiguration() {
 	b.state = layout.Configuration
-	b.config = configuration{registries: map[key.Key][]key.Key{}}
+	b.config = configuration{registries: map[key.Key][]key.Key{}, given: map[key.Key]any{}}
 	b.resetPlay()
 }
 
@@ -112,6 +113,23 @@ func (b *Bot) common(packet string, r *layout.Reader) error {
 				w.VarInt(answer)
 			})
 		}
+	case "custom_payload":
+		channel := r.Identifier()
+		if data := slices.Clone(r.Rest()); b.options.Reply != nil && slices.Contains(b.options.Channels, channel) {
+			if answer := b.options.Reply(channel, data); answer != nil {
+				b.send("custom_payload", func(w *wire.Writer) {
+					w.String(channel)
+					w.Raw(answer)
+				})
+			}
+		}
+	case "show_dialog":
+		if b.state == layout.Play && r.VarInt() != 0 {
+			return nil // one that the bot would have to look up
+		}
+		if d, ok := r.NBT().(*nbt.Compound); ok {
+			b.shown(d)
+		}
 	case "transfer":
 		return &Transferred{Host: r.String(wire.MaxString), Port: r.VarInt()}
 	}
@@ -160,6 +178,7 @@ func (b *Bot) addRegistry(r *layout.Reader) error {
 		switch {
 		case r.Bool():
 			value = r.NBT()
+			b.config.given[name+"/"+entry] = value
 		case !b.config.hasPack:
 			return fmt.Errorf("registry %s has no data for %s, although the client has no pack to take it from", name, entry)
 		case id < 0:
@@ -187,6 +206,20 @@ func readDimension(value any) (d layout.Dimension, err error) {
 		return d, fmt.Errorf("from %d with a height of %d", bottom, height)
 	}
 	return layout.Dimension{MinY: bottom, Sections: height / 16}, nil
+}
+
+// Entries returns the names in a registry as the server has sent them.
+func (b *Bot) Entries(registry key.Key) []key.Key {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.registries[registry]
+}
+
+// Given returns what the server has sent about an entry, or nil when the client has to know it.
+func (b *Bot) Given(registry, entry key.Key) any {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.given[registry+"/"+entry]
 }
 
 // registrySize also reports whether clients know the registry at all.
@@ -251,7 +284,7 @@ func (b *Bot) finishConfiguration() error {
 		}
 		b.reader.Learn(name, n)
 	}
-	b.registries, b.dimensions = b.config.registries, b.config.dimensions
+	b.registries, b.given, b.dimensions = b.config.registries, b.config.given, b.config.dimensions
 	for name, tags := range b.game.data.Tags {
 		if _, ok := b.registrySize(name); !ok {
 			continue

@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -288,7 +289,10 @@ func TestRecipes(t *testing.T) {
 			form("smelting", "ingredient", stone, "experience", float32(0.5), "cookingtime", int32(100)),
 			form("campfire_cooking", "ingredient", nbt.NewCompound().Put("items", nbt.NewList(nbt.CompoundKind, special)), "cookingtime", int32(100)),
 			form("stonecutting", "ingredient", stone),
+			form("stonecutting", "ingredient", nbt.NewCompound().Put("items", nbt.NewList(nbt.CompoundKind, special))),
 			form("smithing_transform", "base", stone, "addition", stone),
+			form("smithing_transform", "base", nbt.NewCompound().Put("items", nbt.NewList(nbt.CompoundKind, special))),
+			form("crafting_transmute", "input", stone, "material", stone),
 		} {
 			name := "my:" + string(rune('a'+i))
 			if err := core.RecipeAdd(name, good); err != nil {
@@ -316,8 +320,26 @@ func TestRecipes(t *testing.T) {
 			r.wantErr("a broken recipe", core.RecipeAdd("my:bad", bad), ErrArgument)
 		}
 		r.wantErr("another type", core.RecipeAdd("my:bad", form("brewing")), ErrUnsupported)
-		exact := nbt.NewCompound().Put("items", nbt.NewList(nbt.CompoundKind, special))
-		r.wantErr("exact stones to cut", core.RecipeAdd("my:bad", form("stonecutting", "ingredient", exact)), ErrUnsupported)
+		r.wantErr("a trim without a pattern", core.RecipeAdd("my:bad", form("smithing_trim", "base", stone)), ErrArgument)
+		r.wantErr("one that was never gone", core.RecipeAdd("my:bad", form("usual")), ErrArgument)
+		r.wantErr("a stonecutter that asks", core.RecipeAdd("my:bad", form("stonecutting", "ingredient", nbt.NewCompound().Put("test", int32(1)))), ErrUnsupported)
+
+		mix := form("", "input", stone, "ingredient", nbt.NewCompound().Put("test", int32(1)))
+		if err := core.RecipeMix("my:mix", mix); err != nil {
+			t.Error(err)
+		}
+		r.wantErr("the same mix again", core.RecipeMix("my:mix", mix), ErrArgument)
+		if err := core.RecipeMix("my:mix", nil); err != nil {
+			t.Error(err)
+		}
+		r.wantErr("a mix that is gone", core.RecipeMix("my:mix", nil), ErrArgument)
+		if err := core.RecipeMix("", nil); err != nil {
+			t.Error(err)
+		}
+		r.wantErr("a grid of three", func() error { _, err := core.RecipeCraft(make([]item.Stack, 3)); return err }(), ErrArgument)
+		if made, err := core.RecipeCraft(make([]item.Stack, 9)); err != nil || made.Recipe != "" {
+			t.Errorf("nothing becomes %+v (%v)", made, err)
+		}
 	})
 }
 

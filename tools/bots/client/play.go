@@ -23,6 +23,7 @@ const (
 
 	eventGameMode     = 3
 	eventChunksFollow = 13
+	eventCredits      = 4
 
 	flagFlying       = 2
 	flagMayFly       = 4
@@ -37,6 +38,7 @@ type session struct {
 	cookies      map[string][]byte
 	config       configuration
 	registries   map[key.Key][]key.Key
+	given        map[key.Key]any
 	dimensions   []layout.Dimension
 
 	playState
@@ -176,6 +178,8 @@ var handlers = map[string]handler{
 	"ping":                      common("ping"),
 	"cookie_request":            common("cookie_request"),
 	"store_cookie":              common("store_cookie"),
+	"show_dialog":               common("show_dialog"),
+	"custom_payload":            common("custom_payload"),
 	"resource_pack_push":        common("resource_pack_push"),
 	"transfer":                  common("transfer"),
 	"update_tags":               (*Bot).addTags,
@@ -362,6 +366,8 @@ func (b *Bot) onGameEvent(r *layout.Reader) error {
 		}
 	case eventChunksFollow:
 		b.chunksFollow = true
+	case eventCredits: // nobody reads them
+		b.send("client_command", func(w *wire.Writer) { w.VarInt(performRespawn) })
 	}
 	return nil
 }

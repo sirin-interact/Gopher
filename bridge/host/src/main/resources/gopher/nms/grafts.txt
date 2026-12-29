@@ -43,6 +43,10 @@ void disconnect(java.lang.String) = Logins.refuse
 com.mojang.authlib.GameProfile callPlayerPreLoginEvents(com.mojang.authlib.GameProfile) = Logins.approve
 void startOfflineClientVerification(com.mojang.authlib.GameProfile) = Logins.admit
 
+# The decoder makes a report of each broken packet, and looking at the hardware for that can take half a minute.
+in net.minecraft.SystemReport
+void ignoreErrors(java.lang.String, java.lang.Runnable) = Handles.nothing
+
 # BungeeCord sends what it knows of a player in place of the host.
 in net.minecraft.network.protocol.handshake.ClientIntentionPacket
 number 1024 32767
@@ -169,7 +173,7 @@ void saveWithoutMetadata(net.minecraft.world.level.storage.ValueOutput) = TileAc
 net.minecraft.nbt.CompoundTag saveWithoutMetadata(net.minecraft.core.HolderGetter$Provider) = TileAccess.saveAsTag
 
 in net.minecraft.world.level.block.Block
-int getExpDrop(net.minecraft.world.level.block.state.BlockState, net.minecraft.server.level.ServerLevel, net.minecraft.core.BlockPos, ItemStack, boolean) = LevelAccess.noExperience
+int getExpDrop(net.minecraft.world.level.block.state.BlockState, net.minecraft.server.level.ServerLevel, net.minecraft.core.BlockPos, ItemStack, boolean) = LevelAccess.experience
 
 in MinecraftServer
 CraftServer server

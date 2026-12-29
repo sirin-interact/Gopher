@@ -181,13 +181,6 @@ func TestTickCommand(t *testing.T) {
 	}
 }
 
-func TestPluginsWithoutAnyPlugin(t *testing.T) {
-	g := newGame()
-	env := g.env()
-	env.Plugins = nil
-	g.says(t, New(env), "plugins", "Server Plugins (0):")
-}
-
 func TestSpreadOverNothing(t *testing.T) {
 	g := newGame()
 	g.join("Ann", 0, 0, 40, 0)

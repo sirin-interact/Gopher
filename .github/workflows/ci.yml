@@ -14,7 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # The workflow release calls this one and must not end a run of main.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -170,14 +171,30 @@ jobs:
         run: |
           egg=packaging/pterodactyl/egg-gopher.json
           jq -e '.config | .files, .startup, .logs | fromjson' "$egg"
-          jq -r .scripts.installation.script "$egg" | shellcheck --shell=busybox -
-          shellcheck packaging/build.sh
+          jq -r .scripts.installation.script "$egg" | shellcheck --shell=busybox - packaging/pterodactyl/curl-of-the-tests
+          shellcheck packaging/*.sh packaging/*/*.sh
+          docker compose --file packaging/docker/compose.yaml config --quiet
       - name: container
         run: |
           docker build --tag gopher --file packaging/docker/Dockerfile dist
+          docker run --rm gopher | grep 'You need to agree to the EULA'
           mkdir server
-          docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD/server:/server" gopher
+          docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD/server:/server" --env GOPHER_MINECRAFT=1.21.11 gopher | grep 'for Minecraft 1.21.11'
           grep '^eula=false' server/eula.txt
+      - name: Pterodactyl
+        run: |
+          egg=packaging/pterodactyl/egg-gopher.json
+          mkdir egg egg-tools
+          jq -r .scripts.installation.script "$egg" >egg-tools/install
+          install -m 755 packaging/pterodactyl/curl-of-the-tests egg-tools/curl
+          docker run --rm --volume "$PWD/egg:/mnt/server" --volume "$PWD/dist:/dist" --volume "$PWD/egg-tools:/tools" --env GOPHER_VERSION=latest \
+            ghcr.io/pterodactyl/installers:alpine ash -c 'PATH=/tools:$PATH ash /tools/install'
+          cmp egg/gopher dist/gopher-linux-amd64
+          sudo chown -R 988:988 egg
+          docker run --rm --user 988:988 --volume "$PWD/egg:/home/container" --env GOPHER_MINECRAFT=26.3 --env GOPHER_OPTIONS=--offline \
+            --env STARTUP="$(jq -r .startup "$egg")" "$(jq -r '.docker_images[]' "$egg")" | tee egg.log
+          grep 'for Minecraft 26.3' egg.log
+          grep 'You need to agree to the EULA' egg.log
       - name: service
         run: |
           sudo useradd --system --user-group --home-dir /srv/minecraft minecraft

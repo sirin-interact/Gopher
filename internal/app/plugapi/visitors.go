@@ -1,0 +1,253 @@
+package plugapi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"sync"
+
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// visitors have numbers below that of nobody. Any goroutine may use them.
+type visitors struct {
+	mu   sync.Mutex
+	last int32
+	by   map[int32]*session.Visitor
+	ids  map[*session.Visitor]int32
+}
+
+func (l *visitors) meet(v *session.Visitor) int32 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if id, known := l.ids[v]; known {
+		return id
+	}
+	if l.by == nil {
+		l.by, l.ids = map[int32]*session.Visitor{}, map[*session.Visitor]int32{}
+	}
+	if l.last >= nobody || l.last == math.MinInt32 {
+		l.last = nobody
+	}
+	l.last--
+	l.by[l.last], l.ids[v] = v, l.last
+	return l.last
+}
+
+func (l *visitors) find(id int32) *session.Visitor {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.by[id]
+}
+
+func (l *visitors) idOf(v *session.Visitor) (id int32, known bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	id, known = l.ids[v]
+	return id, known
+}
+
+func (l *visitors) part(v *session.Visitor) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.by, l.ids[v])
+	delete(l.ids, v)
+}
+
+func (a *API) guestOf(v *session.Visitor) event.Guest {
+	about, now := v.Attempt(), v.Player()
+	g := event.Guest{ID: a.visitors.meet(v), Profile: profileOf(about.Profile), Address: about.Remote.String(), Host: about.Host, Transferred: about.Transferred,
+		Locale: now.Settings.Locale, Left: now.Settings.LeftHanded, View: int32(now.Settings.ViewDistance), Channels: v.Channels()}
+	if now.Brand != "" {
+		g.Brand = &now.Brand
+	}
+	return g
+}
+
+func (c crowd) Configuring(ctx context.Context, v *session.Visitor) error {
+	if !c.bus.Wants(event.KindGuestArrival) {
+		v.Release() // nobody else would
+		return nil
+	}
+	return c.bus.FireAsync(ctx, &event.GuestArrival{Who: c.guestOf(v), Again: v.Again()})
+}
+
+func (c crowd) Arriving(ctx context.Context, v *session.Visitor, fresh bool, find func() (session.Place, error)) (func(*session.Place), text.Text, error) {
+	if !c.bus.Wants(event.KindPlayerConfigured) {
+		return nil, text.Text{}, nil
+	}
+	place, err := find()
+	if err != nil || place.Level == nil {
+		return nil, text.Text{}, err
+	}
+	x := event.PlayerConfigured{Who: c.guestOf(v), Fresh: fresh, At: at(int32(place.Level.Index), place.Pos, place.Rot)}
+	before := x.At
+	if err := c.bus.FireAsync(ctx, &x); err != nil {
+		return nil, text.Text{}, err
+	}
+	if x.Kick != nil {
+		return nil, *x.Kick, nil
+	}
+	if x.At == before {
+		return nil, text.Text{}, nil
+	}
+	return func(to *session.Place) { c.begin(x.Who.Profile.Name, to, x.At) }, text.Text{}, nil
+}
+
+// Heard passes on what somebody says whom the plugins know.
+func (c crowd) Heard(v *session.Visitor, m in.Message) {
+	id, known := c.visitors.idOf(v)
+	if !known {
+		return
+	}
+	switch m := m.(type) {
+	case in.ClickAction:
+		c.bus.Fire(&event.GuestClick{ID: id, Key: string(m.ID), Data: m.Data})
+	case in.Payload:
+		c.bus.Fire(&event.GuestMessage{ID: id, Channel: string(m.Channel), Data: m.Data})
+	case in.ResourcePack:
+		c.bus.Fire(&event.GuestPack{ID: id, Pack: m.ID, Status: m.Status})
+	case in.CookieReply:
+		c.baked(id, m)
+	case in.Settings:
+		c.bus.Fire(&event.GuestSettings{ID: id, Locale: m.Locale, Left: m.LeftHanded, View: int32(m.ViewDistance)})
+	}
+}
+
+func (c crowd) Departed(v *session.Visitor, joined bool) {
+	_, known := c.visitors.idOf(v)
+	if !known && (joined || v.Player().Profile.Name == "" || !c.bus.Wants(event.KindGuestGone)) {
+		return
+	}
+	c.bus.Fire(&event.GuestGone{Who: c.guestOf(v), Joined: joined})
+	c.visitors.part(v)
+}
+
+// Baked passes on what a client has kept for this server or another one.
+func (a *API) Baked(p *entities.Player, m in.CookieReply) { a.baked(idOf(p.Entity), m) }
+
+func (a *API) baked(who int32, m in.CookieReply) {
+	e := event.CookieAnswer{Who: who, Key: string(m.Key)}
+	if m.Data != nil {
+		e.Data = &m.Data
+	}
+	a.bus.Fire(&e)
+}
+
+// guest sends m to somebody who is not in the game yet.
+func (v voice) guest(id int32, m out.Message) error {
+	g := v.api.visitors.find(id)
+	if g == nil {
+		return ErrGone
+	}
+	err := g.Send(m)
+	switch {
+	case errors.Is(err, port.ErrOver):
+		return ErrGone
+	case err != nil:
+		return fmt.Errorf("%w: %w", ErrArgument, err)
+	}
+	return nil
+}
+
+// either sends m to a player or to a guest.
+func (v voice) either(who int32, m out.Message) error {
+	if who < nobody {
+		return v.guest(who, m)
+	}
+	return v.one(who, m)
+}
+
+func (v voice) GuestDialog(id int32, d any) error {
+	m, err := v.api.dialog(d)
+	if err != nil {
+		return err
+	}
+	return v.guest(id, m)
+}
+
+func (v voice) GuestPack(id int32, pack [16]byte, url, sha1 string, forced bool, prompt *text.Text) error {
+	m, err := packOf(pack, url, sha1, forced, prompt)
+	if err != nil {
+		return err
+	}
+	return v.guest(id, m)
+}
+
+func (v voice) GuestPayload(id int32, channel string, data []byte) error {
+	return v.guest(id, &out.Payload{Channel: key.Key(channel), Data: data})
+}
+
+func (v voice) GuestClose(id int32, why text.Text) error {
+	g := v.api.visitors.find(id)
+	if g == nil {
+		return ErrGone
+	}
+	g.Close(why)
+	return nil
+}
+
+func (v voice) GuestClearChat(id int32) error { return v.guest(id, &out.ClearChat{}) }
+
+func (v voice) GuestRelease(id int32) error {
+	g := v.api.visitors.find(id)
+	if g == nil {
+		return ErrGone
+	}
+	g.Release()
+	return nil
+}
+
+func (v voice) WhoStoreCookie(who int32, name string, data []byte) error {
+	return v.either(who, &out.StoreCookie{Key: key.Key(name), Data: data})
+}
+
+func (v voice) WhoAskCookie(who int32, name string) error {
+	return v.either(who, &out.AskCookie{Key: key.Key(name)})
+}
+
+func (v voice) WhoTransfer(who int32, host string, port int32) error {
+	return v.either(who, &out.Transfer{Host: host, Port: port})
+}
+
+// webKinds are the links that the game has a name for.
+const webKinds = 10
+
+func (v voice) WhoLinks(who int32, links []WebLink) error {
+	m := &out.Links{List: make([]out.Link, len(links))}
+	for i, l := range links {
+		if l.Title == nil && l.Kind >= webKinds {
+			return fmt.Errorf("%w: no link of the kind %d", ErrArgument, l.Kind)
+		}
+		m.List[i] = out.Link{Kind: int32(l.Kind), Title: l.Title, URL: l.Url}
+	}
+	return v.either(who, m)
+}
+
+func (v voice) WhoDetails(who int32, titles, texts []string) error {
+	if len(titles) != len(texts) {
+		return fmt.Errorf("%w: %d titles for %d texts", ErrArgument, len(titles), len(texts))
+	}
+	m := &out.ReportDetails{List: make([]out.Detail, len(titles))}
+	for i := range titles {
+		m.List[i] = out.Detail{Title: titles[i], Text: texts[i]}
+	}
+	return v.either(who, m)
+}
+
+func (o ops) PlayerReconfigure(id int32) error {
+	p, s, err := o.api.player(id)
+	if err != nil {
+		return err
+	}
+	p.Settled(s.Reconfigure)
+	return nil
+}

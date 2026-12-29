@@ -1,0 +1,115 @@
+package game
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+)
+
+func TestEmptyServerPauses(t *testing.T) {
+	r := start(t, newDisk(testData()), func(o *Options) { o.PauseAfter = 1 })
+	paused := func() (on bool) { r.do(func() { on = r.rest.paused }); return on }
+	tock := func() (now int64) { r.do(func() { now = r.levels.info.GameTime }); return now }
+	r.until("a pause", paused)
+	before, seen := tock(), r.opt.Engine.Progress()
+	r.until("a few ticks", func() bool { return r.opt.Engine.Progress() > seen+500 })
+	if now := tock(); now != before {
+		t.Errorf("the time went on from %d to %d", before, now)
+	}
+	if r.log.count("Server empty for 1 seconds, pausing") != 1 {
+		t.Error("the log does not tell")
+	}
+	r.join("Alice")
+	r.until("time that goes on", func() bool { return !paused() && tock() > before+2 })
+}
+
+func TestDeathsOfNamedBeings(t *testing.T) {
+	r := start(t, newDisk(testData()), func(o *Options) { o.Obituaries = Obituaries{Named: true} })
+	r.join("Alice")
+	r.run(`execute at Alice run summon minecraft:cow ~ ~ ~ {CustomName:"Rex",Tags:["x"]}`)
+	r.run(`execute at Alice run summon minecraft:cow ~ ~ ~ {Tags:["x"]}`)
+	r.run("kill @e[tag=x]")
+	r.until("the obituary", func() bool { return r.log.count("Named entity ") == 1 && r.log.count("['Rex'/") == 1 })
+}
+
+func TestFallingBlocksDoubleInAnEndPortalWhenTheOwnerWantsIt(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		r.join("Alice")
+		r.must("setworldspawn 0 4 0")
+		const place = "4 8 4"
+		for _, wanted := range []bool{false, true} {
+			r.do(func() { r.opt.DoublingPortals = wanted })
+			r.must("setblock " + place + " minecraft:end_portal")
+			r.must("setblock 4 4 4 minecraft:air")
+			r.must(`summon minecraft:falling_block 4.5 9.5 4.5 {BlockState:{Name:"minecraft:sand"},Time:1}`)
+			there := 0
+			r.until("sand in the End", func() bool {
+				r.do(func() {
+					there = 0
+					for l := range r.all() {
+						if l.dim.Key == theEnd && l.level != nil {
+							population{r.Game}.Each(l.level, func(e *entity.Entity) bool {
+								if r.data.Entities[e.Type].Key == "minecraft:falling_block" {
+									there++
+								}
+								return true
+							})
+						}
+					}
+				})
+				return there > 0
+			})
+			landed := func() bool { return r.block(geom.BlockPos{X: 4, Y: 4, Z: 4}) == stateOf(r.data, "minecraft:sand") }
+			if wanted {
+				r.until("sand here too", landed)
+			} else if landed() {
+				t.Error("sand is doubled")
+			}
+			r.run("kill @e[type=minecraft:falling_block]")
+			r.run("execute in minecraft:the_end run kill @e[type=minecraft:falling_block]")
+			r.until("an empty End", func() bool {
+				left := 0
+				r.do(func() {
+					for l := range r.all() {
+						if l.level != nil {
+							population{r.Game}.Each(l.level, func(e *entity.Entity) bool {
+								if r.data.Entities[e.Type].Key == "minecraft:falling_block" {
+									left++
+								}
+								return true
+							})
+						}
+					}
+				})
+				return left == 0
+			})
+		}
+	})
+}
+
+func TestWorldsWithoutPlayersRest(t *testing.T) {
+	r := start(t, newDisk(testData()), func(o *Options) {
+		o.World = func(dim key.Key, _ string) World {
+			w := usualWorld()
+			w.RestsAlone = dim == theNether
+			return w
+		}
+	})
+	rests := func() (list []key.Key) {
+		r.do(func() {
+			for l := range r.all() {
+				if l.rests {
+					list = append(list, l.dim.Key)
+				}
+			}
+		})
+		return list
+	}
+	r.until("rest in the nether", func() bool { return slices.Equal(rests(), []key.Key{theNether}) })
+	r.join("Alice")
+	r.run("execute in minecraft:the_nether run tp Alice 0 70 0")
+	r.until("life in the nether", func() bool { return len(rests()) == 0 })
+}

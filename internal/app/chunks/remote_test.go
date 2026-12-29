@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -216,4 +217,26 @@ func TestAPanicForAReaderIsReported(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 	f.until("the report", func() bool { return f.panics.Load() == 1 })
+}
+
+func TestPlayersGetOnlySoManyNewChunks(t *testing.T) {
+	r, prepare := withRemote(3, nil)
+	f := bare(t, prepare)
+	l := f.level(0)
+	f.SetMakeRate(25)
+	f.Ticket(l, at(100, 0), 2, -1)
+	f.until("chunks for the server itself", func() bool { return f.allIn(at(100, 0), 2) })
+	began := time.Now()
+	f.Viewers(func(*tick.Level) int { return 1 }).View(1, l, at(0, 0), 4)
+	f.until("a few chunks", func() bool { return f.in(at(0, 0)) && f.in(at(1, 0)) })
+	if n := len(r.made()) - 25; n > 40+int(25*time.Since(began).Seconds()) {
+		t.Errorf("%d chunks after %v", n, time.Since(began))
+	}
+	f.until("all of them", func() bool { return f.allIn(at(0, 0), 4) })
+	if took := time.Since(began); took < 1500*time.Millisecond { // one second in advance
+		t.Errorf("81 chunks took %v", took)
+	}
+	f.SetMakeRate(0)
+	f.Viewers(func(*tick.Level) int { return 1 }).View(2, l, at(50, 50), 4)
+	f.until("no limit", func() bool { return f.allIn(at(50, 50), 4) })
 }

@@ -308,6 +308,7 @@ type crowd struct {
 	types    *entity.Types
 	last     entity.ID
 	dropped  map[string]int32
+	poured   int
 	hung     int
 	popped   int // stacks
 	burning  bool
@@ -415,8 +416,9 @@ func (*crowd) Ignite(*entity.Entity, int32)     {}
 func (c *crowd) InPortal(*entity.Entity, Place) { c.portals++ }
 func (*crowd) Douse(*entity.Entity) bool        { return false }
 
-func (*crowd) Dislodge(*entity.Entity) bool                 { return false }
-func (*crowd) Tie(*entity.Entity, geom.BlockPos, bool) bool { return false }
+func (*crowd) Dislodge(*entity.Entity) bool                  { return false }
+func (c *crowd) Pour(*tick.Level, geom.BlockPos, item.Stack) { c.poured++ }
+func (*crowd) Tie(*entity.Entity, geom.BlockPos, bool) bool  { return false }
 func (c *crowd) Signal(_ *tick.Level, at geom.BlockPos, side geom.Face) int {
 	if n, ok := c.frames[at]; ok && side == geom.East {
 		return n
@@ -485,7 +487,7 @@ func (goods) Roast(s item.Stack) (item.Stack, int32, key.Key, bool) {
 	return item.Stack{Item: s.Item + 1, Count: 1}, 10, "test:meal", s.Item > 0
 }
 
-func (goods) Fill(_ Place, _ key.Key, _ int64, into Inventory) {
+func (goods) Fill(_ Place, _ key.Key, _ int64, _ *entity.Entity, into Inventory) {
 	into.Set(0, item.Stack{Item: 1, Count: 1})
 }
 func (s *shelf) Len() int { return len(s.slots) }
@@ -647,6 +649,14 @@ func (t tools) Bottled() item.Stack {
 }
 func (t tools) IsWater(s item.Stack) bool {
 	return s.Item == t.d.ID("minecraft:item", "minecraft:potion")
+}
+func (t tools) Compost(s item.Stack) (registry.Compost, bool) { return t.d.Compost(s.Item) }
+func (t tools) Transformer(s item.Stack) string               { return t.d.Items[s.Item].Transformer }
+func (t tools) Dispense(s item.Stack) *registry.Dispense {
+	if int(s.Item) < len(t.d.Dispense) {
+		return &t.d.Dispense[s.Item]
+	}
+	return nil
 }
 func (tools) FitsInBox(item.Stack) bool           { return true }
 func (tools) Properties(item.Stack) *nbt.Compound { return nil }

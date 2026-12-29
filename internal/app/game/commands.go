@@ -32,7 +32,7 @@ const lookupTimeout = 15 * time.Second
 func (g *Game) addCommands() {
 	o := &g.opt
 	env := cmds.Env{
-		Data: g.data, Lang: g.lang, Version: o.Version, Stop: o.Stop, Restart: o.Restart, Discreet: o.QuietConsole, Unknown: o.Unknown,
+		Data: g.data, Lang: g.lang, Version: o.Version, Newer: o.Newer, Stop: o.Stop, Restart: o.Restart, Settings: census{g}, Discreet: o.QuietConsole, Unknown: o.Unknown,
 		Print:   func(line string) { g.log.Infof("%s", line) },
 		Levels:  g.openLevels,
 		Seed:    func(l *tick.Level) int64 { return g.land(l).seed },
@@ -261,7 +261,7 @@ func (c chat) Everyone(l cmds.Line) {
 		c.sessions.Broadcast(c.decorated(&l))
 		return
 	}
-	c.log.Infof("%s", c.lang.Plain(c.decorated(&l)))
+	c.log.Infof("%s", c.lang.Coded(c.decorated(&l)))
 	c.sessions.Chat(c.signed(&l), c.sessions.Players())
 }
 
@@ -459,8 +459,33 @@ func (k keeper) SetWhitelist(on bool) {
 	k.sessions.Change(func(s *session.Settings) { s.Whitelist = on })
 }
 
-func (k keeper) ReloadWhitelist() error { return k.opt.Reload() }
+func (k keeper) SetIdleTimeout(minutes int) {
+	k.sessions.Change(func(s *session.Settings) { s.IdleTimeout = time.Duration(minutes) * time.Minute })
+}
+
+func (k keeper) ReloadWhitelist() error { return k.opt.Relist() }
 func (keeper) Changed(p cmds.Player)    { personIn(p).session.Promoted() }
+
+// switched writes down what outlasts the server.
+func (g *Game) switched(before, now *session.Settings) {
+	if now.Whitelist != before.Whitelist {
+		g.keep("white-list", now.Whitelist)
+	}
+	if now.IdleTimeout != before.IdleTimeout {
+		g.keep("player-idle-timeout", int(now.IdleTimeout.Minutes()))
+	}
+}
+
+func (g *Game) enforce(on bool) {
+	g.opt.Enforced = on
+	g.keep("enforce-whitelist", on)
+}
+
+func (g *Game) keep(setting string, value any) {
+	if g.opt.Keep != nil {
+		g.opt.Keep(setting, fmt.Sprint(value))
+	}
+}
 
 type profiles struct{ *Game }
 

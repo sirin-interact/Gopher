@@ -2,6 +2,7 @@ package bind
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -153,7 +154,7 @@ func TestLootKnowsItsPlace(t *testing.T) {
 		drops := goods.Roll(g.level, nil, "a:here", &blocks.Broken{Pos: at})
 		sample, err := goods.Sample(g.level, at, "a:here", 0, loot.Context{})
 		chest := goods.Inventory(1)
-		goods.Fill(blocks.Place{Level: g.level, Pos: at}, "a:here", 0, chest)
+		goods.Fill(blocks.Place{Level: g.level, Pos: at}, "a:here", 0, nil, chest)
 		if len(drops) == 1 != smoke || len(sample) == 1 != smoke || chest.Get(0).Empty() == smoke || err != nil {
 			t.Errorf("smoke %v: %v drops, %v given, %v in the chest, %v", smoke, drops, sample, chest.Get(0), err)
 		}
@@ -318,4 +319,105 @@ func (g *game) screens(screen *container.Screen) {
 	g.hands.Windows = &Screens{
 		Blocks: g.blocks, Ents: g.ents, Log: quietLog{g.t}, Of: func(*entities.Player) *container.Screen { return screen }, Rest: g.windows,
 	}
+}
+
+// What an item is good for can be in the stack instead of the item.
+func TestComponentsDecideWhatStacksDo(t *testing.T) {
+	eachShop(t, func(t *testing.T, g *shop) {
+		stack := func(name, components string) item.Stack {
+			t.Helper()
+			saved, err := nbt.Parse(fmt.Sprintf(`{id:"minecraft:%s",count:1,components:{%s}}`, name, components))
+			if err != nil {
+				t.Fatal(err)
+			}
+			st, err := g.goods.Items.Decode(saved.(*nbt.Compound))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return st
+		}
+
+		me := g.me.Body().Logic.(*entities.Player)
+
+		// A lock keeps those out who do not hold its key.
+		opened := func() bool {
+			g.click(at)
+			open := g.screen.Window().Kind != ""
+			g.screen.Close(container.ByPlugin)
+			return open
+		}
+		g.me.SetHeld(false, stack("chest", `lock:{items:"minecraft:stick"}`))
+		g.click(geom.BlockPos{X: at.X, Y: at.Y - 1, Z: at.Z})
+		if g.name(at) != "minecraft:chest" {
+			t.Fatalf("%s was placed", g.name(at))
+		}
+		for name, want := range map[string]bool{"": false, "apple": false, "stick": true} {
+			if g.hold(name); opened() != want {
+				t.Errorf("the chest opens for %q: %v", name, !want)
+			}
+		}
+		g.world.Column(at.Chunk()).Entity(at).Extra.Put("lock", nbt.NewCompound())
+		if g.hold(""); !opened() {
+			t.Error("a lock without a condition keeps a chest shut")
+		}
+		g.world.Column(at.Chunk()).Entity(at).Extra.Put("lock", "nonsense")
+		if opened() {
+			t.Error("a broken lock is open")
+		}
+		me.Mode = entities.Spectator
+		if g.hold(""); !opened() {
+			t.Error("the chest is locked for spectators")
+		}
+		me.Mode = entities.Survival
+
+		types := &g.goods.Items.Types
+		if types.CookingFuel == registry.None {
+			return
+		}
+		for _, c := range []struct {
+			components string
+			want       registry.Fuel
+			burns      bool
+		}{
+			{`cooking_fuel:{burn_time:300,speed_multiplier:4}`, registry.Fuel{Ticks: 300, FastTicks: 300, Speed: 4, FastSpeed: 4}, true},
+			{`cooking_fuel:{burn_time:"cooking/time_wood_blocks",speed_multiplier:"cooking/speed_default"}`, registry.Fuel{Ticks: 300, FastTicks: 150, Speed: 1, FastSpeed: 2}, true},
+			{`cooking_fuel:{burn_time:"cooking/time_wood_blocks",speed_multiplier:0.5}`, registry.Fuel{Ticks: 300, FastTicks: 150, Speed: 0.5, FastSpeed: 0.5}, true},
+			{`cooking_fuel:{burn_time:"my:own",speed_multiplier:1}`, registry.Fuel{Speed: 1, FastSpeed: 1}, false},
+			{``, registry.Fuel{}, false},
+		} {
+			fuel, burns := g.goods.Book.Fuel(stack("dirt", c.components))
+			if fuel.Item = 0; fuel != c.want || burns != c.burns {
+				t.Errorf("dirt with %s: %+v %v", c.components, fuel, burns)
+			}
+		}
+		if _, burns := g.goods.Book.Fuel(stack("coal", `"!cooking_fuel":{}`)); burns {
+			t.Error("coal burns without its component")
+		}
+		if fuel, ok := g.goods.Book.BrewingFuel(stack("dirt", `brewing_fuel:{uses:3,speed_multiplier:2}`)); !ok || fuel.Uses != 3 || fuel.Speed != 2 {
+			t.Errorf("dirt in a brewing stand: %+v %v", fuel, ok)
+		}
+
+		g.put(at, "composter")
+		g.me.SetHeld(false, stack("dirt", `compostable:{layers:3}`))
+		g.click(at)
+		g.shows(at, "level", "3")
+		g.me.SetHeld(false, stack("wheat", `"!compostable":{}`))
+		g.click(at)
+		g.shows(at, "level", "3")
+
+		g.put(at, "oak_log")
+		g.me.SetHeld(false, stack("stick", `block_transformer:"axe"`))
+		g.click(at)
+		if g.name(at) != "minecraft:stripped_oak_log" {
+			t.Errorf("a stick that works as an axe leaves %s", g.name(at))
+		}
+
+		if types.DispenseBehavior == registry.None {
+			return
+		}
+		arrow, dirt := g.goods.Dispense(stack("arrow", `dispense_behavior:"default"`)), g.goods.Dispense(stack("dirt", `dispense_behavior:"tnt"`))
+		if !reflect.DeepEqual(arrow, g.goods.Dispense(stack("dirt", ""))) || !reflect.DeepEqual(dirt, g.goods.Dispense(stack("tnt", ""))) {
+			t.Errorf("dispensers do %+v with an arrow and %+v with dirt", arrow, dirt)
+		}
+	})
 }

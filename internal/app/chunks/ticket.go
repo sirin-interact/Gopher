@@ -1,6 +1,8 @@
 package chunks
 
 import (
+	"time"
+
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -52,6 +54,8 @@ type Ticket struct {
 	s     *Service
 	level *level
 	area
+	metered bool          // it is for a player, who gets only so many new chunks in a second
+	paid    time.Duration // when the next one may be made, belongs to the loader
 }
 
 type area struct {
@@ -155,7 +159,9 @@ func (v *Viewers) View(viewer uint32, l *tick.Level, center geom.ChunkPos, radiu
 		old.set(area{center, radius, int32(active)})
 		return
 	}
-	v.tickets[viewer] = v.s.Ticket(l, center, int(radius), active)
+	t := &Ticket{s: v.s, level: v.s.of(l), area: area{at: center, radius: -1, active: -1}, metered: true}
+	t.Resize(int(radius), active)
+	v.tickets[viewer] = t
 	if old != nil {
 		old.Release()
 	}
@@ -270,12 +276,22 @@ func (lv *level) settle(c *chunk, in bool) {
 // Active reports whether the blocks and entities of a chunk run: a ticket wants it, and all chunks around it are loaded.
 // Workers may call it.
 func (s *Service) Active(l *tick.Level, p geom.ChunkPos) bool {
-	c := s.of(l).chunks[p]
-	return c != nil && c.active
+	lv := s.of(l)
+	c := lv.chunks[p]
+	return c != nil && c.active && !lv.resting
 }
+
+// Rest lets the blocks and entities of a whole level stand still, or go on.
+func (s *Service) Rest(l *tick.Level, on bool) { s.of(l).resting = on }
+
+// SetMakeRate changes how many new chunks one player gets in a second at most, 0 for no limit.
+func (s *Service) SetMakeRate(perSecond float64) { s.loads.setPace(perSecond) }
 
 // Regions appends the regions with active chunks, in no particular order.
 func (s *Service) Regions(l *tick.Level, dst []tick.RegionKey) []tick.RegionKey {
+	if s.of(l).resting {
+		return dst
+	}
 	for _, r := range s.of(l).busy {
 		dst = append(dst, r.key)
 	}

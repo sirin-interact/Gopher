@@ -7,10 +7,13 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
@@ -60,7 +63,7 @@ type Options struct {
 	Throttled, TooManyPackets text.Text
 
 	// Tunnel may put something between a new connection and the server. It returns nil to leave the connection alone.
-	Tunnel func(context.Context, *net.TCPConn, netip.AddrPort) (Tunnel, error)
+	Tunnel func(context.Context, Socket, netip.AddrPort) (Tunnel, error)
 
 	Log log.Logger
 }
@@ -79,16 +82,22 @@ type Tunnel interface {
 	Playing(player [16]byte, inject func(frame []byte), pour func(then func()))
 }
 
-// socket is what a connection needs of a net.TCPConn.
+// socket is what a connection needs of a Socket.
 type socket interface {
 	net.Conn
 	CloseWrite() error
 }
 
-// Network is the port.Network for TCP.
+// Socket is a net.TCPConn or a net.UnixConn.
+type Socket interface {
+	socket
+	SyscallConn() (syscall.RawConn, error)
+}
+
+// Network is the port.Network for TCP and for unix sockets.
 type Network struct {
 	Options
-	listener    *net.TCPListener
+	listener    net.Listener
 	frames      *frame.Encoder
 	reconfigure []byte // the frame that sends a client back to the configuration state
 	senders     []sender
@@ -145,14 +154,32 @@ func New(o Options) (*Network, error) {
 	return n, nil
 }
 
-// Listen opens the port. Clients that connect before Serve runs have to wait.
+// Listen opens the port, or the socket file when addr begins with "unix:". Clients that connect before Serve runs have to wait.
 func (n *Network) Listen(addr string) error {
-	l, err := net.Listen("tcp", addr)
+	kind := "tcp"
+	if path, ok := strings.CutPrefix(addr, "unix:"); ok {
+		kind, addr = "unix", path
+		removeStale(path)
+	}
+	l, err := net.Listen(kind, addr)
 	if err != nil {
 		return fmt.Errorf("network: %w", err)
 	}
-	n.listener = l.(*net.TCPListener)
+	n.listener = l
 	return nil
+}
+
+// removeStale removes the socket file of a server that was killed.
+func removeStale(path string) {
+	if about, err := os.Lstat(path); err != nil || about.Mode().Type() != os.ModeSocket && runtime.GOOS != "windows" {
+		return
+	}
+	conn, err := net.DialTimeout("unix", path, time.Second)
+	if err == nil {
+		conn.Close()
+	} else if errors.Is(err, refused) {
+		_ = os.Remove(path)
+	}
 }
 
 // Addr is the address of the open port.
@@ -169,7 +196,7 @@ func (n *Network) Serve(ctx context.Context, door port.Door) error {
 	defer context.AfterFunc(ctx, func() { n.listener.Close() })()
 	pause := time.Duration(0)
 	for {
-		conn, err := n.listener.AcceptTCP()
+		conn, err := n.acceptNext()
 		if ctx.Err() != nil {
 			if err == nil {
 				conn.Close()
@@ -205,8 +232,16 @@ func (n *Network) Serve(ctx context.Context, door port.Door) error {
 	}
 }
 
+func (n *Network) acceptNext() (Socket, error) {
+	conn, err := n.listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return conn.(Socket), nil
+}
+
 // serve is the goroutine of one connection. Nobody else closes the socket.
-func (n *Network) serve(ctx context.Context, tcp *net.TCPConn, door port.Door) {
+func (n *Network) serve(ctx context.Context, tcp Socket, door port.Door) {
 	var session *login.Session
 	var tunnel Tunnel
 	defer func() {
@@ -264,7 +299,7 @@ func (n *Network) enter(addr netip.Addr) error {
 	return errCrowded
 }
 
-func (n *Network) logIn(ctx context.Context, conn *net.TCPConn, tunnel Tunnel, remote netip.AddrPort, door port.Door) (*login.Session, error) {
+func (n *Network) logIn(ctx context.Context, conn Socket, tunnel Tunnel, remote netip.AddrPort, door port.Door) (*login.Session, error) {
 	return n.accept(ctx, conn, tunnel, remote, door, func() error {
 		if n.throttle.allow(remote.Addr(), clock.Now()) {
 			return nil
@@ -274,7 +309,7 @@ func (n *Network) logIn(ctx context.Context, conn *net.TCPConn, tunnel Tunnel, r
 }
 
 // accept answers a status request, or takes a player to the play state unless admit refuses that.
-func (n *Network) accept(ctx context.Context, conn *net.TCPConn, tunnel Tunnel, remote netip.AddrPort, door port.Door, admit func() error) (*login.Session, error) {
+func (n *Network) accept(ctx context.Context, conn Socket, tunnel Tunnel, remote netip.AddrPort, door port.Door, admit func() error) (*login.Session, error) {
 	g := &gate{socket: conn, tunnel: tunnel, admit: admit}
 	if tunnel != nil {
 		g.socket = tunnel

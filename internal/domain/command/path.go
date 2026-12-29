@@ -42,6 +42,19 @@ func Tag() Type {
 	return simple{spec: Spec{Type: "minecraft:nbt_tag"}, read: func(r *Reader) (any, *Error) { return readTag(r) }}
 }
 
+// ParsePath reads a path that is written in a file.
+func ParsePath(text string) (*Path, error) {
+	r := &Reader{line: text}
+	v, failure := readPath(r)
+	if failure == nil && r.more() {
+		failure = r.fail("arguments.nbtpath.node.invalid")
+	}
+	if failure != nil {
+		return nil, failure
+	}
+	return v.(*Path), nil
+}
+
 func inPathKey(c byte) bool { return !blank(c) && !strings.ContainsRune(`"'[]{}.`, rune(c)) }
 
 func readPath(r *Reader) (any, *Error) {

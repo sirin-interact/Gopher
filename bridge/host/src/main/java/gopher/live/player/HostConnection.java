@@ -5,8 +5,12 @@ import gopher.boot.HostContext;
 import io.papermc.paper.connection.PlayerGameConnection;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import net.kyori.adventure.text.Component;
+import org.bukkit.NamespacedKey;
+import org.bukkit.ServerLinks;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
@@ -39,7 +43,7 @@ public abstract class HostConnection implements PlayerGameConnection {
 
     @Override
     public boolean isTransferred() {
-        return false;
+        return player.isTransferred();
     }
 
     @Override
@@ -55,6 +59,43 @@ public abstract class HostConnection implements PlayerGameConnection {
     @Override
     public InetSocketAddress getClientAddress() {
         return player.getAddress();
+    }
+
+    @Override
+    public String getClientBrandName() {
+        return player.getClientBrandName();
+    }
+
+    @Override
+    public CompletableFuture<byte[]> retrieveCookie(NamespacedKey key) {
+        return player.retrieveCookie(key);
+    }
+
+    @Override
+    public void storeCookie(NamespacedKey key, byte[] value) {
+        player.storeCookie(key, value);
+    }
+
+    @Override
+    public void transfer(String host, int port) {
+        player.transfer(host, port);
+    }
+
+    @Override
+    public void sendLinks(ServerLinks links) {
+        player.sendLinks(links);
+    }
+
+    @Override
+    public void sendReportDetails(Map<String, String> details) {
+        if (isConnected()) {
+            Others.details(player.getEntityId(), details);
+        }
+    }
+
+    @Override
+    public void reenterConfiguration() {
+        player.change(core -> core.playerReconfigure(player.getEntityId()));
     }
 
     @Override

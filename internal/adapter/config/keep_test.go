@@ -1,0 +1,96 @@
+package config
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+func keep(t *testing.T, c *Config, name, value string) {
+	t.Helper()
+	var job func()
+	c.Keeper(func(f func()) { job = f }, func(err error) { t.Error(err) }).Keep(name, value)
+	job()
+}
+
+func TestKeptSettingsLeaveTheRestAlone(t *testing.T) {
+	for name, x := range map[string]struct{ before, after string }{
+		"in place":        {"#Mine\nmotd = Hi \\\n  there\nwhite-list=false\n\nzz=\\u00e9\n", "#Mine\nmotd = Hi \\\n  there\nwhite-list=true\n\nzz=\\u00e9\n"},
+		"windows":         {"#Mine\r\nwhite-list : false\r\nmotd=x\r\n", "#Mine\r\nwhite-list=true\r\nmotd=x\r\n"},
+		"over two lines":  {"white-\\\n  list=fal\\\nse\nmotd=x\n", "white-list=true\nmotd=x\n"},
+		"the last counts": {"white-list=false\nwhite-list=false", "white-list=false\nwhite-list=true"},
+		"a comment":       {"#white-list=false\\\n!white-list=false\nmotd=x", "#white-list=false\\\n!white-list=false\nmotd=x\nwhite-list=true\n"},
+		"nothing":         {"", "white-list=true\n"},
+	} {
+		dir := folder(t, files{"server.properties": x.before})
+		c, _ := complete(t, dir, newest)
+		if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(x.before), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		keep(t, c, "white-list", "true")
+		if got := contents(t, dir)["server.properties"]; got != x.after {
+			t.Errorf("%s:\n%q\nwant\n%q", name, got, x.after)
+		}
+		if again, _ := complete(t, dir, newest); !again.Whitelist {
+			t.Errorf("%s: the next start does not know", name)
+		}
+	}
+}
+
+func TestKeeperWritesTheLastValueAndTriesAgain(t *testing.T) {
+	dir := folder(t, files{"server.properties": "white-list=false\n"})
+	c, _ := complete(t, dir, newest)
+	var jobs []func()
+	var failures []error
+	k := c.Keeper(func(f func()) { jobs = append(jobs, f) }, func(err error) { failures = append(failures, err) })
+	k.Keep("white-list", "true")
+	k.Keep("white-list", "false")
+	k.Keep("white-list", "true")
+	k.Keep("player-idle-timeout", "5")
+	if len(jobs) != 1 {
+		t.Fatalf("%d jobs", len(jobs))
+	}
+	jobs[0]()
+	if again, _ := complete(t, dir, newest); !again.Whitelist || again.IdleTimeout.Minutes() != 5 {
+		t.Fatalf("whitelist %v, timeout %v", again.Whitelist, again.IdleTimeout)
+	}
+
+	path := filepath.Join(dir, "server.properties")
+	if err := os.Rename(path, path+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	k.Keep("white-list", "false")
+	jobs[1]()
+	if len(failures) != 1 {
+		t.Fatalf("%v", failures)
+	}
+	if err := errors.Join(os.Remove(path), os.Rename(path+".away", path)); err != nil {
+		t.Fatal(err)
+	}
+	k.Keep("enforce-whitelist", "true")
+	jobs[2]()
+	if again, _ := complete(t, dir, newest); again.Whitelist || !again.EnforceWhitelist {
+		t.Fatalf("whitelist %v, enforced %v", again.Whitelist, again.EnforceWhitelist)
+	}
+}
+
+func TestKeptSettingsLeaveTheRightsOfTheFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such rights")
+	}
+	dir := folder(t, files{"server.properties": "white-list=false\nrcon.password=secret\n"})
+	path := filepath.Join(dir, "server.properties")
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := complete(t, dir, newest)
+	keep(t, c, "white-list", "true")
+	if about, err := os.Stat(path); err != nil || about.Mode().Perm() != 0o600 {
+		t.Fatalf("%v, %v", about.Mode(), err)
+	}
+}

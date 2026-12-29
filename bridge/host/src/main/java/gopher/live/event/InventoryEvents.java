@@ -9,15 +9,21 @@ import gopher.gen.Item;
 import gopher.gen.SlotAction;
 import gopher.live.Enums;
 import gopher.live.Live;
+import gopher.live.LiveServer;
 import gopher.live.inventory.AnvilTraits;
 import gopher.live.inventory.HostView;
 import gopher.live.player.HostPlayer;
 import gopher.value.item.Stacks;
+import io.papermc.paper.block.LockableTileState;
+import io.papermc.paper.event.block.BlockLockCheckEvent;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
-import org.bukkit.NamespacedKey;
+import org.bukkit.block.Block;
 import org.bukkit.entity.Entity;
 import org.bukkit.event.Event.Result;
 import org.bukkit.event.inventory.ClickType;
@@ -32,7 +38,7 @@ import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryPickupItemEvent;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.ShapelessRecipe;
+import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.view.AnvilView;
 
 /** What happens in windows and between containers. */
@@ -40,6 +46,8 @@ final class InventoryEvents {
     private static final ClickType[] CLICKS = Enums.table(ClickType.class, Click.values(), ClickType.UNKNOWN);
     private static final InventoryAction[] ACTIONS =
             Enums.table(InventoryAction.class, SlotAction.values(), InventoryAction.UNKNOWN);
+
+    private static final Sound.Source[] SOURCES = Sound.Source.values();
 
     private InventoryEvents() {}
 
@@ -50,6 +58,7 @@ final class InventoryEvents {
         bridge.always(Events.InventoryClose.NUMBER);
         bridge.on(Events.InventoryOpen.NUMBER, InventoryEvents::opened, InventoryOpenEvent.class);
         bridge.on(Events.LootRefill.NUMBER, InventoryEvents::refilled, LootableInventoryReplenishEvent.class);
+        bridge.on(Events.BlockLock.NUMBER, InventoryEvents::unlocked, BlockLockCheckEvent.class);
         bridge.on(Events.InventoryDrag.NUMBER, InventoryEvents::dragged, InventoryDragEvent.class);
         bridge.on(Events.InventoryMoveItem.NUMBER, InventoryEvents::moved, InventoryMoveItemEvent.class);
         bridge.on(Events.InventoryPickupItem.NUMBER, InventoryEvents::sucked, InventoryPickupItemEvent.class);
@@ -85,6 +94,33 @@ final class InventoryEvents {
         Bukkit.getPluginManager().callEvent(event);
         if (event.isCancelled() == e.allowed()) {
             e.allowed(!event.isCancelled());
+        }
+    }
+
+    private static void unlocked(Events.BlockLock e) {
+        Block block = Wire.block(e.w(), e.block());
+        if (!(block.getState(false) instanceof LockableTileState)) {
+            return;
+        }
+        Component said = Wire.text(e.said());
+        Sound sound = Sound.sound(Key.key(e.sound()), SOURCES[e.source()], e.volume(), e.pitch());
+        BlockLockCheckEvent event = new BlockLockCheckEvent(block, Wire.player(e.p()), said, sound);
+        Bukkit.getPluginManager().callEvent(event);
+        if (event.isUsingCustomKeyItemStack()) {
+            e.key(Stacks.toWire(event.getKeyItem()));
+        }
+        e.verdict(Wire.number(event.getResult()));
+        if (!Objects.equals(event.getLockedMessage(), said)) {
+            e.said(Wire.text(event.getLockedMessage()));
+        }
+        Sound now = event.getLockedSound();
+        if (now == null) {
+            e.sound("");
+        } else if (!now.equals(sound)) {
+            e.sound(now.name().asString());
+            e.source(now.source().ordinal());
+            e.volume(now.volume());
+            e.pitch(now.pitch());
         }
     }
 
@@ -139,13 +175,11 @@ final class InventoryEvents {
                 Live.inventories().byId(e.i()), Wire.entity(e.it(), org.bukkit.entity.Item.class)));
     }
 
-    /** The recipe tells plugins only its name and what comes out. The grid is in the inventory. */
     private static void crafted(Events.CraftItem e) {
         HostView view = Wire.player(e.p()).view(e.view());
-        ShapelessRecipe recipe = new ShapelessRecipe(NamespacedKey.fromString(e.recipe()), Wire.item(e.result()));
+        Recipe recipe = ((LiveServer) Bukkit.getServer()).crafted(e.recipe());
         CraftItemEvent event = new CraftItemEvent(recipe, view, view.getSlotType(0), 0, CLICKS[e.click()],
-                e.click() == Click.SHIFTLEFT.ordinal() || e.click() == Click.SHIFTRIGHT.ordinal()
-                        ? InventoryAction.MOVE_TO_OTHER_INVENTORY : InventoryAction.PICKUP_ALL);
+                ACTIONS[e.action()], e.hotbar());
         Bukkit.getPluginManager().callEvent(event);
         if (event.isCancelled()) {
             e.cancelled(true);

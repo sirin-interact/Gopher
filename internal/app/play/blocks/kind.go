@@ -52,6 +52,7 @@ type behavior struct {
 	landed func(l *level, p pos, s state, e *entity.Entity, fallen float64)
 	struck func(l *level, p pos, s state, by *entity.Entity, side face, at geom.Vec3)
 	blown  func(l *level, p pos, s state) // by an explosion that destroyed it
+	gusted func(l *level, p pos, s state) // by one that only works blocks
 
 	entity  func(l *level, p pos, s state) entityData
 	emptied func(l *level, p pos, s state)           // before the block entity goes

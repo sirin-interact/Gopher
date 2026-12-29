@@ -3,15 +3,18 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"errors"
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/tools/bots/client"
 )
@@ -76,4 +79,124 @@ func TestWorldsOfPluginsOfAnOlderServer(t *testing.T) {
 			r.wantEnd(exitOK)
 		})
 	}
+}
+
+// writeSky makes a datapack with a dimension that is higher than all of the game, and with one that cannot be opened.
+func writeSky(t *testing.T, k *kit, pack string) {
+	t.Helper()
+	var kind map[string]any
+	content, _ := k.data.File("data/minecraft/dimension_type/overworld.json")
+	if err := json.Unmarshal(content, &kind); err != nil {
+		t.Fatal(err)
+	}
+	kind["height"], kind["logical_height"] = 704, 704
+	const layers = `{"type":"minecraft:flat","settings":{"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:glass","height":3}],"structure_overrides":[]}}`
+	content, err := json.Marshal(kind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	format := strings.ReplaceAll(k.data.Version.Packs, ".", ",")
+	for name, content := range map[string]string{
+		"pack.mcmeta":                        `{"pack":{"description":"a sky","min_format":[` + format + `],"max_format":[` + format + `]}}`,
+		"data/mine/dimension_type/tall.json": string(content),
+		"data/mine/dimension/sky/high.json":  `{"type":"mine:tall","generator":` + layers + `}`,
+		"data/mine/dimension/nothing.json":   `{"type":"mine:nothing","generator":` + layers + `}`,
+	} {
+		name = filepath.Join(pack, filepath.FromSlash(name))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o755), os.WriteFile(name, []byte(content), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestDimensionsOfADatapack(t *testing.T) {
+	eachVersion(t, func(t *testing.T, k *kit) {
+		dir := k.folder(t, "gamemode=creative\n")
+		writeSky(t, k, filepath.Join(dir, "world", "datapacks", "sky"))
+		stop := func(r *running) { // which has something to complain about
+			r.command("stop")
+			r.wantEnd(exitOK)
+		}
+		r := k.start(t, dir)
+		if !strings.Contains(r.output(), `dimension mine:nothing has the unknown type "mine:nothing"`) {
+			t.Error("nobody says that a dimension stays closed")
+		}
+		alice := r.join(client.Options{Name: "Alice"})
+		r.command("execute in mine:sky/high run tp Alice 8.5 630 8.5")
+		alice.until("the sky", func() bool { return alice.World() == "mine:sky/high" })
+		alice.must("arrive", alice.Ready(soon(t)))
+		top := geom.BlockPos{X: 9, Y: 639, Z: 8}
+		r.command("execute in mine:sky/high run setblock 9 639 8 minecraft:glowstone")
+		alice.seesBlock(top, "minecraft:glowstone")
+		alice.seesBlock(geom.BlockPos{X: 9, Y: -62, Z: 8}, "minecraft:glass")
+		stop(r)
+
+		r = k.start(t, dir)
+		alice = r.join(client.Options{Name: "Alice"})
+		if alice.World() != "mine:sky/high" {
+			t.Errorf("Alice comes back to %s", alice.World())
+		}
+		alice.seesBlock(top, "minecraft:glowstone")
+		stop(r)
+
+		plain := *k
+		plain.args = append(slices.Clone(k.args), "--safeMode")
+		r = plain.start(t, dir)
+		if alice = r.join(client.Options{Name: "Alice"}); alice.World() != "minecraft:overworld" {
+			t.Errorf("without datapacks Alice is in %s", alice.World())
+		}
+		stop(r)
+	})
+}
+
+// The code of the game makes land with the datapacks that plugins bring, or it makes none at all.
+func TestLandOfAPluginsDatapack(t *testing.T) {
+	eachVersion(t, func(t *testing.T, k *kit) {
+		if hostProgram() == "" {
+			t.Skip("the plugin host is not built")
+		}
+		jar := filepath.Join(filepath.Dir(hostProgram()), "..", "testPlugins", "founder.jar")
+		if _, err := os.Stat(jar); err != nil {
+			t.Skip("the plugin with the bootstrapper is not built")
+		}
+		own := *k
+		own.args = hostOptions
+		dir := own.pluginFolder(t, landRules+"difficulty=peaceful\n", jar)
+		pack := filepath.Join(dir, "plugins", "Founder", "sky")
+		writeSky(t, k, pack)
+		var noise map[string]any
+		content, _ := k.data.File("data/minecraft/worldgen/noise_settings/overworld.json")
+		if err := json.Unmarshal(content, &noise); err != nil {
+			t.Fatal(err)
+		}
+		noise["sea_level"] = 40
+		content, err := json.Marshal(noise)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, content := range map[string]string{
+			"data/mine/worldgen/noise_settings/clear.json": string(content),
+			"data/mine/dimension/clear.json":               `{"type":"minecraft:overworld","generator":{"type":"minecraft:noise","settings":"mine:clear","biome_source":{"type":"minecraft:fixed","biome":"minecraft:plains"}}}`,
+		} {
+			name = filepath.Join(pack, filepath.FromSlash(name))
+			if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o755), os.WriteFile(name, []byte(content), 0o644)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Remove(filepath.Join(pack, "data", "mine", "dimension", "nothing.json")); err != nil { // with which the game does not start
+			t.Fatal(err)
+		}
+		r := own.start(t, dir)
+		alice := r.join(client.Options{Name: "Alice"})
+		alice.must("arrive", alice.Ready(soon(t)))
+		r.command("execute in mine:clear run tp Alice 8.5 20 8.5")
+		alice.until("the clear land", func() bool { return alice.World() == "mine:clear" })
+		alice.must("arrive there", alice.Ready(soon(t)))
+		alice.until("land", func() bool {
+			deep, there := alice.Block(geom.BlockPos{X: 8, Y: -50, Z: 8})
+			return there && deep != 0
+		})
+		r.command("stop")
+		r.wantEnd(exitOK)
+	})
 }

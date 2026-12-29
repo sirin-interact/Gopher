@@ -298,6 +298,42 @@ func (s *Entities) allows(r *room, group uint8, p geom.ChunkPos) bool {
 	return false
 }
 
+// Share is how much of a limit a category of beings has used up.
+type Share struct {
+	Name        string
+	Have, Limit int64
+}
+
+// Shares counts the beings of a level, for all players together, and says in how many chunks they may appear by themselves.
+func (s *Entities) Shares(l *tick.Level) (list []Share, chunks int) {
+	r := s.rooms[l.Index]
+	s.count(r)
+	side := 2*int64(r.set.SpawnReach) + 1
+	for i := range r.groups {
+		if c := &r.groups[i]; c.Cap >= 0 {
+			list = append(list, Share{c.Name, int64(r.census.total[i]), int64(c.Cap) * int64(len(r.zone.chunks)) / (side * side)})
+		}
+	}
+	return list, len(r.zone.chunks)
+}
+
+// SharesOf counts the beings around a player.
+func (s *Entities) SharesOf(p *Player) (list []Share) {
+	r := s.roomOf(p.Entity)
+	s.count(r)
+	home := slices.Index(r.census.homes, blockAt(p.Body.Pos).Chunk())
+	for i := range r.groups {
+		if c := &r.groups[i]; c.Cap >= 0 {
+			have := int64(0)
+			if home >= 0 {
+				have = int64(r.census.at[home][i])
+			}
+			list = append(list, Share{c.Name, have, int64(c.Cap)})
+		}
+	}
+	return list
+}
+
 // spawning lets beings appear by themselves.
 type spawning struct{ s *Entities }
 

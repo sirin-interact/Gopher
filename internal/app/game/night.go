@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -36,6 +37,18 @@ var refusals = map[entities.BedResult]string{
 	entities.NotSafe: "block.minecraft.bed.not_safe",
 }
 
+// dark reports whether it is dark enough to sleep.
+func (l *land) dark() bool { return l.sky.open && l.sky.darkness >= dusk }
+
+// spoken reads a message in the form of the data files.
+func spoken(doc string) (text.Text, bool) {
+	n, err := datafile.Parse([]byte(doc))
+	if err != nil {
+		return text.Text{}, false
+	}
+	return text.Text{Value: n.NBT()}, true
+}
+
 // sleep sends a player to bed.
 func (g *Game) sleep(p *entities.Player, at geom.BlockPos) {
 	l := g.entities.Level(p.Entity)
@@ -49,23 +62,31 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos) {
 	}
 	how := entities.Sleeps
 	place := g.land(l)
+	dark := place.dark()
 	switch {
-	case !place.sky.open:
+	case bed.Rule.Sleep == blocks.Never, bed.Rule.Sleep == blocks.InTheDark && !place.sky.open:
 		how = entities.NotHere
 	case bed.Covered:
 		how = entities.Obstructed
-	case place.sky.darkness < dusk:
+	case !bed.Rule.Sleep.Now(dark):
 		how = entities.NotNow
 	}
 	how = g.entities.GoToBed(p, entities.Bed{Head: bed.Head, Foot: bed.Foot, Way: bed.Way}, how)
-	if how == entities.Sleeps || how == entities.NotNow || how == entities.NotSafe {
+	if bed.Rule.Home.Now(dark) && (how == entities.Sleeps || how == entities.NotNow || how == entities.NotSafe || how == entities.NotHere) {
 		g.entities.SetHome(p, &entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: bed.Head}, Rot: p.Body.Rot}, entities.HomeByBed)
 	}
 	if how != entities.Sleeps {
 		var note *text.Text
-		if why, ok := refusals[how]; ok {
-			said := translated(why)
-			note = &said
+		if why, ok := refusals[how]; ok || how == entities.NotHere {
+			m := translated(why)
+			if how == entities.NotNow || how == entities.NotHere {
+				if ok = bed.Rule.Refusal != ""; ok {
+					m, ok = spoken(bed.Rule.Refusal)
+				}
+			}
+			if ok {
+				note = &m
+			}
 		}
 		if (g.api == nil || g.api.Restless(p, bed.Head, how, &note)) && note != nil {
 			p.Tell(*note, true)
@@ -94,7 +115,7 @@ func (g *Game) turnNight(*tick.Tick) {
 		}
 		if _, asleep := p.body.Asleep(); asleep && g.entities.Level(p.body.Entity) == p.bed.level {
 			bed, ok := g.blocks.BedAt(p.bed.level, p.bed.at)
-			if ok && bed.Taken && g.land(p.bed.level).sky.darkness >= dusk {
+			if ok && bed.Taken && bed.Rule.Sleep.Now(g.land(p.bed.level).dark()) {
 				continue
 			}
 			g.entities.WakeUp(p.body)
@@ -114,7 +135,11 @@ func (g *Game) leaveBed(p *person) {
 	}
 	at := *p.bed
 	p.bed = nil
-	g.blocks.Occupy(blocks.Place{Level: at.level, Pos: at.at}, false)
+	if bed, ok := g.blocks.BedAt(at.level, at.at); ok && bed.Rule.Vanishes {
+		g.blocks.Collapse(at.level, bed)
+	} else {
+		g.blocks.Occupy(blocks.Place{Level: at.level, Pos: at.at}, false)
+	}
 	g.countSleepers(g.land(at.level))
 }
 

@@ -11,7 +11,7 @@ func (c *Config) loadCommands() error {
 	if err != nil {
 		return err
 	}
-	c.lookForUnsupported(c.opt.CommandsFile, "", root, unsupported.commands)
+	c.lookForUnsupported(c.opt.CommandsFile, "", root, unsupported.commands, nil)
 	c.VanillaOrders = nil
 	if list := child(root, "command-block-overrides"); list != nil {
 		c.VanillaOrders = words(list)

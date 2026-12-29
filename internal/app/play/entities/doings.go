@@ -78,6 +78,7 @@ const (
 	Sprinting   Effort = "SPRINT"
 	Walking     Effort = "WALK"
 	Recovering  Effort = "REGEN"
+	Enchanted   Effort = "ENCHANTMENT_EFFECT"
 )
 
 func (Quiet) Attacking(_ *Player, _ *entity.Entity, can bool) bool { return can }

@@ -9,6 +9,8 @@ import static gopher.value.Check.holds;
 import static gopher.value.Check.same;
 
 import gopher.live.inventory.HostInventory;
+import gopher.live.recipe.Choices;
+import gopher.value.nbt.Compound;
 import gopher.value.nbt.Snbt;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -238,7 +240,11 @@ final class InventoryChecks {
                 + "addition:['minecraft:stick'],result:{id:'minecraft:diamond',count:1}}"), core.recipes().get(key.toString()));
         holds(Bukkit.removeRecipe(key), "removed");
         ShapelessRecipe strange = new ShapelessRecipe(key, new ItemStack(Material.DIAMOND));
-        holds(!Bukkit.addRecipe(strange.addIngredient(new Heavy())) && Bukkit.getRecipe(key) == null, "the core cannot ask");
+        holds(Bukkit.addRecipe(strange.addIngredient(new Heavy())), "the core asks");
+        Compound asks = (Compound) core.recipes().get(key.toString()).list("ingredients").getFirst();
+        holds(Choices.fits(asks.integer("test", -1), new ItemStack(Material.DIRT, 11))
+                && !Choices.fits(asks.integer("test", -1), new ItemStack(Material.DIRT)), "about this ingredient");
+        holds(Bukkit.removeRecipe(key), "removed");
         same(Map.of(), core.recipes());
     }
 

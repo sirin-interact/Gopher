@@ -116,8 +116,16 @@ func (s *Entities) blowOf(p *Player, e *entity.Entity) blow {
 	x := blow{weapon: p.equipment(MainHand), slot: p.Held, force: p.force(s), src: Source{Type: s.Damage(playerAttack).Type, By: p.Entity}}
 	x.strong, x.runs = x.force > fullForce, p.Flag(s.known.flags, flagSprinting)
 	usual := float32(p.Value(s.known.attackDamage))
-	if s.isItem(x.weapon, "minecraft:mace") && p.Fallen > smashFrom && !p.Flag(s.known.flags, flagGliding) {
-		x.smash, x.src.Type = true, s.Damage(maceSmash).Type
+	if p.spin.left > 0 {
+		x.weapon, usual = p.spin.with, spinHurts
+	}
+	if s.isItem(x.weapon, "minecraft:mace") {
+		if x.smash = p.Fallen > smashFrom && !p.Flag(s.known.flags, flagGliding); LivingOf(e) != nil {
+			x.smash = s.env.Listener.Smashing(p.Entity, e, x.weapon, x.smash)
+		}
+		if x.smash {
+			x.src.Type = s.Damage(maceSmash).Type
+		}
 	}
 	extra := s.sharpened(x.weapon, e, x.src, usual) - usual
 	x.damage = usual * (weakShare + x.force*x.force*(1-weakShare))
@@ -166,7 +174,7 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	switch x := e.Logic.(type) {
 	case thing:
 		return false
-	case *Hanging, *Knot:
+	case *Hanging, *Knot, *Cushion:
 		return s.Hurt(e, Source{Type: s.Damage(playerAttack).Type, By: p.Entity}, 0)
 	case *Projectile:
 		return s.deflect(p, e, x)
@@ -202,8 +210,7 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	sweeps := x.strong && !x.crit && !x.runs && p.Body.OnGround && x.weapon.Count > 0 && s.data.Tagged(itemTypes, "minecraft:swords", x.weapon.Item)
 	switch {
 	case x.smash:
-		p.Fallen = 0
-		s.play(p.Entity, "minecraft:item.mace.smash_air", 1, 1, true)
+		s.smashes(p, e)
 	case sweeps:
 		s.sweepAside(p, e, x.src, x.damage)
 	case x.crit:
@@ -217,7 +224,9 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	if x.magic {
 		s.show(e, &out.Animation{ID: int32(e.ID), Code: out.MagicCriticalHit})
 	}
-	s.aftermath(e, x.src, x.weapon)
+	if s.aftermath(e, x.src, x.weapon); x.smash {
+		p.Fallen = 0
+	}
 	if LivingOf(e) != nil && alive(p.Entity) {
 		if points := s.attackWear(x.weapon); points > 0 {
 			s.blunt(p, x.slot, x.weapon, points)

@@ -1,0 +1,137 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+)
+
+// Keeper writes changed settings into server.properties, so that they survive a restart. Everything else there stays as it is.
+type Keeper struct {
+	config *Config
+	run    func(func())
+	failed func(error)
+
+	mu      sync.Mutex
+	waiting map[string]string
+	busy    bool
+}
+
+// Keeper leaves the file to run, which has to call its argument on another goroutine. What cannot be written goes to failed and is
+// tried again with the next change.
+func (c *Config) Keeper(run func(func()), failed func(error)) *Keeper {
+	return &Keeper{config: c, run: run, failed: failed, waiting: map[string]string{}}
+}
+
+// Keep never waits for the disk.
+func (k *Keeper) Keep(name, value string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.waiting[name] = value
+	if !k.busy {
+		k.busy = true
+		k.run(k.work)
+	}
+}
+
+func (k *Keeper) work() {
+	for {
+		k.mu.Lock()
+		changes := k.waiting
+		if k.waiting = map[string]string{}; len(changes) == 0 {
+			k.busy = false
+			k.mu.Unlock()
+			return
+		}
+		k.mu.Unlock()
+		err := k.config.setProperties(changes)
+		if err == nil {
+			continue
+		}
+		k.failed(err)
+		k.mu.Lock()
+		for name, value := range changes {
+			if _, newer := k.waiting[name]; !newer {
+				k.waiting[name] = value
+			}
+		}
+		k.busy = false
+		k.mu.Unlock()
+		return
+	}
+}
+
+func (c *Config) setProperties(changes map[string]string) error {
+	path := c.path(c.opt.PropertiesFile)
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+	old, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("config: keep a setting: %w", err)
+	}
+	content := string(old)
+	for name, value := range changes {
+		content = withProperty(content, name, value)
+	}
+	if content == string(old) {
+		return nil
+	}
+	if err := replaceFile(path, content); err == nil {
+		return nil
+	}
+	// A file that a container has mounted alone cannot be replaced.
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		return fmt.Errorf("config: keep a setting: %w", err)
+	}
+	return nil
+}
+
+// withProperty changes the last line with this name, which is the one that counts, or adds one.
+func withProperty(content, name, value string) string {
+	end := "\n"
+	if strings.Contains(content, "\r\n") {
+		end = "\r\n"
+	}
+	line := string(appendProperty(nil, name, value))
+	from, to := -1, 0
+	for rest := content; rest != ""; {
+		at := len(content) - len(rest)
+		var logical string
+		logical, rest = rawLine(rest)
+		if key, _ := splitProperty(logical); logical != "" && logical[0] != '#' && logical[0] != '!' && unescape(key) == name {
+			from, to = at, len(content)-len(rest)
+		}
+	}
+	if from < 0 {
+		if content != "" && !strings.HasSuffix(content, "\n") {
+			content += end
+		}
+		return content + line + end
+	}
+	if to < len(content) || strings.HasSuffix(content, "\n") {
+		line += end
+	}
+	return content[:from] + line + content[to:]
+}
+
+// rawLine is logicalLine for a text in which carriage returns are still there.
+func rawLine(text string) (line, rest string) {
+	for more := true; more; {
+		part, after := text, ""
+		if i := strings.IndexByte(text, '\n'); i >= 0 {
+			part, after = text[:i], text[i+1:]
+		}
+		part = strings.TrimLeft(strings.TrimSuffix(part, "\r"), " \t\f")
+		comment := line == "" && part != "" && (part[0] == '#' || part[0] == '!')
+		if more = !comment && openEnded(part) && after != ""; more {
+			part = part[:len(part)-1]
+		}
+		line, text = line+part, after
+	}
+	return line, text
+}

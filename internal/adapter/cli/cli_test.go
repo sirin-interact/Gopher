@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -57,6 +59,8 @@ func TestOptions(t *testing.T) {
 		"--level-name lobby":           props("level-name", "lobby"),
 		"-w lobby":                     props("level-name", "lobby"),
 		"--minecraft 1.21.11":          with(func(l *Line) { l.Minecraft = "1.21.11" }),
+		"update":                       with(func(l *Line) { l.Action = Update }),
+		"update v0.2.0":                with(func(l *Line) { l.Action, l.Release = Update, "v0.2.0" }),
 		"provision --minecraft=26.2":   with(func(l *Line) { l.Action, l.Minecraft = Provision, "26.2" }),
 		"--universe w":                 with(func(l *Line) { l.WorldContainer = "w" }),
 		"--world-container w":          with(func(l *Line) { l.WorldContainer = "w" }),
@@ -90,6 +94,10 @@ func TestOptions(t *testing.T) {
 		"--java /opt/jdk":              with(func(l *Line) { l.Java = "/opt/jdk" }),
 		"--keep-heap":                  with(func(l *Line) { l.KeepHeap = true }),
 		"--no-plugins":                 with(func(l *Line) { l.NoPlugins = true }),
+		"--safeMode":                   with(func(l *Line) { l.SafeMode = true }),
+		"--forceUpgrade":               with(func(l *Line) { l.ConvertAll = true }),
+		"--eraseCache":                 with(func(l *Line) { l.EraseCache = true }),
+		"--recreateRegionFiles":        with(func(l *Line) { l.Rewrite = true }),
 		"--no-backup":                  with(func(l *Line) { l.NoBackup = true }),
 	} {
 		if got := parse(t, line); !reflect.DeepEqual(got, want) {
@@ -99,10 +107,10 @@ func TestOptions(t *testing.T) {
 }
 
 func TestUnusedOptionsAreNamed(t *testing.T) {
-	line := "--forceUpgrade --eraseCache --recreateRegionFiles --safeMode --bonusChest --server-name a --serverId=b " +
+	line := "--bonusChest --server-name a --serverId=b " +
 		"--jfrProfile --demo --export-config-docs e"
 	l := parse(t, line)
-	if len(l.Notes) != 10 {
+	if len(l.Notes) != 6 {
 		t.Fatalf("got %d notes: %q", len(l.Notes), l.Notes)
 	}
 	for i, word := range slices.DeleteFunc(strings.Fields(line), func(w string) bool { return !strings.HasPrefix(w, "--") }) {
@@ -183,13 +191,34 @@ func TestMistakes(t *testing.T) {
 		"--nogui=true":       "takes no value",
 		"-jar":               "-jar needs a value",
 		"--add-opens":        "--add-opens needs a value",
-		"@flags.txt":         "@flags.txt",
+		"@flags.txt":         "flags.txt",
 		"provision --bogus":  "--bogus",
 		"java -Xmx1G Server": `"Server"`,
 	} {
 		_, err := Parse(strings.Fields(line))
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got %v, want an error with %q", line, err, want)
+		}
+	}
+}
+
+func TestArgumentFiles(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "user_jvm_args.txt")
+	write := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("# memory\r\n-Xms1G -Xmx4G # as much\r\n\"-Dpath=C:\\\\Program Files\" -Dplain=C:\\dir\n'-Dlong=a\\\n   b'\n-jar paper.jar\n--port")
+	want := []string{"-Xms1G", "-Xmx4G", `-Dpath=C:\Program Files`, `-Dplain=C:\dir`, "-Dlong=ab"}
+	if l := parse(t, "java @"+name+" 25570 --nogui"); !slices.Equal(l.JVM, want) || l.Properties["server-port"] != "25570" {
+		t.Errorf("got %q and %v", l.JVM, l.Properties)
+	}
+	for content, want := range map[string]string{"'open": "no end", "@other.txt": "cannot name another one", "--bogus": "--bogus"} {
+		write(content)
+		if _, err := Parse([]string{"@" + name}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: got %v", content, err)
 		}
 	}
 }

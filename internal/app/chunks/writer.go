@@ -205,13 +205,14 @@ func (w *writer) first(f *file) {
 	}
 }
 
-// join makes f wait for everything that is not on the disk yet.
-func (w *writer) join(f *flush) { w.joinLevel(f, nil) }
-
-// joinLevel does that for one level only, unless it is nil.
-func (w *writer) joinLevel(f *flush, lv *level) {
+// join makes f wait for everything that is not on the disk yet, in one level or in all for nil. It does nothing and returns false while
+// settled does, which has to know whether all results so far have been seen.
+func (w *writer) join(f *flush, lv *level, settled func() bool) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if !settled() {
+		return false
+	}
 	for key, file := range w.files {
 		if lv != nil && key.level != lv {
 			continue
@@ -223,6 +224,7 @@ func (w *writer) joinLevel(f *flush, lv *level) {
 			}
 		}
 	}
+	return true
 }
 
 // wait returns what is closed when n was written or has failed.
@@ -314,15 +316,10 @@ func (w *writer) finish(f *file, err error) {
 			close(n.done)
 		}
 		size += n.size()
+		w.deliver(n) // under the lock, so that join misses none
 	}
 	w.running--
 	w.launch()
-	w.mu.Unlock()
-
-	for _, n := range written {
-		w.deliver(n)
-	}
-	w.mu.Lock()
 	w.bytes.Add(-size)
 	w.drain()
 	w.mu.Unlock()

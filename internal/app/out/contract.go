@@ -561,6 +561,30 @@ type (
 		ID   registry.ID // None: use Body
 		Body *nbt.Compound
 	}
+	// StoreCookie lets a client keep something that every server it is sent to with a transfer can ask for.
+	StoreCookie struct {
+		base
+		Key  key.Key
+		Data []byte
+	}
+	AskCookie struct {
+		base
+		Key key.Key
+	}
+	Transfer struct { // to another server
+		base
+		Host string
+		Port int32
+	}
+	Links struct { // in the pause menu
+		base
+		List []Link
+	}
+	ReportDetails struct { // go into the crash reports of a client
+		base
+		List []Detail
+	}
+	ClearChat  struct{ base } // only while the client is being configured
 	Statistics struct {
 		base
 		Values []Statistic
@@ -592,6 +616,14 @@ type Spawn struct {
 	PortalCooldown int32
 	SeaLevel       int32
 }
+
+type Link struct {
+	Kind  int32 // of those that the game knows, when there is no title
+	Title *text.Text
+	URL   string
+}
+
+type Detail struct{ Title, Text string }
 
 type Death struct {
 	World key.Key

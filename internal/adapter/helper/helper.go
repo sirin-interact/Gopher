@@ -63,6 +63,7 @@ type Options struct {
 	Threads      int    // that make terrain; default: half of the processors, from two to eight
 	Heap         int64  // of the JVM in bytes, default 768 MiB, which is enough for eight threads
 	Small        bool   // save memory at the cost of speed
+	Plain        bool   // without the datapacks of the worlds
 	Output       io.Writer
 	Log          *slog.Logger
 	Running      func(bool) // is told when a JVM starts and when it has ended, may be nil
@@ -92,6 +93,7 @@ type Seeds struct {
 // Helper implements port.Generator, port.Upgrader and anvil.EntityUpgrader. All methods may be called from any goroutine except the tick goroutine.
 type Helper struct {
 	o        Options
+	packs    string // a folder with datapacks instead of the one of the level
 	farewell time.Duration
 	grudge   time.Duration
 	room     chan struct{} // holds a value for each call, and as many as fit for one that may have crashed the JVM before
@@ -138,6 +140,10 @@ func New(o Options) *Helper {
 		filling: make(chan struct{}, 1), refused: map[[sha256.Size]byte]refusal{}, grudge: grudge,
 	}
 }
+
+// Renew takes over other data of the same version, and the folder with the datapacks that it came from, "" for the one of
+// the level. It must come before the first Open.
+func (h *Helper) Renew(d *registry.Data, packs string) { h.o.Data, h.packs = d, packs }
 
 // Open lets Generate and Chunk work for a world.
 func (h *Helper) Open(w World) error {

@@ -1,16 +1,21 @@
 package bind
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // Screens implements Windows with the windows of the container package.
@@ -20,6 +25,10 @@ type Screens struct {
 	Log    blocks.Logger
 	// Of returns the screen of a player, or nil when it has none.
 	Of func(*entities.Player) *container.Screen
+	// Unlocks reports whether an item is the key of a lock in its saved form.
+	Unlocks func(lock any, key item.Stack) bool
+	// Bus tells plugins who opens containers, with a lock or without one. It may be nil.
+	Bus event.Bus
 	// Rest opens what is no container: command blocks and beds.
 	Rest Windows
 	// Maps knows the maps of the server. While it is nil, a cartography table only copies them.
@@ -55,6 +64,45 @@ func (s *Screens) title(at blocks.Place, w *blocks.Window) text.Text {
 	return text.Text{Value: nbt.NewCompound().Put("translate", "container."+name)}
 }
 
+// unlocks reports whether a player may look into a container, and tells it when not.
+func (s *Screens) unlocks(p *entities.Player, at blocks.Place, e *world.BlockEntity) bool {
+	lock, locked := e.Extra.Get("lock")
+	if c, ok := lock.(*nbt.Compound); ok && c.Len() == 0 {
+		locked = false
+	}
+	asked := s.Bus != nil && s.Bus.Wants(event.KindBlockLock)
+	if !locked && !asked || p.Mode == entities.Spectator {
+		return true
+	}
+	said := command.Translate("container.isLocked", s.title(at, &blocks.Window{Entities: [2]*world.BlockEntity{e}}))
+	x := event.BlockLock{
+		P: idOf(p.Entity), W: int32(at.Level.Index), Block: at.Pos, Key: p.Inventory.Get(p.Held), Verdict: byKey,
+		Said: &said, Sound: "minecraft:block.chest.locked", Source: lockSounds, Volume: 1, Pitch: 1,
+	}
+	if asked {
+		s.Bus.Fire(&x)
+	}
+	if x.Verdict == opens || x.Verdict == byKey && (!locked || s.Unlocks == nil || s.Unlocks(lock, x.Key)) {
+		return true
+	}
+	if x.Said != nil {
+		p.Tell(*x.Said, true)
+	}
+	if name := key.Key(x.Sound); name != "" && p.Client != nil {
+		p.Client.Send(&out.Sound{
+			ID: s.Blocks.Table().Data.ID("minecraft:sound_event", name), Name: name, Range: -1, Source: x.Source, At: p.Entity.Body.Pos, Entity: -1, Volume: x.Volume, Pitch: x.Pitch,
+		})
+	}
+	return false
+}
+
+const (
+	lockSounds = 4 // number of out.Sound.Source
+
+	byKey uint8 = 1 // verdicts of event.BlockLock
+	opens uint8 = 2
+)
+
 const letsGo = 8 // blocks from which on a window closes
 
 // station keeps a window open as long as its block is there and the player is near.
@@ -84,6 +132,21 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 	screen := s.Of(p)
 	if screen == nil {
 		return
+	}
+	if w.Kind == blocks.Container {
+		for i, e := range w.Entities {
+			if e == nil {
+				continue
+			}
+			half := at
+			half.Pos = e.Pos
+			if i > 0 {
+				half.State, _ = at.Level.Blocks.Get(e.Pos)
+			}
+			if !s.unlocks(p, half, e) {
+				return
+			}
+		}
 	}
 	st := s.station(p, at)
 	var window *container.Window

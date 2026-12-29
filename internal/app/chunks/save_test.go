@@ -291,6 +291,65 @@ func TestSaveAllWaitsForUnloadedChunks(t *testing.T) {
 	f.until("saved", func() bool { return finished })
 }
 
+// A failure that waits for the next tick belongs to nobody yet.
+func TestSaveAllKnowsFreshFailures(t *testing.T) {
+	for name, gone := range map[string]bool{"loaded": false, "unloaded": true} {
+		t.Run(name, func(t *testing.T) {
+			f := open(t)
+			l := f.level(0)
+			_, err := f.Load(t.Context(), l, at(0, 0), true)
+			must(t, err)
+			must(t, f.save())
+			f.tick()
+			f.put(geom.BlockPos{X: 1, Y: 1, Z: 1}, stone)
+			f.disk.set(func() { f.disk.fail = errors.New("disk full") })
+			if gone {
+				f.Unload(l, at(0, 0))
+				f.tick()
+			} else {
+				f.Service.save(f.levels[0], f.levels[0].chunks[at(0, 0)])
+			}
+			for f.writes.bytes.Load() > 0 {
+				time.Sleep(50 * time.Microsecond)
+			}
+			f.disk.set(func() { f.disk.fail = nil })
+			finished := false
+			f.SaveAll(false, func(err error) {
+				finished = true
+				if stateIn(f.disk.image(l.Dim.Key, at(0, 0)), 1, 1, 1) != stone && err == nil {
+					t.Error("the change is not saved, and nobody says so")
+				}
+			})
+			f.until("an answer", func() bool { return finished })
+		})
+	}
+}
+
+// The regular attempt to write to a file that has failed can come first.
+func TestSaveAllWaitsForAttempts(t *testing.T) {
+	f := open(t)
+	l := f.level(0)
+	f.Ticket(l, at(0, 0), 1, 0)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 1) })
+	must(t, f.save())
+	f.tick()
+	f.disk.set(func() { f.disk.fail = errors.New("disk full") })
+	f.put(geom.BlockPos{X: 1, Y: 1, Z: 1}, stone)
+	f.Service.save(f.levels[0], f.levels[0].chunks[at(0, 0)])
+	f.until("the failure", func() bool { return len(f.failing) > 0 && f.writes.bytes.Load() == 0 })
+	f.disk.set(func() { f.disk.fail = nil })
+	f.disk.pace(func() time.Duration { return 20 * time.Millisecond })
+	f.probeAt = f.now
+	finished := false
+	f.SaveAll(false, func(err error) {
+		finished = true
+		if stateIn(f.disk.image(l.Dim.Key, at(0, 0)), 1, 1, 1) != stone && err == nil {
+			t.Error("the change is not saved, and nobody says so")
+		}
+	})
+	f.until("an answer", func() bool { return finished })
+}
+
 func TestOneBadFileDoesNotStopSaving(t *testing.T) {
 	f := open(t, func(f *fixture) { f.interval = 20 })
 	l := f.level(0)

@@ -170,6 +170,42 @@ func TestCleaningTakesLinearTime(t *testing.T) {
 	}
 }
 
+func TestColoursOfMessages(t *testing.T) {
+	const reset = "\x1b[0m"
+	for in, want := range map[string]string{
+		"plain":                         "",
+		"§aGreen §lbold§r end":          reset + "\x1b[92mGreen \x1b[1mbold" + reset + " end",
+		"§x§1§2§3§4§F§6hex":             reset + "\x1b[38;2;18;52;246mhex" + reset,
+		"§x§1broken":                    reset + "\x1b[34mbroken" + reset,
+		"100 § of §z":                   "100 § of §z",
+		"\x1b[31;1mred\x1b[0m \x1b[2Jx": "\x1b[31;1mred" + reset + " x",
+		"§cone\ntwo":                    reset + "\x1b[91mone" + reset + "\n\x1b[91mtwo" + reset,
+		"§4a\rb":                        reset + "\x1b[31mab" + reset,
+		"\x1b[38;2;1;2;3":               "",
+	} {
+		var console buffer
+		o := start(t, "", &console, true, newClock("2026-12-27 10:00:00"))
+		o.Logger().Infof("%s", in)
+		o.Close()
+		if want == "" {
+			want = string(appendClean(nil, in))
+		}
+		if got := console.String(); got != "[10:00:00 INFO]: "+want+"\n" {
+			t.Errorf("%q became %q, want %q", in, got, want)
+		}
+	}
+}
+
+func FuzzShown(f *testing.F) {
+	f.Add("§a\x1b[31mx\n§x§1§2§3§4§5§6")
+	f.Fuzz(func(t *testing.T, s string) {
+		got := string(appendShown(nil, s))
+		if rest := regexp.MustCompile("\x1b\\[[0-9;:]*m").ReplaceAllString(got, ""); strings.ContainsAny(rest, "\x1b\r\x00\x7f\a\u009b") {
+			t.Fatalf("%q became %q", s, got)
+		}
+	})
+}
+
 func FuzzClean(f *testing.F) {
 	f.Add("§a\x1b[31mx")
 	f.Fuzz(func(t *testing.T, s string) {
@@ -465,5 +501,62 @@ func BenchmarkLog(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		l.Log(Info, "Player moved too quickly! 12.0,0.0,3.5")
+	}
+}
+
+func TestSomebodyDecidesAboutLines(t *testing.T) {
+	var console buffer
+	o := start(t, "", &console, false, newClock("2026-12-27 10:00:00"))
+	l := o.Logger()
+	var asked []Line
+	o.Ask(func(line Line) bool { asked = append(asked, line); return true })
+	l.Infof("one §asecret")
+	l.Named("Vault").Warnf("two")
+	l.Heard().Infof("from a plugin")
+	l.Infof("three")
+	if want := []Line{{0, Info, "Server thread", "", "one §asecret"}, {1, Warn, "Server thread", "Vault", "two"}, {2, Info, "Server thread", "", "three"}}; !slices.Equal(asked, want) {
+		t.Fatalf("%+v", asked)
+	}
+	o.Answer(0, false)
+	o.Answer(1, true)
+	o.Answer(2, true)
+	l.Infof("four")
+	o.Ask(nil)
+	o.Answer(3, false) // too late
+	l.Infof("five")
+	flush(t, o)
+	want := "[10:00:00 INFO]: from a plugin\n[10:00:00 WARN]: [Vault] two\n[10:00:00 INFO]: three\n[10:00:00 INFO]: four\n[10:00:00 INFO]: five\n"
+	if got := console.String(); got != want || len(asked) != 4 {
+		t.Fatalf("%q after %d questions", got, len(asked))
+	}
+}
+
+func TestNobodyWaitsForeverForAnAnswer(t *testing.T) {
+	var console buffer
+	o := start(t, "", &console, false, newClock("2026-12-27 10:00:00"))
+	o.gate.wait = 20 * time.Millisecond
+	l := o.Logger()
+	asked := make(chan uint64, 100)
+	o.Ask(func(line Line) bool { asked <- line.Number; return true })
+	l.Infof("one")
+	for deadline := time.Now().Add(30 * time.Second); !strings.Contains(console.String(), "one"); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the line never comes")
+		}
+	}
+	l.Infof("two")
+	if len(asked) != 1 {
+		t.Fatal("asked somebody who does not answer")
+	}
+	o.Answer(0, false)
+	l.Infof("three")
+	if len(asked) != 2 {
+		t.Fatal("did not ask again after an answer")
+	}
+	if !o.Flush(30 * time.Second) {
+		t.Fatal("flush timed out")
+	}
+	if got := console.String(); got != "[10:00:00 INFO]: one\n[10:00:00 INFO]: two\n[10:00:00 INFO]: three\n" {
+		t.Fatalf("%q", got)
 	}
 }

@@ -16,11 +16,18 @@ import (
 type Choice struct {
 	Items Ingredient
 	Exact []item.Stack
+	// Test decides alone when it is there. Items are then only those that fit without any components.
+	Test func(item.Stack) bool
 }
 
-func (c *Choice) empty() bool { return len(c.Items) == 0 && len(c.Exact) == 0 }
+func (c *Choice) empty() bool { return len(c.Items) == 0 && len(c.Exact) == 0 && c.Test == nil }
 
-func (c *Choice) has(s item.Stack) bool { return c.Items.Has(s) || isOneOf(c.Exact, s) }
+func (c *Choice) has(s item.Stack) bool {
+	if c.Test != nil {
+		return !s.Empty() && c.Test(s)
+	}
+	return c.Items.Has(s) || isOneOf(c.Exact, s)
+}
 
 func isOneOf(list []item.Stack, s item.Stack) bool {
 	return !s.Empty() && slices.ContainsFunc(list, func(x item.Stack) bool { return item.Same(x, s) })
@@ -42,12 +49,47 @@ type chosen struct {
 	result item.Stack
 }
 
-func (r *chosen) ingredients() ([]Ingredient, bool) {
-	list := make([]Ingredient, len(r.cells))
-	for i := range r.cells {
-		list[i] = r.cells[i].all()
+func (r *chosen) ingredients() ([]Ingredient, bool) { return itemsOf(r.cells) }
+
+func itemsOf(cells []Choice) ([]Ingredient, bool) {
+	list := make([]Ingredient, len(cells))
+	for i := range cells {
+		if cells[i].Test != nil {
+			return nil, false
+		}
+		list[i] = cells[i].all()
 	}
 	return list, true
+}
+
+// turned is an added recipe that changes the item of an input and keeps its components.
+type turned struct {
+	parts  [2]Choice // the input and the material
+	result Result
+}
+
+func (r *turned) ingredients() ([]Ingredient, bool) { return itemsOf(r.parts[:]) }
+
+func (r *turned) craft(b *Book, g *Grid) item.Stack {
+	var in [2]item.Stack
+	if g.Filled != len(in) {
+		return item.Stack{}
+	}
+	n := 0
+	for _, s := range g.used() {
+		if !s.Empty() {
+			in[n] = s
+			n++
+		}
+	}
+	for i := range in {
+		if r.parts[0].has(in[i]) && r.parts[1].has(in[1-i]) {
+			if out := r.result.from(b.Items, in[i]); !item.Same(out, in[i]) || out.Count > 1 {
+				return out
+			}
+		}
+	}
+	return item.Stack{}
 }
 
 func (r *chosen) craft(_ *Book, g *Grid) item.Stack {
@@ -105,6 +147,7 @@ func (b *Book) keep() {
 
 // Restore undoes all changes.
 func (b *Book) Restore() {
+	b.mixes = nil
 	if b.first == nil {
 		return
 	}
@@ -153,15 +196,79 @@ func (b *Book) AddCrafting(name key.Key, width int, cells []Choice, result item.
 	if len(cells) == 0 || r.filled == 0 || len(cells) > maxCells || width > side || width > 0 && (len(cells)%width != 0 || len(cells)/width > side) {
 		return errShape
 	}
+	b.enter(&Entry{Name: name, crafter: r})
+	return nil
+}
+
+// AddTransmute adds a crafting recipe that keeps the components of its input.
+func (b *Book) AddTransmute(name key.Key, input, material Choice, result Result) error {
+	if b.Has(name) {
+		return fmt.Errorf("%w: %s", ErrTaken, name)
+	}
+	if input.empty() || material.empty() || result.Item == registry.None {
+		return errVague
+	}
+	b.enter(&Entry{Name: name, crafter: &turned{[2]Choice{input, material}, result}})
+	return nil
+}
+
+func (b *Book) enter(e *Entry) {
 	b.keep()
-	e := &Entry{Name: name, crafter: r}
 	b.crafting = slices.Insert(b.crafting, 0, e)
-	parts, _ := r.ingredients()
+	parts, known := e.crafter.ingredients()
+	if !known {
+		b.anyItem = slices.Insert(slices.Clone(b.anyItem), 0, e)
+	}
 	for _, id := range union(parts) {
 		b.byItem[id] = slices.Insert(slices.Clone(b.byItem[id]), 0, e)
 	}
+}
+
+// Return brings back a recipe of the game that was removed.
+func (b *Book) Return(name key.Key) error {
+	if b.Has(name) {
+		return fmt.Errorf("%w: %s", ErrTaken, name)
+	}
+	if b.first != nil {
+		if i := slices.IndexFunc(b.first.crafting, func(e *Entry) bool { return e.Name == name }); i >= 0 {
+			b.crafting = append(slices.Clone(b.crafting), b.first.crafting[i])
+			b.reindex()
+			return nil
+		}
+		if i := slices.IndexFunc(b.first.smithing, func(r Smithing) bool { return r.Name == name }); i >= 0 {
+			b.smithing = append(slices.Clone(b.smithing), b.first.smithing[i])
+			return nil
+		}
+	}
+	return errVague
+}
+
+// Mix is a brewing recipe of a plugin. It wins over those of the game.
+type Mix struct {
+	Name           key.Key
+	Input, Reagent Choice
+	Result         item.Stack
+}
+
+func (b *Book) AddMix(m Mix) error {
+	if slices.ContainsFunc(b.mixes, func(x Mix) bool { return x.Name == m.Name }) {
+		return fmt.Errorf("%w: %s", ErrTaken, m.Name)
+	}
+	if m.Input.empty() || m.Reagent.empty() || m.Result.Empty() {
+		return errVague
+	}
+	b.mixes = slices.Insert(slices.Clone(b.mixes), 0, m)
 	return nil
 }
+
+// RemoveMix reports whether there was a mix of this name.
+func (b *Book) RemoveMix(name key.Key) bool {
+	n := len(b.mixes)
+	b.mixes = slices.DeleteFunc(slices.Clone(b.mixes), func(m Mix) bool { return m.Name == name })
+	return len(b.mixes) < n
+}
+
+func (b *Book) ClearMixes() { b.mixes = nil }
 
 // AddCooking adds what a station makes of an input. Exact stacks come in addition to its items.
 func (b *Book) AddCooking(at Station, r Cooking) error {
@@ -182,7 +289,7 @@ func (b *Book) AddCutting(r Cutting) error {
 	if err := b.mayAdd(r.Name, r.Result); err != nil {
 		return err
 	}
-	if len(r.Input) == 0 {
+	if len(r.Input) == 0 && len(r.Exact) == 0 {
 		return errVague
 	}
 	b.keep()
@@ -194,7 +301,7 @@ func (b *Book) AddSmithing(r Smithing) error {
 	if b.Has(r.Name) {
 		return fmt.Errorf("%w: %s", ErrTaken, r.Name)
 	}
-	if len(r.Base) == 0 || r.Result.Count < 1 {
+	if len(r.Base) == 0 && len(r.Exact[forgedBase]) == 0 || r.Pattern == "" && r.Result.Count < 1 {
 		return errVague
 	}
 	b.keep()

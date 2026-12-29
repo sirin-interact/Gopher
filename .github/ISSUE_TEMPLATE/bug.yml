@@ -1,0 +1,29 @@
+name: Something does not work
+description: A crash, lost data, or something that is different from Paper
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what should happen?
+      description: The steps that lead there help most.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: The answer to /version in the console, your system and the Minecraft version.
+      placeholder: Gopher v0.1.0, Debian 13, Minecraft 26.4.1
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: logs/latest.log, and the file from .gopher/crash after a crash. Remove addresses and names that nobody should see.
+  - type: textarea
+    id: plugins
+    attributes:
+      label: Plugins
+      description: The answer to /plugins. Does it also happen with --no-plugins, on a copy of the server?

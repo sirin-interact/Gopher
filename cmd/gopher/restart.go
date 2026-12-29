@@ -1,39 +1,72 @@
 package main
 
 import (
+	"fmt"
+	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 
 	"github.com/sirin-interact/gopher/internal/app/server"
+	"github.com/sirin-interact/gopher/internal/platform/log"
+	"github.com/sirin-interact/gopher/internal/platform/proc"
 )
 
-// restart stops the server and runs the script of the settings afterwards. Without the script it only stops, as on Paper.
+// comeback is how the server starts again.
+type comeback struct {
+	script  string
+	onCrash bool
+}
+
+// restart stops the server and brings it back: with the script of the settings, or without one in the same console.
 func (s *site) restart() {
-	script := s.settings.RestartScript
-	if about, err := os.Stat(script); err != nil || about.IsDir() {
-		s.log.Warnf("Startup script '%s' does not exist! Stopping server.", script)
-		s.server.Stop(server.Command)
-		return
-	}
 	s.returns.Store(true)
 	s.server.Stop(server.Restart)
 }
 
-// startAgain leaves the script behind when this process ends.
-func (s *site) startAgain() {
-	path, err := filepath.Abs(s.settings.RestartScript)
-	if err == nil {
-		c := exec.Command("sh", path)
-		if runtime.GOOS == "windows" {
-			c = exec.Command("cmd", "/c", "start", "Minecraft server", path)
-		}
-		err = c.Start()
-	}
-	if err != nil {
-		s.log.Errorf("%s does not start: %v", s.settings.RestartScript, err)
+// comeBack runs the script after a restart, and after the end of a server that had begun and then crashed or hung.
+func (s *site) comeBack(code int) {
+	how, asked := s.returning.Load(), s.returns.Load()
+	about, err := os.Stat(how.script)
+	switch found := err == nil && !about.IsDir(); {
+	case asked && !found:
+		s.again.Store(true)
+		return
+	case !asked && (!found || code != server.ExitCrashed || !s.running.Load() || !how.onCrash):
 		return
 	}
-	s.log.Infof("Started %s", s.settings.RestartScript)
+	if s.left.CompareAndSwap(false, true) {
+		runScript(how.script, s.log)
+	}
+}
+
+// runScript leaves the script behind when this process ends.
+func runScript(script string, logger log.Logger) {
+	path, err := filepath.Abs(script)
+	if err == nil {
+		if runtime.GOOS == "windows" {
+			err = proc.Leave("cmd", "/c", "start", "Minecraft server", path)
+		} else {
+			err = proc.Leave("sh", path)
+		}
+	}
+	if err != nil {
+		logger.Errorf("%s does not start: %v", script, err)
+		return
+	}
+	logger.Infof("Started %s", script)
+}
+
+// startAgain runs the program with the same arguments in the place of this one. That may be a newer program by now.
+func startAgain(args []string, problems io.Writer) int {
+	path, err := os.Executable()
+	code := exitFailed
+	if err == nil {
+		code, err = proc.Replace(path, args)
+	}
+	if err != nil {
+		fmt.Fprintf(problems, "gopher: could not start again: %v\n", err)
+		return exitFailed
+	}
+	return code
 }

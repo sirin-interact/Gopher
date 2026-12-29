@@ -48,7 +48,6 @@ io.papermc.paper.event.block.BellRevealRaiderEvent
 io.papermc.paper.event.block.BlockBreakBlockEvent
 io.papermc.paper.event.block.BlockBreakProgressUpdateEvent
 io.papermc.paper.event.block.BlockFailedDispenseEvent
-io.papermc.paper.event.block.BlockLockCheckEvent
 io.papermc.paper.event.block.BlockPreDispenseEvent
 io.papermc.paper.event.block.CompostItemEvent
 io.papermc.paper.event.block.DragonEggFormEvent
@@ -56,11 +55,7 @@ io.papermc.paper.event.block.JukeboxPlaylistAdvanceEvent
 io.papermc.paper.event.block.TargetHitEvent
 io.papermc.paper.event.block.VaultChangeStateEvent
 io.papermc.paper.event.connection.configuration.PlayerCodeOfConductSendEvent
-io.papermc.paper.event.connection.configuration.PlayerConnectionInitialConfigureEvent
-io.papermc.paper.event.connection.configuration.PlayerConnectionReconfigureEvent
 io.papermc.paper.event.entity.ElderGuardianAppearanceEvent
-io.papermc.paper.event.entity.EntityAttemptSmashAttackEvent
-io.papermc.paper.event.entity.EntityAttemptSpinAttackEvent
 io.papermc.paper.event.entity.EntityBreakByEntityEvent
 io.papermc.paper.event.entity.EntityBreakEvent
 io.papermc.paper.event.entity.EntityCollideWithEntityEvent
@@ -146,12 +141,9 @@ org.bukkit.event.entity.VillagerReplenishTradeEvent
 org.bukkit.event.inventory.HopperInventorySearchEvent
 org.bukkit.event.inventory.InventoryEvent
 org.bukkit.event.player.AsyncPlayerChatPreviewEvent
-org.bukkit.event.player.PlayerBucketEntityEvent
-org.bukkit.event.player.PlayerBucketFishEvent
 org.bukkit.event.player.PlayerChatTabCompleteEvent
 org.bukkit.event.player.PlayerLinksSendEvent
 org.bukkit.event.player.PlayerPreLoginEvent
-org.bukkit.event.player.PlayerRiptideEvent
 org.bukkit.event.raid.RaidFinishEvent
 org.bukkit.event.raid.RaidSpawnWaveEvent
 org.bukkit.event.raid.RaidStopEvent

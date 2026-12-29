@@ -115,6 +115,7 @@ func (h *Host) start(ctx context.Context, b port.Boot) (s *session, err error) {
 	s = newSession(region, doors, table, h.game, h.o.Log)
 	s.mem, s.child, s.lobby = mem, child, lobby
 	s.run()
+	s.tasks.Go(func() { h.farewell(s) })
 	s.tasks.Go(func() { s.welcome(h.o.Packets) })
 	if err := s.within(ctx, s.main.hello); err != nil {
 		s.close()

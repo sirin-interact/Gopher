@@ -66,6 +66,7 @@ public final class PluginHost implements DependencyContext {
     private final Activity activity = new Activity(this);
     private final Subscriptions subscriptions = new Subscriptions();
     private final Silence silence = new Silence();
+    private final EarlyChanges changes;
     private volatile List<PluginEntry> plugins = List.of();
     private ShownPlugins shown;
     private PermissionFile permissionFile;
@@ -76,6 +77,7 @@ public final class PluginHost implements DependencyContext {
         this.context = context;
         logger = context.logger();
         folder = context.pluginFolder();
+        changes = new EarlyChanges(context);
         current = this;
     }
 
@@ -95,6 +97,10 @@ public final class PluginHost implements DependencyContext {
 
     public Activity activity() {
         return activity;
+    }
+
+    public EarlyChanges changes() {
+        return changes;
     }
 
     public Subscriptions subscriptions() {
@@ -185,9 +191,26 @@ public final class PluginHost implements DependencyContext {
     }
 
     private void reportLinks(PluginEntry entry) {
-        LinkReport report = entry.relinker.report();
-        String about = entry.name() + " " + entry.meta.getVersion() + ": " + report.summary();
-        logger.log(report.internals().isEmpty() ? Level.INFO : Level.WARNING, about);
+        logger.log(entry.relinker.report().internals().isEmpty() ? Level.INFO : Level.WARNING, about(entry));
+    }
+
+    private static String about(PluginEntry entry) {
+        return entry.name() + " " + entry.meta.getVersion() + ": " + entry.relinker.report().summary();
+    }
+
+    /** One line for each plugin that uses something that is not here. */
+    public List<String> doubts() {
+        return plugins.stream().filter(entry -> entry.relinker != null && !entry.relinker.report().complete())
+                .map(PluginHost::about).toList();
+    }
+
+    /** The versions of all loaded plugins by their names. */
+    public Map<String, String> versions() {
+        Map<String, String> versions = new TreeMap<>();
+        for (Plugin plugin : Bukkit.getPluginManager().getPlugins()) {
+            versions.put(plugin.getName(), plugin.getPluginMeta().getVersion());
+        }
+        return versions;
     }
 
     /** Runs the loaders and bootstrappers of paper-plugin.yml plugins, before anything else of any plugin. */
@@ -206,7 +229,6 @@ public final class PluginHost implements DependencyContext {
                 activity.leave();
             }
         }
-        LifecycleTypes.reportUnsupported(logger);
     }
 
     private void bootstrap(PluginEntry entry, PaperPluginMeta meta) throws Exception {
@@ -355,7 +377,8 @@ public final class PluginHost implements DependencyContext {
     }
 
     private ClassLoader sight(PluginEntry entry) {
-        return new InternalsList().hides(entry.name()) ? new Blinkers(context.loader()) : context.loader();
+        InternalsList known = new InternalsList();
+        return known.hides(entry.name()) ? new Blinkers(context.loader(), known.looksAround(entry.name())) : context.loader();
     }
 
     private void onLoad(PluginEntry entry) {

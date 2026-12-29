@@ -1,0 +1,104 @@
+package entities
+
+import (
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+func TestPowderSnow(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b, _ := newSpellLab(t, version)
+			b.blocks.Fill(-1, 64, -1, 1, 65, 1, "powder_snow")
+			p, _ := b.join("Anna", 0.5, 64, 0.5)
+			q, _ := b.join("Bela", 0.5, 64, 0.5)
+			q.Inventory.Set(inventorySlots[Feet], b.stack("leather_boots", 1))
+			_, cow := b.put("cow", 0.5, 64, 0.5)
+			cow.Still = true
+			b.pass(100)
+			ticks := func(e *entity.Entity) int32 { n, _ := e.Meta[b.known.frozen].(int32); return n }
+			equal(t, "Anna and Bela", [2]int32{ticks(p.Entity), ticks(q.Entity)}, [2]int32{100, 0})
+			if p.Value(b.known.speed) > 0.07 {
+				t.Errorf("Anna walks with %v", p.Value(b.known.speed))
+			}
+			b.pass(110)
+			if p.Health >= 20 || q.Health != 20 || cow.Health >= 10 {
+				t.Errorf("Anna has %v, Bela %v and the cow %v", p.Health, q.Health, cow.Health)
+			}
+			equal(t, "saved ticks", first(b.SavePlayer(p).Int32("TicksFrozen")), int32(140))
+			b.Move(p.Entity, at(b, 6.5, 64, 0.5))
+			b.pass(75)
+			equal(t, "ticks outside", ticks(p.Entity), int32(0))
+			near(t, "speed", p.Value(b.known.speed), 0.1)
+
+			// Snow puts out a fire and melts.
+			b.Ignite(p.Entity, 200)
+			b.Move(p.Entity, at(b, 0.5, 64, 0.5))
+			b.pass(1)
+			equal(t, "burns in snow", p.Fire > 0, false)
+			equal(t, "snow", string(b.blockAt(0, 64, 0)) != "minecraft:powder_snow" || string(b.blockAt(0, 65, 0)) != "minecraft:powder_snow", true)
+		})
+	}
+}
+
+func TestRainPutsOutFires(t *testing.T) {
+	b, _ := newRealLab(t, 2)
+	b.env.Sky = &testSky{raining: true}
+	b.data.Reg[biomes].Values = []*nbt.Compound{nbt.NewCompound().PutBool("has_precipitation", true).Put("temperature", float32(0.8))}
+	b.place(-16, 60, -16, 15, 63, 15, "stone")
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	q, _ := b.join("Bela", 8.5, 64, 0.5)
+	b.place(6, 68, -2, 10, 68, 2, "stone")
+	z, m := b.put("cow", 0.5, 64, 6.5)
+	for _, e := range []*entity.Entity{p.Entity, q.Entity, z} {
+		b.Ignite(e, 200)
+	}
+	b.pass(2)
+	equal(t, "Anna, Bela below a roof, and the cow burn", [3]bool{p.Fire > 0, q.Fire > 0, m.Fire > 0}, [3]bool{false, true, false})
+}
+
+func TestFreezingPotionsAndIceBalls(t *testing.T) {
+	b, _ := newSpellLab(t, "26.4.1")
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	equal(t, "freezing", b.afflict(p.Entity, "freezing", 0, 400), true)
+	b.pass(200)
+	if p.Health >= 20 {
+		t.Error("the effect does nothing")
+	}
+	e, m := b.put("cow", 4.5, 64, 0.5)
+	m.Still = true
+	b.Look(p.Entity, geom.Rot{Yaw: -90, Pitch: 10})
+	b.hold(p, "ice_ball", 1)
+	equal(t, "throws", b.UseItem(p, false), true)
+	b.pass(6)
+	equal(t, "health of the cow", m.Health, float32(8))
+	if e.Body.Vel == (geom.Vec3{}) {
+		t.Error("the cow is not pushed")
+	}
+}
+
+type dousedGround struct {
+	struckGround
+	list []geom.BlockPos
+}
+
+func (g *dousedGround) Douse(_ *tick.Level, at geom.BlockPos, _ *entity.Entity) {
+	g.list = append(g.list, at)
+}
+
+func TestWaterBottlesPutOutFires(t *testing.T) {
+	b := newPackLab(t, "1.21.11", &testSky{})
+	ground := &dousedGround{}
+	b.SetFeeling(ground)
+	bottle := b.env.Items.With(b.stack("splash_potion", 1), b.data.ID(components, "minecraft:potion_contents"), nbt.NewCompound().Put("potion", "minecraft:water"))
+	b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:splash_potion"), Item: bottle, At: geom.Vec3{X: 0.5, Y: 66, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 1})
+	b.pass(5)
+	equal(t, "places", len(ground.list), 6)
+	if len(ground.list) == 6 && (ground.list[0] != geom.BlockPos{Y: 64} || ground.list[1] != geom.BlockPos{Y: 63}) {
+		t.Errorf("douses %v", ground.list)
+	}
+}

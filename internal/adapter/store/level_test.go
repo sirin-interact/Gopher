@@ -18,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
 var background = context.Background()
@@ -222,7 +223,7 @@ func TestOldWorldOfPaperInThreeFolders(t *testing.T) {
 	dir := t.TempDir()
 	o := Options{Dir: filepath.Join(dir, "survival"), Data: testData(t, 4671), New: &NewWorld{}}
 	l, info := openLevel(t, o)
-	for dim, want := range map[key.Key]string{overworld: "survival", nether: "survival_nether/DIM-1", end: "survival_the_end/DIM1", "my:big/world": "survival_my_big_world/dimensions/my/big/world"} {
+	for dim, want := range map[key.Key]string{overworld: "survival", nether: "survival_nether/DIM-1", end: "survival_the_end/DIM1", "my:big/world": "survival_my_big/world/dimensions/my/big/world"} {
 		if got, _ := filepath.Rel(dir, l.Folder(dim)); filepath.ToSlash(got) != want {
 			t.Errorf("%s is in %s, want %s", dim, got, want)
 		}
@@ -447,10 +448,60 @@ func TestMoreDimensions(t *testing.T) {
 		}
 	}
 	must(t, l.Close())
-	dims.Put("my:cave", snbt(t, `{type:"my:unknown"}`))
+	dims.Put(string(overworld), snbt(t, `{type:"my:unknown"}`))
 	o.Dir += "2"
 	if _, err := NewLevel(o).Open(background); err == nil || !strings.Contains(err.Error(), "my:unknown") {
-		t.Errorf("a dimension of an unknown type: %v", err)
+		t.Errorf("an overworld of an unknown type: %v", err)
+	}
+}
+
+func TestDimensionsOfDatapacks(t *testing.T) {
+	for _, version := range []int32{4671, 5141} {
+		var lines strings.Builder
+		out, err := log.Open("", &lines, false)
+		must(t, err)
+		data := testData(t, version)
+		kinds := data.Reg["minecraft:dimension_type"]
+		for name, text := range map[key.Key]string{"my:high": `{min_y:-64,height:704,has_skylight:1b}`, "my:higher": `{min_y:-2032,height:4064,has_skylight:1b}`} {
+			kinds.ByKey[name] = registry.ID(len(kinds.Keys))
+			kinds.Keys, kinds.Values = append(kinds.Keys, name), append(kinds.Values, snbt(t, text))
+		}
+		o := Options{Dir: filepath.Join(t.TempDir(), "world"), Data: data, New: &NewWorld{Seed: 3}, Log: out.Logger()}
+		l, info := openLevel(t, o)
+		must(t, l.Save(info))
+		must(t, l.Close())
+		o.Dimensions = snbt(t, `{"my:deep/cave":{type:"my:high",generator:{type:"minecraft:flat"}},"my:sky":{type:"my:higher",generator:{}},"my:gone":{type:"my:unknown",generator:{}},
+			"minecraft:the_end":{type:"minecraft:the_end",generator:{type:"minecraft:flat"}}}`)
+		l, info = openLevel(t, o)
+		var names []key.Key
+		for _, d := range info.Dimensions {
+			names = append(names, d.Key)
+		}
+		if !slices.Equal(names, []key.Key{overworld, nether, end, "my:deep/cave"}) || info.Dimensions[3].Sections != 44 {
+			t.Errorf("version %d: the dimensions are %q", version, names)
+		}
+		settings, err := l.Saved(info.Dimensions[0], genSettings)
+		must(t, err)
+		dims, _ := settings.Compound("dimensions")
+		entry, _ := dims.Compound(string(end))
+		generator, _ := entry.Compound("generator")
+		if kind, _ := generator.String("type"); kind != "minecraft:flat" {
+			t.Errorf("version %d: the end is %s", version, nbt.Format(entry))
+		}
+		must(t, l.Save(info))
+		must(t, l.Close())
+		out.Close()
+		for _, want := range []string{"my:higher is 4064 blocks high", `"my:unknown"`} {
+			if !strings.Contains(lines.String(), want) {
+				t.Errorf("version %d: nobody says %s in %s", version, want, lines.String())
+			}
+		}
+		o.Dimensions = nil
+		o.Log = log.Logger{}
+		delete(kinds.ByKey, "my:high")
+		if _, info = openLevel(t, o); len(info.Dimensions) != 3 {
+			t.Errorf("version %d: without the datapack there are %d dimensions", version, len(info.Dimensions))
+		}
 	}
 }
 

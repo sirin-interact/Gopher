@@ -27,8 +27,11 @@ var (
 )
 
 // origin returns the address of the client, which a proxy may know better than the socket.
-func (n *Network) origin(ctx context.Context, conn *net.TCPConn) (netip.AddrPort, error) {
-	remote := conn.RemoteAddr().(*net.TCPAddr).AddrPort()
+func (n *Network) origin(ctx context.Context, conn Socket) (netip.AddrPort, error) {
+	remote := netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), 0) // of a unix socket
+	if tcp, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
+		remote = tcp.AddrPort()
+	}
 	if n.ProxyProtocol {
 		defer context.AfterFunc(ctx, func() { conn.Close() })()
 		if err := conn.SetReadDeadline(time.Now().Add(proxyHeaderWait)); err != nil {

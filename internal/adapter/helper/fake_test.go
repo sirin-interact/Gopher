@@ -202,6 +202,15 @@ func TestRefusalIsNotACrash(t *testing.T) {
 	}
 }
 
+func TestOwnersLearnAboutDatapacksThatDoNotFit(t *testing.T) {
+	if err := explained("java.lang.IllegalStateException: Failed to load registries due to errors"); !strings.Contains(err.Error(), "--safeMode") {
+		t.Errorf("got %v", err)
+	}
+	if err := explained("no such chunk"); err.Error() != "no such chunk" {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestCrashIsTriedAgainOnce(t *testing.T) {
 	h, starts := pretended(t, nil)
 	var group sync.WaitGroup

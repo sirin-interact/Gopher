@@ -50,7 +50,6 @@ var gate = []struct {
 
 // knownComplaints are errors that these plugins report on every server like this one.
 var knownComplaints = []string{
-	"[Essentials] You are running a server that does not properly support Bukkit plugins that rely on internal Mojang code.", // it looks for them itself
 	"[Plan] Failed to enable geolocation.",           // until somebody agrees to the terms of the database in its configuration
 	"[HuskHomes] Failed to set the offline position", // several of its tasks use one connection, which also fails without a server
 	"[HuskHomes] Failed to query the database",
@@ -465,7 +464,9 @@ func TestLostPlugins(t *testing.T) {
 	if _, err := os.Stat(rude); err != nil {
 		t.Skip("the plugin that misbehaves is not built")
 	}
-	dir := k.pluginFolder(t, "gamemode=creative\n", filepath.Join(jars, "luckperms.jar"), rude)
+	// With the janitor every line of the log waits for the plugins, and none may get lost with them.
+	janitor := filepath.Join(filepath.Dir(rude), "janitor.jar")
+	dir := k.pluginFolder(t, "gamemode=creative\n", filepath.Join(jars, "luckperms.jar"), rude, janitor)
 	e := &evening{running: k.start(t, dir, "GOPHER_WATCHDOG=12s")}
 	e.begin()
 	built := beneath(e.alice.feet())

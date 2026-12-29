@@ -1,0 +1,12 @@
+#!/bin/ash
+# Answers the installation script of the egg with the files in /dist, as GitHub does after a release.
+to=/dev/stdout
+while [ $# -gt 1 ]; do
+    if [ "$1" = -o ]; then to=$2; shift; fi
+    shift
+done
+case "$1" in
+    https://api.github.com/repos/*/releases\?*) echo '[{"tag_name": "v0.0.0"}]' ;;
+    https://github.com/*/releases/download/v0.0.0/*) cat "/dist/${1##*/}" ;;
+    *) exit 22 ;;
+esac >"$to"

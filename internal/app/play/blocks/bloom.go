@@ -179,7 +179,7 @@ func tickGhast(l *level, p pos, s state) {
 const poses = 4
 
 func useStatue(l *level, p pos, s state, c *Click) result {
-	if c.By.Spectator() || !empty(c.Stack) && l.b.data.Items[c.Stack.Item].Transformer != "" {
+	if c.By.Spectator() || !empty(c.Stack) && l.b.env.Items.Transformer(c.Stack) != "" {
 		return passed
 	}
 	l.set(p, l.b.table.With(s, block.Pose, (l.b.table.Get(s, block.Pose)+1)%poses), notify)

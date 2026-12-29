@@ -33,7 +33,7 @@ type packetIDs struct {
 		in  struct{ hello, key, query, cookie, options, acknowledged int32 }
 	}
 	config struct {
-		out struct{ payload, disconnect, finish, alive, registry, pack, features, tags, known int32 }
+		out struct{ payload, disconnect, finish, alive, registry, pack, features, tags, known, clearChat, dialog int32 }
 		in  struct{ settings, cookie, payload, finish, alive, pong, pack, known, click int32 }
 	}
 }
@@ -70,7 +70,8 @@ func (l layout) packets(find func(state, direction, name string) (int32, bool)) 
 		packetName{&send.disconnect, "disconnect"}, packetName{&send.finish, "finish_configuration"},
 		packetName{&send.alive, "keep_alive"}, packetName{&send.registry, "registry_data"},
 		packetName{&send.pack, "resource_pack_push"}, packetName{&send.features, "update_enabled_features"},
-		packetName{&send.tags, "update_tags"}, packetName{&send.known, "select_known_packs"})
+		packetName{&send.tags, "update_tags"}, packetName{&send.known, "select_known_packs"},
+		packetName{&send.clearChat, "reset_chat"}, packetName{&send.dialog, "show_dialog"})
 	resolve("configuration", "serverbound", packetName{&receive.settings, "client_information"},
 		packetName{&receive.cookie, "cookie_response"}, packetName{&receive.payload, "custom_payload"},
 		packetName{&receive.finish, "finish_configuration"}, packetName{&receive.alive, "keep_alive"},

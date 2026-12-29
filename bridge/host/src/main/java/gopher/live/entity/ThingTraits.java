@@ -468,6 +468,26 @@ public final class ThingTraits {
         }
     }
 
+    public static final class OfEye {
+        private static final String TARGET = "target_location";
+
+        private OfEye() {}
+
+        public static Location getTargetLocation(HostEntity self) {
+            var at = Nbt.elements(self.field(TARGET));
+            return at == null || at.size() < 3 ? null : new Location(self.getWorld(),
+                    ((Number) at.get(0)).doubleValue(), ((Number) at.get(1)).doubleValue(), ((Number) at.get(2)).doubleValue());
+        }
+
+        public static void setTargetLocation(HostEntity self, Location at) {
+            setTargetLocation(self, at, true);
+        }
+
+        public static void setTargetLocation(HostEntity self, Location at, boolean fresh) {
+            self.field(TARGET, Compound.builder().put("Pos", List.of(at.getX(), at.getY(), at.getZ())).put("fresh", Nbt.flag(fresh)).build());
+        }
+    }
+
     /** Each kind of wood is an entity type of its own today. */
     @SuppressWarnings("deprecation")
     public static final class OfBoat {
