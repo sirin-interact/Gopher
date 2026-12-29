@@ -32,6 +32,7 @@ import org.bukkit.Registry;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.HumanEntity;
+import org.bukkit.event.Event;
 import org.bukkit.event.world.LootGenerateEvent;
 import org.bukkit.event.world.SpawnChangeEvent;
 import org.bukkit.event.world.TimeSkipEvent;
@@ -46,7 +47,7 @@ final class WorldEvents {
     private static final Skip[] SKIPS = Skip.values();
     private static final Difficulty[] DIFFICULTIES = Difficulty.values();
     /** Newer versions have more clocks than the one of a world, whose events share a class. */
-    private static final Class<?> CLOCKS = clocks();
+    private static final Class<? extends Event> CLOCKS = clocks();
     private static final Constructor<?> CLOCK_SKIP = CLOCKS.getConstructors()[0];
     private static final Constructor<?> TIME_SKIP = TimeSkipEvent.class.getConstructors()[0];
     private static final MethodHandle SKIPPED = method("getSkipAmount", long.class);
@@ -58,7 +59,7 @@ final class WorldEvents {
                 e -> EventBridge.call(e, new ServerTickStartEvent((int) e.n())), ServerTickStartEvent.class);
         bridge.<Events.TickEnds>on(Events.TickEnds.NUMBER,
                 e -> EventBridge.call(e, new ServerTickEndEvent((int) e.n(), e.took() / MILLISECOND, e.left())), ServerTickEndEvent.class);
-        bridge.on(Events.TimeSkips.NUMBER, WorldEvents::skipped, TimeSkipEvent.class);
+        bridge.on(Events.TimeSkips.NUMBER, WorldEvents::skipped, TimeSkipEvent.class, CLOCKS);
         bridge.<Events.SpawnMoved>on(Events.SpawnMoved.NUMBER,
                 e -> EventBridge.call(e, new SpawnChangeEvent(Wire.world(e.w()), Wire.location(e.was()))), SpawnChangeEvent.class);
         bridge.on(Events.LootMade.NUMBER, WorldEvents::looted, LootGenerateEvent.class);
@@ -77,15 +78,14 @@ final class WorldEvents {
         bridge.on(Events.BorderCenter.NUMBER, WorldEvents::centred, WorldBorderCenterChangeEvent.class);
     }
 
-    private static Class<?> clocks() {
-        Class<?> above = TimeSkipEvent.class.getSuperclass();
-        return above.getSimpleName().equals("ClockTimeSkipEvent") ? above : TimeSkipEvent.class;
+    private static Class<? extends Event> clocks() {
+        return TimeSkipEvent.class.getSuperclass().getSimpleName().equals("ClockTimeSkipEvent") ? NewerClocks.SKIP : TimeSkipEvent.class;
     }
 
     private static MethodHandle method(String name, Class<?> result) {
         try {
             return MethodHandles.publicLookup().findVirtual(CLOCKS, name, MethodType.methodType(result))
-                    .asType(MethodType.methodType(result, org.bukkit.event.Event.class));
+                    .asType(MethodType.methodType(result, Event.class));
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
@@ -93,7 +93,7 @@ final class WorldEvents {
 
     /** The parameters differ between versions, but each has its own type. */
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static org.bukkit.event.Event skip(Constructor<?> constructor, Events.TimeSkips e) {
+    private static Event skip(Constructor<?> constructor, Events.TimeSkips e) {
         Class<?>[] types = constructor.getParameterTypes();
         Object[] arguments = new Object[types.length];
         String reason = switch (SKIPS[e.why()]) {
@@ -108,14 +108,14 @@ final class WorldEvents {
                     : NewerClocks.of(NamespacedKey.fromString(e.clock()));
         }
         try {
-            return (org.bukkit.event.Event) constructor.newInstance(arguments);
+            return (Event) constructor.newInstance(arguments);
         } catch (ReflectiveOperationException failure) {
             throw new IllegalStateException(failure);
         }
     }
 
     private static void skipped(Events.TimeSkips e) {
-        org.bukkit.event.Event event = skip(e.own() ? TIME_SKIP : CLOCK_SKIP, e);
+        Event event = skip(e.own() ? TIME_SKIP : CLOCK_SKIP, e);
         if (!EventBridge.call(e, event)) {
             return;
         }

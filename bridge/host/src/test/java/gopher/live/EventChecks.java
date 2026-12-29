@@ -66,6 +66,7 @@ import org.bukkit.plugin.RegisteredListener;
 
 /** The way of events from the core to plugins and back. */
 final class EventChecks {
+    private static final Set<Integer> STATELY = Set.of(Events.NotePlays.NUMBER, Events.BeaconShines.NUMBER, Events.WorkBegins.NUMBER);
     /** The host deals with these itself, or they are about somebody whom it does not know here, see GuestChecks. */
     private static final Set<Integer> NOT_FOR_LISTENERS = Set.of(Events.PluginMessage.NUMBER, Events.MapRender.NUMBER, Events.GuestGone.NUMBER,
             Events.GuestClick.NUMBER, Events.GuestMessage.NUMBER, Events.GuestPack.NUMBER, Events.GuestSettings.NUMBER, Events.CookieAnswer.NUMBER);
@@ -106,9 +107,9 @@ final class EventChecks {
         return answer[0];
     }
 
-    /** Only the blocks of a real pack have the state that these events show. */
+    /** Only the blocks of a real pack have the states that these events show. */
     private static boolean lacksForms(EventSamples.Kind kind) {
-        return !Check.hasPack() && (kind.name().startsWith("Lectern") || kind.number() == Events.NotePlays.NUMBER);
+        return !Check.hasPack() && (kind.name().startsWith("Lectern") || STATELY.contains(kind.number()));
     }
 
     /** Every event of the schema becomes one of the API, whose methods all answer. */

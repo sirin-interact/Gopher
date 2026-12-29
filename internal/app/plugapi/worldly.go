@@ -50,8 +50,8 @@ func (a *API) Looting(where blocks.Place, by *entity.Entity, table key.Key, luck
 
 // senderOf returns the number of whoever runs a command. Everything without a body speaks as the console.
 func senderOf(src *cmds.Source) int32 {
-	if src == nil {
-		return nobody
+	if src == nil || src.Body == nil {
+		return console
 	}
 	return idOf(src.Body)
 }
