@@ -110,7 +110,16 @@ func (w *Window) Recipe() (recipe.Crafted, bool) {
 func (s *Screen) craftingWindow(kind string, st Station, width int) *Window {
 	w := newWindow(s, kind, st)
 	c := &crafting{screen: s, width: width}
-	c.work, c.use, c.finish = c.craft, c.consume, s.book.Finish
+	c.work, c.use = c.craft, c.consume
+	c.finish = func(x item.Stack) item.Stack {
+		if s.book.Finish != nil {
+			x = s.book.Finish(x)
+		}
+		if s.listener != nil {
+			s.listener.Crafted(w, x)
+		}
+		return x
+	}
 	c.told = func(made *item.Stack) {
 		if s.listener != nil && !blank(c.in) {
 			s.listener.Making(w, made, c.entry != nil && c.entry.Name == "minecraft:repair_item")

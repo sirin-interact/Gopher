@@ -234,6 +234,7 @@ func (c *archive) Freeze(col *world.Column, mobs []*nbt.Compound) *world.Image {
 }
 func (*archive) Save(context.Context, []*world.Image) error   { return nil }
 func (*archive) Sync(context.Context, *world.Dimension) error { return nil }
+func (*archive) Abandon(*world.Dimension)                     {}
 func (*archive) Close() error                                 { return nil }
 
 // herds moves the entities of chunks between the levels and their saved form.

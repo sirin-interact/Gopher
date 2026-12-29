@@ -182,7 +182,7 @@ func (l *level) forget(t *tracked) {
 	t.cell, t.last = nil, t.cell
 	if t.owner != nil && t.owner.own == t {
 		if len(t.all) > 0 {
-			t.owner.link.QueueOwn(t.all)
+			t.owner.queueOwn(t.all)
 		}
 		t.owner.own = nil
 	}

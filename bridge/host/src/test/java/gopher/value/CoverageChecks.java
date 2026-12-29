@@ -29,7 +29,6 @@ import org.bukkit.inventory.ItemStack;
 final class CoverageChecks {
     /** These take a player, an entity, a world or the advancements, which only the live objects know. */
     private static final List<String> LIVE = List.of(
-            "org.bukkit.inventory.MenuType$Typed.",
             "io.papermc.paper.InternalAPIBridge.createCombatEntry",
             "org.bukkit.UnsafeValues.deserializeEntity",
             "org.bukkit.UnsafeValues.serializeEntity",

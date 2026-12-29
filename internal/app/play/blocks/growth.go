@@ -385,7 +385,11 @@ func usePlucked(l *level, p pos, s state, c *Click) result {
 	if !t.Is(s, block.Berries) {
 		return passed
 	}
-	l.spoilTable(p, "minecraft:harvest/cave_vine", c.Stack, s)
+	drops := l.rolled(p, "minecraft:harvest/cave_vine", c.Stack, s)
+	if !l.b.env.Listener.Harvesting(c.By, l.place(p, s), c.Off, &drops) || l.get(p) != s {
+		return refused
+	}
+	l.scatter(p, drops)
 	l.sound(p, l.b.sounds.CaveVinesPick, 1, 0.8+l.b.rand.Float32()*0.4, 0)
 	l.set(p, t.Put(s, block.Berries, false), 0)
 	return done
@@ -396,7 +400,11 @@ func useBerryBush(l *level, p pos, s state, c *Click) result {
 	if t.Get(s, block.Age) < 2 {
 		return passed
 	}
-	l.spoilTable(p, "minecraft:harvest/sweet_berry_bush", c.Stack, s)
+	drops := l.rolled(p, "minecraft:harvest/sweet_berry_bush", c.Stack, s)
+	if !l.b.env.Listener.Harvesting(c.By, l.place(p, s), c.Off, &drops) || l.get(p) != s {
+		return refused
+	}
+	l.scatter(p, drops)
 	l.sound(p, l.b.sounds.BerriesPick, 1, 0.8+l.b.rand.Float32()*0.4, 0)
 	l.set(p, t.With(s, block.Age, 1), 0)
 	return done

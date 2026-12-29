@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -43,6 +44,10 @@ type Events interface {
 	Shown(p *Player, late bool)
 	// Jumping is asked before a player leaves the ground upwards. It returns where to put the player instead.
 	Jumping(p *Player, to *Place) (back Place, ok bool)
+	// Failing is asked when a player cannot go where its client says. It returns whether it may all the same.
+	Failing(p *Player, to geom.Vec3, x *Mistake) bool
+	// Adjusting tells of new settings of a client before anything else knows them.
+	Adjusting(p *Player, next in.Settings)
 
 	// False stops what is about to happen.
 	Kicking(p *Player, reason *text.Text) bool
@@ -50,6 +55,19 @@ type Events interface {
 	Teleporting(p *Player, to *Place, cause string) bool
 	Command(p *Player, line *string) bool
 }
+
+// Mistake is why somebody cannot go somewhere, in the order of the plugin API. Warns says whether that gets into the log.
+type Mistake struct {
+	Why   uint8
+	Warns bool
+}
+
+const (
+	IntoTheUnknown uint8 = iota // a chunk that is not loaded
+	TooQuickly
+	Wrongly
+	IntoBlock
+)
 
 // Said is a chat message on its way to the players.
 type Said struct {
@@ -87,10 +105,12 @@ func (NoEvents) Departed(*Visitor, bool)    {}
 func (NoEvents) Arriving(context.Context, *Visitor, bool, func() (Place, error)) (func(*Place), text.Text, error) {
 	return nil, text.Text{}, nil
 }
-func (NoEvents) Settling(*Player, *Place)                 {}
-func (NoEvents) Shown(*Player, bool)                      {}
-func (NoEvents) Jumping(*Player, *Place) (Place, bool)    { return Place{}, true }
-func (NoEvents) Kicking(*Player, *text.Text) bool         { return true }
-func (NoEvents) Moving(*Player, *Place) bool              { return true }
-func (NoEvents) Teleporting(*Player, *Place, string) bool { return true }
-func (NoEvents) Command(*Player, *string) bool            { return true }
+func (NoEvents) Settling(*Player, *Place)                  {}
+func (NoEvents) Shown(*Player, bool)                       {}
+func (NoEvents) Jumping(*Player, *Place) (Place, bool)     { return Place{}, true }
+func (NoEvents) Failing(*Player, geom.Vec3, *Mistake) bool { return false }
+func (NoEvents) Adjusting(*Player, in.Settings)            {}
+func (NoEvents) Kicking(*Player, *text.Text) bool          { return true }
+func (NoEvents) Moving(*Player, *Place) bool               { return true }
+func (NoEvents) Teleporting(*Player, *Place, string) bool  { return true }
+func (NoEvents) Command(*Player, *string) bool             { return true }

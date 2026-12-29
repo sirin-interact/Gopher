@@ -192,5 +192,12 @@ func (s *Screen) Crafter(st Station, c *Crafter) *Window {
 			c.Slots.Set(i, item.Stack{}) // so that whoever watches the slots hears of it
 		}
 	}
+	w.tune = func(what int, v int32) bool {
+		if what >= crafterSlots {
+			return false
+		}
+		w.toggle(what, v == 0)
+		return true
+	}
 	return w
 }

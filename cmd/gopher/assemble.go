@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"image/png"
 	"maps"
@@ -47,6 +48,8 @@ const (
 	iconSide   = 64
 	fastest    = 1 // compression level
 	complaints = time.Second
+
+	settleEvery = 20 * time.Second
 )
 
 // assemble builds everything that needs the version data. It runs on the tick goroutine.
@@ -151,7 +154,10 @@ func (s *site) openFiles() (*archive, error) {
 	// Changes come from the tick goroutine, which must not wait for the disk.
 	later := func(f func()) { s.background.Go(context.Background(), 0, func(context.Context, func()) { f() }) }
 	f.names.WriteLater(later, func(err error) { s.log.Warnf("Names of players could not be noted: %v", err) })
-	f.keeper = c.Keeper(later, func(err error) { s.log.Warnf("The next start will not know what was changed: %v", err) })
+	f.keeper = c.Keeper(later, func(err error) {
+		s.log.Warnf("The next start only knows what was changed when the file can be written until then: %v", err)
+	})
+	unsettled := []func() error{f.names.Settle, f.keeper.Settle}
 	for _, l := range []struct {
 		name string
 		kind store.ListKind
@@ -167,12 +173,36 @@ func (s *site) openFiles() (*archive, error) {
 		if err := list.Create(); err != nil {
 			s.log.Warnf("%v", err)
 		}
-		list.WriteLater(later, func(err error) { s.log.Errorf("The last changes will be lost when the server stops: %v", err) })
+		list.WriteLater(later, func(err error) { s.log.Errorf("The last changes wait until the file can be written: %v", err) })
+		unsettled = append(unsettled, list.Settle)
 		if *l.to = list; l.kind == store.Whitelist {
 			f.guests = list
 		}
 	}
+	s.unsettled.Store(&unsettled)
 	return f, nil
+}
+
+// settle writes the lists and settings that could not be written when they changed, for example because the disk was full.
+func (s *site) settle() error {
+	var errs []error
+	if all := s.unsettled.Load(); all != nil {
+		for _, f := range *all {
+			errs = append(errs, f())
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *site) settleAgain(quit <-chan struct{}) {
+	for {
+		select {
+		case <-quit:
+			return
+		case <-time.After(settleEvery):
+			_ = s.settle() // the first failure is in the log
+		}
+	}
 }
 
 // links is everything between the game and the sockets.

@@ -244,7 +244,9 @@ func (s *Entities) takeOrb(p *Player, e *entity.Entity, o *Orb) {
 	if p.orbPause > 0 || !s.env.Listener.Gathering(p, e) || !alive(e) || !alive(p.Entity) || p.Dead() {
 		return
 	}
-	p.orbPause = orbPause
+	if p.orbPause = max(s.env.Listener.Sated(p, orbPause), 0); !alive(e) || !alive(p.Entity) || p.Dead() {
+		return
+	}
 	s.taken(e, p.Entity, 1)
 	o.Count--
 	if o.Count <= 0 {

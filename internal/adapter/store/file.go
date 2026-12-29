@@ -72,6 +72,19 @@ func overwrite(name string, content []byte, cause error) (err error) {
 	return errors.Join(err, f.Sync(), f.Close())
 }
 
+// locked returns an error for a file that its owner has made read-only. Another one could take its place all the same.
+func locked(name string) error {
+	about, err := os.Stat(name)
+	if err != nil || about.Mode().Perm()&0o222 != 0 {
+		return nil
+	}
+	f, err := os.OpenFile(name, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
 // dropUnfinished deletes what a process that was killed has begun to write. Nobody may write to the folders meanwhile.
 func dropUnfinished(folders ...string) {
 	for _, folder := range folders {

@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -32,6 +33,8 @@ type Screens struct {
 	Rest Windows
 	// Maps knows the maps of the server. While it is nil, a cartography table only copies them.
 	Maps container.Maps
+	// Worn is asked before an anvil wears off, and may be nil.
+	Worn func(p *entities.Player, w *container.Window, now registry.State, to *registry.State) bool
 }
 
 var _ Windows = (*Screens)(nil)
@@ -151,7 +154,11 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 	case blocks.Crafting:
 		window = screen.CraftingTable(st)
 	case blocks.Anvil:
-		st.Used = func() { s.Blocks.AnvilUsed(at.Level, at.Pos) }
+		st.Used = func() {
+			s.Blocks.AnvilUsed(at.Level, at.Pos, func(now registry.State, to *registry.State) bool {
+				return s.Worn == nil || s.Worn(p, window, now, to)
+			})
+		}
 		window = screen.Anvil(st)
 	case blocks.Enchanting:
 		window = screen.EnchantingTable(st, func() int32 { return s.Blocks.EnchantingPower(at.Level, at.Pos) })

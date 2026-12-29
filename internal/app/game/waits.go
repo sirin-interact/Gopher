@@ -64,7 +64,7 @@ func (g *Game) reachHome(p *entities.Player, done func(error)) {
 			if l.dim.Key == home.Dim && l.level != nil {
 				g.within(g.limits.home, func(done func(error)) { g.chunks.Request(l.level, home.Pos.Chunk(), false, done) }, func(err error) {
 					if errors.Is(err, chunks.ErrAbsent) && p.Home == home {
-						p.Home = nil
+						g.entities.SetHome(p, nil, entities.HomeIsGone)
 					}
 					done(err)
 				})
