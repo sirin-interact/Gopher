@@ -11,14 +11,12 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
 )
 
-const (
-	lookup   = "https://api.minecraftservices.com/minecraft/profile/lookup/name/"
-	maxReply = 1 << 16
-)
+const maxReply = 1 << 16
 
 var (
 	ErrUnknown = errors.New("no account has this name")
@@ -26,8 +24,12 @@ var (
 	accountName = regexp.MustCompile(`^[A-Za-z0-9_]{1,16}$`)
 )
 
-// Service asks Mojang.
-type Service struct{ Client *http.Client }
+// Service asks those who know the accounts. Where returns the address that a name completes, and that of an interface for lists of
+// names, which is asked instead if there is one.
+type Service struct {
+	Client *http.Client
+	Where  func(context.Context) (name, names string, err error)
+}
 
 // Lookup returns the account with a name, in any case.
 func (s Service) Lookup(ctx context.Context, name string) (port.Profile, error) {
@@ -42,9 +44,20 @@ func (s Service) ask(ctx context.Context, name string) (p port.Profile, err erro
 	if !accountName.MatchString(name) {
 		return p, ErrUnknown
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, lookup+url.PathEscape(name), nil)
+	one, many, err := s.Where(ctx)
 	if err != nil {
 		return p, err
+	}
+	method, address, body := http.MethodGet, one+url.PathEscape(name), ""
+	if many != "" {
+		method, address, body = http.MethodPost, many, `["`+name+`"]`
+	}
+	request, err := http.NewRequestWithContext(ctx, method, address, strings.NewReader(body))
+	if err != nil {
+		return p, err
+	}
+	if many != "" {
+		request.Header.Set("Content-Type", "application/json")
 	}
 	reply, err := s.Client.Do(request)
 	if err != nil {
@@ -59,7 +72,18 @@ func (s Service) ask(ctx context.Context, name string) (p port.Profile, err erro
 		return p, errors.New(reply.Status)
 	}
 	var found struct{ ID, Name string }
-	if err := json.NewDecoder(io.LimitReader(reply.Body, maxReply)).Decode(&found); err != nil {
+	answer := json.NewDecoder(io.LimitReader(reply.Body, maxReply))
+	if many == "" {
+		err = answer.Decode(&found)
+	} else {
+		list := []struct{ ID, Name string }{}
+		if err = answer.Decode(&list); err == nil && len(list) == 0 {
+			return p, ErrUnknown
+		} else if err == nil {
+			found = list[0]
+		}
+	}
+	if err != nil {
 		return p, err
 	}
 	id, err := hex.DecodeString(found.ID)

@@ -331,7 +331,8 @@ func (s *site) loginOptions() login.Options {
 		o.Proxy, o.Online = auth.Bungee{}, c.BungeeCord.Online
 	case c.OnlineMode:
 		mojang := auth.NewMojang()
-		mojang.Client, mojang.Down, mojang.CheckAddr = sessionClient(mojang.Client), c.Kick.AuthenticationDown, c.SameAddress
+		mojang.Client, mojang.Down, mojang.CheckAddr = s.directory.Client, c.Kick.AuthenticationDown, c.SameAddress
+		mojang.Directory = s.directory
 		o.Auth, o.Online = mojang, true
 	}
 	return o
@@ -404,11 +405,19 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 		o.Plugins = s.pluginAccess(online)
 	}
 	if online {
-		client := sessionClient(auth.NewMojang().Client)
-		o.Lookup = profiles.Service{Client: client}.Lookup
-		s.chatKeys = auth.NewKeys(client, auth.PublicKeys, chatKeysFile, s.log.Warnf)
-		go s.chatKeys.Await(context.Background()) // so that there is less to wait for at the end of the start
-		o.Notary = s.chatKeys
+		directory := s.directory
+		o.Lookup = profiles.Service{Client: directory.Client, Where: func(ctx context.Context) (string, string, error) {
+			at, err := directory.Services(ctx)
+			return at.Name, at.Names, err
+		}}.Lookup
+		if directory.Elsewhere.Checks() {
+			s.chatKeys = auth.NewKeys(directory, chatKeysFile, s.log.Warnf)
+			go s.chatKeys.Await(context.Background()) // so that there is less to wait for at the end of the start
+			o.Notary = s.chatKeys
+		}
+		if elsewhere := directory.Elsewhere.String(); elsewhere != "" {
+			s.log.Infof("%s knows the accounts of players, not Mojang", elsewhere)
+		}
 	}
 	return o, nil
 }
