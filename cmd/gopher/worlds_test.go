@@ -81,8 +81,8 @@ func TestWorldsOfPluginsOfAnOlderServer(t *testing.T) {
 	}
 }
 
-// writeSky gives a world a datapack with a dimension that is higher than all of the game, and with one that cannot be opened.
-func writeSky(t *testing.T, k *kit, level string) {
+// writeSky makes a datapack with a dimension that is higher than all of the game, and with one that cannot be opened.
+func writeSky(t *testing.T, k *kit, pack string) {
 	t.Helper()
 	var kind map[string]any
 	content, _ := k.data.File("data/minecraft/dimension_type/overworld.json")
@@ -95,7 +95,6 @@ func writeSky(t *testing.T, k *kit, level string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pack := filepath.Join(level, "datapacks", "sky")
 	format := strings.ReplaceAll(k.data.Version.Packs, ".", ",")
 	for name, content := range map[string]string{
 		"pack.mcmeta":                        `{"pack":{"description":"a sky","min_format":[` + format + `],"max_format":[` + format + `]}}`,
@@ -113,7 +112,7 @@ func writeSky(t *testing.T, k *kit, level string) {
 func TestDimensionsOfADatapack(t *testing.T) {
 	eachVersion(t, func(t *testing.T, k *kit) {
 		dir := k.folder(t, "gamemode=creative\n")
-		writeSky(t, k, filepath.Join(dir, "world"))
+		writeSky(t, k, filepath.Join(dir, "world", "datapacks", "sky"))
 		stop := func(r *running) { // which has something to complain about
 			r.command("stop")
 			r.wantEnd(exitOK)

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/tools/bots/client"
@@ -27,6 +28,7 @@ func testFounder(t *testing.T, k *kit) {
 	own.args = hostOptions
 	k = &own
 	dir := k.pluginFolder(t, "function-permission-level=4\n", jar)
+	writeSky(t, k, filepath.Join(dir, "plugins", "Founder", "sky"))
 	r := k.start(t, dir)
 	for _, line := range []string{
 		"known=true", "found=", "added=founder:x 1", "added=founder:swift 1 [mainhand]", "soft=17", "swift=3 7 11 true true", "sharpness=20", "sword=true",
@@ -68,6 +70,13 @@ func testFounder(t *testing.T, k *kit) {
 	r.command("setblock 0 100 0 coal_ore")
 	r.command("execute if block 0 100 0 #founder:ores run say the tag of the pack counts")
 	r.says("the tag of the pack counts")
+
+	r.command("gamemode creative Alice")
+	r.command("execute in mine:sky/high run tp Alice 8.5 630 8.5")
+	alice.until("the sky", func() bool { return alice.World() == "mine:sky/high" })
+	alice.must("arrive", alice.Ready(soon(t)))
+	alice.seesBlock(geom.BlockPos{X: 9, Y: -62, Z: 8}, "minecraft:glass")
+	r.command("minecraft:tp Alice 0 100 0")
 
 	r.command(`datapack disable "Founder/late"`)
 	r.says("Disabling data pack [Founder/late (plugin)]")

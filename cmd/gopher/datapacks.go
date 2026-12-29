@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -241,6 +242,54 @@ func (d *datapacks) load(logger log.Logger) (*registry.Data, error) {
 	var err error
 	d.data, err = versionpack.Load(d.options(packs, warn))
 	return d.data, err
+}
+
+// ofLand matches the files of a datapack that say how land is made.
+var ofLand = regexp.MustCompile(`(^|/)data/[^/]+/(worldgen|dimension|dimension_type|structure|tags/worldgen)/`)
+
+func (d *datapacks) hasLand(name string) (found bool) {
+	files, closer, err := d.openPack(name)
+	if err != nil {
+		return false
+	}
+	defer closer.Close()
+	_ = fs.WalkDir(files, ".", func(path string, _ fs.DirEntry, err error) error {
+		if err != nil || ofLand.MatchString(path) {
+			found = err == nil
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found
+}
+
+// layOut copies the datapacks that count into one folder for those who only read folders, in the order of their names. It
+// reports false when no plugin has one about land, so that the folder of the world is enough.
+func (d *datapacks) layOut(folder string) (bool, error) {
+	if err := os.RemoveAll(folder); err != nil {
+		return false, err
+	}
+	if d.safe || !slices.ContainsFunc(d.plugins, func(p plugapi.FoundPack) bool { return d.hasLand(p.Name) }) {
+		return false, nil
+	}
+	names, err := d.chosen(func(error) {})
+	if err != nil {
+		return false, err
+	}
+	for i, name := range names {
+		if !strings.Contains(name, "/") {
+			continue
+		}
+		files, closer, err := d.openPack(name)
+		if err != nil {
+			continue // the owner knows from reading the data
+		}
+		err = os.CopyFS(filepath.Join(folder, fmt.Sprintf("%04d", i)), files)
+		if err = errors.Join(err, closer.Close()); err != nil {
+			return false, fmt.Errorf("copy the datapack %s: %w", name, err)
+		}
+	}
+	return true, nil
 }
 
 func describePack(b []byte) (t text.Text, err error) {

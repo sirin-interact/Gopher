@@ -94,6 +94,14 @@ func (s *site) askEarly(ctx context.Context) error {
 			return err
 		}
 	}
-	s.helper.Renew(s.data)
+	folder := filepath.Join(helperDir, "datapacks")
+	land, err := s.shelf.layOut(folder)
+	if err != nil {
+		s.log.Warnf("New land does not know the datapacks of the plugins: %v", err)
+	}
+	if !land {
+		folder = ""
+	}
+	s.helper.Renew(s.data, folder)
 	return nil
 }
