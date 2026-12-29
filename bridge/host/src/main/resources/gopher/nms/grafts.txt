@@ -220,18 +220,26 @@ void execute(java.lang.Runnable) = Handles.execute
 static MinecraftServer getServer() = Handles.anyServer
 net.minecraft.server.level.ServerLevel overworld() = Handles.overworld
 
-parent gopher.command.CommandSource CommandSourceStack
-
-in CommandSourceStack implements io.papermc.paper.command.brigadier.CommandSourceStack net.minecraft.commands.suggestions.SuggestionContext
+in CommandSourceStack implements io.papermc.paper.command.brigadier.CommandSourceStack com.destroystokyo.paper.brigadier.BukkitBrigadierCommandSource net.minecraft.commands.suggestions.SuggestionContext
 net.minecraft.commands.arguments.ValidationWrapper getOrCreateValidationWrapper(net.minecraft.core.Holder, net.minecraft.util.context.ContextKeySet) = Handles.validation
 java.util.Collection onlinePlayerNames() = Handles.playerNames
 java.util.Collection allTeams() = Handles.noNames
 java.util.stream.Stream availableSounds() = Handles.noKeys
 java.util.stream.Stream availablePostEffects() = Handles.noKeys
-void <init>() = Handles.nothing
-org.bukkit.command.CommandSender bukkitSender
-org.bukkit.command.CommandSender getBukkitSender() = Handles.senderOf
-org.bukkit.command.CommandSender getSender() = Handles.senderOf
+org.bukkit.command.CommandSender getSender() = Sources.sender
+org.bukkit.command.CommandSender getBukkitSender() = Sources.sender
+org.bukkit.Location getLocation() = Sources.location
+org.bukkit.Location getBukkitLocation() = Sources.location
+org.bukkit.World getBukkitWorld() = Sources.world
+org.bukkit.entity.Entity getExecutor() = Sources.executor
+org.bukkit.entity.Entity getBukkitEntity() = Sources.executor
+io.papermc.paper.command.brigadier.CommandSourceStack withLocation(org.bukkit.Location) = Sources.withLocation
+io.papermc.paper.command.brigadier.CommandSourceStack withExecutor(org.bukkit.entity.Entity) = Sources.withExecutor
+org.bukkit.entity.Player getPlayerOrThrow() = Sources.playerOrThrow
+org.bukkit.entity.Entity getEntityOrThrow() = Sources.entityOrThrow
+void sendReply(net.kyori.adventure.text.ComponentLike) = Sources.reply
+void sendSuccess(net.kyori.adventure.text.ComponentLike, boolean) = Sources.success
+void sendFailure(net.kyori.adventure.text.ComponentLike) = Sources.failure
 
 class io.papermc.paper.command.brigadier.argument.SerializableArgumentMapper
 static boolean canMapToSerializable(com.mojang.brigadier.arguments.ArgumentType) = Handles.never

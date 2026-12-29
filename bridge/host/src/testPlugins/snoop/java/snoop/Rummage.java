@@ -149,6 +149,8 @@ final class Rummage {
             }
         }
         expect("The spawn", world.getSpawnLocation().getBlockX(), invoke(invoke(invoke(data, "getRespawnData"), "pos"), "getX"));
+        expect("The spawn of the level", world.getSpawnLocation().getBlockZ(),
+                invoke(invoke(invoke(invoke(level, "getLevelData"), "getRespawnData"), "pos"), "getZ"));
         Object scheduler = invoke(level, "moonrise$getChunkTaskScheduler");
         Object holder = invoke(scheduler.getClass().getField("chunkHolderManager").get(scheduler), "getChunkHolder", x, z);
         expect("The chunk of its holder", chunk, invoke(holder, "getChunkIfPresentUnchecked", new Object[] {null}));

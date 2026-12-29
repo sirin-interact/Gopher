@@ -105,9 +105,10 @@ public final class LevelAccess {
     /** What a level has to say about itself: where its spawn is. */
     public static Object respawn(Object data) {
         Object level = get(data, "level");
-        if (level == null) {
-            return call(data, Grafts.REPLACED + "getRespawnData");
-        }
+        return level == null ? call(data, Grafts.REPLACED + "getRespawnData") : spawn(level);
+    }
+
+    static Object spawn(Object level) {
         Location spawn = world(level).getSpawnLocation();
         return callStatic(type("world.level.storage.LevelData$RespawnData"), "of", call(level, "dimension"),
                 create(type("core.BlockPos"), spawn.getBlockX(), spawn.getBlockY(), spawn.getBlockZ()), spawn.getYaw(), spawn.getPitch());

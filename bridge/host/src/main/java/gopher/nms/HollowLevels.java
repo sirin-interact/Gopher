@@ -82,8 +82,11 @@ final class HollowLevels {
         Hollow.fillCollections(level);
         Hollow.fillCollections(chunks);
         Hollow.fillCollections(chunkMap);
+        Stand.Reply time = none -> world.getGameTime();
+        Stand.Reply hardness = none -> difficulty(world);
+        Stand.Reply spawn = none -> LevelAccess.spawn(level);
         Object levelData = Stand.in(type("world.level.storage.ServerLevelData"), Map.of("getLevelName", world.getName(),
-                "getGameTime", world.getGameTime(), "getDifficulty", difficulty(world)));
+                "getGameTime", time, "getDifficulty", hardness, "getRespawnData", spawn));
         set(level, "server", server);
         set(level, "thread", Official.get(server, "serverThread"));
         set(level, "registryAccess", data.access);
