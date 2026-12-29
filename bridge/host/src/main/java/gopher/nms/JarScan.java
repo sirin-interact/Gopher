@@ -10,7 +10,9 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -26,11 +28,14 @@ final class JarScan {
     private static final String INTERNALS = "net/minecraft/";
     /** Comes with the official server, too. */
     private static final String ACCOUNTS = "com/mojang/authlib/";
+    private static final String CRAFT_ENTITY = "org/bukkit/craftbukkit/entity/Craft";
     private static final String CRAFT = Differences.spigotPlace();
 
     final String plugin;
     /** Name and descriptor of each method that is called on an official class. */
     final Set<String> calls = new HashSet<>();
+    /** The descriptors with which the plugin calls getHandle, by the class behind the kind of entity. */
+    final Map<String, Set<String>> handles = new HashMap<>();
     private final Path file;
     private boolean linked;
     /** Whether it names internals like Spigot does. */
@@ -64,6 +69,7 @@ final class JarScan {
             Translation translation = Translation.of(jar, official);
             if (translation != null) {
                 calls.clear();
+                handles.clear();
                 readClasses(jar, translation);
             }
         } catch (IOException e) {
@@ -121,10 +127,17 @@ final class JarScan {
                 }
                 case 10, 11 -> {
                     int owner = offset(in, offsets, at + 1);
-                    boolean official = text(in, offsets, owner + 1).startsWith(INTERNALS);
+                    String name = text(in, offsets, owner + 1);
+                    boolean official = name.startsWith(INTERNALS);
                     if (official || isChild && owner == offset(in, offsets, self)) {
                         int type = offset(in, offsets, at + 3);
                         (official ? calls : inherited).add(text(in, offsets, type + 1) + text(in, offsets, type + 3));
+                    } else if (name.startsWith(CRAFT_ENTITY)) {
+                        int type = offset(in, offsets, at + 3);
+                        String descriptor = text(in, offsets, type + 3);
+                        if (text(in, offsets, type + 1).equals(Grafts.GET_HANDLE) && descriptor.startsWith("()L" + INTERNALS)) {
+                            handles.computeIfAbsent(name.replace('/', '.'), ignored -> new HashSet<>()).add(descriptor);
+                        }
                     }
                 }
                 default -> { }

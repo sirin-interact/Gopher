@@ -444,4 +444,10 @@ final class EntityChecks {
         same(player("Alice"), fangs.getOwner());
         fangs.remove();
     }
+
+    /** Plugins look for these classes before there is any such entity. */
+    public static void classesBehindEntitiesExistFromTheStart() throws ClassNotFoundException {
+        Class<?> type = Class.forName("org.bukkit.craftbukkit.entity.CraftHappyGhast");
+        holds(org.bukkit.entity.HappyGhast.class.isAssignableFrom(type), type + " is one");
+    }
 }

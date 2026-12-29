@@ -73,7 +73,9 @@ public final class Internals {
             translate(needed, jars(serverFolder, loader));
             Set<String> calls = new HashSet<>();
             needed.forEach(scan -> calls.addAll(scan.calls));
-            start(loader, serverFolder, calls, region, logger);
+            Grafts grafts = new Grafts();
+            needed.forEach(scan -> scan.handles.forEach(grafts::handles));
+            start(loader, serverFolder, grafts, calls, region, logger);
         } catch (IOException | UncheckedIOException e) {
             logger.log(Level.SEVERE, "Plugins that need server internals will not work", e);
         }
@@ -121,9 +123,8 @@ public final class Internals {
     }
 
     /** Makes the official classes visible and loads their data, which takes a few seconds, on a thread of its own. */
-    private static void start(ApiLoader loader, Path folder, Set<String> calls, Region region, Logger logger)
+    private static void start(ApiLoader loader, Path folder, Grafts grafts, Set<String> calls, Region region, Logger logger)
             throws IOException {
-        Grafts grafts = new Grafts();
         AccessWidener widener = new AccessWidener(calls);
         loader.extend(jars(folder, loader), new ApiLoader.Adapter() {
             @Override

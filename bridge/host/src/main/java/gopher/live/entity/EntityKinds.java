@@ -10,6 +10,7 @@ import gopher.live.world.state.SpawnerTraits;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -22,7 +23,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
 import org.bukkit.inventory.InventoryHolder;
 
-/** The classes behind the kinds of entities. Each is generated when the first entity of its kind shows up. */
+/** The classes behind the kinds of entities. Each is generated when somebody asks for it or the first entity of its kind shows up. */
 public final class EntityKinds {
     private static final String PREFIX = "org.bukkit.craftbukkit.entity.Craft";
     /** What an interface needs beyond the table of properties. The first one that has a method wins. */
@@ -112,6 +113,8 @@ public final class EntityKinds {
     private EntityKinds() {}
 
     public static void prepare() {
+        Synthesizer synthesizer = HostContext.current().synthesizer();
+        Arrays.stream(EntityType.values()).filter(type -> type != EntityType.PLAYER).forEach(type -> register(synthesizer, type));
         for (EntityType type : List.of(EntityType.ITEM, EntityType.FALLING_BLOCK)) {
             FACTORIES.computeIfAbsent(type, EntityKinds::factory);
         }
