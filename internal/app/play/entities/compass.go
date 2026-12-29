@@ -53,3 +53,31 @@ func (s *Entities) checkCompasses(r *room, p *Player) {
 		}
 	}
 }
+
+// Poked returns the property that a player has chosen with its debug stick for a kind of block, or nothing.
+func (s *Entities) Poked(p *Player, off bool, block key.Key) string {
+	name, _ := s.compoundPart(p.Inventory.Get(p.slot(off)), debugPart).String(string(block))
+	return name
+}
+
+// Poke remembers the property of a kind of block that a player chooses.
+func (s *Entities) Poke(p *Player, off bool, block key.Key, property string) {
+	slot := p.slot(off)
+	st := p.Inventory.Get(slot)
+	chosen := s.compoundPart(st, debugPart).Clone()
+	if chosen == nil {
+		chosen = nbt.NewCompound()
+	}
+	p.Inventory.Set(slot, s.withPart(st, debugPart, chosen.Put(string(block), property)))
+}
+
+// Recipes returns what a knowledge book teaches.
+func (s *Entities) Recipes(book item.Stack) (names []key.Key) {
+	list, _ := s.part(book, recipesPart).(*nbt.List)
+	for i := range list.Len() {
+		if name, ok := list.Items[i].(string); ok {
+			names = append(names, canonical(name))
+		}
+	}
+	return names
+}

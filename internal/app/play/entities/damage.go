@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -192,8 +193,41 @@ func (s *Entities) hurtThing(e *entity.Entity, l thing, src Source, amount float
 	}
 	if left <= 0 {
 		s.exit(e, entity.Killed)
+		if it, ok := l.(*Item); ok {
+			s.spill(e, it.Stack)
+		}
 	}
 	return true
+}
+
+const mostSpilled = 256 // stacks
+
+// spill lets the content of a shulker box or bundle fall out that is destroyed.
+func (s *Entities) spill(e *entity.Entity, st item.Stack) {
+	var inside []item.Stack
+	slots, _ := s.part(st, containerPart).(*nbt.List)
+	for c := range compounds(slots) {
+		if one, ok := c.Compound("item"); ok {
+			if st, err := s.env.Items.Decode(one); err == nil {
+				inside = append(inside, st)
+			}
+		}
+	}
+	if s.part(st, bundlePart) != nil {
+		for range mostSpilled {
+			left, one, ok := s.env.Items.Unpack(st)
+			if !ok {
+				break
+			}
+			st, inside = left, append(inside, one)
+		}
+	}
+	l := s.Level(e)
+	for i, st := range inside {
+		if i < mostSpilled && st.Count > 0 && l != nil {
+			s.DropItem(l, e.Body.Pos, geom.Vec3{}, st, 0)
+		}
+	}
 }
 
 // worn returns the health that is left after damage.

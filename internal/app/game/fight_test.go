@@ -395,6 +395,38 @@ func TestBedsOfEveryVersion(t *testing.T) {
 	})
 }
 
+func TestSticksAndBooks(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		a := r.join("Alice")
+		who, p := a.person(), a.at()
+		at := geom.BlockPos{X: int32(p.X) + 2, Y: int32(p.Y), Z: int32(p.Z)}
+		r.must(fmt.Sprintf("setblock %d %d %d minecraft:oak_log", at.X, at.Y, at.Z))
+		r.must("give Alice minecraft:knowledge_book[minecraft:recipes=['minecraft:stick']]")
+		a.push(in.Use{})
+		a.settle()
+		r.do(func() {
+			if !r.progress.Knows(who.body.Entity, "minecraft:stick") || !who.screen.Inv.Get(0).Empty() {
+				t.Errorf("Alice knows sticks %v and holds %v", r.progress.Knows(who.body.Entity, "minecraft:stick"), who.screen.Inv.Get(0))
+			}
+		})
+		r.must("op Alice")
+		r.must("gamemode creative Alice")
+		r.must("give Alice minecraft:debug_stick")
+		a.push(in.Dig{Action: in.StartDig, Pos: at, Face: geom.Up})
+		a.settle()
+		a.push(in.UseOn{Pos: at, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}})
+		a.settle()
+		if axis, ok := r.blockName(at, "axis"); !ok || axis != "z" {
+			t.Errorf("the log lies along %q", axis)
+		}
+		for _, what := range []string{"select", "update"} {
+			if !has(a, func(m *out.SystemChat) bool { return m.ActionBar && strings.Contains(plain(m.Text), what) }) {
+				t.Errorf("nobody tells Alice about %s", what)
+			}
+		}
+	})
+}
+
 func TestStrawBeds(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
 		if r.data.ID("minecraft:block", "minecraft:straw_bed") < 0 {
