@@ -273,6 +273,7 @@ func (g *Game) handle() {
 	on(g, func(p *person, m in.Click) { p.screen.Click(m) })
 	on(g, func(p *person, m in.CloseContainer) { p.screen.Closed(m) })
 	on(g, func(p *person, m in.ContainerButton) { p.screen.Button(m) })
+	on(g, func(p *person, m in.ToggleSlot) { p.screen.Toggle(m) })
 	on(g, func(p *person, m in.CreativeSlot) { p.screen.Creative(m) })
 	on(g, func(p *person, m in.Rename) { p.screen.Rename(m) })
 	on(g, func(p *person, m in.Trade) { p.screen.ChooseOffer(m) })
