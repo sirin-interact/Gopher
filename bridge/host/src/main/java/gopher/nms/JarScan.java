@@ -58,10 +58,10 @@ final class JarScan {
         return linked;
     }
 
-    /** Finds the calls once more under the names that the methods have here. */
+    /** Finds the calls of a foreign plugin once more under the names that the methods have here. */
     void translate(ClassIndex official) {
-        try (JarFile jar = foreign ? new JarFile(file.toFile(), false) : null) {
-            Translation translation = foreign ? Translation.of(jar, official) : null;
+        try (JarFile jar = new JarFile(file.toFile(), false)) {
+            Translation translation = Translation.of(jar, official);
             if (translation != null) {
                 calls.clear();
                 readClasses(jar, translation);
