@@ -191,7 +191,10 @@ func (g *Game) renewed(file []byte) (c *nbt.Compound, changed bool, err error) {
 		return c, false, nil
 	}
 	if s, err := structure.Read(g.data, c); err == nil && s.Unknown == 0 && (from >= componentsSince || !s.HasData()) {
-		return c, false, nil
+		if s.Renamed == 0 {
+			return c, false, nil
+		}
+		return structure.Write(g.data, s, ""), true, nil
 	}
 	now, err := g.renewStructure(from, c)
 	if err != nil {

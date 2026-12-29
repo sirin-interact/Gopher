@@ -1,10 +1,15 @@
 package versionpack
 
 import (
+	"bytes"
+	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 const bundleVersion = 1
@@ -14,6 +19,8 @@ type fileSet struct {
 	files map[string][]byte
 	tags  map[string][]tagFile // every layer of a tag file, lowest priority first
 	paths []string             // sorted keys of files, set by seal
+
+	altered []string // paths that datapacks have brought, sorted
 }
 
 func parseBundle(b []byte) (*fileSet, error) {
@@ -104,4 +111,28 @@ func (s *fileSet) list(prefix string) []string {
 		return 1
 	})
 	return s.paths[from : from+n : from+n]
+}
+
+// Bundle writes the files that datapacks have brought in the form of the vanilla ones. Its tags replace those of the same name.
+func Bundle(d *registry.Data) []byte {
+	names := slices.DeleteFunc(slices.Clone(d.Changed()), func(name string) bool {
+		doc, ok := d.File(name)
+		return !ok || strings.HasSuffix(name, ".json") && (!bytes.HasPrefix(bytes.TrimLeft(doc, " \t\r\n"), []byte("{")) || !json.Valid(doc))
+	})
+	index := binary.LittleEndian.AppendUint32([]byte("GVPD"), bundleVersion)
+	index = binary.LittleEndian.AppendUint32(index, uint32(len(names)))
+	var text, bodies []byte
+	for _, name := range names {
+		index = binary.LittleEndian.AppendUint32(index, uint32(len(text)))
+		index = binary.LittleEndian.AppendUint32(index, uint32(len(bodies)))
+		doc, _ := d.File(name)
+		if text = append(text, name...); isTag(name) && len(doc) > 1 {
+			bodies = append(bodies, `{"replace":true,`...)
+			doc = doc[1:]
+		}
+		bodies = append(bodies, doc...)
+	}
+	index = binary.LittleEndian.AppendUint32(index, uint32(len(text)))
+	index = binary.LittleEndian.AppendUint32(index, uint32(len(bodies)))
+	return slices.Concat(index, text, bodies)
 }

@@ -74,7 +74,7 @@ func TestTypeNames(t *testing.T) {
 	}
 	same(t, "types", slices.Sorted(maps.Keys(used)), strings.Fields(`block_pos block_predicate block_state bool column_pos component context_float_provider context_int_provider
 		dimension double entity entity_anchor float float_range function game_profile gamemode greedy_string heightmap int_range integer item_predicate
-		item_slot item_slots item_stack loot_predicate loot_table message nbt_compound_tag nbt_path nbt_tag objective objective_criteria operation resource
+		item_slot item_slots item_stack loot_modifier loot_predicate loot_table message nbt_compound_tag nbt_path nbt_tag objective objective_criteria operation resource
 		resource_location resource_or_tag rotation score_holder scoreboard_slot slot_source style swizzle team team_color time vec2 vec3 word`)...)
 }
 

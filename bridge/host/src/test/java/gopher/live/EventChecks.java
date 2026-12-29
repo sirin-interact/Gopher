@@ -5,6 +5,7 @@ import static gopher.live.LiveChecks.elsewhere;
 import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
 import static gopher.value.Check.holds;
+import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
 import gopher.gen.Events;
@@ -30,6 +31,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
+import gopher.testing.PackWriter;
+import org.bukkit.NamespacedKey;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.StonecuttingRecipe;
+import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
+import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -105,6 +112,9 @@ final class EventChecks {
             if (kind.number() == Events.ChunkGenerate.NUMBER) { // needs a world with a generator, see TerrainChecks
                 continue;
             }
+            if (kind.number() == Events.DataRenewed.NUMBER) { // needs a real bundle, see dataIsRenewed
+                continue;
+            }
             if (kind.number() == Events.PlayerOpenSign.NUMBER) { // needs the signs of a real pack
                 continue;
             }
@@ -129,6 +139,38 @@ final class EventChecks {
         }
         core.sendEverything(false);
         same(Set.of(), failed);
+    }
+
+    private static void renew(Map<String, String> files) {
+        core.fire(Events.DataRenewed.NUMBER, out -> {
+            out.bytes(PackWriter.datapack(files));
+            out.bool(false);
+        });
+    }
+
+    public static void dataIsRenewed() {
+        needsPack();
+        NamespacedKey gem = new NamespacedKey("a", "gem");
+        NamespacedKey own = new NamespacedKey("rules", "renewed");
+        Bukkit.addRecipe(new StonecuttingRecipe(own, new ItemStack(Material.STICK), Material.DIRT));
+        Bukkit.removeRecipe(NamespacedKey.minecraft("furnace"));
+        List<String> heard = new ArrayList<>();
+        ServerResourcesReloadedEvent.getHandlerList(); // which makes the list
+        listening(event -> heard.add(event.getEventName()), () -> renew(Map.of(
+                "data/a/tags/block/soft.json", "{\"replace\":true,\"values\":[\"minecraft:dirt\"]}",
+                "data/a/recipe/gem.json", "{\"type\":\"minecraft:crafting_shapeless\",\"ingredients\":[\"minecraft:dirt\"],\"result\":{\"id\":\"minecraft:diamond\"}}",
+                "data/a/recipe/odd.json", "{\"type\":\"minecraft:crafting_shaped\"}")));
+        same(true, heard.contains("ServerResourcesReloadedEvent"));
+        same(Set.of(Material.DIRT), Bukkit.getTag("blocks", new NamespacedKey("a", "soft"), Material.class).getValues());
+        same(Material.DIAMOND, Bukkit.getRecipe(gem).getResult().getType());
+        same(null, Bukkit.getRecipe(new NamespacedKey("a", "odd")));
+        same(Material.STICK, Bukkit.getRecipe(own).getResult().getType());
+        same(null, Bukkit.getRecipe(NamespacedKey.minecraft("furnace")));
+        renew(Map.of());
+        same(null, Bukkit.getRecipe(gem));
+        same(null, Bukkit.getTag("blocks", new NamespacedKey("a", "soft"), Material.class));
+        Bukkit.removeRecipe(own);
+        Bukkit.resetRecipes();
     }
 
     /** These go to the channels of plugins and are no event of the API. */

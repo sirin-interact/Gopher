@@ -188,7 +188,7 @@ var olderIn = []struct {
 	{774, 774, "interact [interact]", "interact", "ac02000101", in.Ignored{Name: "interact"}},
 	{775, 779, "minecraft:interact", "interact", "ac02019219dffcdffe01", in.Interact{Entity: 300, Off: true, Sneaking: true,
 		At: geom.Vec3{X: 0.09998168833546961, Y: -0.2500152597204419, Z: 1.4999694805591162}}},
-	{775, 775, "spectate_entity", "spectate_entity", "ac02", in.Ignored{Name: "spectate_entity"}},
+	{775, 775, "spectate_entity", "spectate_entity", "ac02", in.Spectate{Entity: 300, Named: true}},
 	{774, 776, "player_action [hand, start destroy]", "player_action", "0000000040000030020111", in.Dig{Action: in.StartDig, Pos: near, Face: geom.Up, Seq: 17}},
 	{774, 776, "player_action [hand, abort destroy]", "player_action", "0100000040000030020111", in.Dig{Action: in.AbortDig, Pos: near, Face: geom.Up, Seq: 17}},
 	{774, 776, "player_action [hand, stop destroy]", "player_action", "0200000040000030020111", in.Dig{Action: in.FinishDig, Pos: near, Face: geom.Up, Seq: 17}},

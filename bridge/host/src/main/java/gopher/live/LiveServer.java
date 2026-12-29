@@ -3,6 +3,7 @@ package gopher.live;
 import gopher.boot.HostContext;
 import gopher.command.Selection;
 import gopher.gen.OpException;
+import gopher.gen.Renewal;
 import gopher.live.board.Boards;
 import gopher.live.board.HostCriteria;
 import gopher.live.boss.Bars;
@@ -36,6 +37,7 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -49,6 +51,8 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.key.Key;
@@ -97,6 +101,7 @@ import org.bukkit.util.CachedServerIcon;
 
 /** The server with everything that lives in the core. */
 public abstract class LiveServer extends ValueServer {
+    private static final long PAUSE = TimeUnit.MILLISECONDS.toNanos(1);
     private static final String OPERATORS = "ops";
     private static final double NANOS_PER_MILLI = 1e6;
     private static final int FARTHEST = 29_999_984;
@@ -751,6 +756,38 @@ public abstract class LiveServer extends ValueServer {
             recipes = new Recipes();
         }
         return recipes;
+    }
+
+    /** Takes over the datapacks as they are now. */
+    public void dataRenewed(byte[] files) {
+        HostContext.current().pack().renew(files);
+        forgetTags();
+        synchronized (this) {
+            if (recipes != null) {
+                recipes.renew();
+            }
+        }
+    }
+
+    /** Waits until the server has read the datapacks again. */
+    @Override
+    public void reloadData() {
+        if (!isPrimaryThread()) {
+            throw new IllegalStateException("The data can only be reloaded on the server thread");
+        }
+        try {
+            Renewal renewal = Live.core().dataRenew(0);
+            while (!renewal.done()) {
+                LockSupport.parkNanos(PAUSE);
+                renewal = Live.core().dataRenew(renewal.ticket());
+            }
+            if (renewal.file().length > 0) {
+                getLogger().severe("The datapacks stay as they are: " + new String(renewal.file(), StandardCharsets.UTF_8));
+            }
+        } catch (OpException e) {
+            Live.requireRefusal(e);
+        }
+        super.reloadData();
     }
 
     @Override

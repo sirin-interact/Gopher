@@ -169,9 +169,10 @@ func (t *Turns) MirrorX(s State) State { return turned(t.FrontBack, s) }
 
 // Fresh is what datapacks may change while the server runs.
 type Fresh struct {
-	Tags map[key.Key]map[key.Key][]ID
-	File func(path string) ([]byte, bool)
-	List func(prefix string) []string
+	Tags    map[key.Key]map[key.Key][]ID
+	File    func(path string) ([]byte, bool)
+	List    func(prefix string) []string
+	Altered []string
 }
 
 // With returns a copy that has other tags and files, so that something can be made of them before they count.
@@ -220,4 +221,12 @@ func (d *Data) List(prefix string) []string {
 		return f.List(prefix)
 	}
 	return d.Dir(prefix)
+}
+
+// Changed returns the sorted paths of the files that come from datapacks.
+func (d *Data) Changed() []string {
+	if f := d.fresh.Load(); f != nil {
+		return f.Altered
+	}
+	return d.Altered
 }

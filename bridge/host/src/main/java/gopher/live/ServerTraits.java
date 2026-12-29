@@ -2,6 +2,7 @@ package gopher.live;
 
 import gopher.gen.Pace;
 import gopher.gen.PaceChange;
+import io.papermc.paper.datapack.Datapack;
 import java.util.Collection;
 import java.util.List;
 import org.bukkit.entity.Entity;
@@ -85,22 +86,28 @@ public final class ServerTraits {
         }
     }
 
-    /** Data packs are read once, before the plugins start. */
+    /** The datapacks of the world and the one of the game. */
     public static final class Packs {
         private Packs() {}
 
-        public static void refreshPacks(Object self) {}
+        private static List<Datapack> all(boolean look) {
+            return Live.core().dataPacks(look).stream().map(info -> (Datapack) new HostDatapack(info)).toList();
+        }
+
+        public static void refreshPacks(Object self) {
+            all(true);
+        }
 
         public static Object getPack(Object self, String name) {
-            return null;
+            return all(false).stream().filter(pack -> pack.getName().equals(name)).findFirst().orElse(null);
         }
 
         public static Collection<?> getPacks(Object self) {
-            return List.of();
+            return all(false);
         }
 
         public static Collection<?> getEnabledPacks(Object self) {
-            return List.of();
+            return all(false).stream().filter(Datapack::isEnabled).toList();
         }
     }
 }

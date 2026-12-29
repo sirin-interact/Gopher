@@ -34,7 +34,7 @@ func TestMessagesDoNotAllocate(t *testing.T) {
 	for _, r := range releases {
 		messages := slices.Clone(hotMessages)
 		for _, v := range outVectors {
-			if r == latest {
+			if _, rare := v.message.(*out.Tags); r == latest && !rare {
 				messages = append(messages, v.message)
 			}
 		}

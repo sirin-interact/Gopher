@@ -69,6 +69,8 @@ type DatapackStore interface {
 	// ReadDatapacks reads those with the given names, lowest priority first. It fails when one of them is damaged. warn hears of
 	// mistakes that spoil only a part of them.
 	ReadDatapacks(names []string, warn func(error)) (*registry.Fresh, error)
+	// Bundle returns the files in which data differs from that of the game, in the form that plugins read.
+	Bundle(*registry.Data) []byte
 	// MakeDatapack creates an empty one. It fails with fs.ErrExist when there is one of this name.
 	MakeDatapack(name string, about text.Text) error
 }

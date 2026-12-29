@@ -452,6 +452,15 @@ op 701 structure.put(name str, file opt<bytes>) main T3;
 struct Renewal { ticket i64; done bool; file bytes; }
 op 702 structure.renew(ticket i64, file bytes) -> Renewal sync T3;
 
+// ---- datapacks -------------------------------------------------------------------------------------------------------
+// Reads the datapacks again, in the same way. The file is empty when that worked, and says why it did not otherwise.
+op 703 data.renew(ticket i64) -> Renewal sync T3;
+struct PackInfo { name str; about text; own bool; enabled bool; problem str; }
+// With look, the server looks at the disk again before it answers.
+op 704 data.packs(look bool) -> list<PackInfo> sync T3;
+// Lets a datapack count or not, a little later.
+op 705 data.enable(name str, on bool) main T3;
+
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
 event 2 PlayerQuit main E0 { p player; mut message opt<text>; reason u8; }
@@ -636,3 +645,9 @@ event 252 BeaconEffect main cancel E2 { w world; block pos; p player; primary bo
 // Slots count as in entity.inventory, 40 for the off hand.
 event 253 PlayerEditBook main cancel E2 { p player; slot i32; old item; mut now item; mut signs bool; }
 event 254 PlayerNameEntity main cancel E2 { p player; id entity; mut name opt<text>; mut target entity; mut keeps bool; }
+
+// ---- events: datapacks and spectators ------------------------------------------------------------------------------
+// The datapacks were read again. files is a bundle with all files in which they differ from those of the game.
+event 300 DataRenewed main E1 { files bytes; plugin bool; }
+// A spectator begins or ends to look through the eyes of an entity. was and now are nobody for its own eyes.
+event 301 PlayerSpectate main cancel E2 { p player; was entity; mut now entity; }

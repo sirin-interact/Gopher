@@ -183,6 +183,7 @@ func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)
 			added[name] = p.Name
 		}
 	}
+	files.altered = slices.Sorted(maps.Keys(added))
 	if s.live != nil {
 		s.reportEntries(files, added, warn)
 		return nil

@@ -316,7 +316,7 @@ public abstract class HostServer implements Server {
         PluginHost.current().permissionFile().reload();
     }
 
-    /** Data packs stay as they are, but plugins count on being asked for their commands again. */
+    /** Plugins count on being asked for their commands again. */
     @Override
     public void reloadData() {
         if (!isPrimaryThread()) {
@@ -366,6 +366,11 @@ public abstract class HostServer implements Server {
             known = earlier == null ? known : earlier;
         }
         return (Tag<T>) known;
+    }
+
+    /** Whoever holds a tag of before keeps it as it was. */
+    protected void forgetTags() {
+        tags.clear();
     }
 
     @Override

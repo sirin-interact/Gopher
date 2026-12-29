@@ -1,14 +1,18 @@
 package cmds
 
 import (
+	"maps"
 	"math"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -19,7 +23,24 @@ type Locator interface {
 	Locate(l *tick.Level, from geom.BlockPos, biome bool, name string, done func(at *geom.BlockPos, found key.Key))
 }
 
+// Interests finds blocks that villagers and bees care about.
+type Interests interface {
+	// Nearest calls done on the tick goroutine, maybe later, with nil when there is none near enough.
+	Nearest(l *tick.Level, from geom.BlockPos, kinds []registry.ID, done func(at *geom.BlockPos, kind registry.ID))
+}
+
+const interests = "minecraft:point_of_interest_type"
+
 func (c *Commands) addLocate() {
+	locate := builtin("locate", command.Gamemaster)
+	if c.env.Interests != nil && len(c.env.Data.Interests) > 0 {
+		locate.Then(command.Word("poi").Then(command.Arg("poi", command.Listed(interests, "", func() []key.Key { return c.env.Data.Reg[interests].Keys }, func() []key.Key { return slices.Collect(maps.Keys(c.env.Data.TagsOf(interests))) })).Do(c.inLevel(c.locateInterest))))
+	}
+	defer func() {
+		if len(locate.Children) > 0 {
+			c.add(locate)
+		}
+	}()
 	if c.env.Locator == nil {
 		return
 	}
@@ -32,7 +53,31 @@ func (c *Commands) addLocate() {
 			func() []key.Key { return c.fileNames(folder, ".json") }, func() []key.Key { return c.fileNames("tags/"+folder, ".json") })).
 			Do(c.inLevel(func(src *Source, line *command.Context) (int, error) { return c.locate(src, line, name, biome) })))
 	}
-	c.add(builtin("locate", command.Gamemaster).Then(word("structure", false, "commands.locate.structure.invalid"), word("biome", true, "")))
+	locate.Then(word("structure", false, "commands.locate.structure.invalid"), word("biome", true, ""))
+}
+
+func (c *Commands) locateInterest(src *Source, line *command.Context) (int, error) {
+	name, from := command.Value[string](line, "poi"), command.BlockAt(src.Pos)
+	kinds := []registry.ID{c.env.Data.ID(interests, key.Key(name))}
+	if tag, ok := strings.CutPrefix(name, "#"); ok {
+		kinds = c.env.Data.TagsOf(interests)[key.Key(tag)]
+	}
+	return c.awaits(src, line.Line, func(done func(ending)) {
+		c.env.Interests.Nearest(src.Level, from, kinds, func(at *geom.BlockPos, kind registry.ID) {
+			done(func(src *Source) (int, error) {
+				if at == nil {
+					return 0, command.Fail("commands.locate.poi.not_found", name)
+				}
+				shown := name
+				if name[0] == '#' {
+					shown += " (" + string(c.env.Data.Reg[interests].Key(kind)) + ")"
+				}
+				away := int(math.Hypot(float64(at.X)-float64(from.X), float64(at.Z)-float64(from.Z)))
+				c.answer(src, "commands.locate.poi.success", text.Plain(shown), wayTo(*at, strconv.Itoa(int(at.Y))), away)
+				return away, nil
+			})
+		})
+	})
 }
 
 // locate answers when the search is over, because that can take minutes. Until then the command counts as done.

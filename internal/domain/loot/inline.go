@@ -1,6 +1,7 @@
 package loot
 
 import (
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
@@ -39,4 +40,20 @@ func (t *Tables) Number(v any, folder string) (whole func(*Context) int32, real 
 	}
 	x := readNumber(n)
 	return x.whole, x.real, n.Err()
+}
+
+// Modifier returns what changes stacks, which a command names or writes out.
+func (t *Tables) Modifier(v any) (func(*Context, item.Stack) item.Stack, error) {
+	p, n := t.parser, datafile.Of(v)
+	if name, ok := v.(key.Key); ok {
+		var err error
+		if n, err = p.file("item_modifier", name); err != nil {
+			return nil, err
+		}
+	}
+	apply := p.modifiers(n)
+	if apply == nil {
+		apply = unchanged
+	}
+	return apply, n.Err()
 }

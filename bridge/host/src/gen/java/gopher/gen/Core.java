@@ -2364,4 +2364,34 @@ public final class Core {
         In ans = port.call(702);
         return Renewal.read(ans);
     }
+
+    /** Op 703, sync. */
+    public Renewal dataRenew(long ticket) {
+        Stack.check(703);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i64(ticket);
+        In ans = port.call(703);
+        return Renewal.read(ans);
+    }
+
+    /** Op 704, sync. */
+    public List<PackInfo> dataPacks(boolean look) {
+        Stack.check(704);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.bool(look);
+        In ans = port.call(704);
+        return ans.list(PackInfo::read);
+    }
+
+    /** Op 705, main. */
+    public void dataEnable(String name, boolean on) {
+        Stack.check(705);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.str(name);
+        req.bool(on);
+        port.call(705);
+    }
 }

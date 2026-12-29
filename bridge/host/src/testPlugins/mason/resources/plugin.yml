@@ -1,0 +1,7 @@
+name: Mason
+version: 1.0
+main: mason.MasonPlugin
+api-version: '1.21'
+commands:
+  mason:
+    permission: mason.use

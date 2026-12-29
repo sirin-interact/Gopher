@@ -844,7 +844,7 @@ public final class MemoryCore implements Link {
                     runEdits(op, in, out);
                 }
             }
-            case 5, 6 -> extras.run(op, in, out);
+            case 5, 6, 7 -> extras.run(op, in, out);
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
     }

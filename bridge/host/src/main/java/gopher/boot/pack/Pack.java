@@ -23,8 +23,11 @@ public final class Pack {
     private static final String JSON = ".json";
 
     private final PackTables tables;
-    private final List<Datapack> datapacks = new ArrayList<>();
-    private final Set<String> namespaces = new TreeSet<>();
+    /** Of the game, and then of the server. Nobody changes the lists once others can see them. */
+    private volatile List<Datapack> datapacks = List.of();
+    private volatile Set<String> namespaces = Set.of();
+    /** The entries of registries, which stay as they were at the start when the datapacks change. */
+    private final Map<String, List<String>> fixed = new ConcurrentHashMap<>();
     private final Map<String, List<String>> registries = new HashMap<>();
     private final Map<String, Map<String, Set<String>>> tags = new ConcurrentHashMap<>();
 
@@ -69,13 +72,32 @@ public final class Pack {
     }
 
     private void add(Datapack datapack) {
-        datapacks.add(datapack);
-        for (String path : datapack.paths()) {
-            String[] parts = path.split("/", 3);
-            if (parts.length == 3 && parts[0].equals("data")) {
-                namespaces.add(parts[1]);
+        List<Datapack> all = new ArrayList<>(datapacks);
+        all.add(datapack);
+        use(all);
+    }
+
+    private void use(List<Datapack> all) {
+        Set<String> spaces = new TreeSet<>();
+        for (Datapack each : all) {
+            for (String path : each.paths()) {
+                String[] parts = path.split("/", 3);
+                if (parts.length == 3 && parts[0].equals("data")) {
+                    spaces.add(parts[1]);
+                }
             }
         }
+        namespaces = spaces;
+        datapacks = all;
+        tags.clear();
+    }
+
+    /** Takes over other datapacks of the server while it runs. */
+    public synchronized void renew(byte[] bundle) {
+        if (fixed.isEmpty()) {
+            registries.keySet().forEach(name -> fixed.put(name, keys(name)));
+        }
+        use(List.of(datapacks.getFirst(), new Datapack(ByteBuffer.wrap(bundle))));
     }
 
     public PackTables tables() {
@@ -88,6 +110,10 @@ public final class Pack {
 
     /** Keys in the order of their network ids. Entries that only a server datapack has follow at the end, by name. */
     public List<String> keys(String registry) {
+        List<String> settled = fixed.get(registry);
+        if (settled != null) {
+            return settled;
+        }
         List<String> keys = registries.getOrDefault(registry, List.of());
         Set<String> known = new LinkedHashSet<>(keys);
         known.addAll(filesOf(registry));

@@ -50,19 +50,44 @@ public final class Recipes {
 
     private final Map<NamespacedKey, Recipe> recipes = Collections.synchronizedMap(new LinkedHashMap<>());
 
-    /** What the version brings. */
-    private final Map<NamespacedKey, Recipe> usual;
+    /** What the version and the datapacks bring. */
+    private Map<NamespacedKey, Recipe> usual;
 
     public Recipes() {
+        recipes.putAll(files());
+        usual = Map.copyOf(recipes);
+    }
+
+    private static Map<NamespacedKey, Recipe> files() {
+        Map<NamespacedKey, Recipe> found = new LinkedHashMap<>();
         Pack pack = HostContext.current().pack();
         for (String name : pack.keys(REGISTRY)) {
             NamespacedKey key = NamespacedKey.fromString(name);
-            Recipe recipe = read(key, pack.element(REGISTRY, name));
-            if (recipe != null) {
-                recipes.put(key, recipe);
+            try {
+                Recipe recipe = read(key, pack.element(REGISTRY, name));
+                if (recipe != null) {
+                    found.put(key, recipe);
+                }
+            } catch (RuntimeException e) {
+                Live.logger().fine("Plugins do not see the recipe " + name + " of a datapack: " + e); // the server has said what is wrong
             }
         }
-        usual = Map.copyOf(recipes);
+        return found;
+    }
+
+    /** Follows the datapacks. What plugins have added and removed stays so. */
+    public void renew() {
+        Map<NamespacedKey, Recipe> now = files();
+        synchronized (recipes) {
+            Map<NamespacedKey, Recipe> added = new LinkedHashMap<>(recipes);
+            added.entrySet().removeIf(entry -> usual.get(entry.getKey()) == entry.getValue());
+            Map<NamespacedKey, Recipe> all = new LinkedHashMap<>(now);
+            usual.keySet().stream().filter(key -> !recipes.containsKey(key)).forEach(all::remove);
+            all.putAll(added);
+            recipes.clear();
+            recipes.putAll(all);
+        }
+        usual = Map.copyOf(now);
     }
 
     public Collection<Recipe> all() {

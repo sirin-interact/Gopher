@@ -9,6 +9,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -154,6 +155,64 @@ func (p *packs) Find(done func([]cmds.Pack, error)) {
 	})
 }
 
+// Packs, Begin and Enable are for plugins.
+func (p *packs) Packs(look bool) []cmds.Pack {
+	if look {
+		p.Find(func([]cmds.Pack, error) {})
+	}
+	return p.known
+}
+
+func (p *packs) Begin() (<-chan struct{}, func() error) {
+	enabled, disabled := p.chosen()
+	ready := make(chan struct{})
+	var (
+		data *readData
+		err  error
+	)
+	go func() {
+		defer close(ready)
+		data, err = p.read(nil, enabled, disabled)
+	}()
+	return ready, func() error {
+		if err == nil {
+			p.apply(data)
+		}
+		return err
+	}
+}
+
+func (p *packs) Enable(name string, on bool) error {
+	i := slices.IndexFunc(p.known, func(x cmds.Pack) bool { return x.Name == name })
+	switch {
+	case i < 0:
+		return fmt.Errorf("there is no datapack %q", name)
+	case p.known[i].Enabled == on:
+		return nil
+	case p.known[i].Own:
+		return fmt.Errorf("the datapack %q always counts", name)
+	}
+	var names []string
+	for _, x := range p.known {
+		if x.Enabled && x.Name != name || x.Name == name && on {
+			names = append(names, x.Name)
+		}
+	}
+	p.Use(names, func(err error) {
+		if err != nil {
+			p.log.Warnf("The datapacks stay as they are: %v", err)
+		}
+	})
+	return nil
+}
+
+func (g *Game) packsForPlugins() plugapi.DataFiles {
+	if g.packs == nil {
+		return nil
+	}
+	return g.packs
+}
+
 func (p *packs) Make(name string, about text.Text, done func(error)) {
 	aside(p.opt.Engine, findsSoon, func() (struct{}, error) { return struct{}{}, p.store.MakeDatapack(name, about) }, func(_ struct{}, err error) { done(err) })
 }
@@ -169,6 +228,8 @@ type readData struct {
 	names []string
 	fresh *registry.Fresh
 	take  []func()
+
+	bundle []byte // for plugins
 }
 
 func (p *packs) advance() {
@@ -206,8 +267,12 @@ func (p *packs) read(names, enabled, disabled []string) (d *readData, err error)
 		d.names = order(d.found, enabled, disabled)
 	}
 	for _, x := range d.found {
-		if x.Problem != "" && slices.Contains(d.names, x.Name) {
+		switch {
+		case x.Problem == "":
+		case slices.Contains(d.names, x.Name):
 			return nil, errors.New(x.Name + ": " + x.Problem)
+		case !slices.Contains(disabled, x.Name):
+			p.log.Warnf("The datapack %s stays out: %s", x.Name, x.Problem)
 		}
 	}
 	if d.fresh, err = p.store.ReadDatapacks(d.names, func(err error) { p.log.Warnf("%v", err) }); err != nil {
@@ -217,6 +282,9 @@ func (p *packs) read(names, enabled, disabled []string) (d *readData, err error)
 	goods, take, err := p.goods.Prepare(view)
 	if err != nil {
 		return nil, err
+	}
+	if p.api != nil {
+		d.bundle = p.store.Bundle(view)
 	}
 	d.take = []func(){take, p.progress.Prepare(goods.Items, goods.Loot)}
 	return d, nil
@@ -243,7 +311,10 @@ func (p *packs) apply(d *readData) {
 	for _, m := range [...]out.Message{&out.Tags{Tags: d.fresh.Tags}, p.greetings()[0]} {
 		p.publisher.Everyone(m)
 	}
-	for _, x := range p.people {
+	if p.api != nil {
+		p.api.DataRenewed(d.bundle)
+	}
+	for _, x := range slices.Clone(p.people) {
 		x.session.Promoted() // the commands have changed
 	}
 	own := 0

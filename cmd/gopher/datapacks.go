@@ -217,3 +217,5 @@ func plainTree(v any) any {
 		return v
 	}
 }
+
+func (*datapacks) Bundle(d *registry.Data) []byte { return versionpack.Bundle(d) }

@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x4de817f3d65d1a1b
+const Schema uint64 = 0xff3826ed6f29139
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -663,6 +663,23 @@ func readRenewal(args *msg.Reader) (v plugapi.Renewal) {
 	return v
 }
 
+func writePackInfo(res *msg.Writer, v plugapi.PackInfo) {
+	res.Str(v.Name)
+	res.Text(v.About)
+	res.Bool(v.Own)
+	res.Bool(v.Enabled)
+	res.Str(v.Problem)
+}
+
+func readPackInfo(args *msg.Reader) (v plugapi.PackInfo) {
+	v.Name = args.Str()
+	v.About = args.Text()
+	v.Own = args.Bool()
+	v.Enabled = args.Bool()
+	v.Problem = args.Str()
+	return v
+}
+
 func writeEffectState(res *msg.Writer, v plugapi.EffectState) {
 	res.I32(v.Type)
 	res.I32(v.Ticks)
@@ -704,7 +721,7 @@ func readMapLook(args *msg.Reader) (v plugapi.MapLook) {
 	return v
 }
 
-var ops = [703]Op{
+var ops = [706]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -915,6 +932,9 @@ var ops = [703]Op{
 	700: {Name: "structure.get", Thread: Sync, Oneway: false, run: opStructureGet},
 	701: {Name: "structure.put", Thread: Main, Oneway: false, run: opStructurePut},
 	702: {Name: "structure.renew", Thread: Sync, Oneway: false, run: opStructureRenew},
+	703: {Name: "data.renew", Thread: Sync, Oneway: false, run: opDataRenew},
+	704: {Name: "data.packs", Thread: Sync, Oneway: false, run: opDataPacks},
+	705: {Name: "data.enable", Thread: Main, Oneway: false, run: opDataEnable},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -3451,6 +3471,44 @@ func opStructureRenew(core plugapi.Core, args *msg.Reader, res *msg.Writer) erro
 	return nil
 }
 
+func opDataRenew(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	ticket := args.I64()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.DataRenew(ticket)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeRenewal(res, ret)
+	return nil
+}
+
+func opDataPacks(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	look := args.Bool()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.DataPacks(look)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writePackInfo)
+	return nil
+}
+
+func opDataEnable(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	name, on := args.Str(), args.Bool()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.DataEnable(name, on)
+	res.Reset()
+	return err
+}
+
 const (
 	CallBoot         uint16 = 1
 	CallLoad         uint16 = 2
@@ -3648,7 +3706,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [255]Event{
+var events = [302]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -3788,6 +3846,8 @@ var events = [255]Event{
 	252: {Name: "BeaconEffect", Async: false, write: eventBeaconEffect, read: answerBeaconEffect},
 	253: {Name: "PlayerEditBook", Async: false, write: eventPlayerEditBook, read: answerPlayerEditBook},
 	254: {Name: "PlayerNameEntity", Async: false, write: eventPlayerNameEntity, read: answerPlayerNameEntity},
+	300: {Name: "DataRenewed", Async: false, write: eventDataRenewed, read: answerDataRenewed},
+	301: {Name: "PlayerSpectate", Async: false, write: eventPlayerSpectate, read: answerPlayerSpectate},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -7126,6 +7186,47 @@ func answerPlayerNameEntity(args *msg.Reader, ev event.Event) error {
 	}
 	if changed&0x4 != 0 {
 		next.Keeps = args.Bool()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventDataRenewed(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.DataRenewed)
+	if !ok {
+		return false
+	}
+	res.Bytes(e.Files)
+	res.Bool(e.Plugin)
+	return true
+}
+
+func answerDataRenewed(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventPlayerSpectate(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerSpectate)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.Was)
+	res.I32(e.Now)
+	return true
+}
+
+func answerPlayerSpectate(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.PlayerSpectate)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Now = args.I32()
 	}
 	err := args.End()
 	if err == nil {

@@ -31,6 +31,12 @@ type Structure struct {
 	Palettes [][]registry.State // one is chosen by chance
 	Bodies   []Body
 	Unknown  int // entries of the palettes that this version does not know, which are air
+	Renamed  int // entries that were called something else in an earlier version
+}
+
+// renamed has the blocks of 1.13 and later that got another name and nothing else.
+var renamed = map[key.Key]key.Key{
+	"minecraft:grass": "minecraft:short_grass", "minecraft:grass_path": "minecraft:dirt_path", "minecraft:chain": "minecraft:iron_chain",
 }
 
 // Cell is a block. Data belongs to its block entity and may be nil.
@@ -115,9 +121,11 @@ func Read(d *registry.Data, c *nbt.Compound) (*Structure, error) {
 	for _, p := range palettes {
 		states := make([]registry.State, p.Len())
 		for i, v := range p.Items {
-			known := false
-			if states[i], known = readState(d, nbt.Unwrap(v)); !known {
+			known, old := false, false
+			if states[i], known, old = readState(d, nbt.Unwrap(v)); !known {
 				s.Unknown++
+			} else if old {
+				s.Renamed++
 			}
 		}
 		s.Palettes = append(s.Palettes, states)
@@ -158,7 +166,7 @@ func Read(d *registry.Data, c *nbt.Compound) (*Structure, error) {
 	return s, nil
 }
 
-func readState(d *registry.Data, v any) (registry.State, bool) {
+func readState(d *registry.Data, v any) (s registry.State, known, old bool) {
 	name, plain := v.(string)
 	var props *nbt.Compound
 	if !plain {
@@ -174,17 +182,20 @@ func readState(d *registry.Data, v any) (registry.State, bool) {
 	id := blocks.ID(key.Key(name))
 	if id == registry.None {
 		if id = blocks.ID(key.MC(name)); id == registry.None {
-			return 0, false
+			if id = blocks.ID(renamed[key.Key(name)]); id == registry.None {
+				return 0, false, false
+			}
+			old = true
 		}
 	}
 	b := &d.Blocks[id]
-	s := b.Default
+	s = b.Default
 	for name, v := range props.All() {
 		if word, ok := v.(string); ok {
 			s, _ = b.With(s, name, word)
 		}
 	}
-	return s, true
+	return s, true, old
 }
 
 func writeState(d *registry.Data, s registry.State) any {

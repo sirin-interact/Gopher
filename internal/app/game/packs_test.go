@@ -220,3 +220,5 @@ func TestDatapacksOfEveryVersion(t *testing.T) {
 		})
 	})
 }
+
+func (*cupboard) Bundle(d *registry.Data) []byte { return versionpack.Bundle(d) }

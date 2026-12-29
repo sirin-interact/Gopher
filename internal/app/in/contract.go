@@ -257,6 +257,11 @@ type (
 		base
 		Who [16]byte
 	}
+	Spectate struct { // a click of a spectator
+		base
+		Entity int32
+		Named  bool // it hit an entity
+	}
 	AskBlock struct { // for the data of a block entity
 		base
 		ID  int32

@@ -280,6 +280,9 @@ func (a *API) bodyNumber(e *entity.Entity, n Num) (float64, bool) {
 
 // companion returns the entity that a number names, or nobody.
 func (a *API) companion(e *entity.Entity, n Num) int32 {
+	if p, ok := e.Logic.(*entities.Player); ok && n == NumSpectated && a.game.Spectated != nil {
+		return idOf(a.game.Spectated(p))
+	}
 	if n == NumLeashHolder {
 		return idOf(a.game.Entities.HolderOf(e))
 	}
@@ -721,6 +724,15 @@ func (a *API) setPlayer(e *entity.Entity, n Num, v float64) (bool, error) {
 		if s := a.game.Sessions.Of(e.ID); s != nil {
 			s.Viewer().Send(&out.HeldSlot{Slot: slot})
 		}
+	case NumSpectated:
+		if a.game.Spectate == nil {
+			return true, ErrUnsupported
+		}
+		of, err := a.optional(int32(v))
+		if err == nil {
+			a.game.Spectate(p, of)
+		}
+		return true, err
 	case NumViewDistance:
 		chunks, err := whole(v, 2, farthest)
 		if s := a.game.Sessions.Of(e.ID); err == nil && s != nil {

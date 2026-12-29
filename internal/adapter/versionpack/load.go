@@ -41,7 +41,7 @@ func Load(o Options) (*registry.Data, error) {
 	if d.Tags, err = s.lay(files, o, d.Reg); err != nil {
 		return nil, err
 	}
-	d.Files, d.Dir = files.read, files.list
+	d.Files, d.Dir, d.Altered = files.read, files.list, files.altered
 	d.BiomeBits = indexBits(len(d.Reg["minecraft:worldgen/biome"].Keys))
 	return d, nil
 }
@@ -58,7 +58,7 @@ func Reload(o Options, d *registry.Data) (*registry.Fresh, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &registry.Fresh{Tags: tags, File: files.read, List: files.list}, nil
+	return &registry.Fresh{Tags: tags, File: files.read, List: files.list, Altered: files.altered}, nil
 }
 
 // open reads the pack and the vanilla files.

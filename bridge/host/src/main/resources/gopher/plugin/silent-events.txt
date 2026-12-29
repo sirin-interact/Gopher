@@ -42,8 +42,6 @@ com.destroystokyo.paper.event.player.PlayerLaunchProjectileEvent
 com.destroystokyo.paper.event.player.PlayerReadyArrowEvent
 com.destroystokyo.paper.event.player.PlayerRecipeBookClickEvent
 com.destroystokyo.paper.event.player.PlayerSetSpawnEvent
-com.destroystokyo.paper.event.player.PlayerStartSpectatingEntityEvent
-com.destroystokyo.paper.event.player.PlayerStopSpectatingEntityEvent
 com.destroystokyo.paper.event.player.PlayerTeleportEndGatewayEvent
 com.destroystokyo.paper.event.profile.FillProfileEvent
 com.destroystokyo.paper.event.profile.LookupProfileEvent

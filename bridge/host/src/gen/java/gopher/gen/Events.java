@@ -150,6 +150,8 @@ public final class Events {
             case 252 -> new BeaconEffect(in);
             case 253 -> new PlayerEditBook(in);
             case 254 -> new PlayerNameEntity(in);
+            case 300 -> new DataRenewed(in);
+            case 301 -> new PlayerSpectate(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -6448,6 +6450,68 @@ public final class Events {
             }
             if ((changed & 0x4) != 0) {
                 out.bool(this.keeps);
+            }
+        }
+    }
+
+    public static final class DataRenewed extends Event {
+        public static final int NUMBER = 300;
+        private final byte[] files;
+        private final boolean plugin;
+
+        DataRenewed(In in) {
+            super(NUMBER, false);
+            this.files = in.bytes();
+            this.plugin = in.bool();
+        }
+
+        public byte[] files() {
+            return this.files;
+        }
+
+        public boolean plugin() {
+            return this.plugin;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class PlayerSpectate extends Event {
+        public static final int NUMBER = 301;
+        private final int p;
+        private final int was;
+        private int now;
+
+        PlayerSpectate(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.was = in.i32();
+            this.now = in.i32();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int was() {
+            return this.was;
+        }
+
+        public int now() {
+            return this.now;
+        }
+
+        public void now(int v) {
+            this.now = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.now);
             }
         }
     }

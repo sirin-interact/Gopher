@@ -105,6 +105,9 @@ func TestDamagedFiles(t *testing.T) {
 			t.Errorf("%q was read", file)
 		}
 	}
+	if s, err := Read(d, nbt.NewCompound().Put("size", size).Put("palette", nbt.NewList(nbt.String, "minecraft:chain")).Put("blocks", cell(0))); err != nil || s.Unknown != 1 {
+		t.Errorf("a block with a new name that this version lacks: %+v, %v", s, err)
+	}
 	s, err := Read(d, nbt.NewCompound().Put("size", size).Put("palette", nbt.NewList(nbt.String, "minecraft:gone")).Put("blocks", cell(0)))
 	if err != nil || s.Unknown != 1 || s.Palettes[0][0] != 0 {
 		t.Errorf("an unknown block: %+v, %v", s, err)

@@ -219,6 +219,7 @@ type Data struct {
 	Packets      map[string][]string              // "play.clientbound", packet names by id
 	Sounds       []BlockSound                     // StateInfo.Sound
 	Spawns       [][]ID                           // StateInfo.SpawnRule, sorted entity types that may spawn there
+	Interests    [][]State                        // by id of minecraft:point_of_interest_type, the blocks that are one
 	Fuels        []Fuel                           // sorted by item
 	Composts     []Compost                        // sorted by item
 	BrewingFuels []BrewingFuel                    // sorted by item
@@ -229,6 +230,7 @@ type Data struct {
 	Dispense     []Dispense                       // by item id
 	Files        func(path string) ([]byte, bool) // as they were at first, see File
 	Dir          func(prefix string) []string     // sorted paths known to Files, see List
+	Altered      []string                         // sorted paths of the files that datapacks have brought, see Changed
 	StateBits    uint8
 	BiomeBits    uint8
 	BiomeSize    int // entries per section: 64 or 4096

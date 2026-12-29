@@ -16,6 +16,18 @@ func (s *static) readRules() {
 	s.readGameRules()
 	s.readGameEvents()
 	s.readEffects(sounds)
+	if s.tables["poi_type"] != nil {
+		t := s.table("poi_type")
+		s.mirrors(t)
+		states := t.idLists("states", s.table("state").rows)
+		for i := range t.rows {
+			list := make([]registry.State, 0, len(states.at(i)))
+			for _, id := range states.at(i) {
+				list = append(list, registry.State(id))
+			}
+			s.data.Interests = append(s.data.Interests, list)
+		}
+	}
 }
 
 func (s *static) readEffects(sounds int) {

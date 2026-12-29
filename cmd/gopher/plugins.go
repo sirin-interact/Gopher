@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/rawpipe"
+	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -117,7 +118,10 @@ func (s *site) hostData(port.Boot) ([]byte, error) {
 		return nil, err
 	}
 	files, err := os.ReadFile(s.pack.Datapack)
-	return append(static, files...), err
+	if err != nil || len(s.data.Changed()) == 0 {
+		return append(static, files...), err
+	}
+	return slices.Concat(static, files, versionpack.Bundle(s.data)), nil
 }
 
 // component runs on every goroutine that talks to the plugins, once the game is there.

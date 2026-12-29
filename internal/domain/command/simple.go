@@ -2,6 +2,7 @@ package command
 
 import (
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -117,4 +118,26 @@ func (c *Completion) Quoted(s string) {
 	if input := strings.ToLower(strings.TrimLeft(c.Input(), `"`)); fits(input, strings.ToLower(s)) {
 		c.add(c.start, word, nil)
 	}
+}
+
+// UUID accepts the number of an entity or account in its usual form. The value is a [16]byte.
+func UUID() Type {
+	return simple{spec: Spec{Type: "minecraft:uuid"}, read: func(r *Reader) (any, *Error) {
+		start := r.pos
+		word := r.while(func(c byte) bool { return digit(c) || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' || c == '-' })
+		parts, id, n := strings.Split(word, "-"), [16]byte{}, 0
+		if len(parts) != 5 {
+			return nil, r.failAt(start, "argument.uuid.invalid")
+		}
+		for i, digits := range [...]int{8, 4, 4, 4, 12} {
+			v, err := strconv.ParseUint(parts[i], 16, 64)
+			if err != nil || len(parts[i]) > digits {
+				return nil, r.failAt(start, "argument.uuid.invalid")
+			}
+			for shift := digits*4 - 8; shift >= 0; shift -= 8 {
+				id[n], n = byte(v>>shift), n+1
+			}
+		}
+		return id, nil
+	}}
 }

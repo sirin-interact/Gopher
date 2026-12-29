@@ -71,7 +71,11 @@ type Game struct {
 	Boards *boards.Boards
 	// Structures may be nil.
 	Structures Structures
-	Seat       func(*entities.Player) boards.Seat // who sees a board
+	Data       DataFiles // nil when the datapacks stay as they are
+	// Spectated returns through whose eyes a player looks, nil for its own. Spectate changes that.
+	Spectated func(*entities.Player) *entity.Entity
+	Spectate  func(*entities.Player, *entity.Entity) bool
+	Seat      func(*entities.Player) boards.Seat // who sees a board
 
 	Level   func() *port.LevelInfo // while a level is open
 	Worlds  Worlds
@@ -241,6 +245,8 @@ type API struct {
 	era          int              // counts the plugin hosts
 	rights       map[string]string
 	chores       chores
+	readings     map[int64]rereading
+	lastReading  int64
 	motd         *string // that a plugin has set
 
 	revisions revisions
@@ -304,6 +310,7 @@ func (a *API) recipesChanged() {
 func (a *API) forget() {
 	a.tickets, a.unborn, a.arriving, a.expected, a.byPlugin = map[ticketKey]func(){}, nil, nil, nil, 0
 	a.merchants = map[int32]*container.Trader{}
+	a.readings = map[int64]rereading{}
 	a.era++
 	a.shelves = shelves{byID: map[int32]*shelf{}, byContent: map[content]*shelf{}, last: a.shelves.last}
 	a.panels = panels{byID: map[int32]*boards.Board{}, last: a.panels.last}

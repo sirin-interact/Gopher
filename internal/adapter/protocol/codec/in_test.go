@@ -168,9 +168,9 @@ func TestGoldenPacketsDecode(t *testing.T) {
 }
 
 func TestIgnoredPackets(t *testing.T) {
-	later := map[string]int32{"set_game_rule": 775, "spectator_action": 776}
+	later := map[string]int32{"set_game_rule": 775}
 	newest := []string{"chat_ack", "chat_session_update", "debug_subscription_request", "jigsaw_generate", "lock_difficulty", "paddle_boat", "set_game_rule",
-		"spectator_action", "test_instance_block_action"}
+		"test_instance_block_action"}
 	for _, r := range releases {
 		var got []string
 		for _, p := range smallOf(t, r).in {
@@ -179,9 +179,6 @@ func TestIgnoredPackets(t *testing.T) {
 			}
 		}
 		want := slices.DeleteFunc(slices.Clone(newest), func(name string) bool { return later[name] > r.protocol })
-		if r.protocol == 775 {
-			want = slices.Insert(want, slices.Index(want, "test_instance_block_action"), "spectate_entity")
-		}
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: got %q", r.name, got)
 		}

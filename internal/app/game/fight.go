@@ -138,6 +138,10 @@ func (g *Game) part(p *entities.Player) {
 
 func (g *Game) attack(p *person, m in.Attack) {
 	p.busy = g.thisTick()
+	if p.Spectator() {
+		g.spectate(p, in.Spectate{Entity: m.Entity, Named: true})
+		return
+	}
 	if e := p.session.Level().Ents.ByID(entity.ID(m.Entity)); e != nil && !p.session.Viewer().Hides(e.UUID) && !g.spares(p, e) {
 		g.entities.Attack(p.body, e)
 	}
@@ -163,6 +167,9 @@ func (g *Game) meet(p *person, m in.Interact) {
 // steer takes over what the keys of a player ask for.
 func (g *Game) steer(p *person, m in.Input) {
 	g.entities.SetSneaking(p.body, m.Flags&keyboardDown != 0)
+	if m.Flags&keyboardDown != 0 && p.camera.of != 0 {
+		g.watch(p, nil)
+	}
 	const ahead, back, left, right, jump = 1, 2, 4, 8, 16
 	var wants uint8
 	for bit, want := range map[uint8]uint8{
@@ -196,6 +203,9 @@ func (g *Game) turnPeople(*tick.Tick) {
 	for _, p := range slices.Clone(g.people) { // a plugin may kick somebody
 		if p.alive() {
 			g.burnBeyond(p)
+		}
+		if p.session != nil && !p.session.Gone() {
+			g.turnCamera(p)
 		}
 		if p.body.Placed() && p.alive() && p.session != nil && !p.session.Gone() {
 			p.session.Put()
