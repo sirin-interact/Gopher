@@ -84,6 +84,8 @@ import org.bukkit.plugin.messaging.Messenger;
 final class PlayerEvents {
     static final String REGISTER = "minecraft:register";
     static final String UNREGISTER = "minecraft:unregister";
+    /** What the client has registered before it came into the game. */
+    private static final String KNOWN = "gopher:channels";
     private static final PlayerQuitEvent.QuitReason[] QUITS = Enums.table(
             PlayerQuitEvent.QuitReason.class, QuitReason.values(), PlayerQuitEvent.QuitReason.DISCONNECTED);
     private static final org.bukkit.event.block.Action[] ACTIONS =
@@ -463,6 +465,10 @@ final class PlayerEvents {
 
     private static void message(Events.PluginMessage e) {
         HostPlayer player = Wire.player(e.p());
+        if (e.channel().equals(KNOWN)) {
+            player.known(new String(e.data(), StandardCharsets.UTF_8).split("\0"));
+            return;
+        }
         boolean on = e.channel().equals(REGISTER);
         if (on || e.channel().equals(UNREGISTER)) {
             for (String channel : new String(e.data(), StandardCharsets.UTF_8).split("\0")) {
