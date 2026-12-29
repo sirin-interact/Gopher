@@ -351,7 +351,8 @@ func (v *villain) body(packet string) func(*wire.Writer) {
 			w.Bool(false)
 			v.seen(w)
 		},
-		"chat_command": func(w *wire.Writer) { w.String(pick(v, "tell "+v.name+" ", "me ", "") + v.text(wire.MaxString-60)) },
+		// a command without any name makes some plugins fail on every server
+		"chat_command": func(w *wire.Writer) { w.String(pick(v, "tell "+v.name+" ", "me ", "x") + v.text(wire.MaxString-60)) },
 		"chat_command_signed": func(w *wire.Writer) {
 			w.String("msg " + v.text(wire.MaxString-60))
 			w.I64(v.Int64())
