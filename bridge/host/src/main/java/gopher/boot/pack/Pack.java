@@ -66,7 +66,7 @@ public final class Pack {
         PackTables.Table registry = tables.table("registry");
         String[] names = registry.strings("name");
         String[][] entries = registry.stringLists("entries");
-        int[] builtin = registry.ints("builtin");
+        int[] builtin = registry.has("builtin") ? registry.ints("builtin") : new int[names.length];
         for (int i = 0; i < names.length; i++) {
             List<String> keys = new ArrayList<>(entries[i].length);
             for (String entry : entries[i]) {

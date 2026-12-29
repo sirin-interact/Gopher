@@ -7,6 +7,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -166,7 +167,7 @@ func (o ops) ServerSetStat(id [16]byte, kind, name string, value int32) error {
 	if _, _, ok := scoreboard.StatisticOf(a.data, key.Key(kind), key.Key(name)); !ok || value < 0 {
 		return fmt.Errorf("%w: %d for the statistic %s %s", ErrArgument, value, kind, name)
 	}
-	if c == nil {
+	if !port.HasPlayed(c) {
 		return fmt.Errorf("%w: nobody with the id %s has been here", ErrState, dashed(id))
 	}
 	c = c.Clone()

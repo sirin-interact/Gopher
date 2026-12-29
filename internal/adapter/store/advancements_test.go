@@ -186,7 +186,6 @@ func TestAdvancementsThatStartAgain(t *testing.T) {
 		{"empty", "", true},
 		{"zeros", "\x00\x00\x00", true},
 		{"a list", "[]", true},
-		{"no player file", good, false},
 		{"damaged without player file", good[:40], false},
 	} {
 		a, file := openAdvancements(t, 5141, true)

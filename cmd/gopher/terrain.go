@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/helper"
+	"github.com/sirin-interact/gopher/internal/adapter/migrate"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/app/game"
@@ -76,6 +77,7 @@ func (s *site) runtime(ctx context.Context) (helper.Runtime, error) {
 type helped struct {
 	*store.Level
 	helper *helper.Helper
+	guests *migrate.Worlds
 	lands  *lands
 	log    log.Logger
 	root   *root
@@ -108,6 +110,15 @@ func (h helped) Open(ctx context.Context) (*port.LevelInfo, error) {
 
 // AddWorld also tells the helper about the world. Without that it still has what plugins and the server can make.
 func (h helped) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
+	folder, belongs, err := h.Beside(w)
+	if err == nil && folder != "" {
+		if err = h.guests.TakeOver(context.Background(), migrate.World{Name: w.Name, Kind: string(w.Kind), Dir: folder, To: belongs}); err != nil {
+			h.log.Errorf("The world %s stays closed, and its files are as they were: %v", w.Name, err) // plugins often keep it to themselves
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
 	made, err := h.Level.AddWorld(w)
 	if err != nil {
 		return nil, err

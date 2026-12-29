@@ -507,12 +507,15 @@ func TestExpensiveRegionIsSplit(t *testing.T) {
 // inlinePool claims to have several workers but does everything in order on the calling goroutine.
 type inlinePool struct{ workers int }
 
-func (p inlinePool) Workers() int { return p.workers }
-func (p inlinePool) Wake()        {}
-func (p inlinePool) Do(items int, f func(worker, item int)) {
+func (p inlinePool) Workers() int             { return p.workers }
+func (p inlinePool) Need(d time.Duration) int { return min(1+int(d/(10*time.Microsecond)), p.workers) }
+func (p inlinePool) Wake(int)                 {}
+func (p inlinePool) Rest()                    {}
+func (p inlinePool) Do(items, _ int, f func(worker, item int)) time.Duration {
 	for i := range items {
 		f(i%p.workers, i)
 	}
+	return 0
 }
 
 func TestCrowdStaysSplit(t *testing.T) {

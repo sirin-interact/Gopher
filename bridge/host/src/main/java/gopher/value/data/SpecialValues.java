@@ -59,8 +59,8 @@ public final class SpecialValues {
             traits("DialogRegistryEntry.Builder", DialogValues.EntryBuilder.class),
             traits("InstrumentRegistryEntry.Builder", RegistryValues.InstrumentBuilder.class),
             traits("JukeboxSongRegistryEntry.Builder", RegistryValues.InstrumentBuilder.class),
-            traits("TimelineRegistryEntry.Builder", EntryValues.TimelineBuilder.class),
-            traits("AttributeEntry", EntryValues.SulfurAttribute.class));
+            traits("TimelineRegistryEntry.Builder", NewerEntries.TimelineBuilder.class),
+            traits("AttributeEntry", NewerEntries.SulfurAttribute.class));
 
     private static final Map<String, Class<?>> EFFECTS = Map.of(
             "minecraft:apply_effects", ConsumeEffect.ApplyStatusEffects.class,

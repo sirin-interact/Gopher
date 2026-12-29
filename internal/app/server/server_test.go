@@ -646,6 +646,34 @@ func TestWatchdogEndsAHangingHandler(t *testing.T) {
 	r.wantCode(ExitOK)
 }
 
+// TestWatchdogIsPatientWithLongWork: a plugin opens an old world, and the server makes a backup of it first.
+func TestWatchdogIsPatientWithLongWork(t *testing.T) {
+	r := newRig(t, fastWatchdog)
+	r.runUntilDone()
+	r.host.On(breakKind, func(event.Event) {
+		since, done, over := time.Now(), make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(over)
+			for time.Since(since) < 3*time.Second {
+				r.host.health.Store(&port.HostHealth{Running: true, Baton: true, For: time.Since(since), Where: "a plugin with worlds"})
+				time.Sleep(time.Millisecond)
+			}
+			close(done)
+		}()
+		if err := r.Engine().WaitLong(context.Background(), done); err != nil {
+			t.Error(err)
+		}
+		<-over
+		r.host.health.Store(nil)
+	})
+	r.onTick(func() { r.Plugins().Fire(&blockBreak{kind: breakKind}) })
+	if log := r.log.String(); strings.Contains(log, "Ending the plugin host") {
+		t.Errorf("the watchdog has ended it\n%s", log)
+	}
+	r.Stop(Command)
+	r.wantCode(ExitOK)
+}
+
 // TestWatchdogEndsAHostThatTakesNoPackets: its server thread is fine, but no player hears anything.
 func TestWatchdogEndsAHostThatTakesNoPackets(t *testing.T) {
 	r := newRig(t, fastWatchdog)

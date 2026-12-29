@@ -19,10 +19,10 @@ import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.potion.PotionType;
 
 /** Brewing recipes, which older versions of the API do not have. Nothing but {@link #isBrewing} may be used there. */
-final class BrewingForms {
+final class NewerRecipes {
     private static final String TYPE = "org.bukkit.inventory.BrewingRecipe";
 
-    private BrewingForms() {}
+    private NewerRecipes() {}
 
     static boolean areKnown() {
         return HostContext.current().synthesizer().exists(TYPE);

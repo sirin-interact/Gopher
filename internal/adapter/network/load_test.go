@@ -260,7 +260,7 @@ func testCrowd(t *testing.T, c crowd) {
 			frames[number] = buf.Get(frameSize)
 			frames[number].B = appendFrame(n, frames[number].B, tick, number, now)
 		}
-		pool.Do((len(links)+perItem-1)/perItem, func(worker, item int) {
+		pool.Do((len(links)+perItem-1)/perItem, pool.Workers(), func(worker, item int) {
 			group := links[item*perItem : min(len(links), (item+1)*perItem)]
 			for _, l := range group {
 				for _, f := range frames {

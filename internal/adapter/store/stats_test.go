@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -42,6 +43,27 @@ func TestStatistics(t *testing.T) {
 		if copies, _ := filepath.Glob(filepath.Join(filepath.Dir(file), "*_corrupted_*")); len(copies) != 1 {
 			t.Errorf("version %d: %d copies of the damaged file", version, len(copies))
 		}
+	}
+}
+
+// TestWhatOutlivesThePlayerFile: owners delete the player data to give everybody an empty inventory.
+func TestWhatOutlivesThePlayerFile(t *testing.T) {
+	a, file := openAdvancements(t, 5141, true)
+	id := [16]byte{1}
+	data := snbt(t, `{Pos:[1.0d,2.0d,3.0d],stats:{"minecraft:custom":{"minecraft:play_time":70000}},advancements:{"minecraft:story/root":{criteria:{crafting_table:1715788781000L},done:1b}}}`)
+	must(t, a.Save(background, id, data))
+	must(t, errors.Join(os.Remove(a.file(id)), os.RemoveAll(a.file(id)+"_old")))
+	got, err := a.Load(background, id)
+	must(t, err)
+	if data.Delete("Pos"); !nbt.Equal(got, data) || port.HasPlayed(got) {
+		t.Errorf("got %s", nbt.Format(got))
+	}
+	must(t, a.Save(background, id, got.Clone().Put("Pos", nbt.NewList(nbt.Double))))
+	if got, err = a.Load(background, id); err != nil || !port.HasPlayed(got) || !got.Has(savedStats) || !got.Has(savedAdvancements) || len(copiesOf(t, file)) != 0 {
+		t.Errorf("then %s, %v", nbt.Format(got), err)
+	}
+	if got, err = a.Load(background, [16]byte{2}); err != nil || got != nil {
+		t.Errorf("somebody new has %s, %v", nbt.Format(got), err)
 	}
 }
 

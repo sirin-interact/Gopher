@@ -185,3 +185,34 @@ func TestWorldsAsideOfTheOthers(t *testing.T) {
 		t.Error("two worlds share a folder")
 	}
 }
+
+// TestWorldsFromBefore261 wants the caller to take the folder over that servers up to 1.21.11 have for a world.
+func TestWorldsFromBefore261(t *testing.T) {
+	top := t.TempDir()
+	other, _ := openLevel(t, Options{Dir: filepath.Join(top, "Arena"), Data: testData(t, 4671), New: &NewWorld{Seed: 5}})
+	must(t, other.Close())
+	l, _ := openLevel(t, Options{Dir: filepath.Join(top, "world"), Data: testData(t, 5141), New: &NewWorld{}})
+	folder, belongs, err := l.Beside(arena(t, 1))
+	if want := filepath.Join(top, "world", "dimensions", "minecraft", "arena"); err != nil || folder != filepath.Join(top, "Arena") || belongs != want {
+		t.Errorf("got %s and %s, %v", folder, belongs, err)
+	}
+	if made, err := l.AddWorld(arena(t, 1)); err == nil {
+		t.Errorf("an empty world took the place of the one in the old folder: %+v", made)
+	}
+	must(t, os.Rename(filepath.Join(top, "Arena"), filepath.Join(top, "elsewhere")))
+	s, err := l.AddWorld(arena(t, 1))
+	must(t, err)
+	must(t, l.DropWorld(s.Dimension))
+	for name, want := range map[string]string{"world": "", "world/datapacks": "", ".": "", "../world": "", "maps/arena": filepath.Join(top, "maps", "arena")} {
+		w := arena(t, 1)
+		w.Name = name
+		if folder, _, err := l.Beside(w); err != nil || folder != want {
+			t.Errorf("%s was in %q, %v", name, folder, err)
+		}
+	}
+	must(t, l.Close())
+	l, _ = openLevel(t, Options{Dir: filepath.Join(top, "older"), Data: testData(t, 4671), New: &NewWorld{}})
+	if folder, belongs, err := l.Beside(arena(t, 1)); err != nil || folder != filepath.Join(top, "Arena") || belongs != "" {
+		t.Errorf("got %s and %s, %v", folder, belongs, err)
+	}
+}

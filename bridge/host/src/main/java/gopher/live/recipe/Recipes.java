@@ -111,8 +111,8 @@ public final class Recipes {
             throw new IllegalStateException("there is a recipe with the key " + key + " already");
         }
         try {
-            if (BrewingForms.isBrewing(recipe)) {
-                Live.core().recipeMix(key.toString(), NbtWriter.network(BrewingForms.of(recipe)));
+            if (NewerRecipes.isBrewing(recipe)) {
+                Live.core().recipeMix(key.toString(), NbtWriter.network(NewerRecipes.of(recipe)));
             } else {
                 boolean known = usual.get(key) == recipe && recipe instanceof ComplexRecipe;
                 Live.core().recipeAdd(key.toString(),
@@ -135,7 +135,7 @@ public final class Recipes {
             return false;
         }
         try {
-            if (BrewingForms.isBrewing(recipe)) {
+            if (NewerRecipes.isBrewing(recipe)) {
                 Live.core().recipeMix(key.toString(), null);
             } else {
                 Live.core().recipeRemove(key.toString());
@@ -231,7 +231,7 @@ public final class Recipes {
                     choice(form.get("input")), choice(form.get("material"))), form);
             case "smithing_trim" -> new SmithingTrimRecipe(key, choice(form.get("template")), choice(form.get("base")),
                     choice(form.get("addition")), Registry.TRIM_PATTERN.get(NamespacedKey.fromString(text(form, "pattern"))));
-            case "brewing" -> BrewingForms.areKnown() ? BrewingForms.read(key, form) : null;
+            case "brewing" -> NewerRecipes.areKnown() ? NewerRecipes.read(key, form) : null;
             default -> kind.startsWith("crafting_") ? new WorkedRecipe(key) : null;
         };
     }

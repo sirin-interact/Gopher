@@ -58,6 +58,7 @@ func configFiles(line cli.Line, version string, logger config.Logger) config.Opt
 		BukkitFile:     line.BukkitFile,
 		SpigotFile:     line.SpigotFile,
 		CommandsFile:   line.CommandsFile,
+		PaperFile:      line.PaperFile,
 		PaperDir:       line.PaperDir,
 		Log:            logger,
 	}

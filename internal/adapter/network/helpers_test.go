@@ -46,6 +46,7 @@ const (
 	sentChat       = 0x09
 	sentSwitched   = 0x10
 	sentKeepAlive  = 0x1c
+	sentPing       = 0x26
 	sentIgnored    = 0x30
 	sentBomb       = 0x66
 	gotDisconnect  = 0x20
@@ -71,6 +72,8 @@ func (testCodec) Decode(packet []byte) (in.Message, error) {
 		m = in.Reconfigured{}
 	case sentKeepAlive:
 		m = in.KeepAlive{ID: r.I64()}
+	case sentPing:
+		m = in.Ping{Time: r.I64()}
 	case sentIgnored:
 		r.Rest()
 		m = in.Ignored{}

@@ -82,7 +82,7 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	order := port.NewWorld{Key: key.Key(w.Key), Name: w.Name, Kind: kinds[w.Env], Seed: w.Seed, Generator: generator, Structures: w.Structures, Difficulty: easy}
 	ctx := context.Background()
 	var made *port.StoredWorld
-	if err := r.aside(func() (err error) {
+	if err := r.asideWith(r.opt.Engine.WaitLong, func() (err error) { // an old world may have to be copied first
 		if made, err = store.AddWorld(order); err != nil {
 			return err
 		}
@@ -172,13 +172,15 @@ func (r realm) Save(l *tick.Level, flush bool) error {
 }
 
 // aside runs f in the background while plugin threads are still served.
-func (g *Game) aside(f func() error) error {
+func (g *Game) aside(f func() error) error { return g.asideWith(g.opt.Engine.Wait, f) }
+
+func (g *Game) asideWith(wait func(context.Context, <-chan struct{}) error, f func() error) error {
 	done, result := make(chan struct{}), errBroken
 	g.opt.Background.Go(context.Background(), saveUrgency, func(context.Context, func()) {
 		defer close(done)
 		result = f()
 	})
-	if err := g.opt.Engine.Wait(context.Background(), done); err != nil {
+	if err := wait(context.Background(), done); err != nil {
 		return err
 	}
 	return result
