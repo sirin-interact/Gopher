@@ -231,6 +231,7 @@ func eachWorkshop(t *testing.T, f func(*testing.T, *shop)) {
 			d.LevelEvents[name] = registry.LevelEvent{Number: int32(1000 + i)}
 		}
 		itemtest.Tag(d, "item", "lectern_books", "written_book")
+		itemtest.Tag(d, "item", "bookshelf_books", "written_book")
 		thing := func(name string) registry.ID { return d.ID("minecraft:item", key.MC(name)) }
 		d.Items[thing("honey_bottle")].Remainder = thing("glass_bottle")
 		d.Fuels = []registry.Fuel{{Item: thing("oak_log"), Ticks: 300, FastTicks: 150, Speed: 1, FastSpeed: 2}}
@@ -428,6 +429,27 @@ func TestOnlyFurnacesAsk(t *testing.T) {
 			g.tick()
 			if n := about[g.state(kind)]; (n > 0) != (kind == "furnace") {
 				t.Errorf("a %s asks %d times in two ticks", kind, n)
+			}
+		}
+	})
+}
+
+func TestStow(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		for _, x := range []struct {
+			block, item string
+			count, rest int32
+		}{
+			{"chest", "diamond", 64, 0}, {"chiseled_bookshelf", "diamond", 9, 9}, {"chiseled_bookshelf", "written_book", 9, 3}, {"jukebox", "diamond", 9, 9}, {"jukebox", "stone", 9, 9}, {"jukebox", "music_disc_13", 1, 0}, {"furnace", "stone", 9, 0},
+			{"lectern", "book", 1, 1}, {"brewing_stand", "diamond", 9, 9}, {"brewing_stand", "blaze_powder", 64, 0}, {"furnace", "coal", 64, 0}, {"stone", "coal", 9, 9},
+		} {
+			if s.d.ID("minecraft:item", key.MC(x.item)) == registry.None || s.d.ID("minecraft:block", key.MC(x.block)) == registry.None {
+				continue // in the small version
+			}
+			s.put(at, "air")
+			s.put(at, x.block)
+			if rest := s.blocks.Stow(s.level, at, item.Stack{Item: s.d.ID("minecraft:item", key.MC(x.item)), Count: x.count}); rest.Count != x.rest {
+				t.Errorf("%d of %d %s are left at a %s, want %d", rest.Count, x.count, x.item, x.block, x.rest)
 			}
 		}
 	})

@@ -182,6 +182,10 @@ func (y yard) Inventory(l *tick.Level, at geom.BlockPos, whole bool) (parts []*i
 	return parts
 }
 
+func (y yard) Stow(l *tick.Level, at geom.BlockPos, s item.Stack) item.Stack {
+	return y.blocks.Stow(l, at, s)
+}
+
 // works are what plugins do with blocks and loot besides changing the world.
 type works struct{ *Game }
 

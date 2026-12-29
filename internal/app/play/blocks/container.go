@@ -490,6 +490,34 @@ func allPorts(list []Port, v Inventory, takes func(item.Stack) bool) []Port {
 	return list
 }
 
+// Stow puts a stack into the slots of the container at a place that take it, whatever the side, and returns the rest. Of a
+// large chest it is only the half at the place.
+func (b *Blocks) Stow(l *tick.Level, at geom.BlockPos, s item.Stack) item.Stack {
+	lvl := b.of(l)
+	d := lvl.storageAt(at)
+	if d == nil {
+		return s
+	}
+	sides := []face{geom.Up}
+	if d.Machine != nil {
+		sides = append(sides, geom.North, geom.Down)
+	}
+	single := lvl.kind(lvl.get(at)).cabinet == bookcase
+	for _, side := range sides {
+		for _, port := range lvl.ports(nil, at, side) {
+			if port.Inventory != d.Inventory || empty(s) || port.Takes != nil && !port.Takes(s) {
+				continue
+			}
+			part := s
+			if single {
+				part = s.WithCount(1)
+			}
+			s = s.WithCount(s.Count - part.Count + port.Inventory.Put(port.Index, part).Count)
+		}
+	}
+	return s
+}
+
 // insert puts one item into the first port that takes it.
 func insert(to []Port, s item.Stack) bool {
 	s.Count = 1
