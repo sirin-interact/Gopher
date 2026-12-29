@@ -135,7 +135,7 @@ func (h heavens) Darkness(l *tick.Level) uint8  { return h.land(l).sky.darkness 
 
 func (h heavens) DayTime(l *tick.Level) int64 {
 	if at := h.land(l); at.timed {
-		return h.clock(at.clock).Ticks
+		return at.clockOf(at.clock).Ticks
 	}
 	return 0
 }
@@ -179,7 +179,7 @@ func (g *Game) dig(p *person, m in.Dig) {
 	case in.CancelUse:
 		g.entities.StopUsing(p.body)
 	case in.StartDig:
-		if p.busy = g.thisTick(); g.api != nil && !g.api.Striking(p.body, m.Pos, m.Face) {
+		if p.busy = g.thisTick(); g.api != nil && g.blocks.Reaches(p.hand, m.Pos) && !g.api.Striking(p.body, m.Pos, m.Face) {
 			g.blocks.StopDigging(p.hand)
 			g.showBlock(p, m.Pos)
 			return

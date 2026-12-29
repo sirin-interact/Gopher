@@ -98,11 +98,15 @@ func (l *level) sound(p pos, id registry.ID, volume, pitch float32, except entit
 }
 
 func (l *level) soundAt(at geom.Vec3, id registry.ID, volume, pitch float32, except entity.ID) {
+	l.soundFrom(blockSounds, at, id, volume, pitch, except)
+}
+
+func (l *level) soundFrom(source uint8, at geom.Vec3, id registry.ID, volume, pitch float32, except entity.ID) {
 	if id == registry.None {
 		return
 	}
 	m := &l.b.messages.sound
-	*m = out.Sound{ID: id, Range: -1, Source: blockSounds, At: at, Entity: -1, Volume: volume, Pitch: pitch, Seed: l.b.rand.Int64()}
+	*m = out.Sound{ID: id, Range: -1, Source: source, At: at, Entity: -1, Volume: volume, Pitch: pitch, Seed: l.b.rand.Int64()}
 	l.b.env.Audience.Nearby(l.Level, at, near*float64(max(volume, 1)), except, m)
 }
 
@@ -152,8 +156,12 @@ func (l *level) announce(p pos, s state, a, b uint8) {
 	}
 }
 
-// show tells everybody near about a block event.
-func (l *level) show(e blockEvent) {
+// show tells everybody near about a block event. A block that is new in this tick
+// has to come first.
+func (l *level) show(e blockEvent, s state, unseen bool) {
+	if unseen {
+		l.b.env.Audience.Nearby(l.Level, block.Middle(e.at), farther, 0, &out.BlockChange{Pos: e.at, State: s})
+	}
 	m := &l.b.messages.event
 	*m = out.BlockEvent{Pos: e.at, A: e.a, B: e.b, Block: e.id}
 	l.b.env.Audience.Nearby(l.Level, block.Middle(e.at), farther, 0, m)

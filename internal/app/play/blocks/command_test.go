@@ -184,7 +184,7 @@ func TestLightBlocksGetBrighter(t *testing.T) {
 		if s.l.click(p3(1, 1, 0), &Click{By: p}); s.b.table.Get(s.l.get(p3(1, 1, 0)), block.Level) != 14 {
 			t.Error("everybody can change it")
 		}
-		p.creative = true
+		p.creative, p.master = true, true
 		for _, want := range []int{15, 0, 1} {
 			s.l.click(p3(1, 1, 0), &Click{By: p})
 			if got := s.b.table.Get(s.l.get(p3(1, 1, 0)), block.Level); got != want {

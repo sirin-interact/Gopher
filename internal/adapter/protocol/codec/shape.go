@@ -30,8 +30,8 @@ var (
 	Int        = integer((*Encoder).I32, (*Decoder).I32)
 	UByte      = Shape{writeUByte, func(d *Decoder) any { return int8(min(max(d.VarInt(), 0), 255)) }}
 	Color      = Shape{writeColor, Int.Read}
-	Float      = Shape{writeFloat, func(d *Decoder) any { return d.F32() }}
-	Double     = Shape{writeDouble, func(d *Decoder) any { return d.F64() }}
+	Float      = Shape{writeFloat, readFloat}
+	Double     = Shape{writeDouble, readDouble}
 	Bool       = Shape{writeBool, func(d *Decoder) any { return d.Bool() }}
 	String     = StringOf(math.MaxInt16)
 	Identifier = Shape{writeIdentifier, func(d *Decoder) any { return d.Identifier() }}
@@ -92,6 +92,21 @@ func writeDouble(e *Encoder, v any) {
 		e.want("a number", v)
 	}
 	e.F64(f)
+}
+
+// Clients could spread a number that is none to everybody who sees their items.
+func readFloat(d *Decoder) any {
+	if d.untrusted {
+		return d.Finite32()
+	}
+	return d.F32()
+}
+
+func readDouble(d *Decoder) any {
+	if d.untrusted {
+		return d.Finite()
+	}
+	return d.F64()
 }
 
 func writeBool(e *Encoder, v any) {
@@ -519,7 +534,7 @@ func plain(v any) any {
 	return v
 }
 
-// pack builds the list the game would write: arrays for integers and booleans, wrapped elements when kinds differ.
+// pack builds the list the game would write: elements are wrapped when kinds differ.
 func pack(items []any) any {
 	if len(items) == 0 {
 		return &nbt.List{}
@@ -532,26 +547,13 @@ func pack(items []any) any {
 		mixed = mixed || i > 0 && k != kind
 		kind = k
 	}
-	switch {
-	case mixed:
+	if mixed {
 		for i, v := range items {
 			if _, ok := v.(*nbt.Compound); !ok {
 				items[i] = nbt.NewCompound().Put("", v)
 			}
 		}
 		return &nbt.List{Kind: nbt.CompoundKind, Items: items}
-	case kind == nbt.Int:
-		out := make([]int32, len(items))
-		for i, v := range items {
-			out[i] = v.(int32)
-		}
-		return out
-	case kind == nbt.Byte:
-		out := make([]byte, len(items))
-		for i, v := range items {
-			out[i] = byte(v.(int8))
-		}
-		return out
 	}
 	return &nbt.List{Kind: kind, Items: items}
 }

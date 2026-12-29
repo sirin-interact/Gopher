@@ -43,8 +43,10 @@ type level struct {
 
 	nearby []nearby
 	sounds []byte
+	ahead  []nearby // before the blocks that changed, also in sounds
 
 	viewers int
+	beacons []beacon
 }
 
 // nearby is a message for everybody close to a position.
@@ -315,7 +317,7 @@ func (l *level) finish(p *Publisher) {
 	clear(l.work)
 	clear(l.active)
 	l.work, l.active = l.work[:0], l.active[:0]
-	l.nearby, l.sounds = l.nearby[:0], trimmed(l.sounds)
+	l.nearby, l.ahead, l.sounds = l.nearby[:0], l.ahead[:0], trimmed(l.sounds)
 	for _, t := range l.early {
 		if t.cell == nil && l.entities[t.id] == t {
 			l.forget(t)

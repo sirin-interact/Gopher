@@ -146,6 +146,30 @@ final class EventChecks {
         same(List.of("gopher:test Alice 3"), heard);
     }
 
+    /** Somebody may leave between typing a line and the moment in which plugins would hear of it. */
+    public static void linesOfThoseWhoHaveLeftAreForgotten() {
+        int gone = 99_999;
+        List<String> heard = new ArrayList<>();
+        MemoryCore.Answer[] chat = new MemoryCore.Answer[1];
+        core.sendEverything(true);
+        listening(event -> heard.add(event.getEventName()), () -> {
+            try {
+                chat[0] = core.chat(gone, "bye");
+                elsewhere(() -> core.fire(Events.AsyncTabComplete.NUMBER, out -> {
+                    out.i32(gone);
+                    out.str("/hel");
+                    out.bool(false);
+                    out.list(List.<String>of(), Out::str);
+                }));
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        core.sendEverything(false);
+        holds(chat[0] != null && chat[0].cancelled(), "a line without a speaker is said");
+        same(List.of(), heard);
+    }
+
     private static boolean reads(Method method) {
         return method.getParameterCount() == 0 && !Modifier.isStatic(method.getModifiers())
                 && method.getDeclaringClass() != Object.class && method.getReturnType() != void.class

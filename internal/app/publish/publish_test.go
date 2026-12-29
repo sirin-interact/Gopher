@@ -2,6 +2,7 @@ package publish
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"testing"
@@ -592,6 +593,84 @@ func TestAcknowledgesOnceAfterTheBlocks(t *testing.T) {
 	}
 	if ack, ok := list[1].(*out.BlockAck); !ok || ack.Seq != 7 {
 		t.Errorf("got %+v at the end", list[1])
+	}
+}
+
+func TestLocatorBar(t *testing.T) {
+	signals := map[entity.ID]Signal{}
+	r := newRig(t, 2, func(o *Options) { o.Signal = func(e *entity.Entity) Signal { return signals[e.ID] } })
+	l, other := r.addLevel(1), r.addLevel(1)
+	r.loadAround(l, 30)
+	r.loadAround(other, 3)
+	a, b := r.join(l, 0, 0, 3), r.join(l, 20, 0, 3)
+	signals[a.body.ID], signals[b.body.ID] = Signal{Hears: 1000, Color: -1}, Signal{Sends: 1000, Color: -1}
+	seen := func(what string, want ...out.Waypoint) {
+		t.Helper()
+		a.other, b.other = nil, nil
+		for range 2 * locatorPause {
+			r.step()
+		}
+		var got []out.Waypoint
+		for _, m := range a.other {
+			if m, ok := m.(*out.Waypoint); ok {
+				x := *m
+				x.ID = [16]byte{}
+				got = append(got, x)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %+v, want %+v", what, got, want)
+		}
+		for _, m := range b.other {
+			if _, ok := m.(*out.Waypoint); ok {
+				t.Errorf("%s: b sees who sends nothing", what)
+			}
+		}
+	}
+	seen("near", out.Waypoint{Kind: waypointBlock, Color: -1, Place: geom.BlockPos{X: 20, Y: 64}})
+	seen("still there")
+	r.moveTo(l, b.body, 25.5, 0)
+	seen("a step", out.Waypoint{Op: moveWaypoint, Kind: waypointBlock, Color: -1, Place: geom.BlockPos{X: 25, Y: 64}})
+	r.moveTo(l, b.body, 100, 0)
+	seen("out of sight", out.Waypoint{Kind: waypointChunk, Color: -1, Place: geom.BlockPos{X: 6}})
+	r.moveTo(l, b.body, 400, 0)
+	seen("far away", out.Waypoint{Kind: waypointAngle, Color: -1, Angle: -math.Pi / 2})
+	signals[b.body.ID] = Signal{Sends: 1000, Color: 0xFF0000}
+	seen("in a team", out.Waypoint{Kind: waypointAngle, Color: 0xFF0000, Angle: -math.Pi / 2})
+	b.SetSpectator(true)
+	seen("a spectator", out.Waypoint{Op: forgetWaypoint, Color: -1})
+	b.SetSpectator(false)
+	seen("no spectator", out.Waypoint{Kind: waypointAngle, Color: 0xFF0000, Angle: -math.Pi / 2})
+	a.Hide(b.body.UUID)
+	seen("hidden", out.Waypoint{Op: forgetWaypoint, Color: -1})
+	a.Show(b.body.UUID)
+	signals[b.body.ID] = Signal{Sends: 300, Color: -1}
+	seen("out of reach")
+	signals[b.body.ID] = Signal{Sends: 1000, Color: -1}
+	seen("back", out.Waypoint{Kind: waypointAngle, Color: -1, Angle: -math.Pi / 2})
+	r.leave(b)
+	seen("gone", out.Waypoint{Op: forgetWaypoint, Color: -1})
+}
+
+// Clients play what a block does with the blocks they still have.
+func TestBlockEventsComeBeforeTheBlocks(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 3)
+	c := r.join(l, 0, 0, 2)
+	r.settled()
+	l.Blocks.Set(geom.BlockPos{X: 1}, 4)
+	r.Nearby(l, geom.Vec3{}, 64, 0, &out.Sound{})
+	r.Nearby(l, geom.Vec3{}, 64, 0, &out.BlockEvent{})
+	r.publish()
+	var kinds []string
+	for _, b := range c.link.Take() {
+		for _, m := range r.tape.Read(b) {
+			kinds = append(kinds, fmt.Sprintf("%T", m))
+		}
+	}
+	if want := []string{"*out.BlockEvent", "*out.BlockChange", "*out.Sound"}; !slices.Equal(kinds, want) {
+		t.Errorf("got %v, want %v", kinds, want)
 	}
 }
 

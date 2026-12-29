@@ -47,8 +47,13 @@ func AppendLongs(b []byte, v []uint64) []byte {
 	return b
 }
 
-// AppendValue writes the payload of v without kind or name.
-func AppendValue(b []byte, v any) []byte {
+// deepest is how far the content of one value is written. Readers give up at MaxDepth, and then the whole file around it is lost.
+const deepest = MaxDepth - 32
+
+// AppendValue writes the payload of v without kind or name. What is nested too deep is left empty.
+func AppendValue(b []byte, v any) []byte { return appendValue(b, v, 0) }
+
+func appendValue(b []byte, v any, depth int) []byte {
 	switch v := v.(type) {
 	case int8:
 		return AppendByte(b, v)
@@ -81,15 +86,21 @@ func AppendValue(b []byte, v any) []byte {
 	case Raw:
 		return append(b, v.Data...)
 	case *List:
+		if depth >= deepest {
+			return AppendListHeader(b, End, 0)
+		}
 		b = AppendInt(append(b, byte(v.Kind)), int32(len(v.Items)))
 		for _, x := range v.Items {
-			b = AppendValue(b, x)
+			b = appendValue(b, x, depth+1)
 		}
 		return b
 	case *Compound:
+		if depth >= deepest {
+			return append(b, byte(End))
+		}
 		for k, x := range v.All() {
 			kind, _ := KindOf(x)
-			b = AppendValue(AppendHeader(b, kind, k), x)
+			b = appendValue(AppendHeader(b, kind, k), x, depth+1)
 		}
 		return append(b, byte(End))
 	}

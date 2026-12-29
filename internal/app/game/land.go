@@ -1,6 +1,8 @@
 package game
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
@@ -29,8 +31,9 @@ type land struct {
 	settings  World
 	seed      int64
 	generator *nbt.Compound
-	clock     registry.ID // that day and night follow here
-	timed     bool        // false where time stands still
+	clock     registry.ID  // that day and night follow here
+	timed     bool         // false where time stands still
+	clocks    []worldClock // by registry id, or the time of day alone
 
 	byPlugin, named, layered bool // a plugin makes the chunks, because the settings say so, and changes those of generator
 
@@ -76,6 +79,14 @@ func (l *land) load(s *levels, g *Game) (err error) {
 		return err
 	}
 	l.loadBorder()
+	clocks, err := s.Saved(l.dim, clocksData)
+	if err != nil {
+		return err
+	}
+	if clocks == nil && l.own == nil && len(g.lands) > 0 {
+		clocks = g.main().saveClocks(g.clockNames())
+	}
+	l.loadClocks(g.clockNames(), clocks)
 	if l.own != nil {
 		if l.values, err = s.Saved(l.dim, valuesData); err != nil {
 			return err
@@ -128,11 +139,18 @@ func (r rules) Difficulty(l *tick.Level) uint8 {
 }
 
 func (r rules) SetDifficulty(l *tick.Level, d uint8) {
+	m := out.Difficulty{Level: d}
 	if own := r.land(l).own; own != nil {
 		own.Difficulty = d
+		for _, p := range r.people {
+			if p.session.Level() == l {
+				p.Send(&m)
+			}
+		}
 		return
 	}
 	r.levels.info.Difficulty = d
+	r.publisher.Everyone(&m)
 }
 
 func (r rules) Rules() []cmds.Rule {
@@ -164,7 +182,7 @@ func (r rules) SetRule(l *tick.Level, name key.Key, value int32) {
 	r.land(l).rules[id] = value
 	switch name {
 	case "minecraft:advance_time":
-		r.publisher.Everyone(r.allClocks())
+		r.publisher.Everywhere(l, r.allClocks(r.land(l)))
 		r.drawCurtains(r.drawTime)
 	case "minecraft:immediate_respawn":
 		r.publisher.Everywhere(l, &out.Event{Code: eventInstantRespawn, Value: float32(value)})
@@ -278,18 +296,17 @@ func (g *Game) clockNames() []key.Key {
 	return g.data.Reg[clockRegistry].Keys
 }
 
-func (g *Game) clock(id registry.ID) *worldClock {
+func (l *land) clockOf(id registry.ID) *worldClock {
 	if id == registry.None {
 		id = 0
 	}
-	return &g.clocks[id]
+	return &l.clocks[id]
 }
 
-func (g *Game) loadClocks(saved *nbt.Compound) {
-	names := g.clockNames()
-	g.clocks = make([]worldClock, len(names))
-	for i := range g.clocks {
-		c := &g.clocks[i]
+func (l *land) loadClocks(names []key.Key, saved *nbt.Compound) {
+	l.clocks = make([]worldClock, len(names))
+	for i := range l.clocks {
+		c := &l.clocks[i]
 		c.raw, _ = saved.Compound(string(names[i]))
 		c.Ticks, _ = c.raw.Int64("total_ticks")
 		c.Rate, c.partial = float32(number(c.raw, "rate", 1)), float32(number(c.raw, "partial_tick", 0))
@@ -297,9 +314,9 @@ func (g *Game) loadClocks(saved *nbt.Compound) {
 	}
 }
 
-func (g *Game) saveClocks() *nbt.Compound {
-	all, names := nbt.NewCompound(), g.clockNames()
-	for i, c := range g.clocks {
+func (l *land) saveClocks(names []key.Key) *nbt.Compound {
+	all := nbt.NewCompound()
+	for i, c := range l.clocks {
 		one := c.raw.Clone()
 		if one == nil {
 			one = nbt.NewCompound()
@@ -313,9 +330,12 @@ func (g *Game) saveClocks() *nbt.Compound {
 const heartbeat = 20 // ticks between two messages with the time
 
 func (g *Game) turnClocks() {
-	if (rules{g}).on(g.main().level, "minecraft:advance_time") {
-		for i := range g.clocks {
-			if c := &g.clocks[i]; !c.Paused {
+	for l := range g.all() {
+		if l.level == nil || !(rules{g}).on(l.level, "minecraft:advance_time") {
+			continue
+		}
+		for i := range l.clocks {
+			if c := &l.clocks[i]; !c.Paused {
 				c.partial += c.Rate
 				whole := math.Floor(float64(c.partial))
 				c.Ticks += int64(whole)
@@ -324,32 +344,41 @@ func (g *Game) turnClocks() {
 		}
 	}
 	if now := g.levels.info.GameTime; now%heartbeat == 0 {
-		m := &out.Time{Game: now}
 		if g.dayOnly() { // no message goes out without it
-			m = g.allClocks()
+			g.tellClocks()
+		} else {
+			g.publisher.Everyone(&out.Time{Game: now})
 		}
-		g.publisher.Everyone(m)
 		g.drawCurtains(g.drawTime)
 	}
 }
 
-func (g *Game) clockMessage(id registry.ID) out.Clock {
-	c := g.clock(id)
+// tellClocks sends the time to everybody, because every world has its own.
+func (g *Game) tellClocks() {
+	for l := range g.all() {
+		if l.level != nil {
+			g.publisher.Everywhere(l.level, g.allClocks(l))
+		}
+	}
+}
+
+func (g *Game) clockMessage(l *land, id registry.ID) out.Clock {
+	c := l.clockOf(id)
 	m := out.Clock{ID: id, Ticks: c.Ticks, Partial: c.partial, Rate: c.Rate}
-	if c.Paused || !(rules{g}).on(g.main().level, "minecraft:advance_time") {
+	if c.Paused || !(rules{g}).on(l.level, "minecraft:advance_time") {
 		m.Rate = 0
 	}
 	return m
 }
 
-func (g *Game) allClocks() *out.Time {
+func (g *Game) allClocks(l *land) *out.Time {
 	m := &out.Time{Game: g.levels.info.GameTime}
-	for i := range g.clocks {
+	for i := range l.clocks {
 		id := registry.ID(i)
 		if g.dayOnly() {
 			id = registry.None
 		}
-		m.Clocks = append(m.Clocks, g.clockMessage(id))
+		m.Clocks = append(m.Clocks, g.clockMessage(l, id))
 	}
 	return m
 }
@@ -358,21 +387,32 @@ type timepiece struct{ *Game }
 
 func (t timepiece) GameTime(*tick.Level) int64 { return t.levels.info.GameTime }
 
-func (t timepiece) Clock(id registry.ID) cmds.Clock { return t.clock(id).Clock }
+func (t timepiece) placeOf(l *tick.Level) *land {
+	if l == nil {
+		return t.main()
+	}
+	return t.land(l)
+}
 
-func (t timepiece) SetClock(id registry.ID, to cmds.Clock) {
-	c := t.clock(id)
+func (t timepiece) Clock(l *tick.Level, id registry.ID) cmds.Clock {
+	return t.placeOf(l).clockOf(id).Clock
+}
+
+func (t timepiece) SetClock(l *tick.Level, id registry.ID, to cmds.Clock) {
+	place := t.placeOf(l)
+	c := place.clockOf(id)
 	if to.Ticks != c.Ticks {
 		c.partial = 0
 	}
 	c.Clock = to
-	t.publisher.Everyone(&out.Time{Game: t.levels.info.GameTime, Clocks: []out.Clock{t.clockMessage(id)}})
+	t.publisher.Everywhere(place.level, &out.Time{Game: t.levels.info.GameTime, Clocks: []out.Clock{t.clockMessage(place, id)}})
 	t.drawCurtains(t.drawTime)
 }
 
 // turnSky moves on what changes by itself.
 func (g *Game) turnSky(t *tick.Tick) {
 	g.now = t.Number
+	g.pulse.beat(t.Number)
 	if len(g.lands) == 0 || g.main().level == nil {
 		return
 	}
@@ -394,7 +434,7 @@ func (s scenery) Login(l *tick.Level) out.Login {
 	m := out.Login{
 		Hardcore: s.levels.info.Hardcore, ReducedDebug: r.on(l, "minecraft:reduced_debug_info"),
 		DeathScreen: !r.on(l, "minecraft:immediate_respawn"), Crafting: r.on(l, "minecraft:limited_crafting"),
-		Spawn: out.Spawn{Dimension: l.Dim.Type, World: l.Dim.Key, Flat: kind == "minecraft:flat", SeaLevel: s.seaLevel(place)},
+		Spawn: out.Spawn{Dimension: l.Dim.Type, World: l.Dim.Key, Flat: kind == "minecraft:flat", SeaLevel: s.seaLevel(place), Seed: veiled(place.seed)},
 	}
 	for other := range s.all() {
 		m.Worlds = append(m.Worlds, other.dim.Key)
@@ -402,9 +442,15 @@ func (s scenery) Login(l *tick.Level) out.Login {
 	return m
 }
 
+// veiled is what clients learn about a seed. They need it to blend biomes like the server.
+func veiled(seed int64) int64 {
+	sum := sha256.Sum256(binary.LittleEndian.AppendUint64(nil, uint64(seed)))
+	return int64(binary.LittleEndian.Uint64(sum[:]))
+}
+
 func (s scenery) Scene(l *tick.Level, dst []out.Message) []out.Message {
 	place := s.land(l)
-	dst = append(dst, place.wall(), s.allClocks(), s.spawnMessage(place))
+	dst = append(dst, &out.Difficulty{Level: rules(s).Difficulty(l)}, place.wall(), s.allClocks(place), s.spawnMessage(place))
 	return place.sky.messages(dst)
 }
 

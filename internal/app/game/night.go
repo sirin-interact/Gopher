@@ -183,9 +183,9 @@ func (g *Game) startDay(l *land) {
 	if !l.timed {
 		return
 	}
-	c := g.clock(l.clock).Clock
+	c := l.clockOf(l.clock).Clock
 	c.Ticks += morning - (c.Ticks%morning+morning)%morning
-	timepiece{g}.SetClock(l.clock, c)
+	timepiece{g}.SetClock(l.level, l.clock, c)
 }
 
 // home returns where a player comes back after its death, once reachHome is over. ok is false without a bed or anchor. The player

@@ -89,7 +89,7 @@ func (p *dataPrinter) value(v any, depth int) {
 	case *nbt.Compound:
 		p.compound(v, depth)
 	case *nbt.List:
-		p.list("", len(v.Items), depth, func(i int) any { return unwrapped(v.Items[i]) })
+		p.list("", len(v.Items), depth, func(i int) any { return nbt.Unwrap(v.Items[i]) })
 	case []byte:
 		p.list("B", len(v), depth, func(i int) any { return int8(v[i]) })
 	case []int32:
@@ -152,14 +152,6 @@ func (p *dataPrinter) list(letter string, n, depth int, at func(int) any) {
 		p.value(at(i), depth+1)
 	}
 	p.write("", "]")
-}
-
-// unwrapped takes a value out of the compound it has in a list with several kinds of values.
-func unwrapped(v any) any {
-	if c, ok := v.(*nbt.Compound); ok && c.Len() == 1 && c.Has("") {
-		_, v = c.At(0)
-	}
-	return v
 }
 
 func bareKey(s string) bool {

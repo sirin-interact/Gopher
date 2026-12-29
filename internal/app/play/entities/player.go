@@ -183,7 +183,7 @@ func (p *Player) room(s *Entities, st item.Stack) int32 {
 		switch {
 		case have.Count <= 0 && slot < mainSlots:
 			room += size
-		case have.Count > 0 && have.Item == st.Item && have.Count < size && s.same(have, st):
+		case have.Count > 0 && have.Count < size && item.Same(have, st):
 			room += size - have.Count
 		}
 	}
@@ -233,7 +233,7 @@ func (p *Player) pluck(s *Entities) {
 func (p *Player) wear(s *Entities) {
 	held := p.Gear[MainHand].Item
 	if s.dress(p.Entity, &p.Living, p.equipment); p.Gear[MainHand].Item != held {
-		p.swung = 0
+		p.swung = 1 // the present tick counts
 	}
 }
 

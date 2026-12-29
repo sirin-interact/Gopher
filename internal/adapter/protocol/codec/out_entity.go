@@ -82,6 +82,10 @@ func addEntities(t *Table) {
 			e.Vec(*m.At)
 		}
 	}, "damage_event")
+	Out(t, 774, func(e *Encoder, m *out.HurtTilt) {
+		e.VarInt(m.ID)
+		e.F32(m.Yaw)
+	}, "hurt_animation")
 	Out(t, 774, func(e *Encoder, m *out.Effect) {
 		e.VarInt(m.ID)
 		e.ID(effects, m.Effect)

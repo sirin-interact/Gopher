@@ -260,7 +260,7 @@ func feedLichen(l *level, p pos, s state, by Player) bool {
 	first := l.b.rand.IntN(6)
 	for i := range 6 {
 		side := face((first + i) % 6)
-		if !t.Is(s, block.SideProperty(side)) && l.holds(p, side, block.Full) {
+		if !t.Is(s, block.SideProperty(side)) && l.clings(p, side) {
 			return l.fertilized(p, s, by, Change{p, t.Put(s, block.SideProperty(side), true)})
 		}
 	}
@@ -269,7 +269,7 @@ func feedLichen(l *level, p pos, s state, by Player) bool {
 		at := block.Next(p, way)
 		there := l.get(at)
 		wet := l.b.is(there, l.b.known.water) && t.Fluid(there).Source
-		if t.Is(s, block.SideProperty(side)) && way != side && way != block.Opposite(side) && (t.Any(there, registry.Air) || wet) && l.holds(at, side, block.Full) {
+		if t.Is(s, block.SideProperty(side)) && way != side && way != block.Opposite(side) && (t.Any(there, registry.Air) || wet) && l.clings(at, side) {
 			next := t.Put(t.Put(t.Default(t.Block(s)), block.SideProperty(side), true), block.Waterlogged, wet)
 			return l.fertilized(p, s, by, Change{at, next})
 		}

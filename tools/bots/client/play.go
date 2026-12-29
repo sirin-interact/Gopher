@@ -150,6 +150,9 @@ func (b *Bot) play(id int32) error {
 			return unexpected(name, "after more than 4096 packets of a bundle")
 		}
 	}
+	if b.options.Watch != nil {
+		b.options.Watch(name, func() []string { return b.reader.Trace(b.state, id, b.entry) })
+	}
 	h := b.game.handlers[id]
 	if h == nil {
 		return nil
@@ -249,6 +252,14 @@ var handlers = map[string]handler{
 
 func common(packet string) handler {
 	return func(b *Bot, r *layout.Reader) error { return b.common(packet, r) }
+}
+
+// entry names what the server has put into a registry.
+func (b *Bot) entry(registry key.Key, id int32) string {
+	if known := b.registries[registry]; int(id) < len(known) {
+		return string(known[id])
+	}
+	return fmt.Sprint(id)
 }
 
 func (b *Bot) onUnasked(*layout.Reader) error { return errOrder }

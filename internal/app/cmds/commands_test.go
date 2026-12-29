@@ -123,11 +123,11 @@ func TestPermissions(t *testing.T) {
 
 // Each level adds commands to those of the one before.
 func TestLevels(t *testing.T) {
-	c := New(newGame().env())
+	_, c := stageGame()
 	before := []string{}
 	for level, want := range []string{
-		"help list me msg tell trigger w gopher:about gopher:pl gopher:plugins gopher:ver gopher:version", "",
-		"clear data difficulty effect enchant execute experience fill function gamemode gamerule give kill loot return say scoreboard seed setblock setworldspawn spawnpoint summon team teleport time tp version weather worldborder xp",
+		"help list me msg random tell trigger w gopher:about gopher:pl gopher:plugins gopher:ver gopher:version", "",
+		"attribute bossbar clear clone damage data defaultgamemode difficulty effect enchant execute experience fill function gamemode gamerule give item kill loot particle playsound return ride rotate say scoreboard seed setblock setworldspawn spawnpoint stopsound summon tag team teleport tellraw time title tp version weather worldborder xp",
 		"ban ban-ip banlist deop kick op pardon pardon-ip whitelist gopher:gopher", "save-all save-off save-on stop gopher:reload",
 	} {
 		names := c.Names(anyone(level))

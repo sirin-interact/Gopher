@@ -35,6 +35,14 @@ func (c *Commands) addModes() {
 	c.add(builtin("gamemode", command.Gamemaster).Then(
 		command.Arg("gamemode", command.GameModes()).Do(run).Then(
 			command.Arg("target", command.Players(c.env.Data)).Do(run))))
+	if c.env.DefaultMode != nil {
+		c.add(builtin("defaultgamemode", command.Gamemaster).Then(command.Arg("gamemode", command.GameModes()).Do(c.do(func(src *Source, line *command.Context) (int, error) {
+			mode := command.Value[uint8](line, "gamemode")
+			c.env.DefaultMode(mode)
+			c.report(src, "commands.defaultgamemode.success", command.Translate("gameMode."+command.GameModeName(mode)))
+			return 0, nil
+		}))))
+	}
 }
 
 func (c *Commands) gamemode(src *Source, line *command.Context) (int, error) {

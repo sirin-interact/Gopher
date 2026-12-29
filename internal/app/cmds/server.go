@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -64,6 +65,10 @@ func (c *Commands) addServer() {
 		}
 		c.own(node)
 	}
+	if c.env.Rates != nil {
+		c.own(command.Word("tps").Need(command.Gamemaster, "bukkit.command.tps").Do(c.do(c.tps)),
+			command.Word("mspt").Need(command.Gamemaster, "bukkit.command.mspt").Do(c.do(c.mspt)))
+	}
 	c.own(command.Word("reload").Need(command.Owner, "bukkit.command.reload").Do(c.do(c.reload)))
 	if c.env.Plugins == nil {
 		return
@@ -75,6 +80,47 @@ func (c *Commands) addServer() {
 }
 
 const ownPermission = "gopher.command"
+
+// Rates tells how the server keeps up.
+type Rates struct {
+	TPS  [3]float64       // over 1, 5 and 15 minutes
+	MSPT [3]time.Duration // over 5, 10 and 60 seconds
+}
+
+// graded is a number in the colour of how good it is.
+func graded(s string, good, fair bool) text.Text {
+	color := "red"
+	if good {
+		color = "green"
+	} else if fair {
+		color = "yellow"
+	}
+	return styled(text.Plain(s), color, false)
+}
+
+func (c *Commands) tps(src *Source, _ *command.Context) (int, error) {
+	parts := []text.Text{styled(text.Plain("TPS from last 1m, 5m, 15m: "), "gold", false)}
+	for i, v := range c.env.Rates().TPS {
+		if i > 0 {
+			parts = append(parts, text.Plain(", "))
+		}
+		parts = append(parts, graded(strconv.FormatFloat(min(v, 20), 'f', 1, 64), v > 18, v > 16))
+	}
+	src.Send(command.Join(parts...))
+	return 1, nil
+}
+
+func (c *Commands) mspt(src *Source, _ *command.Context) (int, error) {
+	parts := []text.Text{styled(text.Plain("Server tick times on average from last 5s, 10s, 1m: "), "gold", false)}
+	for i, v := range c.env.Rates().MSPT {
+		if i > 0 {
+			parts = append(parts, text.Plain(", "))
+		}
+		parts = append(parts, graded(strconv.FormatFloat(float64(v)/float64(time.Millisecond), 'f', 1, 64), v < 40*time.Millisecond, v < 50*time.Millisecond))
+	}
+	src.Send(command.Join(parts...))
+	return 1, nil
+}
 
 func (c *Commands) reload(src *Source, _ *command.Context) (int, error) {
 	src.Send(styled(text.Plain("Gopher does not reload plugins or data while it runs. Restart the server instead."), "red", false))

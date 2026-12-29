@@ -96,6 +96,16 @@ func (l *level) holds(p pos, side face, h block.Hold) bool {
 	return l.b.table.Sturdy(l.get(block.Next(p, side)), block.Opposite(side), h)
 }
 
+// clings reports whether vines and lichen find a hold at a side. Leaves hold them, but nothing else.
+func (l *level) clings(p pos, side face) bool {
+	return l.lets(l.get(block.Next(p, side)), block.Opposite(side))
+}
+
+// lets reports whether vines and lichen hold on to a face of s.
+func (l *level) lets(s state, f face) bool {
+	return l.b.table.Sturdy(s, f, block.Full) || block.Covers(block.Whole, f, l.b.table.Walls(s), nil)
+}
+
 // onWall is for blocks that hang on the block behind them.
 func onWall(l *level, p pos, s state) bool {
 	return l.holds(p, block.Opposite(l.b.table.Facing(s)), block.Full)
@@ -393,7 +403,7 @@ func facesHold(l *level, p pos, s state) bool {
 	any := false
 	for side := geom.Down; side <= geom.East; side++ {
 		if l.b.table.Is(s, block.SideProperty(side)) {
-			if !l.holds(p, side, block.Full) {
+			if !l.clings(p, side) {
 				return false
 			}
 			any = true

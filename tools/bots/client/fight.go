@@ -176,3 +176,18 @@ func (b *Bot) order(name string) error {
 		return nil
 	})
 }
+
+// WakeUp leaves the bed.
+func (b *Bot) WakeUp() error { return b.order("STOP_SLEEPING") }
+
+// Drop throws away one of the held items, or all of them.
+func (b *Bot) Drop(all bool) error {
+	return b.act(func() error {
+		action := b.game.habits.releaseUse - 1
+		if all {
+			action--
+		}
+		b.sendDig(action, geom.BlockPos{X: noBlock, Y: noBlock, Z: noBlock}, geom.Down, 0)
+		return nil
+	})
+}

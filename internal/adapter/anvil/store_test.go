@@ -333,6 +333,26 @@ func TestUnknownDataIsWrittenBack(t *testing.T) {
 	compareTrees(t, "chunk", want, f.tree(t, regionDir, geom.ChunkPos{}))
 }
 
+type emptied struct{}
+
+func (emptied) Save(into *nbt.Compound) { into.Put("lid", int8(1)).Delete("item") }
+
+func TestBlockEntitiesForgetWhatIsGone(t *testing.T) {
+	f := newFixture(t, 5141, nil)
+	at := geom.BlockPos{X: 1, Y: 100, Z: 1}
+	c := f.dim.NewColumn(at.Chunk())
+	c.Status = world.Full
+	pot := &world.BlockEntity{Type: registry.None, Pos: at, Extra: nbt.NewCompound().Put("item", "diamond").Put("lid", int8(0)).Put("name", "pot"), Data: emptied{}}
+	c.PutEntity(pot)
+	f.save(t, c)
+	list, _ := f.tree(t, regionDir, at.Chunk()).List("block_entities")
+	saved, _ := list.Items[0].(*nbt.Compound)
+	compareTrees(t, "pot", snbt(t, `{x:1,y:100,z:1,lid:1b,name:"pot"}`), saved)
+	if lid, _ := pot.Extra.Int32("lid"); lid != 0 || !pot.Extra.Has("item") {
+		t.Error("saving changed the block entity")
+	}
+}
+
 func TestLightOfPaper(t *testing.T) {
 	for _, c := range []struct {
 		name   string

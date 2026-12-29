@@ -676,7 +676,7 @@ func useComparator(l *level, p pos, s state, c *Click) result {
 	if mode == block.Subtract {
 		pitch = 0.55
 	}
-	l.sound(p, l.b.sounds.ComparatorClick, 0.3, pitch, 0)
+	l.sound(p, l.b.sounds.ComparatorClick, 0.3, pitch, c.By.Body().ID)
 	s = l.b.table.With(s, block.Mode, mode)
 	l.set(p, s, 0)
 	if l.get(p) == s {

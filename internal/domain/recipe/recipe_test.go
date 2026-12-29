@@ -275,10 +275,10 @@ func TestPackSpecials(t *testing.T) {
 
 		check("rocket", b.cells("paper", "gunpowder", "gunpowder"), 3, "firework_rocket", `{"minecraft:fireworks":{flight_duration:2b}}`)
 		check("star", b.cells("gunpowder", "red_dye", "diamond", "fire_charge", "blue_dye"), 1, "firework_star",
-			`{"minecraft:firework_explosion":{shape:large_ball,colors:[I;11743532,2437522],has_trail:1b}}`)
+			`{"minecraft:firework_explosion":{shape:large_ball,colors:[11743532,2437522],has_trail:1b}}`)
 		cells := b.cells("", "white_dye")
 		cells[5] = with(b.stack("firework_star", 1), `{firework_explosion:{shape:star,colors:[I;1]}}`)
-		check("fade", cells, 1, "firework_star", `{"minecraft:firework_explosion":{shape:star,colors:[I;1],fade_colors:[I;15790320]}}`)
+		check("fade", cells, 1, "firework_star", `{"minecraft:firework_explosion":{shape:star,colors:[1],fade_colors:[15790320]}}`)
 		check("red helmet", b.cells("leather_helmet", "red_dye"), 1, "leather_helmet", `{"minecraft:dyed_color":11546150}`)
 		check("orange boots", b.cells("leather_boots", "red_dye", "yellow_dye"), 1, "leather_boots", `{"minecraft:dyed_color":14123825}`)
 
