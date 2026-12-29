@@ -233,6 +233,7 @@ func (l *level) build(at pos, c *Click) result {
 		}
 	}
 	s, ok := l.choose(w, c.Stack.Item)
+	s = l.b.marked(s, c.Stack)
 	if !ok || !p.Builds(w.at, s) || !l.free(w.at, s) {
 		return refused
 	}
@@ -257,6 +258,15 @@ func (l *level) build(at pos, c *Click) result {
 		l.spend(c)
 	}
 	return done
+}
+
+// marked changes a state the way the item wants it.
+func (b *Blocks) marked(s state, by item.Stack) state {
+	for name, v := range b.env.Items.Properties(by).All() {
+		value, _ := v.(string)
+		s, _ = b.data.BlockOf(s).With(s, name, value)
+	}
+	return s
 }
 
 // imprint gives a new block entity what its item carried.

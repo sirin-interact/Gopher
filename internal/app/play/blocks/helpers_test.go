@@ -615,6 +615,7 @@ func (t tools) IsWater(s item.Stack) bool {
 }
 func (tools) FitsInBox(item.Stack) bool              { return true }
 func (tools) Imprint(item.Stack) *nbt.Compound       { return nil }
+func (tools) Properties(item.Stack) *nbt.Compound    { return nil }
 func (tools) Washed(s item.Stack) (item.Stack, bool) { return s, false }
 
 // builder is a player who stands where the test puts it.
