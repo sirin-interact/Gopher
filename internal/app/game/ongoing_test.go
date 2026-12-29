@@ -65,9 +65,14 @@ func TestFrozenTimeOfEveryVersion(t *testing.T) {
 
 func TestForcedChunks(t *testing.T) {
 	d := newDisk(testData())
-	start(t, d, nil).stop(0)
 	far := geom.ChunkPos{X: 40, Z: -40}
+	if _, err := d.levels.Open(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	d.put(ticketData, nbt.NewCompound().Put("tickets", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("type", "test:own").Put("level", int32(5)).Put("chunk_pos", []int32{1, 1}))))
+	if err := d.levels.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	r := start(t, d, nil)
 	r.do(func() {
