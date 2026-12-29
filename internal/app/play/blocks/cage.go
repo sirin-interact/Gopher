@@ -119,7 +119,11 @@ func runCage(l *level, p pos, s state, e *world.BlockEntity) {
 	if !ok || !c.entity && len(c.choice) == 0 {
 		return
 	}
-	if !c.looked || (l.world.Time+int64(p.X)+int64(p.Z))%cageLooks == 0 {
+	every := l.settings.CageEvery
+	if every < 1 || (l.world.Time+int64(p.X)+int64(p.Z))%int64(every) != 0 {
+		return
+	}
+	if !c.looked || every > 1 || (l.world.Time+int64(p.X)+int64(p.Z))%cageLooks == 0 {
 		c.looked, c.somebody = true, l.b.env.Beings.PlayerNear(l.Level, block.Middle(p), float64(c.players))
 	}
 	if !c.somebody || !l.flag("minecraft:spawner_blocks_work") {
@@ -129,7 +133,7 @@ func runCage(l *level, p pos, s state, e *world.BlockEntity) {
 		l.rest(p, s, c)
 	}
 	if c.wait > 0 {
-		c.wait--
+		c.wait = max(c.wait-every, 0)
 		return
 	}
 	being, _ := c.next.Compound("entity")

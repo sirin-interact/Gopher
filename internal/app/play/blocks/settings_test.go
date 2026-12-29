@@ -2,10 +2,15 @@ package blocks
 
 import (
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 // decided changes some of the usual settings.
@@ -87,4 +92,115 @@ func TestFrostCanBeSwitchedOff(t *testing.T) {
 	s.run(2000)
 	s.expect(p3(5, 0, 5), "water")
 	s.expect(p3(2, 1, 2), "air")
+}
+
+func TestSettingsOfBodies(t *testing.T) {
+	high := 6
+	s := newScene(t, func(e *Env) {
+		e.Settings = decided(func(set *Settings) { set.TNTCeiling, set.FallCeiling, set.AnchoredTNT = &high, &high, true })
+	}).floor()
+	s.put(p3(0, 12, 0), "sand")
+	s.put(p3(0, 4, 8), "sand")
+	s.put(p3(8, 12, 0), "redstone_block")
+	s.put(p3(8, 11, 0), "tnt")
+	s.run(20)
+	if s.crowd.dropped["sand"] != 1 || len(s.l.bodies) != 0 {
+		t.Errorf("dropped %v, %d bodies are left", s.crowd.dropped, len(s.l.bodies))
+	}
+	s.expect(p3(0, 1, 8), "sand")
+
+	s.raw(p3(-8, 1, -8), "water[level=2]")
+	s.raw(p3(-7, 1, -8), "water[level=4]")
+	s.l.prime(p3(-8, 1, -8), nil, 40)
+	s.run(30)
+	for _, e := range s.l.bodies {
+		if at := e.Body.Pos; at.X > -7.3 {
+			t.Errorf("water has carried TNT to %v", at)
+		}
+	}
+}
+
+func TestExplosionsWithoutKnockback(t *testing.T) {
+	for _, off := range []bool{false, true} {
+		s := newScene(t, func(e *Env) { e.Settings = decided(func(set *Settings) { set.NoKnockback = off }) }).floor()
+		p := s.player()
+		p.stand(3.5, 1, 0.5, south, 0)
+		s.l.explode(&explosion{at: geom.Vec3{X: 0.5, Y: 1.5, Z: 0.5}, power: 3})
+		if stays := p.Body().Body.Vel == (geom.Vec3{}); stays != off {
+			t.Errorf("without knockback %t: speed %v", off, p.Body().Body.Vel)
+		}
+	}
+}
+
+func TestSpawnersTakeTurns(t *testing.T) {
+	for every, want := range map[int32]int{1: 3, 5: 3, 0: 0} {
+		s := newScene(t, func(e *Env) { e.Settings = decided(func(set *Settings) { set.CageEvery = every }) }).floor()
+		s.rules["minecraft:spawner_blocks_work"] = 1
+		s.put(p3(0, 1, 0), "spawner")
+		s.b.SetEntityData(s.l.Level, p3(0, 1, 0), nbt.NewCompound().Put("SpawnData", caged("minecraft:zombie")).Put("Delay", int16(20)).Put("SpawnCount", int16(3)))
+		s.run(18)
+		if n := len(s.crowd.hatched); n != 0 {
+			t.Errorf("%d zombies after 18 ticks, with a turn every %d ticks", n, every)
+		}
+		s.run(10)
+		if n := len(s.crowd.hatched); n != want {
+			t.Errorf("%d zombies after 28 ticks, want %d with a turn every %d ticks", n, want, every)
+		}
+	}
+}
+
+// TestFrozenBlocks: plugins show their own blocks as states of these ones, which nothing around may change.
+func TestFrozenBlocks(t *testing.T) {
+	custom := map[string]string{
+		"NoteBlock": "note_block[instrument=bass,note=7]", "TripWireBlock": "tripwire[east=true,attached=true]",
+		"ChorusPlantBlock": "chorus_plant[up=true,north=true]",
+	}
+	for class, text := range custom {
+		for _, on := range []bool{false, true} {
+			s := newScene(t, func(e *Env) {
+				if on {
+					e.Frozen = []string{class}
+				}
+			}).floor()
+			at := p3(0, 2, 0)
+			s.put(p3(0, 1, 0), "stone")
+			s.raw(at, text)
+			before := s.l.get(at)
+			for _, beside := range []pos{p3(0, 3, 0), p3(1, 2, 0), p3(0, 2, 1)} {
+				s.put(beside, s.name(at))
+			}
+			s.put(p3(0, 1, 0), "redstone_block")
+			s.run(20)
+			if same := s.l.get(at) == before; same != on {
+				t.Errorf("%s, frozen %t: %s became %s", class, on, text, s.text(at))
+			}
+		}
+	}
+}
+
+func TestChestsGetNewLoot(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		s := newScene(t, func(e *Env) {
+			e.Settings = decided(func(set *Settings) { set.Refills = loot.Refills{On: on, Most: -1, Again: true} })
+		}).floor()
+		at := p3(0, 1, 2)
+		s.put(at, "chest")
+		s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("LootTable", "test:loot"))
+		p := s.player()
+		p.stand(0.5, 1, 0.5, south, 0)
+		look := func() int32 {
+			p.click(at, geom.North)
+			n := s.count(at)
+			s.l.peek(at).Inventory.Set(0, item.Stack{})
+			time.Sleep(2 * time.Millisecond)
+			return n
+		}
+		if first, second := look(), look(); first != 1 || (second == 1) != on {
+			t.Errorf("refills %t: %d and %d items", on, first, second)
+		}
+		saved := s.b.EntityData(s.l.Level, at)
+		if table, _ := saved.String("LootTable"); (table != "") != on || !saved.Has("Items") {
+			t.Errorf("refills %t: saved %s", on, nbt.Format(saved))
+		}
+	}
 }

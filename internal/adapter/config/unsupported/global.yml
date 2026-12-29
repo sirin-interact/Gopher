@@ -11,11 +11,6 @@ anticheat:
           also-obfuscate: []
           dont-obfuscate: [minecraft:damage]
           sanitize-count: true
-block-updates: !together
-  disable-chorus-plant-updates: false
-  disable-mushroom-block-updates: false
-  disable-noteblock-updates: false
-  disable-tripwire-updates: false
 chunk-system:
   plugin-loaded-chunk-timeout: 600
 commands:

@@ -144,6 +144,11 @@ func (m *Map) DropBanners(gone func(Banner) bool) bool {
 	return true
 }
 
+// Marks reports whether the item frame at a place is on the map.
+func (m *Map) Marks(at geom.BlockPos) bool {
+	return slices.ContainsFunc(m.Frames, func(o Frame) bool { return o.At == at })
+}
+
 // SetFrame marks the item frame that the map is in. It returns false when nothing changes.
 func (m *Map) SetFrame(f Frame) bool {
 	at := slices.IndexFunc(m.Frames, func(o Frame) bool { return o.At == f.At })

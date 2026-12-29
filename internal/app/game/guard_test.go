@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -202,4 +203,59 @@ func TestAnswersToUnknownCommands(t *testing.T) {
 			t.Errorf("%q: %d messages, want %d", own, said, want)
 		}
 	}
+}
+
+// TestNobodyWalksThroughTheBorder: a changed client does not stop there by itself.
+func TestNobodyWalksThroughTheBorder(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
+	a := r.join("Alice")
+	r.run("gamemode creative Alice")
+	r.run("worldborder center 8 8")
+	r.run("worldborder set 10")
+	who := a.person()
+	steps := func(x ...float64) (at float64) {
+		for _, x := range x {
+			a.push(in.Move{Pos: geom.Vec3{X: x, Y: 4, Z: 8.5}, HasPos: true, OnGround: true}, in.TickEnd{})
+			a.settle()
+			a.confirm()
+		}
+		r.do(func() { at = who.body.Body.Pos.X })
+		return at
+	}
+	r.run("tp Alice 11.5 4 8.5")
+	a.confirm()
+	if at := steps(12.5, 12.9, 13.5, 14.5); at != 12.9 {
+		t.Errorf("Alice is at %v, the border at 13.5", at)
+	}
+	r.run("tp Alice 15.5 4 8.5")
+	a.confirm()
+	if at := steps(15, 14.5); at != 14.5 {
+		t.Errorf("Alice cannot walk back to the border, she is at %v", at)
+	}
+	r.run("gamemode spectator Alice")
+	r.run("tp Alice 12.5 4 8.5")
+	a.confirm()
+	if at := steps(13.5); at != 13.5 {
+		t.Errorf("a spectator is stopped at %v", at)
+	}
+
+	r.run("gamemode creative Alice")
+	r.run("tp Alice 11.5 4 8.5")
+	a.confirm()
+	r.run("summon oak_boat 11.5 4 8.5")
+	r.run("ride Alice mount @e[type=oak_boat,limit=1]")
+	var boat *entity.Entity
+	r.do(func() { boat = who.session.Level().Ents.ByID(who.body.Vehicle) })
+	if boat == nil {
+		t.Fatal("Alice does not ride")
+	}
+	for _, x := range []float64{12.4, 13.7} {
+		a.push(in.VehicleMove{Pos: geom.Vec3{X: x, Y: boat.Body.Pos.Y, Z: 8.5}, OnGround: true}, in.TickEnd{})
+		a.settle()
+	}
+	r.do(func() {
+		if at := boat.Body.Pos.X; at > 12.6 {
+			t.Errorf("a boat crosses the border: %v", at)
+		}
+	})
 }

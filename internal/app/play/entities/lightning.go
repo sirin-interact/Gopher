@@ -104,7 +104,7 @@ func (s *Entities) Flash(l *tick.Level, at geom.Vec3, why Thunder, effect bool, 
 // Thunder is lightning of a thunderstorm. rod says whether it hits a lightning rod, where no skeleton horse appears.
 func (s *Entities) Thunder(l *tick.Level, at geom.BlockPos, rod bool) {
 	place, trap := middle(at), false
-	if !rod && s.rule(l, "minecraft:spawn_mobs") && s.rand.Float32() < s.adversity(l, at)*trapOdds {
+	if !rod && s.rule(l, "minecraft:spawn_mobs") && s.rand.Float64() < float64(s.adversity(l, at))*s.rooms[l.Index].set.TrapOdds {
 		if kind := s.Types.ID("minecraft:skeleton_horse"); kind != registry.None {
 			horse := s.newMob(kind, place)
 			horse.Extra.PutBool(savedTrap, true).PutBool("Tame", true)

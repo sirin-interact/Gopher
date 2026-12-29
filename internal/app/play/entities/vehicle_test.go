@@ -231,6 +231,39 @@ func TestDrivesStayInTheWorld(t *testing.T) {
 	equal(t, "out of a block and the world", b.Drive(p, geom.Vec3{X: 129.5, Y: 64, Z: 0.5}, geom.Rot{}, false), false)
 }
 
+// TestRidersAfterACrash: the vehicle is in its chunk and in the file of the player, which were saved while the player was riding.
+func TestRidersAfterACrash(t *testing.T) {
+	for _, saved := range []bool{true, false} { // the chunk
+		b := newMeadow(t, nil)
+		p, _ := b.join("Anna", 0.5, 64, 2.5)
+		boat := b.launch("oak_boat", 0.5, 64, 0.5)
+		b.Interact(p, boat, Touch{})
+		equal(t, "rides", p.Vehicle, boat.ID)
+		file := b.SavePlayer(p)
+		b.NoteVehicle(p, file)
+		equal(t, "still rides", p.Vehicle, boat.ID)
+		chunk := b.SaveChunk(b.level, geom.ChunkPos{})
+		if len(chunk) != 1 {
+			t.Fatalf("%d entities in the chunk", len(chunk))
+		}
+
+		b = newMeadow(t, nil)
+		if saved {
+			e, err := b.Load(chunk[0])
+			if err != nil || b.Enter(e, b.level) != nil {
+				t.Fatal(err)
+			}
+		}
+		p = b.NewPlayer(p.UUID, "Anna", &testInventory{s: b.Entities}, Survival)
+		b.Join(p, b.LoadPlayer(p, file))
+		b.pass(2)
+		boats := b.of("oak_boat")
+		if len(boats) != 1 || p.Vehicle != boats[0].ID {
+			t.Errorf("chunk saved %t: Anna rides on %d, the boats are %v", saved, p.Vehicle, boats)
+		}
+	}
+}
+
 // TestVehiclesOfTheAbsent reads the file of somebody who has left another server on a pig.
 func TestVehiclesOfTheAbsent(t *testing.T) {
 	b := newMeadow(t, nil)

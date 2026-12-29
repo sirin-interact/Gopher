@@ -131,6 +131,9 @@ func explodes(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 }
 
+// fierce reports whether zombies are allowed to hunt villagers.
+func fierce(t *thought) bool { return !t.w.room.set.MildZombies }
+
 // --- spiders ------------------------------------------------------------------------------------------------------------
 
 const brightEnough = 12 // light in which spiders are peaceful

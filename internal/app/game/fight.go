@@ -178,7 +178,14 @@ func (g *Game) steer(p *person, m in.Input) {
 // drive follows the vehicle that the client of a player moves, and corrects the client where that cannot be.
 func (g *Game) drive(p *person, m in.VehicleMove) {
 	v := p.session.Level().Ents.ByID(p.body.Vehicle)
-	if v == nil || g.entities.Drive(p.body, m.Pos, m.Rot, m.OnGround) {
+	if v == nil {
+		return
+	}
+	beyond := g.land(p.session.Level()).leaves(v.Body.Pos, m.Pos)
+	if beyond {
+		g.entities.SetVelocity(v, geom.Vec3{}) // or it drifts on by itself
+	}
+	if !beyond && g.entities.Drive(p.body, m.Pos, m.Rot, m.OnGround) {
 		return
 	}
 	p.Send(&out.VehicleMove{Pos: v.Body.Pos, Rot: v.Body.Rot})

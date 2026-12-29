@@ -50,6 +50,10 @@ type World struct {
 	Reach func(registry.ID) int32
 	// Radius is where the world ends at the latest, in blocks from its middle. 0 stands for what the game allows.
 	Radius int
+	// Frames is about maps in item frames.
+	Frames cartography.Frames
+	// NoTreasure keeps maps in chests from leading somewhere.
+	NoTreasure bool
 	// OpenSigns lets everybody use the signs near the spawn.
 	OpenSigns bool
 	// Beings and Blocks are what the owner has decided about them.
@@ -90,6 +94,7 @@ type Options struct {
 
 	Sessions  session.Settings
 	World     func(dim key.Key, name string) World // settings of a dimension
+	Frozen    []string                             // classes of blocks that do not follow those next to them
 	Terrain   port.Generator                       // for all worlds that Gopher cannot make itself, nil when nobody can
 	Closed    map[key.Key]bool                     // dimensions that stay out of the game
 	SendRate  float32                              // chunks per second for one player, 0 for no limit

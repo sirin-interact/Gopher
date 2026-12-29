@@ -179,8 +179,8 @@ public final class CommandHub {
     /** Commands that must not hide those of plugins, server aliases and help topics. */
     public void finish() {
         finished = true;
+        commandMap.setFallbackCommands(); // with a /help that knows the topics of plugins
         shortForms.forEach(known::putIfAbsent);
-        commandMap.setFallbackCommands();
         commandMap.registerServerAliases();
         indexHelp();
         treeChanged();

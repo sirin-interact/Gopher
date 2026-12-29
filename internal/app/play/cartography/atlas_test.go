@@ -660,3 +660,19 @@ func BenchmarkCrowd(b *testing.B) {
 		}
 	}
 }
+
+func TestSettingsOfFrames(t *testing.T) {
+	d := newDesk(t)
+	d.atlas.opt.Frames = func(key.Key) Frames { return Frames{Marks: 2, Every: 50} }
+	alice := d.join(geom.Vec3{})
+	id := d.atlas.Create(overworld, 0, 0, 0, true, false).ID
+	for x := range int32(4) {
+		d.watchers[d.hang(id, geom.BlockPos{X: x})] = []entity.ID{alice.body.ID}
+	}
+	d.steps(9)
+	early := len(d.atlas.Map(id).Frames)
+	d.steps(101)
+	if n := len(d.atlas.Map(id).Frames); n != 2 || early > 1 {
+		t.Errorf("%d frames at once and %d later are on the map", early, n)
+	}
+}
