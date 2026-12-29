@@ -30,9 +30,9 @@ func (a *API) OperatorRun(who Operator, line string) bool {
 	}
 	defer a.guests.leave(id)
 	known, err := a.opt.Host().Command(id, line)
-	if err != nil {
-		a.log.Warnf("The plugins did not run a command block: %v", err)
-		return false
+	if err != nil { // the commands of the game go on without plugins
+		_, ok := a.game.Commands.Run(who.Source(), line)
+		return ok
 	}
 	if !known {
 		a.unknown(id, line, who.Send)

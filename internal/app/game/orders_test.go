@@ -95,6 +95,11 @@ func TestCommandBlocksOfEveryVersion(t *testing.T) {
 		} else if n, _ := c.Int32("SuccessCount"); n != 1 {
 			t.Error("the command of a plugin fails")
 		}
+		h.dead = true
+		if n, _ := run("say alone").Int32("SuccessCount"); n != 1 {
+			t.Error("a block needs plugins for a command of the game")
+		}
+		h.dead = false
 		if about, err := h.core.SenderBlock(-1); about != nil || err != nil {
 			t.Errorf("the console is a block: %+v, %v", about, err)
 		}
