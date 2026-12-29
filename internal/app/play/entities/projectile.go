@@ -410,7 +410,7 @@ func hittable(e *entity.Entity) bool {
 }
 
 func (x *Projectile) settle(s *Entities, e *entity.Entity) {
-	e.SetFlag(s.known.flags, flagBurning, x.Fire > 0 || x.flight.burns)
+	s.flame(e, x.Fire > 0 || x.flight.burns)
 	if x.flight.arrow {
 		e.SetFlag(s.known.arrowFlags, arrowCrit, x.Crit)
 		e.Set(s.known.inGround, x.stuck)

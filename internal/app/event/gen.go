@@ -1272,13 +1272,15 @@ type WorldSave struct { // event 112
 func (*WorldSave) Kind() Kind { return KindWorldSave }
 
 type ChunkGenerate struct { // event 113
-	W        int32
-	X        int32
-	Z        int32
-	Sections [][]byte // mut
-	Biomes   [][]byte // mut
-	Tiles    []any    // mut
-	Entities []any    // mut
+	W          int32
+	X          int32
+	Z          int32
+	Sections   [][]byte        // mut
+	Biomes     [][]byte        // mut
+	Tiles      []any           // mut
+	Entities   []any           // mut
+	BlockTicks []geom.BlockPos // mut
+	FluidTicks []geom.BlockPos // mut
 }
 
 func (*ChunkGenerate) Kind() Kind { return KindChunkGenerate }

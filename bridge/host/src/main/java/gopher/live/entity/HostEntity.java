@@ -658,12 +658,12 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public boolean isVisualFire() {
-        return flag(Flag.BURNING);
+        return BeingTraits.flag(this, "alight", false);
     }
 
     @Override
     public void setVisualFire(boolean fire) {
-        flag(Flag.BURNING, fire);
+        field("alight", Nbt.flag(fire));
     }
 
     @Override

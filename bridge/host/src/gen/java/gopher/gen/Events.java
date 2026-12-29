@@ -4446,6 +4446,8 @@ public final class Events {
         private List<byte[]> biomes;
         private List<byte[]> tiles;
         private List<byte[]> entities;
+        private List<Pos> blockTicks;
+        private List<Pos> fluidTicks;
 
         ChunkGenerate(In in) {
             super(NUMBER, false);
@@ -4456,6 +4458,8 @@ public final class Events {
             this.biomes = in.list(In::bytes);
             this.tiles = in.list(In::bytes);
             this.entities = in.list(In::bytes);
+            this.blockTicks = in.list(In::pos);
+            this.fluidTicks = in.list(In::pos);
         }
 
         public int w() {
@@ -4506,6 +4510,24 @@ public final class Events {
             changed |= 0x8;
         }
 
+        public List<Pos> blockTicks() {
+            return this.blockTicks;
+        }
+
+        public void blockTicks(List<Pos> v) {
+            this.blockTicks = v;
+            changed |= 0x10;
+        }
+
+        public List<Pos> fluidTicks() {
+            return this.fluidTicks;
+        }
+
+        public void fluidTicks(List<Pos> v) {
+            this.fluidTicks = v;
+            changed |= 0x20;
+        }
+
         @Override
         void body(Out out) {
             if ((changed & 0x1) != 0) {
@@ -4519,6 +4541,12 @@ public final class Events {
             }
             if ((changed & 0x8) != 0) {
                 out.list(this.entities, Out::bytes);
+            }
+            if ((changed & 0x10) != 0) {
+                out.list(this.blockTicks, Out::pos);
+            }
+            if ((changed & 0x20) != 0) {
+                out.list(this.fluidTicks, Out::pos);
             }
         }
     }

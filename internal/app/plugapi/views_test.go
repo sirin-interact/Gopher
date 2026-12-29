@@ -1,6 +1,7 @@
 package plugapi
 
 import (
+	"math"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -15,6 +16,9 @@ func TestFieldsOfTheGame(t *testing.T) {
 		core := r.api.Core()
 		cow := r.spawnCow(r.here(3, 1, 3))
 		for name := range views {
+			if name == "alight" { // everything can be
+				continue
+			}
 			if v, err := core.EntityMeta(cow, name); err != nil || v.(*nbt.Compound).Len() != 0 {
 				t.Errorf("a cow has %s: %v, %v", name, v, err)
 			}
@@ -27,7 +31,8 @@ func TestFieldsOfTheGame(t *testing.T) {
 			value any
 			want  string
 		}{
-			{"orbPause", int32(9), "9"}, {"score", int32(12), "12"},
+			{"orbPause", int32(9), "9"}, {"score", int32(12), "12"}, {"luck", int32(7), "7"}, {"ignored", int8(1), "1b"}, {"alight", int8(1), "1b"},
+			{"strikes", nbt.NewCompound().Put("since", int32(0)), "{since:0,pause:5d}"},
 			{"dread", nbt.NewCompound().Put("level", int32(9)).Put("since", int32(0)).Put("pause", int32(5)), "{level:4,since:0,pause:5}"},
 			{"hunger", nbt.NewCompound().Put("quick", int32(30)), "{quick:30,slow:0,starve:0}"},
 			{"died", nbt.NewCompound().Put("dimension", "minecraft:overworld").Put("pos", []int32{1, 2, 3}), `{dimension:"minecraft:overworld",pos:[I;1,2,3]}`},
@@ -41,6 +46,9 @@ func TestFieldsOfTheGame(t *testing.T) {
 			}
 		}
 		r.wantErr("a death in no world", core.EntitySetMeta(c.id, "died", nbt.NewCompound().Put("dimension", "a:b").Put("pos", []int32{1, 2, 3})), ErrArgument)
+		if v, err := core.EntityGetNumber(c.id, uint16(NumAttackCooldown)); err != nil || math.Abs(v-0.1) > 1e-6 {
+			t.Errorf("a hit right after another has the strength %v, %v", v, err)
+		}
 		r.wantErr("keys", core.EntitySetMeta(c.id, "keys", int32(1)), ErrUnsupported)
 	})
 }
@@ -73,6 +81,9 @@ func TestDeeds(t *testing.T) {
 		}
 		if v := order(cow, "spares", hit); v != int8(1) {
 			t.Errorf("an invulnerable cow is hurt: %v", v)
+		}
+		if v, w := order(c.id, "save", nil), order(cow, "save", nil); v != int8(1) || w != int8(0) {
+			t.Errorf("a player is saved: %v, a cow: %v", v, w)
 		}
 		if v, _ := order(c.id, "sent", nil).([]int64); len(v) == 0 {
 			t.Error("the client has no chunks")

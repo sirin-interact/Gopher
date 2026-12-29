@@ -400,9 +400,12 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 			return true
 		}
 	case s.isItem(st, "minecraft:bucket") && s.Types.Info(e.Type).Is("AbstractCow") && !m.Baby():
-		return s.milk(p, e, slot, "minecraft:milk_bucket", "minecraft:entity.cow.milk")
+		return s.milk(p, e, slot, s.one("minecraft:milk_bucket"), "minecraft:entity.cow.milk")
 	case s.isItem(st, "minecraft:bowl") && s.Types.Info(e.Type).Is("MushroomCow") && !m.Baby():
-		return s.milk(p, e, slot, "minecraft:mushroom_stew", "minecraft:entity.mooshroom.milk")
+		if stew := s.brew(e); stew.Count > 0 {
+			return s.milk(p, e, slot, stew, "minecraft:entity.mooshroom.suspicious_milk")
+		}
+		return s.milk(p, e, slot, s.one("minecraft:mushroom_stew"), "minecraft:entity.mooshroom.milk")
 	case s.data.Tagged(itemTypes, "minecraft:creeper_igniters", st.Item):
 		if x, ok := m.Nature.(*Creeper); ok {
 			x.Lit = true
@@ -435,14 +438,30 @@ func (s *Entities) feed(p *Player, e *entity.Entity, m *Mob, st item.Stack, use 
 	return true
 }
 
-func (s *Entities) milk(p *Player, e *entity.Entity, slot int, what, sound key.Key) bool {
-	full := s.data.ID(itemTypes, what)
-	if full == registry.None {
+func (s *Entities) milk(p *Player, e *entity.Entity, slot int, full item.Stack, sound key.Key) bool {
+	if full.Count <= 0 {
 		return false
 	}
 	s.play(e, sound, 1, 1, true)
-	return s.swap(p, slot, item.Stack{Item: full, Count: 1})
+	return s.swap(p, slot, full)
 }
+
+// brew takes the suspicious stew out of a mooshroom that has eaten a flower. It returns nothing for any other.
+func (s *Entities) brew(e *entity.Entity) item.Stack {
+	effects, _ := e.Extra.List(savedStew)
+	if effects.Len() == 0 {
+		return item.Stack{}
+	}
+	e.Extra.Delete(savedStew)
+	stew, err := s.env.Items.Decode(nbt.NewCompound().Put("id", "minecraft:suspicious_stew").Put("count", int32(1)).
+		Put("components", nbt.NewCompound().Put("minecraft:suspicious_stew_effects", effects)))
+	if err != nil {
+		return item.Stack{}
+	}
+	return stew
+}
+
+const savedStew = "stew_effects"
 
 // swap uses up one item of a slot and gives the player another one for it.
 func (s *Entities) swap(p *Player, slot int, made item.Stack) bool {
