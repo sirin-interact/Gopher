@@ -492,8 +492,9 @@ func tryPacketListener(e *insider) {
 	e.gets(e.toBob, "system_chat", "What a day")
 	e.command("packet add PLAY server MAP_CHUNK") // on the server thread, from where they must not come too late
 	e.says("Added listener")
-	e.enter("Carl")
+	carl, _ := e.enter("Carl")
 	e.says("Sent MAP_CHUNK[class=")
+	carl.Close()
 }
 
 // tryHiddenOres: who comes near sees other blocks in place of ores until somebody digs next to them.
@@ -574,6 +575,7 @@ func tryVeins(e *insider) {
 	e.command("gamemode survival Bob")
 	e.command("scoreboard objectives add xp dummy")
 	e.command("scoreboard objectives add levels dummy")
+	e.command("execute at Alice run tp Alice ~ ~ ~30") // or she takes some of it
 	at := e.bob.feet()
 	first, second := geom.BlockPos{X: at.X + 1, Y: at.Y, Z: at.Z}, geom.BlockPos{X: at.X + 1, Y: at.Y + 1, Z: at.Z}
 	for i := range int32(4) {
