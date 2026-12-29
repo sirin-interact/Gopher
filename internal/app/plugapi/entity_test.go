@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -491,6 +492,53 @@ func TestMeta(t *testing.T) {
 		}
 		if it, _ := core.EntityItem(drop); it != stone.WithCount(9) {
 			t.Errorf("the client shows 9 stones, but the item is %v", it)
+		}
+	})
+}
+
+// TestSettersReachTheFile changes what clients see and looks at what is saved.
+func TestSettersReachTheFile(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		e, _ := r.api.entity(cow)
+		health := int32(r.data.ID("minecraft:attribute", "minecraft:max_health"))
+		check := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		check(core.EntitySetMeta(cow, "DATA_VARIANT_ID", "minecraft:warm"))
+		check(core.EntitySetFlags(cow, 1<<FlagInvisible|1<<FlagCollides, 1<<FlagInvisible))
+		check(core.EntitySetNumber(cow, uint16(NumFrozen), 30))
+		check(core.EntitySetNumber(cow, uint16(NumMaxImmuneFor), 7))
+		check(core.EntitySetModifiers(cow, health, []AttrMod{{Key: "a:stays", Amount: 1}, {Key: "a:passes", Amount: 2, Passing: true}}))
+		// A setter that goes through the saved form must not bring the old state back.
+		check(core.EntitySetMeta(cow, "LoveCause", []int32{1, 2, 3, 4}))
+		saved := r.entities.Save(e)
+		if v, _ := saved.String("variant"); v != "minecraft:warm" {
+			t.Errorf("the file says %q", v)
+		}
+		for name, want := range map[string]int32{"TicksFrozen": 30, "Bukkit.invisible": 1} {
+			if v, _ := saved.Int32(name); v != want {
+				t.Errorf("%s is %d in the file", name, v)
+			}
+		}
+		if flags, _ := core.EntityGetNumber(cow, uint16(NumFlags)); uint32(flags)&(1<<FlagInvisible|1<<FlagCollides) != 1<<FlagInvisible {
+			t.Errorf("flags %b", uint32(flags))
+		}
+		if n, _ := core.EntityGetNumber(cow, uint16(NumMaxImmuneFor)); n != 7 {
+			t.Errorf("it is safe for %v ticks after a hit", n)
+		}
+		state, _ := core.EntityAttribute(cow, health)
+		if state.Value != 13 || len(state.Mods) != 2 || state.Mods[0].Passing == state.Mods[1].Passing {
+			t.Errorf("health %+v", state)
+		}
+		text := nbt.Format(saved)
+		if !strings.Contains(text, "a:stays") || strings.Contains(text, "a:passes") {
+			t.Errorf("the file has %s", text)
 		}
 	})
 }

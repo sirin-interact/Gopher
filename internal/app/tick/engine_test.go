@@ -509,6 +509,35 @@ func TestSlowTicksAreSkippedAndReported(t *testing.T) {
 	}
 }
 
+func TestPluginsHearOfTheEndOfATick(t *testing.T) {
+	e := newEngine(t, 1)
+	e.period = 200 * time.Millisecond
+	slow := func(*Tick) {
+		for start := e.clock.Now(); e.clock.Now()-start < 5*time.Millisecond; {
+			runtime.Gosched()
+		}
+	}
+	e.AddEnd(serialFunc{"end", slow})
+	var heard []event.TickEnd
+	e.testPlugins.On(event.KindTickEnd, func(x event.Event) {
+		heard = append(heard, *x.(*event.TickEnd))
+		if len(heard) == 2 {
+			e.Stop("enough")
+		}
+	})
+	if err := e.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for i, x := range heard {
+		if x.Tick != int64(i+1) || x.Took < int64(5*time.Millisecond) || x.Left > int64(e.period)-x.Took || x.Left < int64(e.period)-x.Took-int64(e.period/2) {
+			t.Errorf("end of tick %d: %+v", i+1, x)
+		}
+	}
+	if len(heard) != 2 || time.Duration(heard[1].Took) > e.Stats().MSPT[0]*2 {
+		t.Errorf("heard %+v, the server says %v", heard, e.Stats().MSPT)
+	}
+}
+
 func TestStats(t *testing.T) {
 	e := newEngine(t, 1)
 	if s := e.Stats(); s != (Stats{}) {

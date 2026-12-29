@@ -25,9 +25,11 @@ type Mob struct {
 	Still  bool       // has no will of its own
 	Dull   bool       // does nothing by itself, but moves when something else moves it
 	wild   bool       // it appeared by itself
+	shaded bool       // the sun does it no harm
 	Nature nature     // what only its species has, such as *Sheep, or nil
 
 	kind   *species // nil for beings that only stand there
+	bag    Hold     // what it carries, once somebody has asked for it
 	reins  reins
 	dash   dash
 	awake  uint64 // tick until which it does not doze
@@ -329,7 +331,7 @@ func (t *thought) suffer(rests bool) {
 			t.hurt(drowning, drownDamage)
 		}
 	}
-	if m.kind.burns && w.room.sunny && m.fluids.Water <= 0 && m.mind.dice.below(sunOdds) == 0 {
+	if m.kind.burns && !m.shaded && w.room.sunny && m.fluids.Water <= 0 && m.mind.dice.below(sunOdds) == 0 {
 		if at := b.Pos; w.room.Open(blockAt(geom.Vec3{X: at.X, Y: at.Y + float64(m.eyes), Z: at.Z})) {
 			t.plan(deed{do: feelsTheSun})
 		}

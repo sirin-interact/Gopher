@@ -96,11 +96,19 @@ public final class Effects {
     }
 
     private static byte[] options(Particle particle, Object data) {
+        return data == null ? NO_OPTIONS : NbtWriter.network(described(particle, data).build());
+    }
+
+    /** A particle with its options, as an entity shows it. */
+    public static Compound stored(Particle particle, Object data) {
+        Object needed = data != null || particle.getDataType() != Color.class ? data : Color.WHITE;
+        return (needed == null ? Compound.builder() : described(particle, needed))
+                .put("type", particle.getKey().toString()).build();
+    }
+
+    private static Compound.Builder described(Particle particle, Object data) {
         Compound.Builder options = Compound.builder();
         switch (data) {
-            case null -> {
-                return NO_OPTIONS;
-            }
             case Particle.DustTransition dust -> options.put("from_color", dust.getColor().asRGB())
                     .put("to_color", dust.getToColor().asRGB()).put("scale", dust.getSize());
             case Particle.DustOptions dust ->
@@ -118,7 +126,7 @@ public final class Effects {
                     .put("destination", destination(vibration.getDestination()));
             default -> GeyserOptions.write(options, data);
         }
-        return NbtWriter.network(options.build());
+        return options;
     }
 
     private static Compound destination(Vibration.Destination destination) {

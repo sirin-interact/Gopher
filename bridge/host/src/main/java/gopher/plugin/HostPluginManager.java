@@ -125,7 +125,7 @@ public abstract class HostPluginManager implements PluginManager {
     }
 
     private void call(RegisteredListener listener, Event event) {
-        activity.enter(listener instanceof HostListener own ? own.plugin : plugins.indexOf(listener.getPlugin()));
+        activity.enter(listener instanceof HostListener own ? own.plugin : plugins.indexOf(listener.getPlugin()), event);
         try {
             listener.callEvent(event);
         } catch (Throwable e) {

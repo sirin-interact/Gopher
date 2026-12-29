@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x69788f0e7384c3a
+const Schema uint64 = 0x3e93156934ff70d0
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -132,6 +132,9 @@ func readCauldron(args *msg.Reader) plugapi.Cauldron    { return plugapi.Cauldro
 
 func writePaceChange(res *msg.Writer, v plugapi.PaceChange) { res.U8(uint8(v)) }
 func readPaceChange(args *msg.Reader) plugapi.PaceChange    { return plugapi.PaceChange(args.Enum(6)) }
+
+func writeAsk(res *msg.Writer, v plugapi.Ask) { res.U8(uint8(v)) }
+func readAsk(args *msg.Reader) plugapi.Ask    { return plugapi.Ask(args.Enum(6)) }
 
 func writeLoc(res *msg.Writer, v plugapi.Loc) {
 	res.I32(v.W)
@@ -365,12 +368,14 @@ func writeAttrMod(res *msg.Writer, v plugapi.AttrMod) {
 	res.Str(v.Key)
 	res.F64(v.Amount)
 	res.U8(v.Op)
+	res.Bool(v.Passing)
 }
 
 func readAttrMod(args *msg.Reader) (v plugapi.AttrMod) {
 	v.Key = args.Str()
 	v.Amount = args.F64()
 	v.Op = args.U8()
+	v.Passing = args.Bool()
 	return v
 }
 
@@ -510,7 +515,7 @@ func writeAttrState(res *msg.Writer, v plugapi.AttrState) {
 func readAttrState(args *msg.Reader) (v plugapi.AttrState) {
 	v.Base = args.F64()
 	v.Value = args.F64()
-	v.Mods = readList(args, 13, readAttrMod)
+	v.Mods = readList(args, 14, readAttrMod)
 	return v
 }
 
@@ -786,6 +791,17 @@ func readPace(args *msg.Reader) (v plugapi.Pace) {
 	return v
 }
 
+func writeHeard(res *msg.Writer, v plugapi.Heard) {
+	res.Bool(v.Ok)
+	writeList(res, v.Texts, (*msg.Writer).Text)
+}
+
+func readHeard(args *msg.Reader) (v plugapi.Heard) {
+	v.Ok = args.Bool()
+	v.Texts = readList(args, 4, (*msg.Reader).Text)
+	return v
+}
+
 func writeRenewal(res *msg.Writer, v plugapi.Renewal) {
 	res.I64(v.Ticket)
 	res.Bool(v.Done)
@@ -828,6 +844,19 @@ func readWebLink(args *msg.Reader) (v plugapi.WebLink) {
 	v.Kind = args.U8()
 	v.Title = readOpt(args, (*msg.Reader).Text)
 	v.Url = args.Str()
+	return v
+}
+
+func writeUsage(res *msg.Writer, v plugapi.Usage) {
+	res.I64(v.Busy)
+	res.I64(v.Memory)
+	res.I64(v.Most)
+}
+
+func readUsage(args *msg.Reader) (v plugapi.Usage) {
+	v.Busy = args.I64()
+	v.Memory = args.I64()
+	v.Most = args.I64()
 	return v
 }
 
@@ -899,7 +928,7 @@ func readGuest(args *msg.Reader) (v plugapi.Guest) {
 	return v
 }
 
-var ops = [818]Op{
+var ops = [902]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -1124,6 +1153,12 @@ var ops = [818]Op{
 	693: {Name: "world.refills", Thread: Sync, Oneway: false, run: opWorldRefills},
 	640: {Name: "tick.pace", Thread: Sync, Oneway: false, run: opTickPace},
 	641: {Name: "tick.change", Thread: Sync, Oneway: false, run: opTickChange},
+	840: {Name: "world.blast", Thread: Main, Oneway: false, run: opWorldBlast},
+	841: {Name: "entity.order", Thread: Main, Oneway: false, run: opEntityOrder},
+	842: {Name: "block.order", Thread: Main, Oneway: false, run: opBlockOrder},
+	843: {Name: "world.find", Thread: Main, Oneway: false, run: opWorldFind},
+	844: {Name: "server.ask", Thread: Main, Oneway: false, run: opServerAsk},
+	845: {Name: "text.resolve", Thread: Main, Oneway: false, run: opTextResolve},
 	700: {Name: "structure.get", Thread: Sync, Oneway: false, run: opStructureGet},
 	701: {Name: "structure.put", Thread: Main, Oneway: false, run: opStructurePut},
 	702: {Name: "structure.renew", Thread: Sync, Oneway: false, run: opStructureRenew},
@@ -1149,6 +1184,8 @@ var ops = [818]Op{
 	816: {Name: "player.hurt", Thread: Free, Oneway: true, run: opPlayerHurt},
 	817: {Name: "player.look", Thread: Free, Oneway: true, run: opPlayerLook},
 	811: {Name: "player.reconfigure", Thread: Main, Oneway: false, run: opPlayerReconfigure},
+	900: {Name: "server.usage", Thread: Free, Oneway: false, run: opServerUsage},
+	901: {Name: "server.ruleDefault", Thread: Sync, Oneway: false, run: opServerRuleDefault},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -2623,7 +2660,7 @@ func opEntityTarget(core plugapi.Core, args *msg.Reader, res *msg.Writer) error 
 }
 
 func opEntitySetModifiers(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
-	id, attr, mods := args.I32(), args.I32(), readList(args, 13, readAttrMod)
+	id, attr, mods := args.I32(), args.I32(), readList(args, 14, readAttrMod)
 	if err := args.End(); err != nil {
 		return err
 	}
@@ -3868,6 +3905,90 @@ func opTickChange(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return nil
 }
 
+func opWorldBlast(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	at, power, fire, breaks, source, hurts := readLoc(args), args.F32(), args.Bool(), args.Bool(), args.I32(), args.Bool()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldBlast(at, power, fire, breaks, source, hurts)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
+	return nil
+}
+
+func opEntityOrder(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, what, v := args.I32(), args.Str(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.EntityOrder(id, what, v)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.NBT(ret)
+	return nil
+}
+
+func opBlockOrder(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, p, what, v := args.I32(), args.Pos(), args.Str(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BlockOrder(w, p, what, v)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.NBT(ret)
+	return nil
+}
+
+func opWorldFind(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	at, what, v := readLoc(args), args.Str(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldFind(at, what, v)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.NBT(ret)
+	return nil
+}
+
+func opServerAsk(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	line := args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerAsk(line)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeHeard(res, ret)
+	return nil
+}
+
+func opTextResolve(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	t, as := args.Text(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.TextResolve(t, as)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Text(ret)
+	return nil
+}
+
 func opStructureGet(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	name := args.Str()
 	if err := args.End(); err != nil {
@@ -4136,6 +4257,33 @@ func opPlayerReconfigure(core plugapi.Core, args *msg.Reader, res *msg.Writer) e
 	return err
 }
 
+func opServerUsage(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerUsage()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeUsage(res, ret)
+	return nil
+}
+
+func opServerRuleDefault(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	name := args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerRuleDefault(name)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Str(ret)
+	return nil
+}
+
 const (
 	CallBoot         uint16 = 1
 	CallLoad         uint16 = 2
@@ -4377,7 +4525,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [363]Event{
+var events = [487]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -4543,6 +4691,8 @@ var events = [363]Event{
 	331: {Name: "SmashAttack", Async: false, write: eventSmashAttack, read: answerSmashAttack},
 	332: {Name: "SpinAttack", Async: false, write: eventSpinAttack, read: answerSpinAttack},
 	333: {Name: "Riptide", Async: false, write: eventRiptide, read: answerRiptide},
+	485: {Name: "TickEnd", Async: false, write: eventTickEnd, read: answerTickEnd},
+	486: {Name: "HostReport", Async: false, write: eventHostReport, read: answerHostReport},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -8486,4 +8636,53 @@ func eventRiptide(res *msg.Writer, ev event.Event) bool {
 func answerRiptide(args *msg.Reader, ev event.Event) error {
 	ev.(*event.Riptide).Cancelled = args.Mask(0x80000000) != 0
 	return args.End()
+}
+
+func eventTickEnd(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.TickEnd)
+	if !ok {
+		return false
+	}
+	res.I64(e.Tick)
+	res.I64(e.Took)
+	res.I64(e.Left)
+	return true
+}
+
+func answerTickEnd(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventHostReport(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.HostReport)
+	if !ok {
+		return false
+	}
+	res.U8(e.What)
+	res.Str(e.About)
+	writeList(res, e.Names, (*msg.Writer).Str)
+	writeList(res, e.Nanos, (*msg.Writer).I64)
+	writeList(res, e.Lines, (*msg.Writer).Text)
+	return true
+}
+
+func answerHostReport(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x7)
+	e := ev.(*event.HostReport)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Names = readList(args, 4, (*msg.Reader).Str)
+	}
+	if changed&0x2 != 0 {
+		next.Nanos = readList(args, 8, (*msg.Reader).I64)
+	}
+	if changed&0x4 != 0 {
+		next.Lines = readList(args, 4, (*msg.Reader).Text)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
 }

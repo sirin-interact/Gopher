@@ -94,3 +94,36 @@ func TestKeptSettingsLeaveTheRightsOfTheFile(t *testing.T) {
 		t.Fatalf("%v, %v", about.Mode(), err)
 	}
 }
+
+// A full disk must not cost the owner the settings.
+func TestSettingsThatCannotBeKeptLeaveTheFileAlone(t *testing.T) {
+	const before = "motd=Hi\nwhite-list=false\n"
+	dir := folder(t, files{"server.properties": before})
+	c, _ := complete(t, dir, newest)
+	path := filepath.Join(dir, "server.properties")
+	if err := errors.Join(os.WriteFile(path, []byte(before), 0o644), os.Mkdir(path+".tmp", 0o755), os.WriteFile(filepath.Join(path+".tmp", "x"), nil, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	var job func()
+	var failure error
+	c.Keeper(func(f func()) { job = f }, func(err error) { failure = err }).Keep("white-list", "true")
+	job()
+	if got, err := os.ReadFile(path); failure == nil || err != nil || string(got) != before {
+		t.Errorf("the file has %q, %v, the failure is %v", got, err, failure)
+	}
+}
+
+func TestSettingsInAFileThatCannotBeReplaced(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.properties")
+	if err := os.WriteFile(path, []byte("white-list=false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, content := range []string{"a=1\n", "white-list=true\na=1\n"} {
+		if err := overwrite(path, content); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != content {
+			t.Errorf("%q, %v", got, err)
+		}
+	}
+}

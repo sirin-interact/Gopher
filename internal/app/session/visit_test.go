@@ -70,9 +70,9 @@ func TestVisit(t *testing.T) {
 		}
 		return v.Send(&out.ClearChat{})
 	}
-	r.plugin.arriving = func(v *Visitor, at Place) (func(*Place), text.Text) {
+	r.plugin.arriving = func(v *Visitor, at Place) (func(*Place), text.Text, error) {
 		at.Pos.X += 5
-		return func(to *Place) { to.Pos = at.Pos }, text.Text{}
+		return func(to *Place) { to.Pos = at.Pos }, text.Text{}, nil
 	}
 	v, prepare := r.visit(a, false)
 	v.Hear(in.Payload{Channel: "minecraft:register", Data: []byte("a:b\x00c:d\x00e:f")})
@@ -123,7 +123,7 @@ func TestVisitorsSentAway(t *testing.T) {
 	r := newRig(t, nil)
 	var ends []bool
 	r.plugin.departed = func(_ *Visitor, joined bool) { ends = append(ends, joined) }
-	r.plugin.arriving = func(*Visitor, Place) (func(*Place), text.Text) { return nil, text.Plain("not today") }
+	r.plugin.arriving = func(*Visitor, Place) (func(*Place), text.Text, error) { return nil, text.Plain("not today"), nil }
 	a := r.attempt("Steve")
 	if _, prepare := r.visit(a, false); prepare(context.Background()) == nil {
 		t.Error("nobody has let Steve in")
@@ -279,16 +279,25 @@ func TestVisitorTwiceAtOnce(t *testing.T) {
 
 // TestVisitorsOfAClosedServer: the plugins may end before the visitors are sent away, and players should not read of their trouble.
 func TestVisitorsOfAClosedServer(t *testing.T) {
-	r := newRig(t, nil)
-	r.Change(func(s *Settings) { s.Closed = text.Plain("closed for today") })
-	a := r.attempt("Steve")
-	r.admit(a)
-	r.plugin.configuring = func(ctx context.Context, _ *Visitor) error {
-		return errors.Join(r.loop.Ask(ctx, func() { r.Accept(false) }), errors.New("the plugins are gone"))
-	}
-	_, prepare := r.visit(a, false)
-	var why interface{ Reason() text.Text }
-	if err := prepare(context.Background()); !errors.As(err, &why) || plainText(why.Reason()) != "closed for today" {
-		t.Error(err)
+	for _, during := range []string{"Configuring", "Arriving"} {
+		t.Run(during, func(t *testing.T) {
+			r := newRig(t, nil)
+			r.Change(func(s *Settings) { s.Closed = text.Plain("closed for today") })
+			a := r.attempt("Steve")
+			r.admit(a)
+			fail := func() error {
+				return errors.Join(r.loop.Ask(context.Background(), func() { r.Accept(false) }), errors.New("the plugins are gone"))
+			}
+			if during == "Arriving" {
+				r.plugin.arriving = func(*Visitor, Place) (func(*Place), text.Text, error) { return nil, text.Text{}, fail() }
+			} else {
+				r.plugin.configuring = func(context.Context, *Visitor) error { return fail() }
+			}
+			_, prepare := r.visit(a, false)
+			var why interface{ Reason() text.Text }
+			if err := prepare(context.Background()); !errors.As(err, &why) || plainText(why.Reason()) != "closed for today" {
+				t.Error(err)
+			}
+		})
 	}
 }

@@ -183,7 +183,7 @@ public abstract class HostGuest implements PlayerConnection {
 
         @Override
         public <T> T getClientOption(ClientOption<T> option) {
-            return ClientOptions.find(option, locale, hand, view);
+            return ClientOptions.find(option, locale, hand, view, Compound.EMPTY);
         }
 
         @Override
@@ -288,7 +288,11 @@ public abstract class HostGuest implements PlayerConnection {
 
         @Override
         public CompletableFuture<byte[]> retrieveCookie(NamespacedKey key) {
-            return over ? CompletableFuture.completedFuture(null) : Live.cookies().ask(id, key);
+            CompletableFuture<byte[]> answer = Live.cookies().ask(id, key);
+            if (over) { // perhaps just now
+                Live.cookies().forget(id);
+            }
+            return answer;
         }
 
         @Override

@@ -3,6 +3,7 @@ package entities
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
@@ -32,6 +33,9 @@ type Settings struct {
 	VoidDamage float32
 	VoidDepth  float64  // blocks below the level where it begins
 	Ceiling    *float64 // height from which on there is void too, nil for none
+	NoVoid     bool     // nothing ends there
+
+	NoAnimals bool // nothing peaceful appears by itself
 
 	Leniency float64 // blocks that a player may touch beyond its reach, because its client is ahead
 
@@ -192,18 +196,10 @@ func (r *room) settle(s *Entities, set Settings) {
 	for i := range r.groups {
 		c := &r.groups[i]
 		r.heights[i] = [2]int32{c.Stay, c.Vanish}
-		if r.every[i] = 1; c.Persistent {
-			r.every[i] = animalsEvery
-		}
+		r.settleGroup(s, i)
 		own, ok := set.Groups[c.Name]
 		if !ok {
 			continue
-		}
-		if own.Limit >= 0 && c.Cap >= 0 {
-			c.Cap = own.Limit
-		}
-		if own.Every >= 0 {
-			r.every[i] = own.Every
 		}
 		if own.Stay >= 0 {
 			c.Stay = own.Stay
@@ -230,6 +226,67 @@ func (r *room) beyond(p *Player, at geom.Vec3, side, up int32) bool {
 	return (x*x+z*z)/sq(max(side, 1))+y*y/sq(max(up, 1)) > 1
 }
 
+// settleGroup gives a category of mobs the limit and the pace that the owner wants.
+func (r *room) settleGroup(s *Entities, i int) {
+	c := &r.groups[i]
+	c.Cap = s.data.Categories[i].Cap
+	if r.every[i] = 1; c.Persistent {
+		r.every[i] = animalsEvery
+	}
+	own, ok := r.set.Groups[c.Name]
+	if ok && own.Limit >= 0 && c.Cap >= 0 {
+		c.Cap = own.Limit
+	}
+	if ok && own.Every >= 0 {
+		r.every[i] = own.Every
+	}
+}
+
+// Quota returns how many mobs of a category may appear by themselves for each player, and the ticks between the attempts. ok is
+// false for a category that never does.
+func (s *Entities) Quota(l *tick.Level, category string) (limit, every int32, ok bool) {
+	r := s.rooms[l.Index]
+	i := slices.IndexFunc(r.groups, func(c registry.Category) bool { return c.Name == category })
+	if i < 0 || r.groups[i].Cap < 0 {
+		return 0, 0, false
+	}
+	return r.groups[i].Cap, r.every[i], true
+}
+
+// SetLimit and SetPace change what Quota returns until the server stops. Below 0 they bring back what the owner wants.
+func (s *Entities) SetLimit(l *tick.Level, category string, limit int32) bool {
+	return s.requote(l, category, func(r *room, i int) {
+		if limit >= 0 {
+			r.groups[i].Cap = limit
+			return
+		}
+		every := r.every[i]
+		r.settleGroup(s, i)
+		r.every[i] = every
+	})
+}
+
+func (s *Entities) SetPace(l *tick.Level, category string, every int32) bool {
+	return s.requote(l, category, func(r *room, i int) {
+		if every >= 0 {
+			r.every[i] = every
+			return
+		}
+		limit := r.groups[i].Cap
+		r.settleGroup(s, i)
+		r.groups[i].Cap = limit
+	})
+}
+
+func (s *Entities) requote(l *tick.Level, category string, change func(r *room, i int)) bool {
+	if _, _, ok := s.Quota(l, category); !ok {
+		return false
+	}
+	r := s.rooms[l.Index]
+	change(r, slices.IndexFunc(r.groups, func(c registry.Category) bool { return c.Name == category }))
+	return true
+}
+
 // attempts is how often a category has its turn in the ticks that a region makes up for.
 func (r *room) attempts(group int, now uint64) (n int) {
 	every := uint64(r.every[group])
@@ -242,7 +299,7 @@ func (r *room) attempts(group int, now uint64) (n int) {
 
 // void reports whether a height is so far outside of the level that everything ends there.
 func (r *room) void(y float64) bool {
-	return y < float64(r.Dim.MinY)-r.set.VoidDepth || r.set.Ceiling != nil && y >= *r.set.Ceiling
+	return (y < float64(r.Dim.MinY)-r.set.VoidDepth || r.set.Ceiling != nil && y >= *r.set.Ceiling) && !r.set.NoVoid
 }
 
 func (r *room) itemLife(item registry.ID) int32 {

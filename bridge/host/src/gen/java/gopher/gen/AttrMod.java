@@ -2,14 +2,15 @@
 
 package gopher.gen;
 
-public record AttrMod(String key, double amount, int op) {
+public record AttrMod(String key, double amount, int op, boolean passing) {
     static void write(Out out, AttrMod v) {
         out.str(v.key());
         out.f64(v.amount());
         out.u8(v.op());
+        out.bool(v.passing());
     }
 
     static AttrMod read(In in) {
-        return new AttrMod(in.str(), in.f64(), in.u8());
+        return new AttrMod(in.str(), in.f64(), in.u8(), in.bool());
     }
 }

@@ -43,7 +43,11 @@ func (e *Engine) idle() {
 			break
 		}
 		if e.runPosted() {
-			e.meter.phase[PhaseIdle] += e.clock.Now() - now
+			took := e.clock.Now() - now
+			e.meter.phase[PhaseIdle] += took
+			if e.survey != nil {
+				e.survey.sum.Between += took
+			}
 			slept = false
 			continue
 		}

@@ -19,6 +19,7 @@ type Rule struct {
 	Name     key.Key
 	Switch   bool
 	Min, Max int32
+	Default  int32
 }
 
 type Rules interface {

@@ -30,7 +30,8 @@ func (l *link) play(session *login.Session, door port.Door) {
 			if err := l.release(); err != nil {
 				return broken(err)
 			}
-			if err := session.Reconfigure(l.ctx, door); err != nil {
+			err = session.Reconfigure(l.ctx, door)
+			if l.regain(); err != nil {
 				return err
 			}
 			l.resume()

@@ -4,9 +4,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 func TestLandOfPluginsIsLaidOut(t *testing.T) {
@@ -43,5 +45,19 @@ func TestLandOfPluginsIsLaidOut(t *testing.T) {
 	d.safe = true
 	if land, err := d.layOut(out); land || err != nil || has("") {
 		t.Errorf("in safe mode: %v %v", land, err)
+	}
+}
+
+// Every world of Paper names a datapack that only Paper has.
+func TestTheDatapackOfPaperIsNotMissed(t *testing.T) {
+	dir := t.TempDir()
+	packs := nbt.NewCompound().Put("Enabled", nbt.NewList(nbt.String, "vanilla", "paper", "trade_rebalance"))
+	level := nbt.Encode(nil, "", nbt.NewCompound().Put("Data", nbt.NewCompound().Put("DataPacks", packs)))
+	if err := os.WriteFile(filepath.Join(dir, "level.dat"), level, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	names, err := (&datapacks{dir: dir}).chosen(func(err error) { t.Error(err) })
+	if err != nil || !slices.Equal(names, []string{"vanilla", "trade_rebalance"}) {
+		t.Errorf("got %v, %v", names, err)
 	}
 }
