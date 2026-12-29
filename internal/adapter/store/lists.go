@@ -41,7 +41,7 @@ type List struct {
 	changes uint64 // that were not written at once
 }
 
-// listEntry keeps the fields that port.Access has no place for, such as bypassesPlayerLimit.
+// listEntry keeps the fields as they were read, because port.Access has no place for all of them.
 type listEntry struct {
 	port.Access
 	fields map[string]json.RawMessage
@@ -54,6 +54,14 @@ func OpenList(name string, kind ListKind) (*List, error) {
 	l := &List{name: name, kind: kind, now: time.Now}
 	_ = os.Remove(name + ".tmp") // of a process that was killed
 	return l, l.Reload()
+}
+
+// Create makes the file when there is none, for programs that look for it.
+func (l *List) Create() error {
+	if exists(l.name) {
+		return nil
+	}
+	return l.write(nil)
 }
 
 // WriteLater makes changes count at once and leaves the file to run, which has to call its argument on another goroutine.
@@ -153,6 +161,11 @@ func (k ListKind) parse(row map[string]json.RawMessage, now time.Time) (listEntr
 	if raw, ok := row["level"]; ok && k == Ops {
 		if err := json.Unmarshal(raw, &e.Level); err != nil {
 			return e, fmt.Errorf("level: %w", err)
+		}
+	}
+	if raw, ok := row["bypassesPlayerLimit"]; ok && k == Ops {
+		if err := json.Unmarshal(raw, &e.Bypasses); err != nil {
+			return e, fmt.Errorf("bypassesPlayerLimit: %w", err)
 		}
 	}
 	if e.ID == "" {

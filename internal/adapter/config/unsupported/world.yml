@@ -9,6 +9,8 @@ command-blocks:
   permissions-level: 2
   time-format-pattern: default
 entities:
+  armor-stands:
+    do-collision-entity-lookups: true
   behavior:
     allow-spider-world-border-climbing: true
     cooldown-failed-beehive-releases: true
@@ -43,6 +45,8 @@ entities:
     should-remove-dragon: false
     zombie-villager-infection-chance: default
     zombies-target-turtle-eggs: true
+  markers:
+    tick: true
   mob-effects: !together
     immune-to-wither-effect:
       wither: true
@@ -57,6 +61,10 @@ entities:
       llama_spit: disabled
       snowball: disabled
     disable-mob-spawner-spawn-egg-transformation: false
+    duplicate-uuid:
+      mode: SAFE_REGEN
+      safe-regen-delete-range: 32
+    filtered-entity-tag-nbt-paths: [Pos, Motion, sleeping_pos]
     iron-golems-can-spawn-in-air: false
     max-arrow-despawn-invulnerability: 200
     portal-zombified-piglins:
@@ -102,7 +110,9 @@ lootables:
   retain-unlooted-shulker-box-loot-table-on-non-player-break: true
 misc:
   allow-remote-ender-dragon-respawning: false
+  alternate-current-update-order: HORIZONTAL_FIRST_OUTWARD
   disable-end-credits: false
+  redstone-implementation: VANILLA
   show-sign-click-command-failure-msgs-to-player: false
   sound-radius:
     dragon-death: 0
@@ -111,8 +121,9 @@ misc:
 scoreboards:
   allow-non-player-entities-on-scoreboards: true
   use-vanilla-world-scoreboard-name-coloring: false
+tick-rates:
+  container-update: 1
 unsupported-settings:
-  disable-world-ticking-when-empty: false
   fix-invulnerable-end-crystal-exploit: true
   ticking:
     block-entities: true

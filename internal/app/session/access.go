@@ -74,3 +74,12 @@ func (s *Service) nameFor(name string, remote netip.AddrPort) string {
 	}
 	return name + "[/" + remote.String() + "]"
 }
+
+// bypasses reports whether an operator gets in although the server is full.
+func bypasses(ops port.AccessList, id string) bool {
+	if ops == nil {
+		return false
+	}
+	op, _ := ops.Get(id)
+	return op.Bypasses
+}

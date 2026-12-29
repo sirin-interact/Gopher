@@ -2,6 +2,8 @@ package log
 
 import (
 	"bytes"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -14,6 +16,7 @@ type entry struct {
 	level        Level
 	thread, name string
 	text         []byte
+	shown        []byte // the same with colours, empty when it has none
 }
 
 func appendConsole(dst []byte, e *entry) []byte {
@@ -35,9 +38,14 @@ const (
 	reset  = "\x1b[0m"
 )
 
-// appendColoured colours whole lines only, because panels search for texts inside them.
+// appendColoured colours whole lines when something is wrong. Everything else has the colours of whoever has written it.
 func appendColoured(dst []byte, e *entry) []byte {
 	if e.level == Info {
+		if len(e.shown) > 0 {
+			coloured := *e
+			coloured.text = e.shown
+			e = &coloured
+		}
 		return appendConsole(dst, e)
 	}
 	colour := yellow
@@ -94,6 +102,124 @@ func appendClean(dst []byte, s string) []byte {
 		i += size
 	}
 	return dst
+}
+
+// colourCodes are the terminal codes of the letters behind a section sign.
+var colourCodes = map[byte]string{
+	'0': "30", '1': "34", '2': "32", '3': "36", '4': "31", '5': "35", '6': "33", '7': "37",
+	'8': "90", '9': "94", 'a': "92", 'b': "96", 'c': "91", 'd': "95", 'e': "93", 'f': "97",
+	'l': "1", 'm': "9", 'n': "4", 'o': "3",
+}
+
+const longestCode = 24
+
+// hasColours is quick, because few messages have any.
+func hasColours(s string) bool { return strings.Contains(s, "§") || strings.Contains(s, "\x1b[") }
+
+// appendShown is appendClean for a terminal: colours stay, and every line ends without one.
+func appendShown(dst []byte, s string) []byte {
+	var space [8 * longestCode]byte
+	active := space[:0] // the codes that count at the moment
+	set := func(code string, fresh bool) {
+		if fresh {
+			active = active[:0]
+			dst = append(dst, reset...)
+		}
+		if code == "" || len(active)+len(code) > len(space) {
+			return
+		}
+		active = append(active, code...)
+		dst = append(dst, code...)
+	}
+	plain := 0
+	flush := func(end int) {
+		for part := s[plain:end]; part != ""; {
+			line, rest, more := strings.Cut(part, "\n")
+			dst = appendClean(dst, line)
+			if more {
+				if len(active) > 0 {
+					dst = append(dst, reset...)
+				}
+				dst = append(append(dst, '\n'), active...)
+			}
+			part = rest
+		}
+	}
+	for i := 0; i < len(s); {
+		size, code, fresh := colourAt(s[i:])
+		if size == 0 {
+			i++
+			continue
+		}
+		flush(i)
+		set(code, fresh)
+		i += size
+		plain = i
+	}
+	flush(len(s))
+	if len(active) > 0 {
+		dst = append(dst, reset...)
+	}
+	return dst
+}
+
+// colourAt reads a colour at the start of s. A fresh one ends those before it. The size is 0 when there is none.
+func colourAt(s string) (size int, code string, fresh bool) {
+	const sign = "§"
+	switch {
+	case strings.HasPrefix(s, "\x1b["):
+		end := 2
+		for end < len(s) && end < longestCode && (s[end] >= '0' && s[end] <= ';') {
+			end++
+		}
+		if end == len(s) || s[end] != 'm' {
+			return 0, "", false
+		}
+		if code = s[:end+1]; code == "\x1b[m" || code == reset {
+			return end + 1, "", true
+		}
+		return end + 1, code, false
+	case !strings.HasPrefix(s, sign) || len(s) == len(sign):
+		return 0, "", false
+	}
+	letter := s[len(sign)]
+	if letter >= 'A' && letter <= 'Z' {
+		letter += 'a' - 'A'
+	}
+	size = len(sign) + 1
+	if letter == 'x' {
+		if digits, ok := hexColour(s[size:]); ok {
+			return size + 6*(len(sign)+1), fmt.Sprintf("\x1b[38;2;%d;%d;%dm", digits>>16, digits>>8&0xff, digits&0xff), true
+		}
+		return size, "", false
+	}
+	if letter == 'r' {
+		return size, "", true
+	}
+	if letter == 'k' {
+		return size, "", false
+	}
+	if code = colourCodes[letter]; code == "" {
+		return 0, "", false
+	}
+	return size, "\x1b[" + code + "m", letter <= 'f'
+}
+
+// hexColour reads six digits with a section sign in front of each.
+func hexColour(s string) (colour uint32, ok bool) {
+	const sign = "§"
+	for range 6 {
+		rest, found := strings.CutPrefix(s, sign)
+		if !found || rest == "" {
+			return 0, false
+		}
+		digit, err := strconv.ParseUint(rest[:1], 16, 8)
+		if err != nil {
+			return 0, false
+		}
+		colour, s = colour<<4|uint32(digit), rest[1:]
+	}
+	return colour, true
 }
 
 // escapeLength returns the length of the terminal sequence at the start of s.

@@ -1416,6 +1416,7 @@ type Core interface {
 	DataRenew(ticket int64) (Renewal, error)                                                                                    // op 703, sync
 	DataPacks(look bool) ([]PackInfo, error)                                                                                    // op 704, sync
 	DataEnable(name string, on bool) error                                                                                      // op 705, main
+	ServerRestart() error                                                                                                       // op 740, free, oneway
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1800,3 +1801,4 @@ func (Unsupported) StructureRenew(int64, []byte) (ret Renewal, err error)   { re
 func (Unsupported) DataRenew(int64) (ret Renewal, err error)                { return ret, ErrUnsupported }
 func (Unsupported) DataPacks(bool) (ret []PackInfo, err error)              { return ret, ErrUnsupported }
 func (Unsupported) DataEnable(string, bool) error                           { return ErrUnsupported }
+func (Unsupported) ServerRestart() error                                    { return ErrUnsupported }

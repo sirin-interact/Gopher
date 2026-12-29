@@ -27,7 +27,7 @@ const (
 
 // Properties is server.properties.
 type Properties struct {
-	Host string // empty for every address
+	Host string // empty for every address, "unix:" and a path for a socket file
 	Port uint16
 
 	OnlineMode           bool
@@ -37,6 +37,7 @@ type Properties struct {
 	MaxPlayers           int
 	LoginsPerIP          int           // connections of one address that are not in the game yet, 0 or less for no limit
 	IdleTimeout          time.Duration // 0 for never
+	PauseWhenEmpty       int           // seconds without players after which the worlds stand still, not more than 0 for never
 	CompressionThreshold int           // negative for never
 	PacketRate           int           // packets a player may send in a second, 0 for no limit besides PacketLimit
 	SameAddress          bool          // players must log in to their account from the address that connects
@@ -78,6 +79,7 @@ type Properties struct {
 
 type RCON struct {
 	Enabled  bool
+	Host     string // empty for every address
 	Port     uint16
 	Password string
 }
@@ -85,11 +87,22 @@ type RCON struct {
 // Query is for monitoring programs.
 type Query struct {
 	Enabled bool
+	Host    string // empty for every address
 	Port    uint16
 }
 
 // Address is where the server listens.
-func (p Properties) Address() string { return net.JoinHostPort(p.Host, strconv.Itoa(int(p.Port))) }
+func (p Properties) Address() string {
+	if p.SocketFile() {
+		return p.Host
+	}
+	return net.JoinHostPort(p.Host, strconv.Itoa(int(p.Port)))
+}
+
+// SocketFile reports whether only programs of this machine can connect.
+func (p Properties) SocketFile() bool { return strings.HasPrefix(p.Host, unixSocket) }
+
+const unixSocket = "unix:"
 
 func separated(list string) (names []string) {
 	for name := range strings.SplitSeq(list, ",") {
@@ -101,7 +114,7 @@ func separated(list string) (names []string) {
 }
 
 func (s *settings) server(version string) Properties {
-	return Properties{
+	p := Properties{
 		AcceptsTransfers: s.flag("accepts-transfers", false),
 		AllowFlight:      s.flag("allow-flight", false),
 		TellConsole:      s.flag("broadcast-console-to-ops", true),
@@ -145,6 +158,7 @@ func (s *settings) server(version string) Properties {
 		OpLevel:              s.number("op-permission-level", 4, 0, 4),
 		FunctionLevel:        s.number("function-permission-level", 2, 0, 4),
 		IdleTimeout:          time.Duration(s.number("player-idle-timeout", 0, 0, maxIdleMinutes)) * time.Minute,
+		PauseWhenEmpty:       s.number("pause-when-empty-seconds", -1, math.MinInt32, math.MaxInt32),
 		RegionCompression:    s.regionCompression(),
 		ResourcePack:         s.resourcePack(),
 		Host:                 s.word("server-ip", ""),
@@ -155,6 +169,14 @@ func (s *settings) server(version string) Properties {
 		ViewDistance:         s.number("view-distance", 10, 2, maxDistance),
 		Whitelist:            s.flag("white-list", atLeast(version, "26.3")),
 	}
+	if p.RCON.Host = p.Host; p.SocketFile() {
+		p.RCON.Host = "127.0.0.1"
+	}
+	p.Query.Host = p.RCON.Host
+	if v, ok := s.find("rcon.ip"); ok && strings.TrimSpace(v.Value) != "" {
+		p.RCON.Host = strings.TrimSpace(v.Value)
+	}
+	return p
 }
 
 func (s *settings) regionCompression() string {

@@ -360,7 +360,8 @@ public final class PluginHost implements DependencyContext {
     }
 
     private ClassLoader sight(PluginEntry entry) {
-        return new InternalsList().hides(entry.name()) ? new Blinkers(context.loader()) : context.loader();
+        InternalsList known = new InternalsList();
+        return known.hides(entry.name()) ? new Blinkers(context.loader(), known.looksAround(entry.name())) : context.loader();
     }
 
     private void onLoad(PluginEntry entry) {

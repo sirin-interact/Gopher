@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Living is what everything with health has in common.
@@ -331,6 +332,9 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	}
 	if p != nil {
 		s.bury(p, &d, Spot{level.Dim.Key, blockAt(at)})
+	} else if s.env.Mourn != nil {
+		name, _ := e.Meta[s.known.customName].(*text.Text)
+		s.env.Mourn(e, name != nil, func() text.Text { return s.deathMessage(e, l, src) })
 	}
 	// The listener may have brought it back to life, but what it leaves behind it has lost.
 	if l.Dead() {

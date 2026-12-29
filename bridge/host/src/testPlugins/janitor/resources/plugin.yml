@@ -1,0 +1,7 @@
+name: Janitor
+version: "1.0"
+main: janitor.Janitor
+api-version: "1.21"
+commands:
+  janitor:
+    description: Looks after the log and the switches of the server.

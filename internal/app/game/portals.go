@@ -487,8 +487,12 @@ func (g *Game) throughEnd(e *entity.Entity, to *land, stay func()) {
 	if to.dim.Key != theEnd {
 		middle = g.levels.info.Spawn
 	}
+	from := g.entities.Level(e)
 	g.follow(e, to.level, middle, entities.ThroughEnd, stay, func(e *entity.Entity) entities.Place {
 		if to.dim.Key == theEnd {
+			if _, falls := e.Logic.(*blocks.Falling); falls && g.opt.DoublingPortals {
+				g.leaveTwin(e, from)
+			}
 			at := g.blocks.EndPlatform(to.level)
 			return entities.Place{Level: to.level, Pos: middleOf(at), Rot: geom.Rot{Yaw: arrivalYaw}}
 		}
@@ -499,6 +503,22 @@ func (g *Game) throughEnd(e *entity.Entity, to *land, stay func()) {
 		}
 		return g.start()
 	})
+}
+
+// leaveTwin lets a falling block also fall on where it was, which is how the game doubles sand and gravel.
+func (g *Game) leaveTwin(e *entity.Entity, l *tick.Level) {
+	saved := g.entities.Save(e)
+	saved.Delete("UUID")
+	twin, err := g.entities.Load(saved)
+	if err == nil {
+		err = g.entities.Enter(twin, l)
+	}
+	if err != nil {
+		g.log.Warnf("A falling block is not doubled: %v", err)
+		return
+	}
+	g.blocks.Track(l, twin)
+	g.portals.by[twin.ID] = &passage{last: g.thisTick(), rests: g.thisTick() + coolThings}
 }
 
 const gatewayReach = 5 // blocks around the exit of a gateway in which it looks for ground

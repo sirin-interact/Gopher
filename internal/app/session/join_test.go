@@ -69,7 +69,7 @@ func TestJoinOrder(t *testing.T) {
 	if !steve.Viewer().Sees(alex.Body()) || !alex.Viewer().Sees(steve.Body()) {
 		t.Error("they do not see each other")
 	}
-	if !r.log.has("Alex[/10.0.0.1:2] logged in with entity id 2 at (8, 64, 8)") || !r.log.has("multiplayer.player.joined Alex") {
+	if !r.log.has("Alex[/10.0.0.1:2] logged in with entity id 2 at ([minecraft:overworld]8, 64, 8)") || !r.log.has("multiplayer.player.joined Alex") {
 		t.Errorf("log: %q", r.log.lines)
 	}
 }
@@ -108,6 +108,10 @@ func TestAdmission(t *testing.T) {
 
 	a, b := r.join("A"), r.join("B")
 	expect("C", "multiplayer.disconnect.server_full")
+	r.access.Ops.Put(port.Access{ID: id("Alex"), Level: 4})
+	expect("Alex", "multiplayer.disconnect.server_full")
+	r.access.Ops.Put(port.Access{ID: id("Alex"), Level: 4, Bypasses: true})
+	expect("Alex", "")
 	expect("A", "") // takes its own place
 	if got := a.ended(); got != "multiplayer.disconnect.duplicate_login" || !a.Gone() || b.Gone() {
 		t.Errorf("the old session ended with %q", got)

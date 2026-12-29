@@ -148,3 +148,53 @@ func TestDimensionsOfADatapack(t *testing.T) {
 		stop(r)
 	})
 }
+
+// The code of the game makes land with the datapacks that plugins bring, or it makes none at all.
+func TestLandOfAPluginsDatapack(t *testing.T) {
+	eachVersion(t, func(t *testing.T, k *kit) {
+		if hostProgram() == "" {
+			t.Skip("the plugin host is not built")
+		}
+		jar := filepath.Join(filepath.Dir(hostProgram()), "..", "testPlugins", "founder.jar")
+		if _, err := os.Stat(jar); err != nil {
+			t.Skip("the plugin with the bootstrapper is not built")
+		}
+		own := *k
+		own.args = hostOptions
+		dir := own.pluginFolder(t, landRules+"difficulty=peaceful\n", jar)
+		pack := filepath.Join(dir, "plugins", "Founder", "sky")
+		writeSky(t, k, pack)
+		var noise map[string]any
+		content, _ := k.data.File("data/minecraft/worldgen/noise_settings/overworld.json")
+		if err := json.Unmarshal(content, &noise); err != nil {
+			t.Fatal(err)
+		}
+		if _, named := noise["default_block"].(string); named {
+			noise["default_block"] = "minecraft:glass"
+		} else {
+			noise["default_block"] = map[string]any{"Name": "minecraft:glass"}
+		}
+		content, err := json.Marshal(noise)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, content := range map[string]string{
+			"data/mine/worldgen/noise_settings/clear.json": string(content),
+			"data/mine/dimension/clear.json":               `{"type":"minecraft:overworld","generator":{"type":"minecraft:noise","settings":"mine:clear","biome_source":{"type":"minecraft:fixed","biome":"minecraft:plains"}}}`,
+		} {
+			name = filepath.Join(pack, filepath.FromSlash(name))
+			if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o755), os.WriteFile(name, []byte(content), 0o644)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r := own.start(t, dir)
+		alice := r.join(client.Options{Name: "Alice"})
+		alice.must("arrive", alice.Ready(soon(t)))
+		r.command("execute in mine:clear run tp Alice 8.5 20 8.5")
+		alice.until("the clear land", func() bool { return alice.World() == "mine:clear" })
+		alice.must("arrive there", alice.Ready(soon(t)))
+		alice.seesBlock(geom.BlockPos{X: 8, Y: 30, Z: 8}, "minecraft:glass")
+		r.command("stop")
+		r.wantEnd(exitOK)
+	})
+}

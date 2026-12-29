@@ -110,13 +110,18 @@ func New(o Options) *Publisher {
 		antiXray: o.AntiXray, trusted: o.Trusted, signalOf: o.Signal,
 		sendRate: math.MaxFloat32, workers: make([]worker, max(1, o.Workers)), bodies: map[entity.ID]*Viewer{}, byDim: map[key.Key]*level{},
 	}
-	if o.SendRate > 0 {
-		p.sendRate = o.SendRate / ticksPerSecond
-	}
+	p.SetSendRate(o.SendRate)
 	for i := range p.workers {
 		p.workers[i].p, p.workers[i].index = p, i
 	}
 	return p
+}
+
+// SetSendRate changes how many chunks a player gets in a second at most, 0 for no limit.
+func (p *Publisher) SetSendRate(perSecond float32) {
+	if p.sendRate = math.MaxFloat32; perSecond > 0 {
+		p.sendRate = perSecond / ticksPerSecond
+	}
 }
 
 // Attach registers the publish phase with the engine.

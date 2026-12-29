@@ -1,6 +1,7 @@
 package cmds
 
 import (
+	"math"
 	"net/netip"
 	"slices"
 	"strings"
@@ -26,6 +27,7 @@ type Door interface {
 	// Whitelisted reports whether the whitelist is on, and whether it also counts for players who are in already.
 	Whitelisted() (on, enforced bool)
 	SetWhitelist(on bool)
+	SetIdleTimeout(minutes int)
 	ReloadWhitelist() error
 	// Changed tells the player's client that its level and therefore its commands are new.
 	Changed(Player)
@@ -70,7 +72,21 @@ func (c *Commands) addAccess() {
 			command.Word("list").Do(c.do(c.listWhitelist)),
 			command.Word("add").Then(profiles().Hint(c.others(whitelist)).Do(c.do(c.whitelistAdd))),
 			command.Word("remove").Then(profiles().Hint(names(whitelist)).Do(c.do(c.whitelistRemove))),
-			command.Word("reload").Do(c.do(c.reloadWhitelist))))
+			command.Word("reload").Do(c.do(c.reloadWhitelist))),
+		builtin("setidletimeout", command.Admin).Then(command.Arg("minutes", command.Int(0)).Do(c.do(c.setIdleTimeout))))
+}
+
+const mostIdleMinutes = math.MaxInt32 / 60
+
+func (c *Commands) setIdleTimeout(src *Source, line *command.Context) (int, error) {
+	minutes := int(command.Value[int32](line, "minutes"))
+	c.env.Access.Door.SetIdleTimeout(min(minutes, mostIdleMinutes))
+	if minutes == 0 {
+		c.report(src, "commands.setidletimeout.success.disabled")
+	} else {
+		c.report(src, "commands.setidletimeout.success", minutes)
+	}
+	return minutes, nil
 }
 
 // counts reports whether a ban has not expired yet.

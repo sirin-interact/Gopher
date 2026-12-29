@@ -64,5 +64,6 @@ func (p *pulse) rate(seconds int) float64 {
 }
 
 func (g *Game) rates() cmds.Rates {
-	return cmds.Rates{TPS: [3]float64{g.pulse.rate(60), g.pulse.rate(5 * 60), g.pulse.rate(15 * 60)}, MSPT: g.opt.Engine.Stats().MSPT}
+	stats := g.opt.Engine.Stats()
+	return cmds.Rates{TPS: [3]float64{g.pulse.rate(60), g.pulse.rate(5 * 60), g.pulse.rate(15 * 60)}, MSPT: stats.MSPT, Least: stats.Least, Most: stats.Most}
 }

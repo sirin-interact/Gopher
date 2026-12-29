@@ -2,6 +2,7 @@ package config
 
 import (
 	"embed"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,8 +50,14 @@ type ignored struct {
 	names []string
 }
 
-func (c *Config) lookForUnsupported(file, prefix string, root, table *yaml.Node) {
+func (c *Config) lookForUnsupported(file, prefix string, root, table *yaml.Node, names map[string]string) {
 	changed := appendChanged(nil, prefix, root, table)
+	for _, old := range slices.Sorted(maps.Keys(names)) {
+		actual, usual := at(root, old), at(table, names[old])
+		if actual != nil && usual != nil && at(root, names[old]) == nil && !same(actual, usual) {
+			changed = append(changed, old)
+		}
+	}
 	if n := len(c.ignored); n > 0 && c.ignored[n-1].file == file {
 		c.ignored[n-1].names = append(c.ignored[n-1].names, changed...)
 	} else if len(changed) > 0 {

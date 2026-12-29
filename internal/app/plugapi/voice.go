@@ -325,6 +325,11 @@ func (v voice) InvFree(id int32) error {
 	return nil
 }
 
+func (v voice) ServerRestart() error {
+	v.api.game.Restart()
+	return nil
+}
+
 func (v voice) ServerStop() error {
 	v.api.game.Stop()
 	return nil

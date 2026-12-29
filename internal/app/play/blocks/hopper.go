@@ -1,6 +1,8 @@
 package blocks
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -36,11 +38,14 @@ func runHopper(l *level, p pos, s state, e blockEntity) {
 	d = l.storageAt(p)
 	l.own = allPorts(l.own[:0], d.Inventory, nil)
 	own := l.own
-	moved := !isEmpty(d.Inventory) && l.push(p, s, own)
+	moved, full := false, false
+	if !isEmpty(d.Inventory) {
+		moved, full = l.push(p, s, own)
+	}
 	if !isFull(l, d.Inventory) {
 		moved = l.pull(block.Next(p, geom.Up), block.Placed(suction, p), own, l.place(p, s)) || moved
 	}
-	if moved {
+	if moved || full && l.settings.HopperWaits {
 		d.cooldown = l.settings.HopperPause
 	} else if l.settings.HopperCheck > 1 {
 		d.cooldown = l.settings.HopperCheck
@@ -65,20 +70,23 @@ func isFull(l *level, v Inventory) bool {
 	return true
 }
 
-// push moves one item into the container the hopper points at.
-func (l *level) push(p pos, s state, own []Port) bool {
+// push moves one item into the container the hopper points at. full says that there is no room for any.
+func (l *level) push(p pos, s state, own []Port) (moved, full bool) {
 	way := l.b.table.Facing(s)
 	at := block.Next(p, way)
 	to, whose := l.reach(l.beside[:0], at, block.Opposite(way))
 	if l.beside = to; len(to) == 0 {
-		return false
+		return false, false
 	}
 	next := l.emptyHopper(at)
 	if !l.moveOne(own, l.place(p, s), to, whose, false) {
-		return false
+		return false, !slices.ContainsFunc(own, func(port Port) bool {
+			stack := port.Inventory.Get(port.Index)
+			return !empty(stack) && l.roomFor(to, stack)
+		})
 	}
 	l.pause(next)
-	return true
+	return true, false
 }
 
 // emptyHopper returns the hopper at p, or nil when there is none or it holds something.
