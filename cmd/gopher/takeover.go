@@ -27,7 +27,7 @@ func (r *remarks) Warnf(format string, args ...any) {
 }
 
 func keepSettings(line cli.Line) error {
-	files := []string{line.PropertiesFile, line.BukkitFile, line.SpigotFile, line.CommandsFile}
+	files := []string{line.PropertiesFile, line.BukkitFile, line.SpigotFile, line.PaperFile, line.CommandsFile}
 	if line.PaperDir != "" { // can be the folder of the server itself
 		files = append(files, filepath.Join(line.PaperDir, "paper-global.yml"), filepath.Join(line.PaperDir, "paper-world-defaults.yml"))
 	}
