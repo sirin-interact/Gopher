@@ -1,8 +1,6 @@
 package entitytest
 
 import (
-	"unsafe"
-
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -17,22 +15,10 @@ type Blocks struct {
 }
 
 func NewBlocks(d *registry.Data, radius int32) *Blocks {
-	dim := &world.Dimension{MinY: -64, Sections: 24}
-	if err := dim.Bind(noSlots{}, nil); err != nil {
-		panic(err)
-	}
 	return &Blocks{Data: d, Radius: radius, states: map[geom.BlockPos]registry.State{}, column: world.Column{
-		Status: world.Full, Dim: dim, Sec: make([]world.Section, 26),
+		Status: world.Full, Dim: &world.Dimension{MinY: -64, Sections: 24}, Sec: make([]world.Section, 26),
 	}}
 }
-
-// noSlots is the memory of a world that needs none.
-type noSlots struct{}
-
-func (noSlots) Base() unsafe.Pointer        { return nil }
-func (noSlots) Alloc(world.Class) world.Ref { return 0 }
-func (noSlots) Free(world.Ref)              {}
-func (noSlots) Reclaim()                    {}
 
 func (b *Blocks) loaded(p geom.ChunkPos) bool {
 	return p.X >= -b.Radius && p.X < b.Radius && p.Z >= -b.Radius && p.Z < b.Radius

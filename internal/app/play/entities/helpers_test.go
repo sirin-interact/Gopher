@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -17,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/offheap"
 )
 
 // testItems wear off when they are tools, weapons or armor. used counts the points.
@@ -218,14 +220,26 @@ type lab struct {
 	audience *testAudience
 }
 
+// lawnArena is the memory of all flat worlds, which need next to none.
+var lawnArena = sync.OnceValues(func() (*offheap.Arena[world.Class, world.Ref], error) {
+	return offheap.New[world.Class, world.Ref](1<<21, nil)
+})
+
 func newLab(t testing.TB, change func(*Env)) *lab { return newLabWith(t, entitytest.New(), change) }
 
 func newLabWith(t testing.TB, d *registry.Data, change func(*Env)) *lab {
 	t.Helper()
+	arena, err := lawnArena()
+	if err != nil {
+		t.Fatal(err)
+	}
 	b := &lab{t: t, data: d, blocks: entitytest.NewBlocks(d, 8), rules: &testRules{off: map[key.Key]bool{}, difficulty: normal}, audience: &testAudience{}}
 	env := Env{Data: d, Items: testItems{data: d, used: new(int32)}, Rules: b.rules, Audience: b.audience, Seed: 1}
 	if change != nil {
 		change(&env)
+	}
+	if err := b.blocks.Column(geom.ChunkPos{}).Dim.Bind(arena, nil); err != nil {
+		t.Fatal(err)
 	}
 	s, err := New(env)
 	if err != nil {
