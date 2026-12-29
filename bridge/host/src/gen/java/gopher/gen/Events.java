@@ -1545,6 +1545,9 @@ public final class Events {
         private final int[] viewers;
         private int[] hidden;
         private byte[] line;
+        private final byte[] proof;
+        private final long time;
+        private final long salt;
 
         AsyncChat(In in) {
             super(NUMBER, true);
@@ -1554,6 +1557,9 @@ public final class Events {
             this.viewers = in.ints();
             this.hidden = in.ints();
             this.line = in.opt(In::bytes);
+            this.proof = in.bytes();
+            this.time = in.i64();
+            this.salt = in.i64();
         }
 
         public int p() {
@@ -1593,6 +1599,18 @@ public final class Events {
         public void line(byte[] v) {
             this.line = v;
             changed |= 0x4;
+        }
+
+        public byte[] proof() {
+            return this.proof;
+        }
+
+        public long time() {
+            return this.time;
+        }
+
+        public long salt() {
+            return this.salt;
         }
 
         @Override

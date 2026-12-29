@@ -2898,6 +2898,41 @@ public final class Core {
         port.send(816);
     }
 
+    /** Op 880, free, oneway. */
+    public void playerQuote(int p, byte[] proof, byte[] m, String kind, byte[] name, byte[] target) {
+        Stack.check(880);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(p);
+        req.bytes(proof);
+        req.bytes(m);
+        req.str(kind);
+        req.bytes(name);
+        req.opt(target, Out::bytes);
+        port.send(880);
+    }
+
+    /** Op 881, free, oneway. */
+    public void playerUnsay(int p, byte[] proof) {
+        Stack.check(881);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(p);
+        req.bytes(proof);
+        port.send(881);
+    }
+
+    /** Op 882, main. */
+    public Proof playerSigned(int p, String words) {
+        Stack.check(882);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(p);
+        req.str(words);
+        In ans = port.call(882);
+        return ans.opt(Proof::read);
+    }
+
     /** Op 817, free, oneway. */
     public void playerLook(int p, int from, double atX, double atY, double atZ, int id, int to) {
         Stack.check(817);

@@ -136,12 +136,13 @@ type lists struct {
 	cooked   map[key.Key]*Cooking
 	cutting  []Cutting
 	smithing []Smithing
+	brews    map[registry.ID][]brew
 }
 
 // keep remembers the recipes of the game before the first change.
 func (b *Book) keep() {
 	if b.first == nil {
-		b.first = &lists{slices.Clone(b.crafting), slices.Clone(b.ovens), maps.Clone(b.cooked), slices.Clone(b.cutting), slices.Clone(b.smithing)}
+		b.first = &lists{slices.Clone(b.crafting), slices.Clone(b.ovens), maps.Clone(b.cooked), slices.Clone(b.cutting), slices.Clone(b.smithing), b.brews}
 	}
 }
 
@@ -152,6 +153,7 @@ func (b *Book) Restore() {
 		return
 	}
 	b.crafting, b.ovens, b.cooked, b.cutting, b.smithing = b.first.crafting, b.first.ovens, b.first.cooked, b.first.cutting, b.first.smithing
+	b.brews = b.first.brews
 	b.first = nil
 	b.reindex()
 }
@@ -175,7 +177,21 @@ func (b *Book) mayAdd(name key.Key, result item.Stack) error {
 func (b *Book) Has(name key.Key) bool {
 	return slices.ContainsFunc(b.crafting, func(e *Entry) bool { return e.Name == name }) || b.cooked[name] != nil ||
 		slices.ContainsFunc(b.cutting, func(r Cutting) bool { return r.Name == name }) ||
-		slices.ContainsFunc(b.smithing, func(r Smithing) bool { return r.Name == name })
+		slices.ContainsFunc(b.smithing, func(r Smithing) bool { return r.Name == name }) ||
+		len(brewsWith(b.brews, func(x key.Key) bool { return x == name })) > 0
+}
+
+// brewsWith returns those whose name fits, in a new map.
+func brewsWith(all map[registry.ID][]brew, fits func(key.Key) bool) map[registry.ID][]brew {
+	found := map[registry.ID][]brew{}
+	for reagent, rows := range all {
+		for _, r := range rows {
+			if fits(r.name) {
+				found[reagent] = append(found[reagent], r)
+			}
+		}
+	}
+	return found
 }
 
 // AddCrafting adds a crafting recipe. Cells are given row by row for a width above 0, otherwise their order does not matter.
@@ -237,6 +253,10 @@ func (b *Book) Return(name key.Key) error {
 		}
 		if i := slices.IndexFunc(b.first.smithing, func(r Smithing) bool { return r.Name == name }); i >= 0 {
 			b.smithing = append(slices.Clone(b.smithing), b.first.smithing[i])
+			return nil
+		}
+		if back := brewsWith(b.first.brews, func(x key.Key) bool { return x == name }); len(back) > 0 {
+			b.brews = brewsWith(b.first.brews, func(x key.Key) bool { return x == name || b.Has(x) })
 			return nil
 		}
 	}
@@ -320,6 +340,7 @@ func (b *Book) Remove(name key.Key) bool {
 	b.smithing = slices.DeleteFunc(b.smithing, func(r Smithing) bool { return r.Name == name })
 	b.ovens = slices.DeleteFunc(b.ovens, func(o oven) bool { return o.Name == name })
 	delete(b.cooked, name)
+	b.brews = brewsWith(b.brews, func(x key.Key) bool { return x != name })
 	b.reindex()
 	return true
 }

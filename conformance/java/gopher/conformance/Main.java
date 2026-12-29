@@ -17,6 +17,7 @@ public final class Main {
     private final Values values = new Values();
     private final Codecs codecs = new Codecs();
     private Chunks chunks;
+    private Chat chat;
 
     private Main() {
         client = new Client();
@@ -94,7 +95,14 @@ public final class Main {
             }
         } else if (packet.state() == Capture.State.PLAY && packet.clientbound()) {
             switch (name) {
-                case "login", "respawn" -> chunks.enter(decoded);
+                case "login" -> {
+                    chunks.enter(decoded);
+                    chat = new Chat(decoded);
+                }
+                case "respawn" -> chunks.enter(decoded);
+                case "player_info_update" -> chat.meet(decoded);
+                case "player_info_remove" -> chat.forget(decoded);
+                case "player_chat" -> out.put("chat", chat.hear(decoded));
                 case "level_chunk_with_light" -> out.put("sections", chunks.read(decoded));
                 default -> {
                 }

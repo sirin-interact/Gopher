@@ -250,8 +250,8 @@ const manyChanges = world.Volume
 
 func manyChanged(col *world.Column) bool {
 	n := 0
-	for sections := col.ChangedSections(); sections != 0; sections &= sections - 1 {
-		n += col.ChangedCells(bits.TrailingZeros64(sections)).Len()
+	for sections := col.ChangedSections(); sections.Any(); {
+		n += col.ChangedCells(sections.Pop()).Len()
 	}
 	return n >= manyChanges
 }
@@ -260,8 +260,8 @@ func manyChanged(col *world.Column) bool {
 func (w *worker) changed(dst []byte, c *cell) []byte {
 	col := c.column
 	lowest := col.Dim.MinY >> 4
-	for sections := col.ChangedSections(); sections != 0; sections &= sections - 1 {
-		i := bits.TrailingZeros64(sections)
+	for sections := col.ChangedSections(); sections.Any(); {
+		i := sections.Pop()
 		w.cells = w.cells[:0]
 		col.ChangedCells(i).Each(func(at int) {
 			w.cells = append(w.cells, out.Cell{Index: wireIndex(at), State: col.StateAt(i, at)})
@@ -272,7 +272,7 @@ func (w *worker) changed(dst []byte, c *cell) []byte {
 		dst = w.blocks(dst, col, lowest+int32(i)-1)
 	}
 	sky, glow := col.ChangedLight(world.Sky), col.ChangedLight(world.Glow)
-	if sky|glow != 0 {
+	if sky.Any() || glow.Any() {
 		w.light.Pos = c.pos
 		w.light.SkyMask, w.light.SkyEmpty, w.light.Sky = levels(col, world.Sky, sky, w.light.SkyMask, w.light.SkyEmpty, w.light.Sky)
 		w.light.GlowMask, w.light.GlowEmpty, w.light.Glow = levels(col, world.Glow, glow, w.light.GlowMask, w.light.GlowEmpty, w.light.Glow)
@@ -315,21 +315,21 @@ func blockAt(p geom.ChunkPos, section int32, index uint16) geom.BlockPos {
 }
 
 // levels describes the light of the given sections. The slices are reused.
-func levels(col *world.Column, kind world.Light, sections uint64, full, empty []uint64, arrays [][]byte) ([]uint64, []uint64, [][]byte) {
-	var some, none uint64
+func levels(col *world.Column, kind world.Light, sections world.Sections, full, empty []uint64, arrays [][]byte) ([]uint64, []uint64, [][]byte) {
+	var some, none world.Sections
 	arrays = arrays[:0]
-	for ; sections != 0; sections &= sections - 1 {
-		i := bits.TrailingZeros64(sections)
+	for sections.Any() {
+		i := sections.Pop()
 		switch col.Sec[i].LightKind(kind) {
 		case world.LightNone:
 		case world.LightZero:
-			none |= 1 << i
+			none.Add(i)
 		default:
-			some |= 1 << i
+			some.Add(i)
 			arrays = append(arrays, col.Levels(kind, i)[:])
 		}
 	}
-	return append(full[:0], some), append(empty[:0], none), arrays
+	return append(full[:0], some[:]...), append(empty[:0], none[:]...), arrays
 }
 
 // maxEncodes is how many chunks a worker may encode in one tick. All others have to wait or be in the cache.

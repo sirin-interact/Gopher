@@ -34,7 +34,6 @@ public final class RarePlayer {
     private static final int USUAL_QUICK = 10;
     private static final int USUAL_SLOW = 80;
 
-    /** What the client of a player holds down. */
     private RarePlayer() {}
 
     private static int number(HostEntity self, String field) {
@@ -49,11 +48,10 @@ public final class RarePlayer {
         self.field(field, Compound.of(name, value));
     }
 
+    /** What the client of a player holds down. */
     public static Input getCurrentInput(HostEntity self) {
         return new HostInput(number(self, "keys"));
     }
-
-    // ---- items ----
 
     public static FishHook getFishHook(HostEntity self) {
         return Live.entities().byId(number(self, "cast")) instanceof FishHook hook ? hook : null;

@@ -37,7 +37,7 @@ func (s *Entities) checkCompasses(r *room, p *Player) {
 	}
 	for slot := range allSlots {
 		st := p.Inventory.Get(slot)
-		if st.Patch == nil || !s.isItem(st, compass) {
+		if !s.leads(st) {
 			continue
 		}
 		about := s.compoundPart(st, lodestonePart)
@@ -52,6 +52,19 @@ func (s *Entities) checkCompasses(r *room, p *Player) {
 			p.Inventory.Set(slot, s.withPart(st, lodestonePart, nbt.NewCompound().PutBool("tracked", true)))
 		}
 	}
+}
+
+// leads reports whether something may be a compass that points at a lodestone.
+func (s *Entities) leads(st item.Stack) bool { return st.Patch != nil && s.isItem(st, compass) }
+
+// hasLead reports whether a player carries anything that leads.
+func (s *Entities) hasLead(p *Player) bool {
+	for slot := range allSlots {
+		if s.leads(p.Inventory.Get(slot)) {
+			return true
+		}
+	}
+	return false
 }
 
 // Poked returns the property that a player has chosen with its debug stick for a kind of block, or nothing.

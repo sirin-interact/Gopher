@@ -111,10 +111,11 @@ public final class Recipes {
             throw new IllegalStateException("there is a recipe with the key " + key + " already");
         }
         try {
-            if (NewerRecipes.isBrewing(recipe)) {
+            boolean brewing = NewerRecipes.isBrewing(recipe);
+            boolean known = usual.get(key) == recipe && (brewing || recipe instanceof ComplexRecipe);
+            if (brewing && !known) {
                 Live.core().recipeMix(key.toString(), NbtWriter.network(NewerRecipes.of(recipe)));
             } else {
-                boolean known = usual.get(key) == recipe && recipe instanceof ComplexRecipe;
                 Live.core().recipeAdd(key.toString(),
                         NbtWriter.network(known ? Compound.of("type", USUAL) : RecipeForms.of(recipe)));
             }
@@ -135,7 +136,7 @@ public final class Recipes {
             return false;
         }
         try {
-            if (NewerRecipes.isBrewing(recipe)) {
+            if (NewerRecipes.isBrewing(recipe) && usual.get(key) != recipe) {
                 Live.core().recipeMix(key.toString(), null);
             } else {
                 Live.core().recipeRemove(key.toString());

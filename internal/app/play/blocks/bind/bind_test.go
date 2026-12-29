@@ -137,6 +137,9 @@ func (*pockets) Write() *nbt.List { return &nbt.List{} }
 type windows struct{ opened []blocks.Window }
 
 func (w *windows) Open(_ *entities.Player, _ blocks.Place, x blocks.Window) {
+	if x.Fill != nil {
+		x.Entities = x.Fill()
+	}
 	w.opened = append(w.opened, x)
 }
 func (*windows) Sleep(*entities.Player, geom.BlockPos) {}

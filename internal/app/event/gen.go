@@ -638,6 +638,9 @@ type AsyncChat struct { // event 32
 	Viewers []int32
 	Hidden  []int32    // mut
 	Line    *text.Text // mut
+	Proof   []byte
+	Time    int64
+	Salt    int64
 }
 
 func (*AsyncChat) Kind() Kind { return KindAsyncChat }

@@ -43,6 +43,9 @@ func (t *Transferred) Error() string { return fmt.Sprintf("transferred to %s:%d"
 type Account struct {
 	ID   [16]byte
 	Join func(ctx context.Context, serverID string) error
+	// Vouch signs the claim that a chat key belongs to the player. Trust checks such a signature. Both may be nil.
+	Vouch func(claim []byte) []byte
+	Trust func(claim, signature []byte) error
 }
 
 type Options struct {
@@ -50,6 +53,8 @@ type Options struct {
 	Host    string   // host:port as a player would type it
 	Account *Account // nil for servers in offline mode
 	View    int8     // view distance in chunks, 0 for vanilla's default
+	Silent  bool     // sends no key for signed chat, like some modified clients
+	Deaf    bool     // never tells the server which messages it has seen, unless it says something
 	Lenient bool     // like a real client, put up with packets about things that nobody announced, which some plugins send
 	// Forwarded is what a proxy sends in place of the host. The server may then give the bot another name.
 	Forwarded string

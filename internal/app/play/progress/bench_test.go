@@ -49,6 +49,7 @@ func (s *scene) again(p *person, saved *nbt.Compound) {
 	s.Load(p.Player, saved)
 	saved.Put(savedAdvancements, advancements)
 	s.Join(p.Player, p.screen)
+	s.Begin(1)
 	s.Turn(p.Player, 1)
 }
 

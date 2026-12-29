@@ -13,10 +13,7 @@ import (
 // Inside tells the blocks an entity is in about it. The entity package calls it after a move.
 func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
 	lvl := b.of(l)
-	const skin = 1e-5
-	box := e.Body.Box()
-	from := block.At(geom.Vec3{X: box.Min.X + skin, Y: box.Min.Y + skin, Z: box.Min.Z + skin})
-	to := block.At(geom.Vec3{X: box.Max.X - skin, Y: box.Max.Y - skin, Z: box.Max.Z - skin})
+	from, to := reached(e.Body.Box())
 	for y := from.Y; y <= to.Y; y++ {
 		for z := from.Z; z <= to.Z; z++ {
 			for x := from.X; x <= to.X; x++ {
@@ -34,6 +31,36 @@ func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
 			}
 		}
 	}
+}
+
+// reached returns the corners of the blocks that a box is in.
+func reached(box geom.AABB) (from, to pos) {
+	const skin = 1e-5
+	return block.At(geom.Vec3{X: box.Min.X + skin, Y: box.Min.Y + skin, Z: box.Min.Z + skin}),
+		block.At(geom.Vec3{X: box.Max.X - skin, Y: box.Max.Y - skin, Z: box.Max.Z - skin})
+}
+
+// Stirs reports whether Inside tells any block of an entity with a box. Several goroutines may ask at once.
+func (b *Blocks) Stirs(l *tick.Level, box geom.AABB) bool {
+	lvl := b.of(l)
+	from, to := reached(box)
+	for y := from.Y; y <= to.Y; y++ {
+		for z := from.Z; z <= to.Z; z++ {
+			for x := from.X; x <= to.X; x++ {
+				if s, _ := lvl.world.Get(pos{X: x, Y: y, Z: z}); lvl.kind(s).inside != nil {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// Feels reports whether Step tells the block at a place of an entity. Several goroutines may ask at once.
+func (b *Blocks) Feels(l *tick.Level, at geom.BlockPos) bool {
+	lvl := b.of(l)
+	s, _ := lvl.world.Get(at)
+	return lvl.kind(s).stepOn != nil
 }
 
 // How much of its way a body gets on in a cobweb and in powder snow.

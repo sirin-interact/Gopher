@@ -229,6 +229,13 @@ func TestSlimeChunks(t *testing.T) {
 	if n < 3600 || n > 4400 {
 		t.Errorf("%d of 40000 chunks have slimes, want a tenth", n)
 	}
+	b := newMeadow(t, nil)
+	b.SetWorldSeed(b.level, 12345) // a world of a plugin has a seed of its own
+	for x := range int32(50) {
+		if p := (geom.ChunkPos{X: x}); b.Slimes(b.level, p) != slimyAt(p) {
+			t.Fatalf("the slimes of chunk %d follow another seed", x)
+		}
+	}
 }
 
 func TestZoneFollowsPlayers(t *testing.T) {

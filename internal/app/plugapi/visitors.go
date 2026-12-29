@@ -1,6 +1,7 @@
 package plugapi
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/signed"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -357,6 +359,42 @@ func (v voice) PlayerWords(id int32, what uint8, words []string) error {
 		return fmt.Errorf("%w: nothing is done with words by the number %d", ErrArgument, what)
 	}
 	return v.one(id, &out.ChatWords{Op: what, List: words})
+}
+
+func (v voice) PlayerQuote(id int32, proof []byte, m text.Text, kind string, name text.Text, target *text.Text) error {
+	p := v.api.peers.find(id)
+	if p == nil {
+		return ErrGone
+	}
+	chat := &out.PlayerChat{Shown: &m, Type: v.api.data.ID("minecraft:chat_type", key.Key(kind)), Name: name, Target: target}
+	send := func() { p.Quote(proof, chat) }
+	if v.distant {
+		proof = bytes.Clone(proof)
+		v.api.later(send)
+	} else {
+		send()
+	}
+	return nil
+}
+
+func (v voice) PlayerUnsay(id int32, proof []byte) error {
+	if len(proof) != signed.Size {
+		return fmt.Errorf("%w: a signature of %d bytes", ErrArgument, len(proof))
+	}
+	s := signed.Signature(proof)
+	return v.one(id, &out.DeleteChat{Signature: &s})
+}
+
+func (o ops) PlayerSigned(id int32, words string) (*Proof, error) {
+	p := o.api.peers.find(id)
+	if p == nil {
+		return nil, ErrGone
+	}
+	m := p.Signed(words)
+	if m == nil {
+		return nil, nil
+	}
+	return &Proof{Signature: m.Signature[:], Time: m.Time, Salt: m.Salt}, nil
 }
 
 func (v voice) PlayerHurt(id int32, yaw float32) error {

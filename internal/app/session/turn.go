@@ -6,15 +6,11 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf16"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
-	"github.com/sirin-interact/gopher/internal/app/publish"
-	"github.com/sirin-interact/gopher/internal/domain/entity"
-	"github.com/sirin-interact/gopher/internal/domain/text"
-	"github.com/sirin-interact/gopher/internal/platform/buf"
+	"github.com/sirin-interact/gopher/internal/domain/signed"
 )
 
 const (
@@ -39,8 +35,17 @@ type talk struct {
 
 // turn handles what arrived since the last tick.
 func (p *Player) turn() {
-	p.walk.begin(p)
-	for _, m := range p.inbox.take() {
+	if p.proof.flooded {
+		p.fault("multiplayer.disconnect.too_many_pending_chats")
+		return
+	}
+	list := p.rest
+	if !p.begun {
+		p.walk.begin(p)
+		list = p.inbox.take()
+	}
+	p.begun, p.rest = false, nil
+	for _, m := range list {
 		if p.handle(m); p.gone {
 			return
 		}
@@ -53,19 +58,34 @@ func (p *Player) turn() {
 	if p.walk.end(p); p.gone {
 		return
 	}
-	for _, heat := range []*int{&p.talk.chatHeat, &p.talk.orderHeat, &p.talk.tabHeat, &p.talk.recipeHeat} {
-		*heat = max(0, *heat-1)
-	}
-	set, now := p.s.Settings(), p.s.now
-	if limit := uint64(set.IdleTimeout.Seconds() * ticksPerSecond); limit > 0 && now-p.active > limit {
-		p.active = now // a plugin may let the player stay
+	p.talk.cool()
+	set := p.s.Settings()
+	if p.sleeps(set) {
+		p.active = p.s.now // a plugin may let the player stay
 		if p.Kick(translate("multiplayer.disconnect.idling")); p.gone {
 			return
 		}
 	}
-	if set.Autosave > 0 && (now+uint64(p.body.ID))%set.Autosave == 0 {
+	if p.saves(set) {
 		p.s.saves.put(p.profile.ID, p.s.opt.Game.Save(p.body))
 	}
+}
+
+func (t *talk) cool() {
+	for _, heat := range [...]*int{&t.chatHeat, &t.orderHeat, &t.tabHeat, &t.recipeHeat} {
+		*heat = max(0, *heat-1)
+	}
+}
+
+// sleeps reports whether a player has done nothing for too long.
+func (p *Player) sleeps(set *Settings) bool {
+	limit := uint64(set.IdleTimeout.Seconds() * ticksPerSecond)
+	return limit > 0 && p.s.now-p.active > limit
+}
+
+// saves reports whether it is time for that.
+func (p *Player) saves(set *Settings) bool {
+	return set.Autosave > 0 && (p.s.now+uint64(p.body.ID))%set.Autosave == 0
 }
 
 func (p *Player) handle(m in.Message) {
@@ -100,6 +120,12 @@ func (p *Player) handle(m in.Message) {
 			p.talk.wanted = &m
 		}
 		return
+	case in.ChatSession:
+		p.secure(&m.Session)
+		return
+	case in.ChatSeen:
+		p.passes(m.Passed)
+		return
 	case in.Payload:
 		p.channels.hear(m)
 		p.pass(m)
@@ -113,7 +139,7 @@ func (p *Player) handle(m in.Message) {
 	case in.Chat:
 		p.chat(m)
 	case in.RunCommand:
-		p.command(m.Line)
+		p.command(m)
 	case in.Dig:
 		if m.Action <= in.FinishDig {
 			p.change(m, m.Seq)
@@ -252,25 +278,53 @@ func (p *Player) typed(line string, heat *int, most int) bool {
 	return !p.gone
 }
 
-func (p *Player) command(line string) {
+func (p *Player) command(m in.RunCommand) {
+	said, line := &signed.Message{}, m.Line
+	if m.Signed != nil {
+		seen, ok := p.sees(m.Signed.Seen)
+		if !ok {
+			return
+		}
+		said.Time, said.Salt, said.Seen = m.Signed.Time, m.Signed.Salt, seen
+		if len(m.Signed.Signatures) > 0 {
+			said.Signature = m.Signed.Signatures[0]
+		}
+	}
 	most := p.s.Settings().CommandLines
 	if slices.ContainsFunc(p.s.Settings().Unlimited, func(start string) bool { return strings.HasPrefix("/"+line, start) }) {
 		most = 0
 	}
-	if p.typed(line, &p.talk.orderHeat, most) {
-		p.Order(line)
+	if !p.typed(line, &p.talk.orderHeat, most) {
+		return
+	}
+	run := func(proof *signed.Message) { p.order(line, &word{proof: proof}) }
+	switch {
+	case said.Signature != nil:
+		p.prove(said, line, run)
+	case p.proof.waiting > 0:
+		p.after(func() error { return nil }, func(error) { run(nil) })
+	default:
+		run(nil)
 	}
 }
 
 // Order runs a command as if the player had typed it.
-func (p *Player) Order(line string) {
+func (p *Player) Order(line string) { p.order(line, nil) }
+
+func (p *Player) order(line string, w *word) {
 	if p.gone {
 		return
 	}
 	if p.s.Settings().LogCommands {
 		p.s.log.Infof("%s issued server command: /%s", p.profile.Name, shortened(line))
 	}
+	before, typed := p.proof.word, line
+	defer func() { p.proof.word = before }()
+	p.proof.word = nil
 	if p.s.events.Command(p, &line) && !p.gone {
+		if line == typed {
+			p.proof.word = w
+		}
 		p.s.opt.Commands.Run(p, line)
 	}
 }
@@ -339,145 +393,4 @@ func (p *Player) suggest(m *in.Suggest, c *Completion) {
 	if p.s.events.Suggesting(p, m.Line, &reply) && !p.gone {
 		p.viewer.Send(&reply)
 	}
-}
-
-// chat takes a line that everybody should read.
-func (p *Player) chat(m in.Chat) {
-	if p.settings.ChatMode == chatHidden {
-		p.viewer.Send(&out.SystemChat{Text: coloured("red", "chat.disabled.options")})
-		return
-	}
-	if p.typed(m.Text, &p.talk.chatHeat, p.s.Settings().ChatLines) {
-		p.speak(m)
-	}
-}
-
-// Speak sends a line to the chat as if the player had typed it.
-func (p *Player) Speak(line string) {
-	if !p.gone {
-		p.speak(in.Chat{Text: line, Time: time.Now().UnixMilli()})
-	}
-}
-
-func (p *Player) speak(m in.Chat) {
-	line := strings.Join(strings.Fields(m.Text), " ")
-	if line == "" {
-		return
-	}
-	said := &Said{Content: text.Plain(line), To: p.s.Players()}
-	if p.s.opt.Events == nil {
-		p.say(m, line, said)
-		return
-	}
-	p.errands.add(func() {
-		if err := p.s.events.Chatting(p.ctx, p, said); err != nil || said.Cancelled {
-			return
-		}
-		p.s.opt.Loop.Post(func() { p.say(m, line, said) })
-	})
-}
-
-// longestChat is what clients accept from another player, in UTF-16 units.
-const longestChat = 256
-
-func (p *Player) say(m in.Chat, line string, said *Said) {
-	message := &out.PlayerChat{Sender: p.profile.ID, Content: line, Time: m.Time, Salt: m.Salt, Name: p.Name(),
-		Type: p.s.opt.Data.ID("minecraft:chat_type", "minecraft:chat")}
-	if shown, plain := said.Content.Value.(string); !plain || shown != line {
-		message.Shown = &said.Content
-	}
-	if said.Line == nil && units(line) > longestChat {
-		words := p.s.inWords(message)
-		said.Line = &words
-	}
-	if said.Line != nil {
-		p.s.log.Infof("%s", p.s.opt.Plain(*said.Line))
-		p.s.toEach(said.To, &out.SystemChat{Text: *said.Line})
-		return
-	}
-	p.s.log.Infof("<%s> %s", p.profile.Name, p.s.opt.Plain(said.Content))
-	p.s.Chat(message, said.To)
-}
-
-func (p *Player) reading() publish.Reading {
-	return publish.Reading(min(p.settings.ChatMode, chatHidden))
-}
-
-// all reports whether a list is that of everybody who is in the game now.
-func (s *Service) all(list []*Player) bool {
-	now := s.Players()
-	return len(list) == len(now) && (len(list) == 0 || &list[0] == &now[0])
-}
-
-func (s *Service) toEach(to []*Player, m out.Message) {
-	if s.all(to) {
-		s.opt.Publisher.Readers(m)
-		return
-	}
-	f := s.opt.Publisher.Frame(m)
-	if f == nil {
-		return
-	}
-	defer f.Release()
-	for _, p := range to {
-		if !p.gone && p.settings.ChatMode != chatHidden {
-			p.viewer.Queue(f)
-		}
-	}
-}
-
-// Chat sends a message of a player to those who want to read any. Clients count these messages, so there is no other way.
-// They refuse them from somebody who is not on their list, and get the same words as a system message then.
-func (s *Service) Chat(m *out.PlayerChat, to []*Player) {
-	sender := s.byID[m.Sender]
-	if s.all(to) {
-		var known entity.UUID
-		if sender != nil && sender.tab.ready {
-			known = sender.profile.ID
-		}
-		s.opt.Publisher.Chat(known, m, &out.SystemChat{Text: s.inWords(m)})
-		return
-	}
-	f := s.opt.Publisher.Frame(m)
-	if f == nil {
-		return
-	}
-	defer f.Release()
-	var words *buf.Frame
-	defer func() {
-		if words != nil {
-			words.Release()
-		}
-	}()
-	for _, p := range to {
-		switch {
-		case p.gone || p.settings.ChatMode >= chatSystemOnly:
-		case sender != nil && sender.listedFor(p):
-			p.viewer.QueueChat(f)
-		default:
-			if words == nil {
-				words = s.opt.Publisher.Frame(&out.SystemChat{Text: s.inWords(m)})
-			}
-			if words != nil {
-				p.viewer.Queue(words)
-			}
-		}
-	}
-}
-
-// inWords returns what a client makes of a chat message.
-func (s *Service) inWords(m *out.PlayerChat) text.Text {
-	content := text.Plain(m.Content)
-	if m.Shown != nil {
-		content = *m.Shown
-	}
-	switch s.opt.Data.Reg["minecraft:chat_type"].Key(m.Type) {
-	case "minecraft:emote_command":
-		return translate("chat.type.emote", m.Name, content)
-	case "minecraft:say_command":
-		return translate("chat.type.announcement", m.Name, content)
-	case "minecraft:msg_command_incoming":
-		return coloured("gray", "commands.message.display.incoming", m.Name, content)
-	}
-	return translate("chat.type.text", m.Name, content)
 }

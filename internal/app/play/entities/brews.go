@@ -3,6 +3,7 @@ package entities
 import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -18,6 +19,8 @@ const (
 	gustLeast    = 3.0 // blocks
 	gustMore     = 2.0
 	turtleBreath = 10 * perSecond
+
+	turtleHelmet key.Key = "minecraft:turtle_helmet"
 )
 
 // infests lets silverfish crawl out of somebody who is hurt.
@@ -130,7 +133,7 @@ func (s *Entities) smarts(e *entity.Entity, l *Living) {
 
 // breatheAhead fills the turtle shell on the head of a player who is not under water.
 func (s *Entities) breatheAhead(p *Player) {
-	if s.isItem(p.Gear[Head], "minecraft:turtle_helmet") && !p.fluids.EyesWet && s.isEffect(s.known.gills) {
+	if s.isItem(p.Gear[Head], turtleHelmet) && !p.fluids.EyesWet && s.isEffect(s.known.gills) {
 		if x := p.ailment(s.known.gills); x == nil || x.Level == 0 && x.Ticks != Endless && x.Ticks < turtleBreath {
 			s.AddEffect(p.Entity, Effect{ID: s.known.gills, Ticks: turtleBreath, Flags: Icon}, "TURTLE_HELMET", nil)
 		}

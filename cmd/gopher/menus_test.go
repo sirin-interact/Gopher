@@ -284,6 +284,8 @@ func tryKeptChunks(e *evening) {
 	travel(far)
 	e.alice.seesBlock(furnace, "minecraft:furnace")
 	e.alice.must("open", e.alice.Open(soon(e.T), furnace, geom.Up))
+	_, err = e.alice.Ping(soon(e.T))
+	e.alice.must("ping", err)
 	if done := e.alice.Slots()[2]; done.Count == 0 {
 		e.Error("the furnace has not finished anything while nobody was there")
 	}

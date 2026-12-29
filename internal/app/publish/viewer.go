@@ -62,7 +62,8 @@ type Viewer struct {
 
 	heard   uint64 // number of the next shared frame
 	reading Reading
-	listed  bool // has the list of players
+	listed  bool                       // has the list of players
+	accepts func(*out.PlayerChat) bool // nil for everything
 }
 
 // News is a chunk that a client has got or has to forget.

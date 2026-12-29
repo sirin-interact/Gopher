@@ -1,0 +1,7 @@
+name: Herald
+version: "1.0"
+main: herald.Herald
+api-version: "1.21"
+commands:
+  herald:
+    description: Lets a player speak, sends again or deletes what somebody has said

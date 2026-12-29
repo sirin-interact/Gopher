@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/signed"
 )
 
 // The hex has the packet id in front, unlike in the golden files.
@@ -28,9 +29,12 @@ var inVectors = []struct {
 	{"minecraft:attack", "01 ac02", in.Attack{Entity: 300}},
 	{"minecraft:block_entity_tag_query", "02 014607632c15b4833f", in.AskBlock{ID: 1, Pos: far2}},
 	{"minecraft:chat_command", "07 0468656c70", in.RunCommand{Line: "help"}},
-	{"minecraft:chat_command_signed", "08 076d7367206120620000018bcfe56800000000000000002a01076d657373616765" + strings.Repeat("00", 256) + "0101000809", in.RunCommand{Line: "msg a b"}},
-	{"minecraft:chat [unsigned]", "09 0568656c6c6f0000018bcfe568000000000000000000000101000809", in.Chat{Text: "hello", Time: 1700000000000}},
-	{"chat [signed hand]", "09 0568656c6c6f0000018bcfe56800000000000000000501" + strings.Repeat("00", 256) + "0101000809", in.Chat{Text: "hello", Time: 1700000000000, Salt: 5, Signed: true}},
+	{"minecraft:chat_command_signed", "08 076d7367206120620000018bcfe56800000000000000002a01076d657373616765" + strings.Repeat("00", 256) + "0101000809", in.RunCommand{Line: "msg a b",
+		Signed: &in.Signed{Time: 1700000000000, Salt: 42, Signatures: []*signed.Signature{{}}, Seen: signed.Seen{Passed: 1, Sum: 9, Shown: 1 | 8<<16}}}},
+	{"minecraft:chat [unsigned]", "09 0568656c6c6f0000018bcfe568000000000000000000000101000809", in.Chat{Text: "hello", Time: 1700000000000, Seen: signed.Seen{Passed: 1, Sum: 9, Shown: 1 | 8<<16}}},
+	{"chat [signed hand]", "09 0568656c6c6f0000018bcfe56800000000000000000501" + strings.Repeat("00", 256) + "0101000809", in.Chat{Text: "hello", Time: 1700000000000, Salt: 5, Signature: new(signed.Signature), Seen: signed.Seen{Passed: 1, Sum: 9, Shown: 1 | 8<<16}}},
+	{"minecraft:chat_ack", "06 05", in.ChatSeen{Passed: 5}},
+	{"chat_session_update", "0a 00112233445566778899aabbccddeeff" + "0000018bcfe56800" + "0102" + "020304", in.ChatSession{Session: signed.Session{ID: testID, Expires: 1700000000000, Key: []byte{2}, Voucher: []byte{3, 4}}}},
 	{"minecraft:chunk_batch_received", "0b 41180000", in.BatchDone{ChunksPerTick: 9.5}},
 	{"minecraft:client_command [PERFORM_RESPAWN]", "0c 00", in.Respawn{}},
 	{"minecraft:client_command [REQUEST_STATS]", "0c 01", in.WantStats{}},
@@ -170,7 +174,7 @@ func TestGoldenPacketsDecode(t *testing.T) {
 
 func TestIgnoredPackets(t *testing.T) {
 	later := map[string]int32{}
-	newest := []string{"chat_ack", "chat_session_update", "debug_subscription_request", "lock_difficulty", "paddle_boat",
+	newest := []string{"debug_subscription_request", "lock_difficulty", "paddle_boat",
 		"test_instance_block_action"}
 	for _, r := range releases {
 		var got []string

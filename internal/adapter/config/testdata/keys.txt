@@ -224,7 +224,7 @@ silent server.properties enable-jmx-monitoring true
 silent server.properties text-filtering-config changed
 silent server.properties text-filtering-version 1
 silent server.properties use-native-transport false
-silent server.properties enforce-secure-profile false
+honoured server.properties enforce-secure-profile false
 silent server.properties max-tick-time 3
 silent global chunk-loading-advanced.player-max-concurrent-chunk-generates 9
 silent global chunk-loading-advanced.player-max-concurrent-chunk-loads 9
