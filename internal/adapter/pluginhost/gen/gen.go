@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xcc406b0a432ad58f
+const Schema uint64 = 0xa29b8af18ce115bd
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -3508,7 +3508,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [223]Event{
+var events = [236]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -3638,6 +3638,7 @@ var events = [223]Event{
 	220: {Name: "MapBegin", Async: false, write: eventMapBegin, read: answerMapBegin},
 	221: {Name: "MapRender", Async: false, write: eventMapRender, read: answerMapRender},
 	222: {Name: "MapFill", Async: false, write: eventMapFill, read: answerMapFill},
+	235: {Name: "PlayerConfigured", Async: true, write: eventPlayerConfigured, read: answerPlayerConfigured},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -6712,6 +6713,38 @@ func answerMapFill(args *msg.Reader, ev event.Event) error {
 	next := *e
 	if changed&0x1 != 0 {
 		next.Made = args.Item()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
+func eventPlayerConfigured(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerConfigured)
+	if !ok {
+		return false
+	}
+	writeProfile(res, e.Profile)
+	res.Str(e.Address)
+	res.Str(e.Host)
+	res.Bool(e.Transferred)
+	res.Bool(e.Fresh)
+	writeLoc(res, e.At)
+	writeOpt(res, e.Kick, (*msg.Writer).Text)
+	return true
+}
+
+func answerPlayerConfigured(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x3)
+	e := ev.(*event.PlayerConfigured)
+	next := *e
+	if changed&0x1 != 0 {
+		next.At = readLoc(args)
+	}
+	if changed&0x2 != 0 {
+		next.Kick = readOpt(args, (*msg.Reader).Text)
 	}
 	err := args.End()
 	if err == nil {

@@ -1,8 +1,11 @@
 package gopher.live.event;
 
+import com.destroystokyo.paper.event.brigadier.AsyncPlayerSendCommandsEvent;
+import com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent;
 import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.tree.RootCommandNode;
 import gopher.gen.Action;
-import gopher.gen.Admission;
 import gopher.gen.BedResult;
 import gopher.gen.Events;
 import gopher.gen.Fishing;
@@ -27,6 +30,7 @@ import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
 import io.papermc.paper.block.bed.BedEnterAction;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -64,7 +68,6 @@ import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerKickEvent;
-import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -85,8 +88,6 @@ final class PlayerEvents {
             PlayerQuitEvent.QuitReason.class, QuitReason.values(), PlayerQuitEvent.QuitReason.DISCONNECTED);
     private static final org.bukkit.event.block.Action[] ACTIONS =
             Enums.table(org.bukkit.event.block.Action.class, Action.values(), null);
-    private static final PlayerLoginEvent.Result[] LOGINS =
-            Enums.table(PlayerLoginEvent.Result.class, Admission.values(), PlayerLoginEvent.Result.KICK_OTHER);
     private static final PlayerKickEvent.Cause[] KICKS =
             Enums.table(PlayerKickEvent.Cause.class, KickCause.values(), PlayerKickEvent.Cause.UNKNOWN);
     private static final PlayerGameModeChangeEvent.Cause[] MODES = Enums.table(
@@ -100,7 +101,7 @@ final class PlayerEvents {
 
     static void register(EventBridge bridge) {
         bridge.on(Events.PlayerJoin.NUMBER, PlayerEvents::join, PlayerJoinEvent.class);
-        bridge.on(Events.PlayerQuit.NUMBER, PlayerEvents::quit, PlayerQuitEvent.class);
+        bridge.on(Events.PlayerQuit.NUMBER, PlayerEvents::quit, PlayerQuitEvent.class, PlayerConnectionCloseEvent.class);
         bridge.always(Events.PlayerQuit.NUMBER);
         bridge.on(Events.PlayerInteract.NUMBER, PlayerEvents::interact, PlayerInteractEvent.class);
         bridge.on(Events.PlayerMove.NUMBER, PlayerEvents::move, PlayerMoveEvent.class);
@@ -110,7 +111,6 @@ final class PlayerEvents {
         bridge.on(Events.PlayerCommandPreprocess.NUMBER, PlayerEvents::command, PlayerCommandPreprocessEvent.class);
         bridge.on(Events.PlayerRespawn.NUMBER, PlayerEvents::respawn, PlayerRespawnEvent.class,
                 PlayerPostRespawnEvent.class);
-        bridge.on(Events.PlayerLogin.NUMBER, PlayerEvents::login, PlayerLoginEvent.class);
         bridge.on(Events.PlayerDropItem.NUMBER, PlayerEvents::drop, PlayerDropItemEvent.class);
         bridge.on(Events.PlayerInteractEntity.NUMBER, PlayerEvents::interactEntity, PlayerInteractEntityEvent.class,
                 PlayerInteractAtEntityEvent.class);
@@ -119,7 +119,7 @@ final class PlayerEvents {
         bridge.on(Events.FoodLevelChange.NUMBER, PlayerEvents::food, FoodLevelChangeEvent.class);
         bridge.on(Events.PlayerBucket.NUMBER, PlayerEvents::bucket, PlayerBucketFillEvent.class,
                 PlayerBucketEmptyEvent.class);
-        bridge.on(Events.PlayerCommandSend.NUMBER, PlayerEvents::commands, PlayerCommandSendEvent.class);
+        bridge.on(Events.PlayerCommandSend.NUMBER, PlayerEvents::commands, PlayerCommandSendEvent.class, AsyncPlayerSendCommandsEvent.class);
         bridge.on(Events.PlayerItemHeld.NUMBER, PlayerEvents::held, PlayerItemHeldEvent.class);
         bridge.on(Events.PlayerSwapHands.NUMBER, PlayerEvents::swap, PlayerSwapHandItemsEvent.class);
         bridge.on(Events.PluginMessage.NUMBER, PlayerEvents::message);
@@ -143,26 +143,6 @@ final class PlayerEvents {
         }
     }
 
-    private static void login(Events.PlayerLogin e) {
-        HostPlayer player = Live.players().login(e.info());
-        InetSocketAddress address = player.getAddress();
-        PlayerLoginEvent event = new PlayerLoginEvent(player, e.host(), address.getAddress(), address.getAddress());
-        if (e.result() != Admission.ALLOWED.ordinal()) {
-            event.disallow(LOGINS[e.result()], Wire.text(e.kick()));
-        }
-        Component message = event.kickMessage();
-        EventBridge.call(e, event);
-        if (event.getResult() != LOGINS[e.result()]) {
-            e.result(Enums.number(LOGINS, event.getResult()));
-        }
-        if (!event.kickMessage().equals(message)) {
-            e.kick(Wire.text(event.kickMessage()));
-        }
-        if (event.getResult() != PlayerLoginEvent.Result.ALLOWED) {
-            Live.players().refused(player);
-        }
-    }
-
     private static void join(Events.PlayerJoin e) {
         Component message = Wire.text(e.message());
         PlayerJoinEvent event = new PlayerJoinEvent(Wire.player(e.p()), message);
@@ -181,6 +161,7 @@ final class PlayerEvents {
         if (event.quitMessage() != message) {
             e.message(Wire.text(event.quitMessage()));
         }
+        LoginEvents.closed(player);
         player.remember();
         Bars.left(player);
     }
@@ -333,10 +314,21 @@ final class PlayerEvents {
 
     private static void commands(Events.PlayerCommandSend e) {
         List<String> names = new ArrayList<>(e.names());
+        if (EventBridge.hasListener(AsyncPlayerSendCommandsEvent.getHandlerList())) {
+            offer(e, names);
+        }
         EventBridge.call(e, new PlayerCommandSendEvent(Wire.player(e.p()), names));
         if (!names.equals(e.names())) {
             e.names(names);
         }
+    }
+
+    /** The core has the tree of the commands, so plugins can only take whole commands out of this one. */
+    private static void offer(Events.PlayerCommandSend e, List<String> names) {
+        RootCommandNode<CommandSourceStack> root = new RootCommandNode<>();
+        names.forEach(name -> root.addChild(LiteralArgumentBuilder.<CommandSourceStack>literal(name).build()));
+        EventBridge.call(e, new AsyncPlayerSendCommandsEvent<>(Wire.player(e.p()), root, false));
+        names.removeIf(name -> root.getChild(name) == null);
     }
 
     private static void drop(Events.PlayerDropItem e) {

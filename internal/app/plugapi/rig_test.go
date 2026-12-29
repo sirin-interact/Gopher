@@ -394,6 +394,10 @@ func (b bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	return session.Avatar{Body: p.body.Entity, At: session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}, Mode: int8(p.body.Mode), Previous: -1}, nil
 }
 
+func (b bodies) Place(*nbt.Compound) session.Place {
+	return session.Place{Level: b.levels[0], Pos: geom.Vec3{X: 8.5, Y: 0, Z: 8.5}}
+}
+
 func (b bodies) of(e *entity.Entity) *person         { return b.people[e.ID] }
 func (b bodies) Save(e *entity.Entity) *nbt.Compound { return b.entities.SavePlayer(b.of(e).body) }
 

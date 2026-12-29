@@ -17,6 +17,10 @@ type Events interface {
 	Chatting(context.Context, *Player, *Said) error
 	Completing(ctx context.Context, p *Player, line string, c *Completion) error
 
+	// Arriving asks whether somebody who has logged in may come into the world, and where. A reason sends him away. find tells
+	// where he would begin, and bring changes that later in the tick goroutine; it may be nil.
+	Arriving(ctx context.Context, a port.LoginAttempt, fresh bool, find func() (Place, error)) (bring func(*Place), reason text.Text, err error)
+
 	// Login may turn the verdict of the access lists around.
 	Login(port.LoginAttempt, *port.Admission)
 	Joined(p *Player, message *text.Text)
@@ -65,10 +69,13 @@ func (NoEvents) Login(port.LoginAttempt, *port.Admission)                       
 func (NoEvents) Joined(*Player, *text.Text)                                         {}
 func (NoEvents) Left(*Player, *text.Text)                                           {}
 func (NoEvents) Changed(*Player, *tick.Level)                                       {}
-func (NoEvents) Settling(*Player, *Place)                                           {}
-func (NoEvents) Shown(*Player, bool)                                                {}
-func (NoEvents) Jumping(*Player, *Place) (Place, bool)                              { return Place{}, true }
-func (NoEvents) Kicking(*Player, *text.Text) bool                                   { return true }
-func (NoEvents) Moving(*Player, *Place) bool                                        { return true }
-func (NoEvents) Teleporting(*Player, *Place, string) bool                           { return true }
-func (NoEvents) Command(*Player, *string) bool                                      { return true }
+func (NoEvents) Arriving(context.Context, port.LoginAttempt, bool, func() (Place, error)) (func(*Place), text.Text, error) {
+	return nil, text.Text{}, nil
+}
+func (NoEvents) Settling(*Player, *Place)                 {}
+func (NoEvents) Shown(*Player, bool)                      {}
+func (NoEvents) Jumping(*Player, *Place) (Place, bool)    { return Place{}, true }
+func (NoEvents) Kicking(*Player, *text.Text) bool         { return true }
+func (NoEvents) Moving(*Player, *Place) bool              { return true }
+func (NoEvents) Teleporting(*Player, *Place, string) bool { return true }
+func (NoEvents) Command(*Player, *string) bool            { return true }

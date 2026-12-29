@@ -589,3 +589,5 @@ struct MapLook { id i32; all list<player>; fresh list<player>; }
 event 221 MapRender main E2 { looks list<MapLook>; }
 // Somebody turns an empty map into a real one.
 event 222 MapFill main E2 { p player; it item; mut made item; }
+// Somebody who may join comes into the world at this place next. fresh says that he has never been here. A reason sends him away.
+event 235 PlayerConfigured async E2 { profile Profile; address str; host str; transferred bool; fresh bool; mut at Loc; mut kick opt<text>; }

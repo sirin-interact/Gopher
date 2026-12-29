@@ -54,6 +54,8 @@ public final class Players {
         synthesizer.register(ClassSpec.named(OFFLINE).extending(HostOfflinePlayer.class.getName())
                 .traits(OfflineStatistics.class.getName()));
         synthesizer.register(ClassSpec.named(HostConnection.CLASS).extending(HostConnection.class.getName()));
+        synthesizer.register(ClassSpec.named(HostGuest.LOGIN).extending(HostGuest.Login.class.getName()));
+        synthesizer.register(ClassSpec.named(HostGuest.CONFIGURATION).extending(HostGuest.Configuration.class.getName()));
     }
 
     private static HostPlayer create(PlayerInfo info) {

@@ -139,6 +139,7 @@ const (
 	KindMapBegin                Kind = 220
 	KindMapRender               Kind = 221
 	KindMapFill                 Kind = 222
+	KindPlayerConfigured        Kind = 235
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -1512,3 +1513,15 @@ type MapFill struct { // event 222
 }
 
 func (*MapFill) Kind() Kind { return KindMapFill }
+
+type PlayerConfigured struct { // event 235
+	Profile     Profile
+	Address     string
+	Host        string
+	Transferred bool
+	Fresh       bool
+	At          Loc        // mut
+	Kick        *text.Text // mut
+}
+
+func (*PlayerConfigured) Kind() Kind { return KindPlayerConfigured }

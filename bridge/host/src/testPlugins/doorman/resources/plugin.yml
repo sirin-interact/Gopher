@@ -1,0 +1,4 @@
+name: Doorman
+version: "1.0"
+main: doorman.Doorman
+api-version: "1.21"

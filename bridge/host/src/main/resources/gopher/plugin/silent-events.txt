@@ -2,7 +2,6 @@ com.destroystokyo.paper.event.block.AnvilDamagedEvent
 com.destroystokyo.paper.event.block.BeaconEffectEvent
 com.destroystokyo.paper.event.block.BlockDestroyEvent
 com.destroystokyo.paper.event.block.TNTPrimeEvent
-com.destroystokyo.paper.event.brigadier.AsyncPlayerSendCommandsEvent
 com.destroystokyo.paper.event.brigadier.AsyncPlayerSendSuggestionsEvent
 com.destroystokyo.paper.event.brigadier.CommandRegisteredEvent
 com.destroystokyo.paper.event.entity.CreeperIgniteEvent
@@ -40,7 +39,6 @@ com.destroystokyo.paper.event.player.IllegalPacketEvent
 com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent
 com.destroystokyo.paper.event.player.PlayerAttackEntityCooldownResetEvent
 com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent
-com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent
 com.destroystokyo.paper.event.player.PlayerHandshakeEvent
 com.destroystokyo.paper.event.player.PlayerLaunchProjectileEvent
 com.destroystokyo.paper.event.player.PlayerReadyArrowEvent
@@ -53,7 +51,6 @@ com.destroystokyo.paper.event.profile.FillProfileEvent
 com.destroystokyo.paper.event.profile.LookupProfileEvent
 com.destroystokyo.paper.event.profile.PreFillProfileEvent
 com.destroystokyo.paper.event.profile.PreLookupProfileEvent
-com.destroystokyo.paper.event.profile.ProfileWhitelistVerifyEvent
 com.destroystokyo.paper.event.server.GS4QueryEvent
 com.destroystokyo.paper.event.server.ServerTickEndEvent
 com.destroystokyo.paper.event.server.ServerTickStartEvent
@@ -73,8 +70,6 @@ io.papermc.paper.event.block.JukeboxPlaylistAdvanceEvent
 io.papermc.paper.event.block.PlayerShearBlockEvent
 io.papermc.paper.event.block.TargetHitEvent
 io.papermc.paper.event.block.VaultChangeStateEvent
-io.papermc.paper.event.connection.PlayerConnectionValidateLoginEvent
-io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent
 io.papermc.paper.event.connection.configuration.PlayerCodeOfConductSendEvent
 io.papermc.paper.event.connection.configuration.PlayerConnectionInitialConfigureEvent
 io.papermc.paper.event.connection.configuration.PlayerConnectionReconfigureEvent
@@ -115,7 +110,6 @@ io.papermc.paper.event.packet.ClientTickEndEvent
 io.papermc.paper.event.packet.UncheckedSignChangeEvent
 io.papermc.paper.event.player.AsyncChatCommandDecorateEvent
 io.papermc.paper.event.player.AsyncChatDecorateEvent
-io.papermc.paper.event.player.AsyncPlayerSpawnLocationEvent
 io.papermc.paper.event.player.CartographyItemEvent
 io.papermc.paper.event.player.ChatEvent
 io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent
@@ -135,7 +129,6 @@ io.papermc.paper.event.player.PlayerNameEntityEvent
 io.papermc.paper.event.player.PlayerPickBlockEvent
 io.papermc.paper.event.player.PlayerPickEntityEvent
 io.papermc.paper.event.player.PlayerPurchaseEvent
-io.papermc.paper.event.player.PlayerServerFullCheckEvent
 io.papermc.paper.event.player.PlayerShieldDisableEvent
 io.papermc.paper.event.player.PlayerSignCommandPreprocessEvent
 io.papermc.paper.event.player.PlayerStonecutterRecipeSelectEvent

@@ -54,6 +54,8 @@ type Step struct {
 type Game interface {
 	// Create makes the entity of a player from saved data, which is nil for somebody new.
 	Create(p port.Profile, saved *nbt.Compound) (Avatar, error)
+	// Place is where somebody with this data would begin. Its level is nil when no world is open.
+	Place(saved *nbt.Compound) Place
 	Save(*entity.Entity) *nbt.Compound
 	// Join puts a new player into a level. Move puts it somewhere else, perhaps in another level, also after it died. Leave takes it
 	// out of the world. None of them asks plugins or tells the client of the player.
