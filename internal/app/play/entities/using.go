@@ -523,7 +523,12 @@ func (s *Entities) winds(p *Player, u *using) {
 		return
 	}
 	u.wound++
-	s.play(p.Entity, sound, 0.5, 1, true)
+	if own, ok := s.env.Spells.Voice(loot.CrossbowStart+loot.Voice(u.wound-1), u.st); ok {
+		sound = s.data.Reg[sounds].Key(own)
+	}
+	if sound != "" {
+		s.play(p.Entity, sound, 0.5, 1, true)
+	}
 }
 
 // load puts an arrow into a crossbow.
@@ -541,7 +546,11 @@ func (s *Entities) load(p *Player, off bool, st item.Stack) {
 		list.Append(s.env.Items.Encode(arrow))
 	}
 	p.Inventory.Set(p.slot(off), s.withPart(p.Inventory.Get(p.slot(off)), loadedPart, list))
-	s.play(p.Entity, "minecraft:item.crossbow.loading_end", 1, 1/(s.rand.Float32()*0.5+1)+0.2, true)
+	sound := key.Key("minecraft:item.crossbow.loading_end")
+	if own, ok := s.env.Spells.Voice(loot.CrossbowEnd, st); ok {
+		sound = s.data.Reg[sounds].Key(own)
+	}
+	s.play(p.Entity, sound, 1, 1/(s.rand.Float32()*0.5+1)+0.2, true)
 }
 
 // withPart returns a stack with another component.
@@ -616,19 +625,6 @@ func (s *Entities) throwTrident(p *Player, off bool, st item.Stack) bool {
 	s.play(p.Entity, "minecraft:item.trident.throw", 1, 1, true)
 	p.use(slot, st)
 	return true
-}
-
-// whirl pulls a player along with its trident, in water and rain.
-func (s *Entities) whirl(p *Player, slot int, st item.Stack, force float64) {
-	r := s.roomOf(p.Entity)
-	if p.fluids.Water <= 0 && !(r.raining && r.Open(blockAt(p.Body.Pos))) {
-		return
-	}
-	way := direction(p.Body.Rot)
-	v := plus(p.went, geom.Vec3{X: way.X * force, Y: way.Y * force, Z: way.Z * force})
-	s.SetVelocity(p.Entity, v)
-	s.play(p.Entity, "minecraft:item.trident.riptide_1", 1, 1, true)
-	s.blunt(p, slot, st, 1)
 }
 
 // --- shields ------------------------------------------------------------------------------------------------------------

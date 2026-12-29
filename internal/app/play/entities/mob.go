@@ -189,6 +189,9 @@ func (t *thought) live() {
 	if m.kind == nil {
 		return
 	}
+	if m.charms.due(b.Pos) && !m.Dead() {
+		t.plan(deed{do: enchants})
+	}
 	if m.Growth == -1 && !w.s.locked(e) {
 		t.plan(deed{do: growsUp})
 	}
@@ -420,6 +423,8 @@ func (t *thought) speak() {
 		}
 	}
 }
+
+func enchants(s *Entities, e *entity.Entity, m *Mob, _ *deed) { s.enchant(s.roomOf(e), e, &m.Living) }
 
 func speaks(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.call(e, "ambient") }
 

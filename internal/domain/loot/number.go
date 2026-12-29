@@ -96,7 +96,7 @@ func readNumber(n datafile.Node) number {
 	case "minecraft:constant":
 		return constant(n.Field("value").Float())
 	case "minecraft:uniform":
-		return uniform{readNumber(n.Field("min")), readNumber(n.Field("max"))}
+		return uniform{readNumber(n.Field("min", "min_inclusive")), readNumber(n.Field("max", "max_exclusive"))}
 	case "minecraft:binomial":
 		return binomial{readNumber(n.Field("n")), readNumber(n.Field("p"))}
 	case "minecraft:enchantment_level":

@@ -249,7 +249,7 @@ func TestMistakes(t *testing.T) {
 		{place, `{"dimension":5}`, "dimension: want text"},
 		{place, `{"smokey":1}`, "smokey: want true or false"},
 		{place, `{"structures":"castle"}`, `no "castle"`},
-		{entity, `{"movement":{"speed":5}}`, "movement: unknown entity condition"},
+		{entity, `{"team":"red"}`, "team: unknown entity condition"},
 		{entity, `{"distance":5}`, "distance: want an object"},
 		{entity, `{"stepping_on":{"block":{"blocks":"nothing"}}}`, `no "nothing"`},
 		{entity, `{"passenger":{"mood":5}}`, "passenger.mood: unknown entity condition"},

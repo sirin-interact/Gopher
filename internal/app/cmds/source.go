@@ -106,6 +106,14 @@ func (c *Commands) ConsoleSource(quiet bool) *Source {
 	return s
 }
 
+// EntitySource makes the source of what the server itself lets an entity run.
+func (c *Commands) EntitySource(e *entity.Entity, l *tick.Level) *Source {
+	s := c.ConsoleSource(true)
+	s.Level, s.Pos, s.Rot = l, e.Body.Pos, e.Body.Rot
+	c.become(s, e)
+	return s
+}
+
 // Console returns who answers go to that nobody else reads. Any goroutine may send to it.
 func (c *Commands) Console() Sender { return console{c} }
 

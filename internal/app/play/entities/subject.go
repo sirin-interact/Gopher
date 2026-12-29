@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"math"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -132,6 +133,13 @@ func (x subject) Flag(name string) bool {
 		return e.Flag(k.flags, flagSprinting)
 	case "is_swimming":
 		return e.Flag(k.flags, flagSwimming)
+	case "is_fall_flying":
+		return e.Flag(k.flags, flagGliding)
+	case "is_in_water":
+		if l := LivingOf(e); l != nil {
+			return l.fluids.Water > 0
+		}
+		return false
 	case "is_flying":
 		p, ok := e.Logic.(*Player)
 		return ok && p.Abilities.Flying || e.Flag(k.flags, flagGliding)
@@ -173,7 +181,52 @@ func (s *Entities) dye(color uint8) string {
 	return ""
 }
 
+// moves tells how an entity moves, in blocks per second.
+func (x subject) moves(name string) any {
+	v := x.s.flow(x.e)
+	switch name {
+	case "x":
+		return v.X * perSecond
+	case "y":
+		return v.Y * perSecond
+	case "z":
+		return v.Z * perSecond
+	case "speed":
+		return math.Sqrt(squared(v)) * perSecond
+	case "horizontal_speed":
+		return math.Hypot(v.X, v.Z) * perSecond
+	case "vertical_speed":
+		return math.Abs(v.Y) * perSecond
+	case "age":
+		return x.e.Age
+	case "fall_distance":
+		if l := LivingOf(x.e); l != nil {
+			return l.Fallen
+		}
+		return 0.0
+	}
+	return nil
+}
+
+var modeNames = [...]string{Survival: "survival", Creative: "creative", Adventure: "adventure", Spectator: "spectator"}
+
 func (x subject) Detail(kind, name string) any {
+	if kind == "movement" {
+		return x.moves(name)
+	}
+	if p, ok := x.e.Logic.(*Player); ok && kind == "player" {
+		switch name {
+		case "gamemode":
+			return modeNames[p.Mode]
+		case "level":
+			return p.XP.Level
+		case "food_level":
+			return p.Food.Level
+		case "food_saturation":
+			return p.Food.Saturation
+		}
+		return nil
+	}
 	if h, ok := x.e.Logic.(*Bobber); ok && name == "in_open_water" {
 		return h.open
 	}

@@ -22,6 +22,12 @@ type Spells interface {
 	Boosts(dst []loot.Boost, slot string, st item.Stack) []loot.Boost
 	Binds(st item.Stack) bool
 	Vanishes(st item.Stack) bool
+	Stabbed(dst []loot.Deed, slot string, st item.Stack, x *loot.Context) []loot.Deed
+	Ticked(dst []loot.Deed, slot string, st item.Stack, x *loot.Context) []loot.Deed
+	Moved(dst []loot.Deed, slot string, st item.Stack, x *loot.Context, active []loot.Active) ([]loot.Deed, []loot.Active)
+	Lives(slot string, st item.Stack) (moves, ticks bool)
+	Immune(slot string, st item.Stack, x *loot.Context) bool
+	Voice(v loot.Voice, st item.Stack) (registry.ID, bool)
 }
 
 // noSpells is a world without enchantments.
@@ -38,6 +44,18 @@ func (noSpells) Launched(dst []loot.Deed, _ item.Stack, _ *loot.Context) []loot.
 func (noSpells) Boosts(dst []loot.Boost, _ string, _ item.Stack) []loot.Boost        { return dst }
 func (noSpells) Binds(item.Stack) bool                                               { return false }
 func (noSpells) Vanishes(item.Stack) bool                                            { return false }
+func (noSpells) Stabbed(dst []loot.Deed, _ string, _ item.Stack, _ *loot.Context) []loot.Deed {
+	return dst
+}
+func (noSpells) Ticked(dst []loot.Deed, _ string, _ item.Stack, _ *loot.Context) []loot.Deed {
+	return dst
+}
+func (noSpells) Moved(dst []loot.Deed, _ string, _ item.Stack, _ *loot.Context, _ []loot.Active) ([]loot.Deed, []loot.Active) {
+	return dst, nil
+}
+func (noSpells) Lives(string, item.Stack) (moves, ticks bool)     { return false, false }
+func (noSpells) Immune(string, item.Stack, *loot.Context) bool    { return false }
+func (noSpells) Voice(loot.Voice, item.Stack) (registry.ID, bool) { return registry.None, false }
 
 // part is a component of items that the package reads.
 type part uint8
@@ -283,25 +301,6 @@ func (s *Entities) aftermath(victim *entity.Entity, src Source, weapon item.Stac
 		if r == nil || !s.in(r, to) {
 			continue
 		}
-		switch d.Kind {
-		case loot.Ignites:
-			s.Ignite(to, int32(d.Amount*perSecond))
-		case loot.Hurts:
-			s.Hurt(to, Source{Type: d.Damage, By: d.owner}, d.Amount)
-		case loot.Afflicts:
-			s.AddEffect(to, Effect{ID: d.Effect, Level: d.Level, Ticks: int32(d.Amount * perSecond), Flags: Visible | Icon}, ByHit, d.owner)
-		case loot.Summons, loot.Sounds:
-			s.conjure(r.Level, to.Body.Pos, &d.Deed, d.owner)
-		case loot.WearsOff:
-			if p, ok := d.owner.Logic.(*Player); ok {
-				slot := inventorySlots[d.gear]
-				if d.gear == MainHand {
-					slot = p.Held
-				}
-				if slot >= 0 {
-					s.wearSlot(p, slot, d.gear, d.st, int32(d.Amount))
-				}
-			}
-		}
+		s.enact(r, to, &d)
 	}
 }

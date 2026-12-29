@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -67,15 +68,21 @@ func (b *Blocks) Strike(l *tick.Level, at geom.BlockPos, side geom.Face, where g
 	}
 }
 
-// Form lets a being turn a block into another one.
-func (b *Blocks) Form(l *tick.Level, at geom.BlockPos, to registry.State, by *entity.Entity) bool {
+// Form lets a being turn a block into another one. sculk hears the event with a name, which may be empty.
+func (b *Blocks) Form(l *tick.Level, at geom.BlockPos, to registry.State, by *entity.Entity, event key.Key) bool {
 	lvl := b.of(l)
 	s := lvl.get(at)
 	if !b.env.Listener.Forming(lvl.place(at, s), to, by) || lvl.get(at) != s {
 		return false
 	}
 	defer b.acting(by, at)()
-	return lvl.set(at, to, notify)
+	if !lvl.set(at, to, notify) {
+		return false
+	}
+	if what, ok := noise.Named(event); ok {
+		lvl.noiseAt(what, at, by, to)
+	}
+	return true
 }
 
 // Kindle lets a fireball or an end crystal light a fire at a place that is empty.

@@ -220,7 +220,7 @@ func (s *Entities) spared(e *entity.Entity, l *Living, src *Source, h *hurt) boo
 	if l.Invulnerable && !h.ignoresInvulnerable && (by == nil || by.Mode != Creative) {
 		return true
 	}
-	if h.fire && s.Types.Info(e.Type).FireImmune || h.fall && s.data.Tagged(entityTypes, "minecraft:fall_damage_immune", e.Type) {
+	if s.spellbound(e, l, src) || h.fire && s.Types.Info(e.Type).FireImmune || h.fall && s.data.Tagged(entityTypes, "minecraft:fall_damage_immune", e.Type) {
 		return true
 	}
 	p, ok := e.Logic.(*Player)

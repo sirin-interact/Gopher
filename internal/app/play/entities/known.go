@@ -30,7 +30,7 @@ type known struct {
 	rocking, leaning, cracks          entity.Slot
 	paddleLeft, paddleRight           entity.Slot
 
-	standing, gliding, sleeping, swimming, crouching, dying uint8
+	standing, gliding, sleeping, swimming, crouching, dying, spinning uint8
 
 	maxHealth, maxAbsorption, armor, toughness, steadiness registry.ID
 	safeFall, fallDamage, oxygen, speed                    registry.ID
@@ -38,7 +38,7 @@ type known struct {
 	gravity, stepHeight, jumpStrength                      registry.ID
 	followRange, temptRange                                registry.ID
 	attackDamage, attackPush, attackSpeed                  registry.ID
-	sweeping                                               registry.ID // None in versions without it
+	sweeping, burning                                      registry.ID // None in versions without it
 
 	// Status effects, None for those the version does not have.
 	absorbing, resistance, fireproof registry.ID
@@ -127,7 +127,7 @@ func (s *Entities) findKnown() (known, error) {
 		name string
 	}{
 		{&k.standing, "standing"}, {&k.gliding, "fall_flying"}, {&k.sleeping, "sleeping"}, {&k.swimming, "swimming"},
-		{&k.crouching, "crouching"}, {&k.dying, "dying"},
+		{&k.crouching, "crouching"}, {&k.dying, "dying"}, {&k.spinning, "spin_attack"},
 	} {
 		*w.to = s.Types.Pose(w.name)
 	}
@@ -161,7 +161,7 @@ func (s *Entities) findKnown() (known, error) {
 			problems = append(problems, err)
 		}
 	}
-	k.sweeping = s.data.ID(attributes, "minecraft:sweeping_damage_ratio")
+	k.sweeping, k.burning = s.data.ID(attributes, "minecraft:sweeping_damage_ratio"), s.data.ID(attributes, "minecraft:burning_time")
 	k.dirt = s.plainState("minecraft:dirt")
 	return k, errors.Join(problems...)
 }

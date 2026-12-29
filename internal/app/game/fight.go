@@ -30,6 +30,11 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: g.progress.Beings(factions{listener, g}), Spells: spells, Loot: g.goods.Loot, Shops: shops{g}, Stores: stores{g}, Machines: orders{g}, Feats: g.feats,
 		Sky: heavens{g}, Blasts: ground{g}, Ground: ground{g}, Active: g.chunks.Active, Settings: func(l *tick.Level) entities.Settings { return g.landOf(l.Dim).settings.Beings }, Component: g.opt.Component, Travel: g.travel, Parting: g.part,
 		Framed: func(e *entity.Entity, st item.Stack) { g.atlas.Framed(e, st) }, Seek: g.seek,
+		Call: func(e *entity.Entity, function key.Key) {
+			if l := g.entities.Level(e); l != nil && g.commands != nil {
+				g.commands.RunFunction(g.commands.EntitySource(e, l), function)
+			}
+		},
 		Seed: g.rand.Uint64(), Warn: func(err error) {
 			if said := err.Error(); !complained[said] {
 				complained[said] = true
@@ -45,6 +50,10 @@ type ground struct{ *Game }
 
 func (w ground) Change(l *tick.Level, at geom.BlockPos, to registry.State) bool {
 	return w.blocks.Set(l, at, to, true)
+}
+
+func (w ground) Form(l *tick.Level, at geom.BlockPos, to registry.State, by *entity.Entity, event key.Key) bool {
+	return w.blocks.Form(l, at, to, by, event)
 }
 
 func (w ground) Measured(l *tick.Level, at geom.BlockPos) { w.blocks.Measured(l, at) }

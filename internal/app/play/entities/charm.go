@@ -1,0 +1,259 @@
+package entities
+
+import (
+	"math"
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// charms are the enchantments that do something by themselves on what a being wears, such as Frost Walker and Soul Speed.
+type charms struct {
+	moves, ticks uint8         // slots with some that work where the being is, or in every tick
+	at           geom.BlockPos // where it was last, when asked is set
+	asked        bool
+	works        [gearSlots][]loot.Active
+}
+
+// charm follows a change of what a being wears in a slot.
+func (s *Entities) charm(l *Living, slot uint8, st item.Stack) {
+	moves, ticks := false, false
+	if st.Patch != nil {
+		moves, ticks = s.env.Spells.Lives(gearNames[slot], st)
+	}
+	if l.charms == nil {
+		if !moves && !ticks {
+			return
+		}
+		l.charms = &charms{}
+	}
+	c, bit := l.charms, uint8(1)<<slot
+	c.moves, c.ticks, c.works[slot], c.asked = c.moves&^bit, c.ticks&^bit, nil, false
+	if moves {
+		c.moves |= bit
+	}
+	if ticks {
+		c.ticks |= bit
+	}
+}
+
+// due reports whether the enchantments of a being have something to do at a place.
+func (c *charms) due(at geom.Vec3) bool {
+	return c != nil && (c.ticks != 0 || c.moves != 0 && (!c.asked || c.at != blockAt(at)))
+}
+
+// enchant lets the enchantments of a being do what they do by themselves.
+func (s *Entities) enchant(r *room, e *entity.Entity, l *Living) {
+	c := l.charms
+	if !c.due(e.Body.Pos) || l.Dead() {
+		return
+	}
+	at := blockAt(e.Body.Pos)
+	came := !c.asked || c.at != at
+	c.asked, c.at = true, at
+	var few [4]loot.Deed
+	for slot := range gearSlots {
+		st, deeds := l.Gear[slot], few[:0]
+		if came && c.moves>>slot&1 != 0 {
+			deeds, c.works[slot] = s.env.Spells.Moved(deeds, gearNames[slot], st, s.context(e, Occasion{}), c.works[slot])
+		}
+		if c.ticks>>slot&1 != 0 {
+			deeds = s.env.Spells.Ticked(deeds, gearNames[slot], st, s.context(e, Occasion{}))
+		}
+		for i := range deeds {
+			if !s.in(r, e) || l.Dead() {
+				return
+			}
+			s.enact(r, e, &deedOf{deeds[i], e, slot, st})
+		}
+	}
+}
+
+// enact carries out something that an enchantment does to a being or a thing.
+func (s *Entities) enact(r *room, to *entity.Entity, d *deedOf) {
+	p, _ := to.Logic.(*Player)
+	switch d.Kind {
+	case loot.Ignites:
+		s.Ignite(to, int32(d.Amount*perSecond))
+	case loot.Hurts:
+		s.Hurt(to, Source{Type: d.Damage, By: d.owner}, d.Amount)
+	case loot.Afflicts:
+		s.AddEffect(to, Effect{ID: d.Effect, Level: d.Level, Ticks: int32(d.Amount * perSecond), Flags: Visible | Icon}, ByHit, d.owner)
+	case loot.Summons, loot.Sounds:
+		s.conjure(r.Level, to.Body.Pos, &d.Deed, d.owner)
+	case loot.WearsOff:
+		if p, ok := d.owner.Logic.(*Player); ok {
+			slot := inventorySlots[d.gear]
+			if d.gear == MainHand {
+				slot = p.Held
+			}
+			if slot >= 0 {
+				s.wearSlot(p, slot, d.gear, d.st, int32(d.Amount))
+			}
+		}
+	case loot.Explodes:
+		s.detonate(r, to, d)
+	case loot.Pushes:
+		s.SetVelocity(to, plus(s.flow(to), scaled(aside(to.Body.Rot, d.Way), d.Scale, float64(d.Amount))))
+	case loot.Tires:
+		if p != nil && !p.Abilities.Invulnerable {
+			p.Tire(d.Amount)
+		}
+	case loot.Shows:
+		s.shower(r, to, d.Particle, d.Spray)
+	case loot.Builds:
+		s.lay(r, to, d.Ground)
+	case loot.Calls:
+		if s.env.Call != nil {
+			s.env.Call(to, d.Name)
+		}
+	case loot.Boosts:
+		if l := LivingOf(to); l != nil {
+			name := d.Boost.Key + key.Key("/"+gearNames[d.gear])
+			if d.Ends {
+				l.Unmodify(d.Boost.Attribute, name)
+			} else {
+				l.modify(modifier{Modifier: out.Modifier{Key: name, Amount: d.Boost.Amount, Op: d.Boost.Op}, id: d.Boost.Attribute, worn: d.gear + 1})
+			}
+		}
+	}
+}
+
+// flow is how fast something is on its way. That of a player follows from what its client says.
+func (s *Entities) flow(e *entity.Entity) geom.Vec3 {
+	if p, ok := e.Logic.(*Player); ok {
+		if p.went != (geom.Vec3{}) {
+			return p.went
+		}
+		return p.pace
+	}
+	return e.Body.Vel
+}
+
+// aside turns a direction, in which Z is ahead, Y above and X to the left, the way somebody looks.
+func aside(look geom.Rot, d geom.Vec3) geom.Vec3 {
+	ahead, above := direction(look), direction(geom.Rot{Yaw: look.Yaw, Pitch: look.Pitch - 90})
+	left := geom.Vec3{X: above.Y*ahead.Z - above.Z*ahead.Y, Y: above.Z*ahead.X - above.X*ahead.Z, Z: above.X*ahead.Y - above.Y*ahead.X}
+	return geom.Vec3{X: ahead.X*d.Z + above.X*d.Y + left.X*d.X, Y: ahead.Y*d.Z + above.Y*d.Y + left.Y*d.X, Z: ahead.Z*d.Z + above.Z*d.Y + left.Z*d.X}
+}
+
+func scaled(v, by geom.Vec3, n float64) geom.Vec3 {
+	return geom.Vec3{X: v.X * by.X * n, Y: v.Y * by.Y * n, Z: v.Z * by.Z * n}
+}
+
+// detonate is an explosion that an enchantment makes at a being.
+func (s *Entities) detonate(r *room, to *entity.Entity, d *deedOf) {
+	if s.env.Blasts == nil {
+		return
+	}
+	about := d.Blast
+	x := Blast{
+		At: plus(to.Body.Pos, about.Offset), Power: about.Radius, Fire: about.Fire, Spares: !about.Breaks, Push: about.Push, Works: about.Works, Walls: about.Immune,
+		Small: max(about.Small, 0), Large: max(about.Large, 0), Sound: max(about.Sound, 0), By: d.owner,
+	}
+	if about.Damage != registry.None {
+		x.Harm = s.data.Reg[damageTypes].Key(about.Damage)
+	}
+	if about.Own {
+		x.Source = to
+	}
+	s.env.Blasts.Explode(r.Level, x)
+}
+
+// lay changes the blocks around the feet of a being.
+func (s *Entities) lay(r *room, e *entity.Entity, g *loot.Ground) {
+	if s.env.Ground == nil {
+		return
+	}
+	at := e.Body.Pos
+	middle := blockAt(at)
+	middle = geom.BlockPos{X: middle.X + g.Offset.X, Y: middle.Y + g.Offset.Y, Z: middle.Z + g.Offset.Z}
+	put := func(p geom.BlockPos) {
+		if state, ok := g.At(s.data, r, p); ok {
+			s.env.Ground.Form(r.Level, p, state, e, g.Event)
+		}
+	}
+	if !g.Disk {
+		put(middle)
+		return
+	}
+	for dy := range max(g.Height, 1) {
+		for dx := -g.Radius; dx <= g.Radius; dx++ {
+			for dz := -g.Radius; dz <= g.Radius; dz++ {
+				p := geom.BlockPos{X: middle.X + dx, Y: middle.Y - dy, Z: middle.Z + dz}
+				if x, z := float64(p.X)+0.5-at.X, float64(p.Z)+0.5-at.Z; x*x+z*z < float64(g.Radius)*float64(g.Radius) {
+					put(p)
+				}
+			}
+		}
+	}
+}
+
+// shower lets a particle fly from a being.
+func (s *Entities) shower(r *room, e *entity.Entity, kind registry.ID, x *loot.Spray) {
+	if kind == registry.None {
+		return
+	}
+	b, v := &e.Body, s.flow(e)
+	at := geom.Vec3{X: b.Pos.X + x.Offset[0], Y: b.Pos.Y + x.Offset[1], Z: b.Pos.Z + x.Offset[0]}
+	if x.Inside[0] {
+		at.X, at.Z = at.X+(s.rand.Float64()-0.5)*float64(b.Size.Width), at.Z+(s.rand.Float64()-0.5)*float64(b.Size.Width)
+	}
+	if x.Inside[1] {
+		at.Y += s.rand.Float64() * float64(b.Size.Height)
+	}
+	flies := [3]float32{float32(x.Base[0] + v.X*x.Movement[0]), float32(x.Base[1] + v.Y*x.Movement[1]), float32(x.Base[0] + v.Z*x.Movement[0])}
+	s.env.Audience.Near(r.Level, at, particleReach, nil, &out.Particles{Type: kind, At: at, Spread: flies, Speed: x.Speed})
+}
+
+// spellbound reports whether what a being wears keeps some damage away.
+func (s *Entities) spellbound(e *entity.Entity, l *Living, src *Source) bool {
+	for slot, st := range l.Gear {
+		if st.Count > 0 && st.Patch != nil && s.env.Spells.Immune(gearNames[slot], st, s.hitContext(e, *src)) {
+			return true
+		}
+	}
+	return false
+}
+
+// Unobstructed reports whether nobody stands in the way of a block.
+func (r *room) Unobstructed(at geom.BlockPos) bool {
+	low, free := geom.Vec3{X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)}, true
+	r.ents.InBox(geom.AABB{Min: low, Max: plus(low, geom.Vec3{X: 1, Y: 1, Z: 1})}, func(o *entity.Entity) bool {
+		free = !hittable(o)
+		return free
+	})
+	return free
+}
+
+// lunges lets the enchantments of a spear do their part after a stab.
+func (s *Entities) lunges(p *Player, slot uint8, st item.Stack) {
+	deeds := s.env.Spells.Stabbed(nil, gearNames[slot], st, s.context(p.Entity, Occasion{Tool: st}))
+	tires := slices.ContainsFunc(deeds, func(d loot.Deed) bool { return d.Kind == loot.Tires })
+	if tires && p.Food.Level <= tiredBelow && !p.Abilities.Instabuild {
+		return
+	}
+	r := s.roomOf(p.Entity)
+	for i := range deeds {
+		if !s.in(r, p.Entity) || p.Dead() {
+			return
+		}
+		s.enact(r, p.Entity, &deedOf{deeds[i], p.Entity, slot, st})
+	}
+}
+
+const tiredBelow = 6 // points of food with which nobody can lunge
+
+// burnsFor is how long a flame lasts on a being.
+func (s *Entities) burnsFor(l *Living, ticks int32) int32 {
+	if s.known.burning == registry.None {
+		return ticks
+	}
+	return int32(min(math.Ceil(float64(ticks)*l.Value(s.known.burning)), math.MaxInt32))
+}

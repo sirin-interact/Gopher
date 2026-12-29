@@ -79,6 +79,7 @@ type Player struct {
 	slept       int32
 	pauses      []pause
 	seeks       bool      // the way for an eye of ender
+	spin        twirl     // with a trident
 	glided      int32     // ticks of its flight
 	flew        geom.Vec3 // in the last move of a flight, without up and down
 	keepsLevels bool      // when it respawns
@@ -288,6 +289,8 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		s.rot(e, &p.Living)
 	} else {
 		p.wear(s)
+		s.enchant(r, e, &p.Living)
+		s.spins(r, p)
 		p.pluck(s)
 		s.tickUsing(p)
 		if p.sleeps {

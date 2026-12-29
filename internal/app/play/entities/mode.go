@@ -172,6 +172,8 @@ func (s *Entities) stand(r *room, p *Player) {
 	switch {
 	case e.Flag(k.flags, flagSwimming):
 		pose = k.swimming
+	case p.spin.left > 0:
+		pose = k.spinning
 	case e.Flag(k.flags, flagGliding):
 		pose = k.gliding
 	case e.Flag(k.flags, flagSneaking) && !p.Abilities.Flying:

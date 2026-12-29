@@ -45,6 +45,8 @@ type Env struct {
 	Active func(*tick.Level, geom.ChunkPos) bool
 	// Travel takes a player to another place together with its client. Nil lets the entities move it alone.
 	Travel func(p *Player, to Place, cause string) bool
+	// Call runs a function for an entity. It may be nil.
+	Call func(e *entity.Entity, function key.Key)
 	// Seek finds the nearest structure with a tag and calls done with its place, or nil, on the tick goroutine some time later. It may be nil.
 	Seek func(l *tick.Level, from geom.BlockPos, tag key.Key, done func(*geom.BlockPos))
 	// Framed hears of every item frame that comes into a level with an item or gets another one. It may be nil.
@@ -85,6 +87,8 @@ type Sky interface {
 // Ground changes blocks and lets everything around react to it. It returns false when nothing changed.
 type Ground interface {
 	Change(l *tick.Level, at geom.BlockPos, to registry.State) bool
+	// Form lets a being turn a block into another one. sculk hears an event of the name unless it is empty.
+	Form(l *tick.Level, at geom.BlockPos, to registry.State, by *entity.Entity, event key.Key) bool
 	// Measured lets the comparators around a place look again.
 	Measured(l *tick.Level, at geom.BlockPos)
 }

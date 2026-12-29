@@ -90,6 +90,9 @@ func (p *parser) condition(n datafile.Node) condition {
 		return func(x *Context) bool { e := pick(x); return e != nil && test(e) }
 	case "minecraft:damage_source_properties":
 		return p.damageSource(n.Field("predicate"))
+	case "minecraft:enchantment_active_check":
+		want := n.Field("active").BoolOr(true)
+		return func(x *Context) bool { return x.Active == want }
 	case "minecraft:weather_check":
 		rain, thunder := n.Field("raining"), n.Field("thundering")
 		wet, loud := rain.BoolOr(false), thunder.BoolOr(false)

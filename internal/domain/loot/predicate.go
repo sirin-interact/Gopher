@@ -154,6 +154,29 @@ func (p *parser) entityTest(n datafile.Node) entityTest {
 				at.Y -= lower
 				return w != nil && test(w, at) && (lower == 0 || e.Flag("is_on_ground"))
 			})
+		case "movement":
+			parts, wanted := v.Fields()
+			for k, part := range parts {
+				want := readBounds(wanted[k])
+				tests = append(tests, func(e Entity) bool { have, ok := amount(e.Detail("movement", part)); return ok && want.has(have) })
+			}
+		case "movement_affected_by":
+			test := p.placeTest(v)
+			tests = append(tests, func(e Entity) bool {
+				x, ok := e.(Placed)
+				if !ok {
+					return false
+				}
+				w, at, _ := x.Place()
+				at.Y -= footing
+				return w != nil && test(w, at)
+			})
+		case "periodic_tick":
+			every := max(v.Int(), 1)
+			tests = append(tests, func(e Entity) bool {
+				age, ok := amount(e.Detail("movement", "age"))
+				return ok && int64(age)%int64(every) == 0
+			})
 		case "distance":
 			test := distanceTest(v)
 			tests = append(tests, func(e Entity) bool {
@@ -188,6 +211,8 @@ func (p *parser) entityTest(n datafile.Node) entityTest {
 	return all(tests)
 }
 
+const footing = 0.5 // blocks below the feet where the ground changes how one gets on
+
 func (p *parser) details(kind string, n datafile.Node) []func(Entity) bool {
 	if kind == "slime" {
 		kind = "cube_mob"
@@ -197,6 +222,18 @@ func (p *parser) details(kind string, n datafile.Node) []func(Entity) bool {
 	for i, name := range names {
 		if v := values[i]; name == "type" {
 			continue
+		} else if kind == "player" && name == "gamemode" {
+			var modes []string
+			for _, mode := range v.List() {
+				modes = append(modes, mode.Text())
+			}
+			tests = append(tests, func(e Entity) bool { mode, _ := e.Detail(kind, name).(string); return slices.Contains(modes, mode) })
+		} else if kind == "player" && name == "food" {
+			parts, wanted := v.Fields()
+			for k, part := range parts {
+				want := readBounds(wanted[k])
+				tests = append(tests, func(e Entity) bool { have, ok := amount(e.Detail(kind, "food_"+part)); return ok && want.has(have) })
+			}
 		} else if name == "looking_at" {
 			tests = append(tests, func(Entity) bool { return false }) // nobody knows what players look at
 		} else if v.IsNumber() || v.IsObject() {

@@ -29,6 +29,7 @@ type Living struct {
 	Lungs              int32                 // the most air it has, 0 for the usual
 	Shock              int32                 // ticks after a hit in which others count less, 0 for the usual, -1 for none
 	Aloof              bool                  // it pushes nobody and nobody pushes it
+	charms             *charms               // nil when no enchantment does anything by itself
 	dressed            bool                  // what it puts on from now on can be heard
 	tread              tread
 
@@ -136,7 +137,10 @@ func (s *Entities) Kill(e *entity.Entity) {
 // Ignite sets e on fire for at least the given time.
 func (s *Entities) Ignite(e *entity.Entity, ticks int32) {
 	l := LivingOf(e)
-	if l == nil || l.Fire >= ticks || s.Types.Info(e.Type).FireImmune {
+	if l == nil || s.Types.Info(e.Type).FireImmune {
+		return
+	}
+	if ticks = s.burnsFor(l, ticks); l.Fire >= ticks {
 		return
 	}
 	if s.env.Listener.Burning(e, &ticks) && alive(e) {
