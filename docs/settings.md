@@ -58,7 +58,7 @@ Other differences:
 | `--offline` | Never download anything, see [without internet](files.md#without-internet) |
 | `--noconsole` | Do not read commands from the console |
 
-`--bonusChest`, `--server-name` and `--serverId` are accepted and do nothing yet. The log says so.
+`--server-name` and `--serverId` are accepted and do nothing. The log says so.
 
 Two commands do not start the server: `gopher provision` prepares the data of a version, and `gopher update` installs a new release.
 
