@@ -47,6 +47,8 @@ type pass struct {
 	moved   bool // by another server
 	at      time.Duration
 	visitor *Visitor // when everything is ready for him
+
+	channels channels // from the game, when he comes back to the configuration
 }
 
 // passes remembers who was admitted and which players are about to join.
