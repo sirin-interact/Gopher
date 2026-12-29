@@ -291,9 +291,6 @@ func (s *Entities) dressUp(e *entity.Entity) {
 	if hidden, _ := e.Extra.Bool("Invisible"); hidden {
 		e.SetFlag(s.known.flags, flagInvisible, true)
 	}
-	if frozen, _ := e.Extra.Int32("TicksFrozen"); frozen != 0 {
-		e.SetInt(s.known.frozen, frozen)
-	}
 }
 
 // Data returns the number that goes with the message about a new entity.

@@ -94,7 +94,7 @@ func (s *Entities) tamedBy(e *entity.Entity, owner entity.UUID) bool {
 // whirl pulls a player along with its trident, in water and rain.
 func (s *Entities) whirl(p *Player, slot int, st item.Stack, force float64) {
 	r := s.roomOf(p.Entity)
-	if p.fluids.Water <= 0 && !(r.raining && r.Open(blockAt(p.Body.Pos))) {
+	if p.fluids.Water <= 0 && !s.soaked(r, &p.Body) {
 		return
 	}
 	way := direction(p.Body.Rot)

@@ -243,6 +243,7 @@ var throws = map[key.Key]struct {
 	sound key.Key
 }{
 	"minecraft:snowball":          {"minecraft:snowball", 0, throwForce, "minecraft:entity.snowball.throw"},
+	"minecraft:ice_ball":          {"minecraft:ice_ball", 0, throwForce, "minecraft:entity.ice_ball.throw"},
 	"minecraft:egg":               {"minecraft:egg", 0, throwForce, "minecraft:entity.egg.throw"},
 	"minecraft:blue_egg":          {"minecraft:egg", 0, throwForce, "minecraft:entity.egg.throw"},
 	"minecraft:brown_egg":         {"minecraft:egg", 0, throwForce, "minecraft:entity.egg.throw"},

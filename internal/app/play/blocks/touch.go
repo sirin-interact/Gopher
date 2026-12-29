@@ -85,6 +85,29 @@ func (b *Blocks) Form(l *tick.Level, at geom.BlockPos, to registry.State, by *en
 	return true
 }
 
+// Douse puts out the fire, candle or campfire at a place.
+func (b *Blocks) Douse(l *tick.Level, at geom.BlockPos, by *entity.Entity) {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	burns := b.data.Tagged("minecraft:block", "minecraft:fire", b.table.Block(s))
+	if !burns && (!lvl.kind(s).is(burnable) || !b.table.Is(s, block.Lit)) {
+		return
+	}
+	next := block.Air
+	if !burns {
+		next = b.table.Put(s, block.Lit, false)
+	}
+	if !b.env.Listener.Touching(by, lvl.place(at, s), next) || lvl.get(at) != s {
+		return
+	}
+	defer b.acting(by, at)()
+	if burns {
+		lvl.destroy(at, false)
+		return
+	}
+	lvl.set(at, lvl.doused(at, s), notify)
+}
+
 // Kindle lets a fireball or an end crystal light a fire at a place that is empty.
 func (b *Blocks) Kindle(l *tick.Level, at geom.BlockPos, by *entity.Entity) {
 	why := ByFireball

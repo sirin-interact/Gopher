@@ -109,6 +109,8 @@ type Feeling interface {
 	Siphon(l *tick.Level, cart *entity.Entity) bool
 	// Kindle lights a fire at a place that is empty.
 	Kindle(l *tick.Level, at geom.BlockPos, by *entity.Entity)
+	// Douse puts out the fire, candle or campfire at a place.
+	Douse(l *tick.Level, at geom.BlockPos, by *entity.Entity)
 	// Discharge lets lightning hit a block: rods give power and copper gets its color back.
 	Discharge(l *tick.Level, at geom.BlockPos, bolt *entity.Entity)
 	// Scorch lights the fires of lightning, at a place and as many more around it, and counts them.
@@ -151,6 +153,7 @@ type Entities struct {
 	locks     []entity.Slot // of babies that never grow up
 	breeds    map[registry.ID]*breed
 	classes   map[string][]registry.ID // entity types that extend a class
+	warmed    []bool                   // never freeze, by entity type
 	lawn      []bool                   // grass, by block
 	fodder    []bool                   // what sheep eat, by block
 	tracks    map[registry.State]*track
@@ -235,6 +238,7 @@ func New(env Env) (*Entities, error) {
 	s.readGear()
 	s.readParts()
 	s.readTouches()
+	s.readFrost()
 	s.readKinds()
 	s.readHerds()
 	s.readEffects()
@@ -259,6 +263,7 @@ func (s *Entities) Renew() {
 	s.terrain.Renew()
 	s.readDamageTypes()
 	s.readTouches()
+	s.readFrost()
 	s.readEffects()
 	if s.feeling != nil {
 		s.SetFeeling(s.feeling)

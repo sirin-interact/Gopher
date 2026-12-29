@@ -13,6 +13,7 @@ const (
 	wetBallDrag = float64(float32(0.8))
 
 	snowOnBlaze = 3
+	iceHurts    = 1.3 // for each block per tick
 	scorchHurts = 5
 	scorchTicks = 100
 	blazeHurts  = 6
@@ -69,6 +70,10 @@ func (s *Entities) blast(e, by *entity.Entity, power float32, fire bool) {
 	}
 	l := s.Level(e)
 	s.env.Blasts.Explode(l, Blast{At: e.Body.Pos, Power: power, Fire: fire, Spares: !s.rule(l, "minecraft:mob_griefing"), Source: e, By: by})
+}
+
+func shatters(s *Entities, e *entity.Entity, _ *Projectile, _ *entity.Entity) {
+	s.play(e, "minecraft:entity.ice_ball.break", 0.8, 1, true)
 }
 
 func withers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {

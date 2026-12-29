@@ -87,6 +87,9 @@ func (s *Entities) saveBody(e *entity.Entity, c *nbt.Compound) {
 		on, _ := e.Meta[x.slot].(bool)
 		put(x.name, on)
 	}
+	if ticks, _ := e.Meta[s.known.frozen].(int32); ticks > 0 || c.Has("TicksFrozen") {
+		c.Put("TicksFrozen", ticks)
+	}
 	put("Glowing", e.Flag(s.known.flags, flagGlowing))
 	if name, _ := e.Meta[s.known.customName].(*text.Text); name != nil {
 		c.Put("CustomName", name.Value)
@@ -218,6 +221,9 @@ func (s *Entities) loadBody(e *entity.Entity, c *nbt.Compound) {
 	}
 	if v, ok := c.Get("CustomName"); ok {
 		e.Set(s.known.customName, &text.Text{Value: v})
+	}
+	if ticks := number(c, "TicksFrozen", 0); ticks > 0 {
+		e.SetInt(s.known.frozen, ticks)
 	}
 	if glows, _ := c.Bool("Glowing"); glows {
 		e.SetFlag(s.known.flags, flagGlowing, true)

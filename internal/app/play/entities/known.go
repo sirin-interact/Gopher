@@ -45,7 +45,7 @@ type known struct {
 	gills, conduit, lift, softFall   registry.ID
 	hop, regeneration, poison        registry.ID
 	healthBoost, haste, fatigue      registry.ID
-	blindness                        registry.ID
+	blindness, freezing              registry.ID
 
 	death, poof, drowning                registry.EntityEvent
 	hearts, happy, angry, eatGrass, jump registry.EntityEvent

@@ -261,7 +261,7 @@ func (t *thought) live() {
 func (t *thought) hold() {
 	speed := overlay(t.b.Vel, airDrag, airDrag, airDrag)
 	f := t.w.feel(t.e, &drift{}, geom.Vec3{})
-	if f.noticed {
+	if t.m.grip = f.grip; f.noticed {
 		t.plan(deed{do: feelsBlocks})
 	}
 	t.bear(&f)
@@ -309,6 +309,13 @@ func (t *thought) land(f *felt) {
 // suffer is what the place of a being does to it before it moves.
 func (t *thought) suffer(rests bool) {
 	w, m, b := t.w, t.m, t.b
+	if snowed := m.grip == snowGrip; w.s.chilly(t.e, &m.Living, snowed) {
+		d := deed{do: chills}
+		if snowed {
+			d.n = 1
+		}
+		t.plan(d)
+	}
 	if !rests && w.s.stifled(w.space, b, m.eyes) {
 		t.hurt(inWall, 1)
 	}
@@ -372,6 +379,10 @@ func (t *thought) bear(f *felt) {
 	}
 	if f.wet {
 		m.Fire = 0
+	} else if m.Fire > 0 && (f.snowed || w.s.soaked(w.room, b)) {
+		if m.Fire = 0; f.snowed {
+			t.plan(deed{do: meltsSnow, at: middle(f.snow)})
+		}
 	}
 }
 

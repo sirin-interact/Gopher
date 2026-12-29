@@ -125,7 +125,7 @@ func newFlights() map[string]*flight {
 	}
 	return map[string]*flight{
 		"Arrow": plain, "SpectralArrow": spectral, "ThrownTrident": trident,
-		"Snowball": thrown(0.03, "minecraft:snowball", nil), "ThrownEgg": thrown(0.03, "minecraft:egg", hatches), "ThrownEnderpearl": thrown(0.03, "minecraft:ender_pearl", carries),
+		"Snowball": thrown(0.03, "minecraft:snowball", nil), "IceBall": thrown(0.03, "minecraft:ice_ball", shatters), "ThrownEgg": thrown(0.03, "minecraft:egg", hatches), "ThrownEnderpearl": thrown(0.03, "minecraft:ender_pearl", carries),
 		"ThrownExperienceBottle": flask(0.07, "minecraft:experience_bottle", teaches), "ThrownSplashPotion": flask(0.05, "minecraft:splash_potion", splashes),
 		"ThrownLingeringPotion": flask(0.05, "minecraft:lingering_potion", lingers),
 		"SmallFireball":         {drag: ballDrag, wetDrag: wetBallDrag, push: ballPush, burns: true, harm: "minecraft:fireball", fallback: "minecraft:fire_charge", lands: scorches},
@@ -418,6 +418,8 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 			points := float32(0)
 			if s.Types.Info(e.Type).Class == "Snowball" && s.Types.Info(h.Entity.Type).Class == "Blaze" {
 				points = snowOnBlaze
+			} else if s.Types.Info(e.Type).Class == "IceBall" {
+				points = float32(math.Ceil(math.Sqrt(squared(d.speed)) * iceHurts))
 			}
 			s.Hurt(h.Entity, Source{Type: s.Damage(thrown).Type, By: s.shooterOf(e, x), Direct: e}, points)
 		}
