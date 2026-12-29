@@ -11,7 +11,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -160,5 +162,19 @@ func TestRefusedThrowsAreTakenBack(t *testing.T) {
 	a.settle()
 	if n := resent(); n != before+1 {
 		t.Errorf("a snowball: %d times the whole inventory", n-before)
+	}
+}
+
+// TestWhatExplosionsLeave names the rules that decide how much of the blocks is lost.
+func TestWhatExplosionsLeave(t *testing.T) {
+	g := &Game{data: testData()}
+	for kind, want := range map[string]string{"creeper": "mob", "tnt_minecart": "tnt", "end_crystal": "block"} {
+		id := g.data.ID("minecraft:entity_type", key.MC(kind))
+		if id == registry.None {
+			continue
+		}
+		if got := (ground{g}).decayOf(&entity.Entity{Type: id}); got != key.MC(want+"_explosion_drop_decay") {
+			t.Errorf("%s follows %s", kind, got)
+		}
 	}
 }

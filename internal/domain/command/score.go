@@ -171,6 +171,9 @@ func badText(v any) string {
 		}
 		return ""
 	case *nbt.Compound:
+		if inner := nbt.Unwrap(v); inner != any(v) {
+			return badText(inner)
+		}
 		if !slices.ContainsFunc(contents[:], v.Has) {
 			return "No matching codec found"
 		}

@@ -215,7 +215,7 @@ func (s *Screen) usable() *Window {
 // Click carries out a click. The client has already done it on its side, so everything it got wrong is sent again.
 func (s *Screen) Click(m in.Click) {
 	w := s.usable()
-	if w == nil || w.id != m.Container {
+	if w == nil || w.id != m.Container || !w.clickable(int(m.Slot)) {
 		s.undo(&m)
 		return
 	}
@@ -235,6 +235,13 @@ func (s *Screen) Click(m in.Click) {
 	s.offhand = s.offhand || c.Mode == inventory.Swap && c.Button == inventory.Offhand
 	s.full = s.full || m.State != w.state
 	w.claim(&m)
+}
+
+const betweenSlots = -1 // what clients say for the frame of a window
+
+// clickable is false for places that no window has. Listeners would not know what to make of them.
+func (w *Window) clickable(slot int) bool {
+	return slot == inventory.Outside || slot >= betweenSlots && slot < len(w.Slots)
 }
 
 // undo corrects a client that carried out a click for which its window was not, or is no longer, there.
@@ -368,6 +375,37 @@ func (s *Screen) SwapHands() {
 	main, off := s.Inv.Get(held), s.Inv.Get(inventory.Offhand)
 	s.Inv.Set(held, off)
 	s.Inv.Set(inventory.Offhand, main)
+}
+
+// Clear takes away up to most items that match, all when it is negative, and only counts them when it is 0. What the player crafts with
+// and what the cursor holds belong to it.
+func (s *Screen) Clear(match func(item.Stack) bool, most int) (count int) {
+	take := func(x item.Stack) int32 {
+		if x.Empty() || !match(x) {
+			return 0
+		}
+		n := x.Count
+		if most > 0 {
+			n = min(n, int32(most-count))
+		}
+		count += int(n)
+		return n
+	}
+	for _, v := range [...]*inventory.Inventory{s.Inv, s.own.crafts.in} {
+		for i := range v.Len() {
+			if n := take(v.Get(i)); n > 0 && most != 0 {
+				v.Take(i, n)
+			}
+		}
+	}
+	if w := s.Window(); !w.Carried.Empty() {
+		if n := take(w.Carried); n > 0 && most != 0 {
+			if w.Carried.Count -= n; w.Carried.Count <= 0 {
+				w.Carried = item.Stack{}
+			}
+		}
+	}
+	return count
 }
 
 // SetCursor replaces what the cursor holds. What it held is gone.

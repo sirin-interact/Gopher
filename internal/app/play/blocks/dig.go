@@ -238,7 +238,7 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 		l.scatter(at, loot)
 		return true
 	}
-	if held := p.Held(false); b.table.Info(s).Hardness != 0 && tool.Wear > 0 && item.Equal(held, broken.Tool) {
+	if held := p.Held(false); (b.table.Info(s).Hardness != 0 || b.cuts(held, s)) && tool.Wear > 0 && item.Equal(held, broken.Tool) {
 		b.wear(p, false, held, tool.Wear)
 	}
 	if !harvests {
@@ -250,6 +250,11 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 		b.env.Beings.Award(l.Level, block.Middle(at), br.Experience)
 	}
 	return true
+}
+
+// cuts reports whether a tool wears off on a block that breaks at once.
+func (b *Blocks) cuts(tool item.Stack, s state) bool {
+	return tool.Item > 0 && b.data.Items[tool.Item].Key == "minecraft:shears" && !b.data.Tagged("minecraft:block", "minecraft:fire", b.table.Block(s))
 }
 
 // removeHalf takes the half that would drop something away first, because in creative mode nothing drops.
@@ -273,8 +278,8 @@ func (l *level) removeHalf(at pos, s state) {
 func (l *level) experience(s state, p Player) int32 {
 	info := &l.b.data.Blocks[l.b.table.Block(s)]
 	low, high := info.XPMin, info.XPMax
-	if info.Class == "SpawnerBlock" {
-		low, high = 15, 43
+	if info.Class == "SpawnerBlock" { // whatever the tool is
+		return 15 + l.b.rand.Int32N(15) + l.b.rand.Int32N(15)
 	}
 	if high <= 0 {
 		return 0

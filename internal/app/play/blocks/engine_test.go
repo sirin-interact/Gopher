@@ -28,7 +28,7 @@ func (engineLog) Infof(string, ...any) {}
 func (s *scene) engine(workers int) *tick.Engine {
 	pool := work.NewPool(workers)
 	s.t.Cleanup(pool.Close)
-	e := tick.New(tick.Options{Clock: tick.Clock{Now: clock.Now, Pause: func() { spin.Pause(30) }}, Pool: pool, Plugins: &fake.Plugins{}, Slots: noSlots{}, Online: func() int { return 1 }, Log: engineLog{logs{s.t}}})
+	e := tick.New(tick.Options{Clock: tick.Clock{Now: clock.Now, Pause: func() { spin.Pause(30) }}, Pool: pool, Plugins: &fake.Plugins{}, Slots: noSlots{}, Online: func() int { return 1 }, Log: engineLog{logs{s.t, new([]string)}}})
 	e.AddLevel(s.l.Level)
 	e.AddSerial(system{"time", func(*tick.Tick) { s.l.world.Time++ }})
 	s.b.Install(e, pool.Workers())

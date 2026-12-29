@@ -1,6 +1,7 @@
 package session
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -212,11 +213,21 @@ func (p *Player) Order(line string) {
 		return
 	}
 	if p.s.Settings().LogCommands {
-		p.s.log.Infof("%s issued server command: /%s", p.profile.Name, line)
+		p.s.log.Infof("%s issued server command: /%s", p.profile.Name, shortened(line))
 	}
 	if p.s.events.Command(p, &line) && !p.gone {
 		p.s.opt.Commands.Run(p, line)
 	}
+}
+
+const longestLogged = 1024 // bytes of a command
+
+// shortened keeps commands of any length from filling the disk.
+func shortened(line string) string {
+	if len(line) <= longestLogged {
+		return line
+	}
+	return fmt.Sprintf("%s... (%d bytes)", strings.ToValidUTF8(line[:longestLogged], ""), len(line))
 }
 
 func units(s string) (n int) {

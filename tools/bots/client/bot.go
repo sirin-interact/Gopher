@@ -58,6 +58,8 @@ type Options struct {
 	// Record sees every packet in both directions, before it is judged. It must not keep the packet, and it must be safe for
 	// concurrent use.
 	Record func(state string, clientbound bool, packet []byte)
+	// Watch hears of every packet of the play state. Its values, as words, are there for those that want them during the call.
+	Watch func(packet string, values func() []string)
 }
 
 // Stats counts what a bot has seen so far.
@@ -269,6 +271,20 @@ func (b *Bot) write(state string, id int32, body func(*wire.Writer)) {
 		panic(fmt.Sprintf("client: packet %d of %d bytes: %v", id, len(b.packet.B), err))
 	}
 	b.out = out
+}
+
+// Raw sends any packet that this version has, whether it makes sense or not, also while the bot is dead.
+func (b *Bot) Raw(name string, body func(*wire.Writer)) error {
+	b.mu.Lock()
+	err := b.err
+	if err == nil {
+		b.send(name, body)
+	}
+	b.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return b.flush()
 }
 
 // flush writes the queued packets. The caller must not hold mu.

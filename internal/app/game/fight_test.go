@@ -126,6 +126,12 @@ func TestPlayersFight(t *testing.T) {
 
 // eachRealVersion runs a test for every pack in GOPHER_PACK_DIR, in flat worlds.
 func eachRealVersion(t *testing.T, test func(t *testing.T, r *rig, h *host)) {
+	t.Helper()
+	inHaste(t, 1, test)
+}
+
+// inHaste does the same with ticks that follow each other faster than usual.
+func inHaste(t *testing.T, haste int, test func(t *testing.T, r *rig, h *host)) {
 	dir := os.Getenv("GOPHER_PACK_DIR")
 	if dir == "" {
 		t.Skip("GOPHER_PACK_DIR is not set")
@@ -136,6 +142,7 @@ func eachRealVersion(t *testing.T, test func(t *testing.T, r *rig, h *host)) {
 	}
 	for _, pack := range packs {
 		t.Run(strings.TrimSuffix(filepath.Base(pack), ".gvp"), func(t *testing.T) {
+			t.Parallel()
 			data, err := versionpack.Load(versionpack.Options{Pack: pack, Bundle: pack + "d", Layouts: codec.Layouts})
 			if err != nil {
 				t.Fatal(err)
@@ -145,7 +152,7 @@ func eachRealVersion(t *testing.T, test func(t *testing.T, r *rig, h *host)) {
 				t.Fatal(err)
 			}
 			d := newDisk(data)
-			d.end = true
+			d.end, d.haste = true, haste
 			if _, err := d.levels.Open(t.Context()); err != nil {
 				t.Fatal(err)
 			}
@@ -156,9 +163,10 @@ func eachRealVersion(t *testing.T, test func(t *testing.T, r *rig, h *host)) {
 			if err := d.levels.Close(); err != nil {
 				t.Fatal(err)
 			}
+			d.levels.Info.Difficulty = 2
 			h := &host{own: "greet"}
 			r := start(t, d, func(o *Options) {
-				o.Component, o.Difficulty = c.Component, 2
+				o.Component = c.Component
 				o.Plugins = &Plugins{Bus: h, Host: func() plugapi.Host { return h }, Touch: h.Touch}
 				world := o.World
 				o.World = func(dim key.Key, name string) World {

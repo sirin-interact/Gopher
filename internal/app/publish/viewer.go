@@ -44,6 +44,9 @@ type Viewer struct {
 
 	news []News // for whoever watches the chunks of clients
 
+	waypoints map[entity.UUID]waypoint
+	hears     float64 // how far, for the locator bar
+
 	hidden    map[entity.UUID]struct{}
 	spectator bool
 	trusted   bool // gets chunks with everything in them
@@ -110,6 +113,9 @@ func (v *Viewer) Leave() {
 		w.removing = out.RemoveEntities{IDs: w.removed}
 		v.Send(&w.removing)
 	}
+	for id := range v.waypoints {
+		v.Send(&out.Waypoint{ID: id, Op: forgetWaypoint, Color: -1})
+	}
 	v.detach()
 }
 
@@ -123,6 +129,7 @@ func (v *Viewer) detach() {
 		v.own.owner, v.own = nil, nil
 	}
 	l.viewers--
+	v.waypoints = nil
 	v.level, v.area, v.missing, v.again, v.centered = nil, area{}, 0, 0, false
 	v.quota, v.open = 0, 0
 }
@@ -277,6 +284,7 @@ func (w *worker) serve(v *Viewer) {
 		w.review(v)
 		v.turned = false
 	}
+	w.near(v, l.ahead)
 	again := v.again > 0 // before this tick, or nobody has asked whether the viewer is trusted
 	lowest := v.area.center.Z - v.area.radius
 	for _, c := range l.active[l.firstAt(lowest):] {
@@ -291,11 +299,7 @@ func (w *worker) serve(v *Viewer) {
 			w.cell(v, c, 0)
 		}
 	}
-	for i := range l.nearby {
-		if n := &l.nearby[i]; n.concerns(v.body) {
-			w.out = append(w.out, l.sounds[n.from:n.to]...)
-		}
-	}
+	w.near(v, l.nearby)
 	if own := v.own; own != nil && own.cell != nil {
 		w.out = append(w.out, own.cell.frame[own.mid:own.end]...)
 	}
@@ -312,12 +316,21 @@ func (w *worker) serve(v *Viewer) {
 		w.cell(v, c, c.upTo(math.MaxInt32)) // the chunk has the changed blocks already, in disguise
 	}
 	clear(w.fresh)
+	w.locate(v)
 	if v.acknowledge != noAck {
 		w.ack = out.BlockAck{Seq: v.acknowledge}
 		w.out = w.append(w.out, &w.ack)
 		v.acknowledge = noAck
 	}
 	w.flush(v)
+}
+
+func (w *worker) near(v *Viewer, list []nearby) {
+	for i := range list {
+		if n := &list[i]; n.concerns(v.body) {
+			w.out = append(w.out, v.level.sounds[n.from:n.to]...)
+		}
+	}
 }
 
 func (w *worker) flush(v *Viewer) {

@@ -48,6 +48,8 @@ type Options struct {
 	SendRate float32
 	// AntiXray returns which blocks of a level clients do not learn about, nil for none anywhere. It is asked once per level.
 	AntiXray func(*tick.Level) AntiXray
+	// Signal tells what locator bars show of a player, nil for no locator bars. It is asked every few ticks.
+	Signal func(*entity.Entity) Signal
 	// Trusted reports whether a player sees hidden blocks in levels with AntiXray.Permission.
 	Trusted func(*entity.Entity) bool
 	Log     tick.Logger
@@ -68,6 +70,9 @@ type Publisher struct {
 
 	antiXray func(*tick.Level) AntiXray
 	trusted  func(*entity.Entity) bool
+
+	signalOf     func(*entity.Entity) Signal
+	locatorPause uint64 // ticks after which a client is next
 
 	sendRate float32 // chunks per tick
 	now      uint64
@@ -102,7 +107,7 @@ const ticksPerSecond = 20
 func New(o Options) *Publisher {
 	p := &Publisher{
 		data: o.Data, codec: o.Codec, framer: o.Framer, network: o.Network, looks: o.Looks, chunks: o.Chunks, reachOf: o.Reach, log: o.Log,
-		antiXray: o.AntiXray, trusted: o.Trusted,
+		antiXray: o.AntiXray, trusted: o.Trusted, signalOf: o.Signal,
 		sendRate: math.MaxFloat32, workers: make([]worker, max(1, o.Workers)), bodies: map[entity.ID]*Viewer{}, byDim: map[key.Key]*level{},
 	}
 	if o.SendRate > 0 {
@@ -190,6 +195,7 @@ func (p *Publisher) prepare(*tick.Tick) int {
 		p.workers[i].encoded = 0
 	}
 	p.refresh()
+	p.signal()
 	return p.viewerItems()
 }
 
@@ -461,7 +467,8 @@ func (p *Publisher) Chunk(l *tick.Level, at geom.ChunkPos, m out.Message) {
 	}
 }
 
-// Nearby sends m with the next publish to all players within radius blocks, except the one whose body is given.
+// Nearby sends m with the next publish to all players within radius blocks, except the one whose body is given. An event of a
+// block arrives before the blocks that it changes, because clients play it with what they still have.
 func (p *Publisher) Nearby(l *tick.Level, at geom.Vec3, radius float64, except entity.ID, m out.Message) {
 	lv := p.levelOf(l)
 	if lv.viewers == 0 {
@@ -469,7 +476,13 @@ func (p *Publisher) Nearby(l *tick.Level, at geom.Vec3, radius float64, except e
 	}
 	from := len(lv.sounds)
 	lv.sounds = p.workers[0].append(lv.sounds, m)
-	lv.nearby = append(lv.nearby, nearby{at, radius * radius, except, from, len(lv.sounds)})
+	n := nearby{at, radius * radius, except, from, len(lv.sounds)}
+	switch m.(type) {
+	case *out.BlockEvent, *out.BlockChange:
+		lv.ahead = append(lv.ahead, n)
+	default:
+		lv.nearby = append(lv.nearby, n)
+	}
 }
 
 // clientData returns what clients see of a block entity.

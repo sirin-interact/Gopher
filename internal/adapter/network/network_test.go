@@ -106,13 +106,24 @@ func TestClientErrors(t *testing.T) {
 		"panic":           {func(c *client) { c.send(sentBomb, nothing) }, "multiplayer.disconnect.generic", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			n, d := newNetwork(t, options(t, false)), newDoor()
+			var said bytes.Buffer
+			output, err := log.Open("", &said, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			o := options(t, false)
+			o.Log = output.Logger()
+			n, d := newNetwork(t, o), newDoor()
 			start(t, n, d)
 			client, player := connect(t, n, d, false)
 			c.act(client)
 			client.wantDisconnect(t, c.message)
 			client.wantEnd(t)
-			err := receive(t, player.closed, "end")
+			err = receive(t, player.closed, "end")
+			output.Close()
+			if named := strings.Contains(said.String(), "Steve: network: no client sends this: "); named != (c.message == "disconnect.packetError") {
+				t.Errorf("the log says %q", said.String())
+			}
 			if known := reasoned(nil); !errors.As(err, &known) || c.cause != nil && !errors.Is(err, c.cause) {
 				t.Errorf("connection ended with %v", err)
 			}

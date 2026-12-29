@@ -333,6 +333,7 @@ var (
 	errKicked    = errors.New("disconnected by the server")
 	errShutdown  = errors.New("server is stopping")
 	errUnasked   = errors.New("client left the play state on its own")
+	errBroken    = errors.New("no client sends this")
 	errTooEarly  = errors.New("client confirmed a packet before it was sent")
 )
 

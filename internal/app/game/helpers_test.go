@@ -77,6 +77,7 @@ func usualWorld() World {
 type disk struct {
 	data    *registry.Data
 	end     bool // it has the End
+	haste   int  // how many times as fast as usual ticks follow each other, 0 for 1
 	levels  fake.Levels
 	chunks  chunkStore
 	players fake.Players
@@ -207,7 +208,7 @@ func start(t *testing.T, d *disk, change func(*Options)) *rig {
 	crashes := filepath.Join(t.TempDir(), "crash")
 	pool, background := work.NewPool(2), work.NewBackground(2, func(p *work.Panic) { t.Errorf("a job failed: %v", p) })
 	r.server = server.New(server.Options{
-		Clock: tick.Clock{Now: clock.Now, Pause: runtime.Gosched}, Pool: pool, Slots: arena, Log: r.log,
+		Clock: tick.Clock{Now: func() time.Duration { return clock.Now() * time.Duration(max(d.haste, 1)) }, Pause: runtime.Gosched}, Pool: pool, Slots: arena, Log: r.log,
 		CrashDir: crashes, Exit: func(int) { t.Error("the server gave up") },
 		Assemble: func(_ context.Context, srv *server.Server) (*server.Game, error) {
 			o := Options{
