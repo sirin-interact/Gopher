@@ -1,0 +1,153 @@
+package publish
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
+)
+
+// Reading is which messages a client wants in its chat, in the numbers of in.Settings.ChatMode.
+type Reading uint8
+
+const (
+	ReadsAll Reading = iota
+	ReadsSystem
+	ReadsNothing
+)
+
+// audience says who gets a shared frame.
+type audience uint8
+
+const (
+	everybody audience = iota
+	inLevel
+	readers
+	knowing  // the player it is about
+	chatting // those who do not know the sender get words instead
+)
+
+// shared is a frame for many viewers. The workers of the publish phase hand it out, because copying it for everybody would keep the
+// tick goroutine busy. A viewer that gets something of its own before takes everything that was shared until then first, so nobody
+// sees messages in another order.
+type shared struct {
+	frame, words *buf.Frame
+	to           audience
+	level        *level
+	about        entity.UUID
+}
+
+const mostShared = 4 << 20 // bytes that wait for the publish phase
+
+func (v *Viewer) knows(id entity.UUID) bool { return v.listed && !v.Hides(id) }
+
+func (p *Publisher) share(s shared) {
+	if s.frame == nil {
+		return
+	}
+	p.shared = append(p.shared, s)
+	p.sharedBytes += len(s.frame.B)
+	if p.sharedBytes > mostShared {
+		for _, v := range p.viewers {
+			v.catchUp()
+		}
+		p.unshare()
+	}
+	for _, v := range p.watched {
+		v.catchUp()
+	}
+}
+
+// unshare forgets the shared frames after everybody has taken them.
+func (p *Publisher) unshare() {
+	for _, s := range p.shared {
+		s.frame.Release()
+		if s.words != nil {
+			s.words.Release()
+		}
+	}
+	p.unsharedBefore += uint64(len(p.shared))
+	clear(p.shared)
+	p.shared, p.sharedBytes = p.shared[:0], 0
+}
+
+// catchUp queues what was shared since the last call.
+func (v *Viewer) catchUp() {
+	end := v.p.unsharedBefore + uint64(len(v.p.shared))
+	if v.heard == end || v.index < 0 {
+		return
+	}
+	for i := max(v.heard, v.p.unsharedBefore); i < end; i++ {
+		switch s := &v.p.shared[i-v.p.unsharedBefore]; {
+		case s.to == inLevel && v.level != s.level, s.to == readers && v.reading >= ReadsNothing, s.to == knowing && !v.knows(s.about):
+		case s.to != chatting:
+			v.link.Queue(s.frame)
+		case v.reading >= ReadsSystem:
+		case s.about != entity.UUID{} && v.knows(s.about):
+			v.link.QueueChat(s.frame)
+		case s.words != nil:
+			v.link.Queue(s.words)
+		}
+	}
+	v.heard = end
+}
+
+func (v *Viewer) queueOwn(b []byte) {
+	v.catchUp()
+	v.link.QueueOwn(b)
+}
+
+// Queue sends a frame that the caller releases afterwards.
+func (v *Viewer) Queue(f *buf.Frame) {
+	v.catchUp()
+	v.link.Queue(f)
+}
+
+// QueueChat is Queue for a chat message of a player whom this client knows.
+func (v *Viewer) QueueChat(f *buf.Frame) {
+	v.catchUp()
+	v.link.QueueChat(f)
+}
+
+// CatchUp lets nothing that everybody gets wait any longer, for a link that is about to be closed.
+func (v *Viewer) CatchUp() { v.catchUp() }
+
+// SetReading changes which messages the client gets that go to all readers.
+func (v *Viewer) SetReading(r Reading) {
+	if v.reading != r {
+		v.catchUp()
+		v.reading = r
+	}
+}
+
+// SetListed tells that the client has the list of players, from which on it hears about those whom it does not hide.
+func (v *Viewer) SetListed() {
+	v.catchUp()
+	v.listed = true
+}
+
+// Readers sends a system message to everybody whose chat is not switched off.
+func (p *Publisher) Readers(m out.Message) { p.share(shared{frame: p.Frame(m), to: readers}) }
+
+// Acquainted sends m to everybody who has a player on its list.
+func (p *Publisher) Acquainted(id entity.UUID, m out.Message) {
+	p.share(shared{frame: p.Frame(m), to: knowing, about: id})
+}
+
+// Chat sends a chat message to everybody. Clients refuse it from somebody they do not know, so those get the words. The sender is
+// empty when nobody knows it.
+func (p *Publisher) Chat(sender entity.UUID, m, words out.Message) {
+	p.share(shared{frame: p.Frame(m), words: p.Frame(words), to: chatting, about: sender})
+}
+
+// watch keeps links apart whose frames plugins look at before the tick goes on.
+func (p *Publisher) watch(v *Viewer) {
+	if l, ok := v.link.(interface{ Watched() bool }); ok && l.Watched() {
+		p.watched = append(p.watched, v)
+	}
+}
+
+func (p *Publisher) unwatch(v *Viewer) {
+	p.watched = slices.DeleteFunc(p.watched, func(o *Viewer) bool { return o == v })
+}

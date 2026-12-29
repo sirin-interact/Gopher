@@ -61,7 +61,7 @@ func (g *Game) loosen(p *person) {
 // Queue makes a person somebody who looks at a board.
 func (p *person) Queue(f *buf.Frame) {
 	if p.session != nil {
-		p.session.Link().Queue(f)
+		p.session.Queue(f)
 	}
 }
 

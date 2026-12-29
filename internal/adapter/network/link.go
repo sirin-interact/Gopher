@@ -111,6 +111,9 @@ func (n *Network) newLink(ctx context.Context, conn Socket, tunnel Tunnel, sessi
 	return l, nil
 }
 
+// Watched reports whether plugins look at the frames on their way.
+func (l *link) Watched() bool { return l.tunnel != nil }
+
 func (l *link) ID() uint32             { return l.id }
 func (l *link) Remote() netip.AddrPort { return l.remote }
 

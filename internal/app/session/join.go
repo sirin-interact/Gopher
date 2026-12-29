@@ -95,6 +95,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	p.active = s.now
 	p.viewer = s.opt.Publisher.Add(p.link, p.body, p.View())
 	p.viewer.SetSpectator(p.mode == spectator)
+	p.viewer.SetReading(p.reading())
 	s.players = append(s.players, p)
 	s.byBody[p.body.ID], s.byID[p.profile.ID] = p, p
 	s.list()
@@ -108,7 +109,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	p.viewer.Send(&login)
 	p.viewer.Send(&out.ServerInfo{MOTD: set.MOTD, Icon: set.Icon})
 	for _, f := range s.greetings() {
-		p.link.Queue(f)
+		p.viewer.Queue(f)
 	}
 	p.sendRights()
 	s.opt.Game.Join(p.body, a.At)
@@ -125,6 +126,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 		return errGone
 	}
 	p.tab.ready, p.tab.hat = true, p.hat()
+	p.viewer.SetListed()
 	for _, other := range s.players {
 		if other != p {
 			other.introduce(p)
@@ -256,7 +258,7 @@ func (p *Player) Reconfigure() {
 	given.opening = opening
 	p.s.passes.give(p.profile.ID, p.link.Remote(), given)
 	if f := p.s.opt.Publisher.Frame(&out.Reconfigure{}); f != nil {
-		p.link.Queue(f)
+		p.viewer.Queue(f)
 		p.s.opt.Publisher.Flush(p.link)
 		f.Release()
 	}
