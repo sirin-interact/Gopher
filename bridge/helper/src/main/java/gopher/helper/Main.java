@@ -36,6 +36,7 @@ public final class Main {
     private static final byte SEARCH = 12;
     private static final byte UPGRADE_STRUCTURE = 13;
     private static final byte PAINT = 14;
+    private static final byte UPGRADE_THING = 15;
 
     private static final CompletableFuture<Void> ENDED = CompletableFuture.completedFuture(null);
     private static final Place NOWHERE = new Place(new Land(null, ENDED), "");
@@ -96,6 +97,12 @@ public final class Main {
                 case UPGRADE_PLAYER -> upgrade(id, "PLAYER", in.readInt(), in.readAllBytes());
                 case UPGRADE_ENTITIES -> upgrade(id, "ENTITY_CHUNK", in.readInt(), in.readAllBytes());
                 case UPGRADE_STRUCTURE -> upgrade(id, "STRUCTURE", in.readInt(), in.readAllBytes());
+                case UPGRADE_THING -> {
+                    byte kind = in.readByte();
+                    int from = in.readInt();
+                    byte[] thing = in.readAllBytes();
+                    answer(id, fixers.thenApplyAsync(f -> f.thing(kind, thing, from), workers));
+                }
                 case UPGRADE_STATISTICS -> {
                     int from = in.readInt();
                     String json = new String(in.readAllBytes(), StandardCharsets.UTF_8);

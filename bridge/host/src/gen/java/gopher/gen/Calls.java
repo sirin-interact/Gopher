@@ -67,6 +67,9 @@ public interface Calls {
     /** Call 16. */
     String generator(String key, String name, String wanted);
 
+    /** Call 894. */
+    void turn();
+
     /** Runs a call or note. out holds nothing but the result afterwards. */
     static void run(Calls calls, int number, In in, Out out) {
         switch (number) {
@@ -210,6 +213,11 @@ public interface Calls {
                 String ret = calls.generator(key, name, wanted);
                 out.reset();
                 out.opt(ret, Out::str);
+            }
+            case 894 -> {
+                in.end();
+                calls.turn();
+                out.reset();
             }
             default -> throw new IllegalArgumentException("unknown call " + number);
         }

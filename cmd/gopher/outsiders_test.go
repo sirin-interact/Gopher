@@ -44,7 +44,7 @@ var outsiders = []struct {
 	try       func(*outsider)
 }{
 	{"simple-voice-chat", "voicechat", "", nil, map[string]string{"voicechat/voicechat-server.properties": "port=PORT\nbind_address=127.0.0.1\n"},
-		[]string{"Failed to load compatibility for version"}, tryVoice},
+		nil, tryVoice},
 	{"skinsrestorer", "SkinsRestorer", "", nil, map[string]string{"SkinsRestorer/skins/red.customskin": `{"skinName":"red","value":"` + redSkin + `","signature":"c2lnbmVk","dataVersion":1}`},
 		nil, trySkins},
 	{"geyser", "Geyser-Spigot", "", nil, map[string]string{"Geyser-Spigot/config.yml": "bedrock:\n  address: 127.0.0.1\n  port: PORT\n  transport: both\n" +
