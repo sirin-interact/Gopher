@@ -15,6 +15,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/anvil"
 	"github.com/sirin-interact/gopher/internal/adapter/auth"
+	"github.com/sirin-interact/gopher/internal/adapter/config"
 	"github.com/sirin-interact/gopher/internal/adapter/network"
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
 	"github.com/sirin-interact/gopher/internal/adapter/profiles"
@@ -61,10 +62,11 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 	if err != nil {
 		return nil, err
 	}
-	o, err := s.rules(files)
+	o, err := s.rules(files, s.settings)
 	if err != nil {
 		return nil, err
 	}
+	rules := o
 	o.Codec, o.Framer, o.Encode, o.Network = links.codec, links.framer, links.encode, links.network
 	o.Component, o.Refuse = links.codec.Component, links.codec.CheckComponent
 	g, err := game.New(o)
@@ -72,6 +74,7 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 		return nil, err
 	}
 	s.game = g
+	s.watchSettings(g, files, &rules)
 	boot := port.Boot{Data: s.data, Version: s.terminal.version}
 	if s.host != nil {
 		s.host.Attach(pluginhost.Game{Core: g.API().Core(), Async: g.API().Async(), Loop: s.server.Engine()})
@@ -105,7 +108,7 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 			}
 			go s.lookForUpdates(ctx)
 			if asked != nil {
-				go s.answerQueries(ctx, asked, g, links.network.Addr().(*net.TCPAddr).AddrPort().Port())
+				go s.answerQueries(ctx, asked, g, links.door())
 			}
 			return links.network.Serve(ctx, g.Door())
 		},
@@ -117,6 +120,7 @@ type archive struct {
 	level  *store.Level
 	chunks *anvil.Store
 	names  *store.NameCache
+	keeper *config.Keeper
 	lists  session.Access
 	guests *store.List
 }
@@ -138,6 +142,7 @@ func (s *site) openFiles() (*archive, error) {
 	// Changes come from the tick goroutine, which must not wait for the disk.
 	later := func(f func()) { s.background.Go(context.Background(), 0, func(context.Context, func()) { f() }) }
 	f.names.WriteLater(later, func(err error) { s.log.Warnf("Names of players could not be noted: %v", err) })
+	f.keeper = c.Keeper(later, func(err error) { s.log.Warnf("The next start will not know what was changed: %v", err) })
 	for _, l := range []struct {
 		name string
 		kind store.ListKind
@@ -149,6 +154,9 @@ func (s *site) openFiles() (*archive, error) {
 		list, err := store.OpenList(l.name, l.kind)
 		if err != nil {
 			return nil, err // a broken list of bans must not open the server
+		}
+		if err := list.Create(); err != nil {
+			s.log.Warnf("%v", err)
 		}
 		list.WriteLater(later, func(err error) { s.log.Errorf("The last changes will be lost when the server stops: %v", err) })
 		if *l.to = list; l.kind == store.Whitelist {
@@ -200,6 +208,14 @@ func (s *site) openLinks() (l *links, err error) {
 		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Tunnel: s.tunnel(), Log: s.log,
 	})
 	return l, err
+}
+
+// door is the open port, 0 for a unix socket.
+func (l *links) door() uint16 {
+	if tcp, ok := l.network.Addr().(*net.TCPAddr); ok {
+		return tcp.AddrPort().Port()
+	}
+	return 0
 }
 
 // encode makes a frame on any goroutine.
@@ -262,9 +278,8 @@ func (s *site) loginOptions() login.Options {
 }
 
 // rules translates the configuration into what the game wants to know.
-func (s *site) rules(f *archive) (game.Options, error) {
-	c := s.settings
-	lands := &lands{site: s, level: f.level, known: map[key.Key]*land{}}
+func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
+	lands := &lands{site: s, config: c, level: f.level, known: map[key.Key]*land{}}
 	main, err := lands.of(overworld, c.LevelName)
 	if err != nil {
 		return game.Options{}, err
@@ -283,6 +298,9 @@ func (s *site) rules(f *archive) (game.Options, error) {
 	}
 	autosave := uint64(c.AutoSaveInterval)
 	players := autosave
+	if c.PlayerSaveInterval >= 0 {
+		players = uint64(c.PlayerSaveInterval)
+	}
 	if !c.Save.Players {
 		players = 0
 	}
@@ -292,7 +310,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		return game.Options{}, err
 	}
 	o := game.Options{
-		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Clock: clock.Now, Pool: s.pool, Background: s.background,
+		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Reload: s.reload, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Newer: s.newer, Data: s.data,
 		Memory: s.memory,
 		Levels: helped{f.level, s.helper, s.guests, lands, s.log, &root{}, convert}, Chunks: f.chunks, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
@@ -305,11 +323,12 @@ func (s *site) rules(f *archive) (game.Options, error) {
 			Full: c.Kick.ServerFull, NotWhitelisted: c.Kick.Whitelist, Flying: c.Kick.FlyingPlayer, Closed: c.Kick.Shutdown,
 		},
 		World: lands.world, Terrain: watchLand(s.helper), Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
-		SendRate: float32(max(c.ChunkRate, 0)), Chained: c.NeighborUpdates, Frozen: frozen(c), SaveEvery: autosave,
+		SendRate: chunkRate(c), MakeRate: float32(max(c.MakeRate, 0)), Chained: c.NeighborUpdates, Frozen: frozen(c), SaveEvery: autosave,
 		Mode: c.Gamemode, ForceMode: c.ForceGamemode, OpLevel: c.OpLevel, FunctionLevel: &c.FunctionLevel,
 		SpawnProtection: c.SpawnProtection, NoCollisions: !c.PlayerCollisions, QuietConsole: !c.TellConsole, QuietRemote: !c.TellRemote,
-		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload,
+		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Relist: f.guests.Reload, Keep: f.keeper.Keep,
 		Known: accounts.known, Joined: accounts.joined, Advancements: game.Advancements{Disabled: c.DisabledAdvancements, Strict: c.StrictAdvancements, Unsaved: !c.Save.Advancements},
+		PauseAfter: c.PauseWhenEmpty, DoublingPortals: c.Exploits.PortalDuplication, Obituaries: game.Obituaries{Named: c.LogNamedDeaths, Villagers: c.LogVillagerDeaths},
 		Books: container.BookLimit{Page: c.BookPage, Share: c.BookShare},
 	}
 	if c.Unknown != nil {

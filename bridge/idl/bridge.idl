@@ -90,9 +90,10 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
 // clearTicks, viewDistance, simulationDistance, spawn ({pos: [I;x,y,z], yaw, pitch}), data (the PublicBukkitValues), folder (a path),
 // type (normal, flat, large_biomes or amplified), and loadedChunks and forcedChunks (long arrays with z in the upper half).
-// Fields of server.state: onlineMode, proxyOnlineMode, hardcore, whitelist, enforceWhitelist, allowFlight, allowNether, allowEnd (0 or 1),
+// Fields of server.state: onlineMode, proxyOnlineMode, hardcore, whitelist, enforceWhitelist, allowFlight, allowNether, allowEnd, paused (0 or 1), pauseWhenEmpty (seconds),
 // maxPlayers, port, viewDistance, simulationDistance, spawnProtection, idleTimeout, gameMode, tickTimes (nanoseconds, a long array), ip, motd, level (strings).
-// server.set takes whitelist, enforceWhitelist, maxPlayers, idleTimeout, gameMode and motd, until the server stops.
+// server.set takes whitelist, enforceWhitelist and idleTimeout, which server.properties keeps, and maxPlayers, gameMode, motd, pauseWhenEmpty and awake
+// (1 keeps the server from pausing), until the server stops.
 // world.get also has generated:x,z (1 for a chunk that is loaded or on the disk), world.set also has refresh (a chunk to send again, as above).
 // tickTimes begin with the newest tick.
 // Windows: 0 is the one a player always has, with menu -1, no title and the crafting grid with its result on top. view.open gives -1 when
@@ -512,6 +513,10 @@ struct PackInfo { name str; about text; own bool; enabled bool; problem str; sou
 op 704 data.packs(look bool) -> list<PackInfo> sync T3;
 // Lets a datapack count or not, a little later.
 op 705 data.enable(name str, on bool) main T3;
+
+// ---- the server itself ------------------------------------------------------------------------------------------------
+// Stops the server and runs the script of the settings, if there is one.
+op 740 server.restart() free oneway T2;
 
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }

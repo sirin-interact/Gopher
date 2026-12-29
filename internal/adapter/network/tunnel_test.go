@@ -3,7 +3,6 @@ package network
 import (
 	"bytes"
 	"context"
-	"net"
 	"net/netip"
 	"reflect"
 	"sync"
@@ -115,7 +114,7 @@ func withPlugins(t testing.TB, o Options, watches bool) (*Network, *door, *plugi
 	p.changed = sync.NewCond(&p.mu)
 	hub.Attach(p.take)
 	go p.run()
-	o.Tunnel = func(ctx context.Context, tcp *net.TCPConn, remote netip.AddrPort) (Tunnel, error) {
+	o.Tunnel = func(ctx context.Context, tcp Socket, remote netip.AddrPort) (Tunnel, error) {
 		c, err := hub.Accept(ctx, tcp, remote)
 		if c == nil {
 			return nil, err

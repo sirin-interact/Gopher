@@ -131,7 +131,7 @@ func TestLevels(t *testing.T) {
 	for level, want := range []string{
 		"help list me msg random tell trigger w gopher:about gopher:pl gopher:plugins gopher:ver gopher:version", "",
 		"attribute bossbar clear clone damage data defaultgamemode difficulty effect enchant execute experience fill forceload function gamemode gamerule give item kill locate loot particle playsound return ride rotate say schedule scoreboard seed setblock setworldspawn spawnpoint spreadplayers stopsound summon tag team teleport tellraw time title tp version weather worldborder xp",
-		"ban ban-ip banlist deop kick op pardon pardon-ip tick whitelist", "save-all save-off save-on stop gopher:reload",
+		"ban ban-ip banlist deop kick op pardon pardon-ip setidletimeout tick whitelist", "save-all save-off save-on stop gopher:reload",
 	} {
 		names := c.Names(anyone(level))
 		added := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return slices.Contains(before, name) })
@@ -331,6 +331,9 @@ func TestWhitelist(t *testing.T) {
 	g.says(t, c, "whitelist reload", "commands.whitelist.reloaded")
 	g.says(t, c, "whitelist off", "commands.whitelist.disabled")
 	g.says(t, c, "whitelist off", "commands.whitelist.alreadyOff")
+	g.says(t, c, "setidletimeout 5", "commands.setidletimeout.success(5)")
+	g.says(t, c, "setidletimeout 0", "commands.setidletimeout.success.disabled")
+	g.did(t, "idle for 5 minutes", "idle for 0 minutes")
 }
 
 func TestTeleport(t *testing.T) {

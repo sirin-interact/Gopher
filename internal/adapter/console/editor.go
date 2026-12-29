@@ -26,10 +26,20 @@ type editor struct {
 	history []string
 	recall  int // position in history, its length while nothing is recalled
 	draft   []rune
+
+	searching bool // for a line of the history
+	query     []rune
+	missing   bool // there is no such line
 }
 
 func (e *editor) press(k key) {
+	if e.searching && e.search(k) {
+		return
+	}
 	switch k {
+	case keySearch:
+		e.searching, e.query, e.missing = true, nil, false
+		e.draft = slices.Clone(e.line)
 	case keyLeft:
 		e.cursor = e.before(e.cursor)
 	case keyRight:
@@ -124,6 +134,39 @@ func (e *editor) remember(i int) {
 	e.cursor = len(e.line)
 }
 
+// search handles a key while the operator looks for an earlier line. It returns false for one that goes on with the line that was found.
+func (e *editor) search(k key) bool {
+	from := e.recall
+	switch {
+	case k == keySearch:
+		from--
+	case k == keyBackspace:
+		e.query = e.query[:max(0, len(e.query)-1)]
+		from = len(e.history) - 1
+	case k == keyLeave:
+		e.searching, e.recall, e.line, e.cursor = false, len(e.history), e.draft, len(e.draft)
+		return true
+	case k < ' ':
+		e.searching = false
+		return false
+	case len(e.query) < maxLine:
+		e.query = append(e.query, rune(k))
+	}
+	if len(e.query) == 0 {
+		return true
+	}
+	query := string(e.query)
+	for i := min(from, len(e.history)-1); i >= 0; i-- {
+		if at := strings.Index(e.history[i], query); at >= 0 {
+			e.recall, e.line = i, []rune(e.history[i])
+			e.cursor, e.missing = utf8.RuneCountInString(e.history[i][:at]), false
+			return true
+		}
+	}
+	e.missing = true
+	return true
+}
+
 // take returns the finished line and starts a new one.
 func (e *editor) take() string {
 	line := string(e.line)
@@ -133,7 +176,7 @@ func (e *editor) take() string {
 			e.history = slices.Delete(e.history, 0, 1)
 		}
 	}
-	e.line, e.draft, e.cursor, e.first, e.recall = nil, nil, 0, 0, len(e.history)
+	e.line, e.draft, e.cursor, e.first, e.recall, e.searching = nil, nil, 0, 0, len(e.history), false
 	return line
 }
 
@@ -178,9 +221,27 @@ func commonPrefix(a, b string) string {
 	return a[:n]
 }
 
+func textWidth(s string) (sum int) {
+	for _, r := range s {
+		sum += width(r)
+	}
+	return sum
+}
+
 // draw replaces the row of the cursor. The terminal keeps the position, because terminals disagree about the width of some characters.
 func (e *editor) draw(dst []byte, columns int) []byte {
-	room := max(columns-len(prompt)-1, 2)
+	head := prompt
+	if e.searching {
+		head = "(search)`" + string(e.query) + "': "
+		if e.missing {
+			head = "(nothing)`" + string(e.query) + "': "
+		}
+		for textWidth(head) > max(columns/2, len(prompt)) {
+			_, size := utf8.DecodeRuneInString(head)
+			head = head[size:]
+		}
+	}
+	room := max(columns-textWidth(head)-1, 2)
 	e.first = min(e.first, e.cursor)
 	used := 0
 	for i := e.cursor - 1; i >= e.first; i-- {
@@ -192,7 +253,7 @@ func (e *editor) draw(dst []byte, columns int) []byte {
 	for e.first < e.cursor && e.joined(e.first) {
 		e.first++
 	}
-	dst = append(dst, eraseLine+prompt...)
+	dst = append(append(dst, eraseLine...), head...)
 	used = 0
 	for i := e.first; i < len(e.line); i++ {
 		if i == e.cursor {

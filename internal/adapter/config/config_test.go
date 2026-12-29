@@ -133,7 +133,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 48+59+183 || count["silent"] != 7+19+15+4+6+21 {
+	if count["honoured"] != 48+59+183+22 || count["silent"] != 54 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -141,9 +141,9 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 		root         *yaml.Node
 		count        int
 	}{
-		{"server.properties", "", unsupported.properties, 17},
-		{"global", "", unsupported.global, 36},
-		{"world", "", unsupported.world, 87},
+		{"server.properties", "", unsupported.properties, 16},
+		{"global", "", unsupported.global, 42},
+		{"world", "", unsupported.world, 94},
 		{"spigot", "", unsupported.spigot, 2},
 		{"spigot", "world-settings.default.", unsupported.spigotWorld, 7},
 	} {
@@ -178,6 +178,24 @@ func eachLeaf(prefix string, table *yaml.Node, f func(key string, leaf *yaml.Nod
 			f(prefix+name, n)
 		}
 	})
+}
+
+func TestFormerNames(t *testing.T) {
+	_, log := one(t, "global", "commands.time-command-affects-all-worlds", "true")
+	if len(log.warn) != 1 || !strings.Contains(log.warn[0], ": commands.time-command-affects-all-worlds in "+globalPath) {
+		t.Errorf("%q", log.warn)
+	}
+	_, log = one(t, "world", "entities.behavior.nerf-pigmen-from-nether-portals", "true")
+	if len(log.warn) != 1 || !strings.Contains(log.warn[0], ": entities.behavior.nerf-pigmen-from-nether-portals in "+worldPath) {
+		t.Errorf("%q", log.warn)
+	}
+	if _, log = one(t, "world", "entities.behavior.nerf-pigmen-from-nether-portals", "false"); len(log.warn) != 0 {
+		t.Errorf("%q", log.warn)
+	}
+	c, _ := files{globalPath: "misc: {strict-advancement-dimension-check: true}\nadvancements: {strict-dimension-check: false}\n"}.load(t)
+	if c.StrictAdvancements {
+		t.Error("the former name wins")
+	}
 }
 
 func TestUnsupportedDefaultsAreSilent(t *testing.T) {
@@ -597,5 +615,26 @@ func TestHelpNeedsPlugins(t *testing.T) {
 		if want == "" && len(log.warn) > 0 || want != "" && (len(log.warn) != 1 || !strings.Contains(log.warn[0], want)) {
 			t.Errorf("%q: got %q", content, log.warn)
 		}
+	}
+}
+
+func TestAddressOfRCON(t *testing.T) {
+	for properties, want := range map[string]string{
+		"": "", "server-ip=10.0.0.1\n": "10.0.0.1", "server-ip=10.0.0.1\nrcon.ip=127.0.0.1 \n": "127.0.0.1", "rcon.ip=127.0.0.1\n": "127.0.0.1", "server-ip=::1\nrcon.ip=\n": "::1",
+	} {
+		if c, _ := (files{"server.properties": properties}).load(t); c.RCON.Host != want {
+			t.Errorf("%q: RCON listens on %q, want %q", properties, c.RCON.Host, want)
+		}
+	}
+}
+
+func TestSocketFile(t *testing.T) {
+	const properties = "server-ip=unix:/run/mc.sock\n"
+	c, _ := files{"server.properties": properties, "spigot.yml": "settings:\n  bungeecord: true\n"}.load(t)
+	if c.Address() != "unix:/run/mc.sock" || c.RCON.Host != "127.0.0.1" || c.Query.Host != "127.0.0.1" {
+		t.Errorf("%q, %+v, %+v", c.Address(), c.RCON, c.Query)
+	}
+	if _, err := load(Options{Version: newest, Log: &messages{}}, files{"server.properties": properties}.read); err == nil {
+		t.Error("everybody has the same address")
 	}
 }

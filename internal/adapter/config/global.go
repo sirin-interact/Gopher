@@ -21,10 +21,14 @@ type Global struct {
 	MovedWrongly     float64 // tolerated squared distance
 	PlayerCollisions bool
 	ChunkRate        float64 // chunks that a player gets in a second, negative for no limit
+	MakeRate         float64 // new chunks that are made for a player in a second, negative for no limit
+	LoadRate         float64 // chunks that are read for a player in a second, negative for no limit
 
 	TabCompletion       bool
 	NamespacedCommands  bool // list "plugin:command" too
 	LogCommands         bool
+	LogNamedDeaths      bool // of beings
+	LogVillagerDeaths   bool
 	ConsoleMayAll       bool // the console has every permission
 	SilentCommandBlocks bool
 	FreeCommands        []string // a player may repeat these without end
@@ -33,17 +37,23 @@ type Global struct {
 	NoPermission string // in MiniMessage
 	Unknown      *Reply // to a command that nobody knows, nil for the message of the game
 
+	// Exploits are bugs of the game that Paper mends unless the owner wants them.
+	Exploits struct{ PistonDuplication, PermanentBlocks, PortalDuplication bool }
+
 	// Blocks that keep their state whatever is next to them, as plugins that make blocks of their own want it.
 	FrozenBlocks struct{ Chorus, Mushrooms, Notes, Strings bool }
 
 	Highest       map[string]float64 // of attributes, where it is not that of the game
 	Timeout       time.Duration      // after which a server that hangs is ended, 0 for never
 	RestartScript string
+	// RestartOnCrash also runs the script when the server has crashed or hung.
+	RestartOnCrash bool
 
 	BookPage  int     // bytes that the first page of a book may have, 0 for no limit
 	BookShare float64 // of them for each page more than for the one before
 
 	AutoSaveInterval   int // ticks between saves of players and global data, 0 for never
+	PlayerSaveInterval int // ticks between saves of a player, negative for that of everything
 	CompressionLevel   int // -1 for the default of the library
 	ConnectionThrottle time.Duration
 	JoinsPerTick       int
@@ -99,11 +109,15 @@ func (s *settings) global(version string) Global {
 		MovedWrongly:     s.decimal("anticheat.moved-wrongly-threshold", 0.0625),
 		PlayerCollisions: s.flag("collisions.enable-player-collisions", true),
 		ChunkRate:        s.decimal("chunk-loading-basic.player-max-chunk-send-rate", 75),
+		MakeRate:         s.decimal("chunk-loading-basic.player-max-chunk-generate-rate", -1),
+		LoadRate:         s.decimal("chunk-loading-basic.player-max-chunk-load-rate", 100),
 
 		TabCompletion:       s.flag("commands.tab-completion", true),
 		SilentCommandBlocks: s.flag("commands.silent-command-block-console", false),
 		NamespacedCommands:  s.flag("commands.send-namespaced-commands", true),
 		LogCommands:         s.flag("logging.command-execution", true),
+		LogNamedDeaths:      s.flag("logging.named-living-entity-deaths", true),
+		LogVillagerDeaths:   s.flag("logging.villager-deaths", true),
 		ConsoleMayAll:       s.flag("console.has-all-permissions", false),
 
 		Kick: s.kick(version),
@@ -112,9 +126,10 @@ func (s *settings) global(version string) Global {
 
 		Highest:       s.highest(),
 		Timeout:       time.Duration(max(0, s.number("watchdog.timeout-seconds", 60, -1, math.MaxInt32))) * time.Second,
-		RestartScript: s.free("watchdog.restart-script", "./start.sh"),
+		RestartScript: s.free("watchdog.restart-script", "./start.sh"), RestartOnCrash: s.flag("watchdog.restart-on-crash", true),
 
 		AutoSaveInterval:   s.number("misc.auto-save-interval", 6000, 0, math.MaxInt32),
+		PlayerSaveInterval: s.number("players.auto-save.rate", -1, -1, math.MaxInt32),
 		CompressionLevel:   -1,
 		ConnectionThrottle: time.Duration(max(0, s.number("misc.connection-throttle", 4000, -1, math.MaxInt32))) * time.Millisecond,
 		JoinsPerTick:       s.number("misc.max-joins-per-tick", 5, 1, math.MaxInt32),
@@ -149,6 +164,9 @@ func (s *settings) global(version string) Global {
 			Online:  s.flag("proxies.bungee-cord.online-mode", true),
 		},
 	}
+	g.Exploits.PistonDuplication = s.flag("unsupported-settings.allow-piston-duplication", false)
+	g.Exploits.PermanentBlocks = s.flag("unsupported-settings.allow-permanent-block-break-exploits", false)
+	g.Exploits.PortalDuplication = s.flag("unsupported-settings.allow-unsafe-end-portal-teleportation", false)
 	g.FrozenBlocks.Chorus = s.flag("block-updates.disable-chorus-plant-updates", false)
 	g.FrozenBlocks.Mushrooms = s.flag("block-updates.disable-mushroom-block-updates", false)
 	g.FrozenBlocks.Notes = s.flag("block-updates.disable-noteblock-updates", false)

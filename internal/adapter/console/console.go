@@ -34,8 +34,9 @@ type Options struct {
 	In, Out *os.File
 	Colour  *bool // nil: when Out is a terminal
 
-	NoInput  bool // read nothing
-	NoEditor bool // read plain lines
+	NoInput  bool   // read nothing
+	NoEditor bool   // read plain lines
+	History  string // file for the typed lines, empty for none
 	// Interrupt is called for Ctrl+C in the editor, which gets no signal.
 	Interrupt func()
 }
@@ -49,6 +50,7 @@ type Console struct {
 	columns   func() int
 	interrupt func()
 	restore   []func()
+	history   history
 
 	mu        sync.Mutex
 	editor    *editor // nil without one
@@ -92,6 +94,7 @@ func Open(o Options) *Console {
 	if terminal && typed && !o.NoEditor && err == nil && columns > 0 {
 		if old, err := term.MakeRaw(int(o.In.Fd())); err == nil {
 			c.restore = append(c.restore, func() { _ = term.Restore(int(o.In.Fd()), old) })
+			c.history = history{o.History}
 			c.edit(o.In)
 			return c
 		}
@@ -242,7 +245,8 @@ func (c *Console) wait(d time.Duration) bool {
 }
 
 func (c *Console) edit(in io.Reader) {
-	c.editor = &editor{}
+	c.editor = &editor{history: c.history.load()}
+	c.editor.recall = len(c.editor.history)
 	c.redraw()
 	go c.readKeys(in)
 }
@@ -268,6 +272,9 @@ func (c *Console) press(k key) {
 	}
 	line, entered := c.change(k)
 	if entered {
+		if strings.TrimSpace(line) != "" {
+			c.history.add(line)
+		}
 		c.send(line)
 	}
 }

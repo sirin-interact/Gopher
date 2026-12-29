@@ -3,6 +3,7 @@ package cmds
 import (
 	"fmt"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -458,6 +459,7 @@ func (g *game) Kick(p Player, reason text.Text) {
 }
 func (g *game) Whitelisted() (on, enforced bool) { return g.whitelist, g.enforced }
 func (g *game) SetWhitelist(on bool)             { g.whitelist = on }
+func (g *game) SetIdleTimeout(minutes int)       { g.note("idle for %d minutes", minutes) }
 func (g *game) ReloadWhitelist() error           { return nil }
 func (g *game) Changed(p Player)                 { g.note("new level for %s", p.Login()) }
 
@@ -471,9 +473,11 @@ func (g *game) Find(name string, done func(port.Profile, bool)) {
 	answer()
 }
 
+var codes = regexp.MustCompile("§.")
+
 func (g *game) env() Env {
 	return Env{
-		Data: g.data, Lang: lang, Print: func(s string) { g.console = append(g.console, s) }, Players: g, Entities: g, Components: testComponents{g.data},
+		Data: g.data, Lang: lang, Print: func(s string) { g.console = append(g.console, codes.ReplaceAllString(s, "")) }, Players: g, Entities: g, Components: testComponents{g.data},
 		Levels: func() []*tick.Level { return g.levels }, Chat: g, Modes: g, Mover: g, Inventories: g, Blocks: editor{g}, Spawner: g, Vitals: g,
 		Experience: experience{}, Rules: g, Clocks: g, Weather: g, Difficulty: g, Spawns: g, Borders: g, Saver: saver{g}, Scoreboard: g.boards, Version: "1.2.3",
 		Access: &Access{Ops: &list{}, Whitelist: &list{}, Bans: &list{}, AddressBans: &list{}, Door: g, Profiles: g, OpLevel: 4},

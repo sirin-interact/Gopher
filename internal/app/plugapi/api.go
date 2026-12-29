@@ -91,6 +91,8 @@ type Game struct {
 	Enforce    func(whitelist bool)  // also against those who are in already
 	WelcomeAs  func(m entities.Mode) // new players
 	Protect    func(blocks int)      // the spawn
+	PauseAfter func(seconds int)     // without players
+	Awake      func(on bool)         // the server does not pause at all
 
 	Chunks  Chunks
 	Blocks  Blocks
@@ -108,6 +110,7 @@ type Game struct {
 	Borders    cmds.Borders
 	Saver      cmds.Saver
 	Stop       func() // on any goroutine
+	Restart    func() // like Stop, and the server comes back when its owner has a script for that
 	// QuietRemote keeps operators from reading what senders from outside do.
 	QuietRemote bool
 	// Unknown answers a command that nobody knows, nil for the message of the game. An empty one is not sent.
@@ -141,6 +144,8 @@ type About struct {
 type Properties struct {
 	ProxyOnline, EnforceWhitelist, AllowNether, AllowEnd bool
 	Port, SpawnProtection                                int32
+	PauseAfter                                           int32 // seconds without players
+	Paused                                               bool
 	Mode                                                 uint8 // of new players
 	IP, MOTD                                             string
 }

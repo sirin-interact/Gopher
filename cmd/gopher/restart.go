@@ -4,13 +4,19 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 
 	"github.com/sirin-interact/gopher/internal/app/server"
+	"github.com/sirin-interact/gopher/internal/platform/log"
 	"github.com/sirin-interact/gopher/internal/platform/proc"
 )
+
+// comeback is how the server starts again.
+type comeback struct {
+	script  string
+	onCrash bool
+}
 
 // restart stops the server and brings it back: with the script of the settings, or without one in the same console.
 func (s *site) restart() {
@@ -18,26 +24,37 @@ func (s *site) restart() {
 	s.server.Stop(server.Restart)
 }
 
-// comeBack leaves the script behind when this process ends, if there is one.
-func (s *site) comeBack() {
-	about, err := os.Stat(s.settings.RestartScript)
-	if err != nil || about.IsDir() {
-		s.terminal.again = true
+// comeBack runs the script after a restart, and after the end of a server that had begun and then crashed or hung.
+func (s *site) comeBack(code int) {
+	how, asked := s.returning.Load(), s.returns.Load()
+	about, err := os.Stat(how.script)
+	switch found := err == nil && !about.IsDir(); {
+	case asked && !found:
+		s.again.Store(true)
+		return
+	case !asked && (!found || code != server.ExitCrashed || !s.running.Load() || !how.onCrash):
 		return
 	}
-	path, err := filepath.Abs(s.settings.RestartScript)
+	if s.left.CompareAndSwap(false, true) {
+		runScript(how.script, s.log)
+	}
+}
+
+// runScript leaves the script behind when this process ends.
+func runScript(script string, logger log.Logger) {
+	path, err := filepath.Abs(script)
 	if err == nil {
-		c := exec.Command("sh", path)
 		if runtime.GOOS == "windows" {
-			c = exec.Command("cmd", "/c", "start", "Minecraft server", path)
+			err = proc.Leave("cmd", "/c", "start", "Minecraft server", path)
+		} else {
+			err = proc.Leave("sh", path)
 		}
-		err = c.Start()
 	}
 	if err != nil {
-		s.log.Errorf("%s does not start: %v", s.settings.RestartScript, err)
+		logger.Errorf("%s does not start: %v", script, err)
 		return
 	}
-	s.log.Infof("Started %s", s.settings.RestartScript)
+	logger.Infof("Started %s", script)
 }
 
 // startAgain runs the program with the same arguments in the place of this one. That may be a newer program by now.

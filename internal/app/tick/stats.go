@@ -73,7 +73,12 @@ func (e *Engine) Stats() Stats {
 		return s
 	}
 	for i, w := range windows {
-		s.MSPT[i] = m.workSum[i] / time.Duration(min(m.ticks, w))
+		n := min(m.ticks, w)
+		s.MSPT[i], s.Least[i] = m.workSum[i]/time.Duration(n), m.work[(m.ticks-1)%longWindow]
+		for back := range n {
+			took := m.work[(m.ticks-1-back)%longWindow]
+			s.Least[i], s.Most[i] = min(s.Least[i], took), max(s.Most[i], took)
+		}
 	}
 	recent := time.Duration(min(m.ticks, shortWindow))
 	for i, sum := range m.phaseSum {

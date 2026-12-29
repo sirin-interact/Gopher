@@ -25,6 +25,7 @@ func (p *Pace) Normal() bool { return !p.Frozen || p.Steps > 0 }
 // pacer changes how time passes. Only the tick goroutine uses it.
 type pacer struct {
 	Pace
+	resting  bool // nobody is there
 	before   bool // time was frozen when the sprint began
 	ran      int  // ticks of the sprint so far
 	since    time.Duration
@@ -58,6 +59,9 @@ func (e *Engine) Freeze(on bool) {
 	e.pace.Frozen = on
 	e.told(false)
 }
+
+// Rest stops everything but players as well, and is not part of the pace that commands show and change.
+func (e *Engine) Rest(on bool) { e.pace.resting = on }
 
 // Step lets some ticks count although time is frozen. It reports false when it is not.
 func (e *Engine) Step(ticks int) bool {
@@ -112,7 +116,7 @@ func (e *Engine) finishSprint() {
 
 // begin decides what the next tick does.
 func (p *pacer) begin(t *Tick) {
-	if t.Still = !p.Normal(); p.Steps > 0 {
+	if t.Still = p.resting || !p.Normal(); p.Steps > 0 {
 		p.Steps--
 	}
 }

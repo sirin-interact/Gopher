@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x11524a72e838a727
+const Schema uint64 = 0x6d84f329126e907c
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -1090,6 +1090,7 @@ var ops = [785]Op{
 	703: {Name: "data.renew", Thread: Sync, Oneway: false, run: opDataRenew},
 	704: {Name: "data.packs", Thread: Sync, Oneway: false, run: opDataPacks},
 	705: {Name: "data.enable", Thread: Main, Oneway: false, run: opDataEnable},
+	740: {Name: "server.restart", Thread: Free, Oneway: true, run: opServerRestart},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -3881,6 +3882,15 @@ func opDataEnable(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	err := core.DataEnable(name, on)
+	res.Reset()
+	return err
+}
+
+func opServerRestart(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.ServerRestart()
 	res.Reset()
 	return err
 }

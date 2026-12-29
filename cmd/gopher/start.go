@@ -60,7 +60,7 @@ func start(line cli.Line) (code int, again bool) {
 	signal.Ignore(syscall.SIGPIPE) // a panel that goes away must not take the server with it
 	signal.Notify(t.signals, stopSignals()...)
 	t.screen = console.Open(console.Options{
-		In: os.Stdin, Out: os.Stdout, Colour: line.Colour, NoInput: line.NoConsole, NoEditor: line.NoEditor, Interrupt: func() {
+		In: os.Stdin, Out: os.Stdout, Colour: line.Colour, NoInput: line.NoConsole, NoEditor: line.NoEditor, History: ".console_history", Interrupt: func() {
 			select {
 			case t.signals <- os.Interrupt:
 			default:
@@ -85,6 +85,9 @@ func start(line cli.Line) (code int, again bool) {
 		reason = ", because " + reason
 	}
 	t.logger.Infof("Starting Gopher %s for Minecraft %s%s", buildinfo.String(), version, reason)
+	if proc.Privileged() {
+		t.logger.Warnf("This server runs as root or administrator, so a hole in a plugin is a hole in the whole machine. Give it a user of its own")
+	}
 	for _, note := range line.Notes {
 		t.logger.Warnf("%s", note)
 	}
@@ -115,6 +118,11 @@ func boot(line cli.Line, t *terminal) (code int, err error) {
 	}
 	if err := settings.WriteMissing(); err != nil {
 		t.logger.Warnf("%v", err)
+	}
+	if folder := cmp.Or(line.Plugins, "plugins"); !line.NoPlugins {
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			t.logger.Warnf("There is no folder for plugins: %v", err)
+		}
 	}
 	agreed, err := config.EULA(".")
 	if err != nil {
