@@ -7,6 +7,7 @@ Read [getting started](getting-started.md) first. It has the download and the fi
 - [Docker](#docker)
 - [Pterodactyl](#pterodactyl)
 - [Other panels](#other-panels)
+- [Programs that manage the server](#programs-that-manage-the-server)
 - [Restarts](#restarts)
 
 ## Linux with systemd
@@ -86,6 +87,22 @@ Users cannot change the start command of a server with another egg. An administr
 A start line for Paper works too: `./gopher java -Xmx4G -jar paper.jar nogui`. The memory in it is that of the plugins.
 
 The environment variable `GOPHER_MINECRAFT` chooses the Minecraft version where the start line cannot be changed.
+
+## Programs that manage the server
+
+The management protocol of Minecraft (JSON-RPC over a WebSocket) can kick, ban and list players, change settings and game rules, save and stop. RCON works as well. In `server.properties`:
+
+```properties
+management-server-enabled=true
+management-server-host=localhost
+management-server-port=25585
+management-server-tls-keystore=keystore.p12
+management-server-tls-keystore-password=the password of the file
+```
+
+At the first start the server puts a new `management-server-secret` into the file. Programs send it in the header `Authorization: Bearer <secret>`. Web pages use the subprotocol `minecraft-v1` instead, and only those in `management-server-allowed-origins` may connect.
+
+Without a keystore the management server stays off, because everybody on the way could read the secret. If all programs run on the same machine, `management-server-tls-enabled=false` is enough. The port must not be open to the internet then.
 
 ## Restarts
 

@@ -30,6 +30,7 @@ final class HollowLevels {
     private final OfficialData data;
     private final Object server;
     private final Object store;
+    private final Object containers;
     private final Map<World, Object> levels = new HashMap<>();
     private final Map<World, Crowd> crowds = new ConcurrentHashMap<>();
 
@@ -42,8 +43,14 @@ final class HollowLevels {
             }
         }
         this.data = data;
+        containers = callStatic(type("world.level.chunk.PalettedContainerFactory"), "create", data.access);
         this.server = server;
         this.store = store;
+    }
+
+    /** What makes the sections of chunks. */
+    Object containers() {
+        return containers;
     }
 
     synchronized Object of(World world) {
@@ -64,6 +71,7 @@ final class HollowLevels {
     synchronized void forget(World world) {
         levels.remove(world);
         crowds.remove(world);
+        LevelChunks.forget(world);
     }
 
     private Object build(World world) {
@@ -84,6 +92,7 @@ final class HollowLevels {
         set(level, "damageSources", create(type("world.damagesource.DamageSources"), data.access));
         set(level, "levelData", levelData);
         set(level, "serverLevelData", levelData);
+        set(level, "palettedContainerFactory", containers);
         set(level, "chunkSource", chunks);
         set(level, "bukkitWorld", world);
         set(level, "environmentAttributes",

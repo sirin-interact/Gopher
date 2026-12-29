@@ -159,6 +159,12 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 	}
 	s.setPlace(e, to.Pos, to.Rot)
 	s.enter(e, to.Level)
+	if carried(e) {
+		x := e.Logic.(*Projectile)
+		if by := s.throwerOf(e, x); by != nil {
+			s.follow(e, by, x)
+		}
+	}
 	return e
 }
 

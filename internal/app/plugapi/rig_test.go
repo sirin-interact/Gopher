@@ -115,6 +115,7 @@ func (h *host) Compose([]byte, bool) ([]byte, error)         { return nil, h.los
 func (h *host) Disable() error                               { return h.lost }
 func (h *host) Enable(bool) error                            { return h.lost }
 func (h *host) Load() ([]string, error)                      { return nil, h.lost }
+func (h *host) Turn() error                                  { return h.lost }
 func (h *host) Dump() error                                  { return h.lost }
 
 func (h *host) Command(sender int32, line string) (bool, error) {

@@ -423,7 +423,7 @@ op 580 block.power(w world, p pos, face u8, strong bool) -> i32 sync loads T3;
 op 581 block.lid(w world, p pos, open bool) -> bool main loads T3;
 op 582 block.fertilize(w world, p pos) -> bool main loads T3;
 // The blocks of a tree that could grow there, none when it cannot. It does not change the world.
-op 583 world.tree(at Loc, species u8, seed i64) -> list<BlockSet> main loads T3;
+op 583 world.tree(at Loc, species u8, seed i64) -> list<BlockSet> sync loads T3;
 
 // ---- maps -----------------------------------------------------------------------------------------------------------
 // The world is -1 when it is not open. Marks count from the middle of the map in half pixels, a turn is a sixteenth of a circle, and types are ids of
@@ -545,9 +545,27 @@ op 704 data.packs(look bool) -> list<PackInfo> sync T3;
 // Lets a datapack count or not, a little later.
 op 705 data.enable(name str, on bool) main T3;
 
+// ---- what the code of the game makes for editors --------------------------------------------------------------------------
+// All of this can take seconds, for which the caller waits.
+enum Old : u8 { blockState, item, biome, blockEntity, entity, chunk }
+// Brings one thing of an older version up to date. The first three are texts and the others files with a compound. Blocks look like
+// minecraft:oak_log[axis=x]. Nothing comes back for what the game does not know.
+op 890 data.fix(kind u8, from i32, thing bytes) -> bytes sync T3;
+// Blocks that would be different with a feature or structure of the game at a place, and a file with {tiles, entities}, each with its place.
+struct Drawing { blocks list<BlockSet>; rest bytes; }
+// Nothing when the game does not want to put it there.
+op 891 world.draw(w world, at pos, structure bool, name str, seed i64) -> opt<Drawing> sync T3;
+// A chunk as it was when it was new, with its lowest section first. tiles is a file with {tiles}.
+struct NewChunk { x i32; z i32; blocks list<bytes>; biomes list<bytes>; tiles bytes; }
+// Makes chunks once more without a change of the world. Without a seed they are those of this world. Unsupported where a plugin makes the land.
+op 892 world.remake(w world, seed opt<i64>, x list<i32>, z list<i32>) -> list<NewChunk> sync T3;
+
 // ---- the server itself ------------------------------------------------------------------------------------------------
 // Stops the server and runs the script of the settings, if there is one.
 op 740 server.restart() free oneway T2;
+// The packets of a player wait for work on the server thread, so call 894 is wanted before the next tick.
+op 893 server.turn() free oneway T3;
+call 894 turn();
 // ---- players between two servers and before the game -----------------------------------------------------------------
 op 800 guest.dialog(id i32, d nbt) free oneway T2;
 op 801 guest.pack(id i32, pack uuid, url str, sha1 str, forced bool, prompt opt<text>) free oneway T2;
@@ -645,7 +663,7 @@ event 35 PlayerInteractEntity main cancel E1 { p player; id entity; hand u8; at 
 event 36 WorldLoad main E1 { w world; }
 // tips are what clients show beside the words, in the same order. An empty one shows nothing, and so do words that have none.
 event 37 AsyncTabComplete async cancel E1 { sender entity; line str; mut done bool; mut list list<str>; mut tips list<text>; }
-event 38 AsyncPlayerPreLogin async E1 { mut profile Profile; address str; host str; transferred bool; mut result u8; mut kick text; }
+event 38 AsyncPlayerPreLogin async E1 { mut profile Profile; address str; host str; transferred bool; mut result u8; mut kick text; id i32; }
 event 39 EntityDeath main cancel E1 { id entity; type i32; by entity; direct entity; at opt<Loc>; mut drops list<item>; mut xp i32; mut health f64; mut cry DeathCry; }
 event 40 SignChange main cancel E1 { p player; w world; block pos; front bool; mut lines list<text>; }
 event 41 InventoryMoveItem main cancel E1 { from inv; to inv; mut it item; pull bool; }
@@ -701,7 +719,7 @@ event 103 UnknownCommand main E2 { sender entity; line str; mut message opt<text
 // client is the protocol of who asks. The icon is a PNG or nothing, the sample are the players that a client shows by name. With -1 players online, clients see no number at all.
 event 104 ServerListPing async E2 { address str; host str; mut motd text; mut max i32; mut online i32; mut icon bytes; mut version str; mut protocol i32; mut sample list<Profile>; mut hidden bool; client i32; }
 event 105 BlockRedstone main E2 { w world; block pos; old u8; mut now u8; }
-event 106 EntityPortal main cancel E2 { id entity; from Loc; mut to Loc; mut search i32; through bool; }
+event 106 EntityPortal main cancel E2 { id entity; from Loc; mut to Loc; mut search i32; through bool; gateway bool; }
 event 107 ExplosionPrime main cancel E2 { id entity; mut radius f32; mut fire bool; }
 // The last two count for the next offers of the same window: from how many levels on it refuses, and whether enchantments may get any level.
 event 108 PrepareAnvil main E2 { p player; view i32; mut result item; mut cost i32; mut materials i32; mut most i32; mut beyond bool; }

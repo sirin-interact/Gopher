@@ -16,11 +16,19 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
-// lent are the rights that a sign lends to those who click on it. They do not read what its commands say.
-type lent struct{ player }
+// lent are the rights that a sign lends to those who click on it. They read at most why its commands fail.
+type lent struct {
+	player
+	told bool
+}
 
 func (lent) May(level int, _ string) bool { return level <= gamemasters }
-func (lent) Send(text.Text)               {}
+
+func (l lent) Send(t text.Text) {
+	if l.told {
+		l.player.Send(t)
+	}
+}
 
 // signed does what a line of a sign asks for when somebody clicks on it.
 func (g *Game) signed(p blocks.Player, at blocks.Place, front bool, click *nbt.Compound) {
@@ -61,6 +69,7 @@ func (g *Game) signOrder(p *person, at blocks.Place, front bool, line string) {
 		return
 	}
 	src := cmds.PlayerSource(player{p}, at.Level)
-	src.Sender, src.Pos, src.Rot, src.Quiet, src.Unlogged = lent{player{p}}, block.Middle(at.Pos), geom.Rot{}, true, true
+	src.Sender, src.Pos, src.Rot = lent{player{p}, g.land(at.Level).settings.ToldSigns}, block.Middle(at.Pos), geom.Rot{}
+	src.Quiet, src.Unlogged, src.Sullen = true, true, true
 	g.commands.Run(src, line)
 }

@@ -4,20 +4,26 @@ import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Sound;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.Container;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.MenuType;
 import org.bukkit.inventory.meta.MapMeta;
 import org.bukkit.map.MapCanvas;
 import org.bukkit.map.MapCursor;
@@ -78,9 +84,21 @@ final class Rummage {
     void run(Block chest) throws ReflectiveOperationException {
         blocks(chest);
         constants();
+        places(chest);
         texts();
         people();
         maps();
+        note();
+    }
+
+    /** Sends a message that the game does not know. */
+    private void note() throws ReflectiveOperationException {
+        Object id = invoke(CRAFT + "util.CraftNamespacedKey", "toMinecraft", new NamespacedKey("snoop", "note"));
+        Class<?> message = Class.forName("net.minecraft.network.protocol.common.custom.DiscardedPayload");
+        Object payload = message.getConstructor(id.getClass(), byte[].class).newInstance(id, "a note".getBytes(StandardCharsets.UTF_8));
+        Class<?> packet = Class.forName("net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket");
+        Object listener = SnoopPlugin.field(invoke(player, "getHandle"), "connection");
+        invoke(listener, "send", packet.getConstructors()[0].newInstance(payload));
     }
 
     private void blocks(Block chest) throws ReflectiveOperationException {
@@ -102,6 +120,38 @@ final class Rummage {
         invoke(level, "destroyBlock", invoke(above, "getPosition"), false, null, 1);
         expect("The block above", Material.AIR, above.getType());
         invoke(level, "levelEvent", null, 2001, position, 1);
+        chunks(level, above, position, state);
+    }
+
+    /** Many plugins read and change whole areas this way, because it is faster on other servers. */
+    private void chunks(Object level, Block above, Object position, Object state) throws ReflectiveOperationException {
+        int x = above.getX() >> 4;
+        int z = above.getZ() >> 4;
+        Object chunk = invoke(level, "getChunk", x, z);
+        expect("The chunk", chunk, invoke(invoke(level, "getChunkSource"), "getChunkNow", x, z));
+        expect("A chunk far away", true, invoke(invoke(level, "getChunkSource"), "getChunkNow", x + 5000, z) == null);
+        expect("The block in the chunk", state, invoke(chunk, "getBlockState", position));
+        expectText("The content in the chunk", "Chest", invoke(chunk, "getBlockEntity", position));
+        expect("The number of contents", above.getChunk().getTileEntities().length, ((Map<?, ?>) invoke(chunk, "getBlockEntities")).size());
+        Object place = invoke(above, "getPosition");
+        Object air = invoke(chunk, "getBlockState", place);
+        expect("What was there", air, invoke(chunk, "setBlockState", place, state, 0));
+        expect("The block above", Material.CHEST, above.getType());
+        int index = (int) invoke(chunk, "getSectionIndex", above.getY());
+        Object section = ((Object[]) invoke(chunk, "getSections"))[index];
+        int[] in = {above.getX() & 15, above.getY() & 15, above.getZ() & 15};
+        expect("The block in the section", state, invoke(section, "getBlockState", in[0], in[1], in[2]));
+        expect("The empty section", false, invoke(section, "hasOnlyAir"));
+        invoke(section, "setBlockState", in[0], in[1], in[2], air);
+        expect("The block above", Material.AIR, above.getType());
+        above.setType(Material.STONE);
+        section = invoke(chunk, "getSection", index);
+        expectText("The stone in the section", "stone", invoke(section, "getBlockState", in[0], in[1], in[2]));
+        Object heights = Enum.valueOf(Class.forName("net.minecraft.world.level.levelgen.Heightmap$Types").asSubclass(Enum.class), "WORLD_SURFACE");
+        expect("The height of the chunk", above.getY(), invoke(chunk, "getHeight", heights, in[0], in[2]));
+        expect("The height of the level", above.getY() + 1, invoke(level, "getHeight", heights, above.getX(), above.getZ()));
+        invoke(invoke(level, "getChunkSource"), "blockChanged", place);
+        above.setType(Material.AIR);
     }
 
     private void constants() throws ReflectiveOperationException {
@@ -120,11 +170,44 @@ final class Rummage {
         NamespacedKey key = new NamespacedKey("snoop", "key");
         String keys = CRAFT + "util.CraftNamespacedKey";
         expect("The key", key, invoke(keys, "fromMinecraft", invoke(keys, "toMinecraft", key)));
+        both("CraftSound", Sound.ENTITY_CAT_AMBIENT);
+        both("entity.CraftEntityType", EntityType.ZOMBIE);
+        both("potion.CraftPotionEffectType", PotionEffectType.SPEED);
+        String kinds = CRAFT + "entity.CraftEntityType";
+        expectText("The kind", "zombie", invoke(kinds, "bukkitToMinecraft", EntityType.ZOMBIE));
+        expect("The kind of an item", Material.STICK, invoke(CRAFT + "inventory.CraftItemType", "minecraftToBukkit",
+                invoke(CRAFT + "util.CraftMagicNumbers", "getItem", Material.STICK)));
+        expect("The window", invoke(CRAFT + "inventory.CraftMenuType", "bukkitToMinecraft", MenuType.GENERIC_9X4),
+                invoke(CRAFT + "inventory.CraftContainer", "getNotchInventoryType", Bukkit.createInventory(null, 36)));
         ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
         sword.addEnchantment(Enchantment.SHARPNESS, 3);
         sword.editMeta(meta -> meta.getPersistentDataContainer().set(key, PersistentDataType.INTEGER, 7));
         String stacks = CRAFT + "inventory.CraftItemStack";
         expect("The sword", sword, invoke(stacks, "asBukkitCopy", invoke(stacks, "asNMSCopy", sword)));
+    }
+
+    private void both(String converter, Object constant) throws ReflectiveOperationException {
+        Object official = invoke(CRAFT + converter, "bukkitToMinecraft", constant);
+        expect("There and back", constant, invoke(CRAFT + converter, "minecraftToBukkit", official));
+        Object holder = invoke(CRAFT + converter, "bukkitToMinecraftHolder", constant);
+        expect("The held one", official, invoke(holder, "value"));
+    }
+
+    private void places(Block block) throws ReflectiveOperationException {
+        String locations = CRAFT + "util.CraftLocation";
+        Location at = block.getLocation().add(0.5, 0.25, 0.75);
+        Object level = invoke(block.getWorld(), "getHandle");
+        Object exact = invoke(locations, "toVec3", at);
+        expect("The place", at, invoke(locations, "toBukkit", exact, block.getWorld()));
+        expect("The place", at, invoke(locations, "toBukkit", exact, level));
+        expect("The block at the place", invoke(block, "getPosition"), invoke(locations, "toBlockPosition", at));
+        expect("The place in all worlds", block.getLocation(), invoke(locations, "fromGlobalPos", invoke(locations, "toGlobalPos", at)));
+        expect("The vector", at.toVector(), invoke(CRAFT + "util.CraftVector", "toBukkit", exact));
+        String blocks = CRAFT + "block.CraftBlock";
+        expect("The same block", block, invoke(blocks, "at", level, invoke(block, "getPosition")));
+        expect("The state", invoke(block.getState(), "getHandle"), invoke(block, "getNMS"));
+        expect("The place of the state", invoke(block, "getPosition"), invoke(block.getState(), "getPosition"));
+        expect("The side", BlockFace.EAST, invoke(blocks, "notchToBlockFace", invoke(blocks, "blockFaceToNotch", BlockFace.EAST)));
     }
 
     private void texts() throws ReflectiveOperationException {

@@ -99,6 +99,8 @@ type Helper struct {
 	grudge   time.Duration
 	room     chan struct{} // holds a value for each call, and as many as fit for one that may have crashed the JVM before
 	filling  chan struct{} // holds a value while somebody fills room
+	names    *names
+	twins    twins
 
 	mu      sync.Mutex
 	places  map[key.Key]*opened      // the worlds by the names of their dimensions
@@ -137,7 +139,7 @@ func New(o Options) *Helper {
 		o.Running = func(bool) {}
 	}
 	return &Helper{
-		o: o, places: map[key.Key]*opened{}, ending: map[string]chan struct{}{}, farewell: farewell, room: make(chan struct{}, mostCalls),
+		names: newNames(o.Dir, o.Data), o: o, places: map[key.Key]*opened{}, ending: map[string]chan struct{}{}, farewell: farewell, room: make(chan struct{}, mostCalls),
 		filling: make(chan struct{}, 1), refused: map[[sha256.Size]byte]refusal{}, grudge: grudge,
 	}
 }
@@ -223,16 +225,20 @@ func (h *Helper) Parallel() int { return 4 * h.o.Threads }
 
 // Generate finishes a chunk that is new or only begun. It reads the chunks around it from the disk but never changes them.
 func (h *Helper) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
-	if !h.has(d.Key) {
+	return h.generate(ctx, d.Key, d, p)
+}
+
+func (h *Helper) generate(ctx context.Context, place key.Key, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	if !h.has(place) {
 		return nil, nil, ErrNoWorld
 	}
-	request := appendText(nil, string(d.Key))
+	request := appendText(nil, string(place))
 	request = binary.BigEndian.AppendUint32(request, uint32(p.X))
 	request = binary.BigEndian.AppendUint32(request, uint32(p.Z))
 	var c *world.Column
 	var entities []*nbt.Compound
 	err := h.ask(ctx, makeChunk, request, func(ctx context.Context, s *session, answer []byte) error {
-		names, err := s.numbers(ctx, h.o.Data, d.Key)
+		names, err := s.numbers(ctx, h.o.Data, place)
 		if err != nil {
 			return err
 		}
@@ -422,6 +428,23 @@ func (h *Helper) Entities(ctx context.Context, from int32, data []byte) ([]byte,
 // Structure upgrades the file of a structure.
 func (h *Helper) Structure(ctx context.Context, from int32, data []byte) ([]byte, error) {
 	return h.upgrade(ctx, upgradeStructure, append(binary.BigEndian.AppendUint32(nil, uint32(from)), data...))
+}
+
+// Fix upgrades one thing that is not in a file of its own. The names of blocks, items and biomes are looked up only once.
+func (h *Helper) Fix(ctx context.Context, kind port.OldKind, from int32, thing []byte) ([]byte, error) {
+	named := kind <= port.OldBiome
+	if named {
+		if now, ok := h.names.find(kind, from, string(thing)); ok {
+			return []byte(now), nil
+		}
+	}
+	data, err := h.upgrade(ctx, upgradeThing, append(binary.BigEndian.AppendUint32([]byte{byte(kind)}, uint32(from)), thing...))
+	if err == nil && named {
+		if err := h.names.add(kind, from, string(thing), string(data)); err != nil {
+			h.o.Log.Warn("Cannot keep the names of older versions", "error", err)
+		}
+	}
+	return data, err
 }
 
 // Statistics upgrades the file with the statistics of a player, which is JSON.

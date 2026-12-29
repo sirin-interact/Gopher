@@ -153,7 +153,7 @@ func (t *takeover) bring(ctx context.Context) error {
 	if w.version > t.Version.Data {
 		return &store.VersionError{Name: w.name, Have: w.version, Want: t.Version.Data}
 	}
-	r := record{Software: w.software(), From: w.name, To: t.Version.Name, Version: t.Version.Data, Seed: w.seed(), Converted: true, Place: t.world.To}
+	r := record{Software: w.software(), From: w.name, To: t.Version.Name, Version: t.Version.Data, Seed: w.seed(), Linear: w.linear, Converted: true, Place: t.world.To}
 	files, err := t.begin(ctx, w, &r, true)
 	if err != nil {
 		return err
@@ -270,6 +270,7 @@ func (t *takeover) addToReport(r record) error {
 	default:
 		fmt.Fprintf(&p, "  %s was saved by Minecraft %s with %s. Its files stay as they are.\n", t.Dir, r.From, r.Software)
 	}
+	p.formats(r)
 	switch {
 	case r.Backup == "":
 		fmt.Fprintf(&p, "  There is no backup of it.\n")

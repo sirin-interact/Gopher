@@ -98,11 +98,15 @@ func (c *Commands) conditions(name string, x *command.Node, unless bool) *comman
 				c.test(command.Word("all"), x, unless, true, c.sameBlocks), c.test(command.Word("masked"), x, unless, true, c.sameBlocks))))))
 	}
 	if env.BlockData != nil || env.Slots != nil {
-		word.Then(command.Word("items").Then(c.pockets("sourcePos", "source", func(at *command.Node, find pocketFinder) {
+		place, who := "pos", "entities"
+		if c.plainNames() {
+			place, who = "source", "source"
+		}
+		word.Then(command.Word("items").Then(c.pockets(place, who, func(at *command.Node, find pocketFinder) {
 			at.Then(command.Arg("slots", command.ItemSlots(d)).Then(count(command.Arg("item_predicate", command.ItemTests(d, env.Components)), c.itemsIn(find))))
 		})...))
 		if command.HasType(d, "slot_source") {
-			word.Then(command.Word("slots").Then(c.pockets("pos", "targets", func(at *command.Node, find pocketFinder) {
+			word.Then(command.Word("slots").Then(c.pockets(place, who, func(at *command.Node, find pocketFinder) {
 				at.Then(count(command.Arg("slots", command.ItemSlots(d)), c.slotsIn(find)))
 			})...))
 		}

@@ -29,7 +29,7 @@ const (
 
 type packetIDs struct {
 	login struct {
-		out struct{ key, query, compression, options, finished int32 }
+		out struct{ key, query, cookie, compression, options, finished int32 }
 		in  struct{ hello, key, query, cookie, options, acknowledged int32 }
 	}
 	config struct {
@@ -54,7 +54,8 @@ func (l layout) packets(find func(state, direction, name string) (int32, bool)) 
 		}
 	}
 	out, in := &ids.login.out, &ids.login.in
-	resolve("login", "clientbound", packetName{&out.query, "custom_query"}, packetName{&out.finished, "login_finished"})
+	resolve("login", "clientbound", packetName{&out.query, "custom_query"},
+		packetName{&out.cookie, "cookie_request"}, packetName{&out.finished, "login_finished"})
 	resolve("login", "serverbound", packetName{&in.hello, "hello"}, packetName{&in.key, "key"},
 		packetName{&in.query, "custom_query_answer"}, packetName{&in.cookie, "cookie_response"},
 		packetName{&in.acknowledged, "login_acknowledged"})

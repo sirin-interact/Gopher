@@ -14,6 +14,7 @@ func (s *site) watchSettings(g *game.Game, files *archive, now *game.Options) {
 		}
 		g.Reconfigure(now, &next)
 		*now = next
+		s.current.Store(c)
 		s.returning.Store(&comeback{c.RestartScript, c.RestartOnCrash})
 		return nil
 	}

@@ -141,6 +141,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     /** Who wants to know what becomes of the packs that were sent. */
     private final Map<UUID, ResourcePackCallback> packs = new ConcurrentHashMap<>();
     private volatile int packStatus = NO_PACK;
+    private volatile boolean isStandIn;
     private PlayerInfo info;
     private double[] lastNumbers;
     private PlayerProfile profile;
@@ -181,6 +182,16 @@ public abstract class HostPlayer extends HostHuman implements Player {
         describe(info.base(), EntityType.PLAYER);
         profile = Profiles.fromWire(info.profile());
         displayName = Component.text(info.name());
+    }
+
+    /** Stands for somebody who is away. A plugin has made it, together with an official player that carries his things. */
+    void standIn(Location place) {
+        isStandIn = true;
+        waitAt(place);
+    }
+
+    public boolean isStandIn() {
+        return isStandIn;
     }
 
     void waitAt(Location place) {

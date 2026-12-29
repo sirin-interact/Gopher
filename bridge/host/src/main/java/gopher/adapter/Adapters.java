@@ -36,7 +36,8 @@ public final class Adapters {
         Class<?> shape = finder.type(EDITOR_SHAPE);
         EditorAdapter.parts(
                 maker(Shapes.implement(finder.type("internal.wna.WorldNativeAccess"), EditorAccess.class, "GopherAccess")),
-                maker(Shapes.implement(finder.type("world.registry.BlockMaterial"), EditorMaterial.class, "GopherMaterial")));
+                maker(Shapes.implement(finder.type("world.registry.BlockMaterial"), EditorMaterial.class, "GopherMaterial")),
+                maker(Shapes.implement(finder.type("world.DataFixer"), EditorFixer.class, "GopherFixer")).get());
         System.setProperty(EDITOR_CHOICE, Shapes.implement(shape, EditorAdapter.class, "GopherAdapter").getName());
     }
 

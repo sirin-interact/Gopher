@@ -130,7 +130,7 @@ func tryBedWars(e *evening) {
 		admin(fmt.Sprintf("pos%d", i+1), fmt.Sprintf("Position %d", i+1))
 	}
 	admin("spec", "Spectator spawn")
-	for _, option := range []string{"minplayers 2", "pausecountdown 11", "time 600", "config holoAboveBed false", "config spawnerholograms false"} {
+	for _, option := range []string{"minplayers 2", "pausecountdown 11", "time 600"} {
 		admin(option, "")
 	}
 	for _, team := range []struct {
@@ -169,6 +169,7 @@ func tryBedWars(e *evening) {
 	}
 	e.bob.within(startLimit, "the start of the round", func() bool { return e.bob.Position().X < x+41 && e.bob.Position().Z < z+15 })
 	e.bob.until("bronze", func() bool { return e.bob.carries("minecraft:brick") >= 8 })
+	e.bob.until("a hologram", func() bool { return len(e.bob.near("minecraft:armor_stand", "minecraft:text_display")) > 0 })
 	dealers := e.bob.near("minecraft:villager")
 	if len(dealers) == 0 {
 		e.Fatal("Bob sees no dealer")
@@ -257,7 +258,11 @@ func tryKeptChunks(e *evening) {
 	}
 	travel(far)
 	below := beneath(e.alice.feet())
-	below.X += 2
+	if below.X&15 < 14 {
+		below.X += 2
+	} else {
+		below.X -= 2 // the chunk beside it is not kept
+	}
 	e.alice.seesBlock(below, "minecraft:grass_block")
 	for i, item := range []key.Key{"minecraft:furnace", "minecraft:beef", "minecraft:coal"} {
 		e.alice.must("take "+string(item), e.alice.Give(i, item, 2))

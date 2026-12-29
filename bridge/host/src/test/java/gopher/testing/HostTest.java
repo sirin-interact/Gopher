@@ -118,6 +118,7 @@ class HostTest {
                 () -> assertEquals(List.of("PaperPlugin"), run.checks("bootstrap")),
                 () -> assertEquals(List.of("made by the bootstrapper"), run.checks("origin")),
                 () -> assertEquals(List.of("run"), run.checks("fresh")),
+                () -> assertEquals(List.of("true PlainPlugin false true"), run.checks("behind")),
                 () -> assertEquals(List.of("a class of PlainPlugin"), run.checks("joined")),
                 () -> assertEquals(List.of("rejected"), run.checks("getCommand")),
                 () -> assertEquals(List.of("plain [a, b] ticked true", "plain [x] ticked true"), run.checks("command")),
@@ -261,13 +262,13 @@ class HostTest {
     @Test
     void pluginsThatCannotWorkAreNamedAndLeftOut() throws IOException {
         install("paper");
-        pluginNamed("Orebfuscator", folder.resolve("plugins/orebfuscator.jar"));
+        pluginNamed("ProtocolLib", folder.resolve("plugins/protocollib.jar"));
         Files.writeString(folder.resolve("plugins/broken.jar"), "this is no archive");
         HostRun run = HostRun.start(versions().getFirst(), folder, "plugins", script().toString());
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),
                 () -> assertEquals(List.of("[PaperPlugin]"), run.results("loaded")),
-                () -> assertTrue(run.logged("Orebfuscator 5 is not loaded: it reads chunk sections of server internals"),
+                () -> assertTrue(run.logged("ProtocolLib 5 is not loaded: it needs server internals, but"),
                         run::toString),
                 () -> assertTrue(run.logged("Could not load plugin file broken.jar")),
                 () -> assertTrue(run.logged("Could not load PaperPlugin v2.10: it needs the plugin PlainPlugin, "
@@ -284,11 +285,11 @@ class HostTest {
     @Test
     void pluginsThatCannotWorkAreRefusedLaterAsWell() throws IOException {
         Path late = folder.resolve("late.jar");
-        pluginNamed("Orebfuscator", late);
+        pluginNamed("ProtocolLib", late);
         HostRun run = HostRun.start(versions().getFirst(), folder, "plugins", script("load " + late).toString());
         assertAll(
                 () -> assertEquals(0, run.exitCode(), run::toString),
-                () -> assertTrue(run.results("load").getFirst().startsWith("Orebfuscator 5 is not loaded: it reads chunk sections"),
+                () -> assertTrue(run.results("load").getFirst().startsWith("ProtocolLib 5 is not loaded: it needs server internals, but"),
                         run::toString));
     }
 

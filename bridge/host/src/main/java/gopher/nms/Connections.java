@@ -6,6 +6,7 @@ import static gopher.nms.Official.type;
 
 import gopher.gen.Layout;
 import gopher.link.PacketPort;
+import gopher.live.schedule.Turn;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
@@ -45,6 +46,8 @@ public final class Connections implements PacketPort.Receiver {
     private final Map<UUID, PlayerConnection> players = new ConcurrentHashMap<>();
     private final Map<Channel, PlayerConnection> waiting = new HashMap<>();
     private final Set<PlayerConnection> unflushed = new LinkedHashSet<>();
+    /** Gets a packet of the server at the moment. Only for the network thread. */
+    private PlayerConnection sending;
     /** The number of the packet after which the client leaves the play phase. */
     private final int leavePlay;
     /** The number of the packet around packets that belong together. */
@@ -161,7 +164,12 @@ public final class Connections implements PacketPort.Receiver {
         switch (method) {
             case Layout.PACKET_IN -> target.clientPacket(whole);
             case Layout.PACKET_OUT -> {
-                target.serverPacket(whole);
+                sending = target;
+                try {
+                    target.serverPacket(whole);
+                } finally {
+                    sending = null;
+                }
                 unflushed.add(target);
             }
             default -> {
@@ -176,10 +184,7 @@ public final class Connections implements PacketPort.Receiver {
 
     private void control(int method, PlayerConnection target, ByteBuf body) {
         switch (method) {
-            case Layout.PACKET_MARK -> {
-                target.channel.flush();
-                send(Layout.PACKET_MARK, target.id, body);
-            }
+            case Layout.PACKET_MARK -> target.mark(body);
             case Layout.PACKET_PLAYING -> {
                 UUID player = new UUID(body.readLong(), body.readLong());
                 target.playing(player);
@@ -188,6 +193,12 @@ public final class Connections implements PacketPort.Receiver {
             case Layout.PACKET_CLOSE -> target.closeFromCore();
             default -> throw new IllegalStateException("unknown record " + method + " of the core");
         }
+    }
+
+    /** Where the packets of a player wait when a plugin takes the one that it has just got to the server thread. */
+    Turn turn() {
+        PlayerConnection connection = loop.inEventLoop() ? sending : null;
+        return connection == null ? null : connection.line.reserve();
     }
 
     void flush() {
@@ -246,9 +257,14 @@ public final class Connections implements PacketPort.Receiver {
         }
     }
 
-    /** Replaces the method with which a Connection hands over what the client sent. */
+    /** Replaces the method with which a Connection hands over what the client sent. Plugins also call it, and without a context. */
     public static void received(Object connection, ChannelHandlerContext context, Object packet) {
-        if (context.channel() instanceof PlayerChannel channel
+        if (context == null) {
+            PlayerConnection own = Internals.hollow().connections().find(connection);
+            if (own != null) {
+                own.received(packet);
+            }
+        } else if (context.channel() instanceof PlayerChannel channel
                 && channel.wire() instanceof PlayerConnection own && own.connection == connection) {
             own.received(packet);
         }
@@ -256,12 +272,20 @@ public final class Connections implements PacketPort.Receiver {
 
     /** The one that a plugin means when it has the official object. */
     PlayerConnection of(Object connection) {
+        PlayerConnection found = find(connection);
+        if (found == null) {
+            throw new IllegalStateException("this player is not connected any more");
+        }
+        return found;
+    }
+
+    private PlayerConnection find(Object connection) {
         for (PlayerConnection candidate : open.values()) {
             if (candidate.connection == connection) {
                 return candidate;
             }
         }
-        throw new IllegalStateException("this player is not connected any more");
+        return null;
     }
 
     void watch(UUID player) {

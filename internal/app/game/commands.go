@@ -445,13 +445,17 @@ func (s saver) Save(flush bool, done func(error)) {
 		mu.Unlock()
 		open.Done()
 	}
+	s.saves.begun++
 	s.announceSave()
 	s.sessions.Save(part)
 	s.levels.saveLater(part)
 	s.chunks.SaveAll(flush, part)
 	go func() {
 		open.Wait()
-		s.opt.Engine.Post(func() { done(errors.Join(errs...)) })
+		s.opt.Engine.Post(func() {
+			s.saves.done++
+			done(errors.Join(errs...))
+		})
 	}()
 }
 
