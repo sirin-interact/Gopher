@@ -209,7 +209,8 @@ func tallestAround(d *registry.Data, l *tick.Level, at geom.BlockPos, reach int3
 // throughNewGateway opens a gateway and sends on who still waits in it.
 func (g *Game) throughNewGateway(e *entity.Entity, at blocks.Place, stay func()) {
 	id, x := e.ID, g.portals.by[e.ID]
-	e.Still = e.Still || !isPlayer(e)
+	paused := !e.Still && !isPlayer(e)
+	e.Still = e.Still || paused
 	g.openGateway(at.Level, at.Pos, func(err error) {
 		if x.away = false; isNews(err) {
 			g.log.Warnf("The gateway at %d %d %d leads nowhere: %v", at.Pos.X, at.Pos.Y, at.Pos.Z, err)
@@ -218,11 +219,10 @@ func (g *Game) throughNewGateway(e *entity.Entity, at blocks.Place, stay func())
 		if e == nil {
 			return
 		}
-		player := isPlayer(e)
-		if !player {
+		if paused {
 			e.Still = false
 		}
-		if err != nil || player && x.last+leftPortal < g.thisTick() {
+		if err != nil || isPlayer(e) && x.last+leftPortal < g.thisTick() {
 			if stay(); err != nil {
 				g.refuse(e, err)
 			}
@@ -261,6 +261,10 @@ func (g *Game) rolled(p *person) bool {
 		return false
 	}
 	p.watched, p.body.Away = nil, false
+	if p.body.Dead() || !p.session.Held() { // somebody has sent it elsewhere
+		delete(g.portals.by, p.body.ID)
+		return !p.body.Dead()
+	}
 	then()
 	return true
 }

@@ -261,6 +261,7 @@ func lingers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 	s.happen(r.Level, blockAt(at), "PARTICLES_SPELL_POTION_SPLASH", c.tint)
 	kind := s.Types.ID("minecraft:area_effect_cloud")
 	if len(c.list) == 0 || kind == registry.None {
+		s.dampen(r, e, x)
 		return
 	}
 	cloud := s.Types.New(s.NewID(), s.newUUID(), kind)

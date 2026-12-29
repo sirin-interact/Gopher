@@ -180,6 +180,7 @@ func (g bodies) Leave(e *entity.Entity) {
 	g.entities.Leave(p.body)
 	g.progress.Leave(p.body)
 	delete(g.byBody, e.ID)
+	delete(g.portals.by, e.ID)
 	g.people = slices.DeleteFunc(g.people, func(o *person) bool { return o == p })
 	g.leaveBed(p)
 	g.boards.Leave(p)
