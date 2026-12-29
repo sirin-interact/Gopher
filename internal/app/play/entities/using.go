@@ -40,7 +40,8 @@ type using struct {
 	st    item.Stack
 	ticks int32
 	lasts int32
-	wound int // sounds of a crossbow so far
+	ready int32 // ticks until a shield protects
+	wound int   // sounds of a crossbow so far
 }
 
 const (
@@ -49,6 +50,8 @@ const (
 	crossbow key.Key = "minecraft:crossbow"
 	trident  key.Key = "minecraft:trident"
 
+	noShield = "#minecraft:bypasses_shield"
+
 	crossbowTime        = 25 // ticks
 	crossbowForce       = 3.15
 	crossbowPitch       = 10 // degrees between the arrows of a volley
@@ -56,8 +59,6 @@ const (
 	tridentTime         = 10
 	tridentForce        = 2.5
 	tridentDamage       = 8
-	shieldRaised        = 5    // ticks until a shield protects
-	shieldHolds         = 3    // damage from which on a shield wears off
 	shieldArc           = 90.0 // degrees to both sides
 	usualMeal           = 1.6  // seconds
 	quietShare          = 0.21875
@@ -94,7 +95,8 @@ func (s *Entities) UseItem(p *Player, off bool) bool {
 	case name == trident:
 		return s.begin(p, using{what: aimsTrident, off: off, st: st, lasts: forEver})
 	case s.part(st, shieldPart) != nil:
-		return s.begin(p, using{what: holdsShield, off: off, st: st, lasts: forEver})
+		raised := decimal(s.compoundPart(st, shieldPart), "block_delay_seconds", 0) * perSecond
+		return s.begin(p, using{what: holdsShield, off: off, st: st, lasts: forEver, ready: int32(min(raised, float64(forEver)))})
 	case name == "minecraft:spyglass":
 		return s.begin(p, using{what: looksThrough, off: off, st: st, lasts: spyglass})
 	case s.urge(p, slot, st):
@@ -147,7 +149,9 @@ func (p *Player) Using() (st item.Stack, ticks, left int32) {
 }
 
 // Blocking reports whether a player holds up a shield that protects it.
-func (p *Player) Blocking() bool { return p.using.what == holdsShield && p.using.ticks >= shieldRaised }
+func (p *Player) Blocking() bool {
+	return p.using.what == holdsShield && p.using.ticks >= p.using.ready
+}
 
 // Release ends the use of an item as its player wants: a bow shoots. It returns false when nothing flies that its client may
 // have seen.
@@ -624,43 +628,87 @@ func (s *Entities) whirl(p *Player, slot int, st item.Stack, force float64) {
 
 // --- shields ------------------------------------------------------------------------------------------------------------
 
-// shielded reports whether a shield keeps a hit away, and wears it off. It also throws those back who hit with their hands.
-func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float32) bool {
+// shielded returns how much of a hit a raised shield keeps away, and wears it off. It also throws those back who hit with
+// their hands.
+func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float32) float32 {
 	p, ok := e.Logic.(*Player)
-	if !ok || !p.Blocking() || amount <= 0 || h.ignoresShields {
-		return false
+	if !ok || !p.Blocking() || amount <= 0 {
+		return 0
 	}
 	missile, _ := entityLogic[*Projectile](src.Direct)
 	if missile != nil && missile.Pierce > 0 {
-		return false
-	}
-	at, ok := src.position()
-	if !ok {
-		return false
-	}
-	d := geom.Vec3{X: at.X - e.Body.Pos.X, Z: at.Z - e.Body.Pos.Z}
-	n := math.Hypot(d.X, d.Z)
-	look := direction(geom.Rot{Yaw: e.Body.HeadYaw})
-	if n > 0 && (look.X*d.X+look.Z*d.Z)/n < math.Cos(shieldArc*math.Pi/180) || n == 0 {
-		return false
+		return 0
 	}
 	st, slot := p.using.st, p.slot(p.using.off)
-	if amount >= shieldHolds {
-		s.blunt(p, slot, st, 1+int32(min(amount, math.MaxInt32/2)))
+	about := s.compoundPart(st, shieldPart)
+	if through, ok := about.Get("bypassed_by"); ok {
+		if through == noShield && h.ignoresShields || through != noShield && slices.Contains(s.named(damageTypes, through), src.Type) {
+			return 0
+		}
 	}
-	s.play(e, "minecraft:item.shield.block", 1, 0.8+s.rand.Float32()*0.4, true)
+	blocked := s.kept(about, src.Type, s.aside(e, src), amount)
+	if blocked <= 0 {
+		return 0
+	}
+	wear, _ := about.Compound("item_damage")
+	if float64(amount) >= decimal(wear, "threshold", 1) {
+		points := math.Floor(decimal(wear, "base", 0) + decimal(wear, "factor", 1)*float64(amount))
+		s.blunt(p, slot, st, int32(min(max(points, 0), math.MaxInt32/2)))
+	}
+	if name, ok := soundOf(first(about.Get("block_sound"))); ok {
+		s.play(e, name, 1, 0.8+s.rand.Float32()*0.4, true)
+	}
 	by := src.By
 	if by != nil && missile == nil && alive(by) && (src.Direct == nil || src.Direct == by) {
 		if l := LivingOf(by); l != nil {
 			s.Knock(by, l, e, ShovedByShield, 0.5, e.Body.Pos.X-by.Body.Pos.X, e.Body.Pos.Z-by.Body.Pos.Z)
-			if seconds := decimal(s.compoundPart(held(by), weaponPart), "disable_blocking_for_seconds", 0); seconds > 0 {
-				s.SetCooldown(p, s.groupOf(st), int32(seconds*perSecond))
+			seconds := decimal(s.compoundPart(held(by), weaponPart), "disable_blocking_for_seconds", 0) * decimal(about, "disable_cooldown_scale", 1)
+			if seconds > 0 {
+				s.SetCooldown(p, s.groupOf(st), int32(min(seconds*perSecond, math.MaxInt32)))
 				s.StopUsing(p)
-				s.play(e, "minecraft:item.shield.break", 0.8, 0.8+s.rand.Float32()*0.4, true)
+				if name, ok := soundOf(first(about.Get("disabled_sound"))); ok {
+					s.play(e, name, 0.8, 0.8+s.rand.Float32()*0.4, true)
+				}
 			}
 		}
 	}
-	return true
+	return blocked
+}
+
+// kept returns how much of a hit a shield keeps away that comes from some degrees beside the look of its owner.
+func (s *Entities) kept(about *nbt.Compound, by registry.ID, beside float64, amount float32) float32 {
+	list, given := about.List("damage_reductions")
+	if !given {
+		if beside > shieldArc {
+			return 0
+		}
+		return amount
+	}
+	kept := 0.0
+	for _, one := range list.Items {
+		c, _ := one.(*nbt.Compound)
+		types, limited := c.Get("type")
+		if beside > decimal(c, "horizontal_blocking_angle", shieldArc) || limited && !slices.Contains(s.named(damageTypes, types), by) {
+			continue
+		}
+		kept += decimal(c, "base", 0) + decimal(c, "factor", 0)*float64(amount)
+	}
+	return float32(min(max(kept, 0), float64(amount)))
+}
+
+// aside returns the degrees between the look of a being and where a hit comes from. What comes from nowhere comes from behind.
+func (s *Entities) aside(e *entity.Entity, src *Source) float64 {
+	at, ok := src.position()
+	if !ok {
+		return 180
+	}
+	d := geom.Vec3{X: at.X - e.Body.Pos.X, Z: at.Z - e.Body.Pos.Z}
+	n := math.Hypot(d.X, d.Z)
+	if n == 0 {
+		return 180
+	}
+	look := direction(geom.Rot{Yaw: e.Body.HeadYaw})
+	return math.Acos(min(max((look.X*d.X+look.Z*d.Z)/n, -1), 1)) * 180 / math.Pi
 }
 
 func entityLogic[T any](e *entity.Entity) (x T, ok bool) {

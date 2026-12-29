@@ -291,9 +291,12 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	if fresh {
 		l.pause = l.MostPause()
 	}
-	if s.shielded(e, &src, h, hit.Amount) {
+	if blocked := s.shielded(e, &src, h, hit.Amount); blocked >= hit.Amount && blocked > 0 {
 		l.lastHurt = 0
 		return false
+	} else if blocked > 0 {
+		hit.Amount -= blocked
+		l.lastHurt -= blocked
 	}
 	if p, ok := e.Logic.(*Player); ok {
 		s.WakeUp(p)
