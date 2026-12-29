@@ -15,8 +15,9 @@ type Crafter interface {
 	Machine
 	// Power tells it whether it has a redstone signal.
 	Power(on bool)
-	// Craft uses up the ingredients of one recipe and returns what comes out, the result first.
-	Craft() []item.Stack
+	// Craft uses up the ingredients of one recipe and returns what comes out, the result first. ask may change the result, or
+	// refuse, and then ok is false.
+	Craft(ask func(recipe key.Key, made *item.Stack) bool) (made []item.Stack, ok bool)
 	// Recipe is that of the last craft.
 	Recipe() key.Key
 }
@@ -52,7 +53,12 @@ func tickCrafter(l *level, p pos, s state) {
 	if m == nil {
 		return
 	}
-	made := m.Craft()
+	made, ok := m.Craft(func(recipe key.Key, made *item.Stack) bool {
+		return l.b.env.Listener.Crafting(l.place(p, s), recipe, made)
+	})
+	if !ok {
+		return
+	}
 	if len(made) == 0 {
 		l.happen(p, "SOUND_CRAFTER_FAIL", 0, 0)
 		return

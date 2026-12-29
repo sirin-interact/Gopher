@@ -17,6 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks/bind"
 	"github.com/sirin-interact/gopher/internal/app/play/boards"
 	"github.com/sirin-interact/gopher/internal/app/play/cartography"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/play/progress"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
@@ -119,6 +120,7 @@ type Options struct {
 	SilentOrders  bool     // the log does not tell what commands in blocks do
 
 	Advancements Advancements
+	Books        container.BookLimit // the zero value for the usual one
 
 	// Known finds a player who has been here, by name or id, without waiting. Lookup may wait and runs on any goroutine; nil
 	// when nobody can be asked. Joined hears of everybody who comes in.

@@ -76,3 +76,51 @@ func TestBooksAreWritten(t *testing.T) {
 		}
 	})
 }
+
+func TestAskedAboutBooks(t *testing.T) {
+	j := &judge{}
+	p := newTester(t, newBook(t, testData()), j)
+	blank := p.of("book", 1)
+	blank = p.with(blank, p.c.Types.WritableBookContent, compound())
+	saved := func() string { return nbt.Format(p.c.Encode(p.Inv.Get(2))) }
+	write := func(page string) {
+		for range writeWait {
+			p.Sync()
+		}
+		p.Write(in.BookText{Slot: 2, Pages: []string{page}, Title: "T", Signed: page == "signed"}, "Alice")
+	}
+	p.Inv.Set(2, blank)
+	j.writing = func(slot int, was item.Stack, now *item.Stack, signed bool) bool {
+		return slot != 2 || !item.Equal(was, blank) || signed || !strings.Contains(nbt.Format(p.c.Encode(*now)), "secret")
+	}
+	if write("secret"); strings.Contains(saved(), "secret") {
+		t.Error("written in spite of the listener:", saved())
+	}
+	j.writing = func(_ int, _ item.Stack, now *item.Stack, _ bool) bool { *now = p.of("stone", 1); return true }
+	if write("a"); p.Inv.Get(2) != p.of("stone", 1) {
+		t.Error("the listener has changed nothing:", saved())
+	}
+	p.Inv.Set(2, blank)
+	j.writing = func(int, item.Stack, *item.Stack, bool) bool { p.Inv.Set(2, p.of("coal", 3)); return true }
+	if write("a"); p.Inv.Get(2) != p.of("coal", 3) {
+		t.Error("what the listener put there is lost:", saved())
+	}
+}
+
+func TestBookLimit(t *testing.T) {
+	page := func(n int) string { return strings.Repeat("x", n) }
+	for _, c := range []struct {
+		limit BookLimit
+		pages []string
+		want  bool
+	}{
+		{BookLimit{10, 0.5}, []string{page(10)}, true}, {BookLimit{10, 0.5}, []string{page(11)}, false},
+		{BookLimit{10, 0.5}, []string{page(8), page(7)}, true}, {BookLimit{10, 0.5}, []string{page(8), page(8)}, false},
+		{BookLimit{}, []string{page(5000)}, true}, {UsualBooks, slices.Repeat([]string{page(1023)}, 100), true},
+		{UsualBooks, slices.Repeat([]string{page(2560)}, 100), false},
+	} {
+		if got := c.limit.allows(c.pages); got != c.want {
+			t.Errorf("%+v allows %d pages: %v", c.limit, len(c.pages), got)
+		}
+	}
+}

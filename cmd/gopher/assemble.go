@@ -25,6 +25,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/session"
@@ -295,6 +296,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		SpawnProtection: c.SpawnProtection, NoCollisions: !c.PlayerCollisions, QuietConsole: !c.TellConsole, QuietRemote: !c.TellRemote,
 		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload,
 		Known: accounts.known, Joined: accounts.joined, Advancements: game.Advancements{Disabled: c.DisabledAdvancements, Strict: c.StrictAdvancements, Unsaved: !c.Save.Advancements},
+		Books: container.BookLimit{Page: c.BookPage, Share: c.BookShare},
 	}
 	if c.Unknown != nil {
 		o.Unknown = &c.Unknown.Text

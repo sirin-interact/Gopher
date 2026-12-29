@@ -235,6 +235,8 @@ func (t *tree) unindex(c *criterion, at int32) {
 	t.open[g.index]--
 }
 
+func (s *Service) Exists(advancement key.Key) bool { return s.tree.byName[advancement] != nil }
+
 // About is what plugins may know of an advancement.
 type About struct {
 	*out.Advancement

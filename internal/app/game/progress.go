@@ -16,8 +16,13 @@ import (
 // newProgress runs before the entities and blocks exist, because they tell it what happens.
 func (g *Game) newProgress() *progress.Service {
 	o := &g.opt.Advancements
+	var listener progress.Listener
+	if g.api != nil {
+		listener = g.api.Feats()
+	}
 	return progress.New(progress.Env{
-		Items: g.items, Recipes: g.book, Loot: g.goods.Loot, Rule: rules{g}.Rule, Rand: g.rand,
+		Listener: listener,
+		Items:    g.items, Recipes: g.book, Loot: g.goods.Loot, Rule: rules{g}.Rule, Rand: g.rand,
 		Disabled: o.Disabled, Strict: o.Strict, Unsaved: o.Unsaved,
 		Entities: func() *entities.Entities { return g.entities },
 		Say:      func(t text.Text) { g.sessions.Broadcast(t) },

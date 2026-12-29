@@ -87,6 +87,9 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	p := &person{game: g.Game, body: body, tally: loadTally(counted, g.now)}
 	body.Client, p.hand = p, g.hands.Of(body)
 	p.screen = container.NewScreen(g.book, p, carried, g.windowsOf(body))
+	if g.opt.Books != (container.BookLimit{}) {
+		p.screen.Books = g.opt.Books
+	}
 	g.progress.Load(body, saved)
 	var at entities.Place
 	if saved != nil {

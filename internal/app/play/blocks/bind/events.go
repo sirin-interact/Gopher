@@ -352,6 +352,26 @@ func (l Events) Transferring(from, to blocks.Place, s item.Stack, pull bool) boo
 	return !e.Cancelled
 }
 
+func (l Events) Storing(p blocks.Player, at blocks.Place, book *item.Stack) bool {
+	if !l.Bus.Wants(event.KindLecternInsert) {
+		return true
+	}
+	e := event.LecternInsert{P: idOfPlayer(p), Block: at.Pos, It: *book}
+	l.Bus.Fire(&e)
+	*book = e.It
+	return !e.Cancelled
+}
+
+func (l Events) Crafting(at blocks.Place, recipe key.Key, made *item.Stack) bool {
+	if !l.Bus.Wants(event.KindCrafterCraft) {
+		return true
+	}
+	e := event.CrafterCraft{W: int32(at.Level.Index), Block: at.Pos, Recipe: string(recipe), Result: *made}
+	l.Bus.Fire(&e)
+	*made = e.Result
+	return !e.Cancelled
+}
+
 func (l Events) Collecting(at blocks.Place, dropped *entity.Entity) bool {
 	if l.Holder == nil || !l.Bus.Wants(event.KindInventoryPickupItem) {
 		return true

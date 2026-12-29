@@ -1,0 +1,7 @@
+name: Scholar
+version: 1.0
+main: scholar.ScholarPlugin
+api-version: "1.21"
+commands:
+  scholar:
+    description: tries advancements, recipe books and books

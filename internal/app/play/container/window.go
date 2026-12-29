@@ -59,6 +59,11 @@ type Listener interface {
 	// the levels it takes and what it gives.
 	Offering(w *Window, x item.Stack, shelves int32, offers []Offer) bool
 	Enchanting(w *Window, x item.Stack, button int32, cost *int32, gives *[]enchant.Level) bool
+	// Turning is asked before a player opens another page of a book on a lectern, and Removing before it takes the book.
+	Turning(w *Window, old int32, page *int32) bool
+	Removing(w *Window) bool
+	// Writing is asked before a player changes a book. The slot is one of the inventory, and signed tells whether the book gets a title.
+	Writing(slot int, was item.Stack, now *item.Stack, signed bool) bool
 	Closed(w *Window, why Reason)
 }
 
@@ -94,6 +99,7 @@ type Window struct {
 	crafts  *crafting
 	trading *trading
 	cooks   *Furnace
+	lectern *Lectern
 
 	seen struct { // by the client
 		slots   []item.Stack

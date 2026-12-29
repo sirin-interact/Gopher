@@ -2,8 +2,14 @@ package gopher.live;
 
 import gopher.live.entity.Snapshots;
 import io.papermc.paper.entity.EntitySerializationFlag;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import net.kyori.adventure.key.Key;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import org.bukkit.advancement.Advancement;
 import org.bukkit.entity.Entity;
 
 /** What the API asks its back doors about things that live in the core. */
@@ -15,6 +21,25 @@ public final class LiveUnsafe {
 
     public static String getMainLevelName(Object self) {
         return ServerState.text("level");
+    }
+
+    public static Advancement loadAdvancement(Object self, NamespacedKey key, String json) {
+        return Live.advancements().add(key, json);
+    }
+
+    /** Nothing is written to the disk, so that plugins have to add what they need at every start, as nearly all do. */
+    public static Advancement loadAdvancement(Object self, Key key, String json, boolean persistent) {
+        return Live.advancements().add(Map.of(key.asString(), json)).getFirst();
+    }
+
+    public static List<Advancement> loadAdvancements(Object self, Map<Key, String> files, boolean persistent) {
+        Map<String, String> byName = new LinkedHashMap<>();
+        files.forEach((key, json) -> byName.put(key.asString(), json));
+        return Live.advancements().add(byName);
+    }
+
+    public static boolean removeAdvancement(Object self, NamespacedKey key) {
+        return Live.advancements().remove(key);
     }
 
     /** For entities that a plugin only shows to players. */

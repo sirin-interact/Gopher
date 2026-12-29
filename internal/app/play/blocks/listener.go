@@ -77,6 +77,10 @@ type Listener interface {
 	Pouring(at Place, to *registry.State, why Pour, by *entity.Entity) bool
 	// Opening is asked before a nether portal appears.
 	Opening(l *tick.Level, by *entity.Entity, paired bool, changes *[]Change) bool
+	// Storing is asked before a player puts a book on a lectern.
+	Storing(p Player, at Place, book *item.Stack) bool
+	// Crafting is asked before a crafter uses up its ingredients.
+	Crafting(at Place, recipe key.Key, made *item.Stack) bool
 	// Working returns who is asked about the furnace or brewing stand at a place, when Wants has Works.
 	Working(at Place) Worker
 }
@@ -196,4 +200,6 @@ func (Quiet) Wearing(_ Player, _ bool, _, points int32) int32                   
 func (Quiet) Signing(Player, Place, bool, string) bool                                 { return true }
 func (Quiet) Pouring(Place, *registry.State, Pour, *entity.Entity) bool                { return true }
 func (Quiet) Opening(*tick.Level, *entity.Entity, bool, *[]Change) bool                { return true }
+func (Quiet) Storing(Player, Place, *item.Stack) bool                                  { return true }
+func (Quiet) Crafting(Place, key.Key, *item.Stack) bool                                { return true }
 func (Quiet) Working(Place) Worker                                                     { return nil }

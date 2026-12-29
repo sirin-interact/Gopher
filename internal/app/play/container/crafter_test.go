@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -17,7 +18,7 @@ func TestCrafterFinishesWhatItMakes(t *testing.T) {
 	for _, i := range []int{0, 3} {
 		c.Slots.Set(i, p.of("oak_planks", 1))
 	}
-	if out := c.Craft(); len(out) != 1 || !item.Equal(out[0], p.of("stick", 7)) {
+	if out := craft(c); len(out) != 1 || !item.Equal(out[0], p.of("stick", 7)) {
 		t.Errorf("the crafter makes %+v", out)
 	}
 }
@@ -74,7 +75,7 @@ func TestCrafter(t *testing.T) {
 		t.Errorf("%s was read as %+v", nbt.Format(saved), again)
 	}
 	for n := range 3 {
-		out := c.Craft()
+		out := craft(c)
 		if n < 2 && (len(out) != 1 || out[0] != p.of("stick", 4) || !c.Crafting()) || n == 2 && len(out) != 0 {
 			t.Errorf("craft %d gives %+v", n, out)
 		}
@@ -83,12 +84,12 @@ func TestCrafter(t *testing.T) {
 	c.Slots.Clear()
 	c.Slots.Set(0, p.of("milk_bucket", 1))
 	c.Slots.Set(1, p.of("oak_planks", 1))
-	if out := c.Craft(); len(out) != 2 || out[0] != p.of("cake", 1) || out[1] != p.of("bucket", 1) || c.Signal() != 0 {
+	if out := craft(c); len(out) != 2 || out[0] != p.of("cake", 1) || out[1] != p.of("bucket", 1) || c.Signal() != 0 {
 		t.Errorf("a cake comes with %+v, signal %d", out, c.Signal())
 	}
 	c.Slots.Set(0, p.with(p.of("milk_bucket", 3), p.c.Types.MaxStackSize, int32(16)))
 	c.Slots.Set(1, p.of("oak_planks", 3))
-	if out := c.Craft(); len(out) != 2 || out[1] != p.of("bucket", 1) || c.Slots.Get(0).Count != 2 {
+	if out := craft(c); len(out) != 2 || out[1] != p.of("bucket", 1) || c.Slots.Get(0).Count != 2 {
 		t.Errorf("one of three buckets of milk leaves %+v", out)
 	}
 }
@@ -172,5 +173,33 @@ func TestCrafterIgnoresSlotsItDoesNotHave(t *testing.T) {
 	again.Read(compound("disabled_slots", []int32{-1, 2, crafterSlots, 1 << 30}, "crafting_ticks_remaining", int32(100)))
 	if !again.Off(2) || again.Signal() != 1 || again.left != craftTicks {
 		t.Errorf("%d slots are off after reading, %d ticks are left", again.Signal(), again.left)
+	}
+}
+
+// craft lets a crafter work without anybody to ask.
+func craft(c *Crafter) []item.Stack {
+	made, _ := c.Craft(func(key.Key, *item.Stack) bool { return true })
+	return made
+}
+
+func TestAskedCrafter(t *testing.T) {
+	p := newTest(t)
+	c := NewCrafter(p.book)
+	c.Slots.Set(0, p.of("oak_planks", 2))
+	c.Slots.Set(3, p.of("oak_planks", 2))
+	left := func() int32 { return c.Slots.Get(0).Count + c.Slots.Get(3).Count }
+	if made, ok := c.Craft(func(name key.Key, made *item.Stack) bool {
+		return name != "minecraft:stick" || made.Item != p.of("stick", 1).Item
+	}); ok || made != nil || left() != 4 {
+		t.Errorf("a refused craft made %v and left %d", made, left())
+	}
+	if made, ok := c.Craft(func(key.Key, *item.Stack) bool { c.Slots.Set(0, p.of("oak_planks", 1)); return true }); ok || made != nil || left() != 3 {
+		t.Errorf("a craft with other ingredients made %v and left %d", made, left())
+	}
+	if made, ok := c.Craft(func(_ key.Key, made *item.Stack) bool { *made = item.Stack{}; return true }); !ok || made != nil || left() != 3 {
+		t.Errorf("a craft of nothing made %v and left %d", made, left())
+	}
+	if made, _ := c.Craft(func(_ key.Key, made *item.Stack) bool { *made = p.of("coal", 5); return true }); len(made) != 1 || !item.Equal(made[0], p.of("coal", 5)) || left() != 1 {
+		t.Errorf("a changed craft made %v and left %d", made, left())
 	}
 }

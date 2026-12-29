@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -29,7 +30,7 @@ func (o ops) ViewOpen(id, i int32, title text.Text) (int32, error) {
 		return noView, err
 	}
 	menu := a.menuOf(x)
-	if menu == registry.None || x.kind == "LECTERN" || x.kind == "JUKEBOX" || p.Dead() { // clients have other slots in those two
+	if menu == registry.None || x.kind == "JUKEBOX" || p.Dead() { // clients have other slots in that one
 		return noView, fmt.Errorf("%w: the inventory cannot be opened", ErrState)
 	}
 	if x.holder == id && x.kind == kindPlayer {
@@ -40,11 +41,18 @@ func (o ops) ViewOpen(id, i int32, title text.Text) (int32, error) {
 		parts = append(parts[:1:1], inventory.New(a.game.Items, 5*row-x.len()))
 	}
 	screen, station := a.game.Screen(p), container.Station{Valid: a.lasts(x)}
-	w := screen.Plain(a.data.Reg[menuRegistry].Key(menu), station, parts...)
-	if x.kind == kindShulker {
+	var w *container.Window
+	switch x.kind {
+	case kindShulker:
 		w = screen.ShulkerBox(station, parts[0])
+	case kindLectern:
+		if w = a.lectern(p, x, screen, station); w == nil {
+			return noView, fmt.Errorf("%w: there is no book on the lectern", ErrState)
+		}
+	default:
+		w = screen.Plain(a.data.Reg[menuRegistry].Key(menu), station, parts...)
 	}
-	for i := x.len(); w.Slots[i].Inv != w.Player; i++ {
+	for i := x.len(); i < len(w.Slots) && w.Slots[i].Inv != w.Player; i++ {
 		w.Slots[i].Accept = nothing // a player has 41 slots, but the rows of a chest have nine
 	}
 	a.shelves.byContent[content{w, topSlots(w)}] = x
@@ -54,6 +62,23 @@ func (o ops) ViewOpen(id, i int32, title text.Text) (int32, error) {
 		return noView, nil
 	}
 	return w.ID(), nil
+}
+
+// lectern returns the window over a book on a lectern, which need not have a block, or nil when there is nothing to read.
+func (a *API) lectern(p *entities.Player, x *shelf, screen *container.Screen, station container.Station) *container.Window {
+	l := container.LecternOf(a.game.Items, x.parts[0])
+	if x.at != nil && a.game.Works != nil {
+		if level, at, _, err := a.place(*x.at); err == nil {
+			block := blockAt(at)
+			if there := a.game.Works.Lectern(level, block); there != nil && there.Slots == x.parts[0] {
+				l, station.At = there, &block
+			}
+		}
+	}
+	if !l.Readable() {
+		return nil
+	}
+	return screen.Lectern(station, l, func() bool { return p.Mode != entities.Adventure })
 }
 
 // around is what the window of a table depends on.

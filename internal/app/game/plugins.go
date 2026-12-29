@@ -64,7 +64,7 @@ func (g *Game) API() *plugapi.API { return g.api }
 func (g *Game) attachPlugins() {
 	o := &g.opt
 	g.api.Attach(plugapi.Game{
-		Entities: g.entities, Sessions: g.sessions, Publisher: g.publisher, Encode: o.Encode, Items: g.items, Recipes: g.book, RecipesChanged: g.progress.RecipesChanged,
+		Entities: g.entities, Sessions: g.sessions, Publisher: g.publisher, Encode: o.Encode, Items: g.items, Recipes: g.book, RecipesChanged: g.progress.RecipesChanged, Progress: g.progress,
 		Screen:  func(p *entities.Player) *container.Screen { return g.byBody[p.ID].screen },
 		Entered: g.blocks.Track,
 		Level:   func() *port.LevelInfo { return g.levels.info },
@@ -212,6 +212,10 @@ func (w works) Tree(l *tick.Level, at geom.BlockPos, species uint8, seed int64) 
 
 func (w works) EditSign(p *entities.Player, at geom.BlockPos, front bool) bool {
 	return w.blocks.EditSign(w.byBody[p.ID].hand, at, front)
+}
+
+func (w works) Lectern(l *tick.Level, at geom.BlockPos) *container.Lectern {
+	return bind.LecternIn(w.blocks.Machine(l, at))
 }
 
 func (w works) HasLoot(table key.Key) bool {

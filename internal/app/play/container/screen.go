@@ -37,7 +37,8 @@ type Player interface {
 // Whatever a client does, it is answered by the Sync at the end of the tick, so that many packets cannot make the server
 // send large items again and again.
 type Screen struct {
-	Inv *inventory.Inventory
+	Inv   *inventory.Inventory
+	Books BookLimit
 
 	book     *recipe.Book
 	player   Player
@@ -56,7 +57,7 @@ type Screen struct {
 
 // NewScreen returns the windows of a player whose inventory is inv. A nil listener allows everything.
 func NewScreen(b *recipe.Book, p Player, inv *inventory.Inventory, l Listener) *Screen {
-	s := &Screen{Inv: inv, book: b, player: p, listener: l, hashes: item.NewHashes(b.Items)}
+	s := &Screen{Inv: inv, Books: UsualBooks, book: b, player: p, listener: l, hashes: item.NewHashes(b.Items)}
 	s.own = s.ownWindow()
 	return s
 }

@@ -140,6 +140,16 @@ public final class Events {
             case 220 -> new MapBegin(in);
             case 221 -> new MapRender(in);
             case 222 -> new MapFill(in);
+            case 270 -> new AdvancementGrant(in);
+            case 271 -> new AdvancementDone(in);
+            case 272 -> new RecipeDiscover(in);
+            case 273 -> new RecipeClick(in);
+            case 274 -> new RecipeSettings(in);
+            case 275 -> new CrafterCraft(in);
+            case 276 -> new EditBook(in);
+            case 277 -> new LecternTake(in);
+            case 278 -> new LecternInsert(in);
+            case 279 -> new LecternPage(in);
             case 224 -> new EntityZap(in);
             case 225 -> new GameNoise(in);
             case 226 -> new BlockHears(in);
@@ -5926,6 +5936,406 @@ public final class Events {
         void body(Out out) {
             if ((changed & 0x1) != 0) {
                 out.item(this.made);
+            }
+        }
+    }
+
+    public static final class AdvancementGrant extends Event {
+        public static final int NUMBER = 270;
+        private final int p;
+        private final String advancement;
+        private final String criterion;
+
+        AdvancementGrant(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.advancement = in.str();
+            this.criterion = in.str();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public String advancement() {
+            return this.advancement;
+        }
+
+        public String criterion() {
+            return this.criterion;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class AdvancementDone extends Event {
+        public static final int NUMBER = 271;
+        private final int p;
+        private final String advancement;
+        private byte[] message;
+
+        AdvancementDone(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.advancement = in.str();
+            this.message = in.opt(In::bytes);
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public String advancement() {
+            return this.advancement;
+        }
+
+        public byte[] message() {
+            return this.message;
+        }
+
+        public void message(byte[] v) {
+            this.message = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.opt(this.message, Out::bytes);
+            }
+        }
+    }
+
+    public static final class RecipeDiscover extends Event {
+        public static final int NUMBER = 272;
+        private final int p;
+        private final String recipe;
+        private boolean toast;
+
+        RecipeDiscover(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.recipe = in.str();
+            this.toast = in.bool();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public String recipe() {
+            return this.recipe;
+        }
+
+        public boolean toast() {
+            return this.toast;
+        }
+
+        public void toast(boolean v) {
+            this.toast = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.bool(this.toast);
+            }
+        }
+    }
+
+    public static final class RecipeClick extends Event {
+        public static final int NUMBER = 273;
+        private final int p;
+        private String recipe;
+        private boolean all;
+
+        RecipeClick(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.recipe = in.str();
+            this.all = in.bool();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public String recipe() {
+            return this.recipe;
+        }
+
+        public void recipe(String v) {
+            this.recipe = v;
+            changed |= 0x1;
+        }
+
+        public boolean all() {
+            return this.all;
+        }
+
+        public void all(boolean v) {
+            this.all = v;
+            changed |= 0x2;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.str(this.recipe);
+            }
+            if ((changed & 0x2) != 0) {
+                out.bool(this.all);
+            }
+        }
+    }
+
+    public static final class RecipeSettings extends Event {
+        public static final int NUMBER = 274;
+        private final int p;
+        private final int book;
+        private final boolean open;
+        private final boolean filtering;
+
+        RecipeSettings(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.book = in.u8();
+            this.open = in.bool();
+            this.filtering = in.bool();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int book() {
+            return this.book;
+        }
+
+        public boolean open() {
+            return this.open;
+        }
+
+        public boolean filtering() {
+            return this.filtering;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class CrafterCraft extends Event {
+        public static final int NUMBER = 275;
+        private final int w;
+        private final Pos block;
+        private final String recipe;
+        private Item result;
+
+        CrafterCraft(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.recipe = in.str();
+            this.result = in.item();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public String recipe() {
+            return this.recipe;
+        }
+
+        public Item result() {
+            return this.result;
+        }
+
+        public void result(Item v) {
+            this.result = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.item(this.result);
+            }
+        }
+    }
+
+    public static final class EditBook extends Event {
+        public static final int NUMBER = 276;
+        private final int p;
+        private final int slot;
+        private final Item was;
+        private Item now;
+        private final boolean signing;
+
+        EditBook(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.slot = in.i32();
+            this.was = in.item();
+            this.now = in.item();
+            this.signing = in.bool();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int slot() {
+            return this.slot;
+        }
+
+        public Item was() {
+            return this.was;
+        }
+
+        public Item now() {
+            return this.now;
+        }
+
+        public void now(Item v) {
+            this.now = v;
+            changed |= 0x1;
+        }
+
+        public boolean signing() {
+            return this.signing;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.item(this.now);
+            }
+        }
+    }
+
+    public static final class LecternTake extends Event {
+        public static final int NUMBER = 277;
+        private final int p;
+        private final int view;
+        private final Pos block;
+
+        LecternTake(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.view = in.i32();
+            this.block = in.pos();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int view() {
+            return this.view;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class LecternInsert extends Event {
+        public static final int NUMBER = 278;
+        private final int p;
+        private final Pos block;
+        private Item it;
+
+        LecternInsert(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.block = in.pos();
+            this.it = in.item();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public void it(Item v) {
+            this.it = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.item(this.it);
+            }
+        }
+    }
+
+    public static final class LecternPage extends Event {
+        public static final int NUMBER = 279;
+        private final int p;
+        private final int view;
+        private final Pos block;
+        private final int old;
+        private int now;
+
+        LecternPage(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.view = in.i32();
+            this.block = in.pos();
+            this.old = in.i32();
+            this.now = in.i32();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int view() {
+            return this.view;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int old() {
+            return this.old;
+        }
+
+        public int now() {
+            return this.now;
+        }
+
+        public void now(int v) {
+            this.now = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.now);
             }
         }
     }

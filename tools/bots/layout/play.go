@@ -267,9 +267,13 @@ var (
 
 var (
 	treePosition = times(2, float)
-	advancement  = seq(identifier, opt(identifier), opt(display), list(list(text8)), boolean, since(mc26_3, treePosition, none))
+	advancement  = seq(identifier, nameless)
+	nameless     = seq(opt(identifier), opt(display), list(list(text8)), boolean, since(mc26_3, treePosition, none))
 	display      = seq(text, text, template, below(3), displayFlags, since(mc26_3, none, treePosition))
 )
+
+// SkipAdvancement passes what comes behind the name of an advancement.
+func (r *Reader) SkipAdvancement() { nameless(r) }
 
 func displayFlags(r *Reader) {
 	flags := r.I32()

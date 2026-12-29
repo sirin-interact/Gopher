@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -35,6 +36,9 @@ type Global struct {
 	Highest       map[string]float64 // of attributes, where it is not that of the game
 	Timeout       time.Duration      // after which a server that hangs is ended, 0 for never
 	RestartScript string
+
+	BookPage  int     // bytes that the first page of a book may have, 0 for no limit
+	BookShare float64 // of them for each page more than for the one before
 
 	AutoSaveInterval   int // ticks between saves of players and global data, 0 for never
 	CompressionLevel   int // -1 for the default of the library
@@ -150,6 +154,18 @@ func (s *settings) global(version string) Global {
 	if level := s.optional("misc.compression-level", byGame, 0); level.Set {
 		g.CompressionLevel = min(level.Value, 9)
 	}
+	const page = 2560
+	limit := read(s, "item-validation.book-size.page-max", Int{page, true}, page, func(v value) (Int, error) {
+		if v.Value == "disabled" {
+			return Int{}, nil
+		}
+		n, err := v.number()
+		if err == nil && n < 1 {
+			err = fmt.Errorf("%d is less than 1", n)
+		}
+		return Int{n, true}, err
+	})
+	g.BookPage, g.BookShare = limit.Value, min(max(s.decimal("item-validation.book-size.total-multiplier", 0.98), 0.3), 1)
 	if v, ok := s.find(unknownCommand); ok && v.Kind == yaml.ScalarNode {
 		codes := strings.ReplaceAll(ampersandCodes.ReplaceAllString(v.Value, "§$1"), `\n`, "\n")
 		shown, _ := section.parse(codes)

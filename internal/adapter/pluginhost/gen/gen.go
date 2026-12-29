@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x449b769fe8ecfef0
+const Schema uint64 = 0x31da0b8cb9b4e6f2
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -619,6 +619,85 @@ func readMapCrowd(args *msg.Reader) (v plugapi.MapCrowd) {
 	return v
 }
 
+func writeAdvancementLook(res *msg.Writer, v plugapi.AdvancementLook) {
+	res.Text(v.Title)
+	res.Text(v.About)
+	res.Item(v.Icon)
+	res.U8(v.Frame)
+	res.Bool(v.Toast)
+	res.Bool(v.Announced)
+	res.Bool(v.Hidden)
+	res.Str(v.Background)
+	res.F32(v.X)
+	res.F32(v.Y)
+}
+
+func readAdvancementLook(args *msg.Reader) (v plugapi.AdvancementLook) {
+	v.Title = args.Text()
+	v.About = args.Text()
+	v.Icon = args.Item()
+	v.Frame = args.U8()
+	v.Toast = args.Bool()
+	v.Announced = args.Bool()
+	v.Hidden = args.Bool()
+	v.Background = args.Str()
+	v.X = args.F32()
+	v.Y = args.F32()
+	return v
+}
+
+func writeAnyOf(res *msg.Writer, v plugapi.AnyOf) {
+	writeList(res, v.Criteria, (*msg.Writer).Str)
+}
+
+func readAnyOf(args *msg.Reader) (v plugapi.AnyOf) {
+	v.Criteria = readList(args, 4, (*msg.Reader).Str)
+	return v
+}
+
+func writeAdvancementInfo(res *msg.Writer, v plugapi.AdvancementInfo) {
+	res.Str(v.Key)
+	res.Str(v.Parent)
+	writeList(res, v.Children, (*msg.Writer).Str)
+	writeList(res, v.Criteria, (*msg.Writer).Str)
+	writeList(res, v.Needs, writeAnyOf)
+	res.Text(v.Name)
+	writeOpt(res, v.Look, writeAdvancementLook)
+}
+
+func readAdvancementInfo(args *msg.Reader) (v plugapi.AdvancementInfo) {
+	v.Key = args.Str()
+	v.Parent = args.Str()
+	v.Children = readList(args, 4, (*msg.Reader).Str)
+	v.Criteria = readList(args, 4, (*msg.Reader).Str)
+	v.Needs = readList(args, 4, readAnyOf)
+	v.Name = args.Text()
+	v.Look = readOpt(args, readAdvancementLook)
+	return v
+}
+
+func writeAdvancementFile(res *msg.Writer, v plugapi.AdvancementFile) {
+	res.Str(v.Key)
+	res.Str(v.Json)
+}
+
+func readAdvancementFile(args *msg.Reader) (v plugapi.AdvancementFile) {
+	v.Key = args.Str()
+	v.Json = args.Str()
+	return v
+}
+
+func writeAdvancementState(res *msg.Writer, v plugapi.AdvancementState) {
+	res.Bool(v.Done)
+	writeList(res, v.At, (*msg.Writer).I64)
+}
+
+func readAdvancementState(args *msg.Reader) (v plugapi.AdvancementState) {
+	v.Done = args.Bool()
+	v.At = readList(args, 8, (*msg.Reader).I64)
+	return v
+}
+
 func writeSenderBlock(res *msg.Writer, v plugapi.SenderBlock) {
 	res.I32(v.W)
 	res.Pos(v.Block)
@@ -673,7 +752,7 @@ func readMapLook(args *msg.Reader) (v plugapi.MapLook) {
 	return v
 }
 
-var ops = [611]Op{
+var ops = [671]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -876,6 +955,17 @@ var ops = [611]Op{
 	607: {Name: "map.put", Thread: Main, Oneway: false, run: opMapPut},
 	608: {Name: "map.last", Thread: Sync, Oneway: false, run: opMapLast},
 	609: {Name: "map.crowds", Thread: Sync, Oneway: false, run: opMapCrowds},
+	660: {Name: "advancement.get", Thread: Sync, Oneway: false, run: opAdvancementGet},
+	661: {Name: "advancement.list", Thread: Sync, Oneway: false, run: opAdvancementList},
+	662: {Name: "advancement.add", Thread: Sync, Oneway: false, run: opAdvancementAdd},
+	663: {Name: "advancement.remove", Thread: Sync, Oneway: false, run: opAdvancementRemove},
+	664: {Name: "player.progress", Thread: Sync, Oneway: false, run: opPlayerProgress},
+	665: {Name: "player.award", Thread: Main, Oneway: false, run: opPlayerAward},
+	666: {Name: "player.recipes", Thread: Sync, Oneway: false, run: opPlayerRecipes},
+	667: {Name: "player.knows", Thread: Sync, Oneway: false, run: opPlayerKnows},
+	668: {Name: "player.learn", Thread: Main, Oneway: false, run: opPlayerLearn},
+	669: {Name: "view.page", Thread: Sync, Oneway: false, run: opViewPage},
+	670: {Name: "view.turn", Thread: Main, Oneway: false, run: opViewTurn},
 	610: {Name: "sender.block", Thread: Sync, Oneway: false, run: opSenderBlock},
 }
 
@@ -3310,6 +3400,151 @@ func opMapCrowds(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return nil
 }
 
+func opAdvancementGet(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	key := args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.AdvancementGet(key)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeOpt(res, ret, writeAdvancementInfo)
+	return nil
+}
+
+func opAdvancementList(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.AdvancementList()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, (*msg.Writer).Str)
+	return nil
+}
+
+func opAdvancementAdd(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	files := readList(args, 8, readAdvancementFile)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.AdvancementAdd(files)
+	res.Reset()
+	return err
+}
+
+func opAdvancementRemove(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	key := args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.AdvancementRemove(key)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
+	return nil
+}
+
+func opPlayerProgress(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, advancement := args.I32(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.PlayerProgress(p, advancement)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeAdvancementState(res, ret)
+	return nil
+}
+
+func opPlayerAward(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, advancement, criterion, on := args.I32(), args.Str(), args.Str(), args.Bool()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.PlayerAward(p, advancement, criterion, on)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
+	return nil
+}
+
+func opPlayerRecipes(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.PlayerRecipes(p)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, (*msg.Writer).Str)
+	return nil
+}
+
+func opPlayerKnows(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, recipe := args.I32(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.PlayerKnows(p, recipe)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
+	return nil
+}
+
+func opPlayerLearn(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, recipes, on := args.I32(), readList(args, 4, (*msg.Reader).Str), args.Bool()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.PlayerLearn(p, recipes, on)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I32(ret)
+	return nil
+}
+
+func opViewPage(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ViewPage(p)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I32(ret)
+	return nil
+}
+
+func opViewTurn(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, page := args.I32(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.ViewTurn(p, page)
+	res.Reset()
+	return err
+}
+
 func opSenderBlock(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	sender := args.I32()
 	if err := args.End(); err != nil {
@@ -3521,7 +3756,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [228]Event{
+var events = [280]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -3651,6 +3886,16 @@ var events = [228]Event{
 	220: {Name: "MapBegin", Async: false, write: eventMapBegin, read: answerMapBegin},
 	221: {Name: "MapRender", Async: false, write: eventMapRender, read: answerMapRender},
 	222: {Name: "MapFill", Async: false, write: eventMapFill, read: answerMapFill},
+	270: {Name: "AdvancementGrant", Async: false, write: eventAdvancementGrant, read: answerAdvancementGrant},
+	271: {Name: "AdvancementDone", Async: false, write: eventAdvancementDone, read: answerAdvancementDone},
+	272: {Name: "RecipeDiscover", Async: false, write: eventRecipeDiscover, read: answerRecipeDiscover},
+	273: {Name: "RecipeClick", Async: false, write: eventRecipeClick, read: answerRecipeClick},
+	274: {Name: "RecipeSettings", Async: false, write: eventRecipeSettings, read: answerRecipeSettings},
+	275: {Name: "CrafterCraft", Async: false, write: eventCrafterCraft, read: answerCrafterCraft},
+	276: {Name: "EditBook", Async: false, write: eventEditBook, read: answerEditBook},
+	277: {Name: "LecternTake", Async: false, write: eventLecternTake, read: answerLecternTake},
+	278: {Name: "LecternInsert", Async: false, write: eventLecternInsert, read: answerLecternInsert},
+	279: {Name: "LecternPage", Async: false, write: eventLecternPage, read: answerLecternPage},
 	224: {Name: "EntityZap", Async: false, write: eventEntityZap, read: answerEntityZap},
 	225: {Name: "GameNoise", Async: false, write: eventGameNoise, read: answerGameNoise},
 	226: {Name: "BlockHears", Async: false, write: eventBlockHears, read: answerBlockHears},
@@ -6735,6 +6980,244 @@ func answerMapFill(args *msg.Reader, ev event.Event) error {
 	if err == nil {
 		*e = next
 	}
+	return err
+}
+
+func eventAdvancementGrant(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.AdvancementGrant)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Str(e.Advancement)
+	res.Str(e.Criterion)
+	return true
+}
+
+func answerAdvancementGrant(args *msg.Reader, ev event.Event) error {
+	ev.(*event.AdvancementGrant).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventAdvancementDone(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.AdvancementDone)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Str(e.Advancement)
+	writeOpt(res, e.Message, (*msg.Writer).Text)
+	return true
+}
+
+func answerAdvancementDone(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.AdvancementDone)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Message = readOpt(args, (*msg.Reader).Text)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
+func eventRecipeDiscover(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.RecipeDiscover)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Str(e.Recipe)
+	res.Bool(e.Toast)
+	return true
+}
+
+func answerRecipeDiscover(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.RecipeDiscover)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Toast = args.Bool()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventRecipeClick(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.RecipeClick)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Str(e.Recipe)
+	res.Bool(e.All)
+	return true
+}
+
+func answerRecipeClick(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000003)
+	e := ev.(*event.RecipeClick)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Recipe = args.Str()
+	}
+	if changed&0x2 != 0 {
+		next.All = args.Bool()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventRecipeSettings(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.RecipeSettings)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.U8(e.Book)
+	res.Bool(e.Open)
+	res.Bool(e.Filtering)
+	return true
+}
+
+func answerRecipeSettings(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventCrafterCraft(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.CrafterCraft)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.Str(e.Recipe)
+	res.Item(e.Result)
+	return true
+}
+
+func answerCrafterCraft(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.CrafterCraft)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Result = args.Item()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventEditBook(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.EditBook)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.Slot)
+	res.Item(e.Was)
+	res.Item(e.Now)
+	res.Bool(e.Signing)
+	return true
+}
+
+func answerEditBook(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.EditBook)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Now = args.Item()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventLecternTake(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.LecternTake)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.View)
+	res.Pos(e.Block)
+	return true
+}
+
+func answerLecternTake(args *msg.Reader, ev event.Event) error {
+	ev.(*event.LecternTake).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventLecternInsert(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.LecternInsert)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Pos(e.Block)
+	res.Item(e.It)
+	return true
+}
+
+func answerLecternInsert(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.LecternInsert)
+	next := *e
+	if changed&0x1 != 0 {
+		next.It = args.Item()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventLecternPage(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.LecternPage)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.View)
+	res.Pos(e.Block)
+	res.I32(e.Old)
+	res.I32(e.Now)
+	return true
+}
+
+func answerLecternPage(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.LecternPage)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Now = args.I32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
 	return err
 }
 

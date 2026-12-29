@@ -25,10 +25,7 @@ commands:
 console:
   enable-brigadier-completions: true
   enable-brigadier-highlighting: true
-item-validation: !together
-  book-size:
-    page-max: 2560
-    total-multiplier: 0.98
+item-validation:
   resolve-selectors-in-books: false
 logging:
   debug: false

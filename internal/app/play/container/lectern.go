@@ -34,6 +34,9 @@ func NewLectern(c *item.Catalog) *Lectern {
 	return l
 }
 
+// LecternOf returns a lectern without a block, whose book is in the only slot of v.
+func LecternOf(c *item.Catalog, v *inventory.Inventory) *Lectern { return &Lectern{Slots: v, items: c} }
+
 // settle opens another book at its first page, whoever put it there.
 func (l *Lectern) settle() {
 	if rev := l.Slots.Rev(); rev != l.rev {
@@ -70,10 +73,15 @@ func (l *Lectern) Page() int32 {
 	return l.page
 }
 
+// nearest returns the page that Turn opens.
+func (l *Lectern) nearest(to int32) int32 {
+	l.settle()
+	return max(min(to, l.pages-1), 0)
+}
+
 // Turn opens the page nearest to the wanted one.
 func (l *Lectern) Turn(to int32) {
-	l.settle()
-	if to = max(min(to, l.pages-1), 0); to == l.page {
+	if to = l.nearest(to); to == l.page {
 		return
 	}
 	l.page, l.turned = to, true
@@ -116,22 +124,31 @@ func (l *Lectern) Write(into *nbt.Compound) {
 	}
 }
 
+// Book returns the lectern that the window shows, or nil.
+func (w *Window) Book() *Lectern { return w.lectern }
+
 // Lectern returns the window of a lectern. The book stays while may is false.
 func (s *Screen) Lectern(st Station, l *Lectern, may func() bool) *Window {
 	valid := st.Valid
 	st.Valid = func() bool { return l.Readable() && (valid == nil || valid()) }
 	w := newWindow(s, "lectern", st)
+	w.lectern = l
 	w.add(inventory.Slot{Inv: l.Slots, Accept: nothing, Locked: always})
+	turn := func(to int32) {
+		if to = l.nearest(to); to != l.Page() && (s.listener == nil || s.listener.Turning(w, l.Page(), &to)) {
+			l.Turn(to)
+		}
+	}
 	w.button = func(n int32) {
 		switch {
 		case n == pageBack:
-			l.Turn(l.Page() - 1)
+			turn(l.Page() - 1)
 		case n == pageOn:
-			l.Turn(l.Page() + 1)
-		case n == takeBook && may():
+			turn(l.Page() + 1)
+		case n == takeBook && may() && (s.listener == nil || s.listener.Removing(w)):
 			s.Give(l.Slots.Take(0, 1))
 		case n >= firstPage:
-			l.Turn(n - firstPage)
+			turn(n - firstPage)
 		}
 	}
 	w.props = func(p *properties) { p.add(int16(min(l.Page(), math.MaxInt16))) }

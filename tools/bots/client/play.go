@@ -80,7 +80,9 @@ type playState struct {
 	body          body
 	windows       windows
 	maps          map[int32]*Map
-	recipe        int32 // the first one of the last message about the recipe book
+	advancements  map[string]bool // that the client knows
+	popped        []string        // advancements that were shown as new
+	recipe        int32           // the first one of the last message about the recipe book
 	digging       *digging
 	sequence      int32 // of the last action on a block in this world
 	oldSequence   int32 // of the last action in the former world, which the server may still acknowledge
@@ -248,6 +250,7 @@ var handlers = map[string]handler{
 	"set_player_inventory":      (*Bot).onInventory,
 	"set_held_slot":             (*Bot).onHeldSlot,
 	"recipe_book_add":           (*Bot).onRecipes,
+	"update_advancements":       (*Bot).onAdvancements,
 }
 
 func common(packet string) handler {

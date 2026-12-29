@@ -57,12 +57,20 @@ func (c *Crafter) next(x item.Stack) int {
 	return best
 }
 
-// Craft uses up one item of every slot and returns what comes out, the result first, or nothing without a recipe.
-func (c *Crafter) Craft() []item.Stack {
+// Craft uses up one item of every slot and returns what comes out, the result first, or nothing without a recipe. ask may
+// change the result, or refuse, and then ok is false.
+func (c *Crafter) Craft(ask func(recipe key.Key, made *item.Stack) bool) (list []item.Stack, ok bool) {
 	grid := recipe.NewGrid(crafterWidth, c.Slots.All())
-	made, ok := c.book.Craft(&grid)
-	if !ok || made.Item.Empty() {
-		return nil
+	made, fits := c.book.Craft(&grid)
+	if !fits || made.Item.Empty() {
+		return nil, true
+	}
+	rev := c.Slots.Rev()
+	if !ask(made.Recipe.Name, &made.Item) || c.Slots.Rev() != rev {
+		return nil, false
+	}
+	if made.Item.Empty() {
+		return nil, true
 	}
 	left := c.book.Leftovers(made.Recipe, &grid)
 	taken, whole := []item.Stack(nil), true
@@ -82,12 +90,12 @@ func (c *Crafter) Craft() []item.Stack {
 	}
 	c.left, c.recipe = craftTicks, made.Recipe.Name
 	if !whole { // a listener changed the slots while they were emptied
-		return taken
+		return taken, true
 	}
 	if c.book.Finish != nil {
 		out[0] = c.book.Finish(made.Item)
 	}
-	return out
+	return out, true
 }
 
 // Tick reports whether there was anything to do.
