@@ -446,6 +446,8 @@ type thief struct {
 	act func(from, to Place)
 }
 
+func (*thief) Wants() Frequent { return Transfers }
+
 func (h *thief) Transferring(from, to Place, _ *item.Stack, _ bool) bool {
 	h.act(from, to)
 	return true
@@ -491,6 +493,29 @@ func TestIdleHoppersDoNotAllocate(t *testing.T) {
 	s.run(1)
 	if n := testing.AllocsPerRun(100, func() { s.b.runBlockEntities(nil) }); n != 0 {
 		t.Errorf("%v allocations", n)
+	}
+}
+
+func TestBusyBlocksDoNotAllocateWithoutListeners(t *testing.T) {
+	s := newScene(t).floor()
+	west, east, water := p3(0, 1, 0), p3(1, 1, 0), p3(5, 1, 5)
+	s.put(west, "hopper[facing=east]")
+	s.put(east, "hopper[facing=west]")
+	s.stock(west, 0, "stone", 1)
+	s.run(20)
+	if n := testing.AllocsPerRun(100, func() { s.b.runBlockEntities(nil) }); n != 0 {
+		t.Errorf("a stone that hoppers pass to each other costs %v allocations", n)
+	}
+	if n := s.count(west) + s.count(east); n != 1 {
+		t.Errorf("%d stones", n)
+	}
+	thin := s.state("water[level=5]")
+	n := testing.AllocsPerRun(100, func() {
+		s.l.set(water, thin, 0)
+		s.l.spreadFluid(water, thin)
+	})
+	if s.l.get(water) == thin || n != 0 {
+		t.Errorf("water that dries up costs %v allocations", n)
 	}
 }
 

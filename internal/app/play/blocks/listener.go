@@ -71,8 +71,8 @@ type Listener interface {
 	Dispensing(at Place, onto *entity.Entity, s *item.Stack, speed *geom.Vec3) bool
 	// Cooking is asked before a campfire turns food into a meal, which it may change.
 	Cooking(at Place, food item.Stack, meal *item.Stack, recipe key.Key) bool
-	// Transferring is asked before a hopper or dropper moves one item, or a crafter a stack. pull is true for a hopper that takes it.
-	// It may let something else arrive.
+	// Transferring is asked before a hopper or dropper moves one item, when Wants has Transfers, or a crafter a stack. pull is true for
+	// a hopper that takes it. It may let something else arrive.
 	Transferring(from, to Place, s *item.Stack, pull bool) bool
 	// Collecting is asked before a hopper takes an item from the ground.
 	Collecting(at Place, dropped *entity.Entity) bool
@@ -135,7 +135,7 @@ const (
 )
 
 // Frequent is a set of events that are too frequent to report them to nobody.
-type Frequent uint8
+type Frequent uint16
 
 const (
 	Updates Frequent = 1 << iota
@@ -145,6 +145,8 @@ const (
 	Hearings // of single blocks
 	Yields
 	Insides
+	Levels
+	Transfers
 )
 
 // Reason says how a block turns into another one.

@@ -147,19 +147,23 @@ func (s *Entities) askMove(l *tick.Level, e *entity.Entity) {
 
 // setAir changes how much air a being has left.
 func (s *Entities) setAir(e *entity.Entity, l *Living, air int32) {
-	if air == l.Air {
-		return
-	}
-	if s.hears&Breaths != 0 && !s.env.Listener.Breathing(e, &air) {
-		return
+	if air != l.Air && s.hears&Breaths != 0 {
+		to := air
+		if !s.env.Listener.Breathing(e, &to) {
+			return
+		}
+		air = to
 	}
 	l.Air = air
 }
 
 // lodge changes how many arrows stick in a body.
-func (s *Entities) lodge(e *entity.Entity, n int32, anew bool) {
+func (s *Entities) lodge(e *entity.Entity, to int32, anew bool) {
 	was, _ := e.Meta[s.known.arrows].(int32)
-	if n != was && s.env.Listener.Lodging(e, was, &n, anew) && alive(e) {
+	if to == was {
+		return
+	}
+	if n := to; s.env.Listener.Lodging(e, was, &n, anew) && alive(e) {
 		e.SetInt(s.known.arrows, max(n, 0))
 	}
 }

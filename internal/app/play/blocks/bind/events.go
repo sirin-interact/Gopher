@@ -80,6 +80,12 @@ func (l Events) Wants() (f blocks.Frequent) {
 	if l.Yields != nil && l.Bus.Wants(event.KindBlockDrops) {
 		f |= blocks.Yields
 	}
+	if l.Bus.Wants(event.KindFluidLevel) {
+		f |= blocks.Levels
+	}
+	if l.Holder != nil && l.Bus.Wants(event.KindInventoryMoveItem) {
+		f |= blocks.Transfers
+	}
 	return f
 }
 

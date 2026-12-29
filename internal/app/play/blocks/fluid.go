@@ -106,8 +106,12 @@ func (l *level) spreadFluid(p pos, s state) {
 	f := t.Fluid(s)
 	if !f.Source && l.kind(s).is(liquid) {
 		next := l.levelAt(p, s, &n)
-		if next != s && (!l.b.env.Listener.Levelling(l.place(p, s), &next) || l.get(p) != s) {
-			return
+		if next != s && l.b.hot&Levels != 0 {
+			to := next
+			if !l.b.env.Listener.Levelling(l.place(p, s), &to) || l.get(p) != s {
+				return
+			}
+			next = to
 		}
 		if next == block.Air {
 			s = block.Air

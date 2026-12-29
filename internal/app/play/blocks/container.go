@@ -572,12 +572,12 @@ func (l *level) moveOne(from []Port, a Place, to []Port, b Place, pull bool) boo
 			continue
 		}
 		n := min(max(l.settings.HopperAmount, 1), s.Count)
-		if !l.settings.HopperQuiet {
+		if !l.settings.HopperQuiet && l.b.hot&Transfers != 0 {
 			given := s.WithCount(n)
 			if !l.b.env.Listener.Transferring(a, b, &given, pull) || !item.Equal(port.Inventory.Get(port.Index), s) {
 				continue
 			}
-			if given != s.WithCount(n) {
+			if !item.Equal(given, s.WithCount(n)) {
 				if l.swapped(port, n, to, given, a.Pos) {
 					return true
 				}

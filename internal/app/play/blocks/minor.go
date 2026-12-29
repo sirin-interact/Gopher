@@ -21,7 +21,7 @@ type Minor interface {
 	Wrecking(at Place, x *Wreck) bool
 	// Ousting may change what a piston or a fluid gets out of a block.
 	Ousting(at Place, by geom.BlockPos, drops *[]item.Stack, points *int32)
-	// Levelling is asked before a fluid gets higher or lower. It may choose another level.
+	// Levelling is asked before a fluid gets higher or lower, when Wants has Levels. It may choose another level.
 	Levelling(at Place, to *registry.State) bool
 	// Soaking is asked before a sponge takes up water.
 	Soaking(at Place, changes *[]Change) bool
