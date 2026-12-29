@@ -382,7 +382,13 @@ func (x *eavesdropper) fights() {
 
 func (x *eavesdropper) acts() {
 	x.Helper()
-	alice, at := x.alice, x.at(2, 0, 0)
+	at := x.at(2, 0, 0)
+	forget := func() {
+		x.order("kill @e[type=!player]")
+		x.order("experience set Alice 0 levels")
+		x.order("experience set Alice 0 points")
+	}
+	forget()
 	x.holds("minecraft:iron_pickaxe", "")
 	x.sets(at, "minecraft:diamond_ore")
 	x.refuses("BlockBreakEvent")
@@ -391,13 +397,13 @@ func (x *eavesdropper) acts() {
 	x.allows("BlockBreakEvent")
 	x.eye("mine")
 	x.hears("Saw BlockBreakEvent Alice DIAMOND_ORE for some", "Mined true AIR")
-	alice.sees("minecraft:experience_orb")
-	x.order("kill @e[type=!player]")
+	x.proves("unless entity @a[level=0,nbt={XpP:0.0f}]", "she learns from what she mined")
+	forget()
 	x.sets(at, "minecraft:diamond_ore")
 	x.eye("break")
 	x.hears("Broke true")
-	alice.sees("minecraft:experience_orb")
-	x.order("kill @e[type=!player]")
+	x.proves("unless entity @a[level=0,nbt={XpP:0.0f}]", "she learns from what broke")
+	forget()
 	x.order("gamerule minecraft:natural_health_regeneration false")
 	x.eye("heal")
 	x.hears("Saw EntityRegainHealthEvent Alice 3.0 CUSTOM", "Healed to 13.0")
