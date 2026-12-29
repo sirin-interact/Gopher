@@ -520,7 +520,21 @@ type (
 		Reason text.Text
 	}
 	Reconfigure struct{ base }
-	OpenBook    struct {
+	QueriedData struct { // for a client that asked for it
+		base
+		ID   int32
+		Data *nbt.Compound // nil for none
+	}
+	TickRate struct { // how fast clients move what they move themselves
+		base
+		Rate   float32
+		Frozen bool
+	}
+	TickSteps struct { // that follow although time stands still
+		base
+		Steps int32
+	}
+	OpenBook struct {
 		base
 		Off bool
 	}

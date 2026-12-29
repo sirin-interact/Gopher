@@ -77,6 +77,10 @@ type Listener interface {
 	Signing(p Player, at Place, front bool, why string) bool
 	// Pouring is asked before a cauldron fills up or gets emptier. by is nil when nobody does it.
 	Pouring(at Place, to *registry.State, why Pour, by *entity.Entity) bool
+	// Ringing is asked before a bell rings. by is nil when a signal does it.
+	Ringing(at Place, side geom.Face, by *entity.Entity) bool
+	// Blessing is asked before a beacon gives an effect to a player. It may change the effect.
+	Blessing(at Place, e *entity.Entity, x *Blessing) bool
 	// Opening is asked before a nether portal appears.
 	Opening(l *tick.Level, by *entity.Entity, paired bool, changes *[]Change) bool
 	// Working returns who is asked about the furnace or brewing stand at a place, when Wants has Works.
@@ -92,6 +96,13 @@ type Worker interface {
 	// Fueling is Burning for a brewing stand, whose fuel is good for some times.
 	Fueling(fuel item.Stack, times int32) (lasts int32, uses, ok bool)
 	Brewing(made []item.Stack, fuel int32) bool
+}
+
+// Blessing is an effect of a beacon.
+type Blessing struct {
+	Effect       key.Key
+	Level, Ticks int32 // the first level is 0
+	Primary      bool
 }
 
 // Pour says why a cauldron changes, in the order of the plugin API.
@@ -198,5 +209,7 @@ func (Quiet) Dispensing(Place, *item.Stack, *geom.Vec3) bool                    
 func (Quiet) Wearing(_ Player, _ bool, _, points int32) int32                          { return points }
 func (Quiet) Signing(Player, Place, bool, string) bool                                 { return true }
 func (Quiet) Pouring(Place, *registry.State, Pour, *entity.Entity) bool                { return true }
+func (Quiet) Ringing(Place, geom.Face, *entity.Entity) bool                            { return true }
+func (Quiet) Blessing(Place, *entity.Entity, *Blessing) bool                           { return true }
 func (Quiet) Opening(*tick.Level, *entity.Entity, bool, *[]Change) bool                { return true }
 func (Quiet) Working(Place) Worker                                                     { return nil }

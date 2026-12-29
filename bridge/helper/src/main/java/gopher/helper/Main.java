@@ -33,6 +33,7 @@ public final class Main {
     private static final byte UPGRADE_STATISTICS = 9;
     private static final byte AWAIT_CLOSED = 10;
     private static final byte TREASURE = 11;
+    private static final byte SEARCH = 12;
 
     private static final CompletableFuture<Void> ENDED = CompletableFuture.completedFuture(null);
     private static final Place NOWHERE = new Place(new Land(null, ENDED), "");
@@ -105,6 +106,11 @@ public final class Main {
                 case ORIGIN -> {
                     Place place = place(text(in));
                     answer(id, place.land.ask(terrain -> terrain.origin(place.dimension)).thenApply(at -> ByteBuffer.allocate(8).putInt(at[0]).putInt(at[1]).array()));
+                }
+                case SEARCH -> {
+                    Place place = place(text(in));
+                    Search wanted = new Search(in.readInt(), in.readInt(), in.readInt(), in.readBoolean(), text(in));
+                    answer(id, place.land.ask(terrain -> terrain.search(place.dimension, wanted)));
                 }
                 case TREASURE -> {
                     Place place = place(text(in));

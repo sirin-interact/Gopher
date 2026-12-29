@@ -178,7 +178,8 @@ public final class EventSamples {
             case "text" -> out.bytes(Texts.toBytes(Component.text(name)));
             case "bytes", "nbt" -> out.bytes(new byte[0]);
             case "uuid" -> out.uuid(new UUID(5, number()));
-            case "item" -> out.item(new Item(MemoryCore.item(Material.STONE), 1, new byte[0]));
+            case "item" -> out.item(new Item(MemoryCore.item(
+                    event.equals("PlayerEditBook") ? Material.WRITABLE_BOOK : Material.STONE), 1, new byte[0]));
             case "pos" -> out.pos(PLACE);
             case "vec" -> out.vec(new Vec(0, 1, 0));
             case "Loc" -> MemoryCore.writeLoc(out, new Loc(0, 4, 101, 4, 0, 0));

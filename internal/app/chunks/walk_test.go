@@ -70,7 +70,7 @@ func newWalker(t *testing.T, prepare ...func(*fixture)) *walker {
 		f.info.Spawn = geom.BlockPos{X: 0, Y: 64, Z: 0}
 	}}, prepare...)...)
 	must(t, w.Open(t.Context(), &w.info))
-	w.engine.AddInput(system{"walk", func() {
+	w.engine.AddInput(system{"walk", func(*tick.Tick) {
 		if w.each != nil {
 			w.each()
 		}

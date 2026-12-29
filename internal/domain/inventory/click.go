@@ -51,7 +51,8 @@ type Menu struct {
 	// NoCollect turns off the double click that collects items on the cursor.
 	NoCollect bool
 
-	drag drag
+	drag   drag
+	chosen choice
 }
 
 type drag struct {

@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -54,6 +55,8 @@ type Env struct {
 	Chained int
 	// Conceals names places that clients must not learn about. It may be nil.
 	Conceals func(*tick.Level, geom.BlockPos) bool
+	// Feats hears of what players do that advancements ask for.
+	Feats feat.Hear
 	// Frozen are the classes of blocks that keep their state, whatever is next to them.
 	Frozen []string
 	// Feat hears of what players can be proud of. by is who or what is at work, nil for a machine. It may be nil.
@@ -112,6 +115,12 @@ type Beings interface {
 	Ignite(e *entity.Entity, ticks int32)
 	// Afflict gives a being a status effect. Level counts from 0. The cause is one in the words of the plugin API.
 	Afflict(e *entity.Entity, effect key.Key, level, ticks int32, ambient bool, cause string)
+	// Omen reports whether a being brings a bad omen to a trial. A plain bad omen becomes one of trials.
+	Omen(e *entity.Entity) bool
+	// Dismiss takes a being out of the world, without its loot.
+	Dismiss(e *entity.Entity)
+	// Catch keeps a being from falling any farther.
+	Catch(*entity.Entity)
 	// Push changes the speed of an entity. The client of a player is told.
 	Push(e *entity.Entity, speed geom.Vec3)
 	// Lift moves an entity up a little, so that it does not get stuck in a block that grew.
@@ -328,15 +337,15 @@ type Engine interface {
 func (b *Blocks) Install(e Engine, workers int) {
 	b.picks = make([][]pick, workers)
 	e.AddSerial(system{"listeners", func(*tick.Tick) { b.hot = b.env.Listener.Wants() }})
-	e.AddSerial(system{"block ticks", b.runBlockTicks})
-	e.AddSerial(system{"fluid ticks", b.runFluidTicks})
+	e.AddSerial(tick.Resting(system{"block ticks", b.runBlockTicks}))
+	e.AddSerial(tick.Resting(system{"fluid ticks", b.runFluidTicks}))
 	e.AddSerial(system{"digging", b.advanceDigging})
-	e.AddParallel(tick.RandomTicks, randomTicks{b})
-	e.AddCommit(tick.RandomTicks, system{"random ticks", b.runRandomTicks})
-	e.AddCommit(tick.BlockEvents, system{"block events", b.runBlockEvents})
-	e.AddCommit(tick.Entities, system{"falling blocks", b.runBodies})
-	e.AddCommit(tick.BlockEntities, system{"block entities", b.runBlockEntities})
-	e.AddCommit(tick.BlockEntities, system{"vibrations", b.runVibrations})
+	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(randomTicks{b}))
+	e.AddCommit(tick.RandomTicks, tick.Resting(system{"random ticks", b.runRandomTicks}))
+	e.AddCommit(tick.BlockEvents, tick.Resting(system{"block events", b.runBlockEvents}))
+	e.AddCommit(tick.Entities, tick.Resting(system{"falling blocks", b.runBodies}))
+	e.AddCommit(tick.BlockEntities, tick.Resting(system{"block entities", b.runBlockEntities}))
+	e.AddCommit(tick.BlockEntities, tick.Resting(system{"vibrations", b.runVibrations}))
 }
 
 type system struct {

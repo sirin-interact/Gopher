@@ -166,6 +166,34 @@ func (b *Beings) Afflict(e *entity.Entity, effect key.Key, level, ticks int32, a
 	b.Ents.AddEffect(e, x, entities.Dose(cause), nil)
 }
 
+// trialOmen is how many ticks each level of a bad omen lasts in a trial.
+const trialOmen = 18000
+
+func (b *Beings) Omen(e *entity.Entity) bool {
+	l := entities.LivingOf(e)
+	if l == nil {
+		return false
+	}
+	trial, bad := b.data.ID("minecraft:mob_effect", "minecraft:trial_omen"), b.data.ID("minecraft:mob_effect", "minecraft:bad_omen")
+	if l.Effect(trial) > 0 {
+		return true
+	}
+	level := l.Effect(bad)
+	if level == 0 {
+		return false
+	}
+	b.Ents.RemoveEffect(e, bad, entities.ByUnknown)
+	return b.Ents.AddEffect(e, entities.Effect{ID: trial, Ticks: trialOmen * level, Flags: entities.Visible | entities.Icon}, entities.ByUnknown, nil)
+}
+
+func (b *Beings) Dismiss(e *entity.Entity) { b.Ents.Dismiss(e) }
+
+func (b *Beings) Catch(e *entity.Entity) {
+	if l := entities.LivingOf(e); l != nil {
+		l.Fallen = 0
+	}
+}
+
 func (b *Beings) Push(e *entity.Entity, speed geom.Vec3) {
 	if p, ok := e.Logic.(*entities.Player); ok && (p.Mode == entities.Spectator || p.Abilities.Flying) {
 		return

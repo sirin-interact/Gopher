@@ -206,6 +206,13 @@ type Refills struct {
 	After int64
 }
 
+type Pace struct {
+	Rate   float32
+	Frozen bool
+	Steps  int32
+	Sprint int32
+}
+
 type Err uint8
 
 const (
@@ -1085,6 +1092,26 @@ func (v Cauldron) String() string {
 	return "unknown"
 }
 
+type PaceChange uint8
+
+const (
+	PaceChangeRate PaceChange = iota
+	PaceChangeFrozen
+	PaceChangeStep
+	PaceChangeStopStep
+	PaceChangeSprint
+	PaceChangeStopSprint
+)
+
+var namesPaceChange = [...]string{"rate", "frozen", "step", "stopStep", "sprint", "stopSprint"}
+
+func (v PaceChange) String() string {
+	if int(v) < len(namesPaceChange) {
+		return namesPaceChange[v]
+	}
+	return "unknown"
+}
+
 // Core answers the calls of plugins. Ops of class free also run on goroutines other than the tick goroutine.
 type Core interface {
 	ServerOnline() ([]PlayerInfo, error)                                                                                        // op 100, sync
@@ -1296,6 +1323,8 @@ type Core interface {
 	ChunkSetLived(w int32, x int32, z int32, ticks int64) error                                                                 // op 691, main, loads
 	ChunkSlimes(w int32, x int32, z int32) (bool, error)                                                                        // op 692, sync
 	WorldRefills(w int32) (Refills, error)                                                                                      // op 693, sync
+	TickPace() (Pace, error)                                                                                                    // op 640, sync
+	TickChange(what uint8, v float32) (bool, error)                                                                             // op 641, sync
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1648,3 +1677,5 @@ func (Unsupported) ChunkLived(int32, int32, int32) (ret int64, err error)   { re
 func (Unsupported) ChunkSetLived(int32, int32, int32, int64) error          { return ErrUnsupported }
 func (Unsupported) ChunkSlimes(int32, int32, int32) (ret bool, err error)   { return ret, ErrUnsupported }
 func (Unsupported) WorldRefills(int32) (ret Refills, err error)             { return ret, ErrUnsupported }
+func (Unsupported) TickPace() (ret Pace, err error)                         { return ret, ErrUnsupported }
+func (Unsupported) TickChange(uint8, float32) (ret bool, err error)         { return ret, ErrUnsupported }

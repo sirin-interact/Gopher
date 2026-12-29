@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -49,8 +50,10 @@ type Env struct {
 	Parting func(p *Player)
 	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
 	Settings func(*tick.Level) Settings
-	Seed     uint64
-	World    int64 // seed of the terrain, which decides where slimes live
+	// Feats hears of what players do that advancements ask for.
+	Feats feat.Hear
+	Seed  uint64
+	World int64 // seed of the terrain, which decides where slimes live
 }
 
 // Items answers questions about stacks. The item catalog implements it.
@@ -63,6 +66,8 @@ type Items interface {
 	With(st item.Stack, component registry.ID, saved any) item.Stack
 	Encode(item.Stack) *nbt.Compound
 	Decode(*nbt.Compound) (item.Stack, error)
+	// Unpack takes the first stack out of a bundle. It is false when there is none.
+	Unpack(bundle item.Stack) (left, out item.Stack, ok bool)
 }
 
 // Sky knows weather and time.
@@ -91,14 +96,16 @@ type Feeling interface {
 	Land(l *tick.Level, at geom.BlockPos, e *entity.Entity, fallen float64)
 	// Strike tells a block that a projectile has hit it.
 	Strike(l *tick.Level, at geom.BlockPos, side geom.Face, where geom.Vec3, by *entity.Entity)
+	// Brush takes dust off a block. It reports whether something came out, which wears off the brush.
+	Brush(l *tick.Level, at geom.BlockPos, side geom.Face, by *entity.Entity, tool item.Stack) bool
 	// Siphon lets a minecart with a hopper take one item from the container above, or from the ground.
 	Siphon(l *tick.Level, cart *entity.Entity) bool
 	// Kindle lights a fire at a place that is empty.
 	Kindle(l *tick.Level, at geom.BlockPos, by *entity.Entity)
 	// Discharge lets lightning hit a block: rods give power and copper gets its color back.
 	Discharge(l *tick.Level, at geom.BlockPos, bolt *entity.Entity)
-	// Scorch lights the fires of lightning, at a place and as many more around it.
-	Scorch(l *tick.Level, at geom.BlockPos, more int, bolt *entity.Entity)
+	// Scorch lights the fires of lightning, at a place and as many more around it, and counts them.
+	Scorch(l *tick.Level, at geom.BlockPos, more int, bolt *entity.Entity) int
 }
 
 type Rules interface {
@@ -312,15 +319,15 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.SetRule(tick.Damage, tick.Rule{Commit: s.commitDamage})
 	e.SetRule(tick.RemoveEntity, tick.Rule{Commit: s.commitRemoval})
 	e.SetRule(tick.SpawnEntity, tick.Rule{Commit: s.commitSpawn})
-	e.AddParallel(tick.RandomTicks, spawning{s})
-	e.AddParallel(tick.Entities, motion{s})
+	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(spawning{s}))
+	e.AddParallel(tick.Entities, tick.RestingWorkers(motion{s}))
 	e.AddCommit(tick.Entities, system{"players", s.tickPlayers})
 	e.AddCommit(tick.Entities, system{"riders", s.tickRiders})
-	e.AddCommit(tick.Entities, system{"vehicles", s.tickVehicles})
-	e.AddCommit(tick.Entities, system{"leads", s.tickLeads})
+	e.AddCommit(tick.Entities, tick.Resting(system{"vehicles", s.tickVehicles}))
+	e.AddCommit(tick.Entities, tick.Resting(system{"leads", s.tickLeads}))
 	e.AddCommit(tick.Entities, system{"status effects", s.tickEffects})
-	e.AddCommit(tick.Entities, system{"noises", s.tickNoises})
-	e.AddCommit(tick.Entities, system{"traps", s.tickTraps})
+	e.AddCommit(tick.Entities, tick.Resting(system{"noises", s.tickNoises}))
+	e.AddCommit(tick.Entities, tick.Resting(system{"traps", s.tickTraps}))
 	e.AddEnd(system{"removed entities", s.sweep})
 }
 

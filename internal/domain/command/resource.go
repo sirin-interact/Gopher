@@ -1,6 +1,7 @@
 package command
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -119,6 +120,51 @@ func (e entry) suggest(c *Completion) {
 		c.keys(c.start, "#", tagNames(e.data, e.registry), nil)
 	}
 	c.Keys(entries(e.data, e.registry))
+}
+
+// listed is an entry of a registry that only the files know, or a tag of such entries.
+type listed struct {
+	registry   key.Key
+	keys, tags func() []key.Key
+	unknown    string // the message of older versions for an entry that is not there, which gets its name
+}
+
+// Listed accepts one of some names or tags. The value is a string, with a # in front of a tag.
+func Listed(registry key.Key, unknown string, keys, tags func() []key.Key) Type {
+	return listed{registry, keys, tags, unknown}
+}
+
+func (l listed) Spec() Spec {
+	if l.unknown != "" {
+		return Spec{Type: "minecraft:resource_or_tag_key", Registry: l.registry}
+	}
+	return Spec{Type: "minecraft:resource_or_tag", Registry: l.registry}
+}
+
+func (l listed) parse(r *Reader, _ Source) (any, *Error) {
+	from, prefix := l.keys, ""
+	if r.next('#') {
+		from, prefix = l.tags, "#"
+	}
+	k, failure := readKey(r)
+	if failure != nil {
+		return nil, failure
+	}
+	name := prefix + string(k)
+	switch {
+	case slices.Contains(from(), k):
+		return name, nil
+	case l.unknown != "":
+		return nil, r.fail(l.unknown, name)
+	case prefix != "":
+		return nil, r.fail("argument.resource_tag.not_found", k, l.registry)
+	}
+	return nil, r.fail("argument.resource.not_found", k, l.registry)
+}
+
+func (l listed) suggest(c *Completion) {
+	c.keys(c.start, "#", l.tags(), nil)
+	c.Keys(l.keys())
 }
 
 // Summonable suggests the entity types that can be summoned, with their names.

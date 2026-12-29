@@ -477,13 +477,13 @@ func (f *fixture) tick(edits ...func()) {
 	for _, do := range posted {
 		do()
 	}
-	f.startTick()
+	f.startTick(&tick.Tick{})
 	for _, edit := range edits {
 		edit()
 	}
 	f.light()
 	f.publish()
-	f.endTick()
+	f.endTick(&tick.Tick{})
 	f.arena.Reclaim()
 }
 

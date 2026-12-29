@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -44,6 +45,24 @@ type Census struct {
 	Names              []string // of players
 	Software           string
 	Plugins            []string // names with versions
+}
+
+// Locator finds structures and biomes. A Generator may implement it. It may take minutes.
+type Locator interface {
+	// Locate returns nil when there is none near enough.
+	Locate(ctx context.Context, d *world.Dimension, s Search) (*Spot, error)
+}
+
+// Search is what somebody looks for: a structure or a biome, by its name or by a tag with a # in front.
+type Search struct {
+	From  geom.BlockPos
+	Biome bool
+	Name  string
+}
+
+type Spot struct {
+	At   geom.BlockPos
+	Name key.Key
 }
 
 // StagedStore is a ChunkStore that has another process work on some chunks. Load waits for it, and Begin leaves that to the caller.

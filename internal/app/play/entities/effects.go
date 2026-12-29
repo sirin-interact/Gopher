@@ -407,7 +407,7 @@ func (s *Entities) listAiling(e *entity.Entity, l *Living) {
 }
 
 // tickEffects lets effects work and end. Listeners may give effects to others meanwhile.
-func (s *Entities) tickEffects(*tick.Tick) {
+func (s *Entities) tickEffects(t *tick.Tick) {
 	for i := 0; i < len(s.ailing); i++ {
 		e := s.ailing[i]
 		l := LivingOf(e)
@@ -418,7 +418,7 @@ func (s *Entities) tickEffects(*tick.Tick) {
 			s.ailing[i] = nil
 			continue
 		}
-		if !l.Dead() {
+		if !l.Dead() && (!t.Still || isPlayer(e)) {
 			s.ail(e, l)
 		}
 	}

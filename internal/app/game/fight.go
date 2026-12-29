@@ -27,7 +27,7 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 	}
 	complained := map[string]bool{}
 	g.entities, err = entities.New(entities.Env{
-		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: g.progress.Beings(factions{listener, g}), Spells: spells, Loot: g.goods.Loot, Shops: shops{g}, Stores: stores{g}, Machines: orders{g},
+		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: g.progress.Beings(factions{listener, g}), Spells: spells, Loot: g.goods.Loot, Shops: shops{g}, Stores: stores{g}, Machines: orders{g}, Feats: g.feats,
 		Sky: heavens{g}, Blasts: ground{g}, Ground: ground{g}, Active: g.chunks.Active, Settings: func(l *tick.Level) entities.Settings { return g.landOf(l.Dim).settings.Beings }, Component: g.opt.Component, Travel: g.travel, Parting: g.part,
 		Framed: func(e *entity.Entity, st item.Stack) { g.atlas.Framed(e, st) },
 		Seed:   g.rand.Uint64(), Warn: func(err error) {
@@ -149,11 +149,11 @@ func (g *Game) meet(p *person, m in.Interact) {
 	if p.busy = g.thisTick(); e == nil || e == p.body.Entity || p.Spectator() || !g.entities.Reaches(p.body, e) || p.session.Viewer().Hides(e.UUID) {
 		return
 	}
+	held := p.hand.Held(m.Off)
 	if g.api != nil && !g.api.Meeting(p.body, e, m) {
 		p.screen.Resend()
 		return
 	}
-	held := p.hand.Held(m.Off)
 	if e.Removed == entity.Alive && p.alive() && g.entities.Interact(p.body, e, entities.Touch{Off: m.Off, Sneaks: m.Sneaking, At: m.At}) {
 		g.used(p, m.Off)
 		g.progress.Touched(p.body, e, held)

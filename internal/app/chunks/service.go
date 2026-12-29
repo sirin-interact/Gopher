@@ -2,9 +2,12 @@
 package chunks
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -137,6 +140,10 @@ type level struct {
 	roundEnds uint64
 	said      map[string]bool // why chunks could not be made or upgraded, so that nobody reads it twice
 
+	forced       map[geom.ChunkPos]*Ticket // by commands and plugins, also after a restart
+	otherTickets []any                     // in the file, which this server does not know
+	keepsTickets bool                      // there is a file, or has to be
+
 	closed atomic.Bool // nothing is read or made for it any more
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -244,6 +251,7 @@ func (s *Service) restoreForced(ctx context.Context, lv *level) error {
 	if list == nil {
 		return nil
 	}
+	lv.keepsTickets = true
 	for _, item := range list.Items {
 		ticket, ok := item.(*nbt.Compound)
 		if !ok {
@@ -252,10 +260,54 @@ func (s *Service) restoreForced(ctx context.Context, lv *level) error {
 		kind, _ := ticket.String("type")
 		at, _ := ticket.Get("chunk_pos")
 		if pos, ok := at.([]int32); ok && len(pos) == 2 && kind == "minecraft:forced" {
-			s.Ticket(lv.Level, geom.ChunkPos{X: pos[0], Z: pos[1]}, 1, 0)
+			s.Force(lv.Level, geom.ChunkPos{X: pos[0], Z: pos[1]}, true)
+		} else {
+			lv.otherTickets = append(lv.otherTickets, ticket)
 		}
 	}
 	return nil
+}
+
+// Force keeps a chunk running whoever is near, or lets it go. It reports false when that was so already.
+func (s *Service) Force(l *tick.Level, at geom.ChunkPos, on bool) bool {
+	lv := s.of(l)
+	t := lv.forced[at]
+	if (t != nil) == on {
+		return false
+	}
+	if on {
+		if lv.forced == nil {
+			lv.forced = map[geom.ChunkPos]*Ticket{}
+		}
+		lv.forced[at], lv.keepsTickets = s.Ticket(l, at, 1, 0), true
+		return true
+	}
+	delete(lv.forced, at)
+	t.Release()
+	return true
+}
+
+// Forced lists the chunks that Force keeps.
+func (s *Service) Forced(l *tick.Level) []geom.ChunkPos {
+	return slices.Collect(maps.Keys(s.of(l).forced))
+}
+
+// SaveForced returns the forced chunks as the game keeps them in a file, with the tickets that it keeps for other reasons, or nil as long as
+// there were none.
+func (s *Service) SaveForced(l *tick.Level) *nbt.Compound {
+	const level = 31 // at which everything in a chunk moves
+	lv := s.of(l)
+	if !lv.keepsTickets {
+		return nil
+	}
+	list := &nbt.List{}
+	for _, at := range slices.SortedFunc(maps.Keys(lv.forced), func(a, b geom.ChunkPos) int { return cmp.Or(cmp.Compare(a.X, b.X), cmp.Compare(a.Z, b.Z)) }) {
+		list.Append(nbt.NewCompound().Put("type", "minecraft:forced").Put("level", int32(level)).Put("chunk_pos", []int32{at.X, at.Z}))
+	}
+	for _, t := range lv.otherTickets {
+		list.Append(t)
+	}
+	return nbt.NewCompound().Put("tickets", list)
 }
 
 // Announce tells a new plugin host about the open worlds.

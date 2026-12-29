@@ -444,6 +444,14 @@ op 692 chunk.slimes(w world, x i32, z i32) -> bool sync T3;
 struct Refills { on bool; again bool; after i64; }
 op 693 world.refills(w world) -> Refills sync T3;
 
+// ---- how time passes ------------------------------------------------------------------------------------------------
+// Steps are ticks to come that count although time is frozen, a sprint is ticks to come without a pause.
+struct Pace { rate f32; frozen bool; steps i32; sprint i32; }
+op 640 tick.pace() -> Pace sync T3;
+enum PaceChange : u8 { rate, frozen, step, stopStep, sprint, stopSprint }
+// Reports whether steps were possible, or whether there was something to stop.
+op 641 tick.change(what u8, v f32) -> bool sync T3;
+
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
 event 2 PlayerQuit main E0 { p player; mut message opt<text>; reason u8; }
@@ -624,3 +632,12 @@ event 235 PlayerConfigured async E2 { profile Profile; address str; host str; tr
 event 290 ServerQuery async E2 { address str; full bool; listed bool; motd text; mut line str; mut version str; mut map str; mut online i32; mut max i32; mut host str; mut port i32; mut names list<str>; mut software str; mut plugins list<str>; }
 // It is time for new loot in a container that a player opens. The world is -1 for a vehicle. allowed is what the settings say about this player.
 event 291 LootRefill main E2 { p player; id entity; w world; block pos; mut allowed bool; }
+
+// ---- what players do with their hands --------------------------------------------------------------------------------
+// The item of a block or an entity comes into the hand. from is -1 when the player does not have it yet.
+event 250 PlayerPick main cancel E2 { p player; block pos; id entity; it item; data bool; mut from i8; mut to i8; }
+event 251 BellRing main cancel E2 { w world; block pos; face u8; by entity; }
+event 252 BeaconEffect main cancel E2 { w world; block pos; p player; primary bool; mut now EffectState; }
+// Slots count as in entity.inventory, 40 for the off hand.
+event 253 PlayerEditBook main cancel E2 { p player; slot i32; old item; mut now item; mut signs bool; }
+event 254 PlayerNameEntity main cancel E2 { p player; id entity; mut name opt<text>; mut target entity; mut keeps bool; }

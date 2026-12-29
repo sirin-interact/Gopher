@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -351,6 +352,9 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	}
 	if worth := max(d.Experience, d.worth); s.feeling != nil && s.feeling.Dies(level, at, worth) {
 		d.Experience = 0
+		if by := level.Ents.ByID(LivingOf(e).Attacker()); by != nil && worth > 0 {
+			s.env.Feats.Tell(by, feat.Feat{Kind: "minecraft:kill_mob_near_sculk_catalyst", Entity: e})
+		}
 	}
 	if s.in(s.rooms[level.Index], e) {
 		s.noise(e, noise.Die)

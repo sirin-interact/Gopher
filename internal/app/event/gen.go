@@ -146,6 +146,11 @@ const (
 	KindPlayerConfigured        Kind = 235
 	KindServerQuery             Kind = 290
 	KindLootRefill              Kind = 291
+	KindPlayerPick              Kind = 250
+	KindBellRing                Kind = 251
+	KindBeaconEffect            Kind = 252
+	KindPlayerEditBook          Kind = 253
+	KindPlayerNameEntity        Kind = 254
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -1602,3 +1607,59 @@ type LootRefill struct { // event 291
 }
 
 func (*LootRefill) Kind() Kind { return KindLootRefill }
+
+type PlayerPick struct { // event 250
+	Cancel
+	P     int32
+	Block geom.BlockPos
+	ID    int32
+	It    item.Stack
+	Data  bool
+	From  int8 // mut
+	To    int8 // mut
+}
+
+func (*PlayerPick) Kind() Kind { return KindPlayerPick }
+
+type BellRing struct { // event 251
+	Cancel
+	W     int32
+	Block geom.BlockPos
+	Face  uint8
+	By    int32
+}
+
+func (*BellRing) Kind() Kind { return KindBellRing }
+
+type BeaconEffect struct { // event 252
+	Cancel
+	W       int32
+	Block   geom.BlockPos
+	P       int32
+	Primary bool
+	Now     EffectState // mut
+}
+
+func (*BeaconEffect) Kind() Kind { return KindBeaconEffect }
+
+type PlayerEditBook struct { // event 253
+	Cancel
+	P     int32
+	Slot  int32
+	Old   item.Stack
+	Now   item.Stack // mut
+	Signs bool       // mut
+}
+
+func (*PlayerEditBook) Kind() Kind { return KindPlayerEditBook }
+
+type PlayerNameEntity struct { // event 254
+	Cancel
+	P      int32
+	ID     int32
+	Name   *text.Text // mut
+	Target int32      // mut
+	Keeps  bool       // mut
+}
+
+func (*PlayerNameEntity) Kind() Kind { return KindPlayerNameEntity }

@@ -245,7 +245,7 @@ func TestSettlingKeepsToItsTime(t *testing.T) {
 		f.Service.raw.push(spot{f.levels[0], c.pos})
 	}
 	for want := 1; want <= 5; want++ {
-		if f.startTick(); settled != want {
+		if f.startTick(&tick.Tick{}); settled != want {
 			t.Fatalf("%d chunks after %d ticks", settled, want)
 		}
 	}

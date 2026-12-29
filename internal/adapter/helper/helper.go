@@ -298,6 +298,40 @@ func (h *Helper) Treasure(ctx context.Context, d *world.Dimension, w port.Treasu
 	return found, nil
 }
 
+// Locate finds the nearest structure or biome. It returns nil when there is none near enough.
+func (h *Helper) Locate(ctx context.Context, d *world.Dimension, s port.Search) (found *port.Spot, err error) {
+	if !h.has(d.Key) {
+		return nil, ErrNoWorld
+	}
+	request := appendText(nil, string(d.Key))
+	for _, n := range [...]int32{s.From.X, s.From.Y, s.From.Z} {
+		request = binary.BigEndian.AppendUint32(request, uint32(n))
+	}
+	biome := byte(0)
+	if s.Biome {
+		biome = 1
+	}
+	request = appendText(append(request, biome), s.Name)
+	err = h.ask(ctx, findPlace, request, func(_ context.Context, _ *session, answer []byte) error {
+		if len(answer) == 0 {
+			return nil
+		}
+		r := reader{b: answer}
+		found = &port.Spot{}
+		for _, n := range [...]*int32{&found.At.X, &found.At.Y, &found.At.Z} {
+			*n = int32(r.u32())
+		}
+		if found.Name = key.Key(r.b); r.failed {
+			return errShort
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("land of Minecraft: %w", err)
+	}
+	return found, nil
+}
+
 // Chunk upgrades a chunk of an older version. A chunk that was finished comes back finished. When its version lacks steps of the generator,
 // this needs an open world and takes the chunk from its files.
 func (h *Helper) Chunk(ctx context.Context, dim key.Key, from int32, data []byte) ([]byte, error) {

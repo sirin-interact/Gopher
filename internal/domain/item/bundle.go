@@ -113,3 +113,12 @@ func (c *Catalog) FitsInContainers(s Stack) bool {
 	block := c.Data.Items[s.Item].Block
 	return block < 0 || int(block) >= len(c.Data.Blocks) || c.Data.Blocks[block].Class != "ShulkerBoxBlock"
 }
+
+// Unpack takes the first stack out of a bundle. It is false when there is none.
+func (c *Catalog) Unpack(bundle Stack) (left, out Stack, ok bool) {
+	content, ok := c.Nested(bundle, c.Types.BundleContents)
+	if !ok || len(content) == 0 {
+		return bundle, Stack{}, false
+	}
+	return c.WithNested(bundle, c.Types.BundleContents, content[1:]), content[0], true
+}
