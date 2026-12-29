@@ -1,5 +1,6 @@
 package gopher.live.event;
 
+import com.destroystokyo.paper.event.entity.EntityTeleportEndGatewayEvent;
 import com.destroystokyo.paper.event.entity.ProjectileCollideEvent;
 import com.destroystokyo.paper.event.player.PlayerElytraBoostEvent;
 import com.google.common.base.Function;
@@ -32,6 +33,7 @@ import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
 import org.bukkit.block.Block;
 import org.bukkit.block.CreatureSpawner;
+import org.bukkit.block.EndGateway;
 import org.bukkit.block.TrialSpawner;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
@@ -127,7 +129,8 @@ final class EntityEvents {
         bridge.on(Events.EntityShootBow.NUMBER, EntityEvents::shot, EntityShootBowEvent.class);
         bridge.on(Events.ItemSpawn.NUMBER, EntityEvents::itemSpawned, ItemSpawnEvent.class, EntitySpawnEvent.class);
         bridge.on(Events.VehicleMove.NUMBER, EntityEvents::vehicleMoved, VehicleMoveEvent.class);
-        bridge.on(Events.EntityPortal.NUMBER, EntityEvents::ported, EntityPortalEvent.class, EntityTeleportEvent.class);
+        bridge.on(Events.EntityPortal.NUMBER, EntityEvents::ported, EntityPortalEvent.class, EntityTeleportEvent.class,
+                EntityTeleportEndGatewayEvent.class);
         bridge.on(Events.ExplosionPrime.NUMBER, EntityEvents::primed, ExplosionPrimeEvent.class);
         bridge.on(Events.FireworkExplode.NUMBER, EntityEvents::burst, FireworkExplodeEvent.class);
         bridge.on(Events.PlayerElytraBoost.NUMBER, EntityEvents::boosted, PlayerElytraBoostEvent.class);
@@ -406,9 +409,11 @@ final class EntityEvents {
         if (!EventBridge.hasListener(e.through() ? EntityPortalEvent.getHandlerList() : EntityTeleportEvent.getHandlerList())) {
             return;
         }
-        EntityTeleportEvent event = e.through()
-                ? new EntityPortalEvent(entity, Wire.location(e.from()), to.clone(), e.search())
-                : new EntityTeleportEvent(entity, Wire.location(e.from()), to.clone());
+        Location from = Wire.location(e.from());
+        EndGateway gateway = e.gateway() ? PlayerEvents.gatewayAt(from) : null;
+        EntityTeleportEvent event = e.through() ? new EntityPortalEvent(entity, from, to.clone(), e.search())
+                : gateway != null ? new EntityTeleportEndGatewayEvent(entity, from, to.clone(), gateway)
+                : new EntityTeleportEvent(entity, from, to.clone());
         if (!EventBridge.call(e, event)) {
             return;
         }
