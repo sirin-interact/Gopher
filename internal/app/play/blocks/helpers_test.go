@@ -307,6 +307,7 @@ type crowd struct {
 	refuses bool // everything that spawners let out
 	refused int
 	pushed  geom.Vec3
+	hear    func() // is called for every stack
 }
 
 func (c *crowd) Afflict(_ *entity.Entity, effect key.Key, _, _ int32, _ bool, _ string) {
@@ -363,6 +364,9 @@ func (c *crowd) Pop(_ *tick.Level, _ geom.BlockPos, s item.Stack) {
 	}
 	c.popped++
 	c.dropped[strings.TrimPrefix(string(c.scene.data.Items[s.Item].Key), "minecraft:")] += s.Count
+	if c.hear != nil {
+		c.hear()
+	}
 }
 
 func (c *crowd) Throw(l *tick.Level, _, _ geom.Vec3, s item.Stack) { c.Pop(l, pos{}, s) }

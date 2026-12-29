@@ -22,6 +22,9 @@ func (v *Inventory) Read(l *nbt.List) {
 	}
 }
 
+// Unread reports whether entries are kept aside.
+func (v *Inventory) Unread() bool { return len(v.unread) > 0 }
+
 // Write returns the saved form of everything the inventory holds.
 func (v *Inventory) Write() *nbt.List {
 	l := &nbt.List{}

@@ -73,21 +73,32 @@ func (l *level) push(p pos, s state, own []Port) bool {
 	if l.beside = to; len(to) == 0 {
 		return false
 	}
-	var next *Storage
-	if d := l.peek(at); d != nil && l.kind(l.get(at)).is(hopper) && isEmpty(d.Inventory) {
-		next = d
-	}
+	next := l.emptyHopper(at)
 	if !l.moveOne(own, l.place(p, s), to, whose, false) {
 		return false
 	}
-	if next != nil && next.cooldown <= l.settings.HopperPause {
-		// A chain of hoppers keeps its pace, whichever of them ticks first.
-		next.cooldown = l.settings.HopperPause
-		if next.ticked >= l.world.Time {
-			next.cooldown--
-		}
-	}
+	l.pause(next)
 	return true
+}
+
+// emptyHopper returns the hopper at p, or nil when there is none or it holds something.
+func (l *level) emptyHopper(p pos) *Storage {
+	if d := l.peek(p); d != nil && l.kind(l.get(p)).is(hopper) && isEmpty(d.Inventory) {
+		return d
+	}
+	return nil
+}
+
+// pause lets a hopper wait that was empty until something was pushed into it. It does nothing for nil.
+func (l *level) pause(d *Storage) {
+	if d == nil || d.cooldown > l.settings.HopperPause {
+		return
+	}
+	// A chain of hoppers keeps its pace, whichever of them ticks first.
+	d.cooldown = l.settings.HopperPause
+	if d.ticked >= l.world.Time {
+		d.cooldown--
+	}
 }
 
 // suction is where a hopper at the origin finds items.

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
@@ -27,6 +28,10 @@ type room struct {
 	chest   [2]*inventory.Inventory
 	furnace [3]*Furnace
 	brewing *Brewing
+	crafter *Crafter
+	lectern *Lectern
+	jukebox *Jukebox
+	atlas   atlas
 	beacon  Beacon
 	trader  Trader
 	kinds   []item.Stack
@@ -43,7 +48,12 @@ func newRoom(t testing.TB, r *rand.Rand, b *recipe.Book, kinds []item.Stack) *ro
 	for i := range g.furnace {
 		g.furnace[i] = NewFurnace(b, recipe.Station(i))
 	}
+	g.crafter, g.lectern, g.jukebox = NewCrafter(b), NewLectern(b.Items), NewJukebox(b.Items)
+	g.atlas = atlas{{}, {scale: 4}, {locked: true}}
 	g.newChest()
+	for _, v := range g.working() {
+		v.Watch(g.changed)
+	}
 	for i := range g.players {
 		j := &judge{}
 		p := newTester(t, b, j)
@@ -59,10 +69,26 @@ func newRoom(t testing.TB, r *rand.Rand, b *recipe.Book, kinds []item.Stack) *ro
 	return g
 }
 
+// working returns the slots of the blocks that work by themselves.
+func (g *room) working() []*inventory.Inventory {
+	return []*inventory.Inventory{g.furnace[0].Slots, g.furnace[1].Slots, g.furnace[2].Slots, g.brewing.Slots, g.crafter.Slots, g.lectern.Slots, g.jukebox.Slots}
+}
+
 func (g *room) newChest() {
 	for i := range g.chest {
 		g.chest[i] = inventory.New(g.book.Items, 9)
+		g.chest[i].Watch(g.changed)
 	}
+}
+
+// changed is what a comparator beside one of the blocks tells a plugin.
+func (g *room) changed(int) { g.interrupt(g.players[g.r.IntN(len(g.players))]) }
+
+// quietly does something that no plugin hears of.
+func (g *room) quietly(f func()) {
+	g.busy = true
+	f()
+	g.busy = false
 }
 
 // interrupt does what a plugin might do while an event about p is being handled.
@@ -71,7 +97,7 @@ func (g *room) interrupt(p *tester) {
 		return
 	}
 	g.busy = true
-	switch g.r.IntN(7) {
+	switch g.r.IntN(8) {
 	case 0:
 		p.Close(ByPlugin)
 	case 1:
@@ -97,6 +123,15 @@ func (g *room) interrupt(p *tester) {
 		if w := p.Window(); w != p.own {
 			p.Open(w, text.Plain("again"))
 		}
+	case 7: // the player may not drop this
+		if last := len(p.dropped) - 1; last >= 0 {
+			x := p.dropped[last]
+			if p.dropped = p.dropped[:last]; p.Inv.Get(p.held).Empty() {
+				p.Inv.Set(p.held, x)
+			} else {
+				p.dropped = append(p.dropped, p.Inv.Give(x, p.held))
+			}
+		}
 	}
 	g.busy = false
 }
@@ -111,7 +146,7 @@ func (g *room) breakChest() {
 func (g *room) open(p *tester) {
 	st := Station{Used: func() { g.used = true; g.interrupt(p) }, Closed: func() { g.interrupt(p) }}
 	var w *Window
-	switch g.r.IntN(14) {
+	switch g.r.IntN(17) {
 	case 0:
 		w, _ = p.Chest(st, g.chest[0], g.chest[1])
 	case 1:
@@ -136,6 +171,12 @@ func (g *room) open(p *tester) {
 		w = p.Beacon(st, &g.beacon)
 	case 13:
 		w = p.Merchant(st, &g.trader)
+	case 14:
+		w = p.CartographyTable(st, &g.atlas)
+	case 15:
+		w = p.Crafter(st, g.crafter)
+	case 16:
+		w = p.Lectern(st, g.lectern, func() bool { return true })
 	}
 	p.Open(w, text.Plain("x"))
 }
@@ -191,7 +232,7 @@ func (g *room) click(p *tester) {
 	mode := in.ClickMode(g.r.IntN(8))
 	switch output := slices.IndexFunc(w.Slots, func(s inventory.Slot) bool { return s.Output != nil }); g.r.IntN(4) {
 	case 0:
-		at = g.r.IntN(w.main.First)
+		at = g.r.IntN(max(w.main.First, 1))
 	case 1:
 		if output >= 0 {
 			at = output
@@ -240,6 +281,46 @@ func (g *room) drag(p *tester) {
 	send(inventory.Outside, 2)
 }
 
+// machines lets hoppers, redstone and readers work at the blocks of the room.
+func (g *room) machines(p *tester, n int) string {
+	hop := func(from, to []inventory.Slot) { g.quietly(func() { inventory.MoveOne(from, to, nil) }) }
+	mine, chest := inventory.Slots(nil, p.Inv), inventory.Slots(nil, g.chest[0])
+	switch n {
+	case 100, 101:
+		p.toggle(int32(g.r.IntN(crafterSlots)), g.r.IntN(2) == 0)
+		return "toggle"
+	case 102, 103:
+		for range 1 + g.r.IntN(12) {
+			hop(chest, g.crafter.Reach(geom.Up))
+		}
+		return "hopper into the crafter"
+	case 104:
+		hop(g.crafter.Reach(geom.Down), chest)
+		return "hopper out of the crafter"
+	case 105, 106:
+		made := g.crafter.Craft()
+		g.taken = append(g.taken, made...)
+		return "craft"
+	case 107:
+		if at := g.r.IntN(inventory.MainSize); !g.lectern.HasBook() && p.Inv.Get(at).Item == p.of("written_book", 1).Item {
+			g.lectern.Slots.Set(0, p.Inv.Take(at, 1))
+		}
+		return "read"
+	case 108:
+		if hop(mine, g.jukebox.Reach(geom.Up)); g.r.IntN(2) == 0 {
+			hop(g.jukebox.Reach(geom.Down), chest)
+		}
+		return "music"
+	}
+	p.Button(in.ContainerButton{Container: p.Window().ID(), Button: int32(g.r.IntN(306)) - 5})
+	for range g.r.IntN(5) {
+		g.lectern.Tick()
+		g.jukebox.Tick()
+		g.crafter.Tick()
+	}
+	return "turn"
+}
+
 func (g *room) step() string {
 	p := g.players[g.r.IntN(len(g.players))]
 	button := int32(g.r.IntN(6)) - 1
@@ -251,7 +332,9 @@ func (g *room) step() string {
 			p.Screen.Creative(in.CreativeSlot{Slot: int16(slot), Item: x})
 		}
 	}
-	switch n := g.r.IntN(100); {
+	switch n := g.r.IntN(110); {
+	case n >= 100:
+		return g.machines(p, n)
 	case n < 60:
 		g.click(p)
 		return "click"
@@ -295,7 +378,7 @@ func (g *room) step() string {
 		p.SwapHands()
 		return "swap hands"
 	case n < 94:
-		g.breakChest()
+		g.quietly(g.breakChest)
 		return "break"
 	}
 	g.used = true
@@ -321,7 +404,7 @@ func (g *room) each(f func(item.Stack)) {
 			}
 		}
 	}
-	for _, v := range append(g.chest[:], g.furnace[0].Slots, g.furnace[1].Slots, g.furnace[2].Slots, g.brewing.Slots) {
+	for _, v := range append(g.working(), g.chest[:]...) {
 		add(v)
 	}
 	for _, p := range g.players {
@@ -403,7 +486,7 @@ func testKinds(p *tester) []item.Stack {
 		p.enchanted("enchanted_book", "smite", 1), p.enchanted("iron_helmet", "binding_curse", 1), p.with(p.of("stone", 1), c.Types.CustomName, "Rock"),
 		p.potion("potion", "water"), p.potion("potion", "awkward"), p.with(p.of("coal", 1), c.Types.Lore, item.Opaque{1}),
 		c.WithNested(p.of("bundle", 1), c.Types.BundleContents, []item.Stack{p.of("coal", 7), p.of("oak_planks", 1)}),
-		p.with(p.of("milk_bucket", 1), c.Types.MaxStackSize, int32(16)),
+		p.with(p.of("milk_bucket", 1), c.Types.MaxStackSize, int32(16)), p.chart(0), p.chart(1), p.book3(), p.of("music_disc_13", 1),
 	)
 }
 
@@ -437,14 +520,17 @@ func supplies(p *tester) map[key.Key][][]item.Stack {
 			{p.potion("potion", "water"), {}, p.potion("potion", "water"), p.of("nether_wart", 1), p.of("blaze_powder", 1)},
 			{p.potion("splash_potion", "awkward"), {}, {}, p.of("dragon_breath", 1), p.of("blaze_powder", 1)},
 		},
-		"minecraft:anvil":       {{sharp, sharp}, {worn, p.of("iron_ingot", 1)}, {sharp, p.enchanted("enchanted_book", "mending", 1)}},
-		"minecraft:enchantment": {list("iron_sword", "lapis_lazuli"), list("book", "lapis_lazuli")},
-		"minecraft:grindstone":  {{sharp, {}}, {worn, worn}, {{}, p.enchanted("enchanted_book", "smite", 2)}},
-		"minecraft:smithing":    {list("netherite_upgrade_smithing_template", "iron_sword", "netherite_ingot"), {p.of("netherite_upgrade_smithing_template", 1), sharp, p.of("netherite_ingot", 1)}},
-		"minecraft:stonecutter": {list("stone")},
-		"minecraft:loom":        {list("white_banner", "red_dye", ""), list("white_banner", "red_dye", "creeper_banner_pattern")},
-		"minecraft:beacon":      {list("emerald")},
-		"minecraft:merchant":    {list("emerald", "book"), list("emerald", ""), list("", "bread")},
+		"minecraft:anvil":             {{sharp, sharp}, {worn, p.of("iron_ingot", 1)}, {sharp, p.enchanted("enchanted_book", "mending", 1)}},
+		"minecraft:enchantment":       {list("iron_sword", "lapis_lazuli"), list("book", "lapis_lazuli")},
+		"minecraft:grindstone":        {{sharp, {}}, {worn, worn}, {{}, p.enchanted("enchanted_book", "smite", 2)}},
+		"minecraft:smithing":          {list("netherite_upgrade_smithing_template", "iron_sword", "netherite_ingot"), {p.of("netherite_upgrade_smithing_template", 1), sharp, p.of("netherite_ingot", 1)}},
+		"minecraft:stonecutter":       {list("stone")},
+		"minecraft:loom":              {list("white_banner", "red_dye", ""), list("white_banner", "red_dye", "creeper_banner_pattern")},
+		"minecraft:beacon":            {list("emerald")},
+		"minecraft:crafter_3x3":       {list("", "", "coal", "", "", "stick"), list("milk_bucket", "oak_planks"), list("", "oak_planks", "", "", "oak_planks")},
+		"minecraft:lectern":           {{p.book3()}},
+		"minecraft:cartography_table": {{p.chart(0), p.of("paper", 1)}, {p.chart(0), p.of("glass_pane", 1)}, {p.chart(1), p.of("map", 1)}, {p.chart(2), p.of("paper", 1)}},
+		"minecraft:merchant":          {list("emerald", "book"), list("emerald", ""), list("", "bread")},
 	}
 }
 

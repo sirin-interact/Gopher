@@ -58,7 +58,7 @@ type Listener interface {
 	Dispensing(at Place, s *item.Stack, speed *geom.Vec3) bool
 	// Cooking is asked before a campfire turns food into a meal, which it may change.
 	Cooking(at Place, food item.Stack, meal *item.Stack, recipe key.Key) bool
-	// Transferring is asked before a hopper or dropper moves one item. pull tells which of the two is at work.
+	// Transferring is asked before a hopper or dropper moves one item, or a crafter a stack. pull is true for a hopper that takes it.
 	Transferring(from, to Place, s item.Stack, pull bool) bool
 	// Collecting is asked before a hopper takes an item from the ground.
 	Collecting(at Place, dropped *entity.Entity) bool

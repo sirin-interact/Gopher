@@ -89,6 +89,7 @@ type Window struct {
 	named   func() string
 	trade   func(int32)
 	effects func(primary, secondary registry.ID)
+	toggle  func(slot int, on bool) // of a slot whose state is the property of the same number
 	opened  func()
 	crafts  *crafting
 	trading *trading
@@ -146,6 +147,8 @@ func (w *Window) Replace(slot int, s item.Stack) bool {
 		c = x
 	case *crafting:
 		c = &x.computed
+	case *redrawn:
+		c = x.computed
 	default:
 		return false
 	}
@@ -219,6 +222,15 @@ func (w *Window) otherRow(at int) inventory.Range {
 }
 
 func slotAt(i int) inventory.Range { return inventory.Range{First: i, Last: i + 1} }
+
+func always() bool { return true }
+
+func flag(on bool) int16 {
+	if on {
+		return 1
+	}
+	return 0
+}
 
 func (w *Window) valid() bool {
 	return (w.Station.Valid == nil || w.Station.Valid()) && !slices.ContainsFunc(w.sources, (*inventory.Inventory).Retired)

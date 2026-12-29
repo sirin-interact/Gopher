@@ -200,8 +200,8 @@ func (s *Screen) Loom(st Station) *Window {
 	l := &loom{items: c, picked: nonePicked}
 	inputs := [result]inventory.Slot{
 		banner:  {Accept: func(x item.Stack) bool { return c.Tagged(itemRegistry, "minecraft:banners", x.Item) }},
-		dye:     {Accept: func(x item.Stack) bool { return c.Color(x) != "" && l.listed("minecraft:loom_dyes", x) }},
-		pattern: {Accept: func(x item.Stack) bool { return l.provides(x) != nil && l.listed("minecraft:loom_patterns", x) }},
+		dye:     {Accept: func(x item.Stack) bool { return c.Color(x) != "" && listed(c, "minecraft:loom_dyes", x) }},
+		pattern: {Accept: func(x item.Stack) bool { return l.provides(x) != nil && listed(c, "minecraft:loom_patterns", x) }},
 	}
 	made := w.station(s, false, func(in *inventory.Inventory) item.Stack {
 		return l.weave(in.Get(banner), in.Get(dye), in.Get(pattern))
@@ -233,9 +233,9 @@ func (s *Screen) Loom(st Station) *Window {
 }
 
 // listed checks a tag that older versions lack.
-func (l *loom) listed(tag key.Key, x item.Stack) bool {
-	_, known := l.items.Data.Tags[itemRegistry][tag]
-	return !known || l.items.Tagged(itemRegistry, tag, x.Item)
+func listed(c *item.Catalog, tag key.Key, x item.Stack) bool {
+	_, known := c.Data.Tags[itemRegistry][tag]
+	return !known || c.Tagged(itemRegistry, tag, x.Item)
 }
 
 func (l *loom) provides(x item.Stack) []registry.ID {

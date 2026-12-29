@@ -638,3 +638,12 @@ func (b *Blocks) AnvilUsed(l *tick.Level, at geom.BlockPos) {
 		lvl.happen(at, "SOUND_ANVIL_BROKEN", 0, 0)
 	}
 }
+
+// MapMade plays the sound of a cartography table, unless it did so at the time last, and returns the time.
+func (b *Blocks) MapMade(l *tick.Level, at geom.BlockPos, last int64) int64 {
+	lvl := b.of(l)
+	if lvl.world.Time != last {
+		lvl.sound(at, b.soundNamed("minecraft:ui.cartography_table.take_result"), 1, 1, 0)
+	}
+	return lvl.world.Time
+}
