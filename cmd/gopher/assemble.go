@@ -264,6 +264,9 @@ func (s *site) loginOptions() login.Options {
 			return v
 		},
 	}
+	if c.CodeOfConduct {
+		o.Conduct = s.conduct()
+	}
 	switch {
 	case c.Velocity.Enabled:
 		o.Proxy, o.Online = auth.Velocity{Secret: []byte(c.Velocity.Secret)}, c.Velocity.Online
@@ -317,7 +320,7 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 		Memory: s.memory,
 		Levels: helped{f.level, s.helper, s.guests, lands, s.log, &root{}, convert}, Chunks: f.chunks, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
 		Sessions: session.Settings{
-			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
+			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Contact: c.Contact, Links: s.links(), Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
 			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,
 			AllowFlight: c.AllowFlight, MovedTooQuickly: c.MovedTooQuickly, MovedWrongly: c.MovedWrongly, IdleTimeout: c.IdleTimeout,
 			Autosave: players, LogCommands: c.LogCommands, HideAddrs: !c.LogIPs,

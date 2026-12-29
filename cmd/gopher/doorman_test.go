@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,7 +29,12 @@ func testDoorman(t *testing.T, version string) {
 	}
 	k := *endToEnd(t, version)
 	k.args = hostOptions
-	r := k.start(t, k.pluginFolder(t, "max-players=1\n", jar))
+	folder := k.pluginFolder(t, "max-players=1\nenable-code-of-conduct=true\nbug-report-link=https://bugs.example\nstatus-contact-details=owner@doorman.example\n", jar)
+	if err := errors.Join(os.Mkdir(filepath.Join(folder, conductFolder), 0o755),
+		os.WriteFile(filepath.Join(folder, conductFolder, "en_us.txt"), []byte("Be nice to the doorman"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	r := k.start(t, folder)
 	refused := func(name, why string) {
 		t.Helper()
 		if _, err := r.dial(client.Options{Name: name}); err == nil || !strings.Contains(err.Error(), why) {
@@ -64,6 +70,7 @@ func testDoorman(t *testing.T, version string) {
 	refused("Slow", "Come back later")
 	refused("Nomad", "transferred to next.example:25566")
 	talkToTraveller(r)
+	showToTraveller(r)
 	r.command("stop")
 	r.wantEnd(exitOK)
 	if strings.Contains(r.output(), "Could not pass event") || strings.Contains(r.output(), "[missing]") {
@@ -92,13 +99,14 @@ func talkToTraveller(r *running) {
 				got[names[wire.NewReader(b).VarInt()]] = bytes.Clone(b)
 			}
 		}})
+	r.says("links with https://bugs.example")
 	r.says("Traveller comes aside")
 	for _, line := range []string{"the word is swordfish, Traveller", "called with marlin, same: true", "no ticket: true", "ticket 42",
 		"pack SUCCESSFULLY_LOADED 00000000-0000-0001-0000-000000000002", "listens to [doorman:bell]", "guest Traveller rings dong after ding"} {
 		r.says(line)
 	}
 	mu.Lock()
-	for packet, part := range map[string]string{"reset_chat": "", "clear_dialog": "", "store_cookie": "doorman:ticket", "server_links": "https://doorman.example/rules",
+	for packet, part := range map[string]string{"reset_chat": "", "clear_dialog": "", "store_cookie": "doorman:ticket", "server_links": "https://doorman.example/rules", "code_of_conduct": "Be nice to the doorman",
 		"custom_report_details": "front", "resource_pack_push": "https://packs.example/a.zip"} {
 		if b, ok := got[packet]; !ok || !bytes.Contains(b, []byte(part)) {
 			r.Errorf("the client got %q as %s", b, packet)
@@ -116,5 +124,41 @@ func talkToTraveller(r *running) {
 	<-b.Done()
 	if err := b.Err(); err == nil || !strings.Contains(err.Error(), "transferred to far.example:25567") {
 		r.Errorf("Traveller has left with %v", err)
+	}
+	r.says("Traveller has gone")
+}
+
+// showToTraveller uses what the client of a player can do in the game, by commands and by the plugin.
+func showToTraveller(r *running) {
+	r.Helper()
+	version := r.kit.data
+	seen := &trace{names: version.Packets["play.clientbound"]}
+	b := r.join(client.Options{Name: "Friend", Record: seen.record})
+	a := r.join(client.Options{Name: "Owner"}) // for whom there is always room
+	b.must("arrive", b.Ready(soon(r.T)))
+	r.command("show Friend Owner")
+	for _, line := range []string{"lists true true false false true", "waypoint Color:[argb0xFF102030] doorman:bell", "idle for a second: false",
+		"pack status null", "pack in the game SUCCESSFULLY_LOADED, status SUCCESSFULLY_LOADED"} {
+		r.says(line)
+	}
+	r.command("waypoint modify Owner color hex 00ff80")
+	r.says("Waypoint color is now 00FF80")
+	r.command("waypoint list")
+	r.says("2 waypoint(s) in minecraft:overworld")
+	for packet, part := range map[string]string{"custom_chat_completions": "doorbell", "player_look_at": "", "hurt_animation": "", "waypoint": "\x00\xff\x80"} {
+		(&insider{running: r}).gets(seen, packet, part)
+	}
+	if version.Version.Protocol >= 777 {
+		r.command("posteffect add Friend minecraft:invert")
+		r.says("Added post effect minecraft:invert to Friend")
+		(&insider{running: r}).gets(seen, "post_effects", "minecraft:invert")
+	}
+	a.Close()
+	r.says("Owner has gone")
+	r.command("transfer third.example 25570 Friend")
+	r.says("Transferring Friend to third.example:25570")
+	<-b.Done()
+	if err := b.Err(); err == nil || !strings.Contains(err.Error(), "transferred to third.example:25570") {
+		r.Errorf("Friend has left with %v", err)
 	}
 }

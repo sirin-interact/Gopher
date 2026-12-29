@@ -58,6 +58,8 @@ type Options struct {
 	Threshold int  // smallest packet that is compressed, negative for never
 	Brand     string
 	Pack      *out.Pack
+	// Conduct returns the rules that somebody with this language has to agree to, an empty text for none. It may be nil.
+	Conduct func(locale string) string
 
 	// These replace vanilla's messages when they are set.
 	OutdatedClient, OutdatedServer text.Text

@@ -58,6 +58,7 @@ import net.kyori.adventure.chat.SignedMessage;
 import net.kyori.adventure.dialog.DialogLike;
 import net.kyori.adventure.inventory.Book;
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.resource.ResourcePackCallback;
 import net.kyori.adventure.sound.SoundStop;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.HoverEvent;
@@ -115,6 +116,7 @@ import org.bukkit.util.Vector;
  */
 public abstract class HostPlayer extends HostHuman implements Player {
     private static final int UNCHANGED = -1;
+    private static final int NO_PACK = -1;
     private static final int MILLIS_PER_TICK = 50;
     private static final int EVERY_CATEGORY = -1;
     private static final int DEFAULT_ORDER = 0;
@@ -129,6 +131,11 @@ public abstract class HostPlayer extends HostHuman implements Player {
     private final Map<Integer, Set<Plugin>> exceptions = new ConcurrentHashMap<>();
     private final Set<String> channels = ConcurrentHashMap.newKeySet();
     private final long arrival = System.currentTimeMillis();
+    /** Those who are not on the list of this player although he sees them. */
+    private final Set<UUID> unlisted = ConcurrentHashMap.newKeySet();
+    /** Who wants to know what becomes of the packs that were sent. */
+    private final Map<UUID, ResourcePackCallback> packs = new ConcurrentHashMap<>();
+    private volatile int packStatus = NO_PACK;
     private PlayerInfo info;
     private double[] lastNumbers;
     private PlayerProfile profile;
@@ -147,6 +154,22 @@ public abstract class HostPlayer extends HostHuman implements Player {
     private boolean timeRelative = true;
     /** Null for the one of the server. */
     private HostScoreboard board;
+
+    Set<UUID> unlisted() {
+        return unlisted;
+    }
+
+    Map<UUID, ResourcePackCallback> packs() {
+        return packs;
+    }
+
+    int packStatus() {
+        return packStatus;
+    }
+
+    void packStatus(int status) {
+        packStatus = status;
+    }
 
     void describe(PlayerInfo info) {
         this.info = info;

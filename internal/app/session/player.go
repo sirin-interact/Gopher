@@ -65,6 +65,10 @@ func (p *Player) Viewer() *publish.Viewer { return p.viewer }
 func (p *Player) Settings() in.Settings   { return p.settings }
 func (p *Player) Brand() string           { return p.brand }
 
+// Idle returns for how many ticks the player has done nothing, and Wake begins to count again.
+func (p *Player) Idle() uint64 { return p.s.now - min(p.active, p.s.now) }
+func (p *Player) Wake()        { p.active = p.s.now }
+
 // Transferred reports whether another server has sent the player here.
 func (p *Player) Transferred() bool { return p.given.moved }
 
