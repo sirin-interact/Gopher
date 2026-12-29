@@ -20,7 +20,7 @@ func (c *Commands) addCompute() {
 	if c.env.Loot == nil || !command.HasType(c.env.Data, wholeNumber) || !c.env.Lang.Has(c.computeAnswer("exact")) {
 		return
 	}
-	amounts := func(at *command.Node, _ string, find occasion) *command.Node {
+	amounts := func(at *command.Node, context string, find occasion) *command.Node {
 		run := c.inLevel(func(src *Source, line *command.Context) (int, error) {
 			x, err := find(src, line)
 			if err != nil {
@@ -29,8 +29,8 @@ func (c *Commands) addCompute() {
 			return c.compute(src, line, x)
 		})
 		return at.Then(
-			command.Word("float").Then(c.amountArg("provider", realNumber, "").Do(run).Then(command.Arg("scale", command.Float()).Do(run))),
-			command.Word("integer").Then(c.amountArg("provider", wholeNumber, "").Do(run)))
+			command.Word("float").Then(c.amountArg("provider", realNumber, context).Do(run).Then(command.Arg("scale", command.Float()).Do(run))),
+			command.Word("integer").Then(c.amountArg("provider", wholeNumber, context).Do(run)))
 	}
 	c.add(c.occasions(builtin("compute", command.Gamemaster), amounts))
 }

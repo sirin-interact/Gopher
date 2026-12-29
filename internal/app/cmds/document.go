@@ -38,12 +38,8 @@ func filePath(name key.Key, folder, ending string) string {
 
 // document is an argument for the name of a file in a folder of datapacks, or its contents, which begin with one of starts.
 func (c *Commands) document(kind, context, folder, starts string, read func(v any) (any, error)) command.Type {
-	about := key.Key(context)
-	if context != "" {
-		about = key.MC(context)
-	}
 	return command.Documents(command.Document{
-		Type: kind, Context: about, Registry: key.MC(folder), Starts: starts,
+		Type: kind, Context: key.MC(context), Registry: key.MC(folder), Starts: starts,
 		Names: func() []key.Key { return c.fileNames(folder, ".json") },
 		Read: func(v any) (value any, known bool, err error) {
 			if name, ok := v.(key.Key); ok {

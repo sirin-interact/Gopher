@@ -39,8 +39,8 @@ func Functions(names, tags func() []key.Key) Type {
 
 // Document is something that a datapack has in a file and a line can also write out, such as a loot table.
 type Document struct {
-	Type     string  // of the argument, such as loot_table
-	Context  key.Key // empty when clients do not get to know what it may ask about, nor ask for its names
+	Type     string // of the argument, such as loot_table
+	Context  key.Key
 	Registry key.Key // in messages
 	Starts   string  // characters that begin a value instead of a name
 	Names    func() []key.Key
@@ -50,7 +50,7 @@ type Document struct {
 
 // Documents accepts a document by name or written out as NBT.
 func Documents(d Document) Type {
-	t := simple{Spec{Type: key.MC(d.Type), Registry: d.Context}, func(r *Reader) (any, *Error) {
+	return asking{simple{Spec{Type: key.MC(d.Type), Registry: d.Context}, func(r *Reader) (any, *Error) {
 		start := r.pos
 		var (
 			from    any
@@ -76,9 +76,5 @@ func Documents(d Document) Type {
 		if d.Names != nil {
 			c.Keys(d.Names())
 		}
-	}}
-	if d.Context == "" {
-		return t
-	}
-	return asking{t}
+	}}}
 }
