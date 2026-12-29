@@ -199,7 +199,7 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 		}
 		if limit := r.set.FlyingArrows; !x.stuck && limit >= 0 && e.Age > limit {
 			if x.life++; x.life >= x.lasts(&r.set) {
-				return append(dst, removeLater(e.ID))
+				return append(dst, removeLater(e.ID, Despawned))
 			}
 		}
 		if !x.stuck && x.buried(w, b.Pos) {

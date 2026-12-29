@@ -250,8 +250,8 @@ func (Quiet) Ringing(Place, geom.Face, *entity.Entity) bool                  { r
 func (Quiet) Blessing(Place, *entity.Entity, *Blessing) bool                 { return true }
 func (Quiet) Opening(*tick.Level, *entity.Entity, bool, *[]Change) bool      { return true }
 func (Quiet) Storing(Player, Place, *item.Stack) bool                        { return true }
-func (Quiet) Harvesting(Player, Place, bool, *[]item.Stack) bool                       { return true }
-func (Quiet) Shearing(Player, Place, item.Stack, bool, *[]item.Stack) bool             { return true }
-func (Quiet) Potting(Player, Place, item.Stack, bool) bool                             { return true }
+func (Quiet) Harvesting(Player, Place, bool, *[]item.Stack) bool             { return true }
+func (Quiet) Shearing(Player, Place, item.Stack, bool, *[]item.Stack) bool   { return true }
+func (Quiet) Potting(Player, Place, item.Stack, bool) bool                   { return true }
 func (Quiet) Crafting(Place, key.Key, *item.Stack) bool                      { return true }
 func (Quiet) Working(Place) Worker                                           { return nil }

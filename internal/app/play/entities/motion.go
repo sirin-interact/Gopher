@@ -72,7 +72,7 @@ func (m motion) Compute(_ *tick.Tick, n int, k tick.RegionKey, chunks []geom.Chu
 		w.turns, w.looked = max(m.s.turns, queue(list)), w.paths.Looked
 		for _, e := range list {
 			if r.ages != nil && e.Age >= r.ages[e.Type] {
-				dst = append(dst, removeLater(e.ID))
+				dst = append(dst, removeLater(e.ID, Despawned))
 				continue
 			}
 			before := len(dst)
