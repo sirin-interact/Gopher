@@ -295,7 +295,7 @@ func TestStatesOfOtherToolsAreRead(t *testing.T) {
 	} {
 		var r nbt.Reader
 		r.Reset(nbt.AppendValue(nil, snbt(t, text)))
-		if got, err := f.dialect.readState(&r, nbt.CompoundKind); got != want || err != nil {
+		if got, foreign, err := f.dialect.readState(&r, nbt.CompoundKind); got != want || foreign || err != nil {
 			t.Errorf("%s is %d, want %d, %v", text, got, want, err)
 		}
 	}
@@ -397,11 +397,7 @@ func TestChunksThatStayOnDisk(t *testing.T) {
 		"elsewhere":   broken("xPos", int32(3)),
 		"no sections": broken("sections", int32(3)),
 		"no status":   func(root, _ *nbt.Compound) { root.Delete("status") },
-		"unknown block": func(_, s *nbt.Compound) {
-			s.Put("block_states", snbt(t, `{palette:["mod:unknown"]}`))
-		},
-		"unknown biome": func(_, s *nbt.Compound) { s.Put("biomes", snbt(t, `{palette:["mod:unknown"]}`)) },
-		"no palette":    func(_, s *nbt.Compound) { s.Put("biomes", snbt(t, `{palette:[]}`)) },
+		"no palette":  func(_, s *nbt.Compound) { s.Put("biomes", snbt(t, `{palette:[]}`)) },
 		"wrong width": func(_, s *nbt.Compound) {
 			s.Put("block_states", snbt(t, `{palette:["air","repeater"],data:[L;0L,0L]}`))
 		},
@@ -433,6 +429,73 @@ func TestChunksThatStayOnDisk(t *testing.T) {
 	}
 	if c, _, err := f.Load(background, f.dim, geom.ChunkPos{X: 1}); c != nil || err != nil {
 		t.Errorf("a chunk that does not exist is %v, %v", c, err)
+	}
+}
+
+// Owners remove datapacks and plugins that brought biomes, and some start without them for a while.
+func TestBiomesOfMissingDatapacks(t *testing.T) {
+	for _, version := range []int32{4671, 5141} {
+		f := newFixture(t, version, nil)
+		biomes := snbt(t, `{palette:["mod:swamp","minecraft:desert"]}`)
+		data := make([]int64, wordsFor(f.dialect.data.BiomeSize, 1))
+		data[0] = 6
+		biomes.Put("data", data)
+		want := edited(t, f, func(_, s *nbt.Compound) { s.Put("biomes", biomes) })
+		c, _ := f.load(t, geom.ChunkPos{})
+		if c.Status != world.Full {
+			t.Fatalf("%d: status is %v", version, c.Status)
+		}
+		f.save(t, c)
+		compareTrees(t, "chunk", want, f.tree(t, regionDir, geom.ChunkPos{}))
+
+		c, _ = f.load(t, geom.ChunkPos{})
+		const section = 1
+		cells := make([]uint16, f.dialect.data.BiomeSize)
+		c.Biomes(section).Unpack(cells)
+		id := func(name key.Key) uint16 { return uint16(f.dialect.data.Reg["minecraft:worldgen/biome"].ID(name)) }
+		if cells[0] != id("minecraft:plains") || cells[1] != id("minecraft:desert") {
+			t.Errorf("%d: biomes are %v", version, cells[:4])
+		}
+		cells[0] = id("minecraft:desert")
+		must(t, c.FillBiomes(section, cells))
+		f.save(t, c)
+		if text := nbt.Format(f.tree(t, regionDir, geom.ChunkPos{})); strings.Contains(text, "mod:swamp") || strings.Count(text, "biomes") != strings.Count(text, "block_states") {
+			t.Errorf("%d: a changed section is saved with the old biomes", version)
+		}
+		must(t, f.Close())
+	}
+}
+
+// Worlds from servers with mods have blocks that nobody knows here.
+func TestBlocksOfMods(t *testing.T) {
+	for _, version := range []int32{4671, 5141} {
+		f := newFixture(t, version, nil)
+		palette := `{palette:["minecraft:air","mod:ore"]}`
+		if version == 4671 {
+			palette = `{palette:[{Name:"minecraft:air"},{Name:"mod:ore",Properties:{lit:"true"}}]}`
+		}
+		data := make([]int64, 256)
+		data[3] = 0x10
+		blocks := snbt(t, palette).Put("data", data)
+		want := edited(t, f, func(_, s *nbt.Compound) { s.Put("block_states", blocks) })
+		c, _ := f.load(t, geom.ChunkPos{})
+		if c.Status != world.Full {
+			t.Fatalf("%d: status is %v", version, c.Status)
+		}
+		f.save(t, c)
+		compareTrees(t, "chunk", want, f.tree(t, regionDir, geom.ChunkPos{}))
+
+		c, _ = f.load(t, geom.ChunkPos{})
+		y := c.Dim.MinY + 5
+		c.Set(1, y, 1, 1)
+		f.save(t, c)
+		if text := nbt.Format(f.tree(t, regionDir, geom.ChunkPos{})); strings.Contains(text, "mod:ore") {
+			t.Errorf("%d: a changed section is saved as it was", version)
+		}
+		if c, _ = f.load(t, geom.ChunkPos{}); c.Get(1, y, 1) != 1 {
+			t.Errorf("%d: the new block is lost", version)
+		}
+		must(t, f.Close())
 	}
 }
 
@@ -978,4 +1041,20 @@ func FuzzChunk(f *testing.F) {
 		must(t, err)
 		arena.Reclaim()
 	})
+}
+
+// Another world may get the name and the folder of one that could not be saved.
+func TestAbandonedImagesDoNotComeBack(t *testing.T) {
+	f := newFixture(t, 5141, nil)
+	column := f.dim.NewColumn(geom.ChunkPos{})
+	column.Status = world.Full
+	f.Freeze(column, nil)
+	if c, _, err := f.Load(background, f.dim, geom.ChunkPos{}); c == nil || err != nil {
+		t.Fatalf("the image is not used: %v, %v", c, err)
+	}
+	f.Abandon(f.dim)
+	if c, _, err := f.Load(background, f.dim, geom.ChunkPos{}); c != nil || err != nil {
+		t.Errorf("got %v, %v", c, err)
+	}
+	must(t, f.Close())
 }

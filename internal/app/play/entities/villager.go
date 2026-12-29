@@ -370,7 +370,9 @@ func fillsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 	for i := range x.Trader.Offers {
 		o := &x.Trader.Offers[i]
-		o.Demand += o.Uses - (o.MaxUses - o.Uses)
+		if o.Demand += o.Uses - (o.MaxUses - o.Uses); s.roomOf(e).set.KindTraders {
+			o.Demand = max(o.Demand, 0)
+		}
 		o.Uses = 0
 	}
 	x.restocks, x.restock = x.restocks+1, now

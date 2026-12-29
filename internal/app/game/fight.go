@@ -282,7 +282,12 @@ func (g *Game) turnPeople(*tick.Tick) {
 			p.session.Put()
 		}
 		if g.progress.Turn(p.body, g.now); !p.session.Gone() {
-			p.screen.Sync()
+			every := uint64(max(g.landOf(p.session.Level().Dim).settings.WindowPause, 1))
+			if g.now%every == 0 {
+				p.screen.Sync()
+			} else {
+				p.screen.Rest()
+			}
 		}
 	}
 }

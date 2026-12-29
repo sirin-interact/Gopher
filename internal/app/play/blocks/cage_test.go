@@ -97,6 +97,11 @@ func TestSpawners(t *testing.T) {
 		p := s.player()
 		p.stand(0.5, 1, -2, 0, 20)
 		p.hold("pig_spawn_egg", 2)
+		s.l.settings.FixedCages = true
+		if p.click(at, geom.North); p.holds() != "2 pig_spawn_egg" {
+			t.Error("an egg changes a spawner although the owner does not want that")
+		}
+		s.l.settings.FixedCages = false
 		p.click(at, geom.North)
 		data, _ := s.b.EntityData(s.l.Level, at).Compound("SpawnData")
 		being, _ := data.Compound("entity")

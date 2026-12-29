@@ -175,11 +175,19 @@ func (s *Screen) Give(x item.Stack) {
 
 // Sync runs once per tick, after the client's packets. It closes a window whose station is gone and sends what the client
 // does not know yet.
-func (s *Screen) Sync() {
+func (s *Screen) Sync() { s.turn(false) }
+
+// Rest stands for Sync in ticks in which changes may wait. What the client has asked for still goes out.
+func (s *Screen) Rest() { s.turn(true) }
+
+func (s *Screen) turn(calm bool) {
 	if s.open != nil && !s.open.valid() {
 		s.Close(OutOfReach)
 	}
 	s.drops, s.writing = max(s.drops-1, 0), max(s.writing-1, 0)
+	if calm && !s.full && !s.offhand {
+		return
+	}
 	w := s.refreshed()
 	if s.offhand && w != s.own {
 		s.syncOffhand()

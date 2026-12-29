@@ -111,7 +111,7 @@ func (s *Entities) putCrystal(p *Player, slot int, off bool, kind registry.ID, s
 	if !may() {
 		return false
 	}
-	e := s.unpack(kind, st, middle(at), nbt.NewCompound().PutBool("ShowBottom", false))
+	e := s.unpack(s.roomOf(p.Entity), kind, st, middle(at), nbt.NewCompound().PutBool("ShowBottom", false))
 	if e == nil {
 		return false
 	}

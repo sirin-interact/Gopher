@@ -78,7 +78,7 @@ func (s *Entities) shove(o, by *entity.Entity, points float32) {
 
 // Reaches reports whether a player is close enough to an entity to touch it.
 func (s *Entities) Reaches(p *Player, e *entity.Entity) bool {
-	return s.gapTo(p, e) < p.Value(s.known.entityReach)+lagReach
+	return s.gapTo(p, e) < p.Value(s.known.entityReach)+s.roomOf(p.Entity).set.Leniency
 }
 
 // gapTo returns the distance between the eyes of a player and the box of an entity.

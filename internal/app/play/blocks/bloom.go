@@ -92,7 +92,7 @@ func insideRose(l *level, _ pos, _ state, e being) {
 // --- eggs -----------------------------------------------------------------------------------------------------------
 
 const (
-	snifferStage = 8000 // ticks, half as many on moss
+	snifferSteps = 3
 	snifferLate  = 300
 	spawnLeast   = 3600
 	spawnMost    = 12000
@@ -102,11 +102,11 @@ const (
 )
 
 func (l *level) scheduleSniffer(p pos, s state) {
-	wait := int32(snifferStage)
+	wait := l.settings.Hatch
 	if l.b.table.In(l.get(block.Next(p, geom.Down)), l.b.tags.WarmsEggs) {
-		wait /= 2
+		wait = l.settings.WarmHatch
 	}
-	l.schedule(p, s, wait+l.b.rand.Int32N(snifferLate))
+	l.schedule(p, s, wait/snifferSteps+l.b.rand.Int32N(snifferLate))
 }
 
 func placedSniffer(l *level, p pos, s, _ state, _ bool) { l.scheduleSniffer(p, s) }

@@ -69,8 +69,20 @@ type World struct {
 	// PortalFar lets the search for a portal reach as far in the nether as elsewhere, although a block there is worth eight.
 	PortalFar bool
 	Orders    Orders
+	Twins     Twins
+	// OnlyPlayerTeams takes all other beings for ones without a team.
+	OnlyPlayerTeams bool
+	// WindowPause is how many ticks lie between two looks for changes in the windows of players. Less than 1 stands for 1.
+	WindowPause int
 	// AntiXray says which blocks clients do not learn about.
 	AntiXray publish.AntiXray
+}
+
+// Twins says what happens to an entity of a chunk whose UUID is in the world already.
+type Twins struct {
+	Drop   bool    // it goes, however far away the other one is
+	Within float64 // blocks of the other one, within which it goes. Elsewhere it gets a UUID of its own
+	Quiet  bool    // the log does not say so
 }
 
 // Orders is what the commands in blocks and minecarts may do.
@@ -154,7 +166,9 @@ type Options struct {
 	Books        container.BookLimit // the zero value for the usual one
 	Obituaries   Obituaries
 	SharedTime   bool // all worlds follow one clock
+	LuckyLoot    bool // luck counts for all loot
 	Ways         cmds.Ways
+	NoEmptyTeams bool         // are saved
 	Hidden       *HiddenItems // nil when everybody sees all of what others hold and wear
 	// DoublingPortals keep the bug of the game that lets farms for sand and gravel work.
 	DoublingPortals bool

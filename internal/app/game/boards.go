@@ -74,7 +74,14 @@ func ownerOf(e *entity.Entity) string {
 	return e.UUID.String()
 }
 
-func (g *Game) teamOf(e *entity.Entity) *scoreboard.Team { return g.boards.Main().TeamOf(ownerOf(e)) }
+func (g *Game) teamOf(e *entity.Entity) *scoreboard.Team {
+	if _, player := e.Logic.(*entities.Player); !player {
+		if l := g.entities.Level(e); l != nil && g.land(l).settings.OnlyPlayerTeams {
+			return nil
+		}
+	}
+	return g.boards.Main().TeamOf(ownerOf(e))
+}
 
 // decorated is the name of a player with what its team adds.
 func (g *Game) decorated(p *person) text.Text {

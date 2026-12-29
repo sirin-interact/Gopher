@@ -61,7 +61,11 @@ func (s *Service) CloseLevel(ctx context.Context, l *tick.Level, save bool) erro
 		}
 	}
 	s.loads.frozen.Store(len(s.failing) > 0)
-	return s.offTick(ctx, func() error { return s.opt.Store.Sync(ctx, lv.Dim) })
+	s.opt.Store.Abandon(lv.Dim)
+	if err := s.offTick(ctx, func() error { return s.opt.Store.Sync(ctx, lv.Dim) }); err != nil { // the level is gone all the same
+		s.log.Errorf("%s is closed, but a power loss may take the last changes away: %v", lv.Dim.Key, err)
+	}
+	return nil
 }
 
 // Forget drops a closed level for good. Nobody may use it any more, except through tickets.

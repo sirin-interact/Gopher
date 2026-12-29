@@ -98,6 +98,7 @@ type Inbox interface {
 }
 
 type StatusQuery struct {
+	Legacy   bool // a client before 1.7
 	Protocol int32
 	Host     string
 	Remote   netip.AddrPort
@@ -156,6 +157,8 @@ type ChunkStore interface {
 	Freeze(c *world.Column, entities []*nbt.Compound) *world.Image
 	Save(ctx context.Context, images []*world.Image) error
 	Sync(ctx context.Context, d *world.Dimension) error
+	// Abandon gives up the images of a closed dimension that could not be saved. Another world may get its name and its folder.
+	Abandon(d *world.Dimension)
 	Close() error
 }
 

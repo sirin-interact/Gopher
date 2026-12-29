@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/server"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
 )
 
@@ -54,6 +55,37 @@ func TestScoreboardSurvivesARestart(t *testing.T) {
 	if got := r.run("list"); !strings.Contains(got, "[R] Alice") {
 		t.Errorf("the list says %s", got)
 	}
+}
+
+func TestEmptyTeamsAreNotSaved(t *testing.T) {
+	for _, all := range []bool{true, false} {
+		d := newDisk(testData())
+		r := start(t, d, func(o *Options) { o.NoEmptyTeams = !all })
+		r.run("team add red")
+		r.run("team add blue")
+		r.run("team join red Alice")
+		r.stop(server.ExitOK)
+		if teams, _ := d.saved(boardData).List("Teams"); teams.Len() != map[bool]int{true: 2, false: 1}[all] {
+			t.Errorf("all %v: %d teams are saved", all, teams.Len())
+		}
+	}
+}
+
+func TestTeamsOfPlayersOnly(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
+	r.run("team add red")
+	r.run("summon cow 1 5 1 {Tags:[x]}")
+	r.run("team join red @e[tag=x]")
+	r.do(func() {
+		for _, only := range []bool{false, true} {
+			r.main().settings.OnlyPlayerTeams = only
+			for _, e := range r.main().level.Ents.InChunk(geom.ChunkPos{}) {
+				if in := r.teamOf(e) != nil; in == only {
+					t.Errorf("only players %v: the cow has a team: %v", only, in)
+				}
+			}
+		}
+	})
 }
 
 func TestObjectivesCount(t *testing.T) {
