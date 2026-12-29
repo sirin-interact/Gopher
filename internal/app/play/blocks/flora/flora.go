@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -19,6 +20,7 @@ import (
 // Flora implements blocks.Flora.
 type Flora struct {
 	table  *block.Table
+	mu     sync.Mutex         // new land grows its trees on any goroutine
 	plants map[key.Key]*plant // nil entries cannot grow
 	open   block.Set          // what trees grow through
 	soil   block.Set
@@ -90,6 +92,8 @@ func (f *Flora) Grow(l *tick.Level, feature key.Key, at geom.BlockPos, r *rand.R
 func (f *Flora) Knows(feature key.Key) bool { return f.plant(feature) != nil }
 
 func (f *Flora) plant(feature key.Key) *plant {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	p, known := f.plants[feature]
 	if !known {
 		p = f.read(feature)

@@ -13,13 +13,14 @@ import java.util.Random;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import org.bukkit.BlockChangeDelegate;
 import org.bukkit.Location;
 import org.bukkit.TreeType;
 import org.bukkit.block.BlockState;
 
 /** Trees that plugins let grow. The core says which blocks they need, and only then the world changes. */
-final class Trees {
+public final class Trees {
     private static final TreeType[] SPECIES = Enums.table(TreeType.class, Tree.values(), TreeType.TREE);
 
     private Trees() {}
@@ -27,8 +28,17 @@ final class Trees {
     /** No blocks when there is no room for the tree, or when the core cannot grow such a one. */
     private static List<BlockSet> plan(Location at, Random random, TreeType species) {
         long seed = random == null ? ThreadLocalRandom.current().nextLong() : random.nextLong();
+        return grown(() -> Live.core().worldTree(Places.toWire(at), number(species), seed));
+    }
+
+    public static int number(TreeType species) {
+        return Enums.number(SPECIES, species);
+    }
+
+    /** No blocks where the core refuses to grow a tree. */
+    public static List<BlockSet> grown(Supplier<List<BlockSet>> plan) {
         try {
-            return Live.core().worldTree(Places.toWire(at), Enums.number(SPECIES, species), seed);
+            return plan.get();
         } catch (OpException e) {
             Live.requireRefusal(e);
             return List.of();

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
@@ -101,6 +102,17 @@ func TestTreesOfTheTestVersion(t *testing.T) {
 	soil, _ := table.Find("minecraft:grass_block")
 	check(t, f, "minecraft:oak", soil)
 	check(t, f, "minecraft:spruce", soil)
+	// New land grows its trees next to the game.
+	fresh := New(table)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if _, ok := fresh.Grow(level(soil, 0), "minecraft:oak", geom.BlockPos{Y: 64}, rand.New(rand.NewPCG(1, 1))); !ok {
+				t.Error("no tree")
+			}
+		})
+	}
+	wg.Wait()
 	stone, _ := table.Find("minecraft:stone")
 	for _, name := range []key.Key{"minecraft:oak", "minecraft:broken", "minecraft:missing"} {
 		if _, ok := f.Grow(level(stone, 0), name, geom.BlockPos{Y: 64}, rand.New(rand.NewPCG(1, 1))); ok {

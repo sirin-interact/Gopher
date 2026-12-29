@@ -1,5 +1,6 @@
 package gopher.live.terrain;
 
+import gopher.gen.Pos;
 import gopher.live.world.Sections;
 import gopher.value.Values;
 import gopher.value.nbt.Compound;
@@ -24,6 +25,9 @@ final class Draft {
     private final char[][] biomes;
     private final Map<Integer, Compound> tiles = new HashMap<>();
     private final List<Compound> entities = new ArrayList<>();
+    /** Where blocks and fluids have to look around as soon as the chunk is in the world. */
+    final List<Pos> blockTicks = new ArrayList<>();
+    final List<Pos> fluidTicks = new ArrayList<>();
 
     Draft(int height, int biome) {
         sections = height >> 4;
@@ -56,7 +60,13 @@ final class Draft {
         }
         copy.tiles.putAll(tiles);
         copy.entities.addAll(entities);
+        copy.blockTicks.addAll(blockTicks);
+        copy.fluidTicks.addAll(fluidTicks);
         return copy;
+    }
+
+    void put(Compound entity) {
+        entities.add(entity);
     }
 
     int height() {

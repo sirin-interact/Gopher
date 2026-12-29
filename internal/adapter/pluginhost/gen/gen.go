@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x144a64be3eb30e5d
+const Schema uint64 = 0xedfd8fd76ddf5890
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -912,7 +912,7 @@ func readGuest(args *msg.Reader) (v plugapi.Guest) {
 	return v
 }
 
-var ops = [846]Op{
+var ops = [848]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -949,7 +949,7 @@ var ops = [846]Op{
 	218: {Name: "world.particle", Thread: Free, Oneway: true, run: opWorldParticle},
 	219: {Name: "world.spawnPoint", Thread: Sync, Oneway: false, run: opWorldSpawnPoint},
 	220: {Name: "world.border", Thread: Sync, Oneway: false, run: opWorldBorder},
-	221: {Name: "world.make", Thread: Main, Oneway: false, run: opWorldMake},
+	221: {Name: "world.make", Thread: Sync, Oneway: false, run: opWorldMake},
 	222: {Name: "world.add", Thread: Main, Oneway: false, run: opWorldAdd},
 	223: {Name: "world.get", Thread: Sync, Oneway: false, run: opWorldGet},
 	224: {Name: "world.set", Thread: Main, Oneway: false, run: opWorldSet},
@@ -1143,6 +1143,8 @@ var ops = [846]Op{
 	843: {Name: "world.find", Thread: Main, Oneway: false, run: opWorldFind},
 	844: {Name: "server.ask", Thread: Main, Oneway: false, run: opServerAsk},
 	845: {Name: "text.resolve", Thread: Main, Oneway: false, run: opTextResolve},
+	846: {Name: "land.tree", Thread: Free, Oneway: false, run: opLandTree},
+	847: {Name: "land.take", Thread: Sync, Oneway: false, run: opLandTake},
 	700: {Name: "structure.get", Thread: Sync, Oneway: false, run: opStructureGet},
 	701: {Name: "structure.put", Thread: Main, Oneway: false, run: opStructurePut},
 	702: {Name: "structure.renew", Thread: Sync, Oneway: false, run: opStructureRenew},
@@ -3971,6 +3973,34 @@ func opTextResolve(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return nil
 }
 
+func opLandTree(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, species, seed, reach, depth, top, around := args.Pos(), args.U8(), args.I64(), args.U8(), args.U8(), args.I32(), args.Bytes()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.LandTree(p, species, seed, reach, depth, top, around)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeBlockSet)
+	return nil
+}
+
+func opLandTake(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.LandTake(id)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.NBT(ret)
+	return nil
+}
+
 func opStructureGet(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	name := args.Str()
 	if err := args.End(); err != nil {
@@ -6734,11 +6764,13 @@ func eventChunkGenerate(res *msg.Writer, ev event.Event) bool {
 	writeList(res, e.Biomes, (*msg.Writer).Bytes)
 	writeList(res, e.Tiles, (*msg.Writer).NBT)
 	writeList(res, e.Entities, (*msg.Writer).NBT)
+	writeList(res, e.BlockTicks, (*msg.Writer).Pos)
+	writeList(res, e.FluidTicks, (*msg.Writer).Pos)
 	return true
 }
 
 func answerChunkGenerate(args *msg.Reader, ev event.Event) error {
-	changed := args.Mask(0xf)
+	changed := args.Mask(0x3f)
 	e := ev.(*event.ChunkGenerate)
 	next := *e
 	if changed&0x1 != 0 {
@@ -6752,6 +6784,12 @@ func answerChunkGenerate(args *msg.Reader, ev event.Event) error {
 	}
 	if changed&0x8 != 0 {
 		next.Entities = readList(args, 4, (*msg.Reader).NBT)
+	}
+	if changed&0x10 != 0 {
+		next.BlockTicks = readList(args, 12, (*msg.Reader).Pos)
+	}
+	if changed&0x20 != 0 {
+		next.FluidTicks = readList(args, 12, (*msg.Reader).Pos)
 	}
 	err := args.End()
 	if err == nil {

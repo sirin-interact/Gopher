@@ -86,7 +86,8 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // (0 for none) and cooldown:GROUP (ticks). place ([x, y, z, yaw, pitch]) moves an entity that is no player without an event, and still (0 or 1) keeps its own
 // logic from doing anything. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
 // block state.
-// Data for world.spawn and world.make are such fields. With varied (1) the entity gets the equipment and the look of one that appears by itself.
+// Data for world.spawn and world.make are such fields. With varied (1) the entity gets the equipment and the look of one that appears by itself. With 2 its
+// chunk is not there yet, so its biome does not matter.
 // Guests are players whose client is still being configured. They have numbers of their own below -1. Where somebody is called who,
 // a number may stand for a guest or for a player in the game.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
@@ -210,7 +211,7 @@ op 219 world.spawnPoint(w world) -> Loc sync T1;
 op 220 world.border(w world) -> Border sync T1;
 struct Box { min vec; max vec; }
 struct Border { x f64; z f64; size f64; target f64; millis i64; damage f64; buffer f64; warn i32; warnTime i32; }
-op 221 world.make(at Loc, type i32, data nbt) -> entity main T1;
+op 221 world.make(at Loc, type i32, data nbt) -> entity sync T1;
 op 222 world.add(id entity, reason str) -> bool main T1;
 op 223 world.get(w world, field str) -> nbt sync T1;
 op 224 world.set(w world, field str, v nbt) main T1;
@@ -513,6 +514,12 @@ struct Heard { ok bool; texts list<text>; }
 op 844 server.ask(line str) -> Heard main T3;
 // Replaces the names, scores and data that a text asks for, with an entity as @s or nobody.
 op 845 text.resolve(t text, as entity) -> text main T3;
+// Like world.tree for land that is in no world yet. around are the states there, two bytes each with the upper one first: a square that ends
+// reach blocks from the trunk, layer by layer from depth blocks below it, each by rows from the north west. 65535 is no place at all, and
+// above what is given is only air, up to the height top.
+op 846 land.tree(p pos, species u8, seed i64, reach u8, depth u8, top i32, around bytes) -> list<BlockSet> free T3;
+// The saved form of an entity from world.make, which exists no longer after that. It comes back with the chunk that it is part of.
+op 847 land.take(id entity) -> nbt sync T3;
 
 // ---- structures ------------------------------------------------------------------------------------------------------
 // The file of a structure that datapacks or the game have, or that is only in memory. Those in files of the world plugins read by themselves.
@@ -661,7 +668,8 @@ event 111 PlayerCustomClick main E2 { p player; id str; data opt<nbt>; }
 event 112 WorldSave main E2 { w world; }
 // Makes a chunk of a world with a generator of a plugin. Sections and biomes begin at the bottom of the world and have the forms of block.section and
 // block.biomes. A list that is too short stands for air and for the biome 0. What comes from the core is what is underneath.
-event 113 ChunkGenerate async E2 { w world; x i32; z i32; mut sections list<bytes>; mut biomes list<bytes>; mut tiles list<nbt>; mut entities list<nbt>; }
+event 113 ChunkGenerate async E2 { w world; x i32; z i32; mut sections list<bytes>; mut biomes list<bytes>; mut tiles list<nbt>; mut entities list<nbt>;
+	mut blockTicks list<pos>; mut fluidTicks list<pos>; }
 // Somebody would die now. The hand holds a totem, or is 255 without one. Then nothing saves the being unless a handler wants it to live.
 event 140 EntityResurrect main cancel E2 { id entity; hand u8; }
 
