@@ -92,7 +92,7 @@ func TestKilledProcessKeepsItsWorlds(t *testing.T) {
 				t.Fatalf("the child ended by itself: %v", err)
 			}
 			l, _ := openLevel(t, Options{Dir: filepath.Join(dir, "world"), Data: testData(t, version)})
-			for i := range 200 {
+			for i := range len(done) + 5 {
 				w := arena(t, -1)
 				w.Name = fmt.Sprint("w", i)
 				w.Key = key.Key("minecraft:" + w.Name)
