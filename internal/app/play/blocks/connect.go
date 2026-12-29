@@ -254,7 +254,7 @@ func shapeChorus(l *level, _ pos, s state, side face, beside state) state {
 // shapeFaces lets go of the faces of lichen that lost their hold.
 func shapeFaces(l *level, p pos, s state, side face, _ state) state {
 	t := l.b.table
-	if t.Is(s, block.SideProperty(side)) && !l.holds(p, side, block.Full) {
+	if t.Is(s, block.SideProperty(side)) && !l.clings(p, side) {
 		s = t.Put(s, block.SideProperty(side), false)
 	}
 	for f := geom.Down; f <= geom.East; f++ {
@@ -274,7 +274,7 @@ func shapeVine(l *level, p pos, s state, side face, _ state) state {
 	up := l.get(block.Next(p, geom.Up))
 	left := false
 	if t.Is(s, block.Up) {
-		on := t.Sturdy(up, geom.Down, block.Full)
+		on := l.lets(up, geom.Down)
 		s = t.Put(s, block.Up, on)
 		left = on
 	}
@@ -283,7 +283,7 @@ func shapeVine(l *level, p pos, s state, side face, _ state) state {
 		if !t.Is(s, f) {
 			continue
 		}
-		on := l.holds(p, d, block.Full) || l.kind(up) == l.kind(s) && t.Is(up, f)
+		on := l.clings(p, d) || l.kind(up) == l.kind(s) && t.Is(up, f)
 		s = t.Put(s, f, on)
 		left = left || on
 	}
