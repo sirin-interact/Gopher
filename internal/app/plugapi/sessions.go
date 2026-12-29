@@ -345,10 +345,13 @@ func (c crowd) Suggesting(p *session.Player, line string, words *out.Suggestions
 	}
 	e := event.WordsSend{P: idOf(p.Body()), Line: line, Start: words.Start, Length: words.Length, List: make([]string, len(words.List))}
 	for i, s := range words.List {
-		if e.List[i] = s.Text; s.Tip != nil {
-			e.Tips = slices.Grow(e.Tips, len(e.List))[:len(e.List)]
-			e.Tips[i] = *s.Tip
+		if e.List[i] = s.Text; s.Tip == nil {
+			continue
 		}
+		if e.Tips == nil {
+			e.Tips = slices.Repeat([]text.Text{text.Plain("")}, len(e.List))
+		}
+		e.Tips[i] = *s.Tip
 	}
 	c.bus.Fire(&e)
 	now := session.Completion{List: e.List, Tips: e.Tips}
