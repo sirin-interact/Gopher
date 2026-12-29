@@ -263,6 +263,11 @@ func TestKilledUnderLoad(t *testing.T) {
 			return
 		}
 	}
+	if os.Getenv(chaosFolder) != "" { // for other servers to look at
+		if out, err := exec.Command("cp", "-a", filepath.Join(dir, "world"), filepath.Join(dir, "killed")).CombinedOutput(); err != nil {
+			t.Errorf("%v: %s", err, out)
+		}
+	}
 	l.running = k.startLand(t, dir)
 	clerk := l.join(client.Options{Name: "Clerk"})
 	clerk.must("settle", clerk.Settle(soon(t)))
