@@ -361,8 +361,10 @@ func (e *events) Completing(ctx context.Context, _ *Player, line string, c *Comp
 
 type tickets struct{ open map[uint32]bool }
 
-func (t *tickets) View(id uint32, _ *tick.Level, _ geom.ChunkPos, _ int32, _ bool) { t.open[id] = true }
-func (t *tickets) Forget(id uint32)                                                { delete(t.open, id) }
+func (t *tickets) View(id uint32, _ *tick.Level, _ geom.ChunkPos, _, _ int32, _ bool) {
+	t.open[id] = true
+}
+func (t *tickets) Forget(id uint32) { delete(t.open, id) }
 
 type network struct{}
 

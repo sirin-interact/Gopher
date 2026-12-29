@@ -15,6 +15,7 @@ import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntitySnapshot;
 import org.bukkit.entity.EntityType;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 
 /** Entities in the form in which they are saved. */
 public final class Snapshots implements EntitySnapshots {
@@ -43,6 +44,11 @@ public final class Snapshots implements EntitySnapshots {
         Location place = at.size() < 3 ? new Location(world, 0, 0, 0) : new Location(world,
                 ((Number) at.get(0)).doubleValue(), ((Number) at.get(1)).doubleValue(), ((Number) at.get(2)).doubleValue());
         return Spawner.make(place, typeOf(saved), (keepId ? saved : saved.without("UUID")).without("Pos"));
+    }
+
+    /** One that is not in the world yet. It gets an identity of its own. */
+    public static Entity copy(Compound saved, Location at) {
+        return Spawner.make(at, typeOf(saved), saved.without("UUID").without("Pos"));
     }
 
     private static EntityType typeOf(Compound saved) {
@@ -76,12 +82,14 @@ public final class Snapshots implements EntitySnapshots {
         }
 
         public static Entity createEntity(Object self, World world) {
-            return createEntity(self, new Location(world, 0, 0, 0));
+            return copy(saved(self), new Location(world, 0, 0, 0));
         }
 
-        /** The copy gets an identity of its own. */
+        /** Unlike the one above, this one also brings it into the world. */
         public static Entity createEntity(Object self, Location at) {
-            return Spawner.make(at, getEntityType(self), saved(self).without("UUID").without("Pos"));
+            Entity entity = copy(saved(self), at);
+            Spawner.add(entity, SpawnReason.CUSTOM);
+            return entity;
         }
 
         public static boolean equals(Object self, Object other) {

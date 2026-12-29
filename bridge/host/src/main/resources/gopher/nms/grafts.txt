@@ -367,7 +367,11 @@ static ItemStack unwrap(org.bukkit.inventory.ItemStack) = Bridges.toOfficial
 static org.bukkit.inventory.meta.ItemMeta getItemMeta(ItemStack) = Bridges.metaOf
 static boolean setItemMeta(ItemStack, org.bukkit.inventory.meta.ItemMeta) = Constants.setMeta
 
+# Builders of items ask for these two before anything else. The item itself has its name and lore elsewhere.
 abstract org.bukkit.craftbukkit.inventory.CraftMetaItem extends java.lang.Object
+Component displayName
+java.util.List lore
+
 parent gopher.value.meta.HostMeta org.bukkit.craftbukkit.inventory.CraftMetaItem
 
 class org.bukkit.craftbukkit.inventory.CraftMetaSkull extends org.bukkit.craftbukkit.inventory.CraftMetaItem
@@ -458,6 +462,11 @@ static org.bukkit.potion.PotionEffectType minecraftToBukkit(net.minecraft.world.
 class org.bukkit.craftbukkit.potion.CraftPotionUtil
 static net.minecraft.world.effect.MobEffectInstance fromBukkit(org.bukkit.potion.PotionEffect) = Constants.effect
 static org.bukkit.potion.PotionEffect toBukkit(net.minecraft.world.effect.MobEffectInstance) = Constants.effect
+
+class org.bukkit.craftbukkit.util.CraftSpawnCategory
+static org.bukkit.entity.SpawnCategory toBukkit(net.minecraft.world.entity.MobCategory) = Constants.spawnCategory
+static net.minecraft.world.entity.MobCategory toNMS(org.bukkit.entity.SpawnCategory) = Constants.mobCategory
+static boolean isValidForLimits(org.bukkit.entity.SpawnCategory) = Constants.isLimited
 
 class org.bukkit.craftbukkit.CraftRegistry
 static RegistryAccess getMinecraftRegistry() = Handles.registries

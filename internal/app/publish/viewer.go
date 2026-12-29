@@ -32,6 +32,7 @@ type Viewer struct {
 	index int // in Publisher.viewers
 
 	view    int32
+	alive   int32 // chunks around the player that run, 0 for as many as the level has
 	area    area
 	order   []geom.ChunkPos
 	sent    chunkSet
@@ -94,10 +95,18 @@ func (v *Viewer) Send(m out.Message) {
 // SetView changes how many chunks the client gets in each direction.
 func (v *Viewer) SetView(chunks int32) { v.view = min(max(chunks, minView), maxView) }
 
+// SetAlive changes how many chunks around the player run, 0 for as many as the level has.
+func (v *Viewer) SetAlive(chunks int32) {
+	if v.alive != chunks {
+		v.alive = chunks
+		v.Revive()
+	}
+}
+
 // Revive says again which chunks around the player are alive, after that has changed for its level.
 func (v *Viewer) Revive() {
 	if v.level != nil && v.centered {
-		v.p.chunks.View(v.link.ID(), v.level.Level, v.area.center, v.area.radius, !v.idle)
+		v.p.chunks.View(v.link.ID(), v.level.Level, v.area.center, v.area.radius, v.alive, !v.idle)
 	}
 }
 
@@ -234,7 +243,7 @@ func (v *Viewer) follow() {
 	v.idle = v.spectator && v.p.explores != nil && !v.p.explores(v.level.Level)
 	if to == old && v.centered {
 		if v.idle != idle {
-			v.p.chunks.View(v.link.ID(), v.level.Level, to.center, to.radius, !v.idle)
+			v.p.chunks.View(v.link.ID(), v.level.Level, to.center, to.radius, v.alive, !v.idle)
 		}
 		return
 	}
@@ -285,7 +294,7 @@ func (v *Viewer) follow() {
 	if len(w.out) > 0 {
 		v.queueOwn(w.out)
 	}
-	v.p.chunks.View(v.link.ID(), v.level.Level, to.center, to.radius, !v.idle)
+	v.p.chunks.View(v.link.ID(), v.level.Level, to.center, to.radius, v.alive, !v.idle)
 }
 
 // fetched forgets that a chunk had to come again.

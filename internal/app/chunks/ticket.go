@@ -1,6 +1,7 @@
 package chunks
 
 import (
+	"cmp"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -148,15 +149,15 @@ type Viewers struct {
 	tickets    map[uint32]*Ticket
 }
 
-// Viewers returns a set of tickets whose chunks run up to the simulation distance of their level.
+// Viewers returns a set of tickets whose chunks run up to the simulation distance of their level, unless a viewer has its own.
 func (s *Service) Viewers(simulation func(*tick.Level) int) *Viewers {
 	return &Viewers{s: s, simulation: simulation, tickets: map[uint32]*Ticket{}}
 }
 
 // View replaces what a player asked for before. It never adds or removes chunks at once. With makes unset only those come that
 // have been made before.
-func (v *Viewers) View(viewer uint32, l *tick.Level, center geom.ChunkPos, radius int32, makes bool) {
-	old, active := v.tickets[viewer], min(v.simulation(l), int(radius)-1)
+func (v *Viewers) View(viewer uint32, l *tick.Level, center geom.ChunkPos, radius, alive int32, makes bool) {
+	old, active := v.tickets[viewer], min(cmp.Or(int(alive), v.simulation(l)), int(radius)-1)
 	if old != nil && old.level.Level == l && old.modest != makes {
 		old.set(area{center, radius, int32(active)})
 		return
