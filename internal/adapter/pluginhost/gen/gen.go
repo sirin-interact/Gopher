@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x4bfcc4d91cc199a5
+const Schema uint64 = 0xbb2b526838965a41
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -1130,6 +1130,7 @@ var ops = [812]Op{
 	703: {Name: "data.renew", Thread: Sync, Oneway: false, run: opDataRenew},
 	704: {Name: "data.packs", Thread: Sync, Oneway: false, run: opDataPacks},
 	705: {Name: "data.enable", Thread: Main, Oneway: false, run: opDataEnable},
+	740: {Name: "server.restart", Thread: Free, Oneway: true, run: opServerRestart},
 	800: {Name: "guest.dialog", Thread: Free, Oneway: true, run: opGuestDialog},
 	801: {Name: "guest.pack", Thread: Free, Oneway: true, run: opGuestPack},
 	802: {Name: "guest.payload", Thread: Free, Oneway: true, run: opGuestPayload},
@@ -3933,6 +3934,15 @@ func opDataEnable(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	err := core.DataEnable(name, on)
+	res.Reset()
+	return err
+}
+
+func opServerRestart(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.ServerRestart()
 	res.Reset()
 	return err
 }

@@ -112,6 +112,7 @@ public abstract class LiveServer extends ValueServer {
     private static final int FARTHEST = 29_999_984;
 
     private final TickClock clock = new TickClock();
+    private final Set<Plugin> sleepless = new HashSet<>();
     private final ServerLinks links = new HostLinks(List.of());
     private Recipes recipes;
     private ScoreboardManager scoreboards;
@@ -201,12 +202,31 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public boolean isPaused() {
-        return false;
+        return ServerState.flag("paused");
+    }
+
+    /** The server only pauses while no plugin objects. */
+    @Override
+    public void allowPausing(Plugin plugin, boolean allowed) {
+        boolean changed = allowed ? sleepless.remove(plugin) : sleepless.add(plugin);
+        if (changed) {
+            ServerState.set("awake", Nbt.flag(!sleepless.isEmpty()));
+        }
+    }
+
+    @Override
+    public void setPauseWhenEmptyTime(int seconds) {
+        ServerState.set("pauseWhenEmpty", seconds);
     }
 
     @Override
     public void shutdown() {
         Live.core().serverStop();
+    }
+
+    @Override
+    public void restart() {
+        Live.core().serverRestart();
     }
 
     // ---- players ----
@@ -715,10 +735,9 @@ public abstract class LiveServer extends ValueServer {
         motd(Texts.fromLegacy(motd));
     }
 
-    /** An empty server goes on ticking. */
     @Override
     public int getPauseWhenEmptyTime() {
-        return -1;
+        return ServerState.number("pauseWhenEmpty");
     }
 
     /** How far the protection of the spawn reaches, not the game rule about where players appear. */
@@ -1006,6 +1025,11 @@ public abstract class LiveServer extends ValueServer {
 
             public YamlConfiguration getPaperConfig() {
                 return RemovedMembers.paperConfig(this);
+            }
+
+            @Override
+            public void restart() {
+                Live.core().serverRestart();
             }
 
             @Override

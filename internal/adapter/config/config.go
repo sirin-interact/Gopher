@@ -60,6 +60,7 @@ type Config struct {
 	oldPerWorld *yaml.Node // the same of paper.yml
 	hasGlobal   bool
 	hasOld      bool
+	before119   bool // paper.yml counts, as long as the files that have replaced it do not exist
 	ignored     []ignored
 	warned      sync.Map // what was said about settings that several worlds share
 }
@@ -154,7 +155,7 @@ func (c *Config) loadProperties() error {
 	file := layer{file: c.opt.PropertiesFile, root: parseProperties(data), flat: true}
 	c.properties = settings{layers: []layer{file, {file: "command line", root: mapping(c.opt.Properties), flat: true}}, warnf: c.warnf}
 	c.Properties = c.properties.server(c.opt.Version)
-	c.lookForUnsupported(file.file, "", file.root, unsupported.properties)
+	c.lookForUnsupported(file.file, "", file.root, unsupported.properties, nil)
 	c.reportRemoved(file.root)
 	if child(file.root, "white-list") == nil && c.Whitelist {
 		c.warnf("%s does not say whether the whitelist is on. Minecraft %s then turns it on, so only listed players can join. "+
@@ -207,7 +208,7 @@ func (c *Config) loadPaper() error {
 	if err != nil {
 		return err
 	}
-	c.hasGlobal, c.hasOld = global != nil, bukkit != nil || spigot != nil || paper != nil
+	c.hasGlobal, c.hasOld, c.before119 = global != nil, bukkit != nil || spigot != nil || paper != nil, paper != nil
 
 	version := versionOf(global)
 	if c.hasOld && version >= globalVersion {
@@ -223,7 +224,7 @@ func (c *Config) loadPaper() error {
 		layer{file: c.opt.BukkitFile, root: bukkit, keys: bukkitGlobal, adapt: adaptOld, markup: section},
 		layer{file: c.opt.SpigotFile, root: spigot, keys: spigotGlobal, adapt: adaptOld, markup: ampersand},
 		layer{file: c.opt.PaperFile, root: paper, keys: oldGlobal, adapt: adaptPaper, markup: ampersand},
-		layer{file: globalFile, root: global},
+		layer{file: globalFile, root: global, former: formerGlobal},
 	)
 	given := map[string]string{}
 	if c.opt.Universe != "" {
@@ -240,6 +241,10 @@ func (c *Config) loadPaper() error {
 		return fmt.Errorf("config: %s: proxies.velocity.enabled is true but proxies.velocity.secret is empty, "+
 			"so anyone could join under any name", globalFile)
 	}
+	if c.SocketFile() && !c.Velocity.Enabled && !c.BungeeCord.Enabled && !c.ProxyProtocol {
+		return fmt.Errorf("config: %s: server-ip is a socket file, over which nobody has an address of his own. "+
+			"Turn on what the proxy uses to tell it: proxies.velocity, proxies.bungee-cord or proxies.proxy-protocol in %s", c.opt.PropertiesFile, globalFile)
+	}
 	c.UserCacheFile = c.path("usercache.json")
 	if c.opt.Universe != "" {
 		c.UserCacheFile = filepath.Join(c.path(c.opt.Universe), "usercache.json")
@@ -252,11 +257,11 @@ func (c *Config) loadPaper() error {
 		c.oldWorld("default"),
 		paperWorld(worldFile, worlds),
 	}
-	c.lookForUnsupported(globalFile, "", global, unsupported.global)
-	c.lookForUnsupported(worldFile, "", worlds, unsupported.world)
-	c.lookForUnsupported(c.opt.SpigotFile, "", spigot, unsupported.spigot)
+	c.lookForUnsupported(globalFile, "", global, unsupported.global, formerGlobal)
+	c.lookForUnsupported(worldFile, "", worlds, unsupported.world, formerWorld)
+	c.lookForUnsupported(c.opt.SpigotFile, "", spigot, unsupported.spigot, nil)
 	entries(c.perWorld, func(name string, world *yaml.Node) {
-		c.lookForUnsupported(c.opt.SpigotFile, "world-settings."+name+".", world, unsupported.spigotWorld)
+		c.lookForUnsupported(c.opt.SpigotFile, "world-settings."+name+".", world, unsupported.spigotWorld, nil)
 	})
 	return nil
 }
@@ -287,7 +292,7 @@ func (c *Config) World(name string, files ...string) (World, error) {
 		}
 		if root != nil {
 			layers = append(layers, paperWorld(file, root))
-			c.lookForUnsupported(file, "", root, unsupported.world)
+			c.lookForUnsupported(file, "", root, unsupported.world, formerWorld)
 			c.reportUnsupported()
 			break
 		}

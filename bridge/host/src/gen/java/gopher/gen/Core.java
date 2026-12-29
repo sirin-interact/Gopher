@@ -2575,6 +2575,13 @@ public final class Core {
         port.call(705);
     }
 
+    /** Op 740, free, oneway. */
+    public void serverRestart() {
+        Stack.check(740);
+        Port port = link.port(Link.FREE);
+        port.send(740);
+    }
+
     /** Op 800, free, oneway. */
     public void guestDialog(int id, byte[] d) {
         Stack.check(800);

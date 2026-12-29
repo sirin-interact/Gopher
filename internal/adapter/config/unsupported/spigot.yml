@@ -1,4 +1,4 @@
-settings:
-  restart-on-crash: true
+commands:
+  replace-commands: [setblock, summon, testforblock, tellraw]
 stats:
   forced-stats: {}

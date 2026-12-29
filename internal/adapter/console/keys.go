@@ -27,13 +27,15 @@ const (
 	keyCutBefore
 	keyCutAfter
 	keyClear
+	keySearch
+	keyLeave
 )
 
 const escape = 0x1b
 
 var controlKeys = map[byte]key{
 	0x01: keyHome, 0x02: keyLeft, 0x03: keyInterrupt, 0x04: keyDelete, 0x05: keyEnd, 0x06: keyRight, 0x08: keyBackspace, 0x09: keyTab,
-	0x0a: keyEnter, 0x0b: keyCutAfter, 0x0c: keyClear, 0x0d: keyEnter, 0x0e: keyDown, 0x10: keyUp, 0x15: keyCutBefore, 0x17: keyCutWord, 0x7f: keyBackspace,
+	0x0a: keyEnter, 0x0b: keyCutAfter, 0x0c: keyClear, 0x0d: keyEnter, 0x07: keyLeave, 0x0e: keyDown, 0x10: keyUp, 0x12: keySearch, 0x15: keyCutBefore, 0x17: keyCutWord, 0x7f: keyBackspace,
 }
 
 // The final byte of a sequence, or its number when the final byte is '~'.

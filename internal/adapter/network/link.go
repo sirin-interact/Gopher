@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/netip"
 	"sync"
 	"syscall"
@@ -79,7 +78,7 @@ type link struct {
 
 var _ port.Link = (*link)(nil)
 
-func (n *Network) newLink(ctx context.Context, conn *net.TCPConn, tunnel Tunnel, session *login.Session) (*link, error) {
+func (n *Network) newLink(ctx context.Context, conn Socket, tunnel Tunnel, session *login.Session) (*link, error) {
 	l := &link{Network: n, id: n.lastID.Add(1), remote: session.Remote, conn: conn, tunnel: tunnel, encrypt: session.Encrypt}
 	if tunnel != nil {
 		l.conn = tunnel

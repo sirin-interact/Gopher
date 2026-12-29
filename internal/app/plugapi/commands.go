@@ -395,3 +395,8 @@ func (a *API) offered(p *peer, tree *out.Commands, children []int32) []int32 {
 	}
 	return kept
 }
+
+// Reconfigure changes who reads what senders from outside do, and the answer to a command that nobody knows.
+func (a *API) Reconfigure(quietRemote bool, unknown *text.Text) {
+	a.game.QuietRemote, a.game.Unknown = quietRemote, unknown
+}

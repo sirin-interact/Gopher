@@ -182,6 +182,8 @@ func TestSlowClientsOnTheDoorstep(t *testing.T) {
 		}
 		v.Over(nil)
 	}
+	r.saves.mu.Lock()
+	defer r.saves.mu.Unlock()
 	if len(r.saves.loans) > doorstepSize {
 		t.Error("the data of too many waits in memory")
 	}

@@ -1423,6 +1423,7 @@ type Core interface {
 	DataRenew(ticket int64) (Renewal, error)                                                                                    // op 703, sync
 	DataPacks(look bool) ([]PackInfo, error)                                                                                    // op 704, sync
 	DataEnable(name string, on bool) error                                                                                      // op 705, main
+	ServerRestart() error                                                                                                       // op 740, free, oneway
 	GuestDialog(id int32, d any) error                                                                                          // op 800, free, oneway
 	GuestPack(id int32, pack [16]byte, url string, sha1 string, forced bool, prompt *text.Text) error                           // op 801, free, oneway
 	GuestPayload(id int32, channel string, data []byte) error                                                                   // op 802, free, oneway
@@ -1819,6 +1820,7 @@ func (Unsupported) StructureRenew(int64, []byte) (ret Renewal, err error)   { re
 func (Unsupported) DataRenew(int64) (ret Renewal, err error)                { return ret, ErrUnsupported }
 func (Unsupported) DataPacks(bool) (ret []PackInfo, err error)              { return ret, ErrUnsupported }
 func (Unsupported) DataEnable(string, bool) error                           { return ErrUnsupported }
+func (Unsupported) ServerRestart() error                                    { return ErrUnsupported }
 func (Unsupported) GuestDialog(int32, any) error                            { return ErrUnsupported }
 func (Unsupported) GuestPack(int32, [16]byte, string, string, bool, *text.Text) error {
 	return ErrUnsupported

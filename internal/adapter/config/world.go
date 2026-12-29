@@ -11,6 +11,8 @@ type World struct {
 
 	ViewDistance, SimulationDistance int
 	AutoSaveInterval                 int // ticks, 0 for never
+	UnloadDelay                      time.Duration
+	RestsAlone                       bool // nothing runs while no player is there
 
 	MaxEntityCollisions int
 	ItemMergeRadius     float64 // blocks
@@ -75,6 +77,7 @@ type Hopper struct {
 	Transfer, Check int // ticks
 	Amount          int
 	Silent          bool // without events
+	Eager           bool // looks as often as Check says whether there is room again where there was none
 	Blind           bool // to vehicles inside of full blocks
 }
 
@@ -188,6 +191,8 @@ func (s *settings) world(server Properties) World {
 		ViewDistance:       s.distance("chunks.view-distance", server.ViewDistance, 2),
 		SimulationDistance: s.distance("chunks.simulation-distance", server.SimulationDistance, 0),
 		AutoSaveInterval:   s.number("chunks.auto-save-interval", 6000, 0, math.MaxInt32),
+		RestsAlone:         s.flag("unsupported-settings.disable-world-ticking-when-empty", false),
+		UnloadDelay:        s.duration("chunks.delay-chunk-unloads-by", "10s"),
 
 		MaxEntityCollisions: s.number("collisions.max-entity-collisions", 8, 0, math.MaxInt32),
 		ItemMergeRadius:     min(s.decimal("entities.behavior.merge-radius.item", 0.5), widestSearch),
@@ -215,6 +220,7 @@ func (s *settings) world(server Properties) World {
 			Check:    s.number("tick-rates.hopper-check", 1, 1, math.MaxInt32),
 			Amount:   s.number("hopper.amount", 1, 1, 64),
 			Silent:   s.flag("hopper.disable-move-event", false),
+			Eager:    !s.flag("hopper.cooldown-when-full", true),
 			Blind:    s.flag("hopper.ignore-occluding-blocks", false),
 		},
 		SpawnerTicks:  s.number("tick-rates.mob-spawner", 1, -1, math.MaxInt32),
@@ -287,6 +293,7 @@ func (s *settings) world(server Properties) World {
 }
 
 const (
+	usualSlimes  = 987234911
 	tallest      = 4064 // that a world can be
 	longestWait  = 1 << 30
 	widestSearch = 128 // blocks to each side, more would hold up the server
@@ -328,7 +335,7 @@ func (s *settings) behavior() Behavior {
 		SaveLimits:           s.numbers("chunks.entity-per-chunk-save-limit", map[string]int{}),
 		Slimes: Slimes{
 			Everywhere:  s.flag(spawns+"all-chunks-are-slime-chunks", false),
-			Salt:        int(s.decimalOr(spawns+"slime-chunk-seed", byGame, 987234911)),
+			Salt:        int(s.decimalOr(spawns+"slime-chunk-seed", byGame, usualSlimes)),
 			ChunkHigh:   s.decimal(spawns+"slime-spawn-height.slime-chunk.maximum", 40),
 			SurfaceLow:  s.decimal(spawns+"slime-spawn-height.surface-biome.minimum", 50),
 			SurfaceHigh: s.decimal(spawns+"slime-spawn-height.surface-biome.maximum", 70),

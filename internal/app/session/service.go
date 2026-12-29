@@ -156,10 +156,12 @@ type Options struct {
 	Commands  Commands
 	Events    Events                                             // nil without plugins
 	May       func(p *Player, level int, permission string) bool // nil: operators of that level
-	Plain     func(text.Text) string                             // renders a text for the log
+	Plain     func(text.Text) string                             // renders a text for the log, with section signs for colours
 	NameOf    func(*Player) text.Text                            // how messages call a player, nil for Name
 	Static    []out.Message                                      // sent to everybody after the login, such as recipes
 	Settings  Settings
+	WorldName func(*tick.Level) string    // for the log, nil for the name of the dimension
+	Changed   func(before, now *Settings) // hears of every change, may be nil
 	Log       tick.Logger
 }
 
@@ -212,6 +214,9 @@ func New(o Options) *Service {
 	if s.events == nil {
 		s.events = NoEvents{}
 	}
+	if s.opt.WorldName == nil {
+		s.opt.WorldName = func(l *tick.Level) string { return string(l.Dim.Key) }
+	}
 	if s.opt.NameOf == nil {
 		s.opt.NameOf = (*Player).Name
 	}
@@ -247,6 +252,9 @@ func (s *Service) Change(f func(*Settings)) {
 	next := *old
 	f(&next)
 	s.settings.Store(next.completed())
+	if s.opt.Changed != nil {
+		s.opt.Changed(old, &next)
+	}
 	if next.View != old.View {
 		for _, p := range s.players {
 			if p.ownView == 0 {

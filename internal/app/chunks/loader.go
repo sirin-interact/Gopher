@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -131,10 +132,13 @@ type loader struct {
 	stopped chan struct{} // closed when the last job has ended after stop
 	ended   bool
 	lights  []*light.Worker
+	pace    time.Duration // between two new chunks for one player, 0 for no limit
+	saving  bool          // until somebody may get a new chunk
+	clock   func() time.Duration
 }
 
 func newLoader(ctx context.Context, o Options, rules *light.Rules, deliver func(*request)) *loader {
-	l := &loader{ctx: ctx, store: o.Store, jobs: o.Background, limit: max(o.Workers, 1), rules: rules, deliver: deliver}
+	l := &loader{ctx: ctx, store: o.Store, jobs: o.Background, limit: max(o.Workers, 1), rules: rules, deliver: deliver, clock: o.Clock}
 	l.staged, _ = o.Store.(port.StagedStore)
 	l.readers = make(chan struct{}, l.limit)
 	l.run = l.work
@@ -164,9 +168,52 @@ func (l *loader) launch() {
 	}
 	for _, n := range [...]*lane{&l.making, &l.renewal} {
 		for len(n.queue) > 0 && n.busy < n.queue[0].errand.most {
-			l.order(n.queue[0])
+			next := n.queue[0]
+			if n == &l.making && l.pace > 0 {
+				if next = l.affordable(); next == nil {
+					break
+				}
+			}
+			l.order(next)
 		}
 	}
+}
+
+// affordable returns the closest chunk that may be made now, although each player gets only so many new ones in a second. Without one it
+// comes back when there is.
+func (l *loader) affordable() (best *request) {
+	now, soonest := l.clock(), time.Duration(math.MaxInt64)
+	for i, r := range l.making.queue {
+		if r.by != nil && r.by.metered && r.by.paid > now {
+			soonest = min(soonest, r.by.paid)
+		} else if best == nil || l.making.queue.Less(i, best.index) {
+			best = r
+		}
+	}
+	if best == nil {
+		if !l.saving {
+			l.saving = true
+			time.AfterFunc(soonest-now, func() {
+				l.mu.Lock()
+				defer l.mu.Unlock()
+				l.saving = false
+				l.launch()
+			})
+		}
+	} else if best.by != nil {
+		best.by.paid = max(best.by.paid, now-time.Second) + l.pace
+	}
+	return best
+}
+
+// setPace says how many new chunks one player gets in a second at most, 0 for no limit.
+func (l *loader) setPace(perSecond float64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.pace = 0; perSecond > 0 {
+		l.pace = time.Duration(float64(time.Second) / perSecond)
+	}
+	l.launch()
 }
 
 func (l *loader) start(prio int) {

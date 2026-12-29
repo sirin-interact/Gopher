@@ -108,7 +108,7 @@ func testSettingsOfPlayers(t *testing.T, k *kit) {
 		}
 	}
 	r := k.start(t, dir)
-	if want := "These changed settings have no effect in Gopher: enable-query in server.properties; world-settings.default.below-zero-generation-in-existing-chunks in spigot.yml\n"; !strings.Contains(r.output(), want) {
+	if want := "These changed settings have no effect in Gopher: world-settings.default.below-zero-generation-in-existing-chunks in spigot.yml\n"; !strings.Contains(r.output(), want) {
 		t.Errorf("the server does not name the settings without effect")
 	}
 	r.command("gamerule minecraft:spawn_mobs false")
@@ -285,7 +285,7 @@ func TestUsualSettingsAreThoseOfTheGame(t *testing.T) {
 	if !reflect.DeepEqual(beings, usual) {
 		t.Errorf("beings: got %+v, want %+v", beings, usual)
 	}
-	standing, always := blocksOf(&w), blocks.Usual()
+	standing, always := blocksOf(&w, c), blocks.Usual()
 	if always.MostTNT = 100; !reflect.DeepEqual(standing, always) {
 		t.Errorf("blocks: got %+v, want %+v", standing, always)
 	}
@@ -319,16 +319,16 @@ func TestSettingsOfWorlds(t *testing.T) {
 	if want := map[key.Key]int32{"minecraft:arrow": 8}; !b.DullCaged || !b.MildZombies || b.Lead != 30 || b.HangingCheck != 5 || !maps.Equal(b.Saved, want) {
 		t.Errorf("got %+v", b)
 	}
-	if got := frozen(c); !slices.Equal(got, []string{"NoteBlock"}) || !w.TreasureMaps || *blocksOf(&w).TNTCeiling != 90 {
-		t.Errorf("got %q, %+v", got, blocksOf(&w))
+	if got := frozen(c); !slices.Equal(got, []string{"NoteBlock"}) || !w.TreasureMaps || *blocksOf(&w, c).TNTCeiling != 90 {
+		t.Errorf("got %q, %+v", got, blocksOf(&w, c))
 	}
-	if want := (loot.Refills{On: true, Most: -1, Least: 3600_000, Latest: 36 * 3600_000, AgainAfter: 90_000}); b.Refills != want || blocksOf(&w).Refills != want {
+	if want := (loot.Refills{On: true, Most: -1, Least: 3600_000, Latest: 36 * 3600_000, AgainAfter: 90_000}); b.Refills != want || blocksOf(&w, c).Refills != want {
 		t.Errorf("got %+v", b.Refills)
 	}
 	if beingsOf(&w, overworld).Ceiling != nil {
 		t.Error("the overworld has a ceiling")
 	}
-	if got, want := blocksOf(&w).Growth, map[key.Key]int{blocks.AnySapling: 50, blocks.CaveFruit: 300}; !reflect.DeepEqual(got, want) {
+	if got, want := blocksOf(&w, c).Growth, map[key.Key]int{blocks.AnySapling: 50, blocks.CaveFruit: 300}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v", got)
 	}
 	for name := range w.Growth {
