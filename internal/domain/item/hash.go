@@ -248,6 +248,14 @@ func (h *Hashes) of(p *Patch) []hashed {
 // Forget drops what was kept.
 func (h *Hashes) Forget() { clear(h.known) }
 
+// Same is like the function Same, but compares the content of large items only when their hashes are equal.
+func (h *Hashes) Same(a, b Stack) bool {
+	if a.Item == b.Item && a.Patch != b.Patch && a.Patch != nil && b.Patch != nil && !slices.Equal(h.of(a.Patch), h.of(b.Patch)) {
+		return false
+	}
+	return Same(a, b)
+}
+
 // Matches reports whether a client that describes a stack by component hashes surely means s.
 func (h *Hashes) Matches(s Stack, id registry.ID, count int32, added map[registry.ID]int32, removed []registry.ID) bool {
 	if s.Empty() || count <= 0 {

@@ -14,11 +14,13 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -29,17 +31,19 @@ const lookupTimeout = 15 * time.Second
 func (g *Game) addCommands() {
 	o := &g.opt
 	env := cmds.Env{
-		Data: g.data, Lang: g.lang, Version: o.Version, Stop: o.Stop,
+		Data: g.data, Lang: g.lang, Version: o.Version, Stop: o.Stop, Restart: o.Restart, Discreet: o.QuietConsole, Unknown: o.Unknown,
 		Print:   func(line string) { g.log.Infof("%s", line) },
 		Levels:  g.openLevels,
 		Seed:    func(l *tick.Level) int64 { return g.land(l).seed },
 		Players: crowd{g}, Entities: population{g}, Components: components{g}, Chat: chat{g}, Modes: modes{g}, Mover: mover{g},
 		Inventories: pockets{g}, Blocks: g.blocks, Spawner: spawner{g}, Vitals: vitals{g}, Experience: experience{g},
 		Clocks: timepiece{g}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Scoreboard: g.boards,
+		Advancements: g.progress, Recipes: g.progress,
 		Access: &cmds.Access{
 			Ops: o.Lists.Ops, Whitelist: o.Lists.Whitelist, Bans: o.Lists.Bans, AddressBans: o.Lists.AddressBans,
 			Door: keeper{g}, Profiles: profiles{g}, OpLevel: o.OpLevel,
 		},
+		Parts: g.parts(),
 	}
 	g.commands = cmds.New(env)
 	if err := g.commands.AddAliases(o.Aliases); err != nil {
@@ -149,8 +153,34 @@ func (p population) CustomName(e *entity.Entity) (text.Text, bool) {
 	return *name, true
 }
 
-func (population) Advanced(cmds.Player, key.Key, string) bool          { return false }
-func (population) Passes(*entity.Entity, key.Key) (passes, known bool) { return false, false }
+// Passes reports whether an entity passes a predicate of the datapacks.
+func (p population) Passes(e *entity.Entity, name key.Key) (passes, known bool) {
+	test, err := p.goods.Loot.Predicate(name)
+	l := p.entities.Level(e)
+	if err != nil || l == nil {
+		return false, err == nil
+	}
+	sky := heavens{p.Game}
+	return test(&loot.Context{
+		Rand: p.rand, At: block.At(e.Body.Pos), World: place{l}, This: p.entities.About(e), Rain: sky.Raining(l), Thunder: sky.Thundering(l),
+	}), true
+}
+
+// place is a level as predicates see it.
+type place struct{ *tick.Level }
+
+func (l place) Block(p geom.BlockPos) (registry.State, bool) { return l.Blocks.Get(p) }
+
+func (l place) Biome(p geom.BlockPos) registry.ID {
+	c := l.Blocks.Column(p.Chunk())
+	if c == nil || p.Y < l.Dim.MinY || p.Y >= l.Dim.MinY+16*l.Dim.Sections {
+		return registry.None
+	}
+	return c.Biome(p.X, p.Y, p.Z)
+}
+func (p population) Advanced(who cmds.Player, advancement key.Key, criterion string) bool {
+	return p.progress.Has(who.Body(), advancement, criterion)
+}
 
 func (p population) Save(e *entity.Entity) *nbt.Compound {
 	if who, ok := e.Logic.(*entities.Player); ok {

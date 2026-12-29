@@ -55,7 +55,7 @@ func placedFire(l *level, p pos, s, old state, _ bool) {
 	}
 }
 
-func (l *level) fireDelay() int32 { return 30 + l.b.rand.Int32N(10) }
+func (l *level) fireDelay() int32 { return l.settings.FireDelay + l.b.rand.Int32N(10) }
 
 // fireSpreads follows the game rule: everywhere, nowhere, or only near players.
 func (l *level) fireSpreads(p pos) bool {

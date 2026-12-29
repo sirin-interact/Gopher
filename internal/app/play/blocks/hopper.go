@@ -9,9 +9,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// hopperPause is how many ticks a hopper waits after it moved something.
-const hopperPause = 8
-
 func placedHopper(l *level, p pos, s, old state, _ bool) {
 	if l.kind(s) != l.kind(old) {
 		updateHopper(l, p, s, registry.None, false)
@@ -44,7 +41,9 @@ func runHopper(l *level, p pos, s state, e blockEntity) {
 		moved = l.pull(block.Next(p, geom.Up), block.Placed(suction, p), own, l.place(p, s)) || moved
 	}
 	if moved {
-		d.cooldown = hopperPause
+		d.cooldown = l.settings.HopperPause
+	} else if l.settings.HopperCheck > 1 {
+		d.cooldown = l.settings.HopperCheck
 	}
 }
 
@@ -74,21 +73,32 @@ func (l *level) push(p pos, s state, own []Port) bool {
 	if l.beside = to; len(to) == 0 {
 		return false
 	}
-	var next *Storage
-	if d := l.peek(at); d != nil && l.kind(l.get(at)).is(hopper) && isEmpty(d.Inventory) {
-		next = d
-	}
+	next := l.emptyHopper(at)
 	if !l.moveOne(own, l.place(p, s), to, whose, false) {
 		return false
 	}
-	if next != nil && next.cooldown <= hopperPause {
-		// A chain of hoppers keeps its pace, whichever of them ticks first.
-		next.cooldown = hopperPause
-		if next.ticked >= l.world.Time {
-			next.cooldown--
-		}
-	}
+	l.pause(next)
 	return true
+}
+
+// emptyHopper returns the hopper at p, or nil when there is none or it holds something.
+func (l *level) emptyHopper(p pos) *Storage {
+	if d := l.peek(p); d != nil && l.kind(l.get(p)).is(hopper) && isEmpty(d.Inventory) {
+		return d
+	}
+	return nil
+}
+
+// pause lets a hopper wait that was empty until something was pushed into it. It does nothing for nil.
+func (l *level) pause(d *Storage) {
+	if d == nil || d.cooldown > l.settings.HopperPause {
+		return
+	}
+	// A chain of hoppers keeps its pace, whichever of them ticks first.
+	d.cooldown = l.settings.HopperPause
+	if d.ticked >= l.world.Time {
+		d.cooldown--
+	}
 }
 
 // suction is where a hopper at the origin finds items.
@@ -193,6 +203,6 @@ func insideHopper(l *level, p pos, s state, e being) {
 		return
 	}
 	if l.collect(l.place(p, s), allPorts(nil, d.Inventory, nil), e) {
-		d.cooldown = hopperPause
+		d.cooldown = l.settings.HopperPause
 	}
 }

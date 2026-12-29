@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 func equal[T comparable](t *testing.T, what string, got, want T) {
@@ -126,7 +127,7 @@ func TestLevels(t *testing.T) {
 	before := []string{}
 	for level, want := range []string{
 		"help list me msg tell trigger w gopher:about gopher:pl gopher:plugins gopher:ver gopher:version", "",
-		"clear difficulty effect enchant experience fill gamemode gamerule give kill say scoreboard seed setblock setworldspawn spawnpoint summon team teleport time tp version weather worldborder xp",
+		"clear data difficulty effect enchant execute experience fill function gamemode gamerule give kill loot return say scoreboard seed setblock setworldspawn spawnpoint summon team teleport time tp version weather worldborder xp",
 		"ban ban-ip banlist deop kick op pardon pardon-ip whitelist gopher:gopher", "save-all save-off save-on stop gopher:reload",
 	} {
 		names := c.Names(anyone(level))
@@ -367,15 +368,35 @@ func TestTeleport(t *testing.T) {
 	g.says(t, c, "tp Nobody 1 2 3", "argument.entity.notfound.player")
 }
 
+// Stacks that are given count as work, because those that do not fit end up on the ground.
+func TestGiveEffort(t *testing.T) {
+	for line, stacks := range map[string]int{"give Alice stone 64": 1, "give Alice stone 65": 2, "give Alice stone 6400": 100, "give @a diamond_sword 3": 6} {
+		for _, enough := range []bool{true, false} {
+			g := newGame()
+			c := New(g.env())
+			alice := g.join("Alice", 0, 0, 0, 4)
+			g.join("Bob", 0, 0, 0, 0)
+			src := c.ConsoleSource(true)
+			end := c.begin(src)
+			if c.effort = stacks * giveEffort; !enough {
+				c.effort--
+			}
+			c.Run(src, line)
+			end()
+			equal(t, line+" gave something", !alice.bag.Get(0).Empty(), enough)
+		}
+	}
+}
+
 func TestItems(t *testing.T) {
 	g := newGame()
+	g.data.Items[4].Block = 1 // the sword has a name of its own, as string has, which places tripwire
 	c := New(g.env())
 	alice := g.join("Alice", 0, 0, 0, 4)
 	g.says(t, c, "give Alice stone 130", "commands.give.success.single(130, chat.square_brackets(block.minecraft.stone), Alice)")
-	equal(t, "stacks", len(alice.bag), 3)
-	equal(t, "last stack", alice.bag[2].Count, 2)
+	equal(t, "last stack", alice.bag.Get(2).Count, 2)
 	c.Run(c.ConsoleSource(false), "give Alice air 5")
-	equal(t, "stacks without the air", len(alice.bag), 3)
+	equal(t, "behind the last stack", alice.bag.Get(3), item.Stack{})
 	g.says(t, c, "give Alice diamond_sword[custom_name=Sting]", "commands.give.success.single(1, chat.square_brackets(Sting), Alice)")
 	g.says(t, c, "give Alice diamond_sword 101", "commands.give.failed.toomanyitems(100, chat.square_brackets(item.minecraft.diamond_sword))")
 	g.says(t, c, "clear Alice stone 0", "commands.clear.test.single(130, Alice)")
@@ -385,17 +406,15 @@ func TestItems(t *testing.T) {
 	g.says(t, c, "clear", "permissions.requires.player")
 
 	g.says(t, c, "enchant Alice sharpness", "commands.enchant.failed.itemless(Alice)")
-	alice.hand = item.Stack{Item: 1, Count: 1}
+	alice.bag.Set(0, item.Stack{Item: 1, Count: 1})
 	g.says(t, c, "enchant Alice sharpness", "commands.enchant.failed.incompatible(block.minecraft.stone)")
-	alice.hand = item.Stack{Item: 4, Count: 1}
+	alice.bag.Set(0, item.Stack{Item: 4, Count: 1})
 	g.says(t, c, "enchant Alice sharpness 6", "commands.enchant.failed.level(6, 5)")
 	g.says(t, c, "enchant Alice sharpness 5", "commands.enchant.success.single(enchantment.minecraft.sharpness enchantment.level.5, Alice)")
 	g.says(t, c, "enchant Alice smite", "commands.enchant.failed.incompatible(item.minecraft.diamond_sword)")
 	g.says(t, c, "enchant Alice binding_curse", "commands.enchant.success.single(enchantment.minecraft.binding_curse, Alice)")
-	levels, _ := c.component(alice.hand, "enchantments")
+	levels, _ := c.component(alice.bag.Get(0), "enchantments")
 	equal(t, "enchantments", levels.(interface{ Len() int }).Len(), 2)
-	g.says(t, c, "clear Alice *[enchantments~[{enchantments:sharpness,levels:{min:3}}]] 0", "clear.failed.single(Alice)")
-	alice.bag = []item.Stack{alice.hand}
 	g.says(t, c, "clear Alice *[enchantments~[{enchantments:sharpness,levels:{min:3}}]] 0", "commands.clear.test.single(1, Alice)")
 	g.says(t, c, "clear Alice *[enchantments~[{enchantments:smite}]] 0", "clear.failed.single(Alice)")
 }
@@ -426,10 +445,53 @@ func TestBlocks(t *testing.T) {
 	g.says(t, c, "fill 0 0 0 2 2 2 stone outline", "commands.fill.success(26)")
 	g.says(t, c, "fill 0 0 0 2 2 2 dirt replace #logs", "commands.fill.failed")
 	g.says(t, c, "fill 0 0 0 2 2 2 dirt replace stone", "commands.fill.success(26)")
-	g.says(t, c, "fill 0 0 0 2 2 2 chest keep", "commands.fill.success(1)")
+	g.says(t, c, `fill 0 0 0 2 2 2 chest{Lock:"x"} keep`, "commands.fill.success(1)")
 	g.says(t, c, `fill 0 0 0 2 2 2 stone replace chest{Lock:"y"}`, "commands.fill.failed")
 	g.says(t, c, `fill 0 0 0 2 2 2 stone replace chest[facing=north]{Lock:"x"}`, "commands.fill.success(1)")
 	g.says(t, c, "fill 0 0 0 9 9 9 stone", "commands.fill.toobig(100, 1000)")
+}
+
+// Every block of the box counts as work, because a function may fill it again and again.
+func TestFillEffort(t *testing.T) {
+	for _, enough := range []bool{true, false} {
+		g := newGame()
+		c := New(g.env())
+		src := c.ConsoleSource(true)
+		end := c.begin(src)
+		if c.effort = 27/filledPerWork + 1; !enough {
+			c.effort--
+		}
+		_, ok := c.Run(src, "fill 0 0 0 2 2 2 stone outline")
+		end()
+		equal(t, "it is no failure", ok, true)
+		s, _ := g.levels[0].Blocks.Get(geom.BlockPos{})
+		equal(t, "a corner was filled", s != 0, enough)
+	}
+}
+
+// A block that is destroyed may drop something, which is as much work as loot on the ground. The box is still finished.
+func TestDestroyEffort(t *testing.T) {
+	g := newGame()
+	c := New(g.env())
+	src := c.ConsoleSource(true)
+	defer c.begin(src)()
+	for _, x := range []struct {
+		line           string
+		blocks, broken int
+	}{
+		{"fill 0 0 0 2 2 2 stone destroy", 27, 0}, {"fill 0 0 0 2 2 2 dirt destroy", 27, 27}, {"fill 0 0 0 2 2 2 stone", 27, 0}, {"setblock 0 0 0 dirt destroy", 1, 1},
+	} {
+		before := c.effort
+		n, _ := c.Run(src, x.line)
+		equal(t, x.line, n, x.blocks)
+		if took := before - c.effort; took < x.broken*dropEffort || took > x.broken*dropEffort+27 {
+			t.Errorf("%s is %d work", x.line, took)
+		}
+	}
+	c.effort = 100
+	n, _ := c.Run(src, "fill 0 0 0 2 2 2 stone destroy")
+	equal(t, "blocks of the last box", n, 27)
+	equal(t, "the line is over", c.left < 0, true)
 }
 
 func TestEntityCommands(t *testing.T) {
@@ -500,6 +562,11 @@ func TestWorldState(t *testing.T) {
 	g.says(t, c, "spawnpoint Alice 1 2 3 190 95", "commands.spawnpoint.success.single(1, 2, 3, -170.0, 90.0, minecraft:overworld, Alice)")
 	g.did(t, "world spawn {1 2 3} {0 0}", "spawn of Alice {8 64 8} {0 0}", "spawn of Alice {1 2 3} {-170 90}")
 	g.says(t, c, "spawnpoint Alice 30000000 0 0", "argument.pos.outofbounds")
+	for _, line := range []string{"setworldspawn", "setworldspawn ~ ~ ~", "spawnpoint Alice", "spawnpoint Alice ~ ~ ~"} {
+		g.says(t, c, "execute positioned 40000000 5 5 run "+line, "argument.pos.outofbounds")
+		g.says(t, c, "execute positioned 3000000000 5 5 run "+line, "argument.pos.outofbounds")
+	}
+	g.did(t)
 	g.says(t, c, "minecraft:version", "commands.version.header", "commands.version.id(26.4.1)", "commands.version.name(26.4.1)",
 		"commands.version.data(5141)", "commands.version.protocol(779, 0x30b)")
 }
@@ -592,7 +659,11 @@ func TestBorder(t *testing.T) {
 	equal(t, "size", g.border, Border{Size: 20.25, Target: 20.25})
 	g.says(t, c, "worldborder center 1 2.5", "commands.worldborder.center.success(1.50, 2.50)")
 	g.says(t, c, "worldborder center 1.5 2.5", "commands.worldborder.center.failed")
-	g.says(t, c, "worldborder center 30000000 0", "commands.worldborder.set.failed.far(2.9999984E7)")
+	huge := "1" + strings.Repeat("0", 400)
+	for _, line := range []string{"worldborder center 30000000 0", "worldborder center ^" + huge + " ^" + huge, "execute rotated " + huge[:41] + " 0 positioned ^ ^ ^1 run worldborder center ~ ~"} {
+		g.says(t, c, line, "commands.worldborder.set.failed.far(2.9999984E7)")
+	}
+	equal(t, "center", g.border.X, 1.5)
 	g.says(t, c, "worldborder damage amount 0.2", "commands.worldborder.damage.amount.success(0.20)")
 	g.says(t, c, "worldborder damage amount 0.2", "commands.worldborder.damage.amount.failed")
 	g.says(t, c, "worldborder damage buffer 5", "commands.worldborder.damage.buffer.success(5.00)")
@@ -616,6 +687,15 @@ func TestServerCommands(t *testing.T) {
 	g.says(t, c, "plugins", "Server Plugins (3):", "Paper Plugins (1):", " - Modern", "Bukkit Plugins (2):", " - alpha, Zeta", "alpha: uses server internals")
 	g.says(t, c, "gopher plugins", "Time in plugin handlers since the start, slowest first:", " - Modern 2.0: 9ms, longest 120µs in PlayerMoveEvent", " - Zeta : 5ms", " - alpha : 0s")
 	g.says(t, c, "reload", "Gopher does not reload plugins or data while it runs. Restart the server instead.")
+}
+
+func TestAnswerToUnknownCommands(t *testing.T) {
+	g := newGame()
+	env, own := g.env(), text.Plain("What?")
+	env.Unknown = &own
+	g.says(t, New(env), "nonsense", "What?")
+	own = text.Plain("")
+	g.says(t, New(env), "nonsense")
 }
 
 func TestMissingParts(t *testing.T) {

@@ -3,6 +3,7 @@ package gopher.live.player;
 import gopher.live.Live;
 import gopher.value.nbt.Compound;
 import java.util.Locale;
+import java.util.UUID;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Statistic;
 
@@ -76,6 +77,14 @@ final class Statistics {
             Live.core().playerSetStat(id, kind(statistic), key, value);
             return null;
         });
+    }
+
+    /** Of somebody who may be away. */
+    static void set(UUID player, Statistic statistic, String key, int value) {
+        if (value < 0) {
+            throw new IllegalArgumentException("a statistic cannot be " + value);
+        }
+        Live.core().serverSetStat(player, kind(statistic), key, value);
     }
 
     static void add(HostPlayer player, Statistic statistic, String key, int amount) {

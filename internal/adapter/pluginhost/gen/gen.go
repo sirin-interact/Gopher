@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xb0584f5a55d1b959
+const Schema uint64 = 0xcc406b0a432ad58f
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -544,6 +544,81 @@ func readCells(args *msg.Reader) (v plugapi.Cells) {
 	return v
 }
 
+func writeTrading(res *msg.Writer, v plugapi.Trading) {
+	res.I32(v.ID)
+	res.I32(v.Chosen)
+}
+
+func readTrading(args *msg.Reader) (v plugapi.Trading) {
+	v.ID = args.I32()
+	v.Chosen = args.I32()
+	return v
+}
+
+func writeMapInfo(res *msg.Writer, v plugapi.MapInfo) {
+	res.I32(v.ID)
+	res.I32(v.W)
+	res.I32(v.X)
+	res.I32(v.Z)
+	res.U8(v.Scale)
+	res.Bool(v.Tracking)
+	res.Bool(v.Unlimited)
+	res.Bool(v.Locked)
+}
+
+func readMapInfo(args *msg.Reader) (v plugapi.MapInfo) {
+	v.ID = args.I32()
+	v.W = args.I32()
+	v.X = args.I32()
+	v.Z = args.I32()
+	v.Scale = args.U8()
+	v.Tracking = args.Bool()
+	v.Unlimited = args.Bool()
+	v.Locked = args.Bool()
+	return v
+}
+
+func writeMapMark(res *msg.Writer, v plugapi.MapMark) {
+	res.I32(v.Type)
+	res.I8(v.X)
+	res.I8(v.Y)
+	res.U8(v.Turn)
+	writeOpt(res, v.Name, (*msg.Writer).Text)
+}
+
+func readMapMark(args *msg.Reader) (v plugapi.MapMark) {
+	v.Type = args.I32()
+	v.X = args.I8()
+	v.Y = args.I8()
+	v.Turn = args.U8()
+	v.Name = readOpt(args, (*msg.Reader).Text)
+	return v
+}
+
+func writeMapLand(res *msg.Writer, v plugapi.MapLand) {
+	res.I64(v.Edition)
+	res.Bytes(v.Pixels)
+	writeList(res, v.Marks, writeMapMark)
+}
+
+func readMapLand(args *msg.Reader) (v plugapi.MapLand) {
+	v.Edition = args.I64()
+	v.Pixels = args.Bytes()
+	v.Marks = readList(args, 8, readMapMark)
+	return v
+}
+
+func writeMapCrowd(res *msg.Writer, v plugapi.MapCrowd) {
+	res.I32(v.ID)
+	writeList(res, v.Players, (*msg.Writer).I32)
+}
+
+func readMapCrowd(args *msg.Reader) (v plugapi.MapCrowd) {
+	v.ID = args.I32()
+	v.Players = readList(args, 4, (*msg.Reader).I32)
+	return v
+}
+
 func writeEffectState(res *msg.Writer, v plugapi.EffectState) {
 	res.I32(v.Type)
 	res.I32(v.Ticks)
@@ -569,6 +644,19 @@ func readEnchantOffer(args *msg.Reader) (v plugapi.EnchantOffer) {
 	v.Enchant = args.I32()
 	v.Level = args.I32()
 	v.Cost = args.I32()
+	return v
+}
+
+func writeMapLook(res *msg.Writer, v plugapi.MapLook) {
+	res.I32(v.ID)
+	writeList(res, v.All, (*msg.Writer).I32)
+	writeList(res, v.Fresh, (*msg.Writer).I32)
+}
+
+func readMapLook(args *msg.Reader) (v plugapi.MapLook) {
+	v.ID = args.I32()
+	v.All = readList(args, 4, (*msg.Reader).I32)
+	v.Fresh = readList(args, 4, (*msg.Reader).I32)
 	return v
 }
 
@@ -741,6 +829,40 @@ var ops = [621]Op{
 	492: {Name: "block.fit", Thread: Main, Oneway: false, run: opBlockFit},
 	540: {Name: "entity.hang", Thread: Main, Oneway: false, run: opEntityHang},
 	541: {Name: "entity.lead", Thread: Main, Oneway: false, run: opEntityLead},
+	560: {Name: "player.pack", Thread: Free, Oneway: true, run: opPlayerPack},
+	561: {Name: "player.fakeTile", Thread: Free, Oneway: true, run: opPlayerFakeTile},
+	562: {Name: "player.crack", Thread: Free, Oneway: true, run: opPlayerCrack},
+	563: {Name: "player.fakeGear", Thread: Free, Oneway: true, run: opPlayerFakeGear},
+	564: {Name: "player.fakeHealth", Thread: Free, Oneway: true, run: opPlayerFakeHealth},
+	565: {Name: "player.fakeLevel", Thread: Free, Oneway: true, run: opPlayerFakeLevel},
+	566: {Name: "player.fakeEffect", Thread: Free, Oneway: true, run: opPlayerFakeEffect},
+	567: {Name: "player.status", Thread: Free, Oneway: true, run: opPlayerStatus},
+	568: {Name: "player.gameEvent", Thread: Free, Oneway: true, run: opPlayerGameEvent},
+	569: {Name: "player.editSign", Thread: Main, Oneway: false, run: opPlayerEditSign},
+	570: {Name: "view.setTitle", Thread: Main, Oneway: false, run: opViewSetTitle},
+	571: {Name: "view.setNumber", Thread: Main, Oneway: false, run: opViewSetNumber},
+	572: {Name: "trade.offers", Thread: Sync, Oneway: false, run: opTradeOffers},
+	573: {Name: "trade.setOffers", Thread: Sync, Oneway: false, run: opTradeSetOffers},
+	574: {Name: "trade.open", Thread: Main, Oneway: false, run: opTradeOpen},
+	575: {Name: "trade.free", Thread: Free, Oneway: true, run: opTradeFree},
+	576: {Name: "trade.seen", Thread: Sync, Oneway: false, run: opTradeSeen},
+	577: {Name: "loot.known", Thread: Sync, Oneway: false, run: opLootKnown},
+	578: {Name: "loot.roll", Thread: Main, Oneway: false, run: opLootRoll},
+	579: {Name: "server.setStat", Thread: Main, Oneway: false, run: opServerSetStat},
+	580: {Name: "block.power", Thread: Sync, Oneway: false, run: opBlockPower},
+	581: {Name: "block.lid", Thread: Main, Oneway: false, run: opBlockLid},
+	582: {Name: "block.fertilize", Thread: Main, Oneway: false, run: opBlockFertilize},
+	583: {Name: "world.tree", Thread: Main, Oneway: false, run: opWorldTree},
+	600: {Name: "map.create", Thread: Main, Oneway: false, run: opMapCreate},
+	601: {Name: "map.info", Thread: Sync, Oneway: false, run: opMapInfo},
+	602: {Name: "map.set", Thread: Sync, Oneway: false, run: opMapSet},
+	603: {Name: "map.land", Thread: Sync, Oneway: false, run: opMapLand},
+	604: {Name: "map.cover", Thread: Sync, Oneway: false, run: opMapCover},
+	605: {Name: "map.paint", Thread: Sync, Oneway: true, run: opMapPaint},
+	606: {Name: "player.map", Thread: Sync, Oneway: true, run: opPlayerMap},
+	607: {Name: "map.put", Thread: Main, Oneway: false, run: opMapPut},
+	608: {Name: "map.last", Thread: Sync, Oneway: false, run: opMapLast},
+	609: {Name: "map.crowds", Thread: Sync, Oneway: false, run: opMapCrowds},
 	620: {Name: "server.keep", Thread: Sync, Oneway: false, run: opServerKeep},
 }
 
@@ -2777,6 +2899,404 @@ func opEntityLead(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return nil
 }
 
+func opPlayerPack(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, id, url, sha1, forced, prompt := args.I32(), args.UUID(), args.Str(), args.Str(), args.Bool(), readOpt(args, (*msg.Reader).Text)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerPack(p, id, url, sha1, forced, prompt)
+	res.Reset()
+	return err
+}
+
+func opPlayerFakeTile(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, pos, type_, data := args.I32(), args.Pos(), args.Str(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerFakeTile(p, pos, type_, data)
+	res.Reset()
+	return err
+}
+
+func opPlayerCrack(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, by, pos, stage := args.I32(), args.I32(), args.Pos(), args.I8()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerCrack(p, by, pos, stage)
+	res.Reset()
+	return err
+}
+
+func opPlayerFakeGear(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, id, slots, items := args.I32(), args.I32(), readList(args, 1, (*msg.Reader).U8), readList(args, 12, (*msg.Reader).Item)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerFakeGear(p, id, slots, items)
+	res.Reset()
+	return err
+}
+
+func opPlayerFakeHealth(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, health, food, saturation := args.I32(), args.F32(), args.I32(), args.F32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerFakeHealth(p, health, food, saturation)
+	res.Reset()
+	return err
+}
+
+func opPlayerFakeLevel(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, bar, level := args.I32(), args.F32(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerFakeLevel(p, bar, level)
+	res.Reset()
+	return err
+}
+
+func opPlayerFakeEffect(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, id, type_, ticks, amp, flags := args.I32(), args.I32(), args.I32(), args.I32(), args.I32(), args.U8()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerFakeEffect(p, id, type_, ticks, amp, flags)
+	res.Reset()
+	return err
+}
+
+func opPlayerStatus(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, id, code := args.I32(), args.I32(), args.U8()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerStatus(p, id, code)
+	res.Reset()
+	return err
+}
+
+func opPlayerGameEvent(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, code, value := args.I32(), args.U8(), args.F32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerGameEvent(p, code, value)
+	res.Reset()
+	return err
+}
+
+func opPlayerEditSign(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, pos, front := args.I32(), args.Pos(), args.Bool()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.PlayerEditSign(p, pos, front)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
+	return nil
+}
+
+func opViewSetTitle(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, title := args.I32(), args.Text()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.ViewSetTitle(p, title)
+	res.Reset()
+	return err
+}
+
+func opViewSetNumber(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, what, v := args.I32(), args.I16(), args.I16()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.ViewSetNumber(p, what, v)
+	res.Reset()
+	return err
+}
+
+func opTradeOffers(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.TradeOffers(id)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.NBT(ret)
+	return nil
+}
+
+func opTradeSetOffers(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, offers := args.I32(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.TradeSetOffers(id, offers)
+	res.Reset()
+	return err
+}
+
+func opTradeOpen(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, id, title := args.I32(), args.I32(), args.Text()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.TradeOpen(p, id, title)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I32(ret)
+	return nil
+}
+
+func opTradeFree(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.TradeFree(id)
+	res.Reset()
+	return err
+}
+
+func opTradeSeen(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.TradeSeen(p)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeOpt(res, ret, writeTrading)
+	return nil
+}
+
+func opLootKnown(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	table := args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.LootKnown(table)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
+	return nil
+}
+
+func opLootRoll(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	table, at, seed, looted, killer, luck := args.Str(), readLoc(args), args.I64(), args.I32(), args.I32(), args.F32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.LootRoll(table, at, seed, looted, killer, luck)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, (*msg.Writer).Item)
+	return nil
+}
+
+func opServerSetStat(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, kind, key, v := args.UUID(), args.Str(), args.Str(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.ServerSetStat(id, kind, key, v)
+	res.Reset()
+	return err
+}
+
+func opBlockPower(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, p, face, strong := args.I32(), args.Pos(), args.U8(), args.Bool()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BlockPower(w, p, face, strong)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I32(ret)
+	return nil
+}
+
+func opBlockLid(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, p, open := args.I32(), args.Pos(), args.Bool()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BlockLid(w, p, open)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
+	return nil
+}
+
+func opBlockFertilize(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, p := args.I32(), args.Pos()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BlockFertilize(w, p)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
+	return nil
+}
+
+func opWorldTree(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	at, species, seed := readLoc(args), args.U8(), args.I64()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldTree(at, species, seed)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeBlockSet)
+	return nil
+}
+
+func opMapCreate(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, x, z, scale := args.I32(), args.F64(), args.F64(), args.U8()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.MapCreate(w, x, z, scale)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeMapInfo(res, ret)
+	return nil
+}
+
+func opMapInfo(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.MapInfo(id)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeOpt(res, ret, writeMapInfo)
+	return nil
+}
+
+func opMapSet(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	info := readMapInfo(args)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.MapSet(info)
+	res.Reset()
+	return err
+}
+
+func opMapLand(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, edition := args.I32(), args.I64()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.MapLand(id, edition)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeMapLand(res, ret)
+	return nil
+}
+
+func opMapCover(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, how, land := args.I32(), args.U8(), args.Bool()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.MapCover(id, how, land)
+	res.Reset()
+	return err
+}
+
+func opMapPaint(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, p, x, y, width, height, pixels, marked, marks := args.I32(), args.I32(), args.U8(), args.U8(), args.U8(), args.U8(), args.Bytes(), args.Bool(), readList(args, 8, readMapMark)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.MapPaint(id, p, x, y, width, height, pixels, marked, marks)
+	res.Reset()
+	return err
+}
+
+func opPlayerMap(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, id := args.I32(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerMap(p, id)
+	res.Reset()
+	return err
+}
+
+func opMapPut(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	info, pixels := readMapInfo(args), args.Bytes()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.MapPut(info, pixels)
+	res.Reset()
+	return err
+}
+
+func opMapLast(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.MapLast()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I32(ret)
+	return nil
+}
+
+func opMapCrowds(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.MapCrowds()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeMapCrowd)
+	return nil
+}
+
 func opServerKeep(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	id, data := args.UUID(), args.NBT()
 	if err := args.End(); err != nil {
@@ -2988,7 +3508,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [209]Event{
+var events = [223]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -3115,6 +3635,9 @@ var events = [209]Event{
 	199: {Name: "EntityUnleash", Async: false, write: eventEntityUnleash, read: answerEntityUnleash},
 	207: {Name: "FireworkExplode", Async: false, write: eventFireworkExplode, read: answerFireworkExplode},
 	208: {Name: "PlayerElytraBoost", Async: false, write: eventPlayerElytraBoost, read: answerPlayerElytraBoost},
+	220: {Name: "MapBegin", Async: false, write: eventMapBegin, read: answerMapBegin},
+	221: {Name: "MapRender", Async: false, write: eventMapRender, read: answerMapRender},
+	222: {Name: "MapFill", Async: false, write: eventMapFill, read: answerMapFill},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -4969,11 +5492,16 @@ func eventServerListPing(res *msg.Writer, ev event.Event) bool {
 	res.Text(e.Motd)
 	res.I32(e.Max)
 	res.I32(e.Online)
+	res.Bytes(e.Icon)
+	res.Str(e.Version)
+	res.I32(e.Protocol)
+	writeList(res, e.Sample, writeProfile)
+	res.Bool(e.Hidden)
 	return true
 }
 
 func answerServerListPing(args *msg.Reader, ev event.Event) error {
-	changed := args.Mask(0x7)
+	changed := args.Mask(0xff)
 	e := ev.(*event.ServerListPing)
 	next := *e
 	if changed&0x1 != 0 {
@@ -4984,6 +5512,21 @@ func answerServerListPing(args *msg.Reader, ev event.Event) error {
 	}
 	if changed&0x4 != 0 {
 		next.Online = args.I32()
+	}
+	if changed&0x8 != 0 {
+		next.Icon = args.Bytes()
+	}
+	if changed&0x10 != 0 {
+		next.Version = args.Str()
+	}
+	if changed&0x20 != 0 {
+		next.Protocol = args.I32()
+	}
+	if changed&0x40 != 0 {
+		next.Sample = readList(args, 24, readProfile)
+	}
+	if changed&0x80 != 0 {
+		next.Hidden = args.Bool()
 	}
 	err := args.End()
 	if err == nil {
@@ -6121,5 +6664,58 @@ func answerPlayerElytraBoost(args *msg.Reader, ev event.Event) error {
 		*e = next
 	}
 	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventMapBegin(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.MapBegin)
+	if !ok {
+		return false
+	}
+	writeMapInfo(res, e.Info)
+	return true
+}
+
+func answerMapBegin(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventMapRender(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.MapRender)
+	if !ok {
+		return false
+	}
+	writeList(res, e.Looks, writeMapLook)
+	return true
+}
+
+func answerMapRender(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventMapFill(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.MapFill)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Item(e.It)
+	res.Item(e.Made)
+	return true
+}
+
+func answerMapFill(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.MapFill)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Made = args.Item()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
 	return err
 }

@@ -265,7 +265,6 @@ func (l *level) eachIn(c *world.Column, section int, of state, f func(pos)) {
 }
 
 const (
-	siteReach    = 16
 	platformRoom = 4 // blocks that a portal without ground stays below the highest place
 )
 
@@ -326,8 +325,8 @@ func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int) (geom.B
 func (l *level) portalSite(near pos, along face, low, high int32) (site pos, found bool) {
 	best := [2]int64{-1, -1}
 	var sites [2]pos
-	for x := int32(-siteReach); x <= siteReach; x++ {
-		for z := int32(-siteReach); z <= siteReach; z++ {
+	for x := -l.settings.PortalReach; x <= l.settings.PortalReach; x++ {
+		for z := -l.settings.PortalReach; z <= l.settings.PortalReach; z++ {
 			c := l.world.Column(block.Add(near, x, 0, z).Chunk())
 			if c == nil {
 				continue

@@ -356,6 +356,73 @@ op 540 entity.hang(id entity, face u8, variant str, force bool) -> bool main T2;
 // Without a holder the lead comes off. Answers false when that cannot be.
 op 541 entity.lead(id entity, holder entity) -> bool main T2;
 
+// ---- what clients are shown, trades, loot and plants ----------------------------------------------------------------
+// Offers a resource pack. Without a url the pack with this id goes away, and all of them when the id is zero.
+op 560 player.pack(p player, id uuid, url str, sha1 str, forced bool, prompt opt<text>) free oneway T3;
+// The next ones change only what a client shows. The type of a block entity is its name in the registry.
+op 561 player.fakeTile(p player, pos pos, type str, data nbt) free oneway T3;
+op 562 player.crack(p player, by i32, pos pos, stage i8) free oneway T3;
+op 563 player.fakeGear(p player, id entity, slots list<u8>, items list<item>) free oneway T3;
+op 564 player.fakeHealth(p player, health f32, food i32, saturation f32) free oneway T3;
+op 565 player.fakeLevel(p player, bar f32, level i32) free oneway T3;
+// An effect of 0 ticks goes away.
+op 566 player.fakeEffect(p player, id entity, type i32, ticks i32, amp i32, flags u8) free oneway T3;
+// An entity event and a game event of the protocol.
+op 567 player.status(p player, id entity, code u8) free oneway T3;
+op 568 player.gameEvent(p player, code u8, value f32) free oneway T3;
+// Lets a player write on a sign. Answers false when there is none.
+op 569 player.editSign(p player, pos pos, front bool) -> bool main T3;
+// The window that is open gets another title, or another value for one of its numbers.
+op 570 view.setTitle(p player, title text) main T3;
+op 571 view.setNumber(p player, what i16, v i16) main T3;
+// Offers are {Recipes: [...]} as villagers are saved with. A merchant is an entity, or belongs to a plugin and has a number from -10 down, which the host gives out.
+op 572 trade.offers(id i32) -> nbt sync T3;
+op 573 trade.setOffers(id i32, offers nbt) sync T3;
+// Answers the number of the window, or -1 when another plugin refused.
+op 574 trade.open(p player, id i32, title text) -> i32 main T3;
+op 575 trade.free(id i32) free oneway T3;
+// The merchant whose window a player has open, with the number of the offer that is chosen there.
+struct Trading { id i32; chosen i32; }
+op 576 trade.seen(p player) -> opt<Trading> sync T3;
+op 577 loot.known(table str) -> bool sync T3;
+// What a table gives at a place. A seed of 0 is a random one.
+op 578 loot.roll(table str, at Loc, seed i64, looted entity, killer entity, luck f32) -> list<item> main T3;
+// Changes a statistic of somebody who is away.
+op 579 server.setStat(id uuid, kind str, key str, v i32) main T3;
+// The power that a block gets from a side, or the most from any when the side is 255. strong counts only what also gets through solid blocks.
+op 580 block.power(w world, p pos, face u8, strong bool) -> i32 sync loads T3;
+// Holds the lid of a container open, or lets it close.
+op 581 block.lid(w world, p pos, open bool) -> bool main loads T3;
+op 582 block.fertilize(w world, p pos) -> bool main loads T3;
+// The blocks of a tree that could grow there, none when it cannot. It does not change the world.
+op 583 world.tree(at Loc, species u8, seed i64) -> list<BlockSet> main loads T3;
+
+// ---- maps -----------------------------------------------------------------------------------------------------------
+// The world is -1 when it is not open. Marks count from the middle of the map in half pixels, a turn is a sixteenth of a circle, and types are ids of
+// their registry. Pixels go row by row, 128 of them for all of a map.
+struct MapInfo { id i32; w world; x i32; z i32; scale u8; tracking bool; unlimited bool; locked bool; }
+struct MapMark { type i32; x i8; y i8; turn u8; name opt<text>; }
+struct MapLand { edition i64; pixels bytes; marks list<MapMark>; }
+// Makes an empty map with a place on it.
+op 600 map.create(w world, x f64, z f64, scale u8) -> MapInfo main T3;
+op 601 map.info(id i32) -> opt<MapInfo> sync T3;
+op 602 map.set(info MapInfo) sync T3;
+// What the server draws. The pixels are left out when the map still has the edition that somebody has seen.
+op 603 map.land(id i32, edition i64) -> MapLand sync T3;
+// Who draws what players see: 0 the server, 1 plugins, 2 plugins with another picture for each player. With land the server goes on with drawing the land.
+op 604 map.cover(id i32, how u8, land bool) sync T3;
+// Changes an area of what everybody sees, or of what one player sees. The marks count only with marked.
+op 605 map.paint(id i32, p player, x u8, y u8, width u8, height u8, pixels bytes, marked bool, marks list<MapMark>) sync oneway T3;
+// Sends a player the picture that everybody sees.
+op 606 player.map(p player, id i32) sync oneway T3;
+// Makes or replaces the map with the number in info, whose world must be open. Pixels may be empty for a map that shows nothing yet.
+op 607 map.put(info MapInfo, pixels bytes) main T3;
+// The number of the last map, -1 when there is none.
+op 608 map.last() -> i32 sync T3;
+// Everybody who has a map with him or sees one in a frame. Maps that nobody looks at are left out.
+struct MapCrowd { id i32; players list<player>; }
+op 609 map.crowds() -> list<MapCrowd> sync T3;
+
 // ---- what plugins do around the API ---------------------------------------------------------------------------------
 // Replaces the file of a player who is away. It has the form of server.offline and may lack the statistics. Answers false for somebody who plays.
 op 620 server.keep(id uuid, data nbt) -> bool sync T3;
@@ -443,7 +510,8 @@ event 100 PlayerPortal main cancel E2 { p player; from Loc; mut to Loc; cause st
 event 101 PlayerToggle main cancel E2 { p player; what u8; on bool; }
 event 102 VehicleMove main E2 { id entity; from Loc; to Loc; }
 event 103 UnknownCommand main E2 { sender entity; line str; mut message opt<text>; }
-event 104 ServerListPing async E2 { address str; host str; mut motd text; mut max i32; mut online i32; }
+// The icon is a PNG or nothing, the sample are the players that a client shows by name. With -1 players online, clients see no number at all.
+event 104 ServerListPing async E2 { address str; host str; mut motd text; mut max i32; mut online i32; mut icon bytes; mut version str; mut protocol i32; mut sample list<Profile>; mut hidden bool; }
 event 105 BlockRedstone main E2 { w world; block pos; old u8; mut now u8; }
 event 106 EntityPortal main cancel E2 { id entity; from Loc; mut to Loc; mut search i32; through bool; }
 event 107 ExplosionPrime main cancel E2 { id entity; mut radius f32; mut fire bool; }
@@ -514,3 +582,10 @@ event 199 EntityUnleash main cancel E2 { id entity; p entity; reason str; hand u
 // Comes before the rocket explodes. A rocket that must not explode is gone all the same.
 event 207 FireworkExplode main cancel E2 { id entity; }
 event 208 PlayerElytraBoost main cancel E2 { p player; id entity; it item; hand u8; mut consume bool; }
+// A map is read or made, and nobody has seen it yet.
+event 220 MapBegin main E2 { info MapInfo; }
+// Plugins draw the maps of map.cover now, for all these players. Those in fresh have nothing of the map yet.
+struct MapLook { id i32; all list<player>; fresh list<player>; }
+event 221 MapRender main E2 { looks list<MapLook>; }
+// Somebody turns an empty map into a real one.
+event 222 MapFill main E2 { p player; it item; mut made item; }

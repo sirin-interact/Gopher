@@ -91,18 +91,18 @@ Terrain works the same way: Mojang's generator runs in a second JVM that exits w
 
 ## Plugins
 
-We ran 67 popular plugins on a real server and had bots use them: buy from a shop, roll back griefing, log in, claim land. 49 work, 6 work in part, 12 don't.
+We ran 67 popular plugins on a real server and had bots use them: buy from a shop, roll back griefing, log in, claim land. 50 work, 5 work in part, 12 don't.
 
 | | Working |
 |---|---|
 | Permissions, economy, chat | LuckPerms, Vault, EssentialsX, PlaceholderAPI, PlayerPoints, CarbonChat, LPC, InteractiveChat |
 | Protection, moderation | WorldGuard, GriefPrevention, Towny, CoreProtect, LibertyBans, AuthMe, Grimac |
 | Building, worlds | WorldEdit, Multiverse-Core, Chunky, HuskHomes |
-| Gameplay | Skript, AuraSkills, LevelledMobs, SmartSpawner, LifeStealZ, QuickShop, ChestShop, CrazyCrates, DeluxeMenus, Parkour |
+| Gameplay | Skript, AuraSkills, LevelledMobs, SmartSpawner, LifeStealZ, QuickShop, ChestShop, CrazyCrates, DeluxeMenus, zMenu, Parkour |
 | Packets, display | ProtocolLib, PacketEvents, ViaVersion, TAB, FancyNpcs, FancyHolograms, NBT-API, SimpleScore |
 | Other | Geyser, DiscordSRV, Simple Voice Chat, SkinsRestorer, Votifier, Plan, MiniMOTD |
 
-- In part: BentoBox, BlueMap, CrateReloaded, ScreamingBedWars, VeinMiner, zMenu
+- In part: BentoBox, BlueMap, CrateReloaded, ScreamingBedWars, VeinMiner
 - Not yet: FastAsyncWorldEdit, InvSee++, GSit, Orebfuscator, BedrockParity
 - Abandoned, or without a release for 26.4.1: DecentHolograms, BedWars1058, EzChestShop, Themis, ZNPCsPlus, Novaconomy, ServerUtils
 
@@ -134,11 +134,9 @@ The first start copies the world to `.gopher/backups`, converts it if necessary,
 
 ## What's missing
 
-- Raids, the wither and the dragon fight, fishing, and the AI of some mobs
-- Item frames, armor stands, leads and minecarts with chests are being merged ([#69](https://github.com/sirin-interact/Gopher/pull/69), [#70](https://github.com/sirin-interact/Gopher/pull/70))
-- `/execute`, `/data`, `/loot`, `/function` and advancements
-- `spawn-protection` is not enforced yet
-- Plugins that need `net.minecraft` load on 26.4.1 only
+- Raids, the wither and the dragon fight, and the AI of some mobs
+- Lightning, sculk sensors and command blocks
+- Some settings of Paper, such as entity activation ranges. The server names those you have changed at startup.
 - macOS builds exist but are barely tested
 
 ## Development

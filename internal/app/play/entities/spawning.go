@@ -13,7 +13,6 @@ import (
 
 const (
 	spawnReach   = 8   // chunks around a player in which beings appear
-	spawnSquare  = 289 // chunks that one player keeps populated
 	spawnTurns   = 4   // each region has its turn once in so many ticks, and makes up for the others then
 	animalsEvery = 400 // ticks between the attempts of categories that never vanish
 	spawnGroups  = 3
@@ -77,8 +76,9 @@ func byPlace(a, b geom.ChunkPos) int {
 }
 
 func (z *zone) cover(r *room, home geom.ChunkPos, by int32) {
-	for x := home.X - spawnReach; x <= home.X+spawnReach; x++ {
-		for y := home.Z - spawnReach; y <= home.Z+spawnReach; y++ {
+	reach := r.set.SpawnReach
+	for x := home.X - reach; x <= home.X+reach; x++ {
+		for y := home.Z - reach; y <= home.Z+reach; y++ {
 			p, k := geom.ChunkPos{X: x, Z: y}, tick.RegionKey{Dim: r.Index, X: x >> tick.RegionShift, Z: y >> tick.RegionShift}
 			n := z.chunks[p] + by
 			switch {
@@ -103,6 +103,7 @@ type census struct {
 	homes   []geom.ChunkPos // of the players when it was taken, by row
 	at      [][]int32       // by home and category
 	charges []charge
+	reach   int32  // chunks around a home that count for it
 	open    uint64 // categories with room for more, one bit each
 }
 
@@ -114,6 +115,7 @@ type charge struct {
 
 func (s *Entities) count(r *room) {
 	c := &r.census
+	c.reach = r.set.SpawnReach
 	c.total = append(c.total[:0], make([]int32, len(s.data.Categories))...)
 	c.homes = append(c.homes[:0], r.zone.homes...)
 	c.at = slices.Grow(c.at[:0], len(c.homes))[:len(c.homes)]
@@ -145,7 +147,7 @@ func (s *Entities) count(r *room) {
 // add counts one more being of a category for everybody who lives around a chunk.
 func (c *census) add(p geom.ChunkPos, group uint8) {
 	for i, end := c.rows(p); i < end; i++ {
-		if abs(c.homes[i].X-p.X) <= spawnReach {
+		if abs(c.homes[i].X-p.X) <= c.reach {
 			c.at[i][group]++
 		}
 	}
@@ -154,8 +156,8 @@ func (c *census) add(p geom.ChunkPos, group uint8) {
 // rows returns the range of the homes in the rows around a chunk.
 func (c *census) rows(p geom.ChunkPos) (first, end int) {
 	before := func(home geom.ChunkPos, z int32) int { return int(home.Z) - int(z) }
-	first, _ = slices.BinarySearchFunc(c.homes, p.Z-spawnReach, before)
-	n, _ := slices.BinarySearchFunc(c.homes[first:], p.Z+spawnReach+1, before)
+	first, _ = slices.BinarySearchFunc(c.homes, p.Z-c.reach, before)
+	n, _ := slices.BinarySearchFunc(c.homes[first:], p.Z+c.reach+1, before)
 	return first, first + n
 }
 
@@ -168,15 +170,24 @@ func (s *Entities) habitat(r *room, p geom.BlockPos) *habitat {
 	return nil
 }
 
+// full reports whether a category has as many members as all players together may have.
+func (r *room) full(group int) bool {
+	side := 2*int64(r.set.SpawnReach) + 1
+	return int64(r.census.total[group]) >= int64(r.groups[group].Cap)*int64(len(r.zone.chunks))/(side*side)
+}
+
 // allows reports whether a category may grow around a chunk.
 func (s *Entities) allows(r *room, group uint8, p geom.ChunkPos) bool {
-	limit := s.data.Categories[group].Cap
-	if int64(r.census.total[group]) >= int64(limit)*int64(len(r.zone.chunks))/spawnSquare {
+	limit := r.groups[group].Cap
+	if r.full(int(group)) {
 		return false
+	}
+	if r.set.Shared {
+		return true
 	}
 	c := &r.census
 	for i, end := c.rows(p); i < end; i++ {
-		if abs(c.homes[i].X-p.X) <= spawnReach && c.at[i][group] < limit {
+		if abs(c.homes[i].X-p.X) <= c.reach && c.at[i][group] < limit {
 			return true
 		}
 	}
@@ -206,12 +217,12 @@ func (x spawning) Regions(t *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 			s.count(r)
 		}
 		monsters := r.difficulty != peaceful && s.rule(r.Level, "minecraft:spawn_monsters")
-		for i := range s.data.Categories {
-			c := &s.data.Categories[i]
-			if c.Cap < 0 || !c.Friendly && !monsters || c.Persistent && t.Number%animalsEvery >= spawnTurns {
+		for i := range r.groups {
+			c := &r.groups[i]
+			if c.Cap < 0 || !c.Friendly && !monsters || r.attempts(i, t.Number) == 0 {
 				continue
 			}
-			if int64(r.census.total[i]) < int64(c.Cap)*int64(len(r.zone.chunks))/spawnSquare {
+			if !r.full(i) {
 				r.census.open |= 1 << i
 			}
 		}
@@ -254,11 +265,7 @@ func (x spawning) Compute(t *tick.Tick, n int, k tick.RegionKey, chunks []geom.C
 			if r.census.open>>group&1 == 0 || !s.allows(r, uint8(group), p) {
 				continue
 			}
-			rounds := spawnTurns
-			if s.data.Categories[group].Persistent {
-				rounds = 1
-			}
-			for range rounds {
+			for range r.attempts(group, t.Number) {
 				dst = w.attempt(&d, p, uint8(group), dst)
 			}
 		}
@@ -352,7 +359,7 @@ func (s *Entities) affords(r *room, h *habitat, kind registry.ID, at geom.Vec3) 
 func (w *worker) suits(d *dice, kind registry.ID, at geom.BlockPos, far float64) bool {
 	s, r := w.s, w.room
 	info := &s.data.Entities[kind]
-	if about := &s.data.Categories[info.Category]; !info.SpawnsFar && far > sq(about.Vanish) || !s.roomy(r, kind, at) {
+	if about := &r.groups[info.Category]; !info.SpawnsFar && far > sq(about.Vanish) || !s.roomy(r, kind, at) {
 		return false
 	}
 	switch {

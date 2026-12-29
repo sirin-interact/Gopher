@@ -30,10 +30,13 @@ import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.BlockDisplay;
+import org.bukkit.entity.Boat;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Display;
+import org.bukkit.entity.Enderman;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.EvokerFangs;
 import org.bukkit.entity.Horse;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
@@ -50,10 +53,13 @@ import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.material.MaterialData;
 import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionData;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.potion.PotionType;
 import org.bukkit.util.Transformation;
 import org.bukkit.util.Vector;
 import org.joml.Matrix4f;
@@ -408,5 +414,34 @@ final class EntityChecks {
             ticks(1);
         }
         holds(Live.entities().count() <= before, Live.entities().count() + " are left");
+    }
+
+    /** Methods from the time when the game had fewer kinds. */
+    @SuppressWarnings("deprecation")
+    public static void formerMethodsStillWork() {
+        Location at = world().getSpawnLocation();
+        Enderman enderman = world().spawn(at, Enderman.class);
+        enderman.setCarriedMaterial(new MaterialData(Material.STONE));
+        same(Material.STONE, enderman.getCarriedBlock().getMaterial());
+        same(Material.LEGACY_STONE, enderman.getCarriedMaterial().getItemType());
+        enderman.remove();
+        Arrow arrow = world().spawn(at, Arrow.class);
+        arrow.setBasePotionData(new PotionData(PotionType.SWIFTNESS, false, true));
+        same(new PotionData(PotionType.SWIFTNESS, false, true), arrow.getBasePotionData());
+        same(PotionType.STRONG_SWIFTNESS, arrow.getBasePotionType());
+        arrow.remove();
+        Zombie zombie = world().spawn(at, Zombie.class);
+        zombie.setVillager(false);
+        fails(UnsupportedOperationException.class, () -> zombie.setVillager(true));
+        zombie.remove();
+        Boat boat = (Boat) world().spawnEntity(at, EntityType.CHERRY_CHEST_BOAT);
+        same(Boat.Type.CHERRY, boat.getBoatType());
+        fails(UnsupportedOperationException.class, () -> boat.setBoatType(Boat.Type.OAK));
+        boat.remove();
+        EvokerFangs fangs = world().spawn(at, EvokerFangs.class);
+        same(null, fangs.getOwner());
+        fangs.setOwner(player("Alice"));
+        same(player("Alice"), fangs.getOwner());
+        fangs.remove();
     }
 }

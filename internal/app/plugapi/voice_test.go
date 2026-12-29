@@ -2,6 +2,7 @@ package plugapi
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -9,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -186,6 +188,78 @@ func TestBarsForgetPlayers(t *testing.T) {
 		_ = core.PlayerKick(c.id, text.Plain("bye"))
 		if n := len(r.api.bars.list[[16]byte{1}].viewers); n != 0 {
 			t.Errorf("%d viewers after everybody left", n)
+		}
+	})
+}
+
+func TestWhatOnlyClientsSee(t *testing.T) {
+	eachVoice(t, func(t *testing.T, r *rig, c *client, ask func(func(Core))) {
+		must := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Error(err)
+			}
+		}
+		pack, prompt, at := [16]byte{1}, text.Plain("please"), geom.BlockPos{X: 1, Y: 2, Z: 3}
+		ask(func(core Core) {
+			must(core.PlayerPack(c.id, pack, "https://a.b/p.zip", strings.Repeat("a", 40), true, &prompt))
+			must(core.PlayerCrack(c.id, 5, at, 7))
+			must(core.PlayerFakeGear(c.id, 9, []uint8{0, 5}, []item.Stack{r.stones(1), {}}))
+			must(core.PlayerFakeHealth(c.id, 3, 4, 5))
+			must(core.PlayerFakeLevel(c.id, 0.5, 6))
+			must(core.PlayerStatus(c.id, 9, 35))
+			must(core.PlayerGameEvent(c.id, 10, 1))
+			r.wantErr("a hash that is too long", core.PlayerPack(c.id, pack, "x", strings.Repeat("a", 41), false, nil), ErrArgument)
+			r.wantErr("a slot without an item", core.PlayerFakeGear(c.id, 9, []uint8{0}, nil), ErrArgument)
+			r.wantErr("a slot that does not exist", core.PlayerFakeGear(c.id, 9, []uint8{8}, make([]item.Stack, 1)), ErrArgument)
+			r.wantErr("a block entity that does not exist", core.PlayerFakeTile(c.id, at, "a:b", nil), ErrArgument)
+			r.wantErr("an effect that does not exist", core.PlayerFakeEffect(c.id, 9, 9999, 1, 1, 0), ErrArgument)
+		})
+		r.ticks(2)
+		if m := last[*out.Pack](c); m.ID != pack || m.URL != "https://a.b/p.zip" || !m.Required || *m.Prompt != prompt {
+			t.Errorf("resource pack %+v", m)
+		}
+		if m := last[*out.BreakProgress](c); m.Pos != at || m.Entity != 5 || m.Stage != 7 {
+			t.Errorf("cracks %+v", m)
+		}
+		if m := last[*out.Equipment](c); m.ID != 9 || len(m.Slots) != 2 || m.Slots[1].Slot != 5 {
+			t.Errorf("gear %+v", m)
+		}
+		if m := last[*out.Health](c); m.Health != 3 || m.Food != 4 || m.Saturation != 5 {
+			t.Errorf("health %+v", m)
+		}
+		if m := last[*out.Experience](c); m.Bar != 0.5 || m.Level != 6 {
+			t.Errorf("experience %+v", m)
+		}
+		if m := last[*out.EntityStatus](c); m.ID != 9 || m.Code.Number != 35 {
+			t.Errorf("entity event %+v", m)
+		}
+	})
+}
+
+func TestTitleOfAnOpenWindow(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		r.wantErr("no window", core.ViewSetTitle(c.id, text.Plain("x")), ErrState)
+		r.wantErr("no window", core.ViewSetNumber(c.id, 0, 1), ErrState)
+		shop, _ := core.InvCreate(27, noMenu, text.Plain("Shop"))
+		number, _ := core.ViewOpen(c.id, shop, text.Plain("Shop"))
+		if err := core.ViewSetTitle(c.id, text.Plain("Page 2")); err != nil {
+			t.Fatal(err)
+		}
+		if m := last[*out.OpenScreen](c); m.Container != number || m.Title != text.Plain("Page 2") {
+			t.Errorf("the client opens %+v", m)
+		}
+		if m := last[*out.Contents](c); m.Container != number || len(m.Items) != 63 {
+			t.Errorf("and sees %d items", len(m.Items))
+		}
+		if v, _ := core.ViewInfo(c.id); v.View != number || v.Top != shop || v.Title != text.Plain("Page 2") {
+			t.Errorf("view %+v", v)
+		}
+		if err := core.ViewSetNumber(c.id, 2, 30); err != nil || last[*out.ContainerProperty](c).Value != 30 {
+			t.Errorf("number: %v", err)
 		}
 	})
 }

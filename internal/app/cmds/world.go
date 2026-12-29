@@ -186,12 +186,12 @@ func (c *Commands) addSpawns() {
 
 // spawnPlace reads where a spawn point should be and where players look there.
 func spawnPlace(src *Source, line *command.Context) (geom.BlockPos, geom.Rot, error) {
-	at := command.BlockAt(src.Pos)
+	at := src.Pos
 	if p, ok := command.Optional[command.Position](line, "pos"); ok {
-		at = p.Block(src.origin())
-		if !inBounds(geom.Vec3{X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)}) {
-			return at, geom.Rot{}, command.Fail("argument.pos.outofbounds")
-		}
+		at = p.Resolve(src.origin())
+	}
+	if !inBounds(at) {
+		return geom.BlockPos{}, geom.Rot{}, command.Fail("argument.pos.outofbounds")
 	}
 	var look geom.Rot
 	if r, ok := command.Optional[command.Rotation](line, "rotation"); ok {
@@ -199,7 +199,7 @@ func spawnPlace(src *Source, line *command.Context) (geom.BlockPos, geom.Rot, er
 	}
 	look.Yaw = float32(wrapDegrees(float64(look.Yaw)))
 	look.Pitch = min(max(look.Pitch, -90), 90)
-	return at, look, nil
+	return command.BlockAt(at), look, nil
 }
 
 func (c *Commands) setWorldSpawn(src *Source, line *command.Context) (int, error) {

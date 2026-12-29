@@ -83,6 +83,9 @@ func (s *Entities) enter(e *entity.Entity, l *tick.Level) {
 		r.players = append(r.players, x)
 	case bound:
 		x.bind(s, l, e.ID)
+		if h, ok := x.(*Hanging); ok && h.frame {
+			s.framedNow(e)
+		}
 	}
 	if e.Extra != nil {
 		s.remindLead(r, e)
@@ -213,10 +216,11 @@ func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 }
 
 func (p *Player) jump(s *Entities) {
+	h := s.hunger(p)
 	if p.Flag(s.known.flags, flagSprinting) {
-		p.Tire(sprintJumpCost)
+		p.Tire(h.SprintJump)
 	} else {
-		p.Tire(jumpCost)
+		p.Tire(h.Jump)
 	}
 }
 
@@ -226,14 +230,17 @@ func (p *Player) tread(s *Entities, d geom.Vec3) {
 		return
 	}
 	flat := math.Hypot(d.X, d.Z)
+	h := s.hunger(p)
 	cost, way := float32(0), flat
 	switch {
 	case p.Flag(s.known.flags, flagSwimming), p.fluids.EyesWet:
-		cost, way = swimCost, math.Sqrt(flat*flat+d.Y*d.Y)
+		cost, way = h.Swim, math.Sqrt(flat*flat+d.Y*d.Y)
 	case p.fluids.Water > 0:
-		cost = swimCost
+		cost = h.Swim
 	case p.Body.OnGround && p.Flag(s.known.flags, flagSprinting):
-		cost = sprintCost
+		cost = h.Sprint
+	case p.Body.OnGround:
+		cost = h.Walk
 	}
 	if cost > 0 {
 		p.Tire(cost * float32(math.Round(way*100)) * 0.01)

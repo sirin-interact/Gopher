@@ -5,6 +5,7 @@ import gopher.gen.Num;
 import gopher.live.Live;
 import gopher.value.nbt.Nbt;
 import org.bukkit.Location;
+import org.bukkit.Sound;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
@@ -73,6 +74,22 @@ public abstract class HostMob extends HostLiving implements Mob {
     @Override
     public int getMaxHeadPitch() {
         return HEAD_PITCH;
+    }
+
+    @Override
+    public Sound getAmbientSound() {
+        return Voices.of(getType(), "ambient");
+    }
+
+    /** The head is there at once, whatever the speed. */
+    @Override
+    public void lookAt(Location at, float speed, float mostPitch) {
+        lookAt(at);
+    }
+
+    @Override
+    public void lookAt(Entity at, float speed, float mostPitch) {
+        lookAt(at);
     }
 
     @Override

@@ -6,8 +6,10 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/chart"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 const worldClocks = "minecraft:world_clock"
@@ -47,6 +49,7 @@ func addWorld(t *Table) {
 		e.Bool(m.Global)
 	}, "level_event")
 	Out(t, 774, light, "light_update")
+	OutOf(t, 774, mapData, "map_item_data")
 	Out(t, 774, func(e *Encoder, m *out.Particles) {
 		e.Bool(m.Force)
 		e.Bool(m.Always)
@@ -237,6 +240,44 @@ func sound(e *Encoder, m *out.Sound) {
 	e.F32(m.Volume)
 	e.F32(m.Pitch)
 	e.I64(m.Seed)
+}
+
+// mapData sends the marks with the first area.
+func mapData(e *Encoder, m *out.MapData) {
+	if len(m.Areas) > 1 {
+		e.Batch()
+	}
+	for i := range max(len(m.Areas), 1) {
+		e.Packet(0)
+		e.VarInt(m.ID)
+		e.U8(m.Scale)
+		e.Bool(m.Locked)
+		if e.Bool(m.Marked && i == 0); m.Marked && i == 0 {
+			e.VarInt(int32(len(m.Marks)))
+			for _, x := range m.Marks {
+				e.ID("minecraft:map_decoration_type", x.Type)
+				e.U8(uint8(x.X))
+				e.U8(uint8(x.Y))
+				e.U8(x.Turn)
+				if e.Bool(x.Name != nil); x.Name != nil {
+					e.Component(text.Text{Value: x.Name})
+				}
+			}
+		}
+		if i == len(m.Areas) {
+			e.U8(0)
+			return
+		}
+		a := m.Areas[i]
+		e.U8(a.W)
+		e.U8(a.H)
+		e.U8(a.X)
+		e.U8(a.Y)
+		e.VarInt(int32(a.W) * int32(a.H))
+		for y := int(a.Y); y < int(a.Y)+int(a.H); y++ {
+			e.B = append(e.B, m.Pixels[y*chart.Side+int(a.X):][:a.W]...)
+		}
+	}
 }
 
 func stopSound(e *Encoder, m *out.StopSound) {

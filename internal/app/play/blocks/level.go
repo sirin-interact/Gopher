@@ -20,6 +20,10 @@ type level struct {
 	world *world.World
 	space *entity.Space // for the entities blocks move
 
+	settings Settings
+	paces    []float32 // share of the random ticks that a block gets, by block; nil when all get theirs
+	fruit    float32   // the same for the berries of cave vines
+
 	updates   updates
 	events    []blockEvent // waiting for the block event stage
 	announced map[blockEvent]struct{}
@@ -128,31 +132,33 @@ func (l *level) put(p pos, s state, how change, depth int) bool {
 	t := l.b.table
 	before, after := l.kind(old), l.kind(s)
 	if loses(before, after) {
-		if c := l.world.Column(p.Chunk()); c.Entity(p) != nil {
+		if e := l.entity(p); e != nil {
 			if before.emptied != nil && how&sealed == 0 {
 				before.emptied(l, p, old)
 			}
-			l.dropEntity(p)
+			if l.entity(p) == e {
+				l.dropEntity(p)
+			}
 		}
 	}
 	if (before != after || after.is(rail)) && how&(notify|moved) != 0 && before.removed != nil {
 		before.removed(l, p, old, how&moved != 0)
 	}
-	if l.kind(l.get(p)) != after {
-		return true
-	}
-	if after.placed != nil && how&unplaced == 0 {
+	if after.placed != nil && how&unplaced == 0 && l.kind(l.get(p)) == after {
 		after.placed(l, p, s, old, how&moved != 0)
 	}
 	if after.entity != nil && l.kind(l.get(p)) == after {
 		l.ensureEntity(p, s)
 	}
 	if l.get(p) != s {
+		if how&notify != 0 && t.Any(old, registry.AnalogOutput) {
+			l.measured(p, after.id) // who changed the block again knows nothing of the old one
+		}
 		return true
 	}
 	if how&notify != 0 {
 		l.around(p, before.id, noFace)
-		if t.Any(s, registry.AnalogOutput) {
+		if t.Any(old, registry.AnalogOutput) || t.Any(s, registry.AnalogOutput) {
 			l.measured(p, after.id)
 		}
 	}

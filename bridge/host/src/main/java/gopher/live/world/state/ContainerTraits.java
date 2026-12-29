@@ -9,6 +9,8 @@ import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import gopher.value.text.Texts;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -80,6 +82,10 @@ public final class ContainerTraits {
 
         public static boolean hasRecord(HostBlockState self) {
             return !((Compound) self.field(RECORD)).isEmpty();
+        }
+
+        public static boolean isPlaying(HostBlockState self) {
+            return hasRecord(self) && self.field("ticks_since_song_started") instanceof Number;
         }
 
         public static Material getPlaying(HostBlockState self) {
@@ -175,10 +181,25 @@ public final class ContainerTraits {
     }
 
     public static final class Lid {
+        /** Lids that a plugin holds open. The core forgets that together with the chunk. */
+        private static final Set<Block> HELD = ConcurrentHashMap.newKeySet();
+
         private Lid() {}
 
         public static boolean isOpen(HostBlockState self) {
-            return self instanceof InventoryHolder holder && !holder.getInventory().getViewers().isEmpty();
+            return self.hasPlace() && HELD.contains(self.getBlock())
+                    || self instanceof InventoryHolder holder && !holder.getInventory().getViewers().isEmpty();
+        }
+
+        public static void open(HostBlockState self) {
+            if (Live.core().blockLid(self.getWorld().id(), self.getX(), self.getY(), self.getZ(), true)) {
+                HELD.add(self.getBlock());
+            }
+        }
+
+        public static void close(HostBlockState self) {
+            Live.core().blockLid(self.getWorld().id(), self.getX(), self.getY(), self.getZ(), false);
+            HELD.remove(self.getBlock());
         }
     }
 

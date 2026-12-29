@@ -1,0 +1,311 @@
+package progress
+
+import (
+	"maps"
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+const savedBook = "recipeBook"
+
+// savedStates are the keys for open and filtering, by book.
+var savedStates = [...][2]string{
+	{"isGuiOpen", "isFilteringCraftable"},
+	{"isFurnaceGuiOpen", "isFurnaceFilteringCraftable"},
+	{"isBlastingFurnaceGuiOpen", "isBlastingFurnaceFilteringCraftable"},
+	{"isSmokerGuiOpen", "isSmokerFilteringCraftable"},
+}
+
+// learned is what one player knows. The client hears of changes at the end of the tick.
+type learned struct {
+	known   map[key.Key]bool // whether it stands out, also of recipes that do not exist now
+	fresh   map[key.Key]bool // whether it pops up, of those the client does not have yet
+	lost    []int32          // ids that the client still has
+	used    []key.Key        // recipes to be learned because something was made with them
+	asking  []key.Key        // recipes that the listener is thinking about
+	books   [len(savedStates)]out.BookState
+	clicked bool       // a click was answered in this tick or at the end of the last one
+	again   *in.Recipe // the last click since then, which waits for the end of the tick
+	ghost   *out.GhostRecipe
+	saved   *nbt.Compound // nil after a change, and never changed itself because others read it
+}
+
+func (s *Service) loadRecipes(st *state, saved *nbt.Compound) {
+	l := &st.learned
+	l.known, l.fresh = map[key.Key]bool{}, map[key.Key]bool{}
+	c, _ := saved.Compound(savedBook)
+	for _, name := range savedNames(c, "recipes") {
+		l.known[name] = false
+	}
+	for _, name := range savedNames(c, "toBeDisplayed") {
+		if _, known := l.known[name]; known {
+			l.known[name] = true
+		}
+	}
+	for i, k := range savedStates {
+		l.books[i].Open, _ = c.Bool(k[0])
+		l.books[i].Filtering, _ = c.Bool(k[1])
+	}
+}
+
+func savedNames(c *nbt.Compound, field string) (names []key.Key) {
+	list, _ := c.List(field)
+	for i := range list.Len() {
+		if name, _ := list.Items[i].(string); name != "" {
+			names = append(names, key.Key(item.Canonical(name)))
+		}
+	}
+	return names
+}
+
+func (s *Service) saveRecipes(st *state, c *nbt.Compound) {
+	l := &st.learned
+	if l.saved == nil {
+		recipes, marked := nbt.NewList(nbt.String), nbt.NewList(nbt.String)
+		for _, name := range slices.Sorted(maps.Keys(l.known)) {
+			if recipes.Append(string(name)); l.known[name] {
+				marked.Append(string(name))
+			}
+		}
+		l.saved = nbt.NewCompound().Put("recipes", recipes).Put("toBeDisplayed", marked)
+		for i, k := range savedStates {
+			l.saved.PutBool(k[0], l.books[i].Open).PutBool(k[1], l.books[i].Filtering)
+		}
+	}
+	c.Put(savedBook, l.saved)
+}
+
+func (s *Service) greetRecipes(st *state) {
+	b, l := s.current(), &st.learned
+	l.lost = nil
+	clear(l.fresh) // nothing pops up
+	m := &out.RecipeBook{Reset: true}
+	for _, e := range b.all {
+		if _, known := l.known[e.view.Name]; known && e.shown {
+			m.Added = append(m.Added, l.tell(e))
+		}
+	}
+	st.p.Client.Send(&out.RecipeSettings{Books: l.books})
+	st.p.Client.Send(m)
+}
+
+func (l *learned) tell(e *entry) out.BookRecipe {
+	name := e.view.Name
+	return out.BookRecipe{ID: e.id, Group: e.group, Recipe: e.view, Toast: l.fresh[name], New: l.known[name]}
+}
+
+// showRecipes runs once per tick. It teaches what the player has used and tells the client what is different.
+func (s *Service) showRecipes(st *state) {
+	l := &st.learned
+	again := l.again
+	l.clicked, l.again = again != nil, nil
+	if again != nil && st.p.Health > 0 {
+		if s.place(st, *again); !s.here(st) {
+			return
+		}
+	}
+	if s.study(st); !s.here(st) {
+		return
+	}
+	s.sendChanges(st)
+	if g := l.ghost; g != nil {
+		if l.ghost = nil; st.screen.Window().ID() == g.Container {
+			st.p.Client.Send(g)
+		}
+	}
+}
+
+// study teaches the recipes that the player has made something with.
+func (s *Service) study(st *state) {
+	used := st.learned.used
+	st.learned.used = nil
+	if s.learn(st, used); len(used) > 0 { // or an idle tick would pay a second time
+		s.pay(st)
+	}
+}
+
+func (s *Service) sendChanges(st *state) {
+	b, l := s.current(), &st.learned
+	if len(l.lost) > 0 {
+		st.p.Client.Send(&out.RecipesLost{IDs: l.lost})
+		l.lost = nil
+	}
+	if len(l.fresh) == 0 {
+		return
+	}
+	m := &out.RecipeBook{}
+	for _, name := range slices.Sorted(maps.Keys(l.fresh)) {
+		if e := b.byName[name]; e != nil && e.shown {
+			m.Added = append(m.Added, l.tell(e))
+		}
+	}
+	if clear(l.fresh); len(m.Added) > 0 {
+		st.p.Client.Send(m)
+	}
+}
+
+// learnable returns the entry of a recipe that a player could learn now, or nil.
+func (s *Service) learnable(st *state, name key.Key) *entry {
+	if _, known := st.learned.known[name]; known {
+		return nil
+	}
+	return s.current().byName[name]
+}
+
+// learn returns how many of the recipes are new to the player.
+func (s *Service) learn(st *state, names []key.Key) (n int) {
+	l := &st.learned
+	for _, name := range names {
+		e := s.learnable(st, name)
+		if e == nil || slices.Contains(l.asking, name) {
+			continue
+		}
+		toast := !e.view.Quiet
+		l.asking = append(l.asking, name)
+		allowed := s.env.Listener.Discovering(st.p, name, &toast)
+		l.asking = l.asking[:len(l.asking)-1]
+		if !s.here(st) {
+			return n
+		}
+		if allowed && s.learnable(st, name) != nil {
+			l.known[name], l.fresh[name], l.saved = true, toast, nil
+			n++
+			s.Happened(st.p, "minecraft:recipe_unlocked", Happening{Name: name})
+		}
+	}
+	if n > 0 && st.screen != nil {
+		st.screen.Relearn()
+	}
+	return n
+}
+
+// made remembers recipes that a player has used, until study teaches them.
+func (st *state) made(recipes []key.Key) {
+	l := &st.learned
+	for _, name := range recipes {
+		if _, known := l.known[name]; !known && !slices.Contains(l.used, name) {
+			l.used = append(l.used, name)
+		}
+	}
+}
+
+// Learn and Forget return how many recipes of a player changed.
+func (s *Service) Learn(e *entity.Entity, recipes []key.Key) int {
+	st := s.of(e)
+	if st == nil {
+		return 0
+	}
+	n := s.learn(st, recipes)
+	s.pay(st) // what the listener granted meanwhile
+	return n
+}
+
+func (s *Service) Forget(e *entity.Entity, recipes []key.Key) (n int) {
+	st := s.of(e)
+	if st == nil {
+		return 0
+	}
+	s.study(st) // and settle, or the end of the tick would bring them back
+	s.settleRecipes(st)
+	l := &st.learned
+	for _, name := range recipes {
+		if !s.Knows(e, name) {
+			continue
+		}
+		r := s.recipes.byName[name]
+		if _, unsent := l.fresh[name]; !unsent && r.shown {
+			l.lost = append(l.lost, r.id)
+		}
+		delete(l.known, name)
+		delete(l.fresh, name)
+		n++
+	}
+	if n > 0 {
+		if l.saved = nil; st.screen != nil {
+			st.screen.Relearn()
+		}
+	}
+	return n
+}
+
+// settleRecipes grants what waits for the end of the tick and teaches recipes. One recipe may lead to another, so it takes all of them.
+func (s *Service) settleRecipes(st *state) {
+	for i := 0; i < len(st.pending) && s.here(st); i++ {
+		at := st.pending[i]
+		c := s.tree.criteria[at]
+		if !st.queued[at] || len(c.of.reward.recipes) == 0 {
+			continue
+		}
+		if delete(st.queued, at); st.wants(c, at) {
+			s.award(st, at, false)
+		}
+	}
+}
+
+// Knows is false for a recipe that does not exist now.
+func (s *Service) Knows(e *entity.Entity, recipe key.Key) bool {
+	st := s.of(e)
+	if st == nil || s.current().byName[recipe] == nil {
+		return false
+	}
+	_, known := st.learned.known[recipe]
+	return known
+}
+
+// Place puts what a recipe needs into the open window. Of many clicks in a tick only the first one counts at once, and the last one at its end.
+func (s *Service) Place(p *entities.Player, m in.Recipe) {
+	st := s.players[p.ID]
+	if st == nil || !st.joined {
+		return
+	}
+	if l := &st.learned; l.clicked {
+		l.again = &m
+	} else {
+		l.clicked = true
+		s.place(st, m)
+	}
+}
+
+func (s *Service) place(st *state, m in.Recipe) {
+	l := &st.learned
+	l.ghost = nil // the client has removed it
+	e := s.current().byID[m.Display]
+	if e == nil || !e.shown || !s.Knows(st.p.Entity, e.view.Name) || st.screen.Window().ID() != m.Container {
+		return
+	}
+	name, all := e.view.Name, m.All
+	if !s.env.Listener.Choosing(st.p, &name, &all) || !s.here(st) {
+		return
+	}
+	if e = s.current().byName[name]; e == nil {
+		return
+	}
+	if st.screen.Fill(m.Container, e.view, all) == container.Lacking && e.shown {
+		l.ghost = &out.GhostRecipe{Container: m.Container, Recipe: e.view}
+	}
+}
+
+func (s *Service) Settings(p *entities.Player, m in.RecipeBook) {
+	st := s.players[p.ID]
+	if st == nil || int(m.Book) >= len(st.learned.books) {
+		return
+	}
+	st.learned.books[m.Book], st.learned.saved = out.BookState{Open: m.Open, Filtering: m.Filtering}, nil
+	s.env.Listener.Configured(p, m.Book, m.Open, m.Filtering)
+}
+
+// Seen is called when the player has looked at a recipe that stood out.
+func (s *Service) Seen(p *entities.Player, m in.RecipeSeen) {
+	st, e := s.players[p.ID], s.current().byID[m.Display]
+	if st != nil && e != nil && st.learned.known[e.view.Name] {
+		st.learned.known[e.view.Name], st.learned.saved = false, nil
+	}
+}

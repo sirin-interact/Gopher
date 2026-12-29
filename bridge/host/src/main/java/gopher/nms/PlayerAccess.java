@@ -50,6 +50,47 @@ public final class PlayerAccess {
         player.getInventory().setItem(Bridges.fromOfficialSlot(slot), item);
     }
 
+    /** The slots have the same numbers on both sides, except for those that only animals fill. */
+    private static HostPlayer ownerOf(Object inventory, int slot) {
+        HostPlayer player = of(Official.get(inventory, "player"));
+        return player == null || slot >= player.getInventory().getSize() ? null : player;
+    }
+
+    public static Object itemIn(Object inventory, int slot) {
+        HostPlayer player = ownerOf(inventory, slot);
+        return player == null ? call(inventory, Grafts.REPLACED + "getItem", slot)
+                : Bridges.handleOf(player.getInventory().getItem(slot));
+    }
+
+    public static void setItemIn(Object inventory, int slot, Object stack) {
+        HostPlayer player = ownerOf(inventory, slot);
+        if (player == null) {
+            call(inventory, Grafts.REPLACED + "setItem", slot, stack);
+        } else {
+            player.getInventory().setItem(slot, Bridges.fromOfficial(stack));
+        }
+    }
+
+    /** Puts a stack into a slot, or wherever there is room when the slot is negative. What finds no room stays in the stack. */
+    public static boolean give(Object inventory, int slot, Object stack) {
+        HostPlayer player = ownerOf(inventory, slot);
+        if (player == null) {
+            return (boolean) call(inventory, Grafts.REPLACED + "add", slot, stack);
+        }
+        ItemStack item = Bridges.fromOfficial(stack);
+        if (item.isEmpty() || slot >= 0 && player.getInventory().getItem(slot) != null) {
+            return false;
+        }
+        int left = 0;
+        if (slot >= 0) {
+            player.getInventory().setItem(slot, item);
+        } else {
+            left = player.getInventory().addItem(item.clone()).values().stream().mapToInt(ItemStack::getAmount).sum();
+        }
+        call(stack, "setCount", left);
+        return left < item.getAmount();
+    }
+
     public static boolean destroyBlock(Object gameMode, Object position) {
         HostPlayer player = of(Official.get(gameMode, "player"));
         Block block = LevelAccess.block(Internals.hollow().levels().of(player.getWorld()), position);

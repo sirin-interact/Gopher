@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -66,6 +67,10 @@ type network struct{}
 
 func (network) Flush(int, []port.Link)                       {}
 func (network) Serve(ctx context.Context, _ port.Door) error { <-ctx.Done(); return nil }
+
+func usualWorld() World {
+	return World{Simulation: 2, Reach: func(registry.ID) int32 { return 5 }, Beings: entities.Usual(), Blocks: blocks.Usual()}
+}
 
 // disk is what survives a restart.
 type disk struct {
@@ -210,8 +215,8 @@ func start(t *testing.T, d *disk, change func(*Options)) *rig {
 				Codec: r.tape, Framer: publishtest.Plain{}, Network: network{}, Encode: func(m out.Message) ([]byte, error) { return r.tape.Append(nil, m) },
 				Levels: &d.levels, Chunks: &d.chunks, Players: &d.players, Lists: d.lists,
 				Sessions: session.Settings{Max: 20, View: 3, Simulation: 2, Autosave: 20}, SaveEvery: 1000,
-				World:   func(key.Key, string) World { return World{Simulation: 2, Reach: func(registry.ID) int32 { return 5 }} },
-				OpLevel: 4, ItemMerge: 0.5, Chained: -1, Known: func(string) (port.Profile, bool) { return port.Profile{}, false },
+				World:   func(key.Key, string) World { return usualWorld() },
+				OpLevel: 4, Chained: -1, Known: func(string) (port.Profile, bool) { return port.Profile{}, false },
 				Reload: func() error { return nil }, Permissions: &cmds.Permissions{},
 			}
 			if change != nil {

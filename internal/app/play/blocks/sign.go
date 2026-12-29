@@ -88,9 +88,12 @@ func (l *level) facingFront(p pos, s state, who geom.Vec3) bool {
 	return (who.X-at.X)*way.X+(who.Z-at.Z)*way.Z >= 0
 }
 
+// Why somebody gets to write on a sign, in the words of the plugin API.
+const signPlaced, signClicked, signByPlugin = "PLACE", "INTERACT", "PLUGIN"
+
 func followSign(l *level, p pos, s state, c *placing) {
 	if d := l.signAt(p); d != nil && c.by != nil {
-		if !l.b.env.Listener.Signing(c.by, l.place(p, s), true, true) || l.signAt(p) != d {
+		if !l.b.env.Listener.Signing(c.by, l.place(p, s), true, signPlaced) || l.signAt(p) != d {
 			return
 		}
 		d.writer = c.by.Body().ID
@@ -111,7 +114,7 @@ func useSign(l *level, p pos, s state, c *Click) result {
 		return refused
 	}
 	front := l.facingFront(p, s, c.By.Body().Body.Pos)
-	if !l.b.env.Listener.Signing(c.By, l.place(p, s), front, false) || l.signAt(p) != d {
+	if !l.b.env.Listener.Signing(c.By, l.place(p, s), front, signClicked) || l.signAt(p) != d {
 		return refused
 	}
 	d.writer = c.By.Body().ID

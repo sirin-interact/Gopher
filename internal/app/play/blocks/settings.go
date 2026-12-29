@@ -1,0 +1,91 @@
+package blocks
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/domain/key"
+)
+
+// Settings is what the owner of a server decides about the blocks of one level.
+type Settings struct {
+	// MostTNT is how much lit TNT moves or explodes in one tick, the rest waits. 0 means no limit.
+	MostTNT                int
+	BlockTicks, FluidTicks int // scheduled ticks in one tick, the rest waits
+
+	// Growth is how fast plants grow, in percent. Those that are missing have 100. AnySapling and CaveFruit are
+	// names too.
+	Growth                     map[key.Key]int
+	Grass, DryFarm, WetFarm    int32 // every how many random ticks grass spreads and farmland changes, 0 for never
+	Cane, Cactus, Bamboo, Tops int32 // heights of plants; bamboo may stop growing from Tops on
+
+	HopperPause  int32 // ticks after a hopper has moved something
+	HopperCheck  int32 // and after it had nothing to do
+	HopperAmount int32 // items that move together
+	HopperQuiet  bool  // plugins do not hear of it
+
+	NoFrost   bool  // water does not freeze and snow does not lie
+	FireDelay int32 // ticks until fire spreads
+
+	PortalReach int32 // blocks from a traveller within which a new portal is made
+}
+
+// Usual are the settings of the game.
+func Usual() Settings {
+	return Settings{
+		BlockTicks: 65536, FluidTicks: 65536, Grass: 1, DryFarm: 1, WetFarm: 1, Cane: 3, Cactus: 3, Bamboo: 16, Tops: 11,
+		HopperPause: 8, HopperCheck: 1, HopperAmount: 1, FireDelay: 30, PortalReach: 16,
+	}
+}
+
+const (
+	// Names in Settings.Growth besides those of blocks: all saplings, and the fruit of cave vines.
+	AnySapling = "sapling"
+	CaveFruit  = "berries"
+)
+
+var saplingClasses = []string{"SaplingBlock", "MangrovePropaguleBlock"}
+
+// obey takes over the settings of the level when it is made.
+func (l *level) obey(set Settings) {
+	l.settings, l.paces, l.fruit = set, nil, 1
+	if set.Growth == nil && set.Grass == 1 {
+		return
+	}
+	l.paces = slices.Repeat([]float32{1}, len(l.b.data.Blocks))
+	for id := range l.b.data.Blocks {
+		about := &l.b.data.Blocks[id]
+		name := about.Key
+		switch {
+		case slices.Contains(saplingClasses, about.Class):
+			name = AnySapling
+		case about.Class == "GrassBlock", about.Class == "MyceliumBlock":
+			l.paces[id] = 0
+			if set.Grass > 0 {
+				l.paces[id] = 1 / float32(set.Grass)
+			}
+		}
+		if percent, ok := set.Growth[name]; ok {
+			l.paces[id] = float32(min(max(percent, 0), fastest)) / 100
+		}
+	}
+	if percent, ok := set.Growth[CaveFruit]; ok {
+		l.fruit = float32(percent) / 100
+	}
+}
+
+const fastest = 10000 // percent
+
+// ripen gives a block its random tick, more or fewer of them when the settings say so.
+func (l *level) ripen(p pos, s state) {
+	k := l.kind(s)
+	if l.paces == nil || l.paces[k.id] == 1 {
+		k.random(l, p, s)
+		return
+	}
+	for left := l.paces[k.id]; left > 0 && (left >= 1 || l.chance(left)); left-- {
+		if now := l.get(p); l.kind(now) != k || k.idle != nil && k.idle(l, p, now) {
+			return
+		}
+		k.random(l, p, l.get(p))
+	}
+}

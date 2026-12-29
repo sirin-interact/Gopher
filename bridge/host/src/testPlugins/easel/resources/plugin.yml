@@ -1,0 +1,7 @@
+name: Easel
+version: 1.0
+main: easel.EaselPlugin
+api-version: "1.21"
+commands:
+  easel:
+    description: draws on maps

@@ -219,7 +219,7 @@ func (l *land) saveBorder() *nbt.Compound {
 
 func (l *land) wall() *out.Border {
 	b := &l.border
-	return &out.Border{X: b.X, Z: b.Z, From: b.Size, To: b.Target, Millis: b.Ticks, MaxSize: borderLimit, Warn: b.Warn, WarnTime: b.WarnTicks}
+	return &out.Border{X: b.X, Z: b.Z, From: b.Size, To: b.Target, Millis: b.Ticks, MaxSize: int32(l.settings.farthest()), Warn: b.Warn, WarnTime: b.WarnTicks}
 }
 
 func (l *land) turnBorder() {

@@ -27,7 +27,8 @@ type Types struct {
 	PotionContents, SuspiciousStewEffects, OminousBottleAmplifier, Instrument              registry.ID
 	BannerPatterns, BaseColor, ProvidesBannerPatterns, Dye, DyedColor, PotDecorations      registry.ID
 	ProvidesTrimMaterial, Trim, FireworkExplosion, Fireworks, WrittenBookContent, ItemName registry.ID
-	MapID, BlockState                                                                      registry.ID
+	MapID, MapDecorations, MapPostProcessing, BlockState, WritableBookContent              registry.ID
+	JukeboxPlayable                                                                        registry.ID
 }
 
 // Catalog answers questions about the items of one version. It never changes after NewCatalog.
@@ -119,8 +120,13 @@ func (c *Catalog) Set(reg key.Key, v any) ([]registry.ID, error) {
 		return nil, fmt.Errorf("want names from %s", reg)
 	}
 	var all []registry.ID
+	seen := map[string]bool{} // a long tag may be there again and again
 	for i := range n {
 		name, _ := element(v, i).(string)
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
 		ids, ok := c.Entries(reg, name)
 		if !ok {
 			return nil, fmt.Errorf("%s has no %q", reg, name)

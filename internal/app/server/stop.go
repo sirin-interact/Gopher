@@ -14,6 +14,16 @@ import (
 
 var closedMessage = text.Text{Value: nbt.NewCompound().Put("translate", "multiplayer.disconnect.server_shutdown")}
 
+func (s *Server) farewell() text.Text {
+	switch {
+	case s.returns.Load() && s.opt.Restarted.Value != nil:
+		return s.opt.Restarted
+	case s.opt.Closed.Value != nil:
+		return s.opt.Closed
+	}
+	return closedMessage
+}
+
 // shutdown saves before the plugins get their time to shut down, because the process may be cut off, and once more after it.
 func (s *Server) shutdown() {
 	s.stopping.Store(true)
@@ -26,7 +36,7 @@ func (s *Server) shutdown() {
 	first := s.saveAll()
 	s.disablePlugins(s.limits.disable)
 	s.closeHost()
-	g.Players.Disconnect(closedMessage)
+	g.Players.Disconnect(s.farewell())
 	if s.stopServe != nil {
 		s.stopServe()
 	}

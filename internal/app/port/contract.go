@@ -79,10 +79,11 @@ type StatusQuery struct {
 type StatusReply struct {
 	Hidden         bool
 	MOTD           text.Text
-	Online, Max    int
+	Online, Max    int // no number at all when Online is negative
 	Sample         []Profile
 	Icon           []byte
 	VersionName    string
+	Protocol       int32 // 0 for that of the server
 	EnforcesSecure bool
 	Contact        string
 }

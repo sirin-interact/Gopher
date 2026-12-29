@@ -198,7 +198,7 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 			s.blunt(p, x.slot, x.weapon, points)
 		}
 	}
-	p.Tire(attackCost)
+	p.Tire(s.hunger(p).Hit)
 	return true
 }
 

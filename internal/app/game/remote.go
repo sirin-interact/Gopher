@@ -73,7 +73,7 @@ func (g *Game) Remote(ctx context.Context, line string) string {
 			return
 		}
 		src := g.commands.ConsoleSource(false)
-		src.Sender = r
+		src.Sender, src.Quiet = r, g.opt.QuietRemote
 		g.commands.Run(src, line)
 	})
 	if err != nil {

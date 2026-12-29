@@ -11,15 +11,28 @@ type World struct {
 
 	MaxEntityCollisions int
 	ItemMergeRadius     float64 // blocks
+	OrbMergeRadius      float64 // blocks, not more than 0 to leave that to the orbs
 	ArrowDespawnTicks   int
+	Arrows              Arrows
 	ItemDespawnTicks    int
+	OwnDespawnTicks     OwnTimes // of some items
 	MaxTNTPerTick       int
 	Tracking            Tracking
+	BlockTicks          int // scheduled ones in one tick
+	FluidTicks          int
+
+	Growth      map[string]int // percent, by the names of the file
+	Heights     Heights
+	Hopper      Hopper
+	GrassSpread int // every how many random ticks, 0 for never
+	DryFarmland int
+	WetFarmland int
+	FireTicks   int
 
 	Spawning Spawning
 	Hunger   Hunger
 
-	IceAndSnow, Thunder    bool
+	IceAndSnow             bool
 	NetherCeilingDamage    Int // height from which the nether ceiling hurts
 	PortalCreateRadius     int
 	PortalSearchRadius     int
@@ -27,6 +40,23 @@ type World struct {
 	VoidDamage             float64
 	VoidDamageOffset       float64 // from the lowest block
 	SignsInSpawnProtection bool
+}
+
+// Arrows are the times after which special ones vanish, where they are not those of all arrows.
+type Arrows struct{ Creative, OfMobs, Trident Int }
+
+type OwnTimes struct {
+	Enabled bool
+	Ticks   map[string]int // by the name of the item
+}
+
+// Heights are how high plants grow in blocks.
+type Heights struct{ Cactus, Cane, Bamboo, BambooLeast int }
+
+type Hopper struct {
+	Transfer, Check int // ticks
+	Amount          int
+	Silent          bool // without events
 }
 
 type AntiXray struct {
@@ -84,10 +114,39 @@ func (s *settings) world(server Properties) World {
 		AutoSaveInterval:   s.number("chunks.auto-save-interval", 6000, 0, math.MaxInt32),
 
 		MaxEntityCollisions: s.number("collisions.max-entity-collisions", 8, 0, math.MaxInt32),
-		ItemMergeRadius:     s.decimal("entities.behavior.merge-radius.item", 0.5),
-		ArrowDespawnTicks:   s.number("entities.spawning.arrow-despawn-rate", 1200, 0, math.MaxInt32),
-		ItemDespawnTicks:    s.number("entities.spawning.item-despawn-rate", 6000, 0, math.MaxInt32),
-		MaxTNTPerTick:       s.number("fixes.max-tnt-per-tick", 100, -1, math.MaxInt32),
+		ItemMergeRadius:     min(s.decimal("entities.behavior.merge-radius.item", 0.5), widestSearch),
+		OrbMergeRadius:      min(s.decimal("entities.behavior.merge-radius.experience", -1), widestSearch),
+		Arrows: Arrows{
+			Creative: s.optional("entities.spawning.creative-arrow-despawn-rate", byGame, 0),
+			OfMobs:   s.optional("entities.spawning.non-player-arrow-despawn-rate", byGame, 0),
+			Trident:  s.optional("entities.spawning.trident-despawn-rate", byGame, 0),
+		},
+		OwnDespawnTicks: OwnTimes{
+			Enabled: s.flag("entities.spawning.alt-item-despawn-rate.enabled", false),
+			Ticks:   s.numbers("entities.spawning.alt-item-despawn-rate.items", map[string]int{"cobblestone": 300}),
+		},
+		BlockTicks: s.number("environment.max-block-ticks", 65536, 1, math.MaxInt32),
+		FluidTicks: s.number("environment.max-fluid-ticks", 65536, 1, math.MaxInt32),
+		Growth:     map[string]int{},
+		Heights: Heights{
+			Cactus:      s.number("max-growth-height.cactus", 3, 1, tallest),
+			Cane:        s.number("max-growth-height.reeds", 3, 1, tallest),
+			Bamboo:      s.number("max-growth-height.bamboo.max", 16, 1, tallest),
+			BambooLeast: s.number("max-growth-height.bamboo.min", 11, 1, tallest),
+		},
+		Hopper: Hopper{
+			Transfer: s.number("tick-rates.hopper-transfer", 8, 1, math.MaxInt32),
+			Check:    s.number("tick-rates.hopper-check", 1, 1, math.MaxInt32),
+			Amount:   s.number("hopper.amount", 1, 1, 64),
+			Silent:   s.flag("hopper.disable-move-event", false),
+		},
+		GrassSpread:       s.number("tick-rates.grass-spread", 1, 0, math.MaxInt32),
+		DryFarmland:       s.number("tick-rates.dry-farmland", 1, 0, math.MaxInt32),
+		WetFarmland:       s.number("tick-rates.wet-farmland", 1, 0, math.MaxInt32),
+		FireTicks:         s.number("environment.fire-tick-delay", 30, 1, math.MaxInt32),
+		ArrowDespawnTicks: s.number("entities.spawning.arrow-despawn-rate", 1200, 0, math.MaxInt32),
+		ItemDespawnTicks:  s.number("entities.spawning.item-despawn-rate", 6000, 0, math.MaxInt32),
+		MaxTNTPerTick:     s.number("fixes.max-tnt-per-tick", 100, -1, math.MaxInt32),
 		Tracking: Tracking{
 			Animal:  s.number("entities.tracking-range.animal", 96, 0, math.MaxInt32),
 			Display: s.number("entities.tracking-range.display", 128, 0, math.MaxInt32),
@@ -109,16 +168,28 @@ func (s *settings) world(server Properties) World {
 		},
 
 		IceAndSnow:             !s.flag("environment.disable-ice-and-snow", false),
-		Thunder:                !s.flag("environment.disable-thunder", false),
 		NetherCeilingDamage:    s.optional("environment.nether-ceiling-void-damage-height", disabled, math.MinInt32),
-		PortalCreateRadius:     s.number("environment.portal-create-radius", 16, 0, math.MaxInt32),
+		PortalCreateRadius:     s.number("environment.portal-create-radius", 16, 0, widestSearch),
 		PortalSearchRadius:     s.number("environment.portal-search-radius", 128, 0, math.MaxInt32),
 		PortalSearchScaled:     s.flag("environment.portal-search-vanilla-dimension-scaling", true),
 		VoidDamage:             s.decimal("environment.void-damage-amount", 4),
 		VoidDamageOffset:       s.decimal("environment.void-damage-min-build-height-offset", -64),
 		SignsInSpawnProtection: s.flag("spawn.allow-using-signs-inside-spawn-protection", false),
 	}
+	for _, plant := range plants {
+		w.Growth[plant] = s.number("growth-modifiers."+plant, 100, 0, math.MaxInt32)
+	}
 	return w
+}
+
+const (
+	tallest      = 4064 // that a world can be
+	widestSearch = 128  // blocks to each side, more would hold up the server
+)
+
+var plants = []string{
+	"bamboo", "beetroot", "cactus", "cane", "carrot", "cave-vines", "cocoa", "glow-berry", "kelp", "melon", "mushroom", "nether-wart",
+	"pitcher-plant", "potato", "pumpkin", "sapling", "sweet-berry", "torch-flower", "twisting-vines", "vine", "weeping-vines", "wheat",
 }
 
 // distance reads a number of chunks that is normally left to server.properties.

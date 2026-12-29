@@ -1,11 +1,14 @@
 package blocks
 
 import (
+	"math/rand/v2"
+
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -44,10 +47,10 @@ func (b *Blocks) SetAll(l *tick.Level, changes []Change, physics bool) int {
 
 // announceChange lets the neighbours react to a change that was made without them.
 func (l *level) announceChange(p pos, old, now state) {
-	k := l.kind(now)
-	l.around(p, l.b.table.Block(old), noFace)
-	if l.b.table.Any(now, registry.AnalogOutput) {
-		l.measured(p, k.id)
+	t := l.b.table
+	l.around(p, t.Block(old), noFace)
+	if t.Any(old, registry.AnalogOutput) || t.Any(now, registry.AnalogOutput) {
+		l.measured(p, t.Block(now))
 	}
 	l.reshapeAround(p, now, 0, deepest-1)
 }
@@ -70,7 +73,7 @@ func (b *Blocks) Place(l *tick.Level, at geom.BlockPos, want command.Block, stri
 		}
 	}
 	changed := lvl.set(at, s, how)
-	if want.Data != nil && lvl.get(at) == s {
+	if want.Data != nil && lvl.kind(lvl.get(at)) == lvl.kind(s) { // a signal can change the state
 		changed = b.SetEntityData(l, at, want.Data) || changed
 	}
 	return changed
@@ -110,7 +113,7 @@ func (b *Blocks) Break(l *tick.Level, at geom.BlockPos) bool { return b.of(l).de
 func (b *Blocks) Notify(l *tick.Level, at geom.BlockPos, old registry.State) {
 	lvl := b.of(l)
 	lvl.around(at, b.table.Block(old), noFace)
-	if s := lvl.get(at); b.table.Any(s, registry.AnalogOutput) {
+	if s := lvl.get(at); b.table.Any(old, registry.AnalogOutput) || b.table.Any(s, registry.AnalogOutput) {
 		lvl.measured(at, b.table.Block(s))
 	}
 }
@@ -124,6 +127,9 @@ func (b *Blocks) Measured(l *tick.Level, at geom.BlockPos) {
 
 // Saved returns the data of the block entity at a place, or nil.
 func (b *Blocks) Saved(l *tick.Level, at geom.BlockPos) *nbt.Compound { return b.EntityData(l, at) }
+
+// IsSign reports whether there is a sign at a place.
+func (b *Blocks) IsSign(l *tick.Level, at geom.BlockPos) bool { return b.of(l).signAt(at) != nil }
 
 // Reaches reports whether a player is close enough to a block to click it.
 func (b *Blocks) Reaches(p Player, at geom.BlockPos) bool { return b.inReach(p, at) }
@@ -154,4 +160,70 @@ func (b *Blocks) Inventories(l *tick.Level, at geom.BlockPos, whole bool) (list 
 		}
 	}
 	return list
+}
+
+// Power returns what the neighbour at a side gives to a block, or the most of all neighbours without a side. strong counts
+// only what also gets through solid blocks.
+func (b *Blocks) Power(l *tick.Level, at geom.BlockPos, side geom.Face, strong bool) int {
+	lvl := b.of(l)
+	switch {
+	case side > geom.East && strong:
+		return lvl.charge(at)
+	case side > geom.East:
+		return lvl.supply(at)
+	case strong:
+		return lvl.strong(block.Next(at, side), block.Opposite(side))
+	}
+	return lvl.weak(block.Next(at, side), block.Opposite(side))
+}
+
+// HoldLid keeps a container open without anybody looking into it, until it is let go. It is false for a block without a lid.
+func (b *Blocks) HoldLid(l *tick.Level, at geom.BlockPos, open bool) bool {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	k, d := lvl.kind(s), lvl.peek(at)
+	if d == nil || !k.is(chest) && !k.is(shulkerBox) && !b.table.Has(s, block.Open) {
+		return false
+	}
+	if d.held != open {
+		d.held = open
+		by := -1
+		if open {
+			by = 1
+		}
+		lvl.look(at, by)
+	}
+	return true
+}
+
+// Fertilize uses bone meal on a block. It reports false when that does nothing there.
+func (b *Blocks) Fertilize(l *tick.Level, at geom.BlockPos) bool { return b.of(l).fertilize(at, nil) }
+
+// Tree plans a tree of a species, or nothing where it has no room. It changes nothing, and is false for a species that cannot grow in this version.
+func (b *Blocks) Tree(l *tick.Level, at geom.BlockPos, species int, r *rand.Rand) (changes []Change, known bool) {
+	if b.env.Flora == nil || species >= len(Species) {
+		return nil, false
+	}
+	for _, feature := range Species[species] {
+		if b.env.Flora.Knows(key.MC(string(feature))) {
+			changes, _ = b.env.Flora.Grow(l, key.MC(string(feature)), at, r)
+			return changes, true
+		}
+	}
+	return nil, false
+}
+
+// EditSign lets a player write on a sign unless a listener refuses. It is false when there is none.
+func (b *Blocks) EditSign(p Player, at geom.BlockPos, front bool) bool {
+	l := b.of(p.Level())
+	d := l.signAt(at)
+	if d == nil {
+		return false
+	}
+	if !l.b.env.Listener.Signing(p, l.place(at, l.get(at)), front, signByPlugin) || l.signAt(at) != d {
+		return true
+	}
+	d.writer = p.Body().ID
+	p.Open(l.place(at, l.get(at)), Window{Kind: SignText, Front: front})
+	return true
 }

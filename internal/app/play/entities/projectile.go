@@ -63,6 +63,19 @@ type impact struct {
 	speed geom.Vec3
 }
 
+// lasts is how long the settings let a stuck arrow lie around.
+func (x *Projectile) lasts(set *Settings) int32 {
+	switch {
+	case x.Pickup == CreativeOnly:
+		return set.FreeArrowLife
+	case x.Pickup == Nobody:
+		return set.MobArrows
+	case x.flight.kept:
+		return set.TridentLife
+	}
+	return set.ArrowLife
+}
+
 // flight is how a kind of projectile flies and what it does when it hits something.
 type flight struct {
 	gravity, drag, wetDrag float64
@@ -125,7 +138,7 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	b, r := &e.Next, w.room
 	e.Next, x.start = e.Body, e.Body.Pos
 	dst = append(dst, moved(e))
-	if b.Pos.Y < float64(r.Dim.MinY-voidDepth) {
+	if r.void(b.Pos.Y) {
 		return append(dst, removeLater(e.ID))
 	}
 	if x.shake > 0 {
@@ -142,7 +155,7 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	}
 	if x.flight.arrow {
 		if x.stuck && !x.loose(w, b) {
-			if x.life++; x.life >= arrowLife {
+			if x.life++; x.life >= x.lasts(&r.set) {
 				dst = append(dst, removeLater(e.ID))
 			}
 			return dst

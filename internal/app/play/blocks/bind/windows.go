@@ -21,6 +21,8 @@ type Screens struct {
 	Of func(*entities.Player) *container.Screen
 	// Rest opens what is no container: command blocks and beds.
 	Rest Windows
+	// Maps knows the maps of the server. While it is nil, a cartography table only copies them.
+	Maps container.Maps
 }
 
 var _ Windows = (*Screens)(nil)
@@ -31,7 +33,7 @@ var titles = map[string]string{
 	"ShulkerBoxBlock": "shulkerBox", "EnderChestBlock": "enderchest", "FurnaceBlock": "furnace", "BlastFurnaceBlock": "blast_furnace", "SmokerBlock": "smoker",
 	"BrewingStandBlock": "brewing", "DispenserBlock": "dispenser", "DropperBlock": "dropper", "HopperBlock": "hopper", "CraftingTableBlock": "crafting",
 	"AnvilBlock": "repair", "EnchantingTableBlock": "enchant", "GrindstoneBlock": "grindstone_title", "LoomBlock": "loom", "SmithingTableBlock": "upgrade",
-	"StonecutterBlock": "stonecutter", "BeaconBlock": "beacon",
+	"StonecutterBlock": "stonecutter", "BeaconBlock": "beacon", "CartographyTableBlock": "cartography_table", "CrafterBlock": "crafter", "LecternBlock": "lectern",
 }
 
 func (s *Screens) title(at blocks.Place, w *blocks.Window) text.Text {
@@ -64,6 +66,7 @@ func (s *Screens) station(p *entities.Player, at blocks.Place) container.Station
 func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 	if w.Kind == blocks.SignText {
 		if p.Client != nil {
+			p.Client.Send(&out.BlockChange{Pos: at.Pos, State: at.State}) // which it may not have heard of yet
 			p.Client.Send(&out.OpenSign{Pos: at.Pos, Front: w.Front})
 		}
 		return
@@ -92,6 +95,10 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 		window = screen.Stonecutter(st)
 	case blocks.Beacon:
 		window = s.beacon(screen, st, at)
+	case blocks.Cartography:
+		last := int64(-1)
+		st.Used = func() { last = s.Blocks.MapMade(at.Level, at.Pos, last) }
+		window = screen.CartographyTable(st, s.Maps)
 	case blocks.EnderChest:
 		if own, ok := p.Ender.(*inventory.Inventory); ok {
 			window, _ = screen.Chest(st, own)
@@ -147,6 +154,13 @@ func (s *Screens) storage(p *entities.Player, screen *container.Screen, st conta
 		return screen.Furnace(st, m.Furnace)
 	case *stand:
 		return screen.BrewingStand(st, m.Brewing)
+	case *crafter:
+		return screen.Crafter(st, m.Crafter)
+	case *lectern:
+		if !m.Readable() {
+			return nil
+		}
+		return screen.Lectern(st, m.Lectern, func() bool { return p.Mode != entities.Adventure })
 	}
 	switch s.Blocks.Table().Data.BlockOf(at.State).Class {
 	case "ShulkerBoxBlock":

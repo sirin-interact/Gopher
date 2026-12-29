@@ -35,6 +35,8 @@ import org.bukkit.util.VoxelShape;
 /** A place in a world. It holds no state: every question goes to the section cache or the core. */
 public abstract class HostBlock implements Block {
     static final String CLASS = "org.bukkit.craftbukkit.block.CraftBlock";
+    private static final int EVERY_SIDE = 255;
+    private static final int BREAKS = 2001;
     private static final int LIGHT_LEVELS = 16;
 
     /** What plugins attach data to. Blocks themselves come and go. */
@@ -312,6 +314,86 @@ public abstract class HostBlock implements Block {
     @Override
     public boolean breakNaturally(ItemStack tool) {
         return Live.core().blockBreakNaturally(world.id(), x, y, z, Stacks.toWire(tool));
+    }
+
+    @Override
+    public boolean breakNaturally(boolean effect, boolean experience) {
+        return breakNaturally(ItemStack.empty(), effect, experience);
+    }
+
+    @Override
+    public boolean breakNaturally(ItemStack tool, boolean effect, boolean experience) {
+        return breakNaturally(tool, effect, experience, false);
+    }
+
+    /** Blocks give no experience this way yet. */
+    @Override
+    public boolean breakNaturally(ItemStack tool, boolean effect, boolean experience, boolean forceEffect) {
+        int state = state();
+        boolean broken = breakNaturally(tool);
+        if (broken && effect || forceEffect) {
+            Live.core().worldEffect(world.id(), x, y, z, BREAKS, state, new int[0]);
+        }
+        return broken;
+    }
+
+    // ---- power and growth ----
+
+    private int power(int face, boolean strong) {
+        return Live.core().blockPower(world.id(), x, y, z, face, strong);
+    }
+
+    private static int side(BlockFace face) {
+        int number = Places.number(face);
+        if (number == EVERY_SIDE && face != BlockFace.SELF) {
+            throw new IllegalArgumentException("a block has no side " + face);
+        }
+        return number;
+    }
+
+    @Override
+    public boolean isBlockPowered() {
+        return power(EVERY_SIDE, true) > 0;
+    }
+
+    @Override
+    public boolean isBlockIndirectlyPowered() {
+        return power(EVERY_SIDE, false) > 0;
+    }
+
+    @Override
+    public boolean isBlockFacePowered(BlockFace face) {
+        return power(side(face), true) > 0;
+    }
+
+    @Override
+    public boolean isBlockFaceIndirectlyPowered(BlockFace face) {
+        return getBlockPower(face) > 0;
+    }
+
+    @Override
+    public int getBlockPower(BlockFace face) {
+        return power(side(face), false);
+    }
+
+    @Override
+    public int getBlockPower() {
+        return power(EVERY_SIDE, false);
+    }
+
+    @Override
+    public boolean applyBoneMeal(BlockFace face) {
+        return Live.core().blockFertilize(world.id(), x, y, z);
+    }
+
+    @Override
+    public double getTemperature() {
+        return Weathers.temperature(getBiome());
+    }
+
+    @Override
+    public double getHumidity() {
+        return Weathers.humidity(getBiome());
     }
 
     @Override

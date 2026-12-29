@@ -131,7 +131,6 @@ io.papermc.paper.event.player.PlayerItemCooldownEvent
 io.papermc.paper.event.player.PlayerItemGroupCooldownEvent
 io.papermc.paper.event.player.PlayerLecternPageChangeEvent
 io.papermc.paper.event.player.PlayerLoomPatternSelectEvent
-io.papermc.paper.event.player.PlayerMapFilledEvent
 io.papermc.paper.event.player.PlayerNameEntityEvent
 io.papermc.paper.event.player.PlayerPickBlockEvent
 io.papermc.paper.event.player.PlayerPickEntityEvent
@@ -210,7 +209,6 @@ org.bukkit.event.player.PlayerBucketFishEvent
 org.bukkit.event.player.PlayerChatTabCompleteEvent
 org.bukkit.event.player.PlayerEditBookEvent
 org.bukkit.event.player.PlayerExpCooldownChangeEvent
-org.bukkit.event.player.PlayerFishEvent PlayerFish
 org.bukkit.event.player.PlayerHarvestBlockEvent
 org.bukkit.event.player.PlayerHideEntityEvent
 org.bukkit.event.player.PlayerInputEvent
@@ -228,7 +226,6 @@ org.bukkit.event.raid.RaidFinishEvent
 org.bukkit.event.raid.RaidSpawnWaveEvent
 org.bukkit.event.raid.RaidStopEvent
 org.bukkit.event.raid.RaidTriggerEvent
-org.bukkit.event.server.MapInitializeEvent
 org.bukkit.event.vehicle.VehicleBlockCollisionEvent
 org.bukkit.event.vehicle.VehicleEntityCollisionEvent
 org.bukkit.event.vehicle.VehicleUpdateEvent

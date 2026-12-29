@@ -4,6 +4,8 @@ import gopher.boot.HostContext;
 import gopher.gen.EntityInfo;
 import gopher.live.Live;
 import gopher.live.Registries;
+import gopher.live.loot.LootTraits;
+import gopher.live.trade.Merchants;
 import gopher.live.world.state.SpawnerTraits;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
@@ -28,6 +30,7 @@ public final class EntityKinds {
 
     static {
         TRAITS.put("Villager", VillagerTraits.OfVillager.class);
+        TRAITS.put("AbstractVillager", Merchants.OfTrader.class);
         TRAITS.put("ZombieVillager", VillagerTraits.OfZombie.class);
         TRAITS.put("Horse", HorseTraits.OfHorse.class);
         TRAITS.put("AbstractHorse", HorseTraits.class);
@@ -66,6 +69,15 @@ public final class EntityKinds {
         TRAITS.put("Fireball", ProjectileTraits.OfFireball.class);
         TRAITS.put("Projectile", ProjectileTraits.class);
         TRAITS.put("Boss", MonsterTraits.Boss.class);
+        TRAITS.put("Enderman", FormerTraits.OfEnderman.class);
+        TRAITS.put("entity.Arrow", FormerTraits.OfArrow.class);
+        TRAITS.put("entity.AreaEffectCloud", FormerTraits.OfCloud.class);
+        TRAITS.put("entity.Zombie", FormerTraits.OfZombie.class);
+        TRAITS.put("Ocelot", FormerTraits.OfOcelot.class);
+        TRAITS.put("entity.Boat", FormerTraits.OfBoat.class);
+        TRAITS.put("EvokerFangs", FormerTraits.OfFangs.class);
+        TRAITS.put("Lootable", LootTraits.Hidden.class);
+        TRAITS.put("LootableInventory", LootTraits.Refilled.class);
     }
 
     private static final Map<EntityType, Supplier<HostEntity>> FACTORIES = new ConcurrentHashMap<>();

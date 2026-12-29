@@ -1,5 +1,7 @@
 package gopher.live.entity;
 
+import com.destroystokyo.paper.block.TargetBlockInfo;
+import com.destroystokyo.paper.entity.TargetEntityInfo;
 import gopher.boot.HostContext;
 import gopher.gen.AttrState;
 import gopher.gen.EffectFlag;
@@ -25,6 +27,7 @@ import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Sound;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
@@ -52,6 +55,7 @@ import org.bukkit.util.Vector;
 
 /** A creature or a player. */
 public abstract class HostLiving extends HostEntity implements LivingEntity {
+    private static final double MOST_LIFT = 0.4;
     private static final int BYTES_PER_EFFECT = 13;
 
     private volatile HostEquipment equipment;
@@ -117,6 +121,99 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
         if (!isDead()) {
             setHealth(Math.min(getMaxHealth(), getHealth() + amount));
         }
+    }
+
+    @Override
+    public void kill() {
+        setHealth(0);
+    }
+
+    @Override
+    public void registerAttribute(Attribute attribute) {
+        getAttribute(attribute); // the core makes it when somebody asks
+    }
+
+    /** A push away from a place, as a hit gives it. Whoever stands firm feels less of it. */
+    @Override
+    public void knockback(double strength, double x, double z) {
+        AttributeInstance firm = getAttribute(Attribute.KNOCKBACK_RESISTANCE);
+        double force = strength * (1 - (firm == null ? 0 : firm.getValue()));
+        Vector way = new Vector(x, 0, z);
+        if (force <= 0 || way.lengthSquared() == 0) {
+            return;
+        }
+        way.normalize().multiply(force);
+        Vector now = getVelocity();
+        setVelocity(new Vector(now.getX() / 2 - way.getX(),
+                isOnGround() ? Math.min(MOST_LIFT, now.getY() / 2 + force) : now.getY(), now.getZ() / 2 - way.getZ()));
+    }
+
+    @Override
+    public ItemStack getItemInUse() {
+        return hasActiveItem() ? getActiveItem() : null;
+    }
+
+    @Override
+    public int getItemInUseTicks() {
+        return getActiveItemRemainingTime();
+    }
+
+    @Override
+    public void setItemInUseTicks(int ticks) {
+        setActiveItemRemainingTime(ticks);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public Block getTargetBlock(int distance, TargetBlockInfo.FluidMode fluids) {
+        return getTargetBlockExact(distance, fluids.bukkit);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public BlockFace getTargetBlockFace(int distance, TargetBlockInfo.FluidMode fluids) {
+        return getTargetBlockFace(distance, fluids.bukkit);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public TargetBlockInfo getTargetBlockInfo(int distance, TargetBlockInfo.FluidMode fluids) {
+        RayTraceResult hit = rayTraceBlocks(distance, fluids.bukkit);
+        return hit == null ? null : new TargetBlockInfo(hit.getHitBlock(), hit.getHitBlockFace());
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public TargetEntityInfo getTargetEntityInfo(int distance, boolean ignoreBlocks) {
+        RayTraceResult hit = rayTraceEntities(distance, ignoreBlocks);
+        return hit == null ? null : new TargetEntityInfo(hit.getHitEntity(), hit.getHitPosition());
+    }
+
+    @Override
+    public boolean isClimbing() {
+        String block = getLocation().getBlock().getType().getKey().toString();
+        return HostContext.current().pack().tags("block").getOrDefault("minecraft:climbable", Set.of()).contains(block);
+    }
+
+    /** What the being would do with its hand. */
+    @Override
+    public void attack(Entity target) {
+        AttributeInstance strength = getAttribute(Attribute.ATTACK_DAMAGE);
+        if (strength == null || !(target instanceof org.bukkit.entity.Damageable victim)) {
+            throw new IllegalArgumentException(getType() + " cannot attack " + target.getType());
+        }
+        swingMainHand();
+        victim.damage(strength.getValue(), this);
+    }
+
+    @Override
+    public Sound getHurtSound() {
+        return Voices.of(getType(), "hurt");
+    }
+
+    @Override
+    public Sound getDeathSound() {
+        return Voices.of(getType(), "death");
     }
 
     @Override

@@ -148,6 +148,11 @@ in net.minecraft.world.entity.player.PlayerEquipment
 ItemStack get(net.minecraft.world.entity.EquipmentSlot) = PackAccess.worn
 ItemStack set(net.minecraft.world.entity.EquipmentSlot, ItemStack) = PackAccess.wear
 
+in net.minecraft.world.entity.player.Inventory
+ItemStack getItem(int) = PlayerAccess.itemIn
+void setItem(int, ItemStack) = PlayerAccess.setItemIn
+boolean add(int, ItemStack) = PlayerAccess.give
+
 in net.minecraft.world.level.block.entity.BlockEntity
 java.lang.Object lentBlock
 void loadWithComponents(net.minecraft.world.level.storage.ValueInput) = TileAccess.load
@@ -163,6 +168,7 @@ CraftServer server
 java.util.Queue processQueue
 void execute(java.lang.Runnable) = Handles.execute
 static MinecraftServer getServer() = Handles.anyServer
+net.minecraft.server.level.ServerLevel overworld() = Handles.overworld
 
 parent gopher.command.CommandSource CommandSourceStack
 
@@ -205,6 +211,8 @@ boolean addFreshEntity(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnR
 boolean addWithUUID(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.add
 void addFreshEntityWithPassengers(Entity) = Newcomers.addAll
 boolean tryAddFreshEntityWithPassengers(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.addAll
+net.minecraft.world.level.saveddata.maps.MapItemSavedData getMapData(net.minecraft.world.level.saveddata.maps.MapId) = MapAccess.of
+void setMapData(net.minecraft.world.level.saveddata.maps.MapId, net.minecraft.world.level.saveddata.maps.MapItemSavedData) = MapAccess.put
 org.bukkit.craftbukkit.CraftWorld getWorld() = Handles.worldOf
 
 in org.bukkit.craftbukkit.CraftWorld
@@ -363,12 +371,20 @@ static Component fromJSON(java.lang.String) = ChatTexts.fromJson
 static Component fromJSONOrNull(java.lang.String) = ChatTexts.fromJsonOrNull
 static java.lang.String toJSON(Component) = ChatTexts.toJson
 
+in net.minecraft.world.level.storage.SavedDataStorage
+net.minecraft.world.level.saveddata.SavedData computeIfAbsent(net.minecraft.world.level.saveddata.SavedDataType) = MapAccess.saved
+
 class org.bukkit.craftbukkit.map.RenderData
 byte[] buffer
 java.util.ArrayList cursors
 
-class org.bukkit.craftbukkit.map.CraftMapView
-boolean isContextual() = Handles.never
+in org.bukkit.craftbukkit.map.CraftMapView
+net.minecraft.world.level.saveddata.maps.MapItemSavedData worldMap
+org.bukkit.craftbukkit.map.RenderData render(CraftPlayer) = MapAccess.render
+
+class org.bukkit.craftbukkit.map.CraftMapCursor$CraftType
+static net.minecraft.core.Holder bukkitToMinecraftHolder(org.bukkit.map.MapCursor$Type) = Constants.holderOf
+static org.bukkit.map.MapCursor$Type minecraftHolderToBukkit(net.minecraft.core.Holder) = Constants.mark
 
 class org.bukkit.craftbukkit.CraftEquipmentSlot
 static net.minecraft.world.entity.EquipmentSlot getNMS(org.bukkit.inventory.EquipmentSlot) = Bridges.toOfficial

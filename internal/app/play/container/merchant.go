@@ -11,6 +11,7 @@ import (
 
 // Trader is what a villager or wandering trader offers. It serves one customer at a time.
 type Trader struct {
+	ID        int32 // by which plugins know it: that of an entity, or their own
 	Offers    []item.Offer
 	Level, XP int32
 	Villager  bool // has levels and restocks
@@ -72,6 +73,7 @@ func (s *Screen) Merchant(st Station, trader *Trader) *Window {
 	const result = 2
 	w := newWindow(s, "merchant", st)
 	t := &trading{trader: trader, items: s.book.Items}
+	w.trading = t
 	made := w.station(s, false, t.find, t.pay, inventory.Slot{}, inventory.Slot{})
 	w.addPlayer()
 	w.NoCollect = true
@@ -97,6 +99,14 @@ func (s *Screen) Merchant(st Station, trader *Trader) *Window {
 		})
 	}
 	return w
+}
+
+// Trading returns whose window is open and the number of the chosen offer. Without one the trader is nil.
+func (s *Screen) Trading() (t *Trader, chosen int) {
+	if w := s.Window(); w.trading != nil {
+		return w.trading.trader, w.trading.chosen
+	}
+	return nil, 0
 }
 
 // ResendOffers tells the client about offers that changed while the window is open.

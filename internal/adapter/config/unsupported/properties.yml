@@ -1,8 +1,5 @@
 allowed-connection-ids: ''
-broadcast-rcon-to-ops: true
 bug-report-link: ''
-chat-spam-threshold-seconds: 10
-command-spam-threshold-seconds: 10
 enable-code-of-conduct: false
 enable-legacy-status: true
 enable-query: false
@@ -16,10 +13,7 @@ management-server-port: 0
 management-server-tls-enabled: true
 management-server-tls-keystore: ''
 management-server-tls-keystore-password: ''
-max-tick-time: 60000
 pause-when-empty-seconds: -1
-prevent-proxy-connections: false
 query.port: 25565
-rate-limit: 0
 status-contact-details: ''
 status-heartbeat-interval: 0

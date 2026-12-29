@@ -36,14 +36,11 @@ func (l Events) Wearing(p blocks.Player, off bool, usual, points int32) int32 {
 	return e.Points
 }
 
-func (l Events) Signing(p blocks.Player, at blocks.Place, front, placed bool) bool {
+func (l Events) Signing(p blocks.Player, at blocks.Place, front bool, why string) bool {
 	if !l.Bus.Wants(event.KindPlayerOpenSign) {
 		return true
 	}
-	e := event.PlayerOpenSign{P: idOfPlayer(p), Block: at.Pos, Front: front, Cause: "INTERACT"}
-	if placed {
-		e.Cause = "PLACE"
-	}
+	e := event.PlayerOpenSign{P: idOfPlayer(p), Block: at.Pos, Front: front, Cause: why}
 	l.Bus.Fire(&e)
 	return !e.Cancelled
 }

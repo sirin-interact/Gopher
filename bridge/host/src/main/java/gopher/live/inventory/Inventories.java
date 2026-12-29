@@ -9,6 +9,7 @@ import gopher.live.Enums;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
+import gopher.live.trade.Merchants;
 import gopher.live.world.Worlds;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
@@ -113,6 +114,8 @@ public final class Inventories {
         return switch (api) {
             case "CraftingInventory" -> new String[] {SlotNames.Crafting.class.getName()};
             case "DoubleChestInventory" -> new String[] {SlotNames.DoubleChests.class.getName()};
+            case "AnvilInventory" -> new String[] {AnvilTraits.OfInventory.class.getName(), AnvilTraits.class.getName()};
+            case "MerchantInventory" -> new String[] {Merchants.Window.class.getName()};
             default -> new String[0];
         };
     }
@@ -139,7 +142,7 @@ public final class Inventories {
             api = promisedBy(carrier.getType(), api);
         }
         HostInventory inventory = HostContext.current().synthesizer().instantiate(
-                implementation(HostInventory.class, api), null);
+                implementation(HostInventory.class, api), type == InventoryType.ANVIL ? new AnvilTraits.Costs() : null);
         inventory.describe(id, info, type, holder, title);
         Handle fresh = new Handle(inventory, holder != null || title != null, collected);
         while (true) {

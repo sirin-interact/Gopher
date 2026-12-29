@@ -8,17 +8,21 @@ import gopher.boot.HostContext;
 import gopher.command.CommandSource;
 import gopher.gen.Admission;
 import gopher.gen.Events;
+import gopher.gen.Item;
 import gopher.gen.Profile;
 import gopher.live.Enums;
+import gopher.live.HostIcon;
 import gopher.live.Live;
 import gopher.live.LiveModule;
 import gopher.live.player.Addresses;
 import gopher.synth.Constructors;
 import gopher.synth.HostObject;
 import gopher.value.Values;
+import gopher.value.item.Stacks;
 import gopher.value.profile.Profiles;
 import io.papermc.paper.connection.PlayerLoginConnection;
 import io.papermc.paper.event.player.AsyncChatEvent;
+import io.papermc.paper.event.player.PlayerMapFilledEvent;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
 import java.net.InetAddress;
@@ -36,6 +40,7 @@ import org.bukkit.event.command.UnknownCommandEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerChatEvent;
+import org.bukkit.event.server.MapInitializeEvent;
 import org.bukkit.event.server.ServerListPingEvent;
 import org.bukkit.event.world.WorldSaveEvent;
 import org.bukkit.util.CachedServerIcon;
@@ -52,6 +57,8 @@ final class ServerEvents {
             StatusClient.class, Component.class, int.class, int.class, String.class, int.class,
             CachedServerIcon.class, String.class));
 
+    private static final int UNTOLD = -1;
+
     private ServerEvents() {}
 
     static void register(EventBridge bridge) {
@@ -61,8 +68,21 @@ final class ServerEvents {
         bridge.on(Events.AsyncTabComplete.NUMBER, ServerEvents::complete, AsyncTabCompleteEvent.class);
         bridge.on(Events.UnknownCommand.NUMBER, ServerEvents::unknown, UnknownCommandEvent.class);
         bridge.on(Events.ServerListPing.NUMBER, ServerEvents::ping, ServerListPingEvent.class);
+        bridge.<Events.MapBegin>on(Events.MapBegin.NUMBER, e -> Live.maps().begin(e.info()), MapInitializeEvent.class);
+        bridge.<Events.MapRender>on(Events.MapRender.NUMBER, e -> Live.maps().render(e.looks()));
+        bridge.always(Events.MapRender.NUMBER);
+        bridge.on(Events.MapFill.NUMBER, ServerEvents::mapFilled, PlayerMapFilledEvent.class);
         bridge.<Events.WorldSave>on(Events.WorldSave.NUMBER,
                 e -> EventBridge.call(e, new WorldSaveEvent(Live.worlds().byId(e.w()))), WorldSaveEvent.class);
+    }
+
+    private static void mapFilled(Events.MapFill e) {
+        PlayerMapFilledEvent event = new PlayerMapFilledEvent(Wire.player(e.p()), Wire.item(e.it()), Wire.item(e.made()));
+        EventBridge.call(e, event);
+        Item made = Stacks.toWire(event.getCreatedMap());
+        if (!Wire.same(made, e.made())) {
+            e.made(made);
+        }
     }
 
     private static void preLogin(Events.AsyncPlayerPreLogin e) {
@@ -150,23 +170,45 @@ final class ServerEvents {
         StatusClient client = HostContext.current().synthesizer().create(StatusClient.class.getName(),
                 new ClientTraits.Client(Addresses.parse(e.address()), e.host()), ClientTraits.class.getName());
         Component motd = Wire.text(e.motd());
+        CachedServerIcon icon = HostIcon.of(e.icon());
+        String version = e.version().isEmpty() ? Bukkit.getName() + ' ' + Bukkit.getMinecraftVersion() : e.version();
         PaperServerListPingEvent event;
         try {
             event = (PaperServerListPingEvent) PING.invokeExact(client, motd, e.online(), e.max(),
-                    Bukkit.getName() + ' ' + Bukkit.getMinecraftVersion(), Values.current().protocol(),
-                    (CachedServerIcon) null, "");
+                    version, e.protocol(), icon, "");
         } catch (Throwable failure) {
             throw Failures.unchecked(failure);
         }
-        EventBridge.call(e, event);
+        for (Profile player : e.sample()) {
+            event.getListedPlayers().add(new PaperServerListPingEvent.ListedPlayerInfo(player.name(), player.id()));
+        }
+        Bukkit.getPluginManager().callEvent(event);
+        if (event.isCancelled()) {
+            e.hidden(true);
+        }
+        if (!version.equals(event.getVersion())) {
+            e.version(event.getVersion());
+        }
+        if (event.getProtocolVersion() != e.protocol()) {
+            e.protocol(event.getProtocolVersion());
+        }
+        if (event.getServerIcon() != icon) {
+            e.icon(HostIcon.bytesOf(event.getServerIcon()));
+        }
+        List<Profile> sample = event.getListedPlayers().stream()
+                .map(player -> new Profile(player.id(), player.name(), List.of())).toList();
+        if (!sample.equals(e.sample())) {
+            e.sample(sample);
+        }
         if (event.motd() != motd) {
             e.motd(Wire.text(event.motd()));
         }
         if (event.getMaxPlayers() != e.max()) {
             e.max(event.getMaxPlayers());
         }
-        if (event.getNumPlayers() != e.online()) {
-            e.online(event.getNumPlayers());
+        int online = event.shouldHidePlayers() ? UNTOLD : event.getNumPlayers();
+        if (online != e.online()) {
+            e.online(online);
         }
     }
 }

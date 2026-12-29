@@ -2,6 +2,8 @@ package gopher.live.inventory;
 
 import gopher.live.entity.HostEntity;
 import gopher.synth.HostObject;
+import org.bukkit.entity.HumanEntity;
+import org.bukkit.inventory.Inventory;
 
 /** The price of a repair. A plugin sets it while the anvil shows what would come out. */
 public final class AnvilTraits {
@@ -16,6 +18,11 @@ public final class AnvilTraits {
 
     private AnvilTraits() {}
 
+    /** The view and the inventory of an anvil have the same prices. */
+    static Costs costsOf(Inventory top) {
+        return top instanceof HostObject object && object.gopher$state() instanceof Costs shared ? shared : new Costs();
+    }
+
     private static Costs costs(Object self) {
         return HostObject.stateOf(self);
     }
@@ -28,6 +35,26 @@ public final class AnvilTraits {
     /** What the player has typed in, which only the core knows. */
     public static String getRenameText(HostView self) {
         return ((HostEntity) self.getPlayer()).field("anvilText") instanceof String text ? text : null;
+    }
+
+    /** The first player who looks into an anvil is the one who types. */
+    public static final class OfInventory {
+        private OfInventory() {}
+
+        public static String getRenameText(HostInventory self) {
+            for (HumanEntity player : self.getViewers()) {
+                return player.getOpenInventory() instanceof HostView view ? AnvilTraits.getRenameText(view) : null;
+            }
+            return null;
+        }
+
+        public static int getRepairCostAmount(Object self) {
+            return getRepairItemCountCost(self);
+        }
+
+        public static void setRepairCostAmount(Object self, int materials) {
+            setRepairItemCountCost(self, materials);
+        }
     }
 
     public static int getRepairCost(Object self) {

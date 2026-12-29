@@ -520,7 +520,7 @@ public final class Peer implements Calls {
             return empty ? List.of() : List.of(sample(list.getActualTypeArguments()[0], false), sample(list.getActualTypeArguments()[0], false));
         }
         Class<?> c = (Class<?>) type;
-        if (c == int.class) {
+        if (c == int.class || c == Integer.class) {
             return empty ? 0 : 7;
         } else if (c == long.class) {
             return 1L << 40;

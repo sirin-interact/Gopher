@@ -29,6 +29,7 @@ type testItems struct {
 var lasting = map[key.Key]bool{
 	"minecraft:iron_sword": true, "minecraft:iron_shovel": true, "minecraft:iron_axe": true, "minecraft:bow": true, "minecraft:crossbow": true, "minecraft:trident": true,
 	"minecraft:shield": true, "minecraft:leather_boots": true, "minecraft:iron_boots": true, "minecraft:iron_chestplate": true, "minecraft:flint_and_steel": true, "minecraft:shears": true,
+	"minecraft:fishing_rod": true,
 }
 
 func (t testItems) Damageable(s item.Stack) bool { return lasting[t.data.Items[s.Item].Key] }
@@ -222,7 +223,7 @@ func newLab(t testing.TB, change func(*Env)) *lab { return newLabWith(t, entityt
 func newLabWith(t testing.TB, d *registry.Data, change func(*Env)) *lab {
 	t.Helper()
 	b := &lab{t: t, data: d, blocks: entitytest.NewBlocks(d, 8), rules: &testRules{off: map[key.Key]bool{}, difficulty: normal}, audience: &testAudience{}}
-	env := Env{Data: d, Items: testItems{data: d, used: new(int32)}, Rules: b.rules, Audience: b.audience, Merge: 0.5, Seed: 1}
+	env := Env{Data: d, Items: testItems{data: d, used: new(int32)}, Rules: b.rules, Audience: b.audience, Seed: 1}
 	if change != nil {
 		change(&env)
 	}

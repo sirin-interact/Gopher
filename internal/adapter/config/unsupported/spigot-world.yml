@@ -2,7 +2,7 @@ below-zero-generation-in-existing-chunks: true
 dragon-death-sound-radius: 0
 enable-zombie-pigmen-portal-spawns: true
 end-portal-sound-radius: 0
-entity-activation-range:
+entity-activation-range: !together
   animals: 32
   flying-monsters: 32
   ignore-spectators: false
@@ -28,34 +28,8 @@ entity-activation-range:
     villagers-for: 100
     villagers-max-per-tick: 4
   water: 16
-growth:
-  bamboo-modifier: 100
-  beetroot-modifier: 100
-  cactus-modifier: 100
-  cane-modifier: 100
-  carrot-modifier: 100
-  cavevines-modifier: 100
-  cocoa-modifier: 100
-  glowberry-modifier: 100
-  kelp-modifier: 100
-  melon-modifier: 100
-  mushroom-modifier: 100
-  netherwart-modifier: 100
-  pitcherplant-modifier: 100
-  potato-modifier: 100
-  pumpkin-modifier: 100
-  sapling-modifier: 100
-  sweetberry-modifier: 100
-  torchflower-modifier: 100
-  twistingvines-modifier: 100
-  vine-modifier: 100
-  weepingvines-modifier: 100
-  wheat-modifier: 100
 hanging-tick-frequency: 100
-hopper-amount: 1
 hopper-can-load-chunks: false
-merge-radius:
-  exp: -1
 nerf-spawner-mobs: false
 seed-ancientcity: 20083232
 seed-buriedtreasure: 10387320
@@ -79,10 +53,6 @@ seed-trailruins: 83469867
 seed-trialchambers: 94251327
 seed-village: 10387312
 thunder-chance: 100000
-ticks-per:
-  hopper-check: 1
-  hopper-transfer: 8
-trident-despawn-rate: 1200
 unload-frozen-chunks: false
 wither-spawn-sound-radius: 0
 zombie-aggressive-towards-villager: true

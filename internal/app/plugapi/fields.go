@@ -340,6 +340,13 @@ var serverFields = map[string]func(a *API, v any) bool{
 		}
 		return ok
 	},
+	"spawnProtection": func(a *API, v any) bool {
+		n, ok := nbt.AsInt64(v)
+		if ok = ok && n >= 0 && n <= math.MaxInt32; ok {
+			a.game.Protect(int(n))
+		}
+		return ok
+	},
 	"maxPlayers": func(a *API, v any) bool {
 		n, ok := nbt.AsInt64(v)
 		if ok = ok && n >= 0 && n <= math.MaxInt32; ok {

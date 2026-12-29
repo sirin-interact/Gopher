@@ -158,8 +158,8 @@ func TestLeavesDecay(t *testing.T) {
 	s.until(60000, "all leaves gone", func() bool { return s.name(p3(1, 1, 0)) == "air" })
 }
 
-func TestIceAndSnow(t *testing.T) {
-	s := farm(t)
+// snowy makes the first chunk so cold that water freezes there.
+func (s *scene) snowy() {
 	c, snowy := s.l.world.Column(geom.ChunkPos{}), s.data.ID("minecraft:worldgen/biome", "minecraft:snowy_plains")
 	for x := int32(0); x < 16; x++ {
 		for z := int32(0); z < 16; z++ {
@@ -168,6 +168,11 @@ func TestIceAndSnow(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestIceAndSnow(t *testing.T) {
+	s := farm(t)
+	s.snowy()
 	s.put(p3(5, 0, 5), "water")
 	s.sky.rain = true
 	s.until(60000, "ice and snow", func() bool { return s.name(p3(5, 0, 5)) == "ice" && s.name(p3(2, 1, 2)) == "snow" })

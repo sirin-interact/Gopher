@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/progress"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -29,7 +30,7 @@ const (
 	retryPortal  = 100 // ticks after nothing was found behind a portal
 	forgetPortal = 40
 	leftPortal   = 2 // ticks without a touch after which a player has gone out again
-	netherReach  = 16
+	netherScale  = 8
 	searchLimit  = time.Minute
 	searchers    = 16 // chunks that are looked at together
 	arrivalYaw   = 90
@@ -162,6 +163,11 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 		}
 	}
 	e := at.Level.Ents.ByID(id)
+	if e != nil {
+		if p, ok := e.Logic.(*entities.Player); ok {
+			g.progress.Happened(p, "minecraft:enter_block", progress.Happening{At: &at.Pos, State: &at.State})
+		}
+	}
 	if e != nil && g.data.BlockOf(at.State).Class == "EndGatewayBlock" {
 		g.throughGateway(e, at, stay)
 		return
@@ -177,13 +183,14 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 	}
 	_, isPlayer := e.Logic.(*entities.Player)
 	scale := cmp.Or(at.Level.Dim.Coord, 1) / cmp.Or(to.dim.Coord, 1)
-	half := to.border.Size/2 - 16
+	const inside = 16 // blocks between a portal and the border
+	west, north, east, south := to.edges()
 	near := geom.Vec3{
-		X: min(max(e.Body.Pos.X*scale, to.border.X-half), to.border.X+half), Y: e.Body.Pos.Y, Z: min(max(e.Body.Pos.Z*scale, to.border.Z-half), to.border.Z+half),
+		X: min(max(e.Body.Pos.X*scale, west+inside), east-inside), Y: e.Body.Pos.Y, Z: min(max(e.Body.Pos.Z*scale, north+inside), south-inside),
 	}
 	way := plugapi.Passage{To: entities.Place{Level: to.level, Pos: near, Rot: e.Body.Rot}, Create: true, Search: int32(to.settings.PortalSearch)}
-	if to.dim.Key == theNether {
-		way.Search = min(way.Search, netherReach)
+	if to.dim.Key == theNether && !to.settings.PortalFar {
+		way.Search /= netherScale
 	}
 	if p, ok := e.Logic.(*entities.Player); ok && g.api != nil && !g.api.Porting(p, &way, entities.ThroughNether) {
 		stay()

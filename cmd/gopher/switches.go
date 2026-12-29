@@ -16,8 +16,9 @@ import (
 // needsEULA has no other value in a server for operators.
 const needsEULA = true
 
-func watchdog() server.Watchdog {
-	return server.Watchdog{Warn: 10 * time.Second, Every: 5 * time.Second, Timeout: time.Minute}
+// watchdog ends a server that hangs for longer than limit, 0 for never.
+func watchdog(limit time.Duration) server.Watchdog {
+	return server.Watchdog{Warn: 10 * time.Second, Every: 5 * time.Second, Timeout: limit}
 }
 
 func sessionClient(usual *http.Client) *http.Client { return usual }

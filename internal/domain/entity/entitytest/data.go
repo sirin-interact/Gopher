@@ -197,7 +197,7 @@ func New() *registry.Data {
 		StateBits: 15, BiomeSize: 4096, BiomeBits: 1,
 		EntityEvents: map[string]registry.EntityEvent{
 			"DEATH": {Number: 3}, "POOF": {Number: 60}, "DROWN_PARTICLES": {Number: 67}, "IN_LOVE_HEARTS": {Number: 18}, "VILLAGER_HAPPY": {Number: 14},
-			"VILLAGER_ANGRY": {Number: 13}, "EAT_GRASS": {Number: 10}, "TELEPORT": {Number: 46}, "USE_ITEM_COMPLETE": {Number: 9}, "PROTECTED_FROM_DEATH": {Number: 35}, "ARMORSTAND_WOBBLE": {Number: 32}, "FIREWORKS_EXPLODE": {Number: 17}, "MAINHAND_BREAK": {Number: 47},
+			"VILLAGER_ANGRY": {Number: 13}, "EAT_GRASS": {Number: 10}, "TELEPORT": {Number: 46}, "USE_ITEM_COMPLETE": {Number: 9}, "PROTECTED_FROM_DEATH": {Number: 35}, "ARMORSTAND_WOBBLE": {Number: 32}, "FIREWORKS_EXPLODE": {Number: 17}, "MAINHAND_BREAK": {Number: 47}, "FISHING_ROD_REEL_IN": {Number: 31},
 		},
 	}
 	register(d, "fluid", "empty", "water", "lava")
@@ -470,6 +470,7 @@ var (
 		{"trident", "ThrownTrident AbstractArrow", 0.5, 0.13, arrowFields}, {"lingering_potion", "ThrownLingeringPotion ThrowableItemProjectile", 0.25, 0.2125, throwFields},
 		{"firework_rocket", "FireworkRocketEntity", 0.25, 0.2125, rocketFields}, {"fireball", "LargeFireball Fireball AbstractHurtingProjectile", 1, 0.85, ballFields},
 		{"small_fireball", "SmallFireball Fireball AbstractHurtingProjectile", 0.3125, 0.265, ballFields}, {"wind_charge", "WindCharge AbstractWindCharge AbstractHurtingProjectile", 0.3125, 0, nil},
+		{"fishing_bobber", "FishingHook", 0.25, 0.2125, []registry.MetaField{field("FishingHook", "DATA_HOOKED_ENTITY"), field("FishingHook", "DATA_BITING")}},
 	}
 )
 
@@ -608,6 +609,7 @@ func addItems(d *registry.Data) {
 		"crossbow", "trident", "shield", "totem_of_undying", "potion", "splash_potion", "lingering_potion", "tipped_arrow", "glass_bottle", "iron_axe", "golden_apple", "chorus_fruit", "iron_boots",
 		"item_frame", "glow_item_frame", "painting", "armor_stand", "lead", "filled_map",
 		"firework_rocket", "fire_charge", "wind_charge", "coal", "chest_minecart", "hopper_minecart", "furnace_minecart", "tnt_minecart", "oak_chest_boat",
+		"fishing_rod",
 	}
 	register(d, "item", names...)
 	for _, name := range names {

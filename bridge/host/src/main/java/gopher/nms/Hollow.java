@@ -44,6 +44,7 @@ final class Hollow {
     private final MethodHandle processPackets;
     /** What plugins want to run on the server thread. */
     private final Queue<Runnable> tasks;
+    private final Object maps = MapAccess.index();
     private Connections connections;
 
     @SuppressWarnings("unchecked")
@@ -61,8 +62,12 @@ final class Hollow {
         set(players, "server", server);
         set(players, "playerIo", StandIns.storage());
         set(server, "playerList", players);
-        levels = new HollowLevels(data, server);
         fillServer();
+        Object store = MapAccess.store(server, data.access);
+        if (Official.hasField(server.getClass(), "savedDataStorage")) {
+            set(server, "savedDataStorage", store);
+        }
+        levels = new HollowLevels(data, server, store);
         Object processor = create(type("network.PacketProcessor"), serverThread);
         set(server, "packetProcessor", processor);
         processPackets = Official.handle(processor.getClass(), "processQueuedPackets").bindTo(processor);
@@ -99,6 +104,11 @@ final class Hollow {
         Object advancements = allocate(type("server.PlayerAdvancements"));
         fillCollections(advancements);
         return advancements;
+    }
+
+    /** What counts the maps. */
+    Object maps() {
+        return maps;
     }
 
     HollowLevels levels() {

@@ -1,11 +1,15 @@
 package snoop;
 
 import java.lang.invoke.MethodType;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
@@ -14,6 +18,11 @@ import org.bukkit.block.Container;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.MapMeta;
+import org.bukkit.map.MapCanvas;
+import org.bukkit.map.MapCursor;
+import org.bukkit.map.MapRenderer;
+import org.bukkit.map.MapView;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -21,9 +30,11 @@ import org.bukkit.potion.PotionEffectType;
 /** Uses one of everything that plugins look for behind the API. Every version of the game has it under the same names. */
 final class Rummage {
     private static final String CRAFT = "org.bukkit.craftbukkit.";
+    private static final String MAPS = "net.minecraft.world.level.saveddata.maps.";
 
     private final Player player;
     private final Consumer<String> complaints;
+    private MapView map;
 
     Rummage(Player player, Consumer<String> complaints) {
         this.player = player;
@@ -69,6 +80,7 @@ final class Rummage {
         constants();
         texts();
         people();
+        maps();
     }
 
     private void blocks(Block chest) throws ReflectiveOperationException {
@@ -126,6 +138,47 @@ final class Rummage {
                 .toString().toLowerCase(java.util.Locale.ROOT).replace("\u00a7c", "red"));
     }
 
+    private static Object fieldOf(Object target, String name) throws ReflectiveOperationException {
+        Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(target);
+    }
+
+    /** Makes a map under a number of its own and hands it to the player. */
+    private void maps() throws ReflectiveOperationException {
+        Object level = invoke(player.getWorld(), "getHandle");
+        Object store = invoke(invoke(invoke(level, "getServer"), "overworld"), "getDataStorage");
+        Object index = invoke(store, "computeIfAbsent", Class.forName(MAPS + "MapIndex").getField("TYPE").get(null));
+        int number = (int) fieldOf(index, "lastMapId") + 5;
+        Object saved = invoke(MAPS + "MapItemSavedData", "createFresh", 0.0, 0.0, (byte) 3, false, false, invoke(level, "dimension"));
+        invoke(level, "setMapData", Class.forName(MAPS + "MapId").getConstructor(int.class).newInstance(number), saved);
+        map = Bukkit.getMap(number);
+        expect("The scale of the map", MapView.Scale.FAR, map.getScale());
+        expect("The official map", saved, fieldOf(map, "worldMap"));
+        expect("The next number", number + 1, Bukkit.createMap(player.getWorld()).getId());
+        map.addRenderer(new MapRenderer() {
+            @Override
+            public void render(MapView view, MapCanvas canvas, Player somebody) {
+                canvas.setPixel(3, 0, (byte) 9);
+            }
+        });
+        Object picture = invoke(map, "render", player);
+        expect("The pixel", (byte) 9, ((byte[]) fieldOf(picture, "buffer"))[3]);
+        expect("The marks", List.of(), fieldOf(picture, "cursors"));
+        String marks = CRAFT + "map.CraftMapCursor$CraftType";
+        expect("The mark", MapCursor.Type.RED_X, invoke(marks, "minecraftHolderToBukkit",
+                invoke(marks, "bukkitToMinecraftHolder", MapCursor.Type.RED_X)));
+        ItemStack item = new ItemStack(Material.FILLED_MAP);
+        item.editMeta(MapMeta.class, meta -> meta.setMapView(map));
+        player.getInventory().setItemInOffHand(item);
+    }
+
+    /** The player has had the map for a while. */
+    void look() throws ReflectiveOperationException {
+        expect("Whoever holds the map", Set.of(invoke(player, "getHandle")),
+                ((Map<?, ?>) fieldOf(fieldOf(map, "worldMap"), "carriedByPlayers")).keySet());
+    }
+
     private void people() throws ReflectiveOperationException {
         Object handle = invoke(player, "getHandle");
         Object list = invoke(player.getServer(), "getHandle");
@@ -136,6 +189,15 @@ final class Rummage {
         invoke(list, "getPlayerStats", handle);
         player.getInventory().setItemInMainHand(new ItemStack(Material.STICK, 4));
         expectText("The hand", "4 minecraft:stick", invoke(handle, "getMainHandItem"));
+        String stacks = CRAFT + "inventory.CraftItemStack";
+        Object inventory = invoke(handle, "getInventory");
+        Object gift = invoke(stacks, "asNMSCopy", new ItemStack(Material.EMERALD, 5));
+        expect("Whether there is room", true, invoke(inventory, "add", gift));
+        expect("What is left of the gift", true, invoke(gift, "isEmpty"));
+        expect("The gift", true, player.getInventory().contains(Material.EMERALD, 5));
+        expectText("The slot", "5 minecraft:emerald", invoke(inventory, "getItem", player.getInventory().first(Material.EMERALD)));
+        invoke(inventory, "setItem", 20, invoke(stacks, "asNMSCopy", new ItemStack(Material.COAL, 2)));
+        expect("The other slot", new ItemStack(Material.COAL, 2), player.getInventory().getItem(20));
         expect("The name", player.getName(), invoke(invoke(player, "getProfile"), "name"));
         Object source = invoke(CRAFT + "command.VanillaCommandWrapper", "getListener", player);
         expect("Whoever runs a command", player, invoke(source, "getBukkitSender"));

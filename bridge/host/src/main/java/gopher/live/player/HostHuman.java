@@ -14,6 +14,7 @@ import gopher.live.inventory.HostPlayerInventory;
 import gopher.live.inventory.HostView;
 import gopher.live.inventory.PluginWindow;
 import gopher.live.inventory.Mirrors;
+import gopher.live.trade.Merchants;
 import gopher.live.world.Places;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
@@ -35,6 +36,7 @@ import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MainHand;
 import org.bukkit.inventory.MenuType;
+import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.meta.ItemMeta;
 
 /** What a player has beyond other creatures: things, hunger and a mode. */
@@ -130,6 +132,27 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     @Override
     public void openInventory(InventoryView view) {
         openInventory(view.getTopInventory());
+    }
+
+    @Override
+    public InventoryView openMerchant(Merchant merchant, boolean force) {
+        try {
+            return isGone() ? null : Merchants.open(this, merchant);
+        } catch (OpException e) {
+            Live.requireRefusal(e);
+            return null;
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public boolean setWindowProperty(InventoryView.Property property, int value) {
+        return getOpenInventory().setProperty(property, value);
+    }
+
+    @Override
+    public boolean isHandRaised() {
+        return hasActiveItem();
     }
 
     /** What a click on such a block opens. Unless it is forced, the block has to be there. */

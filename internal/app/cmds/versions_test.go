@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func envDir(t testing.TB, name string) string {
@@ -28,11 +29,13 @@ func eachVersion(t *testing.T, f func(*testing.T, *game, *Commands)) {
 	}
 	for _, path := range paths {
 		t.Run(strings.TrimSuffix(filepath.Base(path), ".gvp"), func(t *testing.T) {
-			g := newGame()
-			if g.data, err = versionpack.Load(versionpack.Options{Pack: path, Bundle: path + "d"}); err != nil {
+			d, err := versionpack.Load(versionpack.Options{Pack: path, Bundle: path + "d"})
+			if err != nil {
 				t.Fatal(err)
 			}
-			env := g.env()
+			g := gameOf(d)
+			g.install(functionFiles)
+			env := g.withLedger()
 			messages, _ := g.data.Files("assets/minecraft/lang/en_us.json")
 			renames, _ := g.data.Files("assets/minecraft/lang/deprecated.json")
 			if env.Lang, err = command.ParseLang(messages, renames); err != nil {
@@ -43,8 +46,19 @@ func eachVersion(t *testing.T, f func(*testing.T, *game, *Commands)) {
 	}
 }
 
+// Every item has a name, also string and carrots, whose blocks are called something else, and air.
+func TestItemNames(t *testing.T) {
+	eachVersion(t, func(t *testing.T, g *game, c *Commands) {
+		for id, it := range g.data.Items {
+			if name := c.env.Lang.Plain(c.itemName(item.Stack{Item: registry.ID(id), Count: 1})); strings.Contains(name, ".minecraft.") {
+				t.Errorf("%s is called %q", it.Key, name)
+			}
+		}
+	})
+}
+
 // everyLine makes every command answer and fail in most of its ways.
-const everyLine = `list; list uuids; help; help tp; help nonsense; nonsense; msg Alice hi; msg Nobody hi; say @a; me waves
+const everyLine = executeLines + conditionLines + dataLines + lootLines + functionLines + advancementLines + recipeLines + `list; list uuids; help; help tp; help nonsense; nonsense; msg Alice hi; msg Nobody hi; say @a; me waves
 gamemode creative Alice; gamemode nonsense; tp Alice 1 2 3; tp @a Bob; tp Alice 30000000 0 0; tp Alice ^ 1 2; tp Alice 1; tp Alice 1 2; tp
 give Alice stone 65; give @a diamond_sword[damage=3]; give Alice stone 9999; give Alice nonsense; give Alice stone[nonsense=1]; clear Alice stone; clear Alice stone; clear @a
 clear @a dirt; clear Alice *[damage~{damage:3}] 0; enchant Alice sharpness; enchant Bob mending; enchant Alice sharpness 5; enchant Alice sharpness 6; enchant @a sharpness
@@ -81,17 +95,24 @@ team modify r friendlyFire true; team modify r seeFriendlyInvisibles true; team 
 team modify r nametagVisibility never; team modify r deathMessageVisibility hideForOwnTeam; team modify r deathMessageVisibility hideForOwnTeam; team modify r collisionRule pushOwnTeam; team modify r collisionRule pushOwnTeam; team modify r prefix x
 team modify r suffix x; team remove r`
 
+func everyLines() []string {
+	list := strings.FieldsFunc(everyLine, func(r rune) bool { return r == ';' || r == '\n' })
+	for i := range list {
+		list[i] = strings.TrimSpace(list[i])
+	}
+	return list
+}
+
 // The console has a text for whatever a command says, in every version.
 func TestMessagesOfEveryVersion(t *testing.T) {
-	key := regexp.MustCompile(`\b(argument|arguments|clear|command|commands|effect|enchantment|entity|gameMode|multiplayer|options|parsing|permissions|snbt)\.[a-z]\w*(\.|\b)`)
+	key := regexp.MustCompile(`\b(argument|arguments|bossbar|clear|command|commands|effect|enchantment|entity|gameMode|multiplayer|options|parsing|permissions|slot|snbt)\.[a-z]\w*(\.|\b)`)
 	eachVersion(t, func(t *testing.T, g *game, c *Commands) {
 		g.known["Carl"] = [16]byte{15: 9}
 		g.says(t, c, "list", "There are 0 of a max of 20 players online: ")
 		alice, _ := g.join("Alice", 0, 0, 0, 4), g.join("Bob", 0, 0, 0, 0)
 		sword := g.data.Reg["minecraft:item"].ByKey["minecraft:diamond_sword"]
-		alice.hand = item.Stack{Item: sword, Count: 1}
-		for _, line := range strings.FieldsFunc(everyLine, func(r rune) bool { return r == ';' || r == '\n' }) {
-			line = strings.TrimSpace(line)
+		alice.bag.Set(0, item.Stack{Item: sword, Count: 1})
+		for _, line := range everyLines() {
 			g.console = nil
 			c.Run(c.ConsoleSource(false), line)
 			for _, l := range g.console {

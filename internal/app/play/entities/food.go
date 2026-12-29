@@ -106,7 +106,7 @@ func (s *Entities) digest(r *room, p *Player) {
 		p.Tire(spent)
 	case f.Level > 0:
 		s.Heal(p.Entity, 1, Satiated)
-		p.Tire(healCost)
+		p.Tire(r.set.Hunger.Heal)
 	case p.Health > starveSafe || difficulty == hard || p.Health > 1 && difficulty == normal:
 		s.Hurt(p.Entity, s.Damage(starving), 1)
 	}

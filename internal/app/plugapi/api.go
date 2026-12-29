@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/boards"
+	"github.com/sirin-interact/gopher/internal/app/play/cartography"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -24,6 +25,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -60,7 +62,10 @@ type Game struct {
 	Statistic func(p *entities.Player, kind, name key.Key) int32
 	// SetStatistic reports false for a statistic that the version does not have.
 	SetStatistic func(p *entities.Player, kind, name key.Key, value int32) bool
+	// RecipesChanged hears that plugins have changed Recipes; may be nil.
+	RecipesChanged func()
 
+	Atlas  *cartography.Atlas // nil when there are no maps
 	Boards *boards.Boards
 	Seat   func(*entities.Player) boards.Seat // who sees a board
 
@@ -75,9 +80,11 @@ type Game struct {
 	Properties func() Properties
 	Enforce    func(whitelist bool)  // also against those who are in already
 	WelcomeAs  func(m entities.Mode) // new players
+	Protect    func(blocks int)      // the spawn
 
 	Chunks  Chunks
 	Blocks  Blocks
+	Works   Works // may be nil like Blocks
 	Effects Effects
 
 	Commands   *cmds.Commands
@@ -91,6 +98,10 @@ type Game struct {
 	Borders    cmds.Borders
 	Saver      cmds.Saver
 	Stop       func() // on any goroutine
+	// QuietRemote keeps operators from reading what senders from outside do.
+	QuietRemote bool
+	// Unknown answers a command that nobody knows, nil for the message of the game. An empty one is not sent.
+	Unknown *text.Text
 }
 
 // Worlds makes worlds and knows what each of them has of its own.
@@ -215,6 +226,7 @@ type API struct {
 	guests       guests
 	shelves      shelves
 	panels       panels
+	merchants    map[int32]*container.Trader // of plugins
 	tickets      map[ticketKey]func()
 	unborn       []*entity.Entity // made by plugins and in no level yet
 	expected     *peer            // whose client has no world yet
@@ -266,13 +278,24 @@ func (a *API) Reset() {
 	}
 	if a.game.Recipes != nil {
 		a.game.Recipes.Restore()
+		a.recipesChanged()
 	}
 	a.game.Boards.Reset()
+	if a.game.Atlas != nil {
+		a.game.Atlas.Reset()
+	}
 	a.forget()
+}
+
+func (a *API) recipesChanged() {
+	if tell := a.game.RecipesChanged; tell != nil {
+		tell()
+	}
 }
 
 func (a *API) forget() {
 	a.tickets, a.unborn, a.arriving, a.expected, a.byPlugin = map[ticketKey]func(){}, nil, nil, nil, 0
+	a.merchants = map[int32]*container.Trader{}
 	a.era++
 	a.shelves = shelves{byID: map[int32]*shelf{}, byContent: map[content]*shelf{}, last: a.shelves.last}
 	a.panels = panels{byID: map[int32]*boards.Board{}, last: a.panels.last}

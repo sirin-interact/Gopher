@@ -7,6 +7,8 @@ import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import gopher.value.text.Texts;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -288,6 +290,7 @@ public final class TileTraits {
         private static final String COMPONENT = "minecraft:profile";
         private static final String FIELD = "profile";
         private static final String SOUND = "note_block_sound";
+        private static final String NAME = "custom_name";
 
         private OfSkull() {}
 
@@ -297,6 +300,28 @@ public final class TileTraits {
 
         private static void edit(HostBlockState self, Consumer<SkullMeta> change) {
             TileTraits.edit(self, Material.PLAYER_HEAD, SkullMeta.class, COMPONENT, FIELD, change);
+        }
+
+        public static ResolvableProfile getProfile(HostBlockState self) {
+            return stack(self, Material.PLAYER_HEAD, COMPONENT, FIELD).getData(DataComponentTypes.PROFILE);
+        }
+
+        public static void setProfile(HostBlockState self, ResolvableProfile profile) {
+            HostStack head = Stacks.of(Material.PLAYER_HEAD, 1);
+            if (profile != null) {
+                head.setData(DataComponentTypes.PROFILE, profile);
+            }
+            Object value = head.component(COMPONENT);
+            self.field(FIELD, value == null ? Compound.EMPTY : value);
+        }
+
+        public static Component customName(HostBlockState self) {
+            Object name = self.field(NAME);
+            return name instanceof Compound none && none.isEmpty() ? null : Texts.fromNbt(name);
+        }
+
+        public static void customName(HostBlockState self, Component name) {
+            self.field(NAME, name == null ? Compound.EMPTY : Texts.toNbt(name));
         }
 
         public static boolean hasOwner(HostBlockState self) {

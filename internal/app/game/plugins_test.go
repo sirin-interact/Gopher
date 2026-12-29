@@ -1,6 +1,7 @@
 package game
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -286,6 +287,86 @@ func TestPluginsChangeBlocks(t *testing.T) {
 		}
 		r.people[0].screen.Close(container.ByPlugin)
 	})
+}
+
+func TestPluginsUseBlocksAndLoot(t *testing.T) {
+	d := newDisk(testData())
+	r, _ := startWithPlugins(t, d)
+	a := r.join("Alice")
+	at := geom.BlockPos{X: int32(a.at().X) + 2, Y: 4, Z: int32(a.at().Z)}
+	id := int32(a.person().body.ID)
+	const none = -1
+	r.do(func() {
+		core := r.API().Core()
+		if _, err := core.BlockSet(0, at, stateOf(d.data, "minecraft:chest"), true); err != nil {
+			t.Error(err)
+		}
+		if ok, err := core.PlayerEditSign(id, at, true); ok || err != nil {
+			t.Errorf("a chest as a sign: %v, %v", ok, err)
+		}
+		if ok, err := core.BlockLid(0, at, true); !ok || err != nil {
+			t.Errorf("the lid of a chest: %v, %v", ok, err)
+		}
+		if ok, err := core.BlockFertilize(0, at); ok || err != nil {
+			t.Errorf("a chest grows: %v, %v", ok, err)
+		}
+		if n, err := core.BlockPower(0, at, 255, false); n != 0 || err != nil {
+			t.Errorf("a chest has the power %d, %v", n, err)
+		}
+		if ok, _ := core.LootKnown("minecraft:blocks/stone"); !ok {
+			t.Error("a loot table is unknown")
+		}
+		if ok, _ := core.LootKnown("minecraft:nothing"); ok {
+			t.Error("a loot table that does not exist is known")
+		}
+		where := plugapi.Loc{X: float64(at.X), Y: 4, Z: float64(at.Z)}
+		if list, err := core.LootRoll("minecraft:blocks/stone", where, 5, none, id, 1); len(list) != 1 || err != nil {
+			t.Errorf("loot %v, %v", list, err)
+		}
+		if _, err := core.LootRoll("minecraft:nothing", where, 5, none, none, 0); !errors.Is(err, plugapi.ErrArgument) {
+			t.Errorf("loot of nothing: %v", err)
+		}
+		if _, err := core.WorldTree(where, 200, 1); !errors.Is(err, plugapi.ErrUnsupported) {
+			t.Errorf("a tree that does not exist: %v", err)
+		}
+	})
+}
+
+func TestPluginsCountForThoseWhoAreAway(t *testing.T) {
+	r := startWithHost(t, newDisk(testData()), &host{}, func(o *Options) { o.Statistics = true })
+	id := r.join("Alice").person().body.UUID
+	const kind, walked = "minecraft:custom", "minecraft:walk_one_cm"
+	r.do(func() {
+		core := r.API().Core()
+		if err := core.ServerSetStat(id, kind, walked, 5); err != nil {
+			t.Error(err)
+		}
+		if n, err := core.PlayerStat(int32(r.people[0].body.ID), kind, walked); n != 5 || err != nil {
+			t.Errorf("%d while she is here, %v", n, err)
+		}
+	})
+	count := func(want int32) {
+		t.Helper()
+		r.do(func() {
+			core := r.API().Core()
+			if err := core.ServerSetStat(id, kind, walked, want); err != nil {
+				t.Error(err)
+			}
+			file, err := core.ServerOffline(id)
+			c, _ := file.(*nbt.Compound)
+			all, _ := c.Compound("stats")
+			counts, _ := all.Compound(kind)
+			if n, _ := counts.Int32(walked); n != want || err != nil {
+				t.Errorf("%d, not %d, %v", n, want, err)
+			}
+			if err := core.ServerSetStat([16]byte{1}, kind, walked, 1); !errors.Is(err, plugapi.ErrState) {
+				t.Errorf("somebody who was never here: %v", err)
+			}
+		})
+	}
+	r.run("kick Alice")
+	r.until("the goodbye", func() bool { return r.log.count("left the game") > 0 })
+	count(12)
 }
 
 func TestConsoleOfPlugins(t *testing.T) {

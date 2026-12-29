@@ -31,6 +31,8 @@ type Goods struct {
 	Book     *recipe.Book
 	Loot     *loot.Tables
 	Log      blocks.Logger
+	// Treasure makes a map to a structure of an item in the loot of a container. It may be nil.
+	Treasure func(blocks.Place, item.Stack, loot.Treasure) item.Stack
 
 	table     *block.Table
 	rand      *rand.Rand
@@ -371,10 +373,17 @@ func (g *Goods) Machine(class string) blocks.Machine {
 		o.reach = reachOf(o.Furnace.Reach)
 		return o
 	}
-	if class == "BrewingStandBlock" {
+	switch class {
+	case "BrewingStandBlock":
 		b := &stand{Brewing: container.NewBrewing(g.Book)}
 		b.reach = reachOf(b.Brewing.Reach)
 		return b
+	case "CrafterBlock":
+		return newCrafter(g.Book)
+	case "JukeboxBlock":
+		return newJukebox(g.Items)
+	case "LecternBlock":
+		return newLectern(g.Items)
 	}
 	return nil
 }
@@ -391,6 +400,8 @@ func reachOf(slots func(geom.Face) []inventory.Slot) (reach [6][]blocks.Port) {
 	}
 	return reach
 }
+
+var _, _ blocks.Asking = (*oven)(nil), (*stand)(nil)
 
 type oven struct {
 	*container.Furnace
@@ -489,6 +500,15 @@ func (g *Goods) Roll(l *tick.Level, dst []item.Stack, table key.Key, b *blocks.B
 		return dst
 	}
 	return list
+}
+
+// Sample returns what a table gives at a place on the occasion x. A seed of 0 is a random one.
+func (g *Goods) Sample(l *tick.Level, at geom.BlockPos, table key.Key, seed int64, x loot.Context) ([]item.Stack, error) {
+	x.At, x.World, x.Rand = at, site{l}, g.rand
+	if seed != 0 {
+		x.Rand = enchant.NewSeeded(seed)
+	}
+	return g.Loot.Roll(nil, table, &x)
 }
 
 // sherds returns the four sides of a pot. Older versions save their names in the order back, left, right and front, newer ones
@@ -604,6 +624,9 @@ func (g *Goods) Roast(s item.Stack) (item.Stack, int32, key.Key, bool) {
 // Fill scatters the loot over the free slots.
 func (g *Goods) Fill(at blocks.Place, table key.Key, seed int64, into blocks.Inventory) {
 	x := &loot.Context{At: at.Pos, World: site{at.Level}, Rand: g.rand}
+	if g.Treasure != nil {
+		x.Treasure = func(s item.Stack, want loot.Treasure) item.Stack { return g.Treasure(at, s, want) }
+	}
 	if seed != 0 {
 		x.Rand = enchant.NewSeeded(seed)
 	}

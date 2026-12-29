@@ -2,30 +2,38 @@ package config
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"go.yaml.in/yaml/v3"
 )
 
 // Global is paper-global.yml.
 type Global struct {
 	Save struct{ Players, Stats, Advancements bool }
 
+	DisabledAdvancements []string // names, "minecraft:*" or "*"
+	StrictAdvancements   bool     // worlds of plugins do not count as the dimension whose type they have
+
 	MovedTooQuickly  float64 // multiplier of the allowed speed
 	MovedWrongly     float64 // tolerated squared distance
 	PlayerCollisions bool
-	ChunkRates       ChunkRates
-	MatchClientView  bool // send no more chunks than the client's own view distance
+	ChunkRate        float64 // chunks that a player gets in a second, negative for no limit
 
-	TabCompletion       bool
-	NamespacedCommands  bool // list "plugin:command" too
-	SilentCommandBlocks bool
-	LogCommands         bool
-	ConsoleMayAll       bool // the console has every permission
-	Debug               bool
+	TabCompletion      bool
+	NamespacedCommands bool // list "plugin:command" too
+	LogCommands        bool
+	ConsoleMayAll      bool     // the console has every permission
+	FreeCommands       []string // a player may repeat these without end
 
 	Kick         Kick
-	NoPermission text.Text
+	NoPermission string // in MiniMessage
+	Unknown      *Reply // to a command that nobody knows, nil for the message of the game
+
+	Highest       map[string]float64 // of attributes, where it is not that of the game
+	Timeout       time.Duration      // after which a server that hangs is ended, 0 for never
+	RestartScript string
 
 	AutoSaveInterval   int // ticks between saves of players and global data, 0 for never
 	CompressionLevel   int // -1 for the default of the library
@@ -48,13 +56,16 @@ type Global struct {
 	Velocity, BungeeCord Forwarding
 }
 
-// ChunkRates limits chunks per player and second. A negative value stands for no limit.
-type ChunkRates struct{ Generate, Load, Send float64 }
-
 // Kick holds what a player reads when the connection ends. A zero OutdatedClient or OutdatedServer stands for the message of the game.
 type Kick struct {
-	AuthenticationDown, ConnectionThrottle, FlyingPlayer, FlyingVehicle      text.Text
+	AuthenticationDown, ConnectionThrottle, FlyingPlayer                     text.Text
 	OutdatedClient, OutdatedServer, Restart, ServerFull, Shutdown, Whitelist text.Text
+}
+
+// Reply is a message in both of its forms. An empty one is not sent.
+type Reply struct {
+	Text  text.Text
+	Codes string // with section signs
 }
 
 // PacketLimit ends connections that send more than Rate packets per second, measured over Interval.
@@ -77,23 +88,20 @@ func (s *settings) global(version string) Global {
 		MovedTooQuickly:  s.decimal("anticheat.moved-too-quickly-multiplier", 10),
 		MovedWrongly:     s.decimal("anticheat.moved-wrongly-threshold", 0.0625),
 		PlayerCollisions: s.flag("collisions.enable-player-collisions", true),
-		ChunkRates: ChunkRates{
-			Generate: s.decimal("chunk-loading-basic.player-max-chunk-generate-rate", -1),
-			Load:     s.decimal("chunk-loading-basic.player-max-chunk-load-rate", 100),
-			Send:     s.decimal("chunk-loading-basic.player-max-chunk-send-rate", 75),
-		},
-		MatchClientView: s.flag("chunk-loading-advanced.auto-config-send-distance", true),
+		ChunkRate:        s.decimal("chunk-loading-basic.player-max-chunk-send-rate", 75),
 
-		TabCompletion:       s.flag("commands.tab-completion", true),
-		NamespacedCommands:  s.flag("commands.send-namespaced-commands", true),
-		SilentCommandBlocks: s.flag("commands.silent-command-block-console", false),
-		LogCommands:         s.flag("logging.command-execution", true),
-		ConsoleMayAll:       s.flag("console.has-all-permissions", false),
-		Debug:               s.flag("logging.debug", false),
+		TabCompletion:      s.flag("commands.tab-completion", true),
+		NamespacedCommands: s.flag("commands.send-namespaced-commands", true),
+		LogCommands:        s.flag("logging.command-execution", true),
+		ConsoleMayAll:      s.flag("console.has-all-permissions", false),
 
 		Kick: s.kick(version),
-		NoPermission: s.message("messages.no-permission", "<red>I'm sorry, but you do not have permission to perform this command. "+
-			"Please contact the server administrators if you believe that this is in error.", ""),
+		NoPermission: s.free("messages.no-permission", "<red>I'm sorry, but you do not have permission to perform this command. "+
+			"Please contact the server administrators if you believe that this is in error."),
+
+		Highest:       s.highest(),
+		Timeout:       time.Duration(max(0, s.number("watchdog.timeout-seconds", 60, -1, math.MaxInt32))) * time.Second,
+		RestartScript: s.free("watchdog.restart-script", "./start.sh"),
 
 		AutoSaveInterval:   s.number("misc.auto-save-interval", 6000, 0, math.MaxInt32),
 		CompressionLevel:   -1,
@@ -131,8 +139,19 @@ func (s *settings) global(version string) Global {
 	g.Save.Players = !s.flag("players.disable-saving", false)
 	g.Save.Stats = !s.flag("stats.disable-saving", false)
 	g.Save.Advancements = !s.flag("advancements.disable-saving", false)
+	g.DisabledAdvancements = s.list("advancements.disabled", []string{}...)
+	g.StrictAdvancements = s.flag("advancements.strict-dimension-check", false)
+	free, commands := s.flag("spam-limiter.commands.enabled", false), s.list("spam-limiter.commands.exclusions", "/skill")
+	if free {
+		g.FreeCommands = commands
+	}
 	if level := s.optional("misc.compression-level", byGame, 0); level.Set {
 		g.CompressionLevel = min(level.Value, 9)
+	}
+	if v, ok := s.find(unknownCommand); ok && v.Kind == yaml.ScalarNode {
+		codes := strings.ReplaceAll(ampersandCodes.ReplaceAllString(v.Value, "§$1"), `\n`, "\n")
+		shown, _ := section.parse(codes)
+		g.Unknown = &Reply{shown, codes}
 	}
 	if g.MinimumAPI == "none" {
 		g.MinimumAPI = ""
@@ -152,7 +171,6 @@ func (s *settings) kick(version string) Kick {
 		AuthenticationDown: s.message("messages.kick.authentication-servers-down", "<lang:multiplayer.disconnect.authservers_down>", ""),
 		ConnectionThrottle: s.message("messages.kick.connection-throttle", "Connection throttled! Please wait before reconnecting.", ""),
 		FlyingPlayer:       s.message("messages.kick.flying-player", "<lang:multiplayer.disconnect.flying>", ""),
-		FlyingVehicle:      s.message("messages.kick.flying-vehicle", "<lang:multiplayer.disconnect.flying>", ""),
 		OutdatedClient:     outdated("messages.kick.outdated-client", "<lang:multiplayer.disconnect.outdated_client>"),
 		OutdatedServer:     outdated("messages.kick.outdated-server", "<lang:multiplayer.disconnect.outdated_server>"),
 		Restart:            s.message("messages.kick.restart", "Server is restarting", ""),
@@ -160,4 +178,28 @@ func (s *settings) kick(version string) Kick {
 		Shutdown:           s.message("messages.kick.shutdown", "<lang:multiplayer.disconnect.server_shutdown>", ""),
 		Whitelist:          s.message("messages.kick.whitelist", "<lang:multiplayer.disconnect.not_whitelisted>", ""),
 	}
+}
+
+// highest reads the limits of attributes. Those of the game are left out.
+func (s *settings) highest() map[string]float64 {
+	out := map[string]float64{}
+	known := map[string]float64{"minecraft:attack_damage": 2048, "minecraft:max_absorption": 2048, "minecraft:max_health": 1024, "minecraft:movement_speed": 1024}
+	for name, usual := range known {
+		if most := s.decimal("attributes.overrides."+name+".max", usual); most != usual {
+			out[name] = most
+		}
+	}
+	if others, ok := s.find("attributes.overrides"); ok {
+		entries(others.Node, func(name string, n *yaml.Node) {
+			if known[name] != 0 {
+				return
+			}
+			if v := child(n, "max"); v != nil {
+				if most, err := (value{v, others.in, name}).decimal(); err == nil {
+					out[name] = most
+				}
+			}
+		})
+	}
+	return out
 }

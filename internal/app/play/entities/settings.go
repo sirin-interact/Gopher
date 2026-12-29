@@ -1,0 +1,152 @@
+package entities
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// Settings is what the owner of a server decides about the beings and things of one level.
+type Settings struct {
+	// Merge is how far apart equal items flow together, sideways between their boxes. MergeOrbs is the same for new
+	// experience, 0 to leave that to the orbs.
+	Merge, MergeOrbs float64
+
+	// What lies around vanishes after so many ticks.
+	ItemLife                            int32
+	ItemLives                           map[key.Key]int32 // of some items
+	ArrowLife, FreeArrowLife, MobArrows int32             // those of players, from creative mode and of everybody else
+	TridentLife                         int32
+
+	Hunger Hunger
+
+	VoidDamage float32
+	VoidDepth  float64  // blocks below the level where it begins
+	Ceiling    *float64 // height from which on there is void too, nil for none
+
+	Pushes int32 // beings that push one in a tick
+
+	SpawnReach int32 // chunks around a player in which beings appear
+	Shared     bool  // all players share one limit instead of having their own
+	SpawnLight int32 // most light of blocks that monsters stand, below 0 for that of the dimension
+	Groups     map[string]Group
+}
+
+// Group is a category of mobs, such as "monster". Values below 0 stand for those of the game.
+type Group struct {
+	Limit      int32 // for each player
+	Every      int32 // ticks between the attempts, 0 for never
+	Stay, Gone int32 // blocks from a player: they never vanish within the first, and at once beyond the second
+}
+
+// Hunger is the exhaustion that actions cost.
+type Hunger struct {
+	Hit, Jump, SprintJump, Heal float32
+	Sprint, Swim, Walk          float32 // per block
+}
+
+// Usual are the settings of the game.
+func Usual() Settings {
+	return Settings{
+		Merge: 0.5, ItemLife: thingLife, ArrowLife: arrowLife, FreeArrowLife: arrowLife, MobArrows: arrowLife, TridentLife: arrowLife,
+		Hunger:     Hunger{Hit: attackCost, Jump: jumpCost, SprintJump: sprintJumpCost, Heal: healCost, Sprint: sprintCost, Swim: swimCost},
+		VoidDamage: voidDamage, VoidDepth: voidDepth, Pushes: mostPushes, SpawnReach: spawnReach, SpawnLight: -1,
+	}
+}
+
+func (s *Entities) settingsOf(l *tick.Level) Settings {
+	if s.env.Settings == nil {
+		return Usual()
+	}
+	return s.env.Settings(l)
+}
+
+// settle takes over the settings of a level when it is made.
+func (r *room) settle(s *Entities, set Settings) {
+	r.set = set
+	if set.SpawnLight >= 0 {
+		r.gloom.blocks = uint8(min(set.SpawnLight, 15))
+	}
+	r.lives = nil
+	for name, life := range set.ItemLives {
+		if id := s.data.ID("minecraft:item", name); id != registry.None {
+			if r.lives == nil {
+				r.lives = map[registry.ID]int32{}
+			}
+			r.lives[id] = life
+		}
+	}
+	r.groups = append(r.groups[:0], s.data.Categories...)
+	r.every = make([]int32, len(r.groups))
+	for i := range r.groups {
+		c := &r.groups[i]
+		if r.every[i] = 1; c.Persistent {
+			r.every[i] = animalsEvery
+		}
+		own, ok := set.Groups[c.Name]
+		if !ok {
+			continue
+		}
+		if own.Limit >= 0 && c.Cap >= 0 {
+			c.Cap = own.Limit
+		}
+		if own.Every >= 0 {
+			r.every[i] = own.Every
+		}
+		if own.Stay >= 0 {
+			c.Stay = own.Stay
+		}
+		if own.Gone >= 0 {
+			c.Vanish = own.Gone
+		}
+	}
+}
+
+// attempts is how often a category has its turn in the ticks that a region makes up for.
+func (r *room) attempts(group int, now uint64) (n int) {
+	every := uint64(r.every[group])
+	if every == 0 {
+		return 0
+	}
+	now += spawnTurns * every // which keeps the difference and is never less than 0 below
+	return int(now/every - (now-spawnTurns)/every)
+}
+
+// void reports whether a height is so far outside of the level that everything ends there.
+func (r *room) void(y float64) bool {
+	return y < float64(r.Dim.MinY)-r.set.VoidDepth || r.set.Ceiling != nil && y >= *r.set.Ceiling
+}
+
+func (r *room) itemLife(item registry.ID) int32 {
+	if life, ok := r.lives[item]; ok {
+		return life
+	}
+	return r.set.ItemLife
+}
+
+// hunger is what the level of a player says about exhaustion.
+func (s *Entities) hunger(p *Player) *Hunger { return &s.roomOf(p.Entity).set.Hunger }
+
+// absorb takes the orbs around a place away, where the settings want one large orb instead, and returns their points.
+func (s *Entities) absorb(r *room, at geom.Vec3) (points int32) {
+	reach := r.set.MergeOrbs
+	if reach <= 0 {
+		return 0
+	}
+	var near []*entity.Entity
+	r.ents.InBox(entity.Grow(geom.AABB{Min: at, Max: at}, reach, reach, reach), func(x *entity.Entity) bool {
+		if o, ok := x.Logic.(*Orb); ok && int64(points)+int64(o.Value)*int64(o.Count) <= mostInOrb {
+			points += o.Value * o.Count
+			near = append(near, x)
+		}
+		return true
+	})
+	for _, x := range near {
+		s.exit(x, entity.Discarded)
+	}
+	return points
+}
+
+const mostInOrb = 32767 // that a saved orb can hold

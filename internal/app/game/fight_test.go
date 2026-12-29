@@ -419,7 +419,7 @@ func TestPortalsOfEveryVersion(t *testing.T) {
 		}
 		r.until("the nether", func() bool { return level() == theNether })
 		a.confirm()
-		if len(*passages) != 1 || (*passages)[0].Cause != "NETHER_PORTAL" || !(*passages)[0].Create || (*passages)[0].Search != netherReach {
+		if len(*passages) != 1 || (*passages)[0].Cause != "NETHER_PORTAL" || !(*passages)[0].Create || (*passages)[0].Search != 128/netherScale {
 			t.Errorf("the plugins heard of %+v", *passages)
 		}
 		r.until("the pig", func() (found bool) {

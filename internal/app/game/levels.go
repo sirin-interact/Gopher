@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/sirin-interact/gopher/internal/app/chunks"
+	"github.com/sirin-interact/gopher/internal/app/play/cartography"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -44,10 +45,12 @@ type levels struct {
 	off  bool // no saves between ticks
 
 	structures bool // new chunks get villages and the like
+	first      *world.Dimension
 
 	mu      sync.Mutex // held while files are written
 	written uint64
 	stored  map[storedKey][]byte // what the files hold
+	maps    map[key.Key]uint64   // editions in the files
 	states  map[*world.Dimension]port.WorldState
 	dropped map[*world.Dimension]uint64 // by the last snapshot that may still know them
 	closed  bool
@@ -75,6 +78,7 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 		return nil, errors.New("the level has no overworld")
 	}
 	main := info.Dimensions[0]
+	s.first = main
 	settings, err := s.Saved(main, genSettings)
 	if err != nil {
 		return nil, err
@@ -101,6 +105,10 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 		return nil, err
 	}
 	g.loadBoard(saved)
+	if saved, err = s.Saved(main, cartography.LastNumber); err != nil {
+		return nil, err
+	}
+	g.atlas.Open(saved)
 	info.Difficulty = g.opt.Difficulty
 	s.info = info
 	return info, nil
@@ -149,6 +157,7 @@ type snapshot struct {
 	seq    uint64
 	info   port.LevelInfo
 	data   []savedData
+	maps   []cartography.Unsaved
 	states map[*world.Dimension]port.WorldState
 }
 
@@ -162,8 +171,12 @@ func (s *levels) take() *snapshot {
 	s.seq++
 	t := &snapshot{seq: s.seq, info: *s.info, states: map[*world.Dimension]port.WorldState{}}
 	t.info.Raw = s.info.Raw.Clone()
+	t.maps = s.game.atlas.Unsaved()
 	clocks := s.game.saveClocks()
 	t.data = append(t.data, savedData{s.game.main().dim, boardData, s.game.boards.Main().Save()})
+	for name, body := range s.game.commands.Storages() {
+		t.data = append(t.data, savedData{s.game.main().dim, name, body})
+	}
 	// Vanilla has one file for all dimensions where Paper has several. The overworld comes last, so that it counts there.
 	for _, l := range slices.Backward(slices.Collect(s.game.all())) {
 		t.data = append(t.data, savedData{l.dim, rulesData, l.saveRules(s.game.data)}, savedData{l.dim, clocksData, clocks}, savedData{l.dim, borderData, l.saveBorder()})
@@ -203,8 +216,12 @@ func (s *levels) changed(data []savedData) (list []savedData) {
 func (s *levels) write(t *snapshot) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || t.seq <= s.written {
+	if s.closed {
 		return nil
+	}
+	lost := s.writeMaps(t.maps)
+	if t.seq <= s.written {
+		return lost
 	}
 	t.data = slices.DeleteFunc(t.data, func(d savedData) bool { return s.isDropped(d.dim) })
 	t.info.Dimensions = slices.DeleteFunc(slices.Clone(t.info.Dimensions), func(d *world.Dimension) bool { return s.isDropped(d) })
@@ -218,12 +235,31 @@ func (s *levels) write(t *snapshot) error {
 		}
 		s.stored[at] = nbt.Encode(nil, "", d.body)
 	}
-	if err := errors.Join(append(errs, s.LevelStore.Save(&t.info))...); err != nil {
+	if err := errors.Join(append(errs, s.LevelStore.Save(&t.info), lost)...); err != nil {
 		return err
 	}
 	s.written = t.seq
 	maps.DeleteFunc(s.dropped, func(_ *world.Dimension, last uint64) bool { return last <= t.seq })
 	return nil
+}
+
+// writeMaps also writes those of an old snapshot, because a newer one leaves out what is on its way.
+func (s *levels) writeMaps(list []cartography.Unsaved) error {
+	var errs []error
+	for _, m := range list {
+		if m.Edition > s.maps[m.Name] {
+			if err := s.PutSaved(s.first, m.Name, m.Body); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			if s.maps == nil {
+				s.maps = map[key.Key]uint64{}
+			}
+			s.maps[m.Name] = m.Edition
+		}
+		s.game.opt.Engine.Post(m.Written)
+	}
+	return errors.Join(errs...)
 }
 
 func (s *levels) isDropped(d *world.Dimension) bool {

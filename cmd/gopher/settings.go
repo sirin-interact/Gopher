@@ -1,0 +1,125 @@
+package main
+
+import (
+	"strings"
+	"time"
+
+	"github.com/sirin-interact/gopher/internal/adapter/config"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// beingsOf translates the settings of a world for everything that moves.
+func beingsOf(w *config.World, dim key.Key) entities.Settings {
+	arrows := int32(w.ArrowDespawnTicks)
+	orUsual := func(n config.Int) int32 {
+		if n.Set {
+			return int32(n.Value)
+		}
+		return arrows
+	}
+	s := entities.Settings{
+		Merge: w.ItemMergeRadius, MergeOrbs: w.OrbMergeRadius,
+		ItemLife: int32(w.ItemDespawnTicks), ArrowLife: arrows, FreeArrowLife: orUsual(w.Arrows.Creative), MobArrows: orUsual(w.Arrows.OfMobs), TridentLife: orUsual(w.Arrows.Trident),
+		Hunger: entities.Hunger{
+			Hit: float32(w.Hunger.Combat), Jump: float32(w.Hunger.JumpWalk), SprintJump: float32(w.Hunger.JumpSprint), Heal: float32(w.Hunger.Regeneration),
+			Sprint: float32(w.Hunger.Sprint), Swim: float32(w.Hunger.Swim), Walk: float32(w.Hunger.Other),
+		},
+		VoidDamage: float32(w.VoidDamage), VoidDepth: -w.VoidDamageOffset, Pushes: int32(w.MaxEntityCollisions),
+		SpawnReach: int32(min(w.Spawning.Range, w.SimulationDistance)), Shared: !w.Spawning.PerPlayer, SpawnLight: int32(orElse(w.Spawning.MaxLight, -1)),
+		Groups: map[string]entities.Group{},
+	}
+	if dim == nether && w.NetherCeilingDamage.Set {
+		height := float64(w.NetherCeilingDamage.Value)
+		s.Ceiling = &height
+	}
+	if w.OwnDespawnTicks.Enabled {
+		s.ItemLives = map[key.Key]int32{}
+		for name, ticks := range w.OwnDespawnTicks.Ticks {
+			s.ItemLives[canonical(name)] = int32(ticks)
+		}
+	}
+	for name, far := range w.Spawning.Despawn {
+		g := entities.Group{Limit: -1, Every: -1, Stay: int32(orElse(far.Soft, -1)), Gone: int32(orElse(far.Hard, -1))}
+		if limit, ok := w.Spawning.Limits[name]; ok {
+			g.Limit, g.Every = int32(limit), int32(w.Spawning.Ticks[name])
+		}
+		s.Groups[name] = g
+	}
+	return s
+}
+
+func orElse(n config.Int, other int) int {
+	if n.Set {
+		return n.Value
+	}
+	return other
+}
+
+// canonical lets the settings leave out the namespace of the game.
+func canonical(name string) key.Key {
+	if strings.Contains(name, ":") {
+		return key.Key(name)
+	}
+	return key.MC(name)
+}
+
+// plants leads from the names of the settings to the blocks.
+var plants = map[string][]key.Key{
+	"bamboo": {"minecraft:bamboo", "minecraft:bamboo_sapling"}, "beetroot": {"minecraft:beetroots"}, "cactus": {"minecraft:cactus"},
+	"cane": {"minecraft:sugar_cane"}, "carrot": {"minecraft:carrots"}, "cave-vines": {"minecraft:cave_vines"}, "cocoa": {"minecraft:cocoa"},
+	"glow-berry": {blocks.CaveFruit}, "kelp": {"minecraft:kelp"}, "melon": {"minecraft:melon_stem"},
+	"mushroom": {"minecraft:brown_mushroom", "minecraft:red_mushroom"}, "nether-wart": {"minecraft:nether_wart"},
+	"pitcher-plant": {"minecraft:pitcher_crop"}, "potato": {"minecraft:potatoes"}, "pumpkin": {"minecraft:pumpkin_stem"},
+	"sapling": {blocks.AnySapling}, "sweet-berry": {"minecraft:sweet_berry_bush"}, "torch-flower": {"minecraft:torchflower_crop"},
+	"twisting-vines": {"minecraft:twisting_vines"}, "vine": {"minecraft:vine"}, "weeping-vines": {"minecraft:weeping_vines"}, "wheat": {"minecraft:wheat"},
+}
+
+const usualGrowth = 100 // percent
+
+// blocksOf translates the settings of a world for everything that stands.
+func blocksOf(w *config.World) blocks.Settings {
+	s := blocks.Settings{
+		MostTNT: max(w.MaxTNTPerTick, 0), BlockTicks: w.BlockTicks, FluidTicks: w.FluidTicks,
+		Grass: int32(w.GrassSpread), DryFarm: int32(w.DryFarmland), WetFarm: int32(w.WetFarmland),
+		Cane: int32(w.Heights.Cane), Cactus: int32(w.Heights.Cactus), Bamboo: int32(w.Heights.Bamboo), Tops: int32(w.Heights.BambooLeast),
+		HopperPause: int32(w.Hopper.Transfer), HopperCheck: int32(w.Hopper.Check), HopperAmount: int32(w.Hopper.Amount), HopperQuiet: w.Hopper.Silent,
+		NoFrost: !w.IceAndSnow, FireDelay: int32(w.FireTicks), PortalReach: int32(w.PortalCreateRadius),
+	}
+	for name, percent := range w.Growth {
+		if percent == usualGrowth {
+			continue
+		}
+		if s.Growth == nil {
+			s.Growth = map[key.Key]int{}
+		}
+		for _, block := range plants[name] {
+			s.Growth[block] = percent
+		}
+	}
+	return s
+}
+
+// raiseLimits changes how high the values of attributes can get.
+func raiseLimits(d *registry.Data, highest map[string]float64) (unknown []string) {
+	for name, most := range highest {
+		id := d.ID("minecraft:attribute", canonical(name))
+		if id == registry.None || int(id) >= len(d.Attributes) {
+			unknown = append(unknown, name)
+			continue
+		}
+		d.Attributes[id].Max = max(most, d.Attributes[id].Min)
+	}
+	return unknown
+}
+
+// packetLimit is the stricter one of the two that the files can have.
+func packetLimit(c *config.Config) (rate float64, interval time.Duration) {
+	rate, interval = c.PacketLimit.Rate, c.PacketLimit.Interval
+	if own := float64(c.PacketRate); own > 0 && (rate <= 0 || interval <= 0 || own < rate) {
+		return own, time.Second
+	}
+	return rate, interval
+}

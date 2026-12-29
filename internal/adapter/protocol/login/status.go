@@ -17,7 +17,7 @@ import (
 
 type statusJSON struct {
 	Description json.RawMessage `json:"description,omitempty"`
-	Players     statusPlayers   `json:"players"`
+	Players     *statusPlayers  `json:"players,omitempty"`
 	Version     statusVersion   `json:"version"`
 	Favicon     string          `json:"favicon,omitempty"`
 	SecureChat  bool            `json:"enforcesSecureChat,omitempty"`
@@ -86,19 +86,24 @@ func (s *Server) status(ctx context.Context, c *stream, h intention, remote neti
 
 func (s *Server) statusResponse(reply port.StatusReply) ([]byte, error) {
 	v := statusJSON{
-		Players:    statusPlayers{Max: reply.Max, Online: reply.Online},
 		Version:    statusVersion{Name: reply.VersionName, Protocol: s.Data.Version.Protocol},
 		SecureChat: reply.EnforcesSecure,
 		Contact:    reply.Contact,
+	}
+	if reply.Online >= 0 {
+		v.Players = &statusPlayers{Max: reply.Max, Online: reply.Online}
+		for _, p := range reply.Sample {
+			v.Players.Sample = append(v.Players.Sample, statusPlayer{dashed(p.ID), p.Name})
+		}
+	}
+	if reply.Protocol != 0 {
+		v.Version.Protocol = reply.Protocol
 	}
 	if v.Version.Name == "" {
 		v.Version.Name = s.Data.Version.Name
 	}
 	if reply.MOTD.Value != nil {
 		v.Description = appendJSON(nil, reply.MOTD.Value)
-	}
-	for _, p := range reply.Sample {
-		v.Players.Sample = append(v.Players.Sample, statusPlayer{dashed(p.ID), p.Name})
 	}
 	if len(reply.Icon) > 0 {
 		v.Favicon = "data:image/png;base64," + base64.StdEncoding.EncodeToString(reply.Icon)
