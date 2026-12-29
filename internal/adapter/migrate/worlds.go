@@ -250,13 +250,9 @@ func (t *takeover) leave() error {
 }
 
 func hasChunks(dir string) bool {
-	folders := []string{dir, filepath.Join(dir, nether.old), filepath.Join(dir, theEnd.old)}
-	for _, s := range []string{overworld, nether.folder, theEnd.folder} {
-		folders = append(folders, filepath.Join(dir, filepath.FromSlash(s)))
-	}
-	return slices.ContainsFunc(folders, func(folder string) bool {
-		files, err := os.ReadDir(filepath.Join(folder, "region"))
-		return err != nil && !errors.Is(err, fs.ErrNotExist) || len(files) > 0
+	return slices.ContainsFunc(regionFolders(dir), func(folder string) bool {
+		files, err := os.ReadDir(folder)
+		return err != nil || len(files) > 0
 	})
 }
 
