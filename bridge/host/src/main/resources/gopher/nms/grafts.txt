@@ -125,6 +125,7 @@ java.lang.Object lentWorld
 LevelChunkSection[] getSections() = LevelChunks.sections
 LevelChunkSection getSection(int) = LevelChunks.section
 int getHeight(net.minecraft.world.level.levelgen.Heightmap$Types, int, int) = LevelChunks.height with official
+net.minecraft.world.level.levelgen.Heightmap getOrCreateHeightmapUnprimed(net.minecraft.world.level.levelgen.Heightmap$Types) = LevelChunks.heightmap with official
 
 in LevelChunk
 net.minecraft.world.level.block.state.BlockState getBlockState(net.minecraft.core.BlockPos) = LevelChunks.blockState with official
@@ -210,6 +211,10 @@ int getExpDrop(net.minecraft.world.level.block.state.BlockState, net.minecraft.s
 
 in MinecraftServer
 CraftServer server
+double[] recentTps
+ca.spottedleaf.common.time.TickData tickTimes5s
+ca.spottedleaf.common.time.TickData tickTimes10s
+ca.spottedleaf.common.time.TickData tickTimes60s
 java.util.Queue processQueue
 void execute(java.lang.Runnable) = Handles.execute
 static MinecraftServer getServer() = Handles.anyServer
@@ -261,6 +266,38 @@ boolean tryAddFreshEntityWithPassengers(Entity, org.bukkit.event.entity.Creature
 net.minecraft.world.level.saveddata.maps.MapItemSavedData getMapData(net.minecraft.world.level.saveddata.maps.MapId) = MapAccess.of
 void setMapData(net.minecraft.world.level.saveddata.maps.MapId, net.minecraft.world.level.saveddata.maps.MapItemSavedData) = MapAccess.put
 org.bukkit.craftbukkit.CraftWorld getWorld() = Handles.worldOf
+io.papermc.paper.world.saveddata.PaperLevelOverrides serverLevelData
+long getSeed() = LevelAccess.seed
+net.minecraft.world.level.border.WorldBorder getWorldBorder() = LevelAccess.border
+net.minecraft.core.Holder getUncachedNoiseBiome(int, int, int) = LevelAccess.biome
+java.lang.Object chunkSystem
+ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler moonrise$getChunkTaskScheduler() = ChunkSystem.scheduler
+
+class io.papermc.paper.world.saveddata.PaperLevelOverrides
+java.lang.Object level
+net.minecraft.world.level.storage.LevelData$RespawnData getRespawnData() = LevelAccess.respawn
+
+in net.minecraft.world.level.storage.LevelStorageSource$LevelStorageAccess
+java.nio.file.Path getDimensionPath(net.minecraft.resources.ResourceKey) = StandIns.worldFolder
+
+class ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler
+ca.spottedleaf.concurrentutil.lock.ReentrantAreaLock schedulingLockArea
+ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkHolderManager chunkHolderManager
+
+class ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkHolderManager
+java.lang.Object level
+ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder getChunkHolder(int, int) = ChunkSystem.holder
+
+class ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder
+java.lang.Object level
+int chunkX
+int chunkZ
+ChunkAccess getChunkIfPresent(net.minecraft.world.level.chunk.status.ChunkStatus) = ChunkSystem.present
+ChunkAccess getChunkIfPresentUnchecked(net.minecraft.world.level.chunk.status.ChunkStatus) = ChunkSystem.present
+
+interface ca.spottedleaf.moonrise.common.PlatformHooks
+static ca.spottedleaf.moonrise.common.PlatformHooks get() = ChunkSystem.hooks
+void scheduleChunkLoad(net.minecraft.server.level.ServerLevel, int, int, net.minecraft.world.level.chunk.status.ChunkStatus, boolean, ca.spottedleaf.concurrentutil.util.Priority, java.util.function.Consumer)
 
 in org.bukkit.craftbukkit.CraftWorld
 net.minecraft.server.level.ServerLevel getHandle() = Handles.level
@@ -317,6 +354,7 @@ abstract CraftEntity extends gopher.boot.HostSender
 CraftServer server
 Entity entity
 Entity getHandle() = Handles.entity
+org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer getPersistentDataContainer() = Handles.dataOf
 
 abstract CraftLivingEntity extends gopher.live.entity.HostEntity
 net.minecraft.world.entity.LivingEntity getHandle() = Handles.entity

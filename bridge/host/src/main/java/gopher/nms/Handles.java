@@ -175,6 +175,10 @@ public final class Handles {
         }
     }
 
+    public static Object dataOf(Object entity) {
+        return ((org.bukkit.entity.Entity) entity).getPersistentDataContainer();
+    }
+
     public static Object dataTag(Object container) {
         return Bridges.toTag(((DataContainer) container).toNbt());
     }

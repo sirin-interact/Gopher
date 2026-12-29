@@ -9,6 +9,7 @@ import static gopher.nms.Official.set;
 import static gopher.nms.Official.type;
 
 import gopher.live.Live;
+import java.lang.reflect.Field;
 import java.lang.reflect.RecordComponent;
 import java.util.HashMap;
 import java.util.List;
@@ -91,7 +92,7 @@ final class HollowLevels {
         set(level, "random", callStatic(type("util.RandomSource"), "create"));
         set(level, "damageSources", create(type("world.damagesource.DamageSources"), data.access));
         set(level, "levelData", levelData);
-        set(level, "serverLevelData", levelData);
+        setLevelData(level, levelData);
         set(level, "palettedContainerFactory", containers);
         set(level, "chunkSource", chunks);
         set(level, "bukkitWorld", world);
@@ -103,8 +104,23 @@ final class HollowLevels {
         set(chunkMap, "level", level);
         set(chunkMap, "worldGenContext", worldGenContext(level));
         set(level, "entityManager", Newcomers.manager(level));
-        addBiomes(level);
+        addBiomes(level, world);
         return level;
+    }
+
+    /** Paper has a field of the same name, with a type of its own. */
+    private static void setLevelData(Object level, Object levelData) {
+        for (Field field : level.getClass().getDeclaredFields()) {
+            if (field.getName().equals("serverLevelData")) {
+                field.setAccessible(true);
+                Object data = levelData;
+                if (!field.getType().isInstance(levelData)) {
+                    data = allocate(field.getType());
+                    set(data, "level", level);
+                }
+                Official.write(field, level, data);
+            }
+        }
     }
 
     /** Some mobs ask the generator how deep the sea is. */
@@ -145,11 +161,12 @@ final class HollowLevels {
         return ((Optional<?>) call(entries, "get", Bridges.toOfficial(key))).orElseThrow();
     }
 
-    private void addBiomes(Object level) {
+    private static void addBiomes(Object level, World world) {
         Class<?> managerType = type("world.level.biome.BiomeManager");
         Class<?> source = managerType.getConstructors()[0].getParameterTypes()[0];
-        Map<String, Object> answers = Map.of("getNoiseBiome", holder("BIOME", Key.key("plains")));
-        Object manager = create(managerType, Stand.in(source, answers), 0L);
+        Stand.Reply biome = at -> LevelAccess.biome(level, (int) at[0], (int) at[1], (int) at[2]);
+        Map<String, Object> answers = Map.of("getNoiseBiome", biome);
+        Object manager = create(managerType, Stand.in(source, answers), world.getSeed());
         for (String field : new String[] {"biomeManager", "uncachedBiomeResolver"}) {
             if (Official.hasField(level.getClass(), field)) {
                 Class<?> kind = Official.field(level.getClass(), field).getType();

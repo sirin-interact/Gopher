@@ -5,13 +5,16 @@ import static gopher.nms.Official.constant;
 import static gopher.nms.Official.create;
 import static gopher.nms.Official.type;
 
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import net.kyori.adventure.key.Key;
 import org.bukkit.Keyed;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.attribute.Attribute;
+import org.bukkit.block.Biome;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
@@ -23,6 +26,8 @@ import org.bukkit.potion.PotionType;
 
 /** Finds the official counterparts of the constants of the API, and the other way round. Both sides know the same keys. */
 public final class Constants {
+    private static final Map<Biome, Object> BIOMES = new ConcurrentHashMap<>();
+
     private Constants() {}
 
     private static Object holder(String registry, Key key) {
@@ -43,6 +48,11 @@ public final class Constants {
 
     public static Object holderOf(Attribute attribute) {
         return holder("ATTRIBUTE", attribute.key());
+    }
+
+    /** Plugins ask for the biome of every place on a map. */
+    public static Object holderOf(Biome biome) {
+        return BIOMES.computeIfAbsent(biome, ignored -> holder("BIOME", biome.key()));
     }
 
     public static Object holderOf(Enchantment enchantment) {

@@ -3,7 +3,16 @@
 
 without net.minecraft.network.protocol.game.ServerboundAttackPacket
 without net.minecraft.world.item.ItemInstance
+without io.papermc.paper.world.saveddata.PaperLevelOverrides
 
 was net.minecraft.world.level.storage.SavedDataStorage net.minecraft.world.level.storage.DimensionDataStorage
 
 spigot org.bukkit.craftbukkit.v1_21_R7.
+
+in net.minecraft.server.level.ServerLevel
+net.minecraft.world.level.storage.PrimaryLevelData serverLevelData
+net.minecraft.world.level.chunk.ChunkAccess getChunkIfLoadedImmediately(int, int) = LevelChunks.loadedIn
+
+in net.minecraft.world.level.storage.PrimaryLevelData
+java.lang.Object level
+net.minecraft.world.level.storage.LevelData$RespawnData getRespawnData() = LevelAccess.respawn with official

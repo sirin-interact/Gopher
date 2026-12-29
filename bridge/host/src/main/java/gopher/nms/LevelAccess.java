@@ -1,7 +1,9 @@
 package gopher.nms;
 
 import static gopher.nms.Official.call;
+import static gopher.nms.Official.callStatic;
 import static gopher.nms.Official.create;
+import static gopher.nms.Official.get;
 import static gopher.nms.Official.type;
 
 import com.google.gson.JsonObject;
@@ -16,6 +18,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.WorldBorder;
 import org.bukkit.block.Block;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
@@ -79,6 +82,35 @@ public final class LevelAccess {
     public static boolean isLoaded(Object level, Object position) {
         Block block = block(level, position);
         return block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4);
+    }
+
+    public static long seed(Object level) {
+        return world(level).getSeed();
+    }
+
+    /** As it is now. What plugins do to it stays there. */
+    public static Object border(Object level) {
+        WorldBorder ours = world(level).getWorldBorder();
+        Object border = create(type("world.level.border.WorldBorder"));
+        call(border, "setCenter", ours.getCenter().getX(), ours.getCenter().getZ());
+        call(border, "setSize", ours.getSize());
+        return border;
+    }
+
+    /** The numbers count blocks of four by four by four. */
+    public static Object biome(Object level, int x, int y, int z) {
+        return Constants.holderOf(world(level).getBiome(x << 2, y << 2, z << 2));
+    }
+
+    /** What a level has to say about itself: where its spawn is. */
+    public static Object respawn(Object data) {
+        Object level = get(data, "level");
+        if (level == null) {
+            return call(data, Grafts.REPLACED + "getRespawnData");
+        }
+        Location spawn = world(level).getSpawnLocation();
+        return callStatic(type("world.level.storage.LevelData$RespawnData"), "of", call(level, "dimension"),
+                create(type("core.BlockPos"), spawn.getBlockX(), spawn.getBlockY(), spawn.getBlockZ()), spawn.getYaw(), spawn.getPitch());
     }
 
     public static boolean isChunkLoaded(Object chunks, int x, int z) {
