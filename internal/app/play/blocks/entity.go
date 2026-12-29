@@ -253,7 +253,11 @@ func (b *Blocks) readState(c *nbt.Compound, name string) state {
 
 // EntityData returns the saved form of the block entity at a place, or nil.
 func (b *Blocks) EntityData(l *tick.Level, at geom.BlockPos) *nbt.Compound {
-	e := b.of(l).entity(at)
+	return SavedEntity(b.of(l).entity(at))
+}
+
+// SavedEntity returns what a block entity knows in its saved form, or nil without one. Its place is not part of it.
+func SavedEntity(e *world.BlockEntity) *nbt.Compound {
 	if e == nil {
 		return nil
 	}

@@ -1,6 +1,7 @@
 package gopher.live;
 
 import gopher.gen.PackInfo;
+import gopher.plugin.DatapackShelf;
 import gopher.value.text.Texts;
 import io.papermc.paper.datapack.Datapack;
 import io.papermc.paper.datapack.DatapackSource;
@@ -18,7 +19,7 @@ record HostDatapack(PackInfo info) implements Datapack {
 
     @Override
     public Component getTitle() {
-        return Component.text(info.name());
+        return DatapackShelf.title(info.name());
     }
 
     @Override
@@ -43,7 +44,7 @@ record HostDatapack(PackInfo info) implements Datapack {
 
     @Override
     public DatapackSource getSource() {
-        return info.own() ? DatapackSource.BUILT_IN : DatapackSource.WORLD;
+        return DatapackShelf.source(info.source());
     }
 
     @Override

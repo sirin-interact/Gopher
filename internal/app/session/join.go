@@ -13,39 +13,29 @@ import (
 )
 
 // Join brings an admitted player into the game. It runs on the goroutine of the connection.
-func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (port.Inbox, error) {
+func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (_ port.Inbox, err error) {
 	id := who.Profile.ID
 	given, err := s.passes.use(id, link.Remote())
+	if v := given.visitor; v != nil {
+		v.enters()
+		defer func() {
+			v.expire()
+			v.depart(err == nil)
+		}()
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer s.passes.done(id)
-	if slices.ContainsFunc(s.Players(), func(p *Player) bool { return p.profile.ID == id }) {
-		if err := s.opt.Loop.Ask(ctx, func() { s.evict(id) }); err != nil {
-			return nil, err
-		}
+	if err := s.evictFrom(ctx, id); err != nil {
+		return nil, err
 	}
-	saved, err := s.saves.load(ctx, id)
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	if err != nil {
-		s.log.Errorf("The data of %s cannot be read, so the player cannot join: %v", who.Profile.Name, err)
-		return nil, refusal("the player data cannot be read", "multiplayer.disconnect.invalid_player_data")
-	}
-	attempt := port.LoginAttempt{Profile: who.Profile, Remote: link.Remote(), Host: given.host, Transferred: given.moved}
-	bring, reason, err := s.events.Arriving(ctx, attempt, who.Settings, !port.HasPlayed(saved), func() (at Place, err error) {
-		err = s.opt.Loop.Ask(ctx, func() { at = s.opt.Game.Place(saved) })
-		return at, err
-	})
+	saved, bring, err := s.belongings(ctx, who.Profile, given.visitor)
 	if err != nil {
 		return nil, err
 	}
-	if reason.Value != nil {
-		s.turnedAway(attempt, reason)
-		return nil, &ending{reason, errRefused}
-	}
-	p := &Player{s: s, link: link, profile: who.Profile, brand: who.Brand, settings: who.Settings, forced: given.forced, bring: bring}
+	given.visitor = nil
+	p := &Player{s: s, link: link, profile: who.Profile, brand: who.Brand, settings: who.Settings, given: given, bring: bring}
 	p.ctx, p.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	p.unlisted.Store(!who.Settings.Listed)
 	if err := s.arrive(ctx, func() error { return s.enter(p, saved, given.opening) }); err != nil {
@@ -55,12 +45,32 @@ func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (po
 	return p, nil
 }
 
+// belongings returns what was made ready for a visitor. Others and those who took too long have to wait for the disk.
+func (s *Service) belongings(ctx context.Context, who port.Profile, v *Visitor) (saved *nbt.Compound, bring func(*Place), err error) {
+	if v != nil {
+		if bring = v.bring; v.loan != nil {
+			if saved, ok := s.saves.use(v.loan); ok {
+				return saved, bring, nil
+			}
+		}
+	}
+	for {
+		l, _, err := s.borrow(ctx, who)
+		if err != nil {
+			return nil, nil, err
+		}
+		if saved, ok := s.saves.use(l); ok {
+			return saved, bring, nil
+		}
+	}
+}
+
 // enter puts a player into the world and tells the client about it, in the order the game expects.
 func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	if !s.gate.stillOpen(opening) {
 		return s.closed()
 	}
-	if !p.forced {
+	if !p.given.forced {
 		// others may have come or been banned while the client was being configured
 		login, verdict := port.LoginAttempt{Profile: p.profile, Remote: p.link.Remote()}, port.Admission{OK: true, Profile: p.profile}
 		if s.judge(login, &verdict); !verdict.OK {
@@ -106,7 +116,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	p.arrive()
 
 	at := p.body.Body.Pos
-	s.log.Infof("%s logged in with entity id %d at (%v, %v, %v)", s.nameFor(p.profile.Name, p.link.Remote()), p.body.ID, at.X, at.Y, at.Z)
+	s.log.Infof("%s logged in with entity id %d at ([%s]%v, %v, %v)", s.nameFor(p.profile.Name, p.link.Remote()), p.body.ID, s.opt.WorldName(p.level), at.X, at.Y, at.Z)
 	message := coloured("yellow", "multiplayer.player.joined", s.opt.NameOf(p))
 	s.events.Joined(p, &message)
 	if p.gone {
@@ -244,7 +254,9 @@ func (p *Player) Reconfigure() {
 	p.inbox.pause()
 	p.returns = true
 	p.s.leave(p, "Reconfiguring")
-	p.s.passes.give(p.profile.ID, p.link.Remote(), pass{opening: opening, forced: p.forced})
+	given := p.given
+	given.opening = opening
+	p.s.passes.give(p.profile.ID, p.link.Remote(), given)
 	if f := p.s.opt.Publisher.Frame(&out.Reconfigure{}); f != nil {
 		p.link.Queue(f)
 		p.s.opt.Publisher.Flush(p.link)

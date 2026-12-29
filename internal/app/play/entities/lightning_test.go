@@ -20,6 +20,7 @@ type struckGround struct {
 }
 
 func (*struckGround) Reacts(registry.ID) (inside, under, hit bool)                            { return false, false, false }
+func (*struckGround) Douse(*tick.Level, geom.BlockPos, *entity.Entity)                        {}
 func (*struckGround) Inside(*tick.Level, *entity.Entity)                                      {}
 func (*struckGround) Strike(*tick.Level, geom.BlockPos, geom.Face, geom.Vec3, *entity.Entity) {}
 func (g *struckGround) Discharge(_ *tick.Level, at geom.BlockPos, _ *entity.Entity) {

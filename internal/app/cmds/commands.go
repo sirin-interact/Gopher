@@ -53,7 +53,7 @@ type Env struct {
 	Saver       Saver
 	Stop        func()
 	Restart     func()
-	Plugins     Plugins
+	Settings    Settings
 	Forced      Forced
 	Pace        Pace
 	Locator     Locator
@@ -65,9 +65,10 @@ type Env struct {
 	Packs       Packs                   // nil when the datapacks stay as they are
 	// Reach waits until the chunk around a place is there.
 	Reach    func(*tick.Level, geom.Vec3) error
-	Version  string     // of Gopher
-	Discreet bool       // operators do not read what the console does
-	Unknown  *text.Text // replaces the answer to a command that nobody knows; an empty one is not sent
+	Version  string        // of Gopher
+	Newer    func() string // tells about a newer release, empty when there is none; may be nil
+	Discreet bool          // operators do not read what the console does
+	Unknown  *text.Text    // replaces the answer to a command that nobody knows; an empty one is not sent
 	Parts
 
 	Advancements Advancements
@@ -296,4 +297,9 @@ func units(s string) int {
 		n += utf16.RuneLen(r)
 	}
 	return n
+}
+
+// Reconfigure changes who reads what the console does, and the answer to a command that nobody knows.
+func (c *Commands) Reconfigure(discreet bool, unknown *text.Text) {
+	c.env.Discreet, c.env.Unknown = discreet, unknown
 }

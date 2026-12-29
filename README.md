@@ -191,7 +191,30 @@ The bots check what a plugin is mainly used for, not every setting. ViaVersion a
 
 ## Getting started
 
-Building needs Go 1.26 and JDK 25, running needs Java 25.
+Take the binary for your system from the [releases](https://github.com/sirin-interact/Gopher/releases), or [build it](#development), and start it in an empty folder. It writes `eula.txt` and exits. If you agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA), set `eula=true` and start it again. That start downloads the official server from Mojang and prepares its data. It also downloads Java 25 if your machine has none.
+
+- From Minecraft 26.3 on the whitelist is on by default. `white-list=false` in `server.properties` lets everybody in.
+- `gopher --minecraft 1.21.11` creates a world for another version. An existing world starts with the version that saved it, or is converted to the next one that Gopher has.
+- Plugins go into `plugins`.
+
+| | |
+|---|---|
+| [Getting started](docs/getting-started.md) | Download, first start, moving from Paper, Java, memory |
+| [Hosting](docs/hosting.md) | systemd, Windows service, Docker, Pterodactyl, other panels |
+| [Settings and commands](docs/settings.md) | What differs from Paper, options, permissions, proxies |
+| [Files, backups and updates](docs/files.md) | What is in `.gopher`, going back, new versions, servers without internet |
+| [Troubleshooting](docs/troubleshooting.md) | Messages in the log and what to do |
+| [For authors of plugins](docs/plugins.md) | What of the API and of server internals is there, how to test |
+
+### Moving from Paper
+
+Copy the binary into the server folder and start it instead of the jar. `-Xmx4G -jar paper.jar nogui` can stay in the start line. This works for Paper, Spigot, CraftBukkit and vanilla.
+
+The first start copies the main world and the settings to `.gopher/backups`, converts the world if necessary, and writes `.gopher/report.txt`: what changed, which plugins may have trouble, which settings have no effect, and how to go back. Worlds of plugins such as Multiverse are copied and converted when the plugin opens them. Copy `plugins` yourself. With `--forceUpgrade` all chunks are converted before the server starts, not as they are needed, and `--safeMode` leaves out the datapacks.
+
+## Development
+
+Building needs Go 1.26 and JDK 25. The binaries for all systems end up in `dist`.
 
 ```sh
 git clone https://github.com/sirin-interact/Gopher.git
@@ -199,21 +222,7 @@ cd Gopher
 packaging/build.sh dev
 ```
 
-Take the binary for your system from `dist` and start it in an empty folder. It writes `eula.txt` and exits. If you agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA), set `eula=true` and start it again. That start downloads the official server from Mojang and prepares its data.
-
-- From Minecraft 26.3 on the whitelist is on by default. `white-list=false` in `server.properties` lets everybody in.
-- `gopher --minecraft 1.21.11` creates a world for another version. An existing world starts with the version that saved it, or is converted to the next one that Gopher has.
-- Plugins go into `plugins`.
-
-[packaging](packaging/README.md) has a systemd unit, a Dockerfile and a Pterodactyl egg.
-
-### Moving from Paper
-
-Copy the binary into the server folder and start it instead of the jar. `-Xmx4G -jar paper.jar nogui` can stay in the start line. This works for Paper, Spigot, CraftBukkit and vanilla.
-
-The first start copies the main world and the settings to `.gopher/backups`, converts the world if necessary, and writes `.gopher/report.txt`: what changed, which plugins may have trouble, which settings have no effect, and how to go back. Copy `plugins` and worlds of plugins yourself.
-
-## Development
+[CONTRIBUTING](CONTRIBUTING.md) tells what a change needs.
 
 ```sh
 go test ./...

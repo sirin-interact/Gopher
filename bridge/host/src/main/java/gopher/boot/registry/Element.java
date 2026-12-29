@@ -9,7 +9,7 @@ import org.bukkit.NamespacedKey;
 public final class Element {
     private final HostRegistry<?> registry;
     private final NamespacedKey key;
-    private final int id;
+    private int id;
     private JsonObject definition;
 
     Element(HostRegistry<?> registry, NamespacedKey key, int id) {
@@ -34,6 +34,12 @@ public final class Element {
     /** Network id, or -1 for a constant that this Minecraft version does not have. */
     public int id() {
         return id;
+    }
+
+    /** Datapacks of plugins move entries that were there before. */
+    synchronized void renew(int id) {
+        this.id = id;
+        definition = null;
     }
 
     /** The datapack definition, empty for built-in registries. */

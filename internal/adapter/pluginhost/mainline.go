@@ -325,7 +325,7 @@ func (m *mainline) serve(rec ring.Record) error {
 		return m.s.lose(violation("op %d with record kind %d", rec.Method, rec.Kind))
 	}
 	m.args.Reset(rec.Payload, m.release)
-	err := op.Run(m.s.core, &m.args, &m.res)
+	err := op.Run(m.s.game.Load().Core, &m.args, &m.res)
 	if err != nil {
 		if err = m.check(err); errors.Is(err, ErrLost) {
 			return err

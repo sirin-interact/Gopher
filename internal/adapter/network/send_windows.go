@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	refused    = windows.WSAECONNREFUSED
 	fionbio    = 0x8004667E
 	mostAtOnce = 128 << 10
 )

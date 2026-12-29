@@ -105,6 +105,7 @@ type Loop interface {
 type Stats struct {
 	Ticks, Skipped uint64
 	MSPT           [3]time.Duration // average over 5, 10, 60 s
+	Least, Most    [3]time.Duration // of the same ticks
 	Phase          [12]time.Duration
 	PluginWait     time.Duration
 }

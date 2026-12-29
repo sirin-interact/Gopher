@@ -67,6 +67,12 @@ func (b *inbox) nextWrite() *write {
 	return b.writes.pop()
 }
 
+func (b *inbox) noWrites() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.writes.len() == 0
+}
+
 // again asks for another visit if something is left.
 func (b *inbox) again() {
 	b.mu.Lock()

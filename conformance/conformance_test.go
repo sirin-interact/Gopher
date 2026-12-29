@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/netip"
 	"os"
@@ -21,9 +22,12 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/tools/bots/capture"
 	"github.com/sirin-interact/gopher/tools/bots/client"
 	"github.com/sirin-interact/gopher/tools/bots/mini"
@@ -82,13 +86,58 @@ func record(t *testing.T, g game, protocol int32, write func(w *capture.Writer))
 // configure records the configuration that the login package sends to a client, with or without data that the client has itself.
 func configure(t *testing.T, d *registry.Data, hasPack bool, w *capture.Writer) {
 	t.Helper()
+	c, err := mini.NewCodec(d)
+	if err != nil {
+		t.Fatal(err)
+	}
 	options := mini.LoginOptions(d)
-	options.Auth, options.Threshold = auth.Offline{}, -1
+	options.Auth, options.Threshold, options.Codec = auth.Offline{}, -1, c
 	s, err := login.New(options)
 	if err != nil {
 		t.Fatal(err)
 	}
-	join(t, d, hasPack, w, "", func(conn net.Conn) { s.Accept(t.Context(), conn, netip.AddrPort{}, mini.Door{}) })
+	join(t, d, hasPack, w, "", func(conn net.Conn) { s.Accept(t.Context(), conn, netip.AddrPort{}, talker{t: t, d: d}) })
+}
+
+// talker sends everything that a plugin may show to somebody who is not in the game yet.
+type talker struct {
+	mini.Door
+	port.Visit
+	port.Guest
+	t *testing.T
+	d *registry.Data
+}
+
+func (v talker) Receive(g port.Guest, again bool) port.Visit {
+	v.Guest, v.Visit = g, v.Door.Receive(g, again)
+	return v
+}
+
+func (v talker) Prepare(context.Context, port.Player) error {
+	notice := nbt.NewCompound().Put("type", "minecraft:notice").Put("title", "Rules").
+		Put("body", nbt.NewCompound().Put("type", "minecraft:plain_message").Put("contents", "Be nice")).
+		Put("inputs", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("type", "minecraft:text").Put("key", "word").Put("label", "Password"))).
+		Put("action", nbt.NewCompound().Put("label", "Go").Put("action", nbt.NewCompound().Put("type", "minecraft:dynamic/custom").Put("id", "a:b")))
+	prompt := text.Plain("Please")
+	list := []out.Message{&out.ClearChat{}, &out.Dialog{ID: registry.None, Body: notice}, &out.Dialog{ID: registry.None}, &out.Payload{Channel: "minecraft:brand", Data: []byte("\x01b")},
+		&out.Pack{ID: [16]byte{1}, URL: "https://packs.example/a.zip", SHA1: strings.Repeat("0", 40), Prompt: &prompt}, &out.Pack{ID: [16]byte{1}}, &out.Pack{}}
+	for i, name := range v.d.Reg["minecraft:dialog"].Keys {
+		if m := (&out.Dialog{ID: registry.ID(i)}); name == "minecraft:server_links" {
+			list = append(list, m)
+		} else if v.Send(m) == nil {
+			v.t.Errorf("%s lists other dialogs, which a client does not know yet", name)
+		}
+	}
+	for _, k := range (hot{rand.New(rand.NewPCG(1, 2)), v.d}).away() {
+		m, _ := k.sample()
+		list = append(list, m)
+	}
+	for _, m := range list {
+		if err := v.Send(m); err != nil {
+			v.t.Errorf("%T: %v", m, err)
+		}
+	}
+	return nil
 }
 
 // join records an offline login up to the play packet with the given name, or up to the end of the configuration when it is empty.

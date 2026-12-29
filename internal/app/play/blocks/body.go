@@ -258,6 +258,7 @@ func (l *level) runFalling(e being, f *Falling) {
 	if !ok {
 		return
 	}
+	l.enterPortal(e)
 	if high := l.settings.FallCeiling; high != nil && e.Body.Pos.Y > float64(*high) {
 		l.loseBody(e, f)
 		return
@@ -398,6 +399,7 @@ func (l *level) runPrimed(e being, p *Primed) {
 	if !ok {
 		return
 	}
+	l.enterPortal(e)
 	if high := l.settings.TNTCeiling; high != nil && e.Body.Pos.Y > float64(*high) {
 		l.Ents.Remove(e.ID, entity.Discarded)
 		return

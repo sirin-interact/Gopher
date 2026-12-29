@@ -3,6 +3,7 @@ package cmds
 import (
 	"fmt"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -43,7 +44,6 @@ type game struct {
 	auto    bool
 	refuse  bool // every change is turned down
 	failure error
-	plugins []Plugin
 	known   map[string][16]byte
 	later   []func()
 	boards  *boards.Boards
@@ -427,8 +427,6 @@ func (s saver) Save(_ bool, done func(error)) { s.save = done }
 func (s saver) AutoSave() bool                { return s.auto }
 func (s saver) SetAutoSave(on bool)           { s.auto = on }
 
-func (g *game) Plugins() []Plugin { return g.plugins }
-
 // list is an access list in memory.
 type list struct{ entries []port.Access }
 
@@ -461,6 +459,7 @@ func (g *game) Kick(p Player, reason text.Text) {
 }
 func (g *game) Whitelisted() (on, enforced bool) { return g.whitelist, g.enforced }
 func (g *game) SetWhitelist(on bool)             { g.whitelist = on }
+func (g *game) SetIdleTimeout(minutes int)       { g.note("idle for %d minutes", minutes) }
 func (g *game) ReloadWhitelist() error           { return nil }
 func (g *game) Changed(p Player)                 { g.note("new level for %s", p.Login()) }
 
@@ -474,11 +473,13 @@ func (g *game) Find(name string, done func(port.Profile, bool)) {
 	answer()
 }
 
+var codes = regexp.MustCompile("§.")
+
 func (g *game) env() Env {
 	return Env{
-		Data: g.data, Lang: lang, Print: func(s string) { g.console = append(g.console, s) }, Players: g, Entities: g, Components: testComponents{g.data},
+		Data: g.data, Lang: lang, Print: func(s string) { g.console = append(g.console, codes.ReplaceAllString(s, "")) }, Players: g, Entities: g, Components: testComponents{g.data},
 		Levels: func() []*tick.Level { return g.levels }, Chat: g, Modes: g, Mover: g, Inventories: g, Blocks: editor{g}, Spawner: g, Vitals: g,
-		Experience: experience{}, Rules: g, Clocks: g, Weather: g, Difficulty: g, Spawns: g, Borders: g, Saver: saver{g}, Scoreboard: g.boards, Plugins: g, Version: "1.2.3",
+		Experience: experience{}, Rules: g, Clocks: g, Weather: g, Difficulty: g, Spawns: g, Borders: g, Saver: saver{g}, Scoreboard: g.boards, Version: "1.2.3",
 		Access: &Access{Ops: &list{}, Whitelist: &list{}, Bans: &list{}, AddressBans: &list{}, Door: g, Profiles: g, OpLevel: 4},
 		Forced: fort{}, Pace: &drum{tick.Pace{Rate: 20}}, Reach: func(*tick.Level, geom.Vec3) error { return nil }, Locator: guide{},
 		Seed: func(*tick.Level) int64 { return -42 }, Stop: func() { g.note("stop") }, Parts: g.parts(),

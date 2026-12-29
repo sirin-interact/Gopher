@@ -78,6 +78,7 @@ public final class EntityKinds {
         TRAITS.put("LightningStrike", ThingTraits.OfLightning.class);
         TRAITS.put("TNTPrimed", ThingTraits.OfTnt.class);
         TRAITS.put("EnderCrystal", ThingTraits.OfCrystal.class);
+        TRAITS.put("EnderSignal", ThingTraits.OfEye.class);
         TRAITS.put("Boat", ThingTraits.OfBoat.class);
         TRAITS.put("Minecart", ThingTraits.OfMinecart.class);
         TRAITS.put("FallingBlock", ThingTraits.OfFallingBlock.class);

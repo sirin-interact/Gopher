@@ -191,6 +191,9 @@ func (t *thought) live() {
 	if m.kind == nil {
 		return
 	}
+	if m.charms.due(b.Pos) && !m.Dead() {
+		t.plan(deed{do: enchants})
+	}
 	if m.Growth == -1 && !w.s.locked(e) {
 		t.plan(deed{do: growsUp})
 	}
@@ -260,7 +263,7 @@ func (t *thought) live() {
 func (t *thought) hold() {
 	speed := overlay(t.b.Vel, airDrag, airDrag, airDrag)
 	f := t.w.feel(t.e, &drift{}, geom.Vec3{})
-	if f.noticed {
+	if t.m.grip = f.grip; f.noticed {
 		t.plan(deed{do: feelsBlocks})
 	}
 	t.bear(&f)
@@ -308,6 +311,13 @@ func (t *thought) land(f *felt) {
 // suffer is what the place of a being does to it before it moves.
 func (t *thought) suffer(rests bool) {
 	w, m, b := t.w, t.m, t.b
+	if snowed := m.grip == snowGrip; w.s.chilly(t.e, &m.Living, snowed) {
+		d := deed{do: chills}
+		if snowed {
+			d.n = 1
+		}
+		t.plan(d)
+	}
 	if !rests && w.s.stifled(w.space, b, m.eyes) {
 		t.hurt(inWall, 1)
 	}
@@ -371,6 +381,10 @@ func (t *thought) bear(f *felt) {
 	}
 	if f.wet {
 		m.Fire = 0
+	} else if m.Fire > 0 && (f.snowed || w.s.soaked(w.room, b)) {
+		if m.Fire = 0; f.snowed {
+			t.plan(deed{do: meltsSnow, at: middle(f.snow)})
+		}
 	}
 }
 
@@ -423,9 +437,14 @@ func (t *thought) speak() {
 	}
 }
 
+func enchants(s *Entities, e *entity.Entity, m *Mob, _ *deed) { s.enchant(s.roomOf(e), e, &m.Living) }
+
 func speaks(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.call(e, "ambient") }
 
-func rots(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+func rots(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	if s.farewell(e, &m.Living); !alive(e) {
+		return
+	}
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.poof})
 	s.exit(e, entity.Killed)
 }
@@ -467,7 +486,8 @@ func (t *thought) vanishes() bool {
 // remains reports whether a being never vanishes, whatever its species does.
 func (m *Mob) remains(e *entity.Entity) bool {
 	x, ok := m.Nature.(*Enderman)
-	return m.Stays || e.Vehicle != 0 || ok && x.Carries != 0
+	poured, _ := e.Extra.Bool(savedBucket)
+	return m.Stays || poured || e.Vehicle != 0 || ok && x.Carries != 0
 }
 
 func sq(v int32) float64 { return float64(v) * float64(v) }

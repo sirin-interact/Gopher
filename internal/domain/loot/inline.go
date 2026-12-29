@@ -26,6 +26,13 @@ func (t *Tables) Predicate(v any) (func(*Context) bool, error) {
 	return holds, n.Err()
 }
 
+// Key returns the condition about an item that opens a lock.
+func (t *Tables) Key(v any) (func(item.Stack) bool, error) {
+	n := datafile.Of(v)
+	fits := t.Item(n)
+	return fits, n.Err()
+}
+
 // Number returns a number that a command writes out, or names in a folder of the datapacks, whole and as a fraction.
 func (t *Tables) Number(v any, folder string) (whole func(*Context) int32, real func(*Context) float32, err error) {
 	var n datafile.Node
@@ -38,14 +45,20 @@ func (t *Tables) Number(v any, folder string) (whole func(*Context) int32, real 
 	if err != nil {
 		return nil, nil, err
 	}
-	x := readNumber(n)
+	x := t.number(n)
+	if folder == intFolder {
+		x = t.count(n)
+	}
 	return x.whole, x.real, n.Err()
 }
 
 // Modifier returns what changes stacks, which a command names or writes out.
 func (t *Tables) Modifier(v any) (func(*Context, item.Stack) item.Stack, error) {
-	p, n := t.parser, datafile.Of(v)
-	if name, ok := v.(key.Key); ok {
+	p := t.parser
+	var n datafile.Node
+	if name, ok := v.(key.Key); !ok {
+		n = datafile.Of(v)
+	} else {
 		var err error
 		if n, err = p.file("item_modifier", name); err != nil {
 			return nil, err

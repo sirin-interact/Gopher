@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
@@ -60,7 +61,9 @@ type site struct {
 	shares     *mem.Shares
 	files      *provision.Provisioner
 	pack       provision.Pack
+	shelf      *datapacks
 	data       *registry.Data
+	early      bool             // a plugin wants to change data before anybody uses it
 	helper     *helper.Helper   // nil until the data is there
 	guests     *migrate.Worlds  // those of plugins
 	host       *pluginhost.Host // nil without plugins
@@ -68,12 +71,19 @@ type site struct {
 	packets    *rawpipe.Hub     // nil without plugins
 	game       *game.Game       // belongs to the tick goroutine
 	running    atomic.Bool      // ticks have begun
-	returns    atomic.Bool      // the script for a restart runs at the end
+	returns    atomic.Bool      // somebody asked for a restart
+	again      atomic.Bool      // this program starts once more in its place
+	left       atomic.Bool      // the script for a restart runs already
+	returning  atomic.Pointer[comeback]
+	adopt      func(*config.Config) error // takes over other settings, on the tick goroutine
+
+	news atomic.Pointer[string] // about a newer release of Gopher
 }
 
 // serve runs the server until it is told to stop and returns the exit code.
 func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *terminal) (code int, err error) {
 	s := &site{line: line, settings: settings, agreed: agreed, terminal: t, log: t.logger}
+	s.returning.Store(&comeback{settings.RestartScript, settings.RestartOnCrash})
 	warnAbout(settings, s.log)
 	plan, shares, err := divideMemory(line, plugins, s.log)
 	if err != nil {
@@ -83,6 +93,11 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	if s.arena, err = offheap.New[world.Class, world.Ref](plan.ArenaLimit(), shares.ArenaResized); err != nil {
 		return 0, err
 	}
+	defer func() {
+		if t.again && runtime.GOOS == "windows" { // where this process waits for the next one
+			_ = s.arena.Close()
+		}
+	}()
 	phase, helpers := work.Split(runtime.GOMAXPROCS(0))
 	s.helpers, s.pool = helpers, work.NewPool(phase)
 	defer s.pool.Close()
@@ -111,6 +126,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 		CrashDir: filepath.Join(".gopher", "crash"),
 		Exit: func(code int) {
 			t.output.Flush(flushTimeout)
+			s.comeBack(code)
 			os.Exit(code)
 		},
 		Watchdog: watchdog(settings.Timeout),
@@ -120,11 +136,12 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 			if err != nil {
 				return err
 			}
-			if s.data, err = loadData(s.pack, levelDir(s.settings), s.log); err != nil {
-				return err
+			if s.line.SafeMode {
+				s.log.Warnf("The datapacks of the world are left out, because --safeMode is in the start line. Dimensions and land of theirs are missing until the next start")
 			}
-			for _, name := range raiseLimits(s.data, settings.Highest) {
-				s.log.Warnf("attributes.overrides names %s, which Minecraft %s does not have", name, t.version)
+			s.shelf = &datapacks{pack: s.pack, dir: levelDir(s.settings), safe: s.line.SafeMode, initial: [2][]string{settings.InitialPacks, settings.InitialOff}}
+			if err := s.readData(); err != nil {
+				return err
 			}
 			return s.takeOver(ctx)
 		}},
@@ -146,10 +163,19 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	s.server.Engine().Post(func() { s.running.Store(true) })
 	go readCommands(t.screen.Lines(), s.execute)
 	code = s.server.Run(context.Background())
-	if s.returns.Load() {
-		s.startAgain()
-	}
+	s.comeBack(code)
+	t.again = s.again.Load()
 	return code, nil
+}
+
+func (s *site) readData() (err error) {
+	if s.data, err = s.shelf.load(s.log); err != nil {
+		return err
+	}
+	for _, name := range raiseLimits(s.data, s.settings.Highest) {
+		s.shelf.warn(s.log, fmt.Errorf("attributes.overrides names %s, which Minecraft %s does not have", name, s.data.Version.Name))
+	}
+	return nil
 }
 
 // causeOf: Windows reports a closed console as SIGTERM and ends the process a few seconds later.
@@ -207,7 +233,7 @@ func (s *site) listenRemote(execute func(context.Context, string) string) *remot
 		s.log.Warnf("enable-rcon is true but rcon.password is empty, so RCON stays off")
 		return nil
 	}
-	l, err := net.Listen("tcp", net.JoinHostPort(s.settings.Host, strconv.Itoa(int(o.Port))))
+	l, err := net.Listen("tcp", net.JoinHostPort(o.Host, strconv.Itoa(int(o.Port))))
 	if err != nil {
 		s.log.Warnf("RCON stays off: %v", err)
 		return nil
@@ -229,7 +255,7 @@ func (s *site) listenQuery() *net.UDPConn {
 	if !o.Enabled {
 		return nil
 	}
-	c, err := net.ListenPacket("udp", net.JoinHostPort(s.settings.Host, strconv.Itoa(int(o.Port))))
+	c, err := net.ListenPacket("udp", net.JoinHostPort(o.Host, strconv.Itoa(int(o.Port))))
 	if err != nil {
 		s.log.Warnf("The query port stays closed: %v", err)
 		return nil

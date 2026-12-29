@@ -43,7 +43,7 @@ func uuidTag(id [16]byte) []int32 {
 // nameOf is the name of an entity with what the client shows when the mouse is over it.
 func (c *Commands) nameOf(e *entity.Entity) text.Text {
 	kind := c.env.Data.Entities[e.Type].Key
-	name := wrap(c.plainName(e))
+	name := wrap(c.decorated(e))
 	insertion := formatUUID(e.UUID)
 	if p, ok := c.env.Players.Of(e); ok {
 		insertion = p.Login()
@@ -51,6 +51,17 @@ func (c *Commands) nameOf(e *entity.Entity) text.Text {
 	}
 	hover := nbt.NewCompound().Put("action", "show_entity").Put("id", string(kind)).Put("uuid", uuidTag(e.UUID)).Put("name", c.plainName(e).Value)
 	return text.Text{Value: name.Put("insertion", insertion).Put("hover_event", hover)}
+}
+
+// decorated is the name of an entity with what its team adds. Players have it anyway.
+func (c *Commands) decorated(e *entity.Entity) text.Text {
+	name := c.plainName(e)
+	if _, player := c.env.Players.Of(e); !player && c.env.Scoreboard != nil {
+		if t := c.board().Team(c.env.Entities.Team(e)); t != nil {
+			return t.Decorate(name)
+		}
+	}
+	return name
 }
 
 func (c *Commands) plainName(e *entity.Entity) text.Text {

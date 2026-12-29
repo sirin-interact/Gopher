@@ -3,14 +3,11 @@ package cmds
 import (
 	"math"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
-	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -85,69 +82,11 @@ func (c *Commands) tellRaw(src *Source, line *command.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	said := c.reading(src)
 	for p := range playing(targets) {
-		p.Send(c.resolved(src, command.Value[text.Text](line, "message")))
+		p.Send(said.text(command.Value[text.Text](line, "message"), p.Body()))
 	}
 	return len(targets), nil
-}
-
-// resolved replaces the parts of a text that stand for the names of entities or for scores.
-func (c *Commands) resolved(src *Source, t text.Text) text.Text {
-	return text.Text{Value: c.resolve(src, t.Value)}
-}
-
-func (c *Commands) resolve(src *Source, v any) any {
-	switch v := v.(type) {
-	case *nbt.List:
-		list := &nbt.List{}
-		for _, part := range v.Items {
-			list.Append(c.resolve(src, part))
-		}
-		return list
-	case *nbt.Compound:
-		if inner := nbt.Unwrap(v); inner != any(v) {
-			if part := c.resolve(src, inner); part != nil {
-				return nbt.NewCompound().Put("", part)
-			}
-		}
-		n := v.Clone()
-		if s, ok := v.String("selector"); ok {
-			said := ""
-			if who, ok := command.ReadSelector(c.env.Data, s, src); ok {
-				var names []string
-				for _, e := range c.search(src, who).run(src) {
-					names = append(names, c.env.Lang.Plain(c.plainName(e)))
-				}
-				said = strings.Join(names, ", ")
-			}
-			n.Delete("selector")
-			n.Put("text", said)
-		}
-		if about, ok := v.Compound("score"); ok {
-			said := ""
-			objective, _ := about.String("objective")
-			name, _ := about.String("name")
-			if name == "*" && src.Body != nil {
-				name = "@s"
-			}
-			if who, ok := command.ReadSelector(c.env.Data, name, src); ok && c.env.Entities != nil {
-				if found := c.search(src, who).run(src); len(found) == 1 {
-					if points, ok := c.env.Entities.Score(found[0], objective); ok {
-						said = strconv.Itoa(int(points))
-					}
-				}
-			}
-			n.Delete("score")
-			n.Put("text", said)
-		}
-		for _, name := range []string{"extra", "with"} {
-			if parts, ok := v.List(name); ok {
-				n.Put(name, c.resolve(src, parts))
-			}
-		}
-		return n
-	}
-	return v
 }
 
 // titles shows a message to the targets and answers with a message key below commands.title.
@@ -157,18 +96,19 @@ func (c *Commands) titles(answer string, message func(*command.Context) out.Mess
 		if err != nil {
 			return 0, err
 		}
-		m := message(line)
-		switch m := m.(type) {
-		case *out.SystemChat:
-			m.Text = c.resolved(src, m.Text)
-		case *out.Title:
-			for _, t := range []*text.Text{m.Title, m.Subtitle} {
-				if t != nil {
-					*t = c.resolved(src, *t)
+		said := c.reading(src)
+		for p := range playing(targets) {
+			m := message(line)
+			switch m := m.(type) {
+			case *out.SystemChat:
+				m.Text = said.text(m.Text, p.Body())
+			case *out.Title:
+				for _, t := range []*text.Text{m.Title, m.Subtitle} {
+					if t != nil {
+						*t = said.text(*t, p.Body())
+					}
 				}
 			}
-		}
-		for p := range playing(targets) {
 			c.env.Display.Show(p, m)
 		}
 		key, who := c.about("commands.title."+answer, bodies(targets))

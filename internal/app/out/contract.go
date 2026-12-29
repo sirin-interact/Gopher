@@ -552,26 +552,6 @@ type (
 		How   uint8 // 0 adds, 1 removes and 2 replaces them
 		Words []string
 	}
-	// Transfer sends a client to another server.
-	Transfer struct {
-		base
-		Host string
-		Port int32
-	}
-	// Links are shown in the menu of a client.
-	Links struct {
-		base
-		List []Link
-	}
-	StoreCookie struct {
-		base
-		Key  key.Key
-		Data []byte
-	}
-	AskCookie struct {
-		base
-		Key key.Key
-	}
 	OpenSign struct {
 		base
 		Pos   geom.BlockPos
@@ -587,6 +567,30 @@ type (
 		ID   registry.ID // None: use Body
 		Body *nbt.Compound
 	}
+	// StoreCookie lets a client keep something that every server it is sent to with a transfer can ask for.
+	StoreCookie struct {
+		base
+		Key  key.Key
+		Data []byte
+	}
+	AskCookie struct {
+		base
+		Key key.Key
+	}
+	Transfer struct { // to another server
+		base
+		Host string
+		Port int32
+	}
+	Links struct { // in the pause menu
+		base
+		List []Link
+	}
+	ReportDetails struct { // go into the crash reports of a client
+		base
+		List []Detail
+	}
+	ClearChat  struct{ base } // only while the client is being configured
 	Statistics struct {
 		base
 		Values []Statistic
@@ -618,6 +622,14 @@ type Spawn struct {
 	PortalCooldown int32
 	SeaLevel       int32
 }
+
+type Link struct {
+	Kind  int32 // of those that the game knows, when there is no title
+	Title *text.Text
+	URL   string
+}
+
+type Detail struct{ Title, Text string }
 
 type Death struct {
 	World key.Key
@@ -661,13 +673,6 @@ type InfoEntry struct {
 	Shown      *text.Text
 	Order      int32
 	Hat        bool
-}
-
-// Link is an address with a name, or with a number for what the game has a name for. Kind is -1 for those with a name.
-type Link struct {
-	Kind int32
-	Name text.Text
-	URL  string
 }
 
 type Property struct {

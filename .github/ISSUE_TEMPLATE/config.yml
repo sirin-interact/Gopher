@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Troubleshooting
+    url: https://github.com/sirin-interact/Gopher/blob/main/docs/troubleshooting.md
+    about: Common messages in the log and what to do

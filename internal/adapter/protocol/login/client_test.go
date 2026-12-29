@@ -29,6 +29,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/crypt"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -121,6 +122,7 @@ func newServer(t testing.TB, o Options) *Server {
 type door struct {
 	status func(port.StatusQuery) port.StatusReply
 	admit  func(context.Context, port.LoginAttempt) (port.Admission, error)
+	visit  func(g port.Guest, again bool) port.Visit
 }
 
 func (d *door) Status(_ context.Context, q port.StatusQuery) port.StatusReply { return d.status(q) }
@@ -135,6 +137,20 @@ func (d *door) Admit(ctx context.Context, a port.LoginAttempt) (port.Admission, 
 func (d *door) Join(context.Context, port.Link, port.Player) (port.Inbox, error) {
 	return nil, errors.New("not used")
 }
+
+func (d *door) Receive(g port.Guest, again bool) port.Visit {
+	if d.visit == nil {
+		return passing{}
+	}
+	return d.visit(g, again)
+}
+
+// passing lets everybody go on at once.
+type passing struct{}
+
+func (passing) Prepare(context.Context, port.Player) error { return nil }
+func (passing) Hear(in.Message)                            {}
+func (passing) Over(error)                                 {}
 
 var remote = netip.MustParseAddrPort("192.0.2.10:50123")
 

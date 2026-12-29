@@ -30,12 +30,18 @@ var legacyPing = [...]byte{0xFE, 1, 0xFA}
 
 var past = time.Unix(1, 0)
 
+// Socket is a net.TCPConn or a net.UnixConn.
+type Socket interface {
+	net.Conn
+	CloseWrite() error
+}
+
 // Conn stands between the server and the socket of a client. The server uses it like a socket, but writes without encryption
 // and may write whole frames only.
 type Conn struct {
 	hub  *Hub
 	id   uint32
-	tcp  *net.TCPConn
+	tcp  Socket
 	in   inbox
 	out  outbox
 	once sync.Once // for answered
@@ -69,7 +75,7 @@ type Conn struct {
 	pour   func(then func())
 }
 
-func newConn(h *Hub, id uint32, tcp *net.TCPConn) *Conn {
+func newConn(h *Hub, id uint32, tcp Socket) *Conn {
 	c := &Conn{hub: h, id: id, tcp: tcp, answered: make(chan struct{}), gone: make(chan struct{}), threshold: -1}
 	c.in.init()
 	c.out.init(c)

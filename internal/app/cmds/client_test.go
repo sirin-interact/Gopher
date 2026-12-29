@@ -16,7 +16,6 @@ import (
 
 func TestSuggestToClient(t *testing.T) {
 	g := newGame()
-	g.plugins = []Plugin{{Name: "LuckPerms"}, {Name: "Vault"}}
 	c := New(g.env())
 	alice := g.join("Alice", 0, 0, 0, 4)
 	bob := g.join("Bob", 0, 0, 0, 0)
@@ -28,7 +27,7 @@ func TestSuggestToClient(t *testing.T) {
 		want  string
 	}{
 		{src, "/gamemode cr", 10, "creative"}, {src, "gamemode cr", 9, "creative"}, {src, "/say 한글 😀 ", 11, ""}, {src, "/tell Bob 😀", 12, ""},
-		{src, `/kill @e[name="😀",ta`, 19, "tag="}, {src, "/op ", 4, "Alice Bob"}, {src, "/version ", 9, "LuckPerms Vault"},
+		{src, `/kill @e[name="😀",ta`, 19, "tag="}, {src, "/op ", 4, "Alice Bob"},
 		{src, "/minecraft:gamem", 1, "minecraft:gamemode"}, {src, "/gopher:p", 1, "gopher:pl gopher:plugins"},
 		{PlayerSource(bob, g.levels[0]), "/gamem", 6, ""}, {PlayerSource(bob, g.levels[0]), "/m", 1, "me msg"},
 	} {

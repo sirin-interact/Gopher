@@ -404,13 +404,13 @@ func (o ops) ServerState() (any, error) {
 	c := nbt.NewCompound().
 		Put("maxPlayers", int32(set.Max)).Put("viewDistance", set.View).Put("simulationDistance", set.Simulation).
 		Put("port", own.Port).Put("spawnProtection", own.SpawnProtection).Put("gameMode", int32(own.Mode)).
-		Put("idleTimeout", int32(set.IdleTimeout.Minutes())).Put("tickTimes", times).
+		Put("idleTimeout", int32(set.IdleTimeout.Minutes())).Put("pauseWhenEmpty", own.PauseAfter).Put("tickTimes", times).
 		Put("ip", own.IP).Put("motd", own.MOTD).Put("level", info.Name)
 	if a.motd != nil {
 		c.Put("motd", *a.motd)
 	}
 	for name, on := range map[string]bool{
-		"onlineMode": set.Online, "proxyOnlineMode": own.ProxyOnline, "hardcore": info.Hardcore, "whitelist": set.Whitelist,
+		"paused": own.Paused, "onlineMode": set.Online, "proxyOnlineMode": own.ProxyOnline, "hardcore": info.Hardcore, "whitelist": set.Whitelist,
 		"enforceWhitelist": own.EnforceWhitelist, "allowFlight": set.AllowFlight, "allowNether": own.AllowNether, "allowEnd": own.AllowEnd,
 	} {
 		c.PutBool(name, on)
@@ -434,6 +434,20 @@ var serverFields = map[string]func(a *API, v any) bool{
 		n, ok := nbt.AsInt64(v)
 		if ok = ok && n >= 0 && n <= int64(entities.Spectator); ok {
 			a.game.WelcomeAs(entities.Mode(n))
+		}
+		return ok
+	},
+	"pauseWhenEmpty": func(a *API, v any) bool {
+		n, ok := nbt.AsInt64(v)
+		if ok = ok && n >= math.MinInt32 && n <= math.MaxInt32/60; ok {
+			a.game.PauseAfter(int(n))
+		}
+		return ok
+	},
+	"awake": func(a *API, v any) bool {
+		n, ok := nbt.AsInt64(v)
+		if ok {
+			a.game.Awake(n != 0)
 		}
 		return ok
 	},
@@ -478,7 +492,7 @@ func switchOf(part func(*session.Settings) *bool) func(*API, any) bool {
 	}
 }
 
-// ServerSet changes a setting until the server stops.
+// ServerSet changes a setting. The whitelist and the idle timeout outlast the server.
 func (o ops) ServerSet(field string, v any) error {
 	set := serverFields[field]
 	if set == nil {

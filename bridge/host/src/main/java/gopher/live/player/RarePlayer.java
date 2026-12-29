@@ -5,7 +5,6 @@ import gopher.live.entity.HostEntity;
 import gopher.value.data.Locations;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
-import gopher.value.text.Texts;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.HashSet;
@@ -15,7 +14,6 @@ import org.bukkit.Chunk;
 import org.bukkit.Input;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
-import org.bukkit.ServerLinks;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 
@@ -75,7 +73,7 @@ public final class RarePlayer {
         return self.did("list", Compound.of("id", other.getEntityId()));
     }
 
-    // ---- words, links and other servers ----
+    // ---- words in the chat ----
 
     private static void words(HostEntity self, int how, Collection<String> words) {
         self.order("words", Compound.builder().put("how", how).put("names", List.copyOf(words)).build());
@@ -99,26 +97,6 @@ public final class RarePlayer {
 
     public static void removeAdditionalChatCompletions(HostEntity self, Collection<String> words) {
         words(self, 1, words);
-    }
-
-    public static void transfer(HostEntity self, String host, int port) {
-        self.order("transfer", Compound.builder().put("host", host).put("port", port).build());
-    }
-
-    public static void sendLinks(HostEntity self, ServerLinks links) {
-        self.order("links", Compound.of("links", links.getLinks().stream().map(link -> {
-            Compound.Builder about = Compound.builder().put("url", link.getUrl().toString());
-            return (Object) (link.getType() != null ? about.put("kind", link.getType().ordinal())
-                    : about.put("name", Texts.toNbt(link.displayName()))).build();
-        }).toList()));
-    }
-
-    public static void storeCookie(HostEntity self, NamespacedKey key, byte[] data) {
-        self.order("cookie", Compound.builder().put("key", key.toString()).put("data", data).build());
-    }
-
-    public static boolean isTransferred(HostEntity self) {
-        return false;
     }
 
     // ---- what the client says ----

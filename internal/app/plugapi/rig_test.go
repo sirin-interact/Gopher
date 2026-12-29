@@ -107,12 +107,15 @@ func (h *host) FireAsync(ctx context.Context, e event.Event) error {
 
 func (h *host) note(format string, args ...any) { h.log = append(h.log, fmt.Sprintf(format, args...)) }
 
-func (h *host) Boot([]byte, string, string) error { return h.lost }
-func (h *host) Heartbeat(int64) error             { return h.lost }
-func (h *host) Disable() error                    { return h.lost }
-func (h *host) Enable(bool) error                 { return h.lost }
-func (h *host) Load() ([]string, error)           { return nil, h.lost }
-func (h *host) Dump() error                       { return h.lost }
+func (h *host) Boot([]byte, string, string) error            { return h.lost }
+func (h *host) Heartbeat(int64) error                        { return h.lost }
+func (h *host) Discover([]PackInfo) (d Discovery, err error) { return d, h.lost }
+func (h *host) Fits(int32, item.Stack) (bool, error)         { return false, h.lost }
+func (h *host) Compose([]byte, bool) ([]byte, error)         { return nil, h.lost }
+func (h *host) Disable() error                               { return h.lost }
+func (h *host) Enable(bool) error                            { return h.lost }
+func (h *host) Load() ([]string, error)                      { return nil, h.lost }
+func (h *host) Dump() error                                  { return h.lost }
 
 func (h *host) Command(sender int32, line string) (bool, error) {
 	if h.lost != nil || h.command == nil {
@@ -632,7 +635,7 @@ func (x *atlas) About(l *tick.Level) About {
 	if l.Index < 2 {
 		name = [...]string{"world", "world_nether"}[l.Index]
 	}
-	return About{Name: name, ID: x.info.WorldIDs[l.Dim.Key], Seed: 42, Folder: "world", Type: "flat", Spawn: x.ether.spawn, Look: x.info.SpawnRot}
+	return About{Name: name, Kind: l.Dim.Key, ID: x.info.WorldIDs[l.Dim.Key], Seed: 42, Folder: "world", Type: "flat", Spawn: x.ether.spawn, Look: x.info.SpawnRot}
 }
 
 func (x *atlas) Reach(l *tick.Level) (view, simulation int32) { return x.sessions.Reach(l) }
@@ -704,8 +707,10 @@ func newRig(t testing.TB) *rig {
 		Properties: func() Properties { return r.properties },
 		Enforce:    func(on bool) { r.properties.EnforceWhitelist = on },
 		WelcomeAs:  func(m entities.Mode) { r.properties.Mode = uint8(m) },
+		PauseAfter: func(seconds int) { r.properties.PauseAfter = int32(seconds) },
+		Awake:      func(on bool) { r.properties.Paused = !on },
 		Chunks:     ChunksOf(r.chunks), Blocks: r.blocks, Effects: potions{r.ether}, Commands: r.commands, Crowd: r.ether, Rules: r.ether, Difficulty: r.ether,
-		Clocks: r.ether, Sky: r.ether, Private: curtains{r.ether}, Spawns: r.ether, Borders: r.ether, Saver: r.ether, Stop: func() { r.stopped.Add(1) },
+		Clocks: r.ether, Sky: r.ether, Private: curtains{r.ether}, Spawns: r.ether, Borders: r.ether, Saver: r.ether, Stop: func() { r.stopped.Add(1) }, Restart: func() { r.stopped.Add(100) },
 		Boards: r.boards, Seat: func(p *entities.Player) boards.Seat { return seat{r.sessions.Of(p.ID)} },
 		SetStatistic: func(_ *entities.Player, kind, name key.Key, value int32) bool {
 			r.stats = append(r.stats, fmt.Sprint(kind, name, value))

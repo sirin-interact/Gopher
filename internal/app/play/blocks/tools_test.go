@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func TestNotesCanBeHeard(t *testing.T) {
@@ -48,6 +49,27 @@ func TestShovelsPutOutCampfires(t *testing.T) {
 	if s.l.apply(at, &Click{By: p, Side: geom.Up, Stack: p.Held(false)}); s.is(at, block.Lit) {
 		t.Error("the campfire burns on")
 	}
+}
+
+func TestFishSwimOutOfBuckets(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.Version.Name == "test" {
+			return
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		p, at := s.player(), p3(0, 1, 1)
+		p.stand(0.5, 1, 0.5, 0, 60)
+		p.hold("axolotl_bucket", 1)
+		if !s.b.Use(p, false) || s.name(at) != "water" || p.holds() != "1 bucket" || s.crowd.poured != 1 {
+			t.Errorf("%s is there, the hand holds %s, and %d swim", s.text(at), p.holds(), s.crowd.poured)
+		}
+		cage := p3(3, 1, 2)
+		s.put(cage, "spawner")
+		p.hold("cod_bucket", 1)
+		if useCageWith(s.l, cage, s.l.get(cage), &Click{By: p, Stack: p.Held(false)}) != passed {
+			t.Error("a bucket changes a spawner")
+		}
+	})
 }
 
 func TestShearsWearOffOnGrass(t *testing.T) {

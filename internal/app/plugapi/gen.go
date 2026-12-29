@@ -21,6 +21,7 @@ type (
 	EffectState  = event.EffectState
 	EnchantOffer = event.EnchantOffer
 	MapLook      = event.MapLook
+	Guest        = event.Guest
 )
 
 type WorldInfo struct {
@@ -108,6 +109,21 @@ type Node struct {
 	Literals []string
 }
 
+type FoundPack struct {
+	Name   string
+	File   string
+	Inside string
+	Always bool
+	Bottom bool
+	Fixed  bool
+}
+
+type Discovery struct {
+	Packs   []FoundPack
+	Gone    []string
+	Changes bool
+}
+
 type InvInfo struct {
 	Kind   string
 	Size   int32
@@ -161,6 +177,11 @@ type ListEntry struct {
 	Since  int64
 	Until  int64
 	Source string
+}
+
+type Crafted struct {
+	Recipe string
+	Result item.Stack
 }
 
 type Cells struct {
@@ -263,6 +284,13 @@ type PackInfo struct {
 	Own     bool
 	Enabled bool
 	Problem string
+	Source  uint8
+}
+
+type WebLink struct {
+	Kind  uint8
+	Title *text.Text
+	Url   string
 }
 
 type Err uint8
@@ -1305,6 +1333,8 @@ type Core interface {
 	ViewOpenBlock(p int32, menu int32, at Loc) (int32, error)                                                                   // op 345, main
 	RecipeAdd(key string, recipe any) error                                                                                     // op 346, main
 	RecipeRemove(key string) error                                                                                              // op 347, main
+	RecipeMix(key string, mix any) error                                                                                        // op 783, main
+	RecipeCraft(grid []item.Stack) (Crafted, error)                                                                             // op 784, sync
 	PlayerSetStat(p int32, kind string, key string, v int32) error                                                              // op 348, sync
 	BoardCreate() (int32, error)                                                                                                // op 400, sync
 	BoardFree(b int32) error                                                                                                    // op 401, sync, oneway
@@ -1398,12 +1428,28 @@ type Core interface {
 	DataRenew(ticket int64) (Renewal, error)                                                                                    // op 703, sync
 	DataPacks(look bool) ([]PackInfo, error)                                                                                    // op 704, sync
 	DataEnable(name string, on bool) error                                                                                      // op 705, main
+	ServerRestart() error                                                                                                       // op 740, free, oneway
+	GuestDialog(id int32, d any) error                                                                                          // op 800, free, oneway
+	GuestPack(id int32, pack [16]byte, url string, sha1 string, forced bool, prompt *text.Text) error                           // op 801, free, oneway
+	GuestPayload(id int32, channel string, data []byte) error                                                                   // op 802, free, oneway
+	GuestClose(id int32, why text.Text) error                                                                                   // op 803, free, oneway
+	GuestClearChat(id int32) error                                                                                              // op 804, free, oneway
+	GuestRelease(id int32) error                                                                                                // op 805, free, oneway
+	WhoStoreCookie(who int32, key string, data []byte) error                                                                    // op 806, free, oneway
+	WhoAskCookie(who int32, key string) error                                                                                   // op 807, free, oneway
+	WhoTransfer(who int32, host string, port int32) error                                                                       // op 808, free, oneway
+	WhoLinks(who int32, links []WebLink) error                                                                                  // op 809, free, oneway
+	WhoDetails(who int32, titles []string, texts []string) error                                                                // op 810, free, oneway
+	PlayerReconfigure(p int32) error                                                                                            // op 811, main
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
 type Host interface {
 	Boot(data []byte, dir string, version string) error                // call 1
 	Load() ([]string, error)                                           // call 2
+	Discover(known []PackInfo) (Discovery, error)                      // call 780
+	Compose(files []byte, again bool) ([]byte, error)                  // call 781
+	Fits(choice int32, it item.Stack) (bool, error)                    // call 782
 	Enable(postworld bool) error                                       // call 3
 	Heartbeat(tick int64) error                                        // call 4
 	Disable() error                                                    // call 5
@@ -1646,6 +1692,8 @@ func (Unsupported) ViewOpenBlock(int32, int32, Loc) (ret int32, err error) {
 }
 func (Unsupported) RecipeAdd(string, any) error                        { return ErrUnsupported }
 func (Unsupported) RecipeRemove(string) error                          { return ErrUnsupported }
+func (Unsupported) RecipeMix(string, any) error                        { return ErrUnsupported }
+func (Unsupported) RecipeCraft([]item.Stack) (ret Crafted, err error)  { return ret, ErrUnsupported }
 func (Unsupported) PlayerSetStat(int32, string, string, int32) error   { return ErrUnsupported }
 func (Unsupported) BoardCreate() (ret int32, err error)                { return ret, ErrUnsupported }
 func (Unsupported) BoardFree(int32) error                              { return ErrUnsupported }
@@ -1785,3 +1833,18 @@ func (Unsupported) StructureRenew(int64, []byte) (ret Renewal, err error) { retu
 func (Unsupported) DataRenew(int64) (ret Renewal, err error)              { return ret, ErrUnsupported }
 func (Unsupported) DataPacks(bool) (ret []PackInfo, err error)            { return ret, ErrUnsupported }
 func (Unsupported) DataEnable(string, bool) error                         { return ErrUnsupported }
+func (Unsupported) ServerRestart() error                                  { return ErrUnsupported }
+func (Unsupported) GuestDialog(int32, any) error                          { return ErrUnsupported }
+func (Unsupported) GuestPack(int32, [16]byte, string, string, bool, *text.Text) error {
+	return ErrUnsupported
+}
+func (Unsupported) GuestPayload(int32, string, []byte) error   { return ErrUnsupported }
+func (Unsupported) GuestClose(int32, text.Text) error          { return ErrUnsupported }
+func (Unsupported) GuestClearChat(int32) error                 { return ErrUnsupported }
+func (Unsupported) GuestRelease(int32) error                   { return ErrUnsupported }
+func (Unsupported) WhoStoreCookie(int32, string, []byte) error { return ErrUnsupported }
+func (Unsupported) WhoAskCookie(int32, string) error           { return ErrUnsupported }
+func (Unsupported) WhoTransfer(int32, string, int32) error     { return ErrUnsupported }
+func (Unsupported) WhoLinks(int32, []WebLink) error            { return ErrUnsupported }
+func (Unsupported) WhoDetails(int32, []string, []string) error { return ErrUnsupported }
+func (Unsupported) PlayerReconfigure(int32) error              { return ErrUnsupported }

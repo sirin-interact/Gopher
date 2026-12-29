@@ -182,6 +182,13 @@ var owned = form{owner, func(_ *Entities, v any) any {
 	return nil
 }}
 
+func place(_ *Entities, v any) any {
+	if at, ok := v.([]int32); ok && len(at) == 3 {
+		return &geom.BlockPos{X: at[0], Y: at[1], Z: at[2]}
+	}
+	return nil
+}
+
 func owner(_ *Entities, v any) any {
 	if id, ok := uuidOf(v); ok {
 		return &id
@@ -331,6 +338,7 @@ var allLooks = []look{
 	{"Pufferfish", "PUFF_STATE", "PuffState", integer},
 	{"Rabbit", "DATA_TYPE_ID", "RabbitType", integer},
 	{"Sheep", "DATA_WOOL_ID", "", wool},
+	{"SulfurCube", "FROM_BUCKET", "FromBucket", flag},
 	{"Fox", "DATA_TYPE_ID", "Type", among("red", "snow")},
 	{"Fox", "DATA_FLAGS_ID", "", flags(map[string]uint8{"Sitting": 1, "Crouching": 4, "Sleeping": 32}, 0)},
 	{"MushroomCow", "DATA_TYPE", "Type", among("red", "brown")},
@@ -379,6 +387,7 @@ var allLooks = []look{
 	{"HangingEntity", "DATA_DIRECTION", "facing", hung},
 	{"ItemFrame", "DATA_ITEM", "Item", piece},
 	{"ItemFrame", "DATA_ROTATION", "ItemRotation", integer},
+	{"Cushion", "DATA_COLOR", "color", form{colored, uncolored}},
 	{"Painting", "DATA_PAINTING_VARIANT_ID", "variant", entry("minecraft:painting_variant")},
 	{"EndCrystal", "DATA_BEAM_TARGET", "beam_target", spot},
 	{"EndCrystal", "DATA_SHOW_BOTTOM", "ShowBottom", unless},

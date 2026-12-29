@@ -308,6 +308,8 @@ func (t *takeover) exchange(ctx context.Context, j journal) error {
 	for _, suffix := range j.Gone {
 		if err := removeMerged(t.Dir + suffix); err != nil { // the server does not read it any more
 			t.Log.Warnf("Delete the folder %s yourself, its files are in the world now: %v", t.Dir+suffix, err)
+		} else if parent, _ := filepath.Split(filepath.FromSlash(suffix)); parent != "" {
+			_ = os.Remove(t.Dir + parent) // when nothing else is in it
 		}
 	}
 	clean := true

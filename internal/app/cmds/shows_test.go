@@ -145,6 +145,40 @@ func TestShows(t *testing.T) {
 	same(t, "tellraw", alice.said(), "hi Alice, Bob")
 }
 
+func TestTextsAboutData(t *testing.T) {
+	g, c := stageGame()
+	alice, bob := g.join("Alice", 0, 0, 0, 4), g.join("Bob", 20, 0, 0, 0)
+	g.addObjectives()
+	alice.body.Extra, bob.body.Extra = compound("{kills:3}"), compound("{kills:9}")
+	g.setScore("#timer", "kills", 42)
+	src := PlayerSource(alice, g.levels[0])
+	c.Run(src, `data merge storage a:b {n:5,name:"Zoe",list:["x","y"],said:{text:"deep ",extra:[{score:{name:"#timer",objective:"kills"}}]}}`)
+	alice.said()
+	for text, want := range map[string]string{
+		`{"score":{"name":"#timer","objective":"kills"}}`:                             "42",
+		`{"score":{"name":"nobody","objective":"kills"}}`:                             "",
+		`{"score":{"name":"@s","objective":"kills"}}`:                                 "3",
+		`{"score":{"name":"*","objective":"kills"}}`:                                  "9",
+		`{"nbt":"n","storage":"a:b"}`:                                                 "5",
+		`{"nbt":"name","storage":"a:b"}`:                                              "Zoe",
+		`{"nbt":"list[]","storage":"a:b"}`:                                            "x, y",
+		`{"nbt":"list[]","storage":"a:b","separator":" and "}`:                        "x and y",
+		`{"nbt":"said","storage":"a:b","interpret":true}`:                             "deep 42",
+		`{"nbt":"none","storage":"a:b"}`:                                              "",
+		`{"nbt":"Pos[0]","entity":"Bob"}`:                                             "20d",
+		`{"nbt":"Items[0].id","block":"0 0 0"}`:                                       "",
+		`{"selector":"@a","separator":"/"}`:                                           "Alice/Bob",
+		`{"selector":"@a","extra":["!"]}`:                                             "Alice, Bob!",
+		`{"text":"","hover_event":{"action":"show_text","value":{"selector":"Bob"}}}`: "",
+	} {
+		bob.said()
+		c.Run(src, "tellraw Bob "+text)
+		same(t, text, bob.said(), want)
+	}
+	c.Run(src, `tellraw @a {"score":{"name":"*","objective":"kills"}}`)
+	same(t, "everybody reads his own", append(alice.said(), bob.said()...), "3", "9")
+}
+
 func TestBossBars(t *testing.T) {
 	g, c := stageGame()
 	alice := g.join("Alice", 0, 0, 0, 4)

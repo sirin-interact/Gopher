@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -363,4 +364,8 @@ func TestLootSubjects(t *testing.T) {
 	equal(t, "hand", about.Equipment("mainhand"), b.stack("stone", 2))
 	equal(t, "no hand", about.Equipment("tail"), item.Stack{})
 	equal(t, "hand of an item", b.About(b.drop("stone", 1, 0, 70, 0)).Equipment("mainhand"), item.Stack{})
+}
+
+func (g *testGround) Form(l *tick.Level, at geom.BlockPos, to registry.State, _ *entity.Entity, _ key.Key) bool {
+	return g.Change(l, at, to)
 }

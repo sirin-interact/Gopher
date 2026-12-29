@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -74,7 +75,7 @@ func (o ops) DataPacks(look bool) ([]PackInfo, error) {
 		if about.Value == nil {
 			about = text.Plain("")
 		}
-		list = append(list, PackInfo{Name: p.Name, About: about, Own: p.Own, Enabled: p.Enabled, Problem: p.Problem})
+		list = append(list, PackInfo{Name: p.Name, About: about, Own: p.Source == port.OfGame, Enabled: p.Enabled, Problem: p.Problem, Source: uint8(p.Source)})
 	}
 	return list, nil
 }

@@ -53,7 +53,7 @@ type realm struct{ *Game }
 func (r realm) About(l *tick.Level) plugapi.About {
 	place := r.land(l)
 	at, look := r.spawnIn(place)
-	a := plugapi.About{Name: place.name, ID: r.levels.info.WorldIDs[l.Dim.Key], Seed: place.seed, Folder: r.levels.info.Root, Type: typeOf(place.generator), Spawn: at, Look: look}
+	a := plugapi.About{Name: place.name, Kind: place.kind, ID: r.levels.info.WorldIDs[l.Dim.Key], Seed: place.seed, Folder: r.levels.info.Root, Type: typeOf(place.generator), Spawn: at, Look: look}
 	if s, ok := r.opt.Levels.(port.WorldStore); ok {
 		a.Folder = s.WorldFolder(l.Dim)
 	}
@@ -353,5 +353,5 @@ func WorldName(level string, dim key.Key) string {
 	case theEnd:
 		return level + "_the_end"
 	}
-	return level + "_" + strings.NewReplacer(":", "_", "/", "_").Replace(string(dim))
+	return level + "_" + strings.Replace(string(dim), ":", "_", 1)
 }

@@ -233,7 +233,7 @@ func (p *Player) handle(ctx context.Context, m in.Message) error {
 	case in.Ping:
 		p.Send(&out.Pong{Time: m.Time})
 	case in.Reconfigured:
-		if err := p.session.Reconfigure(ctx); err != nil {
+		if err := p.session.Reconfigure(ctx, Door{}); err != nil {
 			return err
 		}
 		delete(s.players, p.entity)

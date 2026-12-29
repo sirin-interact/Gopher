@@ -416,18 +416,26 @@ const dialogs = "minecraft:dialog"
 
 // PlayerDialog shows a dialog, by name or as a whole, or closes what is open.
 func (v voice) PlayerDialog(id int32, d any) error {
-	m := out.Dialog{ID: registry.None}
+	m, err := v.api.dialog(d)
+	if err != nil {
+		return err
+	}
+	return v.one(id, m)
+}
+
+func (a *API) dialog(d any) (*out.Dialog, error) {
+	m := &out.Dialog{ID: registry.None}
 	switch d := d.(type) {
 	case string:
-		if m.ID = v.api.data.ID(dialogs, key.Key(d)); m.ID == registry.None {
-			return fmt.Errorf("%w: no dialog %q", ErrArgument, d)
+		if m.ID = a.data.ID(dialogs, key.Key(d)); m.ID == registry.None {
+			return nil, fmt.Errorf("%w: no dialog %q", ErrArgument, d)
 		}
 	case *nbt.Compound:
 		if d.Len() > 0 {
 			m.Body = d
 		}
 	default:
-		return fmt.Errorf("%w: a dialog is no %T", ErrArgument, d)
+		return nil, fmt.Errorf("%w: a dialog is no %T", ErrArgument, d)
 	}
-	return v.one(id, &m)
+	return m, nil
 }

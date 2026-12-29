@@ -1,0 +1,12 @@
+<!-- For WinSW, see docs/hosting.md. -->
+<service>
+  <id>gopher</id>
+  <name>Gopher</name>
+  <description>Minecraft server</description>
+  <executable>%BASE%\gopher.exe</executable>
+  <arguments>--noconsole</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+  <stoptimeout>2 min</stoptimeout>
+  <onfailure action="restart" delay="15 sec"/>
+  <log mode="none"/>
+</service>

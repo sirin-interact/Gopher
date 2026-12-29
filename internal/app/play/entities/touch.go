@@ -18,6 +18,8 @@ type touch struct {
 	damage float32
 	only   int // property that decides whether it hurts, or -1
 
+	gate bool // it leads somewhere else
+
 	inside, under, hit bool // it wants to hear of entities, see Feeling
 }
 
@@ -71,6 +73,8 @@ func (s *Entities) readTouches() {
 			t.kind, t.only = bubbles, b.Property("drag")
 		case "HoneyBlock":
 			t.kind = honey
+		case "NetherPortalBlock", "EndPortalBlock", "EndGatewayBlock":
+			t.gate = true
 		case "MagmaBlock":
 			t.kind, t.damage = hot, 1
 		default:
@@ -89,6 +93,8 @@ type felt struct {
 	flame, embers, spines, thorns float32
 	flames, prickles, lavas       int  // blocks that hurt
 	wet                           bool // was in water
+	snowed                        bool // is in powder snow
+	snow                          geom.BlockPos
 	caught                        bool // does not fall any longer
 	slides                        bool // along the side of a honey block
 	up, down                      lift
@@ -196,6 +202,7 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 			f.thorns = t.damage
 		}
 	case snow:
+		f.snowed, f.snow = true, p
 		// It carries what falls onto it until the next tick.
 		if fallen <= snowCatches || l.low < float64(p.Y)+snowHeight {
 			f.grip, f.caught = snowGrip, true
@@ -288,7 +295,18 @@ func (s *Entities) touch(r *room, e *entity.Entity, l *Living) {
 	if !s.in(r, e) {
 		return
 	}
-	if l.fluids.Water > 0 {
+	if s.chilly(e, l, f.snowed) {
+		if burned && f.snowed {
+			s.melts(e, f.snow)
+		}
+		if !s.in(r, e) || l.Dead() {
+			return
+		}
+		if s.chill(e, l, f.snowed); !s.in(r, e) {
+			return
+		}
+	}
+	if l.fluids.Water > 0 || l.Fire > 0 && (f.snowed || s.soaked(r, &e.Body)) {
 		l.Fire = min(l.Fire, 0)
 		if burned && e.Age-l.hissed >= hissEvery {
 			l.hissed = e.Age

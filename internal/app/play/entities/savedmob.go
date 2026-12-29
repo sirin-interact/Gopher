@@ -243,7 +243,7 @@ func (s *Entities) SaveChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 				continue
 			}
 		}
-		if hasEntry(l, e) && !Fleeting(e) {
+		if hasEntry(l, e) && !Fleeting(e) && !carried(e) {
 			list = append(list, s.Save(e))
 		}
 	}

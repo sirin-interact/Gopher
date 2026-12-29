@@ -11,7 +11,9 @@ import gopher.live.boss.HostBossBar;
 import gopher.live.entity.Snapshots;
 import gopher.live.loot.LootTraits;
 import gopher.live.player.HostBanList;
+import gopher.live.player.HostLinks;
 import gopher.live.player.Whitelist;
+import gopher.live.recipe.HostBrewer;
 import gopher.live.recipe.Recipes;
 import gopher.live.structure.HostStructures;
 import gopher.live.terrain.Terrain;
@@ -64,9 +66,9 @@ import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
+import org.bukkit.ServerLinks;
 import org.bukkit.ServerTickManager;
 import org.bukkit.World;
-import org.bukkit.ServerLinks;
 import org.bukkit.WorldBorder;
 import org.bukkit.WorldCreator;
 import org.bukkit.advancement.Advancement;
@@ -95,6 +97,7 @@ import org.bukkit.map.MapView;
 import org.bukkit.permissions.Permissible;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.messaging.StandardMessenger;
+import org.bukkit.potion.PotionBrewer;
 import org.bukkit.scheduler.BukkitScheduler;
 import org.bukkit.scoreboard.Criteria;
 import org.bukkit.scoreboard.ScoreboardManager;
@@ -109,6 +112,8 @@ public abstract class LiveServer extends ValueServer {
     private static final int FARTHEST = 29_999_984;
 
     private final TickClock clock = new TickClock();
+    private final Set<Plugin> sleepless = new HashSet<>();
+    private final ServerLinks links = new HostLinks(List.of());
     private Recipes recipes;
     private ScoreboardManager scoreboards;
     private StructureManager structures;
@@ -116,6 +121,11 @@ public abstract class LiveServer extends ValueServer {
 
     TickClock clock() {
         return clock;
+    }
+
+    @Override
+    public ServerLinks getServerLinks() {
+        return links;
     }
 
     // ---- schedulers and threads ----
@@ -192,12 +202,31 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public boolean isPaused() {
-        return false;
+        return ServerState.flag("paused");
+    }
+
+    /** The server only pauses while no plugin objects. */
+    @Override
+    public void allowPausing(Plugin plugin, boolean allowed) {
+        boolean changed = allowed ? sleepless.remove(plugin) : sleepless.add(plugin);
+        if (changed) {
+            ServerState.set("awake", Nbt.flag(!sleepless.isEmpty()));
+        }
+    }
+
+    @Override
+    public void setPauseWhenEmptyTime(int seconds) {
+        ServerState.set("pauseWhenEmpty", seconds);
     }
 
     @Override
     public void shutdown() {
         Live.core().serverStop();
+    }
+
+    @Override
+    public void restart() {
+        Live.core().serverRestart();
     }
 
     // ---- players ----
@@ -480,13 +509,6 @@ public abstract class LiveServer extends ValueServer {
         return getWorlds().getFirst();
     }
 
-    private final ServerLinks links = new HostLinks();
-
-    @Override
-    public ServerLinks getServerLinks() {
-        return links;
-    }
-
     @Override
     public WorldBorder createWorldBorder() {
         return HostBorder.free();
@@ -713,10 +735,9 @@ public abstract class LiveServer extends ValueServer {
         motd(Texts.fromLegacy(motd));
     }
 
-    /** An empty server goes on ticking. */
     @Override
     public int getPauseWhenEmptyTime() {
-        return -1;
+        return ServerState.number("pauseWhenEmpty");
     }
 
     /** How far the protection of the spawn reaches, not the game rule about where players appear. */
@@ -769,6 +790,8 @@ public abstract class LiveServer extends ValueServer {
     public Iterator<Advancement> advancementIterator() {
         return Live.advancements().all();
     }
+
+    private final HostBrewer brewer = new HostBrewer();
 
     private synchronized Recipes recipes() {
         if (recipes == null) {
@@ -876,6 +899,16 @@ public abstract class LiveServer extends ValueServer {
     /** Every change is sent at once. */
     @Override
     public void updateRecipes() {}
+
+    /** The recipe with a name that the core has told. */
+    public Recipe crafted(String recipe) {
+        return recipes().crafted(recipe);
+    }
+
+    @Override
+    public PotionBrewer getPotionBrewer() {
+        return brewer;
+    }
 
     @Override
     public Recipe getCraftingRecipe(ItemStack[] grid, World world) {
@@ -992,6 +1025,11 @@ public abstract class LiveServer extends ValueServer {
 
             public YamlConfiguration getPaperConfig() {
                 return RemovedMembers.paperConfig(this);
+            }
+
+            @Override
+            public void restart() {
+                Live.core().serverRestart();
             }
 
             @Override

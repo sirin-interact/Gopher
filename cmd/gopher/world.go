@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -17,9 +18,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/play/cartography"
 	"github.com/sirin-interact/gopher/internal/app/publish"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
 const (
@@ -45,6 +48,8 @@ func (s *site) newWorld(dir string) *store.NewWorld {
 	return &store.NewWorld{
 		Seed: seed, GameType: int32(c.Gamemode), Difficulty: c.Difficulty, Hardcore: c.Hardcore, Structures: c.Structures,
 		Dimensions: dimensionsOf(s.data, c.LevelType, c.GeneratorSettings, warnf),
+		DataPacks:  slices.DeleteFunc(slices.Clone(c.InitialPacks), func(name string) bool { return name == vanillaPack }), Disabled: c.InitialOff,
+		Features: s.shelf.features(c.InitialPacks),
 	}
 }
 
@@ -71,6 +76,27 @@ func dimensionsOf(d *registry.Data, kind key.Key, settings string, warnf func(st
 	}
 	generator.Put("settings", layers)
 	return dimensions
+}
+
+// addedDimensions returns the dimensions that datapacks have, in the form of the settings of a world.
+func addedDimensions(d *registry.Data, logger log.Logger) *nbt.Compound {
+	found := nbt.NewCompound()
+	for _, path := range d.Dir("data/") {
+		space, rest, _ := strings.Cut(strings.TrimPrefix(path, "data/"), "/")
+		name, ours := strings.CutPrefix(rest, "dimension/")
+		name, isJSON := strings.CutSuffix(name, ".json")
+		if !ours || !isJSON {
+			continue
+		}
+		file, _ := d.File(path)
+		v, err := versionpack.NBT(file)
+		if entry, ok := v.(*nbt.Compound); err == nil && ok && entry.Has("type") && entry.Has("generator") {
+			found.Put(space+":"+name, entry)
+			continue
+		}
+		logger.Errorf("The dimension %s:%s of a datapack stays closed, because its file has no type and no generator, %v", space, name, err)
+	}
+	return found
 }
 
 func presetOf(d *registry.Data, kind key.Key) (*nbt.Compound, error) {
@@ -116,8 +142,9 @@ type land struct {
 
 // lands reads the settings of dimensions when they are first needed.
 type lands struct {
-	site  *site
-	level *store.Level
+	site   *site
+	config *config.Config
+	level  *store.Level
 
 	mu    sync.Mutex
 	known map[key.Key]*land
@@ -130,7 +157,7 @@ func (l *lands) of(dim key.Key, name string) (*land, error) {
 	if w := l.known[dim]; w != nil {
 		return w, nil
 	}
-	c := l.site.settings
+	c := l.config
 	w := &land{generator: c.Generators[name].Generator}
 	var err error
 	// Up to 1.21.11 the file is in the world folder, not in that of the dimension.
@@ -162,8 +189,8 @@ func (l *lands) orUsual(dim key.Key, name string) *land {
 func (l *lands) world(dim key.Key, name string) game.World {
 	w := l.orUsual(dim, name)
 	return game.World{
-		Radius: l.site.settings.MaxWorldSize, OpenSigns: w.SignsInSpawnProtection, NoTreasure: !w.TreasureMaps, OldTreasures: w.OldTreasures, Frames: cartography.Frames{Marks: w.FramedMaps.Marks, Every: w.FramedMaps.Every}, PortalFar: !w.PortalSearchScaled, Beings: beingsOf(&w.World, dim), Blocks: blocksOf(&w.World),
-		Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, PortalSearch: w.PortalSearchRadius, Generator: w.generator, AntiXray: publish.AntiXray(w.AntiXray), Reach: func(kind registry.ID) int32 { return w.reach[kind] },
+		Radius: l.config.MaxWorldSize, OpenSigns: w.SignsInSpawnProtection, NoTreasure: !w.TreasureMaps, NoCredits: !w.EndCredits, OldTreasures: w.OldTreasures, Frames: cartography.Frames{Marks: w.FramedMaps.Marks, Every: w.FramedMaps.Every}, PortalFar: !w.PortalSearchScaled, Beings: beingsOf(&w.World, dim), Blocks: blocksOf(&w.World, l.config),
+		Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, Linger: int(w.UnloadDelay / tick.Period), RestsAlone: w.RestsAlone, PortalSearch: w.PortalSearchRadius, Generator: w.generator, AntiXray: publish.AntiXray(w.AntiXray), Reach: func(kind registry.ID) int32 { return w.reach[kind] },
 	}
 }
 

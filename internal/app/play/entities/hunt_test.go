@@ -107,8 +107,10 @@ func TestSkeletonsShoot(t *testing.T) {
 // testBlasts remembers explosions.
 type testBlasts struct{ list []float32 }
 
-func (x *testBlasts) Explode(_ *tick.Level, _ geom.Vec3, power float32, _, _ bool, _ *entity.Entity) {
-	x.list = append(x.list, power)
+func (x *testBlasts) Explode(_ *tick.Level, b Blast) {
+	if b.Push == 0 {
+		x.list = append(x.list, b.Power)
+	}
 }
 
 func TestCreepers(t *testing.T) {
@@ -429,5 +431,3 @@ func TestTargetsAreAskedFor(t *testing.T) {
 	equal(t, "target", TargetOf(z), 0)
 	equal(t, "a cow that hunts", b.SetTarget(cow, q.Entity, AimByPlugin), false)
 }
-
-func (*testBlasts) Gust(*tick.Level, geom.Vec3, float32, float32, *entity.Entity) {}

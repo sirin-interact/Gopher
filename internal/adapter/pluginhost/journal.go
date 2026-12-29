@@ -2,6 +2,7 @@ package pluginhost
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -26,6 +27,7 @@ type Entry struct {
 // Journal takes the output of a host started with JournalFlag apart and passes every message on.
 type Journal struct {
 	write func(Entry)
+	order func(Order)
 
 	mu      sync.Mutex
 	pending []byte
@@ -34,7 +36,13 @@ type Journal struct {
 // JournalFlag makes the host mark where its messages begin and end.
 const JournalFlag = "-Dgopher.log.framed=true"
 
-func NewJournal(write func(Entry)) *Journal { return &Journal{write: write} }
+// NewJournal also passes on orders, which may be nil.
+func NewJournal(write func(Entry), order func(Order)) *Journal {
+	if order == nil {
+		order = func(Order) {}
+	}
+	return &Journal{write: write, order: order}
+}
 
 // Marks around a message and between its parts: level, thread, tag and text.
 const (
@@ -42,6 +50,7 @@ const (
 	entryEnd       = 0x03
 	entrySeparator = 0x1F
 	entryParts     = 4
+	orderParts     = 2 // letter and number
 
 	longestEntry = 1 << 20
 )
@@ -102,11 +111,28 @@ func (j *Journal) next(b []byte) int {
 
 func (j *Journal) entry(b []byte) {
 	parts := strings.SplitN(string(b), string(rune(entrySeparator)), entryParts)
+	if len(parts) == orderParts {
+		if o, ok := orderOf(parts[0], parts[1]); ok {
+			j.order(o)
+			return
+		}
+	}
 	if len(parts) < entryParts {
 		j.plain(b)
 	} else {
 		j.write(Entry{severityOf(parts[0]), parts[1], parts[2], parts[3]})
 	}
+}
+
+func orderOf(letter, number string) (o Order, ok bool) {
+	n, err := strconv.ParseUint(number, 10, 64)
+	switch letter {
+	case "L":
+		return Order{Listening: n != 0}, err == nil
+	case "K", "N":
+		return Order{Number: n, Keep: letter == "K", Verdict: true}, err == nil
+	}
+	return o, false
 }
 
 func severityOf(letter string) Severity {

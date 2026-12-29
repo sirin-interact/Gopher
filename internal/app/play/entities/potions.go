@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -166,6 +167,7 @@ func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entit
 	at := e.Body.Pos
 	if len(list) == 0 {
 		s.douse(r, wet, src)
+		s.dampen(r, e, x)
 	} else if s.env.Listener.Splashing(e, wet) {
 		for _, w := range wet {
 			for _, x := range list {
@@ -187,16 +189,30 @@ func (s *Entities) happen(l *tick.Level, at geom.BlockPos, name string, data int
 	}
 }
 
+var hatesWater = []string{"EnderMan", "Enderman", "Blaze", "Strider", "SnowGolem"}
+
+// dampen puts out what burns where a bottle of water breaks.
+func (s *Entities) dampen(r *room, e *entity.Entity, x *Projectile) {
+	if len(x.deeds) == 0 || x.deeds[len(x.deeds)-1].other != 0 || s.feeling == nil {
+		return
+	}
+	hit := x.deeds[len(x.deeds)-1].hit
+	at := beside(hit.Block, hit.Face)
+	for _, p := range [...]geom.BlockPos{at, hit.Block, beside(at, geom.North), beside(at, geom.South), beside(at, geom.West), beside(at, geom.East)} {
+		if s.in(r, e) {
+			s.feeling.Douse(r.Level, p, e)
+		}
+	}
+}
+
 // douse is what plain water does.
 func (s *Entities) douse(r *room, wet []Splash, src Source) {
 	for _, w := range wet {
 		if !s.in(r, w.Entity) {
 			continue
 		}
-		if m, ok := w.Entity.Logic.(*Mob); ok {
-			if _, ok := m.Nature.(*Enderman); ok {
-				s.Hurt(w.Entity, src, bareSkin)
-			}
+		if slices.Contains(hatesWater, s.Types.Info(w.Entity.Type).Class) {
+			s.Hurt(w.Entity, src, bareSkin)
 		}
 		if l := LivingOf(w.Entity); s.in(r, w.Entity) && l.Fire > 0 {
 			l.Fire = 0
@@ -246,6 +262,7 @@ func lingers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 	s.happen(r.Level, blockAt(at), "PARTICLES_SPELL_POTION_SPLASH", c.tint)
 	kind := s.Types.ID("minecraft:area_effect_cloud")
 	if len(c.list) == 0 || kind == registry.None {
+		s.dampen(r, e, x)
 		return
 	}
 	cloud := s.Types.New(s.NewID(), s.newUUID(), kind)

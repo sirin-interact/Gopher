@@ -1,0 +1,91 @@
+package entities
+
+import (
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const (
+	freezing   key.Key = "minecraft:freeze"
+	frostSpeed key.Key = "minecraft:powder_snow" // modifier
+
+	frozenAt   = 140 // ticks in powder snow
+	thaws      = 2   // ticks of that in every tick outside
+	frostEvery = 40  // ticks between two bites of the frost
+	frostHurts = 1
+	frostSlows = -0.05 // blocks per tick for somebody who is frozen
+)
+
+func (s *Entities) readFrost() {
+	s.warmed = make([]bool, len(s.data.Entities))
+	for i := range s.warmed {
+		for _, tag := range [...]key.Key{"minecraft:immune_to_freezing", "minecraft:freeze_immune_entity_types"} {
+			s.warmed[i] = s.warmed[i] || s.data.Tagged(entityTypes, tag, registry.ID(i))
+		}
+	}
+}
+
+// freezes reports whether a being can freeze: some never do, and leather keeps the others warm.
+func (s *Entities) freezes(e *entity.Entity, l *Living) bool {
+	if s.warmed[e.Type] {
+		return false
+	}
+	for slot, st := range l.Gear {
+		if uint8(slot) != MainHand && uint8(slot) != OffHand && uint8(slot) != Saddle && st.Count > 0 && s.data.Tagged(itemTypes, "minecraft:freeze_immune_wearables", st.Item) {
+			return false
+		}
+	}
+	return true
+}
+
+// chilly reports whether anything has to be done about the frost on a being.
+func (s *Entities) chilly(e *entity.Entity, l *Living, snowed bool) bool {
+	ticks, _ := e.Meta[s.known.frozen].(int32)
+	return snowed || ticks > 0 || len(l.ailments) > 0 && l.Effect(s.known.freezing) > 0
+}
+
+// chill is what powder snow and the effect of the same kind do to a being in a tick.
+func (s *Entities) chill(e *entity.Entity, l *Living, snowed bool) {
+	was, _ := e.Meta[s.known.frozen].(int32)
+	freezes := s.freezes(e, l)
+	cold := snowed || l.Effect(s.known.freezing) > 0 && l.Fire <= 0 && l.fluids.Lava <= 0
+	ticks := max(was-thaws, 0)
+	if cold && freezes {
+		ticks = max(min(was+1, frozenAt), was)
+	}
+	if ticks != was {
+		e.SetInt(s.known.frozen, ticks)
+	}
+	if share := float64(min(ticks, frozenAt)) / frozenAt; share > 0 {
+		l.Modify(s.known.speed, out.Modifier{Key: frostSpeed, Amount: frostSlows * share}, false)
+	} else {
+		l.Unmodify(s.known.speed, frostSpeed)
+	}
+	if ticks >= frozenAt && freezes && e.Age%frostEvery == 0 {
+		s.Hurt(e, s.Damage(freezing), frostHurts)
+	}
+}
+
+func chills(s *Entities, e *entity.Entity, m *Mob, d *deed) { s.chill(e, &m.Living, d.n > 0) }
+
+// melts lets a burning being fall through powder snow, which puts out its fire.
+func (s *Entities) melts(e *entity.Entity, at geom.BlockPos) {
+	if _, ok := e.Logic.(*Player); ok || s.rule(s.Level(e), "minecraft:mob_griefing") {
+		s.change(e, at, 0)
+	}
+}
+
+func meltsSnow(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.melts(e, blockAt(d.at)) }
+
+// soaked reports whether rain falls on a being.
+func (s *Entities) soaked(r *room, b *entity.Body) bool {
+	if !r.raining {
+		return false
+	}
+	head := b.Pos
+	head.Y += float64(b.Size.Height)
+	return s.rained(r, blockAt(b.Pos)) || s.rained(r, blockAt(head))
+}

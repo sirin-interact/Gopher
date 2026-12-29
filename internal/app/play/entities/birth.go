@@ -342,7 +342,7 @@ func (s *Entities) battered(st item.Stack) item.Stack {
 func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 	l, info := s.Level(e), s.Types.Info(e.Type)
 	byPlayer := m.byPlayer && e.Age-m.blamedAt <= blameTicks
-	d.Drops = s.spill(e)
+	d.Drops = s.emptyBag(e)
 	young := m.Baby() && !info.Is("Monster")
 	if young || !s.rule(l, "minecraft:mob_drops") {
 		return
@@ -390,5 +390,8 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 	}
 	if byPlayer {
 		d.Experience = d.worth
+		if tool.Patch != nil {
+			d.Experience = int32(s.env.Spells.Change(loot.MobExperience, gearNames[MainHand], tool, float32(d.worth), s.hitContext(e, src)))
+		}
 	}
 }

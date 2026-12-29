@@ -8,7 +8,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
-	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // view is a field of entity.meta that belongs to the game and not to a file. get returns nil for an entity without it, and set
@@ -372,52 +371,6 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 	"words": func(a *API, e *entity.Entity, v any) (any, error) {
 		if s := a.sessionOf(e); s != nil {
 			s.Viewer().Send(&out.ChatWords{How: uint8(min(max(number(v, "how"), 0), 2)), Words: namesIn(asked(v))})
-		}
-		return nil, nil
-	},
-	"transfer": func(a *API, e *entity.Entity, v any) (any, error) {
-		host := wordIn(v, "host")
-		if s := a.sessionOf(e); s != nil && host != "" {
-			s.Viewer().Send(&out.Transfer{Host: host, Port: number(v, "port")})
-		}
-		return nil, nil
-	},
-	"links": func(a *API, e *entity.Entity, v any) (any, error) {
-		s := a.sessionOf(e)
-		if s == nil {
-			return nil, nil
-		}
-		m := &out.Links{}
-		list, _ := asked(v).List("links")
-		for i := range list.Len() {
-			c, _ := list.Items[i].(*nbt.Compound)
-			l := out.Link{Kind: -1}
-			if n, ok := c.Int32("kind"); ok {
-				l.Kind = n
-			}
-			name, _ := c.Get("name")
-			l.Name = text.Text{Value: name}
-			l.URL, _ = c.String("url")
-			m.List = append(m.List, l)
-		}
-		s.Viewer().Send(m)
-		return nil, nil
-	},
-	"cookie": func(a *API, e *entity.Entity, v any) (any, error) {
-		s := a.sessionOf(e)
-		if s == nil {
-			return nil, nil
-		}
-		name := key.Key(wordIn(v, "key"))
-		if data, ok := asked(v).Get("data"); ok {
-			b, _ := data.([]int8)
-			raw := make([]byte, len(b))
-			for i, x := range b {
-				raw[i] = byte(x)
-			}
-			s.Viewer().Send(&out.StoreCookie{Key: name, Data: raw})
-		} else {
-			s.Viewer().Send(&out.AskCookie{Key: name})
 		}
 		return nil, nil
 	},

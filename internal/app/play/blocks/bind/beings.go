@@ -136,6 +136,10 @@ func (b *Beings) Hang(l *tick.Level, at geom.Vec3, s item.Stack) *entity.Entity 
 	return e
 }
 
+func (b *Beings) Pour(l *tick.Level, at geom.BlockPos, bucket item.Stack) {
+	b.Ents.Hatch(l, bucket, geom.Vec3{X: float64(at.X) + 0.5, Y: float64(at.Y), Z: float64(at.Z) + 0.5}, entities.FromBucket)
+}
+
 func (b *Beings) Pop(l *tick.Level, p geom.BlockPos, s item.Stack) { b.Ents.Pop(l, p, s) }
 
 const throwPause = 10 // ticks until a thrown item can be picked up

@@ -72,6 +72,7 @@ func (p *packs) choose(enabled []string, found []port.Datapack) {
 		if !slices.Contains(enabled, x.Name) && (x.Problem == "" || slices.Contains(was, x.Name)) {
 			off = append(off, x.Name)
 		}
+		was = slices.DeleteFunc(was, func(name string) bool { return name == x.Name })
 	}
 	slices.Sort(off)
 	enabled = slices.Clone(enabled)
@@ -90,30 +91,10 @@ func (p *packs) choose(enabled []string, found []port.Datapack) {
 	p.levels.info.Raw.Put(datapacks, nbt.NewCompound().Put(enabledIn, list(enabled)).Put(disabledIn, list(slices.Compact(off))))
 }
 
-// order returns the names in use that are there, and then all new ones.
-func order(found []port.Datapack, enabled, disabled []string) (names []string) {
-	for _, name := range enabled {
-		if slices.ContainsFunc(found, func(x port.Datapack) bool { return x.Name == name }) {
-			names = append(names, name)
-		}
-	}
-	for i, x := range found {
-		if slices.Contains(names, x.Name) {
-			continue
-		}
-		if x.Own {
-			names = slices.Insert(names, min(i, len(names)), x.Name)
-		} else if x.Problem == "" && !slices.Contains(disabled, x.Name) {
-			names = append(names, x.Name)
-		}
-	}
-	return names
-}
-
 func (p *packs) listed(found []port.Datapack, inUse []string) []cmds.Pack {
 	list := make([]cmds.Pack, 0, len(found))
 	add := func(x *port.Datapack, enabled bool) {
-		list = append(list, cmds.Pack{Name: x.Name, Description: x.Description, Own: x.Own, Enabled: enabled, Problem: x.Problem})
+		list = append(list, cmds.Pack{Name: x.Name, Description: x.Description, Source: x.Source, Enabled: enabled, Problem: x.Problem, Features: x.Features})
 	}
 	for _, name := range inUse {
 		if i := slices.IndexFunc(found, func(x port.Datapack) bool { return x.Name == name }); i >= 0 {
@@ -138,7 +119,7 @@ func (p *packs) begin() {
 		}
 		p.opt.Engine.Post(func() {
 			enabled, disabled := p.chosen()
-			names := order(found, enabled, disabled)
+			names := port.OrderPacks(found, enabled, disabled, true)
 			p.known = p.listed(found, names)
 			p.choose(names, found)
 		})
@@ -189,8 +170,10 @@ func (p *packs) Enable(name string, on bool) error {
 		return fmt.Errorf("there is no datapack %q", name)
 	case p.known[i].Enabled == on:
 		return nil
-	case p.known[i].Own:
+	case p.known[i].Source == port.OfGame:
 		return fmt.Errorf("the datapack %q always counts", name)
+	case p.known[i].Source == port.Experiment:
+		return fmt.Errorf("the datapack %q can only be chosen for a new world", name)
 	}
 	var names []string
 	for _, x := range p.known {
@@ -264,7 +247,7 @@ func (p *packs) read(names, enabled, disabled []string) (d *readData, err error)
 		return nil, err
 	}
 	if names == nil {
-		d.names = order(d.found, enabled, disabled)
+		d.names = port.OrderPacks(d.found, enabled, disabled, false)
 	}
 	for _, x := range d.found {
 		switch {
@@ -294,6 +277,7 @@ func (p *packs) read(names, enabled, disabled []string) (d *readData, err error)
 func (p *packs) apply(d *readData) {
 	began := time.Now()
 	p.data.Renew(d.fresh)
+	p.ambience = nil
 	for _, take := range d.take {
 		take()
 	}
@@ -318,8 +302,8 @@ func (p *packs) apply(d *readData) {
 		x.session.Promoted() // the commands have changed
 	}
 	own := 0
-	for _, name := range d.names {
-		if strings.HasPrefix(name, inFolder) {
+	for _, x := range d.found {
+		if x.Source != port.OfGame && slices.Contains(d.names, x.Name) {
 			own++
 		}
 	}

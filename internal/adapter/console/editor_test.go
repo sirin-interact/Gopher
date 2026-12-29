@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -100,6 +102,53 @@ func TestHistory(t *testing.T) {
 	}
 	if len(e.history) != maxHistory || e.history[0] != fmt.Sprint(maxHistory) || e.recall != maxHistory {
 		t.Errorf("history has %d lines from %s", len(e.history), e.history[0])
+	}
+}
+
+func TestSearchInHistory(t *testing.T) {
+	c, s, typeIn := editing(t, 60)
+	c.editor.history = []string{"gamerule pvp true", "say one", "gamerule pvp false", "list"}
+	c.editor.recall = 4
+	for _, step := range []struct{ name, typed, row string }{
+		{"begin", "draft\x12", "(search)`': draft"},
+		{"the newest", "pvp", "(search)`pvp': gamerule pvp false"},
+		{"the one before", "\x12", "(search)`pvp': gamerule pvp true"},
+		{"no more", "\x12", "(nothing)`pvp': gamerule pvp true"},
+		{"shorter", back + back + back + "sa", "(search)`sa': say one"},
+		{"go on with it", end + "!", "> say one!"},
+		{"the draft comes back", "\x12li\x07", "> say one!"},
+	} {
+		typeIn(step.typed)
+		if got := s.text(s.row); got != step.row {
+			t.Errorf("%s: got %q, want %q", step.name, got, step.row)
+		}
+	}
+}
+
+func TestHistoryOutlastsTheServer(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".console_history")
+	if err := os.WriteFile(path, []byte("1700000000000:say of Paper\nplain\n1700000000001:a\\\\b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := history{path}
+	h.add(`say c:\d`)
+	h.add("say 한글")
+	if got, want := h.load(), []string{"say of Paper", "plain", `a\b`, `say c:\d`, "say 한글"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	for range 3 {
+		if err := os.WriteFile(path, []byte(strings.Repeat("1:one\n2:"+strings.Repeat("x", 500)+"\n", 3000)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := h.load(); len(got) != maxHistory {
+			t.Fatalf("%d lines", len(got))
+		}
+	}
+	if about, err := os.Stat(path); err != nil || about.Size() > largestHistory/2 {
+		t.Errorf("%v, %v", about, err)
+	}
+	if got := h.load(); len(got) != maxHistory {
+		t.Errorf("%d lines after the file began again", len(got))
 	}
 }
 

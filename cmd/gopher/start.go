@@ -20,6 +20,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 	"github.com/sirin-interact/gopher/internal/platform/mem"
+	"github.com/sirin-interact/gopher/internal/platform/proc"
+	"golang.org/x/term"
 )
 
 // Panels look for this sentence.
@@ -34,25 +36,47 @@ type terminal struct {
 	signals chan os.Signal
 	version string // of Minecraft
 	remarks remarks
+	again   bool // start once more after the end
+	unread  bool // the last words are for the operator, who may not have seen them
 }
 
-func start(line cli.Line) int {
+const readingTime = 10 * time.Minute
+
+// waitForReader keeps a window open that would close with this process. Nobody can read there why the server did not start.
+func (t *terminal) waitForReader() {
+	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) || !proc.OwnsWindow() {
+		return
+	}
+	t.logger.Infof("Press Enter to close this window")
+	select {
+	case <-t.screen.Lines():
+	case <-t.signals:
+	case <-time.After(readingTime):
+	}
+}
+
+func start(line cli.Line) (code int, again bool) {
 	t := terminal{began: clock.Now(), signals: make(chan os.Signal, 8)}
 	signal.Ignore(syscall.SIGPIPE) // a panel that goes away must not take the server with it
 	signal.Notify(t.signals, stopSignals()...)
 	t.screen = console.Open(console.Options{
-		In: os.Stdin, Out: os.Stdout, Colour: line.Colour, NoInput: line.NoConsole, NoEditor: line.NoEditor, Interrupt: func() {
+		In: os.Stdin, Out: os.Stdout, Colour: line.Colour, NoInput: line.NoConsole, NoEditor: line.NoEditor, History: ".console_history", Interrupt: func() {
 			select {
 			case t.signals <- os.Interrupt:
 			default:
 			}
 		},
 	})
-	defer t.screen.Close()
+	defer func() {
+		_ = t.screen.Close()
+		if t.again {
+			t.screen.Release()
+		}
+	}()
 	var err error
 	if t.output, err = log.Open("logs", t.screen, t.screen.Colour()); err != nil {
 		fmt.Fprintf(t.screen, "gopher: %v\n", err)
-		return exitFailed
+		return exitFailed, false
 	}
 	defer t.output.Close()
 	t.logger = t.output.Logger()
@@ -61,15 +85,20 @@ func start(line cli.Line) int {
 		reason = ", because " + reason
 	}
 	t.logger.Infof("Starting Gopher %s for Minecraft %s%s", buildinfo.String(), version, reason)
+	if proc.Privileged() {
+		t.logger.Warnf("This server runs as root or administrator, so a hole in a plugin is a hole in the whole machine. Give it a user of its own")
+	}
 	for _, note := range line.Notes {
 		t.logger.Warnf("%s", note)
 	}
-	code, err := boot(line, &t)
-	if err != nil {
+	if code, err = boot(line, &t); err != nil {
 		t.logger.Errorf("The server could not start: %v", err)
-		return exitFailed
+		code = exitFailed
 	}
-	return code
+	if t.unread || code == exitFailed {
+		t.waitForReader()
+	}
+	return code, t.again
 }
 
 // boot also ends without an error when the operator asked for less than a running server or has not agreed to the EULA.
@@ -90,6 +119,11 @@ func boot(line cli.Line, t *terminal) (code int, err error) {
 	if err := settings.WriteMissing(); err != nil {
 		t.logger.Warnf("%v", err)
 	}
+	if folder := cmp.Or(line.Plugins, "plugins"); !line.NoPlugins {
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			t.logger.Warnf("There is no folder for plugins: %v", err)
+		}
+	}
 	agreed, err := config.EULA(".")
 	if err != nil {
 		return 0, err
@@ -100,6 +134,7 @@ func boot(line cli.Line, t *terminal) (code int, err error) {
 	}
 	if agreed = agreed || line.EULA; !agreed && needsEULA {
 		t.logger.Infof(eulaMessage)
+		t.unread = true
 		return exitOK, nil
 	}
 	plugins, err := hasPlugins(line)

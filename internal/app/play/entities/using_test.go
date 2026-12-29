@@ -163,6 +163,58 @@ func TestShields(t *testing.T) {
 	equal(t, "shield after a while", b.UseItem(p, true), true)
 }
 
+// Plugins and commands let swords block as they did long ago.
+func TestAnythingBlocks(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, c := b.join("Anna", 0.5, 64, 0.5)
+	b.Look(p.Entity, geom.Rot{}) // to the south
+	front, _ := b.put("zombie", 0.5, 64, 2)
+	behind, _ := b.put("zombie", 0.5, 64, -1)
+	b.LivingStill(front, behind)
+	compound := func(pairs ...any) *nbt.Compound {
+		c := nbt.NewCompound()
+		for i := 0; i < len(pairs); i += 2 {
+			c.Put(pairs[i].(string), pairs[i+1])
+		}
+		return c
+	}
+	block := func(about *nbt.Compound) {
+		b.StopUsing(p)
+		st := b.stack("iron_sword", 1)
+		st.Patch = &item.Patch{Set: []item.Value{{Type: b.data.ID(components, "minecraft:blocks_attacks"), Data: about}}}
+		p.Inventory.Set(p.slot(false), st)
+		equal(t, "raises its sword", b.UseItem(p, false), true)
+		b.used()
+	}
+	hit := func(by *entity.Entity, kind key.Key) float32 {
+		p.pause, p.Health = 0, 20
+		b.Hurt(p.Entity, Source{Type: b.Damage(kind).Type, By: by}, 4)
+		return 20 - p.Health
+	}
+	block(compound())
+	equal(t, "damage of a plain block at once", hit(front, mobAttack), 0)
+	equal(t, "wear of a plain block", b.used(), 4)
+	equal(t, "damage from behind", hit(behind, mobAttack), 4)
+
+	c.got = nil
+	block(compound(
+		"damage_reductions", nbt.NewList(nbt.CompoundKind,
+			compound("horizontal_blocking_angle", float32(180), "base", float32(1), "factor", float32(0.25)),
+			compound("type", "minecraft:magic", "horizontal_blocking_angle", float32(180), "base", float32(0), "factor", float32(1))),
+		"item_damage", compound("threshold", float32(4), "base", float32(7), "factor", float32(0)),
+		"bypassed_by", "minecraft:in_fire", "block_sound", "minecraft:item.shield.block", "disable_cooldown_scale", float32(0.5)))
+	equal(t, "damage of half a block", hit(behind, mobAttack), 2)
+	equal(t, "wear of half a block", b.used(), 7)
+	equal(t, "damage of magic", hit(nil, "minecraft:magic"), 0)
+	equal(t, "damage of fire", hit(nil, "minecraft:in_fire"), 4)
+	front.Logic.(*Mob).Gear[MainHand] = b.stack("iron_axe", 1)
+	hit(front, mobAttack)
+	equal(t, "blocks after an axe", p.Blocking(), false)
+	if m, _ := last[*out.Cooldown](c.got); m == nil || m.Ticks != 50 {
+		t.Errorf("the client hears of %+v", m)
+	}
+}
+
 // LivingStill takes the will of mobs away.
 func (b *lab) LivingStill(list ...*entity.Entity) {
 	for _, e := range list {

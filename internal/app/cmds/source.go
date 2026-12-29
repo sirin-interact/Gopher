@@ -106,6 +106,14 @@ func (c *Commands) ConsoleSource(quiet bool) *Source {
 	return s
 }
 
+// EntitySource makes the source of what the server itself lets an entity run.
+func (c *Commands) EntitySource(e *entity.Entity, l *tick.Level) *Source {
+	s := c.ConsoleSource(true)
+	s.Level, s.Pos, s.Rot = l, e.Body.Pos, e.Body.Rot
+	c.become(s, e)
+	return s
+}
+
 // Console returns who answers go to that nobody else reads. Any goroutine may send to it.
 func (c *Commands) Console() Sender { return console{c} }
 
@@ -114,7 +122,7 @@ type console struct{ cmds *Commands }
 
 func (console) May(int, string) bool { return true }
 func (console) Name() text.Text      { return text.Plain("Server") }
-func (c console) Send(t text.Text)   { c.cmds.env.Print(c.cmds.env.Lang.Plain(t)) }
+func (c console) Send(t text.Text)   { c.cmds.env.Print(c.cmds.env.Lang.Coded(t)) }
 
 // eye is how high the eyes of an entity are in its present pose, 0 for the console.
 func (c *Commands) eye(e *entity.Entity) float64 {

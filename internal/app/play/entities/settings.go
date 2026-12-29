@@ -45,6 +45,7 @@ type Settings struct {
 	MildZombies         bool    // that leave villagers alone
 	OnlyPlayersPush     bool    // beings
 	LooseShots          bool    // that do not get the speed of whoever shoots
+	LoosePearls         bool    // ender pearls belong to their chunks, as up to 1.21.1
 	Lead                float64 // blocks at which one breaks
 	BabySpeed           float64 // that small zombies have more, as a share
 	TrapOdds            float64 // of a skeleton horse in lightning, for each point of difficulty
@@ -105,7 +106,17 @@ func (s *Entities) settingsOf(l *tick.Level) Settings {
 	return s.env.Settings(l)
 }
 
-// settle takes over the settings of a level when it is made.
+// Reconfigure takes over the settings of all levels as they are now.
+func (s *Entities) Reconfigure() {
+	for _, r := range s.rooms {
+		if r != nil {
+			r.gloom = s.gloomOf(r.Dim.Type)
+			r.settle(s, s.settingsOf(r.Level))
+		}
+	}
+}
+
+// settle takes over the settings of a level.
 func (r *room) settle(s *Entities, set Settings) {
 	r.set = set
 	if set.SpawnLight >= 0 {

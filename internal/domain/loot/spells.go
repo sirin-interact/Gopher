@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
@@ -40,6 +41,7 @@ const (
 	RepairByXP
 	FishingLuck
 	FishingTime // seconds that a fish comes earlier
+	MobExperience
 	quantities
 )
 
@@ -48,7 +50,21 @@ var quantityNames = [quantities]string{
 	"minecraft:item_damage", "minecraft:equipment_drops", "minecraft:ammo_use", "minecraft:projectile_count", "minecraft:projectile_spread",
 	"minecraft:projectile_piercing", "minecraft:trident_return_acceleration", "minecraft:trident_spin_attack_strength", "minecraft:crossbow_charge_time",
 	"minecraft:repair_with_xp", "minecraft:fishing_luck_bonus", "minecraft:fishing_time_reduction",
+	"minecraft:mob_experience",
 }
+
+// Voice is a sound that enchantments replace.
+type Voice uint8
+
+const (
+	CrossbowStart Voice = iota
+	CrossbowMiddle
+	CrossbowEnd
+	SpinSound
+	voices
+)
+
+var voiceNames = [voices]string{"start", "mid", "end", ""}
 
 // Boost changes an attribute of whoever wears an item.
 type Boost struct {
@@ -76,6 +92,13 @@ const (
 	Afflicts                 // the status effect Effect of Level for Amount seconds
 	Summons                  // an entity of the type Entity
 	Sounds                   // the sound Sound, as loud as Amount
+	Explodes                 // as Blast says
+	Pushes                   // towards Way, relative to where somebody looks, Amount blocks per tick strong
+	Tires                    // Amount points of exhaustion
+	Shows                    // the particle Particle, as Spray says
+	Builds                   // as Ground says
+	Calls                    // the function Name
+	Boosts                   // the attribute as Boost says, until the same deed comes with Ends
 )
 
 // Deed is something an enchantment does after a hit.
@@ -87,6 +110,38 @@ type Deed struct {
 	Entity, Sound  registry.ID
 	Level          int32
 	Pitch          float32
+	Way, Scale     geom.Vec3
+	Particle       registry.ID
+	Name           key.Key
+
+	Blast  *Blast
+	Ground *Ground
+	Spray  *Spray
+	Boost  *Boost
+	Ends   bool
+}
+
+// Blast is an explosion that an enchantment makes.
+type Blast struct {
+	Offset       geom.Vec3
+	Radius       float32
+	Push         float32     // how much harder than usual it pushes
+	Damage       registry.ID // None when it hurts nobody
+	Own          bool        // whoever the deed is for explodes, and is not pushed
+	Fire         bool
+	Breaks       bool          // blocks
+	Works        bool          // such as buttons and doors
+	Immune       []registry.ID // blocks that let nothing through; the others do not weaken it when there are any
+	Small, Large registry.ID   // particles
+	Sound        registry.ID
+}
+
+// Spray is how particles fly.
+type Spray struct {
+	Inside         [2]bool // anywhere in the body, along the ground and upwards, and not at the feet
+	Offset         [2]float64
+	Base, Movement [2]float64 // speed, and the share of that of the being
+	Speed          float32
 }
 
 type spell struct {
@@ -96,6 +151,11 @@ type spell struct {
 	after             []aftermath
 	flames            []aftermath // of new projectiles
 	grounds           []aftermath // of a block that was hit
+	moves             []aftermath // of whoever comes to another block
+	ticks             []aftermath
+	stabs             []aftermath           // of a spear
+	immune            []condition           // to damage; nil for always
+	voices            [voices][]registry.ID // by level, the last one also for higher ones
 	binding, vanishes bool
 }
 
@@ -183,6 +243,28 @@ func (p *parser) spell(n datafile.Node, s *spell) error {
 			entries(values[i], func(n datafile.Node) { s.flames = p.aftermath(n, s.flames) })
 		case "minecraft:hit_block":
 			entries(values[i], func(n datafile.Node) { s.grounds = p.aftermath(n, s.grounds) })
+		case "minecraft:location_changed":
+			entries(values[i], func(n datafile.Node) { s.moves = p.aftermath(n, s.moves) })
+		case "minecraft:tick":
+			entries(values[i], func(n datafile.Node) { s.ticks = p.aftermath(n, s.ticks) })
+		case "minecraft:post_piercing_attack":
+			entries(values[i], func(n datafile.Node) { s.stabs = p.aftermath(n, s.stabs) })
+		case "minecraft:damage_immunity":
+			entries(values[i], func(n datafile.Node) {
+				if when := p.condition(n.Field("requirements")); n.Err() == nil {
+					s.immune = append(s.immune, when)
+				}
+			})
+		case "minecraft:crossbow_charging_sounds":
+			for _, one := range values[i].List() {
+				for v := CrossbowStart; v <= CrossbowEnd; v++ {
+					s.voices[v] = append(s.voices[v], p.soundOf(one.Field(voiceNames[v])))
+				}
+			}
+		case "minecraft:trident_sound":
+			for _, one := range values[i].List() {
+				s.voices[SpinSound] = append(s.voices[SpinSound], p.soundOf(one))
+			}
 		case "minecraft:prevent_armor_change":
 			s.binding = true
 		case "minecraft:prevent_equipment_drop":
@@ -329,15 +411,127 @@ func (p *parser) outcomes(n datafile.Node, a *aftermath) {
 		}
 		add(func(x *Context) Deed { return Deed{Kind: Summons, To: to, Entity: kinds[x.Rand.IntN(len(kinds))]} })
 	case "minecraft:play_sound":
-		if kind := n.Field("sound"); kind.IsText() && n.Field("volume").IsNumber() && n.Field("pitch").IsNumber() {
-			d := Deed{Kind: Sounds, To: to, Sound: p.items.ID("minecraft:sound_event", kind.Key()), Amount: float32(n.Field("volume").Float()), Pitch: float32(n.Field("pitch").Float())}
-			add(func(*Context) Deed { return d })
+		var byLevel []registry.ID
+		for _, one := range n.Field("sound").List() {
+			byLevel = append(byLevel, p.soundOf(one))
 		}
-	case "minecraft:explode", "minecraft:spawn_particles":
-		// They are only for show, or nobody here can do them yet.
+		volume, pitch := p.number(n.Field("volume")), p.number(n.Field("pitch"))
+		if len(byLevel) == 0 {
+			n.Failf("no sound")
+			return
+		}
+		add(func(x *Context) Deed {
+			return Deed{Kind: Sounds, To: to, Sound: atLevel(byLevel, x.level), Amount: volume.real(x), Pitch: pitch.real(x)}
+		})
+	case "minecraft:explode":
+		p.explode(n, to, add)
+	case "minecraft:apply_impulse":
+		way, scale, strength := readVec(n.Field("direction")), readVec(n.Field("coordinate_scale")), of("magnitude")
+		add(func(x *Context) Deed {
+			return Deed{Kind: Pushes, To: to, Way: way, Scale: scale, Amount: strength(x.level)}
+		})
+	case "minecraft:apply_exhaustion":
+		points := of("amount")
+		add(func(x *Context) Deed { return Deed{Kind: Tires, To: to, Amount: points(x.level)} })
+	case "minecraft:replace_disk", "minecraft:replace_block", "minecraft:set_block_properties":
+		if ground, ok := p.ground(n, kind); ok {
+			add(func(x *Context) Deed { return Deed{Kind: Builds, To: to, Ground: ground(x.level)} })
+		}
+	case "minecraft:run_function":
+		name := n.Field("function").Key()
+		add(func(*Context) Deed { return Deed{Kind: Calls, To: to, Name: name} })
+	case "minecraft:attribute":
+		b := p.boost(n)
+		add(func(x *Context) Deed {
+			now := b.Boost
+			now.Amount = float64(b.amount(x.level))
+			return Deed{Kind: Boosts, To: to, Boost: &now}
+		})
+	case "minecraft:spawn_particles":
+		p.spray(n, to, add)
 	default:
 		n.Failf("unknown effect %q", kind)
 	}
+}
+
+func (p *parser) soundOf(n datafile.Node) registry.ID {
+	if inner := n.Field("sound_id"); inner.Present() {
+		n = inner
+	}
+	if !n.Present() {
+		return registry.None
+	}
+	return p.items.ID("minecraft:sound_event", n.Key())
+}
+
+// atLevel returns the entry for a level, or the last one for higher levels.
+func atLevel(list []registry.ID, level int32) registry.ID {
+	return list[min(max(int(level), 1), len(list))-1]
+}
+
+func readVec(n datafile.Node) (v geom.Vec3) {
+	list := n.List()
+	if len(list) != 3 {
+		n.Failf("want three numbers")
+		return v
+	}
+	return geom.Vec3{X: list[0].Float(), Y: list[1].Float(), Z: list[2].Float()}
+}
+
+func (p *parser) particle(n datafile.Node) registry.ID {
+	return p.items.ID("minecraft:particle_type", n.Field("type").Key())
+}
+
+func (p *parser) explode(n datafile.Node, to Side, add func(func(*Context) Deed)) {
+	x := Blast{Damage: registry.None, Sound: p.soundOf(n.Field("sound")), Small: p.particle(n.Field("small_particle")), Large: p.particle(n.Field("large_particle"))}
+	x.Own, x.Fire = n.Field("attribute_to_user").BoolOr(false), n.Field("create_fire").BoolOr(false)
+	if at := n.Field("offset"); at.Present() {
+		x.Offset = readVec(at)
+	}
+	if damage := n.Field("damage_type"); damage.Present() {
+		x.Damage = p.items.ID("minecraft:damage_type", damage.Key())
+	}
+	if immune := n.Field("immune_blocks"); immune.Present() {
+		x.Immune = immune.Set(p.items, "minecraft:block")
+	}
+	switch how := n.Field("block_interaction").Text(); how {
+	case "none":
+	case "trigger":
+		x.Works = true
+	case "block", "mob", "tnt":
+		x.Breaks = true
+	default:
+		n.Failf("unknown block interaction %q", how)
+	}
+	radius, push := readLevelValue(n.Field("radius")), func(int32) float32 { return 1 }
+	if by := n.Field("knockback_multiplier"); by.Present() {
+		push = readLevelValue(by)
+	}
+	add(func(c *Context) Deed {
+		now := x
+		now.Radius, now.Push = max(radius(c.level), 0), push(c.level)
+		return Deed{Kind: Explodes, To: to, Blast: &now}
+	})
+}
+
+func (p *parser) spray(n datafile.Node, to Side, add func(func(*Context) Deed)) {
+	x, kind, speed := Spray{}, p.particle(n.Field("particle")), number(constant(1))
+	if fast := n.Field("speed"); fast.Present() {
+		speed = p.number(fast)
+	}
+	for i, way := range [...]string{"horizontal", "vertical"} {
+		at, flies := n.Field(way+"_position"), n.Field(way+"_velocity")
+		x.Inside[i], x.Offset[i] = at.Field("type").Text() == "in_bounding_box", at.Field("offset").FloatOr(0)
+		if base := flies.Field("base"); base.IsNumber() {
+			x.Base[i] = base.Float()
+		}
+		x.Movement[i] = flies.Field("movement_scale").FloatOr(0)
+	}
+	add(func(c *Context) Deed {
+		now := x
+		now.Speed = speed.real(c)
+		return Deed{Kind: Shows, To: to, Particle: kind, Spray: &now}
+	})
 }
 
 // slotGroups are the names under which enchantments mean several slots.
@@ -351,12 +545,16 @@ func (s *spell) worksIn(slot string) bool {
 
 // each goes through the enchantments of an item that work in a slot. An empty slot stands for any.
 func (s *Spells) each(slot string, st item.Stack, f func(*spell, int32)) {
+	s.numbered(slot, st, func(_ int, m *spell, level int32) { f(m, level) })
+}
+
+func (s *Spells) numbered(slot string, st item.Stack, f func(int, *spell, int32)) {
 	if s == nil || st.Patch == nil || st.Empty() {
 		return
 	}
 	for _, l := range s.enchantments.Attached(st) {
 		if l.Level > 0 && l.ID >= 0 && int(l.ID) < len(s.list) && (slot == "" || s.list[l.ID].worksIn(slot)) {
-			f(&s.list[l.ID], l.Level)
+			f(int(l.ID), &s.list[l.ID], l.Level)
 		}
 	}
 }
@@ -390,6 +588,86 @@ func (s *Spells) Launched(dst []Deed, st item.Stack, x *Context) []Deed {
 func (s *Spells) Grounded(dst []Deed, st item.Stack, x *Context) []Deed {
 	s.each("", st, func(m *spell, level int32) { dst = aftermaths(dst, m.grounds, Attacker, level, x) })
 	return dst
+}
+
+// Stabbed appends what the enchantments of an item do after a stab with it.
+func (s *Spells) Stabbed(dst []Deed, slot string, st item.Stack, x *Context) []Deed {
+	s.each(slot, st, func(m *spell, level int32) { dst = aftermaths(dst, m.stabs, Attacker, level, x) })
+	return dst
+}
+
+// Ticked appends what the enchantments of an item in a slot do in every tick.
+func (s *Spells) Ticked(dst []Deed, slot string, st item.Stack, x *Context) []Deed {
+	s.each(slot, st, func(m *spell, level int32) { dst = aftermaths(dst, m.ticks, Attacker, level, x) })
+	return dst
+}
+
+// Lives reports whether an item in a slot does something by itself, as Moved and Ticked say.
+func (s *Spells) Lives(slot string, st item.Stack) (moves, ticks bool) {
+	s.each(slot, st, func(m *spell, _ int32) { moves, ticks = moves || len(m.moves) > 0, ticks || len(m.ticks) > 0 })
+	return moves, ticks
+}
+
+// Immune reports whether an item in a slot keeps some damage away.
+func (s *Spells) Immune(slot string, st item.Stack, x *Context) (immune bool) {
+	s.each(slot, st, func(m *spell, level int32) {
+		x.level = level
+		immune = immune || slices.ContainsFunc(m.immune, func(when condition) bool { return when == nil || when(x) })
+	})
+	return immune
+}
+
+// Voice returns the sound that the strongest enchantment of an item has for something. It is false without one.
+func (s *Spells) Voice(v Voice, st item.Stack) (sound registry.ID, ok bool) {
+	best := int32(0)
+	s.each("", st, func(m *spell, level int32) {
+		if list := m.voices[v]; len(list) > 0 && level > best {
+			best, sound, ok = level, atLevel(list, level), true
+		}
+	})
+	return sound, ok
+}
+
+// Active is an effect of an enchantment that works where somebody is.
+type Active struct {
+	spell, effect int
+	level         int32
+}
+
+// Moved appends what the enchantments of an item in a slot do when its owner comes to another block. active are the effects that worked
+// before, and works those that do now.
+func (s *Spells) Moved(dst []Deed, slot string, st item.Stack, x *Context, active []Active) (deeds []Deed, works []Active) {
+	if s == nil {
+		return dst, nil
+	}
+	s.numbered(slot, st, func(id int, m *spell, level int32) {
+		for i := range m.moves {
+			a := &m.moves[i]
+			had := slices.ContainsFunc(active, func(o Active) bool { return o == Active{id, i, level} })
+			if x.level, x.Active = level, &had; a.when != nil && !a.when(x) {
+				continue
+			}
+			works = append(works, Active{id, i, level})
+			for _, f := range a.outcomes {
+				if d := f(x); d.Kind != Boosts || !had {
+					dst = append(dst, d)
+				}
+			}
+		}
+	})
+	for _, was := range active {
+		if slices.Contains(works, was) {
+			continue
+		}
+		x.level = was.level
+		for _, f := range s.list[was.spell].moves[was.effect].outcomes {
+			if d := f(x); d.Kind == Boosts {
+				d.Ends = true
+				dst = append(dst, d)
+			}
+		}
+	}
+	return dst, works
 }
 
 func aftermaths(dst []Deed, list []aftermath, by Side, level int32, x *Context) []Deed {

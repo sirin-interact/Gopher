@@ -16,6 +16,9 @@ import java.util.logging.SimpleFormatter;
 public final class Logging {
     private static final Set<String> SERVER_LOGGERS = Set.of("", "Minecraft", "Gopher");
     private static volatile LogOutput output = new LogOutput(false);
+    /** Until a plugin uses log4j, none of its classes is loaded. */
+    static volatile boolean log4j;
+    private static volatile boolean watched;
 
     private Logging() {}
 
@@ -39,6 +42,33 @@ public final class Logging {
         System.setIn(InputStream.nullInputStream());
     }
 
+    /** Looks whether plugins have added filters or appenders to log4j. They then hear of everything that is logged. */
+    public static void look() {
+        if (log4j && Log4jFactory.watched() != watched) {
+            turn();
+        }
+    }
+
+    private static synchronized void turn() {
+        boolean now = Log4jFactory.watched();
+        if (now != watched) {
+            watched = now;
+            output.order('L', now ? 1 : 0);
+        }
+    }
+
+    private static void write(LogOutput.Level level, String logger, String message, Throwable failure) {
+        try {
+            look();
+            if (watched && Log4jFactory.log(logger, level, message, failure)) {
+                return;
+            }
+        } catch (RuntimeException | Error e) {
+            output.write(LogOutput.Level.ERROR, "", "A plugin failed to look at a line of the log", e);
+        }
+        output.write(level, tag(logger), message, failure);
+    }
+
     /** Reports something that must be seen even while the process is about to end. */
     public static void error(String message, Throwable cause) {
         output.write(LogOutput.Level.ERROR, "", message, cause);
@@ -54,7 +84,7 @@ public final class Logging {
         @Override
         public void publish(LogRecord record) {
             if (isLoggable(record)) {
-                output.write(level(record.getLevel().intValue()), tag(record.getLoggerName()),
+                write(level(record.getLevel().intValue()), record.getLoggerName(),
                         MESSAGES.formatMessage(record), record.getThrown());
             }
         }
@@ -91,7 +121,7 @@ public final class Logging {
         @Override
         public synchronized void write(int value) {
             if (value == '\n' || length == LONGEST) {
-                output.write(level, "", new String(line, 0, length, StandardCharsets.UTF_8).stripTrailing(), null);
+                Logging.write(level, "", new String(line, 0, length, StandardCharsets.UTF_8).stripTrailing(), null);
                 length = 0;
             }
             if (value != '\n') {

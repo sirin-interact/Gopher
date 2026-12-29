@@ -154,6 +154,13 @@ public final class Events {
             case 226 -> new BlockHears(in);
             case 227 -> new SculkBloom(in);
             case 235 -> new PlayerConfigured(in);
+            case 355 -> new GuestArrival(in);
+            case 356 -> new GuestGone(in);
+            case 357 -> new GuestClick(in);
+            case 358 -> new GuestMessage(in);
+            case 359 -> new GuestPack(in);
+            case 360 -> new CookieAnswer(in);
+            case 361 -> new GuestSettings(in);
             case 290 -> new ServerQuery(in);
             case 291 -> new LootRefill(in);
             case 250 -> new PlayerPick(in);
@@ -161,8 +168,13 @@ public final class Events {
             case 252 -> new BeaconEffect(in);
             case 253 -> new PlayerEditBook(in);
             case 254 -> new PlayerNameEntity(in);
+            case 345 -> new BlockLock(in);
             case 300 -> new DataRenewed(in);
             case 301 -> new PlayerSpectate(in);
+            case 330 -> new BucketEntity(in);
+            case 331 -> new SmashAttack(in);
+            case 332 -> new SpinAttack(in);
+            case 333 -> new Riptide(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -3316,6 +3328,8 @@ public final class Events {
         private final String recipe;
         private final Item result;
         private final int click;
+        private final int action;
+        private final byte hotbar;
 
         CraftItem(In in) {
             super(NUMBER, true);
@@ -3324,6 +3338,8 @@ public final class Events {
             this.recipe = in.str();
             this.result = in.item();
             this.click = in.u8();
+            this.action = in.u8();
+            this.hotbar = in.i8();
         }
 
         public int p() {
@@ -3344,6 +3360,14 @@ public final class Events {
 
         public int click() {
             return this.click;
+        }
+
+        public int action() {
+            return this.action;
+        }
+
+        public byte hotbar() {
+            return this.hotbar;
         }
 
         @Override
@@ -6449,61 +6473,25 @@ public final class Events {
 
     public static final class PlayerConfigured extends Event {
         public static final int NUMBER = 235;
-        private final Profile profile;
-        private final String address;
-        private final String host;
-        private final boolean transferred;
+        private final Guest who;
         private final boolean fresh;
-        private final String locale;
-        private final boolean left;
-        private final int view;
         private Loc at;
         private byte[] kick;
 
         PlayerConfigured(In in) {
             super(NUMBER, false);
-            this.profile = Profile.read(in);
-            this.address = in.str();
-            this.host = in.str();
-            this.transferred = in.bool();
+            this.who = Guest.read(in);
             this.fresh = in.bool();
-            this.locale = in.str();
-            this.left = in.bool();
-            this.view = in.i32();
             this.at = Loc.read(in);
             this.kick = in.opt(In::bytes);
         }
 
-        public Profile profile() {
-            return this.profile;
-        }
-
-        public String address() {
-            return this.address;
-        }
-
-        public String host() {
-            return this.host;
-        }
-
-        public boolean transferred() {
-            return this.transferred;
+        public Guest who() {
+            return this.who;
         }
 
         public boolean fresh() {
             return this.fresh;
-        }
-
-        public String locale() {
-            return this.locale;
-        }
-
-        public boolean left() {
-            return this.left;
-        }
-
-        public int view() {
-            return this.view;
         }
 
         public Loc at() {
@@ -6532,6 +6520,210 @@ public final class Events {
             if ((changed & 0x2) != 0) {
                 out.opt(this.kick, Out::bytes);
             }
+        }
+    }
+
+    public static final class GuestArrival extends Event {
+        public static final int NUMBER = 355;
+        private final Guest who;
+        private final boolean again;
+
+        GuestArrival(In in) {
+            super(NUMBER, false);
+            this.who = Guest.read(in);
+            this.again = in.bool();
+        }
+
+        public Guest who() {
+            return this.who;
+        }
+
+        public boolean again() {
+            return this.again;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class GuestGone extends Event {
+        public static final int NUMBER = 356;
+        private final Guest who;
+        private final boolean joined;
+
+        GuestGone(In in) {
+            super(NUMBER, false);
+            this.who = Guest.read(in);
+            this.joined = in.bool();
+        }
+
+        public Guest who() {
+            return this.who;
+        }
+
+        public boolean joined() {
+            return this.joined;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class GuestClick extends Event {
+        public static final int NUMBER = 357;
+        private final int id;
+        private final String key;
+        private final byte[] data;
+
+        GuestClick(In in) {
+            super(NUMBER, false);
+            this.id = in.i32();
+            this.key = in.str();
+            this.data = in.opt(In::bytes);
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public String key() {
+            return this.key;
+        }
+
+        public byte[] data() {
+            return this.data;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class GuestMessage extends Event {
+        public static final int NUMBER = 358;
+        private final int id;
+        private final String channel;
+        private final byte[] data;
+
+        GuestMessage(In in) {
+            super(NUMBER, false);
+            this.id = in.i32();
+            this.channel = in.str();
+            this.data = in.bytes();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public String channel() {
+            return this.channel;
+        }
+
+        public byte[] data() {
+            return this.data;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class GuestPack extends Event {
+        public static final int NUMBER = 359;
+        private final int id;
+        private final UUID pack;
+        private final int status;
+
+        GuestPack(In in) {
+            super(NUMBER, false);
+            this.id = in.i32();
+            this.pack = in.uuid();
+            this.status = in.u8();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public UUID pack() {
+            return this.pack;
+        }
+
+        public int status() {
+            return this.status;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class CookieAnswer extends Event {
+        public static final int NUMBER = 360;
+        private final int who;
+        private final String key;
+        private final byte[] data;
+
+        CookieAnswer(In in) {
+            super(NUMBER, false);
+            this.who = in.i32();
+            this.key = in.str();
+            this.data = in.opt(In::bytes);
+        }
+
+        public int who() {
+            return this.who;
+        }
+
+        public String key() {
+            return this.key;
+        }
+
+        public byte[] data() {
+            return this.data;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class GuestSettings extends Event {
+        public static final int NUMBER = 361;
+        private final int id;
+        private final String locale;
+        private final boolean left;
+        private final int view;
+
+        GuestSettings(In in) {
+            super(NUMBER, false);
+            this.id = in.i32();
+            this.locale = in.str();
+            this.left = in.bool();
+            this.view = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public String locale() {
+            return this.locale;
+        }
+
+        public boolean left() {
+            return this.left;
+        }
+
+        public int view() {
+            return this.view;
+        }
+
+        @Override
+        void body(Out out) {
         }
     }
 
@@ -7041,6 +7233,134 @@ public final class Events {
         }
     }
 
+    public static final class BlockLock extends Event {
+        public static final int NUMBER = 345;
+        private final int p;
+        private final int w;
+        private final Pos block;
+        private Item key;
+        private int verdict;
+        private byte[] said;
+        private String sound;
+        private int source;
+        private float volume;
+        private float pitch;
+
+        BlockLock(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.w = in.i32();
+            this.block = in.pos();
+            this.key = in.item();
+            this.verdict = in.u8();
+            this.said = in.opt(In::bytes);
+            this.sound = in.str();
+            this.source = in.u8();
+            this.volume = in.f32();
+            this.pitch = in.f32();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public Item key() {
+            return this.key;
+        }
+
+        public void key(Item v) {
+            this.key = v;
+            changed |= 0x1;
+        }
+
+        public int verdict() {
+            return this.verdict;
+        }
+
+        public void verdict(int v) {
+            this.verdict = v;
+            changed |= 0x2;
+        }
+
+        public byte[] said() {
+            return this.said;
+        }
+
+        public void said(byte[] v) {
+            this.said = v;
+            changed |= 0x4;
+        }
+
+        public String sound() {
+            return this.sound;
+        }
+
+        public void sound(String v) {
+            this.sound = v;
+            changed |= 0x8;
+        }
+
+        public int source() {
+            return this.source;
+        }
+
+        public void source(int v) {
+            this.source = v;
+            changed |= 0x10;
+        }
+
+        public float volume() {
+            return this.volume;
+        }
+
+        public void volume(float v) {
+            this.volume = v;
+            changed |= 0x20;
+        }
+
+        public float pitch() {
+            return this.pitch;
+        }
+
+        public void pitch(float v) {
+            this.pitch = v;
+            changed |= 0x40;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.item(this.key);
+            }
+            if ((changed & 0x2) != 0) {
+                out.u8(this.verdict);
+            }
+            if ((changed & 0x4) != 0) {
+                out.opt(this.said, Out::bytes);
+            }
+            if ((changed & 0x8) != 0) {
+                out.str(this.sound);
+            }
+            if ((changed & 0x10) != 0) {
+                out.u8(this.source);
+            }
+            if ((changed & 0x20) != 0) {
+                out.f32(this.volume);
+            }
+            if ((changed & 0x40) != 0) {
+                out.f32(this.pitch);
+            }
+        }
+    }
+
     public static final class DataRenewed extends Event {
         public static final int NUMBER = 300;
         private final byte[] files;
@@ -7100,6 +7420,152 @@ public final class Events {
             if ((changed & 0x1) != 0) {
                 out.i32(this.now);
             }
+        }
+    }
+
+    public static final class BucketEntity extends Event {
+        public static final int NUMBER = 330;
+        private final int p;
+        private final int id;
+        private final Item it;
+        private final Item made;
+        private final int hand;
+
+        BucketEntity(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.id = in.i32();
+            this.it = in.item();
+            this.made = in.item();
+            this.hand = in.u8();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public Item made() {
+            return this.made;
+        }
+
+        public int hand() {
+            return this.hand;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class SmashAttack extends Event {
+        public static final int NUMBER = 331;
+        private final int id;
+        private final int target;
+        private final Item it;
+        private final boolean usual;
+        private int result;
+
+        SmashAttack(In in) {
+            super(NUMBER, false);
+            this.id = in.i32();
+            this.target = in.i32();
+            this.it = in.item();
+            this.usual = in.bool();
+            this.result = in.u8();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int target() {
+            return this.target;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public boolean usual() {
+            return this.usual;
+        }
+
+        public int result() {
+            return this.result;
+        }
+
+        public void result(int v) {
+            this.result = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.u8(this.result);
+            }
+        }
+    }
+
+    public static final class SpinAttack extends Event {
+        public static final int NUMBER = 332;
+        private final int id;
+        private final int target;
+
+        SpinAttack(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.target = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int target() {
+            return this.target;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class Riptide extends Event {
+        public static final int NUMBER = 333;
+        private final int p;
+        private final Item it;
+        private final Vec v;
+
+        Riptide(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.it = in.item();
+            this.v = in.vec();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public Vec v() {
+            return this.v;
+        }
+
+        @Override
+        void body(Out out) {
         }
     }
 }

@@ -452,6 +452,8 @@ func (s *Entities) Dislodge(e *entity.Entity) bool {
 		}
 	case *Knot:
 		s.exit(e, entity.Killed)
+	case *Cushion:
+		s.wreckCushion(e, nil)
 	default:
 		return false
 	}

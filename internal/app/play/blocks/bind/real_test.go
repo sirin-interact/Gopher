@@ -60,6 +60,7 @@ func newShop(t *testing.T, goods *Goods, change ...func(*blocks.Env)) *shop {
 	s.me = s.hands.Of(p)
 	s.screen = container.NewScreen(goods.Book, &guest{s.hall}, s.own, nil)
 	s.screens(s.screen)
+	s.hands.Windows.(*Screens).Unlocks = goods.Unlocks
 	return s
 }
 

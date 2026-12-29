@@ -1,0 +1,47 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
+)
+
+func TestLandOfPluginsIsLaidOut(t *testing.T) {
+	dir := t.TempDir()
+	write := func(files ...string) {
+		t.Helper()
+		for _, name := range files {
+			name = filepath.Join(dir, filepath.FromSlash(name))
+			if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o755), os.WriteFile(name, []byte("{}"), 0o644)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	has := func(name string) bool {
+		_, err := os.Stat(filepath.Join(dir, "out", filepath.FromSlash(name)))
+		return err == nil
+	}
+	write("world/datapacks/own/pack.mcmeta", "world/datapacks/own/data/a/function/x.mcfunction", "plain/pack.mcmeta", "plain/data/b/function/y.mcfunction",
+		"land/pack.mcmeta", "land/newer/data/c/worldgen/biome/z.json", "out/0001/left/over")
+	d := &datapacks{dir: filepath.Join(dir, "world"), plugins: []plugapi.FoundPack{{Name: "Mine/plain", File: filepath.Join(dir, "plain"), Always: true}}}
+	out := filepath.Join(dir, "out")
+	if land, err := d.layOut(out); land || err != nil || has("") {
+		t.Errorf("without land: %v %v", land, err)
+	}
+	d.plugins = append(d.plugins, plugapi.FoundPack{Name: "Mine/land", File: filepath.Join(dir, "land"), Always: true})
+	if land, err := d.layOut(out); !land || err != nil {
+		t.Fatalf("with land: %v %v", land, err)
+	}
+	for _, name := range []string{"0001/data/a/function/x.mcfunction", "0002/data/b/function/y.mcfunction", "0003/newer/data/c/worldgen/biome/z.json", "0003/pack.mcmeta"} {
+		if !has(name) {
+			t.Errorf("%s is missing", name)
+		}
+	}
+	d.safe = true
+	if land, err := d.layOut(out); land || err != nil || has("") {
+		t.Errorf("in safe mode: %v %v", land, err)
+	}
+}

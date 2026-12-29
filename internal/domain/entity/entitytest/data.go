@@ -178,7 +178,8 @@ func addUses(d *registry.Data) {
 	give("potion", "consumable", c("animation", "drink"))
 	give("potion", "use_remainder", c("id", "minecraft:glass_bottle", "count", int32(1)))
 	give("ender_pearl", "use_cooldown", c("seconds", float32(1)))
-	give("shield", "blocks_attacks", c("block_delay_seconds", float32(0.25)))
+	give("shield", "blocks_attacks", c("block_delay_seconds", float32(0.25), "item_damage", c("threshold", float32(3), "base", float32(1), "factor", float32(1)),
+		"bypassed_by", "#minecraft:bypasses_shield", "block_sound", "minecraft:item.shield.block", "disabled_sound", "minecraft:item.shield.break"))
 	give("totem_of_undying", "death_protection", c("death_effects", effects(c("type", "minecraft:clear_all_effects"),
 		c("type", "minecraft:apply_effects", "effects", effects(c("id", "minecraft:absorption", "duration", int32(100), "amplifier", int8(1)))))))
 }
@@ -592,6 +593,7 @@ func addBeings(d *registry.Data) {
 	tag(d, "entity_type", "redirectable_projectile", "fireball", "wind_charge")
 	tag(d, "entity_type", "burn_in_daylight", "zombie", "skeleton")
 	tag(d, "entity_type", "fall_damage_immune", "chicken")
+	tag(d, "entity_type", "immune_to_freezing", "zombie", "skeleton")
 	// Everything appears on full blocks and nothing on others.
 	d.Spawns = [][]registry.ID{nil, {}}
 	for i := range d.Entities {

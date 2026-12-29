@@ -1,0 +1,145 @@
+package update
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestOrderOfVersions(t *testing.T) {
+	ordered := []string{"v0.1.0-rc.1", "v0.1.0-rc.2", "v0.1.0-rc.10", "v0.1.0-rc.x", "v0.1.0", "v0.1.1", "v0.2.0", "v0.10.0", "v1.0.0-1", "v1.0.0"}
+	mixed := slices.Clone(ordered)
+	slices.Reverse(mixed)
+	slices.SortFunc(mixed, compare)
+	if !slices.Equal(mixed, ordered) {
+		t.Errorf("got %v", mixed)
+	}
+	if Newer("v0.1.0", "v0.1.0") {
+		t.Error("a version is newer than itself")
+	}
+	for _, name := range []string{"dev", "dev-1234567", "0.1.0", "v1.2", "v1.2.x", "v1.2.-3", "network-clean", ""} {
+		if Known(name) {
+			t.Errorf("%q counts as a release", name)
+		}
+	}
+}
+
+// github serves releases and their files.
+type github struct {
+	*httptest.Server
+	releases []Release
+	files    map[string]string
+	asked    []string
+}
+
+func newGitHub(t *testing.T, versions ...string) *github {
+	g := &github{files: map[string]string{}}
+	g.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		g.asked = append(g.asked, r.URL.Path)
+		if agent := r.Header.Get("User-Agent"); agent != "gopher-server" {
+			t.Errorf("the server calls itself %q", agent)
+		}
+		if name, ok := strings.CutPrefix(r.URL.Path, "/releases/tags/"); ok {
+			for _, found := range g.releases {
+				if found.Version == name {
+					_ = json.NewEncoder(w).Encode(found)
+					return
+				}
+			}
+		} else if r.URL.Path == "/releases" {
+			_ = json.NewEncoder(w).Encode(g.releases)
+			return
+		} else if content, ok := g.files[r.URL.Path]; ok {
+			_, _ = fmt.Fprint(w, content)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(g.Close)
+	for _, v := range versions {
+		r := Release{Version: v, Page: "page of " + v}
+		sums := ""
+		for _, name := range []string{"gopher-linux-amd64", "gopher-linux-arm64", "gopher-windows-amd64.exe", "gopher-darwin-arm64", "gopher-darwin-amd64"} {
+			content := name + " " + v
+			sums += fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(content)), name)
+			g.files["/"+v+"/"+name] = content
+			r.Assets = append(r.Assets, asset{name, g.URL + "/" + v + "/" + name})
+		}
+		g.files["/"+v+"/"+sumsFile] = sums
+		r.Assets = append(r.Assets, asset{sumsFile, g.URL + "/" + v + "/" + sumsFile})
+		g.releases = append(g.releases, r)
+	}
+	return g
+}
+
+func (g *github) source() Source { return Source{API: g.URL} }
+
+func TestNewest(t *testing.T) {
+	g := newGitHub(t, "v0.1.1", "v0.3.0-rc.1", "v0.2.0", "nightly", "v0.9.0")
+	g.releases[4].Draft = true
+	for running, want := range map[string]string{"v0.1.0": "v0.2.0", "v0.2.0": "v0.2.0", "v0.2.0-rc.1": "v0.3.0-rc.1", "dev": "v0.2.0"} {
+		if r, err := g.source().Newest(t.Context(), running); err != nil || r.Version != want || r.Page != "page of "+want {
+			t.Errorf("%s: got %+v, %v", running, r, err)
+		}
+	}
+	g.releases = nil
+	if _, err := g.source().Newest(t.Context(), "v0.1.0"); err == nil {
+		t.Error("found a release where none is")
+	}
+}
+
+func TestInstall(t *testing.T) {
+	g := newGitHub(t, "v0.1.0", "v0.2.0")
+	path := filepath.Join(t.TempDir(), "gopher.exe")
+	if err := os.WriteFile(path, []byte("mine"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := func(path string) string {
+		text, err := os.ReadFile(path)
+		if err != nil {
+			t.Error(err)
+		}
+		return string(text)
+	}
+	var before string
+	for _, name := range []string{"v0.2.0", "0.1.0"} {
+		before = content(path)
+		r, err := g.source().Named(t.Context(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old, err := g.source().Install(t.Context(), r, path)
+		if err != nil || old != path+".old" || content(old) != before {
+			t.Errorf("%s: %s, %v", name, old, err)
+		}
+		if got := content(path); !strings.HasPrefix(got, "gopher-"+runtime.GOOS+"-"+runtime.GOARCH) || !strings.HasSuffix(got, " "+r.Version) {
+			t.Errorf("%s: got the program %q", name, got)
+		}
+		if about, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && about.Mode().Perm() != 0o755 {
+			t.Errorf("%v, %v", about.Mode(), err)
+		}
+	}
+	before = content(path)
+	for file := range g.files {
+		if !strings.HasSuffix(file, sumsFile) {
+			g.files[file] = "torn"
+		}
+	}
+	if _, err := g.source().Install(t.Context(), g.releases[0], path); err == nil || !strings.Contains(err.Error(), "damaged") {
+		t.Errorf("got %v", err)
+	}
+	if _, err := g.source().Named(t.Context(), "v7.0.0"); err == nil || !strings.Contains(err.Error(), "no release v7.0.0") {
+		t.Errorf("got %v", err)
+	}
+	if left, err := os.ReadDir(filepath.Dir(path)); err != nil || len(left) != 2 || content(path) != before {
+		t.Errorf("%d files, %v", len(left), err)
+	}
+}

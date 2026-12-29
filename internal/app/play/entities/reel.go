@@ -80,7 +80,14 @@ func (s *Entities) reel(p *Player, e *entity.Entity, h *Bobber, off bool) bool {
 	return true
 }
 
-func (s *Entities) luckOf(p *Player) float32 {
+func (s *Entities) luckOf(p *Player) float32 { return s.Luck(p.Entity) }
+
+// Luck is what loot tables count for a player.
+func (s *Entities) Luck(e *entity.Entity) float32 {
+	p, ok := e.Logic.(*Player)
+	if !ok {
+		return 0
+	}
 	if id := s.data.ID("minecraft:attribute", "minecraft:luck"); id != registry.None {
 		return float32(p.Value(id))
 	}

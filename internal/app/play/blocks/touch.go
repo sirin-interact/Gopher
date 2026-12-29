@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -67,9 +68,53 @@ func (b *Blocks) Strike(l *tick.Level, at geom.BlockPos, side geom.Face, where g
 	}
 }
 
-// Kindle lets a fireball light a fire at a place that is empty.
+// Form lets a being turn a block into another one. sculk hears the event with a name, which may be empty.
+func (b *Blocks) Form(l *tick.Level, at geom.BlockPos, to registry.State, by *entity.Entity, event key.Key) bool {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	if !b.env.Listener.Forming(lvl.place(at, s), to, by) || lvl.get(at) != s {
+		return false
+	}
+	defer b.acting(by, at)()
+	if !lvl.set(at, to, notify) {
+		return false
+	}
+	if what, ok := noise.Named(event); ok {
+		lvl.noiseAt(what, at, by, to)
+	}
+	return true
+}
+
+// Douse puts out the fire, candle or campfire at a place.
+func (b *Blocks) Douse(l *tick.Level, at geom.BlockPos, by *entity.Entity) {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	burns := b.data.Tagged("minecraft:block", "minecraft:fire", b.table.Block(s))
+	if !burns && (!lvl.kind(s).is(burnable) || !b.table.Is(s, block.Lit)) {
+		return
+	}
+	next := block.Air
+	if !burns {
+		next = b.table.Put(s, block.Lit, false)
+	}
+	if !b.env.Listener.Touching(by, lvl.place(at, s), next) || lvl.get(at) != s {
+		return
+	}
+	defer b.acting(by, at)()
+	if burns {
+		lvl.destroy(at, false)
+		return
+	}
+	lvl.set(at, lvl.doused(at, s), notify)
+}
+
+// Kindle lets a fireball or an end crystal light a fire at a place that is empty.
 func (b *Blocks) Kindle(l *tick.Level, at geom.BlockPos, by *entity.Entity) {
-	b.of(l).ignite(at, ByFireball, by)
+	why := ByFireball
+	if b.data.Entities[by.Type].Class == "EndCrystal" {
+		why = ByCrystal
+	}
+	b.of(l).ignite(at, why, by)
 }
 
 var plateArea = geom.AABB{Min: geom.Vec3{X: 0.0625, Z: 0.0625}, Max: geom.Vec3{X: 0.9375, Y: 0.25, Z: 0.9375}}

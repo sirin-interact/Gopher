@@ -87,9 +87,10 @@ func (s *Entities) saveBody(e *entity.Entity, c *nbt.Compound) {
 		on, _ := e.Meta[x.slot].(bool)
 		put(x.name, on)
 	}
+	if ticks, _ := e.Meta[s.known.frozen].(int32); ticks > 0 || c.Has("TicksFrozen") {
+		c.Put("TicksFrozen", ticks)
+	}
 	put("Glowing", e.Flag(s.known.flags, flagGlowing))
-	frozen, _ := e.Meta[s.known.frozen].(int32)
-	note(c, savedFrozen, frozen, frozen == 0)
 	if name, _ := e.Meta[s.known.customName].(*text.Text); name != nil {
 		c.Put("CustomName", name.Value)
 	} else {
@@ -138,6 +139,12 @@ func (s *Entities) Load(c *nbt.Compound) (*entity.Entity, error) {
 			s.loadBolt(e, c)
 		case s.isStand(kind):
 			s.loadStand(e, c)
+		case s.Types.Info(kind).Class == crystalClass:
+			s.loadCrystal(e)
+		case s.Types.Info(kind).Class == cushionClass:
+			s.loadCushion(e, c)
+		case s.Types.Info(kind).Class == eyeClass:
+			s.loadEye(e, c)
 		case s.Types.Info(kind).Class == "LeashFenceKnotEntity":
 			s.fasten(e, blockAt(e.Body.Pos))
 		case s.shows(kind):
@@ -179,7 +186,6 @@ func (s *Entities) switches() [3]savedSwitch {
 
 const (
 	savedAge    = "Spigot.ticksLived"
-	savedFrozen = "TicksFrozen"
 	savedUnseen = "Bukkit.invisible" // of those that no potion hides
 )
 
@@ -221,14 +227,14 @@ func (s *Entities) loadBody(e *entity.Entity, c *nbt.Compound) {
 	if v, ok := c.Get("CustomName"); ok {
 		e.Set(s.known.customName, &text.Text{Value: v})
 	}
+	if ticks := number(c, "TicksFrozen", 0); ticks > 0 {
+		e.SetInt(s.known.frozen, ticks)
+	}
 	if glows, _ := c.Bool("Glowing"); glows {
 		e.SetFlag(s.known.flags, flagGlowing, true)
 	}
 	if hidden, _ := c.Bool(savedUnseen); hidden {
 		e.SetFlag(s.known.flags, flagInvisible, true)
-	}
-	if frozen := number(c, savedFrozen, 0); frozen > 0 {
-		e.SetInt(s.known.frozen, frozen)
 	}
 }
 

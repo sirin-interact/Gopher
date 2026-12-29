@@ -39,6 +39,7 @@ var orders = map[string]func(a *API, e *entity.Entity, v any) (bool, error){
 		}
 		return ok, nil
 	},
+	"target_location": (*API).pointEye,
 	"sleepingIgnored": func(_ *API, e *entity.Entity, v any) (bool, error) {
 		n, ok := nbt.AsInt64(v)
 		if p, isPlayer := e.Logic.(*entities.Player); isPlayer && ok {
@@ -48,9 +49,25 @@ var orders = map[string]func(a *API, e *entity.Entity, v any) (bool, error){
 	},
 }
 
+// pointEye takes the place that an eye of ender flies to, and whether its time begins again.
+func (a *API) pointEye(e *entity.Entity, v any) (bool, error) {
+	c, _ := v.(*nbt.Compound)
+	list, _ := c.List("Pos")
+	fresh, _ := c.Bool("fresh")
+	if list.Len() != 3 {
+		return false, nil
+	}
+	var at [3]float64
+	for i := range at {
+		at[i], _ = nbt.AsFloat64(list.Items[i])
+	}
+	return finite(at[:]...) && a.game.Entities.PointEye(e, geom.Vec3{X: at[0], Y: at[1], Z: at[2]}, fresh), nil
+}
+
 // told are fields of entity.meta that players or their clients say about themselves.
 var told = map[string]func(p *entities.Player, s *session.Player, a *API) any{
 	"locale":             func(_ *entities.Player, s *session.Player, _ *API) any { return s.Settings().Locale },
+	"transferred":        func(_ *entities.Player, s *session.Player, _ *API) any { return truth(s.Transferred()) },
 	"brand":              func(_ *entities.Player, s *session.Player, _ *API) any { return s.Brand() },
 	"clientViewDistance": func(_ *entities.Player, s *session.Player, _ *API) any { return int32(s.Settings().ViewDistance) },
 	"anvilText": func(p *entities.Player, _ *session.Player, a *API) any {

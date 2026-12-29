@@ -92,7 +92,11 @@ val testPlugins = mapOf(
     "snoop" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "clerk" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "herder" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "janitor" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "bazaar" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "juggler" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "tinker" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "founder" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "old" to "com.destroystokyo.paper:paper-api:1.12.2-R0.1-20190714.184133-413",
     "middle" to "com.destroystokyo.paper:paper-api:1.16.5-R0.1-20211218.082619-371",
 )
@@ -116,6 +120,7 @@ val testPluginJars = testPlugins.map { (name, api) ->
 
 dependencies {
     "paperPluginCompileOnly"(sourceSets["plainPlugin"].output)
+    "janitorPluginCompileOnly"("org.apache.logging.log4j:log4j-core:2.26.0")
     "snoopPluginCompileOnly"("io.netty:netty-transport:4.2.19.Final")
 }
 

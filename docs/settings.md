@@ -1,0 +1,93 @@
+# Settings and commands
+
+- [Files](#files)
+- [Settings that differ from Paper](#settings-that-differ-from-paper)
+- [Start options](#start-options)
+- [Commands and permissions](#commands-and-permissions)
+- [Proxies](#proxies)
+
+## Files
+
+Gopher reads the files of a Paper server where they are: `server.properties`, `bukkit.yml`, `spigot.yml`, `commands.yml`, `permissions.yml`, `help.yml`, the folder `config` with `paper-global.yml` and `paper-world-defaults.yml`, and `paper-world.yml` in the folder of a world. The names and values are those of the [Paper documentation](https://docs.papermc.io/paper/reference/configuration/).
+
+It adds missing entries to `server.properties` and creates files that a new server does not have. What you have written stays, except that `/whitelist on`, `/setidletimeout` and the like are noted in `server.properties`. Restart the server after a change of a file. `/minecraft:reload` reads the settings again too, as far as they can change while the server runs.
+
+Since Minecraft 26.4 Paper has everything of `bukkit.yml` and `spigot.yml` in its own two files. Once `paper-global.yml` is that new, Gopher ignores the old files, as Paper does.
+
+Files of forks, such as `purpur.yml` or `pufferfish.yml`, are not read. The log says so if one is there.
+
+## Settings that differ from Paper
+
+At each start the log names the settings that you have changed and that do nothing here:
+
+```
+[12:00:00 WARN]: These changed settings have no effect in Gopher: status-heartbeat-interval in server.properties; misc.disable-end-credits in config/paper-world-defaults.yml
+```
+
+What is not in this line works, with one exception. Settings that only tune the inside of Paper pass without a word, because Gopher is built differently. These are the ones that people ask about:
+
+| Setting | In Gopher |
+|---|---|
+| Threads (`chunk-system.*`, `misc.netty-threads`, `misc.chat-threads.*`) | The number of threads follows the processor. |
+| `chunk-loading-advanced.player-max-concurrent-chunk-loads`, `player-max-concurrent-chunk-generates` | No limit. The rates in `chunk-loading-basic` work. |
+| `max-tick-time` in `server.properties` | `watchdog.timeout-seconds` ends a server that hangs (`settings.timeout-time` in `spigot.yml`). |
+| `environment.optimize-explosions` | There is only one implementation. |
+| `spark.*` | spark is not built in. Use `/mspt` and `/gopher plugins`. |
+
+Other differences:
+
+- `-Xmx` is the memory of the plugins, see [memory](getting-started.md#memory).
+- `update-checker.enabled` decides whether Gopher looks for its own new releases, see [updates](files.md#updates).
+- `/reload` does not load plugins again. It would leave parts of the old ones behind, so restart the server. `/minecraft:reload` reads datapacks and settings.
+
+## Start options
+
+`gopher --help` lists all of them. The options of Paper and the parts of its start line work, among them `--port`, `--world`, `--plugins`, `--add-plugin`, `--forceUpgrade` and `--nogui`. Gopher has these in addition:
+
+| Option | |
+|---|---|
+| `--minecraft <version>` | Run this Minecraft version, see [getting started](getting-started.md#minecraft-version) |
+| `--no-plugins` | Start without plugins and without their Java process |
+| `--no-backup` | Do not copy an existing world before the first change to it |
+| `--java <path>` | Use this Java |
+| `--keep-heap` | Never lower the memory for plugins that `-Xmx` sets |
+| `--offline` | Never download anything, see [without internet](files.md#without-internet) |
+| `--noconsole` | Do not read commands from the console |
+
+`--bonusChest`, `--server-name` and `--serverId` are accepted and do nothing yet. The log says so.
+
+Two commands do not start the server: `gopher provision` prepares the data of a version, and `gopher update` installs a new release.
+
+`GOPHER_MINECRAFT` in the environment chooses the Minecraft version when the start line does not. `PAPER_VELOCITY_SECRET` replaces `proxies.velocity.secret`, as on Paper.
+
+## Commands and permissions
+
+The commands of Minecraft have their usual permissions, `minecraft.command.<name>`. These are not from Minecraft:
+
+| Command | Permission | Without a permission plugin | |
+|---|---|---|---|
+| `/gopher plugins` | `gopher.command` | operators from level 3 | How much time each plugin has used, slowest first |
+| `/plugins`, `/pl` | `bukkit.command.plugins` | everybody | Loaded plugins. With `gopher.command` also what may not work in them |
+| `/version`, `/ver`, `/about` | `bukkit.command.version` | everybody | Version of the server or of a plugin |
+| `/tps` | `bukkit.command.tps` | operators from level 2 | Ticks per second |
+| `/mspt` | `bukkit.command.mspt` | operators from level 2 | Time that a tick takes |
+| `/restart` | `bukkit.command.restart` | operators of level 4 | Stops the server and starts it again, see [restarts](hosting.md#restarts) |
+| `/reload` | `bukkit.command.reload` | operators of level 4 | Without plugins the same as `/minecraft:reload`, otherwise it says why plugins are not loaded again |
+
+## Proxies
+
+**Velocity**, with `player-info-forwarding-mode = "modern"`: set `online-mode=false` in `server.properties`, and in `config/paper-global.yml`
+
+```yaml
+proxies:
+  velocity:
+    enabled: true
+    online-mode: true
+    secret: the content of forwarding.secret
+```
+
+Gopher does not start with an empty secret, because everybody could join under any name.
+
+**BungeeCord** and its forks, with `ip_forward: true`: set `online-mode=false`, and `proxies.bungee-cord.enabled: true` in `config/paper-global.yml`. On a server that still has `spigot.yml` it is `settings.bungeecord: true` there. This kind of forwarding can be forged, so a firewall has to keep everybody but the proxy away from the port.
+
+`proxies.proxy-protocol: true` is for a load balancer that sends the PROXY protocol. It needs the same firewall.

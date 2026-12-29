@@ -123,7 +123,7 @@ func (m *Mob) keepBag(s *Entities, e *entity.Entity, was *Mob) {
 // emptied are the beings that leave what they carry when they die.
 var emptied = []string{"Allay", "Piglin", "AbstractChestedHorse"}
 
-func (s *Entities) spill(e *entity.Entity) (left []item.Stack) {
+func (s *Entities) emptyBag(e *entity.Entity) (left []item.Stack) {
 	info := s.Types.Info(e.Type)
 	if !slices.ContainsFunc(emptied, info.Is) {
 		return nil

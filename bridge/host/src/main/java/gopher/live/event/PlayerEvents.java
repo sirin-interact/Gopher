@@ -3,6 +3,7 @@ package gopher.live.event;
 import com.destroystokyo.paper.event.brigadier.AsyncPlayerSendCommandsEvent;
 import com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent;
 import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent;
+import com.destroystokyo.paper.event.player.PlayerTeleportEndGatewayEvent;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.tree.RootCommandNode;
 import gopher.gen.Action;
@@ -45,6 +46,7 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.block.EndGateway;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.FishHook;
@@ -82,8 +84,8 @@ import org.bukkit.plugin.messaging.Messenger;
 
 /** What players do and what happens to them. */
 final class PlayerEvents {
-    private static final String REGISTER = "minecraft:register";
-    private static final String UNREGISTER = "minecraft:unregister";
+    static final String REGISTER = "minecraft:register";
+    static final String UNREGISTER = "minecraft:unregister";
     private static final PlayerQuitEvent.QuitReason[] QUITS = Enums.table(
             PlayerQuitEvent.QuitReason.class, QuitReason.values(), PlayerQuitEvent.QuitReason.DISCONNECTED);
     private static final org.bukkit.event.block.Action[] ACTIONS =
@@ -105,7 +107,8 @@ final class PlayerEvents {
         bridge.always(Events.PlayerQuit.NUMBER);
         bridge.on(Events.PlayerInteract.NUMBER, PlayerEvents::interact, PlayerInteractEvent.class);
         bridge.on(Events.PlayerMove.NUMBER, PlayerEvents::move, PlayerMoveEvent.class);
-        bridge.on(Events.PlayerTeleport.NUMBER, PlayerEvents::teleport, PlayerTeleportEvent.class);
+        bridge.on(Events.PlayerTeleport.NUMBER, PlayerEvents::teleport, PlayerTeleportEvent.class,
+                PlayerTeleportEndGatewayEvent.class);
         bridge.on(Events.PlayerChangedWorld.NUMBER, PlayerEvents::changedWorld, PlayerChangedWorldEvent.class);
         bridge.on(Events.PlayerDeath.NUMBER, PlayerEvents::death, PlayerDeathEvent.class);
         bridge.on(Events.PlayerCommandPreprocess.NUMBER, PlayerEvents::command, PlayerCommandPreprocessEvent.class);
@@ -220,8 +223,11 @@ final class PlayerEvents {
 
     private static void teleport(Events.PlayerTeleport e) {
         Location to = Wire.location(e.to());
-        PlayerTeleportEvent event = new PlayerTeleportEvent(Wire.player(e.p()), Wire.location(e.from()), to,
-                cause(e.cause()), Teleports.relative(e.flags()));
+        EndGateway gateway = e.cause().equals("END_GATEWAY") ? gatewayAt(Wire.player(e.p()).getLocation()) : null;
+        PlayerTeleportEvent event = gateway != null
+                ? new PlayerTeleportEndGatewayEvent(Wire.player(e.p()), Wire.location(e.from()), to, gateway)
+                : new PlayerTeleportEvent(Wire.player(e.p()), Wire.location(e.from()), to,
+                        cause(e.cause()), Teleports.relative(e.flags()));
         if (!EventBridge.call(e, event)) {
             return;
         }
@@ -230,6 +236,20 @@ final class PlayerEvents {
             return;
         }
         moved(to, event.getTo(), e.to(), e::to);
+    }
+
+    private static EndGateway gatewayAt(Location at) {
+        for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+                for (int z = -1; z <= 1; z++) {
+                    Block block = at.getBlock().getRelative(x, y, z);
+                    if (block.getType() == Material.END_GATEWAY && block.getState(false) instanceof EndGateway gateway) {
+                        return gateway;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private static PlayerTeleportEvent.TeleportCause cause(String name) {

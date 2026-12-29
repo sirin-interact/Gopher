@@ -100,12 +100,7 @@ func TestDeeds(t *testing.T) {
 		sent func() bool
 	}{
 		{"words", nbt.NewCompound().Put("how", int32(1)).Put("names", nbt.NewList(nbt.String, "a", "b")), func() bool { m := last[*out.ChatWords](c); return m != nil && m.How == 1 && len(m.Words) == 2 }},
-		{"transfer", nbt.NewCompound().Put("host", "example.org").Put("port", int32(7)), func() bool { m := last[*out.Transfer](c); return m != nil && m.Host == "example.org" && m.Port == 7 }},
 		{"tilt", nbt.NewCompound().Put("yaw", float32(90)).Put("to", c.id), func() bool { m := last[*out.HurtTilt](c); return m != nil && m.ID == c.id && m.Yaw == 90 }},
-		{"links", nbt.NewCompound().Put("links", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("kind", int32(6)).Put("url", "https://example.org"))), func() bool {
-			m := last[*out.Links](c)
-			return m != nil && len(m.List) == 1 && m.List[0].Kind == 6
-		}},
 	} {
 		r.do(func() {
 			if _, err := r.api.Core().EntityOrder(c.id, x.what, x.v); err != nil {

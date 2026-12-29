@@ -908,6 +908,11 @@ func TestCrash(t *testing.T) {
 	for _, where := range []string{"tick", "worker"} {
 		t.Run(where, func(t *testing.T) {
 			dir := k.folder(t, "gamemode=creative\n")
+			script, came := withComeback(t, dir)
+			spigot := fmt.Appendf(nil, "settings:\n  restart-script: %s\n  restart-on-crash: %v\n", script, where == "tick")
+			if err := os.WriteFile(filepath.Join(dir, "spigot.yml"), spigot, 0o644); err != nil {
+				t.Fatal(err)
+			}
 			r := k.start(t, dir, "GOPHER_CRASH="+where)
 			alice := r.join(client.Options{Name: "Alice"})
 			gone := beneath(alice.feet())
@@ -921,6 +926,9 @@ func TestCrash(t *testing.T) {
 			}
 			r.wantEnd(server.ExitCrashed)
 			r.says("The server has crashed in crashing: ")
+			if where == "tick" && !came() || where != "tick" && strings.Contains(r.output(), "Started ") {
+				t.Error("the script for a restart does not follow the settings")
+			}
 			if n := strings.Count(r.output(), " ERROR]: "); n != 2 {
 				t.Errorf("%d errors instead of the crash and its report", n)
 			}

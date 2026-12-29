@@ -34,20 +34,23 @@ type Options struct {
 	In, Out *os.File
 	Colour  *bool // nil: when Out is a terminal
 
-	NoInput  bool // read nothing
-	NoEditor bool // read plain lines
+	NoInput  bool   // read nothing
+	NoEditor bool   // read plain lines
+	History  string // file for the typed lines, empty for none
 	// Interrupt is called for Ctrl+C in the editor, which gets no signal.
 	Interrupt func()
 }
 
 // Console is the terminal of the server. Write may be called from any goroutine.
 type Console struct {
+	in        *os.File // nil when nobody reads
 	out       io.Writer
 	colour    bool
 	lines     chan string
 	columns   func() int
 	interrupt func()
 	restore   []func()
+	history   history
 
 	mu        sync.Mutex
 	editor    *editor // nil without one
@@ -85,11 +88,13 @@ func Open(o Options) *Console {
 		close(c.lines)
 		return c
 	}
+	c.in = o.In
 	// A container's terminal that nobody looks at has no columns; a panel reads it, not a person.
 	columns, _, err := term.GetSize(int(o.Out.Fd()))
 	if terminal && typed && !o.NoEditor && err == nil && columns > 0 {
 		if old, err := term.MakeRaw(int(o.In.Fd())); err == nil {
 			c.restore = append(c.restore, func() { _ = term.Restore(int(o.In.Fd()), old) })
+			c.history = history{o.History}
 			c.edit(o.In)
 			return c
 		}
@@ -163,6 +168,37 @@ func (c *Console) Close() error {
 	return err
 }
 
+// Release ends the reading of a closed console, so that the next program in it gets the next line. It gives up after a while.
+func (c *Console) Release() {
+	if c.in == nil || !readsOn {
+		return
+	}
+	for deadline := time.Now().Add(closeTimeout); time.Now().Before(deadline); {
+		interruptRead(c.in)
+		next := time.After(100 * time.Millisecond)
+		for waiting := true; waiting; {
+			select {
+			case _, more := <-c.lines:
+				if !more {
+					return
+				}
+			case <-next:
+				waiting = false
+			}
+		}
+	}
+}
+
+// ended is asked between two reads.
+func (c *Console) ended() bool {
+	select {
+	case <-c.closed:
+		return true
+	default:
+		return false
+	}
+}
+
 func (c *Console) send(line string) {
 	select {
 	case c.lines <- strings.ToValidUTF8(line, "\ufffd"):
@@ -179,7 +215,7 @@ func (c *Console) readLines(in io.Reader, terminal bool) {
 		c.send(strings.TrimRight(strings.TrimPrefix(string(line), byteOrderMark), "\r\n"))
 		line = line[:0]
 	}
-	for {
+	for !c.ended() {
 		part, err := reader.ReadSlice('\n')
 		if len(line)+len(part) <= longestLine {
 			line = append(line, part...)
@@ -209,7 +245,8 @@ func (c *Console) wait(d time.Duration) bool {
 }
 
 func (c *Console) edit(in io.Reader) {
-	c.editor = &editor{}
+	c.editor = &editor{history: c.history.load()}
+	c.editor.recall = len(c.editor.history)
 	c.redraw()
 	go c.readKeys(in)
 }
@@ -218,7 +255,7 @@ func (c *Console) readKeys(in io.Reader) {
 	defer close(c.lines)
 	var keys decoder
 	input := make([]byte, 4096)
-	for {
+	for !c.ended() {
 		n, err := in.Read(input)
 		keys.decode(input[:n], c.press)
 		// Windows reports Ctrl+Z as the end of the file.
@@ -235,6 +272,9 @@ func (c *Console) press(k key) {
 	}
 	line, entered := c.change(k)
 	if entered {
+		if strings.TrimSpace(line) != "" {
+			c.history.add(line)
+		}
 		c.send(line)
 	}
 }

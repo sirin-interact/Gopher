@@ -116,6 +116,30 @@ func TestHopperLine(t *testing.T) {
 	}
 }
 
+func TestHopperWaitsForRoom(t *testing.T) {
+	for _, waits := range []bool{true, false} {
+		s := newScene(t).floor()
+		s.l.settings.HopperWaits = waits
+		s.put(p3(0, 1, 0), "dropper")
+		for i := range 9 {
+			s.stock(p3(0, 1, 0), i, "stone", 64)
+		}
+		s.put(p3(0, 2, 0), "hopper[facing=down]")
+		s.stock(p3(0, 2, 0), 0, "stone", 5)
+		longest := 0
+		for range 8 {
+			s.run(1)
+			s.stock(p3(0, 1, 0), 0, "stone", 63)
+			longest = max(longest, s.until(20, "one more", func() bool { return s.count(p3(0, 2, 0)) == 4 }))
+			s.stock(p3(0, 2, 0), 0, "stone", 5)
+			s.run(9) // the pause after moving ends
+		}
+		if slow := longest > 2; slow != waits {
+			t.Errorf("waits %v: it took %d ticks until the hopper saw the room", waits, longest)
+		}
+	}
+}
+
 func TestHopperCollectsAndFeedsFurnace(t *testing.T) {
 	s := newScene(t).floor()
 	s.put(p3(0, 3, 0), "hopper[facing=down]")

@@ -210,11 +210,11 @@ func TestLooksOnTheWire(t *testing.T) {
 		"Owner": []int32{1, 2, 3, 4}, "IsBaby": int8(1), "AgeLocked": int8(1), "IsScreamingGoat": int8(1), "HasLeftHorn": int8(0), "HasRightHorn": int8(0), "has_egg": int8(1), "sheared": int8(1),
 		"ChestedHorse": int8(1), "Tame": int8(1), "Sitting": int8(1), "HasNectar": int8(1), "Pumpkin": int8(0), "Small": int8(1), "Invisible": int8(1), "TicksFrozen": int32(20), "Glowing": int8(1),
 		"Item": nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(1)), "VillagerData": nbt.NewCompound().Put("type", "minecraft:taiga").Put("profession", "minecraft:mason").Put("level", int32(2)),
-		"Pose":       pose,
+		"Pose": pose, "ShowBottom": int8(0), "color": "red", "FromBucket": int8(1), "beam_target": []int32{1, 2, 3},
 		"CustomName": "Berta", "Age": int32(-20), "powered": int8(1), "ignited": int8(1), "Size": int32(2), "carriedBlockState": "minecraft:dirt", "Sheared": int8(1),
-		"anger_end_time": int64(700), "FromBucket": int8(1), "PuffState": int32(2), "Sleeping": int8(1), "GotFish": int8(1), "Moistness": int32(9), "DarkTicksRemaining": int32(8),
-		"Trusting": int8(1), "state": "scared", "weather_state": "exposed", "PlayerCreated": int8(1), "BatFlags": int8(1), "IsImmuneToZombification": int8(1), "beam_target": []int32{1, 2, 3},
-		"ShowBottom": int8(0), "immovable": int8(1), "item": nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(1)), "dangerous": int8(1), "Command": "say", "LastOutput": "done",
+		"anger_end_time": int64(700), "PuffState": int32(2), "Sleeping": int8(1), "GotFish": int8(1), "Moistness": int32(9), "DarkTicksRemaining": int32(8),
+		"Trusting": int8(1), "state": "scared", "weather_state": "exposed", "PlayerCreated": int8(1), "BatFlags": int8(1), "IsImmuneToZombification": int8(1),
+		"immovable": int8(1), "item": nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(1)), "dangerous": int8(1), "Command": "say", "LastOutput": "done",
 		"DisplayState": "minecraft:dirt", "DisplayOffset": int32(3),
 	}
 	special := map[key.Key]map[string]any{
@@ -323,7 +323,7 @@ func TestPaintedLooksAreSaved(t *testing.T) {
 				"DATA_CUSTOM_NAME": {}, "DATA_CLIENT_FLAGS": {int8(5)}, "DATA_PUMPKIN_ID": {int8(0)}, "DATA_COLOR_ID": {int8(3)}, "DATA_BEAM_TARGET": {&geom.BlockPos{X: 1, Y: 2, Z: 3}},
 				"DATA_OWNERUUID_ID": {&entity.UUID{1, 2}}, "DATA_ID_CUSTOM_DISPLAY_BLOCK": {dirt}, "DATA_ID_COMMAND_NAME": {"say"}, "DATA_ID_LAST_OUTPUT": {text.Text{Value: "done"}},
 				"DATA_ANGER_END_TIME": {int64(77)}, "DATA_ATTACH_FACE_ID": {geom.North}, "DATA_DIRECTION": {geom.North},
-				"DATA_PARTICLE": {nbt.NewCompound().Put("type", "minecraft:flame")},
+				"DATA_COLOR": {uint8(3)}, "DATA_PARTICLE": {nbt.NewCompound().Put("type", "minecraft:flame")},
 				"DATA_TYPE": {int32(0), int32(1)}, "DATA_TYPE_ID": {int32(1)}, "FROM_BUCKET": {true},
 			}
 			seen := map[string]bool{}

@@ -1568,6 +1568,26 @@ public final class Core {
         port.call(347);
     }
 
+    /** Op 783, main. */
+    public void recipeMix(String key, byte[] mix) {
+        Stack.check(783);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.str(key);
+        req.opt(mix, Out::bytes);
+        port.call(783);
+    }
+
+    /** Op 784, sync. */
+    public Crafted recipeCraft(List<Item> grid) {
+        Stack.check(784);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.list(grid, Out::item);
+        In ans = port.call(784);
+        return Crafted.read(ans);
+    }
+
     /** Op 348, sync. */
     public void playerSetStat(int p, String kind, String key, int v) {
         Stack.check(348);
@@ -2607,5 +2627,137 @@ public final class Core {
         req.str(name);
         req.bool(on);
         port.call(705);
+    }
+
+    /** Op 740, free, oneway. */
+    public void serverRestart() {
+        Stack.check(740);
+        Port port = link.port(Link.FREE);
+        port.send(740);
+    }
+
+    /** Op 800, free, oneway. */
+    public void guestDialog(int id, byte[] d) {
+        Stack.check(800);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(id);
+        req.bytes(d);
+        port.send(800);
+    }
+
+    /** Op 801, free, oneway. */
+    public void guestPack(int id, UUID pack, String url, String sha1, boolean forced, byte[] prompt) {
+        Stack.check(801);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(id);
+        req.uuid(pack);
+        req.str(url);
+        req.str(sha1);
+        req.bool(forced);
+        req.opt(prompt, Out::bytes);
+        port.send(801);
+    }
+
+    /** Op 802, free, oneway. */
+    public void guestPayload(int id, String channel, byte[] data) {
+        Stack.check(802);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(id);
+        req.str(channel);
+        req.bytes(data);
+        port.send(802);
+    }
+
+    /** Op 803, free, oneway. */
+    public void guestClose(int id, byte[] why) {
+        Stack.check(803);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(id);
+        req.bytes(why);
+        port.send(803);
+    }
+
+    /** Op 804, free, oneway. */
+    public void guestClearChat(int id) {
+        Stack.check(804);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(id);
+        port.send(804);
+    }
+
+    /** Op 805, free, oneway. */
+    public void guestRelease(int id) {
+        Stack.check(805);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(id);
+        port.send(805);
+    }
+
+    /** Op 806, free, oneway. */
+    public void whoStoreCookie(int who, String key, byte[] data) {
+        Stack.check(806);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(who);
+        req.str(key);
+        req.bytes(data);
+        port.send(806);
+    }
+
+    /** Op 807, free, oneway. */
+    public void whoAskCookie(int who, String key) {
+        Stack.check(807);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(who);
+        req.str(key);
+        port.send(807);
+    }
+
+    /** Op 808, free, oneway. */
+    public void whoTransfer(int who, String host, int port_) {
+        Stack.check(808);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(who);
+        req.str(host);
+        req.i32(port_);
+        port.send(808);
+    }
+
+    /** Op 809, free, oneway. */
+    public void whoLinks(int who, List<WebLink> links) {
+        Stack.check(809);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(who);
+        req.list(links, WebLink::write);
+        port.send(809);
+    }
+
+    /** Op 810, free, oneway. */
+    public void whoDetails(int who, List<String> titles, List<String> texts) {
+        Stack.check(810);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(who);
+        req.list(titles, Out::str);
+        req.list(texts, Out::str);
+        port.send(810);
+    }
+
+    /** Op 811, main. */
+    public void playerReconfigure(int p) {
+        Stack.check(811);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(p);
+        port.call(811);
     }
 }

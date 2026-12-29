@@ -46,6 +46,7 @@ var (
 		"spam-limiter.commands.enabled":                     "commands.enable-spam-exclusions",
 		"spam-limiter.commands.exclusions":                  "commands.spam-exclusions",
 		"watchdog.restart-script":                           "settings.restart-script",
+		"watchdog.restart-on-crash":                         "settings.restart-on-crash",
 		"watchdog.timeout-seconds":                          "settings.timeout-time",
 		"attributes.overrides.minecraft:attack_damage.max":  "settings.attribute.attackDamage.max",
 		"attributes.overrides.minecraft:max_absorption.max": "settings.attribute.maxAbsorption.max",
@@ -54,6 +55,8 @@ var (
 		"commands.silent-command-block-console":             "commands.silent-commandblock-console",
 		"commands.tab-completion":                           "commands.tab-complete",
 		"logging.command-execution":                         "commands.log",
+		"logging.named-living-entity-deaths":                "settings.log-named-deaths",
+		"logging.villager-deaths":                           "settings.log-villager-deaths",
 		"messages.kick.outdated-client":                     "messages.outdated-client",
 		"messages.kick.outdated-server":                     "messages.outdated-server",
 		"messages.kick.restart":                             "messages.restart",
@@ -143,6 +146,7 @@ var (
 		"hunger.regen-exhaustion":                                                 "hunger.regen-exhaustion",
 		"hunger.sprint-multiplier":                                                "hunger.sprint-multiplier",
 		"hunger.swim-multiplier":                                                  "hunger.swim-multiplier",
+		"structure-seeds.structure-sets.minecraft:abandoned_camp":                 "seed-abandonedcamp",
 		"structure-seeds.structure-sets.minecraft:ancient_cities":                 "seed-ancientcity",
 		"structure-seeds.structure-sets.minecraft:buried_treasures":               "seed-buriedtreasure",
 		"structure-seeds.structure-sets.minecraft:desert_pyramids":                "seed-desert",
@@ -165,6 +169,31 @@ var (
 		"structure-seeds.structure-sets.minecraft:woodland_mansions":              "seed-mansion",
 	}
 )
+
+// Names that settings of Paper's own files had before those files took over spigot.yml, with the current ones.
+var (
+	formerGlobal = map[string]string{
+		"commands.time-command-affects-all-worlds": "time.affects-all-worlds",
+		"misc.strict-advancement-dimension-check":  "advancements.strict-dimension-check",
+		"player-auto-save.max-per-tick":            "players.auto-save.max-per-tick",
+		"player-auto-save.rate":                    "players.auto-save.rate",
+	}
+	formerWorld = map[string]string{
+		"entities.behavior.nerf-pigmen-from-nether-portals": "entities.spawning.portal-zombified-piglins.nerf",
+		"entities.behavior.spawner-nerfed-mobs-should-jump": "entities.spawning.spawner-mobs.nerfed-should-jump",
+		"maps.item-frame-cursor-update-interval":            "maps.item-frame-map-update-interval",
+	}
+)
+
+// former finds a setting under the name that it had before.
+func former(root *yaml.Node, names map[string]string, key string) (n *yaml.Node, was string) {
+	for old, now := range names {
+		if now == key {
+			return at(root, old), old
+		}
+	}
+	return nil, ""
+}
 
 // structureSets are those for which spigot.yml has a seed.
 var structureSets = func() (names []string) {
@@ -210,7 +239,7 @@ func spigotWorld(file string, worlds *yaml.Node, name string) layer {
 // paperWorld skips the values with which older versions of the file referred to bukkit.yml.
 func paperWorld(file string, root *yaml.Node) layer {
 	old := versionOf(root) < worldVersion
-	return layer{file: file, root: root, adapt: func(key, value string) (string, bool) {
+	return layer{file: file, root: root, former: formerWorld, adapt: func(key, value string) (string, bool) {
 		negative := strings.HasPrefix(value, "-")
 		switch {
 		case strings.HasPrefix(key, "entities.spawning.ticks-per-spawn."):

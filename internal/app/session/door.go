@@ -46,6 +46,7 @@ type pass struct {
 	host    string
 	moved   bool // by another server
 	at      time.Duration
+	visitor *Visitor // when everything is ready for him
 }
 
 // passes remembers who was admitted and which players are about to join.
@@ -74,6 +75,19 @@ func (p *passes) give(id [16]byte, remote netip.AddrPort, given pass) {
 		p.limit = 2 * len(p.list)
 	}
 	p.list[passKey{id, remote}] = given
+}
+
+func (p *passes) find(id [16]byte, remote netip.AddrPort) (given pass, ok bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	given, ok = p.list[passKey{id, remote}]
+	return given, ok
+}
+
+func (p *passes) drop(id [16]byte, remote netip.AddrPort) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.list, passKey{id, remote})
 }
 
 // use takes a pass back. Until done is called nobody else can join with the same id.
@@ -231,7 +245,7 @@ func (s *Service) judge(a port.LoginAttempt, v *port.Admission) {
 			staying++
 		}
 	}
-	if staying >= set.Max {
+	if staying >= set.Max && !bypasses(lists.Ops, id) {
 		deny(v, or(set.Full, "multiplayer.disconnect.server_full"))
 	}
 }

@@ -2,9 +2,11 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -66,11 +68,7 @@ func (s *Entities) land(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 		return
 	}
 	if _, ok := e.Logic.(*Player); ok {
-		if points > bigFall {
-			s.play(e, "minecraft:entity.player.big_fall", 1, 1, false)
-		} else {
-			s.play(e, "minecraft:entity.player.small_fall", 1, 1, false)
-		}
+		s.thump(e, points)
 	}
 	s.Hurt(e, s.Damage(damage), points)
 }
@@ -100,10 +98,25 @@ func (s *Entities) impact(sp *entity.Space, e *entity.Entity, body *entity.Body,
 	return damage, float32(power)
 }
 
-// glide keeps a flight from counting as a fall and ends it where nobody can glide.
+// glide keeps a flight from counting as a fall and ends it where nobody can glide. It wears off the wings.
 func (s *Entities) glide(p *Player) {
 	if !p.Flag(s.known.flags, flagGliding) {
+		p.glided, p.flew = 0, geom.Vec3{}
 		return
+	}
+	if p.glided++; p.glided%perSecond == 0 {
+		var worn [gearSlots]uint8
+		n := 0
+		for gear := Feet; gear <= Head; gear++ {
+			if s.wings(p.equipment(gear)) {
+				worn[n] = gear
+				n++
+			}
+		}
+		if n > 0 {
+			gear := worn[s.rand.IntN(n)]
+			s.wearSlot(p, inventorySlots[gear], gear, p.equipment(gear), 1)
+		}
 	}
 	if p.went.Y > -glideDrop {
 		p.Fallen = min(p.Fallen, glideCount)
@@ -117,12 +130,48 @@ func (s *Entities) canGlide(p *Player) bool {
 	if p.Body.OnGround || p.Vehicle != 0 || p.Abilities.Flying {
 		return false
 	}
-	for _, st := range p.Gear[Feet : Head+1] {
-		if s.carries(st, gliderComponent) {
-			return true
-		}
+	return slices.ContainsFunc(p.Gear[Feet:Head+1], s.wings)
+}
+
+// wings reports whether an item carries somebody who wears it. The last use of one is not for flying.
+func (s *Entities) wings(st item.Stack) bool {
+	return s.carries(st, gliderComponent) && (!s.env.Items.Damageable(st) || s.env.Items.Damage(st) < s.env.Items.MaxDamage(st)-1)
+}
+
+const (
+	crashShare = 10 // damage for each block per tick that a wall takes away
+	crashSpare = 3
+	crashGap   = 0.05 // blocks between somebody and the wall that stops it
+)
+
+// crash hurts somebody whose flight ends at a wall. d is its last move.
+func (s *Entities) crash(r *room, p *Player, d geom.Vec3) {
+	was := p.flew
+	if p.flew = (geom.Vec3{X: d.X, Z: d.Z}); !p.Flag(s.known.flags, flagGliding) {
+		return
 	}
-	return false
+	points := (math.Hypot(was.X, was.Z)-math.Hypot(d.X, d.Z))*crashShare - crashSpare
+	if points <= 0 {
+		return
+	}
+	box := entity.Grow(p.Body.Box(), -boxMargin, -boxMargin, -boxMargin)
+	hits := func(gap geom.Vec3) bool {
+		return gap != (geom.Vec3{}) && !r.space.Free(geom.AABB{Min: plus(box.Min, gap), Max: plus(box.Max, gap)}, entity.Stance{})
+	}
+	if !hits(geom.Vec3{X: sign(was.X) * crashGap}) && !hits(geom.Vec3{Z: sign(was.Z) * crashGap}) {
+		return
+	}
+	s.thump(p.Entity, float32(points))
+	s.Hurt(p.Entity, s.Damage(intoWall), float32(points))
+}
+
+// thump is the sound of a player that falls or flies against something.
+func (s *Entities) thump(e *entity.Entity, points float32) {
+	name := key.Key("minecraft:entity.player.small_fall")
+	if points > bigFall {
+		name = "minecraft:entity.player.big_fall"
+	}
+	s.play(e, name, 1, 1, false)
 }
 
 func (s *Entities) isSpike(b *registry.Block, state registry.State) bool {

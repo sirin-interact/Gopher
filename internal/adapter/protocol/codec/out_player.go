@@ -75,6 +75,48 @@ func addPlayer(t *Table) {
 	Out(t, 774, func(e *Encoder, m *out.Pong) { e.I64(m.Time) }, "pong_response")
 	Out(t, 774, payload, "custom_payload")
 	OutOf(t, 774, resourcePack, "resource_pack_push", "resource_pack_pop")
+	Out(t, 774, func(e *Encoder, m *out.StoreCookie) {
+		if len(m.Data) > maxCookie {
+			e.want("at most 5 KiB in a cookie", len(m.Data))
+			return
+		}
+		e.Key(m.Key)
+		e.Bytes(m.Data)
+	}, "store_cookie")
+	Out(t, 774, func(e *Encoder, m *out.AskCookie) { e.Key(m.Key) }, "cookie_request")
+	Out(t, 774, func(e *Encoder, m *out.Transfer) {
+		e.String(m.Host)
+		e.VarInt(m.Port)
+	}, "transfer")
+	Out(t, 779, func(e *Encoder, m *out.Transfer) {
+		const parameters = 0
+		e.String(m.Host)
+		e.VarInt(m.Port)
+		e.VarInt(parameters)
+	}, "transfer")
+	Out(t, 774, func(e *Encoder, m *out.Links) {
+		e.VarInt(int32(len(m.List)))
+		for _, l := range m.List {
+			if e.Bool(l.Title == nil); l.Title == nil {
+				e.VarInt(l.Kind)
+			} else {
+				e.Component(*l.Title)
+			}
+			e.String(l.URL)
+		}
+	}, "server_links")
+	Out(t, 774, func(e *Encoder, m *out.ReportDetails) {
+		if len(m.List) > maxDetails {
+			e.want("at most 32 details", len(m.List))
+			return
+		}
+		e.VarInt(int32(len(m.List)))
+		for _, d := range m.List {
+			e.StringMax(d.Title, maxDetailTitle)
+			e.StringMax(d.Text, maxDetail)
+		}
+	}, "custom_report_details")
+	t.Omit(774, &out.ClearChat{})
 	Out(t, 774, func(e *Encoder, m *out.Disconnect) { e.Component(m.Reason) }, "disconnect")
 	Out(t, 774, func(*Encoder, *out.Reconfigure) {}, "start_configuration")
 	Out(t, 774, func(e *Encoder, m *out.QueriedData) {
@@ -100,32 +142,6 @@ func addPlayer(t *Table) {
 			e.String(w)
 		}
 	}, "custom_chat_completions")
-	Out(t, 774, func(e *Encoder, m *out.Transfer) {
-		e.String(m.Host)
-		e.VarInt(m.Port)
-	}, "transfer")
-	Out(t, 774, func(e *Encoder, m *out.Links) {
-		e.VarInt(int32(len(m.List)))
-		for i := range m.List {
-			l := &m.List[i]
-			if e.Bool(l.Kind >= 0); l.Kind >= 0 {
-				e.VarInt(l.Kind)
-			} else {
-				e.Component(l.Name)
-			}
-			e.String(l.URL)
-		}
-	}, "server_links")
-	Out(t, 774, func(e *Encoder, m *out.StoreCookie) {
-		if len(m.Data) > maxCookie {
-			e.want("at most 5 KiB in a cookie", len(m.Data))
-			return
-		}
-		e.Key(m.Key)
-		e.VarInt(int32(len(m.Data)))
-		e.Raw(m.Data)
-	}, "store_cookie")
-	Out(t, 774, func(e *Encoder, m *out.AskCookie) { e.Key(m.Key) }, "cookie_request")
 	Out(t, 774, func(e *Encoder, m *out.OpenSign) {
 		e.Pos(m.Pos)
 		e.VarInt(int32(flag(m.Front)))
@@ -194,7 +210,12 @@ func (e *Encoder) spawn(s *out.Spawn, form spawnForm) {
 	e.VarInt(s.SeaLevel)
 }
 
-const maxPayload = 1 << 20
+const (
+	maxPayload     = 1 << 20
+	maxDetails     = 32
+	maxDetailTitle = 128
+	maxDetail      = 4096
+)
 
 func payload(e *Encoder, m *out.Payload) {
 	if len(m.Data) > maxPayload {
