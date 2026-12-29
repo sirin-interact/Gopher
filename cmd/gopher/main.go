@@ -34,15 +34,12 @@ func untilInterrupted() (context.Context, context.CancelFunc) {
 
 func run(args []string, out, problems io.Writer) int {
 	line, err := cli.Parse(args)
+	if err == nil {
+		err = versionOfPanel(&line)
+	}
 	if err != nil {
 		fmt.Fprintf(problems, "gopher: %v\nUse gopher --help to see all options.\n", err)
 		return exitFailed
-	}
-	if line.Minecraft != "" {
-		if err := checkVersion(line.Minecraft); err != nil {
-			fmt.Fprintf(problems, "gopher: %v\n", err)
-			return exitFailed
-		}
 	}
 	switch line.Action {
 	case cli.Help:
@@ -51,8 +48,14 @@ func run(args []string, out, problems io.Writer) int {
 		fmt.Fprintf(out, "gopher %s (Minecraft %s)\n", buildinfo.String(), supported())
 	case cli.Provision:
 		return prepare(line, problems)
+	case cli.Update:
+		return renew(line, out, problems)
 	default:
-		return start(line)
+		code, again := start(line)
+		if again && code == exitOK {
+			return startAgain(args, problems)
+		}
+		return code
 	}
 	return exitOK
 }

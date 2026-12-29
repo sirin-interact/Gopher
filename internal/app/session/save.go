@@ -31,10 +31,19 @@ type saver struct {
 	writing map[[16]byte]struct{} // not in the queue, so that an old file never replaces a newer one
 	failed  [][16]byte            // to be tried again later
 	flushes []*flush
+	loans   map[[16]byte][]*loan
+}
+
+// loan is the data of a player as somebody has read it. There is newer data when it is stale.
+type loan struct {
+	id    [16]byte
+	data  *nbt.Compound
+	stale bool
 }
 
 func newSaver(store port.PlayerStore, log tick.Logger) *saver {
-	return &saver{store: store, log: log, retryAfter: retryAfter, pending: map[[16]byte]*nbt.Compound{}, writing: map[[16]byte]struct{}{}}
+	return &saver{store: store, log: log, retryAfter: retryAfter, pending: map[[16]byte]*nbt.Compound{}, writing: map[[16]byte]struct{}{},
+		loans: map[[16]byte][]*loan{}}
 }
 
 // flush waits until all data that was pending when it began has been tried.
@@ -48,6 +57,9 @@ func (s *saver) put(id [16]byte, data *nbt.Compound) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pending[id] = data
+	for _, l := range s.loans[id] {
+		l.stale, l.data = true, nil
+	}
 	s.enqueue(id)
 	s.start()
 }
@@ -162,4 +174,40 @@ func (s *saver) load(ctx context.Context, id [16]byte) (*nbt.Compound, error) {
 		return data.Clone(), nil
 	}
 	return s.store.Load(ctx, id)
+}
+
+// lend is load for somebody who needs the data only later. What comes back has to be given back.
+func (s *saver) lend(ctx context.Context, id [16]byte) (l *loan, data *nbt.Compound, err error) {
+	l = &loan{id: id}
+	s.mu.Lock()
+	s.loans[id] = append(s.loans[id], l)
+	s.mu.Unlock()
+	data, err = s.load(ctx, id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !l.stale {
+		l.data = data
+	}
+	return l, data, err
+}
+
+// giveBack forgets the data. It may be called again.
+func (s *saver) giveBack(l *loan) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l.stale, l.data = true, nil
+	if left := slices.DeleteFunc(s.loans[l.id], func(o *loan) bool { return o == l }); len(left) > 0 {
+		s.loans[l.id] = left
+	} else {
+		delete(s.loans, l.id)
+	}
+}
+
+// use returns what was lent, unless there is something newer by now.
+func (s *saver) use(l *loan) (data *nbt.Compound, ok bool) {
+	s.mu.Lock()
+	data, ok = l.data, !l.stale
+	s.mu.Unlock()
+	s.giveBack(l)
+	return data, ok
 }

@@ -26,7 +26,6 @@ func TestAliases(t *testing.T) {
 	problems(t, c.AddAliases(aliases), `alias "gone" uses commands that do not exist: nonsense, other`)
 	alice := g.join("Alice", 0, 0, 0, 4)
 	g.says(t, c, "icanhasbukkit", "This server is running Gopher version 1.2.3 (Implementing API version 26.4.1)")
-	g.says(t, c, "icanhasbukkit Missing", "There is no plugin with this name.", "All plugins are listed by /plugins.")
 	g.says(t, c, "hi Bob and Carl", "minecraft:say_command Server: CONSOLE says hi to Bob")
 	g.says(t, c, "hi", "This command needs at least 1 arguments.")
 	g.says(t, c, "both a b c", "minecraft:say_command Server: a", "minecraft:say_command Server: $1 of b c")

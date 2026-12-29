@@ -243,6 +243,7 @@ type API struct {
 	peers        peers
 	bars         bars
 	guests       guests
+	visitors     visitors
 	shelves      shelves
 	panels       panels
 	merchants    map[int32]*container.Trader // of plugins

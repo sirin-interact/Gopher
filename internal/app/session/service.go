@@ -175,10 +175,11 @@ type Service struct {
 	settled  bool // clients say where a teleport left them
 	ranks    [len(rankEvents)]registry.EntityEvent
 
-	gate    gate
-	passes  passes
-	passage passage
-	saves   *saver
+	gate     gate
+	passes   passes
+	passage  passage
+	doorstep chan struct{}
+	saves    *saver
 
 	now      uint64
 	players  []*Player // in the order they joined
@@ -206,9 +207,9 @@ var rankEvents = [...]string{"PERMISSION_LEVEL_ALL", "PERMISSION_LEVEL_MODERATOR
 func New(o Options) *Service {
 	s := &Service{
 		opt: o, log: o.Log, events: o.Events, byBody: map[entity.ID]*Player{}, byID: map[[16]byte]*Player{},
-		handlers: map[reflect.Type]func(*Player, in.Message){},
-		strict:   o.Data.Version.Protocol >= protocol26_4,
-		settled:  o.Data.Version.Protocol >= protocol26_3,
+		handlers: map[reflect.Type]func(*Player, in.Message){}, doorstep: make(chan struct{}, doorstepSize),
+		strict:  o.Data.Version.Protocol >= protocol26_4,
+		settled: o.Data.Version.Protocol >= protocol26_3,
 	}
 	if s.events == nil {
 		s.events = NoEvents{}

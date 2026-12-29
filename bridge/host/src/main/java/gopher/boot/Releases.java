@@ -3,7 +3,7 @@ package gopher.boot;
 import com.destroystokyo.paper.util.VersionFetcher;
 import net.kyori.adventure.text.Component;
 
-/** Where newer versions are. Nobody looks for them. */
+/** Where newer versions are. The core looks for them. */
 final class Releases implements VersionFetcher {
     @Override
     public long getCacheTime() {

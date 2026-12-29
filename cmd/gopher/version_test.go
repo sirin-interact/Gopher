@@ -3,10 +3,12 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/cli"
+	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -67,6 +69,75 @@ func TestVersionInTheLog(t *testing.T) {
 	} {
 		if r := gopher(t, dir, line); r.code != 0 || !strings.Contains(r.out, want) {
 			t.Errorf("%s: got %+v", line, r)
+		}
+	}
+}
+
+// TestVersionWithPlugins makes sure that owners read the version of Gopher, not that of the API, which plugins get.
+func TestVersionWithPlugins(t *testing.T) {
+	for _, version := range []string{provision.Versions()[0], newest()} {
+		t.Run(version, func(t *testing.T) {
+			k := *endToEnd(t, version)
+			k.args = hostOptions
+			r := k.start(t, k.pluginFolder(t, "", testPlugin(t, "plain")))
+			for _, line := range []string{"version", "ver"} {
+				r.command(line)
+				r.says("This server is running Gopher version dev")
+			}
+			r.command("plugins")
+			r.says("Plugins (1): PlainPlugin")
+			r.command("version PlainPlugin")
+			r.says("PlainPlugin version 1.0")
+			r.command("gopher plugins")
+			r.says("Time in event handlers since the start, slowest plugin first:")
+			r.says(" - PlainPlugin 1.0: ")
+			r.stop()
+		})
+	}
+}
+
+func TestVersionOfAPanel(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range []struct{ value, line, want string }{
+		{"1.21.11", "", " for Minecraft 1.21.11\n"},
+		{"1.21.11", "--minecraft 26.2", " for Minecraft 26.2\n"},
+		{"auto", "", " for Minecraft 26.4.1\n"},
+		{"", "", " for Minecraft 26.4.1\n"},
+		{"1.0", "", "gopher: GOPHER_MINECRAFT: Minecraft 1.0 is not supported"},
+		{"1.0", "version", "gopher dev"},
+	} {
+		t.Setenv("GOPHER_MINECRAFT", c.value)
+		if r := gopher(t, dir, c.line); !strings.Contains(r.out+r.problems, c.want) {
+			t.Errorf("%s with %q: got %+v", c.value, c.line, r)
+		}
+	}
+}
+
+// TestDocumentsKnowEveryVersion looks at what somebody has to change by hand for a new version.
+func TestDocumentsKnowEveryVersion(t *testing.T) {
+	read := func(file string) string {
+		content, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(content)
+	}
+	sentence := strings.Replace(supported(), ", "+newest(), " and "+newest(), 1)
+	for file, want := range map[string]string{
+		"packaging/pterodactyl/egg-gopher.json": "in:auto," + strings.ReplaceAll(supported(), ", ", ","),
+		"packaging/release-notes.md":            sentence, "docs/getting-started.md": sentence,
+	} {
+		if !strings.Contains(read(file), want) {
+			t.Errorf("%s does not name the versions as %q", file, want)
+		}
+	}
+	apis := regexp.MustCompile(`(?m)^ +"([\d.]+)" to "([^"]+)",$`).FindAllStringSubmatch(read("bridge/host/build.gradle.kts"), -1)
+	if len(apis) != len(provision.Versions()) {
+		t.Errorf("found the API of %d versions", len(apis))
+	}
+	for _, api := range apis {
+		if row := "| " + api[1] + " | `" + api[2] + "` |"; !strings.Contains(read("docs/plugins.md"), row) {
+			t.Errorf("docs/plugins.md has no row %s", row)
 		}
 	}
 }

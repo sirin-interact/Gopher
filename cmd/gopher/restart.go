@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,33 +18,30 @@ type comeback struct {
 	onCrash bool
 }
 
-// restart stops the server and runs the script of the settings afterwards. Without the script it only stops, as on Paper.
+// restart stops the server and brings it back: with the script of the settings, or without one in the same console.
 func (s *site) restart() {
-	script := s.returning.Load().script
-	if about, err := os.Stat(script); err != nil || about.IsDir() {
-		s.log.Warnf("Startup script '%s' does not exist! Stopping server.", script)
-		s.server.Stop(server.Command)
-		return
-	}
 	s.returns.Store(true)
 	s.server.Stop(server.Restart)
 }
 
 // comeBack runs the script after a restart, and after the end of a server that had begun and then crashed or hung.
 func (s *site) comeBack(code int) {
-	how := s.returning.Load()
-	if !s.returns.Load() {
-		if about, err := os.Stat(how.script); code != server.ExitCrashed || !s.running.Load() || !how.onCrash || err != nil || about.IsDir() {
-			return
-		}
+	how, asked := s.returning.Load(), s.returns.Load()
+	about, err := os.Stat(how.script)
+	switch found := err == nil && !about.IsDir(); {
+	case asked && !found:
+		s.again.Store(true)
+		return
+	case !asked && (!found || code != server.ExitCrashed || !s.running.Load() || !how.onCrash):
+		return
 	}
 	if s.left.CompareAndSwap(false, true) {
-		startAgain(how.script, s.log)
+		runScript(how.script, s.log)
 	}
 }
 
-// startAgain leaves the script behind when this process ends.
-func startAgain(script string, logger log.Logger) {
+// runScript leaves the script behind when this process ends.
+func runScript(script string, logger log.Logger) {
 	path, err := filepath.Abs(script)
 	if err == nil {
 		if runtime.GOOS == "windows" {
@@ -56,4 +55,18 @@ func startAgain(script string, logger log.Logger) {
 		return
 	}
 	logger.Infof("Started %s", script)
+}
+
+// startAgain runs the program with the same arguments in the place of this one. That may be a newer program by now.
+func startAgain(args []string, problems io.Writer) int {
+	path, err := os.Executable()
+	code := exitFailed
+	if err == nil {
+		code, err = proc.Replace(path, args)
+	}
+	if err != nil {
+		fmt.Fprintf(problems, "gopher: could not start again: %v\n", err)
+		return exitFailed
+	}
+	return code
 }

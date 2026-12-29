@@ -212,9 +212,6 @@ func TestNothingIsFetchedWithoutPermission(t *testing.T) {
 	} {
 		dir := t.TempDir()
 		r := gopher(t, dir, line)
-		if strings.Contains(r.out, "Java 25 or newer is needed") {
-			t.Skip("no Java 25 on this machine")
-		}
 		if r.code != 1 || !strings.Contains(r.out, " ERROR]: prepare Minecraft 26.4.1: "+want) {
 			t.Errorf("%s: got %+v", line, r)
 		}

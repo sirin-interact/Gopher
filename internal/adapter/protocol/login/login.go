@@ -46,6 +46,9 @@ type Options struct {
 	// Value finds the NBT of a synchronized entry. Without it Registry.Values is used, which cannot hold entries that are lists.
 	Value func(registry, entry key.Key) any
 
+	// Codec knows the messages that others may send while a client is being configured. Without it there are hardly any.
+	Codec port.Codec
+
 	Auth   port.Auth
 	Online bool      // players have genuine accounts: checked here, or by the proxy when Proxy is set
 	Proxy  Forwarder // replaces Auth and encryption
@@ -65,6 +68,7 @@ type Server struct {
 	Options
 	layout  layout
 	ids     packetIDs
+	shared  translation
 	session [16]byte
 	rsa     *crypt.RSA
 	frames  *frame.Encoder
@@ -93,6 +97,11 @@ func New(o Options) (*Server, error) {
 	}
 	if s.ids, err = s.layout.packets(o.Packets); err != nil {
 		return nil, fmt.Errorf("login: %w", err)
+	}
+	if o.Codec != nil {
+		if s.shared, err = translationOf(o.Packets); err != nil {
+			return nil, fmt.Errorf("login: %w", err)
+		}
 	}
 	if !s.layout.acknowledged && o.Online && o.Proxy == nil {
 		if s.rsa, err = crypt.NewRSA(); err != nil {
@@ -186,11 +195,11 @@ func (s *Server) accept(ctx context.Context, raw net.Conn, remote netip.AddrPort
 }
 
 // Reconfigure repeats the configuration once the client has left the play state. Nobody else may use the connection meanwhile.
-func (s *Session) Reconfigure(ctx context.Context) error {
+func (s *Session) Reconfigure(ctx context.Context, door port.Door) error {
 	defer context.AfterFunc(ctx, func() { s.stream.raw.Close() })()
 	s.Reader.SetLimit(frame.MaxEarly)
-	a := &attempt{Server: s.server, stream: s.stream, name: s.Player.Profile.Name, stage: configuring}
-	err := a.configure(&s.Player)
+	a := &attempt{Server: s.server, stream: s.stream, door: door, remote: s.Remote, name: s.Player.Profile.Name, stage: configuring}
+	err := a.configure(ctx, &s.Player, true)
 	if err != nil && ctx.Err() != nil {
 		return fmt.Errorf("login: %w", context.Cause(ctx))
 	}

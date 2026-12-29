@@ -93,12 +93,7 @@ func (s *Server) registries(clientHasVanilla bool) ([]byte, error) {
 			if known {
 				continue
 			}
-			var value any
-			if s.Value != nil {
-				value = s.Value(name, entry)
-			} else if i < len(r.Values) {
-				value = r.Values[i]
-			}
+			value := s.value(name, r, i)
 			if _, ok := nbt.KindOf(value); !ok {
 				return nil, fmt.Errorf("registry %s: %s has no value", name, entry)
 			}
@@ -132,6 +127,17 @@ func (s *Server) registries(clientHasVanilla bool) ([]byte, error) {
 		return nil, fmt.Errorf("tags: %w", out.err)
 	}
 	return out.out, nil
+}
+
+// value returns the NBT of an entry, or nil when it has none.
+func (s *Server) value(name key.Key, r *registry.Registry, i int) any {
+	switch {
+	case s.Value != nil:
+		return s.Value(name, r.Keys[i])
+	case i < len(r.Values) && r.Values[i] != nil:
+		return r.Values[i]
+	}
+	return nil
 }
 
 // clientHas is false for data pack registries that stay on the server. A client refuses tags of a registry that it does not know.

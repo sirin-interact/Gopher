@@ -32,7 +32,7 @@ const lookupTimeout = 15 * time.Second
 func (g *Game) addCommands() {
 	o := &g.opt
 	env := cmds.Env{
-		Data: g.data, Lang: g.lang, Version: o.Version, Stop: o.Stop, Restart: o.Restart, Settings: census{g}, Discreet: o.QuietConsole, Unknown: o.Unknown,
+		Data: g.data, Lang: g.lang, Version: o.Version, Newer: o.Newer, Stop: o.Stop, Restart: o.Restart, Settings: census{g}, Discreet: o.QuietConsole, Unknown: o.Unknown,
 		Print:   func(line string) { g.log.Infof("%s", line) },
 		Levels:  g.openLevels,
 		Seed:    func(l *tick.Level) int64 { return g.land(l).seed },

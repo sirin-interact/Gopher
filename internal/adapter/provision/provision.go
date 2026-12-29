@@ -55,6 +55,8 @@ type Provisioner struct {
 	releases []release
 	classes  fs.FS
 	findJava func(context.Context) (Java, error)
+	temurins map[string]temurin
+	system   string // key of temurins
 }
 
 // New applies the defaults of the options.
@@ -86,6 +88,8 @@ func New(options Options) (*Provisioner, error) {
 		releases: releases,
 		classes:  classes,
 		findJava: func(ctx context.Context) (Java, error) { return FindJava(ctx, options.JavaPath) },
+		temurins: temurins,
+		system:   thisSystem(),
 	}, nil
 }
 
@@ -197,11 +201,11 @@ func (p *Provisioner) locked(ctx context.Context, work func(scratch string) erro
 }
 
 func (p *Provisioner) build(ctx context.Context, rel release, id string, pack Pack, scratch string) error {
-	java, err := p.findJava(ctx)
+	jars, err := p.server(ctx, rel, scratch)
 	if err != nil {
 		return err
 	}
-	jars, err := p.server(ctx, rel, scratch)
+	java, err := p.java(ctx, scratch)
 	if err != nil {
 		return err
 	}

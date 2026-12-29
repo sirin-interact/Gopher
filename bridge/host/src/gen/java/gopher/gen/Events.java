@@ -154,6 +154,13 @@ public final class Events {
             case 226 -> new BlockHears(in);
             case 227 -> new SculkBloom(in);
             case 235 -> new PlayerConfigured(in);
+            case 355 -> new GuestArrival(in);
+            case 356 -> new GuestGone(in);
+            case 357 -> new GuestClick(in);
+            case 358 -> new GuestMessage(in);
+            case 359 -> new GuestPack(in);
+            case 360 -> new CookieAnswer(in);
+            case 361 -> new GuestSettings(in);
             case 290 -> new ServerQuery(in);
             case 291 -> new LootRefill(in);
             case 250 -> new PlayerPick(in);
@@ -6462,61 +6469,25 @@ public final class Events {
 
     public static final class PlayerConfigured extends Event {
         public static final int NUMBER = 235;
-        private final Profile profile;
-        private final String address;
-        private final String host;
-        private final boolean transferred;
+        private final Guest who;
         private final boolean fresh;
-        private final String locale;
-        private final boolean left;
-        private final int view;
         private Loc at;
         private byte[] kick;
 
         PlayerConfigured(In in) {
             super(NUMBER, false);
-            this.profile = Profile.read(in);
-            this.address = in.str();
-            this.host = in.str();
-            this.transferred = in.bool();
+            this.who = Guest.read(in);
             this.fresh = in.bool();
-            this.locale = in.str();
-            this.left = in.bool();
-            this.view = in.i32();
             this.at = Loc.read(in);
             this.kick = in.opt(In::bytes);
         }
 
-        public Profile profile() {
-            return this.profile;
-        }
-
-        public String address() {
-            return this.address;
-        }
-
-        public String host() {
-            return this.host;
-        }
-
-        public boolean transferred() {
-            return this.transferred;
+        public Guest who() {
+            return this.who;
         }
 
         public boolean fresh() {
             return this.fresh;
-        }
-
-        public String locale() {
-            return this.locale;
-        }
-
-        public boolean left() {
-            return this.left;
-        }
-
-        public int view() {
-            return this.view;
         }
 
         public Loc at() {
@@ -6545,6 +6516,210 @@ public final class Events {
             if ((changed & 0x2) != 0) {
                 out.opt(this.kick, Out::bytes);
             }
+        }
+    }
+
+    public static final class GuestArrival extends Event {
+        public static final int NUMBER = 355;
+        private final Guest who;
+        private final boolean again;
+
+        GuestArrival(In in) {
+            super(NUMBER, false);
+            this.who = Guest.read(in);
+            this.again = in.bool();
+        }
+
+        public Guest who() {
+            return this.who;
+        }
+
+        public boolean again() {
+            return this.again;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class GuestGone extends Event {
+        public static final int NUMBER = 356;
+        private final Guest who;
+        private final boolean joined;
+
+        GuestGone(In in) {
+            super(NUMBER, false);
+            this.who = Guest.read(in);
+            this.joined = in.bool();
+        }
+
+        public Guest who() {
+            return this.who;
+        }
+
+        public boolean joined() {
+            return this.joined;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class GuestClick extends Event {
+        public static final int NUMBER = 357;
+        private final int id;
+        private final String key;
+        private final byte[] data;
+
+        GuestClick(In in) {
+            super(NUMBER, false);
+            this.id = in.i32();
+            this.key = in.str();
+            this.data = in.opt(In::bytes);
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public String key() {
+            return this.key;
+        }
+
+        public byte[] data() {
+            return this.data;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class GuestMessage extends Event {
+        public static final int NUMBER = 358;
+        private final int id;
+        private final String channel;
+        private final byte[] data;
+
+        GuestMessage(In in) {
+            super(NUMBER, false);
+            this.id = in.i32();
+            this.channel = in.str();
+            this.data = in.bytes();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public String channel() {
+            return this.channel;
+        }
+
+        public byte[] data() {
+            return this.data;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class GuestPack extends Event {
+        public static final int NUMBER = 359;
+        private final int id;
+        private final UUID pack;
+        private final int status;
+
+        GuestPack(In in) {
+            super(NUMBER, false);
+            this.id = in.i32();
+            this.pack = in.uuid();
+            this.status = in.u8();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public UUID pack() {
+            return this.pack;
+        }
+
+        public int status() {
+            return this.status;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class CookieAnswer extends Event {
+        public static final int NUMBER = 360;
+        private final int who;
+        private final String key;
+        private final byte[] data;
+
+        CookieAnswer(In in) {
+            super(NUMBER, false);
+            this.who = in.i32();
+            this.key = in.str();
+            this.data = in.opt(In::bytes);
+        }
+
+        public int who() {
+            return this.who;
+        }
+
+        public String key() {
+            return this.key;
+        }
+
+        public byte[] data() {
+            return this.data;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class GuestSettings extends Event {
+        public static final int NUMBER = 361;
+        private final int id;
+        private final String locale;
+        private final boolean left;
+        private final int view;
+
+        GuestSettings(In in) {
+            super(NUMBER, false);
+            this.id = in.i32();
+            this.locale = in.str();
+            this.left = in.bool();
+            this.view = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public String locale() {
+            return this.locale;
+        }
+
+        public boolean left() {
+            return this.left;
+        }
+
+        public int view() {
+            return this.view;
+        }
+
+        @Override
+        void body(Out out) {
         }
     }
 

@@ -1,10 +1,12 @@
 package console
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -24,13 +26,20 @@ func TestMain(m *testing.M) {
 // child is a server that only echoes. The tests run it in a real terminal.
 func child() {
 	interrupted := make(chan struct{})
-	c := Open(Options{In: os.Stdin, Out: os.Stdout, NoEditor: os.Getenv(childVariable) == "plain", Interrupt: func() { close(interrupted) }})
+	o := Options{In: os.Stdin, Out: os.Stdout, NoEditor: os.Getenv(childVariable) == "plain", Interrupt: func() { close(interrupted) }}
+	c := Open(o)
 	c.Complete(func(string) []string { return []string{"가나다"} })
 	fmt.Fprintf(c, "ready colour=%v\n", c.Colour())
 	for {
 		select {
 		case line := <-c.Lines():
 			fmt.Fprintf(c, "got %q\n", line)
+			if line == "again" {
+				_ = c.Close()
+				c.Release()
+				c = Open(o)
+				fmt.Fprintln(c, "ready again")
+			}
 			if line == "stop" {
 				_ = c.Close()
 				fmt.Println("closed")
@@ -261,6 +270,41 @@ func TestTerminal(t *testing.T) {
 	s.expect("closed")
 	if code := s.wait(); code != 0 {
 		t.Errorf("exit code %d", code)
+	}
+}
+
+// TestRelease has a second console read what comes after the first one, as the server does that follows a restart.
+func TestRelease(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the next program replaces the process here")
+	}
+	for _, mode := range []string{"editor", "plain"} {
+		s := start(t, mode, 100)
+		s.expect("ready")
+		s.enter("again\r")
+		s.expect("ready again")
+		s.enter("list\r")
+		s.expect(`got "list"`)
+		s.enter("stop\r")
+		s.expect("closed")
+		if code := s.wait(); code != 0 {
+			t.Errorf("exit code %d", code)
+		}
+	}
+	c, keys, _ := openPipe(t, Options{})
+	begun := time.Now()
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	c.Release()
+	if took := time.Since(begun); took >= closeTimeout {
+		t.Errorf("a pipe is still being read after %v", took)
+	}
+	if _, err := keys.WriteString("list\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := bufio.NewReader(c.in).ReadString('\n'); err != nil || got != "list\n" {
+		t.Errorf("the next one reads %q, %v", got, err)
 	}
 }
 

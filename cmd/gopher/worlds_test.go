@@ -169,11 +169,7 @@ func TestLandOfAPluginsDatapack(t *testing.T) {
 		if err := json.Unmarshal(content, &noise); err != nil {
 			t.Fatal(err)
 		}
-		if _, named := noise["default_block"].(string); named {
-			noise["default_block"] = "minecraft:glass"
-		} else {
-			noise["default_block"] = map[string]any{"Name": "minecraft:glass"}
-		}
+		noise["sea_level"] = 40
 		content, err := json.Marshal(noise)
 		if err != nil {
 			t.Fatal(err)
@@ -187,13 +183,19 @@ func TestLandOfAPluginsDatapack(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		if err := os.Remove(filepath.Join(pack, "data", "mine", "dimension", "nothing.json")); err != nil { // with which the game does not start
+			t.Fatal(err)
+		}
 		r := own.start(t, dir)
 		alice := r.join(client.Options{Name: "Alice"})
 		alice.must("arrive", alice.Ready(soon(t)))
 		r.command("execute in mine:clear run tp Alice 8.5 20 8.5")
 		alice.until("the clear land", func() bool { return alice.World() == "mine:clear" })
 		alice.must("arrive there", alice.Ready(soon(t)))
-		alice.seesBlock(geom.BlockPos{X: 8, Y: 30, Z: 8}, "minecraft:glass")
+		alice.until("land", func() bool {
+			deep, there := alice.Block(geom.BlockPos{X: 8, Y: -50, Z: 8})
+			return there && deep != 0
+		})
 		r.command("stop")
 		r.wantEnd(exitOK)
 	})

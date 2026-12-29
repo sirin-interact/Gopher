@@ -177,6 +177,8 @@ var handlers = map[string]handler{
 	"ping":                      common("ping"),
 	"cookie_request":            common("cookie_request"),
 	"store_cookie":              common("store_cookie"),
+	"show_dialog":               common("show_dialog"),
+	"custom_payload":            common("custom_payload"),
 	"resource_pack_push":        common("resource_pack_push"),
 	"transfer":                  common("transfer"),
 	"update_tags":               (*Bot).addTags,

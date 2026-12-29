@@ -15,3 +15,8 @@ func foreground(in *os.File) bool {
 	group, err := unix.IoctlGetInt(int(in.Fd()), unix.TIOCGPGRP)
 	return err != nil || group == unix.Getpgrp()
 }
+
+// readsOn is false because a program that takes the place of this one ends its reads.
+const readsOn = false
+
+func interruptRead(*os.File) {}

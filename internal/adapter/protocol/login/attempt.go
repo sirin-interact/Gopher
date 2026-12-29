@@ -108,7 +108,7 @@ func (a *attempt) run(ctx context.Context) (*Session, error) {
 		server:      a.Server,
 		stream:      a.stream,
 	}
-	return s, a.configure(&s.Player)
+	return s, a.configure(ctx, &s.Player, false)
 }
 
 // admitted returns a player for whom a plugin vouches. Nobody asks him for an account.

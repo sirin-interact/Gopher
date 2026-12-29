@@ -13,11 +13,19 @@ import (
 
 const longestPackURL = 32767
 
-func (v voice) PlayerPack(id int32, pack [16]byte, url, sha1 string, forced bool, prompt *text.Text) error {
+func packOf(id [16]byte, url, sha1 string, forced bool, prompt *text.Text) (*out.Pack, error) {
 	if len(url) > longestPackURL || len(sha1) > 40 {
-		return fmt.Errorf("%w: the address or the hash of the resource pack is too long", ErrArgument)
+		return nil, fmt.Errorf("%w: the address or the hash of the resource pack is too long", ErrArgument)
 	}
-	return v.one(id, &out.Pack{ID: pack, URL: url, SHA1: sha1, Required: forced, Prompt: prompt})
+	return &out.Pack{ID: id, URL: url, SHA1: sha1, Required: forced, Prompt: prompt}, nil
+}
+
+func (v voice) PlayerPack(id int32, pack [16]byte, url, sha1 string, forced bool, prompt *text.Text) error {
+	m, err := packOf(pack, url, sha1, forced, prompt)
+	if err != nil {
+		return err
+	}
+	return v.one(id, m)
 }
 
 func (v voice) PlayerFakeTile(id int32, at geom.BlockPos, kind string, data any) error {

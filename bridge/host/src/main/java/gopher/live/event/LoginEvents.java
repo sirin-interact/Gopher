@@ -4,33 +4,44 @@ import com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent;
 import com.destroystokyo.paper.event.profile.ProfileWhitelistVerifyEvent;
 import gopher.gen.Admission;
 import gopher.gen.Events;
+import gopher.gen.PackStatus;
 import gopher.live.Enums;
 import gopher.live.Live;
 import gopher.live.player.HostGuest;
 import gopher.live.player.HostPlayer;
 import gopher.live.world.Places;
 import gopher.synth.Constructors;
-import gopher.value.profile.Profiles;
+import gopher.value.data.DialogCallbacks;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtReader;
 import io.papermc.paper.event.connection.PlayerConnectionValidateLoginEvent;
 import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent;
+import io.papermc.paper.event.connection.configuration.PlayerConnectionInitialConfigureEvent;
+import io.papermc.paper.event.connection.configuration.PlayerConnectionReconfigureEvent;
 import io.papermc.paper.event.player.AsyncPlayerSpawnLocationEvent;
+import io.papermc.paper.event.player.PlayerCustomClickEvent;
 import io.papermc.paper.event.player.PlayerServerFullCheckEvent;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.resource.ResourcePackStatus;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.event.player.PlayerLoginEvent;
-import org.bukkit.inventory.MainHand;
+import org.bukkit.plugin.messaging.Messenger;
 
 /** Whether somebody may join, until he is in the world. */
 final class LoginEvents {
     private static final PlayerLoginEvent.Result[] LOGINS =
             Enums.table(PlayerLoginEvent.Result.class, Admission.values(), PlayerLoginEvent.Result.KICK_OTHER);
+    private static final ResourcePackStatus[] PACKS =
+            Enums.table(ResourcePackStatus.class, PackStatus.values(), ResourcePackStatus.DECLINED);
     /** The address has changed its type. */
     private static final MethodHandle CLOSED = Constructors.of(MethodType.methodType(PlayerConnectionCloseEvent.class,
             UUID.class, String.class, InetAddress.class, SocketAddress.class, boolean.class));
@@ -40,8 +51,15 @@ final class LoginEvents {
     static void register(EventBridge bridge) {
         bridge.on(Events.PlayerLogin.NUMBER, LoginEvents::login, PlayerLoginEvent.class, ProfileWhitelistVerifyEvent.class,
                 PlayerServerFullCheckEvent.class, PlayerConnectionValidateLoginEvent.class);
-        bridge.on(Events.PlayerConfigured.NUMBER, LoginEvents::configured, AsyncPlayerConnectionConfigureEvent.class,
-                AsyncPlayerSpawnLocationEvent.class);
+        bridge.on(Events.GuestArrival.NUMBER, LoginEvents::arrived, PlayerConnectionInitialConfigureEvent.class,
+                AsyncPlayerConnectionConfigureEvent.class, PlayerConnectionReconfigureEvent.class);
+        bridge.on(Events.PlayerConfigured.NUMBER, LoginEvents::configured, AsyncPlayerSpawnLocationEvent.class);
+        bridge.on(Events.GuestGone.NUMBER, LoginEvents::gone, PlayerConnectionCloseEvent.class);
+        bridge.on(Events.GuestClick.NUMBER, LoginEvents::clicked, PlayerCustomClickEvent.class);
+        bridge.on(Events.GuestMessage.NUMBER, LoginEvents::heard);
+        bridge.on(Events.GuestPack.NUMBER, LoginEvents::unpacked);
+        bridge.on(Events.GuestSettings.NUMBER, LoginEvents::changed);
+        bridge.on(Events.CookieAnswer.NUMBER, (Events.CookieAnswer e) -> Live.cookies().answered(e.who(), e.key(), e.data()));
     }
 
     /** Each listener sees what the ones before it have decided. */
@@ -135,34 +153,96 @@ final class LoginEvents {
     }
 
     /** Runs beside the server thread, and the player waits for it. */
-    private static void configured(Events.PlayerConfigured e) {
-        HostGuest.Configuration connection =
-                HostGuest.configuration(Profiles.fromWire(e.profile()), e.address(), e.host(), e.transferred())
-                        .with(e.locale(), e.left() ? MainHand.LEFT : MainHand.RIGHT, e.view());
-        if (EventBridge.hasListener(AsyncPlayerConnectionConfigureEvent.getHandlerList())) {
+    private static void arrived(Events.GuestArrival e) {
+        HostGuest.Configuration connection = Live.guests().meet(e.who());
+        if (e.again()) {
+            if (EventBridge.hasListener(PlayerConnectionReconfigureEvent.getHandlerList())) {
+                EventBridge.call(e, new PlayerConnectionReconfigureEvent(connection));
+            } else {
+                connection.completeReconfiguration();
+            }
+            return;
+        }
+        if (EventBridge.hasListener(PlayerConnectionInitialConfigureEvent.getHandlerList())) {
+            EventBridge.call(e, new PlayerConnectionInitialConfigureEvent(connection));
+        }
+        if (connection.isConnected() && EventBridge.hasListener(AsyncPlayerConnectionConfigureEvent.getHandlerList())) {
             EventBridge.call(e, new AsyncPlayerConnectionConfigureEvent(connection));
         }
-        if (connection.isConnected() && EventBridge.hasListener(AsyncPlayerSpawnLocationEvent.getHandlerList())) {
-            Location at = Wire.location(e.at());
-            AsyncPlayerSpawnLocationEvent event = new AsyncPlayerSpawnLocationEvent(connection, at.clone(), e.fresh());
-            EventBridge.call(e, event);
-            if (event.getSpawnLocation().getWorld() != null && !event.getSpawnLocation().equals(at)) {
-                e.at(Places.toWire(event.getSpawnLocation()));
-            }
+    }
+
+    /** Runs beside the server thread as well. */
+    private static void configured(Events.PlayerConfigured e) {
+        HostGuest.Configuration connection = Live.guests().meet(e.who());
+        Location at = Wire.location(e.at());
+        AsyncPlayerSpawnLocationEvent event = new AsyncPlayerSpawnLocationEvent(connection, at.clone(), e.fresh());
+        EventBridge.call(e, event);
+        if (event.getSpawnLocation().getWorld() != null && !event.getSpawnLocation().equals(at)) {
+            e.at(Places.toWire(event.getSpawnLocation()));
         }
         if (connection.refusal() != null) {
             e.kick(Wire.text(connection.refusal()));
         }
     }
 
+    private static void gone(Events.GuestGone e) {
+        HostGuest.Configuration connection = Live.guests().part(e.who(), e.joined());
+        if (!e.joined()) {
+            closed(connection.uniqueId(), e.who().profile().name(), connection.getClientAddress());
+        }
+    }
+
+    private static void clicked(Events.GuestClick e) {
+        HostGuest.Configuration connection = Live.guests().find(e.id());
+        Object payload = e.data() == null || e.data().length == 0 ? null : NbtReader.network(e.data());
+        if (connection != null && !DialogCallbacks.run(e.key(), payload instanceof Compound answers ? answers : Compound.EMPTY, connection)
+                && EventBridge.hasListener(PlayerCustomClickEvent.getHandlerList())) {
+            EventBridge.call(e, new CustomClick(Key.key(e.key()), connection, payload));
+        }
+    }
+
+    private static void heard(Events.GuestMessage e) {
+        HostGuest.Configuration connection = Live.guests().find(e.id());
+        if (connection == null) {
+            return;
+        }
+        switch (e.channel()) {
+            case PlayerEvents.REGISTER, PlayerEvents.UNREGISTER -> {
+                for (String channel : new String(e.data(), StandardCharsets.UTF_8).split("\0")) {
+                    connection.listens(channel, e.channel().equals(PlayerEvents.REGISTER));
+                }
+            }
+            case "minecraft:brand" -> {}
+            default -> {
+                if (e.channel().length() <= Messenger.MAX_CHANNEL_SIZE) {
+                    Bukkit.getMessenger().dispatchIncomingMessage(connection, e.channel(), e.data());
+                }
+            }
+        }
+    }
+
+    private static void unpacked(Events.GuestPack e) {
+        Live.guests().unpacked(e.id(), e.pack(), PACKS[e.status()]);
+    }
+
+    private static void changed(Events.GuestSettings e) {
+        HostGuest.Configuration connection = Live.guests().find(e.id());
+        if (connection != null) {
+            connection.settings(e.locale(), e.left(), e.view());
+        }
+    }
+
     static void closed(HostPlayer player) {
+        closed(player.getUniqueId(), player.getName(), player.getAddress());
+    }
+
+    private static void closed(UUID id, String name, InetSocketAddress address) {
         if (!EventBridge.hasListener(PlayerConnectionCloseEvent.getHandlerList())) {
             return;
         }
-        InetSocketAddress address = player.getAddress();
         try {
             Bukkit.getPluginManager().callEvent((PlayerConnectionCloseEvent) CLOSED.invokeExact(
-                    player.getUniqueId(), player.getName(), address.getAddress(), (SocketAddress) address, false));
+                    id, name, address.getAddress(), (SocketAddress) address, false));
         } catch (Throwable e) {
             throw Failures.unchecked(e);
         }

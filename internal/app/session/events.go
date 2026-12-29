@@ -18,9 +18,14 @@ type Events interface {
 	Chatting(context.Context, *Player, *Said) error
 	Completing(ctx context.Context, p *Player, line string, c *Completion) error
 
-	// Arriving asks whether somebody who has logged in may come into the world, and where. A reason sends him away. find tells
-	// where he would begin, and bring changes that later in the tick goroutine; it may be nil.
-	Arriving(ctx context.Context, a port.LoginAttempt, set in.Settings, fresh bool, find func() (Place, error)) (bring func(*Place), reason text.Text, err error)
+	// Configuring lets plugins deal with somebody whose client is being configured, for as long as they like. An error sends him away.
+	Configuring(context.Context, *Visitor) error
+	// Arriving asks whether he may come into the world then, and where. A reason sends him away. find tells where he would begin,
+	// and bring changes that later in the tick goroutine; it may be nil.
+	Arriving(ctx context.Context, v *Visitor, fresh bool, find func() (Place, error)) (bring func(*Place), reason text.Text, err error)
+	// Heard tells what a visitor says meanwhile. Departed comes when he has joined or is gone.
+	Heard(*Visitor, in.Message)
+	Departed(v *Visitor, joined bool)
 
 	// Login may turn the verdict of the access lists around.
 	Login(port.LoginAttempt, *port.Admission)
@@ -70,7 +75,10 @@ func (NoEvents) Login(port.LoginAttempt, *port.Admission)                       
 func (NoEvents) Joined(*Player, *text.Text)                                         {}
 func (NoEvents) Left(*Player, *text.Text)                                           {}
 func (NoEvents) Changed(*Player, *tick.Level)                                       {}
-func (NoEvents) Arriving(context.Context, port.LoginAttempt, in.Settings, bool, func() (Place, error)) (func(*Place), text.Text, error) {
+func (NoEvents) Configuring(context.Context, *Visitor) error                        { return nil }
+func (NoEvents) Heard(*Visitor, in.Message)                                         {}
+func (NoEvents) Departed(*Visitor, bool)                                            {}
+func (NoEvents) Arriving(context.Context, *Visitor, bool, func() (Place, error)) (func(*Place), text.Text, error) {
 	return nil, text.Text{}, nil
 }
 func (NoEvents) Settling(*Player, *Place)                 {}

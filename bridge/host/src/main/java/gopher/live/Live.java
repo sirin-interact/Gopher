@@ -9,6 +9,8 @@ import gopher.live.board.Boards;
 import gopher.live.entity.Entities;
 import gopher.live.inventory.Inventories;
 import gopher.live.map.Maps;
+import gopher.live.player.Cookies;
+import gopher.live.player.Guests;
 import gopher.live.player.Operators;
 import gopher.live.player.Players;
 import gopher.live.progress.Advancements;
@@ -30,6 +32,8 @@ public final class Live {
     private final Worlds worlds = new Worlds();
     private final Entities entities = new Entities();
     private final Players players = new Players();
+    private final Guests guests = new Guests();
+    private final Cookies cookies = new Cookies();
     private final Inventories inventories = new Inventories();
     private final Boards boards = new Boards();
     private final Maps maps = new Maps();
@@ -72,6 +76,14 @@ public final class Live {
 
     public static Players players() {
         return current.players;
+    }
+
+    public static Guests guests() {
+        return current.guests;
+    }
+
+    public static Cookies cookies() {
+        return current.cookies;
     }
 
     public static Inventories inventories() {

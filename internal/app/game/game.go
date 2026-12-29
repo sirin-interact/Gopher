@@ -83,7 +83,8 @@ type Options struct {
 	Slots      world.Slots
 	Memory     func() (used, limit int64) // behind Slots
 	Log        tick.Logger
-	Version    string // of Gopher
+	Version    string        // of Gopher
+	Newer      func() string // tells about a newer release; may be nil
 
 	Data    *registry.Data
 	Codec   port.Codec
