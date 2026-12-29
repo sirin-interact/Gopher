@@ -56,6 +56,11 @@ type Env struct {
 	Stop        func()
 	Restart     func()
 	Settings    Settings
+	Host        Host // nil without plugins
+	Watch       Watch
+	Profiler    Profiler
+	Machine     func() Machine
+	Lands       Lands
 	Forced      Forced
 	Pace        Pace
 	Locator     Locator

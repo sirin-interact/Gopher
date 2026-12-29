@@ -92,7 +92,7 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // a number may stand for a guest or for a player in the game.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,
 // clearTicks, viewDistance, simulationDistance, spawn ({pos: [I;x,y,z], yaw, pitch}), data (the PublicBukkitValues), folder (a path),
-// type (normal, flat, large_biomes or amplified), and loadedChunks and forcedChunks (long arrays with z in the upper half).
+// type (normal, flat, large_biomes or amplified), blockEntities (how many are loaded), and loadedChunks and forcedChunks (long arrays with z in the upper half).
 // Fields of server.state: onlineMode, proxyOnlineMode, hardcore, whitelist, enforceWhitelist, allowFlight, allowNether, allowEnd, paused (0 or 1), pauseWhenEmpty (seconds),
 // maxPlayers, port, viewDistance, simulationDistance, spawnProtection, idleTimeout, gameMode, tickTimes (nanoseconds, a long array), ip, motd, level (strings).
 // server.set takes whitelist, enforceWhitelist and idleTimeout, which server.properties keeps, and maxPlayers, gameMode, motd, pauseWhenEmpty and awake
@@ -572,6 +572,13 @@ op 838 entity.hurt(id entity, amount f64, type i32, by entity, direct entity, at
 // Like block.breakNaturally, and also gives the experience.
 op 839 block.breakWhole(w world, p pos, tool item) -> bool main loads T3;
 
+// ---- what the server costs -------------------------------------------------------------------------------------------
+// What all of it but the plugin host has used so far: nanoseconds of processor time, bytes of memory, and how many of them it may take.
+struct Usage { busy i64; memory i64; most i64; }
+op 900 server.usage() -> Usage free T3;
+// What a game rule is in a new world.
+op 901 server.ruleDefault(name str) -> str sync T3;
+
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
 event 2 PlayerQuit main E0 { p player; mut message opt<text>; reason u8; }
@@ -849,8 +856,6 @@ event 440 LoadCrossbow main cancel E2 { id entity; bow item; hand u8; mut uses b
 event 441 ChatDecorate main E2 { p entity; mut line text; }
 // A client is about to see an entity, one tick later than without this event, or sees it no more. That cannot be forbidden.
 event 443 Tracking main cancel E2 { p player; id entity; on bool; }
-// Everything of a tick is done. left are the nanoseconds until the next one should begin.
-event 442 TickEnd main E2 { tick i64; nanos i64; left i64; }
 
 // ---- events: datapacks and spectators ------------------------------------------------------------------------------
 // The datapacks were read again. files is a bundle with all files in which they differ from those of the game.
@@ -867,3 +872,11 @@ event 331 SmashAttack main E2 { id entity; target entity; it item; usual bool; m
 event 332 SpinAttack main cancel E2 { id entity; target entity; }
 // A trident pulls a player along.
 event 333 Riptide main cancel E2 { p player; it item; v vec; }
+
+// ---- events: how the server keeps up ----------------------------------------------------------------------------------
+// The end of a tick. took and left are nanoseconds, left those until the next one.
+event 485 TickEnd main E1 { tick i64; took i64; left i64; }
+// Asks the host about its plugins. The answer is for people, except that close has names of plugins, how many nanoseconds the server thread was busy with
+// each of them since open, and a line about each. More lines follow about all of them. about is the event of listeners, empty for a file with all.
+enum Ask : u8 { times, open, close, plugins, listeners, heap }
+event 486 HostReport main E2 { what u8; about str; mut names list<str>; mut nanos list<i64>; mut lines list<text>; }

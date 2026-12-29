@@ -2,13 +2,11 @@ package plugapi
 
 import (
 	"slices"
-	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/session"
-	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -232,15 +230,6 @@ func (a *API) tellSights() {
 			}
 		}
 	}
-}
-
-// tickEnds tells that a tick is over. Its length counts from start.
-func (a *API) tickEnds(n uint64, start time.Duration) {
-	if !a.bus.Wants(event.KindTickEnd) {
-		return
-	}
-	took := a.opt.Now() - start
-	a.bus.Fire(&event.TickEnd{Tick: int64(n), Nanos: int64(took), Left: int64(tick.Period - took)})
 }
 
 // Counting asks before a statistic of a player grows.

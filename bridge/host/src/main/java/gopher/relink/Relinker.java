@@ -6,6 +6,7 @@ import static java.lang.constant.ConstantDescs.CD_String;
 import static java.lang.constant.ConstantDescs.CD_void;
 
 import gopher.command.GameArguments;
+import gopher.live.WholeServer;
 import gopher.synth.ClassIndex;
 import gopher.synth.ClassInfo;
 import gopher.synth.Convert;
@@ -93,6 +94,7 @@ public final class Relinker {
     private static final ClassDesc BRIDGES = ClassDesc.of("gopher.nms.Bridges");
     private static final ClassDesc HANDLES = ClassDesc.of("gopher.nms.Handles");
     private static final ClassDesc REFLECTIONS = descOf(Reflections.class);
+    private static final ClassDesc WHOLE_SERVER = descOf(WholeServer.class);
     private static final MethodTypeDesc CONVERSION = MethodTypeDesc.of(CD_Object, CD_Object, CD_Class);
 
     private final ClassIndex index;
@@ -337,7 +339,7 @@ public final class Relinker {
                     }
                 } else if (entry instanceof MemberRefEntry member) {
                     changed |= ApiNames.isApi(member.owner().asInternalName()) ? needsWork(member)
-                            : readsHandle(member) || isOfficialTick(member) || looksForNames(member);
+                            : readsHandle(member) || isOfficialTick(member) || looksForNames(member) || asksJava(member);
                 }
             }
             if (enumSet) {
@@ -360,6 +362,10 @@ public final class Relinker {
         private boolean looksForNames(MemberRefEntry member) {
             return translation != null && Reflections.replace(member.owner().asInternalName(), member.name().stringValue(),
                     member.type().stringValue());
+        }
+
+        private static boolean asksJava(MemberRefEntry member) {
+            return WholeServer.replaces(member.owner().asInternalName(), member.name().stringValue());
         }
 
         private boolean needsWork(MemberRefEntry member) {
@@ -640,6 +646,10 @@ public final class Relinker {
         if (translation != null && call.opcode() != Opcode.INVOKESPECIAL
                 && Reflections.replace(owner, name, type.descriptorString())) {
             return lookUp(code, call, self);
+        }
+        if (WholeServer.replaces(owner, name)) {
+            code.invokestatic(WHOLE_SERVER, name, type);
+            return true;
         }
         switch (owner) {
             case FIELD -> {

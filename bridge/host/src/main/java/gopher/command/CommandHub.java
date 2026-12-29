@@ -46,7 +46,7 @@ public final class CommandHub {
     private static final String CORE_NAMESPACE = "minecraft:";
     private static final String ALIAS_FILE = "commands.yml";
     private static final String API_NAMESPACE = "bukkit";
-    private static final String OWN_NAMESPACE = "gopher:";
+    private static final String OWNER = "gopher.command";
 
     /** Runs a command that the core implements. */
     @FunctionalInterface
@@ -85,7 +85,7 @@ public final class CommandHub {
             @Override
             public boolean execute(CommandSender sender, String label, String[] arguments) {
                 super.execute(sender, label, arguments);
-                if (sender.hasPermission(PluginTimes.PERMISSION)) {
+                if (sender.hasPermission(OWNER)) {
                     PluginHost.current().doubts().forEach(doubt -> sender.sendMessage(Component.text(doubt, NamedTextColor.YELLOW)));
                 }
                 return true;
@@ -100,10 +100,6 @@ public final class CommandHub {
                         ? own.execute(sender, label, arguments) : super.execute(sender, label, arguments);
             }
         });
-        Command times = new PluginTimes();
-        times.register(commandMap);
-        known.put(times.getName(), times);
-        known.put(OWN_NAMESPACE + times.getName(), times);
     }
 
     /** Plugins look for the map of commands in the superclass, because servers have had a class of their own since 1.13. */

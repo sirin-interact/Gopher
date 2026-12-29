@@ -288,6 +288,12 @@ type PackInfo struct {
 	Source  uint8
 }
 
+type Usage struct {
+	Busy   int64
+	Memory int64
+	Most   int64
+}
+
 type Err uint8
 
 const (
@@ -1187,6 +1193,26 @@ func (v PaceChange) String() string {
 	return "unknown"
 }
 
+type Ask uint8
+
+const (
+	AskTimes Ask = iota
+	AskOpen
+	AskClose
+	AskPlugins
+	AskListeners
+	AskHeap
+)
+
+var namesAsk = [...]string{"times", "open", "close", "plugins", "listeners", "heap"}
+
+func (v Ask) String() string {
+	if int(v) < len(namesAsk) {
+		return namesAsk[v]
+	}
+	return "unknown"
+}
+
 // Core answers the calls of plugins. Ops of class free also run on goroutines other than the tick goroutine.
 type Core interface {
 	ServerOnline() ([]PlayerInfo, error)                                                                                        // op 100, sync
@@ -1448,6 +1474,8 @@ type Core interface {
 	EntityHeal(id int32, amount float64, reason string) error                                                                   // op 837, main
 	EntityHurt(id int32, amount float64, type_ int32, by int32, direct int32, at *Loc) error                                    // op 838, main
 	BlockBreakWhole(w int32, p geom.BlockPos, tool item.Stack) (bool, error)                                                    // op 839, main, loads
+	ServerUsage() (Usage, error)                                                                                                // op 900, free
+	ServerRuleDefault(name string) (string, error)                                                                              // op 901, sync
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1869,3 +1897,5 @@ func (Unsupported) EntityHurt(int32, float64, int32, int32, int32, *Loc) error {
 func (Unsupported) BlockBreakWhole(int32, geom.BlockPos, item.Stack) (ret bool, err error) {
 	return ret, ErrUnsupported
 }
+func (Unsupported) ServerUsage() (ret Usage, err error)              { return ret, ErrUnsupported }
+func (Unsupported) ServerRuleDefault(string) (ret string, err error) { return ret, ErrUnsupported }
