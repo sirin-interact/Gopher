@@ -241,7 +241,7 @@ func (p *Player) hurries(from *entity.Body, to geom.Vec3, moves int) bool {
 		moves = 1
 	}
 	scale := p.s.Settings().MovedTooQuickly / usualSpeed
-	return squared(minus(to, p.walk.start))-squared(from.Vel) > limit*scale*scale*float64(moves)
+	return squared(minus(to, p.walk.start))-squared(from.Vel) > limit*scale*scale*float64(moves) && p.s.opt.Game.Hurries(p.level, p.body)
 }
 
 const scoldEvery = 20 // ticks

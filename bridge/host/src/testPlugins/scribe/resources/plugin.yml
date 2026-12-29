@@ -1,0 +1,9 @@
+name: Scribe
+version: "1.0"
+main: scribe.Scribe
+api-version: "1.21"
+commands:
+  shop:
+    description: what signs lead to
+  counted:
+    description: reads statistics

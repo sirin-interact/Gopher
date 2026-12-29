@@ -143,9 +143,9 @@ var classes = map[string]behavior{
 	"GrassBlock": with(grass, func(b *behavior) { b.fertilize = feedGrass }), "MyceliumBlock": grass, "SnowyBlock": {place: placeSettledSnowy, shape: shapeSnowy},
 	"PathBlock":                      {place: placeOnPath, shape: shapeSoil, tick: tickSoil},
 	"FarmlandBlock":                  {place: placeOnPath, shape: shapeSoil, tick: tickSoil, random: randomFarmland, landed: landedFarmland},
-	"NyliumBlock":                    {random: randomNylium, fertilize: feedFeature("nylium_bonemeal"), traits: nylium},
+	"NyliumBlock":                    {random: randomNylium, fertilize: feedNylium, traits: nylium},
 	"NetherrackBlock":                {fertilize: feedNetherrack},
-	"BonemealableFeaturePlacerBlock": {fertilize: feedFeature("")},
+	"BonemealableFeaturePlacerBlock": {fertilize: feedFeature},
 
 	// Plants.
 	"AzaleaBlock":        with(plant, func(b *behavior) { b.fertilize = feedAzalea }),
@@ -206,7 +206,7 @@ var classes = map[string]behavior{
 	"ChorusPlantBlock":     {place: placeSettled, stands: chorusPlantStands, slow: true, shape: shapeChorus, traits: chorus},
 	"ChorusFlowerBlock":    {struck: struckFlower, stands: chorusFlowerStands, slow: true, random: randomChorus},
 	"FlowerPotBlock":       {use: usePot, useWith: usePotWith, random: randomBlossom, tick: tickBlossom, idle: idleBlossom},
-	"MossyCarpetBlock":     {stands: mossCarpetLies},
+	"MossyCarpetBlock":     {place: placeMossCarpet, followed: followMossCarpet, stands: mossCarpetLies, needs: below, shape: shapeMossCarpet, fertilize: feedMossCarpet},
 	"CarpetBlock":          {stands: onAnything, needs: below}, "WoolCarpetBlock": {stands: onAnything, needs: below},
 	"LeavesBlock": leafy, "TintedParticleLeavesBlock": leafy, "UntintedParticleLeavesBlock": leafy, "MangroveLeavesBlock": with(leafy, func(b *behavior) { b.fertilize = feedMangrove }),
 
@@ -343,7 +343,7 @@ var classes = map[string]behavior{
 
 	// Blocks that hold something but do not yet work with it. They are placed and kept like in the game.
 	"BeaconBlock":  {use: opening(Beacon), entity: newBeacon, read: readBeacon, run: runBeacon, removed: removedBeacon},
-	"ConduitBlock": {place: placeSoaked, run: runConduit},
+	"ConduitBlock": {place: placeSoaked, run: runConduit, removed: removedConduit},
 	"SpawnerBlock": {entity: newCage, read: readCage, run: runCage, useWith: useCageWith, event: silentEvent}, "TrialSpawnerBlock": {entity: newTrial, read: readTrial, run: runTrial, useWith: useTrialWith},
 	"VaultBlock": {place: placeToward, entity: newVault, read: readVault, run: runVault, useWith: useVaultWith, emptied: spillVault}, "StructureBlock": {update: updateStructure},
 	"CommandBlock": {

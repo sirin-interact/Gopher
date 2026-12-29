@@ -23,7 +23,10 @@ type evenings struct{ *Game }
 
 func (evenings) Name() string { return "windows" }
 
-func (g evenings) Items(*tick.Tick) int { return g.shareOut() }
+func (g evenings) Items(*tick.Tick) int {
+	g.settleCredits()
+	return g.shareOut()
+}
 
 func (g evenings) Ahead(_ *tick.Tick, _, item int) { g.each(item, g.idles) }
 
@@ -41,12 +44,16 @@ func (g evenings) Run(*tick.Tick) {
 
 // idles reports whether endTurn has nothing to do for somebody, and changes nothing else than how long that goes on.
 func (g *Game) idles(p *person) bool {
-	return p.alive() && p.session != nil && !p.session.Gone() && p.camera.of == 0 && !p.body.Strays() && g.burns(p) == 0 && p.screen.Idle() && g.progress.Idles(p.body, g.now)
+	return p.alive() && p.session != nil && !p.session.Gone() && p.camera.of == 0 && p.body.Vehicle == 0 && p.mount == 0 && !p.body.Strays() && g.burns(p) == 0 &&
+		p.screen.Idle() && g.progress.Idles(p.body, g.now)
 }
 
 func (g *Game) endTurn(p *person) {
 	if p.alive() {
 		g.burnBeyond(p)
+	}
+	if p.body.Vehicle != 0 || p.mount != 0 {
+		p.rode()
 	}
 	if p.session != nil && !p.session.Gone() {
 		g.turnCamera(p)

@@ -251,6 +251,9 @@ func (a *API) tellSights() {
 	}
 }
 
+// WantsCounts reports whether a plugin follows the statistics.
+func (a *API) WantsCounts() bool { return a.bus.Wants(event.KindStatisticGrow) }
+
 // Counting asks before a statistic of a player grows.
 func (a *API) Counting(p *entities.Player, kind, name key.Key, was, now int32) bool {
 	if !a.bus.Wants(event.KindStatisticGrow) {

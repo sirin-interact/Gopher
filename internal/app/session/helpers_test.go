@@ -185,6 +185,7 @@ func (g *game) Stands(l *tick.Level, e *entity.Entity, depth float64) bool {
 	return !s.Loaded || s.Stuck || s.Got.Y > -depth
 }
 func (g *game) Floats(*tick.Level, *entity.Entity) bool { return g.floats }
+func (*game) Hurries(*tick.Level, *entity.Entity) bool  { return true }
 
 func (g *game) Join(e *entity.Entity, at Place) {
 	g.edit(e, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = at.Pos, at.Rot, at.Rot.Yaw })
@@ -354,8 +355,8 @@ func (e *events) Completing(ctx context.Context, _ *Player, line string, c *Comp
 
 type tickets struct{ open map[uint32]bool }
 
-func (t *tickets) View(id uint32, _ *tick.Level, _ geom.ChunkPos, _ int32) { t.open[id] = true }
-func (t *tickets) Forget(id uint32)                                        { delete(t.open, id) }
+func (t *tickets) View(id uint32, _ *tick.Level, _ geom.ChunkPos, _ int32, _ bool) { t.open[id] = true }
+func (t *tickets) Forget(id uint32)                                                { delete(t.open, id) }
 
 type network struct{}
 

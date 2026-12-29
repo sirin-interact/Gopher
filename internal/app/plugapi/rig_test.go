@@ -157,6 +157,8 @@ func (h *host) Generator(key, name, wanted string) (*string, error) {
 	return &under, nil
 }
 
+func (h *host) SignCommand(int32, geom.BlockPos, bool, string) (*string, error) { return nil, h.lost }
+
 func (h *host) PlayerAdded(p PlayerInfo) error {
 	h.players = append(h.players, p)
 	h.note("player %s", p.Name)
@@ -429,6 +431,7 @@ func (bodies) Stroll(int, *tick.Level, *entity.Entity, geom.Vec3, geom.Rot) (ok,
 func (bodies) Strolled(*entity.Entity)                                   {}
 func (bodies) Rests(int, *tick.Level, *entity.Entity) bool               { return false }
 func (bodies) Floats(*tick.Level, *entity.Entity) bool                   { return true }
+func (bodies) Hurries(*tick.Level, *entity.Entity) bool                  { return true }
 func (bodies) Own(_ *entity.Entity, dst []out.Message) []out.Message     { return dst }
 func (b bodies) Configure(*entity.Entity, in.Settings)                   {}
 func (bodies) Login(*tick.Level) out.Login                               { return out.Login{} }

@@ -159,3 +159,47 @@ func TestPlantsOfEveryVersion(t *testing.T) {
 		})
 	}
 }
+
+// TestTrimmingsOfEveryVersion looks for what trees bring along: podzol, vines, propagules and roots.
+func TestTrimmingsOfEveryVersion(t *testing.T) {
+	dir := os.Getenv("GOPHER_PACK_DIR")
+	if dir == "" {
+		t.Skip("GOPHER_PACK_DIR is not set")
+	}
+	for _, v := range []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"} {
+		t.Run(v, func(t *testing.T) {
+			path := filepath.Join(dir, v)
+			d, err := versionpack.Load(versionpack.Options{Pack: path + ".gvp", Bundle: path + ".gvpd"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			table, err := block.New(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, r := New(table), rand.New(rand.NewPCG(3, 4))
+			for feature, want := range map[key.Key]map[string]int{
+				"minecraft:mega_spruce": {"podzol": 300}, "minecraft:mega_jungle_tree": {"vine": 200}, "minecraft:jungle_tree": {"vine": 50, "cocoa": 1},
+				"minecraft:mangrove": {"mangrove_roots": 60, "mangrove_propagule": 5, "vine": 10}, "minecraft:tall_mangrove": {"mangrove_roots": 60, "moss_carpet": 5},
+			} {
+				soil, _ := table.Find("minecraft:grass_block")
+				n, grown := map[string]int{}, 0
+				for range 20 {
+					changes, ok := f.Grow(level(soil, 0), feature, geom.BlockPos{Y: 64}, r)
+					if !ok {
+						continue
+					}
+					grown++
+					for _, c := range changes {
+						n[plain(string(d.BlockOf(c.State).Key))]++
+					}
+				}
+				for what, least := range want {
+					if n[what] < least {
+						t.Errorf("%d of %s have %d %s: %v", grown, feature, n[what], what, n)
+					}
+				}
+			}
+		})
+	}
+}

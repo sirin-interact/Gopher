@@ -81,6 +81,8 @@ type Game interface {
 	Strolled(*entity.Entity)
 	// Rests reports whether a player certainly stands on something. For others Stands knows.
 	Rests(worker int, l *tick.Level, e *entity.Entity) bool
+	// Hurries reports whether somebody has to be stopped who moves too quickly.
+	Hurries(l *tick.Level, e *entity.Entity) bool
 	// Own appends what only the player is told on entering a level: abilities, health, experience, inventory, effects.
 	Own(e *entity.Entity, dst []out.Message) []out.Message
 	// Configure takes over what others see of the settings of a client.
