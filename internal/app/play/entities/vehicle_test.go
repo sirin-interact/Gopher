@@ -97,6 +97,33 @@ func TestGettingOffTwice(t *testing.T) {
 	equal(t, "questions", listener.asked, 1)
 }
 
+// changer puts whoever gets off something onto another vehicle.
+type changer struct {
+	Quiet
+	b  *lab
+	to *entity.Entity
+}
+
+func (c *changer) Leaving(rider, _ *entity.Entity) bool {
+	if to := c.to; to != nil {
+		c.to = nil
+		c.b.Ride(rider, to)
+	}
+	return true
+}
+
+func TestVehiclesChangeWhileGettingOff(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 2.5)
+	boat, other := b.launch("oak_boat", 0.5, 64, 0.5), b.launch("oak_boat", 4.5, 64, 0.5)
+	b.Interact(p, boat, Touch{})
+	b.env.Listener = &changer{b: b, to: other}
+	equal(t, "gets off", b.Dismount(p.Entity), false)
+	equal(t, "vehicle", p.Vehicle, other.ID)
+	equal(t, "riders of the first one", len(boat.Riders), 0)
+	equal(t, "riders of the second one", len(other.Riders), 1)
+}
+
 func TestVehiclesBreak(t *testing.T) {
 	b, _ := newCargoLab(t)
 	p, _ := b.join("Anna", 0.5, 64, 2.5)

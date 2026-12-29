@@ -145,6 +145,7 @@ func (s *Entities) climbOn(rider, vehicle *entity.Entity, may func(rider, vehicl
 	if rider.Vehicle != 0 && (!s.Dismount(rider) || !may(rider, vehicle)) {
 		return false
 	}
+	s.unseat(s.roomOf(rider), rider) // who changes vehicles while somebody is asked whether it may get off is still on the old one
 	s.mount(rider, vehicle)
 	s.sit(s.roomOf(vehicle), vehicle)
 	s.noise(rider, noise.Mount)
