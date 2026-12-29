@@ -116,10 +116,27 @@ func (o others) InPortal(e *entity.Entity, at blocks.Place) {
 	g.leaving = append(g.leaving, func() { g.enterPortal(id, from, nether) })
 }
 
-// turnPortals sends those on their way who have been in a portal for long enough, and lets the blocks around players feel them.
-func (g *Game) turnPortals(*tick.Tick) {
-	for _, p := range g.people {
-		if p.alive() && !p.Spectator() && p.session != nil && !p.session.Gone() {
+// doorways is the system that lets the blocks around players feel them, and then sends those on their way who have been in a portal
+// for long enough.
+type doorways struct{ *Game }
+
+func (doorways) Name() string { return "portals" }
+
+func (g doorways) Items(*tick.Tick) int { return g.shareOut() }
+
+func (g doorways) Ahead(_ *tick.Tick, _, item int) {
+	g.each(item, func(p *person) bool {
+		return !p.mayEnter() || !g.blocks.Stirs(g.entities.Level(p.body.Entity), p.body.Entity)
+	})
+}
+
+func (p *person) mayEnter() bool {
+	return p.alive() && !p.Spectator() && p.session != nil && !p.session.Gone()
+}
+
+func (g doorways) Run(*tick.Tick) {
+	for i, p := range g.turn {
+		if !g.quiet[i] && p.mayEnter() {
 			g.blocks.Inside(g.entities.Level(p.body.Entity), p.body.Entity)
 		}
 	}

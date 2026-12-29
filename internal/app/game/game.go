@@ -303,7 +303,7 @@ func New(o Options) (*Game, error) {
 	}
 	g.blocks.Install(o.Engine, o.Pool.Workers())
 	g.entities.Install(o.Engine, o.Pool.Workers())
-	o.Engine.AddCommit(tick.BlockEntities, system{"portals", g.turnPortals})
+	o.Engine.AddCommit(tick.BlockEntities, doorways{g})
 	o.Engine.AddCommit(tick.BlockEntities, evenings{g})
 	o.Engine.AddCommit(tick.BlockEntities, system{"scoreboards", g.turnBoards})
 	o.Engine.AddCommit(tick.BlockEntities, system{"maps", g.atlas.Turn})

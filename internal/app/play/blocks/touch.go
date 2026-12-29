@@ -13,10 +13,7 @@ import (
 // Inside tells the blocks an entity is in about it. The entity package calls it after a move.
 func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
 	lvl := b.of(l)
-	const skin = 1e-5
-	box := e.Body.Box()
-	from := block.At(geom.Vec3{X: box.Min.X + skin, Y: box.Min.Y + skin, Z: box.Min.Z + skin})
-	to := block.At(geom.Vec3{X: box.Max.X - skin, Y: box.Max.Y - skin, Z: box.Max.Z - skin})
+	from, to := reached(e)
 	for y := from.Y; y <= to.Y; y++ {
 		for z := from.Z; z <= to.Z; z++ {
 			for x := from.X; x <= to.X; x++ {
@@ -31,6 +28,30 @@ func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
 			}
 		}
 	}
+}
+
+// reached returns the corners of the blocks that an entity is in.
+func reached(e *entity.Entity) (from, to pos) {
+	const skin = 1e-5
+	box := e.Body.Box()
+	return block.At(geom.Vec3{X: box.Min.X + skin, Y: box.Min.Y + skin, Z: box.Min.Z + skin}),
+		block.At(geom.Vec3{X: box.Max.X - skin, Y: box.Max.Y - skin, Z: box.Max.Z - skin})
+}
+
+// Stirs reports whether Inside tells any block of an entity. Several goroutines may ask at once.
+func (b *Blocks) Stirs(l *tick.Level, e *entity.Entity) bool {
+	lvl := b.of(l)
+	from, to := reached(e)
+	for y := from.Y; y <= to.Y; y++ {
+		for z := from.Z; z <= to.Z; z++ {
+			for x := from.X; x <= to.X; x++ {
+				if s, _ := lvl.world.Get(pos{X: x, Y: y, Z: z}); lvl.kind(s).inside != nil {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // Reacts tells whether a block wants to hear of what is inside of it, stands on it, or falls on it.

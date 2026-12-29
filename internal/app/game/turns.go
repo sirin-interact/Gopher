@@ -2,25 +2,30 @@ package game
 
 import "github.com/sirin-interact/gopher/internal/app/tick"
 
-// evenings is the system at the end of the simulation, so that clients hear of everything that changed in this tick. The workers
-// find out for whom there is nothing to do.
-type evenings struct{ *Game }
-
 const peoplePerItem = 32
 
-func (evenings) Name() string { return "windows" }
-
-func (g evenings) Items(*tick.Tick) int {
+// shareOut begins a system in which the workers first look for the people to whom nothing happens. It returns the number of items.
+func (g *Game) shareOut() int {
 	g.turn = append(g.turn[:0], g.people...)
 	g.quiet = append(g.quiet[:0], make([]bool, len(g.turn))...)
 	return (len(g.turn) + peoplePerItem - 1) / peoplePerItem
 }
 
-func (g evenings) Ahead(_ *tick.Tick, _, item int) {
+func (g *Game) each(item int, quiet func(*person) bool) {
 	for i := item * peoplePerItem; i < min((item+1)*peoplePerItem, len(g.turn)); i++ {
-		g.quiet[i] = g.rests(g.turn[i])
+		g.quiet[i] = quiet(g.turn[i])
 	}
 }
+
+// evenings is the system at the end of the simulation, so that clients hear of everything that changed in this tick. The workers
+// find out for whom there is nothing to do.
+type evenings struct{ *Game }
+
+func (evenings) Name() string { return "windows" }
+
+func (g evenings) Items(*tick.Tick) int { return g.shareOut() }
+
+func (g evenings) Ahead(_ *tick.Tick, _, item int) { g.each(item, g.rests) }
 
 func (g evenings) Run(*tick.Tick) {
 	if len(g.turn) > 0 {
