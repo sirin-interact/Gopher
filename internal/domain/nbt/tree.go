@@ -42,6 +42,9 @@ func (c *Compound) Get(key string) (any, bool) {
 
 func (c *Compound) Has(key string) bool { return c.find(key) >= 0 }
 
+// Index is the place of a key for At, or -1.
+func (c *Compound) Index(key string) int { return c.find(key) }
+
 func (c *Compound) At(i int) (string, any) { return c.keys[i], c.vals[i] }
 
 // Put stores v and panics if its type is not an NBT value.
@@ -82,10 +85,8 @@ func (c *Compound) Delete(key string) bool {
 	c.vals = slices.Delete(c.vals, i, i+1)
 	if c.index != nil {
 		delete(c.index, key)
-		for k, j := range c.index {
-			if j > i {
-				c.index[k] = j - 1
-			}
+		for _, k := range c.keys[i:] {
+			c.index[k]--
 		}
 	}
 	return true
@@ -275,4 +276,12 @@ func Equal(a, b any) bool {
 		return false
 	}
 	return a == b
+}
+
+// Unwrap takes a value out of the compound that it has in a list with several kinds of values.
+func Unwrap(v any) any {
+	if c, ok := v.(*Compound); ok && c.Len() == 1 && c.Has("") {
+		_, v = c.At(0)
+	}
+	return v
 }

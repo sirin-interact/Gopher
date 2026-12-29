@@ -166,6 +166,7 @@ type ItemTest struct {
 	parts Components
 	items []registry.ID // nil matches every item
 	all   [][]property  // one of each group has to hold
+	costs []func(item.Stack) int
 }
 
 type property struct {
@@ -183,6 +184,14 @@ func (t *ItemTest) Matches(s item.Stack) bool {
 		}
 	}
 	return true
+}
+
+// Effort is how many values of NBT and names of enchantments Matches compares at most.
+func (t *ItemTest) Effort(s item.Stack) (n int) {
+	for _, cost := range t.costs {
+		n += cost(s)
+	}
+	return n
 }
 
 type itemTests struct{ stacks }
@@ -394,6 +403,10 @@ func (p *testReader) readMatcher(name key.Key, id registry.ID, raw any) (func(it
 		if want == nil {
 			return nil, malformed
 		}
+		p.out.costs = append(p.out.costs, func(s item.Stack) int {
+			got, _ := p.out.parts.Get(s, id)
+			return Effort(got, want)
+		})
 		return func(s item.Stack) bool {
 			got, ok := p.out.parts.Get(s, id)
 			return ok && Covers(got, want)
@@ -439,6 +452,7 @@ func (p *testReader) enchantmentMatcher(id registry.ID, raw any, malformed *Erro
 		levels Bounds[int32]
 	}
 	wishes := make([]wish, 0, list.Len())
+	compared := 0 // wishes and names that each enchantment of an item meets
 	for _, v := range list.Items {
 		c, ok := v.(*nbt.Compound)
 		if !ok {
@@ -453,10 +467,16 @@ func (p *testReader) enchantmentMatcher(id registry.ID, raw any, malformed *Erro
 			return nil, malformed
 		}
 		wishes = append(wishes, wish{names, levels})
+		compared += 1 + len(names)
 	}
-	return func(s item.Stack) bool {
+	enchantments := func(s item.Stack) *nbt.Compound {
 		got, _ := p.out.parts.Get(s, id)
 		levels, _ := got.(*nbt.Compound)
+		return levels
+	}
+	p.out.costs = append(p.out.costs, func(s item.Stack) int { return compared * enchantments(s).Len() })
+	return func(s item.Stack) bool {
+		levels := enchantments(s)
 		for _, w := range wishes {
 			found := false
 			for name, level := range levels.All() {
@@ -486,9 +506,13 @@ func (p *testReader) enchantmentNames(c *nbt.Compound) ([]key.Key, bool) {
 	if !ok {
 		return nil, false
 	}
-	names := []key.Key{}
+	names, seen := []key.Key{}, map[string]bool{} // a long tag may be there again and again
 	for _, v := range list.Items {
 		word, _ := v.(string)
+		if seen[word] {
+			continue
+		}
+		seen[word] = true
 		tag := len(word) > 0 && word[0] == '#'
 		if tag {
 			word = word[1:]

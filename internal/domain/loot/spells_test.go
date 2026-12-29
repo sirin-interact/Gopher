@@ -62,6 +62,9 @@ func TestPackSpells(t *testing.T) {
 			{ProjectileCount, "", with("crossbow", "multishot", 1), hit(player, nil, nil, "arrow"), 1, 3},
 			{ChargeTime, "", with("crossbow", "quick_charge", 3), hit(player, nil, nil, "arrow"), 1.25, 0.5},
 			{ReturnSpeed, "", with("trident", "loyalty", 3), hit(player, nil, nil, "arrow"), 0, 3},
+			{FishingTime, "", with("fishing_rod", "lure", 3), hit(player, nil, nil, "arrow"), 0, 15},
+			{FishingTime, "offhand", with("fishing_rod", "lure", 3), hit(player, nil, nil, "arrow"), 0, 0},
+			{FishingLuck, "", with("fishing_rod", "luck_of_the_sea", 3), hit(player, nil, nil, "arrow"), 0, 3},
 			{RepairByXP, "", with("iron_sword", "mending", 1), hit(player, nil, nil, "arrow"), 5, 10},
 		} {
 			if got := s.Change(c.q, c.slot, c.st, c.from, c.x); !near(got, c.want) {

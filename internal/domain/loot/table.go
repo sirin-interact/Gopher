@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
@@ -17,12 +18,16 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// maxDepth limits files that include each other.
-const maxDepth = 64
+// These limit files that include each other.
+const (
+	maxDepth = 64
+	maxFiles = 1 << 10
+)
 
 var (
-	errNoFile = errors.New("no such file")
-	errLoop   = errors.New("a loot table leads back to itself")
+	errNoFile  = errors.New("no such file")
+	errNothing = errors.New("there is nothing in it")
+	errLoop    = errors.New("a loot table leads back to itself")
 )
 
 // Tables reads loot tables when they are first used. It is safe for concurrent use.
@@ -30,6 +35,7 @@ type Tables struct {
 	parser
 	mu     sync.Mutex
 	loaded map[key.Key]loaded
+	read   atomic.Int64 // bytes of files, and what tags stand for
 }
 
 type loaded struct {
@@ -44,6 +50,7 @@ type parser struct {
 	book         registry.ID
 	tables       *Tables
 	nested       int // files read inside each other
+	files        int // read as parts of others
 }
 
 // noLoot is the name of a table without a file, for beings and chests that shall have nothing.
@@ -59,6 +66,7 @@ func New(b *recipe.Book) *Tables {
 type Table struct {
 	pools []pool
 	apply modifier
+	size  int // of its file
 }
 
 type pool struct {
@@ -111,19 +119,28 @@ func (p *parser) file(kind string, name key.Key) (datafile.Node, error) {
 	if !ok {
 		return datafile.Node{}, errNoFile
 	}
+	p.tables.read.Add(int64(len(doc)))
 	return datafile.Parse(doc)
 }
+
+// BytesRead is how long all files were that have been read so far, each as often as it was read.
+func (t *Tables) BytesRead() int { return int(t.read.Load()) }
 
 // include reads another file as part of the one that names it.
 func (p *parser) include(kind string, n datafile.Node, read func(*parser, datafile.Node)) {
 	inner := *p
-	if inner.nested++; inner.nested > maxDepth {
-		n.Failf("files include each other")
+	inner.nested, inner.files = p.nested+1, p.files+1
+	if inner.nested > maxDepth || inner.files > maxFiles {
+		n.Failf("too many files include each other")
 		return
 	}
 	doc, err := p.file(kind, n.Key())
+	if err == nil && !doc.Present() {
+		err = errNothing
+	}
 	if err == nil {
 		read(&inner, doc)
+		p.files = inner.files
 		err = doc.Err()
 	}
 	if err != nil {
@@ -133,18 +150,24 @@ func (p *parser) include(kind string, n datafile.Node, read func(*parser, datafi
 
 func (p *parser) predicateFile(n datafile.Node) condition {
 	c := condition(never)
-	p.include("predicate", n, func(p *parser, doc datafile.Node) { c = p.condition(doc) })
+	p.include("predicate", n, func(p *parser, doc datafile.Node) {
+		holds := p.condition(doc)
+		c = func(x *Context) bool { x.read(doc.Size()); return holds(x) }
+	})
 	return c
 }
 
 func (p *parser) modifierFile(n datafile.Node) modifier {
 	f := modifier(unchanged)
-	p.include("item_modifier", n, func(p *parser, doc datafile.Node) { f = p.modifiers(doc) })
+	p.include("item_modifier", n, func(p *parser, doc datafile.Node) {
+		apply := p.modifiers(doc)
+		f = func(x *Context, s item.Stack) item.Stack { x.read(doc.Size()); return apply(x, s) }
+	})
 	return f
 }
 
 func (p *parser) table(n datafile.Node) *Table {
-	t := &Table{apply: p.modifiers(n.Field("modifier", "functions"))}
+	t := &Table{apply: p.modifiers(n.Field("modifier", "functions")), size: n.Size()}
 	for _, v := range n.Field("pools").List() {
 		q := pool{
 			when: p.condition(v.Field("condition", "conditions")), apply: p.modifiers(v.Field("modifier", "functions")),
@@ -236,23 +259,30 @@ func (p *parser) unconditional(n datafile.Node) entry {
 }
 
 // single is an entry with a weight of its own.
-func (p *parser) single(n datafile.Node, roll func(*Context)) entry {
+func (p *parser) single(n datafile.Node, roll func(*Context)) entry { return p.weighted(n)(roll) }
+
+// weighted makes entries that have the weight and the functions of n.
+func (p *parser) weighted(n datafile.Node) func(roll func(*Context)) entry {
 	weight, quality, apply := n.Field("weight").IntOr(1), n.Field("quality").IntOr(0), p.modifiers(n.Field("modifier", "functions"))
-	if apply != nil {
-		plain := roll
-		roll = func(x *Context) {
-			x.modifiers = append(x.modifiers, apply)
-			plain(x)
-			x.modifiers = x.modifiers[:len(x.modifiers)-1]
+	return func(roll func(*Context)) entry {
+		if apply != nil {
+			plain := roll
+			roll = func(x *Context) {
+				x.modifiers = append(x.modifiers, apply)
+				plain(x)
+				x.modifiers = x.modifiers[:len(x.modifiers)-1]
+			}
 		}
-	}
-	return func(x *Context) bool {
-		if w := max(int32(math.Floor(float64(float32(weight)+float32(quality)*x.Luck))), 0); w > 0 {
-			x.options = append(x.options, option{w, roll})
+		return func(x *Context) bool {
+			if w := max(int32(math.Floor(float64(float32(weight)+float32(quality)*x.Luck))), 0); w > 0 {
+				x.options = append(x.options, option{w, roll})
+			}
+			return true
 		}
-		return true
 	}
 }
+
+const bytesPerItem = 1 << 4 // of a file that are read with the effort of making the entry for an item
 
 func (p *parser) tagEntry(n datafile.Node) entry {
 	name := n.Field("items", "name")
@@ -267,12 +297,14 @@ func (p *parser) tagEntry(n datafile.Node) entry {
 			}
 		})
 	}
-	parts := make([]entry, len(ids))
+	p.tables.read.Add(int64(len(ids) * bytesPerItem))
+	parts, like := make([]entry, len(ids)), p.weighted(n)
 	for i, id := range ids {
 		s := item.Stack{Item: id, Count: 1}
-		parts[i] = p.single(n, func(x *Context) { x.emit(s) })
+		parts[i] = like(func(x *Context) { x.emit(s) })
 	}
 	return func(x *Context) bool {
+		x.effort += len(parts)
 		for _, e := range parts {
 			e(x)
 		}
@@ -304,12 +336,13 @@ func (t *Table) roll(x *Context) {
 		return
 	}
 	x.active = append(x.active, t)
+	x.read(t.size)
 	outer := len(x.modifiers)
 	if t.apply != nil {
 		x.modifiers = append(x.modifiers, t.apply)
 	}
 	for i := range t.pools {
-		t.pools[i].roll(x)
+		t.pools[i].roll(x, t.size)
 	}
 	x.modifiers = x.modifiers[:outer]
 	x.active = x.active[:len(x.active)-1]
@@ -319,9 +352,19 @@ func (t *Table) roll(x *Context) {
 const (
 	maxRolls  = 1 << 14
 	maxStacks = 1 << 12
+	maxEffort = 1 << 28
+
+	functionEffort = 1 << 8 // of one function for one item
+	dyeEffort      = 1 << 3
+	effectEffort   = 1 << 5 // of one that a stew has already
+	bytesPerEffort = 1 << 3 // of a file that is gone through
 )
 
-func (q *pool) roll(x *Context) {
+// read counts that everything in a file of a size may be asked once.
+func (x *Context) read(size int) { x.effort += size / bytesPerEffort }
+
+// roll is for a pool of a file with a size.
+func (q *pool) roll(x *Context, size int) {
 	if q.when != nil && !q.when(x) {
 		return
 	}
@@ -330,9 +373,10 @@ func (q *pool) roll(x *Context) {
 		x.modifiers = append(x.modifiers, q.apply)
 	}
 	for range min(q.rolls.whole(x)+int32(math.Floor(float64(q.bonus.real(x)*x.Luck))), maxRolls) {
-		if x.rolls++; x.rolls > maxRolls {
+		if x.rolls++; x.rolls > maxRolls || x.effort > maxEffort {
 			break
 		}
+		x.read(size)
 		if o, ok := q.pick(x); ok {
 			o.roll(x)
 		}
@@ -368,6 +412,12 @@ func (q *pool) pick(x *Context) (option, bool) {
 // emit hands out an item after the functions around its entry have changed it, the innermost first. One function may
 // raise a count that another one set to 0.
 func (x *Context) emit(s item.Stack) {
+	if x.effort > maxEffort {
+		return
+	}
+	for _, t := range x.active {
+		x.read(t.size)
+	}
 	for i := len(x.modifiers) - 1; i >= 0; i-- {
 		s = x.modifiers[i](x, s)
 	}
@@ -385,7 +435,21 @@ func (t *Tables) Roll(dst []item.Stack, name key.Key, x *Context) ([]item.Stack,
 	if err != nil {
 		return dst, err
 	}
-	x.items, x.rolled, x.active, x.rolls, x.err = t.items, x.rolled[:0], x.active[:0], 0, nil
+	return t.RollTable(dst, table, x)
+}
+
+// RollTable is Roll for a table that Read returned.
+func (t *Tables) RollTable(dst []item.Stack, table *Table, x *Context) ([]item.Stack, error) {
+	x.items, x.rolled, x.active, x.rolls, x.effort, x.invalid, x.err = t.items, x.rolled[:0], x.active[:0], 0, 0, false, nil
 	table.roll(x)
 	return append(dst, x.rolled...), x.err
 }
+
+// Rolls is how often the last roll chose from a pool, nested tables included.
+func (x *Context) Rolls() int { return x.rolls }
+
+// Effort is how much the last roll took, and what was asked with the context since, in random numbers that take as long.
+func (x *Context) Effort() int { return x.effort }
+
+// Invalid reports whether a whole sum did not fit since the last roll, so that the number it is part of means nothing.
+func (x *Context) Invalid() bool { return x.invalid }

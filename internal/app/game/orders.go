@@ -6,10 +6,13 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 )
@@ -92,27 +95,24 @@ func (b bodily) SetSlot(e *entity.Entity, slot int, s item.Stack) bool {
 	return true
 }
 
-func (b bodily) Stored(src *cmds.Source, at geom.BlockPos, slot int) (item.Stack, bool, bool) {
-	list := b.blocks.Inventories(src.Level, at, false)
-	if len(list) == 0 {
-		return item.Stack{}, false, false
+// chests are the slots of blocks.
+type chests struct{ *Game }
+
+func (c chests) SetSaved(l *tick.Level, at geom.BlockPos, data *nbt.Compound) bool {
+	if c.blocks.Saved(l, at) == nil {
+		return false
 	}
-	if slot < 0 || slot >= list[0].Len() {
-		return item.Stack{}, false, true
-	}
-	return list[0].Get(slot), true, true
+	c.blocks.SetEntityData(l, at, data)
+	return true
 }
 
-func (b bodily) Store(src *cmds.Source, at geom.BlockPos, slot int, s item.Stack) (done, known bool) {
-	list := b.blocks.Inventories(src.Level, at, false)
-	if len(list) == 0 {
-		return false, false
+func (c chests) Inventory(l *tick.Level, at geom.BlockPos, whole bool) (parts []*inventory.Inventory) {
+	for _, x := range c.blocks.Inventories(l, at, whole) {
+		if v, ok := x.(*inventory.Inventory); ok {
+			parts = append(parts, v)
+		}
 	}
-	if slot < 0 || slot >= list[0].Len() {
-		return false, true
-	}
-	list[0].Set(slot, s)
-	return true, true
+	return parts
 }
 
 const (

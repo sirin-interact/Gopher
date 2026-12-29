@@ -1,0 +1,268 @@
+package cmds
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// screen notes what players are shown.
+type screen struct{ *game }
+
+func (s screen) Show(p Player, m out.Message) {
+	said := ""
+	switch m := m.(type) {
+	case *out.Title:
+		for name, t := range map[string]*text.Text{"title": m.Title, "subtitle": m.Subtitle} {
+			if t != nil {
+				said = name + " " + lang.Plain(*t)
+			}
+		}
+		if said == "" {
+			said = fmt.Sprintf("times %v %d %d %d clear %v reset %v", m.Times, m.In, m.Stay, m.Out, m.Clear, m.Reset)
+		}
+	case *out.SystemChat:
+		said = fmt.Sprintf("bar %v %s", m.ActionBar, lang.Plain(m.Text))
+	case *out.Sound:
+		said = fmt.Sprintf("sound %s %d at %v volume %v pitch %v", m.Name, m.Source, m.At, m.Volume, m.Pitch)
+	case *out.StopSound:
+		said = fmt.Sprintf("silence %d %s", m.Source, m.Name)
+	case *out.Particles:
+		said = fmt.Sprintf("particles %d x%d at %v spread %v speed %v force %v", m.Type, m.Count, m.At, m.Spread, m.Speed, m.Force)
+	case *out.BossBar:
+		said = fmt.Sprintf("boss %d %s %v %d %d", m.Op, lang.Plain(m.Title), m.Value, m.Color, m.Style)
+	}
+	s.note("%s: %s", p.Login(), said)
+}
+
+// fitness notes what happens to beings.
+type fitness struct {
+	*game
+	values map[registry.ID]float64
+	mods   []out.Modifier
+}
+
+func (f *fitness) Hurt(e *entity.Entity, damage registry.ID, amount float32, at *geom.Vec3, direct, by *entity.Entity) bool {
+	f.note("hurt %d by %d with %d for %v", e.ID, by.ID, damage, amount)
+	return !f.refuse
+}
+
+func (f *fitness) Attributes(e *entity.Entity) Attributes {
+	if e.Type > 3 {
+		return nil
+	}
+	return f
+}
+
+func (f *fitness) Ride(rider, vehicle *entity.Entity) bool {
+	rider.Vehicle, vehicle.Riders = vehicle.ID, append(vehicle.Riders, rider.ID)
+	return !f.refuse
+}
+
+func (f *fitness) Dismount(rider *entity.Entity) bool { rider.Vehicle = 0; return true }
+
+func (f *fitness) Value(id registry.ID) float64 { return f.values[id] + 1 }
+func (f *fitness) Base(id registry.ID) float64  { return f.values[id] }
+
+func (f *fitness) SetBase(id registry.ID, v float64)    { f.values[id] = v }
+func (f *fitness) Modifiers(registry.ID) []out.Modifier { return f.mods }
+func (f *fitness) Unmodify(_ registry.ID, name key.Key) {
+	f.mods = slices.DeleteFunc(f.mods, func(m out.Modifier) bool { return m.Key == name })
+}
+func (f *fitness) Modify(_ registry.ID, m out.Modifier, _ bool) { f.mods = append(f.mods, m) }
+
+// stageGame is a game whose commands reach the screens and the bodies of players.
+func stageGame() (*game, *Commands) {
+	g := newGame()
+	for _, r := range []*registry.Registry{reg("attribute", "max_health", "armor"), reg("particle_type", "flame", "dust"), reg("sound_event", "entity.pig.ambient"), reg("damage_type", "generic", "magic")} {
+		g.data.Reg[r.Name] = r
+	}
+	for i := range 4 {
+		g.data.Entities[i].Attributes = map[registry.ID]float64{0: 20}
+	}
+	env := g.env()
+	env.Bars = nil
+	env.Display, env.Beings = screen{g}, &fitness{game: g, values: map[registry.ID]float64{0: 20}}
+	env.DefaultMode = func(mode uint8) { g.note("default mode %d", mode) }
+	return g, New(env)
+}
+
+func TestShows(t *testing.T) {
+	g, c := stageGame()
+	alice, bob := g.join("Alice", 0, 0, 0, 4), g.join("Bob", 20, 0, 0, 0)
+	bob.body.Extra = compound("{kills:7}")
+	src := PlayerSource(alice, g.levels[0])
+	for _, x := range []struct {
+		line, answer string
+		shown        []string
+	}{
+		{`title @a title {"text":"big"}`, "commands.title.show.title.multiple(2)", []string{"Alice: title big", "Bob: title big"}},
+		{`title Bob subtitle ["a","b"]`, "commands.title.show.subtitle.single(Bob)", []string{"Bob: subtitle ab"}},
+		{`title Bob actionbar {"score":{"name":"Bob","objective":"kills"}}`, "commands.title.show.actionbar.single(Bob)", []string{"Bob: bar true 7"}},
+		{"title Bob times 1s 5 10t", "commands.title.times.single(Bob)", []string{"Bob: times true 20 5 10 clear false reset false"}},
+		{"title Bob clear", "commands.title.cleared.single(Bob)", []string{"Bob: times false 0 0 0 clear true reset false"}},
+		{"title Bob reset", "commands.title.reset.single(Bob)", []string{"Bob: times false 0 0 0 clear true reset true"}},
+		{"playsound entity.pig.ambient", "commands.playsound.success.single(minecraft:entity.pig.ambient, Alice)", []string{"Alice: sound minecraft:entity.pig.ambient 0 at {0 0 0} volume 1 pitch 1"}},
+		{"playsound my:sound block Bob ~ ~ ~", "commands.playsound.failed", nil},
+		{"playsound my:sound block Bob ~ ~ ~ 2 0.5", "commands.playsound.success.single(my:sound, Bob)", []string{"Bob: sound my:sound 4 at {0 0 0} volume 2 pitch 0.5"}},
+		{"playsound my:sound block Bob ~ ~ ~ 1 1 0.3", "commands.playsound.success.single(my:sound, Bob)", []string{"Bob: sound my:sound 4 at {18 0 0} volume 0.3 pitch 1"}},
+		{"stopsound Bob", "commands.stopsound.success.sourceless.any", []string{"Bob: silence -1 "}},
+		{"stopsound Bob * my:sound", "commands.stopsound.success.sourceless.sound(my:sound)", []string{"Bob: silence -1 my:sound"}},
+		{"stopsound Bob music my:sound", "commands.stopsound.success.source.sound(my:sound, music)", []string{"Bob: silence 1 my:sound"}},
+		{"particle flame", "commands.particle.success(minecraft:flame)", []string{"Alice: particles 0 x0 at {0 0 0} spread [0 0 0] speed 0 force false", "Bob: particles 0 x0 at {0 0 0} spread [0 0 0] speed 0 force false"}},
+		{"particle dust{scale:1f} 60 0 0 1 2 3 0.5 9 force Bob", "commands.particle.success(minecraft:dust)", []string{"Bob: particles 1 x9 at {60.5 0 0.5} spread [1 2 3] speed 0.5 force true"}},
+		{"particle flame 60 0 0", "commands.particle.failed", nil},
+		{"particle nothing", "particle.notFound(minecraft:nothing)", nil},
+		{"defaultgamemode creative", "commands.defaultgamemode.success(gameMode.creative)", []string{"default mode 1"}},
+	} {
+		c.Run(src, x.line)
+		if said := alice.said(); len(said) == 0 || said[0] != x.answer {
+			t.Errorf("%s says %q, want %q", x.line, said, x.answer)
+		}
+		if !slices.Equal(g.done, x.shown) {
+			t.Errorf("%s shows\n%q, want\n%q", x.line, g.done, x.shown)
+		}
+		g.done = nil
+	}
+	c.Run(src, `tellraw @a ["a",{"text":"b","bold":true},[{"selector":"Bob"}]]`)
+	same(t, "tellraw with a list", bob.said(), "abBob")
+	alice.said()
+	c.Run(src, `tellraw @a ["a",{"bold":true}]`)
+	if said := alice.said(); len(said) == 0 || !strings.HasPrefix(said[0], "argument.component.invalid") {
+		t.Errorf("a text without content: %q", said)
+	}
+	c.Run(src, `tellraw @a {"text":"hi ","extra":[{"selector":"@a"}]}`)
+	same(t, "tellraw", bob.said(), "hi Alice, Bob")
+	same(t, "tellraw", alice.said(), "hi Alice, Bob")
+}
+
+func TestBossBars(t *testing.T) {
+	g, c := stageGame()
+	alice := g.join("Alice", 0, 0, 0, 4)
+	src := PlayerSource(alice, g.levels[0])
+	for _, x := range []struct {
+		line, answer string
+		shown        []string
+	}{
+		{`bossbar add x:y "Boss"`, "commands.bossbar.create.success(chat.square_brackets(Boss))", nil},
+		{`bossbar add x:y "Boss"`, "commands.bossbar.create.failed(x:y)", nil},
+		{"bossbar set x:y max 50", "commands.bossbar.set.max.success(chat.square_brackets(Boss), 50)", nil},
+		{"bossbar set x:y players @a", "commands.bossbar.set.players.success.some(chat.square_brackets(Boss), 1, Alice)", []string{"Alice: boss 0 Boss 0 6 0"}},
+		{"bossbar set x:y players @a", "commands.bossbar.set.players.unchanged", nil},
+		{"bossbar set x:y value 25", "commands.bossbar.set.value.success(chat.square_brackets(Boss), 25)", []string{"Alice: boss 2 Boss 0.5 6 0"}},
+		{"bossbar set x:y value 25", "commands.bossbar.set.value.unchanged", nil},
+		{"bossbar set x:y color red", "commands.bossbar.set.color.success(chat.square_brackets(Boss))", []string{"Alice: boss 4 Boss 0.5 2 0"}},
+		{"bossbar set x:y style notched_10", "commands.bossbar.set.style.success(chat.square_brackets(Boss))", []string{"Alice: boss 4 Boss 0.5 2 2"}},
+		{"bossbar set x:y visible false", "commands.bossbar.set.visible.success.hidden(chat.square_brackets(Boss))", []string{"Alice: boss 1 Boss 0.5 2 2"}},
+		{"bossbar set x:y name \"New\"", "commands.bossbar.set.name.success(chat.square_brackets(New))", nil},
+		{"bossbar set x:y visible true", "commands.bossbar.set.visible.success.visible(chat.square_brackets(New))", []string{"Alice: boss 0 New 0.5 2 2"}},
+		{"bossbar get x:y value", "commands.bossbar.get.value(chat.square_brackets(New), 25)", nil},
+		{"bossbar get x:y players", "commands.bossbar.get.players.some(chat.square_brackets(New), 1, Alice)", nil},
+		{"bossbar list", "commands.bossbar.list.bars.some(1, chat.square_brackets(New))", nil},
+		{"bossbar get x:z value", "commands.bossbar.unknown(x:z)", nil},
+	} {
+		c.Run(src, x.line)
+		same(t, x.line, alice.said(), x.answer)
+		if !slices.Equal(g.done, x.shown) {
+			t.Errorf("%s shows %q, want %q", x.line, g.done, x.shown)
+		}
+		g.done = nil
+	}
+	c.Run(src, "execute store result bossbar x:y value run xp query Alice levels")
+	g.did(t, "Alice: boss 2 New 0 2 2")
+	c.Welcome(alice)
+	g.did(t, "Alice: boss 0 New 0 2 2")
+	alice.said()
+	c.Run(src, "bossbar remove x:y")
+	g.did(t, "Alice: boss 1 New 0 2 2")
+	alice.said()
+	c.Run(src, "bossbar list")
+	same(t, "nothing left", alice.said(), "commands.bossbar.list.bars.none")
+}
+
+func TestBeings(t *testing.T) {
+	g, c := stageGame()
+	alice, cow := g.join("Alice", 0, 0, 0, 4), g.spawn(0, 0, 5, 0, 0)
+	src := PlayerSource(alice, g.levels[0])
+	for _, x := range [][2]string{
+		{"tag @e add a", "commands.tag.add.success.multiple(a, 2)"}, {"tag Alice add a", "commands.tag.add.failed"},
+		{"tag Alice list", "commands.tag.list.single.success(Alice, 1, a)"}, {"tag @e list", "commands.tag.list.multiple.success(2, 1, a)"},
+		{"tag Alice remove a", "commands.tag.remove.success.single(a, Alice)"}, {"tag Alice list", "commands.tag.list.single.empty(Alice)"},
+		{"tag Alice remove a", "commands.tag.remove.failed"}, {"random value 5..4", "argument.range.swapped"}, {"random value 5", "commands.random.error.range_too_small"},
+		{"random value 0..", "commands.random.error.range_too_large"}, {"rotate Alice 90 10", "commands.rotate.success(Alice)"},
+		{"damage Alice 3 magic by @e[type=cow,limit=1]", "commands.damage.success(3.0, Alice)"},
+		{"ride Alice mount @e[type=cow,limit=1]", "commands.ride.mount.success(Alice, entity.minecraft.cow)"},
+		{"ride @e[type=cow,limit=1] mount Alice", "commands.ride.mount.failure.cant_ride_players"},
+		{"ride Alice dismount", "commands.ride.dismount.success(Alice, entity.minecraft.cow)"}, {"ride Alice dismount", "commands.ride.not_riding(Alice)"},
+		{"ride @e[type=cow,limit=1] mount @e[type=cow,limit=1]", "commands.ride.mount.failure.loop"},
+		{"attribute Alice max_health get 2", "commands.attribute.value.get.success(attribute.name.max_health, Alice, 21.0)"},
+		{"attribute Alice max_health base set 30.5", "commands.attribute.base_value.set.success(attribute.name.max_health, Alice, 30.5)"},
+		{"attribute Alice max_health base get", "commands.attribute.base_value.get.success(attribute.name.max_health, Alice, 30.5)"},
+		{"attribute Alice max_health base reset", "commands.attribute.base_value.reset.success(attribute.name.max_health, Alice, 20.0)"},
+		{"attribute Alice armor get", "commands.attribute.failed.no_attribute(Alice, attribute.name.armor)"},
+		{"attribute Alice max_health modifier add a:b 1 add_value", "commands.attribute.modifier.add.success(a:b, attribute.name.max_health, Alice)"},
+		{"attribute Alice max_health modifier add a:b 1 add_value", "commands.attribute.failed.modifier_already_present(a:b, attribute.name.max_health, Alice)"},
+		{"attribute Alice max_health modifier value get a:b", "commands.attribute.modifier.value.get.success(a:b, attribute.name.max_health, Alice, 1.0)"},
+		{"attribute Alice max_health modifier remove a:b", "commands.attribute.modifier.remove.success(a:b, attribute.name.max_health, Alice)"},
+		{"attribute Alice max_health modifier remove a:b", "commands.attribute.failed.no_modifier(attribute.name.max_health, Alice, a:b)"},
+		{"clone 1 1 1 2 1 2 1 1 1", "commands.clone.overlap"}, {"clone 1 1 1 2 1 2 5 1 5", "commands.clone.failed"},
+		{"setblock 1 1 1 stone", "commands.setblock.success(1, 1, 1)"}, {"clone 1 1 1 2 1 2 5 1 5", "commands.clone.success(1)"},
+		{"clone 5 1 5 5 1 5 5 2 5 filtered dirt", "commands.clone.failed"}, {"clone 5 1 5 5 1 5 6 1 5 masked move", "commands.clone.success(1)"},
+		{"clone 0 0 0 9 9 9 0 11 0", "commands.clone.toobig(100, 1000)"},
+	} {
+		c.Run(src, x[0])
+		said := alice.said()
+		if len(said) == 0 || said[0] != x[1] {
+			t.Errorf("%s says %q, want %q", x[0], said, x[1])
+		}
+	}
+	equal(t, "yaw", alice.body.Body.Rot.Yaw, 90)
+	same(t, "tags of the cow", cow.Tags, "a")
+	for at, want := range map[geom.BlockPos]registry.State{{X: 1, Y: 1, Z: 1}: 1, {X: 5, Y: 1, Z: 5}: 0, {X: 6, Y: 1, Z: 5}: 1} {
+		s, _ := g.levels[0].Blocks.Get(at)
+		equal(t, fmt.Sprint("block at ", at), s, want)
+	}
+	if !slices.ContainsFunc(g.done, func(s string) bool {
+		return strings.HasPrefix(s, fmt.Sprintf("hurt %d by %d with 1 for 3", alice.body.ID, cow.ID))
+	}) {
+		t.Errorf("no damage in %q", g.done)
+	}
+}
+
+func TestReplaceItems(t *testing.T) {
+	g, c := stageGame()
+	alice, cow := g.join("Alice", 0, 0, 0, 4), g.spawn(0, 0, 5, 0, 0)
+	src := PlayerSource(alice, g.levels[0])
+	c.Run(src, "setblock 1 1 1 chest")
+	alice.said()
+	for _, x := range [][2]string{
+		{"item replace entity Alice hotbar.3 with stone 5", "commands.item.entity.replace.success.single.known_item(1, Alice, chat.square_brackets(block.minecraft.stone))"},
+		{"item replace entity @e weapon.mainhand from entity Alice hotbar.3", "commands.item.entity.replace.success.multiple.known_item(2, chat.square_brackets(block.minecraft.stone))"},
+		{"item replace block 1 1 1 container.4 from entity Alice hotbar.3", "commands.item.block.replace.success.known_item(1, 1, 1, 1, chat.square_brackets(block.minecraft.stone))"},
+		{"item replace block 1 1 1 container.30 with dirt", "commands.item.target.no_such_slot(container.30)"},
+		{"item replace block 1 1 2 container.0 with dirt", "commands.item.target.not_a_container(1, 1, 2)"},
+		{"item replace entity Alice armor.head from block 1 1 1 container.50", "commands.item.source.no_such_slot(container.50)"},
+		{"item replace entity Alice hotbar.3 with air", "commands.item.entity.replace.success.single.known_item(1, Alice, chat.square_brackets(block.minecraft.air))"},
+		{"item replace entity Alice hotbar.* with air", "slot.only_single_allowed(hotbar.*)"},
+	} {
+		c.Run(src, x[0])
+		said := alice.said()
+		if len(said) == 0 || said[0] != x[1] {
+			t.Errorf("%s says %q, want %q", x[0], said, x[1])
+		}
+	}
+	stone := item.Stack{Item: 1, Count: 5}
+	held, _ := g.Slot(cow, 98)
+	equal(t, "hand of the cow", held, stone)
+	equal(t, "chest", g.chest(0, geom.BlockPos{X: 1, Y: 1, Z: 1}).Get(4), stone)
+	equal(t, "slot of Alice", alice.bag.Get(3), item.Stack{})
+}

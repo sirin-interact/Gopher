@@ -3,10 +3,13 @@ package blocks
 import (
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -35,6 +38,130 @@ func TestSandFalls(t *testing.T) {
 	s.expect(p3(5, 2, 5), "air")
 	if s.crowd.dropped["gravel"] != 1 {
 		t.Errorf("dropped %v", s.crowd.dropped)
+	}
+}
+
+// Whoever gives them new data takes their logic away.
+func TestBodiesGoOnWithNewData(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 12, 0), "sand")
+	s.put(p3(5, 1, 5), "tnt")
+	s.put(p3(6, 1, 5), "redstone_block")
+	s.run(4)
+	if len(s.l.bodies) != 2 {
+		t.Fatalf("%d bodies", len(s.l.bodies))
+	}
+	for _, e := range s.l.bodies {
+		renew(e)
+		if e.Type == s.b.known.primed {
+			e.Extra.Put("fuse", int16(10))
+		}
+	}
+	s.run(9)
+	if s.crowd.blasts != 0 {
+		t.Error("too early")
+	}
+	s.run(1)
+	if s.crowd.blasts != 1 {
+		t.Error("too late")
+	}
+	s.run(40)
+	s.expect(p3(0, 1, 0), "sand")
+	if len(s.l.bodies) != 0 {
+		t.Errorf("%d bodies are left", len(s.l.bodies))
+	}
+}
+
+// renew gives an entity its own data again, like a command does.
+func renew(e being) {
+	e.Extra = nbt.NewCompound()
+	e.Logic.(interface{ Save(*nbt.Compound) }).Save(e.Extra)
+	e.Logic = nil
+}
+
+// A plugin gives it a yield, and a command another power later.
+func TestLastPowerOfTntCounts(t *testing.T) {
+	s := newScene(t).floor()
+	s.l.prime(p3(0, 1, 0), nil, 50)
+	e := s.l.bodies[0]
+	e.Extra = nbt.NewCompound()
+	for _, x := range []struct {
+		name  string
+		power float32
+	}{{"yield", 6}, {"explosion_power", 1}, {"yield", 2}} {
+		e.Logic.(*Primed).Save(e.Extra)
+		e.Extra.Put(x.name, x.power)
+		e.Logic = nil
+		s.run(1)
+		if got := e.Logic.(*Primed).Power; got != x.power {
+			t.Errorf("power %v with the %s %v", got, x.name, x.power)
+		}
+	}
+}
+
+// Whoever lit it is behind the blast.
+func TestTntWithNewDataKnowsWhoLitIt(t *testing.T) {
+	for _, change := range []bool{false, true} {
+		for _, lit := range []bool{false, true} {
+			s := newScene(t).floor()
+			s.crowd.add("cow", geom.Vec3{X: 2.5, Y: 1, Z: 0.5})
+			var by being
+			want := key.Key("minecraft:explosion")
+			if lit {
+				by, want = s.crowd.add("cow", geom.Vec3{X: 40, Y: 1, Z: 0.5}), "minecraft:player_explosion"
+			}
+			s.l.prime(p3(0, 1, 0), by, 10)
+			for range 20 {
+				s.run(1)
+				for _, e := range s.l.bodies {
+					if change {
+						renew(e)
+					}
+				}
+			}
+			if len(s.crowd.hurt) != 1 || s.crowd.hurt[want] == 0 {
+				t.Errorf("new data %v, lit by somebody %v: hurt by %v", change, lit, s.crowd.hurt)
+			}
+		}
+	}
+}
+
+func TestAnvilWithNewDataHurtsAsMuch(t *testing.T) {
+	hurt := func(change bool) float32 {
+		s := newScene(t).floor()
+		s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
+		s.put(p3(0, 9, 0), "anvil")
+		for range 60 {
+			s.run(1)
+			for _, e := range s.l.bodies {
+				if change {
+					renew(e)
+				}
+			}
+		}
+		return s.crowd.hurt["minecraft:falling_anvil"]
+	}
+	if with, without := hurt(true), hurt(false); with != without || with < 8 {
+		t.Errorf("it hurts with %v, without new data with %v", with, without)
+	}
+}
+
+// Clients are told what falls even where nothing moves.
+func TestNewDataWhereNothingMoves(t *testing.T) {
+	moves := true
+	s := newScene(t, func(env *Env) { env.Active = func(*tick.Level, geom.ChunkPos) bool { return moves } }).floor()
+	s.put(p3(0, 12, 0), "sand")
+	s.run(4)
+	if len(s.l.bodies) != 1 {
+		t.Fatalf("%d bodies", len(s.l.bodies))
+	}
+	e := s.l.bodies[0]
+	moves = false
+	renew(e)
+	was := e.Body
+	s.run(1)
+	if f, ok := e.Logic.(*Falling); !ok || f.State != s.state("sand") || e.Body != was {
+		t.Errorf("the logic is %+v at %v, was at %v", e.Logic, e.Body.Pos, was.Pos)
 	}
 }
 

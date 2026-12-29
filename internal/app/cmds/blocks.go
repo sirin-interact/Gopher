@@ -77,9 +77,9 @@ func (c *Commands) place(l *tick.Level, at geom.BlockPos, b command.Block, how p
 	if !ok || how.keep && !c.isAir(old) {
 		return old, false
 	}
-	if how.destroy {
-		broken := c.env.Blocks.Break(l, at)
-		if c.isAir(b.State) && broken {
+	if how.destroy && c.env.Blocks.Break(l, at) {
+		c.work(dropEffort) // which ends the line after this command when it was too much
+		if c.isAir(b.State) {
 			return old, true
 		}
 	}
@@ -93,6 +93,9 @@ func (c *Commands) setblock(src *Source, line *command.Context) (int, error) {
 		return 0, err
 	}
 	block := command.Value[command.Block](line, "block")
+	if err := c.claim(block.Data, 1); err != nil {
+		return 0, err
+	}
 	old, changed := c.place(src.Level, at, block, how)
 	if !changed && !(how.destroy && c.isAir(block.State)) {
 		return 0, command.Fail("commands.setblock.failed")
@@ -104,7 +107,10 @@ func (c *Commands) setblock(src *Source, line *command.Context) (int, error) {
 	return 1, nil
 }
 
-const defaultFillLimit = 32768
+const (
+	defaultFillLimit = 32768
+	filledPerWork    = 1 << 2 // blocks that are filled with the effort of one step
+)
 
 func (c *Commands) fill(src *Source, line *command.Context) (int, error) {
 	how := placingOf(line)
@@ -127,31 +133,52 @@ func (c *Commands) fill(src *Source, line *command.Context) (int, error) {
 	if size > uint64(max(limit, 0)) {
 		return 0, command.Fail("commands.fill.toobig", limit, size)
 	}
+	if !c.work(int(size/filledPerWork) + 1) {
+		return 0, errVoid
+	}
 	block := command.Value[command.Block](line, "block")
 	filter, _ := command.Optional[*command.BlockTest](line, "filter")
 	type change struct {
-		at  geom.BlockPos
-		old registry.State
+		at    geom.BlockPos
+		old   registry.State
+		empty bool // it becomes air
 	}
-	var changes []change
+	var places []change
+	given := 0 // blocks that get the data
 	for x := low.X; x <= high.X; x++ {
 		for y := low.Y; y <= high.Y; y++ {
 			for z := low.Z; z <= high.Z; z++ {
-				at, b := geom.BlockPos{X: x, Y: y, Z: z}, block
+				at := geom.BlockPos{X: x, Y: y, Z: z}
 				inside := x > low.X && x < high.X && y > low.Y && y < high.Y && z > low.Z && z < high.Z
-				if inside && outline {
+				old, ok := src.Level.Blocks.Get(at)
+				if !ok || inside && outline || how.keep && !c.isAir(old) || filter != nil && !c.passes(src.Level, at, filter) {
 					continue
 				}
-				if inside && hollow {
-					b = command.Block{State: c.air()}
-				}
-				if filter != nil && !c.passes(src.Level, at, filter) {
-					continue
-				}
-				if old, changed := c.place(src.Level, at, b, how); changed {
-					changes = append(changes, change{at, old})
+				p := change{at, old, inside && hollow}
+				if places = append(places, p); !p.empty {
+					given++
 				}
 			}
+		}
+	}
+	if c.effort < 0 {
+		return 0, errVoid // the filter was not asked everywhere
+	}
+	if err := c.claim(block.Data, given); err != nil {
+		return 0, err
+	}
+	changes := places[:0]
+	for _, p := range places {
+		if now, _ := src.Level.Blocks.Get(p.at); now != p.old && filter != nil && !c.passes(src.Level, p.at, filter) {
+			continue // because of one that was placed before
+		}
+		b := block
+		if p.empty {
+			b = command.Block{State: c.air()}
+		}
+		if old, changed := c.place(src.Level, p.at, b, how); changed {
+			p.old = old
+			changes = append(changes, p)
 		}
 	}
 	if len(changes) == 0 {
@@ -170,7 +197,14 @@ func (c *Commands) air() registry.State {
 	return c.env.Data.Blocks[c.id("minecraft:block", "minecraft:air")].Default
 }
 
+// passes reports false when there is no work left to compare the data of a block.
 func (c *Commands) passes(l *tick.Level, at geom.BlockPos, t *command.BlockTest) bool {
 	s, ok := l.Blocks.Get(at)
-	return ok && t.Matches(c.env.Data, s, func() *nbt.Compound { return c.env.Blocks.Saved(l, at) })
+	return ok && t.Matches(c.env.Data, s, func() *nbt.Compound {
+		data := c.env.Blocks.Saved(l, at)
+		if data == nil || c.weigh(data) != nil || !c.work(command.Effort(data, t.Data)/reachedPerWork) {
+			return nil
+		}
+		return data
+	})
 }

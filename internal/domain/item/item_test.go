@@ -3,6 +3,7 @@ package item_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,6 +25,27 @@ func testCatalog(t testing.TB) *item.Catalog {
 
 func stack(c *item.Catalog, name string, n int32) item.Stack {
 	return item.Stack{Item: c.Item(key.MC(name)), Count: n}
+}
+
+// A list may name the same long tag again and again.
+func TestSetWithRepeats(t *testing.T) {
+	d := itemtest.Data(itemtest.Spec{Name: "stone"}, itemtest.Spec{Name: "sword"})
+	const long = 1000
+	tag := make([]registry.ID, long)
+	for i := range tag {
+		tag[i] = registry.ID(i + 1)
+	}
+	d.Tags = map[key.Key]map[key.Key][]registry.ID{"minecraft:item": {"mod:all": tag}}
+	names := nbt.NewList(nbt.String)
+	for range 1000 {
+		names.Append("#mod:all")
+	}
+	names.Append("stone")
+	c := catalog(t, d)
+	ids, err := c.Set("minecraft:item", names)
+	if err != nil || !slices.IsSorted(ids) || !slices.Contains(ids, c.Item("minecraft:stone")) || len(ids) < long || len(ids) > long+1 || cap(ids) > 4*long {
+		t.Errorf("%d ids with room for %d, %v", len(ids), cap(ids), err)
+	}
 }
 
 func TestSplit(t *testing.T) {

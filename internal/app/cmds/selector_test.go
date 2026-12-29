@@ -41,6 +41,7 @@ func find(t *testing.T, c *Commands, src *Source, selector string) []*entity.Ent
 	if err != nil {
 		t.Fatalf("%s: %v", selector, err)
 	}
+	defer c.begin(src)()
 	return c.search(src, command.Value[*command.Selector](line, "targets")).run(src)
 }
 
@@ -70,7 +71,7 @@ func TestSelectors(t *testing.T) {
 		"@a[y_rotation=80..100]": "2", "@a[y_rotation=-10..10]": "1", "@a[y_rotation=170..-170]": "", "@a[y_rotation=45..-45]": "2", "@a[x_rotation=..0]": "1",
 		"@a[x_rotation=30..]": "2",
 
-		"@e[nbt={Age:3}]": "3", "@e[type=cow,nbt=!{Age:3}]": "4", `@e[nbt={Items:[{id:"dirt"}]}]`: "3", `@e[nbt={Items:[{id:"gold"}]}]`: "",
+		"@e[nbt={Age:3}]": "3", "@e[type=cow,nbt=!{Age:3}]": "4", `@e[nbt={id:"minecraft:cow"}]`: "", `@e[nbt={Items:[{id:"dirt"}]}]`: "3", `@e[nbt={Items:[{id:"gold"}]}]`: "",
 		"@e[predicate=test:grounded]": "3", "@e[type=cow,predicate=!test:grounded]": "4", "@e[predicate=test:missing]": "", "@e[predicate=!test:missing]": "",
 		"@a[advancements={story/root=true}]": "2", "@a[advancements={story/root=false}]": "1", "@e[advancements={story/root=false}]": "1",
 		"@a[advancements={story/iron={iron=true}}]": "2", "@a[advancements={story/iron={iron=false}}]": "1",

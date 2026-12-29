@@ -91,7 +91,7 @@ func TestTree(t *testing.T) {
 		slices.Sort(list)
 		return list
 	}
-	same(t, "everyone", names(everyone, 0), "about", "hello", "help", "list", "me", "msg", "pl", "plugins", "tell", "trigger", "ver", "version", "w")
+	same(t, "everyone", names(everyone, 0), "about", "hello", "help", "list", "me", "msg", "pl", "plugins", "random", "tell", "trigger", "ver", "version", "w")
 	same(t, "alias", names(owner, child(owner, "msg")), "args")
 	same(t, "word that led to the replaced command", names(owner, child(owner, "tell")), "targets")
 	equal(t, "tp leads to teleport", owner.Nodes[child(owner, "tp")].Redirect, child(owner, "teleport"))
@@ -100,6 +100,11 @@ func TestTree(t *testing.T) {
 	spaced := c.Tree(anyone(command.Everyone), true)
 	if child(spaced, "minecraft:msg") < 0 || child(spaced, "gopher:version") < 0 || child(spaced, "minecraft:stop") >= 0 {
 		t.Error(names(spaced, 0))
+	}
+	spaced = c.Tree(anyone(command.Owner), true)
+	same(t, "a command with its namespace", names(spaced, child(spaced, "minecraft:give")), "targets")
+	if long, short := spaced.Nodes[child(spaced, "minecraft:give")], spaced.Nodes[child(spaced, "give")]; !slices.Equal(long.Children, short.Children) {
+		t.Errorf("has children of its own: %v and %v", long.Children, short.Children)
 	}
 }
 
@@ -113,12 +118,16 @@ func FuzzRun(f *testing.F) {
 		line, _, _ := strings.Cut(l, "\t")
 		f.Add(line)
 	}
+	for _, line := range everyLines() {
+		f.Add(line)
+	}
 	f.Add("a b c")
 	f.Fuzz(func(t *testing.T, line string) {
 		if len(line) > 1<<15 {
 			return
 		}
 		g, alice := zoo()
+		g.install(functionFiles)
 		c := New(g.env())
 		if err := c.AddAliases(Aliases{"a": {"tell $sender $1-", "b $$2 $1"}, "b": {"a $1-", "kill $2"}}); err != nil {
 			t.Fatal(err)

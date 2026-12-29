@@ -82,11 +82,12 @@ func (c *Commands) itemName(s item.Stack) text.Text {
 			return text.Text{Value: v}
 		}
 	}
-	it := &c.env.Data.Items[s.Item]
-	if it.Block != registry.None {
-		return command.Translate(command.DescriptionKey("block", it.Key))
+	it := c.env.Data.Items[s.Item].Key
+	name := command.DescriptionKey("item", it)
+	if !c.env.Lang.Has(name) { // most items that place a block have only the name of the block
+		name = command.DescriptionKey("block", it)
 	}
-	return command.Translate(command.DescriptionKey("item", it.Key))
+	return command.Translate(name)
 }
 
 var rarityColors = map[string]string{"uncommon": "yellow", "rare": "aqua", "epic": "light_purple"}

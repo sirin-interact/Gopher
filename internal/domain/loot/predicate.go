@@ -170,7 +170,7 @@ func (p *parser) details(kind string, n datafile.Node) []func(Entity) bool {
 		} else if v.IsNumber() || v.IsObject() {
 			want := readBounds(v)
 			tests = append(tests, func(e Entity) bool {
-				have, ok := nbt.AsFloat64(e.Detail(kind, name))
+				have, ok := amount(e.Detail(kind, name))
 				return ok && want.has(have)
 			})
 		} else {
@@ -179,6 +179,17 @@ func (p *parser) details(kind string, n datafile.Node) []func(Entity) bool {
 		}
 	}
 	return tests
+}
+
+// amount is a detail as a number. True is 1, because a command cannot write it in another way.
+func amount(detail any) (float64, bool) {
+	if yes, ok := detail.(bool); ok {
+		if yes {
+			return 1, true
+		}
+		return 0, true
+	}
+	return nbt.AsFloat64(detail)
 }
 
 // variantTest compares the variant of an entity with a name, a tag or a list of names.
@@ -202,8 +213,12 @@ func sameValue(have, want any) bool {
 	return have != nil && nbt.Equal(have, want)
 }
 
-func (p *parser) stateTest(blocks, state datafile.Node) stateTest {
-	d := p.items.Data
+// stateTest reads what a block has to be. Conditions for the data of a block are refused, because nobody can answer them here.
+func (p *parser) stateTest(n datafile.Node) stateTest {
+	if data := n.Field("nbt", "components", "predicates"); data.Present() {
+		data.Failf("unknown block condition")
+	}
+	d, blocks, state := p.items.Data, n.Field("blocks", "block"), n.Field("state", "properties")
 	var ids []registry.ID
 	if blocks.Present() {
 		ids = blocks.Set(p.items, "minecraft:block")
@@ -265,7 +280,7 @@ func (p *parser) placeTest(n datafile.Node) placeTest {
 			ids := v.Set(p.items, "minecraft:worldgen/biome")
 			tests = append(tests, func(w World, at geom.BlockPos) bool { return has(ids, w.Biome(at)) })
 		case "block":
-			test := p.stateTest(v.Field("blocks"), v.Field("state"))
+			test := p.stateTest(v)
 			tests = append(tests, func(w World, at geom.BlockPos) bool {
 				s, ok := w.Block(at)
 				return ok && test(s)

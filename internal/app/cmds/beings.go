@@ -1,6 +1,7 @@
 package cmds
 
 import (
+	"math"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -10,7 +11,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -34,12 +34,6 @@ type Beings interface {
 	Attributes(*entity.Entity) Attributes
 	Ride(rider, vehicle *entity.Entity) bool
 	Dismount(rider *entity.Entity) bool
-	// Slot returns what an entity has in one of the slots that commands count. ok is false when it lacks the slot.
-	Slot(e *entity.Entity, slot int) (s item.Stack, ok bool)
-	SetSlot(e *entity.Entity, slot int, s item.Stack) bool
-	// Stored and Store do the same for a block. known is false when it holds nothing.
-	Stored(src *Source, at geom.BlockPos, slot int) (s item.Stack, ok, known bool)
-	Store(src *Source, at geom.BlockPos, slot int, s item.Stack) (ok, known bool)
 }
 
 const (
@@ -57,7 +51,7 @@ func (c *Commands) addBeings() {
 	c.add(builtin("tag", command.Gamemaster).Then(targets().Then(
 		tag("add", c.do(c.addTag)), tag("remove", c.do(c.removeTag)), command.Word("list").Do(c.do(c.listTags)))))
 	value := func(name string) *command.Node {
-		return command.Word(name).Then(command.Arg("range", command.Ranges()).Do(c.do(c.random)))
+		return command.Word(name).Then(command.Arg("range", command.IntRange()).Do(c.do(c.random)))
 	}
 	c.add(builtin("random", command.Everyone).Then(value("value"), value("roll")))
 	if c.env.Mover != nil {
@@ -80,7 +74,6 @@ func (c *Commands) addBeings() {
 	c.add(builtin("ride", command.Gamemaster).Then(target().Then(
 		command.Word("dismount").Do(c.do(c.dismount)), command.Word("mount").Then(command.Arg("vehicle", command.Entity(d)).Do(c.do(c.mount))))))
 	c.addAttributes(target)
-	c.addSlots()
 }
 
 const mostTags = 1024
@@ -154,23 +147,26 @@ func (c *Commands) listTags(src *Source, line *command.Context) (int, error) {
 }
 
 func (c *Commands) random(src *Source, line *command.Context) (int, error) {
-	r := command.Value[command.Range](line, "range")
-	least := int64(1) // number that lie in a range, one more before 26
-	if !c.env.Lang.Has("commands.item.target.failed") {
-		least = 2
+	low, high := int32(math.MinInt32), int32(math.MaxInt32)
+	span := command.Value[command.Bounds[int32]](line, "range")
+	if span.Min != nil {
+		low = *span.Min
 	}
-	switch n := int64(r.Max) - int64(r.Min) + 1; {
-	case n <= least-1 || n == 1:
+	if span.Max != nil {
+		high = *span.Max
+	}
+	switch n := int64(high) - int64(low) + 1; {
+	case n < 2:
 		return 0, command.Fail("commands.random.error.range_too_small")
 	case n >= 1<<31-1:
 		return 0, command.Fail("commands.random.error.range_too_large")
 	}
-	v := r.Min + rand.Int32N(r.Max-r.Min+1)
+	v := low + rand.Int32N(high-low+1)
 	if !line.Has("roll") {
 		c.answer(src, "commands.random.sample.success", v)
 		return int(v), nil
 	}
-	said := command.Translate("commands.random.roll", src.Name(), v, r.Min, r.Max)
+	said := command.Translate("commands.random.roll", src.Name(), v, low, high)
 	for _, p := range c.env.Players.Online() {
 		p.Send(said)
 	}
@@ -423,111 +419,4 @@ func (o *attributeOrder) modifier() (int, error) {
 		return 0, command.Fail("commands.attribute.failed.no_modifier", o.tag, o.who, id)
 	}
 	return o.tell("commands.attribute.modifier.value.get.success", m.Amount, id, o.tag, o.who)
-}
-
-// --- items in slots -----------------------------------------------------------------------------------------------------
-
-func (c *Commands) addSlots() {
-	d := c.env.Data
-	run := c.do(c.replaceItem)
-	fill := func(n *command.Node) *command.Node {
-		return n.Then(
-			command.Word("with").Then(command.Arg("item", command.Items(d, c.env.Components)).Do(run).Then(command.Arg("count", command.Int(1, 99)).Do(run))),
-			command.Word("from").Then(
-				command.Word("block").Then(command.Arg("source", command.BlockPos()).Then(command.Arg("sourceSlot", command.Slots()).Do(run))),
-				command.Word("entity").Then(command.Arg("sourceEntity", command.Entity(d)).Then(command.Arg("sourceSlot", command.Slots()).Do(run)))))
-	}
-	c.add(builtin("item", command.Gamemaster).Then(command.Word("replace").Then(
-		command.Word("entity").Then(command.Arg("targets", command.Entities(d)).Then(fill(command.Arg("slot", command.Slots())))),
-		command.Word("block").Then(command.Arg("pos", command.BlockPos()).Then(fill(command.Arg("slot", command.Slots())))))))
-}
-
-// newItem is what an item command puts into the slots.
-func (c *Commands) newItem(src *Source, line *command.Context) (item.Stack, error) {
-	if s, ok := command.Optional[item.Stack](line, "item"); ok {
-		s.Count = 1
-		if n, ok := command.Optional[int32](line, "count"); ok {
-			s.Count = min(n, c.stackSize(s))
-		}
-		if c.isNothing(s) {
-			s = item.Stack{}
-		}
-		return s, nil
-	}
-	from := command.Value[command.Slot](line, "sourceSlot")
-	if _, ok := command.Optional[command.Position](line, "source"); ok {
-		at, err := c.loaded(src, line, "source")
-		if err != nil {
-			return item.Stack{}, err
-		}
-		s, ok, known := c.env.Beings.Stored(src, at, from.Number)
-		switch {
-		case !known:
-			return s, command.Fail("commands.item.source.not_a_container", at.X, at.Y, at.Z)
-		case !ok:
-			return s, command.Fail("commands.item.source.no_such_slot", from.Name)
-		}
-		return s, nil
-	}
-	e, err := c.entity(src, line, "sourceEntity")
-	if err != nil {
-		return item.Stack{}, err
-	}
-	s, ok := c.env.Beings.Slot(e, from.Number)
-	if !ok {
-		return s, command.Fail("commands.item.source.no_such_slot", from.Name)
-	}
-	return s, nil
-}
-
-func (c *Commands) replaceItem(src *Source, line *command.Context) (int, error) {
-	s, err := c.newItem(src, line)
-	if err != nil {
-		return 0, err
-	}
-	slot, label := command.Value[command.Slot](line, "slot"), any(c.itemLabel(s))
-	if s.Count <= 0 {
-		label = command.Translate("chat.square_brackets", command.Translate("block.minecraft.air"))
-	}
-	counts := c.env.Lang.Has("commands.item.entity.replace.success.single.known_item")
-	if _, ok := command.Optional[command.Position](line, "pos"); ok {
-		at, err := c.loaded(src, line, "pos")
-		if err != nil {
-			return 0, err
-		}
-		done, known := c.env.Beings.Store(src, at, slot.Number, s)
-		switch {
-		case !known:
-			return 0, command.Fail("commands.item.target.not_a_container", at.X, at.Y, at.Z)
-		case !done:
-			return 0, command.Fail("commands.item.target.no_such_slot", slot.Name)
-		case counts:
-			c.report(src, "commands.item.block.replace.success.known_item", 1, at.X, at.Y, at.Z, label)
-		default:
-			c.report(src, "commands.item.block.set.success", at.X, at.Y, at.Z, label)
-		}
-		return 1, nil
-	}
-	targets, err := c.entities(src, line, "targets")
-	if err != nil {
-		return 0, err
-	}
-	var changed []*entity.Entity
-	for e := range c.present(targets) {
-		if c.env.Beings.SetSlot(e, slot.Number, s) {
-			changed = append(changed, e)
-		}
-	}
-	switch {
-	case len(changed) == 0:
-		return 0, command.Fail("commands.item.target.no_changed.known_item", label, slot.Name)
-	case counts && len(changed) == 1:
-		c.report(src, "commands.item.entity.replace.success.single.known_item", 1, c.nameOf(changed[0]), label)
-	case counts:
-		c.report(src, "commands.item.entity.replace.success.multiple.known_item", len(changed), label)
-	default:
-		key, who := c.about("commands.item.entity.set.success", changed)
-		c.report(src, key, who, label)
-	}
-	return len(changed), nil
 }

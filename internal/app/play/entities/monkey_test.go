@@ -22,6 +22,7 @@ type whim struct {
 	b     *lab
 	r     *rand.Rand
 	depth int
+	reels int
 }
 
 func (w *whim) answer() bool {
@@ -72,8 +73,14 @@ func (w *whim) Bending(_, _ *entity.Entity, _ *BowShot) bool            { return
 func (w *whim) Splashing(*entity.Entity, []Splash) bool                 { return w.answer() }
 func (w *whim) Consuming(*Player, *item.Stack, bool, **item.Stack) bool { return w.answer() }
 func (w *whim) Cracking(_, _ *entity.Entity, _ *float32) bool           { return w.answer() }
-func (w *whim) Rolls() bool                                             { return true }
-func (w *whim) Rolled(*entity.Entity, entity.Body)                      { w.answer() }
+func (w *whim) Fishing(_ *Player, c *Catch) bool {
+	if c.State == ReelIn {
+		w.reels++
+	}
+	return w.answer()
+}
+func (w *whim) Rolls() bool                        { return true }
+func (w *whim) Rolled(*entity.Entity, entity.Body) { w.answer() }
 func (w *whim) Targeting(_ *entity.Entity, to **entity.Entity, _ Aim) bool {
 	if p := w.b.players; w.r.IntN(20) == 0 && len(p) > 0 {
 		*to = p[w.r.IntN(len(p))].Entity
@@ -251,7 +258,7 @@ func (b *lab) magic(r *rand.Rand, at Place, some *entity.Entity) {
 	}
 	p := b.players[r.IntN(len(b.players))]
 	off := r.IntN(4) == 0
-	switch r.IntN(9) {
+	switch r.IntN(11) {
 	case 0, 1:
 		p.Inventory.Set(r.IntN(allSlots), b.stack("arrow", 5))
 		b.hold(p, oneOf("bread", "golden_apple", "chorus_fruit", "milk_bucket", "bow", "crossbow", "trident", "shield", "snowball", "leather_boots", "oak_boat", "splash_potion"), 1+r.Int32N(3))
@@ -275,6 +282,12 @@ func (b *lab) magic(r *rand.Rand, at Place, some *entity.Entity) {
 			b.hold(p, oneOf("cow_spawn_egg", "minecart", "oak_boat"), 2)
 			b.UseOn(p, off, block, geom.Face(r.IntN(6)), [3]float32{0.5, 1, 0.5})
 		}
+	case 9, 10:
+		p.Inventory.Set(p.slot(true), b.stack("fishing_rod", 1))
+		if _, h := b.bobber(p); h != nil && h.swims {
+			h.phase, h.left = phase(r.IntN(3)), 1+r.Int32N(3)
+		}
+		b.UseItem(p, true)
 	}
 }
 
@@ -353,6 +366,9 @@ func (b *lab) nonsense(r *rand.Rand, at Place, some *entity.Entity) {
 		l := b.Level(some)
 		before := b.rooms[l.Index].ents.Len()
 		at := entity.ChunkAt(some.Body.Pos)
+		if slices.ContainsFunc(l.Ents.InChunk(at), Fleeting) {
+			break // those do not come back
+		}
 		list := b.SaveChunk(l, at)
 		b.UnloadChunk(l, at)
 		for _, saved := range list {
@@ -449,9 +465,10 @@ func TestAnythingAtAnyTime(t *testing.T) {
 		r := rand.New(rand.NewPCG(seed, 5))
 		w := &whim{r: r}
 		b := newLab(t, func(e *Env) { e.Listener = w })
-		w.b = b
+		w.b, b.env.Loot = b, &testLoot{b: b}
 		b.addLevel("minecraft:the_nether", 1)
 		b.blocks.Fill(-22, 60, -22, 22, 62, 22, "stone")
+		b.blocks.Fill(-22, 62, 0, 22, 62, 22, "water")
 		for range 250 {
 			name := []string{"lava", "water", "fire", "cobweb", "powder_snow", "cactus", "magma_block", "slime_block", "stone", "bubble_column"}[r.IntN(10)]
 			b.blocks.Put(r.Int32N(44)-22, 62+r.Int32N(3), r.Int32N(44)-22, name)
@@ -469,6 +486,9 @@ func TestAnythingAtAnyTime(t *testing.T) {
 			}
 			b.pass(1)
 			b.check(step)
+		}
+		if w.reels == 0 {
+			t.Errorf("seed %d: nobody reels in", seed)
 		}
 	}
 }
