@@ -150,10 +150,11 @@ type Entities struct {
 	lawn      []bool                   // grass, by block
 	fodder    []bool                   // what sheep eat, by block
 	tracks    map[registry.State]*track
-	carriers  []registry.ID // entity types that carry something
-	jobs      []registry.ID // professions that blocks lead to, by block
-	habitats  []habitat     // by biome
-	largest   int32         // most beings of a kind that appear together
+	carriers  []registry.ID               // entity types that carry something
+	buckets   map[registry.ID]registry.ID // items that beings of a type fit into
+	jobs      []registry.ID               // professions that blocks lead to, by block
+	habitats  []habitat                   // by biome
+	largest   int32                       // most beings of a kind that appear together
 	rolling   loot.Context
 	parts     [][]any          // components of the plain items, by item and part
 	remedies  []remedy         // by status effect
@@ -238,6 +239,7 @@ func New(env Env) (*Entities, error) {
 	s.readStands()
 	s.readTracks()
 	s.readJobs()
+	s.readBuckets()
 	if err := s.readBreeds(); err != nil {
 		return nil, fmt.Errorf("animals of version %s: %w", env.Data.Version.Name, err)
 	}

@@ -98,6 +98,8 @@ type Beings interface {
 	Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity
 	// Hatch lets an animal or monster appear. why is a reason in the words of the plugin API. It fails when a plugin objects.
 	Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) bool
+	// Pour lets the being out of a bucket.
+	Pour(l *tick.Level, at geom.BlockPos, bucket item.Stack)
 	// Release lets one being out of a spawner when there is room for it.
 	Release(at Place, b *Brood) Birth
 	// Hang shows an item in the air that is going to fall. It is not saved. It returns nil in versions that do not have this.

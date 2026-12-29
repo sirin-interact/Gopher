@@ -3,6 +3,7 @@ package registry
 import (
 	"cmp"
 	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
@@ -65,6 +66,23 @@ type Dispense struct {
 // Is reports whether an entity type has or extends a class.
 func (t *EntityType) Is(class string) bool {
 	return t.Class == class || slices.Contains(t.Classes, class)
+}
+
+// Hatches returns the mob that comes out of a spawn egg, or None for everything else.
+func (d *Data) Hatches(item ID) ID { return d.mobIn(item, false) }
+
+// InBucket returns the mob in a bucket, or None for everything else.
+func (d *Data) InBucket(item ID) ID { return d.mobIn(item, true) }
+
+func (d *Data) mobIn(item ID, bucket bool) ID {
+	if item < 0 || int(item) >= len(d.Items) {
+		return None
+	}
+	about := &d.Items[item]
+	if kind := about.Entity; kind > 0 && int(kind) < len(d.Entities) && d.Entities[kind].Is("Mob") && strings.HasSuffix(string(about.Key), "_bucket") == bucket {
+		return kind
+	}
+	return None
 }
 
 // Fuel returns what item does as fuel, or false when it does not burn.

@@ -29,7 +29,7 @@ func (s *Entities) Dispense(kind string, d Dispenser) (left item.Stack, ok bool)
 	case "shoot_projectile":
 		return used, s.dispenseShot(d)
 	case "spawn_mob":
-		return used, s.Spawn(d.Level, s.data.Items[d.Item.Item].Entity, middle(front), Dispensed) != nil
+		return used, s.Hatch(d.Level, d.Item, middle(front), Dispensed) != nil
 	case "place_boat":
 		return used, s.dispenseBoat(d, front)
 	case "place_armor_stand":

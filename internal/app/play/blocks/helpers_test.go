@@ -308,6 +308,7 @@ type crowd struct {
 	types    *entity.Types
 	last     entity.ID
 	dropped  map[string]int32
+	poured   int
 	hung     int
 	popped   int // stacks
 	burning  bool
@@ -415,8 +416,9 @@ func (*crowd) Ignite(*entity.Entity, int32)     {}
 func (c *crowd) InPortal(*entity.Entity, Place) { c.portals++ }
 func (*crowd) Douse(*entity.Entity) bool        { return false }
 
-func (*crowd) Dislodge(*entity.Entity) bool                 { return false }
-func (*crowd) Tie(*entity.Entity, geom.BlockPos, bool) bool { return false }
+func (*crowd) Dislodge(*entity.Entity) bool                  { return false }
+func (c *crowd) Pour(*tick.Level, geom.BlockPos, item.Stack) { c.poured++ }
+func (*crowd) Tie(*entity.Entity, geom.BlockPos, bool) bool  { return false }
 func (c *crowd) Signal(_ *tick.Level, at geom.BlockPos, side geom.Face) int {
 	if n, ok := c.frames[at]; ok && side == geom.East {
 		return n

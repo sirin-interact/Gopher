@@ -206,9 +206,12 @@ func (d *dispensing) emptyBucket() bool {
 			return false
 		}
 	default:
-		return false
+		if d.l.b.data.InBucket(d.stack.Item) == registry.None {
+			return false
+		}
+		fluid = k.water
 	}
-	if fluid != block.Air && (!d.l.inside(d.front()) || !d.l.pourInto(d.front(), fluid)) {
+	if fluid != block.Air && (!d.l.inside(d.front()) || !d.l.empty(d.front(), fluid, d.stack)) {
 		return false
 	}
 	d.spend(one(k.bucket))

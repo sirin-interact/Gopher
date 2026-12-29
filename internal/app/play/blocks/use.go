@@ -431,6 +431,8 @@ func (b *Blocks) Use(p Player, off bool) bool {
 		return l.pour(c, k.water)
 	case id == k.lavaBucket:
 		return l.pour(c, k.lava)
+	case b.data.InBucket(id) != registry.None:
+		return l.pour(c, k.water)
 	case id == k.bottle:
 		return l.fillBottle(c)
 	case b.data.Items[id].Block > 0 && b.kinds[b.data.Items[id].Block].is(floating):
@@ -525,12 +527,13 @@ func (l *level) pour(c *Click, fluid state) bool {
 	if s := l.get(at); !(t.Has(s, block.Waterlogged) && t.Liquid(fluid) == block.Water && !c.By.Sneaking()) && !t.Any(s, registry.Replaceable) {
 		at = block.Next(at, side)
 	}
+	full := c.Stack
 	s, ok := l.world.Get(at)
 	if !ok || !l.inside(at) || !c.By.Builds(at, fluid) || !l.b.env.Listener.Filling(c.By, l.place(at, s), side, false, c.Off) || l.get(at) != s {
 		l.b.correct(c.By, at)
 		return false
 	}
-	if !l.pourInto(at, fluid) {
+	if !l.empty(at, fluid, full) {
 		l.b.correct(c.By, at)
 		return false
 	}
@@ -538,8 +541,37 @@ func (l *level) pour(c *Click, fluid state) bool {
 	return true
 }
 
-// pourInto empties a bucket at a place. Water vanishes where it is too hot.
-func (l *level) pourInto(at pos, fluid state) bool {
+// empty lets everything out of a bucket: a fluid, and the being that swims in it. Some beings need no water.
+func (l *level) empty(at pos, fluid state, bucket item.Stack) bool {
+	b, sound := l.b, registry.ID(0)
+	kind := b.data.InBucket(bucket.Item)
+	if kind != registry.None {
+		sound = b.sounds.BucketEmptyFish
+		switch b.data.Entities[kind].Class {
+		case "Axolotl":
+			sound = b.sounds.BucketEmptyAxolotl
+		case "Tadpole":
+			sound = b.sounds.BucketEmptyTadpole
+		case "SulfurCube":
+			if !b.table.Any(l.get(at), registry.Replaceable|registry.Air) {
+				return false
+			}
+			l.sound(at, b.sounds.BucketEmptyCube, 1, 1, 0)
+			b.env.Beings.Pour(l.Level, at, bucket)
+			return true
+		}
+	}
+	if !l.pourInto(at, fluid, sound) {
+		return false
+	}
+	if kind != registry.None {
+		b.env.Beings.Pour(l.Level, at, bucket)
+	}
+	return true
+}
+
+// pourInto empties a bucket at a place. Water vanishes where it is too hot. sound is that of the bucket, 0 for the usual one.
+func (l *level) pourInto(at pos, fluid state, own registry.ID) bool {
 	t := l.b.table
 	s := l.get(at)
 	wet := t.Liquid(fluid) == block.Water
@@ -571,7 +603,9 @@ func (l *level) pourInto(at pos, fluid state) bool {
 		}
 	}
 	sound := l.b.sounds.BucketEmptyLava
-	if wet {
+	if own != 0 {
+		sound = own
+	} else if wet {
 		sound = l.b.sounds.BucketEmpty
 	}
 	l.sound(at, sound, 1, 1, 0)

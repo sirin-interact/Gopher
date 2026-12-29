@@ -465,7 +465,8 @@ func (t *thought) vanishes() bool {
 // remains reports whether a being never vanishes, whatever its species does.
 func (m *Mob) remains(e *entity.Entity) bool {
 	x, ok := m.Nature.(*Enderman)
-	return m.Stays || e.Vehicle != 0 || ok && x.Carries != 0
+	poured, _ := e.Extra.Bool(savedBucket)
+	return m.Stays || poured || e.Vehicle != 0 || ok && x.Carries != 0
 }
 
 func sq(v int32) float64 { return float64(v) * float64(v) }

@@ -162,6 +162,10 @@ const (
 	KindPlayerNameEntity        Kind = 254
 	KindDataRenewed             Kind = 300
 	KindPlayerSpectate          Kind = 301
+	KindBucketEntity            Kind = 330
+	KindSmashAttack             Kind = 331
+	KindSpinAttack              Kind = 332
+	KindRiptide                 Kind = 333
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -1773,3 +1777,41 @@ type PlayerSpectate struct { // event 301
 }
 
 func (*PlayerSpectate) Kind() Kind { return KindPlayerSpectate }
+
+type BucketEntity struct { // event 330
+	Cancel
+	P    int32
+	ID   int32
+	It   item.Stack
+	Made item.Stack
+	Hand uint8
+}
+
+func (*BucketEntity) Kind() Kind { return KindBucketEntity }
+
+type SmashAttack struct { // event 331
+	ID     int32
+	Target int32
+	It     item.Stack
+	Usual  bool
+	Result uint8 // mut
+}
+
+func (*SmashAttack) Kind() Kind { return KindSmashAttack }
+
+type SpinAttack struct { // event 332
+	Cancel
+	ID     int32
+	Target int32
+}
+
+func (*SpinAttack) Kind() Kind { return KindSpinAttack }
+
+type Riptide struct { // event 333
+	Cancel
+	P  int32
+	It item.Stack
+	V  geom.Vec3
+}
+
+func (*Riptide) Kind() Kind { return KindRiptide }

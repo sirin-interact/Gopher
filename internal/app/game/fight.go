@@ -154,11 +154,25 @@ func (g *Game) meet(p *person, m in.Interact) {
 	held := p.hand.Held(m.Off)
 	if g.api != nil && !g.api.Meeting(p.body, e, m) {
 		p.screen.Resend()
+		g.missed(p, e, held)
 		return
 	}
 	if e.Removed == entity.Alive && p.alive() && g.entities.Interact(p.body, e, entities.Touch{Off: m.Off, Sneaks: m.Sneaking, At: m.At}) {
 		g.used(p, m.Off)
 		g.progress.Touched(p.body, e, held)
+	} else {
+		g.missed(p, e, held)
+	}
+}
+
+// missed shows a being again that the client of a player has put into its bucket already.
+func (g *Game) missed(p *person, e *entity.Entity, held item.Stack) {
+	if held.Empty() || e.Removed != entity.Alive {
+		return
+	}
+	if _, _, ok := g.entities.Catches(held, e); ok {
+		g.publisher.Renew(g.entities.Level(e), e)
+		p.screen.Resend()
 	}
 }
 
