@@ -62,6 +62,7 @@ const (
 	kineticPart
 	readyPart
 	hornPart
+	omenPart
 	itemParts
 )
 
@@ -70,7 +71,7 @@ var partNames = [itemParts]key.Key{
 	"minecraft:death_protection", "minecraft:potion_contents", "minecraft:suspicious_stew_effects", "minecraft:charged_projectiles", "minecraft:potion_duration_scale",
 	"minecraft:written_book_content", "minecraft:custom_name", "minecraft:fireworks",
 	"minecraft:attack_range", "minecraft:piercing_weapon", "minecraft:kinetic_weapon", "minecraft:minimum_attack_charge",
-	"minecraft:instrument",
+	"minecraft:instrument", "minecraft:ominous_bottle_amplifier",
 }
 
 // readParts finds the components of the plain items.

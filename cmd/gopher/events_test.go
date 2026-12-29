@@ -124,6 +124,7 @@ func testEvents(t *testing.T, version string) {
 	x.vehicles()
 	x.missiles()
 	x.places()
+	x.hands()
 	if strings.Contains(r.output(), "wrong thread") || strings.Contains(r.output(), "Could not pass event") {
 		t.Error("an event did not work")
 	}

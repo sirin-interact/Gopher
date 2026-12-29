@@ -63,6 +63,7 @@ const (
 	forEver       int32 = 72000
 	spyglass      int32 = 1200
 	brushing      int32 = 200
+	omenLasts     int32 = 120000
 	brushEvery          = 10 // ticks, in the middle of which dust flies
 )
 
@@ -291,6 +292,9 @@ func (s *Entities) digestMeal(p *Player, st item.Stack) {
 	for c := range compounds(stew) {
 		x := Effect{ID: s.data.ID(effectTypes, canonical(first(c.String("id")))), Ticks: number(c, "duration", 160), Flags: Visible | Icon}
 		list = append(list, x)
+	}
+	if level, ok := nbt.AsInt64(s.part(st, omenPart)); ok {
+		list = append(list, Effect{ID: s.data.ID(effectTypes, "minecraft:bad_omen"), Level: int32(level), Ticks: omenLasts, Flags: Visible | Icon})
 	}
 	why := ByFood
 	switch s.data.Items[st.Item].Key {

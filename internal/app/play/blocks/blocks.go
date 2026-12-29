@@ -108,6 +108,10 @@ type Beings interface {
 	Ignite(e *entity.Entity, ticks int32)
 	// Afflict gives a being a status effect. Level counts from 0. The cause is one in the words of the plugin API.
 	Afflict(e *entity.Entity, effect key.Key, level, ticks int32, ambient bool, cause string)
+	// Omen reports whether a being brings a bad omen to a trial. A plain bad omen becomes one of trials.
+	Omen(e *entity.Entity) bool
+	// Dismiss takes a being out of the world, without its loot.
+	Dismiss(e *entity.Entity)
 	// Push changes the speed of an entity. The client of a player is told.
 	Push(e *entity.Entity, speed geom.Vec3)
 	// Lift moves an entity up a little, so that it does not get stuck in a block that grew.

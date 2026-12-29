@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -110,5 +111,20 @@ func TestTrialSpawners(t *testing.T) {
 		p.stand(0.5, 1, -30, 0, 0)
 		s.run(400)
 		s.expect(at, "trial_spawner[trial_spawner_state=waiting_for_players]")
+
+		// Somebody with a bad omen makes it harder, even while it rests or fights.
+		p.stand(0.5, 1, 0.5, 0, 0)
+		s.run(100)
+		s.expect(at, "trial_spawner[trial_spawner_state=active]")
+		s.crowd.omen = true
+		s.run(trialLooks)
+		if now, _ := s.l.Blocks.Get(at); !s.b.table.Is(now, block.Ominous) || len(mobs()) != 0 {
+			t.Errorf("the trial is not ominous, or has %d old mobs", len(mobs()))
+		}
+		n := len(s.crowd.hatched)
+		s.run(200)
+		if s.expect(at, "trial_spawner[trial_spawner_state=active,ominous=true]"); len(s.crowd.hatched) == n {
+			t.Error("the ominous trial has no mobs")
+		}
 	})
 }

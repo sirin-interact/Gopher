@@ -299,6 +299,7 @@ func (*news) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
 
 // crowd holds the entities.
 type crowd struct {
+	omen     bool
 	frames   map[pos]int                  // that look east
 	cargo    map[*entity.Entity]Inventory // of vehicles
 	scene    *scene
@@ -331,6 +332,8 @@ type flash struct {
 	rod bool
 }
 
+func (c *crowd) Omen(*entity.Entity) bool { return c.omen }
+func (c *crowd) Dismiss(e *entity.Entity) { c.Remove(nil, e) }
 func (c *crowd) Afflict(_ *entity.Entity, effect key.Key, _, _ int32, _ bool, _ string) {
 	c.ailing = append(c.ailing, effect)
 }
