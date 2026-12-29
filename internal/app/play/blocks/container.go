@@ -235,9 +235,6 @@ func (l *level) isVacant(p pos) bool {
 	return d == nil || isEmpty(d.Inventory)
 }
 
-// Sealed reports whether nobody has seen the loot yet.
-func (d *Storage) Sealed() bool { return d.table != "" }
-
 // storageAt returns the content of a container, after its loot was laid out.
 func (l *level) storageAt(p pos) *Storage { return l.storageFor(p, nil) }
 

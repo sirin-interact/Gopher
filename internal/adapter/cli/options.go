@@ -67,8 +67,8 @@ var options = []option{
 	{names: "--help -?", help: "show this help", apply: action(Help)},
 
 	{names: "--bonusChest", unused: notYet},
-	{names: "--server-name", value: "name", unused: notYet},
-	{names: "--serverId", value: "id", unused: notYet},
+	{names: "--server-name", value: "name", unused: meaningless},
+	{names: "--serverId", value: "id", unused: meaningless},
 	{names: "--jfrProfile", unused: meaningless},
 	{names: "--demo", unused: meaningless},
 	{names: "--export-config-docs", value: "folder", unused: meaningless},

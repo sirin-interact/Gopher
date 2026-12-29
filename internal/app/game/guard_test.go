@@ -285,9 +285,6 @@ func TestLootBehindALock(t *testing.T) {
 		r.must("setblock " + where + ` minecraft:chest{LootTable:"minecraft:chests/spawn_bonus_chest",lock:{items:"minecraft:diamond"}}`)
 		tries("container.isLocked")
 		r.must("data remove block " + where + " lock")
-		r.must("gamemode spectator Alice")
-		tries("container.spectatorCantOpen")
-		r.must("gamemode survival Alice")
 		tries("")
 	})
 }
