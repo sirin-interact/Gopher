@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -27,6 +28,10 @@ type opened struct {
 	request []byte
 	names   map[key.Key]string // of the dimensions, with those in the settings
 	begun   string             // the folder of its begun chunks
+
+	tidy  func() error  // removes what earlier worlds have left there
+	ready chan struct{} // closed after that
+	err   error         // of that, to be read afterwards
 }
 
 // told is what a JVM knows of the worlds.
@@ -51,7 +56,7 @@ func (h *Helper) news(t *told) (all net.Buffers) {
 	}
 	fresh := map[*opened][]key.Key{}
 	for name, w := range h.places {
-		if t.places[name] == nil {
+		if t.places[name] == nil && w.isReady() {
 			t.places[name] = w
 			fresh[w] = append(fresh[w], name)
 		}
@@ -66,12 +71,49 @@ func (h *Helper) news(t *told) (all net.Buffers) {
 	return all
 }
 
+func (w *opened) isReady() bool {
+	select {
+	case <-w.ready:
+		return true
+	default:
+		return false
+	}
+}
+
+// makeReady waits for the world that was opened before, because one may be the successor of the other.
+func (h *Helper) makeReady(w *opened, before <-chan struct{}) {
+	if before != nil {
+		<-before
+	}
+	w.err = w.tidy()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.edition++ // from now on a JVM may hear of it
+	close(w.ready)
+}
+
+// await returns when a JVM can work for a dimension.
+func (h *Helper) await(ctx context.Context, name key.Key) error {
+	h.mu.Lock()
+	w := h.places[name]
+	h.mu.Unlock()
+	if w == nil {
+		return ErrNoWorld
+	}
+	select {
+	case <-w.ready:
+		return w.err
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
+}
+
 func (h *Helper) describe(w World) (*opened, error) {
 	dimensions, ok := w.Settings.Compound("dimensions")
 	if !ok || !w.Settings.Has("seed") {
 		return nil, errors.New("the seed or the dimensions of the world are missing")
 	}
-	made, folders, seeds := &opened{world: w, names: map[key.Key]string{}}, map[string]string{}, nbt.NewCompound()
+	made, folders, seeds := &opened{world: w, names: map[key.Key]string{}, ready: make(chan struct{})}, map[string]string{}, nbt.NewCompound()
 	place := func(name key.Key, dimension string) (err error) {
 		made.names[name] = dimension
 		if w.Seeds != nil {
@@ -128,16 +170,20 @@ func (h *Helper) describe(w World) (*opened, error) {
 	if h.o.Plain {
 		packs = filepath.Join(root, "none")
 	}
-	from := dir
+	from, added := dir, func() error { return nil }
 	if w.Name != "" {
 		from = folders[string(w.Kind)]
-		if root, err = h.addedChunks(root, from); err != nil {
-			return nil, err
-		}
+		own, name := addedChunks(root, from)
+		all, fresh := filepath.Dir(own), isGone(from)
+		added = func() error { return h.keepAdded(all, own, name, fresh) }
+		root = own
 	}
-	begun, err := h.begunChunks(root, from, settings)
-	if err != nil {
-		return nil, err
+	begun := begunChunks(root, from, settings)
+	made.tidy = func() error {
+		if err := added(); err != nil {
+			return err
+		}
+		return h.dropOthers(root, begun)
 	}
 	request := appendCompound(nil, settings)
 	request = appendCompound(request, level)
@@ -169,39 +215,53 @@ func (s Seeds) add(to *nbt.Compound, dimension string) {
 	}
 }
 
-// addedChunks returns the folder for the begun chunks of a world besides the level. Those of worlds that somebody has deleted go.
-func (h *Helper) addedChunks(root, world string) (string, error) {
+// addedChunks returns the folder for the begun chunks of a world besides the level, and what the place file in it says.
+func addedChunks(root, world string) (own, name string) {
 	root = filepath.Join(root, addedFolder)
-	name := relative(root, world)
+	name = relative(root, world)
 	sum := sha256.Sum256([]byte(name))
-	own := filepath.Join(root, fmt.Sprintf("%x", sum[:8]))
+	return filepath.Join(root, fmt.Sprintf("%x", sum[:8])), name
+}
+
+// isGone reports whether a world has no chunks, because it is new or somebody has deleted it.
+func isGone(world string) bool {
+	_, err := os.Stat(filepath.Join(world, "region"))
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// keepAdded makes the folder of addedChunks. Those of worlds that somebody has deleted go, and so does what a fresh world finds there.
+func (h *Helper) keepAdded(root, own, name string, fresh bool) error {
 	others, err := filepath.Glob(filepath.Join(root, "*", placeFile))
 	if err != nil {
-		return "", err
+		return err
 	}
 	for _, file := range others {
-		of, err := os.ReadFile(file)
-		if err != nil || filepath.Dir(file) != own && h.uses(filepath.Dir(file)) {
-			continue
-		}
-		at := filepath.FromSlash(string(of))
-		if !filepath.IsAbs(at) {
-			at = filepath.Join(root, at)
-		}
-		if _, err := os.Stat(filepath.Join(at, "region")); !errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
 		if filepath.Dir(file) == own {
+			if !fresh { // the server may have saved chunks since it was opened
+				continue
+			}
 			h.ended(own)
+		} else {
+			of, err := os.ReadFile(file)
+			if err != nil || h.uses(filepath.Dir(file)) {
+				continue
+			}
+			at := filepath.FromSlash(string(of))
+			if !filepath.IsAbs(at) {
+				at = filepath.Join(root, at)
+			}
+			if !isGone(at) {
+				continue
+			}
 		}
 		if err := os.RemoveAll(filepath.Dir(file)); err != nil {
 			h.o.Log.Warn("Cannot remove the begun chunks of a world that is gone", "error", err)
 		}
 	}
 	if err := os.MkdirAll(own, 0o755); err != nil {
-		return "", err
+		return err
 	}
-	return own, os.WriteFile(filepath.Join(own, placeFile), []byte(name), 0o644)
+	return os.WriteFile(filepath.Join(own, placeFile), []byte(name), 0o644)
 }
 
 func (h *Helper) uses(begun string) bool {
@@ -223,13 +283,17 @@ func relative(root, dir string) string {
 	return filepath.ToSlash(dir)
 }
 
-// begunChunks returns the folder for chunks that are only begun. They fit no other world, so those of another one are removed.
-func (h *Helper) begunChunks(root, world string, settings *nbt.Compound) (string, error) {
+// begunChunks returns the folder for chunks that are only begun.
+func begunChunks(root, world string, settings *nbt.Compound) string {
 	sum := sha256.Sum256(nbt.Encode([]byte(relative(root, world)), "", sorted(settings).(*nbt.Compound)))
-	folder := filepath.Join(root, fmt.Sprintf("terrain-%x", sum[:6]))
+	return filepath.Join(root, fmt.Sprintf("terrain-%x", sum[:6]))
+}
+
+// dropOthers removes the begun chunks of other worlds, because they fit no other one.
+func (h *Helper) dropOthers(root, folder string) error {
 	others, err := filepath.Glob(filepath.Join(root, "terrain-*"))
 	if err != nil {
-		return "", err
+		return err
 	}
 	for _, other := range others {
 		if other != folder {
@@ -239,7 +303,7 @@ func (h *Helper) begunChunks(root, world string, settings *nbt.Compound) (string
 			}
 		}
 	}
-	return folder, nil
+	return nil
 }
 
 // sorted returns a copy with all keys in order, because every server saves them in another one.
