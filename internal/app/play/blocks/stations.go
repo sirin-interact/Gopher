@@ -246,24 +246,32 @@ func useComposterWith(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	if l.b.table.Get(s, block.Level) < compostFull {
-		l.compost(p, s, c.Stack)
+		if !l.compost(p, s, c.Stack.WithCount(1), c.By.Body()) {
+			return refused
+		}
 		l.spend(c)
 	}
 	return done
 }
 
 // compost puts one item into a composter. The first layer always succeeds.
-func (l *level) compost(p pos, s state, waste item.Stack) bool {
+func (l *level) compost(p pos, s state, waste item.Stack, by being) bool {
 	compost, ok := l.b.env.Items.Compost(waste)
 	n := l.b.table.Get(s, block.Level)
 	if !ok || n >= compostFull {
 		return false
 	}
 	raised := n == 0 && compost.Chance > 0 || l.b.rand.Float64() < float64(compost.Chance)
-	up := int32(0)
+	layers, up := int32(0), int32(0)
 	if raised {
+		layers = max(int32(compost.Layers), 1)
+	}
+	if !l.b.env.Listener.Composting(l.place(p, s), waste, by, &layers) || l.get(p) != s {
+		return false
+	}
+	if layers > 0 {
 		up = 1
-		n = min(n+max(int(compost.Layers), 1), compostFull)
+		n = min(n+int(layers), compostFull)
 		s = l.b.table.With(s, block.Level, n)
 		l.set(p, s, notify)
 		if n == compostFull {

@@ -84,6 +84,7 @@ import org.bukkit.plugin.RegisteredListener;
 
 /** The way of events from the core to plugins and back. */
 final class EventChecks {
+    private static final Set<Integer> STATELY = Set.of(Events.NotePlays.NUMBER, Events.BeaconShines.NUMBER, Events.WorkBegins.NUMBER);
     /** The host deals with these itself, or they are about somebody whom it does not know here, see GuestChecks. */
     private static final Set<Integer> NOT_FOR_LISTENERS = Set.of(Events.PluginMessage.NUMBER, Events.MapRender.NUMBER, Events.GuestGone.NUMBER,
             Events.GuestClick.NUMBER, Events.GuestMessage.NUMBER, Events.GuestPack.NUMBER, Events.GuestSettings.NUMBER, Events.CookieAnswer.NUMBER, Events.HostReport.NUMBER);
@@ -131,9 +132,9 @@ final class EventChecks {
         return answer[0];
     }
 
-    /** Only the blocks of a real pack have the state that these events show. */
-    private static boolean lacksLecterns(EventSamples.Kind kind) {
-        return !Check.hasPack() && kind.name().startsWith("Lectern");
+    /** Only the blocks of a real pack have the states that these events show. */
+    private static boolean lacksForms(EventSamples.Kind kind) {
+        return !Check.hasPack() && (kind.name().startsWith("Lectern") || STATELY.contains(kind.number()));
     }
 
     /** The first versions do not have the event of the API for these. */
@@ -154,7 +155,7 @@ final class EventChecks {
                 continue;
             }
             if (kind.number() == Events.PlayerOpenSign.NUMBER || kind.number() == Events.LootRefill.NUMBER || kind.number() == Events.BlockLock.NUMBER // need the block entities of a real pack
-                    || lacksLecterns(kind) || isTooNew(kind)) {
+                    || lacksForms(kind) || isTooNew(kind)) {
                 continue;
             }
             Set<String> seen = new HashSet<>();
@@ -268,7 +269,7 @@ final class EventChecks {
         core.sendEverything(true);
         Set<String> ignored = new TreeSet<>();
         for (EventSamples.Kind kind : new EventSamples(LiveChecks.schema, core).kinds()) {
-            if (!kind.cancellable() || kind.number() == Events.PlayerOpenSign.NUMBER || lacksLecterns(kind) || isTooNew(kind)) {
+            if (!kind.cancellable() || kind.number() == Events.PlayerOpenSign.NUMBER || lacksForms(kind) || isTooNew(kind)) {
                 continue;
             }
             List<MemoryCore.Answer> answers = new ArrayList<>();

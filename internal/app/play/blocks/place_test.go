@@ -2,11 +2,13 @@ package blocks
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -339,7 +341,7 @@ func (r *refusing) Breaking(_ Player, b *Break) bool {
 	}
 	return !r.breaking
 }
-func (r *refusing) Placing(Player, Place, registry.State, geom.BlockPos, bool) bool {
+func (r *refusing) Placing(Player, Place, registry.State, []Change, geom.BlockPos, bool) bool {
 	return !r.placing
 }
 func (r *refusing) Using(Player, Place, *Click) (bool, bool) { return !r.using, true }
@@ -734,4 +736,66 @@ func TestPlacedInRealVersions(t *testing.T) {
 			s.expect(p3(0, 1, 3), c.beside)
 		}
 	})
+}
+
+// tailor hears whether blocks fit.
+type tailor struct {
+	Quiet
+	fits  []bool
+	other bool
+	more  []Change
+}
+
+func (x *tailor) Fitting(_ Player, _ Place, _, fits bool) bool {
+	x.fits = append(x.fits, fits)
+	return fits != x.other
+}
+
+func (x *tailor) Placing(_ Player, _ Place, _ registry.State, more []Change, _ geom.BlockPos, _ bool) bool {
+	x.more = more
+	return true
+}
+
+func TestListenersHearWhetherBlocksFit(t *testing.T) {
+	x := &tailor{}
+	s := newScene(t, func(e *Env) { e.Listener = x }).floor()
+	p := s.player()
+	p.stand(4.5, 1, 4.5, south, 60)
+	p.hold("oak_door", 5)
+	p.clickAt(p3(3, 0, 3), geom.Up, 0.5, 1, 0.5)
+	s.expect(p3(3, 1, 3), "oak_door")
+	if len(x.fits) != 1 || !x.fits[0] || len(x.more) != 1 || x.more[0].Pos != p3(3, 2, 3) {
+		t.Errorf("a door fits %v, and with it come %v", x.fits, x.more)
+	}
+	x.other = true
+	p.hold("torch", 5)
+	s.put(p3(2, 1, 2), "oak_fence")
+	p.clickAt(p3(5, 0, 3), geom.Up, 0.5, 1, 0.5)
+	s.expect(p3(5, 1, 3), "air")
+	p.hold("wheat_seeds", 5)
+	p.clickAt(p3(5, 0, 3), geom.Up, 0.5, 1, 0.5)
+	s.expect(p3(5, 1, 3), "wheat")
+	if want := []bool{true, true, false}; !slices.Equal(x.fits, want) {
+		t.Errorf("the blocks fit %v, not %v", x.fits, want)
+	}
+}
+
+// lamplighter hears of beacons.
+type lamplighter struct {
+	Quiet
+	on []bool
+}
+
+func (x *lamplighter) Shining(_ Place, on bool) { x.on = append(x.on, on) }
+
+func TestListenersHearOfBeacons(t *testing.T) {
+	x := &lamplighter{}
+	s := newScene(t, func(e *Env) { e.Listener = x }).floor()
+	s.fill(p3(2, 1, 2), p3(4, 1, 4), "iron_block")
+	s.put(p3(3, 2, 3), "beacon")
+	s.run(beaconEvery + 1)
+	s.b.Set(s.l.Level, p3(3, 2, 3), block.Air, true)
+	if !slices.Equal(x.on, []bool{true, false}) {
+		t.Errorf("a beacon shines %v", x.on)
+	}
 }

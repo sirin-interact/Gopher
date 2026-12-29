@@ -228,7 +228,7 @@ func (x *diligent) byListening() {
 			with.main = item.Stack{Item: id, Count: 1}
 		}
 		x.blocks.Set(at, state)
-		x.Ground(nil).Placing(with, blocks.Place{Level: x.level, Pos: at, State: state}, 0, at, false)
+		x.Ground(nil).Placing(with, blocks.Place{Level: x.level, Pos: at, State: state}, 0, nil, at, false)
 		x.turn()
 	}
 	for kind := range x.kinds {

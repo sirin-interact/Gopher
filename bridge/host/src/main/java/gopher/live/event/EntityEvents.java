@@ -1,15 +1,18 @@
 package gopher.live.event;
 
+import com.destroystokyo.paper.event.entity.ProjectileCollideEvent;
 import com.destroystokyo.paper.event.player.PlayerElytraBoostEvent;
 import com.google.common.base.Function;
 import gopher.gen.Blast;
 import gopher.gen.Bolt;
+import gopher.gen.DeathCry;
 import gopher.gen.Events;
 import gopher.gen.Pos;
 import gopher.live.Enums;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
+import gopher.live.world.Effects;
 import gopher.live.world.Places;
 import gopher.synth.Constructors;
 import gopher.value.block.BlockForms;
@@ -23,6 +26,10 @@ import java.util.List;
 import java.util.Map;
 import org.bukkit.ExplosionResult;
 import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
+import org.bukkit.Sound;
+import org.bukkit.SoundCategory;
 import org.bukkit.block.Block;
 import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.TrialSpawner;
@@ -85,10 +92,11 @@ import org.bukkit.inventory.ItemStack;
 /** What happens to entities. */
 final class EntityEvents {
     private static final DamageModifier[] MODIFIERS = DamageModifier.values();
-    private static final ExplosionResult[] BLASTS =
+    static final ExplosionResult[] BLASTS =
             Enums.table(ExplosionResult.class, Blast.values(), ExplosionResult.DESTROY);
     private static final LightningStrikeEvent.Cause[] BOLTS =
             Enums.table(LightningStrikeEvent.Cause.class, Bolt.values(), LightningStrikeEvent.Cause.UNKNOWN);
+    private static final SoundCategory[] SOURCES = SoundCategory.values();
     private static final MethodHandle VEHICLE_DAMAGE = Constructors.of(MethodType.methodType(
             VehicleDamageEvent.class, Vehicle.class, DamageSource.class, Entity.class, double.class));
 
@@ -110,7 +118,7 @@ final class EntityEvents {
         bridge.on(Events.SpawnerSpawn.NUMBER, EntityEvents::released, SpawnerSpawnEvent.class,
                 TrialSpawnerSpawnEvent.class, EntitySpawnEvent.class);
         bridge.on(Events.EntityRegainHealth.NUMBER, EntityEvents::healed, EntityRegainHealthEvent.class);
-        bridge.on(Events.ProjectileHit.NUMBER, EntityEvents::hit, ProjectileHitEvent.class);
+        bridge.on(Events.ProjectileHit.NUMBER, EntityEvents::hit, ProjectileCollideEvent.class, ProjectileHitEvent.class);
         bridge.on(Events.VehicleDamage.NUMBER, EntityEvents::vehicleDamaged, VehicleDamageEvent.class);
         bridge.on(Events.EntityInteract.NUMBER, EntityEvents::interacted, EntityInteractEvent.class);
         bridge.on(Events.EntityTarget.NUMBER, EntityEvents::targeted, EntityTargetEvent.class);
@@ -153,7 +161,7 @@ final class EntityEvents {
             }
         }
         EntityDamageEvent event = direct != null
-                ? new EntityDamageByEntityEvent(direct, entity, cause, source, parts, shares, false)
+                ? new EntityDamageByEntityEvent(direct, entity, cause, source, parts, shares, e.crit())
                 : block != null ? new EntityDamageByBlockEvent(block, block.getState(), entity, cause, source, parts, shares)
                 : new EntityDamageEvent(entity, cause, source, parts, shares);
         event.setCancelled(e.refused());
@@ -210,15 +218,42 @@ final class EntityEvents {
     }
 
     private static void died(Events.EntityDeath e) {
-        Entity by = Wire.entity(e.by());
         List<ItemStack> drops = Wire.items(e.drops());
         EntityDeathEvent event = new EntityDeathEvent(Wire.entity(e.id(), LivingEntity.class),
-                DamageSources.of(Registries.DAMAGE.get(e.type()), by, by, null), drops, e.xp());
+                Wire.source(e.type(), e.by(), e.direct(), e.at()), drops, e.xp());
+        DeathCry cry = lend(event, e.cry());
+        if (e.health() > 0) {
+            event.setReviveHealth(e.health());
+        }
         EventBridge.call(e, event);
         e.drops(Wire.wire(event.getDrops()));
         if (event.getDroppedExp() != e.xp()) {
             e.xp(event.getDroppedExp());
         }
+        if (event.getReviveHealth() != e.health()) {
+            e.health(event.getReviveHealth());
+        }
+        DeathCry now = cry(event);
+        if (!now.equals(cry)) {
+            e.cry(now);
+        }
+    }
+
+    /** Lets handlers find the sound of a death. Returns it as it comes back when nobody changes it. */
+    static DeathCry lend(EntityDeathEvent event, DeathCry cry) {
+        event.setShouldPlayDeathSound(cry.plays());
+        NamespacedKey name = cry.name().isEmpty() ? null : NamespacedKey.fromString(cry.name());
+        event.setDeathSound(name == null ? null : Registry.SOUND_EVENT.get(name));
+        event.setDeathSoundCategory(SOURCES[cry.source()]);
+        event.setDeathSoundVolume(cry.volume());
+        event.setDeathSoundPitch(cry.pitch());
+        return cry(event);
+    }
+
+    static DeathCry cry(EntityDeathEvent event) {
+        Sound sound = event.getDeathSound();
+        return new DeathCry(event.shouldPlayDeathSound(), sound == null ? "" : Effects.nameOf(sound),
+                event.getDeathSoundCategory().ordinal(), event.getDeathSoundVolume(), event.getDeathSoundPitch());
     }
 
     private static void launched(Events.ProjectileLaunch e) {
@@ -257,10 +292,20 @@ final class EntityEvents {
         }
     }
 
+    /** Old plugins know another event for entities that are hit. */
+    @SuppressWarnings("deprecation")
     private static void hit(Events.ProjectileHit e) {
         Projectile projectile = Wire.entity(e.id(), Projectile.class);
         Block block = Wire.block(projectile, e.block());
-        EventBridge.call(e, new ProjectileHitEvent(projectile, Wire.entity(e.hit()), block,
+        Entity target = Wire.entity(e.hit());
+        if (target != null && EventBridge.hasListener(ProjectileCollideEvent.getHandlerList())
+                && !EventBridge.call(e, new ProjectileCollideEvent(projectile, target))) {
+            return;
+        }
+        if (!EventBridge.hasListener(ProjectileHitEvent.getHandlerList())) {
+            return;
+        }
+        EventBridge.call(e, new ProjectileHitEvent(projectile, target, block,
                 block == null ? null : Places.face(e.face())));
     }
 
@@ -306,7 +351,8 @@ final class EntityEvents {
             hit[i] = Wire.entity(e.hit()[i], LivingEntity.class);
             affected.put(hit[i], e.intensity()[i]);
         }
-        PotionSplashEvent event = new PotionSplashEvent(potion, null, null, null, affected);
+        PotionSplashEvent event = new PotionSplashEvent(potion, Wire.entity(e.struck()),
+                Wire.block(potion, e.block()), Wire.face(e.face()), affected);
         EventBridge.call(e, event);
         double[] intensity = new double[hit.length];
         for (int i = 0; i < hit.length; i++) {
@@ -338,6 +384,10 @@ final class EntityEvents {
         EventBridge.call(e, event);
         if (event.shouldConsumeItem() != e.consume()) {
             e.consume(event.shouldConsumeItem());
+        }
+        int projectile = Entities.idOf(event.getProjectile());
+        if (projectile != e.projectile()) {
+            e.projectile(projectile);
         }
     }
 

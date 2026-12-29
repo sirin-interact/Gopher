@@ -23,6 +23,9 @@ func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
 				p := pos{X: x, Y: y, Z: z}
 				s := lvl.get(p)
 				if k := lvl.kind(s); k.inside != nil && e.Removed == entity.Alive {
+					if b.hot&Insides != 0 && (!b.env.Listener.Crossing(e, lvl.place(p, s)) || e.Removed != entity.Alive || lvl.get(p) != s) {
+						continue
+					}
 					was := b.deed
 					b.deed = deed{e, p}
 					k.inside(lvl, p, s, e)

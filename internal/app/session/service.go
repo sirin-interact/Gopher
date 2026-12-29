@@ -368,6 +368,9 @@ func (s *Service) Save(done func(error)) {
 	s.saves.flush(func(err error) { done(errors.Join(append(errs, err)...)) })
 }
 
+// SaveOne writes the data of one player in the background.
+func (s *Service) SaveOne(p *Player) { s.saves.put(p.profile.ID, s.opt.Game.Save(p.body)) }
+
 // Disconnect ends all sessions, also those that have not begun yet.
 func (s *Service) Disconnect(reason text.Text) {
 	s.sendAway(reason)

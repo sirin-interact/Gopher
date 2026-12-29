@@ -219,10 +219,18 @@ func (l *level) present(p pos, s state, v *vault) {
 	if table == "" {
 		table = v.table
 	}
+	all := l.rollAt(p, s, table)
+	var shown item.Stack
+	if len(all) > 0 {
+		shown = all[l.b.rand.IntN(len(all))]
+	}
+	if !l.b.env.Listener.Displaying(l.place(p, s), &shown) {
+		return
+	}
 	v.display = nil
-	if all := l.rollAt(p, s, table); len(all) > 0 && l.b.env.Goods != nil {
+	if !empty(shown) && l.b.env.Goods != nil {
 		one := l.b.env.Goods.Inventory(1)
-		one.Set(0, all[l.b.rand.IntN(len(all))])
+		one.Set(0, shown)
 		if list := one.Write(); list.Len() > 0 {
 			v.display = list.Items[0].(*nbt.Compound).Clone()
 			v.display.Delete("Slot")
@@ -231,11 +239,13 @@ func (l *level) present(p pos, s state, v *vault) {
 	l.refresh(p)
 }
 
-func (l *level) setVault(p pos, s state, to int, sound registry.ID) state {
-	next := l.b.table.With(s, block.VaultState, to)
-	l.set(p, next, notify)
+func (l *level) setVault(p pos, s state, to int, sound registry.ID, by Player) bool {
+	if !l.b.env.Listener.Turning(l.place(p, s), by, to) || l.get(p) != s {
+		return false
+	}
+	l.set(p, l.b.table.With(s, block.VaultState, to), notify)
 	l.sound(p, sound, 1, 0.8+l.b.rand.Float32()*0.4, 0)
-	return next
+	return true
 }
 
 func runVault(l *level, p pos, s state, e *world.BlockEntity) {
@@ -251,23 +261,25 @@ func runVault(l *level, p pos, s state, e *world.BlockEntity) {
 	switch t.Get(s, block.VaultState) {
 	case block.VaultInactive:
 		if l.newGuest(p, v, v.near) {
-			l.setVault(p, s, block.VaultActive, x.VaultWakes)
-			l.happen(p, "ANIMATION_VAULT_ACTIVATE", ominous, 0)
-			l.present(p, s, v)
+			if l.setVault(p, s, block.VaultActive, x.VaultWakes, nil) {
+				l.happen(p, "ANIMATION_VAULT_ACTIVATE", ominous, 0)
+				l.present(p, s, v)
+			}
 		}
 		v.resume = now + vaultLooks
 	case block.VaultActive:
 		if !l.newGuest(p, v, v.far) {
-			l.setVault(p, s, block.VaultInactive, x.VaultSleeps)
-			l.happen(p, "ANIMATION_VAULT_DEACTIVATE", ominous, 0)
-			v.display = nil
-			l.refresh(p)
+			if l.setVault(p, s, block.VaultInactive, x.VaultSleeps, nil) {
+				l.happen(p, "ANIMATION_VAULT_DEACTIVATE", ominous, 0)
+				v.display = nil
+				l.refresh(p)
+			}
 		} else {
 			l.present(p, s, v)
 		}
 		v.resume = now + vaultLooks
 	case block.VaultUnlocking:
-		l.setVault(p, s, block.VaultEjecting, x.VaultOpens)
+		l.setVault(p, s, block.VaultEjecting, x.VaultOpens, nil)
 		v.resume = now + vaultLooks
 	default:
 		if v.spoils == nil || v.given >= v.spoils.Len() {
@@ -276,7 +288,7 @@ func runVault(l *level, p pos, s state, e *world.BlockEntity) {
 			if l.newGuest(p, v, v.near) {
 				next = block.VaultActive
 			}
-			l.setVault(p, s, next, x.VaultShuts)
+			l.setVault(p, s, next, x.VaultShuts, nil)
 		} else {
 			next := v.spoils.Get(v.given)
 			l.eject(p, v.spoils.Take(v.given, next.Count))
@@ -307,6 +319,9 @@ func useVaultWith(l *level, p pos, s state, c *Click) result {
 	if len(spoils) == 0 || l.b.env.Goods == nil {
 		return passed
 	}
+	if !l.b.env.Listener.Ejecting(l.place(p, s), c.By, v.table, &spoils) || l.get(p) != s || l.vaultAt(p) != v {
+		return refused
+	}
 	l.spend(c)
 	spoils = spoils[:min(len(spoils), mostSpoils)]
 	v.spoils, v.given = l.b.env.Goods.Inventory(len(spoils)), 0
@@ -317,7 +332,7 @@ func useVaultWith(l *level, p pos, s state, c *Click) result {
 		v.served = slices.Delete(v.served, 0, len(v.served)-vaultRemember)
 	}
 	v.resume = l.world.Time + vaultUnlocks
-	l.setVault(p, s, block.VaultUnlocking, l.b.sounds.VaultTakesKey)
+	l.setVault(p, s, block.VaultUnlocking, l.b.sounds.VaultTakesKey, c.By)
 	return done
 }
 
@@ -605,8 +620,10 @@ func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 		d.left--
 		d.next = now + trialEjects
 		l.kept(p)
-		for _, x := range l.rollAt(p, s, d.reward) {
-			l.eject(p, x)
+		if spoils := l.rollAt(p, s, d.reward); l.b.env.Listener.Ejecting(l.place(p, s), nil, d.reward, &spoils) {
+			for _, x := range spoils {
+				l.eject(p, x)
+			}
 		}
 		l.sound(p, l.b.sounds.TrialEjects, 1, 1, 0)
 		l.happen(p, "ANIMATION_TRIAL_SPAWNER_EJECT_ITEM", 0, 0)

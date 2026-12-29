@@ -86,6 +86,9 @@ func (b *Brewing) Tick() Brewed {
 		if b.speed > 0 {
 			b.needed = int32(math.Ceil(float64(brewTicks / b.speed)))
 		}
+		if b.Listener != nil {
+			b.needed = max(b.Listener.Mixing(reagent, b.needed), 1)
+		}
 		b.left, b.reagent = b.needed, reagent.Item
 	default:
 		b.idle = b.Slots.Rev()

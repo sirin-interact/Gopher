@@ -54,7 +54,7 @@ type zone struct {
 func (z *zone) gather(players []*Player) {
 	z.feet, z.flocks = z.feet[:0], z.flocks[:0]
 	for _, p := range players {
-		if p.Mode != Spectator {
+		if p.Mode != Spectator && !p.Unnoticed {
 			z.feet = append(z.feet, foot{entity.ChunkAt(p.Body.Pos), p.Body.Pos})
 		}
 	}
@@ -574,6 +574,13 @@ func (w *worker) slimes(d *dice, at geom.BlockPos) bool {
 	return float64(at.Y) < set.Deep && d.below(10) == 0 && s.Slimes(r.Level, at.Chunk())
 }
 
+// stopped is a chunk where nothing of a category appears any more in a tick.
+type stopped struct {
+	clock uint64
+	chunk geom.ChunkPos
+	group uint8
+}
+
 // commitSpawn lets one being appear, if there is still room for it.
 func (s *Entities) commitSpawn(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
 	r, kind := s.rooms[l.Index], registry.ID(in.State)
@@ -589,7 +596,14 @@ func (s *Entities) commitSpawn(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
 		crowded = pushes(o)
 		return !crowded
 	})
-	if crowded || s.Spawn(l, kind, at, Naturally) == nil {
+	if crowded || r.stopped == (stopped{s.clock, in.Pos.Chunk(), group}) {
+		return
+	}
+	ok, stop := s.env.Listener.Planning(l, at, kind, Naturally, nil)
+	if stop {
+		r.stopped = stopped{s.clock, in.Pos.Chunk(), group}
+	}
+	if !ok || s.Spawn(l, kind, at, Naturally) == nil {
 		return
 	}
 	r.census.total[group]++
