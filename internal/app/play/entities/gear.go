@@ -244,6 +244,9 @@ func (s *Entities) dress(e *entity.Entity, l *Living, now func(slot uint8) item.
 		if told {
 			before = append(before, l.Gear[slot])
 		}
+		if l.dressed && st.Count > 0 && st.Item != l.Gear[slot].Item {
+			s.rustle(e, slot, st)
+		}
 		l.strip(slot)
 		for _, m := range s.modifiersOf(st) {
 			if m.slots>>slot&1 != 0 {
@@ -259,6 +262,7 @@ func (s *Entities) dress(e *entity.Entity, l *Living, now func(slot uint8) item.
 		l.Gear[slot] = st
 		changed = append(changed, out.EquipmentSlot{Slot: slot, Item: st})
 	}
+	l.dressed = true
 	if r := s.roomOf(e); changed != nil && r != nil && r.ents.ByID(e.ID) == e {
 		s.env.Audience.Watchers(e, &out.Equipment{ID: int32(e.ID), Slots: changed})
 		if told {
@@ -269,6 +273,22 @@ func (s *Entities) dress(e *entity.Entity, l *Living, now func(slot uint8) item.
 			s.env.Listener.Dressed(e, slots, before, now)
 		}
 	}
+}
+
+// rustle is the sound of something that is worn where it belongs.
+func (s *Entities) rustle(e *entity.Entity, slot uint8, st item.Stack) {
+	about := s.compoundPart(st, wornPart)
+	if about == nil {
+		return
+	}
+	if place, _ := about.String("slot"); place != gearNames[slot] {
+		return
+	}
+	name, ok := soundOf(first(about.Get("equip_sound")))
+	if !ok {
+		name = "minecraft:item.armor.equip_generic"
+	}
+	s.play(e, name, 1, 1, true)
 }
 
 func canonical(name string) key.Key {

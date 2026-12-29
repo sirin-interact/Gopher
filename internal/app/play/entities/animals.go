@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -375,7 +376,9 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 			return true
 		}
 	case s.isItem(st, "minecraft:bucket") && s.Types.Info(e.Type).Is("AbstractCow") && !m.Baby():
-		return s.milk(p, e, slot)
+		return s.milk(p, e, slot, "minecraft:milk_bucket", "minecraft:entity.cow.milk")
+	case s.isItem(st, "minecraft:bowl") && s.Types.Info(e.Type).Is("MushroomCow") && !m.Baby():
+		return s.milk(p, e, slot, "minecraft:mushroom_stew", "minecraft:entity.mooshroom.milk")
 	case s.data.Tagged(itemTypes, "minecraft:creeper_igniters", st.Item):
 		if x, ok := m.Nature.(*Creeper); ok {
 			x.Lit = true
@@ -408,12 +411,12 @@ func (s *Entities) feed(p *Player, e *entity.Entity, m *Mob, st item.Stack, use 
 	return true
 }
 
-func (s *Entities) milk(p *Player, e *entity.Entity, slot int) bool {
-	full := s.data.ID(itemTypes, "minecraft:milk_bucket")
+func (s *Entities) milk(p *Player, e *entity.Entity, slot int, what, sound key.Key) bool {
+	full := s.data.ID(itemTypes, what)
 	if full == registry.None {
 		return false
 	}
-	s.play(e, "minecraft:entity.cow.milk", 1, 1, true)
+	s.play(e, sound, 1, 1, true)
 	return s.swap(p, slot, item.Stack{Item: full, Count: 1})
 }
 

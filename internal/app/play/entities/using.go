@@ -432,9 +432,6 @@ func (s *Entities) putOn(p *Player, slot int, st item.Stack) bool {
 		p.Inventory.Set(slot, was)
 	}
 	p.Inventory.Set(to, st.WithCount(1))
-	if name, ok := soundOf(first(about.Get("equip_sound"))); ok {
-		s.play(p.Entity, name, 1, 1, true)
-	}
 	return true
 }
 

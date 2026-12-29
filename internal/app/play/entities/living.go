@@ -27,6 +27,7 @@ type Living struct {
 	Lungs              int32                 // the most air it has, 0 for the usual
 	Shock              int32                 // ticks after a hit in which others count less, 0 for the usual, -1 for none
 	Aloof              bool                  // it pushes nobody and nobody pushes it
+	dressed            bool                  // what it puts on from now on can be heard
 
 	ailments []ailment       // by id
 	listed   *entity.Entity  // its place in the list of those with effects

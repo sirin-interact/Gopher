@@ -215,7 +215,19 @@ func TestArmorIsPutOn(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	b.hold(p, "leather_boots", 1)
+	b.pass(1)
+	b.audience.near = nil
 	equal(t, "puts boots on", b.UseItem(p, false), true)
+	b.pass(1)
+	if m, ok := last[*out.Sound](b.audience.near); !ok || m.ID != b.data.ID("minecraft:sound_event", "minecraft:item.armor.equip_generic") {
+		t.Errorf("boots sound like %+v", m)
+	}
+	b.audience.near = nil
+	p.Inventory.Set(inventorySlots[Chest], b.stack("leather_boots", 1))
+	if b.pass(1); count[*out.Sound](b.audience.near) != 0 {
+		t.Error("boots on the chest can be heard")
+	}
+	p.Inventory.Set(inventorySlots[Chest], item.Stack{})
 	equal(t, "boots", p.Inventory.Get(inventorySlots[Feet]), b.stack("leather_boots", 1))
 	equal(t, "hand", p.Inventory.Get(p.Held), item.Stack{})
 	b.hold(p, "iron_boots", 1)

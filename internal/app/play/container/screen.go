@@ -357,5 +357,36 @@ func (s *Screen) SwapHands() {
 	s.Inv.Set(inventory.Offhand, main)
 }
 
+// Clear takes away up to most items that match, all when it is negative, and only counts them when it is 0. What the player crafts with
+// and what the cursor holds belong to it.
+func (s *Screen) Clear(match func(item.Stack) bool, most int) (count int) {
+	take := func(x item.Stack) int32 {
+		if x.Empty() || !match(x) {
+			return 0
+		}
+		n := x.Count
+		if most > 0 {
+			n = min(n, int32(most-count))
+		}
+		count += int(n)
+		return n
+	}
+	for _, v := range [...]*inventory.Inventory{s.Inv, s.own.crafts.in} {
+		for i := range v.Len() {
+			if n := take(v.Get(i)); n > 0 && most != 0 {
+				v.Take(i, n)
+			}
+		}
+	}
+	if w := s.Window(); !w.Carried.Empty() {
+		if n := take(w.Carried); n > 0 && most != 0 {
+			if w.Carried.Count -= n; w.Carried.Count <= 0 {
+				w.Carried = item.Stack{}
+			}
+		}
+	}
+	return count
+}
+
 // SetCursor replaces what the cursor holds. What it held is gone.
 func (s *Screen) SetCursor(x item.Stack) { s.Window().Carried = x }

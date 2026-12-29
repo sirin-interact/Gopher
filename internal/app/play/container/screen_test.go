@@ -475,3 +475,27 @@ func (j *judge) Making(*Window, *item.Stack, bool) {}
 func (j *judge) Offering(*Window, item.Stack, int32, []Offer) bool { return true }
 
 func (j *judge) Enchanting(*Window, item.Stack, int32, *int32, *[]enchant.Level) bool { return true }
+
+func TestClear(t *testing.T) {
+	p := newTest(t)
+	coal := p.of("coal", 1).Item
+	is := func(x item.Stack) bool { return x.Item == coal }
+	fill := func() {
+		p.Inv.Set(0, p.of("coal", 3))
+		p.Inv.Set(1, p.of("stick", 5))
+		p.own.crafts.in.Set(2, p.of("coal", 4))
+		p.SetCursor(p.of("coal", 5))
+	}
+	fill()
+	for _, x := range []struct{ most, cleared, left int }{{0, 12, 12}, {8, 8, 4}, {-1, 4, 0}, {-1, 0, 0}} {
+		if n := p.Clear(is, x.most); n != x.cleared {
+			t.Errorf("%d of at most %d were cleared, want %d", n, x.most, x.cleared)
+		}
+		if n := p.Clear(is, 0); n != x.left {
+			t.Errorf("%d are left, want %d", n, x.left)
+		}
+	}
+	if p.Inv.Get(1).Count != 5 || !p.Window().Carried.Empty() {
+		t.Errorf("left %+v and %+v", p.Inv.Get(1), p.Window().Carried)
+	}
+}
