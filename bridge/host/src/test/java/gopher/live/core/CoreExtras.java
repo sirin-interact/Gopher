@@ -33,6 +33,7 @@ public final class CoreExtras {
     private final Map<Integer, Compound> offers = new HashMap<>();
     private final Map<Integer, int[]> trades = new HashMap<>();
     private final Set<Pos> lids = new HashSet<>();
+    private final Map<String, byte[]> structures = new HashMap<>();
     private float rate = 20;
     private boolean frozen;
     private int power;
@@ -194,6 +195,23 @@ public final class CoreExtras {
                     default -> { }
                 }
                 out.bool(frozen);
+            }
+            case 700 -> out.opt(structures.get(in.str()), Out::bytes);
+            case 701 -> {
+                String name = in.str();
+                byte[] file = in.opt(In::bytes);
+                if (file == null) {
+                    structures.remove(name);
+                } else {
+                    structures.put(name, file);
+                }
+            }
+            case 702 -> {
+                long ticket = in.i64();
+                in.bytes();
+                out.i64(ticket + 1); // asks three times
+                out.bool(ticket == 3);
+                out.bytes(new byte[0]);
             }
             default -> throw MemoryCore.error(Err.UNSUPPORTED, "op " + op);
         }

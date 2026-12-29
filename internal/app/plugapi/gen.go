@@ -207,6 +207,12 @@ type Pace struct {
 	Sprint int32
 }
 
+type Renewal struct {
+	Ticket int64
+	Done   bool
+	File   []byte
+}
+
 type Err uint8
 
 const (
@@ -1315,6 +1321,9 @@ type Core interface {
 	BlockSetBiomes(w int32, x int32, y int32, z int32, biomes []byte) error                                                     // op 621, main, loads
 	TickPace() (Pace, error)                                                                                                    // op 640, sync
 	TickChange(what uint8, v float32) (bool, error)                                                                             // op 641, sync
+	StructureGet(name string) (*[]byte, error)                                                                                  // op 700, sync
+	StructurePut(name string, file *[]byte) error                                                                               // op 701, main
+	StructureRenew(ticket int64, file []byte) (Renewal, error)                                                                  // op 702, sync
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1665,3 +1674,6 @@ func (Unsupported) ServerKeep([16]byte, any) (ret bool, err error)          { re
 func (Unsupported) BlockSetBiomes(int32, int32, int32, int32, []byte) error { return ErrUnsupported }
 func (Unsupported) TickPace() (ret Pace, err error)                         { return ret, ErrUnsupported }
 func (Unsupported) TickChange(uint8, float32) (ret bool, err error)         { return ret, ErrUnsupported }
+func (Unsupported) StructureGet(string) (ret *[]byte, err error)            { return ret, ErrUnsupported }
+func (Unsupported) StructurePut(string, *[]byte) error                      { return ErrUnsupported }
+func (Unsupported) StructureRenew(int64, []byte) (ret Renewal, err error)   { return ret, ErrUnsupported }

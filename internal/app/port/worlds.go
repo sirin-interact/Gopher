@@ -43,3 +43,12 @@ type WorldState struct {
 	Difficulty uint8
 	Begun      bool // the spawn has been chosen
 }
+
+// StructureStore keeps the structures that players and plugins save in the world. A LevelStore may implement it. Its methods
+// wait for the disk, and any goroutine may call them.
+type StructureStore interface {
+	// ReadStructure returns nil when there is no such file.
+	ReadStructure(name key.Key) ([]byte, error)
+	WriteStructure(name key.Key, file []byte) error
+	Structures() []key.Key
+}

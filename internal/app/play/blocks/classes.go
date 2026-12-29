@@ -345,7 +345,7 @@ var classes = map[string]behavior{
 	"BeaconBlock":  {use: opening(Beacon), entity: newBeacon, read: readBeacon, run: runBeacon, removed: removedBeacon},
 	"ConduitBlock": {place: placeSoaked, run: runConduit},
 	"SpawnerBlock": {entity: newCage, read: readCage, run: runCage, useWith: useCageWith, event: silentEvent}, "TrialSpawnerBlock": {entity: newTrial, read: readTrial, run: runTrial, useWith: useTrialWith},
-	"VaultBlock": {place: placeToward, entity: newVault, read: readVault, run: runVault, useWith: useVaultWith, emptied: spillVault}, "StructureBlock": inert,
+	"VaultBlock": {place: placeToward, entity: newVault, read: readVault, run: runVault, useWith: useVaultWith, emptied: spillVault}, "StructureBlock": {update: updateStructure},
 	"CommandBlock": {
 		place: placeTowardAny, followed: followCommand, entity: newCommand, read: readCommand, update: updateCommand, tick: tickCommand, measure: commandMeasure,
 		use: useCommand, traits: keepsEntity,

@@ -230,10 +230,36 @@ type Levels struct {
 
 	mu    sync.Mutex
 	saved map[savedKey]*nbt.Compound
+	files map[key.Key][]byte // of structures
 	open  bool
 }
 
-var _ port.LevelStore = (*Levels)(nil)
+var (
+	_ port.LevelStore     = (*Levels)(nil)
+	_ port.StructureStore = (*Levels)(nil)
+)
+
+func (l *Levels) ReadStructure(name key.Key) ([]byte, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.files[name], nil
+}
+
+func (l *Levels) WriteStructure(name key.Key, file []byte) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.files == nil {
+		l.files = map[key.Key][]byte{}
+	}
+	l.files[name] = file
+	return nil
+}
+
+func (l *Levels) Structures() []key.Key {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Sorted(maps.Keys(l.files))
+}
 
 func (l *Levels) Open(context.Context) (*port.LevelInfo, error) {
 	l.mu.Lock()

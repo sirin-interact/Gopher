@@ -69,6 +69,8 @@ type Game struct {
 	Atlas  *cartography.Atlas // nil when there are no maps
 	Maps   container.Maps     // for cartography tables, which only make copies without them
 	Boards *boards.Boards
+	// Structures may be nil.
+	Structures Structures
 	Seat   func(*entities.Player) boards.Seat // who sees a board
 
 	Level   func() *port.LevelInfo // while a level is open
@@ -238,6 +240,7 @@ type API struct {
 	arriving     []*entity.Entity // plugins are being asked whether they may appear
 	era          int              // counts the plugin hosts
 	rights       map[string]string
+	chores       chores
 	motd         *string // that a plugin has set
 
 	revisions revisions

@@ -61,7 +61,9 @@ type Env struct {
 	Frozen []string
 	// Feat hears of what players can be proud of. by is who or what is at work, nil for a machine. It may be nil.
 	Feat func(at Place, what Feat, by *entity.Entity, name key.Key, n int)
-	Seed uint64
+	// Structures works a structure block that got power. It may be nil.
+	Structures func(l *tick.Level, at geom.BlockPos)
+	Seed       uint64
 }
 
 type Logger interface {
@@ -271,6 +273,10 @@ type Blocks struct {
 	before   Cells        // buffer
 	owners   []uint16     // buffer
 
+	lays       []*laying // structures on their way into the world, the first one at work
+	laid       int       // blocks of them in this tick
+	busyLaying bool
+
 	reactions []reaction // by state
 }
 
@@ -340,6 +346,7 @@ func (b *Blocks) Install(e Engine, workers int) {
 	e.AddSerial(tick.Resting(system{"block ticks", b.runBlockTicks}))
 	e.AddSerial(tick.Resting(system{"fluid ticks", b.runFluidTicks}))
 	e.AddSerial(system{"digging", b.advanceDigging})
+	e.AddSerial(system{"structures", b.runLays})
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(randomTicks{b}))
 	e.AddCommit(tick.RandomTicks, tick.Resting(system{"random ticks", b.runRandomTicks}))
 	e.AddCommit(tick.BlockEvents, tick.Resting(system{"block events", b.runBlockEvents}))

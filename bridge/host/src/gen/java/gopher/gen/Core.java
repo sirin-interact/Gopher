@@ -2333,4 +2333,35 @@ public final class Core {
         In ans = port.call(641);
         return ans.bool();
     }
+
+    /** Op 700, sync. */
+    public byte[] structureGet(String name) {
+        Stack.check(700);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.str(name);
+        In ans = port.call(700);
+        return ans.opt(In::bytes);
+    }
+
+    /** Op 701, main. */
+    public void structurePut(String name, byte[] file) {
+        Stack.check(701);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.str(name);
+        req.opt(file, Out::bytes);
+        port.call(701);
+    }
+
+    /** Op 702, sync. */
+    public Renewal structureRenew(long ticket, byte[] file) {
+        Stack.check(702);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i64(ticket);
+        req.bytes(file);
+        In ans = port.call(702);
+        return Renewal.read(ans);
+    }
 }

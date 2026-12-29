@@ -106,6 +106,7 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 		return nil, err
 	}
 	g.atlas.Open(saved)
+	g.templates.open()
 	s.info = info
 	return info, nil
 }

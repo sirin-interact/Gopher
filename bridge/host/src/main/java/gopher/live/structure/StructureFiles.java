@@ -1,5 +1,7 @@
 package gopher.live.structure;
 
+import gopher.gen.Renewal;
+import gopher.live.Live;
 import gopher.live.structure.HostStructure.Body;
 import gopher.live.structure.HostStructure.Cell;
 import gopher.value.Values;
@@ -9,15 +11,17 @@ import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.util.BlockVector;
 import org.bukkit.util.Vector;
@@ -28,18 +32,37 @@ final class StructureFiles {
     /** Since 26.3 blocks are written in another way. */
     private static final int SHORT_BLOCKS = 777;
 
+    private static final byte[] NOTHING = new byte[0];
+    private static final long PAUSE = TimeUnit.MILLISECONDS.toNanos(1);
+
     private StructureFiles() {}
 
-    static HostStructure read(InputStream in) throws IOException {
-        byte[] bytes = in.readAllBytes();
+    @SuppressWarnings("deprecation")
+    static HostStructure read(byte[] file) throws IOException {
+        byte[] bytes = file;
         if (bytes.length > 1 && (bytes[0] & 0xFF) == 0x1F && (bytes[1] & 0xFF) == 0x8B) {
             bytes = new GZIPInputStream(new ByteArrayInputStream(bytes)).readAllBytes();
         }
         try {
-            return read(NbtReader.file(bytes));
+            Compound form = NbtReader.file(bytes);
+            if (form.integer("DataVersion", 0) < Bukkit.getUnsafe().getDataVersion()) {
+                byte[] renewed = renew(bytes);
+                form = renewed.length == 0 ? form : NbtReader.file(renewed);
+            }
+            return read(form);
         } catch (NbtException | ClassCastException | IndexOutOfBoundsException e) {
             throw new IOException("this is not a structure", e);
         }
+    }
+
+    /** Has the server bring an old file up to date. The answer is empty when it is good as it is. */
+    private static byte[] renew(byte[] file) {
+        Renewal renewal = Live.core().structureRenew(0, file);
+        while (!renewal.done()) {
+            LockSupport.parkNanos(PAUSE);
+            renewal = Live.core().structureRenew(renewal.ticket(), NOTHING);
+        }
+        return renewal.file();
     }
 
     private static int integer(List<Object> list, int index) {
@@ -83,12 +106,24 @@ final class StructureFiles {
                 form.compound(DATA) == null ? Compound.EMPTY : form.compound(DATA));
     }
 
-    /** A name, or a name with properties. Their keys have changed. */
+    /** What this version does not know is air. */
     private static BlockData block(Object stored) {
+        try {
+            return known(stored);
+        } catch (IllegalArgumentException e) {
+            return Material.AIR.createBlockData();
+        }
+    }
+
+    /** A name, or a name with properties. Their keys have changed. A list with both has names in compounds as well. */
+    private static BlockData known(Object stored) {
         if (stored instanceof String name) {
             return Bukkit.createBlockData(name);
         }
         Compound form = (Compound) stored;
+        if (form.string("") != null) {
+            return Bukkit.createBlockData(form.string(""));
+        }
         String name = form.string("Name") == null ? form.string("id") : form.string("Name");
         Compound properties = form.compound("Properties") == null ? form.compound("properties") : form.compound("Properties");
         if (properties == null) {

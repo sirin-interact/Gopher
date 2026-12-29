@@ -57,6 +57,7 @@ type Env struct {
 	Forced      Forced
 	Pace        Pace
 	Locator     Locator
+	Templates   Templates
 	// Reach waits until the chunk around a place is there.
 	Reach    func(*tick.Level, geom.Vec3) error
 	Version  string     // of Gopher
@@ -135,6 +136,7 @@ func New(env Env) *Commands {
 	c.addPace()
 	c.addLocate()
 	c.addSpread()
+	c.addPlace()
 	c.readFunctions()
 	c.root.Foreign = command.Arg("command", command.Rest()).Do(c.do(c.outside)) // functions are read before there are plugins
 	return c

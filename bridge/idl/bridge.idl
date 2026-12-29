@@ -442,6 +442,16 @@ enum PaceChange : u8 { rate, frozen, step, stopStep, sprint, stopSprint }
 // Reports whether steps were possible, or whether there was something to stop.
 op 641 tick.change(what u8, v f32) -> bool sync T3;
 
+// ---- structures ------------------------------------------------------------------------------------------------------
+// The file of a structure that datapacks or the game have, or that is only in memory. Those in files of the world plugins read by themselves.
+op 700 structure.get(name str) -> opt<bytes> sync T3;
+// What a plugin has registered under a name. Nothing means that a file has changed.
+op 701 structure.put(name str, file opt<bytes>) main T3;
+// Brings a file of an older version up to date, which can take seconds. The ticket 0 begins, the one in the answer asks again. An empty
+// file means that the old one is good as it is.
+struct Renewal { ticket i64; done bool; file bytes; }
+op 702 structure.renew(ticket i64, file bytes) -> Renewal sync T3;
+
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
 event 2 PlayerQuit main E0 { p player; mut message opt<text>; reason u8; }

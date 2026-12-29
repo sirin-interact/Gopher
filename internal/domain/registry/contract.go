@@ -199,6 +199,7 @@ type Data struct {
 	Version      Version
 	Blocks       []Block
 	States       []StateInfo
+	Turns        Turns
 	Shapes       [][]geom.AABB
 	Fluids       []FluidState
 	Items        []Item

@@ -39,7 +39,7 @@ func (g *Game) addCommands() {
 		Inventories: pockets{g}, Blocks: g.blocks, Spawner: spawner{g}, Vitals: vitals{g}, Experience: experience{g}, Beings: bodily{g}, Display: display{g}, Rates: g.rates,
 		DefaultMode: func(mode uint8) { g.opt.Mode = mode },
 		Clocks:      timepiece{g}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Scoreboard: g.boards,
-		Advancements: g.progress, Recipes: g.progress, Forced: g.chunks, Reach: g.open, Pace: o.Engine, Locator: g.locator(),
+		Advancements: g.progress, Recipes: g.progress, Forced: g.chunks, Reach: g.open, Pace: o.Engine, Locator: g.locator(), Templates: g.templates,
 		Access: &cmds.Access{
 			Ops: o.Lists.Ops, Whitelist: o.Lists.Whitelist, Bans: o.Lists.Bans, AddressBans: o.Lists.AddressBans,
 			Door: keeper{g}, Profiles: profiles{g}, OpLevel: o.OpLevel,

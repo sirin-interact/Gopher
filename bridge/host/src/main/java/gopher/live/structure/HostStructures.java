@@ -1,5 +1,7 @@
 package gopher.live.structure;
 
+import gopher.live.Live;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -10,13 +12,17 @@ import java.nio.file.Path;
 import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.structure.Structure;
 import org.bukkit.structure.StructureManager;
 
-/** The structures in the folder of the main world and those that plugins register. */
+/** The structures in the folder of the main world, of datapacks and of the game, and those that plugins register. */
 public final class HostStructures implements StructureManager {
     private static final String ENDING = ".nbt";
+    /** The data version of 1.21.11. Since 26.1 the folder has the same name as in datapacks. */
+    private static final int TWO_NAMES = 4671;
+    private static final String FORMER = "structures";
 
     private final Path folder;
     private final Map<NamespacedKey, Structure> known = new ConcurrentHashMap<>();
@@ -37,11 +43,19 @@ public final class HostStructures implements StructureManager {
 
     @Override
     public Structure registerStructure(NamespacedKey key, Structure structure) {
+        ByteArrayOutputStream file = new ByteArrayOutputStream();
+        try {
+            saveStructure(file, structure);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        Live.core().structurePut(key.toString(), file.toByteArray());
         return known.put(key, structure);
     }
 
     @Override
     public Structure unregisterStructure(NamespacedKey key) {
+        Live.core().structurePut(key.toString(), null);
         return known.remove(key);
     }
 
@@ -57,12 +71,11 @@ public final class HostStructures implements StructureManager {
         if (present != null) {
             return present;
         }
-        File file = getStructureFile(key);
-        if (!file.isFile()) {
-            return null;
-        }
         try {
-            Structure structure = loadStructure(file);
+            Structure structure = find(key);
+            if (structure == null) {
+                return null;
+            }
             if (register) {
                 known.put(key, structure);
             }
@@ -70,6 +83,16 @@ public final class HostStructures implements StructureManager {
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read the structure " + key, e);
         }
+    }
+
+    private Structure find(NamespacedKey key) throws IOException {
+        for (File file : new File[] {getStructureFile(key), file(key, FORMER)}) {
+            if (file.isFile()) {
+                return loadStructure(file);
+            }
+        }
+        byte[] content = Live.core().structureGet(key.toString());
+        return content == null ? null : StructureFiles.read(content);
     }
 
     @Override
@@ -90,6 +113,7 @@ public final class HostStructures implements StructureManager {
         File file = getStructureFile(key);
         Files.createDirectories(file.toPath().getParent());
         saveStructure(file, structure);
+        Live.core().structurePut(key.toString(), null);
     }
 
     @Override
@@ -103,11 +127,18 @@ public final class HostStructures implements StructureManager {
             known.remove(key);
         }
         Files.deleteIfExists(getStructureFile(key).toPath());
+        Files.deleteIfExists(file(key, FORMER).toPath());
+        Live.core().structurePut(key.toString(), null);
     }
 
     @Override
+    @SuppressWarnings("deprecation")
     public File getStructureFile(NamespacedKey key) {
-        Path file = folder.resolve(key.getNamespace()).resolve("structures").resolve(key.getKey() + ENDING).normalize();
+        return file(key, Bukkit.getUnsafe().getDataVersion() > TWO_NAMES ? "structure" : FORMER);
+    }
+
+    private File file(NamespacedKey key, String named) {
+        Path file = folder.resolve(key.getNamespace()).resolve(named).resolve(key.getKey() + ENDING).normalize();
         if (!file.startsWith(folder)) {
             throw new IllegalArgumentException(key + " leads out of the folder of the structures");
         }
@@ -123,7 +154,7 @@ public final class HostStructures implements StructureManager {
 
     @Override
     public Structure loadStructure(InputStream in) throws IOException {
-        return StructureFiles.read(in);
+        return StructureFiles.read(in.readAllBytes());
     }
 
     @Override

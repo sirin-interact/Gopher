@@ -19,6 +19,15 @@ func readKey(r *Reader) (key.Key, *Error) {
 	return k, nil
 }
 
+// ParseKey adds the default namespace to a name. It is false for a name with other characters than a key may have.
+func ParseKey(s string) (key.Key, bool) {
+	r := &Reader{line: s}
+	if r.while(inKey) != s {
+		return "", false
+	}
+	return completeKey(s)
+}
+
 func completeKey(s string) (key.Key, bool) {
 	space, path, colon := strings.Cut(s, ":")
 	switch {

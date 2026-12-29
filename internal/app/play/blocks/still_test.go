@@ -10,7 +10,7 @@ import (
 
 // lazy are the classes that are only put down, although they do something in the game. Nothing else may join them unnoticed.
 var lazy = []string{
-	"CreakingHeartBlock", "JigsawBlock", "StrangeBlock", "StructureBlock", "TestBlock", "TestInstanceBlock",
+	"CreakingHeartBlock", "JigsawBlock", "StrangeBlock", "TestBlock", "TestInstanceBlock",
 }
 
 // plain are the classes that do nothing in the game either.

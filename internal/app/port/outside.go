@@ -68,3 +68,9 @@ type Later struct {
 	Wait   func(context.Context) error // for the other process, which takes no processor here
 	Finish func() (*world.Column, []*nbt.Compound, error)
 }
+
+// Renewer brings structures of older versions up to date. A Generator may implement it. It may take seconds.
+type Renewer interface {
+	// Structure gets and returns uncompressed NBT.
+	Structure(ctx context.Context, from int32, data []byte) ([]byte, error)
+}

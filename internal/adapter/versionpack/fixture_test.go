@@ -88,6 +88,7 @@ func smallPack() tables {
 			"collision": repeat(11, uint8(1)), "outline": repeat(11, uint8(1)), "occlusion": repeat(11, uint8(1)), "support": repeat(11, uint8(1)), "interaction": repeat(11, uint8(0)), "visual": repeat(11, uint8(2)),
 			"heightmaps": repeat(11, uint8(0b111111)),
 			"fluid":      repeat(11, uint8(0)), "sound": repeat(11, uint8(1)), "spawn_rule": repeat(11, uint8(1)),
+			"rotate_cw90": []uint8{0, 3, 2, 1, 4, 5, 6, 7, 8, 9, 10}, "mirror_lr": []uint8{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, "mirror_fb": []uint8{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10},
 		},
 		"fluid_state": {
 			"fluid": []uint8{0, 1}, "amount": []uint8{0, 8}, "source": []uint8{0, 1}, "falling": []uint8{0, 0}, "height": []float32{0, 0.875}, "block_state": []uint8{0, 0},

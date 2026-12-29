@@ -38,30 +38,45 @@ func (c *Commands) addLocate() {
 // locate answers when the search is over, because that can take minutes. Until then the command counts as done.
 func (c *Commands) locate(src *Source, line *command.Context, kind string, biome bool) (int, error) {
 	name, from := command.Value[string](line, kind), command.BlockAt(src.Pos)
+	return c.awaits(src, line.Line, func(done func(ending)) {
+		c.env.Locator.Locate(src.Level, from, biome, name, func(at *geom.BlockPos, found key.Key) {
+			done(func(src *Source) (int, error) {
+				if at == nil {
+					return 0, command.Fail("commands.locate."+kind+".not_found", name)
+				}
+				shown, height := text.Plain(name), "~"
+				if name[0] == '#' {
+					shown = text.Plain(name + " (" + string(found) + ")")
+				}
+				away := math.Hypot(float64(at.X)-float64(from.X), float64(at.Z)-float64(from.Z))
+				if biome {
+					height, away = strconv.Itoa(int(at.Y)), math.Hypot(away, float64(at.Y)-float64(from.Y))
+				}
+				c.answer(src, "commands.locate."+kind+".success", shown, wayTo(*at, height), int(away))
+				return int(away), nil
+			})
+		})
+	})
+}
+
+// ending is the rest of a command that had to wait.
+type ending func(src *Source) (int, error)
+
+// awaits runs a command that may end later, which counts as done until then. begin calls done once, on the tick goroutine.
+func (c *Commands) awaits(src *Source, line string, begin func(done func(ending))) (int, error) {
 	var (
 		result   = 1
 		failure  error
 		returned bool
 		asker    = *src
 	)
-	c.env.Locator.Locate(src.Level, from, biome, name, func(at *geom.BlockPos, found key.Key) {
-		if at == nil {
-			result, failure = 0, command.Fail("commands.locate."+kind+".not_found", name)
-			if returned {
-				c.fail(&asker, line.Line, failure)
-			}
-			return
+	begin(func(end ending) {
+		n, err := end(&asker)
+		if !returned {
+			result, failure = n, err
+		} else if err != nil {
+			c.fail(&asker, line, err)
 		}
-		shown, height := text.Plain(name), "~"
-		if name[0] == '#' {
-			shown = text.Plain(name + " (" + string(found) + ")")
-		}
-		away := math.Hypot(float64(at.X)-float64(from.X), float64(at.Z)-float64(from.Z))
-		if biome {
-			height, away = strconv.Itoa(int(at.Y)), math.Hypot(away, float64(at.Y)-float64(from.Y))
-		}
-		result = int(away)
-		c.answer(&asker, "commands.locate."+kind+".success", shown, wayTo(*at, height), result)
 	})
 	returned = true
 	return result, failure

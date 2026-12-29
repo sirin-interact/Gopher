@@ -81,3 +81,20 @@ func Whole(v float64) int64 {
 
 // Floor is the whole number below v as commands return it.
 func Floor(v float64) int { return int(min(max(Whole(math.Floor(v)), math.MinInt32), math.MaxInt32)) }
+
+// Named accepts a namespaced key without checking it, and suggests those there are.
+func Named(names func() []key.Key) Type {
+	return asking{simple{Spec{Type: "minecraft:resource_location"}, func(r *Reader) (any, *Error) {
+		k, failure := readKey(r)
+		return k, failure
+	}, func(c *Completion) { c.Keys(names()) }}}
+}
+
+// TemplateTurns and TemplateMirrors accept how a structure is put down. The values are the numbers of the wire.
+func TemplateTurns() Type {
+	return choice{name: "minecraft:template_rotation", values: []string{"none", "clockwise_90", "180", "counterclockwise_90"}, key: "argument.enum.invalid", reset: true}
+}
+
+func TemplateMirrors() Type {
+	return choice{name: "minecraft:template_mirror", values: []string{"none", "left_right", "front_back"}, key: "argument.enum.invalid", reset: true}
+}

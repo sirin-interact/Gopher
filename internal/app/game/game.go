@@ -165,6 +165,7 @@ type Game struct {
 	publisher *publish.Publisher
 	boards    *boards.Boards
 	atlas     *cartography.Atlas
+	templates *templates
 	sessions  *session.Service
 	commands  *cmds.Commands
 
@@ -195,7 +196,7 @@ type Game struct {
 func New(o Options) (*Game, error) {
 	g := &Game{opt: o, log: o.Log, data: o.Data, byBody: map[entity.ID]*person{}, shapes: entity.NewShapes(o.Data), rand: rand.New(rand.NewPCG(rand.Uint64(), 0)),
 		limits: usualLimits, returning: map[entity.ID]uint64{}}
-	g.levels = &levels{LevelStore: o.Levels, game: g}
+	g.levels, g.templates = &levels{LevelStore: o.Levels, game: g}, newTemplates(g)
 	table, err := g.readData()
 	if err != nil {
 		return nil, err

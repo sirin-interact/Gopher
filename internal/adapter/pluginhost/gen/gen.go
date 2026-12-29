@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xae9358e8989261b7
+const Schema uint64 = 0x4de817f3d65d1a1b
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -650,6 +650,19 @@ func readPace(args *msg.Reader) (v plugapi.Pace) {
 	return v
 }
 
+func writeRenewal(res *msg.Writer, v plugapi.Renewal) {
+	res.I64(v.Ticket)
+	res.Bool(v.Done)
+	res.Bytes(v.File)
+}
+
+func readRenewal(args *msg.Reader) (v plugapi.Renewal) {
+	v.Ticket = args.I64()
+	v.Done = args.Bool()
+	v.File = args.Bytes()
+	return v
+}
+
 func writeEffectState(res *msg.Writer, v plugapi.EffectState) {
 	res.I32(v.Type)
 	res.I32(v.Ticks)
@@ -691,7 +704,7 @@ func readMapLook(args *msg.Reader) (v plugapi.MapLook) {
 	return v
 }
 
-var ops = [642]Op{
+var ops = [703]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -899,6 +912,9 @@ var ops = [642]Op{
 	621: {Name: "block.setBiomes", Thread: Main, Oneway: false, run: opBlockSetBiomes},
 	640: {Name: "tick.pace", Thread: Sync, Oneway: false, run: opTickPace},
 	641: {Name: "tick.change", Thread: Sync, Oneway: false, run: opTickChange},
+	700: {Name: "structure.get", Thread: Sync, Oneway: false, run: opStructureGet},
+	701: {Name: "structure.put", Thread: Main, Oneway: false, run: opStructurePut},
+	702: {Name: "structure.renew", Thread: Sync, Oneway: false, run: opStructureRenew},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -3394,6 +3410,44 @@ func opTickChange(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	res.Bool(ret)
+	return nil
+}
+
+func opStructureGet(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	name := args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.StructureGet(name)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeOpt(res, ret, (*msg.Writer).Bytes)
+	return nil
+}
+
+func opStructurePut(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	name, file := args.Str(), readOpt(args, (*msg.Reader).Bytes)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.StructurePut(name, file)
+	res.Reset()
+	return err
+}
+
+func opStructureRenew(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	ticket, file := args.I64(), args.Bytes()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.StructureRenew(ticket, file)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeRenewal(res, ret)
 	return nil
 }
 

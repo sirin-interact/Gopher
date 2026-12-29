@@ -181,9 +181,11 @@ func (s *static) readStates() {
 	collision, outline, occlusion := t.rowsOf("collision", shapes), t.rowsOf("outline", shapes), t.rowsOf("occlusion", shapes)
 	support, interact, view := t.rowsOf("support", shapes), t.rowsOf("interaction", shapes), t.rowsOf("visual", shapes)
 	fluid, sound, spawn := t.rowsOf("fluid", len(s.data.Fluids)), t.rowsOf("sound", len(s.data.Sounds)), t.rowsOf("spawn_rule", len(s.data.Spawns))
+	turns := registry.Turns{Clockwise: t.rowsOf("rotate_cw90", t.rows), LeftRight: t.rowsOf("mirror_lr", t.rows), FrontBack: t.rowsOf("mirror_fb", t.rows)}
 	if len(s.problems) > 0 {
 		return
 	}
+	s.data.Turns = turns
 	s.data.StateBits = indexBits(t.rows)
 	s.data.States = make([]registry.StateInfo, t.rows)
 	for i := range s.data.States {

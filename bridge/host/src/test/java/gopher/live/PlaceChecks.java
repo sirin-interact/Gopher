@@ -9,6 +9,7 @@ import static gopher.value.Check.same;
 
 import gopher.value.Values;
 import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtWriter;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -149,6 +150,42 @@ final class PlaceChecks {
         standsAt(world().getBlockAt(120, 70, 100), hut);
     }
 
+    @SuppressWarnings("deprecation")
+    public static void structuresOfOtherVersions() throws IOException {
+        needsPack();
+        StructureManager structures = Bukkit.getStructureManager();
+        boolean former = Bukkit.getUnsafe().getDataVersion() == 4671;
+        same(former ? "structures" : "structure", structures.getStructureFile(new NamespacedKey("rules", "hut")).getParentFile().getName());
+        Compound old = Compound.builder().put("DataVersion", 3700).put("size", List.<Object>of(2, 1, 1))
+                .put("palette", List.<Object>of(Compound.of("Name", "minecraft:no_such_block"), Compound.of("Name", "minecraft:stone")))
+                .put("blocks", List.<Object>of(Compound.of("pos", List.<Object>of(0, 0, 0)).with("state", 0),
+                        Compound.of("pos", List.<Object>of(1, 0, 0)).with("state", 1))).build();
+        List<BlockState> blocks = structures.loadStructure(new ByteArrayInputStream(NbtWriter.file(old))).getPalettes().getFirst().getBlocks();
+        same(List.of(Material.AIR, Material.STONE), blocks.stream().map(BlockState::getType).toList());
+    }
+
+    public static void structuresAreTransformed() {
+        needsPack();
+        Block corner = world().getBlockAt(160, 70, 100);
+        corner.getRelative(0, 0, 2).setType(Material.DIRT);
+        List<Object> seen = new ArrayList<>();
+        hut().place(corner.getLocation(), true, StructureRotation.CLOCKWISE_90, Mirror.NONE, 0, 1, DICE,
+                List.of((region, x, y, z, state, about) -> {
+                    if (state.getType() != Material.OAK_STAIRS) {
+                        return state;
+                    }
+                    seen.add(about.getWorld().getType());
+                    seen.add(about.getOriginal().getType());
+                    seen.add(region.isInRegion(x, y, z) && region.getWorld() == world());
+                    seen.add(region.getType(x, y, z));
+                    state.setType(Material.GOLD_BLOCK);
+                    return state;
+                }), List.of((region, x, y, z, entity, comes) -> !(entity instanceof Cow)));
+        same(List.of(Material.DIRT, Material.OAK_STAIRS, true, Material.DIRT), seen);
+        same(Material.GOLD_BLOCK, corner.getRelative(0, 0, 2).getType());
+        same(0, world().getNearbyEntitiesByType(Cow.class, corner.getLocation(), 4).size());
+    }
+
     public static void structuresAreSaved() throws IOException {
         needsPack();
         StructureManager structures = Bukkit.getStructureManager();
@@ -162,6 +199,11 @@ final class PlaceChecks {
         same(structures.getStructure(key), structures.getStructures().get(key));
         structures.deleteStructure(key);
         same(null, structures.getStructure(key));
+        same(null, structures.loadStructure(key));
+        structures.registerStructure(key, hut());
+        same(structures.getStructure(key), structures.loadStructure(key));
+        structures.unregisterStructure(key);
+        same(null, structures.loadStructure(key));
         fails(IllegalArgumentException.class, () -> structures.getStructureFile(new NamespacedKey("rules", "../../../../x")));
         try {
             structures.loadStructure(new ByteArrayInputStream(new byte[] {1, 2, 3}));

@@ -153,15 +153,13 @@ final class HostStructure implements Structure {
         if (!(integrity >= 0 && integrity <= 1)) {
             throw new IllegalArgumentException("an integrity of " + integrity + " is not between 0 and 1");
         }
-        if (!blocks.isEmpty() || !changes.isEmpty()) {
-            throw new UnsupportedOperationException("Gopher cannot place a structure with transformers yet");
-        }
         if (palettes.isEmpty()) {
             return;
         }
         if (palette < -1 || palette >= palettes.size()) {
             throw new IllegalArgumentException("the structure has " + palettes.size() + " palettes, not " + palette);
         }
+        LimitedRegion around = blocks.isEmpty() && changes.isEmpty() ? null : Surroundings.of(region, at);
         for (Cell cell : palettes.get(palette < 0 ? random.nextInt(palettes.size()) : palette)) {
             if (cell.block.getMaterial() == Material.STRUCTURE_VOID || integrity < 1 && random.nextFloat() > integrity) {
                 continue;
@@ -170,14 +168,49 @@ final class HostStructure implements Structure {
             BlockData block = cell.block.clone();
             block.mirror(mirror);
             block.rotate(rotation);
-            put(region, to.getBlockX(), to.getBlockY(), to.getBlockZ(), block, cell.tile, random);
+            Compound tile = cell.tile;
+            if (!blocks.isEmpty()) {
+                HostBlockState state = (HostBlockState) BlockStates.loose(block, tile);
+                state.at(to.getBlockX(), to.getBlockY(), to.getBlockZ());
+                BlockState changed = changed(around, state, blocks);
+                block = changed.getBlockData();
+                tile = BlockStates.tileOf(changed);
+            }
+            put(region, to.getBlockX(), to.getBlockY(), to.getBlockZ(), block, tile, random);
         }
         for (Body body : entities ? bodies : List.<Body>of()) {
             Vector to = turned(body.at, rotation, mirror, 1).add(at);
             Location place = to.toLocation(null, yaw(body.saved, rotation, mirror), pitch(body.saved));
             place.setWorld(region instanceof HostWorld world ? world : Bukkit.getWorlds().getFirst());
-            region.addEntity(new Snapshots().toJava(body.saved.without("UUID")).createEntity(place));
+            Entity entity = new Snapshots().toJava(body.saved.without("UUID")).createEntity(place);
+            boolean comes = true;
+            for (EntityTransformer change : changes) {
+                comes = change.transform(around, place.getBlockX(), place.getBlockY(), place.getBlockZ(), entity, comes);
+            }
+            if (comes) {
+                region.addEntity(entity);
+            }
         }
+    }
+
+    private static BlockState changed(LimitedRegion region, BlockState from, Collection<BlockTransformer> changes) {
+        BlockState there = region.getBlockState(from.getX(), from.getY(), from.getZ());
+        BlockTransformer.TransformationState about = new BlockTransformer.TransformationState() {
+            @Override
+            public BlockState getOriginal() {
+                return from.copy();
+            }
+
+            @Override
+            public BlockState getWorld() {
+                return there.copy();
+            }
+        };
+        BlockState state = from.copy();
+        for (BlockTransformer change : changes) {
+            state = change.transform(region, from.getX(), from.getY(), from.getZ(), state, about);
+        }
+        return state;
     }
 
     private static void put(RegionAccessor region, int x, int y, int z, BlockData block, Compound tile, Random random) {

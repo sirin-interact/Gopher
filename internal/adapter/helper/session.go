@@ -32,6 +32,7 @@ const (
 	awaitClosed
 	findTreasure
 	findPlace
+	upgradeStructure
 )
 
 const (

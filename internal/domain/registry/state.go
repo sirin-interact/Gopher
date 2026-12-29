@@ -151,3 +151,17 @@ func (d *Data) ParseState(text string) (State, error) {
 	}
 	return s, nil
 }
+
+// Turns holds what a state becomes when a structure is turned clockwise or mirrored, by state.
+type Turns struct{ Clockwise, LeftRight, FrontBack []uint16 }
+
+func turned(list []uint16, s State) State {
+	if int(s) < len(list) {
+		return State(list[s])
+	}
+	return s
+}
+
+func (t *Turns) Turn(s State) State    { return turned(t.Clockwise, s) }
+func (t *Turns) MirrorZ(s State) State { return turned(t.LeftRight, s) }
+func (t *Turns) MirrorX(s State) State { return turned(t.FrontBack, s) }
