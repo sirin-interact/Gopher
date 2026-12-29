@@ -86,6 +86,7 @@ type Publisher struct {
 	cached      []*cell // with a chunk frame
 	hand        int     // where the search for old frames goes on
 	cachedBytes int64
+	twins       []twin // the last ones
 
 	reported   atomic.Uint64 // tick of the last report plus one
 	suppressed atomic.Int64

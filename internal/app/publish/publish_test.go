@@ -1,6 +1,7 @@
 package publish
 
 import (
+	"bytes"
 	"errors"
 	"math"
 	"slices"
@@ -1019,4 +1020,46 @@ func TestLargeEditsComeAsChunks(t *testing.T) {
 	r.moveTo(l, near.body, 40, 8)
 	r.settled()
 	near.check()
+}
+
+// names encodes a tree as the names of its commands, so that equal trees are equal packets.
+type names struct{ *publishtest.Tape }
+
+func (n names) Append(dst []byte, m out.Message) ([]byte, error) {
+	tree, ok := m.(*out.Commands)
+	if !ok {
+		return n.Tape.Append(dst, m)
+	}
+	for _, x := range tree.Nodes {
+		dst = append(append(dst, x.Name...), ' ')
+	}
+	return dst, nil
+}
+
+// press counts what it compresses.
+type press struct {
+	publishtest.Plain
+	runs *int
+}
+
+func (p press) Append(worker int, dst, packet []byte) ([]byte, error) {
+	*p.runs++
+	return p.Plain.Append(worker, append(dst, '>'), packet)
+}
+
+func TestEqualTreesAreCompressedOnce(t *testing.T) {
+	runs := 0
+	r := newRig(t, 1, func(o *Options) { o.Codec, o.Framer = names{o.Codec.(*publishtest.Tape)}, press{runs: &runs} })
+	link := &fake.Link{Num: 1}
+	v := r.Add(link, r.spawn(r.addLevel(1), playerType, 0, 0), 2)
+	runs = 0
+	for i, x := range []struct {
+		name string
+		runs int
+	}{{"home", 1}, {"home", 1}, {"warp", 2}, {"home", 2}, {"a", 3}, {"b", 4}, {"c", 5}, {"warp", 5}, {"home", 6}, {"home", 6}} {
+		v.Send(&out.Commands{Nodes: []out.CommandNode{{Name: x.name}, {Name: "end"}}})
+		if got, want := string(bytes.Join(link.Take(), nil)), ">"+x.name+" end "; got != want || runs != x.runs {
+			t.Errorf("message %d: %q after %d runs, want %q after %d", i, got, runs, want, x.runs)
+		}
+	}
 }
