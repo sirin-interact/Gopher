@@ -28,16 +28,14 @@ func (o orders) Run(m *machine.Machine, at machine.Place) int32 {
 			line = own + line[len(label):]
 		}
 	}
-	worked := false
 	if o.api != nil {
-		worked = o.api.OperatorRun(who, line)
-	} else {
-		_, worked = o.commands.Run(who.Source(), line)
+		return o.api.OperatorRun(who, line)
 	}
-	if worked {
-		return 1
-	}
-	return 0
+	worked := int32(0)
+	src := who.Source()
+	src.Tally = &worked
+	o.commands.Run(src, line)
+	return worked
 }
 
 const vanillaSpace = "minecraft:"

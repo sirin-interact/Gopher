@@ -89,16 +89,17 @@ func (m *Menu) packFrom(s *Slot, content []item.Stack) {
 
 // unpackInto moves the first stack of the carried bundle into a slot.
 func (m *Menu) unpackInto(s *Slot, content []item.Stack) {
-	if len(content) == 0 {
+	if len(content) == 0 || !s.room(content[0]) {
 		return
 	}
-	rest := s.put(content[0])
-	if rest.Count == content[0].Count {
-		return
+	bundle := m.Items.WithNested(m.Carried, m.Items.Types.BundleContents, content[1:])
+	m.Carried = bundle
+	switch rest := s.put(content[0]); {
+	case rest.Empty():
+	case item.Equal(m.Carried, bundle):
+		content[0] = rest
+		m.Carried = m.Items.WithNested(bundle, m.Items.Types.BundleContents, content)
+	default:
+		m.give(rest)
 	}
-	next := slices.Clone(content[1:])
-	if !rest.Empty() {
-		next = slices.Insert(next, 0, rest)
-	}
-	m.Carried = m.Items.WithNested(m.Carried, m.Items.Types.BundleContents, next)
 }

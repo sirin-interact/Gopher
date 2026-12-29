@@ -81,6 +81,9 @@ type Listener interface {
 	Boosting(p *Player, rocket *entity.Entity, st item.Stack, off bool, uses *bool) bool
 	// Resting is asked before a player goes to bed, with what speaks against it. It returns what is to happen.
 	Resting(p *Player, bed geom.BlockPos, how BedResult) BedResult
+
+	// Fishing is asked before something happens on the line of a fishing rod. It may change the experience of a catch.
+	Fishing(p *Player, c *Catch) bool
 }
 
 // Aim says why a being hunts somebody, in the words of the plugin API.
@@ -204,3 +207,5 @@ func (Quiet) Framing(*Player, *entity.Entity, *item.Stack, FrameDeed) bool      
 func (Quiet) Arming(_ *Player, _ *entity.Entity, _, _ item.Stack, _ uint8, _ bool) bool { return true }
 func (Quiet) Tying(_, _ *entity.Entity, _ *Player, _ bool) bool                         { return true }
 func (Quiet) Untying(*entity.Entity, *Player, Untying, bool, *bool) bool                { return true }
+
+func (Quiet) Fishing(*Player, *Catch) bool { return true }

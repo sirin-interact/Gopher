@@ -279,7 +279,7 @@ func addComponents(t *Table) {
 	t.Component(774, "provides_trim_material", OrName("minecraft:trim_material", olderTrimMaterial))
 	t.Component(775, "provides_trim_material", olderTrimMaterial)
 	t.Component(777, "provides_trim_material", trimMaterial)
-	t.Component(774, "ominous_bottle_amplifier", VarInt)
+	t.Component(774, "ominous_bottle_amplifier", Between(0, 4))
 	song := Holder("minecraft:jukebox_song", Record(
 		Req("sound_event", Sound), Req("description", Text), Req("length_in_seconds", Float), Req("comparator_output", VarInt)))
 	t.Component(774, "jukebox_playable", OrName("minecraft:jukebox_song", song))

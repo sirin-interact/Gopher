@@ -77,6 +77,9 @@ func (b *Book) reader(name key.Key, kind string, n datafile.Node) func() {
 		return craft(r)
 	case "minecraft:crafting_transmute", "minecraft:crafting_special_mapcloning":
 		least, most := bounds(n.Field("material_count"), 1, 1)
+		if least < 1 || most >= maxCells || least > most {
+			n.Field("material_count").Failf("want a range within 1 and %d", maxCells-1)
+		}
 		return craft(&transmute{
 			input: part("input"), material: part("material"), min: least, max: most,
 			addCount: n.Field("add_material_count_to_result").BoolOr(false), result: b.result(n.Field("result")),
@@ -161,7 +164,11 @@ func (b *Book) dyes(n datafile.Node) Ingredient {
 
 func (b *Book) result(n datafile.Node) Result {
 	r := Result{Item: registry.None, Count: n.Field("count").IntOr(1), Patch: n.Field("components").Patch(b.Items)}
-	if id := n.Field("id"); id.Present() {
+	id := n.Field("id")
+	if n.IsText() {
+		id = n
+	}
+	if id.Present() {
 		if r.Item = b.Items.Item(id.Key()); r.Item == registry.None {
 			id.Failf("unknown item")
 		}

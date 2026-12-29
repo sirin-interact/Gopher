@@ -42,6 +42,7 @@ type Screen struct {
 	book     *recipe.Book
 	player   Player
 	listener Listener
+	hooks    Hooks
 	hashes   *item.Hashes
 	own      *Window
 	open     *Window
@@ -107,12 +108,10 @@ func (s *Screen) Close(why Reason) {
 	if s.closing {
 		return
 	}
-	w := s.open
-	if w == nil {
-		s.release(s.own)
-		return
+	if w := s.open; w != nil {
+		s.close(w, why, true)
 	}
-	s.close(w, why, true)
+	s.release(s.own) // its cursor is in use when a listener set it while the other window opened
 }
 
 // Closed is called when the client closed a window itself.
@@ -137,6 +136,7 @@ func (s *Screen) close(w *Window, why Reason, tell bool) {
 		s.player.Send(&out.CloseScreen{Container: w.id})
 	}
 	s.own.learn(w)
+	s.full = s.full || w.hotbar.Last == 0 // the window did not tell the client about the player's own items
 	s.release(w)
 	if w.Station.Closed != nil {
 		w.Station.Closed()
@@ -288,6 +288,18 @@ func (s *Screen) Button(m in.ContainerButton) {
 	}
 }
 
+// Toggle turns a slot of a crafter on or off. The next Sync always answers, as older numbers may still reach the client.
+func (s *Screen) Toggle(m in.ToggleSlot) {
+	w := s.Window()
+	if w.id != m.Container || w.toggle == nil || m.Slot < 0 || int(m.Slot) >= w.main.First {
+		return
+	}
+	w.seen.props.values[m.Slot] = -1
+	if s.usable() == w {
+		w.toggle(int(m.Slot), m.On)
+	}
+}
+
 // Rename sets the name an anvil gives.
 func (s *Screen) Rename(m in.Rename) {
 	if w := s.usable(); w != nil && w.rename != nil {
@@ -340,7 +352,8 @@ func (s *Screen) DropHeld(all bool) {
 		return
 	}
 	// Dropping can change the slot again, and then the client has to hear of it.
-	if at := w.places[held]; at != notInWindow && item.Equal(w.seen.slots[at], before) {
+	if at := w.places[held]; at != notInWindow {
+		w.seen.wrong[at] = w.seen.wrong[at] || !item.Equal(w.seen.slots[at], before)
 		w.seen.slots[at] = s.Inv.Get(held)
 	}
 	s.player.Drop(x)

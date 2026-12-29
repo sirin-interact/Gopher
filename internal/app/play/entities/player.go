@@ -80,6 +80,7 @@ type Player struct {
 	keepsLevels bool // when it respawns
 	dying       bool
 	afterwards  []func()
+	line        line  // of its fishing rod
 	plucked     int32 // ticks until an arrow falls off its body
 	level       int32 // tick of the last sound of a new level
 	shown       status
@@ -147,6 +148,9 @@ func (s *Entities) Leave(p *Player) {
 		return
 	}
 	if alive(p.Entity) {
+		if e := s.roomOf(p.Entity).ents.ByID(p.line.hook); e != nil {
+			s.exit(e, entity.Discarded) // nothing moves here once nobody is near
+		}
 		s.exit(p.Entity, entity.Quit)
 	}
 	s.players = slices.DeleteFunc(s.players, func(o *Player) bool { return o == p })

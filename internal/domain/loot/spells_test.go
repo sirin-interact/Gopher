@@ -4,6 +4,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
@@ -19,7 +20,11 @@ func (someone) Vehicle() Entity              { return nil }
 func (someone) Equipment(string) item.Stack  { return item.Stack{} }
 func (someone) Flag(string) bool             { return false }
 func (someone) Component(key.Key) any        { return nil }
-func (someone) Detail(kind, name string) any { return kind == "location" }
+func (someone) Detail(kind, name string) any { return nil }
+
+// Place is somewhere under the sky.
+func (someone) Place() (w World, at, origin geom.Vec3) { return place{}, at, origin }
+func (someone) Passengers() []Entity                   { return nil }
 
 // TestPackSpells checks what enchantments do in every version against public facts of the game.
 func TestPackSpells(t *testing.T) {
@@ -62,6 +67,9 @@ func TestPackSpells(t *testing.T) {
 			{ProjectileCount, "", with("crossbow", "multishot", 1), hit(player, nil, nil, "arrow"), 1, 3},
 			{ChargeTime, "", with("crossbow", "quick_charge", 3), hit(player, nil, nil, "arrow"), 1.25, 0.5},
 			{ReturnSpeed, "", with("trident", "loyalty", 3), hit(player, nil, nil, "arrow"), 0, 3},
+			{FishingTime, "", with("fishing_rod", "lure", 3), hit(player, nil, nil, "arrow"), 0, 15},
+			{FishingTime, "offhand", with("fishing_rod", "lure", 3), hit(player, nil, nil, "arrow"), 0, 0},
+			{FishingLuck, "", with("fishing_rod", "luck_of_the_sea", 3), hit(player, nil, nil, "arrow"), 0, 3},
 			{RepairByXP, "", with("iron_sword", "mending", 1), hit(player, nil, nil, "arrow"), 5, 10},
 		} {
 			if got := s.Change(c.q, c.slot, c.st, c.from, c.x); !near(got, c.want) {

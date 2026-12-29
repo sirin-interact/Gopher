@@ -87,6 +87,14 @@ func TestCommandBlocksOfEveryVersion(t *testing.T) {
 		if n, _ := run("give @p minecraft:stone").Int32("SuccessCount"); n != 1 {
 			t.Error("a block does not find the closest player")
 		}
+		for line, want := range map[string]int32{
+			"execute if entity @e[type=minecraft:pig]": 0, "execute if entity @e[type=minecraft:armor_stand]": 1, "execute as @e run execute if entity @s[type=minecraft:pig]": 0,
+			"execute as @e[type=!minecraft:item] run execute if entity @s[type=!minecraft:pig]": 2,
+		} {
+			if n, _ := run(line).Int32("SuccessCount"); n != want {
+				t.Errorf("%s works %d times, want %d", line, n, want)
+			}
+		}
 		var block int32
 		h.run = func(sender int32) {
 			block = sender

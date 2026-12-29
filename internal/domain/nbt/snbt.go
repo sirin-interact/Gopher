@@ -1,10 +1,13 @@
 package nbt
 
 import (
+	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -182,9 +185,60 @@ func (p *parser) value(depth int) (any, error) {
 	case c == '"' || c == '\'':
 		return p.quoted()
 	case isWord(c):
-		return scalar(p.word()), nil
+		start := p.i
+		w := p.word()
+		if p.i < len(p.s) && p.s[p.i] == '(' {
+			return p.operation(w, depth)
+		}
+		v, ok := scalar(w)
+		if !ok {
+			p.i = start
+			return nil, p.errorf("invalid number")
+		}
+		return v, nil
 	}
 	return nil, p.errorf("expected a value")
+}
+
+// operation reads what is in the brackets behind a name and turns it into another value.
+func (p *parser) operation(name string, depth int) (any, error) {
+	p.i++
+	arg, err := p.value(depth + 1)
+	if err != nil {
+		return nil, err
+	}
+	if p.peek() != ')' {
+		return nil, p.errorf("expected ')'")
+	}
+	switch name {
+	case "bool":
+		if n, ok := AsFloat64(arg); ok {
+			p.i++
+			if n == 0 {
+				return int8(0), nil
+			}
+			return int8(1), nil
+		}
+	case "uuid":
+		if id, ok := readUUID(arg); ok {
+			p.i++
+			return id, nil
+		}
+	}
+	return nil, p.errorf("invalid operation")
+}
+
+func readUUID(v any) ([]int32, bool) {
+	s, _ := v.(string)
+	b, err := hex.DecodeString(strings.ReplaceAll(s, "-", ""))
+	if err != nil || len(b) != 16 || len(s) != 36 || s[8] != '-' || s[13] != '-' || s[18] != '-' || s[23] != '-' {
+		return nil, false
+	}
+	id := make([]int32, 4)
+	for i := range id {
+		id[i] = int32(binary.BigEndian.Uint32(b[4*i:]))
+	}
+	return id, true
 }
 
 func (p *parser) word() string {
@@ -284,7 +338,8 @@ func (p *parser) array() (any, error) {
 			return nil, p.errorf("expected a number")
 		}
 		at := p.i
-		n, ok := AsInt64(scalar(p.word()))
+		v, _ := scalar(p.word())
+		n, ok := AsInt64(v)
 		if !ok || bits < 64 && (n < -1<<(bits-1) || n >= 1<<bits) {
 			p.i = at
 			return nil, p.errorf("invalid array element")
@@ -374,72 +429,111 @@ func (p *parser) escape(b []byte) ([]byte, error) {
 	}
 	p.i += digits
 	if r >= 0xD800 && r < 0xE000 {
+		if high, ok := unit3(b[max(len(b)-3, 0):]); ok { // two halves are one character, as they are in a file
+			if whole := utf16.DecodeRune(high, rune(r)); whole != utf8.RuneError {
+				return utf8.AppendRune(b[:len(b)-3], whole), nil
+			}
+		}
 		return appendUnit3(b, rune(r)), nil
 	}
 	return utf8.AppendRune(b, rune(r)), nil
 }
 
-// scalar interprets an unquoted word. Anything that is not a number or boolean stays a string.
-func scalar(w string) any {
+// scalar interprets an unquoted word. ok is false when it starts like a number and is none.
+func scalar(w string) (v any, ok bool) {
 	switch strings.ToLower(w) {
 	case "true":
-		return int8(1)
+		return int8(1), true
 	case "false":
-		return int8(0)
+		return int8(0), true
 	}
-	if c := w[0]; c != '-' && c != '+' && c != '.' && (c < '0' || c > '9') {
-		return w
+	if c := w[0]; c != '-' && c != '+' && c != '.' && !isDigit(c) {
+		return w, true
 	}
-	body, suffix := w, byte(0)
-	if c := w[len(w)-1] | 0x20; len(w) > 1 && strings.IndexByte("bslfd", c) >= 0 && !isHex(w) {
-		body, suffix = w[:len(w)-1], c
+	if v, ok = integer(w); !ok {
+		v, ok = fraction(w)
 	}
-	num := strings.ReplaceAll(body, "_", "")
-	if suffix != 'f' && suffix != 'd' {
-		if n, err := strconv.ParseInt(num, integerBase(num), 64); err == nil {
-			switch {
-			case suffix == 'b' && n == int64(int8(n)):
-				return int8(n)
-			case suffix == 's' && n == int64(int16(n)):
-				return int16(n)
-			case suffix == 'l':
-				return n
-			case suffix == 0 && n == int64(int32(n)):
-				return int32(n)
-			}
-			return w
-		}
-	}
-	if suffix == 0 || suffix == 'f' || suffix == 'd' {
-		if strings.ContainsAny(num, "xXpPiInN") {
-			return w
-		}
-		if suffix == 0 && !strings.ContainsAny(num, ".eE") {
-			return w
-		}
-		bits := 64
-		if suffix == 'f' {
-			bits = 32
-		}
-		if f, err := strconv.ParseFloat(num, bits); err == nil && !math.IsInf(f, 0) {
-			if suffix == 'f' {
-				return float32(f)
-			}
-			return f
-		}
-	}
-	return w
+	return v, ok
 }
 
-func isHex(w string) bool {
-	w = strings.TrimLeft(w, "+-")
-	return len(w) > 2 && w[0] == '0' && w[1]|0x20 == 'x'
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+// integer reads a whole number. The letter of its type may have a u or an s in front, for the range it has to be in.
+func integer(w string) (any, bool) {
+	digits, base, kind := w, 10, byte('i')
+	negative := w[0] == '-'
+	if negative || w[0] == '+' {
+		digits = w[1:]
+	}
+	if len(digits) > 2 && digits[0] == '0' {
+		switch digits[1] | 0x20 {
+		case 'x':
+			base, digits = 16, digits[2:]
+		case 'b':
+			base, digits = 2, digits[2:]
+		}
+	}
+	unsigned := base != 10
+	if n := len(digits) - 1; n > 0 && strings.IndexByte("bsil", digits[n]|0x20) >= 0 {
+		if sign := digits[n-1] | 0x20; sign == 'u' || sign == 's' {
+			kind, unsigned, digits = digits[n]|0x20, sign == 'u', digits[:n-1]
+		} else if base != 16 || digits[n]|0x20 != 'b' { // which is a digit there
+			kind, digits = digits[n]|0x20, digits[:n]
+		}
+	}
+	if len(digits) == 0 || digits[0] == '_' || digits[len(digits)-1] == '_' || base == 10 && len(digits) > 1 && digits[0] == '0' {
+		return nil, false
+	}
+	size, err := strconv.ParseUint(strings.ReplaceAll(digits, "_", ""), base, 64)
+	if err != nil || unsigned && negative {
+		return nil, false
+	}
+	fits := func(bits int) bool {
+		switch {
+		case unsigned:
+			return size <= math.MaxUint64>>(64-bits)
+		case negative:
+			return size <= 1<<(bits-1)
+		}
+		return size < 1<<(bits-1)
+	}
+	n := int64(size)
+	if negative {
+		n = -n
+	}
+	switch kind {
+	case 'b':
+		return int8(n), fits(8)
+	case 's':
+		return int16(n), fits(16)
+	case 'l':
+		return n, fits(64)
+	}
+	return int32(n), fits(32)
 }
 
-func integerBase(s string) int {
-	t := strings.TrimLeft(s, "+-")
-	if len(t) > 2 && t[0] == '0' && (t[1]|0x20 == 'x' || t[1]|0x20 == 'b') {
-		return 0
+func fraction(w string) (any, bool) {
+	digits, suffix := w, w[len(w)-1]|0x20
+	if suffix == 'f' || suffix == 'd' {
+		digits = w[:len(w)-1]
+	} else if !strings.ContainsAny(w, ".eE") {
+		return nil, false
 	}
-	return 10
+	for i := range len(digits) {
+		switch c := digits[i]; {
+		case c == '_' && (i == 0 || i == len(digits)-1 || !isDigit(digits[i-1]) && digits[i-1] != '_' || !isDigit(digits[i+1]) && digits[i+1] != '_'):
+			return nil, false
+		case !isDigit(c) && !strings.ContainsRune("+-._eE", rune(c)):
+			return nil, false
+		}
+	}
+	bits := 64
+	if suffix == 'f' {
+		bits = 32
+	}
+	v, err := strconv.ParseFloat(strings.ReplaceAll(digits, "_", ""), bits)
+	if suffix == 'f' {
+		return float32(v), err == nil
+	}
+	return v, err == nil
 }

@@ -42,7 +42,7 @@ func cloud(kind registry.ID) *out.Particles {
 	return &out.Particles{Type: kind, Force: true, At: origin, Spread: [3]float32{0.1, 0.2, 0.3}, Speed: 0.4, Count: 10}
 }
 
-func recipe(result registry.ID) *out.Recipes {
+func aRecipe(result registry.ID) *out.Recipes {
 	return &out.Recipes{Data: out.RecipeData{Sets: map[key.Key][]registry.ID{"a:b": {1}}, Stonecutter: []out.StonecutterRecipe{{Input: []registry.ID{6}, Result: item.Stack{Item: result, Count: 2}}}}}
 }
 
@@ -81,8 +81,8 @@ var olderOut = []struct {
 	{774, 775, "set_player_team [create]", "set_player_team", &out.Team{Name: "red", Title: text.Plain("red"), Prefix: text.Plain("[R]"), Color: 12, Flags: 3, Members: []string{"Steve"}}, "03726564000800037265640300000c0800035b525d08000001055374657665"},
 	{774, 775, "set_player_team [modify, no colour]", "set_player_team", &out.Team{Name: "red", Op: 2, Title: text.Plain("red"), Tags: 2, Collision: 3, Color: -1, Flags: 1}, "037265640208000372656401020315080000080000"},
 	{774, 777, "commands [hand, integer min 0 with ask_server suggestions]", "commands", asking, "0300010105010203666f6f1600016e030100000000146d696e6563726166743a61736b5f73657276657200"},
-	{774, 774, "", "update_recipes", recipe(28), "0103613a620101" + "01" + "0206" + "03021c0000"},
-	{775, 775, "", "update_recipes", recipe(28), "0103613a620101" + "01" + "0206" + "051c020000"},
+	{774, 774, "", "update_recipes", aRecipe(28), "0103613a620101" + "01" + "0206" + "03021c0000"},
+	{775, 775, "", "update_recipes", aRecipe(28), "0103613a620101" + "01" + "0206" + "051c020000"},
 }
 
 func TestOlderOut(t *testing.T) {

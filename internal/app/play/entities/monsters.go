@@ -441,7 +441,7 @@ func stares(rank int8) goal {
 // flickers is what endermen do besides their goals: they flee from water and light, and jump to their target.
 func flickers(t *thought) {
 	x, m, s := t.m.Nature.(*Enderman), &t.m.mind, t.w.s
-	wet := t.m.fluids.Water > 0 || t.w.room.raining && t.w.room.open(blockAt(t.b.Pos))
+	wet := t.m.fluids.Water > 0 || t.w.room.raining && t.w.room.Open(blockAt(t.b.Pos))
 	if wet {
 		t.hurt(drowning, waterDamage)
 	}
@@ -464,7 +464,7 @@ func flickers(t *thought) {
 				t.jumpAway(&o.Body.Pos)
 			}
 		}
-	case t.w.room.sunny && t.e.Age >= 600 && t.w.room.open(blockAt(t.b.Pos)) && m.dice.below(100) == 0:
+	case t.w.room.sunny && t.e.Age >= 600 && t.w.room.Open(blockAt(t.b.Pos)) && m.dice.below(100) == 0:
 		t.jumpAway(nil)
 	}
 }

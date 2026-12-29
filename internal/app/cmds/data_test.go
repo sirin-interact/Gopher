@@ -7,9 +7,11 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 func reg(name string, entries ...string) *registry.Registry {
@@ -51,6 +53,11 @@ func testData() *registry.Data {
 		reg("custom_stat", "jump"),
 		reg("timeline", "day", "moon"),
 		reg("dimension_type", "overworld", "the_nether"),
+		reg("game_rule", "max_command_sequence_length", "max_command_forks"),
+		reg("block_entity_type", "chest"),
+		reg("damage_type", "magic"),
+		reg("worldgen/biome", "plains", "desert"),
+		reg("command_argument_type", "slot_source", "context_int_provider", "context_float_provider"),
 	} {
 		d.Reg[r.Name] = r
 	}
@@ -63,10 +70,10 @@ func testData() *registry.Data {
 	axis := registry.Property{Name: "axis", Values: []string{"x", "y", "z"}, Stride: 1}
 	d.Blocks = []registry.Block{
 		{Key: "minecraft:air", First: 0, Default: 0, Item: registry.None, Entity: registry.None},
-		{Key: "minecraft:stone", First: 1, Default: 1, Item: 1, Entity: registry.None},
-		{Key: "minecraft:dirt", First: 2, Default: 2, Item: 2, Entity: registry.None},
-		{Key: "minecraft:oak_log", First: 3, Default: 4, Item: 3, Entity: registry.None, Props: []registry.Property{axis}},
-		{Key: "minecraft:chest", First: 6, Default: 7, Item: registry.None, Entity: 0, Props: []registry.Property{
+		{Key: "minecraft:stone", Loot: "minecraft:blocks/stone", First: 1, Default: 1, Item: 1, Entity: registry.None},
+		{Key: "minecraft:dirt", Loot: "minecraft:blocks/dirt", First: 2, Default: 2, Item: 2, Entity: registry.None},
+		{Key: "minecraft:oak_log", Loot: "minecraft:blocks/oak_log", First: 3, Default: 4, Item: 3, Entity: registry.None, Props: []registry.Property{axis}},
+		{Key: "minecraft:chest", Loot: "minecraft:blocks/chest", First: 6, Default: 7, Item: registry.None, Entity: 0, Props: []registry.Property{
 			{Name: "facing", Values: []string{"north", "south", "west", "east"}, Stride: 6},
 			{Name: "type", Values: []string{"single", "left", "right"}, Stride: 2},
 			{Name: "waterlogged", Values: []string{"true", "false"}, Stride: 1},
@@ -77,13 +84,21 @@ func testData() *registry.Data {
 			d.States = append(d.States, registry.StateInfo{Block: registry.ID(id)})
 		}
 	}
-	d.States[0].Flags = registry.Air
+	for i := range d.States {
+		d.States[i].Heightmaps = 1<<world.WorldSurface | 1<<world.OceanFloor | 1<<world.MotionBlocking | 1<<world.MotionBlockingNoLeaves
+	}
+	d.States[0], d.BiomeSize = registry.StateInfo{Flags: registry.Air}, 64
+	components := d.Reg["minecraft:data_component_type"].ByKey
 	for _, k := range d.Reg["minecraft:item"].Keys {
 		block := registry.None
 		if id, ok := d.Reg["minecraft:block"].ByKey[k]; ok {
 			block = id
 		}
-		d.Items = append(d.Items, registry.Item{Key: k, Block: block, Remainder: registry.None})
+		size := []registry.Component{{Type: components["minecraft:max_stack_size"], Value: int32(64)}}
+		if k == "minecraft:diamond_sword" {
+			size = []registry.Component{{Type: components["minecraft:max_stack_size"], Value: int32(1)}, {Type: components["minecraft:max_damage"], Value: int32(1561)}, {Type: components["minecraft:damage"], Value: int32(0)}}
+		}
+		d.Items = append(d.Items, registry.Item{Key: k, Block: block, Remainder: registry.None, Components: size})
 	}
 	for i, k := range d.Reg["minecraft:entity_type"].Keys {
 		d.Entities = append(d.Entities, registry.EntityType{Key: k, Width: 0.9, Height: 1.4, Eye: 1.3, Summon: i < 3 || i == 5})
@@ -95,15 +110,10 @@ func testData() *registry.Data {
 		"minecraft:entity_type": {"minecraft:undead": {2}},
 		"minecraft:enchantment": {"minecraft:exclusive_set/damage": {0, 1}, "minecraft:curse": {2}},
 	}
-	d.Files = func(path string) ([]byte, bool) {
-		switch path {
-		case "data/minecraft/timeline/day.json":
-			return []byte(dayTimeline), true
-		case "data/minecraft/timeline/moon.json":
-			return []byte(`{"clock":"minecraft:overworld","period_ticks":192000}`), true
-		}
-		return nil, false
-	}
+	itemtest.Files(d, map[string]string{
+		"data/minecraft/timeline/day.json":  dayTimeline,
+		"data/minecraft/timeline/moon.json": `{"clock":"minecraft:overworld","period_ticks":192000}`,
+	})
 	return d
 }
 

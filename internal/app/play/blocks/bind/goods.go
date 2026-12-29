@@ -384,10 +384,17 @@ func (g *Goods) Machine(class string) blocks.Machine {
 		o.reach = reachOf(o.Furnace.Reach)
 		return o
 	}
-	if class == "BrewingStandBlock" {
+	switch class {
+	case "BrewingStandBlock":
 		b := &stand{Brewing: container.NewBrewing(g.Book)}
 		b.reach = reachOf(b.Brewing.Reach)
 		return b
+	case "CrafterBlock":
+		return newCrafter(g.Book)
+	case "JukeboxBlock":
+		return newJukebox(g.Items)
+	case "LecternBlock":
+		return newLectern(g.Items)
 	}
 	return nil
 }
@@ -404,6 +411,8 @@ func reachOf(slots func(geom.Face) []inventory.Slot) (reach [6][]blocks.Port) {
 	}
 	return reach
 }
+
+var _, _ blocks.Asking = (*oven)(nil), (*stand)(nil)
 
 type oven struct {
 	*container.Furnace
@@ -470,11 +479,6 @@ func (s site) Biome(p geom.BlockPos) registry.ID {
 		return c.Biome(p.X, p.Y, p.Z)
 	}
 	return registry.None
-}
-
-func (s site) Open(p geom.BlockPos) bool {
-	c := s.Blocks.Column(p.Chunk())
-	return c != nil && s.Dim.SkyLight && c.LightAt(world.Sky, p.X, p.Y, p.Z) == 15
 }
 
 func (g *Goods) Drops(l *tick.Level, dst []item.Stack, b *blocks.Broken) []item.Stack {

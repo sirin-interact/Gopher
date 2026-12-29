@@ -13,15 +13,23 @@ type Operator interface {
 	Place() machine.Place
 }
 
-// machinist remembers whether the command has worked.
+// machinist remembers how often the command has worked.
 type machinist struct {
 	Operator
-	failed bool
+	core   bool       // a command of the core has run
+	worked int32      // so often it did what it should
 	late   *text.Text // see guests.answer
 }
 
-// OperatorRun lets the plugins and the commands of the core run a line for a command block. It reports whether that worked.
-func (a *API) OperatorRun(who Operator, line string) bool {
+func (m *machinist) run(c *cmds.Commands, line string) (ok bool) {
+	src := m.Source()
+	m.core, m.worked, src.Tally = true, 0, &m.worked
+	_, ok = c.Run(src, line)
+	return ok
+}
+
+// OperatorRun lets the plugins and the commands of the core run a line for a command block. It returns how often that worked.
+func (a *API) OperatorRun(who Operator, line string) int32 {
 	m := &machinist{Operator: who}
 	var id int32
 	if cart := who.Place().Cart; cart != nil {
@@ -33,13 +41,17 @@ func (a *API) OperatorRun(who Operator, line string) bool {
 	}
 	known, err := a.opt.Host().Command(id, line)
 	if err != nil { // the commands of the game go on without plugins
-		_, ok := a.game.Commands.Run(who.Source(), line)
-		return ok
+		m.run(a.game.Commands, line)
+		return m.worked
 	}
-	if !known {
+	switch {
+	case !known:
 		a.unknown(id, line, who.Send)
+		return 0
+	case m.core:
+		return m.worked
 	}
-	return known && !m.failed
+	return 1
 }
 
 // SenderBlock tells which block sends a command.

@@ -17,7 +17,7 @@ type (
 	itemTest   func(item.Stack) bool
 	entityTest func(Entity) bool
 	stateTest  func(registry.State) bool
-	placeTest  func(World, geom.BlockPos) bool
+	placeTest  func(World, geom.Vec3) bool
 )
 
 func has(ids []registry.ID, id registry.ID) bool {
@@ -137,21 +137,44 @@ func (p *parser) entityTest(n datafile.Node) entityTest {
 		case "components":
 			kinds, wanted := v.Fields()
 			for k, kind := range kinds {
-				want := wanted[k].NBT()
-				tests = append(tests, func(e Entity) bool { return sameValue(e.Component(key.Key(item.Canonical(kind))), want) })
+				name, want := p.component(kind, wanted[k]), wanted[k].NBT()
+				tests = append(tests, func(e Entity) bool { return sameValue(e.Component(name), want) })
 			}
+		case "location", "stepping_on":
+			test, lower := p.placeTest(v), 0.0
+			if name == "stepping_on" {
+				lower = 1e-5 // blocks can be lower than one block
+			}
+			tests = append(tests, func(e Entity) bool {
+				x, ok := e.(Placed)
+				if !ok {
+					return false
+				}
+				w, at, _ := x.Place()
+				at.Y -= lower
+				return w != nil && test(w, at) && (lower == 0 || e.Flag("is_on_ground"))
+			})
+		case "distance":
+			test := distanceTest(v)
+			tests = append(tests, func(e Entity) bool {
+				x, ok := e.(Placed)
+				if !ok {
+					return false
+				}
+				_, at, origin := x.Place()
+				return test(origin, at)
+			})
+		case "passenger":
+			test := p.entityTest(v)
+			tests = append(tests, func(e Entity) bool {
+				x, ok := e.(Placed)
+				return ok && slices.ContainsFunc(x.Passengers(), test)
+			})
 		case "predicates":
 			kinds, wanted := v.Fields()
 			for k, kind := range kinds {
-				tests = append(tests, p.variantTest(key.Key(item.Canonical(kind)), wanted[k]))
+				tests = append(tests, p.variantTest(p.component(kind, wanted[k]), wanted[k]))
 			}
-		case "location":
-			names, _ := v.Fields()
-			if len(names) != 1 || names[0] != "can_see_sky" {
-				v.Failf("unknown entity condition")
-				continue
-			}
-			tests = append(tests, p.details("location", v)...)
 		case "type_specific":
 			tests = append(tests, p.details(bare(v.Field("type").Name()), v)...)
 		default:
@@ -174,10 +197,12 @@ func (p *parser) details(kind string, n datafile.Node) []func(Entity) bool {
 	for i, name := range names {
 		if v := values[i]; name == "type" {
 			continue
+		} else if name == "looking_at" {
+			tests = append(tests, func(Entity) bool { return false }) // nobody knows what players look at
 		} else if v.IsNumber() || v.IsObject() {
 			want := readBounds(v)
 			tests = append(tests, func(e Entity) bool {
-				have, ok := nbt.AsFloat64(e.Detail(kind, name))
+				have, ok := amount(e.Detail(kind, name))
 				return ok && want.has(have)
 			})
 		} else {
@@ -186,6 +211,26 @@ func (p *parser) details(kind string, n datafile.Node) []func(Entity) bool {
 		}
 	}
 	return tests
+}
+
+// amount is a detail as a number. True is 1, because a command cannot write it in another way.
+func amount(detail any) (float64, bool) {
+	if yes, ok := detail.(bool); ok {
+		if yes {
+			return 1, true
+		}
+		return 0, true
+	}
+	return nbt.AsFloat64(detail)
+}
+
+// component returns the full name of a component, which has to exist.
+func (p *parser) component(name string, n datafile.Node) key.Key {
+	k := key.Key(item.Canonical(name))
+	if p.items.ID("minecraft:data_component_type", k) == registry.None {
+		n.Failf("unknown component")
+	}
+	return k
 }
 
 // variantTest compares the variant of an entity with a name, a tag or a list of names.
@@ -209,6 +254,7 @@ func sameValue(have, want any) bool {
 	return have != nil && nbt.Equal(have, want)
 }
 
+// stateTest reads what a block has to be. Conditions for the data of a block are refused, because nobody can answer them here.
 func (p *parser) stateTest(blocks, state datafile.Node) stateTest {
 	d := p.items.Data
 	var ids []registry.ID
@@ -252,6 +298,16 @@ func (p *parser) stateTest(blocks, state datafile.Node) stateTest {
 	}
 }
 
+// blockTest reads conditions about one block. What is inside of it is not known.
+func (p *parser) blockTest(n datafile.Node) stateTest {
+	for _, inside := range []string{"nbt", "components", "predicates"} {
+		if v := n.Field(inside); v.Present() {
+			v.Failf("unknown block condition")
+		}
+	}
+	return p.stateTest(n.Field("blocks", "block"), n.Field("state", "properties"))
+}
+
 func property(d *registry.Data, s registry.State, name string) (string, bool) {
 	b := &d.Blocks[d.States[s].Block]
 	for i := range b.Props {
@@ -270,21 +326,33 @@ func (p *parser) placeTest(n datafile.Node) placeTest {
 		switch name {
 		case "biomes":
 			ids := v.Set(p.items, "minecraft:worldgen/biome")
-			tests = append(tests, func(w World, at geom.BlockPos) bool { return has(ids, w.Biome(at)) })
+			tests = append(tests, func(w World, at geom.Vec3) bool { return has(ids, w.Biome(blockAt(at))) })
 		case "block":
-			test := p.stateTest(v.Field("blocks"), v.Field("state"))
-			tests = append(tests, func(w World, at geom.BlockPos) bool {
-				s, ok := w.Block(at)
+			test := p.blockTest(v)
+			tests = append(tests, func(w World, at geom.Vec3) bool {
+				s, ok := w.Block(blockAt(at))
 				return ok && test(s)
 			})
 		case "can_see_sky":
 			want := v.BoolOr(true)
-			tests = append(tests, func(w World, at geom.BlockPos) bool { return w.Open(at) == want })
+			tests = append(tests, func(w World, at geom.Vec3) bool { return w.Open(blockAt(at)) == want })
+		case "position":
+			r := Ranges(v, "x", "y", "z")
+			tests = append(tests, func(_ World, at geom.Vec3) bool { return r[0](at.X) && r[1](at.Y) && r[2](at.Z) })
+		case "dimension":
+			want := v.Key()
+			tests = append(tests, func(w World, _ geom.Vec3) bool { s, ok := w.(Site); return ok && s.Dimension() == want })
+		case "smokey":
+			want := v.BoolOr(true)
+			tests = append(tests, func(w World, at geom.Vec3) bool { s, ok := w.(Site); return ok && s.Smokey(blockAt(at)) == want })
+		case "structures":
+			ids := v.Set(p.items, "minecraft:worldgen/structure")
+			tests = append(tests, func(w World, at geom.Vec3) bool { s, ok := w.(Site); return ok && s.Within(blockAt(at), ids) })
 		default:
 			v.Failf("unknown place condition")
 		}
 	}
-	return func(w World, at geom.BlockPos) bool {
+	return func(w World, at geom.Vec3) bool {
 		return !slices.ContainsFunc(tests, func(test placeTest) bool { return !test(w, at) })
 	}
 }

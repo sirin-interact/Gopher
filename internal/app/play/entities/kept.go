@@ -22,7 +22,8 @@ func Fleeting(e *entity.Entity) bool {
 		return true
 	}
 	v, _ := e.Extra.Bool(savedFleeting)
-	return v
+	_, hook := e.Logic.(*Bobber) // it has no saved form
+	return v || hook
 }
 
 func SetFleeting(e *entity.Entity, on bool) {
@@ -115,6 +116,9 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		x.next = itemMotion{x.drift, x.Delay}
 	case *Orb:
 		x.next.drift = x.drift
+	}
+	if h, ok := e.Logic.(*Bobber); ok {
+		fresh.Logic = h // it has no saved form
 	}
 	if left, ok := e.Extra.List(passengers); ok {
 		fresh.Extra.Put(passengers, left)

@@ -32,9 +32,7 @@ func (t trusted) May(level int, permission string) bool {
 func (o ops) ServerDispatch(sender int32, line string) (bool, error) {
 	g := &o.api.game
 	if who, ok := o.api.guests.find(sender).(*machinist); ok {
-		_, worked := g.Commands.Run(who.Source(), line)
-		who.failed = !worked
-		return worked, nil
+		return who.run(g.Commands, line), nil
 	}
 	if sender <= firstBlock {
 		return false, ErrGone

@@ -153,25 +153,41 @@ func TestShortPersistentForms(t *testing.T) {
 func TestBrokenPersistentValues(t *testing.T) {
 	c := small(t)
 	for component, values := range map[string][]string{
-		"damage":                {`"five"`},
-		"rarity":                {`"legendary"`, "1"},
-		"enchantments":          {`{sharpness:"high"}`, "{nonsense:1}", "{sharpness:256}", "[]"},
-		"use_remainder":         {`{count:2}`, `{id:"nonsense"}`, `{id:"stone",components:{nonsense:1}}`, "7", `{id:"air"}`, `{id:"stone",count:0}`},
-		"container":             {`[{slot:256,item:{id:"stone"}}]`, `[{slot:0}]`, "{}", `[{slot:0,item:{id:"stone",count:-1}}]`},
-		"custom_name":           {"5"},
-		"food":                  {"{nutrition:1}"},
-		"trim":                  {"{}"},
-		"lodestone_tracker":     {`{target:{dimension:"a:b",pos:[I;1,2]}}`},
-		"custom_data":           {`"text"`, `"{"`, "5"},
-		"item_model":            {`"Not A Key"`, "5"},
-		"damage_resistant":      {`{types:"#Not A Tag"}`, "{types:5}", `{types:["nonsense"]}`},
-		"compostable":           {`{layers:"Not A Key"}`, "{layers:[]}"},
-		"consumable":            {`{on_consume_effects:[{type:"nonsense"}]}`},
-		"tropical_fish/pattern": {`"whale"`},
-		"sign_text_front":       {`{messages:["one"]}`},
-		"can_place_on":          {`{nbt:"{"}`, "5"},
-		"block_state":           {`"lit"`},
-		"attribute_modifiers":   {`[{type:"armor",id:"a",amount:1d,operation:"add"}]`},
+		"damage":        {`"five"`},
+		"rarity":        {`"legendary"`, "1"},
+		"enchantments":  {`{sharpness:"high"}`, "{nonsense:1}", "{sharpness:256}", "[]"},
+		"use_remainder": {`{count:2}`, `{id:"nonsense"}`, `{id:"stone",components:{nonsense:1}}`, "7", `{id:"air"}`, `{id:"stone",count:0}`},
+		"container":     {`[{slot:256,item:{id:"stone"}}]`, `[{slot:0}]`, "{}", `[{slot:0,item:{id:"stone",count:-1}}]`},
+		"custom_name": {"5", "{}", "[]", "[[]]", `{color:"red"}`, "{translate:1b}", `{text:"a",extra:[]}`, `{text:"a",extra:["b",{}]}`, `{translate:"a",with:[1,{}]}`,
+			`{text:"a",color:"grean"}`, `{text:"a",bold:"yes"}`, `{text:"a",insertion:5}`, `{text:"a",font:"A B"}`, `{text:"a",shadow_color:[1f]}`,
+			`{text:"a",extra:[{text:"b",color:"grean"}]}`, `{text:"a",hover_event:{action:"show_text",value:{text:"b",color:"grean"}}}`,
+			`{text:"a",click_event:{action:"nonsense"}}`, `{text:"a",click_event:{action:"run_command",command:"\n"}}`,
+			`{text:"a",click_event:{action:"open_url",url:"www.a.b"}}`, `{text:"a",click_event:{action:"open_url",url:"https://a.b/c d"}}`,
+			`{text:"a",click_event:{action:"open_url",url:"https://a.b/{c}"}}`,
+			`{text:"a",click_event:{action:"show_dialog",dialog:"nonsense"}}`,
+			`{text:"a",hover_event:{action:"show_item",id:"nonsense"}}`, `{text:"a",hover_event:{action:"show_item",id:"stone",count:0}}`,
+			`{text:"a",hover_event:{action:"show_item",id:"stone",components:5}}`, `{text:"a",hover_event:{action:"show_item",id:"stone",components:{damage:"five"}}}`,
+			`{text:"a",hover_event:{action:"show_entity",id:"pig",uuid:"x"}}`, `{text:"a",hover_event:{action:"show_entity",id:"pig",uuid:"1-2-3-4-5",name:{}}}`},
+		"lore":                     {"[[]]", `["a",{}]`, `["a",{text:"b",bold:"grean"}]`},
+		"lock":                     {"0", `{items:"nonsense"}`},
+		"map_decorations":          {"0", `{a:{type:"nonsense",x:1d,z:1d,rotation:0f}}`},
+		"container_loot":           {"0", "{seed:5L}"},
+		"debug_stick_state":        {"0", `{lamp:"facing"}`},
+		"recipes":                  {"0", "[1]"},
+		"ominous_bottle_amplifier": {"5", "-1"},
+		"food":                     {"{nutrition:1}"},
+		"trim":                     {"{}"},
+		"lodestone_tracker":        {`{target:{dimension:"a:b",pos:[I;1,2]}}`},
+		"custom_data":              {`"text"`, `"{"`, "5"},
+		"item_model":               {`"Not A Key"`, "5"},
+		"damage_resistant":         {`{types:"#Not A Tag"}`, "{types:5}", `{types:["nonsense"]}`},
+		"compostable":              {`{layers:"Not A Key"}`, "{layers:[]}"},
+		"consumable":               {`{on_consume_effects:[{type:"nonsense"}]}`},
+		"tropical_fish/pattern":    {`"whale"`},
+		"sign_text_front":          {`{messages:["one"]}`},
+		"can_place_on":             {`{nbt:"{"}`, "5"},
+		"block_state":              {`"lit"`},
+		"attribute_modifiers":      {`[{type:"armor",id:"a",amount:1d,operation:"add"}]`},
 	} {
 		for _, text := range values {
 			v, err := nbt.Parse(text)
@@ -181,6 +197,56 @@ func TestBrokenPersistentValues(t *testing.T) {
 			if b, err := encoded(c, func(e *Encoder) { shapeOf(t, c, component).Write(e, v) }); err == nil {
 				t.Errorf("%s accepted %s as %x", component, text, b)
 			}
+		}
+	}
+}
+
+// The server may send valid content that is refused when it comes from a client, because it cannot be checked.
+func TestPersistentValuesOfTheServer(t *testing.T) {
+	c := small(t)
+	for _, v := range []struct{ component, value string }{
+		{"custom_name", `{selector:"@s",separator:{text:","}}`},
+		{"custom_name", `{nbt:"a",storage:"a:b"}`},
+		{"custom_name", `{text:"a",with:5,unknown:1b,click_event:{action:"run_command",command:"/a"}}`},
+		{"custom_name", `{keybind:"key.jump",color:"#f",shadow_color:5,insertion:"` + strings.Repeat("a", 40000) + `"}`},
+		{"custom_name", `{text:"a",shadow_color:[{"":0},{"":1},{"":0},{"":0.5d}]}`},
+		{"custom_name", `{text:"a",click_event:{action:"open_url",url:"HTTPS://a.b/%20#c"}}`},
+		{"custom_name", `{text:"a",click_event:{action:"show_dialog",dialog:{type:"notice",title:"b"}}}`},
+		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"stone",count:2,components:{damage:5}}}`},
+		{"custom_name", `{text:"a",hover_event:{action:"show_item",id:"air"}}`},
+		{"custom_name", `{text:"a",hover_event:{action:"show_entity",id:"pig",uuid:"1-2-3-4-5",name:{selector:"@s",bold:1b}}}`},
+		{"custom_name", `["a",{score:{name:"@s",objective:"x"},extra:[{sprite:"a"}]},{translate:"b",with:[1,"c",{player:"Steve"}]}]`},
+		{"lock", `{items:"stone",count:{min:2},components:{custom_name:"Key"},predicates:{damage:{}}}`},
+		{"container_loot", `{loot_table:"a:b"}`},
+		{"debug_stick_state", `{lamp:"lit"}`},
+		{"recipes", `["a:b"]`},
+	} {
+		x, err := nbt.Parse(v.value)
+		if err != nil {
+			t.Fatal(v.value, err)
+		}
+		b, err := encoded(c, func(e *Encoder) { shapeOf(t, c, v.component).Write(e, x) })
+		if err != nil || !bytes.Equal(b, nbt.EncodeNetwork(nil, x)) {
+			t.Errorf("%s: %s: wrote %x, %v", v.component, v.value, b, err)
+		}
+	}
+}
+
+// A text is checked at every level of a hover text, so checking must not write what is below.
+func TestNestedTextsAreWrittenOnce(t *testing.T) {
+	c := small(t)
+	for field, hover := range map[string]string{"value": `{action:"show_text"}`, "name": `{action:"show_entity",id:"pig",uuid:"1-2-3-4-5"}`} {
+		v := any(strings.Repeat("a", 1<<15))
+		for range 250 {
+			x, err := nbt.Parse(hover)
+			if err != nil {
+				t.Fatal(err)
+			}
+			v = nbt.NewCompound().Put("text", "a").Put("hover_event", x.(*nbt.Compound).Put(field, v))
+		}
+		e := &Encoder{codec: c}
+		if checkText(e, v); e.err != nil || cap(e.B) > 1<<10 {
+			t.Errorf("%s: checking took %d bytes, %v", hover, cap(e.B), e.err)
 		}
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/boards"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -51,6 +52,10 @@ type Env struct {
 	Version     string     // of Gopher
 	Discreet    bool       // operators do not read what the console does
 	Unknown     *text.Text // replaces the answer to a command that nobody knows; an empty one is not sent
+	Parts
+
+	Advancements Advancements
+	Recipes      Recipes
 }
 
 const (
@@ -63,13 +68,20 @@ type Commands struct {
 	root   *command.Node // what is typed without a namespace
 	spaced *command.Node // the same commands with their namespace
 	kinds  []string      // English names of the entity types
+	types  *entity.Types
 
 	aliasRuns int // since the source typed the line
+	budget
+	storages storages
+	library  library
+	files    map[string][]key.Key // of the datapacks, by folder
 }
 
 // New registers every command whose parts are there.
 func New(env Env) *Commands {
-	c := &Commands{env: env, root: command.Root(), spaced: command.Root(), kinds: make([]string, len(env.Data.Entities))}
+	c := &Commands{env: env, root: command.Root(), spaced: command.Root(), storages: storages{}, files: map[string][]key.Key{}, kinds: make([]string, len(env.Data.Entities))}
+	c.root.Spaced = c.spaced
+	c.types, _ = entity.NewTypes(env.Data) // the entities of the game do not start with data that is wrong
 	for i := range c.kinds {
 		c.kinds[i] = env.Lang.Plain(c.kindName(registry.ID(i)))
 	}
@@ -83,12 +95,19 @@ func New(env Env) *Commands {
 	c.addBlocks()
 	c.addEntities()
 	c.addExperience()
+	c.addAdvancements()
+	c.addRecipes()
 	c.addWorld()
 	c.addTime()
 	c.addBorder()
 	c.addScoreboard()
 	c.addTeams()
 	c.addServer()
+	c.addExecute()
+	c.addData()
+	c.addLoot()
+	c.addFunctions()
+	c.readFunctions()
 	return c
 }
 
@@ -137,27 +156,29 @@ func (c *Commands) unchanged(key string, args ...any) error {
 	return command.Fail(key, args...)
 }
 
-func (c *Commands) rootOf(line string) *command.Node {
-	name, _, _ := strings.Cut(line, " ")
-	if strings.Contains(name, ":") {
-		return c.spaced
-	}
-	return c.root
-}
-
 // Has reports whether there is a command of this name, with or without a namespace.
 func (c *Commands) Has(name string) bool {
-	return slices.ContainsFunc(c.rootOf(name).Children, func(n *command.Node) bool { return n.Name == name })
+	return slices.ContainsFunc(slices.Concat(c.root.Children, c.spaced.Children), func(n *command.Node) bool { return n.Name == name })
 }
 
 // Run executes one line, with or without its slash. ok is false when it failed; the source was told why.
 func (c *Commands) Run(src *Source, line string) (result int, ok bool) {
 	line = strings.TrimPrefix(line, "/")
-	parsed, err := command.Parse(c.rootOf(line), line, src)
-	if err == nil {
-		result, err = parsed.Execute()
+	defer c.begin(src)()
+	own := *src
+	own.frame, own.wants, own.forked = &frame{}, nil, false
+	if n := src.Tally; n != nil {
+		own.want(func(ok bool, _ int) {
+			if ok {
+				*n++
+			}
+		})
 	}
+	parsed, err := command.Parse(c.root, line, &own)
 	if err == nil {
+		result, err = c.perform(parsed.Stages(), &own)
+	}
+	if err == nil || errors.Is(err, errVoid) || errors.Is(err, errFailed) {
 		return result, true
 	}
 	c.fail(src, line, err)
@@ -188,7 +209,7 @@ const mostSuggestions = 1000 // in one answer to a client
 // Suggest completes a line, with or without its slash. start counts characters the way the client does.
 func (c *Commands) Suggest(src *Source, line string) (start int, list []out.Suggestion) {
 	bare := strings.TrimPrefix(line, "/")
-	at, found := command.Suggest(c.rootOf(bare), bare, src, c.logins(src))
+	at, found := command.Suggest(c.root, bare, src, c.logins(src))
 	found = found[:min(len(found), mostSuggestions)]
 	list = make([]out.Suggestion, len(found))
 	for i, s := range found {
@@ -201,7 +222,7 @@ func (c *Commands) Suggest(src *Source, line string) (start int, list []out.Sugg
 func (c *Commands) Complete(line string) []string {
 	bare := strings.TrimPrefix(line, "/")
 	src := c.ConsoleSource(true)
-	at, found := command.Suggest(c.rootOf(bare), bare, src, c.logins(src))
+	at, found := command.Suggest(c.root, bare, src, c.logins(src))
 	lines := make([]string, len(found))
 	for i, s := range found {
 		lines[i] = line[:len(line)-len(bare)+at] + s.Text
@@ -212,10 +233,10 @@ func (c *Commands) Complete(line string) []string {
 // visible lists the players src may know about.
 func (c *Commands) visible(src *Source) []Player {
 	online := c.env.Players.Online()
-	if src.Player == nil {
+	if src.typist == nil {
 		return online
 	}
-	return slices.DeleteFunc(slices.Clone(online), func(p Player) bool { return p != src.Player && !c.env.Players.Sees(src.Player, p) })
+	return slices.DeleteFunc(slices.Clone(online), func(p Player) bool { return p != src.typist && !c.env.Players.Sees(src.typist, p) })
 }
 
 func (c *Commands) logins(src *Source) []string {

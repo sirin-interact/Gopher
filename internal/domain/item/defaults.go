@@ -36,6 +36,7 @@ var defaultDecoders = map[key.Key]wireDecoder{
 	"minecraft:provides_banner_patterns": bannerPatterns,
 	"minecraft:provides_trim_material":   holder("minecraft:trim_material"),
 	"minecraft:instrument":               holder("minecraft:instrument"),
+	"minecraft:jukebox_playable":         holder("minecraft:jukebox_song"),
 }
 
 func (c *Catalog) readDefaults() {
