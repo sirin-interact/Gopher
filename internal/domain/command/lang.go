@@ -172,9 +172,9 @@ func (p *printer) write(v any) {
 			p.write(extra)
 		}
 	case float32:
-		p.WriteString(javaFloat(float64(v), 32))
+		p.WriteString(nbt.Decimal(float64(v), 32))
 	case float64:
-		p.WriteString(javaFloat(v, 64))
+		p.WriteString(nbt.Decimal(v, 64))
 	default:
 		if n, ok := nbt.AsInt64(v); ok {
 			p.WriteString(strconv.FormatInt(n, 10))

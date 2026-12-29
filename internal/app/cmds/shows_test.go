@@ -167,7 +167,7 @@ func TestTextsAboutData(t *testing.T) {
 		`{"nbt":"list[]","storage":"a:b","separator":" and "}`:                        "x and y",
 		`{"nbt":"said","storage":"a:b","interpret":true}`:                             "deep 42",
 		`{"nbt":"none","storage":"a:b"}`:                                              "",
-		`{"nbt":"Pos[0]","entity":"Bob"}`:                                             "20d",
+		`{"nbt":"Pos[0]","entity":"Bob"}`:                                             "20.0d",
 		`{"nbt":"Items[0].id","block":"0 0 0"}`:                                       "",
 		`{"selector":"@a","separator":"/"}`:                                           "Alice/Bob",
 		`{"selector":"@a","extra":["!"]}`:                                             "Alice, Bob!",
