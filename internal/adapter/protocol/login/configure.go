@@ -53,9 +53,13 @@ type configuration struct {
 func (a *attempt) configure(ctx context.Context, player *port.Player, again bool) (err error) {
 	g := &configuration{attempt: a, player: player}
 	g.guest = &guest{Server: a.Server, remote: a.remote, threshold: a.threshold, wake: func() { a.raw.SetReadDeadline(past) }}
+	a.stream.guest.Store(g.guest)
 	g.ctx, g.visit.cancel = context.WithCancel(ctx)
 	g.visit.Visit = a.door.Receive(g.guest, again)
 	defer func() {
+		if err == nil {
+			a.stream.guest.Store(nil)
+		}
 		g.guest.seal()
 		g.visit.end(err)
 	}()

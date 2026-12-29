@@ -159,6 +159,7 @@ type Entities struct {
 	looks     [][]seen     // by entity type
 	babies    []entity.Slot
 	locks     []entity.Slot // of babies that never grow up
+	unsaid    [][]bool      // the metadata of each type that no file has
 	breeds    map[registry.ID]*breed
 	classes   map[string][]registry.ID // entity types that extend a class
 	warmed    []bool                   // never freeze, by entity type

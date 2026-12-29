@@ -1,0 +1,109 @@
+package plugapi
+
+import (
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+// TestFieldsOfTheGame reads and changes what belongs to the game and not to a file.
+func TestFieldsOfTheGame(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		for name := range views {
+			if v, err := core.EntityMeta(cow, name); err != nil || v.(*nbt.Compound).Len() != 0 {
+				t.Errorf("a cow has %s: %v, %v", name, v, err)
+			}
+			if err := core.EntitySetMeta(cow, name, int32(3)); err == nil {
+				t.Errorf("a cow takes %s", name)
+			}
+		}
+		for _, x := range []struct {
+			field string
+			value any
+			want  string
+		}{
+			{"orbPause", int32(9), "9"}, {"score", int32(12), "12"},
+			{"dread", nbt.NewCompound().Put("level", int32(9)).Put("since", int32(0)).Put("pause", int32(5)), "{level:4,since:0,pause:5}"},
+			{"hunger", nbt.NewCompound().Put("quick", int32(30)), "{quick:30,slow:0,starve:0}"},
+			{"died", nbt.NewCompound().Put("dimension", "minecraft:overworld").Put("pos", []int32{1, 2, 3}), `{dimension:"minecraft:overworld",pos:[I;1,2,3]}`},
+			{"died", nbt.NewCompound(), "{}"},
+		} {
+			if err := core.EntitySetMeta(c.id, x.field, x.value); err != nil {
+				t.Errorf("%s: %v", x.field, err)
+			}
+			if v, err := core.EntityMeta(c.id, x.field); err != nil || nbt.Format(v) != x.want {
+				t.Errorf("%s is %s, %v, want %s", x.field, nbt.Format(v), err, x.want)
+			}
+		}
+		r.wantErr("a death in no world", core.EntitySetMeta(c.id, "died", nbt.NewCompound().Put("dimension", "a:b").Put("pos", []int32{1, 2, 3})), ErrArgument)
+		r.wantErr("keys", core.EntitySetMeta(c.id, "keys", int32(1)), ErrUnsupported)
+	})
+}
+
+// TestDeeds lets beings and players do things at once.
+func TestDeeds(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		order := func(id int32, what string, v any) any {
+			t.Helper()
+			answer, err := core.EntityOrder(id, what, v)
+			if err != nil {
+				t.Fatalf("%s: %v", what, err)
+			}
+			return answer
+		}
+		cow := r.spawnCow(r.here(3, 1, 3))
+		_, err := core.EntityOrder(cow, "nonsense", nil)
+		r.wantErr("nonsense", err, ErrUnsupported)
+		_, err = core.EntityOrder(999999, "pick", nil)
+		r.wantErr("nobody", err, ErrGone)
+		hit := nbt.NewCompound().Put("type", "minecraft:player_attack").Put("by", c.id)
+		if v := order(cow, "spares", hit); v != int8(0) {
+			t.Errorf("a cow is spared: %v", v)
+		}
+		if err := core.EntitySetFlags(cow, 1<<FlagInvulnerable, 1<<FlagInvulnerable); err != nil {
+			t.Fatal(err)
+		}
+		if v := order(cow, "spares", hit); v != int8(1) {
+			t.Errorf("an invulnerable cow is hurt: %v", v)
+		}
+		if v, _ := order(c.id, "sent", nil).([]int64); len(v) == 0 {
+			t.Error("the client has no chunks")
+		}
+	})
+	r.do(func() {
+		if _, err := r.api.Core().EntityOrder(c.id, "tilt", nbt.NewCompound().Put("yaw", float32(90)).Put("to", c.id)); err != nil {
+			t.Error(err)
+		}
+	})
+	if m := last[*out.HurtTilt](c); m == nil || m.ID != c.id || m.Yaw != 90 {
+		t.Errorf("the client hears nothing of the tilt: %v", m)
+	}
+}
+
+// TestSearches looks for blocks around a place.
+func TestSearches(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		_, err := core.WorldFind(r.here(0, 5, 0), "nonsense", nil)
+		r.wantErr("nonsense", err, ErrUnsupported)
+		for _, what := range []string{"structure", "biome"} { // nobody makes land here
+			if v, err := core.WorldFind(r.here(0, 5, 0), what, nbt.NewCompound().Put("names", nbt.NewList(nbt.String, "minecraft:plains"))); err != nil || v.(*nbt.Compound).Len() != 0 {
+				t.Errorf("a %s: %v, %v", what, v, err)
+			}
+		}
+		if v, err := core.WorldFind(r.here(0, 5, 0), "ruins", nbt.NewCompound().PutBool("chunk", true)); err != nil || v.(*nbt.List).Len() != 0 {
+			t.Errorf("structures: %v, %v", v, err)
+		}
+		_, err = core.WorldFind(r.here(0, 5, 0), "interests", nbt.NewCompound().Put("names", nbt.NewList(nbt.String, "minecraft:nonsense")))
+		r.wantErr("an unknown point of interest", err, ErrArgument)
+	})
+}

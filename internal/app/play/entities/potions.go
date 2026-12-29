@@ -247,6 +247,7 @@ type Cloud struct {
 	OnUse, Fades  float64 // change of the radius for everybody it touches, and for every tick
 	Waits, Pauses int32   // ticks until it touches anybody, and somebody again
 	Lasts         int32   // Endless when it stays
+	Spends        int32   // change of Lasts for everybody it touches
 
 	contents any // of the potion, as they are saved
 	scale    float64
@@ -408,6 +409,12 @@ func (s *Entities) haunt(l *tick.Level, id entity.ID) {
 			}
 		}
 		c.Radius = min(c.Radius+c.OnUse, cloudWidest)
+		if c.Spends != 0 && c.Lasts != Endless {
+			if c.Lasts += c.Spends; c.Lasts <= 0 {
+				s.exit(e, entity.Discarded)
+				return
+			}
+		}
 	}
 }
 
@@ -428,6 +435,7 @@ func (c *Cloud) save(s *Entities, e *entity.Entity, into *nbt.Compound) {
 	if c.contents != nil {
 		into.Put("potion_contents", c.contents)
 	}
+	note(into, "DurationOnUse", c.Spends, c.Spends == 0)
 }
 
 func (s *Entities) loadCloud(e *entity.Entity, saved *nbt.Compound) {
@@ -436,9 +444,11 @@ func (s *Entities) loadCloud(e *entity.Entity, saved *nbt.Compound) {
 	}
 	c := &Cloud{Radius: limited("Radius", cloudRadius, 0), OnUse: limited("RadiusOnUse", 0, -cloudWidest), Fades: limited("RadiusPerTick", 0, -cloudWidest)}
 	c.Waits, c.Pauses, c.Lasts = number(saved, "WaitTime", cloudWaits), number(saved, "ReapplicationDelay", cloudPause), number(saved, "Duration", Endless)
+	c.Spends = number(saved, "DurationOnUse", 0)
 	c.Owner, _ = uuidOf(first(saved.Get("Owner")))
 	contents, _ := saved.Get("potion_contents")
 	c.fill(s, contents, decimal(saved, "potion_duration_scale", 1))
 	e.Age, e.Logic = number(saved, "Age", 0), c
+	s.dressUp(e)
 	c.show(s, e)
 }

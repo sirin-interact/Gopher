@@ -67,6 +67,7 @@ type link struct {
 	begun     bool          // the first tick of the play state is on its way, before which a client understands nothing
 	listening bool          // somebody reads the answers
 	switching bool          // the client was told to leave the play state
+	away      bool          // it did, and the login has the connection
 
 	// only for the goroutine that made the link busy
 	encrypt *crypt.CFB8
@@ -346,6 +347,7 @@ func (l *link) release() error {
 		l.mu.Lock()
 		l.beats.Stop()
 		quiet := !l.busy && l.tick == nil
+		l.away = quiet
 		l.mu.Unlock()
 		if quiet {
 			return nil
@@ -353,6 +355,13 @@ func (l *link) release() error {
 		time.Sleep(10 * time.Millisecond)
 	}
 	return errTooEarly
+}
+
+// regain ends the time of the login.
+func (l *link) regain() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.away = false
 }
 
 // resume begins a new play state.
@@ -385,6 +394,11 @@ func (l *link) shut(cause error, withTick bool) {
 		return
 	}
 	l.mu.Lock()
+	if l.away { // the login tells the client why
+		l.cancel()
+		l.mu.Unlock()
+		return
+	}
 	if l.phase == open && l.switching {
 		l.drop(cause)
 	}

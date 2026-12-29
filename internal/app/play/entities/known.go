@@ -176,4 +176,6 @@ const (
 	flagInvisible = 32
 	flagGlowing   = 64
 	flagGliding   = 128
+
+	movingFlags = flagBurning | flagSneaking | flagSprinting | flagSwimming | flagGliding
 )

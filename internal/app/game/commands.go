@@ -356,6 +356,9 @@ func (s spawner) bring(l *tick.Level, kind registry.ID, at geom.Vec3, rot geom.R
 	if err := s.open(l, at); err != nil {
 		return nil, fmt.Errorf("%w: %w", cmds.ErrSummon, err)
 	}
+	if data.Len() == 0 {
+		s.entities.Vary(e, l, why)
+	}
 	if ok, err := s.entities.Introduce(e, l, why); errors.Is(err, entities.ErrDuplicate) {
 		return nil, cmds.ErrDuplicate
 	} else if err != nil {
