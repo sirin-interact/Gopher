@@ -1,11 +1,15 @@
 package entities
 
 import (
+	"encoding/binary"
 	"math"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/codec"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
@@ -14,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // newPackLab is a meadow with everything of a real version.
@@ -207,6 +212,11 @@ func TestLooksOnTheWire(t *testing.T) {
 		"Item": nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(1)), "VillagerData": nbt.NewCompound().Put("type", "minecraft:taiga").Put("profession", "minecraft:mason").Put("level", int32(2)),
 		"Pose": pose, "ShowBottom": int8(0), "color": "red", "FromBucket": int8(1), "beam_target": []int32{1, 2, 3},
 		"CustomName": "Berta", "Age": int32(-20), "powered": int8(1), "ignited": int8(1), "Size": int32(2), "carriedBlockState": "minecraft:dirt", "Sheared": int8(1),
+		"anger_end_time": int64(700), "PuffState": int32(2), "Sleeping": int8(1), "GotFish": int8(1), "Moistness": int32(9), "DarkTicksRemaining": int32(8),
+		"Trusting": int8(1), "state": "scared", "weather_state": "exposed", "PlayerCreated": int8(1), "BatFlags": int8(1), "IsImmuneToZombification": int8(1),
+		"immovable": int8(1), "item": nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(1)), "dangerous": int8(1), "profile": nbt.NewCompound().Put("name", "Alice"), "description": "sells hay", "custom_particle": nbt.NewCompound().Put("type", "minecraft:flame"),
+		"Command": "say", "LastOutput": "done",
+		"DisplayState": "minecraft:dirt", "DisplayOffset": int32(3),
 	}
 	special := map[key.Key]map[string]any{
 		"minecraft:cat": {"variant": "minecraft:tabby"}, "minecraft:wolf": {"variant": "minecraft:pale", "sound_variant": "minecraft:angry"}, "minecraft:painting": {"variant": "minecraft:kebab"},
@@ -296,6 +306,182 @@ func TestOrnamentsOfEveryVersion(t *testing.T) {
 				if blockAt(geom.Vec3{X: box.Min.X + 1e-6, Y: box.Min.Y + 1e-6}) != blockAt(geom.Vec3{X: box.Min.X + 0.5, Y: box.Min.Y + 0.5}) {
 					t.Errorf("%v is between the blocks: %v", size, box)
 				}
+			}
+		})
+	}
+}
+
+// TestPaintedLooksAreSaved changes what clients see of every type and looks for it after the entity was on the disk.
+func TestPaintedLooksAreSaved(t *testing.T) {
+	for _, version := range []string{versions[0], versions[len(versions)-1]} {
+		t.Run(version, func(t *testing.T) {
+			b := newPackLab(t, version, &testSky{})
+			stone := item.Stack{Item: b.data.ID(itemTypes, "minecraft:stone"), Count: 1}
+			dirt := b.data.Blocks[b.data.ID(blocks, "minecraft:dirt")].Default
+			// The values of a field, of which one is not the default.
+			values := map[string][]any{
+				"DATA_BABY_ID": {}, "DATA_WOOL_ID": {int8(5), int8(5 | 16)}, "DATA_VILLAGER_DATA": {[3]int32{1, 2, 3}}, "DATA_CARRY_STATE": {dirt, nil}, "DATA_ITEM": {stone},
+				"DATA_CUSTOM_NAME": {}, "DATA_CLIENT_FLAGS": {int8(5)}, "DATA_PUMPKIN_ID": {int8(0)}, "DATA_COLOR_ID": {int8(3)}, "DATA_BEAM_TARGET": {&geom.BlockPos{X: 1, Y: 2, Z: 3}},
+				"DATA_OWNERUUID_ID": {&entity.UUID{1, 2}}, "DATA_ID_CUSTOM_DISPLAY_BLOCK": {dirt}, "DATA_ID_COMMAND_NAME": {"say"}, "DATA_ID_LAST_OUTPUT": {text.Text{Value: "done"}},
+				"DATA_ANGER_END_TIME": {int64(77)}, "DATA_ATTACH_FACE_ID": {geom.North}, "DATA_DIRECTION": {geom.North},
+				"DATA_COLOR": {uint8(3)}, "DATA_PROFILE": {nbt.NewCompound().Put("name", "Alice")}, "DATA_DESCRIPTION": {&text.Text{Value: "sells hay"}}, "DATA_PARTICLE": {nbt.NewCompound().Put("type", "minecraft:flame")},
+				"DATA_TYPE": {int32(0), int32(1)}, "DATA_TYPE_ID": {int32(1)}, "FROM_BUCKET": {true},
+			}
+			seen := map[string]bool{}
+			for i := range b.data.Entities {
+				info := &b.data.Entities[i]
+				if info.Is("HangingEntity") || info.Class == "ArmorStand" {
+					continue
+				}
+				for _, l := range b.looks[i] {
+					list, ok := values[l.field]
+					if !ok {
+						switch was := b.defaultOf(registry.ID(i), l.slot).(type) {
+						case bool:
+							list = []any{!was, was}
+						case int8:
+							bit, ok := map[string]int8{"Bee": 4, "AbstractHorse": 2, "Fox": 32}[l.class]
+							if !ok {
+								bit = 1
+							}
+							list = []any{bit}
+						case int32:
+							list = []any{int32(3), int32(1)}
+						case uint8:
+							list = []any{uint8(2)}
+						case registry.ID:
+							list = []any{registry.ID(1), registry.ID(0)}
+						case [3]float32:
+							list = []any{[3]float32{1, 2, 3}}
+						default:
+							t.Fatalf("no value for %s.%s", l.class, l.field)
+						}
+					}
+					for _, x := range list {
+						e, err := b.Load(nbt.NewCompound().Put("id", string(info.Key)).Put("Pos", doubles(geom.Vec3{X: 1, Y: 70, Z: 1})))
+						if err != nil {
+							t.Fatal(err)
+						}
+						b.Paint(e, l.slot, x)
+						for _, how := range []string{"saved", "rewritten"} {
+							again, err := b.Load(b.Save(e).Clone())
+							if how == "rewritten" {
+								err = b.Rewrite(e, b.Save(e).Put("Silent", int8(1)))
+								again = e
+							}
+							if err != nil {
+								t.Fatal(err)
+							}
+							if got := again.Meta[l.slot]; !reflect.DeepEqual(got, x) && !(got == nil && reflect.DeepEqual(b.defaultOf(registry.ID(i), l.slot), x)) {
+								t.Errorf("%s of %s is %v after it was %s, not %v", l.field, info.Key, got, how, x)
+							}
+						}
+					}
+					seen[l.class+"."+l.field] = true
+				}
+			}
+			for _, l := range allLooks {
+				if name := l.class + "." + l.field; !seen[name] && version != versions[0] && !strings.Contains("HangingEntity ItemFrame Painting ArmorStand", l.class) {
+					t.Errorf("no entity has %s", name)
+				}
+			}
+		})
+	}
+}
+
+// defaultOf reads the simple values that a field has while nobody has changed it.
+func (b *lab) defaultOf(kind registry.ID, slot entity.Slot) any {
+	for _, f := range b.data.Entities[kind].Fields {
+		if entity.Slot(f.Index) != slot {
+			continue
+		}
+		switch name := b.data.Enums["EntityDataSerializer"][f.Serializer]; name {
+		case "boolean":
+			return f.Default[0] != 0
+		case "byte":
+			return int8(f.Default[0])
+		case "int":
+			n, _ := binary.Uvarint(f.Default)
+			return int32(uint32(n))
+		case "rotations":
+			return [3]float32{}
+		case "armadillo_state", "weathering_copper_state":
+			return f.Default[0]
+		default:
+			if b.data.Reg[key.Key("minecraft:"+name)] != nil {
+				return registry.ID(f.Default[0])
+			}
+		}
+	}
+	return nil
+}
+
+// TestVariety looks at many new beings of the kinds that differ, and brings some of each through the disk.
+func TestVariety(t *testing.T) {
+	for _, version := range []string{versions[0], versions[len(versions)-1]} {
+		t.Run(version, func(t *testing.T) {
+			b := newPackLab(t, version, &testSky{})
+			fresh := func(name string) (*entity.Entity, *Mob) {
+				t.Helper()
+				e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:"+name).Put("Pos", doubles(geom.Vec3{X: 1, Y: 64, Z: 1})))
+				if err != nil {
+					t.Fatal(err)
+				}
+				b.Vary(e, b.level, ByPlugin)
+				return e, e.Logic.(*Mob)
+			}
+			for name, held := range map[string]string{"skeleton": "bow", "stray": "bow", "wither_skeleton": "stone_sword", "pillager": "crossbow", "vindicator": "iron_axe",
+				"zombified_piglin": "golden_sword", "piglin_brute": "golden_axe"} {
+				_, m := fresh(name)
+				if got := b.data.Items[m.Gear[MainHand].Item].Key; m.Gear[MainHand].Count != 1 || got != key.MC(held) {
+					t.Errorf("a %s holds %s", name, got)
+				}
+			}
+			for name, field := range map[string]string{"horse": "Variant", "llama": "Strength", "rabbit": "RabbitType", "axolotl": "Variant", "parrot": "Variant", "panda": "MainGene", "salmon": "type",
+				"tropical_fish": "Variant", "cat": "variant", "magma_cube": "Size", "slime": "Size", "zombie_villager": "VillagerData", "sheep": "Color", "piglin": "equipment", "wolf": "sound_variant"} {
+				kinds := map[string]bool{}
+				for range 200 {
+					e, m := fresh(name)
+					saved := b.Save(e)
+					if v, ok := saved.Get(field); ok {
+						kinds[nbt.Format(v)] = true
+					}
+					again, err := b.Load(saved.Clone())
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !nbt.Equal(b.Save(again), saved) {
+						t.Fatalf("%s changes on the disk: %s, %s", name, nbt.Format(saved), nbt.Format(b.Save(again)))
+					}
+					if most := float32(m.Value(b.known.maxHealth)); m.Health != most {
+						t.Fatalf("a new %s has %v of %v health", name, m.Health, most)
+					}
+				}
+				if len(kinds) < 2 {
+					t.Errorf("every %s is the same: %v", name, kinds)
+				}
+			}
+			// What no file says stays when a plugin changes something else.
+			fox, _ := b.put("fox", 1, 64, 1)
+			b.Paint(fox, b.Types.Of(fox.Type, "Fox", "DATA_FLAGS_ID"), int8(32))
+			b.Paint(fox, b.Types.Slot("LivingEntity", "DATA_ARROW_COUNT_ID"), int32(3))
+			fox.SetFlag(b.known.flags, flagBurning, true)
+			allay, _ := b.put("allay", 1, 64, 1)
+			b.Paint(allay, b.Types.Of(allay.Type, "Allay", "DATA_DANCING"), true)
+			for _, x := range []*entity.Entity{fox, allay} {
+				if err := b.Rewrite(x, b.Save(x).Put("Silent", int8(1))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if fox.Meta[b.Types.Slot("LivingEntity", "DATA_ARROW_COUNT_ID")] != any(int32(3)) || !fox.Flag(b.known.flags, flagBurning) || allay.Meta[b.Types.Of(allay.Type, "Allay", "DATA_DANCING")] != any(true) {
+				t.Errorf("a fox and an allay after a change: %v, %v", fox.Meta, allay.Meta)
+			}
+			e, m := fresh("magma_cube")
+			b.Paint(e, b.known.size, int32(4))
+			box := e.Body.Box()
+			equal(t, "health of a large cube", m.Health, 16)
+			if wide := box.Max.X - box.Min.X; wide < 1.9 {
+				t.Errorf("a large cube is %v wide", wide)
 			}
 		})
 	}

@@ -45,11 +45,15 @@ func (s *Entities) wait(r *room, p *Player, e *entity.Entity, h *Bobber) {
 	agrees := func(state FishState) bool {
 		return s.env.Listener.Fishing(p, &Catch{State: state, Hook: e}) && s.in(r, e)
 	}
+	how := s.Angling(e)
 	if h.phase == waiting && h.left <= 0 {
-		h.left, h.open = some(r.set.BiteLeast, max(r.set.BiteLeast, r.set.BiteMost))-h.lure, true
+		h.left, h.open = some(how.WaitLeast, how.WaitMost), true
+		if how.Lure {
+			h.left -= h.lure
+		}
 		return
 	}
-	h.left -= s.pace(r, e, h.phase)
+	h.left -= s.pace(r, e, h.phase, &how)
 	switch {
 	case h.phase == coming:
 		h.angle += (s.rand.Float64()*2 - 1) * fishTurn
@@ -64,7 +68,7 @@ func (s *Entities) wait(r *room, p *Player, e *entity.Entity, h *Bobber) {
 	h.phase, h.left = waiting, 0
 	switch {
 	case was == waiting && agrees(Lured):
-		h.phase, h.left, h.angle = coming, some(20, 80), s.rand.Float64()*2*math.Pi
+		h.phase, h.left, h.angle = coming, some(how.LureLeast, how.LureMost), s.comes(&how)
 	case was == coming && agrees(Bite):
 		h.phase, h.left = biting, some(20, 40)
 		s.sound(r.Level, e.Body.Pos, "minecraft:entity.fishing_bobber.splash", sourceNeutral, 0.25, 0.6+s.rand.Float32()*0.8)
@@ -76,15 +80,15 @@ func (s *Entities) wait(r *room, p *Player, e *entity.Entity, h *Bobber) {
 }
 
 // pace is how much of the time goes by in one tick: more in the rain, less without the sky.
-func (s *Entities) pace(r *room, e *entity.Entity, now phase) int32 {
+func (s *Entities) pace(r *room, e *entity.Entity, now phase, how *Angling) int32 {
 	above, n := beside(blockAt(e.Body.Pos), geom.Up), int32(1)
 	if now == biting {
 		return n
 	}
-	if s.rained(r, above) && s.rand.IntN(4) == 0 {
+	if how.Rain && s.rained(r, above) && s.rand.IntN(4) == 0 {
 		n++
 	}
-	if !r.Open(above) && s.rand.IntN(2) == 0 {
+	if how.Sky && !r.Open(above) && s.rand.IntN(2) == 0 {
 		n--
 	}
 	return n

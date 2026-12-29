@@ -76,7 +76,6 @@ import org.bukkit.ChatColor;
 import org.bukkit.Chunk;
 import org.bukkit.Effect;
 import org.bukkit.GameMode;
-import org.bukkit.Input;
 import org.bukkit.Instrument;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -369,13 +368,8 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public <T> T getClientOption(ClientOption<T> option) {
-        return ClientOptions.find(option,
-                ClientOptions.of(getLocale(), getMainHand(), getClientViewDistance(), field("clientOptions")));
-    }
-
-    @Override
-    public Input getCurrentInput() {
-        return new HostInput(field("keys") instanceof Number keys ? keys.intValue() : 0);
+        return ClientOptions.find(option, ClientOptions.of(getLocale(), getMainHand(), getClientViewDistance(),
+                field("client") instanceof Compound client ? client : Compound.EMPTY));
     }
 
     @Override
@@ -1231,11 +1225,6 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @SuppressWarnings("deprecation")
     public void showPlayer(Player player) {
         showEntity(Anonymous.PLUGIN, player);
-    }
-
-    @Override
-    public boolean isListed(Player other) {
-        return canSee(other);
     }
 
     @Override

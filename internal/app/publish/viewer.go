@@ -88,6 +88,13 @@ func (v *Viewer) Send(m out.Message) {
 // SetView changes how many chunks the client gets in each direction.
 func (v *Viewer) SetView(chunks int32) { v.view = min(max(chunks, minView), maxView) }
 
+// Revive says again which chunks around the player are alive, after that has changed for its level.
+func (v *Viewer) Revive() {
+	if v.level != nil && v.centered {
+		v.p.chunks.View(v.link.ID(), v.level.Level, v.area.center, v.area.radius)
+	}
+}
+
 // Enter moves the viewer to a level, after its client was told to forget everything. The chunks come again from the next publish on.
 func (v *Viewer) Enter(l *tick.Level) {
 	v.Leave()
@@ -182,6 +189,16 @@ func (v *Viewer) Sees(e *entity.Entity) bool {
 	}
 	t := v.level.entities[e.ID]
 	return t != nil && int(t.slot) < len(v.seen)*64 && v.seen.has(t.slot)
+}
+
+// Sent returns the chunks that the client has.
+func (v *Viewer) Sent() (list []geom.ChunkPos) {
+	v.area.each(func(p geom.ChunkPos) {
+		if v.sent.has(p) {
+			list = append(list, p)
+		}
+	})
+	return list
 }
 
 // Has reports whether the client has a chunk.

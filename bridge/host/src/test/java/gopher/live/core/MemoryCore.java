@@ -898,10 +898,11 @@ public final class MemoryCore implements Link {
                 out.i64(ELSEWHERE.most());
             }
             case 8 -> {
-                if (op != SERVER_LINKS) {
-                    throw error(Err.UNSUPPORTED, "op " + op);
+                if (op == SERVER_LINKS) {
+                    out.list(List.<String>of(), Out::str);
+                } else {
+                    extras.run(op, in, out);
                 }
-                out.list(List.<String>of(), Out::str);
             }
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
@@ -1646,7 +1647,7 @@ public final class MemoryCore implements Link {
                 CoreEntity entity = entity(in.i32());
                 int attribute = in.i32();
                 entity.attribute(attribute, entity.attributes.get(attribute).base(),
-                        in.list(i -> new AttrMod(i.str(), i.f64(), i.u8())));
+                        in.list(i -> new AttrMod(i.str(), i.f64(), i.u8(), i.bool())));
             }
             case 330 -> {
                 CoreEntity player = entity(in.i32());

@@ -5,6 +5,7 @@ import com.destroystokyo.paper.ClientOption.ChatVisibility;
 import com.destroystokyo.paper.ClientOption.ParticleVisibility;
 import gopher.gen.ClientSettings;
 import gopher.value.HostSkinParts;
+import gopher.value.nbt.Compound;
 import java.util.HashMap;
 import java.util.Map;
 import org.bukkit.inventory.MainHand;
@@ -14,16 +15,14 @@ public final class ClientOptions {
     private static final ChatVisibility[] CHATS = {ChatVisibility.FULL, ChatVisibility.SYSTEM, ChatVisibility.HIDDEN};
     private static final ParticleVisibility[] PARTICLES =
             {ParticleVisibility.ALL, ParticleVisibility.DECREASED, ParticleVisibility.MINIMAL};
-    private static final int EVERY_PART = 0x7F;
 
     private ClientOptions() {}
 
-    /** From the field of the core, or what a new client begins with. */
-    static ClientSettings of(String locale, MainHand hand, int view, Object field) {
-        if (field instanceof int[] now && now.length >= 8) {
-            return new ClientSettings(locale, now[0], now[1], now[2] != 0, now[3], now[4] != 0, now[5] != 0, now[6] != 0, now[7]);
-        }
-        return new ClientSettings(locale, view, 0, true, EVERY_PART, hand == MainHand.LEFT, false, true, 0);
+    /** What the core does not tell has the value that a new client begins with. */
+    static ClientSettings of(String locale, MainHand hand, int view, Compound client) {
+        return new ClientSettings(locale, view, client.integer("chat", 0), client.flag("colors", true),
+                client.integer("skin", HostSkinParts.ALL), hand == MainHand.LEFT, client.flag("filter", false), client.flag("listed", true),
+                client.integer("particles", 0));
     }
 
     private static <T extends Enum<T>> T named(T[] names, int number, T unknown) {

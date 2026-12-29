@@ -424,17 +424,21 @@ func (c *client) configure() error {
 	knownPacks, _ := c.packets("configuration", "serverbound", "select_known_packs")
 	finish, _ := c.packets("configuration", "serverbound", "finish_configuration")
 	finished, _ := c.packets("configuration", "clientbound", "finish_configuration")
+	disconnect, _ := c.packets("configuration", "clientbound", "disconnect")
 	c.add(knownPacks, func(w *wire.Writer) { w.VarInt(0) })
 	if err := c.flush(); err != nil {
 		return err
 	}
 	for {
-		id, _, err := c.read()
+		id, r, err := c.read()
 		if err != nil {
 			return err
 		}
-		if id == finished {
+		switch id {
+		case finished:
 			return c.send(finish, nil)
+		case disconnect:
+			return fmt.Errorf("disconnected with %v", r.NBT())
 		}
 	}
 }

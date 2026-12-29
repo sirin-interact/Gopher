@@ -1,0 +1,170 @@
+package gopher.live.world;
+
+import gopher.live.Live;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.Nbt;
+import gopher.value.nbt.NbtReader;
+import gopher.value.nbt.NbtWriter;
+import gopher.value.persistent.DataContainer;
+import io.papermc.paper.math.Position;
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import org.bukkit.Keyed;
+import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
+import org.bukkit.block.Biome;
+import org.bukkit.generator.structure.GeneratedStructure;
+import org.bukkit.generator.structure.Structure;
+import org.bukkit.generator.structure.StructurePiece;
+import org.bukkit.generator.structure.StructureType;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.util.BiomeSearchResult;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.StructureSearchResult;
+
+/** Looks for structures and biomes. */
+public final class WorldSearches {
+    private static final int CHUNK = 16;
+    private static final int BOX = 6;
+    /** Structures that have several forms, which share a tag. */
+    private static final Set<String> FAMILIES = Set.of("village", "mineshaft", "ocean_ruin", "shipwreck", "ruined_portal");
+    private static final Map<String, String> RENAMED = Map.of("nether_fortress", "fortress", "ocean_monument", "monument",
+            "woodland_mansion", "mansion", "endcity", "end_city", "jungle_temple", "jungle_pyramid");
+
+    private WorldSearches() {}
+
+    private record Place<T>(T what, Location where) {}
+
+    private record FoundStructure(Structure getStructure, Location getLocation) implements StructureSearchResult {}
+
+    private record FoundBiome(Biome getBiome, Location getLocation) implements BiomeSearchResult {}
+
+    private record Piece(BoundingBox getBoundingBox) implements StructurePiece {}
+
+    /** What plugins keep with a structure lasts as long as they hold it. */
+    private record Ruin(Structure getStructure, BoundingBox getBoundingBox, Collection<StructurePiece> getPieces,
+            PersistentDataContainer getPersistentDataContainer) implements GeneratedStructure {}
+
+    static Object find(HostWorld self, Location at, String what, Compound question) {
+        return NbtReader.network(Live.core().worldFind(Places.toWire(at.getWorld() == null ? in(self, at) : at), what,
+                NbtWriter.network(question)));
+    }
+
+    private static Location in(HostWorld self, Location at) {
+        return new Location(self, at.getX(), at.getY(), at.getZ());
+    }
+
+    static Compound question(Collection<String> names, int radius) {
+        return Compound.builder().put("names", List.copyOf(names)).put("radius", radius).build();
+    }
+
+    private static <T extends Keyed> Place<T> place(HostWorld self, Object found, Registry<T> registry) {
+        if (!(found instanceof Compound place) || place.isEmpty()) {
+            return null;
+        }
+        return new Place<>(registry.get(NamespacedKey.fromString(place.string("name"))), location(self, place));
+    }
+
+    static Location location(HostWorld self, Compound place) {
+        int[] at = (int[]) place.get("pos");
+        return new Location(self, at[0], at[1], at[2]);
+    }
+
+    private static Registry<Structure> structures() {
+        return RegistryAccess.registryAccess().getRegistry(RegistryKey.STRUCTURE);
+    }
+
+    private static StructureSearchResult nearest(HostWorld self, Location from, Collection<String> names, int chunks) {
+        Place<Structure> found = names.isEmpty() ? null
+                : place(self, find(self, from, "structure", question(names, Math.multiplyExact(Math.min(chunks, 1 << 20), CHUNK))), structures());
+        return found == null ? null : new FoundStructure(found.what(), found.where());
+    }
+
+    public static StructureSearchResult locateNearestStructure(
+            HostWorld self, Location from, Structure structure, int radius, boolean unexplored) {
+        return nearest(self, from, List.of(structures().getKeyOrThrow(structure).toString()), radius);
+    }
+
+    public static StructureSearchResult locateNearestStructure(
+            HostWorld self, Location from, StructureType type, int radius, boolean unexplored) {
+        return nearest(self, from, structures().stream().filter(each -> each.getStructureType() == type)
+                .map(each -> structures().getKeyOrThrow(each).toString()).toList(), radius);
+    }
+
+    @SuppressWarnings("deprecation")
+    public static Location locateNearestStructure(
+            HostWorld self, Location from, org.bukkit.StructureType type, int radius, boolean unexplored) {
+        String name = type.getName().toLowerCase(Locale.ROOT);
+        String known = RENAMED.getOrDefault(name, name);
+        StructureSearchResult found = nearest(self, from,
+                List.of((FAMILIES.contains(known) ? "#minecraft:" : "minecraft:") + known), radius);
+        return found == null ? null : found.getLocation();
+    }
+
+    public static BiomeSearchResult locateNearestBiome(
+            HostWorld self, Location from, int radius, int horizontal, int vertical, Biome... biomes) {
+        Registry<Biome> registry = RegistryAccess.registryAccess().getRegistry(RegistryKey.BIOME);
+        Place<Biome> found = biomes.length == 0 ? null : place(self, find(self, from, "biome",
+                question(Arrays.stream(biomes).map(biome -> registry.getKeyOrThrow(biome).toString()).toList(), radius)), registry);
+        return found == null ? null : new FoundBiome(found.what(), found.where());
+    }
+
+    private static BoundingBox box(int[] corners) {
+        return corners == null || corners.length != BOX ? new BoundingBox()
+                : new BoundingBox(corners[0], corners[1], corners[2], corners[3] + 1, corners[4] + 1, corners[5] + 1);
+    }
+
+    private static Collection<GeneratedStructure> ruins(HostWorld self, Location at, boolean chunk, Structure wanted) {
+        Compound question = Compound.builder().put("chunk", Nbt.flag(chunk)).put("names", wanted == null ? List.of()
+                : List.of(structures().getKeyOrThrow(wanted).toString())).build();
+        List<GeneratedStructure> found = new ArrayList<>();
+        List<Object> all = Nbt.elements(find(self, at, "ruins", question));
+        for (Object each : all == null ? List.of() : all) {
+            Compound ruin = (Compound) each;
+            List<StructurePiece> pieces = new ArrayList<>();
+            List<Object> boxes = Nbt.elements(ruin.get("pieces"));
+            for (Object piece : boxes == null ? List.of() : boxes) {
+                pieces.add(new Piece(box((int[]) piece)));
+            }
+            Structure structure = structures().get(NamespacedKey.fromString(ruin.string("name")));
+            if (structure != null) {
+                found.add(new Ruin(structure, box((int[]) ruin.get("box")), pieces, DataContainer.of(Compound.EMPTY)));
+            }
+        }
+        return found;
+    }
+
+    private static Location middleOf(HostWorld self, int x, int z) {
+        return new Location(self, x * (double) CHUNK, self.getMinHeight(), z * (double) CHUNK);
+    }
+
+    public static Collection<GeneratedStructure> getStructures(HostWorld self, int x, int z) {
+        return ruins(self, middleOf(self, x, z), true, null);
+    }
+
+    public static Collection<GeneratedStructure> getStructures(HostWorld self, int x, int z, Structure structure) {
+        return ruins(self, middleOf(self, x, z), true, structure);
+    }
+
+    public static boolean hasStructureAt(HostWorld self, Position at, Structure structure) {
+        return !ruins(self, at.toLocation(self), false, structure).isEmpty();
+    }
+
+    public static Location findLightningRod(HostWorld self, Location at) {
+        return find(self, at, "rod", Compound.EMPTY) instanceof Compound rod && !rod.isEmpty() ? location(self, rod) : null;
+    }
+
+    /** Lightning goes for the rod, then for the ground. */
+    public static Location findLightningTarget(HostWorld self, Location at) {
+        Location rod = findLightningRod(self, at);
+        return rod != null ? rod.add(0, 1, 0) : self.getHighestBlockAt(at).getLocation().add(0, 1, 0);
+    }
+}

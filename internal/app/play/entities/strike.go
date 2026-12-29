@@ -171,6 +171,7 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	if !s.env.Listener.Attacking(p, e, !unhittable) || !alive(p.Entity) || !alive(e) || p.Dead() || s.roomOf(e) != s.roomOf(p.Entity) {
 		return false
 	}
+	s.noteClick(p, e, "attack")
 	p.ready(s)
 	switch x := e.Logic.(type) {
 	case thing:

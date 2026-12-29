@@ -394,3 +394,38 @@ func TestExperienceOfACatchFlowsTogether(t *testing.T) {
 		t.Errorf("it holds %d points", o.Value)
 	}
 }
+
+// TestPluginsDecideAboutBobbers changes how long a fish takes, and what hangs on the bobber.
+func TestPluginsDecideAboutBobbers(t *testing.T) {
+	b, _, p, _ := pond(t, ponds[0])
+	b.UseItem(p, false)
+	e, h := b.bobber(p)
+	how := b.Angling(e)
+	if how.WaitLeast != 100 || how.WaitMost != 600 || how.Reach != lineLength || !how.Lure {
+		t.Errorf("a new bobber: %+v", how)
+	}
+	how.WaitLeast, how.WaitMost, how.LureLeast, how.LureMost, how.Sky, how.Rain = 7, 7, 3, 3, false, false
+	equal(t, "accepted", b.SetAngling(e, how), true)
+	how.WaitMost = 6
+	equal(t, "a range that ends before it begins", b.SetAngling(e, how), false)
+	b.until("the bobber is in the water", 60, func() bool { return h.swims })
+	h.phase, h.left = waiting, 0
+	equal(t, "ticks until the bite", b.until("a bite", 40, func() bool { return h.phase == biting }), 11)
+	cow := b.cow(3, 64, 3)
+	equal(t, "hangs", Hang(e, cow), true)
+	x, _ := HookOf(e)
+	equal(t, "what hangs on it", x.On, cow.ID)
+	equal(t, "tugs", b.Tug(e), true)
+	equal(t, "nothing hangs", Hang(e, nil), true)
+	equal(t, "tugs at nothing", b.Tug(e), false)
+	equal(t, "waits", Await(e, 30, false), true)
+	x, _ = HookOf(e)
+	equal(t, "ticks left", x.Waiting, 30)
+	equal(t, "a cow is no bobber", b.SetAngling(cow, how), false)
+	how.WaitMost, how.Reach = 9, 0.5
+	b.SetAngling(e, how)
+	b.pass(1)
+	if now, _ := b.bobber(p); now != nil {
+		t.Error("the line is longer than it may be")
+	}
+}

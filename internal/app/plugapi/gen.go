@@ -86,9 +86,10 @@ type Team struct {
 }
 
 type AttrMod struct {
-	Key    string
-	Amount float64
-	Op     uint8
+	Key     string
+	Amount  float64
+	Op      uint8
+	Passing bool
 }
 
 type CoreCommand struct {
@@ -271,6 +272,11 @@ type Pace struct {
 	Frozen bool
 	Steps  int32
 	Sprint int32
+}
+
+type Heard struct {
+	Ok    bool
+	Texts []text.Text
 }
 
 type Renewal struct {
@@ -1439,6 +1445,12 @@ type Core interface {
 	WorldRefills(w int32) (Refills, error)                                                                                      // op 693, sync
 	TickPace() (Pace, error)                                                                                                    // op 640, sync
 	TickChange(what uint8, v float32) (bool, error)                                                                             // op 641, sync
+	WorldBlast(at Loc, power float32, fire bool, breaks bool, source int32, hurts bool) (bool, error)                           // op 840, main
+	EntityOrder(id int32, what string, v any) (any, error)                                                                      // op 841, main
+	BlockOrder(w int32, p geom.BlockPos, what string, v any) (any, error)                                                       // op 842, main, loads
+	WorldFind(at Loc, what string, v any) (any, error)                                                                          // op 843, main
+	ServerAsk(line string) (Heard, error)                                                                                       // op 844, main
+	TextResolve(t text.Text, as int32) (text.Text, error)                                                                       // op 845, main
 	StructureGet(name string) (*[]byte, error)                                                                                  // op 700, sync
 	StructurePut(name string, file *[]byte) error                                                                               // op 701, main
 	StructureRenew(ticket int64, file []byte) (Renewal, error)                                                                  // op 702, sync
@@ -1854,14 +1866,26 @@ func (Unsupported) ChunkSlimes(int32, int32, int32) (ret bool, err error)   { re
 func (Unsupported) WorldRefills(int32) (ret Refills, err error)             { return ret, ErrUnsupported }
 func (Unsupported) TickPace() (ret Pace, err error)                         { return ret, ErrUnsupported }
 func (Unsupported) TickChange(uint8, float32) (ret bool, err error)         { return ret, ErrUnsupported }
-func (Unsupported) StructureGet(string) (ret *[]byte, err error)            { return ret, ErrUnsupported }
-func (Unsupported) StructurePut(string, *[]byte) error                      { return ErrUnsupported }
-func (Unsupported) StructureRenew(int64, []byte) (ret Renewal, err error)   { return ret, ErrUnsupported }
-func (Unsupported) DataRenew(int64) (ret Renewal, err error)                { return ret, ErrUnsupported }
-func (Unsupported) DataPacks(bool) (ret []PackInfo, err error)              { return ret, ErrUnsupported }
-func (Unsupported) DataEnable(string, bool) error                           { return ErrUnsupported }
-func (Unsupported) ServerRestart() error                                    { return ErrUnsupported }
-func (Unsupported) GuestDialog(int32, any) error                            { return ErrUnsupported }
+func (Unsupported) WorldBlast(Loc, float32, bool, bool, int32, bool) (ret bool, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) EntityOrder(int32, string, any) (ret any, err error) { return ret, ErrUnsupported }
+func (Unsupported) BlockOrder(int32, geom.BlockPos, string, any) (ret any, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) WorldFind(Loc, string, any) (ret any, err error) { return ret, ErrUnsupported }
+func (Unsupported) ServerAsk(string) (ret Heard, err error)         { return ret, ErrUnsupported }
+func (Unsupported) TextResolve(text.Text, int32) (ret text.Text, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) StructureGet(string) (ret *[]byte, err error)          { return ret, ErrUnsupported }
+func (Unsupported) StructurePut(string, *[]byte) error                    { return ErrUnsupported }
+func (Unsupported) StructureRenew(int64, []byte) (ret Renewal, err error) { return ret, ErrUnsupported }
+func (Unsupported) DataRenew(int64) (ret Renewal, err error)              { return ret, ErrUnsupported }
+func (Unsupported) DataPacks(bool) (ret []PackInfo, err error)            { return ret, ErrUnsupported }
+func (Unsupported) DataEnable(string, bool) error                         { return ErrUnsupported }
+func (Unsupported) ServerRestart() error                                  { return ErrUnsupported }
+func (Unsupported) GuestDialog(int32, any) error                          { return ErrUnsupported }
 func (Unsupported) GuestPack(int32, [16]byte, string, string, bool, *text.Text) error {
 	return ErrUnsupported
 }

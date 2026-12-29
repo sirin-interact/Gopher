@@ -157,7 +157,7 @@ func (p *Player) pass(m in.Message) {
 
 // View returns how many chunks away the player sees the world.
 func (p *Player) View() int32 {
-	most := p.s.Settings().View
+	most, _ := p.s.Reach(p.level)
 	if p.ownView > 0 {
 		most = p.ownView
 	}
@@ -170,10 +170,22 @@ func (p *Player) SetView(chunks int32) {
 		return
 	}
 	p.ownView = chunks
-	if chunks == 0 {
-		chunks = p.s.Settings().View
+	p.reach(false)
+}
+
+// reach tells the client how far it sees when that is news, or all of it when the client has just learned about the level.
+func (p *Player) reach(all bool) {
+	view, simulation := p.s.Reach(p.level)
+	if p.ownView > 0 {
+		view = p.ownView
 	}
-	p.viewer.Send(&out.ViewDistance{Chunks: chunks})
+	if view != p.told.view && !all {
+		p.viewer.Send(&out.ViewDistance{Chunks: view})
+	}
+	if simulation != p.told.simulation && !all {
+		p.viewer.Send(&out.SimulationDistance{Chunks: simulation})
+	}
+	p.told = reach{view, simulation}
 	p.viewer.SetView(p.View())
 }
 

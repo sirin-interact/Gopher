@@ -16,6 +16,8 @@ import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.generator.structure.GeneratedStructure;
+import org.bukkit.generator.structure.Structure;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.plugin.Plugin;
 
@@ -162,6 +164,21 @@ public abstract class HostChunk implements Chunk {
     @Override
     public Collection<Player> getPlayersSeeingChunk() {
         return world.getPlayersSeeingChunk(x, z);
+    }
+
+    @Override
+    public Collection<GeneratedStructure> getStructures() {
+        return world.getStructures(x, z);
+    }
+
+    @Override
+    public Collection<GeneratedStructure> getStructures(Structure structure) {
+        return world.getStructures(x, z, structure);
+    }
+
+    @Override
+    public LoadLevel getLoadLevel() {
+        return isLoaded() ? LoadLevel.ENTITY_TICKING : LoadLevel.UNLOADED;
     }
 
     @Override
