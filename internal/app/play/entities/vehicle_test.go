@@ -297,3 +297,25 @@ func TestVehiclesOfTheAbsent(t *testing.T) {
 	b.pass(1)
 	equal(t, "pigs in two files", len(b.of("pig")), 1)
 }
+
+// tinker puts another stack of the same kind into the hand of whoever places something.
+type tinker struct {
+	Quiet
+	b *lab
+}
+
+func (x *tinker) Setting(p *Player, _ *entity.Entity, _ geom.BlockPos, _ geom.Face, _ bool) bool {
+	x.b.hold(p, "oak_boat", 3)
+	return true
+}
+
+func TestBoatsAreUsedUp(t *testing.T) {
+	x := &tinker{}
+	x.b = newMeadow(t, func(e *Env) { e.Listener = x })
+	b := x.b
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.hold(p, "oak_boat", 2)
+	p.Body.Rot.Pitch = 60
+	equal(t, "places it", b.UseItem(p, false), true)
+	equal(t, "boats that are left", p.Inventory.Get(p.Held).Count, 2)
+}

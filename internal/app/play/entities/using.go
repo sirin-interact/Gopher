@@ -909,7 +909,7 @@ func (s *Entities) launchBoat(p *Player, off bool, st item.Stack) bool {
 	}
 	if !found || s.launch(r.Level, kind, at, p.Body.Rot.Yaw, st, func(e *entity.Entity) bool {
 		return s.env.Listener.Setting(p, e, clicked, side, off)
-	}) == nil || p.Inventory.Get(p.slot(off)) != st {
+	}) == nil {
 		return false
 	}
 	p.use(p.slot(off), st)
