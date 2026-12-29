@@ -107,8 +107,8 @@ final class EventChecks {
     }
 
     /** Only the blocks of a real pack have the state that these events show. */
-    private static boolean lacksLecterns(EventSamples.Kind kind) {
-        return !Check.hasPack() && kind.name().startsWith("Lectern");
+    private static boolean lacksForms(EventSamples.Kind kind) {
+        return !Check.hasPack() && (kind.name().startsWith("Lectern") || kind.number() == Events.NotePlays.NUMBER);
     }
 
     /** Every event of the schema becomes one of the API, whose methods all answer. */
@@ -123,7 +123,7 @@ final class EventChecks {
                 continue;
             }
             if (kind.number() == Events.PlayerOpenSign.NUMBER || kind.number() == Events.LootRefill.NUMBER || kind.number() == Events.BlockLock.NUMBER // need the block entities of a real pack
-                    || lacksLecterns(kind)) {
+                    || lacksForms(kind)) {
                 continue;
             }
             Set<String> seen = new HashSet<>();
@@ -231,7 +231,7 @@ final class EventChecks {
         core.sendEverything(true);
         Set<String> ignored = new TreeSet<>();
         for (EventSamples.Kind kind : new EventSamples(LiveChecks.schema, core).kinds()) {
-            if (!kind.cancellable() || kind.number() == Events.PlayerOpenSign.NUMBER || lacksLecterns(kind)) {
+            if (!kind.cancellable() || kind.number() == Events.PlayerOpenSign.NUMBER || lacksForms(kind)) {
                 continue;
             }
             List<MemoryCore.Answer> answers = new ArrayList<>();

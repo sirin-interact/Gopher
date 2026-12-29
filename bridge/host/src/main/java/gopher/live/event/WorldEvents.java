@@ -105,24 +105,12 @@ final class WorldEvents {
             arguments[i] = types[i] == long.class ? (Object) e.ticks()
                     : types[i].isEnum() ? Enum.valueOf((Class<? extends Enum>) types[i], reason)
                     : types[i] == org.bukkit.World.class ? Wire.world(e.w())
-                    : clock(e.clock());
+                    : NewerClocks.of(NamespacedKey.fromString(e.clock()));
         }
         try {
             return (org.bukkit.event.Event) constructor.newInstance(arguments);
         } catch (ReflectiveOperationException failure) {
             throw new IllegalStateException(failure);
-        }
-    }
-
-    private static Object clock(String name) {
-        return Clocks.of(NamespacedKey.fromString(name));
-    }
-
-    /** Only there in versions that have clocks. */
-    private static final class Clocks {
-        private static Object of(NamespacedKey name) {
-            return io.papermc.paper.registry.RegistryAccess.registryAccess()
-                    .getRegistry(io.papermc.paper.registry.RegistryKey.WORLD_CLOCK).get(name);
         }
     }
 
