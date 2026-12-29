@@ -5,9 +5,13 @@ import gopher.gen.MapInfo;
 import gopher.link.Region;
 import gopher.live.player.HostPlayer;
 import gopher.live.map.HostMapView;
+import gopher.relink.SpigotNames;
+import gopher.synth.ClassIndex;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.net.URL;
 import java.nio.file.Files;
@@ -20,6 +24,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Future;
 import java.util.function.Supplier;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.bukkit.Server;
@@ -55,19 +61,40 @@ public final class Internals {
     public static void startIfNeeded(ApiLoader loader, Path serverFolder, List<Path> plugins, Region region) {
         Logger logger = Logger.getLogger("Gopher");
         InternalsList known = new InternalsList();
+        SpigotNames.prepare(serverFolder, logger);
         List<JarScan> needed = plugins.parallelStream().map(plugin -> scan(plugin, known, logger))
                 .filter(scan -> scan != null && (scan.isLinked() || known.wantsInternals(scan.plugin))).toList();
         if (needed.isEmpty() || shortage() != null) {
             addLibraries(loader, serverFolder, logger);
             return;
         }
-        Set<String> calls = new HashSet<>();
-        needed.forEach(scan -> calls.addAll(scan.calls));
         logger.info("Preparing server internals for " + String.join(", ", needed.stream().map(scan -> scan.plugin).toList()));
         try {
+            translate(needed, jars(serverFolder, loader));
+            Set<String> calls = new HashSet<>();
+            needed.forEach(scan -> calls.addAll(scan.calls));
             start(loader, serverFolder, calls, region, logger);
-        } catch (IOException e) {
+        } catch (IOException | UncheckedIOException e) {
             logger.log(Level.SEVERE, "Plugins that need server internals will not work", e);
+        }
+    }
+
+    /** Reads the server alone, because the class path is not complete yet. */
+    private static void translate(List<JarScan> plugins, List<Path> jars) throws IOException {
+        List<JarScan> foreign = plugins.stream().filter(JarScan::isForeign).toList();
+        if (foreign.isEmpty()) {
+            return;
+        }
+        try (JarFile server = new JarFile(jars.stream().filter(jar -> jar.endsWith(SERVER)).findFirst().orElseThrow().toFile(), false)) {
+            ClassIndex official = new ClassIndex(name -> {
+                JarEntry entry = server.getJarEntry(name.replace('.', '/') + ".class");
+                try (InputStream in = entry == null ? null : server.getInputStream(entry)) {
+                    return in == null ? null : in.readAllBytes();
+                } catch (IOException e) {
+                    throw new UncheckedIOException("reading " + name, e);
+                }
+            });
+            foreign.parallelStream().forEach(plugin -> plugin.translate(official));
         }
     }
 

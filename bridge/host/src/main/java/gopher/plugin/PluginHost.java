@@ -7,6 +7,7 @@ import gopher.boot.HostSettings;
 import gopher.nms.InternalsList;
 import gopher.relink.LinkReport;
 import gopher.relink.Relinker;
+import gopher.relink.SpigotNames;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import io.papermc.paper.plugin.bootstrap.PluginBootstrap;
@@ -108,6 +109,7 @@ public final class PluginHost implements DependencyContext {
     public void heartbeat() {
         subscriptions.refresh();
         silence.tell(logger);
+        SpigotNames.tell(logger);
     }
 
     Silence silence() {
@@ -179,7 +181,7 @@ public final class PluginHost implements DependencyContext {
         String apiVersion = entry.meta.getAPIVersion();
         boolean legacy = entry.paper() == null
                 && (apiVersion == null || Arrays.compare(versionNumbers(apiVersion), new int[] {1, 13, 0}) < 0);
-        return new Relinker(context.synthesizer().index(), entry.file, legacy, logger);
+        return new Relinker(context.synthesizer().index(), entry.file, legacy, !new InternalsList().hides(entry.name()), logger);
     }
 
     private void reportLinks(PluginEntry entry) {
@@ -380,10 +382,6 @@ public final class PluginHost implements DependencyContext {
         giveUp(entry);
         Throwable reason = e instanceof InvalidPluginException && e.getCause() != null ? e.getCause() : e;
         logger.log(Level.SEVERE, what + " " + entry.meta.getDisplayName(), reason);
-        if (entry.relinker != null && InternalsList.lacksTranslation(entry.relinker.report().internals(), e)) {
-            logger.severe(entry.name() + " uses server internals under the names of Spigot, and only those of Mojang are here. "
-                    + "It needs a version of the plugin that uses these on Paper, or Minecraft 26.1 or newer, where everybody does");
-        }
     }
 
     /** Adapts one class. Called by the class loader of the API. */

@@ -210,6 +210,25 @@ func TestPluginsGetLimitedTimeToShutDown(t *testing.T) {
 	}
 }
 
+func TestOperatorsHearWhatTheStopWaitsFor(t *testing.T) {
+	r := newRig(t, nil)
+	r.limits.pluginWord = time.Millisecond
+	r.host.health.Store(&port.HostHealth{Running: true, Where: "Slow in disable"})
+	r.host.onDisable = func(ctx context.Context) error {
+		for !strings.Contains(r.log.String(), "finish: Slow in disable") {
+			if ctx.Err() != nil {
+				t.Error("nobody is told")
+				return ctx.Err()
+			}
+			time.Sleep(time.Millisecond)
+		}
+		return nil
+	}
+	r.runUntilDone()
+	r.Stop(Command)
+	r.wantCode(ExitOK)
+}
+
 func TestHangingHandlerDoesNotPreventTheStop(t *testing.T) {
 	for name, stop := range map[string]func(*rig){
 		"second signal": func(r *rig) { r.Stop(Signal); r.Stop(Signal) },

@@ -93,11 +93,11 @@ type limits struct {
 	disable, disableOnCrash, disableOnClose time.Duration
 	closeHost, saveOnCrash, hangUp          time.Duration
 	restart, lossWindow, crash              time.Duration
-	saveWord                                time.Duration // between two messages that saving goes on
+	saveWord, pluginWord                    time.Duration // between two messages that saving goes on, or that plugins are not done
 }
 
 var defaultLimits = limits{
-	disable:        20 * time.Second,
+	disable:        75 * time.Second, // some plugins give their own background work a minute
 	disableOnCrash: 5 * time.Second,
 	disableOnClose: 3 * time.Second, // Windows ends the process 5 s after its console was closed
 	closeHost:      3 * time.Second,
@@ -107,6 +107,7 @@ var defaultLimits = limits{
 	lossWindow:     10 * time.Minute,
 	crash:          3 * time.Minute,
 	saveWord:       5 * time.Second,
+	pluginWord:     10 * time.Second,
 }
 
 type Server struct {
