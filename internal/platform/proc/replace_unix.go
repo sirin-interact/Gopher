@@ -11,3 +11,6 @@ import (
 func Replace(path string, args []string) (code int, err error) {
 	return 1, syscall.Exec(path, append([]string{path}, args...), os.Environ())
 }
+
+// OwnsWindow is false because terminals keep their text here.
+func OwnsWindow() bool { return false }

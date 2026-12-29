@@ -20,6 +20,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 	"github.com/sirin-interact/gopher/internal/platform/mem"
+	"github.com/sirin-interact/gopher/internal/platform/proc"
+	"golang.org/x/term"
 )
 
 // Panels look for this sentence.
@@ -35,6 +37,22 @@ type terminal struct {
 	version string // of Minecraft
 	remarks remarks
 	again   bool // start once more after the end
+	unread  bool // the last words are for the operator, who may not have seen them
+}
+
+const readingTime = 10 * time.Minute
+
+// waitForReader keeps a window open that would close with this process. Nobody can read there why the server did not start.
+func (t *terminal) waitForReader() {
+	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) || !proc.OwnsWindow() {
+		return
+	}
+	t.logger.Infof("Press Enter to close this window")
+	select {
+	case <-t.screen.Lines():
+	case <-t.signals:
+	case <-time.After(readingTime):
+	}
 }
 
 func start(line cli.Line) (code int, again bool) {
@@ -72,7 +90,10 @@ func start(line cli.Line) (code int, again bool) {
 	}
 	if code, err = boot(line, &t); err != nil {
 		t.logger.Errorf("The server could not start: %v", err)
-		return exitFailed, false
+		code = exitFailed
+	}
+	if t.unread || code == exitFailed {
+		t.waitForReader()
 	}
 	return code, t.again
 }
@@ -105,6 +126,7 @@ func boot(line cli.Line, t *terminal) (code int, err error) {
 	}
 	if agreed = agreed || line.EULA; !agreed && needsEULA {
 		t.logger.Infof(eulaMessage)
+		t.unread = true
 		return exitOK, nil
 	}
 	plugins, err := hasPlugins(line)

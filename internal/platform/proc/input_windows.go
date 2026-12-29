@@ -31,3 +31,12 @@ func EndRead(in *os.File) {
 	var written uint32
 	_, _, _ = writeConsoleInput.Call(uintptr(handle), uintptr(unsafe.Pointer(&enter)), 1, uintptr(unsafe.Pointer(&written)))
 }
+
+var consoleProcesses = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetConsoleProcessList")
+
+// OwnsWindow reports whether the console window closes together with this process, as after a double click.
+func OwnsWindow() bool {
+	var some [2]uint32
+	n, _, _ := consoleProcesses.Call(uintptr(unsafe.Pointer(&some)), uintptr(len(some)))
+	return n == 1
+}

@@ -35,7 +35,7 @@ gh attestation verify gopher-linux-amd64 --repo sirin-interact/Gopher
 ## New server
 
 1. Put the program into an empty folder. Gopher uses the folder in which you start it.
-2. Open a terminal in this folder and start it with `./gopher`, on Windows with `.\gopher.exe`. It writes `eula.txt` and ends.
+2. Open a terminal in this folder and start it with `./gopher`, on Windows with `.\gopher.exe` or a double click. It writes `eula.txt` and ends.
 3. Read the [Minecraft EULA](https://aka.ms/MinecraftEULA). If you agree, set `eula=true` in `eula.txt`.
 4. Start it again. This start downloads the official server from Mojang, about 60 MB, and prepares its data. With plugins it also downloads the libraries they expect. Later starts need none of that.
 
