@@ -80,6 +80,7 @@ in net.minecraft.server.level.ServerEntity
 void <init>(net.minecraft.server.level.ServerLevel, Entity, net.minecraft.world.entity.UpdateInterval, boolean, net.minecraft.server.level.ServerEntity$Synchronizer, java.util.Set) = this(0, 1, 2, 3, 4)
 
 in net.minecraft.world.entity.LivingEntity
+boolean hurtServer(net.minecraft.server.level.ServerLevel, net.minecraft.world.damagesource.DamageSource, float) = Blows.hurt
 ItemStack getItemBySlot(net.minecraft.world.entity.EquipmentSlot) = PlayerAccess.item
 void setItemSlot(net.minecraft.world.entity.EquipmentSlot, ItemStack) = PlayerAccess.setItem
 void startUsingItem(net.minecraft.world.InteractionHand, boolean) = Handles.useItem
@@ -113,6 +114,7 @@ in net.minecraft.server.level.ServerPlayerGameMode
 boolean destroyBlock(net.minecraft.core.BlockPos) = PlayerAccess.destroyBlock
 
 in net.minecraft.world.entity.player.Player
+boolean hurtServer(net.minecraft.server.level.ServerLevel, net.minecraft.world.damagesource.DamageSource, float) = Blows.hurt
 void causeFoodExhaustion(float) = PlayerAccess.exhaust
 org.bukkit.craftbukkit.entity.CraftHumanEntity getBukkitEntity() = Handles.entityOf
 
@@ -256,6 +258,8 @@ void stopRiding(boolean) = Newcomers.stopRiding
 Entity getVehicle() = Newcomers.vehicle
 java.util.List getPassengers() = Newcomers.passengers
 Entity getFirstPassenger() = Newcomers.firstPassenger
+boolean hurtOrSimulate(net.minecraft.world.damagesource.DamageSource, float) = Blows.hurt
+void hurt(net.minecraft.world.damagesource.DamageSource, float) = Blows.hurtOnly
 
 in net.minecraft.world.level.entity.PersistentEntitySectionManager
 boolean addNewEntity(net.minecraft.world.level.entity.EntityAccess) = Newcomers.add
@@ -263,6 +267,7 @@ boolean isLoaded(java.util.UUID) = Newcomers.isLoaded
 
 in ServerPlayer
 Component listName
+boolean hurtServer(net.minecraft.server.level.ServerLevel, net.minecraft.world.damagesource.DamageSource, float) = Blows.hurt
 boolean early
 int nextContainerCounter() = Menus.nextNumber
 void nextContainerCounter() = Menus.count

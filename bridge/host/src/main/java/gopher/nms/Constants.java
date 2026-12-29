@@ -5,6 +5,8 @@ import static gopher.nms.Official.constant;
 import static gopher.nms.Official.create;
 import static gopher.nms.Official.type;
 
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
 import java.util.Map;
 import java.util.Optional;
 import net.kyori.adventure.key.Key;
@@ -14,6 +16,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.damage.DamageType;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.SpawnCategory;
@@ -55,6 +58,10 @@ public final class Constants {
 
     public static Object holderOf(Attribute attribute) {
         return holder("ATTRIBUTE", attribute.key());
+    }
+
+    static DamageType damageType(Object holder) {
+        return RegistryAccess.registryAccess().getRegistry(RegistryKey.DAMAGE_TYPE).get(keyOf(holder));
     }
 
     public static Object holderOf(Enchantment enchantment) {

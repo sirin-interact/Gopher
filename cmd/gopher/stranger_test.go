@@ -46,6 +46,8 @@ func testStranger(t *testing.T, k *kit) {
 	alice.until("the ground", func() bool { return alice.feet() == geom.BlockPos{X: 8, Y: 200, Z: 8} })
 	alice.runs("stranger")
 	r.says("CHECK waits=false")
+	r.says("CHECK attribute=3.0 true")
+	r.says("CHECK hurt=true 6.0 ")
 	r.says("CHECK back=COW true false")
 	alice.seesCount("minecraft:cow", 1)
 	r.command("stop")
