@@ -152,6 +152,10 @@ final class Editor {
         }
     }
 
+    static boolean hasOwnNumbers() {
+        return Of.STATE_OF_TEXT != null;
+    }
+
     static boolean isState(Object block) {
         return Of.STATE.isInstance(block);
     }

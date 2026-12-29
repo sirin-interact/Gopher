@@ -596,33 +596,73 @@ func tryBigEdits(e *insider) {
 	e.command("gamemode creative Alice")
 	home := e.alice.feet()
 	at := func(x, y, z int32) geom.BlockPos { return geom.BlockPos{X: home.X + x, Y: home.Y + y, Z: home.Z + z} }
-	edit := func(command string) {
+	edit := func(command, answer string) {
 		e.Helper()
 		e.alice.runs(command)
+		e.alice.hears(answer)
 	}
 	e.alice.selects(at(3, 0, 3), at(22, 20, 22))
-	edit("/set minecraft:stone")
+	e.alice.runs("/set minecraft:stone")
 	e.alice.seesBox(at(3, 0, 3), at(22, 20, 22), "minecraft:stone")
 	e.bob.seesBox(at(3, 0, 3), at(22, 20, 22), "minecraft:stone")
-	edit("/replace stone oak_stairs[facing=east,half=top]")
+	edit("/replace stone oak_stairs[facing=east,half=top]", "8400 blocks have been replaced")
 	e.alice.seesState(at(3, 0, 3), "oak_stairs[facing=east,half=top,shape=straight,waterlogged=false]")
-	edit("/undo")
+	edit("/undo", "Undid 1")
 	e.alice.seesBox(at(3, 0, 3), at(22, 20, 22), "minecraft:stone")
-	edit("/undo")
+	edit("/undo", "Undid 1")
 	e.alice.seesBox(at(3, 0, 3), at(22, 20, 22), "minecraft:air")
 
 	chest := at(3, 0, 0)
 	e.command(fmt.Sprintf("setblock %d %d %d chest{Items:[{Slot:0b,id:\"minecraft:diamond\",count:5}]}", chest.X, chest.Y, chest.Z))
 	e.alice.seesBlock(chest, "minecraft:chest")
 	e.alice.selects(chest, chest)
-	edit("/copy")
-	e.alice.hears("1 blocks affected")
+	edit("/copy", "1 blocks affected")
 	e.running.takes(e.alice, at(0, 0, 2))
-	edit("/paste")
+	edit("/paste", "pasted")
 	e.alice.seesBlock(at(3, 0, 2), "minecraft:chest")
 	e.alice.wantChest(at(3, 0, 2), "5 minecraft:diamond")
-	edit("/undo")
+	edit("/undo", "Undid 1")
 	e.alice.seesBlock(at(3, 0, 2), "minecraft:air")
+
+	e.command(fmt.Sprintf("minecraft:summon armor_stand %d.5 %d %d.5", chest.X, chest.Y+1, chest.Z))
+	e.alice.seesCount("minecraft:armor_stand", 1)
+	e.alice.selects(at(3, 2, 0), at(4, 0, 0))
+	e.running.takes(e.alice, home)
+	edit("/copy -e", "entities")
+	e.running.takes(e.alice, at(0, 0, 2))
+	edit("/paste -e", "pasted")
+	e.alice.seesCount("minecraft:armor_stand", 2)
+	edit("/undo", "Undid 1")
+	e.alice.seesCount("minecraft:armor_stand", 1)
+
+	desert := fmt.Sprintf("execute if biome %d %d %d minecraft:desert", chest.X, chest.Y, chest.Z)
+	e.alice.selects(at(0, 0, -8), at(8, 8, 8))
+	edit("/setbiome minecraft:desert", "Biomes were changed")
+	e.command(desert)
+	e.says("Test passed")
+	edit("/undo", "Undid 1")
+	e.command(desert)
+	e.says("Test failed")
+}
+
+// TestBothEditions runs Floodgate, which gets server internals, with Geyser, which must not see them.
+func TestBothEditions(t *testing.T) {
+	for _, version := range endVersions() {
+		t.Run(version, func(t *testing.T) {
+			k, jars := insiderFolder(t, version)
+			e := &outsider{dir: k.pluginFolder(t, "", jars("floodgate", "geyser")...)}
+			for _, p := range outsiders {
+				if p.jar == "geyser" {
+					e.prepare(t, p.files)
+					e.running = k.start(t, e.dir)
+					p.try(e)
+				}
+			}
+			tryConsoles(&e.insider)
+			e.command("stop")
+			e.wantEnd(exitOK)
+		})
+	}
 }
 
 // tryConsoles: Geyser hands over players of the Bedrock edition with data that is sealed with the key of Floodgate.

@@ -46,13 +46,20 @@ public class EditorChunk {
     private static final int KEEP = 0;
     private static final int BIOME_CELLS = 64;
 
+    private static final String FAST = "com.fastasyncworldedit.";
+
+    /** The editor needs these before it knows its blocks. */
+    private static final class Tags {
+        private static final Class<?> TAG = Editor.finder().type(FAST + "core.nbt.FaweCompoundTag");
+        private static final MethodHandle WRAP =
+                Editor.finder().hidden(TAG, "of", Editor.finder().type("util.concurrency.LazyReference"));
+        private static final MethodHandle UNWRAP = Editor.finder().hidden(TAG, "linTag");
+    }
+
     /** Kept apart, because only some editors have these. */
     private static final class Of {
-        private static final String FAST = "com.fastasyncworldedit.";
         private static final Class<?> PARENT = Editor.finder().type(FAST + "bukkit.adapter.AbstractBukkitGetBlocks");
         private static final Class<?> SET = Editor.finder().type(FAST + "core.queue.IChunkSet");
-        private static final Class<?> TAG = Editor.finder().type(FAST + "core.nbt.FaweCompoundTag");
-        private static final Class<?> LAZY = Editor.finder().type("util.concurrency.LazyReference");
 
         private static final MethodHandle MAKE = make();
         private static final MethodHandle FINISH =
@@ -70,8 +77,6 @@ public class EditorChunk {
         private static final MethodHandle REMOVED = Editor.finder().hidden(SET, "getEntityRemoves");
 
         private static final MethodHandle AT = Editor.finder().method("math.BlockVector3", "at", int.class, int.class, int.class);
-        private static final MethodHandle WRAP = Editor.finder().hidden(TAG, "of", LAZY);
-        private static final MethodHandle UNWRAP = Editor.finder().hidden(TAG, "linTag");
         private static final MethodHandle SHOWN = Editor.finder().method("bukkit.BukkitAdapter", "adapt", Entity.class);
 
         /** The plugin's number of each state, and the other way around. */
@@ -84,9 +89,18 @@ public class EditorChunk {
             NUMBERS = new char[Editor.count()];
             char air = (char) BlockForms.stateOf(BlockForms.of(org.bukkit.Material.AIR));
             Arrays.fill(STATES, air);
-            for (int i = KEEP + 1; i < all.length; i++) {
-                STATES[i] = (char) Editor.idOf(all[i]);
-                NUMBERS[STATES[i]] = (char) i;
+            MethodHandle material = Editor.finder().method("world.block.BlockState", "getMaterial");
+            try {
+                for (int i = KEEP + 1; i < all.length; i++) {
+                    STATES[i] = (char) Editor.idOf(all[i]);
+                    NUMBERS[STATES[i]] = (char) i;
+                    if (Editor.hasData(STATES[i])) {
+                        Object looked = (Object) material.invokeExact(all[i]); // only then a state goes on to ask for its data
+                        assert looked != null;
+                    }
+                }
+            } catch (Throwable e) {
+                throw Finder.failure(e);
             }
         }
 
@@ -266,9 +280,9 @@ public class EditorChunk {
         }
     }
 
-    private static Object wrap(Compound data) {
+    static Object wrap(Compound data) {
         try {
-            return (Object) Of.WRAP.invokeExact(Editor.lazily(data));
+            return (Object) Tags.WRAP.invokeExact(Editor.lazily(data));
         } catch (Throwable e) {
             throw Finder.failure(e);
         }
@@ -276,7 +290,7 @@ public class EditorChunk {
 
     private static Compound unwrap(Object tag) {
         try {
-            return Editor.data((Object) Of.UNWRAP.invokeExact(tag));
+            return Editor.data((Object) Tags.UNWRAP.invokeExact(tag));
         } catch (Throwable e) {
             throw Finder.failure(e);
         }
@@ -425,8 +439,11 @@ public class EditorChunk {
         Location place = new Location(world, number(at.get(0)), number(at.get(1)), number(at.get(2)),
                 turn == null || turn.size() != 2 ? 0 : (float) number(turn.get(0)),
                 turn == null || turn.size() != 2 ? 0 : (float) number(turn.get(1)));
-        Spawner.add(Spawner.make(place, type, data.without("UUID").without("Pos").without("Rotation").without("id").without("Id")),
-                SpawnReason.CUSTOM);
+        UUID known = idOf(data);
+        if (known == null || Bukkit.getEntity(known) != null) {
+            data = data.without("UUID");
+        } // otherwise the plugin finds what it has made by this id, to undo it
+        Spawner.add(Spawner.make(place, type, data.without("Pos").without("Rotation").without("id").without("Id")), SpawnReason.CUSTOM);
     }
 
     private static double number(Object value) {
