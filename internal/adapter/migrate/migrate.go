@@ -266,7 +266,7 @@ func (t *takeover) resume(ctx context.Context) error {
 	if err := t.lock(slices.DeleteFunc(slices.Concat(j.Roots, j.Gone), func(suffix string) bool { return !exists(t.Dir + suffix) })); err != nil {
 		return err
 	}
-	t.Log.Infof("Finishing the conversion of the world to Minecraft %s, which was interrupted", j.To)
+	t.Log.Infof("Finishing the conversion of the world %q to Minecraft %s, which was interrupted", filepath.Base(t.Dir), j.To)
 	return t.exchange(ctx, j)
 }
 

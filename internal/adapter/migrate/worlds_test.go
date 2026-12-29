@@ -221,6 +221,41 @@ func TestInterruptedMoveOfAWorld(t *testing.T) {
 	}
 }
 
+// TestWorldsAreCompleteBeforePlugins: plugins look into the folder of a world first and forget one without its files, so the next start has to
+// end an interrupted takeover before they do.
+func TestWorldsAreCompleteBeforePlugins(t *testing.T) {
+	for stops, done := 0, false; !done; stops++ {
+		o, w := guest(t, v1204, v1211, "minecraft:overworld")
+		o.before = killedAfter(stops)
+		err := NewWorlds(o).TakeOver(t.Context(), w)
+		if done = err == nil; !done && !errors.Is(err, errKilled) {
+			t.Fatal(err)
+		}
+		o.before = nil
+		worlds := NewWorlds(o)
+		worlds.Finish(t.Context())
+		if seen := contentOf(t, w.Dir); !strings.HasPrefix(seen["region/r.0.0.mca"], "lobby") || !hasLevel(w.Dir) || seen["uid.dat"] != uid('l') {
+			t.Fatalf("stop %d: plugins find %v", stops, namesOf(seen))
+		}
+		must(t, worlds.TakeOver(t.Context(), w))
+		report, _ := os.ReadFile(filepath.Join(o.Own, reportFile))
+		if exists(filepath.Join(w.Dir, workDir)) || len(backupsOf(t, o, "Lobby")) != 1 || !strings.Contains(string(report), "World Lobby") {
+			t.Errorf("stop %d: %d backups, the report says %s", stops, len(backupsOf(t, o, "Lobby")), report)
+		}
+	}
+	o, w := guest(t, v1211, v2641, "minecraft:overworld")
+	o.before = killedAfter(1)
+	if err := NewWorlds(o).TakeOver(t.Context(), w); !errors.Is(err, errKilled) {
+		t.Fatal(err)
+	}
+	must(t, os.Remove(filepath.Join(w.Dir, "level.dat")))
+	o.before = nil
+	NewWorlds(o).Finish(t.Context())
+	if exists(w.Dir) || !hasChunks(w.To) {
+		t.Error("the former folder of a world is still there")
+	}
+}
+
 // TestCopiesOfAWorldHaveOneBackup: minigames copy a map for every round.
 func TestCopiesOfAWorldHaveOneBackup(t *testing.T) {
 	for _, to := range []registry.Version{v1211, v2641} {
