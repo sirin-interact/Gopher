@@ -100,6 +100,22 @@ func testTinker(t *testing.T, k *kit) {
 	alice.until("a tonic", func() bool {
 		return alice.Slots()[0].Item == int32(k.data.ID("minecraft:item", "minecraft:honey_bottle"))
 	})
+	alice.must("close", alice.CloseWindow())
+
+	chest := geom.BlockPos{X: 10, Y: 200, Z: 10}
+	r.command(`setblock 10 200 10 minecraft:chest{lock:{items:"minecraft:gold_ingot",components:{"minecraft:custom_name":"Key"}}}`)
+	alice.seesBlock(chest, "minecraft:chest")
+	r.command("item replace entity Alice weapon.mainhand with minecraft:dirt")
+	alice.must("try", alice.Press(soon(t), chest, geom.Up))
+	r.says("CHECK lock=true DIRT DEFAULT")
+	alice.hears("container.isLocked")
+	r.command("item replace entity Alice weapon.mainhand with minecraft:stick")
+	alice.must("try", alice.Press(soon(t), chest, geom.Up))
+	alice.hears("No sticks here")
+	r.command("item replace entity Alice weapon.mainhand with minecraft:diamond")
+	r.command("data get entity Alice SelectedItem")
+	alice.must("open the chest", alice.Open(soon(t), chest, geom.Up))
+	r.says("CHECK lock=true DIAMOND DEFAULT")
 	r.command("stop")
 	r.wantEnd(exitOK)
 }

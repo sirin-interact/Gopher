@@ -160,6 +160,7 @@ const (
 	KindBeaconEffect            Kind = 252
 	KindPlayerEditBook          Kind = 253
 	KindPlayerNameEntity        Kind = 254
+	KindBlockLock               Kind = 345
 	KindDataRenewed             Kind = 300
 	KindPlayerSpectate          Kind = 301
 )
@@ -1759,6 +1760,21 @@ type PlayerNameEntity struct { // event 254
 }
 
 func (*PlayerNameEntity) Kind() Kind { return KindPlayerNameEntity }
+
+type BlockLock struct { // event 345
+	P       int32
+	W       int32
+	Block   geom.BlockPos
+	Key     item.Stack // mut
+	Verdict uint8      // mut
+	Said    *text.Text // mut
+	Sound   string     // mut
+	Source  uint8      // mut
+	Volume  float32    // mut
+	Pitch   float32    // mut
+}
+
+func (*BlockLock) Kind() Kind { return KindBlockLock }
 
 type DataRenewed struct { // event 300
 	Files  []byte

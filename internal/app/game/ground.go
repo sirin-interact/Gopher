@@ -42,12 +42,15 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 		return err
 	}
 	g.entities.SetFeeling(g.blocks)
-	g.windows = bind.Screens{Blocks: g.blocks, Ents: g.entities, Log: g.log, Rest: furniture{g}, Maps: shelf{g.atlas}, Of: func(p *entities.Player) *container.Screen {
+	g.windows = bind.Screens{Blocks: g.blocks, Ents: g.entities, Log: g.log, Unlocks: g.goods.Unlocks, Rest: furniture{g}, Maps: shelf{g.atlas}, Of: func(p *entities.Player) *container.Screen {
 		if who := g.byBody[p.ID]; who != nil {
 			return who.screen
 		}
 		return nil
 	}}
+	if g.opt.Plugins != nil {
+		g.windows.Bus = g.opt.Plugins.Bus
+	}
 	g.hands = bind.NewHands(g.blocks.Table(), g.beings, windows{g})
 	g.hands.Master = func(p *entities.Player) bool {
 		s := g.sessions.Of(p.ID)

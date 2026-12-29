@@ -161,6 +161,7 @@ public final class Events {
             case 252 -> new BeaconEffect(in);
             case 253 -> new PlayerEditBook(in);
             case 254 -> new PlayerNameEntity(in);
+            case 345 -> new BlockLock(in);
             case 300 -> new DataRenewed(in);
             case 301 -> new PlayerSpectate(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
@@ -7049,6 +7050,134 @@ public final class Events {
             }
             if ((changed & 0x4) != 0) {
                 out.bool(this.keeps);
+            }
+        }
+    }
+
+    public static final class BlockLock extends Event {
+        public static final int NUMBER = 345;
+        private final int p;
+        private final int w;
+        private final Pos block;
+        private Item key;
+        private int verdict;
+        private byte[] said;
+        private String sound;
+        private int source;
+        private float volume;
+        private float pitch;
+
+        BlockLock(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.w = in.i32();
+            this.block = in.pos();
+            this.key = in.item();
+            this.verdict = in.u8();
+            this.said = in.opt(In::bytes);
+            this.sound = in.str();
+            this.source = in.u8();
+            this.volume = in.f32();
+            this.pitch = in.f32();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public Item key() {
+            return this.key;
+        }
+
+        public void key(Item v) {
+            this.key = v;
+            changed |= 0x1;
+        }
+
+        public int verdict() {
+            return this.verdict;
+        }
+
+        public void verdict(int v) {
+            this.verdict = v;
+            changed |= 0x2;
+        }
+
+        public byte[] said() {
+            return this.said;
+        }
+
+        public void said(byte[] v) {
+            this.said = v;
+            changed |= 0x4;
+        }
+
+        public String sound() {
+            return this.sound;
+        }
+
+        public void sound(String v) {
+            this.sound = v;
+            changed |= 0x8;
+        }
+
+        public int source() {
+            return this.source;
+        }
+
+        public void source(int v) {
+            this.source = v;
+            changed |= 0x10;
+        }
+
+        public float volume() {
+            return this.volume;
+        }
+
+        public void volume(float v) {
+            this.volume = v;
+            changed |= 0x20;
+        }
+
+        public float pitch() {
+            return this.pitch;
+        }
+
+        public void pitch(float v) {
+            this.pitch = v;
+            changed |= 0x40;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.item(this.key);
+            }
+            if ((changed & 0x2) != 0) {
+                out.u8(this.verdict);
+            }
+            if ((changed & 0x4) != 0) {
+                out.opt(this.said, Out::bytes);
+            }
+            if ((changed & 0x8) != 0) {
+                out.str(this.sound);
+            }
+            if ((changed & 0x10) != 0) {
+                out.u8(this.source);
+            }
+            if ((changed & 0x20) != 0) {
+                out.f32(this.volume);
+            }
+            if ((changed & 0x40) != 0) {
+                out.f32(this.pitch);
             }
         }
     }

@@ -121,7 +121,7 @@ final class EventChecks {
             if (kind.number() == Events.DataRenewed.NUMBER) { // needs a real bundle, see dataIsRenewed
                 continue;
             }
-            if (kind.number() == Events.PlayerOpenSign.NUMBER || kind.number() == Events.LootRefill.NUMBER // need the block entities of a real pack
+            if (kind.number() == Events.PlayerOpenSign.NUMBER || kind.number() == Events.LootRefill.NUMBER || kind.number() == Events.BlockLock.NUMBER // need the block entities of a real pack
                     || lacksLecterns(kind)) {
                 continue;
             }
