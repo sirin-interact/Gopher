@@ -16,6 +16,9 @@ const (
 	maxHashes     = 256
 	maxChanged    = 128
 	maxSignLine   = 384
+	maxPages      = 100
+	maxPage       = 1024
+	maxTitle      = 32
 	maxLocale     = 16
 	maxData       = 32767
 	maxBrand      = 3*maxData + 3 // a string with its length
@@ -94,6 +97,16 @@ func addServerbound(t *Table) {
 	t.In(777, "sign_update", func(d *Decoder) in.Message {
 		m := in.SignText{Pos: d.Pos(), Lines: d.signLines()}
 		m.Front = d.Choice(2) == 1
+		return m
+	})
+	t.In(774, "edit_book", func(d *Decoder) in.Message {
+		m := in.BookText{Slot: d.VarInt(), Pages: make([]string, d.Count(maxPages, 1))}
+		for i := range m.Pages {
+			m.Pages[i] = d.String(maxPage)
+		}
+		if m.Signed = d.Bool(); m.Signed {
+			m.Title = d.String(maxTitle)
+		}
 		return m
 	})
 	t.In(774, "set_command_block", func(d *Decoder) in.Message {

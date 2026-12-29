@@ -2,12 +2,17 @@ package progress
 
 import (
 	"maps"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -132,24 +137,6 @@ func (b beings) Picking(e, dropped *entity.Entity, left int32) bool {
 	return true
 }
 
-func (b beings) Fishing(p *entities.Player, c *entities.Catch) bool {
-	if !b.Listener.Fishing(p, c) {
-		return false
-	}
-	if c.State != entities.CaughtFish && c.State != entities.CaughtEntity {
-		return true
-	}
-	about := Happening{Entity: c.Got, Items: []item.Stack{c.Rod}}
-	if it, ok := c.Got.Logic.(*entities.Item); ok {
-		about.Item = it.Stack
-	}
-	if c.State == entities.CaughtFish {
-		about.Entity = c.Hook
-	}
-	b.s.Happened(p, "minecraft:fishing_rod_hooked", about)
-	return true
-}
-
 func (b beings) Consuming(p *entities.Player, st *item.Stack, off bool, left **item.Stack) bool {
 	if !b.Listener.Consuming(p, st, off, left) {
 		return false
@@ -192,6 +179,100 @@ func (b beings) Respawning(p *entities.Player, to *entities.Place) {
 	if st := b.s.of(p.Entity); st != nil {
 		st.watch.forget()
 	}
+}
+
+func (b beings) Fishing(p *entities.Player, c *entities.Catch) bool {
+	if !b.Listener.Fishing(p, c) {
+		return false
+	}
+	h := Happening{Entity: c.Got, Items: []item.Stack{c.Rod}}
+	switch {
+	case c.Got == nil:
+		return true
+	case c.State == entities.CaughtFish:
+		h.Entity = c.Hook
+	case c.State != entities.CaughtEntity:
+		return true
+	}
+	if it, ok := c.Got.Logic.(*entities.Item); ok {
+		h.Item = it.Stack
+	}
+	b.s.Happened(p, "minecraft:fishing_rod_hooked", h)
+	return true
+}
+
+func (b beings) Reviving(e *entity.Entity, hand uint8) bool {
+	st, slot := b.s.of(e), inventory.Offhand
+	var totem item.Stack
+	if st != nil {
+		if hand == entities.MainHand {
+			slot = st.p.Held
+		}
+		totem = st.p.Inventory.Get(slot)
+	}
+	if !b.Listener.Reviving(e, hand) {
+		return false
+	}
+	if st != nil && hand != entities.NoTotem {
+		b.s.Happened(st.p, "minecraft:used_totem", Happening{Item: totem})
+	}
+	return true
+}
+
+const (
+	assembled   = "BUILD_" // how the reasons of golems begin
+	golemPride  = 5        // blocks from which players count as its makers
+	crafterView = 8
+)
+
+func (b beings) Spawning(e *entity.Entity, l *tick.Level, why entities.Reason) bool {
+	if !b.Listener.Spawning(e, l, why) {
+		return false
+	}
+	if strings.HasPrefix(string(why), assembled) {
+		b.s.near(l, entity.Grow(e.Body.Box(), golemPride, golemPride, golemPride), "minecraft:summoned_entity", Happening{Entity: e})
+	}
+	return true
+}
+
+// Touched is told when a player has done something with an entity, and with what.
+func (s *Service) Touched(p *entities.Player, e *entity.Entity, with item.Stack) {
+	s.Happened(p, "minecraft:player_interacted_with_entity", Happening{Item: with, Entity: e})
+}
+
+// Feat notices what blocks tell about themselves.
+func (s *Service) Feat(at blocks.Place, what blocks.Feat, by *entity.Entity, name key.Key, n int) {
+	number, around := float64(n), block.Placed(geom.AABB{Max: geom.Vec3{X: 1, Y: 1, Z: 1}}, at.Pos)
+	switch what {
+	case blocks.TargetHit:
+		if x, ok := by.Logic.(*entities.Projectile); ok {
+			if st := s.of(s.thrower(by, x.Owner)); st != nil {
+				s.Happened(st.p, "minecraft:target_hit", Happening{Entity: by, At: &at.Pos, State: &at.State, Number: &number})
+			}
+		}
+	case blocks.LootFound:
+		if st := s.of(by); st != nil {
+			s.Happened(st.p, "minecraft:player_generates_container_loot", Happening{Name: name})
+		}
+	case blocks.CrafterThrew:
+		s.near(at.Level, entity.Grow(around, crafterView, crafterView, crafterView), "minecraft:crafter_recipe_crafted", Happening{Name: name})
+	case blocks.BeaconLit:
+		around.Min.Y -= 4 // the pyramid
+		s.near(at.Level, entity.Grow(around, 10, 5, 10), "minecraft:construct_beacon", Happening{Number: &number})
+	}
+}
+
+// near is Happened for every player in an area.
+func (s *Service) near(l *tick.Level, area geom.AABB, trigger key.Key, h Happening) {
+	if s.tree.triggers[trigger] == nil {
+		return
+	}
+	l.Ents.InBox(area, func(e *entity.Entity) bool {
+		if st := s.of(e); st != nil {
+			s.Happened(st.p, trigger, h)
+		}
+		return true
+	})
 }
 
 // thrower finds who threw what e picks up, also a player who is in another level by now.
