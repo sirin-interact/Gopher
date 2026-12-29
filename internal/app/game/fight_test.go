@@ -395,6 +395,40 @@ func TestBedsOfEveryVersion(t *testing.T) {
 	})
 }
 
+func TestStrawBeds(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		if r.data.ID("minecraft:block", "minecraft:straw_bed") < 0 {
+			return
+		}
+		a := r.join("Alice")
+		who, p := a.person(), a.at()
+		foot := geom.BlockPos{X: int32(p.X) + 1, Y: int32(p.Y), Z: int32(p.Z)}
+		r.must("time set midnight")
+		a.settle()
+		r.must(fmt.Sprintf("setblock %d %d %d minecraft:straw_bed[part=foot,facing=east] strict", foot.X, foot.Y, foot.Z))
+		r.must(fmt.Sprintf("setblock %d %d %d minecraft:straw_bed[part=head,facing=east] strict", foot.X+1, foot.Y, foot.Z))
+		a.push(in.UseOn{Pos: foot, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}})
+		a.settle()
+		r.do(func() {
+			if _, asleep := who.body.Asleep(); !asleep || who.body.Home != nil {
+				t.Fatalf("Alice sleeps %v and has the home %+v", asleep, who.body.Home)
+			}
+			r.entities.WakeUp(who.body)
+		})
+		a.settle()
+		r.do(func() {
+			for dx := range int32(2) {
+				if s, _ := who.session.Level().Blocks.Get(geom.BlockPos{X: foot.X + dx, Y: foot.Y, Z: foot.Z}); s != 0 {
+					t.Errorf("%s is left of the bed", r.data.BlockOf(s).Key)
+				}
+			}
+		})
+		if len(r.of("minecraft:item")) != 0 {
+			t.Error("the bed drops something")
+		}
+	})
+}
+
 func (p *person) back() (alive bool) {
 	p.game.opt.Engine.Post(func() {})
 	return !p.body.Dead() && p.body.Removed == entity.Alive

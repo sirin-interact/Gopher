@@ -292,7 +292,7 @@ func useBed(l *level, p pos, s state, c *Click) result {
 	if l.b.table.Get(s, block.Part) == block.Foot {
 		head, foot = other, p
 	}
-	if !l.explosiveBeds {
+	if !l.bedRule(s).bursts {
 		c.By.Sleep(head)
 		return done
 	}
@@ -301,10 +301,13 @@ func useBed(l *level, p pos, s state, c *Click) result {
 	return done
 }
 
-// useStrawBed is only for sleeping, whatever happens to other beds in the dimension.
+// useStrawBed is only for sleeping. Where nobody can, the bed falls apart without a bang.
 func useStrawBed(l *level, p pos, s state, c *Click) result {
-	if l.explosiveBeds {
-		return passed
+	if other := block.Next(p, l.otherHalf(s)); l.straws.bursts && l.completes(s, l.get(other)) {
+		l.remove(other, rigid)
+		l.remove(p, notify)
+		l.sound(p, l.b.soundNamed("minecraft:block.straw_bed.break_leave"), 1, 1, 0)
+		return done
 	}
 	return useBed(l, p, s, c)
 }
