@@ -171,3 +171,27 @@ func TestManySharedMessagesDoNotPileUp(t *testing.T) {
 	}
 	f.Release()
 }
+
+func TestSharedMessagesBetweenTheStepsAreNotLost(t *testing.T) {
+	r := newRig(t, 2, nil)
+	l := r.addLevel(1)
+	var all []*listener
+	for range 20 {
+		c := r.join(l, 0, 0, 2)
+		all = append(all, &listener{Viewer: c.Viewer, link: c.link, body: c.body})
+	}
+	var want []string
+	for _, s := range r.steps {
+		if n := s.items(&r.tick); n > 0 {
+			r.pool.Do(n, r.pool.Workers(), s.run)
+		}
+		want = append(want, s.name)
+		r.Everyone(&out.SystemChat{Text: text.Plain(s.name)})
+	}
+	r.publish()
+	for _, x := range all {
+		if x.read(r); !slices.Equal(x.got, want) {
+			t.Fatalf("got %q, want %q", x.got, want)
+		}
+	}
+}

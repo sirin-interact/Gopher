@@ -49,9 +49,6 @@ func (p *Publisher) share(s shared) {
 	p.shared = append(p.shared, s)
 	p.sharedBytes += len(s.frame.B)
 	if p.sharedBytes > mostShared {
-		for _, v := range p.viewers {
-			v.catchUp()
-		}
 		p.unshare()
 	}
 	for _, v := range p.watched {
@@ -59,8 +56,13 @@ func (p *Publisher) share(s shared) {
 	}
 }
 
-// unshare forgets the shared frames after everybody has taken them.
+// unshare forgets the shared frames once everybody has taken them.
 func (p *Publisher) unshare() {
+	if p.handedOut != p.unsharedBefore+uint64(len(p.shared)) {
+		for _, v := range p.viewers {
+			v.catchUp()
+		}
+	}
 	for _, s := range p.shared {
 		s.frame.Release()
 		if s.words != nil {

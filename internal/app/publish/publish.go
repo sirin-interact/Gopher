@@ -91,6 +91,7 @@ type Publisher struct {
 	shared         []shared
 	sharedBytes    int
 	unsharedBefore uint64    // how many shared frames are gone
+	handedOut      uint64    // number of the first one that the workers have not given to everybody
 	watched        []*Viewer // that never wait for shared frames
 
 	cached      []*cell // with a chunk frame
@@ -206,6 +207,7 @@ func (p *Publisher) prepare(*tick.Tick) int {
 	}
 	p.refresh()
 	p.signal()
+	p.handedOut = p.unsharedBefore + uint64(len(p.shared))
 	return p.viewerItems()
 }
 
