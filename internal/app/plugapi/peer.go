@@ -26,7 +26,8 @@ type peer struct {
 	login  time.Time
 	core   map[string]bool // commands in its tree that are not from plugins
 
-	leavesItems bool // where they are, because a plugin wants it so
+	leavesItems bool  // where they are, because a plugin wants it so
+	pack        int32 // last answer about a resource pack plus one, 0 before
 
 	opening  *container.Window // plugins are being asked about it
 	title    text.Text         // of the window that opened last

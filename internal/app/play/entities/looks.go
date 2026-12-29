@@ -385,6 +385,7 @@ var allLooks = []look{
 	{"Mannequin", "DATA_IMMOVABLE", "immovable", flag},
 	{"OminousItemSpawner", "DATA_ITEM", "item", piece},
 	{"WitherSkull", "DATA_DANGEROUS", "dangerous", flag},
+	{"AreaEffectCloud", "DATA_PARTICLE", "custom_particle", form{same, same}},
 	{"AbstractMinecart", "DATA_ID_CUSTOM_DISPLAY_BLOCK", "DisplayState", carriage},
 	{"AbstractMinecart", "DATA_ID_DISPLAY_OFFSET", "DisplayOffset", integer},
 	{"MinecartCommandBlock", "DATA_ID_COMMAND_NAME", "Command", form{same, same}},
@@ -414,13 +415,28 @@ type seen struct {
 
 // readLooks finds the looks that each type has.
 func (s *Entities) readLooks() {
-	s.looks = make([][]seen, len(s.data.Entities))
+	s.looks, s.unsaid = make([][]seen, len(s.data.Entities)), make([][]bool, len(s.data.Entities))
 	s.babies, s.locks = make([]entity.Slot, len(s.data.Entities)), make([]entity.Slot, len(s.data.Entities))
 	for i := range s.data.Entities {
 		info, kind := &s.data.Entities[i], registry.ID(i)
 		for _, l := range allLooks {
 			if slot := s.Types.Of(kind, l.class, l.field); slot != entity.NoSlot {
 				s.looks[i] = append(s.looks[i], seen{l, slot})
+			}
+		}
+		s.unsaid[i] = make([]bool, len(info.Fields))
+		for _, f := range info.Fields {
+			said := slices.ContainsFunc(s.looks[i], func(l seen) bool { return l.slot == entity.Slot(f.Index) })
+			switch f.Class {
+			case "Entity":
+				said = f.Name != "DATA_POSE"
+			case "LivingEntity":
+				said = f.Name != "DATA_LIVING_ENTITY_FLAGS" && f.Name != "DATA_ARROW_COUNT_ID" && f.Name != "DATA_STINGER_COUNT_ID"
+			case "Mob", "AgeableMob":
+				said = true
+			}
+			if int(f.Index) < len(s.unsaid[i]) {
+				s.unsaid[i][f.Index] = !said
 			}
 		}
 		s.babies[i], s.locks[i] = entity.NoSlot, s.Types.Of(kind, "AgeableMob", "AGE_LOCKED")

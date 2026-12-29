@@ -93,6 +93,39 @@ func addPlayer(t *Table) {
 	Out(t, 774, tags, "update_tags")
 	Out(t, 774, func(e *Encoder, m *out.Camera) { e.VarInt(m.ID) }, "set_camera")
 	Out(t, 774, func(e *Encoder, m *out.OpenBook) { e.VarInt(int32(flag(m.Off))) }, "open_book")
+	Out(t, 774, func(e *Encoder, m *out.ChatWords) {
+		e.VarInt(int32(m.How))
+		e.VarInt(int32(len(m.Words)))
+		for _, w := range m.Words {
+			e.String(w)
+		}
+	}, "custom_chat_completions")
+	Out(t, 774, func(e *Encoder, m *out.Transfer) {
+		e.String(m.Host)
+		e.VarInt(m.Port)
+	}, "transfer")
+	Out(t, 774, func(e *Encoder, m *out.Links) {
+		e.VarInt(int32(len(m.List)))
+		for i := range m.List {
+			l := &m.List[i]
+			if e.Bool(l.Kind >= 0); l.Kind >= 0 {
+				e.VarInt(l.Kind)
+			} else {
+				e.Component(l.Name)
+			}
+			e.String(l.URL)
+		}
+	}, "server_links")
+	Out(t, 774, func(e *Encoder, m *out.StoreCookie) {
+		if len(m.Data) > maxCookie {
+			e.want("at most 5 KiB in a cookie", len(m.Data))
+			return
+		}
+		e.Key(m.Key)
+		e.VarInt(int32(len(m.Data)))
+		e.Raw(m.Data)
+	}, "store_cookie")
+	Out(t, 774, func(e *Encoder, m *out.AskCookie) { e.Key(m.Key) }, "cookie_request")
 	Out(t, 774, func(e *Encoder, m *out.OpenSign) {
 		e.Pos(m.Pos)
 		e.VarInt(int32(flag(m.Front)))

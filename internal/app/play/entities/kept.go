@@ -106,10 +106,16 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	if fresh.Type != e.Type {
 		return fmt.Errorf("%s cannot turn into %s", s.Types.Info(e.Type).Key, s.Types.Info(fresh.Type).Key)
 	}
+	_, mob := fresh.Logic.(*Mob)
 	for i, v := range fresh.Meta {
-		if v != nil || e.Meta[i] != nil {
-			e.Replace(entity.Slot(i), v)
+		if v == nil && (e.Meta[i] == nil || mob && s.unsaid[e.Type][i]) {
+			continue
 		}
+		if was, ok := e.Meta[i].(int8); ok && mob && entity.Slot(i) == s.known.flags {
+			now, _ := v.(int8)
+			v = int8(uint8(now) | uint8(was)&movingFlags)
+		}
+		e.Replace(entity.Slot(i), v)
 	}
 	switch x := fresh.Logic.(type) {
 	case *Item: // a move may be on the way

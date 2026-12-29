@@ -154,6 +154,7 @@ func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
 	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != s.roomOf(p.Entity) || !s.Reaches(p, e) {
 		return false
 	}
+	s.noteClick(p, e, "attack")
 	switch x := e.Logic.(type) {
 	case thing:
 		return false

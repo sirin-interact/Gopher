@@ -97,6 +97,12 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 	if group, ok := strings.CutPrefix(name, cooldownField); ok && isPlayer {
 		return p.Cooldown(key.Key(group)), nil
 	}
+	if x, ok := views[name]; ok {
+		if v := x.get(o.api, e); v != nil {
+			return v, nil
+		}
+		return nbt.NewCompound(), nil
+	}
 	if slot, ok := strings.CutPrefix(name, chanceField); ok {
 		return chanceOf(e, slot), nil
 	}
@@ -249,7 +255,13 @@ func (o ops) EntitySetMeta(id int32, name string, v any) error {
 		}
 		return nil
 	}
-	if undone(name) || told[name] != nil {
+	if x, ok := views[name]; ok && x.set != nil {
+		if !x.set(o.api, e, asked(v)) {
+			return fmt.Errorf("%w: %v for the field %q", ErrArgument, v, name)
+		}
+		return nil
+	}
+	if undone(name) || told[name] != nil || views[name].get != nil {
 		return fmt.Errorf("%w: field %q", ErrUnsupported, name)
 	}
 	c, isCompound := v.(*nbt.Compound)
@@ -439,6 +451,10 @@ func (a *API) syncedValue(kind string, v any) (x any, ok bool) {
 		}
 		id := uuidOf([4]int32(ints))
 		return &id, true
+	case "particle":
+		c, _ := v.(*nbt.Compound)
+		name, _ := c.String("type")
+		return c, a.data.ID("minecraft:particle_type", key.Key(name)) != registry.None
 	case "item_stack":
 		c, _ := v.(*nbt.Compound)
 		s, err := a.game.Items.Decode(c)

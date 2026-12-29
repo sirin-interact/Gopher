@@ -3,6 +3,7 @@ package gopher.live.player;
 import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import gopher.boot.HostContext;
+import gopher.value.nbt.Compound;
 import io.papermc.paper.connection.PlayerConfigurationConnection;
 import io.papermc.paper.connection.PlayerConnection;
 import io.papermc.paper.connection.PlayerLoginConnection;
@@ -117,7 +118,7 @@ public abstract class HostGuest implements PlayerConnection {
 
         @Override
         public <T> T getClientOption(ClientOption<T> option) {
-            return ClientOptions.find(option, locale, hand, view);
+            return ClientOptions.find(option, locale, hand, view, Compound.EMPTY);
         }
 
         @Override

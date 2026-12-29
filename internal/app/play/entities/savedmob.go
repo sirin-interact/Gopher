@@ -26,6 +26,9 @@ func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
 	if aware, said := c.Bool(savedAware); said {
 		m.Dull = !aware
 	}
+	if burns, said := c.Bool("Paper.ShouldBurnInDay"); said {
+		m.shaded = !burns
+	}
 	if why, said := c.String(savedReason); said {
 		m.wild = why == string(Naturally) || why == grownWith
 	}

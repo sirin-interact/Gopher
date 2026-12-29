@@ -166,6 +166,7 @@ func (g *Game) meet(p *person, m in.Interact) {
 
 // steer takes over what the keys of a player ask for.
 func (g *Game) steer(p *person, m in.Input) {
+	p.body.Keys = m.Flags
 	g.entities.SetSneaking(p.body, m.Flags&keyboardDown != 0)
 	if m.Flags&keyboardDown != 0 && p.camera.of != 0 {
 		g.watch(p, nil)

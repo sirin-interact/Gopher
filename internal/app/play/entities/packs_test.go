@@ -323,6 +323,7 @@ func TestPaintedLooksAreSaved(t *testing.T) {
 				"DATA_CUSTOM_NAME": {}, "DATA_CLIENT_FLAGS": {int8(5)}, "DATA_PUMPKIN_ID": {int8(0)}, "DATA_COLOR_ID": {int8(3)}, "DATA_BEAM_TARGET": {&geom.BlockPos{X: 1, Y: 2, Z: 3}},
 				"DATA_OWNERUUID_ID": {&entity.UUID{1, 2}}, "DATA_ID_CUSTOM_DISPLAY_BLOCK": {dirt}, "DATA_ID_COMMAND_NAME": {"say"}, "DATA_ID_LAST_OUTPUT": {text.Text{Value: "done"}},
 				"DATA_ANGER_END_TIME": {int64(77)}, "DATA_ATTACH_FACE_ID": {geom.North}, "DATA_DIRECTION": {geom.North},
+				"DATA_PARTICLE": {nbt.NewCompound().Put("type", "minecraft:flame")},
 				"DATA_TYPE": {int32(0), int32(1)}, "DATA_TYPE_ID": {int32(1)}, "FROM_BUCKET": {true},
 			}
 			seen := map[string]bool{}
@@ -458,6 +459,21 @@ func TestVariety(t *testing.T) {
 				if len(kinds) < 2 {
 					t.Errorf("every %s is the same: %v", name, kinds)
 				}
+			}
+			// What no file says stays when a plugin changes something else.
+			fox, _ := b.put("fox", 1, 64, 1)
+			b.Paint(fox, b.Types.Of(fox.Type, "Fox", "DATA_FLAGS_ID"), int8(32))
+			b.Paint(fox, b.Types.Slot("LivingEntity", "DATA_ARROW_COUNT_ID"), int32(3))
+			fox.SetFlag(b.known.flags, flagBurning, true)
+			allay, _ := b.put("allay", 1, 64, 1)
+			b.Paint(allay, b.Types.Of(allay.Type, "Allay", "DATA_DANCING"), true)
+			for _, x := range []*entity.Entity{fox, allay} {
+				if err := b.Rewrite(x, b.Save(x).Put("Silent", int8(1))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if fox.Meta[b.Types.Slot("LivingEntity", "DATA_ARROW_COUNT_ID")] != any(int32(3)) || !fox.Flag(b.known.flags, flagBurning) || allay.Meta[b.Types.Of(allay.Type, "Allay", "DATA_DANCING")] != any(true) {
+				t.Errorf("a fox and an allay after a change: %v, %v", fox.Meta, allay.Meta)
 			}
 			e, m := fresh("magma_cube")
 			b.Paint(e, b.known.size, int32(4))

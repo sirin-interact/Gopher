@@ -546,6 +546,32 @@ type (
 		base
 		Off bool
 	}
+	// ChatWords are words that a client offers while its player writes in the chat.
+	ChatWords struct {
+		base
+		How   uint8 // 0 adds, 1 removes and 2 replaces them
+		Words []string
+	}
+	// Transfer sends a client to another server.
+	Transfer struct {
+		base
+		Host string
+		Port int32
+	}
+	// Links are shown in the menu of a client.
+	Links struct {
+		base
+		List []Link
+	}
+	StoreCookie struct {
+		base
+		Key  key.Key
+		Data []byte
+	}
+	AskCookie struct {
+		base
+		Key key.Key
+	}
 	OpenSign struct {
 		base
 		Pos   geom.BlockPos
@@ -635,6 +661,13 @@ type InfoEntry struct {
 	Shown      *text.Text
 	Order      int32
 	Hat        bool
+}
+
+// Link is an address with a name, or with a number for what the game has a name for. Kind is -1 for those with a name.
+type Link struct {
+	Kind int32
+	Name text.Text
+	URL  string
 }
 
 type Property struct {

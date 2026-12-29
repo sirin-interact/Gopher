@@ -343,6 +343,7 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != r || !s.Reaches(p, e) {
 		return false
 	}
+	s.noteClick(p, e, "interaction")
 	if !s.env.Listener.Touching(p, e, t) || !s.in(r, e) || !s.in(r, p.Entity) || !s.interact(p, e, t) {
 		return false
 	}

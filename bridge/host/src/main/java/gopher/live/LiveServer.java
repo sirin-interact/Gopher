@@ -66,6 +66,7 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
 import org.bukkit.ServerTickManager;
 import org.bukkit.World;
+import org.bukkit.ServerLinks;
 import org.bukkit.WorldBorder;
 import org.bukkit.WorldCreator;
 import org.bukkit.advancement.Advancement;
@@ -477,6 +478,13 @@ public abstract class LiveServer extends ValueServer {
     @Override
     public World getRespawnWorld() {
         return getWorlds().getFirst();
+    }
+
+    private final ServerLinks links = new HostLinks();
+
+    @Override
+    public ServerLinks getServerLinks() {
+        return links;
     }
 
     @Override
