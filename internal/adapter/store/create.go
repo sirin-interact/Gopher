@@ -70,7 +70,7 @@ func (l *Level) create() error {
 	}
 	data := nbt.NewCompound().Put("version", int32(levelFormat)).Put("LevelName", filepath.Base(l.o.Dir))
 	data.Put("GameType", w.GameType).PutBool("allowCommands", false).PutBool("initialized", false)
-	data.PutBool("WasModded", true).Put("ServerBrands", nbt.NewList(nbt.String, "Gopher"))
+	sign(data)
 	data.Put("DataPacks", nbt.NewCompound().Put("Enabled", packs).Put("Disabled", nbt.NewList(nbt.String)))
 	if l.version >= versionHistory {
 		data.Put("version_history", nbt.NewList(nbt.Int, l.version))
@@ -96,4 +96,9 @@ func (l *Level) create() error {
 	}
 	l.describe(data, info)
 	return l.writeLevel(l.o.Dir, data)
+}
+
+// sign tells who has made a world.
+func sign(data *nbt.Compound) {
+	data.PutBool("WasModded", true).Put("ServerBrands", nbt.NewList(nbt.String, "Gopher"))
 }

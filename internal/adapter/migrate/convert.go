@@ -314,31 +314,43 @@ func hasBorder(files tree, s side) bool {
 
 // take moves the files of a dimension from its own world folder into the level.
 func (p paperWorld) take(from string, s side, border bool) error {
-	files, err := list(from)
-	if err != nil {
-		return err
-	}
 	if err := os.RemoveAll(p.path(s.folder)); err != nil { // made of what the level says about a dimension that it does not have
 		return err
 	}
-	// The files in the folder of the dimension count more than those that were made of its level.dat.
-	type place struct{ from, to string }
+	return p.gather(from, s.folder, placesIn(s, border), false)
+}
+
+// place is a folder of a dimension's own world and where its files belong in the folder of the dimension.
+type place struct{ from, to string }
+
+// placesIn is for a dimension that is not like the overworld. The files in its folder count more than those that were made of its level.dat.
+func placesIn(s side, border bool) []place {
 	places := []place{{s.folder + "/", ""}, {s.old + "/", ""}, {overworld + "/data/", "data/"}, {"", ""}}
 	if !border {
 		// The upgrade also makes one for the dimension, but it takes the numbers for those of the overworld.
 		name := savedFile("world_border")
 		places = slices.Insert(places, 0, place{overworld + "/" + name, name})
 	}
+	return places
+}
+
+// gather moves files into the folder of a dimension, those of the first places first. Without all it leaves out what servers read only from
+// the first world.
+func (p paperWorld) gather(from, folder string, places []place, all bool) error {
+	files, err := list(from)
+	if err != nil {
+		return err
+	}
 	placed := map[string]bool{}
 	for _, place := range places {
 		for _, f := range files {
 			rest, ok := strings.CutPrefix(f.name, place.from)
 			made := strings.HasPrefix(rest, "dimensions/") && !isRegion(rest) // by the upgrade, for dimensions that are elsewhere
-			if !ok || placed[f.name] || belongsToServer(rest) || made {
+			if !ok || placed[f.name] || !all && belongsToServer(rest) || made {
 				continue
 			}
 			placed[f.name] = true
-			to := p.path(path.Join(s.folder, place.to, rest))
+			to := p.path(path.Join(folder, place.to, rest))
 			if exists(to) {
 				continue
 			}
@@ -392,7 +404,11 @@ func (p paperWorld) describe(folder, from, ids string) error {
 		return err
 	}
 	save := func(name string, data *nbt.Compound) error {
-		return writeNBT(p.path(folder+"/data/paper/"+name+".dat"), nbt.NewCompound().Put("DataVersion", p.version).Put("data", data))
+		to := p.path(folder + "/data/paper/" + name + ".dat")
+		if exists(to) {
+			return nil
+		}
+		return writeNBT(to, nbt.NewCompound().Put("DataVersion", p.version).Put("data", data))
 	}
 	if err := errors.Join(save("metadata", nbt.NewCompound().Put("uuid", id)), save("level_overrides", overridesOf(level))); err != nil {
 		return err

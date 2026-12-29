@@ -109,6 +109,59 @@ func TestStalledReaderDelaysNobody(t *testing.T) {
 	}
 }
 
+func TestAnswersToPingsDoNotWaitForTheTick(t *testing.T) {
+	for name, online := range map[string]bool{"plain": false, "encrypted": true} {
+		t.Run(name, func(t *testing.T) {
+			n, d := newNetwork(t, options(t, online)), newDoor()
+			d.join = func(_ context.Context, i *inbox) error {
+				i.push = func(m in.Message) error {
+					i.link.Inject(payload(n, uint32(m.(in.Ping).Time), 10))
+					return nil
+				}
+				return nil
+			}
+			start(t, n, d)
+			c, player := connect(t, n, d, online)
+			const queued, before, tick = 1000, 1001, 1002
+			player.link.QueueOwn(payload(n, tick, 10))
+			player.link.Inject(payload(n, queued, 10))
+			player.link.Inject(payload(n, before, 10))
+			for i := range uint32(3) {
+				time.Sleep(2 * hurryEvery)
+				c.send(sentPing, func(w *wire.Writer) { w.I64(int64(i)) })
+				if i == 0 {
+					c.wantPayload(t, queued, 10)
+					c.wantPayload(t, before, 10)
+				}
+				c.wantPayload(t, i, 10)
+			}
+			n.flushNow([]port.Link{player.link})
+			c.wantPayload(t, tick, 10)
+		})
+	}
+}
+
+func TestManyPingsShareTheirAnswers(t *testing.T) {
+	const pings = 2000
+	n := newNetwork(t, options(t, false))
+	l, c := linked(t, n, false)
+	var sends atomic.Int64
+	l.raw = countedSends{l.raw, &sends}
+	begin := time.Now()
+	for i := range uint32(pings) {
+		l.Inject(payload(n, i, 10))
+		l.hurry()
+	}
+	most := int64(time.Since(begin)/hurryEvery) + 1
+	if got := sends.Load(); got < 1 || got > most {
+		t.Errorf("%d sends, want 1 to %d", got, most)
+	}
+	n.flushNow([]port.Link{l})
+	for i := range uint32(pings) {
+		c.wantPayload(t, i, 10)
+	}
+}
+
 func TestLargeTicksAreNotHidden(t *testing.T) {
 	n := newNetwork(t, options(t, false))
 	n.maxBacklog = 64 << 20

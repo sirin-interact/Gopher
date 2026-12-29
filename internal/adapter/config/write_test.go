@@ -134,6 +134,17 @@ func TestOldFoldersKeepTheirOldFiles(t *testing.T) {
 	}
 }
 
+// The files that have replaced paper.yml would hide it.
+func TestPaperFileOfOldServersGoesOnCounting(t *testing.T) {
+	for _, version := range []string{"1.21.11", newest} {
+		dir := folder(t, files{"paper.yml": "settings: {max-joins-per-tick: 7}\n"})
+		complete(t, dir, version)
+		if c, _ := complete(t, dir, version); c.JoinsPerTick != 7 {
+			t.Errorf("%s: the second start has forgotten it: %v", version, contents(t, dir))
+		}
+	}
+}
+
 func TestNewFoldersOfOlderVersions(t *testing.T) {
 	for version, count := range map[string]int{"1.21.11": 8, "26.3": 6} {
 		dir := t.TempDir()

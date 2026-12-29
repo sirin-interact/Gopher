@@ -76,6 +76,8 @@ func TestOptions(t *testing.T) {
 		"-S s":                         with(func(l *Line) { l.SpigotFile = "s" }),
 		"--commands-settings c":        with(func(l *Line) { l.CommandsFile = "c" }),
 		"-C c":                         with(func(l *Line) { l.CommandsFile = "c" }),
+		"--paper p":                    with(func(l *Line) { l.PaperFile = "p" }),
+		"--paper-settings p":           with(func(l *Line) { l.PaperFile = "p" }),
 		"--paper-dir d":                with(func(l *Line) { l.PaperDir = "d" }),
 		"--paper-settings-directory d": with(func(l *Line) { l.PaperDir = "d" }),
 		"--initSettings":               with(func(l *Line) { l.InitSettings = true }),
@@ -97,10 +99,10 @@ func TestOptions(t *testing.T) {
 }
 
 func TestUnusedOptionsAreNamed(t *testing.T) {
-	line := "--forceUpgrade --eraseCache --recreateRegionFiles --safeMode --bonusChest --server-name a --serverId=b --paper c --paper-settings d " +
+	line := "--forceUpgrade --eraseCache --recreateRegionFiles --safeMode --bonusChest --server-name a --serverId=b " +
 		"--jfrProfile --demo --export-config-docs e"
 	l := parse(t, line)
-	if len(l.Notes) != 12 {
+	if len(l.Notes) != 10 {
 		t.Fatalf("got %d notes: %q", len(l.Notes), l.Notes)
 	}
 	for i, word := range slices.DeleteFunc(strings.Fields(line), func(w string) bool { return !strings.HasPrefix(w, "--") }) {

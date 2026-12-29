@@ -41,6 +41,7 @@ type Line struct {
 	BukkitFile     string
 	SpigotFile     string
 	CommandsFile   string
+	PaperFile      string
 	PaperDir       string
 
 	Plugins         string

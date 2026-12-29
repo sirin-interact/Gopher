@@ -546,3 +546,24 @@ func TestMessages(t *testing.T) {
 		}
 	}
 }
+
+// TestFormatsOfOtherServers: Purpur, Leaf and others can keep chunks in files that would look like land without chunks.
+func TestFormatsOfOtherServers(t *testing.T) {
+	for _, name := range []string{"world/region/r.0.0.linear", "world_nether/DIM-1/region/r.-1.0.b_linear"} {
+		o := options(t.TempDir(), v2641)
+		oldBukkit(t, o.Dir, v1211)
+		write(t, filepath.Join(filepath.Dir(o.Dir), name), "chunks")
+		before := contentOf(t, filepath.Dir(o.Dir))
+		if err := Run(t.Context(), o); !errors.Is(err, ErrFormat) || !strings.Contains(err.Error(), filepath.Base(name)) {
+			t.Errorf("got %v", err)
+		}
+		if !maps.Equal(before, contentOf(t, filepath.Dir(o.Dir))) || exists(o.Own) {
+			t.Error("something was changed")
+		}
+	}
+	o, w := guest(t, v1211, v2641, "minecraft:overworld")
+	write(t, filepath.Join(w.Dir, "region", "r.3.3.linear"), "chunks")
+	if err := NewWorlds(o).TakeOver(t.Context(), w); !errors.Is(err, ErrFormat) || exists(w.To) {
+		t.Errorf("the world of a plugin: %v", err)
+	}
+}

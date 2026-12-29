@@ -140,9 +140,20 @@ type Generator interface {
 }
 
 type PlayerStore interface {
+	// Load returns nil for somebody new. See HasPlayed.
 	Load(ctx context.Context, id [16]byte) (*nbt.Compound, error)
 	Save(ctx context.Context, id [16]byte, data *nbt.Compound) error
 	Names(ctx context.Context) (map[[16]byte]string, error)
+}
+
+// HasPlayed reports whether the data of a player has more than what lasts when an owner deletes the rest: statistics and advancements.
+func HasPlayed(data *nbt.Compound) bool {
+	for name := range data.All() {
+		if name != "stats" && name != "advancements" {
+			return true
+		}
+	}
+	return false
 }
 
 type LevelStore interface {

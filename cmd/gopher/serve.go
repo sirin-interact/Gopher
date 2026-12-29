@@ -20,6 +20,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/console/query"
 	"github.com/sirin-interact/gopher/internal/adapter/console/rcon"
 	"github.com/sirin-interact/gopher/internal/adapter/helper"
+	"github.com/sirin-interact/gopher/internal/adapter/migrate"
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/rawpipe"
@@ -61,6 +62,7 @@ type site struct {
 	pack       provision.Pack
 	data       *registry.Data
 	helper     *helper.Helper   // nil until the data is there
+	guests     *migrate.Worlds  // those of plugins
 	host       *pluginhost.Host // nil without plugins
 	flags      []string         // for its JVM
 	packets    *rawpipe.Hub     // nil without plugins
@@ -106,7 +108,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	}()
 	packed := make(chan struct{})
 	o := server.Options{
-		Clock:   tick.Clock{Now: clock.Now, Pause: func() { spin.Pause(shortSpin) }},
+		Clock:   tick.Clock{Now: clock.Now, Pause: func() { spin.Pause(shortSpin) }, Nap: clock.Nap},
 		Started: t.began,
 		Pool:    s.pool, Slots: s.arena, Log: s.log,
 		Closed: settings.Kick.Shutdown, Restarted: settings.Kick.Restart,

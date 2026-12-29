@@ -154,6 +154,7 @@ func (l *Level) start() (*port.LevelInfo, error) {
 		return nil, err
 	}
 	l.layout = findLayout(l.o.Dir, l.version)
+	dropUnfinished(l.o.Dir, l.layout.players("data"), l.layout.players("stats"), l.layout.players("advancements"))
 	l.levels = map[string]*nbt.Compound{}
 	l.ids.clear()
 	if !created {
@@ -186,6 +187,8 @@ func (l *Level) start() (*port.LevelInfo, error) {
 		}
 	}
 	for _, d := range dims {
+		data := filepath.Join(l.layout.folder(d.Key), "data")
+		dropUnfinished(l.layout.root(d.Key), data, filepath.Join(data, "minecraft"), filepath.Join(data, "paper"))
 		if _, err := l.worldID(d.Key); err != nil {
 			return nil, err
 		}

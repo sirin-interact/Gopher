@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"syscall"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -209,5 +211,44 @@ func TestFailedWriteKeepsTheFile(t *testing.T) {
 	}
 	if got, err := os.ReadFile(name); string(got) != "good" || err != nil {
 		t.Errorf("content is %q, %v", got, err)
+	}
+}
+
+// TestFilesThatCannotBeReplaced: a file that is mounted alone into a container keeps its place.
+func TestFilesThatCannotBeReplaced(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "ops.json")
+	must(t, os.WriteFile(name, []byte("a longer list"), 0o644))
+	busy := &os.LinkError{Op: "rename", Err: syscall.EBUSY}
+	for _, content := range []string{"short", "a list that is longer"} {
+		must(t, overwrite(name, []byte(content), busy))
+		if got, err := os.ReadFile(name); string(got) != content || err != nil {
+			t.Errorf("content is %q, %v", got, err)
+		}
+	}
+	if err := overwrite(filepath.Join(t.TempDir(), "gone.json"), nil, busy); !errors.Is(err, syscall.EBUSY) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestLeftoversOfAKilledProcessGo(t *testing.T) {
+	o := Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 5141), New: &NewWorld{}}
+	l, _ := openLevel(t, o)
+	must(t, l.Close())
+	left := []string{"level.dat.tmp", "players/data/x.dat.tmp", "players/data/x.dat_old.tmp", "players/stats/x.json.tmp", "dimensions/minecraft/overworld/data/minecraft/weather.dat.tmp"}
+	others := []string{"notes.tmp", "players/data/y.dat"}
+	for _, name := range slices.Concat(left, others) {
+		file := filepath.Join(o.Dir, filepath.FromSlash(name))
+		must(t, errors.Join(os.MkdirAll(filepath.Dir(file), 0o755), os.WriteFile(file, []byte("half"), 0o644)))
+	}
+	l, _ = openLevel(t, o)
+	for _, name := range left {
+		if exists(filepath.Join(o.Dir, filepath.FromSlash(name))) {
+			t.Errorf("%s is still there", name)
+		}
+	}
+	for _, name := range others {
+		if !exists(filepath.Join(o.Dir, filepath.FromSlash(name))) {
+			t.Errorf("%s is gone", name)
+		}
 	}
 }

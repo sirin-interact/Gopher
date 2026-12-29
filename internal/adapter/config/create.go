@@ -99,10 +99,12 @@ func (c *Config) createOld(world []setting) error {
 	err := errors.Join(
 		c.createSettings(c.opt.BukkitFile, aboutBukkit, "", 0, bukkit),
 		c.createSettings(c.opt.SpigotFile, aboutSpigot, "config-version", spigotVersion, spigot),
-		c.create(c.paperFile("paper-global.yml"), paperVersion, paperGlobal),
-		c.create(c.paperFile("paper-world-defaults.yml"), paperVersion, paperWorld),
 		c.createCommands(),
 	)
+	if !c.before119 {
+		err = errors.Join(err, c.create(c.paperFile("paper-global.yml"), paperVersion, paperGlobal),
+			c.create(c.paperFile("paper-world-defaults.yml"), paperVersion, paperWorld))
+	}
 	if !atLeast(c.opt.Version, "26.1") {
 		err = errors.Join(err, createFile(c.path(c.PermissionsFile), ""), createFile(c.path(helpFile), "# Topics for /help that plugins do not bring themselves.\n{}\n"))
 	}

@@ -121,6 +121,16 @@ func (e *Engine) Wait(ctx context.Context, done <-chan struct{}) error {
 	}
 }
 
+// WaitLong is Wait for work that takes longer the more an owner has on the disk. That work has to say how far it is.
+func (e *Engine) WaitLong(ctx context.Context, done <-chan struct{}) error {
+	e.long.Add(1)
+	defer e.long.Add(-1)
+	return e.Wait(ctx, done)
+}
+
+// WaitsLong reports whether a call of WaitLong is under way. Any goroutine may ask.
+func (e *Engine) WaitsLong() bool { return e.long.Load() > 0 }
+
 // Waiting reports whether the tick goroutine waits for work in the background. Any goroutine may ask.
 func (e *Engine) Waiting() bool { return e.waits.Load() > 0 }
 

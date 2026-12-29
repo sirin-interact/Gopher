@@ -13,12 +13,11 @@ import (
 // Period is the length of a tick.
 const Period = 50 * time.Millisecond
 
-const worthWaking = 30 * time.Microsecond
-
 // Clock is the precise monotonic clock and the pause instruction for spin loops.
 type Clock struct {
 	Now   func() time.Duration
 	Pause func()
+	Nap   func(time.Duration) // sleeps for less than a millisecond, nil where the system cannot do that
 }
 
 // Logger is the part of platform/log that the engine and the server use.
@@ -63,18 +62,23 @@ type Engine struct {
 	tick     Tick
 	due      time.Duration
 	free     time.Duration // until when posted functions may run, 0 during a tick
-	margin   time.Duration // time before due that the loop spins instead of sleeping
+	exact    bool          // somebody would notice a late tick
+	margin   time.Duration // time before due that the loop does not leave to a timer
+	overnap  time.Duration // how much longer than asked naps take
 	lap      time.Duration
+	worked   time.Duration // in the last tick
 	detour   func()
 	where    atomic.Pointer[string]
 	progress atomic.Uint64
 	waits    atomic.Int32 // calls of Wait under way
+	long     atomic.Int32 // those of them that may take any time
 	lag      lag
 	unruled  [256]bool // intent kinds already reported
 	meter    meter
 	pace     pacer
 	plan     plan
 	fanned   atomic.Bool
+	crew     crew
 }
 
 var _ Loop = (*Engine)(nil)
@@ -89,6 +93,7 @@ func New(o Options) *Engine {
 		log:     o.Log,
 		period:  Period,
 		margin:  maxMargin,
+		overnap: maxOvernap,
 		wake:    make(chan struct{}, 1),
 		timer:   time.NewTimer(time.Hour),
 		ended:   make(chan struct{}),
@@ -209,7 +214,9 @@ func (e *Engine) step() {
 		e.meter.phase[p] = now - e.lap
 		e.lap = now
 	}
-	e.meter.record(e.lap - t.Start)
+	e.worked = e.lap - t.Start
+	e.meter.record(e.worked)
+	e.dismiss()
 }
 
 func (e *Engine) phase(p Phase, t *Tick) {
@@ -266,34 +273,15 @@ func (e *Engine) runSerial(list []*serial, t *Tick) {
 	}
 }
 
-// fan runs f for every item on all workers, or alone when waking them takes longer than the work. An estimate of 0 means unknown.
-// It returns how many workers took part.
-func (e *Engine) fan(items int, estimate time.Duration, f func(worker, item int)) int {
-	if items == 0 {
-		return 0
-	}
-	e.fanned.Store(true)
-	defer e.fanned.Store(false)
-	if items > 1 && (estimate == 0 || estimate >= worthWaking) {
-		e.pool.Do(items, f)
-		return min(items, e.pool.Workers())
-	}
-	for i := range items {
-		f(0, i)
-	}
-	return 1
-}
-
 func (e *Engine) runBatches(list []*batch, t *Tick) {
 	for _, b := range list {
 		if e.detour != nil {
 			return
 		}
 		e.enter(&b.name)
+		e.expect(&b.shared)
 		if n := b.sys.Items(t); n > 0 {
-			start := e.clock.Now()
-			workers := e.fan(n, b.perItem*time.Duration(n), b.run)
-			b.perItem = max((e.clock.Now()-start)*time.Duration(workers)/time.Duration(n), 1)
+			b.perItem = max(e.fan(n, b.perItem*time.Duration(n), &b.shared, b.run)/time.Duration(n), 1)
 		}
 		e.Serve()
 	}
