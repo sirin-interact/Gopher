@@ -15,6 +15,7 @@ Look into `logs/latest.log` first. Most problems are named there, near the start
 | `These changed settings have no effect` | See [settings](settings.md#settings-that-differ-from-paper). |
 | `[missing] ...` | A plugin has called something that Gopher does not have. If the plugin works, ignore it. If not, put the line into your report. |
 | `listens to events that this server does not have yet` | The part of the plugin that waits for them does nothing. |
+| `... has held up the server 3 times in ...` | A plugin takes longer than a whole tick again and again, often because it reads or writes files or a database while everybody waits. The end of the line says when. Look for a setting or an update of the plugin. |
 | `... has not returned for 10 seconds` | A plugin hangs. The line names it. After 60 seconds Gopher ends the plugins and starts them again. |
 | `The plugin host is gone` | The Java process of the plugins has ended, often from a lack of memory. Gopher saves, starts it again and lets the players back in. |
 | `Wrote a crash report to ...` | An error in Gopher. The worlds were saved. Please report it with the file. |
@@ -51,7 +52,7 @@ Machine:
 | `light`, `chunks` | Lower rates in `chunk-loading-basic`, or players who explore less at once |
 | Memory near its limit | More memory, see [memory](getting-started.md#memory) |
 
-If only some ticks are long, look at the second number, which is about the longest one. `/paper syncloadinfo` shows for which plugin the server had to wait until a chunk was loaded. A longer measurement such as `/gopher report 60` catches what happens rarely. While nobody asks, nothing of this is measured.
+If only some ticks are long, look at the second number, which is about the longest one. `/paper syncloadinfo` shows for which plugin the server had to wait until a chunk was loaded. A longer measurement such as `/gopher report 60` catches what happens rarely. While nobody asks, nothing of this is measured. Only a plugin that holds up the server for a whole tick three times within ten minutes is named in the log by itself.
 
 **spark** works as a plugin. Its ticks per second, tick durations, processor and memory are those of the whole server. Its profiles show only plugins, because the rest of the server is not Java. For that there is `/gopher profile`, which writes a file for the developers of Gopher. [Speedscope](https://www.speedscope.app) and `go tool pprof` open it.
 
