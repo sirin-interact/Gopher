@@ -53,7 +53,6 @@ type Env struct {
 	Saver       Saver
 	Stop        func()
 	Restart     func()
-	Plugins     Plugins
 	Forced      Forced
 	Pace        Pace
 	Locator     Locator

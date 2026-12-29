@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/cli"
+	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -68,6 +69,29 @@ func TestVersionInTheLog(t *testing.T) {
 		if r := gopher(t, dir, line); r.code != 0 || !strings.Contains(r.out, want) {
 			t.Errorf("%s: got %+v", line, r)
 		}
+	}
+}
+
+// TestVersionWithPlugins makes sure that owners read the version of Gopher, not that of the API, which plugins get.
+func TestVersionWithPlugins(t *testing.T) {
+	for _, version := range []string{provision.Versions()[0], newest()} {
+		t.Run(version, func(t *testing.T) {
+			k := *endToEnd(t, version)
+			k.args = hostOptions
+			r := k.start(t, k.pluginFolder(t, "", testPlugin(t, "plain")))
+			for _, line := range []string{"version", "ver"} {
+				r.command(line)
+				r.says("This server is running Gopher version dev")
+			}
+			r.command("plugins")
+			r.says("Plugins (1): PlainPlugin")
+			r.command("version PlainPlugin")
+			r.says("PlainPlugin version 1.0")
+			r.command("gopher plugins")
+			r.says("Time in event handlers since the start, slowest plugin first:")
+			r.says(" - PlainPlugin 1.0: ")
+			r.stop()
+		})
 	}
 }
 

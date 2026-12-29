@@ -185,9 +185,26 @@ public final class PluginHost implements DependencyContext {
     }
 
     private void reportLinks(PluginEntry entry) {
-        LinkReport report = entry.relinker.report();
-        String about = entry.name() + " " + entry.meta.getVersion() + ": " + report.summary();
-        logger.log(report.internals().isEmpty() ? Level.INFO : Level.WARNING, about);
+        logger.log(entry.relinker.report().internals().isEmpty() ? Level.INFO : Level.WARNING, about(entry));
+    }
+
+    private static String about(PluginEntry entry) {
+        return entry.name() + " " + entry.meta.getVersion() + ": " + entry.relinker.report().summary();
+    }
+
+    /** One line for each plugin that uses something that is not here. */
+    public List<String> doubts() {
+        return plugins.stream().filter(entry -> entry.relinker != null && !entry.relinker.report().complete())
+                .map(PluginHost::about).toList();
+    }
+
+    /** The versions of all loaded plugins by their names. */
+    public Map<String, String> versions() {
+        Map<String, String> versions = new TreeMap<>();
+        for (Plugin plugin : Bukkit.getPluginManager().getPlugins()) {
+            versions.put(plugin.getName(), plugin.getPluginMeta().getVersion());
+        }
+        return versions;
     }
 
     /** Runs the loaders and bootstrappers of paper-plugin.yml plugins, before anything else of any plugin. */
