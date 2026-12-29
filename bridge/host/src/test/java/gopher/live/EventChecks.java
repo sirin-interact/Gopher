@@ -8,6 +8,7 @@ import static gopher.value.Check.holds;
 import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
+import com.destroystokyo.paper.event.server.ServerTickStartEvent;
 import gopher.boot.HostContext;
 import gopher.gen.Events;
 import gopher.gen.Out;
@@ -215,7 +216,11 @@ final class EventChecks {
         List<String> heard = new ArrayList<>();
         MemoryCore.Answer[] chat = new MemoryCore.Answer[1];
         core.sendEverything(true);
-        listening(event -> heard.add(event.getEventName()), () -> {
+        listening(event -> {
+            if (!(event instanceof ServerTickStartEvent)) { // the ticks go on
+                heard.add(event.getEventName());
+            }
+        }, () -> {
             try {
                 chat[0] = core.chat(gone, "bye");
                 elsewhere(() -> core.fire(Events.AsyncTabComplete.NUMBER, out -> {

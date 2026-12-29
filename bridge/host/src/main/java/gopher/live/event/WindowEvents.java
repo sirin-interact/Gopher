@@ -11,9 +11,7 @@ import gopher.live.inventory.HostView;
 import gopher.live.player.HostPlayer;
 import gopher.live.trade.Merchants;
 import gopher.value.block.BlockForms;
-import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.event.inventory.ItemCraftedEvent;
-import io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent;
 import io.papermc.paper.event.player.CartographyItemEvent;
 import io.papermc.paper.event.player.PlayerChangeBeaconEffectEvent;
 import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent;
@@ -21,7 +19,6 @@ import io.papermc.paper.event.player.PlayerLoomPatternSelectEvent;
 import io.papermc.paper.event.player.PlayerPurchaseEvent;
 import io.papermc.paper.event.player.PlayerStonecutterRecipeSelectEvent;
 import io.papermc.paper.event.player.PlayerTradeEvent;
-import java.util.List;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
@@ -52,8 +49,6 @@ final class WindowEvents {
     private static final InventoryAction[] ACTIONS =
             Enums.table(InventoryAction.class, SlotAction.values(), InventoryAction.UNKNOWN);
     private static final int AIR = 0;
-    /** A shorter list is over before one can tell which way somebody went. */
-    private static final int TELLS_THE_WAY = 3;
 
     private WindowEvents() {}
 
@@ -70,7 +65,7 @@ final class WindowEvents {
         bridge.on(Events.FurnaceExtract.NUMBER, WindowEvents::emptied, FurnaceExtractEvent.class);
         bridge.on(Events.AnvilWear.NUMBER, WindowEvents::worn, AnvilDamagedEvent.class);
         if (EventBridge.exists("io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent")) {
-            Bundles.register(bridge);
+            NewerWindowEvents.register(bridge);
         }
     }
 
@@ -201,38 +196,5 @@ final class WindowEvents {
             turned.setFacing(before.getFacing());
         }
         e.to(BlockForms.stateOf(now));
-    }
-
-    /** Older versions do not have this event. */
-    private static final class Bundles {
-        private Bundles() {}
-
-        static void register(EventBridge bridge) {
-            bridge.on(Events.BundleChoice.NUMBER, Bundles::scrolled, PlayerBundleItemSelectEvent.class);
-        }
-
-        private static void scrolled(Events.BundleChoice e) {
-            HostView view = Wire.player(e.p()).view(e.view());
-            ItemStack bundle = Wire.item(e.it());
-            var content = bundle.getData(DataComponentTypes.BUNDLE_CONTENTS);
-            List<ItemStack> items = content == null ? List.of() : content.contents();
-            EventBridge.call(e, new PlayerBundleItemSelectEvent(view, bundle, e.raw(), at(items, e.was()), at(items, e.now()),
-                    e.was(), e.now(), way(items.size(), e.was(), e.now())));
-        }
-
-        private static ItemStack at(List<ItemStack> items, int index) {
-            return index < 0 || index >= items.size() ? ItemStack.empty() : items.get(index);
-        }
-
-        private static PlayerBundleItemSelectEvent.Direction way(int items, int was, int now) {
-            if (items < TELLS_THE_WAY || was < 0 || now < 0) {
-                return PlayerBundleItemSelectEvent.Direction.UNKNOWN;
-            }
-            if ((was + 1) % items == now) {
-                return PlayerBundleItemSelectEvent.Direction.FORWARD;
-            }
-            return (now + 1) % items == was
-                    ? PlayerBundleItemSelectEvent.Direction.BACKWARD : PlayerBundleItemSelectEvent.Direction.UNKNOWN;
-        }
     }
 }
