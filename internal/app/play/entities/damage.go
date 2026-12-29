@@ -204,28 +204,22 @@ const mostSpilled = 256 // stacks
 
 // spill lets the content of a shulker box or bundle fall out that is destroyed.
 func (s *Entities) spill(e *entity.Entity, st item.Stack) {
-	var inside []item.Stack
-	slots, _ := s.part(st, containerPart).(*nbt.List)
-	for c := range compounds(slots) {
-		if one, ok := c.Compound("item"); ok {
-			if st, err := s.env.Items.Decode(one); err == nil {
-				inside = append(inside, st)
-			}
-		}
+	l, n := s.Level(e), 0
+	if l == nil {
+		return
 	}
-	if s.part(st, bundlePart) != nil {
-		for range mostSpilled {
-			left, one, ok := s.env.Items.Unpack(st)
-			if !ok {
-				break
+	for _, part := range [...]part{containerPart, bundlePart} {
+		list, _ := s.part(st, part).(*nbt.List)
+		for c := range compounds(list) {
+			if slot, ok := c.Compound("item"); ok && part == containerPart {
+				c = slot
 			}
-			st, inside = left, append(inside, one)
-		}
-	}
-	l := s.Level(e)
-	for i, st := range inside {
-		if i < mostSpilled && st.Count > 0 && l != nil {
-			s.DropItem(l, e.Body.Pos, geom.Vec3{}, st, 0)
+			if n++; n > mostSpilled {
+				return
+			}
+			if one, err := s.env.Items.Decode(c); err == nil && one.Count > 0 {
+				s.DropItem(l, e.Body.Pos, geom.Vec3{}, one, 0)
+			}
 		}
 	}
 }
