@@ -23,6 +23,7 @@ import (
 const (
 	maxFirstGuess = 64 << 10
 	maxUnanswered = 2 // keep-alives, so a client has 30 seconds, as on Paper
+	hurryEvery    = 5 * time.Millisecond
 )
 
 var past = time.Unix(1, 0)
@@ -59,6 +60,7 @@ type link struct {
 	chat      int32      // index of the next chat message
 	flushed   bool       // everything is sent, also the last message
 	lingering bool
+	hurried   time.Duration // until when nothing hurries again
 
 	beats     *time.Timer
 	due       time.Duration // when beats should fire
@@ -153,6 +155,22 @@ func (l *link) Inject(frame []byte) {
 		l.side = room(l.side, len(frame))
 		l.side.B = append(l.side.B, frame...)
 	}
+}
+
+// hurry sends what was injected without waiting for the tick. Clients that ask all the time get the rest with the tick.
+func (l *link) hurry() {
+	l.mu.Lock()
+	now := clock.Now()
+	if l.phase != open || l.side == nil || now < l.hurried {
+		l.mu.Unlock()
+		return
+	}
+	l.hurried = now + hurryEvery
+	l.ready = joined(l.ready, l.side)
+	l.side = nil
+	f := l.claim()
+	l.mu.Unlock()
+	l.write(f)
 }
 
 // unlock also passes on what was queued when somebody wants to see it before the tick goes on.

@@ -155,6 +155,25 @@ func TestABrokenDiskKeepsTheWorldOpen(t *testing.T) {
 	}
 }
 
+func TestClosingTakesFailedChunksAlong(t *testing.T) {
+	f := open(t)
+	l := f.add(t)
+	_, err := f.Load(t.Context(), l, at(0, 0), true)
+	must(t, err)
+	broken := errors.New("the disk is full")
+	f.disk.set(func() { f.disk.fail = broken })
+	f.Unload(l, at(0, 0))
+	f.until("the failure", func() bool { return len(f.stuck) == 1 })
+	if err := f.CloseLevel(t.Context(), l, true); !errors.Is(err, broken) {
+		t.Fatalf("closing says %v", err)
+	}
+	f.disk.set(func() { f.disk.fail = nil })
+	must(t, f.CloseLevel(t.Context(), l, true))
+	if f.disk.image(lobby, at(0, 0)) == nil {
+		t.Error("the chunk is lost")
+	}
+}
+
 func TestALevelIsSavedAtOnce(t *testing.T) {
 	f := open(t)
 	l := f.add(t)

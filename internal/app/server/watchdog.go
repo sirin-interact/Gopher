@@ -81,7 +81,10 @@ func (w *watcher) run(quit <-chan struct{}, poll time.Duration) {
 func (w *watcher) watchPlugins(passed time.Duration) bool {
 	h := w.s.host.Health()
 	w.check(&w.packets, h.Stalled > 0, h.Stalled, "A plugin that looks at packets", passed)
-	if w.s.engine.Waiting() {
+	switch {
+	case w.s.engine.WaitsLong():
+		passed = 0
+	case w.s.engine.Waiting():
 		passed /= patience
 	}
 	return w.check(&w.handler, h.Baton, h.For, h.Where, passed)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"runtime"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
@@ -28,6 +29,7 @@ import (
 type atlas struct {
 	*fake.Levels
 	d      *disk
+	mu     sync.Mutex // worlds are saved while others are made
 	worlds map[key.Key]*port.StoredWorld
 	open   map[key.Key]bool
 	late   []string // what came for a world after it was dropped
@@ -35,6 +37,8 @@ type atlas struct {
 }
 
 func (a *atlas) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	if a.fail != nil || a.open[w.Key] {
 		return nil, errors.Join(a.fail, errors.New("open already"))
 	}
@@ -51,6 +55,8 @@ func (a *atlas) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 }
 
 func (a *atlas) PutWorld(d *world.Dimension, s port.WorldState) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	if !a.open[d.Key] {
 		a.late = append(a.late, string(d.Key))
 	}
@@ -59,13 +65,17 @@ func (a *atlas) PutWorld(d *world.Dimension, s port.WorldState) error {
 }
 
 func (a *atlas) PutSaved(d *world.Dimension, name key.Key, c *nbt.Compound) error {
+	a.mu.Lock()
 	if a.worlds[d.Key] != nil && !a.open[d.Key] {
 		a.late = append(a.late, string(d.Key+" "+name))
 	}
+	a.mu.Unlock()
 	return a.Levels.PutSaved(d, name, c)
 }
 
 func (a *atlas) DropWorld(d *world.Dimension) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	a.open[d.Key] = false
 	return nil
 }
@@ -254,7 +264,7 @@ func TestTypesOfWorlds(t *testing.T) {
 			t.Errorf("%s has become %s", c.kind, kind)
 		}
 	}
-	for dim, want := range map[key.Key]string{overworld: "lobby", theNether: "lobby_nether", theEnd: "lobby_the_end", "mod:deep/caves": "lobby_mod_deep_caves"} {
+	for dim, want := range map[key.Key]string{overworld: "lobby", theNether: "lobby_nether", theEnd: "lobby_the_end", "mod:deep/caves": "lobby_mod_deep/caves"} {
 		if got := WorldName("lobby", dim); got != want {
 			t.Errorf("%s is called %s", dim, got)
 		}

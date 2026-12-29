@@ -56,15 +56,21 @@ func (o Options) stopped(stage string) error {
 
 type takeover struct {
 	Options
-	locks map[string]io.Closer // by suffix of the folder
+	locks locks
+
+	world *World // of a plugin, nil for the level
+	level string // the folder of the level, only for the world of a plugin
+	late  bool   // the folder was not there when the server started
 }
+
+type locks map[string]io.Closer // by suffix of the folder
 
 // Run gets a world ready for this server before anybody opens it. After an interruption at any moment it can be repeated.
 // It does nothing when Gopher has had the world before and its version is right.
 func Run(ctx context.Context, o Options) error {
 	o.Dir = filepath.Clean(o.Dir)
-	t := &takeover{Options: o, locks: map[string]io.Closer{}}
-	defer func() { t.unlock(slices.Collect(maps.Keys(t.locks))) }()
+	t := &takeover{Options: o, locks: locks{}}
+	defer func() { t.unlockAll() }()
 	if err := t.run(ctx); err != nil {
 		return fmt.Errorf("take over the world %s: %w", o.Dir, err)
 	}
@@ -81,18 +87,21 @@ func (t *takeover) run(ctx context.Context) error {
 		return err
 	}
 	known, isKnown := t.known()[t.key()]
-	w, err := look(t.Dir)
+	w, err := t.look()
 	lost := errors.Is(err, fs.ErrNotExist)
 	if err != nil && !lost {
 		return err
 	}
 	if lost {
 		w.version, w.oldest, w.name = t.Version.Data, t.Version.Data, t.Version.Name
+		if t.world != nil && !hasChunks(t.Dir) {
+			return nil
+		}
 		if files, err := list(t.Dir); err != nil && !errors.Is(err, fs.ErrNotExist) || len(files) == 0 {
 			return errors.Join(ignoreMissing(err), t.remember(record{To: t.Version.Name, Version: t.Version.Data}))
 		}
 		for _, s := range []side{nether, theEnd} {
-			if exists(t.Dir + s.suffix) {
+			if t.world == nil && exists(t.Dir+s.suffix) {
 				w.sides = append(w.sides, s) // for the backup
 			}
 		}
@@ -105,6 +114,8 @@ func (t *takeover) run(ctx context.Context) error {
 	}
 	convert := w.oldest < t.Version.Data || !lost && !w.old && len(w.sides) > 0
 	switch {
+	case !convert && t.world != nil && t.late && !lost:
+		return nil // a plugin has just made this copy
 	case convert || !isKnown && !w.ours():
 		return t.takeOver(ctx, w, convert, isKnown)
 	case !isKnown:
@@ -120,14 +131,16 @@ func ignoreMissing(err error) error {
 	return err
 }
 
-func (t *takeover) takeOver(ctx context.Context, w origin, convert, isKnown bool) error {
-	if err := t.lock(w.suffixes()); err != nil {
-		return err
+// look finds out what the world is that is taken over.
+func (t *takeover) look() (origin, error) {
+	if t.world != nil {
+		return lookAlone(t.Dir)
 	}
-	r := record{Software: w.software(), From: w.name, To: t.Version.Name, Version: t.Version.Data, Seed: w.seed(), Lost: w.level == nil}
-	if isKnown {
-		r.Software = brand
-	}
+	return look(t.Dir)
+}
+
+// begin says what is found and makes the backup. It returns the files of the world.
+func (t *takeover) begin(ctx context.Context, w origin, r *record, convert bool) (roots, error) {
 	if !r.Lost {
 		t.Log.Infof("The world %q comes from Minecraft %s and %s", filepath.Base(t.Dir), r.From, r.Software)
 	}
@@ -136,19 +149,37 @@ func (t *takeover) takeOver(ctx context.Context, w origin, convert, isKnown bool
 	}
 	files, err := w.list()
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if t.hasBackup(w) {
+		return files, nil
 	}
 	if t.NoBackup {
 		if unused := w.unused(files, t.merges(w)); convert && unused != "" {
-			return fmt.Errorf("the server before did not use %s, because the folder %s has these files too. Without a backup they would be lost, "+
+			return nil, fmt.Errorf("the server before did not use %s, because the folder %s has these files too. Without a backup they would be lost, "+
 				"so put them somewhere else, or start without --no-backup", filepath.Join(t.Dir, unused), filepath.Base(t.Dir)+"_...")
 		}
 		t.Log.Warnf("There will be no backup of the world, as you asked for")
 	} else if r.Backup, err = t.backUp(ctx, w, files); err != nil {
 		var space *SpaceError
 		if errors.As(err, &space) {
-			return fmt.Errorf("%w. Make room, or start with --no-backup if you have a backup of your own", err)
+			return nil, fmt.Errorf("%w. Make room, or start with --no-backup if you have a backup of your own", err)
 		}
+		return nil, err
+	}
+	return files, nil
+}
+
+func (t *takeover) takeOver(ctx context.Context, w origin, convert, isKnown bool) error {
+	if err := t.lock(w.suffixes()); err != nil {
+		return err
+	}
+	r := record{Software: w.software(), From: w.name, To: t.Version.Name, Version: t.Version.Data, Seed: w.seed(), Lost: w.level == nil}
+	if isKnown {
+		r.Software = brand
+	}
+	files, err := t.begin(ctx, w, &r, convert)
+	if err != nil {
 		return err
 	}
 	if !convert {
@@ -209,6 +240,8 @@ func (t *takeover) unlock(suffixes []string) {
 	}
 }
 
+func (t *takeover) unlockAll() { t.unlock(slices.Collect(maps.Keys(t.locks))) }
+
 func (t *takeover) discard(suffixes []string) error {
 	var errs []error
 	for _, suffix := range suffixes {
@@ -235,7 +268,11 @@ func (t *takeover) resume(ctx context.Context) error {
 
 // dropUnfinished deletes what is left of a conversion that did not get far enough to be of use.
 func (t *takeover) dropUnfinished() error {
-	for _, suffix := range []string{"", nether.suffix, theEnd.suffix} {
+	suffixes := []string{"", nether.suffix, theEnd.suffix}
+	if t.world != nil {
+		suffixes = suffixes[:1]
+	}
+	for _, suffix := range suffixes {
 		work := filepath.Join(t.Dir+suffix, workDir)
 		if !exists(work) {
 			continue
@@ -271,6 +308,8 @@ func (t *takeover) exchange(ctx context.Context, j journal) error {
 	for _, suffix := range j.Gone {
 		if err := removeMerged(t.Dir + suffix); err != nil { // the server does not read it any more
 			t.Log.Warnf("Delete the folder %s yourself, its files are in the world now: %v", t.Dir+suffix, err)
+		} else if parent, _ := filepath.Split(filepath.FromSlash(suffix)); parent != "" {
+			_ = os.Remove(t.Dir + parent) // when nothing else is in it
 		}
 	}
 	clean := true
@@ -428,7 +467,14 @@ func (t *takeover) moveAll(from, to string) error {
 
 // conclude reports first, so that the report comes again when the record is missing.
 func (t *takeover) conclude(ctx context.Context, r record) error {
-	if err := t.report(ctx, r); err != nil {
+	if t.world != nil && r.Backup == "" && !t.NoBackup {
+		return nil // one of many copies that plugins make
+	}
+	report := t.report
+	if t.world != nil {
+		report = func(context.Context, record) error { return t.addToReport(r) }
+	}
+	if err := report(ctx, r); err != nil {
 		if ctx.Err() != nil {
 			return err
 		}

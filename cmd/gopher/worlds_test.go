@@ -1,0 +1,151 @@
+package main
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/adapter/provision"
+	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/tools/bots/client"
+)
+
+// TestWorldsOfPluginsOfAnOlderServer opens a world that a plugin had on a server of an older version.
+func TestWorldsOfPluginsOfAnOlderServer(t *testing.T) {
+	stage, oldest := testPlugin(t, "stage"), provision.Versions()[0]
+	for _, version := range []string{oldest, newest()} {
+		t.Run(version, func(t *testing.T) {
+			older, k := endToEnd(t, oldest), *endToEnd(t, version)
+			k.args = hostOptions
+			dir, blocks := older.existing(t, true)
+			content, err := os.ReadFile(stage)
+			lobby := filepath.Join(dir, "Lobby")
+			if err = errors.Join(err, os.CopyFS(lobby, os.DirFS(filepath.Join(dir, "world"))), os.MkdirAll(filepath.Join(dir, "plugins"), 0o755),
+				os.WriteFile(filepath.Join(dir, "plugins", "stage.jar"), content, 0o644)); err != nil {
+				t.Fatal(err)
+			}
+			if version == oldest { // that server was even older
+				root, err := store.ReadNBT(filepath.Join(lobby, "level.dat"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				data, _ := root.Compound("Data")
+				data.Put("DataVersion", int32(4440)).Put("Version", nbt.NewCompound().Put("Id", int32(4440)).Put("Name", "1.21.8"))
+				var packed bytes.Buffer
+				w := gzip.NewWriter(&packed)
+				_, err = w.Write(nbt.Encode(nil, "", root))
+				if err := errors.Join(err, w.Close(), os.WriteFile(filepath.Join(lobby, "level.dat"), packed.Bytes(), 0o644)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := without(files(t, lobby))
+			k.copyPack(t, dir)
+			k.linkServer(t, dir)
+			visit := func(r *running) {
+				t.Helper()
+				alice := r.join(client.Options{Name: "Alice"})
+				r.command("stage open Lobby")
+				r.says("opened Lobby with seed")
+				r.command("execute in minecraft:lobby run tp Alice 8.5 121 8.5")
+				alice.until("the lobby", func() bool { return alice.World() == "minecraft:lobby" })
+				alice.must("arrive", alice.Ready(soon(t)))
+				if saw := changedBlocks(&k, older, alice, blocks); saw > len(blocks)/100 {
+					t.Errorf("Alice sees other blocks in %d of %d places", saw, len(blocks))
+				}
+				if strings.Contains(r.output(), "seed 7") {
+					t.Error("it is a new world")
+				}
+			}
+			r := k.start(t, dir)
+			visit(r)
+			r.command("stop")
+			r.wantEnd(exitOK)
+			kept, err := filepath.Glob(filepath.Join(dir, ".gopher", "backups", "Lobby_*"))
+			if err != nil || len(kept) != 1 || !maps.Equal(without(files(t, filepath.Join(kept[0], "Lobby"))), before) {
+				t.Errorf("the backups of the lobby are %v, %v", kept, err)
+			}
+			r = k.start(t, dir)
+			visit(r)
+			r.command("stop")
+			r.wantEnd(exitOK)
+		})
+	}
+}
+
+// writeSky gives a world a datapack with a dimension that is higher than all of the game, and with one that cannot be opened.
+func writeSky(t *testing.T, k *kit, level string) {
+	t.Helper()
+	var kind map[string]any
+	content, _ := k.data.File("data/minecraft/dimension_type/overworld.json")
+	if err := json.Unmarshal(content, &kind); err != nil {
+		t.Fatal(err)
+	}
+	kind["height"], kind["logical_height"] = 704, 704
+	const layers = `{"type":"minecraft:flat","settings":{"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:glass","height":3}],"structure_overrides":[]}}`
+	content, err := json.Marshal(kind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pack := filepath.Join(level, "datapacks", "sky")
+	format := strings.ReplaceAll(k.data.Version.Packs, ".", ",")
+	for name, content := range map[string]string{
+		"pack.mcmeta":                        `{"pack":{"description":"a sky","min_format":[` + format + `],"max_format":[` + format + `]}}`,
+		"data/mine/dimension_type/tall.json": string(content),
+		"data/mine/dimension/sky/high.json":  `{"type":"mine:tall","generator":` + layers + `}`,
+		"data/mine/dimension/nothing.json":   `{"type":"mine:nothing","generator":` + layers + `}`,
+	} {
+		name = filepath.Join(pack, filepath.FromSlash(name))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o755), os.WriteFile(name, []byte(content), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestDimensionsOfADatapack(t *testing.T) {
+	eachVersion(t, func(t *testing.T, k *kit) {
+		dir := k.folder(t, "gamemode=creative\n")
+		writeSky(t, k, filepath.Join(dir, "world"))
+		stop := func(r *running) { // which has something to complain about
+			r.command("stop")
+			r.wantEnd(exitOK)
+		}
+		r := k.start(t, dir)
+		if !strings.Contains(r.output(), `dimension mine:nothing has the unknown type "mine:nothing"`) {
+			t.Error("nobody says that a dimension stays closed")
+		}
+		alice := r.join(client.Options{Name: "Alice"})
+		r.command("execute in mine:sky/high run tp Alice 8.5 630 8.5")
+		alice.until("the sky", func() bool { return alice.World() == "mine:sky/high" })
+		alice.must("arrive", alice.Ready(soon(t)))
+		top := geom.BlockPos{X: 9, Y: 639, Z: 8}
+		r.command("execute in mine:sky/high run setblock 9 639 8 minecraft:glowstone")
+		alice.seesBlock(top, "minecraft:glowstone")
+		alice.seesBlock(geom.BlockPos{X: 9, Y: -62, Z: 8}, "minecraft:glass")
+		stop(r)
+
+		r = k.start(t, dir)
+		alice = r.join(client.Options{Name: "Alice"})
+		if alice.World() != "mine:sky/high" {
+			t.Errorf("Alice comes back to %s", alice.World())
+		}
+		alice.seesBlock(top, "minecraft:glowstone")
+		stop(r)
+
+		plain := *k
+		plain.args = append(slices.Clone(k.args), "--safeMode")
+		r = plain.start(t, dir)
+		if alice = r.join(client.Options{Name: "Alice"}); alice.World() != "minecraft:overworld" {
+			t.Errorf("without datapacks Alice is in %s", alice.World())
+		}
+		stop(r)
+	})
+}

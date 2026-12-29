@@ -11,6 +11,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -66,7 +67,7 @@ func (a *API) offline(ctx context.Context, id [16]byte) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the data of player %s: %w", dashed(id), err)
 	}
-	if c == nil {
+	if !port.HasPlayed(c) {
 		return nil, nil
 	}
 	return c, nil
@@ -137,7 +138,7 @@ func (a *API) worldInfo(l *tick.Level) WorldInfo {
 	about := a.game.Worlds.About(l)
 	return WorldInfo{
 		W: int32(l.Index), Key: string(l.Dim.Key), Name: about.Name, UUID: about.ID,
-		Env: a.environment(l), MinY: l.Dim.MinY, MaxY: l.Dim.MinY + l.Dim.Height(), Seed: about.Seed, Sea: a.game.Sea(l),
+		Env: environment(about.Kind), MinY: l.Dim.MinY, MaxY: l.Dim.MinY + l.Dim.Height(), Seed: about.Seed, Sea: a.game.Sea(l),
 	}
 }
 
@@ -157,9 +158,9 @@ const (
 	envCustom
 )
 
-func (a *API) environment(l *tick.Level) uint8 {
-	switch a.data.Reg["minecraft:dimension_type"].Key(l.Dim.Type) {
-	case "minecraft:overworld", "minecraft:overworld_caves":
+func environment(kind key.Key) uint8 {
+	switch kind {
+	case "minecraft:overworld":
 		return envNormal
 	case "minecraft:the_nether":
 		return envNether

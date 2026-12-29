@@ -59,14 +59,25 @@ func (p *Players) lock(id [16]byte) (unlock func(), err error) {
 	}, nil
 }
 
-// Load returns nil when the player is new, and the save before when the last one is damaged.
+// Load returns nil when the player is new, and the save before when the last one is damaged. Statistics outlive the rest, because owners
+// delete that to give everybody an empty inventory.
 func (p *Players) Load(ctx context.Context, id [16]byte) (*nbt.Compound, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	data, saved, err := p.read(id)
-	if err != nil || data == nil {
+	if err != nil || data == nil && len(saved) == 0 {
 		return nil, err
+	}
+	if data == nil {
+		stats, err := p.parseStats(ctx, id, saved)
+		if err != nil {
+			return nil, fmt.Errorf("statistics of player %s: %w", FormatUUID(id), err)
+		}
+		if stats == nil {
+			return nil, nil
+		}
+		return nbt.NewCompound().Put(savedStats, stats), nil
 	}
 	if data, err = UpgradePlayer(ctx, p.upgrader, data, p.version); err != nil {
 		return nil, fmt.Errorf("player %s: %w", FormatUUID(id), err)
@@ -97,7 +108,7 @@ func (p *Players) read(id [16]byte) (data *nbt.Compound, stats []byte, err error
 	defer unlock()
 	data, err = readOrRestore(p.file(id), "", p.log)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, nil
+		return nil, p.readStats(id), nil
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("player %s: %w", FormatUUID(id), err)

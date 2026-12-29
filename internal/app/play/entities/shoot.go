@@ -113,6 +113,9 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 		p.Pickup = CreativeOnly
 	}
 	s.enter(e, l)
+	if x.By != nil {
+		s.follow(e, x.By, p)
+	}
 	if x.By != nil && s.in(s.rooms[l.Index], x.By) {
 		s.noise(x.By, noise.Shoot)
 	} else {

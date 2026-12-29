@@ -214,9 +214,9 @@ func phaseTimes(p *PhasePool, rounds int) []time.Duration {
 	for i := range took {
 		next += 50 * time.Millisecond
 		time.Sleep(next - clock.Now())
-		p.Wake()
+		p.Wake(p.Workers())
 		start := clock.Now()
-		p.Do(items, f)
+		p.Do(items, p.Workers(), f)
 		took[i] = clock.Now() - start
 		next = max(next, clock.Now()-50*time.Millisecond)
 	}

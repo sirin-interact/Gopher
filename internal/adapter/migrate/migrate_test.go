@@ -222,7 +222,7 @@ func TestDimensionsOfDatapacks(t *testing.T) {
 	oldBukkit(t, o.Dir, v1211)
 	more := strings.Replace(oldSettings, `"minecraft:the_end":`, `"mine:sky/high":{type:"mine:sky"},"minecraft:the_end":`, 1)
 	levelOf(t, o.Dir, v1211, 1, more)
-	folder := o.Dir + "_mine_sky_high"
+	folder := filepath.Join(o.Dir+"_mine_sky", "high")
 	levelOf(t, folder, v1211, 4, more)
 	write(t, filepath.Join(folder, "uid.dat"), uid('d'))
 	region(t, filepath.Join(folder, "dimensions", "mine", "sky", "high"), "sky")
@@ -233,6 +233,9 @@ func TestDimensionsOfDatapacks(t *testing.T) {
 	sky := filepath.Join(o.Dir, "dimensions", "mine", "sky", "high")
 	if content, err := os.ReadFile(filepath.Join(sky, "region", "r.0.0.mca")); err != nil || !strings.HasPrefix(string(content), "sky") {
 		t.Errorf("the chunks are lost: %.20q, %v", content, err)
+	}
+	if exists(o.Dir + "_mine_sky") {
+		t.Error("the old folder is left")
 	}
 	if rules, _ := readData(t, filepath.Join(sky, savedFile("game_rules"))).Compound("data"); nbt.Format(rules) != "{number:4L}" {
 		t.Errorf("it has the rules %s", nbt.Format(rules))
@@ -544,5 +547,26 @@ func TestMessages(t *testing.T) {
 		if !strings.Contains(lines.String(), want) {
 			t.Errorf("%q is missing in\n%s", want, lines.String())
 		}
+	}
+}
+
+// TestFormatsOfOtherServers: Purpur, Leaf and others can keep chunks in files that would look like land without chunks.
+func TestFormatsOfOtherServers(t *testing.T) {
+	for _, name := range []string{"world/region/r.0.0.linear", "world_nether/DIM-1/region/r.-1.0.b_linear"} {
+		o := options(t.TempDir(), v2641)
+		oldBukkit(t, o.Dir, v1211)
+		write(t, filepath.Join(filepath.Dir(o.Dir), name), "chunks")
+		before := contentOf(t, filepath.Dir(o.Dir))
+		if err := Run(t.Context(), o); !errors.Is(err, ErrFormat) || !strings.Contains(err.Error(), filepath.Base(name)) {
+			t.Errorf("got %v", err)
+		}
+		if !maps.Equal(before, contentOf(t, filepath.Dir(o.Dir))) || exists(o.Own) {
+			t.Error("something was changed")
+		}
+	}
+	o, w := guest(t, v1211, v2641, "minecraft:overworld")
+	write(t, filepath.Join(w.Dir, "region", "r.3.3.linear"), "chunks")
+	if err := NewWorlds(o).TakeOver(t.Context(), w); !errors.Is(err, ErrFormat) || exists(w.To) {
+		t.Errorf("the world of a plugin: %v", err)
 	}
 }

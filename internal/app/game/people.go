@@ -50,6 +50,7 @@ type person struct {
 	counted  uint64 // tick in which its client last got the statistics
 	camera   camera
 	swings   [2]uint64 // until when the main and the other arm swing
+	pearls   []*pearl
 }
 
 func (p *person) Send(m out.Message) {
@@ -77,7 +78,8 @@ func (g *Game) personOf(e *entity.Entity) *person { return g.byBody[e.ID] }
 type bodies struct{ *Game }
 
 func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, error) {
-	if saved != nil && g.opt.ForceMode {
+	known := port.HasPlayed(saved)
+	if known && g.opt.ForceMode {
 		saved.Put("playerGameType", int32(g.opt.Mode))
 	}
 	carried := inventory.New(g.items, inventory.PlayerSize)
@@ -85,7 +87,7 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	body.Ender = inventory.New(g.items, enderSlots)
 	counted, _ := saved.Compound(savedTally)
 	saved.Delete(savedTally)
-	p := &person{game: g.Game, body: body, tally: loadTally(counted, g.now)}
+	p := &person{game: g.Game, body: body, tally: loadTally(counted, g.now), pearls: readPearls(saved)}
 	body.Client, p.hand = p, g.hands.Of(body)
 	p.screen = container.NewScreen(g.book, p, carried, g.windowsOf(body))
 	if g.opt.Books != (container.BookLimit{}) {
@@ -93,7 +95,7 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	}
 	g.progress.Load(body, saved)
 	var at entities.Place
-	if saved != nil {
+	if known {
 		at = g.entities.LoadPlayer(body, saved)
 	}
 	if at.Level == nil || g.land(at.Level).closed {
@@ -112,7 +114,7 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 }
 
 func (g bodies) Place(saved *nbt.Compound) session.Place {
-	if saved != nil {
+	if port.HasPlayed(saved) {
 		if at := g.entities.SavedPlace(saved); at.Level != nil && !g.land(at.Level).closed {
 			return session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}
 		}
@@ -144,6 +146,7 @@ func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 	} else {
 		g.entities.NoteVehicle(p.body, c)
 	}
+	g.writePearls(p, c, p.session != nil && p.session.Gone())
 	if g.opt.Statistics {
 		c.Put(savedTally, p.tally.save(g.now))
 	}
@@ -175,6 +178,9 @@ func (g bodies) Move(e *entity.Entity, to session.Place) {
 func (g bodies) Leave(e *entity.Entity) {
 	p := g.personOf(e)
 	g.blocks.StopDigging(p.hand)
+	for _, x := range p.pearls {
+		x.letGo()
+	}
 	g.entities.Leave(p.body)
 	g.progress.Leave(p.body)
 	delete(g.byBody, e.ID)

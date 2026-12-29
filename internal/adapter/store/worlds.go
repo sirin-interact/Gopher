@@ -83,25 +83,68 @@ func (l layout) placeOf(w *port.NewWorld) (place, error) {
 	return place{root, root}, nil
 }
 
-func (l *Level) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+// placeFor also makes sure that nobody has the world or its folder yet.
+func (l *Level) placeFor(w *port.NewWorld) (at place, err error) {
 	if !l.open {
-		return nil, ErrClosed
+		return at, ErrClosed
 	}
 	if _, ok := l.ids.id(w.Key); ok {
-		return nil, fmt.Errorf("the world %s is open already", w.Key)
+		return at, fmt.Errorf("the world %s is open already", w.Key)
 	}
-	at, err := l.layout.placeOf(&w)
-	if err != nil {
-		return nil, err
+	if at, err = l.layout.placeOf(w); err != nil {
+		return at, err
 	}
 	if l.layout.old && l.levels[at.root] != nil {
-		return nil, fmt.Errorf("another world is in %s", at.root)
+		return at, fmt.Errorf("another world is in %s", at.root)
 	}
 	for dim := range l.ids.ids {
 		if other := l.layout.folder(dim); sameFolder(at.folder, other) {
-			return nil, fmt.Errorf("the world %s is in %s already", dim, other)
+			return at, fmt.Errorf("the world %s is in %s already", dim, other)
+		}
+	}
+	return at, nil
+}
+
+// Beside returns the folder next to the level that a world is in, or was in up to 1.21.11. Since 26.1 it belongs to another place, which is
+// empty when the world stays in its folder. There is no folder for a world of the level itself.
+func (l *Level) Beside(w port.NewWorld) (folder, belongs string, err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	at, err := l.placeFor(&w)
+	if err != nil || w.Key == nether || w.Key == end {
+		return "", "", err
+	}
+	if l.layout.old {
+		return at.root, "", nil
+	}
+	return l.layout.former(w.Name), at.folder, nil
+}
+
+// former returns where a world was up to 1.21.11, or "" when nothing there can be one.
+func (l layout) former(name string) string {
+	if !filepath.IsLocal(name) || filepath.Clean(name) == "." {
+		return ""
+	}
+	top := filepath.Dir(l.dir)
+	folder := filepath.Join(top, name)
+	for at := folder; at != top; at = filepath.Dir(at) {
+		if sameFolder(at, l.dir) {
+			return ""
+		}
+	}
+	return folder
+}
+
+func (l *Level) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	at, err := l.placeFor(&w)
+	if err != nil {
+		return nil, err
+	}
+	if !l.layout.old && !exists(at.folder) {
+		if former := l.layout.former(w.Name); former != "" && hasLevel(former) {
+			return nil, fmt.Errorf("the world in %s has to be taken over first", former)
 		}
 	}
 	l.layout.added.put(w.Key, at)
@@ -171,6 +214,7 @@ func (l *Level) openRoot(w *port.NewWorld, root string) error {
 		return err
 	}
 	intoLevel(data, genSettings, settings)
+	sign(data)
 	return l.writeLevel(root, data.Put("LevelName", w.Name))
 }
 

@@ -106,7 +106,7 @@ func (v *Visitor) Prepare(ctx context.Context, who port.Player) error {
 		return err
 	}
 	v.loan = loan
-	bring, reason, err := s.events.Arriving(ctx, v, saved == nil, func() (at Place, err error) {
+	bring, reason, err := s.events.Arriving(ctx, v, !port.HasPlayed(saved), func() (at Place, err error) {
 		err = s.opt.Loop.Ask(ctx, func() { at = s.opt.Game.Place(saved) })
 		return at, err
 	})

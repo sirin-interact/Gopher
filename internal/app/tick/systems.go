@@ -72,6 +72,7 @@ type batch struct {
 	name    string
 	run     func(worker, item int)
 	perItem time.Duration // in the last run
+	shared  shared
 }
 
 func newBatch(e *Engine, b Batch) *batch {

@@ -363,6 +363,7 @@ func TestWorkerPanicEndsTheLoop(t *testing.T) {
 func TestWithoutPlayersTheLoopDoesNotSpin(t *testing.T) {
 	e := newEngine(t, 2)
 	e.period = 10 * time.Millisecond
+	e.AddPublish(batchFunc{"work", func(*Tick) int { return 2 }, func(*Tick, int, int) { time.Sleep(time.Millisecond) }})
 	var pauses atomic.Int64
 	e.clock.Pause = func() { pauses.Add(1); runtime.Gosched() }
 	stop := e.start(t)
@@ -386,6 +387,7 @@ func TestWithoutPlayersTheLoopDoesNotSpin(t *testing.T) {
 func TestLateTicksWakeEverybodyToo(t *testing.T) {
 	e := newEngine(t, 2)
 	e.players.Store(1)
+	e.crew.first = &shared{workers: 2}
 	e.due = e.clock.Now() - time.Second
 	e.idle()
 	if pool, plugins := e.testPool.wakes.Load(), e.testPlugins.Prewakes.Load(); pool != 1 || plugins != 1 {

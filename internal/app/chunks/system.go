@@ -150,7 +150,7 @@ func (s *Service) settleLight(levels ...*level) {
 	}()
 	l := lighting{s}
 	if n := l.group(levels); n > 0 {
-		s.opt.Pool.Do(n, func(worker, item int) { l.Run(nil, worker, item) })
+		s.opt.Pool.Do(n, s.opt.Pool.Workers(), func(worker, item int) { l.Run(nil, worker, item) })
 	}
 }
 

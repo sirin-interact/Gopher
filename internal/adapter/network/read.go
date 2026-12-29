@@ -94,7 +94,10 @@ func (l *link) read(session *login.Session, inbox port.Inbox) error {
 		if err := inbox.Push(message); err != nil {
 			return because("multiplayer.disconnect.generic", err)
 		}
-		if _, ok := message.(in.Reconfigured); ok {
+		switch message.(type) {
+		case in.Ping:
+			l.hurry() // the session has injected the answer
+		case in.Reconfigured:
 			return nil
 		}
 	}

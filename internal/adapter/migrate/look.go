@@ -1,7 +1,10 @@
 package migrate
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -46,7 +49,7 @@ func sidesOf(dimensions *nbt.Compound) []side {
 			continue
 		}
 		folder := dimensionFolder(name) // the same in all versions, as datapacks add these
-		all = append(all, side{name, "_" + strings.NewReplacer(":", "_", "/", "_").Replace(name), folder, folder})
+		all = append(all, side{name, "_" + strings.Replace(name, ":", "_", 1), folder, folder})
 	}
 	return all
 }
@@ -81,6 +84,25 @@ type origin struct {
 
 // look fails with fs.ErrNotExist when there is no level.dat.
 func look(dir string) (origin, error) {
+	w, err := lookAlone(dir)
+	if err != nil {
+		return w, err
+	}
+	for _, s := range sidesOf(w.dimensions()) {
+		if !w.paper && (exists(filepath.Join(dir+s.suffix, s.inside(w.old))) || w.old && exists(filepath.Join(dir+s.suffix, "level.dat"))) {
+			if err := onlyAnvil(dir + s.suffix); err != nil {
+				return w, err
+			}
+			w.sides = append(w.sides, s)
+			w.compare(dir + s.suffix)
+		}
+	}
+	w.bukkit = w.bukkit || len(w.sides) > 0
+	return w, nil
+}
+
+// lookAlone does not ask for dimensions in folders beside this one.
+func lookAlone(dir string) (origin, error) {
 	w := origin{dir: dir}
 	var err error
 	if w.level, err = store.ReadLevel(dir); err != nil {
@@ -101,21 +123,60 @@ func look(dir string) (origin, error) {
 			w.paper = w.paper && exists(filepath.Join(dir, overworld, "data", name+".dat"))
 		}
 	}
-	dimensions := w.dimensions()
-	for name := range dimensions.All() {
+	for name := range w.dimensions().All() {
 		if namespace, rest, _ := strings.Cut(name, ":"); !filepath.IsLocal(namespace) || !filepath.IsLocal(filepath.FromSlash(rest)) || path.Clean(rest) == "." {
 			return w, fmt.Errorf("the world %s has a dimension %q, whose files would not be in a folder of their own", dir, name)
 		}
 	}
+	if err := onlyAnvil(dir); err != nil {
+		return w, err
+	}
 	w.oldest, w.newest, w.newestName = w.version, w.version, w.name
-	for _, s := range sidesOf(dimensions) {
-		if !w.paper && (exists(filepath.Join(dir+s.suffix, s.inside(w.old))) || w.old && exists(filepath.Join(dir+s.suffix, "level.dat"))) {
-			w.sides = append(w.sides, s)
-			w.compare(dir + s.suffix)
+	w.bukkit = w.paper || w.level.Has("Bukkit.Version")
+	return w, nil
+}
+
+// regionFolders returns the folders with chunks that a world folder has, in the places of all versions.
+func regionFolders(dir string) (found []string) {
+	for _, folder := range []string{"", nether.old, theEnd.old} {
+		if folder = filepath.Join(dir, folder, "region"); exists(folder) {
+			found = append(found, folder)
 		}
 	}
-	w.bukkit = w.paper || len(w.sides) > 0 || w.level.Has("Bukkit.Version")
-	return w, nil
+	_ = filepath.WalkDir(filepath.Join(dir, "dimensions"), func(path string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return nil // whoever needs what is in there will complain
+		case !d.IsDir():
+			return nil
+		case d.Name() == "region":
+			found = append(found, path)
+		case d.Name() != "entities" && d.Name() != "poi" && d.Name() != "data":
+			return nil
+		}
+		return filepath.SkipDir
+	})
+	return found
+}
+
+// ErrFormat means that chunks are in files that only some servers can read.
+var ErrFormat = errors.New("a format that Gopher cannot read")
+
+// onlyAnvil keeps new land from being made next to chunks that nobody here can see.
+func onlyAnvil(dir string) error {
+	for _, folder := range regionFolders(dir) {
+		files, err := os.ReadDir(folder)
+		if err != nil {
+			return err
+		}
+		for _, f := range files {
+			if ext := filepath.Ext(f.Name()); strings.HasPrefix(f.Name(), "r.") && strings.HasSuffix(ext, "linear") {
+				return fmt.Errorf("the chunks in %s are in %w, such as %s. Have the server that wrote them, or a tool for the Linear format, "+
+					"turn them into .mca files, then start again. Nothing was changed", folder, ErrFormat, f.Name())
+			}
+		}
+	}
+	return nil
 }
 
 // compare takes the version of a side into account. One without a usable level.dat gets that of the first world.

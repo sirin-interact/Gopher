@@ -36,8 +36,9 @@ type record struct {
 	Folders   []string `json:"folders,omitempty"` // that a converted world had before
 	Merged    []string `json:"merged,omitempty"`  // those of them that became part of the first one
 	Converted bool     `json:"converted,omitempty"`
-	Lost      bool     `json:"lost,omitempty"` // there was no level.dat
-	Seed      string   `json:"seed,omitempty"` // of its land, which tells it from another world that somebody puts in its place
+	Lost      bool     `json:"lost,omitempty"`  // there was no level.dat
+	Place     string   `json:"place,omitempty"` // of the world of a plugin, when it is not where it was
+	Seed      string   `json:"seed,omitempty"`  // of its land, which tells it from another world that somebody puts in its place
 }
 
 // isOf reports whether Gopher has had this very world before. Only of one that it was about to create it does not know the seed.

@@ -53,7 +53,7 @@ type realm struct{ *Game }
 func (r realm) About(l *tick.Level) plugapi.About {
 	place := r.land(l)
 	at, look := r.spawnIn(place)
-	a := plugapi.About{Name: place.name, ID: r.levels.info.WorldIDs[l.Dim.Key], Seed: place.seed, Folder: r.levels.info.Root, Type: typeOf(place.generator), Spawn: at, Look: look}
+	a := plugapi.About{Name: place.name, Kind: place.kind, ID: r.levels.info.WorldIDs[l.Dim.Key], Seed: place.seed, Folder: r.levels.info.Root, Type: typeOf(place.generator), Spawn: at, Look: look}
 	if s, ok := r.opt.Levels.(port.WorldStore); ok {
 		a.Folder = s.WorldFolder(l.Dim)
 	}
@@ -82,7 +82,7 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	order := port.NewWorld{Key: key.Key(w.Key), Name: w.Name, Kind: kinds[w.Env], Seed: w.Seed, Generator: generator, Structures: w.Structures, Difficulty: easy}
 	ctx := context.Background()
 	var made *port.StoredWorld
-	if err := r.aside(func() (err error) {
+	if err := r.asideWith(r.opt.Engine.WaitLong, func() (err error) { // an old world may have to be copied first
 		if made, err = store.AddWorld(order); err != nil {
 			return err
 		}
@@ -172,13 +172,15 @@ func (r realm) Save(l *tick.Level, flush bool) error {
 }
 
 // aside runs f in the background while plugin threads are still served.
-func (g *Game) aside(f func() error) error {
+func (g *Game) aside(f func() error) error { return g.asideWith(g.opt.Engine.Wait, f) }
+
+func (g *Game) asideWith(wait func(context.Context, <-chan struct{}) error, f func() error) error {
 	done, result := make(chan struct{}), errBroken
 	g.opt.Background.Go(context.Background(), saveUrgency, func(context.Context, func()) {
 		defer close(done)
 		result = f()
 	})
-	if err := g.opt.Engine.Wait(context.Background(), done); err != nil {
+	if err := wait(context.Background(), done); err != nil {
 		return err
 	}
 	return result
@@ -337,5 +339,5 @@ func WorldName(level string, dim key.Key) string {
 	case theEnd:
 		return level + "_the_end"
 	}
-	return level + "_" + strings.NewReplacer(":", "_", "/", "_").Replace(string(dim))
+	return level + "_" + strings.Replace(string(dim), ":", "_", 1)
 }
