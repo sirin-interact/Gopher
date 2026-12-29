@@ -148,6 +148,9 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 			now.rocket.pulls = was.rocket.pulls
 		}
 	}
+	if was, ok := e.Logic.(*Mob); ok {
+		fresh.Logic.(*Mob).keepBag(s, fresh, was)
+	}
 	led, _ := e.Extra.Get(savedLead)
 	e.Logic, e.Extra, e.Tags = fresh.Logic, fresh.Extra, fresh.Tags
 	edit(e, func(b *entity.Body) {

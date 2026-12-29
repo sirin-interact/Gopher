@@ -572,23 +572,23 @@ public abstract class HostWorld implements World {
 
     @Override
     public <T extends Entity> T spawn(Location at, Class<T> type, Consumer<? super T> change, SpawnReason reason) {
-        return Spawner.spawn(at, type, change, reason);
+        return Spawner.spawn(at, type, true, change, reason);
     }
 
     @Override
     public <T extends Entity> T spawn(Location at, Class<T> type, boolean randomise, Consumer<? super T> change) {
-        return Spawner.spawn(at, type, change, SpawnReason.CUSTOM);
+        return Spawner.spawn(at, type, randomise, change, SpawnReason.CUSTOM);
     }
 
     @Override
     public <T extends LivingEntity> T spawn(
             Location at, Class<T> type, SpawnReason reason, boolean randomise, Consumer<? super T> change) {
-        return Spawner.spawn(at, type, change, reason);
+        return Spawner.spawn(at, type, randomise, change, reason);
     }
 
     @Override
     public Entity spawnEntity(Location at, EntityType type, boolean randomise) {
-        return Spawner.spawn(at, type, Compound.EMPTY, null, SpawnReason.CUSTOM);
+        return Spawner.spawn(at, type, randomise, null, SpawnReason.CUSTOM);
     }
 
     @Override

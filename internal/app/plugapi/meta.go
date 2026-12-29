@@ -97,6 +97,9 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 	if group, ok := strings.CutPrefix(name, cooldownField); ok && isPlayer {
 		return p.Cooldown(key.Key(group)), nil
 	}
+	if slot, ok := strings.CutPrefix(name, chanceField); ok {
+		return chanceOf(e, slot), nil
+	}
 	switch {
 	case isPlayer && told[name] != nil:
 		if s := o.api.game.Sessions.Of(e.ID); s != nil {

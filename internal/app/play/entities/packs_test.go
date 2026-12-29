@@ -413,3 +413,59 @@ func (b *lab) defaultOf(kind registry.ID, slot entity.Slot) any {
 	}
 	return nil
 }
+
+// TestVariety looks at many new beings of the kinds that differ, and brings some of each through the disk.
+func TestVariety(t *testing.T) {
+	for _, version := range []string{versions[0], versions[len(versions)-1]} {
+		t.Run(version, func(t *testing.T) {
+			b := newPackLab(t, version, &testSky{})
+			fresh := func(name string) (*entity.Entity, *Mob) {
+				t.Helper()
+				e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:"+name).Put("Pos", doubles(geom.Vec3{X: 1, Y: 64, Z: 1})))
+				if err != nil {
+					t.Fatal(err)
+				}
+				b.Vary(e, b.level, ByPlugin)
+				return e, e.Logic.(*Mob)
+			}
+			for name, held := range map[string]string{"skeleton": "bow", "stray": "bow", "wither_skeleton": "stone_sword", "pillager": "crossbow", "vindicator": "iron_axe",
+				"zombified_piglin": "golden_sword", "piglin_brute": "golden_axe"} {
+				_, m := fresh(name)
+				if got := b.data.Items[m.Gear[MainHand].Item].Key; m.Gear[MainHand].Count != 1 || got != key.MC(held) {
+					t.Errorf("a %s holds %s", name, got)
+				}
+			}
+			for name, field := range map[string]string{"horse": "Variant", "llama": "Strength", "rabbit": "RabbitType", "axolotl": "Variant", "parrot": "Variant", "panda": "MainGene", "salmon": "type",
+				"tropical_fish": "Variant", "cat": "variant", "magma_cube": "Size", "slime": "Size", "zombie_villager": "VillagerData", "sheep": "Color", "piglin": "equipment", "wolf": "sound_variant"} {
+				kinds := map[string]bool{}
+				for range 200 {
+					e, m := fresh(name)
+					saved := b.Save(e)
+					if v, ok := saved.Get(field); ok {
+						kinds[nbt.Format(v)] = true
+					}
+					again, err := b.Load(saved.Clone())
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !nbt.Equal(b.Save(again), saved) {
+						t.Fatalf("%s changes on the disk: %s, %s", name, nbt.Format(saved), nbt.Format(b.Save(again)))
+					}
+					if most := float32(m.Value(b.known.maxHealth)); m.Health != most {
+						t.Fatalf("a new %s has %v of %v health", name, m.Health, most)
+					}
+				}
+				if len(kinds) < 2 {
+					t.Errorf("every %s is the same: %v", name, kinds)
+				}
+			}
+			e, m := fresh("magma_cube")
+			b.Paint(e, b.known.size, int32(4))
+			box := e.Body.Box()
+			equal(t, "health of a large cube", m.Health, 16)
+			if wide := box.Max.X - box.Min.X; wide < 1.9 {
+				t.Errorf("a large cube is %v wide", wide)
+			}
+		})
+	}
+}

@@ -28,6 +28,7 @@ type Mob struct {
 	Nature nature     // what only its species has, such as *Sheep, or nil
 
 	kind   *species // nil for beings that only stand there
+	bag    Hold     // what it carries, once somebody has asked for it
 	reins  reins
 	dash   dash
 	awake  uint64 // tick until which it does not doze

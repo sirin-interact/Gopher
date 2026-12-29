@@ -34,7 +34,7 @@ func (s *Entities) readBreeds() error {
 	s.breeds = map[registry.ID]*breed{}
 	for i := range s.data.Entities {
 		info := &s.data.Entities[i]
-		if s.kinds[i] == nil {
+		if !info.Is("Mob") {
 			continue
 		}
 		name := strings.TrimPrefix(string(info.Key), "minecraft:")

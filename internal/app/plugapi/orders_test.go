@@ -134,7 +134,7 @@ func TestToldFields(t *testing.T) {
 				t.Errorf("a shield that waits for %d ticks waits for %v, %v", ticks, v, err)
 			}
 		}
-		for _, field := range []string{"hurtDirection", "drop_chances:mainhand"} {
+		for _, field := range []string{"hurtDirection"} {
 			r.wantErr(field, core.EntitySetMeta(c.id, field, int32(5)), ErrUnsupported)
 			if v, err := core.EntityMeta(c.id, field); err != nil || v.(*nbt.Compound).Len() != 0 {
 				t.Errorf("%s is %v, %v", field, v, err)

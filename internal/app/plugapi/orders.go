@@ -3,6 +3,7 @@ package plugapi
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -63,10 +64,22 @@ func undone(name string) bool {
 	case "hurtDirection":
 		return true
 	}
-	return strings.HasPrefix(name, cooldownField) || strings.HasPrefix(name, "drop_chances:")
+	return strings.HasPrefix(name, cooldownField)
 }
 
-const cooldownField = "cooldown:"
+const (
+	cooldownField = "cooldown:"
+	chanceField   = "drop_chances:" // with the number of the slot behind it
+)
+
+// chanceOf returns the chance that a mob drops a piece of its equipment. Everybody else drops all of it.
+func chanceOf(e *entity.Entity, slot string) any {
+	n, err := strconv.Atoi(slot)
+	if _, ok := e.Logic.(*entities.Mob); !ok || err != nil || n < 0 || n >= gearSlots {
+		return float32(1)
+	}
+	return entities.DropChance(e, uint8(n))
+}
 
 // coolDown keeps a player from using a group of items for some ticks.
 func (a *API) coolDown(e *entity.Entity, group string, v any) (bool, error) {

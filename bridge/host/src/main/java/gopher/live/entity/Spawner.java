@@ -5,6 +5,7 @@ import gopher.live.Registries;
 import gopher.live.world.Places;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
+import gopher.value.nbt.Nbt;
 import gopher.value.nbt.NbtWriter;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +16,7 @@ import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Item;
+import org.bukkit.entity.Mob;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.inventory.ItemStack;
 
@@ -38,6 +40,8 @@ public final class Spawner {
     private static final double DROP_SPEED = 0.2;
     private static final double DROP_SPREAD = 0.1;
     private static final double INSIDE_BLOCK = 0.25;
+
+    private static final Compound VARIED = Compound.of("varied", Nbt.flag(true));
 
     private Spawner() {}
 
@@ -102,9 +106,15 @@ public final class Spawner {
     }
 
     public static <T extends Entity> T spawn(
-            Location at, Class<T> type, Consumer<? super T> change, SpawnReason reason) {
+            Location at, Class<T> type, boolean varied, Consumer<? super T> change, SpawnReason reason) {
         Consumer<Entity> typed = change == null ? null : entity -> change.accept(type.cast(entity));
-        return type.cast(spawn(at, typeOf(type), Compound.EMPTY, typed, reason));
+        return type.cast(spawn(at, typeOf(type), varied, typed, reason));
+    }
+
+    /** Only mobs come in many varieties. Theirs are there before a plugin changes them. */
+    public static Entity spawn(Location at, EntityType type, boolean varied, Consumer<Entity> change, SpawnReason reason) {
+        Class<?> api = type.getEntityClass();
+        return spawn(at, type, varied && api != null && Mob.class.isAssignableFrom(api) ? VARIED : Compound.EMPTY, change, reason);
     }
 
     public static Item drop(Location at, ItemStack item, boolean scattered, Consumer<? super Item> change) {

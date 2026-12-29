@@ -138,6 +138,7 @@ func (m *Mob) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 		note(c, "IsBaby", switched(m.Baby()), !m.Baby())
 	}
 	m.saveGear(s, c)
+	m.saveBag(s, e, c)
 	s.saveEffects(&m.Living, c)
 	if m.Nature != nil {
 		m.Nature.save(s, c)

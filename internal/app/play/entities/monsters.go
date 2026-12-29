@@ -200,6 +200,11 @@ func (x *Slime) become(s *Entities, e *entity.Entity, size int32) {
 	s.bulge(e, e.Logic.(*Mob), x.Size)
 }
 
+// isCube reports whether a type has the size of slimes.
+func (s *Entities) isCube(kind registry.ID) bool {
+	return s.Types.Of(kind, "AbstractCubeMob", "ID_SIZE") != entity.NoSlot
+}
+
 // bulge makes slimes and their like as strong and as large as their size says.
 func (s *Entities) bulge(e *entity.Entity, m *Mob, size int32) {
 	class := s.Types.Info(e.Type).Class

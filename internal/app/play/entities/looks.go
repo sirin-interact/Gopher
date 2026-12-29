@@ -498,7 +498,7 @@ func (s *Entities) Paint(e *entity.Entity, slot entity.Slot, x any) {
 		order := machine.Read(c)
 		cart.order = &order
 	}
-	if m != nil && s.Types.Info(e.Type).Is("AbstractCubeMob") && slot == s.known.size {
+	if m != nil && s.isCube(e.Type) && slot == s.known.size {
 		if n, _ := x.(int32); m.Nature == nil {
 			s.bulge(e, m, max(n, smallSlime))
 		}

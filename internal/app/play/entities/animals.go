@@ -41,7 +41,7 @@ func (s *Entities) resize(e *entity.Entity, m *Mob) {
 	size, eyes := s.Types.Size(e.Type, e.Body.Pose, m.Baby())
 	if x, ok := m.Nature.(*Slime); ok {
 		size, eyes = entity.Size{Width: size.Width * float32(x.Size), Height: size.Height * float32(x.Size)}, eyes*float32(x.Size)
-	} else if s.Types.Info(e.Type).Is("AbstractCubeMob") {
+	} else if s.isCube(e.Type) {
 		if n, ok := e.Meta[s.known.size].(int32); ok {
 			size, eyes = entity.Size{Width: size.Width * float32(n), Height: size.Height * float32(n)}, eyes*float32(n)
 		}
