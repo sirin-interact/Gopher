@@ -2568,6 +2568,27 @@ public final class Core {
         return ans.bytes();
     }
 
+    /** Op 844, main. */
+    public Heard serverAsk(String line) {
+        Stack.check(844);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.str(line);
+        In ans = port.call(844);
+        return Heard.read(ans);
+    }
+
+    /** Op 845, main. */
+    public byte[] textResolve(byte[] t, int as) {
+        Stack.check(845);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.bytes(t);
+        req.i32(as);
+        In ans = port.call(845);
+        return ans.bytes();
+    }
+
     /** Op 700, sync. */
     public byte[] structureGet(String name) {
         Stack.check(700);

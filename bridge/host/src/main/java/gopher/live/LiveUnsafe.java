@@ -42,6 +42,11 @@ public final class LiveUnsafe {
         return Live.advancements().remove(key);
     }
 
+    /** The same in the older versions. */
+    public static int nextEntityId(Object self) {
+        return LAST_ENTITY.incrementAndGet();
+    }
+
     /** For entities that a plugin only shows to players. */
     public static int nextEntityId(Object self, World world) {
         return LAST_ENTITY.incrementAndGet();

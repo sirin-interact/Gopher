@@ -2,6 +2,8 @@ package herder;
 
 import com.destroystokyo.paper.entity.villager.Reputation;
 import com.destroystokyo.paper.entity.villager.ReputationType;
+import io.papermc.paper.datacomponent.item.ResolvableProfile;
+import io.papermc.paper.text.PaperComponents;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -10,6 +12,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.DyeColor;
@@ -52,6 +56,7 @@ import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Llama;
 import org.bukkit.entity.MagmaCube;
+import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Minecart;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Panda;
@@ -70,6 +75,7 @@ import org.bukkit.entity.Villager;
 import org.bukkit.entity.Wolf;
 import org.bukkit.entity.ZombieVillager;
 import org.bukkit.entity.memory.MemoryKey;
+import org.bukkit.entity.minecart.SpawnerMinecart;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.generator.structure.Structure;
 import org.bukkit.generator.structure.StructureType;
@@ -79,6 +85,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.LlamaInventory;
+import org.bukkit.inventory.MainHand;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.Vector;
 
@@ -430,6 +437,17 @@ public final class Herder extends JavaPlugin {
         cloud.setParticle(Particle.HEART);
         same(List.of(5f, Particle.HEART), List.of(cloud.getRadius(), cloud.getParticle()), "a cloud");
         cloud.remove();
+        SpawnerMinecart spawner = world().spawn(field(50.5), SpawnerMinecart.class);
+        same(List.of(200, 800, 4), List.of(spawner.getMinSpawnDelay(), spawner.getMaxSpawnDelay(), spawner.getSpawnCount()), "a spawner on wheels");
+        spawner.setMaxSpawnDelay(77);
+        spawner.setSpawnedType(EntityType.COW);
+        same(List.of(77, EntityType.COW), List.of(spawner.getMaxSpawnDelay(), spawner.getSpawnedType()), "a fast spawner on wheels");
+        spawner.remove();
+        Mannequin twinOfAlice = world().spawn(field(50.5), Mannequin.class);
+        twinOfAlice.setProfile(ResolvableProfile.resolvableProfile().name("Alice").build());
+        twinOfAlice.setMainHand(MainHand.LEFT);
+        same(List.of("Alice", MainHand.LEFT), List.of(twinOfAlice.getProfile().name(), twinOfAlice.getMainHand()), "a mannequin");
+        twinOfAlice.remove();
         Interaction box = world().spawn(field(50.5), Interaction.class);
         same(null, box.getLastInteraction(), "who has clicked");
         box.remove();
@@ -466,6 +484,31 @@ public final class Herder extends JavaPlugin {
         Player bob = getServer().getPlayer("Bob");
         check(alice.isListed(bob) && alice.unlistPlayer(bob) && !alice.isListed(bob) && alice.canSee(bob) && !alice.unlistPlayer(bob), "Alice still lists Bob");
         check(alice.listPlayer(bob) && alice.isListed(bob), "Alice does not list Bob again");
+    }
+
+    /** What the API does behind its doors. */
+    @SuppressWarnings("deprecation")
+    private void doors() throws ReflectiveOperationException, java.io.IOException {
+        List<String> heard = new ArrayList<>();
+        CommandSender ear = getServer().createCommandSender(text -> heard.add(PlainTextComponentSerializer.plainText().serialize(text)));
+        check(getServer().dispatchCommand(ear, "minecraft:time query daytime") && heard.size() == 1, "whoever asks hears " + heard);
+        int first = Bukkit.getUnsafe().getClass().getMethods().length;
+        for (java.lang.reflect.Method method : org.bukkit.UnsafeValues.class.getMethods()) {
+            if (method.getName().equals("nextEntityId")) {
+                Object[] with = method.getParameterCount() == 0 ? new Object[0] : new Object[] {world()};
+                first = (int) method.invoke(Bukkit.getUnsafe(), with);
+                same(first + 1, method.invoke(Bukkit.getUnsafe(), with), "the next number of an entity");
+            }
+        }
+        Component asked = PaperComponents.resolveWithContext(Component.selector("@p"), getServer().getConsoleSender(), getServer().getPlayer("Alice"));
+        same("Alice", PlainTextComponentSerializer.plainText().serialize(asked), "who is nearest to Alice");
+        try {
+            Object ocean = Class.forName("io.papermc.paper.registry.keys.tags.BiomeTagKeys").getField("IS_OCEAN").get(null);
+            var is = Biome.class.getMethod("is", Class.forName("io.papermc.paper.registry.tag.TagKey"));
+            same(List.of(true, false), List.of(is.invoke(Biome.OCEAN, ocean), is.invoke(Biome.DESERT, ocean)), "what is an ocean");
+        } catch (NoSuchMethodException old) {
+            // Only the newest version asks like this.
+        }
     }
 
     private <T extends org.bukkit.block.BlockState> T place(Material material, Class<T> type) {
@@ -579,14 +622,16 @@ public final class Herder extends JavaPlugin {
                 examine();
                 modifiers(false);
             }
-            case "worlds", "land" -> {
+            case "worlds", "land", "doors" -> {
                 try {
                     if (words[0].equals("land")) {
                         land();
+                    } else if (words[0].equals("doors")) {
+                        doors();
                     } else {
                         worlds();
                     }
-                } catch (ReflectiveOperationException e) {
+                } catch (ReflectiveOperationException | java.io.IOException e) {
                     throw new IllegalStateException(e);
                 }
             }

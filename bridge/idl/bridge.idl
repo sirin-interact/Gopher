@@ -508,6 +508,11 @@ op 841 entity.order(id entity, what str, v nbt) -> nbt main T3;
 op 842 block.order(w world, p pos, what str, v nbt) -> nbt main loads T3;
 // Looks for something around a place, such as a biome or a structure.
 op 843 world.find(at Loc, what str, v nbt) -> nbt main T3;
+// Runs a line with the rights of the console and answers what whoever asked was told.
+struct Heard { ok bool; texts list<text>; }
+op 844 server.ask(line str) -> Heard main T3;
+// Replaces the names, scores and data that a text asks for, with an entity as @s or nobody.
+op 845 text.resolve(t text, as entity) -> text main T3;
 
 // ---- structures ------------------------------------------------------------------------------------------------------
 // The file of a structure that datapacks or the game have, or that is only in memory. Those in files of the world plugins read by themselves.

@@ -32,7 +32,7 @@ func testHerder(t *testing.T, version string) {
 	bob.must("arrive", bob.Ready(soon(t)))
 	r.command("herder items")
 	r.says("the items lay there: all is well")
-	for _, part := range []string{"beings", "blocks", "worlds", "variety", "bags", "land", "paint", "examine"} {
+	for _, part := range []string{"doors", "beings", "blocks", "worlds", "variety", "bags", "land", "paint", "examine"} {
 		if part == "examine" {
 			alice.Close()
 			bob.Close()

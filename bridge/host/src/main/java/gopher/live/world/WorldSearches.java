@@ -6,8 +6,6 @@ import gopher.value.nbt.Nbt;
 import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.persistent.DataContainer;
-import io.papermc.paper.entity.poi.PoiSearchResult;
-import io.papermc.paper.entity.poi.PoiType;
 import io.papermc.paper.math.Position;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
@@ -18,7 +16,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Predicate;
 import org.bukkit.Keyed;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
@@ -33,7 +30,7 @@ import org.bukkit.util.BiomeSearchResult;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.StructureSearchResult;
 
-/** Looks for structures, biomes and blocks that villagers care about. */
+/** Looks for structures and biomes. */
 public final class WorldSearches {
     private static final int CHUNK = 16;
     private static final int BOX = 6;
@@ -50,15 +47,13 @@ public final class WorldSearches {
 
     private record FoundBiome(Biome getBiome, Location getLocation) implements BiomeSearchResult {}
 
-    private record Interest(PoiType poiType, Location location) implements PoiSearchResult {}
-
     private record Piece(BoundingBox getBoundingBox) implements StructurePiece {}
 
     /** What plugins keep with a structure lasts as long as they hold it. */
     private record Ruin(Structure getStructure, BoundingBox getBoundingBox, Collection<StructurePiece> getPieces,
             PersistentDataContainer getPersistentDataContainer) implements GeneratedStructure {}
 
-    private static Object find(HostWorld self, Location at, String what, Compound question) {
+    static Object find(HostWorld self, Location at, String what, Compound question) {
         return NbtReader.network(Live.core().worldFind(Places.toWire(at.getWorld() == null ? in(self, at) : at), what,
                 NbtWriter.network(question)));
     }
@@ -67,7 +62,7 @@ public final class WorldSearches {
         return new Location(self, at.getX(), at.getY(), at.getZ());
     }
 
-    private static Compound question(Collection<String> names, int radius) {
+    static Compound question(Collection<String> names, int radius) {
         return Compound.builder().put("names", List.copyOf(names)).put("radius", radius).build();
     }
 
@@ -78,7 +73,7 @@ public final class WorldSearches {
         return new Place<>(registry.get(NamespacedKey.fromString(place.string("name"))), location(self, place));
     }
 
-    private static Location location(HostWorld self, Compound place) {
+    static Location location(HostWorld self, Compound place) {
         int[] at = (int[]) place.get("pos");
         return new Location(self, at[0], at[1], at[2]);
     }
@@ -120,30 +115,6 @@ public final class WorldSearches {
         Place<Biome> found = biomes.length == 0 ? null : place(self, find(self, from, "biome",
                 question(Arrays.stream(biomes).map(biome -> registry.getKeyOrThrow(biome).toString()).toList(), radius)), registry);
         return found == null ? null : new FoundBiome(found.what(), found.where());
-    }
-
-    private static List<PoiSearchResult> interests(HostWorld self, Location from, Predicate<PoiType> wanted, int radius) {
-        Registry<PoiType> types = RegistryAccess.registryAccess().getRegistry(RegistryKey.POINT_OF_INTEREST_TYPE);
-        List<String> names = types.stream().filter(wanted).map(type -> types.getKeyOrThrow(type).toString()).toList();
-        List<PoiSearchResult> found = new ArrayList<>();
-        List<Object> places = Nbt.elements(find(self, from, "interests", question(names, radius)));
-        for (Object place : places == null ? List.of() : places) {
-            found.add(new Interest(types.get(NamespacedKey.fromString(((Compound) place).string("name"))),
-                    location(self, (Compound) place)));
-        }
-        return found;
-    }
-
-    /** Nobody knows which of them a villager has taken. */
-    public static Location locateNearestPoi(
-            HostWorld self, Location from, PoiType type, int radius, PoiType.Occupancy occupancy) {
-        List<PoiSearchResult> found = interests(self, from, type::equals, radius);
-        return found.isEmpty() ? null : found.getFirst().location();
-    }
-
-    public static List<PoiSearchResult> locateAllPoiInRange(HostWorld self, Location from, Predicate<PoiType> wanted,
-            int radius, PoiType.Occupancy occupancy) {
-        return interests(self, from, wanted, radius);
     }
 
     private static BoundingBox box(int[] corners) {

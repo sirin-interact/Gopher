@@ -9,9 +9,12 @@ import gopher.live.Live;
 import gopher.live.world.Places;
 import gopher.value.HostSkinParts;
 import gopher.value.data.Forms;
+import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -30,6 +33,7 @@ import org.bukkit.entity.Allay;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Interaction;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Sheep;
 import org.bukkit.entity.ZombieVillager;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
@@ -498,7 +502,27 @@ public final class RareTraits {
         private static final String PARTS = "DATA_PLAYER_MODE_CUSTOMISATION";
         private static final String HAND = "DATA_PLAYER_MAIN_HAND";
 
+        private static final String PROFILE = "DATA_PROFILE";
+        /** Heads have the same part, so one of them reads and writes it. */
+        private static final String COMPONENT = "minecraft:profile";
+
         private OfMannequin() {}
+
+        public static ResolvableProfile getProfile(HostEntity self) {
+            HostStack head = Stacks.of(Material.PLAYER_HEAD, 1);
+            Object stored = self.field(PROFILE);
+            if (stored instanceof String || stored instanceof Compound profile && !profile.isEmpty()) {
+                head.component(COMPONENT, stored);
+                return head.getData(DataComponentTypes.PROFILE);
+            }
+            return Mannequin.defaultProfile();
+        }
+
+        public static void setProfile(HostEntity self, ResolvableProfile profile) {
+            HostStack head = Stacks.of(Material.PLAYER_HEAD, 1);
+            head.setData(DataComponentTypes.PROFILE, profile);
+            self.field(PROFILE, head.component(COMPONENT));
+        }
 
         public static MainHand getMainHand(HostEntity self) {
             return MainHand.values()[BeingTraits.number(self, HAND, MainHand.RIGHT.ordinal()) & 1];

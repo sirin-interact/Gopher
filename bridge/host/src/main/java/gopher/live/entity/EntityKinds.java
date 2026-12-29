@@ -57,6 +57,7 @@ public final class EntityKinds {
         TRAITS.put("Wolf", AnimalTraits.OfWolf.class);
         TRAITS.put("Bee", AnimalTraits.OfBee.class);
         TRAITS.put("PigZombie", MonsterTraits.OfPigZombie.class);
+        TRAITS.put("entity.minecart.SpawnerMinecart", SpawnerCart.class);
         TRAITS.put("minecart.SpawnerMinecart", SpawnerTraits.class);
         TRAITS.put("Rabbit", AnimalTraits.OfRabbit.class);
         TRAITS.put("Creeper", MonsterTraits.OfCreeper.class);

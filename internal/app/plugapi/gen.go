@@ -272,6 +272,11 @@ type Pace struct {
 	Sprint int32
 }
 
+type Heard struct {
+	Ok    bool
+	Texts []text.Text
+}
+
 type Renewal struct {
 	Ticket int64
 	Done   bool
@@ -1422,6 +1427,8 @@ type Core interface {
 	EntityOrder(id int32, what string, v any) (any, error)                                                                      // op 841, main
 	BlockOrder(w int32, p geom.BlockPos, what string, v any) (any, error)                                                       // op 842, main, loads
 	WorldFind(at Loc, what string, v any) (any, error)                                                                          // op 843, main
+	ServerAsk(line string) (Heard, error)                                                                                       // op 844, main
+	TextResolve(t text.Text, as int32) (text.Text, error)                                                                       // op 845, main
 	StructureGet(name string) (*[]byte, error)                                                                                  // op 700, sync
 	StructurePut(name string, file *[]byte) error                                                                               // op 701, main
 	StructureRenew(ticket int64, file []byte) (Renewal, error)                                                                  // op 702, sync
@@ -1826,7 +1833,11 @@ func (Unsupported) EntityOrder(int32, string, any) (ret any, err error) { return
 func (Unsupported) BlockOrder(int32, geom.BlockPos, string, any) (ret any, err error) {
 	return ret, ErrUnsupported
 }
-func (Unsupported) WorldFind(Loc, string, any) (ret any, err error)       { return ret, ErrUnsupported }
+func (Unsupported) WorldFind(Loc, string, any) (ret any, err error) { return ret, ErrUnsupported }
+func (Unsupported) ServerAsk(string) (ret Heard, err error)         { return ret, ErrUnsupported }
+func (Unsupported) TextResolve(text.Text, int32) (ret text.Text, err error) {
+	return ret, ErrUnsupported
+}
 func (Unsupported) StructureGet(string) (ret *[]byte, err error)          { return ret, ErrUnsupported }
 func (Unsupported) StructurePut(string, *[]byte) error                    { return ErrUnsupported }
 func (Unsupported) StructureRenew(int64, []byte) (ret Renewal, err error) { return ret, ErrUnsupported }

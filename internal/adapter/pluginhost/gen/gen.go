@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xa8059b2dc54a1cc4
+const Schema uint64 = 0x537e634b8085e149
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -788,6 +788,17 @@ func readPace(args *msg.Reader) (v plugapi.Pace) {
 	return v
 }
 
+func writeHeard(res *msg.Writer, v plugapi.Heard) {
+	res.Bool(v.Ok)
+	writeList(res, v.Texts, (*msg.Writer).Text)
+}
+
+func readHeard(args *msg.Reader) (v plugapi.Heard) {
+	v.Ok = args.Bool()
+	v.Texts = readList(args, 4, (*msg.Reader).Text)
+	return v
+}
+
 func writeRenewal(res *msg.Writer, v plugapi.Renewal) {
 	res.I64(v.Ticket)
 	res.Bool(v.Done)
@@ -901,7 +912,7 @@ func readGuest(args *msg.Reader) (v plugapi.Guest) {
 	return v
 }
 
-var ops = [844]Op{
+var ops = [846]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -1130,6 +1141,8 @@ var ops = [844]Op{
 	841: {Name: "entity.order", Thread: Main, Oneway: false, run: opEntityOrder},
 	842: {Name: "block.order", Thread: Main, Oneway: false, run: opBlockOrder},
 	843: {Name: "world.find", Thread: Main, Oneway: false, run: opWorldFind},
+	844: {Name: "server.ask", Thread: Main, Oneway: false, run: opServerAsk},
+	845: {Name: "text.resolve", Thread: Main, Oneway: false, run: opTextResolve},
 	700: {Name: "structure.get", Thread: Sync, Oneway: false, run: opStructureGet},
 	701: {Name: "structure.put", Thread: Main, Oneway: false, run: opStructurePut},
 	702: {Name: "structure.renew", Thread: Sync, Oneway: false, run: opStructureRenew},
@@ -3921,6 +3934,34 @@ func opWorldFind(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	res.NBT(ret)
+	return nil
+}
+
+func opServerAsk(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	line := args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerAsk(line)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeHeard(res, ret)
+	return nil
+}
+
+func opTextResolve(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	t, as := args.Text(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.TextResolve(t, as)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Text(ret)
 	return nil
 }
 

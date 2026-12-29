@@ -455,6 +455,10 @@ func (a *API) syncedValue(kind string, v any) (x any, ok bool) {
 		c, _ := v.(*nbt.Compound)
 		name, _ := c.String("type")
 		return c, a.data.ID("minecraft:particle_type", key.Key(name)) != registry.None
+	case "resolvable_profile":
+		_, named := v.(string)
+		_, whole := v.(*nbt.Compound)
+		return v, named || whole
 	case "item_stack":
 		c, _ := v.(*nbt.Compound)
 		s, err := a.game.Items.Decode(c)

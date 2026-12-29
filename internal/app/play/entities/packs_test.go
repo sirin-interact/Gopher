@@ -214,7 +214,8 @@ func TestLooksOnTheWire(t *testing.T) {
 		"CustomName": "Berta", "Age": int32(-20), "powered": int8(1), "ignited": int8(1), "Size": int32(2), "carriedBlockState": "minecraft:dirt", "Sheared": int8(1),
 		"anger_end_time": int64(700), "PuffState": int32(2), "Sleeping": int8(1), "GotFish": int8(1), "Moistness": int32(9), "DarkTicksRemaining": int32(8),
 		"Trusting": int8(1), "state": "scared", "weather_state": "exposed", "PlayerCreated": int8(1), "BatFlags": int8(1), "IsImmuneToZombification": int8(1),
-		"immovable": int8(1), "item": nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(1)), "dangerous": int8(1), "Command": "say", "LastOutput": "done",
+		"immovable": int8(1), "item": nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(1)), "dangerous": int8(1), "profile": nbt.NewCompound().Put("name", "Alice"), "description": "sells hay", "custom_particle": nbt.NewCompound().Put("type", "minecraft:flame"),
+		"Command": "say", "LastOutput": "done",
 		"DisplayState": "minecraft:dirt", "DisplayOffset": int32(3),
 	}
 	special := map[key.Key]map[string]any{
@@ -323,7 +324,7 @@ func TestPaintedLooksAreSaved(t *testing.T) {
 				"DATA_CUSTOM_NAME": {}, "DATA_CLIENT_FLAGS": {int8(5)}, "DATA_PUMPKIN_ID": {int8(0)}, "DATA_COLOR_ID": {int8(3)}, "DATA_BEAM_TARGET": {&geom.BlockPos{X: 1, Y: 2, Z: 3}},
 				"DATA_OWNERUUID_ID": {&entity.UUID{1, 2}}, "DATA_ID_CUSTOM_DISPLAY_BLOCK": {dirt}, "DATA_ID_COMMAND_NAME": {"say"}, "DATA_ID_LAST_OUTPUT": {text.Text{Value: "done"}},
 				"DATA_ANGER_END_TIME": {int64(77)}, "DATA_ATTACH_FACE_ID": {geom.North}, "DATA_DIRECTION": {geom.North},
-				"DATA_COLOR": {uint8(3)}, "DATA_PARTICLE": {nbt.NewCompound().Put("type", "minecraft:flame")},
+				"DATA_COLOR": {uint8(3)}, "DATA_PROFILE": {nbt.NewCompound().Put("name", "Alice")}, "DATA_DESCRIPTION": {&text.Text{Value: "sells hay"}}, "DATA_PARTICLE": {nbt.NewCompound().Put("type", "minecraft:flame")},
 				"DATA_TYPE": {int32(0), int32(1)}, "DATA_TYPE_ID": {int32(1)}, "FROM_BUCKET": {true},
 			}
 			seen := map[string]bool{}
