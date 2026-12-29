@@ -12,7 +12,6 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import io.papermc.paper.entity.PlayerGiveResult;
 import io.papermc.paper.math.Position;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
@@ -23,7 +22,6 @@ import org.bukkit.block.sign.Side;
 import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Firework;
 import org.bukkit.entity.FishHook;
-import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
@@ -56,29 +54,6 @@ public final class RarePlayer {
     }
 
     // ---- items ----
-
-    private record Given(Collection<ItemStack> leftovers, Collection<Item> drops) implements PlayerGiveResult {}
-
-    /** What has no room falls to the ground, where only this player can take it at first. */
-    public static PlayerGiveResult give(HostEntity self, Collection<ItemStack> items, boolean drop) {
-        Player player = (Player) self;
-        List<ItemStack> left = new ArrayList<>();
-        List<Item> dropped = new ArrayList<>();
-        for (ItemStack item : items) {
-            if (item == null || item.isEmpty()) {
-                throw new IllegalArgumentException("cannot give nothing");
-            }
-            left.addAll(player.getInventory().addItem(item.clone()).values());
-        }
-        for (ItemStack item : drop ? left : List.<ItemStack>of()) {
-            dropped.add(self.getWorld().dropItem(player.getEyeLocation().subtract(0, 0.3, 0), item, thing -> {
-                thing.setThrower(player.getUniqueId());
-                thing.setOwner(player.getUniqueId());
-                thing.setPickupDelay(0);
-            }));
-        }
-        return new Given(left, dropped);
-    }
 
     public static FishHook getFishHook(HostEntity self) {
         return Live.entities().byId(number(self, "cast")) instanceof FishHook hook ? hook : null;

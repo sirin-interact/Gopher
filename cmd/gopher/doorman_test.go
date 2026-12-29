@@ -100,6 +100,7 @@ func talkToTraveller(r *running) {
 			}
 		}})
 	r.says("links with https://bugs.example")
+	r.says("Traveller shows nothing")
 	r.says("Traveller comes aside")
 	for _, line := range []string{"the word is swordfish, Traveller", "called with marlin, same: true", "no ticket: true", "ticket 42",
 		"pack SUCCESSFULLY_LOADED 00000000-0000-0001-0000-000000000002", "listens to [doorman:bell]", "guest Traveller rings dong after ding"} {

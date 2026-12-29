@@ -29,7 +29,7 @@ func adopt[T any](to, before, now *T, names ...string) {
 // server runs. Tick goroutine only.
 func (g *Game) Reconfigure(before, now *Options) {
 	adopt(&g.opt, before, now, "SaveEvery", "Mode", "ForceMode", "SpawnProtection", "NoCollisions", "Unknown", "QuietConsole", "QuietRemote",
-		"Enforced", "VanillaOrders", "SilentOrders", "Books", "Obituaries", "DoublingPortals", "Hidden", "SharedTime", "Ways")
+		"Enforced", "VanillaOrders", "SilentOrders", "Books", "Obituaries", "DoublingPortals", "Hidden", "SharedTime", "Ways", "OpLevel")
 	g.hide()
 	g.opt.Permissions, g.opt.World = now.Permissions, now.World
 	if before.PauseAfter != now.PauseAfter {
@@ -51,8 +51,9 @@ func (g *Game) Reconfigure(before, now *Options) {
 	g.entities.Reconfigure()
 	g.blocks.Reconfigure()
 	g.commands.Reconfigure(g.opt.QuietConsole, g.opt.Unknown, g.opt.Ways)
+	g.commands.SetOpLevel(g.opt.OpLevel)
 	if g.api != nil {
-		g.api.Reconfigure(g.opt.QuietRemote, g.opt.Unknown)
+		g.api.Reconfigure(g.opt.QuietRemote, g.opt.Unknown, g.opt.OpLevel)
 	}
 	for _, p := range g.people {
 		p.session.Promoted() // permissions decide about its commands

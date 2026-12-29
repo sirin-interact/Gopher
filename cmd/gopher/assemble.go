@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -98,6 +99,7 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 	})
 	levels, worlds, players := g.Parts()
 	var far *remote
+	var manager *managed
 	var asked *net.UDPConn
 	return &server.Game{
 		Boot: boot, Levels: levels, Worlds: worlds, Players: players,
@@ -109,13 +111,18 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 				return err
 			}
 			s.log.Infof("Players can connect to %s", links.network.Addr())
-			far, asked = s.listenRemote(g.Remote), s.listenQuery()
+			far, asked, manager = s.listenRemote(g.Remote), s.listenQuery(), s.listenManager(g, links.network)
 			return nil
 		},
 		Serve: func(ctx context.Context) error {
 			defer report()
 			if far != nil {
 				go far.serve(ctx, s.log)
+			}
+			var last sync.WaitGroup
+			defer last.Wait()
+			if manager != nil {
+				last.Go(func() { manager.serve(ctx, s.log) })
 			}
 			go s.lookForUpdates(ctx)
 			if s.chatKeys != nil {
@@ -299,7 +306,7 @@ func (s *site) packetRules() map[int32]network.Rule {
 func (s *site) loginOptions() login.Options {
 	c, d := s.settings, s.data
 	o := login.Options{
-		Data: d, Packets: s.packetID, Transfers: c.AcceptsTransfers, AnyName: !c.CheckNames, Threshold: c.CompressionThreshold, Brand: brand,
+		Data: d, Packets: s.packetID, Transfers: func() bool { return s.current.Load().AcceptsTransfers }, AnyName: !c.CheckNames, Threshold: c.CompressionThreshold, Brand: brand,
 		Pack: c.ResourcePack, OutdatedClient: c.Kick.OutdatedClient, OutdatedServer: c.Kick.OutdatedServer,
 		Custom: func(name, entry key.Key) bool {
 			r := d.Reg[name]

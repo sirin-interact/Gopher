@@ -670,7 +670,7 @@ event 35 PlayerInteractEntity main cancel E1 { p player; id entity; hand u8; at 
 event 36 WorldLoad main E1 { w world; }
 // tips are what clients show beside the words, in the same order. An empty one shows nothing, and so do words that have none.
 event 37 AsyncTabComplete async cancel E1 { sender entity; line str; mut done bool; mut list list<str>; mut tips list<text>; }
-event 38 AsyncPlayerPreLogin async E1 { mut profile Profile; address str; host str; transferred bool; mut result u8; mut kick text; }
+event 38 AsyncPlayerPreLogin async E1 { mut profile Profile; address str; host str; transferred bool; mut result u8; mut kick text; id i32; }
 event 39 EntityDeath main cancel E1 { id entity; type i32; by entity; direct entity; at opt<Loc>; mut drops list<item>; mut xp i32; mut health f64; mut cry DeathCry; }
 event 40 SignChange main cancel E1 { p player; w world; block pos; front bool; mut lines list<text>; }
 event 41 InventoryMoveItem main cancel E1 { from inv; to inv; mut it item; pull bool; }

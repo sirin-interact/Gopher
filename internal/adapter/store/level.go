@@ -561,6 +561,9 @@ func (l *Level) saved(dim, name key.Key) (*nbt.Compound, error) {
 		root, err = readNBT(other, "data")
 	}
 	if errors.Is(err, fs.ErrNotExist) {
+		if l.layout.old && name == border {
+			return l.oldBorder(dim), nil
+		}
 		return nil, nil
 	}
 	if err != nil {
@@ -596,6 +599,9 @@ func (l *Level) putSaved(dim, name key.Key, data *nbt.Compound) error {
 	} else {
 		path, _ := l.layout.file(dim, name)
 		err = l.putNBT(path, "", nbt.NewCompound().Put("DataVersion", l.version).Put("data", data))
+		if err == nil && l.layout.old && name == border {
+			err = l.dropOldBorder(dim)
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("saved data %s: %w", name, err)

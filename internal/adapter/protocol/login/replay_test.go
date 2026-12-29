@@ -133,7 +133,7 @@ func FuzzAccept(f *testing.F) {
 		for _, proxy := range []Forwarder{nil, auth.Velocity{Secret: []byte("s")}, auth.Bungee{}} {
 			for _, online := range []bool{false, true} {
 				o := options(v)
-				o.Online, o.Proxy, o.Threshold, o.Transfers = online, proxy, 64, true
+				o.Online, o.Proxy, o.Threshold, o.Transfers = online, proxy, 64, func() bool { return true }
 				servers = append(servers, newServer(f, o))
 			}
 		}

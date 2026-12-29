@@ -153,6 +153,8 @@ type LoginAttempt struct {
 	Host        string
 	Transferred bool
 	Online      bool
+	// Cookie asks the client for something it keeps, nil for nothing. Any goroutine may do so, but only while Admit runs.
+	Cookie func(key.Key) ([]byte, error)
 }
 
 type Admission struct {
