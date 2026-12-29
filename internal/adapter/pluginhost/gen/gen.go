@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x635e082f1c995e53
+const Schema uint64 = 0x1b364376c5f56334
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -133,6 +133,9 @@ func readCauldron(args *msg.Reader) plugapi.Cauldron    { return plugapi.Cauldro
 
 func writePaceChange(res *msg.Writer, v plugapi.PaceChange) { res.U8(uint8(v)) }
 func readPaceChange(args *msg.Reader) plugapi.PaceChange    { return plugapi.PaceChange(args.Enum(6)) }
+
+func writeOld(res *msg.Writer, v plugapi.Old) { res.U8(uint8(v)) }
+func readOld(args *msg.Reader) plugapi.Old    { return plugapi.Old(args.Enum(6)) }
 
 func writeFuse(res *msg.Writer, v plugapi.Fuse) { res.U8(uint8(v)) }
 func readFuse(args *msg.Reader) plugapi.Fuse    { return plugapi.Fuse(args.Enum(7)) }
@@ -841,6 +844,34 @@ func readPackInfo(args *msg.Reader) (v plugapi.PackInfo) {
 	return v
 }
 
+func writeDrawing(res *msg.Writer, v plugapi.Drawing) {
+	writeList(res, v.Blocks, writeBlockSet)
+	res.Bytes(v.Rest)
+}
+
+func readDrawing(args *msg.Reader) (v plugapi.Drawing) {
+	v.Blocks = readList(args, 16, readBlockSet)
+	v.Rest = args.Bytes()
+	return v
+}
+
+func writeNewChunk(res *msg.Writer, v plugapi.NewChunk) {
+	res.I32(v.X)
+	res.I32(v.Z)
+	writeList(res, v.Blocks, (*msg.Writer).Bytes)
+	writeList(res, v.Biomes, (*msg.Writer).Bytes)
+	res.Bytes(v.Tiles)
+}
+
+func readNewChunk(args *msg.Reader) (v plugapi.NewChunk) {
+	v.X = args.I32()
+	v.Z = args.I32()
+	v.Blocks = readList(args, 4, (*msg.Reader).Bytes)
+	v.Biomes = readList(args, 4, (*msg.Reader).Bytes)
+	v.Tiles = args.Bytes()
+	return v
+}
+
 func writeWebLink(res *msg.Writer, v plugapi.WebLink) {
 	res.U8(v.Kind)
 	writeOpt(res, v.Title, (*msg.Writer).Text)
@@ -1171,7 +1202,7 @@ var ops = [902]Op{
 	580: {Name: "block.power", Thread: Sync, Oneway: false, run: opBlockPower},
 	581: {Name: "block.lid", Thread: Main, Oneway: false, run: opBlockLid},
 	582: {Name: "block.fertilize", Thread: Main, Oneway: false, run: opBlockFertilize},
-	583: {Name: "world.tree", Thread: Main, Oneway: false, run: opWorldTree},
+	583: {Name: "world.tree", Thread: Sync, Oneway: false, run: opWorldTree},
 	600: {Name: "map.create", Thread: Main, Oneway: false, run: opMapCreate},
 	601: {Name: "map.info", Thread: Sync, Oneway: false, run: opMapInfo},
 	602: {Name: "map.set", Thread: Sync, Oneway: false, run: opMapSet},
@@ -1216,7 +1247,11 @@ var ops = [902]Op{
 	703: {Name: "data.renew", Thread: Sync, Oneway: false, run: opDataRenew},
 	704: {Name: "data.packs", Thread: Sync, Oneway: false, run: opDataPacks},
 	705: {Name: "data.enable", Thread: Main, Oneway: false, run: opDataEnable},
+	890: {Name: "data.fix", Thread: Sync, Oneway: false, run: opDataFix},
+	891: {Name: "world.draw", Thread: Sync, Oneway: false, run: opWorldDraw},
+	892: {Name: "world.remake", Thread: Sync, Oneway: false, run: opWorldRemake},
 	740: {Name: "server.restart", Thread: Free, Oneway: true, run: opServerRestart},
+	893: {Name: "server.turn", Thread: Free, Oneway: true, run: opServerTurn},
 	800: {Name: "guest.dialog", Thread: Free, Oneway: true, run: opGuestDialog},
 	801: {Name: "guest.pack", Thread: Free, Oneway: true, run: opGuestPack},
 	802: {Name: "guest.payload", Thread: Free, Oneway: true, run: opGuestPayload},
@@ -4154,11 +4189,62 @@ func opDataEnable(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return err
 }
 
+func opDataFix(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	kind, from, thing := args.U8(), args.I32(), args.Bytes()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.DataFix(kind, from, thing)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bytes(ret)
+	return nil
+}
+
+func opWorldDraw(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, at, structure, name, seed := args.I32(), args.Pos(), args.Bool(), args.Str(), args.I64()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldDraw(w, at, structure, name, seed)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeOpt(res, ret, writeDrawing)
+	return nil
+}
+
+func opWorldRemake(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, seed, x, z := args.I32(), readOpt(args, (*msg.Reader).I64), readList(args, 4, (*msg.Reader).I32), readList(args, 4, (*msg.Reader).I32)
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldRemake(w, seed, x, z)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeNewChunk)
+	return nil
+}
+
 func opServerRestart(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	if err := args.End(); err != nil {
 		return err
 	}
 	err := core.ServerRestart()
+	res.Reset()
+	return err
+}
+
+func opServerTurn(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.ServerTurn()
 	res.Reset()
 	return err
 }
@@ -4518,6 +4604,7 @@ const (
 	CallDump         uint16 = 14
 	CallOpChanged    uint16 = 15
 	CallGenerator    uint16 = 16
+	CallTurn         uint16 = 894
 )
 
 var calls = map[uint16]string{
@@ -4541,6 +4628,7 @@ var calls = map[uint16]string{
 	CallDump:         "dump",
 	CallOpChanged:    "opChanged",
 	CallGenerator:    "generator",
+	CallTurn:         "turn",
 }
 
 var _ plugapi.Host = Client{}
@@ -4753,6 +4841,15 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	}
 	ret := readOpt(args, (*msg.Reader).Str)
 	return ret, c.T.End(args)
+}
+
+func (c Client) Turn() error {
+	c.T.Begin()
+	args, err := c.T.Call(CallTurn)
+	if err != nil {
+		return err
+	}
+	return c.T.End(args)
 }
 
 var events = [487]Event{

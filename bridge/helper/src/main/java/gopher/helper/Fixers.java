@@ -7,7 +7,12 @@ import static gopher.helper.Reflect.game;
 import static gopher.helper.Reflect.getStatic;
 import static gopher.helper.Reflect.type;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Collection;
+import java.util.Optional;
 import java.util.Set;
+import java.util.StringJoiner;
+import java.util.TreeSet;
 
 /** The game's own upgrades of saved data. They work without the registries. */
 final class Fixers {
@@ -17,6 +22,13 @@ final class Fixers {
     private static final String CONTEXT = "__context";
     /** What the game itself drops when it saves an upgraded chunk. */
     private static final String[] LEFT_OVER = {CONTEXT, "ToBeTicked", "LiquidsToBeTicked", "CarvingMasks"};
+
+    private static final byte BLOCK = 0;
+    private static final byte ITEM = 1;
+    private static final byte BIOME = 2;
+    private static final byte BLOCK_ENTITY = 3;
+    private static final byte ENTITY = 4;
+    private static final byte CHUNK = 5;
 
     private final Object fixer;
     private final int current;
@@ -47,6 +59,65 @@ final class Fixers {
         Object upgraded = call(getStatic(game("util.datafix.DataFixTypes"), type), "updateToCurrentVersion", fixer, tag, from);
         call(upgraded, "putInt", "DataVersion", current);
         return upgraded;
+    }
+
+    /** Upgrades something that is not in a file of its own. The kinds are those of the core, and the first three of them are texts. */
+    byte[] thing(byte kind, byte[] thing, int from) {
+        String text = kind < BLOCK_ENTITY ? new String(thing, StandardCharsets.UTF_8) : null;
+        return switch (kind) {
+            case BLOCK -> blockText(renew("BLOCK_STATE", blockTag(text), from)).getBytes(StandardCharsets.UTF_8);
+            case ITEM, BIOME -> textOf(renew(kind == ITEM ? "ITEM_NAME" : "BIOME", tagOf(text), from)).getBytes(StandardCharsets.UTF_8);
+            case BLOCK_ENTITY -> Nbt.write(renew("BLOCK_ENTITY", Nbt.read(thing), from));
+            case ENTITY -> Nbt.write(renew("ENTITY_TREE", Nbt.read(thing), from));
+            case CHUNK -> Nbt.write(chunk(Nbt.read(thing), from, "minecraft:overworld", ""));
+            default -> throw new IllegalArgumentException("there is no kind " + kind);
+        };
+    }
+
+    private Object renew(String type, Object tag, int from) {
+        Object old = construct(type("com.mojang.serialization.Dynamic"), getStatic(game("nbt.NbtOps"), "INSTANCE"), tag);
+        return call(call(fixer, "update", getStatic(game("util.datafix.fixes.References"), type), old, from, current), "getValue");
+    }
+
+    private static Object tagOf(String text) {
+        return callStatic(game("nbt.StringTag"), "valueOf", text);
+    }
+
+    private static String textOf(Object tag) {
+        return ((Optional<?>) call(tag, "asString")).map(Object::toString).orElse("");
+    }
+
+    /** Turns minecraft:oak_log[axis=x] into the form that chunks had. */
+    private static Object blockTag(String text) {
+        int bracket = text.indexOf('[');
+        Object tag = construct(game("nbt.CompoundTag"));
+        call(tag, "putString", "Name", bracket < 0 ? text : text.substring(0, bracket));
+        if (bracket >= 0 && text.indexOf('=') > 0) {
+            Object properties = construct(game("nbt.CompoundTag"));
+            for (String property : text.substring(bracket + 1, text.lastIndexOf(']')).split(",")) {
+                String[] pair = property.split("=", 2);
+                call(properties, "putString", pair[0].strip(), pair[1].strip());
+            }
+            call(tag, "put", "Properties", properties);
+        }
+        return tag;
+    }
+
+    /** Blocks without properties are only a name since 26.3, and the keys have changed. */
+    private static String blockText(Object tag) {
+        if (!game("nbt.CompoundTag").isInstance(tag)) {
+            return textOf(tag);
+        }
+        String name = Nbt.string(tag, "Name").isEmpty() ? Nbt.string(tag, "id") : Nbt.string(tag, "Name");
+        Object properties = Nbt.compound(tag, "Properties") == null ? Nbt.compound(tag, "properties") : Nbt.compound(tag, "Properties");
+        if (properties == null) {
+            return name;
+        }
+        StringJoiner pairs = new StringJoiner(",", "[", "]").setEmptyValue("");
+        for (Object key : new TreeSet<>((Collection<?>) call(properties, "keySet"))) {
+            pairs.add(key + "=" + Nbt.string(properties, (String) key));
+        }
+        return name + pairs;
     }
 
     /** Statistics are the only upgraded data in JSON. */

@@ -107,7 +107,7 @@ public final class StrangerPlugin extends JavaPlugin {
             Object sources = official.getClass().getMethod("damageSources").invoke(official);
             Object source = sources.getClass().getMethod("generic").invoke(sources);
             Object done = official.getClass().getMethod("hurtOrSimulate", source.getClass(), float.class).invoke(official, source, 4f);
-            return done + " " + cow.getHealth() + " " + cow.getLastDamageCause().getCause();
+            return done + " " + cow.getHealth();
         });
         cow.remove();
         Entity back = Bukkit.getEntityFactory().createEntitySnapshot(saved).createEntity(at);

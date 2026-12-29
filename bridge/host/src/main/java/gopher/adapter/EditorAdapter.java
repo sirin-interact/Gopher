@@ -36,12 +36,16 @@ import org.bukkit.inventory.ItemStack;
 /** What a plugin that edits worlds asks of the inside of a server, answered by the core. Types of the plugin are Object here. */
 public class EditorAdapter {
     private static final List<String> CONTENTS = List.of("Items", "item", "RecordItem", "Book", "LootTable", "LootTableSeed");
+    private static final String STRUCTURE_BLOCK = "minecraft:structure_block";
+    private static final int HIGHEST_OPERATOR = 28; // the number of the event that makes a client think so
     private static Supplier<? extends EditorAccess> accesses;
     private static Supplier<? extends EditorMaterial> materials;
+    private static EditorFixer fixer;
 
-    static void parts(Supplier<? extends EditorAccess> access, Supplier<? extends EditorMaterial> material) {
+    static void parts(Supplier<? extends EditorAccess> access, Supplier<? extends EditorMaterial> material, EditorFixer fixing) {
         accesses = access;
         materials = material;
+        fixer = fixing;
     }
 
     private static String translation(String material) {
@@ -49,7 +53,7 @@ public class EditorAdapter {
         return type == null ? material : type.translationKey();
     }
 
-    /** Biomes are the only registry that such a plugin leaves to its adapter and that we have. */
+    /** What such a plugin leaves to its adapter. */
     public void initializeRegistries() {
         Registry.BIOME.forEach(biome -> {
             String id = biome.getKey().toString();
@@ -57,6 +61,7 @@ public class EditorAdapter {
                 Editor.addBiome(id);
             }
         });
+        EditorNature.register();
     }
 
     // ---- blocks ----
@@ -216,15 +221,42 @@ public class EditorAdapter {
         return Editor.item(template.string("id"), components == null ? Compound.EMPTY : components, stack.getAmount());
     }
 
-    // ---- what there is nothing for ----
+    // ---- what the code of the game makes ----
 
-    /** Data of other versions stays as it is. */
     public Object getDataFixer() {
-        return null;
+        return fixer;
     }
 
-    /** Only an invisible structure block is ever shown this way, to draw a selection. */
-    public void sendFakeNBT(Player player, Object at, Object tag) {}
+    public boolean generateTree(Object type, World world, Object session, Object at) {
+        return EditorNature.tree(Editor.keyOf(type), (HostWorld) world, session, at);
+    }
 
-    public void sendFakeOP(Player player) {}
+    public boolean generateFeature(Object type, World world, Object session, Object at) {
+        return EditorNature.draw(false, Editor.keyOf(type), (HostWorld) world, session, at);
+    }
+
+    public boolean generateStructure(Object type, World world, Object session, Object at) {
+        return EditorNature.draw(true, Editor.keyOf(type), (HostWorld) world, session, at);
+    }
+
+    public boolean regenerate(World world, Object region, Object extent, Object options) {
+        return EditorNature.regenerate((HostWorld) world, region, extent, options);
+    }
+
+    // ---- what only one player sees ----
+
+    /** An invisible structure block, whose frame shows a selection. */
+    public void sendFakeNBT(Player player, Object at, Object tag) {
+        Compound data = Editor.data(tag);
+        Live.core().playerFakeTile(player.getEntityId(), Editor.x(at), Editor.y(at), Editor.z(at), STRUCTURE_BLOCK, NbtWriter.network(data));
+    }
+
+    public void sendFakeNBT(Player player, Object at, Object block, Object tag) {
+        sendFakeNBT(player, at, tag);
+    }
+
+    /** Clients show such frames only to operators. */
+    public void sendFakeOP(Player player) {
+        Live.core().playerStatus(player.getEntityId(), player.getEntityId(), HIGHEST_OPERATOR);
+    }
 }
