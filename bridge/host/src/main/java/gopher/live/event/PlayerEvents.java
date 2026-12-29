@@ -6,6 +6,7 @@ import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent;
 import com.destroystokyo.paper.event.player.PlayerTeleportEndGatewayEvent;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.tree.RootCommandNode;
+import gopher.boot.HostSettings;
 import gopher.gen.Action;
 import gopher.gen.BedResult;
 import gopher.gen.Events;
@@ -41,6 +42,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TranslatableComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -160,15 +162,22 @@ final class PlayerEvents {
     private static void quit(Events.PlayerQuit e) {
         HostPlayer player = Wire.player(e.p());
         Internals.leaving(player);
-        Component message = Wire.text(e.message());
+        Component usual = Wire.text(e.message());
+        Component message = HostSettings.QUIT_DISPLAYED ? displayed(usual, player.displayName()) : usual;
         PlayerQuitEvent event = new PlayerQuitEvent(player, message, QUITS[e.reason()]);
         EventBridge.call(e, event);
-        if (event.quitMessage() != message) {
+        if (event.quitMessage() != usual) {
             e.message(Wire.text(event.quitMessage()));
         }
         LoginEvents.closed(player);
         player.remember();
         Bars.left(player);
+    }
+
+    /** The message of the game with another name. */
+    private static Component displayed(Component message, Component name) {
+        return message instanceof TranslatableComponent text && text.arguments().size() == 1
+                ? text.arguments(name) : message;
     }
 
     private static void kick(Events.PlayerKick e) {

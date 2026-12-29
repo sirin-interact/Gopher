@@ -311,6 +311,21 @@ func TestRetractingPistonLeavesOtherBlocksAlone(t *testing.T) {
 	}
 }
 
+// The head of a piston that an explosion hits on its way takes the piston along.
+func TestExplosionsMakeNoHeadlessPistons(t *testing.T) {
+	for _, wanted := range []bool{false, true} {
+		s := newScene(t).floor()
+		s.l.settings.HeadlessPistons = wanted
+		s.put(p3(0, 1, 0), "piston[facing=east]")
+		s.put(p3(-1, 1, 0), "obsidian")
+		s.put(p3(0, 1, 1), "redstone_block")
+		s.until(5, "the stroke", func() bool { return s.l.movingAt(p3(1, 1, 0)) != nil })
+		s.l.explode(&explosion{at: geom.Vec3{X: 1.9, Y: 1.5, Z: 0.5}, power: 1.2})
+		s.run(4)
+		s.expect(p3(0, 1, 0), map[bool]string{false: "air", true: "piston[extended=true]"}[wanted])
+	}
+}
+
 // guard forbids pistons to touch some places.
 type guard struct {
 	Quiet

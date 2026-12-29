@@ -349,6 +349,11 @@ public abstract class HostWorld implements World {
     }
 
     @Override
+    public int getTileEntityCount() {
+        return (int) number("blockEntities");
+    }
+
+    @Override
     public void loadChunk(Chunk chunk) {
         loadChunk(chunk.getX(), chunk.getZ(), true);
     }
@@ -1019,8 +1024,25 @@ public abstract class HostWorld implements World {
         if (!has(rule)) {
             throw new IllegalArgumentException("No world has the game rule " + rule.getKey());
         }
-        String value = Live.core().worldRule(id(), rule.getKey().toString());
+        return read(rule, Live.core().worldRule(id(), rule.getKey().toString()));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T read(GameRule<T> rule, String value) {
         return (T) (rule.getType() == Boolean.class ? (Object) Boolean.valueOf(value) : Integer.valueOf(value));
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T> T getGameRuleDefault(GameRule<T> rule) {
+        LegacyGameRule view = LegacyGameRule.of(rule);
+        if (view != null) {
+            return (T) view.toLegacy().apply(getGameRuleDefault(view.modern()));
+        }
+        if (!has(rule)) {
+            throw new IllegalArgumentException("No world has the game rule " + rule.getKey());
+        }
+        return read(rule, Live.core().serverRuleDefault(rule.getKey().toString()));
     }
 
     @Override

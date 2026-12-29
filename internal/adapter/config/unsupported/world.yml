@@ -4,10 +4,6 @@ collisions:
   allow-player-cramming-damage: false
   allow-vehicle-collisions: true
   fix-climbing-bypassing-cramming-rule: false
-command-blocks:
-  force-follow-perm-level: true
-  permissions-level: 2
-  time-format-pattern: default
 entities:
   armor-stands:
     do-collision-entity-lookups: true
@@ -124,6 +120,3 @@ tick-rates:
   container-update: 1
 unsupported-settings:
   fix-invulnerable-end-crystal-exploit: true
-  ticking:
-    block-entities: true
-    chunks: true

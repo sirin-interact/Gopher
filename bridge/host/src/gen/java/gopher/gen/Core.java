@@ -2873,4 +2873,22 @@ public final class Core {
         req.i32(p);
         port.call(811);
     }
+
+    /** Op 900, free. */
+    public Usage serverUsage() {
+        Stack.check(900);
+        Port port = link.port(Link.FREE);
+        In ans = port.call(900);
+        return Usage.read(ans);
+    }
+
+    /** Op 901, sync. */
+    public String serverRuleDefault(String name) {
+        Stack.check(901);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.str(name);
+        In ans = port.call(901);
+        return ans.str();
+    }
 }

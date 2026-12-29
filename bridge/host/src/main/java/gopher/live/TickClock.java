@@ -2,28 +2,41 @@ package gopher.live;
 
 /** Ticks per second over the last one, five and fifteen minutes. */
 final class TickClock {
-    private static final long[] SPANS = {60_000_000_000L, 300_000_000_000L, 900_000_000_000L};
-    private static final double WANTED = 20;
+    private static final int[] SPANS = {60, 300, 900};
+    private static final int LONGEST = SPANS[SPANS.length - 1];
+    private static final int WANTED = 20;
     private static final double SECOND = 1e9;
 
-    private final double[] averages = {WANTED, WANTED, WANTED};
-    private long last;
+    /** When each group of ticks that should take a second began. */
+    private final long[] began = new long[LONGEST + 1];
+    private int ticks;
+    private int groups;
 
-    /** Each tick counts as much as it took of the span. Older ones fade away. */
-    synchronized void tick() {
-        long now = System.nanoTime();
-        if (last != 0) {
-            long took = Math.max(1, now - last);
-            double rate = Math.min(WANTED, SECOND / took);
-            for (int i = 0; i < SPANS.length; i++) {
-                double weight = Math.exp(-(double) took / SPANS[i]);
-                averages[i] = averages[i] * weight + rate * (1 - weight);
-            }
+    void tick() {
+        tick(System.nanoTime());
+    }
+
+    /** Only whole groups count, because a tick that comes late is followed by one that comes early. */
+    synchronized void tick(long now) {
+        if (ticks++ % WANTED == 0) {
+            began[groups++ % began.length] = now;
         }
-        last = now;
     }
 
     synchronized double[] averages() {
-        return averages.clone();
+        double[] averages = new double[SPANS.length];
+        for (int i = 0; i < SPANS.length; i++) {
+            averages[i] = rate(Math.min(SPANS[i], groups - 1));
+        }
+        return averages;
+    }
+
+    private double rate(int seconds) {
+        if (seconds < 1) {
+            return WANTED;
+        }
+        int last = groups - 1;
+        long took = Math.max(1, began[last % began.length] - began[(last - seconds) % began.length]);
+        return Math.min(WANTED, seconds * WANTED * SECOND / took);
     }
 }

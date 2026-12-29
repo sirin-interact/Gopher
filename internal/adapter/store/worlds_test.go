@@ -216,3 +216,63 @@ func TestWorldsFromBefore261(t *testing.T) {
 		t.Errorf("got %s and %s, %v", folder, belongs, err)
 	}
 }
+
+// The spawn of a new world is chosen when its chunks can be made, which may be only after the next start.
+func TestWorldsWithoutASpawnStayNew(t *testing.T) {
+	for _, version := range []int32{4671, 5141} {
+		o := Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, version), New: &NewWorld{}}
+		l, info := openLevel(t, o)
+		s, err := l.AddWorld(arena(t, 1))
+		must(t, err)
+		info.Dimensions = append(info.Dimensions, s.Dimension)
+		info.Raw.PutBool("initialized", true)
+		must(t, l.Save(info))
+		must(t, l.Close())
+		l, _ = openLevel(t, o)
+		if s, err = l.AddWorld(arena(t, 1)); err != nil || s.State.Begun {
+			t.Errorf("version %d: got %+v, %v", version, s, err)
+		}
+	}
+}
+
+// Whatever is wrong with the folder of a plugin's world, the level itself is saved.
+func TestABrokenWorldDoesNotStopTheLevel(t *testing.T) {
+	for _, version := range []int32{4671, 5141} {
+		o := Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, version), New: &NewWorld{}}
+		l, info := openLevel(t, o)
+		var names []string
+		for i := range 4 {
+			w := arena(t, 1)
+			w.Name = fmt.Sprintf("arena%d", i)
+			w.Key = key.MC(w.Name)
+			s, err := l.AddWorld(w)
+			must(t, err)
+			info.Dimensions = append(info.Dimensions, s.Dimension)
+			file := filepath.Join(l.layout.root(w.Key), "level.dat")
+			if version == 5141 {
+				file = l.layout.own(w.Key, overrides)
+			}
+			names = append(names, file)
+		}
+		for _, name := range names[1:] {
+			must(t, os.MkdirAll(filepath.Join(name+".tmp", "x"), 0o755))
+		}
+		info.GameTime = 1234
+		if err := l.Save(info); err == nil {
+			t.Errorf("version %d: nobody hears of the trouble", version)
+		}
+		for _, name := range []string{filepath.Join(o.Dir, "level.dat"), names[0]} {
+			root, err := ReadNBT(name)
+			must(t, err)
+			data, ok := root.Compound("Data")
+			field := "Time"
+			if !ok {
+				data, _ = root.Compound("data")
+				field = "game_time"
+			}
+			if at, _ := data.Int64(field); at != 1234 {
+				t.Errorf("version %d: %s has the time %d", version, name, at)
+			}
+		}
+	}
+}

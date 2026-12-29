@@ -608,7 +608,11 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public CompletableFuture<byte[]> retrieveCookie(NamespacedKey key) {
-        return isGone() ? CompletableFuture.completedFuture(null) : Live.cookies().ask(getEntityId(), key);
+        CompletableFuture<byte[]> answer = Live.cookies().ask(getEntityId(), key);
+        if (isGone()) { // perhaps just now
+            Live.cookies().forget(getEntityId());
+        }
+        return answer;
     }
 
     @Override

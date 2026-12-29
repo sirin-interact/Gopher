@@ -89,6 +89,7 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	counted, _ := saved.Compound(savedTally)
 	saved.Delete(savedTally)
 	p := &person{game: g.Game, body: body, tally: loadTally(counted, g.now), pearls: readPearls(saved)}
+	p.tally.force(g.opt.Forced)
 	body.Client, p.hand = p, g.hands.Of(body)
 	p.screen = container.NewScreen(g.book, p, carried, g.windowsOf(body))
 	if g.opt.Books != (container.BookLimit{}) {
@@ -256,8 +257,14 @@ func entersBlock(space *entity.Space, before, after geom.AABB) bool {
 }
 
 func (g bodies) Floats(l *tick.Level, e *entity.Entity) bool {
-	if p := g.personOf(e); p.body.Abilities.MayFly || p.body.Vehicle != 0 {
+	p := g.personOf(e)
+	if p.body.Abilities.MayFly {
 		return true
+	}
+	if p.body.Vehicle != 0 {
+		if e = g.entities.Hovering(p.body); e == nil {
+			return true
+		}
 	}
 	around := entity.Grow(e.Body.Box(), nearby, nearby, nearby)
 	from, to := command.BlockAt(geom.Vec3{X: around.Min.X, Y: around.Min.Y - below, Z: around.Min.Z}), command.BlockAt(around.Max)

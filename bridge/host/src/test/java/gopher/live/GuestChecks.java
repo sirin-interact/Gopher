@@ -15,6 +15,7 @@ import io.papermc.paper.connection.PlayerConfigurationConnection;
 import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent;
 import io.papermc.paper.event.connection.configuration.PlayerConnectionInitialConfigureEvent;
 import io.papermc.paper.event.connection.configuration.PlayerConnectionReconfigureEvent;
+import io.papermc.paper.event.player.AsyncPlayerSpawnLocationEvent;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -61,6 +62,11 @@ final class GuestChecks {
         @EventHandler
         public void on(AsyncPlayerConnectionConfigureEvent event) {
             hear("waits", event.getConnection());
+        }
+
+        @EventHandler
+        public void on(AsyncPlayerSpawnLocationEvent event) {
+            hear("lands", event.getConnection());
         }
 
         @EventHandler
@@ -207,6 +213,33 @@ final class GuestChecks {
         core.sendEverything(false);
         same(released + 2, uses(RELEASE));
         leaves(-9);
+    }
+
+    /** The events of a guest run on other threads, so the news that he is gone may be faster. */
+    public static void guestsWhoAreGoneStayAway() throws Exception {
+        core.sendEverything(true);
+        Ear ear = listening();
+        try {
+            leaves(-11);
+            arrives(-11, false);
+            arrives(-11, true);
+            elsewhere(() -> core.fire(Events.PlayerConfigured.NUMBER, out -> {
+                guest(out, -11);
+                out.bool(true);
+                out.i32(0);
+                for (double number : new double[] {1, 64, 1}) {
+                    out.f64(number);
+                }
+                out.f32(0);
+                out.f32(0);
+                out.opt(null, Out::bytes);
+            }));
+            same(List.of("Gwen is gone"), ear.heard);
+            same(null, Live.guests().find(-11));
+        } finally {
+            HandlerList.unregisterAll(ear);
+            core.sendEverything(false);
+        }
     }
 
     public static void guestsAreSentAway() throws InterruptedException {

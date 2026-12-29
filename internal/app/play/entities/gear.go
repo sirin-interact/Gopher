@@ -234,7 +234,7 @@ func (s *Entities) wireSetHas(b []byte, damage registry.ID) bool {
 
 // dress puts on what a being wears now and shows it to others.
 func (s *Entities) dress(e *entity.Entity, l *Living, now func(slot uint8) item.Stack) {
-	var changed []out.EquipmentSlot
+	var changed, seen []out.EquipmentSlot
 	var before []item.Stack
 	told := s.env.Listener.Dresses()
 	for slot := range gearSlots {
@@ -260,13 +260,21 @@ func (s *Entities) dress(e *entity.Entity, l *Living, now func(slot uint8) item.
 				l.modify(modifier{Modifier: out.Modifier{Key: b.Key, Amount: b.Amount, Op: b.Op}, id: b.Attribute, worn: slot + 1})
 			}
 		}
+		old := l.Gear[slot]
 		l.Gear[slot] = st
 		s.charm(l, slot, st)
 		changed = append(changed, out.EquipmentSlot{Slot: slot, Item: st})
+		if s.env.Seen == nil {
+			seen = changed
+		} else if look := s.env.Seen(st); !item.Equal(look, s.env.Seen(old)) {
+			seen = append(seen, out.EquipmentSlot{Slot: slot, Item: look})
+		}
 	}
 	l.dressed = true
 	if r := s.roomOf(e); changed != nil && r != nil && r.ents.ByID(e.ID) == e {
-		s.env.Audience.Watchers(e, &out.Equipment{ID: int32(e.ID), Slots: changed})
+		if len(seen) > 0 {
+			s.env.Audience.Watchers(e, &out.Equipment{ID: int32(e.ID), Slots: seen})
+		}
 		for _, x := range changed {
 			switch {
 			case x.Slot == MainHand || x.Slot == OffHand:
@@ -284,6 +292,16 @@ func (s *Entities) dress(e *entity.Entity, l *Living, now func(slot uint8) item.
 			s.env.Listener.Dressed(e, slots, before, now)
 		}
 	}
+}
+
+// Seen returns what others see of the equipment of a being. Any goroutine.
+func (s *Entities) Seen(worn []out.EquipmentSlot) []out.EquipmentSlot {
+	if s.env.Seen != nil {
+		for i := range worn {
+			worn[i].Item = s.env.Seen(worn[i].Item)
+		}
+	}
+	return worn
 }
 
 // rustle is the sound of something that is worn where it belongs. Nobody hears those who are still on their way into a level.

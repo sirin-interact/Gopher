@@ -172,6 +172,7 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 		return false
 	}
 	s.noteClick(p, e, "attack")
+	p.ready(s)
 	switch x := e.Logic.(type) {
 	case thing:
 		return false
