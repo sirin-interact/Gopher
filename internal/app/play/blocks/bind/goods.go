@@ -34,6 +34,8 @@ type Goods struct {
 	Log      blocks.Logger
 	// Treasure makes a map to a structure of an item in the loot of a container. It may be nil.
 	Treasure func(blocks.Place, item.Stack, loot.Treasure) item.Stack
+	// Found may change the loot of a container before that gets it. It may be nil.
+	Found func(at blocks.Place, by *entity.Entity, table key.Key, luck float32, list []item.Stack) []item.Stack
 	// Decided returns what the owner has decided about a level. It may be nil.
 	Decided func(*tick.Level) *blocks.Settings
 
@@ -787,6 +789,9 @@ func (g *Goods) Fill(at blocks.Place, table key.Key, seed int64, by *entity.Enti
 		g.complain(table, err)
 		return
 	}
+	if g.Found != nil {
+		list = g.Found(at, by, table, x.Luck, list)
+	}
 	var free []int
 	for i := range into.Len() {
 		if into.Get(i).Empty() {
@@ -794,6 +799,9 @@ func (g *Goods) Fill(at blocks.Place, table key.Key, seed int64, by *entity.Enti
 		}
 	}
 	for _, s := range list {
+		if s.Empty() {
+			continue
+		}
 		if len(free) == 0 {
 			return
 		}

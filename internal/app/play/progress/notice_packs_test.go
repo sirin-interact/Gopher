@@ -190,7 +190,7 @@ func TestPackNoticing(t *testing.T) {
 			{"husbandry/plant_seed", func(p *person, right bool) {
 				name := either(right, "wheat", "stone")
 				s.blocks.Put(at.X, at.Y, at.Z, name)
-				s.Ground(nil).Placing(&hand{p: p, main: s.stack("wheat_seeds", 1)}, blocks.Place{Level: s.level, Pos: at, State: s.state(name)}, 0, at, false)
+				s.Ground(nil).Placing(&hand{p: p, main: s.stack("wheat_seeds", 1)}, blocks.Place{Level: s.level, Pos: at, State: s.state(name)}, 0, nil, at, false)
 			}},
 			{"husbandry/wax_on", use("copper_block", "waxed_copper_block", "honeycomb")},
 			{"husbandry/wax_off", use("waxed_copper_block", "copper_block", "iron_axe")},

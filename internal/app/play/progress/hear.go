@@ -316,9 +316,9 @@ type ground struct {
 	s *Service
 }
 
-func (g ground) Placing(p blocks.Player, at blocks.Place, old registry.State, against geom.BlockPos, off bool) bool {
+func (g ground) Placing(p blocks.Player, at blocks.Place, old registry.State, more []blocks.Change, against geom.BlockPos, off bool) bool {
 	with := p.Held(off)
-	if !g.Listener.Placing(p, at, old, against, off) {
+	if !g.Listener.Placing(p, at, old, more, against, off) {
 		return false
 	}
 	st := g.s.of(p.Body())

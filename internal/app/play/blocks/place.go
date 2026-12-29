@@ -49,14 +49,14 @@ func (l *level) soaked(p pos, s state) state {
 	return t.Put(s, block.Waterlogged, t.Liquid(was) == block.Water && t.Fluid(was).Source)
 }
 
-// fitting finds the state a block takes at a place, and fails when it cannot stay there.
+// fitting finds the state a block takes at a place, and fails when it cannot stay there. It is air when there is none.
 func (l *level) fitting(c *placing, id registry.ID) (state, bool) {
 	k := &l.b.kinds[id]
 	s := l.soaked(c.at, k.base)
 	if k.place != nil {
 		var ok bool
 		if s, ok = k.place(l, c, s); !ok {
-			return s, false
+			return block.Air, false
 		}
 	}
 	if fit := l.kind(s); fit.stands != nil && !fit.stands(l, c.at, s) {

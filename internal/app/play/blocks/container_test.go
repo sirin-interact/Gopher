@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -445,7 +446,9 @@ type thief struct {
 	act func(from, to Place)
 }
 
-func (h *thief) Transferring(from, to Place, _ item.Stack, _ bool) bool {
+func (*thief) Wants() Frequent { return Transfers }
+
+func (h *thief) Transferring(from, to Place, _ *item.Stack, _ bool) bool {
 	h.act(from, to)
 	return true
 }
@@ -493,13 +496,36 @@ func TestIdleHoppersDoNotAllocate(t *testing.T) {
 	}
 }
 
+func TestBusyBlocksDoNotAllocateWithoutListeners(t *testing.T) {
+	s := newScene(t).floor()
+	west, east, water := p3(0, 1, 0), p3(1, 1, 0), p3(5, 1, 5)
+	s.put(west, "hopper[facing=east]")
+	s.put(east, "hopper[facing=west]")
+	s.stock(west, 0, "stone", 1)
+	s.run(20)
+	if n := testing.AllocsPerRun(100, func() { s.b.runBlockEntities(nil) }); n != 0 {
+		t.Errorf("a stone that hoppers pass to each other costs %v allocations", n)
+	}
+	if n := s.count(west) + s.count(east); n != 1 {
+		t.Errorf("%d stones", n)
+	}
+	thin := s.state("water[level=5]")
+	n := testing.AllocsPerRun(100, func() {
+		s.l.set(water, thin, 0)
+		s.l.spreadFluid(water, thin)
+	})
+	if s.l.get(water) == thin || n != 0 {
+		t.Errorf("water that dries up costs %v allocations", n)
+	}
+}
+
 // swapper changes what dispensers give.
 type swapper struct {
 	Quiet
 	act func(at Place, s *item.Stack)
 }
 
-func (w *swapper) Dispensing(at Place, s *item.Stack, _ *geom.Vec3) bool {
+func (w *swapper) Dispensing(at Place, _ *entity.Entity, s *item.Stack, _ *geom.Vec3) bool {
 	w.act(at, s)
 	return true
 }

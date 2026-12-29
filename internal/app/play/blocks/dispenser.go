@@ -1,6 +1,8 @@
 package blocks
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -8,7 +10,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-const dispenserDelay = 4
+const (
+	dispenserDelay = 4
+	equips         = "equip"
+)
 
 func updateDispenser(l *level, p pos, s state, _ registry.ID, _ bool) {
 	l.trigger(p, s, l.powered(p) || l.powered(block.Next(p, geom.Up)), 0)
@@ -26,8 +31,8 @@ func (l *level) trigger(p pos, s state, fed bool, how change) {
 	}
 }
 
-// chosenSlot picks one of the filled slots at random, or returns -1.
-func (l *level) chosenSlot(v Inventory) int {
+// chosenSlot picks one of the filled slots of a dispenser at random. It returns -1 without one, or when a listener does not want it.
+func (l *level) chosenSlot(p pos, s state, v Inventory) int {
 	slot, n := -1, 0
 	for i := range v.Len() {
 		if !empty(v.Get(i)) {
@@ -35,6 +40,15 @@ func (l *level) chosenSlot(v Inventory) int {
 				slot = i
 			}
 		}
+	}
+	if slot < 0 {
+		if l.b.env.Listener.Missing(l.place(p, s)) {
+			l.happen(p, "SOUND_DISPENSER_FAIL", 0, 0)
+		}
+		return -1
+	}
+	if x := v.Get(slot); !l.b.env.Listener.Choosing(l.place(p, s), slot, x) || l.get(p) != s || !item.Equal(v.Get(slot), x) {
+		return -1
 	}
 	return slot
 }
@@ -44,12 +58,9 @@ func tickDispenser(l *level, p pos, s state) {
 	if d == nil {
 		return
 	}
-	slot := l.chosenSlot(d.Inventory)
-	if slot < 0 {
-		l.happen(p, "SOUND_DISPENSER_FAIL", 0, 0)
-		return
+	if slot := l.chosenSlot(p, s, d.Inventory); slot >= 0 {
+		l.dispense(p, s, d, slot, l.b.dispenses)
 	}
-	l.dispense(p, s, d, slot, l.b.dispenses)
 }
 
 func (b *Blocks) dispenses(s item.Stack) *registry.Dispense {
@@ -64,9 +75,8 @@ func tickDropper(l *level, p pos, s state) {
 	if d == nil {
 		return
 	}
-	slot := l.chosenSlot(d.Inventory)
+	slot := l.chosenSlot(p, s, d.Inventory)
 	if slot < 0 {
-		l.happen(p, "SOUND_DISPENSER_FAIL", 0, 0)
 		return
 	}
 	way := l.b.table.Facing(s)
@@ -89,7 +99,11 @@ func (l *level) dispense(p pos, s state, d *Storage, slot int, how func(item.Sta
 	used := &dispensing{l: l, at: p, state: s, way: l.b.table.Facing(s)}
 	used.speed = used.throwSpeed()
 	given := single
-	allowed := l.b.env.Listener.Dispensing(l.place(p, s), &given, &used.speed)
+	var onto being
+	if slices.Contains(how(single).Kinds, equips) {
+		onto = l.b.env.Beings.Wearer(l.place(p, s), used.way, single)
+	}
+	allowed := l.b.env.Listener.Dispensing(l.place(p, s), onto, &given, &used.speed)
 	// The listener may have changed the content or taken the block away.
 	if given.Count = min(given.Count, 1); !allowed || empty(given) || l.get(p) != s || !item.Same(d.Inventory.Get(slot), single) {
 		return
@@ -254,7 +268,7 @@ func (d *dispensing) emptyBucket() bool {
 		}
 		fluid = k.water
 	}
-	if fluid != block.Air && (!d.l.inside(d.front()) || !d.l.empty(d.front(), fluid, d.stack)) {
+	if fluid != block.Air && (!d.l.inside(d.front()) || !d.l.empty(d.front(), fluid, d.stack, func() {})) {
 		return false
 	}
 	d.spend(one(k.bucket))
@@ -307,7 +321,7 @@ func (d *dispensing) ignite() bool {
 	ok := true
 	switch fire := l.fireAt(at); {
 	case l.kind(s).is(explosive):
-		if ok = l.prime(at, nil, primeFuse); ok {
+		if ok = l.lights(at, s, FuseByDispenser, nil, d.at) && l.prime(at, nil, primeFuse); ok {
 			l.set(at, block.Air, notify)
 		}
 	case l.kind(s).is(burnable) && !t.Is(s, block.Lit) && !t.Is(s, block.Waterlogged):

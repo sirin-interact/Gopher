@@ -42,7 +42,8 @@ func (b beings) Bursting(e *entity.Entity, p *entities.Player, victim *entity.En
 	if !b.bus.Wants(event.KindShatter) {
 		return
 	}
-	v := event.Shatter{P: idOfPlayer(p), ID: idOf(e), Hit: idOf(victim), N: x.N, On: x.Shown, Kind_: int32(x.Kind)}
+	_, at, face := landing(e)
+	v := event.Shatter{P: idOfPlayer(p), ID: idOf(e), Hit: idOf(victim), Block: at, Face: face, N: x.N, On: x.Shown, Kind_: int32(x.Kind)}
 	b.bus.Fire(&v)
 	x.N, x.Shown, x.Kind = v.N, v.On, registry.ID(v.Kind_)
 }
@@ -226,7 +227,8 @@ func (b beings) Lingering(potion, cloud, victim *entity.Entity) bool {
 		return true
 	}
 	return b.introducing(cloud, func() bool {
-		x := event.Cloud{ID: idOf(cloud), Potion: idOf(potion), Hit: idOf(victim)}
+		_, at, face := landing(potion)
+		x := event.Cloud{ID: idOf(cloud), Potion: idOf(potion), Hit: idOf(victim), Block: at, Face: face}
 		b.bus.Fire(&x)
 		return !x.Cancelled
 	})
@@ -237,7 +239,7 @@ func (b beings) Clouding(cloud *entity.Entity, near []*entity.Entity) []*entity.
 		return near
 	}
 	l := b.game.Entities.Level(cloud)
-	x := event.Cloud{ID: idOf(cloud), Potion: nobody, Hit: nobody, Near: make([]int32, len(near))}
+	x := event.Cloud{ID: idOf(cloud), Potion: nobody, Hit: nobody, Block: noBlock, Face: noFace, Near: make([]int32, len(near))}
 	for i, e := range near {
 		x.Near[i] = idOf(e)
 	}

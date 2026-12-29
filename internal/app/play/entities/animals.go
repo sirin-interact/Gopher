@@ -264,7 +264,7 @@ func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 		up := e.Body.Pos
 		up.Y++
 		spread := func() float64 { return (s.rand.Float64() - s.rand.Float64()) * 0.1 }
-		s.DropItem(s.Level(e), up, geom.Vec3{X: spread(), Y: s.rand.Float64() * 0.05, Z: spread()}, st, pickedAfter)
+		s.shed(e, s.Level(e), up, geom.Vec3{X: spread(), Y: s.rand.Float64() * 0.05, Z: spread()}, st)
 	}
 	return true
 }
@@ -276,7 +276,7 @@ func (s *Entities) Dye(e *entity.Entity, p *Player, color uint8) bool {
 		return false
 	}
 	x, ok := m.Nature.(*Sheep)
-	if !ok || x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) {
+	if !ok || x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) || p != nil && p.gone() {
 		return false
 	}
 	x.Color = color & woolBits
@@ -323,7 +323,7 @@ func broods(t *thought) {
 func lays(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	s.play(e, "minecraft:entity.chicken.egg", 1, s.voice(), true)
 	for _, st := range s.roll(e, eggsTable, Occasion{}) {
-		s.DropItem(s.Level(e), e.Body.Pos, geom.Vec3{X: s.rand.Float64()*0.2 - 0.1, Y: 0.2, Z: s.rand.Float64()*0.2 - 0.1}, st, pickedAfter)
+		s.shed(e, s.Level(e), e.Body.Pos, geom.Vec3{X: s.rand.Float64()*0.2 - 0.1, Y: 0.2, Z: s.rand.Float64()*0.2 - 0.1}, st)
 	}
 }
 
@@ -498,7 +498,7 @@ func (s *Entities) christen(p *Player, e *entity.Entity, tag item.Stack, use fun
 		return false
 	}
 	x := Naming{Of: e, Name: &text.Text{Value: name}, Stays: true}
-	if !s.env.Listener.Naming(p, &x) || !alive(x.Of) {
+	if !s.env.Listener.Naming(p, &x) || !alive(x.Of) || p.gone() {
 		return false
 	}
 	x.Of.Replace(s.known.customName, x.Name)

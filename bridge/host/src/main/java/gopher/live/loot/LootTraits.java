@@ -24,6 +24,7 @@ import org.bukkit.World;
 import org.bukkit.block.BlockState;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.event.world.LootGenerateEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.loot.LootContext;
@@ -74,9 +75,21 @@ public final class LootTraits {
                 free.add(i);
             }
         }
-        for (ItemStack item : populateLoot(self, dice, context)) {
+        Collection<ItemStack> loot = populateLoot(self, dice, context);
+        if (LootGenerateEvent.getHandlerList().getRegisteredListeners().length > 0) {
+            LootGenerateEvent event = new LootGenerateEvent(context.getLocation().getWorld(), context.getLootedEntity(),
+                    inventory.getHolder(), (LootTable) self, context, new ArrayList<>(loot), true);
+            if (!event.callEvent()) {
+                return;
+            }
+            loot = event.getLoot();
+        }
+        for (ItemStack item : loot) {
             if (free.isEmpty()) {
                 return;
+            }
+            if (item == null || item.isEmpty()) {
+                continue;
             }
             inventory.setItem(free.remove(dice.nextInt(free.size())), item);
         }

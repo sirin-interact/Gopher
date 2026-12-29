@@ -59,7 +59,31 @@ func (s *Entities) Pop(l *tick.Level, p geom.BlockPos, st item.Stack) *entity.En
 	around := func(v int32) float64 { return float64(v) + 0.25 + s.rand.Float64()*0.5 }
 	size, _ := s.Types.Size(s.known.item, 0, false)
 	at := geom.Vec3{X: around(p.X), Y: around(p.Y) - float64(size.Height)/2, Z: around(p.Z)}
+	if s.withheld != nil && st.Count > 0 {
+		e := s.newItem(at, s.hopping(), st, pickedAfter)
+		e.Dim = l.Dim.Key
+		*s.withheld = append(*s.withheld, e)
+		return e
+	}
 	return s.DropItem(l, at, s.hopping(), st, pickedAfter)
+}
+
+// Withhold collects what Pop makes during a call instead of dropping it.
+func (s *Entities) Withhold(do func()) (items []*entity.Entity) {
+	outer := s.withheld
+	s.withheld = &items
+	defer func() { s.withheld = outer }()
+	do()
+	return items
+}
+
+// Let drops items that are not in the world yet.
+func (s *Entities) Let(l *tick.Level, items []*entity.Entity) {
+	for _, e := range items {
+		if it, ok := e.Logic.(*Item); ok && alive(e) {
+			s.release(e, l, it.Stack)
+		}
+	}
 }
 
 // DropItem puts a stack into the world. It returns nil when there is nothing to drop or a plugin refuses.
@@ -141,7 +165,7 @@ func (it *Item) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	e.Next, n.drift, n.delay = e.Body, it.drift, it.Delay
 	dst = append(dst, moved(e))
 	if it.Stack.Count <= 0 || w.room.void(b.Pos.Y) {
-		return append(dst, removeLater(e.ID))
+		return append(dst, removeLater(e.ID, LostInVoid))
 	}
 	if it.lies(w, e) {
 		if n.delay > 0 && n.delay != NeverPicked {
@@ -312,7 +336,7 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 			continue
 		}
 		s.join(to, from)
-		s.exit(from, entity.Discarded)
+		s.exitAs(from, entity.Discarded, Merged)
 		if from == e {
 			return
 		}
@@ -367,7 +391,7 @@ func (s *Entities) Throw(p *Player, st item.Stack) bool {
 	e := s.throwItem(p.Entity, st)
 	it := e.Logic.(*Item)
 	it.Thrower, e.Dim = p.UUID, p.Dim
-	if !s.env.Listener.Dropping(p, e) {
+	if !s.env.Listener.Dropping(p, e) && alive(p.Entity) {
 		s.takeBack(p, it.Stack)
 		return false
 	}
@@ -413,7 +437,7 @@ func (s *Entities) pick(p *Player, e *entity.Entity, it *Item) {
 			s.setStack(e, it, left)
 		} else {
 			s.setStack(e, it, item.Stack{})
-			s.exit(e, entity.Killed)
+			s.exitAs(e, entity.Killed, Taken)
 		}
 	}
 }

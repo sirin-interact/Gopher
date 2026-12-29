@@ -39,6 +39,7 @@ type Worker interface {
 	Starting(in item.Stack, recipe key.Key, ticks int32) int32
 	Cooking(in item.Stack, recipe key.Key, made item.Stack) (item.Stack, bool)
 	Fueling(fuel item.Stack, times int32) (lasts int32, uses, ok bool)
+	Mixing(reagent item.Stack, ticks int32) int32
 	Brewing(made []item.Stack, fuel int32) bool
 }
 
