@@ -57,7 +57,6 @@ type World struct {
 
 	Orders Orders
 
-	Orders Orders
 
 	Growth      map[string]int // percent, by the names of the file
 	Heights     Heights
