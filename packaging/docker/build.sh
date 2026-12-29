@@ -7,7 +7,7 @@ folder=${2:?usage: packaging/docker/build.sh <version> <folder with the Linux pr
 image=ghcr.io/sirin-interact/gopher
 
 tags=(--tag "$image:$version")
-if [[ $version != *-* ]]; then
+if [[ $version != *-* || $version == v0.* ]]; then # until there is a final version
   tags+=(--tag "$image:latest")
 fi
 docker buildx create --name gopher --driver docker-container >/dev/null

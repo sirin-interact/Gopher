@@ -13,8 +13,11 @@ import (
 
 // WorldStore keeps worlds beside those that a level has from the start. Its methods may wait for the disk.
 type WorldStore interface {
-	// AddWorld opens the folder of a world, or makes it. The world keeps the seed and the terrain it was made with.
+	// AddWorld opens the folder of a world, or makes it. The world keeps the seed and the terrain it was made with. It does not wait
+	// until the disk has a new one.
 	AddWorld(NewWorld) (*StoredWorld, error)
+	// FinishWorld does. Whatever else writes to the world waits for that as well.
+	FinishWorld(*world.Dimension) error
 	PutWorld(*world.Dimension, WorldState) error
 	// DropWorld gives the folder free, so that it can be moved or deleted.
 	DropWorld(*world.Dimension) error

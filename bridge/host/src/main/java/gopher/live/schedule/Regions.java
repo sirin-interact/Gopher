@@ -16,7 +16,7 @@ final class Regions {
         if (action == null) {
             throw new IllegalArgumentException("no task");
         }
-        return queue.add(plugin, action::accept, true, delay, period);
+        return queue.add(plugin, new Task.Code(action, action::accept), true, delay, period);
     }
 
     private static long positive(long ticks, String what) {

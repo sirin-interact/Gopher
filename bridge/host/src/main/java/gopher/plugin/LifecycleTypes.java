@@ -181,7 +181,7 @@ public class LifecycleTypes {
             }
             PluginMeta plugin = registration.owner.getPluginMeta();
             LifecycleEvent own = event.apply(plugin);
-            plugins.activity().enter(plugins.indexOf(plugin));
+            plugins.activity().enter(plugins.indexOf(plugin), own);
             try {
                 registration.configuration.handler.run(own);
             } catch (Throwable e) {
