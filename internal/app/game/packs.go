@@ -275,6 +275,7 @@ func (p *packs) read(names, enabled, disabled []string) (d *readData, err error)
 func (p *packs) apply(d *readData) {
 	began := time.Now()
 	p.data.Renew(d.fresh)
+	p.ambience = nil
 	for _, take := range d.take {
 		take()
 	}

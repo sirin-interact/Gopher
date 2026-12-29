@@ -153,7 +153,7 @@ func TestLootKnowsItsPlace(t *testing.T) {
 		drops := goods.Roll(g.level, nil, "a:here", &blocks.Broken{Pos: at})
 		sample, err := goods.Sample(g.level, at, "a:here", 0, loot.Context{})
 		chest := goods.Inventory(1)
-		goods.Fill(blocks.Place{Level: g.level, Pos: at}, "a:here", 0, chest)
+		goods.Fill(blocks.Place{Level: g.level, Pos: at}, "a:here", 0, nil, chest)
 		if len(drops) == 1 != smoke || len(sample) == 1 != smoke || chest.Get(0).Empty() == smoke || err != nil {
 			t.Errorf("smoke %v: %v drops, %v given, %v in the chest, %v", smoke, drops, sample, chest.Get(0), err)
 		}
