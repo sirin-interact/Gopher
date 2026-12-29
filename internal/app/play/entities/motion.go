@@ -30,6 +30,8 @@ type worker struct {
 	guards []geom.Vec3    // players who keep what is in the region at hand awake
 	tired  [][Herds]int32 // that wanted to wake up in this tick, by level index
 
+	around, close []flock // players near the region and the chunk where beings appear
+
 	turns  int32    // of the beings of the chunk at hand that look for a way
 	toll   int32    // places that the last one of them looked at
 	looked int      // paths.Looked when the chunk began

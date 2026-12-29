@@ -262,8 +262,8 @@ type Blocks struct {
 
 	diggers  map[entity.ID]*digger
 	turn     []entity.ID // buffer
-	picks    [][]pick    // random ticks found by each worker
-	picked   []pick      // all of them, in order
+	picks    []picks     // random ticks found by each worker
+	picked   []picked    // the chunks of all of them, in order
 	hot      Frequent    // events somebody waits for
 	messages messages
 	drops    []item.Stack // buffer
@@ -335,7 +335,7 @@ type Engine interface {
 
 // Install adds the systems of the package to the engine, which has the given number of workers.
 func (b *Blocks) Install(e Engine, workers int) {
-	b.picks = make([][]pick, workers)
+	b.picks = make([]picks, workers)
 	e.AddSerial(system{"listeners", func(*tick.Tick) { b.hot = b.env.Listener.Wants() }})
 	e.AddSerial(tick.Resting(system{"block ticks", b.runBlockTicks}))
 	e.AddSerial(tick.Resting(system{"fluid ticks", b.runFluidTicks}))

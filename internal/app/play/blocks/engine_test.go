@@ -87,7 +87,7 @@ func (s *scene) busy() *scene {
 // compute runs the random ticks of one tick on several goroutines, each with a share of the chunks chosen by dice.
 func (s *scene) compute(t *tick.Tick, workers int, r *rand.Rand) {
 	for len(s.b.picks) < workers {
-		s.b.picks = append(s.b.picks, nil)
+		s.b.picks = append(s.b.picks, picks{})
 	}
 	x := randomTicks{s.b}
 	keys := s.regions(t)
@@ -258,7 +258,7 @@ func BenchmarkRandomTicksPerChunk(b *testing.B) {
 	for b.Loop() {
 		tk.Number++
 		r.Compute(tk, 0, tick.RegionKey{}, chunks, nil)
-		s.b.picks[0] = s.b.picks[0][:0]
+		s.b.picks[0] = picks{s.b.picks[0].list[:0], s.b.picks[0].chunks[:0]}
 	}
 	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N)/4, "ns/chunk")
 }
