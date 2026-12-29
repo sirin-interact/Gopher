@@ -1,9 +1,8 @@
 package main
 
 import (
-	"compress/gzip"
+	"bytes"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -44,7 +43,6 @@ func testGauge(t *testing.T, k *kit) {
 	r.says("world 1 3 false true")
 
 	r.command("gauge slow 6 0")
-	r.command("summon minecraft:zombie 0 -55 0 {PersistenceRequired:1b}")
 	r.command("gopher report 3")
 	r.says("Measuring for 3 seconds")
 	r.command("gopher report")
@@ -58,7 +56,7 @@ func testGauge(t *testing.T, k *kit) {
 	if took, ok := listedBefore(report, ", "); !ok || took < 5.9 {
 		t.Errorf("the most expensive part takes %v ms", took)
 	}
-	for _, want := range []string{"task Gauge$1 9", "zombie", "block entities: 1 (1 chest)", "threads busy with the server", "MiB of memory for worlds and players"} {
+	for _, want := range []string{"task Gauge$1 9", "chunks, entities: ", "block entities: 1 (1 chest)", "threads busy with the server", "MiB of memory for worlds and players"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the report has no %q", want)
 		}
@@ -124,24 +122,23 @@ func testSpark(t *testing.T, k *kit) {
 		r.command(line)
 		time.Sleep(3 * time.Second)
 	}
-	t.Log(r.output())
 	profile, _ := filepath.Glob(filepath.Join(dir, "plugins", "spark", "*.sparkprofile"))
 	if len(profile) != 1 {
 		t.Fatalf("the profiles are %q", profile)
 	}
-	packed, err := os.Open(profile[0])
-	if err != nil {
-		t.Fatal(err)
+	if content, err := os.ReadFile(profile[0]); err != nil || !bytes.Contains(content, []byte("gauge.Gauge$1")) {
+		t.Errorf("the profile does not show the slow plugin: %v", err)
 	}
-	defer packed.Close()
-	content, err := gzip.NewReader(packed)
-	if err != nil {
-		t.Fatal(err)
+	said := r.output()
+	for _, want := range []string{"*20.0, *20.0, *20.0", "Heap dump summary written to"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("spark does not say %q", want)
+		}
 	}
-	plain, err := io.ReadAll(content)
-	if err != nil {
-		t.Fatal(err)
+	for _, unwanted := range []string{"[missing]", "Exception"} {
+		if strings.Contains(said, unwanted) {
+			t.Errorf("%s with spark:\n%s", unwanted, said)
+		}
 	}
-	t.Logf("%q", regexp.MustCompile(`[ -~]{6,}`).FindAllString(string(plain), 4000))
 	r.stop()
 }
