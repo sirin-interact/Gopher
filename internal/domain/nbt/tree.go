@@ -1,6 +1,9 @@
 package nbt
 
-import "slices"
+import (
+	"maps"
+	"slices"
+)
 
 const indexThreshold = 16
 
@@ -216,6 +219,14 @@ func Clone(v any) any {
 		return v.Clone()
 	}
 	return v
+}
+
+// Copy returns a compound with the same values, not with clones of them.
+func (c *Compound) Copy() *Compound {
+	if c == nil {
+		return NewCompound()
+	}
+	return &Compound{slices.Clone(c.keys), slices.Clone(c.vals), maps.Clone(c.index)}
 }
 
 func (l *List) Clone() *List {

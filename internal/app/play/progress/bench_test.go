@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -64,12 +65,18 @@ func BenchmarkIdle(b *testing.B) {
 	}
 }
 
+// Somebody with everything has changed a little since the last time.
 func BenchmarkWrite(b *testing.B) {
 	s := latest(b)
 	p := s.join("Alice", s.master())
-	st := s.players[p.ID]
+	mine, sticks := key.Key("minecraft:story/mine_stone"), []key.Key{"minecraft:stick"}
 	for b.Loop() {
-		st.gains.saved, st.learned.saved = nil, nil
+		if s.Revoke(p.Entity, mine, "") {
+			s.Forget(p.Entity, sticks)
+		} else {
+			s.Grant(p.Entity, mine, "", false)
+			s.Learn(p.Entity, sticks)
+		}
 		s.Write(p.Player, nbt.NewCompound())
 	}
 }

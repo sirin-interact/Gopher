@@ -50,7 +50,7 @@ func outline(a *advancement, depth float32, moved map[*advancement]float32) (upp
 			upper, lower = append(upper, up[i]+by), append(lower, low[i]+by)
 		}
 	}
-	if a.X = depth; len(list) > 0 {
+	if a.X, a.Y = depth, 0; len(list) > 0 {
 		first, last := list[0], list[len(list)-1]
 		a.Y = (first.Y + moved[first] + last.Y + moved[last]) / 2
 	}

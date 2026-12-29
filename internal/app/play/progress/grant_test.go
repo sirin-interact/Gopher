@@ -77,13 +77,13 @@ func (s *scene) sound(p *person) {
 	for _, a := range s.tree.all {
 		done := true
 		for _, group := range a.needs {
-			done = done && slices.ContainsFunc(group, func(i int) bool { return st.met[int32(a.first+i)] != 0 })
+			done = done && slices.ContainsFunc(group, func(i int) bool { return st.met[a.first+i] != 0 })
 		}
-		if st.done[a.index] != done {
-			s.t.Fatalf("%s is done: %v", a.Name, st.done[a.index])
+		if st.done[a.slot] != done {
+			s.t.Fatalf("%s is done: %v", a.Name, st.done[a.slot])
 		}
 		for i := range a.criteria {
-			if c := &a.criteria[i]; c.trigger != nil && !done && st.met[int32(a.first+i)] == 0 {
+			if c := &a.criteria[i]; c.trigger != nil && !done && st.met[a.first+i] == 0 {
 				open[c.trigger]++
 			}
 		}
@@ -91,6 +91,16 @@ func (s *scene) sound(p *person) {
 	for name, g := range s.tree.triggers {
 		if st.open[g.index] != open[g] {
 			s.t.Fatalf("%s has %d open criteria, want %d", name, st.open[g.index], open[g])
+		}
+	}
+	saved := s.progress(p)
+	for _, a := range s.tree.all {
+		want, now := st.written(a, nil), nbt.NewCompound()
+		if v, ok := saved.Compound(string(a.Name)); ok {
+			now.Put("is", v)
+		}
+		if want == nil && now.Len() > 0 || want != nil && !nbt.Equal(now, nbt.NewCompound().Put("is", want)) {
+			s.t.Fatalf("%s is saved as %s", a.Name, nbt.Format(now))
 		}
 	}
 	if g := &st.gains; len(g.asked) > 0 || len(g.unpaid) > 0 || g.paying {
@@ -703,8 +713,9 @@ func TestBudget(t *testing.T) {
 		}
 	}
 	for turn, want := range []int{mostGrants + 1, 2*mostGrants + 1, criteria, criteria} {
-		if s.turns(1, p); len(st.met) != want {
-			t.Errorf("turn %d: %d are met, want %d", turn, len(st.met), want)
+		s.turns(1, p)
+		if met := len(slices.DeleteFunc(slices.Clone(st.met), func(at int64) bool { return at == 0 })); met != want {
+			t.Errorf("turn %d: %d are met, want %d", turn, met, want)
 		}
 	}
 	if p.XP.Total != 1 || !slices.Equal(order, groups) || len(st.pending)+len(st.queued) != 0 {
@@ -897,7 +908,7 @@ func TestRandomGrants(t *testing.T) {
 			s.sound(p)
 			for _, a := range s.tree.all {
 				want := 0
-				if !before[a.index] && s.players[p.ID].done[a.index] {
+				if !before[a.slot] && s.players[p.ID].done[a.index] {
 					want = 1
 				}
 				if n := told[a.Name]; n < want || n > want && !meddles {
