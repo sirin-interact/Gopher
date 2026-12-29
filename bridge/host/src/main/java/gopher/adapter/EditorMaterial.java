@@ -1,6 +1,7 @@
 package gopher.adapter;
 
 import java.util.Collection;
+import gopher.live.world.state.BlockStates;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Container;
@@ -15,9 +16,9 @@ public class EditorMaterial {
     private Material type;
     private BlockData block;
 
-    final EditorMaterial of(Material type) {
-        this.type = type;
-        block = type.createBlockData();
+    final EditorMaterial of(BlockData block) {
+        type = block.getMaterial();
+        this.block = block;
         return this;
     }
 
@@ -97,5 +98,26 @@ public class EditorMaterial {
 
     public boolean hasContainer() {
         return block.createBlockState() instanceof Container;
+    }
+
+    public int getLightOpacity() {
+        return type.isOccluding() ? 15 : 0;
+    }
+
+    public boolean isTile() {
+        return BlockStates.entityOf(block) != null;
+    }
+
+    /** The core gives a new block its data. */
+    public Object getDefaultTile() {
+        return null;
+    }
+
+    public Object defaultTile() {
+        return null;
+    }
+
+    public int getMapColor() {
+        return block.getMapColor().asRGB();
     }
 }

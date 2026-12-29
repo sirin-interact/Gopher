@@ -2,6 +2,7 @@ package gopher.adapter;
 
 import gopher.gen.BlockView;
 import gopher.live.Live;
+import gopher.live.Registries;
 import gopher.live.entity.Snapshots;
 import gopher.live.entity.Spawner;
 import gopher.live.world.HostWorld;
@@ -69,11 +70,18 @@ public class EditorAdapter {
     }
 
     public Map<String, ?> getProperties(Object blockType) {
-        return Values.current().blocks().byName(Editor.blockId(blockType)).propertiesBy(Editor::property);
+        var known = Values.current().blocks().byName(Editor.blockId(blockType));
+        return known == null ? Map.of() : known.propertiesBy(Editor::property); // editors have blocks of their own
     }
 
     public Object getBlockMaterial(Object blockType) {
-        return materials.get().of(Material.matchMaterial(Editor.blockId(blockType)));
+        Material type = Material.matchMaterial(Editor.blockId(blockType));
+        return materials.get().of((type == null ? Material.AIR : type).createBlockData());
+    }
+
+    /** Of a type or of one of its states. */
+    public Object getMaterial(Object block) {
+        return Editor.isState(block) ? materials.get().of(BlockForms.of(Editor.idOf(block))) : getBlockMaterial(block);
     }
 
     public Object getRichBlockName(Object blockType) {
@@ -90,17 +98,35 @@ public class EditorAdapter {
         int x = at.getBlockX();
         int y = at.getBlockY();
         int z = at.getBlockZ();
+        return Editor.block(world.stateAt(x, y, z), dataAt(world, x, y, z));
+    }
+
+    /** Null for a block without data. */
+    static Compound dataAt(HostWorld world, int x, int y, int z) {
         int state = world.stateAt(x, y, z);
         if (!Editor.hasData(state)) {
-            return Editor.block(state, null);
+            return null;
         }
         BlockView view = Live.core().blockView(world.id(), x, y, z);
         Compound.Builder data = Compound.builder();
         if (view.data() != null) {
             data.putAll((Compound) NbtReader.network(view.data()));
         }
-        return Editor.block(state, data.put("id", BlockStates.entityOf(BlockForms.of(state)))
-                .put("x", x).put("y", y).put("z", z).build());
+        return data.put("id", BlockStates.entityOf(BlockForms.of(state))).put("x", x).put("y", y).put("z", z).build();
+    }
+
+    /** For editors that work on whole chunks. */
+    public Object get(World world, int chunkX, int chunkZ) {
+        return EditorChunk.of((HostWorld) world, chunkX, chunkZ);
+    }
+
+    /** The core lights what has changed. */
+    public Object getRelighterFactory() {
+        return Editor.idleLighting();
+    }
+
+    public int getInternalBiomeId(Object biome) {
+        return Registries.BIOMES.of(Registry.BIOME.get(NamespacedKey.fromString(Editor.biomeId(biome))));
     }
 
     public Object createWorldNativeAccess(World world) {

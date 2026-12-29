@@ -13,10 +13,14 @@ import java.io.DataInputStream;
 import java.io.DataOutput;
 import java.io.DataOutputStream;
 import java.lang.invoke.MethodHandle;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /**
@@ -24,9 +28,12 @@ import java.util.function.Supplier;
  * is loaded. The handles are constants, so calls cost as little as if they had been compiled.
  */
 final class Editor {
+    private static final String LIGHTING = "com.fastasyncworldedit.core.extent.processor.lighting.";
+    static final String OWN_NUMBERS = "world.block.BlockTypesCache";
     private static final int UNKNOWN = 0;
     private static final int PLAIN = 1;
     private static final int WITH_DATA = 2;
+    private static final Map<Object, Integer> PARSED = new ConcurrentHashMap<>();
     private static Finder finder;
 
     /** Kept apart, because its constants must not be looked up before the finder is there. */
@@ -41,6 +48,9 @@ final class Editor {
 
         private static final MethodHandle STATE_BY_ID = finder.method("internal.block.BlockStateIdAccess", "getBlockStateById", int.class);
         private static final MethodHandle ID_OF_STATE = finder.method("internal.block.BlockStateIdAccess", "getBlockStateId", STATE);
+        /** Set in editors that number the states in their own way. */
+        private static final MethodHandle STATE_OF_TEXT =
+                finder.has(OWN_NUMBERS) ? finder.method("world.block.BlockState", "get", String.class) : null;
         private static final MethodHandle STATE_OF_DATA = finder.method("bukkit.BukkitAdapter", "adapt", org.bukkit.block.data.BlockData.class);
         private static final MethodHandle TEXT_OF_STATE = finder.method("world.block.BlockState", "getAsString");
         private static final MethodHandle PLAIN_BLOCK = finder.method("world.block.BlockState", "toBaseBlock");
@@ -109,6 +119,14 @@ final class Editor {
         }
     }
 
+    static Finder finder() {
+        return finder;
+    }
+
+    static int count() {
+        return states.length;
+    }
+
     // ---- blocks ----
 
     /** The same object for the same state every time, because the plugin compares them that way. */
@@ -122,7 +140,8 @@ final class Editor {
             return known;
         }
         try {
-            Object state = (Object) Of.STATE_BY_ID.invokeExact(id);
+            Object state = Of.STATE_OF_TEXT != null ? (Object) Of.STATE_OF_TEXT.invokeExact(BlockForms.of(id).getAsString())
+                    : (Object) Of.STATE_BY_ID.invokeExact(id);
             if (state == null) {
                 state = (Object) Of.STATE_OF_DATA.invokeExact(BlockForms.of(id));
             }
@@ -133,7 +152,14 @@ final class Editor {
         }
     }
 
+    static boolean isState(Object block) {
+        return Of.STATE.isInstance(block);
+    }
+
     static int idOf(Object state) {
+        if (Of.STATE_OF_TEXT != null) {
+            return PARSED.computeIfAbsent(state, Editor::parsedId);
+        }
         try {
             int id = (int) Of.ID_OF_STATE.invokeExact(state);
             return id >= 0 && id < states.length ? id : parsedId(state);
@@ -167,15 +193,16 @@ final class Editor {
         }
     }
 
+    /** Some editors change the lists that they get here. */
     static Object property(String name, List<String> values) {
         try {
             if (Set.of("true", "false").containsAll(values)) {
                 return finder.constructor("registry.state.BooleanProperty", String.class, List.class)
-                        .invoke(name, values.stream().map(Boolean::valueOf).toList());
+                        .invoke(name, new ArrayList<>(values.stream().map(Boolean::valueOf).toList()));
             }
             if (values.stream().allMatch(value -> value.chars().allMatch(Character::isDigit))) {
                 return finder.constructor("registry.state.IntegerProperty", String.class, List.class)
-                        .invoke(name, values.stream().map(Integer::valueOf).toList());
+                        .invoke(name, new ArrayList<>(values.stream().map(Integer::valueOf).toList()));
             }
             if (Set.of("up", "down", "north", "south", "west", "east").containsAll(values)) {
                 List<Object> directions = new ArrayList<>();
@@ -184,7 +211,7 @@ final class Editor {
                 }
                 return finder.constructor("registry.state.DirectionalProperty", String.class, List.class).invoke(name, directions);
             }
-            return finder.constructor("registry.state.EnumProperty", String.class, List.class).invoke(name, values);
+            return finder.constructor("registry.state.EnumProperty", String.class, List.class).invoke(name, new ArrayList<>(values));
         } catch (Throwable e) {
             throw Finder.failure(e);
         }
@@ -259,6 +286,14 @@ final class Editor {
     /** Most of what a plugin copies it never looks into. */
     private static Object lazy(Compound data) throws Throwable {
         return (Object) Of.LAZILY.invokeExact((Supplier<?>) () -> tag(data));
+    }
+
+    static Object lazily(Compound data) {
+        try {
+            return lazy(data);
+        } catch (Throwable e) {
+            throw Finder.failure(e);
+        }
     }
 
     static Compound dataOf(Object valued) {
@@ -381,5 +416,22 @@ final class Editor {
         } catch (Throwable e) {
             throw Finder.failure(e);
         }
+    }
+
+    /** Something that has the shape of a maker of lights, whose lights are always ready. */
+    static Object idleLighting() {
+        Class<?> shape = finder.type(LIGHTING + "Relighter");
+        Object idle = idle(shape, new ReentrantLock());
+        return idle(finder.type(LIGHTING + "RelighterFactory"), idle);
+    }
+
+    /** Every method that wants a boolean gets true, all others the one answer. */
+    private static Object idle(Class<?> shape, Object answer) {
+        return Proxy.newProxyInstance(shape.getClassLoader(), new Class<?>[] {shape}, (self, method, arguments) -> {
+            if (method.getDeclaringClass() == Object.class) {
+                return method.invoke(answer, arguments);
+            }
+            return method.getReturnType() == boolean.class ? (Object) true : method.getReturnType() == void.class ? null : answer;
+        });
     }
 }

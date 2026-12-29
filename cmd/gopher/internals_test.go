@@ -45,6 +45,8 @@ var insiders = []struct {
 	{"gsit", "GSit", nil, trySeats},
 	{"invsee-plus-plus", "InvSeePlusPlus", nil, tryPockets},
 	{"floodgate", "floodgate", nil, tryConsoles},
+	{"bedrockparity", "BedrockParity", []string{"floodgate"}, tryConsoles},
+	{"fastasyncworldedit", "FastAsyncWorldEdit", nil, tryBigEdits},
 	{"interactivechat", "InteractiveChat", []string{"protocollib", "luckperms", "placeholderapi", "vaultunlocked"}, tryChatItems},
 }
 
@@ -53,7 +55,8 @@ var spigotNamed = []string{"AxGraves", "InteractiveChat"}
 
 // innerComplaints are errors that these plugins report on every server like this one, or without their own servers.
 var innerComplaints = []string{"[missing] org.bukkit.OfflinePlayer#incrementStatistic", "ailed to check for update",
-	"[GrimAC] Failed to register Brigadier native completions"} // its library looks for a class that 26.4 has no longer
+	"[GrimAC] Failed to register Brigadier native completions", // its library looks for a class that 26.4 has no longer
+	"[com.sk89q.worldedit.world.registry.LegacyMapper] Unknown", "UpdateNotification] Failed to check"}
 
 // insider is a server with such a plugin and two players, of whom Alice is an operator.
 type insider struct {
@@ -195,8 +198,13 @@ func TestInsidersAlone(t *testing.T) {
 			k, jars := insiderFolder(t, version)
 			for _, p := range insiders {
 				t.Run(p.name, func(t *testing.T) {
+					if version == provision.Versions()[0] && p.name == "GSit" {
+						t.Skip("its seats for this version know only the names of Spigot")
+					}
 					e := &insider{running: k.start(t, k.pluginFolder(t, "", jars(append(slices.Clone(p.needs), p.jar)...)...))}
-					e.hasSaid("Prepared server internals for plugins")
+					if p.name != "FastAsyncWorldEdit" { // it has an adapter of its own
+						e.hasSaid("Prepared server internals for plugins")
+					}
 					if version == provision.Versions()[0] && slices.Contains(spigotNamed, p.name) {
 						e.hasSaid(p.name + " uses server internals under the names of Spigot")
 						e.join(client.Options{Name: "Alice"})
@@ -583,6 +591,40 @@ func tryPockets(e *insider) {
 	}
 }
 
+// tryBigEdits: the plugin computes whole chunks on threads of its own.
+func tryBigEdits(e *insider) {
+	e.command("gamemode creative Alice")
+	home := e.alice.feet()
+	at := func(x, y, z int32) geom.BlockPos { return geom.BlockPos{X: home.X + x, Y: home.Y + y, Z: home.Z + z} }
+	edit := func(command string) {
+		e.Helper()
+		e.alice.runs(command)
+	}
+	e.alice.selects(at(3, 0, 3), at(22, 20, 22))
+	edit("/set minecraft:stone")
+	e.alice.seesBox(at(3, 0, 3), at(22, 20, 22), "minecraft:stone")
+	e.bob.seesBox(at(3, 0, 3), at(22, 20, 22), "minecraft:stone")
+	edit("/replace stone oak_stairs[facing=east,half=top]")
+	e.alice.seesState(at(3, 0, 3), "oak_stairs[facing=east,half=top,shape=straight,waterlogged=false]")
+	edit("/undo")
+	e.alice.seesBox(at(3, 0, 3), at(22, 20, 22), "minecraft:stone")
+	edit("/undo")
+	e.alice.seesBox(at(3, 0, 3), at(22, 20, 22), "minecraft:air")
+
+	chest := at(3, 0, 0)
+	e.command(fmt.Sprintf("setblock %d %d %d chest{Items:[{Slot:0b,id:\"minecraft:diamond\",count:5}]}", chest.X, chest.Y, chest.Z))
+	e.alice.seesBlock(chest, "minecraft:chest")
+	e.alice.selects(chest, chest)
+	edit("/copy")
+	e.alice.hears("1 blocks affected")
+	e.running.takes(e.alice, at(0, 0, 2))
+	edit("/paste")
+	e.alice.seesBlock(at(3, 0, 2), "minecraft:chest")
+	e.alice.wantChest(at(3, 0, 2), "5 minecraft:diamond")
+	edit("/undo")
+	e.alice.seesBlock(at(3, 0, 2), "minecraft:air")
+}
+
 // tryConsoles: Geyser hands over players of the Bedrock edition with data that is sealed with the key of Floodgate.
 func tryConsoles(e *insider) {
 	secret, err := os.ReadFile(filepath.Join(e.cmd.Dir, "plugins", "floodgate", "key.pem"))
@@ -611,7 +653,7 @@ func tryConsoles(e *insider) {
 	steve.Close()
 	e.says(".Steve left the game")
 	secret[0]++
-	if _, err := e.dial(client.Options{Name: "Steve", Forwarded: sealed(secret)}); err == nil || !strings.Contains(err.Error(), "Floodgate") {
+	if _, err := e.dial(client.Options{Name: "Steve", Forwarded: sealed(secret)}); err == nil || !strings.Contains(err.Error(), "official Geyser") {
 		e.Errorf("with a wrong key he got %v", err)
 	}
 	b := e.join(client.Options{Name: "Carol"})
