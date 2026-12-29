@@ -90,6 +90,12 @@ func (p *person) count(kind, name key.Key, n uint64) {
 	p.game.boards.Count(scoreboard.Criterion{Kind: kind, Name: name}, p.body.Name, int32(min(n, math.MaxInt32)))
 }
 
+// went is count for a way of the player.
+func (p *person) went(how way, n uint64) {
+	p.tally.gone[how] += n
+	p.game.boards.Count(scoreboard.Criterion{Kind: custom, Name: wayNames[how]}, p.body.Name, int32(min(n, math.MaxInt32)))
+}
+
 // gauges are what fixed criteria show of a player.
 type gauges [6]int32
 
