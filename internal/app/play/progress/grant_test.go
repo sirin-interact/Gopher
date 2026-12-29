@@ -89,8 +89,8 @@ func (s *scene) sound(p *person) {
 		}
 	}
 	for name, g := range s.tree.triggers {
-		if st.open[g] != open[g] {
-			s.t.Fatalf("%s has %d open criteria, want %d", name, st.open[g], open[g])
+		if st.open[g.index] != open[g] {
+			s.t.Fatalf("%s has %d open criteria, want %d", name, st.open[g.index], open[g])
 		}
 	}
 	if g := &st.gains; len(g.asked) > 0 || len(g.unpaid) > 0 || g.paying {

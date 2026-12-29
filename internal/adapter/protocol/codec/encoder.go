@@ -8,6 +8,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -106,10 +107,16 @@ func (e *Encoder) Key(k key.Key) {
 	e.String(string(k))
 }
 
-// Component writes a chat component. The zero Text is empty.
+// Component writes a chat component. The zero Text is empty. One that would disconnect the client loses its form.
 func (e *Encoder) Component(t text.Text) {
 	if t.Value == nil {
 		t.Value = ""
+	}
+	if _, plain := t.Value.(string); !plain && e.err == nil {
+		if checkText(e, t.Value); e.err != nil {
+			e.codec.warn(fmt.Errorf("a text: %w", e.err))
+			e.err, t.Value = nil, new(command.Lang).Plain(t)
+		}
 	}
 	e.NBT(t.Value)
 }

@@ -420,6 +420,27 @@ func TestBrokenComponentIsLeftOut(t *testing.T) {
 	}
 }
 
+// A name that somebody wrote with a command must not disconnect everybody who sees it.
+func TestBrokenTextsStayReadable(t *testing.T) {
+	d, packets := smallData()
+	c, err := New(Config{Table: NewTable(), Data: d, Packets: packets, Warn: func(error) {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for broken, want := range map[string]string{
+		`5`: "5", `{foo:1}`: "", `{text:5}`: "", `[]`: "", `{text:"a",extra:[]}`: "a", `{text:"a",color:"loud"}`: "a", `[{text:"a",color:"red"},{text:"b",click_event:{action:"none"}}]`: "ab",
+	} {
+		v, err := nbt.Parse(broken)
+		if err != nil {
+			t.Fatal(broken, err)
+		}
+		b, err := encoded(c, func(e *Encoder) { e.OptComponent(&text.Text{Value: v}) })
+		if want := nbt.EncodeNetwork([]byte{1}, want); err != nil || !slices.Equal(b, want) {
+			t.Errorf("%s: wrote %x, want %x, %v", broken, b, want, err)
+		}
+	}
+}
+
 func TestEveryMessageHasAnEncoder(t *testing.T) {
 	f, err := parser.ParseFile(token.NewFileSet(), filepath.Join("..", "..", "..", "app", "out", "contract.go"), nil, 0)
 	if err != nil {

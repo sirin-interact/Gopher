@@ -11,7 +11,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
-	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -67,17 +66,9 @@ func (b *Blocks) ClickOn(p Player, m *in.UseOn) Reaction {
 			return Passed
 		}
 	}
-	var table key.Key
-	d := l.peek(m.Pos)
-	if d != nil {
-		table = d.table
-	}
 	done := b.acting(p.Body(), m.Pos)
 	r := l.click(m.Pos, c)
 	done()
-	if table != "" && d.table == "" {
-		b.env.Feats.Tell(p.Body(), feat.Feat{Kind: "minecraft:player_generates_container_loot", Name: table})
-	}
 	b.correct(p, m.Pos)
 	b.correct(p, block.Next(m.Pos, m.Face))
 	return r

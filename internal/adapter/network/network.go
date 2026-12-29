@@ -45,6 +45,7 @@ type Options struct {
 	Login   *login.Server
 	Codec   port.Codec
 	Workers int // Flush gets a worker index below this
+	Writers int // goroutines that send what Flush has collected, 0 to send it within Flush
 	Level   int // of compression, the same as the Framer has; 0 for the fastest
 
 	Throttle       time.Duration // between two logins from one address, 0 for off; Login.Proxy turns it off as well
@@ -91,6 +92,7 @@ type Network struct {
 	frames      *frame.Encoder
 	reconfigure []byte // the frame that sends a client back to the configuration state
 	senders     []sender
+	mail        mail
 	throttle    throttle
 	quota       quota
 	chats       chatCache
@@ -132,6 +134,7 @@ func New(o Options) (*Network, error) {
 		beatInterval: beatInterval, stallLimit: stallLimit, closeLimit: closeLimit, lingerTime: lingerTime, loginLimit: loginLimit,
 		mostOpen: maxConnections(),
 	}
+	n.mail.deliver = n.mail.work
 	var err error
 	if n.frames, err = frame.NewEncoder(o.Level); err != nil {
 		return nil, fmt.Errorf("network: %w", err)

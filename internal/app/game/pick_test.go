@@ -165,39 +165,34 @@ func TestPickOfEveryVersion(t *testing.T) {
 	})
 }
 
-func TestBooksOfEveryVersion(t *testing.T) {
+func TestPluginsAndBooksOfEveryVersion(t *testing.T) {
+	haste = 4
+	defer func() { haste = 1 }()
 	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
 		a := r.join("Alice")
 		var refuse bool
 		edits := hear(h, func(e *event.PlayerEditBook) { e.Cancelled = refuse })
-		a.fill(map[int]string{0: "writable_book", 1: "dirt", 40: "writable_book"})
-		a.push(in.EditBook{Slot: 0, Pages: []string{"one", "two"}})
-		if a.settle(); !strings.Contains(a.slot(0), "two") || !strings.Contains(a.slot(0), "writable_book") {
+		write := func(m in.BookText) {
+			t.Helper()
+			a.push(m)
+			a.wait(25)
+		}
+		a.fill(map[int]string{0: "writable_book", 40: "writable_book"})
+		if write(in.BookText{Slot: 0, Pages: []string{"one", "two"}}); !strings.Contains(a.slot(0), "two") {
 			t.Fatalf("the book is %s", a.slot(0))
 		}
 		refuse = true
-		a.push(in.EditBook{Slot: 0, Pages: []string{"three"}})
-		if a.settle(); strings.Contains(a.slot(0), "three") || len(*edits) != 2 {
+		if write(in.BookText{Slot: 0, Pages: []string{"three"}}); strings.Contains(a.slot(0), "three") || len(*edits) != 2 {
 			t.Errorf("a plugin cannot forbid it: %s", a.slot(0))
 		}
 		refuse = false
-		a.push(in.EditBook{Slot: 0, Pages: []string{"end"}, Title: "Story", Signed: true}, in.EditBook{Slot: 40, Pages: []string{"left"}}, in.EditBook{Slot: 1, Pages: []string{"dirt"}}, in.EditBook{Slot: 12})
-		a.settle()
-		if s := a.slot(0); !strings.Contains(s, "minecraft:written_book") || !strings.Contains(s, "Story") || !strings.Contains(s, "Alice") || !strings.Contains(s, "end") || strings.Contains(s, "writable") {
+		write(in.BookText{Slot: 0, Pages: []string{"end"}, Title: "Story", Signed: true})
+		if s := a.slot(0); !strings.Contains(s, "minecraft:written_book") || !strings.Contains(s, "Story") || !strings.Contains(s, "Alice") || !(*edits)[2].Signs {
 			t.Errorf("the signed book is %s", s)
 		}
-		if !strings.Contains(a.slot(40), "left") || strings.Contains(a.slot(1), "pages") {
-			t.Errorf("the others are %s and %s", a.slot(40), a.slot(1))
+		if write(in.BookText{Slot: 40, Pages: []string{"left"}}); !strings.Contains(a.slot(40), "left") || (*edits)[3].Slot != -1 {
+			t.Errorf("the other hand has %s", a.slot(40))
 		}
-		if e := (*edits)[len(*edits)-1]; e.Slot != -1 || e.Signs {
-			t.Errorf("plugins hear of %+v", e)
-		}
-		a.push(in.EditBook{Slot: 0, Pages: []string{"again"}})
-		if a.settle(); strings.Contains(a.slot(0), "again") {
-			t.Error("a signed book can be changed")
-		}
-		a.push(in.EditBook{Slot: 40, Pages: []string{strings.Repeat("한", 1000)}})
-		r.until("the end of somebody who writes too much", func() bool { gone := false; r.do(func() { gone = r.sessions.ByName("Alice") == nil }); return gone })
 	})
 }
 

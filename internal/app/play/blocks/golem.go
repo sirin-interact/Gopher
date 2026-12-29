@@ -1,12 +1,9 @@
 package blocks
 
 import (
-	"slices"
 	"strings"
 
-	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/block"
-	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -50,23 +47,7 @@ func placedHead(l *level, p pos, s, old state, _ bool) {
 
 // assemble lets a golem appear, in versions that have it.
 func (l *level) assemble(kind key.Key, at geom.Vec3, why string) bool {
-	if l.b.entityNamed(kind) == registry.None || !l.b.env.Beings.Hatch(l.Level, kind, at, why) {
-		return false
-	}
-	var made being
-	l.Ents.InBox(geom.AABB{Min: geom.Vec3{X: at.X - 1, Y: at.Y - 1, Z: at.Z - 1}, Max: geom.Vec3{X: at.X + 1, Y: at.Y + 1, Z: at.Z + 1}}, func(e being) bool {
-		if e.Type == l.b.entityNamed(kind) {
-			made = e
-		}
-		return made == nil
-	})
-	if made != nil {
-		const near = 5
-		for _, p := range slices.Clone(l.playersIn(entity.Grow(made.Body.Box(), near, near, near))) {
-			l.b.env.Feats.Tell(p, feat.Feat{Kind: "minecraft:summoned_entity", Entity: made})
-		}
-	}
-	return true
+	return l.b.entityNamed(kind) != registry.None && l.b.env.Beings.Hatch(l.Level, kind, at, why)
 }
 
 func (l *level) takeApart(places ...pos) {

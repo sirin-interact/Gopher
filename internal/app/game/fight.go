@@ -8,7 +8,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
-	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/progress"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -156,8 +155,8 @@ func (g *Game) meet(p *person, m in.Interact) {
 		return
 	}
 	if e.Removed == entity.Alive && p.alive() && g.entities.Interact(p.body, e, entities.Touch{Off: m.Off, Sneaks: m.Sneaking, At: m.At}) {
-		g.feats(p.body.Entity, feat.Feat{Kind: "minecraft:player_interacted_with_entity", Item: held, Entity: e})
 		g.used(p, m.Off)
+		g.progress.Touched(p.body, e, held)
 	}
 }
 

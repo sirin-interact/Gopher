@@ -50,6 +50,8 @@ var inVectors = []struct {
 	{"minecraft:cookie_response", "15 03613a620103010203", in.CookieReply{Key: "a:b", Data: []byte{1, 2, 3}}},
 	{"minecraft:cookie_response [null]", "15 03613a6200", in.CookieReply{Key: "a:b"}},
 	{"minecraft:custom_payload [brand]", "16 0f6d696e6563726166743a6272616e640776616e696c6c61", in.Payload{Channel: "minecraft:brand", Data: []byte("\x07vanilla")}},
+	{"edit_book [draft]", "18 0302016102c3bc00", in.BookText{Slot: 3, Pages: []string{"a", "ü"}}},
+	{"edit_book [signed]", "18 28000101" + "54", in.BookText{Slot: 40, Pages: []string{}, Title: "T", Signed: true}},
 	{"minecraft:interact", "1a ac02019219dffcdffe01", in.Interact{Entity: 300, Off: true, Sneaking: true,
 		At: geom.Vec3{X: 0.09998168833546961, Y: -0.2500152597204419, Z: 1.4999694805591162}}},
 	{"minecraft:keep_alive", "1c 00000000075bcd15", in.KeepAlive{ID: 123456789}},

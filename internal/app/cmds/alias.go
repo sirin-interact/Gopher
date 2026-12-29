@@ -52,6 +52,7 @@ func ParseAliases(doc map[string]any) (Aliases, error) {
 // AddAliases registers aliases, which win over commands of the same name.
 // An alias with a command that does not exist is reported and left out.
 func (c *Commands) AddAliases(aliases Aliases) error {
+	c.whole = nil
 	var problems []error
 	names := slices.Sorted(maps.Keys(aliases))
 	for _, name := range names {

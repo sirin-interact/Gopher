@@ -24,9 +24,9 @@ type machinist struct {
 	late   *text.Text // see guests.answer
 }
 
-func (m *machinist) run(c *cmds.Commands, line string) (ok bool) {
+func (m *machinist) run(c *cmds.Commands, line string, outside func(string) (bool, error)) (ok bool) {
 	src := m.Source()
-	m.core, m.worked, src.Tally = true, 0, &m.worked
+	m.core, m.worked, src.Tally, src.Outside = true, 0, &m.worked, outside
 	_, ok = c.Run(src, line)
 	return ok
 }
@@ -44,7 +44,7 @@ func (a *API) OperatorRun(who Operator, line string) int32 {
 	}
 	known, err := a.opt.Host().Command(id, line)
 	if err != nil { // the commands of the game go on without plugins
-		m.run(a.game.Commands, line)
+		m.run(a.game.Commands, line, nil)
 		return m.worked
 	}
 	switch {

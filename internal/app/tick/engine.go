@@ -62,6 +62,7 @@ type Engine struct {
 
 	tick     Tick
 	due      time.Duration
+	free     time.Duration // until when posted functions may run, 0 during a tick
 	margin   time.Duration // time before due that the loop spins instead of sleeping
 	lap      time.Duration
 	detour   func()

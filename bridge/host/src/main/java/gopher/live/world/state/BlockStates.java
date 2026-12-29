@@ -103,6 +103,10 @@ public final class BlockStates {
         return HostContext.current().synthesizer().exists(API + known) ? known : "TileState";
     }
 
+    public static void prepare() {
+        FACTORIES.computeIfAbsent("", BlockStates::factory);
+    }
+
     /** The name of the block entity that belongs to the block, or null. */
     public static String entityOf(BlockData block) {
         String type = Entities.BY_BLOCK.get(Values.current().blocks().ofState(BlockForms.stateOf(block)).name());

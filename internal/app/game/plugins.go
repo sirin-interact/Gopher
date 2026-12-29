@@ -75,7 +75,7 @@ func (g *Game) attachPlugins() {
 		QuietRemote: o.QuietRemote, Unknown: o.Unknown, Chunks: plugapi.ChunksOf(g.chunks), Blocks: yard{g}, Works: works{g}, Effects: ailments{g}, Commands: g.commands, Crowd: crowd{g}, Rules: rules{g}, Difficulty: rules{g},
 		Clocks: timepiece{g}, Sky: skies{g}, Private: curtains{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Stop: o.Stop,
 		Statistic: g.statistic, SetStatistic: g.setStatistic,
-		Pace: o.Engine, Atlas: g.atlas, Boards: g.boards, Seat: func(p *entities.Player) boards.Seat { return g.byBody[p.ID] },
+		Pace: o.Engine, Atlas: g.atlas, Maps: shelf{g.atlas}, Boards: g.boards, Seat: func(p *entities.Player) boards.Seat { return g.byBody[p.ID] },
 	})
 }
 
@@ -180,6 +180,10 @@ func (y yard) Inventory(l *tick.Level, at geom.BlockPos, whole bool) (parts []*i
 		parts = append(parts, part)
 	}
 	return parts
+}
+
+func (y yard) Stow(l *tick.Level, at geom.BlockPos, s item.Stack) item.Stack {
+	return y.blocks.Stow(l, at, s)
 }
 
 // works are what plugins do with blocks and loot besides changing the world.

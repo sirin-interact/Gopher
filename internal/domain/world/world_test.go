@@ -732,3 +732,27 @@ func BenchmarkBuildHeights(b *testing.B) {
 		c.BuildHeights()
 	}
 }
+
+func TestReaderReadsTheSame(t *testing.T) {
+	w, _ := testWorld(t, 24)
+	r := seeded(3, 9)
+	for x := int32(-2); x < 2; x++ {
+		for z := int32(-2); z < 2; z += 2 { // with gaps
+			must(t, w.Add(w.Dim.NewColumn(geom.ChunkPos{X: x, Z: z})))
+		}
+	}
+	at := func() geom.BlockPos {
+		return geom.BlockPos{X: r.Int32N(70) - 35, Y: w.Dim.MinY - 4 + r.Int32N(w.Dim.Height()+8), Z: r.Int32N(70) - 35}
+	}
+	for range 5000 {
+		w.Set(at(), registry.State(r.IntN(9)))
+	}
+	reader := ReaderOf(w)
+	for range 20_000 {
+		p := at()
+		want, there := w.Get(p)
+		if got, ok := reader.Get(p); got != want || ok != there {
+			t.Fatalf("read %d %v at %v, want %d %v", got, ok, p, want, there)
+		}
+	}
+}

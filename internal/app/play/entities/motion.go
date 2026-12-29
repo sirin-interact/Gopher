@@ -27,7 +27,6 @@ type worker struct {
 	paths *path.Finder
 	who   path.Walker
 	now   thought
-	close []geom.Vec3 // players around the region at hand
 
 	turns  int32    // of the beings of the chunk at hand that look for a way
 	toll   int32    // places that the last one of them looked at

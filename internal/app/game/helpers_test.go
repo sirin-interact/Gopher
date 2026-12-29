@@ -38,9 +38,6 @@ import (
 
 const patience = 20 * time.Second
 
-// haste is how many times as fast as usual the ticks of the servers that start next follow each other.
-var haste = time.Duration(1)
-
 type testLog struct {
 	mu    sync.Mutex
 	lines []string
@@ -69,6 +66,7 @@ func (l *testLog) count(part string) (n int) {
 type network struct{}
 
 func (network) Flush(int, []port.Link)                       {}
+func (network) Dispatch()                                    {}
 func (network) Serve(ctx context.Context, _ port.Door) error { <-ctx.Done(); return nil }
 
 func usualWorld() World {
@@ -79,6 +77,7 @@ func usualWorld() World {
 type disk struct {
 	data    *registry.Data
 	end     bool // it has the End
+	haste   int  // how many times as fast as usual ticks follow each other, 0 for 1
 	levels  fake.Levels
 	chunks  chunkStore
 	players fake.Players
@@ -209,7 +208,7 @@ func start(t *testing.T, d *disk, change func(*Options)) *rig {
 	crashes := filepath.Join(t.TempDir(), "crash")
 	pool, background := work.NewPool(2), work.NewBackground(2, func(p *work.Panic) { t.Errorf("a job failed: %v", p) })
 	r.server = server.New(server.Options{
-		Clock: tick.Clock{Now: func() time.Duration { return clock.Now() * haste }, Pause: runtime.Gosched}, Pool: pool, Slots: arena, Log: r.log,
+		Clock: tick.Clock{Now: func() time.Duration { return clock.Now() * time.Duration(max(d.haste, 1)) }, Pause: runtime.Gosched}, Pool: pool, Slots: arena, Log: r.log,
 		CrashDir: crashes, Exit: func(int) { t.Error("the server gave up") },
 		Assemble: func(_ context.Context, srv *server.Server) (*server.Game, error) {
 			o := Options{

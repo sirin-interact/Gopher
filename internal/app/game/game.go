@@ -172,6 +172,7 @@ type Game struct {
 	online []cmds.Player // the same people for commands
 
 	armor        registry.ID // the attribute
+	softBoots    registry.ID // of leather, which carry over powder snow
 	sharedFlags  entity.Slot
 	boardEdition int                    // of the boards that the next two fields are about
 	followed     []int                  // indices of the gauges that objectives ask for
@@ -222,7 +223,7 @@ func New(o Options) (*Game, error) {
 	g.addBoards()
 	g.addAtlas()
 	g.sessions = session.New(session.Options{
-		Loop: o.Engine, Now: o.Clock, Data: o.Data, Publisher: g.publisher, Encode: o.Encode, Store: o.Players,
+		Loop: o.Engine, Now: o.Clock, Left: o.Engine.Left, Data: o.Data, Publisher: g.publisher, Encode: o.Encode, Store: o.Players,
 		Access: g.opt.Lists, Game: bodies{g}, Worlds: scenery{g}, Commands: listeners.commands, Events: listeners.sessions, Plain: g.lang.Plain, Static: g.greetings(),
 		NameOf: func(p *session.Player) text.Text { return g.decorated(g.personOf(p.Body())) },
 		May: func(p *session.Player, level int, permission string) bool {
@@ -291,6 +292,7 @@ func (g *Game) readData() (table *block.Table, err error) {
 		return nil, fmt.Errorf("items: %w", err)
 	}
 	g.items, g.book, g.armor = g.goods.Items, g.goods.Book, g.data.ID("minecraft:attribute", "minecraft:armor")
+	g.softBoots = g.items.Item("minecraft:leather_boots")
 	return table, nil
 }
 

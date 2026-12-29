@@ -242,16 +242,14 @@ func (c *Commands) insertLoot(src *Source, line *command.Context, stacks []item.
 	if err != nil {
 		return t, err
 	}
-	parts := c.env.BlockData.Inventory(src.Level, at, false)
-	if len(parts) == 0 {
+	if len(c.env.BlockData.Inventory(src.Level, at, false)) == 0 {
 		return t, command.Fail("commands.item.target.not_a_container", at.X, at.Y, at.Z)
 	}
 	if !c.work(effortOf(stacks, 1)) {
 		return t, errVoid
 	}
-	v := parts[0]
 	for _, s := range stacks {
-		if rest := v.Add(s, 0, v.Len()); rest.Count < s.Count {
+		if rest := c.env.BlockData.Stow(src.Level, at, s); rest.Count < s.Count {
 			t.add(s.WithCount(s.Count - rest.Count))
 		}
 	}

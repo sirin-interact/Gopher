@@ -16,15 +16,15 @@ const (
 	maxHashes     = 256
 	maxChanged    = 128
 	maxSignLine   = 384
+	maxPages      = 100
+	maxPage       = 1024
+	maxTitle      = 32
 	maxLocale     = 16
 	maxData       = 32767
 	maxBrand      = 3*maxData + 3 // a string with its length
 	signature     = 256
 	seenBits      = 3
 
-	maxPages         = 100
-	maxPage          = 1024
-	maxTitle         = 32
 	maxStructureData = 128
 	farthestCorner   = 48 // blocks from a structure block
 )
@@ -100,6 +100,16 @@ func addServerbound(t *Table) {
 	t.In(777, "sign_update", func(d *Decoder) in.Message {
 		m := in.SignText{Pos: d.Pos(), Lines: d.signLines()}
 		m.Front = d.Choice(2) == 1
+		return m
+	})
+	t.In(774, "edit_book", func(d *Decoder) in.Message {
+		m := in.BookText{Slot: d.VarInt(), Pages: make([]string, d.Count(maxPages, 1))}
+		for i := range m.Pages {
+			m.Pages[i] = d.String(maxPage)
+		}
+		if m.Signed = d.Bool(); m.Signed {
+			m.Title = d.String(maxTitle)
+		}
 		return m
 	})
 	t.In(774, "set_command_block", func(d *Decoder) in.Message {
@@ -185,16 +195,6 @@ func addServerbound(t *Table) {
 	})
 	t.In(774, "pick_item_from_block", func(d *Decoder) in.Message { return in.PickBlock{Pos: d.Pos(), Data: d.Bool()} })
 	t.In(774, "pick_item_from_entity", func(d *Decoder) in.Message { return in.PickEntity{Entity: d.VarInt(), Data: d.Bool()} })
-	t.In(774, "edit_book", func(d *Decoder) in.Message {
-		m := in.EditBook{Slot: d.VarInt()}
-		for range d.Count(maxPages, 1) {
-			m.Pages = append(m.Pages, d.String(maxPage))
-		}
-		if m.Signed = d.Bool(); m.Signed {
-			m.Title = d.String(maxTitle)
-		}
-		return m
-	})
 	t.In(774, "bundle_item_selected", func(d *Decoder) in.Message { return in.BundleItem{Slot: d.VarInt(), Item: d.VarInt()} })
 	t.In(774, "change_game_mode", func(d *Decoder) in.Message { return in.ChooseMode{Mode: d.Wrapped(4)} })
 	t.In(774, "change_difficulty", func(d *Decoder) in.Message { return in.ChooseDifficulty{Difficulty: d.Wrapped(4)} })

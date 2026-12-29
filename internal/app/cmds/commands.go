@@ -79,6 +79,7 @@ type Commands struct {
 	spaced *command.Node // the same commands with their namespace
 	kinds  []string      // English names of the entity types
 	types  *entity.Types
+	whole  *out.Commands // nil until somebody asks for it
 
 	bars      []*bossBar
 	aliasRuns int // since the source typed the line
@@ -135,6 +136,7 @@ func New(env Env) *Commands {
 	c.addLocate()
 	c.addSpread()
 	c.readFunctions()
+	c.root.Foreign = command.Arg("command", command.Rest()).Do(c.do(c.outside)) // functions are read before there are plugins
 	return c
 }
 
@@ -143,6 +145,7 @@ func (c *Commands) add(nodes ...*command.Node) { c.register(vanillaSpace, nodes)
 func (c *Commands) own(nodes ...*command.Node) { c.register(ownSpace, nodes) }
 
 func (c *Commands) register(space string, nodes []*command.Node) {
+	c.whole = nil
 	for _, n := range nodes {
 		spaced := *n
 		spaced.Name = space + n.Name

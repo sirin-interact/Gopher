@@ -41,6 +41,44 @@ func (b *Bot) Choose(button int32) error {
 	})
 }
 
+// Toggle turns a slot of the open crafter on or off.
+func (b *Bot) Toggle(slot int, on bool) error {
+	return b.act(func() error {
+		b.send("container_slot_state_changed", func(w *wire.Writer) {
+			w.VarInt(int32(slot))
+			w.VarInt(b.windows.id)
+			w.Bool(on)
+		})
+		return nil
+	})
+}
+
+// PlaceRecipe clicks on a recipe in the book beside the open window.
+func (b *Bot) PlaceRecipe(recipe int32, all bool) error {
+	return b.act(func() error {
+		b.send("place_recipe", func(w *wire.Writer) {
+			w.VarInt(b.windows.id)
+			w.VarInt(recipe)
+			w.Bool(all)
+		})
+		return nil
+	})
+}
+
+// Recipe returns the number of the first recipe that the server has taught last, or -1.
+func (b *Bot) Recipe() int32 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.recipe
+}
+
+func (b *Bot) onRecipes(r *layout.Reader) error {
+	if r.VarInt() > 0 {
+		b.recipe = r.VarInt()
+	}
+	return nil
+}
+
 // Click clicks on a slot of the open window or the inventory. The bot foresees the result of ordinary clicks as a client does;
 // everything else is left to the server, which has to send every slot that it changes.
 func (b *Bot) Click(slot int, button int8, mode Mode) error {

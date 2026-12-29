@@ -59,6 +59,7 @@ type Node struct {
 	Redirect *Node
 	Children []*Node // in the order they are tried
 	Spaced   *Node   // has the children with a namespace in their name, nil for all but the root
+	Foreign  *Node   // takes what no child does where another node leads here, may be nil
 
 	hint      func(*Completion)
 	words     map[string]*Node
@@ -143,6 +144,14 @@ func (n *Node) target() *Node {
 		return n.Redirect
 	}
 	return n
+}
+
+// following returns what may come behind n.
+func (n *Node) following(r *Reader) []*Node {
+	if list := n.target().candidates(r); len(list) > 0 || n.Redirect == nil || n.Redirect.Foreign == nil {
+		return list
+	}
+	return []*Node{n.Redirect.Foreign}
 }
 
 // candidates returns the children that may match what comes next: one word, or all arguments.

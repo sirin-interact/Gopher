@@ -125,6 +125,13 @@ type (
 		Front bool
 		Lines [4]string
 	}
+	BookText struct { // Signed ends the changes to the book and gives it the title
+		base
+		Slot   int32 // in the inventory of the player, not in a window
+		Pages  []string
+		Title  string
+		Signed bool
+	}
 	CommandBlock struct {
 		base
 		Pos                        geom.BlockPos
@@ -233,13 +240,6 @@ type (
 		base
 		Entity int32
 		Data   bool
-	}
-	EditBook struct {
-		base
-		Slot   int32
-		Pages  []string
-		Title  string
-		Signed bool
 	}
 	BundleItem struct { // the item that a bundle gives out next, -1 for the first one
 		base

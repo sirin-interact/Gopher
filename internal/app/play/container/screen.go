@@ -51,6 +51,7 @@ type Screen struct {
 	offhand  bool // the next Sync sends the other hand
 	lastID   int32
 	drops    int
+	writing  int // syncs until the player may change a book again
 }
 
 // NewScreen returns the windows of a player whose inventory is inv. A nil listener allows everything.
@@ -174,7 +175,7 @@ func (s *Screen) Sync() {
 	if s.open != nil && !s.open.valid() {
 		s.Close(OutOfReach)
 	}
-	s.drops = max(s.drops-1, 0)
+	s.drops, s.writing = max(s.drops-1, 0), max(s.writing-1, 0)
 	w := s.refreshed()
 	if s.offhand && w != s.own {
 		s.syncOffhand()

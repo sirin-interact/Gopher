@@ -47,6 +47,7 @@ type reward struct {
 
 // trigger lists the criteria that one kind of event can meet.
 type trigger struct {
+	index  int     // in state.open
 	any    []int32 // those that no list below has
 	byItem map[registry.ID][]int32
 	byName map[key.Key][]int32
@@ -302,7 +303,7 @@ func (t *tree) index(c *criterion, at int32) {
 	}
 	g := t.triggers[c.kind]
 	if g == nil {
-		g = &trigger{byItem: map[registry.ID][]int32{}, byName: map[key.Key][]int32{}}
+		g = &trigger{index: len(t.triggers), byItem: map[registry.ID][]int32{}, byName: map[key.Key][]int32{}}
 		t.triggers[c.kind] = g
 	}
 	c.trigger = g

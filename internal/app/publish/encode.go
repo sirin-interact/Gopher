@@ -1,10 +1,12 @@
 package publish
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"math"
 	"math/bits"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -69,6 +71,34 @@ func (w *worker) append(dst []byte, m out.Message) []byte {
 		w.p.report(err)
 	}
 	return dst
+}
+
+// twin is a message that others are likely to get as well.
+type twin struct{ packet, frame []byte }
+
+const mostTwins = 4 // the ranks that are common among players
+
+// again is append for large messages that are the same for many players, so that they are compressed only once.
+func (p *Publisher) again(dst []byte, m out.Message) []byte {
+	w := &p.workers[0]
+	var err error
+	if w.packet, err = p.codec.Append(w.packet[:0], m); err != nil {
+		p.report(err)
+		return dst
+	}
+	i := slices.IndexFunc(p.twins, func(t twin) bool { return bytes.Equal(t.packet, w.packet) })
+	if i < 0 {
+		frame, err := p.framer.Append(w.index, nil, w.packet)
+		if err != nil {
+			p.report(err)
+			return dst
+		}
+		if len(p.twins) == mostTwins {
+			p.twins = slices.Delete(p.twins, 0, 1)
+		}
+		i, p.twins = len(p.twins), append(p.twins, twin{bytes.Clone(w.packet), frame})
+	}
+	return append(dst, p.twins[i].frame...)
 }
 
 // share returns the framed form of m in a frame of its own, or nil when it cannot be encoded.

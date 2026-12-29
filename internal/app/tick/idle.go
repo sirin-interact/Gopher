@@ -19,6 +19,8 @@ func (e *Engine) idle() {
 	if exact {
 		sleepUntil -= e.margin
 	}
+	e.free = sleepUntil
+	defer func() { e.free = 0 }()
 	for slept := false; ; {
 		e.Serve()
 		if e.detour != nil || e.reason.Load() != nil {
@@ -43,9 +45,18 @@ func (e *Engine) idle() {
 		case <-e.timer.C:
 		}
 	}
+	e.free = 0
 	if exact {
 		e.spin()
 	}
+}
+
+// Left returns how long a posted function may take without holding up the next tick, 0 during a tick. Tick goroutine only.
+func (e *Engine) Left() time.Duration {
+	if e.free == 0 {
+		return 0
+	}
+	return max(e.free-e.clock.Now(), 0)
 }
 
 // adjustMargin follows how late timers wake up here: quickly when it gets worse, over half a minute when it gets better.

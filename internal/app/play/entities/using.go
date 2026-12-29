@@ -688,7 +688,6 @@ func (s *Entities) savedByTotem(e *entity.Entity, l *Living, h *hurt) bool {
 	} else if p, ok := e.Logic.(*Player); ok {
 		p.Inventory.Set(p.slot(hand == OffHand), shrunk(st))
 		p.wear(s)
-		s.env.Feats.Tell(e, feat.Feat{Kind: "minecraft:used_totem", Item: st})
 	} else {
 		s.dress(e, l, func(slot uint8) item.Stack {
 			if slot == hand {

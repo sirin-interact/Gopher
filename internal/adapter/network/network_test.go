@@ -41,7 +41,7 @@ func TestPlay(t *testing.T) {
 			if shared.Refs.Load() != 1 {
 				t.Error("the link kept a reference")
 			}
-			n.Flush(0, []port.Link{player.link})
+			n.flushNow([]port.Link{player.link})
 			c.wantPayload(t, 0, 10)
 			c.wantPayload(t, 1, 2000)
 			c.wantPayload(t, 2, 10)
@@ -64,10 +64,9 @@ func TestPlay(t *testing.T) {
 			player.link.QueueOwn(payload(n, 3, 10))
 			player.link.Inject(payload(n, 3, 10))
 			player.link.Close(text.Plain("late"))
-			n.Flush(0, []port.Link{player.link})
-			if player.link.Pending() != 0 {
-				t.Error("a closed link has a backlog")
-			}
+			n.flushNow([]port.Link{player.link})
+			// whoever has sent the last tick may still be about to say so
+			eventually(t, "a closed link without a backlog", func() bool { return player.link.Pending() == 0 })
 		})
 	}
 }
@@ -225,7 +224,7 @@ func leavePlay(t *testing.T, n *Network, d *door, c *client) *inbox {
 	}
 	player := receive(t, d.joined, "join")
 	player.link.QueueOwn(n.reconfigure)
-	n.Flush(0, []port.Link{player.link})
+	n.flushNow([]port.Link{player.link})
 	c.want(t, gotReconfigure)
 	return player
 }
@@ -263,7 +262,7 @@ func TestReconfiguration(t *testing.T) {
 	player.link.QueueOwn(n.reconfigure)
 	player.link.QueueOwn(payload(n, 1, 10))
 	player.link.Inject(payload(n, 1, 10))
-	n.Flush(0, []port.Link{player.link})
+	n.flushNow([]port.Link{player.link})
 	skipBeats(t, c, gotChat)
 	skipBeats(t, c, gotReconfigure)
 	c.add(sentSwitched, nil)
@@ -278,7 +277,7 @@ func TestReconfiguration(t *testing.T) {
 		t.Error("the link changed")
 	}
 	again.link.QueueChat(chat)
-	n.Flush(0, []port.Link{again.link})
+	n.flushNow([]port.Link{again.link})
 	if index := skipBeats(t, c, gotChat).VarInt(); index != 0 {
 		t.Errorf("chat goes on with index %d", index)
 	}
@@ -338,7 +337,7 @@ func TestIgnoredReconfiguration(t *testing.T) {
 	start(t, n, d)
 	c, player := connect(t, n, d, false)
 	player.link.QueueOwn(n.reconfigure)
-	n.Flush(0, []port.Link{player.link})
+	n.flushNow([]port.Link{player.link})
 	skipBeats(t, c, gotReconfigure)
 	c.wantEnd(t)
 	wantReason(t, receive(t, player.closed, "end"), errSilent)

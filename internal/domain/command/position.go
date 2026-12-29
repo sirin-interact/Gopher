@@ -75,9 +75,9 @@ type position struct {
 }
 
 // Vec3 accepts exact coordinates, Vec2 only x and z, BlockPos the coordinates of a block.
-func Vec3() Type     { return position{name: "minecraft:vec3", axes: 3, center: true} }
-func Vec2() Type     { return position{name: "minecraft:vec2", axes: 2, center: true} }
-func Offset() Type   { return position{name: "minecraft:vec3", axes: 3} } // a Vec3 whose whole numbers stay as they are
+func Vec3() Type   { return position{name: "minecraft:vec3", axes: 3, center: true} }
+func Vec2() Type   { return position{name: "minecraft:vec2", axes: 2, center: true} }
+func Offset() Type { return position{name: "minecraft:vec3", axes: 3} } // a Vec3 whose whole numbers stay as they are
 
 // ColumnPos accepts the x and z of a block.
 func ColumnPos() Type { return position{name: "minecraft:column_pos", axes: 2, blocks: true} }

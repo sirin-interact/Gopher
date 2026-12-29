@@ -165,7 +165,7 @@ func (s *Entities) stand(r *room, p *Player) {
 		e.SetFlag(s.known.flags, flagSwimming, swims)
 	}
 	k := &s.known
-	if e.Body.Pose == k.sleeping || !s.fits(r, p, k.swimming) {
+	if e.Body.Pose == k.sleeping {
 		return
 	}
 	pose := k.standing
@@ -177,9 +177,15 @@ func (s *Entities) stand(r *room, p *Player) {
 	case e.Flag(k.flags, flagSneaking) && !p.Abilities.Flying:
 		pose = k.crouching
 	}
-	if p.Mode != Spectator && e.Vehicle == 0 && !s.fits(r, p, pose) {
-		if pose = k.crouching; !s.fits(r, p, pose) {
-			pose = k.swimming
+	// Swimming takes the least room, so that it fits wherever another pose does.
+	if chooses := p.Mode != Spectator && e.Vehicle == 0; !chooses || !s.fits(r, p, pose) {
+		if !s.fits(r, p, k.swimming) {
+			return
+		}
+		if chooses {
+			if pose = k.crouching; !s.fits(r, p, pose) {
+				pose = k.swimming
+			}
 		}
 	}
 	s.setPose(e, pose)

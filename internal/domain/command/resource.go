@@ -130,7 +130,9 @@ type listed struct {
 }
 
 // Listed accepts one of some names or tags. The value is a string, with a # in front of a tag.
-func Listed(registry key.Key, unknown string, keys, tags func() []key.Key) Type { return listed{registry, keys, tags, unknown} }
+func Listed(registry key.Key, unknown string, keys, tags func() []key.Key) Type {
+	return listed{registry, keys, tags, unknown}
+}
 
 func (l listed) Spec() Spec {
 	if l.unknown != "" {

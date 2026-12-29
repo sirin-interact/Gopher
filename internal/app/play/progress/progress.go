@@ -74,10 +74,10 @@ type state struct {
 	met     map[int32]int64 // when a criterion was met, in milliseconds since 1970
 	done    []bool          // by advancement
 	lacks   []int           // by advancement, the group that was the last one found without a met criterion
-	open    map[*trigger]int
-	pending []int32        // criteria that something has met, in order and once each
-	queued  map[int32]bool // those in pending
-	unknown *nbt.Compound  // advancements of the save that the data does not have
+	open    []int           // by trigger, the number of criteria that can still be met
+	pending []int32         // criteria that something has met, in order and once each
+	queued  map[int32]bool  // those in pending
+	unknown *nbt.Compound   // advancements of the save that the data does not have
 
 	gains   gains
 	view    view
@@ -106,7 +106,7 @@ func New(env Env) *Service {
 // Load reads the progress of a player who is about to join, and takes it out of saved. saved is nil for somebody new.
 func (s *Service) Load(p *entities.Player, saved *nbt.Compound) {
 	n := len(s.tree.all)
-	st := &state{p: p, met: map[int32]int64{}, queued: map[int32]bool{}, done: make([]bool, n), lacks: make([]int, n), open: map[*trigger]int{}}
+	st := &state{p: p, met: map[int32]int64{}, queued: map[int32]bool{}, done: make([]bool, n), lacks: make([]int, n), open: make([]int, len(s.tree.triggers))}
 	s.players[p.ID] = st
 	s.loadAdvancements(st, saved)
 	s.loadRecipes(st, saved)

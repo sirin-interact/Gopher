@@ -568,14 +568,6 @@ func (l *level) bellHit(s state, side face, y float64) bool {
 
 func targetPower(l *level, _ pos, s state, _ face) int { return l.b.table.Get(s, block.Power) }
 
-// whose returns the player who is to blame for an entity, or nil.
-func (l *level) whose(e being) being {
-	if e == nil {
-		return nil
-	}
-	return l.Ents.ByID(l.b.env.Beings.PlayerBehind(e))
-}
-
 func struckTarget(l *level, p pos, s state, by being, side face, at geom.Vec3) {
 	if l.b.table.Is(s, block.Power) || l.waits(p, s) {
 		return
@@ -592,13 +584,13 @@ func struckTarget(l *level, p pos, s state, by being, side face, at geom.Vec3) {
 		off = max(abs(x), abs(y))
 	}
 	power := max(1, ceil(15*min(max((0.5-off)/0.5, 0), 1)))
-	l.b.env.Feats.Tell(l.whose(by), feat.Feat{Kind: "minecraft:target_hit", Entity: by, Number: feat.Num(float64(power))})
 	delay := int32(8)
 	if l.isArrow(by) {
 		delay = 20
 	}
 	l.set(p, l.b.table.With(s, block.Power, power), notify)
 	l.schedule(p, s, delay)
+	l.feat(p, s, TargetHit, "", power)
 }
 
 func tickTarget(l *level, p pos, s state) {
