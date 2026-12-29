@@ -20,6 +20,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
 )
 
 const (
@@ -244,12 +245,70 @@ func (g bodies) Step(l *tick.Level, e *entity.Entity, by geom.Vec3) session.Step
 
 func (g bodies) Stands(l *tick.Level, e *entity.Entity, depth float64) bool {
 	space, body := g.land(l).space, &e.Body
-	if space.Solid(command.BlockAt(geom.Vec3{X: body.Pos.X, Y: body.Pos.Y - touchMargin, Z: body.Pos.Z})) {
+	if rests(space, body) {
 		return true // what almost everybody does
 	}
 	stance := g.stanceOf(g.personOf(e))
 	got, loaded := space.Slide(body.Box(), geom.Vec3{Y: -depth}, playerStep, body.OnGround, stance)
 	return !loaded || got.Y > -depth || space.Stuck(inner(body.Box()), stance)
+}
+
+// stroller belongs to a worker that lets players walk.
+type stroller struct {
+	space *entity.Space
+	_     [56]byte
+}
+
+func (g *Game) spaceOf(worker int, l *tick.Level) *entity.Space {
+	w := &g.strollers[worker]
+	if w.space == nil {
+		w.space = g.shapes.Space(l.Blocks)
+	}
+	w.space.Blocks = l.Blocks
+	return w.space
+}
+
+// Strolls reports whether anybody may stroll in this tick. While boards count ways, the order of the players matters.
+func (g bodies) Strolls() bool {
+	for _, name := range wayNames {
+		if g.boards.Counts(scoreboard.Criterion{Kind: custom, Name: name}) {
+			return false
+		}
+	}
+	return true
+}
+
+func (g bodies) Stroll(worker int, l *tick.Level, e *entity.Entity, to geom.Vec3, rot geom.Rot) (ok, crosses bool) {
+	p, space, body := g.personOf(e), g.spaceOf(worker, l), &e.Body
+	if p == nil || g.entities.Level(e) != l {
+		return false, false
+	}
+	box, by := body.Size.At(to), geom.Vec3{X: to.X - body.Pos.X, Y: to.Y - body.Pos.Y, Z: to.Z - body.Pos.Z}
+	if by != (geom.Vec3{}) {
+		got, blocked, loaded := space.Arrive(body.Box(), by, playerStep, body.OnGround, g.stanceOf(p), inner(box))
+		if !loaded || got != by || blocked || g.land(l).leaves(body.Pos, to) {
+			return false, false
+		}
+	}
+	if g.blocks.Stirs(l, box) || g.blocks.Feels(l, command.BlockAt(geom.Vec3{X: to.X, Y: to.Y - soles, Z: to.Z})) {
+		return false, false
+	}
+	before := *body
+	if ok, crosses = g.entities.Stroll(p.body, to, rot); ok {
+		p.travelled(&before)
+	}
+	return ok, crosses
+}
+
+func (g bodies) Strolled(e *entity.Entity) { g.entities.Strolled(g.personOf(e).body) }
+
+func (g bodies) Rests(worker int, l *tick.Level, e *entity.Entity) bool {
+	return rests(g.spaceOf(worker, l), &e.Body)
+}
+
+// rests reports whether a whole block is right below the feet.
+func rests(space *entity.Space, b *entity.Body) bool {
+	return space.Solid(command.BlockAt(geom.Vec3{X: b.Pos.X, Y: b.Pos.Y - touchMargin, Z: b.Pos.Z}))
 }
 
 // inner leaves out what a box only touches.

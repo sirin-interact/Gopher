@@ -218,8 +218,10 @@ type Game struct {
 	people []*person // in the order they joined
 	turn   []*person // buffer
 	quiet  []bool    // by turn, those for whom there is nothing to do at the end of a tick
-	byBody map[entity.ID]*person
-	online []cmds.Player // the same people for commands
+
+	strollers []stroller // by worker
+	byBody    map[entity.ID]*person
+	online    []cmds.Player // the same people for commands
 
 	armor        registry.ID // the attribute
 	softBoots    registry.ID // of leather, which carry over powder snow
@@ -292,6 +294,7 @@ func New(o Options) (*Game, error) {
 		return nil, err
 	}
 	g.handle()
+	g.strollers = make([]stroller, o.Pool.Workers())
 	g.sessions.Attach(o.Engine)
 	o.Engine.AddInput(system{"rest", g.turnRest})
 	o.Engine.AddSerial(tick.Resting(system{"functions", g.turnFunctions}))

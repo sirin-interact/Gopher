@@ -240,6 +240,27 @@ func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 	return s.in(r, e) && !p.Dead() && e.Body.Pos == to
 }
 
+// Stroll is Look and Walk for a player on level ground whose way has no other effects. It reports false, and has changed nothing, for
+// all others. Several goroutines may call it, each for its own players, and Strolled has to follow when a player crosses into another chunk.
+func (s *Entities) Stroll(p *Player, to geom.Vec3, rot geom.Rot) (ok, crosses bool) {
+	e, l, from := p.Entity, &p.Living, &p.Body
+	if !alive(e) || l.Dead() || p.sleeps || e.Vehicle != 0 || !from.OnGround || to.Y != from.Pos.Y || to != bounded(to) || l.Fallen != 0 ||
+		l.fluids != (entity.Immersion{}) || p.cushion != nil || p.Flag(s.known.flags, flagGliding) {
+		return false, false
+	}
+	d := geom.Vec3{X: to.X - from.Pos.X, Z: to.Z - from.Pos.Z}
+	if rot != from.Rot {
+		s.Look(e, rot)
+	}
+	edit(e, func(b *entity.Body) { b.Pos = to })
+	p.went = plus(p.went, d)
+	p.tread(s, d)
+	p.flew = d
+	return true, !s.roomOf(e).ents.Shifted(e)
+}
+
+func (s *Entities) Strolled(p *Player) { s.roomOf(p.Entity).ents.Moved(p.Entity) }
+
 func (p *Player) jump(s *Entities) {
 	h := s.hunger(p)
 	if p.Flag(s.known.flags, flagSprinting) {

@@ -126,7 +126,7 @@ func (g doorways) Items(*tick.Tick) int { return g.shareOut() }
 
 func (g doorways) Ahead(_ *tick.Tick, _, item int) {
 	g.each(item, func(p *person) bool {
-		return !p.mayEnter() || !g.blocks.Stirs(g.entities.Level(p.body.Entity), p.body.Entity)
+		return !p.mayEnter() || !g.blocks.Stirs(g.entities.Level(p.body.Entity), p.body.Body.Box())
 	})
 }
 

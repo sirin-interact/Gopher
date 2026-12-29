@@ -111,7 +111,7 @@ type game struct {
 	step   func(e *entity.Entity, by geom.Vec3) Step
 	floats bool
 	mode   int8
-	moved  int
+	moved  atomic.Int32
 	broken bool
 	cursed entity.ID // whose data cannot be collected
 }
@@ -164,6 +164,22 @@ func (g *game) Step(_ *tick.Level, e *entity.Entity, by geom.Vec3) Step {
 	}
 	return Step{Got: by, Loaded: true}
 }
+
+func (g *game) Strolls() bool { return g.step == nil && !g.deadly }
+
+func (g *game) Stroll(_ int, l *tick.Level, e *entity.Entity, to geom.Vec3, r geom.Rot) (ok, crosses bool) {
+	if !g.Rests(0, l, e) || !e.Body.OnGround || to.Y != e.Body.Pos.Y {
+		return false, false
+	}
+	g.moved.Add(1)
+	g.edit(e, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = to, r, r.Yaw })
+	return true, true
+}
+func (g *game) Strolled(e *entity.Entity) { g.levelOf(e).Ents.Moved(e) }
+func (g *game) Rests(_ int, _ *tick.Level, e *entity.Entity) bool {
+	return g.step == nil && e.Body.Pos.Y == floor
+}
+
 func (g *game) Stands(l *tick.Level, e *entity.Entity, depth float64) bool {
 	s := g.Step(l, e, geom.Vec3{Y: -depth})
 	return !s.Loaded || s.Stuck || s.Got.Y > -depth
@@ -193,7 +209,7 @@ func (g *game) Look(e *entity.Entity, r geom.Rot) {
 }
 
 func (g *game) Walk(e *entity.Entity, to geom.Vec3, ground bool) bool {
-	g.moved++
+	g.moved.Add(1)
 	g.edit(e, func(b *entity.Body) { b.Pos, b.OnGround = to, ground })
 	g.levelOf(e).Ents.Moved(e)
 	return !g.deadly
@@ -315,6 +331,7 @@ func (e *events) Kicking(p *Player, why *text.Text) bool {
 	return e.kicking == nil || e.kicking(p, why)
 }
 func (e *events) Moving(p *Player, to *Place) bool     { return e.moving == nil || e.moving(p, to) }
+func (e *events) Follows() bool                        { return e.moving != nil }
 func (e *events) Command(p *Player, line *string) bool { return e.command == nil || e.command(p, line) }
 func (e *events) Teleporting(p *Player, to *Place, why string) bool {
 	return e.teleporting == nil || e.teleporting(p, to, why)
@@ -510,12 +527,21 @@ func (r *rig) addLevel(name key.Key) *tick.Level {
 	return l
 }
 
+func (r *rig) run(s tick.Serial) {
+	if a, ok := s.(tick.Ahead); ok {
+		for i := range a.Items(&r.tick) {
+			a.Ahead(&r.tick, 0, i)
+		}
+	}
+	s.Run(&r.tick)
+}
+
 // step runs one tick.
 func (r *rig) step() {
 	r.tick.Number++
 	r.loop.pump()
 	for _, s := range r.input {
-		s.Run(&r.tick)
+		r.run(s)
 	}
 	for _, b := range r.batches {
 		for i := range b.Items(&r.tick) {

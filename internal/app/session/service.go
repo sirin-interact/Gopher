@@ -73,6 +73,14 @@ type Game interface {
 	// Floats reports whether e may stay in the air, because it can fly or because a fluid, a ladder or the like holds it.
 	// It is not asked about players with something right below their feet.
 	Floats(l *tick.Level, e *entity.Entity) bool
+	// Strolls is asked at the start of a tick whether the workers may let players walk. Each of them calls Stroll and Rests with its own
+	// number, and for different players. Stroll is Look and Walk after Step, for ways that nobody else could notice. It reports false, and
+	// changes nothing, for all others. When the player crosses into another chunk, Strolled follows on the tick goroutine.
+	Strolls() bool
+	Stroll(worker int, l *tick.Level, e *entity.Entity, to geom.Vec3, r geom.Rot) (ok, crosses bool)
+	Strolled(*entity.Entity)
+	// Rests reports whether a player certainly stands on something. For others Stands knows.
+	Rests(worker int, l *tick.Level, e *entity.Entity) bool
 	// Own appends what only the player is told on entering a level: abilities, health, experience, inventory, effects.
 	Own(e *entity.Entity, dst []out.Message) []out.Message
 	// Configure takes over what others see of the settings of a client.
@@ -194,6 +202,7 @@ type Service struct {
 	byID     map[[16]byte]*Player
 	handlers map[reflect.Type]func(*Player, in.Message)
 	turns    []*Player
+	strolls  []stroll // by turn
 	static   []*buf.Frame
 }
 
@@ -345,14 +354,27 @@ func (s *Service) Disconnect(reason text.Text) {
 
 const latencyEvery = 600 // ticks
 
-// Run handles what the players sent since the last tick.
-func (s *Service) Run(t *tick.Tick) {
+// Items prepares a tick, in which Run handles what the players sent since the last one.
+func (s *Service) Items(t *tick.Tick) int {
 	s.now = t.Number
 	s.passage.tick()
 	s.next()
 	s.turns = append(s.turns[:0], s.players...)
-	for _, p := range s.turns {
-		if !p.gone {
+	s.strolls = append(s.strolls[:0], make([]stroll, len(s.turns))...)
+	if s.events.Follows() || !s.opt.Game.Strolls() {
+		return 0
+	}
+	return (len(s.turns) + playersPerItem - 1) / playersPerItem
+}
+
+func (s *Service) Run(*tick.Tick) {
+	for i, x := range s.strolls {
+		if x.crossed {
+			s.opt.Game.Strolled(s.turns[i].body)
+		}
+	}
+	for i, p := range s.turns {
+		if !p.gone && !s.strolls[i].done {
 			p.turn()
 		}
 	}

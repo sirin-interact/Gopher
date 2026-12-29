@@ -36,8 +36,13 @@ type talk struct {
 
 // turn handles what arrived since the last tick.
 func (p *Player) turn() {
-	p.walk.begin(p)
-	for _, m := range p.inbox.take() {
+	list := p.rest
+	if !p.begun {
+		p.walk.begin(p)
+		list = p.inbox.take()
+	}
+	p.begun, p.rest = false, nil
+	for _, m := range list {
 		if p.handle(m); p.gone {
 			return
 		}
@@ -50,17 +55,30 @@ func (p *Player) turn() {
 	if p.walk.end(p); p.gone {
 		return
 	}
-	p.talk.chatHeat, p.talk.orderHeat = max(0, p.talk.chatHeat-1), max(0, p.talk.orderHeat-1)
-	set, now := p.s.Settings(), p.s.now
-	if limit := uint64(set.IdleTimeout.Seconds() * ticksPerSecond); limit > 0 && now-p.active > limit {
-		p.active = now // a plugin may let the player stay
+	p.talk.cool()
+	set := p.s.Settings()
+	if p.sleeps(set) {
+		p.active = p.s.now // a plugin may let the player stay
 		if p.Kick(translate("multiplayer.disconnect.idling")); p.gone {
 			return
 		}
 	}
-	if set.Autosave > 0 && (now+uint64(p.body.ID))%set.Autosave == 0 {
+	if p.saves(set) {
 		p.s.saves.put(p.profile.ID, p.s.opt.Game.Save(p.body))
 	}
+}
+
+func (t *talk) cool() { t.chatHeat, t.orderHeat = max(0, t.chatHeat-1), max(0, t.orderHeat-1) }
+
+// sleeps reports whether a player has done nothing for too long.
+func (p *Player) sleeps(set *Settings) bool {
+	limit := uint64(set.IdleTimeout.Seconds() * ticksPerSecond)
+	return limit > 0 && p.s.now-p.active > limit
+}
+
+// saves reports whether it is time for that.
+func (p *Player) saves(set *Settings) bool {
+	return set.Autosave > 0 && (p.s.now+uint64(p.body.ID))%set.Autosave == 0
 }
 
 func (p *Player) handle(m in.Message) {

@@ -47,6 +47,8 @@ type Events interface {
 	// False stops what is about to happen.
 	Kicking(p *Player, reason *text.Text) bool
 	Moving(p *Player, to *Place) bool
+	// Follows reports whether Moving has anybody to ask in this tick.
+	Follows() bool
 	Teleporting(p *Player, to *Place, cause string) bool
 	Command(p *Player, line *string) bool
 }
@@ -92,5 +94,6 @@ func (NoEvents) Shown(*Player, bool)                      {}
 func (NoEvents) Jumping(*Player, *Place) (Place, bool)    { return Place{}, true }
 func (NoEvents) Kicking(*Player, *text.Text) bool         { return true }
 func (NoEvents) Moving(*Player, *Place) bool              { return true }
+func (NoEvents) Follows() bool                            { return false }
 func (NoEvents) Teleporting(*Player, *Place, string) bool { return true }
 func (NoEvents) Command(*Player, *string) bool            { return true }

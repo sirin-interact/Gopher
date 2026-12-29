@@ -177,21 +177,13 @@ func (p *Player) stands() bool {
 
 // allowed reports whether a player can have come from one place to the other.
 func (p *Player) allowed(from *entity.Body, to geom.Vec3) bool {
-	w, set := &p.walk, p.s.Settings()
+	w := &p.walk
 	w.moves++
 	if to == from.Pos {
 		return true
 	}
-	limit := walkLimit
-	if from.Pose == poseGliding {
-		limit = glideLimit
-	}
-	count := w.moves
-	if count > mostMoves {
-		count = 1
-	}
-	scale := set.MovedTooQuickly / usualSpeed
-	if whole := minus(to, w.start); squared(whole)-squared(from.Vel) > limit*scale*scale*float64(count) {
+	if p.hurries(from, to, w.moves) {
+		whole := minus(to, w.start)
 		p.scold("%s moved too quickly! %v,%v,%v", p.profile.Name, whole.X, whole.Y, whole.Z)
 		return false
 	}
@@ -210,11 +202,24 @@ func (p *Player) allowed(from *entity.Body, to geom.Vec3) bool {
 	if math.Abs(rest.Y) < 0.5 {
 		rest.Y = 0
 	}
-	if wrong := p.mode != creative && squared(rest) > set.MovedWrongly; wrong && !s.Stuck {
+	if wrong := p.mode != creative && squared(rest) > p.s.Settings().MovedWrongly; wrong && !s.Stuck {
 		p.scold("%s moved wrongly!", p.profile.Name)
 		return false
 	}
 	return !s.Blocked
+}
+
+// hurries reports whether a player gets too far in a tick with so many moves.
+func (p *Player) hurries(from *entity.Body, to geom.Vec3, moves int) bool {
+	limit := walkLimit
+	if from.Pose == poseGliding {
+		limit = glideLimit
+	}
+	if moves > mostMoves {
+		moves = 1
+	}
+	scale := p.s.Settings().MovedTooQuickly / usualSpeed
+	return squared(minus(to, p.walk.start))-squared(from.Vel) > limit*scale*scale*float64(moves)
 }
 
 const scoldEvery = 20 // ticks
@@ -240,15 +245,22 @@ func (p *Player) jump(to *entity.Body) bool {
 	return ok
 }
 
+// far notices that a player is so far from the last place that plugins should hear of it.
+func (w *walk) far(to geom.Vec3, rot geom.Rot) bool {
+	turned := math.Abs(float64(w.toldAngle.Yaw-rot.Yaw)) + math.Abs(float64(w.toldAngle.Pitch-rot.Pitch))
+	if squared(minus(to, w.told)) <= eventMove && turned <= eventTurn {
+		return false
+	}
+	w.told, w.toldAngle = to, rot
+	return true
+}
+
 // announce asks plugins about a move that is long enough. They may stop it or send the player elsewhere.
 func (p *Player) announce(to *entity.Body) bool {
-	w := &p.walk
-	turned := math.Abs(float64(w.toldAngle.Yaw-to.Rot.Yaw)) + math.Abs(float64(w.toldAngle.Pitch-to.Rot.Pitch))
-	if squared(minus(to.Pos, w.told)) <= eventMove && turned <= eventTurn {
+	w, from := &p.walk, p.body.Body
+	if !w.far(to.Pos, to.Rot) {
 		return true
 	}
-	from := p.body.Body
-	w.told, w.toldAngle = to.Pos, to.Rot
 	wanted, before := Place{Level: p.level, Pos: to.Pos, Rot: to.Rot}, w.last
 	w.asked = wanted
 	accepted := p.s.events.Moving(p, &w.asked)

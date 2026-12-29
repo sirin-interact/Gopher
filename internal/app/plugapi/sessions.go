@@ -215,6 +215,8 @@ func (c crowd) Kicking(p *session.Player, reason *text.Text) bool {
 	return true
 }
 
+func (c crowd) Follows() bool { return c.bus.Wants(event.KindPlayerMove) }
+
 func (c crowd) Moving(p *session.Player, to *session.Place) bool {
 	if !c.bus.Wants(event.KindPlayerMove) {
 		return true
