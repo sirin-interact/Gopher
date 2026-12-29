@@ -80,6 +80,7 @@ type playState struct {
 	body          body
 	windows       windows
 	maps          map[int32]*Map
+	recipe        int32 // the first one of the last message about the recipe book
 	digging       *digging
 	sequence      int32 // of the last action on a block in this world
 	oldSequence   int32 // of the last action in the former world, which the server may still acknowledge
@@ -131,7 +132,7 @@ type handler func(*Bot, *layout.Reader) error
 
 func (b *Bot) resetPlay() {
 	b.playState = playState{
-		bundle: -1, batch: -1, players: map[[16]byte]string{}, bossBars: map[[16]byte]bool{}, teams: map[string]map[string]bool{},
+		bundle: -1, batch: -1, recipe: -1, players: map[[16]byte]string{}, bossBars: map[[16]byte]bool{}, teams: map[string]map[string]bool{},
 		objectives: map[string]bool{}, scores: map[score]int32{}, maps: map[int32]*Map{}, questions: map[int32]*question{}, pings: map[int64]*ping{},
 	}
 }
@@ -243,6 +244,7 @@ var handlers = map[string]handler{
 	"set_cursor_item":           (*Bot).onCursor,
 	"set_player_inventory":      (*Bot).onInventory,
 	"set_held_slot":             (*Bot).onHeldSlot,
+	"recipe_book_add":           (*Bot).onRecipes,
 }
 
 func common(packet string) handler {
