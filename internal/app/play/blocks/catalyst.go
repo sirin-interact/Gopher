@@ -128,8 +128,9 @@ func (l *level) runCatalysts() {
 	if len(l.seething) == 0 {
 		return
 	}
-	n := 0
-	for _, d := range l.seething {
+	list := l.seething
+	l.seething = nil // plugins may wake up more of them meanwhile
+	for _, d := range list {
 		if l.entity(d.at) != d.entity {
 			d.listed = false
 			continue
@@ -141,11 +142,8 @@ func (l *level) runCatalysts() {
 			d.listed = false
 			continue
 		}
-		l.seething[n] = d
-		n++
+		l.seething = append(l.seething, d)
 	}
-	clear(l.seething[n:])
-	l.seething = l.seething[:n]
 }
 
 func (l *level) wander(d *catalyst) {

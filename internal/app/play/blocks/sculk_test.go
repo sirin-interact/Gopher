@@ -150,6 +150,65 @@ func TestBlocksMakeNoise(t *testing.T) {
 	})
 }
 
+// vandal breaks things in the middle of what sculk hears.
+type vandal struct {
+	Quiet
+	hearing, blooming func()
+}
+
+func (vandal) Wants() Frequent { return Hearings }
+func (v *vandal) Hearing(Place, registry.ID, being) bool {
+	v.hearing()
+	return true
+}
+func (v *vandal) Becoming(Place, state, Reason, pos) bool {
+	if f := v.blooming; f != nil {
+		v.blooming = nil
+		f()
+	}
+	return true
+}
+
+func TestSensorsGoWhileOthersHear(t *testing.T) {
+	v := &vandal{}
+	s := sceneOf(t, readyVersion(t), "minecraft:overworld", func(e *Env) { e.Listener = v }).floor()
+	for x := int32(1); x < 6; x++ {
+		s.put(p3(x, 1, 1), "sculk_sensor")
+	}
+	n := 0
+	v.hearing = func() {
+		if n++; n == 2 {
+			for x := int32(1); x < 5; x++ {
+				s.put(p3(x, 1, 1), "stone")
+			}
+			s.hears(noise.BlockPlace, p3(3, 1, 3), nil, "stone")
+		}
+	}
+	s.b.hot = Hearings
+	s.hears(noise.BlockPlace, p3(3, 1, 3), nil, "stone")
+	s.until(10, "the last one wakes up", func() bool { return s.power(p3(5, 1, 1)) != 0 })
+	if len(s.l.ears[geom.ChunkPos{}]) != 1 {
+		t.Errorf("%d of them still listen", len(s.l.ears[geom.ChunkPos{}]))
+	}
+}
+
+func TestCatalystsWakeUpWhileOthersSpread(t *testing.T) {
+	v := &vandal{}
+	s := sceneOf(t, readyVersion(t), "minecraft:overworld", func(e *Env) { e.Listener = v }).floor()
+	s.put(p3(0, 1, 0), "sculk_catalyst")
+	s.put(p3(14, 1, 14), "sculk_catalyst")
+	v.blooming = func() { s.b.Dies(s.l.Level, geom.Vec3{X: 14.5, Y: 1, Z: 12.5}, 5) }
+	s.b.Dies(s.l.Level, geom.Vec3{X: 0.5, Y: 1, Z: 2.5}, 5)
+	s.run(1)
+	if v.blooming != nil {
+		t.Fatal("nothing spreads")
+	}
+	s.run(3)
+	if !s.l.isVein(s.l.get(p3(14, 1, 12))) {
+		t.Errorf("the second catalyst does nothing, there is %s", s.text(p3(14, 1, 12)))
+	}
+}
+
 func TestCalibratedSensorsChoose(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		s := sculkScene(t, d)

@@ -140,9 +140,9 @@ func (l *level) spread(what registry.ID, at geom.Vec3, by being, on state) {
 	}
 }
 
-// forgetEars takes those off the list that are gone.
+// forgetEars takes those off the list that are gone. The list is a new one, because somebody may walk through the old one.
 func (l *level) forgetEars(chunk geom.ChunkPos) {
-	left := slices.DeleteFunc(l.ears[chunk], func(e *ear) bool { return e.entity == nil || l.entity(e.at) != e.entity })
+	left := slices.DeleteFunc(slices.Clone(l.ears[chunk]), func(e *ear) bool { return e.entity == nil || l.entity(e.at) != e.entity })
 	if len(left) == 0 {
 		delete(l.ears, chunk)
 	} else {
