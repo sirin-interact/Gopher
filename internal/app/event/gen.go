@@ -200,6 +200,7 @@ const (
 	KindExhaustion              Kind = 439
 	KindLoadCrossbow            Kind = 440
 	KindChatDecorate            Kind = 441
+	KindTickEnd                 Kind = 442
 	KindDataRenewed             Kind = 300
 	KindPlayerSpectate          Kind = 301
 	KindBucketEntity            Kind = 330
@@ -663,6 +664,7 @@ type PlayerFish struct { // event 42
 	Caught int32
 	XP     int32 // mut
 	State  uint8
+	Hand   uint8
 }
 
 func (*PlayerFish) Kind() Kind { return KindPlayerFish }
@@ -1105,6 +1107,7 @@ type ServerListPing struct { // event 104
 	Protocol int32     // mut
 	Sample   []Profile // mut
 	Hidden   bool      // mut
+	Client   int32
 }
 
 func (*ServerListPing) Kind() Kind { return KindServerListPing }
@@ -2198,6 +2201,14 @@ type ChatDecorate struct { // event 441
 }
 
 func (*ChatDecorate) Kind() Kind { return KindChatDecorate }
+
+type TickEnd struct { // event 442
+	Tick  int64
+	Nanos int64
+	Left  int64
+}
+
+func (*TickEnd) Kind() Kind { return KindTickEnd }
 
 type DataRenewed struct { // event 300
 	Files  []byte

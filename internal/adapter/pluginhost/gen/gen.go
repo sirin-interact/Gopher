@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x83f67e018cb86cf
+const Schema uint64 = 0xf8e022e12dd1cafa
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -4467,7 +4467,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [442]Event{
+var events = [443]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -4658,6 +4658,7 @@ var events = [442]Event{
 	439: {Name: "Exhaustion", Async: false, write: eventExhaustion, read: answerExhaustion},
 	440: {Name: "LoadCrossbow", Async: false, write: eventLoadCrossbow, read: answerLoadCrossbow},
 	441: {Name: "ChatDecorate", Async: false, write: eventChatDecorate, read: answerChatDecorate},
+	442: {Name: "TickEnd", Async: false, write: eventTickEnd, read: answerTickEnd},
 	300: {Name: "DataRenewed", Async: false, write: eventDataRenewed, read: answerDataRenewed},
 	301: {Name: "PlayerSpectate", Async: false, write: eventPlayerSpectate, read: answerPlayerSpectate},
 	330: {Name: "BucketEntity", Async: false, write: eventBucketEntity, read: answerBucketEntity},
@@ -5526,6 +5527,7 @@ func eventPlayerFish(res *msg.Writer, ev event.Event) bool {
 	res.I32(e.Caught)
 	res.I32(e.XP)
 	res.U8(e.State)
+	res.U8(e.Hand)
 	return true
 }
 
@@ -6525,6 +6527,7 @@ func eventServerListPing(res *msg.Writer, ev event.Event) bool {
 	res.I32(e.Protocol)
 	writeList(res, e.Sample, writeProfile)
 	res.Bool(e.Hidden)
+	res.I32(e.Client)
 	return true
 }
 
@@ -9217,6 +9220,22 @@ func answerChatDecorate(args *msg.Reader, ev event.Event) error {
 		*e = next
 	}
 	return err
+}
+
+func eventTickEnd(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.TickEnd)
+	if !ok {
+		return false
+	}
+	res.I64(e.Tick)
+	res.I64(e.Nanos)
+	res.I64(e.Left)
+	return true
+}
+
+func answerTickEnd(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
 }
 
 func eventDataRenewed(res *msg.Writer, ev event.Event) bool {

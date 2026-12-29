@@ -201,6 +201,7 @@ public final class Events {
             case 439 -> new Exhaustion(in);
             case 440 -> new LoadCrossbow(in);
             case 441 -> new ChatDecorate(in);
+            case 442 -> new TickEnd(in);
             case 300 -> new DataRenewed(in);
             case 301 -> new PlayerSpectate(in);
             case 330 -> new BucketEntity(in);
@@ -1872,6 +1873,7 @@ public final class Events {
         private final int caught;
         private int xp;
         private final int state;
+        private final int hand;
 
         PlayerFish(In in) {
             super(NUMBER, true);
@@ -1880,6 +1882,7 @@ public final class Events {
             this.caught = in.i32();
             this.xp = in.i32();
             this.state = in.u8();
+            this.hand = in.u8();
         }
 
         public int p() {
@@ -1905,6 +1908,10 @@ public final class Events {
 
         public int state() {
             return this.state;
+        }
+
+        public int hand() {
+            return this.hand;
         }
 
         @Override
@@ -3685,6 +3692,7 @@ public final class Events {
         private int protocol;
         private List<Profile> sample;
         private boolean hidden;
+        private final int client;
 
         ServerListPing(In in) {
             super(NUMBER, false);
@@ -3698,6 +3706,7 @@ public final class Events {
             this.protocol = in.i32();
             this.sample = in.list(Profile::read);
             this.hidden = in.bool();
+            this.client = in.i32();
         }
 
         public String address() {
@@ -3778,6 +3787,10 @@ public final class Events {
         public void hidden(boolean v) {
             this.hidden = v;
             changed |= 0x80;
+        }
+
+        public int client() {
+            return this.client;
         }
 
         @Override
@@ -8758,6 +8771,36 @@ public final class Events {
             if ((changed & 0x1) != 0) {
                 out.bytes(this.line);
             }
+        }
+    }
+
+    public static final class TickEnd extends Event {
+        public static final int NUMBER = 442;
+        private final long tick;
+        private final long nanos;
+        private final long left;
+
+        TickEnd(In in) {
+            super(NUMBER, false);
+            this.tick = in.i64();
+            this.nanos = in.i64();
+            this.left = in.i64();
+        }
+
+        public long tick() {
+            return this.tick;
+        }
+
+        public long nanos() {
+            return this.nanos;
+        }
+
+        public long left() {
+            return this.left;
+        }
+
+        @Override
+        void body(Out out) {
         }
     }
 

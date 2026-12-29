@@ -41,7 +41,7 @@ func (c crowd) Ping(ctx context.Context, q port.StatusQuery, r *port.StatusReply
 		return
 	}
 	e := event.ServerListPing{Address: q.Remote.String(), Host: q.Host, Motd: r.MOTD, Max: int32(r.Max), Online: int32(r.Online), Icon: r.Icon,
-		Version: r.VersionName, Protocol: c.data.Version.Protocol, Hidden: r.Hidden}
+		Version: r.VersionName, Protocol: c.data.Version.Protocol, Hidden: r.Hidden, Client: q.Protocol}
 	for _, p := range r.Sample {
 		e.Sample = append(e.Sample, profileOf(p))
 	}

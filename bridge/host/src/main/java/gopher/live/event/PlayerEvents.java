@@ -374,7 +374,7 @@ final class PlayerEvents {
 
     private static void fish(Events.PlayerFish e) {
         PlayerFishEvent event = new PlayerFishEvent(Wire.player(e.p()), Wire.entity(e.caught()),
-                Wire.entity(e.hook(), FishHook.class), FISHING[e.state()]);
+                Wire.entity(e.hook(), FishHook.class), Wire.hand(e.hand()), FISHING[e.state()]);
         event.setExpToDrop(e.xp());
         EventBridge.call(e, event);
         if (event.getExpToDrop() != e.xp()) {

@@ -598,7 +598,7 @@ event 38 AsyncPlayerPreLogin async E1 { mut profile Profile; address str; host s
 event 39 EntityDeath main cancel E1 { id entity; type i32; by entity; mut drops list<item>; mut xp i32; }
 event 40 SignChange main cancel E1 { p player; w world; block pos; front bool; mut lines list<text>; }
 event 41 InventoryMoveItem main cancel E1 { from inv; to inv; mut it item; pull bool; }
-event 42 PlayerFish main cancel E1 { p player; hook entity; caught entity; mut xp i32; state u8; }
+event 42 PlayerFish main cancel E1 { p player; hook entity; caught entity; mut xp i32; state u8; hand u8; }
 event 43 PlayerGameModeChange main cancel E1 { p player; mode u8; cause u8; mut message opt<text>; }
 event 44 BlockDispense main cancel E1 { w world; block pos; mut it item; mut vel vec; }
 event 45 BlockFade main cancel E1 { w world; block pos; s state; to state; }
@@ -645,8 +645,8 @@ event 100 PlayerPortal main cancel E2 { p player; from Loc; mut to Loc; cause st
 event 101 PlayerToggle main cancel E2 { p player; what u8; on bool; }
 event 102 VehicleMove main E2 { id entity; from Loc; to Loc; }
 event 103 UnknownCommand main E2 { sender entity; line str; mut message opt<text>; }
-// The icon is a PNG or nothing, the sample are the players that a client shows by name. With -1 players online, clients see no number at all.
-event 104 ServerListPing async E2 { address str; host str; mut motd text; mut max i32; mut online i32; mut icon bytes; mut version str; mut protocol i32; mut sample list<Profile>; mut hidden bool; }
+// client is the protocol of who asks. The icon is a PNG or nothing, the sample are the players that a client shows by name. With -1 players online, clients see no number at all.
+event 104 ServerListPing async E2 { address str; host str; mut motd text; mut max i32; mut online i32; mut icon bytes; mut version str; mut protocol i32; mut sample list<Profile>; mut hidden bool; client i32; }
 event 105 BlockRedstone main E2 { w world; block pos; old u8; mut now u8; }
 event 106 EntityPortal main cancel E2 { id entity; from Loc; mut to Loc; mut search i32; through bool; }
 event 107 ExplosionPrime main cancel E2 { id entity; mut radius f32; mut fire bool; }
@@ -835,6 +835,8 @@ event 439 Exhaustion main cancel E2 { p player; why str; mut points f32; }
 event 440 LoadCrossbow main cancel E2 { id entity; bow item; hand u8; mut uses bool; }
 // A command such as /msg is about to say something. The speaker may be nobody.
 event 441 ChatDecorate main E2 { p entity; mut line text; }
+// Everything of a tick is done. left are the nanoseconds until the next one should begin.
+event 442 TickEnd main E2 { tick i64; nanos i64; left i64; }
 
 // ---- events: datapacks and spectators ------------------------------------------------------------------------------
 // The datapacks were read again. files is a bundle with all files in which they differ from those of the game.

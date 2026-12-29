@@ -9,6 +9,9 @@ import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
 import com.destroystokyo.paper.event.player.PlayerLaunchProjectileEvent;
 import com.destroystokyo.paper.event.player.PlayerReadyArrowEvent;
 import com.destroystokyo.paper.event.player.PlayerSetSpawnEvent;
+import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
+import com.destroystokyo.paper.event.server.ServerTickEndEvent;
+import com.destroystokyo.paper.event.server.ServerTickStartEvent;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
@@ -66,9 +69,11 @@ import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.inventory.SmithItemEvent;
 import org.bukkit.event.inventory.TradeSelectEvent;
 import org.bukkit.event.player.PlayerExpCooldownChangeEvent;
+import org.bukkit.event.player.PlayerFishEvent;
 import org.bukkit.event.player.PlayerHarvestBlockEvent;
 import org.bukkit.event.player.PlayerHideEntityEvent;
 import org.bukkit.event.player.PlayerInputEvent;
+import org.bukkit.event.player.PlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerShowEntityEvent;
 import org.bukkit.event.player.PlayerSpawnChangeEvent;
 import org.bukkit.event.player.PlayerStatisticIncrementEvent;
@@ -87,7 +92,8 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class EyePlugin extends JavaPlugin implements Listener {
     private static final List<Class<? extends Event>> EVENTS = List.of(
             AnvilDamagedEvent.class, AsyncChatCommandDecorateEvent.class, AsyncChatDecorateEvent.class, AsyncChatEvent.class,
-            ChatEvent.class, CommandRegisteredEvent.class, BlockBreakEvent.class, CartographyItemEvent.class, EntityDamageByEntityEvent.class,
+            ChatEvent.class, CommandRegisteredEvent.class, PaperServerListPingEvent.class, PlayerFishEvent.class, PlayerPreLoginEvent.class,
+            ServerTickEndEvent.class, ServerTickStartEvent.class, BlockBreakEvent.class, CartographyItemEvent.class, EntityDamageByEntityEvent.class,
             EntityExhaustionEvent.class, EntityRegainHealthEvent.class, FurnaceExtractEvent.class, ItemCraftedEvent.class,
             PlayerAttackEntityCooldownResetEvent.class, PlayerBedFailEnterEvent.class, PlayerChangeBeaconEffectEvent.class,
             PlayerClientOptionsChangeEvent.class, PlayerDeepSleepEvent.class, PlayerExpCooldownChangeEvent.class,
@@ -102,6 +108,7 @@ public final class EyePlugin extends JavaPlugin implements Listener {
     private final Set<String> said = new HashSet<>();
     private final Set<String> refused = new HashSet<>();
     private boolean lifts;
+    private int started;
 
     @Override
     public void onEnable() {
@@ -146,6 +153,10 @@ public final class EyePlugin extends JavaPlugin implements Listener {
             plants(registered);
             return;
         }
+        if (event instanceof PaperServerListPingEvent ping) {
+            say("Saw a client of protocol " + ping.getClient().getProtocolVersion());
+            return;
+        }
         if (event instanceof AsyncChatEvent || event instanceof AsyncChatDecorateEvent) {
             speaks(event);
             return;
@@ -179,6 +190,13 @@ public final class EyePlugin extends JavaPlugin implements Listener {
         return switch (event) {
             case AnvilDamagedEvent e -> e.getDamageState().name();
             case BlockBreakEvent e -> name(e.getPlayer()) + ' ' + e.getBlock().getType() + " for " + (e.getExpToDrop() > 0 ? "some" : "no");
+            case PlayerFishEvent e -> e.getState() + " with " + e.getHand();
+            case PlayerPreLoginEvent e -> e.getName() + ' ' + e.getResult();
+            case ServerTickStartEvent e -> {
+                started = e.getTickNumber();
+                yield "";
+            }
+            case ServerTickEndEvent e -> (e.getTickNumber() == started) + " " + (e.getTickDuration() > 0) + ' ' + (e.getTimeRemaining() < 50_000_000);
             case ChatEvent e -> name(e.getPlayer()) + ' ' + PlainTextComponentSerializer.plainText().serialize(e.message());
             case SmithItemEvent e -> e.getInventory().getResult().getType() + " in slot " + e.getRawSlot() + " by " + e.getClick();
             case CartographyItemEvent e -> e.getInventory().getResult().getType() + " in slot " + e.getRawSlot() + " by " + e.getClick();
@@ -327,7 +345,8 @@ public final class EyePlugin extends JavaPlugin implements Listener {
             case "give" -> {
                 PlayerGiveResult some = player.give(new ItemStack(Material.APPLE, 3), new ItemStack(Material.BREAD));
                 PlayerGiveResult many = player.give(List.of(new ItemStack(Material.DIRT, 64 * 41)), true);
-                say("Gave, left " + some.leftovers().size() + " and " + many.leftovers().size() + ", dropped " + many.drops().size());
+                say("Gave, left " + some.leftovers().size() + ", dropped the rest " + (many.drops().size() > 5
+                        && many.leftovers().size() == many.drops().size()));
             }
             case "mine" -> say("Mined " + player.breakBlock(near) + ' ' + near.getType());
             case "break" -> say("Broke " + near.breakNaturally(new ItemStack(Material.IRON_PICKAXE), true, true));

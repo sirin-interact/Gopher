@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -47,6 +48,8 @@ func (x *eavesdropper) eye(what string) {
 
 func (x *eavesdropper) words() {
 	x.Helper()
+	s := x.status()
+	x.hears(fmt.Sprintf("Saw a client of protocol %d", s.Version.Protocol), "Saw PlayerPreLoginEvent Alice ALLOWED", "Saw ServerTickStartEvent", "Saw ServerTickEndEvent true true true")
 	x.alice.must("speak", x.alice.Chat("hello"))
 	x.hears("Saw AsyncChatDecorateEvent Alice hello", "Saw AsyncChatEvent hello!", "Saw ChatEvent Alice hello!")
 	x.says("<Alice> hello!")
@@ -95,6 +98,9 @@ func (x *eavesdropper) keysAndHands() {
 	time.Sleep(time.Second)
 	x.returns()
 
+	x.holds("minecraft:fishing_rod", "")
+	alice.must("cast", alice.Use())
+	x.hears("Saw PlayerFishEvent FISHING with HAND")
 	x.holds("minecraft:bow", "")
 	x.order("give Alice minecraft:arrow")
 	alice.until("an arrow", func() bool { return alice.carries("minecraft:arrow") == 1 })
@@ -121,9 +127,7 @@ func (x *eavesdropper) gardens() {
 	alice.seesBlock(at, "minecraft:sweet_berry_bush")
 	alice.must("pick berries", alice.Press(soon(x.T), at, geom.Up))
 	x.hears("Saw PlayerHarvestBlockEvent SWEET_BERRY_BUSH with HAND")
-	x.order("tp Alice %d %d %d", at.X-1, at.Y, at.Z)
-	alice.until("what the plugin lets fall", func() bool { return alice.carries("minecraft:diamond") == 1 })
-	x.returns()
+	x.proves(`if entity @e[type=item,nbt={Item:{id:"minecraft:diamond"}}]`, "a diamond falls out of the bush")
 	x.sets(at, "minecraft:flower_pot")
 	alice.seesBlock(at, "minecraft:flower_pot")
 	x.holds("minecraft:poppy", "")
@@ -356,7 +360,7 @@ func (x *eavesdropper) acts() {
 	x.hears("Saw EntityRegainHealthEvent Alice 3.0 CUSTOM", "Healed to 13.0")
 	x.order("clear Alice")
 	x.eye("give")
-	x.hears("Gave, left 0 and 7, dropped 7")
+	x.hears("Gave, left 0, dropped the rest true")
 	x.order("clear Alice")
 	x.order("kill @e[type=item]")
 }

@@ -1,5 +1,6 @@
 package gopher.live;
 
+import com.destroystokyo.paper.event.server.ServerTickStartEvent;
 import gopher.boot.HostContext;
 import gopher.boot.HostModule;
 import gopher.boot.HostSender;
@@ -209,6 +210,9 @@ public final class LiveModule implements LiveObjects {
     @Override
     public void heartbeat(long tick) {
         live.tick((int) tick);
+        if (ServerTickStartEvent.getHandlerList().getRegisteredListeners().length > 0) {
+            Bukkit.getPluginManager().callEvent(new ServerTickStartEvent((int) tick));
+        }
         server.clock().tick();
         live.runLater();
         Live.schedulers().tick();

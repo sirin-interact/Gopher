@@ -5,6 +5,7 @@ import gopher.gen.Event;
 import gopher.live.Live;
 import gopher.plugin.PluginHost;
 import gopher.plugin.Subscriptions;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import org.bukkit.Bukkit;
 import org.bukkit.event.Cancellable;
@@ -79,6 +80,19 @@ public final class EventBridge {
             return false;
         }
         return true;
+    }
+
+    /** For the few events that belong there although others ask for them. */
+    static void callOnServerThread(org.bukkit.event.Event event) {
+        CompletableFuture<Void> done = new CompletableFuture<>();
+        Live.nextTick(() -> {
+            try {
+                Bukkit.getPluginManager().callEvent(event);
+            } finally {
+                done.complete(null);
+            }
+        });
+        done.join();
     }
 
     /** Some events are missing in older versions of the API. */

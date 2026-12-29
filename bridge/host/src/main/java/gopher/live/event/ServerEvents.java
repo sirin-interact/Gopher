@@ -6,6 +6,7 @@ import com.destroystokyo.paper.event.server.GS4QueryEvent.QueryResponse;
 import com.destroystokyo.paper.event.server.GS4QueryEvent.QueryResponse.PluginInformation;
 import com.destroystokyo.paper.event.server.GS4QueryEvent.QueryType;
 import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
+import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import com.destroystokyo.paper.network.StatusClient;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import gopher.boot.HostContext;
@@ -19,6 +20,7 @@ import gopher.live.HostIcon;
 import gopher.live.Live;
 import gopher.live.LiveModule;
 import gopher.live.player.Addresses;
+import gopher.live.player.HostGuest;
 import gopher.synth.Constructors;
 import gopher.synth.HostObject;
 import gopher.value.Values;
@@ -50,6 +52,7 @@ import org.bukkit.event.command.UnknownCommandEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerChatEvent;
+import org.bukkit.event.player.PlayerPreLoginEvent;
 import org.bukkit.event.server.MapInitializeEvent;
 import org.bukkit.event.server.ServerListPingEvent;
 import org.bukkit.event.world.WorldSaveEvent;
@@ -68,12 +71,15 @@ final class ServerEvents {
             CachedServerIcon.class, String.class));
 
     private static final int UNTOLD = -1;
+    private static final double NANOS_PER_MILLI = 1_000_000;
     private static final int LAST_PORT = 65535;
 
     private ServerEvents() {}
 
     static void register(EventBridge bridge) {
-        bridge.on(Events.AsyncPlayerPreLogin.NUMBER, ServerEvents::preLogin, AsyncPlayerPreLoginEvent.class);
+        bridge.on(Events.AsyncPlayerPreLogin.NUMBER, ServerEvents::preLogin, AsyncPlayerPreLoginEvent.class, PlayerPreLoginEvent.class);
+        bridge.<Events.TickEnd>on(Events.TickEnd.NUMBER, e -> Bukkit.getPluginManager().callEvent(new ServerTickEndEvent(
+                (int) e.tick(), e.nanos() / NANOS_PER_MILLI, e.left())), ServerTickEndEvent.class);
         bridge.on(Events.AsyncChat.NUMBER, Chat::handle, AsyncChatEvent.class,
                 AsyncPlayerChatEvent.class, PlayerChatEvent.class, AsyncChatDecorateEvent.class, ChatEvent.class);
         bridge.on(Events.ChatDecorate.NUMBER, Chat::decorate, AsyncChatCommandDecorateEvent.class);
@@ -102,11 +108,12 @@ final class ServerEvents {
     private static void preLogin(Events.AsyncPlayerPreLogin e) {
         InetSocketAddress address = Addresses.parse(e.address());
         PlayerProfile profile = Profiles.fromWire(e.profile());
+        HostGuest.Login connection = HostGuest.login(profile, e.address(), e.host(), e.transferred());
         AsyncPlayerPreLoginEvent event;
         try {
             event = (AsyncPlayerPreLoginEvent) PRE_LOGIN.invokeExact(e.profile().name(), address.getAddress(),
                     address.getAddress(), (SocketAddress) address, e.profile().id(), e.transferred(), profile, e.host(),
-                    (PlayerLoginConnection) null);
+                    (PlayerLoginConnection) connection);
         } catch (Throwable failure) {
             throw Failures.unchecked(failure);
         }
@@ -114,6 +121,12 @@ final class ServerEvents {
             event.disallow(LOGINS[e.result()], Wire.text(e.kick()));
         }
         EventBridge.call(e, event);
+        if (connection.refusal() != null) {
+            event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, connection.refusal());
+        }
+        if (EventBridge.hasListener(PlayerPreLoginEvent.getHandlerList())) {
+            askOldest(event);
+        }
         if (event.getLoginResult() != LOGINS[e.result()]) {
             e.result(Enums.number(LOGINS, event.getLoginResult()));
         }
@@ -123,6 +136,21 @@ final class ServerEvents {
         Profile now = Profiles.toWire(event.getPlayerProfile());
         if (!now.equals(e.profile())) {
             e.profile(now);
+        }
+    }
+
+    /** The first event of this kind belongs on the server thread. */
+    @SuppressWarnings("deprecation")
+    private static void askOldest(AsyncPlayerPreLoginEvent now) {
+        PlayerPreLoginEvent event = new PlayerPreLoginEvent(now.getName(), now.getAddress(), now.getUniqueId());
+        if (now.getLoginResult() != AsyncPlayerPreLoginEvent.Result.ALLOWED) {
+            event.disallow(PlayerPreLoginEvent.Result.valueOf(now.getLoginResult().name()), now.kickMessage());
+        }
+        EventBridge.callOnServerThread(event);
+        if (event.getResult() == PlayerPreLoginEvent.Result.ALLOWED) {
+            now.allow();
+        } else {
+            now.disallow(AsyncPlayerPreLoginEvent.Result.valueOf(event.getResult().name()), event.kickMessage());
         }
     }
 
@@ -157,7 +185,7 @@ final class ServerEvents {
 
     /** Somebody who looks at the server list. */
     public static final class ClientTraits {
-        private record Client(InetSocketAddress address, String host) {}
+        private record Client(InetSocketAddress address, String host, int protocol) {}
 
         private ClientTraits() {}
 
@@ -174,7 +202,7 @@ final class ServerEvents {
         }
 
         public static int getProtocolVersion(Object self) {
-            return Values.current().protocol();
+            return client(self).protocol;
         }
 
         public static InetSocketAddress getVirtualHost(Object self) {
@@ -215,7 +243,7 @@ final class ServerEvents {
 
     private static void ping(Events.ServerListPing e) {
         StatusClient client = HostContext.current().synthesizer().create(StatusClient.class.getName(),
-                new ClientTraits.Client(Addresses.parse(e.address()), e.host()), ClientTraits.class.getName());
+                new ClientTraits.Client(Addresses.parse(e.address()), e.host(), e.client()), ClientTraits.class.getName());
         Component motd = Wire.text(e.motd());
         CachedServerIcon icon = HostIcon.of(e.icon());
         String version = e.version().isEmpty() ? Bukkit.getName() + ' ' + Bukkit.getMinecraftVersion() : e.version();

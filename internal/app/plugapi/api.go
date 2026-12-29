@@ -344,6 +344,7 @@ func (e endOfTick) Run(t *tick.Tick) {
 	}
 	e.took[t.Number%tickSamples] = int64(e.opt.Now() - t.Start)
 	e.ticks = t.Number
+	e.tickEnds(t.Number, t.Start)
 }
 
 // tickSamples is how many ticks the plugin API remembers the length of.

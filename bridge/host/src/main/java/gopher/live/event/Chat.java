@@ -21,7 +21,6 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
-import org.bukkit.event.Event;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerChatEvent;
 
@@ -109,21 +108,9 @@ final class Chat {
     private boolean askOldest() {
         String text = Texts.toLegacy(message);
         PlayerChatEvent event = new PlayerChatEvent(player, text, USUAL_FORMAT, new HashSet<>(readers));
-        callOnServerThread(event);
+        EventBridge.callOnServerThread(event);
         take(text, event.getMessage(), event.getFormat(), event.getRecipients());
         return !event.isCancelled();
-    }
-
-    private static void callOnServerThread(Event event) {
-        CompletableFuture<Void> done = new CompletableFuture<>();
-        Live.nextTick(() -> {
-            try {
-                Bukkit.getPluginManager().callEvent(event);
-            } finally {
-                done.complete(null);
-            }
-        });
-        done.join();
     }
 
     private void take(String before, String now, String format, Set<Player> recipients) {
@@ -152,7 +139,7 @@ final class Chat {
         if (EventBridge.hasListener(ChatEvent.getHandlerList())) {
             event = new ChatEvent(player, first.viewers(), first.renderer(), first.message(), original, signed);
             event.message(first.message());
-            callOnServerThread(event);
+            EventBridge.callOnServerThread(event);
             if (event.isCancelled()) {
                 core.cancelled(true);
                 return;
