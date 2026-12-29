@@ -77,6 +77,9 @@ func TestAdvancements(t *testing.T) {
 	}
 
 	r.run("recipe give Alice a:glass")
+	if answer := r.run(`execute if entity @a[nbt={recipeBook:{recipes:["a:glass"]}}]`); !strings.Contains(answer, "conditional.pass") {
+		t.Errorf("commands do not see what Alice has learned: %s", answer)
+	}
 	a.push(in.CloseContainer{}, in.Recipe{}, in.RecipeSeen{}, in.RecipeBook{Book: 1, Open: true}, in.AdvancementTab{Tab: "a:turn"})
 	r.until("the tab", func() bool { return has(a, func(m *out.AdvancementTab) bool { return m.Tab == "a:turn" }) })
 	r.do(func() {

@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/sites"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -165,22 +166,11 @@ func (p population) Passes(e *entity.Entity, name key.Key) (passes, known bool) 
 	}
 	sky := heavens{p.Game}
 	return test(&loot.Context{
-		Rand: p.rand, At: block.At(e.Body.Pos), World: place{l}, This: p.entities.About(e), Rain: sky.Raining(l), Thunder: sky.Thundering(l),
+		Rand: p.rand, At: block.At(e.Body.Pos), Exact: e.Body.Pos, IsExact: true, World: sites.Site{Level: l, Data: p.data}, This: p.entities.About(e),
+		Rain: sky.Raining(l), Thunder: sky.Thundering(l),
 	}), true
 }
 
-// place is a level as predicates see it.
-type place struct{ *tick.Level }
-
-func (l place) Block(p geom.BlockPos) (registry.State, bool) { return l.Blocks.Get(p) }
-
-func (l place) Biome(p geom.BlockPos) registry.ID {
-	c := l.Blocks.Column(p.Chunk())
-	if c == nil || p.Y < l.Dim.MinY || p.Y >= l.Dim.MinY+16*l.Dim.Sections {
-		return registry.None
-	}
-	return c.Biome(p.X, p.Y, p.Z)
-}
 func (p population) Advanced(who cmds.Player, advancement key.Key, criterion string) bool {
 	return p.progress.Has(who.Body(), advancement, criterion)
 }
