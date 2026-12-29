@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xffc440a109397a68
+const Schema uint64 = 0x9ba27238adae80d3
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -885,6 +885,19 @@ func readWebLink(args *msg.Reader) (v plugapi.WebLink) {
 	return v
 }
 
+func writeProof(res *msg.Writer, v plugapi.Proof) {
+	res.Bytes(v.Signature)
+	res.I64(v.Time)
+	res.I64(v.Salt)
+}
+
+func readProof(args *msg.Reader) (v plugapi.Proof) {
+	v.Signature = args.Bytes()
+	v.Time = args.I64()
+	v.Salt = args.I64()
+	return v
+}
+
 func writeUsage(res *msg.Writer, v plugapi.Usage) {
 	res.I64(v.Busy)
 	res.I64(v.Memory)
@@ -1270,6 +1283,7 @@ var ops = [902]Op{
 	816: {Name: "player.hurt", Thread: Free, Oneway: true, run: opPlayerHurt},
 	880: {Name: "player.quote", Thread: Free, Oneway: true, run: opPlayerQuote},
 	881: {Name: "player.unsay", Thread: Free, Oneway: true, run: opPlayerUnsay},
+	882: {Name: "player.signed", Thread: Main, Oneway: false, run: opPlayerSigned},
 	817: {Name: "player.look", Thread: Free, Oneway: true, run: opPlayerLook},
 	811: {Name: "player.reconfigure", Thread: Main, Oneway: false, run: opPlayerReconfigure},
 	830: {Name: "view.make", Thread: Main, Oneway: false, run: opViewMake},
@@ -4432,6 +4446,20 @@ func opPlayerUnsay(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	err := core.PlayerUnsay(p, proof)
 	res.Reset()
 	return err
+}
+
+func opPlayerSigned(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, words := args.I32(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.PlayerSigned(p, words)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeOpt(res, ret, writeProof)
+	return nil
 }
 
 func opPlayerLook(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {

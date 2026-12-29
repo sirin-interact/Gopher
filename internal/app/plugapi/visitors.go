@@ -349,6 +349,18 @@ func (v voice) PlayerUnsay(id int32, proof []byte) error {
 	return v.one(id, &out.DeleteChat{Signature: &s})
 }
 
+func (o ops) PlayerSigned(id int32, words string) (*Proof, error) {
+	p := o.api.peers.find(id)
+	if p == nil {
+		return nil, ErrGone
+	}
+	m := p.Signed(words)
+	if m == nil {
+		return nil, nil
+	}
+	return &Proof{Signature: m.Signature[:], Time: m.Time, Salt: m.Salt}, nil
+}
+
 func (v voice) PlayerHurt(id int32, yaw float32) error {
 	return v.one(id, &out.HurtTilt{ID: id, Yaw: yaw})
 }

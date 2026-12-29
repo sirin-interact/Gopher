@@ -594,6 +594,9 @@ op 816 player.hurt(p player, yaw f32) free oneway T2;
 op 880 player.quote(p player, proof bytes, m text, kind str, name text, target opt<text>) free oneway T2;
 // Takes a signed message off the screen.
 op 881 player.unsay(p player, proof bytes) free oneway T2;
+// How the player has signed these words in the command that runs now, nothing when it has not.
+struct Proof { signature bytes; time i64; salt i64; }
+op 882 player.signed(p player, words str) -> opt<Proof> main T2;
 // Turns a player to a place, or to an entity while that is there. Anchors: 0 feet, 1 eyes.
 op 817 player.look(p player, from u8, at vec, id entity, to u8) free oneway T2;
 // Sends a player back to where clients are configured. It leaves the game and becomes a guest.

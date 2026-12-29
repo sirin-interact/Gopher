@@ -308,6 +308,12 @@ type NewChunk struct {
 	Tiles  []byte
 }
 
+type Proof struct {
+	Signature []byte
+	Time      int64
+	Salt      int64
+}
+
 type Usage struct {
 	Busy   int64
 	Memory int64
@@ -1554,6 +1560,7 @@ type Core interface {
 	PlayerHurt(p int32, yaw float32) error                                                                                       // op 816, free, oneway
 	PlayerQuote(p int32, proof []byte, m text.Text, kind string, name text.Text, target *text.Text) error                        // op 880, free, oneway
 	PlayerUnsay(p int32, proof []byte) error                                                                                     // op 881, free, oneway
+	PlayerSigned(p int32, words string) (*Proof, error)                                                                          // op 882, main
 	PlayerLook(p int32, from uint8, at geom.Vec3, id int32, to uint8) error                                                      // op 817, free, oneway
 	PlayerReconfigure(p int32) error                                                                                             // op 811, main
 	ViewMake(p int32, menu int32, at *Loc, trader int32) (int32, error)                                                          // op 830, main
@@ -2001,6 +2008,7 @@ func (Unsupported) PlayerQuote(int32, []byte, text.Text, string, text.Text, *tex
 	return ErrUnsupported
 }
 func (Unsupported) PlayerUnsay(int32, []byte) error                        { return ErrUnsupported }
+func (Unsupported) PlayerSigned(int32, string) (ret *Proof, err error)     { return ret, ErrUnsupported }
 func (Unsupported) PlayerLook(int32, uint8, geom.Vec3, int32, uint8) error { return ErrUnsupported }
 func (Unsupported) PlayerReconfigure(int32) error                          { return ErrUnsupported }
 func (Unsupported) ViewMake(int32, int32, *Loc, int32) (ret int32, err error) {

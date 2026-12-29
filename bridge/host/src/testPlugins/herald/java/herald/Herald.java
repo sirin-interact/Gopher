@@ -1,6 +1,13 @@
 package herald;
 
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.Commands;
+import io.papermc.paper.command.brigadier.argument.ArgumentTypes;
+import io.papermc.paper.command.brigadier.argument.SignedMessageResolver;
 import io.papermc.paper.event.player.AsyncChatEvent;
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import java.time.Duration;
 import java.time.Instant;
 import net.kyori.adventure.chat.ChatType;
@@ -21,7 +28,8 @@ public final class Herald extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         getServer().getPluginManager().registerEvents(this, this);
-        getLogger().info("Secure profiles: " + getServer().isEnforcingSecureProfiles());
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> event.registrar().register(Commands.literal("shout")
+                .then(Commands.argument("words", ArgumentTypes.signedMessage()).executes(this::shout)).build()));
     }
 
     @EventHandler
@@ -44,12 +52,23 @@ public final class Herald extends JavaPlugin implements Listener {
         }
     }
 
+    private int shout(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        context.getArgument("words", SignedMessageResolver.class).resolveSignedMessage("words", context).thenAccept(said -> {
+            getLogger().info("Shouted \"" + said.message() + "\", signed: " + (said.signature() != null));
+            for (Player player : getServer().getOnlinePlayers()) {
+                player.sendMessage(said, ChatType.CHAT.bind(Component.text("Shouter")));
+            }
+        });
+        return 1;
+    }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] words) {
         SignedMessage said = last;
         switch (words[0]) {
             case "speak" -> Bukkit.getPlayer(words[1]).chat("I am a puppet");
             case "whisper" -> Bukkit.getPlayer(words[1]).performCommand("msg " + words[2] + " like this");
+            case "profiles" -> getLogger().info("Secure profiles: " + getServer().isEnforcingSecureProfiles());
             case "delete" -> getServer().deleteMessage(said);
             case "repeat" -> Bukkit.getPlayer(words[1]).sendMessage(said, ChatType.CHAT.bind(Component.text("Repeater")));
             default -> {

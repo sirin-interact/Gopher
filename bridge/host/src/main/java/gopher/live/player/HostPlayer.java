@@ -9,6 +9,7 @@ import gopher.gen.Flag;
 import gopher.gen.Num;
 import gopher.gen.PlayerInfo;
 import gopher.gen.Profile;
+import gopher.gen.Proof;
 import gopher.gen.Why;
 import gopher.live.Live;
 import gopher.live.board.HostScoreboard;
@@ -743,6 +744,12 @@ public abstract class HostPlayer extends HostHuman implements Player {
         } else {
             quote(message.signature().bytes(), text, type);
         }
+    }
+
+    /** How the player has signed these words in the command that runs now, or null. */
+    public SignedMessage signed(String words) {
+        Proof proof = isGone() || !Bukkit.isPrimaryThread() ? null : Live.core().playerSigned(getEntityId(), words);
+        return proof == null ? null : new PlayerMessage(getUniqueId(), proof.time(), proof.salt(), proof.signature(), words, null);
     }
 
     /** Shows what somebody has signed, so that clients can report and delete it. */

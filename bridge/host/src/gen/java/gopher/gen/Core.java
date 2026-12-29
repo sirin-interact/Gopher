@@ -2922,6 +2922,17 @@ public final class Core {
         port.send(881);
     }
 
+    /** Op 882, main. */
+    public Proof playerSigned(int p, String words) {
+        Stack.check(882);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(p);
+        req.str(words);
+        In ans = port.call(882);
+        return ans.opt(Proof::read);
+    }
+
     /** Op 817, free, oneway. */
     public void playerLook(int p, int from, double atX, double atY, double atZ, int id, int to) {
         Stack.check(817);

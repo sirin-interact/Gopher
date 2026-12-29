@@ -8,6 +8,7 @@ import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import gopher.live.player.HostPlayer;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.argument.AxisSet;
 import io.papermc.paper.command.brigadier.argument.SignedMessageResolver;
@@ -332,15 +333,16 @@ public class VanillaArguments {
         return HostArgument.of("message", reader -> {
             String text = reader.getRemaining();
             reader.setCursor(reader.getTotalLength());
-            return new UnsignedMessage(text);
+            return new TypedMessage(text);
         });
     }
 
-    private record UnsignedMessage(String content) implements SignedMessageResolver {
+    private record TypedMessage(String content) implements SignedMessageResolver {
         @Override
         public CompletableFuture<SignedMessage> resolveSignedMessage(
                 String argument, CommandContext<CommandSourceStack> context) {
-            return CompletableFuture.completedFuture(SignedMessage.system(content, Component.text(content)));
+            SignedMessage signed = context.getSource().getSender() instanceof HostPlayer player ? player.signed(content) : null;
+            return CompletableFuture.completedFuture(signed != null ? signed : SignedMessage.system(content, Component.text(content)));
         }
     }
 

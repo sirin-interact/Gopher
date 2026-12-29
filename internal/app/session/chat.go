@@ -328,17 +328,20 @@ func (p *Player) accepts(m *out.PlayerChat) bool {
 	return true
 }
 
-// Vouched returns the proof that the player itself has typed this message in the command that runs now, or nil. It returns false
-// and tells the player when there has to be one.
+// Signed returns the proof that the player itself has typed this message in the command that runs now, or nil.
+func (p *Player) Signed(content string) *signed.Message {
+	if w := p.proof.word; w != nil && w.proof != nil && w.proof.Content == content {
+		return w.proof
+	}
+	return nil
+}
+
+// Vouched is Signed for a message that others will read. It returns false and tells the player when there has to be a proof.
 func (p *Player) Vouched(content string) (*signed.Message, bool) {
-	w := p.proof.word
+	proof, w := p.Signed(content), p.proof.word
 	switch {
-	case w == nil:
-		return nil, true
-	case w.proof != nil && w.proof.Content == content:
-		return w.proof, true
-	case !p.mustSign(signed.ErrMissing):
-		return nil, true
+	case proof != nil, w == nil, !p.mustSign(signed.ErrMissing):
+		return proof, true
 	case !w.refused:
 		w.refused = true
 		p.Send(coloured("red", "chat.disabled.invalid_command_signature"))
