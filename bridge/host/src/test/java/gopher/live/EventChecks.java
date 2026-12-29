@@ -401,10 +401,10 @@ final class EventChecks {
                     fill.setProperties(List.of(skin));
                 }
             }, () -> {
-                PlayerProfile bob = Bukkit.createProfile("Bob");
-                holds(bob.complete(true, true), "Bob is known");
-                same(new UUID(7, 8), bob.getId());
-                same(Set.of(skin), bob.getProperties());
+                PlayerProfile wilma = Bukkit.createProfile("Wilma");
+                holds(wilma.complete(true, true), "Wilma is known");
+                same(new UUID(7, 8), wilma.getId());
+                same(Set.of(skin), wilma.getProperties());
             });
             same(List.of(), asked);
         } finally {
