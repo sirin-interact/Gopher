@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -185,6 +186,9 @@ type Service struct {
 	doorstep chan struct{}
 	saves    *saver
 
+	visiting sync.Mutex
+	visitors map[*Visitor]struct{} // whose clients are being configured
+
 	now      uint64
 	players  []*Player // in the order they joined
 	online   atomic.Pointer[[]*Player]
@@ -211,7 +215,7 @@ var rankEvents = [...]string{"PERMISSION_LEVEL_ALL", "PERMISSION_LEVEL_MODERATOR
 func New(o Options) *Service {
 	s := &Service{
 		opt: o, log: o.Log, events: o.Events, byBody: map[entity.ID]*Player{}, byID: map[[16]byte]*Player{},
-		handlers: map[reflect.Type]func(*Player, in.Message){}, doorstep: make(chan struct{}, doorstepSize),
+		handlers: map[reflect.Type]func(*Player, in.Message){}, doorstep: make(chan struct{}, doorstepSize), visitors: map[*Visitor]struct{}{},
 		strict:  o.Data.Version.Protocol >= protocol26_4,
 		settled: o.Data.Version.Protocol >= protocol26_3,
 	}
@@ -331,8 +335,9 @@ func (s *Service) Save(done func(error)) {
 	s.saves.flush(func(err error) { done(errors.Join(append(errs, err)...)) })
 }
 
-// Disconnect ends all sessions.
+// Disconnect ends all sessions, also those that have not begun yet.
 func (s *Service) Disconnect(reason text.Text) {
+	s.sendAway(reason)
 	for _, p := range slices.Clone(s.players) {
 		p.link.Close(reason)
 		s.leave(p, s.opt.Plain(reason))

@@ -90,7 +90,11 @@ func (p *Player) handle(m in.Message) {
 	case in.Suggest:
 		p.talk.wanted = &m
 		return
-	case in.Payload, in.Pong, in.ResourcePack, in.CookieReply, in.Reconfigured:
+	case in.Payload:
+		p.channels.hear(m)
+		p.pass(m)
+		return
+	case in.Pong, in.ResourcePack, in.CookieReply, in.Reconfigured:
 		p.pass(m)
 		return
 	}
