@@ -129,6 +129,11 @@ final class Dimension implements Source {
         return construct(game("world.level.ChunkPos"), x, z);
     }
 
+    /** Puts something into copies of the chunks in the files of the world. */
+    byte[] paint(Object level, Object registries, Painter.Order order) throws IOException {
+        return new Painter(level, registries, world, order).paint();
+    }
+
     /** An old chunk was finished in an earlier version, so the files of the world have it already. */
     CompletableFuture<Finished> request(int x, int z, boolean old) {
         Wanted known = wanted.get(key(x, z));

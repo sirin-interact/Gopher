@@ -291,6 +291,12 @@ type (
 		Final, Joint       string
 		Selected, Placed   int32 // priorities
 	}
+	JigsawGenerate struct { // lets the structure of a jigsaw block grow
+		base
+		Pos    geom.BlockPos
+		Levels int32
+		Keeps  bool // the jigsaw blocks stay
+	}
 	TestBlock struct {
 		base
 		Pos  geom.BlockPos

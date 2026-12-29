@@ -217,6 +217,9 @@ func addServerbound(t *Table) {
 	t.In(774, "set_jigsaw_block", func(d *Decoder) in.Message {
 		return in.Jigsaw{Pos: d.Pos(), Name: d.Key(), Target: d.Key(), Pool: d.Key(), Final: d.String(maxData), Joint: d.String(maxData), Selected: d.VarInt(), Placed: d.VarInt()}
 	})
+	t.In(774, "jigsaw_generate", func(d *Decoder) in.Message {
+		return in.JigsawGenerate{Pos: d.Pos(), Levels: d.VarInt(), Keeps: d.Bool()}
+	})
 	t.In(774, "set_test_block", func(d *Decoder) in.Message {
 		return in.TestBlock{Pos: d.Pos(), Mode: d.Wrapped(4), Text: d.String(maxData)}
 	})

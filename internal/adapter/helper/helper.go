@@ -332,6 +332,69 @@ func (h *Helper) Locate(ctx context.Context, d *world.Dimension, s port.Search) 
 	return found, nil
 }
 
+// Paint tells what would be different if something were put into the world, whose chunks have to be on the disk.
+func (h *Helper) Paint(ctx context.Context, d *world.Dimension, o port.Painting) (painted *port.Painted, err error) {
+	if !h.has(d.Key) {
+		return nil, ErrNoWorld
+	}
+	request := appendText(append(appendText(nil, string(d.Key)), byte(o.Kind)), string(o.Name))
+	for _, n := range [...]int32{o.At.X, o.At.Y, o.At.Z} {
+		request = binary.BigEndian.AppendUint32(request, uint32(n))
+	}
+	request = appendText(binary.BigEndian.AppendUint64(request, uint64(o.Seed)), string(o.Target))
+	keeps := byte(0)
+	if o.Keeps {
+		keeps = 1
+	}
+	request = append(binary.BigEndian.AppendUint32(request, uint32(o.Depth)), keeps)
+	const (
+		failed = iota
+		done
+		unloaded
+	)
+	err = h.ask(ctx, paint, request, func(_ context.Context, _ *session, answer []byte) error {
+		if len(answer) == 0 {
+			return errShort
+		}
+		switch answer[0] {
+		case failed:
+			return nil
+		case unloaded:
+			return port.ErrUnsaved
+		}
+		r := reader{b: answer[1:]}
+		n := int(r.u32())
+		if n < 0 || n*16 > len(r.b) {
+			return errShort
+		}
+		painted = &port.Painted{Blocks: make([]port.PaintedBlock, n)}
+		for i := range painted.Blocks {
+			b := &painted.Blocks[i]
+			b.At = geom.BlockPos{X: int32(r.u32()), Y: int32(r.u32()), Z: int32(r.u32())}
+			if b.State = registry.State(r.u32()); int(b.State) >= len(h.o.Data.States) {
+				return fmt.Errorf("there is no block state %d", b.State)
+			}
+		}
+		_, rest, err := nbt.Decode(r.b)
+		if err != nil {
+			return err
+		}
+		for name, to := range map[string]*[]*nbt.Compound{"tiles": &painted.Tiles, "entities": &painted.Bodies} {
+			list, _ := rest.List(name)
+			for i := range list.Len() {
+				if c, ok := nbt.Unwrap(list.Items[i]).(*nbt.Compound); ok {
+					*to = append(*to, c)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("features of Minecraft: %w", err)
+	}
+	return painted, nil
+}
+
 // Chunk upgrades a chunk of an older version. A chunk that was finished comes back finished. When its version lacks steps of the generator,
 // this needs an open world and takes the chunk from its files.
 func (h *Helper) Chunk(ctx context.Context, dim key.Key, from int32, data []byte) ([]byte, error) {

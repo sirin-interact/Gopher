@@ -33,6 +33,7 @@ const (
 	findTreasure
 	findPlace
 	upgradeStructure
+	paint
 )
 
 const (
@@ -156,7 +157,7 @@ func (s *session) forget(id uint32, kind byte) {
 }
 
 func lastsLong(kind byte) bool {
-	return kind == upgradeFolder || kind == findTreasure || kind == findPlace
+	return kind == upgradeFolder || kind == findTreasure || kind == findPlace || kind == paint
 }
 
 func frame(id uint32, kind byte, request []byte) net.Buffers {

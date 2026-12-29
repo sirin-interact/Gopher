@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/structure"
@@ -166,5 +168,55 @@ func testMason(t *testing.T, version string) {
 	r.command("minecraft:datapack list")
 	r.says("There are 2 data pack(s) enabled: [vanilla (built-in)], [file/one (world)]")
 	r.says("There are 1 data pack(s) available: [file/two (world)]")
+	r.stop()
+}
+
+// TestFeaturesAndStructures has the generator of the game put things into a world that goes on meanwhile.
+func TestFeaturesAndStructures(t *testing.T) {
+	for _, version := range []string{"1.21.11", newest()} {
+		t.Run(version, func(t *testing.T) { testFeatures(t, endToEnd(t, version)) })
+	}
+}
+
+func testFeatures(t *testing.T, k *kit) {
+	dir := k.landFolder(t, "difficulty=peaceful\nspawn-protection=0\ngenerate-structures=true\n")
+	r := k.startLand(t, dir)
+	alice := r.join(client.Options{Name: "Alice"})
+	alice.must("arrive", alice.Ready(soon(t)))
+	r.command("forceload add 1600 1600 1760 1760")
+	r.expect(regexp.MustCompile(`Marked 121 chunks`), patience)
+	test := func(block, word string) {
+		t.Helper()
+		r.command("execute if block " + block + " run say " + word)
+		r.says(word)
+	}
+	answer := regexp.MustCompile(`(?m)(Placed|Generated|Successfully filled|No blocks were filled).*|.*(Failed to|<--|failed|is not loaded).*`)
+	run := func(line, want string) {
+		t.Helper()
+		for { // until the chunks are there
+			r.command(line)
+			said := r.expect(answer, 4*time.Minute)
+			if strings.Contains(said, "is not loaded") && want != "is not loaded" {
+				time.Sleep(time.Second)
+				continue
+			}
+			if !strings.Contains(said, want) {
+				t.Errorf("%s: %s", line, said)
+			}
+			return
+		}
+	}
+	place := func(line, want string) {
+		t.Helper()
+		run("place "+line, want)
+	}
+	run("fill 1640 200 1640 1650 200 1650 minecraft:dirt", "Successfully filled")
+	place("feature minecraft:oak 1645 201 1645", `Placed "minecraft:oak" at 1645, 201, 1645`)
+	test("1645 201 1645 minecraft:oak_log", "the tree stands")
+	place("structure minecraft:desert_pyramid 1680 64 1680", `Generated structure "minecraft:desert_pyramid" at 1680, 64, 1680`)
+	place("jigsaw minecraft:village/plains/town_centers minecraft:bottom 3 1720 220 1720", "Generated jigsaw at 1720, 220, 1720")
+	place("jigsaw minecraft:village/plains/town_centers minecraft:nothing 3 1720 260 1720", "Failed to generate jigsaw")
+	place("structure minecraft:igloo 90000 64 90000", "is not loaded")
+	place("feature minecraft:nonsense", "<--")
 	r.stop()
 }

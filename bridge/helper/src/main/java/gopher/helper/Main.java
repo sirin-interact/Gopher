@@ -35,6 +35,7 @@ public final class Main {
     private static final byte TREASURE = 11;
     private static final byte SEARCH = 12;
     private static final byte UPGRADE_STRUCTURE = 13;
+    private static final byte PAINT = 14;
 
     private static final CompletableFuture<Void> ENDED = CompletableFuture.completedFuture(null);
     private static final Place NOWHERE = new Place(new Land(null, ENDED), "");
@@ -113,6 +114,12 @@ public final class Main {
                     Place place = place(text(in));
                     Search wanted = new Search(in.readInt(), in.readInt(), in.readInt(), in.readBoolean(), text(in));
                     answer(id, place.land.ask(terrain -> terrain.search(place.dimension, wanted)));
+                }
+                case PAINT -> {
+                    Place place = place(text(in));
+                    Painter.Order wanted = new Painter.Order(in.readByte(), text(in), in.readInt(), in.readInt(), in.readInt(), in.readLong(), text(in),
+                        in.readInt(), in.readBoolean());
+                    answer(id, place.land.ask(terrain -> terrain.paint(place.dimension, wanted)));
                 }
                 case TREASURE -> {
                     Place place = place(text(in));

@@ -2,10 +2,12 @@ package port
 
 import (
 	"context"
+	"errors"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -84,4 +86,43 @@ type Later struct {
 type Renewer interface {
 	// Structure gets and returns uncompressed NBT.
 	Structure(ctx context.Context, from int32, data []byte) ([]byte, error)
+}
+
+// Painter puts features and structures of the game into a world. A Generator may implement it. It may take minutes.
+type Painter interface {
+	// Paint tells what would be different then, or returns nil when there is no way to do it. The chunks have to be on the disk;
+	// ErrUnsaved means that one is not.
+	Paint(ctx context.Context, d *world.Dimension, o Painting) (*Painted, error)
+}
+
+var ErrUnsaved = errors.New("a chunk is missing")
+
+type PaintingKind uint8
+
+const (
+	Feature PaintingKind = iota
+	Structure
+	Jigsaw
+)
+
+type Painting struct {
+	Kind PaintingKind
+	Name key.Key // of the feature, structure or pool
+	At   geom.BlockPos
+	Seed int64
+
+	// Only for jigsaws: the name of the one to start with, how many pieces follow each other, and whether jigsaw blocks stay.
+	Target key.Key
+	Depth  int32
+	Keeps  bool
+}
+
+type Painted struct {
+	Blocks        []PaintedBlock
+	Tiles, Bodies []*nbt.Compound // block entities with their place, and entities
+}
+
+type PaintedBlock struct {
+	At    geom.BlockPos
+	State registry.State
 }

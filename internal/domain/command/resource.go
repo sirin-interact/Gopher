@@ -196,3 +196,21 @@ func Summonable(d *registry.Data) func(*Completion) {
 func DescriptionKey(kind string, k key.Key) string {
 	return kind + "." + strings.NewReplacer(":", ".", "/", ".").Replace(string(k))
 }
+
+// Filed accepts the name of something that only the files know, such as a feature. The value is a key.Key. unknown is the message of
+// older versions for one that is not there.
+func Filed(kind string, registry key.Key, unknown string, names func() []key.Key) Type {
+	spec := Spec{Type: key.MC(kind), Registry: registry}
+	return simple{spec, func(r *Reader) (any, *Error) {
+		k, failure := readKey(r)
+		switch {
+		case failure != nil:
+			return nil, failure
+		case slices.Contains(names(), k):
+			return k, nil
+		case unknown != "":
+			return nil, r.fail(unknown, k)
+		}
+		return nil, r.fail("argument.resource.not_found", k, registry)
+	}, func(c *Completion) { c.Keys(names()) }}
+}

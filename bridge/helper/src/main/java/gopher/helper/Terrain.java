@@ -101,6 +101,21 @@ final class Terrain {
             : CompletableFuture.failedFuture(new IOException("the world has no dimension " + dimension)));
     }
 
+    /** Returns what would be different if something were put into the world. */
+    CompletableFuture<byte[]> paint(String dimension, Painter.Order order) {
+        return ask(() -> {
+            Dimension found = dimensions.get(dimension);
+            if (found == null) {
+                return CompletableFuture.failedFuture(new IOException("the world has no dimension " + dimension));
+            }
+            try {
+                return CompletableFuture.completedFuture(found.paint(game.level(dimension), game.registries, order));
+            } catch (Exception e) {
+                return CompletableFuture.failedFuture(e);
+            }
+        });
+    }
+
     private <T> CompletableFuture<T> ask(Supplier<CompletableFuture<T>> question) {
         CompletableFuture<CompletableFuture<T>> asked = new CompletableFuture<>();
         tasks.add(() -> asked.complete(question.get()));

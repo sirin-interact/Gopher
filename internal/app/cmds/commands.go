@@ -58,6 +58,7 @@ type Env struct {
 	Pace        Pace
 	Locator     Locator
 	Templates   Templates
+	Painter     Painter
 	Cameras     Cameras
 	Interests   Interests
 	Check       func(out.Message) error // whether a message can be sent; may be nil

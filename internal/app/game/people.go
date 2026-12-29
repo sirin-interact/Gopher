@@ -365,6 +365,7 @@ func (g *Game) handle() {
 	on(g, g.editCart)
 	on(g, g.editStructure)
 	on(g, g.editJigsaw)
+	on(g, g.growJigsaw)
 	on(g, g.editTest)
 	if g.api != nil {
 		session.Handle(g.sessions, func(s *session.Player, m in.ClickAction) { g.api.Clicked(g.personOf(s.Body()).body, m) })
