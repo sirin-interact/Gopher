@@ -18,6 +18,7 @@ import (
 // listener is a client that remembers the lines it got and those it should have got.
 type listener struct {
 	*Viewer
+	picky     bool // refuses some chat messages
 	link      *fake.Link
 	body      *entity.Entity
 	got, want []string
@@ -81,6 +82,10 @@ func TestSharedMessagesKeepTheirOrder(t *testing.T) {
 			} else {
 				x.Viewer = r.Add(x.link, x.body, 2)
 			}
+			if dice.IntN(3) == 0 {
+				x.picky = true
+				x.SetAccepts(func(m *out.PlayerChat) bool { return m.Salt == 0 })
+			}
 			x.Enter(l)
 			all = append(all, x)
 		case n == 1:
@@ -132,10 +137,25 @@ func TestSharedMessagesKeepTheirOrder(t *testing.T) {
 			if n == 39 {
 				sender = entity.UUID{}
 			}
-			r.Chat(sender, &out.PlayerChat{Content: s}, say(words))
-			knows := func(x *listener) bool { return sender != entity.UUID{} && x.listed && !x.Hides(sender) }
-			expect(s, func(x *listener) bool { return x.reading == ReadsAll && knows(x) })
-			expect(words, func(x *listener) bool { return x.reading == ReadsAll && !knows(x) })
+			chat := &out.PlayerChat{Content: s, Salt: int64(n % 2)}
+			knows := func(x *listener) bool {
+				return sender != entity.UUID{} && x.listed && !x.Hides(sender) && (!x.picky || chat.Salt == 0)
+			}
+			some := func(*listener) bool { return true }
+			if n%3 == 0 {
+				some = func(x *listener) bool { return x == who || x.level == who.level }
+				r.ChatTo(func(yield func(*Viewer) bool) {
+					for _, x := range all {
+						if some(x) && !yield(x.Viewer) {
+							return
+						}
+					}
+				}, sender, chat, say(words))
+			} else {
+				r.Chat(sender, chat, say(words))
+			}
+			expect(s, func(x *listener) bool { return some(x) && x.reading == ReadsAll && knows(x) })
+			expect(words, func(x *listener) bool { return some(x) && x.reading == ReadsAll && !knows(x) })
 		}
 	}
 	if lines < 100_000 {

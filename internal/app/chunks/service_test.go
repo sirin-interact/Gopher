@@ -203,15 +203,15 @@ func TestViewers(t *testing.T) {
 	f := open(t)
 	over, nether := f.level(0), f.level(1)
 	v := f.Viewers(func(l *tick.Level) int { return 1 + int(l.Index) })
-	v.View(7, over, at(0, 0), 3, true)
-	v.View(8, over, at(1, 0), 3, true)
+	v.View(7, over, at(0, 0), 3, 0, true)
+	v.View(8, over, at(1, 0), 3, 0, true)
 	f.until("loaded", func() bool { return f.allIn(at(0, 0), 3) && f.allIn(at(1, 0), 3) })
 	if f.Active(over, at(-2, 0)) || !f.Active(over, at(-1, 0)) || !f.Active(over, at(2, 0)) {
 		t.Fatal("wrong chunks run")
 	}
-	v.View(7, over, at(2, 0), 3, true)
-	v.View(8, nether, at(0, 0), 2, true)
-	v.View(9, over, at(50, 50), 1, true)
+	v.View(7, over, at(2, 0), 3, 0, true)
+	v.View(8, nether, at(0, 0), 2, 0, true)
+	v.View(9, over, at(50, 50), 1, 0, true)
 	v.Forget(9)
 	v.Forget(10)
 	f.until("the nether", func() bool { return f.Active(nether, at(1, 1)) && f.loading == 0 })
@@ -219,10 +219,15 @@ func TestViewers(t *testing.T) {
 	if !f.allIn(at(2, 0), 3) || f.in(at(-2, 0)) || f.in(at(50, 50)) || !f.Active(nether, at(1, 1)) || f.Active(nether, at(2, 0)) {
 		t.Fatal("wrong chunks are left")
 	}
-	v.View(7, over, at(2, 0), 1, true)
+	v.View(7, over, at(2, 0), 1, 0, true)
 	f.ticks(unloadDelay + 2)
 	if !f.allIn(at(2, 0), 1) || f.in(at(5, 0)) || !f.Active(over, at(2, 0)) {
 		t.Fatal("wrong chunks after a smaller view")
+	}
+	v.View(7, over, at(2, 0), 4, 3, true)
+	f.until("more chunks", func() bool { return f.allIn(at(2, 0), 4) && f.Active(over, at(5, 0)) })
+	if f.Active(over, at(6, 0)) {
+		t.Fatal("too many chunks run")
 	}
 }
 
@@ -812,10 +817,10 @@ func TestSimulationDistanceChanges(t *testing.T) {
 	l := f.level(0)
 	distance := 1
 	v := f.Viewers(func(*tick.Level) int { return distance })
-	v.View(1, l, at(0, 0), 4, true)
+	v.View(1, l, at(0, 0), 4, 0, true)
 	f.until("loaded", func() bool { return f.Active(l, at(1, 0)) && f.allIn(at(0, 0), 4) })
 	distance = 2
-	v.View(1, l, at(0, 0), 4, true)
+	v.View(1, l, at(0, 0), 4, 0, true)
 	if !f.Active(l, at(2, 0)) {
 		t.Fatal("the simulation distance did not change")
 	}

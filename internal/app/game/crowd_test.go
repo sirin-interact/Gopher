@@ -22,6 +22,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/signed"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 )
@@ -32,8 +33,8 @@ type sink struct {
 	full bool
 }
 
-func (l *sink) Queue(f *buf.Frame)     { l.QueueOwn(f.B) }
-func (l *sink) QueueChat(f *buf.Frame) { l.QueueOwn(f.B) }
+func (l *sink) Queue(f *buf.Frame)                        { l.QueueOwn(f.B) }
+func (l *sink) QueueChat(f *buf.Frame, _ *signed.Message) { l.QueueOwn(f.B) }
 func (l *sink) QueueOwn(b []byte) {
 	if !l.full {
 		l.Link.QueueOwn(b)

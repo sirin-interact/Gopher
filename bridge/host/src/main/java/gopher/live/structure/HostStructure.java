@@ -112,8 +112,8 @@ public final class HostStructure implements Structure {
     /** They are in no world yet. */
     @Override
     public List<Entity> getEntities() {
-        return bodies.stream().map(body -> new Snapshots().toJava(body.saved)
-                .createEntity(body.at.toLocation(Bukkit.getWorlds().getFirst()))).toList();
+        return bodies.stream().map(body ->
+                Snapshots.copy(body.saved, body.at.toLocation(Bukkit.getWorlds().getFirst()))).toList();
     }
 
     @Override
@@ -182,7 +182,7 @@ public final class HostStructure implements Structure {
             Vector to = turned(body.at, rotation, mirror, 1).add(at);
             Location place = to.toLocation(null, yaw(body.saved, rotation, mirror), pitch(body.saved));
             place.setWorld(region instanceof HostWorld world ? world : Bukkit.getWorlds().getFirst());
-            Entity entity = new Snapshots().toJava(body.saved.without("UUID")).createEntity(place);
+            Entity entity = Snapshots.copy(body.saved, place);
             boolean comes = true;
             for (EntityTransformer change : changes) {
                 comes = change.transform(around, place.getBlockX(), place.getBlockY(), place.getBlockZ(), entity, comes);

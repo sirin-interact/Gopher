@@ -590,6 +590,13 @@ op 814 player.list(p player, others list<player>, on bool) free oneway T2;
 // Words that a client completes in the chat. what: 0 adds some, 1 takes some away, 2 replaces those of before.
 op 815 player.words(p player, what u8, words list<str>) free oneway T2;
 op 816 player.hurt(p player, yaw f32) free oneway T2;
+// Sends what somebody else has said, by the signature of the message. m is how it looks now.
+op 880 player.quote(p player, proof bytes, m text, kind str, name text, target opt<text>) free oneway T2;
+// Takes a signed message off the screen.
+op 881 player.unsay(p player, proof bytes) free oneway T2;
+// How the player has signed these words in the command that runs now, nothing when it has not.
+struct Proof { signature bytes; time i64; salt i64; }
+op 882 player.signed(p player, words str) -> opt<Proof> main T2;
 // Turns a player to a place, or to an entity while that is there. Anchors: 0 feet, 1 eyes.
 op 817 player.look(p player, from u8, at vec, id entity, to u8) free oneway T2;
 // Sends a player back to where clients are configured. It leaves the game and becomes a guest.
@@ -657,7 +664,7 @@ event 28 EntityChangeBlock main cancel E1 { id entity; w world; block pos; to st
 event 29 InventoryDrag main cancel E1 { p player; view i32; kind u8; slots list<i16>; items list<item>; old item; mut cursor item; }
 event 30 PlayerDropItem main cancel E1 { p player; id entity; it item; }
 event 31 BlockBurn main cancel E1 { w world; block pos; s state; from pos; }
-event 32 AsyncChat async cancel E1 { p player; signed bool; mut message text; viewers list<player>; mut hidden list<player>; mut line opt<text>; }
+event 32 AsyncChat async cancel E1 { p player; signed bool; mut message text; viewers list<player>; mut hidden list<player>; mut line opt<text>; proof bytes; time i64; salt i64; }
 event 33 BlockExplode main cancel E1 { w world; block pos; s state; result u8; mut blocks list<pos>; mut yield f32; }
 // The arrow is -1 for what is no arrow. For one that was stuck, the item is only there while the event runs.
 event 34 EntityPickupItem main cancel E1 { id entity; it entity; left i32; arrow entity; }

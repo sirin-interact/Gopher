@@ -31,6 +31,7 @@ type Properties struct {
 	Port uint16
 
 	OnlineMode           bool
+	SecureChat           bool // players with an account have to sign what they say
 	Whitelist            bool
 	EnforceWhitelist     bool
 	AcceptsTransfers     bool
@@ -184,6 +185,7 @@ func (s *settings) server(version string) Properties {
 		MOTD:                 text.Plain(s.free("motd", "A Minecraft Server")),
 		CompressionThreshold: s.number("network-compression-threshold", 256, -1, math.MaxInt32),
 		OnlineMode:           s.flag("online-mode", true),
+		SecureChat:           s.flag("enforce-secure-profile", true),
 		OpLevel:              s.number("op-permission-level", 4, 0, 4),
 		FunctionLevel:        s.number("function-permission-level", 2, 0, 4),
 		IdleTimeout:          time.Duration(s.number("player-idle-timeout", 0, 0, maxIdleMinutes)) * time.Minute,

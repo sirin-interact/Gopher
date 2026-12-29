@@ -30,6 +30,14 @@ val serverLibraries = listOf(
     "org.xerial:sqlite-jdbc:3.55.0.0",
     "com.mysql:mysql-connector-j:26.10.0",
     "io.leangen.geantyref:geantyref:1.3.16",
+    "net.kyori:ansi:1.1.1",
+    "org.ow2.asm:asm-commons:9.11.1",
+)
+
+/** Those that differ between the versions. */
+fun ownLibraries(version: String) = listOfNotNull(
+    "net.kyori:adventure-text-serializer-ansi:" + if (version == "1.21.11" || version.startsWith("26.1")) "4.26.1" else "5.2.0",
+    "org.spongepowered:configurate-yaml:4.2.0".takeUnless { version.startsWith("26.4") },
 )
 
 fun runtimeName(version: String) = "server" + version.replace(".", "_")
@@ -42,7 +50,7 @@ for ((version, artifact) in paperApis) {
         attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
     }
     dependencies.add(runtimeName(version), "io.papermc.paper:paper-api:$artifact")
-    serverLibraries.forEach { dependencies.add(runtimeName(version), it) }
+    (serverLibraries + ownLibraries(version)).forEach { dependencies.add(runtimeName(version), it) }
 }
 
 sourceSets.main {
@@ -100,7 +108,9 @@ val testPlugins = mapOf(
     "juggler" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "tinker" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "founder" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "herald" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "scribe" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "stranger" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "old" to "com.destroystokyo.paper:paper-api:1.12.2-R0.1-20190714.184133-413",
     "middle" to "com.destroystokyo.paper:paper-api:1.16.5-R0.1-20211218.082619-371",
 )

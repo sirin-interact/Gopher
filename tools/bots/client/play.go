@@ -57,6 +57,7 @@ type playState struct {
 	deadTicks     int
 	bundle        int // packets in the open bundle, -1 outside of one
 	chatIndex     int32
+	letters       letters
 	players       map[[16]byte]string
 	bossBars      map[[16]byte]bool
 	teams         map[string]map[string]bool
@@ -287,10 +288,14 @@ func (b *Bot) onLogin(r *layout.Reader) error {
 	r.Take(3)
 	b.resetPlay()
 	b.joined, b.joinedAt, b.self, b.view, b.playedBefore = true, time.Now(), self, view, true
-	b.introduceInPlay()
+	if b.online && !b.options.Silent {
+		b.introduceInPlay()
+	}
 	if err := b.spawnIn(r); err != nil {
 		return err
 	}
+	rest := r.Rest()
+	b.letters.strict = len(rest) > 0 && rest[len(rest)-1] != 0 // the last of the fields
 	if !slices.Contains(worlds, b.world.name) {
 		return fmt.Errorf("spawns in %s, which is not in the list of worlds", b.world.name)
 	}

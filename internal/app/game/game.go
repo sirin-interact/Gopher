@@ -143,6 +143,7 @@ type Options struct {
 	ForceMode bool                                 // also for those who come back
 	// SpawnProtection is how many blocks around the spawn only operators change, 0 for none.
 	SpawnProtection int
+	BonusChest      bool // near the spawn of a new world
 	OpLevel         int  // of new operators
 	FunctionLevel   *int // operator level of functions, nil for the usual one
 
@@ -180,6 +181,7 @@ type Options struct {
 	// when nobody can be asked. Joined hears of everybody who comes in.
 	Known  func(nameOrID string) (port.Profile, bool)
 	Lookup func(ctx context.Context, name string) (port.Profile, error)
+	Notary port.Notary // of signed chat, nil for none
 	Joined func(port.Profile)
 
 	Plugins *Plugins // nil without a plugin host
@@ -237,9 +239,13 @@ type Game struct {
 	lands  []*land // by level index
 	spawn  *chunks.Ticket
 	people []*person // in the order they joined
-	byBody map[entity.ID]*person
-	saves  savings
-	online []cmds.Player // the same people for commands
+	turn   []*person // buffer
+	quiet  []bool    // by turn, those for whom there is nothing to do at the end of a tick
+
+	strollers []stroller // by worker
+	byBody    map[entity.ID]*person
+	saves     savings
+	online    []cmds.Player // the same people for commands
 
 	armor        registry.ID // the attribute
 	softBoots    registry.ID // of leather, which carry over powder snow
@@ -303,7 +309,7 @@ func New(o Options) (*Game, error) {
 	g.addAtlas()
 	g.sessions = session.New(session.Options{
 		Loop: o.Engine, Now: o.Clock, Left: o.Engine.Left, Data: o.Data, Publisher: g.publisher, Encode: o.Encode, Store: o.Players,
-		Access: g.opt.Lists, Game: bodies{g}, Worlds: scenery{g}, Commands: listeners.commands, Events: listeners.sessions, Plain: g.lang.Coded, Static: g.greetings(),
+		Access: g.opt.Lists, Game: bodies{g}, Worlds: scenery{g}, Commands: listeners.commands, Notary: o.Notary, Events: listeners.sessions, Plain: g.lang.Coded, Static: g.greetings(),
 		NameOf: func(p *session.Player) text.Text { return g.decorated(g.personOf(p.Body())) },
 		May: func(p *session.Player, level int, permission string) bool {
 			return g.opt.Permissions.May(p.Op(), level, permission)
@@ -314,6 +320,7 @@ func New(o Options) (*Game, error) {
 		return nil, err
 	}
 	g.handle()
+	g.strollers = make([]stroller, o.Pool.Workers())
 	g.sessions.Attach(o.Engine)
 	o.Engine.AddInput(system{"rest", g.turnRest})
 	o.Engine.AddSerial(tick.Resting(system{"functions", g.turnFunctions}))
@@ -325,8 +332,8 @@ func New(o Options) (*Game, error) {
 	}
 	g.blocks.Install(o.Engine, o.Pool.Workers())
 	g.entities.Install(o.Engine, o.Pool.Workers())
-	o.Engine.AddCommit(tick.BlockEntities, system{"portals", g.turnPortals})
-	o.Engine.AddCommit(tick.BlockEntities, system{"windows", g.turnPeople})
+	o.Engine.AddCommit(tick.BlockEntities, doorways{g})
+	o.Engine.AddCommit(tick.BlockEntities, evenings{g})
 	o.Engine.AddCommit(tick.BlockEntities, system{"scoreboards", g.turnBoards})
 	o.Engine.AddCommit(tick.BlockEntities, system{"maps", g.atlas.Turn})
 	o.Engine.AddEnd(system{"level data", g.levels.autosave})

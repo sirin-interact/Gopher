@@ -174,7 +174,7 @@ type LightEdit struct {
 }
 
 // Editing reports whether section i has an edit that is not settled.
-func (c *Column) Editing(l Light, i int) bool { return c.changes.editing[l]>>uint(i)&1 != 0 }
+func (c *Column) Editing(l Light, i int) bool { return c.changes.editing[l].Has(i) }
 
 // BeginLight gives section i an array that may be written. It can fail with ErrFull.
 func (c *Column) BeginLight(l Light, i int) (LightEdit, error) {
@@ -187,14 +187,14 @@ func (c *Column) BeginLight(l Light, i int) (LightEdit, error) {
 	}
 	*(*Levels)(m.at(r)) = *s.levels(m, l)
 	s.putLight(l, LightArray, r)
-	c.changes.editing[l] |= 1 << uint(i)
+	c.changes.editing[l].Add(i)
 	return e, nil
 }
 
 // CancelLight brings back the light from before BeginLight.
 func (c *Column) CancelLight(e LightEdit) {
 	s := &c.Sec[e.Section]
-	c.changes.editing[e.Light] &^= 1 << uint(e.Section)
+	c.changes.editing[e.Light].drop(int(e.Section))
 	c.Dim.mem.slots.Free(*s.lightRef(e.Light))
 	s.putLight(e.Light, e.kind, e.ref)
 }
@@ -203,7 +203,7 @@ func (c *Column) CancelLight(e LightEdit) {
 func (c *Column) EndLight(e LightEdit) bool {
 	s := &c.Sec[e.Section]
 	m := &c.Dim.mem
-	c.changes.editing[e.Light] &^= 1 << uint(e.Section)
+	c.changes.editing[e.Light].drop(int(e.Section))
 	ref := *s.lightRef(e.Light)
 	now := s.levels(m, e.Light)
 	s.putLight(e.Light, e.kind, e.ref)
@@ -221,7 +221,7 @@ func (c *Column) EndLight(e LightEdit) bool {
 		m.slots.Free(ref)
 		s.putLight(e.Light, kind, 0)
 	}
-	c.changes.light[e.Light] |= 1 << uint(e.Section)
+	c.changes.light[e.Light].Add(int(e.Section))
 	c.touch()
 	return true
 }

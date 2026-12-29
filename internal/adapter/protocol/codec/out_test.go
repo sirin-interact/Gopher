@@ -21,6 +21,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/signed"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -199,6 +200,14 @@ var outVectors = []struct {
 	{"", "waypoint", &out.Waypoint{ID: testID, Kind: 1, Color: -1, Style: "a:b", Place: near}, "000100112233445566778899aabbccddeeff03613a620001010203"},
 	{"", "player_chat", &out.PlayerChat{Sender: testID, Content: "hi", Time: 1700000000000, Name: text.Plain("Steve"), Shown: plainText("HI"), Target: plainText("x")},
 		"00" + "00112233445566778899aabbccddeeff" + "0000" + "026869" + "0000018bcfe56800" + "0000000000000000" + "00" + "0108000248" + "49" + "00" + "01" + "0800055374657665" + "0108000178"},
+	{"", "player_chat", &out.PlayerChat{Sender: testID, Content: "HI", Name: text.Plain("Steve"), Type: registry.None, Shown: plainText("HI"),
+		Proof: &signed.Message{Index: 300, Content: "hi", Time: 1700000000000, Salt: 1, Signature: new(signed.Signature), Seen: []*signed.Signature{new(signed.Signature)}}},
+		"00" + "00112233445566778899aabbccddeeff" + "ac02" + "01" + strings.Repeat("00", 256) + "026869" + "0000018bcfe56800" + "0000000000000001" + "0100" + strings.Repeat("00", 256) + "010800024849" +
+			"00" + "00" + strings.Repeat("02257301020a00", 2) + "0800055374657665" + "00"},
+	{"", "disguised_chat", &out.DisguisedChat{Text: text.Plain("hi"), Name: text.Plain("x"), Target: plainText("y")}, "0800026869" + "01" + "08000178" + "0108000179"},
+	{"", "delete_chat", &out.DeleteChat{Signature: new(signed.Signature)}, "00" + strings.Repeat("00", 256)},
+	{"", "player_info_update", &out.PlayerInfo{Mask: 2, Entries: []out.InfoEntry{{ID: testID, Session: &signed.Session{ID: testID, Expires: 1, Key: []byte{2}, Voucher: []byte{3, 4}}}, {ID: testID}}},
+		"02" + "02" + "00112233445566778899aabbccddeeff" + "01" + "00112233445566778899aabbccddeeff" + "0000000000000001" + "0102" + "020304" + "00112233445566778899aabbccddeeff" + "00"},
 	{"minecraft:command_suggestions", "command_suggestions", &out.Suggestions{ID: 7, Start: 1, Length: 3, List: []out.Suggestion{{Text: "game", Tip: plainText("tip")}}}, "070103010467616d6501080003746970"},
 	{"commands [hand, integer min 0 with ask_server suggestions]", "commands", &out.Commands{Nodes: []out.CommandNode{
 		{Children: []int32{1}, Redirect: -1},

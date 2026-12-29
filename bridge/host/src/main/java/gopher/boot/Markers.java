@@ -14,6 +14,7 @@ import java.util.Map;
 final class Markers {
     private static final Map<String, List<String>> CLASSES = Map.of(
             "com.destroystokyo.paper.PaperConfig", List.of(),
+            "com.destroystokyo.paper.VersionHistoryManager$VersionData", List.of(),
             "io.papermc.paper.configuration.Configuration", List.of(),
             "org.spigotmc.SpigotConfig", List.of("bungee"));
 

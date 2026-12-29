@@ -148,7 +148,7 @@ func (e edition) java(tb testing.TB, threads int, dir, class string, args ...str
 	if text, err := exec.Command(javac, "-nowarn", "-cp", out, "-d", out, filepath.Join("testdata", class+".java")).CombinedOutput(); err != nil {
 		tb.Fatalf("%v\n%s", err, text)
 	}
-	h := New(Options{Heap: 2 << 30, Threads: threads})
+	h := New(Options{Heap: func() int64 { return 2 << 30 }, Threads: threads})
 	arguments, err := h.arguments(e.runtime, dir, out)
 	must(tb, err)
 	arguments[len(arguments)-1] = "gopher.helper." + class

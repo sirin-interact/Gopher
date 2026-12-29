@@ -37,6 +37,30 @@ func (s *Cells) Each(f func(i int)) {
 	}
 }
 
+// Sections is a set of indexes into Sec.
+type Sections [(MaxSections + 2) / 64]uint64
+
+// Add puts an index into the set.
+func (s *Sections) Add(i int) { s[i>>6&3] |= 1 << (i & 63) }
+
+func (s *Sections) drop(i int) { s[i>>6&3] &^= 1 << (i & 63) }
+
+func (s *Sections) Has(i int) bool { return s[i>>6&3]>>(i&63)&1 != 0 }
+
+// Any reports whether there is anything in the set.
+func (s *Sections) Any() bool { return s[0]|s[1]|s[2]|s[3] != 0 }
+
+// Pop takes the lowest index out of a set that has any.
+func (s *Sections) Pop() int {
+	for w, word := range s {
+		if word != 0 {
+			s[w] = word & (word - 1)
+			return w<<6 | bits.TrailingZeros64(word)
+		}
+	}
+	return 0
+}
+
 type marks struct{ blocks, relight Cells }
 
 // maxSpare limits what one large edit leaves behind to 1 MiB.
@@ -48,10 +72,10 @@ type changes struct {
 	index   int
 	due     [2]int32 // position in the list of a TickQueue plus one
 	marks   []*marks
-	blocks  uint64
-	relight uint64
-	light   [2]uint64
-	editing [2]uint64
+	blocks  Sections
+	relight Sections
+	light   [2]Sections
+	editing [2]Sections
 	joined  bool
 	listed  bool
 }
@@ -131,10 +155,10 @@ func (c *Column) changed(section, i int, relight bool) {
 		ch.marks[section] = m
 	}
 	m.blocks.add(i)
-	ch.blocks |= 1 << uint(section)
+	ch.blocks.Add(section)
 	if relight {
 		m.relight.add(i)
-		ch.relight |= 1 << uint(section)
+		ch.relight.Add(section)
 	}
 	if w.watch != nil {
 		w.watch(c.Pos.X, int32(section-1)+w.minY>>4, c.Pos.Z)
@@ -159,9 +183,9 @@ func (c *Column) changedMany(section int, cells, relight *Cells) {
 		m.blocks[i] |= cells[i]
 		m.relight[i] |= relight[i]
 	}
-	ch.blocks |= 1 << uint(section)
+	ch.blocks.Add(section)
 	if *relight != (Cells{}) {
-		ch.relight |= 1 << uint(section)
+		ch.relight.Add(section)
 	}
 	if w.watch != nil {
 		w.watch(c.Pos.X, int32(section-1)+w.minY>>4, c.Pos.Z)
@@ -181,15 +205,16 @@ func (w *World) ClearChanges() {
 	keep := w.touched.cols[:0]
 	for _, c := range w.touched.cols {
 		ch := &c.changes
-		for b := ch.blocks &^ ch.relight; b != 0; b &= b - 1 {
-			i := bits.TrailingZeros64(b)
+		for left := ch.blocks; left.Any(); {
+			i := left.Pop()
+			if ch.relight.Has(i) {
+				ch.marks[i].blocks = Cells{}
+				continue
+			}
 			w.touched.give(ch.marks[i])
 			ch.marks[i] = nil
 		}
-		for b := ch.blocks & ch.relight; b != 0; b &= b - 1 {
-			ch.marks[bits.TrailingZeros64(b)].blocks = Cells{}
-		}
-		ch.blocks, ch.light = 0, [2]uint64{}
+		ch.blocks, ch.light = Sections{}, [2]Sections{}
 		ch.listed = c.NeedsLight()
 		if ch.listed {
 			keep = append(keep, c)
@@ -199,8 +224,8 @@ func (w *World) ClearChanges() {
 	w.touched.cols = keep
 }
 
-// ChangedSections has a bit for every index of Sec with changed blocks.
-func (c *Column) ChangedSections() uint64 { return c.changes.blocks }
+// ChangedSections are those with changed blocks.
+func (c *Column) ChangedSections() Sections { return c.changes.blocks }
 
 // ChangedCells returns the changed blocks of a section named by ChangedSections.
 func (c *Column) ChangedCells(section int) *Cells { return &c.changes.marks[section].blocks }
@@ -209,22 +234,22 @@ func (c *Column) ChangedCells(section int) *Cells { return &c.changes.marks[sect
 func (c *Column) Changed(p geom.BlockPos) bool {
 	rel := p.Y - c.Dim.MinY
 	i := int(rel>>4) + 1
-	return c.changes.blocks>>uint(i)&1 != 0 && c.ChangedCells(i).Has(cell(p.X, rel, p.Z))
+	return c.changes.blocks.Has(i) && c.ChangedCells(i).Has(cell(p.X, rel, p.Z))
 }
 
-// ChangedLight has a bit for every index of Sec whose light changed.
-func (c *Column) ChangedLight(l Light) uint64 { return c.changes.light[l] }
+// ChangedLight are the sections whose light changed.
+func (c *Column) ChangedLight(l Light) Sections { return c.changes.light[l] }
 
 // NeedsLight reports whether light is missing or out of date.
 func (c *Column) NeedsLight() bool {
-	return c.Status == Full && (c.changes.relight != 0 || c.changes.joined || !c.LightValid)
+	return c.Status == Full && (c.changes.relight.Any() || c.changes.joined || !c.LightValid)
 }
 
 // Joined reports whether the light at the chunk border has not been compared with the neighbours yet.
 func (c *Column) Joined() bool { return c.changes.joined }
 
-// RelightSections has a bit for every index of Sec with blocks whose light must be computed again.
-func (c *Column) RelightSections() uint64 { return c.changes.relight }
+// RelightSections are those with blocks whose light must be computed again.
+func (c *Column) RelightSections() Sections { return c.changes.relight }
 
 // RelightCells returns those blocks for a section named by RelightSections.
 func (c *Column) RelightCells(section int) *Cells { return &c.changes.marks[section].relight }
@@ -235,22 +260,24 @@ func (c *Column) Relit() {
 	if !c.LightValid {
 		c.touch()
 		if ch.world != nil {
-			ch.light = [2]uint64{Glow: 1<<len(c.Sec) - 1}
+			for i := range c.Sec {
+				ch.light[Glow].Add(i)
+			}
 			if c.Dim.SkyLight {
 				ch.light[Sky] = ch.light[Glow]
 			}
 		}
 	}
-	for b := ch.relight; b != 0; b &= b - 1 {
-		i := bits.TrailingZeros64(b)
-		if ch.blocks>>uint(i)&1 != 0 {
+	for left := ch.relight; left.Any(); {
+		i := left.Pop()
+		if ch.blocks.Has(i) {
 			ch.marks[i].relight = Cells{}
 			continue
 		}
 		ch.world.touched.give(ch.marks[i])
 		ch.marks[i] = nil
 	}
-	ch.relight, ch.joined, c.LightValid = 0, false, true
+	ch.relight, ch.joined, c.LightValid = Sections{}, false, true
 }
 
 // Unlit records that the light of the column has to be computed from nothing.

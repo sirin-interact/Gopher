@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/signed"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -315,8 +316,10 @@ type (
 		Text      text.Text
 		ActionBar bool
 	}
-	PlayerChat struct { // Index is patched per connection by the network adapter
+	// PlayerChat has a type of None when Shown is the whole line. The network adapter puts in what is different for every connection.
+	PlayerChat struct {
 		base
+		Proof   *signed.Message // that the player has said this, nil when nobody can check it
 		Sender  [16]byte
 		Content string
 		Time    int64
@@ -325,6 +328,17 @@ type (
 		Type    registry.ID
 		Name    text.Text
 		Target  *text.Text
+	}
+	DisguisedChat struct { // looks like chat, but a client does not ask for a signature
+		base
+		Text   text.Text
+		Type   registry.ID
+		Name   text.Text
+		Target *text.Text
+	}
+	DeleteChat struct {
+		base
+		Signature *signed.Signature
 	}
 	Title struct {
 		base
@@ -688,6 +702,7 @@ type InfoEntry struct {
 	Shown      *text.Text
 	Order      int32
 	Hat        bool
+	Session    *signed.Session // for chat, or nil
 }
 
 type Property struct {

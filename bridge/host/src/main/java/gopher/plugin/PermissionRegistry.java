@@ -103,9 +103,10 @@ public final class PermissionRegistry implements PermissionManager {
         return Collections.unmodifiableSet(fields.defaultPerms.get(op));
     }
 
+    /** Some plugins ask for the permission of something that is gone. */
     @Override
     public void recalculatePermissionDefaults(Permission permission) {
-        if (!fields.permissions.containsKey(normal(permission.getName()))) {
+        if (permission == null || !fields.permissions.containsKey(normal(permission.getName()))) {
             return;
         }
         for (boolean op : OP_LEVELS) {

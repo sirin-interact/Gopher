@@ -18,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/log"
+	"github.com/sirin-interact/gopher/internal/platform/mem"
 )
 
 const (
@@ -44,7 +45,7 @@ func (s *site) newHelper() *helper.Helper {
 		Data:         s.data,
 		Plain:        s.line.SafeMode,
 		Dir:          helperDir,
-		Heap:         s.shares.HelperHeap(),
+		Heap:         s.shares.HelperHeap,
 		Small:        s.shares.Cramped(),
 		Idle:         rest,
 		Log:          slog.New(records{logger: s.log}),
@@ -81,6 +82,7 @@ type helped struct {
 	lands  *lands
 	log    log.Logger
 	root   *root
+	shares *mem.Shares
 
 	convert *converter // nil when chunks are converted as they are needed
 }
@@ -97,6 +99,9 @@ func (h helped) Open(ctx context.Context) (*port.LevelInfo, error) {
 		return nil, err
 	}
 	h.root.dir, h.root.data = info.Root, info.Raw.Clone()
+	for _, d := range info.Dimensions {
+		h.shares.Tall(d.Height())
+	}
 	settings, err := h.Saved(nil, genSettings)
 	if err == nil {
 		err = h.helper.Open(helper.World{

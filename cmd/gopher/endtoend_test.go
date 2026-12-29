@@ -685,6 +685,7 @@ type status struct {
 		Name     string
 		Protocol int32
 	}
+	EnforcesSecureChat bool
 }
 
 // status asks for what players see before they join.
@@ -768,7 +769,7 @@ func (a *arms) record(state string, clientbound bool, packet []byte) {
 }
 
 // showToGame lets Mojang's own classes read a recorded session, when the jars are there that the tests of conformance need.
-func (k *kit) showToGame(t *testing.T, recording string) {
+func (k *kit) showToGame(t *testing.T, recording string, environment ...string) {
 	t.Helper()
 	jars, clients := os.Getenv("GOPHER_MOJANG"), os.Getenv("GOPHER_CLIENTS")
 	if jars == "" || clients == "" {
@@ -779,9 +780,11 @@ func (k *kit) showToGame(t *testing.T, recording string) {
 	if mappings := filepath.Join(jars, k.version, "server_mappings.txt"); k.version == "1.21.11" {
 		arguments = append(arguments, "-mappings", mappings)
 	}
-	page, err := exec.CommandContext(t.Context(), "go", append(arguments, recording)...).CombinedOutput()
+	command := exec.CommandContext(t.Context(), "go", append(arguments, recording)...)
+	command.Env = append(command.Environ(), environment...)
+	page, err := command.CombinedOutput()
 	if t.Logf("%s", page); err != nil {
-		t.Errorf("the game does not read what Alice and the server said: %v", err)
+		t.Errorf("the game does not read what a bot and the server said: %v", err)
 	}
 }
 
@@ -817,7 +820,7 @@ func testCommands(t *testing.T, r *running, alice, bob bot) {
 	alice.until("the old place", func() bool { return distance(alice.Position(), before) < 0.01 })
 	alice.runs("give Bob minecraft:cobblestone 70")
 	bob.until("cobblestone", func() bool { return bob.carries("minecraft:cobblestone") == 70 })
-	alice.must("whisper", alice.SignedCommand("tell Bob a secret"))
+	alice.must("whisper", alice.SignedCommand("tell Bob", "a secret"))
 	bob.hears("a secret")
 	r.command("say to everybody")
 	bob.hears("chat.type.announcement")

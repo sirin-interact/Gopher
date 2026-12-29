@@ -59,8 +59,8 @@ func (k *Worker) queueChanges(c *world.Column) {
 		return
 	}
 	base := k.origin(c)
-	for left := c.RelightSections(); left != 0; left &= left - 1 {
-		section := bits.TrailingZeros64(left)
+	for left := c.RelightSections(); left.Any(); {
+		section := left.Pop()
 		cells := c.RelightCells(section)
 		for w, word := range cells {
 			for ; word != 0; word &= word - 1 {
@@ -78,8 +78,8 @@ func (k *Worker) queueChanges(c *world.Column) {
 func (k *Worker) queueSky(c *world.Column) {
 	var top, low [256]int32
 	var hit [256]bool
-	for left := c.RelightSections(); left != 0; left &= left - 1 {
-		section := bits.TrailingZeros64(left)
+	for left := c.RelightSections(); left.Any(); {
+		section := left.Pop()
 		cells := c.RelightCells(section)
 		for w, word := range cells {
 			for ; word != 0; word &= word - 1 {
@@ -92,7 +92,7 @@ func (k *Worker) queueSky(c *world.Column) {
 			}
 		}
 	}
-	base := k.origin(c)
+	base, changed := k.origin(c), c.RelightSections()
 	for j := range hit {
 		if !hit[j] {
 			continue
@@ -111,7 +111,7 @@ func (k *Worker) queueSky(c *world.Column) {
 			if y < low[j] && open == was {
 				break
 			}
-			if open != was || c.RelightSections()>>uint(y>>4)&1 != 0 && c.RelightCells(int(y>>4)).Has(i) {
+			if open != was || changed.Has(int(y>>4)) && c.RelightCells(int(y>>4)).Has(i) {
 				source := uint8(0)
 				if open {
 					source = 15

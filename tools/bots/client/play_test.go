@@ -295,7 +295,7 @@ func TestCommands(t *testing.T) {
 	if err := b.Command("help me"); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.SignedCommand("say hi"); err != nil {
+	if err := b.SignedCommand("say", "hi"); err != nil {
 		t.Fatal(err)
 	}
 	if first, second := <-lines, <-lines; first != "help me" || second != "say hi" {
@@ -305,7 +305,7 @@ func TestCommands(t *testing.T) {
 		t.Errorf("completions are %q, %v", words, err)
 	}
 	for _, line := range []string{"", "a\nb", "§c"} {
-		if b.Chat(line) == nil || b.Command(line) == nil || b.SignedCommand(line) == nil {
+		if b.Chat(line) == nil || b.Command(line) == nil || b.SignedCommand(line, "x") == nil {
 			t.Errorf("%q was sent", line)
 		}
 	}

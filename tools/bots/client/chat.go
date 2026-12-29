@@ -5,29 +5,32 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math/rand/v2"
+	"slices"
 	"strings"
-	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/domain/signed"
 	"github.com/sirin-interact/gopher/tools/bots/layout"
 )
 
 const (
-	maxChat       = 256
-	maxMessages   = 64
-	seenMessages  = 20 // bits that acknowledge signed messages, which a bot never keeps
-	emptyChecksum = 1
+	maxChat     = 256
+	maxMessages = 64
 )
 
 // Message is a line in the chat of the bot.
 type Message struct {
-	From string // empty when the server speaks
-	Text string
+	From     string // empty when the server speaks
+	Text     string // as it is shown, without the name for a message of a player that nobody has changed
+	Original string // what the player has said and signed, empty when nobody can be sure
+	Deleted  bool
+
+	proof *signed.Message
 }
 
 func (b *Bot) onPlayerInfo(r *layout.Reader) error {
 	const add = 1
+	const session = 2
 	mask := r.U8()
 	for range r.VarInt() {
 		id := r.UUID()
@@ -47,7 +50,12 @@ func (b *Bot) onPlayerInfo(r *layout.Reader) error {
 		} else if _, known := b.players[id]; !known {
 			return fmt.Errorf("%w: player %x is not in the list", errOrder, id)
 		}
-		r.SkipInfo(mask &^ add)
+		if mask&session != 0 {
+			if err := b.readSession(r, id); err != nil {
+				return err
+			}
+		}
+		r.SkipInfo(mask &^ (add | session))
 	}
 	return nil
 }
@@ -59,6 +67,7 @@ func (b *Bot) onPlayerInfoRemove(r *layout.Reader) error {
 			return fmt.Errorf("%w: player %x is not in the list", errOrder, id)
 		}
 		delete(b.players, id)
+		delete(b.letters.others, id)
 	}
 	return nil
 }
@@ -74,11 +83,21 @@ func (b *Bot) onPlayerChat(r *layout.Reader) error {
 	if !known {
 		return fmt.Errorf("%w: sender %x is not in the player list", errOrder, sender)
 	}
-	r.VarInt()
-	if r.Bool() {
-		r.Take(signatureSize)
+	m, err := b.readSigned(r, sender)
+	if err != nil {
+		return err
 	}
-	b.heard(Message{name, r.String(maxChat)})
+	shown := Message{From: name, Text: m.Content}
+	if m.Signature != nil {
+		shown.Original, shown.proof = m.Content, m
+	}
+	if r.Bool() {
+		shown.Text = r.Text()
+	}
+	if err := b.check(m, shown); err != nil {
+		return err
+	}
+	b.heard(shown)
 	return nil
 }
 
@@ -87,8 +106,30 @@ func (b *Bot) onServerChat(r *layout.Reader) error {
 	return nil
 }
 
-func (b *Bot) onDeleteChat(*layout.Reader) error {
-	return errors.New("deletes a signed message, but no message was signed")
+func (b *Bot) onDeleteChat(r *layout.Reader) error {
+	gone := b.letters.known.At(int(r.VarInt()) - 1)
+	if gone == nil {
+		s := signed.Signature(r.Take(signed.Size))
+		gone = &s
+	}
+	for i := range b.letters.seen {
+		if s := &b.letters.seen[i]; s.signature != nil && !s.told && *s.signature == *gone {
+			s.signature = nil
+		}
+	}
+	for i := range b.messages {
+		if m := &b.messages[i]; m.proof != nil && *m.proof.Signature == *gone {
+			m.Deleted = true
+		}
+	}
+	return nil
+}
+
+// Heard returns the latest messages.
+func (b *Bot) Heard() []Message {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.messages)
 }
 
 func (b *Bot) heard(m Message) {
@@ -108,17 +149,15 @@ func (b *Bot) Chat(text string) error {
 		return fmt.Errorf("chat message of %d characters, allowed are %d", wire.UTF16Len(text), maxChat)
 	}
 	return b.act(func() error {
-		at := time.Now().UnixMilli()
-		salt := rand.Int64()
+		m, seen := b.sign(text)
 		b.send("chat", func(w *wire.Writer) {
 			w.String(text)
-			w.I64(at)
-			w.I64(salt)
-			w.Bool(b.online)
-			if b.online {
-				w.Raw(messageSignature(text, at, salt))
+			w.I64(m.Time)
+			w.I64(m.Salt)
+			if w.Bool(m.Signature != nil); m.Signature != nil {
+				w.Raw(m.Signature[:])
 			}
-			writeLastSeen(w)
+			writeSeen(w, seen)
 		})
 		return nil
 	})
@@ -146,18 +185,25 @@ func (b *Bot) Command(line string) error {
 	})
 }
 
-// SignedCommand is Command in the form that clients use when an argument of the command is a chat message.
-func (b *Bot) SignedCommand(line string) error {
-	if err := checkLine(line); err != nil {
+// SignedCommand is Command in the form that clients use when the last argument of the command is a chat message.
+func (b *Bot) SignedCommand(line, message string) error {
+	if err := errors.Join(checkLine(line), checkLine(message)); err != nil {
 		return err
 	}
 	return b.act(func() error {
+		m, seen := b.sign(message)
 		b.send("chat_command_signed", func(w *wire.Writer) {
-			w.String(line)
-			w.I64(time.Now().UnixMilli())
-			w.I64(rand.Int64())
-			w.VarInt(0)
-			writeLastSeen(w)
+			w.String(line + " " + message)
+			w.I64(m.Time)
+			w.I64(m.Salt)
+			if m.Signature == nil {
+				w.VarInt(0)
+			} else {
+				w.VarInt(1)
+				w.String("message")
+				w.Raw(m.Signature[:])
+			}
+			writeSeen(w, seen)
 		})
 		return nil
 	})
@@ -204,12 +250,6 @@ func (b *Bot) Complete(ctx context.Context, line string) ([]string, error) {
 		return nil, err
 	}
 	return q.words, nil
-}
-
-func writeLastSeen(w *wire.Writer) {
-	w.VarInt(0)
-	w.Raw(make([]byte, (seenMessages+7)/8))
-	w.I8(emptyChecksum)
 }
 
 func checkLine(s string) error {

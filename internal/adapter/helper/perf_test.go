@@ -53,7 +53,10 @@ func TestSpeedOfTerrain(t *testing.T) {
 		for _, threads := range []int{2, 4, 6} {
 			for _, dim := range []key.Key{"minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"} {
 				t.Run(fmt.Sprintf("%d/%s", threads, dim[len("minecraft:"):]), func(t *testing.T) {
-					h := e.helper(t, func(o *Options) { o.Threads = threads; o.Heap = int64(number(t, "GOPHER_TERRAIN_HEAP", 768)) << 20 })
+					h := e.helper(t, func(o *Options) {
+						o.Threads = threads
+						o.Heap = func() int64 { return int64(number(t, "GOPHER_TERRAIN_HEAP", 768)) << 20 }
+					})
 					e.open(t, h, t.TempDir())
 					d := dimension(t, e.data, dim)
 					asked := most

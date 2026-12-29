@@ -162,6 +162,9 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 				return
 			}
 		}
+		if w.Fill != nil {
+			w.Entities = w.Fill()
+		}
 	}
 	st := s.station(p, at)
 	heard := func(sound key.Key) func() { // once in a tick

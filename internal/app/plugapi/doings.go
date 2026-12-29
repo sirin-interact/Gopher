@@ -179,6 +179,8 @@ func (b beings) Sated(p *entities.Player, ticks int32) int32 {
 	return x.Ticks
 }
 
+func (b beings) Tires() bool { return b.bus.Wants(event.KindExhaustion) }
+
 func (b beings) Tiring(p *entities.Player, why entities.Effort, points float32) float32 {
 	if !b.bus.Wants(event.KindExhaustion) {
 		return points

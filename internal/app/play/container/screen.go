@@ -213,6 +213,13 @@ func (s *Screen) turn(calm bool) {
 	s.full, s.offhand = false, false
 }
 
+// Idle reports whether Sync would do nothing. Several goroutines may ask at once, each about its own screens.
+func (s *Screen) Idle() bool {
+	w := s.own
+	return s.open == nil && !s.full && !s.offhand && s.drops <= 0 && s.writing <= 0 && w.refresh == nil && w.props == nil &&
+		!w.seen.pending && !w.seen.cursor && w.seen.revs == w.revs() && item.Equal(w.Carried, w.seen.carried)
+}
+
 // refreshed lets the open window work out what it offers. A listener may open or close windows there, so the one that is
 // open afterwards is returned.
 func (s *Screen) refreshed() *Window {

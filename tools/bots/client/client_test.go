@@ -207,7 +207,7 @@ func testJoinOnline(t *testing.T, o mini.Options) {
 		if err := b.Chat("signed hello"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := b.Hear(soon(t), func(m client.Message) bool { return m == client.Message{"Steve", "signed hello"} }); err != nil {
+		if _, err := b.Hear(soon(t), func(m client.Message) bool { return m.From == "Steve" && m.Text == "signed hello" }); err != nil {
 			t.Error(err)
 		}
 		if _, err := join(client.Options{Name: "Alex"}); err == nil {

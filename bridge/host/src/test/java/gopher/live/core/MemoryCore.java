@@ -635,6 +635,9 @@ public final class MemoryCore implements Link {
             out.ints(players());
             out.ints(new int[0]);
             out.bool(false);
+            out.bytes(new byte[0]);
+            out.i64(System.currentTimeMillis());
+            out.i64(0);
         }), "Async chat");
         await(writer);
         return answer[0];

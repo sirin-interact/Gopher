@@ -337,12 +337,12 @@ func TestPlayersDoNotAllocate(t *testing.T) {
 	}
 	tk := &tick.Tick{}
 	for range 5 {
-		b.tickPlayers(tk)
+		b.turnPlayers(tk)
 	}
 	p := b.Players()[0]
 	x := 0.0
 	n := testing.AllocsPerRun(200, func() {
-		b.tickPlayers(tk)
+		b.turnPlayers(tk)
 		x = 0.3 - x
 		b.Walk(p, geom.Vec3{X: x, Y: 64, Z: 0.5}, true)
 		b.Look(p.Entity, geom.Rot{Yaw: float32(x)})
@@ -403,7 +403,7 @@ func BenchmarkPlayers(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		l.tickPlayers(tk)
+		l.turnPlayers(tk)
 	}
 	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N)/n, "ns/player")
 }

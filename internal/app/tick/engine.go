@@ -131,10 +131,10 @@ func (e *Engine) SetRule(k IntentKind, r Rule) {
 }
 
 // AddInput adds a system to phase 1, after the Post queue.
-func (e *Engine) AddInput(s Serial) { e.input = append(e.input, &serial{s, s.Name()}) }
+func (e *Engine) AddInput(s Serial) { e.input = append(e.input, newSerial(e, s)) }
 
 // AddSerial adds a system to phase 3.
-func (e *Engine) AddSerial(s Serial) { e.serial = append(e.serial, &serial{s, s.Name()}) }
+func (e *Engine) AddSerial(s Serial) { e.serial = append(e.serial, newSerial(e, s)) }
 
 // AddParallel adds a system to phase 4. Its intents take effect in phase 5 or in the given stage of phase 6.
 func (e *Engine) AddParallel(stage Stage, p Parallel) {
@@ -143,7 +143,7 @@ func (e *Engine) AddParallel(stage Stage, p Parallel) {
 
 // AddCommit adds a system to phase 6, after the intents of its stage.
 func (e *Engine) AddCommit(stage Stage, s Serial) {
-	e.commits[stage] = append(e.commits[stage], &serial{s, s.Name()})
+	e.commits[stage] = append(e.commits[stage], newSerial(e, s))
 }
 
 // AddLight adds a system to phase 7.
@@ -153,7 +153,7 @@ func (e *Engine) AddLight(b Batch) { e.light = append(e.light, newBatch(e, b)) }
 func (e *Engine) AddPublish(b Batch) { e.publish = append(e.publish, newBatch(e, b)) }
 
 // AddEnd adds a system to phase 9.
-func (e *Engine) AddEnd(s Serial) { e.end = append(e.end, &serial{s, s.Name()}) }
+func (e *Engine) AddEnd(s Serial) { e.end = append(e.end, newSerial(e, s)) }
 
 // Stop ends Run after the current tick. Any goroutine; only the first reason counts.
 func (e *Engine) Stop(reason string) {
@@ -294,6 +294,9 @@ func (e *Engine) runSerial(list []*serial, t *Tick) {
 			return
 		}
 		e.enter(&s.name)
+		if s.ahead != nil {
+			e.runBatch(s.ahead, t)
+		}
 		s.sys.Run(t)
 		e.Serve()
 	}
@@ -305,10 +308,14 @@ func (e *Engine) runBatches(list []*batch, t *Tick) {
 			return
 		}
 		e.enter(&b.name)
-		e.expect(&b.shared)
-		if n := b.sys.Items(t); n > 0 {
-			b.perItem = max(e.fan(n, b.perItem*time.Duration(n), &b.shared, b.run)/time.Duration(n), 1)
-		}
+		e.runBatch(b, t)
 		e.Serve()
+	}
+}
+
+func (e *Engine) runBatch(b *batch, t *Tick) {
+	e.expect(&b.shared)
+	if n := b.sys.Items(t); n > 0 {
+		b.perItem = max(e.fan(n, b.perItem*time.Duration(n), &b.shared, b.run)/time.Duration(n), 1)
 	}
 }

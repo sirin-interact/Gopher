@@ -62,16 +62,24 @@ func (l *land) leaves(from, to geom.Vec3) bool {
 
 // burnBeyond hurts a player who is outside of the border and farther away from it than the settings of the border forgive.
 func (g *Game) burnBeyond(p *person) {
+	if damage := g.burns(p); damage > 0 {
+		g.entities.Hurt(p.body.Entity, g.entities.Damage("minecraft:outside_border"), damage)
+	}
+}
+
+// burns returns the damage that somebody takes from the border now.
+func (g *Game) burns(p *person) float32 {
 	l := g.entities.Level(p.body.Entity)
 	if l == nil {
-		return
+		return 0
 	}
 	place, at := g.land(l), p.body.Body.Pos
 	west, north, east, south := place.edges()
 	left := min(at.X-west, east-at.X, at.Z-north, south-at.Z) + place.border.Buffer
 	if left < 0 && place.border.Damage > 0 {
-		g.entities.Hurt(p.body.Entity, g.entities.Damage("minecraft:outside_border"), float32(max(1, math.Floor(-left*place.border.Damage))))
+		return float32(max(1, math.Floor(-left*place.border.Damage)))
 	}
+	return 0
 }
 
 // farthest is how many blocks from the middle the world can end at most.
