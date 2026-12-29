@@ -63,7 +63,11 @@ class GraftsTest {
             try (OfficialServer official = new OfficialServer(servers, name)) {
                 wanted.removeIf(official.version::lacks);
                 Set<String> missing = new TreeSet<>(wanted);
-                missing.removeAll(official.replaced());
+                Set<String> replaced = official.replaced();
+                missing.removeIf(member -> {
+                    int end = member.lastIndexOf('.');
+                    return replaced.contains(official.version.type(member.substring(0, end)) + member.substring(end));
+                });
                 missing.forEach(member -> complaints.add(name + " has no " + member + ", which grafts.txt replaces"));
                 official.missingTypes(types).forEach(type -> complaints.add(name + " has no " + type));
             }
@@ -109,7 +113,7 @@ class GraftsTest {
             return jar.getEntry(type.replace('.', '/') + ".class") != null;
         }
 
-        /** The members that made room for others, by the newest name of their type. */
+        /** The members that made room for others. */
         Set<String> replaced() {
             Set<String> found = new TreeSet<>();
             grafts.changedClasses().filter(this::has).forEach(type -> ClassFile.of().parse(grafts.graft(type, read(type))).methods().stream()
