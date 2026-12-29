@@ -1388,6 +1388,10 @@ type Core interface {
 	WorldRefills(w int32) (Refills, error)                                                                                      // op 693, sync
 	TickPace() (Pace, error)                                                                                                    // op 640, sync
 	TickChange(what uint8, v float32) (bool, error)                                                                             // op 641, sync
+	WorldBlast(at Loc, power float32, fire bool, breaks bool, source int32, hurts bool) (bool, error)                           // op 840, main
+	EntityOrder(id int32, what string, v any) (any, error)                                                                      // op 841, main
+	BlockOrder(w int32, p geom.BlockPos, what string, v any) (any, error)                                                       // op 842, main, loads
+	WorldFind(at Loc, what string, v any) (any, error)                                                                          // op 843, main
 	StructureGet(name string) (*[]byte, error)                                                                                  // op 700, sync
 	StructurePut(name string, file *[]byte) error                                                                               // op 701, main
 	StructureRenew(ticket int64, file []byte) (Renewal, error)                                                                  // op 702, sync
@@ -1767,9 +1771,17 @@ func (Unsupported) ChunkSlimes(int32, int32, int32) (ret bool, err error)   { re
 func (Unsupported) WorldRefills(int32) (ret Refills, err error)             { return ret, ErrUnsupported }
 func (Unsupported) TickPace() (ret Pace, err error)                         { return ret, ErrUnsupported }
 func (Unsupported) TickChange(uint8, float32) (ret bool, err error)         { return ret, ErrUnsupported }
-func (Unsupported) StructureGet(string) (ret *[]byte, err error)            { return ret, ErrUnsupported }
-func (Unsupported) StructurePut(string, *[]byte) error                      { return ErrUnsupported }
-func (Unsupported) StructureRenew(int64, []byte) (ret Renewal, err error)   { return ret, ErrUnsupported }
-func (Unsupported) DataRenew(int64) (ret Renewal, err error)                { return ret, ErrUnsupported }
-func (Unsupported) DataPacks(bool) (ret []PackInfo, err error)              { return ret, ErrUnsupported }
-func (Unsupported) DataEnable(string, bool) error                           { return ErrUnsupported }
+func (Unsupported) WorldBlast(Loc, float32, bool, bool, int32, bool) (ret bool, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) EntityOrder(int32, string, any) (ret any, err error) { return ret, ErrUnsupported }
+func (Unsupported) BlockOrder(int32, geom.BlockPos, string, any) (ret any, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) WorldFind(Loc, string, any) (ret any, err error)       { return ret, ErrUnsupported }
+func (Unsupported) StructureGet(string) (ret *[]byte, err error)          { return ret, ErrUnsupported }
+func (Unsupported) StructurePut(string, *[]byte) error                    { return ErrUnsupported }
+func (Unsupported) StructureRenew(int64, []byte) (ret Renewal, err error) { return ret, ErrUnsupported }
+func (Unsupported) DataRenew(int64) (ret Renewal, err error)              { return ret, ErrUnsupported }
+func (Unsupported) DataPacks(bool) (ret []PackInfo, err error)            { return ret, ErrUnsupported }
+func (Unsupported) DataEnable(string, bool) error                         { return ErrUnsupported }

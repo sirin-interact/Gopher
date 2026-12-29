@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // Site is a level as conditions see it.
@@ -65,5 +66,12 @@ func inTheMiddle(b geom.AABB) bool {
 	return b.Min.X < 0.5 && b.Max.X > 0.5 && b.Min.Z < 0.5 && b.Max.Z > 0.5
 }
 
-// Within is false: nobody can tell yet where structures are.
-func (Site) Within(geom.BlockPos, []registry.ID) bool { return false }
+const structures = "minecraft:worldgen/structure"
+
+// Within reports whether a piece of one of some structures is at a place.
+func (s Site) Within(p geom.BlockPos, ids []registry.ID) bool {
+	r := s.Data.Reg[structures]
+	return r != nil && len(ids) > 0 && len(world.RuinsAt(s.Blocks, p, func(name string) bool {
+		return slices.Contains(ids, r.ID(key.Key(name)))
+	})) > 0
+}

@@ -60,6 +60,19 @@ func (r realm) About(l *tick.Level) plugapi.About {
 	return a
 }
 
+func (r realm) Reach(l *tick.Level) (view, simulation int32) {
+	view, _ = r.sessions.Reach(l)
+	return view, int32(r.land(l).settings.Simulation)
+}
+
+func (r realm) SetReach(l *tick.Level, view, simulation int32) {
+	r.land(l).settings.Simulation = int(simulation)
+	r.sessions.SetReach(l, view, simulation)
+}
+
+func (r realm) AutoSave(l *tick.Level) bool        { return r.chunks.Saves(l) }
+func (r realm) SetAutoSave(l *tick.Level, on bool) { r.chunks.SetSaves(l, on) }
+
 // Create opens the folder of a world, or makes it, and chooses the spawn of a new one unless a plugin has done so.
 func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 	store, ok := r.opt.Levels.(port.WorldStore)
@@ -143,6 +156,7 @@ func (r realm) Unload(l *tick.Level, save bool) error {
 		last = r.levels.take()
 	}
 	place.closed, place.gone = true, r.now+restBefore
+	r.sessions.SetReach(l, 0, 0)
 	r.levels.unlist(l.Dim)
 	newest := r.levels.seq
 	if err := r.aside(func() (err error) {

@@ -173,10 +173,30 @@ func (g *Game) locator() cmds.Locator {
 	return nil
 }
 
+// has reports whether the generator of the game makes a world, with structures if they are wanted.
+func (s seekers) has(l *tick.Level, biome bool) bool {
+	maker, _ := s.levels.generator(l.Dim)
+	return maker == s.opt.Terrain && (biome || s.levels.structures)
+}
+
+// seek is Locate for plugins, which wait for the answer.
+func (g *Game) seek() func(context.Context, *tick.Level, port.Search) (*port.Spot, error) {
+	l, ok := g.opt.Terrain.(port.Locator)
+	if !ok {
+		return nil
+	}
+	s := seekers{g, l}
+	return func(ctx context.Context, l *tick.Level, x port.Search) (*port.Spot, error) {
+		if !s.has(l, x.Biome) {
+			return nil, nil
+		}
+		return s.Locator.Locate(ctx, l.Dim, x)
+	}
+}
+
 // Locate finds nothing in worlds that the game does not make, except the biome of those made of layers.
 func (s seekers) Locate(l *tick.Level, from geom.BlockPos, biome bool, name string, done func(*geom.BlockPos, key.Key)) {
-	maker, _ := s.levels.generator(l.Dim)
-	if maker != s.opt.Terrain || !biome && !s.levels.structures {
+	if !s.has(l, biome) {
 		done(nil, "")
 		return
 	}

@@ -70,6 +70,7 @@ func (g *Game) attachPlugins() {
 		Level:   func() *port.LevelInfo { return g.levels.info },
 		Worlds:  realm{g},
 		Sea:     func(l *tick.Level) int32 { return g.seaLevel(g.land(l)) },
+		Seek:    g.seek(),
 		Players: o.Players, Access: o.Lists, OpLevel: o.OpLevel, Known: o.Known, Properties: g.properties,
 		Enforce: func(on bool) { o.Enforced = on }, WelcomeAs: func(m entities.Mode) { o.Mode = uint8(m) }, Protect: func(blocks int) { o.SpawnProtection = blocks },
 		QuietRemote: o.QuietRemote, Unknown: o.Unknown, Chunks: plugapi.ChunksOf(g.chunks), Blocks: yard{g}, Works: works{g}, Effects: ailments{g}, Commands: g.commands, Crowd: crowd{g}, Rules: rules{g}, Difficulty: rules{g},
@@ -163,8 +164,8 @@ func (y yard) Break(l *tick.Level, at geom.BlockPos, tool item.Stack) bool {
 	return true
 }
 
-func (y yard) Explode(l *tick.Level, at geom.Vec3, power float32, fire, breaks bool, source *entity.Entity) bool {
-	return y.blocks.Explode(l, blocks.Explosion{At: at, Power: power, Fire: fire, Spares: !breaks, Source: source})
+func (y yard) Explode(l *tick.Level, at geom.Vec3, power float32, fire, breaks bool, source *entity.Entity, hurts bool) bool {
+	return y.blocks.Explode(l, blocks.Explosion{At: at, Power: power, Fire: fire, Spares: !breaks, Source: source, Hurts: hurts})
 }
 
 func (y yard) EnchantingPower(l *tick.Level, at geom.BlockPos) int32 {
@@ -196,6 +197,10 @@ func (w works) Power(l *tick.Level, at geom.BlockPos, side uint8, strong bool) i
 func (w works) Lid(l *tick.Level, at geom.BlockPos, open bool) bool {
 	return w.blocks.HoldLid(l, at, open)
 }
+func (w works) Order(l *tick.Level, at geom.BlockPos, what string, v *nbt.Compound) (any, bool) {
+	return w.blocks.Order(l, at, what, v)
+}
+
 func (w works) Fertilize(l *tick.Level, at geom.BlockPos) bool { return w.blocks.Fertilize(l, at) }
 
 func (w works) Tree(l *tick.Level, at geom.BlockPos, species uint8, seed int64) ([]plugapi.BlockSet, error) {

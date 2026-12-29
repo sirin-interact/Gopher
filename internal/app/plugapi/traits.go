@@ -470,7 +470,8 @@ func (a *API) playerNumber(e *entity.Entity, n Num) (float64, bool) {
 	case NumViewDistance:
 		return float64(s.View()), true
 	case NumSimulationDistance:
-		return float64(a.game.Sessions.Settings().Simulation), true
+		_, simulation := a.game.Worlds.Reach(s.Level())
+		return float64(simulation), true
 	}
 	return 0, false
 }

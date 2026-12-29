@@ -38,6 +38,7 @@ type Player struct {
 	viewer   *publish.Viewer
 	settings in.Settings
 	ownView  int32 // chunks instead of those of the server, 0 for the same
+	told     reach // what the client knows
 	mode     int8
 	previous int8
 	death    *out.Death // nil when it never died
@@ -268,7 +269,8 @@ type tab struct {
 	name  string // that a plugin has chosen, or nothing
 	shown *text.Text
 	order int32
-	hat   bool       // what the other clients know
-	card  *buf.Frame // adds the player to a list, nil when it has to be made again
-	ready bool       // the join event is over, in which plugins may hide players from each other
+	hat   bool              // what the other clients know
+	card  *buf.Frame        // adds the player to a list, nil when it has to be made again
+	ready bool              // the join event is over, in which plugins may hide players from each other
+	off   map[[16]byte]bool // others whom this client does not list
 }

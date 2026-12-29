@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xdaa9ae2e8fa31595
+const Schema uint64 = 0xd3cf091d72d6c6fd
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -815,7 +815,7 @@ func readMapLook(args *msg.Reader) (v plugapi.MapLook) {
 	return v
 }
 
-var ops = [706]Op{
+var ops = [844]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -1038,6 +1038,10 @@ var ops = [706]Op{
 	693: {Name: "world.refills", Thread: Sync, Oneway: false, run: opWorldRefills},
 	640: {Name: "tick.pace", Thread: Sync, Oneway: false, run: opTickPace},
 	641: {Name: "tick.change", Thread: Sync, Oneway: false, run: opTickChange},
+	840: {Name: "world.blast", Thread: Main, Oneway: false, run: opWorldBlast},
+	841: {Name: "entity.order", Thread: Main, Oneway: false, run: opEntityOrder},
+	842: {Name: "block.order", Thread: Main, Oneway: false, run: opBlockOrder},
+	843: {Name: "world.find", Thread: Main, Oneway: false, run: opWorldFind},
 	700: {Name: "structure.get", Thread: Sync, Oneway: false, run: opStructureGet},
 	701: {Name: "structure.put", Thread: Main, Oneway: false, run: opStructurePut},
 	702: {Name: "structure.renew", Thread: Sync, Oneway: false, run: opStructureRenew},
@@ -3736,6 +3740,62 @@ func opTickChange(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	res.Bool(ret)
+	return nil
+}
+
+func opWorldBlast(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	at, power, fire, breaks, source, hurts := readLoc(args), args.F32(), args.Bool(), args.Bool(), args.I32(), args.Bool()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldBlast(at, power, fire, breaks, source, hurts)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.Bool(ret)
+	return nil
+}
+
+func opEntityOrder(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, what, v := args.I32(), args.Str(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.EntityOrder(id, what, v)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.NBT(ret)
+	return nil
+}
+
+func opBlockOrder(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, p, what, v := args.I32(), args.Pos(), args.Str(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BlockOrder(w, p, what, v)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.NBT(ret)
+	return nil
+}
+
+func opWorldFind(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	at, what, v := readLoc(args), args.Str(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldFind(at, what, v)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.NBT(ret)
 	return nil
 }
 

@@ -324,7 +324,7 @@ func (x spawning) Regions(t *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 		monsters := r.difficulty != peaceful && s.rule(r.Level, "minecraft:spawn_monsters")
 		for i := range r.groups {
 			c := &r.groups[i]
-			if c.Cap < 0 || !c.Friendly && !monsters || r.attempts(i, t.Number) == 0 {
+			if c.Cap < 0 || !c.Friendly && !monsters || c.Friendly && r.set.NoAnimals || r.attempts(i, t.Number) == 0 {
 				continue
 			}
 			if !r.full(i) {

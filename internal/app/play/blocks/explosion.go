@@ -24,12 +24,14 @@ type Explosion struct {
 	By     *entity.Entity // who is to blame
 	Block  registry.State // the block that exploded, air without one
 	Gust   float32        // it only pushes, with this force, 0 for a real explosion
+	Hurts  bool           // the source too
 }
 
 // Explode lets something explode. It reports false when a listener forbade it.
 func (b *Blocks) Explode(l *tick.Level, x Explosion) bool {
 	return b.of(l).explode(&explosion{
-		at: x.At, power: x.Power, fire: x.Fire, spares: x.Spares, decay: x.Decay, source: x.Source, by: x.By, block: x.Block, gust: x.Gust,
+		hurts: x.Hurts,
+		at:    x.At, power: x.Power, fire: x.Fire, spares: x.Spares, decay: x.Decay, source: x.Source, by: x.By, block: x.Block, gust: x.Gust,
 	})
 }
 
@@ -40,6 +42,7 @@ type explosion struct {
 	spares     bool
 	decay      bool
 	source, by being
+	hurts      bool // the source too
 	block      state
 	gust       float32
 	broken     []pos
@@ -165,7 +168,7 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 	}
 	var near []being
 	l.Ents.InBox(box, func(e being) bool {
-		if e != x.source {
+		if e != x.source || x.hurts {
 			near = append(near, e)
 		}
 		return true

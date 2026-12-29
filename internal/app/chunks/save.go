@@ -218,7 +218,17 @@ func (s *Service) SaveLevel(ctx context.Context, l *tick.Level) error {
 
 func (s *Service) AutoSave() bool { return !s.manual }
 
-func (s *Service) SetAutoSave(on bool) { s.manual = !on }
+// SetAutoSave says whether levels are saved by themselves, those that are open and all that come.
+func (s *Service) SetAutoSave(on bool) {
+	s.manual = !on
+	for _, lv := range s.open {
+		lv.manual = !on
+	}
+}
+
+// Saves reports whether a level is saved by itself, and SetSaves changes that for it alone.
+func (s *Service) Saves(l *tick.Level) bool        { return !s.of(l).manual }
+func (s *Service) SetSaves(l *tick.Level, on bool) { s.of(l).manual = !on }
 
 // newRound lists the chunks to look at. Those that come later were just read or made and can wait for the next round.
 func (s *Service) newRound(lv *level) {
@@ -233,7 +243,7 @@ func (s *Service) newRound(lv *level) {
 func (s *Service) saveSome(until time.Duration) {
 	open := false
 	for _, lv := range s.open {
-		if len(s.flushes) == 0 && (s.manual || s.opt.AutoSave(lv.Dim) <= 0) {
+		if len(s.flushes) == 0 && (lv.manual || s.opt.AutoSave(lv.Dim) <= 0) {
 			continue
 		}
 		if len(lv.unsaved) == 0 && s.now >= lv.roundEnds && len(s.flushes) == 0 {

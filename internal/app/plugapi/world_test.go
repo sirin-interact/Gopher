@@ -400,6 +400,40 @@ func TestWorldFields(t *testing.T) {
 				t.Errorf("%s: %v, %v, want %v", field, got, err, v)
 			}
 		}
+		usual := map[string]any{}
+		for field, v := range map[string]any{"viewDistance": int32(4), "simulationDistance": int32(6), "autoSave": int8(0), "animals": int8(0), "voidEnabled": int8(0),
+			"voidDepth": 12.5, "voidDamage": float32(9), "spawnLimit:monster": int32(33), "spawnPace:monster": int32(7), "spawnLimit:creature": int32(0)} {
+			before, err := core.WorldGet(1, field)
+			if err != nil {
+				t.Errorf("%s: %v", field, err)
+			}
+			if usual[field] = before; nbt.Equal(before, v) {
+				t.Errorf("%s is %v from the start", field, v)
+			}
+			if err := core.WorldSet(0, field, v); err != nil {
+				t.Errorf("set %s: %v", field, err)
+			}
+			if got, _ := core.WorldGet(0, field); !nbt.Equal(got, v) {
+				t.Errorf("%s is %v, not %v", field, got, v)
+			}
+			if other, _ := core.WorldGet(1, field); !nbt.Equal(other, before) {
+				t.Errorf("%s of the other world is %v now, not %v", field, other, before)
+			}
+		}
+		for _, field := range []string{"spawnLimit:monster", "spawnPace:monster", "spawnLimit:creature"} {
+			if err := core.WorldSet(0, field, int32(-1)); err != nil {
+				t.Error(err)
+			}
+			if got, _ := core.WorldGet(0, field); !nbt.Equal(got, usual[field]) {
+				t.Errorf("%s is %v again, not %v", field, got, usual[field])
+			}
+		}
+		if v, err := core.WorldGet(0, "spawnLimit:misc"); err != nil || v.(*nbt.Compound).Len() != 0 {
+			t.Errorf("limit of what never appears: %v, %v", v, err)
+		}
+		if v, err := core.WorldGet(0, "usualRule:minecraft:nonsense"); err != nil || v.(*nbt.Compound).Len() != 0 {
+			t.Errorf("the usual value of no rule is %v, %v", v, err)
+		}
 		for field, v := range map[string]any{"gameTime": int64(77), "folder": "world", "type": "flat"} {
 			if got, err := core.WorldGet(0, field); err != nil || got != v {
 				t.Errorf("%s: %v, %v", field, got, err)

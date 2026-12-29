@@ -155,7 +155,7 @@ func (a *API) blowUp(e *entity.Entity, _ any) (bool, error) {
 	if a.extra(e, savedPowered) {
 		radius *= supercharged
 	}
-	a.game.Blocks.Explode(l, e.Body.Pos, float32(radius), false, true, e)
+	a.game.Blocks.Explode(l, e.Body.Pos, float32(radius), false, true, e, false)
 	return true, a.main.EntityRemove(int32(e.ID))
 }
 

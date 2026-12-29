@@ -79,9 +79,11 @@ type Game struct {
 	Spectate  func(*entities.Player, *entity.Entity) bool
 	Seat      func(*entities.Player) boards.Seat // who sees a board
 
-	Level   func() *port.LevelInfo // while a level is open
-	Worlds  Worlds
-	Sea     func(*tick.Level) int32
+	Level  func() *port.LevelInfo // while a level is open
+	Worlds Worlds
+	Sea    func(*tick.Level) int32
+	// Seek looks for the nearest structure or biome, on any goroutine. It returns nil when there is none. nil when nobody can.
+	Seek    func(ctx context.Context, l *tick.Level, s port.Search) (*port.Spot, error)
 	Players port.PlayerStore
 	Access  session.Access
 	OpLevel int
@@ -124,6 +126,11 @@ type Worlds interface {
 	// Values returns what plugins keep with a world. It is false for one that has no place for it.
 	Values(*tick.Level) (*nbt.Compound, bool)
 	SetValues(*tick.Level, *nbt.Compound)
+	// Reach returns how many chunks away players see a world, and how many around them are alive.
+	Reach(*tick.Level) (view, simulation int32)
+	SetReach(l *tick.Level, view, simulation int32)
+	AutoSave(*tick.Level) bool
+	SetAutoSave(l *tick.Level, on bool)
 }
 
 type About struct {
@@ -178,8 +185,8 @@ type Blocks interface {
 	// Break destroys a block with the drops a tool gets from it.
 	Break(l *tick.Level, at geom.BlockPos, tool item.Stack) bool
 	Drops(l *tick.Level, at geom.BlockPos, tool item.Stack, by *entity.Entity) []item.Stack
-	// Explode reports false when nothing happened.
-	Explode(l *tick.Level, at geom.Vec3, power float32, fire, breaks bool, source *entity.Entity) bool
+	// Explode reports false when nothing happened. The source is only hurt when hurts is set.
+	Explode(l *tick.Level, at geom.Vec3, power float32, fire, breaks bool, source *entity.Entity, hurts bool) bool
 	// EnchantingPower counts the bookshelves around a place.
 	EnchantingPower(l *tick.Level, at geom.BlockPos) int32
 	// Inventory returns what the container at a place holds, or nil. A large chest has two parts, of which only one

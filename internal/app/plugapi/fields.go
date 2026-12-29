@@ -11,7 +11,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -101,11 +103,94 @@ func (a *API) changeSky(l *tick.Level, change func(*Weather)) {
 	a.game.Sky.SetWeather(l, now)
 }
 
-func setting(part func(*session.Settings) *int32) worldField {
-	return numberField(2, farthest, func(a *API, _ *tick.Level) int32 { now := *a.game.Sessions.Settings(); return *part(&now) },
-		func(a *API, _ *tick.Level, n int32) {
-			a.game.Sessions.Change(func(s *session.Settings) { *part(s) = n })
-		})
+// distance is one of the two that Worlds.Reach returns.
+func distance(simulation bool) worldField {
+	return numberField(2, farthest, func(a *API, l *tick.Level) int32 {
+		view, alive := a.game.Worlds.Reach(l)
+		if simulation {
+			return alive
+		}
+		return view
+	}, func(a *API, l *tick.Level, n int32) {
+		view, alive := a.game.Worlds.Reach(l)
+		if simulation {
+			alive = n
+		} else {
+			view = n
+		}
+		a.game.Worlds.SetReach(l, view, alive)
+	})
+}
+
+func decimalField(part func(*entities.Settings) *float64) worldField {
+	return worldField{
+		func(a *API, l *tick.Level) any { return *part(a.game.Entities.Decided(l)) },
+		func(a *API, l *tick.Level, v any) bool {
+			n, ok := nbt.AsFloat64(v)
+			if ok = ok && finite(n); ok {
+				*part(a.game.Entities.Decided(l)) = n
+			}
+			return ok
+		},
+	}
+}
+
+func ownFlag(part func(*entities.Settings) *bool) worldField {
+	return flagField(func(a *API, l *tick.Level) bool { return !*part(a.game.Entities.Decided(l)) },
+		func(a *API, l *tick.Level, on bool) { *part(a.game.Entities.Decided(l)) = !on })
+}
+
+// Fields with the name of a category of mobs behind them.
+const (
+	limitField = "spawnLimit:"
+	paceField  = "spawnPace:"
+	ruleField  = "usualRule:" // with the name of a game rule
+)
+
+// quota finds the field of a category, nil when name is none.
+func quota(name string) *worldField {
+	category, limits := strings.CutPrefix(name, limitField)
+	if !limits {
+		var ok bool
+		if category, ok = strings.CutPrefix(name, paceField); !ok {
+			return nil
+		}
+	}
+	return &worldField{
+		func(a *API, l *tick.Level) any {
+			limit, every, ok := a.game.Entities.Quota(l, category)
+			switch {
+			case !ok:
+				return nbt.NewCompound()
+			case limits:
+				return limit
+			}
+			return every
+		},
+		func(a *API, l *tick.Level, v any) bool {
+			n, ok := nbt.AsInt64(v)
+			change := a.game.Entities.SetPace
+			if limits {
+				change = a.game.Entities.SetLimit
+			}
+			return ok && change(l, category, int32(min(max(n, -1), math.MaxInt32)))
+		},
+	}
+}
+
+func (a *API) worldField(name string) worldField {
+	if f := quota(name); f != nil {
+		return *f
+	}
+	if rule, ok := strings.CutPrefix(name, ruleField); ok {
+		return worldField{get: func(a *API, _ *tick.Level) any {
+			if id := a.data.ID("minecraft:game_rule", key.Key(rule)); id != registry.None {
+				return a.data.GameRules[id].Default
+			}
+			return nbt.NewCompound()
+		}}
+	}
+	return worldFields[name]
 }
 
 // worldFields are the values of world.get and world.set.
@@ -117,15 +202,28 @@ var worldFields = map[string]worldField{
 		func(a *API, _ *tick.Level, on bool) { a.levelInfo().Hardcore = on }),
 	"pvp": flagField(func(a *API, l *tick.Level) bool { return a.game.Rules.Rule(l, rulePVP) != 0 },
 		func(a *API, l *tick.Level, on bool) { a.game.Rules.SetRule(l, rulePVP, int32(truth(on))) }),
-	"autoSave": flagField(func(a *API, _ *tick.Level) bool { return a.game.Saver.AutoSave() },
-		func(a *API, _ *tick.Level, on bool) { a.game.Saver.SetAutoSave(on) }),
+	"autoSave": flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.AutoSave(l) },
+		func(a *API, l *tick.Level, on bool) { a.game.Worlds.SetAutoSave(l, on) }),
+	"animals":     ownFlag(func(s *entities.Settings) *bool { return &s.NoAnimals }),
+	"voidEnabled": ownFlag(func(s *entities.Settings) *bool { return &s.NoVoid }),
+	"voidDepth":   decimalField(func(s *entities.Settings) *float64 { return &s.VoidDepth }),
+	"voidDamage": {
+		func(a *API, l *tick.Level) any { return a.game.Entities.Decided(l).VoidDamage },
+		func(a *API, l *tick.Level, v any) bool {
+			n, ok := nbt.AsFloat64(v)
+			if ok = ok && n >= 0 && n <= math.MaxFloat32; ok {
+				a.game.Entities.Decided(l).VoidDamage = float32(n)
+			}
+			return ok
+		},
+	},
 	"rain":               skyFlag(func(w *Weather) *bool { return &w.Raining }),
 	"thunder":            skyFlag(func(w *Weather) *bool { return &w.Thundering }),
 	"rainTicks":          skyTicks(func(w *Weather) *int32 { return &w.RainFor }),
 	"thunderTicks":       skyTicks(func(w *Weather) *int32 { return &w.ThunderFor }),
 	"clearTicks":         skyTicks(func(w *Weather) *int32 { return &w.ClearFor }),
-	"viewDistance":       setting(func(s *session.Settings) *int32 { return &s.View }),
-	"simulationDistance": setting(func(s *session.Settings) *int32 { return &s.Simulation }),
+	"viewDistance":       distance(false),
+	"simulationDistance": distance(true),
 	"spawn":              {(*API).spawnField, (*API).setSpawnField},
 	"data":               {(*API).worldValues, (*API).setWorldValues},
 	"folder":             {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Folder }},
@@ -143,7 +241,7 @@ func (o ops) WorldGet(w int32, field string) (any, error) {
 	if at, ok := generatedAt(field); ok {
 		return o.api.generated(l, at)
 	}
-	f := worldFields[field]
+	f := o.api.worldField(field)
 	if f.get == nil {
 		return nil, fmt.Errorf("%w: worlds have no field %q", ErrUnsupported, field)
 	}
@@ -155,7 +253,7 @@ func (o ops) WorldSet(w int32, field string, v any) error {
 	if err != nil {
 		return err
 	}
-	f := worldFields[field]
+	f := o.api.worldField(field)
 	if f.set == nil {
 		return fmt.Errorf("%w: worlds have no field %q that can be set", ErrUnsupported, field)
 	}
