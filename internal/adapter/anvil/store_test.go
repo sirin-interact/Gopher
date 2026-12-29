@@ -399,8 +399,7 @@ func TestChunksThatStayOnDisk(t *testing.T) {
 		"unknown block": func(_, s *nbt.Compound) {
 			s.Put("block_states", snbt(t, `{palette:["mod:unknown"]}`))
 		},
-		"unknown biome": func(_, s *nbt.Compound) { s.Put("biomes", snbt(t, `{palette:["mod:unknown"]}`)) },
-		"no palette":    func(_, s *nbt.Compound) { s.Put("biomes", snbt(t, `{palette:[]}`)) },
+		"no palette": func(_, s *nbt.Compound) { s.Put("biomes", snbt(t, `{palette:[]}`)) },
 		"wrong width": func(_, s *nbt.Compound) {
 			s.Put("block_states", snbt(t, `{palette:["air","repeater"],data:[L;0L,0L]}`))
 		},
@@ -432,6 +431,40 @@ func TestChunksThatStayOnDisk(t *testing.T) {
 	}
 	if c, _, err := f.Load(background, f.dim, geom.ChunkPos{X: 1}); c != nil || err != nil {
 		t.Errorf("a chunk that does not exist is %v, %v", c, err)
+	}
+}
+
+// Owners remove datapacks and plugins that brought biomes, and some start without them for a while.
+func TestBiomesOfMissingDatapacks(t *testing.T) {
+	for _, version := range []int32{4671, 5141} {
+		f := newFixture(t, version, nil)
+		biomes := snbt(t, `{palette:["mod:swamp","minecraft:desert"]}`)
+		data := make([]int64, wordsFor(f.dialect.data.BiomeSize, 1))
+		data[0] = 6
+		biomes.Put("data", data)
+		want := edited(t, f, func(_, s *nbt.Compound) { s.Put("biomes", biomes) })
+		c, _ := f.load(t, geom.ChunkPos{})
+		if c.Status != world.Full {
+			t.Fatalf("%d: status is %v", version, c.Status)
+		}
+		f.save(t, c)
+		compareTrees(t, "chunk", want, f.tree(t, regionDir, geom.ChunkPos{}))
+
+		c, _ = f.load(t, geom.ChunkPos{})
+		const section = 1
+		cells := make([]uint16, f.dialect.data.BiomeSize)
+		c.Biomes(section).Unpack(cells)
+		id := func(name key.Key) uint16 { return uint16(f.dialect.data.Reg["minecraft:worldgen/biome"].ID(name)) }
+		if cells[0] != id("minecraft:plains") || cells[1] != id("minecraft:desert") {
+			t.Errorf("%d: biomes are %v", version, cells[:4])
+		}
+		cells[0] = id("minecraft:desert")
+		must(t, c.FillBiomes(section, cells))
+		f.save(t, c)
+		if text := nbt.Format(f.tree(t, regionDir, geom.ChunkPos{})); strings.Contains(text, "mod:swamp") || strings.Count(text, "biomes") != strings.Count(text, "block_states") {
+			t.Errorf("%d: a changed section is saved with the old biomes", version)
+		}
+		must(t, f.Close())
 	}
 }
 

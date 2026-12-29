@@ -71,6 +71,7 @@ func newStore(o Options, d disk) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("chunk store: %w", err)
 	}
+	c.log = o.Log
 	if o.Compression == 0 {
 		o.Compression = Deflate
 	}

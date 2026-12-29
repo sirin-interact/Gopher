@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"fmt"
 	"math/bits"
+	"sync"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
 const compoundTag = byte(nbt.CompoundKind)
@@ -34,6 +36,9 @@ type dialect struct {
 
 	blocks, fluids, blockEntities, biomes *registry.Registry
 	plains                                uint16
+
+	missed sync.Map // names of biomes that nobody knows
+	log    log.Logger
 }
 
 func newDialect(d *registry.Data) (*dialect, error) {

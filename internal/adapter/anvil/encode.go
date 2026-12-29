@@ -39,6 +39,7 @@ const (
 	keyBlockTicks    = "block_ticks"
 	keyFluidTicks    = "fluid_ticks"
 	keyPaperLight    = "starlight.light_version"
+	keyBiomes        = "biomes"   // of a section
 	keyLegacy        = "entities" // of chunks, before they had files of their own
 )
 
@@ -262,7 +263,7 @@ func (c *dialect) appendBlocks(b []byte, p *packer, stored world.Packed) []byte 
 func (c *dialect) appendBiomes(b []byte, p *packer, stored world.Packed) []byte {
 	p.open(stored, c.data.BiomeSize)
 	defer p.close()
-	b = nbt.AppendHeader(b, nbt.CompoundKind, "biomes")
+	b = nbt.AppendHeader(b, nbt.CompoundKind, keyBiomes)
 	b = nbt.AppendListHeader(nbt.AppendHeader(b, nbt.ListKind, "palette"), nbt.String, len(p.palette))
 	for i := range p.palette {
 		b = nbt.AppendString(b, string(c.biomes.Key(registry.ID(p.value(i)))))
@@ -326,7 +327,12 @@ func (c *dialect) appendSections(b []byte, p *packer, im *world.Image, lowest in
 		b = append(nbt.AppendHeader(b, nbt.Byte, "Y"), byte(lowest+int32(i)-1))
 		if blocks {
 			b = c.appendBlocks(b, p, im.Blocks(i))
-			b = c.appendBiomes(b, p, im.Biomes(i))
+			v, _ := more.Get(keyBiomes)
+			if foreign, ok := v.(nbt.Raw); ok && c.keepsBiomes(foreign, im.Biomes(i)) {
+				b = appendEntry(b, keyBiomes, foreign)
+			} else {
+				b = c.appendBiomes(b, p, im.Biomes(i))
+			}
 		}
 		if sky {
 			b = appendLight(b, "SkyLight", im.Levels(world.Sky, i))
@@ -335,7 +341,9 @@ func (c *dialect) appendSections(b []byte, p *packer, im *world.Image, lowest in
 			b = appendLight(b, "BlockLight", im.Levels(world.Glow, i))
 		}
 		for name, v := range more.All() {
-			b = appendEntry(b, name, v)
+			if name != keyBiomes || !blocks {
+				b = appendEntry(b, name, v)
+			}
 		}
 		b = append(b, byte(nbt.End))
 	}
