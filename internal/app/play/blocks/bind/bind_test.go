@@ -158,9 +158,9 @@ func (*nothing) Dispense(_ blocks.Place, _ geom.Face, _ string, s item.Stack, _ 
 // trunks are the chests and hoppers on vehicles.
 type trunks struct{ blocks.Goods }
 
-func (x *trunks) Hold(slots int) entities.Hold                                                 { return x.Inventory(slots).(entities.Hold) }
-func (*trunks) Fill(*tick.Level, geom.BlockPos, key.Key, int64, *entity.Entity, entities.Hold) {}
-func (*trunks) Show(*entities.Player, *entity.Entity, entities.Hold) bool                      { return false }
+func (x *trunks) Hold(slots int) entities.Hold                                                  { return x.Inventory(slots).(entities.Hold) }
+func (*trunks) Fill(*tick.Level, *entity.Entity, key.Key, int64, *entity.Entity, entities.Hold) {}
+func (*trunks) Show(*entities.Player, *entity.Entity, entities.Hold) bool                       { return false }
 
 type quietLog struct{ t testing.TB }
 

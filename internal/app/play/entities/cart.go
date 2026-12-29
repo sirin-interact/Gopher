@@ -181,7 +181,7 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	x.calm()
 	dst = append(dst, moved(e))
 	if w.room.void(b.Pos.Y) {
-		return append(dst, removeLater(e.ID))
+		return append(dst, removeLater(e.ID, LostInVoid))
 	}
 	im := w.space.Immerse(b, 0)
 	im.Push(&b.Vel, w.room.fastLava, false)
@@ -259,13 +259,14 @@ func (x *Cart) tumble(w *worker, b *entity.Body, pace float64) bool {
 	if b.OnGround {
 		b.Vel = overlay(b.Vel, derailed.X, derailed.Y, derailed.Z)
 	}
-	speed := flatSquare(b.Vel)
+	speed, way := flatSquare(b.Vel), b.Vel
 	hit, ok := w.space.Move(b, &entity.Traits{Gravity: cartWeight, Drag: float32(flyDrag)})
 	if !ok {
 		return false
 	}
 	if hit.X || hit.Z {
 		x.bumped = speed
+		x.hits(w, b, way, hit.X, hit.Z)
 	}
 	if !b.OnGround {
 		b.Vel = overlay(b.Vel, flying.X, flying.Y, flying.Z)
@@ -309,6 +310,7 @@ func (x *Cart) roll(w *worker, e *entity.Entity, b *entity.Body, at geom.BlockPo
 	}
 	if hit.X || hit.Z {
 		x.bumped = flatSquare(speed)
+		x.hits(w, b, speed, hit.X, hit.Z)
 	}
 	if b.Vel.X != 0 {
 		b.Vel.X = speed.X
@@ -561,7 +563,7 @@ func (s *Entities) burst(e *entity.Entity, x *Cart, speed float64) {
 	l := s.Level(e)
 	if !s.rule(l, "minecraft:tnt_explodes") {
 		if x.bomb.fuse >= 0 {
-			s.exit(e, entity.Discarded)
+			s.exitAs(e, entity.Discarded, Exploded)
 		}
 		return
 	}
@@ -574,7 +576,7 @@ func (s *Entities) burst(e *entity.Entity, x *Cart, speed float64) {
 		s.env.Blasts.Explode(l, Blast{At: e.Body.Pos, Power: power, Fire: fire, Source: e})
 	}
 	if alive(e) {
-		s.exit(e, entity.Discarded)
+		s.exitAs(e, entity.Discarded, Exploded)
 	}
 }
 

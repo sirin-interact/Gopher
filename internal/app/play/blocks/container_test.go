@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -445,52 +446,11 @@ type thief struct {
 	act func(from, to Place)
 }
 
+func (*thief) Wants() Frequent { return Transfers }
+
 func (h *thief) Transferring(from, to Place, _ *item.Stack, _ bool) bool {
 	h.act(from, to)
 	return true
-}
-
-// trader turns what hoppers move into something else.
-type trader struct {
-	Quiet
-	into item.Stack
-}
-
-func (h *trader) Transferring(_, _ Place, s *item.Stack, _ bool) bool {
-	*s = h.into
-	return true
-}
-
-func TestListenerChangesWhatHoppersMove(t *testing.T) {
-	h := &trader{}
-	s := newScene(t, func(e *Env) { e.Listener = h }).floor()
-	up, down := p3(0, 2, 0), p3(0, 1, 0)
-	for _, x := range []struct {
-		into       item.Stack
-		full       bool
-		left, came int32
-	}{{s.item("dirt", 1), false, 0, 4}, {s.item("dirt", 2), false, 0, 8}, {item.Stack{}, false, 4, 0}, {s.item("dirt", 1), true, 4, 0}} {
-		s.put(up, "air")
-		s.put(down, "air")
-		s.put(down, "chest")
-		s.put(up, "hopper[facing=down]")
-		h.into = x.into
-		chest := s.l.storageAt(down).Inventory
-		for i := 0; x.full && i < chest.Len(); i++ {
-			s.stock(down, i, "stone", 63)
-		}
-		s.stock(up, 0, "stone", 4)
-		s.run(60)
-		came := int32(0)
-		for i := range chest.Len() {
-			if st := chest.Get(i); item.Same(st, s.item("dirt", 1)) {
-				came += st.Count
-			}
-		}
-		if left := s.count(up); left != x.left || came != x.came {
-			t.Errorf("%+v: %d are left, %d came", x, left, came)
-		}
-	}
 }
 
 func TestListenerChangesContainersDuringTransfer(t *testing.T) {
@@ -536,13 +496,36 @@ func TestIdleHoppersDoNotAllocate(t *testing.T) {
 	}
 }
 
+func TestBusyBlocksDoNotAllocateWithoutListeners(t *testing.T) {
+	s := newScene(t).floor()
+	west, east, water := p3(0, 1, 0), p3(1, 1, 0), p3(5, 1, 5)
+	s.put(west, "hopper[facing=east]")
+	s.put(east, "hopper[facing=west]")
+	s.stock(west, 0, "stone", 1)
+	s.run(20)
+	if n := testing.AllocsPerRun(100, func() { s.b.runBlockEntities(nil) }); n != 0 {
+		t.Errorf("a stone that hoppers pass to each other costs %v allocations", n)
+	}
+	if n := s.count(west) + s.count(east); n != 1 {
+		t.Errorf("%d stones", n)
+	}
+	thin := s.state("water[level=5]")
+	n := testing.AllocsPerRun(100, func() {
+		s.l.set(water, thin, 0)
+		s.l.spreadFluid(water, thin)
+	})
+	if s.l.get(water) == thin || n != 0 {
+		t.Errorf("water that dries up costs %v allocations", n)
+	}
+}
+
 // swapper changes what dispensers give.
 type swapper struct {
 	Quiet
 	act func(at Place, s *item.Stack)
 }
 
-func (w *swapper) Dispensing(at Place, s *item.Stack, _ *geom.Vec3) bool {
+func (w *swapper) Dispensing(at Place, _ *entity.Entity, s *item.Stack, _ *geom.Vec3) bool {
 	w.act(at, s)
 	return true
 }

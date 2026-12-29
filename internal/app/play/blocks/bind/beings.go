@@ -143,6 +143,14 @@ func (b *Beings) Pour(l *tick.Level, at geom.BlockPos, bucket item.Stack) {
 
 func (b *Beings) Pop(l *tick.Level, p geom.BlockPos, s item.Stack) { b.Ents.Pop(l, p, s) }
 
+func (b *Beings) Withhold(do func()) []*entity.Entity { return b.Ents.Withhold(do) }
+
+func (b *Beings) Let(l *tick.Level, items []*entity.Entity) { b.Ents.Let(l, items) }
+
+func (b *Beings) Wearer(at blocks.Place, way geom.Face, s item.Stack) *entity.Entity {
+	return b.Ents.Wearer(entities.Dispenser{Level: at.Level, At: at.Pos, Way: way, Item: s})
+}
+
 const throwPause = 10 // ticks until a thrown item can be picked up
 
 func (b *Beings) Throw(l *tick.Level, at, speed geom.Vec3, s item.Stack) {
@@ -164,7 +172,7 @@ func (b *Beings) SetStack(l *tick.Level, e *entity.Entity, s item.Stack) {
 		return
 	}
 	if s.Count <= 0 {
-		l.Ents.Remove(e.ID, entity.Discarded)
+		b.Ents.Erase(e, entities.Taken)
 		return
 	}
 	it.Stack = s
@@ -213,6 +221,8 @@ func (b *Beings) Omen(e *entity.Entity) bool {
 }
 
 func (b *Beings) Dismiss(e *entity.Entity) { b.Ents.Dismiss(e) }
+
+func (b *Beings) Erase(e *entity.Entity, why string) { b.Ents.Erase(e, entities.Exit(why)) }
 
 func (b *Beings) Catch(e *entity.Entity) {
 	if l := entities.LivingOf(e); l != nil {

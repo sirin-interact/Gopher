@@ -31,6 +31,12 @@ func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.
 	if own, ok := vector(c.Being, "Pos"); ok {
 		spot = own
 	}
+	if c.Why == FromCage {
+		if ok, _ := s.env.Listener.Planning(l, spot, kind, c.Why, &at); !ok {
+			c.Refused = true
+			return nil, false
+		}
+	}
 	if !s.welcomes(r, kind, blockAt(spot), c.Rules) || !r.space.Free(s.sizeOf(kind).At(spot), entity.Stance{}) {
 		return nil, false
 	}

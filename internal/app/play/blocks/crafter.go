@@ -87,11 +87,9 @@ func tickCrafter(l *level, p pos, s state) {
 func (l *level) deliver(p pos, way face, s item.Stack) item.Stack {
 	at, side := block.Next(p, way), block.Opposite(way)
 	to, whose := l.reach(nil, at, side)
-	now := s
-	if len(to) == 0 || !l.b.env.Listener.Transferring(l.place(p, l.get(p)), whose, &now, false) || empty(now) {
+	if len(to) == 0 || !l.b.env.Listener.Transferring(l.place(p, l.get(p)), whose, &s, false) {
 		return s
 	}
-	s = now
 	if whose.Cart == nil { // the listener may have changed the container
 		to = l.ports(nil, at, side)
 	}

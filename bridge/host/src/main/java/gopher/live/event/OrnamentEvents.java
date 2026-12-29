@@ -1,5 +1,6 @@
 package gopher.live.event;
 
+import gopher.boot.HostContext;
 import gopher.gen.Events;
 import gopher.gen.Unhanging;
 import gopher.live.Enums;
@@ -43,10 +44,18 @@ final class OrnamentEvents {
     static void register(EventBridge bridge) {
         bridge.on(Events.HangingPlace.NUMBER, OrnamentEvents::hung, HangingPlaceEvent.class);
         bridge.on(Events.HangingBreak.NUMBER, OrnamentEvents::unhung, HangingBreakEvent.class);
+        if (cushionsBreak()) {
+            bridge.on(Events.HangingBreak.NUMBER, OrnamentEvents::unhung, NewerBreaks.type());
+        }
         bridge.on(Events.PlayerFrameChange.NUMBER, OrnamentEvents::framed, PlayerItemFrameChangeEvent.class);
         bridge.on(Events.PlayerArmorStand.NUMBER, OrnamentEvents::dressed, PlayerArmorStandManipulateEvent.class);
         bridge.on(Events.EntityLeash.NUMBER, OrnamentEvents::leashed, PlayerLeashEntityEvent.class);
         bridge.on(Events.EntityUnleash.NUMBER, OrnamentEvents::unleashed, EntityUnleashEvent.class);
+    }
+
+    /** Older versions of the API have no event for that. */
+    private static boolean cushionsBreak() {
+        return HostContext.current().synthesizer().exists("io.papermc.paper.event.entity.EntityBreakEvent");
     }
 
     private static BlockFace face(int number) {
@@ -61,8 +70,13 @@ final class OrnamentEvents {
     }
 
     private static void unhung(Events.HangingBreak e) {
-        Hanging hanging = Wire.entity(e.id(), Hanging.class);
         Entity by = Wire.entity(e.by());
+        if (!(Wire.entity(e.id()) instanceof Hanging hanging)) {
+            if (cushionsBreak()) {
+                NewerBreaks.broken(e, by);
+            }
+            return;
+        }
         if (by == null) {
             EventBridge.call(e, new HangingBreakEvent(hanging, UNHANGINGS[e.cause()]));
             return;

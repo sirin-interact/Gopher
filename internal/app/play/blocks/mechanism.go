@@ -498,6 +498,9 @@ const (
 
 // eventNote lets everybody hear a note. Clients only draw it.
 func eventNote(l *level, p pos, s state, _, _ uint8) bool {
+	if !l.b.env.Listener.Playing(l.place(p, s), &s) {
+		return false
+	}
 	b := l.b.data.BlockOf(s)
 	i := slices.IndexFunc(b.Props, func(p registry.Property) bool { return p.Name == "instrument" })
 	if i < 0 {
@@ -609,6 +612,10 @@ func struckTarget(l *level, p pos, s state, by being, side face, at geom.Vec3) {
 		off = max(abs(x), abs(y))
 	}
 	power := max(1, ceil(15*min(max((0.5-off)/0.5, 0), 1)))
+	if !l.b.env.Listener.Aiming(l.place(p, s), side, by, &power) || l.get(p) != s {
+		return
+	}
+	power = min(max(power, 0), 15)
 	delay := int32(8)
 	if l.isArrow(by) {
 		delay = 20

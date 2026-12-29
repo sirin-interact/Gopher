@@ -20,6 +20,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -358,6 +359,23 @@ func TestLootOfEveryVersion(t *testing.T) {
 			}
 			return false
 		})
+	})
+}
+
+// TestPluginsChooseTheLoot opens a barrel for the first time.
+func TestPluginsChooseTheLoot(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		a := r.join("Alice")
+		p := a.at()
+		at := geom.BlockPos{X: int32(p.X) + 1, Y: int32(p.Y), Z: int32(p.Z)}
+		heard := hear(h, func(e *event.LootMade) { e.Items = []item.Stack{{Item: itemOf(r.data, "minecraft:emerald"), Count: 7}} })
+		r.must(fmt.Sprintf(`setblock %d %d %d minecraft:barrel{LootTable:"minecraft:chests/simple_dungeon"}`, at.X, at.Y, at.Z))
+		a.push(in.UseOn{Pos: at, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}})
+		a.settle()
+		if len(*heard) != 1 || (*heard)[0].Table != "minecraft:chests/simple_dungeon" || (*heard)[0].Block != at || (*heard)[0].By != int32(a.person().body.ID) {
+			t.Fatalf("heard %+v", *heard)
+		}
+		r.must(fmt.Sprintf(`execute if items block %d %d %d container.* minecraft:emerald[minecraft:count=7]`, at.X, at.Y, at.Z))
 	})
 }
 

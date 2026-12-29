@@ -43,12 +43,26 @@ func TestCushions(t *testing.T) {
 			q, _ := b.join("Bela", 0.5, 64, -1.5)
 			equal(t, "a second one sits", b.Interact(q, low, Touch{}), false)
 			equal(t, "gets up", b.Dismount(p.Entity), true)
+			c := &curator{forbids: true}
+			b.env.Listener = c
+			equal(t, "hits one that a plugin protects from harm", b.Attack(q, low) && !alive(low), false)
+			c.heard(t, "hurt")
+			equal(t, "breaks for a piston that a plugin stops", b.Dislodge(low) && !alive(low), false)
+			c.heard(t, "unhang 3")
+			b.blocks.Put(0, 64, 0, "fire")
+			b.pass(cushionBurns)
+			equal(t, "burns although a plugin does not want it", !alive(low), false)
+			c.heard(t, "unhang 4")
+			b.blocks.Put(0, 64, 0, "air")
+			c.forbids = false
 			equal(t, "hits", b.Attack(q, low), true)
+			c.heard(t, "hurt", "unhang 0")
 			equal(t, "cushions on the ground", b.dropped()["minecraft:red_cushion"], int32(1))
 
 			b.blocks.Put(2, 64, 0, "air")
 			b.pass(101)
 			equal(t, "the other one without its slab", alive(high), false)
+			c.heard(t, "unhang 3")
 		})
 	}
 }

@@ -13,6 +13,7 @@ import (
 const (
 	savedFleeting    = "Gopher.Fleeting"
 	savedKeepsLevels = "Gopher.KeepsLevels" // of somebody who is dead
+	savedLegacy      = "Gopher.Legacy"
 )
 
 // Fleeting reports whether an entity goes for good together with its chunk, because a plugin wants it so. Whoever freezes the

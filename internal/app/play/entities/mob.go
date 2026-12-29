@@ -17,16 +17,17 @@ import (
 // is its own: its act changes it on a worker, the tick goroutine at any other time.
 type Mob struct {
 	Living
-	Growth int32      // ticks until a baby has grown up below 0, until it can breed again above 0
-	Love   int32      // ticks in which it looks for a partner
-	fed    entity.ID  // who has made it look for a partner
-	meal   item.Stack // that was used for it
-	Stays  bool       // never vanishes by itself
-	Still  bool       // has no will of its own
-	Dull   bool       // does nothing by itself, but moves when something else moves it
-	wild   bool       // it appeared by itself
-	shaded bool       // the sun does it no harm
-	Nature nature     // what only its species has, such as *Sheep, or nil
+	inhaled int32      // air before the present move
+	Growth  int32      // ticks until a baby has grown up below 0, until it can breed again above 0
+	Love    int32      // ticks in which it looks for a partner
+	fed     entity.ID  // who has made it look for a partner
+	meal    item.Stack // that was used for it
+	Stays   bool       // never vanishes by itself
+	Still   bool       // has no will of its own
+	Dull    bool       // does nothing by itself, but moves when something else moves it
+	wild    bool       // it appeared by itself
+	shaded  bool       // the sun does it no harm
+	Nature  nature     // what only its species has, such as *Sheep, or nil
 
 	kind   *species // nil for beings that only stand there
 	bag    Hold     // what it carries, once somebody has asked for it
@@ -201,7 +202,7 @@ func (t *thought) live() {
 		t.hurt(belowWorld, w.room.set.VoidDamage)
 	}
 	if !m.Dead() && t.vanishes() {
-		t.dst = append(t.dst, removeLater(e.ID))
+		t.dst = append(t.dst, removeLater(e.ID, Despawned))
 		return
 	}
 	rests := t.rests()
@@ -321,6 +322,7 @@ func (t *thought) suffer(rests bool) {
 	if !rests && w.s.stifled(w.space, b, m.eyes) {
 		t.hurt(inWall, 1)
 	}
+	m.inhaled = m.Air
 	switch {
 	case m.kind.gills || !m.fluids.EyesWet || m.breathesWater(&w.s.known):
 		m.Air = min(m.Air+breath, fullAir)
