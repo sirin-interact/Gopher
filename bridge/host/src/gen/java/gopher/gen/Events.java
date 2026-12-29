@@ -3320,6 +3320,8 @@ public final class Events {
         private final String recipe;
         private final Item result;
         private final int click;
+        private final int action;
+        private final byte hotbar;
 
         CraftItem(In in) {
             super(NUMBER, true);
@@ -3328,6 +3330,8 @@ public final class Events {
             this.recipe = in.str();
             this.result = in.item();
             this.click = in.u8();
+            this.action = in.u8();
+            this.hotbar = in.i8();
         }
 
         public int p() {
@@ -3348,6 +3352,14 @@ public final class Events {
 
         public int click() {
             return this.click;
+        }
+
+        public int action() {
+            return this.action;
+        }
+
+        public byte hotbar() {
+            return this.hotbar;
         }
 
         @Override

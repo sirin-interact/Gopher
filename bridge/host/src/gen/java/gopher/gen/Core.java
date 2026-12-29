@@ -1568,6 +1568,26 @@ public final class Core {
         port.call(347);
     }
 
+    /** Op 783, main. */
+    public void recipeMix(String key, byte[] mix) {
+        Stack.check(783);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.str(key);
+        req.opt(mix, Out::bytes);
+        port.call(783);
+    }
+
+    /** Op 784, sync. */
+    public Crafted recipeCraft(List<Item> grid) {
+        Stack.check(784);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.list(grid, Out::item);
+        In ans = port.call(784);
+        return Crafted.read(ans);
+    }
+
     /** Op 348, sync. */
     public void playerSetStat(int p, String kind, String key, int v) {
         Stack.check(348);

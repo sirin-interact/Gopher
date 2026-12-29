@@ -53,7 +53,7 @@ type session struct {
 	doors  [ring.Channels]net.Conn
 	table  *msg.Table
 	loop   Loop
-	core   plugapi.Core
+	game   atomic.Pointer[Game]
 	log    *slog.Logger
 	limit  logLimit
 
@@ -72,9 +72,10 @@ type session struct {
 }
 
 func newSession(region *ring.Region, doors [ring.Channels]net.Conn, table *msg.Table, g Game, log *slog.Logger) *session {
-	s := &session{region: region, doors: doors, table: table, loop: g.Loop, core: g.Core, log: log, ended: make(chan struct{})}
+	s := &session{region: region, doors: doors, table: table, loop: g.Loop, log: log, ended: make(chan struct{})}
+	s.game.Store(&g)
 	s.main = newMainline(s)
-	s.async = newAsync(s, g.Async)
+	s.async = newAsync(s)
 	return s
 }
 

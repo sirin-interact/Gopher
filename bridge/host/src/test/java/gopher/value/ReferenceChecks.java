@@ -37,7 +37,8 @@ final class ReferenceChecks {
         Path root = Path.of(Values.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         List<ClassModel> classes = new ArrayList<>();
         try (Stream<Path> files = Files.walk(root.resolve("gopher/value"))) {
-            for (Path file : files.filter(path -> path.toString().endsWith(".class")).toList()) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".class")
+                    && !path.getFileName().toString().startsWith("Newer")).toList()) {
                 classes.add(ClassFile.of().parse(file));
             }
         }

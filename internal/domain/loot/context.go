@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -20,10 +21,10 @@ type Context struct {
 	ByPlayer  bool    // a player had a part in the kill
 
 	This, Attacker, Direct Entity
+	Player                 Entity      // that had a part in the kill
 	DamageType             registry.ID // ignored without Damage
 	Damage                 bool
 	Thunder, Rain          bool // weather at the place
-	Active                 bool // the enchantment that asks worked at the last place, too
 
 	At    geom.BlockPos
 	World World // nil: no place
@@ -34,6 +35,10 @@ type Context struct {
 
 	// BlockEntity returns a component of the block entity.
 	BlockEntity func(t registry.ID) (any, bool)
+	// BlockData returns the saved form of the block entity, which nobody may change. It may be nil.
+	BlockData func() *nbt.Compound
+	// Active says whether the enchantment that asks works at present. Nil: no enchantment asks.
+	Active *bool
 	// Treasure makes a map to a structure of an item. Nil leaves the item as it is, as the game does when there is no structure.
 	Treasure func(item.Stack, Treasure) item.Stack
 	// Dynamic returns the content that only the block knows, such as the sherds of a pot.
@@ -74,12 +79,11 @@ type Entity interface {
 	Type() registry.ID
 	Vehicle() Entity // nil without one
 	Equipment(slot string) item.Stack
-	// Flag reads is_on_fire, is_sneaking, is_sprinting, is_swimming, is_flying, is_on_ground, is_fall_flying, is_in_water or is_baby.
+	// Flag reads is_on_fire, is_sneaking, is_sprinting, is_swimming, is_flying, is_on_ground or is_baby.
 	Flag(name string) bool
 	// Component reads a variant such as minecraft:sheep/color, or returns nil.
 	Component(name key.Key) any
 	// Detail reads a fact of one kind of entity: sheep sheared, cube_mob size, fishing_hook in_open_water, raider is_captain.
-	// Every entity has the kind movement with x, y, z, speed, horizontal_speed and vertical_speed in blocks per second, fall_distance and
-	// age in ticks, and players the kind player with gamemode, level, food and saturation. The result is a bool, a number, a text or nil.
+	// The result is a bool, a number or nil.
 	Detail(kind, name string) any
 }

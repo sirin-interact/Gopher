@@ -1,6 +1,8 @@
 package port
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -55,12 +57,49 @@ type StructureStore interface {
 	Structures() []key.Key
 }
 
+// PackSource says where a datapack comes from.
+type PackSource uint8
+
+const (
+	OfGame     PackSource = iota // and always counts
+	Experiment                   // of the game, which nobody gets without asking
+	OfWorld
+	OfPlugin
+)
+
 // Datapack is one that a world may use.
 type Datapack struct {
-	Name        string // file/ and the name of the file, or of one that comes with the game
+	Name        string // file/ and the name of the file, the plugin and its name for it, or one that comes with the game
 	Description text.Text
-	Own         bool   // it comes with the game and always counts
+	Source      PackSource
 	Problem     string // why it cannot be used, empty when it can
+
+	// What a plugin wants for its own: Always counts at every start, whatever somebody has chosen before. Bottom comes before the
+	// others of the world instead of after them, and with Fixed it goes back to its place at every start.
+	Always, Bottom, Fixed bool
+}
+
+// OrderPacks returns the datapacks that count, lowest priority first: those in use that are there, and then all new ones.
+func OrderPacks(found []Datapack, enabled, disabled []string, atStart bool) (names []string) {
+	for _, name := range enabled {
+		if i := slices.IndexFunc(found, func(x Datapack) bool { return x.Name == name }); i >= 0 && !(atStart && found[i].Fixed) {
+			names = append(names, name)
+		}
+	}
+	for i, x := range found {
+		wanted := !slices.Contains(disabled, x.Name) && x.Source != Experiment || atStart && x.Always
+		switch {
+		case slices.Contains(names, x.Name):
+		case x.Source == OfGame:
+			names = slices.Insert(names, min(i, len(names)), x.Name)
+		case x.Problem != "" || !wanted && !(x.Fixed && slices.Contains(enabled, x.Name)):
+		case x.Bottom:
+			names = slices.Insert(names, min(1, len(names)), x.Name)
+		default:
+			names = append(names, x.Name)
+		}
+	}
+	return names
 }
 
 // DatapackStore finds and reads the datapacks of the world. Its methods wait for the disk, and any goroutine may call them.

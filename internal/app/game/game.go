@@ -175,7 +175,8 @@ type Game struct {
 	atlas     *cartography.Atlas
 	sought    sought
 	templates *templates
-	packs     *packs // nil when nobody keeps the datapacks
+	packs     *packs                    // nil when nobody keeps the datapacks
+	ambience  map[string]map[string]any // attributes of dimensions and biomes, by folder and name
 	beings    *bind.Beings
 	sessions  *session.Service
 	commands  *cmds.Commands
@@ -312,6 +313,7 @@ func (g *Game) readData() (table *block.Table, err error) {
 	if g.goods, err = bind.NewGoods(table, types, g.log, g.rand.Uint64()); err != nil {
 		return nil, fmt.Errorf("items: %w", err)
 	}
+	g.goods.Loot.Server, g.goods.Loot.Warn = facts{g}, func(err error) { g.log.Warnf("%v", err) }
 	g.items, g.book, g.armor = g.goods.Items, g.goods.Book, g.data.ID("minecraft:attribute", "minecraft:armor")
 	g.softBoots = g.items.Item("minecraft:leather_boots")
 	return table, nil
@@ -322,7 +324,7 @@ func (g *Game) greetings() []out.Message {
 	cuttings := g.book.Cuttings()
 	stonecutter := make([]out.StonecutterRecipe, len(cuttings))
 	for i, c := range cuttings {
-		stonecutter[i] = out.StonecutterRecipe{Input: c.Input, Result: c.Result}
+		stonecutter[i] = out.StonecutterRecipe{Input: c.Inputs(), Result: c.Result}
 	}
 	return []out.Message{&out.Recipes{Data: out.RecipeData{Sets: g.book.Sets(), Stonecutter: stonecutter}}}
 }

@@ -4,11 +4,20 @@ import static gopher.nms.Official.call;
 import static gopher.nms.Official.create;
 import static gopher.nms.Official.type;
 
+import com.google.gson.JsonObject;
+import gopher.boot.HostContext;
+import gopher.boot.pack.Pack;
+import gopher.boot.registry.Element;
 import java.lang.invoke.MethodHandle;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 
 /** What plugins do to a hollow level happens in the world of the core. */
@@ -19,6 +28,9 @@ public final class LevelAccess {
     private static final MethodHandle X = Official.handle(VECTOR, "getX");
     private static final MethodHandle Y = Official.handle(VECTOR, "getY");
     private static final MethodHandle Z = Official.handle(VECTOR, "getZ");
+    private static final String SPAWNER = "minecraft:spawner";
+    private static final int LEAST_OF_SPAWNER = 15;
+
     private LevelAccess() {}
 
     static World world(Object level) {
@@ -89,8 +101,43 @@ public final class LevelAccess {
         }
     }
 
-    /** The core drops the experience of a block itself. */
-    public static int noExperience(Object block, Object state, Object level, Object position, Object tool, boolean drops) {
-        return 0;
+    /** What is in a block. The core drops it itself when it breaks one. */
+    public static int experience(Object block, Object state, Object level, Object position, Object tool, boolean drops) {
+        String name = Bridges.fromOfficialState(state).getMaterial().getKey().toString();
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        if (!drops) {
+            return 0;
+        }
+        if (name.equals(SPAWNER)) {
+            return LEAST_OF_SPAWNER + random.nextInt(LEAST_OF_SPAWNER) + random.nextInt(LEAST_OF_SPAWNER);
+        }
+        int most = Experience.MOST.getOrDefault(name, 0);
+        if (most <= 0 || Bridges.fromOfficial(tool).getEnchantments().keySet().stream().anyMatch(LevelAccess::takesAll)) {
+            return 0;
+        }
+        return random.nextInt(Experience.LEAST.get(name), most + 1);
+    }
+
+    /** Silk touch leaves the experience in the block. */
+    private static boolean takesAll(Enchantment enchantment) {
+        return Element.of(enchantment).definition().get("effects") instanceof JsonObject effects
+                && effects.has("minecraft:block_experience");
+    }
+
+    /** By the names of blocks. */
+    private static final class Experience {
+        private static final Map<String, Integer> LEAST = read("xp_min");
+        private static final Map<String, Integer> MOST = read("xp_max");
+
+        private static Map<String, Integer> read(String column) {
+            Pack pack = HostContext.current().pack();
+            int[] points = pack.tables().table("block").ints(column);
+            List<String> names = pack.keys("block");
+            Map<String, Integer> found = new HashMap<>();
+            for (int i = 0; i < points.length; i++) {
+                found.put(names.get(i), points[i]);
+            }
+            return found;
+        }
     }
 }

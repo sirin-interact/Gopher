@@ -57,6 +57,7 @@ type Player struct {
 	Home      *Home // nil for the spawn of the world
 	Sleepless bool  // the night ends without its sleep
 	Away      bool  // it watches the end of the game, and nothing hurts it
+	Keys      uint8 // that its client holds down, as in in.Input
 	// HealthScale is what the own client believes the most health to be, 0 for the truth.
 	HealthScale float32
 

@@ -88,37 +88,6 @@ func round[T ~float32 | ~float64](v T) int32 {
 	return int32(min(max(f, math.MinInt32), math.MaxInt32))
 }
 
-func readNumber(n datafile.Node) number {
-	if n.IsNumber() {
-		return constant(n.Float())
-	}
-	switch kind := n.Field("type").Name(); kind {
-	case "minecraft:constant":
-		return constant(n.Field("value").Float())
-	case "minecraft:uniform":
-		return uniform{readNumber(n.Field("min", "min_inclusive")), readNumber(n.Field("max", "max_exclusive"))}
-	case "minecraft:binomial":
-		return binomial{readNumber(n.Field("n")), readNumber(n.Field("p"))}
-	case "minecraft:enchantment_level":
-		return byLevel{readLevelValue(n.Field("amount"))}
-	case "minecraft:sum", "minecraft:add":
-		var parts sum
-		for _, part := range n.Field("inputs", "summands").List() {
-			parts = append(parts, readNumber(part))
-		}
-		if kind == "minecraft:add" {
-			if len(parts) == 0 {
-				n.Field("inputs").Failf("want at least one number")
-			}
-			return added{parts}
-		}
-		return parts
-	default:
-		n.Failf("unknown number %q", kind)
-		return constant(0)
-	}
-}
-
 // perLevel grows with the level of an enchantment.
 type perLevel struct{ base, step float32 }
 

@@ -1,9 +1,12 @@
 package loot
 
 import (
+	"math"
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
@@ -57,26 +60,14 @@ func (p *parser) itemTest(n datafile.Node) itemTest {
 		case "predicates":
 			kinds, wanted := v.Fields()
 			for k, kind := range kinds {
-				tests = append(tests, p.componentTest(bare(kind), wanted[k]))
+				test := p.componentTest(bare(kind), wanted[k])
+				tests = append(tests, func(s item.Stack) bool { return test(s, func(t registry.ID) (any, bool) { return c.Get(s, t) }) })
 			}
 		default:
 			v.Failf("unknown item condition")
 		}
 	}
 	return all(tests)
-}
-
-func (p *parser) componentTest(kind string, n datafile.Node) func(item.Stack) bool {
-	c := p.items
-	switch kind {
-	case "enchantments", "stored_enchantments":
-		return p.enchantmentTest(kind == "stored_enchantments", n)
-	}
-	t := c.ID("minecraft:data_component_type", key.MC(kind))
-	if names, _ := n.Fields(); t == registry.None || len(names) > 0 {
-		n.Failf("unknown component condition")
-	}
-	return func(s item.Stack) bool { return c.Has(s, t) }
 }
 
 func (p *parser) enchantmentTest(stored bool, n datafile.Node) func(item.Stack) bool {
@@ -154,29 +145,6 @@ func (p *parser) entityTest(n datafile.Node) entityTest {
 				at.Y -= lower
 				return w != nil && test(w, at) && (lower == 0 || e.Flag("is_on_ground"))
 			})
-		case "movement":
-			parts, wanted := v.Fields()
-			for k, part := range parts {
-				want := readBounds(wanted[k])
-				tests = append(tests, func(e Entity) bool { have, ok := amount(e.Detail("movement", part)); return ok && want.has(have) })
-			}
-		case "movement_affected_by":
-			test := p.placeTest(v)
-			tests = append(tests, func(e Entity) bool {
-				x, ok := e.(Placed)
-				if !ok {
-					return false
-				}
-				w, at, _ := x.Place()
-				at.Y -= footing
-				return w != nil && test(w, at)
-			})
-		case "periodic_tick":
-			every := max(v.Int(), 1)
-			tests = append(tests, func(e Entity) bool {
-				age, ok := amount(e.Detail("movement", "age"))
-				return ok && int64(age)%int64(every) == 0
-			})
 		case "distance":
 			test := distanceTest(v)
 			tests = append(tests, func(e Entity) bool {
@@ -198,6 +166,48 @@ func (p *parser) entityTest(n datafile.Node) entityTest {
 			for k, kind := range kinds {
 				tests = append(tests, p.variantTest(p.component(kind, wanted[k]), wanted[k]))
 			}
+		case "effects":
+			tests = append(tests, p.effectTests(v)...)
+		case "nbt":
+			want := dataOf(v)
+			tests = append(tests, p.about(func(e *entity.Entity) bool { return command.Covers(p.server().Save(e), want) }))
+		case "team":
+			want := v.Text()
+			tests = append(tests, p.about(func(e *entity.Entity) bool { return p.server().Team(e) == want }))
+		case "movement":
+			r := Ranges(v, "x", "y", "z", "speed", "horizontal_speed", "vertical_speed", "fall_distance")
+			tests = append(tests, p.about(func(e *entity.Entity) bool {
+				const perSecond = 20
+				by, fallen := p.server().Speed(e)
+				x, y, z := by.X*perSecond, by.Y*perSecond, by.Z*perSecond
+				flat := math.Hypot(x, z)
+				return r[0](x) && r[1](y) && r[2](z) && r[3](math.Hypot(flat, y)) && r[4](flat) && r[5](math.Abs(y)) && r[6](fallen)
+			}))
+		case "movement_affected_by":
+			const under = 0.500001 // where the block is that slows down or lets jump
+			test := p.placeTest(v)
+			tests = append(tests, func(e Entity) bool {
+				x, ok := e.(Placed)
+				if !ok {
+					return false
+				}
+				w, at, _ := x.Place()
+				at.Y -= under
+				return w != nil && test(w, at)
+			})
+		case "targeted_entity":
+			test := p.entityTest(v)
+			tests = append(tests, p.about(func(e *entity.Entity) bool {
+				t := p.server().Target(e)
+				return t != nil && test(p.server().About(t))
+			}))
+		case "periodic_tick":
+			every := max(v.Int(), 1)
+			tests = append(tests, p.about(func(e *entity.Entity) bool { return e.Age%every == 0 }))
+		case "slots":
+			tests = append(tests, p.slotTests(v)...)
+		case "entity_tags":
+			tests = append(tests, p.tagTests(v))
 		case "type_specific":
 			tests = append(tests, p.details(bare(v.Field("type").Name()), v)...)
 		default:
@@ -211,31 +221,18 @@ func (p *parser) entityTest(n datafile.Node) entityTest {
 	return all(tests)
 }
 
-const footing = 0.5 // blocks below the feet where the ground changes how one gets on
-
 func (p *parser) details(kind string, n datafile.Node) []func(Entity) bool {
 	if kind == "slime" {
 		kind = "cube_mob"
+	}
+	if kind == "player" {
+		return p.playerTests(n)
 	}
 	var tests []func(Entity) bool
 	names, values := n.Fields()
 	for i, name := range names {
 		if v := values[i]; name == "type" {
 			continue
-		} else if kind == "player" && name == "gamemode" {
-			var modes []string
-			for _, mode := range v.List() {
-				modes = append(modes, mode.Text())
-			}
-			tests = append(tests, func(e Entity) bool { mode, _ := e.Detail(kind, name).(string); return slices.Contains(modes, mode) })
-		} else if kind == "player" && name == "food" {
-			parts, wanted := v.Fields()
-			for k, part := range parts {
-				want := readBounds(wanted[k])
-				tests = append(tests, func(e Entity) bool { have, ok := amount(e.Detail(kind, "food_"+part)); return ok && want.has(have) })
-			}
-		} else if name == "looking_at" {
-			tests = append(tests, func(Entity) bool { return false }) // nobody knows what players look at
 		} else if v.IsNumber() || v.IsObject() {
 			want := readBounds(v)
 			tests = append(tests, func(e Entity) bool {
@@ -291,7 +288,7 @@ func sameValue(have, want any) bool {
 	return have != nil && nbt.Equal(have, want)
 }
 
-// stateTest reads what a block has to be. Conditions for the data of a block are refused, because nobody can answer them here.
+// stateTest reads what a block has to be.
 func (p *parser) stateTest(blocks, state datafile.Node) stateTest {
 	d := p.items.Data
 	var ids []registry.ID
@@ -335,16 +332,6 @@ func (p *parser) stateTest(blocks, state datafile.Node) stateTest {
 	}
 }
 
-// blockTest reads conditions about one block. What is inside of it is not known.
-func (p *parser) blockTest(n datafile.Node) stateTest {
-	for _, inside := range []string{"nbt", "components", "predicates"} {
-		if v := n.Field(inside); v.Present() {
-			v.Failf("unknown block condition")
-		}
-	}
-	return p.stateTest(n.Field("blocks", "block"), n.Field("state", "properties"))
-}
-
 func property(d *registry.Data, s registry.State, name string) (string, bool) {
 	b := &d.Blocks[d.States[s].Block]
 	for i := range b.Props {
@@ -365,11 +352,19 @@ func (p *parser) placeTest(n datafile.Node) placeTest {
 			ids := v.Set(p.items, "minecraft:worldgen/biome")
 			tests = append(tests, func(w World, at geom.Vec3) bool { return has(ids, w.Biome(blockAt(at))) })
 		case "block":
-			test := p.blockTest(v)
+			test, inside := p.stateTest(v.Field("blocks", "block"), v.Field("state", "properties")), p.insideTest(v)
 			tests = append(tests, func(w World, at geom.Vec3) bool {
 				s, ok := w.Block(blockAt(at))
-				return ok && test(s)
+				if !ok || !test(s) || inside == nil {
+					return ok && test(s)
+				}
+				return inside(p.holdingAt(w, blockAt(at)))
 			})
+		case "light":
+			test := readBounds(v.Field("light"))
+			tests = append(tests, func(w World, at geom.Vec3) bool { return test.has(float64(p.server().Light(w, blockAt(at)))) })
+		case "fluid":
+			tests = append(tests, p.fluidTest(v))
 		case "can_see_sky":
 			want := v.BoolOr(true)
 			tests = append(tests, func(w World, at geom.Vec3) bool { return w.Open(blockAt(at)) == want })

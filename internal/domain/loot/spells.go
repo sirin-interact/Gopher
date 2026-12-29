@@ -415,7 +415,7 @@ func (p *parser) outcomes(n datafile.Node, a *aftermath) {
 		for _, one := range n.Field("sound").List() {
 			byLevel = append(byLevel, p.soundOf(one))
 		}
-		volume, pitch := readNumber(n.Field("volume")), readNumber(n.Field("pitch"))
+		volume, pitch := p.number(n.Field("volume")), p.number(n.Field("pitch"))
 		if len(byLevel) == 0 {
 			n.Failf("no sound")
 			return
@@ -517,7 +517,7 @@ func (p *parser) explode(n datafile.Node, to Side, add func(func(*Context) Deed)
 func (p *parser) spray(n datafile.Node, to Side, add func(func(*Context) Deed)) {
 	x, kind, speed := Spray{}, p.particle(n.Field("particle")), number(constant(1))
 	if fast := n.Field("speed"); fast.Present() {
-		speed = readNumber(fast)
+		speed = p.number(fast)
 	}
 	for i, way := range [...]string{"horizontal", "vertical"} {
 		at, flies := n.Field(way+"_position"), n.Field(way+"_velocity")
@@ -644,7 +644,7 @@ func (s *Spells) Moved(dst []Deed, slot string, st item.Stack, x *Context, activ
 		for i := range m.moves {
 			a := &m.moves[i]
 			had := slices.ContainsFunc(active, func(o Active) bool { return o == Active{id, i, level} })
-			if x.level, x.Active = level, had; a.when != nil && !a.when(x) {
+			if x.level, x.Active = level, &had; a.when != nil && !a.when(x) {
 				continue
 			}
 			works = append(works, Active{id, i, level})

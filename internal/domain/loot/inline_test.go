@@ -242,8 +242,7 @@ func TestWrittenPredicates(t *testing.T) {
 		}
 	}
 	for _, text := range []string{
-		`{condition:"nonsense"}`, `{condition:"location_check",predicate:{block:{nbt:"{x:1}"}}}`, `{condition:"location_check",predicate:{block:{components:{custom_data:{a:1}}}}}`,
-		`{condition:"location_check",predicate:{block:{predicates:{custom_data:{a:1}}}}}`, `{condition:"match_block",nbt:"{x:1}"}`, `{condition:"match_block",state:{lit:"true"},components:{custom_data:{a:1}}}`,
+		`{condition:"nonsense"}`, `{condition:"location_check",predicate:{block:{predicates:{nonsense:{a:1}}}}}`,
 	} {
 		if _, err := l.Predicate(snbt(t, text)); err == nil || !strings.Contains(err.Error(), "unknown") {
 			t.Errorf("%s: %v", text, err)

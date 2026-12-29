@@ -6,6 +6,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/sites"
 	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -82,6 +83,14 @@ func seenFrom(from geom.Vec3, e loot.Entity) loot.Entity {
 func (s seen) Place() (w loot.World, at, origin geom.Vec3) {
 	w, at, _ = s.Placed.Place()
 	return w, at, s.from
+}
+
+// Being returns nil when nobody knows which entity it is.
+func (s seen) Being() *entity.Entity {
+	if b, ok := s.Placed.(loot.Being); ok {
+		return b.Being()
+	}
+	return nil
 }
 
 func (s seen) Vehicle() loot.Entity { return seenFrom(s.from, s.Placed.Vehicle()) }

@@ -96,7 +96,9 @@ func (g *Goods) Prepare(d *registry.Data) (fresh *Goods, take func(), err error)
 		}
 		g.Log.Errorf("Some recipes cannot be used: %v", err)
 	}
-	return &Goods{Items: items, Enchants: enchants, Book: book, Loot: loot.New(book)}, func() {
+	tables := loot.New(book)
+	tables.Server, tables.Warn = g.Loot.Server, g.Loot.Warn
+	return &Goods{Items: items, Enchants: enchants, Book: book, Loot: tables}, func() {
 		clear(g.tools)
 		clear(g.complains)
 		g.Enchants.Renew(enchants)
@@ -524,7 +526,11 @@ func (g *Goods) Roll(l *tick.Level, dst []item.Stack, table key.Key, b *blocks.B
 	x.This, x.ByPlayer = nil, false
 	if b.By != nil {
 		x.This = self{b.By, g.flags}
+		if g.Loot.Server != nil {
+			x.This = g.Loot.Server.About(b.By)
+		}
 	}
+	x.BlockData = func() *nbt.Compound { return blocks.SavedEntity(b.Entity) }
 	x.BlockEntity = func(t registry.ID) (any, bool) { return g.kept(b.Entity, t) }
 	x.Dynamic = func(name key.Key) []item.Stack { return g.sherds(name, b.Entity) }
 	list, err := g.Loot.Roll(dst, table, x)
@@ -654,9 +660,12 @@ func (g *Goods) Roast(s item.Stack) (item.Stack, int32, key.Key, bool) {
 	return r.Result, r.Ticks, r.Name, true
 }
 
-// Fill scatters the loot over the free slots.
-func (g *Goods) Fill(at blocks.Place, table key.Key, seed int64, into blocks.Inventory) {
+// Fill scatters the loot over the free slots. by opens the container, or is nil when nobody does.
+func (g *Goods) Fill(at blocks.Place, table key.Key, seed int64, by *entity.Entity, into blocks.Inventory) {
 	x := &loot.Context{At: at.Pos, World: sites.Site{Level: at.Level, Data: g.table.Data}, Rand: g.rand}
+	if by != nil && g.Loot.Server != nil {
+		x.This, x.Luck = g.Loot.Server.About(by), g.Loot.Server.Luck(by)
+	}
 	if g.Treasure != nil {
 		x.Treasure = func(s item.Stack, want loot.Treasure) item.Stack { return g.Treasure(at, s, want) }
 	}

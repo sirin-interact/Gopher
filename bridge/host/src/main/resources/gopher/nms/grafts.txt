@@ -169,7 +169,7 @@ void saveWithoutMetadata(net.minecraft.world.level.storage.ValueOutput) = TileAc
 net.minecraft.nbt.CompoundTag saveWithoutMetadata(net.minecraft.core.HolderGetter$Provider) = TileAccess.saveAsTag
 
 in net.minecraft.world.level.block.Block
-int getExpDrop(net.minecraft.world.level.block.state.BlockState, net.minecraft.server.level.ServerLevel, net.minecraft.core.BlockPos, ItemStack, boolean) = LevelAccess.noExperience
+int getExpDrop(net.minecraft.world.level.block.state.BlockState, net.minecraft.server.level.ServerLevel, net.minecraft.core.BlockPos, ItemStack, boolean) = LevelAccess.experience
 
 in MinecraftServer
 CraftServer server

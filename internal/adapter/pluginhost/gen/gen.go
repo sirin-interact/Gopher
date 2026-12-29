@@ -6,10 +6,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/msg"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x246718d3f1b48dd
+const Schema uint64 = 0x81fe08da9d6143f9
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -413,6 +414,38 @@ func readNode(args *msg.Reader) (v plugapi.Node) {
 	return v
 }
 
+func writeFoundPack(res *msg.Writer, v plugapi.FoundPack) {
+	res.Str(v.Name)
+	res.Str(v.File)
+	res.Str(v.Inside)
+	res.Bool(v.Always)
+	res.Bool(v.Bottom)
+	res.Bool(v.Fixed)
+}
+
+func readFoundPack(args *msg.Reader) (v plugapi.FoundPack) {
+	v.Name = args.Str()
+	v.File = args.Str()
+	v.Inside = args.Str()
+	v.Always = args.Bool()
+	v.Bottom = args.Bool()
+	v.Fixed = args.Bool()
+	return v
+}
+
+func writeDiscovery(res *msg.Writer, v plugapi.Discovery) {
+	writeList(res, v.Packs, writeFoundPack)
+	writeList(res, v.Gone, (*msg.Writer).Str)
+	res.Bool(v.Changes)
+}
+
+func readDiscovery(args *msg.Reader) (v plugapi.Discovery) {
+	v.Packs = readList(args, 15, readFoundPack)
+	v.Gone = readList(args, 4, (*msg.Reader).Str)
+	v.Changes = args.Bool()
+	return v
+}
+
 func writeInvInfo(res *msg.Writer, v plugapi.InvInfo) {
 	res.Str(v.Kind)
 	res.I32(v.Size)
@@ -527,6 +560,17 @@ func readListEntry(args *msg.Reader) (v plugapi.ListEntry) {
 	v.Since = args.I64()
 	v.Until = args.I64()
 	v.Source = args.Str()
+	return v
+}
+
+func writeCrafted(res *msg.Writer, v plugapi.Crafted) {
+	res.Str(v.Recipe)
+	res.Item(v.Result)
+}
+
+func readCrafted(args *msg.Reader) (v plugapi.Crafted) {
+	v.Recipe = args.Str()
+	v.Result = args.Item()
 	return v
 }
 
@@ -761,6 +805,7 @@ func writePackInfo(res *msg.Writer, v plugapi.PackInfo) {
 	res.Bool(v.Own)
 	res.Bool(v.Enabled)
 	res.Str(v.Problem)
+	res.U8(v.Source)
 }
 
 func readPackInfo(args *msg.Reader) (v plugapi.PackInfo) {
@@ -769,6 +814,7 @@ func readPackInfo(args *msg.Reader) (v plugapi.PackInfo) {
 	v.Own = args.Bool()
 	v.Enabled = args.Bool()
 	v.Problem = args.Str()
+	v.Source = args.U8()
 	return v
 }
 
@@ -813,7 +859,7 @@ func readMapLook(args *msg.Reader) (v plugapi.MapLook) {
 	return v
 }
 
-var ops = [706]Op{
+var ops = [785]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -953,6 +999,8 @@ var ops = [706]Op{
 	345: {Name: "view.openBlock", Thread: Main, Oneway: false, run: opViewOpenBlock},
 	346: {Name: "recipe.add", Thread: Main, Oneway: false, run: opRecipeAdd},
 	347: {Name: "recipe.remove", Thread: Main, Oneway: false, run: opRecipeRemove},
+	783: {Name: "recipe.mix", Thread: Main, Oneway: false, run: opRecipeMix},
+	784: {Name: "recipe.craft", Thread: Sync, Oneway: false, run: opRecipeCraft},
 	348: {Name: "player.setStat", Thread: Sync, Oneway: false, run: opPlayerSetStat},
 	400: {Name: "board.create", Thread: Sync, Oneway: false, run: opBoardCreate},
 	401: {Name: "board.free", Thread: Sync, Oneway: true, run: opBoardFree},
@@ -2720,6 +2768,30 @@ func opRecipeRemove(core plugapi.Core, args *msg.Reader, res *msg.Writer) error 
 	return err
 }
 
+func opRecipeMix(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	key, mix := args.Str(), readOptNBT(args)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.RecipeMix(key, mix)
+	res.Reset()
+	return err
+}
+
+func opRecipeCraft(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	grid := readList(args, 12, (*msg.Reader).Item)
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.RecipeCraft(grid)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeCrafted(res, ret)
+	return nil
+}
+
 func opPlayerSetStat(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	p, kind, key, v := args.I32(), args.Str(), args.Str(), args.I32()
 	if err := args.End(); err != nil {
@@ -3816,6 +3888,9 @@ func opDataEnable(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 const (
 	CallBoot         uint16 = 1
 	CallLoad         uint16 = 2
+	CallDiscover     uint16 = 780
+	CallCompose      uint16 = 781
+	CallFits         uint16 = 782
 	CallEnable       uint16 = 3
 	CallHeartbeat    uint16 = 4
 	CallDisable      uint16 = 5
@@ -3835,6 +3910,9 @@ const (
 var calls = map[uint16]string{
 	CallBoot:         "boot",
 	CallLoad:         "load",
+	CallDiscover:     "discover",
+	CallCompose:      "compose",
+	CallFits:         "fits",
 	CallEnable:       "enable",
 	CallHeartbeat:    "heartbeat",
 	CallDisable:      "disable",
@@ -3873,6 +3951,44 @@ func (c Client) Load() ([]string, error) {
 		return none, err
 	}
 	ret := readList(args, 4, (*msg.Reader).Str)
+	return ret, c.T.End(args)
+}
+
+func (c Client) Discover(known []plugapi.PackInfo) (plugapi.Discovery, error) {
+	res := c.T.Begin()
+	writeList(res, known, writePackInfo)
+	args, err := c.T.Call(CallDiscover)
+	if err != nil {
+		var none plugapi.Discovery
+		return none, err
+	}
+	ret := readDiscovery(args)
+	return ret, c.T.End(args)
+}
+
+func (c Client) Compose(files []byte, again bool) ([]byte, error) {
+	res := c.T.Begin()
+	res.Bytes(files)
+	res.Bool(again)
+	args, err := c.T.Call(CallCompose)
+	if err != nil {
+		var none []byte
+		return none, err
+	}
+	ret := args.Bytes()
+	return ret, c.T.End(args)
+}
+
+func (c Client) Fits(choice int32, it item.Stack) (bool, error) {
+	res := c.T.Begin()
+	res.I32(choice)
+	res.Item(it)
+	args, err := c.T.Call(CallFits)
+	if err != nil {
+		var none bool
+		return none, err
+	}
+	ret := args.Bool()
 	return ret, c.T.End(args)
 }
 
@@ -5854,6 +5970,8 @@ func eventCraftItem(res *msg.Writer, ev event.Event) bool {
 	res.Str(e.Recipe)
 	res.Item(e.Result)
 	res.U8(e.Click)
+	res.U8(e.Action)
+	res.I8(e.Hotbar)
 	return true
 }
 

@@ -1,7 +1,6 @@
 package entities
 
 import (
-	"math"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -59,6 +58,11 @@ func (s *Entities) context(e *entity.Entity, x Occasion) *loot.Context {
 	if by := x.Source.By; by != nil {
 		c.Attacker, c.Direct = subject{s, by}, subject{s, by}
 	}
+	if x.ByPlayer {
+		if p := s.slayer(e, x.Source.By); p != nil {
+			c.Player, c.Luck = subject{s, p}, c.Luck+s.Luck(p)
+		}
+	}
 	if d := x.Source.Direct; d != nil {
 		c.Direct = subject{s, d}
 	}
@@ -74,7 +78,8 @@ type subject struct {
 // About returns an entity in the form that loot tables and predicates understand.
 func (s *Entities) About(e *entity.Entity) loot.Entity { return subject{s, e} }
 
-func (x subject) Type() registry.ID { return x.e.Type }
+func (x subject) Type() registry.ID     { return x.e.Type }
+func (x subject) Being() *entity.Entity { return x.e }
 
 func (x subject) Vehicle() loot.Entity {
 	if r := x.s.roomOf(x.e); r != nil && x.e.Vehicle != 0 {
@@ -181,57 +186,15 @@ func (s *Entities) dye(color uint8) string {
 	return ""
 }
 
-// moves tells how an entity moves, in blocks per second.
-func (x subject) moves(name string) any {
-	v := x.s.flow(x.e)
-	switch name {
-	case "x":
-		return v.X * perSecond
-	case "y":
-		return v.Y * perSecond
-	case "z":
-		return v.Z * perSecond
-	case "speed":
-		return math.Sqrt(squared(v)) * perSecond
-	case "horizontal_speed":
-		return math.Hypot(v.X, v.Z) * perSecond
-	case "vertical_speed":
-		return math.Abs(v.Y) * perSecond
-	case "age":
-		return x.e.Age
-	case "fall_distance":
-		if l := LivingOf(x.e); l != nil {
-			return l.Fallen
-		}
-		return 0.0
-	}
-	return nil
-}
-
-var modeNames = [...]string{Survival: "survival", Creative: "creative", Adventure: "adventure", Spectator: "spectator"}
-
 func (x subject) Detail(kind, name string) any {
-	if kind == "movement" {
-		return x.moves(name)
-	}
-	if p, ok := x.e.Logic.(*Player); ok && kind == "player" {
-		switch name {
-		case "gamemode":
-			return modeNames[p.Mode]
-		case "level":
-			return p.XP.Level
-		case "food_level":
-			return p.Food.Level
-		case "food_saturation":
-			return p.Food.Saturation
-		}
-		return nil
-	}
 	if h, ok := x.e.Logic.(*Bobber); ok && name == "in_open_water" {
 		return h.open
 	}
 	if b, ok := x.e.Logic.(*Bolt); ok && name == "blocks_set_on_fire" {
 		return b.fires
+	}
+	if p, ok := x.e.Logic.(*Player); ok && kind == "player" {
+		return x.player(p, name)
 	}
 	m, ok := x.e.Logic.(*Mob)
 	if !ok {
@@ -248,4 +211,83 @@ func (x subject) Detail(kind, name string) any {
 		}
 	}
 	return nil
+}
+
+// slayer returns the player that had a part in the end of a being, or nil.
+func (s *Entities) slayer(e, by *entity.Entity) *entity.Entity {
+	if by != nil {
+		if _, ok := by.Logic.(*Player); ok {
+			return by
+		}
+	}
+	if l, r := LivingOf(e), s.roomOf(e); l != nil && l.byPlayer && r != nil {
+		if p := r.ents.ByID(l.attacker); p != nil {
+			if _, ok := p.Logic.(*Player); ok {
+				return p
+			}
+		}
+	}
+	return nil
+}
+
+// Pace is how far the player went in the last tick.
+func (p *Player) Pace() geom.Vec3 { return p.pace }
+
+// inputs are the keys that a client tells of, by their bits.
+var inputs = [...]string{"forward", "backward", "left", "right", "jump", "sneak", "sprint"}
+
+func (x subject) player(p *Player, name string) any {
+	switch name {
+	case "level":
+		return p.XP.Level
+	case "gamemode":
+		if modes := [...]string{"survival", "creative", "adventure", "spectator"}; int(p.Mode) < len(modes) {
+			return modes[p.Mode]
+		}
+	case "food_level":
+		return p.Food.Level
+	case "food_saturation":
+		return p.Food.Saturation
+	case "looking_at":
+		if seen := x.s.lookedAt(p); seen != nil {
+			return loot.Entity(subject{x.s, seen})
+		}
+	}
+	if pressed, ok := strings.CutPrefix(name, "input_"); ok {
+		for i, key := range inputs {
+			if key == pressed {
+				return p.Keys&(1<<i) != 0
+			}
+		}
+	}
+	return nil
+}
+
+// lookedAt returns the nearest entity that a player looks at with nothing solid in between, or nil.
+func (s *Entities) lookedAt(p *Player) (seen *entity.Entity) {
+	const far = 100
+	r := s.roomOf(p.Entity)
+	if r == nil {
+		return nil
+	}
+	from, way := p.Body.Pos, direction(p.Body.Rot)
+	from.Y += float64(s.eye(p.Entity))
+	to := geom.Vec3{X: from.X + way.X*far, Y: from.Y + way.Y*far, Z: from.Z + way.Z*far}
+	nearest := 1.0
+	box := geom.AABB{Min: geom.Vec3{X: min(from.X, to.X), Y: min(from.Y, to.Y), Z: min(from.Z, to.Z)}, Max: geom.Vec3{X: max(from.X, to.X), Y: max(from.Y, to.Y), Z: max(from.Z, to.Z)}}
+	r.ents.InBox(box, func(e *entity.Entity) bool {
+		if e != p.Entity {
+			if at, _, ok := entity.Clip(e.Body.Box(), from, to); ok && at < nearest {
+				seen, nearest = e, at
+			}
+		}
+		return true
+	})
+	if seen == nil {
+		return nil
+	}
+	if hit, ok := r.space.Trace(from, to); ok && between(from, hit.At) < nearest*nearest*far*far {
+		return nil
+	}
+	return seen
 }

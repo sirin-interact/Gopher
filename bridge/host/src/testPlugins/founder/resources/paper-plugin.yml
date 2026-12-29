@@ -1,0 +1,5 @@
+name: Founder
+version: "1.0"
+main: founder.Founder
+bootstrapper: founder.Bootstrap
+api-version: "1.21.11"

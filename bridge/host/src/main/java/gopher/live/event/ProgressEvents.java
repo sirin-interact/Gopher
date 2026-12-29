@@ -5,6 +5,7 @@ import gopher.gen.Events;
 import gopher.gen.Item;
 import gopher.gen.Pos;
 import gopher.live.Live;
+import gopher.live.LiveServer;
 import gopher.live.player.HostPlayer;
 import gopher.synth.Constructors;
 import gopher.value.item.Stacks;
@@ -120,7 +121,7 @@ final class ProgressEvents {
     /** What the game works out itself has no recipe in the API, so there is one that names it. */
     private static void crafted(Events.CrafterCraft e) {
         NamespacedKey key = NamespacedKey.fromString(e.recipe());
-        CraftingRecipe recipe = Bukkit.getRecipe(key) instanceof CraftingRecipe known
+        CraftingRecipe recipe = ((LiveServer) Bukkit.getServer()).crafted(e.recipe()) instanceof CraftingRecipe known
                 ? known : new ShapelessRecipe(key, Wire.item(e.result()));
         CrafterCraftEvent event = new CrafterCraftEvent(Wire.block(e.w(), e.block()), recipe, Wire.item(e.result()));
         EventBridge.call(e, event);

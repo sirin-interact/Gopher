@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
@@ -16,13 +17,29 @@ import (
 // newSpellLab is a meadow where the enchantments of a version work.
 func newSpellLab(t *testing.T, version string) (*lab, *bang) {
 	b := newPackLab(t, version, &testSky{})
-	spells, err := b.env.Loot.(*loot.Tables).Spells()
+	tables := b.env.Loot.(*loot.Tables)
+	tables.Server = pace{nil, b}
+	spells, err := tables.Spells()
 	if err != nil {
 		t.Fatal(err)
 	}
 	blasts := &bang{lab: b}
 	b.env.Spells, b.env.Blasts, b.env.Ground = spells, blasts, &testGround{b: b}
 	return b, blasts
+}
+
+// pace knows how fast everybody is, and nothing else.
+type pace struct {
+	loot.Server
+	*lab
+}
+
+func (x pace) About(e *entity.Entity) loot.Entity { return x.lab.About(e) }
+func (x pace) Speed(e *entity.Entity) (geom.Vec3, float64) {
+	if l := LivingOf(e); l != nil {
+		return x.flow(e), l.Fallen
+	}
+	return e.Body.Vel, 0
 }
 
 func (b *lab) spelled(name, spell string, level int32) item.Stack {

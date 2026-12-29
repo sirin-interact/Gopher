@@ -81,8 +81,8 @@ type stores struct{ *Game }
 
 func (w stores) Hold(slots int) entities.Hold { return inventory.New(w.items, slots) }
 
-func (w stores) Fill(l *tick.Level, at geom.BlockPos, table key.Key, seed int64, into entities.Hold) {
-	w.goods.Fill(blocks.Place{Level: l, Pos: at}, table, seed, into)
+func (w stores) Fill(l *tick.Level, at geom.BlockPos, table key.Key, seed int64, by *entity.Entity, into entities.Hold) {
+	w.goods.Fill(blocks.Place{Level: l, Pos: at}, table, seed, by, into)
 }
 
 func (w stores) Show(p *entities.Player, vehicle *entity.Entity, v entities.Hold) bool {
@@ -201,6 +201,7 @@ func (g *Game) steer(p *person, m in.Input) {
 			wants |= want
 		}
 	}
+	p.body.Keys = m.Flags
 	g.entities.Steer(p.body, wants)
 }
 
