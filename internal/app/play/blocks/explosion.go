@@ -153,12 +153,36 @@ func (l *level) findBroken(x *explosion) {
 					}
 					if force > 0 && !l.b.table.Any(s, registry.Air) && x.reach(p) {
 						x.broken = append(x.broken, p)
+						l.behead(x, p)
 					}
 					at = geom.Vec3{X: at.X + step.X, Y: at.Y + step.Y, Z: at.Z + step.Z}
 				}
 			}
 		}
 	}
+}
+
+// behead takes along the piston whose head is on its way through a place.
+func (l *level) behead(x *explosion, p pos) {
+	if base, ok := l.beheaded(p); ok && x.near(base) && x.reach(base) {
+		x.broken = append(x.broken, base)
+	}
+}
+
+func (l *level) beheaded(p pos) (base pos, ok bool) {
+	m := l.movingAt(p)
+	if l.settings.HeadlessPistons || m == nil || !m.source || !m.extending {
+		return base, false
+	}
+	base = block.Next(p, block.Opposite(m.facing))
+	s := l.get(base)
+	return base, l.kind(s).is(pistonBase) && l.extended(s) && l.b.table.Facing(s) == m.facing
+}
+
+// near tells whether a place is in the cube around the explosion.
+func (x *explosion) near(p pos) bool {
+	inside := func(v, low int32) bool { return v >= low && v < low+x.side }
+	return inside(p.X, x.corner.X) && inside(p.Y, x.corner.Y) && inside(p.Z, x.corner.Z)
 }
 
 // reach marks a place and reports whether it is new.

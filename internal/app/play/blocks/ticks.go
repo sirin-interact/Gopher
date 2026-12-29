@@ -79,7 +79,7 @@ func (randomTicks) Name() string { return "random ticks" }
 
 func (r randomTicks) Regions(_ *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 	for _, l := range r.b.levels {
-		if l == nil {
+		if l == nil || l.settings.Still {
 			continue
 		}
 		if l.speed = min(max(l.rule("minecraft:random_tick_speed"), 0), mostRandom); l.speed == 0 && !l.stormy() {
@@ -284,6 +284,9 @@ type ticker struct {
 
 func (b *Blocks) runBlockEntities(*tick.Tick) {
 	b.each(func(l *level) {
+		if l.settings.StillEntities {
+			return
+		}
 		for i := 0; i < len(l.tickers); i++ {
 			t := l.tickers[i]
 			s, ok := l.world.Get(t.at)
