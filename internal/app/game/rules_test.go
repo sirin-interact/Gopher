@@ -2,6 +2,7 @@ package game
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -112,5 +113,37 @@ func TestRulesOfEveryVersion(t *testing.T) {
 		}
 		rule("spectators_generate_chunks", true)
 		r.until("new land", far)
+	})
+}
+
+func TestScreenOfTheRulesInEveryVersion(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		a := r.join("Alice")
+		shown := func() (values map[key.Key]string) {
+			for _, m := range a.read() {
+				if m, ok := m.(*out.Rules); ok {
+					values = map[key.Key]string{}
+					for _, one := range m.Values {
+						values[one.Name] = one.Value
+					}
+				}
+			}
+			return values
+		}
+		change := in.SetRules{Rules: []in.Rule{{Name: "minecraft:keep_inventory", Value: "true"}, {Name: "minecraft:random_tick_speed", Value: "7"},
+			{Name: "minecraft:pvp", Value: "7"}, {Name: "minecraft:nonsense", Value: "true"}, {Name: "minecraft:respawn_radius", Value: "2 run op Alice"}}}
+		a.push(in.WantRules{}, change)
+		if a.settle(); shown() != nil || !strings.Contains(r.run("gamerule keep_inventory"), "false") {
+			t.Error("everybody may read and change the rules")
+		}
+		r.must("op Alice")
+		a.push(in.WantRules{})
+		if a.settle(); shown()["minecraft:keep_inventory"] != "false" || shown()["minecraft:random_tick_speed"] == "" {
+			t.Errorf("the rules are %v", shown())
+		}
+		a.push(change)
+		if a.settle(); shown()["minecraft:keep_inventory"] != "true" || shown()["minecraft:random_tick_speed"] != "7" || shown()["minecraft:pvp"] != "true" {
+			t.Errorf("then the rules are %v", shown())
+		}
 	})
 }

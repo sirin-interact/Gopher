@@ -371,6 +371,8 @@ func (g *Game) handle() {
 	on(g, g.pickBlock)
 	on(g, g.chooseMode)
 	on(g, g.chooseDifficulty)
+	on(g, g.setRules)
+	on(g, func(p *person, _ in.WantRules) { g.showRules(p) })
 	on(g, g.visit)
 	on(g, g.spectate)
 	on(g, g.showBlockData)

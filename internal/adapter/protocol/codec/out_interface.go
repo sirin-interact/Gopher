@@ -43,6 +43,8 @@ func addInterface(t *Table) {
 	Out(t, 774, objective, "set_objective")
 	OutOf(t, 774, dialog, "clear_dialog", "show_dialog")
 	Out(t, 774, statistics, "award_stats")
+	t.Omit(774, &out.Rules{})
+	Out(t, 775, rules, "game_rule_values")
 	OutOf(t, 774, score, "set_score", "reset_score")
 	Out(t, 774, func(e *Encoder, m *out.ShowObjective) {
 		e.VarInt(m.Slot)
@@ -288,6 +290,14 @@ func dialog(e *Encoder, m *out.Dialog) {
 		e.NBT(m.Body)
 	default:
 		e.Packet(0)
+	}
+}
+
+func rules(e *Encoder, m *out.Rules) {
+	e.VarInt(int32(len(m.Values)))
+	for _, r := range m.Values {
+		e.String(string(r.Name))
+		e.String(r.Value)
 	}
 }
 
