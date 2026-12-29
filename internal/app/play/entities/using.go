@@ -145,7 +145,7 @@ func (s *Entities) startUse(p *Player, slot int, off bool, st item.Stack) (begun
 		done := s.bottleBreath(p, slot, st)
 		return done, done
 	case s.part(st, bookPart) != nil:
-		p.send(&out.OpenBook{Off: off})
+		s.openBook(p, slot, off, st)
 		return true, true
 	case s.ThrowItem(p, off):
 		s.coolDown(p, st)
@@ -159,6 +159,27 @@ func (s *Entities) startUse(p *Player, slot int, off bool, st item.Stack) (begun
 func (s *Entities) tally(p *Player, st item.Stack) {
 	s.env.Count.Add(p.Entity, feat.Used, s.data.Items[st.Item].Key, 1)
 }
+
+// openBook shows a book. One with names and scores in it is filled in first, and its reader gets it before it opens.
+func (s *Entities) openBook(p *Player, slot int, off bool, book item.Stack) {
+	if s.env.Open != nil {
+		if now, changed := s.env.Open(p, book); changed {
+			p.Inventory.Set(slot, now)
+			at := int16(firstHotbar + p.Held)
+			if off {
+				at = shownOffhand
+			}
+			p.send(&out.Slot{Slot: at, Item: now})
+		}
+	}
+	p.send(&out.OpenBook{Off: off})
+}
+
+// Slots of the window that a client always has open.
+const (
+	firstHotbar  = 36
+	shownOffhand = 45
+)
 
 func (s *Entities) begin(p *Player, u using) bool {
 	p.using = u

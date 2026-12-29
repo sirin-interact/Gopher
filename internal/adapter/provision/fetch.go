@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -42,12 +43,27 @@ type fetcher struct {
 	stallTimeout time.Duration
 }
 
+// mirrors have the same files as the place that people know. Maven Central turns away networks that ask for much, such as those of hosters.
+var mirrors = map[string]string{"https://repo.maven.apache.org/maven2/": "https://maven-central.storage-download.googleapis.com/maven2/"}
+
+// sources returns all addresses of a file.
+func sources(url string) []string {
+	all := []string{url}
+	for place, mirror := range mirrors {
+		if rest, ok := strings.CutPrefix(url, place); ok {
+			all = append(all, mirror+rest)
+		}
+	}
+	return all
+}
+
 // retry repeats work after errors that may pass and counts anew when work got further than before.
-// Wrong content gets one more try, because proxies do break files.
-func (f *fetcher) retry(ctx context.Context, url string, work func() (further bool, err error)) error {
+// Wrong content gets one more try, because proxies do break files. Every address in urls has its turn, whatever the others answer.
+func (f *fetcher) retry(ctx context.Context, urls []string, work func(url string) (further bool, err error)) error {
 	delay, mismatches := f.retryDelay, 0
-	for attempt := 1; ; attempt++ {
-		further, err := work()
+	for attempt, turn := 1, 0; ; attempt, turn = attempt+1, turn+1 {
+		url := urls[turn%len(urls)]
+		further, err := work(url)
 		if err == nil {
 			return nil
 		}
@@ -58,8 +74,8 @@ func (f *fetcher) retry(ctx context.Context, url string, work func() (further bo
 			mismatches++
 		}
 		var status statusError
-		final := errors.As(err, &status) && !status.temporary() || mismatches == maxMismatches || attempt == maxAttempts
-		if final || ctx.Err() != nil {
+		final := errors.As(err, &status) && !status.temporary() || mismatches >= maxMismatches || attempt >= maxAttempts
+		if final && turn+1 >= len(urls) || ctx.Err() != nil {
 			return fmt.Errorf("download %s: %w", url, err)
 		}
 		f.log.Warn("Download interrupted, trying again", "url", url, "error", err)
@@ -80,7 +96,7 @@ func (f *fetcher) download(ctx context.Context, url, path string, want digest) e
 	}
 	defer out.Close()
 	longest := int64(0)
-	return f.retry(ctx, url, func() (further bool, err error) {
+	return f.retry(ctx, sources(url), func(url string) (further bool, err error) {
 		have, err := out.Seek(0, io.SeekEnd)
 		if err != nil {
 			return false, err
@@ -123,7 +139,7 @@ func (f *fetcher) receive(ctx context.Context, url string, out *os.File, have, s
 }
 
 func (f *fetcher) document(ctx context.Context, url string, want digest, v any) error {
-	return f.retry(ctx, url, func() (bool, error) {
+	return f.retry(ctx, []string{url}, func(url string) (bool, error) {
 		var text []byte
 		err := f.get(ctx, url, 0, func(body io.Reader, _ bool) (err error) {
 			text, err = io.ReadAll(io.LimitReader(body, maxDocumentSize))

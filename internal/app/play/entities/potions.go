@@ -42,6 +42,12 @@ func (s *Entities) potionIn(st item.Stack, scale float64) (list []Effect, tint i
 	return s.brewed(s.part(st, potionPart), s.scaleOf(st, scale))
 }
 
+// Tint is the color of a potion or a dipped arrow. Any goroutine.
+func (s *Entities) Tint(st item.Stack) int32 {
+	_, tint := s.potionIn(st, 1)
+	return tint
+}
+
 func (s *Entities) scaleOf(st item.Stack, usual float64) float64 {
 	if own, ok := s.part(st, scalePart).(float32); ok {
 		return float64(own)

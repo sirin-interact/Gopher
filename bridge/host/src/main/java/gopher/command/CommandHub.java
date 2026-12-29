@@ -192,17 +192,27 @@ public final class CommandHub {
             }
         });
         if (finished) {
-            shortForms.forEach(known::putIfAbsent);
+            addShortForms();
             indexHelp();
         }
         treeChanged();
+    }
+
+    private void addShortForms() {
+        shortForms.forEach((label, command) -> {
+            if (HostSettings.CORE_COMMANDS.contains(label)) {
+                known.put(label, command);
+            } else {
+                known.putIfAbsent(label, command);
+            }
+        });
     }
 
     /** Commands that must not hide those of plugins, server aliases and help topics. */
     public void finish() {
         finished = true;
         commandMap.setFallbackCommands(); // with a /help that knows the topics of plugins
-        shortForms.forEach(known::putIfAbsent);
+        addShortForms();
         commandMap.registerServerAliases();
         indexHelp();
         treeChanged();

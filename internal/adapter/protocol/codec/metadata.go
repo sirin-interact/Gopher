@@ -53,7 +53,7 @@ func addMetadata(t *Table) {
 	Metadata(t, 774, "string", (*Encoder).String)
 	Metadata(t, 774, "component", (*Encoder).Component)
 	Metadata(t, 774, "optional_component", (*Encoder).OptComponent)
-	Metadata(t, 774, "item_stack", (*Encoder).Item)
+	Metadata(t, 774, "item_stack", (*Encoder).Shown)
 	Metadata(t, 774, "boolean", (*Encoder).Bool)
 	Metadata(t, 774, "rotations", (*Encoder).vec3f)
 	Metadata(t, 774, "vector3", (*Encoder).vec3f)

@@ -692,6 +692,20 @@ func TestServerCommands(t *testing.T) {
 	g.says(t, c, "reload", "Gopher does not reload plugins or data while it runs. Restart the server instead.")
 }
 
+func TestMistakesStayUnexplained(t *testing.T) {
+	g := newGame()
+	env := g.env()
+	env.QuietErrors = true
+	c, alice := New(env), g.join("Alice", 0, 0, 0, 4)
+	src := PlayerSource(alice, g.levels[0])
+	c.Run(src, "gamemode nonsense")
+	same(t, "a mistake", alice.said())
+	c.Run(src, "nonsense")
+	same(t, "a command that nobody knows", alice.said()[:1], "command.unknown.command")
+	c.Run(src, "kick Bob")
+	same(t, "a command that does not work", alice.said(), "argument.entity.notfound.player")
+}
+
 func TestAnswerToUnknownCommands(t *testing.T) {
 	g := newGame()
 	env, own := g.env(), text.Plain("What?")

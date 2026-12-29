@@ -346,13 +346,18 @@ func (w *walk) end(p *Player) {
 		w.sentAt = now
 		p.viewer.Send(&out.Position{ID: w.pending, Pos: p.body.Body.Pos, Rot: p.body.Body.Rot})
 	}
-	if !w.floating || p.body.Vehicle != 0 || p.mode == spectator || p.s.Settings().AllowFlight || p.stands() || p.s.opt.Game.Floats(p.level, p.body) {
+	riding := p.body.Vehicle != 0
+	if !riding && (!w.floating || p.stands()) || p.mode == spectator || p.s.Settings().AllowFlight || p.s.opt.Game.Floats(p.level, p.body) {
 		w.airborne = 0
 		return
 	}
 	if w.airborne++; w.airborne > longestFloat {
 		w.airborne = 0
-		p.s.log.Warnf("%s was kicked for floating too long!", p.profile.Name)
-		p.Kick(or(p.s.Settings().Flying, "multiplayer.disconnect.flying"))
+		why, what := p.s.Settings().Flying, ""
+		if riding {
+			why, what = p.s.Settings().FlyingVehicle, " a vehicle"
+		}
+		p.s.log.Warnf("%s was kicked for floating%s too long!", p.profile.Name, what)
+		p.Kick(or(why, "multiplayer.disconnect.flying"))
 	}
 }
