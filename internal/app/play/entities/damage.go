@@ -175,7 +175,7 @@ func (s *Entities) Blow(e *entity.Entity, src Source, amount float32) bool {
 }
 
 func (s *Entities) permits(e *entity.Entity, h *Hit) bool {
-	ok := s.env.Listener.Hurting(e, h)
+	ok := s.env.Listener.Hurting(e, h) && !h.Refused
 	if !ok {
 		s.protected = e
 	}
