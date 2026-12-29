@@ -65,12 +65,11 @@ func TestFrozenTimeOfEveryVersion(t *testing.T) {
 
 func TestForcedChunks(t *testing.T) {
 	d := newDisk(testData())
-	r := start(t, d, nil)
+	start(t, d, nil).stop(0)
 	far := geom.ChunkPos{X: 40, Z: -40}
 	d.put(ticketData, nbt.NewCompound().Put("tickets", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("type", "test:own").Put("level", int32(5)).Put("chunk_pos", []int32{1, 1}))))
-	r.stop(0)
 
-	r = start(t, d, nil)
+	r := start(t, d, nil)
 	r.do(func() {
 		if !r.chunks.Force(r.main().level, far, true) || r.chunks.Force(r.main().level, far, true) {
 			t.Error("the chunk is not forced once")
