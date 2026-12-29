@@ -215,7 +215,7 @@ func (s *Screen) usable() *Window {
 // Click carries out a click. The client has already done it on its side, so everything it got wrong is sent again.
 func (s *Screen) Click(m in.Click) {
 	w := s.usable()
-	if w == nil || w.id != m.Container {
+	if w == nil || w.id != m.Container || !w.clickable(int(m.Slot)) {
 		s.undo(&m)
 		return
 	}
@@ -235,6 +235,13 @@ func (s *Screen) Click(m in.Click) {
 	s.offhand = s.offhand || c.Mode == inventory.Swap && c.Button == inventory.Offhand
 	s.full = s.full || m.State != w.state
 	w.claim(&m)
+}
+
+const betweenSlots = -1 // what clients say for the frame of a window
+
+// clickable is false for places that no window has. Listeners would not know what to make of them.
+func (w *Window) clickable(slot int) bool {
+	return slot == inventory.Outside || slot >= betweenSlots && slot < len(w.Slots)
 }
 
 // undo corrects a client that carried out a click for which its window was not, or is no longer, there.
