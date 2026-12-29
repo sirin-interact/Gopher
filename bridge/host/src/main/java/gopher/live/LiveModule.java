@@ -216,6 +216,11 @@ public final class LiveModule implements LiveObjects {
     }
 
     @Override
+    public void turn() {
+        Live.schedulers().takeTurns();
+    }
+
+    @Override
     public void stopped() {
         Live.schedulers().stop();
     }

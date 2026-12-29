@@ -7,6 +7,7 @@ import static gopher.nms.Official.type;
 import com.google.common.collect.ImmutableMultimap;
 import gopher.gen.Layout;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
@@ -40,6 +41,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
     final int id;
     final PlayerChannel channel;
     final Object connection;
+    final PacketLine line;
     private final Connections connections;
 
     private Protocols.Phase inbound;
@@ -62,6 +64,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
         this.connections = connections;
         this.id = id;
         channel = new PlayerChannel(connections.gate(), connections.gate().localAddress(), remote, this);
+        line = new PacketLine(channel);
         connection = create(CONNECTION, constant(type("network.protocol.PacketFlow"), "SERVERBOUND"));
         Official.set(connection, "protocolVersion", Official.callStatic(type("SharedConstants"), "getProtocolVersion"));
     }
@@ -325,16 +328,38 @@ final class PlayerConnection implements PlayerChannel.Wire {
 
     @Override
     public void packet(ByteBuf packet) {
-        connections.send(passing ? Layout.PACKET_OUT : Layout.PACKET_INJECT, id, packet);
+        int method = passing ? Layout.PACKET_OUT : Layout.PACKET_INJECT;
+        if (line.isEmpty()) {
+            connections.send(method, id, packet);
+            return;
+        }
+        packet.retain();
+        line.add(() -> {
+            try {
+                connections.send(method, id, packet);
+            } finally {
+                packet.release();
+            }
+        });
+    }
+
+    /** Tells the core that everything before it has passed. */
+    void mark(ByteBuf body) {
+        channel.flush();
+        byte[] mark = ByteBufUtil.getBytes(body);
+        line.add(() -> connections.send(Layout.PACKET_MARK, id, mark));
     }
 
     void closeFromCore() {
-        closedByCore = true;
-        channel.close();
+        line.add(() -> {
+            closedByCore = true;
+            channel.close();
+        });
     }
 
     @Override
     public void closed() {
+        line.release();
         if (!closedByCore) {
             connections.send(Layout.PACKET_CLOSE, id, new byte[0]);
         }

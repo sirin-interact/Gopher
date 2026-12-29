@@ -330,6 +330,11 @@ func (v voice) ServerRestart() error {
 	return nil
 }
 
+func (v voice) ServerTurn() error {
+	v.api.later(func() { v.api.tellHost(func(h Host) error { return h.Turn() }) })
+	return nil
+}
+
 func (v voice) ServerStop() error {
 	v.api.game.Stop()
 	return nil

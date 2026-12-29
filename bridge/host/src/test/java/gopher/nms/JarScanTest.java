@@ -100,7 +100,6 @@ class JarScanTest {
         assertFalse(list.needsInternals("WorldEdit"));
         assertFalse(list.needsInternals("New"));
         assertEquals(null, list.refusal("New"));
-        assertTrue(list.refusal("Orebfuscator").startsWith("reads chunk sections"));
     }
 
     @Test

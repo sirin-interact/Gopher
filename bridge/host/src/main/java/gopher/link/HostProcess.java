@@ -212,6 +212,11 @@ public final class HostProcess implements Calls {
     }
 
     @Override
+    public void turn() {
+        settled(live::turn);
+    }
+
+    @Override
     public void disable() {
         disabled = true;
         settled(runtime::disable);

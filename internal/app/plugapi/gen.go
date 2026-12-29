@@ -1455,6 +1455,7 @@ type Core interface {
 	WorldDraw(w int32, at geom.BlockPos, structure bool, name string, seed int64) (*Drawing, error)                             // op 891, sync
 	WorldRemake(w int32, seed *int64, x []int32, z []int32) ([]NewChunk, error)                                                 // op 892, sync
 	ServerRestart() error                                                                                                       // op 740, free, oneway
+	ServerTurn() error                                                                                                          // op 893, free, oneway
 	GuestDialog(id int32, d any) error                                                                                          // op 800, free, oneway
 	GuestPack(id int32, pack [16]byte, url string, sha1 string, forced bool, prompt *text.Text) error                           // op 801, free, oneway
 	GuestPayload(id int32, channel string, data []byte) error                                                                   // op 802, free, oneway
@@ -1496,6 +1497,7 @@ type Host interface {
 	Dump() error                                                       // note 14
 	OpChanged(id [16]byte, on bool) error                              // note 15
 	Generator(key string, name string, wanted string) (*string, error) // call 16
+	Turn() error                                                       // call 894
 }
 
 // Retry is returned by an op of a plugin thread that would have to wait on the tick goroutine.
@@ -1865,6 +1867,7 @@ func (Unsupported) WorldRemake(int32, *int64, []int32, []int32) (ret []NewChunk,
 	return ret, ErrUnsupported
 }
 func (Unsupported) ServerRestart() error         { return ErrUnsupported }
+func (Unsupported) ServerTurn() error            { return ErrUnsupported }
 func (Unsupported) GuestDialog(int32, any) error { return ErrUnsupported }
 func (Unsupported) GuestPack(int32, [16]byte, string, string, bool, *text.Text) error {
 	return ErrUnsupported

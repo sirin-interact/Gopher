@@ -3,7 +3,6 @@
 #   better with   some of its features need them, the rest works without
 #   without       it does well without them, although it names some
 #   looks around  the same, but it warns the owner about a server that shows no trace of them, so it sees an empty class
-#   anything else why the plugin cannot work, so it is not loaded
 # Plugins that are not listed get server internals when they link to them or name them in a text. Listed ones are not searched at the start.
 AxGraves=with
 BedWars1058=with

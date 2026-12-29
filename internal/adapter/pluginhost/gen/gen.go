@@ -10,7 +10,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xf3f47d166d29244c
+const Schema uint64 = 0xff5298577625741f
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -930,7 +930,7 @@ func readGuest(args *msg.Reader) (v plugapi.Guest) {
 	return v
 }
 
-var ops = [893]Op{
+var ops = [894]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -1165,6 +1165,7 @@ var ops = [893]Op{
 	891: {Name: "world.draw", Thread: Sync, Oneway: false, run: opWorldDraw},
 	892: {Name: "world.remake", Thread: Sync, Oneway: false, run: opWorldRemake},
 	740: {Name: "server.restart", Thread: Free, Oneway: true, run: opServerRestart},
+	893: {Name: "server.turn", Thread: Free, Oneway: true, run: opServerTurn},
 	800: {Name: "guest.dialog", Thread: Free, Oneway: true, run: opGuestDialog},
 	801: {Name: "guest.pack", Thread: Free, Oneway: true, run: opGuestPack},
 	802: {Name: "guest.payload", Thread: Free, Oneway: true, run: opGuestPayload},
@@ -4029,6 +4030,15 @@ func opServerRestart(core plugapi.Core, args *msg.Reader, res *msg.Writer) error
 	return err
 }
 
+func opServerTurn(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.ServerTurn()
+	res.Reset()
+	return err
+}
+
 func opGuestDialog(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	id, d := args.I32(), args.NBT()
 	if err := args.End(); err != nil {
@@ -4232,6 +4242,7 @@ const (
 	CallDump         uint16 = 14
 	CallOpChanged    uint16 = 15
 	CallGenerator    uint16 = 16
+	CallTurn         uint16 = 894
 )
 
 var calls = map[uint16]string{
@@ -4254,6 +4265,7 @@ var calls = map[uint16]string{
 	CallDump:         "dump",
 	CallOpChanged:    "opChanged",
 	CallGenerator:    "generator",
+	CallTurn:         "turn",
 }
 
 var _ plugapi.Host = Client{}
@@ -4451,6 +4463,15 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	}
 	ret := readOpt(args, (*msg.Reader).Str)
 	return ret, c.T.End(args)
+}
+
+func (c Client) Turn() error {
+	c.T.Begin()
+	args, err := c.T.Call(CallTurn)
+	if err != nil {
+		return err
+	}
+	return c.T.End(args)
 }
 
 var events = [363]Event{

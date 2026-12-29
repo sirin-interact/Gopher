@@ -3,6 +3,7 @@ package gopher.nms;
 import gopher.boot.launch.ApiLoader;
 import gopher.gen.MapInfo;
 import gopher.link.Region;
+import gopher.live.Live;
 import gopher.live.player.HostPlayer;
 import gopher.live.map.HostMapView;
 import gopher.relink.SpigotNames;
@@ -205,6 +206,7 @@ public final class Internals {
             Hollow.warmUp();
             InetSocketAddress place = address.join();
             objects.connect(connections, connections.listen(region.openPackets(), place));
+            Live.schedulers().waiting(connections::turn);
             logger.info(String.format("Prepared server internals for plugins in %.1f s", (System.nanoTime() - begin) / 1e9));
             hollow.complete(objects);
         } catch (Throwable e) {

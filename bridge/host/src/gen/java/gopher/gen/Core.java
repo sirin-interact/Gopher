@@ -2623,6 +2623,13 @@ public final class Core {
         port.send(740);
     }
 
+    /** Op 893, free, oneway. */
+    public void serverTurn() {
+        Stack.check(893);
+        Port port = link.port(Link.FREE);
+        port.send(893);
+    }
+
     /** Op 800, free, oneway. */
     public void guestDialog(int id, byte[] d) {
         Stack.check(800);

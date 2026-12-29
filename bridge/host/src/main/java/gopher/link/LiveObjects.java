@@ -29,6 +29,9 @@ public interface LiveObjects extends HostModule {
 
     void worldRemoved(int world);
 
+    /** Does what others wait for, without waiting for the next tick. */
+    void turn();
+
     void playerAdded(PlayerInfo info);
 
     void entityGone(int entity, Why why, EntityInfo last);

@@ -53,6 +53,7 @@ func (h *host) Generator(_, name, wanted string) (*string, error) {
 }
 func (*host) EntityGone(int32, plugapi.Why, plugapi.EntityInfo) error { return nil }
 func (*host) Done(int64, bool) error                                  { return nil }
+func (*host) Turn() error                                             { return nil }
 func (*host) Dump() error                                             { return nil }
 func (*host) OpChanged([16]byte, bool) error                          { return nil }
 func (h *host) WorldAdded(w plugapi.WorldInfo) error {

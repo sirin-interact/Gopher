@@ -534,6 +534,9 @@ op 892 world.remake(w world, seed opt<i64>, x list<i32>, z list<i32>) -> list<Ne
 // ---- the server itself ------------------------------------------------------------------------------------------------
 // Stops the server and runs the script of the settings, if there is one.
 op 740 server.restart() free oneway T2;
+// The packets of a player wait for work on the server thread, so call 894 is wanted before the next tick.
+op 893 server.turn() free oneway T3;
+call 894 turn();
 // ---- players between two servers and before the game -----------------------------------------------------------------
 op 800 guest.dialog(id i32, d nbt) free oneway T2;
 op 801 guest.pack(id i32, pack uuid, url str, sha1 str, forced bool, prompt opt<text>) free oneway T2;
