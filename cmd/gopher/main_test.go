@@ -21,7 +21,11 @@ import (
 const childVariable = "GOPHER_MAIN_TEST"
 
 func TestMain(m *testing.M) {
-	if os.Getenv(childVariable) != "" {
+	switch os.Getenv(childVariable) {
+	case "":
+	case updatedChild:
+		os.Exit(updateAndRestart())
+	default:
 		main()
 		return
 	}
