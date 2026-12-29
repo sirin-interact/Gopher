@@ -1,0 +1,31 @@
+name: A plugin does not work
+description: One plugin fails or does something else than on Paper
+title: "Plugin: "
+labels: [bug]
+body:
+  - type: input
+    id: plugin
+    attributes:
+      label: Plugin
+      description: Name, version, and where to download it.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: The answer to /version in the console.
+      placeholder: Gopher v0.1.0, Minecraft 26.4.1
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, and what happened instead of what?
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The lines of the plugin in logs/latest.log, with those that begin with [missing].

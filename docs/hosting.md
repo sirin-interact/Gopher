@@ -1,35 +1,17 @@
-# Run Gopher on a server
+# Hosting
 
-- [Get the program](#get-the-program)
+Read [getting started](getting-started.md) first. It has the download and the first start.
+
 - [Linux with systemd](#linux-with-systemd)
+- [Windows without a window](#windows-without-a-window)
 - [Docker](#docker)
 - [Pterodactyl](#pterodactyl)
 - [Other panels](#other-panels)
-
-## Get the program
-
-Take the file for your system from a [release](https://github.com/sirin-interact/Gopher/releases), or build all of them into `dist` with JDK 25 and Go:
-
-```sh
-packaging/build.sh dev
-```
-
-Check a downloaded file on Linux, and with the [GitHub CLI](https://cli.github.com) also where it was built:
-
-```sh
-sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify gopher-linux-amd64 --repo sirin-interact/Gopher
-```
-
-Gopher needs Java 25; a runtime without compiler is enough. It uses the folder in which it starts, which may be empty or that of a Paper server.
-Stop Paper first and keep a copy of the folder.
-
-Start it in a terminal, on Linux after `chmod +x gopher-linux-amd64`. macOS is not supported yet.
-The first start creates `eula.txt` and ends. Read the [Minecraft EULA](https://aka.ms/MinecraftEULA), set `eula=true` if you agree, and start again.
+- [Restarts](#restarts)
 
 ## Linux with systemd
 
-The unit runs the server in `/srv/minecraft` as the user `minecraft`. In a copy of this repository:
+The [unit](../packaging/systemd) runs the server in `/srv/minecraft` as the user `minecraft`. In a copy of this repository, with the program next to it:
 
 ```sh
 sudo useradd --system --user-group --home-dir /srv/minecraft minecraft
@@ -51,22 +33,44 @@ The files of an existing server have to belong to the user `minecraft`.
 
 Options such as `-Xmx2G` for the plugins go into the line `ExecStart=`, for which `sudo systemctl edit --full gopher.service` opens an editor.
 
-## Docker
+## Windows without a window
 
-The image takes the Linux program from the folder of the build. Put `gopher-linux-amd64` or `gopher-linux-arm64` and the [Dockerfile](docker/Dockerfile) into one folder:
+[WinSW](https://github.com/winsw/winsw/releases) runs any program as a service. Put `WinSW-x64.exe` into the folder of the server, rename it to `gopher-service.exe`, and put [gopher-service.xml](../packaging/windows/gopher-service.xml) next to it. The file expects the program under the name `gopher.exe`. Start the server once by hand for the EULA, then run as administrator:
 
-```sh
-docker build --tag gopher .
-mkdir server
-docker run -it --name gopher --user "$(id -u):$(id -g)" --volume "$PWD/server:/server" --publish 25565:25565 --stop-timeout 120 gopher
+```bat
+gopher-service.exe install
+gopher-service.exe start
 ```
 
-After you have changed `server/eula.txt`, `docker start --attach --interactive gopher` runs it again. `docker stop gopher` saves the worlds before it ends.
-With `--memory`, Gopher divides that amount between the worlds and the plugins.
+`gopher-service.exe stop` saves the worlds before it ends. A service has no console: read `logs/latest.log`, and type commands in the game or over RCON (`enable-rcon` in `server.properties`).
+
+## Docker
+
+```sh
+mkdir server
+docker run -it --name gopher --user "$(id -u):$(id -g)" --volume "$PWD/server:/server" --publish 25565:25565 --stop-timeout 120 ghcr.io/sirin-interact/gopher
+```
+
+The first run writes `server/eula.txt` and ends. Agree to the EULA there and run `docker start --attach --interactive gopher`. Ctrl+P, Ctrl+Q leaves the console without stopping the server, and `docker stop gopher` saves the worlds before it ends.
+
+[compose.yaml](../packaging/docker/compose.yaml) does the same for Docker Compose.
+
+- `--env GOPHER_MINECRAFT=1.21.11` chooses the Minecraft version.
+- Options go behind the name of the image, for example `-Xmx2G` for the memory of the plugins.
+- With `--memory`, Gopher divides that amount between the worlds and the plugins.
+- To update, pull the image and create the container again. Everything that has to stay is in the folder `server`.
+
+To build the image yourself, put `gopher-linux-amd64` or `gopher-linux-arm64` and the [Dockerfile](../packaging/docker/Dockerfile) into one folder and run `docker build --tag gopher .` there.
 
 ## Pterodactyl
 
-Import [egg-gopher.json](pterodactyl/egg-gopher.json) in the admin area under Nests, and create a server with it. The installation downloads a release and checks its SHA-256 sum.
+Import [egg-gopher.json](../packaging/pterodactyl/egg-gopher.json) in the admin area under Nests, and create a server with it. The installation downloads a release and checks its SHA-256 sum.
+
+| Variable | Meaning |
+|---|---|
+| Gopher version | `latest`, or a version from the releases page. Reinstall the server after a change, worlds and plugins stay. |
+| Minecraft version | `auto` takes that of the world, and the newest one for a new world. |
+| Options | Added to the start command, for example `-Xmx2G` for the memory of the plugins. |
 
 Users cannot change the start command of a server with another egg. An administrator has to switch the server to this one.
 
@@ -80,3 +84,13 @@ Users cannot change the start command of a server with another egg. An administr
 | Exit code | 0 after a normal stop, 70 after a crash, 1 if the server cannot start |
 
 A start line for Paper works too: `./gopher java -Xmx4G -jar paper.jar nogui`. The memory in it is that of the plugins.
+
+The environment variable `GOPHER_MINECRAFT` chooses the Minecraft version where the start line cannot be changed.
+
+## Restarts
+
+`/restart` stops the server and starts it again in the same process, console and container. With a new program in the folder it starts that one.
+
+If the script of `watchdog.restart-script` exists (`settings.restart-script` in `spigot.yml` before Minecraft 26.4, normally `./start.sh`), Gopher ends and runs the script instead, as Paper does. A script that starts the server in a loop is not needed.
+
+After a crash Gopher ends with exit code 70 and does not come back by itself. systemd, WinSW, Docker and most panels start it again.

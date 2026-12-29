@@ -1,0 +1,69 @@
+# Files, backups and updates
+
+- [The folder .gopher](#the-folder-gopher)
+- [Backups](#backups)
+- [Worlds of plugins](#worlds-of-plugins)
+- [Going back](#going-back)
+- [Updates](#updates)
+- [Without internet](#without-internet)
+
+## The folder .gopher
+
+Everything that Gopher needs for itself is in `.gopher` in the folder of the server. Worlds, settings, plugins and logs are where Paper has them.
+
+| | | Can be deleted |
+|---|---|---|
+| `backups` | Worlds and settings from before the change to Gopher or to a newer Minecraft | when you do not want to go back |
+| `report.txt` | What the change from another server did | yes |
+| `worlds.json` | Which worlds Gopher has taken over | no |
+| `helper` | Land that is only half made, as it cannot be saved in a world | no |
+| `crash` | Reports about crashes of the server | yes |
+| `names` | Names of Spigot for old plugins, only if you put them there | |
+| `cache` | Data of Minecraft, libraries, Java | yes, while the server is stopped. The next start downloads it again |
+| `run` | Files of the running server | it is emptied at every start |
+
+## Backups
+
+Before Gopher first writes to the main world of another server, or converts it to a newer Minecraft version, it copies it to `.gopher/backups/<world>_<date>`. The first start also copies the settings and the lists of operators, players and bans to `.gopher/backups/settings`. It never deletes these copies. Apart from worlds of plugins, see below, it makes no others.
+
+So the daily backup is your task, as with Paper. Stop the server and copy its folder, or while it runs:
+
+1. `save-off` stops the saving of the worlds.
+2. `save-all flush` writes everything, and says `Saved the game` when it is done.
+3. Copy the worlds, `plugins`, and the settings.
+4. `save-on` turns the saving on again.
+
+`.gopher/cache` does not have to be in a backup, but `.gopher/helper` and `.gopher/worlds.json` should be.
+
+## Worlds of plugins
+
+Worlds that a plugin such as Multiverse opens are left alone until the plugin opens them. Then the same happens as with the main world: a backup in `.gopher/backups`, and a conversion if the version is older.
+
+Up to Minecraft 1.21.11 each of them has a folder next to the main world. Since 26.1 they are inside of it, in `dimensions/minecraft/<name>`, and Gopher moves them there. What it did with each of them is added to `.gopher/report.txt`.
+
+## Going back
+
+`.gopher/report.txt` has the steps for your server. In short:
+
+- If the world was not converted, stop Gopher and start the old server again. Nothing has to be copied. Paper opens worlds that Gopher has saved.
+- If it was converted, Paper for the new Minecraft version opens it as it is. For the old version, delete the world and copy it back from `.gopher/backups`. What was built since then is lost.
+
+The folder `.gopher` does not disturb another server. Delete it when you are done.
+
+## Updates
+
+At the start and then once a day Gopher asks GitHub for its newest release. When there is one, the console says so and `/version` shows it to those with the permission `gopher.command`. The question has nothing about your server in it. `update-checker.enabled: false` in `config/paper-global.yml` turns this off, and so does `--offline`.
+
+`gopher update` downloads the newest release, checks its SHA-256 sum and puts it in the place of the program. The one before stays next to it with `.old` at the end of its name. `/restart` or a normal restart then uses the new one. `gopher update v0.1.0` installs that version, also an older one.
+
+In the folder of a system such as `/usr/local/bin`, `gopher update` needs `sudo`. In Docker pull the new image, and in Pterodactyl reinstall the server.
+
+Read the [notes of the release](https://github.com/sirin-interact/Gopher/releases) first. An update of Gopher does not change the Minecraft version of your world. For that, start once with `--minecraft <version>`; Gopher makes a backup before it converts the world.
+
+## Without internet
+
+`gopher provision` downloads everything that a server needs, without starting it. The EULA has to be accepted in `eula.txt`. `gopher provision 1.21.11 26.4.1` does that for these versions.
+
+Copy the folder `.gopher/cache` to the other machine, if it has the same system and processor, and start with `--offline` there. If something is missing, the error names the file, its sum and where to put it.
+
+Accounts of players cannot be checked without internet, so such a server needs `online-mode=false` or a proxy.

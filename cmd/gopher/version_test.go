@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -112,18 +113,31 @@ func TestVersionOfAPanel(t *testing.T) {
 	}
 }
 
-func TestPackagingKnowsEveryVersion(t *testing.T) {
-	packaging := filepath.Join("..", "..", "packaging")
-	for file, want := range map[string]string{
-		filepath.Join("pterodactyl", "egg-gopher.json"): "in:auto," + strings.ReplaceAll(supported(), ", ", ","),
-		"release-notes.md": strings.Replace(supported(), ", "+newest(), " and "+newest(), 1),
-	} {
-		content, err := os.ReadFile(filepath.Join(packaging, file))
+// TestDocumentsKnowEveryVersion looks at what somebody has to change by hand for a new version.
+func TestDocumentsKnowEveryVersion(t *testing.T) {
+	read := func(file string) string {
+		content, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(file)))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(content), want) {
+		return string(content)
+	}
+	sentence := strings.Replace(supported(), ", "+newest(), " and "+newest(), 1)
+	for file, want := range map[string]string{
+		"packaging/pterodactyl/egg-gopher.json": "in:auto," + strings.ReplaceAll(supported(), ", ", ","),
+		"packaging/release-notes.md":            sentence, "docs/getting-started.md": sentence,
+	} {
+		if !strings.Contains(read(file), want) {
 			t.Errorf("%s does not name the versions as %q", file, want)
+		}
+	}
+	apis := regexp.MustCompile(`(?m)^ +"([\d.]+)" to "([^"]+)",$`).FindAllStringSubmatch(read("bridge/host/build.gradle.kts"), -1)
+	if len(apis) != len(provision.Versions()) {
+		t.Errorf("found the API of %d versions", len(apis))
+	}
+	for _, api := range apis {
+		if row := "| " + api[1] + " | `" + api[2] + "` |"; !strings.Contains(read("docs/plugins.md"), row) {
+			t.Errorf("docs/plugins.md has no row %s", row)
 		}
 	}
 }
