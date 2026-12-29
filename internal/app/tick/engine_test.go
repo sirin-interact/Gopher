@@ -393,6 +393,25 @@ func TestLateTicksWakeEverybodyToo(t *testing.T) {
 	}
 }
 
+func TestTimeLeftBetweenTicks(t *testing.T) {
+	e := newEngine(t, 1)
+	e.period = 50 * time.Millisecond
+	var between, inside time.Duration
+	asked := make(chan struct{})
+	e.AddInput(serialFunc{"input", func(tk *Tick) {
+		if tk.Number == 2 {
+			inside = e.Left()
+			e.Post(func() { between = e.Left(); close(asked) })
+		}
+	}})
+	stop := e.start(t)
+	receive(t, asked, "a posted function")
+	stop()
+	if inside != 0 || between <= 0 || between > e.period {
+		t.Errorf("%v left in a tick and %v after it", inside, between)
+	}
+}
+
 func TestSmallBatchesStayOnTheTickGoroutine(t *testing.T) {
 	const each = 5 * time.Microsecond
 	e := newEngine(t, 8)

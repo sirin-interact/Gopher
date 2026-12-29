@@ -35,6 +35,9 @@ public final class HostProcess implements Calls {
     private static final String DOOR = "GOPHER_DOOR";
     private static final String TOKEN = "GOPHER_TOKEN";
     private static final long SERVER_STACK = 16L << 20;
+    /** All ticks wait for this thread, so it goes before the others where there is room for them beside it. */
+    private static final int SERVER_PRIORITY = 8;
+    private static final int MANY_CPUS = 5;
 
     private static volatile boolean disabled;
 
@@ -55,6 +58,9 @@ public final class HostProcess implements Calls {
         watch.start();
         Thread server = new Thread(null, () -> run(loader), "Server thread", SERVER_STACK);
         server.setContextClassLoader(loader);
+        if (Runtime.getRuntime().availableProcessors() >= MANY_CPUS) {
+            server.setPriority(SERVER_PRIORITY);
+        }
         server.start();
     }
 

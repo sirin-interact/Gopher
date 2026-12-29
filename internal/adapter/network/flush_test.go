@@ -77,7 +77,7 @@ func TestStalledReaderDelaysNobody(t *testing.T) {
 				for _, l := range links {
 					l.QueueOwn(b)
 				}
-				n.Flush(0, links)
+				n.flushNow(links)
 				worst = max(worst, time.Since(begin))
 				for _, c := range clients {
 					c.wantPayload(t, ticks, size)
@@ -117,7 +117,7 @@ func TestLargeTicksAreNotHidden(t *testing.T) {
 	const ticks = 3
 	for range ticks {
 		l.QueueOwn(b)
-		n.Flush(0, []port.Link{l})
+		n.flushNow([]port.Link{l})
 	}
 	if hidden := ticks*len(b) - l.Pending(); hidden > 1<<20 {
 		t.Errorf("the system hides %d KiB", hidden>>10)
@@ -126,15 +126,91 @@ func TestLargeTicksAreNotHidden(t *testing.T) {
 
 func TestEmptyFramesAreNotSent(t *testing.T) {
 	n := newNetwork(t, options(t, false))
-	l, _ := linked(t, n, false)
+	l, c := linked(t, n, false)
 	var sends atomic.Int64
 	l.raw = countedSends{l.raw, &sends}
 	l.QueueOwn(nil)
 	l.Inject(nil)
-	n.Flush(0, []port.Link{l})
-	if sends.Load() != 0 {
+	n.flushNow([]port.Link{l})
+	l.QueueOwn(payload(n, 1, 10))
+	n.flushNow([]port.Link{l})
+	c.wantPayload(t, 1, 10)
+	if sends.Load() != 1 {
 		t.Error("the system was called for nothing")
 	}
+}
+
+// halted holds every send up until the gate opens.
+type halted struct {
+	syscall.RawConn
+	gate chan struct{}
+}
+
+func (h halted) Write(f func(uintptr) bool) error {
+	<-h.gate
+	return h.RawConn.Write(f)
+}
+
+func TestFlushDoesNotWaitForTheSystem(t *testing.T) {
+	const ticks, size = 50, 1000
+	n := newNetwork(t, options(t, false))
+	gate := make(chan struct{})
+	var links []port.Link
+	var clients []*client
+	for i := range 40 {
+		l, c := linked(t, n, i%2 == 0)
+		l.raw = halted{l.raw, gate}
+		links, clients = append(links, l), append(clients, c)
+	}
+	for tick := range uint32(ticks) {
+		for _, l := range links {
+			l.QueueOwn(payload(n, tick, size))
+		}
+		n.flushNow(links)
+	}
+	for _, l := range links {
+		if l.Pending() < ticks*size {
+			t.Fatalf("only %d bytes are waiting", l.Pending())
+		}
+	}
+	if n.mail.writers > n.Writers {
+		t.Errorf("%d writers", n.mail.writers)
+	}
+	close(gate)
+	for _, c := range clients {
+		for tick := range uint32(ticks) {
+			c.wantPayload(t, tick, size)
+		}
+	}
+	eventually(t, "end of the writers", func() bool {
+		n.mail.mu.Lock()
+		defer n.mail.mu.Unlock()
+		return n.mail.writers == 0 && n.mail.first == nil && n.mail.last == nil
+	})
+}
+
+func TestFramesWaitForDispatch(t *testing.T) {
+	n := newNetwork(t, options(t, false))
+	send := func() (port.Link, *client) {
+		l, c := linked(t, n, true)
+		l.QueueOwn(payload(n, 1, 100))
+		n.Flush(0, []port.Link{l})
+		return l, c
+	}
+	_, calm := send()
+	if n.mail.writers != 0 || n.mail.waiting != 1 {
+		t.Fatalf("%d writers for %d groups before the end of the phase", n.mail.writers, n.mail.waiting)
+	}
+	n.Dispatch()
+	calm.wantPayload(t, 1, 100)
+
+	// The tick may never get to the end of the phase.
+	l, kicked := send()
+	l.Close(text.Plain("bye"))
+	kicked.wantPayload(t, 1, 100)
+	stuck, waiting := send()
+	stuck.(*link).beat()
+	waiting.wantPayload(t, 1, 100)
 }
 
 func TestStallEndsConnection(t *testing.T) {
@@ -146,7 +222,7 @@ func TestStallEndsConnection(t *testing.T) {
 	for len(player.closed) == 0 {
 		if player.link.Pending() < maxBacklog {
 			player.link.QueueOwn(b)
-			n.Flush(0, []port.Link{player.link})
+			n.flushNow([]port.Link{player.link})
 		}
 		time.Sleep(time.Millisecond)
 	}
@@ -163,7 +239,7 @@ func TestBacklogLimit(t *testing.T) {
 	most := 0
 	for len(player.closed) == 0 {
 		player.link.QueueOwn(b)
-		n.Flush(0, []port.Link{player.link})
+		n.flushNow([]port.Link{player.link})
 		most = max(most, player.link.Pending())
 	}
 	wantReason(t, receive(t, player.closed, "end"), errSlow)
@@ -193,7 +269,7 @@ func TestCloseReachesSlowClient(t *testing.T) {
 	ticks := uint32(0)
 	for l.Pending() == 0 {
 		l.QueueOwn(payload(n, ticks, 100_000))
-		n.Flush(0, []port.Link{l})
+		n.flushNow([]port.Link{l})
 		ticks++
 	}
 	l.Close(text.Plain("Bye"))
@@ -212,7 +288,7 @@ func TestLastMessageDoesNotWaitForever(t *testing.T) {
 	_, player := connect(t, n, d, false)
 	for player.link.Pending() == 0 {
 		player.link.QueueOwn(payload(n, 0, 500_000))
-		n.Flush(0, []port.Link{player.link})
+		n.flushNow([]port.Link{player.link})
 	}
 	player.link.Close(text.Plain("Bye"))
 	stop()
@@ -259,7 +335,7 @@ func TestKeepAliveWithoutTicks(t *testing.T) {
 		}
 	}
 	player.link.QueueOwn(payload(n, 2, 10))
-	n.Flush(0, []port.Link{player.link})
+	n.flushNow([]port.Link{player.link})
 	if number := skipBeats(t, c, gotPayload).I32(); number != 2 {
 		t.Errorf("got payload %d", number)
 	}
@@ -322,7 +398,7 @@ func TestWritersShareOneStream(t *testing.T) {
 	var flushing sync.WaitGroup
 	flushing.Go(func() {
 		for !stop.Load() {
-			n.Flush(0, []port.Link{l})
+			n.flushNow([]port.Link{l})
 		}
 	})
 	defer flushing.Wait()
@@ -354,8 +430,13 @@ func TestFlushDoesNotAllocate(t *testing.T) {
 	if raceEnabled {
 		t.Skip("the race detector empties pools at random")
 	}
-	for name, encrypted := range map[string]bool{"plain": false, "encrypted": true} {
-		n := newNetwork(t, options(t, false))
+	for name, how := range map[string]struct {
+		encrypted bool
+		writers   int
+	}{"plain": {false, 2}, "encrypted": {true, 2}, "plain at once": {false, 0}, "encrypted at once": {true, 0}} {
+		encrypted, o := how.encrypted, options(t, false)
+		o.Writers = how.writers
+		n := newNetwork(t, o)
 		var links []port.Link
 		var sends, arrived atomic.Int64
 		for range 20 {
@@ -386,11 +467,9 @@ func TestFlushDoesNotAllocate(t *testing.T) {
 				l.Queue(large)
 				l.QueueOwn(own)
 				l.QueueChat(chat)
+				sent += int64(len(l.(*link).tick.B))
 			}
-			n.Flush(0, links)
-			for _, l := range links {
-				sent += int64(l.(*link).sent)
-			}
+			n.flushNow(links)
 			for arrived.Load() < sent {
 				runtime.Gosched()
 			}

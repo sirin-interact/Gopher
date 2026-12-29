@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -22,9 +23,16 @@ import (
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
-type network struct{ flushed [64]int }
+type network struct {
+	flushed [64]int
+	left    atomic.Bool // something waits for Dispatch
+}
 
-func (n *network) Flush(worker int, links []port.Link)  { n.flushed[worker] += len(links) }
+func (n *network) Flush(worker int, links []port.Link) {
+	n.flushed[worker] += len(links)
+	n.left.Store(true)
+}
+func (n *network) Dispatch()                            { n.left.Store(false) }
 func (*network) Serve(context.Context, port.Door) error { return nil }
 
 const (
@@ -158,6 +166,9 @@ func (r *rig) publish() {
 		if n := s.items(&r.tick); n > 0 {
 			r.pool.Do(n, s.run)
 		}
+	}
+	if r.net.left.Load() {
+		r.Error("nobody has told the network to send")
 	}
 }
 

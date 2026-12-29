@@ -41,7 +41,7 @@ func (st *state) count(a *advancement, by int) {
 
 func (st *state) countOne(a *advancement, at int32, by int) {
 	if c := &a.criteria[int(at)-a.first]; c.trigger != nil && st.wants(c, at) {
-		st.open[c.trigger] += by
+		st.open[c.trigger.index] += by
 	}
 }
 

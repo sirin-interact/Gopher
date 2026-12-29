@@ -43,13 +43,20 @@ public abstract class HostView implements InventoryView {
         synthesizer.register(ClassSpec.named(PREFIX + "InventoryView").extending(HostView.class.getName()));
     }
 
-    private static HostView create(HumanEntity player, ViewInfo info, Inventory top, MenuType menu) {
-        Class<?> api = menu == null ? InventoryView.class : menu.getInventoryViewClass();
-        Class<?> type = CLASSES.computeIfAbsent(api.getName(), name -> {
+    static void prepare() {
+        implementation(InventoryView.class);
+    }
+
+    private static Class<?> implementation(Class<?> api) {
+        return CLASSES.computeIfAbsent(api.getName(), name -> {
             Synthesizer synthesizer = HostContext.current().synthesizer();
             return synthesizer.load(synthesizer.register(ClassSpec.named(PREFIX + api.getSimpleName())
                     .extending(HostView.class.getName()).implementing(name).traits(ViewTraits.of(api.getSimpleName()))));
         });
+    }
+
+    private static HostView create(HumanEntity player, ViewInfo info, Inventory top, MenuType menu) {
+        Class<?> type = implementation(menu == null ? InventoryView.class : menu.getInventoryViewClass());
         HostView view = HostContext.current().synthesizer().instantiate(type, AnvilTraits.costsOf(top));
         view.player = player;
         view.info = info;

@@ -164,6 +164,10 @@ func (g *game) Step(_ *tick.Level, e *entity.Entity, by geom.Vec3) Step {
 	}
 	return Step{Got: by, Loaded: true}
 }
+func (g *game) Stands(l *tick.Level, e *entity.Entity, depth float64) bool {
+	s := g.Step(l, e, geom.Vec3{Y: -depth})
+	return !s.Loaded || s.Stuck || s.Got.Y > -depth
+}
 func (g *game) Floats(*tick.Level, *entity.Entity) bool { return g.floats }
 
 func (g *game) Join(e *entity.Entity, at Place) {
@@ -307,6 +311,7 @@ func (t *tickets) Forget(id uint32)                                        { del
 type network struct{}
 
 func (network) Flush(int, []port.Link)                 {}
+func (network) Dispatch()                              {}
 func (network) Serve(context.Context, port.Door) error { return nil }
 
 type looks struct{}

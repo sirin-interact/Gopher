@@ -31,6 +31,19 @@ func (c *Commands) Tree(src command.Source, spaced bool) *out.Commands {
 	return &out.Commands{Nodes: x.nodes}
 }
 
+// Whole returns the tree with every command, also with its namespace. It is the same one every time, so nobody may change it.
+func (c *Commands) Whole() *out.Commands {
+	if c.whole == nil {
+		c.whole = c.Tree(everything{}, true)
+	}
+	return c.whole
+}
+
+// everything is a source that may use all commands.
+type everything struct{ command.Source }
+
+func (everything) May(int, string) bool { return true }
+
 // Names lists the commands src may use, with their namespace.
 func (c *Commands) Names(src command.Source) []string {
 	var names []string

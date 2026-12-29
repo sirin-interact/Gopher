@@ -1,9 +1,11 @@
 package plugapi
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -205,4 +207,43 @@ func TestUnknownCommand(t *testing.T) {
 	if !slices.Contains(r.log.lines, "What?") {
 		t.Errorf("the console hears %q", r.log.lines)
 	}
+}
+
+// TestManyCommandTrees: plugins may ask for the commands of everybody at once, and working them out takes them a while.
+func TestManyCommandTrees(t *testing.T) {
+	r := newRig(t)
+	r.host.tree = pluginTree
+	var all []*client
+	for i := range 8 {
+		all = append(all, r.join(fmt.Sprint("P", i)))
+	}
+	asked := map[uint64]int{}
+	r.do(func() {
+		r.host.tree = func(p int32) []Node {
+			asked[r.engine.Stats().Ticks]++
+			time.Sleep(treeTime * 2 / 3)
+			return pluginTree(p)
+		}
+		for _, c := range all {
+			c.forget()
+			if err := r.api.Core().PlayerSendCommands(c.id); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	r.until("commands for everybody", func() bool {
+		return !slices.ContainsFunc(all, func(c *client) bool { return count[*out.Commands](c) == 0 })
+	})
+	r.ticks(2)
+	r.do(func() {
+		sum := 0
+		for tick, n := range asked {
+			if sum += n; n > 2 {
+				t.Errorf("%d trees in tick %d", n, tick)
+			}
+		}
+		if sum != len(all) {
+			t.Errorf("%d trees for %d players", sum, len(all))
+		}
+	})
 }

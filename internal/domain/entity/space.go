@@ -52,6 +52,7 @@ func (s *Space) search(area geom.AABB, visit func(geom.BlockPos, registry.State)
 	if c.tooMany() {
 		return false
 	}
+	blocks := world.ReaderOf(s.Blocks)
 	sx, sy, sz := c.to.X-c.from.X, c.to.Y-c.from.Y, c.to.Z-c.from.Z
 	for dy := range sy + 1 {
 		for dz := range sz + 1 {
@@ -62,7 +63,7 @@ func (s *Space) search(area geom.AABB, visit func(geom.BlockPos, registry.State)
 					continue
 				}
 				p := geom.BlockPos{X: c.from.X + dx, Y: c.from.Y + dy, Z: c.from.Z + dz}
-				state, ok := s.Blocks.Get(p)
+				state, ok := blocks.Get(p)
 				if !ok && outside == 0 {
 					return false
 				}

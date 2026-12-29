@@ -287,6 +287,7 @@ func (l *link) beat() {
 	f := l.claim()
 	l.mu.Unlock()
 	l.write(f)
+	l.Dispatch() // the tick may be stuck between Flush and this
 }
 
 // answered reports whether id is the answer to the oldest open keep-alive.
@@ -384,6 +385,7 @@ func (l *link) shut(cause error, withTick bool) {
 	l.conn.SetReadDeadline(past)
 	l.mu.Unlock()
 	l.write(f)
+	l.Dispatch()
 }
 
 // lose ends a link whose client is gone. A last message that is on its way may still arrive.

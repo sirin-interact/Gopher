@@ -225,7 +225,7 @@ func TestPluginsPause(t *testing.T) {
 			case <-stop:
 				return
 			default:
-				n.Flush(0, []port.Link{i.link})
+				n.flushNow([]port.Link{i.link})
 			}
 		}
 	}()

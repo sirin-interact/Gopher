@@ -2,6 +2,7 @@ package network
 
 import (
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/crypt"
@@ -14,27 +15,102 @@ const (
 	writePiece = 64 << 10 // a slow client has to take this much within the stall limit
 )
 
-// sender is what one worker needs for a flush.
+// sender encrypts and sends a few links at a time.
 type sender struct {
 	batch   crypt.Batch
 	links   []*link
 	frames  []*buf.Frame
 	streams []*crypt.CFB8
 	plain   [][]byte
+	next    *sender // in the list it is in
 	_       [64]byte
 }
 
-// Flush ends the tick of the given links. All of them must come from this network.
+// Flush ends the tick of the given links. All of them must come from this network. With writers the frames wait for Dispatch,
+// because the workers that call this would lose their CPUs to them.
 func (n *Network) Flush(worker int, links []port.Link) {
-	s := &n.senders[worker]
 	for len(links) > 0 {
 		group := links[:min(len(links), flushGroup)]
 		links = links[len(group):]
-		s.flush(group)
+		if n.Writers == 0 {
+			s := &n.senders[worker]
+			s.collect(group)
+			s.write()
+			continue
+		}
+		s := n.mail.spare()
+		s.collect(group)
+		n.mail.post(s)
 	}
 }
 
-func (s *sender) flush(links []port.Link) {
+// Dispatch starts sending what Flush has collected.
+func (n *Network) Dispatch() { n.mail.dispatch(n.Writers) }
+
+// mail holds frames that are claimed but not sent yet. As the links are busy meanwhile, their order does not matter.
+type mail struct {
+	mu          sync.Mutex
+	first, last *sender
+	waiting     int // number of senders in this list
+	empty       *sender
+	writers     int    // goroutines, which end when there is nothing left
+	deliver     func() // the method, kept because it would be allocated for every goroutine
+}
+
+func (m *mail) spare() *sender {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.empty
+	if s == nil {
+		return &sender{}
+	}
+	m.empty, s.next = s.next, nil
+	return s
+}
+
+func (m *mail) post(s *sender) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(s.links) == 0 {
+		s.next, m.empty = m.empty, s
+		return
+	}
+	if m.last == nil {
+		m.first = s
+	} else {
+		m.last.next = s
+	}
+	m.last = s
+	m.waiting++
+}
+
+func (m *mail) dispatch(most int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for m.writers < min(most, m.waiting) {
+		m.writers++
+		go m.deliver()
+	}
+}
+
+func (m *mail) work() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for m.first != nil {
+		s := m.first
+		if m.first, s.next = s.next, nil; m.first == nil {
+			m.last = nil
+		}
+		m.waiting--
+		m.mu.Unlock()
+		s.write()
+		m.mu.Lock()
+		s.next, m.empty = m.empty, s
+	}
+	m.writers--
+}
+
+func (s *sender) collect(links []port.Link) {
 	for _, p := range links {
 		l := p.(*link)
 		f := l.collect()
@@ -46,6 +122,9 @@ func (s *sender) flush(links []port.Link) {
 			s.streams, s.plain = append(s.streams, l.encrypt), append(s.plain, f.B)
 		}
 	}
+}
+
+func (s *sender) write() {
 	s.batch.Encrypt(s.streams, s.plain)
 	for i, l := range s.links {
 		l.write(l.send(s.frames[i]))

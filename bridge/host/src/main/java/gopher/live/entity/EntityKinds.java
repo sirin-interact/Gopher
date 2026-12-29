@@ -85,6 +85,12 @@ public final class EntityKinds {
 
     private EntityKinds() {}
 
+    public static void prepare() {
+        for (EntityType type : List.of(EntityType.ITEM, EntityType.FALLING_BLOCK)) {
+            FACTORIES.computeIfAbsent(type, EntityKinds::factory);
+        }
+    }
+
     /** Null for a player who has just left. */
     static HostEntity create(EntityInfo info) {
         EntityType known = Registries.ENTITIES.get(info.type());

@@ -136,7 +136,7 @@ func options(t testing.TB, online bool) Options {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Options{Login: server, Codec: testCodec{version}, Workers: 1}
+	return Options{Login: server, Codec: testCodec{version}, Workers: 1, Writers: 2}
 }
 
 func newNetwork(t testing.TB, o Options) *Network {
@@ -492,4 +492,10 @@ func wantReason(t testing.TB, err, cause error) {
 	if !errors.Is(err, cause) || !errors.As(err, &known) {
 		t.Fatalf("connection ended with %v, want %v", err, cause)
 	}
+}
+
+// flushNow is a whole publish phase.
+func (n *Network) flushNow(links []port.Link) {
+	n.Flush(0, links)
+	n.Dispatch()
 }

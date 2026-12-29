@@ -199,7 +199,7 @@ func (g bodies) Walk(e *entity.Entity, to geom.Vec3, ground bool) bool {
 func (g *Game) stanceOf(p *person) entity.Stance {
 	boots := p.body.Inventory.Get(inventory.Feet)
 	return entity.Stance{Fallen: p.body.Fallen, Sinks: p.body.Body.Pose == g.entities.Types.Pose("crouching"),
-		Snow: !boots.Empty() && boots.Item == g.items.Item("minecraft:leather_boots")}
+		Snow: !boots.Empty() && boots.Item == g.softBoots}
 }
 
 func (g bodies) Step(l *tick.Level, e *entity.Entity, by geom.Vec3) session.Step {
@@ -209,10 +209,18 @@ func (g bodies) Step(l *tick.Level, e *entity.Entity, by geom.Vec3) session.Step
 		return session.Step{}
 	}
 	end := geom.Vec3{X: body.Pos.X + by.X, Y: body.Pos.Y + by.Y, Z: body.Pos.Z + by.Z}
-	before := entity.Grow(body.Box(), -touchMargin, -touchMargin, -touchMargin)
-	after := entity.Grow(body.Size.At(end), -touchMargin, -touchMargin, -touchMargin)
-	return session.Step{Got: got, Loaded: true, Stuck: space.Stuck(before, stance), Blocked: space.Stuck(after, stance) && entersBlock(space, before, after)}
+	before, after := inner(body.Box()), inner(body.Size.At(end))
+	return session.Step{Got: got, Loaded: true, Stuck: got != by && space.Stuck(before, stance), Blocked: space.Stuck(after, stance) && entersBlock(space, before, after)}
 }
+
+func (g bodies) Stands(l *tick.Level, e *entity.Entity, depth float64) bool {
+	space, stance, body := g.land(l).space, g.stanceOf(g.personOf(e)), &e.Body
+	got, loaded := space.Slide(body.Box(), geom.Vec3{Y: -depth}, playerStep, body.OnGround, stance)
+	return !loaded || got.Y > -depth || space.Stuck(inner(body.Box()), stance)
+}
+
+// inner leaves out what a box only touches.
+func inner(b geom.AABB) geom.AABB { return entity.Grow(b, -touchMargin, -touchMargin, -touchMargin) }
 
 // entersBlock reports whether a block is in the way after a step that was not before it.
 func entersBlock(space *entity.Space, before, after geom.AABB) bool {
