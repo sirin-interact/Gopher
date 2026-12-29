@@ -18,8 +18,8 @@ func TestPlainCommands(t *testing.T) {
 
 func testPlainCommands(t *testing.T, k *kit) {
 	const patient = 4 * time.Minute
-	dir := k.folder(t, "difficulty=peaceful\nlevel-seed=4\nspawn-protection=0\ngenerate-structures=true\nlevel-type=normal\n")
-	r := k.start(t, dir)
+	dir := k.landFolder(t, "difficulty=peaceful\nspawn-protection=0\ngenerate-structures=true\n")
+	r := k.startLand(t, dir)
 	alice := r.join(client.Options{Name: "Alice"})
 	r.command("plugins")
 	r.says("Server Plugins (0):")
@@ -47,7 +47,7 @@ func testPlainCommands(t *testing.T, k *kit) {
 	r.says("Saved the game")
 	r.stop()
 
-	r = k.start(t, dir)
+	r = k.startLand(t, dir)
 	r.command("forceload query")
 	r.says("A force loaded chunk was found in minecraft:overworld at: [100, 100]")
 	r.command("random value 0..1000000 test:one")

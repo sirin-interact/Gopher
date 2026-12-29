@@ -142,6 +142,7 @@ type level struct {
 
 	forced       map[geom.ChunkPos]*Ticket // by commands and plugins, also after a restart
 	otherTickets []any                     // in the file, which this server does not know
+	keepsTickets bool                      // there is a file, or has to be
 
 	closed atomic.Bool // nothing is read or made for it any more
 	ctx    context.Context
@@ -250,6 +251,7 @@ func (s *Service) restoreForced(ctx context.Context, lv *level) error {
 	if list == nil {
 		return nil
 	}
+	lv.keepsTickets = true
 	for _, item := range list.Items {
 		ticket, ok := item.(*nbt.Compound)
 		if !ok {
@@ -277,7 +279,7 @@ func (s *Service) Force(l *tick.Level, at geom.ChunkPos, on bool) bool {
 		if lv.forced == nil {
 			lv.forced = map[geom.ChunkPos]*Ticket{}
 		}
-		lv.forced[at] = s.Ticket(l, at, 1, 0)
+		lv.forced[at], lv.keepsTickets = s.Ticket(l, at, 1, 0), true
 		return true
 	}
 	delete(lv.forced, at)
@@ -290,10 +292,14 @@ func (s *Service) Forced(l *tick.Level) []geom.ChunkPos {
 	return slices.Collect(maps.Keys(s.of(l).forced))
 }
 
-// SaveForced returns the forced chunks as the game keeps them in a file, with the tickets that it keeps for other reasons.
+// SaveForced returns the forced chunks as the game keeps them in a file, with the tickets that it keeps for other reasons, or nil as long as
+// there were none.
 func (s *Service) SaveForced(l *tick.Level) *nbt.Compound {
 	const level = 31 // at which everything in a chunk moves
 	lv := s.of(l)
+	if !lv.keepsTickets {
+		return nil
+	}
 	list := &nbt.List{}
 	for _, at := range slices.SortedFunc(maps.Keys(lv.forced), func(a, b geom.ChunkPos) int { return cmp.Or(cmp.Compare(a.X, b.X), cmp.Compare(a.Z, b.Z)) }) {
 		list.Append(nbt.NewCompound().Put("type", "minecraft:forced").Put("level", int32(level)).Put("chunk_pos", []int32{at.X, at.Z}))

@@ -52,11 +52,10 @@ func (s *sequence) below(n uint32) uint32 {
 
 // dice holds all sequences that somebody has used, and how new ones begin.
 type dice struct {
-	sequences       map[key.Key]*sequence
-	salt            int32
-	seeded, named   bool // new ones depend on the seed of the world, and on their name
-	read, changed   bool
-	unchangedBefore bool
+	sequences     map[key.Key]*sequence
+	salt          int32
+	seeded, named bool // new ones depend on the seed of the world, and on their name
+	read, changed bool
 }
 
 func (c *Commands) sequences() *dice {

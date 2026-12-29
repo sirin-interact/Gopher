@@ -180,7 +180,9 @@ func (s *levels) take() *snapshot {
 			t.data = append(t.data, savedData{l.dim, weatherData, l.sky.save()})
 		}
 		if l.level != nil {
-			t.data = append(t.data, savedData{l.dim, ticketData, s.game.chunks.SaveForced(l.level)})
+			if tickets := s.game.chunks.SaveForced(l.level); tickets != nil {
+				t.data = append(t.data, savedData{l.dim, ticketData, tickets})
+			}
 		}
 		if l.own != nil {
 			t.states[l.dim] = *l.own
