@@ -102,7 +102,7 @@ func blows(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) 
 	if p, ok := s.playerOf(by); ok && alive(by) && between(by.Body.Pos, at) < float64(4*power*power) {
 		// What it falls from here on counts only below this place.
 		height := by.Body.Pos.Y
-		p.cushion = &height
+		p.cushion, p.Blown = &height, &Blown{at, e}
 	}
 }
 

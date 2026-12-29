@@ -85,6 +85,9 @@ func (s *Service) look(st *state, now uint64) {
 	if w.fall.goes && p.Fallen <= 0 {
 		s.happened(st, "minecraft:fall_from_height", Happening{Start: &w.fall.from})
 	}
+	if b := p.Blown; b != nil && !w.fall.goes && p.Fallen > 0 && b.At.Y <= p.Body.Pos.Y {
+		s.happened(st, "minecraft:fall_after_explosion", Happening{Start: &b.At, Entity: b.By})
+	}
 	w.fall.follow(p.Fallen > 0, w.at, now) // it was still standing there a tick ago
 	s.lookBelow(st, l, now)
 	s.lookForEffects(st, now)

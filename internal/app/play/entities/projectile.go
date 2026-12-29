@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -52,6 +53,7 @@ type Projectile struct {
 	shake     int32
 	life      int32 // ticks since it got stuck
 	struck    []entity.ID
+	killed    []*entity.Entity // by an arrow of a crossbow that goes through several
 	deeds     []impact
 	dice      dice
 	work      func(*tick.Tick)
@@ -462,6 +464,26 @@ func (s *Entities) grounded(r *room, e *entity.Entity, x *Projectile, h *Impact)
 	}
 }
 
+// tellKill is for the advancements about crossbows, which count the beings of one arrow.
+func (s *Entities) tellKill(x *Projectile, o, by *entity.Entity) {
+	if by == nil || x.Weapon.Count <= 0 || s.data.Items[x.Weapon.Item].Key != "minecraft:crossbow" {
+		return
+	}
+	if l := LivingOf(o); l != nil && l.Dead() {
+		x.killed = append(x.killed, o)
+	} else if x.Pierce <= 0 {
+		return
+	}
+	if len(x.killed) == 0 {
+		return
+	}
+	kinds := map[registry.ID]bool{}
+	for _, k := range x.killed {
+		kinds[k.Type] = true
+	}
+	s.env.Feats.Tell(by, feat.Feat{Kind: "minecraft:killed_by_arrow", Item: x.Weapon, Victims: slices.Clone(x.killed), Number: feat.Num(float64(len(kinds)))})
+}
+
 // pierce is an arrow that hits a being.
 func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.Entity, speed geom.Vec3) {
 	if m, ok := o.Logic.(*Mob); ok {
@@ -495,7 +517,11 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	if !s.in(r, o) || !s.in(r, e) {
 		return
 	}
-	if !s.Hurt(o, src, float32(damage)) {
+	hit := s.Hurt(o, src, float32(damage))
+	if hit && !x.flight.kept {
+		s.tellKill(x, o, by)
+	}
+	if !hit {
 		if s.in(r, e) {
 			// It falls to the ground.
 			edit(e, func(b *entity.Body) {

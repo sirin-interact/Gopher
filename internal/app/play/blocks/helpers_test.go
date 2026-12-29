@@ -202,6 +202,7 @@ func (s *scene) run(ticks int) {
 		s.b.runBodies(t)
 		s.b.runBlockEntities(t)
 		s.b.runVibrations(t)
+		s.b.runOmens(t)
 	}
 }
 
@@ -307,6 +308,7 @@ type crowd struct {
 	types    *entity.Types
 	last     entity.ID
 	dropped  map[string]int32
+	hung     int
 	popped   int // stacks
 	burning  bool
 	hurt     map[key.Key]float32
@@ -355,6 +357,11 @@ func (c *crowd) Spawn(_ *tick.Level, kind registry.ID, at, speed geom.Vec3, logi
 	e.Next = e.Body
 	c.store.Add(e)
 	return e
+}
+
+func (c *crowd) Hang(_ *tick.Level, at geom.Vec3, _ item.Stack) *entity.Entity {
+	c.hung++
+	return c.add("arrow", at)
 }
 
 func (c *crowd) add(kind string, at geom.Vec3) *entity.Entity {

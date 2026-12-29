@@ -349,6 +349,7 @@ type contest struct {
 	pause                                    int32
 	mobs, rewards                            []lure
 	mobWeights, rewardWeights                int32
+	omens                                    key.Key // table of what falls from above in an ominous trial
 }
 
 // trial is the data of a trial spawner.
@@ -361,11 +362,12 @@ type trial struct {
 	data             *nbt.Compound // the next being
 	reward           key.Key
 	left             int // players who still get something
+	nextOmen         int64
 }
 
 // contestOf reads a difficulty, which is a name or written out.
 func (b *Blocks) contestOf(v any) *contest {
-	c := &contest{reach: 4, total: 6, atOnce: 2, morePeople: 2, morePerPlayer: 1, pause: 40}
+	c := &contest{omens: usualOmens, reach: 4, total: 6, atOnce: 2, morePeople: 2, morePerPlayer: 1, pause: 40}
 	if name, ok := v.(string); ok {
 		space, path, _ := strings.Cut(name, ":")
 		doc, _ := b.data.File("data/" + space + "/trial_spawner/" + path + ".json")
@@ -385,6 +387,9 @@ func (b *Blocks) contestOf(v any) *contest {
 		if n, ok := saved.Float64(name); ok {
 			*at = min(max(n, 0), mostTrialMobs)
 		}
+	}
+	if name, ok := saved.String("items_to_drop_when_ominous"); ok {
+		c.omens = key.Key(item.Canonical(name))
 	}
 	for name, at := range map[string]*int32{"spawn_range": &c.reach, "ticks_between_spawn": &c.pause} {
 		if n, ok := saved.Float64(name); ok {
@@ -630,6 +635,11 @@ func (l *level) fightTrial(p pos, s state, e *world.BlockEntity, d *trial, c *co
 			o := l.Ents.ByUUID(id)
 			return o == nil || o.Removed != entity.Alive || !l.b.env.Beings.Describe(o).Living || apart(o.Body.Pos, middle) > trialFar*trialFar
 		})
+	}
+	if ominous != 0 && now >= d.nextOmen {
+		if d.nextOmen = now + omenEvery; d.spawned > 0 {
+			l.hangOmen(p, s, d, c)
+		}
 	}
 	more := float64(max(len(d.guests)-1, 0))
 	total, atOnce := int32(c.total+c.morePeople*more), int32(c.atOnce+c.morePerPlayer*more)

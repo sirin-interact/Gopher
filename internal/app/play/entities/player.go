@@ -63,6 +63,7 @@ type Player struct {
 	pace      geom.Vec3 // in the last tick
 	touched   []touched // by its spear
 	cushion   *float64  // height from which on a fall counts, after a push by its own wind charge
+	Blown     *Blown    // since its last landing
 	swung     int32     // ticks since its last hit
 	wants     uint8     // what its client wants a vehicle to do
 	put       bool      // moved by the server without a teleport
@@ -85,6 +86,12 @@ type Player struct {
 	level       int32 // tick of the last sound of a new level
 	shown       status
 	data        *nbt.Compound // keys nobody models, saved unchanged
+}
+
+// Blown is an explosion of its own that has thrown a player up.
+type Blown struct {
+	At geom.Vec3
+	By *entity.Entity
 }
 
 // Spot is a block in a dimension.

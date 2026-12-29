@@ -7,8 +7,11 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -67,6 +70,33 @@ func TestFeatsOfEveryVersion(t *testing.T) {
 		}
 		earned("adventure/avoid_vibration")
 		a.push(in.Input{})
+
+		// An arrow of a crossbow, and a fall after an explosion.
+		r.must("summon minecraft:pillager " + place(0, 0, 9) + " {NoAI:1b}")
+		r.do(func() {
+			p := a.personHere().body
+			crossbow := item.Stack{Item: r.items.Item("minecraft:crossbow"), Count: 1}
+			from := p.Body.Pos
+			from.Y++
+			r.entities.Shoot(r.main().level, entities.Shot{Kind: r.data.ID("minecraft:entity_type", "minecraft:arrow"), Item: item.Stack{Item: r.items.Item("minecraft:arrow"), Count: 1},
+				Weapon: crossbow, By: p.Entity, At: from, Way: geom.Vec3{Z: 1}, Force: 3, Damage: 50})
+		})
+		earned("adventure/whos_the_pillager_now")
+		r.do(func() {
+			p := a.personHere().body
+			p.Blown = &entities.Blown{At: p.Body.Pos, By: r.entities.Types.New(1<<20, entity.UUID{1}, r.data.ID("minecraft:entity_type", "minecraft:wind_charge"))}
+		})
+		r.must("tp Alice " + place(0, 12, 0))
+		a.settle()
+		a.confirm()
+		for high := a.at(); high.Y > float64(at.Y)+10; high.Y -= 0.4 {
+			a.push(in.Move{Pos: high, HasPos: true}, in.TickEnd{})
+			a.settle()
+		}
+		earned("adventure/who_needs_rockets")
+		r.must("tp Alice " + place(0, 0, 0))
+		a.settle()
+		a.confirm()
 
 		a.fill(map[int]string{0: "totem_of_undying"})
 		r.must("damage Alice 1000")

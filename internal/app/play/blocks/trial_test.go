@@ -126,5 +126,9 @@ func TestTrialSpawners(t *testing.T) {
 		if s.expect(at, "trial_spawner[trial_spawner_state=active,ominous=true]"); len(s.crowd.hatched) == n {
 			t.Error("the ominous trial has no mobs")
 		}
+		books := s.crowd.dropped["book"]
+		if s.run(omenEvery); s.crowd.hung == 0 || s.crowd.dropped["book"] == books {
+			t.Errorf("%d items hang above the trial, %d have fallen", s.crowd.hung, s.crowd.dropped["book"]-books)
+		}
 	})
 }

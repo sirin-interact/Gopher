@@ -42,6 +42,7 @@ type level struct {
 	own       []Port  // buffers of the hopper at work
 	beside    []Port
 	lying     []being
+	omens     []omen
 
 	// Kept because making them anew every tick would cost memory.
 	ticks     func(*world.Column) bool

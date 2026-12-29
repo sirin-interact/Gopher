@@ -100,6 +100,8 @@ type Beings interface {
 	Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) bool
 	// Release lets one being out of a spawner when there is room for it.
 	Release(at Place, b *Brood) Birth
+	// Hang shows an item in the air that is going to fall. It is not saved. It returns nil in versions that do not have this.
+	Hang(l *tick.Level, at geom.Vec3, s item.Stack) *entity.Entity
 	// Pop drops an item somewhere inside of a block.
 	Pop(l *tick.Level, p geom.BlockPos, s item.Stack)
 	// Throw makes an item that flies.
@@ -364,6 +366,7 @@ func (b *Blocks) Install(e Engine, workers int) {
 	e.AddCommit(tick.Entities, tick.Resting(system{"falling blocks", b.runBodies}))
 	e.AddCommit(tick.BlockEntities, tick.Resting(system{"block entities", b.runBlockEntities}))
 	e.AddCommit(tick.BlockEntities, tick.Resting(system{"vibrations", b.runVibrations}))
+	e.AddCommit(tick.BlockEntities, tick.Resting(system{"omens", b.runOmens}))
 }
 
 type system struct {

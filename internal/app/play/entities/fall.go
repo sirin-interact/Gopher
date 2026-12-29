@@ -47,7 +47,7 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 	}
 	if p, ok := e.Logic.(*Player); ok && p.cushion != nil && e.Body.OnGround {
 		l.Fallen = min(l.Fallen, max(*p.cushion-e.Body.Pos.Y, 0))
-		p.cushion = nil
+		p.cushion, p.Blown = nil, nil
 	}
 	if e.Body.OnGround && l.Fallen > 0 {
 		s.land(r, e, l, d)

@@ -124,6 +124,18 @@ func (b *Beings) Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, log
 	return e
 }
 
+func (b *Beings) Hang(l *tick.Level, at geom.Vec3, s item.Stack) *entity.Entity {
+	e := b.Spawn(l, b.data.ID("minecraft:entity_type", "minecraft:ominous_item_spawner"), at, geom.Vec3{}, nil)
+	if e == nil {
+		return nil
+	}
+	entities.SetFleeting(e, true)
+	if slot := b.Ents.Types.Slot("OminousItemSpawner", "DATA_ITEM"); int(slot) < len(e.Meta) {
+		e.Set(slot, s)
+	}
+	return e
+}
+
 func (b *Beings) Pop(l *tick.Level, p geom.BlockPos, s item.Stack) { b.Ents.Pop(l, p, s) }
 
 const throwPause = 10 // ticks until a thrown item can be picked up
