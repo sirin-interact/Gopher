@@ -123,7 +123,7 @@ final class GuestChecks {
         final int id = -7;
         Ear ear = listening();
         List<String> rings = new ArrayList<>();
-        Bukkit.getMessenger().registerIncomingPluginChannel(Anybody.PLUGIN, "gopher:test", (channel, player, data) -> {});
+        core.sendEverything(true);
         try {
             arrives(id, false);
             PlayerConfigurationConnection gwen = ear.connections.getFirst();
@@ -184,7 +184,7 @@ final class GuestChecks {
             holds(ear.connections.stream().allMatch(connection -> connection == gwen), "one connection for all events");
         } finally {
             HandlerList.unregisterAll(ear);
-            Bukkit.getMessenger().unregisterIncomingPluginChannel(Anybody.PLUGIN);
+            core.sendEverything(false);
         }
     }
 
@@ -202,7 +202,9 @@ final class GuestChecks {
             HandlerList.unregisterAll(ear);
         }
         leaves(-8);
+        core.sendEverything(true);
         arrives(-9, true);
+        core.sendEverything(false);
         same(released + 2, uses(RELEASE));
         leaves(-9);
     }
