@@ -14,6 +14,7 @@ const (
 	longestNap = 200 * time.Microsecond // Reenter calls wait that long
 	minOvernap = 30 * time.Microsecond
 	maxOvernap = time.Millisecond
+	longTick   = time.Millisecond // a processor that has slept needs about that long to become fast again, so longer ticks come after spinning
 
 	overloadAfter = 2 * time.Second
 	overloadEvery = 15 * time.Second
@@ -99,7 +100,7 @@ func (e *Engine) spin() {
 // nap sleeps through a part of the wait. It reports false when there is not enough left for that.
 func (e *Engine) nap(left time.Duration) bool {
 	d := min(left-e.overnap, longestNap)
-	if e.clock.Nap == nil || d <= 0 {
+	if e.clock.Nap == nil || d <= 0 || e.worked > longTick {
 		return false
 	}
 	start := e.clock.Now()

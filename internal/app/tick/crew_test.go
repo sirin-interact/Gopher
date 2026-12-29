@@ -102,7 +102,11 @@ func TestNapsEndInTime(t *testing.T) {
 			t.Fatalf("tick %d: %d naps, awake for %v", n, naps, awake)
 		}
 	}
-	e.clock.Nap(time.Microsecond)
+	e.worked = longTick + 1
+	if e.nap(time.Millisecond) {
+		t.Error("a nap before a tick that needs a fast processor")
+	}
+	e.worked = longTick
 	e.clock.Nap = func(d time.Duration) { *now += d + time.Second }
 	e.nap(time.Millisecond)
 	if e.overnap != maxOvernap {

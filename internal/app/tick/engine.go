@@ -66,6 +66,7 @@ type Engine struct {
 	margin   time.Duration // time before due that the loop does not leave to a timer
 	overnap  time.Duration // how much longer than asked naps take
 	lap      time.Duration
+	worked   time.Duration // in the last tick
 	detour   func()
 	where    atomic.Pointer[string]
 	progress atomic.Uint64
@@ -212,7 +213,8 @@ func (e *Engine) step() {
 		e.meter.phase[p] = now - e.lap
 		e.lap = now
 	}
-	e.meter.record(e.lap - t.Start)
+	e.worked = e.lap - t.Start
+	e.meter.record(e.worked)
 	e.dismiss()
 }
 
