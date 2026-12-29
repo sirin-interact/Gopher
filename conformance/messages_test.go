@@ -125,7 +125,33 @@ func (h hot) kinds() []kind {
 			}
 			return &m, fields{"entityIds": ids}
 		}},
-	}, h.changing()...)
+	}, append(h.changing(), h.away()...)...)
+}
+
+// away lists what a client is told about other servers and about this one, in the game and while it is being configured.
+func (h hot) away() []kind {
+	return []kind{
+		{"store_cookie", func() (out.Message, fields) {
+			return &out.StoreCookie{Key: "a:b", Data: []byte{1, 2}}, fields{"key": "a:b", "payload": []any{1.0, 2.0}}
+		}},
+		{"cookie_request", func() (out.Message, fields) { return &out.AskCookie{Key: "a:b"}, fields{"key": "a:b"} }},
+		{"transfer", func() (out.Message, fields) {
+			m := out.Transfer{Host: "next.example", Port: h.between(1, 65536)}
+			want := fields{"host": m.Host, "port": float64(m.Port)}
+			if h.since(779) {
+				want["properties"] = fields{}
+			}
+			return &m, want
+		}},
+		{"server_links", func() (out.Message, fields) {
+			title := text.Plain("Rules")
+			return &out.Links{List: []out.Link{{Kind: 6, URL: "https://a.example"}, {Title: &title, URL: "https://b.example"}}},
+				fields{"links": []any{fields{"link": "https://a.example", "type": "Left"}, fields{"link": "https://b.example", "type": "Right"}}}
+		}},
+		{"custom_report_details", func() (out.Message, fields) {
+			return &out.ReportDetails{List: []out.Detail{{Title: "Door", Text: "front"}}}, fields{"details": fields{"Door": "front"}}
+		}},
+	}
 }
 
 func (h hot) moved(m *out.EntityMove) fields {

@@ -18,7 +18,9 @@ type NewWorld struct {
 	BonusChest bool
 	// Dimensions holds the type and the generator of every dimension, as in world_gen_settings. Without it terrain is normal.
 	Dimensions *nbt.Compound
-	DataPacks  []string // enabled besides vanilla
+	DataPacks  []string  // enabled besides vanilla
+	Disabled   []string  // datapacks
+	Features   []key.Key // that are on, none for the usual
 }
 
 // levelFormat is the version of level.dat itself, unchanged since 2012.
@@ -71,7 +73,10 @@ func (l *Level) create() error {
 	data := nbt.NewCompound().Put("version", int32(levelFormat)).Put("LevelName", filepath.Base(l.o.Dir))
 	data.Put("GameType", w.GameType).PutBool("allowCommands", false).PutBool("initialized", false)
 	sign(data)
-	data.Put("DataPacks", nbt.NewCompound().Put("Enabled", packs).Put("Disabled", nbt.NewList(nbt.String)))
+	data.Put("DataPacks", nbt.NewCompound().Put("Enabled", packs).Put("Disabled", namesOf(w.Disabled)))
+	if len(w.Features) > 1 {
+		data.Put("enabled_features", namesOf(w.Features))
+	}
 	if l.version >= versionHistory {
 		data.Put("version_history", nbt.NewList(nbt.Int, l.version))
 	}
@@ -96,6 +101,14 @@ func (l *Level) create() error {
 	}
 	l.describe(data, info)
 	return l.writeLevel(l.o.Dir, data)
+}
+
+func namesOf[T ~string](names []T) *nbt.List {
+	list := nbt.NewList(nbt.String)
+	for _, name := range names {
+		list.Append(string(name))
+	}
+	return list
 }
 
 // sign tells who has made a world.

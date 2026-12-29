@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -30,6 +31,63 @@ func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
 			}
 		}
 	}
+}
+
+// How much of its way a body gets on in a cobweb and in powder snow.
+var (
+	webGrip  = geom.Vec3{X: 0.25, Y: float64(float32(0.05)), Z: 0.25}
+	snowGrip = geom.Vec3{X: float64(float32(0.9)), Y: 1.5, Z: float64(float32(0.9))}
+)
+
+// feel lets the blocks around a falling block or lit TNT do to it what they do. It returns what holds it.
+func (l *level) feel(e being) (grip geom.Vec3) {
+	const skin = 1e-5
+	box, gated := e.Body.Box(), false
+	from, to := block.At(box.Min), block.At(geom.Vec3{X: box.Max.X - skin, Y: box.Max.Y - skin, Z: box.Max.Z - skin})
+	for y := from.Y; y <= to.Y; y++ {
+		for z := from.Z; z <= to.Z; z++ {
+			for x := from.X; x <= to.X; x++ {
+				p := pos{X: x, Y: y, Z: z}
+				s := l.get(p)
+				switch k := l.kind(s); {
+				case s == block.Air:
+				case k.is(portal):
+					if !gated {
+						gated = true
+						insidePortal(l, p, s, e)
+					}
+				case k.is(bubbles):
+					l.buoy(e, p, s)
+				case k.is(powderSnow):
+					grip = snowGrip
+				case l.b.table.In(s, l.b.webs):
+					grip = webGrip
+				case k.inside != nil:
+					k.inside(l, p, s, e)
+				}
+				if e.Removed != entity.Alive {
+					return grip
+				}
+			}
+		}
+	}
+	return grip
+}
+
+// buoy moves a body up or down in a bubble column, faster at its upper end.
+func (l *level) buoy(e being, p pos, s state) {
+	v, top := e.Body.Vel, l.air(block.Next(p, geom.Up))
+	switch down := l.b.table.Is(s, block.Drag); {
+	case down && top:
+		v.Y = max(-0.9, v.Y-0.03)
+	case down:
+		v.Y = max(-0.3, v.Y-0.03)
+	case top:
+		v.Y = min(1.8, v.Y+0.1)
+	default:
+		v.Y = min(0.7, v.Y+0.06)
+	}
+	l.setSpeed(e, v)
 }
 
 // Reacts tells whether a block wants to hear of what is inside of it, stands on it, or falls on it.
@@ -67,9 +125,53 @@ func (b *Blocks) Strike(l *tick.Level, at geom.BlockPos, side geom.Face, where g
 	}
 }
 
-// Kindle lets a fireball light a fire at a place that is empty.
+// Form lets a being turn a block into another one. sculk hears the event with a name, which may be empty.
+func (b *Blocks) Form(l *tick.Level, at geom.BlockPos, to registry.State, by *entity.Entity, event key.Key) bool {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	if !b.env.Listener.Forming(lvl.place(at, s), to, by) || lvl.get(at) != s {
+		return false
+	}
+	defer b.acting(by, at)()
+	if !lvl.set(at, to, notify) {
+		return false
+	}
+	if what, ok := noise.Named(event); ok {
+		lvl.noiseAt(what, at, by, to)
+	}
+	return true
+}
+
+// Douse puts out the fire, candle or campfire at a place.
+func (b *Blocks) Douse(l *tick.Level, at geom.BlockPos, by *entity.Entity) {
+	lvl := b.of(l)
+	s := lvl.get(at)
+	burns := b.data.Tagged("minecraft:block", "minecraft:fire", b.table.Block(s))
+	if !burns && (!lvl.kind(s).is(burnable) || !b.table.Is(s, block.Lit)) {
+		return
+	}
+	next := block.Air
+	if !burns {
+		next = b.table.Put(s, block.Lit, false)
+	}
+	if !b.env.Listener.Touching(by, lvl.place(at, s), next) || lvl.get(at) != s {
+		return
+	}
+	defer b.acting(by, at)()
+	if burns {
+		lvl.destroy(at, false)
+		return
+	}
+	lvl.set(at, lvl.doused(at, s), notify)
+}
+
+// Kindle lets a fireball or an end crystal light a fire at a place that is empty.
 func (b *Blocks) Kindle(l *tick.Level, at geom.BlockPos, by *entity.Entity) {
-	b.of(l).ignite(at, ByFireball, by)
+	why := ByFireball
+	if b.data.Entities[by.Type].Class == "EndCrystal" {
+		why = ByCrystal
+	}
+	b.of(l).ignite(at, why, by)
 }
 
 var plateArea = geom.AABB{Min: geom.Vec3{X: 0.0625, Z: 0.0625}, Max: geom.Vec3{X: 0.9375, Y: 0.25, Z: 0.9375}}

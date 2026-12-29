@@ -396,5 +396,8 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 	}
 	if byPlayer {
 		d.Experience = d.worth
+		if tool.Patch != nil {
+			d.Experience = int32(s.env.Spells.Change(loot.MobExperience, gearNames[MainHand], tool, float32(d.worth), s.hitContext(e, src)))
+		}
 	}
 }

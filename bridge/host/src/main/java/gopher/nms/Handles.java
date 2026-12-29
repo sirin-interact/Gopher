@@ -119,6 +119,8 @@ public final class Handles {
 
     public static void nothing(Object self, String about) {}
 
+    public static void nothing(Object self, String about, Runnable work) {}
+
     public static boolean never(Object self) {
         return false;
     }

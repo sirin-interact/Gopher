@@ -1,11 +1,13 @@
 package tinker;
 
+import io.papermc.paper.event.block.BlockLockCheckEvent;
 import io.papermc.paper.potion.PotionMix;
 import java.util.Iterator;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.block.Lockable;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -107,6 +109,18 @@ public final class TinkerPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onCraft(CraftItemEvent event) {
         say("craft", kind(event.getRecipe()) + " " + event.getAction() + " " + event.getRecipe().getResult().getType());
+    }
+
+    /** A diamond opens every lock, a stick none. */
+    @EventHandler
+    public void onLock(BlockLockCheckEvent event) {
+        Material key = event.getKeyItem().getType();
+        say("lock", ((Lockable) event.getBlockState()).isLocked() + " " + key + " " + event.getResult());
+        if (key == Material.DIAMOND) {
+            event.setKeyItem(named(Material.GOLD_INGOT, "Key"));
+        } else if (key == Material.STICK) {
+            event.denyWithMessageAndSound(Component.text("No sticks here"), null);
+        }
     }
 
     private void say(String what, Object value) {

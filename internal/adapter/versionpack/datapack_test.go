@@ -272,3 +272,23 @@ func TestDatapackRulesWithoutEffectAreReported(t *testing.T) {
 	equal(t, "transformers", len(d.Reg["minecraft:block_transformer"].Keys), 2)
 	equal(t, "transforms", len(d.Transforms), 2)
 }
+
+func TestExperiments(t *testing.T) {
+	files := smallBundle()
+	files["data/minecraft/datapacks/fewer/pack.mcmeta"] = `{"features":{"enabled":["trade_rebalance","minecart_improvements"]},"pack":{"description":"x"}}`
+	files["data/minecraft/datapacks/fewer/data/minecraft/tags/worldgen/biome/hills.json"] = `{"replace":true,"values":["desert"]}`
+	o := writeOptions(t, smallPack().encode(), encodeBundle(files))
+	var warnings strings.Builder
+	o.Datapacks, o.Warn = []Datapack{Experiment("fewer"), Experiment("gone")}, func(err error) { warnings.WriteString(err.Error() + "\n") }
+	d, err := Load(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "features", d.Features, []key.Key{"minecraft:vanilla", "minecraft:trade_rebalance"})
+	equal(t, "tag", d.Tags["minecraft:worldgen/biome"]["minecraft:hills"], []registry.ID{0})
+	equal(t, "warnings", warnings.String(), "datapack fewer: Gopher does not have the feature minecraft:minecart_improvements yet, so it changes nothing\n"+
+		"datapack gone: skipped, there is no such datapack\n")
+	names, metas := Experiments(d)
+	equal(t, "names", names, []string{"fewer"})
+	equal(t, "its features", FeaturesOf(metas[0]), []key.Key{"minecraft:trade_rebalance", "minecraft:minecart_improvements"})
+}

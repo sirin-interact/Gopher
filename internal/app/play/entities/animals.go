@@ -352,6 +352,8 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 		return s.useFrame(p, e, x, t.Off)
 	case *Knot:
 		return s.useKnot(p, e, t)
+	case *Cushion:
+		return s.sitDown(p, e, t)
 	case *Stand:
 		if !x.Dead() && s.useStand(p, e, x, t) {
 			return true
@@ -374,6 +376,8 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 	case st.Count <= 0:
 	case s.isItem(st, "minecraft:name_tag"):
 		return s.christen(p, e, st, use)
+	case s.scoopUp(p, e, m, t.Off, slot, st):
+		return true
 	case m.kind != nil && m.kind.eats(st):
 		return s.feed(p, e, m, st, use)
 	case s.harness(p, e, m, slot, st):
@@ -404,7 +408,7 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 			}
 			return true
 		}
-	case s.data.Items[st.Item].Entity == e.Type && slices.Contains(s.data.Entities[e.Type].Classes, "AgeableMob"):
+	case s.data.Hatches(st.Item) == e.Type && slices.Contains(s.data.Entities[e.Type].Classes, "AgeableMob"):
 		return s.hatchBeside(e, use)
 	}
 	return s.interactWith(p, e, m, t)

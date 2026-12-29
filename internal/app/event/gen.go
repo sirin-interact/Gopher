@@ -153,6 +153,13 @@ const (
 	KindBlockHears              Kind = 226
 	KindSculkBloom              Kind = 227
 	KindPlayerConfigured        Kind = 235
+	KindGuestArrival            Kind = 355
+	KindGuestGone               Kind = 356
+	KindGuestClick              Kind = 357
+	KindGuestMessage            Kind = 358
+	KindGuestPack               Kind = 359
+	KindCookieAnswer            Kind = 360
+	KindGuestSettings           Kind = 361
 	KindServerQuery             Kind = 290
 	KindLootRefill              Kind = 291
 	KindPlayerPick              Kind = 250
@@ -160,8 +167,13 @@ const (
 	KindBeaconEffect            Kind = 252
 	KindPlayerEditBook          Kind = 253
 	KindPlayerNameEntity        Kind = 254
+	KindBlockLock               Kind = 345
 	KindDataRenewed             Kind = 300
 	KindPlayerSpectate          Kind = 301
+	KindBucketEntity            Kind = 330
+	KindSmashAttack             Kind = 331
+	KindSpinAttack              Kind = 332
+	KindRiptide                 Kind = 333
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -243,6 +255,19 @@ type MapLook struct {
 	ID    int32
 	All   []int32
 	Fresh []int32
+}
+
+type Guest struct {
+	ID          int32
+	Profile     Profile
+	Address     string
+	Host        string
+	Transferred bool
+	Locale      string
+	Left        bool
+	View        int32
+	Brand       *string
+	Channels    []string
 }
 
 type PlayerJoin struct { // event 1
@@ -1661,19 +1686,68 @@ type SculkBloom struct { // event 227
 func (*SculkBloom) Kind() Kind { return KindSculkBloom }
 
 type PlayerConfigured struct { // event 235
-	Profile     Profile
-	Address     string
-	Host        string
-	Transferred bool
-	Fresh       bool
-	Locale      string
-	Left        bool
-	View        int32
-	At          Loc        // mut
-	Kick        *text.Text // mut
+	Who   Guest
+	Fresh bool
+	At    Loc        // mut
+	Kick  *text.Text // mut
 }
 
 func (*PlayerConfigured) Kind() Kind { return KindPlayerConfigured }
+
+type GuestArrival struct { // event 355
+	Who   Guest
+	Again bool
+}
+
+func (*GuestArrival) Kind() Kind { return KindGuestArrival }
+
+type GuestGone struct { // event 356
+	Who    Guest
+	Joined bool
+}
+
+func (*GuestGone) Kind() Kind { return KindGuestGone }
+
+type GuestClick struct { // event 357
+	ID   int32
+	Key  string
+	Data any
+}
+
+func (*GuestClick) Kind() Kind { return KindGuestClick }
+
+type GuestMessage struct { // event 358
+	ID      int32
+	Channel string
+	Data    []byte
+}
+
+func (*GuestMessage) Kind() Kind { return KindGuestMessage }
+
+type GuestPack struct { // event 359
+	ID     int32
+	Pack   [16]byte
+	Status uint8
+}
+
+func (*GuestPack) Kind() Kind { return KindGuestPack }
+
+type CookieAnswer struct { // event 360
+	Who  int32
+	Key  string
+	Data *[]byte
+}
+
+func (*CookieAnswer) Kind() Kind { return KindCookieAnswer }
+
+type GuestSettings struct { // event 361
+	ID     int32
+	Locale string
+	Left   bool
+	View   int32
+}
+
+func (*GuestSettings) Kind() Kind { return KindGuestSettings }
 
 type ServerQuery struct { // event 290
 	Address  string
@@ -1760,6 +1834,21 @@ type PlayerNameEntity struct { // event 254
 
 func (*PlayerNameEntity) Kind() Kind { return KindPlayerNameEntity }
 
+type BlockLock struct { // event 345
+	P       int32
+	W       int32
+	Block   geom.BlockPos
+	Key     item.Stack // mut
+	Verdict uint8      // mut
+	Said    *text.Text // mut
+	Sound   string     // mut
+	Source  uint8      // mut
+	Volume  float32    // mut
+	Pitch   float32    // mut
+}
+
+func (*BlockLock) Kind() Kind { return KindBlockLock }
+
 type DataRenewed struct { // event 300
 	Files  []byte
 	Plugin bool
@@ -1775,3 +1864,41 @@ type PlayerSpectate struct { // event 301
 }
 
 func (*PlayerSpectate) Kind() Kind { return KindPlayerSpectate }
+
+type BucketEntity struct { // event 330
+	Cancel
+	P    int32
+	ID   int32
+	It   item.Stack
+	Made item.Stack
+	Hand uint8
+}
+
+func (*BucketEntity) Kind() Kind { return KindBucketEntity }
+
+type SmashAttack struct { // event 331
+	ID     int32
+	Target int32
+	It     item.Stack
+	Usual  bool
+	Result uint8 // mut
+}
+
+func (*SmashAttack) Kind() Kind { return KindSmashAttack }
+
+type SpinAttack struct { // event 332
+	Cancel
+	ID     int32
+	Target int32
+}
+
+func (*SpinAttack) Kind() Kind { return KindSpinAttack }
+
+type Riptide struct { // event 333
+	Cancel
+	P  int32
+	It item.Stack
+	V  geom.Vec3
+}
+
+func (*Riptide) Kind() Kind { return KindRiptide }

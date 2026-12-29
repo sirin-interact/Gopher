@@ -1,0 +1,17 @@
+# Create the folder server first, so that it belongs to you. The server starts after you have agreed to the EULA in server/eula.txt.
+services:
+  gopher:
+    image: ghcr.io/sirin-interact/gopher:latest
+    user: "1000:1000"
+    restart: unless-stopped
+    stop_grace_period: 2m
+    stdin_open: true
+    tty: true
+    ports:
+      - "25565:25565"
+    volumes:
+      - ./server:/server
+    environment:
+      GOPHER_MINECRAFT: auto # or a version such as 1.21.11
+    # Options of Gopher and of the JVM for the plugins.
+    # command: ["-Xmx2G"]

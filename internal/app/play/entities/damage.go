@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -32,6 +33,7 @@ const (
 	drowning   key.Key = "minecraft:drown"
 	starving   key.Key = "minecraft:starve"
 	inWall     key.Key = "minecraft:in_wall"
+	intoWall   key.Key = "minecraft:fly_into_wall"
 	belowWorld key.Key = "minecraft:out_of_world"
 	Killed     key.Key = "minecraft:generic_kill"
 	anything   key.Key = "minecraft:generic"
@@ -152,6 +154,10 @@ func (s *Entities) Hurt(e *entity.Entity, src Source, amount float32) bool {
 		return s.hurtHanging(e, l, src, amount)
 	case *Knot:
 		return s.hurtKnot(e, src)
+	case *Cushion:
+		return s.hurtCushion(e, src, amount)
+	case *Crystal:
+		return s.hurtCrystal(e, l, src, amount)
 	case being:
 		return s.hurtLiving(e, l.living(), src, amount)
 	case thing:
@@ -188,8 +194,41 @@ func (s *Entities) hurtThing(e *entity.Entity, l thing, src Source, amount float
 	}
 	if left <= 0 {
 		s.exit(e, entity.Killed)
+		if it, ok := l.(*Item); ok {
+			s.spill(e, it.Stack)
+		}
 	}
 	return true
+}
+
+const mostSpilled = 256 // stacks
+
+// spill lets the content of a shulker box or bundle fall out that is destroyed.
+func (s *Entities) spill(e *entity.Entity, st item.Stack) {
+	var inside []item.Stack
+	slots, _ := s.part(st, containerPart).(*nbt.List)
+	for c := range compounds(slots) {
+		if one, ok := c.Compound("item"); ok {
+			if st, err := s.env.Items.Decode(one); err == nil {
+				inside = append(inside, st)
+			}
+		}
+	}
+	if s.part(st, bundlePart) != nil {
+		for range mostSpilled {
+			left, one, ok := s.env.Items.Unpack(st)
+			if !ok {
+				break
+			}
+			st, inside = left, append(inside, one)
+		}
+	}
+	l := s.Level(e)
+	for i, st := range inside {
+		if i < mostSpilled && st.Count > 0 && l != nil {
+			s.DropItem(l, e.Body.Pos, geom.Vec3{}, st, 0)
+		}
+	}
 }
 
 // worn returns the health that is left after damage.
@@ -218,14 +257,14 @@ func (s *Entities) spared(e *entity.Entity, l *Living, src *Source, h *hurt) boo
 	if l.Invulnerable && !h.ignoresInvulnerable && (by == nil || by.Mode != Creative) {
 		return true
 	}
-	if h.fire && s.Types.Info(e.Type).FireImmune || h.fall && s.data.Tagged(entityTypes, "minecraft:fall_damage_immune", e.Type) {
+	if s.spellbound(e, l, src) || h.fire && s.Types.Info(e.Type).FireImmune || h.fall && s.data.Tagged(entityTypes, "minecraft:fall_damage_immune", e.Type) {
 		return true
 	}
 	p, ok := e.Logic.(*Player)
 	if !ok {
 		return false
 	}
-	if p.Abilities.Invulnerable && !h.ignoresInvulnerable {
+	if (p.Abilities.Invulnerable || p.Away) && !h.ignoresInvulnerable {
 		return true
 	}
 	level := s.Level(e)
@@ -292,9 +331,12 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	if fresh {
 		l.pause = l.MostPause()
 	}
-	if s.shielded(e, &src, h, hit.Amount) {
+	if blocked := s.shielded(e, &src, h, hit.Amount); blocked >= hit.Amount && blocked > 0 {
 		l.lastHurt = 0
 		return false
+	} else if blocked > 0 {
+		hit.Amount -= blocked
+		l.lastHurt -= blocked
 	}
 	if p, ok := e.Logic.(*Player); ok {
 		s.WakeUp(p)
@@ -307,6 +349,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		m.mind.idle = 0
 	}
 	s.takeHealth(e, l, &src, h, countable(hit.Amount))
+	s.smarts(e, l)
 	s.noise(e, noise.Hurt)
 	if fresh {
 		s.showHit(e, l, &src, h)

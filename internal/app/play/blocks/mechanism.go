@@ -510,7 +510,15 @@ func eventNote(l *level, p pos, s state, _, _ uint8) bool {
 	case "dragon":
 		name, pitch = "imitate.ender_dragon", 1
 	}
-	l.soundFrom(records, block.Middle(p), l.b.soundNamed("minecraft:block.note_block."+name), noteReach, float32(pitch), 0)
+	sound := "minecraft:block.note_block." + name
+	if name == "custom_head" {
+		own, _ := l.b.EntityData(l.Level, block.Next(p, geom.Up)).String("note_block_sound")
+		if own == "" {
+			return true
+		}
+		sound, pitch = own, 1
+	}
+	l.soundFrom(records, block.Middle(p), l.b.soundNamed(sound), noteReach, float32(pitch), 0)
 	return true
 }
 

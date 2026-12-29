@@ -57,6 +57,8 @@ type World struct {
 	Frames cartography.Frames
 	// NoTreasure keeps maps in chests from leading somewhere.
 	NoTreasure bool
+	// NoCredits keeps those who leave the End for the first time from seeing the end of the game.
+	NoCredits bool
 	// OldTreasures lets them also lead to where somebody has been.
 	OldTreasures bool
 	// OpenSigns lets everybody use the signs near the spawn.
@@ -83,7 +85,8 @@ type Options struct {
 	Slots      world.Slots
 	Memory     func() (used, limit int64) // behind Slots
 	Log        tick.Logger
-	Version    string // of Gopher
+	Version    string        // of Gopher
+	Newer      func() string // tells about a newer release; may be nil
 
 	Data    *registry.Data
 	Codec   port.Codec
@@ -181,6 +184,7 @@ type Game struct {
 	publisher *publish.Publisher
 	boards    *boards.Boards
 	atlas     *cartography.Atlas
+	sought    sought
 	templates *templates
 	packs     *packs                    // nil when nobody keeps the datapacks
 	ambience  map[string]map[string]any // attributes of dimensions and biomes, by folder and name

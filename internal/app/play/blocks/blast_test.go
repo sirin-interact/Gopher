@@ -275,6 +275,37 @@ func TestExplosionAndToughBlocks(t *testing.T) {
 	}
 }
 
+func TestGustsWorkBlocks(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		w := &heardBlast{}
+		s := sceneOf(t, d, "minecraft:overworld", func(e *Env) { e.Listener = w }).floor()
+		s.put(p3(2, 1, 0), "oak_door[half=lower,facing=east]")
+		s.put(p3(2, 2, 0), "oak_door[half=upper,facing=east]")
+		s.put(p3(-2, 1, 0), "lever[face=floor]")
+		s.put(p3(0, 1, 2), "oak_button[face=floor]")
+		s.put(p3(0, 1, -2), "candle[lit=true]")
+		s.put(p3(1, 1, 1), "short_grass")
+		s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: 0.5, Y: 1.5, Z: 0.5}, Power: 3, Spares: true, Gust: 1, Works: true, Walls: []registry.ID{d.ID("minecraft:block", "minecraft:bedrock")}})
+		got := [6]bool{s.is(p3(2, 1, 0), block.Open), s.is(p3(2, 2, 0), block.Open), s.is(p3(-2, 1, 0), block.Powered), s.is(p3(0, 1, 2), block.Powered), s.is(p3(0, 1, -2), block.Lit), s.name(p3(1, 1, 1)) == "short_grass"}
+		if want := [6]bool{true, true, true, true, false, true}; got != want {
+			t.Errorf("door, lever, button, candle and grass are %v, want %v", got, want)
+		}
+		if w.how != WorksBlocks {
+			t.Errorf("the listener hears of the kind %d", w.how)
+		}
+	})
+}
+
+type heardBlast struct {
+	Quiet
+	how BlastKind
+}
+
+func (w *heardBlast) Exploding(b *Blast) bool {
+	w.how = b.How
+	return true
+}
+
 type watcher struct {
 	Quiet
 	blast *Blast

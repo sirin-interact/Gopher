@@ -2,6 +2,8 @@
 package noise
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -66,6 +68,12 @@ var names = [events]key.Key{
 	UseFinish: "item_interact_finish", UseStart: "item_interact_start", Lightning: "lightning_strike", NoteBlock: "note_block_play", PrimeFuse: "prime_fuse",
 	Land: "projectile_land", Shoot: "projectile_shoot", SensorClicks: "sculk_sensor_tendrils_clicking", Shear: "shear", Shriek: "shriek", Splash: "splash",
 	Step: "step", Swim: "swim", Teleport: "teleport", Unequip: "unequip",
+}
+
+// Named returns the event with a name, or false when nobody here makes it.
+func Named(name key.Key) (Event, bool) {
+	i := slices.IndexFunc(names[:], func(n key.Key) bool { return "minecraft:"+n == name })
+	return Event(max(i, 0)), i >= 0
 }
 
 // Table returns the number of each event in the registry of a version, None for those that it does not have.

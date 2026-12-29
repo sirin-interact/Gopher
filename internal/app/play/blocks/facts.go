@@ -29,6 +29,7 @@ func (b *Blocks) learnForms() {
 	if b.soaks == nil {
 		b.soaks = b.table.NewSet()
 	}
+	b.webs = b.table.Class("WebBlock")
 	b.enders = b.table.Class("EnderChestBlock")
 	b.unsung = b.table.Class("FlowerPotBlock", "CampfireBlock", "JukeboxBlock", "RespawnAnchorBlock")
 	b.learnBeings()

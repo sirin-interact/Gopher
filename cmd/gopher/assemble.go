@@ -106,6 +106,7 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 			if far != nil {
 				go far.serve(ctx, s.log)
 			}
+			go s.lookForUpdates(ctx)
 			if asked != nil {
 				go s.answerQueries(ctx, asked, g, links.door())
 			}
@@ -192,7 +193,9 @@ func (s *site) openLinks() (l *links, err error) {
 	if l.encoder, err = frame.NewEncoder(level); err != nil {
 		return nil, err
 	}
-	door, err := login.New(s.loginOptions())
+	o := s.loginOptions()
+	o.Codec = l.codec
+	door, err := login.New(o)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +313,7 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 	}
 	o := game.Options{
 		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Reload: s.reload, Clock: clock.Now, Pool: s.pool, Background: s.background,
-		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Data: s.data,
+		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Newer: s.newer, Data: s.data,
 		Memory: s.memory,
 		Levels: helped{f.level, s.helper, s.guests, lands, s.log, &root{}, convert}, Chunks: f.chunks, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
 		Sessions: session.Settings{

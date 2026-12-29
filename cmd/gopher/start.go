@@ -21,6 +21,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/platform/log"
 	"github.com/sirin-interact/gopher/internal/platform/mem"
 	"github.com/sirin-interact/gopher/internal/platform/proc"
+	"golang.org/x/term"
 )
 
 // Panels look for this sentence.
@@ -35,9 +36,26 @@ type terminal struct {
 	signals chan os.Signal
 	version string // of Minecraft
 	remarks remarks
+	again   bool // start once more after the end
+	unread  bool // the last words are for the operator, who may not have seen them
 }
 
-func start(line cli.Line) int {
+const readingTime = 10 * time.Minute
+
+// waitForReader keeps a window open that would close with this process. Nobody can read there why the server did not start.
+func (t *terminal) waitForReader() {
+	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) || !proc.OwnsWindow() {
+		return
+	}
+	t.logger.Infof("Press Enter to close this window")
+	select {
+	case <-t.screen.Lines():
+	case <-t.signals:
+	case <-time.After(readingTime):
+	}
+}
+
+func start(line cli.Line) (code int, again bool) {
 	t := terminal{began: clock.Now(), signals: make(chan os.Signal, 8)}
 	signal.Ignore(syscall.SIGPIPE) // a panel that goes away must not take the server with it
 	signal.Notify(t.signals, stopSignals()...)
@@ -49,11 +67,16 @@ func start(line cli.Line) int {
 			}
 		},
 	})
-	defer t.screen.Close()
+	defer func() {
+		_ = t.screen.Close()
+		if t.again {
+			t.screen.Release()
+		}
+	}()
 	var err error
 	if t.output, err = log.Open("logs", t.screen, t.screen.Colour()); err != nil {
 		fmt.Fprintf(t.screen, "gopher: %v\n", err)
-		return exitFailed
+		return exitFailed, false
 	}
 	defer t.output.Close()
 	t.logger = t.output.Logger()
@@ -68,12 +91,14 @@ func start(line cli.Line) int {
 	for _, note := range line.Notes {
 		t.logger.Warnf("%s", note)
 	}
-	code, err := boot(line, &t)
-	if err != nil {
+	if code, err = boot(line, &t); err != nil {
 		t.logger.Errorf("The server could not start: %v", err)
-		return exitFailed
+		code = exitFailed
 	}
-	return code
+	if t.unread || code == exitFailed {
+		t.waitForReader()
+	}
+	return code, t.again
 }
 
 // boot also ends without an error when the operator asked for less than a running server or has not agreed to the EULA.
@@ -109,6 +134,7 @@ func boot(line cli.Line, t *terminal) (code int, err error) {
 	}
 	if agreed = agreed || line.EULA; !agreed && needsEULA {
 		t.logger.Infof(eulaMessage)
+		t.unread = true
 		return exitOK, nil
 	}
 	plugins, err := hasPlugins(line)

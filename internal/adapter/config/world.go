@@ -32,6 +32,7 @@ type World struct {
 	TNTSwims      bool
 	Knockback     bool // of explosions, for beings
 	TreasureMaps  bool
+	EndCredits    bool
 	OldTreasures  bool // maps also lead to where somebody has been
 	Refills       Refills
 	Seeds         Seeds
@@ -229,6 +230,7 @@ func (s *settings) world(server Properties) World {
 		TNTSwims:      !s.flag("fixes.prevent-tnt-from-moving-in-water", false),
 		Knockback:     !s.flag("environment.disable-explosion-knockback", false),
 		TreasureMaps:  s.flag("environment.treasure-maps.enabled", true),
+		EndCredits:    !s.flag("misc.disable-end-credits", false),
 		OldTreasures:  s.choice("environment.treasure-maps.find-already-discovered.loot-tables", 0, byGame, "true", "false") == 1,
 		Refills: Refills{
 			Enabled:       s.flag("lootables.auto-replenish", false),

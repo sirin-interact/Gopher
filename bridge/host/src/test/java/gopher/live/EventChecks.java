@@ -66,8 +66,9 @@ import org.bukkit.plugin.RegisteredListener;
 
 /** The way of events from the core to plugins and back. */
 final class EventChecks {
-    /** The host deals with these itself. */
-    private static final Set<Integer> NOT_FOR_LISTENERS = Set.of(Events.PluginMessage.NUMBER, Events.MapRender.NUMBER);
+    /** The host deals with these itself, or they are about somebody whom it does not know here, see GuestChecks. */
+    private static final Set<Integer> NOT_FOR_LISTENERS = Set.of(Events.PluginMessage.NUMBER, Events.MapRender.NUMBER, Events.GuestGone.NUMBER,
+            Events.GuestClick.NUMBER, Events.GuestMessage.NUMBER, Events.GuestPack.NUMBER, Events.GuestSettings.NUMBER, Events.CookieAnswer.NUMBER);
 
     /** Only for servers that tick each region on a thread of its own. */
     private static final Set<String> ELSEWHERE = Set.of("io.papermc.paper.threadedregions.RegionizedServerInitEvent");
@@ -121,7 +122,7 @@ final class EventChecks {
             if (kind.number() == Events.DataRenewed.NUMBER) { // needs a real bundle, see dataIsRenewed
                 continue;
             }
-            if (kind.number() == Events.PlayerOpenSign.NUMBER || kind.number() == Events.LootRefill.NUMBER // need the block entities of a real pack
+            if (kind.number() == Events.PlayerOpenSign.NUMBER || kind.number() == Events.LootRefill.NUMBER || kind.number() == Events.BlockLock.NUMBER // need the block entities of a real pack
                     || lacksLecterns(kind)) {
                 continue;
             }

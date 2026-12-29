@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -17,6 +18,13 @@ type Boat struct {
 
 	reins
 	place afloat
+	storm storm
+}
+
+// storm is what a bubble column does to a boat: it rocks for some time, and then sinks or flies up.
+type storm struct {
+	left int32 // ticks
+	down bool
 }
 
 // afloat says where a boat is.
@@ -40,6 +48,11 @@ const (
 	boatPush    = 0.05
 	rowedFor    = 20 // ticks without word from the client until the boat moves by itself
 	surfaceGap  = 0.001
+
+	stormLasts = 60 // ticks
+	stormSinks = 0.7
+	stormLifts = 0.6
+	stormFlies = 2.7 // with a player
 )
 
 var (
@@ -80,6 +93,9 @@ func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	if w.room.void(b.Pos.Y) {
 		return append(dst, removeLater(e.ID))
 	}
+	if x.shaken(w, e, b) {
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { w.s.toss(e, x.storm.down) }})
+	}
 	if x.noticed = w.notice(b); x.rowed(w, e) {
 		b.Vel = geom.Vec3{}
 		if x.noticed {
@@ -100,6 +116,54 @@ func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
 	}
 	return dst
+}
+
+// shaken counts the time in a bubble column, and is true when that is over.
+func (x *Boat) shaken(w *worker, e *entity.Entity, b *entity.Body) bool {
+	in, down := false, false
+	if x.place == onWater || x.place == underWater || len(e.Riders) > 0 {
+		for p := range within(b.Box()).all() {
+			state, _ := w.room.Blocks.Get(p)
+			t := &w.s.touches[w.s.data.States[state].Block]
+			if t.kind != bubbles {
+				continue
+			}
+			if above, _ := w.room.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y + 1, Z: p.Z}); w.s.open(above) {
+				in, down = true, w.s.value(state, t.only) == "true"
+			}
+		}
+	}
+	if !in {
+		x.storm = storm{}
+		return false
+	}
+	if x.storm.left == 0 {
+		x.storm.left = stormLasts
+	}
+	x.storm.left--
+	x.storm.down = down
+	return x.storm.left == 0
+}
+
+// toss ends the storm around a boat.
+func (s *Entities) toss(e *entity.Entity, down bool) {
+	if !alive(e) || s.roomOf(e) == nil {
+		return
+	}
+	v := e.Body.Vel
+	if down {
+		v.Y -= stormSinks
+		for _, id := range slices.Clone(e.Riders) {
+			if rider := s.roomOf(e).ents.ByID(id); rider != nil {
+				s.Dismount(rider)
+			}
+		}
+	} else if v.Y = stormLifts; slices.ContainsFunc(e.Riders, func(id entity.ID) bool { return isPlayerEntity(s.roomOf(e).ents.ByID(id)) }) {
+		v.Y = stormFlies
+	}
+	if alive(e) {
+		s.SetVelocity(e, v)
+	}
 }
 
 // rowed reports whether the client of a player moves the boat.
@@ -222,6 +286,9 @@ func (x *Boat) save(_ *Entities, _ *entity.Entity, c *nbt.Compound) { x.cargo.sa
 
 func (x *Boat) settle(s *Entities, e *entity.Entity) {
 	x.show(s, e)
+	if s.known.storm != entity.NoSlot {
+		e.SetInt(s.known.storm, x.storm.left)
+	}
 	if len(e.Riders) == 0 {
 		x.paddle(s, e, false, false)
 	}

@@ -72,7 +72,8 @@ type Datapack struct {
 	Name        string // file/ and the name of the file, the plugin and its name for it, or one that comes with the game
 	Description text.Text
 	Source      PackSource
-	Problem     string // why it cannot be used, empty when it can
+	Problem     string    // why it cannot be used, empty when it can
+	Features    []key.Key // of an experiment
 
 	// What a plugin wants for its own: Always counts at every start, whatever somebody has chosen before. Bottom comes before the
 	// others of the world instead of after them, and with Fixed it goes back to its place at every start.

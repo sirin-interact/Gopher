@@ -1,20 +1,17 @@
 package plugapi
 
 import (
-	"context"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
-	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
-	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // idOfPlayer returns nobody for nil.
@@ -416,28 +413,4 @@ func (c crowd) begin(name string, to *session.Place, wanted Loc) {
 		return
 	}
 	*to = next
-}
-
-func (c crowd) Arriving(ctx context.Context, a port.LoginAttempt, set in.Settings, fresh bool, find func() (session.Place, error)) (func(*session.Place), text.Text, error) {
-	if !c.bus.Wants(event.KindPlayerConfigured) {
-		return nil, text.Text{}, nil
-	}
-	place, err := find()
-	if err != nil || place.Level == nil {
-		return nil, text.Text{}, err
-	}
-	x := event.PlayerConfigured{Profile: profileOf(a.Profile), Address: a.Remote.String(), Host: a.Host, Transferred: a.Transferred, Fresh: fresh,
-		Locale: set.Locale, Left: set.LeftHanded, View: int32(set.ViewDistance),
-		At: at(int32(place.Level.Index), place.Pos, place.Rot)}
-	before := x.At
-	if err := c.bus.FireAsync(ctx, &x); err != nil {
-		return nil, text.Text{}, err
-	}
-	if x.Kick != nil {
-		return nil, *x.Kick, nil
-	}
-	if x.At == before {
-		return nil, text.Text{}, nil
-	}
-	return func(to *session.Place) { c.begin(a.Profile.Name, to, x.At) }, text.Text{}, nil
 }

@@ -46,6 +46,10 @@ type Env struct {
 	Active func(*tick.Level, geom.ChunkPos) bool
 	// Travel takes a player to another place together with its client. Nil lets the entities move it alone.
 	Travel func(p *Player, to Place, cause string) bool
+	// Call runs a function for an entity. It may be nil.
+	Call func(e *entity.Entity, function key.Key)
+	// Seek finds the nearest structure with a tag and calls done with its place, or nil, on the tick goroutine some time later. It may be nil.
+	Seek func(l *tick.Level, from geom.BlockPos, tag key.Key, done func(*geom.BlockPos))
 	// Framed hears of every item frame that comes into a level with an item or gets another one. It may be nil.
 	Framed func(e *entity.Entity, st item.Stack)
 	// Parting gives a player who is about to die what it holds in its windows. It may be nil.
@@ -87,6 +91,8 @@ type Sky interface {
 // Ground changes blocks and lets everything around react to it. It returns false when nothing changed.
 type Ground interface {
 	Change(l *tick.Level, at geom.BlockPos, to registry.State) bool
+	// Form lets a being turn a block into another one. sculk hears an event of the name unless it is empty.
+	Form(l *tick.Level, at geom.BlockPos, to registry.State, by *entity.Entity, event key.Key) bool
 	// Measured lets the comparators around a place look again.
 	Measured(l *tick.Level, at geom.BlockPos)
 }
@@ -107,6 +113,8 @@ type Feeling interface {
 	Siphon(l *tick.Level, cart *entity.Entity) bool
 	// Kindle lights a fire at a place that is empty.
 	Kindle(l *tick.Level, at geom.BlockPos, by *entity.Entity)
+	// Douse puts out the fire, candle or campfire at a place.
+	Douse(l *tick.Level, at geom.BlockPos, by *entity.Entity)
 	// Discharge lets lightning hit a block: rods give power and copper gets its color back.
 	Discharge(l *tick.Level, at geom.BlockPos, bolt *entity.Entity)
 	// Scorch lights the fires of lightning, at a place and as many more around it, and counts them.
@@ -149,13 +157,15 @@ type Entities struct {
 	locks     []entity.Slot // of babies that never grow up
 	breeds    map[registry.ID]*breed
 	classes   map[string][]registry.ID // entity types that extend a class
+	warmed    []bool                   // never freeze, by entity type
 	lawn      []bool                   // grass, by block
 	fodder    []bool                   // what sheep eat, by block
 	tracks    map[registry.State]*track
-	carriers  []registry.ID // entity types that carry something
-	jobs      []registry.ID // professions that blocks lead to, by block
-	habitats  []habitat     // by biome
-	largest   int32         // most beings of a kind that appear together
+	carriers  []registry.ID               // entity types that carry something
+	buckets   map[registry.ID]registry.ID // items that beings of a type fit into
+	jobs      []registry.ID               // professions that blocks lead to, by block
+	habitats  []habitat                   // by biome
+	largest   int32                       // most beings of a kind that appear together
 	rolling   loot.Context
 	parts     [][]any          // components of the plain items, by item and part
 	remedies  []remedy         // by status effect
@@ -232,6 +242,7 @@ func New(env Env) (*Entities, error) {
 	s.readGear()
 	s.readParts()
 	s.readTouches()
+	s.readFrost()
 	s.readKinds()
 	s.readHerds()
 	s.readEffects()
@@ -240,6 +251,7 @@ func New(env Env) (*Entities, error) {
 	s.readStands()
 	s.readTracks()
 	s.readJobs()
+	s.readBuckets()
 	if err := s.readBreeds(); err != nil {
 		return nil, fmt.Errorf("animals of version %s: %w", env.Data.Version.Name, err)
 	}
@@ -255,6 +267,7 @@ func (s *Entities) Renew() {
 	s.terrain.Renew()
 	s.readDamageTypes()
 	s.readTouches()
+	s.readFrost()
 	s.readEffects()
 	if s.feeling != nil {
 		s.SetFeeling(s.feeling)

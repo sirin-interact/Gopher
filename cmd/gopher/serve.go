@@ -71,10 +71,13 @@ type site struct {
 	packets    *rawpipe.Hub     // nil without plugins
 	game       *game.Game       // belongs to the tick goroutine
 	running    atomic.Bool      // ticks have begun
-	returns    atomic.Bool      // the script for a restart runs at the end
-	left       atomic.Bool      // it does already
+	returns    atomic.Bool      // somebody asked for a restart
+	again      atomic.Bool      // this program starts once more in its place
+	left       atomic.Bool      // the script for a restart runs already
 	returning  atomic.Pointer[comeback]
 	adopt      func(*config.Config) error // takes over other settings, on the tick goroutine
+
+	news atomic.Pointer[string] // about a newer release of Gopher
 }
 
 // serve runs the server until it is told to stop and returns the exit code.
@@ -90,6 +93,11 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	if s.arena, err = offheap.New[world.Class, world.Ref](plan.ArenaLimit(), shares.ArenaResized); err != nil {
 		return 0, err
 	}
+	defer func() {
+		if t.again && runtime.GOOS == "windows" { // where this process waits for the next one
+			_ = s.arena.Close()
+		}
+	}()
 	phase, helpers := work.Split(runtime.GOMAXPROCS(0))
 	s.helpers, s.pool = helpers, work.NewPool(phase)
 	defer s.pool.Close()
@@ -131,7 +139,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 			if s.line.SafeMode {
 				s.log.Warnf("The datapacks of the world are left out, because --safeMode is in the start line. Dimensions and land of theirs are missing until the next start")
 			}
-			s.shelf = &datapacks{pack: s.pack, dir: levelDir(s.settings), safe: s.line.SafeMode}
+			s.shelf = &datapacks{pack: s.pack, dir: levelDir(s.settings), safe: s.line.SafeMode, initial: [2][]string{settings.InitialPacks, settings.InitialOff}}
 			if err := s.readData(); err != nil {
 				return err
 			}
@@ -156,6 +164,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 	go readCommands(t.screen.Lines(), s.execute)
 	code = s.server.Run(context.Background())
 	s.comeBack(code)
+	t.again = s.again.Load()
 	return code, nil
 }
 

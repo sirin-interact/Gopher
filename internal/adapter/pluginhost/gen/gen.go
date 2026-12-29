@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x796d3a0bde48efcf
+const Schema uint64 = 0xb8509a0d4f044023
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -819,6 +819,19 @@ func readPackInfo(args *msg.Reader) (v plugapi.PackInfo) {
 	return v
 }
 
+func writeWebLink(res *msg.Writer, v plugapi.WebLink) {
+	res.U8(v.Kind)
+	writeOpt(res, v.Title, (*msg.Writer).Text)
+	res.Str(v.Url)
+}
+
+func readWebLink(args *msg.Reader) (v plugapi.WebLink) {
+	v.Kind = args.U8()
+	v.Title = readOpt(args, (*msg.Reader).Text)
+	v.Url = args.Str()
+	return v
+}
+
 func writeEffectState(res *msg.Writer, v plugapi.EffectState) {
 	res.I32(v.Type)
 	res.I32(v.Ticks)
@@ -860,7 +873,34 @@ func readMapLook(args *msg.Reader) (v plugapi.MapLook) {
 	return v
 }
 
-var ops = [785]Op{
+func writeGuest(res *msg.Writer, v plugapi.Guest) {
+	res.I32(v.ID)
+	writeProfile(res, v.Profile)
+	res.Str(v.Address)
+	res.Str(v.Host)
+	res.Bool(v.Transferred)
+	res.Str(v.Locale)
+	res.Bool(v.Left)
+	res.I32(v.View)
+	writeOpt(res, v.Brand, (*msg.Writer).Str)
+	writeList(res, v.Channels, (*msg.Writer).Str)
+}
+
+func readGuest(args *msg.Reader) (v plugapi.Guest) {
+	v.ID = args.I32()
+	v.Profile = readProfile(args)
+	v.Address = args.Str()
+	v.Host = args.Str()
+	v.Transferred = args.Bool()
+	v.Locale = args.Str()
+	v.Left = args.Bool()
+	v.View = args.I32()
+	v.Brand = readOpt(args, (*msg.Reader).Str)
+	v.Channels = readList(args, 4, (*msg.Reader).Str)
+	return v
+}
+
+var ops = [812]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -1092,6 +1132,18 @@ var ops = [785]Op{
 	704: {Name: "data.packs", Thread: Sync, Oneway: false, run: opDataPacks},
 	705: {Name: "data.enable", Thread: Main, Oneway: false, run: opDataEnable},
 	740: {Name: "server.restart", Thread: Free, Oneway: true, run: opServerRestart},
+	800: {Name: "guest.dialog", Thread: Free, Oneway: true, run: opGuestDialog},
+	801: {Name: "guest.pack", Thread: Free, Oneway: true, run: opGuestPack},
+	802: {Name: "guest.payload", Thread: Free, Oneway: true, run: opGuestPayload},
+	803: {Name: "guest.close", Thread: Free, Oneway: true, run: opGuestClose},
+	804: {Name: "guest.clearChat", Thread: Free, Oneway: true, run: opGuestClearChat},
+	805: {Name: "guest.release", Thread: Free, Oneway: true, run: opGuestRelease},
+	806: {Name: "who.storeCookie", Thread: Free, Oneway: true, run: opWhoStoreCookie},
+	807: {Name: "who.askCookie", Thread: Free, Oneway: true, run: opWhoAskCookie},
+	808: {Name: "who.transfer", Thread: Free, Oneway: true, run: opWhoTransfer},
+	809: {Name: "who.links", Thread: Free, Oneway: true, run: opWhoLinks},
+	810: {Name: "who.details", Thread: Free, Oneway: true, run: opWhoDetails},
+	811: {Name: "player.reconfigure", Thread: Main, Oneway: false, run: opPlayerReconfigure},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -3896,6 +3948,126 @@ func opServerRestart(core plugapi.Core, args *msg.Reader, res *msg.Writer) error
 	return err
 }
 
+func opGuestDialog(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, d := args.I32(), args.NBT()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.GuestDialog(id, d)
+	res.Reset()
+	return err
+}
+
+func opGuestPack(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, pack, url, sha1, forced, prompt := args.I32(), args.UUID(), args.Str(), args.Str(), args.Bool(), readOpt(args, (*msg.Reader).Text)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.GuestPack(id, pack, url, sha1, forced, prompt)
+	res.Reset()
+	return err
+}
+
+func opGuestPayload(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, channel, data := args.I32(), args.Str(), args.Bytes()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.GuestPayload(id, channel, data)
+	res.Reset()
+	return err
+}
+
+func opGuestClose(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, why := args.I32(), args.Text()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.GuestClose(id, why)
+	res.Reset()
+	return err
+}
+
+func opGuestClearChat(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.GuestClearChat(id)
+	res.Reset()
+	return err
+}
+
+func opGuestRelease(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.GuestRelease(id)
+	res.Reset()
+	return err
+}
+
+func opWhoStoreCookie(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	who, key, data := args.I32(), args.Str(), args.Bytes()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.WhoStoreCookie(who, key, data)
+	res.Reset()
+	return err
+}
+
+func opWhoAskCookie(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	who, key := args.I32(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.WhoAskCookie(who, key)
+	res.Reset()
+	return err
+}
+
+func opWhoTransfer(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	who, host, port := args.I32(), args.Str(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.WhoTransfer(who, host, port)
+	res.Reset()
+	return err
+}
+
+func opWhoLinks(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	who, links := args.I32(), readList(args, 6, readWebLink)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.WhoLinks(who, links)
+	res.Reset()
+	return err
+}
+
+func opWhoDetails(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	who, titles, texts := args.I32(), readList(args, 4, (*msg.Reader).Str), readList(args, 4, (*msg.Reader).Str)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.WhoDetails(who, titles, texts)
+	res.Reset()
+	return err
+}
+
+func opPlayerReconfigure(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.PlayerReconfigure(p)
+	res.Reset()
+	return err
+}
+
 const (
 	CallBoot         uint16 = 1
 	CallLoad         uint16 = 2
@@ -4154,7 +4326,7 @@ func (c Client) Generator(key string, name string, wanted string) (*string, erro
 	return ret, c.T.End(args)
 }
 
-var events = [302]Event{
+var events = [362]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -4298,6 +4470,13 @@ var events = [302]Event{
 	226: {Name: "BlockHears", Async: false, write: eventBlockHears, read: answerBlockHears},
 	227: {Name: "SculkBloom", Async: false, write: eventSculkBloom, read: answerSculkBloom},
 	235: {Name: "PlayerConfigured", Async: true, write: eventPlayerConfigured, read: answerPlayerConfigured},
+	355: {Name: "GuestArrival", Async: true, write: eventGuestArrival, read: answerGuestArrival},
+	356: {Name: "GuestGone", Async: false, write: eventGuestGone, read: answerGuestGone},
+	357: {Name: "GuestClick", Async: false, write: eventGuestClick, read: answerGuestClick},
+	358: {Name: "GuestMessage", Async: false, write: eventGuestMessage, read: answerGuestMessage},
+	359: {Name: "GuestPack", Async: false, write: eventGuestPack, read: answerGuestPack},
+	360: {Name: "CookieAnswer", Async: false, write: eventCookieAnswer, read: answerCookieAnswer},
+	361: {Name: "GuestSettings", Async: false, write: eventGuestSettings, read: answerGuestSettings},
 	290: {Name: "ServerQuery", Async: true, write: eventServerQuery, read: answerServerQuery},
 	291: {Name: "LootRefill", Async: false, write: eventLootRefill, read: answerLootRefill},
 	250: {Name: "PlayerPick", Async: false, write: eventPlayerPick, read: answerPlayerPick},
@@ -4305,8 +4484,13 @@ var events = [302]Event{
 	252: {Name: "BeaconEffect", Async: false, write: eventBeaconEffect, read: answerBeaconEffect},
 	253: {Name: "PlayerEditBook", Async: false, write: eventPlayerEditBook, read: answerPlayerEditBook},
 	254: {Name: "PlayerNameEntity", Async: false, write: eventPlayerNameEntity, read: answerPlayerNameEntity},
+	345: {Name: "BlockLock", Async: false, write: eventBlockLock, read: answerBlockLock},
 	300: {Name: "DataRenewed", Async: false, write: eventDataRenewed, read: answerDataRenewed},
 	301: {Name: "PlayerSpectate", Async: false, write: eventPlayerSpectate, read: answerPlayerSpectate},
+	330: {Name: "BucketEntity", Async: false, write: eventBucketEntity, read: answerBucketEntity},
+	331: {Name: "SmashAttack", Async: false, write: eventSmashAttack, read: answerSmashAttack},
+	332: {Name: "SpinAttack", Async: false, write: eventSpinAttack, read: answerSpinAttack},
+	333: {Name: "Riptide", Async: false, write: eventRiptide, read: answerRiptide},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -7693,14 +7877,8 @@ func eventPlayerConfigured(res *msg.Writer, ev event.Event) bool {
 	if !ok {
 		return false
 	}
-	writeProfile(res, e.Profile)
-	res.Str(e.Address)
-	res.Str(e.Host)
-	res.Bool(e.Transferred)
+	writeGuest(res, e.Who)
 	res.Bool(e.Fresh)
-	res.Str(e.Locale)
-	res.Bool(e.Left)
-	res.I32(e.View)
 	writeLoc(res, e.At)
 	writeOpt(res, e.Kick, (*msg.Writer).Text)
 	return true
@@ -7721,6 +7899,117 @@ func answerPlayerConfigured(args *msg.Reader, ev event.Event) error {
 		*e = next
 	}
 	return err
+}
+
+func eventGuestArrival(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.GuestArrival)
+	if !ok {
+		return false
+	}
+	writeGuest(res, e.Who)
+	res.Bool(e.Again)
+	return true
+}
+
+func answerGuestArrival(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventGuestGone(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.GuestGone)
+	if !ok {
+		return false
+	}
+	writeGuest(res, e.Who)
+	res.Bool(e.Joined)
+	return true
+}
+
+func answerGuestGone(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventGuestClick(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.GuestClick)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.Str(e.Key)
+	writeOptNBT(res, e.Data)
+	return true
+}
+
+func answerGuestClick(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventGuestMessage(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.GuestMessage)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.Str(e.Channel)
+	res.Bytes(e.Data)
+	return true
+}
+
+func answerGuestMessage(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventGuestPack(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.GuestPack)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.UUID(e.Pack)
+	res.U8(e.Status)
+	return true
+}
+
+func answerGuestPack(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventCookieAnswer(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.CookieAnswer)
+	if !ok {
+		return false
+	}
+	res.I32(e.Who)
+	res.Str(e.Key)
+	writeOpt(res, e.Data, (*msg.Writer).Bytes)
+	return true
+}
+
+func answerCookieAnswer(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventGuestSettings(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.GuestSettings)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.Str(e.Locale)
+	res.Bool(e.Left)
+	res.I32(e.View)
+	return true
+}
+
+func answerGuestSettings(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
 }
 
 func eventServerQuery(res *msg.Writer, ev event.Event) bool {
@@ -7956,6 +8245,56 @@ func answerPlayerNameEntity(args *msg.Reader, ev event.Event) error {
 	return err
 }
 
+func eventBlockLock(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.BlockLock)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.Item(e.Key)
+	res.U8(e.Verdict)
+	writeOpt(res, e.Said, (*msg.Writer).Text)
+	res.Str(e.Sound)
+	res.U8(e.Source)
+	res.F32(e.Volume)
+	res.F32(e.Pitch)
+	return true
+}
+
+func answerBlockLock(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x7f)
+	e := ev.(*event.BlockLock)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Key = args.Item()
+	}
+	if changed&0x2 != 0 {
+		next.Verdict = args.U8()
+	}
+	if changed&0x4 != 0 {
+		next.Said = readOpt(args, (*msg.Reader).Text)
+	}
+	if changed&0x8 != 0 {
+		next.Sound = args.Str()
+	}
+	if changed&0x10 != 0 {
+		next.Source = args.U8()
+	}
+	if changed&0x20 != 0 {
+		next.Volume = args.F32()
+	}
+	if changed&0x40 != 0 {
+		next.Pitch = args.F32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
 func eventDataRenewed(res *msg.Writer, ev event.Event) bool {
 	e, ok := ev.(*event.DataRenewed)
 	if !ok {
@@ -7995,4 +8334,80 @@ func answerPlayerSpectate(args *msg.Reader, ev event.Event) error {
 	}
 	e.Cancelled = changed>>31 != 0
 	return err
+}
+
+func eventBucketEntity(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.BucketEntity)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.ID)
+	res.Item(e.It)
+	res.Item(e.Made)
+	res.U8(e.Hand)
+	return true
+}
+
+func answerBucketEntity(args *msg.Reader, ev event.Event) error {
+	ev.(*event.BucketEntity).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventSmashAttack(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.SmashAttack)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Target)
+	res.Item(e.It)
+	res.Bool(e.Usual)
+	res.U8(e.Result)
+	return true
+}
+
+func answerSmashAttack(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.SmashAttack)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Result = args.U8()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
+func eventSpinAttack(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.SpinAttack)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Target)
+	return true
+}
+
+func answerSpinAttack(args *msg.Reader, ev event.Event) error {
+	ev.(*event.SpinAttack).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventRiptide(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.Riptide)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Item(e.It)
+	res.Vec(e.V)
+	return true
+}
+
+func answerRiptide(args *msg.Reader, ev event.Event) error {
+	ev.(*event.Riptide).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
 }

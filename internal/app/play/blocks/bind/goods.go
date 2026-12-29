@@ -112,7 +112,40 @@ func (g *Goods) Prepare(d *registry.Data) (fresh *Goods, take func(), err error)
 }
 
 func (g *Goods) StackSize(s item.Stack) int32 { return g.Items.StackSize(s) }
-func (g *Goods) FitsInBox(s item.Stack) bool  { return g.Items.FitsInContainers(s) }
+
+func (g *Goods) Compost(s item.Stack) (registry.Compost, bool) {
+	t := g.Items.Types.Compostable
+	if like := g.Items.Like(s, t); like != registry.None {
+		return g.Items.Data.Compost(like)
+	}
+	own, _ := g.Items.Get(s, t)
+	about, _ := own.(*nbt.Compound)
+	layers, _ := about.Int32("layers")
+	return registry.Compost{Item: s.Item, Chance: 1, Layers: layers}, layers > 0
+}
+
+// Unlocks reports whether an item is the key of a lock in its saved form. What nobody understands stays shut.
+func (g *Goods) Unlocks(lock any, key item.Stack) bool {
+	fits, err := g.Loot.Key(lock)
+	return err == nil && fits(key)
+}
+
+func (g *Goods) Dispense(s item.Stack) *registry.Dispense {
+	like := g.Items.Like(s, g.Items.Types.DispenseBehavior)
+	if all := g.Items.Data.Dispense; like != registry.None && int(like) < len(all) {
+		return &all[like]
+	}
+	return nil
+}
+
+func (g *Goods) Transformer(s item.Stack) string {
+	if like := g.Items.Like(s, g.Items.Types.BlockTransformer); like != registry.None {
+		return g.Items.Data.Items[like].Transformer
+	}
+	return ""
+}
+
+func (g *Goods) FitsInBox(s item.Stack) bool { return g.Items.FitsInContainers(s) }
 
 func (g *Goods) Tool(s item.Stack) blocks.Tool {
 	if s.Empty() {
@@ -388,6 +421,8 @@ func (g *Goods) Imprint(s item.Stack, bare bool) *nbt.Compound {
 			data.Put("patterns", v.Data)
 		case "minecraft:profile":
 			data.Put("profile", v.Data)
+		case "minecraft:lock":
+			data.Put("lock", v.Data)
 		case "minecraft:pot_decorations":
 			data.Put("sherds", v.Data)
 		case "minecraft:bees":
@@ -675,6 +710,8 @@ func (g *Goods) kept(e *world.BlockEntity, t registry.ID) (any, bool) {
 		return from("sherds")
 	case types.Bees:
 		return from("bees")
+	case types.Lock:
+		return from("lock")
 	}
 	if g.Items.Name("minecraft:data_component_type", t) == "minecraft:profile" {
 		return from("profile")

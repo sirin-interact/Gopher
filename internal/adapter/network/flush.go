@@ -153,6 +153,13 @@ func (l *link) collect() *buf.Frame {
 }
 
 func (l *link) gather() *buf.Frame {
+	if !l.begun { // the login goes first
+		if l.tick == nil {
+			return nil
+		}
+		l.begun = true
+		l.ready, l.tick = joined(l.ready, l.tick), nil
+	}
 	l.ready = joined(joined(l.ready, l.side), l.tick)
 	l.side, l.tick = nil, nil
 	return l.claim()

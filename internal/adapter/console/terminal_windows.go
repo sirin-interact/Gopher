@@ -3,6 +3,7 @@ package console
 import (
 	"os"
 
+	"github.com/sirin-interact/gopher/internal/platform/proc"
 	"golang.org/x/sys/windows"
 )
 
@@ -20,3 +21,7 @@ func enableEscapes(out *os.File) (restore func(), ok bool) {
 }
 
 func foreground(*os.File) bool { return true }
+
+const readsOn = true
+
+func interruptRead(in *os.File) { proc.EndRead(in) }

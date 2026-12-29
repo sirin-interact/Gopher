@@ -51,6 +51,7 @@ type person struct {
 	counted  uint64 // tick in which its client last got the statistics
 	camera   camera
 	swings   [2]uint64 // until when the main and the other arm swing
+	watched  func()    // goes on after the credits, nil when none are shown
 	pearls   []*pearl
 	mount    entity.ID // what it rode in the last tick
 	seat     geom.Vec3 // where it was then
@@ -188,6 +189,7 @@ func (g bodies) Leave(e *entity.Entity) {
 	g.entities.Leave(p.body)
 	g.progress.Leave(p.body)
 	delete(g.byBody, e.ID)
+	delete(g.portals.by, e.ID)
 	g.people = slices.DeleteFunc(g.people, func(o *person) bool { return o == p })
 	g.leaveBed(p)
 	g.boards.Leave(p)
@@ -387,6 +389,7 @@ func (g *Game) handle() {
 	on(g, g.editTest)
 	if g.api != nil {
 		session.Handle(g.sessions, func(s *session.Player, m in.ClickAction) { g.api.Clicked(g.personOf(s.Body()).body, m) })
+		session.Handle(g.sessions, func(s *session.Player, m in.CookieReply) { g.api.Baked(g.personOf(s.Body()).body, m) })
 		session.Handle(g.sessions, func(s *session.Player, m in.ResourcePack) { g.api.Unpacked(g.personOf(s.Body()).body, m) })
 		session.Handle(g.sessions, func(s *session.Player, m in.Payload) { g.api.Received(g.personOf(s.Body()).body, m) })
 	}
@@ -435,6 +438,9 @@ func (g *Game) selectSlot(p *person, m in.HeldSlot) {
 }
 
 func (g *Game) respawn(p *person) {
+	if g.rolled(p) {
+		return
+	}
 	id := p.body.ID
 	if _, waits := g.returning[id]; waits || !p.body.Dead() {
 		return

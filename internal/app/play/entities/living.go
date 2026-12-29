@@ -30,6 +30,7 @@ type Living struct {
 	Lungs              int32                 // the most air it has, 0 for the usual
 	Shock              int32                 // ticks after a hit in which others count less, 0 for the usual, -1 for none
 	Aloof              bool                  // it pushes nobody and nobody pushes it
+	charms             *charms               // nil when no enchantment does anything by itself
 	dressed            bool                  // what it puts on from now on can be heard
 	tread              tread
 
@@ -137,7 +138,10 @@ func (s *Entities) Kill(e *entity.Entity) {
 // Ignite sets e on fire for at least the given time.
 func (s *Entities) Ignite(e *entity.Entity, ticks int32) {
 	l := LivingOf(e)
-	if l == nil || l.Fire >= ticks || s.Types.Info(e.Type).FireImmune {
+	if l == nil || s.Types.Info(e.Type).FireImmune {
+		return
+	}
+	if ticks = s.burnsFor(l, ticks); l.Fire >= ticks {
 		return
 	}
 	if s.env.Listener.Burning(e, &ticks) && alive(e) {
@@ -272,7 +276,7 @@ func (s *Entities) breathe(r *room, e *entity.Entity, l *Living, eye float32) {
 
 // breathesWater reports whether an effect keeps a being from drowning.
 func (l *Living) breathesWater(k *known) bool {
-	return len(l.ailments) > 0 && (l.Effect(k.gills) > 0 || l.Effect(k.conduit) > 0)
+	return len(l.ailments) > 0 && (l.Effect(k.gills) > 0 || l.Effect(k.conduit) > 0 || l.Effect(k.nautilus) > 0)
 }
 
 func (s *Entities) burn(e *entity.Entity, l *Living) {
@@ -350,6 +354,9 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		}); ok {
 			x.divide(s, e)
 		}
+	}
+	if p != nil && l.Dead() {
+		s.farewell(e, l)
 	}
 	for _, st := range d.Drops {
 		s.DropItem(level, mouth, s.scattered(), st, throwDelay)

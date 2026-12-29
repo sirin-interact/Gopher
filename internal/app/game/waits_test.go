@@ -282,6 +282,7 @@ func TestTheWayHomeIsLoaded(t *testing.T) {
 			}
 			r.chunks.Unload(l, far.Chunk())
 			who.body.Home = &entities.Home{Spot: entities.Spot{Dim: overworld, Pos: far}, Forced: true}
+			who.body.Kept().PutBool(savedCredits, true)
 		})
 		r.until("the land is gone", func() (gone bool) {
 			r.do(func() { gone = l.Blocks.Column(far.Chunk()) == nil })

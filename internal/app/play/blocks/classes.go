@@ -16,9 +16,9 @@ var (
 	mounted = behavior{place: placeMounted, stands: onMount, removed: removedMounted, power: whenPowered, strong: strongMount}
 
 	doorLike = behavior{
-		place: placeDoor, followed: followUpper, stands: doorStands, needs: below, shape: shapeDoor, update: updateDoor, use: useDoor, traits: door,
+		place: placeDoor, followed: followUpper, stands: doorStands, needs: below, shape: shapeDoor, update: updateDoor, use: useDoor, gusted: gustedDoor, traits: door,
 	}
-	hatch     = behavior{place: placeTrapdoor, update: updateHatch, use: useDoor, traits: trapdoor}
+	hatch     = behavior{place: placeTrapdoor, update: updateHatch, use: useDoor, gusted: gustedDoor, traits: trapdoor}
 	stair     = behavior{place: placeStairs, shape: shapeStairs, traits: stairs}
 	halfBlock = behavior{place: placeSlab, merges: mergeSlab, traits: slab}
 	bars      = behavior{place: placeSettled, shape: shapePane, traits: pane}
@@ -99,7 +99,7 @@ func at(b behavior, t traits) behavior {
 // classes says what the blocks of every class do.
 var classes = map[string]behavior{
 	// Plain blocks.
-	"AirBlock": inert, "AmethystBlock": inert, "BarrierBlock": at(inert, aloof), "Block": inert, "CryingObsidianBlock": inert,
+	"AirBlock": inert, "AmethystBlock": {struck: struckAmethyst}, "BarrierBlock": at(inert, aloof), "Block": inert, "CryingObsidianBlock": inert,
 	"DropExperienceBlock": inert, "HalfTransparentBlock": inert, "HeavyCoreBlock": facing(placeSoaked), "HoneyBlock": {inside: slideDown}, "MangroveRootsBlock": facing(placeSoaked),
 	"MudBlock": inert, "SlimeBlock": inert, "SoulSandBlock": {shape: shapeBubbler, placed: placedBubbler, tick: tickBubbler}, "StainedGlassBlock": inert,
 	"StructureVoidBlock": inert, "TintedGlassBlock": inert, "TransparentBlock": inert, "WaterloggedTransparentBlock": inert,
@@ -130,7 +130,7 @@ var classes = map[string]behavior{
 	// Shapes that depend on the neighbours.
 	"DoorBlock": doorLike, "TrapDoorBlock": hatch, "StairBlock": stair, "SlabBlock": halfBlock, "IronBarsBlock": bars, "StainedGlassPaneBlock": bars,
 	"FenceBlock":     {place: placeSettled, shape: shapeFence, use: useFence, traits: fence},
-	"FenceGateBlock": {place: placeGate, shape: shapeGate, update: updateHatch, use: useDoor, traits: gate},
+	"FenceGateBlock": {place: placeGate, shape: shapeGate, update: updateHatch, use: useDoor, gusted: gustedDoor, traits: gate},
 	"WallBlock":      {place: placeSettled, shape: shapeWall, traits: wall},
 	"LadderBlock":    {place: placeLadder, stands: onWall},
 	"LanternBlock":   lamp,
@@ -200,7 +200,7 @@ var classes = map[string]behavior{
 	"SeaPickleBlock":      {place: placePickle, merges: mergePickle, stands: pickleStands, fertilize: feedPickle},
 	"BigDripleafBlock": {
 		place: placeDripleaf, stands: dripleafStands, slow: true, shape: shapeDripleaf, inside: insideDripleaf, tick: tickDripleaf, update: updateDripleaf,
-		fertilize: feedDripleaf, traits: dripleaf,
+		fertilize: feedDripleaf, struck: struckDripleaf, traits: dripleaf,
 	},
 	"BigDripleafStemBlock": {stands: dripleafStemStands, slow: true, fertilize: feedDripleaf, traits: dripleafStem},
 	"ChorusPlantBlock":     {place: placeSettled, stands: chorusPlantStands, slow: true, shape: shapeChorus, traits: chorus},
@@ -217,7 +217,7 @@ var classes = map[string]behavior{
 	"CoralBlock":            {placed: placedCoral, shape: shapeCoral, tick: tickCoral, traits: reef},
 
 	// Crystals and spikes.
-	"AmethystClusterBlock": cluster, "BuddingAmethystBlock": {random: randomAmethyst},
+	"AmethystClusterBlock": with(cluster, func(b *behavior) { b.struck = struckAmethyst }), "BuddingAmethystBlock": {random: randomAmethyst, struck: struckAmethyst},
 	"PointedDripstoneBlock": speleo, "SulfurSpikeBlock": with(speleo, func(b *behavior) { b.random = randomSulfurSpike }),
 	"IcicleBlock":     with(speleo, func(b *behavior) { b.place, b.shape, b.random = placeIcicle, shapeIcicle, randomIcicle }),
 	"IceCrystalBlock": cluster,
@@ -261,9 +261,9 @@ var classes = map[string]behavior{
 		b.tick, b.use, b.power, b.strong, b.traits = tickComparator, useComparator, comparatorPower, comparatorPower, diode|comparator
 		b.entity, b.read = newSignal, readSignal
 	}),
-	"LeverBlock": with(mounted, func(b *behavior) { b.use = useLever }),
+	"LeverBlock": with(mounted, func(b *behavior) { b.use, b.gusted = useLever, gustedLever }),
 	"ButtonBlock": with(mounted, func(b *behavior) {
-		b.use, b.tick, b.inside, b.struck = useButton, tickButton, insideButton, struckButton
+		b.use, b.tick, b.inside, b.struck, b.gusted = useButton, tickButton, insideButton, struckButton, gustedButton
 	}),
 	"PressurePlateBlock": plate, "WeightedPressurePlateBlock": plate,
 	"RedstoneLampBlock": {place: placeLamp, update: updateLamp, tick: tickLamp},
@@ -285,7 +285,7 @@ var classes = map[string]behavior{
 	"PistonHeadBlock":       {stands: pistonHeadStands, shape: shapeHead, removed: removedHead, update: updateHead, traits: pistonHead},
 	"MovingPistonBlock":     {entity: newMoving, read: readMoving, run: runMovingPiston, traits: movingPiston},
 	"RedStoneOreBlock":      {attacked: attackOre, stepOn: steppedOre, use: useOre, random: randomOre, idle: idleUnlit},
-	"BellBlock":             {place: placeBell, stands: holdsBell, shape: shapeBell, update: updateBell, use: useBell, struck: struckBell, event: silentEvent},
+	"BellBlock":             {place: placeBell, stands: holdsBell, shape: shapeBell, update: updateBell, use: useBell, struck: struckBell, gusted: gustedBell, event: silentEvent},
 
 	// Things to use.
 	"CraftingTableBlock":    {use: opening(Crafting)},
@@ -299,8 +299,8 @@ var classes = map[string]behavior{
 	"StrawBedBlock":         {place: placeBed, followed: followBed, shape: shapeBed, use: useStrawBed, traits: bed},
 	"RespawnAnchorBlock":    {use: useAnchor, useWith: useAnchorWith, measure: anchorMeasure, traits: anchor},
 	"CakeBlock":             {stands: onSolid, needs: below, use: useCake, useWith: useCakeWith, measure: cakeMeasure},
-	"CandleBlock":           {place: placeCandle, merges: mergeCandle, stands: onCenter, needs: below, use: useCandle, struck: struckCandle, traits: burnable},
-	"CandleCakeBlock":       {stands: onSolid, needs: below, use: useCandleCake, struck: struckCandle, measure: cakeMeasure, traits: burnable},
+	"CandleBlock":           {place: placeCandle, merges: mergeCandle, stands: onCenter, needs: below, use: useCandle, struck: struckCandle, gusted: gustedCandle, traits: burnable},
+	"CandleCakeBlock":       {stands: onSolid, needs: below, use: useCandleCake, struck: struckCandle, gusted: gustedCandle, measure: cakeMeasure, traits: burnable},
 	"CampfireBlock": {
 		place: placeCampfire, shape: shapeCampfire, struck: struckCandle, useWith: useCampfireWith, entity: newGrill, read: readGrill, run: runCampfire,
 		emptied: spillGrill, traits: burnable | campfire,

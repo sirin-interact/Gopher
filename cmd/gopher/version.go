@@ -43,6 +43,27 @@ func checkVersion(version string) error {
 	return nil
 }
 
+const (
+	versionVariable = "GOPHER_MINECRAFT"
+	anyVersion      = "auto"
+)
+
+// versionOfPanel takes the version from the environment when the start line has none, because users of a panel cannot change that line.
+func versionOfPanel(line *cli.Line) error {
+	if line.Minecraft != "" {
+		return checkVersion(line.Minecraft)
+	}
+	wanted := strings.TrimSpace(os.Getenv(versionVariable))
+	if wanted == "" || wanted == anyVersion || line.Action == cli.Help || line.Action == cli.Version {
+		return nil
+	}
+	if err := checkVersion(wanted); err != nil {
+		return fmt.Errorf("%s: %w", versionVariable, err)
+	}
+	line.Minecraft = wanted
+	return nil
+}
+
 // silent takes what the configuration has to say when it is read only to find the world.
 type silent struct{}
 

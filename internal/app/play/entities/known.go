@@ -27,10 +27,10 @@ type known struct {
 	villager, unhappy                 entity.Slot
 	arrowFlags, inGround, arrows      entity.Slot
 	bubbles, ambience, sleepsAt       entity.Slot
-	rocking, leaning, cracks          entity.Slot
+	rocking, leaning, cracks, storm   entity.Slot
 	paddleLeft, paddleRight           entity.Slot
 
-	standing, gliding, sleeping, swimming, crouching, dying uint8
+	standing, gliding, sleeping, swimming, crouching, dying, spinning uint8
 
 	maxHealth, maxAbsorption, armor, toughness, steadiness registry.ID
 	safeFall, fallDamage, oxygen, speed                    registry.ID
@@ -38,14 +38,14 @@ type known struct {
 	gravity, stepHeight, jumpStrength                      registry.ID
 	followRange, temptRange                                registry.ID
 	attackDamage, attackPush, attackSpeed                  registry.ID
-	sweeping                                               registry.ID // None in versions without it
+	sweeping, burning                                      registry.ID // None in versions without it
 
 	// Status effects, None for those the version does not have.
 	absorbing, resistance, fireproof registry.ID
 	gills, conduit, lift, softFall   registry.ID
 	hop, regeneration, poison        registry.ID
 	healthBoost, haste, fatigue      registry.ID
-	blindness                        registry.ID
+	blindness, freezing, nautilus    registry.ID
 
 	death, poof, drowning                registry.EntityEvent
 	hearts, happy, angry, eatGrass, jump registry.EntityEvent
@@ -115,6 +115,7 @@ func (s *Entities) findKnown() (known, error) {
 		{&k.rocking, "VehicleEntity", "DATA_ID_HURT"},
 		{&k.leaning, "VehicleEntity", "DATA_ID_HURTDIR"},
 		{&k.cracks, "VehicleEntity", "DATA_ID_DAMAGE"},
+		{&k.storm, "AbstractBoat", "DATA_ID_BUBBLE_TIME"},
 		{&k.paddleLeft, "AbstractBoat", "DATA_ID_PADDLE_LEFT"},
 		{&k.paddleRight, "AbstractBoat", "DATA_ID_PADDLE_RIGHT"},
 	} {
@@ -127,7 +128,7 @@ func (s *Entities) findKnown() (known, error) {
 		name string
 	}{
 		{&k.standing, "standing"}, {&k.gliding, "fall_flying"}, {&k.sleeping, "sleeping"}, {&k.swimming, "swimming"},
-		{&k.crouching, "crouching"}, {&k.dying, "dying"},
+		{&k.crouching, "crouching"}, {&k.dying, "dying"}, {&k.spinning, "spin_attack"},
 	} {
 		*w.to = s.Types.Pose(w.name)
 	}
@@ -161,7 +162,7 @@ func (s *Entities) findKnown() (known, error) {
 			problems = append(problems, err)
 		}
 	}
-	k.sweeping = s.data.ID(attributes, "minecraft:sweeping_damage_ratio")
+	k.sweeping, k.burning = s.data.ID(attributes, "minecraft:sweeping_damage_ratio"), s.data.ID(attributes, "minecraft:burning_time")
 	k.dirt = s.plainState("minecraft:dirt")
 	return k, errors.Join(problems...)
 }

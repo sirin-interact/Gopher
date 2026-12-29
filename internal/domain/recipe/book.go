@@ -297,17 +297,52 @@ func (r *Smithing) takes(n int, s item.Stack) bool {
 }
 
 func (b *Book) Fuel(s item.Stack) (registry.Fuel, bool) {
-	if s.Empty() {
-		return registry.Fuel{}, false
+	t, data := b.Items.Types.CookingFuel, b.Items.Data
+	if like := b.Items.Like(s, t); like != registry.None {
+		return data.Fuel(like)
 	}
-	return b.Items.Data.Fuel(s.Item)
+	ticks, fastTicks, burns := b.provided(s, t, "burn_time", func(id registry.ID) (float64, float64) {
+		f, _ := data.Fuel(id)
+		return float64(f.Ticks), float64(f.FastTicks)
+	})
+	speed, fastSpeed, _ := b.provided(s, t, "speed_multiplier", func(id registry.ID) (float64, float64) {
+		f, _ := data.Fuel(id)
+		return float64(f.Speed), float64(f.FastSpeed)
+	})
+	return registry.Fuel{Item: s.Item, Ticks: int32(ticks), FastTicks: int32(fastTicks), Speed: float32(speed), FastSpeed: float32(fastSpeed)}, burns
 }
 
 func (b *Book) BrewingFuel(s item.Stack) (registry.BrewingFuel, bool) {
-	if s.Empty() {
-		return registry.BrewingFuel{}, false
+	t, data := b.Items.Types.BrewingFuel, b.Items.Data
+	if like := b.Items.Like(s, t); like != registry.None {
+		return data.BrewingFuel(like)
 	}
-	return b.Items.Data.BrewingFuel(s.Item)
+	_, uses, burns := b.provided(s, t, "uses", func(id registry.ID) (float64, float64) {
+		f, _ := data.BrewingFuel(id)
+		return 0, float64(f.Uses)
+	})
+	_, speed, _ := b.provided(s, t, "speed_multiplier", func(id registry.ID) (float64, float64) {
+		f, _ := data.BrewingFuel(id)
+		return 0, float64(f.Speed)
+	})
+	return registry.BrewingFuel{Item: s.Item, Uses: int32(uses), Speed: float32(speed)}, burns
+}
+
+// provided returns a number of a component that only this stack has, for a furnace and for the faster ones. The number
+// is there itself, or by the name that an item of the game uses too.
+func (b *Book) provided(s item.Stack, t registry.ID, field string, of func(registry.ID) (float64, float64)) (usual, fast float64, ok bool) {
+	own, _ := b.Items.Get(s, t)
+	about, _ := own.(*nbt.Compound)
+	v, _ := about.Get(field)
+	if n, ok := nbt.AsFloat64(v); ok {
+		return n, n, n > 0
+	}
+	id := b.Items.Named(t, field, v)
+	if id == registry.None {
+		return 0, 0, false
+	}
+	usual, fast = of(id)
+	return usual, fast, true
 }
 
 // Reagent reports whether s can go on top of a brewing stand.

@@ -49,7 +49,8 @@ func TestConsoleOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env.Lang = english
+	news := ""
+	env.Lang, env.Newer = english, func() string { return news }
 	c := New(env)
 	g.says(t, c, "list", "There are 0 of a max of 20 players online: ")
 	alice := g.join("Alice", 1, 2, 3, 4)
@@ -65,6 +66,8 @@ func TestConsoleOutput(t *testing.T) {
 	g.says(t, c, "op Bob", "Bob is an operator")
 	g.says(t, c, "nonsense here", "unknown", "nonsense here <- here")
 	g.says(t, c, "version", "This server is running Gopher version 1.2.3 (Implementing API version 26.4.1)")
+	news = "Gopher 1.2.4 is out"
+	g.says(t, c, "version", "This server is running Gopher version 1.2.3 (Implementing API version 26.4.1)", news)
 	g.console = nil
 	c.Run(PlayerSource(alice, g.levels[0]), "gamemode creative")
 	same(t, "command of a player", g.console, "<Alice> my mode is creative")
@@ -128,7 +131,7 @@ func TestLevels(t *testing.T) {
 	for level, want := range []string{
 		"help list me msg random tell trigger w gopher:about gopher:pl gopher:plugins gopher:ver gopher:version", "",
 		"attribute bossbar clear clone damage data defaultgamemode difficulty effect enchant execute experience fill forceload function gamemode gamerule give item kill locate loot particle playsound return ride rotate say schedule scoreboard seed setblock setworldspawn spawnpoint spreadplayers stopsound summon tag team teleport tellraw time title tp version weather worldborder xp",
-		"ban ban-ip banlist deop kick op pardon pardon-ip setidletimeout tick whitelist gopher:gopher", "save-all save-off save-on stop gopher:reload",
+		"ban ban-ip banlist deop kick op pardon pardon-ip setidletimeout tick whitelist", "save-all save-off save-on stop gopher:reload",
 	} {
 		names := c.Names(anyone(level))
 		added := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return slices.Contains(before, name) })
@@ -685,10 +688,7 @@ func TestServerCommands(t *testing.T) {
 	g.says(t, c, "save-all flush", "commands.save.saving")
 	g.save(errors.New("disk full"))
 	same(t, "failed save", g.console[1:], "The world could not be saved: disk full", "commands.save.failed")
-	g.plugins = []Plugin{{Name: "Zeta", Enabled: true, Time: 5e6}, {Name: "alpha", Note: "uses server internals"},
-		{Name: "Modern", Version: "2.0", Enabled: true, Paper: true, Time: 9e6, Slowest: "PlayerMoveEvent", Longest: 120e3}}
-	g.says(t, c, "plugins", "Server Plugins (3):", "Paper Plugins (1):", " - Modern", "Bukkit Plugins (2):", " - alpha, Zeta", "alpha: uses server internals")
-	g.says(t, c, "gopher plugins", "Time in plugin handlers since the start, slowest first:", " - Modern 2.0: 9ms, longest 120µs in PlayerMoveEvent", " - Zeta : 5ms", " - alpha : 0s")
+	g.says(t, c, "plugins", "Server Plugins (0):")
 	g.says(t, c, "reload", "Gopher does not reload plugins or data while it runs. Restart the server instead.")
 }
 

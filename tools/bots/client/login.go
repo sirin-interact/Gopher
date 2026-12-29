@@ -260,6 +260,12 @@ func (b *Bot) introduce() {
 			w.VarInt(0)
 		})
 	}
+	if len(b.options.Channels) > 0 {
+		b.send("custom_payload", func(w *wire.Writer) {
+			w.String("minecraft:register")
+			w.Raw([]byte(strings.Join(b.options.Channels, "\x00")))
+		})
+	}
 	b.send("client_information", func(w *wire.Writer) {
 		const (
 			fullChat     = 0

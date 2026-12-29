@@ -117,7 +117,7 @@ var packetNames = map[string][]string{
 	"login serverbound": {"hello", "key", "custom_query_answer", "login_acknowledged", "cookie_response"},
 	"configuration clientbound": {"cookie_request", "custom_payload", "disconnect", "finish_configuration", "keep_alive", "ping",
 		"reset_chat", "registry_data", "resource_pack_pop", "resource_pack_push", "post_effects", "store_cookie", "transfer",
-		"update_enabled_features", "update_tags", "select_known_packs"},
+		"update_enabled_features", "update_tags", "select_known_packs", "reset_chat", "show_dialog"},
 	"configuration serverbound": {"client_information", "cookie_response", "custom_payload", "finish_configuration", "keep_alive",
 		"pong", "resource_pack", "select_known_packs", "custom_click_action"},
 }
@@ -172,6 +172,7 @@ func (i *inbox) Closed(err error) { i.closed <- err }
 type door struct {
 	joined chan *inbox
 	join   func(context.Context, *inbox) error
+	quiet  bool // the login packet is up to the test
 	status atomic.Int32
 }
 
@@ -193,9 +194,28 @@ func (d *door) Join(ctx context.Context, l port.Link, p port.Player) (port.Inbox
 			return nil, err
 		}
 	}
+	if !d.quiet {
+		started(l)
+	}
 	d.joined <- i
 	return i, nil
 }
+
+// started stands for the login packet, which these tests do not send.
+func started(l port.Link) {
+	x := l.(*link)
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.begun = true
+}
+
+func (d *door) Receive(port.Guest, bool) port.Visit { return passing{} }
+
+type passing struct{}
+
+func (passing) Prepare(context.Context, port.Player) error { return nil }
+func (passing) Hear(in.Message)                            {}
+func (passing) Over(error)                                 {}
 
 func start(t testing.TB, n *Network, d port.Door) (stop func()) {
 	t.Helper()

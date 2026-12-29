@@ -191,7 +191,7 @@ func useSignWith(l *level, p pos, s state, c *Click) result {
 	info, k := &l.b.data.Items[c.Stack.Item], &l.b.known
 	glowing, _ := side.Bool("has_glowing_text")
 	switch {
-	case info.Transformer == "honeycomb":
+	case l.b.env.Items.Transformer(c.Stack) == "honeycomb":
 		d.waxed = true
 		l.happen(p, "PARTICLES_WAX_ON", 0, 0)
 	case c.Stack.Item != k.glowInk && c.Stack.Item != k.ink && info.Dye == registry.None, blank(side):
