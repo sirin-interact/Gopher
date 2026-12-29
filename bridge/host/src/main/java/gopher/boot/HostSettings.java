@@ -7,6 +7,8 @@ import java.util.Set;
 public final class HostSettings {
     /** Inside the plugin folder. Empty when nobody wants updates from there. */
     public static final String UPDATE_FOLDER = System.getProperty("gopher.plugins.update", "update");
+    /** Where the worlds are, seen from the folder of the server. */
+    public static final String WORLD_FOLDER = System.getProperty("gopher.worlds", ".");
     public static final String PERMISSION_FILE = System.getProperty("gopher.permissions.file", "permissions.yml");
     /** Whether the permissions of that file exist before any plugin is enabled, or after all are. */
     public static final boolean PERMISSIONS_FIRST =

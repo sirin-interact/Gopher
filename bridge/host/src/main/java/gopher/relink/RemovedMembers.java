@@ -359,7 +359,7 @@ public final class RemovedMembers {
     }
 
     private static YamlConfiguration config(String path) {
-        File file = new File(Bukkit.getWorldContainer(), path);
+        File file = HostContext.current().serverFolder().resolve(path).toFile();
         return file.exists() ? YamlConfiguration.loadConfiguration(file) : new YamlConfiguration();
     }
 

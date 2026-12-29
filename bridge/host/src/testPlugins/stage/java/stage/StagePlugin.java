@@ -1,5 +1,6 @@
 package stage;
 
+import java.io.File;
 import java.util.List;
 import java.util.Random;
 import net.kyori.adventure.text.Component;
@@ -45,6 +46,12 @@ public final class StagePlugin extends JavaPlugin {
                 if (sender instanceof Player player) {
                     player.teleport(world.getSpawnLocation().add(0.5, 0, 0.5));
                 }
+            }
+            case "where" -> {
+                File container = Bukkit.getWorldContainer();
+                File world = Bukkit.getWorlds().getFirst().getWorldFolder();
+                sender.sendMessage("worlds are in " + container.getName() + ' ' + new File(container, "world/level.dat").exists() + ' '
+                        + world.getAbsoluteFile().toPath().normalize().startsWith(container.getAbsoluteFile().toPath().normalize()));
             }
             case "close" -> {
                 World world = Bukkit.getWorld(arguments[1]);

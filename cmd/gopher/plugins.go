@@ -153,7 +153,7 @@ func (s *site) component(id registry.ID, disk any) any { return s.game.Component
 func (s *site) hostFlags() []string {
 	c := s.settings
 	flags := []string{
-		"-Dgopher.plugins.update=" + c.UpdateFolder, "-Dgopher.api.minimum=" + c.MinimumAPI,
+		"-Dgopher.plugins.update=" + c.UpdateFolder, "-Dgopher.api.minimum=" + c.MinimumAPI, "-Dgopher.worlds=" + c.WorldContainer,
 		"-Dgopher.permissions.file=" + c.PermissionsFile, "-Dgopher.permissions.first=" + strconv.FormatBool(c.PermissionsFirst),
 		"-Dgopher.permissions.message=" + c.NoPermission, "-Dgopher.console.all=" + strconv.FormatBool(c.ConsoleMayAll), "-Dgopher.server.jars=" + filepath.Join(hostDir, serverList),
 		pluginhost.JournalFlag, "-Dgopher.version=" + s.terminal.version, "-Dfile.encoding=UTF-8", "-Djava.awt.headless=true",

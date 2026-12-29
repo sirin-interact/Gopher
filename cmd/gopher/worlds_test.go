@@ -81,6 +81,23 @@ func TestWorldsOfPluginsOfAnOlderServer(t *testing.T) {
 	}
 }
 
+// TestFolderOfAllWorlds: the settings may put the worlds into a folder of their own, where plugins look for more of them.
+func TestFolderOfAllWorlds(t *testing.T) {
+	k := *endToEnd(t, newest())
+	k.args = hostOptions
+	dir := k.folder(t, "")
+	content, err := os.ReadFile(testPlugin(t, "stage"))
+	if err = errors.Join(err, os.MkdirAll(filepath.Join(dir, "plugins"), 0o755), os.WriteFile(filepath.Join(dir, "plugins", "stage.jar"), content, 0o644),
+		os.WriteFile(filepath.Join(dir, "bukkit.yml"), []byte("settings:\n  world-container: maps\n"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	r := k.start(t, dir)
+	r.command("stage where")
+	r.says("worlds are in maps true true")
+	r.command("stop")
+	r.wantEnd(exitOK)
+}
+
 // writeSky makes a datapack with a dimension that is higher than all of the game, and with one that cannot be opened.
 func writeSky(t *testing.T, k *kit, pack string) {
 	t.Helper()
