@@ -140,6 +140,34 @@ func TestWhoIsBehindAnExplosion(t *testing.T) {
 	}
 }
 
+// TestProtectedFromExplosions: whom a plugin protects from the damage is not blown away either.
+func TestProtectedFromExplosions(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	r.run("difficulty normal")
+	protects := true
+	h.On(event.KindEntityDamage, func(e event.Event) { e.(*event.EntityDamage).Cancelled = protects })
+	body := r.join("Alice").person().body
+	cow := r.put("minecraft:cow", plusX(body.Body.Pos, 2))
+	blown := func() (list [2]geom.Vec3) {
+		r.do(func() {
+			body.SetPause(0)
+			at := body.Body.Pos
+			if _, err := h.core.WorldExplode(plugapi.Loc{X: at.X + 1, Y: at.Y, Z: at.Z}, 1, false, false, -1); err != nil {
+				t.Error(err)
+			}
+			list = [2]geom.Vec3{body.Body.Vel, cow.Body.Vel}
+		})
+		return list
+	}
+	if v := blown(); v != [2]geom.Vec3{} {
+		t.Errorf("the protected fly with %v", v)
+	}
+	protects = false
+	if v := blown(); v[0].X >= 0 || v[1].X <= 0 {
+		t.Errorf("the others fly with %v", v)
+	}
+}
+
 // TestRefusedThrowsAreTakenBack is about clients, which use up at once what they throw.
 func TestRefusedThrowsAreTakenBack(t *testing.T) {
 	d := newDisk(testData())

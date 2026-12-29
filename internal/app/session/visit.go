@@ -183,8 +183,8 @@ func (v *Visitor) Prepare(ctx context.Context, who port.Player) error {
 		return ctx.Err()
 	}
 	leave := sync.OnceFunc(func() {
-		<-s.doorstep
 		s.saves.giveBack(loan)
+		<-s.doorstep
 	})
 	timer := time.AfterFunc(doorstepTime, leave)
 	v.expire = func() { timer.Stop(); leave() }

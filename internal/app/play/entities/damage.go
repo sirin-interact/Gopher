@@ -167,6 +167,21 @@ func (s *Entities) Hurt(e *entity.Entity, src Source, amount float32) bool {
 	return false
 }
 
+// Blow is Hurt by an explosion. It reports whether e may fly away: not when a listener protects it from the damage.
+func (s *Entities) Blow(e *entity.Entity, src Source, amount float32) bool {
+	s.protected = nil
+	s.Hurt(e, src, amount)
+	return s.protected != e
+}
+
+func (s *Entities) permits(e *entity.Entity, h *Hit) bool {
+	ok := s.env.Listener.Hurting(e, h) && !h.Refused
+	if !ok {
+		s.protected = e
+	}
+	return ok
+}
+
 // thing is an entity without a life of its own that breaks when it takes too much damage.
 type thing interface {
 	survives(s *Entities, damage registry.ID) bool
@@ -184,7 +199,7 @@ func (s *Entities) hurtThing(e *entity.Entity, l thing, src Source, amount float
 		}
 	}
 	h := Hit{Source: src, Amount: amount}
-	if !s.env.Listener.Hurting(e, &h) || !alive(e) {
+	if !s.permits(e, &h) || !alive(e) {
 		return false
 	}
 	left := l.wear(e, countable(h.Amount))
@@ -204,28 +219,22 @@ const mostSpilled = 256 // stacks
 
 // spill lets the content of a shulker box or bundle fall out that is destroyed.
 func (s *Entities) spill(e *entity.Entity, st item.Stack) {
-	var inside []item.Stack
-	slots, _ := s.part(st, containerPart).(*nbt.List)
-	for c := range compounds(slots) {
-		if one, ok := c.Compound("item"); ok {
-			if st, err := s.env.Items.Decode(one); err == nil {
-				inside = append(inside, st)
-			}
-		}
+	l, n := s.Level(e), 0
+	if l == nil {
+		return
 	}
-	if s.part(st, bundlePart) != nil {
-		for range mostSpilled {
-			left, one, ok := s.env.Items.Unpack(st)
-			if !ok {
-				break
+	for _, part := range [...]part{containerPart, bundlePart} {
+		list, _ := s.part(st, part).(*nbt.List)
+		for c := range compounds(list) {
+			if slot, ok := c.Compound("item"); ok && part == containerPart {
+				c = slot
 			}
-			st, inside = left, append(inside, one)
-		}
-	}
-	l := s.Level(e)
-	for i, st := range inside {
-		if i < mostSpilled && st.Count > 0 && l != nil {
-			s.DropItem(l, e.Body.Pos, geom.Vec3{}, st, 0)
+			if n++; n > mostSpilled {
+				return
+			}
+			if one, err := s.env.Items.Decode(c); err == nil && one.Count > 0 {
+				s.DropItem(l, e.Body.Pos, geom.Vec3{}, one, 0)
+			}
 		}
 	}
 }
@@ -323,15 +332,18 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		}
 		hit.Amount -= l.lastHurt
 	}
-	if !s.env.Listener.Hurting(e, &hit) || !alive(e) || l.Dead() {
+	if !s.permits(e, &hit) || !alive(e) || l.Dead() {
 		return false
 	}
 	l.lastHurt = amount
+	before := l.pause
 	if fresh {
 		l.pause = l.MostPause()
 	}
 	if blocked := s.shielded(e, &src, h, hit.Amount); blocked >= hit.Amount && blocked > 0 {
-		l.lastHurt = 0
+		if l.lastHurt = 0; alive(e) && s.roomOf(e).set.QuickShields {
+			l.pause = before
+		}
 		return false
 	} else if blocked > 0 {
 		hit.Amount -= blocked

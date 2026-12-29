@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,6 +126,33 @@ func TestDownloadOverABadLine(t *testing.T) {
 				t.Errorf("%d calls without progress, error %v", calls, err)
 			}
 		})
+	}
+}
+
+func TestMirrorsHelpOut(t *testing.T) {
+	body := []byte("the content of a library")
+	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests, http.StatusServiceUnavailable, http.StatusOK} {
+		var asked []string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			asked = append(asked, r.URL.Path)
+			if strings.HasPrefix(r.URL.Path, "/central/") && status != http.StatusOK {
+				w.WriteHeader(status)
+				return
+			}
+			_, _ = w.Write(body)
+		}))
+		mirrors[server.URL+"/central/"] = server.URL + "/mirror/"
+		path := filepath.Join(t.TempDir(), "file")
+		err := testFetcher().download(t.Context(), server.URL+"/central/a/b.jar", path, digestOf(body))
+		delete(mirrors, server.URL+"/central/")
+		server.Close()
+		want := []string{"/central/a/b.jar", "/mirror/a/b.jar"}
+		if status == http.StatusOK {
+			want = want[:1]
+		}
+		if got, _ := os.ReadFile(path); err != nil || !bytes.Equal(got, body) || !slices.Equal(asked, want) {
+			t.Errorf("after status %d: asked for %q, got %q, %v", status, asked, got, err)
+		}
 	}
 }
 
