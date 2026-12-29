@@ -153,7 +153,7 @@ public abstract class HostProfile implements PlayerProfile {
     public boolean complete(boolean textures, boolean onlineMode) {
         boolean known = completeFromCache(true, onlineMode);
         if (onlineMode && (!known || textures && !hasTextures()) && (id != null || name != null)) {
-            merge(Profiles.source().find(id, name));
+            merge(Profiles.find(clone()));
         }
         return isComplete() && (!onlineMode || !textures || hasTextures());
     }
@@ -170,7 +170,7 @@ public abstract class HostProfile implements PlayerProfile {
     public CompletableFuture<PlayerProfile> update() {
         HostProfile updated = clone();
         return CompletableFuture.supplyAsync(() -> {
-            updated.merge(Profiles.source().find(updated.id, updated.name));
+            updated.merge(Profiles.find(updated.clone()));
             return updated;
         }, Profiles.LOOKUPS);
     }

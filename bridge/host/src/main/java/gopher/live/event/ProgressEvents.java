@@ -57,6 +57,9 @@ final class ProgressEvents {
         bridge.on(Events.LecternTake.NUMBER, ProgressEvents::taken, PlayerTakeLecternBookEvent.class);
         bridge.on(Events.LecternInsert.NUMBER, ProgressEvents::inserted, PlayerInsertLecternBookEvent.class);
         bridge.on(Events.LecternPage.NUMBER, ProgressEvents::turned, PlayerLecternPageChangeEvent.class);
+        if (EventBridge.exists("io.papermc.paper.event.player.PlayerAdvancementRevokeEvent")) {
+            NewerProgressEvents.register(bridge);
+        }
     }
 
     private static void granted(Events.AdvancementGrant e) {
