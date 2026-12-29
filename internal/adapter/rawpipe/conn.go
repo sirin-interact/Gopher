@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"net"
-	"net/netip"
 	"sync"
 	"time"
 
@@ -15,8 +13,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/crypt"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
-	"github.com/sirin-interact/gopher/internal/app/out"
-	"github.com/sirin-interact/gopher/internal/app/port"
 )
 
 // way is what happens to the packets of a connection.
@@ -66,7 +62,7 @@ type Conn struct {
 	unmarked  int           // bytes for the plugins since the last mark
 	note      [markSize]byte
 	ended     error // why nothing comes from the client any more
-	admitted  *admission
+	admitted  []byte
 
 	// of the link, nil before the game
 	inject func(frame []byte)
@@ -366,52 +362,17 @@ func (c *Conn) Compress(threshold int) {
 	c.follow(mark{setThreshold, int32(threshold)})
 }
 
-const (
-	mostName       = 16
-	mostProperties = 64
-	mostText       = 1 << 15
-)
-
-// admission is what a plugin knows of a player for whom it vouches.
-type admission struct {
-	profile port.Profile
-	addr    netip.Addr
-}
-
-func (c *Conn) admit(body []byte) error {
-	r := wire.NewReader(body)
-	a := &admission{profile: port.Profile{ID: r.UUID(), Name: r.String(mostName)}}
-	for range r.Count(mostProperties, 3) {
-		p := out.Property{Name: r.String(mostText), Value: r.String(mostText)}
-		if r.Bool() {
-			p.Signature = r.String(mostText)
-		}
-		a.profile.Properties = append(a.profile.Properties, p)
-	}
-	addr := string(r.Rest())
-	if err := r.Err(); err != nil {
-		return fmt.Errorf("profile: %w", err)
-	}
-	if addr != "" {
-		var err error
-		if a.addr, err = netip.ParseAddr(addr); err != nil {
-			return fmt.Errorf("profile: %w", err)
-		}
-		a.addr = a.addr.Unmap()
-	}
+func (c *Conn) admit(profile []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.admitted = a
-	return nil
+	c.admitted = bytes.Clone(profile)
 }
 
-func (c *Conn) Admitted() (profile port.Profile, addr netip.Addr, ok bool) {
+// Admitted returns what a plugin has written about a player for whom it vouches, or nothing.
+func (c *Conn) Admitted() []byte {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.admitted == nil {
-		return profile, addr, false
-	}
-	return c.admitted.profile, c.admitted.addr, true
+	return c.admitted
 }
 
 const markSize = 5

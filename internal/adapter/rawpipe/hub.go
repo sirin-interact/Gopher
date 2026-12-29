@@ -152,7 +152,10 @@ func (h *Hub) Receive(method uint16, connection uint32, body []byte) error {
 	case ring.PacketClose:
 		c.hangUp()
 	case ring.PacketAdmit:
-		return c.admit(body)
+		if len(body) == 0 {
+			return errors.New("empty profile")
+		}
+		c.admit(body)
 	default:
 		return fmt.Errorf("unknown record %d", method)
 	}

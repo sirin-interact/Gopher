@@ -14,6 +14,8 @@ import (
 
 const (
 	maxName       = 16
+	maxProperties = 64
+	maxProperty   = 1 << 15
 	maxKey        = 384
 	challengeSize = 4
 	digestSize    = 32
@@ -59,7 +61,10 @@ func (a *attempt) run(ctx context.Context) (*Session, error) {
 	if err := r.Close(); err != nil {
 		return nil, invalid("hello: %w", err)
 	}
-	known, admitted := a.admitted()
+	known, admitted, err := a.admitted()
+	if err != nil {
+		return nil, because("admission", err, "multiplayer.disconnect.generic")
+	}
 	if !admitted && !validName(name, a.AnyName) {
 		return nil, &Refusal{Message: translate("multiplayer.disconnect.unverified_username"), Err: fmt.Errorf("invalid name %q", name)}
 	}
@@ -107,15 +112,35 @@ func (a *attempt) run(ctx context.Context) (*Session, error) {
 }
 
 // admitted returns a player for whom a plugin vouches. Nobody asks him for an account.
-func (a *attempt) admitted() (profile port.Profile, ok bool) {
+func (a *attempt) admitted() (p port.Profile, ok bool, err error) {
 	if a.cover == nil {
-		return profile, false
+		return p, false, nil
 	}
-	profile, addr, ok := a.cover.Admitted()
-	if ok && addr.IsValid() {
-		a.remote = netip.AddrPortFrom(addr, a.remote.Port())
+	b := a.cover.Admitted()
+	if len(b) == 0 {
+		return p, false, nil
 	}
-	return profile, ok
+	r := wire.NewReader(b)
+	p.ID, p.Name = r.UUID(), r.String(maxName)
+	for range r.Count(maxProperties, 3) {
+		q := out.Property{Name: r.String(maxProperty), Value: r.String(maxProperty)}
+		if r.Bool() {
+			q.Signature = r.String(maxProperty)
+		}
+		p.Properties = append(p.Properties, q)
+	}
+	addr := string(r.Rest())
+	if err := r.Close(); err != nil {
+		return p, false, fmt.Errorf("profile of a plugin: %w", err)
+	}
+	if addr != "" {
+		known, err := netip.ParseAddr(addr)
+		if err != nil {
+			return p, false, fmt.Errorf("profile of a plugin: %w", err)
+		}
+		a.remote = netip.AddrPortFrom(known.Unmap(), a.remote.Port())
+	}
+	return p, true, nil
 }
 
 func (a *attempt) checkVersion() error {

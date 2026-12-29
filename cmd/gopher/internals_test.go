@@ -624,7 +624,7 @@ func tryBigEdits(e *insider) {
 	edit("/undo", "Undid 1")
 	e.alice.seesBlock(at(3, 0, 2), "minecraft:air")
 
-	e.command(fmt.Sprintf("minecraft:summon armor_stand %d.5 %d %d.5", chest.X, chest.Y+1, chest.Z))
+	e.command(fmt.Sprintf("minecraft:summon armor_stand %.1f %d %.1f", float64(chest.X)+0.5, chest.Y+1, float64(chest.Z)+0.5))
 	e.alice.seesCount("minecraft:armor_stand", 1)
 	e.alice.selects(at(3, 2, 0), at(4, 0, 0))
 	e.running.takes(e.alice, home)
@@ -635,14 +635,25 @@ func tryBigEdits(e *insider) {
 	edit("/undo", "Undid 1")
 	e.alice.seesCount("minecraft:armor_stand", 1)
 
-	desert := fmt.Sprintf("execute if biome %d %d %d minecraft:desert", chest.X, chest.Y, chest.Z)
+	turns := func(answer string) { // the plugin answers early, and at an edge the biome beside it may count
+		e.Helper()
+		for end := time.Now().Add(patience); ; {
+			known := strings.Count(e.output(), answer)
+			e.command(fmt.Sprintf("execute if biome %d %d %d minecraft:desert", chest.X, chest.Y+4, chest.Z))
+			time.Sleep(200 * time.Millisecond)
+			if strings.Count(e.output(), answer) > known {
+				return
+			}
+			if time.Now().After(end) {
+				e.Fatalf("the server does not say %q about the biome", answer)
+			}
+		}
+	}
 	e.alice.selects(at(0, 0, -8), at(8, 8, 8))
 	edit("/setbiome minecraft:desert", "Biomes were changed")
-	e.command(desert)
-	e.says("Test passed")
+	turns("Test passed")
 	edit("/undo", "Undid 1")
-	e.command(desert)
-	e.says("Test failed")
+	turns("Test failed")
 }
 
 // TestBothEditions runs Floodgate, which gets server internals, with Geyser, which must not see them.

@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
+import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
@@ -358,7 +359,19 @@ public class EditorChunk {
                 newcomers.forEach(this::enter);
             });
         }
+        changes.replaceAll(EditorChunk::told);
         return (Future<?>) Of.FINISH.invokeExact(self, changes, (Runnable) null, after);
+    }
+
+    /** The plugin keeps failures to itself, and one of them must not stop the other changes. */
+    private static Runnable told(Runnable change) {
+        return () -> {
+            try {
+                change.run();
+            } catch (RuntimeException e) {
+                Live.logger().log(Level.WARNING, "Something that an editor has changed did not get into the world", e);
+            }
+        };
     }
 
     private Cells merge(int index, char[] wanted, char[] merged) {
