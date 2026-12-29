@@ -136,6 +136,7 @@ func (g bodies) Join(e *entity.Entity, at session.Place) {
 	g.listOnline()
 	g.loosen(p)
 	g.boards.Show(p, g.boards.Main())
+	g.commands.Welcome(player{p})
 	if tell := g.opt.Joined; tell != nil {
 		tell(p.session.Profile())
 	}

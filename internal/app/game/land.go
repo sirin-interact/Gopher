@@ -382,6 +382,7 @@ func (t timepiece) SetClock(id registry.ID, to cmds.Clock) {
 // turnSky moves on what changes by itself.
 func (g *Game) turnSky(t *tick.Tick) {
 	g.now = t.Number
+	g.pulse.beat(t.Number)
 	if len(g.lands) == 0 || g.main().level == nil {
 		return
 	}

@@ -127,6 +127,7 @@ type Game struct {
 	data *registry.Data
 
 	lang   *command.Lang
+	pulse  pulse
 	goods  *bind.Goods
 	items  *item.Catalog // of goods, like the book
 	book   *recipe.Book

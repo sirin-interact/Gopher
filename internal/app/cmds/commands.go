@@ -35,6 +35,10 @@ type Env struct {
 	Blocks      Blocks
 	Spawner     Spawner
 	Vitals      Vitals
+	Beings      Beings
+	Display     Display
+	Rates       func() Rates
+	DefaultMode func(uint8) // sets the mode of new players
 	Experience  Experience
 	Rules       Rules
 	Clocks      Clocks
@@ -64,6 +68,7 @@ type Commands struct {
 	spaced *command.Node // the same commands with their namespace
 	kinds  []string      // English names of the entity types
 
+	bars      []*bar
 	aliasRuns int // since the source typed the line
 }
 
@@ -89,6 +94,10 @@ func New(env Env) *Commands {
 	c.addScoreboard()
 	c.addTeams()
 	c.addServer()
+	c.addShows()
+	c.addBeings()
+	c.addClone()
+	c.addBars()
 	return c
 }
 
