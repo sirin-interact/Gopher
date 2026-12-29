@@ -29,8 +29,7 @@ import java.util.stream.Stream;
  * others, so they are not a part of Gopher: they come from the server jar that Paper made on the machine of the operator.
  */
 public final class SpigotNames {
-    private static final String FOLDER = "gopher.names";
-    private static final String USUAL_FOLDER = ".gopher/names";
+    private static final String FOLDER = ".gopher/names";
     private static final String ENTRY = "META-INF/mappings/reobf.tiny";
     private static final String HEADER = "tiny\t2\t0\tmojang\tspigot\n";
     private static final String NAMESPACE = "paperweight-mappings-namespace";
@@ -56,7 +55,7 @@ public final class SpigotNames {
         synchronized SpigotNames get() {
             if (!read) {
                 read = true;
-                names = find(folder, System.getProperty("gopher.version"), logger);
+                names = find(folder, System.getProperty("gopher.version"), Differences.spigotPlace().replace('.', '/'), logger);
             }
             return names;
         }
@@ -151,15 +150,14 @@ public final class SpigotNames {
     }
 
     /** What the names were read from before comes first, then what a Paper server left here, then what somebody brought. */
-    private static SpigotNames find(Path folder, String version, Logger logger) {
-        String place = Differences.spigotPlace().replace('.', '/');
-        Path own = folder.resolve(System.getProperty(FOLDER, USUAL_FOLDER));
+    static SpigotNames find(Path folder, String version, String place, Logger logger) {
+        Path own = folder.resolve(FOLDER);
         Path kept = own.resolve(version + ".tiny");
         try {
             if (Files.exists(kept)) {
                 return new SpigotNames(Files.readAllBytes(kept), place);
             }
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             logger.log(Level.WARNING, "Cannot use " + kept, e);
         }
         for (Path directory : List.of(folder.resolve("versions").resolve(version), own, folder)) {
@@ -171,7 +169,7 @@ public final class SpigotNames {
                         keep(text, kept, logger);
                         return names;
                     }
-                } catch (IOException e) {
+                } catch (IOException | RuntimeException e) {
                     logger.log(Level.FINE, "No names from " + jar, e);
                 }
             }
@@ -241,10 +239,10 @@ public final class SpigotNames {
         List<String> plugins = new ArrayList<>(new TreeSet<>(MISSED));
         MISSED.removeAll(plugins);
         String version = System.getProperty("gopher.version");
-        logger.warning("Some or all of " + String.join(", ", plugins) + " will not work, because it knows server internals by the "
-                + "names of Spigot and only the server jar of Paper can translate them: copy the file versions/" + version + "/paper-"
-                + version + ".jar from a folder in which Paper " + version + " has been started into "
-                + System.getProperty(FOLDER, USUAL_FOLDER).replace('\\', '/') + " and restart");
+        logger.warning("These plugins will not work or only in part, because they have the names of Spigot for server internals: "
+                + String.join(", ", plugins) + ". To have them translated, copy the file versions/" + version + "/paper-" + version
+                + ".jar from a folder in which Paper " + version + " has been started into "
+                + FOLDER + " and restart");
     }
 
     /** What a class is called here. */

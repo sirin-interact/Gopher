@@ -6,6 +6,7 @@ import static java.lang.constant.ConstantDescs.CD_int;
 import static java.lang.constant.ConstantDescs.CD_void;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -26,6 +27,7 @@ import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.LambdaMetafactory;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -313,6 +315,36 @@ class TranslationTest {
         assertThrows(IOException.class, () -> SpigotNames.of("tiny\t2\t0\tofficial\tnamed\n", PLACE));
         assertThrows(IOException.class, () -> SpigotNames.of("", PLACE));
         assertThrows(IOException.class, () -> SpigotNames.of(NAMES, "org/bukkit/craftbukkit/v1_21_R6/"));
+    }
+
+    /** The names come from the jar of a Paper server, and stay when somebody deletes that jar or the copy is damaged. */
+    @Test
+    void namesAreFoundAndKept() throws IOException {
+        Logger quiet = Logger.getAnonymousLogger();
+        quiet.setUseParentHandlers(false);
+        Path paper = Files.createDirectories(folder.resolve("versions/1.21.11")).resolve("paper-1.21.11.jar");
+        Path kept = folder.resolve(".gopher/names/1.21.11.tiny");
+        assertNull(SpigotNames.find(folder, "1.21.11", PLACE, quiet));
+        writeNames(folder.resolve("paper.jar"), "META-INF/versions/1.21.11/server-1.21.11.jar.patch");
+        assertNull(SpigotNames.find(folder, "1.21.11", PLACE, quiet));
+        writeNames(paper, "META-INF/mappings/reobf.tiny");
+        assertEquals("net/minecraft/test/Dog", SpigotNames.find(folder, "1.21.11", PLACE, quiet).type("net/minecraft/test/Hund"));
+        assertEquals(NAMES, Files.readString(kept));
+        Files.writeString(kept, NAMES.substring(0, NAMES.length() - 20));
+        assertEquals("net/minecraft/test/Dog", SpigotNames.find(folder, "1.21.11", PLACE, quiet).type("net/minecraft/test/Hund"));
+        assertEquals(NAMES, Files.readString(kept));
+        Files.delete(paper);
+        assertEquals("net/minecraft/test/Dog", SpigotNames.find(folder, "1.21.11", PLACE, quiet).type("net/minecraft/test/Hund"));
+        Files.delete(kept);
+        writeNames(kept.resolveSibling("brought.jar"), "META-INF/mappings/reobf.tiny");
+        assertEquals("net/minecraft/test/Dog", SpigotNames.find(folder, "1.21.11", PLACE, quiet).type("net/minecraft/test/Hund"));
+    }
+
+    private static void writeNames(Path file, String entry) throws IOException {
+        try (OutputStream out = Files.newOutputStream(file); JarOutputStream jar = new JarOutputStream(out)) {
+            jar.putNextEntry(new JarEntry(entry));
+            jar.write(NAMES.getBytes(StandardCharsets.UTF_8));
+        }
     }
 
     @Test

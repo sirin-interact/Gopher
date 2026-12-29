@@ -247,7 +247,7 @@ func TestNamesOfSpigot(t *testing.T) {
 	k, jars := insiderFolder(t, version)
 	dir := k.pluginFolder(t, "", jars("axgraves", "gsit", "tab")...)
 	e := &insider{running: k.start(t, dir)}
-	e.says("Some or all of axgraves.jar, gsit.jar will not work")
+	e.says("names of Spigot for server internals: axgraves.jar, gsit.jar. To have them translated, copy")
 	e.enter("Alice")
 	e.command("stop")
 	e.wantEnd(exitOK)
