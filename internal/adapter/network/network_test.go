@@ -65,9 +65,8 @@ func TestPlay(t *testing.T) {
 			player.link.Inject(payload(n, 3, 10))
 			player.link.Close(text.Plain("late"))
 			n.flushNow([]port.Link{player.link})
-			if player.link.Pending() != 0 {
-				t.Error("a closed link has a backlog")
-			}
+			// whoever has sent the last tick may still be about to say so
+			eventually(t, "a closed link without a backlog", func() bool { return player.link.Pending() == 0 })
 		})
 	}
 }
