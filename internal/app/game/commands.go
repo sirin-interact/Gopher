@@ -186,7 +186,7 @@ func (p population) Save(e *entity.Entity) *nbt.Compound {
 	if who, ok := e.Logic.(*entities.Player); ok {
 		return p.entities.SavePlayer(who)
 	}
-	return p.entities.Save(e)
+	return p.entities.Describe(e)
 }
 
 type components struct{ *Game }

@@ -271,7 +271,7 @@ func (s *Entities) SavePlayer(p *Player) *nbt.Compound {
 	}
 	s.saveBody(p.Entity, c)
 	c.Put("DataVersion", s.data.Version.Data).Put("Dimension", string(p.Dim))
-	c.Put("Health", p.Health).Put("AbsorptionAmount", p.Absorption).Put("DeathTime", short(p.DeadFor)).Put("HurtTime", int16(0))
+	c.Put("Health", p.Health).Put("AbsorptionAmount", p.Absorption).Put("DeathTime", short(p.DeadFor)).Put("HurtTime", p.hurtTime())
 	c.Put("Air", short(p.Air)).Put("Fire", short(p.Fire)).Put("fall_distance", p.Fallen).PutBool("Invulnerable", p.Invulnerable)
 	c.PutBool("FallFlying", p.Flag(s.known.flags, flagGliding))
 	s.saveEffects(&p.Living, c)
