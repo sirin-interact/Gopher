@@ -33,12 +33,24 @@ type Global struct {
 	SilentCommandBlocks bool
 	FreeCommands        []string // a player may repeat these without end
 
-	Kick         Kick
+	Kick            Kick
+	RidePlayers     bool // /ride also puts somebody on a player
+	AskDimensions   bool // clients ask for the names of dimensions
+	SuggestPlayers  bool // where a plugin suggests nothing
+	ExplainMistakes bool // in commands, to players
+	BookSelectors   bool // written books may contain them
+	QuitAsDisplayed bool // the message about it has the name that plugins have given
+	SharedTime      bool // all worlds follow one clock
+
 	NoPermission string // in MiniMessage
 	Unknown      *Reply // to a command that nobody knows, nil for the message of the game
 
 	// Exploits are bugs of the game that Paper mends unless the owner wants them.
-	Exploits struct{ PistonDuplication, PermanentBlocks, PortalDuplication bool }
+	Exploits struct{ PistonDuplication, PermanentBlocks, PortalDuplication, HeadlessPistons, TripwireHooks bool }
+	// QuickShields leave no pause after a hit that they stop.
+	QuickShields bool
+	// GearAtOnce lets what a player takes into the hand count before the next tick.
+	GearAtOnce bool
 
 	Hidden     HiddenItems
 	WholeItems []string // components whose content others get in full, however large it is
@@ -46,6 +58,7 @@ type Global struct {
 	// Blocks that keep their state whatever is next to them, as plugins that make blocks of their own want it.
 	FrozenBlocks struct{ Chorus, Mushrooms, Notes, Strings bool }
 
+	ForcedStats   map[string]int     // custom statistics that never change
 	Highest       map[string]float64 // of attributes, where it is not that of the game
 	Timeout       time.Duration      // after which a server that hangs is ended, 0 for never
 	RestartScript string
@@ -93,7 +106,7 @@ type Hidden struct {
 
 // Kick holds what a player reads when the connection ends. A zero OutdatedClient or OutdatedServer stands for the message of the game.
 type Kick struct {
-	AuthenticationDown, ConnectionThrottle, FlyingPlayer                     text.Text
+	AuthenticationDown, ConnectionThrottle, FlyingPlayer, FlyingVehicle      text.Text
 	OutdatedClient, OutdatedServer, Restart, ServerFull, Shutdown, Whitelist text.Text
 }
 
@@ -130,6 +143,13 @@ func (s *settings) global(version string) Global {
 		TabCompletion:       s.flag("commands.tab-completion", true),
 		SilentCommandBlocks: s.flag("commands.silent-command-block-console", false),
 		NamespacedCommands:  s.flag("commands.send-namespaced-commands", true),
+		RidePlayers:         s.flag("commands.ride-command-allow-player-as-vehicle", false),
+		AskDimensions:       s.flag("commands.server-side-dimension-suggestions", true),
+		SuggestPlayers:      s.flag("commands.suggest-player-names-when-null-tab-completions", true),
+		ExplainMistakes:     s.flag("messages.send-command-parse-failure-message", true),
+		BookSelectors:       s.flag("item-validation.resolve-selectors-in-books", false),
+		QuitAsDisplayed:     s.flag("messages.use-display-name-in-quit-message", false),
+		SharedTime:          s.flag("time.affects-all-worlds", false),
 		LogCommands:         s.flag("logging.command-execution", true),
 		LogNamedDeaths:      s.flag("logging.named-living-entity-deaths", true),
 		LogVillagerDeaths:   s.flag("logging.villager-deaths", true),
@@ -184,6 +204,10 @@ func (s *settings) global(version string) Global {
 	g.Exploits.PistonDuplication = s.flag("unsupported-settings.allow-piston-duplication", false)
 	g.Exploits.PermanentBlocks = s.flag("unsupported-settings.allow-permanent-block-break-exploits", false)
 	g.Exploits.PortalDuplication = s.flag("unsupported-settings.allow-unsafe-end-portal-teleportation", false)
+	g.Exploits.HeadlessPistons = s.flag("unsupported-settings.allow-headless-pistons", false)
+	g.Exploits.TripwireHooks = s.flag("unsupported-settings.skip-tripwire-hook-placement-validation", false)
+	g.QuickShields = s.flag("unsupported-settings.skip-vanilla-damage-tick-when-shield-blocked", false)
+	g.GearAtOnce = s.flag("unsupported-settings.update-equipment-on-player-actions", true)
 	g.FrozenBlocks.Chorus = s.flag("block-updates.disable-chorus-plant-updates", false)
 	g.FrozenBlocks.Mushrooms = s.flag("block-updates.disable-mushroom-block-updates", false)
 	g.FrozenBlocks.Notes = s.flag("block-updates.disable-noteblock-updates", false)
@@ -191,6 +215,7 @@ func (s *settings) global(version string) Global {
 	g.Save.Players = !s.flag("players.disable-saving", false)
 	g.Save.Stats = !s.flag("stats.disable-saving", false)
 	g.Save.Advancements = !s.flag("advancements.disable-saving", false)
+	g.ForcedStats = s.numbers("stats.forced-custom-stat-values", map[string]int{})
 	g.DisabledAdvancements = s.list("advancements.disabled", []string{}...)
 	g.StrictAdvancements = s.flag("advancements.strict-dimension-check", false)
 	free, commands := s.flag("spam-limiter.commands.enabled", false), s.list("spam-limiter.commands.exclusions", "/skill")
@@ -262,6 +287,7 @@ func (s *settings) kick(version string) Kick {
 		AuthenticationDown: s.message("messages.kick.authentication-servers-down", "<lang:multiplayer.disconnect.authservers_down>", ""),
 		ConnectionThrottle: s.message("messages.kick.connection-throttle", "Connection throttled! Please wait before reconnecting.", ""),
 		FlyingPlayer:       s.message("messages.kick.flying-player", "<lang:multiplayer.disconnect.flying>", ""),
+		FlyingVehicle:      s.message("messages.kick.flying-vehicle", "<lang:multiplayer.disconnect.flying>", ""),
 		OutdatedClient:     outdated("messages.kick.outdated-client", "<lang:multiplayer.disconnect.outdated_client>"),
 		OutdatedServer:     outdated("messages.kick.outdated-server", "<lang:multiplayer.disconnect.outdated_server>"),
 		Restart:            s.message("messages.kick.restart", "Server is restarting", ""),

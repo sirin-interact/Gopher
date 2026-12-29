@@ -373,3 +373,23 @@ honoured global anticheat.obfuscation.items.all-models.sanitize-count false
 honoured global anticheat.obfuscation.items.enable-item-obfuscation true
 honoured global anticheat.obfuscation.items.model-overrides {a.b: {sanitize-count: false}}
 honoured global unsupported-settings.oversized-item-component-sanitizer.dont-sanitize [minecraft:container]
+honoured global commands.ride-command-allow-player-as-vehicle true
+honoured global commands.server-side-dimension-suggestions false
+honoured global commands.suggest-player-names-when-null-tab-completions false
+silent global console.enable-brigadier-completions false
+silent global console.enable-brigadier-highlighting false
+honoured global item-validation.resolve-selectors-in-books true
+honoured global messages.kick.flying-vehicle changed
+honoured global messages.send-command-parse-failure-message false
+honoured global messages.use-display-name-in-quit-message true
+honoured global time.affects-all-worlds true
+honoured world command-blocks.force-follow-perm-level false
+honoured world command-blocks.permissions-level 3
+honoured world command-blocks.time-format-pattern HH
+honoured global stats.forced-custom-stat-values {jump: 3}
+honoured global unsupported-settings.allow-headless-pistons true
+honoured global unsupported-settings.skip-tripwire-hook-placement-validation true
+honoured global unsupported-settings.skip-vanilla-damage-tick-when-shield-blocked true
+honoured global unsupported-settings.update-equipment-on-player-actions false
+honoured world unsupported-settings.ticking.chunks false
+honoured world unsupported-settings.ticking.block-entities false

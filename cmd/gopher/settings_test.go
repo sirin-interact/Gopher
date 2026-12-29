@@ -269,7 +269,7 @@ func TestUsualSettingsAreThoseOfTheGame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	beings, usual := beingsOf(&w, nether), entities.Usual()
+	beings, usual := beingsOf(&w, c, nether), entities.Usual()
 	if beings.MergeOrbs > 0 || len(beings.ItemLives) > 0 || beings.Ceiling != nil {
 		t.Errorf("got %+v", beings)
 	}
@@ -323,7 +323,7 @@ func TestSettingsOfWorlds(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.NetherCeilingDamage, w.OwnDespawnTicks = config.Int{Value: 128, Set: true}, config.OwnTimes{Enabled: true, Ticks: map[string]int{"dirt": 5}}
-	b := beingsOf(&w, nether)
+	b := beingsOf(&w, c, nether)
 	if g := b.Groups["monster"]; g.Limit != 20 || g.Every != 5 || b.SpawnReach != 4 || b.TridentLife != 7 || b.MobArrows != 9 || *b.Ceiling != 128 || b.ItemLives["minecraft:dirt"] != 5 {
 		t.Errorf("got %+v", b)
 	}
@@ -339,7 +339,7 @@ func TestSettingsOfWorlds(t *testing.T) {
 	if want := (loot.Refills{On: true, Most: -1, Least: 3600_000, Latest: 36 * 3600_000, AgainAfter: 90_000}); b.Refills != want || blocksOf(&w, c).Refills != want {
 		t.Errorf("got %+v", b.Refills)
 	}
-	if beingsOf(&w, overworld).Ceiling != nil {
+	if beingsOf(&w, c, overworld).Ceiling != nil {
 		t.Error("the overworld has a ceiling")
 	}
 	if got, want := blocksOf(&w, c).Growth, map[key.Key]int{blocks.AnySapling: 50, blocks.CaveFruit: 300}; !reflect.DeepEqual(got, want) {

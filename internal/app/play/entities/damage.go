@@ -327,11 +327,14 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		return false
 	}
 	l.lastHurt = amount
+	before := l.pause
 	if fresh {
 		l.pause = l.MostPause()
 	}
 	if blocked := s.shielded(e, &src, h, hit.Amount); blocked >= hit.Amount && blocked > 0 {
-		l.lastHurt = 0
+		if l.lastHurt = 0; alive(e) && s.roomOf(e).set.QuickShields {
+			l.pause = before
+		}
 		return false
 	} else if blocked > 0 {
 		hit.Amount -= blocked

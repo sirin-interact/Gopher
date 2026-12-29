@@ -1,10 +1,3 @@
-commands:
-  ride-command-allow-player-as-vehicle: false
-  server-side-dimension-suggestions: true
-  suggest-player-names-when-null-tab-completions: true
-console:
-  enable-brigadier-completions: true
-  enable-brigadier-highlighting: true
 item-validation:
   book:
     author: 8192
@@ -12,12 +5,6 @@ item-validation:
     title: 8192
   display-name: 8192
   lore-line: 8192
-  resolve-selectors-in-books: false
-messages:
-  kick:
-    flying-vehicle: <lang:multiplayer.disconnect.flying>
-  send-command-parse-failure-message: true
-  use-display-name-in-quit-message: false
 misc:
   below-zero-generation-in-existing-chunks: true
   catchup-ticks: default
@@ -44,12 +31,3 @@ spam-limiter:
   recipe-spam-limit: 20
   tab-spam-increment: 1
   tab-spam-limit: 500
-stats:
-  forced-custom-stat-values: {}
-time:
-  affects-all-worlds: false
-unsupported-settings:
-  allow-headless-pistons: false
-  skip-tripwire-hook-placement-validation: false
-  skip-vanilla-damage-tick-when-shield-blocked: false
-  update-equipment-on-player-actions: true

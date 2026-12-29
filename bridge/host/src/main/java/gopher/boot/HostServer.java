@@ -328,7 +328,7 @@ public abstract class HostServer implements Server {
 
     @Override
     public boolean suggestPlayerNamesWhenNullTabCompletions() {
-        return true;
+        return HostSettings.SUGGEST_PLAYERS;
     }
 
     @Override

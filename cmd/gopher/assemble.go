@@ -293,6 +293,7 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 	if err != nil {
 		s.log.Warnf("%v", err)
 	}
+	permissions.Flat = c.FlatOperators
 	aliases, err := cmds.ParseAliases(map[string]any{"aliases": plainLists(c.Aliases)})
 	if err != nil {
 		s.log.Warnf("%v", err)
@@ -325,7 +326,7 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 			AllowFlight: c.AllowFlight, MovedTooQuickly: c.MovedTooQuickly, MovedWrongly: c.MovedWrongly, IdleTimeout: c.IdleTimeout,
 			Autosave: players, LogCommands: c.LogCommands, HideAddrs: !c.LogIPs,
 			Sample: cmp.Or(c.StatusSample, -1), ChatLines: cmp.Or(c.ChatLines, -1), CommandLines: cmp.Or(c.CommandLines, -1), Unlimited: c.FreeCommands, NoTab: !c.TabCompletion,
-			Full: c.Kick.ServerFull, NotWhitelisted: c.Kick.Whitelist, Flying: c.Kick.FlyingPlayer, Closed: c.Kick.Shutdown,
+			Full: c.Kick.ServerFull, NotWhitelisted: c.Kick.Whitelist, Flying: c.Kick.FlyingPlayer, FlyingVehicle: c.Kick.FlyingVehicle, Closed: c.Kick.Shutdown,
 		},
 		World: lands.world, Terrain: watchLand(s.helper), Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
 		SendRate: chunkRate(c), MakeRate: float32(max(c.MakeRate, 0)), Chained: c.NeighborUpdates, Frozen: frozen(c), SaveEvery: autosave,
@@ -334,7 +335,8 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Relist: f.guests.Reload, Keep: f.keeper.Keep,
 		Known: accounts.known, Joined: accounts.joined, Advancements: game.Advancements{Disabled: c.DisabledAdvancements, Strict: c.StrictAdvancements, Unsaved: !c.Save.Advancements},
 		PauseAfter: c.PauseWhenEmpty, DoublingPortals: c.Exploits.PortalDuplication, Obituaries: game.Obituaries{Named: c.LogNamedDeaths, Villagers: c.LogVillagerDeaths},
-		Books: container.BookLimit{Page: c.BookPage, Share: c.BookShare}, Hidden: hiddenItems(c),
+		Books: container.BookLimit{Page: c.BookPage, Share: c.BookShare}, Hidden: hiddenItems(c), SharedTime: c.SharedTime, Forced: forcedStats(c),
+		Ways: cmds.Ways{RidePlayers: c.RidePlayers, AskDimensions: c.AskDimensions, BookSelectors: c.BookSelectors, QuietErrors: !c.ExplainMistakes},
 	}
 	if c.Unknown != nil {
 		o.Unknown = &c.Unknown.Text

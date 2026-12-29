@@ -17,6 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -36,6 +37,7 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 				g.commands.RunFunction(g.commands.EntitySource(e, l), function)
 			}
 		},
+		Open: g.openBook,
 		Seen: func(st item.Stack) item.Stack { return g.veil.Over(st) },
 		Seed: g.rand.Uint64(), Warn: func(err error) {
 			if said := err.Error(); !complained[said] {
@@ -48,6 +50,20 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 		g.hide()
 	}
 	return err
+}
+
+func (g *Game) openBook(p *entities.Player, book item.Stack) (item.Stack, bool) {
+	content, _ := g.items.Get(book, g.items.Types.WrittenBookContent)
+	written, _ := content.(*nbt.Compound)
+	reader, level := g.byBody[p.ID], g.entities.Level(p.Entity)
+	if written == nil || reader == nil || level == nil {
+		return book, false
+	}
+	now, changed := g.commands.Book(player{reader}, level, written)
+	if !changed {
+		return book, false
+	}
+	return g.items.With(book, g.items.Types.WrittenBookContent, now), true
 }
 
 // hide prepares what others do not see of items.
