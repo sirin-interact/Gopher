@@ -82,7 +82,7 @@ public final class JugglerPlugin extends JavaPlugin implements Listener {
             case EntityExplodeEvent e -> name(e.getEntity()) + ' ' + e.getExplosionResult() + (e.blockList().isEmpty() ? " nothing" : " blocks");
             case EntityBlockFormEvent e -> name(e.getEntity()) + ' ' + e.getNewState().getType();
             case EntityDamageEvent e -> name(e.getEntity()) + " by " + e.getCause();
-            case EntityTeleportEndGatewayEvent e -> name(e.getEntity()) + ' ' + e.getGateway().getType() + ' ' + (e.getTo().getX() > 700);
+            case EntityTeleportEndGatewayEvent e -> name(e.getEntity()) + ' ' + e.getGateway().getType() + ' ' + e.getTo().getBlockZ();
             case PlayerTeleportEndGatewayEvent e -> name(e.getPlayer()) + ' ' + e.getCause() + ' ' + e.getGateway().getType();
             default -> "";
         };
