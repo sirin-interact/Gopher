@@ -492,7 +492,7 @@ func (s *Entities) Wear(e *entity.Entity, gear uint8, st item.Stack) {
 
 // putStand lets a player put an armor stand on a block. It returns false when nothing happens.
 func (s *Entities) putStand(p *Player, slot int, off bool, kind registry.ID, st item.Stack, on geom.BlockPos, side geom.Face) bool {
-	if side == geom.Down || !p.Abilities.MayBuild {
+	if side == geom.Down {
 		return false
 	}
 	r, at := s.roomOf(p.Entity), on
@@ -514,7 +514,7 @@ func (s *Entities) putStand(p *Player, slot int, off bool, kind registry.ID, st 
 		return false
 	}
 	yaw := math.Floor((float64(between180(p.Body.Rot.Yaw-180))+eighth/2)/eighth) * eighth
-	e := s.unpack(kind, st, middle(at), nbt.NewCompound().Put("Rotation", nbt.NewList(nbt.Float, float32(yaw), float32(0))))
+	e := s.unpack(s.roomOf(p.Entity), kind, st, middle(at), nbt.NewCompound().Put("Rotation", nbt.NewList(nbt.Float, float32(yaw), float32(0))))
 	if e == nil {
 		return false
 	}
@@ -533,7 +533,7 @@ func (s *Entities) dispenseStand(d Dispenser, front geom.BlockPos) bool {
 		return false
 	}
 	c := nbt.NewCompound().Put("Rotation", nbt.NewList(nbt.Float, yawTo(facing(d.Way)), float32(0)))
-	e := s.unpack(kind, d.Item, middle(front), c)
+	e := s.unpack(s.rooms[d.Level.Index], kind, d.Item, middle(front), c)
 	if e == nil {
 		return false
 	}

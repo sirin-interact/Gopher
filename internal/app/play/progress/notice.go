@@ -20,9 +20,10 @@ func (s *Service) Wants(p *entities.Player, trigger key.Key) bool {
 }
 
 func (s *Service) asks(st *state, trigger key.Key) bool {
-	t := s.tree.triggers[trigger]
-	return t != nil && st.joined && st.open[t.index] > 0
+	return st.awaits(s.tree.triggers[trigger])
 }
+
+func (st *state) awaits(t *trigger) bool { return t != nil && st.joined && st.open[t.index] > 0 }
 
 // Happened tests the criteria of a trigger. What is met is granted in the next Turn, so nothing changes in the middle of an action.
 func (s *Service) Happened(p *entities.Player, trigger key.Key, h Happening) {

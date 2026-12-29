@@ -33,6 +33,7 @@ import gopher.value.text.BungeeTexts;
 import gopher.value.text.Texts;
 import io.papermc.paper.connection.PlayerGameConnection;
 import io.papermc.paper.dialog.Dialog;
+import io.papermc.paper.entity.PlayerGiveResult;
 import io.papermc.paper.math.Position;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -97,9 +98,13 @@ import org.bukkit.conversations.Conversation;
 import org.bukkit.conversations.ConversationAbandonedEvent;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.player.PlayerHideEntityEvent;
 import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerRegisterChannelEvent;
+import org.bukkit.event.player.PlayerShowEntityEvent;
 import org.bukkit.event.player.PlayerUnregisterChannelEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.BookMeta;
@@ -363,8 +368,8 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public <T> T getClientOption(ClientOption<T> option) {
-        return ClientOptions.find(option, getLocale(), getMainHand(), getClientViewDistance(),
-                field("client") instanceof Compound client ? client : Compound.EMPTY);
+        return ClientOptions.find(option, ClientOptions.of(getLocale(), getMainHand(), getClientViewDistance(),
+                field("client") instanceof Compound client ? client : Compound.EMPTY));
     }
 
     @Override
@@ -375,6 +380,11 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public int getProtocolVersion() {
         return UnsafeMethods.getProtocolVersion(this);
+    }
+
+    @Override
+    public InetSocketAddress getVirtualHost() {
+        return field("host") instanceof String host ? Addresses.typed(host) : null;
     }
 
     @Override
@@ -1164,6 +1174,15 @@ public abstract class HostPlayer extends HostHuman implements Player {
         });
         if (changed[0]) {
             change(core -> core.playerVisible(getEntityId(), entity.getEntityId(), visible));
+            tell(entity, visible);
+        }
+    }
+
+    private void tell(Entity entity, boolean visible) {
+        HandlerList listeners = visible ? PlayerShowEntityEvent.getHandlerList() : PlayerHideEntityEvent.getHandlerList();
+        if (listeners.getRegisteredListeners().length > 0 && Bukkit.isPrimaryThread()) {
+            Bukkit.getPluginManager().callEvent(
+                    visible ? new PlayerShowEntityEvent(this, entity) : new PlayerHideEntityEvent(this, entity));
         }
     }
 
@@ -1805,7 +1824,44 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public boolean breakBlock(Block block) {
-        return block.breakNaturally(getInventory().getItemInMainHand());
+        if (!block.getWorld().equals(getWorld())) {
+            throw new IllegalArgumentException("the block is in another world than the player");
+        }
+        Boolean broken = ask(id -> Live.core().playerMine(id, block.getX(), block.getY(), block.getZ()));
+        return broken != null && broken;
+    }
+
+    /** What the player gets, what had no room, and where that lies now. */
+    private record Given(Collection<ItemStack> leftovers, Collection<Item> drops) implements PlayerGiveResult {}
+
+    @Override
+    public PlayerGiveResult give(Collection<ItemStack> items, boolean dropsRest) {
+        List<ItemStack> left = new ArrayList<>();
+        for (ItemStack item : items) {
+            if (item == null || item.isEmpty()) {
+                throw new IllegalArgumentException("nothing cannot be given to a player");
+            }
+        }
+        for (ItemStack item : items) {
+            for (ItemStack rest : getInventory().addItem(item.clone()).values()) {
+                for (int most = rest.getMaxStackSize(), n = rest.getAmount(); n > 0; n -= most) {
+                    left.add(rest.asQuantity(Math.min(n, most)));
+                }
+            }
+        }
+        List<Item> drops = new ArrayList<>();
+        if (dropsRest) {
+            for (ItemStack item : left) {
+                Item dropped = dropItem(item, false, fresh -> {
+                    fresh.setPickupDelay(0);
+                    fresh.setOwner(getUniqueId());
+                });
+                if (dropped != null) {
+                    drops.add(dropped);
+                }
+            }
+        }
+        return new Given(List.copyOf(left), List.copyOf(drops));
     }
 
     /** Players are the same as soon as their ids are, even when one of the objects is from an earlier visit. */

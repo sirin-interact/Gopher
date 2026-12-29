@@ -94,7 +94,7 @@ func (s *Entities) hurtCrystal(e *entity.Entity, x *Crystal, src Source, amount 
 func (s *Entities) putCrystal(p *Player, slot int, off bool, kind registry.ID, st item.Stack, on geom.BlockPos, side geom.Face) bool {
 	r, at := s.roomOf(p.Entity), beside(on, geom.Up)
 	state, _ := r.Blocks.Get(on)
-	if name := s.data.BlockOf(state).Key; name != "minecraft:obsidian" && name != "minecraft:bedrock" || !p.Abilities.MayBuild {
+	if name := s.data.BlockOf(state).Key; name != "minecraft:obsidian" && name != "minecraft:bedrock" {
 		return false
 	}
 	may := func() bool {
@@ -111,7 +111,7 @@ func (s *Entities) putCrystal(p *Player, slot int, off bool, kind registry.ID, s
 	if !may() {
 		return false
 	}
-	e := s.unpack(kind, st, middle(at), nbt.NewCompound().PutBool("ShowBottom", false))
+	e := s.unpack(s.roomOf(p.Entity), kind, st, middle(at), nbt.NewCompound().PutBool("ShowBottom", false))
 	if e == nil {
 		return false
 	}

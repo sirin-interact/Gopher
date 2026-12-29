@@ -62,6 +62,8 @@ type Network interface {
 // Door is implemented by app/session. All methods run on connection goroutines.
 type Door interface {
 	Status(context.Context, StatusQuery) StatusReply
+	// Greeter returns who hears what a client says first when it wants to play, nil for nobody. heard is false when that changes nothing.
+	Greeter() func(context.Context, *Greeting) (heard bool, err error)
 	// Admit runs after authentication: bans, whitelist, full server, AsyncPlayerPreLoginEvent.
 	Admit(context.Context, LoginAttempt) (Admission, error)
 	// Receive begins a visit when the client enters the configuration state. again is for somebody who comes back from the game.
@@ -98,6 +100,7 @@ type Inbox interface {
 }
 
 type StatusQuery struct {
+	Legacy   bool // a client before 1.7
 	Protocol int32
 	Host     string
 	Remote   netip.AddrPort
@@ -119,6 +122,16 @@ type Profile struct {
 	ID         [16]byte
 	Name       string
 	Properties []out.Property
+}
+
+// Greeting is the first thing that a client says.
+type Greeting struct {
+	Host      string // as received: proxies and some clients append data
+	Remote    netip.AddrPort
+	Forwarded bool // the host should tell who the player is
+	// Known is an account that nobody else has to check, without its name.
+	Known   *Profile
+	Refusal text.Text // sends the client away
 }
 
 type LoginAttempt struct {
@@ -156,6 +169,8 @@ type ChunkStore interface {
 	Freeze(c *world.Column, entities []*nbt.Compound) *world.Image
 	Save(ctx context.Context, images []*world.Image) error
 	Sync(ctx context.Context, d *world.Dimension) error
+	// Abandon gives up the images of a closed dimension that could not be saved. Another world may get its name and its folder.
+	Abandon(d *world.Dimension)
 	Close() error
 }
 

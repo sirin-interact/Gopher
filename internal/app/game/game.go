@@ -69,8 +69,20 @@ type World struct {
 	// PortalFar lets the search for a portal reach as far in the nether as elsewhere, although a block there is worth eight.
 	PortalFar bool
 	Orders    Orders
+	Twins     Twins
+	// OnlyPlayerTeams takes all other beings for ones without a team.
+	OnlyPlayerTeams bool
+	// WindowPause is how many ticks lie between two looks for changes in the windows of players. Less than 1 stands for 1.
+	WindowPause int
 	// AntiXray says which blocks clients do not learn about.
 	AntiXray publish.AntiXray
+}
+
+// Twins says what happens to an entity of a chunk whose UUID is in the world already.
+type Twins struct {
+	Drop   bool    // it goes, however far away the other one is
+	Within float64 // blocks of the other one, within which it goes. Elsewhere it gets a UUID of its own
+	Quiet  bool    // the log does not say so
 }
 
 // Orders is what the commands in blocks and minecarts may do.
@@ -154,7 +166,9 @@ type Options struct {
 	Books        container.BookLimit // the zero value for the usual one
 	Obituaries   Obituaries
 	SharedTime   bool // all worlds follow one clock
+	LuckyLoot    bool // luck counts for all loot
 	Ways         cmds.Ways
+	NoEmptyTeams bool         // are saved
 	Hidden       *HiddenItems // nil when everybody sees all of what others hold and wear
 	// DoublingPortals keep the bug of the game that lets farms for sand and gravel work.
 	DoublingPortals bool
@@ -198,6 +212,7 @@ type Game struct {
 	rand   *rand.Rand
 
 	api       *plugapi.API // nil without a plugin host
+	credits   []credit
 	chunks    *chunks.Service
 	entities  *entities.Entities
 	progress  *progress.Service
@@ -225,6 +240,7 @@ type Game struct {
 
 	armor        registry.ID // the attribute
 	softBoots    registry.ID // of leather, which carry over powder snow
+	crouching    uint8       // the pose
 	sharedFlags  entity.Slot
 	boardEdition int                    // of the boards that the next two fields are about
 	followed     []int                  // indices of the gauges that objectives ask for
@@ -271,6 +287,7 @@ func New(o Options) (*Game, error) {
 		Data: o.Data, Codec: o.Codec, Framer: o.Framer, Network: o.Network, Looks: looks{g.entities}, Workers: o.Pool.Workers(), SendRate: o.SendRate, Log: o.Log,
 		Chunks:   g.chunks.Viewers(func(l *tick.Level) int { return g.land(l).settings.Simulation }),
 		Reach:    func(l *tick.Level, kind registry.ID) int32 { return g.land(l).settings.Reach(kind) },
+		Explores: func(l *tick.Level) bool { return rules{g}.on(l, "minecraft:spectators_generate_chunks") },
 		Signal:   g.signal,
 		AntiXray: func(l *tick.Level) publish.AntiXray { return g.land(l).settings.AntiXray },
 		Trusted: func(e *entity.Entity) bool {
@@ -354,7 +371,7 @@ func (g *Game) readData() (table *block.Table, err error) {
 	}
 	g.goods.Loot.Server, g.goods.Loot.Warn = facts{g}, func(err error) { g.log.Warnf("%v", err) }
 	g.items, g.book, g.armor = g.goods.Items, g.goods.Book, g.data.ID("minecraft:attribute", "minecraft:armor")
-	g.softBoots = g.items.Item("minecraft:leather_boots")
+	g.softBoots, g.crouching = g.items.Item("minecraft:leather_boots"), types.Pose("crouching")
 	return table, nil
 }
 

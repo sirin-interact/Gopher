@@ -26,6 +26,7 @@ type level struct {
 	fruit    float32   // the same for the berries of cave vines
 
 	updates   updates
+	nets      []*net       // for the next changes of redstone wires
 	events    []blockEvent // waiting for the block event stage
 	announced map[blockEvent]struct{}
 	bodies    []*entity.Entity
@@ -43,7 +44,9 @@ type level struct {
 	beside    []Port
 	lying     []being
 	omens     []omen
-	rung      map[pos]int64 // when bells rang
+	lids      map[pos]int      // how many players look into the ender chests
+	conduits  map[pos]*conduit // that have been awake
+	rung      map[pos]int64    // when bells rang
 
 	// Kept because making them anew every tick would cost memory.
 	ticks     func(*world.Column) bool

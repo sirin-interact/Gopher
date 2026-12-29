@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -373,6 +374,15 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	return true
 }
 
+// countPain adds to a statistic of the player who suffers, or else of the one who hits.
+func (s *Entities) countPain(e *entity.Entity, src *Source, suffered, dealt key.Key, amount float32) {
+	if _, ok := e.Logic.(*Player); ok {
+		s.env.Count.Add(e, feat.Custom, suffered, tenths(amount))
+	} else if p, ok := s.playerOf(src.By); ok {
+		s.env.Count.Add(p.Entity, feat.Custom, dealt, tenths(amount))
+	}
+}
+
 // takeHealth takes the damage that armor, enchantments and absorption leave.
 func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt, amount float32) {
 	if !h.ignoresArmor {
@@ -387,7 +397,9 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 		amount *= 1 - share
 	}
 	if level := l.Effect(s.known.resistance); level > 0 && !h.ignoresEffects && !h.ignoresResistance {
-		amount *= 1 - float32(min(level, fullShare))/fullShare
+		less := amount * (1 - float32(min(level, fullShare))/fullShare)
+		s.countPain(e, src, "minecraft:damage_resisted", "minecraft:damage_dealt_resisted", amount-less)
+		amount = less
 	}
 	if !h.ignoresEffects && !h.ignoresEnchantments {
 		var points float32
@@ -399,6 +411,7 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 		amount *= 1 - min(max(points, 0), 20)/armorDivisor
 	}
 	left := max(amount-l.Absorption, 0)
+	s.countPain(e, src, "minecraft:damage_absorbed", "minecraft:damage_dealt_absorbed", amount-left)
 	s.SetAbsorption(e, l.Absorption-(amount-left))
 	if left == 0 {
 		return
@@ -407,7 +420,8 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 		s.spray(p.Entity, e, "minecraft:damage_indicator", int32(left/2), [3]float32{0.1, 0, 0.1}, 0.2)
 	}
 	if p, ok := e.Logic.(*Player); ok {
-		p.Tire(h.exhaustion)
+		s.Tire(p, h.exhaustion, Suffering)
+		s.env.Count.Add(e, feat.Custom, "minecraft:damage_taken", tenths(left))
 	}
 	l.remember(e, h)
 	s.SetHealth(e, l.Health-left)

@@ -13,6 +13,7 @@ import gopher.gen.Heard;
 import gopher.gen.Item;
 import gopher.gen.OpException;
 import gopher.gen.PlayerInfo;
+import gopher.gen.Pos;
 import gopher.gen.Why;
 import gopher.gen.WorldInfo;
 import gopher.link.LiveObjects;
@@ -26,6 +27,7 @@ import gopher.live.entity.HostEquipment;
 import gopher.live.entity.Snapshots;
 import gopher.live.event.EventBridge;
 import gopher.live.inventory.Inventories;
+import gopher.live.inventory.MenuBuilder;
 import gopher.live.map.Maps;
 import gopher.live.player.HostBanList;
 import gopher.live.player.Players;
@@ -83,6 +85,7 @@ public final class LiveModule implements LiveObjects {
         Players.install(synthesizer);
         HostBanList.install(synthesizer);
         Inventories.install(synthesizer);
+        context.elementTraits("menu", MenuBuilder.Traits.class.getName());
         Bars.install(context);
         Merchants.install(synthesizer);
         Boards.install(synthesizer);
@@ -212,6 +215,11 @@ public final class LiveModule implements LiveObjects {
     @Override
     public void opChanged(UUID player, boolean op) {
         Live.operators().changed(player, op);
+    }
+
+    @Override
+    public String signCommand(int player, Pos block, boolean front, String line) {
+        return events.signCommand(player, block, front, line);
     }
 
     @Override

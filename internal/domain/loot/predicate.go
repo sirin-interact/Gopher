@@ -342,6 +342,14 @@ func property(d *registry.Data, s registry.State, name string) (string, bool) {
 	return "", false
 }
 
+func (p *parser) blockTest(n datafile.Node) BlockTest {
+	test, inside := p.stateTest(n.Field("blocks", "block"), n.Field("state", "properties")), p.insideTest(n)
+	return func(w World, at geom.BlockPos) bool {
+		s, ok := w.Block(at)
+		return ok && test(s) && (inside == nil || inside(p.holdingAt(w, at)))
+	}
+}
+
 func (p *parser) placeTest(n datafile.Node) placeTest {
 	var tests []placeTest
 	names, values := n.Fields()
@@ -352,14 +360,8 @@ func (p *parser) placeTest(n datafile.Node) placeTest {
 			ids := v.Set(p.items, "minecraft:worldgen/biome")
 			tests = append(tests, func(w World, at geom.Vec3) bool { return has(ids, w.Biome(blockAt(at))) })
 		case "block":
-			test, inside := p.stateTest(v.Field("blocks", "block"), v.Field("state", "properties")), p.insideTest(v)
-			tests = append(tests, func(w World, at geom.Vec3) bool {
-				s, ok := w.Block(blockAt(at))
-				if !ok || !test(s) || inside == nil {
-					return ok && test(s)
-				}
-				return inside(p.holdingAt(w, blockAt(at)))
-			})
+			test := p.blockTest(v)
+			tests = append(tests, func(w World, at geom.Vec3) bool { return test(w, blockAt(at)) })
 		case "light":
 			test := readBounds(v.Field("light"))
 			tests = append(tests, func(w World, at geom.Vec3) bool { return test.has(float64(p.server().Light(w, blockAt(at)))) })

@@ -193,6 +193,13 @@ func TestSyncIsQuiet(t *testing.T) {
 	if n := testing.AllocsPerRun(100, p.Sync); n != 0 || len(p.sent) != 0 {
 		t.Errorf("an idle window costs %v allocations and %d messages", n, len(p.sent))
 	}
+	v.Set(5, p.of("coal", 6))
+	if p.Rest(); len(p.sent) != 0 {
+		t.Errorf("%d messages while changes may wait", len(p.sent))
+	}
+	if p.Sync(); len(p.sent) != 1 {
+		t.Errorf("%d messages after that", len(p.sent))
+	}
 	for i := range 300 {
 		p.leave()
 		_, w = p.chest(Station{})
@@ -257,10 +264,12 @@ func TestHands(t *testing.T) {
 
 // judge is a listener whose answers a test chooses.
 type judge struct {
+	chooser
 	opening  func(*Window) bool
 	clicking func(*Window, inventory.Click, inventory.Action) bool
 	dragging func(*Window, *inventory.Spread) bool
 	prepare  func(*Window, *item.Stack, *int32)
+	limits   func(*Repair)
 	closed   func(*Window, Reason)
 	turning  func(old int32, page *int32) bool
 	removing func() bool
@@ -279,9 +288,12 @@ func (j *judge) Dragging(w *Window, d *inventory.Spread) bool {
 	return j.dragging == nil || j.dragging(w, d)
 }
 
-func (j *judge) Preparing(w *Window, result *item.Stack, cost *int32) {
+func (j *judge) Preparing(w *Window, x *Repair) {
 	if j.prepare != nil {
-		j.prepare(w, result, cost)
+		j.prepare(w, &x.Made, &x.Cost)
+	}
+	if j.limits != nil {
+		j.limits(x)
 	}
 }
 

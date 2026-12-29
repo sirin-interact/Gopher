@@ -7,6 +7,8 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/session"
@@ -14,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -50,6 +53,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			said    = session.Said{}
 			reply   port.StatusReply
 			words   session.Completion
+			hints   = out.Suggestions{List: []out.Suggestion{{Text: "a"}}}
 			message = text.Plain("a")
 			line    = "a"
 			hit     entities.Hit
@@ -74,6 +78,18 @@ func TestNothingWithoutListeners(t *testing.T) {
 			catch   = entities.Catch{Hook: it}
 			color   uint8
 			levels  []enchant.Level
+			name    key.Key
+			effect  registry.ID
+			state   registry.State
+			flag    bool
+			deal    container.Deal
+			feats   = r.api.Feats()
+			thrown  entities.Throw
+			home    entities.Homing
+			repair  container.Repair
+			note    *text.Text
+			mistake session.Mistake
+			at      = &container.Window{Station: container.Station{At: &geom.BlockPos{}}}
 		)
 		for name, report := range map[string]func(){
 			"ping":       func() { crowd.Ping(ctx, query, &reply) },
@@ -112,7 +128,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"open":       func() { windows.Opening(w, &message) },
 			"click":      func() { windows.Clicking(w, inventory.Click{}, 0) },
 			"drag":       func() { windows.Dragging(w, &spread) },
-			"anvil":      func() { windows.Preparing(w, &stack, &number) },
+			"anvil":      func() { windows.Preparing(w, &repair) },
 			"close":      func() { windows.Closed(w, "") },
 			"world load": func() { lands.WorldLoaded(r.levels[0]) },
 			"chunk load": func() { lands.ChunkLoaded(r.levels[0], geom.ChunkPos{}, true) },
@@ -156,6 +172,41 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"speed":       func() { beings.Hurling(p, geom.Vec3{}) },
 			"clothes":     func() { beings.Dresses() },
 			"grid":        func() { windows.Making(w, &stack, false) },
+			"attack":      func() { beings.Attacking(p, it, true) },
+			"reset":       func() { beings.Resetting(p, it, 1) },
+			"throw":       func() { beings.Throwing(p, it, &thrown) },
+			"ready arrow": func() { beings.Readying(p, stack, stack) },
+			"crossbow":    func() { beings.Loading(it, stack, false, &flag) },
+			"let go":      func() { beings.Letting(p, stack, 1) },
+			"cooldown":    func() { beings.Cooling(p, stack, name, &number) },
+			"shield":      func() { beings.Disabling(p, it, &number) },
+			"gear":        func() { beings.Exchanging(p, stack, 0, stack) },
+			"home":        func() { beings.Homing(p, &home) },
+			"dream":       func() { beings.Dreaming(p) },
+			"sated":       func() { beings.Sated(p, 1) },
+			"effort":      func() { beings.Tiring(p, entities.Sprinting, 1) },
+			"restless":    func() { r.api.Restless(p, geom.BlockPos{}, entities.NotNow, &note) },
+			"decoration":  func() { r.api.Decorated(p, message) },
+			"sights":      func() { r.api.tellSights() },
+			"keys":        func() { r.api.Pressing(p) },
+			"statistic":   func() { r.api.Counting(p, name, name, 0, 1) },
+			"mistake":     func() { crowd.Failing(s, geom.Vec3{}, &mistake) },
+			"handshake":   func() { crowd.Greeter() },
+			"words":       func() { crowd.Suggesting(s, "", &hints) },
+			"client tick": func() { r.api.Ticked(p.Entity) },
+			"sign":        func() { r.api.Lettering(p, &in.SignText{}) },
+			"revoking":    func() { feats.Revoking(p, name, "") },
+			"undone":      func() { feats.Undone(p, name) },
+			"options":     func() { crowd.Adjusting(s, in.Settings{}) },
+			"crafted":     func() { windows.Crafted(w, stack) },
+			"choice":      func() { windows.Choosing(w, &name) },
+			"beacon":      func() { windows.Tuning(at, &effect, &effect, &flag) },
+			"furnace":     func() { windows.Emptying(at, stack, &number) },
+			"bundle":      func() { windows.Scrolled(w, 0, 0, 1) },
+			"offer":       func() { windows.Selecting(w, 0) },
+			"trade":       func() { windows.Trading(w, &deal) },
+			"worn anvil":  func() { r.api.Worn(p, w, 0, &state) },
+			"place":       func() { feats.Carrying(p, 0, stack, stack) },
 			"offers":      func() { windows.Offering(w, stack, 0, nil) },
 			"enchantment": func() { windows.Enchanting(w, stack, 0, &number, &levels) },
 			"arm":         func() { r.api.Swinging(p, false) },

@@ -183,6 +183,10 @@ func scattered(p pos) (list [7]pos) {
 }
 
 func (l *level) updateWire(p pos, s state) {
+	if l.settings.Wires.Quick {
+		l.updateNet(p, s)
+		return
+	}
 	t := l.b.table
 	old := t.Get(s, block.Power)
 	now := l.wireStrength(p)

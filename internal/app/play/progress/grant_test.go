@@ -47,6 +47,18 @@ type umpire struct {
 	librarian
 	granting func(p *entities.Player, advancement key.Key, criterion string) bool
 	done     func(p *entities.Player, advancement key.Key, message **text.Text)
+	revoking func(p *entities.Player, advancement key.Key, criterion string) bool
+	undone   func(p *entities.Player, advancement key.Key)
+}
+
+func (u *umpire) Revoking(p *entities.Player, advancement key.Key, criterion string) bool {
+	return u.revoking == nil || u.revoking(p, advancement, criterion)
+}
+
+func (u *umpire) Undone(p *entities.Player, advancement key.Key) {
+	if u.undone != nil {
+		u.undone(p, advancement)
+	}
 }
 
 func (u *umpire) Granting(p *entities.Player, advancement key.Key, criterion string) bool {
@@ -197,6 +209,44 @@ func TestRevoke(t *testing.T) {
 	if p.XP.Total != 10 {
 		t.Error("experience", p.XP.Total)
 	}
+}
+
+func TestRevokeRefused(t *testing.T) {
+	var s *scene
+	keeps, heard := "x", []string{}
+	u := &umpire{
+		revoking: func(p *entities.Player, a key.Key, c string) bool {
+			if !s.Has(p.Entity, a, c) {
+				t.Error("the criterion has to count still")
+			}
+			heard = append(heard, c)
+			return c != keeps
+		},
+		undone: func(p *entities.Player, a key.Key) {
+			if s.Has(p.Entity, a, "") {
+				t.Error("it is still done")
+			}
+			heard = append(heard, "undone")
+		},
+	}
+	s = newScene(t, map[string]string{"data/a/advancement/a.json": goal("", "x y", "z")}, u.sits)
+	p := s.join("Alice", nil)
+	s.Grant(p.Entity, "a:a", "", true)
+	if s.Revoke(p.Entity, "a:a", "x") || !s.Has(p.Entity, "a:a", "x") {
+		t.Error("a refused revoke took it back")
+	}
+	if !s.Revoke(p.Entity, "a:a", "") || !s.Has(p.Entity, "a:a", "x") || s.Has(p.Entity, "a:a", "y") || s.Has(p.Entity, "a:a", "z") {
+		t.Error("only x was refused")
+	}
+	keeps = ""
+	if !s.Revoke(p.Entity, "a:a", "x") {
+		t.Error("nothing was refused")
+	}
+	slices.Sort(heard[1:4])
+	if want := []string{"x", "x", "y", "z", "undone", "x"}; !slices.Equal(heard, want) {
+		t.Errorf("heard %q, want %q", heard, want)
+	}
+	s.sound(p)
 }
 
 // A revoke also takes back what was met in the same tick and not granted yet.

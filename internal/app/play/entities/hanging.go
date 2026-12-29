@@ -564,7 +564,7 @@ func (s *Entities) useFrame(p *Player, e *entity.Entity, h *Hanging, off bool) b
 func (s *Entities) putUp(p *Player, slot int, off bool, kind registry.ID, st item.Stack, on geom.BlockPos, side geom.Face) bool {
 	r, at := s.roomOf(p.Entity), beside(on, side)
 	frame := s.Types.Info(kind).Is("ItemFrame")
-	if !p.Abilities.MayBuild || !frame && side <= geom.Up || at.Y < r.Dim.MinY || at.Y >= r.Dim.MinY+r.Dim.Height() {
+	if !frame && side <= geom.Up || at.Y < r.Dim.MinY || at.Y >= r.Dim.MinY+r.Dim.Height() {
 		return false
 	}
 	c := nbt.NewCompound().Put("block_pos", []int32{at.X, at.Y, at.Z})
@@ -576,7 +576,7 @@ func (s *Entities) putUp(p *Player, slot int, off bool, kind registry.ID, st ite
 			c.Put("variant", own)
 		}
 	}
-	e := s.unpack(kind, st, middle(at), c)
+	e := s.unpack(s.roomOf(p.Entity), kind, st, middle(at), c)
 	if e == nil {
 		return false
 	}
@@ -626,12 +626,12 @@ func (s *Entities) choosePainting(r *room, e *entity.Entity, h *Hanging) {
 }
 
 // unpack makes the entity that an item turns into, with the data that the item has for it. It is in no level yet.
-func (s *Entities) unpack(kind registry.ID, st item.Stack, at geom.Vec3, c *nbt.Compound) *entity.Entity {
+func (s *Entities) unpack(r *room, kind registry.ID, st item.Stack, at geom.Vec3, c *nbt.Compound) *entity.Entity {
 	name := s.Types.Info(kind).Key
 	own, _ := s.component(st, "minecraft:entity_data")
 	if data, ok := own.(*nbt.Compound); ok {
 		if id, _ := data.String("id"); canonical(id) == name {
-			for part, v := range data.All() {
+			for part, v := range r.harmless(data).All() {
 				if _, taken := c.Get(part); !taken && part != "UUID" && part != passengers {
 					c.Put(part, v)
 				}

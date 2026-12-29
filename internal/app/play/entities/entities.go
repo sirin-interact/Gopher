@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
 	"github.com/sirin-interact/gopher/internal/app/play/sites"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -64,6 +65,7 @@ type Env struct {
 	Settings func(*tick.Level) Settings
 	// Feats hears of what players do that advancements ask for.
 	Feats feat.Hear
+	Count feat.Count
 	Seed  uint64
 	World int64 // seed of the terrain, which decides where slimes live
 }
@@ -207,6 +209,10 @@ type room struct {
 	every    []int32               // ticks between the attempts of each group
 	lives    map[registry.ID]int32 // of items that do not last as long as others
 	saved    map[registry.ID]int32 // the most of a type that a chunk may have on the disk
+	heights  [][2]int32            // Stay and Vanish of each group upwards and downwards
+	round    bool                  // they are the same as sideways
+	ages     []int32               // that an entity of a type reaches, nil when none has a limit
+	banned   []*command.Path       // what items say nothing about
 	fastLava bool
 
 	// What holds in the present tick, for the workers.
@@ -314,6 +320,9 @@ func (s *Entities) newUUID() entity.UUID {
 	u[6], u[8] = u[6]&0x0F|0x40, u[8]&0x3F|0x80
 	return u
 }
+
+// Rename gives an entity that is in no level another UUID.
+func (s *Entities) Rename(e *entity.Entity) { e.UUID = s.newUUID() }
 
 // AddLevel gives l its entity store. The engine must know the level already.
 func (s *Entities) AddLevel(l *tick.Level) {

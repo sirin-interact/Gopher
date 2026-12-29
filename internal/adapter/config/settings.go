@@ -167,6 +167,51 @@ func (s *settings) optional(key, word string, low int) Int {
 	})
 }
 
+// reach reads a distance that may be another one for the height.
+func (s *settings) reach(key string) (side, up Int) {
+	if v, ok := s.find(key); ok && v.Kind == yaml.MappingNode {
+		s.known = append(s.known, setting{key, byGame})
+		return s.part(key + ".horizontal"), s.part(key + ".vertical")
+	}
+	side = s.optional(key, byGame, 0)
+	return side, side
+}
+
+// part is optional for something that is not in new files.
+func (s *settings) part(key string) Int {
+	n := len(s.known)
+	x := s.optional(key, byGame, 0)
+	s.known = s.known[:n]
+	return x
+}
+
+// times reads numbers of ticks by free names. The usual names have none.
+func (s *settings) times(key string, usual ...string) map[string]int {
+	written := map[string]any{}
+	for _, name := range usual {
+		written[name] = disabled
+	}
+	return read(s, key, map[string]int{}, written, func(v value) (map[string]int, error) {
+		if v.Kind != yaml.MappingNode {
+			return nil, fmt.Errorf("%s is not a list of names with numbers", v)
+		}
+		times := map[string]int{}
+		var failure error
+		entries(v.Node, func(name string, n *yaml.Node) {
+			if n.Value == disabled {
+				return
+			}
+			ticks, err := (value{Node: n, in: v.in, key: v.key + "." + name}).number()
+			if err != nil {
+				failure = cmp.Or(failure, err)
+				return
+			}
+			times[name] = ticks
+		})
+		return times, failure
+	})
+}
+
 // duration reads a time such as 1d12h. A number without a unit counts seconds, and the word for a setting that is off is no time at all.
 func (s *settings) duration(key, usual string) time.Duration {
 	fallback, _ := parseDuration(usual)

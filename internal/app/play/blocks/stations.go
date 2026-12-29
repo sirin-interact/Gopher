@@ -14,7 +14,11 @@ import (
 // opening makes the use function of blocks that show a window without content of their own.
 func opening(kind WindowKind) func(*level, pos, state, *Click) result {
 	return func(l *level, p pos, s state, c *Click) result {
-		c.By.Open(l.place(p, s), Window{Kind: kind})
+		w := Window{Kind: kind}
+		if kind == Beacon {
+			w.Entities[0] = l.entity(p) // which may have a lock and a name
+		}
+		c.By.Open(l.place(p, s), w)
 		return done
 	}
 }
@@ -47,6 +51,12 @@ func cauldronMeasure(l *level, _ pos, s state) int {
 	return l.b.table.Get(s, block.Level)
 }
 
+// poured are the statistics of a cauldron.
+var poured = map[Pour]key.Key{
+	BucketFill: "minecraft:use_cauldron", BucketEmpty: "minecraft:fill_cauldron", BottleFill: "minecraft:use_cauldron", BottleEmpty: "minecraft:use_cauldron",
+	BannerWash: "minecraft:clean_banner", ArmorWash: "minecraft:clean_armor", ShulkerWash: "minecraft:clean_shulker_box",
+}
+
 func useCauldronWith(l *level, p pos, s state, c *Click) result {
 	k, t := &l.b.known, l.b.table
 	id := c.Stack.Item
@@ -56,6 +66,7 @@ func useCauldronWith(l *level, p pos, s state, c *Click) result {
 		if !l.stir(p, s, next, why, c.By.Body()) {
 			return refused
 		}
+		l.b.env.Count.Once(c.By.Body(), poured[why])
 		l.sound(p, sound, 1, 1, 0)
 		l.swapFor(c, to)
 		return done
@@ -96,6 +107,7 @@ func useCauldronWith(l *level, p pos, s state, c *Click) result {
 			if !l.stir(p, s, l.lowered(s), why, c.By.Body()) {
 				return refused
 			}
+			l.b.env.Count.Once(c.By.Body(), poured[why])
 			l.swapFor(c, washed)
 			return done
 		}
@@ -171,10 +183,13 @@ func struckCandle(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
 
 func cakeMeasure(l *level, _ pos, s state) int { return 14 - 2*l.b.table.Get(s, block.Bites) }
 
+const eatsCake = "minecraft:eat_cake_slice"
+
 func useCake(l *level, p pos, s state, c *Click) result {
 	if !c.By.Feed(2, 0.1) {
 		return passed
 	}
+	l.b.env.Count.Once(c.By.Body(), eatsCake)
 	t := l.b.table
 	if n := t.Get(s, block.Bites); n < 6 {
 		l.set(p, t.With(s, block.Bites, n+1), notify)
@@ -208,6 +223,7 @@ func useCandleCake(l *level, p pos, s state, c *Click) result {
 	if cake == block.Air || !c.By.Feed(2, 0.1) {
 		return passed
 	}
+	l.b.env.Count.Once(c.By.Body(), eatsCake)
 	l.spoil(&Broken{Pos: p, State: s, By: c.By.Body()})
 	l.set(p, l.b.table.With(cake, block.Bites, 1), notify)
 	return done
@@ -349,7 +365,9 @@ func useAnchor(l *level, p pos, s state, c *Click) result {
 		l.burst(p, c.By)
 		return done
 	}
-	c.By.SetHome(l.Level, p)
+	if c.By.SetHome(l.Level, p) {
+		l.sound(p, l.b.sounds.AnchorSet, 1, 1, 0)
+	}
 	return done
 }
 
@@ -372,7 +390,9 @@ func (l *level) fillFrame(at pos, c *Click) result {
 				l.set(block.Add(corner, x, 0, z), l.b.known.endPortal, 0)
 			}
 		}
-		l.happen(block.Add(corner, 1, 0, 1), "SOUND_END_PORTAL_SPAWN", 0, 0)
+		if at := block.Add(corner, 1, 0, 1); l.b.env.Loud == nil || !l.b.env.Loud(l.Level, "SOUND_END_PORTAL_SPAWN", at) {
+			l.happen(at, "SOUND_END_PORTAL_SPAWN", 0, 0)
+		}
 	}
 	return done
 }
@@ -458,7 +478,11 @@ func usePotWith(l *level, p pos, s state, c *Click) result {
 	case l.kind(s).into != block.Air:
 		return refused
 	}
+	if !l.b.env.Listener.Potting(c.By, l.place(p, s), c.Stack, true) || l.get(p) != s {
+		return refused
+	}
 	l.set(p, planted, notify)
+	l.b.env.Count.Once(c.By.Body(), "minecraft:pot_flower")
 	l.spend(c)
 	return done
 }
@@ -468,7 +492,11 @@ func usePot(l *level, p pos, s state, c *Click) result {
 	if plant == block.Air {
 		return passed
 	}
-	c.By.Give(one(l.b.data.Blocks[l.b.table.Block(plant)].Item))
+	flower := one(l.b.data.Blocks[l.b.table.Block(plant)].Item)
+	if !l.b.env.Listener.Potting(c.By, l.place(p, s), flower, false) || l.get(p) != s {
+		return refused
+	}
+	c.By.Give(flower)
 	l.set(p, l.b.emptyPot, notify)
 	return done
 }
@@ -477,13 +505,17 @@ func usePumpkinWith(l *level, p pos, s state, c *Click) result {
 	if c.Stack.Item != l.b.known.shears || l.b.known.carved == block.Air {
 		return passed
 	}
+	drops := l.rolled(p, "minecraft:carve/pumpkin", c.Stack, s)
+	if !l.b.env.Listener.Shearing(c.By, l.place(p, s), c.Stack, c.Off, &drops) || l.get(p) != s {
+		return refused
+	}
 	side := c.Side
 	if !block.Horizontal(side) {
 		side = block.Opposite(block.Looking(c.By.Body().Body.Rot.Yaw))
 	}
 	l.sound(p, l.b.sounds.PumpkinCarve, 1, 1, 0)
 	l.set(p, l.b.table.Turn(l.b.known.carved, side), notify)
-	l.spoilTable(p, "minecraft:carve/pumpkin", c.Stack, s)
+	l.scatter(p, drops)
 	l.wearOut(c, 1)
 	return done
 }
@@ -499,8 +531,12 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 	}
 	switch c.Stack.Item {
 	case k.shears:
+		drops := l.rolled(p, "minecraft:harvest/beehive", c.Stack, s)
+		if !l.b.env.Listener.Shearing(c.By, l.place(p, s), c.Stack, c.Off, &drops) || l.get(p) != s {
+			return refused
+		}
 		l.sound(p, l.b.sounds.HiveShear, 1, 1, 0)
-		l.spoilTable(p, "minecraft:harvest/beehive", c.Stack, s)
+		l.scatter(p, drops)
 		l.wearOut(c, 1)
 	case k.bottle:
 		l.sound(p, l.b.sounds.BottleFill, 1, 1, 0)
@@ -512,18 +548,30 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 	return done
 }
 
+// combs shears a full hive. It is false for everything else.
+func (l *level) combs(p pos, tool item.Stack) bool {
+	s := l.get(p)
+	if !l.kind(s).is(hive) || l.b.table.Get(s, block.Honey) < hiveFull {
+		return false
+	}
+	l.sound(p, l.b.sounds.HiveShear, 1, 1, 0)
+	l.scatter(p, l.rolled(p, "minecraft:harvest/beehive", tool, s))
+	l.set(p, l.b.table.With(s, block.Honey, 0), notify)
+	return true
+}
+
 func feedRooted(l *level, p pos, _ state, by Player) bool {
 	down := block.Next(p, geom.Down)
 	roots, ok := l.b.table.Find("minecraft:hanging_roots")
 	return ok && l.air(down) && l.fertilized(p, l.get(p), by, Change{down, roots})
 }
 
-// spoilTable drops what a loot table gives without destroying the block.
-func (l *level) spoilTable(p pos, table key.Key, tool item.Stack, s state) {
+// rolled returns what a loot table gives for a block that stays.
+func (l *level) rolled(p pos, table key.Key, tool item.Stack, s state) []item.Stack {
 	if l.b.env.Spoils == nil {
-		return
+		return nil
 	}
-	l.scatter(p, l.b.env.Spoils.Roll(l.Level, l.b.takeDrops(), table, &Broken{Pos: p, State: s, Tool: tool}))
+	return l.b.env.Spoils.Roll(l.Level, l.b.takeDrops(), table, &Broken{Pos: p, State: s, Tool: tool})
 }
 
 func dugInfested(l *level, p pos, s state, broken *Broken, by Player) {
@@ -633,31 +681,52 @@ func (b *Blocks) EnchantingPower(l *tick.Level, table geom.BlockPos) (n int32) {
 	return n
 }
 
-// AnvilUsed wears an anvil out after somebody took something from it.
-func (b *Blocks) AnvilUsed(l *tick.Level, at geom.BlockPos) {
+// AnvilUsed wears an anvil out after somebody took something from it. ask may forbid that or change what the anvil becomes, air when it breaks.
+func (b *Blocks) AnvilUsed(l *tick.Level, at geom.BlockPos, ask func(now registry.State, to *registry.State) bool) {
 	lvl := b.of(l)
 	s := lvl.get(at)
 	k := lvl.kind(s)
 	if !k.is(anvil) {
 		return
 	}
-	switch {
-	case !lvl.chance(0.12):
-		lvl.happen(at, "SOUND_ANVIL_USED", 0, 0)
-	case k.second != block.Air:
-		lvl.set(at, b.table.Copy(s, k.second), 0)
-		lvl.happen(at, "SOUND_ANVIL_USED", 0, 0)
-	default:
+	to := s
+	if lvl.chance(0.12) {
+		if to = block.Air; k.second != block.Air {
+			to = b.table.Copy(s, k.second)
+		}
+		if ask != nil && !ask(s, &to) {
+			to = s
+		}
+		if lvl.get(at) != s {
+			return
+		}
+	}
+	if to == block.Air {
 		lvl.remove(at, 0)
 		lvl.happen(at, "SOUND_ANVIL_BROKEN", 0, 0)
+		return
 	}
+	if to != s {
+		lvl.set(at, to, 0)
+	}
+	lvl.happen(at, "SOUND_ANVIL_USED", 0, 0)
 }
 
-// MapMade plays the sound of a cartography table, unless it did so at the time last, and returns the time.
-func (b *Blocks) MapMade(l *tick.Level, at geom.BlockPos, last int64) int64 {
+// Took lets everybody hear that somebody has taken what a station made, unless that was already so at the time last. It returns the time.
+func (b *Blocks) Took(l *tick.Level, at geom.BlockPos, sound key.Key, last int64) int64 {
 	lvl := b.of(l)
 	if lvl.world.Time != last {
-		lvl.sound(at, b.soundNamed("minecraft:ui.cartography_table.take_result"), 1, 1, 0)
+		lvl.sound(at, b.soundNamed(string(sound)), 1, 1, 0)
 	}
 	return lvl.world.Time
+}
+
+// Worked is Took for stations with an effect of their own.
+func (b *Blocks) Worked(l *tick.Level, at geom.BlockPos, event string) {
+	b.of(l).happen(at, event, 0, 0)
+}
+
+// Enchanted lets everybody hear an enchanting table.
+func (b *Blocks) Enchanted(l *tick.Level, at geom.BlockPos) {
+	b.of(l).sound(at, b.sounds.Enchants, 1, b.rand.Float32()*0.1+0.9, 0)
 }

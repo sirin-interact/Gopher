@@ -35,6 +35,7 @@ type Options struct {
 	Slots   world.Slots
 	Online  func() int // with nobody online ticks may start a little late to save CPU
 	Log     Logger
+	CatchUp int // ticks that follow each other without a pause after a slow one, before the rest is left out
 }
 
 // Engine implements Loop. Add systems, rules and levels on the tick goroutine, outside of a tick.
@@ -46,6 +47,7 @@ type Engine struct {
 	online  func() int
 	log     Logger
 	period  time.Duration
+	catchUp int
 
 	input, serial, end []*serial
 	commits            [Stages][]*serial
@@ -95,6 +97,7 @@ func New(o Options) *Engine {
 		online:  o.Online,
 		log:     o.Log,
 		period:  Period,
+		catchUp: max(o.CatchUp, 1),
 		margin:  maxMargin,
 		overnap: maxOvernap,
 		wake:    make(chan struct{}, 1),

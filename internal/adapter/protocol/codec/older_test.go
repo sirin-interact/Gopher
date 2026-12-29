@@ -112,6 +112,7 @@ func TestMessagesWithoutAPacket(t *testing.T) {
 		message out.Message
 	}{
 		{774, &out.Time{Game: 1000}},
+		{774, &out.Rules{Values: []out.Rule{{Name: "a:b", Value: "1"}}}},
 		{777, &out.EntityImpulse{ID: 300}},
 		{779, &out.EntityMove{ID: 300}},
 	} {
@@ -178,6 +179,8 @@ var olderIn = []struct {
 	hex            string
 	message        in.Message
 }{
+	{775, 777, "set_game_rule [hand]", "set_game_rule", "01186d696e6563726166743a6b6565705f696e76656e746f72790474727565",
+		in.SetRules{Rules: []in.Rule{{Name: "minecraft:keep_inventory", Value: "true"}}}},
 	{774, 776, "accept_teleportation", "accept_teleportation", "03", in.TeleportDone{ID: 3}},
 	{774, 776, "swing [off hand]", "swing", "01", in.Swing{Off: true}},
 	{774, 776, "", "swing", "00", in.Swing{}},

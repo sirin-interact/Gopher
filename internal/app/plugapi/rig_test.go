@@ -158,6 +158,8 @@ func (h *host) Generator(key, name, wanted string) (*string, error) {
 	return &under, nil
 }
 
+func (h *host) SignCommand(int32, geom.BlockPos, bool, string) (*string, error) { return nil, h.lost }
+
 func (h *host) PlayerAdded(p PlayerInfo) error {
 	h.players = append(h.players, p)
 	h.note("player %s", p.Name)
@@ -235,6 +237,7 @@ func (c *archive) Freeze(col *world.Column, mobs []*nbt.Compound) *world.Image {
 }
 func (*archive) Save(context.Context, []*world.Image) error   { return nil }
 func (*archive) Sync(context.Context, *world.Dimension) error { return nil }
+func (*archive) Abandon(*world.Dimension)                     {}
 func (*archive) Close() error                                 { return nil }
 
 // herds moves the entities of chunks between the levels and their saved form.
@@ -423,6 +426,7 @@ func (bodies) Step(_ *tick.Level, _ *entity.Entity, by geom.Vec3) session.Step {
 }
 func (bodies) Stands(*tick.Level, *entity.Entity, float64) bool          { return false }
 func (bodies) Floats(*tick.Level, *entity.Entity) bool                   { return true }
+func (bodies) Hurries(*tick.Level, *entity.Entity) bool                  { return true }
 func (bodies) Own(_ *entity.Entity, dst []out.Message) []out.Message     { return dst }
 func (b bodies) Configure(*entity.Entity, in.Settings)                   {}
 func (bodies) Login(*tick.Level) out.Login                               { return out.Login{} }

@@ -11,18 +11,19 @@ import (
 )
 
 type (
-	Loc          = event.Loc
-	EntityInfo   = event.EntityInfo
-	PlayerInfo   = event.PlayerInfo
-	Profile      = event.Profile
-	Prop         = event.Prop
-	BlockSet     = event.BlockSet
-	MapInfo      = event.MapInfo
-	WebLink      = event.WebLink
-	EffectState  = event.EffectState
-	EnchantOffer = event.EnchantOffer
-	MapLook      = event.MapLook
-	Guest        = event.Guest
+	Loc            = event.Loc
+	EntityInfo     = event.EntityInfo
+	PlayerInfo     = event.PlayerInfo
+	Profile        = event.Profile
+	Prop           = event.Prop
+	BlockSet       = event.BlockSet
+	MapInfo        = event.MapInfo
+	WebLink        = event.WebLink
+	EffectState    = event.EffectState
+	EnchantOffer   = event.EnchantOffer
+	MapLook        = event.MapLook
+	Guest          = event.Guest
+	ClientSettings = event.ClientSettings
 )
 
 type WorldInfo struct {
@@ -1512,32 +1513,43 @@ type Core interface {
 	PlayerHurt(p int32, yaw float32) error                                                                                      // op 816, free, oneway
 	PlayerLook(p int32, from uint8, at geom.Vec3, id int32, to uint8) error                                                     // op 817, free, oneway
 	PlayerReconfigure(p int32) error                                                                                            // op 811, main
+	ViewMake(p int32, menu int32, at *Loc, trader int32) (int32, error)                                                         // op 830, main
+	ViewShow(p int32, top int32, title text.Text) (int32, error)                                                                // op 831, main
+	ViewNumbers(p int32, top int32) ([]int32, error)                                                                            // op 832, sync
+	ViewTune(p int32, top int32, what int32, v int32) error                                                                     // op 833, sync
+	ViewChoices(p int32, top int32) ([]string, error)                                                                           // op 834, sync
+	PlayerMine(p int32, pos geom.BlockPos) (bool, error)                                                                        // op 835, main, loads
+	PlayerHit(p int32, id int32) error                                                                                          // op 836, main
+	EntityHeal(id int32, amount float64, reason string) error                                                                   // op 837, main
+	EntityHurt(id int32, amount float64, type_ int32, by int32, direct int32, at *Loc) error                                    // op 838, main
+	BlockBreakWhole(w int32, p geom.BlockPos, tool item.Stack) (bool, error)                                                    // op 839, main, loads
 	ServerUsage() (Usage, error)                                                                                                // op 900, free
 	ServerRuleDefault(name string) (string, error)                                                                              // op 901, sync
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
 type Host interface {
-	Boot(data []byte, dir string, version string) error                // call 1
-	Load() ([]string, error)                                           // call 2
-	Discover(known []PackInfo) (Discovery, error)                      // call 780
-	Compose(files []byte, again bool) ([]byte, error)                  // call 781
-	Fits(choice int32, it item.Stack) (bool, error)                    // call 782
-	Enable(postworld bool) error                                       // call 3
-	Heartbeat(tick int64) error                                        // call 4
-	Disable() error                                                    // call 5
-	Command(sender int32, line string) (bool, error)                   // call 6
-	Complete(sender int32, line string) ([]string, error)              // call 7
-	Tree(p int32) ([]Node, error)                                      // call 8
-	WorldAdded(info WorldInfo) error                                   // call 9
-	WorldRemoved(w int32) error                                        // call 10
-	PlayerAdded(info PlayerInfo) error                                 // note 11
-	EntityGone(id int32, why Why, last EntityInfo) error               // note 12
-	Done(token int64, ok bool) error                                   // note 13
-	Dump() error                                                       // note 14
-	OpChanged(id [16]byte, on bool) error                              // note 15
-	Generator(key string, name string, wanted string) (*string, error) // call 16
-	Turn() error                                                       // call 894
+	Boot(data []byte, dir string, version string) error                                 // call 1
+	Load() ([]string, error)                                                            // call 2
+	Discover(known []PackInfo) (Discovery, error)                                       // call 780
+	Compose(files []byte, again bool) ([]byte, error)                                   // call 781
+	Fits(choice int32, it item.Stack) (bool, error)                                     // call 782
+	Enable(postworld bool) error                                                        // call 3
+	Heartbeat(tick int64) error                                                         // call 4
+	Disable() error                                                                     // call 5
+	Command(sender int32, line string) (bool, error)                                    // call 6
+	Complete(sender int32, line string) ([]string, error)                               // call 7
+	Tree(p int32) ([]Node, error)                                                       // call 8
+	SignCommand(p int32, block geom.BlockPos, front bool, line string) (*string, error) // call 870
+	WorldAdded(info WorldInfo) error                                                    // call 9
+	WorldRemoved(w int32) error                                                         // call 10
+	PlayerAdded(info PlayerInfo) error                                                  // note 11
+	EntityGone(id int32, why Why, last EntityInfo) error                                // note 12
+	Done(token int64, ok bool) error                                                    // note 13
+	Dump() error                                                                        // note 14
+	OpChanged(id [16]byte, on bool) error                                               // note 15
+	Generator(key string, name string, wanted string) (*string, error)                  // call 16
+	Turn() error                                                                        // call 894
 }
 
 // Retry is returned by an op of a plugin thread that would have to wait on the tick goroutine.
@@ -1940,5 +1952,21 @@ func (Unsupported) PlayerWords(int32, uint8, []string) error               { ret
 func (Unsupported) PlayerHurt(int32, float32) error                        { return ErrUnsupported }
 func (Unsupported) PlayerLook(int32, uint8, geom.Vec3, int32, uint8) error { return ErrUnsupported }
 func (Unsupported) PlayerReconfigure(int32) error                          { return ErrUnsupported }
-func (Unsupported) ServerUsage() (ret Usage, err error)                    { return ret, ErrUnsupported }
-func (Unsupported) ServerRuleDefault(string) (ret string, err error)       { return ret, ErrUnsupported }
+func (Unsupported) ViewMake(int32, int32, *Loc, int32) (ret int32, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) ViewShow(int32, int32, text.Text) (ret int32, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) ViewNumbers(int32, int32) (ret []int32, err error)          { return ret, ErrUnsupported }
+func (Unsupported) ViewTune(int32, int32, int32, int32) error                  { return ErrUnsupported }
+func (Unsupported) ViewChoices(int32, int32) (ret []string, err error)         { return ret, ErrUnsupported }
+func (Unsupported) PlayerMine(int32, geom.BlockPos) (ret bool, err error)      { return ret, ErrUnsupported }
+func (Unsupported) PlayerHit(int32, int32) error                               { return ErrUnsupported }
+func (Unsupported) EntityHeal(int32, float64, string) error                    { return ErrUnsupported }
+func (Unsupported) EntityHurt(int32, float64, int32, int32, int32, *Loc) error { return ErrUnsupported }
+func (Unsupported) BlockBreakWhole(int32, geom.BlockPos, item.Stack) (ret bool, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) ServerUsage() (ret Usage, err error)              { return ret, ErrUnsupported }
+func (Unsupported) ServerRuleDefault(string) (ret string, err error) { return ret, ErrUnsupported }

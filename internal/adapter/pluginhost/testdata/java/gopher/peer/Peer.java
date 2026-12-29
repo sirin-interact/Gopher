@@ -219,6 +219,11 @@ public final class Peer implements Calls {
     public void opChanged(UUID id, boolean on) {}
 
     @Override
+    public String signCommand(int player, Pos block, boolean front, String line) {
+        return front ? player + " " + block.y() + " " + line : null;
+    }
+
+    @Override
     public String generator(String key, String name, String wanted) {
         return wanted.isEmpty() ? null : key + " " + name + " " + wanted;
     }

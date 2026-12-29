@@ -18,6 +18,7 @@ import gopher.gen.Link;
 import gopher.gen.Node;
 import gopher.gen.PackInfo;
 import gopher.gen.PlayerInfo;
+import gopher.gen.Pos;
 import gopher.gen.Port;
 import gopher.gen.Why;
 import gopher.gen.WorldInfo;
@@ -236,6 +237,14 @@ public final class HostProcess implements Calls {
     @Override
     public List<Node> tree(int player) {
         return settled(() -> runtime.commands().tree((Player) live.sender(player)).stream().map(HostProcess::node).toList());
+    }
+
+    @Override
+    public String signCommand(int player, Pos block, boolean front, String line) {
+        return settled(() -> {
+            String wanted = live.signCommand(player, block, front, line);
+            return wanted == null ? null : runtime.commands().fromSign(live.sender(player), wanted);
+        });
     }
 
     private static Node node(TreeNode node) {

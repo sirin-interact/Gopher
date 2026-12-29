@@ -18,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -37,6 +38,7 @@ type person struct {
 	body     *entities.Player
 	session  *session.Player // nil until the player is in the world
 	screen   *container.Screen
+	here     bool         // as long as byBody knows it
 	told     clientChoice // to plugins
 	toldOnce bool
 	hand     blocks.Player
@@ -52,6 +54,8 @@ type person struct {
 	swings   [2]uint64 // until when the main and the other arm swing
 	watched  func()    // goes on after the credits, nil when none are shown
 	pearls   []*pearl
+	mount    entity.ID // what it rode in the last tick
+	seat     geom.Vec3 // where it was then
 }
 
 func (p *person) Send(m out.Message) {
@@ -73,7 +77,16 @@ func (p *person) alive() bool               { return p.body.Removed == entity.Al
 func (p *person) Reward(points int32) {
 	p.game.entities.Award(p.session.Level(), p.body.Body.Pos, points)
 }
-func (g *Game) personOf(e *entity.Entity) *person { return g.byBody[e.ID] }
+
+// personOf returns nil for everything that is no player and for those who have left.
+func (g *Game) personOf(e *entity.Entity) *person {
+	if b, ok := e.Logic.(*entities.Player); ok {
+		if p, ok := b.Client.(*person); ok && p.here {
+			return p
+		}
+	}
+	return nil
+}
 
 // bodies owns the entities of players for the sessions.
 type bodies struct{ *Game }
@@ -95,6 +108,7 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	if g.opt.Books != (container.BookLimit{}) {
 		p.screen.Books = g.opt.Books
 	}
+	p.screen.Count = func(kind, name key.Key, n int64) { p.credit(kind, name, uint64(n)) }
 	g.progress.Load(body, saved)
 	var at entities.Place
 	if known {
@@ -107,7 +121,7 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 		}
 		at = g.start()
 	}
-	g.byBody[body.ID] = p
+	g.byBody[body.ID], p.here = p, true
 	a := session.Avatar{Body: body.Entity, At: session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}, Mode: int8(body.Mode), Previous: int8(body.Previous)}
 	if d := body.LastDeath; d != nil {
 		a.Death = &out.Death{World: d.Dim, Pos: d.Pos}
@@ -185,6 +199,7 @@ func (g bodies) Leave(e *entity.Entity) {
 	}
 	g.entities.Leave(p.body)
 	g.progress.Leave(p.body)
+	p.here = false
 	delete(g.byBody, e.ID)
 	delete(g.portals.by, e.ID)
 	g.people = slices.DeleteFunc(g.people, func(o *person) bool { return o == p })
@@ -213,27 +228,30 @@ func (g bodies) Walk(e *entity.Entity, to geom.Vec3, ground bool) bool {
 }
 
 func (g *Game) stanceOf(p *person) entity.Stance {
-	boots := p.body.Inventory.Get(inventory.Feet)
-	return entity.Stance{Fallen: p.body.Fallen, Sinks: p.body.Body.Pose == g.entities.Types.Pose("crouching"),
-		Snow: !boots.Empty() && boots.Item == g.softBoots}
+	boots := &p.body.Gear[entities.Feet]
+	return entity.Stance{Fallen: p.body.Fallen, Sinks: p.body.Body.Pose == g.crouching, Snow: boots.Count > 0 && boots.Item == g.softBoots}
 }
 
 func (g bodies) Step(l *tick.Level, e *entity.Entity, by geom.Vec3) session.Step {
 	space, stance, body := g.land(l).space, g.stanceOf(g.personOf(e)), &e.Body
-	got, loaded := space.Slide(body.Box(), by, playerStep, body.OnGround, stance)
+	end := geom.Vec3{X: body.Pos.X + by.X, Y: body.Pos.Y + by.Y, Z: body.Pos.Z + by.Z}
+	before, after := inner(body.Box()), inner(body.Size.At(end))
+	got, blocked, loaded := space.Arrive(body.Box(), by, playerStep, body.OnGround, stance, after)
 	if !loaded {
 		return session.Step{}
 	}
-	end := geom.Vec3{X: body.Pos.X + by.X, Y: body.Pos.Y + by.Y, Z: body.Pos.Z + by.Z}
 	if g.land(l).leaves(body.Pos, end) {
 		return session.Step{Got: got, Loaded: true, Blocked: true}
 	}
-	before, after := inner(body.Box()), inner(body.Size.At(end))
-	return session.Step{Got: got, Loaded: true, Stuck: got != by && space.Stuck(before, stance), Blocked: space.Stuck(after, stance) && entersBlock(space, before, after)}
+	return session.Step{Got: got, Loaded: true, Stuck: got != by && space.Stuck(before, stance), Blocked: blocked && entersBlock(space, before, after)}
 }
 
 func (g bodies) Stands(l *tick.Level, e *entity.Entity, depth float64) bool {
-	space, stance, body := g.land(l).space, g.stanceOf(g.personOf(e)), &e.Body
+	space, body := g.land(l).space, &e.Body
+	if space.Solid(command.BlockAt(geom.Vec3{X: body.Pos.X, Y: body.Pos.Y - touchMargin, Z: body.Pos.Z})) {
+		return true // what almost everybody does
+	}
+	stance := g.stanceOf(g.personOf(e))
 	got, loaded := space.Slide(body.Box(), geom.Vec3{Y: -depth}, playerStep, body.OnGround, stance)
 	return !loaded || got.Y > -depth || space.Stuck(inner(body.Box()), stance)
 }
@@ -254,6 +272,11 @@ func entersBlock(space *entity.Space, before, after geom.AABB) bool {
 		}
 	}
 	return false
+}
+
+func (g bodies) Hurries(l *tick.Level, e *entity.Entity) bool {
+	r := rules{g.Game}
+	return r.on(l, "minecraft:player_movement_check") && (!e.Flag(g.sharedFlags, bitGliding) || r.on(l, "minecraft:elytra_movement_check"))
 }
 
 func (g bodies) Floats(l *tick.Level, e *entity.Entity) bool {
@@ -372,6 +395,8 @@ func (g *Game) handle() {
 	on(g, g.pickBlock)
 	on(g, g.chooseMode)
 	on(g, g.chooseDifficulty)
+	on(g, g.setRules)
+	on(g, func(p *person, _ in.WantRules) { g.showRules(p) })
 	on(g, g.visit)
 	on(g, g.spectate)
 	on(g, g.showBlockData)
@@ -380,7 +405,11 @@ func (g *Game) handle() {
 	on(g, g.dig)
 	on(g, g.useOn)
 	on(g, g.use)
-	on(g, func(p *person, m in.SignText) { g.blocks.Write(p.hand, &m) })
+	on(g, func(p *person, m in.SignText) {
+		if g.api == nil || g.api.Lettering(p.body, &m) {
+			g.blocks.Write(p.hand, &m)
+		}
+	})
 	on(g, g.writeBook)
 	on(g, g.editBlock)
 	on(g, g.editCart)
@@ -390,6 +419,7 @@ func (g *Game) handle() {
 	on(g, g.editTest)
 	if g.api != nil {
 		session.Handle(g.sessions, func(s *session.Player, m in.ClickAction) { g.api.Clicked(g.personOf(s.Body()).body, m) })
+		session.Handle(g.sessions, func(s *session.Player, _ in.TickEnd) { g.api.Ticked(s.Body()) })
 		session.Handle(g.sessions, func(s *session.Player, m in.CookieReply) { g.api.Baked(g.personOf(s.Body()).body, m) })
 		session.Handle(g.sessions, func(s *session.Player, m in.ResourcePack) { g.api.Unpacked(g.personOf(s.Body()).body, m) })
 		session.Handle(g.sessions, func(s *session.Player, m in.Payload) { g.api.Received(g.personOf(s.Body()).body, m) })
@@ -412,6 +442,15 @@ func (g *Game) swing(p *person, off bool) {
 	}
 	*arm = g.thisTick() + swingTicks
 	g.publisher.Entity(p.body.Entity, &out.Animation{ID: int32(p.body.ID), Code: code}, false)
+}
+
+// showSwing shows an arm of any being to all who see it, and to the being itself.
+func (g *Game) showSwing(e *entity.Entity, off bool) {
+	code := out.SwingMain
+	if off {
+		code = out.SwingOff
+	}
+	g.publisher.Entity(e, &out.Animation{ID: int32(e.ID), Code: code}, true)
 }
 
 // used shows the arm that has used something. Clients of versions with a packet for every swing have told that themselves.

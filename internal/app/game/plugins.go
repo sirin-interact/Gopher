@@ -195,6 +195,19 @@ func (w works) Power(l *tick.Level, at geom.BlockPos, side uint8, strong bool) i
 	return int32(w.blocks.Power(l, at, geom.Face(side), strong))
 }
 
+func (w works) Mine(p *entities.Player, at geom.BlockPos) bool {
+	return w.blocks.Mine(w.hands.Of(p), at)
+}
+
+func (w works) BreakWhole(l *tick.Level, at geom.BlockPos, tool item.Stack) bool {
+	points := w.blocks.Worth(l, at, tool)
+	if !(yard{w.Game}).Break(l, at, tool) {
+		return false
+	}
+	w.entities.Award(l, block.Middle(at), points)
+	return true
+}
+
 func (w works) Lid(l *tick.Level, at geom.BlockPos, open bool) bool {
 	return w.blocks.HoldLid(l, at, open)
 }

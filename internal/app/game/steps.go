@@ -7,15 +7,16 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 // Bits of the flags that all entities share.
 const (
-	bitSneaking  = 1
-	bitSprinting = 3
-	bitSwimming  = 4
-	bitGliding   = 7
+	bitSneaking  = 1 << 1
+	bitSprinting = 1 << 3
+	bitSwimming  = 1 << 4
+	bitGliding   = 1 << 7
 )
 
 const (
@@ -28,37 +29,64 @@ func (p *person) travelled(before *entity.Body) {
 	b, now := p.body, &p.body.Body
 	d := geom.Vec3{X: now.Pos.X - before.Pos.X, Y: now.Pos.Y - before.Pos.Y, Z: now.Pos.Z - before.Pos.Z}
 	if before.OnGround && !now.OnGround && d.Y > 0 {
-		p.count(custom, "minecraft:jump", 1)
+		p.went(jumps, 1)
 	}
 	if b.Vehicle != 0 {
 		return
 	}
 	flags, water := p.game.sharedFlags, b.Fluids()
 	flat := math.Hypot(d.X, d.Z)
-	how, way := key.Key("minecraft:walk_one_cm"), flat
+	how, far := walks, flat
 	switch {
 	case b.Flag(flags, bitSwimming):
-		how, way = "minecraft:swim_one_cm", math.Hypot(flat, d.Y)
+		how, far = swims, math.Hypot(flat, d.Y)
 	case water.EyesWet:
-		how, way = "minecraft:walk_under_water_one_cm", math.Hypot(flat, d.Y)
+		how, far = dives, math.Hypot(flat, d.Y)
 	case water.Water > 0:
-		how = "minecraft:walk_on_water_one_cm"
+		how = wades
 	case p.climbs():
-		how, way = "minecraft:climb_one_cm", max(d.Y, 0)
+		how, far = climbs, max(d.Y, 0)
 	case now.OnGround && b.Flag(flags, bitSprinting):
-		how = "minecraft:sprint_one_cm"
+		how = sprints
 	case now.OnGround && b.Flag(flags, bitSneaking):
-		how = "minecraft:crouch_one_cm"
+		how = crouches
 	case now.OnGround:
 	case b.Flag(flags, bitGliding):
-		how, way = "minecraft:aviate_one_cm", math.Hypot(flat, d.Y)
+		how, far = glides, math.Hypot(flat, d.Y)
 	case flat*perBlock <= hoverStep:
 		return
 	default:
-		how = "minecraft:fly_one_cm"
+		how = flies
 	}
-	if n := uint64(math.Round(way * perBlock)); n > 0 {
-		p.count(custom, how, n)
+	if n := uint64(math.Round(far * perBlock)); n > 0 {
+		p.went(how, n)
+	}
+}
+
+// mounts are the statistics of the ways on the back of something, by its class.
+var mounts = []struct{ class, name string }{
+	{"AbstractMinecart", "minecart_one_cm"}, {"AbstractBoat", "boat_one_cm"}, {"Pig", "pig_one_cm"}, {"AbstractHorse", "horse_one_cm"},
+	{"Strider", "strider_one_cm"}, {"HappyGhast", "happy_ghast_one_cm"}, {"AbstractNautilus", "nautilus_one_cm"},
+}
+
+// rode counts the way of a tick on the back of something.
+func (p *person) rode() {
+	now, was, from := p.body.Vehicle, p.mount, p.seat
+	p.mount, p.seat = now, p.body.Body.Pos
+	if now == 0 || now != was || p.session == nil {
+		return
+	}
+	way := int64(math.Round(math.Hypot(math.Hypot(p.seat.X-from.X, p.seat.Z-from.Z), p.seat.Y-from.Y) * perBlock))
+	v := p.session.Level().Ents.ByID(now)
+	if way <= 0 || v == nil {
+		return
+	}
+	info := p.game.entities.Types.Info(v.Type)
+	for _, m := range mounts {
+		if info.Is(m.class) {
+			p.count(custom, key.MC(m.name), uint64(way))
+			return
+		}
 	}
 }
 
@@ -83,6 +111,16 @@ func (f factions) Dropping(p *entities.Player, dropped *entity.Entity) bool {
 		who.count(custom, "minecraft:drop", 1)
 	}
 	f.game.countItems(p.Entity, dropped, "minecraft:dropped", 0)
+	return true
+}
+
+func (f factions) Breeding(child, mother, father, by *entity.Entity, meal item.Stack, points *int32) bool {
+	if !f.Listener.Breeding(child, mother, father, by, meal, points) {
+		return false
+	}
+	if by != nil {
+		f.game.counts(by, custom, "minecraft:animals_bred", 1)
+	}
 	return true
 }
 

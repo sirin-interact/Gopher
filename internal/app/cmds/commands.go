@@ -29,7 +29,9 @@ type Env struct {
 	Components command.Components
 	Levels     func() []*tick.Level // the overworld is the first
 
-	Chat        Chat
+	Chat Chat
+	// Decorated may change what a command such as /msg says, before anybody reads it. The player is nil when no player typed it. It may be nil.
+	Decorated   func(Player, text.Text) text.Text
 	Access      *Access
 	Modes       Modes
 	Mover       Mover
@@ -103,8 +105,10 @@ type Commands struct {
 	types  *entity.Types
 	whole  *out.Commands // nil until somebody asks for it
 
-	bars      []*bossBar
-	aliasRuns int // since the source typed the line
+	bars barShelf
+
+	stopwatches stopwatches
+	aliasRuns   int // since the source typed the line
 	budget
 	rewards  rewards
 	storages storages
@@ -120,6 +124,9 @@ func New(env Env) *Commands {
 	c.root.Spaced = c.spaced
 	if env.Bars == nil && env.Display != nil {
 		c.env.Bars = barsOf{c}
+	}
+	if env.Stopwatch == nil {
+		c.env.Stopwatch, c.env.Stopwatches = c.stopwatchTime, c.stopwatchNames
 	}
 	c.types, _ = entity.NewTypes(env.Data) // the entities of the game do not start with data that is wrong
 	for i := range c.kinds {
@@ -148,6 +155,10 @@ func New(env Env) *Commands {
 	c.addClone()
 	c.addReplace()
 	c.addBars()
+	c.addStopwatch()
+	c.addBiomes()
+	c.addCompute()
+	c.addSwing()
 	c.addExecute()
 	c.addData()
 	c.addLoot()

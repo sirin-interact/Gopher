@@ -48,13 +48,20 @@ type Viewer struct {
 	hears     float64 // how far, for the locator bar
 
 	hidden    map[entity.UUID]struct{}
+	waits     map[entity.UUID]wait
+	sights    []Sight
 	spectator bool
+	idle      bool // a spectator who makes no new land
 	trusted   bool // gets chunks with everything in them
 
 	rate, quota     float32
 	open, openLimit int // batches
 	acknowledge     int32
 	centered        bool
+
+	heard   uint64 // number of the next shared frame
+	reading Reading
+	listed  bool // has the list of players
 }
 
 // News is a chunk that a client has got or has to forget.
@@ -79,7 +86,7 @@ func (v *Viewer) Send(m out.Message) {
 		w.out = w.append(w.out[:0], m)
 	}
 	if len(w.out) > 0 {
-		v.link.QueueOwn(w.out)
+		v.queueOwn(w.out)
 	}
 }
 
@@ -89,13 +96,14 @@ func (v *Viewer) SetView(chunks int32) { v.view = min(max(chunks, minView), maxV
 // Revive says again which chunks around the player are alive, after that has changed for its level.
 func (v *Viewer) Revive() {
 	if v.level != nil && v.centered {
-		v.p.chunks.View(v.link.ID(), v.level.Level, v.area.center, v.area.radius)
+		v.p.chunks.View(v.link.ID(), v.level.Level, v.area.center, v.area.radius, !v.idle)
 	}
 }
 
 // Enter moves the viewer to a level, after its client was told to forget everything. The chunks come again from the next publish on.
 func (v *Viewer) Enter(l *tick.Level) {
 	v.Leave()
+	v.catchUp()
 	v.level = v.p.levelOf(l)
 	v.level.viewers++
 	if t := v.level.entities[v.body.ID]; t != nil {
@@ -109,11 +117,15 @@ func (v *Viewer) Leave() {
 	if l == nil {
 		return
 	}
+	v.catchUp()
 	w := &v.p.workers[0]
 	w.removed = w.removed[:0]
 	for i := range uint32(len(v.seen) * 64) {
 		if v.seen.has(i) {
 			w.removed = append(w.removed, int32(l.bySlot[i].id))
+			if v.p.Asks {
+				v.sights = append(v.sights, Sight{Entity: l.bySlot[i].entity})
+			}
 		}
 	}
 	if len(w.removed) > 0 {
@@ -136,7 +148,7 @@ func (v *Viewer) detach() {
 		v.own.owner, v.own = nil, nil
 	}
 	l.viewers--
-	v.waypoints = nil
+	v.waypoints, v.waits = nil, nil
 	v.level, v.area, v.missing, v.again, v.centered = nil, area{}, 0, 0, false
 	v.quota, v.open = 0, 0
 }
@@ -158,6 +170,7 @@ func (v *Viewer) Acknowledge(seq int32) { v.acknowledge = max(v.acknowledge, seq
 
 // Hide takes an entity out of the viewer's sight until Show is called, also when it leaves and comes back.
 func (v *Viewer) Hide(id entity.UUID) {
+	v.catchUp()
 	if v.hidden == nil {
 		v.hidden = map[entity.UUID]struct{}{}
 	}
@@ -166,6 +179,7 @@ func (v *Viewer) Hide(id entity.UUID) {
 }
 
 func (v *Viewer) Show(id entity.UUID) {
+	v.catchUp()
 	delete(v.hidden, id)
 	v.turned = true
 }
@@ -215,8 +229,12 @@ func (v *Viewer) follow() {
 	if v.level == nil {
 		return
 	}
-	old, to := v.area, area{chunkOf(v.body.Body.Pos), v.view}
+	old, to, idle := v.area, area{chunkOf(v.body.Body.Pos), v.view}, v.idle
+	v.idle = v.spectator && v.p.explores != nil && !v.p.explores(v.level.Level)
 	if to == old && v.centered {
+		if v.idle != idle {
+			v.p.chunks.View(v.link.ID(), v.level.Level, to.center, to.radius, !v.idle)
+		}
 		return
 	}
 	w := &v.p.workers[0]
@@ -264,9 +282,9 @@ func (v *Viewer) follow() {
 	}
 	v.area, v.next, v.turned = to, 0, true
 	if len(w.out) > 0 {
-		v.link.QueueOwn(w.out)
+		v.queueOwn(w.out)
 	}
-	v.p.chunks.View(v.link.ID(), v.level.Level, to.center, to.radius)
+	v.p.chunks.View(v.link.ID(), v.level.Level, to.center, to.radius, !v.idle)
 }
 
 // fetched forgets that a chunk had to come again.
@@ -282,13 +300,15 @@ func (v *Viewer) allowed(t *tracked) bool {
 	if t.owner != nil && (t.owner == v || t.owner.spectator && !v.spectator) {
 		return false
 	}
-	return len(v.hidden) == 0 || !v.Hides(t.entity.UUID)
+	return (len(v.hidden) == 0 || !v.Hides(t.entity.UUID)) && (len(v.waits) == 0 || !v.waiting(t.entity.UUID))
 }
 
-func (v *Viewer) wants(t *tracked) bool {
+func (v *Viewer) near(t *tracked) bool {
 	c := t.cell
-	return c != nil && t.reach >= distance(v.area.center, c.pos) && v.Has(c.pos) && v.allowed(t)
+	return c != nil && t.reach >= distance(v.area.center, c.pos) && v.Has(c.pos)
 }
+
+func (v *Viewer) wants(t *tracked) bool { return v.near(t) && v.allowed(t) }
 
 // serve puts together everything the client gets in this tick.
 func (w *worker) serve(v *Viewer) {
@@ -301,7 +321,7 @@ func (w *worker) serve(v *Viewer) {
 		w.review(v)
 		v.turned = false
 	}
-	w.near(v, l.ahead)
+	w.sounds(v, l.ahead)
 	again := v.again > 0 // before this tick, or nobody has asked whether the viewer is trusted
 	lowest := v.area.center.Z - v.area.radius
 	for _, c := range l.active[l.firstAt(lowest):] {
@@ -316,7 +336,7 @@ func (w *worker) serve(v *Viewer) {
 			w.cell(v, c, 0)
 		}
 	}
-	w.near(v, l.nearby)
+	w.sounds(v, l.nearby)
 	if own := v.own; own != nil && own.cell != nil {
 		w.out = append(w.out, own.cell.frame[own.mid:own.end]...)
 	}
@@ -342,7 +362,7 @@ func (w *worker) serve(v *Viewer) {
 	w.flush(v)
 }
 
-func (w *worker) near(v *Viewer, list []nearby) {
+func (w *worker) sounds(v *Viewer, list []nearby) {
 	for i := range list {
 		if n := &list[i]; n.concerns(v.body) {
 			w.out = append(w.out, v.level.sounds[n.from:n.to]...)
@@ -352,7 +372,7 @@ func (w *worker) near(v *Viewer, list []nearby) {
 
 func (w *worker) flush(v *Viewer) {
 	if len(w.out) > 0 {
-		v.link.QueueOwn(w.out)
+		v.queueOwn(w.out)
 		w.out = w.out[:0]
 	}
 }
@@ -360,6 +380,9 @@ func (w *worker) flush(v *Viewer) {
 // review compares what the client knows with what it should see. What left the world is up to the cell it was in.
 func (w *worker) review(v *Viewer) {
 	l := v.level
+	if len(v.waits) > 0 {
+		v.lose()
+	}
 	for i, word := range v.seen {
 		for ; word != 0; word &= word - 1 {
 			t := l.bySlot[i*64+bits.TrailingZeros64(word)]
@@ -378,7 +401,7 @@ func (w *worker) review(v *Viewer) {
 }
 
 func (w *worker) show(v *Viewer, t *tracked) {
-	if v.seen.has(t.slot) || !v.wants(t) {
+	if v.seen.has(t.slot) || !v.wants(t) || v.p.Asks && v.asks(t) {
 		return
 	}
 	v.seen.add(t.slot)
@@ -388,6 +411,9 @@ func (w *worker) show(v *Viewer, t *tracked) {
 func (w *worker) hide(v *Viewer, t *tracked) {
 	v.seen.remove(t.slot)
 	w.removed = append(w.removed, int32(t.id))
+	if v.p.Asks {
+		v.sights = append(v.sights, Sight{Entity: t.entity})
+	}
 }
 
 // cell appends the news of a chunk the client has, without the first bytes of the frame.
@@ -397,10 +423,13 @@ func (w *worker) cell(v *Viewer, c *cell, from int) {
 	}
 	d := distance(v.area.center, c.pos)
 	end := c.upTo(d)
-	if len(v.hidden) == 0 && (c.holes == 0 || v.spectator) && (v.own == nil || v.own.cell != c) {
+	if len(v.hidden) == 0 && len(v.waits) == 0 && (c.holes == 0 || v.spectator) && (v.own == nil || v.own.cell != c) {
 		w.out = append(w.out, c.frame[from:end]...)
 	} else {
 		w.part(v, c, d, from, end)
+	}
+	if len(v.waits) > 0 && len(c.left) > 0 {
+		v.lose()
 	}
 	for _, t := range c.left {
 		if v.seen.has(t.slot) && !v.wants(t) {
@@ -490,7 +519,7 @@ func (w *worker) sendChunk(v *Viewer, c *cell, first bool) bool {
 		w.out = w.append(w.out, &w.begin)
 		w.flush(v)
 	}
-	v.link.Queue(f)
+	v.Queue(f)
 	if v.trusted {
 		f.Release()
 	}

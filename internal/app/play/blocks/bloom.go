@@ -92,7 +92,7 @@ func insideRose(l *level, _ pos, _ state, e being) {
 // --- eggs -----------------------------------------------------------------------------------------------------------
 
 const (
-	snifferStage = 8000 // ticks, half as many on moss
+	snifferSteps = 3
 	snifferLate  = 300
 	spawnLeast   = 3600
 	spawnMost    = 12000
@@ -102,11 +102,11 @@ const (
 )
 
 func (l *level) scheduleSniffer(p pos, s state) {
-	wait := int32(snifferStage)
+	wait := l.settings.Hatch
 	if l.b.table.In(l.get(block.Next(p, geom.Down)), l.b.tags.WarmsEggs) {
-		wait /= 2
+		wait = l.settings.WarmHatch
 	}
-	l.schedule(p, s, wait+l.b.rand.Int32N(snifferLate))
+	l.schedule(p, s, wait/snifferSteps+l.b.rand.Int32N(snifferLate))
 }
 
 func placedSniffer(l *level, p pos, s, _ state, _ bool) { l.scheduleSniffer(p, s) }
@@ -183,6 +183,29 @@ func useStatue(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	l.set(p, l.b.table.With(s, block.Pose, (l.b.table.Get(s, block.Pose)+1)%poses), notify)
+	return done
+}
+
+// reviveStatue lets the golem out of a statue on which an axe finds neither wax nor rust.
+func (l *level) reviveStatue(p pos, c *Click) result {
+	s := l.get(p)
+	if l.b.data.BlockOf(s).Class != "WeatheringCopperGolemStatueBlock" || l.b.younger[l.b.table.Block(s)] != registry.None || !c.By.Allowed(p, block.Air) {
+		return passed
+	}
+	var name any
+	if e := l.entity(p); e != nil {
+		name, _ = e.Extra.Get("CustomName")
+		if name == nil {
+			parts, _ := e.Extra.Compound("components")
+			name, _ = parts.Get("minecraft:custom_name")
+		}
+	}
+	at := geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}
+	if !l.b.env.Listener.Touching(c.By.Body(), l.place(p, s), block.Air) || l.get(p) != s || !l.b.env.Beings.Revive(l.Level, at, yawOf(l.b.table.Facing(s)), name) {
+		return refused
+	}
+	l.remove(p, notify)
+	l.wearOut(c, 1)
 	return done
 }
 

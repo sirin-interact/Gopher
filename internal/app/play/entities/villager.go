@@ -134,7 +134,7 @@ func (s *Entities) WriteOffers(offers []item.Offer, unread ...*nbt.Compound) *nb
 			saved = o.Extra.Clone()
 		}
 		saved.Put("buy", s.env.Items.Encode(o.First)).Put("sell", s.env.Items.Encode(o.Result)).Put("uses", o.Uses).Put("maxUses", o.MaxUses).
-			PutBool("rewardExp", rewards(o)).Put("xp", o.XP).Put("priceMultiplier", o.PriceFactor).Put("specialPrice", o.Discount).Put("demand", o.Demand)
+			PutBool("rewardExp", o.Rewards()).Put("xp", o.XP).Put("priceMultiplier", o.PriceFactor).Put("specialPrice", o.Discount).Put("demand", o.Demand)
 		if o.Second.Count > 0 {
 			saved.Put("buyB", s.env.Items.Encode(o.Second))
 		} else {
@@ -182,12 +182,6 @@ func (s *Entities) SetOffers(e *entity.Entity, offers []item.Offer) bool {
 func (s *Entities) Trade(p *Player, e *entity.Entity) bool {
 	x := villagerIn(e)
 	return x != nil && len(s.Trader(e).Offers) > 0 && s.trade(p, e, e.Logic.(*Mob), x)
-}
-
-// rewards reports whether a player gets experience for a trade.
-func rewards(o *item.Offer) bool {
-	on, known := o.Extra.Bool("rewardExp")
-	return on || !known
 }
 
 func (x *Villager) show(s *Entities, e *entity.Entity) {
@@ -254,6 +248,7 @@ func (s *Entities) trade(p *Player, e *entity.Entity, m *Mob, x *Villager) bool 
 	if o := s.byBody[x.customer]; m.Baby() || o != nil && s.Serves(o, e) {
 		return false
 	}
+	s.env.Count.Once(p.Entity, "minecraft:talked_to_villager")
 	if !x.stocked {
 		s.stock(e, x, 1)
 	}
@@ -264,7 +259,7 @@ func (s *Entities) trade(p *Player, e *entity.Entity, m *Mob, x *Villager) bool 
 		return true
 	}
 	x.Trader.ID = int32(e.ID)
-	x.Trader.Traded = func(o *item.Offer) { s.traded(e, x, o) }
+	x.Trader.Traded = func(o *item.Offer, gives bool) { s.traded(e, x, o, gives) }
 	if s.env.Shops == nil {
 		return false
 	}
@@ -294,7 +289,7 @@ func (s *Entities) Serves(p *Player, e *entity.Entity) bool {
 	return ok && x.customer == p.ID && s.Reaches(p, e)
 }
 
-func (s *Entities) traded(e *entity.Entity, x *Villager, o *item.Offer) {
+func (s *Entities) traded(e *entity.Entity, x *Villager, o *item.Offer, gives bool) {
 	if !alive(e) {
 		return
 	}
@@ -304,7 +299,7 @@ func (s *Entities) traded(e *entity.Entity, x *Villager, o *item.Offer) {
 	if need := levelXP[x.Trader.Level-1]; before < need && x.Trader.XP >= need {
 		points += 5
 	}
-	if rewards(o) {
+	if gives {
 		at := e.Body.Pos
 		at.Y += 0.5
 		s.Award(s.Level(e), at, points)
@@ -375,7 +370,9 @@ func fillsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 	for i := range x.Trader.Offers {
 		o := &x.Trader.Offers[i]
-		o.Demand += o.Uses - (o.MaxUses - o.Uses)
+		if o.Demand += o.Uses - (o.MaxUses - o.Uses); s.roomOf(e).set.KindTraders {
+			o.Demand = max(o.Demand, 0)
+		}
 		o.Uses = 0
 	}
 	x.restocks, x.restock = x.restocks+1, now

@@ -244,3 +244,18 @@ func TestUUIDs(t *testing.T) {
 		}
 	}
 }
+
+// Owners make lists read-only, so that no plugin changes who is an operator.
+func TestReadOnlyListsStayAsTheyAre(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "ops.json")
+	must(t, os.WriteFile(file, []byte("[]"), 0o444))
+	t.Cleanup(func() { _ = os.Chmod(file, 0o644) })
+	l, err := OpenList(file, Ops)
+	must(t, err)
+	if err := l.Put(port.Access{ID: someone}); err == nil && os.Getuid() != 0 {
+		t.Error("no error for a file that cannot be written")
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != "[]" && os.Getuid() != 0 {
+		t.Errorf("the file has %s, %v", got, err)
+	}
+}

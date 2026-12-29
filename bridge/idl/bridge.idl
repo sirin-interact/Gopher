@@ -82,7 +82,8 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // The generator of a new world is a type of world (normal, flat, void, large_biomes, amplified), then a semicolon and settings if there are any.
 // The type plugin makes chunks with ChunkGenerate. Its settings are such a generator for what is underneath, or nothing.
 // Some fields of entity.setMeta are orders: effect (the number of an entity event of the game), swing (a slot of equipment), explode, and respawn ({dimension,
-// pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, transferred, clientViewDistance, idle (ticks) and anvilText, and take healthScale
+// pos: [I;x,y,z], yaw, pitch, forced}, or nothing). Players can be asked for locale, brand, host (as they typed it), transferred, clientViewDistance, idle (ticks), anvilText,
+// keys (as in PlayerInput) and client (what is in ClientSettings), and take healthScale
 // (0 for none) and cooldown:GROUP (ticks). place ([x, y, z, yaw, pitch]) moves an entity that is no player without an event, and still (0 or 1) keeps its own
 // logic from doing anything. What the core does not carry out yet are sleepingIgnored and hurtDirection. BlockState is the number of a
 // block state.
@@ -156,6 +157,9 @@ call 5 disable();
 call 6 command(sender entity, line str) -> bool;
 call 7 complete(sender entity, line str) -> list<str>;
 call 8 tree(p player) -> list<Node>;
+// Lets a player run a line of a sign. The answer is nothing when that is done, or the line of a command of the core, which the core runs with
+// the rights of a sign.
+call 870 signCommand(p player, block pos, front bool, line str) -> opt<str>;
 call 9 worldAdded(info WorldInfo);
 call 10 worldRemoved(w world);
 note 11 playerAdded(info PlayerInfo);
@@ -584,6 +588,29 @@ op 817 player.look(p player, from u8, at vec, id entity, to u8) free oneway T2;
 // Sends a player back to where clients are configured. It leaves the game and becomes a guest.
 op 811 player.reconfigure(p player) main T2;
 
+// ---- windows that plugins make -----------------------------------------------------------------------------------------
+// Makes a window of view.openBlock or of a merchant without showing it to the player. trader is a merchant as in trade.offers, or -1. The inventory
+// belongs to the plugin until the window closes.
+op 830 view.make(p player, menu i32, at opt<Loc>, trader i32) -> inv main T3;
+// Shows it. Answers the window or -1 when another plugin refused.
+op 831 view.show(p player, top inv, title text) -> i32 main T3;
+// What a window knows besides its items, as clients get it. Effects and enchantments are numbers of their registry, -1 for none, and an anvil has the
+// materials, the limit and the rule of PrepareAnvil behind its cost. The player may be -1 for a table.
+op 832 view.numbers(p player, top inv) -> list<i32> sync T3;
+op 833 view.tune(p player, top inv, what i32, v i32) sync T3;
+// The recipes of a stonecutter or the patterns of a loom that a player can choose now.
+op 834 view.choices(p player, top inv) -> list<str> sync T3;
+
+// ---- acting for a player -------------------------------------------------------------------------------------------------
+// Does to a block or an entity what the player does with what it holds, however far it is.
+op 835 player.mine(p player, pos pos) -> bool main loads T3;
+op 836 player.hit(p player, id entity) main T3;
+op 837 entity.heal(id entity, amount f64, reason str) main T3;
+// Like entity.damage, but with everybody who had a part in it, and with a place when it comes from one.
+op 838 entity.hurt(id entity, amount f64, type i32, by entity, direct entity, at opt<Loc>) main T3;
+// Like block.breakNaturally, and also gives the experience.
+op 839 block.breakWhole(w world, p pos, tool item) -> bool main loads T3;
+
 // ---- what the server costs -------------------------------------------------------------------------------------------
 // What all of it but the plugin host has used so far: nanoseconds of processor time, bytes of memory, and how many of them it may take.
 struct Usage { busy i64; memory i64; most i64; }
@@ -622,12 +649,13 @@ event 33 BlockExplode main cancel E1 { w world; block pos; s state; mut blocks l
 event 34 EntityPickupItem main cancel E1 { id entity; it entity; left i32; arrow entity; }
 event 35 PlayerInteractEntity main cancel E1 { p player; id entity; hand u8; at vec; precise bool; }
 event 36 WorldLoad main E1 { w world; }
-event 37 AsyncTabComplete async cancel E1 { sender entity; line str; mut done bool; mut list list<str>; }
+// tips are what clients show beside the words, in the same order. An empty one shows nothing, and so do words that have none.
+event 37 AsyncTabComplete async cancel E1 { sender entity; line str; mut done bool; mut list list<str>; mut tips list<text>; }
 event 38 AsyncPlayerPreLogin async E1 { mut profile Profile; address str; host str; transferred bool; mut result u8; mut kick text; }
 event 39 EntityDeath main cancel E1 { id entity; type i32; by entity; mut drops list<item>; mut xp i32; }
 event 40 SignChange main cancel E1 { p player; w world; block pos; front bool; mut lines list<text>; }
 event 41 InventoryMoveItem main cancel E1 { from inv; to inv; mut it item; pull bool; }
-event 42 PlayerFish main cancel E1 { p player; hook entity; caught entity; mut xp i32; state u8; }
+event 42 PlayerFish main cancel E1 { p player; hook entity; caught entity; mut xp i32; state u8; hand u8; }
 event 43 PlayerGameModeChange main cancel E1 { p player; mode u8; cause u8; mut message opt<text>; }
 event 44 BlockDispense main cancel E1 { w world; block pos; mut it item; mut vel vec; }
 event 45 BlockFade main cancel E1 { w world; block pos; s state; to state; }
@@ -674,12 +702,13 @@ event 100 PlayerPortal main cancel E2 { p player; from Loc; mut to Loc; cause st
 event 101 PlayerToggle main cancel E2 { p player; what u8; on bool; }
 event 102 VehicleMove main E2 { id entity; from Loc; to Loc; }
 event 103 UnknownCommand main E2 { sender entity; line str; mut message opt<text>; }
-// The icon is a PNG or nothing, the sample are the players that a client shows by name. With -1 players online, clients see no number at all.
-event 104 ServerListPing async E2 { address str; host str; mut motd text; mut max i32; mut online i32; mut icon bytes; mut version str; mut protocol i32; mut sample list<Profile>; mut hidden bool; }
+// client is the protocol of who asks. The icon is a PNG or nothing, the sample are the players that a client shows by name. With -1 players online, clients see no number at all.
+event 104 ServerListPing async E2 { address str; host str; mut motd text; mut max i32; mut online i32; mut icon bytes; mut version str; mut protocol i32; mut sample list<Profile>; mut hidden bool; client i32; }
 event 105 BlockRedstone main E2 { w world; block pos; old u8; mut now u8; }
 event 106 EntityPortal main cancel E2 { id entity; from Loc; mut to Loc; mut search i32; through bool; }
 event 107 ExplosionPrime main cancel E2 { id entity; mut radius f32; mut fire bool; }
-event 108 PrepareAnvil main E2 { p player; view i32; mut result item; mut cost i32; }
+// The last two count for the next offers of the same window: from how many levels on it refuses, and whether enchantments may get any level.
+event 108 PrepareAnvil main E2 { p player; view i32; mut result item; mut cost i32; mut materials i32; mut most i32; mut beyond bool; }
 event 109 VehicleEnter main cancel E2 { id entity; by entity; exit bool; }
 event 110 LightningStrike main cancel E2 { id entity; at Loc; cause u8; }
 event 111 PlayerCustomClick main E2 { p player; id str; data opt<nbt>; }
@@ -810,6 +839,74 @@ event 253 PlayerEditBook main cancel E2 { p player; slot i32; old item; mut now 
 event 254 PlayerNameEntity main cancel E2 { p player; id entity; mut name opt<text>; mut target entity; mut keeps bool; }
 // A player opens a container, with a lock or without one. verdict counts as Result. Those who stay outside hear what is said and the sound.
 event 345 BlockLock main E2 { p player; w world; block pos; mut key item; mut verdict u8; mut said opt<text>; mut sound str; mut source u8; mut volume f32; mut pitch f32; }
+
+// ---- what players do in windows --------------------------------------------------------------------------------------
+// Something else lies in a place of what a player carries. raw is where the open window shows it. counts says whether advancements hear of it.
+event 410 SlotChange main E2 { p player; raw i32; was item; now item; mut counts bool; }
+// The merchant and the form of the offer are as in trade.offers. The offer that comes back is the one that counts as used. gives says whether
+// the player gets experience for it, uses whether it is used up a little.
+event 411 TradeDone main cancel E2 { p player; id entity; index i32; mut offer nbt; mut gives bool; mut uses bool; }
+event 412 TradeSelect main cancel E2 { p player; view i32; index i32; }
+// The click takes what a smithing or cartography table has made.
+event 413 TakeMade main cancel E2 { p player; view i32; raw i16; click u8; action u8; hotbar i8; }
+event 414 ItemCrafted main E2 { p player; it item; }
+// The name of a recipe of a stonecutter or of a pattern of a loom. Something that the window does not offer changes nothing.
+event 415 WindowChoice main cancel E2 { p player; view i32; mut choice str; }
+// Effects are -1 for none.
+event 416 BeaconChoice main cancel E2 { p player; block pos; mut primary i32; mut secondary i32; mut uses bool; }
+event 417 FurnaceExtract main E2 { p player; block pos; it item; mut xp i32; }
+// Air for an anvil that breaks.
+event 418 AnvilWear main cancel E2 { p player; view i32; s state; mut to state; }
+// Items in a bundle count from 0, -1 for none.
+event 419 BundleChoice main E2 { p player; view i32; raw i32; it item; was i32; now i32; }
+
+// ---- what players do with themselves and what they hold --------------------------------------------------------------------
+// Bits of keys: ahead, back, left, right, jump, sneak, sprint.
+event 420 PlayerInput main E2 { p player; keys u8; }
+// Kinds and names of statistics are as in player.stat. Those that grow all the time are left out.
+event 421 StatisticGrow main cancel E2 { p player; kind str; name str; was i32; now i32; }
+// Where a player comes back after its death, or the spawn of the world without a place. The note is for the player and shown only with tells.
+event 422 PlayerHome main cancel E2 { p player; mut at opt<Loc>; cause str; mut forced bool; mut tells bool; mut note opt<text>; }
+event 423 DeepSleep main cancel E2 { p player; }
+event 424 StopUsing main E2 { p player; it item; ticks i32; }
+// Without an item somebody else than an item is the reason.
+event 425 Cooldown main cancel E2 { p player; it item; group str; mut ticks i32; }
+event 426 ShieldDisable main cancel E2 { p player; by entity; mut ticks i32; }
+event 427 ReadyArrow main cancel E2 { p player; bow item; arrow item; }
+event 428 PlayerThrow main cancel E2 { p player; it item; id entity; mut uses bool; }
+// can is false for what nobody can hit. Then the event begins as cancelled, whatever a handler wants.
+event 429 PreAttack main cancel E2 { p player; id entity; can bool; }
+event 430 AttackReset main cancel E2 { p player; id entity; force f32; }
+// The numbers count as in the game. It comes before anything else knows the new settings.
+struct ClientSettings { locale str; distance i32; chat u8; colors bool; skin u8; left bool; filter bool; listed bool; particles u8; }
+event 431 ClientOptions main E2 { p player; now ClientSettings; }
+// result is what PlayerBedEnter has ended with.
+event 432 BedFail main cancel E2 { p player; bed pos; result u8; mut explodes bool; mut note opt<text>; }
+// Something falls out of a block that stays, such as berries.
+event 433 Harvest main cancel E2 { p player; block pos; hand u8; mut drops list<item>; }
+event 434 FlowerPot main cancel E2 { p player; block pos; it item; places bool; }
+event 435 ShearBlock main cancel E2 { p player; block pos; tool item; hand u8; mut drops list<item>; }
+event 436 OrbPause main E2 { p player; mut ticks i32; }
+// why: into a chunk that is not loaded, too quickly, wrongly, into a block.
+event 437 FailMove main E2 { p player; why u8; to Loc; mut allowed bool; mut warns bool; }
+event 438 GearSwap main cancel E2 { p player; held item; slot u8; worn item; }
+event 439 Exhaustion main cancel E2 { p player; why str; mut points f32; }
+event 440 LoadCrossbow main cancel E2 { id entity; bow item; hand u8; mut uses bool; }
+// A command such as /msg is about to say something. The speaker may be nobody.
+event 441 ChatDecorate main E2 { p entity; mut line text; }
+// A client is about to see an entity, one tick later than without this event, or sees it no more. That cannot be forbidden.
+event 443 Tracking main cancel E2 { p player; id entity; on bool; }
+// What a client says before it may log in. original is as received, from the address of the connection without a port. forwarded tells whether a proxy
+// writes into it who the player is; without that the event begins as cancelled. Unless it ends so, host, address and id replace what would count
+// otherwise. An empty host or address changes nothing. props are the properties of the account as JSON.
+event 444 PlayerHandshake async cancel E2 { original str; from str; forwarded bool; mut host str; mut address str; mut id opt<uuid>; mut props str; mut refusal opt<text>; }
+event 447 AdvancementRevoke main cancel E2 { p player; advancement str; criterion str; }
+event 448 AdvancementUndone main E2 { p player; advancement str; }
+// Before anybody has looked whether there is a sign.
+event 449 SignText main cancel E2 { p player; block pos; front bool; lines list<str>; }
+event 450 ClientTick main E2 { p player; }
+// Words are on their way to a client that asked for some behind line. They replace what it has typed there, counted in units of UTF-16.
+event 451 WordsSend main cancel E2 { p player; line str; mut start i32; mut length i32; mut list list<str>; mut tips list<text>; }
 
 // ---- events: datapacks and spectators ------------------------------------------------------------------------------
 // The datapacks were read again. files is a bundle with all files in which they differ from those of the game.

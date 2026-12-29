@@ -32,18 +32,40 @@ func (l *later) work() {
 		l.file.Unlock()
 		if err != nil {
 			l.failed(err)
+			return
 		}
 	}
 }
 
-// flush writes the changes that are not in the file yet and reports whether there were any. The caller holds file.
+// Settle writes what could not be written before. It waits for the disk.
+func (l *later) Settle() error {
+	l.file.Lock()
+	defer l.file.Unlock()
+	_, err := l.flush()
+	return err
+}
+
+// flush writes the changes that are not in the file yet and reports whether there were any. After an error they wait for the next change
+// or for Settle. The caller holds file.
 func (l *later) flush() (found bool, err error) {
 	l.mu.Lock()
 	found = l.changed
-	l.changed, l.busy = false, found
+	l.changed, l.busy = false, l.busy && found
 	l.mu.Unlock()
-	if found {
-		err = l.save()
+	if !found {
+		return false, nil
 	}
-	return found, err
+	if err = l.save(); err != nil {
+		l.mu.Lock()
+		l.changed, l.busy = true, false
+		l.mu.Unlock()
+	}
+	return true, err
+}
+
+// forget gives up the changes that are not in the file.
+func (l *later) forget() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.changed = false
 }
