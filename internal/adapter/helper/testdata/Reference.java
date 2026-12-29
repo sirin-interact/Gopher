@@ -20,7 +20,7 @@ final class Reference {
         int most = Integer.parseInt(arguments[2]);
         Object settings = Nbt.read(Files.readAllBytes(folder.resolve("settings.nbt")));
         Object level = Nbt.read(Files.readAllBytes(folder.resolve("level.nbt")));
-        Game game = new Game(new World(settings, level, folder.resolve("datapacks"), folder, Map.of()));
+        Game game = new Game(new World(settings, level, null, folder.resolve("datapacks"), folder, Map.of()));
         for (Object candidate : game.levels()) {
             if (call(call(candidate, "dimension"), "identifier").toString().equals(arguments[1])) {
                 make(call(candidate, "getChunkSource"), most, arguments[3].split(";"));

@@ -128,6 +128,7 @@ public final class Main {
     private void open(DataInputStream in) throws IOException {
         Object settings = Nbt.read(in.readNBytes(in.readInt()));
         Object level = Nbt.read(in.readNBytes(in.readInt()));
+        Object seeds = Nbt.read(in.readNBytes(in.readInt()));
         Path datapacks = Path.of(text(in));
         Path scratch = Path.of(text(in));
         Map<String, Path> folders = new HashMap<>();
@@ -139,7 +140,7 @@ public final class Main {
             names.put(text(in), text(in));
         }
         CompletableFuture<?>[] before = names.keySet().stream().map(name -> endings.getOrDefault(name, ENDED)).toArray(CompletableFuture<?>[]::new);
-        Land land = new Land(new World(settings, level, datapacks, scratch, folders), CompletableFuture.allOf(before));
+        Land land = new Land(new World(settings, level, seeds, datapacks, scratch, folders), CompletableFuture.allOf(before));
         names.forEach((name, dimension) -> places.put(name, new Place(land, dimension)));
     }
 

@@ -8,10 +8,11 @@ import java.util.Map;
  *
  * @param settings world_gen_settings
  * @param level    the parts of level.dat that name datapacks and features
+ * @param seeds    those of the owner's choice, by dimension
  * @param scratch  the folder for chunks that are only begun
  * @param folders  of the dimensions
  */
-record World(Object settings, Object level, Path datapacks, Path scratch, Map<String, Path> folders) {
+record World(Object settings, Object level, Object seeds, Path datapacks, Path scratch, Map<String, Path> folders) {
     /** Returns the type of the generator of a dimension, or nothing when the settings do not say it. */
     String generator(String dimension) {
         Object found = settings;

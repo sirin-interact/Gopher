@@ -77,9 +77,16 @@ type World struct {
 	Folder   func(key.Key) string // of a dimension, in which its region folder is
 	Settings *nbt.Compound        // saved data minecraft:world_gen_settings
 	Level    *nbt.Compound        // level.dat
+	Seeds    func(key.Key) Seeds  // of a dimension, may be nil
 
 	// Name is empty for the level itself. Any other world has one dimension, which the server calls so, and Kind is its name in Settings.
 	Name, Kind key.Key
+}
+
+// Seeds are those of the owner's choice. Everything else takes the seed of the world.
+type Seeds struct {
+	Structures map[string]int64 // by the names of structure sets
+	Features   map[string]int64
 }
 
 // Helper implements port.Generator, port.Upgrader and anvil.EntityUpgrader. All methods may be called from any goroutine except the tick goroutine.

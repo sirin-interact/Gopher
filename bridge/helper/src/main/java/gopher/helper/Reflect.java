@@ -190,6 +190,19 @@ final class Reflect {
         }
     }
 
+    /** Copies an object field by field, without running a constructor. */
+    static Object twin(Object original) {
+        Object copy = allocate(original.getClass());
+        for (Class<?> type = original.getClass(); type != Object.class && type != Enum.class; type = type.getSuperclass()) {
+            for (Field f : type.getDeclaredFields()) {
+                if (!Modifier.isStatic(f.getModifiers())) {
+                    set(type, copy, f.getName(), get(type, original, f.getName()));
+                }
+            }
+        }
+        return copy;
+    }
+
     private static Field field(Class<?> owner, String name) {
         FieldKey key = new FieldKey(owner, name);
         Optional<Field> known = FIELDS.get(key);
@@ -243,8 +256,12 @@ final class Reflect {
     }
 
     static void set(Object target, String name, Object value) {
+        set(target.getClass(), target, name, value);
+    }
+
+    private static void set(Class<?> owner, Object target, String name, Object value) {
         try {
-            field(target.getClass(), name).set(target, value);
+            field(owner, name).set(target, value);
         } catch (IllegalAccessException e) {
             throw new IllegalStateException(e);
         }

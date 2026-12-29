@@ -166,6 +166,10 @@ final class Terrain {
             String name = Game.nameOf(level);
             Path folder = world.folders().get(name);
             if (folder != null) {
+                Object seeds = Nbt.compound(world.seeds(), name);
+                if (seeds != null) {
+                    new Seeds(seeds).sow(level);
+                }
                 dimensions.put(name, new Dimension(level, game.registries, game.access, folder));
             }
         }

@@ -70,9 +70,12 @@ func (h *Helper) describe(w World) (*opened, error) {
 	if !ok || !w.Settings.Has("seed") {
 		return nil, errors.New("the seed or the dimensions of the world are missing")
 	}
-	made, folders := &opened{names: map[key.Key]string{}}, map[string]string{}
+	made, folders, seeds := &opened{names: map[key.Key]string{}}, map[string]string{}, nbt.NewCompound()
 	place := func(name key.Key, dimension string) (err error) {
 		made.names[name] = dimension
+		if w.Seeds != nil {
+			w.Seeds(name).add(seeds, dimension)
+		}
 		folders[dimension], err = filepath.Abs(w.Folder(name))
 		return err
 	}
@@ -128,6 +131,7 @@ func (h *Helper) describe(w World) (*opened, error) {
 	}
 	request := appendCompound(nil, settings)
 	request = appendCompound(request, level)
+	request = appendCompound(request, seeds)
 	request = appendText(request, filepath.Join(dir, "datapacks"))
 	request = appendText(request, begun)
 	request = binary.BigEndian.AppendUint32(request, uint32(len(folders)))
@@ -136,6 +140,23 @@ func (h *Helper) describe(w World) (*opened, error) {
 	}
 	made.request, made.begun = request, root
 	return made, nil
+}
+
+func (s Seeds) add(to *nbt.Compound, dimension string) {
+	own := nbt.NewCompound()
+	for group, seeds := range map[string]map[string]int64{"structures": s.Structures, "features": s.Features} {
+		if len(seeds) == 0 {
+			continue
+		}
+		list := nbt.NewCompound()
+		for name, seed := range seeds {
+			list.Put(name, seed)
+		}
+		own.Put(group, list)
+	}
+	if own.Len() > 0 {
+		to.Put(dimension, own)
+	}
 }
 
 // addedChunks returns the folder for the begun chunks of a world besides the level. Those of worlds that somebody has deleted go.
