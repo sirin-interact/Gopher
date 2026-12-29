@@ -16,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
+import org.bukkit.entity.Creature;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
@@ -155,7 +156,8 @@ public final class EntityKinds {
         for (String word : type.name().split("_")) {
             name.append(word.charAt(0)).append(word.substring(1).toLowerCase(Locale.ROOT));
         }
-        Class<?> base = Mob.class.isAssignableFrom(api) ? HostMob.class
+        Class<?> base = Creature.class.isAssignableFrom(api) ? HostCreature.class
+                : Mob.class.isAssignableFrom(api) ? HostMob.class
                 : LivingEntity.class.isAssignableFrom(api) ? HostLiving.class : HostEntity.class;
         return synthesizer.register(ClassSpec.named(name.toString()).extending(base.getName())
                 .implementing(api.getName()).traits(traitsOf(api)).genericBody(Properties.class.getName()));

@@ -328,6 +328,15 @@ net.minecraft.world.entity.LivingEntity getHandle() = Handles.entity
 parent gopher.live.entity.HostEntity CraftEntity
 parent gopher.live.entity.HostLiving CraftLivingEntity
 
+abstract org.bukkit.craftbukkit.entity.CraftMob extends gopher.live.entity.HostLiving
+net.minecraft.world.entity.Mob getHandle() = Handles.entity
+
+abstract org.bukkit.craftbukkit.entity.CraftCreature extends gopher.live.entity.HostMob
+net.minecraft.world.entity.PathfinderMob getHandle() = Handles.entity
+
+parent gopher.live.entity.HostMob org.bukkit.craftbukkit.entity.CraftMob
+parent gopher.live.entity.HostCreature org.bukkit.craftbukkit.entity.CraftCreature
+
 in org.bukkit.craftbukkit.entity.CraftHumanEntity
 void <init>(CraftServer, net.minecraft.world.entity.player.Player) = StandIns.fill
 net.minecraft.world.entity.player.Player getHandle() = Handles.entity
