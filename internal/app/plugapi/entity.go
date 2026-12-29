@@ -327,7 +327,7 @@ func (o ops) EntityAttribute(id, attribute int32) (*AttrState, error) {
 	}
 	s := &AttrState{Base: l.Base(x), Value: l.Value(x)}
 	for _, m := range l.Modifiers(x) {
-		s.Mods = append(s.Mods, AttrMod{Key: string(m.Key), Amount: m.Amount, Op: m.Op})
+		s.Mods = append(s.Mods, AttrMod{Key: string(m.Key), Amount: m.Amount, Op: m.Op, Passing: l.Passing(x, m.Key)})
 	}
 	return s, nil
 }
@@ -524,9 +524,9 @@ func (o ops) EntitySetModifiers(id, attribute int32, mods []AttrMod) error {
 			l.Unmodify(x, m.Key)
 		}
 	}
-	for _, m := range wanted {
+	for i, m := range wanted {
 		if !slices.Contains(before, m) {
-			l.Modify(x, m, false)
+			l.Modify(x, m, mods[i].Passing)
 		}
 	}
 	return nil

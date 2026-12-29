@@ -131,6 +131,8 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		}
 		now.pause, now.lastHurt, now.lastPain, now.scared = was.pause, was.lastHurt, was.lastPain, was.scared
 		now.attacker, now.byPlayer, now.blamedAt = was.attacker, was.byPlayer, was.blamedAt
+		now.Aloof, now.Lungs, now.Shock = was.Aloof, was.Lungs, was.Shock
+		now.passOn(&was.Attributes)
 	}
 	if was, ok := e.Logic.(*Mob); ok {
 		fresh.Logic.(*Mob).mind = was.mind

@@ -1596,7 +1596,7 @@ public final class MemoryCore implements Link {
                 CoreEntity entity = entity(in.i32());
                 int attribute = in.i32();
                 entity.attribute(attribute, entity.attributes.get(attribute).base(),
-                        in.list(i -> new AttrMod(i.str(), i.f64(), i.u8())));
+                        in.list(i -> new AttrMod(i.str(), i.f64(), i.u8(), i.bool())));
             }
             case 330 -> {
                 CoreEntity player = entity(in.i32());

@@ -126,7 +126,8 @@ struct NewWorld { key str; name str; env u8; seed i64; gen str; structures bool;
 struct Objective { name str; criterion str; title text; hearts bool; updates bool; format opt<nbt>; }
 struct Score { owner str; objective str; value i32; open bool; shown opt<text>; format opt<nbt>; }
 struct Team { name str; title text; prefix text; suffix text; color i8; options u8; tags u8; deaths u8; collision u8; members list<str>; }
-struct AttrMod { key str; amount f64; op u8; }
+// A passing modifier is not saved.
+struct AttrMod { key str; amount f64; op u8; passing bool; }
 struct CoreCommand { name str; about str; permission str; }
 struct Node { kind u8; name str; flags u8; children list<i32>; redirect i32; parser str; min opt<f64>; max opt<f64>; extra str; literals list<str>; }
 

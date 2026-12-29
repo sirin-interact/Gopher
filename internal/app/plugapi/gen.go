@@ -83,9 +83,10 @@ type Team struct {
 }
 
 type AttrMod struct {
-	Key    string
-	Amount float64
-	Op     uint8
+	Key     string
+	Amount  float64
+	Op      uint8
+	Passing bool
 }
 
 type CoreCommand struct {

@@ -9,7 +9,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x3462682436467167
+const Schema uint64 = 0xdaa9ae2e8fa31595
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -364,12 +364,14 @@ func writeAttrMod(res *msg.Writer, v plugapi.AttrMod) {
 	res.Str(v.Key)
 	res.F64(v.Amount)
 	res.U8(v.Op)
+	res.Bool(v.Passing)
 }
 
 func readAttrMod(args *msg.Reader) (v plugapi.AttrMod) {
 	v.Key = args.Str()
 	v.Amount = args.F64()
 	v.Op = args.U8()
+	v.Passing = args.Bool()
 	return v
 }
 
@@ -477,7 +479,7 @@ func writeAttrState(res *msg.Writer, v plugapi.AttrState) {
 func readAttrState(args *msg.Reader) (v plugapi.AttrState) {
 	v.Base = args.F64()
 	v.Value = args.F64()
-	v.Mods = readList(args, 13, readAttrMod)
+	v.Mods = readList(args, 14, readAttrMod)
 	return v
 }
 
@@ -2516,7 +2518,7 @@ func opEntityTarget(core plugapi.Core, args *msg.Reader, res *msg.Writer) error 
 }
 
 func opEntitySetModifiers(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
-	id, attr, mods := args.I32(), args.I32(), readList(args, 13, readAttrMod)
+	id, attr, mods := args.I32(), args.I32(), readList(args, 14, readAttrMod)
 	if err := args.End(); err != nil {
 		return err
 	}
