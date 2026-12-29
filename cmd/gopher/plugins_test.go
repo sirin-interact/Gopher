@@ -464,7 +464,9 @@ func TestLostPlugins(t *testing.T) {
 	if _, err := os.Stat(rude); err != nil {
 		t.Skip("the plugin that misbehaves is not built")
 	}
-	dir := k.pluginFolder(t, "gamemode=creative\n", filepath.Join(jars, "luckperms.jar"), rude)
+	// With the janitor every line of the log waits for the plugins, and none may get lost with them.
+	janitor := filepath.Join(filepath.Dir(rude), "janitor.jar")
+	dir := k.pluginFolder(t, "gamemode=creative\n", filepath.Join(jars, "luckperms.jar"), rude, janitor)
 	e := &evening{running: k.start(t, dir, "GOPHER_WATCHDOG=12s")}
 	e.begin()
 	built := beneath(e.alice.feet())

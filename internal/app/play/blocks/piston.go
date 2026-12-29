@@ -343,7 +343,9 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 	was := func(at pos) state { return states[slices.Index(push, at)] }
 	for _, at := range left {
 		old := was(at)
-		l.set(at, block.Air, rigid|moved) // unless it is empty already
+		if l.settings.DoublingPistons {
+			l.set(at, block.Air, rigid|moved)
+		}
 		if k := l.kind(old); k.diagonal != nil {
 			k.diagonal(l, at, old, 0, deepest-1)
 		}

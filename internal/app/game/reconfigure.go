@@ -41,6 +41,7 @@ func (g *Game) Reconfigure(before, now *Options) {
 		g.chunks.SetMakeRate(float64(now.MakeRate))
 	}
 	was, is := before.Sessions, now.Sessions
+	is.Online = was.Online // logins work as before
 	g.sessions.Change(func(s *session.Settings) { adopt(s, &was, &is) })
 
 	for l := range g.all() {

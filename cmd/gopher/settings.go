@@ -117,11 +117,11 @@ var plants = map[string][]key.Key{
 
 // chunkRate is how fast chunks come to a player. Those from the disk may be slower than those that are only sent.
 func chunkRate(c *config.Config) float32 {
-	send, load := c.ChunkRate, c.LoadRate
-	if send <= 0 || load > 0 && load < send {
-		send = load
+	rate := max(c.ChunkRate, 0)
+	if rate > 0 && c.LoadRate > 0 {
+		rate = min(rate, c.LoadRate)
 	}
-	return float32(max(send, 0))
+	return float32(rate)
 }
 
 const usualGrowth = 100 // percent
