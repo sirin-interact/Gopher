@@ -27,6 +27,10 @@ type Context struct {
 	At    geom.BlockPos
 	World World // nil: no place
 
+	// Exact is the place of an entity, which is not the middle of At. It counts with IsExact.
+	Exact   geom.Vec3
+	IsExact bool
+
 	// BlockEntity returns a component of the block entity.
 	BlockEntity func(t registry.ID) (any, bool)
 	// Dynamic returns the content that only the block knows, such as the sherds of a pot.

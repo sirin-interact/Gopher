@@ -159,6 +159,9 @@ func (s *levels) take() *snapshot {
 	t.info.Raw = s.info.Raw.Clone()
 	clocks := s.game.clockNames()
 	t.data = append(t.data, savedData{s.game.main().dim, boardData, s.game.boards.Main().Save()})
+	for name, body := range s.game.commands.Storages() {
+		t.data = append(t.data, savedData{s.game.main().dim, name, body})
+	}
 	// Vanilla has one file for all dimensions where Paper has several. The overworld comes last, so that it counts there.
 	for _, l := range slices.Backward(slices.Collect(s.game.all())) {
 		t.data = append(t.data, savedData{l.dim, rulesData, l.saveRules(s.game.data)}, savedData{l.dim, clocksData, l.saveClocks(clocks)}, savedData{l.dim, borderData, l.saveBorder()})

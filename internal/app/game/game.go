@@ -17,6 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks/bind"
 	"github.com/sirin-interact/gopher/internal/app/play/boards"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/progress"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/publish"
@@ -80,11 +81,11 @@ type Options struct {
 	// Component turns an item component from its network form into the saved one.
 	Component func(t registry.ID, wire []byte) (any, error)
 	// Refuse tells what is wrong with the saved form of an item component, so that commands do not make it. May be nil.
-	Refuse func(t registry.ID, saved any) error
-	Levels    port.LevelStore
-	Chunks    port.ChunkStore
-	Players   port.PlayerStore
-	Lists     session.Access
+	Refuse  func(t registry.ID, saved any) error
+	Levels  port.LevelStore
+	Chunks  port.ChunkStore
+	Players port.PlayerStore
+	Lists   session.Access
 
 	Sessions  session.Settings
 	World     func(dim key.Key, name string) World // settings of a dimension
@@ -97,7 +98,8 @@ type Options struct {
 	ForceMode bool                                 // also for those who come back
 	// SpawnProtection is how many blocks around the spawn only operators change, 0 for none.
 	SpawnProtection int
-	OpLevel         int // of new operators
+	OpLevel         int  // of new operators
+	FunctionLevel   *int // operator level of functions, nil for the usual one
 
 	NoCollisions bool       // between players
 	Unknown      *text.Text // answers a command that nobody knows; nil for the message of the game
@@ -112,6 +114,8 @@ type Options struct {
 	Enforced    bool // the whitelist also counts for those who are in already
 	Reload      func() error
 
+	Advancements Advancements
+
 	// Known finds a player who has been here, by name or id, without waiting. Lookup may wait and runs on any goroutine; nil
 	// when nobody can be asked. Joined hears of everybody who comes in.
 	Known  func(nameOrID string) (port.Profile, bool)
@@ -119,6 +123,13 @@ type Options struct {
 	Joined func(port.Profile)
 
 	Plugins *Plugins // nil without a plugin host
+}
+
+// Advancements holds the settings of advancements.
+type Advancements struct {
+	Disabled []string // names that are left out, "minecraft:*" or "*"
+	Strict   bool     // worlds of plugins do not count as the dimension whose type they have
+	Unsaved  bool     // they are forgotten when a player leaves
 }
 
 // Game is the whole server behind its ports.
@@ -137,6 +148,7 @@ type Game struct {
 	api       *plugapi.API // nil without a plugin host
 	chunks    *chunks.Service
 	entities  *entities.Entities
+	progress  *progress.Service
 	blocks    *blocks.Blocks
 	hands     *bind.Hands
 	windows   bind.Screens
@@ -177,6 +189,7 @@ func New(o Options) (*Game, error) {
 		return nil, err
 	}
 	listeners := g.addPlugins()
+	g.progress = g.newProgress()
 	if g.chunks, err = chunks.New(chunks.Options{
 		Engine: o.Engine, Pool: o.Pool, Background: o.Background, Workers: o.Workers, Clock: o.Clock, Log: o.Log, Data: o.Data,
 		Slots: o.Slots, Memory: o.Memory, Store: o.Chunks, Levels: g.levels, Generator: g.levels.maker, Entities: &herds{game: g}, Listener: listeners.chunks,
@@ -214,6 +227,7 @@ func New(o Options) (*Game, error) {
 	}
 	g.handle()
 	g.sessions.Attach(o.Engine)
+	o.Engine.AddSerial(system{"functions", g.turnFunctions})
 	o.Engine.AddSerial(system{"clocks, weather and borders", g.turnSky})
 	o.Engine.AddSerial(system{"sleepers", g.turnNight})
 	if g.api != nil {

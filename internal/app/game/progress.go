@@ -1,0 +1,37 @@
+package game
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/progress"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// newProgress runs before the entities and blocks exist, because they tell it what happens.
+func (g *Game) newProgress() *progress.Service {
+	o := &g.opt.Advancements
+	return progress.New(progress.Env{
+		Items: g.items, Recipes: g.book, Loot: g.goods.Loot, Rule: rules{g}.Rule, Rand: g.rand,
+		Disabled: o.Disabled, Strict: o.Strict, Unsaved: o.Unsaved,
+		Entities: func() *entities.Entities { return g.entities },
+		Say:      func(t text.Text) { g.sessions.Broadcast(t) },
+		Give:     func(p *entities.Player, x item.Stack) { g.personOf(p.Entity).screen.Give(x) },
+		Warn:     func(err error) { g.log.Warnf("%v", err) },
+		About:    func(e *entity.Entity) loot.Entity { return g.entities.About(e) },
+		Weather:  func(l *tick.Level) (rain, thunder bool) { h := heavens{g}; return h.Raining(l), h.Thundering(l) },
+		Effect: func(p *entities.Player, id registry.ID) (progress.Effect, bool) {
+			if p.Effect(id) == 0 {
+				return progress.Effect{}, false
+			}
+			list := p.Effects()
+			x := list[slices.IndexFunc(list, func(x entities.Effect) bool { return x.ID == id })]
+			return progress.Effect{Amplifier: x.Level, Ticks: x.Ticks, Ambient: x.Flags&entities.Ambient != 0, Visible: x.Flags&entities.Visible != 0}, true
+		},
+	})
+}

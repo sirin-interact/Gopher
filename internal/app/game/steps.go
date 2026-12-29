@@ -93,3 +93,15 @@ func (f factions) Picking(e, dropped *entity.Entity, left int32) bool {
 	f.game.countItems(e, dropped, "minecraft:picked_up", left)
 	return true
 }
+
+func (f factions) Fishing(p *entities.Player, c *entities.Catch) bool {
+	if !f.Listener.Fishing(p, c) {
+		return false
+	}
+	if who := f.game.personOf(p.Entity); who != nil && c.State == entities.CaughtFish {
+		if it := c.Got.Logic.(*entities.Item); f.game.data.Tagged("minecraft:item", "minecraft:fishes", it.Stack.Item) {
+			who.count(custom, "minecraft:fish_caught", 1)
+		}
+	}
+	return true
+}

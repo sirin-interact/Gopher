@@ -71,6 +71,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			way     Passage
 			burst   entities.Burst
 			shears  entities.Shears
+			catch   = entities.Catch{Hook: it}
 			color   uint8
 			levels  []enchant.Level
 		)
@@ -105,6 +106,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"meal":       func() { beings.Consuming(p, &stack, false, &rest) },
 			"crack":      func() { beings.Cracking(it, p.Entity, &amount) },
 			"rolling":    func() { beings.Rolls() },
+			"fishing":    func() { beings.Fishing(p, &catch) },
 			"bed":        func() { beings.Resting(p, geom.BlockPos{}, entities.Sleeps) },
 			"passage":    func() { r.api.Porting(p, &way, entities.ThroughEnd) },
 			"open":       func() { windows.Opening(w, &message) },

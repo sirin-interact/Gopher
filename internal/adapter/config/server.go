@@ -58,7 +58,7 @@ type Properties struct {
 	ViewDistance            int
 	SimulationDistance      int
 	EntityRange             int // percent
-	OpLevel                 int
+	OpLevel, FunctionLevel  int
 	TellConsole, TellRemote bool // operators read what the console and RCON do
 	ChatLines, CommandLines int  // that a player can write at once, 0 for no limit
 
@@ -119,6 +119,7 @@ func (s *settings) server(version string) Properties {
 		CompressionThreshold: s.number("network-compression-threshold", 256, -1, math.MaxInt32),
 		OnlineMode:           s.flag("online-mode", true),
 		OpLevel:              s.number("op-permission-level", 4, 0, 4),
+		FunctionLevel:        s.number("function-permission-level", 2, 0, 4),
 		IdleTimeout:          time.Duration(s.number("player-idle-timeout", 0, 0, maxIdleMinutes)) * time.Minute,
 		RegionCompression:    s.regionCompression(),
 		ResourcePack:         s.resourcePack(),

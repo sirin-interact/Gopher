@@ -368,6 +368,85 @@ func TestListenerForbids(t *testing.T) {
 	s.expect(at, "obsidian")
 }
 
+// Only what the item in the hand did counts as its use.
+func TestWhatReacts(t *testing.T) {
+	r := &refusing{}
+	s := newScene(t, func(e *Env) { e.Listener = r }).floor()
+	p := s.player()
+	at := p3(0, 1, 2)
+	for _, c := range []struct {
+		block, item, now string
+		want             Reaction
+	}{
+		{"copper_door[half=lower]", "iron_axe", "copper_door[open=true]", ByBlock},
+		{"exposed_copper_door[half=lower]", "iron_axe", "exposed_copper_door[open=true]", ByBlock},
+		{"exposed_copper", "iron_axe", "copper_block", ByItem},
+		{"copper_block", "iron_axe", "copper_block", Passed},
+		{"chest", "stone", "chest", ByBlock},
+		{"lever", "", "lever[powered=true]", ByBlock},
+		{"stone", "", "stone", Passed},
+		{"stone", "stone", "stone", ByItem},
+		{"respawn_anchor[charges=3]", "glowstone", "respawn_anchor[charges=4]", ByItem},
+		{"respawn_anchor[charges=4]", "glowstone", "air", ByBlock},
+	} {
+		s.fill(p3(-1, 1, 1), p3(1, 4, 3), "air")
+		s.raw(at, c.block)
+		p.hands[0] = item.Stack{}
+		if c.item != "" {
+			p.hold(c.item, 1)
+		}
+		if got := s.b.ClickOn(p, &in.UseOn{Pos: at, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}}); got != c.want {
+			t.Errorf("%s with %q: %d, want %d", c.block, c.item, got, c.want)
+		}
+		s.expect(at, c.now)
+	}
+	r.placing = true
+	s.raw(at, "stone")
+	if p.hold("stone", 1); s.b.ClickOn(p, &in.UseOn{Pos: at, Face: geom.North, Cursor: [3]float32{0.5, 0.5, 0.5}}) != Denied {
+		t.Error("a listener refused, and somebody else may try")
+	}
+}
+
+// Blocks that hold things take an item from the hand, or react to it as they do to an empty one.
+func TestWhatCabinetsReactTo(t *testing.T) {
+	at := p3(0, 1, 0)
+	for _, c := range []struct {
+		block, first, then string
+		want               Reaction
+	}{
+		{"decorated_pot", "", "apple", ByItem},
+		{"decorated_pot", "apple", "apple", ByItem},
+		{"decorated_pot", "apple", "book", ByBlock},
+		{"decorated_pot", "apple", "", ByBlock},
+		{"chiseled_bookshelf", "", "book", ByItem},
+		{"chiseled_bookshelf", "", "apple", Passed},
+		{"chiseled_bookshelf", "book", "book", ByBlock},
+		{"chiseled_bookshelf", "book", "apple", ByBlock},
+		{"chiseled_bookshelf", "book", "", ByBlock},
+		{"oak_shelf", "", "apple", ByItem},
+		{"oak_shelf", "apple", "", ByBlock},
+	} {
+		whereKnown(t, key.MC(c.block), func(t *testing.T, s *scene) {
+			s.put(at, c.block+"[facing=north]")
+			p := s.player()
+			p.stand(0.5, 1, -1.5, 0, 0)
+			click := func(with string) Reaction {
+				p.hands[0] = item.Stack{}
+				if with != "" {
+					p.hold(with, 2)
+				}
+				return s.b.ClickOn(p, &in.UseOn{Pos: at, Face: geom.North, Cursor: [3]float32{0.9, 0.9, 0}})
+			}
+			if c.first != "" {
+				click(c.first)
+			}
+			if got := click(c.then); got != c.want {
+				t.Errorf("%s after %q with %q: %d, want %d", c.block, c.first, c.then, got, c.want)
+			}
+		})
+	}
+}
+
 // Whatever somebody holds, a click on any block has to be survived.
 func TestEverythingIsClickedWithAnything(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {

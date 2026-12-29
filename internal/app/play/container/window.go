@@ -93,6 +93,7 @@ type Window struct {
 	opened  func()
 	crafts  *crafting
 	trading *trading
+	cooks   *Furnace
 
 	seen struct { // by the client
 		slots   []item.Stack

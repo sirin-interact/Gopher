@@ -29,7 +29,7 @@ func (o ops) ViewOpen(id, i int32, title text.Text) (int32, error) {
 		return noView, err
 	}
 	menu := a.menuOf(x)
-	if menu == registry.None || p.Dead() {
+	if menu == registry.None || x.kind == "LECTERN" || x.kind == "JUKEBOX" || p.Dead() { // clients have other slots in those two
 		return noView, fmt.Errorf("%w: the inventory cannot be opened", ErrState)
 	}
 	if x.holder == id && x.kind == kindPlayer {
@@ -74,6 +74,9 @@ var tables = map[key.Key]struct {
 		return s.SmithingTable(container.Station{})
 	}},
 	"minecraft:stonecutter": {"stonecutter", func(s *container.Screen, _ func() int32) *container.Window { return s.Stonecutter(container.Station{}) }},
+	"minecraft:cartography_table": {"cartography_table", func(s *container.Screen, _ func() int32) *container.Window {
+		return s.CartographyTable(container.Station{}, nil)
+	}},
 }
 
 // ViewOpenBlock opens the window of a block that need not be there, and that stays open wherever the player goes. It returns

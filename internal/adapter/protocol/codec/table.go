@@ -68,6 +68,7 @@ func NewTable() *Table {
 	addContainers(t)
 	addPlayer(t)
 	addInterface(t)
+	addProgress(t)
 	addServerbound(t)
 	return t
 }

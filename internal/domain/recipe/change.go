@@ -119,7 +119,7 @@ func (b *Book) reindex() {
 }
 
 func (b *Book) mayAdd(name key.Key, result item.Stack) error {
-	if b.has(name) {
+	if b.Has(name) {
 		return fmt.Errorf("%w: %s", ErrTaken, name)
 	}
 	if result.Empty() {
@@ -128,7 +128,8 @@ func (b *Book) mayAdd(name key.Key, result item.Stack) error {
 	return nil
 }
 
-func (b *Book) has(name key.Key) bool {
+// Has reports whether there is a recipe with this name.
+func (b *Book) Has(name key.Key) bool {
 	return slices.ContainsFunc(b.crafting, func(e *Entry) bool { return e.Name == name }) || b.cooked[name] != nil ||
 		slices.ContainsFunc(b.cutting, func(r Cutting) bool { return r.Name == name }) ||
 		slices.ContainsFunc(b.smithing, func(r Smithing) bool { return r.Name == name })
@@ -190,7 +191,7 @@ func (b *Book) AddCutting(r Cutting) error {
 }
 
 func (b *Book) AddSmithing(r Smithing) error {
-	if b.has(r.Name) {
+	if b.Has(r.Name) {
 		return fmt.Errorf("%w: %s", ErrTaken, r.Name)
 	}
 	if len(r.Base) == 0 || r.Result.Count < 1 {
@@ -203,7 +204,7 @@ func (b *Book) AddSmithing(r Smithing) error {
 
 // Remove reports whether there was such a recipe.
 func (b *Book) Remove(name key.Key) bool {
-	if !b.has(name) {
+	if !b.Has(name) {
 		return false
 	}
 	b.keep()
