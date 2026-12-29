@@ -252,9 +252,9 @@ func (s *Entities) Stroll(p *Player, to geom.Vec3, rot geom.Rot) (ok, crosses bo
 	if rot != from.Rot {
 		s.Look(e, rot)
 	}
-	edit(e, func(b *entity.Body) { b.Pos = to })
+	edit(e, func(b *entity.Body) { b.Pos, b.OnGround = to, true })
 	p.went = plus(p.went, d)
-	p.tread(s, d)
+	p.Tire(p.effort(s, d)) // which must not ask any listener here
 	p.flew = d
 	return true, !s.roomOf(e).ents.Shifted(e)
 }
@@ -272,9 +272,12 @@ func (p *Player) jump(s *Entities) {
 
 // tread is the effort of a way.
 func (p *Player) tread(s *Entities, d geom.Vec3) {
-	if p.Vehicle != 0 {
-		return
+	if p.Vehicle == 0 {
+		p.Tire(p.effort(s, d))
 	}
+}
+
+func (p *Player) effort(s *Entities, d geom.Vec3) float32 {
 	flat := math.Hypot(d.X, d.Z)
 	h := s.hunger(p)
 	cost, way := float32(0), flat
@@ -288,7 +291,5 @@ func (p *Player) tread(s *Entities, d geom.Vec3) {
 	case p.Body.OnGround:
 		cost = h.Walk
 	}
-	if cost > 0 {
-		p.Tire(cost * float32(math.Round(way*100)) * 0.01)
-	}
+	return cost * float32(math.Round(way*100)) * 0.01
 }

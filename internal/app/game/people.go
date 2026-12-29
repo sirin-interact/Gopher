@@ -245,7 +245,7 @@ func (g bodies) Step(l *tick.Level, e *entity.Entity, by geom.Vec3) session.Step
 
 func (g bodies) Stands(l *tick.Level, e *entity.Entity, depth float64) bool {
 	space, body := g.land(l).space, &e.Body
-	if rests(space, body) {
+	if carried(space, body) {
 		return true // what almost everybody does
 	}
 	stance := g.stanceOf(g.personOf(e))
@@ -303,11 +303,11 @@ func (g bodies) Stroll(worker int, l *tick.Level, e *entity.Entity, to geom.Vec3
 func (g bodies) Strolled(e *entity.Entity) { g.entities.Strolled(g.personOf(e).body) }
 
 func (g bodies) Rests(worker int, l *tick.Level, e *entity.Entity) bool {
-	return rests(g.spaceOf(worker, l), &e.Body)
+	return carried(g.spaceOf(worker, l), &e.Body)
 }
 
-// rests reports whether a whole block is right below the feet.
-func rests(space *entity.Space, b *entity.Body) bool {
+// carried reports whether a whole block is right below the feet.
+func carried(space *entity.Space, b *entity.Body) bool {
 	return space.Solid(command.BlockAt(geom.Vec3{X: b.Pos.X, Y: b.Pos.Y - touchMargin, Z: b.Pos.Z}))
 }
 
