@@ -52,6 +52,19 @@ type Batch interface {
 	Run(t *Tick, worker, item int)
 }
 
+// Ahead is a Serial system that lets the workers take items off it right before it runs. They may change only what belongs to
+// their item and nobody else reads meanwhile, and must not fire events.
+type Ahead interface {
+	Serial
+	// Items runs on the tick goroutine and returns the number of items.
+	Items(*Tick) int
+	Ahead(t *Tick, worker, item int)
+}
+
+type vanguard struct{ Ahead }
+
+func (v vanguard) Run(t *Tick, worker, item int) { v.Ahead.Ahead(t, worker, item) }
+
 // Rule says how the intents of one kind take effect. Expect and Entity are checked before either function is called.
 type Rule struct {
 	// Events that Commit fires. While a plugin wants one of them, Apply is not used.
@@ -63,8 +76,17 @@ type Rule struct {
 }
 
 type serial struct {
-	sys  Serial
-	name string
+	sys   Serial
+	name  string
+	ahead *batch // nil for most
+}
+
+func newSerial(e *Engine, s Serial) *serial {
+	x := &serial{sys: s, name: s.Name()}
+	if a, ok := s.(Ahead); ok {
+		x.ahead = newBatch(e, vanguard{a})
+	}
+	return x
 }
 
 type batch struct {

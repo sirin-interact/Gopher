@@ -263,6 +263,8 @@ func (c crowd) Kicking(p *session.Player, reason *text.Text) bool {
 	return true
 }
 
+func (c crowd) Follows() bool { return c.bus.Wants(event.KindPlayerMove) }
+
 func (c crowd) Moving(p *session.Player, to *session.Place) bool {
 	if !c.bus.Wants(event.KindPlayerMove) {
 		return true
@@ -315,6 +317,8 @@ func (c crowd) Command(p *session.Player, line *string) bool {
 	return !e.Cancelled
 }
 
+const theConsole = -1 // among those who do not see a line of the chat
+
 func (c crowd) Chatting(ctx context.Context, p *session.Player, said *session.Said) error {
 	if !c.bus.Wants(event.KindAsyncChat) {
 		return nil
@@ -328,6 +332,7 @@ func (c crowd) Chatting(ctx context.Context, p *session.Player, said *session.Sa
 	}
 	said.Cancelled, said.Content, said.Line = e.Cancelled, e.Message, e.Line
 	if len(e.Hidden) > 0 {
+		said.Unlogged = slices.Contains(e.Hidden, theConsole)
 		said.To = slices.DeleteFunc(slices.Clone(said.To), func(to *session.Player) bool { return slices.Contains(e.Hidden, int32(to.Body().ID)) })
 	}
 	return nil

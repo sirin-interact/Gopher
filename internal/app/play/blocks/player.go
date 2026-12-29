@@ -130,7 +130,9 @@ type Window struct {
 	Kind WindowKind
 	// Entities holds the block entity, and for double chests both, the one of the first rows first.
 	Entities [2]*world.BlockEntity
-	Front    bool // the side of a sign
+	// Fill lays out the loot of a container and returns its entities anew. Whoever shows the window calls it, unless the container stays shut.
+	Fill  func() [2]*world.BlockEntity
+	Front bool // the side of a sign
 }
 
 type WindowKind uint8

@@ -166,6 +166,9 @@ public final class EyePlugin extends JavaPlugin implements Listener {
             say("Saw " + event.getEventName() + ' ' + name(decorated.player()) + ' ' + plain.serialize(decorated.originalMessage()));
         } else if (event instanceof AsyncChatEvent chat) {
             say("Saw AsyncChatEvent " + plain.serialize(chat.message()));
+            if (plain.serialize(chat.message()).startsWith("between us")) {
+                chat.viewers().remove(getServer().getConsoleSender());
+            }
         }
     }
 

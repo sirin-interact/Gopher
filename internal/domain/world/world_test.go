@@ -284,7 +284,7 @@ func TestChangesOfOneTick(t *testing.T) {
 	if got := w.Changed(); !slices.Equal(got, []*Column{b, a}) {
 		t.Fatalf("%d columns changed", len(got))
 	}
-	if a.Rev != rev+3 || !a.Dirty || a.ChangedSections() != 1<<5 || b.ChangedSections() != 1<<24 {
+	if a.Rev != rev+3 || !a.Dirty || a.ChangedSections() != (Sections{1 << 5}) || b.ChangedSections() != (Sections{1 << 24}) {
 		t.Fatalf("rev %d dirty %v sections %b %b", a.Rev, a.Dirty, a.ChangedSections(), b.ChangedSections())
 	}
 	var cells []int
@@ -292,11 +292,11 @@ func TestChangesOfOneTick(t *testing.T) {
 	if !slices.Equal(cells, []int{0x011, 0x012}) {
 		t.Fatalf("cells %x", cells)
 	}
-	if a.RelightSections() != 1<<5 || !a.RelightCells(5).Has(0x012) || a.RelightCells(5).Has(0x011) || b.RelightSections() != 0 {
+	if a.RelightSections() != (Sections{1 << 5}) || !a.RelightCells(5).Has(0x012) || a.RelightCells(5).Has(0x011) || b.RelightSections() != (Sections{}) {
 		t.Fatal("light marks")
 	}
 	w.ClearChanges()
-	if got := w.Changed(); !slices.Equal(got, []*Column{a}) || a.ChangedSections() != 0 || !a.RelightCells(5).Has(0x012) {
+	if got := w.Changed(); !slices.Equal(got, []*Column{a}) || a.ChangedSections() != (Sections{}) || !a.RelightCells(5).Has(0x012) {
 		t.Fatal("work for light was lost")
 	}
 	a.Relit()
@@ -418,7 +418,7 @@ func TestLightStorage(t *testing.T) {
 	e, err = c.BeginLight(Sky, 9)
 	must(t, err)
 	c.Levels(Sky, 9).Set(7, 3)
-	if !c.EndLight(e) || c.ChangedLight(Sky) != 1<<9 || c.Rev != rev+1 || slots.inUse() != used+1 {
+	if !c.EndLight(e) || c.ChangedLight(Sky) != (Sections{1 << 9}) || c.Rev != rev+1 || slots.inUse() != used+1 {
 		t.Error("an edit was not recorded")
 	}
 	c.Relit()
@@ -426,7 +426,7 @@ func TestLightStorage(t *testing.T) {
 	c.Unlit()
 	must(t, c.SetLevels(Sky, 9, Uniform(false)))
 	c.Relit()
-	if all := uint64(1<<26 - 1); c.ChangedLight(Sky) != all || c.ChangedLight(Glow) != all {
+	if all := (Sections{1<<26 - 1}); c.ChangedLight(Sky) != all || c.ChangedLight(Glow) != all {
 		t.Error("light computed from nothing was not recorded")
 	}
 }

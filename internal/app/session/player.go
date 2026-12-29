@@ -56,6 +56,9 @@ type Player struct {
 	talk talk
 
 	active uint64 // tick of the last sign of life
+
+	begun bool         // a worker has begun the turn
+	rest  []in.Message // and left these
 }
 
 func (p *Player) Profile() port.Profile   { return p.profile }

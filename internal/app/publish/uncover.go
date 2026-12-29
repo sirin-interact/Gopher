@@ -47,8 +47,8 @@ func (l *level) spread(col *world.Column) {
 
 // nearBorder returns the directions in which changes are so close to the border that they concern the next chunk.
 func (v *veil) nearBorder(col *world.Column) (near uint16) {
-	for s := col.ChangedSections(); s != 0; s &= s - 1 {
-		i := bits.TrailingZeros64(s)
+	for s := col.ChangedSections(); s.Any(); {
+		i := s.Pop()
 		if i > v.top+1 {
 			break
 		}
@@ -98,7 +98,7 @@ func (w *worker) uncover(dst []byte, c *cell) []byte {
 	if own == nil {
 		return dst
 	}
-	var found uint64
+	var found world.Sections
 	for d := range 9 {
 		if due>>d&1 == 0 {
 			continue
@@ -108,22 +108,22 @@ func (w *worker) uncover(dst []byte, c *cell) []byte {
 		if col == nil {
 			continue
 		}
-		found |= m.opened(h, col, x<<4, z<<4)
+		m.opened(h, col, x<<4, z<<4, &found)
 		if side := sideOf[d]; side >= 0 && m.beside[side] != col {
 			m.beside[side] = col
-			found |= m.arrived(h, col, side)
+			m.arrived(h, col, side, &found)
 		}
 	}
 	if due>>byTouch != 0 {
 		for _, p := range v.touched {
-			found |= m.reveal(h, p.X-c.pos.X<<4, p.Y-v.lowest+16, p.Z-c.pos.Z<<4)
+			m.reveal(h, p.X-c.pos.X<<4, p.Y-v.lowest+16, p.Z-c.pos.Z<<4, &found)
 		}
 	}
-	if found != 0 {
+	if found.Any() {
 		c.chunk.old = true
 	}
-	for ; found != 0; found &= found - 1 {
-		i := bits.TrailingZeros64(found)
+	for found.Any() {
+		i := found.Pop()
 		w.cells = w.cells[:0]
 		h.shown[i].Each(func(at int) {
 			w.cells = append(w.cells, out.Cell{Index: wireIndex(at), State: own.StateAt(i, at)})
@@ -136,8 +136,8 @@ func (w *worker) uncover(dst []byte, c *cell) []byte {
 
 // sent takes the changed blocks of the chunk out of the mask, because clients get all of them.
 func (m *mask) sent(col *world.Column) {
-	for s := col.ChangedSections(); s != 0; s &= s - 1 {
-		i := bits.TrailingZeros64(s)
+	for s := col.ChangedSections(); s.Any(); {
+		i := s.Pop()
 		if i >= len(m.wrong) || m.wrong[i] == nil {
 			continue
 		}
@@ -151,9 +151,9 @@ func (m *mask) sent(col *world.Column) {
 }
 
 // opened reveals the blocks around every change of col that does not cover. x and z lead from the chunk of the mask to col.
-func (m *mask) opened(h *hiding, col *world.Column, x, z int32) (found uint64) {
-	for s := col.ChangedSections(); s != 0; s &= s - 1 {
-		i := bits.TrailingZeros64(s)
+func (m *mask) opened(h *hiding, col *world.Column, x, z int32, found *world.Sections) {
+	for s := col.ChangedSections(); s.Any(); {
+		i := s.Pop()
 		if i > m.veil.top+1 {
 			break
 		}
@@ -163,11 +163,10 @@ func (m *mask) opened(h *hiding, col *world.Column, x, z int32) (found uint64) {
 		}
 		col.ChangedCells(i).Each(func(at int) {
 			if near>>(at>>8)&1 != 0 && m.veil.kinds[col.StateAt(i, at)]&covers == 0 {
-				found |= m.reveal(h, int32(at&15)+x, int32(i<<4|at>>8), int32(at>>4&15)+z)
+				m.reveal(h, int32(at&15)+x, int32(i<<4|at>>8), int32(at>>4&15)+z, found)
 			}
 		})
 	}
-	return found
 }
 
 // near has a bit for every layer of a section from which an opening can reach a block that clients may have wrong.
@@ -184,7 +183,7 @@ func (m *mask) near(section int) (layers uint16) {
 }
 
 // arrived reveals the blocks at the border to a chunk that has just come.
-func (m *mask) arrived(h *hiding, col *world.Column, side int) (found uint64) {
+func (m *mask) arrived(h *hiding, col *world.Column, side int, found *world.Sections) {
 	for i, wrong := range m.wrong {
 		if wrong == nil {
 			continue
@@ -195,18 +194,17 @@ func (m *mask) arrived(h *hiding, col *world.Column, side int) (found uint64) {
 				if m.veil.kinds[col.StateAt(i, across(side, at))]&covers == 0 {
 					wrong[k] &^= b & -b
 					setBit(&h.shown[i], at)
-					found |= 1 << i
+					found.Add(i)
 				}
 			}
 		}
 	}
-	return found
 }
 
 // reveal takes what is close to a place out of the mask. y counts from the section below the world.
-func (m *mask) reveal(h *hiding, x, y, z int32) (found uint64) {
+func (m *mask) reveal(h *hiding, x, y, z int32, found *world.Sections) {
 	if x < -mostReach || z < -mostReach || x > 15+mostReach || z > 15+mostReach {
-		return 0
+		return
 	}
 	for _, d := range m.veil.reach {
 		x, y, z := x+d.X, y+d.Y, z+d.Z
@@ -217,8 +215,7 @@ func (m *mask) reveal(h *hiding, x, y, z int32) (found uint64) {
 		if at := int(y&15<<8 | z<<4 | x); m.wrong[i].Has(at) {
 			m.wrong[i][at>>6] &^= 1 << (at & 63)
 			setBit(&h.shown[i], at)
-			found |= 1 << i
+			found.Add(i)
 		}
 	}
-	return found
 }

@@ -253,6 +253,31 @@ func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 	return s.in(r, e) && !p.Dead() && e.Body.Pos == to
 }
 
+// Stroll is Look and Walk for a player on level ground whose way has no other effects. It reports false, and has changed nothing, for
+// all others. Several goroutines may call it, each for its own players, and Strolled has to follow when a player crosses into another chunk.
+func (s *Entities) Stroll(p *Player, to geom.Vec3, rot geom.Rot) (ok, crosses bool) {
+	e, l, from := p.Entity, &p.Living, &p.Body
+	if !alive(e) || l.Dead() || p.sleeps || e.Vehicle != 0 || !from.OnGround || to.Y != from.Pos.Y || to != bounded(to) || l.Fallen != 0 ||
+		l.fluids != (entity.Immersion{}) || p.cushion != nil || p.Flag(s.known.flags, flagGliding) {
+		return false, false
+	}
+	d := geom.Vec3{X: to.X - from.Pos.X, Z: to.Z - from.Pos.Z}
+	cost, _ := p.effort(s, d)
+	if cost != 0 && s.env.Listener.Tires() {
+		return false, false
+	}
+	if rot != from.Rot {
+		s.Look(e, rot)
+	}
+	edit(e, func(b *entity.Body) { b.Pos, b.OnGround = to, true })
+	p.went = plus(p.went, d)
+	p.exhaust(cost)
+	p.flew = d
+	return true, !s.roomOf(e).ents.Shifted(e)
+}
+
+func (s *Entities) Strolled(p *Player) { s.roomOf(p.Entity).ents.Moved(p.Entity) }
+
 func (p *Player) jump(s *Entities) {
 	h := s.hunger(p)
 	if p.Flag(s.known.flags, flagSprinting) {
@@ -264,9 +289,13 @@ func (p *Player) jump(s *Entities) {
 
 // tread is the effort of a way.
 func (p *Player) tread(s *Entities, d geom.Vec3) {
-	if p.Vehicle != 0 {
-		return
+	if p.Vehicle == 0 {
+		cost, why := p.effort(s, d)
+		s.Tire(p, cost, why)
 	}
+}
+
+func (p *Player) effort(s *Entities, d geom.Vec3) (exhaustion float32, why Effort) {
 	flat := math.Hypot(d.X, d.Z)
 	h := s.hunger(p)
 	cost, way, why := float32(0), flat, Walking
@@ -282,7 +311,5 @@ func (p *Player) tread(s *Entities, d geom.Vec3) {
 	case p.Body.OnGround:
 		cost = h.Walk
 	}
-	if cost > 0 {
-		s.Tire(p, cost*float32(math.Round(way*100))*0.01, why)
-	}
+	return cost * float32(math.Round(way*100)) * 0.01, why
 }

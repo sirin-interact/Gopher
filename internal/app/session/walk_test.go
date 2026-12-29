@@ -328,7 +328,7 @@ func TestWalkingDoesNotAllocate(t *testing.T) {
 		for _, m := range [...]in.Message{there, end, back, end} {
 			c.Push(m)
 		}
-		r.Service.Run(&r.tick)
+		r.run(r.Service)
 	}
 	walk()
 	walk()
@@ -434,7 +434,7 @@ func TestPluginsHearOfMoves(t *testing.T) {
 	if list := pick[*out.Position](c.read()); c.pos().X != 50 || len(list) != 1 {
 		t.Errorf("teleported inside the event: at %v, %d teleports", c.pos(), len(list))
 	}
-	if r.game.moved == 0 {
+	if r.game.moved.Load() == 0 {
 		t.Error("the game does not hear of moves")
 	}
 }

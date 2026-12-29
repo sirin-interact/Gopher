@@ -55,6 +55,8 @@ type Events interface {
 	// False stops what is about to happen.
 	Kicking(p *Player, reason *text.Text) bool
 	Moving(p *Player, to *Place) bool
+	// Follows reports whether Moving has anybody to ask in this tick.
+	Follows() bool
 	Teleporting(p *Player, to *Place, cause string) bool
 	Command(p *Player, line *string) bool
 }
@@ -77,6 +79,7 @@ type Said struct {
 	Content   text.Text
 	To        []*Player
 	Line      *text.Text // shown instead of the name and the content
+	Unlogged  bool
 	Cancelled bool
 }
 
@@ -126,5 +129,6 @@ func (NoEvents) Failing(*Player, geom.Vec3, *Mistake) bool { return false }
 func (NoEvents) Adjusting(*Player, in.Settings)            {}
 func (NoEvents) Kicking(*Player, *text.Text) bool          { return true }
 func (NoEvents) Moving(*Player, *Place) bool               { return true }
+func (NoEvents) Follows() bool                             { return false }
 func (NoEvents) Teleporting(*Player, *Place, string) bool  { return true }
 func (NoEvents) Command(*Player, *string) bool             { return true }

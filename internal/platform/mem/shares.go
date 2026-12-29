@@ -8,21 +8,26 @@ import (
 const (
 	smallestHelper = 384 * mib // makes the terrain of Minecraft, but at half the speed
 	largestHelper  = 768 * mib // enough for eight threads
+
+	usualHeight = 1024 // blocks, up to which that is enough
+	mostTimes   = 3    // for the highest worlds
 )
 
 // Shares divides what is left for the core between worlds, the Go heap and a helper, a JVM that lives only while it is needed.
 type Shares struct {
-	plan   Plan
-	helper int64 // heap
+	plan  Plan
+	limit int64
 
 	mu      sync.Mutex
+	helper  int64 // heap
 	arena   int64
 	helpers int // one ends while the next one starts
 }
 
 // Share returns the shares of a server that may use limit bytes in total.
 func (p Plan) Share(limit int64) *Shares {
-	s := &Shares{plan: p, helper: min(max(limit/4/heapStep*heapStep, smallestHelper), largestHelper)}
+	s := &Shares{plan: p, limit: limit}
+	s.helper = s.quarter(largestHelper)
 	if s.Cramped() {
 		s.helper = smallestHelper
 	}
@@ -32,11 +37,32 @@ func (p Plan) Share(limit int64) *Shares {
 // Core is what everything but the plugin host may take.
 func (s *Shares) Core() int64 { return s.plan.Core }
 
+func (s *Shares) quarter(most int64) int64 {
+	return min(max(s.limit/4/heapStep*heapStep, smallestHelper), most)
+}
+
+// Tall gives the helper more memory for a world of this height, if there is enough.
+func (s *Shares) Tall(blocks int32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	heap := s.quarter(largestHelper * int64(min(max(blocks, usualHeight), mostTimes*usualHeight)) / usualHeight / heapStep * heapStep)
+	if heap > s.helper && s.plan.Core-whole(heap) >= smallestCore {
+		s.helper = heap
+		s.adjust()
+	}
+}
+
 // HelperHeap is the -Xmx of the helper.
-func (s *Shares) HelperHeap() int64 { return s.helper }
+func (s *Shares) HelperHeap() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.helper
+}
+
+func whole(heap int64) int64 { return heap + overhead(heap) }
 
 // HelperSize is what the helper takes as a whole.
-func (s *Shares) HelperSize() int64 { return s.helper + overhead(s.helper) }
+func (s *Shares) HelperSize() int64 { return whole(s.HelperHeap()) }
 
 // Cramped reports whether the core has less than it needs while the helper lives.
 func (s *Shares) Cramped() bool { return s.plan.Core-s.HelperSize() < smallestCore }
@@ -71,7 +97,7 @@ func (s *Shares) WorldLimit() int64 {
 func (s *Shares) left() Plan {
 	p := s.plan
 	if s.helpers > 0 {
-		p.Core -= s.HelperSize()
+		p.Core -= whole(s.helper)
 	}
 	return p
 }

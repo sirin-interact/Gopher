@@ -130,7 +130,7 @@ func (b *Book) reader(name key.Key, kind string, n datafile.Node) func() {
 		r := Smithing{Name: name, Template: part("template"), Base: part("base"), Addition: part("addition"), Pattern: n.Field("pattern").Name()}
 		return func() { b.smithing = append(b.smithing, r) }
 	case "minecraft:brewing":
-		return b.readBrew(n)
+		return b.readBrew(name, n)
 	}
 	return nil
 }
@@ -273,7 +273,7 @@ func (b *Book) cook(name key.Key, at Station, n datafile.Node) func() {
 	}
 }
 
-func (b *Book) readBrew(n datafile.Node) func() {
+func (b *Book) readBrew(name key.Key, n datafile.Node) func() {
 	input, reagent := n.Field("input"), n.Field("reagent")
 	output := n.Field("output").Stack(b.Items)
 	bottles, reagents := b.ingredient(input.Field("item")), b.ingredient(reagent.Field("item"))
@@ -289,7 +289,7 @@ func (b *Book) readBrew(n datafile.Node) func() {
 		for _, r := range reagents {
 			for _, bottle := range bottles {
 				for _, potion := range potions {
-					b.brews[r] = append(b.brews[r], brew{input: bottle, potion: potion, output: output})
+					b.brews[r] = append(b.brews[r], brew{name: name, input: bottle, potion: potion, output: output})
 				}
 			}
 		}

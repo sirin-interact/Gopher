@@ -269,7 +269,7 @@ func BenchmarkMobs(b *testing.B) {
 					l.commit(tk, l.level, &intents[i])
 				}
 				intents = intents[:0]
-				l.tickPlayers(tk)
+				l.turnPlayers(tk)
 				l.sweep(tk)
 				for _, p := range l.Players() {
 					l.SetHealth(p.Entity, 20)
