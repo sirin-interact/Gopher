@@ -445,9 +445,52 @@ type thief struct {
 	act func(from, to Place)
 }
 
-func (h *thief) Transferring(from, to Place, _ item.Stack, _ bool) bool {
+func (h *thief) Transferring(from, to Place, _ *item.Stack, _ bool) bool {
 	h.act(from, to)
 	return true
+}
+
+// trader turns what hoppers move into something else.
+type trader struct {
+	Quiet
+	into item.Stack
+}
+
+func (h *trader) Transferring(_, _ Place, s *item.Stack, _ bool) bool {
+	*s = h.into
+	return true
+}
+
+func TestListenerChangesWhatHoppersMove(t *testing.T) {
+	h := &trader{}
+	s := newScene(t, func(e *Env) { e.Listener = h }).floor()
+	up, down := p3(0, 2, 0), p3(0, 1, 0)
+	for _, x := range []struct {
+		into       item.Stack
+		full       bool
+		left, came int32
+	}{{s.item("dirt", 1), false, 0, 4}, {s.item("dirt", 2), false, 0, 8}, {item.Stack{}, false, 4, 0}, {s.item("dirt", 1), true, 4, 0}} {
+		s.put(up, "air")
+		s.put(down, "air")
+		s.put(down, "chest")
+		s.put(up, "hopper[facing=down]")
+		h.into = x.into
+		chest := s.l.storageAt(down).Inventory
+		for i := 0; x.full && i < chest.Len(); i++ {
+			s.stock(down, i, "stone", 63)
+		}
+		s.stock(up, 0, "stone", 4)
+		s.run(60)
+		came := int32(0)
+		for i := range chest.Len() {
+			if st := chest.Get(i); item.Same(st, s.item("dirt", 1)) {
+				came += st.Count
+			}
+		}
+		if left := s.count(up); left != x.left || came != x.came {
+			t.Errorf("%+v: %d are left, %d came", x, left, came)
+		}
+	}
 }
 
 func TestListenerChangesContainersDuringTransfer(t *testing.T) {

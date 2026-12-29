@@ -605,8 +605,21 @@ func (l *level) moveOne(from []Port, a Place, to []Port, b Place, pull bool) boo
 			continue
 		}
 		n := min(max(l.settings.HopperAmount, 1), s.Count)
-		if !l.settings.HopperQuiet && !l.b.env.Listener.Transferring(a, b, s.WithCount(n), pull) || !item.Equal(port.Inventory.Get(port.Index), s) {
+		now := s.WithCount(n)
+		if !l.settings.HopperQuiet && !l.b.env.Listener.Transferring(a, b, &now, pull) || !item.Equal(port.Inventory.Get(port.Index), s) || empty(now) {
 			continue
+		}
+		if !item.Equal(now, s.WithCount(n)) {
+			if !l.roomFor(to, now) {
+				continue
+			}
+			port.Inventory.Take(port.Index, n)
+			for ; now.Count > 0 && insert(to, now); now.Count-- {
+			}
+			if now.Count > 0 {
+				l.toss(a.Pos, now)
+			}
+			return true
 		}
 		// A listener can break either block as soon as its content changes, so an item is never in both.
 		moved := int32(0)

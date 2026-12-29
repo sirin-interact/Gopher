@@ -68,7 +68,7 @@ type Listener interface {
 	// Cooking is asked before a campfire turns food into a meal, which it may change.
 	Cooking(at Place, food item.Stack, meal *item.Stack, recipe key.Key) bool
 	// Transferring is asked before a hopper or dropper moves one item, or a crafter a stack. pull is true for a hopper that takes it.
-	Transferring(from, to Place, s item.Stack, pull bool) bool
+	Transferring(from, to Place, s *item.Stack, pull bool) bool
 	// Collecting is asked before a hopper takes an item from the ground.
 	Collecting(at Place, dropped *entity.Entity) bool
 
@@ -226,7 +226,7 @@ func (Quiet) Exploding(*Blast) bool                                             
 func (Quiet) Priming(*entity.Entity, *float32, *bool) bool                             { return true }
 func (Quiet) Touching(*entity.Entity, Place, registry.State) bool                      { return true }
 func (Quiet) Triggering(*entity.Entity, Place) bool                                    { return true }
-func (Quiet) Transferring(Place, Place, item.Stack, bool) bool                         { return true }
+func (Quiet) Transferring(Place, Place, *item.Stack, bool) bool                        { return true }
 func (Quiet) Collecting(Place, *entity.Entity) bool                                    { return true }
 func (Quiet) Cooking(Place, item.Stack, *item.Stack, key.Key) bool                     { return true }
 func (Quiet) Dispensing(Place, *item.Stack, *geom.Vec3) bool                           { return true }

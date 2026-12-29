@@ -367,12 +367,13 @@ func (l Events) Cooking(at blocks.Place, food item.Stack, meal *item.Stack, reci
 	return !e.Cancelled
 }
 
-func (l Events) Transferring(from, to blocks.Place, s item.Stack, pull bool) bool {
+func (l Events) Transferring(from, to blocks.Place, s *item.Stack, pull bool) bool {
 	if l.Holder == nil || !l.Bus.Wants(event.KindInventoryMoveItem) {
 		return true
 	}
-	e := event.InventoryMoveItem{From: l.Holder(from), To: l.Holder(to), It: s, Pull: pull}
+	e := event.InventoryMoveItem{From: l.Holder(from), To: l.Holder(to), It: *s, Pull: pull}
 	l.Bus.Fire(&e)
+	*s = e.It
 	return !e.Cancelled
 }
 
