@@ -372,23 +372,22 @@ func (l *Level) Save(info *port.LevelInfo) error {
 		}
 	}
 	l.describe(data, info)
+	var errs []error // one broken folder does not stop the others
 	for dir := range l.levels {
 		d := data
 		if dir != l.o.Dir { // the other worlds of Paper have rules, weather and a spawn of their own
 			d = l.levels[dir].Clone()
 			d.Put("Time", info.GameTime).Put("LastPlayed", time.Now().UnixMilli())
 		}
-		if err := l.writeLevel(dir, d); err != nil {
-			return fmt.Errorf("save world %s: %w", l.o.Dir, err)
+		errs = append(errs, l.writeLevel(dir, d))
+	}
+	if !l.layout.old && l.layout.paper {
+		for _, d := range info.Dimensions {
+			errs = append(errs, l.saveOverrides(d.Key, info))
 		}
 	}
-	if l.layout.old || !l.layout.paper {
-		return nil
-	}
-	for _, d := range info.Dimensions {
-		if err := l.saveOverrides(d.Key, info); err != nil {
-			return fmt.Errorf("save world %s: %w", l.o.Dir, err)
-		}
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("save world %s: %w", l.o.Dir, err)
 	}
 	return nil
 }
@@ -447,7 +446,10 @@ func (l *Level) saveOverrides(dim key.Key, info *port.LevelInfo) error {
 		data = nbt.NewCompound().Put("game_type", kind)
 	}
 	initialized, _ := info.Raw.Bool("initialized")
-	data.Put("game_time", info.GameTime).PutBool("initialized", initialized)
+	data.Put("game_time", info.GameTime)
+	if _, added := l.layout.added.of(dim); !added { // the others know it themselves
+		data.PutBool("initialized", initialized)
+	}
 	if fresh || dim == overworld {
 		spawn, _ := data.Compound("spawn")
 		if spawn == nil {
