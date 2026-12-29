@@ -1,6 +1,7 @@
 package container
 
 import (
+	"math"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -331,6 +332,9 @@ func TestListenerForbids(t *testing.T) {
 	}
 	for _, c := range []struct{ slot, button int }{{inventory.Outside, 4}, {4, 5}, {inventory.Outside, 6}} {
 		p.click(c.slot, c.button, in.QuickCraft)
+	}
+	for _, slot := range []int{len(w.Slots), math.MaxInt16, -2, math.MinInt16} {
+		p.click(slot, 0, in.Pickup)
 	}
 	if want := []inventory.Action{inventory.PickupEverything, inventory.MoveToOther, inventory.PlaceOne}; len(seen) != 3 || seen[0] != want[0] || seen[1] != want[1] || seen[2] != want[2] {
 		t.Errorf("heard of %v", seen)

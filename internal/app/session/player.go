@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -155,12 +156,21 @@ func (b *inbox) put(m in.Message) error {
 	return nil
 }
 
-// take returns the messages, which stay valid until the next call.
+// mostAtOnce is how many messages of a player one tick deals with. Everybody would have to wait for a client that sends all it
+// may at once, because plugins hear of most of them.
+const mostAtOnce = 512
+
+// take returns the oldest messages, which stay valid until the next call.
 func (b *inbox) take() []in.Message {
 	clear(b.taken)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.queue, b.taken = b.taken[:0], b.queue
+	if len(b.queue) <= mostAtOnce {
+		b.queue, b.taken = b.taken[:0], b.queue
+		return b.taken
+	}
+	b.taken = append(b.taken[:0], b.queue[:mostAtOnce]...)
+	b.queue = slices.Delete(b.queue, 0, mostAtOnce)
 	return b.taken
 }
 

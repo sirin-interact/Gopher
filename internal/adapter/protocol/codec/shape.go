@@ -30,8 +30,8 @@ var (
 	Int        = integer((*Encoder).I32, (*Decoder).I32)
 	UByte      = Shape{writeUByte, func(d *Decoder) any { return int8(min(max(d.VarInt(), 0), 255)) }}
 	Color      = Shape{writeColor, Int.Read}
-	Float      = Shape{writeFloat, func(d *Decoder) any { return d.F32() }}
-	Double     = Shape{writeDouble, func(d *Decoder) any { return d.F64() }}
+	Float      = Shape{writeFloat, readFloat}
+	Double     = Shape{writeDouble, readDouble}
 	Bool       = Shape{writeBool, func(d *Decoder) any { return d.Bool() }}
 	String     = StringOf(math.MaxInt16)
 	Identifier = Shape{writeIdentifier, func(d *Decoder) any { return d.Identifier() }}
@@ -92,6 +92,21 @@ func writeDouble(e *Encoder, v any) {
 		e.want("a number", v)
 	}
 	e.F64(f)
+}
+
+// Clients could spread a number that is none to everybody who sees their items.
+func readFloat(d *Decoder) any {
+	if d.untrusted {
+		return d.Finite32()
+	}
+	return d.F32()
+}
+
+func readDouble(d *Decoder) any {
+	if d.untrusted {
+		return d.Finite()
+	}
+	return d.F64()
 }
 
 func writeBool(e *Encoder, v any) {

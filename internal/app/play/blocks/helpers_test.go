@@ -58,7 +58,7 @@ func sceneOf(t testing.TB, d *registry.Data, dimension key.Key, change ...func(*
 		t.Fatal(err)
 	}
 	s.crowd = &crowd{scene: s, store: entity.NewIndex(dimension), types: types}
-	env := Env{Data: d, Items: tools{d, &s.worn}, Rules: s.rules, Sky: s.sky, Audience: s.news, Beings: s.crowd, Spoils: spoils{d}, Goods: goods{}, Log: logs{t}, Chained: 100000, Seed: 7}
+	env := Env{Data: d, Items: tools{d, &s.worn}, Rules: s.rules, Sky: s.sky, Audience: s.news, Beings: s.crowd, Spoils: spoils{d}, Goods: goods{}, Log: logs{t, new([]string)}, Chained: 100000, Seed: 7}
 	for _, f := range change {
 		f(&env)
 	}
@@ -261,9 +261,14 @@ func (s *sky) Thundering(*tick.Level) bool { return s.thunder }
 func (s *sky) DayTime(*tick.Level) int64   { return s.time }
 func (s *sky) Darkness(*tick.Level) uint8  { return s.dark }
 
-type logs struct{ t testing.TB }
+type logs struct {
+	t     testing.TB
+	warns *[]string
+}
 
-func (logs) Warnf(string, ...any)                {}
+func (l logs) Warnf(format string, args ...any) {
+	*l.warns = append(*l.warns, fmt.Sprintf(format, args...))
+}
 func (l logs) Errorf(format string, args ...any) { l.t.Errorf(format, args...) }
 
 // news counts what players would hear.
@@ -632,9 +637,15 @@ func (t tools) Bottled() item.Stack {
 func (t tools) IsWater(s item.Stack) bool {
 	return s.Item == t.d.ID("minecraft:item", "minecraft:potion")
 }
-func (tools) FitsInBox(item.Stack) bool              { return true }
-func (tools) Imprint(item.Stack) *nbt.Compound       { return nil }
-func (tools) Properties(item.Stack) *nbt.Compound    { return nil }
+func (tools) FitsInBox(item.Stack) bool           { return true }
+func (tools) Properties(item.Stack) *nbt.Compound { return nil }
+func (tools) Imprint(s item.Stack, bare bool) *nbt.Compound {
+	if s.Patch == nil || bare {
+		return nil
+	}
+	return nbt.NewCompound().Put("CustomName", "x").Put("Delay", int16(7))
+}
+
 func (tools) Washed(s item.Stack) (item.Stack, bool) { return s, false }
 
 // builder is a player who stands where the test puts it.
@@ -645,6 +656,7 @@ type builder struct {
 	hands     [2]item.Stack
 	bar       [9]item.Stack
 	creative  bool
+	master    bool
 	spectator bool
 	sneaking  bool
 	digging   Digging
@@ -668,8 +680,8 @@ func (b *builder) Sneaking() bool           { return b.sneaking }
 func (*builder) Reach() float64             { return 4.5 }
 func (*builder) Builds(pos, state) bool     { return true }
 func (b *builder) Creative() bool           { return b.creative }
+func (b *builder) Master() bool             { return b.master }
 func (b *builder) Spectator() bool          { return b.spectator }
-func (b *builder) Master() bool             { return b.creative }
 func (b *builder) Digging() Digging         { return b.digging }
 func (*builder) Tire(float32)               {}
 func (b *builder) Feed(int32, float32) bool { return !b.full }

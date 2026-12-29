@@ -273,6 +273,20 @@ func (b *Bot) write(state string, id int32, body func(*wire.Writer)) {
 	b.out = out
 }
 
+// Raw sends any packet that this version has, whether it makes sense or not, also while the bot is dead.
+func (b *Bot) Raw(name string, body func(*wire.Writer)) error {
+	b.mu.Lock()
+	err := b.err
+	if err == nil {
+		b.send(name, body)
+	}
+	b.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return b.flush()
+}
+
 // flush writes the queued packets. The caller must not hold mu.
 func (b *Bot) flush() error {
 	b.sending.Lock()

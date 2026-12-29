@@ -39,8 +39,10 @@ type update struct {
 type updates struct {
 	stack, fresh []update
 	count        int
-	warned       bool
+	silent       int64 // no warnings until this tick, because a machine can start such a chain again and again
 }
+
+const warnEvery = 1200 // ticks
 
 func (l *level) enqueue(u update) {
 	q := &l.updates
@@ -48,8 +50,8 @@ func (l *level) enqueue(u update) {
 	limit := l.b.env.Chained
 	q.count++
 	if limit >= 0 && q.count > limit {
-		if !q.warned {
-			q.warned = true
+		if now := l.world.Time; now >= q.silent {
+			q.silent = now + warnEvery
 			l.b.env.Log.Warnf("More than %d chained neighbour updates at %d, %d, %d in %s, skipping the rest", limit, u.at.X, u.at.Y, u.at.Z, l.Dim.Key)
 		}
 		if !running {
@@ -71,7 +73,7 @@ func (l *level) enqueue(u update) {
 			l.advance(len(q.stack) - 1)
 		}
 	}
-	q.count, q.warned = 0, false
+	q.count = 0
 }
 
 // advance does the next step of the update at place i, the last one of the stack.

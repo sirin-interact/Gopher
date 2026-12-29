@@ -273,6 +273,35 @@ func TestSwingOfUsedItems(t *testing.T) {
 	}
 }
 
+// TestSwingsReachTheOthersOnlyAsFastAsArmsMove: otherwise one client could make the server send any number of packets to everybody.
+func TestSwingsReachTheOthersOnlyAsFastAsArmsMove(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
+	a, b := r.join("Alice"), r.join("Bob")
+	b.settle()
+	b.read()
+	seen := func() (main, other int) {
+		b.settle()
+		b.read()
+		for _, m := range b.got {
+			if s, ok := m.(*out.Animation); ok && s.Code == out.SwingMain {
+				main++
+			} else if ok && s.Code == out.SwingOff {
+				other++
+			}
+		}
+		return main, other
+	}
+	many := make([]in.Message, 0, 1000)
+	for i := range cap(many) {
+		many = append(many, in.Swing{Off: i%2 == 1})
+	}
+	a.push(many...)
+	a.settle()
+	if main, other := seen(); main < 1 || main > 2 || other < 1 || other > 2 {
+		t.Errorf("Bob sees %d and %d swings of a thousand in one tick", main, other)
+	}
+}
+
 func TestWhatMayBeBroken(t *testing.T) {
 	d := newDisk(testData())
 	r := start(t, d, nil)

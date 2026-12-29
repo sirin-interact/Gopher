@@ -170,8 +170,8 @@ type Items interface {
 	// FitsInBox is false for what may not go into a shulker box, such as another one.
 	FitsInBox(item.Stack) bool
 	// Imprint returns what a stack carries for the block entity it becomes, such as a name or the content of a shulker
-	// box, in the saved form of the block entity. Nil stands for nothing.
-	Imprint(s item.Stack) *nbt.Compound
+	// box, in the saved form of the block entity. Nil stands for nothing. With bare set, raw data of a block entity is left out.
+	Imprint(s item.Stack, bare bool) *nbt.Compound
 	// Properties returns what a stack says about the state of its block, such as the level of a light. Nil stands for nothing.
 	Properties(s item.Stack) *nbt.Compound
 	// Washed returns a dyed thing without its color, and reports false for everything else.

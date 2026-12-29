@@ -1,6 +1,8 @@
 package blocks
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -392,6 +394,14 @@ func TestLongChainsAreCut(t *testing.T) {
 	}
 	if s.l.updates.count != 0 || len(s.l.updates.stack) != 0 || len(s.l.updates.fresh) != 0 {
 		t.Error("the queue is not empty")
+	}
+	for range 50 {
+		s.put(p3(0, 1, 0), "glass")
+		s.put(p3(0, 1, 0), "stone")
+	}
+	said := slices.DeleteFunc(*s.b.env.Log.(logs).warns, func(line string) bool { return !strings.Contains(line, "chained") })
+	if len(said) != 1 {
+		t.Errorf("warnings in one tick: %q", said)
 	}
 	// The next change works as always.
 	r.scene = nil

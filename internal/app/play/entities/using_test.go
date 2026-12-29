@@ -113,6 +113,19 @@ func TestCrossbows(t *testing.T) {
 	equal(t, "uses", b.used(), 1)
 }
 
+func TestOverfullCrossbows(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.hold(p, "crossbow", 1)
+	list := nbt.NewList(nbt.CompoundKind)
+	for range 1000 {
+		list.Append(b.env.Items.Encode(b.stack("arrow", 1)))
+	}
+	p.Inventory.Set(p.Held, b.withPart(p.Inventory.Get(p.Held), loadedPart, list))
+	b.UseItem(p, false)
+	equal(t, "arrows", len(b.of("arrow")), mostLoaded)
+}
+
 func TestShields(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, c := b.join("Anna", 0.5, 64, 0.5)

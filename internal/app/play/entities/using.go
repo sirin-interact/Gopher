@@ -48,6 +48,7 @@ const (
 	crossbowTime        = 25 // ticks
 	crossbowForce       = 3.15
 	crossbowPitch       = 10 // degrees between the arrows of a volley
+	mostLoaded          = 32 // arrows, whatever creative players or commands put into a crossbow
 	tridentTime         = 10
 	tridentForce        = 2.5
 	tridentDamage       = 8
@@ -497,7 +498,7 @@ func (s *Entities) load(p *Player, off bool, st item.Stack) {
 	if !free && at >= 0 {
 		p.use(at, arrow)
 	}
-	count := int(min(max(s.env.Spells.Change(loot.ProjectileCount, "", st, 1, &loot.Context{Rand: s.rand, Tool: st}), 1), 32))
+	count := int(min(max(s.env.Spells.Change(loot.ProjectileCount, "", st, 1, &loot.Context{Rand: s.rand, Tool: st}), 1), mostLoaded))
 	list := nbt.NewList(nbt.CompoundKind)
 	for range count {
 		list.Append(s.env.Items.Encode(arrow))
@@ -517,6 +518,9 @@ func (s *Entities) shootCrossbow(p *Player, off bool, st item.Stack) bool {
 	for c := range compounds(list) {
 		if arrow, err := s.env.Items.Decode(c); err == nil && arrow.Count > 0 {
 			arrows = append(arrows, arrow)
+		}
+		if len(arrows) == mostLoaded {
+			break
 		}
 	}
 	slot := p.slot(off)
