@@ -29,6 +29,9 @@ type entry struct {
 	shown     bool // to clients
 }
 
+// Label says how the recipe book shows a recipe that a plugin adds.
+func (s *Service) Label(name key.Key, l recipe.Label) { s.recipes.labels[name] = l }
+
 // RecipesChanged has the recipes read again before they are used the next time.
 func (s *Service) RecipesChanged() { s.recipes.stale = true }
 

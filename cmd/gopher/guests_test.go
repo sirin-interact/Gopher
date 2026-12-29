@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -165,9 +166,33 @@ func tryClaims(e *evening) {
 	dug := beneath(e.bob.feet())
 	dug.X++
 	e.bob.refused(dug, "You don't have Alice's permission to build here.")
+	e.alice.runs("accesstrust Bob")
+	e.alice.hears("Granted Bob permission to use buttons and levers in this claim.")
+	e.keepsBook(2, func() {})
+	e.bob.hears("You don't have Alice's permission to use that.")
 	e.alice.runs("trust Bob")
 	e.alice.hears("Granted Bob permission to build in this claim.")
 	e.bob.must("dig", e.bob.Dig(soon(e.T), dug, geom.Up))
+}
+
+// keepsBook has Bob take a book from a lectern near him that is not his. While he reads it, that is forbidden.
+func (e *evening) keepsBook(dx int32, forbid func()) {
+	e.Helper()
+	at := e.bob.feet()
+	at.X += dx
+	e.command(fmt.Sprintf("minecraft:setblock %d %d %d minecraft:lectern[has_book=true]{Book:{id:\"minecraft:written_book\",count:1,components:{"+
+		"\"minecraft:written_book_content\":{title:\"T\",author:\"A\",pages:[\"a\",\"b\"]}}}}", at.X, at.Y, at.Z))
+	e.bob.seesBlock(at, "minecraft:lectern")
+	e.bob.must("read", e.bob.Open(soon(e.T), at, geom.Up))
+	forbid()
+	e.bob.must("take the book", e.bob.Choose(3))
+	_, err := e.bob.Ping(soon(e.T))
+	e.bob.must("wait", err)
+	if e.bob.carries("minecraft:written_book") > 0 {
+		e.Error("Bob took the book")
+	}
+	e.command(fmt.Sprintf("minecraft:data get block %d %d %d Book.id", at.X, at.Y, at.Z))
+	e.says("written_book")
 }
 
 func tryMenus(e *evening) {
@@ -218,6 +243,12 @@ func tryRegions(e *evening) {
 	e.alice.hears("A new region has been made named 'hall'.")
 	inside := geom.BlockPos{X: 4, Y: -61, Z: 4}
 	e.bob.refused(inside, "you can't break that block here")
+	e.alice.runs("rg flag hall use allow")
+	e.alice.hears("Region flag use set on 'hall'")
+	e.keepsBook(2, func() {
+		e.alice.runs("rg flag hall use")
+		e.alice.hears("Region flag use removed from 'hall'")
+	})
 	e.alice.runs("rg addmember hall Bob")
 	e.alice.hears("Region 'hall' updated with new members.")
 	e.bob.must("dig", e.bob.Dig(soon(e.T), inside, geom.Up))

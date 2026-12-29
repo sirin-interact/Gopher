@@ -193,6 +193,11 @@ func (o ops) RecipeAdd(name string, form any) error {
 	if err := add(); err != nil {
 		return fmt.Errorf("%w: %w", ErrArgument, err)
 	}
+	if o.api.game.Progress != nil {
+		group, _ := c.String("group")
+		category, _ := c.String("category")
+		o.api.game.Progress.Label(id, recipe.Label{Group: group, Category: category})
+	}
 	o.api.recipesChanged()
 	return nil
 }

@@ -156,8 +156,11 @@ final class ProgressEvents {
         return block != null && block.getState() instanceof Lectern lectern ? lectern : null;
     }
 
-    private static LecternInventory shown(HostPlayer player, int view) {
-        return player.view(view).getTopInventory() instanceof LecternInventory inventory ? inventory : null;
+    private static LecternInventory shown(HostPlayer player, int view, Lectern lectern) {
+        if (player.view(view).getTopInventory() instanceof LecternInventory inventory) {
+            return inventory;
+        }
+        return lectern == null ? null : (LecternInventory) lectern.getInventory();
     }
 
     private static void taken(Events.LecternTake e) {
@@ -167,7 +170,7 @@ final class ProgressEvents {
             return;
         }
         try {
-            EventBridge.call(e, (PlayerTakeLecternBookEvent) TAKE.invokeExact((Player) player, shown(player, e.view()), lectern));
+            EventBridge.call(e, (PlayerTakeLecternBookEvent) TAKE.invokeExact((Player) player, shown(player, e.view(), lectern), lectern));
         } catch (Throwable failure) {
             throw Failures.unchecked(failure);
         }
@@ -187,7 +190,7 @@ final class ProgressEvents {
     private static void turned(Events.LecternPage e) {
         HostPlayer player = Wire.player(e.p());
         Lectern lectern = lectern(player, e.block());
-        LecternInventory inventory = shown(player, e.view());
+        LecternInventory inventory = shown(player, e.view(), lectern);
         if (inventory == null || lectern == null && !MAY_LACK_A_BLOCK) {
             return;
         }

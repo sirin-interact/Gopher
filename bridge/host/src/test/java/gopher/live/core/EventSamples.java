@@ -8,6 +8,7 @@ import gopher.gen.Vec;
 import gopher.live.Live;
 import gopher.live.entity.Entities;
 import gopher.live.inventory.HostInventory;
+import gopher.live.inventory.HostView;
 import gopher.value.text.Texts;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -25,6 +26,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
+import org.bukkit.event.inventory.InventoryType;
 
 /** One example of every event in the schema, made of things that exist in the core. */
 public final class EventSamples {
@@ -57,9 +59,16 @@ public final class EventSamples {
     private static final Map<String, int[]> KINDS = Map.of("Animal", new int[] {0, 1, 2, 3}, "PlayerExperience", new int[] {0},
             "Cook", new int[] {0, 2});
     /** Blocks that an event is about. Everywhere else it is stone. */
-    private static final Map<String, Material> BLOCKS = Map.of("SignChange", Material.OAK_SIGN,
-            "PlayerBedEnter", Material.RED_BED, "BlockDispense", Material.DISPENSER, "BlockRedstone", Material.REDSTONE_WIRE, "PlayerOpenSign", Material.OAK_SIGN,
-            "Cook", Material.FURNACE, "Brew", Material.BREWING_STAND, "CauldronLevel", Material.CAULDRON);
+    private static final Map<String, Material> BLOCKS = Map.ofEntries(Map.entry("SignChange", Material.OAK_SIGN),
+            Map.entry("PlayerBedEnter", Material.RED_BED), Map.entry("BlockDispense", Material.DISPENSER),
+            Map.entry("BlockRedstone", Material.REDSTONE_WIRE), Map.entry("PlayerOpenSign", Material.OAK_SIGN),
+            Map.entry("Cook", Material.FURNACE), Map.entry("Brew", Material.BREWING_STAND),
+            Map.entry("CauldronLevel", Material.CAULDRON), Map.entry("CrafterCraft", Material.CRAFTER),
+            Map.entry("LecternTake", Material.LECTERN), Map.entry("LecternInsert", Material.LECTERN),
+            Map.entry("LecternPage", Material.LECTERN));
+    /** Items that an event is about. Everywhere else they are stones. */
+    private static final Map<String, Material> ITEMS =
+            Map.of("EditBook", Material.WRITABLE_BOOK, "LecternInsert", Material.WRITTEN_BOOK);
     private static final Pos PLACE = new Pos(4, 100, 4);
 
     /** An event of the schema. */
@@ -101,6 +110,8 @@ public final class EventSamples {
                 case "PrepareAnvil" -> player.openAnvil(null, true);
                 case "Enchant" -> player.openEnchanting(null, true);
                 case "PrepareResult" -> player.closeInventory();
+                case "LecternTake", "LecternPage" ->
+                        player.openInventory(Bukkit.createInventory(null, InventoryType.LECTERN));
                 default -> { }
             }
             for (World world : List.of(Bukkit.getWorlds().getFirst(), player.getWorld())) {
@@ -167,7 +178,8 @@ public final class EventSamples {
             case "world" -> out.i32(0);
             case "state" -> out.i32(MemoryCore.state(Material.STONE));
             case "inv" -> out.i32(inventory());
-            case "i32", "u32" -> out.i32(0);
+            case "i32", "u32" -> out.i32(event.startsWith("Lectern") && name.equals("view")
+                    ? ((HostView) player.getOpenInventory()).id() : 0);
             case "i64" -> out.i64(0);
             case "u16", "i16" -> out.u16(1);
             case "u8", "i8" -> out.u8(1);
@@ -178,7 +190,7 @@ public final class EventSamples {
             case "text" -> out.bytes(Texts.toBytes(Component.text(name)));
             case "bytes", "nbt" -> out.bytes(new byte[0]);
             case "uuid" -> out.uuid(new UUID(5, number()));
-            case "item" -> out.item(new Item(MemoryCore.item(Material.STONE), 1, new byte[0]));
+            case "item" -> out.item(new Item(MemoryCore.item(ITEMS.getOrDefault(event, Material.STONE)), 1, new byte[0]));
             case "pos" -> out.pos(PLACE);
             case "vec" -> out.vec(new Vec(0, 1, 0));
             case "Loc" -> MemoryCore.writeLoc(out, new Loc(0, 4, 101, 4, 0, 0));
@@ -222,6 +234,7 @@ public final class EventSamples {
             case "host" -> "localhost";
             case "channel" -> "gopher:test";
             case "recipe" -> "minecraft:stick";
+            case "advancement" -> "gopher:first";
             case "line" -> "/help";
             case "id" -> "gopher:test";
             default -> name;
