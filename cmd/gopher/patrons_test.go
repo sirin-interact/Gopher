@@ -215,6 +215,7 @@ func tryScript(e *insider) {
 	e.alice.must("use the stick", e.alice.Use())
 	e.alice.sees("minecraft:zombie")
 	e.takes(e.alice, "minecraft:diamond_sword[enchantments={sharpness:20}]")
+	e.command("minecraft:tp Bob 30 -60 30") // he would take some of the gold
 	e.alice.slays(e.alice.sees("minecraft:zombie"))
 	e.alice.hears("You killed a zombie")
 	e.alice.collects("minecraft:gold_ingot", 3)
