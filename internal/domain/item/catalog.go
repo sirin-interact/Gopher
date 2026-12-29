@@ -99,7 +99,7 @@ func (c *Catalog) Tagged(reg, tag key.Key, id registry.ID) bool { return c.Data.
 // Entries returns the ids behind a name or a "#tag". It is false when there is no such entry or tag.
 func (c *Catalog) Entries(reg key.Key, name string) ([]registry.ID, bool) {
 	if tag, ok := strings.CutPrefix(name, "#"); ok {
-		ids, ok := c.Data.Tags[reg][key.Key(Canonical(tag))]
+		ids, ok := c.Data.TagsOf(reg)[key.Key(Canonical(tag))]
 		return ids, ok
 	}
 	id := c.ID(reg, key.Key(Canonical(name)))

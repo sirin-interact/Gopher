@@ -40,7 +40,7 @@ func (c *Commands) readFunctions() {
 	c.library = library{functions: map[key.Key]*function{}, tags: map[key.Key][]*function{}, root: *command.Root().Then(c.root.Children...)}
 	c.library.root.Spaced = c.spaced
 	for _, name := range c.fileNames("function", ".mcfunction") {
-		doc, _ := c.env.Data.Files(filePath(name, "function", ".mcfunction"))
+		doc, _ := c.env.Data.File(filePath(name, "function", ".mcfunction"))
 		f, err := c.readFunction(name, string(doc))
 		if err != nil {
 			c.env.Print("Function " + string(name) + " is left out: " + err.Error())
@@ -177,7 +177,7 @@ func (c *Commands) readTags() {
 		var file struct {
 			Values []tagEntry `json:"values"`
 		}
-		doc, _ := c.env.Data.Files(filePath(name, "tags/function", ".json"))
+		doc, _ := c.env.Data.File(filePath(name, "tags/function", ".json"))
 		if err := json.Unmarshal(doc, &file); err != nil {
 			leaveOut(name, err.Error())
 			continue

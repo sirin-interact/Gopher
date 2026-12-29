@@ -15,11 +15,13 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // of returns the entities of a type in the main level.
@@ -132,6 +134,13 @@ func eachRealVersion(t *testing.T, test func(t *testing.T, r *rig, h *host)) {
 
 // inHaste does the same with ticks that follow each other faster than usual.
 func inHaste(t *testing.T, haste int, test func(t *testing.T, r *rig, h *host)) {
+	t.Helper()
+	withPacks(t, haste, nil, test)
+}
+
+// withPacks also has datapacks that can be read again.
+func withPacks(t *testing.T, haste int, shelf func(pack string, d *registry.Data) port.DatapackStore, test func(t *testing.T, r *rig, h *host)) {
+	t.Helper()
 	dir := os.Getenv("GOPHER_PACK_DIR")
 	if dir == "" {
 		t.Skip("GOPHER_PACK_DIR is not set")
@@ -167,6 +176,9 @@ func inHaste(t *testing.T, haste int, test func(t *testing.T, r *rig, h *host)) 
 			h := &host{own: "greet"}
 			r := start(t, d, func(o *Options) {
 				o.Component = c.Component
+				if shelf != nil {
+					o.Datapacks = shelf(pack, data)
+				}
 				o.Plugins = &Plugins{Bus: h, Host: func() plugapi.Host { return h }, Touch: h.Touch}
 				world := o.World
 				o.World = func(dim key.Key, name string) World {

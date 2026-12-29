@@ -3,6 +3,7 @@ package registry
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -86,7 +87,7 @@ func (d *Data) ID(registry, entry key.Key) ID { return d.Reg[registry].ID(entry)
 
 // Tagged reports whether an entry carries a tag.
 func (d *Data) Tagged(registry, tag key.Key, id ID) bool {
-	_, ok := slices.BinarySearch(d.Tags[registry][tag], id)
+	_, ok := slices.BinarySearch(d.TagsOf(registry)[tag], id)
 	return ok
 }
 
@@ -165,3 +166,58 @@ func turned(list []uint16, s State) State {
 func (t *Turns) Turn(s State) State    { return turned(t.Clockwise, s) }
 func (t *Turns) MirrorZ(s State) State { return turned(t.LeftRight, s) }
 func (t *Turns) MirrorX(s State) State { return turned(t.FrontBack, s) }
+
+// Fresh is what datapacks may change while the server runs.
+type Fresh struct {
+	Tags map[key.Key]map[key.Key][]ID
+	File func(path string) ([]byte, bool)
+	List func(prefix string) []string
+}
+
+// With returns a copy that has other tags and files, so that something can be made of them before they count.
+func (d *Data) With(f *Fresh) *Data {
+	c := &Data{}
+	from, to := reflect.ValueOf(d).Elem(), reflect.ValueOf(c).Elem()
+	for i := range from.NumField() {
+		if to.Field(i).CanSet() {
+			to.Field(i).Set(from.Field(i))
+		}
+	}
+	c.fresh.Store(f)
+	return c
+}
+
+// Renew replaces the tags and files. Whoever has made something of the old ones has to make it anew.
+func (d *Data) Renew(f *Fresh) { d.fresh.Store(f) }
+
+// TagsOf returns the tags of a registry as they are now.
+func (d *Data) TagsOf(registry key.Key) map[key.Key][]ID {
+	if f := d.fresh.Load(); f != nil {
+		return f.Tags[registry]
+	}
+	return d.Tags[registry]
+}
+
+// AllTags returns the tags of all registries as they are now.
+func (d *Data) AllTags() map[key.Key]map[key.Key][]ID {
+	if f := d.fresh.Load(); f != nil {
+		return f.Tags
+	}
+	return d.Tags
+}
+
+// File returns a file of the datapacks as it is now.
+func (d *Data) File(path string) ([]byte, bool) {
+	if f := d.fresh.Load(); f != nil {
+		return f.File(path)
+	}
+	return d.Files(path)
+}
+
+// List returns the sorted paths of the files that begin with a prefix.
+func (d *Data) List(prefix string) []string {
+	if f := d.fresh.Load(); f != nil {
+		return f.List(prefix)
+	}
+	return d.Dir(prefix)
+}

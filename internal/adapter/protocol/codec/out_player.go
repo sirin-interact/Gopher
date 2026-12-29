@@ -1,9 +1,13 @@
 package codec
 
 import (
+	"maps"
+	"slices"
+
 	"errors"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 const dimensionTypes = "minecraft:dimension_type"
@@ -86,6 +90,8 @@ func addPlayer(t *Table) {
 		e.Bool(m.Frozen)
 	}, "ticking_state")
 	Out(t, 774, func(e *Encoder, m *out.TickSteps) { e.VarInt(m.Steps) }, "ticking_step")
+	Out(t, 774, tags, "update_tags")
+	Out(t, 774, func(e *Encoder, m *out.Camera) { e.VarInt(m.ID) }, "set_camera")
 	Out(t, 774, func(e *Encoder, m *out.OpenBook) { e.VarInt(int32(flag(m.Off))) }, "open_book")
 	Out(t, 774, func(e *Encoder, m *out.OpenSign) {
 		e.Pos(m.Pos)
@@ -206,5 +212,28 @@ func bundle(e *Encoder, m *out.Bundle) {
 	}
 	if e.bundle = outer; !outer {
 		e.Packet(0)
+	}
+}
+
+// tags leaves out registries that stay on the server. A client refuses tags of a registry that it does not know.
+func tags(e *Encoder, m *out.Tags) {
+	var names []key.Key
+	for _, name := range slices.Sorted(maps.Keys(m.Tags)) {
+		if r := e.codec.data.Reg[name]; r != nil && (r.Synced || r.Values == nil) && len(m.Tags[name]) > 0 {
+			names = append(names, name)
+		}
+	}
+	e.VarInt(int32(len(names)))
+	for _, name := range names {
+		e.Key(name)
+		e.VarInt(int32(len(m.Tags[name])))
+		for _, tag := range slices.Sorted(maps.Keys(m.Tags[name])) {
+			e.Key(tag)
+			ids := m.Tags[name][tag]
+			e.VarInt(int32(len(ids)))
+			for _, id := range ids {
+				e.VarInt(int32(id))
+			}
+		}
 	}
 }

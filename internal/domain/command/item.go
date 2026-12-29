@@ -271,7 +271,7 @@ func (p *testReader) readItems() *Error {
 		return failure
 	}
 	if tagged {
-		ids, ok := p.data.Tags[itemRegistry][name]
+		ids, ok := p.data.TagsOf(itemRegistry)[name]
 		if !ok {
 			return p.fail("arguments.item.tag.unknown", name)
 		}
@@ -522,7 +522,7 @@ func (p *testReader) enchantmentNames(c *nbt.Compound) ([]key.Key, bool) {
 		case !valid:
 			return nil, false
 		case tag:
-			ids, known := p.data.Tags[enchantmentRegistry][k]
+			ids, known := p.data.TagsOf(enchantmentRegistry)[k]
 			if !known {
 				return nil, false
 			}

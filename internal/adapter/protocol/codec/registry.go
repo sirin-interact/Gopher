@@ -85,7 +85,7 @@ func Set(reg key.Key) Shape {
 			n := d.VarInt()
 			if n == 0 {
 				tag := d.Key()
-				if _, ok := d.codec.data.Tags[reg][tag]; !ok {
+				if _, ok := d.codec.data.TagsOf(reg)[tag]; !ok {
 					d.Fail(ErrTag)
 				}
 				return "#" + string(tag)

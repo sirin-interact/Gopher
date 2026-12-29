@@ -303,6 +303,17 @@ func New(env Env) (*Blocks, error) {
 	return b, nil
 }
 
+// Renew follows the tags as they are now. No worker may be at work.
+func (b *Blocks) Renew() {
+	b.shapes.Renew()
+	b.findTags()
+	b.learnNoises()
+	b.learnSupport()
+	b.learnBeings()
+	b.snow = b.group("snow")
+	b.each((*level).learn)
+}
+
 // AddLevel makes blocks of l live. The engine must know the level already.
 func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
 	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}, ears: map[geom.ChunkPos][]*ear{}, audience: map[geom.ChunkPos]bool{}}

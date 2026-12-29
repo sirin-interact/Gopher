@@ -98,7 +98,7 @@ func structureFile(name key.Key) string {
 func (t *templates) Names() []key.Key {
 	list := slices.Collect(maps.Keys(t.known))
 	list = slices.AppendSeq(list, maps.Keys(t.saved))
-	for _, path := range t.data.Dir("data/") {
+	for _, path := range t.data.List("data/") {
 		space, rest, _ := strings.Cut(strings.TrimPrefix(path, "data/"), "/")
 		if name, ok := strings.CutPrefix(rest, "structure/"); ok {
 			if name, ok = strings.CutSuffix(name, ".nbt"); ok {
@@ -210,7 +210,7 @@ func (s shapes) File(name key.Key) []byte {
 			return file
 		}
 	}
-	file, _ := s.data.Files(structureFile(name))
+	file, _ := s.data.File(structureFile(name))
 	return file
 }
 

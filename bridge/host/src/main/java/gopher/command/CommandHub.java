@@ -355,7 +355,7 @@ public final class CommandHub {
         public boolean execute(CommandSender sender, String label, String[] arguments) {
             if (testPermission(sender)) {
                 sender.sendMessage(Component.text("Reloading all plugins inside a running server leaks memory and "
-                        + "breaks plugins, so Gopher does not offer it. Restart the server instead.",
+                        + "breaks plugins, so Gopher does not offer it. Restart the server instead. /minecraft:reload reads the datapacks again.",
                         NamedTextColor.RED));
             }
             return true;

@@ -91,7 +91,7 @@ func (s *Entities) readHabitats() error {
 	for i, name := range r.Keys {
 		space, path, _ := strings.Cut(string(name), ":")
 		file := "data/" + space + "/worldgen/biome/" + path + ".json"
-		b, ok := s.data.Files(file)
+		b, ok := s.data.File(file)
 		if !ok {
 			continue
 		}

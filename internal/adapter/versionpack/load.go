@@ -33,8 +33,37 @@ type Options struct {
 
 // Load builds the data of one version, or names everything that is wrong with the pack.
 func Load(o Options) (*registry.Data, error) {
+	s, files, err := open(o)
+	if err != nil {
+		return nil, err
+	}
+	d := s.data
+	if d.Tags, err = s.lay(files, o, d.Reg); err != nil {
+		return nil, err
+	}
+	d.Files, d.Dir = files.read, files.list
+	d.BiomeBits = indexBits(len(d.Reg["minecraft:worldgen/biome"].Keys))
+	return d, nil
+}
+
+// Reload reads the datapacks for data that is in use, whose registries stay as they are. It fails when a datapack cannot be read.
+// Warn hears of entries that count only after a restart.
+func Reload(o Options, d *registry.Data) (*registry.Fresh, error) {
+	s, files, err := open(o)
+	if err != nil {
+		return nil, err
+	}
+	s.live = d
+	tags, err := s.lay(files, o, d.Reg)
+	if err != nil {
+		return nil, err
+	}
+	return &registry.Fresh{Tags: tags, File: files.read, List: files.list}, nil
+}
+
+// open reads the pack and the vanilla files.
+func open(o Options) (s *static, files *fileSet, err error) {
 	var (
-		files     *fileSet
 		bundleErr error
 		wg        sync.WaitGroup
 	)
@@ -48,7 +77,6 @@ func Load(o Options) (*registry.Data, error) {
 		}
 	})
 	b, err := os.ReadFile(o.Pack)
-	var s *static
 	if err == nil {
 		s, err = parseStatic(b, o.Layouts)
 	}
@@ -57,21 +85,25 @@ func Load(o Options) (*registry.Data, error) {
 	}
 	wg.Wait()
 	if err := errors.Join(err, bundleErr); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	d := s.data
 	if err := files.addDocuments(s.documents); err != nil {
-		return nil, fmt.Errorf("version pack %s: %w", o.Pack, err)
+		return nil, nil, fmt.Errorf("version pack %s: %w", o.Pack, err)
 	}
 	if err := s.checkFiles(files); err != nil {
-		return nil, fmt.Errorf("data bundle %s does not belong to version pack %s: %w", o.Bundle, o.Pack, err)
+		return nil, nil, fmt.Errorf("data bundle %s does not belong to version pack %s: %w", o.Bundle, o.Pack, err)
 	}
+	return s, files, nil
+}
+
+// lay puts the datapacks over the vanilla files and returns the tags of the result.
+func (s *static) lay(files *fileSet, o Options, reg map[key.Key]*registry.Registry) (map[key.Key]map[key.Key][]registry.ID, error) {
 	var broken problems
-	d.Tags = resolveTags(files.tags, d.Reg, func(err error) { broken = append(broken, err) })
+	tags := resolveTags(files.tags, s.data.Reg, func(err error) { broken = append(broken, err) })
 	if len(broken) > 0 {
 		return nil, fmt.Errorf("data bundle %s: %w", o.Bundle, errors.Join(broken...))
 	}
-	if len(o.Datapacks) > 0 {
+	if len(o.Datapacks) > 0 || s.live != nil {
 		warn := o.Warn
 		if warn == nil {
 			warn = func(error) {}
@@ -79,12 +111,10 @@ func Load(o Options) (*registry.Data, error) {
 		if err := s.addDatapacks(files, o.Datapacks, warn); err != nil {
 			return nil, err
 		}
-		d.Tags = resolveTags(files.tags, d.Reg, warn)
+		tags = resolveTags(files.tags, reg, warn)
 	}
 	files.seal()
-	d.Files, d.Dir = files.read, files.list
-	d.BiomeBits = indexBits(len(d.Reg["minecraft:worldgen/biome"].Keys))
-	return d, nil
+	return tags, nil
 }
 
 // static is the state of one load of the .gvp file.
@@ -94,6 +124,7 @@ type static struct {
 	dynamic    map[*registry.Registry]bool // registries that datapacks may extend
 	documents  map[string][]byte
 	packFormat formatVersion
+	live       *registry.Data // that is in use already, nil at the start
 }
 
 func parseStatic(b []byte, layouts func(int32) map[string]string) (*static, error) {
@@ -166,7 +197,7 @@ func (s *static) readVersion() {
 		}
 		return int32(v)
 	}
-	s.data.Version = registry.Version{Name: meta["id"], Protocol: number("protocol"), Data: number("data_version")}
+	s.data.Version = registry.Version{Name: meta["id"], Protocol: number("protocol"), Data: number("data_version"), Packs: meta["data_pack_format"]}
 	if s.data.Version.Name == "" && !t.absent {
 		s.problems.addf("meta value id is empty")
 	}

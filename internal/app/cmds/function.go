@@ -266,3 +266,10 @@ func (c *Commands) runQuietly(src *Source, list ...*function) {
 		_, _ = c.call(f, lines, src)
 	}
 }
+
+// Renew reads the functions of the datapacks again. Those of minecraft:load run before the next tick.
+func (c *Commands) Renew() {
+	c.files = map[string][]key.Key{}
+	c.whole = nil
+	c.readFunctions()
+}

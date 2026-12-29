@@ -194,7 +194,7 @@ func (q *search) kind(e *entity.Entity) bool {
 		t := &q.Types[i]
 		is := e.Type == t.Value.Type
 		if t.Value.Type == registry.None {
-			_, is = slices.BinarySearch(q.c.env.Data.Tags["minecraft:entity_type"][t.Value.Tag], e.Type)
+			_, is = slices.BinarySearch(q.c.env.Data.TagsOf("minecraft:entity_type")[t.Value.Tag], e.Type)
 		}
 		if is == t.Not {
 			return false

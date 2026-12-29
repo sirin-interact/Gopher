@@ -122,7 +122,7 @@ func (s *Entities) readKinds() {
 		info := &s.data.Entities[i]
 		s.flights[i] = flights[info.Class]
 		if k := known[info.Class]; k != nil {
-			k.food = s.data.Tags[itemTypes][k.diet]
+			k.food = s.data.TagsOf(itemTypes)[k.diet]
 			s.kinds[i] = k
 		}
 		if slotsOn(info) > 0 {

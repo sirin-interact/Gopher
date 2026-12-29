@@ -58,8 +58,8 @@ func entries(d *registry.Data, name key.Key) []key.Key {
 }
 
 func tagNames(d *registry.Data, name key.Key) []key.Key {
-	names := make([]key.Key, 0, len(d.Tags[name]))
-	for tag := range d.Tags[name] {
+	names := make([]key.Key, 0, len(d.TagsOf(name)))
+	for tag := range d.TagsOf(name) {
 		names = append(names, tag)
 	}
 	return names
@@ -104,7 +104,7 @@ func (e entry) parse(r *Reader, _ Source) (any, *Error) {
 		if failure != nil {
 			return nil, failure
 		}
-		ids, ok := e.data.Tags[e.registry][tag]
+		ids, ok := e.data.TagsOf(e.registry)[tag]
 		if !ok {
 			return nil, r.fail("argument.resource_tag.not_found", tag, e.registry)
 		}

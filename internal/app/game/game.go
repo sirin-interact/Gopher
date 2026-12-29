@@ -86,11 +86,13 @@ type Options struct {
 	// Component turns an item component from its network form into the saved one.
 	Component func(t registry.ID, wire []byte) (any, error)
 	// Refuse tells what is wrong with the saved form of an item component, so that commands do not make it. May be nil.
-	Refuse  func(t registry.ID, saved any) error
-	Levels  port.LevelStore
-	Chunks  port.ChunkStore
-	Players port.PlayerStore
-	Lists   session.Access
+	Refuse func(t registry.ID, saved any) error
+	Levels port.LevelStore
+	// Datapacks may be nil. Then the data stays as it is.
+	Datapacks port.DatapackStore
+	Chunks    port.ChunkStore
+	Players   port.PlayerStore
+	Lists     session.Access
 
 	Sessions  session.Settings
 	World     func(dim key.Key, name string) World // settings of a dimension
@@ -166,6 +168,8 @@ type Game struct {
 	boards    *boards.Boards
 	atlas     *cartography.Atlas
 	templates *templates
+	packs     *packs // nil when nobody keeps the datapacks
+	beings    *bind.Beings
 	sessions  *session.Service
 	commands  *cmds.Commands
 
@@ -197,6 +201,9 @@ func New(o Options) (*Game, error) {
 	g := &Game{opt: o, log: o.Log, data: o.Data, byBody: map[entity.ID]*person{}, shapes: entity.NewShapes(o.Data), rand: rand.New(rand.NewPCG(rand.Uint64(), 0)),
 		limits: usualLimits, returning: map[entity.ID]uint64{}}
 	g.levels, g.templates = &levels{LevelStore: o.Levels, game: g}, newTemplates(g)
+	if o.Datapacks != nil {
+		g.packs = &packs{Game: g, store: o.Datapacks}
+	}
 	table, err := g.readData()
 	if err != nil {
 		return nil, err
@@ -276,11 +283,11 @@ func (s system) Name() string     { return s.name }
 func (s system) Run(t *tick.Tick) { s.run(t) }
 
 func (g *Game) readData() (table *block.Table, err error) {
-	english, ok := g.data.Files("assets/minecraft/lang/en_us.json")
+	english, ok := g.data.File("assets/minecraft/lang/en_us.json")
 	if !ok {
 		return nil, errors.New("the version data has no language file")
 	}
-	renamed, ok := g.data.Files("assets/minecraft/lang/deprecated.json")
+	renamed, ok := g.data.File("assets/minecraft/lang/deprecated.json")
 	if !ok {
 		renamed = nil
 	}

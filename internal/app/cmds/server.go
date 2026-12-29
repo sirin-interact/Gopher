@@ -122,7 +122,11 @@ func (c *Commands) mspt(src *Source, _ *command.Context) (int, error) {
 	return 1, nil
 }
 
-func (c *Commands) reload(src *Source, _ *command.Context) (int, error) {
+func (c *Commands) reload(src *Source, line *command.Context) (int, error) {
+	if c.env.Packs != nil {
+		src.Send(text.Plain("The datapacks are read again. Plugins and settings change only with a restart."))
+		return c.reloadData(src, line)
+	}
 	src.Send(styled(text.Plain("Gopher does not reload plugins or data while it runs. Restart the server instead."), "red", false))
 	return 0, nil
 }

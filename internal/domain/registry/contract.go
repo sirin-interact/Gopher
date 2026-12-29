@@ -2,6 +2,8 @@
 package registry
 
 import (
+	"sync/atomic"
+
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -19,6 +21,7 @@ type Version struct {
 	Name     string
 	Protocol int32
 	Data     int32
+	Packs    string // format of datapacks, such as 94.1
 }
 
 type Registry struct {
@@ -194,7 +197,7 @@ type PotionEffect struct {
 	Ambient, Visible, Icon bool
 }
 
-// Data is built once at start and never changes afterwards. Everything may read it without locks, nothing may write to it.
+// Data is built once at start. Only Renew changes it afterwards, so everything may read it without locks and nothing may write to it.
 type Data struct {
 	Version      Version
 	Blocks       []Block
@@ -209,24 +212,26 @@ type Data struct {
 	GameRules    []GameRule
 	GameEvents   []GameEvent // by id of minecraft:game_event
 	Reg          map[key.Key]*Registry
-	Tags         map[key.Key]map[key.Key][]ID // registry, tag, sorted ids
-	Enums        map[string][]string          // wire enum name, constant names by ordinal
-	LevelEvents  map[string]LevelEvent        // by constant name
-	EntityEvents map[string]EntityEvent       // by constant name
-	Packets      map[string][]string          // "play.clientbound", packet names by id
-	Sounds       []BlockSound                 // StateInfo.Sound
-	Spawns       [][]ID                       // StateInfo.SpawnRule, sorted entity types that may spawn there
-	Fuels        []Fuel                       // sorted by item
-	Composts     []Compost                    // sorted by item
-	BrewingFuels []BrewingFuel                // sorted by item
-	Brewing      []Brewing                    // sorted by container, potion and reagent
-	Effects      []EffectType                 // by id of minecraft:mob_effect
-	Potions      [][]PotionEffect             // by id of minecraft:potion
-	Transforms   []Transform                  // the first one of a tool that has the block wins
-	Dispense     []Dispense                   // by item id
-	Files        func(path string) ([]byte, bool)
-	Dir          func(prefix string) []string // sorted paths known to Files
+	Tags         map[key.Key]map[key.Key][]ID     // registry, tag, sorted ids; as they were at first, see TagsOf
+	Enums        map[string][]string              // wire enum name, constant names by ordinal
+	LevelEvents  map[string]LevelEvent            // by constant name
+	EntityEvents map[string]EntityEvent           // by constant name
+	Packets      map[string][]string              // "play.clientbound", packet names by id
+	Sounds       []BlockSound                     // StateInfo.Sound
+	Spawns       [][]ID                           // StateInfo.SpawnRule, sorted entity types that may spawn there
+	Fuels        []Fuel                           // sorted by item
+	Composts     []Compost                        // sorted by item
+	BrewingFuels []BrewingFuel                    // sorted by item
+	Brewing      []Brewing                        // sorted by container, potion and reagent
+	Effects      []EffectType                     // by id of minecraft:mob_effect
+	Potions      [][]PotionEffect                 // by id of minecraft:potion
+	Transforms   []Transform                      // the first one of a tool that has the block wins
+	Dispense     []Dispense                       // by item id
+	Files        func(path string) ([]byte, bool) // as they were at first, see File
+	Dir          func(prefix string) []string     // sorted paths known to Files, see List
 	StateBits    uint8
 	BiomeBits    uint8
 	BiomeSize    int // entries per section: 64 or 4096
+
+	fresh atomic.Pointer[Fresh]
 }

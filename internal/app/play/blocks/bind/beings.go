@@ -55,12 +55,7 @@ func NewBeings(d *registry.Data, ents *entities.Entities, others Others, seed ui
 		firm: d.ID("minecraft:attribute", "minecraft:explosion_knockback_resistance"), solid: make([]bool, len(d.Entities)), light: make([]bool, len(d.Entities)),
 		rand: rand.New(rand.NewPCG(seed, 1)), hush: make([]bool, len(d.Entities)), soft: make([]bool, len(d.Items)),
 	}
-	for i := range b.hush {
-		b.hush[i] = d.Tagged("minecraft:entity_type", "minecraft:dampens_vibrations", registry.ID(i))
-	}
-	for i := range b.soft {
-		b.soft[i] = d.Tagged("minecraft:item", "minecraft:dampens_vibrations", registry.ID(i))
-	}
+	b.Renew()
 	for i := range d.Entities {
 		class := d.Entities[i].Class
 		switch {
@@ -71,6 +66,16 @@ func NewBeings(d *registry.Data, ents *entities.Entities, others Others, seed ui
 		b.light[i] = class == "Bat"
 	}
 	return b
+}
+
+// Renew follows the tags as they are now.
+func (b *Beings) Renew() {
+	for i := range b.hush {
+		b.hush[i] = b.data.Tagged("minecraft:entity_type", "minecraft:dampens_vibrations", registry.ID(i))
+	}
+	for i := range b.soft {
+		b.soft[i] = b.data.Tagged("minecraft:item", "minecraft:dampens_vibrations", registry.ID(i))
+	}
 }
 
 func (b *Beings) Describe(e *entity.Entity) blocks.Being {

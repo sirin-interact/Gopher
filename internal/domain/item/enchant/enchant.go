@@ -326,3 +326,6 @@ func (t *Table) pick(r Rand, pool []Level) (Level, bool) {
 	}
 	return Level{}, false
 }
+
+// Renew takes over the enchantments of a table that was loaded from newer files.
+func (t *Table) Renew(fresh *Table) { t.list = fresh.list }

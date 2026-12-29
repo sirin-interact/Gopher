@@ -165,7 +165,7 @@ func (e *Encoder) Named(reg key.Key, name string) {
 
 // Tag fails for tags that clients do not know, which would disconnect them.
 func (e *Encoder) Tag(reg, tag key.Key) {
-	if _, ok := e.codec.data.Tags[reg][tag]; !ok {
+	if _, ok := e.codec.data.TagsOf(reg)[tag]; !ok {
 		e.Fail(fmt.Errorf("%s has no tag %.80q", reg, tag))
 		return
 	}

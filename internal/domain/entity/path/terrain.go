@@ -42,7 +42,7 @@ var Plain = Costs{
 	NearWater: 8, NearFire: 8, NearThorns: 8,
 }
 
-// Terrain knows the blocks of one version. It never changes after NewTerrain.
+// Terrain knows the blocks of one version. Only Renew changes it after NewTerrain.
 type Terrain struct {
 	data  *registry.Data
 	kinds []Kind    // by state
@@ -63,6 +63,9 @@ func NewTerrain(d *registry.Data) *Terrain {
 	}
 	return t
 }
+
+// Renew follows the tags as they are now. Nobody else may look at the terrain meanwhile.
+func (t *Terrain) Renew() { *t = *NewTerrain(t.data) }
 
 const blocks = "minecraft:block"
 

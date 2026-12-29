@@ -71,7 +71,7 @@ type Game struct {
 	Boards *boards.Boards
 	// Structures may be nil.
 	Structures Structures
-	Seat   func(*entities.Player) boards.Seat // who sees a board
+	Seat       func(*entities.Player) boards.Seat // who sees a board
 
 	Level   func() *port.LevelInfo // while a level is open
 	Worlds  Worlds

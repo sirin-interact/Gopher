@@ -13,13 +13,13 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// fileNames lists what the datapacks have in a folder such as loot_table. Datapacks stay the same while the server runs.
+// fileNames lists what the datapacks have in a folder such as loot_table.
 func (c *Commands) fileNames(folder, ending string) []key.Key {
 	if names, ok := c.files[folder]; ok || c.env.Data.Dir == nil {
 		return names
 	}
 	names := []key.Key{}
-	for _, path := range c.env.Data.Dir("data/") {
+	for _, path := range c.env.Data.List("data/") {
 		space, rest, _ := strings.Cut(strings.TrimPrefix(path, "data/"), "/")
 		if name, ok := strings.CutPrefix(rest, folder+"/"); ok {
 			if name, ok = strings.CutSuffix(name, ending); ok {
@@ -43,7 +43,7 @@ func (c *Commands) document(kind, context, folder, starts string, read func(v an
 		Names: func() []key.Key { return c.fileNames(folder, ".json") },
 		Read: func(v any) (value any, known bool, err error) {
 			if name, ok := v.(key.Key); ok {
-				if _, ok := c.env.Data.Files(filePath(name, folder, ".json")); !ok {
+				if _, ok := c.env.Data.File(filePath(name, folder, ".json")); !ok {
 					return nil, false, nil
 				}
 			}

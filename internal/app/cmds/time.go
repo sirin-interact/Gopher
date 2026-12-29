@@ -94,7 +94,7 @@ func (c *Commands) addTime() {
 
 func (t clockwork) read(name key.Key) (line timeline, err error) {
 	space, path, _ := strings.Cut(string(name), ":")
-	doc, ok := t.env.Data.Files("data/" + space + "/timeline/" + path + ".json")
+	doc, ok := t.env.Data.File("data/" + space + "/timeline/" + path + ".json")
 	if !ok {
 		return line, nil
 	}

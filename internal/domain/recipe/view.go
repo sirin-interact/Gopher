@@ -53,12 +53,12 @@ type Label struct {
 // Labels reads what the recipe files say for the recipe book.
 func Labels(d *registry.Data) map[key.Key]Label {
 	list := map[key.Key]Label{}
-	for _, path := range d.Dir("data/") {
+	for _, path := range d.List("data/") {
 		name, ok := recipeName(path)
 		if !ok {
 			continue
 		}
-		doc, _ := d.Files(path)
+		doc, _ := d.File(path)
 		n, err := datafile.Parse(doc)
 		if err != nil {
 			continue // the book has reported it

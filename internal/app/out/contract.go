@@ -534,6 +534,14 @@ type (
 		base
 		Steps int32
 	}
+	Tags struct { // of all registries that clients know
+		base
+		Tags map[key.Key]map[key.Key][]registry.ID
+	}
+	Camera struct { // the entity through whose eyes a client looks
+		base
+		ID int32
+	}
 	OpenBook struct {
 		base
 		Off bool

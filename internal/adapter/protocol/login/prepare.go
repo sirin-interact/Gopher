@@ -105,13 +105,13 @@ func (s *Server) registries(clientHasVanilla bool) ([]byte, error) {
 	w := out.begin(s.ids.config.out.tags)
 	var tagged []key.Key
 	for _, name := range slices.Sorted(maps.Keys(s.Data.Tags)) {
-		if len(s.Data.Tags[name]) > 0 && clientHas(s.Data.Reg[name]) {
+		if len(s.Data.TagsOf(name)) > 0 && clientHas(s.Data.Reg[name]) {
 			tagged = append(tagged, name)
 		}
 	}
 	w.VarInt(int32(len(tagged)))
 	for _, name := range tagged {
-		tags := s.Data.Tags[name]
+		tags := s.Data.TagsOf(name)
 		w.String(string(name))
 		w.VarInt(int32(len(tags)))
 		for _, tag := range slices.Sorted(maps.Keys(tags)) {

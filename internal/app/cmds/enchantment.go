@@ -33,7 +33,7 @@ func (e enchantment) name(level int32) text.Text {
 	if level != 1 || e.levels() != 1 {
 		name = command.Join(name, text.Plain(" "), command.Translate("enchantment.level."+strconv.Itoa(int(level))))
 	}
-	if slices.Contains(e.c.env.Data.Tags[enchantments]["minecraft:curse"], e.id) {
+	if slices.Contains(e.c.env.Data.TagsOf(enchantments)["minecraft:curse"], e.id) {
 		return styled(name, "red", false)
 	}
 	return styled(name, "gray", false)
@@ -44,7 +44,7 @@ func (c *Commands) includes(set any, name key.Key, id registry.ID) bool {
 	switch v := set.(type) {
 	case string:
 		if v != "" && v[0] == '#' {
-			return slices.Contains(c.env.Data.Tags[name][key.Key(v[1:])], id)
+			return slices.Contains(c.env.Data.TagsOf(name)[key.Key(v[1:])], id)
 		}
 		return c.id(name, key.Key(v)) == id
 	case *nbt.List:

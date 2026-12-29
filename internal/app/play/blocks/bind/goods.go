@@ -77,6 +77,33 @@ func NewGoods(table *block.Table, types *entity.Types, log blocks.Logger, seed u
 	}, nil
 }
 
+// Prepare reads what the datapacks of d say, on any goroutine. take makes it count, once these datapacks do. Broken recipes are
+// left out and reported.
+func (g *Goods) Prepare(d *registry.Data) (fresh *Goods, take func(), err error) {
+	items, err := item.NewCatalog(d)
+	if err != nil {
+		return nil, nil, err
+	}
+	enchants, err := enchant.Load(items)
+	if err != nil {
+		return nil, nil, err
+	}
+	book, err := recipe.Load(items, enchants)
+	if err != nil {
+		if book == nil {
+			return nil, nil, err
+		}
+		g.Log.Errorf("Some recipes cannot be used: %v", err)
+	}
+	return &Goods{Items: items, Enchants: enchants, Book: book, Loot: loot.New(book)}, func() {
+		clear(g.tools)
+		clear(g.complains)
+		g.Enchants.Renew(enchants)
+		g.Book.Renew(book)
+		g.Loot.Renew()
+	}, nil
+}
+
 func (g *Goods) StackSize(s item.Stack) int32 { return g.Items.StackSize(s) }
 func (g *Goods) FitsInBox(s item.Stack) bool  { return g.Items.FitsInContainers(s) }
 

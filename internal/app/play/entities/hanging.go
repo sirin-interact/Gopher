@@ -600,7 +600,7 @@ func (s *Entities) putUp(p *Player, slot int, off bool, kind registry.ID, st ite
 func (s *Entities) choosePainting(r *room, e *entity.Entity, h *Hanging) {
 	var fit []registry.ID
 	most := 0.0
-	for _, id := range s.data.Tags[paintings]["minecraft:placeable"] {
+	for _, id := range s.data.TagsOf(paintings)["minecraft:placeable"] {
 		if int(id) >= len(s.hangings.sizes) {
 			continue
 		}

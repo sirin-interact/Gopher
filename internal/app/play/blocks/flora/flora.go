@@ -103,9 +103,9 @@ func plain(name string) string { return strings.TrimPrefix(name, "minecraft:") }
 // read takes the parts we use from a feature file. Versions differ in the folder and in whether a config is inside.
 func (f *Flora) read(feature key.Key) *plant {
 	name := plain(string(feature))
-	doc, ok := f.table.Data.Files("data/minecraft/worldgen/feature/" + name + ".json")
+	doc, ok := f.table.Data.File("data/minecraft/worldgen/feature/" + name + ".json")
 	if !ok {
-		doc, ok = f.table.Data.Files("data/minecraft/worldgen/configured_feature/" + name + ".json")
+		doc, ok = f.table.Data.File("data/minecraft/worldgen/configured_feature/" + name + ".json")
 	}
 	if !ok {
 		return nil

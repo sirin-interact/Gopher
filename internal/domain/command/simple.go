@@ -2,6 +2,7 @@ package command
 
 import (
 	"math"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
@@ -97,4 +98,23 @@ func TemplateTurns() Type {
 
 func TemplateMirrors() Type {
 	return choice{name: "minecraft:template_mirror", values: []string{"none", "left_right", "front_back"}, key: "argument.enum.invalid", reset: true}
+}
+
+// Quotable accepts one word, or anything in quotes. The value is a string.
+func Quotable() Type {
+	return simple{spec: Spec{Type: "minecraft:quoted_string"}, read: func(r *Reader) (any, *Error) {
+		s, failure := r.text()
+		return s, failure
+	}}
+}
+
+// Quoted suggests a string, in quotes when it needs them.
+func (c *Completion) Quoted(s string) {
+	word := s
+	if s == "" || strings.ContainsFunc(s, func(r rune) bool { return r > 127 || !inWord(byte(r)) }) {
+		word = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+	}
+	if input := strings.ToLower(strings.TrimLeft(c.Input(), `"`)); fits(input, strings.ToLower(s)) {
+		c.add(c.start, word, nil)
+	}
 }

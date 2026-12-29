@@ -244,7 +244,7 @@ func (s *Screen) Loom(st Station) *Window {
 
 // listed checks a tag that older versions lack.
 func listed(c *item.Catalog, tag key.Key, x item.Stack) bool {
-	_, known := c.Data.Tags[itemRegistry][tag]
+	_, known := c.Data.TagsOf(itemRegistry)[tag]
 	return !known || c.Tagged(itemRegistry, tag, x.Item)
 }
 
@@ -270,7 +270,7 @@ func (l *loom) weave(banner, dye, pattern item.Stack) item.Stack {
 		return item.Stack{}
 	}
 	if pattern.Empty() {
-		l.patterns = l.items.Data.Tags[patternRegistry]["minecraft:no_item_required"]
+		l.patterns = l.items.Data.TagsOf(patternRegistry)["minecraft:no_item_required"]
 	} else {
 		l.patterns = l.provides(pattern)
 	}

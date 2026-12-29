@@ -75,7 +75,7 @@ func dimensionsOf(d *registry.Data, kind key.Key, settings string, warnf func(st
 func presetOf(d *registry.Data, kind key.Key) (*nbt.Compound, error) {
 	space, path, _ := strings.Cut(string(kind), ":")
 	name := "data/" + space + "/worldgen/world_preset/" + path + ".json"
-	file, ok := d.Files(name)
+	file, ok := d.File(name)
 	if !ok {
 		return nil, fmt.Errorf("there is no file %s", name)
 	}

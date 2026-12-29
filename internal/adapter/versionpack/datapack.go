@@ -1,6 +1,7 @@
 package versionpack
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -144,6 +145,9 @@ func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)
 			err = json.Unmarshal(b, &meta)
 		}
 		if err != nil {
+			if s.live != nil {
+				return fmt.Errorf("datapack %s: pack.mcmeta: %w", p.Name, err)
+			}
 			report(fmt.Errorf("skipped, pack.mcmeta: %w", err))
 			continue
 		}
@@ -179,12 +183,34 @@ func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)
 			added[name] = p.Name
 		}
 	}
+	if s.live != nil {
+		s.reportEntries(files, added, warn)
+		return nil
+	}
 	for _, name := range slices.Sorted(maps.Keys(added)) {
 		if err := s.addEntry(name, files.files[name]); err != nil {
 			return fmt.Errorf("datapack %s: %s: %w", added[name], name, err)
 		}
 	}
 	return nil
+}
+
+// reportEntries names the datapacks that have changed entries of registries since the start.
+func (s *static) reportEntries(files *fileSet, added map[string]string, warn func(error)) {
+	late := map[string]int{}
+	for name, pack := range added {
+		_, rest := splitPath(name)
+		r, _ := ownerOf(s.data.Reg, rest)
+		if r == nil || !s.dynamic[r] || !strings.HasSuffix(rest, ".json") {
+			continue
+		}
+		if now, _ := s.live.File(name); !bytes.Equal(now, files.files[name]) {
+			late[pack]++
+		}
+	}
+	for _, pack := range slices.Sorted(maps.Keys(late)) {
+		warn(fmt.Errorf("datapack %s: %d entries of registries are new or different and count only after a restart", pack, late[pack]))
+	}
 }
 
 // hide removes the files of lower datapacks that the filter of a datapack blocks.

@@ -119,7 +119,7 @@ func (s *Entities) readEffects() {
 	} {
 		*w.to = r.ID(key.MC(string(w.name)))
 	}
-	tags := s.data.Tags[entityTypes]
+	tags := s.data.TagsOf(entityTypes)
 	for id := range s.remedies {
 		_, name, _ := strings.Cut(string(r.Key(registry.ID(id))), ":")
 		s.remedies[id].spares = tags[key.MC("immune_to_"+name)]

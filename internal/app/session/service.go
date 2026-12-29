@@ -350,6 +350,9 @@ func (s *Service) list() {
 	s.online.Store(&list)
 }
 
+// Greet replaces the messages that everybody gets after the login.
+func (s *Service) Greet(with []out.Message) { s.opt.Static, s.static = with, nil }
+
 // Broadcast shows a system message to everybody and writes it to the log.
 func (s *Service) Broadcast(t text.Text) {
 	s.log.Infof("%s", s.opt.Plain(t))

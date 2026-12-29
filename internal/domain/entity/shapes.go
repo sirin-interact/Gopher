@@ -5,7 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// Shapes knows how the blocks of one version stand in the way of entities. It never changes after NewShapes.
+// Shapes knows how the blocks of one version stand in the way of entities. Only Renew changes it after NewShapes.
 type Shapes struct {
 	data   *registry.Data
 	states []obstacle
@@ -86,7 +86,7 @@ func NewShapes(d *registry.Data) *Shapes {
 			slime:   b.Class == "SlimeBlock",
 		}
 	}
-	_, named := d.Tags[blocks]["minecraft:blocks_fluid_flow"]
+	_, named := d.TagsOf(blocks)["minecraft:blocks_fluid_flow"]
 	for i := range d.States {
 		info := &d.States[i]
 		if s.dams[i] = info.Flags&registry.Solid != 0; named {
@@ -112,6 +112,9 @@ func NewShapes(d *registry.Data) *Shapes {
 	}
 	return s
 }
+
+// Renew follows the tags as they are now. Nobody else may look at the shapes meanwhile.
+func (s *Shapes) Renew() { *s = *NewShapes(s.data) }
 
 // offset returns how far the shape of a block at p is from its regular place.
 func (s *Shapes) offset(b *registry.Block, p geom.BlockPos) geom.Vec3 {

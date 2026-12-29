@@ -101,12 +101,12 @@ func Load(c *item.Catalog, enchantments *enchant.Table) (*Book, error) {
 		byItem: map[registry.ID][]*Entry{}, brews: map[registry.ID][]brew{}, cooked: map[key.Key]*Cooking{},
 	}
 	var problems []error
-	for _, path := range c.Data.Dir("data/") {
+	for _, path := range c.Data.List("data/") {
 		name, ok := recipeName(path)
 		if !ok {
 			continue
 		}
-		doc, _ := c.Data.Files(path)
+		doc, _ := c.Data.File(path)
 		if err := b.read(name, doc); err != nil {
 			problems = append(problems, fmt.Errorf("%s: %w", path, err))
 		}

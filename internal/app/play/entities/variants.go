@@ -61,7 +61,7 @@ func (s *Entities) readBreeds() error {
 func (s *Entities) readVariant(species string, name key.Key) ([]variant, error) {
 	space, path, _ := strings.Cut(string(name), ":")
 	file := "data/" + space + "/" + species + "_variant/" + path + ".json"
-	b, ok := s.data.Files(file)
+	b, ok := s.data.File(file)
 	if !ok {
 		return nil, nil
 	}
@@ -104,7 +104,7 @@ func (s *Entities) biomesIn(raw json.RawMessage) []registry.ID {
 	list := []registry.ID{}
 	for _, n := range names {
 		if tag, ok := strings.CutPrefix(n, "#"); ok {
-			list = append(list, s.data.Tags[biomes][canonical(tag)]...)
+			list = append(list, s.data.TagsOf(biomes)[canonical(tag)]...)
 		} else if id := s.data.ID(biomes, canonical(n)); id != registry.None {
 			list = append(list, id)
 		}

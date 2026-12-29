@@ -62,6 +62,13 @@ func New(b *recipe.Book) *Tables {
 	return t
 }
 
+// Renew forgets what was read, because the files or tags have changed.
+func (t *Tables) Renew() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.loaded = map[key.Key]loaded{noLoot: {table: &Table{}}}
+}
+
 // Table is one loot table.
 type Table struct {
 	pools []pool
@@ -111,7 +118,7 @@ func (t *Tables) Table(name key.Key) (*Table, error) {
 
 func (p *parser) document(kind string, name key.Key) ([]byte, bool) {
 	namespace, path, _ := strings.Cut(string(name), ":")
-	return p.items.Data.Files("data/" + namespace + "/" + kind + "/" + path + ".json")
+	return p.items.Data.File("data/" + namespace + "/" + kind + "/" + path + ".json")
 }
 
 func (p *parser) file(kind string, name key.Key) (datafile.Node, error) {

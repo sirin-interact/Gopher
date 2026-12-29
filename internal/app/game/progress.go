@@ -3,12 +3,14 @@ package game
 import (
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/progress"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -28,6 +30,11 @@ func (g *Game) newProgress() *progress.Service {
 	return progress.New(progress.Env{
 		Items: g.items, Recipes: g.book, Loot: g.goods.Loot, Rule: rules{g}.Rule, Rand: g.rand,
 		Disabled: o.Disabled, Strict: o.Strict, Unsaved: o.Unsaved,
+		Run: func(p *entities.Player, function key.Key) {
+			if who := g.personOf(p.Entity); who != nil {
+				g.commands.RunFunction(cmds.PlayerSource(player{who}, g.entities.Level(p.Entity)), function)
+			}
+		},
 		Entities: func() *entities.Entities { return g.entities },
 		Say:      func(t text.Text) { g.sessions.Broadcast(t) },
 		Give:     func(p *entities.Player, x item.Stack) { g.personOf(p.Entity).screen.Give(x) },

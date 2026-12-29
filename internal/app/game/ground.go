@@ -27,10 +27,10 @@ const gamemasters = 2 // operator level from which on command blocks can be plac
 
 func (g *Game) addBlocks(table *block.Table) (err error) {
 	o := &g.opt
-	beings := bind.NewBeings(o.Data, g.entities, others{g}, g.rand.Uint64())
+	g.beings = bind.NewBeings(o.Data, g.entities, others{g}, g.rand.Uint64())
 	env := blocks.Env{
 		Data: o.Data, Items: g.goods, Goods: g.goods, Spoils: g.goods, Flora: flora.New(table), Rules: rules{g}, Sky: heavens{g}, Audience: g.publisher,
-		Beings: beings, Machines: orders{g}, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, Settings: func(l *tick.Level) blocks.Settings { return g.landOf(l.Dim).settings.Blocks }, Chained: o.Chained, Frozen: o.Frozen, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals, Structures: g.workStructure,
+		Beings: g.beings, Machines: orders{g}, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, Settings: func(l *tick.Level) blocks.Settings { return g.landOf(l.Dim).settings.Blocks }, Chained: o.Chained, Frozen: o.Frozen, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals, Structures: g.workStructure,
 		Feat: g.progress.Feat, Feats: g.feats,
 	}
 	env.Listener = mining{blocks.Quiet{}, g}
@@ -48,7 +48,7 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 		}
 		return nil
 	}}
-	g.hands = bind.NewHands(g.blocks.Table(), beings, windows{g})
+	g.hands = bind.NewHands(g.blocks.Table(), g.beings, windows{g})
 	g.hands.Master = func(p *entities.Player) bool {
 		s := g.sessions.Of(p.ID)
 		return s != nil && s.May(gamemasters, "")

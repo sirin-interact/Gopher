@@ -45,9 +45,12 @@ func (s *Service) loadAdvancements(st *state, saved *nbt.Compound) {
 
 // saveAdvancements hands out compounds that are never changed again, because another goroutine writes them.
 func (s *Service) saveAdvancements(st *state, c *nbt.Compound) {
-	if s.env.Unsaved {
-		return
+	if !s.env.Unsaved {
+		c.Put(savedAdvancements, s.progressOf(st))
 	}
+}
+
+func (s *Service) progressOf(st *state) *nbt.Compound {
 	saved := st.gains.saved
 	if saved == nil {
 		without := s.unsettled(st)
@@ -55,7 +58,7 @@ func (s *Service) saveAdvancements(st *state, c *nbt.Compound) {
 			st.gains.saved = saved
 		}
 	}
-	c.Put(savedAdvancements, saved)
+	return saved
 }
 
 // unsettled returns the criteria that must be earned again if the player leaves now, because the rewards would be lost with them.

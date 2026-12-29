@@ -356,7 +356,7 @@ func (s *Entities) named(reg key.Key, v any) (ids []registry.ID) {
 	switch x := v.(type) {
 	case string:
 		if len(x) > 0 && x[0] == '#' {
-			return s.data.Tags[reg][canonical(x[1:])]
+			return s.data.TagsOf(reg)[canonical(x[1:])]
 		}
 		if id := s.data.ID(reg, canonical(x)); id != registry.None {
 			return []registry.ID{id}

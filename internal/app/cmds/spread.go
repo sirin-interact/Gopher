@@ -243,7 +243,7 @@ func (c *Commands) safe(f *field, at spot) (bool, error) {
 	if info.Fluid != 0 {
 		return false, nil
 	}
-	if tags := c.env.Data.Tags["minecraft:block"]; tags["minecraft:entities_can_teleport_to"] != nil {
+	if tags := c.env.Data.TagsOf("minecraft:block"); tags["minecraft:entities_can_teleport_to"] != nil {
 		return c.env.Data.Tagged("minecraft:block", "minecraft:entities_can_teleport_to", info.Block), nil
 	}
 	return !c.env.Data.Tagged("minecraft:block", "minecraft:fire", info.Block), nil

@@ -368,7 +368,7 @@ func (b *Blocks) contestOf(v any) *contest {
 	c := &contest{reach: 4, total: 6, atOnce: 2, morePeople: 2, morePerPlayer: 1, pause: 40}
 	if name, ok := v.(string); ok {
 		space, path, _ := strings.Cut(name, ":")
-		doc, _ := b.data.Files("data/" + space + "/trial_spawner/" + path + ".json")
+		doc, _ := b.data.File("data/" + space + "/trial_spawner/" + path + ".json")
 		var tree map[string]any
 		if json.Unmarshal(doc, &tree) != nil {
 			return c

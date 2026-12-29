@@ -66,7 +66,7 @@ func (e *enchanting) refresh() {
 func (e *enchanting) roll(offer int, x item.Stack) ([]enchant.Level, *enchant.Seeded) {
 	c, table := e.screen.book.Items, e.screen.book.Enchantments
 	r := enchant.NewSeeded(int64(e.screen.player.EnchantSeed() + int32(offer)))
-	list := table.Select(r, x, e.costs[offer], c.Data.Tags[enchant.Registry]["minecraft:in_enchanting_table"])
+	list := table.Select(r, x, e.costs[offer], c.Data.TagsOf(enchant.Registry)["minecraft:in_enchanting_table"])
 	if x.Item == c.Item("minecraft:book") && len(list) > 1 {
 		at := r.IntN(len(list))
 		list = slices.Delete(list, at, at+1)

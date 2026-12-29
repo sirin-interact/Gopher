@@ -171,7 +171,7 @@ func (p *blockReader) readName(start int) *Error {
 		return failure
 	}
 	if p.tag {
-		ids, ok := p.data.Tags[blockRegistry][name]
+		ids, ok := p.data.TagsOf(blockRegistry)[name]
 		if !ok {
 			return p.failAt(start, "arguments.block.tag.unknown", name)
 		}

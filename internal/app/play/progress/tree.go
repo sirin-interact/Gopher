@@ -68,7 +68,7 @@ type reader struct {
 // tree reads all files. Those with mistakes are left out, and the error names them.
 func (r *reader) tree(disabled []string) (*tree, error) {
 	t, problems := &tree{byName: map[key.Key]*advancement{}, triggers: map[key.Key]*trigger{}}, []error(nil)
-	for _, path := range r.items.Data.Dir("data/") {
+	for _, path := range r.items.Data.List("data/") {
 		name, ok := nameOf(path)
 		if !ok || isDisabled(disabled, name) {
 			continue
@@ -77,7 +77,7 @@ func (r *reader) tree(disabled []string) (*tree, error) {
 			problems = append(problems, fmt.Errorf("%s: clients cannot read this name", path))
 			continue
 		}
-		doc, _ := r.items.Data.Files(path)
+		doc, _ := r.items.Data.File(path)
 		a, err := r.read(name, doc)
 		if err != nil {
 			problems = append(problems, fmt.Errorf("%s: %w", path, err))

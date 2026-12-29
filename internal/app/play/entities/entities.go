@@ -243,6 +243,26 @@ func New(env Env) (*Entities, error) {
 	return s, nil
 }
 
+// Renew follows the tags as they are now. No worker may be at work.
+func (s *Entities) Renew() {
+	s.shapes.Renew()
+	s.terrain.Renew()
+	s.readDamageTypes()
+	s.readTouches()
+	s.readEffects()
+	if s.feeling != nil {
+		s.SetFeeling(s.feeling)
+	}
+	for _, k := range s.kinds {
+		if k != nil {
+			k.food = s.data.TagsOf(itemTypes)[k.diet]
+		}
+	}
+	for i := range s.data.Blocks {
+		s.fodder[i] = s.data.Blocks[i].Key == "minecraft:short_grass" || s.data.Tagged(blocks, "minecraft:edible_for_sheep", registry.ID(i))
+	}
+}
+
 // SetFeeling connects the blocks, which are made after the entities.
 func (s *Entities) SetFeeling(f Feeling) {
 	s.feeling = f

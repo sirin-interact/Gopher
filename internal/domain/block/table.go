@@ -202,7 +202,7 @@ func (t *Table) In(s registry.State, set Set) bool {
 
 // Tag returns the blocks with a tag. It fails when the version lacks the tag.
 func (t *Table) Tag(name key.Key) (Set, bool) {
-	ids, ok := t.Data.Tags[blocks][name]
+	ids, ok := t.Data.TagsOf(blocks)[name]
 	set := t.NewSet()
 	for _, id := range ids {
 		set.Add(id)

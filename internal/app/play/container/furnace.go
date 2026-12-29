@@ -244,7 +244,7 @@ func byFace(reach [3][]inventory.Slot, face geom.Face) []inventory.Slot {
 // fallsOut reports whether a hopper below takes s from the fuel slot.
 func (f *Furnace) fallsOut(s item.Stack) bool {
 	c := f.book.Items
-	if _, tagged := c.Data.Tags["minecraft:item"][bottomTakeables]; tagged {
+	if _, tagged := c.Data.TagsOf("minecraft:item")[bottomTakeables]; tagged {
 		return c.Tagged("minecraft:item", bottomTakeables, s.Item)
 	}
 	return f.bucket(s) || s.Item == c.Item("minecraft:water_bucket")
