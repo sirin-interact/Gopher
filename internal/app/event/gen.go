@@ -180,8 +180,6 @@ const (
 	KindInsideBlock             Kind = 394
 	KindOrbMerge                Kind = 395
 	KindPoseChange              Kind = 396
-	KindTickBegins              Kind = 397
-	KindTickEnds                Kind = 398
 	KindTimeSkips               Kind = 399
 	KindSpawnMoved              Kind = 400
 	KindLootMade                Kind = 401
@@ -219,6 +217,8 @@ const (
 	KindSmashAttack             Kind = 331
 	KindSpinAttack              Kind = 332
 	KindRiptide                 Kind = 333
+	KindTickEnd                 Kind = 485
+	KindHostReport              Kind = 486
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -2037,20 +2037,6 @@ type PoseChange struct { // event 396
 
 func (*PoseChange) Kind() Kind { return KindPoseChange }
 
-type TickBegins struct { // event 397
-	N int64
-}
-
-func (*TickBegins) Kind() Kind { return KindTickBegins }
-
-type TickEnds struct { // event 398
-	N    int64
-	Took int64
-	Left int64
-}
-
-func (*TickEnds) Kind() Kind { return KindTickEnds }
-
 type TimeSkips struct { // event 399
 	Cancel
 	W     int32
@@ -2406,3 +2392,21 @@ type Riptide struct { // event 333
 }
 
 func (*Riptide) Kind() Kind { return KindRiptide }
+
+type TickEnd struct { // event 485
+	Tick int64
+	Took int64
+	Left int64
+}
+
+func (*TickEnd) Kind() Kind { return KindTickEnd }
+
+type HostReport struct { // event 486
+	What  uint8
+	About string
+	Names []string    // mut
+	Nanos []int64     // mut
+	Lines []text.Text // mut
+}
+
+func (*HostReport) Kind() Kind { return KindHostReport }

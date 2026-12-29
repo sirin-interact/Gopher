@@ -1,7 +1,5 @@
 package gopher.live.event;
 
-import com.destroystokyo.paper.event.server.ServerTickEndEvent;
-import com.destroystokyo.paper.event.server.ServerTickStartEvent;
 import com.destroystokyo.paper.event.server.WhitelistToggleEvent;
 import gopher.command.CommandSource;
 import gopher.gen.Events;
@@ -43,7 +41,6 @@ import org.bukkit.loot.LootTable;
 
 /** What changes a whole world or the server. */
 final class WorldEvents {
-    private static final double MILLISECOND = 1e6;
     private static final Skip[] SKIPS = Skip.values();
     private static final Difficulty[] DIFFICULTIES = Difficulty.values();
     /** Newer versions have more clocks than the one of a world, whose events share a class. */
@@ -55,10 +52,6 @@ final class WorldEvents {
     private WorldEvents() {}
 
     static void register(EventBridge bridge) {
-        bridge.<Events.TickBegins>on(Events.TickBegins.NUMBER,
-                e -> EventBridge.call(e, new ServerTickStartEvent((int) e.n())), ServerTickStartEvent.class);
-        bridge.<Events.TickEnds>on(Events.TickEnds.NUMBER,
-                e -> EventBridge.call(e, new ServerTickEndEvent((int) e.n(), e.took() / MILLISECOND, e.left())), ServerTickEndEvent.class);
         bridge.on(Events.TimeSkips.NUMBER, WorldEvents::skipped, TimeSkipEvent.class, CLOCKS);
         bridge.<Events.SpawnMoved>on(Events.SpawnMoved.NUMBER,
                 e -> EventBridge.call(e, new SpawnChangeEvent(Wire.world(e.w()), Wire.location(e.was()))), SpawnChangeEvent.class);

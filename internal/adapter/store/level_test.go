@@ -407,15 +407,23 @@ func TestDamagedSettingsOfADimension(t *testing.T) {
 	}
 }
 
+// A server that lost its power can leave such files behind. Only what would spoil the rest of the world keeps it closed.
 func TestDamagedSavedDataIsCopied(t *testing.T) {
 	l, _ := openLevel(t, Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 5141), New: &NewWorld{}})
+	for _, name := range []key.Key{genSettings, "minecraft:maps/last_id", "minecraft:maps/7", "mine:command_storage"} {
+		file := dataPath(l.o.Dir, name)
+		must(t, errors.Join(os.MkdirAll(filepath.Dir(file), 0o755), os.WriteFile(file, nil, 0o644), os.RemoveAll(l.layout.own(overworld, name))))
+		if _, err := l.Saved(nil, name); !errors.Is(err, ErrCorrupted) {
+			t.Errorf("%s: error is %v", name, err)
+		}
+	}
 	name := dataPath(l.o.Dir, "minecraft:scoreboard")
 	must(t, os.MkdirAll(filepath.Dir(name), 0o755))
 	for i, content := range [][]byte{{0x1F, 0x8B, 1}, nbt.Encode(nil, "", snbt(t, `{Objectives:[]}`))} {
 		must(t, os.WriteFile(name, content, 0o644))
 		for range 2 {
-			if _, err := l.Saved(nil, "minecraft:scoreboard"); !errors.Is(err, ErrCorrupted) {
-				t.Errorf("error is %v", err)
+			if data, err := l.Saved(nil, "minecraft:scoreboard"); data != nil || err != nil {
+				t.Errorf("got %v, %v", data, err)
 			}
 		}
 		if copies, _ := filepath.Glob(filepath.Join(filepath.Dir(name), "scoreboard_corrupted_*.dat")); len(copies) != i+1 {

@@ -12,7 +12,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/session"
-	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -194,7 +193,6 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"difficulty": func() { r.api.Hardening(nil, r.levels[0], 1) },
 			"border":     func() { r.api.Bordering(r.levels[0], cmds.Border{}, &border) },
 			"new border": func() { r.api.Bordered(r.levels[0], 0, 0, 0) },
-			"tick":       func() { r.api.Beginning(&tick.Tick{}) },
 			"whitelist":  func() { r.api.Guarded(true) },
 		} {
 			bus.asked.Store(0)

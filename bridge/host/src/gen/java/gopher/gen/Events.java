@@ -181,8 +181,6 @@ public final class Events {
             case 394 -> new InsideBlock(in);
             case 395 -> new OrbMerge(in);
             case 396 -> new PoseChange(in);
-            case 397 -> new TickBegins(in);
-            case 398 -> new TickEnds(in);
             case 399 -> new TimeSkips(in);
             case 400 -> new SpawnMoved(in);
             case 401 -> new LootMade(in);
@@ -220,6 +218,8 @@ public final class Events {
             case 331 -> new SmashAttack(in);
             case 332 -> new SpinAttack(in);
             case 333 -> new Riptide(in);
+            case 485 -> new TickEnd(in);
+            case 486 -> new HostReport(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -7928,54 +7928,6 @@ public final class Events {
         }
     }
 
-    public static final class TickBegins extends Event {
-        public static final int NUMBER = 397;
-        private final long n;
-
-        TickBegins(In in) {
-            super(NUMBER, false);
-            this.n = in.i64();
-        }
-
-        public long n() {
-            return this.n;
-        }
-
-        @Override
-        void body(Out out) {
-        }
-    }
-
-    public static final class TickEnds extends Event {
-        public static final int NUMBER = 398;
-        private final long n;
-        private final long took;
-        private final long left;
-
-        TickEnds(In in) {
-            super(NUMBER, false);
-            this.n = in.i64();
-            this.took = in.i64();
-            this.left = in.i64();
-        }
-
-        public long n() {
-            return this.n;
-        }
-
-        public long took() {
-            return this.took;
-        }
-
-        public long left() {
-            return this.left;
-        }
-
-        @Override
-        void body(Out out) {
-        }
-    }
-
     public static final class TimeSkips extends Event {
         public static final int NUMBER = 399;
         private final int w;
@@ -9641,6 +9593,102 @@ public final class Events {
 
         @Override
         void body(Out out) {
+        }
+    }
+
+    public static final class TickEnd extends Event {
+        public static final int NUMBER = 485;
+        private final long tick;
+        private final long took;
+        private final long left;
+
+        TickEnd(In in) {
+            super(NUMBER, false);
+            this.tick = in.i64();
+            this.took = in.i64();
+            this.left = in.i64();
+        }
+
+        public long tick() {
+            return this.tick;
+        }
+
+        public long took() {
+            return this.took;
+        }
+
+        public long left() {
+            return this.left;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class HostReport extends Event {
+        public static final int NUMBER = 486;
+        private final int what;
+        private final String about;
+        private List<String> names;
+        private List<Long> nanos;
+        private List<byte[]> lines;
+
+        HostReport(In in) {
+            super(NUMBER, false);
+            this.what = in.u8();
+            this.about = in.str();
+            this.names = in.list(In::str);
+            this.nanos = in.list(In::i64);
+            this.lines = in.list(In::bytes);
+        }
+
+        public int what() {
+            return this.what;
+        }
+
+        public String about() {
+            return this.about;
+        }
+
+        public List<String> names() {
+            return this.names;
+        }
+
+        public void names(List<String> v) {
+            this.names = v;
+            changed |= 0x1;
+        }
+
+        public List<Long> nanos() {
+            return this.nanos;
+        }
+
+        public void nanos(List<Long> v) {
+            this.nanos = v;
+            changed |= 0x2;
+        }
+
+        public List<byte[]> lines() {
+            return this.lines;
+        }
+
+        public void lines(List<byte[]> v) {
+            this.lines = v;
+            changed |= 0x4;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.list(this.names, Out::str);
+            }
+            if ((changed & 0x2) != 0) {
+                out.list(this.nanos, Out::i64);
+            }
+            if ((changed & 0x4) != 0) {
+                out.list(this.lines, Out::bytes);
+            }
         }
     }
 }

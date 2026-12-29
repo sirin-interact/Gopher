@@ -230,15 +230,21 @@ func parseNBT(content []byte) (*nbt.Compound, error) {
 }
 
 func writeNBT(name, old string, root *nbt.Compound) error {
+	content, err := packNBT(root)
+	if err != nil {
+		return err
+	}
+	return replaceFile(name, old, content)
+}
+
+func packNBT(root *nbt.Compound) ([]byte, error) {
 	var b bytes.Buffer
 	w := gzip.NewWriter(&b)
 	if _, err := w.Write(nbt.Encode(nil, "", root)); err != nil {
-		return err
+		return nil, err
 	}
-	if err := w.Close(); err != nil {
-		return err
-	}
-	return replaceFile(name, old, b.Bytes())
+	err := w.Close()
+	return b.Bytes(), err
 }
 
 // exists is also true for a file that the system does not show, so that nothing is created in its place.

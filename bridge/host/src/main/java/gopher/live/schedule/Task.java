@@ -38,6 +38,14 @@ final class Task implements ScheduledTask, Comparable<Task> {
         this.period = period;
     }
 
+    /** An action that only calls what a plugin has given, which is what a reader of a report wants to see. */
+    record Code(Object of, Consumer<Task> run) implements Consumer<Task> {
+        @Override
+        public void accept(Task task) {
+            run.accept(task);
+        }
+    }
+
     /** The old interface for the same task. */
     private final class View implements BukkitTask {
         /** Plugins cancel a task that runs once from inside and expect to read that later. */
@@ -186,7 +194,7 @@ final class Task implements ScheduledTask, Comparable<Task> {
             return;
         }
         if (sync) {
-            PluginHost.current().activity().enter(plugin);
+            PluginHost.current().activity().enter(plugin, action instanceof Code code ? code.of() : action);
         }
         try {
             action.accept(this);

@@ -3,7 +3,6 @@ package plugapi
 import (
 	"errors"
 	"strconv"
-	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -75,13 +74,6 @@ func (a *API) Ruling(src *cmds.Source, l *tick.Level, r cmds.Rule, v int32) (int
 	return v, true
 }
 
-func ruleText(r cmds.Rule, v int32) string {
-	if r.Switch {
-		return strconv.FormatBool(v != 0)
-	}
-	return strconv.Itoa(int(v))
-}
-
 // ruleValue is false for what the rule cannot have.
 func ruleValue(r cmds.Rule, text string) (int32, bool) {
 	if r.Switch {
@@ -131,20 +123,6 @@ const widestBorder = 5.9999968e7
 func (a *API) Bordered(l *tick.Level, was, now float64, ticks int64) {
 	if a.bus.Wants(event.KindBorderRest) {
 		a.bus.Fire(&event.BorderRest{W: int32(l.Index), Was: was, Now: now, Ticks: ticks})
-	}
-}
-
-// Beginning and Ending tell of every tick.
-func (a *API) Beginning(t *tick.Tick) {
-	if a.bus.Wants(event.KindTickBegins) {
-		a.bus.Fire(&event.TickBegins{N: int64(t.Number)})
-	}
-}
-
-func (a *API) Ending(t *tick.Tick, took int64) {
-	if a.bus.Wants(event.KindTickEnds) {
-		pace, _ := ops{api: a}.TickPace()
-		a.bus.Fire(&event.TickEnds{N: int64(t.Number), Took: took, Left: int64(float64(time.Second)/float64(pace.Rate)) - took})
 	}
 }
 

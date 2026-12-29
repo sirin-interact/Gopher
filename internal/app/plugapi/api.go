@@ -111,8 +111,9 @@ type Game struct {
 	Spawns     cmds.Spawns
 	Borders    cmds.Borders
 	Saver      cmds.Saver
-	Stop       func() // on any goroutine
-	Restart    func() // like Stop, and the server comes back when its owner has a script for that
+	Usage      func() Usage // of everything but the plugin host, on any goroutine; may be nil
+	Stop       func()       // on any goroutine
+	Restart    func()       // like Stop, and the server comes back when its owner has a script for that
 	// QuietRemote keeps operators from reading what senders from outside do.
 	QuietRemote bool
 	// Unknown answers a command that nobody knows, nil for the message of the game. An empty one is not sent.
@@ -291,18 +292,7 @@ func (a *API) Attach(g Game) {
 
 // Install adds the end-of-tick work to the engine. It must come after the chunk service, which unloads there, and before
 // the entities are installed, which forget who is gone.
-func (a *API) Install(e interface {
-	AddInput(tick.Serial)
-	AddEnd(tick.Serial)
-}) {
-	e.AddInput(startOfTick{a})
-	e.AddEnd(endOfTick{a})
-}
-
-type startOfTick struct{ *API }
-
-func (startOfTick) Name() string       { return "plugins hear of the tick" }
-func (s startOfTick) Run(t *tick.Tick) { s.Beginning(t) }
+func (a *API) Install(e interface{ AddEnd(tick.Serial) }) { e.AddEnd(endOfTick{a}) }
 
 // Core serves the server thread of the plugin host, Async every other thread.
 func (a *API) Core() Core  { return a.main }
@@ -356,10 +346,8 @@ func (e endOfTick) Run(t *tick.Tick) {
 	if e.shelves.sweep(t.Number); t.Number%sweepEvery == 0 && len(e.shelves.byID) > manyShelves {
 		e.log.Warnf("The plugins keep %d inventories. One of them may create them again and again without letting go", len(e.shelves.byID))
 	}
-	took := int64(e.opt.Now() - t.Start)
-	e.took[t.Number%tickSamples] = took
+	e.took[t.Number%tickSamples] = int64(e.opt.Now() - t.Start)
 	e.ticks = t.Number
-	e.Ending(t, took)
 }
 
 // tickSamples is how many ticks the plugin API remembers the length of.

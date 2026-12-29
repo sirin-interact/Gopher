@@ -262,3 +262,42 @@ func TestWorldsWithoutABackupLoseNothing(t *testing.T) {
 		}
 	}
 }
+
+// Many plugins copy only the land of a map, without its level.dat.
+func TestCopiesOfLandAloneHaveNoBackup(t *testing.T) {
+	o, w := guest(t, v1211, v1211, "minecraft:overworld")
+	worlds := NewWorlds(o)
+	for round := range 3 {
+		next := w
+		next.Name = fmt.Sprintf("round%d", round)
+		next.Dir = filepath.Join(filepath.Dir(o.Dir), next.Name)
+		region(t, next.Dir, "a map")
+		must(t, worlds.TakeOver(t.Context(), next))
+	}
+	if exists(filepath.Join(o.Own, backups)) {
+		t.Error("the copies fill the disk with backups")
+	}
+	must(t, os.Remove(filepath.Join(w.Dir, "level.dat")))
+	must(t, os.Remove(filepath.Join(w.Dir, "level.dat_old")))
+	must(t, worlds.TakeOver(t.Context(), w))
+	if len(backupsOf(t, o, "Lobby")) != 1 {
+		t.Error("a world that was there before has no backup")
+	}
+}
+
+// A folder that comes while the server runs may be the only one of its kind, although a world of the same seed has a backup.
+func TestWorldsWithTheSeedOfAnotherLoseNothing(t *testing.T) {
+	o, w := guest(t, v1211, v2641, "minecraft:overworld")
+	worlds := NewWorlds(o)
+	must(t, worlds.TakeOver(t.Context(), w))
+	other := World{Name: "Older", Kind: w.Kind, Dir: filepath.Join(filepath.Dir(o.Dir), "Older"), To: filepath.Join(filepath.Dir(w.To), "older")}
+	lobby(t, other.Dir, v1211, w.Kind)
+	write(t, filepath.Join(other.Dir, "data", "scoreboard.dat"), "of this world")
+	must(t, worlds.TakeOver(t.Context(), other))
+	if len(backupsOf(t, o, "Older")) != 0 {
+		t.Skip("it has a backup")
+	}
+	if all := strings.Join(namesOf(contentOf(t, other.To)), " "); !strings.Contains(all, "scoreboard.dat") {
+		t.Errorf("the scoreboard is gone: %s", all)
+	}
+}
