@@ -41,6 +41,8 @@ type Tables struct {
 	// file cannot be used at all.
 	Server Server
 	Warn   func(error)
+	// Lucky lets luck count for everything, not only for what has a quality.
+	Lucky bool
 }
 
 type loaded struct {
@@ -307,12 +309,24 @@ func (p *parser) weighted(n datafile.Node) func(roll func(*Context)) entry {
 			}
 		}
 		return func(x *Context) bool {
-			if w := max(int32(math.Floor(float64(float32(weight)+float32(quality)*x.Luck))), 0); w > 0 {
+			w := max(int32(math.Floor(float64(float32(weight)+float32(quality)*x.Luck))), 0)
+			if p.tables != nil && p.tables.Lucky {
+				w = lucky(float32(weight)+float32(quality)*x.Luck, x.Luck)
+			}
+			if w > 0 {
 				x.options = append(x.options, option{w, roll})
 			}
 			return true
 		}
 	}
+}
+
+// lucky is the formula of luckformula.emc.gs: up to luck 10 the weight of common things falls. Weights are a hundred times larger, so that rounding does not matter.
+func lucky(weight, luck float32) int32 {
+	const scale = 100
+	w := float64(weight) * scale
+	less := w * (w - scale) / scale / scale
+	return int32(max(math.Ceil(w-less*min(float64(luck)/10, 1)), 0))
 }
 
 const bytesPerItem = 1 << 4 // of a file that are read with the effort of making the entry for an item

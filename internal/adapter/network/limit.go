@@ -1,6 +1,7 @@
 package network
 
 import (
+	"encoding/binary"
 	"maps"
 	"net/netip"
 	"sync"
@@ -40,6 +41,38 @@ func (l *limiter) allow(now time.Duration, size int) bool {
 	l.counts[at%limiterSlots] += weight
 	l.total += weight
 	return l.total <= l.most
+}
+
+// kinds are the limits of single kinds of packets, by their number.
+type kinds []kind
+
+type kind struct {
+	limit *limiter // nil without one
+	drop  bool
+}
+
+func newKinds(rules map[int32]Rule) (list kinds) {
+	for id, r := range rules {
+		if id < 0 || id > mostKinds {
+			continue
+		}
+		for len(list) <= int(id) {
+			list = append(list, kind{})
+		}
+		list[id] = kind{newLimiter(r.Rate, r.Interval), r.Drop}
+	}
+	return list
+}
+
+const mostKinds = 1 << 10
+
+// allow also reports whether a packet that is not allowed is only left out.
+func (k kinds) allow(now time.Duration, packet []byte) (ok, drop bool) {
+	id, n := binary.Uvarint(packet)
+	if n <= 0 || id >= uint64(len(k)) || k[id].limit == nil {
+		return true, false
+	}
+	return k[id].limit.allow(now, len(packet)), k[id].drop
 }
 
 // customer returns the addresses that belong to the same client.

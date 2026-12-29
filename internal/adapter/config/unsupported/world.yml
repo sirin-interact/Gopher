@@ -1,5 +1,3 @@
-chunks:
-  unload-frozen-chunks: false
 entities:
   behavior:
     allow-spider-world-border-climbing: true
@@ -41,10 +39,6 @@ entities:
       wither-skeleton: true
     spiders-immune-to-poison-effect: true
   spawning:
-    disable-mob-spawner-spawn-egg-transformation: false
-    duplicate-uuid:
-      mode: SAFE_REGEN
-      safe-regen-delete-range: 32
     iron-golems-can-spawn-in-air: false
     portal-zombified-piglins:
       enabled: true
@@ -83,7 +77,6 @@ misc:
     end-portal: 0
     wither-spawn: 0
 scoreboards:
-  allow-non-player-entities-on-scoreboards: true
   use-vanilla-world-scoreboard-name-coloring: false
 unsupported-settings:
   fix-invulnerable-end-crystal-exploit: true

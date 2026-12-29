@@ -7,26 +7,4 @@ item-validation:
   lore-line: 8192
 misc:
   below-zero-generation-in-existing-chunks: true
-  catchup-ticks: default
-  client-interaction-leniency-distance: default
-  prevent-negative-villager-demand: false
-  use-alternative-luck-formula: false
   use-dimension-type-for-custom-spawners: false
-packet-limiter:
-  overrides: !whole
-    minecraft:place_recipe:
-      action: DROP
-      interval: 4.0
-      max-packet-rate: 5.0
-players:
-  auto-save:
-    max-per-tick: -1
-scoreboards:
-  save-empty-scoreboard-teams: true
-  track-plugin-scoreboards: false
-spam-limiter:
-  incoming-packet-threshold: 300
-  recipe-spam-increment: 1
-  recipe-spam-limit: 20
-  tab-spam-increment: 1
-  tab-spam-limit: 500

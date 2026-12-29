@@ -56,6 +56,15 @@ func TestSettingsOfCrowds(t *testing.T) {
 	}
 }
 
+func TestLeniency(t *testing.T) {
+	for blocks, reaches := range map[float64]bool{3: true, 1: false} {
+		b := newMeadow(t, decided(func(set *Settings) { set.Leniency = blocks }))
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		cow, _ := b.put("cow", 5.9, 64, 0.5)
+		equal(t, "a cow in reach", b.Reaches(p, cow), reaches)
+	}
+}
+
 func TestSettingsOfAges(t *testing.T) {
 	b := newMeadow(t, decided(func(set *Settings) { set.Lives = map[key.Key]int32{"minecraft:cow": 50, "minecraft:player": 1} }))
 	p, _ := b.join("Anna", 0.5, 64, 0.5)

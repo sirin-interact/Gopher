@@ -43,6 +43,7 @@ func beingsOf(w *config.World, c *config.Config, dim key.Key) entities.Settings 
 	s.HangingCheck, s.BiteLeast, s.BiteMost = int32(how.HangingCheck), int32(how.FishingLeast), int32(how.FishingMost)
 	s.CrampedPlayers, s.CrampedClimbers, s.FreeVessels, s.Cylinder = w.CrampedPlayers, w.CrampedClimbers, !w.VehiclesCollide, w.Spawning.Cylinder
 	s.StrayPearls, s.WalledMerge, s.Banned, s.Hoarding = how.StrayPearls, how.ItemsMergeWalled, how.Banned, w.WholeLoot
+	s.Leniency, s.KindTraders = c.Leniency, c.KindTraders
 	s.OrbGroups, s.FlyingArrows = int32(orElse(c.OrbGroups, int(entities.Usual().OrbGroups))), int32(w.FlyingArrows)
 	for name, life := range w.Lives {
 		if s.Lives == nil {
@@ -152,7 +153,7 @@ func blocksOf(w *config.World, c *config.Config) blocks.Settings {
 	}
 	usual := blocks.Usual()
 	s.Hatch, s.WarmHatch = int32(orElse(w.Hatch, int(usual.Hatch))), int32(orElse(w.WarmHatch, int(usual.WarmHatch)))
-	s.Wires = blocks.Wires(w.Wires)
+	s.Wires, s.FixedCages = blocks.Wires(w.Wires), w.FixedCages
 	s.LastingFrost, s.FrostLeast, s.FrostMost = !w.Frost.Ends, int32(w.Frost.Least), int32(w.Frost.Most)
 	s.OverLava, s.Hoarding, s.Forgetful = int32(w.OverLava), w.WholeLoot, !w.KeepsLoot
 	if w.TNTHeight.Set {
@@ -226,6 +227,11 @@ func ordersOf(w *config.World, warnf func(string, ...any)) game.Orders {
 		o.Stamp = stamp
 	}
 	return o
+}
+
+func twinsOf(w *config.World) game.Twins {
+	t := game.Twins{Within: float64(w.Twins.Within), Drop: w.Twins.Drop, Quiet: w.Twins.Quiet}
+	return t
 }
 
 func forcedStats(c *config.Config) map[key.Key]int32 {

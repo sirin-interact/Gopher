@@ -44,6 +44,9 @@ type World struct {
 	}
 	OverLava         int // ticks that water takes for each block above lava
 	Wires            Wires
+	Twins            Twins
+	TeamsOfAll       bool // not only players can be in a team
+	FixedCages       bool // eggs do not change what spawners make
 	Hatch, WarmHatch Int  // ticks of the egg of a sniffer
 	WholeLoot        bool // loot is not split into usual stacks
 	KeepsLoot        bool // shulker boxes that something else than a player breaks
@@ -89,6 +92,12 @@ type Orders struct {
 }
 
 // Arrows are the times after which special ones vanish, where they are not those of all arrows.
+// Twins says what happens to an entity whose UUID another one has: it gets a new one unless they are Within blocks.
+type Twins struct {
+	Drop, Quiet bool
+	Within      int
+}
+
 // Wires says how redstone wires tell others about a new power.
 type Wires struct{ Quick, Inward, Vertical bool }
 
@@ -338,6 +347,15 @@ func (s *settings) world(server Properties) World {
 	}
 	order := s.choice("misc.alternate-current-update-order", 0, "HORIZONTAL_FIRST_OUTWARD", "HORIZONTAL_FIRST_INWARD", "VERTICAL_FIRST_OUTWARD", "VERTICAL_FIRST_INWARD")
 	w.Wires = Wires{Quick: s.choice("misc.redstone-implementation", 0, "VANILLA", "EIGENCRAFT", "ALTERNATE_CURRENT") > 0, Inward: order%2 == 1, Vertical: order > 1}
+	switch s.choice("entities.spawning.duplicate-uuid.mode", 0, "SAFE_REGEN", "DELETE", "NOTHING", "WARN") {
+	case 1, 2:
+		w.Twins = Twins{Drop: true, Quiet: true}
+	case 3:
+		w.Twins = Twins{Drop: true}
+	}
+	w.Twins.Within = s.number("entities.spawning.duplicate-uuid.safe-regen-delete-range", 32, 0, math.MaxInt32)
+	w.TeamsOfAll = s.flag("scoreboards.allow-non-player-entities-on-scoreboards", true)
+	w.FixedCages = s.flag("entities.spawning.disable-mob-spawner-spawn-egg-transformation", false)
 	w.Frost.Ends = s.flag("environment.frosted-ice.enabled", true)
 	w.Frost.Least = s.number("environment.frosted-ice.delay.min", 20, 1, longestWait)
 	w.Frost.Most = s.number("environment.frosted-ice.delay.max", 40, 1, longestWait)

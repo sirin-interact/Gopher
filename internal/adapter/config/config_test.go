@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -134,7 +135,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 51+79+209+22 || count["silent"] != 58 {
+	if count["honoured"] != 377 || count["silent"] != 63 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -142,10 +143,10 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 		root         *yaml.Node
 		count        int
 	}{
-		{"server.properties", "", unsupported.properties, 11},
-		{"global", "", unsupported.global, 20},
-		{"world", "", unsupported.world, 65},
-		{"spigot", "world-settings.default.", unsupported.spigotWorld, 7},
+		{"server.properties", "", unsupported.properties, 8},
+		{"global", "", unsupported.global, 7},
+		{"world", "", unsupported.world, 60},
+		{"spigot", "world-settings.default.", unsupported.spigotWorld, 6},
 	} {
 		n := 0
 		eachLeaf(table.prefix, table.root, func(key string, leaf *yaml.Node) {
@@ -604,10 +605,10 @@ func TestManyChangesAreNamedOnce(t *testing.T) {
 	_, log := files{
 		"server.properties": "white-list=false\nstatus-heartbeat-interval=5\n",
 		worldPath:           "entities: {spawning: {wandering-trader: {spawn-chance-max: 1, spawn-chance-min: 1, spawn-day-length: 1}}}\n",
-		"spigot.yml":        "world-settings:\n  default:\n    below-zero-generation-in-existing-chunks: false\n  world_nether:\n    unload-frozen-chunks: true\n",
+		"spigot.yml":        "world-settings:\n  default:\n    below-zero-generation-in-existing-chunks: false\n  world_nether:\n    hopper-can-load-chunks: true\n",
 	}.load(t)
 	want := "These changed settings have no effect in Gopher: status-heartbeat-interval in server.properties; entities.spawning.wandering-trader.* in config/paper-world-defaults.yml; " +
-		"world-settings.default.below-zero-generation-in-existing-chunks, world-settings.world_nether.unload-frozen-chunks in spigot.yml"
+		"world-settings.default.below-zero-generation-in-existing-chunks, world-settings.world_nether.hopper-can-load-chunks in spigot.yml"
 	if len(log.warn) != 1 || log.warn[0] != want {
 		t.Errorf("got %q", log.warn)
 	}
@@ -646,5 +647,19 @@ func TestSocketFile(t *testing.T) {
 	}
 	if _, err := load(Options{Version: newest, Log: &messages{}}, files{"server.properties": properties}.read); err == nil {
 		t.Error("everybody has the same address")
+	}
+}
+
+func TestPacketRules(t *testing.T) {
+	place := PacketRule{5, 4 * time.Second, true}
+	for written, want := range map[string]map[string]PacketRule{
+		"": {"minecraft:place_recipe": place}, "packet-limiter: {overrides: {}}\n": {},
+		"packet-limiter: {overrides: {ServerboundPlaceRecipePacket: {action: DROP, interval: 4.0, max-packet-rate: 5.0}, minecraft:swing: {interval: 1, max-packet-rate: 2}, minecraft:chat: {action: DROP}}}\n": {
+			"minecraft:place_recipe": place, "minecraft:swing": {2, time.Second, false}},
+	} {
+		c, log := files{"server.properties": "white-list=false\n", globalPath: "_version: 32\n" + written}.load(t)
+		if !reflect.DeepEqual(c.PacketLimit.Own, want) || len(log.warn) > 0 {
+			t.Errorf("%q: got %v, %q", written, c.PacketLimit.Own, log.warn)
+		}
 	}
 }

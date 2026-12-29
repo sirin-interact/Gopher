@@ -28,6 +28,8 @@ const (
 type talk struct {
 	chatHeat   int
 	orderHeat  int
+	tabHeat    int
+	recipeHeat int
 	wanted     *in.Suggest // the newest request without an answer
 	completing bool        // plugins are at work on one
 }
@@ -48,7 +50,9 @@ func (p *Player) turn() {
 	if p.walk.end(p); p.gone {
 		return
 	}
-	p.talk.chatHeat, p.talk.orderHeat = max(0, p.talk.chatHeat-1), max(0, p.talk.orderHeat-1)
+	for _, heat := range []*int{&p.talk.chatHeat, &p.talk.orderHeat, &p.talk.tabHeat, &p.talk.recipeHeat} {
+		*heat = max(0, *heat-1)
+	}
 	set, now := p.s.Settings(), p.s.now
 	if limit := uint64(set.IdleTimeout.Seconds() * ticksPerSecond); limit > 0 && now-p.active > limit {
 		p.active = now // a plugin may let the player stay
@@ -88,7 +92,9 @@ func (p *Player) handle(m in.Message) {
 		p.configure(m)
 		return
 	case in.Suggest:
-		p.talk.wanted = &m
+		if !p.floods(&p.talk.tabHeat, p.s.Settings().Tabs) {
+			p.talk.wanted = &m
+		}
 		return
 	case in.Payload:
 		p.channels.hear(m)
@@ -112,6 +118,10 @@ func (p *Player) handle(m in.Message) {
 		}
 	case in.UseOn:
 		p.change(m, m.Seq)
+	case in.Recipe:
+		if !p.floods(&p.talk.recipeHeat, p.s.Settings().Recipes) {
+			p.pass(m)
+		}
 	case in.Use:
 		p.change(m, m.Seq)
 	case in.Attack, in.Interact, in.Swing, in.Command:
@@ -187,6 +197,14 @@ func (p *Player) configure(m in.Settings) {
 // legal reports whether a line has only characters that somebody can type.
 func legal(line string) bool {
 	return !strings.ContainsFunc(line, func(r rune) bool { return r < ' ' || r == 0x7F || r == '§' })
+}
+
+// floods ends the session of a client that asks for too much.
+func (p *Player) floods(heat *int, limit Spam) bool {
+	if *heat += limit.Step; limit.Most > 0 && *heat > limit.Most && p.op == 0 {
+		p.Kick(translate("disconnect.spam"))
+	}
+	return p.gone
 }
 
 // typed checks a line and ends the session of those who type too much.

@@ -744,8 +744,31 @@ func TestUnknownEntitiesStayInTheirFile(t *testing.T) {
 			t.Errorf("%v stays after the chunk", saved)
 		}
 	})
-	if r.log.count("is in minecraft:overworld twice") != 1 || r.log.count("stays in the file") != 1 {
+	if r.log.count("so it is dropped") != 1 || r.log.count("stays in the file") != 1 {
 		t.Errorf("log %q", r.log.lines)
+	}
+}
+
+func TestCopiedEntitiesGetTheirOwnUUID(t *testing.T) {
+	for _, x := range []struct {
+		set        Twins
+		left, says int
+	}{{Twins{Within: 5}, 2, 2}, {Twins{Within: 5, Quiet: true}, 2, 0}, {Twins{Drop: true}, 1, 2}, {Twins{Within: 50}, 1, 2}} {
+		r := start(t, newDisk(testData()), nil)
+		r.do(func() {
+			h, l := &herds{game: r.Game}, r.main().level
+			r.main().settings.Twins = x.set
+			cow := func(x float64) *nbt.Compound {
+				return nbt.NewCompound().Put("id", "minecraft:cow").Put("Pos", nbt.NewList(nbt.Double, x, 4.0, 1.5)).Put("UUID", []int32{1, 2, 3, 4})
+			}
+			h.Load(l, geom.ChunkPos{}, []*nbt.Compound{cow(1.5), cow(3.5), cow(14.5)})
+			if left := l.Ents.InChunk(geom.ChunkPos{}); len(left) != x.left || len(left) == 2 && left[0].UUID == left[1].UUID {
+				t.Errorf("%+v: %d cows are left", x.set, len(left))
+			}
+		})
+		if n := r.log.count("has the UUID of another entity"); n != x.says {
+			t.Errorf("%+v: the log says so %d times", x.set, n)
+		}
 	}
 }
 

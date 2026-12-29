@@ -319,6 +319,9 @@ func (s *Entities) newUUID() entity.UUID {
 	return u
 }
 
+// Rename gives an entity that is in no level another UUID.
+func (s *Entities) Rename(e *entity.Entity) { e.UUID = s.newUUID() }
+
 // AddLevel gives l its entity store. The engine must know the level already.
 func (s *Entities) AddLevel(l *tick.Level) {
 	r := &room{Site: sites.Site{Level: l, Data: s.data}, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type)}

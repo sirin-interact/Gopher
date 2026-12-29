@@ -187,7 +187,7 @@ func useCageWith(l *level, p pos, s state, c *Click) result {
 	b := l.b
 	kind := b.data.Hatches(c.Stack.Item)
 	e := l.entity(p)
-	if kind == registry.None || e == nil || !c.By.Builds(p, s) {
+	if kind == registry.None || e == nil || l.settings.FixedCages || !c.By.Builds(p, s) {
 		return passed
 	}
 	d, ok := e.Data.(*cage)

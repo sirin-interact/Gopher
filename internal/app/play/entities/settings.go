@@ -33,6 +33,8 @@ type Settings struct {
 	VoidDepth  float64  // blocks below the level where it begins
 	Ceiling    *float64 // height from which on there is void too, nil for none
 
+	Leniency float64 // blocks that a player may touch beyond its reach, because its client is ahead
+
 	Pushes          int32 // beings that push one in a tick
 	CrampedPlayers  bool  // too many beings in one place hurt players too
 	CrampedClimbers bool  // and those that hold on to a ladder
@@ -70,6 +72,7 @@ type Settings struct {
 	Slimes              Slimes
 	Lived               int64             // ticks that players spent near any chunk, below 0 to count them
 	Refills             loot.Refills      // of what vehicles carry
+	KindTraders         bool              // prices never fall because nobody buys something
 	Hoarding            bool              // loot comes in stacks that are larger than usual when its table says so
 	Saved               map[key.Key]int32 // the most entities of a type that are saved with one chunk
 
@@ -106,7 +109,7 @@ func Usual() Settings {
 	return Settings{
 		Merge: 0.5, ItemLife: thingLife, ArrowLife: arrowLife, FreeArrowLife: arrowLife, MobArrows: arrowLife, TridentLife: arrowLife, FlyingArrows: flyingArrows,
 		Hunger:     Hunger{Hit: attackCost, Jump: jumpCost, SprintJump: sprintJumpCost, Heal: healCost, Sprint: sprintCost, Swim: swimCost},
-		VoidDamage: voidDamage, VoidDepth: voidDepth, Pushes: mostPushes, SpawnReach: spawnReach, SpawnLight: -1, Lived: -1,
+		VoidDamage: voidDamage, VoidDepth: voidDepth, Pushes: mostPushes, Leniency: lagReach, SpawnReach: spawnReach, SpawnLight: -1, Lived: -1,
 		Lead: leadBreaks, BabySpeed: babySpeed, TrapOdds: trapOdds, MostInOrb: -1, HangingCheck: looksEvery, BiteLeast: 100, BiteMost: 600, OrbGroups: orbGroups,
 		Banned: []string{"Pos", "Motion", "sleeping_pos"},
 		Slimes: Slimes{Salt: slimeSalt, Deep: deepSlime, Low: 50, High: 70},

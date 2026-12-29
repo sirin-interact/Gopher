@@ -457,6 +457,26 @@ func TestMarginFollowsTheTimers(t *testing.T) {
 	}
 }
 
+func TestSlowTicksAreMadeUpFor(t *testing.T) {
+	e := newEngine(t, 1)
+	now := time.Hour
+	e.clock.Now = func() time.Duration { return now }
+	e.period, e.due, e.catchUp = Period, now, 5
+	now += 260 * time.Millisecond
+	e.advance()
+	quick := 0
+	for ; e.due <= now; quick++ {
+		e.advance()
+	}
+	if quick != 5 || e.Stats().Skipped != 0 {
+		t.Errorf("%d quick ticks follow, %d are skipped", quick, e.Stats().Skipped)
+	}
+	now += 2 * time.Second
+	if e.advance(); e.Stats().Skipped == 0 || e.due != now {
+		t.Error("two seconds are made up for")
+	}
+}
+
 func TestSlowTicksAreSkippedAndReported(t *testing.T) {
 	e := newEngine(t, 1)
 	now := time.Hour

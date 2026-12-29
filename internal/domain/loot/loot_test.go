@@ -102,6 +102,11 @@ func TestSmallTables(t *testing.T) {
 	if got := tally(t, l, "weights", Context{Luck: 1}, 4000); !near(got["apple"], 1500, 120) {
 		t.Errorf("weights with luck: %v", got)
 	}
+	l.Lucky = true
+	if got := tally(t, l, "weights", Context{}, 4000); !near(got["apple"], 3000, 120) {
+		t.Errorf("weights with the other formula and without luck: %v", got)
+	}
+	l.Lucky = false
 	split, err := l.Roll(nil, "minecraft:split", &Context{Rand: newRand()})
 	if err != nil || len(split) != 3 || split[0].Count != 16 || split[2].Count != 8 {
 		t.Errorf("split: %+v %v", split, err)
