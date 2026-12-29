@@ -63,6 +63,7 @@ type behavior struct {
 	traits  traits
 	cabinet cabinet
 	grows   face // of vines and the like
+	hears   int  // how many blocks away, 0 for nothing
 }
 
 // traits tell what a block is to other blocks.
@@ -168,6 +169,7 @@ type kind struct {
 	number           float32
 	delay            int32
 	feature          key.Key
+	switches         bool // it gives power when something works it
 	shown            bool // clients draw it with the data of its block entity
 	lidOpen, lidShut registry.ID
 }
@@ -186,7 +188,7 @@ func (b *Blocks) learnKinds() {
 		if k.entity == nil && info.Entity != registry.None {
 			k.entity = plainEntity
 		}
-		k.shown = slices.Contains(shownClasses, info.Class)
+		k.shown, k.switches = slices.Contains(shownClasses, info.Class), switches[info.Class]
 		b.learnExtra(info, k)
 	}
 	b.learnSupport()

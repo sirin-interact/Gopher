@@ -292,6 +292,37 @@ func (b *Bot) Write(p geom.BlockPos, lines [4]string) error {
 	})
 }
 
+// Program gives a command block a command, as its editor does. Mode counts chain, repeating and impulse blocks from 0.
+func (b *Bot) Program(p geom.BlockPos, command string, mode int32, tracks, conditional, always bool) error {
+	return b.act(func() error {
+		flags := byte(0)
+		for i, on := range [...]bool{tracks, conditional, always} {
+			if on {
+				flags |= 1 << i
+			}
+		}
+		b.send("set_command_block", func(w *wire.Writer) {
+			w.BlockPos(p.X, p.Y, p.Z)
+			w.String(command)
+			w.VarInt(mode)
+			w.U8(flags)
+		})
+		return nil
+	})
+}
+
+// ProgramCart is Program for a minecart.
+func (b *Bot) ProgramCart(entity int32, command string, tracks bool) error {
+	return b.act(func() error {
+		b.send("set_command_minecart", func(w *wire.Writer) {
+			w.VarInt(entity)
+			w.String(command)
+			w.Bool(tracks)
+		})
+		return nil
+	})
+}
+
 // Open uses a block and waits for the window that it opens and its content.
 func (b *Bot) Open(ctx context.Context, p geom.BlockPos, face geom.Face) error {
 	if err := b.use(ctx, p, face); err != nil {

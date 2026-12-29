@@ -1,68 +1,107 @@
 package game
 
 import (
-	"time"
+	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
-	"github.com/sirin-interact/gopher/internal/app/out"
-	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/machine"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/registry"
-	"github.com/sirin-interact/gopher/internal/platform/clock"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
-// display shows something to one player for a command.
-type display struct{ *Game }
-
-func (display) Show(p cmds.Player, m out.Message) { personIn(p).Send(m) }
-
-// bodily is what commands do to beings and their pockets.
-type bodily struct{ *Game }
-
-func (b bodily) Hurt(e *entity.Entity, damage registry.ID, amount float32, at *geom.Vec3, direct, by *entity.Entity) bool {
-	return b.entities.Hurt(e, entities.Source{Type: damage, By: by, Direct: direct, At: at}, amount)
-}
-
-func (bodily) Attributes(e *entity.Entity) cmds.Attributes {
-	if l := entities.LivingOf(e); l != nil {
-		return &l.Attributes
-	}
-	return nil
-}
-
-func (b bodily) Ride(rider, vehicle *entity.Entity) bool { return b.entities.Mount(rider, vehicle) }
-func (b bodily) Dismount(rider *entity.Entity) bool      { return b.entities.Dismount(rider) }
+// orders carries out the commands in blocks and minecarts.
+type orders struct{ *Game }
 
 const (
-	perSecond = 20
-	pulses    = 15 * 60 // seconds that the rates look back
+	usualName = "@"
+	everyWord = "*" // in the settings, for all commands
 )
 
-// pulse remembers when each second of the game began.
-type pulse struct {
-	began [pulses + 1]time.Duration
-	n     int
+func (o orders) Run(m *machine.Machine, at machine.Place) int32 {
+	who, line := &operator{game: o.Game, machine: m, at: at}, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(m.Command), "/"))
+	if label := labelOf(line); slices.Contains(o.opt.VanillaOrders, label) || slices.Contains(o.opt.VanillaOrders, everyWord) {
+		if own := vanillaSpace + label; o.commands.Has(own) {
+			line = own + line[len(label):]
+		}
+	}
+	if o.api != nil {
+		return o.api.OperatorRun(who, line)
+	}
+	worked := int32(0)
+	src := who.Source()
+	src.Tally = &worked
+	o.commands.Run(src, line)
+	return worked
 }
 
-func (p *pulse) beat(tick uint64) {
-	if tick%perSecond == 0 {
-		p.began[p.n%len(p.began)] = clock.Now()
-		p.n++
+const vanillaSpace = "minecraft:"
+
+// operator is a command block or its minecart while it runs a command.
+type operator struct {
+	game    *Game
+	machine *machine.Machine
+	at      machine.Place
+}
+
+func (*operator) May(level int, _ string) bool { return level <= gamemasters }
+
+func (o *operator) Name() text.Text {
+	if o.machine.Name != nil {
+		return *o.machine.Name
+	}
+	return text.Plain(usualName)
+}
+
+func (o *operator) Send(t text.Text) { o.machine.Say(t) }
+
+func (o *operator) Place() machine.Place { return o.at }
+
+func (o *operator) Source() *cmds.Source {
+	r := rules{o.game}
+	return &cmds.Source{
+		Sender: o, Body: o.at.Cart, Level: o.at.Level, Pos: o.at.Pos, Rot: o.at.Rot, Machine: true, Unlogged: o.game.opt.SilentOrders,
+		Quiet: !r.on(o.at.Level, "minecraft:command_block_output"),
 	}
 }
 
-// rate returns the ticks per second over the last seconds of the game.
-func (p *pulse) rate(seconds int) float64 {
-	seconds = min(seconds, p.n-1, pulses)
-	if seconds < 1 {
-		return perSecond
+// mayOrder tells a player who wants to change a command why that is not possible.
+func (g *Game) mayOrder(p *person) bool {
+	switch {
+	case !(rules{g}).on(p.session.Level(), "minecraft:command_blocks_work"):
+		p.session.Send(command.Translate("advMode.notEnabled"))
+	case !p.hand.Master():
+		p.session.Send(command.Translate("advMode.notAllowed"))
+	default:
+		return true
 	}
-	last := p.n - 1
-	took := p.began[last%len(p.began)] - p.began[(last-seconds)%len(p.began)]
-	return min(float64(seconds*perSecond)/max(took.Seconds(), 1e-3), perSecond)
+	return false
 }
 
-func (g *Game) rates() cmds.Rates {
-	return cmds.Rates{TPS: [3]float64{g.pulse.rate(60), g.pulse.rate(5 * 60), g.pulse.rate(15 * 60)}, MSPT: g.opt.Engine.Stats().MSPT}
+func (g *Game) ordered(p *person, line string) {
+	if line != "" {
+		p.session.Send(command.Translate("advMode.setCommand.success", line))
+	}
+}
+
+func (g *Game) editBlock(p *person, m in.CommandBlock) {
+	if !g.mayOrder(p) || !g.blocks.Reaches(p.hand, m.Pos) {
+		return
+	}
+	o := blocks.Order{Pos: m.Pos, Command: m.Command, Mode: m.Mode, Tracks: m.Track, Conditional: m.Conditional, Always: m.Always}
+	if g.blocks.Command(p.session.Level(), &o) {
+		g.ordered(p, m.Command)
+	}
+}
+
+func (g *Game) editCart(p *person, m in.CommandCart) {
+	if !g.mayOrder(p) {
+		return
+	}
+	if e := p.session.Level().Ents.ByID(entity.ID(m.Entity)); e != nil && g.entities.Reaches(p.body, e) && g.entities.Order(e, m.Command, m.Track) {
+		g.ordered(p, m.Command)
+	}
 }

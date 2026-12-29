@@ -422,13 +422,8 @@ final class EntityEvents {
         }
     }
 
-    /** The core tells only the place. Nobody can find the bolt before it has struck. */
     private static void struck(Events.LightningStrike e) {
-        Location at = Wire.location(e.at());
-        LightningStrike bolt = null;
-        for (Entity entity : at.getWorld().getNearbyEntities(at, 1, 1, 1)) {
-            bolt = entity instanceof LightningStrike strike ? strike : bolt;
-        }
-        EventBridge.call(e, new LightningStrikeEvent(at.getWorld(), bolt, BOLTS[e.cause()]));
+        EventBridge.call(e, new LightningStrikeEvent(
+                Wire.location(e.at()).getWorld(), Wire.entity(e.id(), LightningStrike.class), BOLTS[e.cause()]));
     }
 }

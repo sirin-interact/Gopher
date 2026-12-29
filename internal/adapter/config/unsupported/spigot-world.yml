@@ -52,7 +52,6 @@ seed-swamp: 14357620
 seed-trailruins: 83469867
 seed-trialchambers: 94251327
 seed-village: 10387312
-thunder-chance: 100000
 unload-frozen-chunks: false
 wither-spawn-sound-radius: 0
 zombie-aggressive-towards-villager: true

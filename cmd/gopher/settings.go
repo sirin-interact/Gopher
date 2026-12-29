@@ -88,6 +88,9 @@ func blocksOf(w *config.World) blocks.Settings {
 		HopperPause: int32(w.Hopper.Transfer), HopperCheck: int32(w.Hopper.Check), HopperAmount: int32(w.Hopper.Amount), HopperQuiet: w.Hopper.Silent,
 		NoFrost: !w.IceAndSnow, FireDelay: int32(w.FireTicks), PortalReach: int32(w.PortalCreateRadius),
 	}
+	if w.Thunder {
+		s.Thunder = w.ThunderChance
+	}
 	for name, percent := range w.Growth {
 		if percent == usualGrowth {
 			continue

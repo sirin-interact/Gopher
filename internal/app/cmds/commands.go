@@ -169,12 +169,24 @@ func (c *Commands) unchanged(key string, args ...any) error {
 	return command.Fail(key, args...)
 }
 
+// Has reports whether there is a command of this name, with or without a namespace.
+func (c *Commands) Has(name string) bool {
+	return slices.ContainsFunc(slices.Concat(c.root.Children, c.spaced.Children), func(n *command.Node) bool { return n.Name == name })
+}
+
 // Run executes one line, with or without its slash. ok is false when it failed; the source was told why.
 func (c *Commands) Run(src *Source, line string) (result int, ok bool) {
 	line = strings.TrimPrefix(line, "/")
 	defer c.begin(src)()
 	own := *src
 	own.frame, own.wants, own.forked = &frame{}, nil, false
+	if n := src.Tally; n != nil {
+		own.want(func(ok bool, _ int) {
+			if ok {
+				*n++
+			}
+		})
+	}
 	parsed, err := command.Parse(c.root, line, &own)
 	if err == nil {
 		result, err = c.perform(parsed.Stages(), &own)

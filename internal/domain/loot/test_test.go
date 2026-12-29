@@ -34,6 +34,7 @@ func (l layers) Block(p geom.BlockPos) (registry.State, bool) {
 	return 0, p.Y < 320
 }
 func (l layers) Biome(geom.BlockPos) registry.ID { return 1 }
+func (l layers) Open(p geom.BlockPos) bool       { return p.Y >= 64 }
 
 // land is such a world that knows more.
 type land struct{ layers }
@@ -95,6 +96,7 @@ func TestEntitiesInTheirPlace(t *testing.T) {
 		{`{"location":{"biomes":"desert"}}`, cow(feet, plain), cow(feet, nil)},
 		{`{"location":{"block":{"blocks":"stone"}}}`, cow(geom.Vec3{Y: 63.9}, plain), cow(feet, plain)},
 		{`{"location":{"block":{"blocks":"air"}}}`, cow(feet, plain), cow(geom.Vec3{Y: 320}, plain)},
+		{`{"location":{"can_see_sky":true}}`, cow(feet, plain), cow(geom.Vec3{Y: 63.9}, plain)},
 		{`{"location":{"dimension":"a:b"}}`, cow(feet, full), cow(feet, plain)},
 		{`{"location":{"smokey":true}}`, cow(five, full), cow(feet, full)},
 		{`{"location":{"smokey":true}}`, cow(five, full), cow(five, plain)},

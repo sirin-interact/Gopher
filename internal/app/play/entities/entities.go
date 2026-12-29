@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/machine"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
@@ -26,15 +27,16 @@ type Env struct {
 	Items    Items
 	Rules    Rules
 	Audience Audience
-	Listener Listener    // nil when nobody listens
-	Spells   Spells      // nil when enchantments do nothing
-	Loot     Loot        // nil when beings leave nothing
-	Shops    Shops       // nil when nobody can trade
-	Stores   Stores      // nil when vehicles carry nothing
-	Sky      Sky         // nil for a sunny day that never ends
-	Blasts   Blasts      // nil when nothing explodes
-	Ground   Ground      // nil when changed blocks concern nobody
-	Warn     func(error) // hears of broken loot tables; may be nil
+	Listener Listener       // nil when nobody listens
+	Spells   Spells         // nil when enchantments do nothing
+	Loot     Loot           // nil when beings leave nothing
+	Shops    Shops          // nil when nobody can trade
+	Machines machine.Runner // runs the commands in minecarts; may be nil
+	Stores   Stores         // nil when vehicles carry nothing
+	Sky      Sky            // nil for a sunny day that never ends
+	Blasts   Blasts         // nil when nothing explodes
+	Ground   Ground         // nil when changed blocks concern nobody
+	Warn     func(error)    // hears of broken loot tables; may be nil
 	// Component turns a component from its network form into the saved one. It may be nil when all items have the saved form.
 	Component func(t registry.ID, wire []byte) (any, error)
 	// Active tells in which loaded chunks entities move. Nil stands for all of them.
@@ -81,6 +83,7 @@ type Ground interface {
 
 // Feeling lets blocks react to the entities that touch them.
 type Feeling interface {
+	Ears
 	// Reacts tells whether a block wants to hear of what is inside of it, stands on it, or falls on it.
 	Reacts(block registry.ID) (inside, under, hit bool)
 	Inside(l *tick.Level, e *entity.Entity)
@@ -92,6 +95,10 @@ type Feeling interface {
 	Siphon(l *tick.Level, cart *entity.Entity) bool
 	// Kindle lights a fire at a place that is empty.
 	Kindle(l *tick.Level, at geom.BlockPos, by *entity.Entity)
+	// Discharge lets lightning hit a block: rods give power and copper gets its color back.
+	Discharge(l *tick.Level, at geom.BlockPos, bolt *entity.Entity)
+	// Scorch lights the fires of lightning, at a place and as many more around it.
+	Scorch(l *tick.Level, at geom.BlockPos, more int, bolt *entity.Entity)
 }
 
 type Rules interface {
@@ -143,6 +150,7 @@ type Entities struct {
 	byName    map[key.Key]*room
 	players   []*Player
 	byBody    map[entity.ID]*Player
+	traps     []trap
 	hangings  hangings
 	stands    stands
 	workers   []worker
@@ -304,6 +312,8 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.AddCommit(tick.Entities, system{"vehicles", s.tickVehicles})
 	e.AddCommit(tick.Entities, system{"leads", s.tickLeads})
 	e.AddCommit(tick.Entities, system{"status effects", s.tickEffects})
+	e.AddCommit(tick.Entities, system{"noises", s.tickNoises})
+	e.AddCommit(tick.Entities, system{"traps", s.tickTraps})
 	e.AddEnd(system{"removed entities", s.sweep})
 }
 

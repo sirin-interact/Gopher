@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -305,6 +306,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		m.mind.idle = 0
 	}
 	s.takeHealth(e, l, &src, h, countable(hit.Amount))
+	s.noise(e, noise.Hurt)
 	if fresh {
 		s.showHit(e, l, &src, h)
 	}

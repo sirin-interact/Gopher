@@ -50,7 +50,8 @@ func sceneOf(t testing.TB, d *registry.Data, dimension key.Key, change ...func(*
 	s := &scene{t: t, data: d, news: &news{}, sky: &sky{}, rules: rules{
 		"minecraft:random_tick_speed": 3, "minecraft:block_drops": 1, "minecraft:entity_drops": 1, "minecraft:water_source_conversion": 1,
 		"minecraft:tnt_explodes": 1, "minecraft:fire_spread_radius_around_player": -1, "minecraft:spread_vines": 1, "minecraft:max_snow_accumulation_height": 1,
-		"minecraft:block_explosion_drop_decay": 1, "minecraft:mob_griefing": 1,
+		"minecraft:block_explosion_drop_decay": 1, "minecraft:mob_griefing": 1, "minecraft:command_blocks_work": 1, "minecraft:send_command_feedback": 1,
+		"minecraft:max_command_sequence_length": 65536,
 	}}
 	types, err := entity.NewTypes(d)
 	if err != nil {
@@ -200,6 +201,7 @@ func (s *scene) run(ticks int) {
 		s.b.runBlockEvents(t)
 		s.b.runBodies(t)
 		s.b.runBlockEntities(t)
+		s.b.runVibrations(t)
 	}
 }
 
@@ -249,15 +251,15 @@ func (r rules) Rule(_ *tick.Level, name key.Key) int32 { return r[name] }
 func (rules) Difficulty(*tick.Level) uint8             { return 2 }
 
 type sky struct {
-	rain bool
-	time int64
-	dark uint8
+	rain, thunder bool
+	time          int64
+	dark          uint8
 }
 
-func (s *sky) Raining(*tick.Level) bool   { return s.rain }
-func (*sky) Thundering(*tick.Level) bool  { return false }
-func (s *sky) DayTime(*tick.Level) int64  { return s.time }
-func (s *sky) Darkness(*tick.Level) uint8 { return s.dark }
+func (s *sky) Raining(*tick.Level) bool    { return s.rain }
+func (s *sky) Thundering(*tick.Level) bool { return s.thunder }
+func (s *sky) DayTime(*tick.Level) int64   { return s.time }
+func (s *sky) Darkness(*tick.Level) uint8  { return s.dark }
 
 type logs struct{ t testing.TB }
 
@@ -292,26 +294,36 @@ func (*news) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
 
 // crowd holds the entities.
 type crowd struct {
-	frames  map[pos]int                  // that look east
-	cargo   map[*entity.Entity]Inventory // of vehicles
-	scene   *scene
-	store   *entity.Index
-	types   *entity.Types
-	last    entity.ID
-	dropped map[string]int32
-	popped  int // stacks
-	burning bool
-	hurt    map[key.Key]float32
-	points  int32
-	blasts  int
-	hatched []key.Key
-	shots   int
-	portals int
-	ailing  []key.Key
-	refuses bool // everything that spawners let out
-	refused int
-	pushed  geom.Vec3
-	hear    func() // is called for every stack
+	frames   map[pos]int                  // that look east
+	cargo    map[*entity.Entity]Inventory // of vehicles
+	scene    *scene
+	store    *entity.Index
+	types    *entity.Types
+	last     entity.ID
+	dropped  map[string]int32
+	popped   int // stacks
+	burning  bool
+	hurt     map[key.Key]float32
+	points   int32
+	blasts   int
+	hatched  []key.Key
+	shots    int
+	portals  int
+	ailing   []key.Key
+	refuses  bool // everything that spawners let out
+	refused  int
+	pushed   geom.Vec3
+	hear     func() // is called for every stack
+	flashes  []flash
+	warned   int32
+	darkened []int32
+	hushed   bool
+	sneaks   bool
+}
+
+type flash struct {
+	at  geom.BlockPos
+	rod bool
 }
 
 func (c *crowd) Afflict(_ *entity.Entity, effect key.Key, _, _ int32, _ bool, _ string) {
@@ -324,7 +336,7 @@ func (c *crowd) Push(e *entity.Entity, v geom.Vec3) { c.pushed, e.Body.Vel = v, 
 func (c *crowd) Describe(e *entity.Entity) Being {
 	name := c.scene.data.Entities[e.Type].Key
 	living := name == "minecraft:cow" || name == "minecraft:stray" || name == "minecraft:player"
-	return Being{Eyes: 0.5, Living: living, InTheWay: living, Weighs: true, Burning: c.burning}
+	return Being{Eyes: 0.5, Living: living, InTheWay: living, Weighs: true, Burning: c.burning, Noisy: !c.hushed, Sneaking: c.sneaks}
 }
 
 func (c *crowd) Spawn(_ *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity {
@@ -394,6 +406,22 @@ func (c *crowd) Signal(_ *tick.Level, at geom.BlockPos, side geom.Face) int {
 		return n
 	}
 	return -1
+}
+func (c *crowd) Thunder(_ *tick.Level, at geom.BlockPos, rod bool) {
+	c.flashes = append(c.flashes, flash{at, rod})
+}
+func (c *crowd) PlayerBehind(e *entity.Entity) entity.ID {
+	if c.scene.data.Entities[e.Type].Key == "minecraft:player" {
+		return e.ID
+	}
+	return 0
+}
+func (c *crowd) Warn(*tick.Level, geom.BlockPos, *entity.Entity) (int32, bool) {
+	c.warned++
+	return c.warned, c.warned <= 4
+}
+func (c *crowd) Darken(_ *tick.Level, _ geom.BlockPos, level int32) {
+	c.darkened = append(c.darkened, level)
 }
 func (*crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool                { return true }
 func (c *crowd) Blasted(*tick.Level, *out.Explosion, map[entity.ID]geom.Vec3) { c.blasts++ }
@@ -606,6 +634,7 @@ func (t tools) IsWater(s item.Stack) bool {
 }
 func (tools) FitsInBox(item.Stack) bool              { return true }
 func (tools) Imprint(item.Stack) *nbt.Compound       { return nil }
+func (tools) Properties(item.Stack) *nbt.Compound    { return nil }
 func (tools) Washed(s item.Stack) (item.Stack, bool) { return s, false }
 
 // builder is a player who stands where the test puts it.
@@ -640,6 +669,7 @@ func (*builder) Reach() float64             { return 4.5 }
 func (*builder) Builds(pos, state) bool     { return true }
 func (b *builder) Creative() bool           { return b.creative }
 func (b *builder) Spectator() bool          { return b.spectator }
+func (b *builder) Master() bool             { return b.creative }
 func (b *builder) Digging() Digging         { return b.digging }
 func (*builder) Tire(float32)               {}
 func (b *builder) Feed(int32, float32) bool { return !b.full }

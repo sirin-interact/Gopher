@@ -7,6 +7,8 @@ BrewingStand FuelLevel Fuel number
 BrushableBlock Item item item
 ChiseledBookshelf LastInteractedSlot last_interacted_slot number
 CommandBlock Command Command string
+CommandBlock LastOutput LastOutput text
+CommandBlock SuccessCount SuccessCount number
 Crafter CraftingTicks crafting_ticks_remaining number
 Crafter Triggered triggered flag
 EndGateway Age Age number

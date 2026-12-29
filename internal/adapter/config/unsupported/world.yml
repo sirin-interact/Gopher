@@ -155,7 +155,6 @@ environment:
     enabled: true
   generate-flat-bedrock: false
   locate-structures-outside-world-border: false
-  thunder-chance: 100000
   treasure-maps: !together
     enabled: true
     find-already-discovered:

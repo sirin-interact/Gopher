@@ -115,7 +115,7 @@ func scratch[M any](shared *reused, m func(*reused) *M) *M {
 
 func (v voice) PlayerMessage(id int32, m text.Text, bar bool) error {
 	if id <= firstGuest {
-		v.api.tellGuest(id, m)
+		v.api.tellGuest(id, m, v.distant)
 		return nil
 	}
 	c := scratch(v.reused, func(r *reused) *out.SystemChat { return &r.chat })

@@ -254,3 +254,12 @@ func TestNamesExist(t *testing.T) {
 		}
 	})
 }
+
+// readyVersion is the newest real version, for blocks that the version made by hand does not have.
+func readyVersion(t *testing.T) *registry.Data {
+	dir := os.Getenv("GOPHER_PACK_DIR")
+	if dir == "" {
+		t.Skip("GOPHER_PACK_DIR is not set")
+	}
+	return readPack(t, filepath.Join(dir, "26.4.1"))
+}

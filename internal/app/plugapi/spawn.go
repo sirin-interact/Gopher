@@ -177,6 +177,9 @@ func (a *API) spawning(e *entity.Entity, reason string) bool {
 	if it, ok := e.Logic.(*entities.Item); ok {
 		return a.appearing(e, it.Stack)
 	}
+	if _, ok := e.Logic.(*entities.Bolt); ok {
+		return a.flashing(e, entities.BoltByPlugin)
+	}
 	if !a.bus.Wants(event.KindCreatureSpawn) {
 		return true
 	}

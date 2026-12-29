@@ -422,6 +422,11 @@ op 608 map.last() -> i32 sync T3;
 struct MapCrowd { id i32; players list<player>; }
 op 609 map.crowds() -> list<MapCrowd> sync T3;
 
+// ---- commands in blocks --------------------------------------------------------------------------------------------
+// Who sends a command, for a number below that of the console. Nothing stands for somebody outside, such as over RCON.
+struct SenderBlock { w world; block pos; name text; }
+op 610 sender.block(sender entity) -> opt<SenderBlock> sync T2;
+
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }
 event 2 PlayerQuit main E0 { p player; mut message opt<text>; reason u8; }
@@ -512,7 +517,7 @@ event 106 EntityPortal main cancel E2 { id entity; from Loc; mut to Loc; mut sea
 event 107 ExplosionPrime main cancel E2 { id entity; mut radius f32; mut fire bool; }
 event 108 PrepareAnvil main E2 { p player; view i32; mut result item; mut cost i32; }
 event 109 VehicleEnter main cancel E2 { id entity; by entity; exit bool; }
-event 110 LightningStrike main cancel E2 { at Loc; cause u8; }
+event 110 LightningStrike main cancel E2 { id entity; at Loc; cause u8; }
 event 111 PlayerCustomClick main E2 { p player; id str; data opt<nbt>; }
 event 112 WorldSave main E2 { w world; }
 // Makes a chunk of a world with a generator of a plugin. Sections and biomes begin at the bottom of the world and have the forms of block.section and
@@ -584,3 +589,13 @@ struct MapLook { id i32; all list<player>; fresh list<player>; }
 event 221 MapRender main E2 { looks list<MapLook>; }
 // Somebody turns an empty map into a real one.
 event 222 MapFill main E2 { p player; it item; mut made item; }
+
+// ---- lightning and noises ------------------------------------------------------------------------------------------
+// Lightning turns a being into another one, or supercharges a creeper when there is no other one.
+event 224 EntityZap main cancel E2 { id entity; bolt entity; into entity; }
+// Something happens that sculk may hear. what is its number in the registry of game events.
+event 225 GameNoise main cancel E2 { at Loc; what i32; by entity; mut radius i32; }
+// A sculk block is about to react to it.
+event 226 BlockHears main cancel E2 { w world; block pos; what i32; by entity; }
+// A sculk catalyst takes the experience of somebody who has died.
+event 227 SculkBloom main cancel E2 { w world; block pos; mut charge i32; }

@@ -36,6 +36,7 @@ type sounds struct {
 	BookIn, BookInMagic, BookOut, BookOutMagic, PotFill, PotFull, ShelfPlace, ShelfTake, ShelfSwap, ShelfSwapAll, ShelfOn, ShelfOff, BeaconOn, BeaconOff, BeaconHums, BeaconChosen, ConduitHits registry.ID
 	BloomOpens, BloomOpensAll, BloomCloses, BloomClosesAll, SnifferCracks, SnifferHatches, SpawnHatches, GhastChanges                                                                           registry.ID
 	VaultWakes, VaultSleeps, VaultOpens, VaultShuts, VaultEjects, VaultTakesKey, VaultRefuses, VaultKnows                                                                                       registry.ID
+	SensorClicks, SensorStops, Resonate, CatalystBlooms                                                                                                                                         registry.ID
 	TrialSees, TrialSpawns, TrialOpens, TrialShuts, TrialEjects                                                                                                                                 registry.ID
 }
 
@@ -71,7 +72,9 @@ var soundNames = map[string]string{
 	"PotFill": "block.decorated_pot.insert", "PotFull": "block.decorated_pot.insert_fail",
 	"ShelfPlace": "block.shelf.place_item", "ShelfTake": "block.shelf.take_item", "ShelfSwap": "block.shelf.single_swap",
 	"ShelfSwapAll": "block.shelf.multi_swap", "ShelfOn": "block.shelf.activate", "ShelfOff": "block.shelf.deactivate",
-	"CakeCandle": "block.cake.add_candle", "TurtleCrack": "entity.turtle.egg_crack",
+	"SensorClicks": "block.sculk_sensor.clicking", "SensorStops": "block.sculk_sensor.clicking_stop", "Resonate": "block.amethyst_block.resonate",
+	"CatalystBlooms": "block.sculk_catalyst.bloom",
+	"CakeCandle":     "block.cake.add_candle", "TurtleCrack": "entity.turtle.egg_crack",
 	"WindBurst":   "entity.wind_charge.wind_burst",
 	"TurtleBreak": "entity.turtle.egg_break", "EggHatch": "entity.turtle.egg_hatch"}
 

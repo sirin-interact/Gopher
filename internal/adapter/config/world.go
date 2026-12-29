@@ -32,7 +32,8 @@ type World struct {
 	Spawning Spawning
 	Hunger   Hunger
 
-	IceAndSnow             bool
+	ThunderChance          int // ticks of a chunk between two flashes, 0 for never
+	Thunder, IceAndSnow    bool
 	NetherCeilingDamage    Int // height from which the nether ceiling hurts
 	PortalCreateRadius     int
 	PortalSearchRadius     int
@@ -167,6 +168,8 @@ func (s *settings) world(server Properties) World {
 			Swim:         s.decimal("hunger.swim-multiplier", 0.01),
 		},
 
+		ThunderChance:          s.number("environment.thunder-chance", 100000, 0, math.MaxInt32),
+		Thunder:                !s.flag("environment.disable-thunder", false),
 		IceAndSnow:             !s.flag("environment.disable-ice-and-snow", false),
 		NetherCeilingDamage:    s.optional("environment.nether-ceiling-void-damage-height", disabled, math.MinInt32),
 		PortalCreateRadius:     s.number("environment.portal-create-radius", 16, 0, widestSearch),

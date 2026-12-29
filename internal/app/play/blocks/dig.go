@@ -3,6 +3,7 @@ package blocks
 import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -229,6 +230,7 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 	if !l.remove(at, notify) && l.get(at) == s {
 		return false
 	}
+	l.noiseAt(noise.BlockDestroy, at, p.Body(), s)
 	if k.dug != nil {
 		k.dug(l, at, s, &broken, p)
 	}

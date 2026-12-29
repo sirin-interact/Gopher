@@ -3,6 +3,7 @@ package blocks
 import (
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -232,6 +233,7 @@ func eventPiston(l *level, p pos, s state, what, _ uint8) bool {
 		}
 		l.set(p, out, notify|moved)
 		l.sound(p, l.b.sounds.PistonExtend, 0.5, l.b.rand.Float32()*0.25+0.6, 0)
+		l.noiseAt(noise.BlockActivate, p, nil, s)
 		return true
 	}
 	front := block.Next(p, facing)
@@ -263,6 +265,7 @@ func eventPiston(l *level, p pos, s state, what, _ uint8) bool {
 		l.set(front, block.Air, notify)
 	}
 	l.sound(p, l.b.sounds.PistonContract, 0.5, l.b.rand.Float32()*0.15+0.6, 0)
+	l.noiseAt(noise.BlockDeactivate, p, nil, s)
 	return true
 }
 

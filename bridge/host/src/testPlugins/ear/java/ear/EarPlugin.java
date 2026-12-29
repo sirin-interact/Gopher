@@ -1,6 +1,7 @@
 package ear;
 
 import com.destroystokyo.paper.event.entity.EntityKnockbackByEntityEvent;
+import com.destroystokyo.paper.event.entity.EntityZapEvent;
 import com.destroystokyo.paper.event.player.PlayerArmorChangeEvent;
 import com.destroystokyo.paper.event.player.PlayerJumpEvent;
 import com.destroystokyo.paper.event.player.PlayerPickupExperienceEvent;
@@ -13,21 +14,28 @@ import io.papermc.paper.event.player.PlayerOpenSignEvent;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.BlockState;
+import org.bukkit.command.BlockCommandSender;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LightningStrike;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.minecart.CommandMinecart;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockReceiveGameEvent;
 import org.bukkit.event.block.CauldronLevelChangeEvent;
+import org.bukkit.event.block.SculkBloomEvent;
 import org.bukkit.event.enchantment.EnchantItemEvent;
 import org.bukkit.event.enchantment.PrepareItemEnchantEvent;
 import org.bukkit.event.entity.AreaEffectCloudApplyEvent;
+import org.bukkit.event.entity.CreeperPowerEvent;
 import org.bukkit.event.entity.EntityBreedEvent;
 import org.bukkit.event.entity.EntityDismountEvent;
 import org.bukkit.event.entity.EntityEnterLoveModeEvent;
@@ -40,6 +48,7 @@ import org.bukkit.event.entity.ExpBottleEvent;
 import org.bukkit.event.entity.ItemDespawnEvent;
 import org.bukkit.event.entity.ItemMergeEvent;
 import org.bukkit.event.entity.LingeringPotionSplashEvent;
+import org.bukkit.event.entity.PigZapEvent;
 import org.bukkit.event.entity.SheepDyeWoolEvent;
 import org.bukkit.event.entity.SheepRegrowWoolEvent;
 import org.bukkit.event.entity.SlimeSplitEvent;
@@ -64,11 +73,14 @@ import org.bukkit.event.player.PlayerShearEntityEvent;
 import org.bukkit.event.player.PlayerSignOpenEvent;
 import org.bukkit.event.player.PlayerStatisticIncrementEvent;
 import org.bukkit.event.player.PlayerVelocityEvent;
+import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.event.vehicle.VehicleCreateEvent;
 import org.bukkit.event.vehicle.VehicleDestroyEvent;
+import org.bukkit.event.weather.LightningStrikeEvent;
 import org.bukkit.event.weather.ThunderChangeEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
 import org.bukkit.event.world.EntitiesLoadEvent;
+import org.bukkit.event.world.GenericGameEvent;
 import org.bukkit.event.world.PortalCreateEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -91,6 +103,8 @@ public final class EarPlugin extends JavaPlugin implements Listener {
             PlayerSpawnLocationEvent.class, PlayerVelocityEvent.class, PortalCreateEvent.class, PrepareGrindstoneEvent.class,
             PrepareItemCraftEvent.class, PrepareItemEnchantEvent.class, PrepareSmithingEvent.class, SheepDyeWoolEvent.class,
             SheepRegrowWoolEvent.class, SlimeSplitEvent.class, ThunderChangeEvent.class, VehicleCreateEvent.class,
+            BlockReceiveGameEvent.class, CreeperPowerEvent.class, EntityZapEvent.class, GenericGameEvent.class,
+            LightningStrikeEvent.class, SculkBloomEvent.class, ServerCommandEvent.class,
             VehicleDestroyEvent.class, WeatherChangeEvent.class, PlayerStatisticIncrementEvent.class);
 
     private final Set<String> said = new HashSet<>();
@@ -153,6 +167,19 @@ public final class EarPlugin extends JavaPlugin implements Listener {
             case EntityPotionEffectEvent e -> name(e.getEntity()) + ' ' + e.getAction() + ' ' + e.getModifiedType().getKey().getKey()
                     + " by " + e.getCause() + ' ' + (e.getOldEffect() == null ? "" : "old ") + (e.getNewEffect() == null ? "" : "new");
             case EntityTeleportEvent e -> name(e.getEntity());
+            case BlockReceiveGameEvent e -> e.getEvent().getKey().getKey() + " at " + e.getBlock().getType() + " by " + name(e.getEntity());
+            case CreeperPowerEvent e -> name(e.getEntity()) + ' ' + e.getCause() + " by " + name(e.getLightning());
+            case EntityZapEvent e -> name(e.getEntity()) + " into " + name(e.getReplacementEntity()) + " by " + name(e.getBolt())
+                    + (e instanceof PigZapEvent ? " as a pig" : "");
+            case GenericGameEvent e -> e.getEvent().getKey().getKey() + " by " + name(e.getEntity()) + " within " + e.getRadius();
+            case LightningStrikeEvent e -> e.getCause() + (e.getLightning().isEffect() ? " for show" : "")
+                    + (e.getLightning().getFlashes() > 0 ? "" : " without a flash");
+            case SculkBloomEvent e -> {
+                e.setCharge(3);
+                yield "at " + e.getBlock().getType();
+            }
+            case ServerCommandEvent e -> e.getCommand() + " by " + (e.getSender() instanceof BlockCommandSender block
+                    ? block.getName() + " in " + block.getBlock().getType() : e.getSender() instanceof CommandMinecart ? "a minecart" : "others");
             case EntityTransformEvent e -> name(e.getEntity()) + ' ' + e.getTransformReason() + " into " + e.getTransformedEntities().size();
             case ExpBottleEvent e -> {
                 e.setExperience(3);
@@ -238,6 +265,17 @@ public final class EarPlugin extends JavaPlugin implements Listener {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] arguments) {
+        if (arguments[0].equals("strike")) {
+            Location at = getServer().getOnlinePlayers().iterator().next().getLocation().add(0, 0, 12);
+            LightningStrike bolt = arguments[1].equals("effect") ? at.getWorld().strikeLightningEffect(at) : at.getWorld().strikeLightning(at);
+            getLogger().info("Struck " + bolt.isEffect() + ' ' + bolt.isValid() + ' ' + (bolt.getCausingPlayer() == null));
+            return true;
+        }
+        if (arguments[0].equals("who")) {
+            getLogger().info("Asked by " + sender.getName() + ' ' + sender.isOp() + ' ' + (sender instanceof BlockCommandSender));
+            sender.sendMessage("You are " + sender.getName());
+            return true;
+        }
         if (arguments[0].equals("refuse")) {
             refused.add(arguments[1]);
         } else {

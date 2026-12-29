@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -63,7 +64,9 @@ func (b *Blocks) ClickOn(p Player, m *in.UseOn) Reaction {
 			return Passed
 		}
 	}
+	done := b.acting(p.Body(), m.Pos)
 	r := l.click(m.Pos, c)
+	done()
 	b.correct(p, m.Pos)
 	b.correct(p, block.Next(m.Pos, m.Face))
 	return r
@@ -274,6 +277,7 @@ func (l *level) build(at pos, c *Click) result {
 		}
 	}
 	s, ok := l.choose(w, c.Stack.Item)
+	s = l.b.marked(s, c.Stack)
 	if !ok || !p.Builds(w.at, s) || !l.free(w.at, s) {
 		return refused
 	}
@@ -291,12 +295,22 @@ func (l *level) build(at pos, c *Click) result {
 		}
 	}
 	l.ownSound(w.at, s, placeSound, p.Body().ID)
+	l.noiseAt(noise.BlockPlace, w.at, p.Body(), s)
 	if c.Stack.Item == l.b.known.snowBucket {
 		l.swapFor(c, one(l.b.known.bucket))
 	} else {
 		l.spend(c)
 	}
 	return done
+}
+
+// marked changes a state the way the item wants it.
+func (b *Blocks) marked(s state, by item.Stack) state {
+	for name, v := range b.env.Items.Properties(by).All() {
+		value, _ := v.(string)
+		s, _ = b.data.BlockOf(s).With(s, name, value)
+	}
+	return s
 }
 
 // imprint gives a new block entity what its item carried.
@@ -487,6 +501,7 @@ func (l *level) scoop(c *Click) bool {
 		l.b.showBreak(l, at, s, 0)
 	}
 	l.sound(at, sound, 1, 1, 0)
+	l.noiseAt(noise.FluidPickup, at, c.By.Body(), 0)
 	l.swapFor(c, one(full))
 	return true
 }
@@ -550,6 +565,7 @@ func (l *level) pourInto(at pos, fluid state) bool {
 		sound = l.b.sounds.BucketEmpty
 	}
 	l.sound(at, sound, 1, 1, 0)
+	l.noiseAt(noise.FluidPlace, at, l.b.deed.by, 0)
 	return true
 }
 

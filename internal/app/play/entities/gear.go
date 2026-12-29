@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -265,6 +266,15 @@ func (s *Entities) dress(e *entity.Entity, l *Living, now func(slot uint8) item.
 	l.dressed = true
 	if r := s.roomOf(e); changed != nil && r != nil && r.ents.ByID(e.ID) == e {
 		s.env.Audience.Watchers(e, &out.Equipment{ID: int32(e.ID), Slots: changed})
+		for _, x := range changed {
+			switch {
+			case x.Slot == MainHand || x.Slot == OffHand:
+			case x.Item.Count > 0:
+				s.noise(e, noise.Equip)
+			default:
+				s.noise(e, noise.Unequip)
+			}
+		}
 		if told {
 			slots, now := make([]uint8, len(changed)), make([]item.Stack, len(changed))
 			for i, x := range changed {
