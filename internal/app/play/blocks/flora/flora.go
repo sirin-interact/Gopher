@@ -31,14 +31,16 @@ type Flora struct {
 }
 
 type plant struct {
-	kind          string
-	trunk, crown  placer
-	log, leaf     []registry.State // one of them is chosen for each tree and each leaf
-	foot          registry.State   // below the trunk, air for what is there
-	needs         registry.ID      // block it stands on, or None
-	reach         int32            // of the cap of a mushroom
-	decor         registry.State
-	vines, square bool
+	kind         string
+	trunk, crown placer
+	log, leaf    []registry.State // one of them is chosen for each tree and each leaf
+	foot         registry.State   // below the trunk, air for what is there
+	needs        registry.ID      // block it stands on, or None
+	reach        int32            // of the cap of a mushroom
+	decor        registry.State
+	square       bool
+	trim         []trimming
+	stilts       *stilts // nil when the trunk stands on the ground
 }
 
 type placer struct {
@@ -151,9 +153,6 @@ func (f *Flora) read(feature key.Key) *plant {
 		Decor         json.RawMessage `json:"decor_state"`
 		Ground        json.RawMessage `json:"valid_base_block"`
 		Reach         int32           `json:"foliage_radius"`
-		Decorators    []struct {
-			Type string `json:"type"`
-		} `json:"decorators"`
 	}
 	if json.Unmarshal(doc, &c) != nil {
 		return nil
@@ -170,8 +169,9 @@ func (f *Flora) read(feature key.Key) *plant {
 	if ground := f.states(c.Ground); len(ground) > 0 {
 		p.needs = f.table.Block(ground[0])
 	}
-	for _, d := range c.Decorators {
-		p.vines = p.vines || plain(d.Type) == "leave_vine"
+	var whole node
+	if json.Unmarshal(doc, &whole) == nil {
+		p.trim, p.stilts = f.trimmings(whole), f.stiltsOf(whole["root_placer"])
 	}
 	if len(p.log) == 0 || len(p.leaf) == 0 {
 		return nil
