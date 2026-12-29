@@ -49,7 +49,7 @@ func sidesOf(dimensions *nbt.Compound) []side {
 			continue
 		}
 		folder := dimensionFolder(name) // the same in all versions, as datapacks add these
-		all = append(all, side{name, "_" + strings.NewReplacer(":", "_", "/", "_").Replace(name), folder, folder})
+		all = append(all, side{name, "_" + strings.Replace(name, ":", "_", 1), folder, folder})
 	}
 	return all
 }

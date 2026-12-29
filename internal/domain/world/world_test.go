@@ -48,7 +48,7 @@ func checkColumn(t *testing.T, c *Column) {
 }
 
 func TestSetKeepsCountersAndHeights(t *testing.T) {
-	for _, sections := range []int32{1, 8, 16, 24, 31} {
+	for _, sections := range []int32{1, 8, 16, 24, 31, 32, 44, MaxSections} {
 		w, slots := testWorld(t, sections)
 		c := addColumn(t, w, -3, 5)
 		r := seeded(5, uint64(sections))
@@ -139,7 +139,7 @@ func TestOutsideTheWorld(t *testing.T) {
 
 func TestBindRejectsBadDimensions(t *testing.T) {
 	states := testStatesOf(t, Volume)
-	for _, d := range []Dimension{{Sections: 0}, {Sections: 32}, {Sections: 4, MinY: 8}} {
+	for _, d := range []Dimension{{Sections: 0}, {Sections: MaxSections + 1}, {Sections: 4, MinY: 8}} {
 		if err := d.Bind(newSlots(1<<20), states); err == nil {
 			t.Errorf("accepted %+v", d)
 		}

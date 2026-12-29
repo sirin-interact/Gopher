@@ -119,7 +119,7 @@ type archive struct {
 func (s *site) openFiles() (*archive, error) {
 	c := s.settings
 	dir := levelDir(c)
-	f := &archive{level: store.NewLevel(store.Options{Dir: dir, Data: s.data, New: s.newWorld(dir), Upgrader: s.helper, Log: s.log})}
+	f := &archive{level: store.NewLevel(store.Options{Dir: dir, Data: s.data, New: s.newWorld(dir), Dimensions: addedDimensions(s.data, s.log), Upgrader: s.helper, Log: s.log})}
 	compression, err := anvil.ParseCompression(c.RegionCompression)
 	if err != nil {
 		return nil, err
