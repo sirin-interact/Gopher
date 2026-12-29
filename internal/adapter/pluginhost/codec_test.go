@@ -31,7 +31,7 @@ var everyEvent = []event.Event{
 	&event.ChunkUnload{}, &event.BlockForm{}, &event.BlockGrow{}, &event.BlockPhysics{}, &event.BlockSpread{}, &event.EntityInteract{},
 	&event.EntityTarget{}, &event.PotionSplash{}, &event.HangingPlace{}, &event.HangingBreak{}, &event.InventoryPickupItem{}, &event.EntityCombust{},
 	&event.EntityShootBow{}, &event.ItemSpawn{}, &event.CraftItem{}, &event.PlayerBedEnter{}, &event.PlayerItemConsume{}, &event.PlayerPortal{},
-	&event.ServerQuery{}, &event.LootRefill{}, &event.PlayerToggle{}, &event.VehicleMove{}, &event.UnknownCommand{}, &event.ServerListPing{}, &event.BlockRedstone{}, &event.EntityPortal{},
+	&event.ServerQuery{}, &event.LootRefill{}, &event.BlockLock{}, &event.PlayerToggle{}, &event.VehicleMove{}, &event.UnknownCommand{}, &event.ServerListPing{}, &event.BlockRedstone{}, &event.EntityPortal{},
 	&event.FireworkExplode{}, &event.PlayerElytraBoost{},
 	&event.AdvancementGrant{}, &event.AdvancementDone{}, &event.RecipeDiscover{}, &event.RecipeClick{}, &event.RecipeSettings{}, &event.CrafterCraft{},
 	&event.LecternTake{}, &event.LecternInsert{}, &event.LecternPage{},
