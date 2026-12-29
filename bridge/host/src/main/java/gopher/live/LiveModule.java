@@ -244,7 +244,6 @@ public final class LiveModule implements LiveObjects {
         events.tickBegins((int) tick);
         live.runLater();
         Live.schedulers().tick();
-        Live.entities().sweep();
         Live.inventories().sweep();
         Live.boards().sweep();
     }
