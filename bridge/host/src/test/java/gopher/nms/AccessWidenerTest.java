@@ -7,6 +7,8 @@ import java.io.InputStream;
 import java.lang.classfile.AccessFlags;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
 import java.lang.reflect.AccessFlag;
 import java.util.Map;
 import java.util.Set;
@@ -57,6 +59,15 @@ class AccessWidenerTest {
                 .collect(Collectors.toMap(method -> method.methodName().stringValue(), method -> flags(method.flags())));
         assertEquals(Map.of("<init>", "PUBLIC", "inherited", "PUBLIC", "wanted", "PUBLIC", "hidden", "PRIVATE",
                 "shared", "PUBLIC STATIC"), methods);
+    }
+
+    @Test
+    void keepsTheListOfPortsPrivate() {
+        ClassDesc listener = ClassDesc.of("net.minecraft.server.network.ServerConnectionListener");
+        byte[] closed = ClassFile.of().build(listener, type ->
+                type.withField("channels", ConstantDescs.CD_List, ClassFile.ACC_PRIVATE | ClassFile.ACC_FINAL));
+        ClassModel type = ClassFile.of().parse(new AccessWidener(Set.of()).widen(closed));
+        assertEquals("PRIVATE", flags(type.fields().getFirst().flags()));
     }
 
     @Test
