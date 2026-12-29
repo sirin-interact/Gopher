@@ -104,6 +104,7 @@ func testReload(t *testing.T, k *kit) {
 	r.command("whitelist on")
 	r.expelled(alice, patience, "not_whitelisted")
 	r.command("whitelist off")
+	r.says("Whitelist is now turned off")
 	alice = r.join(client.Options{Name: "Alice"})
 
 	properties, err := os.ReadFile(filepath.Join(dir, "server.properties"))
