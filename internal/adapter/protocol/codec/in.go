@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -179,8 +180,16 @@ func addServerbound(t *Table) {
 			return in.Respawn{}
 		case 1:
 			return in.WantStats{}
+		case 2:
+			return in.WantRules{}
 		}
 		return in.Ignored{Name: "client_command"}
+	})
+	t.In(775, "set_game_rule", func(d *Decoder) in.Message {
+		return rulesFrom(d, func() key.Key { return d.Key() })
+	})
+	t.In(779, "set_game_rule", func(d *Decoder) in.Message {
+		return rulesFrom(d, func() key.Key { return d.codec.data.Reg[gameRules].Key(d.ID(gameRules)) })
 	})
 	t.In(774, "resource_pack", func(d *Decoder) in.Message {
 		return in.ResourcePack{ID: d.UUID(), Status: d.Enum(packStatuses)}
@@ -331,4 +340,18 @@ func (d *Decoder) claim() in.Claim {
 		c.Removed = append(c.Removed, d.ID(componentTypes))
 	}
 	return c
+}
+
+const (
+	gameRules = "minecraft:game_rule"
+	mostRules = 256
+	longRule  = 64
+)
+
+func rulesFrom(d *Decoder, name func() key.Key) in.Message {
+	var m in.SetRules
+	for range d.Count(mostRules, 2) {
+		m.Rules = append(m.Rules, in.Rule{Name: name(), Value: d.String(longRule)})
+	}
+	return m
 }

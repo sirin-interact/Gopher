@@ -57,16 +57,24 @@ func (g *growth) leaves(p geom.BlockPos) {
 // tree grows the trunk first, so that leaves never take its place, and then a crown at every end.
 func (g *growth) tree() bool {
 	height := g.trunk.Base + g.rand.Int32N(max(g.trunk.RandA, 0)+1) + g.rand.Int32N(max(g.trunk.RandB, 0)+1)
-	if height < 1 || height > tallest || !g.hasRoom(height) {
+	lift := int32(0)
+	if g.stilts != nil {
+		lift = min(max(g.stilts.lift(g.rand), 0), tallest)
+	}
+	if height < 1 || height > tallest || !g.hasRoom(height+lift) {
 		return false
 	}
-	g.roots()
+	if g.at = block.Add(g.at, 0, lift, 0); lift == 0 {
+		g.roots()
+	} else if !g.stand(g.stilts) {
+		return false
+	}
 	ends := g.grow(height)
 	for _, e := range ends {
 		g.foliage(e, height)
 	}
-	if g.vines {
-		g.hangVines()
+	for _, trim := range g.trim {
+		trim(g)
 	}
 	return true
 }
@@ -307,13 +315,13 @@ func (g *growth) foliage(e end, height int32) {
 }
 
 // hangVines lets vines hang from some of the leaves at the outside.
-func (g *growth) hangVines() {
+func (g *growth) hangVines(share float64) {
 	vine, ok := g.table.Find("minecraft:vine")
 	if !ok {
 		return
 	}
 	for _, c := range append([]blocks.Change(nil), g.changes...) {
-		if g.table.Block(c.State) == g.table.Block(g.log[0]) || g.rand.IntN(8) != 0 {
+		if !g.isLeaf(g.table.Block(c.State)) || !g.chance(share) {
 			continue
 		}
 		side := block.Sides[g.rand.IntN(4)]

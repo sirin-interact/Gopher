@@ -492,7 +492,7 @@ func (s *Entities) Wear(e *entity.Entity, gear uint8, st item.Stack) {
 
 // putStand lets a player put an armor stand on a block. It returns false when nothing happens.
 func (s *Entities) putStand(p *Player, slot int, off bool, kind registry.ID, st item.Stack, on geom.BlockPos, side geom.Face) bool {
-	if side == geom.Down || !p.Abilities.MayBuild {
+	if side == geom.Down {
 		return false
 	}
 	r, at := s.roomOf(p.Entity), on

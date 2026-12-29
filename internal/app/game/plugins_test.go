@@ -53,6 +53,13 @@ func (h *host) Generator(_, name, wanted string) (*string, error) {
 	h.lines = append(h.lines, wanted+" for "+name)
 	return h.under, nil
 }
+func (h *host) SignCommand(p int32, _ geom.BlockPos, _ bool, line string) (*string, error) {
+	if h.lines = append(h.lines, "sign: "+line); line == h.own {
+		h.run(p)
+		return nil, nil
+	}
+	return &line, nil
+}
 func (*host) EntityGone(int32, plugapi.Why, plugapi.EntityInfo) error { return nil }
 func (*host) Done(int64, bool) error                                  { return nil }
 func (*host) Dump() error                                             { return nil }

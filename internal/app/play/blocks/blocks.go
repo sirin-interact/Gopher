@@ -57,10 +57,15 @@ type Env struct {
 	Conceals func(*tick.Level, geom.BlockPos) bool
 	// Feats hears of what players do that advancements ask for.
 	Feats feat.Hear
+	Count feat.Count
 	// Frozen are the classes of blocks that keep their state, whatever is next to them.
 	Frozen []string
 	// Feat hears of what players can be proud of. by is who or what is at work, nil for a machine. It may be nil.
 	Feat func(at Place, what Feat, by *entity.Entity, name key.Key, n int)
+	// Signs does what a click on a line of a sign asks for. It may be nil.
+	Signs func(p Player, at Place, front bool, click *nbt.Compound)
+	// Loud lets all players of the server hear a level event. It is false when only those near shall hear it. It may be nil.
+	Loud func(l *tick.Level, event string, at geom.BlockPos) bool
 	// Structures works a structure block that got power. It may be nil.
 	Structures func(l *tick.Level, at geom.BlockPos)
 	Seed       uint64
@@ -100,6 +105,8 @@ type Beings interface {
 	Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) bool
 	// Pour lets the being out of a bucket.
 	Pour(l *tick.Level, at geom.BlockPos, bucket item.Stack)
+	// Revive lets a copper golem out of its statue. name is nil when it has none.
+	Revive(l *tick.Level, at geom.Vec3, yaw float32, name any) bool
 	// Release lets one being out of a spawner when there is room for it.
 	Release(at Place, b *Brood) Birth
 	// Hang shows an item in the air that is going to fall. It is not saved. It returns nil in versions that do not have this.
@@ -153,6 +160,8 @@ type Beings interface {
 	Signal(l *tick.Level, at geom.BlockPos, side geom.Face) int
 	// Dislodge takes something off its wall. It returns false for everything that does not hang.
 	Dislodge(*entity.Entity) bool
+	// Shatter shows how what a player holds breaks.
+	Shatter(e *entity.Entity, off bool)
 	// Tie lets a player tie what it leads to a fence. It returns false when there is nothing.
 	Tie(by *entity.Entity, at geom.BlockPos, off bool) bool
 	// CargoIn returns a vehicle inside of a box that carries something, and what that is, or nil. Cargo asks one vehicle.
@@ -228,6 +237,8 @@ type Flora interface {
 	// Grow plans a feature and returns the changed blocks. It fails when there is no room.
 	Grow(l *tick.Level, feature key.Key, at geom.BlockPos, r *rand.Rand) ([]Change, bool)
 	Knows(feature key.Key) bool
+	// Flower returns one of the flowers that grow in the biome of a place. It is false where there are none.
+	Flower(l *tick.Level, at geom.BlockPos, r *rand.Rand) (registry.State, bool)
 }
 
 // Change is one block of a bigger change.
@@ -260,8 +271,13 @@ type Blocks struct {
 	candleCakes          []state       // by the block of the candle
 	potted               []state       // by the block of the plant
 	emptyPot             state
-	buds                 [4]state // of amethyst, the smallest first
-	meadow               []state  // flowers that sprout from bone meal
+	buds                 [4]state  // of amethyst, the smallest first
+	meadow               []state   // flowers that sprout from bone meal
+	tips                 block.Set // of vines and kelp
+	soaks                block.Set // soil that water turns into mud
+	webs                 block.Set
+	enders               block.Set // ender chests
+	unsung               block.Set // blocks that count items put into them in their own way
 	older                []registry.ID
 	younger              []registry.ID // what older leads from
 	waxed                []bool

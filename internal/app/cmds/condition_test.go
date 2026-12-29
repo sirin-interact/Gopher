@@ -452,9 +452,9 @@ func TestConditionParts(t *testing.T) {
 		gone    string
 	}{
 		{"nothing", func(*Env) {}, ""}, {"Blocks", func(e *Env) { e.Blocks = nil }, "block blocks"}, {"Loot", func(e *Env) { e.Loot = nil }, "predicate"},
-		{"Scoreboard", func(e *Env) { e.Scoreboard = nil }, "score"}, {"Stopwatch", func(e *Env) { e.Stopwatch = nil }, "stopwatch"},
+		{"Scoreboard", func(e *Env) { e.Scoreboard = nil }, "score"},
 		{"BlockData", func(e *Env) { e.BlockData = nil }, ""}, {"Slots", func(e *Env) { e.Slots = nil }, ""}, {"BlockData and Slots", func(e *Env) { e.BlockData, e.Slots = nil, nil }, "items slots"},
-		{"all parts", func(e *Env) { e.Parts, e.Scoreboard = Parts{}, nil }, "items predicate score slots stopwatch"},
+		{"all parts", func(e *Env) { e.Parts, e.Scoreboard = Parts{}, nil }, "items predicate score slots"},
 	} {
 		env := newGame().env()
 		x.without(&env)

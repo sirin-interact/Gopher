@@ -186,6 +186,29 @@ func useStatue(l *level, p pos, s state, c *Click) result {
 	return done
 }
 
+// reviveStatue lets the golem out of a statue on which an axe finds neither wax nor rust.
+func (l *level) reviveStatue(p pos, c *Click) result {
+	s := l.get(p)
+	if l.b.data.BlockOf(s).Class != "WeatheringCopperGolemStatueBlock" || l.b.younger[l.b.table.Block(s)] != registry.None || !c.By.Allowed(p, block.Air) {
+		return passed
+	}
+	var name any
+	if e := l.entity(p); e != nil {
+		name, _ = e.Extra.Get("CustomName")
+		if name == nil {
+			parts, _ := e.Extra.Compound("components")
+			name, _ = parts.Get("minecraft:custom_name")
+		}
+	}
+	at := geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}
+	if !l.b.env.Listener.Touching(c.By.Body(), l.place(p, s), block.Air) || l.get(p) != s || !l.b.env.Beings.Revive(l.Level, at, yawOf(l.b.table.Facing(s)), name) {
+		return refused
+	}
+	l.remove(p, notify)
+	l.wearOut(c, 1)
+	return done
+}
+
 func statueMeasure(l *level, _ pos, s state) int { return l.b.table.Get(s, block.Pose) + 1 }
 
 // --- bone meal ------------------------------------------------------------------------------------------------------

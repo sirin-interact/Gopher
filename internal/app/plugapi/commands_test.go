@@ -84,6 +84,11 @@ func TestCommandTree(t *testing.T) {
 	if _, ok := child(last[*out.Commands](c), 0, "home"); ok {
 		t.Error("a hidden command is there")
 	}
+	for _, n := range last[*out.Commands](c).Nodes {
+		if strings.Contains(n.Name, "home") {
+			t.Errorf("a client can still read of %s", n.Name)
+		}
+	}
 }
 
 func TestDispatch(t *testing.T) {
