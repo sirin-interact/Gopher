@@ -54,6 +54,14 @@ func OpenList(name string, kind ListKind) (*List, error) {
 	return l, l.Reload()
 }
 
+// Create makes the file when there is none, for programs that look for it.
+func (l *List) Create() error {
+	if exists(l.name) {
+		return nil
+	}
+	return l.write(nil)
+}
+
 // WriteLater makes changes count at once and leaves the file to run, which has to call its argument on another goroutine.
 // What cannot be written goes to failed and is tried again with the next change. Call it before the list is shared.
 func (l *List) WriteLater(run func(func()), failed func(error)) {

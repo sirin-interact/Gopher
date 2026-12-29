@@ -60,7 +60,14 @@ const (
 
 var saplingClasses = []string{"SaplingBlock", "MangrovePropaguleBlock"}
 
-// obey takes over the settings of the level when it is made.
+// Reconfigure takes over the settings of all levels as they are now.
+func (b *Blocks) Reconfigure() {
+	if b.env.Settings != nil {
+		b.each(func(l *level) { l.obey(b.env.Settings(l.Level)) })
+	}
+}
+
+// obey takes over the settings of the level.
 func (l *level) obey(set Settings) {
 	l.settings, l.paces, l.fruit = set, nil, 1
 	if set.Growth == nil && set.Grass == 1 {

@@ -68,11 +68,14 @@ type site struct {
 	running    atomic.Bool      // ticks have begun
 	returns    atomic.Bool      // the script for a restart runs at the end
 	left       atomic.Bool      // it does already
+	returning  atomic.Pointer[comeback]
+	adopt      func(*config.Config) error // takes over other settings, on the tick goroutine
 }
 
 // serve runs the server until it is told to stop and returns the exit code.
 func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *terminal) (code int, err error) {
 	s := &site{line: line, settings: settings, agreed: agreed, terminal: t, log: t.logger}
+	s.returning.Store(&comeback{settings.RestartScript, settings.RestartOnCrash})
 	warnAbout(settings, s.log)
 	plan, shares, err := divideMemory(line, plugins, s.log)
 	if err != nil {

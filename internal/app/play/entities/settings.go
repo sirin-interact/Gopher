@@ -100,7 +100,17 @@ func (s *Entities) settingsOf(l *tick.Level) Settings {
 	return s.env.Settings(l)
 }
 
-// settle takes over the settings of a level when it is made.
+// Reconfigure takes over the settings of all levels as they are now.
+func (s *Entities) Reconfigure() {
+	for _, r := range s.rooms {
+		if r != nil {
+			r.gloom = s.gloomOf(r.Dim.Type)
+			r.settle(s, s.settingsOf(r.Level))
+		}
+	}
+}
+
+// settle takes over the settings of a level.
 func (r *room) settle(s *Entities, set Settings) {
 	r.set = set
 	if set.SpawnLight >= 0 {

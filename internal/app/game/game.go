@@ -70,9 +70,11 @@ type World struct {
 }
 
 type Options struct {
-	Engine     *tick.Engine
-	Stop       func() // ends the server
-	Restart    func() // ends the server and starts it again; nil when nobody can
+	Engine  *tick.Engine
+	Stop    func() // ends the server
+	Restart func() // ends the server and starts it again; nil when nobody can
+	// Reload reads the settings again and calls Reconfigure and then done on the tick goroutine. It is nil when nobody can.
+	Reload     func(done func(error))
 	Clock      func() time.Duration
 	Pool       work.Pool
 	Background work.Background
@@ -121,10 +123,10 @@ type Options struct {
 
 	Permissions *cmds.Permissions
 	Aliases     cmds.Aliases
-	Namespaces  bool // clients also learn commands with their namespace
-	Statistics  bool // what players do is counted and saved
-	Enforced    bool // the whitelist also counts for those who are in already
-	Reload      func() error
+	Namespaces  bool                        // clients also learn commands with their namespace
+	Statistics  bool                        // what players do is counted and saved
+	Enforced    bool                        // the whitelist also counts for those who are in already
+	Relist      func() error                // reads the whitelist again
 	Keep        func(setting, value string) // writes a setting into server.properties, nil when nothing outlasts the server
 
 	VanillaOrders []string // commands of which blocks run the one of the game although a plugin has one of the same name, * for all
@@ -250,7 +252,7 @@ func New(o Options) (*Game, error) {
 		Access: g.opt.Lists, Game: bodies{g}, Worlds: scenery{g}, Commands: listeners.commands, Events: listeners.sessions, Plain: g.lang.Coded, Static: g.greetings(),
 		NameOf: func(p *session.Player) text.Text { return g.decorated(g.personOf(p.Body())) },
 		May: func(p *session.Player, level int, permission string) bool {
-			return o.Permissions.May(p.Op(), level, permission)
+			return g.opt.Permissions.May(p.Op(), level, permission)
 		},
 		Settings: o.Sessions, WorldName: func(l *tick.Level) string { return g.land(l).name }, Changed: g.switched, Log: o.Log,
 	})

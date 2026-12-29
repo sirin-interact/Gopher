@@ -908,7 +908,7 @@ func TestCrash(t *testing.T) {
 	for _, where := range []string{"tick", "worker"} {
 		t.Run(where, func(t *testing.T) {
 			dir := k.folder(t, "gamemode=creative\n")
-			script, came := comeback(t, dir)
+			script, came := withComeback(t, dir)
 			spigot := fmt.Appendf(nil, "settings:\n  restart-script: %s\n  restart-on-crash: %v\n", script, where == "tick")
 			if err := os.WriteFile(filepath.Join(dir, "spigot.yml"), spigot, 0o644); err != nil {
 				t.Fatal(err)

@@ -290,6 +290,7 @@ func (s *settings) world(server Properties) World {
 }
 
 const (
+	usualSlimes  = 987234911
 	tallest      = 4064 // that a world can be
 	longestWait  = 1 << 30
 	widestSearch = 128 // blocks to each side, more would hold up the server
@@ -330,7 +331,7 @@ func (s *settings) behavior() Behavior {
 		SaveLimits:           s.numbers("chunks.entity-per-chunk-save-limit", map[string]int{}),
 		Slimes: Slimes{
 			Everywhere:  s.flag(spawns+"all-chunks-are-slime-chunks", false),
-			Salt:        int(s.decimalOr(spawns+"slime-chunk-seed", byGame, 987234911)),
+			Salt:        int(s.decimalOr(spawns+"slime-chunk-seed", byGame, usualSlimes)),
 			ChunkHigh:   s.decimal(spawns+"slime-spawn-height.slime-chunk.maximum", 40),
 			SurfaceLow:  s.decimal(spawns+"slime-spawn-height.surface-biome.minimum", 50),
 			SurfaceHigh: s.decimal(spawns+"slime-spawn-height.surface-biome.maximum", 70),

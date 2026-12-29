@@ -221,7 +221,7 @@ func start(t *testing.T, d *disk, change func(*Options)) *rig {
 				Sessions: session.Settings{Max: 20, View: 3, Simulation: 2, Autosave: 20}, SaveEvery: 1000,
 				World:   func(key.Key, string) World { return usualWorld() },
 				OpLevel: 4, Chained: -1, Known: func(string) (port.Profile, bool) { return port.Profile{}, false },
-				Reload: func() error { return nil }, Permissions: &cmds.Permissions{},
+				Relist: func() error { return nil }, Permissions: &cmds.Permissions{},
 			}
 			if change != nil {
 				change(&o)

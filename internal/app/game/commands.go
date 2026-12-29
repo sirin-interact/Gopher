@@ -32,7 +32,7 @@ const lookupTimeout = 15 * time.Second
 func (g *Game) addCommands() {
 	o := &g.opt
 	env := cmds.Env{
-		Data: g.data, Lang: g.lang, Version: o.Version, Stop: o.Stop, Restart: o.Restart, Discreet: o.QuietConsole, Unknown: o.Unknown,
+		Data: g.data, Lang: g.lang, Version: o.Version, Stop: o.Stop, Restart: o.Restart, Settings: census{g}, Discreet: o.QuietConsole, Unknown: o.Unknown,
 		Print:   func(line string) { g.log.Infof("%s", line) },
 		Levels:  g.openLevels,
 		Seed:    func(l *tick.Level) int64 { return g.land(l).seed },
@@ -463,7 +463,7 @@ func (k keeper) SetIdleTimeout(minutes int) {
 	k.sessions.Change(func(s *session.Settings) { s.IdleTimeout = time.Duration(minutes) * time.Minute })
 }
 
-func (k keeper) ReloadWhitelist() error { return k.opt.Reload() }
+func (k keeper) ReloadWhitelist() error { return k.opt.Relist() }
 func (keeper) Changed(p cmds.Player)    { personIn(p).session.Promoted() }
 
 // switched writes down what outlasts the server.

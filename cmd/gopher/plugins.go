@@ -164,6 +164,11 @@ func (s *site) hostFlags() []string {
 	if more := slices.Concat(s.line.ExtraPluginDirs, s.line.ExtraPlugins); len(more) > 0 {
 		flags = append(flags, "-Dgopher.plugins.more="+strings.Join(more, string(os.PathListSeparator)))
 	}
+	for _, flag := range s.flags {
+		if strings.HasPrefix(flag, "-Dlog4j") && strings.Contains(flag, "onfigurationFile=") {
+			s.log.Warnf("%s has no effect, because Gopher writes the console and the log itself. Filters that plugins add do work", flag)
+		}
+	}
 	return append(flags, s.flags...)
 }
 

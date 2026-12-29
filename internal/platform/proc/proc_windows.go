@@ -35,6 +35,9 @@ func attributes() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW}
 }
 
+// Privileged reports whether this process may do anything to the machine.
+func Privileged() bool { return windows.GetCurrentProcessToken().IsElevated() }
+
 // Leave starts a program that goes on when this process ends.
 func Leave(path string, args ...string) error {
 	cmd := exec.Command(path, args...)

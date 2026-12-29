@@ -62,7 +62,7 @@ func TestNewFolderGetsCompleteFiles(t *testing.T) {
 	dir := t.TempDir()
 	before, _ := complete(t, dir, newest)
 	created := contents(t, dir)
-	if len(created) != 3 || created["server.properties"] == "" || created[globalPath] == "" || created[worldPath] == "" {
+	if len(created) != 4 || created["commands.yml"] == "" || created["server.properties"] == "" || created[globalPath] == "" || created[worldPath] == "" {
 		t.Fatalf("got %d files: %v", len(created), created)
 	}
 	for file, line := range map[string]string{
@@ -132,10 +132,41 @@ func TestOldFoldersKeepTheirOldFiles(t *testing.T) {
 			t.Errorf("with %s the new files %v would hide it from Paper", file, got)
 		}
 	}
-	dir := t.TempDir()
-	complete(t, dir, "26.3")
-	if got := contents(t, dir); len(got) != 1 {
-		t.Errorf("26.3 has no such files yet, got %v", got)
+}
+
+func TestNewFoldersOfOlderVersions(t *testing.T) {
+	for version, count := range map[string]int{"1.21.11": 8, "26.3": 6} {
+		dir := t.TempDir()
+		before, _ := complete(t, dir, version)
+		created := contents(t, dir)
+		if len(created) != count {
+			t.Errorf("%s: %d files", version, len(created))
+		}
+		for file, lines := range map[string][]string{
+			"bukkit.yml":   {"\n  monsters: 70\n", "\n  minimum-api: none\n", "\n  autosave: 6000\n", "\naliases: now-in-commands.yml\n"},
+			"spigot.yml":   {"\n  restart-script: ./start.sh\n", "\n    item-despawn-rate: 6000\n", "\n  bungeecord: false\n", "\n      max: 1024\n", "\n  tab-complete: 0\n", "\n    seed-slime: 987234911\n", "config-version: 12\n"},
+			globalPath:     {"_version: 31\n", "\n  strict-advancement-dimension-check: false\n", "\n  allow-piston-duplication: false\n", "\n  enable-nether: true\n"},
+			worldPath:      {"_version: 31\n", "\n  item-frame-cursor-update-interval: 10\n", "\n  redstone-implementation: VANILLA\n"},
+			"commands.yml": {"icanhasbukkit"},
+		} {
+			for _, line := range lines {
+				if !strings.Contains(created[file], line) {
+					t.Errorf("%s: %s lacks %q:\n%s", version, file, line, created[file])
+				}
+			}
+		}
+		for _, file := range []string{globalPath, worldPath} {
+			if strings.Contains(created[file], "spawn-limits") || strings.Contains(created[file], "restart-script") {
+				t.Errorf("%s: %s has settings that belong to the other files", version, file)
+			}
+		}
+		after, log := complete(t, dir, version)
+		if len(log.warn) > 0 || !reflect.DeepEqual(seen(t, after), seen(t, before)) {
+			t.Errorf("%s: the created files mean something else: %q\n%+v\n%+v", version, log.warn, seen(t, after), seen(t, before))
+		}
+		if again := contents(t, dir); !reflect.DeepEqual(again, created) {
+			t.Error("the second start changed the files")
+		}
 	}
 }
 

@@ -57,10 +57,11 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 	if err != nil {
 		return nil, err
 	}
-	o, err := s.rules(files)
+	o, err := s.rules(files, s.settings)
 	if err != nil {
 		return nil, err
 	}
+	rules := o
 	o.Codec, o.Framer, o.Encode, o.Network = links.codec, links.framer, links.encode, links.network
 	o.Component, o.Refuse = links.codec.Component, links.codec.CheckComponent
 	g, err := game.New(o)
@@ -68,6 +69,7 @@ func (s *site) assemble(context.Context, *server.Server) (*server.Game, error) {
 		return nil, err
 	}
 	s.game = g
+	s.watchSettings(g, files, &rules)
 	boot := port.Boot{Data: s.data, Version: s.terminal.version}
 	if s.host != nil {
 		s.host.Attach(pluginhost.Game{Core: g.API().Core(), Async: g.API().Async(), Loop: s.server.Engine()})
@@ -147,6 +149,9 @@ func (s *site) openFiles() (*archive, error) {
 		list, err := store.OpenList(l.name, l.kind)
 		if err != nil {
 			return nil, err // a broken list of bans must not open the server
+		}
+		if err := list.Create(); err != nil {
+			s.log.Warnf("%v", err)
 		}
 		list.WriteLater(later, func(err error) { s.log.Errorf("The last changes will be lost when the server stops: %v", err) })
 		if *l.to = list; l.kind == store.Whitelist {
@@ -268,9 +273,8 @@ func (s *site) loginOptions() login.Options {
 }
 
 // rules translates the configuration into what the game wants to know.
-func (s *site) rules(f *archive) (game.Options, error) {
-	c := s.settings
-	lands := &lands{site: s, level: f.level, known: map[key.Key]*land{}}
+func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
+	lands := &lands{site: s, config: c, level: f.level, known: map[key.Key]*land{}}
 	main, err := lands.of(overworld, c.LevelName)
 	if err != nil {
 		return game.Options{}, err
@@ -297,7 +301,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 	}
 	accounts := &accounts{names: f.names, online: online}
 	o := game.Options{
-		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Clock: clock.Now, Pool: s.pool, Background: s.background,
+		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Reload: s.reload, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Data: s.data,
 		Memory: s.memory,
 		Levels: helped{f.level, s.helper, lands, s.log, &root{}}, Chunks: f.chunks, Datapacks: &datapacks{pack: s.pack, dir: levelDir(c), data: s.data}, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
@@ -313,7 +317,7 @@ func (s *site) rules(f *archive) (game.Options, error) {
 		SendRate: chunkRate(c), Chained: c.NeighborUpdates, Frozen: frozen(c), SaveEvery: autosave,
 		Mode: c.Gamemode, ForceMode: c.ForceGamemode, OpLevel: c.OpLevel, FunctionLevel: &c.FunctionLevel,
 		SpawnProtection: c.SpawnProtection, NoCollisions: !c.PlayerCollisions, QuietConsole: !c.TellConsole, QuietRemote: !c.TellRemote,
-		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Reload: f.guests.Reload, Keep: f.keeper.Keep,
+		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Relist: f.guests.Reload, Keep: f.keeper.Keep,
 		Known: accounts.known, Joined: accounts.joined, Advancements: game.Advancements{Disabled: c.DisabledAdvancements, Strict: c.StrictAdvancements, Unsaved: !c.Save.Advancements},
 		PauseAfter: c.PauseWhenEmpty, Obituaries: game.Obituaries{Named: c.LogNamedDeaths, Villagers: c.LogVillagerDeaths},
 		Books: container.BookLimit{Page: c.BookPage, Share: c.BookShare},
