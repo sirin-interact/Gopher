@@ -150,10 +150,6 @@ func (p *Player) pass(m in.Message) {
 	}
 }
 
-// Idle returns how many ticks ago the player has done something, and Stir counts as that.
-func (p *Player) Idle() uint64 { return p.s.now - min(p.active, p.s.now) }
-func (p *Player) Stir()        { p.active = p.s.now }
-
 // View returns how many chunks away the player sees the world.
 func (p *Player) View() int32 {
 	most, _ := p.s.Reach(p.level)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -88,6 +89,13 @@ func (v *Visitor) Prepare(ctx context.Context, who port.Player) error {
 	v.mu.Lock()
 	v.player, v.attempt = who, attempt
 	v.mu.Unlock()
+	links, err := s.events.Linking(v, s.Settings().Links, func(f func()) error { return s.opt.Loop.Ask(ctx, f) })
+	if err == nil && len(links) > 0 {
+		err = v.Send(&out.Links{List: links})
+	}
+	if err != nil {
+		return err
+	}
 	if err := s.events.Configuring(ctx, v); err != nil {
 		return err
 	}

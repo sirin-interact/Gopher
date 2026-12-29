@@ -134,14 +134,24 @@ func addPlayer(t *Table) {
 	Out(t, 774, func(e *Encoder, m *out.TickSteps) { e.VarInt(m.Steps) }, "ticking_step")
 	Out(t, 774, tags, "update_tags")
 	Out(t, 774, func(e *Encoder, m *out.Camera) { e.VarInt(m.ID) }, "set_camera")
-	Out(t, 774, func(e *Encoder, m *out.OpenBook) { e.VarInt(int32(flag(m.Off))) }, "open_book")
+	Out(t, 774, func(e *Encoder, m *out.LookAt) {
+		e.VarInt(int32(flag(m.FromEyes)))
+		e.Vec(m.At)
+		if e.Bool(m.Entity >= 0); m.Entity >= 0 {
+			e.VarInt(m.Entity)
+			e.VarInt(int32(flag(m.ToEyes)))
+		}
+	}, "player_look_at")
 	Out(t, 774, func(e *Encoder, m *out.ChatWords) {
-		e.VarInt(int32(m.How))
-		e.VarInt(int32(len(m.Words)))
-		for _, w := range m.Words {
-			e.String(w)
+		e.VarInt(int32(m.Op))
+		e.VarInt(int32(len(m.List)))
+		for _, word := range m.List {
+			e.String(word)
 		}
 	}, "custom_chat_completions")
+	t.Omit(774, &out.PostEffects{})
+	Out(t, 777, postEffects, "post_effects")
+	Out(t, 774, func(e *Encoder, m *out.OpenBook) { e.VarInt(int32(flag(m.Off))) }, "open_book")
 	Out(t, 774, func(e *Encoder, m *out.OpenSign) {
 		e.Pos(m.Pos)
 		e.VarInt(int32(flag(m.Front)))

@@ -331,9 +331,6 @@ func (a *API) Adjusted(p *entities.Player, locale string, hand uint8) {
 
 // Unpacked tells what became of a resource pack.
 func (a *API) Unpacked(p *entities.Player, m in.ResourcePack) {
-	if x := a.peers.find(idOf(p.Entity)); x != nil {
-		x.pack = int32(m.Status) + 1
-	}
 	if a.bus.Wants(event.KindClientState) {
 		a.bus.Fire(&event.ClientState{P: idOf(p.Entity), Pack: m.ID, Status: m.Status})
 	}

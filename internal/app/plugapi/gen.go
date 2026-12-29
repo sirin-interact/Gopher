@@ -18,6 +18,7 @@ type (
 	Prop         = event.Prop
 	BlockSet     = event.BlockSet
 	MapInfo      = event.MapInfo
+	WebLink      = event.WebLink
 	EffectState  = event.EffectState
 	EnchantOffer = event.EnchantOffer
 	MapLook      = event.MapLook
@@ -290,12 +291,6 @@ type PackInfo struct {
 	Enabled bool
 	Problem string
 	Source  uint8
-}
-
-type WebLink struct {
-	Kind  uint8
-	Title *text.Text
-	Url   string
 }
 
 type Err uint8
@@ -1447,6 +1442,12 @@ type Core interface {
 	WhoTransfer(who int32, host string, port int32) error                                                                       // op 808, free, oneway
 	WhoLinks(who int32, links []WebLink) error                                                                                  // op 809, free, oneway
 	WhoDetails(who int32, titles []string, texts []string) error                                                                // op 810, free, oneway
+	ServerSetLinks(links []WebLink) error                                                                                       // op 812, free, oneway
+	ServerLinks() ([]WebLink, error)                                                                                            // op 813, sync
+	PlayerList(p int32, others []int32, on bool) error                                                                          // op 814, free, oneway
+	PlayerWords(p int32, what uint8, words []string) error                                                                      // op 815, free, oneway
+	PlayerHurt(p int32, yaw float32) error                                                                                      // op 816, free, oneway
+	PlayerLook(p int32, from uint8, at geom.Vec3, id int32, to uint8) error                                                     // op 817, free, oneway
 	PlayerReconfigure(p int32) error                                                                                            // op 811, main
 }
 
@@ -1849,13 +1850,19 @@ func (Unsupported) GuestDialog(int32, any) error                          { retu
 func (Unsupported) GuestPack(int32, [16]byte, string, string, bool, *text.Text) error {
 	return ErrUnsupported
 }
-func (Unsupported) GuestPayload(int32, string, []byte) error   { return ErrUnsupported }
-func (Unsupported) GuestClose(int32, text.Text) error          { return ErrUnsupported }
-func (Unsupported) GuestClearChat(int32) error                 { return ErrUnsupported }
-func (Unsupported) GuestRelease(int32) error                   { return ErrUnsupported }
-func (Unsupported) WhoStoreCookie(int32, string, []byte) error { return ErrUnsupported }
-func (Unsupported) WhoAskCookie(int32, string) error           { return ErrUnsupported }
-func (Unsupported) WhoTransfer(int32, string, int32) error     { return ErrUnsupported }
-func (Unsupported) WhoLinks(int32, []WebLink) error            { return ErrUnsupported }
-func (Unsupported) WhoDetails(int32, []string, []string) error { return ErrUnsupported }
-func (Unsupported) PlayerReconfigure(int32) error              { return ErrUnsupported }
+func (Unsupported) GuestPayload(int32, string, []byte) error               { return ErrUnsupported }
+func (Unsupported) GuestClose(int32, text.Text) error                      { return ErrUnsupported }
+func (Unsupported) GuestClearChat(int32) error                             { return ErrUnsupported }
+func (Unsupported) GuestRelease(int32) error                               { return ErrUnsupported }
+func (Unsupported) WhoStoreCookie(int32, string, []byte) error             { return ErrUnsupported }
+func (Unsupported) WhoAskCookie(int32, string) error                       { return ErrUnsupported }
+func (Unsupported) WhoTransfer(int32, string, int32) error                 { return ErrUnsupported }
+func (Unsupported) WhoLinks(int32, []WebLink) error                        { return ErrUnsupported }
+func (Unsupported) WhoDetails(int32, []string, []string) error             { return ErrUnsupported }
+func (Unsupported) ServerSetLinks([]WebLink) error                         { return ErrUnsupported }
+func (Unsupported) ServerLinks() (ret []WebLink, err error)                { return ret, ErrUnsupported }
+func (Unsupported) PlayerList(int32, []int32, bool) error                  { return ErrUnsupported }
+func (Unsupported) PlayerWords(int32, uint8, []string) error               { return ErrUnsupported }
+func (Unsupported) PlayerHurt(int32, float32) error                        { return ErrUnsupported }
+func (Unsupported) PlayerLook(int32, uint8, geom.Vec3, int32, uint8) error { return ErrUnsupported }
+func (Unsupported) PlayerReconfigure(int32) error                          { return ErrUnsupported }

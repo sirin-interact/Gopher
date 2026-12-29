@@ -4,22 +4,16 @@ import com.destroystokyo.paper.ClientOption;
 import gopher.live.entity.HostEntity;
 import gopher.value.data.Locations;
 import gopher.value.nbt.Compound;
-import gopher.value.nbt.Nbt;
-import java.time.Duration;
-import java.util.Collection;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import org.bukkit.Chunk;
 import org.bukkit.Input;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
-import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 
 /** Rarer methods of players. Most of them are one field of the core. */
 public final class RarePlayer {
-    private static final int TICK = 50;
     private static final String HUNGER = "hunger";
     private static final String DREAD = "dread";
     private static final int USUAL_QUICK = 10;
@@ -52,67 +46,7 @@ public final class RarePlayer {
         return Keys.of(number(self, "keys"));
     }
 
-    // ---- the list of players ----
-
-    private static boolean list(HostEntity self, Player other, boolean on) {
-        if (!((Player) self).canSee(other)) {
-            throw new IllegalStateException(self.getName() + " cannot see " + other.getName());
-        }
-        return self.did("list", Compound.builder().put("id", other.getEntityId()).put("on", Nbt.flag(on)).build());
-    }
-
-    public static boolean listPlayer(HostEntity self, Player other) {
-        return list(self, other, true);
-    }
-
-    public static boolean unlistPlayer(HostEntity self, Player other) {
-        return list(self, other, false);
-    }
-
-    public static boolean isListed(HostEntity self, Player other) {
-        return self.did("list", Compound.of("id", other.getEntityId()));
-    }
-
-    // ---- words in the chat ----
-
-    private static void words(HostEntity self, int how, Collection<String> words) {
-        self.order("words", Compound.builder().put("how", how).put("names", List.copyOf(words)).build());
-    }
-
-    public static void addCustomChatCompletions(HostEntity self, Collection<String> words) {
-        words(self, 0, words);
-    }
-
-    public static void removeCustomChatCompletions(HostEntity self, Collection<String> words) {
-        words(self, 1, words);
-    }
-
-    public static void setCustomChatCompletions(HostEntity self, Collection<String> words) {
-        words(self, 2, words);
-    }
-
-    public static void addAdditionalChatCompletions(HostEntity self, Collection<String> words) {
-        words(self, 0, words);
-    }
-
-    public static void removeAdditionalChatCompletions(HostEntity self, Collection<String> words) {
-        words(self, 1, words);
-    }
-
     // ---- what the client says ----
-
-    public static PlayerResourcePackStatusEvent.Status getResourcePackStatus(HostEntity self) {
-        int status = self.field("pack") instanceof Number last ? last.intValue() : -1;
-        return status < 0 ? null : PlayerResourcePackStatusEvent.Status.values()[status];
-    }
-
-    public static Duration getIdleDuration(HostEntity self) {
-        return Duration.ofMillis(self.field("idle") instanceof Number ticks ? ticks.longValue() * TICK : 0);
-    }
-
-    public static void resetIdleDuration(HostEntity self) {
-        self.order("stir", Compound.EMPTY);
-    }
 
     public static boolean isAllowingServerListings(HostEntity self) {
         return ((Player) self).getClientOption(ClientOption.ALLOW_SERVER_LISTINGS);
@@ -132,10 +66,6 @@ public final class RarePlayer {
         Set<Chunk> sent = new HashSet<>();
         getSentChunkKeys(self).forEach(key -> sent.add(self.getWorld().getChunkAt((int) (long) key, (int) (key >> 32))));
         return sent;
-    }
-
-    public static void sendHurtAnimation(HostEntity self, float yaw) {
-        self.order("tilt", Compound.builder().put("yaw", yaw).put("to", self.getEntityId()).build());
     }
 
     // ---- hunger, experience and dread ----
@@ -215,13 +145,5 @@ public final class RarePlayer {
 
     public static void setLastDeathLocation(HostEntity self, Location at) {
         self.field("died", at == null ? Compound.EMPTY : Locations.stored(at));
-    }
-
-    public static boolean hasSeenWinScreen(HostEntity self) {
-        return number(self, "seenCredits") != 0;
-    }
-
-    public static void setHasSeenWinScreen(HostEntity self, boolean seen) {
-        self.field("seenCredits", Nbt.flag(seen));
     }
 }

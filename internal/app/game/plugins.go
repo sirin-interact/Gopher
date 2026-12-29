@@ -64,7 +64,7 @@ func (g *Game) API() *plugapi.API { return g.api }
 func (g *Game) attachPlugins() {
 	o := &g.opt
 	g.api.Attach(plugapi.Game{
-		Entities: g.entities, Sessions: g.sessions, Publisher: g.publisher, Encode: o.Encode, Items: g.items, Recipes: g.book, RecipesChanged: g.progress.RecipesChanged, Progress: g.progress,
+		Entities: g.entities, Sessions: g.sessions, Publisher: g.publisher, Encode: o.Encode, PostEffects: g.showPostEffects, Items: g.items, Recipes: g.book, RecipesChanged: g.progress.RecipesChanged, Progress: g.progress,
 		Screen:  func(p *entities.Player) *container.Screen { return g.byBody[p.ID].screen },
 		Entered: g.blocks.Track,
 		Level:   func() *port.LevelInfo { return g.levels.info },

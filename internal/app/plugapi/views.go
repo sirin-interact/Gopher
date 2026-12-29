@@ -21,8 +21,6 @@ var views = map[string]view{
 	"hook":     {(*API).hookView, (*API).setHook},
 	"client":   {get: (*API).clientView},
 	"keys":     {get: keysView},
-	"pack":     {get: (*API).packView},
-	"idle":     {get: (*API).idleView},
 	"stuckIn":  {get: stuckView},
 	"hunger":   {hungerView, setHunger},
 	"dread":    {dreadView, setDread},
@@ -105,23 +103,9 @@ func keysView(_ *API, e *entity.Entity) any {
 }
 
 // packView is the last answer of a client about a resource pack, below 0 before the first one.
-func (a *API) packView(e *entity.Entity) any {
-	if x := a.peers.find(int32(e.ID)); x != nil {
-		return x.pack - 1
-	}
-	return nil
-}
-
 func stuckView(_ *API, e *entity.Entity) any {
 	if at, ok := entities.StuckIn(e); ok {
 		return []int32{at.X, at.Y, at.Z}
-	}
-	return nil
-}
-
-func (a *API) idleView(e *entity.Entity) any {
-	if s := a.game.Sessions.Of(e.ID); s != nil {
-		return int64(s.Idle())
 	}
 	return nil
 }
@@ -348,31 +332,6 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 			}
 		}
 		return list, nil
-	},
-	"stir": func(a *API, e *entity.Entity, _ any) (any, error) {
-		if s := a.sessionOf(e); s != nil {
-			s.Stir()
-		}
-		return nil, nil
-	},
-	// {id} asks whether a client lists another player, {id, on} changes that.
-	"list": func(a *API, e *entity.Entity, v any) (any, error) {
-		o, err := a.entity(number(v, "id"))
-		s, other := a.sessionOf(e), a.sessionOf(o)
-		if err != nil || s == nil || other == nil {
-			return nil, err
-		}
-		on, change := asked(v).Bool("on")
-		if !change {
-			return did(s.Lists(other))
-		}
-		return did(s.List(other, on))
-	},
-	"words": func(a *API, e *entity.Entity, v any) (any, error) {
-		if s := a.sessionOf(e); s != nil {
-			s.Viewer().Send(&out.ChatWords{How: uint8(min(max(number(v, "how"), 0), 2)), Words: namesIn(asked(v))})
-		}
-		return nil, nil
 	},
 }
 

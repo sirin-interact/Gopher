@@ -381,11 +381,27 @@ type (
 	Waypoint struct {
 		base
 		ID    [16]byte
-		Op    uint8 // 0 track, 1 forget, 2 update
-		Kind  uint8 // of Place: 0 nothing, 1 a block, 2 a chunk, 3 only the angle
-		Color int32 // RGB, below 0 for the usual one
+		Op    uint8   // 0 track, 1 forget, 2 update
+		Kind  uint8   // of Place: 0 nothing, 1 a block, 2 a chunk, 3 only the angle
+		Color int32   // RGB, below 0 for the usual one
+		Style key.Key // empty for the usual one
 		Place geom.BlockPos
 		Angle float32
+	}
+	LookAt struct {
+		base
+		FromEyes, ToEyes bool
+		At               geom.Vec3
+		Entity           int32 // -1 for none
+	}
+	ChatWords struct { // that a client completes
+		base
+		Op   uint8 // 0 add, 1 remove, 2 replace
+		List []string
+	}
+	PostEffects struct { // change how a client draws everything
+		base
+		List []key.Key
 	}
 	StopSound struct {
 		base
@@ -545,12 +561,6 @@ type (
 	OpenBook struct {
 		base
 		Off bool
-	}
-	// ChatWords are words that a client offers while its player writes in the chat.
-	ChatWords struct {
-		base
-		How   uint8 // 0 adds, 1 removes and 2 replaces them
-		Words []string
 	}
 	OpenSign struct {
 		base

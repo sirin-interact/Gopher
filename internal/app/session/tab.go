@@ -57,32 +57,7 @@ func (p *Player) introduce(to *Player) {
 	}
 	if card := p.card(); card != nil {
 		to.link.Queue(card)
-		if to.tab.off[p.profile.ID] {
-			to.viewer.Send(p.listing(false))
-		}
 	}
-}
-
-func (p *Player) listing(on bool) *out.PlayerInfo {
-	return &out.PlayerInfo{Mask: tabListed, Entries: []out.InfoEntry{{ID: p.profile.ID, Listed: on}}}
-}
-
-// Lists reports whether the client of p shows another player in its list.
-func (p *Player) Lists(other *Player) bool { return other.listedFor(p) && !p.tab.off[other.profile.ID] }
-
-// List changes that without hiding anybody. It reports false when it was so before.
-func (p *Player) List(other *Player, on bool) bool {
-	if p.gone || !other.listedFor(p) || p.Lists(other) == on {
-		return false
-	}
-	if p.tab.off == nil {
-		p.tab.off = map[[16]byte]bool{}
-	}
-	if p.tab.off[other.profile.ID] = true; on {
-		delete(p.tab.off, other.profile.ID)
-	}
-	p.viewer.Send(other.listing(on))
-	return true
 }
 
 // tabChanged sends some parts of the line of p to everybody who has it.

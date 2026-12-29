@@ -66,6 +66,10 @@ func (p *Player) Viewer() *publish.Viewer { return p.viewer }
 func (p *Player) Settings() in.Settings   { return p.settings }
 func (p *Player) Brand() string           { return p.brand }
 
+// Idle returns for how many ticks the player has done nothing, and Wake begins to count again.
+func (p *Player) Idle() uint64 { return p.s.now - min(p.active, p.s.now) }
+func (p *Player) Wake()        { p.active = p.s.now }
+
 // Transferred reports whether another server has sent the player here.
 func (p *Player) Transferred() bool { return p.given.moved }
 
@@ -273,8 +277,7 @@ type tab struct {
 	name  string // that a plugin has chosen, or nothing
 	shown *text.Text
 	order int32
-	hat   bool              // what the other clients know
-	card  *buf.Frame        // adds the player to a list, nil when it has to be made again
-	ready bool              // the join event is over, in which plugins may hide players from each other
-	off   map[[16]byte]bool // others whom this client does not list
+	hat   bool       // what the other clients know
+	card  *buf.Frame // adds the player to a list, nil when it has to be made again
+	ready bool       // the join event is over, in which plugins may hide players from each other
 }

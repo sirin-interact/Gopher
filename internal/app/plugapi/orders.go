@@ -18,6 +18,30 @@ import (
 
 // orders are fields of entity.setMeta that nobody keeps: they make something happen. They report false for a value that does not fit.
 var orders = map[string]func(a *API, e *entity.Entity, v any) (bool, error){
+	"active": func(a *API, e *entity.Entity, _ any) (bool, error) {
+		s := a.game.Sessions.Of(e.ID)
+		if s != nil {
+			s.Wake()
+		}
+		return s != nil, nil
+	},
+	"post_effects": func(a *API, e *entity.Entity, v any) (bool, error) {
+		list, _ := v.(*nbt.List)
+		names := make([]key.Key, 0, list.Len())
+		for i := range list.Len() {
+			if name, ok := list.Items[i].(string); ok {
+				names = append(names, key.Key(name))
+			}
+		}
+		if a.game.PostEffects == nil {
+			return false, ErrUnsupported
+		}
+		_, isPlayer := e.Logic.(*entities.Player)
+		if isPlayer {
+			a.game.PostEffects(e, names)
+		}
+		return isPlayer, nil
+	},
 	"effect":  (*API).playEffect,
 	"swing":   (*API).swing,
 	"explode": (*API).blowUp,
@@ -67,6 +91,7 @@ func (a *API) pointEye(e *entity.Entity, v any) (bool, error) {
 // told are fields of entity.meta that players or their clients say about themselves.
 var told = map[string]func(p *entities.Player, s *session.Player, a *API) any{
 	"locale":             func(_ *entities.Player, s *session.Player, _ *API) any { return s.Settings().Locale },
+	"idle":               func(_ *entities.Player, s *session.Player, _ *API) any { return int64(s.Idle()) },
 	"transferred":        func(_ *entities.Player, s *session.Player, _ *API) any { return truth(s.Transferred()) },
 	"brand":              func(_ *entities.Player, s *session.Player, _ *API) any { return s.Brand() },
 	"clientViewDistance": func(_ *entities.Player, s *session.Player, _ *API) any { return int32(s.Settings().ViewDistance) },

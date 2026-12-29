@@ -1,4 +1,7 @@
 honoured server.properties accepts-transfers true
+honoured server.properties bug-report-link https://a.example
+honoured server.properties enable-code-of-conduct true
+honoured server.properties status-contact-details me
 honoured server.properties allow-flight true
 honoured server.properties broadcast-console-to-ops false
 honoured server.properties difficulty hard

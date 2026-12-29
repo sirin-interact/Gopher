@@ -81,6 +81,7 @@ public final class MemoryCore implements Link {
     private static final int DEEPEST = 256;
     private static final int SET_PROFILE = 450;
     private static final int CRAFT = 784;
+    private static final int SERVER_LINKS = 813;
 
     /** What came back from the handlers of an event. */
     public record Answer(int mask, In changed) {
@@ -869,7 +870,13 @@ public final class MemoryCore implements Link {
                     extras.run(op, in, out);
                 }
             }
-            case 8 -> extras.run(op, in, out);
+            case 8 -> {
+                if (op == SERVER_LINKS) {
+                    out.list(List.<String>of(), Out::str);
+                } else {
+                    extras.run(op, in, out);
+                }
+            }
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
     }

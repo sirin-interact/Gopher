@@ -42,16 +42,13 @@ func TestFieldsOfTheGame(t *testing.T) {
 		}
 		r.wantErr("a death in no world", core.EntitySetMeta(c.id, "died", nbt.NewCompound().Put("dimension", "a:b").Put("pos", []int32{1, 2, 3})), ErrArgument)
 		r.wantErr("keys", core.EntitySetMeta(c.id, "keys", int32(1)), ErrUnsupported)
-		if v, _ := core.EntityMeta(c.id, "pack"); v != int32(-1) {
-			t.Errorf("a resource pack that nobody has sent is %v", v)
-		}
 	})
 }
 
 // TestDeeds lets beings and players do things at once.
 func TestDeeds(t *testing.T) {
 	r := newRig(t)
-	c, other := r.join("Steve"), r.join("Alex")
+	c := r.join("Steve")
 	r.do(func() {
 		core := r.api.Core()
 		order := func(id int32, what string, v any) any {
@@ -77,39 +74,17 @@ func TestDeeds(t *testing.T) {
 		if v := order(cow, "spares", hit); v != int8(1) {
 			t.Errorf("an invulnerable cow is hurt: %v", v)
 		}
-		lists := func(want int8) {
-			t.Helper()
-			if v := order(c.id, "list", nbt.NewCompound().Put("id", other.id)); v != want {
-				t.Errorf("listed: %v, want %d", v, want)
-			}
-		}
-		lists(1)
-		if v := order(c.id, "list", nbt.NewCompound().Put("id", other.id).PutBool("on", false)); v != int8(1) {
-			t.Errorf("taken off the list: %v", v)
-		}
-		lists(0)
-		order(c.id, "list", nbt.NewCompound().Put("id", other.id).PutBool("on", true))
-		lists(1)
 		if v, _ := order(c.id, "sent", nil).([]int64); len(v) == 0 {
 			t.Error("the client has no chunks")
 		}
 	})
-	for _, x := range []struct {
-		what string
-		v    *nbt.Compound
-		sent func() bool
-	}{
-		{"words", nbt.NewCompound().Put("how", int32(1)).Put("names", nbt.NewList(nbt.String, "a", "b")), func() bool { m := last[*out.ChatWords](c); return m != nil && m.How == 1 && len(m.Words) == 2 }},
-		{"tilt", nbt.NewCompound().Put("yaw", float32(90)).Put("to", c.id), func() bool { m := last[*out.HurtTilt](c); return m != nil && m.ID == c.id && m.Yaw == 90 }},
-	} {
-		r.do(func() {
-			if _, err := r.api.Core().EntityOrder(c.id, x.what, x.v); err != nil {
-				t.Error(err)
-			}
-		})
-		if !x.sent() {
-			t.Errorf("the client hears nothing of %s", x.what)
+	r.do(func() {
+		if _, err := r.api.Core().EntityOrder(c.id, "tilt", nbt.NewCompound().Put("yaw", float32(90)).Put("to", c.id)); err != nil {
+			t.Error(err)
 		}
+	})
+	if m := last[*out.HurtTilt](c); m == nil || m.ID != c.id || m.Yaw != 90 {
+		t.Errorf("the client hears nothing of the tilt: %v", m)
 	}
 }
 
