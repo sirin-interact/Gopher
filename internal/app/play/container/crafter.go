@@ -4,6 +4,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/recipe"
 )
@@ -23,6 +24,7 @@ type Crafter struct {
 	powered bool
 	left    int32 // ticks
 	reach   []inventory.Slot
+	recipe  key.Key // of the last craft
 }
 
 func NewCrafter(b *recipe.Book) *Crafter {
@@ -78,7 +80,7 @@ func (c *Crafter) Craft() []item.Stack {
 			out = append(out, left[i])
 		}
 	}
-	c.left = craftTicks
+	c.left, c.recipe = craftTicks, made.Recipe.Name
 	if !whole { // a listener changed the slots while they were emptied
 		return taken
 	}
@@ -99,6 +101,9 @@ func (c *Crafter) Tick() bool {
 }
 
 func (c *Crafter) Crafting() bool { return c.left > 0 }
+
+// Recipe is that of the last craft.
+func (c *Crafter) Recipe() key.Key { return c.recipe }
 
 // Power tells the crafter whether it has a redstone signal, which its window shows.
 func (c *Crafter) Power(on bool) { c.powered = on }

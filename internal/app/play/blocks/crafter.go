@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -16,6 +17,8 @@ type Crafter interface {
 	Power(on bool)
 	// Craft uses up the ingredients of one recipe and returns what comes out, the result first.
 	Craft() []item.Stack
+	// Recipe is that of the last craft.
+	Recipe() key.Key
 }
 
 func (l *level) crafterAt(p pos) Crafter {
@@ -55,7 +58,7 @@ func tickCrafter(l *level, p pos, s state) {
 		return
 	}
 	// The ingredients are gone, so everything has to come out whatever a listener does.
-	way, thrown := l.crafterFront(s), false
+	way, thrown, recipe := l.crafterFront(s), false, m.Recipe()
 	for _, x := range made {
 		if l.crafterAt(p) == m { // a crafter that is gone moves nothing
 			x = l.deliver(p, way, x)
@@ -68,6 +71,7 @@ func tickCrafter(l *level, p pos, s state) {
 		}
 	}
 	if thrown {
+		l.feat(p, s, CrafterThrew, recipe, 0)
 		l.happen(p, "SOUND_CRAFTER_CRAFT", 0, 0)
 		l.happen(p, "PARTICLES_SHOOT_WHITE_SMOKE", int32(way), 0)
 	}

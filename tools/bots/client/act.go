@@ -292,6 +292,22 @@ func (b *Bot) Write(p geom.BlockPos, lines [4]string) error {
 	})
 }
 
+// Sign fills the book in a slot of the hotbar and gives it a title, after which nobody can change it.
+func (b *Bot) Sign(slot int32, title string, pages ...string) error {
+	return b.act(func() error {
+		b.send("edit_book", func(w *wire.Writer) {
+			w.VarInt(slot)
+			w.VarInt(int32(len(pages)))
+			for _, page := range pages {
+				w.String(page)
+			}
+			w.Bool(true)
+			w.String(title)
+		})
+		return nil
+	})
+}
+
 // Program gives a command block a command, as its editor does. Mode counts chain, repeating and impulse blocks from 0.
 func (b *Bot) Program(p geom.BlockPos, command string, mode int32, tracks, conditional, always bool) error {
 	return b.act(func() error {

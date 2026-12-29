@@ -236,7 +236,9 @@ func (l *level) storageAt(p pos) *Storage {
 			e.Extra.Delete("LootTable")
 			e.Extra.Delete("LootTableSeed")
 		}
-		l.b.env.Goods.Fill(l.place(p, l.get(p)), table, d.seed, d.Inventory)
+		s := l.get(p)
+		l.b.env.Goods.Fill(l.place(p, s), table, d.seed, d.Inventory)
+		l.feat(p, s, LootFound, table, 0)
 	}
 	return d
 }

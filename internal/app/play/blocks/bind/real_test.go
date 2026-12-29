@@ -51,8 +51,9 @@ func eachShop(t *testing.T, f func(*testing.T, *shop)) {
 	})
 }
 
-func newShop(t *testing.T, goods *Goods) *shop {
-	s := &shop{game: newGame(t, goods.table.Data, func(e *blocks.Env) { e.Items, e.Goods, e.Spoils = goods, goods, goods }), goods: goods}
+func newShop(t *testing.T, goods *Goods, change ...func(*blocks.Env)) *shop {
+	change = append(change, func(e *blocks.Env) { e.Items, e.Goods, e.Spoils = goods, goods, goods })
+	s := &shop{game: newGame(t, goods.table.Data, change...), goods: goods}
 	p := s.join(geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
 	s.own = inventory.New(goods.Items, inventory.PlayerSize)
 	p.Inventory, p.Entity.Body.OnGround = s.own, true
