@@ -28,6 +28,7 @@ type answer uint8
 
 const (
 	knownPacks answer = iota
+	agreement
 	resourcePack
 	prepared // the door is at work
 	finished
@@ -166,7 +167,7 @@ func (g *configuration) handle(id int32, r *wire.Reader) (done bool, err error) 
 		pack, status = r.UUID(), r.VarInt()
 	case in.pong, in.click:
 		r.Rest()
-	case in.finish:
+	case in.finish, in.agreed:
 	case in.cookie:
 		if !g.guest.answered() {
 			return false, refuse("multiplayer.disconnect.unexpected_query_response")
@@ -189,6 +190,11 @@ func (g *configuration) handle(id int32, r *wire.Reader) (done bool, err error) 
 			return false, invalid("unexpected list of known packs")
 		}
 		g.sendRegistries(hasAll)
+	case in.agreed:
+		if g.waiting != agreement {
+			return false, invalid("nobody has asked for an agreement")
+		}
+		g.offerPack()
 	case in.pack:
 		return false, g.packAnswered(pack, status)
 	case in.finish:
@@ -206,6 +212,18 @@ func (g *configuration) sendRegistries(hasVanilla bool) {
 	} else {
 		g.out = append(g.out, g.full...)
 	}
+	if g.Conduct != nil {
+		if rules := g.Conduct(g.player.Settings.Locale); rules != "" {
+			g.begin(g.ids.config.out.conduct).String(rules)
+			g.end()
+			g.waiting = agreement
+			return
+		}
+	}
+	g.offerPack()
+}
+
+func (g *configuration) offerPack() {
 	if g.Pack == nil {
 		g.prepare()
 		return

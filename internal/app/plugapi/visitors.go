@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/session"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -221,15 +222,63 @@ func (v voice) WhoTransfer(who int32, host string, port int32) error {
 // webKinds are the links that the game has a name for.
 const webKinds = 10
 
-func (v voice) WhoLinks(who int32, links []WebLink) error {
-	m := &out.Links{List: make([]out.Link, len(links))}
+func linksOf(links []WebLink) ([]out.Link, error) {
+	list := make([]out.Link, len(links))
 	for i, l := range links {
 		if l.Title == nil && l.Kind >= webKinds {
-			return fmt.Errorf("%w: no link of the kind %d", ErrArgument, l.Kind)
+			return nil, fmt.Errorf("%w: no link of the kind %d", ErrArgument, l.Kind)
 		}
-		m.List[i] = out.Link{Kind: int32(l.Kind), Title: l.Title, URL: l.Url}
+		list[i] = out.Link{Kind: int32(l.Kind), Title: l.Title, URL: l.Url}
 	}
-	return v.either(who, m)
+	return list, nil
+}
+
+func webLinks(links []out.Link) []WebLink {
+	list := make([]WebLink, len(links))
+	for i, l := range links {
+		list[i] = WebLink{Kind: uint8(l.Kind), Title: l.Title, Url: l.URL}
+	}
+	return list
+}
+
+func (v voice) WhoLinks(who int32, links []WebLink) error {
+	list, err := linksOf(links)
+	if err != nil {
+		return err
+	}
+	return v.either(who, &out.Links{List: list})
+}
+
+func (v voice) ServerSetLinks(links []WebLink) error {
+	list, err := linksOf(links)
+	if err != nil {
+		return err
+	}
+	change := func() { v.api.game.Sessions.Change(func(s *session.Settings) { s.Links = list }) }
+	if v.distant {
+		v.api.later(change)
+	} else {
+		change()
+	}
+	return nil
+}
+
+func (o ops) ServerLinks() ([]WebLink, error) {
+	return webLinks(o.api.game.Sessions.Settings().Links), nil
+}
+
+func (c crowd) Linking(v *session.Visitor, links []out.Link, ask func(func()) error) ([]out.Link, error) {
+	if !c.bus.Wants(event.KindLinksSend) {
+		return links, nil
+	}
+	x := event.LinksSend{Who: c.guestOf(v), Links: webLinks(links)}
+	if err := ask(func() { c.bus.Fire(&x) }); err != nil {
+		return nil, err
+	}
+	if changed, err := linksOf(x.Links); err == nil {
+		return changed, nil
+	}
+	return links, nil
 }
 
 func (v voice) WhoDetails(who int32, titles, texts []string) error {
@@ -250,4 +299,34 @@ func (o ops) PlayerReconfigure(id int32) error {
 	}
 	p.Settled(s.Reconfigure)
 	return nil
+}
+
+// PlayerList sends only what the client shows, so whoever joins or comes into sight later is on the list again.
+func (v voice) PlayerList(id int32, others []int32, on bool) error {
+	const listed = 1 << 3
+	m := &out.PlayerInfo{Mask: listed}
+	for _, other := range others {
+		if p := v.api.peers.find(other); p != nil {
+			m.Entries = append(m.Entries, out.InfoEntry{ID: p.Profile().ID, Listed: on})
+		}
+	}
+	if len(m.Entries) == 0 {
+		return nil
+	}
+	return v.one(id, m)
+}
+
+func (v voice) PlayerWords(id int32, what uint8, words []string) error {
+	if what > 2 {
+		return fmt.Errorf("%w: nothing is done with words by the number %d", ErrArgument, what)
+	}
+	return v.one(id, &out.ChatWords{Op: what, List: words})
+}
+
+func (v voice) PlayerHurt(id int32, yaw float32) error {
+	return v.one(id, &out.HurtTilt{ID: id, Yaw: yaw})
+}
+
+func (v voice) PlayerLook(id int32, from uint8, at geom.Vec3, entity int32, to uint8) error {
+	return v.one(id, &out.LookAt{FromEyes: from != 0, At: at, Entity: entity, ToEyes: to != 0})
 }

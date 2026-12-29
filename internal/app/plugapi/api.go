@@ -56,11 +56,13 @@ type Game struct {
 	Sessions  *session.Service
 	Publisher *publish.Publisher
 	Encode    func(out.Message) ([]byte, error) // makes a frame, on any goroutine
-	Items     *item.Catalog
-	Recipes   *recipe.Book
-	Screen    func(*entities.Player) *container.Screen
-	Entered   func(*tick.Level, *entity.Entity) // hears of entities that plugins have put into a level; may be nil
-	Statistic func(p *entities.Player, kind, name key.Key) int32
+	// PostEffects changes how the client of a player draws everything.
+	PostEffects func(*entity.Entity, []key.Key)
+	Items       *item.Catalog
+	Recipes     *recipe.Book
+	Screen      func(*entities.Player) *container.Screen
+	Entered     func(*tick.Level, *entity.Entity) // hears of entities that plugins have put into a level; may be nil
+	Statistic   func(p *entities.Player, kind, name key.Key) int32
 	// SetStatistic reports false for a statistic that the version does not have.
 	SetStatistic func(p *entities.Player, kind, name key.Key, value int32) bool
 	// RecipesChanged hears that plugins have changed Recipes; may be nil.

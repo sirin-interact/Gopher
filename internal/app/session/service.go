@@ -101,9 +101,11 @@ type Settings struct {
 	MOTD        text.Text
 	Icon        []byte
 	VersionName string
-	Hidden      bool // does not answer to the server list
-	Anonymous   bool // the server list shows no names
-	Sample      int  // names that the server list shows, 0 for the usual number and less for none
+	Contact     string     // for owners of server lists
+	Links       []out.Link // in the pause menu
+	Hidden      bool       // does not answer to the server list
+	Anonymous   bool       // the server list shows no names
+	Sample      int        // names that the server list shows, 0 for the usual number and less for none
 
 	Max              int
 	Joins            int  // in one tick, 0 for no limit

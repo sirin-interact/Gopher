@@ -2739,6 +2739,70 @@ public final class Core {
         port.send(810);
     }
 
+    /** Op 812, free, oneway. */
+    public void serverSetLinks(List<WebLink> links) {
+        Stack.check(812);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.list(links, WebLink::write);
+        port.send(812);
+    }
+
+    /** Op 813, sync. */
+    public List<WebLink> serverLinks() {
+        Stack.check(813);
+        Port port = link.port(Link.SYNC);
+        In ans = port.call(813);
+        return ans.list(WebLink::read);
+    }
+
+    /** Op 814, free, oneway. */
+    public void playerList(int p, int[] others, boolean on) {
+        Stack.check(814);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(p);
+        req.ints(others);
+        req.bool(on);
+        port.send(814);
+    }
+
+    /** Op 815, free, oneway. */
+    public void playerWords(int p, int what, List<String> words) {
+        Stack.check(815);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(p);
+        req.u8(what);
+        req.list(words, Out::str);
+        port.send(815);
+    }
+
+    /** Op 816, free, oneway. */
+    public void playerHurt(int p, float yaw) {
+        Stack.check(816);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(p);
+        req.f32(yaw);
+        port.send(816);
+    }
+
+    /** Op 817, free, oneway. */
+    public void playerLook(int p, int from, double atX, double atY, double atZ, int id, int to) {
+        Stack.check(817);
+        Port port = link.port(Link.FREE);
+        Out req = port.out;
+        req.i32(p);
+        req.u8(from);
+        req.f64(atX);
+        req.f64(atY);
+        req.f64(atZ);
+        req.i32(id);
+        req.u8(to);
+        port.send(817);
+    }
+
     /** Op 811, main. */
     public void playerReconfigure(int p) {
         Stack.check(811);
