@@ -332,6 +332,19 @@ func (g *Goods) Imprint(s item.Stack) *nbt.Compound {
 	return data
 }
 
+func (g *Goods) Properties(s item.Stack) *nbt.Compound {
+	if s.Patch == nil {
+		return nil
+	}
+	for _, v := range s.Patch.Set {
+		if g.Items.Name("minecraft:data_component_type", v.Type) == "minecraft:block_state" {
+			c, _ := v.Data.(*nbt.Compound)
+			return c
+		}
+	}
+	return nil
+}
+
 // itemsOf turns the content of a container item into that of a container block.
 func itemsOf(v any) *nbt.List {
 	list, items := &nbt.List{}, &nbt.List{}

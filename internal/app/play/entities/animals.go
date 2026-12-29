@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -246,6 +247,7 @@ func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 		return false
 	}
 	s.play(e, "minecraft:entity.sheep.shear", 1, 1, true)
+	s.noise(e, noise.Shear)
 	x.Sheared = true
 	x.show(s, e)
 	for _, st := range by.Drops {
@@ -334,9 +336,16 @@ func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != r || !s.Reaches(p, e) {
 		return false
 	}
-	if !s.env.Listener.Touching(p, e, t) || !s.in(r, e) || !s.in(r, p.Entity) {
+	if !s.env.Listener.Touching(p, e, t) || !s.in(r, e) || !s.in(r, p.Entity) || !s.interact(p, e, t) {
 		return false
 	}
+	if _, ok := e.Logic.(*Mob); ok && s.feeling != nil && s.feeling.Listens(r.Level) {
+		s.feeling.Noise(r.Level, noise.Interact, e.Body.Pos, p.Entity, 0)
+	}
+	return true
+}
+
+func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 	switch x := e.Logic.(type) {
 	case *Hanging:
 		return s.useFrame(p, e, x, t.Off)

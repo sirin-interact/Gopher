@@ -1112,14 +1112,22 @@ func (l *level) drip(tip, source pos, roll float32) {
 // learnAging reads from the scraping rules of axes how copper gets older: scraping backwards.
 func (b *Blocks) learnAging() {
 	b.older, b.agedness = make([]registry.ID, len(b.data.Blocks)), make([]uint8, len(b.data.Blocks))
+	b.younger, b.waxed = make([]registry.ID, len(b.data.Blocks)), make([]bool, len(b.data.Blocks))
 	for i := range b.older {
-		b.older[i] = registry.None
+		b.older[i], b.younger[i] = registry.None, registry.None
 	}
 	notNew := b.table.NewSet()
-	scrape := b.data.LevelEvents["PARTICLES_SCRAPE"]
+	scrape, dewax := b.data.LevelEvents["PARTICLES_SCRAPE"], b.data.LevelEvents["PARTICLES_WAX_OFF"]
 	for i := range b.data.Transforms {
-		if t := &b.data.Transforms[i]; t.LevelEvent == scrape && scrape.Number != 0 {
+		t := &b.data.Transforms[i]
+		if t.LevelEvent == dewax && dewax.Number != 0 {
 			for _, c := range t.Changes {
+				b.waxed[c.From] = true
+			}
+		}
+		if t.LevelEvent == scrape && scrape.Number != 0 {
+			for _, c := range t.Changes {
+				b.younger[c.From] = b.table.Block(c.To)
 				b.older[b.table.Block(c.To)] = c.From
 				notNew.Add(c.From)
 			}

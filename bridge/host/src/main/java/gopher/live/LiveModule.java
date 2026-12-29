@@ -2,6 +2,7 @@ package gopher.live;
 
 import gopher.boot.HostContext;
 import gopher.boot.HostModule;
+import gopher.boot.HostSender;
 import gopher.boot.HostServer;
 import gopher.command.CommandHub;
 import gopher.gen.Core;
@@ -38,6 +39,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.bukkit.Bukkit;
+import org.bukkit.command.BlockCommandSender;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.entity.Player;
@@ -95,6 +97,7 @@ public final class LiveModule implements LiveObjects {
         return switch (sender) {
             case HostEntity entity -> entity.getEntityId();
             case RemoteConsoleCommandSender remote -> RemoteTraits.idOf(remote);
+            case BlockCommandSender block when block instanceof HostSender -> RemoteTraits.idOf(block);
             default -> CONSOLE;
         };
     }

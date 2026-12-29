@@ -411,14 +411,14 @@ func (t *thought) face(o *entity.Entity) {
 // hidesFromSun makes a burning being look for shade.
 func hidesFromSun(rank int8, pace float64) goal {
 	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
-		if t.prey() != nil || !t.w.room.sunny || t.m.Fire <= 0 || t.m.Gear[Head].Count > 0 || !t.w.room.open(blockAt(t.b.Pos)) || !t.mayLook() {
+		if t.prey() != nil || !t.w.room.sunny || t.m.Fire <= 0 || t.m.Gear[Head].Count > 0 || !t.w.room.Open(blockAt(t.b.Pos)) || !t.mayLook() {
 			return false
 		}
 		for range placeTries {
 			m := &t.m.mind
 			here := blockAt(t.b.Pos)
 			p := geom.BlockPos{X: here.X + m.dice.below(20) - 10, Y: here.Y + m.dice.below(6) - 3, Z: here.Z + m.dice.below(20) - 10}
-			if t.w.paths.Stands(p) && !t.w.room.open(p) {
+			if t.w.paths.Stands(p) && !t.w.room.Open(p) {
 				return t.leave(middle(p), pace)
 			}
 		}

@@ -115,6 +115,9 @@ type Options struct {
 	Enforced    bool // the whitelist also counts for those who are in already
 	Reload      func() error
 
+	VanillaOrders []string // commands of which blocks run the one of the game although a plugin has one of the same name, * for all
+	SilentOrders  bool     // the log does not tell what commands in blocks do
+
 	Advancements Advancements
 
 	// Known finds a player who has been here, by name or id, without waiting. Lookup may wait and runs on any goroutine; nil

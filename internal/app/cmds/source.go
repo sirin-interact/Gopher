@@ -40,6 +40,10 @@ type Source struct {
 	Rot    geom.Rot
 	Quiet  bool // operators are not told what the source did
 
+	Machine  bool   // it is a command block or its minecart
+	Unlogged bool   // nor is the log
+	Tally    *int32 // counts how often the command at the end of the line has worked, may be nil
+
 	typist Player           // who typed the line, nil when no player did
 	name   func() text.Text // of the entity that runs the line, nil for the sender
 	eyes   bool             // directions start at the eyes
@@ -145,7 +149,7 @@ const (
 
 // answer replies to the source only.
 func (c *Commands) answer(src *Source, key string, args ...any) {
-	if !src.mute && (src.typist == nil || c.rule(src, feedbackRule)) {
+	if !src.mute && (src.typist == nil && !src.Machine || c.rule(src, feedbackRule)) {
 		c.send(src, command.Translate(key, args...))
 	}
 }
@@ -182,7 +186,7 @@ func (c *Commands) report(src *Source, key string, args ...any) {
 		}
 	}
 	c.heard(note, readers)
-	if !src.isConsole() && c.rule(src, logRule) {
+	if !src.isConsole() && !src.Unlogged && c.rule(src, logRule) {
 		c.env.Print(c.env.Lang.Plain(note))
 	}
 }

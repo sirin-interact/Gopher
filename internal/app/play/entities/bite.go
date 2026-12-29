@@ -84,7 +84,7 @@ func (s *Entities) pace(r *room, e *entity.Entity, now phase) int32 {
 	if s.rained(r, above) && s.rand.IntN(4) == 0 {
 		n++
 	}
-	if !r.open(above) && s.rand.IntN(2) == 0 {
+	if !r.Open(above) && s.rand.IntN(2) == 0 {
 		n--
 	}
 	return n

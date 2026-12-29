@@ -30,13 +30,13 @@ func smallPack() tables {
 		},
 		"warning": {},
 		"registry": {
-			"name": []string{"block", "item", "entity_type", "fluid", "sound_event", "attribute", "block_entity_type", "data_component_type", "worldgen/biome", "damage_type", "worldgen/noise", "block_transformer", "potion", "trade_set", "villager_trade", "game_rule", "mob_effect"},
+			"name": []string{"block", "item", "entity_type", "fluid", "sound_event", "attribute", "block_entity_type", "data_component_type", "worldgen/biome", "damage_type", "worldgen/noise", "block_transformer", "potion", "trade_set", "villager_trade", "game_rule", "mob_effect", "game_event"},
 			"entries": [][]string{
 				{"air", "oak_log", "chest", "creaking_heart"}, {"air", "oak_log"}, {"cow", "villager", "zombie_villager"}, {"empty", "water"},
-				{"step", "hit"}, {"max_health"}, {"chest"}, {"max_stack_size"}, {"desert", "plains", "swamp"}, {"fall"}, {"cave"}, {"axe"}, {"water", "awkward"}, {"farmer/level_1"}, {"farmer/1/wheat"}, {"pvp", "max_minecart_speed"}, {"speed", "poison"},
+				{"step", "hit"}, {"max_health"}, {"chest"}, {"max_stack_size"}, {"desert", "plains", "swamp"}, {"fall"}, {"cave"}, {"axe"}, {"water", "awkward"}, {"farmer/level_1"}, {"farmer/1/wheat"}, {"pvp", "max_minecart_speed"}, {"speed", "poison"}, {"step", "shriek"},
 			},
-			"builtin":    []uint8{1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 1, 1},
-			"sync_order": []uint8{0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 3, 0, 0, 0, 0, 0},
+			"builtin":    []uint8{1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1},
+			"sync_order": []uint8{0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 3, 0, 0, 0, 0, 0, 0},
 		},
 		"registry_data": {
 			"registry": []string{"worldgen/biome", "worldgen/biome", "worldgen/biome", "damage_type", "block_transformer"},
@@ -120,6 +120,7 @@ func smallPack() tables {
 			"name": []string{"pvp", "max_minecart_speed"}, "type": []string{"boolean", "integer"}, "default": []uint8{1, 8}, "min": []uint8{0, 1}, "max": []uint16{1, 1000},
 			"features": [][]string{{}, {"minecart_improvements"}},
 		},
+		"game_event": {"name": []string{"step", "shriek"}, "radius": []uint8{16, 32}, "vibration_frequency": []uint8{1, 0}},
 		"mob_effect": {
 			"name": []string{"speed", "poison"}, "category": []string{"beneficial", "harmful"}, "instant": []uint8{0, 0}, "color": []uint32{3402751, 8889187},
 			"tick_period": [][]uint8{{0, 0}, {25, 12}}, "sound_on_added": []uint8{0, 1},
