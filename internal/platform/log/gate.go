@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	patience = 10 * time.Second // for one answer
+	patience = 10 * time.Second // that a message is held back at most
 	mostHeld = 4 << 20          // bytes
 )
 
@@ -27,9 +27,10 @@ type gate struct {
 
 	mu      sync.Mutex
 	ask     func(Line) bool // nil while nobody wants to hear
-	deaf    bool            // no answer came in time, so nobody waits until there is one again
+	deaf    bool            // no answer came in time, so nobody waits until all of them are there
 	next    uint64
-	held    []*entry // the numbers before next
+	held    []*entry    // the numbers before next
+	since   []time.Time // when they were asked about
 	size    int
 	limit   *time.Timer
 	waiting []chan struct{}
@@ -49,7 +50,7 @@ func (g *gate) hold(e *entry, message string) bool {
 	}
 	kept := *e
 	kept.text, kept.shown = bytes.Clone(e.text), bytes.Clone(e.shown)
-	g.held = append(g.held, &kept)
+	g.held, g.since = append(g.held, &kept), append(g.since, time.Now())
 	g.next++
 	if g.size += len(kept.text); len(g.held) == 1 {
 		g.watch()
@@ -62,7 +63,7 @@ func (g *gate) watch() {
 		g.limit.Stop()
 	}
 	number := g.next - uint64(len(g.held))
-	g.limit = time.AfterFunc(g.wait, func() {
+	g.limit = time.AfterFunc(g.wait-time.Since(g.since[0]), func() {
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		if len(g.held) > 0 && g.next-uint64(len(g.held)) == number {
@@ -75,14 +76,16 @@ func (g *gate) watch() {
 func (g *gate) answer(number uint64, keep bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.deaf = false
+	if number+1 == g.next {
+		g.deaf = false
+	}
 	first := g.next - uint64(len(g.held))
 	if number < first || number >= g.next {
 		return
 	}
 	for ; first <= number; first++ {
 		e := g.held[0]
-		g.held[0], g.held = nil, g.held[1:]
+		g.held[0], g.held, g.since = nil, g.held[1:], g.since[1:]
 		if g.size -= len(e.text); keep || first < number {
 			g.write(e)
 		}
@@ -103,7 +106,7 @@ func (g *gate) release() {
 }
 
 func (g *gate) settle() {
-	g.held, g.size = nil, 0
+	g.held, g.since, g.size = nil, nil, 0
 	if g.limit != nil {
 		g.limit.Stop()
 	}

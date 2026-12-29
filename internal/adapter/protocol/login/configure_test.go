@@ -166,6 +166,13 @@ func TestConfigurationErrors(t *testing.T) {
 			}
 			c.flush()
 		}, "disconnect.exceeded_packet_rate"},
+		"flood of large packets": {func(c *client) {
+			data := make([]byte, 100<<10)
+			for range maxPackets / (len(data) / packetWeight) {
+				c.add("pong", func(w *wire.Writer) { w.Raw(data) })
+			}
+			c.flush()
+		}, "disconnect.exceeded_packet_rate"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			o := options(latest)

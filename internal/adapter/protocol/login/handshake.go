@@ -54,7 +54,13 @@ func (h intention) typed() string {
 	host, query, found := strings.Cut(host, "?")
 	if found {
 		if q, _ := url.ParseQuery(query); q.Get("_o") != "" {
-			return q.Get("_o")
+			typed := q.Get("_o")
+			_, number, err := net.SplitHostPort(typed)
+			if err != nil {
+				host = typed
+			} else if _, err := strconv.ParseUint(number, 10, 16); err == nil {
+				return typed
+			}
 		}
 	}
 	return net.JoinHostPort(strings.TrimSuffix(host, "."), strconv.Itoa(int(h.port)))

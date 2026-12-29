@@ -72,6 +72,7 @@ type site struct {
 	game       *game.Game       // belongs to the tick goroutine
 	running    atomic.Bool      // ticks have begun
 	returns    atomic.Bool      // somebody asked for a restart
+	ends       atomic.Bool      // the system wants this process to end, whatever anybody has asked for
 	again      atomic.Bool      // this program starts once more in its place
 	left       atomic.Bool      // the script for a restart runs already
 	returning  atomic.Pointer[comeback]
@@ -190,6 +191,7 @@ func (s *site) obey(quit <-chan struct{}) {
 	for {
 		select {
 		case sig := <-s.terminal.signals:
+			s.ends.Store(true)
 			s.server.Stop(causeOf(sig, runtime.GOOS))
 		case <-quit:
 			return

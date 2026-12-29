@@ -34,8 +34,12 @@ func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (_ 
 	if err != nil {
 		return nil, err
 	}
-	given.visitor = nil
-	p := &Player{s: s, link: link, profile: who.Profile, brand: who.Brand, settings: who.Settings, given: given, bring: bring}
+	names := given.channels
+	if given.visitor != nil {
+		names = given.visitor.Channels()
+	}
+	given.visitor, given.channels = nil, nil
+	p := &Player{s: s, link: link, profile: who.Profile, brand: who.Brand, settings: who.Settings, given: given, bring: bring, channels: names}
 	p.ctx, p.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	p.unlisted.Store(!who.Settings.Listed)
 	if err := s.arrive(ctx, func() error { return s.enter(p, saved, given.opening) }); err != nil {
@@ -255,7 +259,7 @@ func (p *Player) Reconfigure() {
 	p.returns = true
 	p.s.leave(p, "Reconfiguring")
 	given := p.given
-	given.opening = opening
+	given.opening, given.channels = opening, p.channels
 	p.s.passes.give(p.profile.ID, p.link.Remote(), given)
 	if f := p.s.opt.Publisher.Frame(&out.Reconfigure{}); f != nil {
 		p.viewer.Queue(f)
