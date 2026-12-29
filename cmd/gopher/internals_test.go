@@ -578,6 +578,7 @@ func tryVeins(e *insider) {
 	e.command("scoreboard objectives add levels dummy")
 	e.command("execute at Alice run tp Alice ~ ~ ~30") // or she takes some of it
 	at := e.bob.feet()
+	e.command(fmt.Sprintf("tp Alice %d %d %d", at.X+30, at.Y, at.Z)) // she would take some of the experience
 	first, second := geom.BlockPos{X: at.X + 1, Y: at.Y, Z: at.Z}, geom.BlockPos{X: at.X + 1, Y: at.Y + 1, Z: at.Z}
 	for i := range int32(4) {
 		e.command(fmt.Sprintf("setblock %d %d %d minecraft:emerald_ore", first.X, first.Y+i, first.Z))
