@@ -29,15 +29,18 @@ type oldName struct {
 // start, which would not work without the JVM otherwise.
 type names struct {
 	file string
-	head string
+	data *registry.Data
 
 	mu    sync.Mutex
 	known map[oldName]string // nil until the file is read
 }
 
 func newNames(dir string, d *registry.Data) *names {
-	return &names{file: filepath.Join(dir, namesFile), head: fmt.Sprint("version ", d.Version.Data)}
+	return &names{file: filepath.Join(dir, namesFile), data: d}
 }
+
+// head is the first line of the file, because a newer version may have other names.
+func (n *names) head() string { return fmt.Sprint("version ", n.data.Version.Data) }
 
 func (n *names) find(kind port.OldKind, from int32, name string) (now string, ok bool) {
 	n.mu.Lock()
@@ -58,7 +61,7 @@ func (n *names) read() {
 	}
 	defer f.Close()
 	lines := bufio.NewScanner(f)
-	if !lines.Scan() || lines.Text() != n.head {
+	if !lines.Scan() || lines.Text() != n.head() {
 		return
 	}
 	for lines.Scan() {
@@ -93,7 +96,7 @@ func (n *names) add(kind port.OldKind, from int32, name, now string) error {
 	line := fmt.Sprintf("%d %d\t%s\t%s\n", kind, from, name, now)
 	how := os.O_APPEND | os.O_WRONLY
 	if begin {
-		line = n.head + "\n" + line
+		line = n.head() + "\n" + line
 		how = os.O_CREATE | os.O_TRUNC | os.O_WRONLY
 		if err := os.MkdirAll(filepath.Dir(n.file), 0o755); err != nil {
 			return err

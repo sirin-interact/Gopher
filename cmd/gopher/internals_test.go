@@ -398,6 +398,7 @@ func testSnooping(t *testing.T, version string) {
 		t.Error(complaint)
 	}
 	e.command("snoop grumble")
+	e.says("Grumbles from now on")
 	e.bob, e.toBob = e.enter("Bob")
 	e.says("Could not pass event PlayerLoginEvent to SnoopPlugin")
 	e.command("stop")

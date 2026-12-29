@@ -22,6 +22,9 @@ use net.minecraft.server.level.ServerPlayer
 use net.minecraft.server.network.ServerCommonPacketListenerImpl
 use net.minecraft.world.entity.Entity
 use net.minecraft.world.item.ItemStack
+use net.minecraft.world.level.chunk.ChunkAccess
+use net.minecraft.world.level.chunk.LevelChunk
+use net.minecraft.world.level.chunk.LevelChunkSection
 use org.bukkit.craftbukkit.CraftServer
 use org.bukkit.craftbukkit.entity.CraftEntity
 use org.bukkit.craftbukkit.entity.CraftLivingEntity
@@ -108,6 +111,33 @@ void detectCommandRateSpam() = Handles.nothing
 in net.minecraft.server.level.ServerChunkCache
 boolean isChunkLoaded(int, int) = LevelAccess.isChunkLoaded
 boolean hasChunk(int, int) = LevelAccess.isChunkLoaded
+ChunkAccess getChunk(int, int, net.minecraft.world.level.chunk.status.ChunkStatus, boolean) = LevelChunks.chunk
+LevelChunk getChunkNow(int, int) = LevelChunks.loaded
+LevelChunk getChunkAtIfLoadedImmediately(int, int) = LevelChunks.loaded
+java.util.concurrent.CompletableFuture getChunkFuture(int, int, net.minecraft.world.level.chunk.status.ChunkStatus, boolean) = LevelChunks.later
+void blockChanged(net.minecraft.core.BlockPos) = LevelChunks.show
+
+in ChunkAccess
+java.lang.Object lentWorld
+LevelChunkSection[] getSections() = LevelChunks.sections
+LevelChunkSection getSection(int) = LevelChunks.section
+int getHeight(net.minecraft.world.level.levelgen.Heightmap$Types, int, int) = LevelChunks.height
+
+in LevelChunk
+net.minecraft.world.level.block.state.BlockState getBlockState(net.minecraft.core.BlockPos) = LevelChunks.blockState
+net.minecraft.world.level.material.FluidState getFluidState(net.minecraft.core.BlockPos) = LevelChunks.fluidState
+net.minecraft.world.level.material.FluidState getFluidState(int, int, int) = LevelChunks.fluidState
+net.minecraft.world.level.block.state.BlockState setBlockState(net.minecraft.core.BlockPos, net.minecraft.world.level.block.state.BlockState, int) = LevelChunks.setBlockState
+net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(net.minecraft.core.BlockPos) = LevelChunks.blockEntity
+net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(net.minecraft.core.BlockPos, net.minecraft.world.level.chunk.LevelChunk$EntityCreationType) = LevelChunks.blockEntity
+java.util.Map getBlockEntities() = LevelChunks.blockEntities
+
+in LevelChunkSection
+java.lang.Object lentPlace
+net.minecraft.world.level.block.state.BlockState setBlockState(int, int, int, net.minecraft.world.level.block.state.BlockState, boolean) = LevelChunks.put
+
+in org.bukkit.craftbukkit.CraftChunk
+ChunkAccess getHandle(net.minecraft.world.level.chunk.status.ChunkStatus) = LevelChunks.of
 
 in net.minecraft.server.level.ServerPlayerGameMode
 boolean destroyBlock(net.minecraft.core.BlockPos) = PlayerAccess.destroyBlock
@@ -217,6 +247,8 @@ org.bukkit.craftbukkit.CraftWorld getWorld() = Handles.worldOf
 
 in net.minecraft.server.level.ServerLevel
 java.util.List players() = Handles.playersIn
+LevelChunk getChunkIfLoaded(int, int) = LevelChunks.loadedIn
+LevelChunk getChunkIfLoadedImmediately(int, int) = LevelChunks.loadedIn
 void levelEvent(Entity, int, net.minecraft.core.BlockPos, int) = LevelAccess.levelEvent
 void gameEvent(net.minecraft.core.Holder, net.minecraft.world.phys.Vec3, net.minecraft.world.level.gameevent.GameEvent$Context) = Newcomers.nothing
 boolean addFreshEntity(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.add

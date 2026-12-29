@@ -63,6 +63,7 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
     /** Some plugins show errors to players, and that may fail as well. */
     private void grumble() {
         grumbles = true;
+        getLogger().info("Grumbles from now on");
         getLogger().addHandler(new Handler() {
             @Override
             public void publish(LogRecord line) {
