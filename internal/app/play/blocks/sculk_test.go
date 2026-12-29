@@ -1,0 +1,328 @@
+package blocks
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
+	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+func sculkScene(t *testing.T, d *registry.Data) *scene {
+	if _, err := d.ParseState("sculk_sensor"); err != nil || len(d.GameEvents) == 0 {
+		t.Skip("no sculk")
+	}
+	s := sceneOf(t, d, "minecraft:overworld").floor()
+	s.rules["minecraft:spawn_wardens"] = 1
+	return s
+}
+
+func (s *scene) hears(what noise.Event, at pos, by being, on string) {
+	st := state(0)
+	if on != "" {
+		st = s.state(on)
+	}
+	s.b.Noise(s.l.Level, what, block.Middle(at), by, st)
+}
+
+func (s *scene) power(p pos) int { return s.b.table.Get(s.l.get(p), block.Power) }
+
+func TestSensorsHear(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sculkScene(t, d)
+		at := p3(0, 1, 0)
+		s.put(at, "sculk_sensor")
+		s.put(p3(1, 1, 0), "redstone_wire")
+		cow := s.crowd.add("cow", geom.Vec3{X: 4.5, Y: 1, Z: 0.5})
+		phase := func() string {
+			v, _ := s.data.BlockOf(s.l.get(at)).Value(s.l.get(at), "sculk_sensor_phase")
+			return v
+		}
+		s.hears(noise.Step, p3(4, 1, 0), cow, "")
+		if s.run(2); phase() != "inactive" {
+			t.Fatal("the vibration has no way to go")
+		}
+		s.until(8, "the sensor wakes up", func() bool { return phase() == "active" })
+		if n := s.power(at); n != 8 { // 15 - 15/8*4 blocks
+			t.Errorf("the power is %d", n)
+		}
+		if n := sensorMeasure(s.l, at, s.l.get(at)); n != 1 {
+			t.Errorf("a comparator reads %d", n)
+		}
+		if s.power(p3(1, 1, 0)) == 0 {
+			t.Error("the wire has no power")
+		}
+		if n, _ := s.b.Saved(s.l.Level, at).Int32("last_vibration_frequency"); n != 1 {
+			t.Errorf("it saves the frequency %d", n)
+		}
+		s.until(31, "the sensor cools down", func() bool { return phase() == "cooldown" })
+		if s.power(at) != 0 || s.power(p3(1, 1, 0)) != 0 {
+			t.Error("it still gives power")
+		}
+		s.hears(noise.Step, p3(4, 1, 0), cow, "")
+		s.until(11, "the sensor rests", func() bool { return phase() == "inactive" })
+		silent := func(what string, f func()) {
+			t.Helper()
+			f()
+			for range 12 {
+				if s.run(1); phase() != "inactive" {
+					t.Errorf("it hears %s", what)
+					s.run(45)
+					return
+				}
+			}
+		}
+		silent("what happens too far away", func() { s.hears(noise.BlockPlace, p3(9, 1, 0), cow, "stone") })
+		silent("steps on wool", func() { s.hears(noise.Step, p3(3, 1, 0), cow, "white_wool") })
+		silent("somebody who sneaks", func() { s.crowd.sneaks = true; s.hears(noise.Step, p3(3, 1, 0), cow, ""); s.crowd.sneaks = false })
+		silent("a spectator", func() {
+			s.crowd.hushed = true
+			s.hears(noise.BlockPlace, p3(3, 1, 0), cow, "stone")
+			s.crowd.hushed = false
+		})
+		silent("another sensor", func() { s.hears(noise.SensorClicks, p3(3, 1, 0), cow, "") })
+		silent("what is behind wool", func() {
+			s.fill(p3(2, 1, -2), p3(2, 3, 2), "white_wool")
+			s.hears(noise.BlockPlace, p3(4, 1, 0), cow, "stone")
+		})
+		s.fill(p3(2, 1, -2), p3(2, 3, 2), "air")
+		s.crowd.sneaks = true
+		s.hears(noise.BlockOpen, p3(4, 1, 0), cow, "")
+		s.crowd.sneaks = false
+		s.until(8, "it hears a door", func() bool { return phase() == "active" })
+		if n := sensorMeasure(s.l, at, s.l.get(at)); n != 10 {
+			t.Errorf("a door has the frequency %d", n)
+		}
+		s.put(at, "air")
+		if s.l.spread(s.b.noises[noise.Step], block.Middle(at), cow, 0); s.l.noises() {
+			t.Error("somebody still listens")
+		}
+	})
+}
+
+// Everything that players do near a sensor reaches it through the blocks themselves.
+func TestBlocksMakeNoise(t *testing.T) {
+	s := sculkScene(t, readyVersion(t))
+	at := p3(0, 1, 0)
+	s.put(at, "sculk_sensor")
+	p := s.player()
+	p.creative = true
+	frequency := func(what string, want int32, f func()) {
+		t.Helper()
+		f()
+		d := s.l.dataAt(at).(*sculk)
+		for range 10 {
+			if s.run(1); s.b.table.Get(s.l.get(at), block.Phase) == block.PhaseActive {
+				if d.frequency != want {
+					t.Errorf("%s has the frequency %d, want %d", what, d.frequency, want)
+				}
+				s.run(45)
+				return
+			}
+		}
+		t.Errorf("%s makes no noise", what)
+	}
+	s.put(p3(3, 1, 0), "oak_door[half=lower]")
+	s.put(p3(3, 2, 0), "oak_door[half=upper]")
+	s.put(p3(0, 1, 3), "lever[face=floor]")
+	s.put(p3(0, 1, -3), "chest")
+	s.run(60)
+	click := func(p pos) *Click { return &Click{Side: geom.Up} }
+	use := func(at pos) func() {
+		return func() {
+			c := click(at)
+			c.By = p
+			done := s.b.acting(p.body, at)
+			s.l.click(at, c)
+			done()
+		}
+	}
+	frequency("opening a door", 10, use(p3(3, 1, 0)))
+	frequency("closing a door", 9, use(p3(3, 1, 0)))
+	frequency("a lever that goes on", 10, use(p3(0, 1, 3)))
+	frequency("a lever that goes off", 9, use(p3(0, 1, 3)))
+	frequency("a broken block", 12, func() { s.b.breakBy(p, p3(0, 1, -3)) })
+	frequency("an explosion", 15, func() {
+		s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: 5.5, Y: 2.5, Z: 0.5}, Power: 0.1, Spares: true})
+	})
+}
+
+// vandal breaks things in the middle of what sculk hears.
+type vandal struct {
+	Quiet
+	hearing, blooming func()
+}
+
+func (vandal) Wants() Frequent { return Hearings }
+func (v *vandal) Hearing(Place, registry.ID, being) bool {
+	v.hearing()
+	return true
+}
+func (v *vandal) Becoming(Place, state, Reason, pos) bool {
+	if f := v.blooming; f != nil {
+		v.blooming = nil
+		f()
+	}
+	return true
+}
+
+func TestSensorsGoWhileOthersHear(t *testing.T) {
+	v := &vandal{}
+	s := sceneOf(t, readyVersion(t), "minecraft:overworld", func(e *Env) { e.Listener = v }).floor()
+	for x := int32(1); x < 6; x++ {
+		s.put(p3(x, 1, 1), "sculk_sensor")
+	}
+	n := 0
+	v.hearing = func() {
+		if n++; n == 2 {
+			for x := int32(1); x < 5; x++ {
+				s.put(p3(x, 1, 1), "stone")
+			}
+			s.hears(noise.BlockPlace, p3(3, 1, 3), nil, "stone")
+		}
+	}
+	s.b.hot = Hearings
+	s.hears(noise.BlockPlace, p3(3, 1, 3), nil, "stone")
+	s.until(10, "the last one wakes up", func() bool { return s.power(p3(5, 1, 1)) != 0 })
+	if len(s.l.ears[geom.ChunkPos{}]) != 1 {
+		t.Errorf("%d of them still listen", len(s.l.ears[geom.ChunkPos{}]))
+	}
+}
+
+func TestBrokenSensorsHearNothing(t *testing.T) {
+	s := sculkScene(t, readyVersion(t))
+	at := p3(0, 1, 0)
+	s.put(at, "sculk_sensor")
+	s.put(p3(2, 1, 0), "sculk_sensor")
+	s.hears(noise.BlockPlace, p3(6, 1, 0), nil, "stone")
+	s.run(2)
+	s.b.breakBy(s.player(), at)
+	s.put(at, "air")
+	s.hears(noise.BlockPlace, p3(6, 1, 0), nil, "stone")
+	s.until(10, "the other one wakes up", func() bool { return s.power(p3(2, 1, 0)) != 0 })
+	if len(s.l.stirred) != 0 {
+		t.Errorf("something is on its way to %d sensors", len(s.l.stirred))
+	}
+}
+
+func TestCatalystsWakeUpWhileOthersSpread(t *testing.T) {
+	v := &vandal{}
+	s := sceneOf(t, readyVersion(t), "minecraft:overworld", func(e *Env) { e.Listener = v }).floor()
+	s.put(p3(0, 1, 0), "sculk_catalyst")
+	s.put(p3(12, 1, 0), "sculk_catalyst")
+	v.blooming = func() { s.b.Dies(s.l.Level, geom.Vec3{X: 12.5, Y: 1, Z: 2.5}, 5) }
+	s.b.Dies(s.l.Level, geom.Vec3{X: 0.5, Y: 1, Z: 2.5}, 5)
+	s.run(1)
+	if v.blooming != nil {
+		t.Fatal("nothing spreads")
+	}
+	s.run(3)
+	if !s.l.isVein(s.l.get(p3(12, 1, 2))) && !s.l.isSculk(s.l.get(p3(12, 0, 2))) {
+		t.Errorf("the second catalyst does nothing, there is %s", s.text(p3(12, 1, 2)))
+	}
+}
+
+func TestCalibratedSensorsChoose(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sculkScene(t, d)
+		at := p3(0, 1, 0)
+		s.put(at, "calibrated_sculk_sensor[facing=north]")
+		// Its input is at the back. Steps have the frequency 1.
+		s.put(p3(0, 1, 1), "redstone_wire[power=2]")
+		cow := s.crowd.add("cow", geom.Vec3{X: 12.5, Y: 1, Z: 0.5})
+		s.l.world.Set(p3(0, 1, 1), s.state("redstone_wire[power=2,north=side,south=side]"))
+		s.hears(noise.Step, p3(12, 1, 0), cow, "")
+		if s.run(20); s.power(at) != 0 {
+			t.Fatal("it hears another frequency than the one it is set to")
+		}
+		s.l.world.Set(p3(0, 1, 1), s.state("redstone_wire[power=1,north=side,south=side]"))
+		s.hears(noise.Step, p3(12, 1, 0), cow, "")
+		s.until(20, "the sensor wakes up", func() bool { return s.power(at) != 0 })
+		if n := s.power(at); n != 4 { // 15 - 15/16*12 blocks
+			t.Errorf("the power is %d", n)
+		}
+		if n := s.l.weak(at, geom.North); n != 0 {
+			t.Errorf("its front gives the power %d", n)
+		}
+		s.until(11, "it cools down", func() bool { return s.power(at) == 0 })
+	})
+}
+
+func TestShriekersWarn(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sculkScene(t, d)
+		s.put(p3(0, 1, 0), "sculk_sensor")
+		s.put(p3(4, 1, 0), "sculk_shrieker[can_summon=true]")
+		s.put(p3(-4, 1, 0), "sculk_shrieker[can_summon=false]")
+		shrieks := func(p pos) bool { return s.b.table.Is(s.l.get(p), block.Shrieking) }
+		cow, player := s.crowd.add("cow", geom.Vec3{Y: 1, Z: 3.5}), s.crowd.add("player", geom.Vec3{X: 0.5, Y: 1, Z: 3.5})
+		s.hears(noise.Step, p3(0, 1, 3), cow, "")
+		if s.run(20); shrieks(p3(4, 1, 0)) {
+			t.Fatal("a cow makes it shriek")
+		}
+		s.run(40)
+		s.hears(noise.Step, p3(0, 1, 3), player, "")
+		s.until(20, "both shriek", func() bool { return shrieks(p3(4, 1, 0)) && shrieks(p3(-4, 1, 0)) })
+		if s.crowd.warned != 1 || len(s.crowd.darkened) != 0 {
+			t.Fatalf("%d warnings, %v answers", s.crowd.warned, s.crowd.darkened)
+		}
+		if n, _ := s.b.Saved(s.l.Level, p3(4, 1, 0)).Int32("warning_level"); n != 1 {
+			t.Errorf("it saves the level %d", n)
+		}
+		s.until(91, "they are silent", func() bool { return !shrieks(p3(4, 1, 0)) && !shrieks(p3(-4, 1, 0)) })
+		if !slices.Equal(s.crowd.darkened, []int32{1}) {
+			t.Errorf("the answers are %v", s.crowd.darkened)
+		}
+	})
+}
+
+func TestCatalystsSpreadSculk(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sculkScene(t, d)
+		at := p3(0, 1, 0)
+		s.put(at, "sculk_catalyst")
+		if s.b.Dies(s.l.Level, geom.Vec3{X: 20, Y: 1}, 5) {
+			t.Fatal("it takes experience from afar")
+		}
+		if !s.b.Dies(s.l.Level, geom.Vec3{X: 3.5, Y: 1, Z: 0.5}, 20) || !s.b.table.Is(s.l.get(at), block.Bloom) {
+			t.Fatal("it takes no experience")
+		}
+		saved := s.b.Saved(s.l.Level, at)
+		if list, _ := saved.List("cursors"); list.Len() != 1 {
+			t.Fatalf("it saves %s", nbt.Format(saved))
+		}
+		s.run(1)
+		if !s.l.isVein(s.l.get(p3(3, 1, 0))) {
+			t.Errorf("there is %s where somebody has died", s.text(p3(3, 1, 0)))
+		}
+		s.run(1500)
+		count := map[string]int{}
+		for x := int32(-20); x <= 20; x++ {
+			for z := int32(-20); z <= 20; z++ {
+				for y := int32(0); y <= 3; y++ {
+					count[s.name(p3(x, y, z))]++
+				}
+			}
+		}
+		if n := count["sculk"]; n < 5 || n > 20 {
+			t.Errorf("20 points make %d blocks of sculk", n)
+		}
+		if count["sculk_vein"] == 0 {
+			t.Error("no veins")
+		}
+		if len(s.l.seething) != 0 {
+			t.Errorf("%d charges never end", len(s.l.dataAt(at).(*catalyst).charges))
+		}
+		if s.b.table.Is(s.l.get(at), block.Bloom) {
+			t.Error("it blooms for ever")
+		}
+		// What it saves goes on after a restart.
+		again := readCatalyst(s.b, saved).(*catalyst)
+		if len(again.charges) != 1 || again.charges[0].points != 20 {
+			t.Errorf("it reads %+v", again.charges)
+		}
+	})
+}

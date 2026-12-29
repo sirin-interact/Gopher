@@ -5,6 +5,8 @@ import (
 	"math"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/machine"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -145,6 +147,7 @@ func (s *Entities) climbOn(rider, vehicle *entity.Entity, may func(rider, vehicl
 	}
 	s.mount(rider, vehicle)
 	s.sit(s.roomOf(vehicle), vehicle)
+	s.noise(rider, noise.Mount)
 	return true
 }
 
@@ -243,6 +246,7 @@ func (s *Entities) Dismount(rider *entity.Entity) bool {
 	if p, ok := rider.Logic.(*Player); ok {
 		p.put = true
 	}
+	s.noise(rider, noise.Dismount)
 	return true
 }
 
@@ -612,6 +616,7 @@ func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw flo
 		return nil
 	}
 	s.enter(e, l)
+	s.noise(e, noise.Place)
 	return e
 }
 
@@ -634,6 +639,10 @@ func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 		case "MinecartHopper":
 			enabled, known := c.Bool("Enabled")
 			x.sucks, x.halted = x.cargo != nil, known && !enabled
+		case "MinecartCommandBlock":
+			m := machine.Read(c)
+			x.order = &m
+			s.showOrder(e, x)
 		case "MinecartTNT":
 			x.bomb = &bomb{fuse: number(c, "fuse", unlit), power: decimal(c, "explosion_power", bombPower), factor: decimal(c, "explosion_speed_factor", 1)}
 		}

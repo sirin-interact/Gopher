@@ -1,5 +1,3 @@
-commands:
-  silent-commandblock-console: false
 settings:
   debug: false
   log-named-deaths: true

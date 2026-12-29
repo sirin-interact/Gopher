@@ -165,6 +165,12 @@ type GameRule struct {
 	Default, Min, Max int32
 }
 
+// GameEvent is something that sculk may hear.
+type GameEvent struct {
+	Radius    int32 // blocks
+	Frequency uint8 // that sensors give as a signal, 0 for what is no vibration
+}
+
 // EffectType is a status effect. Rhythms holds the ticks between two times it works, by level, 0 where it does not work by itself.
 type EffectType struct {
 	Harmful, Instant bool
@@ -200,6 +206,7 @@ type Data struct {
 	Categories   []Category
 	Attributes   []Attribute
 	GameRules    []GameRule
+	GameEvents   []GameEvent // by id of minecraft:game_event
 	Reg          map[key.Key]*Registry
 	Tags         map[key.Key]map[key.Key][]ID // registry, tag, sorted ids
 	Enums        map[string][]string          // wire enum name, constant names by ordinal

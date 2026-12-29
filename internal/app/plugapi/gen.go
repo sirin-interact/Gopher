@@ -194,6 +194,12 @@ type MapCrowd struct {
 	Players []int32
 }
 
+type SenderBlock struct {
+	W     int32
+	Block geom.BlockPos
+	Name  text.Text
+}
+
 type Err uint8
 
 const (
@@ -1277,6 +1283,7 @@ type Core interface {
 	MapPut(info MapInfo, pixels []byte) error                                                                                   // op 607, main
 	MapLast() (int32, error)                                                                                                    // op 608, sync
 	MapCrowds() ([]MapCrowd, error)                                                                                             // op 609, sync
+	SenderBlock(sender int32) (*SenderBlock, error)                                                                             // op 610, sync
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -1618,7 +1625,8 @@ func (Unsupported) MapCover(int32, uint8, bool) error             { return ErrUn
 func (Unsupported) MapPaint(int32, int32, uint8, uint8, uint8, uint8, []byte, bool, []MapMark) error {
 	return ErrUnsupported
 }
-func (Unsupported) PlayerMap(int32, int32) error           { return ErrUnsupported }
-func (Unsupported) MapPut(MapInfo, []byte) error           { return ErrUnsupported }
-func (Unsupported) MapLast() (ret int32, err error)        { return ret, ErrUnsupported }
-func (Unsupported) MapCrowds() (ret []MapCrowd, err error) { return ret, ErrUnsupported }
+func (Unsupported) PlayerMap(int32, int32) error                    { return ErrUnsupported }
+func (Unsupported) MapPut(MapInfo, []byte) error                    { return ErrUnsupported }
+func (Unsupported) MapLast() (ret int32, err error)                 { return ret, ErrUnsupported }
+func (Unsupported) MapCrowds() (ret []MapCrowd, err error)          { return ret, ErrUnsupported }
+func (Unsupported) SenderBlock(int32) (ret *SenderBlock, err error) { return ret, ErrUnsupported }

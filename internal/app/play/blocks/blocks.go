@@ -10,6 +10,8 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/machine"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -36,10 +38,11 @@ type Env struct {
 	Sky      Sky
 	Audience Audience
 	Beings   Beings
-	Spoils   Spoils   // nil when blocks never leave anything behind
-	Flora    Flora    // nil when saplings and mushrooms never become big
-	Goods    Goods    // nil when containers stay empty
-	Listener Listener // nil when nobody listens
+	Spoils   Spoils         // nil when blocks never leave anything behind
+	Flora    Flora          // nil when saplings and mushrooms never become big
+	Goods    Goods          // nil when containers stay empty
+	Listener Listener       // nil when nobody listens
+	Machines machine.Runner // runs the commands in blocks
 	Log      Logger
 	// Active tells in which loaded chunks blocks tick. Nil stands for all of them. Workers call it too.
 	Active func(*tick.Level, geom.ChunkPos) bool
@@ -115,6 +118,14 @@ type Beings interface {
 	// the stack, and false when this kind has nothing to do here.
 	Dispense(at Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool)
 	PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool
+	// Thunder lets lightning of a thunderstorm strike. rod says whether that is on top of a lightning rod.
+	Thunder(l *tick.Level, at geom.BlockPos, rod bool)
+	// PlayerBehind returns the player who is to blame for what an entity does, or 0.
+	PlayerBehind(*entity.Entity) entity.ID
+	// Warn makes a shrieker warn a player and those around, and returns how often they have been. It fails when it is too soon.
+	Warn(l *tick.Level, at geom.BlockPos, who *entity.Entity) (level int32, ok bool)
+	// Darken is the answer to that: darkness, a sound from the deep, and a warden in the end.
+	Darken(l *tick.Level, at geom.BlockPos, level int32)
 	// Signal returns what a comparator reads from the item frame in a block that looks to a side, or -1 without one.
 	Signal(l *tick.Level, at geom.BlockPos, side geom.Face) int
 	// Dislodge takes something off its wall. It returns false for everything that does not hang.
@@ -138,6 +149,7 @@ type Being struct {
 	Weighs   bool    // presses plates and strings
 	BlastOff bool    // explosions do nothing to it
 	Creative bool    // plays in creative mode
+	Noisy    bool    // sculk hears it
 	Firm     float64 // share of the push of an explosion it resists
 }
 
@@ -158,6 +170,8 @@ type Items interface {
 	// Imprint returns what a stack carries for the block entity it becomes, such as a name or the content of a shulker
 	// box, in the saved form of the block entity. Nil stands for nothing. With bare set, raw data of a block entity is left out.
 	Imprint(s item.Stack, bare bool) *nbt.Compound
+	// Properties returns what a stack says about the state of its block, such as the level of a light. Nil stands for nothing.
+	Properties(s item.Stack) *nbt.Compound
 	// Washed returns a dyed thing without its color, and reports false for everything else.
 	Washed(item.Stack) (item.Stack, bool)
 }
@@ -196,17 +210,22 @@ type Change struct {
 
 // Blocks is the state of the package.
 type Blocks struct {
-	env    Env
-	data   *registry.Data
-	table  *block.Table
-	kinds  []kind // by block
-	tags   tags
-	known  known
-	sounds sounds
-	levels []*level // by level index
-	gone   *level   // stands in for those that were removed
-	rand   *rand.Rand
-	shapes *entity.Shapes
+	env               Env
+	data              *registry.Data
+	table             *block.Table
+	kinds             []kind // by block
+	tags              tags
+	known             known
+	drives            [len(driveBlocks)]registry.ID // the kinds of command blocks
+	deed              deed
+	noises            noise.IDs       // game events
+	audible, stealthy []bool          // game events that sensors hear, and those that sneaking avoids
+	echoes            [15]registry.ID // of amethyst, by frequency
+	sounds            sounds
+	levels            []*level // by level index
+	gone              *level   // stands in for those that were removed
+	rand              *rand.Rand
+	shapes            *entity.Shapes
 
 	fitsInBox            func(item.Stack) bool
 	hanging              []registry.ID // by item: the block for walls
@@ -216,6 +235,8 @@ type Blocks struct {
 	buds                 [4]state // of amethyst, the smallest first
 	meadow               []state  // flowers that sprout from bone meal
 	older                []registry.ID
+	younger              []registry.ID // what older leads from
+	waxed                []bool
 	agedness             []uint8  // of copper, 1 for new, 0 for everything else
 	dyes                 []string // names of the colors
 	vegetation           block.Set
@@ -255,6 +276,7 @@ func New(env Env) (*Blocks, error) {
 	}
 	b.findTags()
 	b.findSounds()
+	b.learnNoises()
 	b.learnKinds()
 	b.learnReactions()
 	return b, nil
@@ -262,7 +284,7 @@ func New(env Env) (*Blocks, error) {
 
 // AddLevel makes blocks of l live. The engine must know the level already.
 func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
-	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}}
+	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}, ears: map[geom.ChunkPos][]*ear{}, audience: map[geom.ChunkPos]bool{}}
 	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.active, lvl.runBlock, lvl.runFluid, lvl.addLying
 	lvl.learn()
 	if lvl.obey(Usual()); b.env.Settings != nil {
@@ -308,6 +330,7 @@ func (b *Blocks) Install(e Engine, workers int) {
 	e.AddCommit(tick.BlockEvents, system{"block events", b.runBlockEvents})
 	e.AddCommit(tick.Entities, system{"falling blocks", b.runBodies})
 	e.AddCommit(tick.BlockEntities, system{"block entities", b.runBlockEntities})
+	e.AddCommit(tick.BlockEntities, system{"vibrations", b.runVibrations})
 }
 
 type system struct {

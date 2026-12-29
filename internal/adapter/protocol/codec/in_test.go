@@ -168,7 +168,7 @@ func TestGoldenPacketsDecode(t *testing.T) {
 func TestIgnoredPackets(t *testing.T) {
 	later := map[string]int32{"set_game_rule": 775, "spectator_action": 776}
 	newest := []string{"block_entity_tag_query", "bundle_item_selected", "change_difficulty", "change_game_mode", "chat_ack", "chat_session_update",
-		"debug_subscription_request", "edit_book", "entity_tag_query", "jigsaw_generate", "lock_difficulty", "paddle_boat", "set_command_block", "set_command_minecart", "set_game_rule",
+		"debug_subscription_request", "edit_book", "entity_tag_query", "jigsaw_generate", "lock_difficulty", "paddle_boat", "set_game_rule",
 		"set_jigsaw_block", "set_structure_block", "set_test_block", "spectator_action", "teleport_to_entity", "test_instance_block_action"}
 	for _, r := range releases {
 		var got []string

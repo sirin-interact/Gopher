@@ -55,6 +55,7 @@ public final class EntityKinds {
         TRAITS.put("Painting", ThingTraits.OfPainting.class);
         TRAITS.put("Hanging", ThingTraits.Hanging.class);
         TRAITS.put("ArmorStand", ThingTraits.OfArmorStand.class);
+        TRAITS.put("LightningStrike", ThingTraits.OfLightning.class);
         TRAITS.put("TNTPrimed", ThingTraits.OfTnt.class);
         TRAITS.put("EnderCrystal", ThingTraits.OfCrystal.class);
         TRAITS.put("Boat", ThingTraits.OfBoat.class);

@@ -3,6 +3,7 @@ package blocks
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -305,6 +306,7 @@ func (l *level) breakBlown(x *explosion) {
 }
 
 func (l *level) showBlast(x *explosion, pushed map[entity.ID]geom.Vec3) {
+	l.noise(noise.Explode, x.at, x.source, 0)
 	m := &l.b.messages.blast
 	m.At, m.Radius, m.Blocks = x.at, x.power, int32(len(x.broken))
 	name := l.b.small

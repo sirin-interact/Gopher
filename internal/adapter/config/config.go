@@ -47,6 +47,7 @@ type Config struct {
 	Properties
 	Global
 	Aliases       map[string][]string // of commands.yml
+	VanillaOrders []string            // commands of the game that command blocks run although a plugin has one of the same name, * for all
 	UserCacheFile string
 
 	opt        Options

@@ -86,6 +86,7 @@ func (stacks) Bottled() item.Stack                      { return item.Stack{} }
 func (stacks) IsWater(item.Stack) bool                  { return false }
 func (stacks) FitsInBox(item.Stack) bool                { return true }
 func (stacks) Imprint(item.Stack, bool) *nbt.Compound   { return nil }
+func (stacks) Properties(item.Stack) *nbt.Compound      { return nil }
 func (stacks) Washed(s item.Stack) (item.Stack, bool)   { return s, false }
 
 type hall struct {
