@@ -17,7 +17,7 @@ import java.util.Set;
  * What the official classes of an older version have in another way than those of the newest one, for which this package
  * and grafts.txt are written. Each version has a file with what the next one changed, so a new version needs only one.
  */
-final class Differences {
+public final class Differences {
     /** The newest comes first and has no file. */
     static final List<String> VERSIONS = List.of("26.4.1", "26.3", "26.2", "26.1.2", "1.21.11");
     private static final String FOLDER = "/gopher/nms/older/";
@@ -36,6 +36,11 @@ final class Differences {
 
     static Differences here() {
         return HERE;
+    }
+
+    /** The start of the names of CraftBukkit on Spigot, or null when Spigot has no names of its own in this version. */
+    public static String spigotPlace() {
+        return HERE.spigot;
     }
 
     /** A version that is not in the list is taken for the newest one. */

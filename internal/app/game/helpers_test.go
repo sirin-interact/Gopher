@@ -75,6 +75,7 @@ func usualWorld() World {
 
 // disk is what survives a restart.
 type disk struct {
+	home    *world.Dimension // stays here, while the server changes levels.Info
 	data    *registry.Data
 	end     bool // it has the End
 	haste   int  // how many times as fast as usual ticks follow each other, 0 for 1
@@ -150,6 +151,7 @@ func newDisk(data *registry.Data) *disk {
 	d := &disk{data: data, lists: session.Access{Ops: &fake.Access{}, Whitelist: &fake.Access{}, Bans: &fake.Access{}, AddressBans: &fake.Access{}}}
 	d.chunks.images, d.chunks.mobs = map[geom.ChunkPos]*world.Image{}, map[geom.ChunkPos][]*nbt.Compound{}
 	d.levels.Info = port.LevelInfo{Raw: nbt.NewCompound().PutBool("initialized", false), Spawn: geom.BlockPos{X: 8, Y: 0, Z: 8}, Dimensions: []*world.Dimension{d.dimension(overworld), d.dimension("minecraft:the_nether")}}
+	d.home = d.levels.Info.Dimensions[0]
 	if _, err := d.levels.Open(context.Background()); err != nil {
 		panic(err)
 	}
@@ -169,13 +171,13 @@ func (d *disk) dimension(name key.Key) *world.Dimension {
 }
 
 func (d *disk) put(name key.Key, c *nbt.Compound) {
-	if err := d.levels.PutSaved(d.levels.Info.Dimensions[0], name, c); err != nil {
+	if err := d.levels.PutSaved(d.home, name, c); err != nil {
 		panic(err)
 	}
 }
 
 func (d *disk) saved(name key.Key) *nbt.Compound {
-	c, err := d.levels.Saved(d.levels.Info.Dimensions[0], name)
+	c, err := d.levels.Saved(d.home, name)
 	if err != nil {
 		panic(err)
 	}
