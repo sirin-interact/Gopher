@@ -14,7 +14,11 @@ import (
 // opening makes the use function of blocks that show a window without content of their own.
 func opening(kind WindowKind) func(*level, pos, state, *Click) result {
 	return func(l *level, p pos, s state, c *Click) result {
-		c.By.Open(l.place(p, s), Window{Kind: kind})
+		w := Window{Kind: kind}
+		if kind == Beacon {
+			w.Entities[0] = l.entity(p) // which may have a lock and a name
+		}
+		c.By.Open(l.place(p, s), w)
 		return done
 	}
 }

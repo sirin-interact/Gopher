@@ -145,7 +145,7 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 	if screen == nil {
 		return
 	}
-	if w.Kind == blocks.Container {
+	if w.Kind == blocks.Container || w.Kind == blocks.Beacon {
 		for i, e := range w.Entities {
 			if e == nil {
 				continue
