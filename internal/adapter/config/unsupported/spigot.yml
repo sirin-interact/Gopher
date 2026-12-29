@@ -1,7 +1,3 @@
-commands:
-advancements:
-  disable-saving: false
-  disabled: [minecraft:story/disabled]
 settings:
   debug: false
   log-named-deaths: true

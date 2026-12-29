@@ -125,8 +125,15 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	} else {
 		fresh.Extra.Delete(passengers)
 	}
-	if was, now := LivingOf(e), LivingOf(fresh); was != nil && now != nil && was.listed == e {
-		now.listed = e
+	if was, now := LivingOf(e), LivingOf(fresh); was != nil && now != nil {
+		if was.listed == e {
+			now.listed = e
+		}
+		now.pause, now.lastHurt, now.lastPain, now.scared = was.pause, was.lastHurt, was.lastPain, was.scared
+		now.attacker, now.byPlayer, now.blamedAt = was.attacker, was.byPlayer, was.blamedAt
+	}
+	if was, ok := e.Logic.(*Mob); ok {
+		fresh.Logic.(*Mob).mind = was.mind
 	}
 	if was, now := cargoOf(e), cargoOf(fresh); was != nil && now != nil {
 		now.takeOver(s, was)
@@ -139,6 +146,7 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 			now.rocket.pulls = was.rocket.pulls
 		}
 	}
+	led, _ := e.Extra.Get(savedLead)
 	e.Logic, e.Extra, e.Tags = fresh.Logic, fresh.Extra, fresh.Tags
 	edit(e, func(b *entity.Body) {
 		if b.Size = fresh.Body.Size; fresh.Body.Hold != nil {
@@ -152,6 +160,13 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		}
 		if x, ok := e.Logic.(bound); ok {
 			x.bind(s, l, e.ID)
+		}
+		if now, _ := e.Extra.Get(savedLead); !nbt.Equal(led, now) {
+			r := s.roomOf(e)
+			if s.untie(r, e, false); now != nil {
+				e.Extra.Put(savedLead, now)
+				s.remindLead(r, e)
+			}
 		}
 	}
 	return nil
