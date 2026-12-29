@@ -3,7 +3,6 @@ bug-report-link: ''
 enable-code-of-conduct: false
 enable-legacy-status: true
 enable-query: false
-function-permission-level: 2
 initial-disabled-packs: ''
 initial-enabled-packs: vanilla
 key-rotation-period-seconds: 60

@@ -57,6 +57,11 @@ func TestInventories(t *testing.T) {
 		} else if _, err := core.ViewOpen(c.id, odd, text.Plain("")); err == nil {
 			t.Error("7 slots fit into no window")
 		}
+		for _, menu := range []int32{int32(r.data.ID(menuRegistry, "minecraft:lectern")), int32(r.data.ID(menuRegistry, "minecraft:jukebox"))} {
+			one, _ := core.InvCreate(1, menu, text.Plain(""))
+			_, err = core.ViewOpen(c.id, one, text.Plain(""))
+			r.wantErr("a window with other slots", err, ErrState)
+		}
 		if err := core.InvFree(id); err != nil {
 			t.Error(err)
 		}

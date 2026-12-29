@@ -114,7 +114,7 @@ func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *term
 			if err != nil {
 				return err
 			}
-			if s.data, err = loadData(s.pack, s.log); err != nil {
+			if s.data, err = loadData(s.pack, levelDir(s.settings), s.log); err != nil {
 				return err
 			}
 			for _, name := range raiseLimits(s.data, settings.Highest) {

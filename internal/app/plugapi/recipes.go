@@ -193,6 +193,7 @@ func (o ops) RecipeAdd(name string, form any) error {
 	if err := add(); err != nil {
 		return fmt.Errorf("%w: %w", ErrArgument, err)
 	}
+	o.api.recipesChanged()
 	return nil
 }
 
@@ -203,5 +204,6 @@ func (o ops) RecipeRemove(name string) error {
 	if !o.api.game.Recipes.Remove(key.Key(name)) {
 		return fmt.Errorf("%w: no recipe %q", ErrArgument, name)
 	}
+	o.api.recipesChanged()
 	return nil
 }

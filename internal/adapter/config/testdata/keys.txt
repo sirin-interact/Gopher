@@ -22,6 +22,7 @@ honoured server.properties motd changed
 honoured server.properties network-compression-threshold 257
 honoured server.properties online-mode false
 honoured server.properties op-permission-level 3
+honoured server.properties function-permission-level 3
 honoured server.properties player-idle-timeout 1
 honoured server.properties rcon.password word
 honoured server.properties rcon.port 25576
@@ -43,6 +44,9 @@ honoured server.properties chat-spam-threshold-seconds 3
 honoured server.properties command-spam-threshold-seconds 3
 honoured server.properties rate-limit 3
 honoured server.properties prevent-proxy-connections true
+honoured global advancements.disable-saving true
+honoured global advancements.disabled [a:b]
+honoured global advancements.strict-dimension-check true
 honoured global anticheat.moved-too-quickly-multiplier 3
 honoured global anticheat.moved-wrongly-threshold 3
 honoured global chunk-loading-basic.player-max-chunk-send-rate 3

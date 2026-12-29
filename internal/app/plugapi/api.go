@@ -62,6 +62,8 @@ type Game struct {
 	Statistic func(p *entities.Player, kind, name key.Key) int32
 	// SetStatistic reports false for a statistic that the version does not have.
 	SetStatistic func(p *entities.Player, kind, name key.Key, value int32) bool
+	// RecipesChanged hears that plugins have changed Recipes; may be nil.
+	RecipesChanged func()
 
 	Atlas  *cartography.Atlas // nil when there are no maps
 	Boards *boards.Boards
@@ -276,12 +278,19 @@ func (a *API) Reset() {
 	}
 	if a.game.Recipes != nil {
 		a.game.Recipes.Restore()
+		a.recipesChanged()
 	}
 	a.game.Boards.Reset()
 	if a.game.Atlas != nil {
 		a.game.Atlas.Reset()
 	}
 	a.forget()
+}
+
+func (a *API) recipesChanged() {
+	if tell := a.game.RecipesChanged; tell != nil {
+		tell()
+	}
 }
 
 func (a *API) forget() {
