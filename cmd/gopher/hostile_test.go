@@ -3,10 +3,12 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"math/rand/v2"
 	"net"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -25,13 +27,12 @@ const oldest = "1.21.11"
 type villain struct {
 	*running
 	*rand.Rand
-	name  string
-	self  *client.Bot
-	kicks map[string]int
+	name string
+	self *client.Bot
 }
 
 func (r *running) villain(name string) *villain {
-	v := &villain{running: r, Rand: rand.New(rand.NewPCG(1, uint64(len(name)))), name: name, kicks: map[string]int{}}
+	v := &villain{running: r, Rand: rand.New(rand.NewPCG(1, uint64(len(name)))), name: name}
 	v.enter()
 	r.Cleanup(func() { v.self.Close() })
 	return v
@@ -63,7 +64,9 @@ func (v *villain) send(packet string, body func(*wire.Writer)) {
 	if why := v.self.Err(); why != nil {
 		err = why
 	}
-	v.kicks[err.Error()]++
+	if lost := errors.As(err, new(net.Error)) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF); !lost && !errors.As(err, new(*client.Kicked)) {
+		v.Errorf("%s does not understand the server: %v", v.name, err)
+	}
 	v.enter()
 }
 
@@ -341,7 +344,12 @@ func TestHostileClients(t *testing.T) {
 				t.Run("protocollib", func(t *testing.T) {
 					with := *k
 					with.args = hostOptions
-					testHostilePackets(t, &with, with.pluginFolder(t, "gamemode=creative\nmax-players=200\ndifficulty=peaceful\n", jars+"/protocollib.jar"))
+					dir := with.pluginFolder(t, "gamemode=creative\nmax-players=200\ndifficulty=peaceful\n", filepath.Join(jars, "protocollib.jar"))
+					stats := filepath.Join(dir, "plugins", "bStats")
+					if err := errors.Join(os.MkdirAll(stats, 0o755), os.WriteFile(filepath.Join(stats, "config.yml"), []byte("enabled: false\n"), 0o644)); err != nil {
+						t.Fatal(err)
+					}
+					testHostilePackets(t, &with, dir)
 				})
 			}
 		})
@@ -401,16 +409,11 @@ func testHostilePackets(t *testing.T, k *kit, dir string) {
 	}
 	r.command("stop")
 	r.wantEnd(exitOK)
-	for why := range v.kicks {
-		if !strings.Contains(why, "kicked: ") && !strings.Contains(why, "read: ") && !strings.Contains(why, "write: ") {
-			t.Errorf("Mallory does not understand the server: %s", why)
-		}
-	}
 	if n := len(r.output()); n > 1<<20 {
 		t.Errorf("one client has filled the log with %d bytes", n)
 	}
 	for line := range strings.Lines(r.output()) {
-		// ProtocolLib lets the classes of the game complain about it on every server
+		// the classes of the game say the second one while ProtocolLib starts
 		if strings.Contains(line, " ERROR]: ") && !strings.Contains(line, "No data fixer registered for ") {
 			t.Errorf("the server said %s", line)
 		}
