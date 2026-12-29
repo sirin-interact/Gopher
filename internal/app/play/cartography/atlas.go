@@ -85,8 +85,9 @@ type Atlas struct {
 	byBody  map[entity.ID]*Reader
 	frames  []*frame
 	framed  map[*entity.Entity]*frame
-	last    int32 // number of the last map that was made
-	counted bool  // the last number is not in its file
+	last    int32  // number of the last map that was made
+	counted bool   // the last number is not in its file
+	newest  uint64 // edition of all maps that were forgotten, so that a map read again never gets one from before
 	now     uint64
 	pens    []pen
 	turn    int // of the pens, when there are more than a tick has time for
@@ -172,6 +173,7 @@ func (a *Atlas) arrive(s *sheet, saved *nbt.Compound, err error) {
 		return
 	}
 	if s.Map != nil {
+		s.Edition, s.saved = a.newest, a.newest
 		a.begin(s)
 	}
 }
@@ -347,6 +349,9 @@ func (a *Atlas) sweep() {
 	}
 	for id, s := range a.sheets {
 		if !s.live && s.cover == nil && s.state != reading && s.used+keptFor < a.now && (s.Map == nil || s.Edition == s.saved) {
+			if s.Map != nil {
+				a.newest = max(a.newest, s.Edition)
+			}
 			delete(a.sheets, id)
 		}
 	}

@@ -307,6 +307,37 @@ func TestMapsComeFromFiles(t *testing.T) {
 }
 
 // TestWall shows 200 framed maps to 100 players.
+// TestForgottenMapsAreSavedAgain changes a map after the server has forgotten it once. What writes files leaves out old editions.
+func TestForgottenMapsAreSavedAgain(t *testing.T) {
+	d := newDesk(t)
+	m := d.atlas.Create(overworld, 0, 0, 0, true, false)
+	written := map[key.Key]uint64{}
+	save := func() {
+		for _, u := range d.atlas.Unsaved() {
+			if u.Edition > written[u.Name] {
+				written[u.Name], d.files[u.Name] = u.Edition, u.Body
+			}
+			u.Written()
+		}
+	}
+	for i := range 50 {
+		m.Paint(i, 0, 7)
+	}
+	save()
+	d.steps(3 * keptFor)
+	if len(d.atlas.sheets) != 0 {
+		t.Fatal("the map is still there")
+	}
+	if len(d.atlas.Unsaved()) != 0 || d.atlas.Map(m.ID) == m || len(d.atlas.Unsaved()) != 0 {
+		t.Fatal("a map that was only read has to be written")
+	}
+	d.atlas.Map(m.ID).Paint(5, 5, 9)
+	save()
+	if saved, err := chart.Read(m.ID, d.files[nameOf(m.ID)]); err != nil || saved.Pixels[5*chart.Side+5] != 9 || saved.Pixels[49] != 7 {
+		t.Errorf("the change is lost: %v", err)
+	}
+}
+
 func TestWall(t *testing.T) {
 	d := newDesk(t)
 	var crowd []*client
