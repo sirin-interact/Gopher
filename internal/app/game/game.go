@@ -44,6 +44,7 @@ import (
 type World struct {
 	Simulation int    // chunks around a player that run
 	AutoSave   int    // ticks between two saves of a chunk, 0 for never
+	RestsAlone bool   // nothing runs while no player is there
 	Linger     int    // ticks that a chunk stays when nobody needs it any more
 	Generator  string // the plugin that makes the chunks, empty for none
 	// PortalSearch is how many blocks away a nether portal belongs to another one.
@@ -107,6 +108,7 @@ type Options struct {
 	Closed    map[key.Key]bool                     // dimensions that stay out of the game
 	SendRate  float32                              // chunks per second for one player, 0 for no limit
 	Chained   int                                  // longest chain of neighbour updates, negative for no limit
+	MakeRate  float32                              // new chunks per second for one player, 0 for no limit
 	SaveEvery uint64                               // ticks between two saves of the level data, 0 for never
 	Mode      uint8                                // of new players
 	ForceMode bool                                 // also for those who come back
@@ -135,7 +137,9 @@ type Options struct {
 	Advancements Advancements
 	Books        container.BookLimit // the zero value for the usual one
 	Obituaries   Obituaries
-	PauseAfter   int // seconds without players after which the worlds stand still, not more than 0 for never
+	// DoublingPortals keep the bug of the game that lets farms for sand and gravel work.
+	DoublingPortals bool
+	PauseAfter      int // seconds without players after which the worlds stand still, not more than 0 for never
 
 	// Known finds a player who has been here, by name or id, without waiting. Lookup may wait and runs on any goroutine; nil
 	// when nobody can be asked. Joined hears of everybody who comes in.
@@ -230,6 +234,7 @@ func New(o Options) (*Game, error) {
 	}); err != nil {
 		return nil, err
 	}
+	g.chunks.SetMakeRate(float64(o.MakeRate))
 	if err = g.addEntities(listeners.entities); err != nil {
 		return nil, err
 	}

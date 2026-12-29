@@ -21,6 +21,7 @@ type Global struct {
 	MovedWrongly     float64 // tolerated squared distance
 	PlayerCollisions bool
 	ChunkRate        float64 // chunks that a player gets in a second, negative for no limit
+	MakeRate         float64 // new chunks that are made for a player in a second, negative for no limit
 	LoadRate         float64 // chunks that are read for a player in a second, negative for no limit
 
 	TabCompletion       bool
@@ -37,7 +38,7 @@ type Global struct {
 	Unknown      *Reply // to a command that nobody knows, nil for the message of the game
 
 	// Exploits are bugs of the game that Paper mends unless the owner wants them.
-	Exploits struct{ PistonDuplication, PermanentBlocks bool }
+	Exploits struct{ PistonDuplication, PermanentBlocks, PortalDuplication bool }
 
 	// Blocks that keep their state whatever is next to them, as plugins that make blocks of their own want it.
 	FrozenBlocks struct{ Chorus, Mushrooms, Notes, Strings bool }
@@ -107,6 +108,7 @@ func (s *settings) global(version string) Global {
 		MovedWrongly:     s.decimal("anticheat.moved-wrongly-threshold", 0.0625),
 		PlayerCollisions: s.flag("collisions.enable-player-collisions", true),
 		ChunkRate:        s.decimal("chunk-loading-basic.player-max-chunk-send-rate", 75),
+		MakeRate:         s.decimal("chunk-loading-basic.player-max-chunk-generate-rate", -1),
 		LoadRate:         s.decimal("chunk-loading-basic.player-max-chunk-load-rate", 100),
 
 		TabCompletion:       s.flag("commands.tab-completion", true),
@@ -162,6 +164,7 @@ func (s *settings) global(version string) Global {
 	}
 	g.Exploits.PistonDuplication = s.flag("unsupported-settings.allow-piston-duplication", false)
 	g.Exploits.PermanentBlocks = s.flag("unsupported-settings.allow-permanent-block-break-exploits", false)
+	g.Exploits.PortalDuplication = s.flag("unsupported-settings.allow-unsafe-end-portal-teleportation", false)
 	g.FrozenBlocks.Chorus = s.flag("block-updates.disable-chorus-plant-updates", false)
 	g.FrozenBlocks.Mushrooms = s.flag("block-updates.disable-mushroom-block-updates", false)
 	g.FrozenBlocks.Notes = s.flag("block-updates.disable-noteblock-updates", false)

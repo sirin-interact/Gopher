@@ -2,6 +2,7 @@ package game
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -20,6 +21,7 @@ type rest struct {
 
 // turnRest comes before everything that stands still.
 func (g *Game) turnRest(*tick.Tick) {
+	g.restWorlds()
 	r := &g.rest
 	if r.empty++; g.sessions.Online() > 0 || r.after <= 0 || r.awake {
 		r.empty = 0
@@ -42,6 +44,20 @@ func (g *Game) turnRest(*tick.Tick) {
 
 func dashed(id [16]byte) string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+}
+
+// restWorlds stops those worlds without players that the owner does not want to run then.
+func (g *Game) restWorlds() {
+	for l := range g.all() {
+		if l.level == nil || !l.settings.RestsAlone && !l.rests {
+			continue
+		}
+		rests := l.settings.RestsAlone && !slices.ContainsFunc(g.people, func(p *person) bool { return g.entities.Level(p.body.Entity) == l.level })
+		if rests != l.rests {
+			l.rests = rests
+			g.chunks.Rest(l.level, rests)
+		}
+	}
 }
 
 // Obituaries says whose deaths the log tells.

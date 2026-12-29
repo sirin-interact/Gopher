@@ -29,13 +29,16 @@ func adopt[T any](to, before, now *T, names ...string) {
 // server runs. Tick goroutine only.
 func (g *Game) Reconfigure(before, now *Options) {
 	adopt(&g.opt, before, now, "SaveEvery", "Mode", "ForceMode", "SpawnProtection", "NoCollisions", "Unknown", "QuietConsole", "QuietRemote",
-		"Enforced", "VanillaOrders", "SilentOrders", "Books", "Obituaries")
+		"Enforced", "VanillaOrders", "SilentOrders", "Books", "Obituaries", "DoublingPortals")
 	g.opt.Permissions, g.opt.World = now.Permissions, now.World
 	if before.PauseAfter != now.PauseAfter {
 		g.rest.after = now.PauseAfter
 	}
 	if before.SendRate != now.SendRate {
 		g.publisher.SetSendRate(now.SendRate)
+	}
+	if before.MakeRate != now.MakeRate {
+		g.chunks.SetMakeRate(float64(now.MakeRate))
 	}
 	was, is := before.Sessions, now.Sessions
 	g.sessions.Change(func(s *session.Settings) { adopt(s, &was, &is) })

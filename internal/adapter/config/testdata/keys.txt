@@ -360,3 +360,6 @@ honoured world maps.item-frame-cursor-update-interval 417
 honoured spigot world-settings.default.seed-abandonedcamp 417
 honoured spigot settings.log-named-deaths false
 honoured server.properties pause-when-empty-seconds 417
+honoured global unsupported-settings.allow-unsafe-end-portal-teleportation true
+honoured world unsupported-settings.disable-world-ticking-when-empty true
+honoured global chunk-loading-basic.player-max-chunk-generate-rate 3

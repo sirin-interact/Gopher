@@ -145,6 +145,7 @@ type level struct {
 	forced       map[geom.ChunkPos]*Ticket // by commands and plugins, also after a restart
 	otherTickets []any                     // in the file, which this server does not know
 	keepsTickets bool                      // there is a file, or has to be
+	resting      bool                      // nothing in it runs
 
 	closed atomic.Bool // nothing is read or made for it any more
 	ctx    context.Context

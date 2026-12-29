@@ -12,6 +12,7 @@ type World struct {
 	ViewDistance, SimulationDistance int
 	AutoSaveInterval                 int // ticks, 0 for never
 	UnloadDelay                      time.Duration
+	RestsAlone                       bool // nothing runs while no player is there
 
 	MaxEntityCollisions int
 	ItemMergeRadius     float64 // blocks
@@ -189,6 +190,7 @@ func (s *settings) world(server Properties) World {
 		ViewDistance:       s.distance("chunks.view-distance", server.ViewDistance, 2),
 		SimulationDistance: s.distance("chunks.simulation-distance", server.SimulationDistance, 0),
 		AutoSaveInterval:   s.number("chunks.auto-save-interval", 6000, 0, math.MaxInt32),
+		RestsAlone:         s.flag("unsupported-settings.disable-world-ticking-when-empty", false),
 		UnloadDelay:        s.duration("chunks.delay-chunk-unloads-by", "10s"),
 
 		MaxEntityCollisions: s.number("collisions.max-entity-collisions", 8, 0, math.MaxInt32),

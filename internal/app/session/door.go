@@ -231,7 +231,7 @@ func (s *Service) judge(a port.LoginAttempt, v *port.Admission) {
 			staying++
 		}
 	}
-	if op, _ := lists.Ops.Get(id); staying >= set.Max && !op.Bypasses {
+	if staying >= set.Max && !bypasses(lists.Ops, id) {
 		deny(v, or(set.Full, "multiplayer.disconnect.server_full"))
 	}
 }

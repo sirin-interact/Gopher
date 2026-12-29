@@ -11,8 +11,6 @@ anticheat:
           also-obfuscate: []
           dont-obfuscate: [minecraft:damage]
           sanitize-count: true
-chunk-loading-basic:
-  player-max-chunk-generate-rate: -1
 commands:
   ride-command-allow-player-as-vehicle: false
   server-side-dimension-suggestions: true
@@ -65,7 +63,6 @@ time:
   affects-all-worlds: false
 unsupported-settings:
   allow-headless-pistons: false
-  allow-unsafe-end-portal-teleportation: false
   oversized-item-component-sanitizer:
     dont-sanitize: []
   skip-tripwire-hook-placement-validation: false
