@@ -194,3 +194,17 @@ func TestTimesCountOn(t *testing.T) {
 		t.Errorf("%d ticks since a death just now", n)
 	}
 }
+
+func TestTeamsAreSeenAtOnce(t *testing.T) {
+	newestVersion(t, func(t *testing.T, r *rig) {
+		r.join("Alice")
+		r.must("team add red")
+		r.must(`team modify red prefix "[R] "`)
+		if said := r.run("team join red Alice"); !strings.Contains(said, "[R] Alice") {
+			t.Errorf("it says %q", said)
+		}
+		if said := r.run("team leave Alice"); !strings.Contains(said, "Alice") || strings.Contains(said, "[R]") {
+			t.Errorf("it says %q", said)
+		}
+	})
+}
