@@ -199,6 +199,7 @@ void setSelectedSlot(int) = PackAccess.select with official
 java.util.List getArmorContents() = PackAccess.armor
 
 in net.minecraft.world.entity.player.PlayerEquipment
+java.lang.Object lentWorn
 ItemStack get(net.minecraft.world.entity.EquipmentSlot) = PackAccess.worn with official
 ItemStack set(net.minecraft.world.entity.EquipmentSlot, ItemStack) = PackAccess.wear with official
 

@@ -155,12 +155,13 @@ public final class HostProcess implements Calls {
         return async.open();
     }
 
-    /** Plugins may have changed blocks in there, and nothing of that waits longer than their code runs. */
+    /** Plugins may have changed blocks and items in there, and nothing of that waits longer than their code runs. */
     private <T> T settled(Supplier<T> work) {
+        live.enter();
         try {
             return work.get();
         } finally {
-            live.settle();
+            live.leave();
         }
     }
 

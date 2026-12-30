@@ -2,6 +2,7 @@ package gopher.nms;
 
 import static gopher.nms.Official.call;
 import static gopher.nms.Official.constant;
+import static gopher.nms.Official.get;
 import static gopher.nms.Official.set;
 import static gopher.nms.Official.type;
 
@@ -26,7 +27,7 @@ public final class PlayerAccess {
         call(official, "setSprinting", player.isSprinting());
         call(official, "setPose", constant(type("world.entity.Pose"), player.isSneaking() ? "CROUCHING" : "STANDING"));
         call(official, "setOnGround", player.isOnGround());
-        set(Official.get(official, "gameMode"), "gameModeForPlayer",
+        set(get(official, "gameMode"), "gameModeForPlayer",
                 constant(type("world.level.GameType"), player.getGameMode().name()));
         set(official, "level", Internals.hollow().levels().of(player.getWorld()));
     }
@@ -37,7 +38,7 @@ public final class PlayerAccess {
         if (player == null || !PackAccess.isWorn(Bridges.fromOfficialSlot(slot))) {
             return call(official, Grafts.REPLACED + "getItemBySlot", slot);
         }
-        return Bridges.handleOf(player.getInventory().getItem(Bridges.fromOfficialSlot(slot)));
+        return PackAccess.worn(get(get(official, "inventory"), "equipment"), slot);
     }
 
     public static void setItem(Object official, Object slot, Object stack) {
@@ -46,20 +47,19 @@ public final class PlayerAccess {
             call(official, Grafts.REPLACED + "setItemSlot", slot, stack);
             return;
         }
-        ItemStack item = Bridges.fromOfficial(stack);
-        player.getInventory().setItem(Bridges.fromOfficialSlot(slot), item);
+        PackAccess.wear(get(get(official, "inventory"), "equipment"), slot, stack);
     }
 
     /** The slots have the same numbers on both sides, except for those that only animals fill. */
     private static HostPlayer ownerOf(Object inventory, int slot) {
-        HostPlayer player = of(Official.get(inventory, "player"));
+        HostPlayer player = PackAccess.owner(inventory);
         return player == null || slot >= player.getInventory().getSize() ? null : player;
     }
 
     public static Object itemIn(Object inventory, int slot) {
         HostPlayer player = ownerOf(inventory, slot);
         return player == null ? call(inventory, Grafts.REPLACED + "getItem", slot)
-                : Bridges.handleOf(player.getInventory().getItem(slot));
+                : PackAccess.item(inventory, slot);
     }
 
     public static void setItemIn(Object inventory, int slot, Object stack) {
@@ -67,7 +67,7 @@ public final class PlayerAccess {
         if (player == null) {
             call(inventory, Grafts.REPLACED + "setItem", slot, stack);
         } else {
-            player.getInventory().setItem(slot, Bridges.fromOfficial(stack));
+            PackAccess.setItem(inventory, slot, stack);
         }
     }
 
@@ -92,7 +92,7 @@ public final class PlayerAccess {
     }
 
     public static boolean destroyBlock(Object gameMode, Object position) {
-        HostPlayer player = of(Official.get(gameMode, "player"));
+        HostPlayer player = of(get(gameMode, "player"));
         Block block = LevelAccess.block(Internals.hollow().levels().of(player.getWorld()), position);
         return player.breakBlock(block);
     }

@@ -79,21 +79,25 @@ func (s *Entities) ages(e *entity.Entity, m *Mob, seconds int32) {
 }
 
 // Breed makes an animal look for a partner.
-func (s *Entities) Breed(e *entity.Entity) bool { return s.court(e, nil, item.Stack{}) }
+func (s *Entities) Breed(e *entity.Entity) bool { return s.court(e, nil) }
 
 // court is Breed by a player with a meal.
-func (s *Entities) court(e *entity.Entity, p *Player, meal item.Stack) bool {
+func (s *Entities) court(e *entity.Entity, costs *price) bool {
 	m, ok := e.Logic.(*Mob)
 	if !ok || !alive(e) || m.Dead() || m.kind == nil || !m.kind.breeds || m.Growth != 0 || m.Love > 0 {
 		return false
 	}
+	var p *Player
+	if costs != nil {
+		p = costs.by
+	}
 	ticks := int32(inLove)
-	if !s.env.Listener.Courting(e, p, &ticks) || !alive(e) {
+	if !s.env.Listener.Courting(e, p, &ticks) || !alive(e) || !costs.paid() {
 		return false
 	}
-	m.Love, m.fed, m.meal = ticks, 0, meal
-	if p != nil {
-		m.fed = p.ID
+	m.Love, m.fed, m.meal = ticks, 0, item.Stack{}
+	if costs != nil {
+		m.fed, m.meal = p.ID, costs.item
 	}
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.hearts})
 	return true
@@ -378,15 +382,15 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 	}
 	slot := p.slot(t.Off)
 	st := p.Inventory.Get(slot)
-	use := func() { p.use(slot, st) }
+	costs := &price{p, slot, st}
 	switch {
 	case st.Count <= 0:
 	case s.isItem(st, "minecraft:name_tag"):
-		return s.christen(p, e, st, use)
+		return s.christen(e, costs)
 	case s.scoopUp(p, e, m, t.Off, slot, st):
 		return true
 	case m.kind != nil && m.kind.eats(st):
-		return s.feed(p, e, m, st, use)
+		return s.feed(e, m, costs)
 	case s.harness(p, e, m, slot, st):
 		return true
 	case s.isItem(st, "minecraft:shears") && !t.Sneaks && s.unharness(p, e, m, slot, st):
@@ -396,7 +400,7 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 		return true
 	case s.data.Items[st.Item].Dye != registry.None:
 		if s.Dye(e, p, uint8(s.data.Items[st.Item].Dye)) {
-			use()
+			p.use(slot, st)
 			return true
 		}
 	case s.isItem(st, "minecraft:bucket") && s.Types.Info(e.Type).Is("AbstractCow") && !m.Baby():
@@ -414,26 +418,25 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 			if s.carries(st, "minecraft:max_damage") {
 				s.blunt(p, slot, st, 1)
 			} else {
-				use()
+				p.use(slot, st)
 			}
 			return true
 		}
 	case s.data.Hatches(st.Item) == e.Type && slices.Contains(s.data.Entities[e.Type].Classes, "AgeableMob"):
-		return s.hatchBeside(e, use)
+		return s.hatchBeside(e, costs)
 	}
 	return s.interactWith(p, e, m, t)
 }
 
-func (s *Entities) feed(p *Player, e *entity.Entity, m *Mob, st item.Stack, use func()) bool {
+func (s *Entities) feed(e *entity.Entity, m *Mob, costs *price) bool {
 	switch {
-	case m.Growth == 0 && m.kind.breeds && s.court(e, p, st):
-	case m.Baby() && !s.locked(e):
+	case m.Growth == 0 && m.kind.breeds && s.court(e, costs):
+	case m.Baby() && !s.locked(e) && costs.paid():
 		s.ages(e, m, max(-m.Growth/perSecond/mealShare, 1))
 		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.happy})
 	default:
 		return false
 	}
-	use()
 	s.play(e, "minecraft:entity.generic.eat", 1, s.voice(), true)
 	return true
 }
@@ -492,25 +495,24 @@ func (s *Entities) interactWith(p *Player, e *entity.Entity, m *Mob, t Touch) bo
 }
 
 // christen gives a being the name on a name tag.
-func (s *Entities) christen(p *Player, e *entity.Entity, tag item.Stack, use func()) bool {
-	name, plain := s.component(tag, "minecraft:custom_name")
+func (s *Entities) christen(e *entity.Entity, costs *price) bool {
+	name, plain := s.component(costs.item, "minecraft:custom_name")
 	if plain || name == nil {
 		return false
 	}
 	x := Naming{Of: e, Name: &text.Text{Value: name}, Stays: true}
-	if !s.env.Listener.Naming(p, &x) || !alive(x.Of) || p.gone() {
+	if !s.env.Listener.Naming(costs.by, &x) || !alive(x.Of) || !costs.paid() {
 		return false
 	}
 	x.Of.Replace(s.known.customName, x.Name)
 	if m, ok := x.Of.Logic.(*Mob); ok && x.Stays {
 		m.Stays = true
 	}
-	use()
 	return true
 }
 
 // hatchBeside makes a baby of the same kind out of a spawn egg.
-func (s *Entities) hatchBeside(e *entity.Entity, use func()) bool {
+func (s *Entities) hatchBeside(e *entity.Entity, costs *price) bool {
 	child := s.newMob(e.Type, e.Body.Pos)
 	l := s.Level(e)
 	s.finish(child, l, Hatched)
@@ -521,9 +523,5 @@ func (s *Entities) hatchBeside(e *entity.Entity, use func()) bool {
 	}
 	s.SetGrowth(child, -childhood)
 	s.present(child, child.Logic.(*Mob))
-	if !s.appear(child, l, Hatched) {
-		return false
-	}
-	use()
-	return true
+	return s.bring(costs, child, l, Hatched)
 }

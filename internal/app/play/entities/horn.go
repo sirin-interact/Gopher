@@ -67,7 +67,7 @@ func (s *Entities) shake(p *Player, off bool, st item.Stack) bool {
 func (s *Entities) shakeOut(p *Player, off bool) bool {
 	slot := p.slot(off)
 	left, out, ok := s.env.Items.Unpack(p.Inventory.Get(slot))
-	if !ok {
+	if !ok || p.gone() {
 		return false
 	}
 	p.Inventory.Set(slot, left)
