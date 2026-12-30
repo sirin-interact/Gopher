@@ -67,7 +67,7 @@ func blazeRises(t *thought) {
 // blazeFires makes a blaze shoot three fireballs at a time, or hit who is close.
 func blazeFires(rank int8) goal {
 	hunting := func(t *thought) bool { return t.prey() != nil }
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "blaze_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		o := t.prey()
 		if o == nil {
 			return false

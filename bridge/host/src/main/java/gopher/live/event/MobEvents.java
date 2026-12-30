@@ -1,8 +1,16 @@
 package gopher.live.event;
 
 import com.destroystokyo.paper.event.entity.CreeperIgniteEvent;
+import com.destroystokyo.paper.event.entity.EndermanAttackPlayerEvent;
 import com.destroystokyo.paper.event.entity.EntityJumpEvent;
+import com.destroystokyo.paper.event.entity.EntityPathfindEvent;
+import com.destroystokyo.paper.event.entity.PhantomPreSpawnEvent;
 import com.destroystokyo.paper.event.entity.SkeletonHorseTrapEvent;
+import com.destroystokyo.paper.event.entity.SlimeChangeDirectionEvent;
+import com.destroystokyo.paper.event.entity.SlimePathfindEvent;
+import com.destroystokyo.paper.event.entity.SlimeSwimEvent;
+import com.destroystokyo.paper.event.entity.SlimeTargetLivingEntityEvent;
+import com.destroystokyo.paper.event.entity.SlimeWanderEvent;
 import gopher.gen.Events;
 import io.papermc.paper.event.entity.ItemTransportingEntityValidateTargetEvent;
 import io.papermc.paper.event.entity.WardenAngerChangeEvent;
@@ -13,6 +21,7 @@ import org.bukkit.entity.AnimalTamer;
 import org.bukkit.entity.Bat;
 import org.bukkit.entity.Creeper;
 import org.bukkit.entity.EnderDragon;
+import org.bukkit.entity.Enderman;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.LivingEntity;
@@ -23,6 +32,7 @@ import org.bukkit.entity.Spellcaster;
 import org.bukkit.entity.Strider;
 import org.bukkit.entity.Warden;
 import org.bukkit.event.entity.BatToggleSleepEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EnderDragonChangePhaseEvent;
 import org.bukkit.event.entity.EntityEnterBlockEvent;
 import org.bukkit.event.entity.EntitySpellCastEvent;
@@ -37,6 +47,10 @@ import org.bukkit.inventory.ItemStack;
 final class MobEvents {
     private static final Spellcaster.Spell[] SPELLS = Spellcaster.Spell.values();
     private static final EnderDragon.Phase[] PHASES = EnderDragon.Phase.values();
+    /** What slimes do. All other numbers are for turning. */
+    private static final byte HOPS = 0;
+    private static final byte HUNTS = 1;
+    private static final byte SWIMS = 2;
 
     private MobEvents() {}
 
@@ -55,6 +69,53 @@ final class MobEvents {
         bridge.on(Events.CreeperLit.NUMBER, MobEvents::lit, CreeperIgniteEvent.class);
         bridge.on(Events.TrapSprings.NUMBER, MobEvents::sprung, SkeletonHorseTrapEvent.class);
         bridge.on(Events.GolemVisits.NUMBER, MobEvents::visited, ItemTransportingEntityValidateTargetEvent.class);
+        bridge.<Events.MobPath>on(Events.MobPath.NUMBER, e -> EventBridge.call(e, new EntityPathfindEvent(
+                Wire.entity(e.id(), Entity.class), Wire.location(e.to()), Wire.entity(e.target()))), EntityPathfindEvent.class);
+        bridge.on(Events.SlimeHops.NUMBER, MobEvents::bounced, SlimePathfindEvent.class);
+        bridge.on(Events.PhantomPlan.NUMBER, MobEvents::haunted, PhantomPreSpawnEvent.class);
+        bridge.on(Events.EndermanDares.NUMBER, MobEvents::stared, EndermanAttackPlayerEvent.class);
+        if (EventBridge.exists("io.papermc.paper.event.entity.EntityLungeEvent")) {
+            NewerMobEvents.lunges(bridge);
+        }
+        if (EventBridge.exists("io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent")) {
+            NewerMobEvents.ageLocks(bridge);
+        }
+    }
+
+    /** Slimes and the event about them have another type in newer versions. */
+    private static SlimePathfindEvent about(Class<? extends SlimePathfindEvent> type, Object... parts) {
+        try {
+            return (SlimePathfindEvent) type.getConstructors()[0].newInstance(parts);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void bounced(Events.SlimeHops e) {
+        Entity slime = Wire.entity(e.id(), Entity.class);
+        SlimePathfindEvent event = switch (e.what()) {
+            case HOPS -> about(SlimeWanderEvent.class, slime);
+            case HUNTS -> about(SlimeTargetLivingEntityEvent.class, slime, Wire.entity(e.target(), LivingEntity.class));
+            case SWIMS -> about(SlimeSwimEvent.class, slime);
+            default -> about(SlimeChangeDirectionEvent.class, slime, e.yaw());
+        };
+        if (EventBridge.call(e, event) && event instanceof SlimeChangeDirectionEvent turn && turn.getNewYaw() != e.yaw()) {
+            e.yaw(turn.getNewYaw());
+        }
+    }
+
+    private static void haunted(Events.PhantomPlan e) {
+        PhantomPreSpawnEvent event = new PhantomPreSpawnEvent(
+                Wire.location(e.at()), Wire.entity(e.about()), CreatureSpawnEvent.SpawnReason.NATURAL);
+        if (!EventBridge.call(e, event)) {
+            e.stop(event.shouldAbortSpawn());
+        }
+    }
+
+    private static void stared(Events.EndermanDares e) {
+        EndermanAttackPlayerEvent event = new EndermanAttackPlayerEvent(Wire.entity(e.id(), Enderman.class), Wire.player(e.p()));
+        event.setCancelled(!e.stared());
+        EventBridge.call(e, event);
     }
 
     private static void tamed(Events.Tame e) {

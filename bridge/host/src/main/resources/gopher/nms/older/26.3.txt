@@ -5,6 +5,7 @@
 # Everything else is a line like those in grafts.txt, for these versions only.
 
 was net.minecraft.core.HolderGetter$Provider net.minecraft.core.HolderLookup$Provider
+was net.minecraft.world.entity.ai.control.StandardLookControl net.minecraft.world.entity.ai.control.LookControl
 without net.minecraft.commands.CommandBox
 without net.minecraft.commands.ParseBox
 without net.minecraft.commands.ParseContext

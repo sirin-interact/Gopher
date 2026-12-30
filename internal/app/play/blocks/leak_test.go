@@ -73,6 +73,10 @@ func TestPiglinsComeOutOfPortals(t *testing.T) {
 			}
 			s.rules[rule] = 1
 		}
+		s.l.settings.TightPortals = true
+		if n := births(s, 3); n > 0 {
+			t.Errorf("%d piglins although the owner wants none", n)
+		}
 		for floor, may := range map[string]bool{"barrier": false, "glass": false, "stone_slab": false, "air": false, "magma_block": true, "soul_sand": true} {
 			if n := births(build("minecraft:overworld", floor), 3); n > 0 != may {
 				t.Errorf("%d piglins on %s", n, floor)

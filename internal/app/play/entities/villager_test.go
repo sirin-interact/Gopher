@@ -163,6 +163,8 @@ func TestOthersDecideAboutTrades(t *testing.T) {
 	g.refuses = false
 	b.pass(jobEvery * 2)
 	equal(t, "another job", x.Job, g.job)
+	b.pass(jobEvery * 2)
+	equal(t, "the same job later", x.Job, g.job)
 	g.refuses = true
 	equal(t, "refused offers", len(b.Trader(e).Offers), 0)
 	b.ForgetTrades(e)

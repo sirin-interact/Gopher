@@ -135,6 +135,8 @@ type thought struct {
 	looked bool      // for a way, in the goal that begins
 	aimed  bool      // at somebody, in the same way
 	found  entity.ID // whom it has aimed at in this tick
+	after  entity.ID // whom it looks for a way to
+	quiet  bool      // nobody else is asked about its way
 }
 
 func (t *thought) plan(d deed) { t.m.deeds = append(t.m.deeds, d) }

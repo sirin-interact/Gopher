@@ -50,9 +50,11 @@ public abstract class HostView implements InventoryView {
     private boolean shown;
 
     static void install(Synthesizer synthesizer) {
-        for (String view : VIEWS) {
+        String any = className(VIEWS.getFirst());
+        synthesizer.register(ClassSpec.named(any).extending(HostView.class.getName()).implementing(VIEWS.getFirst()).open());
+        for (String view : VIEWS.subList(1, VIEWS.size())) {
             if (synthesizer.exists(view)) {
-                synthesizer.register(ClassSpec.named(className(view)).extending(HostView.class.getName()).implementing(view)
+                synthesizer.register(ClassSpec.named(className(view)).extending(any).implementing(view)
                         .traits(ViewTraits.of(view.substring(view.lastIndexOf('.') + 1))));
             }
         }

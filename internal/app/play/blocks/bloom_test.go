@@ -119,6 +119,42 @@ func TestEggsHatch(t *testing.T) {
 	})
 }
 
+func TestDriedGhastsCanBeHeard(t *testing.T) {
+	whereKnown(t, "minecraft:dried_ghast", func(t *testing.T, s *scene) {
+		placed, enjoys := s.b.soundNamed("minecraft:block.dried_ghast.place"), s.b.soundNamed("minecraft:block.dried_ghast.place_in_water")
+		hear := func(what string, want ...registry.ID) {
+			t.Helper()
+			heard := slices.DeleteFunc(s.news.sounds, func(id registry.ID) bool { return id != placed && id != enjoys })
+			if !slices.Equal(heard, want) {
+				t.Errorf("%s is heard as %v, not as %v", what, heard, want)
+			}
+			s.news.sounds = nil
+		}
+		p := s.player()
+		p.stand(0.5, 1, 0.5, 0, 60)
+		p.hold("dried_ghast", 9)
+		p.click(p3(3, 0, 2), geom.Up)
+		s.expect(p3(3, 1, 2), "dried_ghast[waterlogged=false]")
+		hear("one on land", placed)
+		s.raw(p3(0, 1, 2), "water")
+		p.click(p3(0, 0, 2), geom.Up)
+		s.expect(p3(0, 1, 2), "dried_ghast[waterlogged=true]")
+		hear("one in water", enjoys)
+		s.put(p3(-3, 1, 2), "dried_ghast[waterlogged=true]")
+		hear("one of a command")
+		s.l.pourInto(p3(3, 1, 2), s.state("water"), 0, nil)
+		s.expect(p3(3, 1, 2), "dried_ghast[waterlogged=true]")
+		hear("a bucket", enjoys)
+		s.fill(p3(-7, 1, -3), p3(-3, 1, -1), "stone")
+		s.put(p3(-5, 1, -2), "dried_ghast[waterlogged=false]")
+		s.put(p3(-6, 1, -2), "water")
+		s.put(p3(-4, 1, -2), "water")
+		s.run(20)
+		s.expect(p3(-5, 1, -2), "dried_ghast[waterlogged=true]")
+		hear("a spring", enjoys)
+	})
+}
+
 func TestBoneMealOnSmallPlants(t *testing.T) {
 	whereKnown(t, "minecraft:firefly_bush", func(t *testing.T, s *scene) {
 		p := s.player()

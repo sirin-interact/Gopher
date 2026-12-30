@@ -106,7 +106,7 @@ func foxDrowsy(t *thought) bool {
 // foxNaps lets a fox sleep by day where it does not see the sky and nobody is around whom it minds.
 func foxNaps(rank int8) goal {
 	safe := func(t *thought) bool { return foxDrowsy(t) && !t.w.room.Open(blockAt(t.b.Pos)) }
-	return goal{rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
+	return goal{name: "fox_sleep", rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
 		if !safe(t) {
 			return false
 		}
@@ -138,7 +138,7 @@ func foxMinds(t *thought) (found bool) {
 
 // foxSeeksShade takes a fox by day to a place below something.
 func foxSeeksShade(rank int8) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "fox_seek_shelter", rank: rank, uses: walks, begin: func(t *thought) bool {
 		here := blockAt(t.b.Pos)
 		if (t.e.Age+int32(t.e.ID))%foxShadeWait != 0 || !foxDrowsy(t) || !t.w.room.Open(here) || !t.mayLook() {
 			return false
@@ -156,7 +156,7 @@ func foxSeeksShade(rank int8) goal {
 
 // foxRests makes a fox sit down for a while now and then.
 func foxRests(rank int8) goal {
-	return goal{rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
+	return goal{name: "fox_perch_and_search", rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
 		x, d := foxOf(t.m), &t.m.mind.dice
 		if !foxIdles(t) || x.bits&foxSits == 0 && d.below(foxRestOdds) != 0 {
 			return false
@@ -233,7 +233,7 @@ func (s *Entities) foxBerries() []registry.State {
 
 // foxForages takes a fox to berries, which it picks after a while.
 func foxForages(rank int8) goal {
-	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+	return goal{name: "fox_eat_berries", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		x := foxOf(t.m)
 		if (t.e.Age+int32(t.e.ID))%foxBerryWait != 0 || !foxIdles(t) || !t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") {
 			return false
@@ -326,7 +326,7 @@ func foxFetches(rank int8) goal {
 		it, ok := o.Logic.(*Item)
 		return ok && it.forMobs(o) && t.w.s.foxWants(t.m, it.Stack)
 	}
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "fox_search_for_items", rank: rank, uses: walks, begin: func(t *thought) bool {
 		if (t.e.Age+int32(t.e.ID))%foxFetchWait != 0 || !foxIdles(t) {
 			return false
 		}

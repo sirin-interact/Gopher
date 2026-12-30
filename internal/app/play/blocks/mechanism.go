@@ -485,6 +485,9 @@ func (l *level) playNote(p pos, s state) {
 }
 
 func useNote(l *level, p pos, s state, c *Click) result {
+	if c.Side == geom.Up && l.b.data.Tagged("minecraft:item", "minecraft:noteblock_top_instruments", c.Stack.Item) {
+		return passed // the head goes on top
+	}
 	l.b.env.Count.Once(c.By.Body(), "minecraft:tune_noteblock")
 	s = l.b.table.With(s, block.Note, (l.b.table.Get(s, block.Note)+1)%25)
 	l.set(p, s, notify)

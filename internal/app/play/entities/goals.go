@@ -28,7 +28,7 @@ func swimming(t *thought) bool {
 
 // staysAfloat keeps the head of a being above the surface.
 func staysAfloat(rank int8) goal {
-	return goal{rank: rank, uses: jumps, each: true, begin: swimming, stay: swimming, run: func(t *thought) {
+	return goal{name: "float", rank: rank, uses: jumps, each: true, begin: swimming, stay: swimming, run: func(t *thought) {
 		if t.m.mind.dice.share() < 0.8 {
 			t.gait.jump = true
 		}
@@ -38,7 +38,7 @@ func staysAfloat(rank int8) goal {
 // stroll takes a being somewhere now and then, while a player is not too far away.
 func stroll(rank int8, pace float64) goal {
 	const every, patience = 60, 100
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "water_avoiding_random_stroll", rank: rank, uses: walks, begin: func(t *thought) bool {
 		m := &t.m.mind
 		if m.idle >= patience && !t.m.kind.roves || len(t.e.Riders) > 0 || m.dice.below(every) != 0 || !t.mayLook() {
 			return false
@@ -56,7 +56,7 @@ const lookOdds = 0.02
 
 // watches makes a being look at a player close by.
 func watches(rank int8, reach float64) goal {
-	return goal{rank: rank, uses: looks, begin: func(t *thought) bool {
+	return goal{name: "look_at_player", rank: rank, uses: looks, begin: func(t *thought) bool {
 		m := &t.m.mind
 		if m.dice.share() >= lookOdds {
 			return false
@@ -78,7 +78,7 @@ func watches(rank int8, reach float64) goal {
 
 // glances makes a being look around.
 func glances(rank int8) goal {
-	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+	return goal{name: "random_look_around", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		m := &t.m.mind
 		if m.dice.share() >= lookOdds {
 			return false
@@ -115,7 +115,7 @@ func (t *thought) mob(id entity.ID) (*entity.Entity, *Mob) {
 
 // panics makes a being run from what hurts it.
 func panics(rank int8, pace float64) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "panic", rank: rank, uses: walks, begin: func(t *thought) bool {
 		m := t.m
 		if t.e.Age >= m.scared && m.Fire <= 0 || !t.mayLook() {
 			return false
@@ -161,7 +161,7 @@ func tempted(rank int8, pace float64) goal {
 	holds := func(t *thought, p *Player) bool {
 		return t.m.kind.eats(p.Gear[MainHand]) || t.m.kind.eats(p.Gear[OffHand])
 	}
-	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+	return goal{name: "tempt", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		m := &t.m.mind
 		if m.calm > 0 {
 			m.calm--
@@ -212,7 +212,10 @@ func (t *thought) chase(o *entity.Entity, pace float64, reach int32) {
 	} else if far > 16*16 {
 		m.retry += 2
 	}
-	if t.walk(o.Body.Pos, pace, reach) {
+	t.after = o.ID
+	found := t.walk(o.Body.Pos, pace, reach)
+	t.after = 0
+	if found {
 		m.failed = 0
 		return
 	}
@@ -255,7 +258,7 @@ func (m *Mob) ready() bool { return m.Love > 0 && m.Growth == 0 }
 // breeds brings two of a kind together.
 func breeds(rank int8, pace float64) goal {
 	const reach, near, needed = 8, 9, 30
-	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+	return goal{name: "breed", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		if !t.m.ready() {
 			return false
 		}
@@ -281,7 +284,7 @@ func breeds(rank int8, pace float64) goal {
 // followsParent keeps babies close to somebody grown up.
 func followsParent(rank int8, pace float64) goal {
 	const side, up, near, far = 8, 4, 9, 256
-	return goal{rank: rank, begin: func(t *thought) bool {
+	return goal{name: "follow_parent", rank: rank, begin: func(t *thought) bool {
 		if !t.m.Baby() || t.m.mind.dice.below(4) != 0 {
 			return false
 		}
@@ -310,7 +313,7 @@ func followsParent(rank int8, pace float64) goal {
 // grazesOn makes sheep eat grass, which lets their wool grow again.
 func grazesOn(rank int8) goal {
 	const lasts, bite = 20, 2
-	return goal{rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
+	return goal{name: "eat_block", rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
 		odds := int32(1000)
 		if t.m.Baby() {
 			odds = 50
@@ -351,7 +354,7 @@ func chews(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 
 // shuns keeps a being away from others it is afraid of.
 func shuns(rank int8, class string, reach, slow, fast float64) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "avoid_entity", rank: rank, uses: walks, begin: func(t *thought) bool {
 		o := t.menaced(class, reach)
 		if o == nil || !t.mayLook() {
 			return false

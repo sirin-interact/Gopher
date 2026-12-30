@@ -74,6 +74,40 @@ final class InventoryChecks {
         fails(IndexOutOfBoundsException.class, () -> chest.getItem(9));
     }
 
+    public static void repeatedInventoryReadsSeeWhatWasLent() {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        PlayerInventory inventory = alice.getInventory();
+        inventory.setItem(8, stones(2));
+        try {
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, 17);
+            same(stones(2), inventory.getItem(8));
+            Lent.lender(new Lent.Lender() {
+                private boolean told;
+
+                @Override
+                public void hurry() {
+                    if (!told) {
+                        told = true;
+                        Live.core().playerSetInvItem(id, (short) 8, Stacks.toWire(stones(6)));
+                        gopher.link.TestRegion.inventoryRevision(Live.region(), id, 18);
+                    }
+                }
+
+                @Override
+                public void collect(boolean isLast) {}
+
+                @Override
+                public void changed() {}
+            });
+            same(stones(6), inventory.getItem(8));
+        } finally {
+            Lent.lender(null);
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, -1);
+            inventory.clear();
+        }
+    }
+
     public static void repeatedInventoryReadsFollowThePlayerRevision() {
         Player alice = player("Alice");
         int id = alice.getEntityId();

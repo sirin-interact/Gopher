@@ -76,7 +76,7 @@ func stalkShows(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 // stalkPrey makes a being sneak up to its target, run the last blocks and hit it.
 func stalkPrey(rank int8) goal {
 	hunting := func(t *thought) bool { return t.prey() != nil }
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "ocelot_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		t.m.mind.retry = 0
 		return hunting(t)
 	}, stay: hunting, run: func(t *thought) {
@@ -111,6 +111,7 @@ func stalkPrey(rank int8) goal {
 // stalkLured is tempted, but one that is shy stops for a while when whoever feeds it moves or turns close by.
 func stalkLured(rank int8, shy func(*thought) bool) goal {
 	g := tempted(rank, stalkSlow)
+	g.name = "ocelot_tempt"
 	begin, stay, end := g.begin, g.stay, g.end
 	g.begin = func(t *thought) bool {
 		if !begin(t) {

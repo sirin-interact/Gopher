@@ -124,6 +124,9 @@ public final class Newcomers {
         if (own) {
             OWN.add(new Own(official, host, ticks));
         }
+        if (!ticks) {
+            Hollow.attempt(() -> MobMinds.adoptOwn(official, host));
+        }
         riders.forEach(rider -> ride(rider, official, true, true));
         if (vehicle != null) {
             ride(official, vehicle, true, true);

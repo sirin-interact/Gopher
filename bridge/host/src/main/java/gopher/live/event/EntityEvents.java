@@ -326,7 +326,7 @@ final class EntityEvents {
         switch (Wire.block(e.w(), e.block()).getState(false)) {
             case CreatureSpawner spawner -> EventBridge.call(e, new SpawnerSpawnEvent(entity, spawner));
             case TrialSpawner spawner -> EventBridge.call(e, new TrialSpawnerSpawnEvent(entity, spawner));
-            default -> EventBridge.call(e, new EntitySpawnEvent(entity)); // a plugin has replaced the block meanwhile
+            default -> EventBridge.call(e, new SpawnerSpawnEvent(entity, null)); // it comes from a minecart
         }
     }
 

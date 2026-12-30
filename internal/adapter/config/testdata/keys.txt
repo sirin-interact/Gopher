@@ -458,7 +458,8 @@ silent world entities.behavior.phantoms-only-attack-insomniacs false
 honoured world entities.behavior.piglins-guard-chests false
 honoured world entities.behavior.pillager-patrols.disable true
 honoured world entities.behavior.zombies-target-turtle-eggs false
-silent world entities.spawning.portal-zombified-piglins.enabled false
+honoured world entities.spawning.portal-zombified-piglins.enabled false
+honoured world entities.spawning.portal-zombified-piglins.nerf true
 honoured world misc.show-sign-click-command-failure-msgs-to-player true
 honoured world misc.sound-radius.end-portal 9
 honoured spigot world-settings.default.end-portal-sound-radius 9

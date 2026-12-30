@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
@@ -38,12 +39,14 @@ import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.TextDisplay;
 import org.bukkit.generator.BlockPopulator;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.LimitedRegion;
 import org.bukkit.generator.WorldInfo;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MenuType;
 import org.bukkit.inventory.PlayerInventory;
@@ -58,6 +61,9 @@ import org.bukkit.map.MapView;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.util.Transformation;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 /** Uses one of everything that plugins look for behind the API. Every version of the game has it under the same names. */
 final class Rummage {
@@ -212,6 +218,7 @@ final class Rummage {
         expect("The version of the data", Bukkit.getUnsafe().getDataVersion(), invoke(numbers, "getDataVersion"));
 
         recipe(level);
+        display(chest.getLocation());
         Object relit = invoke(invoke(level, "getChunkSource"), "getLightEngine");
         expect("The chunks with new light", 1, invoke(relit, "starlight$serverRelightChunks", List.of(invoke(chunk, "getPos")), null, null));
 
@@ -260,6 +267,24 @@ final class Rummage {
         Object found = invoke(source, "suggestRegistryElements", null, items, kind,
                 make("com.mojang.brigadier.suggestion.SuggestionsBuilder", "netherite_swo", 0), (java.util.function.Predicate<Object>) item -> true);
         expectText("The proposals", "minecraft:netherite_sword", ((java.util.concurrent.CompletableFuture<?>) found).join());
+    }
+
+    /** Plugins put what a display shows into packets of their own. */
+    private void display(Location at) throws ReflectiveOperationException {
+        TextDisplay text = at.getWorld().spawn(at, TextDisplay.class);
+        text.text(Component.text("Open me"));
+        text.customName(Component.text("Shop"));
+        text.setLineWidth(77);
+        text.setTransformation(new Transformation(new Vector3f(1, 2, 3), new Quaternionf(), new Vector3f(4, 4, 4), new Quaternionf()));
+        Object data = invoke(invoke(text, "getHandle"), "getEntityData");
+        expectText("What clients see of the text", "Open me", invoke(data, "getNonDefaultValues"));
+        expectText("The width of the text", "77", invoke(data, "getNonDefaultValues"));
+        expectText("The name of the text", "Shop", invoke(data, "getNonDefaultValues"));
+        text.text(Component.text("Closed"));
+        text.customName(null);
+        expectText("What clients see later", "Closed", invoke(data, "packAll"));
+        expect("A name that is gone", false, invoke(data, "packAll").toString().contains("Shop"));
+        text.remove();
     }
 
     /** A recipe of the game that a plugin gives to the server. */
@@ -512,6 +537,7 @@ final class Rummage {
         expect("The same block", block, invoke(blocks, "at", level, invoke(block, "getPosition")));
         expect("The state", invoke(block.getState(), "getHandle"), invoke(block, "getNMS"));
         expect("The place of the state", invoke(block, "getPosition"), invoke(block.getState(), "getPosition"));
+        expect("The block of the state", block, Class.forName(CRAFT + "block.CraftBlockState").getMethod("getBlock").invoke(block.getState()));
         expect("The side", BlockFace.EAST, invoke(blocks, "notchToBlockFace", invoke(blocks, "blockFaceToNotch", BlockFace.EAST)));
     }
 
@@ -578,9 +604,26 @@ final class Rummage {
         Object kind = invoke(CRAFT + "inventory.CraftMenuType", "bukkitToMinecraft", MenuType.ANVIL);
         Object view = invoke(invoke(kind, "create", 1234, invoke(handle, "getInventory")), "getBukkitView");
         expect("The window of an anvil", CRAFT + "inventory.view.CraftAnvilView", view.getClass().getName());
+        enchanting(handle);
         AttributeModifier modifier = new AttributeModifier(new NamespacedKey("snoop", "more"), 2, AttributeModifier.Operation.ADD_SCALAR);
         String attributes = CRAFT + "attribute.CraftAttributeInstance";
         expect("The modifier", modifier, invoke(attributes, "convert", invoke(attributes, "convert", modifier)));
+    }
+
+    /** Plugins let the menu of an enchanting table find offers of their own. */
+    private void enchanting(Object handle) throws ReflectiveOperationException {
+        player.setEnchantmentSeed(4321);
+        InventoryView table = MenuType.ENCHANTMENT.create(player, Component.text("Table"));
+        player.openInventory(table);
+        InventoryView open = player.getOpenInventory();
+        Class<?> views = Class.forName(CRAFT + "inventory.CraftInventoryView");
+        expect("Whether the view of a table is one of all views", true, views.isInstance(open));
+        Object menu = views.getMethod("getHandle").invoke(open);
+        expect("The menu behind the view", handle.getClass().getField("containerMenu").get(handle), menu);
+        expect("The seed of the table", 4321, invoke(menu, "getEnchantmentSeed"));
+        player.closeInventory();
+        expect("The menu of the own items", handle.getClass().getField("inventoryMenu").get(handle),
+                views.getMethod("getHandle").invoke(player.getOpenInventory()));
     }
 
     /** Gives an open window of the API another title with a packet, like many libraries for menus. */

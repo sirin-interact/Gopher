@@ -136,7 +136,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 407 || count["silent"] != 64 {
+	if count["honoured"] != 409 || count["silent"] != 63 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -146,7 +146,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 	}{
 		{"server.properties", "", unsupported.properties, 3},
 		{"global", "", unsupported.global, 2},
-		{"world", "", unsupported.world, 40},
+		{"world", "", unsupported.world, 39},
 		{"spigot", "world-settings.default.", unsupported.spigotWorld, 4},
 	} {
 		n := 0
@@ -198,11 +198,7 @@ func TestFormerNames(t *testing.T) {
 	if len(log.warn) != 0 || !got.SharedTime {
 		t.Errorf("%q", log.warn)
 	}
-	_, log = one(t, "world", "entities.behavior.nerf-pigmen-from-nether-portals", "true")
-	if len(log.warn) != 1 || !strings.Contains(log.warn[0], ": entities.behavior.nerf-pigmen-from-nether-portals in "+worldPath) {
-		t.Errorf("%q", log.warn)
-	}
-	if _, log = one(t, "world", "entities.behavior.nerf-pigmen-from-nether-portals", "false"); len(log.warn) != 0 {
+	if got, log = one(t, "world", "entities.behavior.nerf-pigmen-from-nether-portals", "true"); len(log.warn) != 0 || !got.Behavior.NerfPortalPiglins {
 		t.Errorf("%q", log.warn)
 	}
 	c, _ := files{globalPath: "misc: {strict-advancement-dimension-check: true}\nadvancements: {strict-dimension-check: false}\n"}.load(t)

@@ -79,6 +79,10 @@ public final class Spots {
 
     // ---- blocks ----
 
+    public static Object ofState(Object state) {
+        return ((BlockState) state).getBlock();
+    }
+
     public static Object block(Object level, Object position) {
         return LevelAccess.block(level, position);
     }
