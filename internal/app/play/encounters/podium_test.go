@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -202,6 +203,27 @@ func TestEggLiesOnTop(t *testing.T) {
 		b.s.layEgg(b.land)
 		if n := b.name(0, top-1, 0); n != "stone" || b.land.stateAt(pos(0, top, 0)) != registry.State(0) {
 			b.t.Errorf("at the top of the world is %s", n)
+		}
+	})
+}
+
+// TestEveryDragonLeavesAnEgg has the setting of owners who want more than one.
+func TestEveryDragonLeavesAnEgg(t *testing.T) {
+	eachVersionIn(t, theEnd, func(b *lab) {
+		_, dragon := endBegins(b)
+		for i, every := range []bool{false, false, true, true} {
+			b.s.env.Eggs = func(*tick.Level) bool { return every }
+			if i > 0 {
+				f := b.land.fight
+				f.killed = false
+				b.until("the next dragon", fightAgain+1, func() bool { return len(b.all("ender_dragon")) == 1 })
+				dragon = endDragon(b)
+			}
+			endKill(b, dragon)
+			b.pass(1)
+			if want := []int{1, 1, 2, 3}[i]; endEggs(b) != want {
+				b.t.Errorf("%d eggs after dragon %d", endEggs(b), i+1)
+			}
 		}
 	})
 }

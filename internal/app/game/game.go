@@ -60,6 +60,8 @@ type World struct {
 	NoTreasure bool
 	// NoCredits keeps those who leave the End for the first time from seeing the end of the game.
 	NoCredits bool
+	// EveryDragonEgg lets all dragons leave an egg, not only the first one.
+	EveryDragonEgg bool
 	// OldTreasures lets them also lead to where somebody has been.
 	OldTreasures bool
 	// OpenSigns lets everybody use the signs near the spawn.
