@@ -150,9 +150,11 @@ func (x *eavesdropper) gateways() {
 	x.alice.until("the End", func() bool { return x.alice.World() == "minecraft:the_end" })
 	x.lands("arrive")
 	x.order("execute in minecraft:the_end run forceload add 100 0")
+	below := geom.BlockPos{X: 100, Y: 79}
+	x.alice.within(landLimit, "the land of the End", func() bool { _, there := x.alice.Block(below); return there })
 	x.order("execute in minecraft:the_end run setblock 100 79 0 minecraft:stone")
 	x.order("execute in minecraft:the_end run tp Alice 100.5 80 0.5")
-	x.alice.seesBlock(geom.BlockPos{X: 100, Y: 79}, "minecraft:stone")
+	x.alice.seesBlock(below, "minecraft:stone")
 	x.order("execute in minecraft:the_end run setblock 100 79 20 minecraft:stone")
 	x.order("execute in minecraft:the_end run setblock 105 82 0 minecraft:end_gateway{exit_portal:[I;100,85,20],ExactTeleport:1b}")
 	x.holds("minecraft:ender_pearl", "")

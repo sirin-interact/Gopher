@@ -43,10 +43,14 @@ type Worker interface {
 	Brewing(made []item.Stack, fuel int32) bool
 }
 
+// Meter works out how long a fuel lasts and how fast it is, where that depends on more than the item. Otherwise it is false.
+type Meter func(fuel item.Stack) (lasts int32, speed float32, ok bool)
+
 // Furnace is the state of one furnace, blast furnace or smoker.
 type Furnace struct {
 	Slots    *inventory.Inventory
 	Listener Worker // may be nil
+	Meter    Meter  // may be nil
 	// Spill receives the empty bucket of a fuel of which more is left, so that it has no place in the furnace.
 	Spill func(item.Stack)
 
@@ -59,6 +63,7 @@ type Furnace struct {
 	input        item.Stack          // what done counts for
 	owed         map[key.Key]int32   // results without experience so far, by recipe
 	idle         uint64              // revision of the slots with which nothing can happen
+	retry        bool                // the fuel does not burn, but it may do so later
 	reach        [3][]inventory.Slot // up, down, sides
 }
 
@@ -85,7 +90,7 @@ func (f *Furnace) Tick() bool {
 	if f.lit == 0 && f.done == 0 && f.idle == f.Slots.Rev() {
 		return false
 	}
-	f.lit = max(f.lit-1, 0)
+	f.lit, f.retry = max(f.lit-1, 0), false
 	in := f.Slots.Get(furnaceInput)
 	r := f.book.Cook(f.at, in)
 	if !item.Same(in, f.input) {
@@ -110,7 +115,7 @@ func (f *Furnace) Tick() bool {
 	default:
 		f.done = max(f.done-coolingSpeed, 0)
 	}
-	if f.lit == 0 && f.done == 0 {
+	if f.lit == 0 && f.done == 0 && !f.retry {
 		f.idle = f.Slots.Rev()
 	}
 	return true
@@ -135,17 +140,26 @@ func (f *Furnace) fits(result item.Stack) bool {
 	return have.Empty() || item.Same(have, result) && have.Count+result.Count <= f.Slots.Size(have)
 }
 
-func (f *Furnace) fuel(s item.Stack) (ticks int32, speed float32) {
+// fuel tells how long s burns. measured says that it may last for another time when it is asked again.
+func (f *Furnace) fuel(s item.Stack) (ticks int32, speed float32, measured bool) {
+	if f.Meter != nil {
+		if ticks, speed, measured = f.Meter(s); measured {
+			return ticks, speed, true
+		}
+	}
 	fuel, _ := f.book.Fuel(s)
 	if f.at == recipe.Furnace {
-		return fuel.Ticks, fuel.Speed
+		return fuel.Ticks, fuel.Speed, false
 	}
-	return fuel.FastTicks, fuel.FastSpeed
+	return fuel.FastTicks, fuel.FastSpeed, false
 }
 
 func (f *Furnace) ignite(r *recipe.Cooking) {
-	ticks, speed := f.fuel(f.Slots.Get(furnaceFuel))
+	ticks, speed, measured := f.fuel(f.Slots.Get(furnaceFuel))
 	if ticks <= 0 {
+		if measured {
+			f.lit, f.burn, f.retry = ticks, ticks, true
+		}
 		return
 	}
 	uses := true
@@ -209,8 +223,7 @@ func (f *Furnace) bucket(s item.Stack) bool {
 }
 
 func (f *Furnace) takesFuel(s item.Stack) bool {
-	ticks, _ := f.fuel(s)
-	return ticks > 0 || f.bucket(s)
+	return f.book.Burns(s) || f.bucket(s)
 }
 
 // Experience returns what everything cooked since the last call is worth. It is paid once.
@@ -326,13 +339,12 @@ func (s *Screen) Furnace(st Station, f *Furnace) *Window {
 	w.add(slots...)
 	w.addPlayer()
 	w.Route = func(at int, x item.Stack) []inventory.Range {
-		ticks, _ := f.fuel(x)
 		switch {
 		case at < furnaceSlots:
 			return w.toPlayer(at == furnaceResult)
 		case s.book.Cook(f.at, x) != nil:
 			return w.to(slotAt(furnaceInput))
-		case ticks > 0:
+		case s.book.Burns(x):
 			return w.to(slotAt(furnaceFuel))
 		}
 		return w.to(w.otherRow(at))

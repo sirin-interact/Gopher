@@ -251,7 +251,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         return known;
     }
 
-    final Loc place() {
+    protected Loc place() {
         return info().at();
     }
 

@@ -839,6 +839,8 @@ func TestFriendsOfEveryVersion(t *testing.T) {
 		})
 
 		// A dispenser shoots at a pig, which is so near that no arrow falls to the ground before it.
+		r.must("tp Alice 9.5 4 4.5") // she may have got off between the two
+		a.confirm()
 		pig := r.put("minecraft:pig", geom.Vec3{X: 1.5, Y: 4, Z: 4.5})
 		r.do(func() { pig.Still = true }) // it would walk out of the way
 		r.must("setblock 1 4 1 minecraft:dispenser[facing=south]{Items:[{Slot:0b,id:\"minecraft:arrow\",count:5}]}")

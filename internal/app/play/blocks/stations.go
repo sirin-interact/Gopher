@@ -87,7 +87,7 @@ func useCauldronWith(l *level, p pos, s state, c *Click) result {
 		return swap(one(k.snowBucket), k.cauldron, x.BucketFillSnow, BucketFill)
 	case id == k.bottle && water:
 		return swap(l.b.env.Items.Bottled(), l.lowered(s), x.BottleFill, BottleFill)
-	case l.b.env.Items.IsWater(c.Stack) && (empty || water && !full):
+	case c.Stack.Item == k.potion && l.b.env.Items.IsWater(c.Stack) && (empty || water && !full):
 		next := k.waterCauldron
 		if water {
 			next = t.With(s, block.Level, t.Get(s, block.Level)+1)
@@ -289,9 +289,9 @@ func (l *level) compost(p pos, s state, waste item.Stack, by being, costs price)
 	if !ok || n >= compostFull {
 		return false
 	}
-	raised := n == 0 && compost.Chance > 0 || l.b.rand.Float64() < float64(compost.Chance)
-	layers, up := int32(0), int32(0)
-	if raised {
+	layers, exact := l.b.env.Items.Layers(l.place(p, s), l.b.env.Sky, by, waste)
+	up := int32(0)
+	if !exact && (n == 0 && compost.Chance > 0 || l.b.rand.Float64() < float64(compost.Chance)) {
 		layers = max(int32(compost.Layers), 1)
 	}
 	if !l.b.env.Listener.Composting(l.place(p, s), waste, by, &layers) || l.get(p) != s || !costs.paid() {
