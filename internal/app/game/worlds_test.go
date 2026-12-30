@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"math/rand/v2"
 	"reflect"
 	"runtime"
 	"slices"
@@ -749,7 +751,8 @@ func TestNobodyIsHeldByWhatIsFarAway(t *testing.T) {
 	})
 }
 
-// TestPluginsSendPlayersAwayAtAnyTime has a plugin that gets in the way of every event about a player who changes the world or comes back to life.
+// TestPluginsSendPlayersAwayAtAnyTime has a plugin that gets in the way of every event about a player who changes the world or comes back to life,
+// first of one of them and then of any number.
 func TestPluginsSendPlayersAwayAtAnyTime(t *testing.T) {
 	d := newDisk(testData())
 	d.haste = 20
@@ -763,7 +766,9 @@ func TestPluginsSendPlayersAwayAtAnyTime(t *testing.T) {
 	other := plugapi.Loc{W: int32(r.create(plugapi.NewWorld{Key: "minecraft:other", Name: "Other", Gen: stoneFloor}).Index), X: 8, Y: 11, Z: 8}
 	home := plugapi.Loc{X: 8, Y: 5, Z: 8}
 	goes := func(to plugapi.Loc) { _, _ = h.core.EntityTeleport(int32(who.body.ID), to, "PLUGIN", 0) }
-	at, fired, last, which, meddle := -1, 0, "", "", func() {}
+	const anything = 1000
+	at, fired, last, which, meddle, depth := -1, 0, "", "", func() {}, 0
+	var dice *rand.Rand
 	isAbout := func(e event.Event) bool {
 		v := reflect.ValueOf(e).Elem()
 		for _, name := range [...]string{"ID", "P"} {
@@ -786,7 +791,16 @@ func TestPluginsSendPlayersAwayAtAnyTime(t *testing.T) {
 			if name == "PlayerChunk" && last == name {
 				return // there are many
 			}
-			if last = name; fired == at {
+			if last = name; at == anything {
+				if depth < 4 && dice.IntN(3) == 0 {
+					depth++
+					which += fmt.Sprint(" ", strings.Repeat(">", depth), name)
+					meddle()
+					depth--
+				}
+				return
+			}
+			if fired == at {
 				fired, which = fired+1, name
 				meddle()
 				return
@@ -795,8 +809,15 @@ func TestPluginsSendPlayersAwayAtAnyTime(t *testing.T) {
 		})
 	}
 	ways := map[string]func(){
-		"kicks it": func() { who.session.Kick(text.Plain("away")) }, "kills it": func() { r.entities.Kill(who.body.Entity) }, "sends it home": func() { goes(home) },
-		"sends it elsewhere": func() { goes(other) }, "sends it there": func() { goes(one) }, "brings it back to life": func() { r.respawn(who) },
+		"kicks it": func() { _ = h.core.PlayerKick(int32(who.body.ID), text.Plain("away")) }, "kills it": func() { r.entities.Kill(who.body.Entity) }, "sends it home": func() { goes(home) },
+		"sends it elsewhere": func() { goes(other) }, "sends it there": func() { goes(one) }, "brings it back to life": func() { _ = a.inbox.Push(in.Respawn{}) },
+	}
+	single := maps.Clone(ways)
+	names := slices.Sorted(maps.Keys(single))
+	ways["does anything"] = func() {
+		way := names[dice.IntN(len(names))]
+		which += " " + way
+		single[way]()
 	}
 	for scene, does := range map[string]func(){
 		"changes the world": func() { r.do(func() { goes(one) }) },
@@ -808,12 +829,20 @@ func TestPluginsSendPlayersAwayAtAnyTime(t *testing.T) {
 		for way, f := range ways {
 			for i := 0; ; i++ {
 				where := func() string { return fmt.Sprintf("Alice %s, a plugin %s in event %d %s", scene, way, i, which) }
-				r.do(func() { goes(home); at, fired, last, which, meddle = i, 0, "", "", f })
+				r.do(func() {
+					goes(home)
+					if at, fired, last, which, meddle = i, 0, "", "", f; way == "does anything" {
+						at, dice = anything, rand.New(rand.NewPCG(1, uint64(i)))
+					}
+				})
 				does()
 				a.wait(4)
 				var gone, enough bool
 				r.do(func() {
 					enough, at = fired <= i, -1
+					if way == "does anything" {
+						enough = i == 100
+					}
 					in := 0
 					for l := range r.all() {
 						if l.level.Ents.ByID(who.body.ID) != nil {

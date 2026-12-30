@@ -188,8 +188,8 @@ func (g bodies) Join(e *entity.Entity, at session.Place) {
 	}
 }
 
-func (g bodies) Move(e *entity.Entity, to session.Place) {
-	g.entities.Move(e, entities.Place{Level: to.Level, Pos: to.Pos, Rot: to.Rot})
+func (g bodies) Move(e *entity.Entity, to session.Place) *tick.Level {
+	return g.entities.Level(g.entities.Move(e, entities.Place{Level: to.Level, Pos: to.Pos, Rot: to.Rot}))
 }
 
 func (g bodies) Free(e *entity.Entity) { g.entities.Free(e) }

@@ -203,14 +203,15 @@ func (g *game) Join(e *entity.Entity, at Place) {
 	at.Level.Ents.Add(e)
 }
 
-func (g *game) Move(e *entity.Entity, to Place) {
+func (g *game) Move(e *entity.Entity, to Place) *tick.Level {
 	if e.Dim != to.Level.Dim.Key {
 		g.levelOf(e).Ents.Remove(e.ID, entity.ChangedWorld)
 		g.Join(e, to)
-		return
+		return to.Level
 	}
 	g.edit(e, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = to.Pos, to.Rot, to.Rot.Yaw })
 	to.Level.Ents.Moved(e)
+	return to.Level
 }
 
 func (g *game) Leave(e *entity.Entity) { g.levelOf(e).Ents.Remove(e.ID, entity.Quit) }
