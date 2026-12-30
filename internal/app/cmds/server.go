@@ -1,8 +1,10 @@
 package cmds
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/domain/command"
@@ -146,12 +148,57 @@ func (c *Commands) autoSave(on bool, done, already string) command.Run {
 
 func (c *Commands) vanillaVersion(src *Source, _ *command.Context) (int, error) {
 	v := c.env.Data.Version
+	about, known := c.release()
 	c.answer(src, "commands.version.header")
 	c.answer(src, "commands.version.id", v.Name)
 	c.answer(src, "commands.version.name", v.Name)
 	c.answer(src, "commands.version.data", v.Data)
+	if known {
+		c.answer(src, "commands.version.series", about.Series)
+	}
 	c.answer(src, "commands.version.protocol", v.Protocol, fmt.Sprintf("0x%x", v.Protocol))
+	if known {
+		c.answer(src, "commands.version.build_time", dateOf(about.Built.Local()))
+		c.answer(src, "commands.version.pack.resource", fmt.Sprintf("%d.%d", about.Packs.Resource, about.Packs.ResourceMinor))
+		c.answer(src, "commands.version.pack.data", fmt.Sprintf("%d.%d", about.Packs.Data, about.Packs.DataMinor))
+		stable := "commands.version.stable.no"
+		if about.Stable {
+			stable = "commands.version.stable.yes"
+		}
+		c.answer(src, stable)
+	}
 	return 1, nil
+}
+
+// dateOf writes a time like Java, where zones without a name of their own are called after what they are ahead of Greenwich.
+func dateOf(t time.Time) string {
+	zone, _ := t.Zone()
+	if strings.HasPrefix(zone, "+") || strings.HasPrefix(zone, "-") {
+		zone = t.Format("GMT-07:00")
+	}
+	return t.Format("Mon Jan 02 15:04:05 ") + zone + t.Format(" 2006")
+}
+
+// release is what the game says about its version.
+type release struct {
+	Series string    `json:"series_id"`
+	Built  time.Time `json:"build_time"`
+	Stable bool      `json:"stable"`
+	Packs  struct {
+		Resource      int `json:"resource_major"`
+		ResourceMinor int `json:"resource_minor"`
+		Data          int `json:"data_major"`
+		DataMinor     int `json:"data_minor"`
+	} `json:"pack_version"`
+}
+
+// release is false when the version pack does not have it.
+func (c *Commands) release() (about release, ok bool) {
+	if c.env.Data.Files == nil {
+		return about, false
+	}
+	doc, ok := c.env.Data.Files("version.json")
+	return about, ok && json.Unmarshal(doc, &about) == nil
 }
 
 func (c *Commands) version(src *Source, _ *command.Context) (int, error) {

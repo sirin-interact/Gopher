@@ -156,7 +156,7 @@ func usePotted(l *level, p pos, s state, c *Click) result {
 
 // shatters reports whether a pot goes to pieces when it is broken with a tool.
 func (b *Blocks) shatters(tool item.Stack) bool {
-	return !empty(tool) && b.data.Tagged("minecraft:item", "minecraft:breaks_decorated_pots", tool.Item) && (b.env.Spoils == nil || b.env.Spoils.Experience(tool, 1) != 0)
+	return !empty(tool) && b.data.Tagged("minecraft:item", "minecraft:breaks_decorated_pots", tool.Item) && !b.gentle(tool, "minecraft:prevents_decorated_pot_shattering")
 }
 
 // smashes reports whether something that flies breaks pots and chorus flowers. Rods, pearls and potions do not.

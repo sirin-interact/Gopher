@@ -92,7 +92,7 @@ func (b *bossBar) read(saved *nbt.Compound) {
 		b.title.Value = title
 	}
 	if n, ok := saved.Int32("Max"); ok {
-		b.max = max(n, 1)
+		b.max = n
 	}
 	if n, ok := saved.Int32("Value"); ok {
 		b.value = n
@@ -299,14 +299,22 @@ func (c barsOf) SetBar(name key.Key, most bool, value int32) bool {
 		return false
 	}
 	b := c.bossBars().list[i]
-	if b.progress = nil; most {
-		b.max = max(value, 1)
+	if most {
+		c.fillBar(b, &b.max, value)
 	} else {
-		b.value = max(value, 0)
+		c.fillBar(b, &b.value, value)
 	}
-	c.bossBars().changed = true
-	c.tellViewers(b, barProgress)
 	return true
+}
+
+// fillBar changes one of the numbers of a bar. Those who see it hear of it only when it looks different then.
+func (c *Commands) fillBar(b *bossBar, number *int32, value int32) {
+	was := b.filled()
+	*number, b.progress = value, nil
+	c.bossBars().changed = true
+	if b.filled() != was {
+		c.tellViewers(b, barProgress)
+	}
 }
 
 func (c *Commands) addBars() {
@@ -326,11 +334,11 @@ func (c *Commands) addBars() {
 	numbers := func(names []string, change func(*bossBar) *int, what string) []*command.Node {
 		var nodes []*command.Node
 		for i, name := range names {
-			nodes = append(nodes, command.Word(name).Do(c.changeBar("set."+what, func(b *bossBar, _ *command.Context) (bool, []any) {
+			nodes = append(nodes, command.Word(name).Do(c.changeBar("set."+what, barStyle, func(b *bossBar, _ *command.Context) bool {
 				v := change(b)
 				same := *v == i
 				*v = i
-				return !same, nil
+				return !same
 			})))
 		}
 		return nodes
@@ -338,24 +346,31 @@ func (c *Commands) addBars() {
 	color := func(b *bossBar) *int { return &b.color }
 	style := func(b *bossBar) *int { return &b.style }
 	amount := func(what string, field func(*bossBar) *int32, least int32) *command.Node {
-		return set(what, command.Arg(what, command.Int(least)).Do(c.changeBar("set."+what, func(b *bossBar, line *command.Context) (bool, []any) {
+		return set(what, command.Arg(what, command.Int(least)).Do(c.do(func(src *Source, line *command.Context) (int, error) {
+			b, err := c.barOf(line)
+			if err != nil {
+				return 0, err
+			}
 			v, n := field(b), command.Value[int32](line, what)
-			same := *v == n
-			*v, b.progress = n, nil
-			return !same, []any{n}
+			if *v == n {
+				return 0, command.Fail("commands.bossbar.set." + what + ".unchanged")
+			}
+			c.fillBar(b, v, n)
+			c.report(src, "commands.bossbar.set."+what+".success", b.label(), n)
+			return int(n), nil
 		})))
 	}
 	value := func(b *bossBar) *int32 { return &b.value }
 	most := func(b *bossBar) *int32 { return &b.max }
-	get := func(what string, answer func(*bossBar) (string, []any)) *command.Node {
+	get := func(what string, answer func(*bossBar) (result int, key string, args []any)) *command.Node {
 		return command.Word(what).Do(c.do(func(src *Source, line *command.Context) (int, error) {
 			b, err := c.barOf(line)
 			if err != nil {
 				return 0, err
 			}
-			key, args := answer(b)
+			result, key, args := answer(b)
 			c.answer(src, "commands.bossbar.get."+key, append([]any{b.label()}, args...)...)
-			return 1, nil
+			return result, nil
 		}))
 	}
 	players := c.do(c.showBar)
@@ -363,27 +378,29 @@ func (c *Commands) addBars() {
 		command.Word("add").Then(command.Arg("id", command.Key()).Then(command.Arg("name", command.Component()).Do(c.do(c.newBar)))),
 		command.Word("remove").Then(id().Do(c.do(c.dropBar))), command.Word("list").Do(c.do(c.listBars)),
 		command.Word("set").Then(id().Then(
-			set("name", command.Arg("name", command.Component()).Do(c.changeBar("set.name", func(b *bossBar, line *command.Context) (bool, []any) {
+			set("name", command.Arg("name", command.Component()).Do(c.changeBar("set.name", barTitle, func(b *bossBar, line *command.Context) bool {
+				was := b.title
 				b.title = command.Value[text.Text](line, "name")
-				return true, nil
+				return !sameText(was, b.title)
 			}))),
 			set("color", numbers(barColors, color, "color")...), set("style", numbers(barStyles, style, "style")...),
 			amount("value", value, 0), amount("max", most, 1),
 			set("visible", command.Arg("visible", command.Bool()).Do(c.do(c.hideBar))),
 			command.Word("players").Do(players).Then(command.Arg("targets", command.Players(c.env.Data)).Do(players)))),
 		command.Word("get").Then(id().Then(
-			get("value", func(b *bossBar) (string, []any) { return "value", []any{b.value} }), get("max", func(b *bossBar) (string, []any) { return "max", []any{b.max} }),
-			get("visible", func(b *bossBar) (string, []any) {
+			get("value", func(b *bossBar) (int, string, []any) { return int(b.value), "value", []any{b.value} }),
+			get("max", func(b *bossBar) (int, string, []any) { return int(b.max), "max", []any{b.max} }),
+			get("visible", func(b *bossBar) (int, string, []any) {
 				if b.hidden {
-					return "visible.hidden", nil
+					return 0, "visible.hidden", nil
 				}
-				return "visible.visible", nil
+				return 1, "visible.visible", nil
 			}),
-			get("players", func(b *bossBar) (string, []any) {
+			get("players", func(b *bossBar) (int, string, []any) {
 				if seen := c.viewersOf(b); len(seen) > 0 {
-					return "players.some", []any{len(seen), c.namesOf(seen)}
+					return len(seen), "players.some", []any{len(seen), c.namesOf(seen)}
 				}
-				return "players.none", nil
+				return 0, "players.none", nil
 			})))))
 }
 
@@ -397,7 +414,11 @@ func (b *bossBar) filled() float32 {
 	if b.progress != nil {
 		return *b.progress
 	}
-	return min(float32(b.value)/float32(max(b.max, 1)), 1)
+	full := float32(b.value) / float32(b.max)
+	if b.value == 0 && b.max == 0 { // the game sends what is no number
+		return 0
+	}
+	return min(max(full, 0), 1)
 }
 
 func (b *bossBar) message(op uint8) *out.BossBar {
@@ -484,25 +505,19 @@ func (c *Commands) listBars(src *Source, _ *command.Context) (int, error) {
 }
 
 // changeBar runs a change and tells everybody who sees the bar.
-func (c *Commands) changeBar(about string, change func(*bossBar, *command.Context) (changed bool, told []any)) command.Run {
-	op := map[string]uint8{"set.name": barTitle, "set.value": barProgress, "set.max": barProgress}
+func (c *Commands) changeBar(about string, op uint8, change func(*bossBar, *command.Context) (changed bool)) command.Run {
 	return c.do(func(src *Source, line *command.Context) (int, error) {
 		b, err := c.barOf(line)
 		if err != nil {
 			return 0, err
 		}
-		changed, told := change(b, line)
-		if !changed {
+		if !change(b, line) {
 			return 0, command.Fail("commands.bossbar." + about + ".unchanged")
 		}
 		c.bossBars().changed = true
-		how, ok := op[about]
-		if !ok {
-			how = barStyle
-		}
-		c.tellViewers(b, how)
-		c.report(src, "commands.bossbar."+about+".success", append([]any{b.label()}, told...)...)
-		return 1, nil
+		c.tellViewers(b, op)
+		c.report(src, "commands.bossbar."+about+".success", b.label())
+		return 0, nil
 	})
 }
 

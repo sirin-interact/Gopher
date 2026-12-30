@@ -164,6 +164,14 @@ func (c *Commands) kill(src *Source, line *command.Context) (int, error) {
 	return len(targets), nil
 }
 
+// concerned are those that an answer names, which were all targets before 26.3.
+func (c *Commands) concerned(targets, changed []*entity.Entity) []*entity.Entity {
+	if c.env.Data.Version.Protocol < changedRecipes {
+		return targets
+	}
+	return changed
+}
+
 func (c *Commands) giveEffect(src *Source, line *command.Context) (int, error) {
 	targets, err := c.entities(src, line, "targets")
 	if err != nil {
@@ -197,7 +205,7 @@ func (c *Commands) giveEffect(src *Source, line *command.Context) (int, error) {
 		key, who := c.about("commands.effect.give.failed", targets)
 		return 0, command.Fail(key, len(ids), who)
 	}
-	key, who := c.about("commands.effect.give.success", affected)
+	key, who := c.about("commands.effect.give.success", c.concerned(targets, affected))
 	c.report(src, key, c.aboutEffects(ids, total), who)
 	return total, nil
 }
@@ -255,10 +263,10 @@ func (c *Commands) clearEffect(src *Source, line *command.Context) (int, error) 
 	case total == 0:
 		return 0, command.Fail("commands.effect.clear.everything.failed")
 	case specific:
-		key, who := c.about("commands.effect.clear.specific.success", affected)
+		key, who := c.about("commands.effect.clear.specific.success", c.concerned(targets, affected))
 		c.report(src, key, c.aboutEffects(ids, total), who)
 	default:
-		key, who := c.about("commands.effect.clear.everything.success", affected)
+		key, who := c.about("commands.effect.clear.everything.success", c.concerned(targets, affected))
 		c.report(src, key, who)
 	}
 	return total, nil

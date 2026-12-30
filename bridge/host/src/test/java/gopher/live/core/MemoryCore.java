@@ -851,6 +851,7 @@ public final class MemoryCore implements Link {
     }
 
     public void keys(int id, int keys) {
+        moment++;
         entity(id).set(Num.INPUTKEYS, keys);
     }
 

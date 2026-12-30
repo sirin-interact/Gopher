@@ -67,6 +67,16 @@ func (g *Game) openBook(p *entities.Player, book item.Stack) (item.Stack, bool) 
 	return g.items.With(book, g.items.Types.WrittenBookContent, now), true
 }
 
+// bookAt fills in a book on a lectern.
+func (g *Game) bookAt(at blocks.Place, book item.Stack) item.Stack {
+	content, _ := g.items.Get(book, g.items.Types.WrittenBookContent)
+	written, _ := content.(*nbt.Compound)
+	if now, changed := g.commands.BookAt(at.Level, at.Pos, written); changed {
+		return g.items.With(book, g.items.Types.WrittenBookContent, now)
+	}
+	return book
+}
+
 // hide prepares what others do not see of items.
 func (g *Game) hide() {
 	if g.veil = nil; g.opt.Hidden == nil {

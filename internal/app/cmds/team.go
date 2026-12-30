@@ -1,9 +1,10 @@
 package cmds
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
-	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -52,9 +53,17 @@ func (c *Commands) addTeams() {
 	members := func(run command.Run) *command.Node {
 		return command.Arg("members", command.ScoreHolders(c.env.Data)).Do(run)
 	}
-	texts := func(word, argument string, run func(*Source, *scoreboard.Team, text.Text) error) *command.Node {
-		return command.Word(word).Then(command.Arg(argument, command.Component()).Do(c.onTeam(func(src *Source, line *command.Context, t *scoreboard.Team) error {
-			return run(src, t, command.Value[text.Text](line, argument))
+	affix := func(word string, field func(*scoreboard.Team) *text.Text) *command.Node {
+		return command.Word(word).Then(command.Arg(word, command.Component()).Do(c.do(func(src *Source, line *command.Context) (int, error) {
+			t, err := c.team(line)
+			if err != nil {
+				return 0, err
+			}
+			v := command.Value[text.Text](line, word)
+			*field(t) = v
+			c.board().ChangedTeam(t)
+			c.report(src, "commands.team.option."+word+".success", v)
+			return 1, nil
 		})))
 	}
 	add, join := c.do(c.addTeam), c.do(c.join)
@@ -71,25 +80,15 @@ func (c *Commands) addTeams() {
 		command.Word("join").Then(teams().Do(join).Then(members(join))),
 		command.Word("leave").Then(members(c.do(c.leave))),
 		command.Word("modify").Then(teams().Then(
-			texts("displayName", "displayName", c.nameTeam),
+			command.Word("displayName").Then(command.Arg("displayName", command.Component()).Do(c.onTeam(c.nameTeam))),
 			color,
 			c.teamSwitch("friendlyFire", "commands.team.option.friendlyfire", func(t *scoreboard.Team) *bool { return &t.FriendlyFire }),
 			c.teamSwitch("seeFriendlyInvisibles", "commands.team.option.seeFriendlyInvisibles", func(t *scoreboard.Team) *bool { return &t.SeeInvisible }),
 			c.teamRelation("nametagVisibility", "team.visibility.", scoreboard.Words(), func(t *scoreboard.Team) *scoreboard.Relation { return &t.Tags }),
 			c.teamRelation("deathMessageVisibility", "team.visibility.", scoreboard.Words(), func(t *scoreboard.Team) *scoreboard.Relation { return &t.Deaths }),
 			c.teamRelation("collisionRule", "team.collision.", scoreboard.CollisionWords(), func(t *scoreboard.Team) *scoreboard.Relation { return &t.Collision }),
-			texts("prefix", "prefix", func(src *Source, t *scoreboard.Team, v text.Text) error {
-				t.Prefix = v
-				c.board().ChangedTeam(t)
-				c.report(src, "commands.team.option.prefix.success", v)
-				return nil
-			}),
-			texts("suffix", "suffix", func(src *Source, t *scoreboard.Team, v text.Text) error {
-				t.Suffix = v
-				c.board().ChangedTeam(t)
-				c.report(src, "commands.team.option.suffix.success", v)
-				return nil
-			})))))
+			affix("prefix", func(t *scoreboard.Team) *text.Text { return &t.Prefix }),
+			affix("suffix", func(t *scoreboard.Team) *text.Text { return &t.Suffix })))))
 }
 
 func (c *Commands) onTeam(run func(*Source, *command.Context, *scoreboard.Team) error) command.Run {
@@ -139,8 +138,9 @@ func (c *Commands) teamRelation(word, names string, values []string, field func(
 	return n
 }
 
-func (c *Commands) nameTeam(src *Source, t *scoreboard.Team, title text.Text) error {
-	if nbt.Equal(t.Title.Value, title.Value) {
+func (c *Commands) nameTeam(src *Source, line *command.Context, t *scoreboard.Team) error {
+	title := command.Value[text.Text](line, "displayName")
+	if sameText(t.Title, title) {
 		return command.Fail("commands.team.option.name.unchanged")
 	}
 	t.Title = title
@@ -185,7 +185,7 @@ func (c *Commands) listMembers(src *Source, line *command.Context) (int, error) 
 	if err != nil {
 		return 0, err
 	}
-	names := t.Members()
+	names := slices.Sorted(slices.Values(t.Members()))
 	if len(names) == 0 {
 		c.answer(src, "commands.team.list.members.empty", teamLabel(t))
 		return 0, nil
@@ -251,8 +251,8 @@ func namesOf(list []owner) []string {
 
 // aboutMembers is aboutOwners after a change of their teams, which are part of their names.
 func (c *Commands) aboutMembers(key string, list []owner) (string, any) {
-	if e := list[0].body; e != nil {
-		list[0].shown = c.nameOf(e)
+	if len(list) == 1 && list[0].body != nil {
+		list[0].shown = c.nameOf(list[0].body)
 	}
 	return aboutOwners(key, list)
 }
@@ -277,10 +277,15 @@ func (c *Commands) leave(src *Source, line *command.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	var gone []owner
 	for _, who := range list {
 		if t := c.board().TeamOf(who.name); t != nil {
 			c.board().Leave(t, []string{who.name})
+			gone = append(gone, who)
 		}
+	}
+	if c.env.Data.Version.Protocol >= changedRecipes {
+		list = gone
 	}
 	key, who := c.aboutMembers("commands.team.leave.success", list)
 	c.report(src, key, who)

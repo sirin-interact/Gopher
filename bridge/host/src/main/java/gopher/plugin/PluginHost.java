@@ -712,6 +712,11 @@ public final class PluginHost implements DependencyContext {
         return dependsOn(plugin, dependency, new HashSet<>());
     }
 
+    /** Whether the plugin is one of these, or one that these name, directly or through others. */
+    boolean leadsTo(List<String> names, PluginMeta plugin) {
+        return anyLeadsTo(names, plugin, new HashSet<>());
+    }
+
     private boolean dependsOn(PluginMeta plugin, PluginMeta dependency, Set<String> seen) {
         return anyLeadsTo(plugin.getPluginDependencies(), dependency, seen)
                 || anyLeadsTo(plugin.getPluginSoftDependencies(), dependency, seen);
