@@ -71,20 +71,22 @@ type Player struct {
 	// HealthScale is what the own client believes the most health to be, 0 for the truth.
 	HealthScale float32
 
-	went      geom.Vec3        // since the last tick
-	pace      geom.Vec3        // in the last tick
-	stride    float64          // to the side, as its client said last, 0 after a tick without word
-	strode    bool             // in this tick
-	rising    bool             // still moving from a requested jump
-	touched   touched          // by its spear
-	cushion   *float64         // height from which on a fall counts, after a push by its own wind charge
-	Blown     *Blown           // the last explosion that a fall can follow
-	swung     int32            // ticks since its last hit
-	wants     uint8            // what its client wants a vehicle to do
-	put       bool             // moved by the server without a teleport
-	mounted   bool             // its file has the vehicle that it left the game with
-	thrown    []*entity.Entity // ender pearls that nobody has asked for yet
-	levelTold struct {
+	went        geom.Vec3        // since the last tick
+	pace        geom.Vec3        // in the last tick
+	stride      float64          // to the side, as its client said last, 0 after a tick without word
+	strode      bool             // in this tick
+	coasting    bool             // still moving from a jump or a plugin's push
+	velocityDue bool             // the client has not been told yet
+	restY       float64          // downward speed between turns on the ground
+	touched     touched          // by its spear
+	cushion     *float64         // height from which on a fall counts, after a push by its own wind charge
+	Blown       *Blown           // the last explosion that a fall can follow
+	swung       int32            // ticks since its last hit
+	wants       uint8            // what its client wants a vehicle to do
+	put         bool             // moved by the server without a teleport
+	mounted     bool             // its file has the vehicle that it left the game with
+	thrown      []*entity.Entity // ender pearls that nobody has asked for yet
+	levelTold   struct {
 		known bool
 		level int32
 	}
@@ -335,50 +337,83 @@ func (s *Entities) Select(p *Player, slot int) {
 	}
 }
 
-// The player's client owns its position. A jump requested by a plugin still
-// goes through the living tick, including contact with the ground. Predict
-// the vertical motion at that position without sending a velocity override.
-func (p *Player) stepJump(s *Entities, r *room) {
-	e := p.Entity
-	if !p.Jumping && !p.rising || p.Dead() || p.sleeps || p.Mode == Spectator || e.Vehicle != 0 || p.Abilities.Flying {
-		p.rising, p.jumpWait = false, 0
-		edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })
+func (p *Player) gravity(k *known, falling bool) float64 {
+	if weightless, _ := p.Meta[k.noGravity].(bool); weightless {
+		return 0
+	}
+	g := p.Value(k.gravity)
+	if falling && len(p.ailments) > 0 && p.Effect(k.softFall) > 0 {
+		g = min(g, softGravity)
+	}
+	return g
+}
+
+// coastAtRest also runs on the workers. A player at rest meets the ground
+// before gravity and drag take effect on each turn.
+func (p *Player) coastAtRest(k *known) {
+	p.restY = 0
+	if p.Body.OnGround && !p.Abilities.Flying && p.Vehicle == 0 && p.Mode != Spectator && !p.sleeps && !p.Dead() &&
+		p.fluids.Water == 0 && p.fluids.Lava == 0 && !p.Flag(k.flags, flagGliding) {
+		p.restY = -p.gravity(k, true) * airDrag
+	}
+	edit(p.Entity, func(b *entity.Body) { b.Vel = geom.Vec3{} })
+}
+
+// The client owns the position. Advance the speed a plugin set or a jump
+// started using a copy, so neither can move the player a second time.
+func (p *Player) stepMotion(s *Entities, r *room) {
+	e, k := p.Entity, &s.known
+	if !p.Jumping && !p.coasting || p.Dead() || p.sleeps || p.Mode == Spectator || e.Vehicle != 0 || p.Abilities.Flying {
+		p.coasting, p.jumpWait = false, 0
+		p.coastAtRest(k)
 		return
 	}
+	p.restY = 0
 	b := e.Body
-	b.Vel = geom.Vec3{Y: halted(b.Vel).Y}
-	k := &s.known
-	gravity := p.Value(k.gravity)
-	if weightless, _ := e.Meta[k.noGravity].(bool); weightless {
-		gravity = 0
+	// Use the combined horizontal speed to decide when a player stops.
+	if b.Vel.X*b.Vel.X+b.Vel.Z*b.Vel.Z < halt*halt {
+		b.Vel.X, b.Vel.Z = 0, 0
 	}
-	if b.Vel.Y <= 0 && p.Effect(k.softFall) > 0 {
-		gravity = min(gravity, softGravity)
+	if math.Abs(b.Vel.Y) < halt {
+		b.Vel.Y = 0
 	}
-	jumped := p.leap(s, r.space, &b, &entity.Contact{}, s.eye(e))
-	falling := b.Vel.Y <= 0
-	traits := entity.Traits{Stance: s.feet(e, &p.Living), Gravity: gravity, Drag: float32(airDrag), Living: true}
+	gravity := p.gravity(k, b.Vel.Y <= 0)
+	var contact entity.Contact
+	jumped := p.leap(s, r.space, &b, &contact, s.eye(e))
+	falling, level := b.Vel.Y <= 0, b.Vel.Y == 0
+	slip := float32(1)
+	if b.OnGround && (b.Vel.X != 0 || b.Vel.Z != 0) {
+		slip = r.space.Slip(&b, &contact)
+	}
+	traits := entity.Traits{Stance: s.feet(e, &p.Living), Gravity: gravity, Drag: float32(airDrag), Step: float32(p.Value(k.stepHeight)), Living: true}
 	if _, ok := r.space.Move(&b, &traits); !ok {
-		p.rising = false
-		edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })
+		p.coasting = false
+		p.coastAtRest(k)
 		return
+	}
+	if level {
+		b.OnGround = e.Body.OnGround
 	}
 	switch {
 	case p.fluids.Water > 0:
-		b.Vel.Y = sinking(b.Vel.Y*swimDrag, gravity, falling)
+		b.Vel = overlay(b.Vel, swimDrag, swimDrag, swimDrag)
+		b.Vel.Y = sinking(b.Vel.Y, gravity, falling)
 	case p.fluids.Lava > wadeDepth:
-		b.Vel.Y = b.Vel.Y*0.5 - gravity/4
+		b.Vel = overlay(b.Vel, 0.5, 0.5, 0.5)
+		b.Vel.Y -= gravity / 4
 	case p.fluids.Lava > 0:
-		b.Vel.Y = sinking(b.Vel.Y*swimDrag, gravity, falling) - gravity/4
+		b.Vel = overlay(b.Vel, 0.5, swimDrag, 0.5)
+		b.Vel.Y = sinking(b.Vel.Y, gravity, falling) - gravity/4
 	default:
 		if lift := p.Effect(k.lift); lift > 0 {
 			b.Vel.Y += (liftSpeed*float64(lift) - b.Vel.Y) * liftShare
 		} else {
 			b.Vel.Y -= gravity
 		}
-		b.Vel.Y *= airDrag
+		drag := float64(slip * legDrag)
+		b.Vel = overlay(b.Vel, drag, airDrag, drag)
 	}
-	p.rising = !b.OnGround && b.Vel.Y != 0
+	p.coasting = !b.OnGround && b.Vel.Y != 0 || b.Vel.X != 0 || b.Vel.Z != 0
 	edit(e, func(current *entity.Body) { current.Vel, current.OnGround = b.Vel, b.OnGround })
 	if jumped {
 		s.env.Count.Add(e, feat.Custom, "minecraft:jump", 1)
@@ -408,7 +443,13 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 	p.pace, p.went = p.went, geom.Vec3{}
 	p.rests()
 	p.swung++
-	p.stepJump(s, r)
+	if p.velocityDue {
+		p.sendVelocity(s, r)
+		if !s.in(r, e) {
+			return
+		}
+	}
+	p.stepMotion(s, r)
 	if !s.in(r, e) {
 		return
 	}
