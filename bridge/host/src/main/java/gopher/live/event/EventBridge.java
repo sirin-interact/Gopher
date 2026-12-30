@@ -50,6 +50,7 @@ public final class EventBridge {
         WindowEvents.register(this);
         DoingEvents.register(this);
         MobEvents.register(this);
+        RaidEvents.register(this);
     }
 
     /** Names the events of the API that a listener may be registered for to get this one of the core. */

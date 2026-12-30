@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x1bb9aaa346f6fb8
+const Schema uint64 = 0x7dd421c19582aa3
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -4916,7 +4916,7 @@ func (c Client) Turn() error {
 	return c.T.End(args)
 }
 
-var events = [530]Event{
+var events = [534]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -5178,6 +5178,10 @@ var events = [530]Event{
 	527: {Name: "BatSleeps", Async: false, write: eventBatSleeps, read: answerBatSleeps},
 	528: {Name: "StriderShivers", Async: false, write: eventStriderShivers, read: answerStriderShivers},
 	529: {Name: "DragonPhase", Async: false, write: eventDragonPhase, read: answerDragonPhase},
+	530: {Name: "RaidCalled", Async: false, write: eventRaidCalled, read: answerRaidCalled},
+	531: {Name: "RaidWave", Async: false, write: eventRaidWave, read: answerRaidWave},
+	532: {Name: "RaidDecided", Async: false, write: eventRaidDecided, read: answerRaidDecided},
+	533: {Name: "RaidEnds", Async: false, write: eventRaidEnds, read: answerRaidEnds},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -11384,4 +11388,68 @@ func answerDragonPhase(args *msg.Reader, ev event.Event) error {
 	}
 	e.Cancelled = changed>>31 != 0
 	return err
+}
+
+func eventRaidCalled(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.RaidCalled)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.NBT(e.Raid)
+	res.I32(e.P)
+	return true
+}
+
+func answerRaidCalled(args *msg.Reader, ev event.Event) error {
+	ev.(*event.RaidCalled).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventRaidWave(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.RaidWave)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.NBT(e.Raid)
+	writeList(res, e.Wave, (*msg.Writer).I32)
+	return true
+}
+
+func answerRaidWave(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventRaidDecided(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.RaidDecided)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.NBT(e.Raid)
+	writeList(res, e.Heroes, (*msg.Writer).I32)
+	return true
+}
+
+func answerRaidDecided(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventRaidEnds(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.RaidEnds)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.NBT(e.Raid)
+	res.Str(e.Why)
+	return true
+}
+
+func answerRaidEnds(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
 }

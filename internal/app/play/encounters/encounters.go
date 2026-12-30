@@ -40,6 +40,7 @@ type Env struct {
 	Hold  func(l *tick.Level, at geom.ChunkPos, radius, active int) (release func())
 	Count func(p *entities.Player, statistic key.Key) // of minecraft:custom_stat; may be nil
 	Feats feat.Hear                                   // for advancements, afterwards; may be nil
+	Raids Herald                                      // may be nil
 	Warn  func(format string, args ...any)
 	Seed  uint64
 }
@@ -54,8 +55,9 @@ type Service struct {
 	rand   *rand.Rand
 	ears   entities.Listener // who else hears of beings, asked about our own acts
 	floor  blocks.Listener   // the same for blocks
-	lands  []*land           // by level index
-	now    uint64            // number of the tick
+	herald Herald
+	lands  []*land // by level index
+	now    uint64  // number of the tick
 	aim    aim
 }
 
@@ -92,8 +94,11 @@ func New(env Env) (*Service, error) {
 	if env.Count == nil {
 		env.Count = func(*entities.Player, key.Key) {}
 	}
+	if env.Raids == nil {
+		env.Raids = silent{}
+	}
 	return &Service{
-		env: env, data: env.Data, known: k, shapes: entity.NewShapes(env.Data), rand: rand.New(rand.NewPCG(env.Seed, 3)),
+		env: env, herald: env.Raids, data: env.Data, known: k, shapes: entity.NewShapes(env.Data), rand: rand.New(rand.NewPCG(env.Seed, 3)),
 		ears: entities.Quiet{}, floor: blocks.Quiet{},
 	}, nil
 }

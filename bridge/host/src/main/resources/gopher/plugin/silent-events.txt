@@ -53,9 +53,5 @@ org.bukkit.event.block.BellResonateEvent
 org.bukkit.event.entity.EntityBreakDoorEvent
 org.bukkit.event.entity.EntityCreatePortalEvent
 org.bukkit.event.inventory.HopperInventorySearchEvent
-org.bukkit.event.raid.RaidFinishEvent
-org.bukkit.event.raid.RaidSpawnWaveEvent
-org.bukkit.event.raid.RaidStopEvent
-org.bukkit.event.raid.RaidTriggerEvent
 org.bukkit.event.world.AsyncStructureGenerateEvent
 org.bukkit.event.world.AsyncStructureSpawnEvent

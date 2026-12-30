@@ -11,8 +11,13 @@ import (
 
 // addEncounters makes raids, withers and dragons. The entities and blocks that they are made of come later.
 func (g *Game) addEncounters() (err error) {
+	var herald encounters.Herald
+	if g.api != nil {
+		herald = g.api.Raids()
+	}
 	g.encounters, err = encounters.New(encounters.Env{
-		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Feats: g.feats, Active: g.chunks.Active, Seed: g.rand.Uint64(), Warn: g.log.Warnf,
+		Raids: herald,
+		Data:  g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Feats: g.feats, Active: g.chunks.Active, Seed: g.rand.Uint64(), Warn: g.log.Warnf,
 		Entities: func() *entities.Entities { return g.entities },
 		Blocks:   func() *blocks.Blocks { return g.blocks },
 		Hold: func(l *tick.Level, at geom.ChunkPos, radius, active int) func() {

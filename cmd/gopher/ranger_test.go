@@ -2,6 +2,7 @@ package main
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,8 @@ func testRanger(t *testing.T, version string) {
 	x.nether()
 	x.tempers()
 	x.changelings()
+	x.raids()
+	x.dragon()
 	if strings.Contains(x.output(), "wrong thread") || strings.Contains(x.output(), "Could not pass event") {
 		t.Error("an event did not work")
 	}
@@ -173,4 +176,60 @@ func (x *eavesdropper) changelings() {
 		x.hears("Heard EntityTransformEvent " + one.heard)
 		x.field()
 	}
+}
+
+func (x *eavesdropper) raids() {
+	x.Helper()
+	x.order("summon minecraft:wither %d %d %d {NoAI:1b}", x.spot.X+6, x.spot.Y, x.spot.Z)
+	x.alice.sees("minecraft:wither")
+	x.command("ranger bar")
+	x.hears("The wither has Mine PURPLE false 0", "Its bar is back for true Mine", "Then it is gone for true")
+	x.field()
+
+	x.sets(x.at(3, 0, 3), "minecraft:composter")
+	for i := range int32(3) {
+		x.order("summon minecraft:villager %d %d %d {NoAI:1b,Invulnerable:1b}", x.spot.X+3+i, x.spot.Y, x.spot.Z)
+	}
+	x.refuses("RaidTriggerEvent")
+	x.order("effect give Alice minecraft:raid_omen 1")
+	x.hears("Refused RaidTriggerEvent Alice ONGOING 0 false 1")
+	x.allows("RaidTriggerEvent")
+	x.order("effect give Alice minecraft:raid_omen 1")
+	x.hears("Heard RaidTriggerEvent Alice ONGOING 0 false 1")
+	x.hears("Heard RaidSpawnWaveEvent nobody true true ONGOING 1 true 1")
+	x.command("ranger raid")
+	x.hears("The raid 1 true 3 3 4 true true kept 0 true", "Its bar is GREEN SEGMENTED_10")
+	x.order("item replace entity Alice weapon.mainhand with minecraft:netherite_sword[enchantments={sharpness:255}]")
+	x.order("tp @e[type=pillager,limit=1] %.1f %d %.1f", float64(x.spot.X)+2, x.spot.Y, float64(x.spot.Z)+0.5)
+	var close client.Entity
+	x.alice.until("a pillager in front of her", func() bool {
+		list := x.alice.near("minecraft:pillager")
+		i := slices.IndexFunc(list, func(e client.Entity) bool { return distance(e.Pos, x.alice.Position()) < 3 })
+		if i >= 0 {
+			close = list[i]
+		}
+		return i >= 0
+	})
+	x.alice.slays(close)
+	x.order("kill @e[type=#minecraft:raiders]")
+	x.hears("Heard RaidFinishEvent [Alice] VICTORY")
+	x.order("effect give Alice minecraft:raid_omen 1")
+	x.tells("@a[nbt=!{active_effects:[{id:\"minecraft:raid_omen\"}]}]", "the omen is over")
+	x.order("difficulty peaceful")
+	x.hears("Heard RaidStopEvent PEACE STOPPED")
+	x.order("difficulty easy")
+	x.sets(x.at(3, 0, 3), "minecraft:air")
+	x.field()
+}
+
+func (x *eavesdropper) dragon() {
+	x.Helper()
+	x.order("gamemode spectator Alice")
+	x.order("execute in minecraft:the_end run tp Alice 0.5 90 0.5")
+	x.alice.until("the End", func() bool { return x.alice.World() == "minecraft:the_end" })
+	x.alice.must("arrive", x.alice.Ready(soon(x.T)))
+	x.alice.sees("minecraft:ender_dragon")
+	x.command("ranger dragon")
+	x.hears("The fight true true true false NONE 10 0 true", "The dragon goes FLY_TO_PORTAL true true 1 Ender Dragon",
+		"Heard EnderDragonChangePhaseEvent FLY_TO_PORTAL to LAND_ON_PORTAL")
 }

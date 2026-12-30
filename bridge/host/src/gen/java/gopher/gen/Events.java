@@ -272,6 +272,10 @@ public final class Events {
             case 527 -> new BatSleeps(in);
             case 528 -> new StriderShivers(in);
             case 529 -> new DragonPhase(in);
+            case 530 -> new RaidCalled(in);
+            case 531 -> new RaidWave(in);
+            case 532 -> new RaidDecided(in);
+            case 533 -> new RaidEnds(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -11919,6 +11923,126 @@ public final class Events {
             if ((changed & 0x1) != 0) {
                 out.u8(this.now);
             }
+        }
+    }
+
+    public static final class RaidCalled extends Event {
+        public static final int NUMBER = 530;
+        private final int w;
+        private final byte[] raid;
+        private final int p;
+
+        RaidCalled(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.raid = in.bytes();
+            this.p = in.i32();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public byte[] raid() {
+            return this.raid;
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class RaidWave extends Event {
+        public static final int NUMBER = 531;
+        private final int w;
+        private final byte[] raid;
+        private final int[] wave;
+
+        RaidWave(In in) {
+            super(NUMBER, false);
+            this.w = in.i32();
+            this.raid = in.bytes();
+            this.wave = in.ints();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public byte[] raid() {
+            return this.raid;
+        }
+
+        public int[] wave() {
+            return this.wave;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class RaidDecided extends Event {
+        public static final int NUMBER = 532;
+        private final int w;
+        private final byte[] raid;
+        private final int[] heroes;
+
+        RaidDecided(In in) {
+            super(NUMBER, false);
+            this.w = in.i32();
+            this.raid = in.bytes();
+            this.heroes = in.ints();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public byte[] raid() {
+            return this.raid;
+        }
+
+        public int[] heroes() {
+            return this.heroes;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class RaidEnds extends Event {
+        public static final int NUMBER = 533;
+        private final int w;
+        private final byte[] raid;
+        private final String why;
+
+        RaidEnds(In in) {
+            super(NUMBER, false);
+            this.w = in.i32();
+            this.raid = in.bytes();
+            this.why = in.str();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public byte[] raid() {
+            return this.raid;
+        }
+
+        public String why() {
+            return this.why;
+        }
+
+        @Override
+        void body(Out out) {
         }
     }
 }

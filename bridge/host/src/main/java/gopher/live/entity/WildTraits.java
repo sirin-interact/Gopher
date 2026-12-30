@@ -2,6 +2,9 @@ package gopher.live.entity;
 
 import gopher.live.FieldTable;
 import gopher.live.Live;
+import gopher.live.boss.HostRaid;
+import gopher.live.boss.WorldFights;
+import gopher.live.world.HostWorld;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import java.util.ArrayList;
@@ -9,7 +12,10 @@ import java.util.List;
 import java.util.UUID;
 import org.bukkit.Location;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.Raid;
 import org.bukkit.block.Block;
+import org.bukkit.boss.BossBar;
+import org.bukkit.boss.DragonBattle;
 import org.bukkit.entity.AnimalTamer;
 import org.bukkit.entity.CopperGolem;
 import org.bukkit.entity.LivingEntity;
@@ -219,6 +225,7 @@ public final class WildTraits {
     public static final class OfRaider {
         private static final String TARGET = "patrol_target";
         private static final String PATROLS = "Patrolling";
+        private static final String RAID = "RaidId";
 
         private OfRaider() {}
 
@@ -231,6 +238,15 @@ public final class WildTraits {
         public static void setPatrolTarget(HostEntity self, Block at) {
             self.field(PATROLS, Nbt.flag(at != null));
             place(self, TARGET, at == null ? null : at.getLocation());
+        }
+
+        public static Raid getRaid(HostEntity self) {
+            return self.field(RAID) instanceof Number id
+                    ? WorldFights.getRaid((HostWorld) self.getWorld(), id.intValue()) : null;
+        }
+
+        public static void setRaid(HostEntity self, Raid raid) {
+            self.field(RAID, raid == null ? Compound.EMPTY : ((HostRaid) raid).getId());
         }
     }
 
@@ -281,6 +297,22 @@ public final class WildTraits {
 
         public static int getDeathAnimationTicks(HostEntity self) {
             return BeingTraits.number(self, "DragonDeathTime", 0);
+        }
+
+        public static DragonBattle getDragonBattle(HostEntity self) {
+            return WorldFights.getEnderDragonBattle((HostWorld) self.getWorld());
+        }
+
+        public static BossBar getBossBar(HostEntity self) {
+            DragonBattle battle = getDragonBattle(self);
+            return battle == null ? null : battle.getBossBar();
+        }
+
+        /** Where it lands. */
+        public static Location getPodium(HostEntity self) {
+            DragonBattle battle = getDragonBattle(self);
+            Location portal = battle == null ? null : battle.getEndPortalLocation();
+            return portal == null ? new Location(self.getWorld(), 0, 0, 0) : portal;
         }
     }
 }

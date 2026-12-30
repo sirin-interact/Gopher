@@ -20,6 +20,7 @@ import gopher.link.LiveObjects;
 import gopher.link.Region;
 import gopher.live.board.Boards;
 import gopher.live.boss.Bars;
+import gopher.live.boss.HostRaid;
 import gopher.live.entity.Entities;
 import gopher.live.entity.EntityKinds;
 import gopher.live.entity.HostEntity;
@@ -89,6 +90,7 @@ public final class LiveModule implements LiveObjects {
         Inventories.install(synthesizer);
         context.elementTraits("menu", MenuBuilder.Traits.class.getName());
         Bars.install(context);
+        HostRaid.install(context);
         Merchants.install(synthesizer);
         Boards.install(synthesizer);
         Maps.install(synthesizer);

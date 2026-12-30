@@ -1,7 +1,8 @@
 package gopher.live.entity;
 
 import gopher.gen.Flag;
-import gopher.live.Live;
+import gopher.live.boss.FightBar;
+import gopher.live.world.HostWorld;
 import gopher.value.nbt.Nbt;
 import org.bukkit.boss.BossBar;
 import org.bukkit.entity.Entity;
@@ -92,9 +93,8 @@ public final class MonsterTraits {
     public static final class Boss {
         private Boss() {}
 
-        /** The bar of a boss belongs to the core. */
         public static BossBar getBossBar(HostEntity self) {
-            return null;
+            return FightBar.of(() -> (HostWorld) self.getWorld(), "wither:" + self.getEntityId());
         }
     }
 }

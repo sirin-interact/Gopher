@@ -271,6 +271,10 @@ const (
 	KindBatSleeps               Kind = 527
 	KindStriderShivers          Kind = 528
 	KindDragonPhase             Kind = 529
+	KindRaidCalled              Kind = 530
+	KindRaidWave                Kind = 531
+	KindRaidDecided             Kind = 532
+	KindRaidEnds                Kind = 533
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -2968,3 +2972,36 @@ type DragonPhase struct { // event 529
 }
 
 func (*DragonPhase) Kind() Kind { return KindDragonPhase }
+
+type RaidCalled struct { // event 530
+	Cancel
+	W    int32
+	Raid any
+	P    int32
+}
+
+func (*RaidCalled) Kind() Kind { return KindRaidCalled }
+
+type RaidWave struct { // event 531
+	W    int32
+	Raid any
+	Wave []int32
+}
+
+func (*RaidWave) Kind() Kind { return KindRaidWave }
+
+type RaidDecided struct { // event 532
+	W      int32
+	Raid   any
+	Heroes []int32
+}
+
+func (*RaidDecided) Kind() Kind { return KindRaidDecided }
+
+type RaidEnds struct { // event 533
+	W    int32
+	Raid any
+	Why  string
+}
+
+func (*RaidEnds) Kind() Kind { return KindRaidEnds }

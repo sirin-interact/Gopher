@@ -182,11 +182,15 @@ func (s *Service) openGateway(l *land) {
 		if l.stateAt(at) == s.known.gateway {
 			continue
 		}
-		s.buildEnd(l, s.gatewayBlocks(at))
-		s.env.Blocks().SetEntityData(l.Level, at, nbt.NewCompound().Put("Age", int64(0)))
-		s.happen(l, block.Middle(at), s.known.gatewayAppears, 0)
+		s.openGatewayAt(l, at)
 		return
 	}
+}
+
+func (s *Service) openGatewayAt(l *land, at geom.BlockPos) {
+	s.buildEnd(l, s.gatewayBlocks(at))
+	s.env.Blocks().SetEntityData(l.Level, at, nbt.NewCompound().Put("Age", int64(0)))
+	s.happen(l, block.Middle(at), s.known.gatewayAppears, 0)
 }
 
 // layEgg puts the only egg of a land onto whatever is the highest there.
