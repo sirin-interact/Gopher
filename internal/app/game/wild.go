@@ -36,7 +36,7 @@ func (g *Game) showMount(p *entities.Player, mount *entity.Entity, bag entities.
 	worn := inventory.New(g.items, len(mountGear))
 	worn.Watch(func(i int) {
 		if now := worn.Get(i); !item.Equal(now, entities.LivingOf(mount).Gear[mountGear[i]]) {
-			g.entities.Wear(mount, mountGear[i], now)
+			g.entities.Harness(mount, mountGear[i], now)
 		}
 	})
 	same := func() bool {

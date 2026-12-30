@@ -62,6 +62,16 @@ func TestChangedMounts(t *testing.T) {
 			if n := entities.LivingOf(horse).Gear[entities.Saddle].Count; n != 1 {
 				t.Errorf("the horse wears %d saddles in the end", n)
 			}
+			r.entities.Die(horse) // of nothing that anybody could blame
 		})
+		saddles := int32(0)
+		for _, e := range r.of("minecraft:item") {
+			if st := e.Logic.(*entities.Item).Stack; st.Item == itemOf(r.data, "minecraft:saddle") {
+				saddles += st.Count
+			}
+		}
+		if saddles != 1 {
+			t.Errorf("the dead horse leaves %d saddles", saddles)
+		}
 	})
 }
