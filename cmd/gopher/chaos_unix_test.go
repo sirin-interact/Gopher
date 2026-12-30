@@ -64,6 +64,7 @@ func (l *ledger) prepare() {
 	}
 	l.command("minecraft:scoreboard objectives add ledger dummy")
 	l.says("Created new objective")
+	l.save() // or a server that is killed soon has none of the places
 }
 
 // arrive waits for the land of all places. After a start only that around the spawn is there, and a crash may have taken the order for the rest.
