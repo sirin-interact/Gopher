@@ -6,9 +6,18 @@
 
 was net.minecraft.core.HolderGetter$Provider net.minecraft.core.HolderLookup$Provider
 without net.minecraft.commands.CommandBox
+without net.minecraft.commands.ParseBox
 without net.minecraft.commands.ParseContext
+without net.minecraft.commands.SuggestionBox
 without net.minecraft.commands.arguments.ValidationWrapper
 without net.minecraft.commands.suggestions.SuggestionContext
+without net.minecraft.commands.suggestions.SuggestionContext$ElementSuggestionType
+without net.minecraft.commands.CommandSourceStack.server
+without net.minecraft.commands.CommandSourceStack.level
+without net.minecraft.commands.CommandSourceStack.entity
+without net.minecraft.commands.CommandSourceStack.position
+without net.minecraft.commands.CommandSourceStack.suggestObjectiveNames
+without net.minecraft.commands.CommandSourceStack.customSuggestion
 without net.minecraft.server.network.ClientDebugInfo
 
 in net.minecraft.network.protocol.handshake.ClientIntentionPacket
@@ -18,6 +27,9 @@ without net.minecraft.server.network.ServerLoginPacketListenerImpl.startOfflineC
 
 in net.minecraft.server.network.ServerLoginPacketListenerImpl
 void startClientVerification(com.mojang.authlib.GameProfile) = Logins.admit
+
+in net.minecraft.server.dedicated.DedicatedServerProperties
+net.minecraft.server.dedicated.DedicatedServerProperties reload(net.minecraft.core.RegistryAccess, java.util.Properties, joptsimple.OptionSet) = Additions.reload
 
 in net.minecraft.server.network.CommonListenerCookie
 void <init>(com.mojang.authlib.GameProfile, int, net.minecraft.server.level.ClientInformation, boolean, java.lang.String, java.util.Set, io.papermc.paper.util.KeepAlive) = this(0, 1, 2, 3)

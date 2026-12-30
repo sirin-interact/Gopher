@@ -63,6 +63,8 @@ class TranslationTest {
             c\tnet/minecraft/test/Taste\tnet/minecraft/test/Geschmack
             \tm\t(Lnet/minecraft/test/Food;)I\trate\ta
             c\tnet/minecraft/test/Same\tnet/minecraft/test/Same
+            c\tnet/minecraft/test/Kind\tnet/minecraft/test/Art
+            c\tnet/minecraft/test/SimpleKind\tnet/minecraft/test/Kind
             c\torg/bukkit/craftbukkit/CraftThing\torg/bukkit/craftbukkit/v1_21_R7/CraftThing
             """;
     private static final ClassDesc MAIN = ClassDesc.of("plugin.Main");
@@ -106,7 +108,9 @@ class TranslationTest {
         ClassDesc food = game("Food");
         MethodTypeDesc eats = MethodTypeDesc.of(CD_int, food);
         server.put("net.minecraft.test.Food", type(food, CD_Object, type -> { }));
-        server.put("net.minecraft.test.Same", type(game("Same"), CD_Object, type -> { }));
+        for (String name : new String[] {"Same", "Kind", "SimpleKind"}) {
+            server.put("net.minecraft.test." + name, type(game(name), CD_Object, type -> { }));
+        }
         server.put("net.minecraft.test.Animal", type(game("Animal"), CD_Object, type -> {
             type.withField("age", CD_int, ClassFile.ACC_PUBLIC);
             type.withField("lunch", food, ClassFile.ACC_PUBLIC);
@@ -166,7 +170,11 @@ class TranslationTest {
 
     /** Loads the plugin like the server does and calls a method of its main class. */
     private Object run(Map<String, byte[]> classes, String method) throws Exception {
-        Path file = jar(classes, "plugin.yml", null);
+        return run(classes, method, "plugin.yml");
+    }
+
+    private Object run(Map<String, byte[]> classes, String method, String descriptor) throws Exception {
+        Path file = jar(classes, descriptor, null);
         Logger quiet = Logger.getAnonymousLogger();
         Relinker relinker = new Relinker(index, file, false, true, quiet);
         Map<String, byte[]> linked = new LinkedHashMap<>();
@@ -261,6 +269,20 @@ class TranslationTest {
                 .checkcast(ConstantDescs.CD_Integer).invokevirtual(ConstantDescs.CD_Integer, "intValue", TO_INT)
                 .aload(1).checkcast(game("Hund")).getfield(game("Hund"), "a", CD_int).iadd().ireturn());
         assertEquals(34, run(Map.of("plugin.Main", main), "run"));
+    }
+
+    /** Kind is what Spigot calls SimpleKind. */
+    @Test
+    void pluginsOfPaperMeanTheNamesOfToday() throws Exception {
+        MethodTypeDesc toString = MethodTypeDesc.of(CD_String);
+        for (Map.Entry<String, String> entry : Map.of("Kind", "Kind", "Art", "Kind", "SimpleKind", "SimpleKind").entrySet()) {
+            byte[] main = type(MAIN, CD_Object, type -> type.withMethodBody("run", toString, ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC,
+                    code -> code.loadConstant("net.minecraft.test." + entry.getKey())
+                            .invokestatic(ConstantDescs.CD_Class, "forName", MethodTypeDesc.of(ConstantDescs.CD_Class, CD_String))
+                            .invokevirtual(ConstantDescs.CD_Class, "getSimpleName", toString).areturn()));
+            assertEquals(entry.getValue(), run(Map.of("plugin.Main", main), "run", "paper-plugin.yml"));
+        }
+        assertEquals("SimpleKind", Reflections.forName("net.minecraft.test.Kind", false, new Loader(Map.of())).getSimpleName());
     }
 
     @Test
