@@ -56,13 +56,13 @@ final class MomentEvents {
                 Wire.block(e.w(), e.block()), Wire.entity(e.id(), Raider.class))), BellRevealRaiderEvent.class);
         bridge.on(Events.DragonEgg.NUMBER, MomentEvents::bequeathed, DragonEggFormEvent.class);
         if (EventBridge.exists("io.papermc.paper.event.entity.EntityConstructEvent")) {
-            Buildings.register(bridge);
+            NewerBuildings.register(bridge);
         }
         if (EventBridge.exists("io.papermc.paper.event.entity.ItemTransportingEntitySortEvent")) {
-            Sorting.register(bridge);
+            NewerSorting.register(bridge);
         }
         if (EventBridge.exists("io.papermc.paper.event.entity.SulfurCubeSwallowItemEvent")) {
-            Meals.register(bridge);
+            NewerMeals.register(bridge);
         }
     }
 
@@ -110,16 +110,16 @@ final class MomentEvents {
 
     // Each of these came with another version, and a class only loads where all events that it names exist.
 
-    private static final class Buildings {
+    private static final class NewerBuildings {
         static void register(EventBridge bridge) {
             bridge.<Events.BeingBuilt>on(Events.BeingBuilt.NUMBER, e -> EventBridge.call(e, new EntityConstructEvent(
                     Wire.entity(e.id(), Entity.class), Wire.blocks(Wire.world(e.w()), e.of()))), EntityConstructEvent.class);
         }
     }
 
-    private static final class Sorting {
+    private static final class NewerSorting {
         static void register(EventBridge bridge) {
-            bridge.on(Events.GolemSorts.NUMBER, Sorting::sorted, ItemTransportingEntitySortEvent.class);
+            bridge.on(Events.GolemSorts.NUMBER, NewerSorting::sorted, ItemTransportingEntitySortEvent.class);
         }
 
         private static void sorted(Events.GolemSorts e) {
@@ -132,9 +132,9 @@ final class MomentEvents {
         }
     }
 
-    private static final class Meals {
+    private static final class NewerMeals {
         static void register(EventBridge bridge) {
-            bridge.on(Events.CubeSwallows.NUMBER, Meals::swallowed, SulfurCubeSwallowItemEvent.class);
+            bridge.on(Events.CubeSwallows.NUMBER, NewerMeals::swallowed, SulfurCubeSwallowItemEvent.class);
         }
 
         private static void swallowed(Events.CubeSwallows e) {
