@@ -4,11 +4,13 @@ import com.destroystokyo.paper.profile.PlayerProfile;
 import gopher.value.data.Locations;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
+import gopher.value.meta.Metas;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import gopher.value.text.Texts;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.ResolvableProfile;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -288,11 +290,27 @@ public final class TileTraits {
 
     public static final class OfSkull {
         private static final String COMPONENT = "minecraft:profile";
-        private static final String FIELD = "profile";
+        static final String FIELD = "profile";
         private static final String SOUND = "note_block_sound";
         private static final String NAME = "custom_name";
 
         private OfSkull() {}
+
+        /** Adds what a plugin has put into the field of the class. */
+        static Compound withField(HostBlockState self, Compound inside) {
+            try {
+                Field field = self.getClass().getDeclaredField(FIELD);
+                field.setAccessible(true);
+                Object left = field.get(self);
+                if (left == null) {
+                    return inside;
+                }
+                field.set(self, null);
+                return inside.with(FIELD, Metas.profile(left));
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
 
         private static SkullMeta meta(HostBlockState self) {
             return (SkullMeta) stack(self, Material.PLAYER_HEAD, COMPONENT, FIELD).getItemMeta();

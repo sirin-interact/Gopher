@@ -104,6 +104,7 @@ int expToDrop
 boolean hurtServer(net.minecraft.server.level.ServerLevel, net.minecraft.world.damagesource.DamageSource, float) = Blows.hurt
 ItemStack getItemBySlot(net.minecraft.world.entity.EquipmentSlot) = PlayerAccess.item with official
 void setItemSlot(net.minecraft.world.entity.EquipmentSlot, ItemStack) = PlayerAccess.setItem with official
+void setItemSlot(net.minecraft.world.entity.EquipmentSlot, ItemStack, boolean) = PlayerAccess.setItem
 void startUsingItem(net.minecraft.world.InteractionHand, boolean) = Handles.useItem
 void dismountVehicle(Entity) = Newcomers.gotOff
 CraftLivingEntity getBukkitEntity() = Handles.entityOf
@@ -286,6 +287,7 @@ boolean add(int, ItemStack) = PlayerAccess.give with official
 
 in net.minecraft.world.level.block.entity.BlockEntity
 java.lang.Object lentBlock
+org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer persistentDataContainer
 void loadWithComponents(net.minecraft.world.level.storage.ValueInput) = TileAccess.load with official
 void saveWithFullMetadata(net.minecraft.world.level.storage.ValueOutput) = TileAccess.saveAll with official
 void saveWithoutMetadata(net.minecraft.world.level.storage.ValueOutput) = TileAccess.save with official
@@ -758,6 +760,7 @@ static boolean isValidForLimits(org.bukkit.entity.SpawnCategory) = Constants.isL
 
 class org.bukkit.craftbukkit.CraftRegistry
 static RegistryAccess getMinecraftRegistry() = Handles.registries
+static net.minecraft.core.Registry getMinecraftRegistry(net.minecraft.resources.ResourceKey) = Constants.registryOf
 
 class org.bukkit.craftbukkit.util.CraftChatMessage
 static Component[] fromString(java.lang.String) = ChatTexts.lines

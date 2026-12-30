@@ -18,7 +18,7 @@ public final class Metas {
     private static final String CUSTOM_DATA = "minecraft:custom_data";
     /** Builders of heads look for the class and its field by their names on a real server. */
     private static final String OFFICIAL_SKULL = "org.bukkit.craftbukkit.inventory.CraftMetaSkull";
-    private static final String PROFILE = "net.minecraft.world.item.component.ResolvableProfile";
+    public static final String PROFILE = "net.minecraft.world.item.component.ResolvableProfile";
     private static final Map<Class<?>, Supplier<Object>> FACTORIES = new ConcurrentHashMap<>();
 
     private static volatile UnaryOperator<Object> profiles;
@@ -32,7 +32,8 @@ public final class Metas {
         }
     }
 
-    private static boolean hasInternals() {
+    /** Whether there are the classes of the official server, which some plugins look into. */
+    public static boolean hasInternals() {
         return HostContext.current().synthesizer().exists(PROFILE);
     }
 
@@ -67,7 +68,8 @@ public final class Metas {
         profiles = reader;
     }
 
-    static Object profile(Object official) {
+    /** How a profile of the official server is stored. */
+    public static Object profile(Object official) {
         return profiles == null ? null : profiles.apply(official);
     }
 

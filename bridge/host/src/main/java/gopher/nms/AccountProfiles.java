@@ -24,8 +24,9 @@ public final class AccountProfiles {
     /** Where the services of Mojang come from. It fetches nothing until somebody asks one of them for something. */
     static Object services() {
         boolean isOld = AccountProfiles.class.getClassLoader().getResource(OLD_SERVICES.replace('.', '/') + ".class") != null;
-        return isOld ? callStatic(Official.named(OLD_SERVICES), "createOffline", Proxy.NO_PROXY)
-                : callStatic(Official.named(SERVICES), "createOffline", Proxy.NO_PROXY, System.getProperty("gopher.version"));
+        Class<?> services = Official.named(isOld ? OLD_SERVICES : SERVICES);
+        return isOld || Official.hasMethod(services, "createOffline", 1) ? callStatic(services, "createOffline", Proxy.NO_PROXY)
+                : callStatic(services, "createOffline", Proxy.NO_PROXY, System.getProperty("gopher.version"));
     }
 
     /** Fills a new profile of the API. */

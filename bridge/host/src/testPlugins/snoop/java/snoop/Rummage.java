@@ -34,6 +34,8 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
+import org.bukkit.block.Skull;
+import org.bukkit.block.BlockState;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Container;
 import org.bukkit.command.CommandSender;
@@ -392,6 +394,16 @@ final class Rummage {
             throw new IllegalStateException(e);
         }
         expect("Whether the owner was taken away", true, ((SkullMeta) third).getOwner() == null);
+        Block place = player.getLocation().getBlock().getRelative(0, 3, 0);
+        place.setType(Material.PLAYER_HEAD);
+        BlockState skull = place.getState();
+        Field inBlock = Class.forName(CRAFT + "block.CraftSkull").getDeclaredField("profile");
+        inBlock.setAccessible(true);
+        inBlock.set(skull, profile);
+        skull.update(true);
+        expect("The owner of the head that stands", player.getName(), ((Skull) place.getState()).getOwner());
+        expectText("The profile of the head that stands", player.getName(), invoke(inBlock.get(place.getState()), "partialProfile"));
+        place.setType(Material.AIR);
     }
 
     /** Sends a message that the game does not know. */

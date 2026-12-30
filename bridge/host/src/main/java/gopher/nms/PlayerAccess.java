@@ -52,6 +52,10 @@ public final class PlayerAccess {
         PackAccess.wear(get(get(official, "inventory"), "equipment"), slot, stack);
     }
 
+    public static void setItem(Object official, Object slot, Object stack, boolean silent) {
+        setItem(official, slot, stack);
+    }
+
     /** The slots have the same numbers on both sides, except for those that only animals fill. */
     private static HostPlayer ownerOf(Object inventory, int slot) {
         HostPlayer player = PackAccess.owner(inventory);
