@@ -45,6 +45,10 @@ func (r *ranger) Springing(_ *entity.Entity, near []*Player) bool {
 }
 func (r *ranger) Visiting(_ *entity.Entity, at geom.BlockPos) bool { return r.ask("visit", nil, at.X) }
 
+func (r *ranger) Dyeing(_ *entity.Entity, _ *Player, color *uint8) bool {
+	return r.ask("dye", color, *color)
+}
+
 func (r *ranger) hears(t *testing.T, want ...string) {
 	t.Helper()
 	if !slices.Equal(r.asked, want) {
@@ -275,5 +279,25 @@ func TestOthersKeepGolemsOutOfChests(t *testing.T) {
 		if len(c.opened) != 0 || m.Gear[MainHand].Count != 0 || r.asked[0] != "visit5" {
 			t.Errorf("it opens %v, asked %v", c.opened, r.asked)
 		}
+	})
+}
+
+func TestOthersDecideAboutCollars(t *testing.T) {
+	rangerLabs(t, func(t *testing.T, b *lab, r *ranger) {
+		p, _ := b.join("Anna", 2.5, 64, 0.5)
+		for _, name := range []string{"wolf", "cat"} {
+			_, m, x := b.own(p, name, 0.5, 0.5)
+			c := &click{p: p, e: b.of(name)[0], m: m, slot: p.Held, st: b.one("minecraft:blue_dye")}
+			p.Inventory.Set(p.Held, c.st)
+			r.refuse, r.change = true, nil
+			if done := b.petDyes(c, "minecraft:none"); !done || x.Collar != petRed || p.Inventory.Get(p.Held).Count != 1 || x.Sits {
+				t.Errorf("the collar of a %s is %d although somebody objects", name, x.Collar)
+			}
+			r.refuse, r.change = false, func(about any) { *about.(*uint8) = 3 }
+			if b.petDyes(c, "minecraft:none"); x.Collar != 3 || p.Inventory.Get(p.Held).Count != 0 {
+				t.Errorf("the collar of a %s is %d, not the one that somebody has chosen", name, x.Collar)
+			}
+		}
+		r.hears(t, "dye11", "dye11", "dye11", "dye11")
 	})
 }
