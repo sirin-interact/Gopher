@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/race"
 )
 
 func seeded(a, b uint64) *rand.Rand { return rand.New(rand.NewPCG(a, b)) }
@@ -58,9 +59,17 @@ func settle(k *Worker, g *Islands, w *world.World) {
 	w.ClearChanges()
 }
 
+// often is how many times a test does something for which one goroutine is enough, so that the race detector finds nothing in the rest.
+func often(n int) int {
+	if race.Enabled {
+		return max(n/5, 1)
+	}
+	return n
+}
+
 func TestFillAloneAndJoined(t *testing.T) {
 	for _, sky := range []bool{true, false} {
-		for seed := range uint64(6) {
+		for seed := range uint64(often(6)) {
 			f := newFixture(t, testData(), -32, 5, sky)
 			k, g, r := NewWorker(f.rules), new(Islands), seeded(1, seed)
 			o := newOracle(f.data, f.world)
@@ -101,7 +110,7 @@ func randomEdit(w *world.World, r *rand.Rand, side int32) {
 
 func TestEditsAgainstOracle(t *testing.T) {
 	for _, sky := range []bool{true, false} {
-		for seed := range uint64(3) {
+		for seed := range uint64(often(3)) {
 			f := newFixture(t, testData(), 0, 4, sky)
 			k, g, r := NewWorker(f.rules), new(Islands), seeded(2, seed)
 			for x := range int32(3) {
@@ -110,7 +119,7 @@ func TestEditsAgainstOracle(t *testing.T) {
 				}
 			}
 			o := newOracle(f.data, f.world)
-			for round := range 20 {
+			for round := range often(20) {
 				for range 1 + r.IntN(30) {
 					randomEdit(f.world, r, 3)
 				}
@@ -130,7 +139,7 @@ func TestTheTallestWorldAgainstOracle(t *testing.T) {
 		addLandscape(t, f, k, r, 0, 0)
 		addLandscape(t, f, k, r, 1, 0)
 		o := newOracle(f.data, f.world)
-		for round := range 4 {
+		for round := range often(4) {
 			for _, y := range []int32{f.world.Dim.MinY, f.world.Dim.MinY + f.world.Dim.Height() - 1} {
 				f.world.Set(geom.BlockPos{X: r.Int32N(32), Y: y, Z: r.Int32N(16)}, []registry.State{glowstone, air, stone}[round%3])
 			}
@@ -202,7 +211,7 @@ func TestTenThousandEditsEqualRecompute(t *testing.T) {
 		}
 	}
 	edits := 0
-	for edits < 10_000 {
+	for edits < often(10_000) {
 		for range 1 + r.IntN(200) {
 			randomEdit(f.world, r, side)
 			edits++
@@ -224,7 +233,7 @@ func TestStaleBorders(t *testing.T) {
 	}
 	settle(k, g, f.world)
 	o := newOracle(f.data, f.world)
-	for round := range 40 {
+	for round := range often(40) {
 		p := geom.ChunkPos{X: r.Int32N(3), Z: r.Int32N(3)}
 		saved := copyColumn(t, f.world.Dim, f.world.Column(p), true)
 		f.world.Remove(p)
@@ -400,7 +409,7 @@ func TestFullArena(t *testing.T) {
 	settle(k, g, f.world)
 	o := newOracle(f.data, f.world)
 	failures := 0
-	for round := range 20 {
+	for round := range often(20) {
 		mem := f.slots.mem
 		f.slots.free = [world.Classes][]world.Ref{}
 		f.slots.mem = mem[:f.slots.next*8+r.IntN(20)*slotSize[world.SlotLight]/8]
