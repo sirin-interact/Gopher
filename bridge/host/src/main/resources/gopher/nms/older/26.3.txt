@@ -9,6 +9,13 @@ without net.minecraft.commands.CommandBox
 without net.minecraft.commands.ParseContext
 without net.minecraft.commands.arguments.ValidationWrapper
 without net.minecraft.commands.suggestions.SuggestionContext
+without net.minecraft.commands.suggestions.SuggestionContext$ElementSuggestionType
+without net.minecraft.commands.CommandSourceStack.server
+without net.minecraft.commands.CommandSourceStack.level
+without net.minecraft.commands.CommandSourceStack.entity
+without net.minecraft.commands.CommandSourceStack.position
+without net.minecraft.commands.CommandSourceStack.suggestObjectiveNames
+without net.minecraft.commands.CommandSourceStack.customSuggestion
 without net.minecraft.server.network.ClientDebugInfo
 
 in net.minecraft.network.protocol.handshake.ClientIntentionPacket

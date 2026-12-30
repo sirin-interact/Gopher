@@ -238,6 +238,19 @@ final class Rummage {
     }
 
     /** Builders of heads reach into the class of the meta, because the API had no way for that once. */
+    /** Since 26.4 the words behind arguments of the game come from such a source. */
+    private void proposals(Object source) throws ReflectiveOperationException {
+        if (Stream.of(source.getClass().getMethods()).noneMatch(method -> method.getName().equals("entity"))) {
+            return;
+        }
+        expect("The entity of the source", invoke(player, "getHandle"), invoke(source, "entity"));
+        Object kind = Class.forName("net.minecraft.commands.suggestions.SuggestionContext$ElementSuggestionType").getField("ELEMENTS").get(null);
+        Object items = Class.forName("net.minecraft.core.registries.Registries").getField("ITEM").get(null);
+        Object found = invoke(source, "suggestRegistryElements", null, items, kind,
+                make("com.mojang.brigadier.suggestion.SuggestionsBuilder", "netherite_swo", 0), (java.util.function.Predicate<Object>) item -> true);
+        expectText("The proposals", "minecraft:netherite_sword", ((java.util.concurrent.CompletableFuture<?>) found).join());
+    }
+
     /** A recipe of the game that a plugin gives to the server. */
     private void recipe(Object level) throws ReflectiveOperationException {
         Object json = Class.forName("com.mojang.serialization.JsonOps").getField("INSTANCE").get(null);
@@ -656,6 +669,9 @@ final class Rummage {
         expect("The name", player.getName(), invoke(invoke(player, "getProfile"), "name"));
         Object source = invoke(CRAFT + "command.VanillaCommandWrapper", "getListener", player);
         expect("Whoever runs a command", player, invoke(source, "getBukkitSender"));
+        expect("What whoever runs a command cannot do", List.of(),
+                Stream.of(source.getClass().getMethods()).filter(method -> Modifier.isAbstract(method.getModifiers())).toList());
+        proposals(source);
         expect("The entity", player, invoke(handle, "getBukkitEntity"));
         long ways = Stream.of(player.getServer().getClass().getMethods()).filter(method -> method.getName().equals("getServer")).count();
         expect("The ways to the official server", 1L, ways);
