@@ -128,6 +128,7 @@ type Settings struct {
 	Joins            int  // in one tick, 0 for no limit
 	Online           bool // accounts are verified, so clients can make a chat session
 	Secure           bool // whoever has an account has to sign what it says
+	Direct           bool // no proxy may change or hold back what players say, so a wrong signature is refused also without Secure
 	View, Simulation int32
 	Whitelist        bool
 

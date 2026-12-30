@@ -52,6 +52,7 @@ Other differences:
 - `update-checker.enabled` decides whether Gopher looks for its own new releases, see [updates](files.md#updates).
 - `enable-jmx-monitoring` in `server.properties` does nothing, because the server does not run in Java. `/mspt` and `/gopher report` show how long ticks take.
 - `text-filtering-config` and `text-filtering-version` in `server.properties` do nothing. They belong to the chat filter of Realms.
+- `enforce-secure-profile` in `server.properties` counts only with `online-mode=true`, as in the game, so nobody behind a proxy has to sign the chat. `[Not Secure]` before a line of chat in the log says that no signature proves who has said it.
 - `allowed-connection-ids`, `enable-legacy-status` and `status-contact-details` in `server.properties` work since Minecraft 26.4, as in the game. With `allowed-connection-ids=front`, players enter `front@play.example.com` as the address. For everybody else the server seems to be offline, also for clients before 26.4.
 - `/reload` does not load plugins again. It would leave parts of the old ones behind, so restart the server. `/minecraft:reload` reads datapacks and settings.
 
