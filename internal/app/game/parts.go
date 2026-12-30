@@ -102,6 +102,7 @@ func (g *Game) related(e *entity.Entity, relation string) []*entity.Entity {
 const (
 	protocol26_1 = 775
 	protocol26_2 = 776
+	protocol26_4 = 779 // of 26.4.1
 
 	interaction key.Key = "minecraft:interaction"
 	vex         key.Key = "minecraft:vex"

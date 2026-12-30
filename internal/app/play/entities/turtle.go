@@ -154,6 +154,7 @@ func (s *Entities) HatchTurtle(l *tick.Level, at geom.BlockPos) *entity.Entity {
 
 func turtlePanics(rank int8, pace float64) goal {
 	g := panics(rank, pace)
+	g.name = "turtle_panic"
 	usual := g.begin
 	g.begin = func(t *thought) bool {
 		if t.e.Age < t.m.scared && t.m.fluids.Water <= 0 && t.mayLook() {
@@ -173,7 +174,7 @@ func turtleWater(w *worker, at geom.BlockPos) bool {
 }
 
 func turtleSeeksWater(rank int8) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "turtle_go_to_water", rank: rank, uses: walks, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Turtle)
 		if x.Eggs || t.m.fluids.Water > 0 || t.m.mind.dice.below(turtleOdds) != 0 {
 			return false

@@ -97,17 +97,18 @@ func (o others) InPortal(e *entity.Entity, at blocks.Place) {
 	}
 	x.last = g.thisTick()
 	p, isPlayer := e.Logic.(*entities.Player)
-	if x.rests > g.thisTick() {
+	clicks := clicksPortals(e)
+	if x.rests > g.thisTick() && !clicks {
 		if x.rests = g.thisTick() + coolThings; isPlayer {
 			x.rests = g.thisTick() + coolPlayers
 		}
 		return
 	}
-	if g.blocks.GatewayRests(at.Level, at.Pos) {
+	if !clicks && g.blocks.GatewayRests(at.Level, at.Pos) {
 		return
 	}
 	nether := g.data.BlockOf(at.State).Class == "NetherPortalBlock"
-	if x.ticks++; nether && isPlayer {
+	if x.ticks++; nether && isPlayer && !clicks {
 		wait := key.Key("minecraft:players_nether_portal_default_delay")
 		if p.Abilities.Invulnerable {
 			wait = "minecraft:players_nether_portal_creative_delay"
@@ -120,6 +121,12 @@ func (o others) InPortal(e *entity.Entity, at blocks.Place) {
 	id, from := e.ID, at
 	// The world must not change while blocks are looked at.
 	g.leaving = append(g.leaving, func() { g.enterPortal(id, from, nether) })
+}
+
+// clicksPortals reports whether somebody travels by a click. That needs no waiting, and it does not matter where they are afterwards.
+func clicksPortals(e *entity.Entity) bool {
+	p, ok := e.Logic.(*entities.Player)
+	return ok && p.Mode == entities.Spectator
 }
 
 // doorways is the system that lets the blocks around players feel them, and then sends those on their way who have been in a portal
@@ -222,7 +229,7 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 				g.throughEnd(e, to, stay)
 			}
 		}
-		if !g.rolls(e, at.Level, home) {
+		if clicksPortals(e) || !g.rolls(e, at.Level, home) {
 			home()
 		}
 		return
@@ -234,7 +241,7 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 	near := geom.Vec3{
 		X: min(max(e.Body.Pos.X*scale, west+inside), east-inside), Y: e.Body.Pos.Y, Z: min(max(e.Body.Pos.Z*scale, north+inside), south-inside),
 	}
-	way := plugapi.Passage{To: entities.Place{Level: to.level, Pos: near, Rot: e.Body.Rot}, Create: true, Search: int32(to.settings.PortalSearch)}
+	way := plugapi.Passage{To: entities.Place{Level: to.level, Pos: near, Rot: e.Body.Rot}, Create: !clicksPortals(e), Search: int32(to.settings.PortalSearch)}
 	if to.dim.Key == theNether && !to.settings.PortalFar {
 		way.Search /= netherScale
 	}
@@ -257,7 +264,7 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 			}
 			return
 		}
-		if isPlayer && x.last+leftPortal < g.thisTick() {
+		if isPlayer && !clicksPortals(e) && x.last+leftPortal < g.thisTick() {
 			return // the land took so long that the player has left
 		}
 		if found == nil {
@@ -463,6 +470,7 @@ func (g *Game) comeOut(e *entity.Entity, in geom.BlockPos, l *tick.Level, found 
 		g.remember(from, was)
 	}
 	g.remember(l, corner)
+	g.chunks.Passed(l, found.Chunk())
 	g.arrive(e, entities.Place{Level: l, Pos: at, Rot: rot}, entities.ThroughNether, x)
 }
 
@@ -564,8 +572,10 @@ func (g *Game) throughEnd(e *entity.Entity, to *land, stay func()) {
 			if _, falls := e.Logic.(*blocks.Falling); falls && g.opt.DoublingPortals {
 				g.leaveTwin(e, from)
 			}
-			at := g.blocks.EndPlatform(to.level)
-			return entities.Place{Level: to.level, Pos: middleOf(at), Rot: geom.Rot{Yaw: arrivalYaw}}
+			if g.data.Version.Protocol < protocol26_4 || !clicksPortals(e) {
+				middle = g.blocks.EndPlatform(to.level)
+			}
+			return entities.Place{Level: to.level, Pos: middleOf(middle), Rot: geom.Rot{Yaw: arrivalYaw}}
 		}
 		if p, ok := e.Logic.(*entities.Player); ok {
 			if home, ok := g.home(p); ok {
@@ -674,6 +684,7 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 			return
 		}
 		if sent != nil {
+			g.chunks.Passed(sent.Level, entity.ChunkAt(sent.Pos))
 			g.arrive(e, *sent, cause, x)
 			return
 		}
@@ -686,6 +697,7 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 		}
 		there := entity.ChunkAt(way.To.Pos)
 		if !played || way.To.Level.Blocks.Column(there) != nil {
+			g.chunks.Passed(way.To.Level, there)
 			g.arrive(e, way.To, cause, x)
 			return
 		}

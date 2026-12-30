@@ -100,6 +100,7 @@ var (
 		"entities.activation-range.wake-up-inactive.villagers-max-per-tick":       "entity-activation-range.wake-up-inactive.villagers-max-per-tick",
 		"entities.behavior.merge-radius.experience":                               "merge-radius.exp",
 		"entities.behavior.zombie-aggressive-towards-villager":                    "zombie-aggressive-towards-villager",
+		"entities.spawning.portal-zombified-piglins.enabled":                      "enable-zombie-pigmen-portal-spawns",
 		"entities.spawning.spawner-mobs.nerf":                                     "nerf-spawner-mobs",
 		"entities.spawning.slime-chunk-seed":                                      "seed-slime",
 		"tick-rates.hanging-entity-check":                                         "hanging-tick-frequency",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -114,7 +115,7 @@ func TestOpenStopsWhenTheServerStops(t *testing.T) {
 }
 
 func TestForcedChunksOfVanilla(t *testing.T) {
-	saved, err := nbt.Parse(`{tickets:[{type:"minecraft:forced",level:31,chunk_pos:[I;40,-9]},{type:"minecraft:portal",level:30,ticks_left:4L,chunk_pos:[I;80,80]}]}`)
+	saved, err := nbt.Parse(`{tickets:[{type:"minecraft:forced",level:31,chunk_pos:[I;40,-9]},{type:"minecraft:portal",level:30,ticks_left:40L,chunk_pos:[I;80,80]},{type:"minecraft:odd",chunk_pos:[I;60,60]}]}`)
 	must(t, err)
 	f := open(t, func(f *fixture) {
 		_, err := f.saved.Open(t.Context())
@@ -123,8 +124,39 @@ func TestForcedChunksOfVanilla(t *testing.T) {
 		must(t, f.saved.Close())
 	})
 	f.until("the forced chunk runs", func() bool { return f.Active(f.level(0), at(40, -9)) })
-	if f.in(at(80, 80)) || f.Active(f.level(0), at(41, -9)) {
+	if f.in(at(60, 60)) || f.Active(f.level(0), at(41, -9)) {
 		t.Fatal("too much is loaded")
+	}
+	f.until("the land behind the portal runs", func() bool { return f.Active(f.level(0), at(81, 79)) })
+	if saved := nbt.Format(f.SaveForced(f.level(0))); !strings.Contains(saved, `"minecraft:portal"`) || !strings.Contains(saved, `"minecraft:odd"`) {
+		t.Errorf("saved %s", saved)
+	}
+	f.ticks(40)
+	if f.Active(f.level(0), at(80, 80)) || !f.Active(f.level(0), at(40, -9)) {
+		t.Error("the land behind the portal still runs, or the forced chunk does not")
+	}
+	if saved := nbt.Format(f.SaveForced(f.level(0))); strings.Contains(saved, "portal") {
+		t.Errorf("saved %s", saved)
+	}
+}
+
+func TestLandBehindPortalsRunsForAWhile(t *testing.T) {
+	f := open(t)
+	l := f.level(1)
+	f.Passed(l, at(9, 9))
+	f.until("the land runs", func() bool { return f.Active(l, at(9, 9)) && f.Active(l, at(10, 8)) })
+	if f.Active(l, at(11, 9)) {
+		t.Error("too much of it runs")
+	}
+	f.ticks(200)
+	f.Passed(l, at(9, 9))
+	f.ticks(passedFor - 1)
+	if !f.Active(l, at(9, 9)) {
+		t.Error("the second one does not make it last longer")
+	}
+	f.ticks(1)
+	if f.Active(l, at(9, 9)) {
+		t.Error("it never ends")
 	}
 }
 

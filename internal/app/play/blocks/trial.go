@@ -356,6 +356,12 @@ const (
 	mostTrialGuest = 64
 )
 
+// lure is one of several things that a trial spawner may let out.
+type lure struct {
+	weight int32
+	data   *nbt.Compound
+}
+
 // contest is one of the two difficulties of a trial spawner.
 type contest struct {
 	reach                                    int32

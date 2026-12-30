@@ -773,11 +773,15 @@ func TestDolphinGivesGrace(t *testing.T) {
 			grace bool
 		}{{8.9, false, true}, {9.1, false, false}, {5, true, false}} {
 			b, p := seaLab(t, v)
-			e, m := b.put("dolphin", 0.5, 56, 0.5)
+			depth := 56.0
+			if c.boat {
+				depth = 61
+			}
+			e, m := b.put("dolphin", 0.5, depth, 0.5)
 			b.seaGo(p.Entity, 0.5+c.far, 56, 0.5)
 			if c.boat {
-				b.seaGo(p.Entity, 0.5+c.far, 60, 0.5)
-				equal(t, "sits in a boat", b.Mount(p.Entity, b.launch("oak_boat", 0.5+c.far, 60, 0.5)), true)
+				b.seaGo(p.Entity, 0.5+c.far, 63.6, 0.5)
+				equal(t, "sits in a boat", b.Mount(p.Entity, b.launch("oak_boat", 0.5+c.far, 63.6, 0.5)), true)
 			} else {
 				b.dolphinFriend(p)
 			}
@@ -786,7 +790,7 @@ func TestDolphinGivesGrace(t *testing.T) {
 				if !c.boat {
 					b.dolphinFriend(p)
 				}
-				b.seaGo(e, 0.5, 56, 0.5)
+				b.seaGo(e, 0.5, depth, 0.5)
 				b.pass(1)
 			}
 			_, ok := p.effect(id)
@@ -960,8 +964,8 @@ func TestDolphinFollowsABoat(t *testing.T) {
 	for _, v := range versions {
 		b, p := seaLab(t, v)
 		e, m := b.dolphinIn(0.5, 60, 0.5)
-		o := b.launch("oak_boat", 7.5, 63, 0.5)
-		b.seaGo(p.Entity, 7.5, 63, 0.5)
+		o := b.launch("oak_boat", 7.5, 63.6, 0.5)
+		b.seaGo(p.Entity, 7.5, 63.6, 0.5)
 		equal(t, v+": sits in a boat", b.Mount(p.Entity, o), true)
 		b.until("the dolphin follows", 100, func() bool { return m.Nature.(*Dolphin).friend == p.ID })
 		for range 4 {

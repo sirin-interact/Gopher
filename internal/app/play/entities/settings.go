@@ -55,6 +55,7 @@ type Settings struct {
 	LazyGear     bool // what somebody holds counts from the next tick on, not at once
 
 	DullCaged, DullSwim bool     // what comes out of a spawner has no will of its own, but keeps its head above water
+	DullLeaked          bool     // the same for what comes out of a portal by itself
 	StillStands         bool     // armor stands never move
 	NoCrits, KeepSprint bool     // when players hit
 	MildZombies         bool     // that leave villagers alone

@@ -38,6 +38,9 @@ func (s *Service) startTick(t *tick.Tick) {
 			lv.world.Time++
 		}
 	}
+	if !t.Still {
+		s.agePassed()
+	}
 	s.info.GameTime = s.main.world.Time
 	s.settleSome(s.opt.Clock() + settleBudget)
 }
