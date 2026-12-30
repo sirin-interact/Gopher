@@ -8,16 +8,20 @@ import (
 
 const particleTypes = "minecraft:particle_type"
 
-// Particle is a kind of particle with its options, nil when none were written.
+// Particle is a kind of particle with its options, empty when none were written.
 type Particle struct {
 	ID      registry.ID
 	Options *nbt.Compound
 }
 
-type particle struct{ data *registry.Data }
+type particle struct {
+	data  *registry.Data
+	check func(Particle) error
+}
 
-// Particles accepts a particle such as flame or dust{color:[1.0,0.0,0.0],scale:1.0}. The value is a Particle.
-func Particles(d *registry.Data) Type { return particle{d} }
+// Particles accepts a particle such as flame or dust{color:[1.0,0.0,0.0],scale:1.0}. The value is a Particle. check says what is wrong
+// with its options.
+func Particles(d *registry.Data, check func(Particle) error) Type { return particle{d, check} }
 
 func (particle) Spec() Spec { return Spec{Type: "minecraft:particle"} }
 
@@ -27,7 +31,7 @@ func (p particle) parse(r *Reader, _ Source) (any, *Error) {
 	if failure != nil {
 		return nil, failure
 	}
-	x := Particle{ID: lookup(p.data, particleTypes, k)}
+	x := Particle{ID: lookup(p.data, particleTypes, k), Options: nbt.NewCompound()}
 	if x.ID == registry.None {
 		return nil, r.failAt(start, "particle.notFound", k)
 	}
@@ -35,6 +39,9 @@ func (p particle) parse(r *Reader, _ Source) (any, *Error) {
 		if x.Options, failure = readCompound(r); failure != nil {
 			return nil, failure
 		}
+	}
+	if err := p.check(x); err != nil {
+		return nil, Fail("particle.invalidOptions", err.Error())
 	}
 	return x, nil
 }

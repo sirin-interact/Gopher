@@ -73,6 +73,7 @@ func (s *Entities) bury(p *Player, d *Death, at Spot) {
 		last.Message = *d.Message
 	}
 	p.send(&last)
+	p.endCombat()
 	if told {
 		s.env.Audience.Everyone(&out.SystemChat{Text: *d.Message})
 	}

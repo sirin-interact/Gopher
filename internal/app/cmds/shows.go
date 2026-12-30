@@ -1,6 +1,7 @@
 package cmds
 
 import (
+	"errors"
 	"math"
 	"slices"
 
@@ -72,7 +73,7 @@ func (c *Commands) addShows() {
 	viewers := func(name string) *command.Node {
 		return command.Word(name).Do(run).Then(command.Arg("viewers", command.Players(d)).Do(run))
 	}
-	c.add(builtin("particle", command.Gamemaster).Then(command.Arg("name", command.Particles(d)).Do(run).Then(command.Arg("pos", command.Vec3()).Do(run).Then(
+	c.add(builtin("particle", command.Gamemaster).Then(command.Arg("name", command.Particles(d, c.checkParticle)).Do(run).Then(command.Arg("pos", command.Vec3()).Do(run).Then(
 		command.Arg("delta", command.Offset()).Then(command.Arg("speed", command.Float(0)).Then(
 			command.Arg("count", command.Int(0)).Do(run).Then(viewers("force"), viewers("normal"))))))))
 }
@@ -191,12 +192,20 @@ const (
 	forcedReach   = 512
 )
 
+func (c *Commands) checkParticle(p command.Particle) error {
+	if c.env.Check == nil {
+		return nil
+	}
+	err := c.env.Check(&out.Particles{Type: p.ID, Options: p.Options})
+	if inner := errors.Unwrap(err); inner != nil {
+		return inner // without what the message is for
+	}
+	return err
+}
+
 func (c *Commands) particle(src *Source, line *command.Context) (int, error) {
 	kind := command.Value[command.Particle](line, "name")
-	m := &out.Particles{Type: kind.ID, At: src.Pos, Force: line.Has("force")}
-	if kind.Options != nil {
-		m.Options = kind.Options
-	}
+	m := &out.Particles{Type: kind.ID, Options: kind.Options, At: src.Pos, Force: line.Has("force")}
 	if p, ok := command.Optional[command.Position](line, "pos"); ok {
 		m.At = p.Resolve(src.origin())
 	}

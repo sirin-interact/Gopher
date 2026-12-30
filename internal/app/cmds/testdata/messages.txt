@@ -556,6 +556,7 @@ options.difficulty.hardcore 0
 options.difficulty.normal 0
 options.difficulty.online 0
 options.difficulty.peaceful 0
+particle.invalidOptions 1
 particle.notFound 1
 permissions.requires.entity 0
 permissions.requires.player 0
