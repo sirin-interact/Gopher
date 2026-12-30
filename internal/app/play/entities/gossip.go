@@ -70,6 +70,7 @@ type gossip struct {
 
 func (x *gossip) load(c *nbt.Compound) {
 	list, _ := c.List("Gossips")
+	x.rumors = nil
 	for o := range compounds(list) {
 		name, _ := o.String("Type")
 		kind := slices.IndexFunc(rumors[:], func(k rumorType) bool { return k.name == name })

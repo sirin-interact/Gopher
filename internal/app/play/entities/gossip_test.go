@@ -254,3 +254,34 @@ func TestGossipIsSaved(t *testing.T) {
 		equal(t, "zombies", [2]bool{c.Has("Gossips"), c.Has("LastGossipDecay")}, [2]bool{true, false})
 	})
 }
+
+// TestPaintedVillagersRememberOnce changes what clients see of a villager that has heard something.
+func TestPaintedVillagersRememberOnce(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		e, m := b.put("villager", 0.5, 64, 0.5)
+		x := m.Nature.(*Villager)
+		x.notes(entity.UUID{1}, hasHurt, 10)
+		for range 3 {
+			b.Paint(e, b.known.villager, [3]int32{int32(x.Type), int32(x.Job), 2})
+		}
+		equal(t, "rumors and reputation", [2]int32{int32(len(x.rumors)), x.reputation(entity.UUID{1})}, [2]int32{1, -10})
+	})
+}
+
+func TestMobsLoadTheirListsOnce(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		sniffer, m := b.put("sniffer", 4.5, 64, 0.5)
+		x := m.Nature.(*Sniffer)
+		x.dug = []Spot{{sniffer.Dim, geom.BlockPos{X: 1, Y: 64}}}
+		warden, m := b.put("warden", 8.5, 64, 0.5)
+		y := m.Nature.(*Warden)
+		y.adds(entity.UUID{2}, 10)
+		y.unread = []*nbt.Compound{nbt.NewCompound()}
+		for range 3 {
+			x.load(b.Entities, sniffer, b.Save(sniffer))
+			y.load(b.Entities, warden, b.Save(warden))
+		}
+		equal(t, "places of the sniffer", len(x.dug), 1)
+		equal(t, "whom the warden knows", [3]int32{int32(len(y.Grudges)), y.Grudges[0].points, int32(len(y.unread))}, [3]int32{1, 10, 1})
+	})
+}

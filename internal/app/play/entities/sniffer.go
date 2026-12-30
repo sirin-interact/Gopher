@@ -80,6 +80,7 @@ func snifferKind() *species {
 func (x *Sniffer) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 	x.wait = number(farmMemory(c, snifferCooldown), "ttl", 0)
 	list, _ := farmMemory(c, snifferExplored).List("value")
+	x.dug = nil
 	for saved := range compounds(list) {
 		if at, ok := readSpot(saved); ok && len(x.dug) < snifferKnows {
 			x.dug = append(x.dug, at)
