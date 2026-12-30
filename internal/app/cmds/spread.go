@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -45,7 +46,7 @@ func (c *Commands) addSpread() {
 	rest := func() *command.Node {
 		return command.Arg("respectTeams", command.Bool()).Then(command.Arg("targets", command.Entities(c.env.Data)).Do(run))
 	}
-	c.add(builtin("spreadplayers", command.Gamemaster).Then(command.Arg("center", command.Vec2()).Then(
+	c.add(builtin("spreadplayers", command.Gamemaster).Then(command.Arg("center", command.Vec2(c.env.Data)).Then(
 		command.Arg("spreadDistance", command.Float(0)).Then(command.Arg("maxRange", command.Float(1)).Then(
 			rest(), command.Word("under").Then(command.Arg("maxHeight", command.Int()).Then(rest())))))))
 }
@@ -83,7 +84,7 @@ func (c *Commands) spread(src *Source, line *command.Context) (int, error) {
 	if kind == "teams" {
 		spots = spots[:len(groups)]
 	}
-	x, z := strconv.FormatFloat(middle.X, 'f', -1, 32), strconv.FormatFloat(middle.Z, 'f', -1, 32)
+	x, z := nbt.Decimal(middle.X, 32), nbt.Decimal(middle.Z, 32)
 	finish := func(src *Source, least float64, ok bool) (int, error) {
 		if !ok {
 			return 0, command.Fail("commands.spreadplayers.failed."+kind, len(spots), x, z, twoDigits(least))

@@ -76,21 +76,21 @@ func (stacks) MaxDamage(item.Stack) int32                         { return 0 }
 func (stacks) WithDamage(s item.Stack, _ int32) item.Stack        { return s }
 func (stacks) With(s item.Stack, _ registry.ID, _ any) item.Stack { return s }
 
-func (stacks) StackSize(item.Stack) int32                  { return 64 }
-func (stacks) Encode(s item.Stack) *nbt.Compound           { return nbt.NewCompound().Put("count", s.Count) }
-func (stacks) Decode(*nbt.Compound) (item.Stack, error)    { return item.Stack{Item: 1, Count: 1}, nil }
-func (stacks) Tool(item.Stack) blocks.Tool                 { return blocks.Tool{} }
-func (stacks) Wear(item.Stack, int32) int32                { return 0 }
-func (stacks) Worn(s item.Stack, _ int32) item.Stack       { return s }
-func (stacks) Bottled() item.Stack                         { return item.Stack{} }
-func (stacks) IsWater(item.Stack) bool                     { return false }
-func (stacks) Compost(item.Stack) (registry.Compost, bool) { return registry.Compost{}, false }
-func (stacks) Dispense(item.Stack) *registry.Dispense      { return nil }
-func (stacks) Transformer(item.Stack) string               { return "" }
-func (stacks) FitsInBox(item.Stack) bool                   { return true }
-func (stacks) Imprint(item.Stack, bool) *nbt.Compound      { return nil }
-func (stacks) Properties(item.Stack) *nbt.Compound         { return nil }
-func (stacks) Washed(s item.Stack) (item.Stack, bool)      { return s, false }
+func (stacks) StackSize(item.Stack) int32                          { return 64 }
+func (stacks) Encode(s item.Stack) *nbt.Compound                   { return nbt.NewCompound().Put("count", s.Count) }
+func (stacks) Decode(*nbt.Compound) (item.Stack, error)            { return item.Stack{Item: 1, Count: 1}, nil }
+func (stacks) Tool(item.Stack) blocks.Tool                         { return blocks.Tool{} }
+func (stacks) Wear(item.Stack, int32) int32                        { return 0 }
+func (stacks) Worn(s item.Stack, _ int32) item.Stack               { return s }
+func (stacks) Bottled() item.Stack                                 { return item.Stack{} }
+func (stacks) IsWater(item.Stack) bool                             { return false }
+func (stacks) Compost(item.Stack) (registry.Compost, bool)         { return registry.Compost{}, false }
+func (stacks) Dispense(item.Stack) *registry.Dispense              { return nil }
+func (stacks) Transformer(item.Stack) string                       { return "" }
+func (stacks) FitsInBox(item.Stack) bool                           { return true }
+func (stacks) Imprint(item.Stack, registry.ID, bool) *nbt.Compound { return nil }
+func (stacks) Properties(item.Stack) *nbt.Compound                 { return nil }
+func (stacks) Washed(s item.Stack) (item.Stack, bool)              { return s, false }
 
 type hall struct {
 	heard []out.Message
@@ -362,6 +362,36 @@ func TestWardensAreQuiet(t *testing.T) {
 	})
 }
 
+// Otherwise a heart beside a portal fills the other side with creakings that nothing can hurt.
+func TestCreakingsWithAHeartPassNoPortal(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:entity_type", "minecraft:creaking") == registry.None {
+			t.Skip("no creakings")
+		}
+		g, others := newGame(t, d), &nothing{}
+		g.hands.Beings.Others = others
+		at := geom.BlockPos{X: 1, Y: 1, Z: 2}
+		g.put(at, "nether_portal")
+		for heart, want := range map[bool]int{true: 0, false: 1} {
+			saved := nbt.NewCompound().Put("id", "minecraft:creaking").Put("Pos", nbt.NewList(nbt.Double, 1.5, 1.0, 2.5))
+			if heart {
+				saved.Put("home_pos", []int32{5, 1, 5})
+			}
+			e, err := g.ents.Load(saved)
+			if err == nil {
+				err = g.ents.Enter(e, g.level)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			others.portals = 0
+			if g.blocks.Inside(g.level, e); others.portals != want {
+				t.Errorf("with a heart %t: a portal takes it along %d times", heart, others.portals)
+			}
+		}
+	})
+}
+
 func TestShotsOfMobsSpareBlocks(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		trident := d.ID("minecraft:entity_type", "minecraft:trident")
@@ -487,3 +517,27 @@ func TestFallingBlockIsSavedAndLoaded(t *testing.T) {
 }
 
 func (stacks) Unpack(s item.Stack) (left, out item.Stack, ok bool) { return s, item.Stack{}, false }
+
+// A dispenser with bone meal has no player, and still plugins hear that it was bone meal.
+func TestBoneMealOfNobody(t *testing.T) {
+	bus := &fake.Plugins{}
+	var tree event.StructureGrow
+	var fed event.BlockFertilize
+	bus.On(event.KindStructureGrow, func(e event.Event) { tree = *e.(*event.StructureGrow) })
+	bus.On(event.KindBlockFertilize, func(e event.Event) {
+		fed = *e.(*event.BlockFertilize)
+		e.(*event.BlockFertilize).Cancelled = true
+	})
+	l := Events{Bus: bus}
+	where := blocks.Place{Level: &tick.Level{Index: 1}, Pos: at}
+	changes := []blocks.Change{{Pos: at, State: 3}}
+	if !l.Growing(&blocks.Growth{Place: where, Species: 14, Fed: true, Changes: changes}) || l.Fertilizing(nil, where, &changes) {
+		t.Error("the answers of plugins get lost")
+	}
+	if tree.Species != 14 || !tree.Bonemeal || tree.P != nobody || len(tree.Blocks) != 1 {
+		t.Errorf("a tree is %+v", tree)
+	}
+	if fed.P != nobody || fed.W != 1 || fed.Block != at || len(fed.Blocks) != 1 {
+		t.Errorf("bone meal is %+v", fed)
+	}
+}

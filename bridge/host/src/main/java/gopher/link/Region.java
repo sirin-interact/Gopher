@@ -25,6 +25,8 @@ public final class Region {
 
     final MemorySegment memory;
     private Doors doors;
+    /** Whether the core has got ops of the server thread since the last one that it has answered. Only for that thread. */
+    private boolean unanswered;
 
     private Region(MemorySegment memory) {
         this.memory = memory;
@@ -56,6 +58,15 @@ public final class Region {
         return new PacketPort(this, doors.open(Layout.PACKET_CHANNEL));
     }
 
+    void unanswered(boolean unanswered) {
+        this.unanswered = unanswered;
+    }
+
+    /** Whether the core may still be busy with something that the server thread told it to do. Only for that thread. */
+    public boolean isUnanswered() {
+        return unanswered;
+    }
+
     Ring ring(int channel, boolean up) {
         long entry = Layout.OFF_TABLE + (long) channel * Layout.TABLE_STRIDE;
         long control = memory.get(INT, entry + Layout.TABLE_CONTROL) + (up ? Layout.CONTROL_STRIDE : 0);
@@ -74,10 +85,24 @@ public final class Region {
 
     /** The connection can report a new ping even during a callback. */
     public int latency(int id) {
+        return playerValue(Layout.OFF_LATENCIES, id);
+    }
+
+    /** A world transfer may be in progress, or the slot may belong to another session. */
+    public int playerWorld(int id) {
+        return playerValue(Layout.OFF_PLAYER_WORLDS, id);
+    }
+
+    /** A positive revision identifies this session's inventory contents. */
+    public int inventoryRevision(int id) {
+        return playerValue(Layout.OFF_INVENTORIES, id);
+    }
+
+    private int playerValue(long base, int id) {
         if (id <= 0) {
             return -1;
         }
-        long offset = Layout.OFF_LATENCIES + (id % Layout.LATENCY_SLOTS) * Long.BYTES;
+        long offset = base + (id % Layout.PLAYER_SLOTS) * Long.BYTES;
         long row = (long) LONGS.getVolatile(memory, offset);
         return (int) (row >>> 32) == id ? (int) row : -1;
     }

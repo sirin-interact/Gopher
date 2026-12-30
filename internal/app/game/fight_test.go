@@ -433,17 +433,21 @@ func TestBedsOfEveryVersion(t *testing.T) {
 		}
 
 		// Alice comes back at her bed, until somebody takes it away.
+		back := func() (alive bool) {
+			r.do(func() { alive = !who.body.Dead() && who.body.Removed == entity.Alive })
+			return alive
+		}
 		r.must("tp Alice 40 20 40")
 		r.must("kill Alice")
 		a.push(in.Respawn{})
-		r.until("her return", who.back)
+		r.until("her return", back)
 		if got := a.at(); got.X > p.X+5 || got.X < p.X-5 {
 			t.Errorf("Alice comes back at %+v, her bed is at %+v", got, foot)
 		}
 		r.must(fmt.Sprintf("setblock %d %d %d minecraft:air", foot.X, foot.Y, foot.Z))
 		r.must("kill Alice")
 		a.push(in.Respawn{})
-		r.until("her second return", who.back)
+		r.until("her second return", back)
 		if !has(a, func(m *out.SystemChat) bool { return strings.Contains(plain(m.Text), "spawn.not_valid") }) {
 			t.Error("nobody tells Alice that her bed is gone")
 		}
@@ -556,11 +560,6 @@ func TestStrawBeds(t *testing.T) {
 			t.Error("the bed drops something")
 		}
 	})
-}
-
-func (p *person) back() (alive bool) {
-	p.game.opt.Engine.Post(func() {})
-	return !p.body.Dead() && p.body.Removed == entity.Alive
 }
 
 func (r *rig) blockName(p geom.BlockPos, property string) (string, bool) {

@@ -551,7 +551,7 @@ func TestLatencyReportsFollowConnectionsAndHost(t *testing.T) {
 	now := time.Hour.Milliseconds()
 	a.push(in.KeepAlive{ID: now - 80})
 	first := map[int32]int32{}
-	r.ReportLatencies(func(id, ms int32) { first[id] = ms })
+	r.ReportPlayers(port.PlayerReports{Latency: func(id, ms int32) { first[id] = ms }})
 	id := int32(a.Body().ID)
 	if first[id] != 80 {
 		t.Fatalf("initial latency %v", first)
@@ -566,13 +566,13 @@ func TestLatencyReportsFollowConnectionsAndHost(t *testing.T) {
 	if first[id] != 70 {
 		t.Fatalf("measurement not visible immediately: %v", first)
 	}
-	r.ReportLatencies(nil)
+	r.ReportPlayers(port.PlayerReports{})
 	a.push(in.KeepAlive{ID: now - 30})
 	if first[id] != 70 {
 		t.Fatalf("wrote to detached host: %v", first)
 	}
 	next := map[int32]int32{}
-	r.ReportLatencies(func(id, ms int32) { next[id] = ms })
+	r.ReportPlayers(port.PlayerReports{Latency: func(id, ms int32) { next[id] = ms }})
 	if next[id] != 60 || len(next) != 2 {
 		t.Fatalf("after restart: %v", next)
 	}
@@ -582,7 +582,7 @@ func TestLatencyReportsFollowConnectionsAndHost(t *testing.T) {
 	if next[id] != -1 || next[other] != 0 {
 		t.Fatalf("after disconnect: %v", next)
 	}
-	r.ReportLatencies(nil)
+	r.ReportPlayers(port.PlayerReports{})
 }
 
 // Keep-alive responses come from connection goroutines, even during a host restart.
@@ -601,15 +601,32 @@ func TestLatencyReportsStopBeforeDetachReturns(t *testing.T) {
 	}()
 	for range 100 {
 		var detached atomic.Bool
-		r.ReportLatencies(func(id, ms int32) {
+		r.ReportPlayers(port.PlayerReports{Latency: func(id, ms int32) {
 			if detached.Load() {
 				t.Errorf("report after detach: %d %d", id, ms)
 			}
-		})
-		r.ReportLatencies(nil)
+		}})
+		r.ReportPlayers(port.PlayerReports{})
 		detached.Store(true)
 	}
 	wg.Wait()
+}
+
+func TestInventoryReportsNeverWrap(t *testing.T) {
+	r := newRig(t, nil)
+	a := r.ready("A")
+	var got int32
+	r.ReportPlayers(port.PlayerReports{Inventory: func(id, revision int32) { got = revision }})
+	defer r.ReportPlayers(port.PlayerReports{})
+	for _, test := range []struct {
+		revision uint64
+		want     int32
+	}{{0, 1}, {math.MaxInt32 - 1, math.MaxInt32}, {math.MaxInt32, -1}, {math.MaxUint32, -1}} {
+		a.ReportInventory(test.revision)
+		if got != test.want {
+			t.Errorf("revision %d: got %d, want %d", test.revision, got, test.want)
+		}
+	}
 }
 
 func TestLatencyAndPing(t *testing.T) {

@@ -7,6 +7,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 func TestPowerForPlugins(t *testing.T) {
@@ -93,4 +95,78 @@ func TestTreesForPlugins(t *testing.T) {
 		}
 	}
 	s.expect(p3(0, 1, 0), "air")
+}
+
+func TestLidsOfEnderChestsForPlugins(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:block", "minecraft:ender_chest") == registry.None {
+			t.Skip("no ender chest")
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		at := p3(0, 1, 0)
+		s.put(at, "ender_chest")
+		shows := func(what string, events, sounds int, lid uint8) {
+			t.Helper()
+			s.run(1)
+			if n := len(s.news.events); n != events || n > 0 && s.news.events[n-1].B != lid || len(s.news.sounds) != sounds {
+				t.Errorf("%s: events %+v and %d sounds, want %d with %d at last, and %d", what, s.news.events, len(s.news.sounds), events, lid, sounds)
+			}
+			s.news.events, s.news.sounds = nil, nil
+		}
+		hold := func(open bool) {
+			if !s.b.HoldLid(s.l.Level, at, open) {
+				t.Error("an ender chest has no lid")
+			}
+		}
+		s.run(1)
+		s.news.events, s.news.sounds = nil, nil
+		hold(true)
+		hold(true)
+		shows("a plugin opens it", 1, 1, 1)
+		s.b.Opened(s.l.Level, at)
+		shows("a player looks into it, too", 1, 0, 2)
+		s.b.Closed(s.l.Level, at)
+		shows("the player goes", 1, 0, 1)
+		s.b.Closed(s.l.Level, at)
+		s.run(1)
+		s.news.events = nil
+		hold(false)
+		hold(false)
+		shows("the plugin closes it", 1, 1, 0)
+		if len(s.l.lids) != 0 {
+			t.Errorf("%v is kept", s.l.lids)
+		}
+		hold(true)
+		s.put(at, "air")
+		if len(s.l.lids) != 0 {
+			t.Errorf("%v is kept of a chest that is gone", s.l.lids)
+		}
+		fresh := func(what string) {
+			t.Helper()
+			s.run(1)
+			s.news.events, s.news.sounds = nil, nil
+			hold(true)
+			shows(what, 1, 1, 1)
+		}
+		s.put(at, "ender_chest")
+		fresh("a new chest")
+		c := s.l.world.Column(at.Chunk())
+		var with, without Cells
+		section := int(at.Y-c.Dim.MinY)>>4 + 1
+		c.Blocks(section).Unpack(with[:])
+		without = with
+		without[(at.Y&15)<<8|(at.Z&15)<<4|at.X&15] = uint16(block.Air)
+		s.b.Edit(s.l.Level, c, section, &without)
+		s.b.Edit(s.l.Level, c, section, &with)
+		fresh("another one after a bulk edit")
+		s.l.world.Remove(at.Chunk())
+		c = s.l.Dim.NewColumn(at.Chunk())
+		c.Status, c.LightValid = world.Full, true
+		c.Set(at.X&15, at.Y, at.Z&15, s.state("ender_chest"))
+		if err := s.l.world.Add(c); err != nil {
+			t.Fatal(err)
+		}
+		s.b.Attach(s.l.Level, c)
+		fresh("a chunk that came back")
+	})
 }

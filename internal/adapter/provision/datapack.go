@@ -15,9 +15,10 @@ import (
 const (
 	datapackMagic   = "GVPD"
 	datapackVersion = 1
+	versionFile     = "version.json" // what the version says about itself
 )
 
-// writeDatapack bundles the server's data and language files with documents of our own into one uncompressed file.
+// writeDatapack bundles the server's data and language files and what it says about its version with documents of our own into one uncompressed file.
 func writeDatapack(jarPath string, documents map[string]string, out string) error {
 	files, err := readDatapack(jarPath)
 	if err != nil {
@@ -49,7 +50,7 @@ func readDatapack(jarPath string) (map[string][]byte, error) {
 	defer jar.Close()
 	files := map[string][]byte{}
 	for _, f := range jar.File {
-		if strings.HasSuffix(f.Name, "/") || !strings.HasPrefix(f.Name, "data/") && !strings.HasPrefix(f.Name, "assets/") {
+		if strings.HasSuffix(f.Name, "/") || f.Name != versionFile && !strings.HasPrefix(f.Name, "data/") && !strings.HasPrefix(f.Name, "assets/") {
 			continue
 		}
 		r, err := f.Open()

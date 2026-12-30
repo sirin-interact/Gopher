@@ -26,6 +26,9 @@ func TestMain(m *testing.M) {
 	case "reader":
 		io.Copy(io.Discard, os.Stdin)
 		os.Exit(3)
+	case "ready":
+		fmt.Println("ready")
+		fallthrough
 	case "sleeper":
 		time.Sleep(time.Hour)
 	case "leaver":

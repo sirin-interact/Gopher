@@ -129,7 +129,7 @@ func TestTeamCommand(t *testing.T) {
 		{"team list red", "commands.team.list.members.empty(" + red + ")"},
 		{"team join red Alice", "commands.team.join.success.single(Alice, " + red + ")"},
 		{"team join red #a", "commands.team.join.success.single(#a, " + red + ")"},
-		{"team list red", "commands.team.list.members.success(" + red + ", 2, Alice, #a)"},
+		{"team list red", "commands.team.list.members.success(" + red + ", 2, #a, Alice)"},
 		{"team list", "commands.team.list.teams.success(1, " + red + ")"},
 		{"team join blue Alice", "team.notFound(blue)"},
 		{"team join red", "permissions.requires.entity"},

@@ -80,7 +80,7 @@ func (s *Service) runWither(l *land, e *entity.Entity, m *witherMind) {
 	if e.SetInt(s.known.charge, left); !s.active(l, e.Body.Pos) {
 		return
 	}
-	if m.age++; x.Shrugs == nil { // hits that do no harm make it angry all the same
+	if m.age++; m.age == 1 || x.Shrugs == nil { // hits that do no harm make it angry all the same
 		x.Shrugs = func(h *entities.Hit) {
 			if l := s.landWith(e); l != nil && s.hitsWither(l, e, h) {
 				l.withers.mind(e).anger()

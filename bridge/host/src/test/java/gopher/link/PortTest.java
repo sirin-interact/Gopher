@@ -210,14 +210,27 @@ class PortTest {
     }
 
     @Test
-    void pingSlotsRequireTheSameEntityId() throws Exception {
+    void playerSlotsRequireTheSameEntityId() throws Exception {
         start(0);
         Region region = core.region;
         assertEquals(-1, region.latency(0));
         assertEquals(-1, region.latency(35));
         TestRegion.latency(region, 35, 0);
         assertEquals(0, region.latency(35));
-        int other = 35 + Layout.LATENCY_SLOTS;
+        assertEquals(-1, region.inventoryRevision(35));
+        TestRegion.inventoryRevision(region, 35, 33);
+        assertEquals(-1, region.playerWorld(35));
+        TestRegion.playerWorld(region, 35, 1);
+        assertEquals(1, region.playerWorld(35));
+        int other = 35 + Layout.PLAYER_SLOTS;
+        TestRegion.playerWorld(region, other, 0);
+        assertEquals(-1, region.playerWorld(35));
+        assertEquals(0, region.playerWorld(other));
+        assertEquals(33, region.inventoryRevision(35));
+        TestRegion.inventoryRevision(region, other, 41);
+        assertEquals(-1, region.inventoryRevision(35));
+        assertEquals(41, region.inventoryRevision(other));
+        assertEquals(0, region.latency(35));
         TestRegion.latency(region, other, 71);
         assertEquals(-1, region.latency(35));
         assertEquals(71, region.latency(other));

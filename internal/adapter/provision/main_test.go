@@ -184,6 +184,7 @@ func fakeBundle(t testing.TB) (bundle []byte, rel release) {
 		"assets/minecraft/lang/en_us.json": "{ \"a\": \"b\" }",
 		"data/minecraft/structure/hut.nbt": "\x0a\x00\x00",
 		"net/minecraft/server/Main.class":  "not needed",
+		"version.json":                     "{ \"id\": \"9.9\" }",
 	})
 	library := "a library"
 	bundle = zipOf(t, map[string]string{

@@ -126,9 +126,14 @@ func TestTrialSpawners(t *testing.T) {
 		if s.expect(at, "trial_spawner[trial_spawner_state=active,ominous=true]"); len(s.crowd.hatched) == n {
 			t.Error("the ominous trial has no mobs")
 		}
-		books := s.crowd.dropped["book"]
-		if s.run(omenEvery); s.crowd.hung == 0 || s.crowd.dropped["book"] == books {
-			t.Errorf("%d items hang above the trial, %d have fallen", s.crowd.hung, s.crowd.dropped["book"]-books)
+		for range mostOmens {
+			e := s.crowd.add("ominous_item_spawner", geom.Vec3{X: 40.5, Y: 5, Z: 40.5})
+			e.Extra = nbt.NewCompound().Put(savedOmen, int64(1<<40)) // decoration, which leaves room for those of trials
+			s.b.Track(s.l.Level, e)
+		}
+		books, hung := s.crowd.dropped["book"], s.crowd.hung
+		if s.run(2 * omenEvery); s.crowd.hung == hung || s.crowd.dropped["book"] == books {
+			t.Errorf("%d items hang above the trial, %d have fallen", s.crowd.hung-hung, s.crowd.dropped["book"]-books)
 		}
 	})
 }

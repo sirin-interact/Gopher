@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -232,6 +233,45 @@ func TestPluginsDoNotHearOfFarBlocks(t *testing.T) {
 	if len(*clicks) != 1 {
 		t.Errorf("the plugins hear of %+v, not of the block below the feet", *clicks)
 	}
+}
+
+func TestPluginsSeeInventoryChanges(t *testing.T) {
+	d := newDisk(testData())
+	r, _ := startWithPlugins(t, d)
+	current := map[int32]int32{}
+	reports := port.PlayerReports{Inventory: func(id, revision int32) { current[id] = revision }}
+	r.do(func() { r.sessions.ReportPlayers(reports) })
+	a := r.join("Alice")
+	who := a.person()
+	r.do(func() {
+		defer r.sessions.ReportPlayers(port.PlayerReports{})
+		inv := who.screen.Inv
+		id := int32(who.session.Body().ID)
+		check := func() {
+			t.Helper()
+			if got := current[id]; got != int32(inv.Rev())+1 {
+				t.Errorf("reported %d, revision %d", got, inv.Rev())
+			}
+		}
+		check()
+		before := current[id]
+		inv.Set(4, inv.Get(4))
+		check()
+		if current[id] == before {
+			t.Error("an equal replacement did not advance the revision")
+		}
+		r.sessions.ReportPlayers(port.PlayerReports{})
+		inv.Set(inventory.Offhand, item.Stack{})
+		if current[id] != before+1 {
+			t.Error("a closed host received an update")
+		}
+		r.sessions.ReportPlayers(reports)
+		check()
+		who.session.Kick(text.Plain("away"))
+		if current[id] != -1 {
+			t.Error("revision survived the player")
+		}
+	})
 }
 
 // TestHandsInEvents changes what a player holds, or kills it, while plugins hear of its deed.

@@ -111,8 +111,8 @@ type robber struct {
 	change func([]Change) []Change
 }
 
-func (r robber) Growing(_ Place, changes *[]Change, _ Player) bool {
-	*changes = r.change(*changes)
+func (r robber) Growing(g *Growth) bool {
+	g.Changes = r.change(g.Changes)
 	return true
 }
 

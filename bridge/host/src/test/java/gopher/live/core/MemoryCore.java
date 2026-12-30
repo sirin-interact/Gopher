@@ -829,6 +829,10 @@ public final class MemoryCore implements Link {
         return world;
     }
 
+    public void keys(int id, int keys) {
+        entity(id).set(Num.INPUTKEYS, keys);
+    }
+
     CoreEntity entity(int id) {
         CoreEntity entity = entities.get(id);
         if (entity == null) {

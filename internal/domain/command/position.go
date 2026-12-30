@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // Coordinate is a number, or an offset when it was written with ~ or ^.
@@ -18,6 +19,7 @@ type Coordinate struct {
 type Position struct {
 	X, Y, Z Coordinate
 	Local   bool // offsets go left, up and forward
+	Flat    bool // forward does not go up or down
 }
 
 // Origin is what a Position is relative to.
@@ -43,6 +45,9 @@ func (c Coordinate) from(base float64) float64 {
 
 func (p Position) local(o Origin) geom.Vec3 {
 	sinYaw, cosYaw := math.Sincos(float64(o.Rot.Yaw) * math.Pi / 180)
+	if p.Flat {
+		o.Rot.Pitch = 0
+	}
 	sinPitch, cosPitch := math.Sincos(float64(o.Rot.Pitch) * math.Pi / 180)
 	left, up, forward := p.X.Value, p.Y.Value, p.Z.Value
 	flat := forward*cosPitch + up*sinPitch
@@ -72,16 +77,26 @@ type position struct {
 	axes   int
 	center bool // whole numbers mean the middle of a block
 	blocks bool
+	turned bool // two offsets may go left and forward
 }
 
-// Vec3 accepts exact coordinates, Vec2 only x and z, BlockPos the coordinates of a block.
-func Vec3() Type   { return position{name: "minecraft:vec3", axes: 3, center: true} }
-func Vec2() Type   { return position{name: "minecraft:vec2", axes: 2, center: true} }
-func Offset() Type { return position{name: "minecraft:vec3", axes: 3} } // a Vec3 whose whole numbers stay as they are
+// turnedPlaces is the protocol since when places with two coordinates may be written with ^.
+const turnedPlaces = 779
+
+// Vec3 accepts exact coordinates, Offset the same, but its whole numbers stay as they are. BlockPos accepts the coordinates of a block.
+func Vec3() Type     { return position{name: "minecraft:vec3", axes: 3, center: true} }
+func Offset() Type   { return position{name: "minecraft:vec3", axes: 3} }
+func BlockPos() Type { return position{name: "minecraft:block_pos", axes: 3, blocks: true} }
+
+// Vec2 accepts x and z.
+func Vec2(d *registry.Data) Type {
+	return position{name: "minecraft:vec2", axes: 2, center: true, turned: d.Version.Protocol >= turnedPlaces}
+}
 
 // ColumnPos accepts the x and z of a block.
-func ColumnPos() Type { return position{name: "minecraft:column_pos", axes: 2, blocks: true} }
-func BlockPos() Type  { return position{name: "minecraft:block_pos", axes: 3, blocks: true} }
+func ColumnPos(d *registry.Data) Type {
+	return position{name: "minecraft:column_pos", axes: 2, blocks: true, turned: d.Version.Protocol >= turnedPlaces}
+}
 
 func (p position) Spec() Spec {
 	s := Spec{Type: "minecraft:block_pos"}
@@ -103,6 +118,9 @@ func (p position) Spec() Spec {
 func (p position) parse(r *Reader, _ Source) (any, *Error) {
 	start := r.pos
 	local := r.peek() == '^'
+	if local && p.axes == 2 && !p.turned {
+		return nil, r.failAt(start, "argument.pos.mixed")
+	}
 	var c [3]Coordinate
 	for i := range p.axes {
 		if i > 0 && !r.next(' ') {
@@ -122,7 +140,7 @@ func (p position) parse(r *Reader, _ Source) (any, *Error) {
 	if p.axes == 2 {
 		c[1], c[2] = Coordinate{Relative: true}, c[1]
 	}
-	return Position{X: c[0], Y: c[1], Z: c[2], Local: local}, nil
+	return Position{X: c[0], Y: c[1], Z: c[2], Local: local, Flat: p.axes == 2}, nil
 }
 
 func readOffset(r *Reader, start int) (Coordinate, *Error) {

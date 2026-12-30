@@ -14,7 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// Spells is what the enchantments of a version do in fights and to those who wear them. It never changes.
+// Spells is what the enchantments of a version do in fights, to blocks and to those who wear them. It never changes.
 type Spells struct {
 	enchantments *enchant.Table
 	list         []spell // by id
@@ -42,6 +42,7 @@ const (
 	FishingLuck
 	FishingTime // seconds that a fish comes earlier
 	MobExperience
+	BlockExperience
 	quantities
 )
 
@@ -50,7 +51,7 @@ var quantityNames = [quantities]string{
 	"minecraft:item_damage", "minecraft:equipment_drops", "minecraft:ammo_use", "minecraft:projectile_count", "minecraft:projectile_spread",
 	"minecraft:projectile_piercing", "minecraft:trident_return_acceleration", "minecraft:trident_spin_attack_strength", "minecraft:crossbow_charge_time",
 	"minecraft:repair_with_xp", "minecraft:fishing_luck_bonus", "minecraft:fishing_time_reduction",
-	"minecraft:mob_experience",
+	"minecraft:mob_experience", "minecraft:block_experience",
 }
 
 // Voice is a sound that enchantments replace.

@@ -144,9 +144,15 @@ func eventName(k event.Kind) string {
 	return fmt.Sprint(uint16(k))
 }
 
-func (h *Host) reportLatencies(send func(int32, int32)) {
-	if src, ok := h.game.Core.(interface{ ReportLatencies(func(int32, int32)) }); ok {
-		src.ReportLatencies(send)
+func (h *Host) reportPlayers(r *ring.Region) {
+	if src, ok := h.game.Core.(interface{ ReportPlayers(port.PlayerReports) }); ok {
+		var reports port.PlayerReports
+		if r != nil {
+			reports.Latency = r.PublishLatency
+			reports.World = r.PublishPlayerWorld
+			reports.Inventory = r.PublishInventory
+		}
+		src.ReportPlayers(reports)
 	}
 }
 
@@ -247,8 +253,9 @@ func (h *Host) Health() port.HostHealth {
 	if out.For, out.Baton = s.busy(clock.Now()); out.Baton {
 		out.Where = cmp.Or(s.where(), "the plugin host")
 	}
-	if c := s.packets.Load(); c != nil {
-		out.Stalled = c.stalled(clock.Now())
+	if c := s.packets.Load(); c != nil && s.err() == nil {
+		now := clock.Now()
+		out.Stalled = max(c.stalled(now), s.crew.stalled(s.region, now))
 	}
 	return out
 }
@@ -313,14 +320,14 @@ func (h *Host) Load(ctx context.Context, b port.Boot) error {
 			return err
 		}
 	}
-	h.reportLatencies(s.region.PublishLatency)
+	h.reportPlayers(s.region)
 	err := s.within(ctx, func() error {
 		plugins, err := gen.Client{T: s.main}.Load()
 		s.plugins.Store(&plugins)
 		return err
 	})
 	if err != nil {
-		h.reportLatencies(nil)
+		h.reportPlayers(nil)
 		s.close()
 		return fmt.Errorf("load plugins: %w", err)
 	}
@@ -424,7 +431,7 @@ func (s *session) exit(ctx context.Context) error {
 
 // shelve keeps the memory of an ended session mapped until the next one ends, because somebody may still be about to read it.
 func (h *Host) shelve(s *session) error {
-	h.reportLatencies(nil)
+	h.reportPlayers(nil)
 	old := h.shelved
 	h.shelved = s.mem
 	if old == nil || old == s.mem {

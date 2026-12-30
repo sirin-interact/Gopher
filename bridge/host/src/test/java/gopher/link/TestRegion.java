@@ -17,8 +17,20 @@ public final class TestRegion {
     }
 
     public static void latency(Region region, int id, int millis) {
-        long offset = Layout.OFF_LATENCIES + (id % Layout.LATENCY_SLOTS) * Long.BYTES;
-        Region.LONGS.setVolatile(region.memory, offset, millis < 0 ? 0L : (long) id << 32 | millis);
+        playerValue(region, Layout.OFF_LATENCIES, id, millis);
+    }
+
+    public static void playerWorld(Region region, int id, int world) {
+        playerValue(region, Layout.OFF_PLAYER_WORLDS, id, world);
+    }
+
+    public static void inventoryRevision(Region region, int id, int revision) {
+        playerValue(region, Layout.OFF_INVENTORIES, id, revision);
+    }
+
+    private static void playerValue(Region region, int base, int id, int value) {
+        long offset = base + (id % Layout.PLAYER_SLOTS) * Long.BYTES;
+        Region.LONGS.setVolatile(region.memory, offset, value < 0 ? 0L : (long) id << 32 | value);
     }
 
     /** The packets of players when there are none. */
@@ -29,10 +41,10 @@ public final class TestRegion {
     /** The packets of players, with the end from which the core sends them. */
     public static final class Wire {
         public final PacketPort port;
+        private final Region region = create();
         private final FakeCore.Side core;
 
         private Wire() throws IOException {
-            Region region = create();
             Doorbell[] bells = FakeCore.pair();
             port = new PacketPort(region, bells[0]);
             core = new FakeCore.Side(region, Layout.PACKET_CHANNEL, bells[1]);
@@ -43,6 +55,13 @@ public final class TestRegion {
             Out out = new Out();
             out.u8(content);
             core.write(Layout.ONEWAY, method, connection, out);
+        }
+
+        /** How many records a thread for the packets of players has got and not finished, as the core sees it. */
+        public int waiting(int thread) {
+            long entry = Layout.OFF_THREADS + (long) thread * Layout.THREAD_STRIDE;
+            return (int) Region.INTS.getVolatile(region.memory, entry + Layout.THREAD_GIVEN)
+                    - (int) Region.INTS.getVolatile(region.memory, entry + Layout.THREAD_DONE);
         }
     }
 

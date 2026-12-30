@@ -42,7 +42,7 @@ func (c *Commands) addBorder() {
 	c.add(builtin("worldborder", command.Gamemaster).Then(
 		command.Word("add").Then(size()),
 		command.Word("set").Then(size()),
-		command.Word("center").Then(command.Arg("pos", command.Vec2()).Do(c.onBorder(c.center))),
+		command.Word("center").Then(command.Arg("pos", command.Vec2(c.env.Data)).Do(c.onBorder(c.center))),
 		command.Word("damage").Then(
 			command.Word("amount").Then(command.Arg("damagePerBlock", command.Float(0)).Do(c.onBorder(c.borderDamage))),
 			command.Word("buffer").Then(command.Arg("distance", command.Float(0)).Do(c.onBorder(c.borderBuffer)))),

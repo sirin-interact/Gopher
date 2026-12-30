@@ -115,8 +115,11 @@ tries:
 			}
 			planned[at] = true
 			changes = append(changes, Change{at, sprout})
-		} else if l.kind(there) == l.kind(short) && r.IntN(10) == 0 {
-			feedTallGrass(l, at, there, nil)
+		} else if l.kind(there) == l.kind(short) && r.IntN(10) == 0 && !planned[at] && !planned[block.Next(at, geom.Up)] {
+			for _, c := range l.tallGrass(at, there) {
+				planned[c.Pos] = true
+				changes = append(changes, c)
+			}
 		}
 	}
 	return l.fertilized(p, s, by, changes...)
@@ -184,8 +187,11 @@ tries:
 		case calm(at):
 			planned[at] = true
 			changes = append(changes, Change{at, t.Put(sprout, block.Waterlogged, true)})
-		case l.b.is(there, grass) && r.IntN(10) == 0:
-			feedSeagrass(l, at, there, nil)
+		case l.b.is(there, grass) && r.IntN(10) == 0 && !planned[block.Next(at, geom.Up)]:
+			for _, c := range l.tallSeagrass(at, there) {
+				planned[c.Pos] = true
+				changes = append(changes, c)
+			}
 		}
 	}
 	return l.fertilized(p, l.get(p), by, changes...)
@@ -225,14 +231,16 @@ func feedNetherrack(l *level, p pos, s state, by Player) bool {
 }
 
 func feedAzalea(l *level, p pos, s state, by Player) bool {
-	if l.chance(0.45) {
-		l.growAnyTree(p, s, by)
-	}
-	return true
+	return !l.chance(0.45) || l.growAnyTree(p, s, by) != refused
 }
 
-// feedTallGrass turns short grass and fern into the kind that is two blocks high.
 func feedTallGrass(l *level, p pos, s state, by Player) bool {
+	changes := l.tallGrass(p, s)
+	return changes != nil && l.fertilized(p, s, by, changes...)
+}
+
+// tallGrass turns short grass and fern into the kind that is two blocks high. It returns nil without room.
+func (l *level) tallGrass(p pos, s state) []Change {
 	name := key.Key("minecraft:tall_grass")
 	if l.b.data.Blocks[l.b.table.Block(s)].Key == "minecraft:fern" {
 		name = "minecraft:large_fern"
@@ -240,10 +248,14 @@ func feedTallGrass(l *level, p pos, s state, by Player) bool {
 	next, ok := l.b.table.Find(name)
 	up := block.Next(p, geom.Up)
 	if !ok || !l.air(up) || !l.inside(up) {
-		return false
+		return nil
 	}
+	return l.bothHalves(p, next)
+}
+
+func (l *level) bothHalves(p pos, s state) []Change {
 	t := l.b.table
-	return l.fertilized(p, s, by, Change{p, t.With(next, block.Half, block.Lower)}, Change{up, t.With(next, block.Half, block.Upper)})
+	return []Change{{p, t.With(s, block.Half, block.Lower)}, {block.Next(p, geom.Up), t.With(s, block.Half, block.Upper)}}
 }
 
 func feedPetals(l *level, p pos, s state, by Player) bool {
@@ -251,11 +263,14 @@ func feedPetals(l *level, p pos, s state, by Player) bool {
 	if n := t.Get(s, block.Flowers); n < t.Most(s, block.Flowers) {
 		return l.fertilized(p, s, by, Change{p, t.With(s, block.Flowers, n+1)})
 	}
-	l.b.env.Beings.Pop(l.Level, p, one(l.b.data.Blocks[t.Block(s)].Item))
-	return true
+	return feedTallFlower(l, p, s, by)
 }
 
-func feedTallFlower(l *level, p pos, s state, _ Player) bool {
+// feedTallFlower drops another flower and changes no block.
+func feedTallFlower(l *level, p pos, s state, by Player) bool {
+	if !l.fertilized(p, s, by) {
+		return false
+	}
 	l.b.env.Beings.Pop(l.Level, p, one(l.b.data.Blocks[l.b.table.Block(s)].Item))
 	return true
 }
@@ -274,30 +289,38 @@ func idlePitcher(l *level, p pos, s state) bool {
 }
 
 func randomPitcher(l *level, p pos, s state) {
-	if !idlePitcher(l, p, s) && l.rawLight(p) >= plantLight && l.thrives(p, s) {
-		l.growPitcher(p, s)
+	if idlePitcher(l, p, s) || l.rawLight(p) < plantLight || !l.thrives(p, s) {
+		return
+	}
+	if parts := l.riperPitcher(p, s); len(parts) > 0 && l.grow(p, s, parts[0].State) {
+		for _, c := range parts[1:] {
+			l.set(c.Pos, c.State, notify)
+		}
 	}
 }
 
-func (l *level) growPitcher(p pos, s state) bool {
-	t := l.b.table
-	next := l.riper(s, 1)
-	up := block.Next(p, geom.Up)
-	if t.Get(next, block.Age) >= pitcherTall && !l.air(up) && l.kind(l.get(up)) != l.kind(s) || !l.grow(p, s, next) {
-		return false
+// riperPitcher returns what a pitcher crop grows into, its lower part first, or nil without room.
+func (l *level) riperPitcher(p pos, s state) []Change {
+	next, up := l.riper(s, 1), block.Next(p, geom.Up)
+	if l.b.table.Get(next, block.Age) < pitcherTall {
+		return []Change{{p, next}}
 	}
-	if t.Get(next, block.Age) >= pitcherTall {
-		l.set(up, t.With(next, block.Half, block.Upper), notify)
+	if !l.air(up) && l.kind(l.get(up)) != l.kind(s) {
+		return nil
 	}
-	return true
+	return l.bothHalves(p, next)
 }
 
-func feedPitcher(l *level, p pos, s state, _ Player) bool {
+func feedPitcher(l *level, p pos, s state, by Player) bool {
 	if l.b.table.Get(s, block.Half) == block.Upper {
 		p = block.Next(p, geom.Down)
 		s = l.get(p)
 	}
-	return l.kind(s).is(tall) && !fullyGrown(l, p, s) && l.growPitcher(p, s)
+	if !l.kind(s).is(tall) || fullyGrown(l, p, s) {
+		return false
+	}
+	parts := l.riperPitcher(p, s)
+	return parts != nil && l.fertilized(p, s, by, parts...)
 }
 
 func feedMoss(l *level, p pos, s state, by Player) bool {
@@ -310,14 +333,20 @@ func feedMoss(l *level, p pos, s state, by Player) bool {
 }
 
 func feedSeagrass(l *level, p pos, s state, by Player) bool {
+	changes := l.tallSeagrass(p, s)
+	return changes != nil && l.fertilized(p, s, by, changes...)
+}
+
+// tallSeagrass is tallGrass under water.
+func (l *level) tallSeagrass(p pos, _ state) []Change {
 	next, ok := l.b.table.Find("minecraft:tall_seagrass")
 	up := block.Next(p, geom.Up)
 	there := l.get(up)
 	t := l.b.table
 	if !ok || !l.kind(there).is(liquid) || t.Liquid(there) != block.Water || t.Fluid(there).Amount != 8 {
-		return false
+		return nil
 	}
-	return l.fertilized(p, s, by, Change{p, t.With(next, block.Half, block.Lower)}, Change{up, t.With(next, block.Half, block.Upper)})
+	return l.bothHalves(p, next)
 }
 
 func pickleStands(l *level, p pos, _ state) bool {
