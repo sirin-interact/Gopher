@@ -52,6 +52,8 @@ func (t *thought) restless() bool {
 		return x.left > 0 || x.sneeze > 0 || x.shakes > 0
 	case *Parrot:
 		return t.misses()
+	case *Pufferfish:
+		return x.Puff > 0 || x.fear > 0
 	case *Piglin:
 		return x.admires > 0 || x.feasts > 0
 	case *Ravager:
@@ -62,8 +64,12 @@ func (t *thought) restless() bool {
 		return x.wakes > 0
 	case *Sniffer:
 		return x.state != snifferIdles
+	case *Squid:
+		return x.Dark > 0
 	case *SulfurCube:
 		return x.Fuse >= 0
+	case *Tadpole:
+		return true // it grows
 	case *TraderLlama:
 		return x.ahead != 0 || !x.tame() && !m.Stays
 	case *Turtle:

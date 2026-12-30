@@ -14,6 +14,7 @@ import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.nbt.Snbt;
 import gopher.value.text.Texts;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -22,6 +23,7 @@ import java.util.Set;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
+import org.bukkit.entity.EntityType;
 
 /** The part of the fake core for trades, loot, plants and what only clients see. */
 public final class CoreExtras {
@@ -236,6 +238,11 @@ public final class CoreExtras {
             case 845 -> {
                 out.bytes(in.bytes());
                 in.i32();
+            }
+            case 950 -> {
+                double[] sizes = new double[3 * EntityType.values().length];
+                Arrays.fill(sizes, 1.5);
+                out.doubles(sizes);
             }
             default -> throw MemoryCore.error(Err.UNSUPPORTED, "op " + op);
         }

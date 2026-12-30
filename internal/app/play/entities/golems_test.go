@@ -597,6 +597,13 @@ func TestSnowballsPushPlayers(t *testing.T) {
 		equal(t, "pushed right after a hit", pushed, false)
 
 		b.pass(hurtPause)
+		b.env.Listener, client.got = &harms{refuses: true}, nil
+		b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:snowball"), At: geom.Vec3{X: 1.5, Y: 65, Z: 0.5}, Way: geom.Vec3{X: 1}, Force: 1.5})
+		b.until("one that a listener refuses lands", 20, func() bool { return len(b.of("snowball")) == 0 })
+		_, pushed = last[*out.EntityVelocity](client.got)
+		equal(t, "pushed against the will of a listener", pushed, false)
+
+		b.env.Listener = Quiet{}
 		p.Abilities.Invulnerable = true
 		client.got = nil
 		b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:snowball"), At: geom.Vec3{X: 1.5, Y: 65, Z: 0.5}, Way: geom.Vec3{X: 1}, Force: 1.5})

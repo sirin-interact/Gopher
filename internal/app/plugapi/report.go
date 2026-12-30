@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -50,6 +51,15 @@ func (v voice) ServerWords() ([]string, error) {
 		words = append(words, key, message)
 	}
 	return words, nil
+}
+
+func (v voice) ServerSizes() ([]float64, error) {
+	sizes := make([]float64, 0, 3*len(v.api.data.Entities))
+	for kind := range v.api.data.Entities {
+		size, eyes := v.api.game.Entities.Types.Size(registry.ID(kind), 0, false)
+		sizes = append(sizes, float64(size.Width), float64(size.Height), float64(eyes))
+	}
+	return sizes, nil
 }
 
 func (v voice) ServerUsage() (Usage, error) {

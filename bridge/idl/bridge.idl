@@ -638,6 +638,8 @@ op 900 server.usage() -> Usage free T3;
 op 901 server.ruleDefault(name str) -> str sync T3;
 // The English texts of the game: a key and its text take turns.
 op 910 server.words() -> list<str> free T3;
+// How wide and high every kind of entity is when it stands, and where its eyes are, three numbers each.
+op 950 server.sizes() -> list<f64> free T3;
 
 // ---- events: E0, 20 or more plugins --------------------------------------------------------------------------------
 event 1 PlayerJoin main E0 { p player; mut message opt<text>; }

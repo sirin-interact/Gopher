@@ -345,12 +345,7 @@ func lucky(weight, luck float32) int32 {
 const bytesPerItem = 1 << 4 // of a file that are read with the effort of making the entry for an item
 
 func (p *parser) tagEntry(n datafile.Node) entry {
-	name := n.Field("items", "name")
-	tag := datafile.Of("#" + strings.TrimPrefix(name.Name(), "#"))
-	ids := p.inOrder(tag, "minecraft:item")
-	if tag.Err() != nil {
-		name.Failf("unknown tag")
-	}
+	ids := p.inOrder(datafile.Of("#"+strings.TrimPrefix(n.Field("items", "name").Name(), "#")), "minecraft:item") // nothing is in a tag that is not there
 	if !n.Field("expand").BoolOr(false) {
 		return p.single(n, func(x *Context) {
 			for _, id := range ids {

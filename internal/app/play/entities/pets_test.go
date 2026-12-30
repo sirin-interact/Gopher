@@ -897,6 +897,26 @@ func TestWolfArmor(t *testing.T) {
 	})
 }
 
+// Listeners hear of the damage that the armor of a wolf is about to take, and decide about it.
+func TestListenersOfArmoredWolves(t *testing.T) {
+	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
+		h := &harms{}
+		b.env.Listener = h
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		e, m, _ := b.own(p, "wolf", 1.5, 0.5)
+		b.rearm(e, m, BodyArmor, b.stack("wolf_armor", 1))
+		worn := func() int32 { return b.env.Items.Damage(m.Gear[BodyArmor]) }
+		h.refuses = true
+		b.Hurt(e, b.Damage(anything), 5)
+		equal(t, "asked about", fmt.Sprint(h.asked), "[5]")
+		equal(t, "worn by a refused hit", worn(), 0)
+		h.refuses = false
+		b.Hurt(e, b.Damage(anything), 5)
+		equal(t, "worn by a hit", worn(), 5)
+		equal(t, "health", m.Health, float32(m.Value(b.known.maxHealth)))
+	})
+}
+
 func TestWolfArmorComesOff(t *testing.T) {
 	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 0.5)

@@ -420,6 +420,8 @@ public final class Herder extends JavaPlugin {
         }
         same(Material.COW_SPAWN_EGG, world().spawn(field(50.5), Cow.class, one -> getServer().getScheduler().runTask(this, one::remove))
                 .getPickItemStack().getType(), "what stands for a cow");
+        Cow measured = world().spawn(field(50.5), Cow.class, Entity::remove);
+        check(measured.isDead() && measured.getBoundingBox().getHeight() > 1, "a cow that was only measured is " + measured.getBoundingBox());
         Sheep sheep = world().spawn(field(50.5), Sheep.class);
         check(sheep.readyToBeSheared(), "a sheep has no wool");
         sheep.shear();
