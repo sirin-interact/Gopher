@@ -152,7 +152,7 @@ func TestWorldsOfPluginsThatAreRefused(t *testing.T) {
 		"damaged":    {func(t *testing.T, w World) { write(t, filepath.Join(w.Dir, "level.dat"), "damaged") }, "level.dat"},
 		"in the way": {func(t *testing.T, w World) { write(t, filepath.Join(w.To, "notes.txt"), "of the owner") }, "in the way"},
 		"in use": {func(t *testing.T, w World) {
-			l, err := store.Lock(w.Dir)
+			l, err := store.Lock(w.Dir, store.Links{})
 			must(t, err)
 			t.Cleanup(func() { _ = l.Close() })
 		}, store.ErrLocked.Error()},

@@ -11,6 +11,7 @@ import gopher.live.inventory.LocalInventory;
 import gopher.live.player.HostPlayer;
 import java.util.AbstractList;
 import java.util.List;
+import org.bukkit.Bukkit;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
@@ -20,12 +21,19 @@ public final class PackAccess {
     private static final int STORAGE = 36;
     private static final int CHEST = 27;
     private static final int GRID = 4;
+    private static final int FEET = 36;
+    private static final int WORN = 5;
+    /** The slots behind the storage have the same order on both sides. */
+    private static final List<EquipmentSlot> SLOTS = List.of(EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST,
+            EquipmentSlot.HEAD, EquipmentSlot.OFF_HAND);
     private static final List<String> ARMOR = List.of("FEET", "LEGS", "CHEST", "HEAD");
 
     private PackAccess() {}
 
     static void connect(Object official, HostPlayer player) {
-        set(get(official, "inventory"), "items", LiveItems.of(() -> player.isGone() ? null : player.getInventory(), STORAGE));
+        Object pack = get(official, "inventory");
+        set(pack, "items", LiveItems.of(() -> player.isGone() ? null : player.getInventory(), STORAGE));
+        set(get(pack, "equipment"), "lentWorn", LiveItems.of(() -> player.isGone() ? null : player.getInventory(), FEET, WORN));
         set(get(official, "enderChestInventory"), "items", LiveItems.of(() -> player.isGone() ? null : player.getEnderChest(), CHEST));
         set(call(get(official, "inventoryMenu"), "getCraftSlots"), "items", LiveItems.of(() -> grid(player), 1, GRID));
     }
@@ -37,7 +45,7 @@ public final class PackAccess {
                 : LocalInventory.of(InventoryType.CRAFTING, 1 + GRID, null, List.of(), saved -> { });
     }
 
-    private static HostPlayer owner(Object pack) {
+    static HostPlayer owner(Object pack) {
         return EntityAccess.get(get(pack, "player"), "bukkitEntity") instanceof HostPlayer player && player.official() != null
                 && !player.isStandIn() ? player : null;
     }
@@ -56,8 +64,29 @@ public final class PackAccess {
         if (owner == null || !isWorn(api)) {
             return call(equipment, Grafts.REPLACED + "get", slot);
         }
-        return api == EquipmentSlot.HAND ? call(get(get(equipment, "player"), "inventory"), "getSelectedItem")
-                : Bridges.handleOf(owner.getInventory().getItem(api));
+        Object pack = get(get(equipment, "player"), "inventory");
+        return item(pack, api == EquipmentSlot.HAND ? owner.getInventory().getHeldItemSlot() : FEET + SLOTS.indexOf(api));
+    }
+
+    /** The stack in a slot of somebody in the game. It is the same one until something else changes the slot. */
+    @SuppressWarnings("unchecked")
+    static Object item(Object pack, int slot) {
+        if (!Bukkit.isPrimaryThread()) {
+            return Bridges.handleOf(owner(pack).getInventory().getItem(slot));
+        }
+        return slot < STORAGE ? ((List<Object>) get(pack, "items")).get(slot)
+                : ((List<Object>) get(get(pack, "equipment"), "lentWorn")).get(slot - FEET);
+    }
+
+    @SuppressWarnings("unchecked")
+    static void setItem(Object pack, int slot, Object stack) {
+        if (!Bukkit.isPrimaryThread()) {
+            owner(pack).getInventory().setItem(slot, Bridges.fromOfficial(stack));
+        } else if (slot < STORAGE) {
+            ((List<Object>) get(pack, "items")).set(slot, stack);
+        } else {
+            ((List<Object>) get(get(pack, "equipment"), "lentWorn")).set(slot - FEET, stack);
+        }
     }
 
     public static Object wear(Object equipment, Object slot, Object stack) {
@@ -66,8 +95,9 @@ public final class PackAccess {
         if (owner == null || !isWorn(api)) {
             return call(equipment, Grafts.REPLACED + "set", slot, stack);
         }
-        Object former = call(worn(equipment, slot), "copy");
-        owner.getInventory().setItem(api, Bridges.fromOfficial(stack));
+        Object former = worn(equipment, slot);
+        Object pack = get(get(equipment, "player"), "inventory");
+        setItem(pack, api == EquipmentSlot.HAND ? owner.getInventory().getHeldItemSlot() : FEET + SLOTS.indexOf(api), stack);
         return former;
     }
 

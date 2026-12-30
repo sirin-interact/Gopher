@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/cli"
 	"github.com/sirin-interact/gopher/internal/adapter/config"
 	"github.com/sirin-interact/gopher/internal/adapter/migrate"
+	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
@@ -39,8 +40,9 @@ func levelDir(c *config.Config) string { return filepath.Join(c.WorldContainer, 
 // takeOver gets the world of another server or of an older version ready before anybody opens it.
 func (s *site) takeOver(ctx context.Context) error {
 	s.helper = s.newHelper()
+	s.allowed = store.ReadLinks(s.log, ".", s.settings.WorldContainer)
 	o := migrate.Options{
-		Dir: levelDir(s.settings), Own: ownDir, Version: s.data.Version, Upgrader: s.helper, NoBackup: s.line.NoBackup,
+		Dir: levelDir(s.settings), Own: ownDir, Version: s.data.Version, Upgrader: s.helper, NoBackup: s.line.NoBackup, Links: s.allowed,
 		Settings: s.terminal.remarks.kept, Log: s.log,
 	}
 	if !s.line.NoPlugins {

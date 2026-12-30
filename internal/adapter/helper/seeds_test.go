@@ -99,9 +99,9 @@ var otherSeeds = map[string]int64{
 func TestFeaturesOfOtherSeeds(t *testing.T) {
 	eachEdition(t, func(t *testing.T, e edition) {
 		d := dimension(t, e.data, "minecraft:overworld")
+		h := e.helper(t, nil)
 		ores := func(features map[string]int64) (iron, gold map[geom.BlockPos]bool) {
 			iron, gold = map[geom.BlockPos]bool{}, map[geom.BlockPos]bool{}
-			h := e.helper(t, nil)
 			generation, level := e.settings(t, t.TempDir())
 			dir := t.TempDir()
 			must(t, h.Open(World{
@@ -111,6 +111,9 @@ func TestFeaturesOfOtherSeeds(t *testing.T) {
 			c, _, err := h.Generate(t.Context(), d, geom.ChunkPos{X: 3, Z: 4})
 			must(t, err)
 			defer c.Release()
+			for _, name := range allDimensions {
+				h.Drop(name)
+			}
 			for y := d.MinY; y < d.MinY+d.Sections*16; y++ {
 				for i := range int32(256) {
 					at := geom.BlockPos{X: 48 + i&15, Y: y, Z: 64 + i>>4}

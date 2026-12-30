@@ -96,7 +96,7 @@ func TestThingsFeelBlocksInEveryVersion(t *testing.T) {
 
 		// Fields and nests.
 		r.must("kill @e[type=pig]")
-		r.must("setblock " + place(3, -1, -3) + " minecraft:farmland")
+		r.must("setblock " + place(3, -1, -3) + " minecraft:farmland[moisture=7]") // a dry one may turn into dirt by itself
 		for range 6 {
 			r.must("summon minecraft:cow " + place(3, 6, -3))
 		}
