@@ -87,6 +87,11 @@ static net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket create
 in net.minecraft.server.level.ServerEntity
 void <init>(net.minecraft.server.level.ServerLevel, Entity, net.minecraft.world.entity.UpdateInterval, boolean, net.minecraft.server.level.ServerEntity$Synchronizer, java.util.Set) = this(0, 1, 2, 3, 4)
 
+class io.papermc.paper.util.KeepAlive
+
+in net.minecraft.server.network.CommonListenerCookie
+void <init>(com.mojang.authlib.GameProfile, int, net.minecraft.server.level.ClientInformation, boolean, net.minecraft.server.network.ClientDebugInfo, java.util.Set, io.papermc.paper.util.KeepAlive) = this(0, 1, 2, 3, 4)
+
 in net.minecraft.world.entity.LivingEntity
 int invulnerableDuration = 20
 boolean addEffect(net.minecraft.world.effect.MobEffectInstance, Entity) = Doses.give with official

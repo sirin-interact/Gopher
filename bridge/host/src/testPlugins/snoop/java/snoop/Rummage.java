@@ -3,6 +3,7 @@ package snoop;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -74,6 +76,15 @@ final class Rummage {
             fits = arguments[i] == null || MethodType.methodType(types[i]).wrap().returnType().isInstance(arguments[i]);
         }
         return fits;
+    }
+
+    private static Object make(String type, Object... arguments) throws ReflectiveOperationException {
+        for (Constructor<?> constructor : Class.forName(type).getConstructors()) {
+            if (fits(constructor.getParameterTypes(), arguments)) {
+                return constructor.newInstance(arguments);
+            }
+        }
+        throw new NoSuchMethodException("new " + type);
     }
 
     static Object invoke(Object target, String name, Object... arguments) throws ReflectiveOperationException {
@@ -622,6 +633,19 @@ final class Rummage {
         Object source = invoke(CRAFT + "command.VanillaCommandWrapper", "getListener", player);
         expect("Whoever runs a command", player, invoke(source, "getBukkitSender"));
         expect("The entity", player, invoke(handle, "getBukkitEntity"));
+        Object profile = invoke(player, "getProfile").getClass().getConstructor(UUID.class, String.class)
+                .newInstance(UUID.randomUUID(), "Hans");
+        Object settings = invoke("net.minecraft.server.level.ClientInformation", "createDefault");
+        Object hans = make("net.minecraft.server.level.ServerPlayer", invoke(player.getServer(), "getServer"),
+                invoke(player.getWorld(), "getHandle"), profile, settings);
+        Object cookie = make("net.minecraft.server.network.CommonListenerCookie", profile, 5, settings, false, null, Set.of(),
+                make("io.papermc.paper.util.KeepAlive"));
+        expect("The delay of a character", 5, invoke(cookie, "latency"));
+        Player character = (Player) invoke(hans, "getBukkitEntity");
+        expect("The name of a character", "Hans", character.getName());
+        expect("The character", character, invoke(hans, "getBukkitEntity"));
+        expect("Whether the character is online", false, character.isOnline());
+        character.setPlayerListName("nobody sees it");
         invoke(invoke(handle, "getEntityData"), "getNonDefaultValues");
     }
 }
