@@ -1,0 +1,7 @@
+name: WreckerPlugin
+version: "1.0"
+main: wrecker.WreckerPlugin
+api-version: "1.21"
+commands:
+  wrecker:
+    description: Gets in the way of everything, or says what came of it
