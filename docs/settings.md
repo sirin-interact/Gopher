@@ -44,6 +44,9 @@ Other differences:
 
 - `item-validation.book.author`, `page` and `title`, `display-name` and `lore-line`: what is too long is cut, on items that players in creative mode make up, in books that players write, and in the names of anvils. Commands and plugins may give longer texts, which stay until a player in creative mode moves the item.
 - `misc.redstone-implementation`: `ALTERNATE_CURRENT` and `EIGENCRAFT` are the same here. A whole net of redstone wire changes at once, and each block around it hears of that once. Machines that depend on the order of updates may behave differently.
+- `entities.tracking-range-y`: a group that says `default` has no limit up and down.
+- `environment.generate-flat-bedrock` counts for land that Minecraft's generator makes. What was bedrock above the lowest layer or below the roof becomes deepslate, in the nether netherrack.
+- `environment.locate-structures-outside-world-border`: when the nearest structure lies outside of the border, `/locate` and eyes of ender find none, also if there is one farther away inside.
 - `misc.catchup-ticks`: `default` stands for 1, so time that is lost in a slow tick is not made up for.
 - `-Xmx` is the memory of the plugins, see [memory](getting-started.md#memory).
 - `update-checker.enabled` decides whether Gopher looks for its own new releases, see [updates](files.md#updates).

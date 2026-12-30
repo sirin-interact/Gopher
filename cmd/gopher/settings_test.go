@@ -284,6 +284,10 @@ func TestUsualSettingsAreThoseOfTheGame(t *testing.T) {
 	}
 	beings.Dozes, beings.Tireless, beings.Fearful = usual.Dozes, false, false
 	beings.Breakers, beings.CreativeRest = nil, false // Paper names the difficulties of the game, and spares players in creative mode
+	if !beings.OneOverworld {
+		t.Error("visitors come to all worlds")
+	}
+	beings.OneOverworld = false
 	beings.MergeOrbs, beings.Groups = 0, nil
 	if !reflect.DeepEqual(beings, usual) {
 		t.Errorf("beings: got %+v, want %+v", beings, usual)
@@ -314,7 +318,7 @@ func TestSettingsOfWorlds(t *testing.T) {
 		"server.properties": "rate-limit=100\n",
 		"config/paper-world-defaults.yml": "entities: {behavior: {allow-spider-world-border-climbing: false, door-breaking-difficulty: {zombie: [], husk: [easy, Hard]}, zombies-target-turtle-eggs: false, mobs-can-always-pick-up-loot: {skeletons: true}, " +
 			"piglins-guard-chests: false, pillager-patrols: {disable: true}}, spawning: {portal-zombified-piglins: {nerf: true}}}\nmisc: {max-leash-distance: 30}\nchunks: {entity-per-chunk-save-limit: {arrow: 8, snowball: -1}}\nfixes: {tnt-entity-height-nerf: 90}\nlootables: {auto-replenish: true, refresh-min: 1h, refresh-max: 1d12h, restrict-player-reloot-time: 90}\n",
-		"config/paper-global.yml": "block-updates: {disable-noteblock-updates: true}\n",
+		"config/paper-global.yml": "block-updates: {disable-noteblock-updates: true}\nmisc: {use-dimension-type-for-custom-spawners: true}\n",
 		"bukkit.yml":              "spawn-limits: {monsters: 20}\nticks-per: {monster-spawns: 5}\n",
 		"spigot.yml": "settings: {attribute: {maxHealth: {max: 5000}}}\n" +
 			"world-settings: {default: {entity-activation-range: {animals: 5, tick-inactive-villagers: false, villagers-work-immunity-for: 0, ignore-spectators: true, " +
@@ -336,7 +340,7 @@ func TestSettingsOfWorlds(t *testing.T) {
 		t.Errorf("got %+v", b)
 	}
 	if want := map[key.Key]uint8{"minecraft:zombie": 0, "minecraft:husk": 1<<1 | 1<<3, "minecraft:zombie_villager": 1 << 3, "minecraft:zombified_piglin": 1 << 3, "minecraft:vindicator": 1<<2 | 1<<3}; !maps.Equal(b.Breakers, want) ||
-		!b.EggsLast || !b.BonesTake || b.ZombiesTake || !b.PiglinsShare || !b.NoPatrols || !b.CreativeRest {
+		!b.EggsLast || !b.BonesTake || b.ZombiesTake || !b.PiglinsShare || !b.NoPatrols || !b.CreativeRest || b.OneOverworld {
 		t.Errorf("got %+v", b)
 	}
 	if got := frozen(c); !slices.Equal(got, []string{"NoteBlock"}) || !w.TreasureMaps || *blocksOf(&w, c).TNTCeiling != 90 {

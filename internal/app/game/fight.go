@@ -30,7 +30,7 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 	complained := map[string]bool{}
 	g.entities, err = entities.New(entities.Env{
 		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: g.encounters.Beings(g.progress.Beings(factions{listener, g})), Spells: spells, Loot: g.goods.Loot, Shops: shops{g}, Stores: stores{g}, Machines: orders{g}, Feats: g.feats, Count: g.counts,
-		Sky: heavens{g}, Blasts: ground{g}, Ground: ground{g}, Active: g.chunks.Active, Settings: func(l *tick.Level) entities.Settings { return g.landOf(l.Dim).settings.Beings }, Component: g.opt.Component, Travel: g.travel, Parting: g.part, Mourn: g.mourn, Title: g.titled,
+		Sky: heavens{g}, Blasts: ground{g}, Ground: ground{g}, Active: g.chunks.Active, Settings: g.beingsIn, Component: g.opt.Component, Travel: g.travel, Parting: g.part, Mourn: g.mourn, Title: g.titled,
 		Framed: func(e *entity.Entity, st item.Stack) { g.atlas.Framed(e, st) }, Seek: g.seek,
 		Edges: func(l *tick.Level) (west, north, east, south float64) { return g.landOf(l.Dim).edges() },
 		Call: func(e *entity.Entity, function key.Key) {
@@ -51,6 +51,14 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 		g.hide()
 	}
 	return err
+}
+
+// beingsIn returns the settings of a level for beings. Worlds that plugins open get the visitors of the overworld anyway.
+func (g *Game) beingsIn(l *tick.Level) entities.Settings {
+	place := g.landOf(l.Dim)
+	set := place.settings.Beings
+	set.OneOverworld = set.OneOverworld && place.own == nil
+	return set
 }
 
 func (g *Game) openBook(p *entities.Player, book item.Stack) (item.Stack, bool) {

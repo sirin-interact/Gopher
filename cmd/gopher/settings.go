@@ -41,6 +41,7 @@ func beingsOf(w *config.World, c *config.Config, dim key.Key) entities.Settings 
 	s.DullLeaked = how.NerfPortalPiglins
 	s.MildZombies, s.OnlyPlayersPush, s.LooseShots, s.CountAll = !how.ZombiesHuntVillagers, how.OnlyPlayersCollide, !how.ShotsKeepSpeed, w.Spawning.CountAll
 	s.LoosePearls, s.NoArrivals, s.QuickShields, s.LazyGear = how.PearlsStay, !w.TicksChunks, c.QuickShields, !c.GearAtOnce
+	s.OneOverworld = !c.WideArrivals
 	s.Lead, s.BabySpeed, s.TrapOdds, s.FlatMerge, s.MostInOrb = how.LeashLength, how.BabyZombieSpeed, how.TrapHorseChance, how.ItemsMergeFlat, int32(how.MostExperience)
 	s.HangingCheck, s.BiteLeast, s.BiteMost = int32(how.HangingCheck), int32(how.FishingLeast), int32(how.FishingMost)
 	s.CrampedPlayers, s.CrampedClimbers, s.FreeVessels, s.Cylinder = w.CrampedPlayers, w.CrampedClimbers, !w.VehiclesCollide, w.Spawning.Cylinder

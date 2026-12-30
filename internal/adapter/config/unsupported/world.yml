@@ -13,7 +13,6 @@ entities:
         day: 5
         per-player: false
     player-insomnia-start-ticks: 72000
-    should-remove-dragon: false
     zombie-villager-infection-chance: default
   mob-effects: !together
     immune-to-wither-effect:
@@ -31,27 +30,10 @@ entities:
     wateranimal-spawn-height:
       maximum: default
       minimum: default
-  tracking-range-y: !together
-    animal: default
-    display: default
-    enabled: false
-    misc: default
-    monster: default
-    other: default
-    player: default
 environment:
   fix-missing-tree-snow: false
-  generate-flat-bedrock: false
-  locate-structures-outside-world-border: false
   treasure-maps: !together
     find-already-discovered:
       villager-trade: false
-misc:
-  allow-remote-ender-dragon-respawning: false
-  sound-radius:
-    dragon-death: 0
-    wither-spawn: 0
-scoreboards:
-  use-vanilla-world-scoreboard-name-coloring: false
 unsupported-settings:
   fix-invulnerable-end-crystal-exploit: true

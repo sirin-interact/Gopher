@@ -136,7 +136,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 409 || count["silent"] != 65 {
+	if count["honoured"] != 426 || count["silent"] != 65 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -145,9 +145,9 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 		count        int
 	}{
 		{"server.properties", "", unsupported.properties, 3},
-		{"global", "", unsupported.global, 2},
-		{"world", "", unsupported.world, 38},
-		{"spigot", "world-settings.default.", unsupported.spigotWorld, 3},
+		{"global", "", unsupported.global, 1},
+		{"world", "", unsupported.world, 24},
+		{"spigot", "world-settings.default.", unsupported.spigotWorld, 1},
 	} {
 		n := 0
 		eachLeaf(table.prefix, table.root, func(key string, leaf *yaml.Node) {
@@ -287,13 +287,13 @@ func TestWorldFiles(t *testing.T) {
 	folder := files{
 		"server.properties": "white-list=false\n",
 		worldPath:           "chunks: {view-distance: 6, simulation-distance: 5}\n",
-		former:              "chunks: {view-distance: 3}\nmisc: {sound-radius: {dragon-death: 9}}\n",
+		former:              "chunks: {view-distance: 3}\nenvironment: {fix-missing-tree-snow: true}\n",
 	}
 	c, log := folder.load(t)
 	if w := world(t, c, "world", place, former); w.ViewDistance != 3 || w.SimulationDistance != 5 {
 		t.Errorf("former place: got %+v", w)
 	}
-	if len(log.warn) != 1 || !strings.HasSuffix(log.warn[0], "misc.sound-radius.dragon-death in "+former) {
+	if len(log.warn) != 1 || !strings.HasSuffix(log.warn[0], "environment.fix-missing-tree-snow in "+former) {
 		t.Errorf("got %q", log.warn)
 	}
 	folder[place] = "chunks: {view-distance: 4}\n"
