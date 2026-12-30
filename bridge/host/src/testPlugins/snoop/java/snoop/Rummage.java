@@ -336,6 +336,11 @@ final class Rummage {
         expect("Whether it is itself", true, invoke(state, "is", invoke(state, "getBlock")));
         Object chunk = invoke(level, "getChunkIfLoaded", position);
         expect("The place of the chunk", block.getX() >> 4, chunk.getClass().getField("locX").get(chunk));
+        Object ranges = level.getClass().getField("spigotConfig").get(level);
+        expect("The view distance", block.getWorld().getViewDistance(), ranges.getClass().getField("viewDistance").get(ranges));
+        expect("The range of the player", ranges.getClass().getField("playerTrackingRange").get(ranges),
+                invoke("org.spigotmc.TrackingRange", "getEntityTrackingRange", handle, 32));
+        invoke("org.spigotmc.AsyncCatcher", "catchOp", "looking around");
         expect("The thread", true, invoke("ca.spottedleaf.moonrise.common.util.TickThread", "isTickThreadFor", level, position));
         Object sword = invoke(CRAFT + "inventory.CraftItemStack", "asNMSCopy", new ItemStack(Material.DIAMOND_SWORD));
         sword.getClass().getMethod("hurtAndBreak", int.class, level.getClass(), Class.forName("net.minecraft.world.entity.LivingEntity"),

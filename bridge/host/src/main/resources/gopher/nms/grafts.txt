@@ -271,7 +271,21 @@ static com.mojang.brigadier.arguments.ArgumentType serializableOrThrow(com.mojan
 class org.bukkit.craftbukkit.command.VanillaCommandWrapper
 static CommandSourceStack getListener(org.bukkit.command.CommandSender) = Handles.commandSource
 
+class org.spigotmc.SpigotWorldConfig
+int viewDistance
+int simulationDistance
+int playerTrackingRange
+int animalTrackingRange
+int monsterTrackingRange
+int miscTrackingRange
+int displayTrackingRange
+int otherTrackingRange
+
+class org.spigotmc.TrackingRange
+static int getEntityTrackingRange(Entity, int) = Ranges.tracking
+
 in net.minecraft.world.level.Level
+org.spigotmc.SpigotWorldConfig spigotConfig
 CraftServer getCraftServer() = Additions.server
 boolean addFreshEntity(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.add
 net.minecraft.world.level.block.state.BlockState getBlockState(net.minecraft.core.BlockPos) = LevelAccess.blockState

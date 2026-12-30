@@ -124,6 +124,7 @@ final class HollowLevels {
         set(level, "chunkSource", chunks);
         set(level, "bukkitWorld", world);
         set(level, "uuid", world.getUID());
+        set(level, "spigotConfig", Ranges.of(world));
         set(level, "players", new AbstractList<>() {
             @Override
             public Object get(int index) {
