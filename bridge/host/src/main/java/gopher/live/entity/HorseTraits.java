@@ -26,7 +26,10 @@ public final class HorseTraits {
         if (strength < 0 || strength > 2) {
             throw new IllegalArgumentException("a horse cannot jump with a strength of " + strength);
         }
-        ((LivingEntity) self).getAttribute(Attribute.JUMP_STRENGTH).setBaseValue(strength);
+        AttributeInstance jump = ((LivingEntity) self).getAttribute(Attribute.JUMP_STRENGTH);
+        if (jump != null) { // null once the horse is gone
+            jump.setBaseValue(strength);
+        }
     }
 
     public static int getMaxDomestication(HostEntity self) {
