@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -75,6 +76,7 @@ func pretend(port string) error {
 		return err
 	}
 	worlds := map[string]bool{}
+	var heavy atomic.Int32
 	for {
 		var size [4]byte
 		if _, err := io.ReadFull(c, size[:]); errors.Is(err, io.EOF) {
@@ -117,6 +119,17 @@ func pretend(port string) error {
 				os.Exit(3)
 			}
 			answer(id, answered, "at last")
+		case "heavy":
+			n := heavy.Add(1)
+			if n > 6 {
+				fmt.Println("Terminating due to java.lang.OutOfMemoryError: Java heap space")
+				os.Exit(3)
+			}
+			go func() {
+				time.Sleep(50 * time.Millisecond)
+				heavy.Add(-1)
+				answer(id, answered, strconv.Itoa(int(n)))
+			}()
 		case "refuse":
 			answer(id, refused, rest)
 		case "worlds":
@@ -230,6 +243,31 @@ func TestCrashIsTriedAgainOnce(t *testing.T) {
 	group.Wait()
 	if starts.Load() < 2 {
 		t.Error("nothing crashed")
+	}
+}
+
+// TestLackOfMemoryHoldsUpNobodyForLong lets a crowd go on together after the JVM could not cope with all of it.
+func TestLackOfMemoryHoldsUpNobodyForLong(t *testing.T) {
+	h, starts := pretended(t, nil)
+	if _, err := order(t, h, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	var most atomic.Int32
+	var group sync.WaitGroup
+	for i := range 24 {
+		group.Go(func() {
+			answer, err := order(t, h, fmt.Sprintf("heavy %d", i))
+			n, _ := strconv.Atoi(answer)
+			if err != nil || n == 0 {
+				t.Errorf("%q, %v", answer, err)
+			}
+			for old := most.Load(); int32(n) > old && !most.CompareAndSwap(old, int32(n)); old = most.Load() {
+			}
+		})
+	}
+	group.Wait()
+	if starts.Load() != 2 || most.Load() < 2 {
+		t.Errorf("%d processes, and %d at once in the last one", starts.Load(), most.Load())
 	}
 }
 

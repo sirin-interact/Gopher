@@ -70,8 +70,7 @@ func (s *Entities) herdOf(kind registry.ID) Herd {
 // human is a living player who is no spectator.
 type human struct {
 	at  geom.Vec3
-	who int  // index in room.players
-	out bool // so that some beings see it from further away than usual
+	who int // index in room.players
 }
 
 const nearSight = 64 // blocks around a region in which its beings know all players
@@ -91,7 +90,7 @@ func (w *worker) gather(k tick.RegionKey) {
 	const half = 8 << tick.RegionShift
 	x, z := float64(k.X)*2*half+half, float64(k.Z)*2*half+half
 	for _, g := range r.humans {
-		if g.out || max(math.Abs(g.at.X-x), math.Abs(g.at.Z-z)) <= half+nearSight {
+		if max(math.Abs(g.at.X-x), math.Abs(g.at.Z-z)) <= half+nearSight {
 			w.near = append(w.near, g)
 		}
 	}

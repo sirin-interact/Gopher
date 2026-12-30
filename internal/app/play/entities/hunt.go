@@ -209,7 +209,7 @@ func (t *thought) picksPlayer(sight float64, when func(*thought) bool, fits func
 	most := math.Inf(1)
 	for _, g := range t.w.humans(sight) {
 		d := between(g.at, t.b.Pos)
-		if d >= most || d > sight*sight && !g.out {
+		if d >= most || d > sight*sight { // nothing makes anybody seen from further away
 			continue
 		}
 		p := t.w.room.players[g.who]
