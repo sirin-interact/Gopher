@@ -532,6 +532,7 @@ func (h herd) Each(l *tick.Level, visit func(*entity.Entity) bool) {
 }
 func (herd) Alive(*entity.Entity) bool                   { return true }
 func (herd) CustomName(*entity.Entity) (text.Text, bool) { return text.Text{}, false }
+func (h herd) TypeName(e *entity.Entity) text.Text       { return h.entities.TypeName(e) }
 func (herd) Team(*entity.Entity) string                  { return "" }
 func (herd) Score(*entity.Entity, string) (int32, bool)  { return 0, false }
 func (herd) Advanced(cmds.Player, key.Key, string) bool  { return false }
