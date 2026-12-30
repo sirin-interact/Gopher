@@ -174,7 +174,7 @@ func TestGoldenPacketsDecode(t *testing.T) {
 
 func TestIgnoredPackets(t *testing.T) {
 	later := map[string]int32{}
-	newest := []string{"debug_subscription_request", "lock_difficulty", "paddle_boat",
+	newest := []string{"debug_subscription_request", "paddle_boat",
 		"test_instance_block_action"}
 	for _, r := range releases {
 		var got []string

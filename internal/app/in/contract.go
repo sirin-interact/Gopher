@@ -265,6 +265,10 @@ type (
 		base
 		Difficulty uint8
 	}
+	LockDifficulty struct {
+		base
+		On bool
+	}
 	SetRules struct { // of the game, as an operator has typed them
 		base
 		Rules []Rule

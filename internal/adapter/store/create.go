@@ -83,7 +83,7 @@ func (l *Level) create() error {
 	info := &port.LevelInfo{Difficulty: w.Difficulty, Hardcore: w.Hardcore, Raw: data}
 	if l.layout.old {
 		intoLevel(data, genSettings, settings)
-		data.Put("DayTime", int64(0)).PutBool("DifficultyLocked", false)
+		data.Put("DayTime", int64(0))
 	} else {
 		for name := range dims.All() {
 			if err := l.putSaved(key.Key(name), genSettings, settings); err != nil {
