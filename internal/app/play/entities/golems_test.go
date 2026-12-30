@@ -407,6 +407,25 @@ func TestIronGolemsAvengeVillagers(t *testing.T) {
 	})
 }
 
+// TestIronGolemsLookForPlayersFirst has many villagers who hate somebody. While that one is far away they cost nothing.
+func TestIronGolemsLookForPlayersFirst(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 85.5, 64, 0.5)
+	q, _ := b.join("Bela", 5.5, 64, 2.5)
+	e, m := b.put("iron_golem", 0.5, 64, 0.5)
+	for i := range 20 {
+		v, _ := b.put("villager", 0.5+float64(i%5), 64, 0.5+float64(i/5))
+		villagerIn(v).notes(p.UUID, hasKilled, 25)
+	}
+	avenges, th := m.kind.hunts[0], b.shoreThought(e)
+	b.SetMode(q, Creative)
+	equal(t, "memory for a look without players", testing.AllocsPerRun(10, func() { avenges.begin(th) }), 0)
+	b.SetMode(q, Survival)
+	equal(t, "hunts somebody whom nobody hates", avenges.begin(th), false)
+	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 5.5, Y: 64, Z: 0.5}})
+	equal(t, "hunts whom all hate", avenges.begin(th) && m.mind.target == p.ID, true)
+}
+
 func TestIronGolemsStayAngry(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	now := int64(5)
