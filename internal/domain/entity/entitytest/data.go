@@ -596,7 +596,7 @@ func addBeings(d *registry.Data) {
 	for i := range d.Entities {
 		if t := &d.Entities[i]; t.Attributes != nil {
 			for id, a := range d.Attributes {
-				if _, ok := t.Attributes[registry.ID(id)]; !ok && (t.Class == "Player" || !slices.Contains(ofFew, d.Reg["minecraft:attribute"].Keys[id])) {
+				if _, ok := t.Attributes[registry.ID(id)]; !ok && (t.Class == "Player" && d.Reg["minecraft:attribute"].Keys[id] != "minecraft:tempt_range" || !slices.Contains(ofFew, d.Reg["minecraft:attribute"].Keys[id])) {
 					t.Attributes[registry.ID(id)] = a.Default
 				}
 			}
