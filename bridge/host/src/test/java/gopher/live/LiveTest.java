@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import gopher.testing.HostRun;
 import java.io.IOException;
@@ -13,7 +12,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -45,18 +43,11 @@ class LiveTest {
                 () -> assertTrue(Integer.parseInt(run.results("live.passed").getFirst()) > 40, run::toString));
     }
 
-    /** Real plugins are not part of this repository. GOPHER_PLUGINS names a folder with their jars. */
     @ParameterizedTest
     @MethodSource("versions")
     void realPluginsFindEverythingTheyCall(String version) throws IOException {
-        String jars = System.getenv("GOPHER_PLUGINS");
-        assumeTrue(jars != null && HostRun.hasRealPacks(), "needs GOPHER_PLUGINS and GOPHER_PACKS");
-        Files.createDirectories(folder.resolve("plugins"));
-        try (Stream<Path> files = Files.list(Path.of(jars))) {
-            for (Path jar : files.filter(file -> file.toString().endsWith(".jar")).toList()) {
-                Files.copy(jar, folder.resolve("plugins").resolve(jar.getFileName()));
-            }
-        }
+        HostRun.installReal(folder, "luckperms", "vaultunlocked", "placeholderapi", "essentialsx",
+                "playerpoints", "huskhomes", "multiverse-core", "chunky");
         Path script = Files.write(folder.resolve("script.txt"), List.of(
                 "join Alice", "join Bob", "lp user Alice permission set * true", "wait 100",
                 "as Alice /sethome base", "as Alice /home base", "eco give Alice 100", "as Alice /pay Bob 10",

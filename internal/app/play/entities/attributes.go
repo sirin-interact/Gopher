@@ -113,6 +113,9 @@ func (a *Attributes) Modify(id registry.ID, m out.Modifier, passes bool) {
 }
 
 func (a *Attributes) modify(m modifier) {
+	if m.worn != 0 && !a.Has(m.id) {
+		return
+	}
 	x := a.own(m.id)
 	if i := slices.IndexFunc(x.mods, func(o modifier) bool { return o.Key == m.Key }); i < 0 {
 		x.mods = append(x.mods, m)

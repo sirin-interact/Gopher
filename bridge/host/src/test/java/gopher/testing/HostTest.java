@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -14,7 +13,6 @@ import java.util.List;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
-import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -364,18 +362,11 @@ class HostTest {
                 () -> assertEquals(List.of("plain [x] ticked true"), run.checks("command"), run::toString));
     }
 
-    /** Real plugins are not part of this repository. GOPHER_PLUGINS names a folder with their jars. */
     @ParameterizedTest
     @MethodSource("versions")
     void luckPermsAcceptsALoginAndDecidesPermissions(String version) throws IOException {
-        String jars = System.getenv("GOPHER_PLUGINS");
-        assumeTrue(jars != null && HostRun.hasRealPacks(), "needs GOPHER_PLUGINS and GOPHER_PACKS");
+        HostRun.installReal(folder, "luckperms");
         install("plain");
-        try (Stream<Path> files = Files.walk(Path.of(jars))) {
-            for (Path file : files.filter(file -> file.toString().endsWith(".jar")).toList()) {
-                Files.copy(file, folder.resolve("plugins").resolve(file.getFileName()));
-            }
-        }
         HostRun run = HostRun.start(version, folder, "plugins", script(
                 "join Alice",
                 "as Alice secret",

@@ -59,6 +59,7 @@ func init() {
 		{"sprite", Identifier, map[string]Shape{"atlas": Identifier, "object": only("atlas"), "fallback": Text}},
 		{"player", profile, map[string]Shape{"hat": Bool, "object": only("player"), "fallback": Text}},
 	}
+	makeDialogs()
 }
 
 // content is one of the things a text can consist of: the field that makes it one, and those that may accompany it.
@@ -204,13 +205,6 @@ func checkUUID(e *Encoder, v any) {
 		}
 	}
 	UUID.Write(e, v)
-}
-
-// checkDialog also takes a whole dialog from the server.
-func checkDialog(e *Encoder, v any) {
-	if _, ok := v.(*nbt.Compound); !ok || e.strict {
-		ID("minecraft:dialog").Write(e, v)
-	}
 }
 
 func checkWord(e *Encoder, v any) {

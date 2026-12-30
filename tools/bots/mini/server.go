@@ -43,6 +43,7 @@ type Options struct {
 	Online    bool
 	Threshold int
 	Survival  bool
+	Hasty     bool // sends a batch of chunks before the client has said anything
 	// Command runs what players type behind a slash.
 	Command func(p *Player, line string)
 	// Drop picks messages that players never get.

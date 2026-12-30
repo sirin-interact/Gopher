@@ -92,6 +92,29 @@ func TestChunksComeInBatchesAsFastAsTheClientWants(t *testing.T) {
 	}
 }
 
+// A client that has said nothing may still be in the middle of its switch to the play state, where it cannot answer a batch.
+func TestTheFirstChunksComeWithoutABatch(t *testing.T) {
+	r := newRig(t, 2, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 9)
+	r.mute = true
+	c := r.join(l, 8, 8, 8)
+	c.silent = true
+	for range 40 {
+		r.step()
+	}
+	early := len(c.chunks)
+	if c.batches != 0 || early < mostEarly || early >= mostEarly+firstRate {
+		t.Errorf("%d chunks and %d batches before the client says anything", early, c.batches)
+	}
+	c.silent = false
+	c.Awake()
+	r.settled()
+	if all := len(c.chunks); c.batches == 0 || all != len(inOrder(8)) {
+		t.Errorf("%d chunks and %d batches at the end", all, c.batches)
+	}
+}
+
 func TestSendRateIsLimited(t *testing.T) {
 	r := newRig(t, 1, func(o *Options) { o.SendRate = 30 })
 	l := r.addLevel(1)
@@ -937,6 +960,7 @@ func TestSlowClientsGetNoMoreChunks(t *testing.T) {
 	cow := r.spawn(l, cowType, 3, 3)
 	link := &slowLink{Link: fake.Link{Num: 99}, pending: farBehind + 1}
 	v := r.Publisher.Add(link, e, 5)
+	v.Awake()
 	v.Enter(l)
 	read := func(ticks int) (chunks, moves int) {
 		for range ticks {

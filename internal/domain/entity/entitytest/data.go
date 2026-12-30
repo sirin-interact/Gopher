@@ -219,7 +219,7 @@ func New() *registry.Data {
 		r.Values = append(r.Values, nbt.NewCompound().Put("width", size[0]).Put("height", size[1]))
 	}
 	tag(d, "painting_variant", "placeable", "alban", "pool", "match", "pointer")
-	register(d, "villager_type", "plains", "desert")
+	register(d, "villager_type", "desert", "plains")
 	register(d, "villager_profession", "farmer", "nitwit", "none")
 	register(d, "dimension_type", "overworld", "the_nether")
 	d.Reg["minecraft:dimension_type"].Values = []*nbt.Compound{
@@ -311,6 +311,9 @@ func addBlocks(d *registry.Data) {
 	tag(d, "block", "rails", "rail", "powered_rail", "activator_rail")
 	tag(d, "block", "wooden_doors", "oak_door")
 }
+
+// ofFew are the attributes that only players or some mobs have.
+var ofFew = []key.Key{"minecraft:attack_damage", "minecraft:attack_speed", "minecraft:block_interaction_range", "minecraft:entity_interaction_range", "minecraft:follow_range", "minecraft:tempt_range"}
 
 func addAttributes(d *registry.Data) {
 	var names []string
@@ -589,6 +592,15 @@ func addBeings(d *registry.Data) {
 			t.Poses = append(t.Poses, registry.Pose{Baby: true, Width: b.babyWidth, Height: b.babyHeight, Eye: b.babyEye})
 		}
 		*at(b.name) = t
+	}
+	for i := range d.Entities {
+		if t := &d.Entities[i]; t.Attributes != nil {
+			for id, a := range d.Attributes {
+				if _, ok := t.Attributes[registry.ID(id)]; !ok && (t.Class == "Player" && d.Reg["minecraft:attribute"].Keys[id] != "minecraft:tempt_range" || !slices.Contains(ofFew, d.Reg["minecraft:attribute"].Keys[id])) {
+					t.Attributes[registry.ID(id)] = a.Default
+				}
+			}
+		}
 	}
 	tag(d, "entity_type", "redirectable_projectile", "fireball", "wind_charge")
 	tag(d, "entity_type", "burn_in_daylight", "zombie", "skeleton")

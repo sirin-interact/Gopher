@@ -34,12 +34,15 @@ func (b *Bot) onBatchStart(*layout.Reader) error {
 	if b.batch >= 0 {
 		return fmt.Errorf("%w: the previous batch is still open", errOrder)
 	}
-	b.batch, b.batchStarted = 0, time.Now()
+	b.batched, b.batch, b.batchStarted = true, 0, time.Now()
 	return nil
 }
 
 func (b *Bot) onBatchEnd(r *layout.Reader) error {
 	n := r.VarInt()
+	if !b.awake { // a real client loses the connection when it has to answer now
+		return fmt.Errorf("%w: a batch ends before the client has said anything", errOrder)
+	}
 	if b.batch < 0 {
 		return fmt.Errorf("%w: no batch is open", errOrder)
 	}
@@ -87,7 +90,7 @@ func (b *Bot) onChunk(r *layout.Reader) error {
 	switch {
 	case b.batch >= 0:
 		b.batch++
-	case !b.options.Lenient: // Paper sends some chunks on their own
+	case b.batched && !b.options.Lenient: // Paper sends some chunks on their own
 		return fmt.Errorf("%w: outside of a batch", errOrder)
 	}
 	if err := b.inView(p); err != nil {

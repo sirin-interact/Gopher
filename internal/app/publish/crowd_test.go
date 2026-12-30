@@ -77,6 +77,7 @@ func newCrowd(tb testing.TB, players, workers int) *crowd {
 	for i := range players {
 		e := c.spawn(c.level, playerType, c.rand.Float64()*96, c.rand.Float64()*96)
 		v := c.Add(&wire{id: uint32(i)}, e, 10)
+		v.Awake()
 		v.Answered(64)
 		v.Enter(c.level)
 		c.bodies, c.heading = append(c.bodies, e), append(c.heading, c.rand.Float64()*2*math.Pi)

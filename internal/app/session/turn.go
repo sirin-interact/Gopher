@@ -33,6 +33,15 @@ type talk struct {
 	completing bool        // plugins are at work on one
 }
 
+// hear returns what arrived since the last tick.
+func (p *Player) hear() []in.Message {
+	list := p.inbox.take()
+	if len(list) > 0 {
+		p.viewer.Awake()
+	}
+	return list
+}
+
 // turn handles what arrived since the last tick.
 func (p *Player) turn() {
 	if p.proof.flooded {
@@ -42,7 +51,7 @@ func (p *Player) turn() {
 	list := p.rest
 	if !p.begun {
 		p.walk.begin(p)
-		list = p.inbox.take()
+		list = p.hear()
 	}
 	p.begun, p.rest = false, nil
 	for _, m := range list {

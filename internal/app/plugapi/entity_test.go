@@ -310,7 +310,7 @@ func TestEntityState(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")
 	speed := r.data.ID("minecraft:attribute", "minecraft:movement_speed")
-	bonus := r.data.ID("minecraft:attribute", "minecraft:oxygen_bonus")
+	bonus := r.data.ID("minecraft:attribute", "minecraft:tempt_range")
 	r.do(func() {
 		core := r.api.Core()
 		cow := r.spawnCow(r.here(3, 1, 3))

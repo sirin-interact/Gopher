@@ -18,6 +18,7 @@ const (
 	slowestRate = 0.01
 	fastestRate = 64
 	openBatches = 10        // without an answer, once the client has answered at all
+	mostEarly   = 90        // chunks before the client says anything
 	farBehind   = 256 << 10 // bytes in the backlog of a client that gets no more chunks
 	noAck       = -1
 )
@@ -57,6 +58,8 @@ type Viewer struct {
 
 	rate, quota     float32
 	open, openLimit int // batches
+	early           int // chunks that were sent without a batch
+	awake           bool
 	acknowledge     int32
 	centered        bool
 
@@ -162,6 +165,10 @@ func (v *Viewer) detach() {
 	v.level, v.area, v.missing, v.again, v.centered = nil, area{}, 0, 0, false
 	v.quota, v.open = 0, 0
 }
+
+// Awake notes that something came from the client. Until then it may not have finished its switch to the play state, and one that
+// has to answer a batch in the middle of the switch loses the connection. So the first chunks go without a batch.
+func (v *Viewer) Awake() { v.awake = true }
 
 // Answered takes the client's answer to a batch of chunks: how many it wants per tick.
 func (v *Viewer) Answered(rate float32) {
@@ -474,7 +481,7 @@ func (w *worker) send(v *Viewer, again bool) {
 		return
 	}
 	v.quota = min(v.quota+min(v.rate, w.p.sendRate), max(1, v.rate))
-	if v.quota < 1 || v.open >= v.openLimit {
+	if v.quota < 1 || v.open >= v.openLimit || !v.awake && v.early >= mostEarly {
 		return
 	}
 	first := true
@@ -506,10 +513,12 @@ func (w *worker) send(v *Viewer, again bool) {
 			n++
 		}
 	}
-	if n > 0 {
+	v.quota -= float32(n)
+	if !v.awake {
+		v.early += n
+	} else if n > 0 {
 		w.end.Chunks = int32(n)
 		w.out = w.append(w.out, &w.end)
-		v.quota -= float32(n)
 		v.open++
 	}
 }
@@ -526,7 +535,9 @@ func (w *worker) sendChunk(v *Viewer, c *cell, first bool) bool {
 		return false
 	}
 	if first {
-		w.out = w.append(w.out, &w.begin)
+		if v.awake {
+			w.out = w.append(w.out, &w.begin)
+		}
 		w.flush(v)
 	}
 	v.Queue(f)
