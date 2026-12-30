@@ -163,6 +163,7 @@ func (r realm) Unload(l *tick.Level, save bool) error {
 		r.levels.takeWorld(own, place, r.clockNames())
 	}
 	place.closed, place.gone = true, r.now+restBefore
+	r.entities.Empty(l) // or those outside of its chunks would go on
 	r.sessions.SetReach(l, 0, 0)
 	r.levels.unlist(l.Dim)
 	newest := r.levels.seq

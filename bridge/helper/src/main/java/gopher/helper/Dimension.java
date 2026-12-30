@@ -47,6 +47,46 @@ final class Dimension implements Source {
     private static final Set<String> ALONE = Set.of("minecraft:empty", "minecraft:structure_starts", "minecraft:structure_references",
         "minecraft:noise_biomes", "minecraft:biomes", "minecraft:noise", "minecraft:surface");
 
+    /** So far around a finished chunk the others have blocks as well, which take most of the memory. */
+    private static final int RICH = 3;
+    private static final long BARE_SIZE = 15L << 10;
+    private static final long RICH_SIZE = 105L << 10; // on top of that
+    private static final long GOING_SIZE = 30L << 10; // of those on their way to the disk, whatever they are
+
+    /** The squares around all wanted chunks together. */
+    private static final class Area {
+        private final int radius;
+        /** How many squares each chunk is in. */
+        private final Map<Long, Integer> chunks = new HashMap<>();
+
+        Area(int radius) {
+            this.radius = radius;
+        }
+
+        void add(int x, int z, int times) {
+            for (int i = x - radius; i <= x + radius; i++) {
+                for (int k = z - radius; k <= z + radius; k++) {
+                    chunks.merge(key(i, k), times, (a, b) -> a + b == 0 ? null : a + b);
+                }
+            }
+        }
+
+        /** Counts the chunks that it would have more with another square. */
+        int growth(int x, int z) {
+            int more = 0;
+            for (int i = x - radius; i <= x + radius; i++) {
+                for (int k = z - radius; k <= z + radius; k++) {
+                    more += chunks.containsKey(key(i, k)) ? 0 : 1;
+                }
+            }
+            return more;
+        }
+
+        int size() {
+            return chunks.size();
+        }
+    }
+
     /** A chunk that somebody has asked for. It stays for a while, since its neighbours usually follow. */
     private static final class Wanted {
         final int x;
@@ -85,6 +125,8 @@ final class Dimension implements Source {
     private final Deque<Wanted> done = new ArrayDeque<>();
     /** Released chunks that the game still has because of others. It would not make them again. */
     private final Map<Long, Wanted> released = new HashMap<>();
+    private final Area covered;
+    private final Area rich = new Area(RICH);
 
     Dimension(Object level, Object registries, Object access, Path folder) {
         form = new ChunkForm(level, registries);
@@ -95,8 +137,10 @@ final class Dimension implements Source {
         later = CompletableFuture.delayedExecutor(2, TimeUnit.SECONDS, background);
         lastStep = getStatic(game("world.level.chunk.status.ChunkStatus"), "SPAWN");
         Class<?> kind = game("server.level.TicketType");
-        ticket = construct(game("server.level.Ticket"), construct(kind, getStatic(kind, "NO_TIMEOUT"), getStatic(kind, "FLAG_LOADING")),
-            callStatic(game("server.level.ChunkLevel"), "byStatus", lastStep));
+        Class<?> levels = game("server.level.ChunkLevel");
+        int distance = (Integer) callStatic(levels, "byStatus", lastStep);
+        covered = new Area((Integer) getStatic(levels, "MAX_LEVEL") - distance);
+        ticket = construct(game("server.level.Ticket"), construct(kind, getStatic(kind, "NO_TIMEOUT"), getStatic(kind, "FLAG_LOADING")), distance);
 
         Path scratch = ((Path) call(access, "getDimensionPath", call(level, "dimension"))).resolve(REGION);
         world = new Regions(folder.resolve(REGION));
@@ -146,10 +190,23 @@ final class Dimension implements Source {
         Wanted chunk = new Wanted(x, z, position(x, z));
         chunk.old = old;
         wanted.put(key(x, z), chunk);
+        covered.add(x, z, 1);
+        rich.add(x, z, 1);
         call(chunks, "addTicket", ticket, chunk.position);
         CompletableFuture<?> made = (CompletableFuture<?>) call(chunks, "getChunkFutureMainThread", x, z, lastStep, true);
         made.whenComplete((result, problem) -> finish(chunk, result, problem));
         return chunk.finished;
+    }
+
+    /** Returns how much memory the game would need for one more chunk and those around it, besides what it needs anyway. */
+    long needs(int x, int z) {
+        return covered.growth(x, z) * BARE_SIZE + rich.growth(x, z) * RICH_SIZE;
+    }
+
+    /** Returns how much memory the chunks take that are there or soon will be. */
+    long load() {
+        int going = ((Map<?, ?>) get(map, "pendingUnloads")).size() + leaving.size();
+        return Math.max(size(), covered.size()) * BARE_SIZE + rich.size() * RICH_SIZE + going * GOING_SIZE;
     }
 
     /** Runs on any thread, but always before the game makes the chunk a part of the level. */
@@ -244,6 +301,8 @@ final class Dimension implements Source {
 
     private void release(Wanted chunk) throws IOException {
         wanted.remove(key(chunk.x, chunk.z));
+        covered.add(chunk.x, chunk.z, -1);
+        rich.add(chunk.x, chunk.z, -1);
         if (!chunk.finished.isCompletedExceptionally()) {
             released.put(key(chunk.x, chunk.z), chunk);
             Object holder = call(map, "getUpdatingChunkIfPresent", chunk.number);

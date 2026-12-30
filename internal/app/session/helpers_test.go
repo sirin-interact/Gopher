@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -203,17 +204,26 @@ func (g *game) Join(e *entity.Entity, at Place) {
 	at.Level.Ents.Add(e)
 }
 
-func (g *game) Move(e *entity.Entity, to Place) {
+func (g *game) Move(e *entity.Entity, to Place) *tick.Level {
 	if e.Dim != to.Level.Dim.Key {
 		g.levelOf(e).Ents.Remove(e.ID, entity.ChangedWorld)
 		g.Join(e, to)
-		return
+		return to.Level
 	}
 	g.edit(e, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = to.Pos, to.Rot, to.Rot.Yaw })
 	to.Level.Ents.Moved(e)
+	return to.Level
 }
 
 func (g *game) Leave(e *entity.Entity) { g.levelOf(e).Ents.Remove(e.ID, entity.Quit) }
+
+func (g *game) Free(e *entity.Entity) {
+	ents := g.levelOf(e).Ents
+	if v := ents.ByID(e.Vehicle); v != nil {
+		v.Riders = slices.DeleteFunc(slices.Clone(v.Riders), func(id entity.ID) bool { return id == e.ID })
+	}
+	e.Vehicle = 0
+}
 
 func (g *game) Look(e *entity.Entity, r geom.Rot) {
 	g.edit(e, func(b *entity.Body) { b.Rot, b.HeadYaw = r, r.Yaw })

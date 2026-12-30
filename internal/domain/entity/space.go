@@ -12,6 +12,7 @@ import (
 // Space moves entities through the blocks of one dimension. It has buffers of its own, so goroutines must not share one.
 type Space struct {
 	Blocks world.Blocks
+	Border *Border // stops what moves, but nothing else asks for it; nil for none
 	shapes *Shapes
 	found  []geom.AABB
 	odd    bool // some blocks of the last search are no cubes, so that what they put in the way depends on more than the place
@@ -107,6 +108,13 @@ func (s *Space) append(area geom.AABB, p geom.BlockPos, state registry.State, fe
 	}
 }
 
+// fence adds the walls of the border to found.
+func (s *Space) fence(box, area geom.AABB) {
+	if s.Border != nil {
+		s.found = s.Border.append(s.found, box, area)
+	}
+}
+
 // Free reports whether nothing solid is inside of box. Blocks that are not loaded count as solid.
 func (s *Space) Free(box geom.AABB, st Stance) bool {
 	return s.probe(box, box.Min.Y, st) && len(s.found) == 0
@@ -137,9 +145,11 @@ func (s *Space) Slide(box geom.AABB, d geom.Vec3, step float32, grounded bool, s
 	if d == (geom.Vec3{}) {
 		return d, true
 	}
-	if !s.collect(sweep(box, d), box.Min.Y, st) {
+	way := sweep(box, d)
+	if !s.collect(way, box.Min.Y, st) {
 		return geom.Vec3{}, false
 	}
+	s.fence(box, way)
 	got := s.slide(box, d)
 	landed := d.Y < 0 && got.Y != d.Y
 	if s.swept = step <= 0 || !landed && !grounded || got.X == d.X && got.Z == d.Z; s.swept {
@@ -156,6 +166,7 @@ func (s *Space) Slide(box geom.AABB, d geom.Vec3, step float32, grounded bool, s
 	if !s.collect(area, box.Min.Y, st) {
 		return geom.Vec3{}, false
 	}
+	s.fence(box, area)
 	s.steps = s.steps[:0]
 	for _, b := range s.found {
 		for _, y := range [...]float64{b.Min.Y, b.Max.Y} {
