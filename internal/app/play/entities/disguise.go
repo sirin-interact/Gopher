@@ -29,19 +29,6 @@ func (s *Entities) disguise(l *Living, kind registry.ID, fooled key.Key) float64
 	return min(share, mostSight)
 }
 
-// standsOut reports whether somebody wears something that beings of any kind notice from further away.
-func (s *Entities) standsOut(l *Living) bool {
-	if s.partTypes[hidingPart] == registry.None {
-		return false
-	}
-	for slot, st := range l.Gear {
-		if about := s.compoundPart(st, hidingPart); about != nil && s.wornIn(st, slot) && decimal(about, "visibility", 1) > 1 {
-			return true
-		}
-	}
-	return false
-}
-
 // wornIn reports whether an item is where it works.
 func (s *Entities) wornIn(st item.Stack, slot int) bool {
 	name, ok := s.compoundPart(st, wornPart).String("slot")
