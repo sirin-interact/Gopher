@@ -154,11 +154,6 @@ public final class LevelAccess {
         return world(level).isChunkLoaded((int) get(chunk, "x"), (int) get(chunk, "z"));
     }
 
-    /** Nothing moves in a hollow level, so nothing has to collide. */
-    public static Object noChunk(Object level, int x, int z) {
-        return null;
-    }
-
     /** Players nearby see or hear it. */
     public static void levelEvent(Object level, Object cause, int event, Object position, int data) {
         Object packet = create(type("network.protocol.game.ClientboundLevelEventPacket"), event, position, data, false);

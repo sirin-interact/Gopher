@@ -330,7 +330,7 @@ boolean destroyBlock(net.minecraft.core.BlockPos, boolean, Entity, int) = LevelA
 boolean removeBlock(net.minecraft.core.BlockPos, boolean) = LevelAccess.removeBlock
 boolean isLoaded(net.minecraft.core.BlockPos) = LevelAccess.isLoaded
 void blockEntityChanged(net.minecraft.core.BlockPos) = TileAccess.changed
-net.minecraft.world.level.BlockGetter getChunkForCollisions(int, int) = LevelAccess.noChunk
+net.minecraft.world.level.BlockGetter getChunkForCollisions(int, int) = LevelChunks.loadedIn
 org.bukkit.craftbukkit.CraftWorld bukkitWorld
 org.bukkit.craftbukkit.CraftWorld getWorld() = Handles.worldOf
 
