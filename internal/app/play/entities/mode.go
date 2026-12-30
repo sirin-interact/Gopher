@@ -18,6 +18,15 @@ const (
 
 func (m Mode) Valid() bool { return m >= Survival && m <= Spectator }
 
+// FlightFall has the order of TriState in the plugin API.
+type FlightFall uint8
+
+const (
+	FlightFallUnset FlightFall = iota // none, like in the game
+	FlightFallHarmless
+	FlightFallHurts
+)
+
 // Abilities are what a player may do beyond the rules of nature.
 type Abilities struct {
 	Invulnerable, Flying, MayFly bool

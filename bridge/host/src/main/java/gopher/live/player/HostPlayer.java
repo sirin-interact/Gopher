@@ -72,6 +72,7 @@ import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.title.Title;
 import net.kyori.adventure.title.TitlePart;
 import net.kyori.adventure.translation.Translator;
+import net.kyori.adventure.util.TriState;
 import net.md_5.bungee.api.ChatMessageType;
 import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.BanEntry;
@@ -1613,6 +1614,16 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public void setAllowFlight(boolean allow) {
         fly(allow, allow && isFlying(), getFlySpeed(), getWalkSpeed());
+    }
+
+    @Override
+    public TriState hasFlyingFallDamage() {
+        return TriState.values()[(int) number(Num.FLIGHTFALL)];
+    }
+
+    @Override
+    public void setFlyingFallDamage(TriState hurts) {
+        number(Num.FLIGHTFALL, hurts.ordinal());
     }
 
     @Override

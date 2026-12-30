@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xc6250eccbde4330a
+const Schema uint64 = 0xbcb3d11079ee6827
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -23,7 +23,7 @@ func writeFlag(res *msg.Writer, v plugapi.Flag) { res.U8(uint8(v)) }
 func readFlag(args *msg.Reader) plugapi.Flag    { return plugapi.Flag(args.Enum(32)) }
 
 func writeNum(res *msg.Writer, v plugapi.Num) { res.U8(uint8(v)) }
-func readNum(args *msg.Reader) plugapi.Num    { return plugapi.Num(args.Enum(53)) }
+func readNum(args *msg.Reader) plugapi.Num    { return plugapi.Num(args.Enum(54)) }
 
 func writeKeep(res *msg.Writer, v plugapi.Keep) { res.U8(uint8(v)) }
 func readKeep(args *msg.Reader) plugapi.Keep    { return plugapi.Keep(args.Enum(12)) }
