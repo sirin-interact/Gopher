@@ -843,10 +843,9 @@ func TestLandOfAddedWorlds(t *testing.T) {
 			}
 			return all
 		}
-		own := func(o *Options) { o.Threads = alone }
 		want := map[string]map[key.Key][]*world.Column{plain: {}, barren: {}}
 		for dir, lands := range want {
-			alike, elsewhere := e.helper(t, own), seeded(dir, 77)
+			alike, elsewhere := e.helper(t, nil), seeded(dir, 77)
 			elsewhere.Folder = func(name key.Key) string { return filepath.Join(dir, filepath.Base(string(name[10:]))) }
 			must(t, alike.Open(elsewhere))
 			for _, kind := range []key.Key{overworld, nether} {
@@ -868,7 +867,7 @@ func TestLandOfAddedWorlds(t *testing.T) {
 			}
 		}
 
-		h := e.helper(t, func(o *Options) { own(o); o.Heap = func() int64 { return 1 << 30 } })
+		h := e.helper(t, func(o *Options) { o.Heap = func() int64 { return 1 << 30 } })
 		must(t, h.Open(seeded(barren, 1234)))
 		main := land(h, dimension(t, e.data, overworld))
 		names := map[key.Key]key.Key{"minecraft:first": overworld, "other:second": nether}
