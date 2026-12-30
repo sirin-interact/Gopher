@@ -164,7 +164,7 @@ func (b beings) Mending(p *entities.Player, orb *entity.Entity, st item.Stack, g
 	if !b.bus.Wants(event.KindItemWear) {
 		return true
 	}
-	x := event.ItemWear{P: idOf(p.Entity), It: st, Slot: gear, Orb: idOf(orb), Usual: uses, Points: *points}
+	x := event.ItemWear{P: idOf(p.Entity), It: st, Slot: gear, Orb: b.partedOf(orb), Usual: uses, Points: *points}
 	b.bus.Fire(&x)
 	*points = x.Points
 	return !x.Cancelled
@@ -183,7 +183,7 @@ func (b beings) Learning(p *entities.Player, orb *entity.Entity, points int32) i
 	if !b.bus.Wants(event.KindPlayerExperience) {
 		return points
 	}
-	x := event.PlayerExperience{P: idOf(p.Entity), What: uint8(LearningPoints), Orb: idOf(orb), N: points}
+	x := event.PlayerExperience{P: idOf(p.Entity), What: uint8(LearningPoints), Orb: b.partedOf(orb), N: points}
 	b.bus.Fire(&x)
 	return x.N
 }

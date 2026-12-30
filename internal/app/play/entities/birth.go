@@ -408,9 +408,9 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 			chance = min(float64(s.env.Spells.Change(loot.GearDrop, gearNames[MainHand], tool, float32(chance), s.hitContext(e, src))), 1)
 		}
 		if chance > 1 {
-			d.Drops = append(d.Drops, st)
+			d.Drops, d.shed[slot] = append(d.Drops, st), true
 		} else if byPlayer && !young && s.rand.Float64() < chance {
-			d.Drops = append(d.Drops, s.battered(st))
+			d.Drops, d.shed[slot] = append(d.Drops, s.battered(st)), true
 		}
 		if chance <= 1 {
 			worn += 1 + s.rand.Int32N(gearPoints)

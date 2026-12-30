@@ -167,7 +167,7 @@ func stubborn(t *thought) bool {
 }
 
 func clings(t *thought) {
-	touching := t.m.ground.X || t.m.ground.Z
+	touching := (t.m.ground.X || t.m.ground.Z) && !(t.w.room.set.SlickBorder && t.w.room.ends.Touches(t.b.Box()))
 	if touching != t.m.clings {
 		t.m.clings = touching
 		t.plan(deed{do: climbs})
@@ -358,7 +358,7 @@ func (x *Slime) divide(s *Entities, e *entity.Entity) {
 		child.Dim = l.Dim.Key
 		children = append(children, child)
 	}
-	if !s.env.Listener.Transforming(e, children, "SPLIT") {
+	if alive(e) && !s.env.Listener.Transforming(e, children, "SPLIT") {
 		return
 	}
 	for _, child := range children {

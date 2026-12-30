@@ -66,6 +66,8 @@ type Env struct {
 	Title func(e *entity.Entity, name text.Text) text.Text
 	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
 	Settings func(*tick.Level) Settings
+	// Edges returns where the border of a level is. Nil stands for levels without one.
+	Edges func(*tick.Level) (west, north, east, south float64)
 	// Feats hears of what players do that advancements ask for.
 	Feats feat.Hear
 	Count feat.Count
@@ -186,7 +188,7 @@ type Entities struct {
 	byName    map[key.Key]*room
 	players   []*Player
 	leaving   []entity.ID    // riders about whom the listener is asked
-	going     []entity.ID    // entities that the listener is told about right now
+	going     []departure    // of whom the listener hears right now
 	hears     Frequent       // events somebody waits for
 	protected *entity.Entity // the last one that the listener let nobody hurt
 	byBody    map[entity.ID]*Player
@@ -212,6 +214,7 @@ type room struct {
 	sites.Site
 	ents     *entity.Index
 	space    *entity.Space
+	ends     entity.Border
 	players  []*Player
 	humans   []human // those of them whom beings notice, in this tick
 	set      Settings
@@ -345,7 +348,8 @@ func (s *Entities) Rename(e *entity.Entity) { e.UUID = s.newUUID() }
 
 // AddLevel gives l its entity store. The engine must know the level already.
 func (s *Entities) AddLevel(l *tick.Level) {
-	r := &room{Site: sites.Site{Level: l, Data: s.data}, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type)}
+	r := &room{Site: sites.Site{Level: l, Data: s.data}, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type), ends: entity.NoBorder}
+	r.space.Border = &r.ends
 	r.ents.Common = s.known.player
 	r.settle(s, s.settingsOf(l))
 	l.Ents = r.ents
@@ -354,6 +358,15 @@ func (s *Entities) AddLevel(l *tick.Level) {
 	}
 	s.rooms[l.Index] = r
 	s.byName[l.Dim.Key] = r
+}
+
+// Empty takes everybody but players out of a level whose chunks are gone.
+func (s *Entities) Empty(l *tick.Level) {
+	for _, e := range slices.Collect(s.rooms[l.Index].ents.All()) {
+		if !isPlayer(e) {
+			s.exit(e, entity.Unloaded)
+		}
+	}
 }
 
 // RemoveLevel forgets a level, and who has got into it since its chunks are gone. Players have to leave it before.
@@ -395,6 +408,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.SetRule(tick.RemoveEntity, tick.Rule{Commit: s.commitRemoval})
 	e.SetRule(tick.SpawnEntity, tick.Rule{Commit: s.commitSpawn})
 	e.AddSerial(system{"hearers", func(*tick.Tick) { s.hears = s.env.Listener.Wants() }})
+	e.AddSerial(system{"borders", s.findEnds})
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(spawning{s}))
 	e.AddParallel(tick.Entities, tick.RestingWorkers(motion{s}))
 	e.AddCommit(tick.Entities, turns{s})

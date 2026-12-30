@@ -316,9 +316,22 @@ func tryAccounts(e *outsider) {
 		}
 		return &client.Answer{Button: 1} // which cancels
 	}
+	// The plugin learns of a new account in the background. On a busy machine it may look for it too early, and then one has to log in.
+	registered := func(b bot, password string) {
+		e.Helper()
+		b.hears("Successfully registered")
+		m, err := b.Hear(soon(e.T), func(m client.Message) bool {
+			return strings.Contains(m.Text, "Successful login") || strings.Contains(m.Text, "This user isn't registered")
+		})
+		b.must("hear that the login worked", err)
+		if !strings.Contains(m.Text, "Successful login") {
+			b.runs("login " + password)
+			b.hears("Successful login")
+		}
+	}
 	e.command("difficulty peaceful")
 	e.alice, e.toAlice = join("Alice", fillIn(17*time.Second, "apple42")) // longer than a server waits before it asks who is still there
-	e.alice.hears("Successfully registered")
+	registered(e.alice, "apple42")
 	e.bob, e.toBob = join("Bob", later)
 	e.bob.hears("/register")
 	at := e.bob.Position()
@@ -331,7 +344,7 @@ func tryAccounts(e *outsider) {
 	e.bob.must("chat", e.bob.Chat("let me in"))
 	e.bob.runs("minecraft:me waves")
 	e.bob.runs("register banana42 banana42")
-	e.bob.hears("Successful login")
+	registered(e.bob, "banana42")
 	e.bob.must("chat", e.bob.Chat("here I am"))
 	e.alice.hears("here I am")
 	e.bob.runs("minecraft:me bows")
@@ -369,6 +382,9 @@ func (e *outsider) expelled(b bot, why string) {
 }
 
 func tryBans(e *outsider) {
+	if strings.Contains(e.output(), "Failed to download dependency") {
+		e.Skip("the place that has the rest of the plugin does not give it away at the moment")
+	}
 	e.begin()
 	e.alice.runs("ban Bob stealing_diamonds")
 	e.expelled(e.bob, "stealing_diamonds")
@@ -396,9 +412,12 @@ func tryBans(e *outsider) {
 func tryVotes(e *outsider) {
 	e.command("witness watch Votifier com.vexsoftware.votifier.model.VotifierEvent")
 	e.says("Saw the end of watch")
-	conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", e.ports[0]))
-	if err != nil {
-		e.Fatal(err)
+	var conn net.Conn
+	for end := time.Now().Add(patience); conn == nil; time.Sleep(20 * time.Millisecond) { // it opens its port in the background
+		var err error
+		if conn, err = net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", e.ports[0])); err != nil && time.Now().After(end) {
+			e.Fatal(err)
+		}
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(patience))

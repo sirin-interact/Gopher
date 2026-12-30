@@ -46,6 +46,7 @@ const (
 	mostRefused = 1 << 16
 	grudge      = 10 * time.Minute // against a request that crashed the JVM twice
 	mostCalls   = 256              // at once
+	afterLack   = 4                // the same after the JVM ran out of memory
 )
 
 // Runtime is what the helper runs on.
@@ -501,12 +502,16 @@ func (h *Helper) upgrade(ctx context.Context, kind byte, request []byte) (data [
 	return data, nil
 }
 
-// ask sends a request once more when the JVM ended meanwhile. The second time it runs alone, so that nobody else is blamed.
+// ask sends a request once more when the JVM ended meanwhile. The second time it runs alone, so that nobody else is blamed. When memory was
+// short, all that were lost would wait for each other for minutes, so there is a try with fewer at once before that.
 func (h *Helper) ask(ctx context.Context, kind byte, request []byte, use func(context.Context, *session, []byte) error) error {
 	if err := h.refusal(kind, request); err != nil {
 		return err
 	}
 	err := h.try(ctx, 1, kind, request, use)
+	if errors.Is(err, errFull) && ctx.Err() == nil {
+		err = h.try(ctx, mostCalls/afterLack, kind, request, use)
+	}
 	if !errors.Is(err, errLost) || ctx.Err() != nil {
 		return err
 	}

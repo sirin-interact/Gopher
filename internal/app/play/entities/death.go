@@ -18,7 +18,7 @@ import (
 // Die ends a life without damage, which somebody could prevent.
 func (s *Entities) Die(e *entity.Entity) {
 	l := LivingOf(e)
-	if !alive(e) || l == nil || l.Dead() {
+	if !alive(e) || l == nil || l.Dead() || s.leaves(e) {
 		return
 	}
 	switch x := e.Logic.(type) {
@@ -103,12 +103,18 @@ func (s *Entities) strip(p *Player, kept []item.Stack) {
 
 // Respawn brings a dead player back to life and returns where. The caller has to give its client the new level.
 func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
-	if !p.Dead() {
+	here := func() bool { return s.byBody[p.ID] == p } // until a listener kicks it
+	if !p.Dead() || p.returns || !here() {
 		return to, false
 	}
+	p.returns = true
+	defer func() { p.returns = false }()
 	wish := to
 	if s.env.Listener.Respawning(p, &to); to.Level == nil {
 		to = wish
+	}
+	if !p.Dead() || !here() {
+		return to, false
 	}
 	if alive(p.Entity) {
 		s.exit(p.Entity, entity.Killed)
@@ -138,6 +144,9 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 	edit(p.Entity, func(b *entity.Body) { b.Vel, b.OnGround = geom.Vec3{}, false })
 	s.setPlace(p.Entity, to.Pos, to.Rot)
 	s.Refresh(p)
+	if !here() {
+		return to, false
+	}
 	s.enter(p.Entity, to.Level)
 	p.wear(s)
 	return to, true

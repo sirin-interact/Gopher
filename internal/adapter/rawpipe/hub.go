@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	answerLimit = 10 * time.Second // a plugin host that collects garbage may need a while
+	answerLimit = 25 * time.Second // the first connection may take plugins long on a slow machine, and clients give up after 30
 	stallLimit  = 30 * time.Second
 	closeLimit  = 5 * time.Second
 )

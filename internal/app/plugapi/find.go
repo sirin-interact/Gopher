@@ -138,6 +138,14 @@ func idOf(e *entity.Entity) int32 {
 	return int32(e.ID)
 }
 
+// partedOf is idOf for an event about somebody who may be gone already. Until the tick ends plugins can still learn who that was.
+func (a *API) partedOf(e *entity.Entity) int32 {
+	if e != nil && e.Removed != entity.Alive {
+		a.parted = append(a.parted, e)
+	}
+	return idOf(e)
+}
+
 func (a *API) worldOf(e *entity.Entity) int32 {
 	l := a.game.Entities.Level(e)
 	if s := a.game.Sessions.Of(e.ID); s != nil {

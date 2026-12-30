@@ -135,7 +135,7 @@ func (l *level) runCatalysts() {
 			d.listed = false
 			continue
 		}
-		if l.b.active(l.Level, d.at.Chunk()) {
+		if l.b.active(l.Level, d.at.Chunk()) && l.ends.Holds(d.at) {
 			l.wander(d)
 		}
 		if len(d.charges) == 0 {

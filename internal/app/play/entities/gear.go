@@ -284,7 +284,7 @@ func (s *Entities) dress(e *entity.Entity, l *Living, now func(slot uint8) item.
 				s.noise(e, noise.Unequip)
 			}
 		}
-		if told {
+		if told && alive(e) {
 			slots, now := make([]uint8, len(changed)), make([]item.Stack, len(changed))
 			for i, x := range changed {
 				slots[i], now[i] = x.Slot, x.Item

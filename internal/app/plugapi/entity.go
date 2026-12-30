@@ -20,6 +20,11 @@ import (
 )
 
 func (o ops) EntityInfo(id int32) (EntityInfo, error) {
+	for _, e := range o.api.parted {
+		if int32(e.ID) == id {
+			return o.api.infoOf(e), nil
+		}
+	}
 	e, err := o.api.look(id)
 	if err != nil {
 		return EntityInfo{}, err

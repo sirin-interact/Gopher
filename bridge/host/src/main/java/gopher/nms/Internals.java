@@ -282,6 +282,14 @@ public final class Internals {
         }
     }
 
+    /** A command is about to run. What its player did before in a window that only plugins know waits for the next tick. */
+    public static void beforeCommand() {
+        Internals internals = current;
+        if (internals != null && internals.hollow.state() == Future.State.SUCCESS) {
+            Menus.catchUp();
+        }
+    }
+
     /** Runs what plugins gave the official server to do on its thread. */
     public static void heartbeat() {
         Internals internals = current;
