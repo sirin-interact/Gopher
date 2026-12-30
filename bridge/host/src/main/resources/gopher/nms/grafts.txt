@@ -728,7 +728,8 @@ in net.minecraft.world.level.LevelAccessor
 net.minecraft.server.level.ServerLevel getMinecraftWorld() = Additions.levelOf
 
 in net.minecraft.network.syncher.SynchedEntityData
-java.util.List packAll() = Additions.allValues
+java.util.List packAll() = SyncedData.all
+java.util.List getNonDefaultValues() = SyncedData.changed with official
 
 in net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket
 void <init>(net.minecraft.core.SectionPos, it.unimi.dsi.fastutil.shorts.ShortSet, net.minecraft.world.level.block.state.BlockState[]) = Additions.blocks

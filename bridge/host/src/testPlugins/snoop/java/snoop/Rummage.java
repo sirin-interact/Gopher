@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
@@ -38,6 +39,7 @@ import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.TextDisplay;
 import org.bukkit.generator.BlockPopulator;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.LimitedRegion;
@@ -58,6 +60,9 @@ import org.bukkit.map.MapView;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.util.Transformation;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 /** Uses one of everything that plugins look for behind the API. Every version of the game has it under the same names. */
 final class Rummage {
@@ -212,6 +217,7 @@ final class Rummage {
         expect("The version of the data", Bukkit.getUnsafe().getDataVersion(), invoke(numbers, "getDataVersion"));
 
         recipe(level);
+        display(chest.getLocation());
         Object relit = invoke(invoke(level, "getChunkSource"), "getLightEngine");
         expect("The chunks with new light", 1, invoke(relit, "starlight$serverRelightChunks", List.of(invoke(chunk, "getPos")), null, null));
 
@@ -260,6 +266,20 @@ final class Rummage {
         Object found = invoke(source, "suggestRegistryElements", null, items, kind,
                 make("com.mojang.brigadier.suggestion.SuggestionsBuilder", "netherite_swo", 0), (java.util.function.Predicate<Object>) item -> true);
         expectText("The proposals", "minecraft:netherite_sword", ((java.util.concurrent.CompletableFuture<?>) found).join());
+    }
+
+    /** Plugins put what a display shows into packets of their own. */
+    private void display(Location at) throws ReflectiveOperationException {
+        TextDisplay text = at.getWorld().spawn(at, TextDisplay.class);
+        text.text(Component.text("Open me"));
+        text.setLineWidth(77);
+        text.setTransformation(new Transformation(new Vector3f(1, 2, 3), new Quaternionf(), new Vector3f(4, 4, 4), new Quaternionf()));
+        Object data = invoke(invoke(text, "getHandle"), "getEntityData");
+        expectText("What clients see of the text", "Open me", invoke(data, "getNonDefaultValues"));
+        expectText("The width of the text", "77", invoke(data, "getNonDefaultValues"));
+        text.text(Component.text("Closed"));
+        expectText("What clients see later", "Closed", invoke(data, "packAll"));
+        text.remove();
     }
 
     /** A recipe of the game that a plugin gives to the server. */
