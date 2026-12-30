@@ -160,7 +160,7 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 	}
 	s.exit(e, entity.ChangedWorld)
 	if !isPlayer(e) {
-		if e.Removed != entity.ChangedWorld {
+		if e.Removed != entity.ChangedWorld && !alive(e) {
 			return e
 		}
 		copied := *e
