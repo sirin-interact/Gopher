@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"sync"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
@@ -161,6 +162,7 @@ type Entities struct {
 	mimics    mimicry
 	lore      []batch
 	env       Env
+	warning   sync.Mutex // held while Env.Warn runs
 	data      *registry.Data
 	shapes    *entity.Shapes
 	terrain   *path.Terrain

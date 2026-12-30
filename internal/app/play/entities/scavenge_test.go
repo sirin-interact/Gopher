@@ -1,12 +1,15 @@
 package entities
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // TestUndeadPickUp offers things to beings that already have something. Each line was seen on the official server.
@@ -177,4 +180,24 @@ func TestThingsThatPluginsKeepFromMobs(t *testing.T) {
 			b.exit(e, entity.Discarded)
 		}
 	})
+}
+
+// TestBrokenItemsAroundManyZombies lets zombies on several workers look at items whose components nobody can read.
+func TestBrokenItemsAroundManyZombies(t *testing.T) {
+	warned := map[string]int{}
+	b := newMeadow(t, func(e *Env) {
+		e.Component = func(registry.ID, []byte) (any, error) { return nil, errors.New("broken") }
+		e.Warn = func(err error) { warned[err.Error()]++ }
+	})
+	for x := range int32(8) {
+		for range 16 {
+			at := float64(x*16 - 64 + 8)
+			e, _ := b.put("zombie", at, 64, at)
+			e.Extra.PutBool(mayGather, true)
+			b.DropItem(b.level, geom.Vec3{X: at, Y: 64, Z: at}, geom.Vec3{},
+				item.Stack{Item: b.stack("stone", 1).Item, Count: 1, Patch: &item.Patch{Set: []item.Value{{Type: b.partTypes[wornPart], Data: item.Opaque{1}}}}}, 0)
+		}
+	}
+	b.passTogether(3*lookForItems, 8)
+	equal(t, "warnings", warned["broken"] > 0, true)
 }
