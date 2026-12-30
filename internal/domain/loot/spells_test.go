@@ -71,6 +71,8 @@ func TestPackSpells(t *testing.T) {
 			{FishingTime, "offhand", with("fishing_rod", "lure", 3), hit(player, nil, nil, "arrow"), 0, 0},
 			{FishingLuck, "", with("fishing_rod", "luck_of_the_sea", 3), hit(player, nil, nil, "arrow"), 0, 3},
 			{RepairByXP, "", with("iron_sword", "mending", 1), hit(player, nil, nil, "arrow"), 5, 10},
+			{BlockExperience, "", with("diamond_pickaxe", "silk_touch", 1), hit(player, nil, nil, "arrow"), 5, 0},
+			{BlockExperience, "", with("diamond_pickaxe", "fortune", 3), hit(player, nil, nil, "arrow"), 5, 5},
 		} {
 			if got := s.Change(c.q, c.slot, c.st, c.from, c.x); !near(got, c.want) {
 				t.Errorf("%s of %s changes %v to %v, want %v", quantityNames[c.q], l.items.Name("minecraft:item", c.st.Item), c.from, got, c.want)

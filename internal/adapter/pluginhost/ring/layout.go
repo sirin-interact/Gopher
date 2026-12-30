@@ -11,7 +11,7 @@ import (
 
 const (
 	Magic   = 0x3142524548504f47 // "GOPHERB1"
-	Version = 3
+	Version = 4
 
 	OffMagic    = 0x00
 	OffVersion  = 0x08
@@ -52,10 +52,11 @@ const (
 	SectionMix   = 0x9e3779b1
 	SectionShift = 20
 
-	OffLatencies = OffSections + Sections*4
-	LatencySlots = 4096
+	PlayerSlots     = 4096
+	OffLatencies    = OffSections + Sections*4
+	OffPlayerWorlds = OffLatencies + PlayerSlots*8
 
-	OffData = OffLatencies + LatencySlots*8
+	OffData = OffPlayerWorlds + PlayerSlots*8
 
 	// CallFlag marks a call instead of an event in the status block.
 	CallFlag = 1 << 16
@@ -170,20 +171,30 @@ func (r *Region) Touch(slot uint32) uint32 {
 	return at[atomic.Uint32](r, OffSections+uintptr(slot%Sections)*4).Add(1)
 }
 
-// PublishLatency replaces the id and measurement atomically. On a collision
-// the host reads through the normal port until a new measurement arrives.
+// PublishLatency reports a keep-alive measurement from the connection.
 func (r *Region) PublishLatency(id, millis int32) {
+	r.publishPlayer(OffLatencies, id, millis)
+}
+
+// PublishPlayerWorld follows the session's level, including a change during a callback.
+func (r *Region) PublishPlayerWorld(id, world int32) {
+	r.publishPlayer(OffPlayerWorlds, id, world)
+}
+
+// The id and value must be visible as a single change. A collision sends the
+// reader through the normal port. A late departure must not evict a newer row.
+func (r *Region) publishPlayer(base uintptr, id, value int32) {
 	if id <= 0 {
 		return
 	}
-	row := at[atomic.Uint64](r, OffLatencies+uintptr(id%LatencySlots)*8)
-	if millis < 0 {
-		if value := row.Load(); int32(value>>32) == id {
-			row.CompareAndSwap(value, 0)
+	row := at[atomic.Uint64](r, base+uintptr(id%PlayerSlots)*8)
+	if value < 0 {
+		if old := row.Load(); int32(old>>32) == id {
+			row.CompareAndSwap(old, 0)
 		}
 		return
 	}
-	row.Store(uint64(id)<<32 | uint64(millis))
+	row.Store(uint64(id)<<32 | uint64(value))
 }
 
 // SectionSlot maps a section to its counter. Neighbours within 16 sections never share one.

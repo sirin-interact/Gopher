@@ -57,7 +57,7 @@ func sceneOf(t testing.TB, d *registry.Data, dimension key.Key, change ...func(*
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.crowd = &crowd{scene: s, store: entity.NewIndex(dimension), types: types}
+	s.crowd = &crowd{scene: s, store: entity.NewIndex(dimension), types: types, hangs: map[being]item.Stack{}}
 	env := Env{Data: d, Items: tools{d, &s.worn}, Rules: s.rules, Sky: s.sky, Audience: s.news, Beings: s.crowd, Spoils: spoils{d}, Goods: goods{}, Log: logs{t, new([]string)}, Chained: 100000, Seed: 7}
 	for _, f := range change {
 		f(&env)
@@ -203,7 +203,6 @@ func (s *scene) run(ticks int) {
 		s.b.runBodies(t)
 		s.b.runBlockEntities(t)
 		s.b.runVibrations(t)
-		s.b.runOmens(t)
 	}
 }
 
@@ -312,6 +311,7 @@ type crowd struct {
 	dropped  map[string]int32
 	poured   int
 	hung     int
+	hangs    map[being]item.Stack
 	popped   int // stacks
 	burning  bool
 	hurt     map[key.Key]float32
@@ -390,9 +390,20 @@ func (c *crowd) Spawn(_ *tick.Level, kind registry.ID, at, speed geom.Vec3, logi
 	return e
 }
 
-func (c *crowd) Hang(_ *tick.Level, at geom.Vec3, _ item.Stack) *entity.Entity {
+func (c *crowd) Hang(_ *tick.Level, at geom.Vec3, s item.Stack, after int64) *entity.Entity {
 	c.hung++
-	return c.add("arrow", at)
+	e := c.add("ominous_item_spawner", at)
+	if e != nil {
+		e.Extra = nbt.NewCompound().Put(savedOmen, after)
+		c.hangs[e] = s
+	}
+	return e
+}
+
+func (c *crowd) LetGo(e *entity.Entity, _ func(item.Stack) *registry.Dispense) bool {
+	s := c.hangs[e]
+	c.Throw(nil, e.Body.Pos, geom.Vec3{}, s)
+	return s.Count > 0
 }
 
 func (c *crowd) add(kind string, at geom.Vec3) *entity.Entity {
@@ -666,6 +677,7 @@ func (s spoils) Entire(b *Broken) item.Stack {
 	return item.Stack{Item: s.d.BlockOf(b.State).Item, Count: int32(len(beesIn(b.Entity)))}
 }
 func (spoils) Experience(_ item.Stack, points int32) int32 { return points }
+func (spoils) Enchanted(item.Stack, key.Key) bool          { return false }
 
 type tools struct {
 	d    *registry.Data
@@ -717,7 +729,7 @@ func (t tools) Dispense(s item.Stack) *registry.Dispense {
 }
 func (tools) FitsInBox(item.Stack) bool           { return true }
 func (tools) Properties(item.Stack) *nbt.Compound { return nil }
-func (tools) Imprint(s item.Stack, bare bool) *nbt.Compound {
+func (tools) Imprint(s item.Stack, _ registry.ID, bare bool) *nbt.Compound {
 	if s.Patch == nil || bare {
 		return nil
 	}

@@ -56,6 +56,9 @@ func (l *Lectern) count(book item.Stack) int32 {
 			return int32(max(pages.Len(), 1))
 		}
 	}
+	if !book.Empty() && l.items.Tagged("minecraft:item", "minecraft:lectern_books", book.Item) { // one without a word, as /give makes it
+		return 1
+	}
 	return 0
 }
 

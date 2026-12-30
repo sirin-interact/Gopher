@@ -19,6 +19,9 @@ func useLecternWith(l *level, p pos, s state, c *Click) result {
 	if !l.b.env.Listener.Storing(c.By, l.place(p, s), &book) || empty(book) || l.peek(p) != d || !l.roomFor(slot, book) || !l.spend(c) {
 		return refused
 	}
+	if l.b.env.Books != nil {
+		book = l.b.env.Books(l.place(p, s), book)
+	}
 	if !insert(slot, book) && !c.By.Creative() {
 		c.By.Give(book)
 	}

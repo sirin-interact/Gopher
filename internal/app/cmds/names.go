@@ -21,6 +21,9 @@ func wrap(t text.Text) *nbt.Compound {
 	return c
 }
 
+// sameText compares texts, for which it does not matter whether a plain one is written as a compound.
+func sameText(a, b text.Text) bool { return nbt.Equal(wrap(a), wrap(b)) }
+
 func styled(t text.Text, color string, italic bool) text.Text {
 	c := wrap(t).Put("color", color)
 	if italic {

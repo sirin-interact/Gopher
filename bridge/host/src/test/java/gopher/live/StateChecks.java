@@ -6,11 +6,15 @@ import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
 import static gopher.value.Check.holds;
 import static gopher.value.Check.needsPack;
+import static gopher.value.Check.patch;
 import static gopher.value.Check.same;
 
+import gopher.live.world.state.BlockStates;
 import gopher.live.world.state.HostBlockState;
+import gopher.value.Values;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
+import gopher.value.nbt.Snbt;
 import java.util.ArrayList;
 import java.util.List;
 import net.kyori.adventure.text.Component;
@@ -34,6 +38,7 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.BlockStateMeta;
 import org.bukkit.persistence.PersistentDataType;
 
 /** Copies of blocks, and what blocks have inside. */
@@ -63,6 +68,56 @@ final class StateChecks {
         same(Component.text("16"), again.lines().get(1));
         same(Component.text("16"), again.getSide(Side.FRONT).line(1));
         holds(again.isGlowingText() && again.isWaxed() && !again.isEditable(), "the rest");
+    }
+
+    private static final int SIGN_COMPONENTS = 777;
+
+    /** The core takes what has a component of its own only from there, not from the data of the block. */
+    public static void itemsCarryWhatIsInsideOfBlocks() {
+        needsPack();
+        carries(Material.DECORATED_POT, "{item:{id:'minecraft:diamond',count:3}}",
+                "{'minecraft:container':[{slot:0,item:{id:'minecraft:diamond',count:3}}]}");
+        carries(Material.SUSPICIOUS_SAND, "{item:{id:'minecraft:diamond',count:3}}",
+                "{'minecraft:block_entity_data':{item:{id:'minecraft:diamond',count:3},id:'minecraft:brushable_block'}}");
+        carries(Material.CHEST, "{LootTable:'minecraft:chests/igloo_chest',LootTableSeed:5L}",
+                "{'minecraft:container_loot':{loot_table:'minecraft:chests/igloo_chest',seed:5L}}");
+        String front = "{messages:['a','','',''],color:'red',has_glowing_text:1b}";
+        String plain = "{messages:['','','',''],color:'black',has_glowing_text:0b}";
+        String sign = "{front_text:" + front + ",back_text:" + plain + ",is_waxed:1b}";
+        for (Material material : List.of(Material.OAK_SIGN, Material.OAK_HANGING_SIGN)) {
+            String kind = material == Material.OAK_SIGN ? "minecraft:sign" : "minecraft:hanging_sign";
+            carries(material, sign, Values.current().protocol() >= SIGN_COMPONENTS
+                    ? "{'minecraft:sign_text_front':" + front + ",'minecraft:waxed':{}}"
+                    : "{'minecraft:block_entity_data':" + sign.replace("is_waxed:1b", "is_waxed:1b,id:'" + kind + "'") + "}");
+        }
+    }
+
+    private static void carries(Material material, String inside, String components) {
+        ItemStack stack = new ItemStack(material);
+        BlockStateMeta meta = (BlockStateMeta) stack.getItemMeta();
+        meta.setBlockState(BlockStates.loose(material.createBlockData(), (Compound) Snbt.parse(inside)));
+        stack.setItemMeta(meta);
+        patch(components, stack);
+        Compound again = BlockStates.tileOf(((BlockStateMeta) stack.getItemMeta()).getBlockState());
+        ((Compound) Snbt.parse(inside)).forEach((name, value) -> {
+            if (!name.equals("back_text")) {
+                same(value, again.get(name));
+            }
+        });
+    }
+
+    /** Since 26.3 commands on signs work only where somebody has allowed it. */
+    public static void signsMayBeAllowedToRunCommands() {
+        needsPack();
+        if (Values.current().protocol() < SIGN_COMPONENTS) {
+            return;
+        }
+        Block block = fresh(10, Material.OAK_SIGN);
+        Sign sign = (Sign) block.getState();
+        holds(!sign.isOperatorFeaturesAllowed(), "a new sign may do nothing");
+        sign.setOperatorFeaturesAllowed(true);
+        holds(sign.update() && ((Sign) block.getState()).isOperatorFeaturesAllowed(), "allowed");
+        same((byte) 1, BlockStates.tileOf(block.getState()).get("allow_op_features"));
     }
 
     public static void aStateIsACopy() {
