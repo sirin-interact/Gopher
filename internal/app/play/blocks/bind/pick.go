@@ -63,7 +63,7 @@ func (g *Goods) Pick(b *blocks.Blocks, l *tick.Level, at geom.BlockPos, whole bo
 	if !whole || data == nil || e == nil {
 		return x
 	}
-	keep(types.Container, types.CustomName, types.BannerPatterns, types.PotDecorations, types.Bees, g.Items.ID(componentTypes, "minecraft:profile"))
+	keep(types.Container, types.CustomName, types.BannerPatterns, types.PotDecorations, types.Bees, g.Items.ID(componentTypes, "minecraft:profile"), g.Items.ID(componentTypes, "minecraft:note_block_sound"))
 	if table, ok := data.String("LootTable"); ok {
 		loot := nbt.NewCompound().Put("loot_table", table)
 		if seed, _ := data.Int64("LootTableSeed"); seed != 0 {
@@ -76,7 +76,7 @@ func (g *Goods) Pick(b *blocks.Blocks, l *tick.Level, at geom.BlockPos, whole bo
 			x = with
 		}
 	}
-	for _, name := range [...]string{"id", "x", "y", "z", "keepPacked", "components", "Items", "CustomName", "patterns", "sherds", "bees", "profile", "LootTable", "LootTableSeed"} {
+	for _, name := range [...]string{"id", "x", "y", "z", "keepPacked", "components", "Items", blockName, headName, "note_block_sound", "patterns", "sherds", "bees", "profile", "LootTable", "LootTableSeed"} {
 		data.Delete(name)
 	}
 	if data.Len() > 0 {
