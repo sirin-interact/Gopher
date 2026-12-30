@@ -74,10 +74,19 @@ public final class Region {
 
     /** The connection can report a new ping even during a callback. */
     public int latency(int id) {
+        return playerValue(Layout.OFF_LATENCIES, id);
+    }
+
+    /** A world transfer may be in progress, or the slot may belong to another session. */
+    public int playerWorld(int id) {
+        return playerValue(Layout.OFF_PLAYER_WORLDS, id);
+    }
+
+    private int playerValue(long base, int id) {
         if (id <= 0) {
             return -1;
         }
-        long offset = Layout.OFF_LATENCIES + (id % Layout.LATENCY_SLOTS) * Long.BYTES;
+        long offset = base + (id % Layout.PLAYER_SLOTS) * Long.BYTES;
         long row = (long) LONGS.getVolatile(memory, offset);
         return (int) (row >>> 32) == id ? (int) row : -1;
     }
