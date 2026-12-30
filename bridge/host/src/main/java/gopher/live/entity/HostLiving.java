@@ -49,6 +49,7 @@ import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.event.entity.EntityRegainHealthEvent.RegainReason;
 import org.bukkit.inventory.EntityEquipment;
@@ -346,6 +347,16 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public void setArrowsInBody(int count, boolean fireEvent) {
+        if (count < 0) {
+            throw new IllegalArgumentException("the number of arrows cannot be negative");
+        }
+        if (fireEvent && ArrowBodyCountChangeEvent.getHandlerList().getRegisteredListeners().length != 0) {
+            ArrowBodyCountChangeEvent event = new ArrowBodyCountChangeEvent(this, getArrowsInBody(), count, false);
+            if (!event.callEvent()) {
+                return;
+            }
+            count = event.getNewAmount();
+        }
         number(Num.ARROWS, count);
     }
 

@@ -57,6 +57,7 @@ import org.bukkit.entity.Zombie;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
 import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
@@ -271,6 +272,59 @@ final class EntityChecks {
         }
         same(keys, alice.getCurrentInput());
         cow.remove();
+    }
+
+    public static void onlyRequestedArrowChangesFireEvents() {
+        Cow cow = world().spawn(place(), Cow.class);
+        List<ArrowBodyCountChangeEvent> heard = new ArrayList<>();
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(ArrowBodyCountChangeEvent event) {
+                if (event.getEntity() != cow) {
+                    return;
+                }
+                heard.add(event);
+                switch (event.getNewAmount()) {
+                    case 4 -> event.setCancelled(true);
+                    case 9 -> {
+                        cow.setArrowsInBody(2, true);
+                        event.setCancelled(true);
+                    }
+                    case 5 -> event.setNewAmount(8);
+                    case 6 -> {
+                        cow.setArrowsInBody(7, false);
+                        event.setCancelled(true);
+                    }
+                }
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        try {
+            cow.setArrowsInBody(2);
+            cow.setArrowsInBody(3, false);
+            same(0, heard.size());
+            cow.setArrowsInBody(3, true);
+            same(1, heard.size());
+            same(3, heard.getFirst().getOldAmount());
+            same(3, heard.getFirst().getNewAmount());
+            holds(!heard.getFirst().isReset(), "a plugin changed the count");
+            cow.setArrowsInBody(4, true);
+            same(3, cow.getArrowsInBody());
+            cow.setArrowsInBody(5, true);
+            same(8, cow.getArrowsInBody());
+            cow.setArrowsInBody(6, true);
+            same(7, cow.getArrowsInBody());
+            fails(IllegalArgumentException.class, () -> cow.setArrowsInBody(-1, true));
+            fails(IllegalArgumentException.class, () -> cow.setArrowsInBody(-1, false));
+            same(4, heard.size());
+            cow.setArrowsInBody(9, true);
+            same(2, cow.getArrowsInBody());
+            same(6, heard.size());
+            same(7, heard.getLast().getOldAmount());
+        } finally {
+            HandlerList.unregisterAll(listener);
+            cow.remove();
+        }
     }
 
     public static void retainedAttributesSeeEachOther() {
