@@ -7,7 +7,6 @@ import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
 import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
-import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
 import gopher.boot.HostContext;
@@ -240,6 +239,11 @@ final class EntityChecks {
     /** Another thread may ask for an entity before the server thread hears of its end. */
     public static void otherThreadsMeetTheDead() throws InterruptedException {
         Cow cow = world().spawn(place(), Cow.class);
+        Cow seen = world().spawn(place(), Cow.class);
+        elsewhere(() -> holds(seen.isValid(), "alive"), 0);
+        Runnable late = core.killSilently(seen.getEntityId());
+        elsewhere(() -> holds(seen.getAttribute(Attribute.MAX_HEALTH) != null && seen.isDead(), "dead"), 0);
+        late.run();
         Runnable news = core.killSilently(cow.getEntityId());
         elsewhere(() -> {
             same(place(), cow.getLocation());
@@ -278,6 +282,41 @@ final class EntityChecks {
         same(new ItemStack(Material.STONE, 5), alice.getInventory().getItem(3));
     }
 
+    /** Plugins read hundreds of values of each mob beside the server. */
+    public static void otherThreadsAskOnceInATick() throws InterruptedException {
+        Cow cow = world().spawn(place(), Cow.class);
+        List<Integer> ops = core.record();
+        elsewhere(() -> {
+            for (int i = 0; i < 1000; i++) {
+                holds(cow.isValid() && cow.isAdult() && !cow.isInsideVehicle(), "it lives");
+                same(world(), cow.getWorld());
+                same(20.0, cow.getHealth());
+                same(10.0, cow.getLocation().getX());
+            }
+            holds(ops.size() < 2000, ops.size() + " questions about one cow"); // without a memory there are 7000
+            cow.setHealth(4);
+            same(4.0, cow.getHealth());
+            cow.setGlowing(true);
+            holds(cow.isGlowing(), "it sees what it has done");
+        }, 0);
+    }
+
+    /** What leaves with its chunk was healthy. */
+    public static void whoIsUnloadedKeepsItsHealth() {
+        Cow cow = world().spawn(place(), Cow.class);
+        cow.setHealth(7);
+        core.unload(cow.getEntityId());
+        holds(!cow.isValid(), "gone");
+        same(7.0, cow.getHealth());
+        same(20.0, cow.getMaxHealth());
+        Cow killed = world().spawn(place(), Cow.class);
+        core.kill(killed.getEntityId());
+        same(0.0, killed.getHealth());
+        same(20.0, killed.getMaxHealth());
+        same(20.0, killed.getAttribute(Attribute.MAX_HEALTH).getValue());
+        killed.getAttribute(Attribute.MAX_HEALTH).setBaseValue(4); // does nothing
+    }
+
     /** What has died shows its last state, and nothing can be done to it. */
     public static void theDeadStayAsTheyWere() {
         Cow cow = world().spawn(place(), Cow.class);
@@ -296,19 +335,6 @@ final class EntityChecks {
         cow.setVelocity(new Vector(1, 1, 1));
         holds(!cow.teleport(place()) && !cow.addPassenger(world().spawn(place(), Cow.class)), "nothing happens");
         same("Berta", cow.getCustomName());
-    }
-
-    /** Plugins look at the health of what has just gone and expect no null. */
-    @SuppressWarnings("deprecation")
-    public static void attributesOutliveTheirEntity() {
-        needsPack();
-        Cow cow = world().spawn(place(), Cow.class);
-        cow.remove();
-        same(10.0, cow.getAttribute(Attribute.MAX_HEALTH).getValue());
-        same(10.0, cow.getMaxHealth());
-        cow.getAttribute(Attribute.MAX_HEALTH).setBaseValue(11);
-        same(10.0, cow.getAttribute(Attribute.MAX_HEALTH).getBaseValue());
-        same(null, cow.getAttribute(Attribute.ATTACK_DAMAGE));
     }
 
     /** Any matrix comes out of its parts again, also one that mirrors, shears or makes something flat. */

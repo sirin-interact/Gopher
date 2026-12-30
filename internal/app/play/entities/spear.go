@@ -23,12 +23,7 @@ type touched map[entity.ID]int32
 
 // alongSpear returns everybody whom a weapon reaches in the direction in which its player looks.
 func (s *Entities) alongSpear(p *Player, st item.Stack) (list []*entity.Entity) {
-	about := s.compoundPart(st, rangePart)
-	least, most := decimal(about, "min_reach", 0), decimal(about, "max_reach", 3)
-	if p.Abilities.Instabuild {
-		least, most = decimal(about, "min_creative_reach", 0), decimal(about, "max_creative_reach", 5)
-	}
-	margin := decimal(about, "hitbox_margin", 0.3)
+	least, most, margin := rangeOf(p, s.compoundPart(st, rangePart))
 	r, eyes, way := s.roomOf(p.Entity), p.Body.Pos, direction(p.Body.Rot)
 	eyes.Y += float64(s.eye(p.Entity))
 	at := func(far float64) geom.Vec3 { return plus(eyes, overlay(way, far, far, far)) }
@@ -55,14 +50,10 @@ func (s *Entities) alongSpear(p *Player, st item.Stack) (list []*entity.Entity) 
 func (s *Entities) Stab(p *Player) bool {
 	st, slot := p.equipment(MainHand), p.Held
 	about := s.compoundPart(st, piercingPart)
-	if !alive(p.Entity) || p.Dead() || p.Mode == Spectator || about == nil || p.using.what != idle || s.cools(p, st) {
+	if !alive(p.Entity) || p.Dead() || p.Mode == Spectator || about == nil || p.using.what != idle || s.cools(p, st) || !s.charged(p, st) {
 		return false
 	}
-	ready, _ := nbt.AsFloat64(s.part(st, readyPart))
 	force := s.Force(p)
-	if float64(force) < ready {
-		return false
-	}
 	pushes, known := about.Bool("deals_knockback")
 	unseats, _ := about.Bool("dismounts")
 	base := float32(p.Value(s.known.attackDamage)) * (weakShare + force*force*(1-weakShare))
@@ -99,10 +90,7 @@ func (s *Entities) spears(p *Player, o *entity.Entity, st item.Stack, damage, fo
 	if !s.in(r, o) || !s.in(r, p.Entity) || p.Dead() {
 		return false
 	}
-	src := Source{Type: s.Damage("minecraft:spear").Type, By: p.Entity}
-	if src.Type < 0 {
-		src.Type = s.Damage(playerAttack).Type
-	}
+	src := Source{Type: s.damageOf(st, playerAttack), By: p.Entity}
 	damage += (s.sharpened(st, o, src, damage) - damage) * force
 	if !(damage > 0) || !s.Hurt(o, src, damage) {
 		return false

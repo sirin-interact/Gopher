@@ -97,15 +97,16 @@ func TestModify(t *testing.T) {
 		{`{}`, `a set string storage s:s l`, 0, `commands.data.modify.expected_value([1,2])`},
 		{`{}`, `a set string storage s:none`, 0, `commands.data.modify.expected_value({})`},
 
-		{`{}`, `a set compute default integer 5`, 1, `{a:5}`},
-		{`{}`, `a set compute default float 5`, 1, `{a:5f}`},
+		{`{}`, `a set compute default integer {type:"constant",value:5}`, 1, `{a:5}`},
+		{`{}`, `a set compute default float {type:"constant",value:5}`, 1, `{a:5f}`},
 		{`{}`, `a set compute default integer a:five`, 1, `{a:5}`},
 		{`{}`, `a set compute entity Alice float a:half`, 1, `{a:0.5f}`},
 		{`{}`, `a append compute block 1 2 3 integer {type:"sum",summands:[1,2,{type:"constant",value:3}]}`, 1, `{a:[6]}`},
-		{`{a:1}`, `a set compute default integer {type:"add",inputs:[2147483647,1]}`, 0, `argument.resource_or_id.failed_to_parse(The sum is too large)`},
+		{`{a:1}`, `a set compute default integer {type:"add",inputs:[2147483647,1]}`, 1, `{a:0}`},
+		{`{}`, `a set compute default float {type:"div",left:1,right:0}`, 1, `{a:0f}`},
 		{`{}`, `a set compute default float {type:"add",inputs:[2147483647,1]}`, 1, `{a:2147483647f}`},
-		{`{}`, `a set compute block 100 2 3 integer 5`, 0, `argument.pos.unloaded`},
-		{`{}`, `a set compute entity @n[type=cow] integer 5`, 0, `argument.entity.notfound.entity`},
+		{`{}`, `a set compute block 100 2 3 integer {type:"constant",value:5}`, 0, `argument.pos.unloaded`},
+		{`{}`, `a set compute entity @n[type=cow] integer {type:"constant",value:5}`, 0, `argument.entity.notfound.entity`},
 	} {
 		delete(c.storages, "a")
 		c.Run(c.ConsoleSource(true), "data merge storage t:t {v:[7L,1,2d]}")

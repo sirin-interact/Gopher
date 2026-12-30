@@ -100,14 +100,14 @@ func (c *Catalog) DecodePatch(components *nbt.Compound) (*Patch, error) {
 		if removed {
 			p = p.with(t, nil, true)
 		} else {
-			p = p.with(t, c.exact(t, v), false)
+			p = p.with(t, c.Exact(t, v), false)
 		}
 	}
 	return p, nil
 }
 
-// exact gives data the types its component has. Data this package cannot check stays as it is.
-func (c *Catalog) exact(t registry.ID, v any) any {
+// Exact gives data the types and names its component has. Data this package cannot check stays as it is.
+func (c *Catalog) Exact(t registry.ID, v any) any {
 	if s := c.shapes[t]; s != nil {
 		if _, x, ok := s(v, true); ok {
 			return x

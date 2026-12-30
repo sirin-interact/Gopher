@@ -6,6 +6,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
@@ -310,6 +311,159 @@ func TestToolsWearOutOnBlocksTheyChange(t *testing.T) {
 			}
 			if c.left > 0 && held.Count != c.left || c.left == 0 && (held.Empty() || s.goods.Items.Damage(held) != 1) {
 				t.Errorf("after %s on %s the hand holds %d with damage %d", c.tool, c.from, held.Count, s.goods.Items.Damage(held))
+			}
+		}
+	})
+}
+
+// These are the answers of the official server, but for what older worlds of Gopher have and for a pot that says nothing.
+func TestBlocksKeepWhatIsInside(t *testing.T) {
+	const (
+		anyVersion = iota
+		before26_3
+		since26_3
+	)
+	eachShop(t, func(t *testing.T, s *shop) {
+		for _, x := range []struct {
+			block, data string
+			when        int
+			want        []string // items as they are saved
+		}{
+			{"player_head", `{custom_name:"Box",note_block_sound:"minecraft:entity.cow.ambient",profile:{name:"Al",id:[I;1,2,3,4]}}`, anyVersion,
+				[]string{`{id:"minecraft:player_head",components:{"minecraft:custom_name":"Box","minecraft:note_block_sound":"minecraft:entity.cow.ambient","minecraft:profile":{name:"Al",id:[I;1,2,3,4]}}}`}},
+			{"player_wall_head", `{profile:"Al",note_block_sound:"block.stone.break"}`, anyVersion,
+				[]string{`{id:"minecraft:player_head",components:{"minecraft:note_block_sound":"minecraft:block.stone.break","minecraft:profile":{name:"Al"}}}`}},
+			{"skeleton_skull", `{custom_name:"Box",note_block_sound:"minecraft:entity.cow.ambient"}`, anyVersion, []string{`{id:"minecraft:skeleton_skull",components:{"minecraft:custom_name":"Box"}}`}},
+			{"dragon_head", `{CustomName:"Old"}`, anyVersion, []string{`{id:"minecraft:dragon_head",components:{"minecraft:custom_name":"Old"}}`}},
+			{"zombie_head", `{components:{"minecraft:custom_name":"Box"}}`, anyVersion, []string{`{id:"minecraft:zombie_head"}`}},
+			{"chest", `{components:{"minecraft:custom_name":"A"}}`, anyVersion, []string{`{id:"minecraft:chest"}`}},
+			{"chest", `{CustomName:"B",components:{"minecraft:custom_name":"A"}}`, anyVersion, []string{`{id:"minecraft:chest",components:{"minecraft:custom_name":"B"}}`}},
+			{"shulker_box", `{components:{"minecraft:custom_name":"A","minecraft:lock":{items:"minecraft:stick"}}}`, anyVersion, []string{`{id:"minecraft:shulker_box",components:{"minecraft:lock":{items:"minecraft:stick"}}}`}},
+			{"copper_golem_statue", `{components:{"minecraft:custom_name":"Box","minecraft:lore":["x"]}}`, anyVersion, []string{`{id:"minecraft:copper_golem_statue",components:{"minecraft:custom_name":"Box"}}`}},
+			{"copper_golem_statue", `{CustomName:"Old"}`, anyVersion, []string{`{id:"minecraft:copper_golem_statue",components:{"minecraft:custom_name":"Old"}}`}},
+			{"copper_golem_statue[copper_golem_pose=star]", `{}`, anyVersion, []string{`{id:"minecraft:copper_golem_statue",components:{"minecraft:block_state":{copper_golem_pose:"star"}}}`}},
+
+			{"decorated_pot", `{}`, anyVersion, []string{`{id:"minecraft:decorated_pot"}`}},
+			{"decorated_pot[cracked=true]", `{}`, anyVersion, []string{`{id:"minecraft:brick",count:4}`}},
+			{"decorated_pot", `{sherds:["minecraft:angler_pottery_sherd"]}`, before26_3,
+				[]string{`{id:"minecraft:decorated_pot",components:{"minecraft:pot_decorations":["minecraft:angler_pottery_sherd","minecraft:brick","minecraft:brick","minecraft:brick"]}}`}},
+			{"decorated_pot", `{sherds:{back:"minecraft:angler_pottery_sherd"}}`, before26_3, []string{`{id:"minecraft:decorated_pot"}`}},
+			{"decorated_pot[cracked=true]", `{sherds:["minecraft:angler_pottery_sherd","minecraft:brick","minecraft:skull_pottery_sherd","minecraft:stone"]}`, before26_3,
+				[]string{`{id:"minecraft:angler_pottery_sherd"}`, `{id:"minecraft:brick"}`, `{id:"minecraft:skull_pottery_sherd"}`, `{id:"minecraft:stone"}`}},
+			{"decorated_pot", `{sherds:{back:"minecraft:angler_pottery_sherd",front:{id:"minecraft:skull_pottery_sherd",components:{"minecraft:custom_name":"Skull"}}}}`, since26_3,
+				[]string{`{id:"minecraft:decorated_pot",components:{"minecraft:pot_decorations":{back:{id:"minecraft:angler_pottery_sherd"},front:{id:"minecraft:skull_pottery_sherd",components:{"minecraft:custom_name":"Skull"}}}}}`}},
+			{"decorated_pot", `{sherds:{back:"minecraft:brick",left:"minecraft:brick",right:"minecraft:brick",front:"minecraft:brick"}}`, since26_3, []string{`{id:"minecraft:decorated_pot"}`}},
+			{"decorated_pot", `{sherds:{}}`, since26_3, []string{`{id:"minecraft:decorated_pot",components:{"minecraft:pot_decorations":{}}}`}},
+			{"decorated_pot[cracked=true]", `{sherds:{back:"minecraft:angler_pottery_sherd",left:"minecraft:archer_pottery_sherd",right:"minecraft:skull_pottery_sherd",front:"minecraft:heart_pottery_sherd"}}`, since26_3,
+				[]string{`{id:"minecraft:archer_pottery_sherd"}`, `{id:"minecraft:angler_pottery_sherd"}`, `{id:"minecraft:heart_pottery_sherd"}`, `{id:"minecraft:skull_pottery_sherd"}`}},
+			{"decorated_pot[cracked=true]", `{sherds:{front:{id:"minecraft:skull_pottery_sherd",components:{"minecraft:custom_name":"Skull"}}}}`, since26_3,
+				[]string{`{id:"minecraft:skull_pottery_sherd",components:{"minecraft:custom_name":"Skull"}}`}},
+			{"decorated_pot[cracked=true]", `{sherds:["minecraft:angler_pottery_sherd"]}`, since26_3, // as older worlds have it
+				[]string{`{id:"minecraft:brick"}`, `{id:"minecraft:angler_pottery_sherd"}`, `{id:"minecraft:brick",count:2}`}},
+		} {
+			if names := s.d.Version.Protocol >= 777; x.when == before26_3 && names || x.when == since26_3 && !names {
+				continue
+			}
+			s.put(at, "air")
+			s.put(at, x.block)
+			data, err := nbt.Parse(x.data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.world.Column(at.Chunk()).Entity(at).Extra = data.(*nbt.Compound)
+			var got []item.Stack
+			for _, st := range s.goods.Drops(s.level, nil, &blocks.Broken{Pos: at, State: s.state(x.block), Entity: s.world.Column(at.Chunk()).Entity(at)}) {
+				if n := len(got); n > 0 && item.Same(got[n-1], st) {
+					got[n-1].Count += st.Count
+					continue
+				}
+				got = append(got, st)
+			}
+			if len(got) != len(x.want) {
+				t.Errorf("%s%s leaves %d stacks, want %d", x.block, x.data, len(got), len(x.want))
+				continue
+			}
+			for i, text := range x.want {
+				if want := s.saved(text); !item.Same(got[i], want) || got[i].Count != want.Count {
+					t.Errorf("%s%s leaves %s, want %s", x.block, x.data, nbt.Format(s.goods.Items.Encode(got[i])), text)
+				}
+			}
+		}
+	})
+}
+
+func (s *shop) saved(text string) item.Stack {
+	s.t.Helper()
+	v, err := nbt.Parse(text)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	st, err := s.goods.Items.Decode(v.(*nbt.Compound))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return st
+}
+
+// What an item brings along is where the block entity has it, so other servers find it and it comes back when the block breaks.
+func TestNamesTravelWithTheItem(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		for text, want := range map[string]string{
+			`{id:"minecraft:player_head",components:{"minecraft:custom_name":"Box","minecraft:note_block_sound":"minecraft:entity.cow.ambient","minecraft:profile":{name:"Al"}}}`: `{custom_name:"Box",note_block_sound:"minecraft:entity.cow.ambient",profile:{name:"Al"}}`,
+			`{id:"minecraft:creeper_head",components:{"minecraft:custom_name":"Box"}}`:                                                                                            `{custom_name:"Box"}`,
+			`{id:"minecraft:barrel",components:{"minecraft:custom_name":"Box"}}`:                                                                                                  `{CustomName:"Box"}`,
+			`{id:"minecraft:copper_golem_statue",components:{"minecraft:custom_name":"Box"}}`:                                                                                     `{components:{"minecraft:custom_name":"Box"}}`,
+			`{id:"minecraft:jukebox",components:{"minecraft:custom_name":"Box"}}`:                                                                                                 `{components:{"minecraft:custom_name":"Box"}}`,
+		} {
+			s.put(at, "air")
+			s.me.SetHeld(false, s.saved(text))
+			s.click(block.Next(at, geom.Down))
+			data, _ := nbt.Parse(want)
+			now := s.blocks.EntityData(s.level, at)
+			for name, v := range data.(*nbt.Compound).All() {
+				if got, _ := now.Get(name); !nbt.Equal(got, v) {
+					t.Errorf("%s becomes %s, want %s", text, nbt.Format(now), want)
+				}
+			}
+			if picked := s.goods.Pick(s.blocks, s.level, at, true); !item.Same(picked, s.saved(text)) {
+				t.Errorf("%s is picked as %s", text, nbt.Format(s.goods.Items.Encode(picked)))
+			}
+		}
+	})
+}
+
+// A head that is placed keeps the sound that its item has, and a note block below plays it.
+func TestPlacedHeadsHaveTheirSound(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		s.put(at, "air")
+		s.me.SetHeld(false, s.saved(`{id:"minecraft:player_head",components:{"minecraft:note_block_sound":"minecraft:entity.cow.ambient"}}`))
+		s.click(block.Next(at, geom.Down))
+		s.put(block.Next(at, geom.Down), "note_block[instrument=custom_head]")
+		s.hall.near = nil
+		s.put(block.Next(block.Next(at, geom.Down), geom.East), "redstone_block")
+		s.ticks(3)
+		played := 0
+		for _, m := range s.hall.near {
+			if m, ok := m.(out.Sound); ok && m.ID == s.d.ID("minecraft:sound_event", "minecraft:entity.cow.ambient") {
+				played++
+			}
+		}
+		if played != 1 {
+			t.Errorf("the cow was heard %d times", played)
+		}
+	})
+}
+
+// A hive that nobody has lived in goes onto the stack of those that were just made.
+func TestEmptyHivesStack(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		silk := s.saved(`{id:"minecraft:diamond_axe",components:{"minecraft:enchantments":{"minecraft:silk_touch":1}}}`)
+		for name, same := range map[string]bool{"beehive": true, "beehive[honey_level=5]": false} {
+			s.put(at, "air")
+			s.put(at, name)
+			got := s.goods.Drops(s.level, nil, &blocks.Broken{Pos: at, State: s.state(name), Tool: silk, Entity: s.world.Column(at.Chunk()).Entity(at)})
+			if len(got) != 1 || item.Same(got[0], s.saved(`{id:"minecraft:beehive"}`)) != same {
+				t.Errorf("%s leaves %v", name, got)
 			}
 		}
 	})

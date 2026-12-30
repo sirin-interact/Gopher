@@ -33,7 +33,7 @@ func (c *Commands) addReplace() {
 		source, slots = command.Entities(d), c.severalSlots()
 	}
 	modify := func(run command.Run) *command.Node {
-		return command.Arg("modifier", c.document("loot_modifier", "command_modifier", "item_modifier", "{[", func(v any, given ...string) (any, error) {
+		return command.Arg("modifier", c.document("loot_modifier", "command_modifier", "item_modifier", func(v any, given ...string) (any, error) {
 			return c.env.Loot.Modifier(v, given...)
 		})).Do(run)
 	}

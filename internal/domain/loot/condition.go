@@ -110,10 +110,10 @@ func (p *parser) condition(n datafile.Node) condition {
 		return p.scores(n)
 	case "minecraft:value_check":
 		value, test := p.number(n.Field("value")), p.span(n.Field("range"), p.number)
-		return func(x *Context) bool { return test.hasWhole(x, value.whole(x)) && !x.invalid }
+		return func(x *Context) bool { return test.hasWhole(x, value.whole(x)) }
 	case "minecraft:int_value_check":
 		value, test := p.count(n.Field("value")), p.span(n.Field("test", "range"), p.count)
-		return func(x *Context) bool { return test.hasWhole(x, value.whole(x)) && !x.invalid }
+		return func(x *Context) bool { return test.hasWhole(x, value.whole(x)) }
 	case "minecraft:float_value_check":
 		value, test := p.number(n.Field("value")), p.span(n.Field("test", "range"), p.number)
 		return func(x *Context) bool { return test.hasReal(x, value.real(x)) }

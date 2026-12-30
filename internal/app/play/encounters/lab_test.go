@@ -80,6 +80,7 @@ type lab struct {
 	from   *disk // what the server has started with
 	next   *disk // what the server starts with after the present one
 	starts uint64
+	ends   entity.Border
 }
 
 var versions = [...]string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"}
@@ -129,7 +130,7 @@ func must[T any](v T, err error) T {
 func newLab(t *testing.T, d *registry.Data, home key.Key) *lab {
 	b := &lab{
 		t: t, data: d, table: must(block.New(d)), types: must(entity.NewTypes(d)), home: home, world: map[key.Key]*world.World{}, rules: rules{}, difficulty: normal,
-		inactive: map[geom.ChunkPos]bool{}, stats: map[string]int{}, people: map[string]*entities.Player{},
+		inactive: map[geom.ChunkPos]bool{}, stats: map[string]int{}, people: map[string]*entities.Player{}, ends: entity.NoBorder,
 	}
 	b.ears = &recorder{b: b}
 	for i, r := range d.GameRules {
@@ -264,6 +265,9 @@ func (b *lab) start(from *disk) {
 	b.ents = must(entities.New(entities.Env{
 		Data: b.data, Items: b.goods.Items, Rules: b, Audience: crowd{b}, Listener: b.s.Beings(b.ears), Spells: spells, Loot: b.goods.Loot, Sky: sky{}, Blasts: blasts{b}, Ground: blasts{b},
 		Component: b.codec.Component, Active: b.active, Warn: func(err error) { b.t.Error(err) }, Seed: 5 + b.starts, Wild: entities.Wild{Village: b.s.Village},
+		Edges: func(*tick.Level) (west, north, east, south float64) {
+			return b.ends.West, b.ends.North, b.ends.East, b.ends.South
+		},
 	}))
 	beings := bind.NewBeings(b.data, b.ents, others{}, 3+b.starts)
 	b.blocks = must(blocks.New(blocks.Env{

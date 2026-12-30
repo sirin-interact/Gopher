@@ -96,6 +96,7 @@ func (w *worker) enter(s *Entities, r *room) {
 		w.s, w.space, w.paths = s, s.shapes.Space(r.Blocks), s.terrain.Finder(r.Blocks, r.Dim.MinY)
 	}
 	w.room, w.space.Blocks, w.paths.Blocks, w.paths.Lowest, w.every = r, r.Blocks, r.Blocks, r.Dim.MinY, true
+	w.space.Border = &r.ends
 }
 
 func (s *Entities) active(r *room, p geom.ChunkPos) bool {

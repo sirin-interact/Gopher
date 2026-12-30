@@ -67,8 +67,30 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
     private static final Key USUAL_STYLE = Key.key("minecraft", "default");
 
     private volatile HostEquipment equipment;
+    private double lastHealth;
+    private double lastMaxHealth;
 
     // ---- health ----
+
+    /** Whoever leaves with its chunk keeps its health. */
+    final void ended(double health, double maxHealth) {
+        lastHealth = health;
+        lastMaxHealth = maxHealth;
+    }
+
+    @Override
+    protected double lastNumber(Num what, EntityInfo last) {
+        return switch (what) {
+            case HEALTH -> lastHealth;
+            case MAXHEALTH -> formerMaxHealth();
+            default -> super.lastNumber(what, last);
+        };
+    }
+
+    private double formerMaxHealth() {
+        Double usual = lastMaxHealth > 0 ? null : AttributeValues.usual(getType().getKey(), Attribute.MAX_HEALTH);
+        return usual == null ? lastMaxHealth : usual;
+    }
 
     @Override
     public double getHealth() {
@@ -345,9 +367,9 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
             change(core -> core.entitySetAttribute(getEntityId(), number, Double.NaN));
             state = ask(id -> Live.core().entityAttribute(id, number));
         }
-        Double usual = AttributeValues.base(getType().getKey(), attribute);
+        Double usual = AttributeValues.usual(getType().getKey(), attribute);
         if (state == null) {
-            return usual == null ? null : lastAttribute(attribute, usual);
+            return isDead() ? former(attribute, usual) : null;
         }
         HostAttribute instance = AttributeValues.of(attribute, usual == null ? state.base() : usual,
                 changed -> store(number, changed.store()));
@@ -355,20 +377,10 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
         return instance;
     }
 
-    /** Plugins count on it after the end of an entity, too. What they change goes nowhere. */
-    private AttributeInstance lastAttribute(Attribute attribute, double usual) {
-        HostAttribute instance = AttributeValues.of(attribute, usual, changed -> { });
-        if (attribute == Attribute.MAX_HEALTH) {
-            double most = getMaxHealth();
-            instance.load(new AttrState(most, most, List.of()));
-        }
-        return instance;
-    }
-
-    @Override
-    protected double lastNumber(Num what, EntityInfo last) {
-        Double usual = what == Num.MAXHEALTH ? AttributeValues.base(getType().getKey(), Attribute.MAX_HEALTH) : null;
-        return usual == null ? super.lastNumber(what, last) : usual;
+    /** Plugins divide the health of who has just died or left by the most that it had. */
+    private AttributeInstance former(Attribute attribute, Double usual) {
+        Double base = attribute == Attribute.MAX_HEALTH ? Double.valueOf(formerMaxHealth()) : usual;
+        return base == null ? null : AttributeValues.of(attribute, base, changed -> {});
     }
 
     private void store(int attribute, AttrState state) {
@@ -428,7 +440,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
                 | (effect.hasParticles() ? 1 << EffectFlag.PARTICLES.ordinal() : 0)
                 | (effect.hasIcon() ? 1 << EffectFlag.ICON.ordinal() : 0);
         int type = Registries.EFFECTS.of(effect.getType());
-        return Boolean.TRUE.equals(ask(id -> Live.core().entityEffectAdd(
+        return Boolean.TRUE.equals(act(id -> Live.core().entityEffectAdd(
                 id, type, effect.getDuration(), effect.getAmplifier(), flags)));
     }
 
