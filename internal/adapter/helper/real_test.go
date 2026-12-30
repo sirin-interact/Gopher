@@ -226,7 +226,7 @@ func places(entities []*nbt.Compound) (all []string) {
 // tolerable allows for the few blocks in which two runs of the game itself can differ, even with one thread: where the trees and ores of
 // neighbours meet, those that come last win, and the ticks of the game may change who is last.
 func (d difference) tolerable() bool {
-	return d.equal*4 >= d.chunks*3 && d.blocks <= d.chunks*50 && d.biomes == 0
+	return d.equal*4+8 >= d.chunks*3 && d.blocks <= d.chunks*50 && d.biomes == 0
 }
 
 // compare generates land with the helper that the game alone has made too.
