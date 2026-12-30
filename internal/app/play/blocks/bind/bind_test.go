@@ -362,6 +362,36 @@ func TestWardensAreQuiet(t *testing.T) {
 	})
 }
 
+// Otherwise a heart beside a portal fills the other side with creakings that nothing can hurt.
+func TestCreakingsWithAHeartPassNoPortal(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:entity_type", "minecraft:creaking") == registry.None {
+			t.Skip("no creakings")
+		}
+		g, others := newGame(t, d), &nothing{}
+		g.hands.Beings.Others = others
+		at := geom.BlockPos{X: 1, Y: 1, Z: 2}
+		g.put(at, "nether_portal")
+		for heart, want := range map[bool]int{true: 0, false: 1} {
+			saved := nbt.NewCompound().Put("id", "minecraft:creaking").Put("Pos", nbt.NewList(nbt.Double, 1.5, 1.0, 2.5))
+			if heart {
+				saved.Put("home_pos", []int32{5, 1, 5})
+			}
+			e, err := g.ents.Load(saved)
+			if err == nil {
+				err = g.ents.Enter(e, g.level)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			others.portals = 0
+			if g.blocks.Inside(g.level, e); others.portals != want {
+				t.Errorf("with a heart %t: a portal takes it along %d times", heart, others.portals)
+			}
+		}
+	})
+}
+
 func TestShotsOfMobsSpareBlocks(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		trident := d.ID("minecraft:entity_type", "minecraft:trident")

@@ -266,7 +266,7 @@ func reals(v any, n int) (list []float64, ok bool) {
 		return nil, false
 	}
 	for _, x := range l.Items {
-		f, ok := nbt.AsFloat64(x)
+		f, ok := nbt.AsFloat64(nbt.Unwrap(x))
 		if !ok || !drawable(f) {
 			return nil, false
 		}

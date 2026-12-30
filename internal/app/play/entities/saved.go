@@ -25,7 +25,7 @@ func vector(c *nbt.Compound, name string) (v geom.Vec3, ok bool) {
 		return v, false
 	}
 	for i, to := range [...]*float64{&v.X, &v.Y, &v.Z} {
-		if *to, ok = nbt.AsFloat64(l.Items[i]); !ok || math.IsNaN(*to) || math.IsInf(*to, 0) {
+		if *to, ok = nbt.AsFloat64(nbt.Unwrap(l.Items[i])); !ok || math.IsNaN(*to) || math.IsInf(*to, 0) {
 			return geom.Vec3{}, false
 		}
 	}
@@ -198,8 +198,8 @@ func savedTurn(c *nbt.Compound) (geom.Rot, bool) {
 	if l.Len() != 2 {
 		return geom.Rot{}, false
 	}
-	yaw, _ := nbt.AsFloat64(l.Items[0])
-	pitch, _ := nbt.AsFloat64(l.Items[1])
+	yaw, _ := nbt.AsFloat64(nbt.Unwrap(l.Items[0]))
+	pitch, _ := nbt.AsFloat64(nbt.Unwrap(l.Items[1]))
 	return turned(geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}), true
 }
 

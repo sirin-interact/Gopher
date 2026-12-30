@@ -103,7 +103,7 @@ func (c *Commands) conditions(name string, x *command.Node, unless bool) *comman
 			place, who = "source", "source"
 		}
 		word.Then(command.Word("items").Then(c.pockets(place, who, func(at *command.Node, find pocketFinder) {
-			at.Then(command.Arg("slots", c.severalSlots()).Then(count(command.Arg("item_predicate", command.ItemTests(d, env.Components)), c.itemsIn(find))))
+			at.Then(command.Arg("slots", c.severalSlots()).Then(count(command.Arg("item_predicate", c.itemTests()), c.itemsIn(find))))
 		})...))
 		if command.HasType(d, "slot_source") {
 			word.Then(command.Word("slots").Then(c.pockets(place, who, func(at *command.Node, find pocketFinder) {

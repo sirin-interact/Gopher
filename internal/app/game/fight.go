@@ -239,29 +239,26 @@ func (g *Game) missed(p *person, e *entity.Entity, held item.Stack) {
 
 // steer takes over what the keys of a player ask for.
 func (g *Game) steer(p *person, m in.Input) {
-	if p.body.Keys != m.Flags {
-		if p.body.Keys = m.Flags; g.api != nil {
-			g.api.Pressing(p.body)
+	const steering = entities.WantsAhead | entities.WantsBack | entities.WantsLeft | entities.WantsRight | entities.WantsUp | entities.WantsOff
+	const sprint = 1 << 6
+	keys := m.Flags & (steering | sprint)
+	if body := p.body; body.Keys != keys {
+		if g.api != nil {
+			g.api.Pressing(body, keys)
+			if p.body != body || !p.alive() {
+				return
+			}
 		}
-		if !p.alive() {
+		g.entities.SetInput(body, keys)
+		if p.body != body || !p.alive() {
 			return
 		}
 	}
-	g.entities.SetSneaking(p.body, m.Flags&keyboardDown != 0)
 	p.tally.sneak(p.body.Flag(g.sharedFlags, bitSneaking), g.now)
-	if m.Flags&keyboardDown != 0 && p.camera.of != 0 {
+	if keys&keyboardDown != 0 && p.camera.of != 0 {
 		g.watch(p, nil)
 	}
-	const ahead, back, left, right, jump = 1, 2, 4, 8, 16
-	var wants uint8
-	for bit, want := range map[uint8]uint8{
-		ahead: entities.WantsAhead, back: entities.WantsBack, left: entities.WantsLeft, right: entities.WantsRight, jump: entities.WantsUp, keyboardDown: entities.WantsOff,
-	} {
-		if m.Flags&bit != 0 {
-			wants |= want
-		}
-	}
-	g.entities.Steer(p.body, wants)
+	g.entities.Steer(p.body, keys&steering)
 }
 
 // drive follows the vehicle that the client of a player moves, and corrects the client where that cannot be.

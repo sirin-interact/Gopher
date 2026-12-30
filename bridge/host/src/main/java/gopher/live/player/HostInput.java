@@ -4,6 +4,19 @@ import org.bukkit.Input;
 
 /** The keys that a player holds down, as bits in the order of the game. */
 public record HostInput(int keys) implements Input {
+    private static final HostInput[] STATES = new HostInput[1 << 7];
+
+    static {
+        for (int keys = 0; keys < STATES.length; keys++) {
+            STATES[keys] = new HostInput(keys);
+        }
+    }
+
+    /** Listeners can keep an immutable value across later packets. */
+    public static HostInput of(int keys) {
+        return STATES[keys & (STATES.length - 1)];
+    }
+
     private boolean holds(int bit) {
         return (keys & 1 << bit) != 0;
     }
