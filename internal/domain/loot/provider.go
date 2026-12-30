@@ -65,7 +65,11 @@ func (p *parser) provider(n datafile.Node, folder, other string) number {
 		}
 		return parts
 	}
-	switch kind := n.Field("type").Name(); kind {
+	kind := "minecraft:uniform" // of an object that says no type, as many datapacks have it
+	if t := n.Field("type"); t.Present() || !n.Field("min").Present() || !n.Field("max").Present() {
+		kind = t.Name()
+	}
+	switch kind {
 	case "minecraft:constant":
 		return constant(n.Field("value").Float())
 	case "minecraft:uniform":
