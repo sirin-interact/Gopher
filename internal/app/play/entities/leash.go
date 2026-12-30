@@ -33,6 +33,8 @@ const (
 	ByHand     Untying = "PLAYER_UNLEASH"
 	TooLong    Untying = "DISTANCE"
 	ByShears   Untying = "SHEAR"
+	ByRiding   Untying = "UNKNOWN" // the API has no word for it
+	ByRocket   Untying = "FIREWORK"
 )
 
 const (
@@ -98,7 +100,7 @@ func (r *room) cutLead(e *entity.Entity) {
 	r.tied = slices.DeleteFunc(r.tied, func(t *lead) bool { return t.e == e })
 }
 
-// Lead ties an entity to a holder without asking anybody. Nil unties it. It returns false when that cannot be.
+// Lead ties an entity to a holder, for which it gets off what it rides. Nil unties it. It returns false when that cannot be.
 func (s *Entities) Lead(e, holder *entity.Entity) bool {
 	r := s.roomOf(e)
 	if r == nil || !s.in(r, e) || r.ents.ByID(e.ID) != e || !s.canLead(e.Type) {
@@ -112,6 +114,9 @@ func (s *Entities) Lead(e, holder *entity.Entity) bool {
 		return true
 	}
 	if !s.in(r, holder) || r.ents.ByID(holder.ID) != holder || holder == e {
+		return false
+	}
+	if e.Vehicle != 0 && (!s.Dismount(e) || !s.in(r, e) || !s.in(r, holder)) {
 		return false
 	}
 	if old := r.leadOf(e); old != nil {
@@ -160,6 +165,21 @@ func (s *Entities) loosen(r *room, e *entity.Entity, p *Player, why Untying, off
 	}
 	s.untie(r, e, drops)
 	return true
+}
+
+// slips takes the lead off a being that gets on something.
+func (s *Entities) slips(e *entity.Entity) {
+	r := s.roomOf(e)
+	if t := r.leadOf(e); t != nil && t.holder != nil {
+		s.loosen(r, e, nil, ByRiding, false, true)
+	}
+}
+
+// snapLead breaks the lead of an entity unless somebody objects. It drops even where entities drop nothing.
+func (s *Entities) snapLead(r *room, e *entity.Entity, why Untying) {
+	if s.loosen(r, e, nil, why, false, true) {
+		s.sound(r.Level, e.Body.Pos, "minecraft:item.lead.break", sourceNeutral, 1, 1)
+	}
 }
 
 // freeKnot takes a knot away that nothing hangs on any more.
@@ -216,13 +236,15 @@ func (s *Entities) tug(r *room, t *lead) {
 	}
 	d := geom.Vec3{X: t.holder.Body.Pos.X - e.Body.Pos.X, Y: t.holder.Body.Pos.Y - e.Body.Pos.Y, Z: t.holder.Body.Pos.Z - e.Body.Pos.Z}
 	far := math.Sqrt(d.X*d.X + d.Y*d.Y + d.Z*d.Z)
-	if far > r.set.Lead {
-		if s.loosen(r, e, nil, TooLong, false, drops) {
-			s.sound(r.Level, e.Body.Pos, "minecraft:item.lead.break", sourceNeutral, 1, 1)
-		}
+	free, most := min(leadPulls, r.set.Lead/2), r.set.Lead
+	if happyOf(e) != nil {
+		free, most = free+happyLead, most+happyLead
+	}
+	if up := d.Y + float64(t.holder.Body.Size.Height-e.Body.Size.Height)/2; d.X*d.X+up*up+d.Z*d.Z > most*most {
+		s.snapLead(r, e, TooLong)
 		return
 	}
-	if far <= min(leadPulls, r.set.Lead/2) || e.Vehicle != 0 {
+	if far <= free || e.Vehicle != 0 {
 		return
 	}
 	if m, ok := e.Logic.(*Mob); ok && m.kind == nil {
@@ -417,7 +439,7 @@ func (s *Entities) useLead(p *Player, e *entity.Entity, t Touch) (done bool) {
 		if m, ok := e.Logic.(*Mob); ok && m.kind != nil && m.kind.balks != nil && m.kind.balks(s, e, m) || tied != nil && (tied.holder == nil || isPlayer(tied.holder)) {
 			return false
 		}
-		if !s.env.Listener.Tying(e, p.Entity, p, t.Off) {
+		if !s.env.Listener.Tying(e, p.Entity, p, t.Off) || !s.Dismount(e) {
 			s.env.Audience.Watchers(e, &out.Leash{ID: int32(e.ID), Holder: holderID(r.leadOf(e))}) // its client believes that it worked
 			return true
 		}
@@ -453,8 +475,11 @@ func monsterRides(s *Entities, e *entity.Entity, _ *Mob) bool {
 	return by != nil && s.Types.Info(by.Type).Is("Monster")
 }
 
-// tieAll ties everything that a player leads to another holder.
+// tieAll ties everything that a player leads to another holder. Ghastlings hold nothing.
 func (s *Entities) tieAll(r *room, p *Player, to *entity.Entity, off bool) (some bool) {
+	if m := happyOf(to); m != nil && m.Baby() {
+		return false
+	}
 	for _, e := range r.heldBy(p.Entity, to.Body.Pos) {
 		if !alive(to) {
 			break

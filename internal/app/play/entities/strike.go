@@ -198,7 +198,9 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	if !s.env.Listener.Attacking(p, e, !unhittable) || !alive(p.Entity) || !alive(e) || p.Dead() || s.roomOf(e) != s.roomOf(p.Entity) {
 		return false
 	}
-	s.noteClick(p, e, "attack")
+	if s.noteClick(p, e, "attack"); s.silent(e) {
+		return true
+	}
 	if p.ready(s); !alive(p.Entity) || !alive(e) || p.Dead() {
 		return false
 	}
@@ -230,6 +232,7 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	}
 	if !hurt {
 		s.play(p.Entity, "minecraft:entity.player.attack.nodamage", 1, 1, true)
+		s.creakingYields(e, p.Entity, x.push)
 		return true
 	}
 	if victim != nil {

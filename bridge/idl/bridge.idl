@@ -11,7 +11,7 @@ enum Flag : u8 { burning, sneaking, sprinting, swimming, invisible, glowing, gli
 enum Num : u8 { flags, health, maxHealth, absorption, air, maxAir, fire, frozen, fallen, age, immuneFor, maxImmuneFor, lastDamage, portalCooldown,
 	width, height, eyeHeight, headYaw, bodyYaw, pose, vehicle, killer, target, leashHolder, arrows, stingers, hurtFor, usedFor, useLeft,
 	breedingAge, inLove, pickupDelay, experience, fuse, yield, food, saturation, exhaustion, mode, previousMode, level, levelBar, totalExperience,
-	heldSlot, sleptFor, attackCooldown, flySpeed, walkSpeed, ping, viewDistance, simulationDistance, spectated, deathAge }
+	heldSlot, sleptFor, attackCooldown, flySpeed, walkSpeed, ping, viewDistance, simulationDistance, spectated, deathAge, flightFall }
 // Bits of the flags of teleports: these stay as they are, or are relative to what they were.
 enum Keep : u8 { x, y, z, yaw, pitch, velocityX, velocityY, velocityZ, turnVelocity, passengers, vehicle, view }
 // Bits of the flags of effects.

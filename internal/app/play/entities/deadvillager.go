@@ -47,8 +47,11 @@ func zombieVillager(zombie *species, remedies *[]registry.State) *species {
 		x := m.Nature.(*deadVillager)
 		return x.Left >= 0 || x.Trader.XP > 0
 	}
-	k.born = func(s *Entities, e *entity.Entity, m *Mob, _ *birth) {
-		m.Nature.(*deadVillager).Villager.load(s, e, e.Extra)
+	k.born = func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
+		x := m.Nature.(*deadVillager)
+		x.settleIn(s, b.biome, b.why)
+		x.Job = registry.ID(s.rand.IntN(len(s.data.Reg[professions].Keys)))
+		zombieGains(s, e, m, b)
 	}
 	return k
 }
@@ -65,6 +68,12 @@ func (x *deadVillager) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
 func (x *deadVillager) save(s *Entities, c *nbt.Compound) {
 	x.Villager.save(s, c)
 	c.Delete("RestocksToday") // only those that sell have it
+	if len(x.rumors) == 0 {
+		c.Delete("Gossips")
+	}
+	if x.faded == 0 { // it has none of its own
+		c.Delete("LastGossipDecay")
+	}
 	note(c, "ConversionTime", x.Left, x.Left < 0)
 	if x.Left >= 0 && x.By != (entity.UUID{}) {
 		c.Put("ConversionPlayer", uuidInts(x.By))
@@ -96,8 +105,8 @@ func (x *deadVillager) inherits(_ *Entities, from *Mob) {
 func (x *deadVillager) renewed(nature) nature { return x }
 
 func (x *Villager) cureTakes(o *Villager) {
-	*x = Villager{Type: o.Type, Job: o.Job, Trader: o.Trader, stocked: o.stocked, unread: o.unread, restocks: o.restocks, day: sometime}
-	x.Trader.Traded = nil
+	*x = Villager{Type: o.Type, Job: o.Job, Trader: o.Trader, stocked: o.stocked, unread: o.unread, restocks: o.restocks, day: sometime, gossip: gossip{rumors: o.rumors}}
+	x.Trader.Traded, x.Trader.Changed = nil, nil
 }
 
 // deadInfects makes a villager that a zombie has killed one, too. It is a wounded hook.
@@ -109,7 +118,7 @@ func deadInfects(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 		return
 	}
 	m.Health = 1 // only what lives turns into something else
-	to := s.undeadBecomes(e, m, s.Types.ID("minecraft:zombie_villager"), Turned, "SOUND_ZOMBIE_INFECTED", "Gossips", "LastGossipDecay", deadSettled)
+	to := s.undeadBecomes(e, m, s.Types.ID("minecraft:zombie_villager"), Turned, "SOUND_ZOMBIE_INFECTED", deadSettled)
 	switch {
 	case to != nil:
 		if to.Logic.(*Mob).Baby() {
@@ -155,6 +164,7 @@ func (s *Entities) cureHelped(b *registry.Block, id registry.ID) bool {
 // cureGoesOn counts down to the end of a cure.
 func cureGoesOn(remedies *[]registry.State) func(*thought) {
 	return func(t *thought) {
+		zombieActs(t)
 		x, d := t.m.Nature.(*deadVillager), &t.m.mind.dice
 		if x.Left < 0 {
 			return
@@ -192,7 +202,7 @@ func (t *thought) cureHelpers(remedies []registry.State) (n int32) {
 // cureEnds makes a zombie villager a villager again.
 func cureEnds(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(*deadVillager)
-	to := s.undeadBecomes(e, m, s.Types.ID("minecraft:villager"), Cured, "SOUND_ZOMBIE_CONVERTED", "Gossips", "LastGossipDecay", deadSettled)
+	to := s.undeadBecomes(e, m, s.Types.ID("minecraft:villager"), Cured, "SOUND_ZOMBIE_CONVERTED", deadSettled)
 	if to == nil {
 		x.Left = turnsAgain
 		return
@@ -209,25 +219,32 @@ func cureEnds(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	if x.By == (entity.UUID{}) {
 		return
 	}
+	if v, ok := m.Nature.(*Villager); ok {
+		v.notes(x.By, hasCured, 20)
+		v.notes(x.By, hasHelped, 25)
+	}
 	if p, ok := s.playerOf(s.roomOf(to).ents.ByUUID(x.By)); ok {
 		s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:cured_zombie_villager", Entity: to, Partner: e})
 	}
 }
 
-// cureUndresses lets a being drop what it has found. What it came with is gone, and what is cursed stays.
+// cureUndresses lets a being drop what it has found. What it came with is gone, and what is cursed it keeps without wearing it.
 func (s *Entities) cureUndresses(e *entity.Entity) {
 	m := e.Logic.(*Mob)
 	var found []item.Stack
+	kept := nbt.NewList(nbt.CompoundKind)
 	s.dress(e, &m.Living, func(slot uint8) item.Stack {
 		st := m.Gear[slot]
-		if st.Count <= 0 || s.env.Spells.Binds(st) {
-			return st
-		}
-		if DropChance(e, slot) > 1 {
+		if st.Count > 0 && s.env.Spells.Binds(st) {
+			kept.Append(s.env.Items.Encode(st))
+		} else if st.Count > 0 && DropChance(e, slot) > 1 {
 			found = append(found, st)
 		}
 		return item.Stack{}
 	})
+	if kept.Len() > 0 {
+		e.Extra.Put(savedBag, kept)
+	}
 	for _, st := range found {
 		s.shedAfter(e, s.Level(e), s.mouth(e), s.scattered(), st, throwDelay)
 	}

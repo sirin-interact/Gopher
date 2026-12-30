@@ -127,12 +127,7 @@ func (e *outsider) prepare(t *testing.T, files map[string]string) {
 	write("bStats/config.yml", "enabled: false\n")
 	for name, text := range files {
 		for strings.Contains(text, "PORT") {
-			free, err := net.ListenPacket("udp", "127.0.0.1:0")
-			if err != nil {
-				t.Fatal(err)
-			}
-			port := free.LocalAddr().(*net.UDPAddr).Port
-			free.Close()
+			port := freePort(t)
 			e.ports, text = append(e.ports, port), strings.Replace(text, "PORT", strconv.Itoa(port), 1)
 		}
 		write(name, text)
@@ -338,9 +333,7 @@ func tryAccounts(e *outsider) {
 	short, cancel := context.WithTimeout(e.Context(), 3*time.Second) // whoever does not log in has to leave after a while
 	_ = e.bob.WalkTo(short, at.X+2, at.Z)
 	cancel()
-	if d := distance(e.bob.Position(), at); d > 1 {
-		e.Errorf("Bob walks %.2f blocks before he has logged in", d)
-	}
+	e.bob.until("himself put back, because he has not logged in", func() bool { return distance(e.bob.Position(), at) <= 1 })
 	e.bob.must("chat", e.bob.Chat("let me in"))
 	e.bob.runs("minecraft:me waves")
 	e.bob.runs("register banana42 banana42")

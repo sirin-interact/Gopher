@@ -462,6 +462,8 @@ func (a *API) playerNumber(e *entity.Entity, n Num) (float64, bool) {
 		return float64(p.Abilities.FlySpeed * speedOfAPI), true
 	case NumWalkSpeed:
 		return float64(p.Abilities.WalkSpeed * speedOfAPI), true
+	case NumFlightFall:
+		return float64(p.FlightFall), true
 	case NumAttackCooldown:
 		return float64(a.game.Entities.Force(p)), true
 	case NumSleptFor:
@@ -763,6 +765,12 @@ func (a *API) setPlayer(e *entity.Entity, n Num, v float64) (bool, error) {
 		return speeds(float32(v), p.Abilities.WalkSpeed*speedOfAPI)
 	case NumWalkSpeed:
 		return speeds(p.Abilities.FlySpeed*speedOfAPI, float32(v))
+	case NumFlightFall:
+		answer, err := whole(v, 0, float64(entities.FlightFallHurts))
+		if err == nil {
+			p.FlightFall = entities.FlightFall(answer)
+		}
+		return true, err
 	default:
 		return false, nil
 	}

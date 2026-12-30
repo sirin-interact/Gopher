@@ -73,7 +73,8 @@ func (s *Entities) askHop(e *entity.Entity) {
 	e.Next.Vel.Y, e.Next.OnGround = min(e.Next.Vel.Y, 0), true
 }
 
-// Explosive reports whether a cube has swallowed something that explodes. With lights it is lit as well, unless it is already.
+// Explosive reports whether a cube has swallowed something that explodes. With lights it is lit as well, unless it is already
+// or a rule keeps it from that.
 func (s *Entities) Explosive(e *entity.Entity, lights bool) bool {
 	m, ok := e.Logic.(*Mob)
 	if !ok {
@@ -83,10 +84,7 @@ func (s *Entities) Explosive(e *entity.Entity, lights bool) bool {
 	if !ok || x.trait == nil || x.trait.fuse <= 0 || lights && (x.Fuse >= 0 || m.Dead()) {
 		return false
 	}
-	if lights {
-		s.sulfurLights(e, x, x.trait.fuse)
-	}
-	return true
+	return !lights || s.sulfurLights(e, x, x.trait.fuse)
 }
 
 const savedTamed = "Gopher.Tame" // files of the game only know an owner

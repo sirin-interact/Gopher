@@ -271,6 +271,7 @@ func testFightsWithPlugins(t *testing.T, k *kit, witness, jars string) {
 	r.command(fmt.Sprintf("minecraft:tp Bob %d %d %d", spot.X+2, spot.Y, spot.Z))
 	alice.seesPlayer(geom.Vec3{X: float64(spot.X) + 2.5, Y: float64(spot.Y), Z: float64(spot.Z) + 0.5})
 	r.command("witness strength 7")
+	time.Sleep(time.Second) // the last hit protects him for a moment
 	alice.must("hit Bob harder", alice.Attack(alice.sees("minecraft:player").ID))
 	bob.until("as much harm as a plugin wants", func() bool { return bob.Health() <= 14 && bob.Health() >= 12.9 }) // he heals quickly
 	(&evening{running: r}).end()

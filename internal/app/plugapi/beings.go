@@ -274,6 +274,15 @@ func (b beings) Changing(e *entity.Entity, at geom.BlockPos, to registry.State) 
 	return !x.Cancelled
 }
 
+func (b beings) Trampling(e *entity.Entity, at geom.BlockPos) bool {
+	if !b.bus.Wants(event.KindEntityInteract) {
+		return true
+	}
+	x := event.EntityInteract{ID: idOf(e), W: int32(b.game.Entities.Level(e).Index), Block: at}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
 func (b beings) Priming(e *entity.Entity, power *float32, fire *bool) bool {
 	if !b.bus.Wants(event.KindExplosionPrime) {
 		return true

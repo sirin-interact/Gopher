@@ -301,7 +301,7 @@ func (s *Entities) hurtStand(e *entity.Entity, x *Stand, src Source, amount floa
 	}
 	kills := is("always_kills_armor_stands")
 	if !kills && !is("can_break_armor_stand") || p != nil && !p.Abilities.MayBuild {
-		return false
+		return src.Type == s.Damage(goatButt).Type // a goat only throws it
 	}
 	if creative {
 		s.play(e, "minecraft:entity.armor_stand.break", 1, 1, true)

@@ -30,7 +30,7 @@ func (x *Vindicator) save(s *Entities, c *nbt.Compound) {
 
 func vindicatorSpecies(x *illagerKit) *species {
 	k := illagerSpecies("vindicator", 3, append(raiderHunts(2), vindicatorRages(4, x)), []goal{
-		staysAfloat(0), shuns(1, "Creaking", 8, 1, 1.2), opensDoors(3), raiderHoldsGround(4), fights(5, 1, nil),
+		staysAfloat(0), shuns(1, "Creaking", 8, 1, 1.2), opensDoors(3), batters(3, raiderFights), raiderHoldsGround(4), fights(5, 1, nil),
 	})
 	k.nature = func() nature { return &Vindicator{} }
 	inside := k.costs
@@ -41,20 +41,14 @@ func vindicatorSpecies(x *illagerKit) *species {
 		}
 		return &k.costs
 	}
-	k.act = func(t *thought) {
+	k.act = x.takesBanners(func(t *thought) {
 		raiderActs(t)
 		if v := t.m.Nature.(*Vindicator); !v.Johnny && !v.tame {
 			v.Johnny = vindicatorNamed(t.e.Meta[t.w.s.known.customName])
 		}
-	}
-	k.spares = func(t *thought, o *entity.Entity) bool {
-		if t.m.Nature.(*Vindicator).Johnny {
-			return illagerPities(t, o) || t.w.s.illagerFriend(t.w.room, t.e, o)
-		}
-		return raiderSpares(t, o)
-	}
+	})
 	k.born = func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
-		m.Gear[MainHand] = x.forge(s, m.Gear[MainHand], b.hard)
+		m.Gear[MainHand] = forge(s, m.Gear[MainHand], b.hard)
 		raiderBorn(s, e, b, Hatched, Dispensed, FromCage, FromTrial, Summoned)
 	}
 	return k

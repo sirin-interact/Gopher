@@ -68,6 +68,9 @@ func TestFightBegins(t *testing.T) {
 		if b.pass(100); len(b.all("ender_dragon")) != 0 || b.holds != 0 || b.land.fight.portal != nil {
 			b.t.Error("a fight without anybody")
 		}
+		if v := b.land.fight.bar.value; v != 1 {
+			b.t.Errorf("before a dragon without a will is hurt its bar is at %v", v)
+		}
 		far := b.join("Bert", at(135, 64, 135))
 		if b.pass(50); len(b.all("ender_dragon")) != 0 || b.holds != 0 {
 			b.t.Error("a fight with somebody who is too far away")
@@ -93,9 +96,13 @@ func TestFightBegins(t *testing.T) {
 		b.carry(far, b.land, at(135, 64, 135))
 		b.ents.SetHealth(dragon, 50)
 		b.summon("ender_dragon", at(40, 90, 0), "{NoAI:1b,Health:10f}")
-		if b.pass(1); len(b.bars(anna)) != 1 || b.bars(anna)[0].Value != 0.25 {
-			b.t.Errorf("bars %+v with a second dragon", b.bars(anna))
+		for _, still := range []bool{true, false} { // without a will it does not care for its bar
+			dragon.Logic.(*entities.Mob).Still = still
+			if b.pass(1); len(b.bars(anna)) != 1 || (b.bars(anna)[0].Value == 0.25) == still {
+				b.t.Errorf("bars %+v with a second dragon, without a will: %t", b.bars(anna), still)
+			}
 		}
+		dragon.Logic.(*entities.Mob).Still = true
 		b.inactive[geom.ChunkPos{Z: 7}] = true
 		if b.pass(fightCheck); len(b.bars(anna)) != 0 {
 			b.t.Error("a bar where not all of the land runs")
@@ -104,10 +111,17 @@ func TestFightBegins(t *testing.T) {
 		if b.pass(fightCheck); len(b.bars(anna)) != 1 {
 			b.t.Error("no bar any more")
 		}
+		had := b.bars(anna)[0].Value
+		b.ents.SetHealth(dragon, 150)
 		b.carry(anna, b.in(overworld), at(0.5, 64, 0.5))
 		if b.pass(fightCheck); b.holds != 0 || f.settled || len(b.bars(anna)) != 0 {
 			b.t.Error("the land is held for nobody")
 		}
+		b.carry(anna, b.land, at(0.5, 64, 40.5))
+		if b.pass(fightCheck); len(b.bars(anna)) != 1 || b.bars(anna)[0].Value != had {
+			b.t.Errorf("without a will its bar was at %v and comes back as %+v", had, b.bars(anna))
+		}
+		b.carry(anna, b.in(overworld), at(0.5, 64, 0.5))
 		b.pass(1500)
 		if n := len(b.all("ender_dragon")); n != 2 {
 			b.t.Errorf("%d dragons", n)
@@ -546,7 +560,7 @@ func TestFightFile(t *testing.T) {
 		if f := boot(`{dragon_killed:1b,respawn_stage:"summoning_pillars",respawn_time:-50}`); f.stage != respawnSpikes || f.time != 0 {
 			b.t.Errorf("a respawn with a wrong time is read as %+v", f)
 		}
-		if f := boot(`{dragon_killed:1b,respawn_stage:"summoning_pillars",respawn_time:2147483647}`); f.stage != respawnSpikes || f.time != 399 {
+		if f := boot(`{dragon_killed:1b,respawn_stage:"summoning_pillars",respawn_time:2147483647}`); f.stage != respawnSpikes || f.time != 400 {
 			b.t.Errorf("a respawn with a time that never comes is read as %+v", f)
 		}
 		if b.s.saveFight(b.land).PutBool("mine", true); b.s.saveFight(b.land).Has("mine") {

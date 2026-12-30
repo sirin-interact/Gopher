@@ -40,6 +40,14 @@ func (b *lab) witherLure(at geom.Vec3) *entity.Entity {
 	return b.summon("cow", at, "{NoAI:1b,PersistenceRequired:1b}")
 }
 
+// rewrite changes one value of the saved form of a being.
+func (b *lab) rewrite(e *entity.Entity, name string, v any) {
+	b.t.Helper()
+	if err := b.ents.Rewrite(e, b.ents.Save(e).Put(name, v)); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
 func TestChargeOfAWither(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		p := b.join("Anna", at(3.5, 64, 0.5))
@@ -104,8 +112,8 @@ func TestBirthOfAWither(t *testing.T) {
 			b.fill(-3, 61, -3, 3, 66, 3, "dirt")
 			b.rules["minecraft:mob_griefing"], b.ears.refuse, b.ears.calls, b.news = 1, nil, nil, nil
 			c.before()
-			e := b.summon("wither", at(0.5, 64, 0.5), "{Invul:3,Health:100f"+c.more+"}")
-			b.pass(3)
+			e := b.summon("wither", at(0.5, 64, 0.5), "{Invul:10,Health:100f"+c.more+"}")
+			b.pass(10)
 			hole := b.name(2, 64, 0) == "air"
 			if (b.ears.count("Exploding wither") == 1) != c.explodes || hole != c.hole || len(b.events(b.s.known.witherSpawns)) != c.sounds {
 				b.t.Errorf("%s: %v, a hole: %t, sounds: %d", c.name, b.ears.calls, hole, len(b.events(b.s.known.witherSpawns)))
@@ -124,9 +132,9 @@ func TestBirthOfAWither(t *testing.T) {
 					b.ents.Erase(e, entities.Erased)
 				}
 			}
-			b.summon("wither", at(0.5, 80, 0.5), "{Invul:1,Health:100f}")
+			b.summon("wither", at(0.5, 80, 0.5), "{Invul:10,Health:100f}")
 			b.ears.calls, b.news = nil, nil
-			if b.pass(3); len(b.all("wither")) != 0 || !strings.HasPrefix(b.ears.calls[len(b.ears.calls)-1], call) || len(b.events(b.s.known.witherSpawns)) != 0 {
+			if b.pass(12); len(b.all("wither")) != 0 || !strings.HasPrefix(b.ears.calls[len(b.ears.calls)-1], call) || len(b.events(b.s.known.witherSpawns)) != 0 {
 				b.t.Errorf("after %s there are %d withers, %v", call, len(b.all("wither")), b.ears.calls)
 			}
 		}
@@ -249,8 +257,129 @@ func TestWithersChooseTheirTarget(t *testing.T) {
 			b.pass(1)
 			b.s.witherSeeks(b.land, e, m())
 		}
-		if n := b.ears.count("Targeting"); n != 10 {
+		if n := b.ears.count("Targeting"); n != 50 {
 			b.t.Errorf("it looks for somebody %d times in 100 ticks", n)
+		}
+	})
+}
+
+// TestWhomWithersNotice is about those who hide from the heads that look for somebody new.
+func TestWhomWithersNotice(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.ears.refuse = only("Hurting player", "Hurting cow", "Launching")
+		e := b.summon("wither", at(0.5, 64, 0.5), "{NoAI:1b}")
+		p := b.join("Anna", at(0.5, 64, 0.5))
+		unseen := b.data.ID("minecraft:mob_effect", "minecraft:invisibility")
+		looks := func() (heads [2]bool) {
+			m := &witherMind{age: 1}
+			b.pass(1)
+			b.s.witherSeeks(b.land, e, m)
+			b.s.sideHeadShoots(b.land, e, m, 1)
+			return [2]bool{m.heads[0].target != 0, m.heads[1].target != 0}
+		}
+		for _, c := range []struct {
+			name              string
+			sneaks, invisible bool
+			armor             int
+			middle, side      float64 // blocks from which on nobody notices them
+		}{
+			{"usual", false, false, 0, 40, 20}, {"sneaking", true, false, 0, 32, 16},
+			{"invisible", false, true, 0, 2.8, 2}, {"invisible with one piece of armor", false, true, 1, 7, 3.5}, {"invisible with two", false, true, 2, 14, 7},
+			{"invisible with three", false, true, 3, 21, 10.5}, {"invisible in armor", false, true, 4, 28, 14}, {"invisible and sneaking", true, true, 4, 22.4, 11.2},
+		} {
+			b.ents.SetSneaking(p, c.sneaks)
+			b.ents.RemoveEffect(p.Entity, unseen, entities.ByOrder)
+			if c.invisible {
+				b.ents.AddEffect(p.Entity, entities.Effect{ID: unseen, Ticks: entities.Endless}, entities.ByOrder, nil)
+			}
+			for i := range 4 {
+				p.Inventory.Set(36+i, item.Stack{Item: b.data.ID(itemTypes, "minecraft:stone"), Count: int32(min(max(c.armor-i, 0), 1))})
+			}
+			for i, reach := range []float64{c.middle, c.side} {
+				for _, off := range []float64{-0.05, 0.05} {
+					b.carry(p, b.land, plus(e.Body.Pos, geom.Vec3{X: reach + off}))
+					if got := looks()[i]; got != (off < 0) {
+						b.t.Errorf("%s: head %d notices a player %.2f away: %t", c.name, i, reach+off, got)
+					}
+				}
+			}
+		}
+		b.leave(p)
+		cow := b.summon("cow", at(3.4, 64, 0.5), "{NoAI:1b,active_effects:[{id:invisibility,duration:-1}]}")
+		if b.pass(1); looks() != [2]bool{} {
+			b.t.Error("it notices an invisible cow")
+		}
+		b.ents.Erase(cow, entities.Erased)
+
+		b.fill(5, 64, -10, 5, 90, 10, "barrier")
+		cow = b.witherLure(at(9.5, 64, 0.5))
+		if looks() != [2]bool{} {
+			b.t.Error("it notices a cow behind a wall")
+		}
+		far := b.witherLure(at(0.5, 64, 15.5))
+		m := &witherMind{age: 1}
+		if b.s.witherSeeks(b.land, e, m); m.heads[0].target != far.ID {
+			b.t.Errorf("it hunts %d, not the other cow %d", m.heads[0].target, far.ID)
+		}
+		m.foe = cow.ID
+		if b.s.witherSeeks(b.land, e, m); m.heads[0].target != cow.ID {
+			b.t.Error("it does not mind who hurt it from behind a wall")
+		}
+	})
+}
+
+// TestWithersForget builds a wall between a wither and its target.
+func TestWithersForget(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		e, cow, pig := b.summon("wither", at(0.5, 64, 0.5), "{NoAI:1b}"), b.witherLure(at(9.5, 64, 0.5)), b.summon("pig", at(9.5, 64, 3.5), "{NoAI:1b}")
+		wall := func(name string) { b.fill(5, 64, -10, 5, 90, 10, name) }
+		for _, c := range []struct {
+			name        string
+			hits        []int  // ticks of hits
+			built, open int    // ticks from which on the wall is there and has a hole, for 10 ticks
+			pig         int    // tick in which a pig hits it, too
+			told        string // what a listener says to that: "no", "the cow instead" or nothing
+			ends        int    // tick in which it has forgotten, 0 for never
+		}{
+			{name: "hit", hits: []int{0}, ends: 302}, {name: "hit twice", hits: []int{0, 150}, ends: 302}, {name: "hit, seen for a while", hits: []int{0}, open: 200, ends: 511},
+			{name: "hit in sight", hits: []int{0}, built: 100, ends: 401}, {name: "found", built: 100}, {name: "found, then hit", hits: []int{50}, built: 100, ends: 401},
+			{name: "hit, then by a pig", hits: []int{0}, pig: 100, ends: 402}, {name: "hit, then by a pig that it may not hunt", hits: []int{0}, pig: 100, told: "no", ends: 302},
+			{name: "hit, then by a pig instead of which it shall hunt the cow", hits: []int{0}, pig: 100, told: "the cow instead", ends: 302},
+		} {
+			b.ears.refuse, b.ears.meddle = only("Hurting", "Launching"), nil
+			m, ended := &witherMind{age: 1}, 0
+			wall("air")
+			for i := range 700 {
+				if slices.Contains(c.hits, i) {
+					m.foe = cow.ID
+				}
+				if i > 0 && i == c.pig {
+					switch m.foe = pig.ID; c.told {
+					case "no":
+						b.ears.refuse = only("Targeting wither TARGET_ATTACKED_ENTITY")
+					case "the cow instead":
+						b.ears.meddle = func(_ string, _ *entity.Entity, about any) {
+							if to, ok := about.(**entity.Entity); ok && *to == pig {
+								*to = cow
+							}
+						}
+					}
+				}
+				if i == c.built || c.open > 0 && i == c.open+10 {
+					wall("barrier")
+				} else if c.open > 0 && i == c.open {
+					wall("air")
+				}
+				b.pass(1)
+				had := m.heads[0].target
+				if b.s.witherSeeks(b.land, e, m); had != 0 && m.heads[0].target == 0 {
+					ended = i
+					break
+				}
+			}
+			if ended != c.ends {
+				b.t.Errorf("%s: it forgets in tick %d, not %d", c.name, ended, c.ends)
+			}
 		}
 	})
 }
@@ -321,7 +450,7 @@ func TestFlightOfWithers(t *testing.T) {
 						b.t.Fatalf("from %v, armored: %t: it is %.2f above and %.2f to the side", from, armored, up, side)
 					}
 					farthest = max(farthest, side)
-					if ahead := yawOf(minus(cow.Body.Pos, e.Body.Pos)); e.Body.HeadYaw != ahead || !armored && e.Body.Rot.Pitch < 45 {
+					if ahead := yawOf(minus(cow.Body.Pos, e.Body.Pos)); e.Body.HeadYaw != ahead || !armored && e.Body.Rot.Pitch != 30 {
 						b.t.Fatalf("it looks to %v and %v down, its target is at %v", e.Body.HeadYaw, e.Body.Rot.Pitch, ahead)
 					}
 				}
@@ -333,20 +462,7 @@ func TestFlightOfWithers(t *testing.T) {
 		}
 		b.ents.Erase(cow, entities.Erased)
 
-		e := b.summon("wither", at(0.5, 80, 0.5), "{}")
-		height := 80.0
-		farthest = 0
-		for range 2000 {
-			b.pass(1)
-			if e.Body.Pos.Y > height {
-				b.t.Fatalf("without a target it gets up from %v to %v", height, e.Body.Pos.Y)
-			}
-			height, farthest = e.Body.Pos.Y, max(farthest, apart(e.Body.Pos, at(0.5, height, 0.5)))
-		}
-		if height != 64 || farthest < 2 {
-			b.t.Errorf("after 2000 ticks without a target it is at %v and was %v away", height, farthest)
-		}
-
+		e := b.summon("wither", at(0.5, 64, 0.5), "{}")
 		cart := b.summon("minecart", at(20.5, 64, 0.5), "")
 		b.ents.Ride(e, cart)
 		b.witherLure(at(0.5, 64, 0.5))
@@ -360,8 +476,9 @@ func TestWithersDoNotFlyThroughBlocks(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		b.ears.refuse = only("Launching", "Hurting cow")
 		b.fill(4, 64, -3, 5, 72, 3, "obsidian")
-		b.witherLure(at(12.5, 64, 0.5))
+		cow := b.witherLure(at(12.5, 64, 0.5))
 		e := b.summon("wither", at(0.5, 65, 0.5), "{}")
+		b.land.withers.mind(e).foe = cow.ID
 		for range 300 {
 			if b.pass(1); b.land.space.Stuck(entity.Grow(e.Body.Box(), -1e-3, -1e-3, -1e-3), entity.Stance{}) {
 				b.t.Fatalf("it is inside of a block at %v", e.Body.Pos)
@@ -394,11 +511,7 @@ func TestWithersThatDoNothing(t *testing.T) {
 			if e.Body.Pos != at(0.5, 70, 0.5) || entities.LivingOf(e).Health != health || witherChargeLeft(e) != left || len(b.ears.calls) != 0 {
 				b.t.Errorf("%s: at %v, health %v, %v", c.name, e.Body.Pos, entities.LivingOf(e).Health, b.ears.calls)
 			}
-			want := health / 300
-			if left > 0 {
-				want = 1 - float32(left)/220
-			}
-			if list := b.bars(p); len(list) != 1 || list[0].Value != want {
+			if list := b.bars(p); len(list) != 1 || list[0].Value != 1 {
 				b.t.Errorf("%s: the bars are %v", c.name, list)
 			}
 			c.set(false)
@@ -456,10 +569,127 @@ func TestWithersInTheVoid(t *testing.T) {
 
 func TestWithersTakeNoEffects(t *testing.T) {
 	eachVersion(t, func(b *lab) {
-		e := b.summon("wither", at(0.5, 70, 0.5), "{}")
-		b.ents.AddEffect(e, entities.Effect{ID: b.s.known.hero, Ticks: 1000}, entities.ByOrder, nil)
-		if b.pass(1); len(entities.LivingOf(e).Effects()) != 0 {
-			b.t.Errorf("effects %v", entities.LivingOf(e).Effects())
+		for _, data := range []string{"{NoAI:1b,Health:200f}", "{Invul:100,Health:200f}"} {
+			b.ears.calls = nil
+			e := b.summon("wither", at(0.5, 70, 0.5), data)
+			for id := range b.data.Effects {
+				if b.ents.AddEffect(e, entities.Effect{ID: registry.ID(id), Ticks: 1000}, entities.ByOrder, nil) {
+					b.t.Errorf("%s takes %s", data, b.data.Reg[effectTypes].Key(registry.ID(id)))
+				}
+			}
+			if b.pass(1); len(entities.LivingOf(e).Effects()) != 0 || b.ears.count("Afflicting") != 0 {
+				b.t.Errorf("%s: effects %v, %v", data, entities.LivingOf(e).Effects(), b.ears.calls)
+			}
+			b.ents.Erase(e, entities.Erased)
+		}
+		for kind, health := range map[string]float32{"healing": 194, "harming": 204} { // it is undead
+			e := b.summon("wither", at(0.5, 70, 0.5), "{NoAI:1b,Health:200f}")
+			b.summon("splash_potion", at(0.5, 74, 0.5), `{Item:{id:"minecraft:splash_potion",count:1,components:{"minecraft:potion_contents":{potion:"minecraft:`+kind+`"}}},Motion:[0d,-0.5d,0d]}`)
+			if b.pass(5); entities.LivingOf(e).Health != health {
+				b.t.Errorf("a potion of %s leaves %v health", kind, entities.LivingOf(e).Health)
+			}
+			b.ents.Erase(e, entities.Erased)
+		}
+		e := b.summon("wither", at(0.5, 70, 0.5), `{active_effects:[{id:"minecraft:speed",duration:100,amplifier:1b}]}`)
+		if b.pass(5); len(entities.LivingOf(e).Effects()) != 1 {
+			b.t.Error("it loses what it was saved with")
+		}
+	})
+}
+
+// TestStrollsOfWithers is about withers without a target, on their own floors.
+func TestStrollsOfWithers(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.ears.refuse = only("Launching")
+		b.fill(-40, 63, -40, 40, 63, 40, "stone")
+		e := b.summon("wither", at(0.5, 64, 0.5), "{}")
+		m, ticks := b.land.withers.mind(e), 20000
+		strolls, flown, longest, highest, fastest := 0, 0, 0, 0.0, 0.0
+		for range ticks {
+			was, busy := e.Body, m.until != 0
+			if b.pass(1); max(math.Abs(e.Body.Pos.X), math.Abs(e.Body.Pos.Z)) > 30 {
+				b.ents.Move(e, entities.Place{Level: b.land.Level, Pos: at(0.5, 64, 0.5)})
+				m.until, e.Body.Vel = 0, geom.Vec3{}
+				continue
+			}
+			if m.until == 0 {
+				flown = 0
+				if y := e.Body.Pos.Y; y > 64 && was.Pos.Y-y <= 0 && !busy {
+					b.t.Fatalf("it stays at %v without a goal", y)
+				}
+				continue
+			}
+			if flown++; flown == 1 {
+				strolls++
+				if far := math.Hypot(m.goal.X-was.Pos.X, m.goal.Z-was.Pos.Z); far < 1 || far > 10 || e.Body.Rot.Yaw != yawOf(minus(m.goal, was.Pos)) {
+					b.t.Fatalf("it goes %.1f blocks and looks to %v at once", far, e.Body.Rot.Yaw)
+				}
+				if up := e.Body.Pos.Y - was.Pos.Y; was.OnGround && m.goal.Y > was.Pos.Y && up < 0.3 {
+					b.t.Fatalf("it leaves the ground with %.2f blocks per tick", up)
+				}
+			}
+			if flown > 50 {
+				fastest = max(fastest, math.Hypot(e.Body.Pos.X-was.Pos.X, e.Body.Pos.Z-was.Pos.Z))
+			}
+			highest, longest = max(highest, e.Body.Pos.Y), max(longest, flown)
+		}
+		if strolls < ticks/300 || strolls > ticks/100 || highest < 65.5 || highest > 69 || longest > witherWanders+1 || math.Abs(fastest-0.133) > 0.004 {
+			b.t.Errorf("%d strolls of up to %d ticks in %d ticks, at most at %.1f and %.3f fast", strolls, longest, ticks, highest, fastest)
+		}
+		if n := len(b.sounds("block.stone.step")); n < ticks/400 || n > ticks/150 {
+			b.t.Errorf("%d steps are heard in %d ticks", n, ticks)
+		}
+
+		m.goal, m.until = at(200.5, 70, 0.5), m.age+30
+		b.pass(29)
+		if goal := m.goal; m.until == 0 || goal.X != 200.5 {
+			b.t.Error("it gives up its goal too soon")
+		}
+		if b.pass(1); m.until != 0 && m.goal.X == 200.5 {
+			b.t.Error("it does not give up a goal that is too far away")
+		}
+		m.goal, m.until = at(200.5, 70, 0.5), m.age+30
+		b.witherLure(plus(e.Body.Pos, geom.Vec3{X: 5}))
+		if b.pass(3); m.heads[0].target == 0 || m.until != 0 {
+			b.t.Error("it goes on with its stroll when it has a target")
+		}
+	})
+}
+
+// TestTurnsOfWithers shows that the body looks at once where it flies.
+func TestTurnsOfWithers(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.ears.refuse = only("Launching", "Hurting cow")
+		b.witherLure(at(20.5, 64, 0.5))
+		e := b.summon("wither", at(0.5, 64, 0.5), "{}")
+		if b.pass(2); e.Body.Rot.Yaw != 270 && e.Body.Rot.Yaw != -90 {
+			b.t.Errorf("it looks to %v after a quarter turn", e.Body.Rot.Yaw)
+		}
+	})
+}
+
+// TestStepsOfWithers lets one follow a cow close above the ground.
+func TestStepsOfWithers(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		for _, c := range []struct {
+			name, more string
+			heard      bool
+		}{{"low", ",Health:100f", true}, {"high", "", false}, {"low and silent", ",Health:100f,Silent:1b", false}} {
+			b.ears.refuse, b.news = only("Launching", "Hurting cow"), nil
+			b.fill(-1, 63, -1, 40, 63, 1, "stone")
+			e, cow := b.summon("wither", at(0.5, 64, 0.5), "{NoGravity:1b"+c.more+"}"), b.witherLure(at(30.5, 64, 0.5))
+			b.pass(60)
+			went, steps := e.Body.Pos.X-0.5, len(b.sounds("block.stone.step"))
+			if want := int(went * 0.6); went < 15 || (steps > 0) != c.heard || c.heard && (steps < want-1 || steps > want+1) {
+				b.t.Errorf("%s: %d steps for %.1f blocks", c.name, steps, went)
+			}
+			for _, x := range b.sounds("block.stone.step") {
+				if m := x.message.(*out.Sound); m.Volume != 0.15 || m.Pitch != 1 {
+					b.t.Errorf("%s: %+v", c.name, m)
+				}
+			}
+			b.ents.Erase(e, entities.Erased)
+			b.ents.Erase(cow, entities.Erased)
 		}
 	})
 }
@@ -510,6 +740,9 @@ func TestWhatHurtsWithers(t *testing.T) {
 			hurts("an explosion of nobody", "explosion", nil, nil, true)
 			hurts("drowning", "drown", nil, nil, false)
 			hurts("the void", "out_of_world", nil, nil, true)
+			hurts("the void by a cow", "out_of_world", cow, nil, true)
+			hurts("the void by a zombie", "out_of_world", zombie, nil, false)
+			hurts("the void by another wither", "out_of_world", other, nil, false)
 		}
 	})
 }
@@ -528,6 +761,19 @@ func TestHitsMakeWithersAngry(t *testing.T) {
 		entities.LivingOf(e).SetPause(0)
 		if b.hit(p, e, 5); m.heads[1].idle != 3 || len(b.sounds("entity.wither.hurt")) != 1 {
 			b.t.Errorf("after a refused hit it knows %+v", m)
+		}
+		b.ears.refuse, b.ears.calls = nil, nil
+		b.hit(p, e, 5)
+		m.heads[1].idle, m.breaks, m.foe = 0, 0, 0
+		cow := b.witherLure(at(20.5, 64, 0.5))
+		for i, by := range []*entity.Entity{p.Entity, cow, nil, b.summon("zombie", at(20.5, 64, 9.5), "{NoAI:1b}"), e} {
+			b.ents.Hurt(e, entities.Source{Type: b.ents.Damage("minecraft:mob_attack").Type, By: by}, 5)
+			if want := min(int32(i+1), 3) * 3; m.heads[1].idle != want || m.breaks != 20 || m.foe != 0 {
+				b.t.Errorf("after hit %d in the pause of another one it knows %+v", i, m)
+			}
+		}
+		if b.ears.count("Hurting wither") != 1 || len(b.sounds("entity.wither.hurt")) != 2 {
+			b.t.Errorf("others hear of hits that hurt nobody: %v", b.ears.calls)
 		}
 	})
 }
@@ -670,7 +916,6 @@ func TestWithersBreakOut(t *testing.T) {
 		b.ents.Erase(e, entities.Erased)
 		b.fill(-2, 64, -2, 2, 70, 2, "stone")
 		b.witherLure(at(5.5, 64, 0.5))
-		b.until("it would look for a target", witherLooks, func() bool { return b.s.now%witherLooks == witherLooks-1 })
 		e, b.ears.calls = b.summon("wither", at(0.5, 64, 0.5), "{Health:0.5f}"), nil
 		if b.pass(1); !entities.LivingOf(e).Dead() || b.ears.count("Targeting") != 0 {
 			b.t.Errorf("the wall has not killed it for good: %v", b.ears.calls)
@@ -689,12 +934,46 @@ func TestWithersMend(t *testing.T) {
 		if b.pass(100); entities.LivingOf(e).Health != 120 {
 			b.t.Error("it mends although a listener objects")
 		}
-		b.news = nil
-		for range 100 * witherTalks {
-			b.s.witherMends(b.land, e, nil)
+		b.ears.refuse = nil
+		for offset := range 3 { // its own age counts, not the time of the server
+			b.pass(7 + offset)
+			for _, c := range []struct {
+				data   string
+				ticks  int
+				health float32
+			}{{"{Health:100f}", 19, 100}, {"{Health:100f}", 20, 101}, {"{Health:100f,Invul:17}", 9, 100}, {"{Health:100f,Invul:17}", 10, 110}} {
+				e := b.summon("wither", at(0.5, 80, 0.5), c.data)
+				if b.pass(c.ticks); entities.LivingOf(e).Health != c.health {
+					b.t.Errorf("%s has %v health after %d ticks", c.data, entities.LivingOf(e).Health, c.ticks)
+				}
+				b.ents.Erase(e, entities.Erased)
+			}
 		}
-		if n := len(b.sounds("entity.wither.ambient")); n < 60 || n > 150 {
-			b.t.Errorf("it talks %d times, not about 100 times", n)
+	})
+}
+
+// TestVoiceOfWithers is also about withers that do nothing else.
+func TestVoiceOfWithers(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.ears.refuse = only("Launching")
+		for _, data := range []string{"{NoAI:1b}", "{Invul:30000}", "{NoGravity:1b}"} {
+			e, last, n := b.summon("wither", at(0.5, 64, 0.5), data), -witherRests, 0
+			for tick := range 12000 {
+				if b.news = nil; tick%200 == 0 { // it stays where it is loaded
+					b.ents.Move(e, entities.Place{Level: b.land.Level, Pos: at(0.5, 64, 0.5)})
+				}
+				if b.pass(1); len(b.sounds("entity.wither.ambient")) == 0 {
+					continue
+				}
+				if n++; tick-last <= witherRests {
+					b.t.Fatalf("%s: it talks again after %d ticks", data, tick-last)
+				}
+				last = tick
+			}
+			if n < 80 || n > 120 {
+				b.t.Errorf("%s: it talks %d times, not about 100 times", data, n)
+			}
+			b.ents.Erase(e, entities.Erased)
 		}
 	})
 }
@@ -716,8 +995,8 @@ func TestSilentWithers(t *testing.T) {
 				b.t.Errorf("it makes the sound %s", m.Name)
 			}
 		}
-		if len(b.events(b.s.known.witherBreaks)) != 0 {
-			b.t.Error("it is to be heard when it breaks blocks")
+		if n := len(b.events(b.s.known.witherBreaks)); (n > 0) != (b.data.Version.Name != "26.4.1") {
+			b.t.Errorf("it is heard %d times when it breaks blocks", n)
 		}
 	})
 }
@@ -764,7 +1043,7 @@ func TestWhatWithersLeave(t *testing.T) {
 			b.pass(1)
 			c.kill(e)
 			b.pass(5)
-			if len(b.bars(p)) != 1 || b.bars(p)[0].Value != 0 || !b.s.here(b.land, e) {
+			if len(b.bars(p)) != 1 || b.bars(p)[0].Value != 1 || !b.s.here(b.land, e) {
 				b.t.Errorf("%s: the bars of a dead wither are %v", c.name, b.bars(p))
 			}
 			b.pass(25)
@@ -807,7 +1086,7 @@ func TestRestartsOfAFight(t *testing.T) {
 		b.rules["minecraft:mob_griefing"] = 0
 		b.summon("wither", at(0.5, 64, 0.5), "{Invul:3,Health:280f}")
 		for tick := range 12 {
-			if tick == 3 && (b.ears.count("Exploding wither") != 1 || b.witherHealth() != 290) {
+			if tick == 3 && (b.ears.count("Exploding wither") != 1 || b.witherHealth() != 280) { // its age is not saved
 				b.t.Errorf("%d explosions, %v health", b.ears.count("Exploding wither"), b.witherHealth())
 			}
 			if tick >= 3 && b.ears.count("Dying") == 0 {
@@ -861,7 +1140,8 @@ func TestStarsOfWithers(t *testing.T) {
 func TestBarsOfWithers(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		p := b.join("Anna", at(0.5, 64, 0.5))
-		first := b.summon("wither", at(5.5, 64, 0.5), `{NoAI:1b,Health:50f,attributes:[{id:"minecraft:max_health",base:100d}]}`)
+		first := b.summon("wither", at(5.5, 64, 0.5), `{Health:50f,attributes:[{id:"minecraft:max_health",base:100d}]}`)
+		b.pass(1)
 		second := b.summon("wither", at(-60.5, 64, 0.5), `{NoAI:1b,CustomName:"Berta"}`)
 		b.pass(1)
 		values := map[float32]*out.BossBar{}
@@ -875,21 +1155,6 @@ func TestBarsOfWithers(t *testing.T) {
 		if name := fmt.Sprint(half.Title.Value); name != fmt.Sprint(translate("entity.minecraft.wither").Value) || fmt.Sprint(full.Title.Value) != fmt.Sprint(text.Plain("Berta").Value) {
 			b.t.Errorf("titles %v and %v", half.Title.Value, full.Title.Value)
 		}
-		b.carry(p, b.land, at(30.5, 64, 0.5))
-		if b.pass(1); len(b.bars(p)) != 1 {
-			b.t.Errorf("%d bars far from the second wither", len(b.bars(p)))
-		}
-		b.carry(p, b.land, at(17.5, 64, 0.5))
-		if b.pass(1); len(b.bars(p)) != 1 {
-			b.t.Errorf("%d bars, 78 blocks away from the second wither", len(b.bars(p)))
-		}
-		b.carry(p, b.land, at(0.5, 64, 0.5))
-		b.pass(1)
-		b.carry(p, b.land, at(17.5, 64, 0.5))
-		if b.pass(1); len(b.bars(p)) != 2 {
-			b.t.Errorf("%d bars, 78 blocks away from the second wither whose bar was there", len(b.bars(p)))
-		}
-		b.carry(p, b.land, at(0.5, 64, 0.5))
 		b.ents.Move(first, entities.Place{Level: b.in(nether).Level, Pos: at(0.5, 70, 0.5)})
 		if b.pass(2); len(b.bars(p)) != 1 {
 			b.t.Errorf("%d bars after a wither has moved to another land", len(b.bars(p)))
@@ -911,5 +1176,65 @@ func TestBarsOfWithers(t *testing.T) {
 		if b.pass(1); len(b.bars(b.people["Anna"])) != 1 {
 			b.t.Error("no bar after a restart")
 		}
+	})
+}
+
+// TestWhoSeesTheBarOfAWither is about everybody whose client knows the wither.
+func TestWhoSeesTheBarOfAWither(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		p := b.join("Anna", at(0.5, 64, 0.5))
+		b.summon("wither", at(0.5, 64, 0.5), "{NoAI:1b}")
+		for _, c := range []struct {
+			at   geom.Vec3
+			want int
+		}{{at(160, 64, 0.5), 1}, {at(161, 64, 0.5), 0}, {at(0.5, 300, 0.5), 1}, {at(120.5, 64, 120.5), 0}, {at(100.5, 64, 100.5), 1}} {
+			b.carry(p, b.land, c.at)
+			if b.pass(1); len(b.bars(p)) != c.want {
+				b.t.Errorf("%d bars at %v", len(b.bars(p)), c.at)
+			}
+		}
+		for _, knows := range []bool{false, true, false} {
+			b.s.env.Watchers = func(_ *entity.Entity, f func(entity.ID)) {
+				if f(p.ID + 1000); knows {
+					f(p.ID)
+				}
+			}
+			if b.pass(1); len(b.bars(p)) == 1 != knows {
+				b.t.Errorf("%d bars, but the client knows the wither: %t", len(b.bars(p)), knows)
+			}
+		}
+	})
+}
+
+// TestValuesOfTheBarOfAWither shows that a bar changes only while its wither does something by itself.
+func TestValuesOfTheBarOfAWither(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		p := b.join("Anna", at(0.5, 64, 80.5))
+		see := func(when string, want ...float32) {
+			b.t.Helper()
+			for i, want := range want {
+				if b.pass(1); len(b.bars(p)) != 1 || max(b.bars(p)[0].Value-want, want-b.bars(p)[0].Value) > 1e-6 {
+					b.t.Fatalf("%s, tick %d: the bars are %+v instead of %v", when, i, b.bars(p)[0], want)
+				}
+			}
+		}
+		e := b.summon("wither", at(0.5, 64, 9.5), "{Invul:3}")
+		see("in the first tick", 1-2.0/220)
+		if n := p.Client.(*client).told; n != 2 {
+			b.t.Errorf("%d operations in the first tick, a new bar is full and then changes", n)
+		}
+		b.ents.Erase(e, entities.Erased)
+		b.pass(1)
+		e = b.summon("wither", at(0.5, 64, 9.5), "{NoAI:1b,Health:100f,Invul:3}")
+		see("without a will", 1, 1)
+		b.rewrite(e, "NoAI", int8(0))
+		see("in its charge", 1-2.0/220, 1-1.0/220, 1, 1.0/3)
+		b.rewrite(e, "NoAI", int8(1))
+		b.rewrite(e, "Health", float32(50))
+		see("hurt without a will", 1.0/3, 1.0/3)
+		b.rewrite(e, "NoAI", int8(0))
+		see("with a will again", 1.0/6)
+		b.hit(p, e, 1000)
+		see("dying", 1.0/6, 1.0/6)
 	})
 }

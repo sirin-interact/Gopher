@@ -19,7 +19,7 @@ const (
 )
 
 func shulkerBullet() *flight {
-	return &flight{drag: 1, wetDrag: 1, harm: "minecraft:mob_projectile", lands: shulkerBulletLands, course: course{steers: shulkerBulletSteers, struck: shulkerBulletBreaks, warlike: true}}
+	return &flight{drag: 1, wetDrag: 1, harm: "minecraft:mob_projectile", lands: shulkerBulletLands, course: course{steers: shulkerBulletSteers, struck: shulkerBulletBreaks, warlike: true, melts: true}}
 }
 
 // shulkerFires lets a bullet out.

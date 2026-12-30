@@ -81,6 +81,14 @@ type Settings struct {
 	Hoarding            bool              // loot comes in stacks that are larger than usual when its table says so
 	Saved               map[key.Key]int32 // the most entities of a type that are saved with one chunk
 
+	Breakers     map[key.Key]uint8 // difficulties in which beings of some types break doors, one bit each; others do so as in the game
+	ZombiesTake  bool              // all of them pick things up
+	BonesTake    bool              // all skeletons do
+	EggsLast     bool              // zombies leave those of turtles alone
+	PiglinsShare bool              // they do not mind who opens or breaks what is theirs
+	NoPatrols    bool
+	CreativeRest bool // no phantoms come to players in creative mode
+
 	Dozes    [Herds]Doze
 	Unseen   bool // spectators keep nothing awake
 	Tireless bool // villagers go on with their work while they doze
@@ -101,6 +109,14 @@ type Group struct {
 	Stay, Gone int32 // blocks from a player: they never vanish within the first, and at once beyond the second
 	// The same upwards and downwards.
 	StayUp, GoneUp int32
+}
+
+// breaksDoors reports whether beings of a type break doors in a level as it is now. usual are the difficulties in which the game lets them.
+func (r *room) breaksDoors(info *registry.EntityType, usual uint8) bool {
+	if own, ok := r.set.Breakers[info.Key]; ok {
+		usual = own
+	}
+	return usual>>r.difficulty&1 != 0
 }
 
 // Hunger is the exhaustion that actions cost.

@@ -37,8 +37,11 @@ import org.bukkit.block.Block;
 import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.EndGateway;
 import org.bukkit.block.TrialSpawner;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.block.data.type.Door;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
+import org.bukkit.entity.Boss;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Firework;
 import org.bukkit.entity.HumanEntity;
@@ -50,6 +53,7 @@ import org.bukkit.entity.Projectile;
 import org.bukkit.entity.ThrownPotion;
 import org.bukkit.entity.Vehicle;
 import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.event.entity.EntityBreakDoorEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityCombustByBlockEvent;
 import org.bukkit.event.entity.EntityCombustByEntityEvent;
@@ -236,8 +240,11 @@ final class EntityEvents {
     }
 
     private static void changedBlock(Events.EntityChangeBlock e) {
-        EventBridge.call(e, new EntityChangeBlockEvent(Wire.entity(e.id(), Entity.class),
-                Wire.block(e.w(), e.block()), BlockForms.of(e.to())));
+        Entity entity = Wire.entity(e.id(), Entity.class);
+        Block block = Wire.block(e.w(), e.block());
+        BlockData to = BlockForms.of(e.to());
+        boolean breaksDoor = entity instanceof LivingEntity && !(entity instanceof Boss) && to.getMaterial().isAir() && block.getBlockData() instanceof Door;
+        EventBridge.call(e, breaksDoor ? new EntityBreakDoorEvent((LivingEntity) entity, block, to) : new EntityChangeBlockEvent(entity, block, to));
     }
 
     /** Old plugins listen to events that only know players. */

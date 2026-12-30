@@ -59,7 +59,9 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos) {
 		return
 	}
 	if bed.Taken {
-		p.Tell(translated("block.minecraft.bed.occupied"), true)
+		if !g.entities.Rouse(l, bed.Head) {
+			p.Tell(translated("block.minecraft.bed.occupied"), true)
+		}
 		return
 	}
 	how := entities.Sleeps

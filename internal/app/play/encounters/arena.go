@@ -33,3 +33,15 @@ func (a *arena) hold(s *Service, l *land, near bool) {
 		}
 	}
 }
+
+// move holds the land around another chunk. The fight goes on until the next look finds out whether that runs.
+func (a *arena) move(s *Service, l *land, to geom.ChunkPos) {
+	if a.at == to {
+		return
+	}
+	old := a.free
+	if a.at, a.free = to, nil; old != nil {
+		a.free = s.env.Hold(l.Level, to, arenaLoaded, arenaActive)
+		old()
+	}
+}

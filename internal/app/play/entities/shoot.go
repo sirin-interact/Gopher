@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -263,10 +264,13 @@ func shootsArrow(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		shot.Fire = fireOnHit
 	}
 	arrow := s.one("minecraft:arrow")
-	if m.kind != nil && m.kind.darts != nil {
-		arrow, shot.Fire = m.kind.darts(s, m)
-		shot.Kind, shot.Item = s.arrowKind(arrow), arrow
+	if off := m.Gear[OffHand]; off.Count > 0 && s.data.Tagged(itemTypes, "minecraft:arrows", off.Item) {
+		arrow = off.WithCount(1)
 	}
+	if m.kind != nil && m.kind.darts != nil {
+		arrow, shot.Fire = m.kind.darts(s, m, arrow)
+	}
+	shot.Kind, shot.Item = s.arrowKind(arrow), arrow
 	shot.Bow = &BowShot{Bow: shot.Weapon, Arrow: arrow, Force: d.n}
 	if s.Shoot(s.Level(e), shot) != nil {
 		s.play(e, "minecraft:entity.skeleton.shoot", 1, 1/(s.rand.Float32()*0.4+0.8), true)
@@ -277,21 +281,22 @@ func shootsArrow(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 // throws are the items that fly when a player uses them.
 var throws = map[key.Key]struct {
-	kind  key.Key
-	lift  float32
-	force float32
-	sound key.Key
+	kind   key.Key
+	lift   float32
+	force  float32
+	sound  key.Key
+	player bool // the sound counts as one of a player, not of a peaceful being
 }{
-	"minecraft:snowball":          {"minecraft:snowball", 0, throwForce, "minecraft:entity.snowball.throw"},
-	"minecraft:ice_ball":          {"minecraft:ice_ball", 0, throwForce, "minecraft:entity.ice_ball.throw"},
-	"minecraft:egg":               {"minecraft:egg", 0, throwForce, "minecraft:entity.egg.throw"},
-	"minecraft:blue_egg":          {"minecraft:egg", 0, throwForce, "minecraft:entity.egg.throw"},
-	"minecraft:brown_egg":         {"minecraft:egg", 0, throwForce, "minecraft:entity.egg.throw"},
-	"minecraft:ender_pearl":       {"minecraft:ender_pearl", 0, throwForce, "minecraft:entity.ender_pearl.throw"},
-	"minecraft:experience_bottle": {"minecraft:experience_bottle", 20, 0.7, "minecraft:entity.experience_bottle.throw"},
-	"minecraft:splash_potion":     {"minecraft:splash_potion", 20, 0.5, "minecraft:entity.splash_potion.throw"},
-	"minecraft:lingering_potion":  {"minecraft:lingering_potion", 20, 0.5, "minecraft:entity.lingering_potion.throw"},
-	"minecraft:wind_charge":       {"minecraft:wind_charge", 0, throwForce, "minecraft:entity.wind_charge.throw"},
+	"minecraft:snowball":          {"minecraft:snowball", 0, throwForce, "minecraft:entity.snowball.throw", false},
+	"minecraft:ice_ball":          {"minecraft:ice_ball", 0, throwForce, "minecraft:entity.ice_ball.throw", true},
+	"minecraft:egg":               {"minecraft:egg", 0, throwForce, "minecraft:entity.egg.throw", true},
+	"minecraft:blue_egg":          {"minecraft:egg", 0, throwForce, "minecraft:entity.egg.throw", true},
+	"minecraft:brown_egg":         {"minecraft:egg", 0, throwForce, "minecraft:entity.egg.throw", true},
+	"minecraft:ender_pearl":       {"minecraft:ender_pearl", 0, throwForce, "minecraft:entity.ender_pearl.throw", false},
+	"minecraft:experience_bottle": {"minecraft:experience_bottle", 20, 0.7, "minecraft:entity.experience_bottle.throw", false},
+	"minecraft:splash_potion":     {"minecraft:splash_potion", 20, 0.5, "minecraft:entity.splash_potion.throw", true},
+	"minecraft:lingering_potion":  {"minecraft:lingering_potion", 20, 0.5, "minecraft:entity.lingering_potion.throw", false},
+	"minecraft:wind_charge":       {"minecraft:wind_charge", 0, throwForce, "minecraft:entity.wind_charge.throw", false},
 }
 
 // ThrowItem lets a player throw what it holds, such as a snowball. It returns false when that does not fly.
@@ -311,7 +316,11 @@ func (s *Entities) ThrowItem(p *Player, off bool) bool {
 	if s.ShootFrom(p.Entity, shot, how.lift) == nil {
 		return false
 	}
-	s.play(p.Entity, how.sound, 0.5, 0.4/(s.rand.Float32()*0.4+0.8), true)
+	source := sourceNeutral
+	if how.player {
+		source = sourcePlayers
+	}
+	s.sound(s.Level(p.Entity), p.Body.Pos, how.sound, source, 0.5, 0.4/(s.rand.Float32()*0.4+0.8))
 	return true
 }
 
@@ -467,6 +476,9 @@ func (s *Entities) PearlOf(e *entity.Entity) *entity.Entity {
 // carries takes who threw a pearl to where it landed.
 func carries(s *Entities, e *entity.Entity, x *Projectile, _ *entity.Entity) {
 	by, l := s.throwerOf(e, x), s.Level(e)
+	if i := slices.IndexFunc(s.players, func(p *Player) bool { return p.UUID == x.Owner }); by == nil && i >= 0 && !s.roomOf(e).set.LoosePearls {
+		by = s.players[i].Entity // from another level
+	}
 	if by == nil || LivingOf(by) == nil || LivingOf(by).Dead() {
 		return
 	}
@@ -501,18 +513,26 @@ const (
 
 // evades lets an enderman jump away from something that hurts it or flies at it.
 func (s *Entities) evades(e *entity.Entity, _ *Mob) bool {
-	if e.Vehicle != 0 {
-		return false
-	}
-	r := s.roomOf(e)
 	for range 64 {
-		at := plus(e.Body.Pos, geom.Vec3{X: (s.rand.Float64() - 0.5) * 2 * jumpSide, Y: float64(s.rand.Int32N(jumpUp) - jumpUp/2), Z: (s.rand.Float64() - 0.5) * 2 * jumpSide})
-		if spot, ok := s.landing(r, r.space, e.Body.Size, at); ok && s.endermanLikes(r, e.Body.Size, spot) {
-			jumpsAway(s, e, nil, &deed{at: spot})
+		if s.flees(e) {
 			return true
 		}
 	}
 	return false
+}
+
+// flees tries once to let an enderman jump somewhere.
+func (s *Entities) flees(e *entity.Entity) bool {
+	if e.Vehicle != 0 {
+		return false
+	}
+	r := s.roomOf(e)
+	at := plus(e.Body.Pos, geom.Vec3{X: (s.rand.Float64() - 0.5) * 2 * jumpSide, Y: float64(s.rand.Int32N(jumpUp) - jumpUp/2), Z: (s.rand.Float64() - 0.5) * 2 * jumpSide})
+	spot, ok := s.landing(r, r.space, e.Body.Size, at)
+	if ok = ok && s.endermanLikes(r, e.Body.Size, spot); ok {
+		jumpsAway(s, e, nil, &deed{at: spot})
+	}
+	return ok
 }
 
 // --- saved forms --------------------------------------------------------------------------------------------------------
@@ -573,6 +593,9 @@ func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 		}
 	}
 	x.Push = decimal(c, "acceleration_power", x.flight.push)
+	if blue, _ := c.Bool("dangerous"); blue {
+		x.Drag = BlueDrag
+	}
 	x.Power = float32(min(max(decimal(c, "yield", decimal(c, "ExplosionPower", 1)), 0), mostYield))
 	kindle, known := c.Bool("incendiary")
 	x.Kindle = kindle || !known

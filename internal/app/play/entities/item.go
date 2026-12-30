@@ -140,6 +140,14 @@ func (it *Item) SetAge(ticks int32) {
 	}
 }
 
+const savedForMobs = "Paper.CanMobPickup"
+
+// forMobs reports whether a mob may pick a thing up now, which plugins can forbid.
+func (it *Item) forMobs(e *entity.Entity) bool {
+	may, said := e.Extra.Bool(savedForMobs)
+	return it.Delay == 0 && it.Stack.Count > 0 && (may || !said)
+}
+
 func (it *Item) bind(s *Entities, l *tick.Level, id entity.ID) {
 	it.life = s.rooms[l.Index].itemLife(it.Stack.Item)
 	it.merge = func(*tick.Tick) { s.mergeItem(l, id) }

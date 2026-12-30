@@ -9,7 +9,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
-	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -460,15 +459,17 @@ func randomOre(l *level, p pos, s state) {
 
 func idleUnlit(l *level, _ pos, s state) bool { return !l.b.table.Is(s, block.Lit) }
 
-// teleportEgg moves a dragon egg to a free place near.
+// teleportEgg moves a dragon egg to a free place near, from 26.1 on only to one with something below it.
 func (l *level) teleportEgg(p pos, s state) {
-	r := l.b.rand
+	r, floats := l.b.rand, l.b.data.ID("minecraft:item", "minecraft:golden_dandelion") == registry.None
 	for range 1000 {
-		to := block.Add(p, r.Int32N(16)-r.Int32N(16), r.Int32N(8)-r.Int32N(8), r.Int32N(16)-r.Int32N(16))
-		if !l.air(to) || !l.loaded(to) || !l.inside(to) {
+		x, y, z := r.Int32N(16)-r.Int32N(16), r.Int32N(8)-r.Int32N(8), r.Int32N(16)-r.Int32N(16)
+		to := block.Add(p, x, y, z)
+		if !l.air(to) || !l.loaded(to) || !l.inside(to) || !floats && l.air(block.Next(to, geom.Down)) {
 			continue
 		}
 		if l.b.env.Listener.Flowing(l.place(p, s), to, geom.Down) && l.get(p) == s {
+			l.happen(p, "PARTICLES_DRAGON_EGG_TELEPORT", (x+16)<<16|(y+8)<<8|(z+16), 0)
 			l.set(to, s, 0)
 			l.remove(p, 0)
 		}
@@ -550,20 +551,20 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 		if !l.b.env.Listener.Shearing(c.By, l.place(p, s), c.Stack, c.Off, &drops) || l.get(p) != s {
 			return refused
 		}
-		l.sound(p, l.b.sounds.HiveShear, 1, 1, 0)
+		l.soundAt(c.By.Body().Body.Pos, l.b.sounds.HiveShear, 1, 1, 0)
 		l.scatter(p, drops)
 		l.wearOut(c, 1)
 	case k.bottle:
 		if !l.swapFor(c, one(k.honeyBottle)) {
 			return refused
 		}
-		l.sound(p, l.b.sounds.BottleFill, 1, 1, 0)
+		l.soundAt(c.By.Body().Body.Pos, l.b.sounds.BottleFill, 1, 1, c.By.Body().ID)
 	default:
 		return passed
 	}
 	l.set(p, l.b.table.With(s, block.Honey, 0), notify)
-	if !l.smoky(p) {
-		l.emptyHive(p, s, l.entity(p), c.By.Body())
+	if e := l.entity(p); len(beesIn(e)) > 0 && !l.smoky(p) {
+		l.emptyHive(p, s, e, c.By.Body())
 		l.b.env.Beings.AngerBees(l.Level, p)
 	}
 	return done
@@ -577,19 +578,8 @@ func (l *level) combs(p pos, tool item.Stack) bool {
 	}
 	l.sound(p, l.b.sounds.HiveShear, 1, 1, 0)
 	l.scatter(p, l.rolled(p, "minecraft:harvest/beehive", tool, s))
-	l.drained(p, s)
+	l.tapHive(p, s)
 	return true
-}
-
-// drained takes the honey out of a hive for a dispenser. Its bees come out, but are angry at nobody.
-func (l *level) drained(p pos, s state) {
-	l.set(p, l.b.table.With(s, block.Honey, 0), notify)
-	if e := l.entity(p); l.beesFly() {
-		for _, x := range beesIn(e) {
-			l.letOut(e, x.(*nbt.Compound), nil, block.Next(p, l.b.table.Facing(s)))
-		}
-		l.changed(p)
-	}
 }
 
 func feedRooted(l *level, p pos, _ state, by Player) bool {

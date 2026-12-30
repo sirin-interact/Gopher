@@ -410,13 +410,14 @@ func (s *Screen) Creative(m in.CreativeSlot) {
 	if !s.player.Creative() || x.Count > s.book.Items.StackSize(x) {
 		return
 	}
+	short := s.book.Items.Shorten(x, s.Books.Texts)
 	if at := int(m.Slot); at > ownResult && at < len(s.own.Slots) {
 		slot := &s.own.Slots[at]
-		slot.Inv.Set(slot.Index, x)
+		slot.Inv.Set(slot.Index, short)
 		s.own.seen.slots[at], s.own.seen.wrong[at] = x, false
 	} else if at < 0 && !x.Empty() && s.drops < creativeDrops*creativeDropWait {
 		s.drops += creativeDropWait
-		s.player.Drop(x)
+		s.player.Drop(short)
 	}
 }
 

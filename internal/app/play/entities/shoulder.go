@@ -16,7 +16,9 @@ const (
 	shoulderFall = 0.75 // blocks
 
 	shoulderHeight         = 0.7
-	shoulderRests          = 20 // ticks after landing in which nothing makes a parrot leave
+	shoulderCalls          = 200  // one of so many ticks a parrot is heard there
+	shoulderErrs           = 1000 // one of so many of its calls is that of a monster that is not there
+	shoulderRests          = 20   // ticks after landing in which nothing makes a parrot leave
 	shoulderPause  key.Key = "gopher:shoulder"
 )
 
@@ -51,11 +53,28 @@ func (s *Entities) tickShoulders(*tick.Tick) {
 			if name, _ := c.String("id"); canonical(name) == "minecraft:parrot" {
 				look = number(c, parrotLook, 0)
 			}
-			p.SetInt(slots[i], look)
+			if p.SetInt(slots[i], look); look >= 0 && s.rand.Int32N(shoulderCalls) == 0 {
+				if quiet, _ := c.Bool("Silent"); !quiet {
+					s.shoulderSings(p)
+				}
+			}
 		}
 	}
 	clear(turn)
 	s.turn = turn[:0]
+}
+
+// shoulderSings lets a player and those around it hear a parrot that sits on it. Half of the calls are those of monsters close by.
+func (s *Entities) shoulderSings(p *Player) {
+	name, volume, r, mimics := key.Key("minecraft:entity.parrot.ambient"), float32(1), s.roomOf(p.Entity), &s.mimics
+	if r.difficulty != peaceful && len(mimics.all) > 0 {
+		if near := mimics.around(s, r, p.Body.Box(), s.rand.Int32N); near != "" && s.rand.Int32N(2) == 0 {
+			name, volume = near, parrotMocks
+		} else if s.rand.Int32N(shoulderErrs) == 0 {
+			name = mimics.all[s.rand.IntN(len(mimics.all))]
+		}
+	}
+	s.play(p.Entity, name, volume, s.voice(), true)
 }
 
 // shoulderBears reports whether a parrot may land on a player. Workers ask it, too.
