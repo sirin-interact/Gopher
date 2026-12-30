@@ -119,9 +119,9 @@ func ironGolemStrikes(s *Entities, e *entity.Entity, m *Mob, _ *entity.Entity) f
 	return power/2 + float32(s.rand.Int32N(int32(power)))
 }
 
-func ironGolemLifts(s *Entities, _ *entity.Entity, _ *Mob, victim *entity.Entity) {
+func ironGolemLifts(s *Entities, e *entity.Entity, _ *Mob, victim *entity.Entity) {
 	if up := ironGolemLift * (1 - LivingOf(victim).Value(s.known.steadiness)); up > 0 {
-		s.SetVelocity(victim, plus(victim.Body.Vel, geom.Vec3{Y: up}))
+		s.Fling(victim, e, ShovedByHit, up, geom.Vec3{Y: up})
 	}
 }
 

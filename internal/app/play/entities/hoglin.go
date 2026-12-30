@@ -131,9 +131,7 @@ func hoglinFlings(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) 
 	}
 	side := force * (hoglinPushLeast + s.rand.Float64()*hoglinPushMore) / n
 	push := geom.Vec3{X: x * side, Y: force * s.rand.Float64() * hoglinLift, Z: z * side}
-	if push, ok := s.env.Listener.Shoving(victim, e, ShovedByHit, force, push); ok && alive(victim) {
-		s.SetVelocity(victim, plus(victim.Body.Vel, push))
-	}
+	s.Fling(victim, e, ShovedByHit, force, push)
 }
 
 // hoglinBlow is half of the damage of its kind, and up to nearly as much as all of it by chance.

@@ -158,8 +158,9 @@ func (s *Service) touchDragon(l *land, e *entity.Entity, phase int32) {
 		if far := length(way); far > 0 {
 			way = times(way, min(dragonGust/far, dragonHurls)/far)
 		}
+		force := length(way)
 		way.Y = dragonLifts
-		ents.SetVelocity(o, plus(o.Body.Vel, way))
+		ents.Fling(o, e, entities.ShovedAside, force, way)
 	}
 	for _, o := range s.dragonVictims(l, front) {
 		if !s.lives(l, e) {
