@@ -1,6 +1,9 @@
 package entities
 
 import (
+	"fmt"
+	"math"
+	"math/rand/v2"
 	"reflect"
 	"slices"
 	"testing"
@@ -87,4 +90,65 @@ func TestNothingHappensToMostPlayers(t *testing.T) {
 		at := blockAt(p.Body.Pos)
 		b.blocks.Put(at.X, at.Y, at.Z, "water")
 	})
+}
+
+// TestNearestOfManyPlayers compares what beings know of the players around their region with a look at all of them.
+func TestNearestOfManyPlayers(t *testing.T) {
+	b, _ := newPlain(t)
+	r := rand.New(rand.NewPCG(8, 8))
+	at := func() geom.Vec3 {
+		return geom.Vec3{X: r.Float64()*(herdRegionsX*64-2) + 1, Y: 57 + r.Float64()*60, Z: r.Float64()*(herdRegionsZ*64-2) + 1}
+	}
+	k, asked, close := animal("cow", 1, 1, 1, ""), 0, 0
+	k.goals = nil
+	k.act = func(t *thought) {
+		for _, reach := range []float64{10, nearSight, 100} {
+			var want, got []*Player
+			for _, p := range t.w.room.players {
+				if p.Mode != Spectator && !p.Dead() && between(p.Body.Pos, t.e.Body.Pos) <= reach*reach {
+					want = append(want, p)
+				}
+			}
+			for _, h := range t.w.humans(reach) {
+				if p := t.w.room.players[h.who]; between(h.at, t.e.Body.Pos) <= reach*reach {
+					got = append(got, p)
+				}
+			}
+			if !slices.Equal(got, want) {
+				b.t.Fatalf("%d players within %v blocks, want %d", len(got), reach, len(want))
+			}
+			close += len(want)
+		}
+		var want *Player
+		most := math.Inf(1)
+		for _, p := range t.w.room.players {
+			if d := between(p.Body.Pos, t.e.Body.Pos); d < most && p.Mode != Spectator && !p.Dead() {
+				want, most = p, d
+			}
+		}
+		if p, far := t.nearest(); p != want || far != most {
+			b.t.Fatalf("the nearest player is %v away, want %v", math.Sqrt(far), math.Sqrt(most))
+		}
+		asked++
+	}
+	b.teach("cow", k)
+	for range 300 {
+		b.Spawn(b.level, b.Types.ID("minecraft:cow"), at(), Summoned)
+	}
+	for i := range 60 {
+		p, _ := b.join(fmt.Sprint("Player", i), 0, 0, 0)
+		b.Move(p.Entity, Place{Level: b.level, Pos: at()})
+		if i%10 == 0 {
+			b.SetMode(p, Spectator)
+		}
+		if i%10 == 1 {
+			b.SetHealth(p.Entity, 0)
+		}
+		if i%20 == 19 {
+			b.pass(1)
+		}
+	}
+	if asked < 500 || close == 0 {
+		t.Errorf("only %d beings were asked, %d players were close", asked, close)
+	}
 }

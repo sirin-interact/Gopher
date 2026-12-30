@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x4fefd4a1b94997ef
+const Schema uint64 = 0xf41ccc1db8af1753
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -911,6 +911,42 @@ func readUsage(args *msg.Reader) (v plugapi.Usage) {
 	return v
 }
 
+func writePain(res *msg.Writer, v plugapi.Pain) {
+	res.I32(v.Type)
+	res.I32(v.By)
+	res.I32(v.Direct)
+	writeOpt(res, v.At, writeLoc)
+	res.F32(v.Amount)
+	res.F32(v.Fallen)
+}
+
+func readPain(args *msg.Reader) (v plugapi.Pain) {
+	v.Type = args.I32()
+	v.By = args.I32()
+	v.Direct = args.I32()
+	v.At = readOpt(args, readLoc)
+	v.Amount = args.F32()
+	v.Fallen = args.F32()
+	return v
+}
+
+func writeFight(res *msg.Writer, v plugapi.Fight) {
+	res.Bool(v.Hurting)
+	res.Bool(v.Fighting)
+	res.I32(v.Ticks)
+	res.I32(v.Last)
+	writeList(res, v.Pains, writePain)
+}
+
+func readFight(args *msg.Reader) (v plugapi.Fight) {
+	v.Hurting = args.Bool()
+	v.Fighting = args.Bool()
+	v.Ticks = args.I32()
+	v.Last = args.I32()
+	v.Pains = readList(args, 21, readPain)
+	return v
+}
+
 func writeDeathCry(res *msg.Writer, v plugapi.DeathCry) {
 	res.Bool(v.Plays)
 	res.Str(v.Name)
@@ -1021,7 +1057,7 @@ func readClientSettings(args *msg.Reader) (v plugapi.ClientSettings) {
 	return v
 }
 
-var ops = [951]Op{
+var ops = [962]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -1300,6 +1336,8 @@ var ops = [951]Op{
 	901: {Name: "server.ruleDefault", Thread: Sync, Oneway: false, run: opServerRuleDefault},
 	910: {Name: "server.words", Thread: Free, Oneway: false, run: opServerWords},
 	950: {Name: "server.sizes", Thread: Free, Oneway: false, run: opServerSizes},
+	960: {Name: "entity.fight", Thread: Main, Oneway: false, run: opEntityFight},
+	961: {Name: "entity.setFight", Thread: Main, Oneway: false, run: opEntitySetFight},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -4659,6 +4697,30 @@ func opServerSizes(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	}
 	writeList(res, ret, (*msg.Writer).F64)
 	return nil
+}
+
+func opEntityFight(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.EntityFight(id)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeFight(res, ret)
+	return nil
+}
+
+func opEntitySetFight(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, pains := args.I32(), readList(args, 21, readPain)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.EntitySetFight(id, pains)
+	res.Reset()
+	return err
 }
 
 const (

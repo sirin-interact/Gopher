@@ -128,6 +128,7 @@ class HostTest {
                 () -> assertEquals(List.of("true", "false"), run.results("command")),
                 () -> assertEquals(List.of("true"), run.checks("stopping")),
                 () -> assertEquals(List.of("0"), run.results("threads")),
+                () -> assertTrue(run.logged("Nobody sees the command fragile")),
                 () -> assertEquals("false", run.results("as").get(1), "whether a player finds a command that is not for him"),
                 () -> assertTrue(run.logged("Could not pass event PlayerJoinEvent to PlainPlugin v1.0")),
                 () -> assertTrue(run.logged("[missing] org.bukkit.Server#getInitialEnabledPacks()Ljava/util/List; [PlainPlugin at")));
@@ -171,7 +172,7 @@ class HostTest {
                 () -> assertTrue(nodes.stream().anyMatch(node -> node.contains("name=plainplugin:plain,"))),
                 () -> assertTrue(nodes.stream().anyMatch(node ->
                         node.contains("name=count") && node.contains("minimum=1.0, maximum=5.0"))),
-                () -> assertFalse(nodes.stream().anyMatch(node -> node.contains("name=secret"))),
+                () -> assertFalse(nodes.stream().anyMatch(node -> node.contains("name=secret") || node.contains("name=fragile"))),
                 () -> assertFalse(nodes.stream().anyMatch(node -> node.contains("gopher:callback"))));
     }
 

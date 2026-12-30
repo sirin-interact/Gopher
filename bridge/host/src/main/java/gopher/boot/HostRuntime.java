@@ -8,7 +8,6 @@ import gopher.boot.registry.RegistryCatalog;
 import gopher.boot.registry.WarmUp;
 import gopher.command.ClickCallbacks;
 import gopher.command.CommandHub;
-import gopher.command.CommandErrors;
 import gopher.command.HostClasses;
 import gopher.command.RemovableNodes;
 import gopher.command.HostHelpMap;
@@ -113,7 +112,6 @@ public final class HostRuntime {
         Synthesizer synthesizer = context.synthesizer();
         RegistryCatalog.install(context);
         HostClasses.install(synthesizer);
-        CommandErrors.install();
         PluginHost.install(synthesizer);
         RemovedMembers.install(synthesizer);
         synthesizer.register(ClassSpec.named(HostServer.CLASS_NAME).extending(context.serverBase())

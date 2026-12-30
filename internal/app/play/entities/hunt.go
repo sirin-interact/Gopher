@@ -205,11 +205,12 @@ func (t *thought) picksPlayer(sight float64, when func(*thought) bool, fits func
 	}
 	var best *entity.Entity
 	most := math.Inf(1)
-	for _, p := range t.w.room.players {
-		d := between(p.Body.Pos, t.b.Pos)
+	for _, g := range t.w.humans(sight) {
+		d := between(g.at, t.b.Pos)
 		if d >= most || d > sight*sight {
 			continue
 		}
+		p := t.w.room.players[g.who]
 		if reach := max(sight*t.visible(p), leastSight); d <= reach*reach && t.fair(p.Entity) != nil && fits(t, p) {
 			best, most = p.Entity, d
 		}

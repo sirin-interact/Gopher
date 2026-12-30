@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import org.bukkit.Material;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.block.data.type.PointedDripstone;
 
 /** Makes block data from the ids the core uses and from the text plugins use. */
 public final class BlockForms {
@@ -31,8 +32,9 @@ public final class BlockForms {
         return ((HostBlockData) data).state();
     }
 
+    /** The API gives dripstone a more general type since there are other spikes. Plugins still ask for its own one. */
     static HostBlockData create(BlockKind kind, int state, Set<String> named) {
-        Class<?> type = kind.dataType();
+        Class<?> type = kind.name().equals("minecraft:pointed_dripstone") ? PointedDripstone.class : kind.dataType();
         Supplier<Object> factory = FACTORIES.get(type);
         if (factory == null) {
             Class<?> implementation = HostContext.current().synthesizer().familyMember(

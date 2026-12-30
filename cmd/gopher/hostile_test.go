@@ -766,6 +766,6 @@ func testSpoiltFiles(t *testing.T, k *kit) {
 	r.command("kill @e[type=armor_stand]")
 	r.says("Killed Armor Stand")
 	r.command("kill @e[type=item]")
-	r.says("Killed Item")
+	r.says("Killed ") // the answer has the name of the stack
 	r.stop()
 }

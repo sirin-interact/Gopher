@@ -17,11 +17,13 @@ import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassHierarchyResolver;
 import java.lang.classfile.ClassHierarchyResolver.ClassHierarchyInfo;
 import java.lang.classfile.ClassModel;
+import java.lang.classfile.ClassTransform;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.CodeElement;
 import java.lang.classfile.MethodModel;
 import java.lang.classfile.MethodTransform;
 import java.lang.classfile.Opcode;
+import java.lang.classfile.Superclass;
 import java.lang.classfile.TypeKind;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.FieldRefEntry;
@@ -76,6 +78,8 @@ public final class Relinker {
     private static final String CONSTANT_LOOKUP = "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;";
     private static final String LOOKUP = "java/lang/invoke/MethodHandles$Lookup";
     private static final List<String> GETTERS = List.of("unreflectGetter", "findGetter");
+    private static final String URL_LOADER = "java/net/URLClassLoader";
+    private static final ClassDesc MODULE_LOADER = descOf(ModuleLoader.class);
     private static final String MATERIAL_DESCRIPTOR = "L" + MATERIAL + ";";
     private static final String OLD_DATA = "org/bukkit/material/";
     private static final String OLD_COMMAND_MAP = "(Lorg/bukkit/Server;)V";
@@ -237,6 +241,8 @@ public final class Relinker {
                             code.checkcast(CD_ENUM); // the method is for enums of any kind and gives away what it has found
                         }
                     }));
+                } else if (hasInternals && element instanceof Superclass parent && parent.superclassEntry().asInternalName().equals(URL_LOADER)) {
+                    type.withSuperclass(MODULE_LOADER);
                 } else {
                     type.with(element);
                 }
@@ -305,6 +311,9 @@ public final class Relinker {
         public ClassHierarchyInfo getClassInfo(ClassDesc type) {
             String descriptor = type.descriptorString();
             String name = descriptor.substring(1, descriptor.length() - 1);
+            if (type.equals(MODULE_LOADER)) {
+                return ClassHierarchyInfo.ofClass(ClassDesc.ofInternalName(URL_LOADER));
+            }
             ClassInfo info = index.find(name);
             info = info == null ? ownClass(name) : info;
             if (info == null) {
@@ -368,7 +377,7 @@ public final class Relinker {
                     }
                 } else if (entry instanceof MemberRefEntry member) {
                     changed |= ApiNames.isApi(member.owner().asInternalName()) ? needsWork(member)
-                            : readsHandle(member) || isOfficialTick(member) || looksForNames(member) || asksJava(member);
+                            : readsHandle(member) || makesLoader(member) || isOfficialTick(member) || looksForNames(member) || asksJava(member);
                 } else if (entry instanceof Utf8Entry text) { // also those that only read a field of this type
                     enumSet |= text.stringValue().contains(ENUM_SET);
                 }
@@ -389,6 +398,11 @@ public final class Relinker {
             boolean reflected = owner.equals(FIELD) && member.name().equalsString("get")
                     || owner.equals(LOOKUP) && GETTERS.contains(member.name().stringValue());
             return (direct || reflected) && hasInternals;
+        }
+
+        /** What a plugin loads in its own way may read the same field. */
+        private boolean makesLoader(MemberRefEntry member) {
+            return hasInternals && member.owner().asInternalName().equals(URL_LOADER) && member.name().equalsString(ConstantDescs.INIT_NAME);
         }
 
         private boolean looksForNames(MemberRefEntry member) {
@@ -571,6 +585,10 @@ public final class Relinker {
                 code.new_(FORMER_MAP);
                 yield true;
             }
+            case NewObjectInstruction creation when hasInternals && creation.className().asInternalName().equals(URL_LOADER) -> {
+                code.new_(MODULE_LOADER);
+                yield true;
+            }
             case FieldInstruction access -> rewriteField(code, access);
             case InvokeInstruction call when legacy && passesMaterial(call.owner().asInternalName(),
                     call.name().stringValue(), call.type().stringValue()) -> rewriteOldCall(code, call, formerEnums, self);
@@ -578,6 +596,43 @@ public final class Relinker {
             case InvokeDynamicInstruction call -> rewriteReferences(code, call);
             default -> false;
         };
+    }
+
+    private static boolean rewriteHandle(CodeBuilder code, FieldInstruction access) {
+        boolean concernsUs = access.opcode() == Opcode.GETFIELD && access.owner().asInternalName().equals(CRAFT_STACK)
+                && access.name().equalsString(HANDLE);
+        if (concernsUs) {
+            code.invokestatic(BRIDGES, "handleOf", MethodTypeDesc.of(CD_Object, CD_Object)).checkcast(access.typeSymbol());
+        }
+        return concernsUs;
+    }
+
+    private static boolean rewriteLookup(CodeBuilder code, String owner, String name, MethodTypeDesc type) {
+        boolean isGetter = owner.equals(LOOKUP) && GETTERS.contains(name);
+        if (!isGetter && !(owner.equals(FIELD) && name.equals("get"))) {
+            return false;
+        }
+        code.invokestatic(HANDLES, isGetter ? "getter" : "read", type.insertParameterTypes(0, ClassDesc.ofInternalName(owner)));
+        return true;
+    }
+
+    /** A class that a plugin loads on its own, with nothing but the ways to what an item stack holds changed. */
+    static byte[] withHandles(byte[] classFile, ClassHierarchyResolver hierarchy) {
+        if (!ConstantPool.mentions(classFile, "CraftItemStack") || !ConstantPool.mentions(classFile, HANDLE)) {
+            return classFile;
+        }
+        ClassFile files = ClassFile.of(ClassFile.ClassHierarchyResolverOption.of(hierarchy));
+        return files.transformClass(files.parse(classFile), ClassTransform.transformingMethodBodies((code, element) -> {
+            boolean done = switch (element) {
+                case FieldInstruction access -> rewriteHandle(code, access);
+                case InvokeInstruction call when call.opcode() == Opcode.INVOKEVIRTUAL -> rewriteLookup(code,
+                        call.owner().asInternalName(), call.name().stringValue(), call.typeSymbol());
+                default -> false;
+            };
+            if (!done) {
+                code.with(element);
+            }
+        }));
     }
 
     private boolean rewriteField(CodeBuilder code, FieldInstruction access) {
@@ -588,8 +643,7 @@ public final class Relinker {
             code.getstatic(CD_MATERIAL, "LEGACY_" + name, CD_MATERIAL);
             return true;
         }
-        if (access.opcode() == Opcode.GETFIELD && owner.equals(CRAFT_STACK) && name.equals(HANDLE)) {
-            code.invokestatic(BRIDGES, "handleOf", MethodTypeDesc.of(CD_Object, CD_Object)).checkcast(access.typeSymbol());
+        if (rewriteHandle(code, access)) {
             return true;
         }
         boolean concernsUs = access.opcode() == Opcode.GETSTATIC && ApiNames.isApi(owner)
@@ -684,17 +738,13 @@ public final class Relinker {
             return true;
         }
         switch (owner) {
-            case LOOKUP -> {
-                if (hasInternals && GETTERS.contains(name)) {
-                    code.invokestatic(HANDLES, "getter", type.insertParameterTypes(0, ClassDesc.ofInternalName(LOOKUP)));
-                    return true;
-                }
-                return false;
+            case LOOKUP, FIELD -> {
+                return hasInternals && rewriteLookup(code, owner, name, type);
             }
-            case FIELD -> {
-                boolean concernsUs = name.equals("get") && hasInternals;
+            case URL_LOADER -> {
+                boolean concernsUs = hasInternals && call.opcode() == Opcode.INVOKESPECIAL && name.equals(ConstantDescs.INIT_NAME);
                 if (concernsUs) {
-                    code.invokestatic(HANDLES, "read", type.insertParameterTypes(0, ClassDesc.ofInternalName(FIELD)));
+                    code.invokespecial(MODULE_LOADER, name, type);
                 }
                 return concernsUs;
             }

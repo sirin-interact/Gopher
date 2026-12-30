@@ -42,12 +42,14 @@ func shunsPlayers(rank int8, reach, slow, fast float64, who func(t *thought, p *
 		}
 		var feared *Player
 		most := math.Inf(1)
-		for _, p := range t.w.room.players {
-			d := between(p.Body.Pos, t.b.Pos)
-			if d > reach*reach || d >= most || p.Dead() || p.Mode == Creative || p.Mode == Spectator || who != nil && !who(t, p) {
+		for _, g := range t.w.humans(reach) {
+			d := between(g.at, t.b.Pos)
+			if d > reach*reach || d >= most {
 				continue
 			}
-			feared, most = p, d
+			if p := t.w.room.players[g.who]; p.Mode != Creative && (who == nil || who(t, p)) {
+				feared, most = p, d
+			}
 		}
 		if feared == nil || !t.mayLook() {
 			return false

@@ -12,6 +12,7 @@ import gopher.value.persistent.DataContainer;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -37,6 +38,7 @@ public abstract class HostBlockState implements BlockState, Fields {
     private int[] offset = NOWHERE;
     private BlockData data;
     private Compound tile;
+    private UnaryOperator<Compound> twin;
     /** The type of that block entity. */
     private String kind;
     private boolean snapshot = true;
@@ -57,7 +59,15 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     /** What the block entity saves, or null for a block without one. */
     public final Compound tile() {
+        if (twin != null) {
+            tile = twin.apply(tile);
+        }
         return tile;
+    }
+
+    /** Somebody has the content in another form, too, and may change it there. The function adds what is new. */
+    public final void twin(UnaryOperator<Compound> twin) {
+        this.twin = twin;
     }
 
     /** Replaces all of it. The world changes with the next update. */
@@ -78,13 +88,13 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     @Override
     public final Object field(String name) {
-        Object value = tile == null ? null : tile.get(name);
+        Object value = tile() == null ? null : tile.get(name);
         return value == null ? Compound.EMPTY : value;
     }
 
     @Override
     public final void field(String name, Object value) {
-        Compound before = tile == null ? Compound.EMPTY : tile;
+        Compound before = tile() == null ? Compound.EMPTY : tile;
         tile = value instanceof Compound nothing && nothing.isEmpty() ? before.without(name) : before.with(name, value);
         if (!snapshot && hasPlace()) {
             saveTile();
@@ -93,7 +103,7 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     /** A plugin may have made another block of this copy, which cannot take what the old one had inside. */
     private void saveTile() {
-        if (tile == null || kind == null || !kind.equals(BlockStates.entityOf(data))) {
+        if (tile() == null || kind == null || !kind.equals(BlockStates.entityOf(data))) {
             return;
         }
         if (!PlannedBlock.keep(getWorld(), block.getX(), block.getY(), block.getZ(), tile)) {
@@ -260,12 +270,12 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     @Override
     public BlockState copy() {
-        return BlockStates.create(block, data.clone(), tile, true);
+        return BlockStates.create(block, data.clone(), tile(), true);
     }
 
     @Override
     public BlockState copy(Location to) {
-        return BlockStates.create(to.getBlock(), data.clone(), tile, true);
+        return BlockStates.create(to.getBlock(), data.clone(), tile(), true);
     }
 
     @Override
@@ -291,7 +301,7 @@ public abstract class HostBlockState implements BlockState, Fields {
     @Override
     public boolean equals(Object other) {
         return other instanceof HostBlockState state && state.data.equals(data)
-                && Objects.equals(state.block, block) && Objects.equals(state.tile, tile);
+                && Objects.equals(state.block, block) && Objects.equals(state.tile(), tile());
     }
 
     @Override

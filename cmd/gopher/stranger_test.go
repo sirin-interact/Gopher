@@ -49,6 +49,7 @@ func testStranger(t *testing.T, k *kit) {
 	r.says("CHECK attribute=3.0 true")
 	r.says("CHECK creature=true HostMob Cow")
 	r.says("CHECK hurt=true 6.0")
+	r.says("CHECK fight=4.0 generic true false 2 9.0 0")
 	r.says("CHECK item=STONE 10")
 	r.says("CHECK features=true")
 	r.says("CHECK lookup=Cow true")

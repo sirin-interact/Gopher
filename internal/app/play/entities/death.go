@@ -188,6 +188,15 @@ func (s *Entities) NameOf(e *entity.Entity) text.Text {
 	return s.TypeName(e)
 }
 
+// Titled is what messages call somebody, with what its team adds to the name.
+func (s *Entities) Titled(e *entity.Entity) text.Text {
+	name := s.NameOf(e)
+	if s.env.Title != nil {
+		return s.env.Title(e, name)
+	}
+	return name
+}
+
 // TypeName is what a being is called that has no name of its own.
 func (s *Entities) TypeName(e *entity.Entity) text.Text {
 	name := "entity." + dotted(string(s.Types.Info(e.Type).Key))
@@ -211,8 +220,23 @@ func dotted(name string) string {
 	return string(b)
 }
 
+// lastBlow is what a message names as the reason of a death. A plugin may have ended a life without any, after a fight.
+func (s *Entities) lastBlow(e *entity.Entity, l *Living, src Source) Source {
+	pains, _, _ := l.Fight(e)
+	if len(pains) == 0 || src.By != nil || src.Type != s.Damage(anything).Type {
+		return src
+	}
+	last, ents := pains[len(pains)-1], s.roomOf(e).ents
+	by, direct := ents.ByID(last.By), ents.ByID(last.Direct)
+	if last.By != 0 && by == nil {
+		return src
+	}
+	return Source{Type: last.Type, By: by, Direct: direct, At: last.At}
+}
+
 func (s *Entities) deathMessage(e *entity.Entity, l *Living, src Source) text.Text {
-	h, victim := s.hurtOf(src.Type), s.NameOf(e)
+	src = s.lastBlow(e, l, src)
+	h, victim := s.hurtOf(src.Type), s.Titled(e)
 	if h.fallMessage && l.fellFrom > highDrop {
 		return translate("death.fell.accident.generic", victim)
 	}
@@ -223,16 +247,16 @@ func (s *Entities) deathMessage(e *entity.Entity, l *Living, src Source) text.Te
 	}
 	if by == nil {
 		if by = s.culprit(e, l); by != nil {
-			return translate(name+".player", victim, s.NameOf(by))
+			return translate(name+".player", victim, s.Titled(by))
 		}
 		return translate(name, victim)
 	}
 	if src.By != nil && LivingOf(by) != nil {
 		if title, _ := s.component(held(by), "minecraft:custom_name"); held(by).Count > 0 && title != nil {
-			return translate(name+".item", victim, s.NameOf(by), translate("chat.square_brackets", text.Text{Value: title}))
+			return translate(name+".item", victim, s.Titled(by), translate("chat.square_brackets", text.Text{Value: title}))
 		}
 	}
-	return translate(name, victim, s.NameOf(by))
+	return translate(name, victim, s.Titled(by))
 }
 
 const mostSpawnTries = 1024

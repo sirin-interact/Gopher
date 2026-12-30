@@ -675,10 +675,10 @@ func (a *API) setHealth(e *entity.Entity, l *entities.Living, v float64) error {
 	switch {
 	case v < 0 || v > most:
 		return fmt.Errorf("%w: health must be between 0 and %v, not %v", ErrArgument, most, v)
-	case l.Dead():
+	case l.Final():
 		return fmt.Errorf("%w: it is dead", ErrState)
 	case v == 0:
-		a.game.Entities.Die(e)
+		a.game.Entities.Die(e) // nothing happens to the dead
 	default:
 		a.game.Entities.SetHealth(e, float32(v))
 	}

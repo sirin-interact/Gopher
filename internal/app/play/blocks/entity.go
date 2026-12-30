@@ -293,7 +293,7 @@ func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compou
 	if was != nil {
 		was.retire()
 		if now, ok := e.Data.(*Storage); ok {
-			now.viewers = was.viewers
+			now.viewers, now.held, now.user = was.viewers, was.held, was.user
 		}
 	}
 	if d, ok := e.Data.(*commandData); ok && d.always && !d.powered {

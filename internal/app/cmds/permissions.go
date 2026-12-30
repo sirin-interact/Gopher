@@ -6,6 +6,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/sirin-interact/gopher/internal/domain/command"
 )
 
 // Permissions are the entries of permissions.yml. They decide while no permission plugin does.
@@ -133,8 +135,14 @@ func (p *Permissions) May(have, need int, name string) bool {
 	if value, set := p.Lookup(have > 0, name); set {
 		return value
 	}
+	if p != nil && forOperators[name] {
+		need = max(need, command.Moderator)
+	}
 	if p != nil && p.Flat {
 		return need <= 0 || have > 0
 	}
 	return have >= need
 }
+
+// forOperators are commands that everybody may use in the game, but only operators on Paper.
+var forOperators = map[string]bool{"minecraft.command.list": true, "minecraft.command.random": true}

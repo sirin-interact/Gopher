@@ -120,6 +120,8 @@ var outVectors = []struct {
 	{"minecraft:explode [silent]", "explode", &out.Explosion{At: origin, Radius: 4, Particle: registry.None, Sound: registry.None}, "3ff0000000000000400000000000000040080000000000004080000000000000000000"},
 	{"", "explode", &out.Explosion{At: origin, Radius: 4, Blocks: 12, Particle: 29, Sound: 501},
 		"3ff000000000000040000000000000004008000000000000" + "40800000" + "0000000c" + "011d" + "01f603" + "00"},
+	{"", "explode", &out.Explosion{At: origin, Radius: 4, Blocks: 12, Particle: 29, Sound: 501, Debris: true},
+		"3ff000000000000040000000000000004008000000000000" + "40800000" + "0000000c" + "011d" + "01f603" + "02" + "45" + "3f0000003f80000001" + "48" + "3f8000003f80000001"},
 	{"", "level_particles", &out.Particles{Type: 40, Force: true, At: origin, Spread: [3]float32{0.1, 0.2, 0.3}, Speed: 0.5, Count: 10},
 		"280100" + "3ff000000000000040000000000000004008000000000000" + "3dcccccd3e4ccccd3e99999a" + "3f0000003f0000003f000000" + "0a00"},
 	{"minecraft:sound [registered]", "sound", &out.Sound{ID: 1145, At: far, Entity: -1, Volume: 1, Pitch: 1, Seed: 7}, "fa08000000000c00000200ffffffec3f8000003f8000000000000000000007"},

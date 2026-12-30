@@ -274,9 +274,11 @@ func (t *thought) sulfurTempted(x *SulfurCube) {
 		}
 		return st.Count > 0 && t.w.s.data.Tagged(itemTypes, sulfurMeals, st.Item)
 	}
-	for _, p := range t.w.room.players {
-		if d := between(p.Body.Pos, t.b.Pos); d < best && p.Mode != Spectator && !p.Dead() && (likes(p.Gear[MainHand]) || likes(p.Gear[OffHand])) {
-			best, x.lure, x.tempted = d, p.Body.Pos, true
+	for _, g := range t.w.humans(reach) {
+		if d := between(g.at, t.b.Pos); d < best {
+			if p := t.w.room.players[g.who]; likes(p.Gear[MainHand]) || likes(p.Gear[OffHand]) {
+				best, x.lure, x.tempted = d, g.at, true
+			}
 		}
 	}
 	if t.m.Baby() || x.Wait > 0 || t.w.room.ents.Count(t.w.s.known.item) == 0 || !t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") {

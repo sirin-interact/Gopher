@@ -13,6 +13,7 @@ import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
+import gopher.value.meta.Metas;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.text.Texts;
 import io.netty.buffer.ByteBuf;
@@ -39,6 +40,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 /** Turns values of the API into those of the official classes and back. They meet in their stored form. */
 public final class Bridges {
     private static final MethodHandle OFFICIAL_FORM = officialForm();
+    private static final String PROFILE = "profile";
 
     private Bridges() {}
 
@@ -88,6 +90,26 @@ public final class Bridges {
 
     public static ItemMeta metaOf(Object stack) {
         return fromOfficial(stack).getItemMeta();
+    }
+
+    public static void setProfile(Object skull, Object profile) {
+        Metas.profile((ItemMeta) skull, profile);
+    }
+
+    /** The profile of a head, which some plugins only know as that of an account. */
+    static Object storedProfile(Object profile) {
+        Class<?> type = type("world.item.component.ResolvableProfile");
+        Object whole = type.isInstance(profile) ? profile : callStatic(type, "createResolved", profile);
+        Object tag = create(type("nbt.CompoundTag"));
+        call(tag, "put", PROFILE, store(constant(type, "CODEC"), whole));
+        return fromTag(tag).get(PROFILE);
+    }
+
+    static Object profileOf(ItemMeta skull) {
+        Compound patch = Metas.patchOf(skull);
+        Object stored = patch.get("minecraft:profile");
+        return stored == null ? null : parse(constant(type("world.item.component.ResolvableProfile"), "CODEC"),
+                call(toTag(Compound.of(PROFILE, stored)), "get", PROFILE));
     }
 
     /** Every stack of the API is one of ours inside. */

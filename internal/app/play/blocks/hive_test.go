@@ -202,3 +202,45 @@ func TestNotesAreHeard(t *testing.T) {
 		t.Error("a note is heard below a stone")
 	}
 }
+
+// A chest whose half goes or whose data is replaced shuts all the same when nobody looks into it any more.
+func TestLidsOfChangedChests(t *testing.T) {
+	for _, golem := range []bool{true, false} {
+		for _, what := range []string{"data", "left", "right"} {
+			s := newScene(t).floor()
+			left, right := p3(1, 1, 3), p3(2, 1, 3)
+			s.put(left, "chest[facing=north,type=left]")
+			s.put(right, "chest[facing=north,type=right]")
+			l, by := s.l.Level, s.crowd.add("cow", geom.Vec3{X: 1, Y: 1, Z: 1})
+			if golem {
+				s.b.OpenChest(l, left, by, true)
+			} else {
+				s.b.Opened(l, left)
+			}
+			if s.l.peek(left).viewers != 1 || s.l.peek(right).viewers != 1 {
+				t.Fatal("the chest is not open")
+			}
+			switch what {
+			case "data":
+				for _, at := range []pos{left, right} {
+					s.b.SetEntityData(l, at, s.b.EntityData(l, at))
+				}
+			case "left":
+				s.put(left, "air")
+			case "right":
+				s.put(right, "air")
+			}
+			if s.run(10); golem {
+				s.b.OpenChest(l, left, by, false)
+			} else {
+				s.b.Closed(l, left)
+			}
+			s.run(10)
+			for _, at := range []pos{left, right} {
+				if d := s.l.peek(at); d != nil && d.viewers != 0 {
+					t.Errorf("golem %v, %s: %d still look into the chest at %v", golem, what, d.viewers, at)
+				}
+			}
+		}
+	}
+}

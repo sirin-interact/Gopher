@@ -320,6 +320,23 @@ type Usage struct {
 	Most   int64
 }
 
+type Pain struct {
+	Type   int32
+	By     int32
+	Direct int32
+	At     *Loc
+	Amount float32
+	Fallen float32
+}
+
+type Fight struct {
+	Hurting  bool
+	Fighting bool
+	Ticks    int32
+	Last     int32
+	Pains    []Pain
+}
+
 type Err uint8
 
 const (
@@ -1577,6 +1594,8 @@ type Core interface {
 	ServerRuleDefault(name string) (string, error)                                                                               // op 901, sync
 	ServerWords() ([]string, error)                                                                                              // op 910, free
 	ServerSizes() ([]float64, error)                                                                                             // op 950, free
+	EntityFight(id int32) (Fight, error)                                                                                         // op 960, main
+	EntitySetFight(id int32, pains []Pain) error                                                                                 // op 961, main
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -2033,3 +2052,5 @@ func (Unsupported) ServerUsage() (ret Usage, err error)              { return re
 func (Unsupported) ServerRuleDefault(string) (ret string, err error) { return ret, ErrUnsupported }
 func (Unsupported) ServerWords() (ret []string, err error)           { return ret, ErrUnsupported }
 func (Unsupported) ServerSizes() (ret []float64, err error)          { return ret, ErrUnsupported }
+func (Unsupported) EntityFight(int32) (ret Fight, err error)         { return ret, ErrUnsupported }
+func (Unsupported) EntitySetFight(int32, []Pain) error               { return ErrUnsupported }

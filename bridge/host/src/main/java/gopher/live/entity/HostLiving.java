@@ -17,6 +17,7 @@ import gopher.value.attribute.AttributeValues;
 import gopher.value.attribute.HostAttribute;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
+import io.papermc.paper.world.damagesource.CombatTracker;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -246,6 +247,11 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     private void damage(double amount, DamageType type, int source) {
         change(core -> core.entityDamage(getEntityId(), amount, Registries.DAMAGE.of(type), source));
+    }
+
+    @Override
+    public CombatTracker getCombatTracker() {
+        return new HostCombatTracker(this);
     }
 
     @Override

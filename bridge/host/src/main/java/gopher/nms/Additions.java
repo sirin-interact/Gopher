@@ -15,10 +15,13 @@ import java.lang.invoke.MethodHandle;
 import java.lang.reflect.Array;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import java.util.function.Consumer;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -32,6 +35,8 @@ import org.bukkit.inventory.EquipmentSlotGroup;
 
 /** Small methods that a real server has on top of the official ones. Most of them are shortcuts. */
 public final class Additions {
+    /** By the scoreboards of the API. */
+    private static final Map<Object, Object> BOARDS = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Class<?> STACK = type("world.item.ItemStack");
     private static final Class<?> PLAYER = type("server.level.ServerPlayer");
     private static final Class<?> LEVEL = type("server.level.ServerLevel");
@@ -254,9 +259,9 @@ public final class Additions {
         return player.getName() == null ? null : create(type("server.players.NameAndId"), id, player.getName());
     }
 
-    /** Teams of plugins that only exist in their packets. */
+    /** Teams of plugins that only exist in their packets. Plugins look there for those that they have made before. */
     public static Object board(Object scoreboard) {
-        return create(type("world.scores.Scoreboard"));
+        return BOARDS.computeIfAbsent(scoreboard, ignored -> create(type("world.scores.Scoreboard")));
     }
 
     // ---- threads ----

@@ -46,6 +46,19 @@ class GraftsTest {
     }
 
     @Test
+    void pluginsMayExtendTheClassesOfEntities() {
+        String craft = "org.bukkit.craftbukkit.entity.CraftPig";
+        byte[] closed = ClassFile.of().build(ClassDesc.of(craft), type -> type.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL));
+        Grafts grafts = new Grafts();
+        String form = "(Lorg/bukkit/craftbukkit/CraftServer;Lnet/minecraft/world/entity/animal/Pig;)V";
+        grafts.views(craft, Set.of(form));
+        ClassModel open = ClassFile.of().parse(grafts.graft(craft, closed));
+        assertEquals(ClassFile.ACC_PUBLIC, open.flags().flagsMask());
+        assertEquals(List.of("<init>" + form), open.methods().stream()
+                .map(method -> method.methodName().stringValue() + method.methodType().stringValue()).toList());
+    }
+
+    @Test
     void olderVersionsKeepTheirOwnNames() {
         Differences older = Differences.of("26.1.2");
         assertEquals(ROOT + "ChatFormatting", older.type(ROOT + "world.scores.TeamColor"));

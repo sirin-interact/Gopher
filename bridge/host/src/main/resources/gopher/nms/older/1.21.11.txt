@@ -4,6 +4,8 @@
 without net.minecraft.network.protocol.game.ServerboundAttackPacket
 without net.minecraft.world.item.ItemInstance
 without io.papermc.paper.world.saveddata.PaperLevelOverrides
+without net.minecraft.world.level.block.state.BlockState.is
+without net.minecraft.world.level.material.FluidState.is
 
 was net.minecraft.world.level.storage.SavedDataStorage net.minecraft.world.level.storage.DimensionDataStorage
 

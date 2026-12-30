@@ -175,6 +175,8 @@ func TestFormatVersions(t *testing.T) {
 		{`{"min_format": 129, "max_format": 129}`, formatVersion{129, 7}, true},
 		{`{"min_format": [129], "max_format": [129, 0]}`, formatVersion{129, 1}, false},
 		{`{"min_format": 128, "max_format": [129, 1]}`, formatVersion{129, 1}, true},
+		{`{"formats": [101.1, 900], "min_format": 101.1, "max_format": 900}`, formatVersion{101, 0}, true},
+		{`{"formats": {"min_inclusive": 107.1, "max_inclusive": 900}}`, formatVersion{106, 9}, false},
 		{`{"directory": "x"}`, formatVersion{129, 1}, false},
 	}
 	for _, c := range cases {

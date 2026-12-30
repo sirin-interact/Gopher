@@ -295,8 +295,8 @@ func hops(t *thought) {
 
 // squash hurts the players that a slime touches.
 func (t *thought) squash() {
-	for _, p := range t.w.room.players {
-		if t.reaches(p.Entity) && t.fair(p.Entity) != nil && t.sees(p.Entity) {
+	for _, g := range t.w.humans(nearSight) {
+		if p := t.w.room.players[g.who]; t.reaches(p.Entity) && t.fair(p.Entity) != nil && t.sees(p.Entity) {
 			t.plan(deed{do: strikes, other: p.ID})
 		}
 	}
@@ -443,8 +443,13 @@ func notices(rank int8) goal {
 	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Enderman)
 		if x.stared == 0 {
-			for _, p := range t.w.room.players {
-				if reach := stareReach * t.visible(p); between(p.Body.Pos, t.b.Pos) < reach*reach && t.fair(p.Entity) != nil && t.staredAt(p) {
+			for _, g := range t.w.humans(stareReach) {
+				d := between(g.at, t.b.Pos)
+				if d >= stareReach*stareReach {
+					continue
+				}
+				p := t.w.room.players[g.who]
+				if reach := stareReach * t.visible(p); d < reach*reach && t.fair(p.Entity) != nil && t.staredAt(p) {
 					x.stared, x.staring, x.angry = p.ID, startled, true
 					t.plan(deed{do: screams, name: "minecraft:entity.enderman.stare"})
 					break

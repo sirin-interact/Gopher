@@ -13,6 +13,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
@@ -25,6 +26,7 @@ import org.bukkit.block.BlockState;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.meta.SkullMeta;
 
 /** What the getHandle methods of the CraftBukkit classes and their counterparts in the official classes return. */
 public final class Handles {
@@ -50,6 +52,16 @@ public final class Handles {
 
     public static Object overworld(Object server) {
         return level(Bukkit.getWorlds().getFirst());
+    }
+
+    public static Iterable<Object> levels(Object server) {
+        return Bukkit.getWorlds().stream().map(Handles::level).toList();
+    }
+
+    /** Null when there is no such dimension. */
+    public static Object levelOf(Object server, Object key) {
+        return Bukkit.getWorlds().stream().map(Handles::level).filter(level -> Official.call(level, "dimension") == key)
+                .findFirst().orElse(null);
     }
 
     public static Object playerList(Object server) {
@@ -258,6 +270,9 @@ public final class Handles {
         if (target instanceof HostStack && field.getName().equals("handle")) {
             return Bridges.handleOf(target);
         }
+        if (target instanceof SkullMeta skull && field.getName().equals("profile")) {
+            return Bridges.profileOf(skull);
+        }
         try {
             return field.get(target);
         } catch (IllegalAccessException refusedToUs) {
@@ -309,5 +324,13 @@ public final class Handles {
 
     public static Object connectionOf(Object listener) {
         return Official.get(listener, "connection");
+    }
+
+    public static Set<String> channels(Object player) {
+        return ((Player) player).getListeningPluginChannels();
+    }
+
+    public static void step(Object effects, int step, Object place) {
+        Official.call(effects, "advanceStep", step);
     }
 }

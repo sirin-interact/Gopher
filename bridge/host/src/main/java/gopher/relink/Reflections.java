@@ -1,5 +1,6 @@
 package gopher.relink;
 
+import gopher.nms.Handles;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles.Lookup;
 import java.lang.invoke.MethodType;
@@ -160,7 +161,7 @@ public final class Reflections {
 
     public static MethodHandle findGetter(Lookup lookup, Class<?> owner, String name, Class<?> type)
             throws NoSuchFieldException, IllegalAccessException {
-        return lookup.findGetter(owner, field(owner, name, type), type);
+        return Handles.getter(lookup, owner, field(owner, name, type), type);
     }
 
     public static MethodHandle findSetter(Lookup lookup, Class<?> owner, String name, Class<?> type)

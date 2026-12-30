@@ -260,9 +260,11 @@ func happyTempted(rank int8, pace float64) goal {
 		if _, far := t.nearest(); far > sq(temptSight) {
 			return false
 		}
-		for _, p := range t.w.room.players {
-			if far := between(p.Body.Pos, t.b.Pos); far < best && holds(t, p) {
-				t.m.mind.feeder, best = p.ID, far
+		for _, g := range t.w.room.humans {
+			if far := between(g.at, t.b.Pos); far < best {
+				if p := t.w.room.players[g.who]; holds(t, p) {
+					t.m.mind.feeder, best = p.ID, far
+				}
 			}
 		}
 		return !math.IsInf(best, 1)

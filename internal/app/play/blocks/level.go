@@ -149,6 +149,9 @@ func (l *level) put(p pos, s state, how change, depth int) bool {
 	t := l.b.table
 	before, after := l.kind(old), l.kind(s)
 	if loses(before, after) {
+		if before.is(chest) {
+			l.splitLid(p, old)
+		}
 		if e := l.entity(p); e != nil {
 			if before.emptied != nil && how&sealed == 0 {
 				before.emptied(l, p, old)

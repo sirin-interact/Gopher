@@ -12,6 +12,7 @@ import gopher.live.entity.Spawner;
 import gopher.live.player.HostPlayer;
 import gopher.value.nbt.Compound;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -61,10 +62,31 @@ public final class Newcomers {
         Location at = new Location(world, (double) call(official, "getX"), (double) call(official, "getY"),
                 (double) call(official, "getZ"), (float) call(official, "getYRot"), (float) call(official, "getXRot"));
         HostEntity host = (HostEntity) Spawner.make(at, api, saved(official));
+        if (viewOf(official) instanceof HostEntity own) {
+            own.standFor(host);
+            host = own;
+        }
         host.official(official);
         set(official, "bukkitEntity", host);
         call(official, "setId", host.getEntityId());
         return host;
+    }
+
+    /** What the class of a plugin wants everybody to see, or null. */
+    private static Object viewOf(Object official) {
+        for (Class<?> each = official.getClass(); !each.getName().startsWith("net.minecraft."); each = each.getSuperclass()) {
+            if (Arrays.stream(each.getDeclaredMethods()).anyMatch(method -> method.getName().equals("getBukkitEntity"))) {
+                return call(official, "getBukkitEntity");
+            }
+        }
+        return null;
+    }
+
+    /** The constructor of a class that a plugin extends for its own entities. */
+    public static void view(Object view, Object server, Object official) {
+        if (view instanceof HostEntity host) {
+            host.official(official);
+        }
     }
 
     private static Compound saved(Object official) {

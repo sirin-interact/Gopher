@@ -209,6 +209,9 @@ func TestWindowsOfBlocks(t *testing.T) {
 			if view.View != number || view.Menu != menu(name) || err != nil || info.Kind != menus[name].kind || int(info.Size) != menus[name].slots {
 				t.Errorf("%s: view %+v of %+v, %v", name, view, info, err)
 			}
+			if info.At == nil || *info.At != r.here(1, 2, 3) {
+				t.Errorf("%s is at %+v", name, info.At)
+			}
 			if title := last[*out.OpenScreen](c).Title; translationOf(title) != "container."+table.title {
 				t.Errorf("%s is called %v", name, title)
 			}
