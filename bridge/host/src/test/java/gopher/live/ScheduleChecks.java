@@ -9,6 +9,7 @@ import static gopher.value.Check.same;
 
 import com.sun.management.OperatingSystemMXBean;
 import gopher.live.core.MemoryCore;
+import gopher.live.schedule.Schedulers;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryUsage;
@@ -33,6 +34,45 @@ import org.bukkit.scheduler.BukkitTask;
 /** Tasks of both kinds. */
 final class ScheduleChecks {
     private ScheduleChecks() {}
+
+    public static void asyncTimersCanOverlapAndCancel() throws Exception {
+        var schedulers = new Schedulers();
+        var first = new CountDownLatch(1);
+        var second = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var count = new AtomicInteger();
+        var server = Thread.currentThread();
+        try {
+            var ticks = schedulers.ticks();
+            var timer = ticks.runTaskTimerAsynchronously(Anybody.PLUGIN, () -> {
+                if (Thread.currentThread() == server) {
+                    return;
+                }
+                if (count.incrementAndGet() == 1) {
+                    first.countDown();
+                    try {
+                        release.await();
+                    } catch (InterruptedException stop) {
+                        Thread.currentThread().interrupt();
+                    }
+                } else {
+                    second.countDown();
+                }
+            }, 1, 1);
+            schedulers.tick();
+            holds(first.await(5, TimeUnit.SECONDS), "first timer run started");
+            schedulers.tick();
+            holds(second.await(5, TimeUnit.SECONDS), "a busy run did not prevent the next one");
+            timer.cancel();
+            holds(!ticks.isQueued(timer.getTaskId()), "cancelled timer is no longer queued");
+            holds(ticks.isCurrentlyRunning(timer.getTaskId()), "the first run is still active");
+            schedulers.tick();
+        } finally {
+            release.countDown();
+            schedulers.stop();
+        }
+        same(2, count.get());
+    }
 
     public static void tasksRepeatUntilTheyAreCancelled() {
         int[] runs = {0};
