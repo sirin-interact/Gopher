@@ -92,6 +92,10 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	if p.bring != nil {
 		p.bring(&a.At)
 	}
+	p.level, p.body.Body.Pos, p.body.Body.Rot = a.At.Level, a.At.Pos, a.At.Rot // plugins may ask from now on
+	if a.Force != nil {
+		a.Mode = a.Force(p)
+	}
 	s.events.Settling(p, &a.At)
 	p.body, p.level, p.mode, p.previous = a.Body, a.At.Level, a.Mode, a.Previous
 	p.refresh()
@@ -263,7 +267,7 @@ func (p *Player) Reconfigure() {
 	}
 	p.inbox.pause()
 	p.returns = true
-	p.s.leave(p, "Reconfiguring")
+	p.s.leave(p, "Reconfiguring", nil)
 	given := p.given
 	given.opening, given.channels = opening, p.channels
 	p.s.passes.give(p.profile.ID, p.link.Remote(), given)
@@ -274,8 +278,9 @@ func (p *Player) Reconfigure() {
 	}
 }
 
-// leave ends a session. The player is still online and in the world while plugins hear about it.
-func (s *Service) leave(p *Player, why string) {
+// leave ends a session. The player is still online and in the world while plugins hear about it. They may use a connection that is
+// open, so hangUp, which may be nil, has to wait for them.
+func (s *Service) leave(p *Player, why string, hangUp func()) {
 	if p.gone || p.leaving {
 		return
 	}
@@ -283,6 +288,9 @@ func (s *Service) leave(p *Player, why string) {
 	s.log.Infof("%s lost connection: %s", p.profile.Name, why)
 	message := coloured("yellow", "multiplayer.player.left", s.opt.NameOf(p))
 	s.events.Left(p, &message)
+	if hangUp != nil {
+		hangUp()
+	}
 	p.remove()
 	p.inbox.close(errGone)
 	p.cancel()

@@ -120,11 +120,14 @@ func newServer(t testing.TB, o Options) *Server {
 }
 
 type door struct {
+	opens  func(id string) bool
 	greet  func(context.Context, *port.Greeting) (bool, error)
 	status func(port.StatusQuery) port.StatusReply
 	admit  func(context.Context, port.LoginAttempt) (port.Admission, error)
 	visit  func(g port.Guest, again bool) port.Visit
 }
+
+func (d *door) Opens(id string) bool { return d.opens == nil || d.opens(id) }
 
 func (d *door) Status(_ context.Context, q port.StatusQuery) port.StatusReply { return d.status(q) }
 

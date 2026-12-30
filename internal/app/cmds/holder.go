@@ -139,7 +139,9 @@ func (c *Commands) entityHolder(e *entity.Entity) *holder {
 		if command.Size(data) > nbt.MaxSize {
 			return command.Fail(tooLarge)
 		}
-		return c.rewrite(e, old, data)
+		err = c.rewrite(e, old, data)
+		h.name[0] = c.nameOf(e) // which may be new
+		return err
 	}
 	return h
 }

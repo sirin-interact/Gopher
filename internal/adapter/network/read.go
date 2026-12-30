@@ -41,6 +41,9 @@ func (l *link) play(session *login.Session, door port.Door) {
 	if errors.Is(why, errBroken) {
 		l.Log.Warnf("%s: %v", session.Player.Profile.Name, why)
 	}
+	if l.tunnel != nil {
+		l.tunnel.Retire()
+	}
 	if inbox != nil {
 		inbox.Closed(why)
 	}

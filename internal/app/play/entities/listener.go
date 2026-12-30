@@ -135,6 +135,8 @@ type Hit struct {
 	// Done is told when a hit on a living being is over, also when a shield held off all of it. It hears nothing of hits that
 	// somebody refused, or of those on stands and things. Nil when nobody asks.
 	Done func(Harm)
+
+	layering
 }
 
 // Harm is what a hit was before armor, enchantments and effects count.

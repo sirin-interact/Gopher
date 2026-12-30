@@ -127,7 +127,7 @@ class PortTest {
         public void playerAdded(PlayerInfo info) {}
 
         @Override
-        public void entityGone(int id, Why why, EntityInfo last) {}
+        public void entityGone(int id, Why why, EntityInfo last, double health, double maxHealth) {}
 
         @Override
         public void done(long token, boolean ok) {

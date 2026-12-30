@@ -656,7 +656,10 @@ func (s spoils) Drops(_ *tick.Level, dst []item.Stack, b *Broken) []item.Stack {
 	return dst
 }
 func (s spoils) Roll(_ *tick.Level, dst []item.Stack, _ key.Key, _ *Broken) []item.Stack { return dst }
-func (spoils) Experience(_ item.Stack, points int32) int32                               { return points }
+func (s spoils) Entire(b *Broken) item.Stack {
+	return item.Stack{Item: s.d.BlockOf(b.State).Item, Count: int32(len(beesIn(b.Entity)))}
+}
+func (spoils) Experience(_ item.Stack, points int32) int32 { return points }
 
 type tools struct {
 	d    *registry.Data

@@ -20,6 +20,7 @@ const (
 	hiveShuns  = 400 // ticks for which bees stay away from a hive that was broken in smoke
 	hiveNight  = 4   // darkness from which on bees stay inside
 	smokeRises = 5   // blocks
+	hiveBorn   = 600 // ticks for which the first bees of a nest stay inside
 )
 
 // beesIn returns the bees inside of a hive, in the form in which they are saved.
@@ -31,6 +32,11 @@ func beesIn(e blockEntity) []any {
 		return list.Items
 	}
 	return nil
+}
+
+// beesFly reports whether bees leave a hive by themselves now.
+func (l *level) beesFly() bool {
+	return !l.b.env.Sky.Raining(l.Level) && l.b.env.Sky.Darkness(l.Level) < hiveNight
 }
 
 func setBees(e blockEntity, bees []any) {
@@ -57,6 +63,21 @@ func (b *Blocks) EnterHive(l *tick.Level, at geom.BlockPos, bee *nbt.Compound, s
 	lvl.touched(at)
 	lvl.noiseAt(noise.BlockChange, at, nil, s)
 	return true
+}
+
+// inhabit puts the first two or three bees into a nest that has grown with its tree. Each has been in there for a while.
+func (l *level) inhabit(p pos) {
+	e := l.entity(p)
+	if e == nil || !l.kind(l.get(p)).is(hive) || len(beesIn(e)) > 0 {
+		return
+	}
+	bees := make([]any, 2+l.b.rand.IntN(2))
+	for i := range bees {
+		bee := nbt.NewCompound().Put("id", "minecraft:bee")
+		bees[i] = nbt.NewCompound().Put("entity_data", bee).Put("min_ticks_in_hive", int32(hiveBorn)).Put("ticks_in_hive", l.b.rand.Int32N(hiveBorn))
+	}
+	setBees(e, bees)
+	l.touched(p)
 }
 
 // letOut lets a bee leave a hive, which takes it back when it has no room at any of the places.
@@ -89,6 +110,7 @@ func (l *level) emptyHive(p pos, s state, e blockEntity, angryAt being) {
 		}
 		l.letOut(e, inside, angryAt, block.Next(p, l.b.table.Facing(s)), p)
 	}
+	l.changed(p)
 }
 
 func runHive(l *level, p pos, s state, e *world.BlockEntity) {
@@ -99,8 +121,7 @@ func runHive(l *level, p pos, s state, e *world.BlockEntity) {
 	if l.oneIn(hiveHums) {
 		l.sound(p, l.b.sounds.HiveHums, 1, 1, 0)
 	}
-	l.world.Column(p.Chunk()).Dirty = true
-	flies := !l.b.env.Sky.Raining(l.Level) && l.b.env.Sky.Darkness(l.Level) < hiveNight
+	flies := l.beesFly()
 	for _, x := range bees {
 		inside := x.(*nbt.Compound)
 		since, _ := inside.Int32("ticks_in_hive")
@@ -110,7 +131,11 @@ func runHive(l *level, p pos, s state, e *world.BlockEntity) {
 			continue
 		}
 		bee, _ := inside.Compound("entity_data")
-		if nectar, _ := bee.Bool("HasNectar"); l.letOut(e, inside, nil, block.Next(p, l.b.table.Facing(s))) && nectar {
+		if !l.letOut(e, inside, nil, block.Next(p, l.b.table.Facing(s))) {
+			continue
+		}
+		l.changed(p)
+		if nectar, _ := bee.Bool("HasNectar"); nectar {
 			l.sweeten(p)
 		}
 	}

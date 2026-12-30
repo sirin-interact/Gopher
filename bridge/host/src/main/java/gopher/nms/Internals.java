@@ -248,6 +248,13 @@ public final class Internals {
         }
     }
 
+    /** Somebody has left, and all plugins have heard of it. */
+    public static void left(HostPlayer player) {
+        if (areReady()) {
+            hollow().connections().left(player.getUniqueId());
+        }
+    }
+
     /** Somebody looks at another window, or at none when the number is zero. */
     public static void windowChanged(HostHuman player, int number) {
         if (current != null && player.official() != null && areReady()) {

@@ -312,7 +312,10 @@ func allayMoves(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 // allayHome returns the place that an allay brings items to.
 func (t *thought) allayHome(x *Allay) (at geom.Vec3, noted, ok bool) {
 	if x.Heeds > 0 && x.Block.Dim == t.w.room.Dim.Key {
-		return middle(x.Block.Pos), true, true
+		if state, loaded := t.w.room.Blocks.Get(x.Block.Pos); !loaded || t.w.s.data.BlockOf(state).Key == "minecraft:note_block" {
+			return middle(x.Block.Pos), true, true
+		}
+		x.Heeds = 0
 	}
 	if x.Player == (entity.UUID{}) {
 		return at, false, false

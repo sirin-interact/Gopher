@@ -41,6 +41,8 @@ type Avatar struct {
 	Mode, Previous int8 // Previous is -1 when there is none
 	Death          *out.Death
 	PortalCooldown int32
+	// Force may change the mode, and returns it, once Player has its body. It may be nil.
+	Force func(*Player) (mode int8)
 }
 
 // Step is what the blocks say about a step of a player.
@@ -142,7 +144,7 @@ type Settings struct {
 	Tabs, Recipes           Spam // requests for suggestions, and clicks in the recipe book
 
 	NoLegacy bool     // clients before 1.7 get no answer
-	Doors    []string // what has to stand before the @ in the address, empty when it does not matter
+	Doors    []string // the ids that open the server, empty when none is needed
 
 	HideAddrs bool // in the log
 
@@ -153,12 +155,6 @@ type Settings struct {
 
 // Spam limits what a client asks for. The count rises by Step each time and falls by one per tick. Without Most there is no limit.
 type Spam struct{ Step, Most int }
-
-// opens reports whether somebody may see and enter the server by an address.
-func (s *Settings) opens(host string) bool {
-	id, _, _ := strings.Cut(host, "@")
-	return len(s.Doors) == 0 || strings.Contains(host, "@") && slices.Contains(s.Doors, id)
-}
 
 func (s Settings) completed() *Settings {
 	if s.MovedTooQuickly == 0 {
@@ -284,6 +280,12 @@ func Handle[M in.Message](s *Service, f func(*Player, M)) {
 // Settings returns the current settings. Any goroutine may call it, nobody may change the result.
 func (s *Service) Settings() *Settings { return s.settings.Load() }
 
+// Opens reports whether a client that names this id may see and enter the server. Any goroutine may ask.
+func (s *Service) Opens(id string) bool {
+	doors := s.Settings().Doors
+	return len(doors) == 0 || slices.Contains(doors, id)
+}
+
 // Change replaces the settings and tells the clients what concerns them.
 func (s *Service) Change(f func(*Settings)) {
 	old := s.settings.Load()
@@ -391,9 +393,7 @@ func (s *Service) SaveOne(p *Player) { s.saves.put(p.profile.ID, s.opt.Game.Save
 func (s *Service) Disconnect(reason text.Text) {
 	s.sendAway(reason)
 	for _, p := range slices.Clone(s.players) {
-		p.viewer.CatchUp()
-		p.link.Close(reason)
-		s.leave(p, s.opt.Plain(reason))
+		p.end(reason)
 	}
 }
 

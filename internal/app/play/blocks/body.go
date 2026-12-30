@@ -30,6 +30,9 @@ type Falling struct {
 	table  *block.Table
 }
 
+// Falls returns the block that falls.
+func (f *Falling) Falls() registry.State { return f.State }
+
 // Primed is the logic of lit TNT.
 type Primed struct {
 	Fuse  int32

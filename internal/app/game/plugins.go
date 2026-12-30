@@ -67,6 +67,7 @@ func (g *Game) attachPlugins() {
 	g.api.Attach(plugapi.Game{
 		Entities: g.entities, Sessions: g.sessions, Publisher: g.publisher, Encode: o.Encode, PostEffects: g.showPostEffects, Items: g.items, Recipes: g.book, RecipesChanged: g.progress.RecipesChanged, Progress: g.progress, Encounters: g.encounters,
 		Screen:  func(p *entities.Player) *container.Screen { return g.byBody[p.ID].screen },
+		Mount:   g.letOpenMount,
 		Entered: g.blocks.Track,
 		Level:   func() *port.LevelInfo { return g.levels.info },
 		Worlds:  realm{g},

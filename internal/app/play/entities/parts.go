@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 // clears reports whether a projectile flies through an end crystal, as fireballs and wind charges do.
@@ -15,7 +16,28 @@ func (f *flight) clears(o *entity.Entity) bool {
 
 // ReachOf returns how far away from the eyes of a player something may be that it hits, with what its client may be ahead.
 func (s *Entities) ReachOf(p *Player) float64 {
-	return p.Value(s.known.entityReach) + s.roomOf(p.Entity).set.Leniency
+	_, most := s.hitsFrom(p)
+	return most
+}
+
+// hitsFrom returns the distances between which a player hits with what it holds. The range of a weapon replaces its own.
+func (s *Entities) hitsFrom(p *Player) (least, most float64) {
+	slack := s.roomOf(p.Entity).set.Leniency
+	about := s.compoundPart(p.equipment(MainHand), rangePart)
+	if about == nil {
+		return 0, p.Value(s.known.entityReach) + slack
+	}
+	least, most, margin := rangeOf(p, about)
+	return least - margin - slack, most + margin + slack
+}
+
+// rangeOf reads the range of a weapon in the hands of a player.
+func rangeOf(p *Player, about *nbt.Compound) (least, most, margin float64) {
+	margin = decimal(about, "hitbox_margin", 0.3)
+	if p.Abilities.Instabuild {
+		return decimal(about, "min_creative_reach", 0), decimal(about, "max_creative_reach", 5), margin
+	}
+	return decimal(about, "min_reach", 0), decimal(about, "max_reach", 3), margin
 }
 
 // Limbs returns the parts of a being, each of which explosions hurt.
