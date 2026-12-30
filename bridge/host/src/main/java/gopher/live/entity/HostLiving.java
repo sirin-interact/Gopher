@@ -5,6 +5,7 @@ import com.destroystokyo.paper.entity.TargetEntityInfo;
 import gopher.boot.HostContext;
 import gopher.gen.AttrState;
 import gopher.gen.EffectFlag;
+import gopher.gen.EntityInfo;
 import gopher.gen.Flag;
 import gopher.gen.Num;
 import gopher.live.FieldTable;
@@ -344,14 +345,30 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
             change(core -> core.entitySetAttribute(getEntityId(), number, Double.NaN));
             state = ask(id -> Live.core().entityAttribute(id, number));
         }
+        Double usual = AttributeValues.base(getType().getKey(), attribute);
         if (state == null) {
-            return null;
+            return usual == null ? null : lastAttribute(attribute, usual);
         }
-        AttributeInstance usual = AttributeValues.defaults(getType().getKey()).getAttribute(attribute);
-        HostAttribute instance = AttributeValues.of(attribute, usual == null ? state.base() : usual.getBaseValue(),
+        HostAttribute instance = AttributeValues.of(attribute, usual == null ? state.base() : usual,
                 changed -> store(number, changed.store()));
         instance.load(state);
         return instance;
+    }
+
+    /** Plugins count on it after the end of an entity, too. What they change goes nowhere. */
+    private AttributeInstance lastAttribute(Attribute attribute, double usual) {
+        HostAttribute instance = AttributeValues.of(attribute, usual, changed -> { });
+        if (attribute == Attribute.MAX_HEALTH) {
+            double most = getMaxHealth();
+            instance.load(new AttrState(most, most, List.of()));
+        }
+        return instance;
+    }
+
+    @Override
+    protected double lastNumber(Num what, EntityInfo last) {
+        Double usual = what == Num.MAXHEALTH ? AttributeValues.base(getType().getKey(), Attribute.MAX_HEALTH) : null;
+        return usual == null ? super.lastNumber(what, last) : usual;
     }
 
     private void store(int attribute, AttrState state) {

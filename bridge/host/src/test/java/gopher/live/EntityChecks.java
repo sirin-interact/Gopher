@@ -7,6 +7,7 @@ import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
 import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
+import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
 import gopher.boot.HostContext;
@@ -295,6 +296,19 @@ final class EntityChecks {
         cow.setVelocity(new Vector(1, 1, 1));
         holds(!cow.teleport(place()) && !cow.addPassenger(world().spawn(place(), Cow.class)), "nothing happens");
         same("Berta", cow.getCustomName());
+    }
+
+    /** Plugins look at the health of what has just gone and expect no null. */
+    @SuppressWarnings("deprecation")
+    public static void attributesOutliveTheirEntity() {
+        needsPack();
+        Cow cow = world().spawn(place(), Cow.class);
+        cow.remove();
+        same(10.0, cow.getAttribute(Attribute.MAX_HEALTH).getValue());
+        same(10.0, cow.getMaxHealth());
+        cow.getAttribute(Attribute.MAX_HEALTH).setBaseValue(11);
+        same(10.0, cow.getAttribute(Attribute.MAX_HEALTH).getBaseValue());
+        same(null, cow.getAttribute(Attribute.ATTACK_DAMAGE));
     }
 
     /** Any matrix comes out of its parts again, also one that mirrors, shears or makes something flat. */

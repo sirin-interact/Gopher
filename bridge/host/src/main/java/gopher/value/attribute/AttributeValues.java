@@ -9,6 +9,7 @@ import gopher.value.data.Elements;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attributable;
 import org.bukkit.attribute.Attribute;
@@ -17,6 +18,8 @@ import org.bukkit.attribute.AttributeInstance;
 /** Makes attribute instances, among them those that every entity of a type starts with. */
 public final class AttributeValues {
     private static final String CLASS = "org.bukkit.craftbukkit.attribute.CraftAttributeInstance";
+
+    private static final Map<NamespacedKey, Map<String, Double>> BASES = new ConcurrentHashMap<>();
 
     private AttributeValues() {}
 
@@ -30,7 +33,16 @@ public final class AttributeValues {
         return instance;
     }
 
+    /** What an attribute of an entity type begins with, or null when the type does not have it. */
+    public static Double base(NamespacedKey entity, Attribute attribute) {
+        return bases(entity).get(attribute.getKey().toString());
+    }
+
     private static Map<String, Double> bases(NamespacedKey entity) {
+        return BASES.computeIfAbsent(entity, AttributeValues::read);
+    }
+
+    private static Map<String, Double> read(NamespacedKey entity) {
         Map<String, Double> bases = new LinkedHashMap<>();
         PackTables.Table table = Values.current().host().pack().tables().table("entity_attribute");
         int wanted = Values.current().shapes().vocabulary().id("entity_type", entity.toString());
