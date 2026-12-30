@@ -32,6 +32,8 @@ const (
 
 	witchDrinking key.Key = "minecraft:drinking"
 	splashPotion  key.Key = "minecraft:splash_potion"
+
+	lingeringPotion key.Key = "minecraft:lingering_potion"
 )
 
 // Witch is what only witches have.
@@ -118,8 +120,12 @@ func (s *Entities) witchBrew(bottle, potion key.Key) item.Stack {
 }
 
 func witchDrinks(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	potion := s.witchBrew("minecraft:potion", d.name)
+	if !s.env.Listener.Potioning(e, nil, Uncorks, &potion) || !alive(e) || m.Dead() {
+		return
+	}
 	m.Nature.(*Witch).drinks = witchGulp
-	s.rearm(e, m, MainHand, s.witchBrew("minecraft:potion", d.name))
+	s.rearm(e, m, MainHand, potion)
 	s.mark(e, "Witch", "DATA_USING_ITEM", true)
 	m.Modify(s.known.speed, out.Modifier{Key: witchDrinking, Amount: witchSlowed, Op: addValue}, true)
 	s.play(e, "minecraft:entity.witch.drink", 1, s.voice(), true)
@@ -132,8 +138,10 @@ func witchSwallows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	m.Unmodify(s.known.speed, witchDrinking)
 	if st := m.Gear[MainHand]; s.isItem(st, "minecraft:potion") {
 		s.rearm(e, m, MainHand, item.Stack{})
-		list, _ := s.potionIn(st, 1)
-		s.drink(e, list, ByDrink)
+		if s.env.Listener.Potioning(e, nil, Drinks, &st) && s.isItem(st, "minecraft:potion") {
+			list, _ := s.potionIn(st, 1)
+			s.drink(e, list, ByDrink)
+		}
 	}
 }
 
@@ -218,10 +226,17 @@ func witchHurls(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	} else if LivingOf(o).Health <= witchDying {
 		potion = "minecraft:healing"
 	}
+	bottle, kind := s.witchBrew(splashPotion, potion), s.Types.ID(splashPotion)
+	if !s.env.Listener.Potioning(e, o, Hurls, &bottle) || bottle.Count <= 0 || !alive(e) || !alive(o) {
+		return
+	}
+	if s.isItem(bottle, lingeringPotion) {
+		kind = s.Types.ID(lingeringPotion)
+	}
 	at := e.Body.Pos
 	at.Y += float64(m.eyes) - mouthGap
 	s.Shoot(s.Level(e), Shot{
-		Kind: s.Types.ID(splashPotion), By: e, Item: s.witchBrew(splashPotion, potion), At: at, Way: s.witchAim(e, o, at), Force: witchForce, Spread: witchSpread,
+		Kind: kind, By: e, Item: bottle, At: at, Way: s.witchAim(e, o, at), Force: witchForce, Spread: witchSpread,
 	})
 	if alive(e) {
 		s.play(e, "minecraft:entity.witch.throw", 1, s.voice(), true)

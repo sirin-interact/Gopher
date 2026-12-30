@@ -133,6 +133,35 @@ func TestGoodbyeComesFirst(t *testing.T) {
 	})
 }
 
+// TestNewNumbersAreKnownFirst: an entity gets another number in another world. Plugins that meet it there have to know who it is.
+func TestNewNumbersAreKnownFirst(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		met := 0
+		r.host.On(event.KindEntityEnters, func(e event.Event) {
+			met++
+			now := e.(*event.EntityEnters).Info.ID
+			if n := len(r.host.gone); n != 1 || r.host.gone[0].id != cow || r.host.gone[0].last.ID != now || now == cow {
+				t.Errorf("%d became %d, the plugins heard %+v", cow, now, r.host.gone)
+			}
+		})
+		if ok, err := core.EntityTeleport(cow, Loc{W: 1, X: 5, Y: 2, Z: 5}, "PLUGIN", 0); !ok || err != nil || met != 1 {
+			t.Fatalf("teleport: %v, %v, met %d times", ok, err, met)
+		}
+		if err := core.EntityRemove(r.host.gone[0].last.ID); err != nil {
+			t.Error(err)
+		}
+	})
+	r.ticks(2)
+	r.do(func() {
+		if n := len(r.host.gone); n != 2 {
+			t.Errorf("%d goodbyes", n)
+		}
+	})
+}
+
 // TestKeptPlayer keeps a player after the end of its session.
 func TestKeptPlayer(t *testing.T) {
 	r := newRig(t)

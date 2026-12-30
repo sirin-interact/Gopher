@@ -110,6 +110,7 @@ func (h *hoard) Dividing(*entity.Entity, *int32) bool                         { 
 func (h *hoard) Vanishing(*entity.Entity) bool                                { return h.answer() }
 func (h *hoard) Merging(_, _ *entity.Entity) bool                             { return h.answer() }
 func (h *hoard) Priming(*entity.Entity, *float32, *bool) bool                 { return h.answer() }
+func (h *hoard) Going(*entity.Entity, *tick.Level, Exit)                      { h.answer() }
 func (h *hoard) Regrowing(*entity.Entity) bool                                { return h.answer() }
 func (h *hoard) Reviving(*entity.Entity, uint8) bool                          { return h.answer() }
 func (h *hoard) Transforming(*entity.Entity, []*entity.Entity, string) bool   { return h.answer() }
@@ -567,8 +568,7 @@ func (h *hoard) reload(e *entity.Entity) {
 		return // those do not come back
 	}
 	h.did("the chunk of %s is gone for a while", h.name(e.Type))
-	list := h.SaveChunk(l, at)
-	h.UnloadChunk(l, at)
+	list := h.UnloadChunk(l, at)
 	for _, saved := range list {
 		again, err := h.Load(saved)
 		if err == nil {

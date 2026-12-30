@@ -383,7 +383,7 @@ func gauge(l *level, p pos, _ state) int {
 
 // lidBlocked reports whether something above keeps a chest shut.
 func (l *level) lidBlocked(p pos) bool {
-	return l.b.table.Any(l.get(block.Next(p, geom.Up)), registry.Conducts) || l.b.env.Beings.CatOn(l.Level, p)
+	return l.b.table.Any(l.get(block.Next(p, geom.Up)), registry.Conducts) || !l.settings.HeedlessLids && l.b.env.Beings.CatOn(l.Level, p)
 }
 
 func openStorage(l *level, p pos, s state, c *Click) result {

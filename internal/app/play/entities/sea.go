@@ -40,6 +40,13 @@ func seaBetween(low, high int32) func(*worker, dice, geom.BlockPos) bool {
 	return func(w *worker, _ dice, at geom.BlockPos) bool { return at.Y >= low && at.Y <= high && w.seaDeep(at) }
 }
 
+// seaUsual is the rule of those whose heights are up to the owner.
+func seaUsual(w *worker, _ dice, at geom.BlockPos) bool { return w.seaUsual(at) && w.seaDeep(at) }
+
+func (w *worker) seaUsual(at geom.BlockPos) bool {
+	return at.Y >= w.room.set.WaterLow && at.Y <= w.room.set.WaterHigh
+}
+
 func (w *worker) seaDeep(at geom.BlockPos) bool {
 	above, _ := w.room.Blocks.Get(beside(at, geom.Up))
 	return w.wet(beside(at, geom.Down)) && w.s.data.BlockOf(above).Key == "minecraft:water"

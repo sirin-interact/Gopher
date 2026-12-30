@@ -87,6 +87,15 @@ type Settings struct {
 	BonesTake    bool              // all skeletons do
 	EggsLast     bool              // zombies leave those of turtles alone
 	PiglinsShare bool              // they do not mind who opens or breaks what is theirs
+	Infection    float64           // share of the villagers killed by zombies that become ones, below 0 for that of the difficulty
+	WeakWithers  bool              // the wither effect works on withers
+	WeakBones    bool              // and on wither skeletons
+	WeakSpiders  bool              // poison works on spiders
+	LooseGolems  bool              // villagers also call iron golems to places where no block bears them
+	WaterLow     int32             // heights between which squid, dolphins and fish appear
+	WaterHigh    int32
+	NoClouds     bool // creepers take their effects with them
+	FastParrots  bool // they stay on the shoulders of players who move, until these crouch
 	NoPatrols    bool
 	Patrols      PatrolTimes
 	CreativeRest bool // no phantoms come to players in creative mode
@@ -160,6 +169,7 @@ func Usual() Settings {
 		Lead: leadBreaks, BabySpeed: babySpeed, TrapOdds: trapOdds, MostInOrb: -1, HangingCheck: looksEvery, BiteLeast: 100, BiteMost: 600, OrbGroups: orbGroups,
 		Banned:   []string{"Pos", "Motion", "sleeping_pos"},
 		Slimes:   Slimes{Salt: slimeSalt, Deep: deepSlime, Low: 50, High: 70},
+		WaterLow: seaBottom, WaterHigh: seaTop, Infection: -1,
 		Patrols:  PatrolTimes{Every: patrolsEvery, Odds: patrolsOdds, Day: patrolsDay},
 		Phantoms: PhantomTimes{Least: 60, Most: 119, Awake: phantomsAwake},
 		Traders:  TraderTimes{Minute: arrivalMinute, Every: arrivalEvery, First: arrivalFirst, More: arrivalFirst, Most: arrivalMost},

@@ -79,7 +79,10 @@ type link struct {
 	attempt func(fd uintptr) bool
 }
 
-var _ port.Link = (*link)(nil)
+var (
+	_ port.Link   = (*link)(nil)
+	_ port.Steady = (*link)(nil)
+)
 
 func (n *Network) newLink(ctx context.Context, conn Socket, tunnel Tunnel, session *login.Session) (*link, error) {
 	l := &link{Network: n, id: n.lastID.Add(1), remote: session.Remote, conn: conn, tunnel: tunnel, encrypt: session.Encrypt}
@@ -116,6 +119,14 @@ func (n *Network) newLink(ctx context.Context, conn Socket, tunnel Tunnel, sessi
 
 // Watched reports whether plugins look at the frames on their way.
 func (l *link) Watched() bool { return l.tunnel != nil }
+
+// Keep is that of the tunnel. Without one no plugin has a handler.
+func (l *link) Keep() (release func(), gone <-chan struct{}) {
+	if l.tunnel == nil {
+		return func() {}, nil
+	}
+	return l.tunnel.Keep()
+}
 
 func (l *link) ID() uint32             { return l.id }
 func (l *link) Remote() netip.AddrPort { return l.remote }
