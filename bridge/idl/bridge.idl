@@ -114,7 +114,7 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // block that nobody asked for in ten minutes is gone under its number and gets a new one.
 // Lines of commands have no slash, except in AsyncTabComplete, whose line is what the client wrote. Addresses have a port behind them.
 // The sender -2 is the console. Every command from outside, such as over RCON, has a sender of its own from -3 down, who also gets player.message.
-// An EntityDamage that is refused begins as cancelled: it does nothing unless a plugin takes that back. PlayerLogin comes before the player has an entity, so its id is -1 there. parts of EntityDamage is empty: armor counts after the event.
+// An EntityDamage that is refused begins as cancelled: it does nothing unless a plugin takes that back. PlayerLogin comes before the player has an entity, so its id is -1 there. parts of EntityDamage has a number for every DamageModifier in their order, or is empty for what has no armor.
 // newXp of PlayerDeath is what the player owns after it respawns, in points.
 // Speeds of players count as in the API, where 0.1 is usual for flying and 0.2 for walking. With passable, world.rayTrace goes through blocks
 // without a collision shape. The names of synced values in entity.meta may have their class in front (Sheep.DATA_WOOL_ID).

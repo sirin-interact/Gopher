@@ -567,7 +567,7 @@ func (s *Entities) roomy(r *room, kind registry.ID, at geom.BlockPos) bool {
 		state, _ := r.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y + up, Z: at.Z})
 		info := &s.data.States[state]
 		if info.Flags&(registry.FullCollision|registry.SignalSource) != 0 || s.data.Fluids[info.Fluid].Amount > 0 || s.touches[info.Block].kind == flame ||
-			s.touches[info.Block].kind == bush || s.data.Tagged(blocks, "minecraft:prevent_mob_spawning_inside", info.Block) {
+			s.touches[info.Block].kind == bush && !s.unhurtBy(kind, info.Block) || s.data.Tagged(blocks, "minecraft:prevent_mob_spawning_inside", info.Block) {
 			return false
 		}
 	}

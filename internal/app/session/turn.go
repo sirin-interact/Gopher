@@ -99,10 +99,10 @@ func (p *Player) saves(set *Settings) bool {
 
 func (p *Player) handle(m in.Message) {
 	switch m := m.(type) {
+	case *in.Move:
+		p.move(*m)
+		return
 	case in.Move:
-		if m.HasRot && m.Rot != p.body.Body.Rot || m.HasPos && m.Pos != p.body.Body.Pos {
-			p.active = p.s.now
-		}
 		p.move(m)
 		return
 	case in.TickEnd:

@@ -13,6 +13,7 @@ type visits []visitorTimes
 
 type visitorTimes struct {
 	phantoms, patrol int32 // ticks until the next try
+	cats             int32
 	trader           arrivals
 	siege            siege
 }
@@ -24,7 +25,7 @@ func (s *Entities) visitorsOf(level int) *visitorTimes {
 	}
 	v := &s.visits[level]
 	if *v == (visitorTimes{}) { // a new level
-		*v = visitorTimes{phantoms: s.phantomsPause(), patrol: s.patrolsPause(), trader: arrivals{arrivalMinute, arrivalEvery, arrivalFirst}}
+		*v = visitorTimes{phantoms: s.phantomsPause(), patrol: s.patrolsPause(), cats: catsEvery, trader: arrivals{arrivalMinute, arrivalEvery, arrivalFirst}}
 	}
 	return v
 }
@@ -34,7 +35,7 @@ func (s *Entities) visited(l *tick.Level) bool {
 	return l.Dim.Type == s.data.ID("minecraft:dimension_type", "minecraft:overworld")
 }
 
-// tickVisitors lets phantoms, wandering traders, patrols and sieges come.
+// tickVisitors lets phantoms, wandering traders, patrols, cats and sieges come.
 func (s *Entities) tickVisitors(*tick.Tick) {
 	for i, r := range s.rooms {
 		if r == nil || !s.visited(r.Level) || r.set.NoArrivals {
@@ -48,6 +49,10 @@ func (s *Entities) tickVisitors(*tick.Tick) {
 		if v.patrol--; v.patrol <= 0 {
 			v.patrol = s.patrolsPause()
 			s.patrolsCome(r)
+		}
+		if v.cats--; v.cats <= 0 {
+			v.cats = catsEvery
+			s.catsCome(r)
 		}
 		s.awaitTrader(r, &v.trader)
 		s.siegeComes(r, &v.siege)

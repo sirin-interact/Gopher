@@ -644,3 +644,84 @@ func TestSpawning(t *testing.T) {
 		r.wantErr("a player", err, ErrArgument)
 	})
 }
+
+// Plugins see what armor, absorption and the like leave of a hit. When they only make it harder all of that counts again.
+func TestLayersOfHits(t *testing.T) {
+	r := newRig(t)
+	r.join("Steve")
+	var saw event.EntityDamage
+	change := func(*event.EntityDamage) {}
+	r.host.On(event.KindEntityDamage, func(e event.Event) {
+		x := e.(*event.EntityDamage)
+		saw = *x
+		saw.Parts = slices.Clone(x.Parts)
+		change(x)
+	})
+	r.do(func() {
+		body := r.sessions.ByName("Steve").Body()
+		for _, x := range []struct {
+			what   string
+			change func(*event.EntityDamage)
+			costs  float64
+		}{
+			{"left alone", func(*event.EntityDamage) {}, 3},
+			{"twice as hard", func(x *event.EntityDamage) { x.Damage *= 2 }, 8},
+			{"without absorption", func(x *event.EntityDamage) {
+				x.Parts = slices.Clone(x.Parts)
+				x.Parts[entities.LayerAbsorption] = 0
+			}, 5},
+			{"without damage", func(x *event.EntityDamage) { x.Damage = 0 }, 0},
+			{"with nonsense", func(x *event.EntityDamage) { x.Parts = []float64{1, 2} }, 3},
+		} {
+			l := entities.LivingOf(body)
+			r.entities.SetHealth(body, 20)
+			l.SetPause(0)
+			l.Absorption = 2
+			change = x.change
+			r.entities.Hurt(body, r.entities.Damage("minecraft:cactus"), 5)
+			if got := float64(20 - l.Health); math.Abs(got-x.costs) > 1e-4 {
+				t.Errorf("%s: it costs %v, want %v", x.what, got, x.costs)
+			}
+			want := entities.Layers{entities.LayerBase: 5, entities.LayerAbsorption: -2}
+			if saw.Damage != 5 || !slices.Equal(saw.Parts, want[:]) {
+				t.Errorf("%s: plugins see %v and %v", x.what, saw.Damage, saw.Parts)
+			}
+		}
+		for _, x := range []struct{ times, first, second, cost float64 }{{2, 3, 8, 16}, {2, 3, 5, 6}, {0.5, 10, 14, 7}} {
+			l := entities.LivingOf(body)
+			r.entities.SetHealth(body, 20)
+			l.SetPause(0)
+			l.Absorption = 0
+			change = func(e *event.EntityDamage) { e.Damage *= x.times }
+			r.entities.Hurt(body, r.entities.Damage("minecraft:cactus"), float32(x.first))
+			r.entities.Hurt(body, r.entities.Damage("minecraft:cactus"), float32(x.second))
+			if got := float64(20 - l.Health); math.Abs(got-x.cost) > 1e-4 {
+				t.Errorf("a hit of %v and one of %v, each times %v, cost %v, want %v", x.first, x.second, x.times, got, x.cost)
+			}
+		}
+		stone := r.entities.DropItem(r.homeOf().Level, body.Body.Pos, geom.Vec3{}, item.Stack{Item: r.data.ID("minecraft:item", "minecraft:stone"), Count: 1}, 0)
+		if r.entities.Hurt(stone, r.entities.Damage("minecraft:cactus"), 1); saw.ID != int32(stone.ID) || saw.Parts != nil {
+			t.Errorf("parts of a hit on an item: %+v", saw)
+		}
+	})
+}
+
+func TestTicksAsleep(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	slept := func() (v float64) {
+		r.do(func() { v, _ = r.api.Core().EntityGetNumber(c.id, uint16(NumSleptFor)) })
+		return v
+	}
+	if v := slept(); v != 0 {
+		t.Errorf("awake for %v ticks", v)
+	}
+	r.do(func() {
+		p := r.sessions.ByName("Steve").Body().Logic.(*entities.Player)
+		at := blockAt(p.Body.Pos)
+		if how := r.entities.GoToBed(p, entities.Bed{Head: at, Foot: at}, entities.Sleeps); how != entities.Sleeps {
+			t.Fatal(how)
+		}
+	})
+	r.until("some sleep", func() bool { return slept() > 2 })
+}

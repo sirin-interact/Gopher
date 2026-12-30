@@ -54,7 +54,7 @@ func armadilloKind(f *farmFinds) *species {
 	k.goals = slices.Insert(k.goals, 0, armadilloStaysRolled(0))
 	k.dreads = farmDread
 	k.act = func(t *thought) { t.armadilloMinds(f.undead) }
-	k.uses, k.wards, k.sound = armadilloBrushed, armadilloWards, armadilloSound
+	k.uses, k.wards, k.sound, k.shrill = armadilloBrushed, armadilloWards, armadilloSound, true
 	k.mild = func(m *Mob) bool { return m.Nature.(*Armadillo).Shut }
 	k.spawns, k.born = onBlocks("minecraft:armadillo_spawnable_on"), func(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmLitter(e, b) }
 	return k

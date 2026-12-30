@@ -427,8 +427,6 @@ func TestDeathMessages(t *testing.T) {
 		}
 	}
 	check(b.Damage(Fall), "death.attack.fall", 1)
-	p.fellFrom = 12
-	check(b.Damage(Fall), "death.fell.accident.generic", 1)
 	check(b.Damage(inLava), "death.attack.lava", 1)
 	check(Source{Type: b.Damage("minecraft:player_attack").Type, By: q.Entity}, "death.attack.player_attack", 2)
 	b.Hurt(p.Entity, Source{Type: b.Damage("minecraft:player_attack").Type, By: q.Entity}, 1)

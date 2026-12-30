@@ -39,7 +39,9 @@ func (g *Game) writeBook(p *person, m in.BookText) {
 // chooseMode is for the keys with which operators change their mode.
 func (g *Game) chooseMode(p *person, m in.ChooseMode) {
 	if p.session.May(command.Gamemaster, "minecraft.command.gamemode") {
+		g.keyed = true
 		g.commands.Run(typed{g}.source(p.session), "minecraft:gamemode "+command.GameModeName(m.Mode))
+		g.keyed = false
 	}
 }
 

@@ -204,11 +204,12 @@ type Service struct {
 	settled  bool // clients say where a teleport left them
 	ranks    [len(rankEvents)]registry.EntityEvent
 
-	gate     gate
-	passes   passes
-	passage  passage
-	doorstep chan struct{}
-	saves    *saver
+	latencyFeed latencyReports
+	gate        gate
+	passes      passes
+	passage     passage
+	doorstep    chan struct{}
+	saves       *saver
 
 	visiting sync.Mutex
 	visitors map[*Visitor]struct{} // whose clients are being configured

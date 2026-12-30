@@ -174,9 +174,9 @@ func (s *static) readStates() {
 	flagNames := s.readFlagNames()
 	t := s.table("state")
 	flags, hardness, sturdy := integers[uint32](t, "flags"), t.float32s("destroy_speed"), integers[uint32](t, "sturdy")
-	heightmaps := integers[uint8](t, "heightmaps")
-	light, dampening, push := integers[uint8](t, "light"), integers[uint8](t, "dampening"), integers[uint8](t, "push")
-	mapColor, instrument := integers[uint8](t, "map_color"), integers[uint8](t, "instrument")
+	heightmaps := t.bytesOf("heightmaps")
+	light, dampening, push := t.bytesOf("light"), t.bytesOf("dampening"), t.bytesOf("push")
+	mapColor, instrument := t.bytesOf("map_color"), t.bytesOf("instrument")
 	shapes := len(s.data.Shapes)
 	collision, outline, occlusion := t.rowsOf("collision", shapes), t.rowsOf("outline", shapes), t.rowsOf("occlusion", shapes)
 	support, interact, view := t.rowsOf("support", shapes), t.rowsOf("interaction", shapes), t.rowsOf("visual", shapes)
@@ -189,13 +189,15 @@ func (s *static) readStates() {
 	s.data.StateBits = indexBits(t.rows)
 	s.data.States = make([]registry.StateInfo, t.rows)
 	for i := range s.data.States {
+		var mask registry.StateFlag
+		for rest := flags[i]; rest != 0; rest &= rest - 1 {
+			mask |= flagNames[bits.TrailingZeros32(rest)]
+		}
 		s.data.States[i] = registry.StateInfo{
+			Flags:    mask,
 			Hardness: hardness[i], Light: light[i], Dampening: dampening[i], Push: push[i], MapColor: mapColor[i], Instrument: instrument[i], Heightmaps: heightmaps[i],
 			Collision: collision[i], Outline: outline[i], Occlusion: occlusion[i], Support: support[i], Interact: interact[i], View: view[i],
 			Sturdy: sturdy[i], Fluid: fluid[i], Sound: sound[i], SpawnRule: spawn[i],
-		}
-		for rest := flags[i]; rest != 0; rest &= rest - 1 {
-			s.data.States[i].Flags |= flagNames[bits.TrailingZeros32(rest)]
 		}
 	}
 	for id := range s.data.Blocks {

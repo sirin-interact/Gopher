@@ -210,6 +210,22 @@ class PortTest {
     }
 
     @Test
+    void pingSlotsRequireTheSameEntityId() throws Exception {
+        start(0);
+        Region region = core.region;
+        assertEquals(-1, region.latency(0));
+        assertEquals(-1, region.latency(35));
+        TestRegion.latency(region, 35, 0);
+        assertEquals(0, region.latency(35));
+        int other = 35 + Layout.LATENCY_SLOTS;
+        TestRegion.latency(region, other, 71);
+        assertEquals(-1, region.latency(35));
+        assertEquals(71, region.latency(other));
+        TestRegion.latency(region, other, -1);
+        assertEquals(-1, region.latency(other));
+    }
+
+    @Test
     void messagesOfAnySizeArriveWhole() throws Exception {
         start(0);
         for (int size : new int[] {0, 1, 4000, 4096, 5000, 200_000}) {
