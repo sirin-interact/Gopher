@@ -786,7 +786,7 @@ func TestWhatDeadPlayersCarryIsThereOnce(t *testing.T) {
 	} {
 		for _, keeps := range []bool{false, true} {
 			for _, refuses := range []bool{false, true} {
-				b.rules.off["keep"], x.dies, x.refuses = !keeps, dies, refuses
+				b.rules.off["keep"], x.dies, x.refuses = keeps, dies, refuses
 				p, _ := b.join("Anna", 0.5, 64, 0.5)
 				p.Inventory.Set(3, b.stack("emerald", 5))
 				b.Kill(p.Entity)
