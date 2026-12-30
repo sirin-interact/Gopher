@@ -42,6 +42,8 @@ func TestOwnersSwitchOffWhatMobsDo(t *testing.T) {
 		"all zombies pick things up":           {func(set *Settings) { set.ZombiesTake = true }, func() bool { return takes("zombie") }, false},
 		"all skeletons pick things up":         {func(set *Settings) { set.BonesTake = true }, func() bool { return takes("skeleton") && takes("wither_skeleton") }, false},
 		"zombies look for eggs": {func(set *Settings) { set.EggsLast = true }, func() bool {
+			b.SetMode(p, Creative) // or it hunts her first
+			defer b.SetMode(p, Survival)
 			at := geom.BlockPos{X: 4, Y: 64}
 			b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "turtle_egg")
 			defer b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "air")
