@@ -2,6 +2,7 @@
 package anvil
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -164,11 +165,13 @@ func (s *Store) Parallel() int {
 func (s *Store) conclude(d *world.Dimension, p geom.ChunkPos, c *world.Column, entities []*nbt.Compound, err error) (*world.Column, []*nbt.Compound, error) {
 	var extra *nbt.Compound
 	var status unfinished
+	if err == nil && c != nil {
+		if err = s.loadInterest(d, c); err != nil {
+			c.Release()
+		}
+	}
 	switch {
 	case err == nil:
-		if c != nil {
-			s.loadInterest(d, c)
-		}
 		return c, entities, nil
 	case errors.As(err, &status):
 		extra = nbt.NewCompound().Put("status", string(status))
@@ -275,13 +278,13 @@ func (s *Store) loseEntities(d *world.Dimension, p geom.ChunkPos, err error) err
 	return errors.Join(s.keepCopy(r.name()), s.keepCopy(r.externalName(indexOf(p))))
 }
 
-// loadInterest adds which places are taken. A chunk is used without that when nobody can read it.
-func (s *Store) loadInterest(d *world.Dimension, c *world.Column) {
+// loadInterest adds which places are taken. It returns all errors but damage, without which a chunk is used.
+func (s *Store) loadInterest(d *world.Dimension, c *world.Column) error {
 	b := bufferPool.Get().(*buffers)
 	defer b.free()
 	raw, err := s.read(s.region(d.Key, poiDir, c.Pos), c.Pos, b)
-	if err == nil && raw == nil {
-		return
+	if err == nil && raw == nil || err != nil && !errors.Is(err, errDamaged) {
+		return err
 	}
 	var poi *nbt.Compound
 	if err == nil {
@@ -289,9 +292,10 @@ func (s *Store) loadInterest(d *world.Dimension, c *world.Column) {
 	}
 	if err != nil {
 		s.log.Warnf("The points of interest of chunk %d,%d in %s are lost, so beds and workplaces there count as free: %v", c.Pos.X, c.Pos.Z, d.Key, err)
-		return
+		return nil
 	}
-	c.Extra.Put(world.InterestKey, readInterest(poi, c.Pos))
+	c.Extra.Put(world.InterestKey, readInterest(poi, c.Extra, c.Pos))
+	return nil
 }
 
 func (s *Store) keepCopy(name string) error {
@@ -415,7 +419,8 @@ func (s *Store) Save(ctx context.Context, images []*world.Image) error {
 type packed struct {
 	image                     *world.Image
 	chunk, entities, interest []byte
-	known                     bool // interest is all that there is, even when it is nil
+	places                    []byte // interest before it was compressed
+	known                     bool   // interest is all that there is, even when it is nil
 }
 
 func (s *Store) pack(im *world.Image, b *buffers) packed {
@@ -431,8 +436,8 @@ func (s *Store) pack(im *world.Image, b *buffers) packed {
 		return out
 	}
 	if poi := s.dialect.interest(taken); poi != nil {
-		b.raw = nbt.Encode(b.raw[:0], "", poi)
-		out.interest = s.record(b.raw, b)
+		out.places = nbt.Encode(nil, "", poi)
+		out.interest = s.record(out.places, b)
 	}
 	return out
 }
@@ -513,6 +518,9 @@ func (s *Store) saveInterest(k regionKey, chunks []packed, b *buffers) error {
 			continue
 		}
 		if c.known {
+			if old, err := s.read(k, c.image.Pos, b); err == nil && c.places != nil && bytes.Equal(old, c.places) {
+				continue
+			}
 			records = append(records, record{index: i, kind: byte(s.compress), data: c.interest})
 			continue
 		}

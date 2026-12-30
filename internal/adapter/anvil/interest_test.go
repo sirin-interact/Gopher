@@ -2,9 +2,11 @@ package anvil
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -249,7 +251,7 @@ func TestDamagedPointsOfInterest(t *testing.T) {
 	for text, want := range map[string]*nbt.Compound{
 		`{}`:                                  taken(t, false, ""),
 		`{Sections:3}`:                        taken(t, false, ""),
-		`{Sections:[{Valid:1b}],Gopher:"no"}`: taken(t, true, ""),
+		`{Sections:[{Valid:1b}],Gopher:"no"}`: taken(t, false, ""),
 		`{Sections:{"0":3b,"1":{Valid:1b},"2":{Records:7},"3":{Records:[1,2]},"-4":{Valid:"x",Records:[` + bedTaken + `]}}}`: taken(t, true, bedTaken),
 		`{Sections:{"-4":{Records:[{},{pos:[I;81,-60]},{pos:[81,-60,3],type:"a"},{pos:[I;81,-60,3]},{pos:[I;81,-60,3],type:4},{pos:[I;1,-60,3],type:"minecraft:home"},` +
 			loomTaken + `]}}}`: taken(t, false, loomTaken),
@@ -288,4 +290,78 @@ func TestTakenPlacesAreFrozen(t *testing.T) {
 	must(t, f.Save(background, []*world.Image{newest}))
 	must(t, f.Save(background, []*world.Image{newer}))
 	f.checkInterest(t, "an older image came later", "")
+}
+
+// TestBackToAnOlderGopher has the first versions, which know nothing about the records and leave them and all marks as they are.
+func TestBackToAnOlderGopher(t *testing.T) {
+	f := newFixture(t, 5141, nil)
+	c := f.dim.NewColumn(village)
+	c.Extra = nbt.NewCompound().Put("LastUpdate", int64(700)).Put(world.InterestKey, taken(t, true, bedTaken))
+	f.save(t, c)
+	f.checkTaken(t, "still with this one", taken(t, true, bedTaken))
+	f.write(t, regionDir, village, f.tree(t, regionDir, village).Put("LastUpdate", int64(900)))
+	c = f.checkTaken(t, "saved by an older one", taken(t, false, bedTaken))
+	f.save(t, c)
+	f.checkTaken(t, "nobody has confirmed", taken(t, false, bedTaken))
+	c.Extra.Put(world.InterestKey, taken(t, true, bedTaken))
+	f.save(t, c)
+	f.checkTaken(t, "confirmed", taken(t, true, bedTaken))
+	c.Extra.Put(world.InterestKey, taken(t, true, ""))
+	f.save(t, c)
+	if f.tree(t, regionDir, village).Has(keyCounted) {
+		t.Error("a chunk without taken places has the mark")
+	}
+}
+
+func TestSamePlacesAreWrittenOnce(t *testing.T) {
+	f := newFixture(t, 5141, func(o *Options) { o.Durable = true })
+	c := f.dim.NewColumn(village)
+	writes := func() (n int) {
+		for _, x := range f.disk.log {
+			if strings.Contains(x.name, poiDir) {
+				n++
+			}
+		}
+		return n
+	}
+	for i, records := range []string{bedTaken, bellTaken, bedTaken} {
+		c.Extra = nbt.NewCompound().Put(world.InterestKey, taken(t, true, records))
+		f.save(t, c)
+		before := writes()
+		for range 3 {
+			f.save(t, c)
+		}
+		if n := writes() - before; n != 0 || before <= i {
+			t.Errorf("%d writes before and %d after the first save of %s", before, n, records)
+		}
+		f.checkTaken(t, "saved again", taken(t, true, records))
+	}
+}
+
+// busyDisk does not open some files.
+type busyDisk struct {
+	*logDisk
+	busy string
+}
+
+var errBusy = errors.New("too many open files")
+
+func (d *busyDisk) open(name string, create bool) (file, int64, error) {
+	if d.busy != "" && strings.Contains(name, d.busy) {
+		return nil, 0, errBusy
+	}
+	return d.logDisk.open(name, create)
+}
+
+// TestPlacesOnABusyDisk must not take a file that does not open for a moment for one without records, or the next save would delete them.
+func TestPlacesOnABusyDisk(t *testing.T) {
+	f := newFixture(t, 5141, nil)
+	f.saveTaken(t, village, taken(t, true, bedTaken))
+	d := &busyDisk{f.disk, poiDir}
+	f = fixtureOn(t, d, 5141, nil)
+	if c, _, err := f.Load(background, f.dim, village); c != nil || !errors.Is(err, errBusy) {
+		t.Errorf("the chunk is loaded: %v, error: %v", c != nil, err)
+	}
+	d.busy = ""
+	f.checkTaken(t, "a moment later", taken(t, true, bedTaken))
 }

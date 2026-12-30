@@ -45,11 +45,19 @@ func dropLegacy(entities []*nbt.Compound) {
 }
 
 // interestMark is on the records that Gopher has kept up to date. Vanilla drops it as soon as it writes a chunk, and then they are valid.
+// The first versions of Gopher leave it there although they do not keep them up to date.
 const interestMark = "Gopher"
 
+// counted reports whether nobody has saved a chunk since its records were written.
+func counted(chunk *nbt.Compound) bool {
+	at, ok := chunk.Int64(keyCounted)
+	updated, _ := chunk.Int64(keyUpdate)
+	return ok && at == updated
+}
+
 // readInterest makes the value for world.InterestKey. Records of no use are left out.
-func readInterest(poi *nbt.Compound, p geom.ChunkPos) *nbt.Compound {
-	exact, records := poi.Has(interestMark), nbt.NewList(nbt.CompoundKind)
+func readInterest(poi, chunk *nbt.Compound, p geom.ChunkPos) *nbt.Compound {
+	exact, records := poi.Has(interestMark) && counted(chunk), nbt.NewList(nbt.CompoundKind)
 	sections, _ := poi.Compound("Sections")
 	for _, v := range sections.All() {
 		s, _ := v.(*nbt.Compound)
