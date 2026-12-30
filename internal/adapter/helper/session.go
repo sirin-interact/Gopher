@@ -57,6 +57,21 @@ type answer struct {
 	err  error
 }
 
+// question is a request without an answer yet.
+type question struct {
+	kind   byte
+	result chan answer
+}
+
+// makesLand reports whether the JVM may have begun chunks after such a request, which have to be on the disk before it ends.
+func makesLand(kind byte) bool {
+	switch kind {
+	case makeChunk, upgradeChunk, findTreasure, findPlace, paint:
+		return true
+	}
+	return false
+}
+
 // session is one run of the JVM.
 type session struct {
 	ready chan struct{}           // closed when conn and child are set or the start has failed
@@ -72,10 +87,12 @@ type session struct {
 	err     error // why it ended
 	end     time.Time
 	next    uint32
-	waiting map[uint32]chan answer
+	waiting map[uint32]question
 	patient int       // calls that may take any time
 	heard   time.Time // of the last answer, or since when somebody waits
 	useful  bool      // it has done something at least once
+	begun   bool      // somebody has land from it, so that the chunks around that must not get lost
+	cut     bool      // it was ended at once, and what it says no longer counts
 
 	dismissed bool // nobody needs it any more
 
@@ -84,7 +101,7 @@ type session struct {
 }
 
 func newSession(last time.Duration) *session {
-	return &session{ready: make(chan struct{}), ended: make(chan struct{}), out: make(chan net.Buffers), waiting: map[uint32]chan answer{}, tail: &tail{}, last: last}
+	return &session{ready: make(chan struct{}), ended: make(chan struct{}), out: make(chan net.Buffers), waiting: map[uint32]question{}, tail: &tail{}, last: last}
 }
 
 func (s *session) over() bool {
@@ -145,7 +162,7 @@ func (s *session) expect(kind byte) (uint32, chan answer, error) {
 	}
 	s.next++
 	result := make(chan answer, 1)
-	s.waiting[s.next] = result
+	s.waiting[s.next] = question{kind, result}
 	return s.next, result, nil
 }
 
@@ -229,8 +246,9 @@ func (s *session) deliver(id uint32, a answer) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.heard = time.Now()
-	if result := s.waiting[id]; result != nil {
-		result <- a
+	if q, ok := s.waiting[id]; ok && !s.cut {
+		s.begun = s.begun || makesLand(q.kind)
+		q.result <- a
 		delete(s.waiting, id)
 	}
 }
@@ -289,20 +307,26 @@ func (s *session) fail(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.err, s.end = err, time.Now()
-	for id, result := range s.waiting {
-		result <- answer{err: err}
+	for id, q := range s.waiting {
+		q.result <- answer{err: err}
 		delete(s.waiting, id)
 	}
 	close(s.ended)
 }
 
-// stop asks the JVM to finish and waits until it is gone.
+// stop asks the JVM to finish and waits until it is gone. One that has nothing to write is ended at once, because it may still be starting.
 func (s *session) stop() {
 	s.mu.Lock()
 	s.dismissed = true
 	s.mu.Unlock()
 	<-s.ready
-	if s.conn != nil {
+	s.mu.Lock()
+	s.cut = !s.begun
+	cut := s.cut
+	s.mu.Unlock()
+	if s.conn != nil && cut {
+		s.close(errors.New("nobody needs it"))
+	} else if s.conn != nil {
 		_ = s.conn.CloseWrite()
 		select {
 		case <-s.ended:

@@ -693,6 +693,13 @@ func (h *Helper) rest() {
 	s.stop()
 }
 
+// Writes reports whether Close waits for a JVM that writes land.
+func (h *Helper) Writes() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.closed && h.leaving != nil && !h.leaving.over()
+}
+
 // Close ends the JVM after it has written the chunks that are only begun. Calls under way fail.
 func (h *Helper) Close() error {
 	h.mu.Lock()

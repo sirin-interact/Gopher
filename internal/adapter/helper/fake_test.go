@@ -165,7 +165,7 @@ func pretended(t *testing.T, change func(*Options)) (*Helper, *atomic.Int32) {
 
 func order(t *testing.T, h *Helper, text string) (string, error) {
 	t.Helper()
-	data, err := h.Player(t.Context(), 1, []byte(text))
+	data, err := h.upgrade(t.Context(), upgradeChunk, append([]byte{0, 0, 0, 1}, text...))
 	return string(data), err
 }
 
@@ -718,6 +718,54 @@ func TestProcessThatDoesNotEndIsKilled(t *testing.T) {
 	case <-child.Done():
 	default:
 		t.Error("the process is still there")
+	}
+}
+
+// TestProcessWithoutLandEndsAtOnce: right after a start it needs half a minute until it hears that nobody needs it any more.
+func TestProcessWithoutLandEndsAtOnce(t *testing.T) {
+	t.Setenv("GOPHER_TEST_FAREWELL", "1h")
+	h, _ := pretended(t, nil)
+	if _, err := h.Player(t.Context(), 1, []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	child, failed := h.session.child, make(chan error)
+	go func() {
+		_, err := order(t, h, "hang")
+		failed <- err
+	}()
+	for waits := false; !waits; time.Sleep(time.Millisecond) {
+		h.session.mu.Lock()
+		waits = len(h.session.waiting) > 0
+		h.session.mu.Unlock()
+	}
+	soon(t, "closing", func() { must(t, h.Close()) })
+	if err := <-failed; !errors.Is(err, ErrClosed) {
+		t.Error(err)
+	}
+	select {
+	case <-child.Done():
+	default:
+		t.Error("the process is still there")
+	}
+}
+
+func TestOwnerKnowsWhatTheEndWaitsFor(t *testing.T) {
+	t.Setenv("GOPHER_TEST_FAREWELL", "500ms")
+	h, _ := pretended(t, nil)
+	if _, err := order(t, h, "hello"); err != nil || h.Writes() {
+		t.Fatalf("%v, it writes %v", err, h.Writes())
+	}
+	done := make(chan error)
+	go func() { done <- h.Close() }()
+	for !h.Writes() {
+		select {
+		case err := <-done:
+			t.Fatalf("closed without a word, %v", err)
+		case <-time.After(time.Millisecond):
+		}
+	}
+	if must(t, <-done); h.Writes() {
+		t.Error("it still writes")
 	}
 }
 
