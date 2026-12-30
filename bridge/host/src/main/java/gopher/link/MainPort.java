@@ -90,6 +90,7 @@ final class MainPort extends Port {
                     throw new IOException("answer to " + id + " while waiting for " + expected);
                 }
                 restoreInterrupt();
+                region.unanswered(false);
                 if (kind == Layout.ERROR) {
                     throw Failure.read(in);
                 }
@@ -105,6 +106,7 @@ final class MainPort extends Port {
     public void send(int op) {
         try {
             write(Layout.ONEWAY, op, 0);
+            region.unanswered(true);
             restoreInterrupt();
         } catch (IOException | StackOverflowError e) {
             loss.of(Exit.BROKEN_CHANNEL, "The connection to the core broke during op " + op, e);

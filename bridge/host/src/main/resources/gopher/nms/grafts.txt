@@ -209,6 +209,7 @@ net.minecraft.world.inventory.MerchantContainer getInventory() = Menus.merchant
 class org.bukkit.craftbukkit.inventory.CraftResultInventory extends org.bukkit.craftbukkit.inventory.CraftInventory
 
 in org.bukkit.craftbukkit.inventory.CraftInventoryView
+net.minecraft.world.inventory.AbstractContainerMenu getHandle() = Menus.of
 static void sendInventoryTitleChange(org.bukkit.inventory.InventoryView, java.lang.String) = Menus.retitle
 
 class org.bukkit.craftbukkit.inventory.CraftMenuType
@@ -528,6 +529,7 @@ com.mojang.authlib.GameProfile getProfile() = Handles.profile
 abstract org.bukkit.craftbukkit.block.CraftBlockState extends java.lang.Object
 net.minecraft.world.level.block.state.BlockState getHandle() = Handles.blockState
 net.minecraft.core.BlockPos getPosition() = Spots.position
+org.bukkit.craftbukkit.block.CraftBlock getBlock() = Spots.ofState
 
 parent gopher.live.world.state.HostBlockState org.bukkit.craftbukkit.block.CraftBlockState
 
@@ -734,7 +736,8 @@ in net.minecraft.world.level.LevelAccessor
 net.minecraft.server.level.ServerLevel getMinecraftWorld() = Additions.levelOf
 
 in net.minecraft.network.syncher.SynchedEntityData
-java.util.List packAll() = Additions.allValues
+java.util.List packAll() = SyncedData.all
+java.util.List getNonDefaultValues() = SyncedData.changed with official
 
 in net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket
 void <init>(net.minecraft.core.SectionPos, it.unimi.dsi.fastutil.shorts.ShortSet, net.minecraft.world.level.block.state.BlockState[]) = Additions.blocks

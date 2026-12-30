@@ -16,6 +16,7 @@ type Place struct {
 	Pos   geom.BlockPos
 	State registry.State
 	Cart  *entity.Entity // the vehicle there that is meant instead of the block, or nil
+	Stash int32          // one more than the number of the inventory that a listener has put in its place, or 0
 }
 
 // Listener is told what is about to happen and forbids it by returning false. It may change what it is given by pointer,
@@ -55,8 +56,10 @@ type Listener interface {
 	Decaying(at Place) bool
 	Burning(at Place, from geom.BlockPos) bool
 	Igniting(at Place, why Spark, by *entity.Entity, from geom.BlockPos) bool
-	// Growing is asked before a plant becomes a tree or something as big. by is nil without bone meal.
-	Growing(at Place, changes *[]Change, by Player) bool
+	// Growing is asked before a plant becomes a tree or something as big.
+	Growing(g *Growth) bool
+	// Fertilizing is asked before bone meal does anything, after Growing. p is nil for dispensers and plugins. There are no changes when it
+	// only lets something drop.
 	Fertilizing(p Player, at Place, changes *[]Change) bool
 
 	// Moving is asked before a piston moves or breaks blocks.
@@ -74,6 +77,13 @@ type Listener interface {
 	// Transferring is asked before a hopper or dropper moves one item, when Wants has Transfers, or a crafter a stack. pull is true for
 	// a hopper that takes it. It may let something else arrive.
 	Transferring(from, to Place, s *item.Stack, pull bool) bool
+	// Searching is asked when a hopper looks for the container that it fills, or with pull empties, when Wants has Searches. found says whether
+	// there is one. It may put another one there, or none, and then returns its slots and true.
+	Searching(hopper Place, at *Place, pull, found bool) (slots []Inventory, other bool)
+	// Offering is asked before a hopper chooses what it moves, when Wants has Offers. It may bar slots of from, one bit each.
+	Offering(from, to Place, pull bool, barred *uint64)
+	// Advancing is asked before a jukebox trades its record for the one in a slot of the chest above.
+	Advancing(at, list Place, slot int, next, now item.Stack) bool
 	// Collecting is asked before a hopper takes an item from the ground.
 	Collecting(at Place, dropped *entity.Entity) bool
 
@@ -153,6 +163,8 @@ const (
 	Insides
 	Levels
 	Transfers
+	Searches
+	Offers
 )
 
 // Reason says how a block turns into another one.
@@ -179,6 +191,15 @@ const (
 	ByExplosion
 	ByArrow
 )
+
+// Growth is a plant that is about to become something big.
+type Growth struct {
+	Place
+	Species int    // in the order of the plugin API
+	Fed     bool   // with bone meal
+	By      Player // who used that, or nil
+	Changes []Change
+}
 
 // Break is a block a player is about to destroy.
 type Break struct {
@@ -232,7 +253,7 @@ func (Quiet) Flowing(Place, geom.BlockPos, geom.Face) bool                   { r
 func (Quiet) Decaying(Place) bool                                            { return true }
 func (Quiet) Burning(Place, geom.BlockPos) bool                              { return true }
 func (Quiet) Igniting(Place, Spark, *entity.Entity, geom.BlockPos) bool      { return true }
-func (Quiet) Growing(Place, *[]Change, Player) bool                          { return true }
+func (Quiet) Growing(*Growth) bool                                           { return true }
 func (Quiet) Fertilizing(Player, Place, *[]Change) bool                      { return true }
 func (Quiet) Moving(Place, geom.Face, bool, []geom.BlockPos) bool            { return true }
 func (Quiet) Exploding(*Blast) bool                                          { return true }
@@ -240,6 +261,9 @@ func (Quiet) Priming(*entity.Entity, *float32, *bool) bool                   { r
 func (Quiet) Touching(*entity.Entity, Place, registry.State) bool            { return true }
 func (Quiet) Triggering(*entity.Entity, Place) bool                          { return true }
 func (Quiet) Transferring(Place, Place, *item.Stack, bool) bool              { return true }
+func (Quiet) Searching(Place, *Place, bool, bool) ([]Inventory, bool)        { return nil, false }
+func (Quiet) Offering(_, _ Place, _ bool, _ *uint64)                         {}
+func (Quiet) Advancing(_, _ Place, _ int, _, _ item.Stack) bool              { return true }
 func (Quiet) Collecting(Place, *entity.Entity) bool                          { return true }
 func (Quiet) Cooking(Place, item.Stack, *item.Stack, key.Key) bool           { return true }
 func (Quiet) Dispensing(Place, *entity.Entity, *item.Stack, *geom.Vec3) bool { return true }

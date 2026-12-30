@@ -17,6 +17,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.logging.Logger;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -31,6 +32,7 @@ class PacketCrewTest {
         final List<PacketWorker> threads = new ArrayList<>();
         final TestRegion.Wire wire;
         final PacketLoop reader;
+        final Thread server = Thread.currentThread();
 
         Desk(int count) throws Exception {
             wire = TestRegion.wire();
@@ -52,7 +54,12 @@ class PacketCrewTest {
 
         @Override
         public void handOver() {
-            threads.forEach(PacketWorker::handOver);
+            threads.forEach(thread -> thread.handOver(() -> { }));
+        }
+
+        @Override
+        public boolean settle() {
+            return Thread.currentThread() == server;
         }
 
         void until(BooleanSupplier reached) throws InterruptedException {
@@ -133,5 +140,82 @@ class PacketCrewTest {
         free.countDown();
         desk.until(() -> desk.done.size() == 5);
         assertEquals(List.of("0:1", "0:2", "work 0", "work 1", "work 2"), desk.done);
+    }
+
+    /** What a plugin sends itself must not end up behind what it lets the core send afterwards. */
+    @Test
+    @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void whatTheCoreSendsLaterGoesBehindWorkOfPlugins() throws Exception {
+        Desk desk = new Desk(2);
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch free = new CountDownLatch(1);
+        desk.first.put(1, () -> {
+            held.countDown();
+            await(free);
+        });
+        desk.wire.send(Layout.PACKET_OUT, 0, 1);
+        assertTrue(held.await(PATIENCE_SECONDS, TimeUnit.SECONDS));
+        desk.wire.send(Layout.PACKET_OUT, 0, 2);
+        Thread other = Thread.ofPlatform().start(() -> desk.threads.get(0).execute(() -> desk.done.add("other")));
+        other.join();
+        desk.threads.get(0).execute(() -> desk.done.add("work"));
+        desk.wire.send(Layout.PACKET_OUT, 0, 3);
+        desk.wire.send(Layout.PACKET_OUT, 1, 4);
+        desk.until(() -> desk.done.contains("1:4")); // so the first thread has got everything as well
+        free.countDown();
+        desk.until(() -> desk.done.size() == 6);
+        assertEquals(List.of("1:4", "0:1", "0:2", "other", "work", "0:3"), desk.done);
+    }
+
+    /** Many plugin threads and the core at the same time, with packets that go wrong. */
+    @Test
+    @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void nothingGetsLostOrChangesPlacesInACrowd() throws Exception {
+        int givers = 4;
+        int each = 5000;
+        Desk desk = new Desk(4);
+        desk.first.put(7, () -> {
+            throw new IllegalStateException("on purpose");
+        });
+        List<Thread> threads = new ArrayList<>();
+        for (int giver = 0; giver < givers; giver++) {
+            String name = "giver " + giver + ":";
+            PacketWorker worker = desk.threads.get(giver);
+            threads.add(Thread.ofPlatform().start(() -> {
+                for (int i = 0; i < each; i++) {
+                    String step = name + i;
+                    worker.execute(() -> desk.done.add(step));
+                }
+            }));
+        }
+        for (int i = 0; i < each; i++) {
+            desk.wire.send(Layout.PACKET_OUT, i % givers, i % 100);
+        }
+        for (Thread thread : threads) {
+            thread.join();
+        }
+        desk.until(() -> desk.done.size() == givers * each + each - each / 100);
+        for (int giver = 0; giver < givers; giver++) {
+            int player = giver;
+            assertEquals(IntStream.range(0, each).mapToObj(i -> "giver " + player + ":" + i).toList(),
+                    desk.done.stream().filter(step -> step.startsWith("giver " + player)).toList());
+            assertEquals(IntStream.range(0, each).filter(i -> i % givers == player && i % 100 != 7).mapToObj(i -> player + ":" + i % 100).toList(),
+                    desk.done.stream().filter(step -> step.startsWith(player + ":")).toList());
+        }
+    }
+
+    /** The core ends plugins that hang, and cannot see it from the channel, which is always read. */
+    @Test
+    @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void theCoreLearnsThatAThreadHangs() throws Exception {
+        Desk desk = new Desk(2);
+        CountDownLatch over = new CountDownLatch(1);
+        desk.first.put(1, () -> await(over));
+        desk.wire.send(Layout.PACKET_OUT, 0, 1);
+        desk.wire.send(Layout.PACKET_OUT, 0, 2);
+        desk.wire.send(Layout.PACKET_OUT, 1, 3);
+        desk.until(() -> desk.done.contains("1:3") && desk.wire.waiting(0) == 2 && desk.wire.waiting(1) == 0);
+        over.countDown();
+        desk.until(() -> desk.wire.waiting(0) == 0);
     }
 }

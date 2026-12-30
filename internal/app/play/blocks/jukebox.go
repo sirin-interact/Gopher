@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -20,6 +21,8 @@ type Jukebox interface {
 	// Waiting tells whether the next tick has use for a playlist. Queue names one, or nil.
 	Waiting() bool
 	Queue(Inventory)
+	// Next returns the slot of a playlist that has the next record, or -1.
+	Next(Inventory) int
 }
 
 // jukebox returns the machine of a jukebox, or nil.
@@ -86,7 +89,7 @@ func runJukebox(l *level, p pos, s state, e blockEntity) {
 		return
 	}
 	if l.b.table.Is(s, block.PlaylistMode) && m.Waiting() {
-		if above := l.storageAt(block.Next(p, geom.Up)); above != nil {
+		if above := l.storageAt(block.Next(p, geom.Up)); above != nil && l.advances(p, s, d, above, m.Next(above.Inventory)) {
 			if m.Song() != registry.None {
 				l.happen(p, "SOUND_STOP_JUKEBOX_SONG", 0, 0)
 			}
@@ -98,6 +101,16 @@ func runJukebox(l *level, p pos, s state, e blockEntity) {
 		color := float32(l.b.rand.IntN(noteColors)) / 24
 		l.particles(l.aboveJukebox(p, s), "note", 0, [3]float32{color}, 1) // with a count of 0 the first spread is the color
 	}
+}
+
+// advances asks the listener whether a jukebox may trade its record for the one in a slot of the container above.
+func (l *level) advances(p pos, s state, d, above *Storage, slot int) bool {
+	if slot < 0 {
+		return true
+	}
+	up, next, now := block.Next(p, geom.Up), above.Inventory.Get(slot), d.Inventory.Get(0)
+	return l.b.env.Listener.Advancing(l.place(p, s), l.place(up, l.get(up)), slot, next, now) &&
+		l.get(p) == s && l.peek(p) == d && l.peek(up) == above && item.Equal(above.Inventory.Get(slot), next) && item.Equal(d.Inventory.Get(0), now)
 }
 
 // play lets a jukebox work for one tick.

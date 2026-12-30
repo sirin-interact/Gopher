@@ -89,6 +89,24 @@ func TestStalledPackets(t *testing.T) {
 	}
 }
 
+// TestStuckPacketThread: one thread hangs in a plugin while the others go on and the ring is empty.
+func TestStuckPacketThread(t *testing.T) {
+	h, _, _, _ := packetPair(t)
+	region := h.current.Load().region
+	region.SetThread(0, 7, 7)
+	region.SetThread(2, 5, 3)
+	h.Health()
+	time.Sleep(30 * time.Millisecond) // clocks and sleeps of Windows do not agree exactly
+	region.SetThread(0, 9, 8)
+	if d := h.Health().Stalled; d < 20*time.Millisecond {
+		t.Errorf("stalled for only %v", d)
+	}
+	region.SetThread(2, 5, 4)
+	if d := h.Health().Stalled; d >= 20*time.Millisecond {
+		t.Errorf("stalled for %v although the thread goes on", d)
+	}
+}
+
 // TestPacketChannelEnds: records that break the rules, and a host that never reads. Nobody waits for it.
 func TestPacketChannelEnds(t *testing.T) {
 	for name, c := range map[string]struct {

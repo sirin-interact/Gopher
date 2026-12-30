@@ -31,7 +31,7 @@ final class PlayerChannel extends AbstractChannel {
     private final SocketAddress remote;
     private final Wire wire;
     private final ChannelPipeline watched = WatchedPipeline.of(super.pipeline(), () -> this.onChange.run());
-    private Runnable onChange = () -> {};
+    private volatile Runnable onChange = () -> {};
     private volatile boolean open = true;
 
     PlayerChannel(Channel parent, SocketAddress local, SocketAddress remote, Wire wire) {

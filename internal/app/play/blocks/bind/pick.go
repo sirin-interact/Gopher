@@ -33,16 +33,18 @@ func (g *Goods) Pick(b *blocks.Blocks, l *tick.Level, at geom.BlockPos, whole bo
 			x = g.Items.With(x, g.Items.Types.BlockState, nbt.NewCompound().Put(name, v))
 		}
 	}
-	types := &g.Items.Types
 	data := b.EntityData(l, at)
 	var e *world.BlockEntity
 	if c := l.Blocks.Column(at.Chunk()); c != nil {
 		e = c.Entity(at)
 	}
-	keep := func(list ...registry.ID) {
-		for _, t := range list {
-			if v, ok := g.kept(e, t); ok {
-				x = g.Items.With(x, t, v)
+	keep := func(components ...key.Key) {
+		if e == nil || data == nil {
+			return
+		}
+		for _, name := range components {
+			if v, ok := g.kept(e, data, name); ok {
+				x = g.Items.With(x, g.Items.ID(componentTypes, name), v)
 			}
 		}
 	}
@@ -51,37 +53,39 @@ func (g *Goods) Pick(b *blocks.Blocks, l *tick.Level, at geom.BlockPos, whole bo
 		states("level")
 	case "TestBlock":
 		states("mode")
+	case "CopperGolemStatueBlock", "WeatheringCopperGolemStatueBlock":
+		states("copper_golem_pose")
+		keep(customName)
 	case "BeehiveBlock":
-		if whole {
+		if honey, _ := info.Value(s, "honey_level"); whole && honey != "0" {
 			states("honey_level")
 		}
 	case "BannerBlock", "WallBannerBlock":
-		keep(types.BannerPatterns, types.CustomName, g.Items.ID(componentTypes, "minecraft:item_name"), g.Items.ID(componentTypes, "minecraft:rarity"))
+		whole = true
 	case "DecoratedPotBlock":
-		keep(types.PotDecorations)
+		keep("minecraft:pot_decorations")
 	}
 	if !whole || data == nil || e == nil {
 		return x
 	}
-	keep(types.Container, types.CustomName, types.BannerPatterns, types.PotDecorations, types.Bees, g.Items.ID(componentTypes, "minecraft:profile"), g.Items.ID(componentTypes, "minecraft:note_block_sound"))
-	if table, ok := data.String("LootTable"); ok {
-		loot := nbt.NewCompound().Put("loot_table", table)
-		if seed, _ := data.Int64("LootTableSeed"); seed != 0 {
-			loot.Put("seed", seed)
+	rest, _ := data.Compound("components")
+	for name := range rest.All() {
+		keep(key.Key(name))
+	}
+	for _, h := range g.homesOf(e.Type) {
+		if keep(h.component); h.field == "LootTable" {
+			data.Delete("LootTableSeed")
 		}
-		x = g.Items.With(x, types.ContainerLoot, loot)
+		data.Delete(h.field)
 	}
-	if rest, ok := data.Compound("components"); ok {
-		if with, err := g.Items.WithSaved(x, rest); err == nil {
-			x = with
-		}
+	keep(customName)
+	data.Delete("CustomName")
+	if allowed, said := data.Bool("allow_op_features"); said && !allowed {
+		data.Delete("allow_op_features")
 	}
-	for _, name := range [...]string{"id", "x", "y", "z", "keepPacked", "components", "Items", blockName, headName, "note_block_sound", "patterns", "sherds", "bees", "profile", "LootTable", "LootTableSeed"} {
-		data.Delete(name)
-	}
-	if data.Len() > 0 {
-		data.Put("id", string(g.Items.Name("minecraft:block_entity_type", e.Type)))
-		x = g.Items.With(x, g.Items.ID(componentTypes, "minecraft:block_entity_data"), data)
+	if forget(data); data.Len() > 0 {
+		data.Put("id", string(g.Items.Name(entityTypes, e.Type)))
+		x = g.Items.With(x, g.Items.ID(componentTypes, rawData), data)
 	}
 	return x
 }
@@ -93,13 +97,13 @@ func (g *Goods) Entire(b *blocks.Broken) item.Stack {
 	if honey, ok := info.Value(b.State, "honey_level"); ok {
 		x = g.Items.With(x, g.Items.Types.BlockState, nbt.NewCompound().Put("honey_level", honey))
 	}
-	if bees, ok := g.kept(b.Entity, g.Items.Types.Bees); ok {
-		x = g.Items.With(x, g.Items.Types.Bees, bees)
+	if b.Entity != nil {
+		if bees, ok := g.kept(b.Entity, blocks.SavedEntity(b.Entity), "minecraft:bees"); ok {
+			x = g.Items.With(x, g.Items.Types.Bees, bees)
+		}
 	}
 	return x
 }
-
-const componentTypes = "minecraft:data_component_type"
 
 func (g *Goods) itemFor(info *registry.Block, s registry.State) registry.ID {
 	if info.Item > 0 {

@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -125,6 +126,7 @@ func TestSpawnersHoldExperienceForEveryTool(t *testing.T) {
 type barren struct{ Spoils }
 
 func (barren) Experience(item.Stack, int32) int32 { return 0 }
+func (barren) Enchanted(item.Stack, key.Key) bool { return true }
 
 // Clients move the blocks of a piston themselves, so they have to know the piston.
 func TestNewPistonIsShownBeforeItMoves(t *testing.T) {

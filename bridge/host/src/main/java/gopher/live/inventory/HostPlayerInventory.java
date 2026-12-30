@@ -33,6 +33,39 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
     /** The content at the end, once the player has left. */
     private List<HostStack> last;
 
+    // Only the server thread uses these decoded values. Neither plugins nor
+    // inventory operations that edit their arguments receive them directly.
+    private static final int MAX_PATCH_BYTES = 32 * 1024;
+    private Reading reading;
+
+    private static final class Reading {
+        final int player;
+        final int revision;
+        final HostStack[] slots = new HostStack[SIZE];
+        int remaining = MAX_PATCH_BYTES;
+        List<HostStack> all;
+
+        Reading(int player, int revision) {
+            this.player = player;
+            this.revision = revision;
+        }
+    }
+
+    private Reading current() {
+        if (!Live.onServerThread()) {
+            return null;
+        }
+        int id = owner.getEntityId();
+        int revision = entity.isInWorld() && Live.players().byUuid(owner.getUniqueId()) == owner
+                ? Live.region().inventoryRevision(id) : -1;
+        if (revision <= 0) {
+            reading = null;
+        } else if (reading == null || reading.player != id || reading.revision != revision) {
+            reading = new Reading(id, revision);
+        }
+        return reading;
+    }
+
     public static HostPlayerInventory of(HumanEntity owner) {
         HostPlayerInventory inventory = HostContext.current().synthesizer().create(CLASS);
         inventory.owner = owner;
@@ -41,6 +74,7 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
     }
 
     public void remember() {
+        reading = null;
         last = readAll();
     }
 
@@ -65,19 +99,47 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
 
     @Override
     protected HostStack read(int slot) {
+        Reading active = current();
+        if (active != null && active.slots[slot] != null) {
+            return active.slots[slot];
+        }
         Item item = entity.ask(id -> Live.core().playerInvItem(id, (short) slot));
-        return item == null ? atTheEnd().get(slot) : Stacks.fromWire(item);
+        if (item == null) {
+            return atTheEnd().get(slot);
+        }
+        HostStack stack = Stacks.fromWire(item);
+        if (active != null && item.patch().length <= active.remaining && active == current()) {
+            active.remaining -= item.patch().length;
+            active.slots[slot] = stack;
+        }
+        return stack;
+    }
+
+    @Override
+    protected List<HostStack> inspect() {
+        Reading active = current();
+        return active != null && active.all != null ? active.all : load(active);
     }
 
     @Override
     protected List<HostStack> readAll() {
+        return load(null);
+    }
+
+    private List<HostStack> load(Reading active) {
         List<Item> items = entity.ask(Live.core()::playerInvAll);
         if (items == null) {
             return atTheEnd();
         }
         List<HostStack> all = new ArrayList<>(SIZE);
+        long bytes = 0;
         for (Item item : items) {
+            bytes += item.patch().length;
             all.add(Stacks.fromWire(item));
+        }
+        if (active != null && bytes <= MAX_PATCH_BYTES && all.size() == SIZE && active == current()) {
+            all.toArray(active.slots);
+            active.all = all;
         }
         return all;
     }

@@ -107,11 +107,19 @@ func (g *Game) windowsOf(p *entities.Player) container.Listener {
 }
 
 func (g *Game) blockEvents() bind.Events {
-	return bind.Events{Bus: g.opt.Plugins.Bus, Data: g.data, Holder: func(at blocks.Place) int32 {
-		if at.Cart != nil {
-			return g.api.CargoOf(at.Cart)
+	holder := func(whole bool) func(blocks.Place) int32 {
+		return func(at blocks.Place) int32 {
+			if at.Cart != nil {
+				return g.api.CargoOf(at.Cart)
+			}
+			return g.api.HolderOf(at.Level, at.Pos, whole)
 		}
-		return g.api.HolderOf(at.Level, at.Pos, false)
+	}
+	return bind.Events{Bus: g.opt.Plugins.Bus, Data: g.data, Holder: holder(false), Whole: holder(true), Named: func(number int32) (list []blocks.Inventory) {
+		for _, v := range g.api.Contents(number) {
+			list = append(list, v)
+		}
+		return list
 	}, Yields: g.api.Yielding}
 }
 

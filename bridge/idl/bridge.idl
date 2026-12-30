@@ -77,7 +77,7 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // The effects of an entity are a u32 count, then type i32, ticks i32 (-1 for ever), amplifier i32, flags u8 each.
 // The options of a particle are a compound in the form that commands use, with a number for a block state, or nothing.
 // Fields of entity.meta: a synced value under its name in the version pack (DATA_WOOL_ID), a key of the saved form (ExplosionRadius), or all of
-// the saved form under the empty name. What the entity does not have is an empty compound. Values are plain NBT: block states and enums are
+// the saved form under the empty name, or all synced values that are set (synced). What the entity does not have is an empty compound. Values are plain NBT: block states and enums are
 // numbers, entries of registries are names, items are {id, count, components}, vectors and rotations are lists.
 // The generator of a new world is a type of world (normal, flat, void, large_biomes, amplified), then a semicolon and settings if there are any.
 // The type plugin makes chunks with ChunkGenerate. Its settings are such a generator for what is underneath, or nothing.
@@ -1086,3 +1086,11 @@ event 531 RaidWave main E2 { w world; raid nbt; wave list<entity>; }
 // The raid is won, or lost when there are no heroes.
 event 532 RaidDecided main E2 { w world; raid nbt; heroes list<player>; }
 event 533 RaidEnds main E2 { w world; raid nbt; why str; }
+
+// ---- events: hoppers and jukeboxes ------------------------------------------------------------------------------------
+// A hopper looks for the container that it fills or, with pull, empties. No container is -1, and a plugin may name another one.
+event 550 HopperSearch main E2 { w world; hopper pos; at pos; pull bool; mut i inv; }
+// A hopper or a minecart with one is about to choose what it moves. Each bit of barred is a slot of from that it leaves alone.
+event 551 HopperChoice main E2 { from inv; to inv; pull bool; mut barred i64; }
+// A jukebox trades its record for the one in a slot of the chest above.
+event 552 PlaylistTurn main cancel E2 { w world; block pos; list inv; slot i32; next item; now item; }

@@ -122,6 +122,21 @@ public final class Live {
         this.schedulers = schedulers;
     }
 
+    /** Returns when the core has done what this thread told it to do, or at once with false on other threads than that of the server. */
+    public static boolean settle() {
+        if (!onServerThread()) {
+            return false;
+        }
+        if (region().isUnanswered()) {
+            try {
+                core().worldLoaded(0, 0, 0);
+            } catch (OpException e) {
+                return true; // any answer will do, because the core takes one after the other
+            }
+        }
+        return true;
+    }
+
     /** Runs something at the start of the next tick. */
     public static void nextTick(Runnable action) {
         current.later.add(action);

@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 func TestOrders(t *testing.T) {
@@ -184,6 +185,33 @@ func TestBlocksThatFall(t *testing.T) {
 		for _, form := range []any{"a:b", int32(3), nil, nbt.NewCompound()} {
 			if _, ok := r.api.stateOf(form); ok {
 				t.Errorf("%v is a state", form)
+			}
+		}
+	})
+}
+
+// TestWindowsOfPlugins makes the window of each table first and shows it afterwards.
+func TestWindowsOfPlugins(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		for name := range tables {
+			menu := r.data.ID(menuRegistry, name)
+			if menu < 0 {
+				continue
+			}
+			top, err := core.ViewMake(c.id, int32(menu), nil, nobody)
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+				continue
+			}
+			number, err := core.ViewShow(c.id, top, text.Plain("Made"))
+			if err != nil || number <= 0 {
+				t.Errorf("%s has the number %d, %v", name, number, err)
+			}
+			if now, err := core.ViewInfo(c.id); err != nil || now.View != number || now.Top != top || now.Menu != int32(menu) {
+				t.Errorf("%s is open as %+v, %v", name, now, err)
 			}
 		}
 	})
