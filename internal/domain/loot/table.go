@@ -67,6 +67,7 @@ type parser struct {
 	given        []string // what a document may ask for, nil for anything
 	lacks        *error   // the first thing that it asks for all the same
 	picky        bool     // whether a condition that never holds is such a thing, too
+	early        bool     // reads files as they were when the server started
 }
 
 // noLoot is the name of a table without a file, for beings and chests that shall have nothing.
@@ -156,7 +157,12 @@ func (p *parser) lacksTable(n datafile.Node) {
 
 func (p *parser) document(kind string, name key.Key) ([]byte, bool) {
 	namespace, path, _ := strings.Cut(string(name), ":")
-	return p.items.Data.File("data/" + namespace + "/" + kind + "/" + path + ".json")
+	if file := "data/" + namespace + "/" + kind + "/" + path + ".json"; !p.early {
+		return p.items.Data.File(file)
+	} else if p.items.Data.Files != nil {
+		return p.items.Data.Files(file)
+	}
+	return nil, false
 }
 
 func (p *parser) file(kind string, name key.Key) (datafile.Node, error) {

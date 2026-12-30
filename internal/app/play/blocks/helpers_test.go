@@ -279,9 +279,11 @@ type news struct {
 	happens []out.WorldEvent
 	cracks  []int8
 	shown   []out.BlockChange
+	except  []entity.ID // of every message
 }
 
-func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, _ entity.ID, m out.Message) {
+func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, except entity.ID, m out.Message) {
+	n.except = append(n.except, except)
 	switch m := m.(type) {
 	case *out.BlockEvent:
 		n.events = append(n.events, *m)
@@ -722,8 +724,11 @@ func (t tools) Bottled() item.Stack {
 func (t tools) IsWater(s item.Stack) bool {
 	return s.Item == t.d.ID("minecraft:item", "minecraft:potion")
 }
-func (t tools) Compost(s item.Stack) (registry.Compost, bool) { return t.d.Compost(s.Item) }
-func (t tools) Transformer(s item.Stack) string               { return t.d.Items[s.Item].Transformer }
+func (t tools) Compost(s item.Stack) (registry.Compost, bool)             { return t.d.Compost(s.Item) }
+func (t tools) Transformer(s item.Stack) string                           { return t.d.Items[s.Item].Transformer }
+func (tools) Layers(Place, Sky, *entity.Entity, item.Stack) (int32, bool) { return 0, false }
+func (tools) Behaviour(key.Key) *registry.Dispense                        { return nil }
+func (tools) Transforms(key.Key) ([]Transform, bool)                      { return nil, false }
 func (t tools) Dispense(s item.Stack) *registry.Dispense {
 	if int(s.Item) < len(t.d.Dispense) {
 		return &t.d.Dispense[s.Item]

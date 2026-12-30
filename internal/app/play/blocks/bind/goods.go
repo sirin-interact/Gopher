@@ -52,6 +52,10 @@ type Goods struct {
 	complains map[key.Key]bool
 	places    [2]registry.ID         // components can_place_on and can_break
 	fits      map[any]loot.BlockTest // by the value of the component
+	numbers   map[numberFile]number  // that components name
+	counted   bool                   // the version has files with such numbers
+	behaves   map[any]*registry.Dispense
+	changes   map[key.Key][]blocks.Transform
 }
 
 var (
@@ -82,7 +86,9 @@ func NewGoods(table *block.Table, types *entity.Types, log blocks.Logger, seed u
 		tools: map[registry.ID]blocks.Tool{}, complains: map[key.Key]bool{}, tool: table.Data.ID("minecraft:data_component_type", "minecraft:tool"),
 		potion: items.Item("minecraft:potion"),
 		flags:  types.Slot("Entity", "DATA_SHARED_FLAGS_ID"), fits: map[any]loot.BlockTest{},
-		places: [2]registry.ID{table.Data.ID("minecraft:data_component_type", "minecraft:can_place_on"), table.Data.ID("minecraft:data_component_type", "minecraft:can_break")},
+		numbers: map[numberFile]number{}, behaves: map[any]*registry.Dispense{}, changes: map[key.Key][]blocks.Transform{},
+		counted: len(table.Data.List("data/minecraft/"+wholeNumbers+"/")) > 0,
+		places:  [2]registry.ID{table.Data.ID("minecraft:data_component_type", "minecraft:can_place_on"), table.Data.ID("minecraft:data_component_type", "minecraft:can_break")},
 	}
 	g.spells, _ = g.Loot.Spells() // whoever fights with them tells what is wrong
 	g.Loot.Block = func(x *loot.Context, at geom.BlockPos) {
@@ -118,6 +124,9 @@ func (g *Goods) Prepare(d *registry.Data) (fresh *Goods, take func(), err error)
 		clear(g.tools)
 		clear(g.complains)
 		clear(g.fits)
+		clear(g.numbers)
+		clear(g.behaves)
+		clear(g.changes)
 		g.Enchants.Renew(enchants)
 		g.Book.Renew(book)
 		g.Loot.Renew()
@@ -132,31 +141,16 @@ func (g *Goods) Compost(s item.Stack) (registry.Compost, bool) {
 	if like := g.Items.Like(s, t); like != registry.None {
 		return g.Items.Data.Compost(like)
 	}
-	own, _ := g.Items.Get(s, t)
+	own, ok := g.Items.Get(s, t)
 	about, _ := own.(*nbt.Compound)
 	layers, _ := about.Int32("layers")
-	return registry.Compost{Item: s.Item, Chance: 1, Layers: layers}, layers > 0
+	return registry.Compost{Item: s.Item, Chance: 1, Layers: layers}, ok
 }
 
 // Unlocks reports whether an item is the key of a lock in its saved form. What nobody understands stays shut.
 func (g *Goods) Unlocks(lock any, key item.Stack) bool {
 	fits, err := g.Loot.Key(lock)
 	return err == nil && fits(key)
-}
-
-func (g *Goods) Dispense(s item.Stack) *registry.Dispense {
-	like := g.Items.Like(s, g.Items.Types.DispenseBehavior)
-	if all := g.Items.Data.Dispense; like != registry.None && int(like) < len(all) {
-		return &all[like]
-	}
-	return nil
-}
-
-func (g *Goods) Transformer(s item.Stack) string {
-	if like := g.Items.Like(s, g.Items.Types.BlockTransformer); like != registry.None {
-		return g.Items.Data.Items[like].Transformer
-	}
-	return ""
 }
 
 func (g *Goods) FitsInBox(s item.Stack) bool { return g.Items.FitsInContainers(s) }
@@ -381,7 +375,7 @@ func (g *Goods) Bottled() item.Stack {
 }
 
 func (g *Goods) IsWater(s item.Stack) bool {
-	return !s.Empty() && s.Item == g.potion && g.Book.Potion(s) == water
+	return !s.Empty() && g.Book.Potion(s) == water
 }
 
 func (g *Goods) Washed(s item.Stack) (item.Stack, bool) {
@@ -432,6 +426,7 @@ var ovens = map[string]recipe.Station{"FurnaceBlock": recipe.Furnace, "BlastFurn
 func (g *Goods) Machine(class string) blocks.Machine {
 	if at, ok := ovens[class]; ok {
 		o := &oven{Furnace: container.NewFurnace(g.Book, at), rand: g.rand}
+		o.Meter = g.meter(&o.spot, g.Items.Types.CookingFuel, "burn_time")
 		o.Spill = func(s item.Stack) { o.spilled = s }
 		o.reach = reachOf(o.Furnace.Reach)
 		return o
@@ -439,6 +434,7 @@ func (g *Goods) Machine(class string) blocks.Machine {
 	switch class {
 	case "BrewingStandBlock":
 		b := &stand{Brewing: container.NewBrewing(g.Book)}
+		b.Meter = g.meter(&b.spot, g.Items.Types.BrewingFuel, "uses")
 		b.reach = reachOf(b.Brewing.Reach)
 		return b
 	case "CrafterBlock":
@@ -464,10 +460,14 @@ func reachOf(slots func(geom.Face) []inventory.Slot) (reach [6][]blocks.Port) {
 	return reach
 }
 
-var _, _ blocks.Asking = (*oven)(nil), (*stand)(nil)
+var (
+	_, _ blocks.Asking  = (*oven)(nil), (*stand)(nil)
+	_, _ blocks.Settled = (*oven)(nil), (*stand)(nil)
+)
 
 type oven struct {
 	*container.Furnace
+	spot
 	rand    *rand.Rand
 	spilled item.Stack
 	reach   [6][]blocks.Port
@@ -492,6 +492,7 @@ func (o *oven) Working() int {
 
 type stand struct {
 	*container.Brewing
+	spot
 	reach [6][]blocks.Port
 }
 
@@ -503,7 +504,7 @@ func (b *stand) Listen(w blocks.Worker) { b.Brewing.Listener = w }
 
 func (b *stand) Tick() blocks.Work {
 	done := b.Brewing.Tick()
-	w := blocks.Work{Changed: done.Active, Spill: done.Spill}
+	w := blocks.Work{Changed: done.Active, Spill: done.Spill, Empty: done.Empty}
 	if done.Done {
 		w.Event = "SOUND_BREWING_STAND_BREW"
 	}
@@ -539,13 +540,8 @@ func (g *Goods) Roll(l *tick.Level, dst []item.Stack, table key.Key, b *blocks.B
 	}
 	state := b.State
 	x.Rand, x.Tool, x.State, x.Explosion, x.At, x.World = g.rand, b.Tool, &state, b.Blast, b.Pos, sites.Site{Level: l, Data: g.table.Data}
-	x.This, x.ByPlayer = nil, false
-	if b.By != nil {
-		x.This = self{b.By, g.flags}
-		if g.Loot.Server != nil {
-			x.This = g.Loot.Server.About(b.By)
-		}
-	}
+	x.This, x.ByPlayer = g.seen(b.By), false
+	x.Toucher = x.This
 	g.about(x, b.Entity)
 	set := g.decided(l)
 	if x.Hoarding = set.Hoarding; set.Forgetful && !byPlayer(b.By) {

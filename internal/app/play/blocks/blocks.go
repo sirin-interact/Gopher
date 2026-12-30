@@ -233,14 +233,21 @@ type Items interface {
 	// Wear returns how many of some points an item loses, as far as its enchantments do not prevent it, Worn what is left then.
 	Wear(s item.Stack, points int32) int32
 	Worn(s item.Stack, points int32) item.Stack
-	// Bottled returns a bottle of water, and IsWater recognises one.
+	// Bottled returns a bottle of water, and IsWater recognises its content in any item.
 	Bottled() item.Stack
 	IsWater(item.Stack) bool
 	// Compost, Dispense and Transformer tell what a stack is good for in a composter, in a dispenser and on blocks.
-	// Dispense returns nil for what is only thrown out, Transformer "" for what changes no blocks.
+	// Dispense returns nil for what is only thrown out, Transformer "" for what changes no blocks. The name of a Transformer has a namespace
+	// when the item names a file, and none when it stands for a table of the version.
 	Compost(item.Stack) (registry.Compost, bool)
 	Dispense(item.Stack) *registry.Dispense
 	Transformer(item.Stack) string
+	// Layers works out how much a stack adds to the composter at a place. It is false where Compost says all.
+	Layers(at Place, sky Sky, by *entity.Entity, s item.Stack) (int32, bool)
+	// Behaviour is Dispense for a name, or nil without a file of that name that works.
+	Behaviour(name key.Key) *registry.Dispense
+	// Transforms returns what a file with the name of a Transformer does to blocks, in its order. It is false without such a file, or when it is broken.
+	Transforms(name key.Key) ([]Transform, bool)
 	// FitsInBox is false for what may not go into a shulker box, such as another one.
 	FitsInBox(item.Stack) bool
 	// Imprint returns what a stack carries for the block entity it becomes, such as a name or the content of a shulker
@@ -251,6 +258,13 @@ type Items interface {
 	// Washed returns a stack of dyed things without their color, or the first shulker box or banner of a stack without its color or
 	// its last pattern. It reports false for everything else.
 	Washed(item.Stack) (item.Stack, bool)
+}
+
+// Transform is one of the things that an item does to blocks.
+type Transform struct {
+	*registry.Transform // without Changes
+	// Becomes returns what comes to the place of a block. It is false when the next Transform counts.
+	Becomes func(l *tick.Level, at geom.BlockPos) (registry.State, bool)
 }
 
 // Spoils decides what broken blocks leave behind.
@@ -312,9 +326,11 @@ type Blocks struct {
 	shapes            *entity.Shapes
 
 	fitsInBox            func(item.Stack) bool
-	hanging              []registry.ID // by item: the block for walls
-	candleCakes          []state       // by the block of the candle
-	potted               []state       // by the block of the plant
+	transforms           map[string][]Transform // of the tables, by tool
+	ownUse               []bool                 // by item: it does something else to blocks
+	hanging              []registry.ID          // by item: the block for walls
+	candleCakes          []state                // by the block of the candle
+	potted               []state                // by the block of the plant
 	emptyPot             state
 	buds                 [4]state  // of amethyst, the smallest first
 	meadow               []state   // flowers that sprout from bone meal
@@ -372,6 +388,7 @@ func New(env Env) (*Blocks, error) {
 	b.findSounds()
 	b.learnNoises()
 	b.learnKinds()
+	b.learnTransforms()
 	b.learnReactions()
 	return b, nil
 }

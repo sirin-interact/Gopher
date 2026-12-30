@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func (s *scene) sign(p pos, side string) (lines []any, color string, glows bool) {
@@ -174,4 +175,28 @@ func TestPortalsStayBelowTheRoof(t *testing.T) {
 			t.Errorf("from %d with ground at %d: portal at %v", c.from, c.floor, at)
 		}
 	}
+}
+
+func TestWaxOnSignsIsSeenAndHeard(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.Version.Name == "test" {
+			return
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		at, p := p3(0, 1, 2), s.player()
+		s.put(at, "oak_sign")
+		p.hold("honeycomb", 2)
+		*s.news = news{}
+		p.click(at, geom.North)
+		loud, sounds := d.LevelEvents["PARTICLES_AND_SOUND_WAX_ON"], 0
+		if loud.Number == 0 {
+			loud, sounds = d.LevelEvents["PARTICLES_WAX_ON"], 1
+		}
+		if len(s.news.happens) != 1 || s.news.happens[0].Code != loud || len(s.news.sounds) != sounds || sounds > 0 && s.news.sounds[0] != s.b.sounds.Wax {
+			t.Errorf("shown %+v, heard %v", s.news.happens, s.news.sounds)
+		}
+		if left := p.Held(false).Count; left != 1 {
+			t.Errorf("%d are left", left)
+		}
+	})
 }
