@@ -144,6 +144,11 @@ func tickSpawn(l *level, p pos, s state) {
 	}
 }
 
+// followGhast makes the sound of placing. The one of the block itself is empty.
+func followGhast(l *level, p pos, s state, _ *placing) {
+	l.sound(p, oneOf(l.b.table.Is(s, block.Waterlogged), l.b.sounds.GhastSoaks, l.b.sounds.GhastPlaced), 1, 1, 0)
+}
+
 // randomGhast begins the next stage of a ghast that gets wet or dries up.
 func randomGhast(l *level, p pos, s state) {
 	if t := l.b.table; (t.Is(s, block.Waterlogged) || t.Get(s, block.Hydration) > 0) && !l.waits(p, s) {

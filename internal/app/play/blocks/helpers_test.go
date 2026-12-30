@@ -322,6 +322,7 @@ type crowd struct {
 	shots    int
 	portals  int
 	ailing   []key.Key
+	dead     *entity.Entity
 	refuses  bool // everything that spawners let out
 	refused  int
 	pushed   geom.Vec3
@@ -375,7 +376,7 @@ func (c *crowd) Push(e *entity.Entity, v geom.Vec3) { c.pushed, e.Body.Vel = v, 
 func (c *crowd) Describe(e *entity.Entity) Being {
 	name := c.scene.data.Entities[e.Type].Key
 	living := name == "minecraft:cow" || name == "minecraft:stray" || name == "minecraft:player"
-	return Being{Eyes: 0.5, Living: living, InTheWay: living, Weighs: true, Burning: c.burning, Noisy: !c.hushed, Sneaking: c.sneaks}
+	return Being{Eyes: 0.5, Living: living, Dead: e == c.dead, InTheWay: living, Weighs: true, Burning: c.burning, Noisy: !c.hushed, Sneaking: c.sneaks}
 }
 
 func (*crowd) ShotMayGrief(*entity.Entity) bool { return true }

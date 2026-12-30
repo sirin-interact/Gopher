@@ -94,7 +94,7 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 		d.Noisy = false
 	}
 	if l := entities.LivingOf(e); l != nil {
-		d.Living, d.InTheWay, d.Burning = true, true, l.Fire > 0
+		d.Living, d.Dead, d.InTheWay, d.Burning = true, l.Dead(), true, l.Fire > 0
 		if b.firm != registry.None {
 			d.Firm = l.Value(b.firm)
 		}

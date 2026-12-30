@@ -148,6 +148,72 @@ func TestTallPlantsDropOnce(t *testing.T) {
 	})
 }
 
+// A conduit goes on with the same monster until that is dead, and only then finds another one.
+func TestConduitsKill(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		for x := int32(-2); x <= 2; x++ {
+			for y := int32(-2); y <= 2; y++ {
+				for z := int32(-2); z <= 2; z++ {
+					is := "water"
+					if x == 0 && max(y, -y, z, -z) == 2 || y == 0 && max(x, -x, z, -z) == 2 || z == 0 && max(x, -x, y, -y) == 2 {
+						is = "prismarine"
+					}
+					s.blocks.Set(s.level, geom.BlockPos{X: 8 + x, Y: 4 + y, Z: 8 + z}, s.state(is), false)
+				}
+			}
+		}
+		s.blocks.Set(s.level, geom.BlockPos{X: 8, Y: 4, Z: 8}, s.state("conduit[waterlogged=true]"), false)
+		var beings [2]*entity.Entity
+		for i := range beings {
+			beings[i] = s.ents.Spawn(s.level, s.d.ID("minecraft:entity_type", "minecraft:drowned"), geom.Vec3{X: 9.5, Y: 4, Z: 7.5 + 2*float64(i)}, entities.Summoned)
+			entities.LivingOf(beings[i]).Shock = -1 // nobody counts the ticks between two blows here
+		}
+		health := func(i int) float32 { return entities.LivingOf(beings[i]).Health }
+		for range 81 {
+			s.tick()
+		}
+		if health(0) > health(1) {
+			beings[0], beings[1] = beings[1], beings[0]
+		}
+		if hurt, whole := health(0), health(1); hurt != whole-8 {
+			t.Fatalf("after two blows they have %v and %v", hurt, whole)
+		}
+		whole := health(1)
+		for range 120 {
+			s.tick()
+		}
+		if health(0) != 0 || health(1) != whole {
+			t.Fatalf("after five blows they have %v and %v", health(0), health(1))
+		}
+		for range 120 {
+			s.tick()
+		}
+		if health(1) >= whole {
+			t.Error("the other one is never hurt")
+		}
+	})
+}
+
+// Plugins hear of a second block only where one comes.
+func TestPluginsHearOfSecondHalves(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		var more int
+		s.bus.On(event.KindBlockPlace, func(e event.Event) { more = len(e.(*event.BlockPlace).More) })
+		floor, at := geom.BlockPos{Z: 2}, geom.BlockPos{Y: 1, Z: 2}
+		for name, want := range map[string]int{"dried_ghast": 0, "oak_sign": 0, "pale_moss_carpet": 0, "oak_door": 1, "sunflower": 1, "red_bed": 1} {
+			s.put(floor, "dirt")
+			more = -1
+			s.hold(name)
+			if s.click(floor); more != want || s.name(at) != "minecraft:"+name {
+				t.Errorf("%s: %s with %d more blocks, not %d", name, s.name(at), more, want)
+			}
+			for _, p := range []geom.BlockPos{at, {Y: 2, Z: 2}, {Y: 1, Z: 3}} {
+				s.put(p, "air")
+			}
+		}
+	})
+}
+
 func TestPluginsColorSigns(t *testing.T) {
 	eachShop(t, func(t *testing.T, s *shop) {
 		s.bus.On(event.KindSignChange, func(e event.Event) {

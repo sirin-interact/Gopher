@@ -287,6 +287,7 @@ func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compou
 		return false
 	}
 	was, _ := e.Data.(*Storage)
+	woken, _ := e.Data.(*conduit)
 	song := was.song()
 	e.Extra = data.Clone()
 	k := lvl.kind(lvl.get(at))
@@ -300,6 +301,9 @@ func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compou
 		if now, ok := e.Data.(*Storage); ok {
 			now.viewers, now.held, now.user = was.viewers, was.held, was.user
 		}
+	}
+	if now, ok := e.Data.(*conduit); ok && woken != nil {
+		now.awake, now.loaded, now.murmurs = woken.awake, woken.loaded, woken.murmurs
 	}
 	if d, ok := e.Data.(*commandData); ok && d.always && !d.powered {
 		lvl.startCommand(at, lvl.get(at), d)

@@ -780,6 +780,19 @@ func TestListenersHearWhetherBlocksFit(t *testing.T) {
 	}
 }
 
+func TestOnlyBlocksWithTwoHalvesComeWithMore(t *testing.T) {
+	whereKnown(t, "minecraft:dried_ghast", func(t *testing.T, s *scene) {
+		x := &tailor{}
+		s.b.env.Listener = x
+		p := s.player()
+		p.hold("dried_ghast", 1)
+		p.clickAt(p3(0, 0, 2), geom.Up, 0.5, 1, 0.5)
+		if s.expect(p3(0, 1, 2), "dried_ghast"); len(x.more) != 0 {
+			t.Errorf("with a dried ghast come %v", x.more)
+		}
+	})
+}
+
 // lamplighter hears of beacons.
 type lamplighter struct {
 	Quiet

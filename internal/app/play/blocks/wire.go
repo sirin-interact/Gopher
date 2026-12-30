@@ -261,7 +261,10 @@ func updateWireBlock(l *level, p pos, s state, _ registry.ID, _ bool) {
 }
 
 // useWire turns a dot into a cross and back.
-func useWire(l *level, p pos, s state, _ *Click) result {
+func useWire(l *level, p pos, s state, c *Click) result {
+	if !c.By.Builds(p, s) {
+		return passed
+	}
 	next := s
 	switch {
 	case isCross(l, s):
