@@ -38,6 +38,13 @@ func TestLinksThatLeadNowhereStopTheTakeover(t *testing.T) {
 	must(t, os.Rename(filepath.Join(o.Dir, "region"), disk))
 	linkFolder(t, disk, filepath.Join(o.Dir, "region"))
 	must(t, os.Rename(disk, disk+" that is not there now"))
+	if runtime.GOOS != "windows" { // where these are no links but junctions
+		if err := Run(t.Context(), o); err == nil || !strings.Contains(err.Error(), store.LinksFile) {
+			t.Errorf("a link to another place that nobody has allowed: %v", err)
+		}
+		write(t, filepath.Join(filepath.Dir(o.Dir), store.LinksFile), "[prefix]"+filepath.Dir(disk))
+		o.Links = store.ReadLinks(o.Log, filepath.Dir(o.Dir))
+	}
 	if err := Run(t.Context(), o); err == nil || !strings.Contains(err.Error(), "leads to nothing") {
 		t.Fatalf("got %v", err)
 	}
@@ -286,7 +293,7 @@ func TestWorldStaysLockedUntilTheEnd(t *testing.T) {
 		stages := 0
 		o.before = func(string) error {
 			stages++
-			if l, err := store.Lock(o.Dir); !errors.Is(err, store.ErrLocked) {
+			if l, err := store.Lock(o.Dir, store.Links{}); !errors.Is(err, store.ErrLocked) {
 				t.Errorf("stage %d: another server can have the world, %v", stages, err)
 				_ = l.Close()
 			}

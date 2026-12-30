@@ -24,13 +24,14 @@ import (
 
 const progressEvery = 10 * time.Second
 
-// Options describe the server that takes over. All but NoBackup, Plugins and Settings are required.
+// Options describe the server that takes over. All but NoBackup, Links, Plugins and Settings are required.
 type Options struct {
 	Dir      string           // folder of the world
 	Own      string           // folder for files of Gopher
 	Version  registry.Version // that the server runs
 	Upgrader port.Upgrader
 	NoBackup bool
+	Links    store.Links
 
 	PluginFolders []string
 	Plugins       []string // jars outside of these folders
@@ -226,7 +227,7 @@ func (t *takeover) lock(suffixes []string) error {
 		if t.locks[suffix] != nil {
 			continue
 		}
-		l, err := store.Lock(t.Dir + suffix)
+		l, err := store.Lock(t.Dir+suffix, t.Links)
 		if err != nil {
 			return err
 		}

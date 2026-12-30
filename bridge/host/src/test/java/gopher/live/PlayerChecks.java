@@ -114,8 +114,8 @@ final class PlayerChecks {
         Player alice = player("Alice");
         String command = "minecraft:gamemode creative";
         int since = core.sent().size();
-        holds(alice.performCommand(command), "a command");
-        holds(!heard(since, "core command of Alice") && heard(since, "do not have permission"), "refused");
+        holds(!alice.performCommand(command), "no command");
+        holds(!heard(since, "core command of Alice") && heard(since, "command.unknown.command"), "refused");
         alice.setOp(true);
         holds(alice.performCommand(command), "a command");
         holds(heard(since, "core command of Alice: gamemode creative"), "allowed");
