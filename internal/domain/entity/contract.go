@@ -49,6 +49,7 @@ type Entity struct {
 	Riders   []ID
 	Logic    any // *Living, *Item, *Projectile, *Player ...
 	Extra    *nbt.Compound
+	Filed    any // what is known of the file that has it
 	Age      int32
 	Seen     bool // its id crossed the bridge, so the JVM must be told when it goes
 	Still    bool // a plugin moves it, so its logic rests

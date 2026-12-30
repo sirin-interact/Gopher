@@ -36,6 +36,7 @@ func (h *herds) AddLevel(l *tick.Level) {
 
 func (h *herds) Load(l *tick.Level, p geom.ChunkPos, saved []*nbt.Compound) {
 	h.game.blocks.Attach(l, l.Blocks.Column(p))
+	var list []*entity.Entity
 	for _, c := range saved {
 		e, err := h.game.entities.Load(c)
 		if err != nil {
@@ -50,7 +51,9 @@ func (h *herds) Load(l *tick.Level, p geom.ChunkPos, saved []*nbt.Compound) {
 			continue
 		}
 		h.game.blocks.Track(l, e)
+		list = append(list, e)
 	}
+	h.game.entities.File(l, p, list)
 }
 
 // unique makes sure that no other entity has the UUID of e. Copied chunks have the same ones.
@@ -87,5 +90,7 @@ func (h *herds) Unload(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 	delete(h.refused, spot{l.Index, p})
 	return append(refused, left...)
 }
+
+func (h *herds) Stale(f func(level int16, p geom.ChunkPos)) { h.game.entities.Stale(f) }
 
 func (h *herds) Hold(l *tick.Level, on bool) { h.game.entities.Hold(l, on) }

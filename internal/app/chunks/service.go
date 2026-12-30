@@ -33,6 +33,9 @@ type Entities interface {
 	Unload(l *tick.Level, p geom.ChunkPos) []*nbt.Compound
 	// Hold keeps all entities from going to another level, because the files of theirs have them already, or lets them go again.
 	Hold(l *tick.Level, on bool)
+	// Stale calls f for the chunks that have to be saved because an entity has gone from one to the other and the file of one of them says so
+	// already, and forgets them.
+	Stale(f func(level int16, p geom.ChunkPos))
 }
 
 // Listener passes events on to plugins. It is called on the tick goroutine and hears nothing of unfinished chunks.
@@ -103,6 +106,7 @@ type Service struct {
 	loading   int // chunks in state loading
 	failed    fifo[deadline]
 	unloads   fifo[spot] // asked for by plugins
+	stale     fifo[spot] // to be saved before others
 	leaving   *level     // whose entities leave with their chunk at the moment
 	raw       fifo[spot] // chunks to settle
 	stalled   bool       // nobody makes or upgrades chunks at the moment

@@ -863,9 +863,11 @@ func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 // carries another player stays.
 func (s *Entities) TakeVehicle(p *Player, file *nbt.Compound) {
 	if root, seat := s.stackOf(p); root != nil {
-		if saved := s.unload(root); saved != nil {
+		var all []*entity.Entity
+		if saved := s.unload(root, &all); saved != nil {
 			file.Put(rootVehicle, nbt.NewCompound().Put(attached, uuidInts(seat.UUID)).Put("Entity", saved))
 		}
+		s.unfile(all)
 	}
 }
 
