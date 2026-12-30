@@ -231,6 +231,7 @@ func (g *Game) clearWorlds(t *tick.Tick) {
 		g.opt.Engine.RemoveLevel(place.level)
 		g.publisher.RemoveLevel(place.level)
 		g.blocks.RemoveLevel(place.level)
+		g.encounters.RemoveLevel(place.level)
 		g.entities.RemoveLevel(place.level)
 		g.chunks.Forget(place.level)
 	}

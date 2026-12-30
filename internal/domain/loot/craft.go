@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/command"
-	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -58,7 +57,7 @@ func (p *parser) rarely(kind string, n datafile.Node) modifier {
 		}
 		return p.setComponent(n, c.Types.ContainerLoot, value)
 	case "minecraft:fill_player_head":
-		who, head, profile := entityOf(n.Field("entity")), c.Item("minecraft:player_head"), c.ID("minecraft:data_component_type", "minecraft:profile")
+		who, head, profile := p.entity(n.Field("entity")), c.Item("minecraft:player_head"), c.ID("minecraft:data_component_type", "minecraft:profile")
 		return func(x *Context, s item.Stack) item.Stack {
 			if e := beingOf(who(x)); e != nil && s.Item == head {
 				if own := p.server().Profile(e); own != nil {
@@ -125,7 +124,7 @@ func (p *parser) speaker(n datafile.Node) func(*Context, any) any {
 	if !target.Present() {
 		return nil
 	}
-	who := entityOf(target)
+	who := p.entity(target)
 	return func(x *Context, text any) any { return p.server().Resolve(text, beingOf(who(x))) }
 }
 
@@ -247,6 +246,7 @@ func (p *parser) dataSource(n datafile.Node) func(*Context) *nbt.Compound {
 		n = n.Field("target")
 	}
 	if n.Text() == "block_entity" {
+		p.need(n, "block_entity")
 		return func(x *Context) *nbt.Compound {
 			if x.BlockData == nil {
 				return nil
@@ -254,7 +254,7 @@ func (p *parser) dataSource(n datafile.Node) func(*Context) *nbt.Compound {
 			return x.BlockData()
 		}
 	}
-	who := entityOf(n)
+	who := p.entity(n)
 	return func(x *Context) *nbt.Compound {
 		if e := beingOf(who(x)); e != nil {
 			return p.server().Save(e)
@@ -312,6 +312,7 @@ func (p *parser) copyName(n datafile.Node) modifier {
 		source = source.Field("target")
 	}
 	if source.Text() == "block_entity" {
+		p.need(source, "block_entity")
 		return func(x *Context, s item.Stack) item.Stack {
 			if x.BlockEntity != nil {
 				if name, ok := x.BlockEntity(t); ok {
@@ -321,7 +322,7 @@ func (p *parser) copyName(n datafile.Node) modifier {
 			return s
 		}
 	}
-	who := entityOf(source)
+	who := p.entity(source)
 	return func(x *Context, s item.Stack) item.Stack {
 		if e := beingOf(who(x)); e != nil {
 			if name := p.server().Name(e); name != nil {
@@ -345,13 +346,12 @@ func (p *parser) contentIn(n datafile.Node) registry.ID {
 
 // withContent puts stacks into a component. Those of a container have slots.
 func (p *parser) withContent(s item.Stack, t registry.ID, stacks []item.Stack) item.Stack {
-	const mostSlots = 256
 	if t != p.items.Types.Container {
 		return p.items.WithNested(s, t, slices.DeleteFunc(stacks, item.Stack.Empty))
 	}
 	var list []any
 	for i, inner := range stacks {
-		if !inner.Empty() && i < mostSlots {
+		if !inner.Empty() && i < mostInContainer {
 			list = append(list, nbt.NewCompound().Put("slot", int32(i)).Put("item", p.items.EncodeNested(inner)))
 		}
 	}
@@ -360,7 +360,6 @@ func (p *parser) withContent(s item.Stack, t registry.ID, stacks []item.Stack) i
 
 // content returns the stacks in a component, those of a container by slot.
 func (p *parser) content(v any) (stacks []item.Stack) {
-	const mostSlots = 256
 	for _, one := range elements(v) {
 		m, _ := one.(*nbt.Compound)
 		at := len(stacks)
@@ -368,7 +367,7 @@ func (p *parser) content(v any) (stacks []item.Stack) {
 			slot, _ := m.Int32("slot")
 			at, m = int(slot), inner
 		}
-		if s, err := p.items.Decode(m); m != nil && err == nil && at >= 0 && at < mostSlots {
+		if s, err := p.items.Decode(m); m != nil && err == nil && at >= 0 && at < mostLoaded {
 			for len(stacks) <= at {
 				stacks = append(stacks, item.Stack{})
 			}
@@ -570,92 +569,4 @@ func (p *parser) setModelData(n datafile.Node) modifier {
 		}
 		return p.put(s, t, d)
 	}
-}
-
-// slotSource reads where items are taken from.
-func (p *parser) slotSource(n datafile.Node) func(*Context) []item.Stack {
-	if n.IsList() {
-		return p.slotGroup(n)
-	}
-	switch kind := n.Field("type").Name(); kind {
-	case "minecraft:empty":
-		return func(*Context) []item.Stack { return nil }
-	case "minecraft:group":
-		return p.slotGroup(n.Field("terms"))
-	case "minecraft:filtered":
-		from, test := p.slotSource(n.Field("slot_source")), p.itemTest(n.Field("item_filter"))
-		return func(x *Context) []item.Stack {
-			return slices.DeleteFunc(from(x), func(s item.Stack) bool { return !test(s) })
-		}
-	case "minecraft:limit_slots":
-		from, limit := p.slotSource(n.Field("slot_source")), n.Field("limit").Int()
-		return func(x *Context) []item.Stack {
-			list := from(x)
-			return list[:min(len(list), int(max(limit, 0)))]
-		}
-	case "minecraft:contents":
-		from, t := p.slotSource(n.Field("slot_source")), p.contentIn(n)
-		return func(x *Context) (list []item.Stack) {
-			for _, s := range from(x) {
-				if v, ok := p.items.Get(s, t); ok {
-					list = append(list, slices.DeleteFunc(p.content(v), item.Stack.Empty)...)
-				}
-			}
-			return list
-		}
-	case "minecraft:slot_range":
-		return p.slotRange(n)
-	default:
-		p.unknown(n, "source of items", kind)
-		return func(*Context) []item.Stack { return nil }
-	}
-}
-
-func (p *parser) slotGroup(n datafile.Node) func(*Context) []item.Stack {
-	var parts []func(*Context) []item.Stack
-	for _, one := range n.List() {
-		parts = append(parts, p.slotSource(one))
-	}
-	return func(x *Context) (list []item.Stack) {
-		for _, part := range parts {
-			list = append(list, part(x)...)
-		}
-		return list
-	}
-}
-
-func (p *parser) slotRange(n datafile.Node) func(*Context) []item.Stack {
-	slots, source := p.slotNumbers(n, n.Field("slots").Text()), n.Field("source")
-	if source.Text() == "block_entity" {
-		return func(x *Context) (list []item.Stack) {
-			if x.BlockEntity == nil {
-				return nil
-			}
-			v, _ := x.BlockEntity(p.items.Types.Container)
-			stacks := p.content(v)
-			for _, slot := range slots {
-				if slot < len(stacks) && !stacks[slot].Empty() {
-					list = append(list, stacks[slot])
-				}
-			}
-			return list
-		}
-	}
-	who := entityOf(source)
-	return func(x *Context) (list []item.Stack) {
-		e := beingOf(who(x))
-		if e == nil {
-			return nil
-		}
-		return slotsOf(p.server(), e, slots)
-	}
-}
-
-func slotsOf(server Server, e *entity.Entity, slots []int) (list []item.Stack) {
-	for _, slot := range slots {
-		if s, ok := server.Slot(e, slot); ok && !s.Empty() {
-			list = append(list, s)
-		}
-	}
-	return list
 }

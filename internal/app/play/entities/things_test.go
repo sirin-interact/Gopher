@@ -194,7 +194,7 @@ func TestHeapsOfDifferentItems(t *testing.T) {
 	}
 	start := time.Now()
 	b.pass(2 * mergeResting)
-	if took := time.Since(start); took > 5*time.Second {
+	if took := time.Since(start); took > 20*time.Second { // the race detector takes 5 on a busy machine
 		t.Errorf("%d ticks took %v", 2*mergeResting, took)
 	}
 	equal(t, "stacks", b.rooms[0].ents.Len(), all)
@@ -405,7 +405,15 @@ func TestSavedThings(t *testing.T) {
 			t.Errorf("entered twice: %v", err)
 		}
 	}
+	empty := b.drop("stone", 5, 1, 64, 1)
+	b.SetStack(empty, item.Stack{})
+	saved := b.Save(empty)
+	nbt.EncodeNetwork(nil, saved) // must not panic
+	if v, ok := saved.Get("Item"); ok {
+		t.Errorf("an empty item is saved as %v", v)
+	}
 	b.pass(1)
+	equal(t, "an empty item is there", alive(empty), false)
 }
 
 // TestMobWithoutLogic: what nobody models stands still and is saved with everything it had.

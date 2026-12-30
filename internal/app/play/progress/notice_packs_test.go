@@ -61,14 +61,15 @@ func TestPackNoticing(t *testing.T) {
 		use := func(before, after, with string) func(*person, bool) {
 			return func(p *person, right bool) {
 				s.blocks.Put(at.X, at.Y, at.Z, after)
-				s.Used(p.Player, at, s.state(before), s.stack(either(right, with, "stick"), 1), blocks.ByItem)
+				held := s.stack(either(right, with, "stick"), 1)
+				s.Used(p.Player, at, s.state(before), held, held, blocks.ByItem)
 			}
 		}
 		// react is a click for which the item is right, but it may be the block alone that does something.
 		react := func(before, after, with string) func(*person, bool) {
 			return func(p *person, right bool) {
 				s.blocks.Put(at.X, at.Y, at.Z, after)
-				s.Used(p.Player, at, s.state(before), s.stack(with, 1), either(right, blocks.ByItem, blocks.ByBlock))
+				s.Used(p.Player, at, s.state(before), s.stack(with, 1), s.stack(with, 1), either(right, blocks.ByItem, blocks.ByBlock))
 			}
 		}
 		attack := func(kind, damage, through string, x float64) (*entity.Entity, func(p *person) entities.Source) {

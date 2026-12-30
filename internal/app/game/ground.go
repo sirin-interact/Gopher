@@ -3,6 +3,7 @@ package game
 import (
 	"errors"
 	"math"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -41,7 +42,7 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 	if g.api != nil {
 		env.Listener = mining{clicks{g.blockEvents(), g}, g}
 	}
-	env.Listener = g.progress.Ground(env.Listener)
+	env.Listener = g.encounters.Ground(g.progress.Ground(env.Listener))
 	if g.blocks, err = blocks.New(env); err != nil {
 		return err
 	}
@@ -95,7 +96,6 @@ type others struct{ *Game }
 
 // newborns says what is special about beings that blocks bring out.
 var newborns = map[key.Key]func() *nbt.Compound{
-	"minecraft:turtle":      func() *nbt.Compound { return nbt.NewCompound().Put("Age", int32(-24000)) },
 	"minecraft:sniffer":     func() *nbt.Compound { return nbt.NewCompound().Put("Age", int32(-48000)) },
 	"minecraft:happy_ghast": func() *nbt.Compound { return nbt.NewCompound().Put("Age", int32(-24000)) },
 	"minecraft:iron_golem":  func() *nbt.Compound { return nbt.NewCompound().PutBool("PlayerCreated", true) },
@@ -109,6 +109,12 @@ func (o others) Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) boo
 	var data *nbt.Compound
 	if special := newborns[kind]; special != nil {
 		data = special()
+	}
+	switch kind {
+	case "minecraft:turtle":
+		return o.entities.HatchTurtle(l, block.At(at)) != nil
+	case "minecraft:copper_golem":
+		data = nbt.NewCompound().Put("weather_state", o.weathered(l, block.Next(block.At(at), geom.Down)))
 	}
 	_, err := spawner{o.Game}.bring(l, id, at, geom.Rot{}, data, entities.Reason(why))
 	if err != nil && !errors.Is(err, cmds.ErrSummon) {
@@ -135,6 +141,18 @@ func (o others) Revive(l *tick.Level, at geom.Vec3, yaw float32, name any) bool 
 	return true
 }
 
+// weathered tells how old the copper is that a golem is made of.
+func (o others) weathered(l *tick.Level, at geom.BlockPos) string {
+	s, _ := l.Blocks.Get(at)
+	name := string(o.data.BlockOf(s).Key)
+	for _, age := range [...]string{"exposed", "weathered", "oxidized"} {
+		if strings.Contains(name, age) {
+			return age
+		}
+	}
+	return "unaffected"
+}
+
 func (o others) Release(at blocks.Place, b *blocks.Brood) blocks.Birth {
 	why := entities.FromCage
 	if b.Trial {
@@ -156,6 +174,9 @@ func (o others) Release(at blocks.Place, b *blocks.Brood) blocks.Birth {
 }
 
 func (o others) Dispense(at blocks.Place, way geom.Face, kind string, s item.Stack, how *registry.Dispense) (item.Stack, bool) {
+	if kind == "spawn_wither_from_wither_skeleton_skull" {
+		return s.WithCount(s.Count - 1), o.encounters.DispenseSkull(at, way)
+	}
 	return o.entities.Dispense(kind, entities.Dispenser{Level: at.Level, At: at.Pos, Way: way, Item: s, How: how})
 }
 
@@ -274,7 +295,7 @@ func (g *Game) useOn(p *person, m in.UseOn) {
 		g.used(p, m.Off)
 	}
 	if known {
-		g.progress.Used(p.body, m.Pos, before, held, by)
+		g.progress.Used(p.body, m.Pos, before, held, p.hand.Held(m.Off), by)
 	}
 	if !held.Empty() && g.data.Items[held.Item].Block > 0 && item.Equal(held, p.hand.Held(m.Off)) {
 		p.screen.Resend()

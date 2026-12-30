@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func TestZombiesHunt(t *testing.T) {
@@ -388,6 +389,55 @@ func TestFightsBetweenMobs(t *testing.T) {
 	equal(t, "target of the skeleton", sm.mind.target, z.ID)
 	b.until("it hits back", 300, func() bool { return LivingOf(z).Health < 20 })
 	equal(t, "kind of damage", LivingOf(z).attacker, s.ID)
+}
+
+// Commands know who hurt a being for 100 ticks. Some kinds of damage make nobody angry and leave no trace of whoever did it.
+func TestAttackers(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.data.Tags[damageTypes]["minecraft:no_anger"] = []registry.ID{b.Damage("minecraft:magic").Type}
+	p, _ := b.join("Anna", 40.5, 64, 40.5)
+	z, m := b.put("zombie", 0.5, 64, 0.5)
+	pig, _ := b.put("pig", 0.5, 64, 9.5)
+	m.Stays = true
+	by := func(kind key.Key, who *entity.Entity) *entity.Entity {
+		m.pause = 0
+		b.Hurt(z, Source{Type: b.Damage(kind).Type, By: who}, 0.5)
+		return b.AttackerOf(z)
+	}
+	if by(mobAttack, nil) != nil || by("minecraft:magic", pig) != nil {
+		t.Error("nobody has attacked it yet")
+	}
+	b.pass(6)
+	equal(t, "target of a zombie that is not angry", m.mind.target, 0)
+	by(mobAttack, pig)
+	b.Hurt(z, Source{Type: b.Damage("minecraft:magic").Type, By: p.Entity}, 1)
+	b.pass(2)
+	equal(t, "target of a zombie that a pig has just hurt", m.mind.target, pig.ID)
+	m.mind.target = 0
+	equal(t, "a player", by(playerAttack, p.Entity), p.Entity)
+	equal(t, "another mob after that", by(mobAttack, pig), pig)
+	equal(t, "damage without anger", by("minecraft:magic", p.Entity), pig)
+	equal(t, "damage by nobody", by("minecraft:cactus", nil), pig)
+	if err := b.Rewrite(z, b.Save(z)); err != nil {
+		t.Fatal(err)
+	}
+	b.pass(100)
+	equal(t, "after 5 seconds", b.AttackerOf(z), pig)
+	b.pass(1)
+	if b.AttackerOf(z) != nil {
+		t.Error("it does not forget")
+	}
+	m = z.Logic.(*Mob)
+	equal(t, "itself", by(mobAttack, z), z)
+	by(mobAttack, pig)
+	away := Place{Level: b.addLevel("minecraft:the_nether", 1), Pos: geom.Vec3{Y: 70}}
+	pig = b.Move(pig, away)
+	equal(t, "somebody in another dimension", b.AttackerOf(z), pig)
+	z = b.Move(z, away)
+	equal(t, "in another dimension itself", b.AttackerOf(z), pig)
+	if b.exit(pig, entity.Killed); b.AttackerOf(z) != nil {
+		t.Error("it knows somebody who is gone")
+	}
 }
 
 // jealous hears of targets and refuses those it does not like.

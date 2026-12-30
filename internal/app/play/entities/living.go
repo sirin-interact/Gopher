@@ -46,6 +46,8 @@ type Living struct {
 	struckAt int32     // its age then
 	byPlayer bool
 	blamedAt int32
+	hurtBy   entity.UUID // who hurt it last, also by accident
+	hurtAt   int32
 	fellFrom float64 // deepest fall that hurt since the last pause
 	lastPain int32
 	hissed   int32 // when a flame on it went out last

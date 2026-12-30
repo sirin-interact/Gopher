@@ -134,6 +134,7 @@ func (t *tally) get(kind, name key.Key, now uint64) int32 {
 func (t *tally) died(now uint64) {
 	t.settle(now)
 	t.set(statistic{custom, sinceDeath}, 0)
+	t.set(statistic{custom, sinceRest}, 0)
 }
 
 func (t *tally) slept(now uint64) {
@@ -207,7 +208,11 @@ func (m mining) Breaking(p blocks.Player, b *blocks.Break) bool {
 		return false
 	}
 	if who := m.game.personOf(p.Body()); who != nil && !who.Creative() {
-		who.count(mined, m.game.data.Blocks[m.game.data.States[b.State].Block].Key, 1)
+		id := m.game.data.States[b.State].Block
+		who.count(mined, m.game.data.Blocks[id].Key, 1)
+		if m.game.data.Tagged("minecraft:block", "minecraft:guarded_by_piglins", id) {
+			m.game.entities.AngerPiglins(who.body, b.Pos, false)
+		}
 	}
 	return true
 }

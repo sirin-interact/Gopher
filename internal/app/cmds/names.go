@@ -73,6 +73,11 @@ func (c *Commands) plainName(e *entity.Entity) text.Text {
 	if name, ok := c.env.Entities.CustomName(e); ok {
 		return name
 	}
+	if c.env.Slots != nil && c.env.Data.Entities[e.Type].Key == "minecraft:item" {
+		if s, ok := c.env.Slots.Slot(e, 0); ok {
+			return c.givenName(s)
+		}
+	}
 	return c.env.Entities.TypeName(e)
 }
 
@@ -89,7 +94,15 @@ func (c *Commands) component(s item.Stack, name string) (any, bool) {
 }
 
 func (c *Commands) itemName(s item.Stack) text.Text {
-	for _, given := range [...]func(item.Stack) (text.Text, bool){c.named("custom_name"), c.filledName, c.named("item_name")} {
+	if t, ok := c.named("custom_name")(s); ok {
+		return t
+	}
+	return c.givenName(s)
+}
+
+// givenName is the name of a stack without the one that a player gave it.
+func (c *Commands) givenName(s item.Stack) text.Text {
+	for _, given := range [...]func(item.Stack) (text.Text, bool){c.filledName, c.named("item_name")} {
 		if t, ok := given(s); ok {
 			return t
 		}
@@ -162,6 +175,9 @@ var (
 
 // itemLabel is the name of a stack in brackets, in the colour of its rarity.
 func (c *Commands) itemLabel(s item.Stack) text.Text {
+	if s.Empty() {
+		return command.Translate("chat.square_brackets", command.Translate("block.minecraft.air"))
+	}
 	name := c.itemName(s)
 	if _, own := c.component(s, "custom_name"); own {
 		name = text.Text{Value: wrap(name).PutBool("italic", true)}

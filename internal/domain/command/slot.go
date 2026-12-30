@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -17,9 +18,9 @@ const (
 	SlotChest     = 102
 	SlotHead      = 103
 	SlotBody      = 105
+	SlotSaddle    = 106
 	SlotEnder     = 200 // 27
 	SlotVillager  = 300 // 8
-	SlotSaddle    = 400
 	SlotCarried   = 499 // the chest of a donkey, or what a player has at the cursor
 	SlotHorse     = 500 // 15 in the chest of a donkey, or 4 where a player crafts
 	mostContainer = 54
@@ -90,20 +91,27 @@ func SlotsNamed(d *registry.Data, name string) ([]int, bool) {
 }
 
 // ItemSlot accepts the name of one slot, ItemSlots also those that stand for several. The value is a Slots.
-func ItemSlot(d *registry.Data) Type {
-	return slotsOf(d).typed(Spec{Type: "minecraft:item_slot"}, false)
+func ItemSlot(d *registry.Data) Type  { return slotsOf(d).typed("minecraft:item_slot", false) }
+func ItemSlots(d *registry.Data) Type { return slotsOf(d).typed("minecraft:item_slots", true) }
+
+// SlotSources is ItemSlots for versions where a document can say which slots.
+func SlotSources(d *registry.Data, source Document) Type {
+	n, document := slotsOf(d), Documents(source)
+	return asking{simple{document.Spec(), func(r *Reader) (any, *Error) {
+		start := r.pos
+		if name := r.while(notSpace); n.lists[name] != nil {
+			return Slots{name, n.lists[name]}, nil
+		}
+		r.pos = start
+		return document.parse(r, nil)
+	}, func(c *Completion) {
+		c.Words(n.names...)
+		document.suggest(c)
+	}}}
 }
 
-func ItemSlots(d *registry.Data) Type {
-	spec := Spec{Type: "minecraft:item_slots"}
-	if HasType(d, "slot_source") {
-		spec = Spec{Type: "minecraft:slot_source", Registry: "minecraft:command_slot_source"}
-	}
-	return slotsOf(d).typed(spec, true)
-}
-
-func (n *slotNames) typed(spec Spec, many bool) Type {
-	return simple{spec, func(r *Reader) (any, *Error) {
+func (n *slotNames) typed(name key.Key, many bool) Type {
+	return simple{Spec{Type: name}, func(r *Reader) (any, *Error) {
 		start := r.pos
 		name := r.while(notSpace)
 		list, ok := n.lists[name]

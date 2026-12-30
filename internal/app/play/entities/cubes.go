@@ -129,6 +129,11 @@ func newSulfurCube(all *sulfurTraits) *species {
 	k.hooks = hooks{
 		cube: &cube{}, gentle: true, uses: sulfurUses, shears: sulfurSheared, wards: sulfurWards, moves: sulfurRolls, sound: sulfurVoice,
 		wears: func(*Mob, uint8) bool { return false },
+		wounded: func(_ *Entities, e *entity.Entity, m *Mob, _ *Hit) {
+			if m.Dead() {
+				mountDropsGear(e, m) // a bucket says nothing about the chance
+			}
+		},
 		stays: func(m *Mob) bool { return m.Nature.(*SulfurCube).Bucket },
 		scale: func(m *Mob) float32 {
 			if m.Baby() {

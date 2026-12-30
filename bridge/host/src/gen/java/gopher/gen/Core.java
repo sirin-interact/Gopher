@@ -3103,4 +3103,12 @@ public final class Core {
         In ans = port.call(910);
         return ans.list(In::str);
     }
+
+    /** Op 950, free. */
+    public double[] serverSizes() {
+        Stack.check(950);
+        Port port = link.port(Link.FREE);
+        In ans = port.call(950);
+        return ans.doubles();
+    }
 }

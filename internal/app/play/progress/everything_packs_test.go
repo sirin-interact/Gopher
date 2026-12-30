@@ -96,7 +96,7 @@ func (x *diligent) happens(trigger string, h Happening) {
 
 func (x *diligent) clicks(before, after, with string) {
 	x.blocks.Put(3, 64, 3, after)
-	x.Used(x.p.Player, geom.BlockPos{X: 3, Y: 64, Z: 3}, x.state(before), x.stack(with, 1), blocks.ByItem)
+	x.Used(x.p.Player, geom.BlockPos{X: 3, Y: 64, Z: 3}, x.state(before), x.stack(with, 1), x.stack(with, 1), blocks.ByItem)
 	x.turn()
 }
 

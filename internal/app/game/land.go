@@ -7,6 +7,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/encounters"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -54,6 +55,8 @@ type land struct {
 	sky      sky
 	rests    bool // nobody is there and nothing runs
 	sleepers int  // players in bed, as everybody was told
+
+	encounters encounters.Files // as they were read
 }
 
 func (g *Game) landOf(d *world.Dimension) *land {
@@ -93,6 +96,7 @@ func (l *land) load(s *levels, g *Game) (err error) {
 		clocks = g.main().saveClocks(g.clockNames())
 	}
 	l.loadClocks(g.clockNames(), clocks)
+	l.encounters = g.encounters.Read(l.dim, func(name key.Key) (*nbt.Compound, error) { return s.Saved(l.dim, name) })
 	if l.own != nil {
 		if l.values, err = s.Saved(l.dim, valuesData); err != nil {
 			return err

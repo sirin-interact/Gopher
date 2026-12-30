@@ -230,12 +230,18 @@ func (c *Catalog) Int(s Stack, t registry.ID) int32 {
 	return int32(n)
 }
 
+// KeepsChoice reports whether an item with a component that was chosen is not the same as one that has it by default. In 1.21.11 that
+// counts for the sounds of horns.
+func KeepsChoice(d *registry.Data, t registry.ID) bool {
+	return d.Version.Protocol < 775 && t == d.ID(componentRegistry, "minecraft:instrument")
+}
+
 // With returns s with a component set. Data equal to the default of the item leaves no trace in the patch.
 func (c *Catalog) With(s Stack, t registry.ID, data any) Stack {
 	if s.Empty() || t == registry.None {
 		return s
 	}
-	if v, ok := c.Default(s.Item, t); ok && equalData(v, data) {
+	if v, ok := c.Default(s.Item, t); ok && equalData(v, data) && !KeepsChoice(c.Data, t) {
 		data = nil
 	}
 	s.Patch = s.Patch.with(t, data, false)

@@ -486,19 +486,22 @@ func (c *Commands) enable(src *Source, line *command.Context) (int, error) {
 	if o.Criterion.Name != scoreboard.Trigger {
 		return 0, command.Fail("commands.scoreboard.players.enable.invalid")
 	}
-	n := 0
+	var changed []owner
 	for _, who := range list {
 		if s := o.Score(who.name); s == nil || !s.Open {
 			c.editScore(o, who.name, func(s *scoreboard.Score) { s.Open = true })
-			n++
+			changed = append(changed, who)
 		}
 	}
-	if n == 0 {
+	if len(changed) == 0 {
 		return 0, command.Fail("commands.scoreboard.players.enable.failed")
+	}
+	if c.env.Data.Version.Protocol >= changedRecipes {
+		list = changed
 	}
 	key, who := aboutOwners("commands.scoreboard.players.enable.success", list)
 	c.report(src, key, objectiveLabel(o), who)
-	return n, nil
+	return len(changed), nil
 }
 
 func (c *Commands) nameScores(src *Source, line *command.Context) (int, error) {
@@ -572,6 +575,9 @@ func (c *Commands) calculate(src *Source, line *command.Context) (int, error) {
 	sign, sum := command.Value[string](line, "operation"), 0
 	for _, who := range list {
 		for _, other := range sources {
+			if from.Score(other.name) == nil {
+				c.board().Put(from, other.name, 0)
+			}
 			a, b := valueOf(o, who.name), valueOf(from, other.name)
 			if sign == "><" {
 				if from.Criterion.Fixed() {

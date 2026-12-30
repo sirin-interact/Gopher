@@ -76,13 +76,19 @@ func NewGoods(table *block.Table, types *entity.Types, log blocks.Logger, seed u
 		}
 		log.Errorf("Some recipes cannot be used: %v", err)
 	}
-	return &Goods{
+	g := &Goods{
 		Items: items, Enchants: enchants, Book: book, Loot: loot.New(book), Log: log, table: table, rand: rand.New(rand.NewPCG(seed, 2)),
 		tools: map[registry.ID]blocks.Tool{}, complains: map[key.Key]bool{}, tool: table.Data.ID("minecraft:data_component_type", "minecraft:tool"),
 		unbreak: table.Data.ID(enchant.Registry, "minecraft:unbreaking"), potion: items.Item("minecraft:potion"),
 		flags: types.Slot("Entity", "DATA_SHARED_FLAGS_ID"), fits: map[any]loot.BlockTest{},
 		places: [2]registry.ID{table.Data.ID("minecraft:data_component_type", "minecraft:can_place_on"), table.Data.ID("minecraft:data_component_type", "minecraft:can_break")},
-	}, nil
+	}
+	g.Loot.Block = func(x *loot.Context, at geom.BlockPos) {
+		if column := x.World.(sites.Site).Level.Blocks.Column(at.Chunk()); column != nil {
+			g.about(x, column.Entity(at))
+		}
+	}
+	return g, nil
 }
 
 // Prepare reads what the datapacks of d say, on any goroutine. take makes it count, once these datapacks do. Broken recipes are
@@ -609,16 +615,16 @@ func (g *Goods) Roll(l *tick.Level, dst []item.Stack, table key.Key, b *blocks.B
 			x.This = g.Loot.Server.About(b.By)
 		}
 	}
-	x.BlockData = func() *nbt.Compound { return blocks.SavedEntity(b.Entity) }
+	g.about(x, b.Entity)
 	set := g.decided(l)
-	x.Hoarding = set.Hoarding
-	x.BlockEntity = func(t registry.ID) (any, bool) {
-		if set.Forgetful && t == g.Items.Types.ContainerLoot && !byPlayer(b.By) {
-			return nil, false
+	if x.Hoarding = set.Hoarding; set.Forgetful && !byPlayer(b.By) {
+		x.BlockEntity = func(t registry.ID) (any, bool) {
+			if t == g.Items.Types.ContainerLoot {
+				return nil, false
+			}
+			return g.kept(b.Entity, t)
 		}
-		return g.kept(b.Entity, t)
 	}
-	x.Dynamic = func(name key.Key) []item.Stack { return g.sherds(name, b.Entity) }
 	list, err := g.Loot.Roll(dst, table, x)
 	if err != nil {
 		g.complain(table, err)
@@ -627,11 +633,18 @@ func (g *Goods) Roll(l *tick.Level, dst []item.Stack, table key.Key, b *blocks.B
 	return list
 }
 
+// about lets a roll ask what a block entity holds, which may be nil.
+func (g *Goods) about(x *loot.Context, e *world.BlockEntity) {
+	x.BlockData = func() *nbt.Compound { return blocks.SavedEntity(e) }
+	x.BlockEntity = func(t registry.ID) (any, bool) { return g.kept(e, t) }
+	x.Dynamic = func(name key.Key) []item.Stack { return g.sherds(name, e) }
+}
+
 // Sample returns what a table gives at a place on the occasion x. A seed of 0 is a random one.
 func (g *Goods) Sample(l *tick.Level, at geom.BlockPos, table key.Key, seed int64, x loot.Context) ([]item.Stack, error) {
 	x.At, x.World, x.Rand = at, sites.Site{Level: l, Data: g.table.Data}, g.rand
 	if seed != 0 {
-		x.Rand = enchant.NewSeeded(seed)
+		x.Rand, x.Seeded = enchant.NewSeeded(seed), true
 	}
 	return g.Loot.Roll(nil, table, &x)
 }
@@ -782,7 +795,7 @@ func (g *Goods) Fill(at blocks.Place, table key.Key, seed int64, by *entity.Enti
 		x.Treasure = func(s item.Stack, want loot.Treasure) item.Stack { return g.Treasure(at, s, want) }
 	}
 	if seed != 0 {
-		x.Rand = enchant.NewSeeded(seed)
+		x.Rand, x.Seeded = enchant.NewSeeded(seed), true
 	}
 	list, err := g.Loot.Roll(nil, table, x)
 	if err != nil {

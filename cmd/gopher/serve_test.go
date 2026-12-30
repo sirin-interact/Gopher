@@ -52,12 +52,13 @@ func TestReach(t *testing.T) {
 	d := &registry.Data{Enums: map[string][]string{"MobCategory": {"monster", "creature", "misc"}}, Entities: []registry.EntityType{
 		{Key: "minecraft:zombie", Category: 0, TrackRange: 8}, {Key: "minecraft:cow", Category: 1, TrackRange: 10}, {Key: "minecraft:item", Category: 2, TrackRange: 6},
 		{Key: "minecraft:player", Category: 2, TrackRange: 32}, {Key: "minecraft:text_display", Category: 2, TrackRange: 10}, {Key: "minecraft:marker", Category: 2},
+		{Key: "minecraft:ender_dragon", Category: 0, TrackRange: 10}, {Key: "minecraft:end_crystal", Category: 2, TrackRange: 16},
 	}}
 	tracking := config.Tracking{Monster: 96, Animal: 33, Misc: 16, Player: 128, Display: 100, Other: 1}
-	if got := reachOf(d, &tracking, 100); !slices.Equal(got, []int32{6, 3, 1, 8, 7, 0}) {
+	if got := reachOf(d, &tracking, 100); !slices.Equal(got, []int32{6, 3, 1, 8, 7, 0, 10, 16}) {
 		t.Errorf("got %v", got)
 	}
-	if got := reachOf(d, &tracking, 50); !slices.Equal(got, []int32{3, 1, 1, 4, 4, 0}) {
+	if got := reachOf(d, &tracking, 50); !slices.Equal(got, []int32{3, 1, 1, 4, 4, 0, 5, 8}) {
 		t.Errorf("half as far: got %v", got)
 	}
 }

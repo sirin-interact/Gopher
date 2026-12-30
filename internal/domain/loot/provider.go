@@ -65,7 +65,11 @@ func (p *parser) provider(n datafile.Node, folder, other string) number {
 		}
 		return parts
 	}
-	switch kind := n.Field("type").Name(); kind {
+	kind := "minecraft:uniform" // of an object that says no type, as many datapacks have it
+	if t := n.Field("type"); t.Present() || !n.Field("min").Present() || !n.Field("max").Present() {
+		kind = t.Name()
+	}
+	switch kind {
 	case "minecraft:constant":
 		return constant(n.Field("value").Float())
 	case "minecraft:uniform":
@@ -76,6 +80,7 @@ func (p *parser) provider(n datafile.Node, folder, other string) number {
 	case "minecraft:binomial":
 		return binomial{p.count(n.Field("n")), p.number(n.Field("p"))}
 	case "minecraft:enchantment_level":
+		p.need(n, "enchantment_level")
 		return byLevel{readLevelValue(n.Field("amount"))}
 	case "minecraft:sum":
 		return sum(inputs())
@@ -135,11 +140,15 @@ func (p *parser) provider(n datafile.Node, folder, other string) number {
 	case "minecraft:from_float":
 		return fromFloat{p.number(n.Field("input"))}
 	case "minecraft:conditional":
-		return choice{[]choiceCase{{p.needed(n.Field("condition")), of("on_true")}}, or("on_false")}
+		var yes number
+		p.under(n.Field("condition"), func() { yes = of("on_true") })
+		return choice{[]choiceCase{{p.needed(n.Field("condition")), yes}}, or("on_false")}
 	case "minecraft:number_dispatcher":
 		c := choice{otherwise: or("default")}
 		for _, one := range n.Field("cases").List() {
-			c.cases = append(c.cases, choiceCase{p.needed(one.Field("condition")), p.provider(one.Field("value"), folder, other)})
+			var value number
+			p.under(one.Field("condition"), func() { value = p.provider(one.Field("value"), folder, other) })
+			c.cases = append(c.cases, choiceCase{p.needed(one.Field("condition")), value})
 		}
 		return c
 	case "minecraft:weighted_list":
@@ -208,7 +217,7 @@ func (p *parser) scoreNumber(n datafile.Node, fallback number) number {
 	if target.IsObject() {
 		target = target.Field("target")
 	}
-	who := entityOf(target)
+	who := p.entity(target)
 	return asked{fallback, scale, func(x *Context) (float64, bool) {
 		e := beingOf(who(x))
 		if e == nil {
