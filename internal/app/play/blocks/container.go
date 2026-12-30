@@ -319,6 +319,26 @@ func (l *level) halves(p pos, s state) (first, second pos, double bool) {
 	return other, p, true
 }
 
+// splitLid shuts the other half of a chest when one half goes, because the windows that show both of them close.
+func (l *level) splitLid(p pos, old state) {
+	if l.b.table.Get(old, block.Type) == block.ChestSingle {
+		return
+	}
+	other := block.Next(p, l.joinedAt(old))
+	there := l.get(other)
+	left := l.peek(other)
+	if left == nil || !l.kind(there).is(chest) || l.b.table.Get(there, block.Type) == block.ChestSingle || block.Next(other, l.joinedAt(there)) != p {
+		return
+	}
+	n := left.viewers
+	if left.held {
+		n--
+	}
+	if left.user = nil; n > 0 {
+		l.moveLid(other, there, left, -n, true)
+	}
+}
+
 func fullness(l *level, p pos, s state) int {
 	first, second, double := l.halves(p, s)
 	slots, filled, any := 0, float32(0), false
