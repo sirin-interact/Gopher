@@ -1,12 +1,14 @@
 package blocks
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -546,10 +548,47 @@ func TestSpectatorsOnlyLook(t *testing.T) {
 	if len(p.windows) != 1 || p.windows[0].Kind != Container || len(p.slept) != 0 {
 		t.Errorf("windows %+v, slept at %v", p.windows, p.slept)
 	}
-	s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("LootTable", "minecraft:chests/simple_dungeon"))
-	if p.click(at, geom.Up); len(p.windows) != 1 || s.l.peek(at).table == "" {
-		t.Error("a spectator rolls the loot of a chest")
+	unmade := nbt.NewCompound().Put("LootTable", "minecraft:chests/simple_dungeon")
+	refused := func(what string, at pos, want ...string) {
+		t.Helper()
+		windows, said := p.looks(at)
+		if windows != 0 || !slices.Equal(said, want) {
+			t.Errorf("%s: %d windows, says %q", what, windows, said)
+		}
 	}
+	const notYet = "container.spectatorCantOpen red true"
+	for _, text := range []string{"chest", "barrel", "shulker_box", "dispenser", "dropper"} {
+		s.raw(at, "air")
+		s.put(at, text)
+		s.b.SetEntityData(s.l.Level, at, unmade)
+		if refused(text, at, notYet); s.l.peek(at).table == "" {
+			t.Errorf("a spectator rolls the loot of a %s", text)
+		}
+	}
+	other := p3(1, 1, 2)
+	s.raw(at, "air")
+	s.put(at, "chest[type=right,facing=south]")
+	s.put(other, "chest[type=left,facing=south]")
+	s.b.SetEntityData(s.l.Level, other, unmade)
+	refused("the full half of a double chest", at, notYet)
+	refused("the other half", other, notYet)
+	s.put(block.Next(at, geom.Up), "stone")
+	refused("a chest that cannot open", at)
+}
+
+// looks clicks a block and returns how many windows open and what the player reads.
+func (b *builder) looks(at pos) (windows int, said []string) {
+	b.windows, b.seen = nil, nil
+	b.click(at, geom.Up)
+	for _, m := range b.seen {
+		if m, ok := m.(*out.SystemChat); ok {
+			c := m.Text.Value.(*nbt.Compound)
+			name, _ := c.String("translate")
+			color, _ := c.String("color")
+			said = append(said, fmt.Sprint(name, " ", color, " ", m.ActionBar))
+		}
+	}
+	return len(b.windows), said
 }
 
 func TestCreativeBucketsAreGivenOnce(t *testing.T) {

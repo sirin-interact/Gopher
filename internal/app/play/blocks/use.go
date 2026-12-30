@@ -106,7 +106,7 @@ func (l *level) click(at pos, c *Click) result {
 		l.ensureEntity(at, s) // not every generator makes them
 	}
 	if c.By.Spectator() {
-		if d := l.peek(at); useBlock && d != nil && d.table == "" {
+		if useBlock && k.views {
 			return byBlock(k.use(l, at, s, c))
 		}
 		return passed

@@ -74,6 +74,19 @@ func TestJoinOrder(t *testing.T) {
 	}
 }
 
+func TestJoiningUnderANewName(t *testing.T) {
+	r := newRig(t, nil)
+	r.store.last = map[string]string{"Alex": "Sandy", "Steve": "STEVE"}
+	r.join("Steve")
+	r.join("Alex")
+	r.join("Kai")
+	for _, want := range []string{"multiplayer.player.joined Steve", "multiplayer.player.joined.renamed Alex Sandy", "multiplayer.player.joined Kai"} {
+		if !r.log.has(want) {
+			t.Errorf("no %q in the log: %q", want, r.log.lines)
+		}
+	}
+}
+
 func TestModesThatAreForced(t *testing.T) {
 	r := newRig(t, nil)
 	var asked string

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -126,6 +127,15 @@ func TestVehiclesCarryThings(t *testing.T) {
 	b.Mount(pig, boat)
 	equal(t, "opens a full boat", b.Interact(p, boat, Touch{}), true)
 
+	b.SetMode(p, Spectator)
+	stores.shown = nil
+	for _, e := range []*entity.Entity{cart, boat, pig} {
+		equal(t, "the hand of a spectator moves", b.Interact(p, e, Touch{}), false)
+	}
+	if !slices.Equal(stores.shown, []*entity.Entity{cart, boat}) || p.Vehicle != 0 {
+		t.Errorf("a spectator opens %d windows and rides %d", len(stores.shown), p.Vehicle)
+	}
+
 	v := b.Cargo(cart)
 	v.Set(5, b.stack("stone", 64))
 	b.pass(1)
@@ -168,6 +178,15 @@ func TestLootOfVehicles(t *testing.T) {
 	table, _ := c.String("LootTable")
 	seed, _ := c.Int64("LootTableSeed")
 	equal(t, "nobody has looked", [3]any{table, seed, stores.loot}, [3]any{"minecraft:chests/abandoned_mineshaft", int64(4), 0})
+	p, client := b.join("Anna", 0.5, 64, 2.5)
+	b.SetMode(p, Spectator)
+	b.Interact(p, e, Touch{})
+	refusal, _ := last[*out.SystemChat](client.got)
+	if refusal == nil || !refusal.ActionBar || len(stores.shown) != 0 || stores.loot != 0 {
+		t.Fatalf("a spectator reads %+v, sees %d windows and rolls the loot %d times", refusal, len(stores.shown), stores.loot)
+	}
+	why, _ := refusal.Text.Value.(*nbt.Compound).String("translate")
+	equal(t, "a spectator reads", why, "container.spectatorCantOpen")
 	equal(t, "loot", b.Cargo(e).Get(4).Count, 3)
 	b.Cargo(e)
 	equal(t, "rolls", stores.loot, 1)

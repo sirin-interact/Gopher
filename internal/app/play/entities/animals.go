@@ -352,7 +352,11 @@ type Touch struct {
 // Interact lets a player use what it holds on an entity. It returns whether the hand moves.
 func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 	r := s.roomOf(p.Entity)
-	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || p.Mode == Spectator || s.roomOf(e) != r || !s.Reaches(p, e) {
+	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || s.roomOf(e) != r || !s.Reaches(p, e) {
+		return false
+	}
+	if p.Mode == Spectator {
+		s.peep(p, e, t)
 		return false
 	}
 	s.noteClick(p, e, "interaction")

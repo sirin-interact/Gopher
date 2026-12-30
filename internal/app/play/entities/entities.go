@@ -228,6 +228,7 @@ type room struct {
 	space    *entity.Space
 	ends     entity.Border
 	players  []*Player
+	beacons  beacons
 	humans   []human // those of them whom beings notice, in this tick
 	set      Settings
 	seed     int64                 // of the terrain
@@ -367,7 +368,7 @@ func (s *Entities) Rename(e *entity.Entity) { e.UUID = s.newUUID() }
 
 // AddLevel gives l its entity store. The engine must know the level already.
 func (s *Entities) AddLevel(l *tick.Level) {
-	r := &room{Site: sites.Site{Level: l, Data: s.data}, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type), ends: entity.NoBorder}
+	r := &room{Site: sites.Site{Level: l, Data: s.data}, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type), ends: entity.NoBorder, beacons: beacons{reach: s.known.waypoints}}
 	r.ents.Common, r.space.Beings, r.space.Border = s.known.player, r.ents, &r.ends
 	r.settle(s, s.settingsOf(l))
 	l.Ents = r.ents

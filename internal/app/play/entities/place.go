@@ -79,6 +79,7 @@ func (s *Entities) enter(e *entity.Entity, l *tick.Level) {
 	if b := LivingOf(e); b != nil && len(b.ailments) > 0 {
 		s.listAiling(e, b)
 	}
+	r.beacons.welcome(e)
 	switch x := e.Logic.(type) {
 	case *Player:
 		r.players = append(r.players, x)

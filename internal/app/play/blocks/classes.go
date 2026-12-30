@@ -75,7 +75,7 @@ func aging(b behavior) behavior {
 	return b
 }
 
-func opened(kind WindowKind) behavior { return behavior{use: opening(kind)} }
+func opened(kind WindowKind) behavior { return behavior{use: opening(kind), views: true} }
 
 func facing(place func(*level, *placing, state) (state, bool)) behavior {
 	return behavior{place: place}
@@ -240,7 +240,7 @@ var classes = map[string]behavior{
 	"ConcretePowderBlock": with(falls, func(b *behavior) {
 		b.place, b.shape, b.traits = placeConcrete, shapeConcretePowder, concretePowder
 	}),
-	"AnvilBlock":     with(falls, func(b *behavior) { b.place, b.use, b.traits = placeRightOf, opening(Anvil), anvil }),
+	"AnvilBlock":     with(falls, func(b *behavior) { b.place, b.use, b.views, b.traits = placeRightOf, opening(Anvil), true, anvil }),
 	"DragonEggBlock": with(falls, func(b *behavior) { b.use, b.attacked, b.traits = useEgg, attackEgg, dragonEgg }),
 	"BrushableBlock": with(falls, func(b *behavior) { b.tick, b.entity, b.read = tickBrushable, newDusty, readDusty }),
 
@@ -288,13 +288,13 @@ var classes = map[string]behavior{
 	"BellBlock":             {place: placeBell, stands: holdsBell, shape: shapeBell, update: updateBell, use: useBell, struck: struckBell, gusted: gustedBell, event: silentEvent},
 
 	// Things to use.
-	"CraftingTableBlock":    {use: opening(Crafting)},
-	"CartographyTableBlock": {use: opening(Cartography)},
-	"SmithingTableBlock":    {use: opening(Smithing)},
-	"StonecutterBlock":      {place: placeToward, use: opening(Stonecutting)},
-	"LoomBlock":             {place: placeToward, use: opening(Loom)},
-	"GrindstoneBlock":       {place: placeMounted, use: opening(Grindstone)},
-	"EnchantingTableBlock":  {use: opening(Enchanting)},
+	"CraftingTableBlock":    opened(Crafting),
+	"CartographyTableBlock": opened(Cartography),
+	"SmithingTableBlock":    opened(Smithing),
+	"StonecutterBlock":      {place: placeToward, use: opening(Stonecutting), views: true},
+	"LoomBlock":             {place: placeToward, use: opening(Loom), views: true},
+	"GrindstoneBlock":       {place: placeMounted, use: opening(Grindstone), views: true},
+	"EnchantingTableBlock":  opened(Enchanting),
 	"BedBlock":              {place: placeBed, followed: followBed, shape: shapeBed, use: useBed, traits: bed},
 	"StrawBedBlock":         {place: placeBed, followed: followBed, shape: shapeBed, use: useStrawBed, traits: bed},
 	"RespawnAnchorBlock":    {use: useAnchor, useWith: useAnchorWith, measure: anchorMeasure, traits: anchor},
@@ -316,7 +316,7 @@ var classes = map[string]behavior{
 	"TrappedChestBlock":          storing("TrappedChestBlock", with(chestLike, func(b *behavior) { b.power, b.strong = trappedPower, trappedStrong })),
 	"EnderChestBlock":            {place: placeToward, use: useEnderChest, event: silentEvent},
 	"BarrelBlock":                storing("BarrelBlock", facing(placeTowardAny)),
-	"ShulkerBoxBlock":            storing("ShulkerBoxBlock", behavior{place: placeOut, use: openShulker, emptied: keepContent, event: silentEvent, traits: shulkerBox}),
+	"ShulkerBoxBlock":            storing("ShulkerBoxBlock", behavior{place: placeOut, use: openShulker, views: true, emptied: keepContent, event: silentEvent, traits: shulkerBox}),
 	"FurnaceBlock":               storing("FurnaceBlock", oven), "BlastFurnaceBlock": storing("BlastFurnaceBlock", oven), "SmokerBlock": storing("SmokerBlock", oven),
 	"BrewingStandBlock": storing("BrewingStandBlock", behavior{run: runMachine}),
 	"DispenserBlock":    storing("DispenserBlock", behavior{place: placeTowardAny, update: updateDispenser, tick: tickDispenser}),
@@ -337,12 +337,12 @@ var classes = map[string]behavior{
 		place: placeJukebox, shape: shapeJukebox, update: updateJukebox, use: useJukebox, useWith: useJukeboxWith, run: runJukebox, power: jukeboxPower, measure: gauge,
 	}),
 	"LecternBlock": storing("LecternBlock", behavior{
-		place: placeToward, use: useLectern, useWith: useLecternWith, run: runLectern, tick: tickLectern, removed: removedPlate,
+		place: placeToward, use: useLectern, views: true, useWith: useLecternWith, run: runLectern, tick: tickLectern, removed: removedPlate,
 		power: whenPowered, strong: plateStrong, measure: gauge,
 	}),
 
 	// Blocks that hold something but do not yet work with it. They are placed and kept like in the game.
-	"BeaconBlock":  {use: opening(Beacon), entity: newBeacon, read: readBeacon, run: runBeacon, removed: removedBeacon},
+	"BeaconBlock":  {use: opening(Beacon), views: true, entity: newBeacon, read: readBeacon, run: runBeacon, removed: removedBeacon},
 	"ConduitBlock": {place: placeSoaked, run: runConduit, removed: removedConduit},
 	"SpawnerBlock": {entity: newCage, read: readCage, run: runCage, useWith: useCageWith, event: silentEvent}, "TrialSpawnerBlock": {entity: newTrial, read: readTrial, run: runTrial, useWith: useTrialWith},
 	"VaultBlock": {place: placeToward, entity: newVault, read: readVault, run: runVault, useWith: useVaultWith, emptied: spillVault}, "StructureBlock": {update: updateStructure},
