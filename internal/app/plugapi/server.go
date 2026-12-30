@@ -15,6 +15,13 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
+// ReportPlayers connects the current host to live session changes.
+func (s serverThread) ReportPlayers(reports port.PlayerReports) {
+	if players := s.ops.api.game.Sessions; players != nil {
+		players.ReportPlayers(reports)
+	}
+}
+
 func (o ops) ServerOnline() ([]PlayerInfo, error) {
 	online := o.api.game.Sessions.Players()
 	list := make([]PlayerInfo, len(online))

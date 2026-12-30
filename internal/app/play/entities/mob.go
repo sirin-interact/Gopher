@@ -155,12 +155,12 @@ func (s *Entities) carryOut(l *tick.Level, id entity.ID) {
 	if e == nil {
 		return
 	}
-	m, ok := e.Logic.(*Mob)
-	if !ok {
+	m := bodyOf(e)
+	if m == nil {
 		return
 	}
 	// Who was killed or rewritten since it planned them does nothing any more.
-	for i := 0; i < len(m.deeds) && alive(e) && e.Logic == m && (!m.Dead() || m.DeadFor > 0); i++ {
+	for i := 0; i < len(m.deeds) && alive(e) && bodyOf(e) == m && (!m.Dead() || m.DeadFor > 0); i++ {
 		if d := m.deeds[i]; d.do != nil {
 			d.do(s, e, m, &d)
 		}
@@ -212,14 +212,15 @@ func (t *thought) live() {
 	if w.room.void(b.Pos.Y) {
 		t.hurt(belowWorld, w.room.set.VoidDamage)
 	}
-	if !m.Dead() && t.vanishes() {
+	if !m.Dead() && !m.kind.lifeless && t.vanishes() {
 		t.dst = append(t.dst, removeLater(e.ID, Despawned))
 		return
 	}
-	rests := t.rests()
+	fixed := m.kind.lifeless && w.s.immovable(e)
+	rests := !fixed && t.rests()
 	if !rests {
 		m.fluids = w.space.Immerse(b, m.eyes)
-		if !t.free() || m.kind.drifts && m.kind.moves != nil { // float pushes the others
+		if !fixed && (!t.free() || m.kind.drifts && m.kind.moves != nil) { // float pushes the others
 			m.fluids.Push(&b.Vel, w.room.fastLava, false)
 		}
 	}
@@ -230,7 +231,9 @@ func (t *thought) live() {
 		t.suffer(rests)
 		t.sheds()
 	}
-	b.Vel = halted(b.Vel)
+	if !fixed {
+		b.Vel = halted(b.Vel)
+	}
 	led := t.led()
 	if m.stale() {
 		t.plan(deed{do: tellsTraits})
@@ -239,7 +242,7 @@ func (t *thought) live() {
 	case t.sleeps:
 		t.labors()
 		t.startles()
-	case m.Dead(), m.Still && !led:
+	case m.Dead(), m.Still && !led, m.kind.lifeless:
 	case led:
 		t.obeys()
 	case m.Dull:
@@ -251,6 +254,10 @@ func (t *thought) live() {
 		t.bids()
 		return // it goes where its vehicle goes
 	}
+	if fixed {
+		t.stands()
+		return
+	}
 	if m.Still {
 		t.hold()
 		return
@@ -260,6 +267,9 @@ func (t *thought) live() {
 		return
 	}
 	if g := &t.gait; rests && g.ahead == 0 && g.side == 0 && !g.jump && b.Vel == m.rest.speed {
+		if !b.OnGround {
+			w.s.clutches(w.room.Blocks, &m.Living, b.Pos, m.fluids.Water > 0)
+		}
 		t.crowd()
 		return
 	}
@@ -313,6 +323,7 @@ func (t *thought) land(f *felt) {
 	} else if m.fluids.Lava > 0 {
 		m.Fallen *= lavaCushion
 	}
+	t.w.s.clutches(t.w.room.Blocks, &m.Living, b.Pos, f.wet || m.fluids.Water > 0)
 	if !b.OnGround {
 		return
 	}
@@ -332,10 +343,14 @@ func (t *thought) land(f *felt) {
 			m.kind.falls(t)
 		}
 		if damage, points := t.w.s.impact(t.w.space, t.e, b, &m.Living, d); points > 0 {
+			m.dropped = drop{m.Fallen, m.clung}
 			t.hurt(damage, points)
+			if m.kind.lifeless {
+				t.plan(deed{do: thuds, n: points})
+			}
 		}
 	}
-	m.Fallen = 0
+	m.Fallen, m.clung = 0, cling{}
 }
 
 // suffer is what the place of a being does to it before it moves.
@@ -701,6 +716,8 @@ func pushes(e *entity.Entity) bool {
 	case *Player:
 		return l.Mode != Spectator && !l.Dead()
 	case *Mob:
+		return !l.Dead() && !l.apart()
+	case *Mannequin:
 		return !l.Dead() && !l.apart()
 	}
 	return false

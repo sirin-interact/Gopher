@@ -18,7 +18,6 @@ type Ocelot struct {
 const (
 	ocelotOdds      = 3 // one of so many fish wins its trust
 	ocelotReach     = 3 // blocks from which one that is not lured takes fish
-	ocelotLow       = 63
 	ocelotFails     = 3 // one of so many attempts to appear
 	ocelotFamilies  = 7 // one of so many has little ones with it
 	ocelotFamily    = 2
@@ -61,10 +60,10 @@ func ocelotHisses(s *Entities, e *entity.Entity, _ *Mob, _ *entity.Entity) {
 	s.play(e, "minecraft:entity.cat.hiss", 1, s.voice(), true)
 }
 
-// ocelotSpawns lets ocelots appear on grass and leaves, by day and by night.
+// ocelotSpawns lets ocelots appear on grass and leaves that are not below the sea, by day and by night.
 func ocelotSpawns(w *worker, d dice, at geom.BlockPos) bool {
 	below, _ := w.room.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y - 1, Z: at.Z})
-	return at.Y >= ocelotLow && d.below(ocelotFails) != 0 && (w.s.lawn[w.s.data.States[below].Block] || w.stands(at, "minecraft:leaves"))
+	return d.below(ocelotFails) != 0 && (w.s.lawn[w.s.data.States[below].Block] || w.stands(at, "minecraft:leaves")) && at.Y >= w.s.sea(w.room.Level)
 }
 
 func ocelotBorn(s *Entities, e *entity.Entity, m *Mob, b *birth) {

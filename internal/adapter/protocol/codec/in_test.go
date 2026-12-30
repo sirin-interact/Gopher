@@ -133,6 +133,44 @@ func TestGoldenIn(t *testing.T) {
 	})
 }
 
+func TestMovementStorage(t *testing.T) {
+	c := small(t)
+	var dst in.Move
+	moves := 0
+	for _, v := range inVectors {
+		want, movement := v.message.(in.Move)
+		packet := unhex(t, v.hex)
+		before := dst
+		got, err := c.DecodeInto(packet, &dst)
+		if !movement {
+			if err != nil || !reflect.DeepEqual(got, v.message) || dst != before {
+				t.Fatalf("unrelated %s: %+v, %v", v.golden, got, err)
+			}
+			continue
+		}
+		moves++
+		if err != nil || got != &dst || dst != want {
+			t.Fatalf("%s: %+v, %v", v.golden, got, err)
+		}
+		for _, bad := range [][]byte{packet[:len(packet)-1], append(slices.Clone(packet), 0)} {
+			dst = in.Move{Pos: geom.Vec3{X: 42}}
+			before = dst
+			if _, err := c.DecodeInto(bad, &dst); err == nil || dst != before {
+				t.Errorf("%s: bad length %d, dst %+v, %v", v.golden, len(bad), dst, err)
+			}
+		}
+		if !raceEnabled {
+			n := testing.AllocsPerRun(100, func() { _, _ = c.DecodeInto(packet, &dst) })
+			if n != 0 {
+				t.Errorf("%s: %v allocations", v.golden, n)
+			}
+		}
+	}
+	if moves != 4 {
+		t.Fatalf("decoded %d movement packets", moves)
+	}
+}
+
 func checkIn(t *testing.T, c *Codec) {
 	t.Helper()
 	for _, v := range inVectors {

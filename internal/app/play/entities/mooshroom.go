@@ -135,8 +135,5 @@ func mooshroomShears(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool {
 }
 
 func mooshroomSound(m *Mob, sound string) (name key.Key, volume, pitch float32) {
-	if sound == "eat" {
-		return "minecraft:entity.mooshroom.eat", 1, 1
-	}
 	return key.Key("minecraft:entity.cow." + sound), m.kind.loud, 1
 }

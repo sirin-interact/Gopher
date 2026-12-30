@@ -109,6 +109,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	}
 	s.players = append(s.players, p)
 	s.byBody[p.body.ID], s.byID[p.profile.ID] = p, p
+	p.trackSession(int32(p.body.ID))
 	s.list()
 
 	login := s.opt.Worlds.Login(p.level)
@@ -231,6 +232,8 @@ func (p *Player) Respawn(to Place, keep uint8) {
 	}
 	p.s.opt.Game.Free(p.body)
 	p.viewer.Leave()
+	// A listener may move the player again or kick it before Move returns.
+	p.publishWorld(-1)
 	p.level = to.Level
 	there := p.s.opt.Game.Move(p.body, to)
 	if p.gone {
@@ -240,6 +243,7 @@ func (p *Player) Respawn(to Place, keep uint8) {
 		p.viewer.Leave()
 		p.level = there
 	}
+	p.publishWorld(int32(p.level.Index))
 	p.spawn(keep)
 	p.arrive()
 }
@@ -302,6 +306,7 @@ func (p *Player) remove() {
 	s.opt.Game.Leave(p.body)
 	s.opt.Publisher.Remove(p.viewer)
 	s.players = slices.DeleteFunc(s.players, func(o *Player) bool { return o == p })
+	p.trackSession(0)
 	delete(s.byBody, p.body.ID)
 	delete(s.byID, p.profile.ID)
 	s.list()

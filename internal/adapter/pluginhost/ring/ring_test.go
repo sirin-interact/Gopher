@@ -305,6 +305,39 @@ func TestRegion(t *testing.T) {
 	}
 }
 
+func TestPlayerSlotsAreTaggedAndSeparate(t *testing.T) {
+	r := region(t)
+	if OffLatencies < OffSections+Sections*4 || OffLatencies%8 != 0 || OffLatencies+PlayerSlots*8 > OffPlayerWorlds ||
+		OffPlayerWorlds%8 != 0 || OffPlayerWorlds+PlayerSlots*8 > OffData {
+		t.Fatal("invalid player regions")
+	}
+	for id := int32(1); id <= PlayerSlots; id++ {
+		r.PublishLatency(id, id+42)
+		r.PublishPlayerWorld(id, id-1)
+	}
+	for id := int32(1); id <= PlayerSlots; id++ {
+		offset := uintptr(id%PlayerSlots) * 8
+		ping := at[atomic.Uint64](r, OffLatencies+offset)
+		level := at[atomic.Uint64](r, OffPlayerWorlds+offset)
+		if ping.Load() != uint64(id)<<32|uint64(id+42) || level.Load() != uint64(id)<<32|uint64(id-1) {
+			t.Fatalf("bad initial values for %d", id)
+		}
+		next := id + PlayerSlots
+		r.PublishLatency(next, 0)
+		r.PublishPlayerWorld(next, 1)
+		r.PublishLatency(id, -1)
+		r.PublishPlayerWorld(id, -1)
+		if ping.Load() != uint64(next)<<32 || level.Load() != uint64(next)<<32|1 {
+			t.Fatalf("wrong session removed %d", next)
+		}
+		r.PublishLatency(next, -1)
+		r.PublishPlayerWorld(next, -1)
+		if ping.Load() != 0 || level.Load() != 0 {
+			t.Fatalf("entry survived disconnect %d", next)
+		}
+	}
+}
+
 func TestSectionSlotsOfNeighboursDiffer(t *testing.T) {
 	seen := map[uint32]bool{}
 	for x := int32(-8); x < 8; x++ {

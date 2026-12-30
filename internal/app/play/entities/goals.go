@@ -245,7 +245,7 @@ func (t *thought) closer(best **entity.Entity, fits func(*entity.Entity, *Mob) b
 	most := math.Inf(1)
 	return func(o *entity.Entity) bool {
 		d := between(o.Body.Pos, t.e.Body.Pos)
-		if m, ok := o.Logic.(*Mob); ok && d < most && o != t.e && !m.Dead() && fits(o, m) {
+		if m := bodyOf(o); m != nil && d < most && o != t.e && !m.Dead() && fits(o, m) {
 			*best, most = o, d
 		}
 		return true

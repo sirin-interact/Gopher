@@ -40,7 +40,7 @@ func TestCompute(t *testing.T) {
 			`float {type:"constant",value:2.6}`:          {"it is 2.6, so 2", 2}, `float {type:"constant",value:-0.1}`: {"it is -0.1, so -1", -1}, `float {type:"constant",value:3}`: {"it is 3", 3},
 			`float {type:"constant",value:0.0001}`: {"it is 1.0E-4, so 0", 0}, `float {type:"constant",value:1e8}`: {"it is 100000000", 100_000_000}, `float {type:"constant",value:1e20}`: {"it is 1.0E20, so 2147483647", 2147483647},
 			`float {type:"constant",value:-1e20}`: {"it is -1.0E20, so -2147483648", -2147483648}, `float test:half`: {"test:half is 2.5, so 2", 2}, `float test:half 1`: {"test:half is 2.5, so 2", 2},
-			`float {type:"constant",value:0.7} 10`: {"it is 7", 7}, `float {type:"constant",value:0.7} 5`: {"it is 0.7, so 3", 3}, `float {type:"constant",value:3e38} 10`: {"it is 3.0E38, so 2147483647", 2147483647},
+			`float {type:"constant",value:0.7} 10`: {"it is 0.7, so 7", 7}, `float {type:"constant",value:0.7} 5`: {"it is 0.7, so 3", 3}, `float {type:"constant",value:3e38} 10`: {"it is 3.0E38, so 2147483647", 2147483647},
 			`float {type:"div",left:0.0,right:0.0}`: {"it is not: NaN", 0}, `float {type:"div",left:-1,right:0} 2`: {"it is not: -Infinity", 0}, `float {type:"from_int",input:"test:nothing"}`: {"it is not: / by zero", 0},
 			`float {type:"round",input:1e10}`: {"it is 2147483647", 2147483647}, `float {type:"ceil",input:{type:"div",left:0.0,right:0.0}}`: {"it is 0", 0},
 		} {
@@ -48,6 +48,11 @@ func TestCompute(t *testing.T) {
 			result, _ := c.Run(c.ConsoleSource(false), "compute default "+line)
 			same(t, line, g.console, want.says)
 			equal(t, "result of "+line, result, want.result)
+		}
+		g.console = nil
+		c.Run(c.ConsoleSource(false), "compute default integer 5")
+		if len(g.console) == 0 || !strings.HasPrefix(g.console[0], "argument.resource_or_id.no_such_element") {
+			t.Errorf("a number is the name of a file and not a value, got %q", g.console)
 		}
 	}
 }

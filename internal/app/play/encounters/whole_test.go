@@ -308,9 +308,6 @@ func TestWholeStoriesWithPlugins(t *testing.T) {
 								b.ents.Respawn(p, entities.Place{Level: b.land.Level, Pos: at(6.5, 64, 6.5)})
 							}
 						})
-						if how == "kills and refuses" { // the dragon has nowhere to go but down, and may break the egg there
-							got = strings.Replace(got, ", 0 eggs", ", 1 eggs", 1)
-						}
 						if first < 0 || !strings.Contains(got, x.always) || len(b.warnings) > 0 {
 							t.Errorf("it brings %s, warnings %v", got, b.warnings)
 						}

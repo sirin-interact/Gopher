@@ -136,7 +136,7 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	if fresh.Type != e.Type {
 		return fmt.Errorf("%s cannot turn into %s", s.Types.Info(e.Type).Key, s.Types.Info(fresh.Type).Key)
 	}
-	_, mob := fresh.Logic.(*Mob)
+	mob := bodyOf(fresh) != nil
 	for i, v := range fresh.Meta {
 		if v == nil && (e.Meta[i] == nil || mob && s.unsaid[e.Type][i]) {
 			continue
@@ -165,9 +165,10 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		if was.listed == e {
 			now.listed = e
 		}
-		now.pause, now.lastHurt, now.lastPain, now.scared = was.pause, was.lastHurt, was.lastPain, was.scared
+		now.pause, now.lastHurt, now.scared = was.pause, was.lastHurt, was.scared
 		now.attacker, now.byPlayer, now.blamedAt = was.attacker, was.byPlayer, was.blamedAt
 		now.hurtBy, now.hurtAt = was.hurtBy, was.hurtAt
+		now.fight, now.clung, now.fluids = was.fight, was.clung, was.fluids
 		now.Aloof, now.Lungs, now.Shock = was.Aloof, was.Lungs, was.Shock
 		now.passOn(&was.Attributes)
 	}
@@ -205,6 +206,9 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		}
 	}
 	edit(e, func(b *entity.Body) {
+		if _, ok := e.Logic.(*Mannequin); ok {
+			b.Pose = fresh.Body.Pose
+		}
 		b.Size, b.Hold = fresh.Body.Size, fresh.Body.Hold
 		if b.Hold != nil && LivingOf(e) == nil {
 			b.Pos, b.Rot, b.HeadYaw = fresh.Body.Pos, fresh.Body.Rot, fresh.Body.HeadYaw

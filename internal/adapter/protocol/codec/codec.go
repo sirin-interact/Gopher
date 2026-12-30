@@ -188,6 +188,12 @@ func (c *Codec) finish(e *Encoder, dst []byte, what any) ([]byte, error) {
 
 // Decode reads one serverbound packet, id included. The message is a value from package in and does not refer to packet.
 func (c *Codec) Decode(packet []byte) (in.Message, error) {
+	return c.DecodeInto(packet, nil)
+}
+
+// DecodeInto is Decode with an optional destination for frequent movement packets.
+// A successful move returns dst itself. Copy its value before reusing dst.
+func (c *Codec) DecodeInto(packet []byte, dst *in.Move) (in.Message, error) {
 	d := c.decoders.Get().(*Decoder)
 	d.Reset(packet)
 	d.depth, d.memory = 0, 0
@@ -209,6 +215,14 @@ func (c *Codec) Decode(packet []byte) (in.Message, error) {
 	m := p.read(d)
 	if err := d.Close(); err != nil {
 		return nil, fmt.Errorf("codec: decode %s: %w", p.name, err)
+	}
+	if m == &d.move {
+		// Publish only after checking the whole packet, and never expose the pooled decoder.
+		if dst == nil {
+			return d.move, nil
+		}
+		*dst = d.move
+		return dst, nil
 	}
 	return m, nil
 }

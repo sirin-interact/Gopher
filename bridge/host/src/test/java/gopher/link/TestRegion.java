@@ -16,6 +16,19 @@ public final class TestRegion {
         return FakeCore.format(Arena.global().allocate(FakeCore.SIZE, Long.BYTES), 0);
     }
 
+    public static void latency(Region region, int id, int millis) {
+        playerValue(region, Layout.OFF_LATENCIES, id, millis);
+    }
+
+    public static void playerWorld(Region region, int id, int world) {
+        playerValue(region, Layout.OFF_PLAYER_WORLDS, id, world);
+    }
+
+    private static void playerValue(Region region, int base, int id, int value) {
+        long offset = base + (id % Layout.PLAYER_SLOTS) * Long.BYTES;
+        Region.LONGS.setVolatile(region.memory, offset, value < 0 ? 0L : (long) id << 32 | value);
+    }
+
     /** The packets of players when there are none. */
     public static PacketPort packets() throws IOException {
         return new PacketPort(create(), FakeCore.pair()[0]);

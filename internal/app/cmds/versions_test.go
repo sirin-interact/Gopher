@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -209,6 +210,38 @@ func TestMessagesOfEveryVersion(t *testing.T) {
 			if len(g.console) == 0 {
 				t.Errorf("%s says nothing", line)
 			}
+		}
+	})
+}
+
+func TestFetchProfileOfMannequins(t *testing.T) {
+	eachVersion(t, func(t *testing.T, g *game, c *Commands) {
+		if !c.env.Lang.Has("commands.fetchprofile.entity.success") {
+			t.Skip("no /fetchprofile entity")
+		}
+		doll, pig := g.spawn(g.data.ID("minecraft:entity_type", "minecraft:mannequin"), 0, 1, 2, 3), g.spawn(g.data.ID("minecraft:entity_type", "minecraft:pig"), 0, 1, 2, 3)
+		doll.Tags, pig.Tags = []string{"doll"}, []string{"pig"}
+		const links = "Resolved profile for entity Mannequin: [Copy Component] [Give Item] [Summon Mannequin]"
+		g.says(t, c, "fetchprofile entity @e[tag=doll,limit=1]", links)
+		doll.Extra = nbt.NewCompound().Put("profile", nbt.NewCompound().Put("name", "Alex"))
+		g.says(t, c, "fetchprofile entity @e[tag=doll,limit=1]", links)
+		g.says(t, c, "fetchprofile entity @e[tag=pig,limit=1]", "Entity Pig has no profile")
+
+		profile, _ := c.mannequin(doll)
+		var does []string
+		for _, l := range c.linksOf(profile) {
+			tree, _ := l.Value.(*nbt.Compound)
+			if click, ok := tree.Compound("click_event"); ok {
+				does = append(does, nbt.Format(click))
+			}
+		}
+		want := []string{
+			`{action:"copy_to_clipboard",value:"{name:\"Alex\"}"}`,
+			`{action:"run_command",command:"give @s minecraft:player_head[minecraft:profile={name:\"Alex\"}]"}`,
+			`{action:"run_command",command:"summon minecraft:mannequin ~ ~ ~ {profile:{name:\"Alex\"}}"}`,
+		}
+		if !slices.Equal(does, want) {
+			t.Errorf("the links do %q", does)
 		}
 	})
 }

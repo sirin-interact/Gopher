@@ -204,6 +204,7 @@ type Service struct {
 	settled  bool // clients say where a teleport left them
 	ranks    [len(rankEvents)]registry.EntityEvent
 
+	reports  playerReports
 	gate     gate
 	passes   passes
 	passage  passage

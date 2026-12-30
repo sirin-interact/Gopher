@@ -230,7 +230,7 @@ func angles(name string) form {
 		}
 		var a [3]float32
 		for i := range a {
-			n, _ := nbt.AsFloat64(l.Items[i])
+			n, _ := nbt.AsFloat64(nbt.Unwrap(l.Items[i]))
 			a[i] = float32(n)
 		}
 		return a
@@ -404,7 +404,7 @@ var allLooks = []look{
 	{"EndCrystal", "DATA_BEAM_TARGET", "beam_target", spot},
 	{"EndCrystal", "DATA_SHOW_BOTTOM", "ShowBottom", unless},
 	{"Mannequin", "DATA_IMMOVABLE", "immovable", flag},
-	{"Mannequin", "DATA_PROFILE", "profile", form{same, same}},
+	{"Mannequin", "DATA_PROFILE", "profile", form{profiled, same}},
 	{"Mannequin", "DATA_DESCRIPTION", "description", form{func(_ *Entities, v any) any { return &text.Text{Value: v} }, func(_ *Entities, v any) any {
 		if t, _ := v.(*text.Text); t != nil {
 			return t.Value

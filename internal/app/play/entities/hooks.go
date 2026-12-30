@@ -72,6 +72,9 @@ type hooks struct {
 	keen   bool      // sees invisible players like others
 	clings bool      // never vanishes once a player has touched it
 	exempt bool      // fills no limit while stays holds, unlike most
+	mute   bool      // makes no sound when it is fed
+	even   bool      // eats at a steady pitch
+	shrill bool      // small ones eat at a higher pitch
 	fooled key.Key   // a head whose wearers it notices only from half as far
 	likes  key.Key   // tag of the weapons that it picks up in place of all others
 }
@@ -349,15 +352,22 @@ func walksOn(e *entity.Entity) (snow, lava bool) {
 	return false, false
 }
 
-// munches is the sound of a being that is fed.
+// munches is the sound of a being that is fed. Most of them make none.
 func (s *Entities) munches(e *entity.Entity, m *Mob) {
-	if m.kind.sound != nil {
-		if name, volume, lift := m.kind.sound(m, "eat"); s.data.ID(sounds, name) != registry.None {
-			s.play(e, name, volume, s.voice()*lift, true)
-			return
-		}
+	if m.kind.sound == nil || m.kind.mute {
+		return
 	}
-	s.play(e, "minecraft:entity.generic.eat", 1, s.voice(), true)
+	name, volume, pitch := m.kind.sound(m, "eat")
+	if s.data.ID(sounds, name) == registry.None {
+		return
+	}
+	if !m.kind.even {
+		pitch += s.voice() - 1
+	}
+	if m.kind.shrill && m.Baby() {
+		pitch += 0.5
+	}
+	s.play(e, name, volume, pitch, true)
 }
 
 // litter makes a share of the beings that appear babies.

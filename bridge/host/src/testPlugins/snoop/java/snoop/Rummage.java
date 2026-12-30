@@ -11,6 +11,7 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
@@ -210,6 +211,10 @@ final class Rummage {
         Object numbers = Class.forName(CRAFT + "util.CraftMagicNumbers").getField("INSTANCE").get(null);
         expect("The version of the data", Bukkit.getUnsafe().getDataVersion(), invoke(numbers, "getDataVersion"));
 
+        recipe(level);
+        Object relit = invoke(invoke(level, "getChunkSource"), "getLightEngine");
+        expect("The chunks with new light", 1, invoke(relit, "starlight$serverRelightChunks", List.of(invoke(chunk, "getPos")), null, null));
+
         Object stack = invoke(CRAFT + "inventory.CraftItemStack", "asNMSCopy", new ItemStack(Material.IRON_SWORD));
         invoke(stack, "setItem", invoke(CRAFT + "util.CraftMagicNumbers", "getItem", Material.GOLDEN_SWORD));
         invoke(stack, "hurtAndBreak", 3, level, null, (java.util.function.Consumer<Object>) broken -> {});
@@ -235,6 +240,47 @@ final class Rummage {
     }
 
     /** Builders of heads reach into the class of the meta, because the API had no way for that once. */
+    /** What a plugin gets that wants another server.properties. */
+    private void settings(Object server) throws ReflectiveOperationException {
+        Object usual = invoke(server.getClass().getField("settings").get(server), "getProperties");
+        Properties values = new Properties((Properties) usual.getClass().getField("properties").get(usual));
+        values.setProperty("enforce-secure-profile", "false");
+        Object other = invoke(usual, "reload", invoke(server, "registryAccess"), values, server.getClass().getField("options").get(server));
+        expect("Whether the server wants signatures", false, other.getClass().getField("enforceSecureProfile").get(other));
+    }
+
+    /** Since 26.4 the words behind arguments of the game come from such a source. */
+    private void proposals(Object source) throws ReflectiveOperationException {
+        if (Stream.of(source.getClass().getMethods()).noneMatch(method -> method.getName().equals("entity"))) {
+            return;
+        }
+        expect("The entity of the source", invoke(player, "getHandle"), invoke(source, "entity"));
+        Object kind = Class.forName("net.minecraft.commands.suggestions.SuggestionContext$ElementSuggestionType").getField("ELEMENTS").get(null);
+        Object items = Class.forName("net.minecraft.core.registries.Registries").getField("ITEM").get(null);
+        Object found = invoke(source, "suggestRegistryElements", null, items, kind,
+                make("com.mojang.brigadier.suggestion.SuggestionsBuilder", "netherite_swo", 0), (java.util.function.Predicate<Object>) item -> true);
+        expectText("The proposals", "minecraft:netherite_sword", ((java.util.concurrent.CompletableFuture<?>) found).join());
+    }
+
+    /** A recipe of the game that a plugin gives to the server. */
+    private void recipe(Object level) throws ReflectiveOperationException {
+        Object json = Class.forName("com.mojang.serialization.JsonOps").getField("INSTANCE").get(null);
+        Object form = com.google.gson.JsonParser.parseString(
+                "{\"type\": \"minecraft:crafting_shapeless\", \"ingredients\": [\"minecraft:dirt\"], \"result\": {\"id\": \"minecraft:diamond\"}}");
+        Class<?> recipes = Class.forName("net.minecraft.world.item.crafting.Recipe");
+        boolean divided = Stream.of(recipes.getFields()).anyMatch(field -> field.getName().equals("DIRECT_CODEC"));
+        Object codec = recipes.getField(divided ? "DIRECT_CODEC" : "CODEC").get(null);
+        Object read = invoke(codec, "parse", invoke(invoke(level, "registryAccess"), "createSerializationContext", json), form);
+        Object key = invoke("net.minecraft.resources.ResourceKey", "create",
+                Class.forName("net.minecraft.core.registries.Registries").getField("RECIPE").get(null),
+                invoke("net.minecraft.resources.Identifier", "fromNamespaceAndPath", "snoop", "gems"));
+        invoke(invoke(invoke(level, "getServer"), "getRecipeManager"), "addRecipe",
+                make("net.minecraft.world.item.crafting.RecipeHolder", key, invoke(read, "getOrThrow")));
+        NamespacedKey gems = new NamespacedKey("snoop", "gems");
+        expect("What the recipe of the game makes", new ItemStack(Material.DIAMOND), Bukkit.getRecipe(gems).getResult());
+        Bukkit.removeRecipe(gems);
+    }
+
     private void heads() throws ReflectiveOperationException {
         ItemStack head = new ItemStack(Material.PLAYER_HEAD);
         ItemMeta meta = head.getItemMeta();
@@ -659,6 +705,10 @@ final class Rummage {
         expect("The name", player.getName(), invoke(invoke(player, "getProfile"), "name"));
         Object source = invoke(CRAFT + "command.VanillaCommandWrapper", "getListener", player);
         expect("Whoever runs a command", player, invoke(source, "getBukkitSender"));
+        expect("What whoever runs a command cannot do", List.of(),
+                Stream.of(source.getClass().getMethods()).filter(method -> Modifier.isAbstract(method.getModifiers())).toList());
+        proposals(source);
+        settings(invoke(player.getServer(), "getServer"));
         expect("The entity", player, invoke(handle, "getBukkitEntity"));
         long ways = Stream.of(player.getServer().getClass().getMethods()).filter(method -> method.getName().equals("getServer")).count();
         expect("The ways to the official server", 1L, ways);

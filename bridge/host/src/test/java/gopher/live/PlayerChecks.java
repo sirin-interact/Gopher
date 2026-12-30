@@ -255,6 +255,44 @@ final class PlayerChecks {
         alice.displayName(null);
         same("Alice", alice.getDisplayName());
         alice.playerListName(Component.text("top"));
+        same("top", alice.getPlayerListName());
+        alice.setPlayerListName("\u00a76Gold");
+        alice.setDisplayName("\u00a7cRed");
+        for (int i = 0; i < 2; i++) {
+            same("\u00a76Gold", alice.getPlayerListName());
+            same("\u00a7cRed\u00a7c", alice.getDisplayName());
+        }
+        alice.playerListName(null);
+        same(Component.text("Alice"), alice.name());
+        same(alice.name(), alice.playerListName());
+        same("Alice", alice.getPlayerListName());
+        same("\u00a7cRed\u00a7c", alice.getDisplayName());
+        same(Component.text("Red", NamedTextColor.RED), alice.displayName());
+        alice.displayName(Component.text("Red", NamedTextColor.RED));
+        same("\u00a7cRed", alice.getDisplayName());
+        alice.setDisplayName("\u00a7cRed\u00a7r");
+        same("\u00a7cRed\u00a7r", alice.getDisplayName());
+        alice.setPlayerListName("\u00a7cRed\u00a7r");
+        same(2, alice.playerListName().children().size());
+        same("\u00a7cRed", alice.getPlayerListName());
+        alice.setPlayerListName("\u00a7cRed\u00a7lBold");
+        same("\u00a7cRed\u00a7c\u00a7lBold", alice.getPlayerListName());
+        alice.setPlayerListName("Hi https://example.org/page?a=1 end");
+        var parts = alice.playerListName().children();
+        same(3, parts.size());
+        same(net.kyori.adventure.text.event.ClickEvent.openUrl("https://example.org/page?a=1"), parts.get(1).clickEvent());
+        same("Hi https://example.org/page?a=1 end", alice.getPlayerListName());
+        alice.setPlayerListName("Alice\nignored");
+        same("Alice", alice.getPlayerListName());
+        alice.setPlayerListName("");
+        same("Alice", alice.getPlayerListName());
+        alice.setPlayerListName("Alice");
+        same(alice.name(), alice.playerListName());
+        alice.displayName(Component.text("again"));
+        alice.setPlayerListName("\nignored");
+        same("", alice.getPlayerListName());
+        alice.playerListName(null);
+        same("again", alice.getDisplayName());
         same(7, alice.getStatistic(Statistic.JUMP));
         fails(IllegalArgumentException.class, () -> alice.getStatistic(Statistic.MINE_BLOCK));
         int since = core.sent().size();
@@ -296,6 +334,20 @@ final class PlayerChecks {
         alice.setHealthScaled(false);
         alice.setSleepingIgnored(true);
         holds(alice.isSleepingIgnored(), "need not sleep");
+    }
+
+    public static void playerInputIsAValue() {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        core.keys(id, 1 | 4 | 16 | 64);
+        var first = alice.getCurrentInput();
+        holds(first.isForward() && first.isLeft() && first.isJump() && first.isSprint(), "keys pressed");
+        holds(!first.isBackward() && !first.isRight() && !first.isSneak(), "keys released");
+        core.keys(id, 2 | 8 | 32);
+        var other = alice.getCurrentInput();
+        holds(other.isBackward() && other.isRight() && other.isSneak(), "new input");
+        holds(!other.isJump() && first.isJump() && !first.isSneak(), "held input did not change");
+        core.keys(id, 0);
     }
 
     public static void playersTravel() {
@@ -580,6 +632,31 @@ final class PlayerChecks {
         NamespacedKey key = new NamespacedKey("rules", "home");
         player("Alice").getPersistentDataContainer().set(key, PersistentDataType.STRING, "sea");
         same("sea", player("Alice").getPersistentDataContainer().get(key, PersistentDataType.STRING));
+    }
+
+    public static void anOldQuitCannotRemoveANewLogin() throws InterruptedException {
+        var online = Bukkit.getOnlinePlayers();
+        int before = online.size();
+        Player one = player("Rejoining");
+        var first = online.iterator();
+        same(before + 1, online.size());
+        core.join("Rejoining");
+        Player two = Bukkit.getPlayerExact("Rejoining");
+        holds(one != two && one.isOnline() && two.isOnline(), "the UUID is online");
+        same(before + 1, online.size());
+        core.quit(one.getEntityId());
+        holds(one.isOnline() && !one.isConnected() && one.getPlayer() == one, "old handle after reconnect");
+        holds(two.isConnected() && two.getPlayer() == two, "new handle");
+        holds(two == Bukkit.getPlayer(one.getUniqueId()) && two == Bukkit.getPlayerExact("rejoining"), "still present");
+        holds(online.stream().anyMatch(p -> p == two) && online.stream().noneMatch(p -> p == one), "fresh traversal");
+        List<Player> earlier = new java.util.ArrayList<>();
+        first.forEachRemaining(earlier::add);
+        holds(earlier.getLast() == one, "join order during a traversal");
+        fails(UnsupportedOperationException.class, online::clear);
+        core.quit(two.getEntityId());
+        same(before, online.size());
+        holds(!one.isOnline() && !two.isOnline() && Bukkit.getPlayer(two.getUniqueId()) == null, "both away");
+        holds(one.getPlayer() == one && two.getPlayer() == two, "each handle returns itself");
     }
 
     public static void strangersAndTheAbsent() {

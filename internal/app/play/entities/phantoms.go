@@ -3,6 +3,7 @@ package entities
 import (
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -28,10 +29,7 @@ func (s *Entities) phantomsCome(r *room) {
 	if !ok || s.env.Rested == nil || r.darkness < sunset || !s.visitorFoes(r, "minecraft:spawn_phantoms") {
 		return
 	}
-	sea := int32(usualSea)
-	if s.env.Sea != nil {
-		sea = s.env.Sea(r.Level)
-	}
+	sea := s.sea(r.Level)
 	for _, p := range slices.Clone(r.players) {
 		at := blockAt(p.Body.Pos)
 		if !s.in(r, p.Entity) || p.Mode == Spectator || p.Mode == Creative && r.set.CreativeRest || p.Unnoticed || p.Dead() || at.Y < sea || !r.Open(at) ||
@@ -58,4 +56,12 @@ func (s *Entities) phantomsCome(r *room) {
 			}
 		}
 	}
+}
+
+// sea is the height of the sea in a level.
+func (s *Entities) sea(l *tick.Level) int32 {
+	if s.env.Sea == nil {
+		return usualSea
+	}
+	return s.env.Sea(l)
 }

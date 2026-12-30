@@ -1,6 +1,7 @@
 package command
 
 import (
+	"math"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -20,13 +21,15 @@ type Components interface {
 const (
 	itemRegistry      = "minecraft:item"
 	componentRegistry = "minecraft:data_component_type"
-	matcherRegistry   = "minecraft:data_component_predicate_type"
 )
 
 type stacks struct {
 	data  *registry.Data
 	parts Components
 }
+
+// Matchers reads the condition about a component that a line has behind ~. The error says what is wrong with it.
+type Matchers func(kind key.Key, condition any) (func(item.Stack) bool, error)
 
 // Items accepts an item with components. The value is an item.Stack of one.
 func Items(d *registry.Data, c Components) Type { return stacks{d, c} }
@@ -206,21 +209,25 @@ func (t *ItemTest) Effort(s item.Stack) (n int) {
 	return n
 }
 
-type itemTests struct{ stacks }
+type itemTests struct {
+	stacks
+	matchers Matchers
+}
 
-// ItemTests accepts an item, a tag or *, with conditions on components. The value is an *ItemTest.
-func ItemTests(d *registry.Data, c Components) Type { return itemTests{stacks{d, c}} }
+// ItemTests accepts an item, a tag or *, with conditions on components. The value is an *ItemTest. Without m there is nothing
+// behind ~.
+func ItemTests(d *registry.Data, c Components, m Matchers) Type { return itemTests{stacks{d, c}, m} }
 
 func (itemTests) Spec() Spec { return Spec{Type: "minecraft:item_predicate"} }
 
 func (t itemTests) parse(r *Reader, _ Source) (any, *Error) {
-	p := testReader{Reader: r, stacks: t.stacks}
+	p := testReader{Reader: r, itemTests: t}
 	failure := p.read()
 	return &p.out, failure
 }
 
 func (t itemTests) suggest(c *Completion) {
-	p := testReader{Reader: &Reader{line: c.Line, pos: c.start}, stacks: t.stacks}
+	p := testReader{Reader: &Reader{line: c.Line, pos: c.start}, itemTests: t}
 	p.read()
 	if p.give != nil {
 		p.give(c, p.at)
@@ -230,7 +237,7 @@ func (t itemTests) suggest(c *Completion) {
 type testReader struct {
 	*Reader
 	hint
-	stacks
+	itemTests
 	out ItemTest
 }
 
@@ -378,11 +385,8 @@ func (p *testReader) readProperty() (func(item.Stack) bool, *Error) {
 		}
 		return func(s item.Stack) bool {
 			got, ok := p.out.parts.Get(s, id)
-			return ok && sameComponent(got, value)
+			return ok && item.Alike(name, got, value)
 		}, nil
-	}
-	if c, ok := raw.(*nbt.Compound); ok && c.Len() == 0 {
-		return func(s item.Stack) bool { return p.out.has(s, id) }, nil
 	}
 	return p.readMatcher(name, id, raw)
 }
@@ -392,188 +396,53 @@ func (t *ItemTest) has(s item.Stack, id registry.ID) bool {
 	return ok
 }
 
-func sameComponent(a, b any) bool {
-	if _, isTag := nbt.KindOf(a); isTag {
-		return nbt.Equal(a, b)
-	}
-	if x, ok := a.(item.Opaque); ok {
-		y, ok := b.(item.Opaque)
-		return ok && slices.Equal(x, y)
-	}
-	return a == b
-}
-
-// readMatcher builds the conditions behind ~. Kinds this server cannot check are refused instead of never matching.
 func (p *testReader) readMatcher(name key.Key, id registry.ID, raw any) (func(item.Stack) bool, *Error) {
-	want, _ := raw.(*nbt.Compound)
-	malformed := p.fail("arguments.item.predicate.malformed", name, "Unexpected value")
-	if lookup(p.data, matcherRegistry, name) == registry.None {
-		return nil, malformed
+	if p.matchers == nil {
+		return nil, p.fail("arguments.item.predicate.unknown", name)
 	}
-	switch name {
-	case "minecraft:custom_data":
-		if want == nil {
-			return nil, malformed
+	if s, ok := raw.(string); ok && name == "minecraft:custom_data" { // here, because what is in it counts as work
+		if v, err := nbt.Parse(s); err == nil {
+			raw = v
 		}
-		p.out.costs = append(p.out.costs, func(s item.Stack) int {
-			got, _ := p.out.parts.Get(s, id)
-			return Effort(got, want)
-		})
-		return func(s item.Stack) bool {
-			got, ok := p.out.parts.Get(s, id)
-			return ok && Covers(got, want)
-		}, nil
-	case "minecraft:damage":
-		return p.damageMatcher(want, malformed)
-	case "minecraft:enchantments", "minecraft:stored_enchantments":
-		return p.enchantmentMatcher(id, raw, malformed)
 	}
-	return nil, p.fail("arguments.item.predicate.unknown", name)
-}
-
-func (p *testReader) damageMatcher(want *nbt.Compound, malformed *Error) (func(item.Stack) bool, *Error) {
-	if want == nil {
-		return nil, malformed
+	holds, err := p.matchers(name, raw)
+	if err != nil {
+		return nil, p.fail("arguments.item.predicate.malformed", name, err.Error())
 	}
-	damage, ok := amountsOf(want, "damage")
-	left, ok2 := amountsOf(want, "durability")
-	if !ok || !ok2 {
-		return nil, malformed
-	}
-	damageID, limitID := lookup(p.data, componentRegistry, "minecraft:damage"), lookup(p.data, componentRegistry, "minecraft:max_damage")
-	return func(s item.Stack) bool {
-		got, ok := p.out.parts.Get(s, damageID)
-		if !ok {
-			return false
-		}
-		taken, _ := nbt.AsInt64(got)
-		limit, _ := p.out.parts.Get(s, limitID)
-		most, _ := nbt.AsInt64(limit)
-		return damage.Contains(int32(taken)) && left.Contains(int32(most-taken))
-	}, nil
-}
-
-// enchantmentMatcher needs one enchantment of the item for every entry of the list.
-func (p *testReader) enchantmentMatcher(id registry.ID, raw any, malformed *Error) (func(item.Stack) bool, *Error) {
-	list, ok := raw.(*nbt.List)
-	if !ok {
-		return nil, malformed
-	}
-	type wish struct {
-		names  []key.Key // nil accepts any enchantment
-		levels Bounds[int32]
-	}
-	wishes := make([]wish, 0, list.Len())
-	compared := 0 // wishes and names that each enchantment of an item meets
-	for _, v := range list.Items {
-		c, ok := v.(*nbt.Compound)
-		if !ok {
-			return nil, malformed
-		}
-		levels, ok := amountsOf(c, "levels")
-		if !ok {
-			return nil, malformed
-		}
-		names, ok := p.enchantmentNames(c)
-		if !ok {
-			return nil, malformed
-		}
-		wishes = append(wishes, wish{names, levels})
-		compared += 1 + len(names)
-	}
-	enchantments := func(s item.Stack) *nbt.Compound {
-		got, _ := p.out.parts.Get(s, id)
-		levels, _ := got.(*nbt.Compound)
-		return levels
-	}
-	p.out.costs = append(p.out.costs, func(s item.Stack) int { return compared * enchantments(s).Len() })
-	return func(s item.Stack) bool {
-		levels := enchantments(s)
-		for _, w := range wishes {
-			found := false
-			for name, level := range levels.All() {
-				k, _ := completeKey(name)
-				n, _ := nbt.AsInt64(level)
-				found = found || (w.names == nil || slices.Contains(w.names, k)) && w.levels.Contains(int32(n))
-			}
-			if !found {
-				return false
-			}
-		}
-		return true
-	}, nil
-}
-
-const enchantmentRegistry = "minecraft:enchantment"
-
-func (p *testReader) enchantmentNames(c *nbt.Compound) ([]key.Key, bool) {
-	v, ok := c.Get("enchantments")
-	if !ok {
-		return nil, true
-	}
-	if word, ok := v.(string); ok {
-		v = nbt.NewList(nbt.String, word)
-	}
-	list, ok := v.(*nbt.List)
-	if !ok {
-		return nil, false
-	}
-	names, seen := []key.Key{}, map[string]bool{} // a long tag may be there again and again
-	for _, v := range list.Items {
-		word, _ := v.(string)
-		if seen[word] {
-			continue
-		}
-		seen[word] = true
-		tag := len(word) > 0 && word[0] == '#'
-		if tag {
-			word = word[1:]
-		}
-		k, valid := completeKey(word)
+	asked := max(Size(raw)/perValue-1, 1)
+	p.out.costs = append(p.out.costs, func(s item.Stack) int {
+		got, ok := p.out.parts.Get(s, id)
 		switch {
-		case !valid:
-			return nil, false
-		case tag:
-			ids, known := p.data.TagsOf(enchantmentRegistry)[k]
-			if !known {
-				return nil, false
-			}
-			for _, id := range ids {
-				names = append(names, p.data.Reg[enchantmentRegistry].Keys[id])
-			}
-		case lookup(p.data, enchantmentRegistry, k) == registry.None:
-			return nil, false
-		default:
-			names = append(names, k)
+		case !ok:
+			return 0
+		case name == "minecraft:custom_data":
+			return Effort(got, raw)
 		}
-	}
-	return names, true
+		return asked * (Size(got) / perValue)
+	})
+	return holds, nil
 }
 
-func amountsOf(c *nbt.Compound, field string) (Bounds[int32], bool) {
-	v, ok := c.Get(field)
-	if !ok {
-		return Bounds[int32]{}, true
-	}
-	return amounts(v)
-}
-
-// amounts reads a number or {min,max}.
-func amounts(v any) (Bounds[int32], bool) {
-	if n, ok := nbt.AsInt64(v); ok {
-		exact := int32(n)
-		return Bounds[int32]{Min: &exact, Max: &exact}, true
+// amounts reads a number or {min,max}. Fractions are cut.
+func amounts(v any) (b Bounds[int32], ok bool) {
+	if n, ok := amount(v); ok {
+		return Bounds[int32]{Min: &n, Max: &n}, true
 	}
 	c, ok := v.(*nbt.Compound)
-	if !ok {
-		return Bounds[int32]{}, false
+	for name, end := range map[string]**int32{"min": &b.Min, "max": &b.Max} {
+		if x, there := c.Get(name); there {
+			n, whole := amount(x)
+			*end, ok = &n, ok && whole
+		}
 	}
-	var b Bounds[int32]
-	if n, ok := c.Int32("min"); ok {
-		b.Min = &n
+	return b, ok && (b.Min == nil || b.Max == nil || *b.Min <= *b.Max)
+}
+
+func amount(v any) (int32, bool) {
+	switch v.(type) {
+	case float32, float64:
+		f, _ := nbt.AsFloat64(v)
+		v = math.Trunc(f)
 	}
-	if n, ok := c.Int32("max"); ok {
-		b.Max = &n
-	}
-	return b, true
+	return nbt.AsInt32(v)
 }

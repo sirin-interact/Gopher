@@ -75,12 +75,12 @@ func tadpoleFlops(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.call(e, "f
 
 // tadpoleTurns makes a frog of it, one that fits the biome.
 func tadpoleTurns(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	biome := s.roomOf(e).Biome(blockAt(e.Body.Pos))
+	r, at := s.roomOf(e), blockAt(e.Body.Pos)
 	frog := s.turnInto(e, m, s.Types.ID("minecraft:frog"), Grown)
 	if frog == nil {
 		return
 	}
-	s.pickBreed(frog.Type, biome, frog.Extra)
+	s.pickBreed(frog.Type, r.Biome(at), r.Level, at, frog.Extra)
 	s.dressUp(frog)
 	s.play(frog, "minecraft:entity.tadpole.grow_up", 0.15, 1, true)
 }

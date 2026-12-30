@@ -22,9 +22,14 @@ const (
 	foxShadeUp   = 3
 	foxShadePace = 0.8
 
-	foxRestOdds  = 300
-	foxRestLeast = 100 // ticks
-	foxRestMore  = 100
+	foxRestOdds  = 50
+	foxRestLeast = 80 // ticks in which it looks at one side
+	foxRestMore  = 20
+	foxRestTurns = 2 // at least, and up to twice as many
+
+	foxVisitOdds = 120
+	foxVisitFrom = 64 // blocks to a village
+	foxVisitStep = 10
 
 	foxBerrySide = 16 // blocks
 	foxBerryUp   = 4
@@ -151,19 +156,61 @@ func foxSeeksShade(rank int8) goal {
 
 // foxRests makes a fox sit down for a while now and then.
 func foxRests(rank int8) goal {
-	return goal{name: "fox_perch_and_search", rank: rank, uses: walks | jumps, begin: func(t *thought) bool {
+	return goal{name: "fox_perch_and_search", rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
 		x, d := foxOf(t.m), &t.m.mind.dice
 		if !foxIdles(t) || x.bits&foxSits == 0 && d.below(foxRestOdds) != 0 {
 			return false
 		}
-		x.rests = foxRestLeast + d.below(foxRestMore)
+		x.rests, x.turns = 0, foxRestTurns+d.below(foxRestTurns+1)
 		return true
-	}, stay: func(t *thought) bool { return foxOf(t.m).rests > 0 && foxIdles(t) }, run: func(t *thought) {
+	}, stay: func(t *thought) bool {
 		x := foxOf(t.m)
-		x.rests -= 2
+		return (x.rests > 0 || x.turns > 0) && foxIdles(t)
+	}, run: func(t *thought) {
+		x, m := foxOf(t.m), &t.m.mind
+		if x.rests -= 2; x.rests <= 0 && x.turns > 0 {
+			sin, cos := math.Sincos(2 * math.Pi * m.dice.share())
+			x.rests, x.turns, m.glance = foxRestLeast+m.dice.below(foxRestMore), x.turns-1, geom.Vec3{X: cos, Y: float64(t.m.eyes), Z: sin}
+		}
+		t.lookAt(plus(t.b.Pos, m.glance), headTurn)
 		t.halt()
 		x.poses(foxSits)
 	}, end: func(t *thought) { foxOf(t.m).poses(0) }}
+}
+
+// foxVisits takes a fox by night a few steps closer to a village, or around in it.
+func foxVisits(rank int8, pace float64) goal {
+	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+		d, here := &t.m.mind.dice, t.b.Pos
+		if t.w.room.darkness < sunset || !foxIdles(t) || d.below(foxVisitOdds) != 0 || !t.mayLook() {
+			return false
+		}
+		home := t.w.room.closestClaim(here, foxVisitFrom)
+		if home == nil {
+			return false
+		}
+		aside := math.Pi / 3
+		if d.below(2) == 0 {
+			aside = math.Pi // it takes its time
+		}
+		sin, cos := math.Sincos(math.Atan2(home.Z-here.Z, home.X-here.X) + (2*d.share()-1)*aside)
+		p := t.w.paths.Ground(blockAt(plus(here, geom.Vec3{X: cos * foxVisitStep, Z: sin * foxVisitStep})), foxVisitStep)
+		return t.w.paths.Stands(p) && t.leave(middle(p), pace)
+	}, stay: walking, end: halts}
+}
+
+// closestClaim returns the closest place that a villager has claimed, nil for none within reach.
+func (r *room) closestClaim(at geom.Vec3, reach float64) (home *geom.Vec3) {
+	around, least := reach+claimReach, reach*reach
+	r.ents.InBox(entity.Grow(geom.AABB{Min: at, Max: at}, around, around, around), func(o *entity.Entity) bool {
+		for _, claim := range ClaimsOf(o) {
+			if p := middle(claim.Pos); claim.Dim == r.Dim.Key && between(p, at) < least {
+				home, least = &p, between(p, at)
+			}
+		}
+		return true
+	})
+	return home
 }
 
 // --- berries ------------------------------------------------------------------------------------------------------------
