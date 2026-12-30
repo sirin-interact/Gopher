@@ -60,7 +60,7 @@ func ravagerSpecies(x *illagerKit) *species {
 		hunts[i] = onlyWhen(ravagerSees, hunts[i])
 	}
 	k := monster("ravager", hunts, nil)
-	k.goals = []goal{staysAfloat(0), fightsWith(4, 1, ravagerSees, ravagerPause, strikes), raiderPatrols(4), stroll(5, 0.4), watches(6, 6), watches(10, 8), glances(10)}
+	k.goals = []goal{staysAfloat(0), fightsWith(4, 1, ravagerSees, fighting{pause: ravagerPause, hit: strikes}), raiderPatrols(4), stroll(5, 0.4), watches(6, 6), watches(10, 8), glances(10)}
 	k.raids(func(t *thought) { ravagerActs(t, x.plants) })
 	k.nature = func() nature { return &Ravager{} }
 	k.costs[path.Leaves] = 0

@@ -455,7 +455,8 @@ func TestWardenSeeksTheClosest(t *testing.T) {
 	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
 		sniffs := b.Types.Pose("sniffing")
 		p, _ := b.join("Anna", 26.5, 64, 0.5)
-		e, _, x := b.warden(0.5, 0.5)
+		e, m, x := b.warden(0.5, 0.5)
+		m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false) // or it comes closer
 		x.sniffed = 0
 		for range 200 {
 			if b.pass(1); e.Body.Pose == sniffs {

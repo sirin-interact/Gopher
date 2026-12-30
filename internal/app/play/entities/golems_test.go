@@ -1505,7 +1505,9 @@ func TestTraderWithoutOffers(t *testing.T) {
 func TestTraderWatchesOthers(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	_, m := b.put("wandering_trader", 0.5, 64, 0.5)
-	cow, _ := b.put("cow", 4.5, 64, 0.5)
+	cow, still := b.put("cow", 4.5, 64, 0.5)
+	still.Still = true
+	m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false) // or it walks away
 	b.until("it looks at the cow", 2000, func() bool { return m.mind.watch == cow.ID })
 }
 

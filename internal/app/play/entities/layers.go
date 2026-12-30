@@ -52,6 +52,7 @@ type layering struct {
 	known   bool
 	counted float32 // the amount that the layers belong to
 	guarded bool    // something blocks, maybe only a hit without damage
+	fresh   bool    // nobody has seen it yet, and it is not just the rest of a harder one
 }
 
 func (x *layering) amount(base float32) float32 {

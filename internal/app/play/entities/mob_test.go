@@ -183,7 +183,9 @@ func TestBreeding(t *testing.T) {
 	equal(t, "shown as a baby", calf.Meta[b.babies[calf.Type]], any(true))
 	look, _ := calf.Extra.String("variant")
 	equal(t, "look", look, "minecraft:cold")
-	if items, points := b.things(); points < 1 || points > 7 || len(items) > 0 {
+	items, points := b.things()
+	points += p.XP.Total // she may have picked it up already
+	if points < 1 || points > 7 || len(items) > 0 {
 		t.Errorf("birth left %v and %d points", items, points)
 	}
 	b.hold(p, "wheat", 1)

@@ -71,6 +71,7 @@ type hooks struct {
 	loner  bool      // takes no seat in boats and carts
 	shuns  bool      // takes no seat in carts
 	eludes bool      // nobody pushes it, and it pushes nobody
+	alike  bool      // all of them see equally far and are right-handed
 	keen   bool      // sees invisible players like others
 	clings bool      // never vanishes once a player has touched it
 	exempt bool      // fills no limit while stays holds, unlike most
@@ -79,6 +80,7 @@ type hooks struct {
 	shrill bool      // small ones eat at a higher pitch
 	fooled key.Key   // a head whose wearers it notices only from half as far
 	likes  key.Key   // tag of the weapons that it picks up in place of all others
+	helped []key.Key // others that come, too, when it calls its own kind for help
 }
 
 // birth is what a new being may depend on.
@@ -254,6 +256,13 @@ func (s *Entities) poses(e *entity.Entity, m *Mob, pose uint8) {
 // mark sets a metadata field that not every version has.
 func (s *Entities) mark(e *entity.Entity, class, field string, v any) {
 	e.Set(s.Types.Of(e.Type, class, field), v)
+}
+
+// admit sets a field that is false at first, which clients know.
+func admit(e *entity.Entity, slot entity.Slot, on bool) {
+	if on || int(slot) < len(e.Meta) && e.Meta[slot] != nil {
+		e.Set(slot, on)
+	}
 }
 
 // emit shows an event of the game that not every version has.

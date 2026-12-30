@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -210,7 +211,7 @@ func callsForHelp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	var others []*entity.Entity
 	block := geom.AABB{Min: e.Body.Pos, Max: plus(e.Body.Pos, geom.Vec3{X: 1, Y: 1, Z: 1})}
 	r.ents.InBox(entity.Grow(block, reach, 10, reach), func(o *entity.Entity) bool {
-		if x, ok := o.Logic.(*Mob); ok && o != e && o.Type == e.Type && x.mind.target == 0 && !x.Dead() {
+		if x, ok := o.Logic.(*Mob); ok && o != e && (o.Type == e.Type || slices.Contains(m.kind.helped, s.Types.Info(o.Type).Key)) && x.mind.target == 0 && !x.Dead() {
 			others = append(others, o)
 		}
 		return true
@@ -317,24 +318,51 @@ func (t *thought) reaches(o *entity.Entity) bool {
 	return entity.Overlap(entity.Grow(own, most, 0, most), other) && (least <= 0 || !entity.Overlap(entity.Grow(own, least, 0, least), other))
 }
 
-const strikePause = 20 // ticks
+const (
+	strikePause = 20 // ticks
+	boutPause   = 20 // ticks between two looks whether a fight can begin
+	bracePause  = 5  // ticks until a zombie raises its arms
+)
+
+// fighting is how beings hit others.
+type fighting struct {
+	pause int32 // ticks between two hits
+	hit   func(*Entities, *entity.Entity, *Mob, *deed)
+	waits bool  // looks only now and then whether it can begin, and hits at once when it does
+	rests bool  // when its way is over, until the next look
+	arms  bool  // are down after a hit, and raised for the next one
+	seeks int32 // one of so many ticks in which it looks for a new way to somebody who stays, 40 without a number
+}
 
 // fights makes a being run to its target and hit it.
 func fights(rank int8, pace float64, when func(*thought) bool) goal {
-	return fightsWith(rank, pace, when, strikePause, strikes)
+	return fightsWith(rank, pace, when, fighting{pause: strikePause, hit: strikes})
 }
 
-// fightsWith is fights with a pause between two hits, and with a hit of its own.
-func fightsWith(rank int8, pace float64, when func(*thought) bool, pause int32, hit func(*Entities, *entity.Entity, *Mob, *deed)) goal {
+// bouts is fights for those who rest once they have got to their target.
+func bouts(rank int8, pace float64, when func(*thought) bool) goal {
+	return fightsWith(rank, pace, when, fighting{pause: strikePause, hit: strikes, waits: true, rests: true})
+}
+
+// swipes is bouts for zombies of all kinds.
+func swipes(rank int8, when func(*thought) bool, pause int32) goal {
+	return fightsWith(rank, 1, when, fighting{pause: pause, hit: strikes, waits: true, rests: true, arms: true})
+}
+
+func fightsWith(rank int8, pace float64, when func(*thought) bool, f fighting) goal {
+	may := func(t *thought) bool { return t.prey() != nil && (when == nil || when(t)) }
 	return goal{name: "melee_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		o := t.prey()
-		if o == nil || when != nil && !when(t) {
+		m := &t.m.mind
+		if f.waits && !t.asksAgain() || !may(t) || f.rests && !t.comes(t.prey(), pace) && !t.reaches(t.prey()) {
 			return false
 		}
-		t.m.mind.retry = 0
+		if m.retry = 0; f.waits {
+			m.rest = 0
+		}
+		m.braced, m.raised = 0, true
 		t.plan(deed{do: threatens, n: 1})
 		return true
-	}, stay: func(t *thought) bool { return t.prey() != nil && (when == nil || when(t)) }, run: func(t *thought) {
+	}, stay: func(t *thought) bool { return may(t) && (!f.rests || t.walking()) }, run: func(t *thought) {
 		m, o := &t.m.mind, t.prey()
 		if m.rest > 0 {
 			m.rest--
@@ -343,14 +371,72 @@ func fightsWith(rank int8, pace float64, when func(*thought) bool, pause int32, 
 			return
 		}
 		t.lookAtEntity(o, 30)
-		if !t.odd() {
+		if f.waits {
+			t.hounds(o, pace, f.seeks)
+		} else if !t.odd() {
 			t.chase(o, pace, 0)
 		}
 		if m.rest == 0 && t.reaches(o) && t.sees(o) {
-			m.rest = pause
-			t.plan(deed{do: hit, other: o.ID})
+			m.rest = f.pause
+			t.plan(deed{do: f.hit, other: o.ID})
+		}
+		if m.braced++; f.arms && m.raised != (m.braced >= bracePause && m.rest < f.pause/2) {
+			m.raised = !m.raised
+			d := deed{do: threatens}
+			if m.raised {
+				d.n = 1
+			}
+			t.plan(d)
 		}
 	}, end: standsDown}
+}
+
+// asksAgain reports whether it is time to look whether a fight can begin.
+func (t *thought) asksAgain() bool {
+	m, now := &t.m.mind, t.w.s.clock+1
+	if m.asked > 0 && now-m.asked < boutPause || t.prey() != nil && !t.mayLook() {
+		return false
+	}
+	m.asked = now
+	return true
+}
+
+// comes looks for a way to somebody, or as close as it gets. One to the same place that is not over yet is kept, and until
+// 26.3 given more time.
+func (t *thought) comes(o *entity.Entity, pace float64) bool {
+	m := &t.m.mind
+	if t.walking() && blockAt(m.goal) == blockAt(o.Body.Pos) {
+		if m.pace, m.since, t.looked = pace, t.w.s.clock, true; t.w.s.data.Version.Data <= version263 {
+			m.origin, m.slow = t.b.Pos, 0
+		}
+		return true
+	}
+	t.after = o.ID
+	t.walk(o.Body.Pos, pace, 0)
+	if t.after = 0; t.looked && !t.walking() {
+		m.way = append(m.way, blockAt(t.b.Pos)) // it cannot get closer, so it goes to the middle of its own block
+	}
+	return t.looked && t.walking()
+}
+
+// hounds goes after somebody who may move, and does not look for a new way just because the last one is over.
+func (t *thought) hounds(o *entity.Entity, pace float64, seeks int32) {
+	if seeks == 0 {
+		seeks = 40
+	}
+	m := &t.m.mind
+	if m.retry--; m.retry > 0 || between(o.Body.Pos, m.goal) < 1 && m.dice.below(seeks) != 0 || !t.mayLook() {
+		return
+	}
+	m.retry = 4 + m.dice.below(7)
+	if far := between(o.Body.Pos, t.b.Pos); far > 32*32 {
+		m.retry += 10
+	} else if far > 16*16 {
+		m.retry += 5
+	}
+	if !t.comes(o, pace) {
+		m.retry += 15
+	}
 }
 
 func standsDown(t *thought) {

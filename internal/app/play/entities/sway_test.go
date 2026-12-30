@@ -1,0 +1,148 @@
+package entities
+
+import (
+	"math"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+// TestPlayersAndMobsPush: a mob gets half of a push for itself and half from the player that leans back, as much as from another mob.
+func TestPlayersAndMobsPush(t *testing.T) {
+	for _, kind := range []string{"cow", "mannequin"} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		p, _ := b.join("Anna", 12.5, 64, 0.5)
+		pushed := func(z float64, by func()) float64 {
+			var e *entity.Entity
+			if kind == "mannequin" {
+				e, _ = b.mannequin(t, geom.Vec3{X: 0.5, Y: 64, Z: z})
+			} else {
+				e, _ = b.put(kind, 0.5, 64, z)
+				e.Logic.(*Mob).Dull = true
+			}
+			b.pass(5)
+			by()
+			b.pass(1)
+			return e.Body.Vel.X
+		}
+		mob := pushed(0.5, func() { _, m := b.put("cow", 0.9, 64, 0.5); m.Dull = true })
+		player := pushed(6.5, func() { b.setPlace(p.Entity, geom.Vec3{X: 0.9, Y: 64, Z: 6.5}, geom.Rot{}) })
+		if mob >= 0 || math.Abs(player/mob-1) > 0.05 {
+			t.Errorf("a mob pushes a %s to a speed of %v, a player to %v", kind, mob, player)
+		}
+	}
+}
+
+// TestPlayersLeanIntoMobs: a player that was hit pushes those whom it would get to in this tick, before its client moves it.
+func TestPlayersLeanIntoMobs(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	e, m := b.put("cow", 1.4, 64, 0.5)
+	m.Dull = true
+	b.pass(5)
+	at := e.Body.Pos
+	b.pass(5)
+	equal(t, "nobody touches it", e.Body.Pos, at)
+	b.setVelocity(p.Entity, geom.Vec3{X: 0.5}, geom.Vec3{X: 0.5})
+	b.pass(3)
+	if went := e.Body.Pos.X - at.X; went < 0.02 {
+		t.Errorf("the cow went %v blocks", went)
+	}
+	b.pass(60)
+	equal(t, "speed once it has come to rest", p.sway, sway{})
+	equal(t, "the server does not move it", p.Body.Pos, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+}
+
+// TestShieldsStagger: up to 26.2 a player whose shield stops a blow leans back for a moment, so whoever has hit it gets closer.
+func TestShieldsStagger(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		p.Inventory.Set(inventorySlots[OffHand], b.stack("shield", 1))
+		b.Look(p.Entity, geom.Rot{}) // to the south
+		e, m := b.put("husk", 0.5, 64, 1.3)
+		m.Dull = true
+		equal(t, "raises its shield", b.UseItem(p, true), true)
+		b.pass(10)
+		b.Hurt(p.Entity, Source{Type: b.Damage(mobAttack).Type, By: e}, 4)
+		equal(t, "health", p.Health, float32(20))
+		equal(t, "leans back", p.sway.vel.Z < -0.3, b.data.Version.Data < version263)
+		b.pass(20)
+		equal(t, "its own place", p.Body.Pos, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+	})
+}
+
+// TestWhoIsNotPushed: a player moves nobody whom other mobs do not move either.
+func TestWhoIsNotPushed(t *testing.T) {
+	cow := func(b *lab) *entity.Entity {
+		e, m := b.put("cow", 0.5, 64, 0.5)
+		m.Dull = true
+		return e
+	}
+	for _, x := range []struct {
+		name   string
+		pushes int32
+		put    func(b *lab) *entity.Entity
+		moves  bool
+	}{
+		{"a cow", mostPushes, cow, true},
+		{"a cow when nobody pushes", 0, cow, false},
+		{"a cow without a will", mostPushes, func(b *lab) *entity.Entity {
+			e := cow(b)
+			e.Logic.(*Mob).Still = true
+			return e
+		}, false},
+		{"a cow on a ladder", mostPushes, func(b *lab) *entity.Entity {
+			b.blocks.Fill(0, 64, -1, 0, 66, -1, "stone")
+			b.blocks.Fill(0, 64, 0, 0, 66, 0, "ladder[facing=south]")
+			return cow(b)
+		}, false},
+		{"a creaking that somebody looks at", mostPushes, func(b *lab) *entity.Entity {
+			b.join("Bela", 0.5, 64, -4.5)
+			e, _, _ := b.creaking(0.5, 0.5, nil)
+			return e
+		}, false},
+		{"a mannequin", mostPushes, func(b *lab) *entity.Entity {
+			e, _ := b.mannequin(b.t.(*testing.T), geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+			return e
+		}, true},
+		{"a mannequin that stays", mostPushes, func(b *lab) *entity.Entity {
+			e, _ := b.mannequin(b.t.(*testing.T), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, "immovable", int8(1))
+			return e
+		}, false},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			b := newPackLab(t, "26.4.1", &testSky{})
+			b.rooms[0].set.Pushes = x.pushes
+			e := x.put(b)
+			b.pass(5)
+			at := e.Body.Pos
+			p, _ := b.join("Anna", 0.9, 64, 0.5)
+			p.Abilities.Invulnerable = true
+			b.pass(40)
+			equal(t, "moves", between(e.Body.Pos, at) > 0.01, x.moves)
+			if v := e.Body.Vel; !x.moves && math.Hypot(v.X, v.Z) > 0 {
+				t.Errorf("it has a speed of %v", v)
+			}
+		})
+	}
+}
+
+// TestCrowdsPushPlayersLittle: no more push a player at once than one of their own kind.
+func TestCrowdsPushPlayersLittle(t *testing.T) {
+	speed := func(others int) float64 {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for range others {
+			_, m := b.put("cow", 0.9, 64, 0.5)
+			m.Still = true
+		}
+		b.pass(1)
+		return p.sway.vel.X
+	}
+	one, most := speed(1), speed(mostPushes)
+	if one >= 0 || most >= one {
+		t.Errorf("one gives a speed of %v, %d of %v", one, mostPushes, most)
+	}
+	equal(t, "speed in a big crowd", speed(60), most)
+}

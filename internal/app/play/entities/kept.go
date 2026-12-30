@@ -136,7 +136,11 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	if fresh.Type != e.Type {
 		return fmt.Errorf("%s cannot turn into %s", s.Types.Info(e.Type).Key, s.Types.Info(fresh.Type).Key)
 	}
-	mob := bodyOf(fresh) != nil
+	now := bodyOf(fresh)
+	mob := now != nil
+	if was := bodyOf(e); mob && was != nil {
+		settlesJob(s, fresh, was.Nature, now.Nature)
+	}
 	for i, v := range fresh.Meta {
 		if v == nil && (e.Meta[i] == nil || mob && s.unsaid[e.Type][i]) {
 			continue

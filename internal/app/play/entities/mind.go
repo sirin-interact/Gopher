@@ -19,6 +19,7 @@ type mind struct {
 	at      int // place in way
 	pace    float64
 	goal    geom.Vec3 // that way was found for
+	bound   bool      // for its goal, what climbs goes on when the way ends before
 	failed  int32     // ways in a row that did not get there
 	refused int32     // one more than its age when it last was not allowed to look for a way
 	toll    int32     // places it looked at for its last way, or would
@@ -54,7 +55,11 @@ type mind struct {
 	// Seconds and turns that its goals count.
 	watching, calm, courting, retry, rest, chew int32
 	aiming, sighted, strafe                     int32
-	around, back                                bool
+	aside                                       float64 // how much it still goes sideways after it has circled around somebody
+	circled                                     float32 // its pace in that time
+	asked                                       uint64  // one more than the tick in which it last looked whether to fight
+	braced                                      int32   // ticks since it began to
+	around, back, raised                        bool
 
 	stomps stomping
 
@@ -224,6 +229,9 @@ const (
 func (t *thought) steer() {
 	m, b, w := t.m, t.b, &t.m.mind.want
 	speed := float32(w.pace * m.power(&t.w.s.known).speed)
+	if !w.sideways {
+		t.coasts()
+	}
 	switch {
 	case w.sideways:
 		w.sideways = false
@@ -231,6 +239,7 @@ func (t *thought) steer() {
 		if !t.safe(&t.gait) {
 			t.gait.ahead, t.gait.side = float64(speed), 0
 		}
+		m.mind.aside, m.mind.circled = t.gait.side, speed
 	case w.hopping:
 		t.gait.ahead, t.gait.pace = float64(speed), speed
 		w.hopping = !t.legs().OnGround && (m.fluids.Water <= 0 || m.fluids.EyesWet)
@@ -247,6 +256,18 @@ func (t *thought) steer() {
 			t.gait.jump, w.hopping = true, true
 		}
 	}
+}
+
+const leastAside = 1e-3
+
+// coasts lets a being that has circled around somebody go on sideways, a little less in each tick, whatever else it does.
+func (t *thought) coasts() {
+	m := &t.m.mind
+	if m.aside *= airDrag; math.Abs(m.aside) < leastAside {
+		m.aside = 0
+		return
+	}
+	t.gait.side, t.gait.pace = m.aside, m.circled
 }
 
 // blocked reports whether a being has to jump to get on.
@@ -343,6 +364,7 @@ func (t *thought) halt() {
 
 const (
 	visitsPerBlock = 16
+	leastLimit     = 16 // blocks that ways may be long even for those who see less far
 	deepest        = 16 // blocks below a goal in the air at which its ground is looked for
 	mostDrop       = 3
 )
@@ -374,7 +396,8 @@ func queue(list []*entity.Entity) int32 {
 			places += int(m.mind.toll)
 		}
 	}
-	return int32(min(1+places/(2*chunkPlaces), mostTurns)) // each one thinks in every second tick
+	const most = 2 * chunkPlaces                         // each one thinks in every second tick
+	return int32(min(1+(places+most-1)/most, mostTurns)) // as soon as one has to wait, or it would always be the same one
 }
 
 // mayLook reports whether a being may look for a way now. Lots decide when many want to, the same on any worker.
@@ -441,10 +464,10 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	var found bool
 	goal := f.Ground(blockAt(geom.Vec3{X: to.X - corner.X, Y: to.Y, Z: to.Z - corner.Z}), deepest)
 	before := f.Looked
-	m.way, found = f.Find(m.way, who, from, goal, reach, float32(limit), int(limit*visitsPerBlock))
+	m.way, found = f.Find(m.way, who, from, goal, reach, float32(max(limit, leastLimit)), int(limit*visitsPerBlock))
 	m.toll = int32(f.Looked - before)
 	t.w.toll = m.toll
-	m.origin, m.slow, m.goal, m.since, t.looked = b.Pos, 0, to, t.w.s.clock, true
+	m.origin, m.slow, m.goal, m.bound, m.since, t.looked = b.Pos, 0, to, true, t.w.s.clock, true
 	return found
 }
 
@@ -457,7 +480,7 @@ func (t *thought) leave(to geom.Vec3, pace float64) bool {
 // follow goes on with the way of a being.
 func (t *thought) follow() {
 	m, b := &t.m.mind, t.legs()
-	if !t.walking() || m.unsure {
+	if t.went = t.walking(); !t.went || m.unsure {
 		return
 	}
 	next, inset := m.way[m.at], t.inset()
@@ -473,9 +496,9 @@ func (t *thought) follow() {
 		if m.at++; !t.walking() {
 			return
 		}
-		at = center(m.way[m.at])
+		at, m.origin, m.slow = center(m.way[m.at]), b.Pos, 0
 	}
-	if m.slow++; m.slow >= restCheck {
+	if m.slow++; m.slow > restCheck {
 		pace := t.headway()
 		if between(b.Pos, m.origin) < pace*pace*restCheck*restCheck/16 {
 			t.halt()

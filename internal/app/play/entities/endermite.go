@@ -25,7 +25,7 @@ func (x *Endermite) save(_ *Entities, c *nbt.Compound) { c.Put("Lifetime", x.Lif
 func (*Endermite) show(*Entities, *entity.Entity)      {}
 
 func newEndermite() *species {
-	k := monster("endermite", []goal{strikesBack(1, true), huntsPlayers(2, nil)}, []goal{staysAfloat(1), fights(2, 1, nil), stroll(3, 1)})
+	k := monster("endermite", []goal{strikesBack(1, true), huntsPlayers(2, nil)}, []goal{staysAfloat(1), bouts(2, 1, nil), stroll(3, 1)})
 	k.worth, k.light, k.act = 3, true, endermiteAges
 	k.nature = func() nature { return &Endermite{} }
 	return k

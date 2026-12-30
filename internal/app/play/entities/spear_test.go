@@ -88,7 +88,7 @@ func TestSpearCountsWhomItTouches(t *testing.T) {
 				b.exit(horse, entity.Killed)
 			}
 			var m *Mob
-			horse, m = b.put("horse", 0.5, 64, 0)
+			horse, m = b.put("horse", 0.5, 64, p.Body.Pos.Z-3)
 			m.Still, m.Health = true, 1000
 		}
 		b.pass(12) // longer than the spear leaves anybody in peace

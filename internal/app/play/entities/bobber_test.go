@@ -744,6 +744,7 @@ func TestBobbersFollowBeings(t *testing.T) {
 	if cow.Body.Pos.X < from.X+1 {
 		t.Errorf("the cow only got to %v", cow.Body.Pos)
 	}
+	b.rules.off["minecraft:mob_drops"] = true // or it hangs on the meat
 	b.Kill(cow)
 	b.pass(20)
 	equal(t, "hangs on a dead cow", h.on, 0)

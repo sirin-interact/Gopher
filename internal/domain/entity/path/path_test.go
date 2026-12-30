@@ -128,8 +128,8 @@ func TestEndsClose(t *testing.T) {
 	if way, found = s.finder.Find(way[:0], &who, at(0, 64, 0), at(5, 64, 0), 2, 60, 4000); !found || len(way) != 3 {
 		t.Errorf("a way that may end 2 blocks before is %v, %v", way, found)
 	}
-	if way, _ = s.finder.Find(way[:0], &who, at(0, 64, 0), at(-9, 64, 0), 0, 4, 4000); len(way) != 4 {
-		t.Errorf("a way of at most 4 blocks is %v", way)
+	if way, _ = s.finder.Find(way[:0], &who, at(0, 64, 0), at(-9, 64, 0), 0, 4, 4000); len(way) != 3 {
+		t.Errorf("a way below 4 blocks is %v", way)
 	}
 	if way, found = s.finder.Find(way[:0], &who, at(1000, 64, 0), at(1005, 64, 0), 0, 60, 4000); found || len(way) != 0 {
 		t.Errorf("a way in unloaded chunks: %v", way)

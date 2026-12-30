@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -412,6 +413,10 @@ func TestVillagersLoseTheirWork(t *testing.T) {
 	b := newMeadow(t, func(e *Env) { e.Listener = r })
 	e, m := b.put("villager", 0.5, 64, 0.5)
 	x := m.Nature.(*Villager)
+	stays := func() { // or it walks away from its work
+		e.Logic.(*Mob).Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
+	}
+	stays()
 	none, farmer := b.data.ID(professions, noJob), b.data.ID(professions, "minecraft:farmer")
 	x.Job = none
 	b.blocks.Put(2, 64, 0, "composter")
@@ -420,6 +425,7 @@ func TestVillagersLoseTheirWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	x = e.Logic.(*Mob).Nature.(*Villager)
+	stays()
 	equal(t, "remembers its workplace", x.claims[claimWork].Pos, geom.BlockPos{X: 2, Y: 64})
 	r.refuse = true
 	b.blocks.Put(2, 64, 0, "air")

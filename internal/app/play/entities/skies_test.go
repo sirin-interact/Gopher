@@ -2016,6 +2016,12 @@ func TestAllaysHelp(t *testing.T) {
 		b.until("it has found one", 600, func() bool { return b.Bag(e).Get(0).Count > 0 })
 		equal(t, "bag", b.Bag(e).Get(0), b.stack("cobblestone", 40))
 		equal(t, "one is left", alive(first) != alive(second), true)
+		left := first
+		if !alive(first) {
+			left = second
+		}
+		at := left.Body.Pos
+		b.exit(left, entity.Discarded) // or what the allay throws may join it
 		b.skyTwice(e)
 		b.until("it brings it", 600, func() bool { return b.Bag(e).Get(0).Count == 0 })
 		thrown := b.skyLoose()[len(b.skyLoose())-1]
@@ -2028,6 +2034,7 @@ func TestAllaysHelp(t *testing.T) {
 			t.Errorf("sound %+v", a)
 		}
 		it.Delay = NeverPicked
+		b.DropItem(b.level, at, geom.Vec3{}, b.stack("cobblestone", 40), 0)
 		b.pass(allayRests - 4)
 		equal(t, "rests", b.Bag(e).Get(0).Count, int32(0))
 		equal(t, "others", alive(dirt) && alive(far), true)
@@ -3018,8 +3025,14 @@ func TestTemptingHappyGhasts(t *testing.T) {
 			b.pass(200)
 			equal(t, "keeps away", between(e.Body.Pos, p.Body.Pos) > sq(happyPulls-3), true)
 			b.hold(p, "dirt", 1)
-			b.pass(3)
-			equal(t, "new home", m.Nature.(*HappyGhast).Home, blockAt(e.Body.Pos))
+			old, near := m.Nature.(*HappyGhast).Home, map[geom.BlockPos]bool{}
+			for range 3 {
+				near[blockAt(e.Body.Pos)] = true
+				b.pass(1)
+			}
+			near[blockAt(e.Body.Pos)] = true
+			home := m.Nature.(*HappyGhast).Home
+			equal(t, "new home", [2]bool{home != old, near[home]}, [2]bool{true, true})
 		})
 	}
 }

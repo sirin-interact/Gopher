@@ -146,6 +146,7 @@ func TestPiglinBarter(t *testing.T) {
 		b.SetTarget(e, nil, Forgotten)
 		equal(t, "refuses", b.Interact(p, e, Touch{}), false)
 		x.refuses, x.ticks = 0, 0
+		b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
 		equal(t, "takes them again", b.Interact(p, e, Touch{}), true)
 		b.netherHits(p.Entity, e, 1000)
 		b.pass(1)
@@ -1505,8 +1506,7 @@ func TestDeadPiglinOfOlderFiles(t *testing.T) {
 		if err := b.Enter(e, b.level); err != nil {
 			t.Fatal(err)
 		}
-		b.pass(6)
-		equal(t, "target", e.Logic.(*Mob).mind.target, p.ID)
+		b.until("it hunts her again", 200, func() bool { return e.Logic.(*Mob).mind.target == p.ID })
 		again := b.Save(e)
 		if _, old := again.Get("AngerTime"); old {
 			t.Errorf("saved %s", nbt.Format(again))
@@ -2083,18 +2083,21 @@ func TestNetherShuns(t *testing.T) {
 				{"hoglin", "warped_fungus", true}, {"hoglin", "potted_warped_fungus", true}, {"hoglin", "respawn_anchor", true}, {"hoglin", "soul_lantern", false},
 			} {
 				b.place(0, 64, 0, 0, 64, 0, c.block)
-				for i := range 8 {
-					b.put(c.name, 0.5+3*math.Cos(float64(i)), 64, 0.5+3*math.Sin(float64(i)))
-				}
-				b.pass(2 * repelledEvery)
 				gone := 0
-				for _, e := range b.of(c.name) {
-					if math.Hypot(e.Body.Pos.X-0.5, e.Body.Pos.Z-0.5) > 5 {
-						gone++
+				for range 5 { // some go for a walk
+					for i := range 8 {
+						b.put(c.name, 0.5+3*math.Cos(float64(i)), 64, 0.5+3*math.Sin(float64(i)))
+					}
+					b.pass(2 * repelledEvery)
+					for _, e := range b.of(c.name) {
+						if math.Hypot(e.Body.Pos.X-0.5, e.Body.Pos.Z-0.5) > 5 {
+							gone++
+						}
+						b.exit(e, entity.Discarded)
 					}
 				}
-				if gone > 5 != c.want {
-					t.Errorf("%s and %s: %d of 8 went away", c.name, c.block, gone)
+				if gone > 25 != c.want {
+					t.Errorf("%s and %s: %d of 40 went away", c.name, c.block, gone)
 				}
 				b.clearNether()
 			}

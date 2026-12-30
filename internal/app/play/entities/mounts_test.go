@@ -501,7 +501,7 @@ func TestMountsDropTheirBagsOnce(t *testing.T) {
 			b.Bag(e).Set(room-1, b.stack("diamond", 7))
 			b.Kill(e)
 			equal(t, name+": is empty", len(b.holdings(e, m)), 0)
-			b.pass(30)
+			b.pass(pickedAfter - 1)
 			got := b.dropped()
 			equal(t, name+": saddles", got["minecraft:saddle"], saddles)
 			equal(t, name+": chests and diamonds", [2]int32{got["minecraft:chest"], got["minecraft:diamond"]}, [2]int32{1, 7})

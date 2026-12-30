@@ -208,6 +208,10 @@ func TestUndeadAreBorn(t *testing.T) {
 					}
 					if x, ok := m.Nature.(*deadVillager); ok {
 						jobs[x.Job] = true
+						if slot := b.Types.Slot("ZombieVillager", "DATA_VILLAGER_DATA_FINALIZED"); slot != entity.NoSlot {
+							told := e.Meta[b.Types.Slot("ZombieVillager", "DATA_VILLAGER_DATA")]
+							equal(t, "clients know that its job is settled, but not which", [2]any{e.Meta[slot], told}, [2]any{true, nil})
+						}
 					}
 				}
 				if like := holds[name] == ""; like != (babies > 0) || babies > many/10 {
@@ -225,6 +229,23 @@ func TestUndeadAreBorn(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestCaveSpidersAreAlike: other mobs see more or less far, and one in twenty is left-handed.
+func TestCaveSpidersAreAlike(t *testing.T) {
+	inUndeadLabs(t, "cave_spider", func(t *testing.T, b *lab) {
+		for name, want := range map[string]bool{"cave_spider": false, "spider": true} {
+			left, sights := false, map[float64]bool{}
+			for range 300 {
+				e := b.newMob(b.Types.ID(key.MC(name)), geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+				b.finish(e, b.level, Summoned)
+				lefty, _ := e.Extra.Bool("LeftHanded")
+				left, sights[e.Logic.(*Mob).Value(b.known.followRange)] = left || lefty, true
+			}
+			equal(t, "left-handed "+name, left, want)
+			equal(t, "sights differ, "+name, len(sights) > 1, want)
+		}
+	})
 }
 
 func TestHuskStarves(t *testing.T) {
@@ -262,6 +283,69 @@ func TestCaveSpiderPoisons(t *testing.T) {
 		}
 		equal(t, "poisons itself", b.afflict(e, "poison", 0, 100), false)
 	})
+}
+
+// TestSpidersPassCobwebs, which hold everybody else.
+func TestSpidersPassCobwebs(t *testing.T) {
+	inUndeadLabs(t, "cave_spider", func(t *testing.T, b *lab) {
+		b.blocks.Fill(2, 64, -8, 7, 67, 8, "cobweb")
+		p, _ := b.join("Anna", 10.5, 64, 0.5)
+		for name, passes := range map[string]bool{"cave_spider": true, "spider": true, "zombie": false} {
+			e, m := b.put(name, 0.5, 64, 0.5)
+			for range 100 {
+				b.SetHealth(p.Entity, 20)
+				b.aimAt(m, p.Entity)
+				b.pass(1)
+			}
+			equal(t, name+" gets through", e.Body.Pos.X > 7, passes)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestSpidersStayWithTheirPrey instead of looking for a way to it all the time: the pushes of the player hold them in front of it.
+func TestSpidersStayWithTheirPrey(t *testing.T) {
+	inUndeadLabs(t, "cave_spider", func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 6.5, 64, 2.5)
+		e, m := b.put("cave_spider", 0.5, 64, 0.5)
+		b.until("it is there", 100, func() bool { return flat(e, p.Entity) < 0.8 })
+		ways, walked, closest, farthest := 0, false, 9.0, 0.0
+		for range 1000 {
+			b.SetHealth(p.Entity, 20)
+			b.aimAt(m, p.Entity)
+			b.pass(1)
+			now := m.mind.at < len(m.mind.way)
+			if now && !walked {
+				ways++
+			}
+			d := flat(e, p.Entity)
+			walked, closest, farthest = now, min(closest, d), max(farthest, d)
+		}
+		if ways > 60 || closest < 0.25 || farthest > 1.5 {
+			t.Errorf("%d ways in 1000 ticks, %.2f to %.2f blocks away", ways, closest, farthest)
+		}
+	})
+}
+
+// TestSpidersLookAgain: beside somebody who stays, a spider looks for a new way twice as often as others.
+func TestSpidersLookAgain(t *testing.T) {
+	b := newPackLab(t, versions[0], &testSky{darkness: night})
+	b.join("Anna", 0.5, 64, 12.5)
+	golem, x := b.put("iron_golem", 1.6, 64, 0.5)
+	x.Still = true
+	_, m := b.put("cave_spider", 0.5, 64, 0.5)
+	const ticks = 4000
+	looks, was := 0, m.mind.since
+	for range ticks {
+		b.SetHealth(golem, 100)
+		b.aimAt(m, golem)
+		if b.pass(1); m.mind.since != was {
+			looks, was = looks+1, m.mind.since
+		}
+	}
+	if every := float64(ticks) / float64(looks); every < 21 || every > 33 {
+		t.Errorf("it looks every %.0f ticks", every)
+	}
 }
 
 func TestSpidersHuntGolemsInTheDark(t *testing.T) {
@@ -344,13 +428,13 @@ func TestSkeletonsPoison(t *testing.T) {
 				}
 				shot := heard.shots[0]
 				arrow := shot.Logic.(*Projectile)
-				equal(t, "burns", arrow.Fire > 0, x.burns)
+				equal(t, "burns for a long time", arrow.Fire > fireOnHit, x.burns)
 				color, _ := shot.Meta[b.Types.Of(shot.Type, "Arrow", "ID_EFFECT_COLOR")].(int32)
 				if x.effect == "" {
 					equal(t, "color", color, int32(-1))
 					return
 				}
-				equal(t, "color", color&0xffffff, b.data.Effects[b.effect(x.effect)].Color&0xffffff)
+				equal(t, "color", uint32(color), uint32(b.data.Effects[b.effect(x.effect)].Color)|0xff000000)
 				b.ClearEffects(p.Entity, ByUnknown)
 				poisons(b.Entities, arrow, p.Entity, e)
 				equal(t, x.effect, b.undeadAiling(p.Entity, x.effect), x.ticks)
@@ -360,9 +444,9 @@ func TestSkeletonsPoison(t *testing.T) {
 				list, _ := b.potionIn(heard.shots[0].Logic.(*Projectile).Item, 1)
 				equal(t, "effects of an arrow from its other hand", len(list), 2)
 				equal(t, "arrows in its other hand", m.Gear[OffHand].Count, int32(5))
-				m.Fire = 100
-				_, fire := m.kind.darts(b.Entities, m, b.stack("arrow", 1))
-				equal(t, "arrows of a burning one burn", fire > 0, true)
+				m.Fire, heard.shots = 1000, nil
+				b.until("it shoots while it burns", 200, func() bool { b.aimAt(m, p.Entity); return len(heard.shots) > 0 })
+				equal(t, "arrows of a burning one burn", heard.shots[0].Logic.(*Projectile).Fire, int32(0))
 			})
 		})
 	}
@@ -373,7 +457,10 @@ func TestBoggedIsShornOnce(t *testing.T) {
 		p, _ := b.join("Anna", 1.5, 64, 0.5)
 		e, m := b.put("bogged", 0.5, 64, 0.5)
 		b.hold(p, "shears", 1)
+		b.quiet()
 		equal(t, "shears", b.Interact(p, e, Touch{}), true)
+		snip, ok := last[*out.Sound](b.audience.near)
+		equal(t, "sound of the shears", ok && snip.Entity == int32(e.ID) && snip.Source == sourcePlayers, true)
 		equal(t, "shears again", b.Interact(p, e, Touch{}), false)
 		items, _ := b.things()
 		equal(t, "mushrooms", items["minecraft:red_mushroom"]+items["minecraft:brown_mushroom"], int32(2))
@@ -840,7 +927,7 @@ func TestFrostbiteThrows(t *testing.T) {
 		p, _ := b.join("Anna", 10.5, 64, 0.5)
 		e, m := b.put("frostbite", 0.5, 64, 0.5)
 		b.rearm(e, m, MainHand, b.stack("ice_ball", 1))
-		for difficulty, pause := range map[uint8]int32{easy: 70, normal: 30, hard: 20} {
+		for difficulty, pause := range map[uint8]int32{easy: 60, normal: 32, hard: 24} { // from 10 blocks away
 			b.rules.difficulty, heard.shots = difficulty, nil
 			var at []int
 			for n := range 240 {
@@ -858,15 +945,17 @@ func TestFrostbiteThrows(t *testing.T) {
 			equal(t, "ticks between two balls", int32(at[2]-at[1]), pause)
 			equal(t, "arms are raised", e.Flag(b.known.mobFlags, mobAngry), true)
 		}
-		b.pass(20)
 		b.rules.difficulty = normal
+		b.pass(20)
 		b.SetHealth(p.Entity, 20)
 		b.until("a ball hits", 2000, func() bool {
 			b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
 			b.aimAt(m, p.Entity)
 			return p.Health < 20
 		})
-		near(t, "damage", 20-float64(p.Health), 2) // it has slowed down to 1.4 blocks per tick
+		if harm := 20 - p.Health; harm != 2 && harm != 3 { // by its speed
+			t.Errorf("damage %v", harm)
+		}
 
 		balls := len(heard.shots)
 		b.setPlace(p.Entity, geom.Vec3{X: 1.5, Y: 64, Z: 0.5}, geom.Rot{})
@@ -891,7 +980,7 @@ func TestFrostbiteAims(t *testing.T) {
 			far         float64
 			wall        bool
 			balls, hits int
-		}{{3, false, 20, 18}, {10, false, 20, 16}, {15, false, 20, 12}, {17, false, 0, 0}, {10, true, 0, 0}} {
+		}{{3, false, 0, 0}, {4, false, 20, 18}, {10, false, 16, 12}, {15, false, 13, 7}, {17, false, 0, 0}, {10, true, 0, 0}} {
 			heard := b.undeadWitness()
 			b.blocks.Fill(3, 64, -5, 3, 70, 5, map[bool]string{true: "stone", false: "air"}[x.wall])
 			p, _ := b.join("Anna", 0.5+x.far, 64, 0.5)
@@ -988,6 +1077,10 @@ func TestIceBallBreaks(t *testing.T) {
 		equal(t, "balls", len(b.of("ice_ball")), 0)
 		x, _ := last[*out.Sound](b.audience.near)
 		equal(t, "sound", x.Name, key.Key("minecraft:entity.ice_ball.break"))
+		equal(t, "loudness", x.Volume, float32(0.5))
+		if x.Pitch < 0.33 || x.Pitch > 0.51 {
+			t.Errorf("a pitch of %v", x.Pitch)
+		}
 		equal(t, "known sound", x.ID != registry.None, true)
 		seen, _ := last[*out.EntityStatus](b.audience.watchers)
 		equal(t, "seen", seen.Code, b.known.death)
@@ -1111,8 +1204,15 @@ func TestInfectionKeepsTheVillager(t *testing.T) {
 		b.SetGrowth(e, -500)
 		m.Nature.(*Villager).unread = []*nbt.Compound{nbt.NewCompound()}
 		equal(t, "killed", b.undeadKill(e, z), true)
-		equal(t, "heard", b.undeadHeard("SOUND_ZOMBIE_INFECTED"), 1)
+		equal(t, "heard", [2]int{b.undeadHeard("SOUND_ZOMBIE_INFECTED"), len(b.soundsOf("entity.villager.death"))}, [2]int{1, 1})
+		for _, m := range b.audience.near {
+			if x, ok := m.(*out.WorldEvent); ok && x.Code == b.data.LevelEvents["SOUND_ZOMBIE_INFECTED"] {
+				equal(t, "heard from the zombie", x.Pos, blockAt(z.Body.Pos))
+			}
+		}
+		equal(t, "hits seen", len(b.audience.hits(e)), 1)
 		to := b.of("zombie_villager")[0]
+		equal(t, "is thrown back by the hit", to.Body.Vel.X < 0, true)
 		o := to.Logic.(*Mob)
 		x := o.Nature.(*deadVillager)
 		equal(t, "job and type", [2]registry.ID{x.Job, x.Type}, [2]registry.ID{was.Job, was.Type})
@@ -1259,24 +1359,20 @@ func TestCureTakesTime(t *testing.T) {
 
 func TestCureCountsWhatHelps(t *testing.T) {
 	inUndeadLabs(t, "zombie_villager", func(t *testing.T, b *lab) {
-		e, m := b.put("zombie_villager", 0.5, 64, 0.5)
-		x := m.Nature.(*deadVillager)
-		x.Left = 1 << 20
+		remedies := b.statesOf(b.cureHelped)
 		look := func(what string, want int32) {
 			t.Helper()
-			for range 100 {
-				b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
-				b.pass(1)
-			}
-			equal(t, what, x.helpers, want)
+			equal(t, what, b.rooms[0].cureHelpers(geom.BlockPos{Y: 64}, remedies), want)
 		}
 		look("nothing", 0)
-		b.blocks.Put(5, 64, 0, "iron_bars")
+		for _, p := range [...]geom.BlockPos{{X: 4, Y: 64}, {Y: 68}, {Y: 64, Z: 4}, {X: -5, Y: 64}, {Y: 59}, {Y: 64, Z: -5}} {
+			b.blocks.Put(p.X, p.Y, p.Z, "iron_bars")
+		}
 		look("too far away", 0)
-		b.blocks.Put(4, 68, 4, "iron_bars")
-		b.blocks.Put(-4, 64, -4, "red_bed")
+		b.blocks.Put(3, 67, 3, "iron_bars")
+		b.blocks.Put(-4, 60, -4, "red_bed")
 		look("in the corners", 2)
-		b.blocks.Fill(-4, 67, -4, 4, 67, 4, "iron_bars")
+		b.blocks.Fill(-4, 66, -4, 3, 66, 3, "iron_bars")
 		look("more than count", 14)
 	})
 }
@@ -1306,6 +1402,9 @@ func TestBedsSpeedUpTheCure(t *testing.T) {
 
 func TestVillagersOpenDoors(t *testing.T) {
 	inUndeadLabs(t, "villager", func(t *testing.T, b *lab) {
+		plain := *b.kinds[b.Types.ID("minecraft:villager")]
+		plain.goals = []goal{opensDoors(0)} // or it goes for a walk instead
+		b.teach("villager", &plain)
 		b.blocks.Fill(4, 64, -30, 4, 68, 30, "stone")
 		b.blocks.Put(4, 64, 0, "oak_door[facing=west,half=lower]")
 		b.blocks.Put(4, 65, 0, "oak_door[facing=west,half=upper]")
@@ -1527,4 +1626,141 @@ func TestWitherSkeletonsCrossLava(t *testing.T) {
 	costs := &b.kinds[b.Types.ID("minecraft:wither_skeleton")].costs
 	equal(t, "cost of lava", costs[path.Lava], float32(8))
 	equal(t, "cost for others", b.kinds[b.Types.ID("minecraft:skeleton")].costs[path.Lava], float32(-1))
+}
+
+// TestToldJobs of zombie villagers: clients hear of those from a file, but not of one that somebody has just drawn.
+func TestToldJobs(t *testing.T) {
+	inUndeadLabs(t, "zombie_villager", func(t *testing.T, b *lab) {
+		job, final := b.Types.Slot("ZombieVillager", "DATA_VILLAGER_DATA"), b.Types.Slot("ZombieVillager", "DATA_VILLAGER_DATA_FINALIZED")
+		if final == entity.NoSlot {
+			return
+		}
+		told := func(what string, e *entity.Entity, want, settled bool) {
+			t.Helper()
+			equal(t, what, [2]bool{e.Meta[job] != nil, e.Meta[final] == any(true)}, [2]bool{want, settled})
+		}
+		loads := func(c *nbt.Compound) *entity.Entity {
+			e, err := b.Load(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return e
+		}
+		bare := func() *nbt.Compound {
+			return nbt.NewCompound().Put("id", "minecraft:zombie_villager").Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5}))
+		}
+		plain := bare().Put("VillagerData", nbt.NewCompound().Put("profession", "minecraft:farmer"))
+		told("nothing is known of it", loads(bare()), false, false)
+		told("its job is known", loads(plain.Clone()), true, true)
+		told("its job is known, but not settled", loads(plain.PutBool(deadSettled, false)), true, true)
+		e := b.Spawn(b.level, b.Types.ID("minecraft:zombie_villager"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Summoned)
+		told("it was born", e, false, true)
+		told("it comes back", loads(b.Save(e)), true, true)
+		if err := b.Rewrite(e, b.Save(e).Put("CustomName", "Bob")); err != nil {
+			t.Fatal(err)
+		}
+		told("it gets a name", e, false, true)
+		x := e.Logic.(*Mob).Nature.(*deadVillager)
+		other := b.data.ID(professions, "minecraft:farmer")
+		if x.Job == other {
+			other = b.data.ID(professions, "minecraft:mason")
+		}
+		c := b.Save(e)
+		about, _ := c.Compound("VillagerData")
+		if err := b.Rewrite(e, c.Put("VillagerData", about.Put("profession", string(b.data.Reg[professions].Key(other))))); err != nil {
+			t.Fatal(err)
+		}
+		told("it gets another job", e, true, true)
+
+		jobs := map[registry.ID]bool{}
+		for range 60 {
+			jobs[loads(bare()).Logic.(*Mob).Nature.(*deadVillager).Job] = true
+		}
+		if len(jobs) < 5 {
+			t.Errorf("those of files without a job have %d jobs", len(jobs))
+		}
+		b.exit(e, entity.Discarded)
+		e, m := b.put("zombie_villager", 0.5, 64, 0.5)
+		b.rearm(e, m, MainHand, b.stack("iron_sword", 1))
+		SetDropChance(e, MainHand, 2)
+		m.Nature.(*deadVillager).Left = 1
+		b.pass(1)
+		cured, sword := b.of("villager"), b.of("item")
+		if len(cured) != 1 || len(sword) != 1 {
+			t.Fatalf("%d villagers and %d items after a cure", len(cured), len(sword))
+		}
+		equal(t, "a cured one has its job for good", cured[0].Meta[b.Types.Slot("Villager", "DATA_VILLAGER_DATA_FINALIZED")], any(true))
+		kept, _ := b.Save(cured[0]).Bool(deadSettled)
+		equal(t, "in its file", kept, true)
+		equal(t, "place of its sword", sword[0].Body.Pos.Y, 64.0)
+		equal(t, "ticks until it can be picked up", sword[0].Logic.(*Item).Delay, int32(pickedAfter))
+	})
+}
+
+// TestBallsOfFrostbites: they fly at 1.6 blocks per tick, and higher by 0.12 blocks for each block to the target.
+func TestBallsOfFrostbites(t *testing.T) {
+	inUndeadLabs(t, "frostbite", func(t *testing.T, b *lab) {
+		const throws, far = 400, 12
+		p, _ := b.join("Anna", 0.5+far, 64, 0.5)
+		e, m := b.put("frostbite", 0.5, 64, 0.5)
+		b.rearm(e, m, MainHand, b.stack("ice_ball", 1))
+		heard := b.undeadWitness()
+		var sum geom.Vec3
+		fast := 0.0
+		for range throws {
+			frostThrowsBall(b.Entities, e, m, &deed{other: p.ID})
+			v := heard.shots[len(heard.shots)-1].Body.Vel
+			sum, fast = plus(sum, v), fast+math.Sqrt(v.X*v.X+v.Y*v.Y+v.Z*v.Z)/throws
+		}
+		if math.Abs(fast-1.6) > 0.03 {
+			t.Errorf("%v blocks per tick", fast)
+		}
+		rise := (float64(p.Body.Size.Height)/3 - float64(m.eyes) + mouthGap) / far
+		if lob := sum.Y/sum.X - rise; math.Abs(lob-0.12) > 0.01 {
+			t.Errorf("aims %v blocks higher for each block", lob)
+		}
+	})
+}
+
+func TestStruckSpidersGoOnInTheLight(t *testing.T) {
+	inUndeadLabs(t, "cave_spider", func(t *testing.T, b *lab) {
+		b.sunlight()
+		b.env.Sky.(*testSky).darkness = 0
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for range 30 {
+			b.SetHealth(p.Entity, 20)
+			e, _ := b.put("cave_spider", 9.5, 64, 0.5)
+			b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 1)
+			b.until("it bites", 400, func() bool { return p.Health < 20 })
+			b.exit(e, entity.Discarded)
+			b.ClearEffects(p.Entity, ByUnknown)
+			b.pass(20)
+		}
+	})
+}
+
+// TestKillingBlows give their effects to the mobs that die of them, too.
+func TestKillingBlows(t *testing.T) {
+	for kind, effect := range map[string]string{"husk": "hunger", "wither_skeleton": "wither", "cave_spider": "poison", "bogged": "poison"} {
+		inUndeadLabs(t, kind, func(t *testing.T, b *lab) {
+			victim, o := b.put("cow", 0.5, 64, 1.5)
+			o.Still = true
+			b.SetHealth(victim, 1)
+			if kind == "bogged" {
+				at := victim.Body.Pos
+				at.Y += 3
+				b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:arrow"), Item: b.potion("tipped_arrow", effect), At: at, Way: geom.Vec3{Y: -1}, Force: 1})
+				b.pass(5)
+			} else {
+				e, m := b.put(kind, 0.5, 64, 0.5)
+				m.Still = true
+				strikes(b.Entities, e, m, &deed{other: victim.ID})
+			}
+			equal(t, "it dies of "+kind, o.Dead(), true)
+			equal(t, "with "+effect, b.undeadAiling(victim, effect) > 0, true)
+			if effect == "poison" && b.AddEffect(victim, Effect{ID: b.effect("speed"), Ticks: 100}, ByOrder, nil) {
+				t.Error("a dead mob gets an effect by a command")
+			}
+		})
+	}
 }

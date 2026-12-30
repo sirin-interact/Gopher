@@ -126,7 +126,7 @@ func (s *Entities) clash(e, o *entity.Entity) bool {
 // clashes is what crowd does when somebody has a say in it.
 func clashes(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	if o := s.roomOf(e).ents.ByID(d.other); alive(o) && s.clash(e, o) {
-		push := apart(e.Body.Pos, o.Body.Pos, shove)
+		push := shoved(e.Body.Pos, o)
 		edit(e, func(b *entity.Body) { b.Vel = plus(b.Vel, push) })
 	}
 }

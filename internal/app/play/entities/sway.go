@@ -1,0 +1,96 @@
+package entities
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+// sway is the speed that hits and pushes give a player on the server. Its client moves it, so here its body only leans out of its
+// place for a moment of each tick, and that is where it pushes others back.
+type sway struct {
+	vel   geom.Vec3
+	aloft bool // it went up, and its client has not told since that it stands
+}
+
+const staggersUntil = 4903 // version of the data of 26.2, the last one with it
+
+// staggers throws a player back whose shield has stopped a hit from a place. Its client never hears of it, so it only leans away for
+// a moment, and who has hit it gets closer.
+func (s *Entities) staggers(e *entity.Entity, from geom.Vec3) {
+	p, ok := e.Logic.(*Player)
+	x, z := from.X-e.Body.Pos.X, from.Z-e.Body.Pos.Z
+	n := math.Hypot(x, z)
+	if !ok || s.data.Version.Data > staggersUntil || n*n < tiny {
+		return
+	}
+	v := &p.sway.vel
+	v.X, v.Z = v.X/2-x/n*hitPush, v.Z/2-z/n*hitPush
+}
+
+func (s *Entities) sways(r *room, p *Player) {
+	x, b := &p.sway, &p.Body
+	if p.Vehicle != 0 || p.sleeps {
+		*x = sway{}
+		return
+	}
+	s.jostlers(r, b, func(o *entity.Entity) { x.vel = plus(x.vel, apart(b.Pos, o.Body.Pos, shove)) })
+	if x.vel = halted(x.vel); x.vel == (geom.Vec3{}) {
+		x.aloft = false
+		return
+	}
+	stands := b.OnGround && !x.aloft
+	way, _ := r.space.Slide(b.Box(), x.vel, 0, stands, s.feet(p.Entity, &p.Living))
+	next, drag := geom.Vec3{}, flatDrag
+	if stands {
+		drag *= s.slipUnder(p.Entity)
+	}
+	if way.X == x.vel.X {
+		next.X = way.X * drag
+	}
+	if way.Z == x.vel.Z {
+		next.Z = way.Z * drag
+	}
+	if x.aloft = x.vel.Y > 0 || x.aloft && way.Y == x.vel.Y; x.aloft {
+		next.Y = (way.Y - fallSpeed) * airDrag
+	}
+	leans := *b
+	leans.Pos = plus(b.Pos, way)
+	var met []*entity.Entity
+	s.jostlers(r, &leans, func(o *entity.Entity) { met = append(met, o) })
+	for _, o := range met {
+		if !alive(o) || !s.clash(p.Entity, o) || !alive(o) {
+			continue
+		}
+		push := apart(leans.Pos, o.Body.Pos, shove)
+		if next = plus(next, push); s.yields(r, o, bodyOf(o), &o.Body) {
+			edit(o, func(b *entity.Body) { b.Vel = geom.Vec3{X: b.Vel.X - push.X, Y: b.Vel.Y, Z: b.Vel.Z - push.Z} })
+		}
+	}
+	x.vel = next
+}
+
+// jostled reports whether a player touches somebody, or has not come to rest since.
+func (s *Entities) jostled(r *room, p *Player) (yes bool) {
+	if p.sway != (sway{}) {
+		return true
+	}
+	s.jostlers(r, &p.Body, func(*entity.Entity) { yes = true })
+	return yes
+}
+
+// jostlers finds those who push a player with such a body in a tick.
+func (s *Entities) jostlers(r *room, b *entity.Body, each func(*entity.Entity)) {
+	left := r.set.Pushes
+	if left <= 0 {
+		return
+	}
+	r.ents.InBox(b.Box(), func(o *entity.Entity) bool {
+		if m := bodyOf(o); m != nil && m.kind != nil && pushes(o) && o.Vehicle == 0 {
+			each(o)
+			left--
+		}
+		return left > 0
+	})
+}

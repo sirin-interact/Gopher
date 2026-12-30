@@ -13,8 +13,7 @@ import (
 const (
 	cureLeast  = 3600 // ticks
 	cureSpread = 2400
-	cureLooks  = 100 // ticks between two looks for what helps
-	cureReach  = 4   // blocks
+	cureReach  = 4   // blocks to the west, the north and below, one less to the other sides
 	cureMost   = 14  // blocks that help
 	cureOdds   = 100 // one tick of so many in which they do
 	cureHelps  = 0.3 // chance of each to save a tick
@@ -34,13 +33,14 @@ type deadVillager struct {
 	Left int32       // ticks until it is cured, or -1
 	By   entity.UUID // the player who cures it
 
-	helpers int32 // beds and bars around
+	loose   bool // nobody has told its job, so clients do not hear of the one that it drew
+	settled bool // its job is final, which newer clients want to know
 }
 
 func zombieVillager(zombie *species, remedies *[]registry.State) *species {
 	k := zombie.like("zombie_villager")
 	k.nature = func() nature {
-		return &deadVillager{Villager: Villager{Trader: container.Trader{Level: 1, Villager: true}}, Left: -1}
+		return &deadVillager{Villager: Villager{Trader: container.Trader{Level: 1, Villager: true}}, Left: -1, settled: true}
 	}
 	k.uses, k.spawns, k.act = cureBegins, inTheDark, cureGoesOn(remedies)
 	k.stays = func(m *Mob) bool {
@@ -50,7 +50,9 @@ func zombieVillager(zombie *species, remedies *[]registry.State) *species {
 	k.born = func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
 		x := m.Nature.(*deadVillager)
 		x.settleIn(s, b.biome, b.why)
-		x.Job = registry.ID(s.rand.IntN(len(s.data.Reg[professions].Keys)))
+		x.draws(s)
+		x.loose, x.settled = s.settlesJobs(), true
+		x.show(s, e)
 		zombieGains(s, e, m, b)
 	}
 	return k
@@ -58,8 +60,18 @@ func zombieVillager(zombie *species, remedies *[]registry.State) *species {
 
 func (*deadVillager) shop() *Villager { return nil }
 
+func (x *deadVillager) draws(s *Entities) {
+	x.Job = registry.ID(s.rand.IntN(len(s.data.Reg[professions].Keys)))
+}
+
 func (x *deadVillager) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
 	x.Villager.load(s, e, c)
+	_, told := c.Compound("VillagerData")
+	if !told {
+		x.draws(s)
+	}
+	settled, _ := c.Bool(deadSettled)
+	x.loose, x.settled = s.settlesJobs() && !told, told || settled
 	x.Left = number(c, "ConversionTime", -1)
 	id, _ := c.Get("ConversionPlayer")
 	x.By, _ = uuidOf(id)
@@ -78,15 +90,33 @@ func (x *deadVillager) save(s *Entities, c *nbt.Compound) {
 	if x.Left >= 0 && x.By != (entity.UUID{}) {
 		c.Put("ConversionPlayer", uuidInts(x.By))
 	}
-	if s.Types.Slot("ZombieVillager", "DATA_VILLAGER_DATA_FINALIZED") != entity.NoSlot {
-		note(c, deadSettled, int8(1), false)
+	if s.settlesJobs() {
+		note(c, deadSettled, switched(x.settled), false)
+	}
+}
+
+// settlesJobs reports whether zombie villagers of this version remember if their job is settled.
+func (s *Entities) settlesJobs() bool {
+	return s.Types.Slot("ZombieVillager", "DATA_VILLAGER_DATA_FINALIZED") != entity.NoSlot
+}
+
+// settlesJob keeps clients from hearing of a job that nobody has told when something else about a zombie villager is rewritten.
+func settlesJob(s *Entities, e *entity.Entity, was, now nature) {
+	old, ok := was.(*deadVillager)
+	if x, _ := now.(*deadVillager); ok && x != nil && old.loose && x.Job == old.Job {
+		x.loose, x.settled = true, old.settled
+		x.show(s, e)
 	}
 }
 
 func (x *deadVillager) show(s *Entities, e *entity.Entity) {
-	s.mark(e, "ZombieVillager", "DATA_VILLAGER_DATA", [3]int32{int32(x.Type), int32(x.Job), x.Trader.Level})
-	s.mark(e, "ZombieVillager", "DATA_VILLAGER_DATA_FINALIZED", true)
-	s.mark(e, "ZombieVillager", "DATA_CONVERTING_ID", x.Left >= 0)
+	if slot := s.Types.Slot("ZombieVillager", "DATA_VILLAGER_DATA"); x.loose {
+		e.Meta[slot] = nil
+	} else {
+		e.Set(slot, [3]int32{int32(x.Type), int32(x.Job), x.Trader.Level})
+	}
+	s.mark(e, "ZombieVillager", "DATA_VILLAGER_DATA_FINALIZED", x.settled)
+	admit(e, s.Types.Slot("ZombieVillager", "DATA_CONVERTING_ID"), x.Left >= 0)
 }
 
 // inherits lets a cured villager go on with its job.
@@ -124,12 +154,23 @@ func deadInfects(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	if hand, _ := s.totemOf(e, &m.Living); hand != NoTotem {
 		return
 	}
+	fresh := h.fresh
+	if s.tells(e, &m.Living, h); !alive(e) || !m.Dead() {
+		return
+	}
+	cry := s.lastCry(e)
 	m.Health = 1 // only what lives turns into something else
-	to := s.undeadBecomes(e, m, s.Types.ID("minecraft:zombie_villager"), Turned, "SOUND_ZOMBIE_INFECTED", deadSettled)
+	to := s.undeadBecomes(e, m, s.Types.ID("minecraft:zombie_villager"), Turned, "")
 	switch {
 	case to != nil:
 		if to.Logic.(*Mob).Baby() {
 			s.SetGrowth(to, forever)
+		}
+		if quiet, _ := to.Meta[s.known.silent].(bool); !quiet {
+			s.happen(s.Level(to), blockAt(h.By.Body.Pos), "SOUND_ZOMBIE_INFECTED", 0)
+		}
+		if fresh {
+			s.cryOut(e, cry)
 		}
 	case m.Dead(): // by somebody who was asked. A second death would leave everything twice
 		if m.Health = 1; alive(e) {
@@ -152,7 +193,7 @@ func cureBegins(s *Entities, c *click) (done, swings bool) {
 	if c.m.Effect(weakness) == 0 || !s.takeOne(c) {
 		return true, false
 	}
-	x.Left, x.By, x.helpers = cureLeast+s.rand.Int32N(cureSpread+1), c.p.UUID, 0
+	x.Left, x.By = cureLeast+s.rand.Int32N(cureSpread+1), c.p.UUID
 	x.show(s, c.e)
 	s.emit(c.e, "ZOMBIE_CONVERTING")
 	s.RemoveEffect(c.e, weakness, cureDose)
@@ -176,12 +217,9 @@ func cureGoesOn(remedies *[]registry.State) func(*thought) {
 		if x.Left < 0 {
 			return
 		}
-		if (t.e.Age+int32(t.e.ID))%cureLooks == 0 {
-			x.helpers = t.cureHelpers(*remedies)
-		}
 		ticks := int32(1)
 		if d.below(cureOdds) == 0 {
-			for range x.helpers {
+			for range t.w.room.cureHelpers(blockAt(t.b.Pos), *remedies) {
 				if d.share() < cureHelps {
 					ticks++
 				}
@@ -193,11 +231,13 @@ func cureGoesOn(remedies *[]registry.State) func(*thought) {
 	}
 }
 
-// cureHelpers counts the blocks close by that help with a cure, up to the most that do.
-func (t *thought) cureHelpers(remedies []registry.State) (n int32) {
-	around := entity.Grow(geom.AABB{Min: t.b.Pos, Max: t.b.Pos}, cureReach, cureReach, cureReach)
-	for p := range cellsIn(around).all() {
-		if state, ok := t.w.room.Blocks.Get(p); ok && isOne(remedies, state) {
+// cureHelpers counts the blocks around a place that help with a cure, up to the most that do.
+func (r *room) cureHelpers(at geom.BlockPos, remedies []registry.State) (n int32) {
+	around := cells{
+		geom.BlockPos{X: at.X - cureReach, Y: at.Y - cureReach, Z: at.Z - cureReach}, geom.BlockPos{X: at.X + cureReach - 1, Y: at.Y + cureReach - 1, Z: at.Z + cureReach - 1},
+	}
+	for p := range around.all() {
+		if state, ok := r.Blocks.Get(p); ok && isOne(remedies, state) {
 			if n++; n == cureMost {
 				break
 			}
@@ -209,7 +249,7 @@ func (t *thought) cureHelpers(remedies []registry.State) (n int32) {
 // cureEnds makes a zombie villager a villager again.
 func cureEnds(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(*deadVillager)
-	to := s.undeadBecomes(e, m, s.Types.ID("minecraft:villager"), Cured, "SOUND_ZOMBIE_CONVERTED", deadSettled)
+	to := s.undeadBecomes(e, m, s.Types.ID("minecraft:villager"), Cured, "SOUND_ZOMBIE_CONVERTED")
 	if to == nil {
 		x.Left = turnsAgain
 		return
@@ -217,6 +257,10 @@ func cureEnds(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	m = to.Logic.(*Mob)
 	if !alive(to) || m.Dead() {
 		return // what it had lies there already
+	}
+	if v, ok := m.Nature.(*Villager); ok && s.settlesJobs() {
+		v.settled = true
+		v.show(s, to)
 	}
 	if m.Growth < -childhood {
 		s.SetGrowth(to, -childhood)
@@ -253,6 +297,6 @@ func (s *Entities) cureUndresses(e *entity.Entity) {
 		e.Extra.Put(savedBag, kept)
 	}
 	for _, st := range found {
-		s.shedAfter(e, s.Level(e), s.mouth(e), s.scattered(), st, throwDelay)
+		s.shedAfter(e, s.Level(e), e.Body.Pos, s.hopping(), st, pickedAfter)
 	}
 }

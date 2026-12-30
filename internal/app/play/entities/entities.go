@@ -258,6 +258,7 @@ type room struct {
 	difficulty     uint8
 	darkness       uint8
 	raining, sunny bool
+	scorch         float64 // chance of the sun to set on fire in a tick
 	cramming       int32
 	border         border
 

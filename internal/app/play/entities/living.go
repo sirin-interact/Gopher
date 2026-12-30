@@ -56,9 +56,9 @@ type Living struct {
 	clung    cling // what it might fall from
 	dropped  drop  // the fall of a mob whose damage is on its way
 	fight    *fight
-	leaving  bool  // while the listener hears of its death
-	hissed   int32 // when a flame on it went out last
-	scared   int32 // age until which it runs from what hurt it
+	leaving  bool   // while the listener hears of its death
+	hisses   uint64 // tick from which on flames on it are heard again when they go out
+	scared   int32  // age until which it runs from what hurt it
 }
 
 type being interface{ living() *Living }
@@ -357,6 +357,7 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		s.leave(e, m, src, &d)
 	}
 	d.Cry, d.Health = s.lastCry(e), l.Value(s.known.maxHealth)
+	d.Cry.Plays = d.Cry.Plays && !(isMob && src.late)
 	worn := l.Gear
 	l.leaving = true
 	dies := s.env.Listener.Dying(e, &d)
@@ -386,8 +387,9 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	// The listener may have brought it back to life, but what it leaves behind it has lost.
 	if l.Dead() {
 		s.cryOut(e, d.Cry)
-		l.Fire = min(l.Fire, 0)
-		s.flame(e, false)
+		if l.Fire = min(l.Fire, 0); !isMob { // the body of a mob is seen burning on
+			s.flame(e, false)
+		}
 		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
 		s.setPose(e, s.known.dying)
 	}
@@ -418,8 +420,13 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 
 // bequeath leaves the loot and the experience of somebody who has died.
 func (s *Entities) bequeath(e *entity.Entity, d *Death, level *tick.Level, at, mouth geom.Vec3) {
+	_, isPlayer := e.Logic.(*Player)
 	for _, st := range d.Drops {
-		s.DropItem(level, mouth, s.scattered(), st, throwDelay)
+		if isPlayer {
+			s.DropItem(level, mouth, s.scattered(), st, throwDelay)
+		} else {
+			s.DropItem(level, at, s.hopping(), st, pickedAfter)
+		}
 	}
 	if worth := max(d.Experience, d.worth); s.feeling != nil && s.feeling.Dies(level, at, worth) {
 		d.Experience = 0
@@ -450,6 +457,9 @@ func (s *Entities) voice() float32 { return (s.rand.Float32()-s.rand.Float32())*
 
 func (s *Entities) cry(e *entity.Entity, damage registry.ID) {
 	s.call(e, "hurt")
+	if m, ok := e.Logic.(*Mob); ok && m.kind != nil {
+		m.mind.quiet = -m.kind.calls
+	}
 	if _, ok := e.Logic.(*Player); ok {
 		name := key.Key("minecraft:entity.player.hurt")
 		if more := s.hurtOf(damage).sound; more != "" {
@@ -546,6 +556,9 @@ func (s *Entities) voiceOf(e *entity.Entity, sound string) (name key.Key, volume
 	m := bodyOf(e)
 	if m == nil || m.kind == nil || m.kind.voice == "" {
 		return "", 0, 0
+	}
+	if x := shopOf(m); x != nil && x.customer != 0 && sound == "ambient" {
+		sound = "trade"
 	}
 	if pitch = s.voice(); m.Baby() {
 		pitch += 0.5

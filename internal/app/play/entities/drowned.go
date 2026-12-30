@@ -16,8 +16,6 @@ const (
 
 	drownedThrowRest = 30   // ticks between two tridents
 	drownedReach     = 20.0 // blocks that they throw a trident
-	drownedTrident   = 8    // damage
-	drownedLoud      = 0.9
 
 	drownedCruise   = 0.5
 	drownedSinks    = 0.01 // blocks per tick, more in each
@@ -52,8 +50,8 @@ func newDrowned(x *shoreline) *species {
 		drownedChecks(huntsAny(5, 10, &x.turtles, func(t *thought, o *entity.Entity, m *Mob) bool {
 			return m.Baby() && !t.w.wet(blockAt(o.Body.Pos)) && drownedMay(t, o)
 		})),
-	}, []goal{drownedThrows(1), fights(2, 1, nil), drownedSeeksWater(3), drownedSurfaces(6), stroll(7, 1), battersAtOnce(1)})
-	k.gills, k.burns, k.loud, k.act = true, true, drownedLoud, drownedLives
+	}, []goal{drownedThrows(1), swipes(2, nil, strikePause), drownedSeeksWater(3), drownedSurfaces(6), stroll(7, 1), battersAtOnce(1)})
+	k.gills, k.burns, k.act = true, true, drownedLives
 	k.costs[path.Water], k.costs[path.NearWater] = 0, 0
 	k.nature = func() nature { return &drownedLife{Turning: newTurning(false, "FrostbiteConversionTime")} }
 	k.hooks = hooks{
@@ -76,7 +74,7 @@ func drownedSound(m *Mob, sound string) (key.Key, float32, float32) {
 	case "eat":
 		return "", 0, 0
 	}
-	return key.Key("minecraft:entity.drowned." + sound), drownedLoud, 1
+	return key.Key("minecraft:entity.drowned." + sound), 1, 1
 }
 
 // --- where they come from -----------------------------------------------------------------------------------------------
@@ -191,7 +189,7 @@ func drownedHurls(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	at, way := s.sights(e, m, o)
 	shot := s.Shoot(s.Level(e), Shot{
 		Kind: s.Types.ID(trident), By: e, Item: m.Gear[MainHand], Weapon: m.Gear[MainHand], At: at, Way: way, Force: 1.6,
-		Spread: float32(14 - 4*s.env.Rules.Difficulty(s.Level(e))), Damage: drownedTrident, Pickup: Nobody,
+		Spread: float32(14 - 4*s.env.Rules.Difficulty(s.Level(e))), Damage: tridentDamage, Pickup: Nobody,
 	})
 	if shot != nil {
 		s.play(e, "minecraft:entity.drowned.shoot", 1, 1/(s.rand.Float32()*0.4+0.8), true)

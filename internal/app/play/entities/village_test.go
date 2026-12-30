@@ -138,6 +138,7 @@ func TestVillagersShareBells(t *testing.T) {
 func TestChildrenClaimNoBell(t *testing.T) {
 	inVillages(t, func(t *testing.T, b *lab, _ *testSky, bell *bobberFeels) {
 		e, m, x := b.villager(2.5, 2.5)
+		m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
 		m.Growth = -20000
 		b.villageBed(5, 64, 5)
 		b.until("a bed", 200, func() bool { return x.claims[claimHome].Dim != "" })
@@ -161,7 +162,8 @@ func TestVillagersClaimAbove(t *testing.T) {
 			b.place(4+y, 64+y, -1, 36, 64+y, 1, "stone")
 		}
 		b.place(35, 94, 0, 35, 94, 0, "bell")
-		_, _, x := b.villager(0.5, 0.5)
+		_, m, x := b.villager(0.5, 0.5)
+		m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false) // or it walks out of the reach of the bell
 		b.until("a bell far above", 200, func() bool { return x.claims[claimBell].Pos == geom.BlockPos{X: 35, Y: 94} })
 	})
 }
@@ -289,6 +291,7 @@ func TestVillagersHide(t *testing.T) {
 func TestWhereVillagersHide(t *testing.T) {
 	bed := func(x, y int32) geom.BlockPos { return geom.BlockPos{X: x, Y: y} }
 	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.place(0, 64, 0, 0, 64, 0, "air") // or they stand on the bell
 		for _, c := range []struct {
 			what  string
 			beds  []geom.BlockPos
@@ -308,7 +311,8 @@ func TestWhereVillagersHide(t *testing.T) {
 			}
 			seen := map[geom.BlockPos]bool{}
 			for range 30*len(c.wants) - 29 { // many push each other away
-				e, _, x := b.villager(0.5, 0.5)
+				e, m, x := b.villager(0.5, 0.5)
+				m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
 				if x.rests = 1000; c.own != (geom.BlockPos{}) {
 					x.claims[claimHome] = Spot{b.level.Dim.Key, c.own}
 				}

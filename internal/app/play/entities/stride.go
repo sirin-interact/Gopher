@@ -175,12 +175,14 @@ func (s *Entities) flooded(sp *entity.Space, box geom.AABB) bool {
 }
 
 // climbs reports whether a body holds on to a ladder or a wall.
-func (t *thought) climbs(b *entity.Body) bool {
-	if t.m.clings {
+func (t *thought) climbs(b *entity.Body) bool { return t.w.s.holdsOn(t.w.room, t.m, b) }
+
+func (s *Entities) holdsOn(r *room, m *Mob, b *entity.Body) bool {
+	if m.clings {
 		return true
 	}
-	state, _ := t.w.room.Blocks.Get(blockAt(b.Pos))
-	return t.w.s.touches[t.w.s.data.States[state].Block].kind == hold
+	state, _ := r.Blocks.Get(blockAt(b.Pos))
+	return s.touches[s.data.States[state].Block].kind == hold
 }
 
 // leap starts a jump, or swims up. It reports a jump from the ground.

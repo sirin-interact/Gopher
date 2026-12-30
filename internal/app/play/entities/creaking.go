@@ -196,7 +196,7 @@ func creakingReturns(rank int8) goal {
 }
 
 func creakingFights(rank int8) goal {
-	g := fightsWith(rank, 1, nil, creakingPause, creakingStrikes)
+	g := fightsWith(rank, 1, nil, fighting{pause: creakingPause, hit: creakingStrikes})
 	run := g.run
 	g.run = func(t *thought) {
 		if !t.creakingHeld() {

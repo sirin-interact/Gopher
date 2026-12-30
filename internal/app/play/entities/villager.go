@@ -25,6 +25,7 @@ type Villager struct {
 	Type, Job registry.ID
 	Trader    container.Trader
 
+	settled  bool            // its job is one that it had before it was a zombie
 	stocked  bool            // its offers were made
 	unread   []*nbt.Compound // saved offers that this version cannot make sense of
 	customer entity.ID
@@ -95,6 +96,7 @@ func (x *Villager) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	x.gossip.load(c)
 	x.slumber.load(c)
 	x.lookout.load(c)
+	x.settled, _ = c.Bool(deadSettled)
 	saved, _ := c.Compound("Offers")
 	if _, ok := saved.List("Recipes"); ok {
 		x.stocked = true
@@ -139,6 +141,7 @@ func (x *Villager) save(s *Entities, c *nbt.Compound) {
 	x.gossip.save(c)
 	x.slumber.save(c)
 	x.lookout.save(c)
+	note(c, deadSettled, switched(x.settled), !x.settled)
 	if !x.stocked {
 		c.Delete("Offers")
 		return
@@ -224,6 +227,9 @@ func (s *Entities) Trade(p *Player, e *entity.Entity) bool {
 
 func (x *Villager) show(s *Entities, e *entity.Entity) {
 	e.Set(s.known.villager, [3]int32{int32(x.Type), int32(x.Job), x.Trader.Level})
+	if x.settled {
+		s.mark(e, "Villager", "DATA_VILLAGER_DATA_FINALIZED", true)
+	}
 	x.rest(s, e)
 }
 

@@ -78,8 +78,8 @@ func (t *Terrain) Finder(b world.Blocks, lowest int32) *Finder {
 }
 
 // Find appends the way from one block to within reach blocks of another one, without its start. When there is none, the way
-// leads as close to the goal as it gets, and Find returns false. It looks at no more than visits places and goes no
-// farther than limit blocks.
+// leads as close to the goal as it gets, and Find returns false. It looks at no more than visits places, and the way is
+// shorter than limit blocks.
 func (f *Finder) Find(dst []geom.BlockPos, who *Walker, from, to geom.BlockPos, reach int32, limit float32, visits int) ([]geom.BlockPos, bool) {
 	f.who, f.origin, f.goal, f.reach, f.limit = who, from, to, reach, min(limit, farthest)
 	f.nodes, f.heap = f.nodes[:0], f.heap[:0]
@@ -107,11 +107,9 @@ func (f *Finder) Find(dst []geom.BlockPos, who *Walker, from, to geom.BlockPos, 
 			best = i
 			break
 		}
-		switch {
-		case n.walked >= f.limit:
-		case who.Free:
+		if who.Free {
 			f.drift(i)
-		default:
+		} else {
 			f.spread(i)
 		}
 	}
@@ -350,6 +348,9 @@ func (f *Finder) reached(from, to int32, length float32) {
 	}
 	if a.at.Y != b.at.Y {
 		length = distance(a.at, b.at)
+	}
+	if a.walked+length >= f.limit {
+		return
 	}
 	toll := a.toll + length + b.cost
 	if b.heaped != noNode && toll >= b.toll {

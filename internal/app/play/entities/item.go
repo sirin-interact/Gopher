@@ -18,7 +18,7 @@ const (
 
 	// NeverPicked is a delay after which nobody can pick an item up, however long it takes.
 	NeverPicked   = 32767
-	pickedAfter   = 10 // ticks, for what blocks drop
+	pickedAfter   = 10 // ticks, for what blocks and dead mobs drop
 	throwDelay    = 40
 	mergeMoving   = 2 // ticks between looks for equal items
 	mergeResting  = 40
@@ -403,7 +403,7 @@ func (s *Entities) scattered() geom.Vec3 {
 // Throw lets a player drop a stack that was taken out of its inventory already. It returns false when a plugin refuses: the
 // player gets the stack back then, as far as it has room.
 func (s *Entities) Throw(p *Player, st item.Stack) bool {
-	if st.Count <= 0 {
+	if st.Count <= 0 || p.left {
 		return false
 	}
 	e := s.throwItem(p.Entity, st)

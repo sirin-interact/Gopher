@@ -79,6 +79,7 @@ type Player struct {
 	coasting    bool             // still moving from a jump or a plugin's push
 	velocityDue bool             // the client has not been told yet
 	restY       float64          // downward speed between turns on the ground
+	sway        sway             // what the server alone knows of its speed
 	touched     touched          // by its spear
 	cushion     *float64         // height from which on a fall counts, after a push by its own wind charge
 	Blown       *Blown           // the last explosion that a fall can follow
@@ -105,6 +106,7 @@ type Player struct {
 	glided      int32     // ticks of its flight
 	flew        geom.Vec3 // in the last move of a flight, without up and down
 	keepsLevels bool      // when it respawns
+	left        bool      // or it leaves right now, so its file has all that it carried
 	legacy      Legacy
 	dying       bool
 	returns     bool // to life
@@ -213,7 +215,7 @@ func (s *Entities) Join(p *Player, at Place) {
 	_, p.mounted = p.data.Compound(rootVehicle)
 	s.enter(p.Entity, at.Level)
 	s.players = append(s.players, p)
-	s.byBody[p.ID] = p
+	s.byBody[p.ID], p.left = p, false
 	p.wear(s)
 }
 
@@ -222,7 +224,7 @@ func (s *Entities) Leave(p *Player) {
 	if s.byBody[p.ID] != p {
 		return
 	}
-	if alive(p.Entity) {
+	if p.left = true; alive(p.Entity) {
 		if e := s.roomOf(p.Entity).ents.ByID(p.line.hook); e != nil {
 			s.exit(e, entity.Discarded) // nothing moves here once nobody is near
 		}
@@ -492,6 +494,9 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		}
 		if alive(e) {
 			s.stand(s.roomOf(e), p)
+		}
+		if alive(e) && !ghost {
+			s.sways(s.roomOf(e), p)
 		}
 		if alive(e) {
 			s.cramp(s.roomOf(e), p)

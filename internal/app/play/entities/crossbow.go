@@ -198,11 +198,13 @@ func (s *Entities) rearm(e *entity.Entity, m *Mob, gear uint8, st item.Stack) {
 	})
 }
 
+const arrowLob = 0.2 // blocks that archers aim higher for each block to the target
+
 // sights returns from where and in which direction a being shoots at another one, so that an arrow gets there.
 func (s *Entities) sights(e *entity.Entity, m *Mob, o *entity.Entity) (at, way geom.Vec3) {
 	at = e.Body.Pos
 	at.Y += float64(m.eyes) - mouthGap
 	way = geom.Vec3{X: o.Body.Pos.X - e.Body.Pos.X, Y: o.Body.Pos.Y + float64(o.Body.Size.Height)/3 - at.Y, Z: o.Body.Pos.Z - e.Body.Pos.Z}
-	way.Y += math.Hypot(way.X, way.Z) * 0.2
+	way.Y += math.Hypot(way.X, way.Z) * arrowLob
 	return at, way
 }

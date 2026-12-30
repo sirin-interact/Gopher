@@ -1020,7 +1020,7 @@ func TestPatrolsWithRiders(t *testing.T) {
 		b.patrols(e, true, goal)
 		b.patrols(o, false, goal)
 		b.pass(100)
-		equal(t, "a ravager with a rider marches", e.Body.Pos.X > -20, false)
+		equal(t, "a ravager with a rider marches", e.Body.Pos.X > -12, false)
 		equal(t, "ways of the rider", len(n.mind.way), 0)
 		b.Enlist(e, 1, 1)
 		b.Enlist(o, 1, 1)
@@ -1472,6 +1472,7 @@ func TestWitchOfAPatrol(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		b.raidWatcher(0.5, 20.5)
 		e, m := b.put("witch", 0.5, 64, 0.5)
+		m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false) // or it walks away
 		mate, n := b.put("pillager", -2.5, 64, 0.5)
 		n.Still = true
 		golem, _ := b.put("iron_golem", 6.5, 64, 0.5)

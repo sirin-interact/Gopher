@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -83,6 +84,10 @@ func TestTrading(t *testing.T) {
 	if between(at, e.Body.Pos) > 0.01 {
 		t.Errorf("walks away from its customer to %v", e.Body.Pos)
 	}
+	b.quiet()
+	b.call(e, "ambient")
+	call, _ := last[*out.Sound](b.audience.near)
+	equal(t, "call while it trades", call != nil && call.Name == "minecraft:entity.villager.trade", true)
 	trade := func() {
 		o := &shop.trader.Offers[0]
 		o.Uses++
@@ -119,6 +124,7 @@ func TestVillagersTakeUpWork(t *testing.T) {
 	_, m := b.put("villager", 0.5, 64, 0.5)
 	x := m.Nature.(*Villager)
 	x.Job = b.data.ID(professions, noJob)
+	m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false) // or it walks away from its work
 	b.pass(jobEvery * 2)
 	equal(t, "without a workplace", x.Job, b.data.ID(professions, noJob))
 	b.blocks.Put(2, 64, 0, "composter")
@@ -157,6 +163,7 @@ func TestOthersDecideAboutTrades(t *testing.T) {
 	e, m := b.put("villager", 0.5, 64, 0.5)
 	x := m.Nature.(*Villager)
 	x.Job = b.data.ID(professions, noJob)
+	m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false) // or it walks away from its work
 	b.blocks.Put(2, 64, 0, "composter")
 	b.pass(jobEvery * 2)
 	equal(t, "a job that is refused", x.Job, b.data.ID(professions, noJob))

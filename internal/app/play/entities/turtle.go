@@ -86,7 +86,7 @@ func (x *Turtle) settles(at geom.BlockPos) { x.Home, x.homed = at, true }
 func turtleSound(m *Mob, sound string) (key.Key, float32, float32) {
 	switch sound {
 	case "ambient":
-		if m.fluids.Water > 0 {
+		if m.fluids.Water > 0 || m.Still {
 			return "", 0, 0
 		}
 		return "minecraft:entity.turtle.ambient_land", 1, 1

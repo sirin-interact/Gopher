@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -176,4 +177,32 @@ func TestArrowsCrossBorders(t *testing.T) {
 			t.Errorf("an arrow with a speed of %v got to %v", force, arrow.Body.Pos)
 		}
 	}
+}
+
+// TestWhoIsToBlameForShots: some shots without an owner are to blame themselves, and tridents hurt as always.
+func TestWhoIsToBlameForShots(t *testing.T) {
+	inUndeadLabs(t, "cow", func(t *testing.T, b *lab) {
+		for i, x := range []struct {
+			shot         string
+			hurts        float32
+			alone, shown bool
+		}{{"arrow", 3, true, true}, {"trident", 8, true, true}, {"small_fireball", 5, true, true}, {"snowball", 0, false, true}, {"wither_skull", 5, false, false}} {
+			cow, m := b.put("cow", float64(8*i)+0.5, 64, 0.5)
+			m.Still = true
+			ball := b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(x.shot)), At: geom.Vec3{X: cow.Body.Pos.X, Y: 65, Z: 3}, Way: geom.Vec3{Z: -1}, Force: 1.4})
+			if err := b.Rewrite(ball, b.Save(ball).Put("damage", 2.0)); err != nil {
+				t.Fatal(err)
+			}
+			health := m.Health
+			b.until("the "+x.shot+" hits", 20, func() bool { return len(b.audience.hits(cow)) > 0 })
+			hit, cause, direct := b.audience.hits(cow)[0], int32(-1), int32(-1)
+			if x.alone {
+				cause = int32(ball.ID)
+			}
+			if x.shown {
+				direct = int32(ball.ID)
+			}
+			equal(t, "the "+x.shot, [3]any{health - m.Health, hit.Cause, hit.Direct}, [3]any{x.hurts, cause, direct})
+		}
+	})
 }

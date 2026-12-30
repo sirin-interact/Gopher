@@ -49,7 +49,7 @@ func wanderingTrader(enemies *[]registry.ID) *species {
 		hooks: hooks{
 			keeps: func(m *Mob, at geom.Vec3) bool { return m.Nature.(*Trader).homely(at) },
 			wares: []key.Key{"minecraft:wandering_trader/buying", "minecraft:wandering_trader/uncommon", "minecraft:wandering_trader/common"},
-			stays: func(*Mob) bool { return true }, sound: traderVoice,
+			stays: func(*Mob) bool { return true },
 			// A player with its egg makes no baby.
 			uses: func(s *Entities, c *click) (done, swings bool) {
 				return s.ownEgg(c), false
@@ -102,13 +102,6 @@ func (x *Trader) renewed(was nature) nature {
 func (x *Trader) leavesIn() int32 { return x.Leaves }
 
 func (*Trader) show(*Entities, *entity.Entity) {}
-
-func traderVoice(m *Mob, sound string) (name key.Key, volume, pitch float32) {
-	if sound == "ambient" && shopOf(m).customer != 0 {
-		sound = "trade"
-	}
-	return key.Key("minecraft:entity.wandering_trader." + sound), 1, 1
-}
 
 func traderActs(t *thought) {
 	x, m := t.m.Nature.(*Trader), &t.m.mind

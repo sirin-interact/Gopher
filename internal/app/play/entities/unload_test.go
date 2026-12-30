@@ -29,6 +29,23 @@ func (b *lab) censusOf(c *nbt.Compound, seen map[entity.UUID]int) {
 	}
 }
 
+// TestNobodyThrowsWhatItsFileHas has a plugin that lets somebody who leaves throw something. Its file was written before.
+func TestNobodyThrowsWhatItsFileHas(t *testing.T) {
+	x := &doorman{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	asked := 0
+	x.goes = func(e *entity.Entity, _ Exit) {
+		if asked++; e == p.Entity {
+			equal(t, "throws", b.Throw(p, b.stack("stone", 3)), false)
+		}
+	}
+	equal(t, "before it leaves", b.Throw(p, b.stack("stone", 1)), true)
+	b.Leave(p)
+	equal(t, "asked", asked, 1)
+	equal(t, "items in the world", len(b.of("item")), 1)
+}
+
 // TestNobodyIsTwiceWhenAChunkGoes has a plugin that does something to all others while it hears that one of them goes with its chunk, or with
 // the player who rides it.
 func TestNobodyIsTwiceWhenAChunkGoes(t *testing.T) {
