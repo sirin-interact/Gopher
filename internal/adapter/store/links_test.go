@@ -83,11 +83,13 @@ func TestLinksInWorlds(t *testing.T) {
 			if content, err := os.ReadFile(other); err != nil || string(content) != mine {
 				t.Errorf("version %d, %s: the other file is now %q, %v", version, name, content, err)
 			}
-			must(t, os.Remove(other))
-			must(t, os.Mkdir(other, 0o755))
 			if name != "DIM-1" && name != "players/data" {
 				continue
 			}
+			must(t, os.Remove(link))
+			must(t, os.Remove(other))
+			must(t, os.Mkdir(other, 0o755))
+			must(t, os.Symlink(other, link)) // Windows tells links to folders from those to files
 			must(t, os.WriteFile(filepath.Join(top, LinksFile), []byte(other), 0o644))
 			o.Links = ReadLinks(log.Logger{}, top)
 			openLevel(t, o)
