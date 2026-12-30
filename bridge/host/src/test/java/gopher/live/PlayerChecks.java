@@ -336,6 +336,20 @@ final class PlayerChecks {
         holds(alice.isSleepingIgnored(), "need not sleep");
     }
 
+    public static void playerInputIsAValue() {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        core.keys(id, 1 | 4 | 16 | 64);
+        var first = alice.getCurrentInput();
+        holds(first.isForward() && first.isLeft() && first.isJump() && first.isSprint(), "keys pressed");
+        holds(!first.isBackward() && !first.isRight() && !first.isSneak(), "keys released");
+        core.keys(id, 2 | 8 | 32);
+        var other = alice.getCurrentInput();
+        holds(other.isBackward() && other.isRight() && other.isSneak(), "new input");
+        holds(!other.isJump() && first.isJump() && !first.isSneak(), "held input did not change");
+        core.keys(id, 0);
+    }
+
     public static void playersTravel() {
         Player alice = player("Alice");
         Location nether = new Location(Bukkit.getWorld("world_nether"), 1, 70, 1);
