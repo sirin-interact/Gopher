@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -43,11 +44,16 @@ func eachVersion(t *testing.T, f func(*testing.T, *game, *Commands)) {
 			if env.Lang, err = command.ParseLang(messages, renames); err != nil {
 				t.Fatal(err)
 			}
-			env.Marks, env.Interests = &badges{game: g}, nowhere{}
+			env.Marks, env.Interests, env.Painter = &badges{game: g}, nowhere{}, brush{}
 			f(t, g, New(env))
 		})
 	}
 }
+
+// brush paints nothing.
+type brush struct{}
+
+func (brush) Paint(_ *tick.Level, _ port.Painting, done func(error)) { done(ErrNoRoom) }
 
 // nowhere has no points of interest.
 type nowhere struct{}

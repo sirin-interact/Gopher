@@ -354,7 +354,7 @@ func (l *Level) info(main *nbt.Compound, dims []*world.Dimension, seed int64) (*
 		}
 	}
 	i.Spawn, i.SpawnRot = spawnIn(source)
-	i.Difficulty, i.Hardcore = l.difficultyIn(source)
+	i.Difficulty, i.Hardcore, i.Locked = l.difficultyIn(source)
 	return i, nil
 }
 
@@ -455,7 +455,7 @@ func (l *Level) describe(data *nbt.Compound, info *port.LevelInfo) {
 	}
 	putSpawn(spawn, info)
 	if l.layout.old {
-		data.Put("Difficulty", int8(info.Difficulty)).PutBool("hardcore", info.Hardcore)
+		data.Put("Difficulty", int8(info.Difficulty)).PutBool("hardcore", info.Hardcore).PutBool("DifficultyLocked", info.Locked)
 		return
 	}
 	putDifficulty(data, info)
@@ -469,10 +469,10 @@ func putSpawn(spawn *nbt.Compound, info *port.LevelInfo) {
 func putDifficulty(data *nbt.Compound, info *port.LevelInfo) {
 	settings, _ := data.Compound("difficulty_settings")
 	if settings == nil {
-		settings = nbt.NewCompound().PutBool("locked", false)
+		settings = nbt.NewCompound()
 		data.Put("difficulty_settings", settings)
 	}
-	settings.Put("difficulty", difficulties[info.Difficulty]).PutBool("hardcore", info.Hardcore)
+	settings.Put("difficulty", difficulties[info.Difficulty]).PutBool("hardcore", info.Hardcore).PutBool("locked", info.Locked)
 }
 
 // savedOverrides returns nil for a damaged file, because level.dat has the same.

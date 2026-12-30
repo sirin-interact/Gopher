@@ -2,10 +2,12 @@ package helper
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -507,6 +509,40 @@ func TestSavedChunksLeaveOurFiles(t *testing.T) {
 	})
 }
 
+// TestWorldFromABackup puts an older copy of the world in the place of one that has more land, and keeps our own files.
+func TestWorldFromABackup(t *testing.T) {
+	oldestAndNewest(t, func(t *testing.T, e edition) {
+		dir, own := t.TempDir(), t.TempDir()
+		d := dimension(t, e.data, "minecraft:overworld")
+		make := func(places []geom.ChunkPos) {
+			t.Helper()
+			saved := e.store(t, dir, nil)
+			h := e.helper(t, func(o *Options) { o.Dir = own })
+			e.open(t, h, dir)
+			var images []*world.Image
+			e.generate(t, h, d, places, 4, func(c *world.Column, _ []*nbt.Compound) { images = append(images, saved.Freeze(c, nil)) })
+			must(t, saved.Save(t.Context(), images))
+			must(t, saved.Close())
+			must(t, h.Close())
+		}
+		at := func(x int32) (list []geom.ChunkPos) {
+			for i := range int32(16) {
+				list = append(list, geom.ChunkPos{X: x + i%4, Z: i / 4})
+			}
+			return list
+		}
+		make(at(0))
+		backup := t.TempDir()
+		must(t, os.CopyFS(backup, os.DirFS(dir)))
+		make(at(4))
+		make(at(8))
+		must(t, os.RemoveAll(dir))
+		must(t, os.CopyFS(dir, os.DirFS(backup)))
+		make(at(4))
+		make(at(8))
+	})
+}
+
 // TestFinishedChunksInOurFilesAreMadeAgain has what the first alpha could leave there. Their place stayed empty for ever.
 func TestFinishedChunksInOurFilesAreMadeAgain(t *testing.T) {
 	eachEdition(t, func(t *testing.T, e edition) {
@@ -574,6 +610,153 @@ func TestDamagedNeighboursStopNobody(t *testing.T) {
 		c.Release()
 		if after, err := os.ReadFile(name); err != nil || !bytes.Equal(after, content) {
 			t.Error("the damaged file has changed")
+		}
+	})
+}
+
+// oddChunk makes land with a chunk at 2 1 that is well-formed and yet none that the game would write.
+type oddChunk struct {
+	t       *testing.T
+	e       edition
+	folder  string
+	name    string
+	content []byte
+	raw     []byte
+}
+
+func (e edition) oddChunk(t *testing.T) *oddChunk {
+	t.Helper()
+	const dim = key.Key("minecraft:overworld")
+	o := &oddChunk{t: t, e: e, folder: e.reference(t, threads, dim, square(3))}
+	saved, d := e.store(t, o.folder, nil), dimension(t, e.data, dim)
+	must(t, saved.Save(t.Context(), []*world.Image{saved.Freeze(load(t, saved, d, geom.ChunkPos{X: 2, Z: 1}), nil)})) // with the usual compression
+	must(t, saved.Close())
+	o.name = filepath.Join(e.folder(o.folder, dim), "region", "r.0.0.mca")
+	var err error
+	o.content, err = os.ReadFile(o.name)
+	must(t, err)
+	at, n := int(binary.BigEndian.Uint32(o.content[4*(2+32):])>>8)*4096, int(o.content[4*(2+32)+3])
+	r, err := zlib.NewReader(bytes.NewReader(o.content[at+5 : at+n*4096]))
+	must(t, err)
+	o.raw, err = io.ReadAll(r)
+	must(t, err)
+	return o
+}
+
+// change writes the chunk with other data.
+func (o *oddChunk) change(change func(c *nbt.Compound)) {
+	o.t.Helper()
+	_, c, err := nbt.Decode(o.raw)
+	must(o.t, err)
+	change(c)
+	var packed bytes.Buffer
+	w := zlib.NewWriter(&packed)
+	_, _ = w.Write(nbt.Encode(nil, "", c))
+	must(o.t, w.Close())
+	fill := func(b []byte) []byte { return append(b, make([]byte, (4096-len(b)%4096)%4096)...) }
+	b := fill(bytes.Clone(o.content))
+	binary.BigEndian.PutUint32(b[4*(2+32):], uint32(len(b)/4096<<8|(packed.Len()+5+4095)/4096))
+	b = append(append(binary.BigEndian.AppendUint32(b, uint32(packed.Len()+1)), 2), packed.Bytes()...)
+	must(o.t, os.WriteFile(o.name, fill(b), 0o644))
+}
+
+func TestOddNeighboursStopNobody(t *testing.T) {
+	oddities := map[string]func(c *nbt.Compound){
+		"no version": func(c *nbt.Compound) { c.Delete("DataVersion") },
+		"unknown status": func(c *nbt.Compound) {
+			if c.Has("status") {
+				c.Put("status", "minecraft:stone")
+			} else {
+				c.Put("Status", "minecraft:stone") // before 26.4
+			}
+		},
+		"broken sections": func(c *nbt.Compound) {
+			c.Put("sections", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("Y", int8(1)).Put("block_states", "x")))
+		},
+		"empty": func(c *nbt.Compound) { *c = *nbt.NewCompound() },
+	}
+	oldestAndNewest(t, func(t *testing.T, e edition) {
+		odd := e.oddChunk(t)
+		for what, change := range oddities {
+			odd.change(change)
+			starts := 0
+			h := e.helper(t, func(o *Options) {
+				run := o.Runtime
+				o.Runtime = func(ctx context.Context) (Runtime, error) {
+					starts++
+					return run(ctx)
+				}
+			})
+			e.open(t, h, odd.folder)
+			begun := time.Now()
+			for x := range int32(2) {
+				made, _, err := h.Generate(t.Context(), dimension(t, e.data, "minecraft:overworld"), geom.ChunkPos{X: 3 - x, Z: 1})
+				if took := time.Since(begun); starts != 1 || took > time.Minute || err != nil && (x == 0 || !strings.Contains(err.Error(), "finished already")) {
+					t.Errorf("%s: %d: %v after %d starts and %v", what, 3-x, err, starts, took)
+				} else if made != nil {
+					made.Release()
+				}
+			}
+			must(t, h.Close())
+		}
+	})
+}
+
+// TestBadNeighboursCostNothing makes land next to a chunk from a file that somebody has renamed, and next to one that nobody can read.
+// The game itself would write a report about the whole machine whenever it reads one, which takes seconds.
+func TestBadNeighboursCostNothing(t *testing.T) {
+	oldestAndNewest(t, func(t *testing.T, e edition) {
+		odd := e.oddChunk(t)
+		for what, spoil := range map[string]func(){
+			"misplaced": func() { odd.change(func(c *nbt.Compound) { c.Put("xPos", int32(77)) }) },
+			"damaged": func() {
+				b, at := bytes.Clone(odd.content), int(binary.BigEndian.Uint32(odd.content[4*(2+32):])>>8)*4096
+				copy(b[at+100:], make([]byte, 512))
+				must(t, os.WriteFile(odd.name, b, 0o644))
+			},
+		} {
+			spoil()
+			dir := t.TempDir()
+			h := e.helper(t, func(o *Options) { o.Dir = dir })
+			e.open(t, h, odd.folder)
+			c, _, err := h.Generate(t.Context(), dimension(t, e.data, "minecraft:overworld"), geom.ChunkPos{X: 3, Z: 1})
+			must(t, err)
+			c.Release()
+			must(t, h.Close())
+			must(t, filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+				if err == nil && strings.HasSuffix(path, ".txt") {
+					t.Errorf("%s: there is a report %s", what, path)
+				}
+				return err
+			}))
+		}
+	})
+}
+
+// TestOddChunksAreUpgraded has chunks of today that say they are older.
+func TestOddChunksAreUpgraded(t *testing.T) {
+	oldestAndNewest(t, func(t *testing.T, e edition) {
+		odd := e.oddChunk(t)
+		h := e.helper(t, nil)
+		e.open(t, h, odd.folder)
+		for _, version := range []any{nil, int32(0), int32(1000), int32(1343), int32(1500), int32(2000), int32(2842), int32(3000), "x"} {
+			odd.change(func(c *nbt.Compound) {
+				if c.Delete("DataVersion"); version != nil {
+					c.Put("DataVersion", version)
+				}
+			})
+			s := e.store(t, odd.folder, h)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			begun := time.Now()
+			c, _, err := s.Load(ctx, dimension(t, e.data, "minecraft:overworld"), geom.ChunkPos{X: 2, Z: 1})
+			if c == nil || err != nil {
+				t.Errorf("version %v: %v after %v", version, err, time.Since(begun))
+			}
+			cancel()
+			if c != nil {
+				c.Release()
+			}
+			must(t, s.Close())
 		}
 	})
 }

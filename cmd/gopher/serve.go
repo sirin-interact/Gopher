@@ -73,6 +73,7 @@ type site struct {
 	host       *pluginhost.Host // nil without plugins
 	flags      []string         // for its JVM
 	packets    *rawpipe.Hub     // nil without plugins
+	directory  *auth.Directory  // of the service with the accounts
 	chatKeys   *auth.Keys       // nil when nobody has an account
 	game       *game.Game       // belongs to the tick goroutine
 	running    atomic.Bool      // ticks have begun
@@ -89,7 +90,8 @@ type site struct {
 
 // serve runs the server until it is told to stop and returns the exit code.
 func serve(line cli.Line, settings *config.Config, agreed, plugins bool, t *terminal) (code int, err error) {
-	s := &site{line: line, settings: settings, agreed: agreed, terminal: t, log: t.logger}
+	s := &site{line: line, settings: settings, agreed: agreed, terminal: t, log: t.logger,
+		directory: &auth.Directory{Client: sessionClient(auth.NewMojang().Client), Elsewhere: auth.Elsewhere(line.Accounts)}}
 	s.current.Store(settings)
 	s.returning.Store(&comeback{settings.RestartScript, settings.RestartOnCrash})
 	warnAbout(settings, s.log)

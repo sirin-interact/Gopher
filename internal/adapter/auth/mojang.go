@@ -17,18 +17,18 @@ import (
 )
 
 const (
-	hasJoined       = "https://sessionserver.mojang.com/session/minecraft/hasJoined"
 	sessionTimeout  = 15 * time.Second
 	sessionMaxReply = 1 << 20
 	sessionMaxIdle  = 32
 	sessionPing     = 5 * time.Second
 )
 
-// Mojang asks the session service whether the player joined with a genuine account.
+// Mojang asks the session service, or another one with the same interface, whether the player joined with a genuine account.
 type Mojang struct {
 	Client    *http.Client
-	CheckAddr bool      // the player must have logged in from the address that connects
-	Down      text.Text // replaces vanilla's message for an outage when it is set
+	Directory *Directory // nil for the services of Mojang
+	CheckAddr bool       // the player must have logged in from the address that connects
+	Down      text.Text  // replaces vanilla's message for an outage when it is set
 }
 
 var _ port.Auth = (*Mojang)(nil)
@@ -75,7 +75,14 @@ func (m *Mojang) Verify(ctx context.Context, name, serverID string, addr netip.A
 
 // ask returns nil when the service does not know the session.
 func (m *Mojang) ask(ctx context.Context, query url.Values) (*joined, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, hasJoined+"?"+query.Encode(), nil)
+	at := mojang
+	if m.Directory != nil {
+		var err error
+		if at, err = m.Directory.Services(ctx); err != nil {
+			return nil, err
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, at.Joined+"?"+query.Encode(), nil)
 	if err != nil {
 		return nil, err
 	}

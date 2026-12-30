@@ -69,6 +69,8 @@ func Start(addr string) (*Service, error) {
 	mux.HandleFunc("POST "+joinPath, s.join)
 	mux.HandleFunc("GET "+hasJoinedPath, s.hasJoined)
 	mux.HandleFunc("GET "+keysPath, s.keys)
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "{}") }) // for authlib-injector
+	mux.HandleFunc("GET /sessionserver"+hasJoinedPath, s.hasJoined)
 	s.server = http.Server{Handler: mux, ReadHeaderTimeout: timeout}
 	go s.server.Serve(l)
 	return s, nil

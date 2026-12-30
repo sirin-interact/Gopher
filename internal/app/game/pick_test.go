@@ -215,6 +215,21 @@ func TestModeKeysOfEveryVersion(t *testing.T) {
 		if last[*out.Difficulty](a).Level != 3 {
 			t.Error("the difficulty stays")
 		}
+		b.push(in.LockDifficulty{On: true})
+		b.settle()
+		a.push(in.ChooseDifficulty{Difficulty: 2}, in.LockDifficulty{On: true}, in.ChooseDifficulty{Difficulty: 1})
+		a.settle()
+		b.settle()
+		for _, c := range []*client{a, b} {
+			if m := last[*out.Difficulty](c); m.Level != 2 || !m.Locked {
+				t.Errorf("%s sees the locked difficulty %+v", c.name, m)
+			}
+		}
+		r.must("difficulty easy")
+		a.settle()
+		if m := last[*out.Difficulty](a); m.Level != 1 || !m.Locked {
+			t.Errorf("after the command the difficulty is %+v", m)
+		}
 		r.must("tp Bob ~30 ~5 ~")
 		b.settle()
 		a.push(in.Visit{Who: idOf("Bob")})

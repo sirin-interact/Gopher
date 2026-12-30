@@ -203,6 +203,18 @@ func TestMistakes(t *testing.T) {
 	}
 }
 
+func TestAccounts(t *testing.T) {
+	l := parse(t, "java -Dminecraft.api.env=custom -Dminecraft.api.session.host=https://s -Dminecraft.api.services.host=https://v "+
+		"-Dminecraft.api.profiles.host=https://p -Dminecraft.api.discovery.host=https://d -javaagent:libs/other.jar=x -jar paper.jar")
+	if want := (Accounts{Session: "https://s", Services: "https://v", Profiles: "https://p", Discovery: "https://d"}); l.Accounts != want || len(l.JVM) != 6 {
+		t.Errorf("got %+v, %q", l.Accounts, l.JVM)
+	}
+	l = parse(t, "java -javaagent:libs/authlib-injector-1.2.5.jar=https://skins.example/api/yggdrasil -jar paper.jar")
+	if want := (Accounts{Agent: "https://skins.example/api/yggdrasil"}); l.Accounts != want || len(l.JVM) != 1 {
+		t.Errorf("got %+v, %q", l.Accounts, l.JVM)
+	}
+}
+
 func TestArgumentFiles(t *testing.T) {
 	name := filepath.Join(t.TempDir(), "user_jvm_args.txt")
 	write := func(content string) {
