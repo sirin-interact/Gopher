@@ -38,12 +38,13 @@ type raid struct {
 	heroes   []entity.UUID
 
 	// The rest is found again after a restart.
-	why   Ending // it was stopped, "" when it has run its course
-	alive []*entity.Entity
-	site  *geom.BlockPos // where the next wave comes
-	low   float32        // least share of the health of this wave so far
-	bar   bar
-	arena arena
+	why    Ending // it was stopped, "" when it has run its course
+	chosen bool   // a plugin has said how many waves there are
+	alive  []*entity.Entity
+	site   *geom.BlockPos // where the next wave comes
+	low    float32        // least share of the health of this wave so far
+	bar    bar
+	arena  arena
 }
 
 const (
@@ -182,7 +183,7 @@ func (s *Service) moveRaid(l *land, r *raid) {
 		}
 		return
 	}
-	if r.spawned == 0 || r.groups <= 0 {
+	if r.spawned == 0 && !r.chosen || r.groups <= 0 {
 		r.groups = raidGroups[difficulty]
 	}
 	switch {

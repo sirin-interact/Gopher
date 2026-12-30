@@ -134,6 +134,10 @@ func (c *client) Send(m out.Message) {
 		has.Value = x.Value
 	case x.Op == barTitle:
 		has.Title = x.Title
+	case x.Op == barStyle:
+		has.Color, has.Style = x.Color, x.Style
+	case x.Op == barFlags:
+		has.Flags = x.Flags
 	}
 	if !(x.Value >= 0 && x.Value <= 1) {
 		c.b.t.Errorf("a bar shows %v", x.Value)
@@ -259,6 +263,7 @@ type recorder struct {
 	refuse func(call string) bool // nil refuses nothing
 	// meddle may change what is asked, such as *entities.Hit, and the world. e may be nil.
 	meddle func(call string, e *entity.Entity, about any)
+	hears  entities.Frequent
 }
 
 func (r *recorder) ask(e *entity.Entity, about any, call string, more ...any) bool {

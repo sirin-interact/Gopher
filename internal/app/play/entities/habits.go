@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -38,6 +39,13 @@ func (Quiet) Fuming(_, _ *entity.Entity, _ int32, _ *int32) bool       { return 
 func (Quiet) Roosting(*entity.Entity, bool) bool                       { return true }
 func (Quiet) Shivering(*entity.Entity, bool) bool                      { return true }
 func (Quiet) Phasing(*entity.Entity, uint8, *uint8) bool               { return true }
+
+// AskMove is for beings that somebody else moves. It asks whether e may go to where Next is, and may change that.
+func (s *Entities) AskMove(l *tick.Level, e *entity.Entity) {
+	if s.hears&Moves != 0 {
+		s.askMove(l, e)
+	}
+}
 
 const savedTamed = "Gopher.Tame" // files of the game only know an owner
 

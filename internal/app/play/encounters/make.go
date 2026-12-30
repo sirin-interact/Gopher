@@ -57,12 +57,16 @@ func (s *Service) silent(e *entity.Entity) bool {
 	return silent
 }
 
-// move gives an entity a new body. It stays where it is and returns false when nothing runs there.
+// move gives an entity a new body unless somebody objects. It stays where it is and returns false when nothing runs there, or when it is gone.
 func (s *Service) move(l *land, e *entity.Entity, b entity.Body) bool {
-	if !s.active(l, b.Pos) {
+	if !s.here(l, e) || !s.active(l, b.Pos) {
 		return false
 	}
-	e.Body, e.Next = b, b
+	e.Next = b
+	if s.env.Entities().AskMove(l.Level, e); !s.here(l, e) {
+		return false
+	}
+	e.Body = e.Next
 	l.ents.Moved(e)
 	return true
 }

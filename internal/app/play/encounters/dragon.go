@@ -151,7 +151,9 @@ func (s *Service) leadDragon(l *land, e *entity.Entity, m *dragonMind) {
 	if s.healDragon(l, e, m, phase); !s.lives(l, e) || dragonPhase(e) != phase {
 		return
 	}
-	s.thinkDragon(l, e, m, phase)
+	if s.thinkDragon(l, e, m, phase); !s.here(l, e) {
+		return
+	}
 	if s.touchDragon(l, e, dragonPhase(e)); s.lives(l, e) {
 		s.crashDragon(l, e)
 	}
