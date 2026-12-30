@@ -105,6 +105,7 @@ public final class Relinker {
     private static final ClassDesc BRIDGES = ClassDesc.of("gopher.nms.Bridges");
     private static final ClassDesc HANDLES = ClassDesc.of("gopher.nms.Handles");
     private static final ClassDesc REFLECTIONS = descOf(Reflections.class);
+    private static final ClassDesc MODERN_REFLECTIONS = descOf(Reflections.Modern.class);
     private static final ClassDesc WHOLE_SERVER = descOf(WholeServer.class);
     private static final MethodTypeDesc CONVERSION = MethodTypeDesc.of(CD_Object, CD_Object, CD_Class);
 
@@ -123,6 +124,8 @@ public final class Relinker {
     private boolean foreign;
     /** Whether the names of Spigot are also found by those who look for them while they run. All plugins do on Paper. */
     private final boolean searches;
+    /** Whether the plugin says that it uses the names of today. */
+    private final boolean modern;
     /** Whether the plugin has names that nobody can translate here. */
     private boolean untranslated;
 
@@ -144,6 +147,7 @@ public final class Relinker {
         legacy = versionless && !namesNewMaterial();
         searches = hasInternals && SpigotNames.mayExist();
         foreign = hasInternals && isForeign();
+        modern = !foreign;
         LinkReport first = scan();
         if (foreign) {
             readNames();
@@ -766,7 +770,7 @@ public final class Relinker {
         }
     }
 
-    private static boolean lookUp(CodeBuilder code, InvokeInstruction call, ClassDesc self) {
+    private boolean lookUp(CodeBuilder code, InvokeInstruction call, ClassDesc self) {
         String name = call.name().stringValue();
         MethodTypeDesc type = call.typeSymbol();
         if (Reflections.needsCaller(name, type.descriptorString())) {
@@ -775,7 +779,7 @@ public final class Relinker {
         } else if (call.opcode() != Opcode.INVOKESTATIC) {
             type = type.insertParameterTypes(0, call.owner().asSymbol());
         }
-        code.invokestatic(REFLECTIONS, name, type);
+        code.invokestatic(modern && Reflections.findsClass(name) ? MODERN_REFLECTIONS : REFLECTIONS, name, type);
         return true;
     }
 
