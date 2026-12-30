@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -277,31 +278,55 @@ func isPlayer(e *entity.Entity) bool {
 // they ride.
 func (s *Entities) SaveChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 	var list []*nbt.Compound
-	most, count := s.rooms[l.Index].saved, map[registry.ID]int32{}
+	count := map[registry.ID]int32{}
 	for _, e := range l.Ents.InChunk(p) {
-		if limit, limited := most[e.Type]; limited {
-			if count[e.Type]++; count[e.Type] > limit {
-				continue
-			}
-		}
-		if hasEntry(l, e) && !Fleeting(e) && !carried(e) {
-			c := s.Save(e)
-			if s.rooms[l.Index].set.StrayPearls && s.Types.Info(e.Type).Class == pearlClass {
-				c.Delete("Owner")
-			}
-			list = append(list, c)
+		if hasEntry(l, e) && !Fleeting(e) && !carried(e) && s.roomFor(l, e.Type, count) {
+			list = append(list, s.strayed(l, e, s.Save(e)))
 		}
 	}
 	return list
 }
 
-// UnloadChunk takes everything but the players out of the level.
-func (s *Entities) UnloadChunk(l *tick.Level, p geom.ChunkPos) {
-	for _, e := range slices.Clone(l.Ents.InChunk(p)) {
-		if alive(e) && hasEntry(l, e) {
-			s.unload(e)
+// roomFor reports whether the file of a chunk takes another entity of a type, and counts it.
+func (s *Entities) roomFor(l *tick.Level, kind registry.ID, count map[registry.ID]int32) bool {
+	limit, limited := s.rooms[l.Index].saved[kind]
+	if limited {
+		count[kind]++
+	}
+	return !limited || count[kind] <= limit
+}
+
+// strayed takes the owner out of a saved pearl that does not come back with its player.
+func (s *Entities) strayed(l *tick.Level, e *entity.Entity, c *nbt.Compound) *nbt.Compound {
+	if s.rooms[l.Index].set.StrayPearls && s.Types.Info(e.Type).Class == pearlClass {
+		c.Delete("Owner")
+	}
+	return c
+}
+
+const mostRounds = 8 // of beings that others put into a chunk while it goes
+
+// UnloadChunk takes everything but the players out of the level, and returns what SaveChunk would. Whoever hears that something goes may still
+// change it, or send away what has not gone yet. That is not in the result then.
+func (s *Entities) UnloadChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
+	var list []*nbt.Compound
+	count := map[registry.ID]int32{}
+	for range mostRounds {
+		left := false
+		for _, e := range slices.Clone(l.Ents.InChunk(p)) {
+			if _, here := slices.BinarySearchFunc(l.Ents.InChunk(p), e.ID, func(o *entity.Entity, id entity.ID) int { return cmp.Compare(o.ID, id) }); !here || !hasEntry(l, e) {
+				continue
+			}
+			left = true
+			if c := s.unload(e); c != nil && s.roomFor(l, e.Type, count) {
+				list = append(list, s.strayed(l, e, c))
+			}
+		}
+		if !left {
+			break
 		}
 	}
+	return list
 }
 
 // hasEntry reports whether an entity is saved on its own. Riders of players are, because players are not saved with chunks.
@@ -313,11 +338,34 @@ func hasEntry(l *tick.Level, e *entity.Entity) bool {
 	return v == nil || isPlayer(v)
 }
 
-func (s *Entities) unload(e *entity.Entity) {
-	for _, id := range e.Riders {
-		if o := s.roomOf(e).ents.ByID(id); o != nil && !isPlayer(o) {
-			s.unload(o)
+// unload takes an entity and all that rides on it out of its level, and returns what its file gets. That is nil for what does not last, and
+// for what somebody sends elsewhere who hears of it.
+func (s *Entities) unload(e *entity.Entity) *nbt.Compound {
+	r := s.roomOf(e)
+	if !s.tellExit(e, r.Level, entity.Unloaded, PutAway) {
+		return nil
+	}
+	n := len(s.going)
+	s.going = append(s.going, departure{e.ID, entity.Unloaded}) // or it could go elsewhere while its riders are asked
+	var riders []*nbt.Compound
+	for _, id := range slices.Clone(e.Riders) {
+		if o := r.ents.ByID(id); o != nil && o.Vehicle == e.ID && !isPlayer(o) {
+			if c := s.unload(o); c != nil {
+				riders = append(riders, c)
+			}
 		}
 	}
-	s.exit(e, entity.Unloaded)
+	var c *nbt.Compound
+	if !Fleeting(e) && !carried(e) {
+		if c = s.Save(e); len(riders) > 0 {
+			list := nbt.NewList(nbt.CompoundKind)
+			for _, x := range slices.AppendSeq(riders, compounds(first(c.List(passengers)))) {
+				list.Append(x)
+			}
+			c.Put(passengers, list)
+		}
+	}
+	s.going = s.going[:n]
+	s.remove(e, entity.Unloaded)
+	return c
 }

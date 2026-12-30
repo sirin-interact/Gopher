@@ -106,12 +106,15 @@ func (s *Entities) exit(e *entity.Entity, why entity.Removal) { s.exitAs(e, why,
 
 // exitAs is exit for something else than the usual reason.
 func (s *Entities) exitAs(e *entity.Entity, why entity.Removal, as Exit) {
-	if d := s.departs(e); d != nil && d.why == entity.Unloaded {
-		why = d.why // its file has everything that it carries
+	if d := s.departs(e); d != nil && d.why == entity.Unloaded && as != Taken && as != Merged {
+		return // its file gets everything that it carries
 	}
-	if !s.tellExit(e, s.Level(e), why, as) {
-		return
+	if s.tellExit(e, s.Level(e), why, as) {
+		s.remove(e, why)
 	}
+}
+
+func (s *Entities) remove(e *entity.Entity, why entity.Removal) {
 	r := s.roomOf(e)
 	s.letGo(r, e)
 	r.ents.Remove(e.ID, why)
@@ -133,8 +136,15 @@ func (s *Entities) exitAs(e *entity.Entity, why entity.Removal, as Exit) {
 
 // leaves reports whether others hear right now that an entity goes. It goes nowhere else then, or there would be two of it.
 func (s *Entities) leaves(e *entity.Entity) bool {
-	return !isPlayer(e) && s.departs(e) != nil
+	if isPlayer(e) {
+		return false
+	}
+	r := s.roomOf(e)
+	return s.departs(e) != nil || r != nil && r.held
 }
+
+// Hold keeps everybody but the players in a level, or lets them go again.
+func (s *Entities) Hold(l *tick.Level, on bool) { s.rooms[l.Index].held = on }
 
 type departure struct {
 	id  entity.ID
