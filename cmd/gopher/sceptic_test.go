@@ -33,6 +33,13 @@ func testSceptic(t *testing.T, version string) {
 	k.args = hostOptions
 	dir := k.pluginFolder(t, "level-type=flat\ngenerate-structures=false\ndifficulty=normal\nview-distance=4\nsimulation-distance=4\nspawn-protection=0\n", jar)
 	r := k.start(t, dir)
+	t.Cleanup(func() {
+		reports, _ := filepath.Glob(filepath.Join(dir, ".gopher", "crash", "*"))
+		for _, name := range reports {
+			report, _ := os.ReadFile(name)
+			t.Logf("%s:\n%s", name, report)
+		}
+	})
 	for _, line := range []string{"gamerule spawn_mobs false", "gamerule immediate_respawn true", "setworldspawn 0 -60 0"} {
 		r.command("minecraft:" + line)
 	}
