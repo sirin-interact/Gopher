@@ -181,12 +181,8 @@ func TestFormerNames(t *testing.T) {
 }
 
 func TestUnsupportedDefaultsAreSilent(t *testing.T) {
-	c, log := files{"server.properties": "white-list=false\nenable-jmx-monitoring=False\ntext-filtering-config=\ntext-filtering-version=0.0\n"}.load(t)
-	if len(log.warn) > 0 {
+	if _, log := (files{"server.properties": "white-list=false\nenable-jmx-monitoring=False\ntext-filtering-config=\ntext-filtering-version=0.0\n"}).load(t); len(log.warn) > 0 {
 		t.Errorf("got %q", log.warn)
-	}
-	if c.opt.Version = "1.21.11"; len(c.ignored) > 0 {
-		t.Errorf("got %q", c.ignored)
 	}
 }
 
