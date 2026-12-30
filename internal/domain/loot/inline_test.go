@@ -506,6 +506,7 @@ func TestWhatIsGiven(t *testing.T) {
 	l := inlineTables(t)
 	itemtest.Files(l.items.Data, map[string]string{
 		"data/test/loot_table/score.json":  `{"pools":[{"rolls":` + strings.NewReplacer("type:", `"type":`, "target:", `"target":`, "score:", `"score":`, "fallback:", `"fallback":`).Replace(score) + `,"entries":[]}]}`,
+		"data/test/loot_table/odd.json":    `{"pools":[{"rolls":1,"entries":[{"type":"item","name":"apple","functions":[{"function":"other:unknown"}]}]}]}`,
 		"data/test/slot_source/block.json": `{"type":"slot_range","source":"block_entity","slots":"container.0"}`,
 		"data/test/predicate/killed.json":  `{"type":"killed_by_player"}`,
 		"data/test/predicate/either.json":  `{"type":"any_of","terms":["test:killed",{"type":"weather_check"}]}`,
@@ -591,6 +592,9 @@ func TestWhatIsGiven(t *testing.T) {
 		if err := x.read("origin", "this_entity", "attacking_entity", "tool", "block_entity"); err != nil {
 			t.Errorf("%s: %v when all of it is given", name, err)
 		}
+	}
+	if _, err := l.Read(key.Key("test:odd"), "origin"); err != nil {
+		t.Errorf("a table with something unknown, which is left out: %v", err)
 	}
 }
 

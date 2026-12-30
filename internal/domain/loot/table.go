@@ -65,6 +65,7 @@ type parser struct {
 	files        int      // read as parts of others
 	within       string   // the file, "" for what a command writes out
 	given        []string // what a document may ask for, nil for anything
+	lacks        *error   // the first thing that it asks for all the same
 }
 
 // noLoot is the name of a table without a file, for beings and chests that shall have nothing.

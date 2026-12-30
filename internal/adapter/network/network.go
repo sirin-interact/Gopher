@@ -112,18 +112,17 @@ type Network struct {
 	mail        mail
 	throttle    throttle
 	quota       quota
-	strangers   strangers
+	logins      places
 
 	lastID  atomic.Uint32
 	open    atomic.Int64
-	logins  atomic.Int32
 	warned  atomic.Int64 // when the next warning about refused connections may come
 	running sync.WaitGroup
 
 	beatInterval, stallLimit, closeLimit, lingerTime, loginLimit time.Duration
 	maxBacklog                                                   int
 	mostOpen                                                     int64
-	mostLogins                                                   int32
+	mostLogins                                                   int
 }
 
 var _ port.Network = (*Network)(nil)
@@ -230,8 +229,10 @@ func (n *Network) Serve(ctx context.Context, door port.Door) error {
 			n.warnSeldom("%d connections are open, so new ones are refused. The system allows this server too few open files for more", n.mostOpen)
 			continue
 		}
-		if n.logins.Add(1) > n.mostLogins && !n.strangers.makeRoom() {
-			n.logins.Add(-1)
+		attempt, leave := context.WithCancelCause(ctx)
+		who := n.logins.take(n.mostLogins, leave)
+		if who == nil {
+			leave(nil)
 			conn.Close()
 			n.warnSeldom("%d connections are logging in, so new ones are refused", n.mostLogins)
 			continue
@@ -239,7 +240,7 @@ func (n *Network) Serve(ctx context.Context, door port.Door) error {
 		n.open.Add(1)
 		n.running.Go(func() {
 			defer n.open.Add(-1)
-			n.serve(ctx, conn, door)
+			n.serve(ctx, attempt, conn, door, who)
 		})
 	}
 }
@@ -252,8 +253,8 @@ func (n *Network) acceptNext() (Socket, error) {
 	return conn.(Socket), nil
 }
 
-// serve is the goroutine of one connection. Nobody else closes the socket.
-func (n *Network) serve(ctx context.Context, tcp Socket, door port.Door) {
+// serve is the goroutine of one connection. Nobody else closes the socket. attempt ends before ctx when somebody else needs the place.
+func (n *Network) serve(ctx, attempt context.Context, tcp Socket, door port.Door, who *place) {
 	var session *login.Session
 	var tunnel Tunnel
 	defer func() {
@@ -264,10 +265,7 @@ func (n *Network) serve(ctx context.Context, tcp Socket, door port.Door) {
 		}
 	}()
 	err := n.protected(func() (err error) {
-		ctx, leave := context.WithCancelCause(ctx)
-		defer leave(nil)
-		who := n.strangers.enter(leave)
-		defer who.Known()
+		ctx := attempt
 		remote, err := n.origin(ctx, tcp)
 		if err == nil {
 			err = n.enter(remote.Addr())
@@ -287,7 +285,7 @@ func (n *Network) serve(ctx context.Context, tcp Socket, door port.Door) {
 		session, err = n.logIn(ctx, tcp, tunnel, remote, door, who.Known)
 		return err
 	})
-	n.logins.Add(-1)
+	who.free()
 	if err != nil || session == nil {
 		return
 	}

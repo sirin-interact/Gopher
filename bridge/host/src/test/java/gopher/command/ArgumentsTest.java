@@ -68,7 +68,7 @@ class ArgumentsTest {
     /** Clients translate what they get by its name. */
     @Test
     void errorsOfBrigadierHaveTheNamesOfTheGame() {
-        CommandErrors.install();
+        CommandSyntaxException.BUILT_IN_EXCEPTIONS = new Wording();
         assertEquals(Component.translatable("argument.integer.big", Component.text("5"), Component.text("7")),
                 complaint(IntegerArgumentType.integer(0, 5), "7"));
         assertEquals(Component.translatable("parsing.bool.invalid", Component.text("maybe")), complaint(BoolArgumentType.bool(), "maybe"));

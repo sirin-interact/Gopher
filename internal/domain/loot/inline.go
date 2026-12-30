@@ -11,12 +11,14 @@ import (
 )
 
 // What a command names or writes out may only ask for what is given, by the names in the contexts of loot tables, or for
-// anything when that is nil.
+// anything when that is nil. With it, that is the only mistake reported, because files with others are used as far as they go.
 
 // written returns what a command names in a folder of the datapacks or writes out, and who reads it.
 func (t *Tables) written(v any, folder string, given []string) (p parser, n datafile.Node, err error) {
 	p = t.parser
-	p.given = given
+	if p.given = given; given != nil {
+		p.lacks = new(error)
+	}
 	if name, ok := v.(key.Key); ok {
 		n, err = p.file(folder, name)
 		return p, n, err
@@ -34,7 +36,7 @@ func (t *Tables) Read(v any, given ...string) (*Table, error) {
 		return nil, err
 	}
 	table := p.table(n)
-	return table, n.Err()
+	return table, p.mistake(n)
 }
 
 // Several reads tables that a file names or writes out, or a tag of them. Each is a key.Key or a *Table.
@@ -66,7 +68,7 @@ func (t *Tables) Predicate(v any, given ...string) (func(*Context) bool, error) 
 	}
 	p, n, _ := t.written(v, "predicate", given)
 	holds := p.condition(n)
-	return holds, n.Err()
+	return holds, p.mistake(n)
 }
 
 // BlockTest reports whether the block at a place is one of those that a component names.
@@ -101,7 +103,7 @@ func (t *Tables) Number(v any, folder string, given ...string) (whole func(*Cont
 	if folder == intFolder {
 		x = p.count(n)
 	}
-	return x.whole, x.real, n.Err()
+	return x.whole, x.real, p.mistake(n)
 }
 
 // Modifier returns what changes stacks, which a command names or writes out.
@@ -114,7 +116,7 @@ func (t *Tables) Modifier(v any, given ...string) (func(*Context, item.Stack) it
 	if apply == nil {
 		apply = unchanged
 	}
-	return apply, n.Err()
+	return apply, p.mistake(n)
 }
 
 // Slots returns the source of slots that a command names or writes out.
@@ -124,7 +126,7 @@ func (t *Tables) Slots(v any, given ...string) (Slots, error) {
 		return nil, err
 	}
 	from := p.slotSource(n)
-	return from, n.Err()
+	return from, p.mistake(n)
 }
 
 // entityParameters are the names that contexts have for the entities a document asks about.
@@ -137,7 +139,19 @@ var entityParameters = map[string]string{
 func (p *parser) need(n datafile.Node, name string) {
 	if p.given != nil && !slices.Contains(p.given, name) {
 		n.Failf("there is no %s here", name)
+		if *p.lacks == nil {
+			alone := n.Apart()
+			alone.Failf("there is no %s here", name)
+			*p.lacks = alone.Err()
+		}
 	}
+}
+
+func (p *parser) mistake(n datafile.Node) error {
+	if p.lacks != nil {
+		return *p.lacks
+	}
+	return n.Err()
 }
 
 // entity reads which entity something is about. A condition uses entityOf instead, for it fails when there is none.

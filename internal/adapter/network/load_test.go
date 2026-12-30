@@ -410,7 +410,7 @@ func TestConnectionsLeaveNothing(t *testing.T) {
 	if heapAfter > heap+4<<20 {
 		t.Errorf("the heap grew by %d KiB", (heapAfter-heap)>>10)
 	}
-	if n.logins.Load() != 0 || shared.Refs.Load() != 1 {
-		t.Errorf("%d logins and %d references are left over", n.logins.Load(), shared.Refs.Load())
+	if n.logins.count() != 0 || shared.Refs.Load() != 1 {
+		t.Errorf("%d logins and %d references are left over", n.logins.count(), shared.Refs.Load())
 	}
 }

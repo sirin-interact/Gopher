@@ -38,6 +38,7 @@ type Env struct {
 	Active   func(*tick.Level, geom.ChunkPos) bool // nil stands for all loaded chunks
 	// Hold keeps the chunks up to radius away loaded, and those up to active away running. It may be nil.
 	Hold  func(l *tick.Level, at geom.ChunkPos, radius, active int) (release func())
+	Eggs  func(*tick.Level) bool                      // whether every dragon leaves one, not only the first; may be nil
 	Count func(p *entities.Player, statistic key.Key) // of minecraft:custom_stat; may be nil
 	Feats feat.Hear                                   // for advancements, afterwards; may be nil
 	Raids Herald                                      // may be nil
