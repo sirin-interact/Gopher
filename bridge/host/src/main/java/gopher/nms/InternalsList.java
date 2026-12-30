@@ -51,7 +51,11 @@ public final class InternalsList {
 
     /** Whether they are here for others, while this plugin is known to work without them. */
     public boolean hides(String plugin) {
-        return Internals.exist() && WITHOUT.equals(lines.getProperty(plugin)) || looksAround(plugin);
+        return Internals.exist() && goesWithout(plugin) || looksAround(plugin);
+    }
+
+    boolean goesWithout(String plugin) {
+        return WITHOUT.equals(lines.getProperty(plugin));
     }
 
     /** Whether the plugin does well without them, but takes a server without a trace of them for a broken one. */

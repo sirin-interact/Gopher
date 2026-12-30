@@ -6,14 +6,15 @@ import static gopher.nms.Official.constant;
 import static gopher.nms.Official.create;
 import static gopher.nms.Official.type;
 
+import com.google.gson.JsonElement;
 import gopher.gen.Item;
 import gopher.value.block.BlockForms;
 import gopher.value.block.HostBlockData;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
+import gopher.value.meta.Metas;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
-import gopher.value.meta.Metas;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.text.Texts;
 import io.netty.buffer.ByteBuf;
@@ -65,6 +66,12 @@ public final class Bridges {
     /** Operations that also know the entries of data packs. */
     private static Object ops() {
         return call(Internals.hollow().data().access, "createSerializationContext", constant(type("nbt.NbtOps"), "INSTANCE"));
+    }
+
+    static JsonElement toJson(Object codec, Object value) {
+        Object json = call(Internals.hollow().data().access, "createSerializationContext",
+                constant(Official.named("com.mojang.serialization.JsonOps"), "INSTANCE"));
+        return (JsonElement) call(call(codec, "encodeStart", json, value), "getOrThrow");
     }
 
     static Object parse(Object codec, Object tag) {

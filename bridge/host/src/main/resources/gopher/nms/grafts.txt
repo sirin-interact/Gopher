@@ -271,6 +271,13 @@ java.util.Collection onlinePlayerNames() = Handles.playerNames
 java.util.Collection allTeams() = Handles.noNames
 java.util.stream.Stream availableSounds() = Handles.noKeys
 java.util.stream.Stream availablePostEffects() = Handles.noKeys
+MinecraftServer server() = Sources.server
+net.minecraft.world.level.Level level() = Sources.level
+Entity entity() = Sources.entity
+net.minecraft.world.phys.Vec3 position() = Sources.position
+java.util.concurrent.CompletableFuture suggestObjectiveNames(com.mojang.brigadier.context.CommandContext, com.mojang.brigadier.suggestion.SuggestionsBuilder) = Sources.objectives
+java.util.concurrent.CompletableFuture customSuggestion(com.mojang.brigadier.context.CommandContext) = Sources.nothing
+java.util.concurrent.CompletableFuture suggestRegistryElements(com.mojang.brigadier.context.CommandContext, net.minecraft.resources.ResourceKey, net.minecraft.commands.suggestions.SuggestionContext$ElementSuggestionType, com.mojang.brigadier.suggestion.SuggestionsBuilder, java.util.function.Predicate) = Sources.entries
 org.bukkit.command.CommandSender getSender() = Sources.sender
 org.bukkit.command.CommandSender getBukkitSender() = Sources.sender
 org.bukkit.Location getLocation() = Sources.location
@@ -385,6 +392,9 @@ in net.minecraft.world.level.lighting.LevelLightEngine
 java.lang.Object lentLevel
 net.minecraft.world.level.lighting.LayerLightEventListener getLayerListener(net.minecraft.world.level.LightLayer) = LevelLight.layer with official
 int getRawBrightness(net.minecraft.core.BlockPos, int) = LevelLight.brightness with official
+
+in net.minecraft.server.level.ThreadedLevelLightEngine
+int starlight$serverRelightChunks(java.util.Collection, java.util.function.Consumer, java.util.function.IntConsumer) = LevelLight.relight
 
 class ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler
 ca.spottedleaf.concurrentutil.lock.ReentrantAreaLock schedulingLockArea
@@ -702,6 +712,12 @@ boolean contains(java.lang.String) = Additions.contains
 
 in net.minecraft.world.item.crafting.Ingredient
 static net.minecraft.world.item.crafting.Ingredient ofStacks(java.util.List) = Additions.ingredientOf
+
+in net.minecraft.server.dedicated.DedicatedServerProperties
+net.minecraft.server.dedicated.DedicatedServerProperties reload(net.minecraft.core.HolderGetter$Provider, java.util.Properties, joptsimple.OptionSet) = Additions.reload
+
+in net.minecraft.world.item.crafting.RecipeManager
+void addRecipe(net.minecraft.world.item.crafting.RecipeHolder) = Additions.addRecipe
 
 in net.minecraft.world.item.BoneMealItem
 static net.minecraft.world.InteractionResult applyBonemeal(net.minecraft.world.item.context.UseOnContext) = Additions.fertilize

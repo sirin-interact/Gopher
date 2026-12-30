@@ -2,6 +2,7 @@
 #   with          the plugin needs them
 #   better with   some of its features need them, the rest works without
 #   without       it does well without them, although it names some
+#   glad of       some of its features use them when others have had them prepared, but alone it is not worth the memory
 #   looks around  the same, but it warns the owner about a server that shows no trace of them, so it sees an empty class
 # Plugins that are not listed get server internals when they link to them or name them in a text. Listed ones are not searched at the start.
 AxGraves=with
@@ -42,7 +43,7 @@ LibertyBans=without
 LPC=without
 LuckPerms=without
 MiniMOTD=without
-Multiverse-Core=without
+Multiverse-Core=glad of
 Novaconomy=without
 PlaceholderAPI=without
 Plan=without

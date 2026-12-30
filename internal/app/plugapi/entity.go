@@ -25,7 +25,7 @@ func (o ops) EntityInfo(id int32) (EntityInfo, error) {
 			return o.api.infoOf(e), nil
 		}
 	}
-	e, err := o.api.entity(id)
+	e, err := o.api.look(id)
 	if err != nil {
 		return EntityInfo{}, err
 	}
@@ -33,7 +33,7 @@ func (o ops) EntityInfo(id int32) (EntityInfo, error) {
 }
 
 func (o ops) EntityLoc(id int32) (Loc, error) {
-	e, err := o.api.entity(id)
+	e, err := o.api.look(id)
 	if err != nil {
 		return Loc{}, err
 	}

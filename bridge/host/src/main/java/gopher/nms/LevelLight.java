@@ -10,7 +10,11 @@ import static gopher.nms.Official.type;
 import gopher.live.Live;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Sections;
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import org.bukkit.block.Block;
 
 /** The light of worlds in the core for plugins that ask the official light engine. */
@@ -56,6 +60,18 @@ public final class LevelLight {
             dark &= value == 0;
         }
         return dark ? null : create(type("world.level.chunk.DataLayer"), (Object) half);
+    }
+
+    /** The core lights every change by itself. */
+    public static int relight(Object engine, Collection<Object> chunks, Consumer<Object> lit, IntConsumer done) {
+        List<Object> all = List.copyOf(chunks);
+        if (lit != null) {
+            all.forEach(lit);
+        }
+        if (done != null) {
+            done.accept(all.size());
+        }
+        return all.size();
     }
 
     public static int brightness(Object engine, Object position, int darker) {
