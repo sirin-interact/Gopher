@@ -72,7 +72,7 @@ public final class EventSamples {
     private static final Set<String> NOBODY = Set.of("EntityPickupItem.arrow", "ItemWear.orb", "BlockDispense.onto");
     /** Events of several kinds are tried once for each that can be forbidden. */
     private static final Map<String, int[]> KINDS = Map.of("Animal", new int[] {0, 1, 2, 3}, "PlayerExperience", new int[] {0},
-            "Cook", new int[] {0, 2}, "BodyCount", new int[] {0, 1});
+            "Cook", new int[] {0, 2}, "BodyCount", new int[] {0, 1}, "SlimeHops", new int[] {0, 1, 2, 3});
     /** Blocks that an event is about. Everywhere else it is stone. */
     private static final Map<String, Material> BLOCKS = Map.ofEntries(Map.entry("SignChange", Material.OAK_SIGN),
             Map.entry("PlayerBedEnter", Material.RED_BED), Map.entry("BlockDispense", Material.DISPENSER),

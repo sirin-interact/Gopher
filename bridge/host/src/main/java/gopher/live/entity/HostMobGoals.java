@@ -59,7 +59,7 @@ public final class HostMobGoals implements MobGoals {
     }
 
     /** A goal that the core follows for its mob. */
-    private record CoreGoal(HostMob mob, String name, int rank, int limbs) implements VanillaGoal<Mob> {
+    public record CoreGoal(HostMob mob, String name, int rank, int limbs) implements VanillaGoal<Mob> {
         private static Map<String, GoalKey<Mob>> keys;
 
         @SuppressWarnings("unchecked")

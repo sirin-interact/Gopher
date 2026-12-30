@@ -89,12 +89,15 @@ final class EventChecks {
     private static final Set<Integer> NOT_FOR_LISTENERS = Set.of(Events.PluginMessage.NUMBER, Events.MapRender.NUMBER, Events.GuestGone.NUMBER,
             Events.GuestClick.NUMBER, Events.GuestMessage.NUMBER, Events.GuestPack.NUMBER, Events.GuestSettings.NUMBER, Events.CookieAnswer.NUMBER, Events.HostReport.NUMBER);
 
-    /** Only for servers that tick each region on a thread of its own, or what no server fires any more. */
+    private static final String SLIMES = "com.destroystokyo.paper.event.entity.";
+    /** Only for servers that tick each region on a thread of its own, what no server fires any more, or what the bytecode does not name. */
     private static final Set<String> ELSEWHERE = Set.of("io.papermc.paper.threadedregions.RegionizedServerInitEvent",
             "org.bukkit.event.inventory.InventoryEvent", "org.bukkit.event.player.AsyncPlayerChatPreviewEvent",
-            "org.bukkit.event.player.PlayerChatTabCompleteEvent");
+            "org.bukkit.event.player.PlayerChatTabCompleteEvent", SLIMES + "SlimePathfindEvent", SLIMES + "SlimeWanderEvent",
+            SLIMES + "SlimeTargetLivingEntityEvent", SLIMES + "SlimeSwimEvent", SLIMES + "SlimeChangeDirectionEvent");
 
-    private static final Map<String, String> NEWER = Map.of(
+    private static final Map<String, String> NEWER = Map.of("Lunge", "io.papermc.paper.event.entity.EntityLungeEvent",
+            "AgeLock", "io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent",
             "BundleChoice", "io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent",
             "AdvancementRevoke", "io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent",
             "AdvancementUndone", "io.papermc.paper.event.player.PlayerAdvancementRevokeEvent");

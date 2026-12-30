@@ -320,7 +320,7 @@ public final class MobMinds {
 
     // ---- goals of official classes ----
 
-    private static final class OfficialGoal implements PacedGoal {
+    public static final class OfficialGoal implements PacedGoal {
         private final Object goal;
         private final GoalKey<Mob> key;
 
