@@ -787,7 +787,8 @@ func TestFriendsOfEveryVersion(t *testing.T) {
 			r.entities.Kill(boats[0])
 		})
 
-		// A dispenser shoots at a pig.
+		// A dispenser shoots at a pig, and no cow walks in between.
+		r.must("kill @e[type=cow]")
 		pig := r.put("minecraft:pig", geom.Vec3{X: 1.5, Y: 4, Z: 6.5})
 		r.do(func() { pig.Still = true }) // it would walk out of the way
 		r.must("setblock 1 4 1 minecraft:dispenser[facing=south]{Items:[{Slot:0b,id:\"minecraft:arrow\",count:5}]}")
