@@ -51,7 +51,7 @@ public final class Bridges {
         return call(Internals.hollow().data().access, "createSerializationContext", constant(type("nbt.NbtOps"), "INSTANCE"));
     }
 
-    private static Object parse(Object codec, Object tag) {
+    static Object parse(Object codec, Object tag) {
         return call(call(codec, "parse", ops(), tag), "getOrThrow");
     }
 

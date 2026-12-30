@@ -383,7 +383,7 @@ public final class CommandHub {
                 || command instanceof ClickCallbacks.CallbackCommand;
     }
 
-    private static final class DelegatedCommand extends Command {
+    public static final class DelegatedCommand extends Command {
         private final CoreDispatcher dispatcher;
 
         DelegatedCommand(CoreCommand description, CoreDispatcher dispatcher) {
@@ -402,7 +402,7 @@ public final class CommandHub {
         }
     }
 
-    private static final class ReloadRefusal extends Command {
+    public static final class ReloadRefusal extends Command {
         ReloadRefusal() {
             super("reload", "Explains how to reload plugins", "/reload", List.of("rl"));
             setPermission("bukkit.command.reload");

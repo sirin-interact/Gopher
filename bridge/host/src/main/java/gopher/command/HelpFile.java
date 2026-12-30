@@ -103,7 +103,7 @@ final class HelpFile {
         return ChatColor.translateAlternateColorCodes('&', about.getString(key, ""));
     }
 
-    private static final class Text extends HelpTopic {
+    public static final class Text extends HelpTopic {
         private final String permission;
 
         Text(String name, String shortText, String fullText, String permission) {
@@ -120,7 +120,7 @@ final class HelpFile {
         }
     }
 
-    private static final class Listing extends IndexHelpTopic {
+    public static final class Listing extends IndexHelpTopic {
         private final List<String> names;
         private final Map<String, HelpTopic> all;
 

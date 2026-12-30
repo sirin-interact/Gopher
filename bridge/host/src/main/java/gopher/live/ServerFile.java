@@ -15,7 +15,7 @@ final class ServerFile {
 
     private ServerFile() {}
 
-    private record Pack(UUID getId, String getUrl, String getHash, String getPrompt, boolean isRequired) implements ResourcePack {}
+    public record Pack(UUID getId, String getUrl, String getHash, String getPrompt, boolean isRequired) implements ResourcePack {}
 
     private static Properties read() {
         Properties lines = new Properties();

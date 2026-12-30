@@ -12,6 +12,8 @@ import gopher.gen.OpException;
 import gopher.gen.Out;
 import gopher.gen.Vec;
 import gopher.testing.HostRun;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtWriter;
 import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.net.InetAddress;
@@ -106,7 +108,7 @@ class HostProcessTest {
     /** The ops that the host needs for this test. */
     private void answer(int op, In in, Out result) {
         switch (op) {
-            case STATE -> result.bytes(new byte[0]);
+            case STATE -> result.bytes(NbtWriter.network(Compound.of("maxPlayers", 20)));
             case COMMANDS, LIST -> result.i32(0);
             case MESSAGE -> {
                 in.i32();

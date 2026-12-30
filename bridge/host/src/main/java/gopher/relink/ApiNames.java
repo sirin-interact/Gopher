@@ -6,6 +6,7 @@ import gopher.synth.ClassInfo;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -89,10 +90,14 @@ public final class ApiNames {
         return LOOKUPS.contains(method) && RENAMED_OWNERS.contains(owner) && parameters.equals("(Ljava/lang/String;)");
     }
 
-    /** Called in front of such methods by relinked code. */
+    /** Called in front of such methods by relinked code. Most of them do not care about upper and lower case. */
     public static String presentName(String name, String owner) {
-        String renamed = name == null ? null : newName(owner, name);
-        boolean gone = renamed != null && HostContext.current().synthesizer().index().fieldType(owner, name) == null;
+        if (name == null) {
+            return null;
+        }
+        String constant = name.toUpperCase(Locale.ROOT);
+        String renamed = newName(owner, constant);
+        boolean gone = renamed != null && HostContext.current().synthesizer().index().fieldType(owner, constant) == null;
         return gone ? renamed : name;
     }
 }

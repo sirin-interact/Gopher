@@ -7,7 +7,7 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.event.player.PlayerBedEnterEvent.BedEnterResult;
 
 /** What stands in the way of a sleep. */
-record BedActions(BedRuleResult canSleep, BedRuleResult canSetSpawn, BedEnterProblem problem) implements BedEnterAction {
+public record BedActions(BedRuleResult canSleep, BedRuleResult canSetSpawn, BedEnterProblem problem) implements BedEnterAction {
     static BedEnterAction of(BedEnterResult result) {
         return switch (result) {
             case OK -> new BedActions(BedRuleResult.ALLOWED, BedRuleResult.ALLOWED, null);

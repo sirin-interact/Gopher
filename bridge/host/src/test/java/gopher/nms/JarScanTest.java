@@ -13,6 +13,7 @@ import java.lang.constant.MethodTypeDesc;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -50,6 +51,17 @@ class JarScanTest {
         assertEquals("New_One", scan.plugin);
         assertTrue(scan.isLinked());
         assertEquals(Set.of("tick()I"), scan.calls);
+    }
+
+    @Test
+    void findsHowPluginsAskForTheOfficialEntity() throws IOException {
+        ClassDesc craft = ClassDesc.of("org.bukkit.craftbukkit.entity.CraftPig");
+        ClassDesc official = ClassDesc.of("net.minecraft.world.entity.animal.Pig");
+        byte[] caller = ClassFile.of().build(ClassDesc.of("Main"), type -> type.withMethodBody("run",
+                MethodTypeDesc.of(official, craft), ClassFile.ACC_STATIC, code ->
+                        code.aload(0).invokevirtual(craft, "getHandle", MethodTypeDesc.of(official)).areturn()));
+        assertEquals(Map.of("org.bukkit.craftbukkit.entity.CraftPig", Set.of("()Lnet/minecraft/world/entity/animal/Pig;")),
+                scan("name: New", caller).handles);
     }
 
     /** A subclass names itself when it calls what it has from above. */

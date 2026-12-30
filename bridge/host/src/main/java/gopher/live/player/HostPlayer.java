@@ -983,6 +983,10 @@ public abstract class HostPlayer extends HostHuman implements Player {
         return text == null ? null : Texts.fromLegacy(text);
     }
 
+    private static Component plain(String text) {
+        return text == null ? null : Texts.fromPlainLegacy(text);
+    }
+
     @Override
     public void sendTitle(String title, String subtitle) {
         sendTitle(title, subtitle, 10, 70, 20);
@@ -1064,7 +1068,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public void setDisplayName(String name) {
-        displayName(legacy(name));
+        displayName(plain(name));
     }
 
     @Override
@@ -1150,17 +1154,17 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public void setPlayerListHeader(String header) {
-        sendPlayerListHeader(legacy(header));
+        sendPlayerListHeader(plain(header));
     }
 
     @Override
     public void setPlayerListFooter(String footer) {
-        sendPlayerListFooter(legacy(footer));
+        sendPlayerListFooter(plain(footer));
     }
 
     @Override
     public void setPlayerListHeaderFooter(String header, String footer) {
-        sendPlayerListHeaderAndFooter(legacy(header), legacy(footer));
+        sendPlayerListHeaderAndFooter(plain(header), plain(footer));
     }
 
     @Override
@@ -1873,7 +1877,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     }
 
     /** What the player gets, what had no room, and where that lies now. */
-    private record Given(Collection<ItemStack> leftovers, Collection<Item> drops) implements PlayerGiveResult {}
+    public record Given(Collection<ItemStack> leftovers, Collection<Item> drops) implements PlayerGiveResult {}
 
     @Override
     public PlayerGiveResult give(Collection<ItemStack> items, boolean dropsRest) {

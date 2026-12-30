@@ -79,8 +79,11 @@ public abstract class HostBossBar implements BossBar {
 
     @Override
     public synchronized void setTitle(String title) {
-        this.title = title == null ? Component.empty() : Texts.fromLegacy(title);
-        changed(BarPart.TITLE);
+        Component wanted = title == null ? Component.empty() : Texts.fromLegacy(title);
+        if (!wanted.equals(this.title)) {
+            this.title = wanted;
+            changed(BarPart.TITLE);
+        }
     }
 
     @Override
@@ -90,8 +93,10 @@ public abstract class HostBossBar implements BossBar {
 
     @Override
     public synchronized void setColor(BarColor color) {
-        this.color = color;
-        changed(BarPart.STYLE);
+        if (color != this.color) {
+            this.color = color;
+            changed(BarPart.STYLE);
+        }
     }
 
     @Override
@@ -101,8 +106,10 @@ public abstract class HostBossBar implements BossBar {
 
     @Override
     public synchronized void setStyle(BarStyle style) {
-        this.style = style;
-        changed(BarPart.STYLE);
+        if (style != this.style) {
+            this.style = style;
+            changed(BarPart.STYLE);
+        }
     }
 
     @Override
@@ -134,8 +141,10 @@ public abstract class HostBossBar implements BossBar {
         if (!(progress >= 0 && progress <= 1)) {
             throw new IllegalArgumentException("a bar cannot be filled to " + progress);
         }
-        this.progress = progress;
-        changed(BarPart.VALUE);
+        if (progress != this.progress) {
+            this.progress = progress;
+            changed(BarPart.VALUE);
+        }
     }
 
     @Override

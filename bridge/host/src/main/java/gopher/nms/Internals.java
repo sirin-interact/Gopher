@@ -29,9 +29,11 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.bukkit.Location;
 import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Entity;
 
 /**
  * What plugins find that reach around the API: the classes of the operator's own official server, with hollow objects
@@ -74,7 +76,9 @@ public final class Internals {
             translate(needed, jars(serverFolder, loader));
             Set<String> calls = new HashSet<>();
             needed.forEach(scan -> calls.addAll(scan.calls));
-            start(loader, serverFolder, calls, region, logger);
+            Grafts grafts = new Grafts();
+            needed.forEach(scan -> scan.handles.forEach(grafts::handles));
+            start(loader, serverFolder, grafts, calls, region, logger);
         } catch (IOException | UncheckedIOException e) {
             logger.log(Level.SEVERE, "Plugins that need server internals will not work", e);
         }
@@ -122,9 +126,8 @@ public final class Internals {
     }
 
     /** Makes the official classes visible and loads their data, which takes a few seconds, on a thread of its own. */
-    private static void start(ApiLoader loader, Path folder, Set<String> calls, Region region, Logger logger)
+    private static void start(ApiLoader loader, Path folder, Grafts grafts, Set<String> calls, Region region, Logger logger)
             throws IOException {
-        Grafts grafts = new Grafts();
         AccessWidener widener = new AccessWidener(calls);
         loader.extend(jars(folder, loader), new ApiLoader.Adapter() {
             @Override
@@ -260,11 +263,9 @@ public final class Internals {
         }
     }
 
-    /** The sources that we give to commands are official ones as well, with fields that plugins and the game read. */
-    public static void complete(CommandSourceStack source) {
-        if (areReady()) {
-            Handles.describe(source, source.getSender());
-        }
+    /** The source that a command gets, which is an official one, or null when there are none. */
+    public static CommandSourceStack source(CommandSender sender, Entity executor, Location location) {
+        return areReady() ? (CommandSourceStack) Sources.of(sender, executor, location) : null;
     }
 
     /** Argument types of the game only work while its own code would parse a command. */

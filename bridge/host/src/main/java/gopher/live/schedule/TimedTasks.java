@@ -11,7 +11,7 @@ import java.util.function.Consumer;
 import org.bukkit.plugin.Plugin;
 
 /** The scheduler that counts in real time and runs beside the server thread. */
-final class TimedTasks implements AsyncScheduler {
+public final class TimedTasks implements AsyncScheduler {
     private final TickQueue queue;
     private final Workers workers;
     private final ScheduledThreadPoolExecutor clock = new ScheduledThreadPoolExecutor(1, work -> {

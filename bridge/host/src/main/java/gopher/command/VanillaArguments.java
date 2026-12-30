@@ -177,7 +177,7 @@ public class VanillaArguments {
         });
     }
 
-    private record BlockColumn(int blockX, int blockZ) implements ColumnBlockPosition {}
+    public record BlockColumn(int blockX, int blockZ) implements ColumnBlockPosition {}
 
     public ArgumentType<ColumnFinePositionResolver> columnFinePosition(boolean centreIntegers) {
         return HostArgument.<ColumnFinePositionResolver>of("vec2", reader -> {
@@ -189,7 +189,7 @@ public class VanillaArguments {
         }).option(centreIntegers ? CENTRED : "");
     }
 
-    private record FineColumn(double x, double z) implements ColumnFinePosition {}
+    public record FineColumn(double x, double z) implements ColumnFinePosition {}
 
     public ArgumentType<RotationResolver> rotation() {
         return HostArgument.of("rotation", reader -> {
@@ -221,7 +221,7 @@ public class VanillaArguments {
         });
     }
 
-    private static final class Axes extends AbstractSet<Axis> implements AxisSet {
+    public static final class Axes extends AbstractSet<Axis> implements AxisSet {
         private final EnumSet<Axis> axes;
 
         Axes(EnumSet<Axis> axes) {
@@ -337,7 +337,7 @@ public class VanillaArguments {
         });
     }
 
-    private record TypedMessage(String content) implements SignedMessageResolver {
+    public record TypedMessage(String content) implements SignedMessageResolver {
         @Override
         public CompletableFuture<SignedMessage> resolveSignedMessage(
                 String argument, CommandContext<CommandSourceStack> context) {
@@ -376,9 +376,9 @@ public class VanillaArguments {
         return value;
     }
 
-    private record Integers(Range<Integer> range) implements IntegerRangeProvider {}
+    public record Integers(Range<Integer> range) implements IntegerRangeProvider {}
 
-    private record Doubles(Range<Double> range) implements DoubleRangeProvider {}
+    public record Doubles(Range<Double> range) implements DoubleRangeProvider {}
 
     public ArgumentType<IntegerRangeProvider> integerRange() {
         return HostArgument.of("int_range", reader -> new Integers(Ranges.integers(HostArgument.word(reader))));

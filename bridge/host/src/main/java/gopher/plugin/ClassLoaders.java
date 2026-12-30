@@ -18,7 +18,7 @@ public final class ClassLoaders implements PaperClassLoaderStorage {
     private final List<ConfiguredPluginClassLoader> members = new CopyOnWriteArrayList<>();
 
     /** All groups share one list of members, each with its own rule. */
-    private record Group(ClassLoaderAccess access, List<ConfiguredPluginClassLoader> members)
+    public record Group(ClassLoaderAccess access, List<ConfiguredPluginClassLoader> members)
             implements PluginClassLoaderGroup {
         @Override
         public ClassLoaderAccess getAccess() {

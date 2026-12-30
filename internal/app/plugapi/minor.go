@@ -6,6 +6,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -211,4 +214,31 @@ func (a *API) Exiting(e *entity.Entity, from event.Loc, before geom.Vec3, to *en
 			*to = entities.Place{Level: l, Pos: pos, Rot: rot}
 		}
 	}
+}
+
+func (b beings) Offering(e *entity.Entity, o *item.Offer, fills bool) bool {
+	if !b.bus.Wants(event.KindVillagerOffer) {
+		return true
+	}
+	before := b.game.Entities.WriteOffers([]item.Offer{*o})
+	x := event.VillagerOffer{ID: idOf(e), Fills: fills, Offer: before}
+	b.bus.Fire(&x)
+	if now, ok := x.Offer.(*nbt.Compound); ok && now != before {
+		if offers, _ := b.game.Entities.ReadOffers(now); len(offers) == 1 {
+			*o = offers[0]
+		}
+	}
+	return !x.Cancelled
+}
+
+func (b beings) Hiring(e *entity.Entity, job *registry.ID) bool {
+	if !b.bus.Wants(event.KindVillagerJob) {
+		return true
+	}
+	x := event.VillagerJob{ID: idOf(e), Job: string(b.data.Reg[professions].Key(*job))}
+	b.bus.Fire(&x)
+	if other := b.data.ID(professions, key.Key(x.Job)); other != registry.None {
+		*job = other
+	}
+	return !x.Cancelled
 }

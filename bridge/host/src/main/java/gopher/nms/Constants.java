@@ -5,16 +5,23 @@ import static gopher.nms.Official.constant;
 import static gopher.nms.Official.create;
 import static gopher.nms.Official.type;
 
+import gopher.live.world.Effects;
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import net.kyori.adventure.key.Key;
 import org.bukkit.Keyed;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.attribute.Attribute;
+import org.bukkit.block.Biome;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.damage.DamageType;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.SpawnCategory;
@@ -26,6 +33,7 @@ import org.bukkit.potion.PotionType;
 
 /** Finds the official counterparts of the constants of the API, and the other way round. Both sides know the same keys. */
 public final class Constants {
+    private static final Map<Biome, Object> BIOMES = new ConcurrentHashMap<>();
     private static final Map<SpawnCategory, String> CATEGORIES = Map.of(
             SpawnCategory.MONSTER, "MONSTER",
             SpawnCategory.ANIMAL, "CREATURE",
@@ -56,6 +64,15 @@ public final class Constants {
 
     public static Object holderOf(Attribute attribute) {
         return holder("ATTRIBUTE", attribute.key());
+    }
+
+    /** Plugins ask for the biome of every place on a map. */
+    public static Object holderOf(Biome biome) {
+        return BIOMES.computeIfAbsent(biome, ignored -> holder("BIOME", biome.key()));
+    }
+
+    static DamageType damageType(Object holder) {
+        return RegistryAccess.registryAccess().getRegistry(RegistryKey.DAMAGE_TYPE).get(keyOf(holder));
     }
 
     public static Object holderOf(Enchantment enchantment) {
@@ -148,6 +165,16 @@ public final class Constants {
 
     public static Object entityType(EntityType kind) {
         return builtIn("ENTITY_TYPE", kind);
+    }
+
+    /** With the data that this kind of particle needs, or null. */
+    public static Object particle(Particle kind, Object data) {
+        return Bridges.parse(constant(type("core.particles.ParticleTypes"), "CODEC"), Bridges.toTag(Effects.stored(kind, data)));
+    }
+
+    public static Particle ofParticle(Object kind) {
+        Object key = call(constant(type("core.registries.BuiltInRegistries"), "PARTICLE_TYPE"), "getKey", kind);
+        return Registry.PARTICLE_TYPE.get(Bridges.fromOfficialNamespacedKey(key));
     }
 
     public static Object holderOf(EntityType kind) {

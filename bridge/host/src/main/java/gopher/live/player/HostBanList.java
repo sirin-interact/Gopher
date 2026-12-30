@@ -154,7 +154,7 @@ public abstract class HostBanList<T> implements BanList<T> {
     }
 
     /** A copy that can be changed and saved. */
-    private final class Entry implements BanEntry<T> {
+    public final class Entry implements BanEntry<T> {
         private final ListEntry stored;
         private Date created;
         private Date until;

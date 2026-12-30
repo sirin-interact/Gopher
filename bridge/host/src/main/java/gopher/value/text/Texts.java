@@ -51,8 +51,14 @@ public final class Texts {
         return fromNbt(NbtReader.network(network));
     }
 
+    /** Addresses in it become links. */
     public static Component fromLegacy(String text) {
         return LegacyText.parse(text);
+    }
+
+    /** For what nobody can click on. */
+    public static Component fromPlainLegacy(String text) {
+        return LegacyText.parse(text, false);
     }
 
     public static String toLegacy(Component component) {
@@ -259,7 +265,7 @@ public final class Texts {
     }
 
     /** Keeps the kinds of numbers that JSON would lose. */
-    private record StoredValue(Object value) implements DataComponentValue.TagSerializable {
+    public record StoredValue(Object value) implements DataComponentValue.TagSerializable {
         @Override
         public BinaryTagHolder asBinaryTag() {
             return BinaryTagHolder.binaryTagHolder(Snbt.print(value));

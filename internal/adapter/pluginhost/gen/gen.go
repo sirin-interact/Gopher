@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xfcca45d2da0aafd8
+const Schema uint64 = 0xe61b1246f141e0ee
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -1021,7 +1021,7 @@ func readClientSettings(args *msg.Reader) (v plugapi.ClientSettings) {
 	return v
 }
 
-var ops = [902]Op{
+var ops = [911]Op{
 	100: {Name: "server.online", Thread: Sync, Oneway: false, run: opServerOnline},
 	101: {Name: "server.offline", Thread: Sync, Oneway: false, run: opServerOffline},
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
@@ -1298,6 +1298,7 @@ var ops = [902]Op{
 	839: {Name: "block.breakWhole", Thread: Main, Oneway: false, run: opBlockBreakWhole},
 	900: {Name: "server.usage", Thread: Free, Oneway: false, run: opServerUsage},
 	901: {Name: "server.ruleDefault", Thread: Sync, Oneway: false, run: opServerRuleDefault},
+	910: {Name: "server.words", Thread: Free, Oneway: false, run: opServerWords},
 }
 
 func opServerOnline(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -4633,6 +4634,19 @@ func opServerRuleDefault(core plugapi.Core, args *msg.Reader, res *msg.Writer) e
 	return nil
 }
 
+func opServerWords(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerWords()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, (*msg.Writer).Str)
+	return nil
+}
+
 const (
 	CallBoot         uint16 = 1
 	CallLoad         uint16 = 2
@@ -4902,7 +4916,7 @@ func (c Client) Turn() error {
 	return c.T.End(args)
 }
 
-var events = [487]Event{
+var events = [502]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -5151,6 +5165,8 @@ var events = [487]Event{
 	333: {Name: "Riptide", Async: false, write: eventRiptide, read: answerRiptide},
 	485: {Name: "TickEnd", Async: false, write: eventTickEnd, read: answerTickEnd},
 	486: {Name: "HostReport", Async: false, write: eventHostReport, read: answerHostReport},
+	500: {Name: "VillagerOffer", Async: false, write: eventVillagerOffer, read: answerVillagerOffer},
+	501: {Name: "VillagerJob", Async: false, write: eventVillagerJob, read: answerVillagerJob},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -11093,5 +11109,56 @@ func answerHostReport(args *msg.Reader, ev event.Event) error {
 	if err == nil {
 		*e = next
 	}
+	return err
+}
+
+func eventVillagerOffer(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.VillagerOffer)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.Bool(e.Fills)
+	res.NBT(e.Offer)
+	return true
+}
+
+func answerVillagerOffer(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.VillagerOffer)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Offer = args.NBT()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventVillagerJob(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.VillagerJob)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.Str(e.Job)
+	return true
+}
+
+func answerVillagerJob(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.VillagerJob)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Job = args.Str()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
 	return err
 }

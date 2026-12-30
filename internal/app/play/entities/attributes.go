@@ -79,6 +79,19 @@ func (a *Attributes) Value(id registry.ID) float64 {
 	return a.plain(id)
 }
 
+// Has reports whether the kind of entity has an attribute, or this one got it on its own.
+func (a *Attributes) Has(id registry.ID) bool {
+	_, usual := a.kind.Attributes[id]
+	return usual || a.find(id) != nil
+}
+
+// Register gives an entity an attribute that its kind does not have.
+func (a *Attributes) Register(id registry.ID) {
+	if !a.Has(id) {
+		a.own(id)
+	}
+}
+
 func (a *Attributes) Base(id registry.ID) float64 {
 	if x := a.find(id); x != nil {
 		return x.base

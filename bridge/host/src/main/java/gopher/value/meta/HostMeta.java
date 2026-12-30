@@ -155,13 +155,19 @@ public abstract class HostMeta implements ItemMeta, Damageable, Repairable, Bloc
         return ((Number) get(component)).intValue();
     }
 
+    /** Only the first line, because names and lore have no more. */
+    private static Object line(String text) {
+        int end = text.indexOf('\n');
+        return Texts.toNbt(Texts.fromLegacy(end < 0 ? text : text.substring(0, end)));
+    }
+
     static Object legacy(String text) {
-        return Texts.toNbt(Texts.fromLegacy(text));
+        return Texts.toNbt(Texts.fromPlainLegacy(text));
     }
 
     /** Bukkit takes empty text as no name at all. */
     private void setLegacyName(String component, String name) {
-        set(component, name == null || name.isEmpty() ? null : legacy(name));
+        set(component, name == null || name.isEmpty() ? null : line(name));
     }
 
     private String legacyText(String component) {
@@ -277,7 +283,7 @@ public abstract class HostMeta implements ItemMeta, Damageable, Repairable, Bloc
     @Override
     public void setLore(List<String> lore) {
         set("lore", lore == null || lore.isEmpty() ? null
-                : lore.stream().map(line -> legacy(line == null ? "" : line)).toList());
+                : lore.stream().map(line -> line(line == null ? "" : line)).toList());
     }
 
     @Override

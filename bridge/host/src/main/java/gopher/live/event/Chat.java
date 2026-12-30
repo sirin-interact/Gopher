@@ -122,11 +122,11 @@ final class Chat {
 
     private void take(String before, String now, String format, Set<Player> recipients) {
         if (!now.equals(before)) {
-            message = Texts.fromLegacy(now);
+            message = Texts.fromPlainLegacy(now);
         }
         if (!format.equals(USUAL_FORMAT)) {
             usual = false;
-            renderer = ChatRenderer.viewerUnaware((source, name, text) -> Texts.fromLegacy(
+            renderer = ChatRenderer.viewerUnaware((source, name, text) -> Texts.fromPlainLegacy(
                     String.format(format, Texts.toLegacy(name), Texts.toLegacy(text))));
         }
         readers.retainAll(recipients);

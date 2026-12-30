@@ -48,7 +48,9 @@ import gopher.value.block.BlockForms;
 import gopher.value.block.BlockWorld;
 import gopher.value.item.Stacks;
 import gopher.value.meta.EntitySnapshots;
+import gopher.value.text.English;
 import gopher.value.text.Texts;
+import io.papermc.paper.configuration.GlobalConfiguration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -109,12 +111,24 @@ public final class LiveModule implements LiveObjects {
     @Override
     public void begun() {
         Live.operators().load();
+        nameProxies(ServerState.flag("velocity"), ServerState.flag("bungee"));
         List<CommandHub.CoreCommand> commands = new ArrayList<>();
         Live.core().serverCommands().forEach(command ->
                 commands.add(new CommandHub.CoreCommand(command.name(), command.about(), command.permission())));
         server.commands().addCoreCommands(commands, LiveModule::dispatch);
         MovedMethods.resolveWith(LiveModule::resolve);
+        English.from(Live.core()::serverWords);
         server.commands().onTreeChange(() -> Live.players().online().forEach(Player::updateCommands));
+    }
+
+    /** Plugins read this from fields of classes that are not in the API. */
+    private static void nameProxies(boolean velocity, boolean bungee) {
+        GlobalConfiguration.adopt(velocity, bungee);
+        try {
+            Class.forName("org.spigotmc.SpigotConfig").getField("bungee").setBoolean(null, bungee);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Builds what the first event of a kind needs, because a tick would wait for it later. */
