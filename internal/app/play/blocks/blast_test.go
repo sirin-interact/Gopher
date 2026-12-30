@@ -364,6 +364,30 @@ func (w *watcher) Exploding(b *Blast) bool {
 	return true
 }
 
+type heardSource struct {
+	Quiet
+	alive bool
+}
+
+func (w *heardSource) Exploding(b *Blast) bool {
+	w.alive = b.Source != nil && b.Source.Removed == entity.Alive
+	return true
+}
+
+// Plugins ask the TNT where it is and what it is while they hear of the explosion.
+func TestTntIsThereWhileItExplodes(t *testing.T) {
+	w := &heardSource{}
+	s := newScene(t, func(e *Env) { e.Listener = w }).floor()
+	s.l.prime(p3(0, 1, 0), nil, 2)
+	s.run(3)
+	if !w.alive {
+		t.Error("the TNT had gone before the listener heard of it")
+	}
+	if len(s.l.bodies) != 0 {
+		t.Errorf("%d bodies are left", len(s.l.bodies))
+	}
+}
+
 func TestListenerSavesBlocks(t *testing.T) {
 	w := &watcher{}
 	s := newScene(t, func(e *Env) { e.Listener = w }).floor()

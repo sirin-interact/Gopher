@@ -65,6 +65,8 @@ dependencies {
     compileOnly("io.papermc.paper:paper-api:${paperApis[currentApi]}")
     compileOnly("org.apache.logging.log4j:log4j-core:2.26.0")
     compileOnly("io.netty:netty-transport:4.2.19.Final")
+    compileOnly("org.apache.maven.resolver:maven-resolver-api:1.9.18")
+    compileOnly("org.apache.httpcomponents:httpclient:4.5.14")
 
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
@@ -111,6 +113,7 @@ val testPlugins = mapOf(
     "herald" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "scribe" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "stranger" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "ranger" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "old" to "com.destroystokyo.paper:paper-api:1.12.2-R0.1-20190714.184133-413",
     "middle" to "com.destroystokyo.paper:paper-api:1.16.5-R0.1-20211218.082619-371",
 )

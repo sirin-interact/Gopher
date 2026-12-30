@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -32,12 +33,23 @@ func testPlainCommands(t *testing.T, k *kit) {
 	place := regexp.MustCompile(`\[(-?\d+), ~, (-?\d+)\]`).FindStringSubmatch(found)
 	t.Log("village", place[1:])
 
+	village, _ := strconv.Atoi(place[1])
+	street, _ := strconv.Atoi(place[2])
+	const reach = 40
+	around := fmt.Sprintf("%d %d %d %d", village-reach, street-reach, village+reach, street+reach)
+	r.command("forceload add " + around)
+	r.says("to be force loaded")
+	for x := village - reach; x <= village+reach; x += reach {
+		for z := street - reach; z <= street+reach; z += reach {
+			r.loads(x, z, patient)
+		}
+	}
+	r.command("spreadplayers " + place[1] + " " + place[2] + fmt.Sprintf(" 5 %d false @a", reach))
+	r.says("Spread 1 ")
+	r.command("forceload remove " + around)
 	r.command("forceload add 1600 1600")
 	r.says("Marked chunk [100, 100] in minecraft:overworld to be force loaded")
-	r.command("spreadplayers " + place[1] + " " + place[2] + " 5 40 false @a")
-	r.says("Spread 1 ")
-	village, _ := strconv.Atoi(place[1])
-	alice.until("the new place", func() bool { at := int(alice.feet().X); return at >= village-41 && at <= village+41 })
+	alice.until("the new place", func() bool { at := int(alice.feet().X); return at >= village-reach-1 && at <= village+reach+1 })
 	r.command("random value 0..1000000 test:one")
 	first := r.expect(regexp.MustCompile(`Randomized value: \d+`), patience)
 	r.command("random reset test:one")

@@ -8,6 +8,7 @@ import gopher.live.board.Boards;
 import gopher.live.board.HostCriteria;
 import gopher.live.boss.Bars;
 import gopher.live.boss.HostBossBar;
+import gopher.live.entity.HostMobGoals;
 import gopher.live.entity.Snapshots;
 import gopher.live.loot.LootTraits;
 import gopher.live.player.HostBanList;
@@ -107,6 +108,7 @@ import org.bukkit.util.CachedServerIcon;
 
 /** The server with everything that lives in the core. */
 public abstract class LiveServer extends ValueServer {
+    private final HostMobGoals goals = new HostMobGoals();
     private static final long PAUSE = TimeUnit.MILLISECONDS.toNanos(1);
     private static final String OPERATORS = "ops";
     private static final double NANOS_PER_MILLI = 1e6;
@@ -977,6 +979,11 @@ public abstract class LiveServer extends ValueServer {
     /** The recipe with a name that the core has told. */
     public Recipe crafted(String recipe) {
         return recipes().crafted(recipe);
+    }
+
+    @Override
+    public HostMobGoals getMobGoals() {
+        return goals;
     }
 
     @Override

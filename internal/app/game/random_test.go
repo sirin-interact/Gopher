@@ -213,6 +213,7 @@ func TestAnythingOfEveryVersion(t *testing.T) {
 
 func playAtRandom(t *testing.T, r *rig) {
 	t.Helper()
+	r.must("tick rate 1000")
 	c := &chaos{Rand: rand.New(rand.NewPCG(5, 6)), data: r.disk.data}
 	var players []*client
 	for i := range 4 {

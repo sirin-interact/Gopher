@@ -117,7 +117,9 @@ func (s *Service) thinkDragon(l *land, e *entity.Entity, m *dragonMind, phase in
 		next = s.sitDragon(l, e, m, phase, calm)
 	}
 	if next != phase && dragonPhase(e) == phase {
-		s.setDragonPhase(e, next)
+		if s.setDragonPhase(e, next); !s.lives(l, e) {
+			return
+		}
 	}
 	s.flyDragon(l, e, m, phase, perch)
 }

@@ -38,11 +38,13 @@ type raid struct {
 	heroes   []entity.UUID
 
 	// The rest is found again after a restart.
-	alive []*entity.Entity
-	site  *geom.BlockPos // where the next wave comes
-	low   float32        // least share of the health of this wave so far
-	bar   bar
-	arena arena
+	why    Ending // it was stopped, "" when it has run its course
+	chosen bool   // a plugin has said how many waves there are
+	alive  []*entity.Entity
+	site   *geom.BlockPos // where the next wave comes
+	low    float32        // least share of the health of this wave so far
+	bar    bar
+	arena  arena
 }
 
 const (
@@ -113,8 +115,9 @@ func (s *Service) visitRaid(l *land, r *raid) {
 		return
 	}
 	r.after, r.status = 0, raidStopped
-	if r.started {
-		r.status = raidLost
+	if r.why = NoVillage; r.started {
+		r.status, r.why = raidLost, ""
+		s.herald.Decided(l.Level, r.report(), nil)
 	}
 }
 
@@ -175,10 +178,12 @@ func (s *Service) runRaid(l *land, r *raid) {
 func (s *Service) moveRaid(l *land, r *raid) {
 	difficulty := s.difficulty(l)
 	if r.ticks++; r.ticks >= raidLasts || difficulty == peaceful || !s.rule(l, "minecraft:raids") {
-		r.status = raidStopped
+		if r.status, r.why = raidStopped, Peace; r.ticks >= raidLasts {
+			r.why = TooLong
+		}
 		return
 	}
-	if r.spawned == 0 || r.groups <= 0 {
+	if r.spawned == 0 && !r.chosen || r.groups <= 0 {
 		r.groups = raidGroups[difficulty]
 	}
 	switch {
@@ -195,13 +200,16 @@ func (s *Service) moveRaid(l *land, r *raid) {
 // winRaid makes heroes of all who have killed a raider and are still there.
 func (s *Service) winRaid(l *land, r *raid) {
 	r.status, r.after = raidWon, 0
+	var heroes []*entities.Player
 	for _, id := range r.heroes {
 		players := s.env.Entities().Players()
 		i := slices.IndexFunc(players, func(p *entities.Player) bool { return p.UUID == id })
 		if i >= 0 && players[i].Mode != entities.Spectator {
 			s.honor(players[i], r.level)
+			heroes = append(heroes, players[i])
 		}
 	}
+	s.herald.Decided(l.Level, r.report(), heroes)
 }
 
 func (s *Service) endRaid(l *land, r *raid) {
@@ -214,6 +222,10 @@ func (s *Service) endRaid(l *land, r *raid) {
 		}
 	}
 	s.closeRaid(l, r)
+	if r.why == "" {
+		r.why = Finished
+	}
+	s.herald.Ended(l.Level, r.report(), r.why)
 }
 
 func (s *Service) closeRaid(l *land, r *raid) {
@@ -279,8 +291,12 @@ func (s *Service) raidNear(l *land, at geom.BlockPos) (found *raid) {
 // beginRaid lets a raid come over the village around a place, where none may be going on.
 func (s *Service) beginRaid(l *land, p *entities.Player, at geom.BlockPos, level int32) {
 	x := &l.raids
-	x.list = append(x.list, newRaid(x.next, level, s.villageMiddle(l, at)))
+	r := newRaid(x.next, level, s.villageMiddle(l, at))
 	x.next, x.used = x.next+1, true
+	if !s.herald.Raiding(l.Level, r.report(), p) || s.landOf(l.Level) != l {
+		return
+	}
+	x.list = append(x.list, r)
 	s.env.Count(p, "minecraft:raid_trigger")
 }
 

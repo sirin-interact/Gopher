@@ -92,7 +92,12 @@ func (x *Warden) shots(by entity.ID) int32 {
 // wardenAngers makes a warden angrier at somebody it minds.
 func (s *Entities) wardenAngers(e *entity.Entity, m *Mob, o *entity.Entity, points int32) {
 	if x := m.Nature.(*Warden); wardenMinds(e, o) {
-		x.adds(o.UUID, points)
+		r, was := s.roomOf(e), x.anger(o.UUID)
+		now := min(was+points, wardenFury)
+		if !s.env.Listener.Fuming(e, o, was, &now) || !s.still(r, e, m) {
+			return
+		}
+		x.adds(o.UUID, now-x.anger(o.UUID))
 		x.calm = wardenCalm
 		x.show(s, e)
 	}

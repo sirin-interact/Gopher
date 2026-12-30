@@ -163,14 +163,20 @@ func (s *Entities) tickTraps(*tick.Tick) {
 			s.exit(e, entity.Discarded)
 			continue
 		}
-		if !slices.ContainsFunc(r.players, func(p *Player) bool {
-			return p.Mode != Spectator && !p.Dead() && between(p.Body.Pos, e.Body.Pos) <= trapReach*trapReach
-		}) {
+		var near []*Player
+		for _, p := range r.players {
+			if p.Mode != Spectator && !p.Dead() && between(p.Body.Pos, e.Body.Pos) <= trapReach*trapReach {
+				near = append(near, p)
+			}
+		}
+		if len(near) == 0 || !s.env.Listener.Springing(e, near) {
 			e.Extra.Put(savedTrapTime, int32(trapWaits-(t.ends-s.clock)))
 			s.traps = append(s.traps, t)
 			continue
 		}
-		s.spring(r, e)
+		if s.in(r, e) {
+			s.spring(r, e)
+		}
 	}
 }
 

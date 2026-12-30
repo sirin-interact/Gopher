@@ -20,6 +20,7 @@ import gopher.live.player.HostPlayer;
 import gopher.live.world.Places;
 import gopher.synth.Constructors;
 import gopher.value.damage.DamageSources;
+import io.papermc.paper.event.entity.EntityDyeEvent;
 import io.papermc.paper.event.entity.EntityEquipmentChangedEvent;
 import io.papermc.paper.event.entity.EntityKnockbackEvent;
 import io.papermc.paper.event.packet.PlayerChunkLoadEvent;
@@ -243,8 +244,9 @@ final class DetailEvents {
         switch (Husbandry.values()[e.what()]) {
             case DYE -> {
                 DyeColor color = DyeColor.values()[e.n()];
-                SheepDyeWoolEvent event = new SheepDyeWoolEvent(Wire.entity(e.id(), Sheep.class), color,
-                        Wire.entity(e.by()) instanceof Player player ? player : null);
+                Player by = Wire.entity(e.by()) instanceof Player player ? player : null;
+                EntityDyeEvent event = Wire.entity(e.id()) instanceof Sheep sheep ? new SheepDyeWoolEvent(sheep, color, by)
+                        : new EntityDyeEvent(Wire.entity(e.id()), color, by);
                 if (EventBridge.call(e, event) && event.getColor() != color) {
                     e.n(event.getColor().ordinal());
                 }

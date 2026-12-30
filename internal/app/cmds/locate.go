@@ -1,6 +1,7 @@
 package cmds
 
 import (
+	"errors"
 	"maps"
 	"math"
 	"slices"
@@ -119,7 +120,7 @@ func (c *Commands) awaits(src *Source, line string, begin func(done func(ending)
 		n, err := end(&asker)
 		if !returned {
 			result, failure = n, err
-		} else if err != nil {
+		} else if err != nil && !errors.Is(err, errVoid) {
 			c.fail(&asker, line, err)
 		}
 	})

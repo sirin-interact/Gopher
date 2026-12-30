@@ -457,13 +457,12 @@ func (l *level) runPrimed(e being, p *Primed) {
 		return
 	}
 	radius, burning := p.Power, p.Fire
-	allowed := l.b.env.Listener.Priming(e, &radius, &burning)
-	l.b.env.Beings.Erase(e, "EXPLODE")
-	if allowed {
+	if l.b.env.Listener.Priming(e, &radius, &burning) && e.Removed == entity.Alive {
 		at := e.Body.Pos
 		at.Y += float64(e.Body.Size.Height) * 0.0625
 		l.explode(&explosion{at: at, power: radius, fire: burning, source: e, by: l.Ents.ByUUID(p.By), decay: l.flag("minecraft:tnt_explosion_drop_decay")})
 	}
+	l.b.env.Beings.Erase(e, "EXPLODE")
 }
 
 func placedTnt(l *level, p pos, s, old state, _ bool) {

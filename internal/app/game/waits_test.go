@@ -164,6 +164,25 @@ func TestCommandsGiveUpOnSlowLand(t *testing.T) {
 	r.must("summon minecraft:cow 1600 5 1600")
 }
 
+func TestTheWorldGoesOnWhilePlayersAreSpread(t *testing.T) {
+	tap := newTap(t)
+	d := newDisk(testData())
+	d.slow(func(_ key.Key, p geom.ChunkPos) bool { return p.X >= 80 }, func() { <-tap.gate })
+	r := start(t, d, nil)
+	a, b := r.join("Alice"), r.join("Bob")
+	r.must("spreadplayers 1600 1600 10 100 false @a")
+	a.wait(20)
+	for _, c := range []*client{a, b} {
+		if at := c.at(); at.X > 100 {
+			t.Errorf("%s is at %v before the land is there", c.name, at)
+		}
+	}
+	tap.open()
+	for _, c := range []*client{a, b} {
+		r.until("the way of "+c.name, func() bool { at := c.at(); return at.X > 1490 && at.X < 1710 && at.Y == 4 })
+	}
+}
+
 // TestASlowDiskHoldsUpNobody saves while the disk does not answer, first during play and then at the end.
 func TestASlowDiskHoldsUpNobody(t *testing.T) {
 	tap := newTap(t)

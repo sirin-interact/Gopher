@@ -160,7 +160,7 @@ func silverfishMerges(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	r, p := s.roomOf(e), blockAt(d.at)
 	state, _ := r.Blocks.Get(p)
 	home := m.Nature.(*Silverfish).homes.infested[state]
-	if home == 0 || !s.rule(r.Level, "minecraft:mob_griefing") || !s.change(e, p, home) {
+	if home == 0 || !s.rule(r.Level, "minecraft:mob_griefing") || !s.env.Listener.Hiding(e, p) || !s.still(r, e, m) || !s.change(e, p, home) {
 		return
 	}
 	s.emit(e, "SILVERFISH_MERGE_ANIM")

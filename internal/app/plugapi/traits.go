@@ -197,6 +197,9 @@ func (o ops) EntitySetFlags(id int32, mask, value uint32) error {
 	each(FlagAggressive, func(on bool) { e.SetFlag(k.mob, bitAggressive, on) })
 	each(FlagSitting, func(on bool) { e.SetFlag(k.tame, bitSitting, on); kept(e).PutBool("Sitting", on) })
 	each(FlagTamed, func(on bool) { e.SetFlag(k.tame, bitTamed, on) })
+	if mask&(1<<FlagSitting|1<<FlagTamed) != 0 {
+		a.game.Entities.Heed(e)
+	}
 	each(FlagBaby, func(on bool) {
 		if isMob && m.Baby() != on {
 			a.game.Entities.SetGrowth(e, childhood*map[bool]int32{true: -1}[on])
@@ -294,6 +297,11 @@ func (a *API) companion(e *entity.Entity, n Num) int32 {
 		return nobody
 	}
 	if n == NumTarget {
+		if x := a.game.Encounters; x != nil {
+			if o, ok := x.Prey(e, 0); ok {
+				return idOf(o)
+			}
+		}
 		return idOf(level.Ents.ByID(entities.TargetOf(e)))
 	}
 	if n != NumKiller {

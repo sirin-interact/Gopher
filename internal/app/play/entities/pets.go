@@ -346,10 +346,14 @@ func (s *Entities) petFeeds(c *click) bool {
 // petDyes gives a collar another color. It returns false when the item does not do that.
 func (s *Entities) petDyes(c *click, tag key.Key) bool {
 	color, x := s.petDye(c.st, tag), petOf(c.m)
-	if color == registry.None || uint8(color) == x.Collar || !s.takeOne(c) {
+	if color == registry.None || uint8(color) == x.Collar {
 		return false
 	}
-	x.Collar = uint8(color)
+	r, wants := s.roomOf(c.e), uint8(color)
+	if !s.env.Listener.Dyeing(c.e, c.p, &wants) || !s.still(r, c.e, c.m) || c.p.gone() || !s.takeOne(c) {
+		return true // it does not sit down either
+	}
+	x.Collar = wants & woolBits
 	c.m.Nature.show(s, c.e)
 	if s.has("minecraft:frostbite") {
 		s.play(c.e, "minecraft:item.dye.use", 1, 1, true)

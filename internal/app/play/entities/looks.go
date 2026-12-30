@@ -376,6 +376,8 @@ var allLooks = []look{
 	{"Creeper", "DATA_IS_POWERED", "powered", flag},
 	{"Creeper", "DATA_IS_IGNITED", "ignited", flag},
 	{"Enderman", "DATA_CARRY_STATE", "carriedBlockState", carriage},
+	{"EnderDragon", "DATA_PHASE", "DragonPhase", integer},
+	{"WitherBoss", "DATA_ID_INV", "Invul", integer},
 	{"Hoglin", "DATA_IMMUNE_TO_ZOMBIFICATION", "IsImmuneToZombification", flag},
 	{"AbstractPiglin", "DATA_IMMUNE_TO_ZOMBIFICATION", "IsImmuneToZombification", flag},
 	{"AbstractChestedHorse", "DATA_ID_CHEST", "ChestedHorse", flag},

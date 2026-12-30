@@ -31,6 +31,9 @@ func (b beings) Wants() (f entities.Frequent) {
 	if b.bus.Wants(event.KindVehicleTick) {
 		f |= entities.Drives
 	}
+	if b.bus.Wants(event.KindMobHops) {
+		f |= entities.Hops
+	}
 	return f
 }
 

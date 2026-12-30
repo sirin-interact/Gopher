@@ -115,6 +115,9 @@ func (t *thought) striderWarm(at geom.Vec3, warm []registry.State) bool {
 
 func striderFeels(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(*Strider)
+	if r := s.roomOf(e); !s.env.Listener.Shivering(e, !x.cold) || !s.still(r, e, m) {
+		return
+	}
 	if x.cold = !x.cold; x.cold {
 		m.Modify(s.known.speed, out.Modifier{Key: striderColdKey, Amount: striderShivers, Op: addBase}, true)
 	} else {

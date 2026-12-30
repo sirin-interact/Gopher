@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -298,7 +299,18 @@ func TestSyncLoad(t *testing.T) {
 	f := open(t)
 	l := f.level(0)
 	f.oneByOne()
-	f.disk.pace(func() time.Duration { return time.Millisecond })
+	hurried := func() bool {
+		f.loads.mu.Lock()
+		defer f.loads.mu.Unlock()
+		return slices.ContainsFunc(f.loads.queue, func(r *request) bool { return r.rank == now }) || slices.Contains(f.disk.order(), at(0, 0))
+	}
+	var reads atomic.Int32
+	f.disk.pace(func() time.Duration {
+		for first := reads.Add(1) == 1; first && !hurried(); { // however late this test gets its turn
+			time.Sleep(time.Millisecond)
+		}
+		return time.Millisecond
+	})
 	f.Ticket(l, at(100, 100), 8, -1)
 	nested := false
 	f.heard.onLoad = func(l *tick.Level, p geom.ChunkPos) {

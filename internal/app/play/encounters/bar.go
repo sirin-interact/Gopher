@@ -14,6 +14,8 @@ const (
 	barRemove
 	barProgress
 	barTitle
+	barStyle
+	barFlags
 )
 
 // bar is a boss bar. Its color, style and flags are set before it is shown for the first time.
@@ -24,6 +26,11 @@ type bar struct {
 	title   text.Text
 	value   float32
 	viewers map[entity.ID]bool
+
+	// What plugins want.
+	hidden bool
+	other  *retitled          // or nil
+	wishes map[entity.ID]bool // who always sees it, and who never does
 }
 
 // show brings the bar to all players closer than gain, and keeps it with them until they are farther away than keep. Clients end
@@ -33,8 +40,14 @@ func (b *bar) show(s *Service, l *land, at geom.Vec3, gain, keep float64, title 
 		value = 0
 	}
 	value = min(value, 1)
-	renamed, moved := !nbt.Equal(title.Value, b.title.Value), value != b.value
+	was, moved := b.titled(b.title), value != b.value
 	b.title, b.value = title, value
+	title = b.titled(title)
+	renamed := !nbt.Equal(title.Value, was.Value)
+	if b.hidden {
+		b.hide(s)
+		return
+	}
 	for b.id == ([16]byte{}) {
 		b.id = s.newUUID()
 	}
@@ -44,12 +57,20 @@ func (b *bar) show(s *Service, l *land, at geom.Vec3, gain, keep float64, title 
 			delete(b.viewers, id)
 		}
 	}
+	for id := range b.wishes {
+		if ents.PlayerByID(id) == nil {
+			delete(b.wishes, id)
+		}
+	}
 	for _, p := range ents.Players() {
 		has, reach := b.viewers[p.ID], gain
 		if has {
 			reach = keep
 		}
 		sees := p.Client != nil && !p.Dead() && ents.Level(p.Entity) == l.Level && apart(p.Body.Pos, at) < reach
+		if wish, ok := b.wishes[p.ID]; ok {
+			sees = wish && p.Client != nil
+		}
 		switch {
 		case sees && !has:
 			if b.viewers == nil {
