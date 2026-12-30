@@ -464,12 +464,18 @@ func fillsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 
 // workplace finds a block around that makes a job.
 func (t *thought) workplace(x *Villager) (geom.BlockPos, bool) {
-	here, taken := blockAt(t.b.Pos), t.w.room.taken(t.e, claimWork)
+	here, asked, taken := blockAt(t.b.Pos), false, []geom.BlockPos(nil)
 	for dy := int32(-1); dy <= 1; dy++ {
 		for dx := int32(-jobSide); dx <= jobSide; dx++ {
 			for dz := int32(-jobSide); dz <= jobSide; dz++ {
 				p := geom.BlockPos{X: here.X + dx, Y: here.Y + dy, Z: here.Z + dz}
-				if state, _ := t.w.room.Blocks.Get(p); t.w.s.employs(state, x) && !slices.Contains(taken, p) {
+				if state, _ := t.w.room.Blocks.Get(p); !t.w.s.employs(state, x) {
+					continue
+				}
+				if !asked {
+					asked, taken = true, t.w.room.taken(t.e, claimWork)
+				}
+				if !slices.Contains(taken, p) {
 					return p, true
 				}
 			}

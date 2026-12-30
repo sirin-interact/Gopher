@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -574,4 +575,51 @@ func TestVillagersShareNoBed(t *testing.T) {
 		y.claims[claimHome] = x.claims[claimHome]
 		b.until("both are asleep", 3000, func() bool { return x.asleep && y.asleep })
 	})
+}
+
+// villageBlocks counts how often somebody asks for a block.
+type villageBlocks struct {
+	world.Blocks
+	asked int
+}
+
+func (c *villageBlocks) Get(p geom.BlockPos) (registry.State, bool) {
+	c.asked++
+	return c.Blocks.Get(p)
+}
+
+// TestGolemsIgnoreGossipAboutTheAbsent has a golem in a hall of villagers who have traded with players that are far away.
+func TestGolemsIgnoreGossipAboutTheAbsent(t *testing.T) {
+	asked := func(rumors bool) int {
+		b := newPackLab(t, "26.4.1", &testSky{day: 2500})
+		p, _ := b.join("Anna", 40.5, 64, 0.5)
+		_, m := b.put("iron_golem", 0.5, 64, 0.5)
+		m.kind.goals = nil
+		for i := range 40 {
+			_, m, x := b.villager(float64(i%8)-3.5, float64(i/8)+2.5)
+			if m.Still = true; rumors {
+				x.notes(p.UUID, hasTraded, 2)
+			}
+		}
+		b.pass(5)
+		c := &villageBlocks{Blocks: b.level.Blocks}
+		b.level.Blocks = c
+		b.pass(20)
+		return c.asked
+	}
+	if with, without := asked(true), asked(false); with > without {
+		t.Errorf("%d blocks looked at with rumors, %d without", with, without)
+	}
+}
+
+// TestJoblessVillagersAskNobody has no block to work at around a villager, who then does not have to know what others have claimed.
+func TestJoblessVillagersAskNobody(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{day: 2500})
+	e, m, x := b.villager(0.5, 0.5)
+	_, _, y := b.villager(2.5, 0.5)
+	y.claims[claimWork] = Spot{b.level.Dim.Key, geom.BlockPos{X: 20, Y: 64}}
+	th := &thought{w: &worker{s: b.Entities, room: b.rooms[0]}, e: e, m: m, b: &e.Body}
+	if n := testing.AllocsPerRun(10, func() { th.workplace(x) }); n > 0 {
+		t.Errorf("%v allocations in a look for work", n)
+	}
 }
