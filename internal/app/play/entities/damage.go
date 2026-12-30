@@ -464,7 +464,7 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 		s.env.Count.Add(e, feat.Custom, "minecraft:damage_taken", tenths(left))
 		p.beginCombat(src.By)
 	}
-	l.remember(e, h)
+	l.remember(e, h, src, left)
 	s.SetHealth(e, l.Health-left)
 }
 

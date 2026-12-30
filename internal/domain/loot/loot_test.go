@@ -311,6 +311,21 @@ func TestPackDrops(t *testing.T) {
 		if !near(plain["beef"], 6000, 200) || !near(more["beef"], 10500, 400) {
 			t.Errorf("cows gave %v, and %v with looting", plain, more)
 		}
+		word := "condition"
+		if c.Data.Version.Protocol >= 777 {
+			word = "type"
+		}
+		n := parse(t, `{"`+word+`":"random_chance_with_enchanted_bonus","enchantment":"looting","unenchanted_chance":1,"enchanted_chance":
+			{"type":"fraction","numerator":1,"denominator":{"type":"linear","base":2,"per_level_above_first":1}}}`)
+		lucky, often := l.When(n), 0
+		for x := (&Context{Rand: newRand(), This: mob{}, Attacker: looting}); x.effort < 4000; x.effort++ {
+			if lucky(x) {
+				often++
+			}
+		}
+		if n.Err() != nil || !near(often, 1000, 150) || !lucky(&Context{Rand: newRand(), This: mob{}}) {
+			t.Errorf("one of four comes %d times in 4000 (%v)", often, n.Err())
+		}
 		flesh := tally(t, l, "entities/zombie", Context{This: mob{}, Attacker: looting}, 6000)
 		if !near(flesh["rotten_flesh"], 15000, 600) {
 			t.Errorf("zombies gave %v with looting", flesh)

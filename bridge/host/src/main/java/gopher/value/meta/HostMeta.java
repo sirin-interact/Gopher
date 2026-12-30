@@ -93,8 +93,16 @@ public abstract class HostMeta implements ItemMeta, Damageable, Repairable, Bloc
         return kind;
     }
 
+    /** What a plugin has put into a field of this class, once, or null. */
+    protected Object leftInField() {
+        return null;
+    }
+
     /** All components, with the data that plugins changed in the container. */
     Compound patch() {
+        if (leftInField() instanceof Object profile && Metas.profile(profile) instanceof Object stored) {
+            set("profile", stored);
+        }
         if (pluginData != null) {
             patch = Metas.withPluginData(patch, pluginData.toNbt());
         }

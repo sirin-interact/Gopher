@@ -119,8 +119,11 @@ func TestPermissions(t *testing.T) {
 	if _, ok := c.Run(src, "gamemode creative"); !ok {
 		t.Error("the permission was not enough")
 	}
+	if !perms.May(command.Moderator, command.Everyone, "minecraft.command.list") {
+		t.Error("an operator cannot list the players")
+	}
 	names := c.Names(carl)
-	for name, want := range map[string]bool{"minecraft:gamemode": true, "minecraft:me": false, "minecraft:stop": false, "minecraft:list": true, "gopher:version": true} {
+	for name, want := range map[string]bool{"minecraft:gamemode": true, "minecraft:me": false, "minecraft:stop": false, "minecraft:list": false, "minecraft:random": false, "minecraft:help": true, "gopher:version": true} {
 		equal(t, name, slices.Contains(names, name), want)
 	}
 }

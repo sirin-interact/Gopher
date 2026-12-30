@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -40,7 +41,7 @@ func (o ops) ViewMake(id, menu int32, where *Loc, merchant int32) (int32, error)
 		}
 		w = screen.Merchant(container.Station{}, t)
 	}
-	top := a.topOf(w)
+	top := a.topOf(p, w)
 	a.shelves.byID[top].made = true
 	return top, nil
 }
@@ -87,7 +88,7 @@ func (o ops) window(id, top int32) (*container.Window, error) {
 	if w == nil {
 		w = a.game.Screen(p).Window()
 	}
-	if a.topOf(w) != top {
+	if a.topOf(p, w) != top {
 		return nil, ErrGone
 	}
 	return w, nil
@@ -176,6 +177,51 @@ func (o ops) EntityHurt(id int32, amount float64, kind, by, direct int32, where 
 	}
 	o.api.game.Entities.Hurt(e, src, float32(amount))
 	return nil
+}
+
+func (o ops) EntityFight(id int32) (Fight, error) {
+	e, l, err := o.api.living(id)
+	if err != nil {
+		return Fight{}, err
+	}
+	pains, met, ticks := l.Fight(e)
+	f := Fight{Hurting: len(pains) > 0, Fighting: met, Ticks: ticks, Last: l.LastHit()}
+	for _, p := range pains {
+		told := Pain{Type: int32(p.Type), By: idOr(p.By), Direct: idOr(p.Direct), Amount: p.Amount, Fallen: p.Fallen}
+		if p.At != nil {
+			where := at(o.api.worldOf(e), *p.At, geom.Rot{})
+			told.At = &where
+		}
+		f.Pains = append(f.Pains, told)
+	}
+	return f, nil
+}
+
+func (o ops) EntitySetFight(id int32, pains []Pain) error {
+	e, _, err := o.api.living(id)
+	if err != nil {
+		return err
+	}
+	types := o.api.data.Reg["minecraft:damage_type"]
+	kept := make([]entities.Pain, len(pains))
+	for i, p := range pains {
+		if types == nil || p.Type < 0 || int(p.Type) >= len(types.Keys) {
+			return ErrArgument
+		}
+		kept[i] = entities.Pain{Type: registry.ID(p.Type), By: entity.ID(max(p.By, 0)), Direct: entity.ID(max(p.Direct, 0)), Amount: p.Amount, Fallen: p.Fallen}
+		if p.At != nil {
+			kept[i].At = &geom.Vec3{X: p.At.X, Y: p.At.Y, Z: p.At.Z}
+		}
+	}
+	o.api.game.Entities.Remember(e, kept)
+	return nil
+}
+
+func idOr(id entity.ID) int32 {
+	if id == 0 {
+		return nobody
+	}
+	return int32(id)
 }
 
 func (o ops) BlockBreakWhole(w int32, at geom.BlockPos, tool item.Stack) (bool, error) {

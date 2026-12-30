@@ -84,6 +84,10 @@ public final class PaperPlugin extends JavaPlugin implements Listener {
                                 .suggests((context, builder) -> new CompletableFuture<>())
                                 .executes(context -> 1))
                         .build()));
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event ->
+                event.registrar().register(Commands.literal("fragile").requires(source -> {
+                    throw new NoClassDefFoundError("gone/Away");
+                }).build()));
         getServer().getPluginManager().registerEvents(this, this);
         registerCommand("learn", "Adds or removes a command", (source, arguments) -> {
             learned = !learned;

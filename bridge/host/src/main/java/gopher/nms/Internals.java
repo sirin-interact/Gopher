@@ -10,6 +10,7 @@ import gopher.live.player.HostPlayer;
 import gopher.live.map.HostMapView;
 import gopher.relink.SpigotNames;
 import gopher.synth.ClassIndex;
+import gopher.value.meta.Metas;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.io.File;
 import java.io.IOException;
@@ -80,6 +81,7 @@ public final class Internals {
             needed.forEach(scan -> calls.addAll(scan.calls));
             Grafts grafts = new Grafts();
             needed.forEach(scan -> scan.handles.forEach(grafts::handles));
+            needed.forEach(scan -> scan.views.forEach(grafts::views));
             start(loader, serverFolder, grafts, calls, region, logger);
         } catch (IOException | UncheckedIOException e) {
             logger.log(Level.SEVERE, "Plugins that need server internals will not work", e);
@@ -214,6 +216,7 @@ public final class Internals {
             Live.schedulers().waiting(connections::turn);
             logger.info(String.format("Prepared server internals for plugins in %.1f s", (System.nanoTime() - begin) / 1e9));
             Lent.lender(new Loans());
+            Metas.readProfiles(Bridges::storedProfile);
             hollow.complete(objects);
         } catch (Throwable e) {
             logger.log(Level.SEVERE, "Plugins that need server internals will not work: these cannot be prepared", e);

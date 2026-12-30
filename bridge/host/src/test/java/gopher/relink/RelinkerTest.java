@@ -19,11 +19,14 @@ import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.jar.JarEntry;
@@ -180,6 +183,39 @@ class RelinkerTest {
         assertInstanceOf(FormerEnumSet.class, adapted.getMethod("read").invoke(null));
     }
 
+    /** Plugins that load a part of themselves in their own way read there what an item stack holds. */
+    @Test
+    void partsThatPluginsLoadThemselvesFindWhatAStackHolds() throws IOException, ReflectiveOperationException {
+        ClassDesc loader = ClassDesc.of("java.net.URLClassLoader");
+        ClassDesc files = ClassDesc.of("java.net.URL").arrayType();
+        MethodTypeDesc form = MethodTypeDesc.of(ConstantDescs.CD_void, files);
+        byte[] maker = ClassFile.of().build(ClassDesc.of("old.Maker"), type -> type.withFlags(ClassFile.ACC_PUBLIC)
+                .withMethodBody("make", MethodTypeDesc.of(loader, files), ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC,
+                        code -> code.new_(loader).dup().aload(0).invokespecial(loader, ConstantDescs.INIT_NAME, form).areturn()));
+        byte[] own = ClassFile.of().build(ClassDesc.of("old.Own"), type -> type.withFlags(ClassFile.ACC_PUBLIC).withSuperclass(loader)
+                .withMethodBody(ConstantDescs.INIT_NAME, form, ClassFile.ACC_PUBLIC,
+                        code -> code.aload(0).aload(1).invokespecial(loader, ConstantDescs.INIT_NAME, form).return_()));
+        ClassDesc stack = ClassDesc.of("org.bukkit.craftbukkit.inventory.CraftItemStack");
+        byte[] part = ClassFile.of().build(ClassDesc.of("part.Reader"), type -> type.withFlags(ClassFile.ACC_PUBLIC)
+                .withMethodBody("read", MethodTypeDesc.of(ConstantDescs.CD_Object, ConstantDescs.CD_Object),
+                        ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC,
+                        code -> code.aload(0).checkcast(stack).getfield(stack, "handle", ConstantDescs.CD_Object).areturn()));
+        Path place = Files.createDirectories(folder.resolve("parts/part")).getParent();
+        Files.write(place.resolve("part/Reader.class"), part);
+        ClassIndex withServer = new ClassIndex(name -> name.equals("net.minecraft.server.MinecraftServer")
+                ? ClassFile.of().build(ClassDesc.of(name), type -> { }) : classFile(name));
+        Map<String, Class<?>> adapted = adapted(Map.of("old.Maker", maker, "old.Own", own), withServer);
+        URL[] urls = {place.toUri().toURL()};
+        for (Object made : List.of(adapted.get("old.Maker").getMethod("make", URL[].class).invoke(null, (Object) urls),
+                adapted.get("old.Own").getConstructor(URL[].class).newInstance((Object) urls))) {
+            try (URLClassLoader parts = assertInstanceOf(ModuleLoader.class, made)) {
+                Method read = parts.loadClass("part.Reader").getMethod("read", Object.class);
+                Throwable noServer = assertThrows(InvocationTargetException.class, () -> read.invoke(null, (Object) null)).getCause();
+                assertTrue(Arrays.stream(noServer.getStackTrace()).anyMatch(at -> at.getMethodName().equals("handleOf")), noServer::toString);
+            }
+        }
+    }
+
     /** Whoever extends a class of the game hands its sets on by a method that seems to be its own. */
     @Test
     void childrenOfTheGameKeepTheSetsOfJava() throws IOException {
@@ -198,6 +234,10 @@ class RelinkerTest {
     }
 
     private Map<String, Class<?>> adapted(Map<String, byte[]> originals) throws IOException {
+        return adapted(originals, INDEX);
+    }
+
+    private Map<String, Class<?>> adapted(Map<String, byte[]> originals, ClassIndex index) throws IOException {
         Path file = folder.resolve("plugin.jar");
         try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
             for (Map.Entry<String, byte[]> original : originals.entrySet()) {
@@ -205,7 +245,7 @@ class RelinkerTest {
                 jar.write(original.getValue());
             }
         }
-        Relinker relinker = new Relinker(INDEX, file, false, true, QUIET);
+        Relinker relinker = new Relinker(index, file, false, true, QUIET);
         ClassLoader loader = new ClassLoader(RelinkerTest.class.getClassLoader()) {
             @Override
             protected Class<?> findClass(String name) throws ClassNotFoundException {

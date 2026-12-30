@@ -1,6 +1,7 @@
 # Members that a real server has on top of the official classes and of the API, and who does their work here.
 #   use TYPE                         TYPE may be written without its package below
-#   TYPE NAME = true                 a field that begins with this value
+#   TYPE NAME = true                 a field that begins with this value, which may also be a number
+#   static TYPE NAME = new           the only object of a new class
 #   in TYPE                          the lines below add to an existing class, or replace members of the same name and type,
 #                                    behind "implements" come interfaces that it gets
 #   ... with official                a replaced method that goes on as official$NAME. Others vanish, because some plugins look
@@ -87,6 +88,11 @@ in net.minecraft.server.level.ServerEntity
 void <init>(net.minecraft.server.level.ServerLevel, Entity, net.minecraft.world.entity.UpdateInterval, boolean, net.minecraft.server.level.ServerEntity$Synchronizer, java.util.Set) = this(0, 1, 2, 3, 4)
 
 in net.minecraft.world.entity.LivingEntity
+int invulnerableDuration = 20
+boolean addEffect(net.minecraft.world.effect.MobEffectInstance, Entity) = Doses.give with official
+boolean addEffect(net.minecraft.world.effect.MobEffectInstance, org.bukkit.event.entity.EntityPotionEffectEvent$Cause) = Doses.give
+boolean addEffect(net.minecraft.world.effect.MobEffectInstance, Entity, org.bukkit.event.entity.EntityPotionEffectEvent$Cause) = Doses.give
+boolean addEffect(net.minecraft.world.effect.MobEffectInstance, Entity, org.bukkit.event.entity.EntityPotionEffectEvent$Cause, boolean) = Doses.give
 boolean collides = true
 java.util.Set collidableExemptions
 int expToDrop
@@ -130,7 +136,12 @@ void close(boolean) = Additions.nothing
 java.util.concurrent.CompletableFuture getChunkFuture(int, int, net.minecraft.world.level.chunk.status.ChunkStatus, boolean) = LevelChunks.later
 void blockChanged(net.minecraft.core.BlockPos) = LevelChunks.show
 
+in org.bukkit.craftbukkit.generator.CraftLimitedRegion
+net.minecraft.world.level.WorldGenLevel getHandle() = LandAccess.of
+
 in ChunkAccess
+java.lang.Object lentLand
+void setBiome(int, int, int, net.minecraft.core.Holder) = LevelChunks.setBiome
 java.lang.Object lentWorld
 int locX
 int locZ
@@ -238,6 +249,8 @@ void execute(java.lang.Runnable) = Handles.execute
 static MinecraftServer getServer() = Handles.anyServer
 net.minecraft.commands.Commands getCommands() = Handles.commands
 net.minecraft.server.level.ServerLevel overworld() = Handles.overworld
+net.minecraft.server.level.ServerLevel getLevel(net.minecraft.resources.ResourceKey) = Handles.levelOf
+java.lang.Iterable getAllLevels() = Handles.levels
 
 in net.minecraft.commands.Commands
 com.mojang.brigadier.CommandDispatcher upstreamDispatcher
@@ -271,6 +284,18 @@ static com.mojang.brigadier.arguments.ArgumentType serializableOrThrow(com.mojan
 class org.bukkit.craftbukkit.command.VanillaCommandWrapper
 static CommandSourceStack getListener(org.bukkit.command.CommandSender) = Handles.commandSource
 
+in net.minecraft.world.entity.InsideBlockEffectApplier$StepBasedCollector
+void advanceStep(int, net.minecraft.core.BlockPos) = Handles.step
+
+in net.minecraft.world.level.LevelWriter
+boolean addFreshEntity(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.add
+
+in net.minecraft.world.level.BlockGetter
+net.minecraft.world.level.block.state.BlockState getBlockStateIfLoaded(net.minecraft.core.BlockPos) = LevelAccess.blockStateIfLoaded
+net.minecraft.world.level.block.Block getBlockIfLoaded(net.minecraft.core.BlockPos) = LevelAccess.blockIfLoaded
+net.minecraft.world.level.material.FluidState getFluidIfLoaded(net.minecraft.core.BlockPos) = LevelAccess.fluidIfLoaded
+
+in net.minecraft.world.level.Level
 class org.spigotmc.SpigotWorldConfig
 int viewDistance
 int simulationDistance
@@ -304,6 +329,7 @@ class io.papermc.paper.world.flag.PaperFeatureFlagProviderImpl
 static java.util.Set fromNms(net.minecraft.world.flag.FeatureFlagSet) = Constants.features
 
 in net.minecraft.server.level.ServerLevel
+net.minecraft.resources.ResourceKey getTypeKey() = LevelAccess.kind
 void save(net.minecraft.util.ProgressListener, boolean, boolean) = LevelAccess.save
 ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup moonrise$getEntityLookup() = LevelEntities.of
 java.util.List players() = Handles.playersIn
@@ -367,6 +393,7 @@ Entity get(java.util.UUID) = LevelEntities.byId
 net.minecraft.world.level.entity.EntityAccess get(int) = LevelEntities.byNumber
 net.minecraft.world.level.entity.EntityAccess get(java.util.UUID) = LevelEntities.byId
 java.lang.Iterable getAll() = LevelEntities.all
+boolean addNewEntity(Entity) = Newcomers.add
 void get(net.minecraft.world.level.entity.EntityTypeTest, net.minecraft.util.AbortableIterationConsumer) = LevelEntities.ofKind
 void get(net.minecraft.world.phys.AABB, java.util.function.Consumer) = LevelEntities.inside
 void get(net.minecraft.world.level.entity.EntityTypeTest, net.minecraft.world.phys.AABB, net.minecraft.util.AbortableIterationConsumer) = LevelEntities.ofKindInside
@@ -442,6 +469,9 @@ Entity getHandle() = Handles.entity
 Entity getHandleRaw() = Handles.entity
 org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer getPersistentDataContainer() = Handles.dataOf
 
+in CraftPlayer
+java.util.Set channels() = Handles.channels
+
 abstract CraftLivingEntity extends gopher.live.entity.HostEntity implements org.bukkit.entity.LivingEntity
 net.minecraft.world.entity.LivingEntity getHandle() = Handles.entity
 
@@ -475,6 +505,15 @@ net.minecraft.core.BlockPos getPosition() = Spots.position
 
 parent gopher.live.world.state.HostBlockState org.bukkit.craftbukkit.block.CraftBlockState
 
+abstract org.bukkit.craftbukkit.block.CraftBlockEntityState extends gopher.live.world.state.HostBlockState
+net.minecraft.world.level.block.entity.BlockEntity getTileEntity() = TileAccess.ofState
+net.minecraft.world.level.block.entity.BlockEntity getBlockEntity() = TileAccess.ofState
+net.minecraft.world.level.block.entity.BlockEntity getSnapshot() = TileAccess.ofCopy
+net.minecraft.nbt.CompoundTag getSnapshotNBT() = TileAccess.tagOfCopy
+void loadData(net.minecraft.nbt.CompoundTag) = TileAccess.loadCopy
+
+parent gopher.live.world.state.HostTileState org.bukkit.craftbukkit.block.CraftBlockEntityState
+
 in org.bukkit.craftbukkit.block.CraftBlock
 net.minecraft.core.BlockPos getPosition() = Handles.position
 net.minecraft.world.level.LevelAccessor getLevel() = Handles.levelAt
@@ -486,6 +525,12 @@ net.minecraft.world.level.material.FluidState getNMSFluid() = Spots.fluid
 static org.bukkit.craftbukkit.block.CraftBlock at(net.minecraft.world.level.LevelAccessor, net.minecraft.core.BlockPos) = Spots.block
 static org.bukkit.block.BlockFace notchToBlockFace(net.minecraft.core.Direction) = Spots.face
 static net.minecraft.core.Direction blockFaceToNotch(org.bukkit.block.BlockFace) = Spots.direction
+
+in net.minecraft.world.item.crafting.RecipeHolder
+org.bukkit.inventory.Recipe toBukkitRecipe() = Constants.recipe
+
+in net.minecraft.advancements.AdvancementHolder
+org.bukkit.advancement.Advancement toBukkit() = Constants.advancement
 
 class org.bukkit.craftbukkit.inventory.CraftItemStack extends org.bukkit.inventory.ItemStack
 ItemStack handle
@@ -511,6 +556,9 @@ parent gopher.value.meta.HostMeta org.bukkit.craftbukkit.inventory.CraftMetaItem
 class org.bukkit.craftbukkit.inventory.CraftMetaSkull extends org.bukkit.craftbukkit.inventory.CraftMetaItem
 net.minecraft.world.item.component.ResolvableProfile profile
 
+in gopher.impl.meta.SkullMeta
+void setProfile(net.minecraft.world.item.component.ResolvableProfile) = Bridges.setProfile
+
 in org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer
 net.minecraft.nbt.CompoundTag toTagCompound() = Handles.dataTag
 java.util.Map getRaw() = Handles.dataEntries
@@ -524,6 +572,8 @@ static org.bukkit.craftbukkit.block.data.CraftBlockData fromData(net.minecraft.w
 parent gopher.value.block.HostBlockData org.bukkit.craftbukkit.block.data.CraftBlockData
 
 class org.bukkit.craftbukkit.util.CraftMagicNumbers
+static org.bukkit.craftbukkit.util.CraftMagicNumbers INSTANCE = new
+int getDataVersion() = Constants.dataVersion
 static net.minecraft.world.item.Item getItem(org.bukkit.Material) = Constants.item
 static net.minecraft.world.level.block.Block getBlock(org.bukkit.Material) = Constants.block
 static org.bukkit.Material getMaterial(net.minecraft.world.item.Item) = Constants.ofItem
@@ -578,6 +628,10 @@ static net.minecraft.world.inventory.MenuType getNotchInventoryType(org.bukkit.i
 class org.bukkit.craftbukkit.attribute.CraftAttribute
 static net.minecraft.core.Holder bukkitToMinecraftHolder(org.bukkit.attribute.Attribute) = Constants.holderOf
 static org.bukkit.attribute.Attribute minecraftHolderToBukkit(net.minecraft.core.Holder) = Constants.attribute
+
+class org.bukkit.craftbukkit.block.CraftBiome
+static net.minecraft.core.Holder bukkitToMinecraftHolder(org.bukkit.block.Biome) = Constants.holderOf
+static org.bukkit.block.Biome minecraftHolderToBukkit(net.minecraft.core.Holder) = Constants.biome
 
 class org.bukkit.craftbukkit.enchantments.CraftEnchantment
 static net.minecraft.core.Holder bukkitToMinecraftHolder(org.bukkit.enchantments.Enchantment) = Constants.holderOf
@@ -717,6 +771,8 @@ static org.bukkit.map.MapCursor$Type minecraftHolderToBukkit(net.minecraft.core.
 
 class org.bukkit.craftbukkit.CraftEquipmentSlot
 static net.minecraft.world.entity.EquipmentSlot getNMS(org.bukkit.inventory.EquipmentSlot) = Bridges.toOfficial
+static net.minecraft.world.entity.EquipmentSlotGroup getNMSGroup(org.bukkit.inventory.EquipmentSlotGroup) = Constants.slots
+static org.bukkit.inventory.EquipmentSlotGroup getSlotGroup(net.minecraft.world.entity.EquipmentSlotGroup) = Constants.ofSlots
 static org.bukkit.inventory.EquipmentSlot getSlot(net.minecraft.world.entity.EquipmentSlot) = Additions.slot
 static org.bukkit.inventory.EquipmentSlot getHand(net.minecraft.world.InteractionHand) = Additions.hand
 static net.minecraft.world.InteractionHand getHand(org.bukkit.inventory.EquipmentSlot) = Additions.hand

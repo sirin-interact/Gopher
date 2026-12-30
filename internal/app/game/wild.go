@@ -33,18 +33,19 @@ var mountGear = [...]uint8{entities.Saddle, entities.BodyArmor}
 
 // showMount opens the window of a mount. What it wears is shown by a copy, which every click compares with the mount.
 func (g *Game) showMount(p *entities.Player, mount *entity.Entity, bag entities.Hold) bool {
-	who, body := g.personOf(p.Entity), entities.LivingOf(mount)
-	if who == nil || body == nil {
+	who := g.personOf(p.Entity)
+	if who == nil || entities.LivingOf(mount) == nil {
 		return false
 	}
 	chest, _ := bag.(*inventory.Inventory)
 	worn := inventory.New(g.items, len(mountGear))
 	worn.Watch(func(i int) {
-		if now := worn.Get(i); !item.Equal(now, body.Gear[mountGear[i]]) {
-			g.entities.Wear(mount, mountGear[i], now)
+		if now := worn.Get(i); !item.Equal(now, entities.LivingOf(mount).Gear[mountGear[i]]) {
+			g.entities.Harness(mount, mountGear[i], now)
 		}
 	})
 	same := func() bool {
+		body := entities.LivingOf(mount) // another one after a plugin has changed the mount
 		if body.Dead() || g.entities.Bag(mount) != bag || !g.entities.Handles(p, mount) {
 			return false
 		}

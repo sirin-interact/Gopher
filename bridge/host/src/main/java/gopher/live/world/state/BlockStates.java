@@ -174,7 +174,8 @@ public final class BlockStates {
     static String register(Synthesizer synthesizer, String kind) {
         // Plugins know CraftBlockState as the parent of all others.
         String className = PREFIX + (kind.equals(PLAIN) ? "PlainState" : kind);
-        ClassSpec spec = ClassSpec.named(className).extending(HostBlockState.class.getName());
+        ClassSpec spec = ClassSpec.named(className)
+                .extending((kind.equals(PLAIN) ? HostBlockState.class : HostTileState.class).getName());
         if (!kind.equals(PLAIN)) {
             Class<?> api = synthesizer.load(API + kind);
             List<String> traits = new ArrayList<>();

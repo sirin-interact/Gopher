@@ -49,6 +49,8 @@ public abstract class HostRegion implements LimitedRegion {
     /** By rows from the north west. Somebody else may read them too. */
     private Draft[] land;
     private Decoration[] changes;
+    private Object official;
+    private Runnable atEnd;
 
     static HostRegion around(HostWorld world, int centerX, int centerZ, Draft[] land) {
         HostRegion region = HostContext.current().synthesizer().create(CLASS);
@@ -67,6 +69,17 @@ public abstract class HostRegion implements LimitedRegion {
 
     Decoration[] changes() {
         return changes;
+    }
+
+    /** What getHandle returns. Only plugins that use server internals set it. */
+    public Object official() {
+        return official;
+    }
+
+    /** The work is done once the last populator is over. */
+    public void official(Object official, Runnable atEnd) {
+        this.official = official;
+        this.atEnd = atEnd;
     }
 
     private int chunkAt(int x, int z) {
@@ -212,6 +225,9 @@ public abstract class HostRegion implements LimitedRegion {
     }
 
     void settle() {
+        if (atEnd != null) {
+            atEnd.run();
+        }
         for (Entity being : beings) {
             Compound saved = (Compound) NbtReader.network(Live.core().landTake(being.getEntityId()));
             Location at = being.getLocation();

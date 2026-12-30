@@ -3,3 +3,4 @@ org/spigotmc/event/entity/EntityDismountEvent org/bukkit/event/entity/EntityDism
 org/bukkit/event/world/TimeSkipEvent$SkipReason org/bukkit/event/world/ClockTimeSkipEvent$SkipReason
 org/bukkit/entity/Arrow$PickupStatus org/bukkit/entity/AbstractArrow$PickupStatus
 org/bukkit/entity/Arrow$PickupRule org/bukkit/entity/AbstractArrow$PickupStatus
+org/bukkit/block/data/type/PointedDripstone$Thickness org/bukkit/block/data/type/Speleothem$Thickness

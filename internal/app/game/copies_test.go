@@ -1,15 +1,19 @@
 package game
 
 import (
+	"encoding/binary"
+	"fmt"
 	"math/rand/v2"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -30,8 +34,45 @@ var usedOn = geom.BlockPos{X: 8, Y: 4, Z: 9}
 // deed is what a player does with an item, the name of what is counted, and how it uses it.
 type deed struct {
 	give, counts, scene string
-	how                 string // "air", "block", "cow", "hold" or "drop"
+	how                 string // "air", "block", "cow", "hold", "drop", "hand", "bag" or "feeds"
 	as                  key.Key
+	makes               int  // of what is counted, at most
+	sheds               bool // the animal leaves the same when it dies
+}
+
+// mine is what a pet of Alice has saved.
+var mine = func() string {
+	id := idOf("Alice")
+	return fmt.Sprintf("Owner:[I;%d,%d,%d,%d],Tame:1b", int32(binary.BigEndian.Uint32(id[:])), int32(binary.BigEndian.Uint32(id[4:])), int32(binary.BigEndian.Uint32(id[8:])), int32(binary.BigEndian.Uint32(id[12:])))
+}()
+
+// herd is what players do with mobs. A scene that begins with an @ is one of them.
+var herd = []deed{
+	{give: "chest", scene: "@donkey{NoAI:1b," + mine + "}"}, {give: "saddle", scene: "@horse{NoAI:1b," + mine + "}"}, {give: "iron_horse_armor", scene: "@horse{NoAI:1b," + mine + "}"},
+	{give: "white_carpet", scene: "@llama{NoAI:1b,Strength:3," + mine + "}"}, {give: "white_harness", scene: "@happy_ghast{NoAI:1b}"}, {give: "saddle", scene: "@nautilus{NoAI:1b," + mine + "}"},
+	{give: "wolf_armor", scene: "@wolf{NoAI:1b," + mine + "}"}, {give: "armadillo_scute", scene: "@wolf{NoAI:1b," + mine + `,equipment:{body:{id:"minecraft:wolf_armor",count:1,components:{damage:60}}}}`},
+	{give: "saddle", scene: "@strider{NoAI:1b}"}, {give: "saddle", scene: "@camel{NoAI:1b}"},
+	{give: "shears", counts: "saddle", scene: "@horse{NoAI:1b," + mine + `,equipment:{saddle:{id:"minecraft:saddle",count:1}}}`}, {give: "shears", counts: "wolf_armor", scene: "@wolf{NoAI:1b," + mine + `,equipment:{body:{id:"minecraft:wolf_armor",count:1}}}`},
+	{give: "shears", counts: "white_harness", scene: `@happy_ghast{NoAI:1b,equipment:{body:{id:"minecraft:white_harness",count:1}}}`}, {give: "shears", counts: "poppy", scene: `@copper_golem{NoAI:1b,equipment:{saddle:{id:"minecraft:poppy",count:1}}}`},
+	{give: "shears", counts: "white_carpet", scene: "@llama{NoAI:1b," + mine + `,equipment:{body:{id:"minecraft:white_carpet",count:1}}}`},
+	{give: "shears", counts: "carved_pumpkin", scene: "@snow_golem{NoAI:1b}", makes: 1}, {give: "shears", counts: "red_mushroom", scene: "@mooshroom{NoAI:1b}", makes: 5}, {give: "shears", counts: "oak_planks", scene: `@sulfur_cube{NoAI:1b,Size:1,equipment:{body:{id:"minecraft:oak_planks",count:1}}}`},
+	{give: "cookie", scene: "@allay{NoAI:1b}"}, {give: "stick", counts: "cookie", scene: `@allay{NoAI:1b,Inventory:[{id:"minecraft:cookie",count:12}],drop_chances:{mainhand:2f},equipment:{mainhand:{id:"minecraft:cookie",count:1}}}`, how: "hand"},
+	{give: "stick", counts: "dirt", scene: `@copper_golem{NoAI:1b,drop_chances:{mainhand:2f},equipment:{mainhand:{id:"minecraft:dirt",count:9}}}`, how: "hand"}, {give: "honeycomb", scene: "@copper_golem{NoAI:1b}"},
+	{give: "gold_ingot", scene: "@piglin{IsImmuneToZombification:1b}"}, {give: "golden_apple", scene: `@zombie_villager{NoAI:1b,active_effects:[{id:"minecraft:weakness",duration:9999}]}`},
+	{give: "water_bucket", counts: "axolotl_bucket", scene: "@axolotl{NoAI:1b}", as: "minecraft:axolotl"}, {give: "water_bucket", counts: "tadpole_bucket", scene: "@tadpole{NoAI:1b}", as: "minecraft:tadpole"},
+	{give: "water_bucket", counts: "salmon_bucket", scene: "@salmon{NoAI:1b}", as: "minecraft:salmon", sheds: true}, {give: "bucket", counts: "sulfur_cube_bucket", scene: "@sulfur_cube{NoAI:1b,Size:1}", as: "minecraft:sulfur_cube", sheds: true},
+	{give: "tropical_fish_bucket", scene: "@axolotl{NoAI:1b}", as: "minecraft:tropical_fish"}, {give: "pufferfish_bucket", scene: "@nautilus{NoAI:1b}", as: "minecraft:pufferfish"},
+	{give: "iron_ingot", scene: "@iron_golem{NoAI:1b,Health:10f}", sheds: true}, {give: "bone", scene: "@wolf{NoAI:1b}"}, {give: "cod", scene: "@cat{NoAI:1b}"}, {give: "wheat_seeds", scene: "@parrot{NoAI:1b}"}, {give: "cookie", scene: "@parrot{NoAI:1b}"},
+	{give: "sweet_berries", scene: "@fox{NoAI:1b}"}, {give: "golden_apple", scene: "@horse{NoAI:1b,Health:3f," + mine + "}"}, {give: "hay_block", scene: "@llama{NoAI:1b," + mine + "}"}, {give: "poppy", scene: `@mooshroom{NoAI:1b,Type:"brown"}`},
+	{give: "bowl", counts: "suspicious_stew", scene: `@mooshroom{NoAI:1b,Type:"brown",stew_effects:[{id:"minecraft:saturation",duration:7}]}`, makes: 1}, {give: "bowl", counts: "mushroom_stew", scene: "@mooshroom{NoAI:1b}", makes: 1},
+	{give: "snowball", scene: "@happy_ghast{NoAI:1b,Age:-9000}"}, {give: "white_dye", scene: "@wolf{NoAI:1b," + mine + "}"}, {give: "golden_dandelion", scene: "@cow{NoAI:1b,Age:-9000}"}, {give: "oak_planks", scene: "@sulfur_cube{NoAI:1b,Size:1}"},
+	{give: "brush", counts: "armadillo_scute", scene: "@armadillo{NoAI:1b}", makes: 1}, {give: "bamboo", scene: "@panda{NoAI:1b}", sheds: true}, {give: "slime_ball", scene: "@frog{NoAI:1b}"}, {give: "torchflower_seeds", scene: "@sniffer{NoAI:1b}"},
+	{give: "warped_fungus", scene: "@strider{NoAI:1b}"}, {give: "cactus", scene: "@camel{NoAI:1b}"}, {give: "carrot", scene: "@rabbit{NoAI:1b}"}, {give: "lead", scene: "@camel{NoAI:1b}"}, {give: "flint_and_steel", scene: "@creeper{NoAI:1b}"},
+	{give: "saddle", scene: "@donkey{NoAI:1b,ChestedHorse:1b," + mine + "}", how: "bag"}, {give: "saddle", scene: "@horse{NoAI:1b," + mine + "}", how: "bag"}, {give: "stone", scene: "@llama{NoAI:1b,ChestedHorse:1b,Strength:2," + mine + "}", how: "bag"},
+	{give: "saddle", scene: "@nautilus{NoAI:1b," + mine + "}", how: "bag"}, {give: "stone", scene: "@donkey{NoAI:1b,ChestedHorse:1b," + mine + "}", how: "bag"},
+	{give: "gold_nugget", scene: "@piglin{IsImmuneToZombification:1b,CanPickUpLoot:1b}", how: "feeds"}, {give: "golden_helmet", scene: "@piglin{IsImmuneToZombification:1b,CanPickUpLoot:1b}", how: "feeds"}, {give: "gold_block", scene: "@piglin{IsImmuneToZombification:1b,CanPickUpLoot:1b}", how: "feeds"},
+	{give: "cookie", scene: `@allay{drop_chances:{mainhand:2f},equipment:{mainhand:{id:"minecraft:cookie",count:1}}}`, how: "feeds"}, {give: "emerald", scene: "@fox{CanPickUpLoot:1b}", how: "feeds"}, {give: "iron_sword", scene: "@zombie{CanPickUpLoot:1b,Silent:1b}", how: "feeds"},
+	{give: "bread", scene: "@villager{}", how: "feeds"}, {give: "bamboo", scene: "@panda{CanPickUpLoot:1b}", how: "feeds", sheds: true}, {give: "stone", scene: "@dolphin{CanPickUpLoot:1b}", how: "feeds"}, {give: "oak_planks", scene: "@sulfur_cube{Size:1}", how: "feeds"},
 }
 
 var deeds = []deed{
@@ -86,8 +127,8 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 	inHaste(t, 20, func(t *testing.T, r *rig, h *host) {
 		a := r.join("Alice")
 		alice := a.person()
-		r.run("gamerule minecraft:mob_griefing false")
 		r.run("gamemode survival Alice")
+		r.Execute("execute in minecraft:the_nether run gamerule minecraft:spawn_mobs false")
 		meddle, at, fired, last := func(event.Event) {}, -1, 0, ""
 		for kind := event.Kind(1); kind < 400; kind++ {
 			h.On(kind, func(e event.Event) {
@@ -144,6 +185,15 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 			},
 			"kills the player":   func(event.Event) { r.entities.Kill(alice.body.Entity) },
 			"removes everything": func(event.Event) { clean() },
+			"kills the animal": func(event.Event) {
+				main.Ents.InBox(everywhere, func(e *entity.Entity) bool {
+					if e != alice.body.Entity && entities.LivingOf(e) != nil {
+						defer r.entities.Kill(e)
+					}
+					return true
+				})
+			},
+			"closes the window": func(event.Event) { alice.screen.Close(container.ByPlugin) },
 			"kicks the player": func(event.Event) {
 				if who := r.sessions.ByName("Alice"); who != nil {
 					who.Kick(text.Plain("away"))
@@ -158,22 +208,26 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 		if one := os.Getenv("GOPHER_WAY"); one != "" { // to look at a single one
 			ways = strings.Split(one, ",")
 		}
-		some := slices.Clone(deeds)
+		all := append(slices.Clone(deeds), herd...)
+		some := slices.Clone(all)
 		if !*everyOddItem {
 			rand.Shuffle(len(some), func(i, j int) { some[i], some[j] = some[j], some[i] })
 			some = some[:5]
 		}
 		if one := os.Getenv("GOPHER_DEED"); one != "" {
-			some = slices.DeleteFunc(slices.Clone(deeds), func(d deed) bool { return d.give+" "+d.scene != one })
+			some = slices.DeleteFunc(all, func(d deed) bool { return !regexp.MustCompile(one).MatchString(d.give + " " + d.scene + " " + d.how) })
 		}
 		for _, d := range some {
 			name := d.counts
 			if name == "" {
 				name, _, _ = strings.Cut(d.give, "[")
 			}
-			if r.data.ID("minecraft:item", key.MC(name)) == registry.None {
+			mob, isMob := strings.CutPrefix(d.scene, "@")
+			kind, data, _ := strings.Cut(mob, "{")
+			if r.data.ID("minecraft:item", key.MC(name)) == registry.None || isMob && r.data.ID("minecraft:entity_type", key.MC(kind)) == registry.None {
 				continue
 			}
+			r.run(fmt.Sprint("gamerule minecraft:mob_griefing ", d.how == "feeds")) // without it nobody picks anything up
 			names := []key.Key{key.MC(name)}
 			if d.as != "" {
 				names = append(names, d.as)
@@ -216,8 +270,12 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 				})
 				return n
 			}
+			tries := 60
+			if d.how == "feeds" { // it moves all the time
+				tries = 10
+			}
 			for _, way := range ways {
-				for i := range 60 {
+				for i := range tries {
 					gone := false
 					r.do(func() { at, gone = -1, r.sessions.ByName("Alice") == nil })
 					if gone {
@@ -263,7 +321,11 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 						r.Execute("setblock 8 4 9 " + d.scene)
 						on.Y++
 					default:
-						r.Execute("setblock 8 3 9 " + d.scene)
+						if isMob {
+							r.Execute("summon " + kind + " 8.5 4 9.5 {" + data)
+						} else {
+							r.Execute("setblock 8 3 9 " + d.scene)
+						}
 					}
 					if d.how == "cow" && d.scene == "" {
 						r.Execute("summon pig 8.5 4 9.5 {NoAI:1b}")
@@ -287,7 +349,7 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 					if before == 0 && d.counts == "" {
 						t.Fatalf("no %s", d.give)
 					}
-					most := before
+					most := before + d.makes
 					if d.counts == "milk_bucket" || d.counts == "water_bucket" {
 						most = 3
 					}
@@ -325,8 +387,36 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 							face = geom.North
 						}
 						does(in.UseOn{Pos: on, Face: face, Cursor: [3]float32{0.5, 0.5, 0.5}, Seq: 1}, in.Use{Seq: 2})
-					case "cow":
+					case "cow", "":
 						does(in.Interact{Entity: target})
+					case "hand":
+						r.do(func() { r.entities.Select(alice.body, 5) })
+						does(in.Interact{Entity: target})
+					case "bag":
+						does(in.Interact{Entity: target, Sneaking: true})
+						a.wait(2)
+						var id int32
+						click := func(slot int, mode in.ClickMode) {
+							r.do(func() {
+								w := alice.screen.Window()
+								if id = w.ID(); slot < 0 {
+									slot += len(w.Slots)
+								}
+							})
+							does(in.Click{Container: id, Slot: int16(slot), Mode: mode})
+							a.wait(2)
+						}
+						click(-9, in.QuickMove)
+						first := 0
+						if d.give != "saddle" {
+							first = 2
+						}
+						click(first, in.Pickup)
+						click(-3, in.Pickup)
+						does(in.CloseContainer{Container: id})
+					case "feeds":
+						does(in.Dig{Action: in.DropStack})
+						ticks = 25
 					case "swap":
 						does(in.Dig{Action: in.SwapHands})
 					case "drop":
@@ -337,15 +427,15 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 					a.wait(ticks)
 					enough, where := false, ""
 					r.do(func() { enough, at, where = fired <= i, -1, last })
-					if after := total(); after > most {
+					if after := total(); after > most && !(d.sheds && way == "kills the animal") {
 						t.Errorf("%s (%s, %s): %d of %s became %d when a plugin %s in event %d %s", d.give, d.how, d.scene, most, name, after, way, i, where)
 						break
-					} else if after < min(before, most)-1 && way != "removes everything" && where != "ItemSpawn" { // what may not appear is lost on Paper, too
+					} else if after < min(before, most)-1 && way != "removes everything" && where != "ItemSpawn" && where != "EntitySheds" { // what may not appear is lost on Paper, too
 						t.Errorf("%s (%s, %s): only %d of %d %s are left when a plugin %s in event %d %s", d.give, d.how, d.scene, after, before, name, way, i, where)
 						break
 					}
 					if enough {
-						if where == "" && carries() == carried {
+						if where == "" && carries() == carried && d.how != "hand" && d.how != "feeds" {
 							t.Errorf("%s (%s, %s): nothing happens to it", d.give, d.how, d.scene)
 						}
 						break

@@ -115,11 +115,23 @@ func parseFormat(s string) (formatVersion, error) {
 	return formatVersion{a, b}, nil
 }
 
+// whole is a number without its fraction, which the game drops, too. Some datapacks write a minor version like that.
+type whole int
+
+func (w *whole) UnmarshalJSON(b []byte) error {
+	var v float64
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*w = whole(min(max(v, 0), math.MaxInt32))
+	return nil
+}
+
 // formatRange is the older notation: a number, a pair or an object, all without minor versions.
 type formatRange struct{ min, max int }
 
 func (r *formatRange) UnmarshalJSON(b []byte) error {
-	var pair [2]int
+	var pair [2]whole
 	switch b[0] {
 	case '[':
 		if err := json.Unmarshal(b, &pair); err != nil {
@@ -127,8 +139,8 @@ func (r *formatRange) UnmarshalJSON(b []byte) error {
 		}
 	case '{':
 		v := struct {
-			Min *int `json:"min_inclusive"`
-			Max *int `json:"max_inclusive"`
+			Min *whole `json:"min_inclusive"`
+			Max *whole `json:"max_inclusive"`
 		}{&pair[0], &pair[1]}
 		if err := json.Unmarshal(b, &v); err != nil {
 			return err
@@ -139,7 +151,7 @@ func (r *formatRange) UnmarshalJSON(b []byte) error {
 		}
 		pair[1] = pair[0]
 	}
-	r.min, r.max = pair[0], pair[1]
+	r.min, r.max = int(pair[0]), int(pair[1])
 	return nil
 }
 
@@ -150,18 +162,22 @@ type formatBound struct {
 }
 
 func (f *formatBound) UnmarshalJSON(b []byte) error {
+	var major whole
 	if b[0] != '[' {
-		return json.Unmarshal(b, &f.major)
+		err := json.Unmarshal(b, &major)
+		f.major = int(major)
+		return err
 	}
-	var parts []int
+	var parts []whole
 	if err := json.Unmarshal(b, &parts); err != nil {
 		return err
 	}
 	if len(parts) == 0 || len(parts) > 2 {
 		return errors.New("pack format must have one or two numbers")
 	}
-	if f.major = parts[0]; len(parts) == 2 {
-		f.minor = &parts[1]
+	if f.major = int(parts[0]); len(parts) == 2 {
+		minor := int(parts[1])
+		f.minor = &minor
 	}
 	return nil
 }

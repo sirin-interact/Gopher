@@ -40,9 +40,7 @@ public final class TileAccess {
         if (!(block.getState() instanceof HostBlockState state) || state.tile() == null) {
             return null;
         }
-        Compound tile = state.tile().with("id", state.kindOfTile());
-        Object official = Official.callStatic(type("world.level.block.entity.BlockEntity"), "loadStatic", position,
-                LevelAccess.blockState(level, position), Bridges.toTag(tile), Internals.hollow().data().access);
+        Object official = make(position, LevelAccess.blockState(level, position), state);
         if (official != null) {
             call(official, "setLevel", level);
             Official.set(official, "lentBlock", block);
@@ -51,8 +49,47 @@ public final class TileAccess {
         return official;
     }
 
+    static Object make(Object position, Object block, HostBlockState state) {
+        return Official.callStatic(type("world.level.block.entity.BlockEntity"), "loadStatic", position, block,
+                Bridges.toTag(state.tile().with("id", state.kindOfTile())), Internals.hollow().data().access);
+    }
+
+    /** The official form of what a state of the API stands for: what is in the world, or the content of the copy. */
+    public static Object ofState(Object state) {
+        HostBlockState host = (HostBlockState) state;
+        return host.isPlaced() ? at(Handles.level(host.getWorld()), Spots.position(host)) : ofCopy(host);
+    }
+
+    public static Object ofCopy(Object state) {
+        HostBlockState host = (HostBlockState) state;
+        Object official = host.tile() == null ? null : make(Spots.position(host), Handles.blockState(host), host);
+        if (official != null) {
+            Compound[] before = {known(official)};
+            host.twin(content -> {
+                Compound now = known(official);
+                Compound earlier = before[0];
+                before[0] = now;
+                return now.equals(earlier) ? content : merged(earlier, now, content);
+            });
+        }
+        return official;
+    }
+
+    public static Object tagOfCopy(Object state) {
+        HostBlockState host = (HostBlockState) state;
+        return Bridges.toTag(host.tile().with("id", host.kindOfTile()));
+    }
+
+    public static void loadCopy(Object state, Object tag) {
+        Compound content = Bridges.fromTag(tag);
+        for (String key : PLACE) {
+            content = content.without(key);
+        }
+        ((HostBlockState) state).tile(content);
+    }
+
     /** What the official class knows. Data of plugins is not among it. */
-    private static Compound known(Object official) {
+    static Compound known(Object official) {
         return Bridges.fromTag(call(official, Grafts.REPLACED + "saveWithoutMetadata", Internals.hollow().data().access));
     }
 
@@ -85,15 +122,20 @@ public final class TileAccess {
                 return;
             }
             loan.before = now;
-            Compound tile = state.tile();
-            for (String key : before.entries().keySet()) {
-                tile = now.has(key) ? tile : tile.without(key);
-            }
-            for (Map.Entry<String, Object> entry : now.entries().entrySet()) {
-                tile = entry.getValue().equals(before.get(entry.getKey())) ? tile : tile.with(entry.getKey(), entry.getValue());
-            }
-            store(state, tile);
+            store(state, merged(before, now, state.tile()));
         });
+    }
+
+    /** A tile with what has become different in its official form. */
+    static Compound merged(Compound before, Compound now, Compound content) {
+        Compound tile = content;
+        for (String key : before.entries().keySet()) {
+            tile = now.has(key) ? tile : tile.without(key);
+        }
+        for (Map.Entry<String, Object> entry : now.entries().entrySet()) {
+            tile = entry.getValue().equals(before.get(entry.getKey())) ? tile : tile.with(entry.getKey(), entry.getValue());
+        }
+        return tile;
     }
 
     private static void store(HostBlockState state, Compound tile) {

@@ -3,6 +3,7 @@ package entities
 import (
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -13,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 func equal[T comparable](t testing.TB, what string, got, want T) {
@@ -429,6 +431,16 @@ func TestDeathMessages(t *testing.T) {
 	q.Inventory.Set(0, named)
 	b.pass(1)
 	check(Source{Type: b.Damage("minecraft:player_attack").Type, By: q.Entity}, "death.attack.player_attack.item", 3)
+	q.Inventory.Set(0, item.Stack{})
+	b.pass(1)
+	check(b.Damage(anything), "death.attack.player_attack", 2) // a plugin ends the life after a fight
+	b.Leave(q)
+	check(b.Damage(anything), "death.attack.generic", 1)
+	b.env.Title = func(e *entity.Entity, name text.Text) text.Text { return text.Plain("[Red]") }
+	c := b.deathMessage(p.Entity, &p.Living, b.Damage(Fall)).Value.(*nbt.Compound)
+	if with, _ := c.List("with"); !strings.Contains(nbt.Format(with), "[Red]") {
+		t.Errorf("the message leaves the team out: %s", nbt.Format(c))
+	}
 }
 
 func TestModes(t *testing.T) {

@@ -30,6 +30,7 @@ import org.bukkit.Chunk;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 
@@ -144,7 +145,14 @@ public final class LevelChunks {
         }
     }
 
+    private static LandAccess land(Object chunk) {
+        return (LandAccess) get(chunk, "lentLand");
+    }
+
     public static Object blockState(Object chunk, Object position) {
+        if (land(chunk) instanceof LandAccess land) {
+            return land.blockState(chunk, position);
+        }
         return home(chunk) == null ? call(chunk, Grafts.REPLACED + "getBlockState", position)
                 : LevelAccess.blockState(get(chunk, "level"), position);
     }
@@ -154,12 +162,18 @@ public final class LevelChunks {
     }
 
     public static Object fluidState(Object chunk, int x, int y, int z) {
+        if (land(chunk) != null) {
+            return fluidState(chunk, create(type("core.BlockPos"), x, y, z));
+        }
         return home(chunk) == null ? call(chunk, Grafts.REPLACED + "getFluidState", x, y, z)
                 : call(official(home(chunk).stateAt(baseX(chunk) + (x & 15), y, baseZ(chunk) + (z & 15))), "getFluidState");
     }
 
     /** Answers what was there, or null when nothing has changed. Neighbours hear nothing of it. */
     public static Object setBlockState(Object chunk, Object position, Object state, int flags) {
+        if (land(chunk) instanceof LandAccess land) {
+            return land.setBlockState(chunk, position, state);
+        }
         if (home(chunk) == null) {
             return call(chunk, Grafts.REPLACED + "setBlockState", position, state, flags);
         }
@@ -173,11 +187,17 @@ public final class LevelChunks {
     }
 
     public static Object blockEntity(Object chunk, Object position, Object how) {
+        if (land(chunk) instanceof LandAccess land) {
+            return land.blockEntity(chunk, position);
+        }
         return home(chunk) == null ? call(chunk, Grafts.REPLACED + "getBlockEntity", position, how)
                 : TileAccess.at(get(chunk, "level"), position);
     }
 
     public static Object blockEntity(Object chunk, Object position) {
+        if (land(chunk) instanceof LandAccess land) {
+            return land.blockEntity(chunk, position);
+        }
         return home(chunk) == null ? call(chunk, Grafts.REPLACED + "getBlockEntity", position) : TileAccess.at(get(chunk, "level"), position);
     }
 
@@ -199,6 +219,9 @@ public final class LevelChunks {
 
     /** The highest block, counted like in the API. */
     public static int height(Object chunk, Object kind, int x, int z) {
+        if (land(chunk) instanceof LandAccess land) {
+            return land.height(chunk, kind, x, z);
+        }
         HostWorld world = home(chunk);
         return world == null ? (int) call(chunk, Grafts.REPLACED + "getHeight", kind, x, z)
                 : world.getHighestBlockYAt(baseX(chunk) + (x & 15), baseZ(chunk) + (z & 15), HeightMap.valueOf(((Enum<?>) kind).name()));
@@ -383,5 +406,23 @@ public final class LevelChunks {
         } catch (Throwable e) {
             throw Official.rethrow(e);
         }
+    }
+
+    /** The numbers count blocks of four by four by four. Those beside the chunk mean the same places as in it. */
+    public static void setBiome(Object chunk, int x, int y, int z, Object biome) {
+        if (land(chunk) instanceof LandAccess land) {
+            land.setBiome(chunk, x, y, z, biome);
+            return;
+        }
+        if (get(chunk, "lentWorld") instanceof World world) {
+            Biome known = Constants.biome(biome);
+            if (known != null) {
+                world.setBiome(((int) get(chunk, "locX") << 4) + ((x & 3) << 2), y << 2, ((int) get(chunk, "locZ") << 4) + ((z & 3) << 2),
+                        known);
+            }
+            return;
+        }
+        Object section = call(chunk, "getSection", call(chunk, "getSectionIndex", y << 2));
+        call(get(section, "biomes"), "set", x & 3, y & 3, z & 3, biome);
     }
 }

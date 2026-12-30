@@ -29,6 +29,7 @@ import org.bukkit.block.data.type.BrewingStand;
 import org.bukkit.block.data.type.ChiseledBookshelf;
 import org.bukkit.block.data.type.Door;
 import org.bukkit.block.data.type.NoteBlock;
+import org.bukkit.block.data.type.PointedDripstone;
 import org.bukkit.block.data.type.RedstoneWire;
 import org.bukkit.block.data.type.Slab;
 import org.bukkit.block.data.type.Stairs;
@@ -115,6 +116,7 @@ final class BlockChecks {
     }
 
     public static void unusualPropertiesWork() {
+        holds(Material.POINTED_DRIPSTONE.createBlockData() instanceof PointedDripstone, "dripstone is only some spike");
         needsPack();
         MultipleFacing fence = (MultipleFacing) Material.OAK_FENCE.createBlockData();
         fence.setFace(BlockFace.NORTH, true);

@@ -210,7 +210,7 @@ func TestExecuteRights(t *testing.T) {
 	if run("execute run list") {
 		t.Error("a player without rights used execute")
 	}
-	perms, err := ParsePermissions(map[string]any{"x": map[string]any{"default": true, "children": map[string]any{"minecraft.command.execute": true}}})
+	perms, err := ParsePermissions(map[string]any{"x": map[string]any{"default": true, "children": map[string]any{"minecraft.command.execute": true, "minecraft.command.list": true}}})
 	if err != nil {
 		t.Fatal(err)
 	}

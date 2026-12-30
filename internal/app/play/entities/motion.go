@@ -27,6 +27,8 @@ type worker struct {
 	who    path.Walker
 	now    thought
 	guards []geom.Vec3    // players who keep what is in the region at hand awake
+	near   []human        // players around that region
+	every  bool           // near is not known
 	tired  [][Herds]int32 // that wanted to wake up in this tick, by level index
 
 	around, close []flock // players near the region and the chunk where beings appear
@@ -93,7 +95,7 @@ func (w *worker) enter(s *Entities, r *room) {
 	if w.space == nil {
 		w.s, w.space, w.paths = s, s.shapes.Space(r.Blocks), s.terrain.Finder(r.Blocks, r.Dim.MinY)
 	}
-	w.room, w.space.Blocks, w.paths.Blocks, w.paths.Lowest = r, r.Blocks, r.Blocks, r.Dim.MinY
+	w.room, w.space.Blocks, w.paths.Blocks, w.paths.Lowest, w.every = r, r.Blocks, r.Blocks, r.Dim.MinY, true
 }
 
 func (s *Entities) active(r *room, p geom.ChunkPos) bool {

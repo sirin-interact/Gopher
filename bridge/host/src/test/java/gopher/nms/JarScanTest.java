@@ -54,6 +54,16 @@ class JarScanTest {
         assertEquals(Set.of("tick()I"), scan.calls);
     }
 
+    /** The library itself is in many plugins that never use this part of it. */
+    @Test
+    void findsWhoUsesTheLibraryOfNames() throws IOException {
+        ClassDesc library = ClassDesc.of("com.cryptomorin.xseries.reflection.XReflection");
+        assertTrue(scan("name: New", caller(library)).isCurious());
+        byte[] own = ClassFile.of().build(ClassDesc.of("com.cryptomorin.xseries.XSound"), type -> type.withMethodBody("run",
+                ConstantDescs.MTD_void, 0, code -> code.invokestatic(library, "supports", ConstantDescs.MTD_void).return_()));
+        assertFalse(scan("name: New", own).isCurious());
+    }
+
     @Test
     void findsHowPluginsAskForTheOfficialEntity() throws IOException {
         ClassDesc craft = ClassDesc.of("org.bukkit.craftbukkit.entity.CraftPig");
@@ -63,6 +73,17 @@ class JarScanTest {
                         code.aload(0).invokevirtual(craft, "getHandle", MethodTypeDesc.of(official)).areturn()));
         assertEquals(Map.of("org.bukkit.craftbukkit.entity.CraftPig", Set.of("()Lnet/minecraft/world/entity/animal/Pig;")),
                 scan("name: New", caller).handles);
+    }
+
+    @Test
+    void findsHowPluginsExtendTheClassesOfEntities() throws IOException {
+        ClassDesc craft = ClassDesc.of("org.bukkit.craftbukkit.entity.CraftPig");
+        MethodTypeDesc form = MethodTypeDesc.of(ConstantDescs.CD_void, ClassDesc.of("org.bukkit.craftbukkit.CraftServer"),
+                ClassDesc.of("net.minecraft.world.entity.animal.Pig"));
+        byte[] child = ClassFile.of().build(ClassDesc.of("Main"), type -> type.withSuperclass(craft).withMethodBody(
+                ConstantDescs.INIT_NAME, form, 0, code -> code.aload(0).aload(1).aload(2)
+                        .invokespecial(craft, ConstantDescs.INIT_NAME, form).return_()));
+        assertEquals(Map.of("org.bukkit.craftbukkit.entity.CraftPig", Set.of(form.descriptorString())), scan("name: New", child).views);
     }
 
     /** The library itself is not in the jar yet. */

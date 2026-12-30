@@ -283,6 +283,29 @@ func TestRespawn(t *testing.T) {
 	})
 }
 
+// Plugins against death bring somebody back while they hear of it.
+func TestSavedFromDeath(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	core := r.api.Core()
+	r.host.On(event.KindPlayerDeath, func(e event.Event) {
+		e.(*event.PlayerDeath).Cancelled = true
+		if err := core.EntitySetNumber(c.id, uint16(NumHealth), 7); err != nil {
+			t.Error(err)
+		}
+	})
+	r.do(func() {
+		for range 2 {
+			if err := core.EntitySetNumber(c.id, uint16(NumHealth), 0); err != nil {
+				t.Error(err)
+			}
+			if body := r.people[entity.ID(c.id)].body; body.Health != 7 {
+				t.Errorf("health %v after the death, want 7", body.Health)
+			}
+		}
+	})
+}
+
 func TestServer(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")
