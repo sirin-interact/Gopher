@@ -31,6 +31,12 @@ func (o ops) ViewOpen(id, i int32, title text.Text) (int32, error) {
 	if err != nil {
 		return noView, err
 	}
+	if x.mount != nil && a.game.Mount != nil && !p.Dead() {
+		if !a.game.Mount(p, x.mount.beast, title) {
+			return noView, nil
+		}
+		return a.game.Screen(p).Window().ID(), nil
+	}
 	menu := a.menuOf(x)
 	if menu == registry.None || x.kind == "JUKEBOX" || p.Dead() { // clients have other slots in that one
 		return noView, fmt.Errorf("%w: the inventory cannot be opened", ErrState)
