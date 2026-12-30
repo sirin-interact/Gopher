@@ -1,6 +1,7 @@
 package network
 
 import (
+	"errors"
 	"math"
 	"syscall"
 	"unsafe"
@@ -12,9 +13,25 @@ const (
 	refused    = windows.WSAECONNREFUSED
 	fionbio    = 0x8004667E
 	mostAtOnce = 128 << 10
+	mostTries  = 5
 )
 
 func maxConnections() int64 { return math.MaxInt64 }
+
+// patient returns a socket that reads again when Windows gives a read up. That happens now and then to healthy connections, and
+// what Go ends itself has other errors.
+func patient(s Socket) Socket { return &rereader{s} }
+
+type rereader struct{ Socket }
+
+func (r *rereader) Read(b []byte) (n int, err error) {
+	for range mostTries {
+		if n, err = r.Socket.Read(b); n > 0 || !errors.Is(err, windows.ERROR_OPERATION_ABORTED) {
+			break
+		}
+	}
+	return n, err
+}
 
 // prepareSocket makes sends without an overlapped structure return at once. Go's own calls are not affected.
 func prepareSocket(raw syscall.RawConn) error {

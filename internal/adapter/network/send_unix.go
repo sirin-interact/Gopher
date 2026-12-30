@@ -25,6 +25,8 @@ func maxConnections() int64 {
 	return max(most-filesOfServer, most/2)
 }
 
+func patient(s Socket) Socket { return s }
+
 // prepareSocket keeps the system from hiding megabytes of old ticks. Some sandboxes lack the option and hide them all the same.
 func prepareSocket(raw syscall.RawConn) error {
 	return raw.Control(func(fd uintptr) {

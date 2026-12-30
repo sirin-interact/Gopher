@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/race"
 )
 
 // jealous is a plugin that hears of every item and refuses some.
@@ -210,7 +211,7 @@ func (y *yard) tell() string {
 // TestNobodyCanTellWhoSleeps lets the same things happen in two yards, in one of which nobody ever sleeps.
 func TestNobodyCanTellWhoSleeps(t *testing.T) {
 	rounds := 25
-	if testing.Short() {
+	if testing.Short() || race.Enabled {
 		rounds = 5
 	}
 	slept, turns := 0, 0
