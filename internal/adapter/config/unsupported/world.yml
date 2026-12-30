@@ -23,6 +23,7 @@ entities:
   spawning:
     iron-golems-can-spawn-in-air: false
     portal-zombified-piglins:
+      enabled: true
       nerf: false
     wandering-trader: !together
       spawn-chance-failure-increment: 25

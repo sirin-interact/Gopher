@@ -552,6 +552,35 @@ func TestSpectatorsOnlyLook(t *testing.T) {
 	}
 }
 
+func TestSpectatorsClickPortals(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		p := s.player()
+		p.spectator = true
+		at, want := p3(0, 1, 2), 0
+		if d.Version.Protocol >= spectatorsTravel {
+			want = 1
+		}
+		for _, name := range []string{"nether_portal", "end_portal", "end_gateway"} {
+			if d.ID("minecraft:block", key.MC(name)) == registry.None {
+				continue
+			}
+			s.raw(at, name)
+			s.crowd.portals, s.news.events = 0, nil
+			if p.click(at, geom.Up); s.crowd.portals != want {
+				t.Errorf("a click on %s takes a spectator along %d times, want %d", name, s.crowd.portals, want)
+			}
+			if s.b.GatewayRests(s.l.Level, at) || len(s.news.events) != 0 {
+				t.Errorf("%s rests after a click", name)
+			}
+		}
+		p.spectator, s.crowd.portals = false, 0
+		if p.click(at, geom.Up); s.crowd.portals != 0 {
+			t.Error("a click takes others along, too")
+		}
+	})
+}
+
 func TestCreativeBucketsAreGivenOnce(t *testing.T) {
 	s := newScene(t).floor()
 	p := s.player()
