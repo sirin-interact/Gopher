@@ -577,6 +577,8 @@ func TestOthersCushionFalls(t *testing.T) {
 				want = x.becomes
 			}
 			near(t, "what blocks feel of it", b.Felt(p, 10), want)
+			b.Walk(p, geom.Vec3{X: 9.6, Y: 64, Z: 0.5}, true)
+			near(t, "what blocks feel of a later one that nobody was asked about", b.Felt(p, 3), 3)
 			equal(t, "distance that is left", p.Fallen, 0.0)
 		}
 	})

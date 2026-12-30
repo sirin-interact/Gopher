@@ -43,6 +43,7 @@ func (s *Entities) fades(p *Player) bool {
 
 // fall follows a being that has moved by d, and hurts it when it lands.
 func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
+	l.felt = -1
 	if p, ok := e.Logic.(*Player); ok && (p.Mode == Spectator || p.Abilities.Flying) {
 		l.Fallen, l.clung = 0, cling{}
 		return

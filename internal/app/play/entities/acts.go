@@ -148,7 +148,7 @@ func (s *Entities) feelsFall(e *entity.Entity, l *Living) bool {
 
 // Felt returns how deep a player has fallen in the opinion of others when it was fallen blocks.
 func (s *Entities) Felt(p *Player, fallen float64) float64 {
-	if s.hears&Landings == 0 {
+	if p.felt < 0 {
 		return fallen
 	}
 	return p.felt
