@@ -79,7 +79,7 @@ func (p *parser) condition(n datafile.Node) condition {
 		return func(x *Context) bool { return x.ByPlayer }
 	case "minecraft:match_tool":
 		test := p.itemTest(n.Field("predicate"))
-		return func(x *Context) bool { return !x.Tool.Empty() && test(x.Tool) }
+		return func(x *Context) bool { return (x.Bare || !x.Tool.Empty()) && test(x.Tool) }
 	case "minecraft:block_state_property", "minecraft:match_block":
 		test, inside := p.stateTest(n.Field("blocks", "block"), n.Field("state", "properties")), p.insideTest(n)
 		return func(x *Context) bool {

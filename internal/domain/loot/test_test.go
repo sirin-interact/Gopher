@@ -1,6 +1,7 @@
 package loot
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -280,5 +281,68 @@ func TestFilesInACircle(t *testing.T) {
 	n := parse(t, `"a:ring"`)
 	if l.When(n); n.Err() == nil || !strings.Contains(n.Err().Error(), "files include each other") {
 		t.Error(n.Err())
+	}
+}
+
+// Only files that include each other count together, however many there are.
+func TestManyReferences(t *testing.T) {
+	l, _ := hills(t)
+	l.items.Data.Files = func(name string) ([]byte, bool) {
+		if strings.Contains(name, "/predicate/") {
+			return []byte(`{"type":"any_of","terms":[]}`), true
+		}
+		return []byte(`3`), true
+	}
+	for what, read := range map[string]func() error{
+		"conditions": func() error { n := parse(t, `"a:never"`); l.When(n); return n.Err() },
+		"rewards": func() error {
+			n := parse(t, `[{"pools":[{"rolls":"a:three","entries":[{"type":"empty"}]}]}]`)
+			l.Several(n)
+			return n.Err()
+		},
+		"numbers": func() error { _, _, err := l.Number(snbt(t, `"a:three"`), intFolder); return err },
+	} {
+		for i := range maxFiles + 1 {
+			if err := read(); err != nil {
+				t.Errorf("%s, time %d: %v", what, i+1, err)
+				break
+			}
+		}
+	}
+}
+
+// A potion is known by its name, and since 26.3 also by its effects together with those that the item adds.
+func TestPotions(t *testing.T) {
+	l, _ := hills(t)
+	bottle := func(contents string) item.Stack {
+		return l.items.With(l.stack("egg", 1), l.items.Types.PotionContents, snbt(t, contents))
+	}
+	bottles := map[string]item.Stack{
+		"water": bottle(`{potion:"minecraft:water"}`), "swift": bottle(`{potion:"minecraft:swiftness"}`), "own": bottle(`{custom_effects:[{id:"minecraft:speed",duration:50,amplifier:2b,show_particles:0b}]}`),
+		"both": bottle(`{potion:"minecraft:swiftness",custom_effects:[{id:"minecraft:poison",duration:50}]}`), "none": l.stack("egg", 1),
+	}
+	for doc, want := range map[string]string{
+		`"swiftness"`: "both swift", `["water","swiftness"]`: "both swift water", `{}`: "both own swift water", `{"potions":"water"}`: "water",
+		`{"effects":{"contains":[{"speed":{}}]}}`: "both own swift", `{"effects":{"contains":[{"speed":{"duration":{"min":100}}}]}}`: "both swift",
+		`{"effects":{"contains":[{"speed":{"amplifier":2,"visible":false}}]}}`: "own", `{"effects":{"contains":[{"speed":{}},{"poison":{"visible":true}}]}}`: "both",
+		`{"effects":{"contains":[{"speed":{},"poison":{}}]}}`: "", `{"effects":{"size":1}}`: "own swift", `{"effects":{"count":[{"test":{"speed":{}},"count":0}]}}`: "water",
+		`{"potions":"swiftness","effects":{"size":2}}`: "both",
+	} {
+		n := parse(t, doc)
+		fits := l.Potion(n)
+		if n.Err() != nil {
+			t.Errorf("%s: %v", doc, n.Err())
+			continue
+		}
+		var got []string
+		for name, s := range bottles {
+			if fits(s) {
+				got = append(got, name)
+			}
+		}
+		slices.Sort(got)
+		if strings.Join(got, " ") != want {
+			t.Errorf("%s fits %v, want %s", doc, got, want)
+		}
 	}
 }

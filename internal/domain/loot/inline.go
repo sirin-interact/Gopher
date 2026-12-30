@@ -2,6 +2,7 @@ package loot
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -17,6 +18,28 @@ func (t *Tables) Read(v any) (*Table, error) {
 	n, p := datafile.Of(v), t.parser
 	table := p.table(n)
 	return table, n.Err()
+}
+
+// Several reads tables that a file names or writes out, or a tag of them. Each is a key.Key or a *Table.
+func (t *Tables) Several(n datafile.Node) (list []any) {
+	if n.IsText() && strings.HasPrefix(n.Text(), "#") {
+		for _, name := range t.tagged(n, "loot_table", n.Key()[1:], nil, 0) {
+			list = append(list, key.Key(name))
+		}
+		return list
+	}
+	for _, x := range n.List() {
+		if x.IsObject() {
+			p := t.parser
+			list = append(list, p.table(x))
+			continue
+		}
+		if strings.HasPrefix(x.Text(), "#") {
+			x.Failf("a tag has to be alone")
+		}
+		list = append(list, x.Key())
+	}
+	return list
 }
 
 // Predicate returns the condition that a command names or writes out.
@@ -53,9 +76,9 @@ func (t *Tables) Key(v any) (func(item.Stack) bool, error) {
 
 // Number returns a number that a command writes out, or names in a folder of the datapacks, whole and as a fraction.
 func (t *Tables) Number(v any, folder string) (whole func(*Context) int32, real func(*Context) float32, err error) {
+	p := t.parser
 	var n datafile.Node
 	if name, ok := v.(key.Key); ok {
-		p := t.parser
 		n, err = p.file(folder, name)
 	} else {
 		n = datafile.Of(v)
@@ -63,9 +86,9 @@ func (t *Tables) Number(v any, folder string) (whole func(*Context) int32, real 
 	if err != nil {
 		return nil, nil, err
 	}
-	x := t.number(n)
+	x := p.number(n)
 	if folder == intFolder {
-		x = t.count(n)
+		x = p.count(n)
 	}
 	return x.whole, x.real, n.Err()
 }

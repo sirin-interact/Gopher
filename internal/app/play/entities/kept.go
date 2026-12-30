@@ -85,6 +85,9 @@ func (l *Living) SetLastHurt(v float32) { l.lastHurt = v }
 // Attacker returns who hurt a being last, or 0.
 func (l *Living) Attacker() entity.ID { return l.attacker }
 
+// ByPlayer reports whether a player, or a pet of one, gets the credit when e dies now.
+func (l *Living) ByPlayer(e *entity.Entity) bool { return l.byPlayer && e.Age-l.blamedAt <= blameTicks }
+
 // Blame makes by the one who gets the credit when e dies soon. Nil takes the credit away.
 func Blame(e, by *entity.Entity) {
 	l := LivingOf(e)

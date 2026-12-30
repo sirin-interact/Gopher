@@ -393,7 +393,11 @@ func TestPlayerPlacesDigsAndIsBlownAway(t *testing.T) {
 		}
 		p.Mode = entities.Survival
 		g.hall.heard = nil
-		g.blocks.Explode(g.level, blocks.Explosion{At: geom.Vec3{X: 2, Y: 1.5, Z: 0.5}, Power: 2, Spares: true})
+		far, wind := g.join(geom.Vec3{X: 0.5, Y: 1, Z: 9.5}), g.ents.Types.New(1<<20, entity.UUID{1}, d.ID("minecraft:entity_type", "minecraft:wind_charge"))
+		g.blocks.Explode(g.level, blocks.Explosion{At: geom.Vec3{X: 2, Y: 1.5, Z: 0.5}, Power: 2, Spares: true, Source: wind})
+		if p.Blown == nil || p.Blown.At != p.Body.Pos || p.Blown.By != wind || far.Blown != nil {
+			t.Errorf("the explosion is remembered as %+v, and as %+v by somebody far away", p.Blown, far.Blown)
+		}
 		pushed := false
 		for _, m := range g.hall.heard {
 			if x, ok := m.(*out.Explosion); ok {

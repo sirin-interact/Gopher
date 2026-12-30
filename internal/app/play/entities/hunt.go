@@ -231,7 +231,7 @@ func hunts(rank int8, class string, when func(*thought) bool) goal {
 		if t.m.mind.dice.below(huntOdds) != 0 || when != nil && !when(t) || !t.w.room.has(kinds) {
 			return false
 		}
-		o := t.closest(t.sight(), 4, func(o *entity.Entity, _ *Mob) bool { return contains(kinds, o.Type) && t.fair(o) != nil })
+		o := t.closestOf(kinds, t.sight(), 4, func(o *entity.Entity, _ *Mob) bool { return t.fair(o) != nil })
 		if o == nil {
 			return false
 		}

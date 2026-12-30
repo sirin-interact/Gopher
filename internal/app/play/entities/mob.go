@@ -29,6 +29,9 @@ type Mob struct {
 	shaded  bool       // the sun does it no harm
 	Nature  nature     // what only its species has, such as *Sheep, or nil
 
+	Parts []geom.AABB // can be hit instead of its whole body, nil for the usual
+	limb  int         // one more than the part that is hurt right now, 0 for none
+
 	kind   *species // nil for beings that only stand there
 	bag    Hold     // what it carries, once somebody has asked for it
 	reins  reins
@@ -162,7 +165,7 @@ func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	if w.room.difficulty == peaceful && !w.s.Types.Info(e.Type).Peaceful {
 		return append(dst, removeLater(e.ID, Despawned)) // whatever its state is
 	}
-	if m.kind == nil && m.pause == 0 && !m.Dead() && len(e.Riders) == 0 {
+	if m.kind == nil && m.pause == 0 && !m.Dead() && len(e.Riders) == 0 && m.attacker == 0 { // or the blame would never end
 		return dst
 	}
 	t := &w.now

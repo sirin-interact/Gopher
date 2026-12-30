@@ -57,7 +57,7 @@ type Game interface {
 	Create(p port.Profile, saved *nbt.Compound) (Avatar, error)
 	// Place is where somebody with this data would begin. Its level is nil when no world is open.
 	Place(saved *nbt.Compound) Place
-	// Approach loads the land around a place and calls done, perhaps at once, when it is there or cannot be had.
+	// Approach loads the land at a place and calls done, perhaps at once, when it is there or cannot be had.
 	Approach(at Place, done func())
 	Save(*entity.Entity) *nbt.Compound
 	// Join puts a new player into a level. Move puts it somewhere else, perhaps in another level, also after it died. Leave takes it

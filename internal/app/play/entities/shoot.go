@@ -48,6 +48,8 @@ type Shot struct {
 	Bow    *BowShot // nil for what no bow or crossbow shoots
 	Thrown *Throw   // nil for what no player throws
 
+	Dress func(*entity.Entity) // changes it before anybody else hears of it, may be nil
+
 	costs *price // unless Bow or Thrown say that nothing is used up
 }
 
@@ -113,6 +115,9 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	e.Next, e.Dim = *b, l.Dim.Key
 	s.wrap(e, p)
 	e.Dim = l.Dim.Key
+	if x.Dress != nil {
+		x.Dress(e)
+	}
 	by := LivingOf(x.By)
 	lives := by != nil && !by.Dead()
 	if p, ok := s.playerOf(x.By); ok && x.Thrown != nil && (!s.env.Listener.Throwing(p, e, x.Thrown) || !alive(x.By) || lives && by.Dead()) {

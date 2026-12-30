@@ -9,7 +9,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -46,8 +45,6 @@ type Env struct {
 	Ailing func(p *entities.Player) bool
 	// Run runs a function for a player.
 	Run func(p *entities.Player, function key.Key)
-	// Within reports whether a place is inside one of the structures.
-	Within func(l *tick.Level, at geom.BlockPos, structures []registry.ID) bool
 	// Weather reports whether it rains and thunders in a level. Without it the sky is always clear.
 	Weather func(l *tick.Level) (rain, thunder bool)
 }
