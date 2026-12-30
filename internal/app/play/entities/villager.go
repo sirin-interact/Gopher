@@ -457,13 +457,13 @@ func (t *thought) workplace() (geom.BlockPos, bool) {
 	return here, false
 }
 
-// workGone reports whether the block that has made the job of a villager is there no longer.
+// workGone reports whether the block that has made the job of a villager is there no longer. Any other workplace will do, because plugins choose jobs, too.
 func (t *thought) workGone(x *Villager) bool {
 	if x.site.Dim != t.w.room.Dim.Key || t.w.s.jobless(x) {
 		return false
 	}
 	state, known := t.w.room.Blocks.Get(x.site.Pos)
-	return known && t.w.s.jobs[t.w.s.data.States[state].Block] != x.Job
+	return known && t.w.s.jobs[t.w.s.data.States[state].Block] == registry.None
 }
 
 func losesJob(s *Entities, e *entity.Entity, m *Mob, _ *deed) {

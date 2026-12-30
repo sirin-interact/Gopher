@@ -48,6 +48,11 @@ public final class MobMinds {
     private static final MethodHandle RESTLESS = Official.handle(GOAL, "requiresUpdateEveryTick");
     private static final MethodHandle YIELDS = Official.handle(GOAL, "isInterruptable");
     private static final MethodHandle FLAGS = Official.handle(GOAL, "getFlags");
+    private static final MethodHandle GOAL_IN = Official.handle(type("world.entity.ai.goal.WrappedGoal"), "getGoal");
+    private static final MethodHandle AVAILABLE = Official.handle(type("world.entity.ai.goal.GoalSelector"), "getAvailableGoals");
+    private static final MethodHandle GOALS = Official.getter(MOB, "goalSelector");
+    private static final MethodHandle HUNTS = Official.getter(MOB, "targetSelector");
+    private static final Object WAITS = Official.constant(type("world.entity.ai.control.MoveControl$Operation"), "WAIT");
     private static final String OFFICIAL = "net.minecraft.";
     private static final String MIND = "lentMind";
     private static final String OWNER = "mob";
@@ -76,7 +81,7 @@ public final class MobMinds {
         }
 
         private Object now() {
-            Object now = get(mind.official, hunts ? "targetSelector" : "goalSelector");
+            Object now = read(hunts ? HUNTS : GOALS, mind.official);
             if (now != selector && now != null) {
                 set(now, MIND, this);
                 selector = now;
@@ -109,8 +114,8 @@ public final class MobMinds {
             if (selector == null) {
                 return;
             }
-            Set<?> wrapped = (Set<?>) call(selector, "getAvailableGoals");
-            if (wrapped.size() == own.size() + given.size() && wrapped.stream().allMatch(each -> knows(goalIn(each)))) {
+            Set<?> wrapped = goalsOf(selector);
+            if (wrapped.size() == own.size() + given.size() && knowsAll(wrapped)) {
                 return;
             }
             Set<Object> now = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -143,6 +148,15 @@ public final class MobMinds {
             }
         }
 
+        private boolean knowsAll(Set<?> wrapped) {
+            for (Object each : wrapped) {
+                if (!knows(goalIn(each))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         private boolean knows(Object goal) {
             return own.contains(goal) || given.containsKey(goal);
         }
@@ -155,6 +169,8 @@ public final class MobMinds {
         private final Wishes hunts = new Wishes(this, true);
         /** The way that a plugin has seen or chosen last. */
         private Object path;
+        /** The block that the path was found for. */
+        private Object goal;
         /** The core lets this mob hunt nobody, but goals of plugins may. */
         private boolean stubborn;
 
@@ -176,7 +192,7 @@ public final class MobMinds {
         if (host instanceof HostMob mob && MOB.isInstance(official)) {
             Mind mind = new Mind(official, mob);
             for (Wishes each : List.of(mind.goals, mind.hunts)) {
-                ((Set<?>) call(each.now(), "getAvailableGoals")).forEach(wrapped -> each.own.add(goalIn(wrapped)));
+                goalsOf(each.now()).forEach(wrapped -> each.own.add(goalIn(wrapped)));
             }
             set(official, MIND, mind);
         }
@@ -191,7 +207,7 @@ public final class MobMinds {
         List<Set<String>> usual = usual(official);
         for (Wishes each : List.of(mind.goals, mind.hunts)) {
             Set<String> names = usual.get(each.hunts ? 1 : 0);
-            ((Set<?>) call(each.now(), "getAvailableGoals")).stream().map(MobMinds::goalIn)
+            goalsOf(each.now()).stream().map(MobMinds::goalIn)
                     .filter(goal -> isOfficial(goal) && names.contains(nameOf(goal))).forEach(each.own::add);
             each.lose(new HashSet<>(names));
         }
@@ -206,7 +222,7 @@ public final class MobMinds {
             List<Set<String>> names = new ArrayList<>();
             for (String selector : List.of("goalSelector", "targetSelector")) {
                 Set<String> all = ConcurrentHashMap.newKeySet();
-                ((Set<?>) call(get(one, selector), "getAvailableGoals")).forEach(wrapped -> all.add(nameOf(goalIn(wrapped))));
+                goalsOf(get(one, selector)).forEach(wrapped -> all.add(nameOf(goalIn(wrapped))));
                 names.add(all);
             }
             return names;
@@ -255,8 +271,24 @@ public final class MobMinds {
         }
     }
 
+    private static Object read(MethodHandle part, Object whole) {
+        try {
+            return part.invokeExact(whole);
+        } catch (Throwable e) {
+            throw Official.rethrow(e);
+        }
+    }
+
     private static Object goalIn(Object wrapped) {
-        return call(wrapped, "getGoal");
+        return read(GOAL_IN, wrapped);
+    }
+
+    private static Set<?> goalsOf(Object selector) {
+        try {
+            return (Set<?>) AVAILABLE.invokeExact(selector);
+        } catch (Throwable e) {
+            throw Official.rethrow(e);
+        }
     }
 
     private static boolean isOfficial(Object goal) {
@@ -422,9 +454,13 @@ public final class MobMinds {
                 least = far;
             }
         }
+        if (best != null && best.equals(mind.goal) && !rests(mind)) {
+            return way(mind);
+        }
         if (best == null || !(mind.mob.order("findWay", to(best).with("reach", reach)) instanceof Compound way)) {
             return null;
         }
+        mind.goal = best;
         return path(way, best);
     }
 
@@ -463,6 +499,11 @@ public final class MobMinds {
         if (mind == null) {
             return (boolean) call(navigation, Grafts.REPLACED + "moveTo", path, pace);
         }
+        call(navigation, Grafts.REPLACED + "setSpeedModifier", pace);
+        if (path != null && path == mind.path && !rests(mind)) {
+            mind.mob.order("pace", pace);
+            return true;
+        }
         mind.path = path;
         if (path == null || (boolean) call(path, "isDone")) {
             mind.mob.order("halt", Compound.EMPTY);
@@ -482,9 +523,10 @@ public final class MobMinds {
 
     public static Object way(Object navigation) {
         Mind mind = owner(navigation);
-        if (mind == null) {
-            return call(navigation, Grafts.REPLACED + "getPath");
-        }
+        return mind == null ? call(navigation, Grafts.REPLACED + "getPath") : way(mind);
+    }
+
+    private static Object way(Mind mind) {
         if (!(mind.mob.field("way") instanceof Compound way) || way.isEmpty()) {
             return null;
         }
@@ -496,11 +538,21 @@ public final class MobMinds {
         return mind.path;
     }
 
+    /** Whoever hears that the mob walks may look for the path in the field, such as the tick of the official class. */
     public static boolean rests(Object navigation) {
         Mind mind = owner(navigation);
-        return mind == null ? (boolean) call(navigation, Grafts.REPLACED + "isDone")
-                : ((Compound) mind.mob.field("walks")).isEmpty();
+        if (mind == null) {
+            return (boolean) call(navigation, Grafts.REPLACED + "isDone");
+        }
+        Object way = way(mind);
+        set(navigation, "path", way);
+        return way == null;
     }
+
+    private static boolean rests(Mind mind) {
+        return ((Compound) mind.mob.field("walks")).isEmpty();
+    }
+
 
     public static void halt(Object navigation) {
         Mind mind = owner(navigation);
@@ -512,9 +564,9 @@ public final class MobMinds {
 
     public static void steer(Object control, double x, double y, double z, double pace) {
         Mind mind = owner(control);
-        if (mind == null) {
-            call(control, Grafts.REPLACED + "setWantedPosition", x, y, z, pace);
-        } else {
+        call(control, Grafts.REPLACED + "setWantedPosition", x, y, z, pace); // plugins read it there again
+        if (mind != null) {
+            set(control, "operation", WAITS);
             mind.mob.order("steer", Compound.of("to", List.of(x, y, z)).with("pace", pace));
         }
     }

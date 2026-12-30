@@ -139,6 +139,16 @@ func TestOthersLeadMobsByHand(t *testing.T) {
 	if e.Body.Pos.Z-from.Z < 0.5 {
 		t.Errorf("it went from %v to %v", from, e.Body.Pos)
 	}
+	b.pass(5)
+	b.Head(e, geom.Vec3{X: 3.5, Y: 64, Z: 90.5}, 1)
+	at := e.Body.Pos
+	back := Way{Places: []geom.BlockPos{blockAt(at), {X: blockAt(at).X, Y: 64, Z: blockAt(at).Z - 3}}}
+	b.Follow(e, back, geom.Vec3{X: at.X, Y: 64, Z: at.Z - 3}, 1)
+	b.pass(20)
+	if e.Body.Pos.Z >= at.Z {
+		t.Errorf("a way that comes later does not count: from %v to %v", at, e.Body.Pos)
+	}
+	b.Stay(e)
 	b.Gaze(e, geom.Vec3{X: e.Body.Pos.X - 10, Y: 65, Z: e.Body.Pos.Z}, 180)
 	b.pass(1)
 	if yaw := between180(e.Body.HeadYaw - 90); yaw > 1 || yaw < -1 {

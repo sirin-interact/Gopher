@@ -92,13 +92,21 @@ func (s *Entities) Follow(e *entity.Entity, way Way, to geom.Vec3, pace float64)
 	m := &t.m.mind
 	m.way, m.at, m.pace = append(m.way[:0], way.Places...), way.Next, pace
 	m.origin, m.slow, m.goal = t.b.Pos, 0, to
+	m.rule.straightens()
 	return s.mayGo(e, t.m, nil, to)
 }
 
-// Hurry changes how fast a being goes the way that it is on.
+// Hurry lets a being go on with its way at another pace, and not straight to the place that Head has named.
 func (s *Entities) Hurry(e *entity.Entity, pace float64) {
 	if m, ok := e.Logic.(*Mob); ok {
 		m.mind.pace = pace
+		m.mind.rule.straightens()
+	}
+}
+
+func (x *rule) straightens() {
+	if x != nil {
+		x.heads = nil
 	}
 }
 
