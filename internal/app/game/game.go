@@ -307,6 +307,7 @@ func New(o Options) (*Game, error) {
 		Reach:    func(l *tick.Level, kind registry.ID) int32 { return g.land(l).settings.Reach(kind) },
 		Explores: func(l *tick.Level) bool { return rules{g}.on(l, "minecraft:spectators_generate_chunks") },
 		Signal:   g.signal,
+		Beacons:  g.entities.Beacons,
 		AntiXray: func(l *tick.Level) publish.AntiXray { return g.land(l).settings.AntiXray },
 		Trusted: func(e *entity.Entity) bool {
 			p := g.sessions.Of(e.ID)

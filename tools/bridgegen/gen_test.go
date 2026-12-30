@@ -51,6 +51,8 @@ func TestSchemaErrors(t *testing.T) {
 		{"schema 1; op 1 a.b() async T0;", "unknown thread class"},
 		{"schema 1; op 1 a.b() sync T9;", "unknown tier"},
 		{"schema 1; op 1 a.b() -> i32 sync oneway T0;", "one-way"},
+		{"schema 1; op 1 a.b() sync pure T0;", "as it is"},
+		{"schema 1; op 1 a.b() -> i32 sync pure loads T0;", "as it is"},
 		{"schema 1; op 70000 a.b() sync T0;", "out of range"},
 		{"schema 1; event 2048 A main E0 { }", "out of range"},
 		{"schema 1; event 1 A main E7 { }", "unknown tier"},

@@ -283,8 +283,8 @@ func TestRespawn(t *testing.T) {
 		if err := core.EntitySetNumber(c.id, uint16(NumHealth), 0); err != nil {
 			t.Error(err)
 		}
-		if list, _ := core.WorldEntities(0, nil); len(list) != 3 {
-			t.Errorf("%d entities after a death with two stacks", len(list))
+		if list, _ := core.WorldEntities(0, nil); len(list.All) != 3 {
+			t.Errorf("%d entities after a death with two stacks", len(list.All))
 		}
 		body := r.people[entity.ID(c.id)].body
 		to, ok := r.entities.Respawn(body, r.homeOf())

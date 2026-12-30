@@ -126,6 +126,7 @@ func (g *Game) turnNight(*tick.Tick) {
 		if _, asleep := p.body.Asleep(); asleep && g.entities.Level(p.body.Entity) == p.bed.level {
 			bed, ok := g.blocks.BedAt(p.bed.level, p.bed.at)
 			if ok && bed.Taken && bed.Rule.Sleep.Now(g.land(p.bed.level).dark()) {
+				p.tally.slept(g.now)
 				continue
 			}
 			g.entities.WakeUp(p.body)

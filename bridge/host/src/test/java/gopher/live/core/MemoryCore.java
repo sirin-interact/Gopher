@@ -107,6 +107,8 @@ public final class MemoryCore implements Link {
 
     private final Region region;
     private final java.util.concurrent.atomic.AtomicInteger askedForChunks = new java.util.concurrent.atomic.AtomicInteger();
+    /** Grows with everything that may have changed something. */
+    private volatile long moment = 1;
     private final Thread serverThread = Thread.currentThread();
     /** Held while an op runs, but not while handlers do: they may wait for other threads that use the core. */
     private final ReentrantLock lock = new ReentrantLock();
@@ -236,6 +238,12 @@ public final class MemoryCore implements Link {
         return new Port() {
             @Override
             public In call(int op) {
+                moment++;
+                return ask(op);
+            }
+
+            @Override
+            public In ask(int op) {
                 Out result = new Out();
                 lock.lock();
                 try {
@@ -264,6 +272,14 @@ public final class MemoryCore implements Link {
                 }
             }
         };
+    }
+
+    @Override
+    public long moment() {
+        if (live != null) {
+            live.settle();
+        }
+        return moment;
     }
 
     /** Whether the host has asked for an event. */
@@ -303,9 +319,11 @@ public final class MemoryCore implements Link {
             lock.unlock();
         }
         depth++;
+        moment++;
         try {
             handlers.run();
         } finally {
+            moment++;
             depth--;
             for (int i = 0; i < held; i++) {
                 lock.lock();
@@ -320,6 +338,7 @@ public final class MemoryCore implements Link {
     }
 
     public void tick() {
+        moment++;
         for (int left = later.size(); left > 0; left--) {
             later.remove().run();
         }
@@ -451,6 +470,7 @@ public final class MemoryCore implements Link {
     }
 
     private void remove(int id, Why why) {
+        moment++;
         CoreEntity gone = entities.remove(id);
         if (gone != null) {
             goodbye(id, why, gone);
@@ -473,6 +493,7 @@ public final class MemoryCore implements Link {
 
     /** An entity dies, which the plugins hear only when the returned action runs. */
     public Runnable killSilently(int id) {
+        moment++;
         CoreEntity gone = entities.remove(id);
         return () -> goodbye(id, Why.KILLED, gone);
     }
@@ -830,6 +851,7 @@ public final class MemoryCore implements Link {
     }
 
     public void keys(int id, int keys) {
+        moment++;
         entity(id).set(Num.INPUTKEYS, keys);
     }
 
@@ -1144,9 +1166,11 @@ public final class MemoryCore implements Link {
             case 214 -> {
                 int world = in.i32();
                 Box box = in.opt(i -> new Box(i.vec(), i.vec()));
-                out.list(entities.values().stream().filter(entity -> entity.added && entity.at.w() == world)
-                        .filter(entity -> box == null || inside(box, entity.at)).map(CoreEntity::info).toList(),
-                        MemoryCore::writeEntity);
+                List<CoreEntity> found = entities.values().stream().filter(entity -> entity.added && entity.at.w() == world)
+                        .filter(entity -> box == null || inside(box, entity.at)).toList();
+                out.ints(found.stream().mapToInt(entity -> entity.id).toArray());
+                out.list(found.stream().filter(entity -> !entity.seen).map(CoreEntity::info).toList(), MemoryCore::writeEntity);
+                found.forEach(entity -> entity.seen = true);
             }
             case 215 -> {
                 CoreEntity entity = make(in);

@@ -152,23 +152,26 @@ var everywhere = Box{
 	Min: geom.Vec3{X: math.Inf(-1), Y: math.Inf(-1), Z: math.Inf(-1)}, Max: geom.Vec3{X: math.Inf(1), Y: math.Inf(1), Z: math.Inf(1)},
 }
 
-func (o ops) WorldEntities(w int32, box *Box) ([]EntityInfo, error) {
+func (o ops) WorldEntities(w int32, box *Box) (Crowd, error) {
 	l, err := o.api.level(w)
 	if err != nil {
-		return nil, err
+		return Crowd{}, err
 	}
-	var list []EntityInfo
+	var found Crowd
 	if box == nil {
 		box = &everywhere
 		if all, ok := l.Ents.(interface{ Len() int }); ok {
-			list = make([]EntityInfo, 0, all.Len())
+			found.All = make([]int32, 0, all.Len())
 		}
 	}
 	l.Ents.InBox(geom.AABB{Min: box.Min, Max: box.Max}, func(e *entity.Entity) bool {
-		list = append(list, o.api.infoOf(e))
+		if !e.Seen {
+			found.Fresh = append(found.Fresh, o.api.infoOf(e))
+		}
+		found.All = append(found.All, idOf(e))
 		return true
 	})
-	return list, nil
+	return found, nil
 }
 
 const (

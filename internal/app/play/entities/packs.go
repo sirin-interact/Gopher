@@ -115,15 +115,7 @@ func (x *Steed) packs(s *Entities, e *entity.Entity, m *Mob) bool {
 	return true
 }
 
-func (x *Steed) takesChest(s *Entities, e *entity.Entity, m *Mob) bool {
-	if !x.packs(s, e, m) {
-		return false
-	}
-	if s.has("minecraft:frostbite") {
-		s.steedClasps(e, m)
-	}
-	return true
-}
+func (x *Steed) takesChest(s *Entities, e *entity.Entity, m *Mob) bool { return x.packs(s, e, m) }
 
 func (s *Entities) steedClasps(e *entity.Entity, m *Mob) {
 	s.play(e, key.Key("minecraft:entity."+m.kind.voice+".chest"), 1, s.voice(), true)

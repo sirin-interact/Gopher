@@ -25,6 +25,7 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
@@ -363,10 +364,10 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
     @Override
     public AttributeInstance getAttribute(Attribute attribute) {
         int number = Registries.ATTRIBUTES.of(attribute);
-        AttrState state = ask(id -> Live.core().entityAttribute(id, number));
+        AttrState state = attribute(number);
         if (state == null && official() != null && Handles.knows(official(), attribute)) {
             change(core -> core.entitySetAttribute(getEntityId(), number, Double.NaN));
-            state = ask(id -> Live.core().entityAttribute(id, number));
+            state = attribute(number);
         }
         Double usual = AttributeValues.usual(getType().getKey(), attribute);
         if (state == null) {
@@ -376,6 +377,18 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
                 changed -> store(number, changed.store()));
         instance.load(state);
         return instance;
+    }
+
+    private AttrState attribute(int number) {
+        Glance seen = glance();
+        Optional<AttrState> known = seen == null ? null : seen.attribute(number);
+        if (known == null) {
+            known = Optional.ofNullable(ask(id -> Live.core().entityAttribute(id, number)));
+            if (seen != null) {
+                seen.attribute(number, known);
+            }
+        }
+        return known.orElse(null);
     }
 
     /** Plugins divide the health of who has just died or left by the most that it had. */

@@ -15,6 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
@@ -33,6 +34,7 @@ final class AsyncPort {
     private final Loss loss;
     private final ReentrantLock writeLock = new ReentrantLock();
     private final AtomicInteger lastId = new AtomicInteger();
+    private final AtomicLong changes = new AtomicLong();
     private final Map<Integer, Request> requests = new ConcurrentHashMap<>();
     private final ExecutorService workers;
 
@@ -63,11 +65,26 @@ final class AsyncPort {
         return thread;
     }
 
+    /** Grows with everything that other threads may have changed in the core. */
+    long changes() {
+        return changes.get();
+    }
+
     /** A port for one op. It keeps no reference to the thread, so plugin threads leave nothing behind. */
     Port open() {
         return new Port() {
             @Override
             public In call(int op) {
+                changes.incrementAndGet();
+                try {
+                    return ask(op);
+                } finally {
+                    changes.incrementAndGet();
+                }
+            }
+
+            @Override
+            public In ask(int op) {
                 Request request = new Request();
                 int id = lastId.incrementAndGet();
                 requests.put(id, request);
@@ -81,6 +98,7 @@ final class AsyncPort {
 
             @Override
             public void send(int op) {
+                changes.incrementAndGet();
                 write(Layout.ONEWAY, op, 0, out);
             }
         };

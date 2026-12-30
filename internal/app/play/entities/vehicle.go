@@ -803,7 +803,8 @@ func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw flo
 	e.Body.Pos, e.Body.Rot.Yaw = bounded(at), yaw
 	e.Body.HeadYaw = yaw
 	e.Next = e.Body
-	if !r.space.Free(entity.Grow(e.Body.Box(), -boxMargin, -boxMargin, -boxMargin), entity.Stance{}) {
+	dispensed := costs == nil && from.Count > 0 // that needs no room
+	if !dispensed && !r.space.Free(entity.Grow(e.Body.Box(), -boxMargin, -boxMargin, -boxMargin), entity.Stance{}) {
 		return nil
 	}
 	s.loadVessel(e, e.Extra)

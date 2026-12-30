@@ -6,9 +6,11 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -115,12 +117,37 @@ func (c *Commands) listWaypoints(src *Source, _ *command.Context) (int, error) {
 		c.answer(src, "commands.waypoint.list.empty", where)
 		return 0, nil
 	}
-	names := make([]text.Text, len(found))
-	for i, e := range found {
-		names[i] = c.nameOf(e)
+	names := make([]text.Text, 0, 2*len(found))
+	for _, e := range found {
+		shade := int32(0xFFFFFF)
+		c.env.Marks.SetIcon(e, func(color *int32, _ *key.Key) { // which only reads the colour
+			if *color >= 0 {
+				shade = *color
+			}
+		})
+		if len(names) > 0 {
+			names = append(names, styled(text.Plain(", "), "gray", false))
+		}
+		names = append(names, c.pointer(e, where, fmt.Sprintf("#%06X", shade)))
 	}
-	c.answer(src, "commands.waypoint.list.success", len(found), where, joined(names))
+	c.answer(src, "commands.waypoint.list.success", len(found), where, command.Join(names...))
 	return len(found), nil
+}
+
+// pointer is the name of a waypoint in its colour, which leads there.
+func (c *Commands) pointer(e *entity.Entity, dimension, color string) text.Text {
+	name, insertion := c.plainName(e), formatUUID(e.UUID)
+	if p, ok := c.env.Players.Of(e); ok {
+		name, insertion = text.Plain(p.Login()), p.Login()
+	}
+	shown, ok := c.teamed(e, name).Value.(*nbt.Compound)
+	if !ok {
+		shown = wrap(name)
+	}
+	at := block.At(e.Body.Pos)
+	return text.Text{Value: shown.Clone().Put("color", color).Put("insertion", insertion).
+		Put("click_event", nbt.NewCompound().Put("action", "suggest_command").Put("command", fmt.Sprintf("/execute in %s run tp @s %d %d %d", dimension, at.X, at.Y, at.Z))).
+		Put("hover_event", nbt.NewCompound().Put("action", "show_text").Put("value", command.Translate("chat.coordinates.tooltip").Value))}
 }
 
 // postEffects are those of the game. Resource packs may have others.

@@ -141,6 +141,11 @@ type Box struct {
 	Max geom.Vec3
 }
 
+type Crowd struct {
+	All   []int32
+	Fresh []EntityInfo
+}
+
 type Border struct {
 	X        float64
 	Z        float64
@@ -1319,47 +1324,47 @@ func (v Ask) String() string {
 
 // Core answers the calls of plugins. Ops of class free also run on goroutines other than the tick goroutine.
 type Core interface {
-	ServerOnline() ([]PlayerInfo, error)                                                                                         // op 100, sync
+	ServerOnline() ([]PlayerInfo, error)                                                                                         // op 100, sync, pure
 	ServerOffline(id [16]byte) (any, error)                                                                                      // op 101, sync
 	ServerOfflineByName(name string) (*Profile, error)                                                                           // op 102, sync
 	ServerDispatch(sender int32, line string) (bool, error)                                                                      // op 103, main
-	ServerWorlds() ([]WorldInfo, error)                                                                                          // op 104, sync
-	ServerState() (any, error)                                                                                                   // op 105, sync
-	ServerCommands() ([]CoreCommand, error)                                                                                      // op 106, sync
+	ServerWorlds() ([]WorldInfo, error)                                                                                          // op 104, sync, pure
+	ServerState() (any, error)                                                                                                   // op 105, sync, pure
+	ServerCommands() ([]CoreCommand, error)                                                                                      // op 106, sync, pure
 	ServerSet(field string, v any) error                                                                                         // op 107, main
 	BlockGet(w int32, p geom.BlockPos) (registry.State, error)                                                                   // op 110, sync, loads
 	BlockView(w int32, p geom.BlockPos) (BlockView, error)                                                                       // op 111, sync, loads
 	BlockSection(w int32, x int32, y int32, z int32) ([]byte, error)                                                             // op 112, sync, loads
 	BlockLight(w int32, x int32, y int32, z int32) ([]byte, error)                                                               // op 113, sync, loads
 	BlockBiomes(w int32, x int32, y int32, z int32) ([]byte, error)                                                              // op 114, sync, loads
-	EntityInfo(id int32) (EntityInfo, error)                                                                                     // op 120, sync
-	EntityLoc(id int32) (Loc, error)                                                                                             // op 121, sync
+	EntityInfo(id int32) (EntityInfo, error)                                                                                     // op 120, sync, pure
+	EntityLoc(id int32) (Loc, error)                                                                                             // op 121, sync, pure
 	PlayerMessage(p int32, m text.Text, bar bool) error                                                                          // op 122, free, oneway
-	PlayerInvItem(p int32, slot int16) (item.Stack, error)                                                                       // op 123, sync
-	PlayerInvAll(p int32) ([]item.Stack, error)                                                                                  // op 124, sync
-	InvGet(i int32, slot int32) (item.Stack, error)                                                                              // op 125, sync
-	InvAll(i int32) ([]item.Stack, error)                                                                                        // op 126, sync
-	InvInfo(i int32) (InvInfo, error)                                                                                            // op 127, sync
+	PlayerInvItem(p int32, slot int16) (item.Stack, error)                                                                       // op 123, sync, pure
+	PlayerInvAll(p int32) ([]item.Stack, error)                                                                                  // op 124, sync, pure
+	InvGet(i int32, slot int32) (item.Stack, error)                                                                              // op 125, sync, pure
+	InvAll(i int32) ([]item.Stack, error)                                                                                        // op 126, sync, pure
+	InvInfo(i int32) (InvInfo, error)                                                                                            // op 127, sync, pure
 	BlockSet(w int32, p geom.BlockPos, s registry.State, physics bool) (uint32, error)                                           // op 200, main, loads
 	BlockSetMany(w int32, list []BlockSet, physics bool) (int32, error)                                                          // op 201, main, loads
 	BlockSetEntity(w int32, p geom.BlockPos, data any) error                                                                     // op 202, main, loads
 	BlockBreakNaturally(w int32, p geom.BlockPos, tool item.Stack) (bool, error)                                                 // op 203, main, loads
 	WorldChunk(w int32, x int32, z int32, load bool) (bool, error)                                                               // op 210, main, loads
 	WorldChunkAsync(w int32, x int32, z int32, gen bool, token int64) error                                                      // op 211, sync, oneway
-	WorldLoaded(w int32, x int32, z int32) (bool, error)                                                                         // op 212, sync
-	WorldPlayers(w int32) ([]int32, error)                                                                                       // op 213, sync
-	WorldEntities(w int32, box *Box) ([]EntityInfo, error)                                                                       // op 214, sync
+	WorldLoaded(w int32, x int32, z int32) (bool, error)                                                                         // op 212, sync, pure
+	WorldPlayers(w int32) ([]int32, error)                                                                                       // op 213, sync, pure
+	WorldEntities(w int32, box *Box) (Crowd, error)                                                                              // op 214, sync, pure
 	WorldSpawn(at Loc, type_ int32, data any, reason string) (int32, error)                                                      // op 215, main
 	WorldDropItem(at Loc, it item.Stack, natural bool) (int32, error)                                                            // op 216, main
 	WorldSound(at Loc, id string, src uint8, vol float32, pitch float32, seed int64, to []int32) error                           // op 217, free, oneway
 	WorldParticle(at Loc, type_ int32, opt []byte, count int32, spread geom.Vec3, speed float64, force bool, to []int32) error   // op 218, free, oneway
-	WorldSpawnPoint(w int32) (Loc, error)                                                                                        // op 219, sync
-	WorldBorder(w int32) (Border, error)                                                                                         // op 220, sync
+	WorldSpawnPoint(w int32) (Loc, error)                                                                                        // op 219, sync, pure
+	WorldBorder(w int32) (Border, error)                                                                                         // op 220, sync, pure
 	WorldMake(at Loc, type_ int32, data any) (int32, error)                                                                      // op 221, sync
 	WorldAdd(id int32, reason string) (bool, error)                                                                              // op 222, main
-	WorldGet(w int32, field string) (any, error)                                                                                 // op 223, sync
+	WorldGet(w int32, field string) (any, error)                                                                                 // op 223, sync, pure
 	WorldSet(w int32, field string, v any) error                                                                                 // op 224, main
-	ServerKnown() ([]Profile, error)                                                                                             // op 225, sync
+	ServerKnown() ([]Profile, error)                                                                                             // op 225, sync, pure
 	BlockInventory(w int32, p geom.BlockPos, whole bool) (int32, error)                                                          // op 226, sync, loads
 	EntityRemove(id int32) error                                                                                                 // op 230, main
 	EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool, error)                                                   // op 231, main, loads
@@ -1367,19 +1372,19 @@ type Core interface {
 	EntityVelocity(id int32, v geom.Vec3) error                                                                                  // op 233, sync
 	EntitySetFlags(id int32, mask uint32, value uint32) error                                                                    // op 234, sync
 	EntitySetNumber(id int32, what uint16, v float64) error                                                                      // op 235, sync
-	EntityGetNumber(id int32, what uint16) (float64, error)                                                                      // op 236, sync
+	EntityGetNumber(id int32, what uint16) (float64, error)                                                                      // op 236, sync, pure
 	EntitySetName(id int32, name *text.Text, shown bool) error                                                                   // op 237, sync
-	EntityRiders(id int32) ([]int32, error)                                                                                      // op 238, sync
+	EntityRiders(id int32) ([]int32, error)                                                                                      // op 238, sync, pure
 	EntityEject(id int32) (bool, error)                                                                                          // op 239, main
-	EntityItem(id int32) (item.Stack, error)                                                                                     // op 240, sync
+	EntityItem(id int32) (item.Stack, error)                                                                                     // op 240, sync, pure
 	EntityEffectAdd(id int32, type_ int32, ticks int32, amp int32, flags uint8) (bool, error)                                    // op 241, main
-	EntityEffects(id int32) ([]byte, error)                                                                                      // op 242, sync
-	EntityAttribute(id int32, attr int32) (*AttrState, error)                                                                    // op 243, sync
+	EntityEffects(id int32) ([]byte, error)                                                                                      // op 242, sync, pure
+	EntityAttribute(id int32, attr int32) (*AttrState, error)                                                                    // op 243, sync, pure
 	EntitySetAttribute(id int32, attr int32, base float64) error                                                                 // op 244, sync
-	EntityPDC(id int32) (any, error)                                                                                             // op 245, sync
+	EntityPDC(id int32) (any, error)                                                                                             // op 245, sync, pure
 	EntitySetPDC(id int32, data any) error                                                                                       // op 246, sync
-	EntityShooter(id int32) (int32, error)                                                                                       // op 247, sync
-	EntityByUUID(id [16]byte) (int32, error)                                                                                     // op 248, sync
+	EntityShooter(id int32) (int32, error)                                                                                       // op 247, sync, pure
+	EntityByUUID(id [16]byte) (int32, error)                                                                                     // op 248, sync, pure
 	EntityInventory(id int32, which uint8) (int32, error)                                                                        // op 249, sync
 	PlayerKick(p int32, why text.Text) error                                                                                     // op 250, main
 	PlayerSetInvItem(p int32, slot int16, it item.Stack) error                                                                   // op 251, sync
@@ -1400,7 +1405,7 @@ type Core interface {
 	InvFree(i int32) error                                                                                                       // op 271, free, oneway
 	InvSet(i int32, slot int32, it item.Stack) error                                                                             // op 272, sync
 	InvSetAll(i int32, items []item.Stack) error                                                                                 // op 273, sync
-	InvViewers(i int32) ([]int32, error)                                                                                         // op 274, sync
+	InvViewers(i int32) ([]int32, error)                                                                                         // op 274, sync, pure
 	ViewOpen(p int32, i int32, title text.Text) (int32, error)                                                                   // op 275, main
 	ViewClose(p int32, reason string) error                                                                                      // op 276, main
 	ViewCursor(p int32) (item.Stack, error)                                                                                      // op 277, sync
@@ -1411,13 +1416,13 @@ type Core interface {
 	BarViewers(id [16]byte, add []int32, del []int32) error                                                                      // op 282, free, oneway
 	BarFree(id [16]byte) error                                                                                                   // op 283, free, oneway
 	WorldSetTime(w int32, clock int32, ticks int64) error                                                                        // op 300, main
-	WorldTime(w int32) (int64, error)                                                                                            // op 301, sync
+	WorldTime(w int32) (int64, error)                                                                                            // op 301, sync, pure
 	WorldWeather(w int32, rain int32, thunder int32) error                                                                       // op 302, main
-	WorldRule(w int32, rule string) (string, error)                                                                              // op 303, sync
+	WorldRule(w int32, rule string) (string, error)                                                                              // op 303, sync, pure
 	WorldSetRule(w int32, rule string, v string) (bool, error)                                                                   // op 304, main
 	WorldExplode(at Loc, power float32, fire bool, breaks bool, source int32) (bool, error)                                      // op 305, main
 	WorldHighest(w int32, x int32, z int32, map_ uint8) (int32, error)                                                           // op 306, sync, loads
-	WorldRayTrace(from Loc, dir geom.Vec3, dist float64, fluid uint8, passable bool, ents bool) (*Hit, error)                    // op 307, sync
+	WorldRayTrace(from Loc, dir geom.Vec3, dist float64, fluid uint8, passable bool, ents bool) (*Hit, error)                    // op 307, sync, pure
 	WorldSave(w int32, flush bool) error                                                                                         // op 308, main
 	WorldCreate(w NewWorld) (*WorldInfo, error)                                                                                  // op 309, main
 	WorldUnload(w int32, save bool) (bool, error)                                                                                // op 310, main
@@ -1429,13 +1434,13 @@ type Core interface {
 	WorldChunkData(w int32, x int32, z int32) (any, error)                                                                       // op 316, sync, loads
 	WorldSetChunkData(w int32, x int32, z int32, data any) error                                                                 // op 317, main, loads
 	WorldTiles(w int32, x int32, z int32) ([]geom.BlockPos, error)                                                               // op 318, sync, loads
-	WorldTrackedBy(w int32, x int32, z int32) ([]int32, error)                                                                   // op 319, sync
+	WorldTrackedBy(w int32, x int32, z int32) ([]int32, error)                                                                   // op 319, sync, pure
 	EntityDamage(id int32, amount float64, type_ int32, by int32) error                                                          // op 320, main
 	EntityEffectRemove(id int32, type_ int32) error                                                                              // op 321, main
 	EntityRide(id int32, rider int32, on bool) (bool, error)                                                                     // op 322, main
-	EntityEquip(id int32) ([]item.Stack, error)                                                                                  // op 323, sync
+	EntityEquip(id int32) ([]item.Stack, error)                                                                                  // op 323, sync, pure
 	EntitySetEquip(id int32, slot uint8, it item.Stack, chance float32) error                                                    // op 324, sync
-	EntityMeta(id int32, field string) (any, error)                                                                              // op 325, sync
+	EntityMeta(id int32, field string) (any, error)                                                                              // op 325, sync, pure
 	EntitySetMeta(id int32, field string, v any) error                                                                           // op 326, sync
 	EntityLaunch(id int32, type_ int32, vel geom.Vec3) (int32, error)                                                            // op 327, main
 	EntityTarget(id int32, target int32) error                                                                                   // op 328, main
@@ -1445,15 +1450,15 @@ type Core interface {
 	PlayerClientTime(p int32, ticks int64, fixed bool, reset bool) error                                                         // op 332, sync
 	PlayerClientWeather(p int32, rain int8) error                                                                                // op 333, sync
 	PlayerCompass(p int32, to Loc) error                                                                                         // op 334, free, oneway
-	PlayerRespawnAt(p int32) (*Loc, error)                                                                                       // op 335, sync
-	PlayerStat(p int32, kind string, key string) (int32, error)                                                                  // op 336, sync
+	PlayerRespawnAt(p int32) (*Loc, error)                                                                                       // op 335, sync, pure
+	PlayerStat(p int32, kind string, key string) (int32, error)                                                                  // op 336, sync, pure
 	PlayerDialog(p int32, d any) error                                                                                           // op 337, free, oneway
 	PlayerBorder(p int32, b *Border) error                                                                                       // op 338, free, oneway
 	ServerBan(list string, target string, why string, until int64, source string) error                                          // op 339, main
 	ServerPardon(list string, target string) error                                                                               // op 340, main
 	ServerOp(id [16]byte, on bool) error                                                                                         // op 341, main
 	ServerStop() error                                                                                                           // op 342, free, oneway
-	ServerList(name string) ([]ListEntry, error)                                                                                 // op 343, sync
+	ServerList(name string) ([]ListEntry, error)                                                                                 // op 343, sync, pure
 	PlayerRespawn(p int32) error                                                                                                 // op 344, main
 	ViewOpenBlock(p int32, menu int32, at Loc) (int32, error)                                                                    // op 345, main
 	RecipeAdd(key string, recipe any) error                                                                                      // op 346, main
@@ -1686,9 +1691,7 @@ func (Unsupported) WorldChunk(int32, int32, int32, bool) (ret bool, err error) {
 func (Unsupported) WorldChunkAsync(int32, int32, int32, bool, int64) error { return ErrUnsupported }
 func (Unsupported) WorldLoaded(int32, int32, int32) (ret bool, err error)  { return ret, ErrUnsupported }
 func (Unsupported) WorldPlayers(int32) (ret []int32, err error)            { return ret, ErrUnsupported }
-func (Unsupported) WorldEntities(int32, *Box) (ret []EntityInfo, err error) {
-	return ret, ErrUnsupported
-}
+func (Unsupported) WorldEntities(int32, *Box) (ret Crowd, err error)       { return ret, ErrUnsupported }
 func (Unsupported) WorldSpawn(Loc, int32, any, string) (ret int32, err error) {
 	return ret, ErrUnsupported
 }

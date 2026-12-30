@@ -439,6 +439,16 @@ type players struct {
 	panic func(id [16]byte) bool
 	block chan struct{}
 	saves atomic.Int32
+	last  map[string]string // by the present name
+}
+
+func (p *players) LastName(id [16]byte) string {
+	for now, last := range p.last {
+		if profile(now).ID == id {
+			return last
+		}
+	}
+	return ""
 }
 
 func (p *players) Load(ctx context.Context, id [16]byte) (*nbt.Compound, error) {

@@ -35,11 +35,15 @@ import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Container;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.ProxiedCommandSender;
+import org.bukkit.command.SimpleCommandMap;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.generator.BlockPopulator;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.LimitedRegion;
@@ -49,11 +53,14 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MenuType;
+import org.bukkit.inventory.Merchant;
+import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.MapMeta;
 import org.bukkit.inventory.meta.SkullMeta;
+import org.bukkit.loot.LootTable;
 import org.bukkit.map.MapCanvas;
 import org.bukkit.map.MapCursor;
 import org.bukkit.map.MapRenderer;
@@ -135,7 +142,56 @@ final class Rummage {
         additions(chest);
         heads();
         copies(chest);
+        libraries(chest);
         land();
+    }
+
+    /** Few libraries name these, but many plugins bring such a library along. */
+    private void libraries(Block chest) throws ReflectiveOperationException {
+        Merchant shop = Bukkit.createMerchant(Component.text("Shop"));
+        MerchantRecipe offer = new MerchantRecipe(new ItemStack(Material.DIAMOND, 3), 7);
+        offer.addIngredient(new ItemStack(Material.EMERALD, 5));
+        shop.setRecipes(List.of(offer));
+        List<?> offers = (List<?>) invoke(Class.forName(CRAFT + "inventory.CraftMerchant").getMethod("getMerchant").invoke(shop), "getOffers");
+        expect("The offers", 1, offers.size());
+        expectText("The offer", "diamond", invoke(offers.getFirst(), "getResult"));
+
+        CommandSender console = Bukkit.getConsoleSender();
+        Object source = invoke(CRAFT + "command.VanillaCommandWrapper", "getListener", console);
+        ProxiedCommandSender proxied = (ProxiedCommandSender) make(CRAFT + "command.ProxiedNativeCommandSender", source, console, player);
+        expect("Who runs the command", player, proxied.getCallee());
+        expect("Who gave it", console, proxied.audience());
+        expect("Whether it may run", true, proxied.hasPermission("snoop.anything"));
+        expect("The source of the command", source, invoke(proxied, "getHandle"));
+        Method commands = Class.forName(CRAFT + "CraftServer").getMethod("getCommandMap");
+        expect("The type of the commands", SimpleCommandMap.class, commands.getReturnType());
+        expect("The commands of the server", Bukkit.getCommandMap(), commands.invoke(Bukkit.getServer()));
+
+        NamespacedKey dungeon = NamespacedKey.minecraft("chests/simple_dungeon");
+        Object table = invoke(CRAFT + "CraftLootTable", "minecraftToBukkit", invoke(CRAFT + "util.CraftNamespacedKey", "toMinecraft", dungeon));
+        expect("The loot", dungeon, ((LootTable) table).getKey());
+
+        Object level = invoke(chest.getWorld(), "getHandle");
+        Object chunk = invoke(level, "getChunkIfLoaded", chest.getX() >> 4, chest.getZ() >> 4);
+        make("net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket", chunk, invoke(level, "getLightEngine"), null, null, false);
+        Object apple = invoke(CRAFT + "inventory.CraftItemStack", "asNMSCopy", new ItemStack(Material.GOLDEN_APPLE));
+        Object drop = make("net.minecraft.world.entity.item.ItemEntity", level, chest.getX() + 0.5, chest.getY() + 1.0, chest.getZ() + 0.5, apple);
+        invoke(level, "addFreshEntityWithPassengers", drop, CreatureSpawnEvent.SpawnReason.CUSTOM);
+        Item dropped = (Item) invoke(drop, "getBukkitEntity");
+        expect("Whether the apple is there", true, dropped.isValid());
+        Object here = invoke(invoke(level, "moonrise$getEntityLookup"), "getChunk", chest.getX() >> 4, chest.getZ() >> 4);
+        expect("Whether nobody is in the chunk", false, invoke(here, "isEmpty"));
+        expect("Whether the apple is in the chunk", true, ((List<?>) invoke(here, "getAllEntities")).contains(drop));
+        expect("Whether the apple is in the chunk, too", true,
+                List.of((Object[]) invoke(level, "getChunkEntities", chest.getX() >> 4, chest.getZ() >> 4)).contains(dropped));
+        expect("A chunk that is not there", true, invoke(invoke(level, "moonrise$getEntityLookup"), "getChunk", 9999, 9999) == null);
+        expect("The range of new mobs", (byte) 8, SnoopPlugin.field(SnoopPlugin.field(level, "spigotConfig"), "mobSpawnRange"));
+        dropped.remove();
+        if (Bukkit.getMinecraftVersion().equals("1.21.11")) {
+            expectText("The copy of an apple", "golden_apple", invoke("net.minecraft.world.item.ItemStack", "fromBukkitCopy", new ItemStack(Material.GOLDEN_APPLE)));
+            expect("Whether the level is behind a block", true, Stream.of(chest.getClass().getMethods()).anyMatch(method ->
+                    method.getName().equals("getHandle") && method.getReturnType().getSimpleName().equals("LevelAccessor")));
+        }
     }
 
     /** What a copy of a chest has inside, in both forms. */

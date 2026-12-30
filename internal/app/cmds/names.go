@@ -60,8 +60,14 @@ func (c *Commands) nameOf(e *entity.Entity) text.Text {
 
 // decorated is the name of an entity with what its team adds. Players have it anyway.
 func (c *Commands) decorated(e *entity.Entity) text.Text {
-	name := c.plainName(e)
-	if _, player := c.env.Players.Of(e); !player && c.env.Scoreboard != nil {
+	if p, ok := c.env.Players.Of(e); ok {
+		return p.Name()
+	}
+	return c.teamed(e, c.plainName(e))
+}
+
+func (c *Commands) teamed(e *entity.Entity, name text.Text) text.Text {
+	if c.env.Scoreboard != nil {
 		if t := c.board().Team(c.env.Entities.Team(e)); t != nil {
 			return t.Decorate(name)
 		}
