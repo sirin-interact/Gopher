@@ -93,6 +93,17 @@ func (v *Inventory) Take(i int, n int32) item.Stack {
 	return taken
 }
 
+// Exchange swaps two slots of different inventories before anybody hears of the change.
+func Exchange(a *Inventory, i int, b *Inventory, j int) {
+	if a.retired || b.retired || i < 0 || i >= len(a.slots) || j < 0 || j >= len(b.slots) {
+		return
+	}
+	mine, other := a.slots[i], b.slots[j]
+	b.slots[j] = mine
+	a.Set(i, other)
+	b.Set(j, b.slots[j])
+}
+
 // Clear empties the inventory and returns what was in it.
 func (v *Inventory) Clear() []item.Stack {
 	var out []item.Stack

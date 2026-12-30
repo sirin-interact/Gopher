@@ -86,7 +86,8 @@ func testData() *registry.Data {
 	itemtest.Tag(d, "enchantment", "curse", "binding_curse")
 	itemtest.Tag(d, "enchantment", "in_enchanting_table", "mending", "sharpness", "smite")
 	itemtest.Registry(d, "menu", menus)
-	itemtest.Registry(d, "jukebox_song", []string{"13"}, compound("length_in_seconds", float32(1.51), "comparator_output", int32(1)))
+	itemtest.Registry(d, "jukebox_song", []string{"13", "cat"}, compound("length_in_seconds", float32(1.51), "comparator_output", int32(1)),
+		compound("length_in_seconds", float32(2), "comparator_output", int32(2)))
 	itemtest.Registry(d, "potion", []string{"water", "awkward"})
 	itemtest.Registry(d, "mob_effect", []string{"speed", "haste", "resistance", "jump_boost", "strength", "regeneration", "wither"})
 	itemtest.Registry(d, "banner_pattern", []string{"base", "creeper", "cross", "stripe_top"})

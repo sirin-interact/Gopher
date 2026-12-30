@@ -471,6 +471,9 @@ func TestPackMenus(t *testing.T) {
 			p.EnchantingTable(Station{}, func() int32 { return 15 }),
 			p.CartographyTable(Station{}, nil), p.Lectern(Station{}, NewLectern(p.c), always), p.Crafter(Station{}, NewCrafter(book)),
 		}
+		if d.ID("minecraft:menu", "minecraft:jukebox") >= 0 {
+			windows = append(windows, p.Playlist(Station{}, v(27), func() int { return -1 }))
+		}
 		var menus struct {
 			Slots   []int
 			Numbers []int `json:"data_slots"`

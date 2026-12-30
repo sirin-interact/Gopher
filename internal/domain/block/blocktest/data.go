@@ -216,7 +216,7 @@ honey_block HoneyBlock thin
 tnt TntBlock cube burns=15/100 unstable
 copper_bulb CopperBulbBlock cube hard=3 measured lit powered
 crafter CrafterBlock cube hard=1.5 blast=3.5 entity=crafter measured crafting orientation:cross triggered default=orientation:north_up
-jukebox JukeboxBlock cube hard=2 blast=6 entity=jukebox signal measured has_record
+jukebox JukeboxBlock cube hard=2 blast=6 entity=jukebox signal measured has_record playlist_mode
 lectern LecternBlock small hard=2.5 entity=lectern signal measured facing:n4 has_book powered
 bell BellBlock small hard=5 push=2 entity=bell attachment:floor/ceiling/single_wall/double_wall facing:n4 powered
 strange_block StrangeBlock cube hard=1
@@ -711,6 +711,7 @@ ice: ice frosted_ice blue_ice
 beacon_base_blocks: iron_block
 rails: rail powered_rail detector_rail
 beds: white_bed
+jukebox_containers: chest trapped_chest
 `
 
 func addTags(d *registry.Data) {
