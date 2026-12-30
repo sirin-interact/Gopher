@@ -494,6 +494,76 @@ func TestPackTablesOfCommands(t *testing.T) {
 	})
 }
 
+// Tables of the game ask for nothing that their kind does not have.
+func TestPackTablesFitTheirKind(t *testing.T) {
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		l, read := tables(t, d), 0
+		l.Warn = func(err error) { t.Error(err) }
+		const dir = "data/minecraft/loot_table/"
+		for _, path := range d.Dir(dir) {
+			if _, err := l.Table(key.MC(strings.TrimSuffix(strings.TrimPrefix(path, dir), ".json"))); err != nil {
+				t.Error(err)
+			}
+			read++
+		}
+		if read < 1000 {
+			t.Errorf("only %d tables", read)
+		}
+	})
+}
+
+// The official servers warn of the same tables. Since 26.4 they do not even start with the first three.
+func TestTablesOfTheWrongKind(t *testing.T) {
+	const (
+		named  = `"modifier":{"type":"copy_name","source":"attacker"}`
+		killed = `{"type":"killed_by_player"}`
+	)
+	for _, x := range []struct {
+		kind, part, want string
+		protocol         int32
+	}{
+		{"chest", named, "pools[0].entries[0].modifier.source: there is no attacking_entity here", 779},
+		{"block", named, "pools[0].entries[0].modifier.source: there is no attacking_entity here", 774},
+		{"chest", `"modifier":["a:tool"]`, "pools[0].entries[0].modifier[0]: item_modifier a:tool: source: there is no tool here", 779},
+		{"chest", `"type":"loot_table","value":"a:being"`, "pools[0].entries[0].value: loot_table a:being: pools[0].condition: this never holds here", 774},
+		{"chest", `"type":"loot_table","value":"a:outer"`, "pools[0].entries[0].value: loot_table a:outer: pools[0].entries[0].value: loot_table a:being: pools[0].condition: this never holds here", 779},
+		{"chest", `"modifier":{"type":"copy_name","source":"attacker","condition":` + killed + `}`, "pools[0].entries[0].modifier.condition: this never holds here", 779},
+		{"chest", `"condition":{"type":"match_tool","predicate":{}}`, "pools[0].entries[0].condition: this never holds here", 779},
+		{"chest", `"conditions":[{"condition":"weather_check"},{"condition":"match_tool"}]`, "pools[0].entries[0].conditions: this never holds here", 774},
+		{"empty", `"condition":{"type":"location_check","predicate":{}}`, "pools[0].entries[0].condition: this never holds here", 779},
+		{"command", `"condition":` + killed, "pools[0].entries[0].condition: this never holds here", 777},
+		{"command", `"condition":` + killed, "", 779}, {"entity", `"condition":` + killed, "", 779}, {"entity", named, "", 779},
+		{"generic", named, "", 779}, {"", named, "", 779}, {"other:kind", named, "", 779},
+		{"block", `"modifier":["a:tool"]`, "", 779}, {"chest", `"condition":{"type":"weather_check"}`, "", 779},
+	} {
+		l := inlineTables(t)
+		l.items.Data.Version.Protocol = x.protocol
+		kind := `"type":"` + x.kind + `",`
+		if x.kind == "" {
+			kind = ""
+		}
+		itemtest.Files(l.items.Data, map[string]string{
+			"data/a/loot_table/one.json":     `{` + kind + `"pools":[{"rolls":1,"entries":[{"type":"item","name":"apple",` + x.part + `}]}]}`,
+			"data/a/item_modifier/tool.json": `{"type":"copy_components","source":"tool"}`,
+			"data/a/loot_table/being.json":   `{"type":"entity","pools":[{"rolls":1,"condition":{"type":"killed_by_player","condition":"killed_by_player"},"entries":[]}]}`,
+			"data/a/loot_table/outer.json":   `{"pools":[{"rolls":1,"entries":[{"type":"loot_table","value":"a:being"}]}]}`,
+		})
+		said := ""
+		l.Warn = func(err error) { said += err.Error() }
+		for range 2 {
+			if _, err := l.Table("a:one"); err != nil {
+				t.Errorf("%s with %s: %v", x.kind, x.part, err)
+			}
+		}
+		if x.want != "" {
+			x.want = "loot table a:one: " + x.want
+		}
+		if said != x.want {
+			t.Errorf("%s with %s in %d: %q, want %q", x.kind, x.part, x.protocol, said, x.want)
+		}
+	}
+}
+
 // A document may only ask for what is given, except where a condition cannot hold without it. The official 26.4.1 decides the same.
 func TestWhatIsGiven(t *testing.T) {
 	const (

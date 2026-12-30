@@ -1,6 +1,7 @@
 package loot
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -135,16 +136,56 @@ var entityParameters = map[string]string{
 	"target_entity": "target_entity", "interacting_entity": "interacting_entity",
 }
 
+const noCommandTables = 779 // first protocol in which a table of the type command is as any other
+
+// tableValues are the values that places have, by the type of the loot tables for them. Other tables may ask for anything.
+var tableValues = map[string]string{
+	"advancement_entity": "origin this_entity", "advancement_reward": "origin this_entity", "chest": "origin this_entity", "equipment": "origin this_entity",
+	"gift": "origin this_entity", "selector": "origin this_entity", "command": "origin this_entity", "barter": "this_entity", "empty": "",
+	"archaeology": "origin this_entity tool", "fishing": "origin this_entity tool", "shearing": "origin this_entity tool", "vault": "origin this_entity tool",
+	"advancement_location": "origin this_entity tool block_state block_entity", "block": "origin this_entity tool block_state block_entity explosion_radius",
+	"block_use": "origin this_entity block_state", "block_interact": "origin interacting_entity tool block_state block_entity",
+	"entity":          "origin this_entity attacking_entity direct_attacking_entity damage_source last_damage_player",
+	"entity_interact": "target_entity interacting_entity tool",
+}
+
+// check warns of a table that asks for what its kind does not have. It is used all the same.
+func (t *Tables) check(name key.Key, n datafile.Node) {
+	of := n.Field("type")
+	kind := bare(of.Name())
+	given, known := tableValues[kind]
+	if t.Warn == nil || !of.Present() || !known || kind == "command" && t.items.Data.Version.Protocol >= noCommandTables {
+		return
+	}
+	p := t.parser
+	p.given, p.lacks, p.picky = strings.Fields(given), new(error), true
+	if p.table(n); *p.lacks != nil {
+		t.Warn(fmt.Errorf("loot table %s: %w", name, *p.lacks))
+	}
+}
+
 // need notes a mistake when nothing with a name is given.
 func (p *parser) need(n datafile.Node, name string) {
 	if p.given != nil && !slices.Contains(p.given, name) {
-		n.Failf("there is no %s here", name)
-		if *p.lacks == nil {
-			alone := n.Apart()
-			alone.Failf("there is no %s here", name)
-			*p.lacks = alone.Err()
-		}
+		p.lack(n, "there is no "+name+" here")
 	}
+}
+
+func (p *parser) lack(n datafile.Node, what string) {
+	alone := n.Apart()
+	n.Failf("%s", what)
+	if alone.Failf("%s", what); *p.lacks == nil {
+		*p.lacks = alone.Err()
+	}
+}
+
+// hopeless reports whether a condition can never hold, because it is about something that is not given.
+func (p *parser) hopeless(n datafile.Node) bool {
+	never := p.fate(n) == doomed
+	if never && p.picky {
+		p.lack(n, "this never holds here")
+	}
+	return never
 }
 
 func (p *parser) mistake(n datafile.Node) error {
@@ -166,7 +207,7 @@ func (p *parser) entity(n datafile.Node) func(*Context) Entity {
 // not given, the rest may ask for anything.
 func (p *parser) under(condition datafile.Node, read func()) {
 	given := p.given
-	if p.fate(condition) == doomed {
+	if p.hopeless(condition) {
 		p.given = nil
 	}
 	read()
@@ -189,6 +230,13 @@ func (p *parser) fate(n datafile.Node) (f fate) {
 	if n.IsText() {
 		q := *p // these files count where the condition itself is read
 		q.include("predicate", n, func(p *parser, doc datafile.Node) { f = p.fate(doc) })
+		return f
+	}
+	if n.IsList() && p.picky { // as in files up to 26.2
+		f = certain
+		for _, term := range n.List() {
+			f = min(f, p.fate(term))
+		}
 		return f
 	}
 	if !n.IsObject() {
@@ -214,8 +262,10 @@ func (p *parser) fate(n datafile.Node) (f fate) {
 		name = "last_damage_player"
 	case "minecraft:match_tool":
 		name = "tool"
-	case "minecraft:match_block":
+	case "minecraft:match_block", "minecraft:block_state_property":
 		name = "block_state"
+	case "minecraft:location_check":
+		name = "origin"
 	case "minecraft:damage_source_properties":
 		name = "damage_source"
 	case "minecraft:enchantment_active_check":

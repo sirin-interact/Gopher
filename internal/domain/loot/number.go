@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 // number is a value that is rolled anew for every use. Whole numbers are rolled differently from fractions.
@@ -176,4 +177,39 @@ func readBounds(n datafile.Node) bounds {
 	}
 	least, most := n.Field("min"), n.Field("max")
 	return bounds{least.FloatOr(0), most.FloatOr(0), least.Present(), most.Present()}
+}
+
+// readWholes is readBounds for whole numbers. Fractions are cut, and the ends have to be in order.
+func readWholes(n datafile.Node) bounds {
+	b, least, most := readBounds(n), n, n
+	if n.IsObject() {
+		least, most = n.Field("min"), n.Field("max")
+	}
+	if b.hasLeast {
+		b.least = whole(least)
+	}
+	if b.hasMost {
+		b.most = whole(most)
+	}
+	return b.ordered(n)
+}
+
+func readReals(n datafile.Node) bounds { return readBounds(n).ordered(n) }
+
+func (b bounds) ordered(n datafile.Node) bounds {
+	if b.hasLeast && b.hasMost && b.least > b.most {
+		n.Failf("min is above max")
+	}
+	return b
+}
+
+func whole(n datafile.Node) float64 {
+	v := n.NBT()
+	switch v.(type) {
+	case float32, float64:
+		f, _ := nbt.AsFloat64(v)
+		v = math.Trunc(f)
+	}
+	i, _ := nbt.AsInt32(v)
+	return float64(i)
 }

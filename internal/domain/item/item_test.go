@@ -220,6 +220,27 @@ func TestFilesGiveExactTypes(t *testing.T) {
 	}
 }
 
+// The official servers save the first of these colors as -32961.
+func TestColorsOfFiles(t *testing.T) {
+	c := testCatalog(t)
+	for written, want := range map[string]int32{"[1.0,0.5,0.25]": -32961, "[1,0.5,0.25]": -32961, "[1.0,0.5,0.25,0]": 0xFF7F3F, "[0,0.1,1]": -16770561, "[0,0,0]": -1 << 24} {
+		doc, err := datafile.Parse([]byte(`{"id":"stone","components":{"dyed_color":` + written + `,"custom_name":{"text":"a","shadow_color":` + written + `}}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := doc.Stack(c)
+		if doc.Err() != nil {
+			t.Fatal(doc.Err())
+		}
+		for name, want := range map[string]any{"dyed_color": want, "custom_name": nbt.NewCompound().Put("text", "a").Put("shadow_color", want)} {
+			got, _ := c.Get(s, component(c, name))
+			if _, ok := c.Hash(component(c, name), got); !ok || !nbt.Equal(got, want) {
+				t.Errorf("%s from %s is %s", name, written, nbt.Format(got))
+			}
+		}
+	}
+}
+
 func TestMatches(t *testing.T) {
 	c := testCatalog(t)
 	h := item.NewHashes(c)
@@ -366,6 +387,14 @@ func TestPackReports(t *testing.T) {
 	})
 }
 
+// length is -1 for what is no list.
+func length(v any) int {
+	if l, ok := v.(*nbt.List); ok {
+		return l.Len()
+	}
+	return -1
+}
+
 func TestPackDefaults(t *testing.T) {
 	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
 		c := catalog(t, d)
@@ -378,6 +407,15 @@ func TestPackDefaults(t *testing.T) {
 			if got := c.Color(item.Stack{Item: registry.ID(i), Count: 1}); got != dye {
 				t.Errorf("%s has the colour %q", name, got)
 			}
+		}
+		for i := range d.Items {
+			if v, _ := c.Default(registry.ID(i), component(c, "attribute_modifiers")); i > 0 && length(v) < 0 {
+				t.Errorf("%s has the modifiers %v", d.Items[i].Key, v)
+			}
+		}
+		if v, _ := c.Get(stack(c, "iron_leggings", 1), component(c, "attribute_modifiers")); !nbt.Equal(v, value(t, `[{type:"minecraft:armor",id:"minecraft:armor.leggings",amount:5d,operation:"add_value",slot:"legs"},
+			{type:"minecraft:armor_toughness",id:"minecraft:armor.leggings",amount:0d,operation:"add_value",slot:"legs"}]`)) {
+			t.Errorf("iron leggings have the modifiers %v", v)
 		}
 		if got := c.BlockColor(stack(c, "light_blue_banner", 1)); got != "light_blue" {
 			t.Errorf("a light blue banner has the colour %q", got)
