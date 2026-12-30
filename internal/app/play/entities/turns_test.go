@@ -126,7 +126,7 @@ func TestNearestOfManyPlayers(t *testing.T) {
 				want, most = p, d
 			}
 		}
-		if p, far := t.nearest(); p != want || far != most {
+		if p, far := t.nearest(); p != want || math.Abs(far-most) > 1e-9 { // the last digit differs on ARM
 			b.t.Fatalf("the nearest player is %v away, want %v", math.Sqrt(far), math.Sqrt(most))
 		}
 		asked++
