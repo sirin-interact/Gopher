@@ -79,6 +79,8 @@ final class StateChecks {
                 "{'minecraft:container':[{slot:0,item:{id:'minecraft:diamond',count:3}}]}");
         carries(Material.SUSPICIOUS_SAND, "{item:{id:'minecraft:diamond',count:3}}",
                 "{'minecraft:block_entity_data':{item:{id:'minecraft:diamond',count:3},id:'minecraft:brushable_block'}}");
+        carries(Material.CHEST, "{LootTable:'minecraft:chests/igloo_chest',LootTableSeed:5L}",
+                "{'minecraft:container_loot':{loot_table:'minecraft:chests/igloo_chest',seed:5L}}");
         String front = "{messages:['a','','',''],color:'red',has_glowing_text:1b}";
         String plain = "{messages:['','','',''],color:'black',has_glowing_text:0b}";
         String sign = "{front_text:" + front + ",back_text:" + plain + ",is_waxed:1b}";

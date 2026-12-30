@@ -23,8 +23,11 @@ public final class LiveBlocks implements BlockWorld {
     private static final Map<String, String> SHARED = Map.of(
             "minecraft:banner_patterns", "patterns", "minecraft:profile", "profile",
             "minecraft:note_block_sound", "note_block_sound", "minecraft:custom_name", "CustomName",
-            "minecraft:lock", "lock", "minecraft:container_loot", "LootTable", "minecraft:bees", "bees",
+            "minecraft:lock", "lock", "minecraft:bees", "bees",
             "minecraft:pot_decorations", "sherds");
+    private static final String LOOT = "minecraft:container_loot";
+    private static final String TABLE = "LootTable";
+    private static final String SEED = "LootTableSeed";
     private static final String POT = "minecraft:decorated_pot";
     private static final String IN_POT = "item";
     /** Since 26.3 signs keep their texts and their wax in components, too. */
@@ -64,6 +67,10 @@ public final class LiveBlocks implements BlockWorld {
             tile.putAll(entity.without("id"));
         }
         SHARED.forEach((component, key) -> tile.put(key, components.get(component)));
+        Compound loot = components.compound(LOOT);
+        if (loot != null) {
+            tile.put(TABLE, loot.get("loot_table")).put(SEED, loot.get("seed"));
+        }
         List<Object> container = components.list(CONTAINER);
         String kind = BlockStates.entityOf(data);
         if (!container.isEmpty() && POT.equals(kind)) {
@@ -105,6 +112,9 @@ public final class LiveBlocks implements BlockWorld {
         Compound.Builder components = Compound.builder();
         Map<String, Object> rest = new LinkedHashMap<>(block.tile() == null ? Map.of() : block.tile().entries());
         SHARED.forEach((component, key) -> components.put(component, rest.remove(key)));
+        if (rest.remove(TABLE) instanceof String table) {
+            components.put(LOOT, Compound.builder().put("loot_table", table).put("seed", rest.remove(SEED)).build());
+        }
         String kind = BlockStates.entityOf(state.getBlockData());
         if (rest.remove(ITEMS) instanceof List<?> items && !items.isEmpty()) {
             components.put(CONTAINER, items.stream().map(LiveBlocks::toComponent).toList());
