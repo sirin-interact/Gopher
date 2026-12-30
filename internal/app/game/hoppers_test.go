@@ -58,8 +58,9 @@ func TestPluginsAndHoppers(t *testing.T) {
 		r.must(`setblock 6 6 2 minecraft:barrel{Items:[{Slot:2b,id:"minecraft:stone",count:1},{Slot:7b,id:"minecraft:stone",count:1}]}`)
 		low, high := geom.BlockPos{X: 6, Y: 5, Z: 2}, geom.BlockPos{X: 6, Y: 6, Z: 2}
 		r.until("the stone of the open slot", func() bool { return stones(low) == 1 })
-		seen := len(*choices)
-		r.until("more questions", func() bool { return len(*choices) > seen+2 })
+		asked := func() (n int) { r.do(func() { n = len(*choices) }); return n }
+		seen := asked()
+		r.until("more questions", func() bool { return asked() > seen+2 })
 		if n := stones(high); n != 1 {
 			t.Errorf("%d stones are left in the closed slot", n)
 		}
@@ -87,14 +88,16 @@ func TestPluginsAndHoppers(t *testing.T) {
 		disc := key.Key("minecraft:music_disc_13")
 		r.must("setblock 9 5 2 minecraft:jukebox")
 		r.must(`setblock 9 6 2 minecraft:chest{Items:[{Slot:3b,id:"` + string(disc) + `",count:1}]}`)
-		r.until("two questions", func() bool { return len(*turns) >= 2 })
+		r.until("two questions", func() (ok bool) { r.do(func() { ok = len(*turns) >= 2 }); return ok })
 		if n := stones(geom.BlockPos{X: 9, Y: 5, Z: 2}); n != 0 {
 			t.Error("the record moves against a refusal")
 		}
 		r.do(func() { refuse = false })
 		r.until("the record in the jukebox", func() bool { return stones(geom.BlockPos{X: 9, Y: 5, Z: 2}) == 1 })
-		if x := (*turns)[0]; x.Slot != 3 || x.Next.Item != itemOf(r.data, disc) || !x.Now.Empty() {
-			t.Errorf("the plugins heard of %+v", x)
-		}
+		r.do(func() {
+			if x := (*turns)[0]; x.Slot != 3 || x.Next.Item != itemOf(r.data, disc) || !x.Now.Empty() {
+				t.Errorf("the plugins heard of %+v", x)
+			}
+		})
 	})
 }
