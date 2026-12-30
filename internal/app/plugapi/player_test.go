@@ -47,6 +47,12 @@ func TestPlayers(t *testing.T) {
 		}
 		_, err = core.PlayerInvItem(c.id, 41)
 		r.wantErr("slot 41", err, ErrArgument)
+		changes, err := core.PlayerInvChanges(c.id, 0)
+		if err != nil || changes.Revision < 1 {
+			t.Errorf("inventory revision %d, %v", changes.Revision, err)
+		}
+		_, err = core.PlayerInvChanges(c.id, -1)
+		r.wantErr("inventory revision", err, ErrArgument)
 
 		if err := core.PlayerSetMode(c.id, 1); err != nil {
 			t.Error(err)

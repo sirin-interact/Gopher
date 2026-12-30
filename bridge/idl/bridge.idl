@@ -198,6 +198,9 @@ op 121 entity.loc(id entity) -> Loc sync pure T0;
 op 122 player.message(p player, m text, bar bool) free oneway T0;
 op 123 player.invItem(p player, slot i16) -> item sync pure T0;
 op 124 player.invAll(p player) -> list<item> sync pure T0;
+struct InventoryChanges { revision i64; slots i64; }
+// Slots replaced after a player inventory report, including replacements of equal value.
+op 349 player.invChanges(p player, since i64) -> InventoryChanges sync pure T0;
 op 125 inv.get(i inv, slot i32) -> item sync pure T0;
 op 126 inv.all(i inv) -> list<item> sync pure T0;
 op 127 inv.info(i inv) -> InvInfo sync pure T0;

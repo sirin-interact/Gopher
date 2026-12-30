@@ -182,7 +182,7 @@ func (g bodies) Join(e *entity.Entity, at session.Place) {
 	p := g.personOf(e)
 	p.session = g.sessions.Of(e.ID)
 	inv := p.screen.Inv
-	inv.Watch(func(int) { p.session.ReportInventory(inv.Rev()) })
+	inv.Watch(func(slot int) { p.session.ReportSlot(slot, inv.Rev()) })
 	p.session.ReportInventory(inv.Rev())
 	g.entities.Join(p.body, entities.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot})
 	g.entities.Refresh(p.body)

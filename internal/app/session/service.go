@@ -186,6 +186,7 @@ type Options struct {
 	May       func(p *Player, level int, permission string) bool // nil: operators of that level
 	Plain     func(text.Text) string                             // renders a text for the log, with section signs for colours
 	NameOf    func(*Player) text.Text                            // how messages call a player, nil for Name
+	TeamNames func(*Player) bool                                 // whether chat calls a player by NameOf, as in the game; nil: always by the bare name
 	Static    []out.Message                                      // sent to everybody after the login, such as recipes
 	Settings  Settings
 	WorldName func(*tick.Level) string    // for the log, nil for the name of the dimension

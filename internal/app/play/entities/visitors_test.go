@@ -667,6 +667,21 @@ func TestVisitorsKnowTheirWorlds(t *testing.T) {
 	b.AddLevel(&other)
 	b.tickVisitors(nil)
 	equal(t, "another world", b.visits[2].trader, arrivals{1199, 24000, 25})
+	copied := b.addLevel("minecraft:the_overworld_again", 3)
+	copied.Dim.Type = b.level.Dim.Type
+	b.visits = slices.Delete(b.visits, 2, 3)
+	for _, one := range []bool{true, false} {
+		b.env.Visited = func(l *tick.Level) bool { return !one || l != copied }
+		b.tickVisitors(nil)
+		equal(t, "visitors of a second world of this kind", len(b.visits) > 3, !one)
+		equal(t, "a trader to save there", b.SaveTrader(copied) != nil, !one)
+	}
+	b.env.Visited = nil
+	b.RemoveLevel(copied)
+	usual := b.level.Dim.Type
+	b.level.Dim.Type = nether.Dim.Type
+	equal(t, "a trader to save in an overworld with a type of its own", b.SaveTrader(b.level) != nil, true)
+	b.level.Dim.Type = usual
 	b.RemoveLevel(nether)
 	gone := weak.Make(b.rooms[2])
 	b.RemoveLevel(&other)

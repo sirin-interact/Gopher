@@ -210,6 +210,13 @@ func (s seekers) has(l *tick.Level, biome bool) bool {
 	return maker == s.opt.Terrain && (biome || s.levels.structures)
 }
 
+// allows reports whether somebody may learn about a structure at a place. Those outside of the world border do not count, and none
+// does in a world that has been closed since.
+func (g *Game) allows(l *tick.Level, at geom.BlockPos) bool {
+	land := g.landOf(l.Dim)
+	return land != nil && (land.settings.WideSearch || land.holds(at))
+}
+
 // askTerrain is Locate for plugins, which wait for the answer.
 func (g *Game) askTerrain() func(context.Context, *tick.Level, port.Search) (*port.Spot, error) {
 	l, ok := g.opt.Terrain.(port.Locator)
@@ -240,7 +247,7 @@ func (s seekers) Locate(l *tick.Level, from geom.BlockPos, biome bool, name stri
 			s.log.Warnf("The search for %s ends early: %v", name, err)
 		}
 		s.opt.Engine.Post(func() {
-			if found == nil {
+			if found == nil || !biome && !s.allows(l, found.At) {
 				done(nil, "")
 				return
 			}

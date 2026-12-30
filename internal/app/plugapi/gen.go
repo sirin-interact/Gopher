@@ -127,6 +127,11 @@ type Discovery struct {
 	Changes bool
 }
 
+type InventoryChanges struct {
+	Revision int64
+	Slots    int64
+}
+
 type InvInfo struct {
 	Kind   string
 	Size   int32
@@ -1342,6 +1347,7 @@ type Core interface {
 	PlayerMessage(p int32, m text.Text, bar bool) error                                                                          // op 122, free, oneway
 	PlayerInvItem(p int32, slot int16) (item.Stack, error)                                                                       // op 123, sync, pure
 	PlayerInvAll(p int32) ([]item.Stack, error)                                                                                  // op 124, sync, pure
+	PlayerInvChanges(p int32, since int64) (InventoryChanges, error)                                                             // op 349, sync, pure
 	InvGet(i int32, slot int32) (item.Stack, error)                                                                              // op 125, sync, pure
 	InvAll(i int32) ([]item.Stack, error)                                                                                        // op 126, sync, pure
 	InvInfo(i int32) (InvInfo, error)                                                                                            // op 127, sync, pure
@@ -1672,9 +1678,12 @@ func (Unsupported) PlayerInvItem(int32, int16) (ret item.Stack, err error) {
 	return ret, ErrUnsupported
 }
 func (Unsupported) PlayerInvAll(int32) (ret []item.Stack, err error) { return ret, ErrUnsupported }
-func (Unsupported) InvGet(int32, int32) (ret item.Stack, err error)  { return ret, ErrUnsupported }
-func (Unsupported) InvAll(int32) (ret []item.Stack, err error)       { return ret, ErrUnsupported }
-func (Unsupported) InvInfo(int32) (ret InvInfo, err error)           { return ret, ErrUnsupported }
+func (Unsupported) PlayerInvChanges(int32, int64) (ret InventoryChanges, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) InvGet(int32, int32) (ret item.Stack, err error) { return ret, ErrUnsupported }
+func (Unsupported) InvAll(int32) (ret []item.Stack, err error)      { return ret, ErrUnsupported }
+func (Unsupported) InvInfo(int32) (ret InvInfo, err error)          { return ret, ErrUnsupported }
 func (Unsupported) BlockSet(int32, geom.BlockPos, registry.State, bool) (ret uint32, err error) {
 	return ret, ErrUnsupported
 }

@@ -14,6 +14,7 @@ import (
 
 const (
 	podiumReach  = 3 // blocks from its middle to each side
+	podiumEdge   = 3.5
 	podiumHeight = 4 // blocks from the portal to the first one above the pillar
 	mostGateways = 20
 	gatewayY     = 75
@@ -38,7 +39,7 @@ func (s *Service) podium(at geom.BlockPos, active bool) (list []blocks.Change) {
 		for x := int32(-podiumReach); x <= podiumReach; x++ {
 			for z := int32(-podiumReach); z <= podiumReach; z++ {
 				away := math.Hypot(float64(x), float64(z))
-				if away >= 3.5 {
+				if away >= podiumEdge {
 					continue
 				}
 				c := blocks.Change{Pos: block.Add(at, x, y, z)}

@@ -80,7 +80,7 @@ final class InventoryChecks {
         PlayerInventory inventory = alice.getInventory();
         inventory.setItem(8, stones(2));
         try {
-            gopher.link.TestRegion.inventoryRevision(Live.region(), id, 17);
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, core.inventoryRevision(id));
             same(stones(2), inventory.getItem(8));
             Lent.lender(new Lent.Lender() {
                 private boolean told;
@@ -90,7 +90,7 @@ final class InventoryChecks {
                     if (!told) {
                         told = true;
                         Live.core().playerSetInvItem(id, (short) 8, Stacks.toWire(stones(6)));
-                        gopher.link.TestRegion.inventoryRevision(Live.region(), id, 18);
+                        gopher.link.TestRegion.inventoryRevision(Live.region(), id, core.inventoryRevision(id));
                     }
                 }
 
@@ -115,7 +115,7 @@ final class InventoryChecks {
         inventory.clear();
         inventory.setItem(8, stones(2));
         try {
-            gopher.link.TestRegion.inventoryRevision(Live.region(), id, 17);
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, core.inventoryRevision(id));
             same(stones(2), inventory.getItem(8));
             List<Integer> calls = core.record();
             ItemStack first = inventory.getItem(8);
@@ -132,10 +132,10 @@ final class InventoryChecks {
             same(stones(2), inventory.getItem(8));
             first.setAmount(4);
             same(4, core.carried(id, 8).count());
-            gopher.link.TestRegion.inventoryRevision(Live.region(), id, 18);
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, core.inventoryRevision(id));
             same(stones(4), inventory.getItem(8));
             Live.core().playerSetInvItem(id, (short) 8, gopher.value.item.Stacks.toWire(stones(7)));
-            gopher.link.TestRegion.inventoryRevision(Live.region(), id, 19);
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, core.inventoryRevision(id));
             same(stones(7), inventory.getStorageContents()[8]);
             first.setAmount(5);
             same(7, core.carried(id, 8).count());
@@ -147,7 +147,7 @@ final class InventoryChecks {
             large.editMeta(meta -> meta.getPersistentDataContainer().set(NamespacedKey.minecraft("large"),
                     org.bukkit.persistence.PersistentDataType.BYTE_ARRAY, new byte[33 * 1024]));
             inventory.setItem(8, large);
-            gopher.link.TestRegion.inventoryRevision(Live.region(), id, 20);
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, core.inventoryRevision(id));
             same(large, inventory.getItem(8));
             calls = core.record();
             same(large, inventory.getItem(8));
@@ -211,6 +211,56 @@ final class InventoryChecks {
         slot.set(0, Stacks.unwrap(stones(7)));
         view.setAmount(2);
         same(stones(7), slot.getFirst());
+    }
+
+    public static void allViewsOfAPlayerSlotSeeItsChanges() {
+        Player alice = player("Alice");
+        PlayerInventory inventory = alice.getInventory();
+        int slot = 23;
+        inventory.setItem(slot, stones(5));
+        ItemStack first = inventory.getItem(slot);
+        ItemStack second = inventory.getContents()[slot];
+        ItemStack third = inventory.getStorageContents()[slot];
+        ItemStack copy = first.clone();
+        holds(first != second && first != third, "separate wrappers");
+        first.setAmount(7);
+        same(7, second.getAmount());
+        same(7, third.getAmount());
+        same(5, copy.getAmount());
+        inventory.setItem(slot + 1, stones(3));
+        second.editMeta(meta -> meta.setUnbreakable(true));
+        holds(first.getItemMeta().isUnbreakable(), "same components");
+        same(third, inventory.getItem(slot));
+        third.setAmount(0);
+        same(null, inventory.getItem(slot));
+        holds(first.isEmpty(), "empty in all views");
+        first.setAmount(2);
+        same(2, second.getAmount());
+        same(2, core.carried(alice.getEntityId(), slot).count());
+        inventory.clear();
+    }
+
+    public static void equalReplacementsDetachExistingViews() {
+        Player alice = player("Alice");
+        PlayerInventory inventory = alice.getInventory();
+        int slot = 23;
+        inventory.setItem(slot, stones(5));
+        ItemStack before = inventory.getItem(slot);
+        ItemStack other = inventory.getItem(slot);
+        inventory.setItem(slot, before);
+        other.setAmount(9);
+        same(5, inventory.getItem(slot).getAmount());
+        same(9, before.getAmount());
+        ItemStack replaced = inventory.getItem(slot);
+        Live.core().playerSetInvItem(alice.getEntityId(), (short) slot, Stacks.toWire(stones(5)));
+        replaced.setAmount(12);
+        same(stones(5), inventory.getItem(slot));
+        ItemStack old = inventory.getItem(slot);
+        inventory.clear(slot);
+        inventory.setItem(slot, stones(5));
+        old.setAmount(14);
+        same(stones(5), inventory.getItem(slot));
+        inventory.clear();
     }
 
     /** A stack from a slot changes the slot, but only while the slot still holds it. */
