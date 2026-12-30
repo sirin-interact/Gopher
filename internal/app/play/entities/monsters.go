@@ -558,15 +558,15 @@ func (t *thought) jumpAway(to *geom.Vec3) {
 
 // landing finds the dry ground below a place where the being has room.
 func (s *Entities) landing(r *room, sp *entity.Space, size entity.Size, at geom.Vec3) (geom.Vec3, bool) {
-	d := s.data
-	p := blockAt(at)
+	d, p := s.data, blockAt(at)
+	_, named := d.TagsOf(blocks)[landable]
 	for p.Y = min(p.Y, r.Dim.MinY+r.Dim.Height()); p.Y > r.Dim.MinY; p.Y-- {
 		state, ok := r.Blocks.Get(p)
 		if !ok {
 			return at, false
 		}
 		info := &d.States[state]
-		if info.Flags&registry.Solid == 0 {
+		if named && !d.Tagged(blocks, landable, info.Block) || info.Flags&registry.Solid == 0 {
 			continue
 		}
 		spot := geom.Vec3{X: at.X, Y: float64(p.Y) + 1, Z: at.Z}
@@ -575,6 +575,9 @@ func (s *Entities) landing(r *room, sp *entity.Space, size entity.Size, at geom.
 	}
 	return at, false
 }
+
+// landable names what one can land on from 26.3 on.
+const landable key.Key = "minecraft:entities_can_teleport_to"
 
 const byItself = "ENTITY"
 

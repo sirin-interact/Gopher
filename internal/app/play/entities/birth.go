@@ -203,7 +203,7 @@ func (s *Entities) finishOneOf(e *entity.Entity, l *tick.Level, why Reason, lot 
 	if c := l.Blocks.Column(at.Chunk()); c != nil {
 		biome = c.Biome(at.X, at.Y, at.Z)
 	}
-	s.pickBreed(e.Type, biome, e.Extra)
+	s.pickBreed(e.Type, biome, l, at, e.Extra)
 	hard := s.harshness(l, at)
 	switch x := m.Nature.(type) {
 	case *Sheep:
