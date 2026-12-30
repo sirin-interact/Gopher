@@ -68,6 +68,7 @@ func testSmallThings(t *testing.T, version string) {
 	x.machines()
 	x.beings()
 	x.cushions()
+	x.villagers()
 	x.vehicles()
 	x.worlds()
 	x.deaths()
@@ -345,6 +346,18 @@ func (x *owl) beings() {
 	}
 	x.order("kill @e[type=!player]")
 	x.order("clear Alice")
+}
+
+// villagers: a plugin that listens to trades has the last word about them.
+func (x *owl) villagers() {
+	x.Helper()
+	v := x.summons("villager", 2, "{VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:farmer\",level:1}}")
+	x.alice.must("trade", x.alice.Meet(v.ID))
+	x.says("Heard VillagerAcquireTradeEvent VILLAGER")
+	x.command("data get entity @e[type=villager,limit=1] Offers.Recipes[0].maxUses")
+	x.says("has the following entity data: 77")
+	x.alice.must("close", x.alice.CloseWindow())
+	x.order("kill @e[type=!player]")
 }
 
 func (x *owl) cushions() {

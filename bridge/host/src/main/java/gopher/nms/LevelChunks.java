@@ -10,15 +10,22 @@ import static gopher.nms.Official.type;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import gopher.live.Live;
+import gopher.live.Registries;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Sections;
 import gopher.value.Values;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
+import java.util.BitSet;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import org.bukkit.Chunk;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
@@ -35,10 +42,15 @@ public final class LevelChunks {
     private static final int KEPT_MINUTES = 1;
     private static final int SIDE = 16;
     private static final int NEVER = -1;
+    private static final int BIOMES = 64;
 
     private static final Class<?> CHUNK = type("world.level.chunk.LevelChunk");
     private static final Class<?> SECTION = type("world.level.chunk.LevelChunkSection");
     private static final Class<?> STATE = type("world.level.block.state.BlockState");
+    private static final Class<?> HEIGHTS = type("world.level.levelgen.Heightmap");
+    private static final MethodHandle RAISE = Official.handle(HEIGHTS, "setHeight", int.class, int.class, int.class);
+    private static final MethodHandle PUT_BIOME =
+            Official.handle(type("world.level.chunk.PalettedContainer"), "set", int.class, int.class, int.class, Object.class);
     private static final MethodHandle PUT =
             Official.handle(SECTION, Grafts.REPLACED + "setBlockState", int.class, int.class, int.class, STATE, boolean.class);
     private static final MethodHandle SECTIONS = Official.getter(type("world.level.chunk.ChunkAccess"), "sections")
@@ -47,6 +59,8 @@ public final class LevelChunks {
     private static final MethodHandle PLACE = Official.getter(SECTION, "lentPlace");
     /** The official states by their numbers, which are the same as ours. */
     private static final Object[] KNOWN = new Object[Values.current().blocks().states().count()];
+
+    private static final Map<Object, BitSet> SOLID = new ConcurrentHashMap<>();
 
     private static final Cache<Spot, Object> CHUNKS =
             CacheBuilder.newBuilder().maximumSize(KEPT).expireAfterAccess(KEPT_MINUTES, TimeUnit.MINUTES).build();
@@ -70,6 +84,7 @@ public final class LevelChunks {
         if (known == null) {
             Object made = create(CHUNK, Internals.hollow().levels().of(world), create(type("world.level.ChunkPos"), x, z));
             set(made, "lentWorld", world);
+            set(made, "isLightCorrect", true);
             known = CHUNKS.asMap().putIfAbsent(spot, made);
             known = known == null ? made : known;
         }
@@ -187,6 +202,80 @@ public final class LevelChunks {
                 : world.getHighestBlockYAt(baseX(chunk) + (x & 15), baseZ(chunk) + (z & 15), HeightMap.valueOf(((Enum<?>) kind).name()));
     }
 
+    /** A new one that is right at the moment, because in the core others are changing the world. */
+    public static Object heightmap(Object chunk, Object kind) {
+        HostWorld world = home(chunk);
+        if (world == null) {
+            return call(chunk, Grafts.REPLACED + "getOrCreateHeightmapUnprimed", kind);
+        }
+        Object map = create(HEIGHTS, chunk, kind);
+        BitSet solid = SOLID.computeIfAbsent(kind, LevelChunks::solid);
+        int[] heights = new int[SIDE * SIDE];
+        int left = heights.length;
+        int least = world.getMinHeight();
+        for (int y = (world.getMaxHeight() >> 4) - 1; y >= least >> 4 && left > 0; y--) {
+            char[] states = Sections.chars(Live.core().blockSection(world.id(), baseX(chunk) >> 4, y, baseZ(chunk) >> 4));
+            if (states.length == 1 && !solid.get(states[0])) {
+                continue;
+            }
+            for (int i = Sections.VOLUME - 1; i >= 0 && left > 0; i--) {
+                int column = i & heights.length - 1;
+                if (heights[column] == 0 && solid.get(states[states.length == 1 ? 0 : i])) {
+                    heights[column] = y * SIDE + (i >> 8) + 1 - least;
+                    left--;
+                }
+            }
+        }
+        try {
+            for (int i = 0; i < heights.length; i++) {
+                RAISE.invoke(map, i & 15, i >> 4, heights[i] + least);
+            }
+        } catch (Throwable e) {
+            throw Official.rethrow(e);
+        }
+        return map;
+    }
+
+    /** All kinds that a complete chunk has. */
+    public static Collection<?> heightmaps(Object chunk) {
+        Collection<?> known = (Collection<?>) call(chunk, Grafts.REPLACED + "getHeightmaps");
+        return home(chunk) == null ? known : known.stream()
+                .map(entry -> ((Map.Entry<?, ?>) entry).getKey()).map(kind -> Map.entry(kind, heightmap(chunk, kind))).toList();
+    }
+
+    public static Set<?> blockEntityPlaces(Object chunk) {
+        return home(chunk) == null ? (Set<?>) call(chunk, Grafts.REPLACED + "getBlockEntitiesPos") : blockEntities(chunk).keySet();
+    }
+
+    /** What the file of a chunk would say. The files themselves belong to the core, and may be behind. */
+    public static CompletableFuture<Optional<Object>> read(Object chunks, Object place) {
+        Object level = get(chunks, "level");
+        World world = LevelAccess.world(level);
+        int x = (int) get(place, "x");
+        int z = (int) get(place, "z");
+        if (Live.onServerThread()) {
+            return CompletableFuture.completedFuture(world.isChunkGenerated(x, z) && world.loadChunk(x, z, false)
+                    ? Optional.of(data(level, at(world, x, z))) : Optional.empty());
+        }
+        return world.getChunkAtAsync(x, z, false)
+                .thenApply(chunk -> chunk == null ? Optional.empty() : Optional.of(data(level, at(world, x, z))));
+    }
+
+    private static Object data(Object level, Object chunk) {
+        return call(Official.callStatic(type("world.level.chunk.storage.SerializableChunkData"), "copyOf", level, chunk), "write");
+    }
+
+    /** The states that count for a kind of height. */
+    @SuppressWarnings("unchecked")
+    private static BitSet solid(Object kind) {
+        Predicate<Object> counts = (Predicate<Object>) call(kind, "isOpaque");
+        BitSet solid = new BitSet(KNOWN.length);
+        for (int i = 0; i < KNOWN.length; i++) {
+            solid.set(i, counts.test(official(i)));
+        }
+        return solid;
+    }
+
     private static int baseX(Object chunk) {
         return (int) call(call(chunk, "getPos"), "getMinBlockX");
     }
@@ -269,6 +358,12 @@ public final class LevelChunks {
             if (state != 0) { // which is air, like everything in a new section
                 Object old = (Object) PUT.invokeExact(section, i & 15, i >> 8, i >> 4 & 15, official(state), false);
             }
+        }
+        char[] biomes = Sections.chars(Live.core().blockBiomes(place.world.id(), place.x, place.y, place.z));
+        Object container = call(section, "getBiomes");
+        for (int i = 0; i < BIOMES; i++) {
+            Object biome = Constants.holderOf(Registries.BIOMES.get(biomes[Sections.biomeIndex(biomes, (i & 3) << 2, i >> 4 << 2, (i >> 2 & 3) << 2)]));
+            Object old = (Object) PUT_BIOME.invoke(container, i & 3, i >> 4, i >> 2 & 3, biome);
         }
         set(section, "lentPlace", place);
         return section;

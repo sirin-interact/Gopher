@@ -652,7 +652,7 @@ public abstract class LiveServer extends ValueServer {
 
             @Override
             public boolean isProxyEnabled() {
-                return ServerState.flag("proxy");
+                return ServerState.flag("velocity") || ServerState.flag("bungee");
             }
         };
     }

@@ -10,6 +10,7 @@ import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import net.kyori.adventure.key.Key;
 import org.bukkit.Keyed;
 import org.bukkit.Material;
@@ -18,6 +19,7 @@ import org.bukkit.Particle;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.attribute.Attribute;
+import org.bukkit.block.Biome;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.damage.DamageType;
 import org.bukkit.enchantments.Enchantment;
@@ -31,6 +33,7 @@ import org.bukkit.potion.PotionType;
 
 /** Finds the official counterparts of the constants of the API, and the other way round. Both sides know the same keys. */
 public final class Constants {
+    private static final Map<Biome, Object> BIOMES = new ConcurrentHashMap<>();
     private static final Map<SpawnCategory, String> CATEGORIES = Map.of(
             SpawnCategory.MONSTER, "MONSTER",
             SpawnCategory.ANIMAL, "CREATURE",
@@ -61,6 +64,11 @@ public final class Constants {
 
     public static Object holderOf(Attribute attribute) {
         return holder("ATTRIBUTE", attribute.key());
+    }
+
+    /** Plugins ask for the biome of every place on a map. */
+    public static Object holderOf(Biome biome) {
+        return BIOMES.computeIfAbsent(biome, ignored -> holder("BIOME", biome.key()));
     }
 
     static DamageType damageType(Object holder) {

@@ -12,11 +12,14 @@ import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import org.bukkit.Bukkit;
+import org.bukkit.World;
 
 /** Players who are away, for whom plugins make an official player and its counterpart in the API to look at their files. */
 public final class StandIns {
@@ -41,6 +44,17 @@ public final class StandIns {
         Object storage = Official.allocate(type("world.level.storage.PlayerDataStorage"));
         set(storage, "fixerUpper", callStatic(type("util.datafix.DataFixers"), "getDataFixer"));
         return storage;
+    }
+
+    /** Where the files of a world are. Plugins that read them know it by the key of its dimension. */
+    public static Path worldFolder(Object access, Object dimension) {
+        World world = Bukkit.getWorld(Bridges.fromOfficialKey(call(dimension, "identifier")));
+        if (world == null) {
+            return null;
+        }
+        Path folder = world.getWorldFolder().toPath();
+        Path below = folder.resolve(world.getEnvironment() == World.Environment.NETHER ? "DIM-1" : "DIM1");
+        return world.getEnvironment() != World.Environment.NORMAL && Files.isDirectory(below) ? below : folder;
     }
 
     /** The folder is known as soon as there are worlds. */

@@ -29,9 +29,11 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.bukkit.Location;
 import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Entity;
 
 /**
  * What plugins find that reach around the API: the classes of the operator's own official server, with hollow objects
@@ -261,11 +263,9 @@ public final class Internals {
         }
     }
 
-    /** The sources that we give to commands are official ones as well, with fields that plugins and the game read. */
-    public static void complete(CommandSourceStack source) {
-        if (areReady()) {
-            Handles.describe(source, source.getSender());
-        }
+    /** The source that a command gets, which is an official one, or null when there are none. */
+    public static CommandSourceStack source(CommandSender sender, Entity executor, Location location) {
+        return areReady() ? (CommandSourceStack) Sources.of(sender, executor, location) : null;
     }
 
     /** Argument types of the game only work while its own code would parse a command. */
