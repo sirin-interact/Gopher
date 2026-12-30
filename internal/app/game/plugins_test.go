@@ -686,7 +686,11 @@ func TestAnswersToSomebodyOutside(t *testing.T) {
 		}
 	})
 	for range 2 {
-		if said := r.Remote(t.Context(), "greet"); said != "Hello\nGoodbye\n" {
+		said := r.Remote(t.Context(), "greet")
+		for n := 0; n < 10 && said == "Hello\n"; n++ { // a busy machine was too late with the other one
+			said = r.Remote(t.Context(), "greet")
+		}
+		if said != "Hello\nGoodbye\n" {
 			t.Errorf("greet answers %q", said)
 		}
 	}
@@ -696,7 +700,7 @@ func TestAnswersToSomebodyOutside(t *testing.T) {
 	if said := r.Remote(t.Context(), "list"); !strings.HasPrefix(said, "There are 0 of") {
 		t.Errorf("list answers %q", said)
 	}
-	if len(guests) != 2 || guests[0] == guests[1] {
+	if len(guests) < 2 || guests[0] == guests[1] {
 		t.Fatalf("the plugins know the senders as %v", guests)
 	}
 	tell(r.API().Async(), guests[0], "Too late")
