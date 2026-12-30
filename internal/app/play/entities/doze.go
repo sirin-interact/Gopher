@@ -145,7 +145,7 @@ func (t *thought) dozes() bool {
 // busy reports whether something goes on that must not stop.
 func (t *thought) busy() bool {
 	m := t.m
-	if m.Dead() || m.pause > 0 || m.Fire > 0 || m.fluids.Water > 0 || m.fluids.Lava > 0 || m.mind.target != 0 || m.scared > t.e.Age ||
+	if m.Dead() || m.pause > 0 || m.Fire > 0 || m.fluids.Water > 0 && !t.atHome() || m.fluids.Lava > 0 || m.mind.target != 0 || m.scared > t.e.Age ||
 		len(m.ailments) > 0 || m.Love > 0 || m.Growth < 0 && m.kind.breeds {
 		return true
 	}
@@ -163,6 +163,11 @@ func (t *thought) busy() bool {
 		return x.customer != 0
 	}
 	return t.restless()
+}
+
+// atHome reports whether a being that never leaves the water is in it. Monsters go on there, as nobody rests in farms.
+func (t *thought) atHome() bool {
+	return t.m.fluids.Water > 0 && t.m.kind.roams == swims && t.w.s.herds[t.e.Type] == Water
 }
 
 // nap is a tick of a being that dozes where it stands. It returns false when the being has to look after its body.
