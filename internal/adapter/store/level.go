@@ -275,6 +275,10 @@ func (l *Level) dimensions() (dims []*world.Dimension, seed int64, err error) {
 		return nil, 0, errors.New("the seed and the dimensions of the world are missing")
 	}
 	for name, v := range entries.All() {
+		if !HasFolder(key.Key(name)) {
+			l.o.Log.Errorf("The dimension %q stays closed, because its files would not be in a folder of their own", name)
+			continue
+		}
 		entry, _ := v.(*nbt.Compound)
 		d, err := l.dimension(key.Key(name), entry)
 		if err != nil && key.Key(name) == overworld {

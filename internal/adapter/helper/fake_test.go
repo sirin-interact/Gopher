@@ -35,7 +35,9 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	tidy()
+	os.Exit(code)
 }
 
 // pretend answers like the JVM until the connection ends. What it does depends on the text in the request.

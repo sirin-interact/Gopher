@@ -66,9 +66,9 @@ func (l Logger) Log(level Level, message string) {
 	}
 	e := entries.Get().(*entry)
 	e.time, e.level, e.thread, e.name = l.out.now(), min(level, Error), l.thread, l.name
-	e.text, e.shown = appendClean(e.text[:0], message), e.shown[:0]
+	e.text, e.shown = setApart(appendClean(e.text[:0], message)), e.shown[:0]
 	if l.out.colour && hasColours(message) {
-		e.shown = appendShown(e.shown, message)
+		e.shown = setApart(appendShown(e.shown, message))
 	}
 	if l.heard || !l.out.gate.on.Load() || !l.out.gate.hold(e, message) {
 		l.out.write(e)
@@ -134,7 +134,7 @@ func open(dir string, console io.Writer, colour bool, now func() time.Time) (*Ou
 
 func (l Logger) consoleOnly(format string, args ...any) {
 	e := &entry{time: l.out.now(), level: Warn, thread: l.thread}
-	e.text = appendClean(nil, fmt.Sprintf(format, args...))
+	e.text = setApart(appendClean(nil, fmt.Sprintf(format, args...)))
 	l.out.console.add(e)
 }
 

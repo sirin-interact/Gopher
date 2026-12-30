@@ -1,6 +1,7 @@
 package migrate
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/anvil"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -127,9 +129,12 @@ func lookAlone(dir string) (origin, error) {
 			w.paper = w.paper && exists(filepath.Join(dir, overworld, "data", name+".dat"))
 		}
 	}
-	for name := range w.dimensions().All() {
-		if namespace, rest, _ := strings.Cut(name, ":"); !filepath.IsLocal(namespace) || !filepath.IsLocal(filepath.FromSlash(rest)) || path.Clean(rest) == "." {
-			return w, fmt.Errorf("the world %s has a dimension %q, whose files would not be in a folder of their own", dir, name)
+	for _, settings := range w.settings() {
+		dimensions, _ := settings.Compound("dimensions")
+		for name := range dimensions.All() {
+			if !store.HasFolder(key.Key(name)) {
+				return w, fmt.Errorf("the world %s has a dimension %q, whose files would not be in a folder of their own", dir, name)
+			}
 		}
 	}
 	if w.linear, err = hasLinear(dir); err != nil {
@@ -209,29 +214,33 @@ func (w *origin) compare(side string) {
 	}
 }
 
-// dimensions returns what the world says about its dimensions, nil when that is nowhere.
-func (w origin) dimensions() *nbt.Compound {
-	settings, ok := w.level.Compound("WorldGenSettings")
-	if !ok {
-		root, _ := store.ReadNBT(filepath.Join(w.dir, savedFile("world_gen_settings")))
-		settings, _ = root.Compound("data")
+// settings returns world_gen_settings from each of the places that it had up to 1.21.11, in vanilla and on Paper. Some are nil.
+func (w origin) settings() (all [3]*nbt.Compound) {
+	all[0], _ = w.level.Compound("WorldGenSettings")
+	for i, folder := range []string{"", overworld} {
+		root, _ := store.ReadNBT(filepath.Join(w.dir, filepath.FromSlash(folder), savedFile("world_gen_settings")))
+		all[i+1], _ = root.Compound("data")
 	}
-	dimensions, _ := settings.Compound("dimensions")
+	return all
+}
+
+// dimensions returns what the world says about its dimensions, nil when that is nowhere. On Paper all of them are in one folder anyway.
+func (w origin) dimensions() *nbt.Compound {
+	settings := w.settings()
+	dimensions, _ := cmp.Or(settings[0], settings[1]).Compound("dimensions")
 	return dimensions
 }
 
 // seed returns "" when it is nowhere.
 func (w origin) seed() string {
-	settings, _ := w.level.Compound("WorldGenSettings")
-	if seed, ok := settings.Int64("seed"); ok {
+	all := w.settings()
+	if seed, ok := all[0].Int64("seed"); ok {
 		return strconv.FormatInt(seed, 10)
 	}
 	if seed, ok := w.level.Int64("RandomSeed"); ok { // up to 1.15
 		return strconv.FormatInt(seed, 10)
 	}
-	for _, name := range []string{savedFile("world_gen_settings"), overworld + "/" + savedFile("world_gen_settings")} {
-		root, _ := store.ReadNBT(filepath.Join(w.dir, filepath.FromSlash(name)))
-		settings, _ := root.Compound("data")
+	for _, settings := range all[1:] {
 		if seed, ok := settings.Int64("seed"); ok {
 			return strconv.FormatInt(seed, 10)
 		}

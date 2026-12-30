@@ -182,17 +182,32 @@ public final class LiveModule implements LiveObjects {
 
     @Override
     public void event(Event event) {
+        if (!Live.onServerThread()) {
+            events.dispatch(event);
+            return;
+        }
+        enter();
         try {
             events.dispatch(event);
         } finally {
-            if (Live.onServerThread()) {
-                Edits.flush();
-            }
+            leave();
         }
     }
 
     @Override
     public void settle() {
+        Lent.hurry();
+        Edits.flush();
+    }
+
+    @Override
+    public void enter() {
+        Lent.enter();
+    }
+
+    @Override
+    public void leave() {
+        Lent.leave();
         Edits.flush();
     }
 
