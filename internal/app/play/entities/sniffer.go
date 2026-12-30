@@ -42,14 +42,19 @@ const (
 	snifferLoot      = "minecraft:gameplay/sniffer_digging"
 	snifferCooldown  = "minecraft:sniff_cooldown"
 	snifferExplored  = "minecraft:sniffer_explored_positions"
+
+	snifferPanics  = 1 // places of goals in its list
+	snifferTempted = 3
 )
 
 // Estimates.
 const (
-	snifferScenting = 40 // ticks
-	snifferSniffing = 40 // and at most as many again
-	snifferDigging  = 180
+	snifferScenting = 41  // ticks, and at most 40 more
+	snifferIdling   = 28  // ticks between two scents, on average
+	snifferMoods    = 56  // half ticks until it begins a search that it may begin, on average
+	snifferSniffing = 40  // ticks, and at most as many again
 	snifferSeed     = 120 // ticks of digging until it finds something
+	snifferBuried   = 40  // ticks that it digs on, and at most 20 more
 	snifferRising   = 40
 	snifferJoy      = 40 // and at most 60 more
 	snifferSide     = 16
@@ -108,9 +113,21 @@ func (x *Sniffer) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "Sniffer", "DATA_STATE", uint8(x.state))
 }
 
+// snifferWaits also lets a sniffer smell the air now and then.
 func snifferWaits(t *thought) {
-	x := t.m.Nature.(*Sniffer)
+	x, d := t.m.Nature.(*Sniffer), &t.m.mind.dice
 	x.wait = max(x.wait-1, 0)
+	busy := t.m.mind.goals&(1<<snifferPanics|1<<snifferTempted) != 0
+	switch x.state {
+	case snifferIdles:
+		if !busy && d.below(snifferIdling) == 0 {
+			x.turns(t, snifferScents, snifferScenting+d.below(41))
+		}
+	case snifferScents:
+		if x.left--; busy || x.left <= 0 {
+			x.turns(t, snifferIdles, 0)
+		}
+	}
 }
 
 // --- children -----------------------------------------------------------------------------------------------------------
@@ -135,16 +152,16 @@ func snifferSound(_ *Mob, sound string) (name key.Key, volume, pitch float32) {
 
 // --- searches -----------------------------------------------------------------------------------------------------------
 
-// snifferSearches lets a sniffer smell, look for a place and dig for old seeds.
+// snifferSearches lets a sniffer sniff at the ground, look for a place and dig for old seeds.
 func snifferSearches(rank int8) goal {
 	return goal{rank: rank, uses: walks | looks | jumps, each: true, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Sniffer)
-		if x.wait > 0 || t.m.Baby() || !t.b.OnGround || !t.snifferMay() {
-			return false
+		if d := &t.m.mind.dice; x.wait <= 0 && x.state == snifferIdles && !t.m.Baby() && t.b.OnGround && t.snifferMay() && d.below(snifferMoods) == 0 {
+			t.halt()
+			x.turns(t, snifferSniffs, snifferSniffing+d.below(snifferSniffing+1))
+			return true
 		}
-		t.halt()
-		x.turns(t, snifferScents, snifferScenting)
-		return true
+		return false
 	}, stay: func(t *thought) bool { return t.m.Nature.(*Sniffer).state != snifferIdles && t.snifferMay() }, run: func(t *thought) {
 		t.snifferGoesOn(t.m.Nature.(*Sniffer))
 	}, end: func(t *thought) {
@@ -173,10 +190,6 @@ func (t *thought) snifferGoesOn(x *Sniffer) {
 	d := &t.m.mind.dice
 	x.left--
 	switch x.state {
-	case snifferScents:
-		if x.left <= 0 {
-			x.turns(t, snifferSniffs, snifferSniffing+d.below(snifferSniffing+1))
-		}
 	case snifferSniffs:
 		if x.left <= 0 {
 			x.tries = snifferLooks
@@ -187,11 +200,10 @@ func (t *thought) snifferGoesOn(x *Sniffer) {
 			t.snifferArrives(x)
 		}
 	case snifferDigs:
-		if x.left == snifferDigging-snifferSeed {
-			x.wait = snifferPause
+		if x.left <= 0 && x.wait <= 0 {
+			x.wait, x.left = snifferPause, snifferBuried+d.below(21)
 			t.plan(deed{do: snifferFinds})
-		}
-		if x.left <= 0 {
+		} else if x.left <= 0 {
 			x.turns(t, snifferRises, snifferRising)
 		}
 	case snifferRises:
@@ -212,7 +224,7 @@ func (t *thought) snifferArrives(x *Sniffer) {
 			x.dug = slices.Delete(x.dug, 0, 1)
 		}
 		x.dug, x.place = append(x.dug, x.place), Spot{}
-		x.turns(t, snifferDigs, snifferDigging)
+		x.turns(t, snifferDigs, snifferSeed)
 		return
 	}
 	x.place = Spot{}
@@ -246,23 +258,27 @@ func (t *thought) snifferDiggable(p geom.BlockPos) bool {
 	return t.w.paths.Stands(p) && t.w.stands(p, "minecraft:sniffer_diggable_block")
 }
 
+// snifferTurns shows a state. While a sniffer looks for a place and digs, the clients make its sounds.
 func snifferTurns(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	m.Nature.show(s, e)
+	says := func(sound key.Key, pitch float32) { s.play(e, "minecraft:entity.sniffer."+sound, 1, pitch, true) }
 	switch snifferState(d.n) {
 	case snifferScents:
-		s.call(e, "scenting")
+		pitch := float32(1)
+		if m.Baby() {
+			pitch = 1.3
+		}
+		says("scenting", pitch)
 	case snifferSniffs:
-		s.call(e, "sniffing")
-	case snifferLooksFor:
-		s.call(e, "searching")
+		says("sniffing", 1)
 	case snifferDigs:
 		s.mark(e, "Sniffer", "DATA_DROP_SEED_AT_TICK", e.Age+snifferSeed)
 		s.emit(e, "SNIFFER_DIGGING_SOUND")
 		s.noise(e, noise.Action)
 	case snifferRises:
-		s.call(e, "digging_stop")
+		says("digging_stop", 1)
 	case snifferHappy:
-		s.call(e, "happy")
+		says("happy", 1)
 	}
 }
 
@@ -273,5 +289,5 @@ func snifferFinds(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	for _, st := range s.roll(e, snifferLoot, Occasion{}) {
 		s.shed(e, s.Level(e), at, geom.Vec3{}, st)
 	}
-	s.play(e, "minecraft:entity.sniffer.drop_seed", 0.8, 0.6+s.rand.Float32()*0.2, true)
+	s.play(e, "minecraft:entity.sniffer.drop_seed", 1, 1, true)
 }

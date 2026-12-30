@@ -21,6 +21,7 @@ type Steed struct {
 	rears, chews, grazes int32   // ages until which it does so
 	poses                int8    // those of them that others see
 	fell                 float64 // blocks at its last look
+	trot                 int32   // steps with a rider
 }
 
 const (
@@ -52,6 +53,11 @@ func (x *Steed) self() *Steed { return x }
 
 func steedOf(m *Mob) *Steed { return m.Nature.(interface{ self() *Steed }).self() }
 
+func isSteed(m *Mob) bool {
+	_, ok := m.Nature.(interface{ self() *Steed })
+	return ok
+}
+
 func (x *Steed) tame() bool { return x.ever || x.Tamed || x.owned() }
 
 func (x *Steed) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
@@ -73,7 +79,7 @@ func (x *Steed) save(s *Entities, c *nbt.Compound) {
 		c.Put("Owner", uuidInts(x.Owner))
 	}
 	grazes := x.poses&steedGrazes != 0
-	tame := x.Tamed || x.owned()
+	tame := x.tame()
 	note(c, "Tame", switched(tame), !tame)
 	note(c, "Bred", switched(x.Bred), !x.Bred)
 	note(c, "Temper", x.Temper, x.Temper == 0)
@@ -102,12 +108,15 @@ func horseKind(voice string) *species {
 	k.goals = append(slices.Insert(k.goals, 1, steedBucks(1, steedHurry)), horseIdles(6))
 	k.nature, k.act = func() nature { return &Steed{} }, horseLives
 	k.born, k.begets, k.bears, k.pairs = horseBorn, horseBegets, horseBears, horsePairs
-	k.uses = steedUses(steedWays{meals: horseMeals[:], wild: true, picky: true})
-	k.sound, k.spawns = mountSound(voice, "", horseLoud), onBlocks("minecraft:animals_spawnable_on")
+	k.uses = steedUses(steedWays{meals: horseMeals[:], wild: true})
+	k.sound, k.spawns, k.flock = mountSound(voice, "", horseLoud), onBlocks("minecraft:animals_spawnable_on"), horseGroup
 	return k
 }
 
-const horseLoud = 0.8
+const (
+	horseLoud  = 0.8
+	horseGroup = 6
+)
 
 func muleKind() *species {
 	k := horseKind("mule")
@@ -314,7 +323,6 @@ func (s *Entities) steedEats(c *click, meal *steedMeal) bool {
 type steedWays struct {
 	meals []steedMeal
 	wild  bool                                                        // one can get on before it is tame
-	picky bool                                                        // nobody gets on with food in the hand, or with anything before it is tame
 	stays func(s *Entities, e *entity.Entity, m *Mob, p *Player) bool // it lets nobody get on now; may be nil
 }
 
@@ -350,11 +358,11 @@ func steedUses(ways steedWays) func(s *Entities, c *click) (done, swings bool) {
 		if s.mountShorn(c) {
 			return false, false // unharness knows how
 		}
-		if ways.picky && c.st.Count > 0 && i < 0 && !x.tame() {
+		if c.st.Count > 0 && i < 0 && !x.tame() {
 			s.steedRages(e, m)
 			return true, true
 		}
-		if c.Sneaks || ways.picky && i >= 0 || ways.stays != nil && ways.stays(s, e, m, c.p) {
+		if c.Sneaks || i >= 0 || ways.stays != nil && ways.stays(s, e, m, c.p) {
 			return true, false
 		}
 		return true, s.Mount(c.p.Entity, e)

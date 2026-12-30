@@ -105,7 +105,8 @@ func (s *Service) watched(l *land, at geom.Vec3, reach float64) bool {
 	return slices.ContainsFunc(l.players, func(p *entities.Player) bool { return s.here(l, p.Entity) && apart(p.Body.Pos, at) <= reach })
 }
 
-// closestPart returns which part of a being is the closest to a place and how far away it is, or -1 when it has no parts.
+// closestPart returns which part of a being is the closest to a place and how far away it is, or -1 when it has no parts. The neck
+// of a dragon is all around its head, so it comes first.
 func closestPart(e *entity.Entity, at geom.Vec3) (part int, distance float64) {
 	part, distance = -1, math.Inf(1)
 	m, _ := e.Logic.(*entities.Mob)
@@ -113,7 +114,7 @@ func closestPart(e *entity.Entity, at geom.Vec3) (part int, distance float64) {
 		return part, distance
 	}
 	for i, b := range m.Parts {
-		if d := gap(b, at); d < distance {
+		if d := gap(b, at); d <= distance {
 			part, distance = i, d
 		}
 	}
@@ -176,9 +177,20 @@ type flight struct {
 	age    int32
 }
 
-const flightMargin = 0.3 // blocks by which a thing may miss
+// margin is by how many blocks it may miss somebody.
+func (f *flight) margin() float64 { return float64(min(max(f.age-2, 0), 6)) / 20 }
 
-// fly moves a thing along its speed until it meets a block, or somebody who can be hit. It does nothing to them.
+// around returns the box that somebody sweeps on a way, and one block more.
+func around(b *entity.Body, way geom.Vec3) geom.AABB {
+	box := b.Box()
+	return entity.Grow(geom.AABB{
+		Min: geom.Vec3{X: box.Min.X + min(way.X, 0), Y: box.Min.Y + min(way.Y, 0), Z: box.Min.Z + min(way.Z, 0)},
+		Max: geom.Vec3{X: box.Max.X + max(way.X, 0), Y: box.Max.Y + max(way.Y, 0), Z: box.Max.Z + max(way.Z, 0)},
+	}, 1, 1, 1)
+}
+
+// fly moves a thing along its speed until it meets a block, or somebody who can be hit. It does nothing to them. Nobody
+// stops what is inside of him already.
 func (s *Service) fly(l *land, e *entity.Entity, f *flight, owner *entity.Entity, hits func(*entity.Entity) bool) (h entities.Impact, met bool) {
 	from := e.Body.Pos
 	to := plus(from, e.Body.Vel)
@@ -187,27 +199,20 @@ func (s *Service) fly(l *land, e *entity.Entity, f *flight, owner *entity.Entity
 		to = wall.At
 		h = entities.Impact{Block: wall.Block, Face: wall.Face, At: wall.At}
 	}
-	box, way := e.Body.Box(), minus(to, from)
-	swept := geom.AABB{
-		Min: geom.Vec3{X: box.Min.X + min(way.X, 0), Y: box.Min.Y + min(way.Y, 0), Z: box.Min.Z + min(way.Z, 0)},
-		Max: geom.Vec3{X: box.Max.X + max(way.X, 0), Y: box.Max.Y + max(way.Y, 0), Z: box.Max.Z + max(way.Z, 0)},
-	}
-	swept = entity.Grow(swept, 1, 1, 1)
-	f.away = f.away || owner == nil || !entity.Overlap(swept, owner.Body.Box())
-	closest := math.Inf(1)
-	l.ents.InBox(swept, func(o *entity.Entity) bool {
+	way, margin, closest := minus(to, from), f.margin(), math.Inf(1)
+	l.ents.InBox(around(&e.Body, way), func(o *entity.Entity) bool {
 		if o == e || o == owner && !f.away || slices.Contains(f.struck, o.ID) || !hits(o) {
 			return true
 		}
-		share, ok := entities.Meets(o, from, to, flightMargin)
-		if m, _ := o.Logic.(*entities.Mob); m == nil || m.Parts == nil {
-			if entity.Overlap(entity.Grow(o.Body.Box(), flightMargin, flightMargin, flightMargin), geom.AABB{Min: from, Max: from}) {
-				share, ok = 0, true
-			}
+		parts := []geom.AABB{o.Body.Box()}
+		if m, _ := o.Logic.(*entities.Mob); m != nil && m.Parts != nil {
+			parts = m.Parts
 		}
-		if ok && share < closest {
-			closest, met = share, true
-			h = entities.Impact{Entity: o, At: plus(from, times(way, share))}
+		for _, x := range parts {
+			if share, _, ok := entity.Clip(entity.Grow(x, margin, margin, margin), from, to); ok && share < closest {
+				closest, met = share, true
+				h = entities.Impact{Entity: o, At: plus(from, times(way, share))}
+			}
 		}
 		return true
 	})
@@ -218,6 +223,7 @@ func (s *Service) fly(l *land, e *entity.Entity, f *flight, owner *entity.Entity
 	if !s.move(l, e, b) {
 		return entities.Impact{}, false
 	}
+	f.away = f.away || owner == nil || !entity.Overlap(around(&e.Body, e.Body.Vel), owner.Body.Box())
 	return h, met
 }
 

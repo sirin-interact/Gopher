@@ -325,10 +325,11 @@ func addAttributes(d *registry.Data) {
 		{"block_interaction_range", 4.5, 0, 64}, {"entity_interaction_range", 3, 0, 64}, {"fall_damage_multiplier", 1, 0, 100}, {"follow_range", 32, 0, 2048},
 		{"gravity", 0.08, -1, 1}, {"jump_strength", float64(float32(0.42)), 0, 32}, {"knockback_resistance", 0, -2, 1}, {"max_absorption", 0, 0, 2048},
 		{"max_health", 20, 1, 1024}, {"movement_speed", 0.7, 0, 1024}, {"oxygen_bonus", 0, 0, 1024}, {"safe_fall_distance", 3, -1024, 1024},
-		{"step_height", 0.6, 0, 10}, {"tempt_range", 10, 0, 2048},
+		{"spawn_reinforcements", 0, 0, 1}, {"step_height", 0.6, 0, 10}, {"tempt_range", 10, 0, 2048},
 	} {
 		names = append(names, a.name)
-		d.Attributes = append(d.Attributes, registry.Attribute{Default: a.fallback, Min: a.low, Max: a.high, Synced: a.name != "attack_damage" && a.name != "knockback_resistance"})
+		hidden := a.name == "attack_damage" || a.name == "knockback_resistance" || a.name == "spawn_reinforcements"
+		d.Attributes = append(d.Attributes, registry.Attribute{Default: a.fallback, Min: a.low, Max: a.high, Synced: !hidden})
 	}
 	register(d, "attribute", names...)
 }

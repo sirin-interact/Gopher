@@ -66,6 +66,8 @@ type Env struct {
 	Title func(e *entity.Entity, name text.Text) text.Text
 	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
 	Settings func(*tick.Level) Settings
+	// Edges returns where the border of a level is. Nil stands for levels without one.
+	Edges func(*tick.Level) (west, north, east, south float64)
 	// Feats hears of what players do that advancements ask for.
 	Feats feat.Hear
 	Count feat.Count
@@ -128,6 +130,10 @@ type Feeling interface {
 	Discharge(l *tick.Level, at geom.BlockPos, bolt *entity.Entity)
 	// Scorch lights the fires of lightning, at a place and as many more around it, and counts them.
 	Scorch(l *tick.Level, at geom.BlockPos, more int, bolt *entity.Entity) int
+	// Settles returns what becomes of a block that is put somewhere, air when it breaks at once, and whether it can be there.
+	Settles(l *tick.Level, at geom.BlockPos, state registry.State) (registry.State, bool)
+	// Powered reports whether redstone lights TNT at a place, or what is there gives power itself.
+	Powered(l *tick.Level, at geom.BlockPos) bool
 }
 
 type Rules interface {
@@ -151,6 +157,8 @@ type Entities struct {
 	partTypes [itemParts]registry.ID
 	feeling   Feeling // nil when blocks feel nothing
 	visits    visits
+	smith     smith
+	mimics    mimicry
 	lore      []batch
 	env       Env
 	data      *registry.Data
@@ -177,7 +185,10 @@ type Entities struct {
 	buckets   map[registry.ID]registry.ID // items that beings of a type fit into
 	jobs      []registry.ID               // professions that blocks lead to, by block
 	habitats  []habitat                   // by biome
+	haunts    map[string]*haunt           // by the name of the structure
+	siegeHour int64                       // tick of a day at which sieges are drawn, or -1
 	largest   int32                       // most beings of a kind that appear together
+	shoal     shoal                       // those who appear together now
 	rolling   loot.Context
 	parts     [][]any          // components of the plain items, by item and part
 	remedies  []remedy         // by status effect
@@ -235,6 +246,7 @@ type room struct {
 	darkness       uint8
 	raining, sunny bool
 	cramming       int32
+	border         border
 
 	moon float64
 
@@ -247,6 +259,8 @@ type room struct {
 	keen   keen
 
 	stopped stopped
+	start   geom.Vec3 // around which nobody appears by itself
+	begins  bool      // players do so there
 }
 
 func New(env Env) (*Entities, error) {
@@ -281,11 +295,15 @@ func New(env Env) (*Entities, error) {
 	s.readTracks()
 	s.readJobs()
 	s.readBuckets()
+	s.readSiegeHour()
 	if err := s.readBreeds(); err != nil {
 		return nil, fmt.Errorf("animals of version %s: %w", env.Data.Version.Name, err)
 	}
 	if err := s.readHabitats(); err != nil {
 		return nil, fmt.Errorf("biomes of version %s: %w", env.Data.Version.Name, err)
+	}
+	if err := s.readHaunts(); err != nil {
+		return nil, fmt.Errorf("structures of version %s: %w", env.Data.Version.Name, err)
 	}
 	return s, nil
 }

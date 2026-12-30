@@ -3,6 +3,7 @@ package encounters
 import (
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -116,6 +117,9 @@ var wholeStories = map[string]*wholeStory{
 				x := e.Logic.(*entities.Orb)
 				b.ents.AddExperience(p, x.Value*x.Count)
 				b.ents.Erase(e, entities.Erased)
+			}
+			for _, e := range b.all("item") { // the crystals destroy an egg that an earlier one has knocked down
+				e.Logic.(*entities.Item).Health = math.MaxInt32
 			}
 			f := b.land.fight
 			if len(list) > 0 || !f.killed || f.stage != "" || !f.arena.ready || !b.s.podiumOpen(b.land) || endGateways(b) != 1 {

@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
@@ -68,6 +69,7 @@ type level struct {
 	hot          bool  // water evaporates
 	fastLava     bool
 	anchorsWork  bool
+	days         bool      // the time line of the day counts here
 	beds, straws BedRule   // of usual beds and of those made of straw
 	infiniburn   block.Set // fire on these never ends
 }
@@ -89,7 +91,7 @@ const deepest = 512
 
 // learn reads the rules of the dimension.
 func (l *level) learn() {
-	l.infiniburn = l.b.group("infiniburn_overworld")
+	l.infiniburn, l.days = l.b.group("infiniburn_overworld"), true
 	kinds := l.b.data.Reg["minecraft:dimension_type"]
 	if kinds == nil || l.Dim.Type < 0 || int(l.Dim.Type) >= len(kinds.Keys) {
 		return
@@ -105,6 +107,11 @@ func (l *level) learn() {
 		}
 	}
 	l.hot, l.fastLava, l.anchorsWork = doc.is("water_evaporates"), doc.is("fast_lava"), doc.is("respawn_anchor_works")
+	if day := l.b.data.ID("minecraft:timeline", "minecraft:day"); day != registry.None {
+		lines, _ := kinds.Values[l.Dim.Type].Get("timelines")
+		known, _ := (&item.Catalog{Data: l.b.data}).Set("minecraft:timeline", lines)
+		l.days = slices.Contains(known, day)
+	}
 	l.beds, l.straws = doc.bedRule("bed_rule"), doc.bedRule("straw_bed_rule")
 }
 
@@ -229,9 +236,9 @@ func (l *level) wreck(p pos, drops bool, by *entity.Entity, depth int) bool {
 	if !l.b.env.Listener.Wrecking(l.place(p, broken.State), &w) || l.get(p) != broken.State {
 		return false
 	}
+	broken.Entity = l.entity(p)
 	var loot []item.Stack
 	if w.Drops {
-		broken.Entity = l.entity(p)
 		loot = l.loot(&broken)
 	}
 	if !l.put(p, w.To, notify, depth) {
@@ -245,6 +252,7 @@ func (l *level) wreck(p pos, drops bool, by *entity.Entity, depth int) bool {
 	if w.Experience > 0 {
 		l.b.env.Beings.Award(l.Level, block.Middle(p), w.Experience)
 	}
+	l.answer(p, broken.State, broken.Entity)
 	return true
 }
 

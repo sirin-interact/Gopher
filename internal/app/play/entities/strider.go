@@ -13,14 +13,16 @@ import (
 // Strider is what only striders know. Others read whether it is cold, so only a deed changes that.
 type Strider struct {
 	cold   bool
-	brings bool // a baby that will ride on it
+	brings func(s *Entities, e *entity.Entity, m *Mob, d *deed) // who will ride on it
 }
 
 const (
 	striderWarmth  key.Key = "minecraft:strider_warm_blocks"
 	striderColdKey key.Key = "minecraft:suffocating"
 
-	striderBabies = 0.1 // share that comes with one on top
+	striderBabies  = 0.1      // share that comes with one on top
+	striderPiglins = 1.0 / 30 // share that comes with a zombified piglin
+	striderAlone   = 5023     // the version of data since which none does out of an egg or by a command
 
 	// Start values.
 	striderShivers = -0.34 // of its speed
@@ -39,9 +41,7 @@ func striderKind(warm *[]registry.State) *species {
 	k.skims, k.costs[path.Lava], k.costs[path.Water], k.costs[path.Fire], k.costs[path.NearFire] = true, 0, -1, 0, 0
 	k.nature, k.uses, k.sound = func() nature { return &Strider{} }, striderUses, striderSound
 	k.act = func(t *thought) { striderLives(t, *warm) }
-	k.born = func(s *Entities, _ *entity.Entity, m *Mob, b *birth) {
-		m.Nature.(*Strider).brings = b.why == Naturally && s.rand.Float64() < striderBabies
-	}
+	k.born = striderBorn
 	k.spawns = func(w *worker, _ dice, at geom.BlockPos) bool {
 		above, _ := w.room.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y + 1, Z: at.Z})
 		return w.s.data.States[above].Flags&registry.Air != 0
@@ -69,9 +69,9 @@ func striderSound(m *Mob, sound string) (name key.Key, volume, pitch float32) {
 
 func striderLives(t *thought, warm []registry.State) {
 	x := t.m.Nature.(*Strider)
-	if x.brings {
-		x.brings = false
-		t.plan(deed{do: striderBringsBaby})
+	if x.brings != nil {
+		t.plan(deed{do: x.brings})
+		x.brings = nil
 	}
 	if t.striderFreezes(warm) != x.cold {
 		t.plan(deed{do: striderFeels})
@@ -126,7 +126,29 @@ func striderFeels(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x.show(s, e)
 }
 
-func striderBringsBaby(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+func striderBorn(s *Entities, _ *entity.Entity, m *Mob, b *birth) {
+	x := m.Nature.(*Strider)
+	switch {
+	case b.why == Jockey:
+	case (b.why == Naturally || s.data.Version.Data < striderAlone) && s.rand.Float64() < striderPiglins:
+		x.brings = striderBringsPiglin
+	case s.rand.Float64() < striderBabies:
+		x.brings = striderBringsBaby
+	}
+}
+
+func striderBringsPiglin(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	if m.Baby() {
+		return
+	}
+	s.rearm(e, m, Saddle, s.one("minecraft:saddle"))
+	s.bringRider(e, "minecraft:zombified_piglin", s.one("minecraft:warped_fungus_on_a_stick"))
+}
+
+func striderBringsBaby(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	if m.Baby() {
+		return
+	}
 	o, l := s.newMob(e.Type, e.Body.Pos), s.Level(e)
 	s.finish(o, l, Jockey)
 	s.SetGrowth(o, -childhood)

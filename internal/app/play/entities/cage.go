@@ -88,7 +88,9 @@ func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.
 }
 
 // anyLight are the monsters that spawners let out in the light too.
-var anyLight = map[string]bool{"Blaze": true, "Silverfish": true, "MagmaCube": true, "Slime": true}
+var anyLight = map[string]bool{"MagmaCube": true, "Slime": true}
+
+const pestLight = 11 // most light in which spawners let silverfish, endermites and blazes out
 
 // welcomes reports whether a spawner may put a type at a place. Beings need no ground there.
 func (s *Entities) welcomes(r *room, kind registry.ID, at geom.BlockPos, rules *nbt.Compound) bool {
@@ -105,6 +107,10 @@ func (s *Entities) welcomes(r *room, kind registry.ID, at geom.BlockPos, rules *
 		return lightFits(rules, "block_light_limit", c.LightAt(world.Glow, at.X, at.Y, at.Z)) && lightFits(rules, "sky_light_limit", c.LightAt(world.Sky, at.X, at.Y, at.Z))
 	}
 	switch {
+	case info.Class == "Silverfish" || info.Class == "Endermite" || info.Class == "Blaze":
+		below, _ := r.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y - 1, Z: at.Z})
+		x, ok := s.kinds[kind].nature().(*Silverfish)
+		return r.brightness(at) <= pestLight || ok && x.homes.infested[below] != 0
 	case anyLight[info.Class]:
 	case info.Is("Monster"):
 		w := worker{s: s, room: r}

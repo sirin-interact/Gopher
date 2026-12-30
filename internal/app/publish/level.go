@@ -169,6 +169,7 @@ func (l *level) track(p *Publisher, e *entity.Entity) *tracked {
 		t.slot = uint32(len(l.bySlot))
 		l.bySlot = append(l.bySlot, t)
 	}
+	t.motion.living = p.data.Entities[e.Type].Is("LivingEntity")
 	t.motion.start(&e.Body)
 	if t.owner == nil {
 		e.MetaDirt = 0 // its first viewers get everything

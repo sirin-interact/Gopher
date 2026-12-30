@@ -98,6 +98,7 @@ type Audience interface {
 
 // Beings does to entities what blocks cause.
 type Beings interface {
+	Hearts
 	Describe(*entity.Entity) Being
 	// ShotMayGrief reports whether a shot may change blocks. What a mob has shot may only do so under a rule. It is not for mobs themselves.
 	ShotMayGrief(*entity.Entity) bool
@@ -159,6 +160,8 @@ type Beings interface {
 	PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool
 	// Thunder lets lightning of a thunderstorm strike. rod says whether that is on top of a lightning rod.
 	Thunder(l *tick.Level, at geom.BlockPos, rod bool)
+	// Smashes reports whether something that flies may break pots and other fragile blocks.
+	Smashes(*entity.Entity) bool
 	// PlayerBehind returns the player who is to blame for what an entity does, or 0.
 	PlayerBehind(*entity.Entity) entity.ID
 	// Warn makes a shrieker warn a player and those around, and returns how often they have been. It fails when it is too soon.

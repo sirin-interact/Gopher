@@ -13,6 +13,7 @@ import (
 const (
 	dispenserDelay = 4
 	equips         = "equip"
+	quietBottles   = 5023 // the last version of data in which a dispenser that fills a bottle, also out of a hive, only clicks
 )
 
 func updateDispenser(l *level, p pos, s state, _ registry.ID, _ bool) {
@@ -156,9 +157,11 @@ func (d *dispensing) sound(ok bool) {
 	}
 	d.l.happen(d.at, name, 0, 0)
 	if ok {
-		d.l.happen(d.at, "PARTICLES_SHOOT_SMOKE", int32(d.way), 0)
+		d.smoke()
 	}
 }
+
+func (d *dispensing) smoke() { d.l.happen(d.at, "PARTICLES_SHOOT_SMOKE", int32(d.way), 0) }
 
 // dispensers are the kinds that have to do with blocks. Everything else is the business of entities.
 var dispensers = map[string]func(*dispensing) bool{
@@ -202,7 +205,7 @@ func (d *dispensing) moisten() bool {
 // crown gives a golem its head.
 func (d *dispensing) crown() bool {
 	l, at := d.l, d.front()
-	g, ok := l.bodyBelow(at)
+	g, ok := l.torsoAt(at)
 	id := l.b.blockOf(d.stack)
 	if !ok || id <= 0 || !l.air(at) || l.b.entityNamed(g.kind) == registry.None {
 		return false
@@ -310,11 +313,20 @@ func (d *dispensing) fillBottle() bool {
 	default:
 		return false
 	}
-	d.sound(true)
+	if l.b.data.Version.Data <= quietBottles {
+		d.sound(true)
+		return true
+	}
+	at, to := block.Middle(d.at), block.Toward(d.way)
+	l.soundAt(geom.Vec3{X: at.X + to.X/2, Y: at.Y + to.Y/2, Z: at.Z + to.Z/2}, l.b.sounds.BottleFill, 1, 1, 0)
+	d.smoke()
 	return true
 }
 
 func (d *dispensing) ignite() bool {
+	if d.kind = "ignite"; d.byBeing() {
+		return true
+	}
 	l, t := d.l, d.l.b.table
 	at := d.front()
 	s := l.get(at)

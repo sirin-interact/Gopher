@@ -6,6 +6,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -324,5 +325,93 @@ func TestCatalystsSpreadSculk(t *testing.T) {
 		if len(again.charges) != 1 || again.charges[0].points != 20 {
 			t.Errorf("it reads %+v", again.charges)
 		}
+	})
+}
+
+// TestBrokenShriekersAnswer ends a shriek in all the ways that a block can go.
+func TestBrokenShriekersAnswer(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, c := range []struct {
+			what    string
+			ends    func(s *scene, at pos)
+			answers bool
+		}{
+			{"digging", func(s *scene, at pos) { s.b.breakBy(s.player(), at) }, true},
+			{"an explosion", func(s *scene, _ pos) { s.l.explode(&explosion{at: geom.Vec3{X: 3.5, Y: 1.5, Z: 0.5}, power: 6}) }, true},
+			{"a command that destroys", func(s *scene, at pos) { s.b.Break(s.l.Level, at) }, true},
+			{"a command that puts something else there", func(s *scene, at pos) { s.put(at, "air") }, false},
+		} {
+			s := sculkScene(t, d)
+			s.put(p3(0, 1, 0), "sculk_sensor")
+			at := p3(4, 1, 0)
+			s.put(at, "sculk_shrieker[can_summon=true]")
+			player := s.crowd.add("player", geom.Vec3{X: 0.5, Y: 1, Z: 3.5})
+			s.hears(noise.Step, p3(0, 1, 3), player, "")
+			s.until(20, "it shrieks", func() bool { return s.b.table.Is(s.l.get(at), block.Shrieking) })
+			s.run(10)
+			if len(s.crowd.darkened) != 0 {
+				t.Fatalf("%s: it answers too early", c.what)
+			}
+			c.ends(s, at)
+			if answered := len(s.crowd.darkened) == 1; answered != c.answers || !s.b.table.Any(s.l.get(at), registry.Air) {
+				t.Errorf("%s: %v answers", c.what, s.crowd.darkened)
+			}
+			s.run(shriekFor)
+			if len(s.crowd.darkened) > 1 {
+				t.Errorf("%s: it answers twice", c.what)
+			}
+
+			s.put(at, "sculk_shrieker[can_summon=true]")
+			before := len(s.crowd.darkened)
+			if c.ends(s, at); len(s.crowd.darkened) != before {
+				t.Errorf("%s: a silent one answers", c.what)
+			}
+		}
+	})
+}
+
+func TestHooksAreHeard(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sculkScene(t, d)
+		s.crowd.keen = []*entity.Entity{s.crowd.add("warden", geom.Vec3{X: 3.5, Y: 1, Z: 2.5})}
+		s.put(p3(0, 1, -1), "stone")
+		s.put(p3(0, 1, 5), "stone")
+		s.put(p3(0, 1, 0), "tripwire_hook[facing=south]")
+		p := s.player()
+		hears := func(what string, want ...noise.Event) {
+			t.Helper()
+			ids := noise.Table(d)
+			got := map[registry.ID]int{}
+			for _, id := range s.crowd.heard {
+				if id != ids[noise.BlockPlace] && id != ids[noise.BlockDestroy] {
+					got[id]++
+				}
+			}
+			for _, w := range want {
+				if got[ids[w]] != 2 { // one from each hook
+					t.Errorf("%s: %v is heard %d times", what, w, got[ids[w]])
+				}
+			}
+			if len(got) != len(want) {
+				t.Errorf("%s: %d noises are heard", what, len(got))
+			}
+			s.crowd.heard = nil
+		}
+		for z := int32(1); z < 4; z++ {
+			s.put(p3(0, 1, z), "tripwire")
+		}
+		s.crowd.heard = nil
+		p.hold("tripwire_hook", 1)
+		p.stand(2.5, 1, 2.5, 0, 0)
+		p.click(p3(0, 1, 5), geom.North)
+		hears("a closed wire", noise.BlockAttach)
+		cow := s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 2.5})
+		s.b.Inside(s.l.Level, cow)
+		hears("a cow in it", noise.BlockActivate)
+		s.crowd.Remove(s.l.Level, cow)
+		s.run(25)
+		hears("no cow any more", noise.BlockDeactivate)
+		s.put(p3(0, 1, 5), "air")
+		hears("a lost hook", noise.BlockDetach)
 	})
 }

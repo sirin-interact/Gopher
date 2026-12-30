@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -16,6 +17,8 @@ const (
 	vibrationPause = 2 * perSecond // ticks after one in which a warden feels no other
 	vibrationSight = 32.0          // blocks from which one sees it
 	vibrationClick = float32(5)    // volume
+
+	gameEvents key.Key = "minecraft:game_event"
 )
 
 // vibration is a noise that a warden has heard or is about to feel.
@@ -24,8 +27,9 @@ type vibration struct {
 	ticks int32   // until it arrives
 	far   float64 // squared
 	at    geom.Vec3
-	by    entity.ID // 0 for nobody
-	shot  bool      // by a projectile of theirs
+	what  registry.ID
+	by    entity.UUID // who or what has made it, none for nobody
+	owner entity.UUID // of the projectile that did
 }
 
 // keen are the wardens of a level, as they were in a tick.
@@ -62,16 +66,17 @@ func (s *Entities) Hear(e *entity.Entity, what registry.ID, at geom.Vec3, by *en
 	if !ok || x.numb() || x.heard.on && x.heard.far <= far {
 		return
 	}
-	missile, shot := entityLogic[*Projectile](by)
-	if shot {
-		by = s.shooterOf(by, missile)
-	}
-	if LivingOf(by) != nil && !wardenMinds(e, by) {
-		return
-	}
-	x.heard = vibration{on: true, far: far, at: at, shot: shot || what == s.data.ID("minecraft:game_event", "minecraft:projectile_shoot")}
+	v := vibration{on: true, far: far, at: at, what: what}
 	if by != nil {
-		x.heard.by = by.ID
+		v.by = by.UUID
+	}
+	if missile, shot := entityLogic[*Projectile](by); shot {
+		if by = s.shooterOf(by, missile); by != nil {
+			v.owner = by.UUID
+		}
+	}
+	if LivingOf(by) == nil || wardenMinds(e, by) {
+		x.heard = v
 	}
 }
 
@@ -101,9 +106,13 @@ func vibrated(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x.place, x.curious = v.at, true
 	s.emit(e, "TENDRILS_SHIVER")
 	s.play(e, "minecraft:entity.warden.tendril_clicks", vibrationClick, s.voice(), true)
-	if by := s.roomOf(e).ents.ByID(v.by); alive(by) {
+	shot := v.owner != entity.UUID{} || v.what == s.data.ID(gameEvents, "minecraft:projectile_shoot")
+	if v.owner != (entity.UUID{}) {
+		v.by = v.owner
+	}
+	if by := s.roomOf(e).ents.ByUUID(v.by); alive(by) {
 		points := int32(wardenNoticed)
-		if v.shot {
+		if shot {
 			if points = x.shots(by.ID); between(by.Body.Pos, e.Body.Pos) > wardenShotReach*wardenShotReach {
 				points = 0
 			}
@@ -113,4 +122,42 @@ func vibrated(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		}
 	}
 	s.wardenHeeds(e, x)
+}
+
+func (x *Warden) loadVibration(s *Entities, c *nbt.Compound) {
+	listener, _ := c.Compound("listener")
+	one, _ := listener.Compound("event")
+	at, ok := vector(one, "pos")
+	name, _ := one.String("game_event")
+	what := s.data.ID(gameEvents, canonical(name))
+	if !ok || what == registry.None {
+		return
+	}
+	far := decimal(one, "distance", 0)
+	x.coming = vibration{on: true, ticks: number(listener, "event_delay", 0), far: far * far, at: at, what: what}
+	source, _ := one.Get("source")
+	x.coming.by, _ = uuidOf(source)
+	owner, _ := one.Get("projectile_owner")
+	x.coming.owner, _ = uuidOf(owner)
+}
+
+// saveVibration writes what a warden is about to feel. What it has just heard is on its way, too.
+func (x *Warden) saveVibration(s *Entities, c *nbt.Compound) {
+	v := x.coming
+	if !v.on {
+		v = x.heard
+		v.ticks = int32(math.Sqrt(v.far) / vibrationSpeed)
+	}
+	listener := nbt.NewCompound().Put("selector", nbt.NewCompound().Put("tick", int64(-1))).Put("event_delay", v.ticks)
+	if v.on {
+		one := nbt.NewCompound().Put("distance", float32(math.Sqrt(v.far))).Put("game_event", string(s.data.Reg[gameEvents].Key(v.what))).Put("pos", doubles(v.at))
+		if v.by != (entity.UUID{}) {
+			one.Put("source", uuidInts(v.by))
+		}
+		if v.owner != (entity.UUID{}) {
+			one.Put("projectile_owner", uuidInts(v.owner))
+		}
+		listener.Put("event", one)
+	}
+	c.Put("listener", listener)
 }

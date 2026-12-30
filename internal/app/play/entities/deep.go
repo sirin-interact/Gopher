@@ -22,7 +22,7 @@ const (
 	dreadFades  = 12000 // ticks until a warning is forgotten
 	dreadPause  = 200
 	dreadReach  = 16.0 // blocks around a shrieker in which it warns players
-	wardenReach = 48.0 // blocks from a warden in which no other one comes
+	wardenReach = 24.0 // blocks from a warden in which no other one comes
 
 	gloomReach = 40.0
 	gloomTicks = 260
@@ -124,10 +124,14 @@ func (s *Entities) raiseWarden(l *tick.Level, near geom.BlockPos) bool {
 		for y := near.Y + wardenUp; y >= near.Y-wardenUp; y-- {
 			spot := middle(geom.BlockPos{X: x, Y: y, Z: z})
 			below, ok := r.Blocks.Get(geom.BlockPos{X: x, Y: y - 1, Z: z})
-			if !ok || s.data.States[below].Sturdy>>(3*uint(geom.Up))&1 == 0 || !r.space.Free(size.At(spot), entity.Stance{}) {
+			if !ok || s.data.States[below].Sturdy>>(3*uint(geom.Up))&1 == 0 || s.wetAt(r.Blocks, spot) || !r.space.Free(size.At(spot), entity.Stance{}) {
 				continue
 			}
-			return s.Spawn(l, kind, spot, "NATURAL") != nil
+			e := s.Spawn(l, kind, spot, Naturally)
+			if e != nil {
+				s.play(e, "minecraft:entity.warden.agitated", 5, 1, true)
+			}
+			return e != nil
 		}
 	}
 	return false
@@ -147,9 +151,14 @@ func (s *Entities) PlayerBehind(e *entity.Entity) entity.ID {
 		by = s.shooterOf(e, x)
 	case *Item:
 		by = r.ents.ByUUID(x.Thrower)
-	default:
-		if len(e.Riders) > 0 {
-			by = r.ents.ByID(e.Riders[0])
+	default: // who only rides along is not to blame
+		if len(e.Riders) == 0 {
+			break
+		}
+		if p, ok := s.playerOf(r.ents.ByID(e.Riders[0])); ok {
+			if m, _ := x.(*Mob); s.reinsOf(p, e) != nil || m != nil && s.steeredBy(p, e, m) {
+				by = p.Entity
+			}
 		}
 	}
 	if isPlayerEntity(by) {

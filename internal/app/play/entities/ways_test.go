@@ -37,6 +37,20 @@ func TestOthersSendMobs(t *testing.T) {
 	equal(t, "goes when it is gone", b.Send(e, geom.Vec3{Y: 64}, 1, 0), false)
 }
 
+// TestOthersSendRiders sends a zombie away that steers a horse.
+func TestOthersSendRiders(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+	b.join("Anna", 0.5, 64, 8.5)
+	e, v := b.jockey("zombie", "zombie_horse", 0.5, 0.5)
+	b.pass(2)
+	b.Mute(e, 0, true)
+	b.Mute(v, 0, true)
+	to := geom.Vec3{X: 9.5, Y: 64, Z: 0.5}
+	equal(t, "goes", b.Send(e, to, 1, 0), true)
+	b.until("they are there", 200, func() bool { return math.Hypot(v.Body.Pos.X-to.X, v.Body.Pos.Z-to.Z) < 2 })
+	equal(t, "still rides", e.Vehicle, v.ID)
+}
+
 func TestRulesOfPluginsHoldBackGoals(t *testing.T) {
 	b := newMeadow(t, nil)
 	b.join("Anna", 0.5, 64, 8.5)

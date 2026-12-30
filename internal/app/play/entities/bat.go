@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 const (
@@ -45,7 +46,7 @@ func batKind() *species {
 		costs: path.Airy, voice: "bat", loud: 0.1, calls: 80, act: batActs,
 		nature: func() nature { return &Bat{} },
 		hooks: hooks{
-			roams: flies, moves: batMoves, spawns: batAppears, sound: batSounds, wounded: batStirs, eludes: true,
+			roams: flies, drifts: true, moves: batMoves, spawns: batAppears, sound: batSounds, wounded: batStirs, eludes: true,
 		},
 	}
 }
@@ -85,7 +86,8 @@ func batSounds(m *Mob, sound string) (key.Key, float32, float32) {
 
 func batActs(t *thought) {
 	x, d, here := t.m.Nature.(*Bat), &t.m.mind.dice, blockAt(t.b.Pos)
-	roof := t.w.space.Solid(geom.BlockPos{X: here.X, Y: here.Y + 1, Z: here.Z})
+	above, _ := t.w.room.Blocks.Get(geom.BlockPos{X: here.X, Y: here.Y + 1, Z: here.Z})
+	roof := t.w.s.data.States[above].Flags&registry.Conducts != 0
 	if x.Hangs {
 		if _, far := t.nearest(); !roof || far < batShy*batShy {
 			x.Hangs = false
@@ -129,7 +131,13 @@ func batMoves(t *thought, _ gait) bool {
 	}
 	b.Vel.Y *= batHover
 	traits := entity.Traits{Stance: t.w.s.feet(t.e, &t.m.Living), Drag: float32(airDrag), Living: true}
-	return t.step(&t.drift, &traits, false)
+	if !t.step(&t.drift, &traits, false) {
+		return false
+	}
+	if t.m.fluids.Water > 0 {
+		b.Vel.X, b.Vel.Z = b.Vel.X*swimDrag, b.Vel.Z*swimDrag
+	}
+	return true
 }
 
 // batMay asks about what a bat has just begun, and undoes it when somebody objects.

@@ -459,15 +459,17 @@ func randomOre(l *level, p pos, s state) {
 
 func idleUnlit(l *level, _ pos, s state) bool { return !l.b.table.Is(s, block.Lit) }
 
-// teleportEgg moves a dragon egg to a free place near.
+// teleportEgg moves a dragon egg to a free place near, from 26.1 on only to one with something below it.
 func (l *level) teleportEgg(p pos, s state) {
-	r := l.b.rand
+	r, floats := l.b.rand, l.b.data.ID("minecraft:item", "minecraft:golden_dandelion") == registry.None
 	for range 1000 {
-		to := block.Add(p, r.Int32N(16)-r.Int32N(16), r.Int32N(8)-r.Int32N(8), r.Int32N(16)-r.Int32N(16))
-		if !l.air(to) || !l.loaded(to) || !l.inside(to) {
+		x, y, z := r.Int32N(16)-r.Int32N(16), r.Int32N(8)-r.Int32N(8), r.Int32N(16)-r.Int32N(16)
+		to := block.Add(p, x, y, z)
+		if !l.air(to) || !l.loaded(to) || !l.inside(to) || !floats && l.air(block.Next(to, geom.Down)) {
 			continue
 		}
 		if l.b.env.Listener.Flowing(l.place(p, s), to, geom.Down) && l.get(p) == s {
+			l.happen(p, "PARTICLES_DRAGON_EGG_TELEPORT", (x+16)<<16|(y+8)<<8|(z+16), 0)
 			l.set(to, s, 0)
 			l.remove(p, 0)
 		}

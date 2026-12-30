@@ -102,6 +102,7 @@ func (b beings) Dying(e *entity.Entity, d *entities.Death) bool {
 	if raids {
 		s.raiderDied(l, e)
 	}
+	s.leaveRose(l, e)
 	return true
 }
 
@@ -177,6 +178,17 @@ func (g ground) Placing(p blocks.Player, at blocks.Place, old registry.State, mo
 	}
 	if l := g.s.landOf(at.Level); l != nil && g.s.isSkull(at.State) && !slices.Contains(l.placed, at.Pos) {
 		l.placed = append(l.placed, at.Pos)
+	}
+	return true
+}
+
+// Ringing takes note of bells for the raiders around them.
+func (g ground) Ringing(at blocks.Place, side geom.Face, by *entity.Entity) bool {
+	if !g.Listener.Ringing(at, side, by) {
+		return false
+	}
+	if l := g.s.landOf(at.Level); l != nil {
+		g.s.bellRings(l, at.Pos)
 	}
 	return true
 }

@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -426,8 +427,10 @@ func (l *level) hookSound(p pos, attached, on, was, wasOn bool) {
 		l.sound(p, x.TripwireClickOff, 0.4, 0.5, 0)
 	case attached && !was:
 		l.sound(p, x.TripwireAttach, 0.4, 0.7, 0)
+		l.noiseAt(noise.BlockAttach, p, nil, 0)
 	case !attached && was:
 		l.sound(p, x.TripwireDetach, 0.4, 1.2/(l.b.rand.Float32()*0.2+0.9), 0)
+		l.noiseAt(noise.BlockDetach, p, nil, 0)
 	}
 }
 

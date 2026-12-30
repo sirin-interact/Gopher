@@ -403,3 +403,62 @@ func TestTakenAwayBeforeItDies(t *testing.T) {
 	equal(t, "alive", alive(e), false)
 	equal(t, "deaths of somebody who is gone", x.deaths, 0)
 }
+
+// rescuer sends whoever could be saved from death to another level.
+type rescuer struct {
+	Quiet
+	b      *lab
+	there  Place
+	saves  bool
+	deaths int
+}
+
+func (x *rescuer) Reviving(e *entity.Entity, _ uint8) bool {
+	x.b.Teleport(e, x.there, "PLUGIN")
+	return x.saves
+}
+func (x *rescuer) Dying(*entity.Entity, *Death) bool { x.deaths++; return true }
+
+// TestSentAwayBeforeItDies lets a being die, or live on, where a plugin sends it in its last moment. A dead body that nobody asks about would keep all that it wears.
+func TestSentAwayBeforeItDies(t *testing.T) {
+	for _, saves := range []bool{false, true} {
+		x := &rescuer{saves: saves}
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.env.Listener, x.b = x, b
+		x.there = Place{Level: b.addLevel("minecraft:the_nether", 1), Pos: geom.Vec3{X: 3.5, Y: 64, Z: 3.5}}
+		e, m := b.put("pig", 0.5, 64, 0.5)
+		m.Gear[Saddle] = item.Stack{Item: b.data.ID(itemTypes, "minecraft:saddle"), Count: 1}
+		b.Hurt(e, b.Damage(anything), 1000)
+		saddles, bodies, living := int32(0), 0, 0
+		for o := range b.roomOf(&entity.Entity{Dim: x.there.Level.Dim.Key}).ents.All() {
+			if it, ok := o.Logic.(*Item); ok && it.Stack.Item == b.data.ID(itemTypes, "minecraft:saddle") {
+				saddles += it.Stack.Count
+			}
+			if l := LivingOf(o); l != nil && l.Dead() {
+				bodies++
+			} else if l != nil {
+				living++
+			}
+		}
+		want := [4]int{1, 1, 1, 0}
+		if saves {
+			want = [4]int{0, 0, 0, 1}
+		}
+		equal(t, "deaths, saddles, bodies and living beings over there", [4]int{x.deaths, int(saddles), bodies, living}, want)
+	}
+}
+
+// TestSaddlesAreNotDoubled lets a plugin empty the hand as soon as it hears of a saddle on a pig.
+func TestSaddlesAreNotDoubled(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	e, m := b.put("pig", 1.5, 64, 0.5)
+	b.hold(p, "saddle", 1)
+	b.env.Listener = &intruder{dressed: func(*entity.Entity) {
+		st := p.Inventory.Get(p.Held)
+		p.Inventory.Set(p.Held, item.Stack{})
+		b.Throw(p, st)
+	}}
+	b.Interact(p, e, Touch{})
+	equal(t, "saddles on the pig, saddles on the ground", [2]int32{m.Gear[Saddle].Count, b.dropped()["minecraft:saddle"]}, [2]int32{1, 0})
+}

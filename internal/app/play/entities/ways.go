@@ -27,6 +27,7 @@ func (s *Entities) scouts(e *entity.Entity) *thought {
 	w := &s.scout
 	w.enter(s, r)
 	w.now = thought{w: w, e: e, m: m, b: &e.Body}
+	w.now.bridles()
 	return &w.now
 }
 
@@ -44,7 +45,7 @@ func (s *Entities) Send(e *entity.Entity, to geom.Vec3, pace float64, reach int3
 // Stay ends the way of a being.
 func (s *Entities) Stay(e *entity.Entity) {
 	if m, ok := e.Logic.(*Mob); ok {
-		m.mind.way, m.mind.at = m.mind.way[:0], 0
+		m.mind.way, m.mind.at, m.mind.since = m.mind.way[:0], 0, s.clock
 	}
 }
 
