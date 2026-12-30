@@ -2,6 +2,7 @@ package gopher.live.player;
 
 import com.destroystokyo.paper.ClientOption;
 import gopher.boot.HostContext;
+import gopher.live.Live;
 import io.papermc.paper.connection.PlayerGameConnection;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
@@ -38,7 +39,7 @@ public abstract class HostConnection implements PlayerGameConnection {
 
     @Override
     public boolean isConnected() {
-        return player.isOnline();
+        return Live.players().isCurrent(player);
     }
 
     @Override

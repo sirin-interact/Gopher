@@ -39,7 +39,7 @@ type Tables struct {
 	read   atomic.Int64 // bytes of files, and what tags stand for
 
 	// Server and Warn may be set before the first use. Warn hears of what a file has that no version knows. Without it, such a
-	// file cannot be used at all.
+	// file cannot be used at all. It also hears of tables that ask for what their kind does not have.
 	Server Server
 	Warn   func(error)
 	// Lucky lets luck count for everything, not only for what has a quality.
@@ -66,6 +66,7 @@ type parser struct {
 	within       string   // the file, "" for what a command writes out
 	given        []string // what a document may ask for, nil for anything
 	lacks        *error   // the first thing that it asks for all the same
+	picky        bool     // whether a condition that never holds is such a thing, too
 }
 
 // noLoot is the name of a table without a file, for beings and chests that shall have nothing.
@@ -124,7 +125,9 @@ func (t *Tables) Table(name key.Key) (*Table, error) {
 		p := t.parser
 		p.within = "loot table " + string(name)
 		l.table = p.table(n)
-		err = n.Err()
+		if err = n.Err(); err == nil {
+			t.check(name, n.Apart())
+		}
 	}
 	if err != nil {
 		l = loaded{err: fmt.Errorf("loot table %s: %w", name, err)}
@@ -184,9 +187,15 @@ func (p *parser) include(kind string, n datafile.Node, read func(*parser, datafi
 		err = errNothing
 	}
 	if err == nil {
+		known := p.lacks == nil || *p.lacks != nil
 		read(&inner, doc)
 		p.files = inner.files
 		err = doc.Err()
+		if !known && *p.lacks != nil { // which names a place in the other file
+			at := n.Apart()
+			at.Failf("%s %s: %v", kind, n.Text(), *p.lacks)
+			*p.lacks = at.Err()
+		}
 	}
 	if err != nil {
 		n.Failf("%s %s: %v", kind, n.Text(), err)
@@ -239,7 +248,9 @@ func (p *parser) entries(n datafile.Node) []entry {
 }
 
 func (p *parser) entry(n datafile.Node) entry {
-	when := p.condition(n.Field("condition", "conditions"))
+	only := n.Field("condition", "conditions")
+	p.hopeless(only)
+	when := p.condition(only)
 	e := p.unconditional(n)
 	if when == nil {
 		return e

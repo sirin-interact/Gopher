@@ -22,7 +22,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
@@ -39,13 +39,14 @@ public final class Players {
 
     private record Guest(HostPlayer player, int since) {}
 
-    /** In the order in which they joined. */
-    private final Map<Integer, HostPlayer> online = new ConcurrentSkipListMap<>();
+    private final Map<Integer, HostPlayer> online = new ConcurrentHashMap<>();
     private final Map<UUID, HostPlayer> byUuid = new ConcurrentHashMap<>();
     /** The core does not say when somebody gives up between the login and the world. */
     private final Map<UUID, Guest> waiting = new ConcurrentHashMap<>();
     private final Map<String, HostPlayer> byName = new ConcurrentHashMap<>();
-    private final Collection<Player> view = Collections.unmodifiableCollection(online.values());
+    /** A retained view stays live, while each traversal sees one join order. */
+    private final List<Player> order = new CopyOnWriteArrayList<>();
+    private final Collection<Player> view = Collections.unmodifiableCollection(order);
 
     /** Permission plugins look for the field perm in the class of humans. */
     public static void install(Synthesizer synthesizer) {
@@ -103,10 +104,17 @@ public final class Players {
     public HostPlayer joined(PlayerInfo info) {
         Guest guest = waiting.remove(info.base().uuid());
         HostPlayer player = guest == null ? create(info) : guest.player.arrive(info);
+        // A delayed quit must not evict the new player with the same UUID.
+        HostPlayer previous = byUuid.get(player.getUniqueId());
+        if (previous != null) {
+            gone(previous.getEntityId());
+        }
         Live.entities().replace(player);
         online.put(player.getEntityId(), player);
         byUuid.put(player.getUniqueId(), player);
         byName.put(player.getName().toLowerCase(Locale.ROOT), player);
+        player.listedBy = this;
+        order.add(player);
         Live.entities().hideUnseenFrom(player);
         return player;
     }
@@ -124,6 +132,8 @@ public final class Players {
     public void gone(int id) {
         HostPlayer player = online.remove(id);
         if (player != null) {
+            player.listedBy = null;
+            order.removeIf(member -> member == player);
             byUuid.remove(player.getUniqueId(), player);
             byName.remove(player.getName().toLowerCase(Locale.ROOT), player);
             Internals.left(player);
@@ -134,8 +144,9 @@ public final class Players {
         return view;
     }
 
-    boolean isOnline(HostPlayer player) {
-        return online.get(player.getEntityId()) == player;
+    /** Is this the current connection, even if an earlier one used the same UUID? */
+    public boolean isCurrent(Player player) {
+        return player instanceof HostPlayer host ? host.listedBy == this : player.isOnline();
     }
 
     public HostPlayer byUuid(UUID id) {
@@ -154,7 +165,7 @@ public final class Players {
             return exact;
         }
         Player best = null;
-        for (Player player : online.values()) {
+        for (Player player : order) {
             if (player.getName().regionMatches(true, 0, start, 0, start.length())
                     && (best == null || player.getName().length() < best.getName().length())) {
                 best = player;

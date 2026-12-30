@@ -27,7 +27,7 @@ func (c *Catalog) Shorten(s Stack, l TextLimits) Stack {
 	}
 	for _, v := range s.Patch.Set {
 		if data, cut := l.component(c.Name(componentRegistry, v.Type), v.Data); cut {
-			s = c.With(s, v.Type, data)
+			s = c.With(s, v.Type, c.Exact(v.Type, data))
 		}
 	}
 	return s

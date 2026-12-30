@@ -1,5 +1,6 @@
 package gopher.live;
 
+import com.google.gson.JsonObject;
 import gopher.boot.HostContext;
 import gopher.command.Selection;
 import gopher.gen.OpException;
@@ -932,6 +933,11 @@ public abstract class LiveServer extends ValueServer {
     @Override
     public boolean removeRecipe(NamespacedKey key) {
         return recipes().remove(key);
+    }
+
+    /** Adds what a datapack would have in a file. */
+    public boolean addRecipe(NamespacedKey key, JsonObject form) {
+        return recipes().add(key, form);
     }
 
     @Override

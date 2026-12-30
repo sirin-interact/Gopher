@@ -230,7 +230,7 @@ func angles(name string) form {
 		}
 		var a [3]float32
 		for i := range a {
-			n, _ := nbt.AsFloat64(l.Items[i])
+			n, _ := nbt.AsFloat64(nbt.Unwrap(l.Items[i]))
 			a[i] = float32(n)
 		}
 		return a
