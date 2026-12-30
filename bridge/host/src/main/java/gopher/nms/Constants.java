@@ -36,6 +36,7 @@ import org.bukkit.entity.SpawnCategory;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.loot.LootTable;
 import org.bukkit.map.MapCursor;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -55,6 +56,10 @@ public final class Constants {
             SpawnCategory.MISC, "MISC");
 
     private Constants() {}
+
+    public static LootTable lootTable(Object name) {
+        return Bukkit.getLootTable(Bridges.fromOfficialNamespacedKey(name));
+    }
 
     private static Object holder(String registry, Key key) {
         return key == null ? null : registry(registry).map(entries ->

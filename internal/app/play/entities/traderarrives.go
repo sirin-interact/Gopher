@@ -44,34 +44,38 @@ func (s *Entities) LoadTrader(l *tick.Level, c *nbt.Compound) {
 	if !s.visited(l) {
 		return
 	}
-	s.visitorsOf(int(l.Index)).trader = arrivals{arrivalMinute, number(c, "spawn_delay", arrivalEvery), number(c, "spawn_chance", arrivalFirst)}
+	set := &s.rooms[l.Index].set.Traders
+	s.visitorsOf(int(l.Index)).trader = arrivals{set.Minute, number(c, "spawn_delay", set.Every), number(c, "spawn_chance", set.First)}
 }
 
 // awaitTrader counts down to the next try, which is more likely to succeed after each one in vain.
 func (s *Entities) awaitTrader(r *room, t *arrivals) {
+	set := &r.set.Traders
 	if t.minute--; t.minute > 0 {
 		return
 	}
-	t.minute = arrivalMinute
+	t.minute = set.Minute
 	if !s.rule(r.Level, "minecraft:spawn_wandering_traders") {
 		return
 	}
-	if t.left -= arrivalMinute; t.left > 0 {
+	if t.left -= set.Minute; t.left > 0 {
 		return
 	}
-	t.left = arrivalEvery
+	t.left = set.Every
 	if !s.rule(r.Level, "minecraft:spawn_mobs") {
 		return
 	}
-	chance := t.chance
-	t.chance = min(chance+arrivalFirst, arrivalMost)
+	chance := set.odds(t.chance)
+	t.chance = set.odds(chance + set.More)
 	if s.rand.Int32N(100) >= chance {
 		return
 	}
 	if p := s.visitorHost(r); p == nil || s.rand.IntN(arrivalOdds) == 0 && s.traderArrives(r, p) {
-		t.chance = arrivalFirst
+		t.chance = set.First
 	}
 }
+
+func (x *TraderTimes) odds(percent int32) int32 { return max(min(percent, x.Most), x.First) }
 
 // traderArrives lets a trader appear around a player, or around a bell close to it.
 func (s *Entities) traderArrives(r *room, p *Player) bool {

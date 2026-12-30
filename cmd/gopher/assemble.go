@@ -405,7 +405,7 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Relist: f.guests.Reload, Keep: f.keeper.Keep,
 		Known: accounts.known, Joined: accounts.joined, Advancements: game.Advancements{Disabled: c.DisabledAdvancements, Strict: c.StrictAdvancements, Unsaved: !c.Save.Advancements},
 		PauseAfter: c.PauseWhenEmpty, DoublingPortals: c.Exploits.PortalDuplication, Obituaries: game.Obituaries{Named: c.LogNamedDeaths, Villagers: c.LogVillagerDeaths},
-		Books: container.BookLimit{Page: c.BookPage, Share: c.BookShare, Texts: c.Texts}, Hidden: hiddenItems(c), SharedTime: c.SharedTime, Forced: forcedStats(c), NoEmptyTeams: !c.EmptyTeams, LuckyLoot: c.LuckyLoot,
+		Books: container.BookLimit{Page: c.BookPage, Share: c.BookShare, Texts: c.Texts}, Hidden: hiddenItems(c), SharedTime: c.SharedTime, Forced: forcedStats(c), NoEmptyTeams: !c.EmptyTeams, VisitAll: c.VisitorsAnywhere, LuckyLoot: c.LuckyLoot,
 		Ways: cmds.Ways{RidePlayers: c.RidePlayers, AskDimensions: c.AskDimensions, BookSelectors: c.BookSelectors, QuietErrors: !c.ExplainMistakes},
 	}
 	if c.Unknown != nil {

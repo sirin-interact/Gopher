@@ -48,8 +48,10 @@ type Options struct {
 	SendRate float32
 	// AntiXray returns which blocks of a level clients do not learn about, nil for none anywhere. It is asked once per level.
 	AntiXray func(*tick.Level) AntiXray
-	// Signal tells what locator bars show of a player, nil for no locator bars. It is asked every few ticks.
+	// Signal tells what locator bars show of a player or one of the Beacons, nil for no locator bars. It is asked every few ticks.
 	Signal func(*entity.Entity) Signal
+	// Beacons returns what else than players can be on the locator bars of a level, nil for nothing.
+	Beacons func(*tick.Level) []*entity.Entity
 	// Trusted reports whether a player sees hidden blocks in levels with AntiXray.Permission.
 	Trusted func(*entity.Entity) bool
 	// Explores reports whether spectators make new land in a level. Nil stands for yes.
@@ -76,6 +78,7 @@ type Publisher struct {
 	explores func(*tick.Level) bool
 
 	signalOf     func(*entity.Entity) Signal
+	beaconsOf    func(*tick.Level) []*entity.Entity
 	locatorPause uint64 // ticks after which a client is next
 
 	sendRate float32 // chunks per tick
@@ -117,7 +120,7 @@ const ticksPerSecond = 20
 func New(o Options) *Publisher {
 	p := &Publisher{
 		data: o.Data, codec: o.Codec, framer: o.Framer, network: o.Network, looks: o.Looks, chunks: o.Chunks, reachOf: o.Reach, log: o.Log,
-		antiXray: o.AntiXray, trusted: o.Trusted, explores: o.Explores, signalOf: o.Signal,
+		antiXray: o.AntiXray, trusted: o.Trusted, explores: o.Explores, signalOf: o.Signal, beaconsOf: o.Beacons,
 		sendRate: math.MaxFloat32, workers: make([]worker, max(1, o.Workers)), bodies: map[entity.ID]*Viewer{}, byDim: map[key.Key]*level{},
 	}
 	p.SetSendRate(o.SendRate)

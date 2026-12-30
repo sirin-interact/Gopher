@@ -345,7 +345,7 @@ func TestServer(t *testing.T) {
 			t.Errorf("sizes of all entities %v, %v", sizes, err)
 		}
 		times, _ := s.Get("tickTimes")
-		if list, _ := times.([]int64); len(list) == 0 || len(list) > tickSamples || slices.Min(list) <= 0 {
+		if list, _ := times.([]int64); len(list) == 0 || len(list) > 100 || slices.Min(list) <= 0 || !slices.Equal(list, r.engine.TickTimes()) {
 			t.Errorf("tick times %v", times)
 		}
 		if p, err := core.ServerOfflineByName("steve"); err != nil || p == nil || p.ID != idFor("Steve") {

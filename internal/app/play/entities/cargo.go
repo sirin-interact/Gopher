@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Hold is what a chest or hopper on a vehicle stores. The inventory package implements it.
@@ -215,6 +216,18 @@ func (s *Entities) CargoIn(l *tick.Level, in geom.AABB) (found *entity.Entity) {
 func (s *Entities) showCargo(p *Player, e *entity.Entity) bool {
 	v := s.cargoFor(e, p)
 	return v != nil && s.env.Stores.Show(p, e, v)
+}
+
+// peep lets a spectator look into a vehicle, unless its loot is not there yet.
+func (s *Entities) peep(p *Player, e *entity.Entity, t Touch) {
+	if cargoOf(e) == nil || !s.env.Listener.Touching(p, e, t) || !alive(e) {
+		return
+	}
+	if x := cargoOf(e); x.table == "" {
+		s.env.Stores.Show(p, e, x.hold)
+		return
+	}
+	p.Tell(text.Text{Value: nbt.NewCompound().Put("translate", "container.spectatorCantOpen").Put("color", "red")}, true)
 }
 
 // OpenOwn shows a player what the vehicle carries that it rides.

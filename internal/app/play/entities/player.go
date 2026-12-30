@@ -96,6 +96,8 @@ type Player struct {
 	dreams      bool // slept long enough once
 	pauses      []pause
 	seeks       bool      // the way for an eye of ender
+	weary       bool      // for lack of sleep, as noteSleepers found
+	patrol      int32     // ticks until the next try of its own
 	spin        twirl     // with a trident
 	glided      int32     // ticks of its flight
 	flew        geom.Vec3 // in the last move of a flight, without up and down

@@ -531,12 +531,20 @@ func TestStrawBeds(t *testing.T) {
 		who, p := a.person(), a.at()
 		foot := geom.BlockPos{X: int32(p.X) + 1, Y: int32(p.Y), Z: int32(p.Z)}
 		r.must("time set midnight")
-		a.settle()
+		r.must("scoreboard objectives add rest minecraft.custom:minecraft.time_since_rest")
+		r.until("a tired Alice", func() bool { return r.score("rest", "Alice") > 0 })
 		r.must(fmt.Sprintf("setblock %d %d %d minecraft:straw_bed[part=foot,facing=east] strict", foot.X, foot.Y, foot.Z))
 		r.must(fmt.Sprintf("setblock %d %d %d minecraft:straw_bed[part=head,facing=east] strict", foot.X+1, foot.Y, foot.Z))
 		a.push(in.UseOn{Pos: foot, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}})
 		a.settle()
+		a.settle()
+		if n := r.score("rest", "Alice"); n != 0 {
+			t.Errorf("Alice sleeps, and the board says that she last rested %d ticks ago", n)
+		}
 		r.do(func() {
+			if n := r.statistic(who.body, custom, sinceRest); n > 1 {
+				t.Errorf("Alice sleeps, and her last rest was %d ticks ago", n)
+			}
 			if _, asleep := who.body.Asleep(); !asleep || who.body.Home != nil {
 				t.Fatalf("Alice sleeps %v and has the home %+v", asleep, who.body.Home)
 			}

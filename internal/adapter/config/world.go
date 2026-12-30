@@ -206,9 +206,34 @@ type Behavior struct {
 	EggsAreTrampled                 bool // those of turtles, by zombies
 	PiglinsGuardChests              bool
 	Patrols                         bool
+	PatrolTimes                     PatrolTimes
 	PhantomsSpareCreative           bool // they do not come to players in creative mode
+	Phantoms                        PhantomTimes
+	Traders                         TraderTimes
 	PortalPiglins                   bool // zombified ones come out of portals by themselves
 	NerfPortalPiglins               bool
+}
+
+// PatrolTimes says when patrols of pillagers come.
+type PatrolTimes struct {
+	Every     int     // ticks
+	Odds      float64 // of each try, up to 1
+	Day       int
+	PerPlayer bool // each one waits for its own
+	DayPlayed bool // the days are those that a player was there
+}
+
+// PhantomTimes says when phantoms come.
+type PhantomTimes struct {
+	Shortest, Longest int  // seconds between two tries
+	Insomnia          int  // ticks without sleep, below 0 for never
+	SpareRested       bool // they do not hunt those who have slept
+}
+
+// TraderTimes says when wandering traders come.
+type TraderTimes struct {
+	DayLength, MinuteLength     int // ticks
+	ChanceMin, ChanceMax, Bonus int // percent
 }
 
 type Slimes struct {
@@ -387,6 +412,7 @@ const (
 	usualSlimes  = 987234911
 	tallest      = 4064 // that a world can be
 	longestWait  = 1 << 30
+	ticksASecond = 20
 	widestSearch = 128 // blocks to each side, more would hold up the server
 )
 
@@ -450,6 +476,26 @@ func (s *settings) behavior() Behavior {
 		PiglinsGuardChests:    s.flag(acts+"piglins-guard-chests", true),
 		Patrols:               !s.flag(acts+"pillager-patrols.disable", false),
 		PhantomsSpareCreative: s.flag(acts+"phantoms-do-not-spawn-on-creative-players", true),
+		PatrolTimes: PatrolTimes{
+			Every:     s.number(acts+"pillager-patrols.spawn-delay.ticks", 12000, 0, longestWait),
+			Odds:      s.decimal(acts+"pillager-patrols.spawn-chance", 0.2),
+			Day:       s.number(acts+"pillager-patrols.start.day", 5, 0, math.MaxInt32),
+			PerPlayer: s.flag(acts+"pillager-patrols.spawn-delay.per-player", false),
+			DayPlayed: s.flag(acts+"pillager-patrols.start.per-player", false),
+		},
+		Phantoms: PhantomTimes{
+			Shortest:    s.number(acts+"phantoms-spawn-attempt-min-seconds", 60, 0, longestWait/ticksASecond),
+			Longest:     s.number(acts+"phantoms-spawn-attempt-max-seconds", 119, 0, longestWait/ticksASecond),
+			Insomnia:    s.number(acts+"player-insomnia-start-ticks", 72000, math.MinInt32, math.MaxInt32),
+			SpareRested: s.flag(acts+"phantoms-only-attack-insomniacs", true),
+		},
+		Traders: TraderTimes{
+			DayLength:    s.number(spawns+"wandering-trader.spawn-day-length", 24000, 1, longestWait),
+			MinuteLength: s.number(spawns+"wandering-trader.spawn-minute-length", 1200, 1, longestWait),
+			ChanceMin:    s.number(spawns+"wandering-trader.spawn-chance-min", 25, 0, 100),
+			ChanceMax:    s.number(spawns+"wandering-trader.spawn-chance-max", 75, 0, 100),
+			Bonus:        s.number(spawns+"wandering-trader.spawn-chance-failure-increment", 25, 0, 100),
+		},
 	}
 }
 
