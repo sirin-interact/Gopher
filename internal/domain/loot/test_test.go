@@ -267,6 +267,7 @@ func TestMistakes(t *testing.T) {
 	when := func(n datafile.Node) { l.When(n) }
 	entity := func(n datafile.Node) { l.Entity(n) }
 	place := func(n datafile.Node) { l.Place(n) }
+	thing := func(n datafile.Node) { l.Item(n) }
 	for _, c := range []struct {
 		read         func(datafile.Node)
 		doc, mistake string
@@ -282,8 +283,9 @@ func TestMistakes(t *testing.T) {
 		{when, `"a:missing"`, "no such file"},
 		{when, `{"type":"mood"}`, "unknown condition"},
 		{when, `{"type":"entity_properties","entity":"nobody","predicate":{}}`, "unknown entity"},
-		{when, `{"type":"match_block","blocks":"stone","nbt":"{"}`, "nbt: want a compound"},
-		{place, `{"block":{"predicates":{"mood":{}}}}`, "block.predicates.mood: unknown component condition"},
+		{when, `{"type":"match_block","blocks":"stone","nbt":"{"}`, "nbt: snbt: expected a key"},
+		{when, `{"type":"match_block","blocks":"stone","nbt":"[]"}`, "nbt: want an object"},
+		{place, `{"block":{"predicates":{"mood":{}}}}`, "block.predicates.mood: unknown component"},
 		{place, `{"position":{"x":"5.."}}`, "position.x: want a number or a range"},
 		{place, `{"dimension":5}`, "dimension: want text"},
 		{place, `{"smokey":1}`, "smokey: want true or false"},
@@ -293,6 +295,19 @@ func TestMistakes(t *testing.T) {
 		{entity, `{"passenger":{"mood":5}}`, "passenger.mood: unknown entity condition"},
 		{entity, `{"components":{"sheep/":"x"}}`, "components.sheep/: unknown component"},
 		{entity, `{"predicates":{"minecraft:cow/varient":"x"}}`, "predicates.minecraft:cow/varient: unknown component"},
+		{thing, `{"count":{"min":5,"max":2}}`, "count: min is above max"},
+		{thing, `{"components":{"!damage":{}}}`, "components.!damage: want the name of a component"},
+		{thing, `{"predicates":{"damage":{"damage":{"min":7,"max":3}}}}`, "predicates.damage.damage: min is above max"},
+		{thing, `{"predicates":{"damage":5}}`, "predicates.damage: want an object"},
+		{thing, `{"predicates":{"enchantments":{}}}`, "predicates.enchantments: want a list"},
+		{thing, `{"predicates":{"enchantments":["sharpness"]}}`, "predicates.enchantments[0]: want an object"},
+		{thing, `{"predicates":{"custom_data":"{a:"}}`, "predicates.custom_data: snbt"},
+		{thing, `{"predicates":{"custom_data":"[]"}}`, "predicates.custom_data: want an object"},
+		{thing, `{"predicates":{"container":{"items":[]}}}`, "predicates.container.items: want an object"},
+		{thing, `{"predicates":{"container":{"items":{"contains":{}}}}}`, "items.contains: want a list"},
+		{thing, `{"predicates":{"container":{"items":{"count":[{"count":1}]}}}}`, "items.count[0]: want test and count"},
+		{thing, `{"predicates":{"firework_explosion":{"shape":"moon"}}}`, "firework_explosion.shape: want one of small_ball"},
+		{thing, `{"predicates":{"max_stack_size":5}}`, "predicates.max_stack_size: want an object"},
 	} {
 		n := parse(t, c.doc)
 		if c.read(n); n.Err() == nil || !strings.Contains(n.Err().Error(), c.mistake) {
@@ -358,28 +373,42 @@ func TestPotions(t *testing.T) {
 		"water": bottle(`{potion:"minecraft:water"}`), "swift": bottle(`{potion:"minecraft:swiftness"}`), "own": bottle(`{custom_effects:[{id:"minecraft:speed",duration:50,amplifier:2b,show_particles:0b}]}`),
 		"both": bottle(`{potion:"minecraft:swiftness",custom_effects:[{id:"minecraft:poison",duration:50}]}`), "none": l.stack("egg", 1),
 	}
-	for doc, want := range map[string]string{
-		`"swiftness"`: "both swift", `["water","swiftness"]`: "both swift water", `{}`: "both own swift water", `{"potions":"water"}`: "water",
-		`{"effects":{"contains":[{"speed":{}}]}}`: "both own swift", `{"effects":{"contains":[{"speed":{"duration":{"min":100}}}]}}`: "both swift",
-		`{"effects":{"contains":[{"speed":{"amplifier":2,"visible":false}}]}}`: "own", `{"effects":{"contains":[{"speed":{}},{"poison":{"visible":true}}]}}`: "both",
-		`{"effects":{"contains":[{"speed":{},"poison":{}}]}}`: "", `{"effects":{"size":1}}`: "own swift", `{"effects":{"count":[{"test":{"speed":{}},"count":0}]}}`: "water",
-		`{"potions":"swiftness","effects":{"size":2}}`: "both",
+	const refused = "refused"
+	for protocol, docs := range map[int32]map[string]string{
+		potionsHaveEffects - 1: {`"swiftness"`: "both swift", `["water","swiftness"]`: "both swift water", `[]`: "", `{}`: refused, `{"potions":"water"}`: refused, `"nothing"`: refused, `5`: refused},
+		potionsHaveEffects: {
+			`"swiftness"`: refused, `["water"]`: refused, `{}`: "both own swift water", `{"potions":"water"}`: "water", `{"potions":[]}`: "", `{"potions":"nothing"}`: refused,
+			`{"effects":{"contains":[{"speed":{}}]}}`: "both own swift", `{"effects":{"contains":[{"speed":{"duration":{"min":100}}}]}}`: "both swift",
+			`{"effects":{"contains":[{"speed":{"amplifier":2,"visible":false}}]}}`: "own", `{"effects":{"contains":[{"speed":{}},{"poison":{"visible":true}}]}}`: "both",
+			`{"effects":{"contains":[{"speed":{"amplifier":2},"poison":{}}]}}`: "both own", `{"effects":{"contains":[{}]}}`: "", `{"effects":{"size":1}}`: "own swift",
+			`{"effects":{"count":[{"test":{"speed":{}},"count":0}]}}`: "water", `{"potions":"swiftness","effects":{"size":2}}`: "both", `{"effects":[]}`: refused,
+			`{"effects":{"contains":{"speed":{}}}}`: refused, `{"effects":{"contains":["speed"]}}`: refused, `{"effects":{"count":[{"test":{"speed":{}}}]}}`: refused, `{"effects":{"size":{"min":2,"max":1}}}`: refused,
+		},
 	} {
-		n := parse(t, doc)
-		fits := l.Potion(n)
-		if n.Err() != nil {
-			t.Errorf("%s: %v", doc, n.Err())
-			continue
-		}
-		var got []string
-		for name, s := range bottles {
-			if fits(s) {
-				got = append(got, name)
+		l.items.Data.Version.Protocol = protocol
+		for doc, want := range docs {
+			n := parse(t, `{"predicates":{"potion_contents":`+doc+`}}`)
+			fits := l.Item(n)
+			if n.Err() != nil || want == refused {
+				if n.Err() == nil || want != refused {
+					t.Errorf("%d: %s: %v, want %s", protocol, doc, n.Err(), want)
+				}
+				continue
 			}
-		}
-		slices.Sort(got)
-		if strings.Join(got, " ") != want {
-			t.Errorf("%s fits %v, want %s", doc, got, want)
+			trigger := parse(t, doc)
+			if same := l.Potion(trigger); trigger.Err() != nil || same(bottles["swift"]) != fits(bottles["swift"]) {
+				t.Errorf("%d: %s of an advancement: %v", protocol, doc, trigger.Err())
+			}
+			var got []string
+			for name, s := range bottles {
+				if fits(s) {
+					got = append(got, name)
+				}
+			}
+			slices.Sort(got)
+			if strings.Join(got, " ") != want {
+				t.Errorf("%d: %s fits %v, want %s", protocol, doc, got, want)
+			}
 		}
 	}
 }

@@ -1,7 +1,9 @@
 package loot
 
 import (
+	"errors"
 	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -19,9 +21,12 @@ func dataOf(n datafile.Node) *nbt.Compound {
 		return n.Compound()
 	}
 	v, err := nbt.Parse(n.Text())
+	if err != nil {
+		n.Failf("%v", err)
+	}
 	c, ok := v.(*nbt.Compound)
-	if err != nil || !ok {
-		n.Failf("want a compound: %v", err)
+	if !ok {
+		n.Failf("want an object")
 		return nbt.NewCompound()
 	}
 	return c
@@ -34,93 +39,181 @@ type (
 	valueTest     func(any) bool
 )
 
-// componentTest reads a condition about a component. s is empty for a block.
+const (
+	villagersHaveTypes = 775 // first protocol with a condition about the types of villagers
+	potionsHaveEffects = 777 // first protocol in which a condition about a potion is an object
+)
+
+// Component returns the condition about a component of items that a command writes out.
+func (t *Tables) Component(kind key.Key, v any) (func(item.Stack) bool, error) {
+	n, p := datafile.Of(v), t.parser // of its own, because functions are read side by side
+	if !p.hasCondition(bare(string(kind))) {
+		wantObject(n)
+	}
+	test := p.componentTest(bare(string(kind)), n)
+	if err := n.Err(); err != nil {
+		return nil, errors.New(strings.TrimPrefix(err.Error(), "document: "))
+	}
+	return func(s item.Stack) bool { return test(s, p.partsOf(s)) }, nil
+}
+
+func (p *parser) partsOf(s item.Stack) get {
+	return func(t registry.ID) (any, bool) { return p.items.Get(s, t) }
+}
+
+// componentTest reads a condition about a component. s is empty for a block or an entity.
 func (p *parser) componentTest(kind string, n datafile.Node) componentTest {
 	c := p.items
-	t := c.ID("minecraft:data_component_type", key.MC(kind))
+	t := c.ID(componentTypes, key.MC(kind))
 	value := func(test valueTest) componentTest {
 		return func(_ item.Stack, get get) bool {
 			v, ok := get(t)
 			return ok && test(v)
 		}
 	}
+	if t == registry.None {
+		n.Failf("unknown component")
+	} else if !n.Present() {
+		n.Failf("want a condition")
+	}
 	switch kind {
 	case "enchantments", "stored_enchantments":
 		test := p.enchantmentTest(kind == "stored_enchantments", n)
-		return func(s item.Stack, _ get) bool { return test(s) }
-	case "damage":
-		used, left := readBounds(n.Field("damage")), readBounds(n.Field("durability"))
-		return func(s item.Stack, _ get) bool {
-			return c.Damageable(s) && used.has(float64(c.Damage(s))) && left.has(float64(c.MaxDamage(s)-c.Damage(s)))
-		}
+		return func(s item.Stack, get get) bool { _, ok := get(t); return ok && test(s) }
 	case "potion_contents":
+		if c.Data.Version.Protocol < potionsHaveEffects && n.IsObject() {
+			n.Failf("want names")
+		} else if c.Data.Version.Protocol >= potionsHaveEffects {
+			wantObject(n)
+		}
 		return value(p.potionTest(n))
 	case "custom_data":
 		want := dataOf(n)
-		return value(func(v any) bool { return command.Covers(v, want) })
+		return func(_ item.Stack, get get) bool {
+			v, _ := get(t)
+			have, _ := v.(*nbt.Compound)
+			if have == nil { // as good as an empty one
+				have = nbt.NewCompound()
+			}
+			return command.Covers(have, want)
+		}
+	case "villager/variant":
+		if c.Data.Version.Protocol >= villagersHaveTypes || !n.IsObject() { // the trades of 1.21.11 are written as those of later versions
+			fits := p.among(n, "minecraft:villager_type")
+			return value(func(v any) bool { return fits(field(v, "")) })
+		}
+	}
+	wantObject(n)
+	switch kind {
+	case "damage":
+		used, left := readWholes(n.Field("damage")), readWholes(n.Field("durability"))
+		return func(_ item.Stack, get get) bool {
+			v, ok := get(t)
+			taken, _ := nbt.AsInt32(v)
+			most, _ := get(c.Types.MaxDamage)
+			full, _ := nbt.AsInt32(most)
+			return ok && used.has(float64(taken)) && left.has(float64(full-taken))
+		}
 	case "container", "bundle_contents":
-		test := collection(n.Field("items"), p.savedItemTest)
-		return value(func(v any) bool { return test(elements(v)) })
+		items := n.Field("items")
+		test := collection(items, p.savedItemTest)
+		return value(func(v any) bool { return !items.Present() || test(p.savedItems(v)) })
 	case "firework_explosion":
 		return value(explosionTest(n))
 	case "fireworks":
-		test, flight := collection(n.Field("explosions"), explosionTest), readBounds(n.Field("flight_duration"))
+		test, flight := collection(n.Field("explosions"), explosionTest), readWholes(n.Field("flight_duration"))
 		return value(func(v any) bool {
 			m, _ := v.(*nbt.Compound)
 			long, _ := m.Int32("flight_duration")
 			list, _ := m.Get("explosions")
 			return flight.has(float64(long)) && test(elements(list))
 		})
-	case "writable_book_content", "written_book_content":
+	case "writable_book_content":
+		pages := collection(n.Field("pages"), func(n datafile.Node) valueTest {
+			want := n.Text()
+			return func(v any) bool { return raw(v) == want }
+		})
+		return value(func(v any) bool { return pages(pagesOf(v)) })
+	case "written_book_content":
 		return value(bookTest(n))
 	case "attribute_modifiers":
 		test := collection(n.Field("modifiers"), p.modifierTest)
 		return value(func(v any) bool { return test(elements(v)) })
 	case "trim":
-		tests := map[string][]string{}
-		for part, reg := range map[string]key.Key{"material": "minecraft:trim_material", "pattern": "minecraft:trim_pattern"} {
-			if want := n.Field(part); want.Present() {
-				tests[part] = p.names(want, reg)
-			}
-		}
-		return value(func(v any) bool {
-			for part, names := range tests {
-				if !slices.Contains(names, field(v, part)) {
-					return false
-				}
-			}
-			return true
-		})
+		material, pattern := p.among(n.Field("material"), "minecraft:trim_material"), p.among(n.Field("pattern"), "minecraft:trim_pattern")
+		return value(func(v any) bool { return material(field(v, "material")) && pattern(field(v, "pattern")) })
 	case "jukebox_playable":
-		want := n.Field("song")
-		var names []string
-		if want.Present() {
-			names = p.names(want, "minecraft:jukebox_song")
-		}
-		return value(func(v any) bool { return names == nil || slices.Contains(names, field(v, "")) })
-	case "villager/variant":
-		names := p.names(n, "minecraft:villager_type")
-		return value(func(v any) bool { return slices.Contains(names, field(v, "")) })
+		song := p.among(n.Field("song"), "minecraft:jukebox_song")
+		return value(func(v any) bool { return song(field(v, "")) })
 	}
-	if names, _ := n.Fields(); t == registry.None || len(names) > 0 {
-		n.Failf("unknown component condition")
+	if kind != "villager/variant" && p.hasCondition(kind) {
+		n.Failf("a condition that is not known here")
 	}
 	return value(func(any) bool { return true })
 }
 
-// potionTest reads names, or since 26.3 also what the effects have to be.
+// hasCondition reports whether there is more to ask about a component than whether it is there.
+func (p *parser) hasCondition(kind string) bool {
+	return p.items.ID("minecraft:data_component_predicate_type", key.MC(kind)) != registry.None
+}
+
+const componentTypes = "minecraft:data_component_type"
+
+func wantObject(n datafile.Node) {
+	if !n.IsObject() {
+		n.Failf("want an object")
+	}
+}
+
+// listed returns the elements of a list, which has to be one when it is there.
+func listed(n datafile.Node) []datafile.Node {
+	if n.Present() && !n.IsList() {
+		n.Failf("want a list")
+	}
+	return n.List()
+}
+
+// oneOf returns text that has to be one of some words, or "" when it is not there.
+func oneOf(n datafile.Node, words ...string) string {
+	if !n.Present() {
+		return ""
+	}
+	s := n.Text()
+	if !slices.Contains(words, s) {
+		n.Failf("want one of %s", strings.Join(words, ", "))
+	}
+	return s
+}
+
+// set reads a name, a tag or a list of names without any tag.
+func (p *parser) set(n datafile.Node, reg key.Key) []registry.ID {
+	if n.IsList() {
+		for _, one := range n.List() {
+			if one.IsText() && strings.HasPrefix(one.Text(), "#") {
+				one.Failf("a tag has to be alone")
+			}
+		}
+	}
+	return n.Set(p.items, reg)
+}
+
+// among reports whether a full name is in a set. When none is written every name is.
+func (p *parser) among(n datafile.Node, reg key.Key) func(string) bool {
+	if !n.Present() {
+		return func(string) bool { return true }
+	}
+	ids := p.set(n, reg)
+	return func(name string) bool { return has(ids, p.items.ID(reg, key.Key(name))) }
+}
+
+// potionTest reads names, or an object that has them and what the effects have to be.
 func (p *parser) potionTest(n datafile.Node) valueTest {
-	names, effects := n, func([]any) bool { return true }
-	if n.IsObject() {
-		names, effects = n.Field("potions"), collection(n.Field("effects"), p.potionEffectTest)
+	if !n.IsObject() {
+		fits := p.among(n, "minecraft:potion")
+		return func(v any) bool { return fits(field(v, "potion")) }
 	}
-	var known []string
-	if names.Present() {
-		known = p.names(names, "minecraft:potion")
-	}
-	return func(v any) bool {
-		return (!names.Present() || slices.Contains(known, field(v, "potion"))) && effects(p.potionEffects(v))
-	}
+	fits, effects := p.among(n.Field("potions"), "minecraft:potion"), collection(n.Field("effects"), p.potionEffectTest)
+	return func(v any) bool { return fits(field(v, "potion")) && effects(p.potionEffects(v)) }
 }
 
 // potionEffects returns the effects of a potion and those that its item adds, each as a registry.PotionEffect.
@@ -144,25 +237,14 @@ func (p *parser) potionEffects(v any) (list []any) {
 	return list
 }
 
+// potionEffectTest holds for an effect that is as any of the names in the condition wants it.
 func (p *parser) potionEffectTest(n datafile.Node) valueTest {
 	tests := p.eachEffect(n)
 	return func(v any) bool {
 		x := v.(registry.PotionEffect)
-		for id, fits := range tests {
-			if id != x.Effect || !fits(x.Level, x.Ticks, x.Ambient, x.Visible) {
-				return false
-			}
-		}
-		return true
+		fits := tests[x.Effect]
+		return fits != nil && fits(x.Level, x.Ticks, x.Ambient, x.Visible)
 	}
-}
-
-// names returns what a set of entries stands for.
-func (p *parser) names(n datafile.Node, reg key.Key) (names []string) {
-	for _, id := range n.Set(p.items, reg) {
-		names = append(names, string(p.items.Name(reg, id)))
-	}
-	return names
 }
 
 // field returns the full name in a field of a compound, or the one that the value itself is.
@@ -187,15 +269,24 @@ func collection(n datafile.Node, read func(datafile.Node) valueTest) func([]any)
 		test  valueTest
 		count bounds
 	}
+	if !n.Present() {
+		return func([]any) bool { return true }
+	}
+	wantObject(n)
 	var contains []valueTest
 	var counts []counted
-	for _, one := range n.Field("contains").List() {
+	for _, one := range listed(n.Field("contains")) {
 		contains = append(contains, read(one))
 	}
-	for _, one := range n.Field("count").List() {
-		counts = append(counts, counted{read(one.Field("test")), readBounds(one.Field("count"))})
+	for _, one := range listed(n.Field("count")) {
+		test, count := one.Field("test"), one.Field("count")
+		if !test.Present() || !count.Present() {
+			one.Failf("want test and count")
+			continue
+		}
+		counts = append(counts, counted{read(test), readWholes(count)})
 	}
-	size := readBounds(n.Field("size"))
+	size := readWholes(n.Field("size"))
 	return func(list []any) bool {
 		if !size.has(float64(len(list))) {
 			return false
@@ -220,28 +311,31 @@ func collection(n datafile.Node, read func(datafile.Node) valueTest) func([]any)
 	}
 }
 
-// savedItemTest is a condition about an item inside of another one.
-func (p *parser) savedItemTest(n datafile.Node) valueTest {
-	test := p.itemTest(n)
-	return func(v any) bool {
-		m, _ := v.(*nbt.Compound)
+// savedItems returns the items inside of another one as stacks, empty for what is none.
+func (p *parser) savedItems(v any) []any {
+	list := elements(v)
+	for i, x := range list {
+		m, _ := x.(*nbt.Compound)
 		if inner, ok := m.Compound("item"); ok { // with its slot
 			m = inner
 		}
-		if m == nil {
-			return false
+		var s item.Stack
+		if m != nil {
+			s, _ = p.items.Decode(m)
 		}
-		s, err := p.items.Decode(m)
-		return err == nil && test(s)
+		list[i] = s
 	}
+	return list
+}
+
+func (p *parser) savedItemTest(n datafile.Node) valueTest {
+	test := p.itemTest(n)
+	return func(v any) bool { s := v.(item.Stack); return !s.Empty() && test(s) }
 }
 
 func explosionTest(n datafile.Node) valueTest {
-	shape := n.Field("shape")
-	wanted := ""
-	if shape.Present() {
-		wanted = shape.Text()
-	}
+	wantObject(n)
+	wanted := oneOf(n.Field("shape"), "small_ball", "large_ball", "star", "creeper", "burst")
 	flags := map[string]bool{}
 	for _, name := range [...]string{"has_twinkle", "has_trail"} {
 		if v := n.Field(name); v.Present() {
@@ -262,17 +356,32 @@ func explosionTest(n datafile.Node) valueTest {
 	}
 }
 
+// raw returns the words of a book as they were written, without what a filter made of them.
+func raw(v any) any {
+	if m, ok := v.(*nbt.Compound); ok && m.Has("raw") {
+		v, _ = m.Get("raw")
+	}
+	return v
+}
+
+func pagesOf(book any) []any {
+	m, _ := book.(*nbt.Compound)
+	list, _ := m.Get("pages")
+	return elements(list)
+}
+
 func bookTest(n datafile.Node) valueTest {
 	pages := collection(n.Field("pages"), func(n datafile.Node) valueTest {
-		want := n.NBT()
-		return func(v any) bool {
-			if m, ok := v.(*nbt.Compound); ok && m.Has("raw") {
-				v, _ = m.Get("raw")
+		written := n.NBT()
+		want, ok := item.Text(written)
+		if !ok {
+			if want = written; !item.Foreign(written) {
+				n.Failf("want a text")
 			}
-			return nbt.Equal(v, want)
 		}
+		return func(v any) bool { return item.AlikeText(raw(v), want) }
 	})
-	generation, texts := readBounds(n.Field("generation")), map[string]string{}
+	generation, texts := readWholes(n.Field("generation")), map[string]string{}
 	for _, name := range [...]string{"author", "title"} {
 		if v := n.Field(name); v.Present() {
 			texts[name] = v.Text()
@@ -282,37 +391,32 @@ func bookTest(n datafile.Node) valueTest {
 	return func(v any) bool {
 		m, _ := v.(*nbt.Compound)
 		for name, want := range texts {
-			have, _ := m.Get(name)
-			if raw, ok := have.(*nbt.Compound); ok {
-				have, _ = raw.Get("raw")
-			}
-			if have != want {
+			if have, _ := m.Get(name); raw(have) != want {
 				return false
 			}
 		}
 		is, _ := m.Bool("resolved")
 		copies, _ := m.Int32("generation")
-		list, _ := m.Get("pages")
-		return generation.has(float64(copies)) && (!resolved.Present() || is == wantsResolved) && pages(elements(list))
+		return generation.has(float64(copies)) && (!resolved.Present() || is == wantsResolved) && pages(pagesOf(v))
 	}
 }
 
 func (p *parser) modifierTest(n datafile.Node) valueTest {
-	var attributes []string
-	if want := n.Field("attribute"); want.Present() {
-		attributes = p.names(want, "minecraft:attribute")
+	wantObject(n)
+	attribute, amounts := p.among(n.Field("attribute"), "minecraft:attribute"), readReals(n.Field("amount"))
+	texts := map[string]string{
+		"operation": oneOf(n.Field("operation"), "add_value", "add_multiplied_base", "add_multiplied_total"),
+		"slot":      oneOf(n.Field("slot"), "any", "mainhand", "offhand", "hand", "feet", "legs", "chest", "head", "armor", "body", "saddle"),
 	}
-	amounts, texts := readBounds(n.Field("amount")), map[string]string{}
-	for _, name := range [...]string{"id", "operation", "slot"} {
-		if v := n.Field(name); v.Present() {
-			if texts[name] = v.Text(); name == "id" {
-				texts[name] = v.Name()
-			}
+	if id := n.Field("id"); id.Present() {
+		name, ok := command.ParseKey(id.Text())
+		if texts["id"] = string(name); !ok {
+			id.Failf("want a name")
 		}
 	}
 	return func(v any) bool {
 		m, _ := v.(*nbt.Compound)
-		if attributes != nil && !slices.Contains(attributes, field(m, "type")) {
+		if !attribute(field(m, "type")) {
 			return false
 		}
 		for name, want := range texts {
@@ -320,7 +424,7 @@ func (p *parser) modifierTest(n datafile.Node) valueTest {
 			if name == "slot" && !ok {
 				have = "any"
 			}
-			if have != want {
+			if want != "" && have != want {
 				return false
 			}
 		}
@@ -344,26 +448,15 @@ func (p *parser) holdingAt(w World, at geom.BlockPos) holding {
 	}}
 }
 
-// insideTest reads conditions about what is inside of a block, or returns nil when there are none.
+// insideTest reads conditions about what is inside of a block, or returns nil when there are none. They fail without a block entity.
 func (p *parser) insideTest(n datafile.Node) func(holding) bool {
 	var tests []func(holding) bool
 	if v := n.Field("nbt"); v.Present() {
 		want := dataOf(v)
 		tests = append(tests, func(h holding) bool { return h.data != nil && command.Covers(h.data(), want) })
 	}
-	if v := n.Field("components"); v.Present() {
-		patch := v.Patch(p.items)
-		tests = append(tests, func(h holding) bool {
-			if h.components == nil {
-				return false
-			}
-			for _, want := range patch.Set {
-				if have, ok := h.components(want.Type); !ok || !nbt.Equal(have, want.Data) {
-					return false
-				}
-			}
-			return true
-		})
+	for _, want := range p.partsWanted(n.Field("components")) {
+		tests = append(tests, func(h holding) bool { return h.components != nil && want(h.components) })
 	}
 	kinds, wanted := n.Field("predicates").Fields()
 	for i, kind := range kinds {
@@ -373,7 +466,30 @@ func (p *parser) insideTest(n datafile.Node) func(holding) bool {
 	if len(tests) == 0 {
 		return nil
 	}
-	return all(tests)
+	holds := all(tests)
+	return func(h holding) bool { return (h.data == nil || h.data() != nil) && holds(h) }
+}
+
+// partsWanted reads components that have to be there exactly so.
+func (p *parser) partsWanted(n datafile.Node) (tests []func(get) bool) {
+	names, values := n.Fields()
+	for i, name := range names {
+		if strings.HasPrefix(name, "!") {
+			values[i].Failf("want the name of a component")
+		}
+	}
+	patch := n.Patch(p.items)
+	if patch == nil {
+		return nil
+	}
+	for _, want := range patch.Set {
+		kind := p.items.Name(componentTypes, want.Type)
+		tests = append(tests, func(get get) bool {
+			have, ok := get(want.Type)
+			return ok && item.Alike(kind, have, want.Data)
+		})
+	}
+	return tests
 }
 
 func (p *parser) fluidTest(n datafile.Node) placeTest {
@@ -423,7 +539,8 @@ func (p *parser) eachEffect(n datafile.Node) map[registry.ID]func(level, ticks i
 		if id == registry.None {
 			v.Failf("unknown status effect")
 		}
-		level, ticks := readBounds(v.Field("amplifier")), readBounds(v.Field("duration"))
+		wantObject(v)
+		level, ticks := readWholes(v.Field("amplifier")), readWholes(v.Field("duration"))
 		ambient, visible := v.Field("ambient"), v.Field("visible")
 		faint, seen := ambient.BoolOr(false), visible.BoolOr(false)
 		tests[id] = func(l, t int32, a, s bool) bool {

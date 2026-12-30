@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -186,10 +187,13 @@ func (n Node) BoolOr(fallback bool) bool {
 	switch b := n.v.(type) {
 	case bool:
 		return b
-	case int8: // NBT has no other way to say it
-		return b != 0
+	case json.Number:
 	case nil:
 		return fallback
+	default:
+		if f, ok := nbt.AsFloat64(b); ok { // NBT has no other way to say it
+			return f != 0
+		}
 	}
 	n.Failf("want true or false")
 	return fallback
@@ -255,7 +259,8 @@ func (n Node) Fields() (names []string, values []Node) {
 	return names, values
 }
 
-// NBT converts the value to its closest NBT form. Numbers of a JSON file are ints or doubles until a component gives them a type.
+// NBT converts the value to its closest NBT form. A number of a JSON file gets the smallest type that holds it, until a component
+// gives it another one.
 func (n Node) NBT() any { return n.convert(n.v, 0) }
 
 // Compound is NBT for objects. A missing value gives an empty compound.
@@ -286,14 +291,17 @@ func (n Node) convert(v any, depth int) any {
 		return int8(0)
 	case json.Number:
 		if i, err := strconv.ParseInt(string(v), 10, 64); err == nil {
-			if int64(int32(i)) == i {
-				return int32(i)
-			}
-			return i
+			return smallest(i)
 		}
 		f, err := v.Float64()
 		if err != nil {
 			n.Failf("number %s: %v", v, err)
+		}
+		switch {
+		case f == math.Trunc(f) && math.Abs(f) < 1<<63:
+			return smallest(int64(f))
+		case float64(float32(f)) == f:
+			return float32(f)
 		}
 		return f
 	case map[string]any:
@@ -331,6 +339,18 @@ func (n Node) convert(v any, depth int) any {
 	}
 	n.Failf(noNull)
 	return nbt.NewCompound()
+}
+
+func smallest(i int64) any {
+	switch {
+	case int64(int8(i)) == i:
+		return int8(i)
+	case int64(int16(i)) == i:
+		return int16(i)
+	case int64(int32(i)) == i:
+		return int32(i)
+	}
+	return i
 }
 
 func kind(v any) nbt.Kind {
