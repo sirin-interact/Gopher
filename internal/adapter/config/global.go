@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"go.yaml.in/yaml/v3"
 )
@@ -69,6 +70,7 @@ type Global struct {
 
 	BookPage  int     // bytes that the first page of a book may have, 0 for no limit
 	BookShare float64 // of them for each page more than for the one before
+	Texts     item.TextLimits
 
 	AutoSaveInterval   int // ticks between saves of players and global data, 0 for never
 	PlayerSaveInterval int // ticks between saves of a player, negative for that of everything
@@ -265,6 +267,11 @@ func (s *settings) global(version string) Global {
 		return Int{n, true}, err
 	})
 	g.BookPage, g.BookShare = limit.Value, min(max(s.decimal("item-validation.book-size.total-multiplier", 0.98), 0.3), 1)
+	letters := func(key string, usual int) int { return s.number("item-validation."+key, usual, 1, math.MaxInt32) }
+	g.Texts = item.TextLimits{
+		Author: letters("book.author", item.UsualTexts.Author), Page: letters("book.page", item.UsualTexts.Page), Title: letters("book.title", item.UsualTexts.Title),
+		Name: letters("display-name", item.UsualTexts.Name), Line: letters("lore-line", item.UsualTexts.Line),
+	}
 	if v, ok := s.find(unknownCommand); ok && v.Kind == yaml.ScalarNode {
 		codes := strings.ReplaceAll(ampersandCodes.ReplaceAllString(v.Value, "§$1"), `\n`, "\n")
 		shown, _ := section.parse(codes)

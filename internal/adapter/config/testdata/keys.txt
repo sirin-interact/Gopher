@@ -76,6 +76,11 @@ honoured global misc.auto-save-interval 1
 honoured global misc.compression-level 3
 honoured global item-validation.book-size.page-max 100
 honoured global item-validation.book-size.total-multiplier 0.5
+honoured global item-validation.book.author 417
+honoured global item-validation.book.page 417
+honoured global item-validation.book.title 417
+honoured global item-validation.display-name 417
+honoured global item-validation.lore-line 417
 honoured global misc.connection-throttle 3
 honoured global misc.enable-end false
 honoured global misc.enable-nether false

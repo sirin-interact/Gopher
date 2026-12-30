@@ -18,7 +18,7 @@ const bundleVersion = 1
 type fileSet struct {
 	files map[string][]byte
 	tags  map[string][]tagFile // every layer of a tag file, lowest priority first
-	paths []string             // sorted keys of files, set by seal
+	paths []string             // keys in bundle order, sorted by seal
 
 	altered []string // paths that datapacks have brought, sorted
 }
@@ -45,12 +45,18 @@ func parseBundle(b []byte) (*fileSet, error) {
 	}
 	text, body := string(h.b[:names[n]]), h.b[names[n]:]
 	set := &fileSet{files: make(map[string][]byte, n), tags: map[string][]tagFile{}}
+	paths := make([]string, n)
 	for i := range n {
 		name := text[names[i]:names[i+1]]
+		paths[i] = name
 		doc := body[bodies[i]:bodies[i+1]:bodies[i+1]]
 		if err := set.addVanilla(name, doc); err != nil {
 			return nil, err
 		}
+	}
+	// The usual bundle already lists each file once in sorted order.
+	if len(paths) == len(set.files) {
+		set.paths = paths
 	}
 	return set, nil
 }
@@ -82,6 +88,7 @@ func (s *fileSet) addDocuments(docs map[string][]byte) error {
 }
 
 func (s *fileSet) remove(path string) {
+	s.paths = nil // an overlay can replace a path without changing the file count
 	delete(s.files, path)
 	delete(s.tags, path)
 }
@@ -89,9 +96,11 @@ func (s *fileSet) remove(path string) {
 // seal ends all changes. Tags are resolved by then.
 func (s *fileSet) seal() {
 	s.tags = nil
-	s.paths = make([]string, 0, len(s.files))
-	for path := range s.files {
-		s.paths = append(s.paths, path)
+	if len(s.paths) != len(s.files) {
+		s.paths = make([]string, 0, len(s.files))
+		for path := range s.files {
+			s.paths = append(s.paths, path)
+		}
 	}
 	slices.Sort(s.paths)
 }

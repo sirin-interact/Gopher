@@ -23,7 +23,7 @@ Files of forks, such as `purpur.yml` or `pufferfish.yml`, are not read. The log 
 At each start the log names the settings that you have changed and that do nothing here:
 
 ```
-[12:00:00 WARN]: These changed settings have no effect in Gopher: item-validation.lore-line in config/paper-global.yml; hopper.can-load-chunks in config/paper-world-defaults.yml
+[12:00:00 WARN]: These changed settings have no effect in Gopher: misc.use-dimension-type-for-custom-spawners in config/paper-global.yml; hopper.can-load-chunks in config/paper-world-defaults.yml
 ```
 
 What is not in this line works, with one exception. Settings that only tune the inside of Paper pass without a word, because Gopher is built differently. These are the ones that people ask about:
@@ -41,6 +41,7 @@ What is not in this line works, with one exception. Settings that only tune the 
 
 Other differences:
 
+- `item-validation.book.author`, `page` and `title`, `display-name` and `lore-line`: what is too long is cut, on items that players in creative mode make up, in books that players write, and in the names of anvils. Commands and plugins may give longer texts, which stay until a player in creative mode moves the item.
 - `misc.redstone-implementation`: `ALTERNATE_CURRENT` and `EIGENCRAFT` are the same here. A whole net of redstone wire changes at once, and each block around it hears of that once. Machines that depend on the order of updates may behave differently.
 - `misc.catchup-ticks`: `default` stands for 1, so time that is lost in a slow tick is not made up for.
 - `-Xmx` is the memory of the plugins, see [memory](getting-started.md#memory).

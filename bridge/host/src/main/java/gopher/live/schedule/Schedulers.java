@@ -9,7 +9,7 @@ import java.util.function.Supplier;
 /** All schedulers of the API over one queue and one pool of threads. */
 public final class Schedulers {
     private final Workers workers = new Workers();
-    private final TickQueue queue = new TickQueue(workers::start, () -> Live.core().serverTurn());
+    private final TickQueue queue = new TickQueue(this::dispatch, () -> Live.core().serverTurn());
     private final HostScheduler ticks = new HostScheduler(queue, workers);
     private final TimedTasks timed = new TimedTasks(queue, workers);
     private final GlobalRegionScheduler global = new Regions.Global(queue);
@@ -23,6 +23,14 @@ public final class Schedulers {
     /** Runs the tasks that somebody waits for. Server thread only. */
     public void takeTurns() {
         queue.takeTurns();
+    }
+
+    private void dispatch(Task task) {
+        if (task.isRepeatingTask()) {
+            timed.dispatch(task);
+        } else {
+            workers.start(task);
+        }
     }
 
     TickQueue queue() {
