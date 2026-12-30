@@ -50,7 +50,7 @@ type CopperGolem struct {
 
 func copperGolem(boxes *copperGolemBoxes) *species {
 	k := &species{
-		goals: []goal{panics(1, 1.5), opensDoors(2), copperGolemCarries(3), heels(4, 1), stroll(5, 1), watches(6, 6), glances(7)},
+		goals: []goal{panics(1, 1.5), opensDoors(2), copperGolemCarries(3), stroll(5, 1), watches(6, 6), glances(7)},
 		costs: path.Plain, voice: "copper_golem", loud: 1, gills: true, act: copperGolemActs,
 		nature: func() nature { return &CopperGolem{Older: copperGolemUnset, boxes: boxes} },
 		hooks:  hooks{uses: copperGolemTouched, shears: copperGolemShorn, sound: copperGolemVoice},

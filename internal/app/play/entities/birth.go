@@ -42,11 +42,10 @@ func (s *Entities) newLogic(e *entity.Entity) *Mob {
 	m := &Mob{Living: newLiving(s.data, e.Type), kind: s.kinds[e.Type], reins: reins{driven: neverDriven}}
 	m.mind.dice, m.mind.noted, m.awake, m.wild = dice(s.rand.Uint64()), -1, s.clock, true
 	e.Logic = m
+	e.SetInt(s.known.air, m.Air)
 	_, m.eyes = s.Types.Size(e.Type, e.Body.Pose, false)
+	m.mind.steady = -1
 	if m.kind != nil {
-		if m.kind.calls > 0 {
-			m.mind.quiet = -m.mind.dice.below(m.kind.calls)
-		}
 		if m.kind.nature != nil {
 			m.Nature = m.kind.nature()
 		}

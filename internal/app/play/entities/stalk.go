@@ -37,9 +37,11 @@ const (
 	stalkFast   = 1.33
 	stalkSpurt  = 4 // blocks to the prey from which on it runs
 	stalkReach  = 15
+	stalkHop    = 0.3  // blocks per tick upwards
 	stalkWary   = 6    // blocks within which whoever feeds it has to stand still
 	stalkFlinch = 0.1  // blocks
 	stalkGlance = 5    // degrees
+	stalkTires  = 57   // ticks in which it pushes against its prey
 	stalkAwe    = 16.0 // blocks that it keeps away from players
 )
 
@@ -54,9 +56,15 @@ func stalkMoves(t *thought) {
 			now = stalkRuns
 		}
 	}
-	if now != x.gait {
-		t.plan(deed{do: stalkShows, n: float32(now)})
+	if now == x.gait {
+		return
 	}
+	if w := &t.m.mind.want; w.on && now == stalkRuns {
+		w.pace *= 1 + sprinting.Amount // others see it a tick later
+	} else if w.on && x.gait == stalkRuns {
+		w.pace /= 1 + sprinting.Amount
+	}
+	t.plan(deed{do: stalkShows, n: float32(now)})
 }
 
 func stalkShows(s *Entities, e *entity.Entity, m *Mob, d *deed) {
@@ -65,7 +73,11 @@ func stalkShows(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 	gait := uint8(d.n)
 	stalkerOf(m).gait = gait
-	e.SetFlag(s.known.flags, flagSprinting, gait == stalkRuns)
+	if e.SetFlag(s.known.flags, flagSprinting, gait == stalkRuns); gait == stalkRuns {
+		m.Modify(s.known.speed, sprinting, true)
+	} else {
+		m.Unmodify(s.known.speed, sprinting.Key)
+	}
 	pose := s.known.standing
 	if gait == stalkSneaks {
 		pose = s.known.crouching
@@ -77,8 +89,11 @@ func stalkShows(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 func stalkPrey(rank int8) goal {
 	hunting := func(t *thought) bool { return t.prey() != nil }
 	return goal{name: "ocelot_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+		if !hunting(t) {
+			return false
+		}
 		t.m.mind.retry = 0
-		return hunting(t)
+		return true
 	}, stay: hunting, run: func(t *thought) {
 		m, o := &t.m.mind, t.prey()
 		if m.rest > 0 {
@@ -89,23 +104,37 @@ func stalkPrey(rank int8) goal {
 		}
 		t.lookAtEntity(o, 30)
 		near := t.reaches(o)
-		if !t.odd() {
-			pace := stalkUsual
-			switch {
-			case near:
-			case petNear(o.Body.Pos, t.b.Pos, stalkSpurt):
-				pace = stalkFast
-			case petNear(o.Body.Pos, t.b.Pos, stalkReach):
-				pace = stalkSlow
-			}
-			t.chase(o, pace, 0)
-			m.pace = pace
+		pace := stalkUsual
+		switch {
+		case near:
+			pace = stalkSlow
+		case petNear(o.Body.Pos, t.b.Pos, stalkSpurt):
+			pace = stalkFast
+		case petNear(o.Body.Pos, t.b.Pos, stalkReach):
+			pace = stalkSlow
 		}
+		t.stalksUpTo(o, pace, near)
+		m.pace = pace
 		if m.rest == 0 && near && t.sees(o) {
 			m.rest = strikePause
-			t.plan(deed{do: strikes, other: o.ID})
+			t.plan(deed{do: mauls, other: o.ID})
 		}
 	}, end: halts}
+}
+
+// stalksUpTo goes to the block beside a prey and stays there. One that has slid into the block of the prey pushes on for a while.
+func (t *thought) stalksUpTo(o *entity.Entity, pace float64, near bool) {
+	m, here, there := &t.m.mind, blockAt(t.b.Pos), blockAt(o.Body.Pos)
+	switch {
+	case t.walking() && blockAt(m.goal) == there:
+		if near && m.slow >= stalkTires {
+			t.halt()
+		}
+	case here == there:
+		m.way, m.at, m.goal, m.from, m.origin, m.slow = append(m.way[:0], here), 0, o.Body.Pos, here, t.b.Pos, 0
+	case !t.odd() && (!near || !t.sees(o)):
+		t.chase(o, pace, 1)
+	}
 }
 
 // stalkLured is tempted, but one that is shy stops for a while when whoever feeds it moves or turns close by.

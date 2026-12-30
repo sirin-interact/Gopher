@@ -149,6 +149,7 @@ func TestChildrenClaimNoBell(t *testing.T) {
 		b.pass(1000)
 		equal(t, "a child rings", len(bell.at), 0)
 		x.claims[claimBell], m.Growth = Spot{}, 0
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 2.5, Y: 64, Z: 2.5}}) // it may have strolled out of reach
 		b.until("a bell", 1000, func() bool { return x.claims[claimBell].Dim != "" })
 	})
 }
@@ -308,7 +309,10 @@ func TestWhereVillagersHide(t *testing.T) {
 			}
 			seen := map[geom.BlockPos]bool{}
 			for range 30*len(c.wants) - 29 { // many push each other away
-				e, _, x := b.villager(0.5, 0.5)
+				e, m, x := b.villager(0.5, 0.5)
+				k := *m.kind
+				k.goals = slices.DeleteFunc(slices.Clone(k.goals), func(g goal) bool { return g.rank != 2 }) // it might stroll out of reach
+				m.kind = &k
 				if x.rests = 1000; c.own != (geom.BlockPos{}) {
 					x.claims[claimHome] = Spot{b.level.Dim.Key, c.own}
 				}

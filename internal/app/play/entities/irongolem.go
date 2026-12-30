@@ -44,7 +44,7 @@ type IronGolem struct {
 
 func ironGolem(prey *[]registry.ID) *species {
 	return &species{
-		goals: []goal{fights(1, 1, nil), heels(4, 1), ironGolemPatrols(5, 0.6), ironGolemGives(5), watches(7, 6), glances(8)},
+		goals: []goal{fights(1, 1, nil), ironGolemPatrols(5, 0.6), ironGolemGives(5), watches(7, 6), glances(8)},
 		hunts: []goal{ironGolemAvenges(1), strikesBack(2, false), ironGolemRages(3), remembers(huntsAny(3, huntOdds, prey, nil))},
 		costs: path.Plain, voice: "iron_golem", loud: 1, gills: true,
 		nature: func() nature { return &IronGolem{Fury: Fury{Until: calm}} },

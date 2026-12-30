@@ -2,6 +2,7 @@ package publish
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -12,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
@@ -194,12 +196,37 @@ func (w *worker) state(dst []byte, t *tracked) []byte {
 func (w *worker) looks(e *entity.Entity) *out.EntityData {
 	w.fields = w.fields[:0]
 	for i, v := range e.Meta {
-		if v != nil {
+		if v != nil && !w.p.usual(e, i, v) {
 			w.fields = append(w.fields, out.Field{Index: uint8(i), Value: v})
 		}
 	}
 	w.data = out.EntityData{ID: int32(e.ID), Type: e.Type, Fields: w.fields}
 	return &w.data
+}
+
+// usual reports whether clients give a new entity a value by themselves.
+func (p *Publisher) usual(e *entity.Entity, slot int, v any) bool {
+	f := p.data.Entities[e.Type].Fields
+	i, ok := slices.BinarySearchFunc(f, slot, func(f registry.MetaField, slot int) int { return int(f.Index) - slot })
+	if !ok || len(f[i].Default) == 0 {
+		return false
+	}
+	switch b := f[i].Default; v := v.(type) {
+	case bool:
+		return (b[0] != 0) == v
+	case int8:
+		return int8(b[0]) == v
+	case int32:
+		n, size := binary.Uvarint(b)
+		optional := int(f[i].Serializer) == slices.Index(p.data.Enums["EntityDataSerializer"], "optional_unsigned_int") // none is 0 on the wire
+		return size == len(b) && uint32(n) == uint32(v) && !optional
+	case int64:
+		n, size := binary.Uvarint(b)
+		return size == len(b) && int64(n) == v
+	case float32:
+		return len(b) == 4 && math.Float32frombits(binary.BigEndian.Uint32(b)) == v
+	}
+	return false
 }
 
 // introduction returns the packets that show t to a new viewer, the same frame for all viewers of a tick.

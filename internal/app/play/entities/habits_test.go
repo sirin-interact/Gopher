@@ -411,7 +411,9 @@ func TestVillagersLoseTheirWork(t *testing.T) {
 	r := &ranger{}
 	b := newMeadow(t, func(e *Env) { e.Listener = r })
 	e, m := b.put("villager", 0.5, 64, 0.5)
-	x := m.Nature.(*Villager)
+	x, k := m.Nature.(*Villager), *m.kind
+	k.goals = nil // it might stroll out of reach
+	m.kind = &k
 	none, farmer := b.data.ID(professions, noJob), b.data.ID(professions, "minecraft:farmer")
 	x.Job = none
 	b.blocks.Put(2, 64, 0, "composter")

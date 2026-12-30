@@ -1016,9 +1016,12 @@ func TestPatrolsWithRiders(t *testing.T) {
 		o, n := b.put("pillager", -20.5, 66, 0.5)
 		b.put("pillager", -22.5, 64, 2.5)
 		equal(t, "rides", b.Seat(o, e), true)
-		goal := &geom.BlockPos{X: 40, Y: 64}
-		b.patrols(e, true, goal)
-		b.patrols(o, false, goal)
+		there := &geom.BlockPos{X: 40, Y: 64}
+		b.patrols(e, true, there)
+		b.patrols(o, false, there)
+		k := *n.kind
+		n.kind = &k
+		k.goals = slices.DeleteFunc(slices.Clone(k.goals), func(g goal) bool { return g.rank >= 8 }) // it would stroll now and then
 		b.pass(100)
 		equal(t, "a ravager with a rider marches", e.Body.Pos.X > -20, false)
 		equal(t, "ways of the rider", len(n.mind.way), 0)
@@ -1269,6 +1272,7 @@ func TestWitchesAndRefusals(t *testing.T) {
 		b.env.Listener = &raidPicky{refuse: true}
 		e, m := b.put("witch", 0.5, 64, 0.5)
 		x, bottles, since := m.Nature.(*Witch), 0, 0
+		m.Stays = true
 		for range 3000 {
 			b.SetHealth(e, 15)
 			b.pass(1)
@@ -1480,6 +1484,7 @@ func TestWitchOfAPatrol(t *testing.T) {
 		b.patrols(mate, false, nil)
 		b.pass(100)
 		equal(t, "a witch hunts a golem by itself", m.mind.target, entity.ID(0))
+		b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
 		n.Still = false
 		b.until("it hunts the golem of a pillager", 100, func() bool { return m.mind.target == golem.ID })
 	})

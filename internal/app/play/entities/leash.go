@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -18,6 +20,8 @@ import (
 type lead struct {
 	e, holder *entity.Entity // holder is nil until the one from the saved form shows up
 	waits     int32          // ticks that it has been looked for
+	spin      float64        // degrees that it turns the being in this tick
+	taut      bool           // whether it pulls
 }
 
 // Knot is the logic of a knot on a fence. It is there as long as a lead is.
@@ -42,14 +46,19 @@ const (
 	savedLead   = "leash"
 	leadBreaks  = 12.0 // blocks
 	leadPulls   = 6.0
-	leadForce   = 0.4 // of the pull at its full strength
+	leadForce   = 0.3  // for each block that it is longer than that
+	leadFlat    = 0.8  // share of the force along the ground
+	leadSteep   = 0.2  // up and down
+	leadDrag    = 0.11 // share of its speed that whoever is pulled loses
+	leadSpin    = 10   // degrees for each block that it is longer and each block from the middle of the body to its front
+	leadLeft    = 2.0  // blocks to its holder that a being on a lead keeps
+	leadHome    = 5.0  // blocks around the holder where it fights and strolls
 	leadReach   = 16.0
 	leadWaits   = 100 // ticks
 	knotHeight  = 0.375
 	knotWide    = 0.1875
 	knotLow     = 0.125
 	knotHigh    = 0.375
-	mostPulled  = 1.5 // blocks per tick
 	leadLiftsAt = 0.5 // blocks above the being from which on its lead lifts it
 )
 
@@ -264,22 +273,37 @@ func (s *Entities) tug(r *room, t *lead) {
 		s.snapLead(r, e, TooLong)
 		return
 	}
-	if far <= free || e.Vehicle != 0 {
+	if e.Vehicle != 0 {
 		return
 	}
 	if m, ok := e.Logic.(*Mob); ok && m.kind == nil {
-		s.drag(r, e, d, far)
+		if far > free {
+			s.drag(r, e, d, far)
+		}
 		return
 	}
-	force := func(v float64) float64 { v /= far; return math.Copysign(v*v*leadForce, v) }
-	v := plus(e.Body.Vel, geom.Vec3{X: force(d.X), Y: force(d.Y), Z: force(d.Z)})
-	if d.Y < leadLiftsAt {
-		v.Y = e.Body.Vel.Y
+	s.haul(t, free)
+}
+
+// haul lets the spring that a lead is pull at the front of a being, which turns it.
+func (s *Entities) haul(t *lead, free float64) {
+	b, to := t.e.Body, t.holder.Body
+	sin, cos := math.Sincos(float64(b.Rot.Yaw) * math.Pi / 180)
+	x, z := -sin*float64(b.Size.Width)/2, cos*float64(b.Size.Width)/2
+	d := geom.Vec3{X: to.Pos.X - b.Pos.X - x, Y: to.Pos.Y - b.Pos.Y + float64(to.Size.Height-b.Size.Height)/2, Z: to.Pos.Z - b.Pos.Z - z}
+	far := math.Sqrt(d.X*d.X + d.Y*d.Y + d.Z*d.Z)
+	if t.taut = far > free; t.taut {
+		share := (far - free) / far
+		pull := func(v, d, most float64) float64 { return v + d*share*leadForce*most - v*leadDrag }
+		b.Vel = geom.Vec3{X: pull(b.Vel.X, d.X, leadFlat), Y: pull(b.Vel.Y, d.Y, leadSteep), Z: pull(b.Vel.Z, d.Z, leadFlat)}
+		t.spin += (z*d.X - x*d.Z) * share * leadSpin
 	}
-	keep := func(v float64) float64 { return min(max(v, -mostPulled), mostPulled) }
-	v = geom.Vec3{X: keep(v.X), Y: keep(v.Y), Z: keep(v.Z)}
-	edit(e, func(b *entity.Body) { b.Vel = v })
-	if l := LivingOf(e); l != nil && d.Y >= leadLiftsAt {
+	b.Rot.Yaw = turned(geom.Rot{Yaw: b.Rot.Yaw - float32(t.spin)}).Yaw
+	if t.spin *= flatDrag; b.OnGround {
+		t.spin *= float64(s.roomOf(t.e).space.Ground(b.Box()))
+	}
+	edit(t.e, func(now *entity.Body) { now.Vel, now.Rot.Yaw = b.Vel, b.Rot.Yaw })
+	if l := LivingOf(t.e); l != nil && t.taut && d.Y >= leadLiftsAt {
 		l.Fallen = 0
 	}
 }
@@ -310,17 +334,54 @@ func (s *Entities) drag(r *room, e *entity.Entity, d geom.Vec3, far float64) {
 	r.ents.Moved(e)
 }
 
-// heels makes an animal on a lead walk with whoever holds it.
-func heels(rank int8, pace float64) goal {
-	const near = 4
-	holder := func(t *thought) *entity.Entity {
-		if l := t.w.room.leads[t.e.ID]; l != nil && l.holder != nil && between(l.holder.Body.Pos, t.b.Pos) > near {
-			return l.holder
-		}
-		return nil
+// heels makes a being walk with whoever holds its lead, unless that pulls it. Whatever else it wants to walk to takes it there for single ticks only, unless
+// it panics.
+func (t *thought) heels() {
+	l := t.w.room.leads[t.e.ID]
+	if l == nil || l.holder == nil || l.taut || t.m.kind.heels < 0 || t.e.Vehicle != 0 || t.yoke&walks != 0 || t.panicking() {
+		return
 	}
-	led := func(t *thought) bool { return len(t.w.room.leads) > 0 && holder(t) != nil }
-	return goal{rank: rank, uses: walks, begin: led, stay: led, run: func(t *thought) { t.chase(holder(t), pace, 1) }, end: halts}
+	m, at, to := &t.m.mind, t.b.Pos, l.holder.Body.Pos
+	if far := math.Sqrt(between(to, at)); far <= leadLeft {
+		to = at
+	} else {
+		share := 1 - leadLeft/far
+		to = geom.Vec3{X: at.X + (to.X-at.X)*share, Y: at.Y + (to.Y-at.Y)*share, Z: at.Z + (to.Z-at.Z)*share}
+	}
+	here, goal := blockAt(at), blockAt(to)
+	switch {
+	case path.Apart(here, goal) <= 1:
+		if t.walking() {
+			t.halt()
+			m.retry = 0
+		}
+	case !m.heels || blockAt(m.goal) != goal || !t.walking() && m.from != here:
+		if !t.mayLook() {
+			return
+		}
+		t.after, t.looked = l.holder.ID, false
+		t.walk(to, cmp.Or(t.m.kind.heels, 1), 1)
+		m.heels, t.after, t.looked = t.looked, 0, false
+	}
+}
+
+// panicking reports whether a being runs away because something hurts it.
+func (t *thought) panicking() bool {
+	for i := range t.m.kind.goals {
+		if t.m.mind.goals>>i&1 != 0 && t.m.kind.goals[i].name == "panic" {
+			return true
+		}
+	}
+	return false
+}
+
+// heldFrom reports whether a being is on a lead that ends too far away from a place for it to fight there, or to want to go there.
+func (t *thought) heldFrom(p geom.BlockPos) bool {
+	l, home := t.w.room.leads[t.e.ID], leadHome
+	if happyOf(t.e) != nil {
+		home += happyLead
+	}
+	return l != nil && l.holder != nil && between(middle(blockAt(l.holder.Body.Pos)), middle(p)) >= home*home
 }
 
 // findHolder looks for the one that the saved form names.

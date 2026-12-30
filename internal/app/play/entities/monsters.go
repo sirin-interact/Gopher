@@ -668,13 +668,18 @@ func jumpsAway(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	if e == nil {
 		return
 	}
-	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.jump})
+	s.jumped(e, l, from, "PARTICLES_ENDERMAN_TELEPORT")
 	s.noise(e, noise.Teleport)
-	at := blockAt(e.Body.Pos)
-	s.happen(l, from, "PARTICLES_ENDERMAN_TELEPORT", (at.X-from.X+127)<<16|(at.Y-from.Y+127)<<8|(at.Z-from.Z+127))
 	for range 2 {
 		s.sound(l, e.Body.Pos, "minecraft:entity.enderman.teleport", sourceHostile, 1, 1)
 	}
+}
+
+// jumped shows that somebody has teleported away from a block. Older versions have no trail.
+func (s *Entities) jumped(e *entity.Entity, l *tick.Level, from geom.BlockPos, trail string) {
+	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.jump})
+	at := blockAt(e.Body.Pos)
+	s.happen(l, from, trail, (at.X-from.X+127)<<16|(at.Y-from.Y+127)<<8|(at.Z-from.Z+127))
 }
 
 // picksUp lets an enderman take a block.

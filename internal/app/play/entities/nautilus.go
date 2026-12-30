@@ -97,7 +97,8 @@ func nautilusLike(voice string, charge float64, prey *[]registry.ID) *species {
 	}
 	return &species{
 		hunts: []goal{strikesBack(1, false), huntsAny(2, nautilusHunts, prey, nil)},
-		goals: []goal{nautilusFights(2, charge), heels(4, nautilusLazy), tempted(5, nautilusLazy), nautilusGoesHome(7), nautilusDrifts(8), watches(9, 6)},
+		heels: nautilusLazy,
+		goals: []goal{nautilusFights(2, charge), tempted(5, nautilusLazy), nautilusGoesHome(7), nautilusDrifts(8), watches(9, 6)},
 		costs: path.Wet, voice: voice, loud: 1, calls: nautilusCalls, worth: 1, diet: "minecraft:nautilus_food", nature: func() nature { return &Nautilus{} },
 		act: func(t *thought) {
 			name := swim

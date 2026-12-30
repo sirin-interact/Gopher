@@ -90,7 +90,7 @@ func dolphin() *species {
 	return &species{
 		hunts: []goal{strikesBack(1, true)},
 		goals: []goal{
-			dolphinBreathes(0), dolphinFindsWater(1), dolphinLeads(1), dolphinSwimsWith(2), dolphinLeaps(3), fights(4, 1.2, nil), heels(4, 1), dolphinPlays(5),
+			dolphinBreathes(0), dolphinFindsWater(1), dolphinLeads(1), dolphinSwimsWith(2), dolphinLeaps(3), fights(4, 1.2, nil), dolphinPlays(5),
 			dolphinFollowsBoats(6), shuns(7, "Guardian", dolphinShuns, 1, 1), stroll(8, 1), watches(9, 6),
 		},
 		costs: path.Wet, voice: "dolphin", loud: 1, calls: 120, worth: 1, act: dolphinActs, nature: func() nature { return &Dolphin{Moistness: dolphinMoist} },

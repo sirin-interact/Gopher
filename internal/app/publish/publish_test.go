@@ -2,6 +2,7 @@ package publish
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -301,6 +302,36 @@ func TestLightGoesToTheEdgeOnly(t *testing.T) {
 	m := far.other[0].(*out.Light)
 	if len(m.Glow) != 1 || m.GlowMask[0] != 2 || m.Pos != p {
 		t.Errorf("got %+v", m)
+	}
+}
+
+func TestUsualLooksAreNotTold(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 2)
+	r.data.Enums = map[string][]string{"EntityDataSerializer": {"byte", "int", "float", "boolean", "optional_unsigned_int", "long"}}
+	r.data.Entities[cowType].Fields = []registry.MetaField{
+		{Index: 0, Default: []byte{0}}, {Index: 1, Serializer: 1, Default: []byte{0xac, 2}}, {Index: 2, Serializer: 2, Default: []byte{0x3f, 0x80, 0, 0}},
+		{Index: 3, Serializer: 3, Default: []byte{0}}, {Index: 4, Serializer: 4, Default: []byte{0}},
+		{Index: 5, Serializer: 5, Default: binary.AppendUvarint(nil, math.MaxUint64)},
+	}
+	usual, unusual := r.spawn(l, cowType, 5, 5), r.spawn(l, cowType, 5, 7)
+	usual.Meta = []any{int8(0), int32(300), float32(1), false, int32(0), int64(-1)}
+	unusual.Meta = []any{int8(1), int32(299), float32(2), true, nil, int64(5)}
+	c := r.join(l, 0, 0, 2)
+	r.settled()
+	if got := c.entities[int32(usual.ID)].meta; len(got) != 1 || got[4] != int32(0) {
+		t.Errorf("a usual cow comes with %v", got)
+	}
+	if got := c.entities[int32(unusual.ID)].meta; len(got) != 5 {
+		t.Errorf("an unusual cow comes with %v", got)
+	}
+	usual.Set(0, int8(1))
+	r.step()
+	usual.Set(0, int8(0))
+	r.step()
+	if got := c.entities[int32(usual.ID)].meta; got[0] != int8(0) {
+		t.Errorf("clients do not hear that something is as usual again: %v", got)
 	}
 }
 

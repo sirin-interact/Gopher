@@ -62,7 +62,7 @@ func watches(rank int8, reach float64) goal {
 			return false
 		}
 		p, far := t.nearest()
-		if p == nil || far > reach*reach {
+		if p == nil || far > reach*reach || !t.sees(p.Entity) {
 			return false
 		}
 		m.watch, m.watching = p.ID, 20+m.dice.below(20)
@@ -212,12 +212,15 @@ func (t *thought) chase(o *entity.Entity, pace float64, reach int32) {
 	} else if far > 16*16 {
 		m.retry += 2
 	}
-	t.after = o.ID
+	t.after, t.looked = o.ID, false
 	found := t.walk(o.Body.Pos, pace, reach)
 	t.after = 0
 	if found {
 		m.failed = 0
 		return
+	}
+	if !t.looked {
+		return // it is in the air
 	}
 	// It is less and less eager where there is no way.
 	m.failed = min(m.failed+1, mostFailed)
@@ -266,7 +269,7 @@ func breeds(rank int8, pace float64) goal {
 		if o == nil {
 			return false
 		}
-		t.m.mind.mate, t.m.mind.courting, t.m.mind.retry = o.ID, 0, 0
+		t.m.mind.mate, t.m.mind.courting = o.ID, 0
 		return true
 	}, stay: func(t *thought) bool {
 		_, m := t.mob(t.m.mind.mate)
@@ -274,7 +277,13 @@ func breeds(rank int8, pace float64) goal {
 	}, run: func(t *thought) {
 		o, _ := t.mob(t.m.mind.mate)
 		t.lookAtEntity(o, headTurn)
-		t.chase(o, pace, 1)
+		if (t.b.OnGround || t.m.fluids.Water > 0) && t.mayLook() {
+			to := o.Body.Pos
+			if o.ID < t.e.ID {
+				to = plus(to, o.Body.Vel) // it goes first, or both would change places again and again
+			}
+			t.walk(to, pace, 1)
+		}
 		if t.m.mind.courting++; t.m.mind.courting >= needed && between(o.Body.Pos, t.b.Pos) < near {
 			t.plan(deed{do: givesBirth, other: o.ID})
 		}

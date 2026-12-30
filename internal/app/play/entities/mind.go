@@ -18,22 +18,28 @@ type mind struct {
 	way     []geom.BlockPos
 	at      int // place in way
 	pace    float64
-	goal    geom.Vec3 // that way was found for
-	failed  int32     // ways in a row that did not get there
-	refused int32     // one more than its age when it last was not allowed to look for a way
-	toll    int32     // places it looked at for its last way, or would
-	unsure  bool      // whether it may go that way, until others have been asked
+	goal    geom.Vec3     // that way was found for
+	from    geom.BlockPos // where way began
+	failed  int32         // ways in a row that did not get there
+	refused int32         // one more than its age when it last was not allowed to look for a way
+	toll    int32         // places it looked at for its last way, or would
+	unsure  bool          // whether it may go that way, until others have been asked
 	want    steering
 	told    bid       // by its rider
 	tells   bid       // its mount
 	since   uint64    // when it chose way, or stopped
 	origin  geom.Vec3 // where it was when it was looked after last
 	slow    int32     // ticks since then
+	heels   bool      // whether its way leads to whoever holds its lead
 
 	// Where it looks.
 	look    geom.Vec3
 	looking int32 // ticks
 	turn    float32
+	torso   float32 // where its body turns to while it stands, which only its head shows
+	stood   float32 // its yaw when it began to stand
+	facing  float32 // of its head when that last turned
+	steady  int32   // ticks since then, below 0 after a step
 
 	// Whom it has to do with.
 	target entity.ID
@@ -54,6 +60,7 @@ type mind struct {
 	// Seconds and turns that its goals count.
 	watching, calm, courting, retry, rest, chew int32
 	aiming, sighted, strafe                     int32
+	asked                                       int32 // one more than its age when it last looked whether to fight
 	around, back                                bool
 
 	stomps stomping
@@ -183,8 +190,8 @@ func (t *thought) blames(planned int) {
 	}
 }
 
-// odd tells the ticks apart in which goals are not reconsidered.
-func (t *thought) odd() bool { return (t.e.Age+int32(t.e.ID))&1 != 0 }
+// odd tells the ticks apart in which goals are not reconsidered. The first tick of a being is not one of them.
+func (t *thought) odd() bool { return t.e.Age > 0 && (t.e.Age+int32(t.e.ID))&1 != 0 }
 
 func (t *thought) think() {
 	m := t.m
@@ -198,6 +205,7 @@ func (t *thought) think() {
 		x = *m.mind.rule
 	}
 	t.reins()
+	t.heels()
 	t.choose(m.kind.hunts, &m.mind.hunts, x.hunts)
 	t.choose(m.kind.goals, &m.mind.goals, x.goals)
 	t.follow()
@@ -315,9 +323,28 @@ func (t *thought) lookAtEntity(o *entity.Entity, turn float32) {
 	t.lookAt(at, turn)
 }
 
+const (
+	headStirs  = 15 // degrees
+	torsoWaits = 10 // ticks until the body of who stands turns to where its head looks
+	torsoTurns = 10 // ticks that it takes for that
+)
+
+// turnTorso lets the body of a being that stands follow its head.
+func (m *mind) turnTorso(b *entity.Body) {
+	if m.steady < 0 || b.Rot.Yaw != m.stood {
+		m.torso, m.stood, m.facing, m.steady = b.Rot.Yaw, b.Rot.Yaw, b.HeadYaw, 0
+		return
+	}
+	if m.steady++; math.Abs(float64(between180(b.HeadYaw-m.facing))) > headStirs {
+		m.facing, m.steady = b.HeadYaw, 0
+	}
+	aside := mostHeadTurn * (1 - min(max(float32(m.steady-torsoWaits)/torsoTurns, 0), 1))
+	m.torso = b.HeadYaw + min(max(between180(m.torso-b.HeadYaw), -aside), aside)
+}
+
 func (t *thought) turnHead() {
 	b, m := t.b, t.m
-	if m.mind.looking > 0 {
+	if m.mind.turnTorso(b); m.mind.looking > 0 {
 		m.mind.looking--
 		d := geom.Vec3{X: m.mind.look.X - b.Pos.X, Y: m.mind.look.Y - b.Pos.Y - float64(m.eyes), Z: m.mind.look.Z - b.Pos.Z}
 		if math.Abs(d.X) > 1e-5 || math.Abs(d.Z) > 1e-5 {
@@ -325,7 +352,7 @@ func (t *thought) turnHead() {
 		}
 		b.Rot.Pitch = nods(b.Rot.Pitch, pitchTo(d))
 	} else {
-		b.HeadYaw = towards(b.HeadYaw, b.Rot.Yaw, headTurn)
+		b.HeadYaw = towards(b.HeadYaw, m.mind.torso, headTurn)
 		b.Rot.Pitch = nods(b.Rot.Pitch, 0)
 	}
 	if t.walking() {
@@ -338,13 +365,14 @@ func (t *thought) turnHead() {
 func (t *thought) walking() bool { return t.m.mind.at < len(t.m.mind.way) }
 
 func (t *thought) halt() {
-	t.m.mind.way, t.m.mind.at, t.m.mind.since = t.m.mind.way[:0], 0, t.w.s.clock
+	t.m.mind.way, t.m.mind.at, t.m.mind.since, t.m.mind.heels = t.m.mind.way[:0], 0, t.w.s.clock, false
 }
 
 const (
 	visitsPerBlock = 16
 	deepest        = 16 // blocks below a goal in the air at which its ground is looked for
 	mostDrop       = 3
+	hunterFear     = 4 // blocks for each level of difficulty below hard
 )
 
 // Looking for a way costs about as much as the places it looks at.
@@ -398,7 +426,9 @@ func (t *thought) walker() *path.Walker {
 	w := &t.w.who
 	*w = path.Walks(t.legs().Size.Width, t.legs().Size.Height)
 	w.Costs, w.Climb = &t.m.kind.costs, max(w.Climb, t.m.power(&t.w.s.known).step)
-	w.Drop = mostDrop
+	if w.Drop = mostDrop; t.prey() != nil { // it takes a deeper fall that leaves it a third of its health, less on lower levels of difficulty
+		w.Drop += max(int32(t.m.Health-float32(t.m.Value(t.w.s.known.maxHealth))/3)-hunterFear*int32(hard-t.w.room.difficulty), 0)
+	}
 	if f := t.m.kind.tolls; f != nil {
 		w.Costs = f(t.m)
 	}
@@ -437,14 +467,14 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	from := blockAt(geom.Vec3{X: b.Pos.X - corner.X, Y: b.Pos.Y + 0.5, Z: b.Pos.Z - corner.Z})
 	from = f.Surface(from)
 	limit := t.sight()
-	m.way, m.at, m.pace = m.way[:0], 0, pace
+	m.way, m.at, m.pace, m.heels = m.way[:0], 0, pace, false
 	var found bool
 	goal := f.Ground(blockAt(geom.Vec3{X: to.X - corner.X, Y: to.Y, Z: to.Z - corner.Z}), deepest)
 	before := f.Looked
 	m.way, found = f.Find(m.way, who, from, goal, reach, float32(limit), int(limit*visitsPerBlock))
 	m.toll = int32(f.Looked - before)
 	t.w.toll = m.toll
-	m.origin, m.slow, m.goal, m.since, t.looked = b.Pos, 0, to, t.w.s.clock, true
+	m.origin, m.from, m.slow, m.goal, m.since, t.looked = b.Pos, blockAt(b.Pos), 0, to, t.w.s.clock, true
 	return found
 }
 
@@ -468,8 +498,9 @@ func (t *thought) follow() {
 	center := func(p geom.BlockPos) geom.Vec3 {
 		return geom.Vec3{X: float64(p.X) + inset, Y: float64(p.Y), Z: float64(p.Z) + inset}
 	}
-	at := center(next)
-	if math.Abs(b.Pos.X-at.X) < near && math.Abs(b.Pos.Z-at.Z) < near && math.Abs(b.Pos.Y-at.Y) < 1 {
+	at, here := center(next), blockAt(b.Pos)
+	falls := !t.free() && !b.OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 && b.Pos.Y > at.Y && here.X == next.X && here.Z == next.Z // it is past what is below it
+	if falls || math.Abs(b.Pos.X-at.X) < near && math.Abs(b.Pos.Z-at.Z) < near && math.Abs(b.Pos.Y-at.Y) < 1 {
 		if m.at++; !t.walking() {
 			return
 		}
@@ -504,7 +535,11 @@ func (t *thought) place(side, up int32, away *geom.Vec3) (best geom.Vec3, found 
 				d.X, d.Z = -d.X, -d.Z
 			}
 		}
-		p := f.Ground(geom.BlockPos{X: here.X + d.X, Y: here.Y + d.Y, Z: here.Z + d.Z}, 2*up)
+		p := geom.BlockPos{X: here.X + d.X, Y: here.Y + d.Y, Z: here.Z + d.Z}
+		if t.heldFrom(p) {
+			continue
+		}
+		p = f.Ground(p, 2*up)
 		if t.m.kind.skims && f.Kind(p) == path.Lava {
 			p = f.Surface(p)
 		} else if !f.Stands(p) || t.m.kind.costs[f.Kind(p)] != 0 {

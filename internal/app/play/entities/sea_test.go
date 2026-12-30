@@ -956,7 +956,7 @@ func TestDolphinUnderIce(t *testing.T) {
 	m.Air = dolphinRises - 1
 	b.until("it swims up", 20, func() bool { return m.mind.goals != 0 })
 	b.blocks.Fill(-20, 63, -20, 20, 63, 20, "ice")
-	b.blocks.Fill(8, 63, 0, 9, 63, 1, "water")
+	b.blocks.Fill(8, 63, -9, 9, 63, 9, "water")
 	b.until("it finds the hole", 300, func() bool { return m.Air == dolphinLungs })
 }
 

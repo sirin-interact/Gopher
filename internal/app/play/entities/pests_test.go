@@ -809,6 +809,7 @@ func TestEndermenLookAngry(t *testing.T) {
 		z.Still = true
 		for _, by := range []*entity.Entity{p.Entity, zombie} {
 			e, m := b.put("enderman", 0.5, 64, 10.5)
+			b.pass(2)
 			b.Hurt(e, Source{Type: b.Damage("minecraft:mob_attack").Type, By: by, Direct: by}, 1)
 			type phase struct {
 				looks  [2]bool // angry, stared at
@@ -929,6 +930,7 @@ func TestMobsForgetWhomTheyDoNotSee(t *testing.T) {
 		for _, name := range []string{"enderman", "zombie", "spider"} {
 			for _, by := range []*entity.Entity{p.Entity, cow} {
 				e, m := b.put(name, 0.5, 64, 0.5)
+				b.pass(2)
 				b.Hurt(e, Source{Type: b.Damage("minecraft:mob_attack").Type, By: by, Direct: by}, 1)
 				b.until(name+" is after who hit it", 3, func() bool { return m.mind.target == by.ID })
 				equal(t, name+" gives up after", b.until(name+" gives up", 400, func() bool { return m.mind.target == 0 }), 302)
@@ -1186,9 +1188,10 @@ func TestSulfurCubeFollows(t *testing.T) {
 			{"slime ball for a large one", "slime_ball", "", false, false, "", Survival}, {"block for a small one", "dirt", "dirt", true, false, "", Survival},
 			{"block of a spectator", "dirt", "", false, false, "", Spectator}, {"block on the ground that it may not take", "", "dirt", false, false, "minecraft:mob_griefing", Spectator},
 		} {
+			const tries = 8 // some come by chance
 			comes := 0
 			b.rules.off[c.off] = true
-			for range 4 {
+			for range tries {
 				e, m, _ := b.sulfur("", 0.5, 64, 0.5)
 				if c.small {
 					b.SetGrowth(e, -childhood)
@@ -1216,8 +1219,8 @@ func TestSulfurCubeFollows(t *testing.T) {
 				b.Vanish(e)
 			}
 			b.rules.off[c.off] = false
-			if c.comes && comes < 4 || !c.comes && comes == 4 {
-				t.Errorf("%s: %d of 4 came", c.name, comes)
+			if c.comes && comes < tries || !c.comes && comes == tries {
+				t.Errorf("%s: %d of %d came", c.name, comes, tries)
 			}
 		}
 

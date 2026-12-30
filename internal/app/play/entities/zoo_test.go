@@ -8,7 +8,6 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -128,8 +127,8 @@ func (z *zoo) clear() {
 
 const mostGoals = 32 // bits of the lists of running goals
 
-// zooBound are classes that a lead can only drag.
-var zooBound = []string{"Squid", "GlowSquid", "SulfurCube"}
+// zooBound are classes that go only where a lead pulls them.
+var zooBound = []string{"Squid", "GlowSquid", "SulfurCube", "Allay", "HappyGhast"}
 
 func TestEveryMobHasAMind(t *testing.T) {
 	for _, v := range versions {
@@ -169,10 +168,8 @@ func (z *zoo) examine(t *testing.T, kind registry.ID) {
 			t.Errorf("%s has reins that lead nowhere", name)
 		}
 	}
-	if z.canLead(kind) && !slices.Contains(zooBound, info.Class) && !slices.ContainsFunc(k.goals, func(g goal) bool {
-		return strings.Contains(runtime.FuncForPC(reflect.ValueOf(g.begin).Pointer()).Name(), ".heels.")
-	}) {
-		t.Errorf("%s does not follow whoever holds its lead", name)
+	if bound := slices.Contains(zooBound, info.Class); z.canLead(kind) && bound != (k.heels < 0) {
+		t.Errorf("%s follows whoever holds its lead: %v", name, bound)
 	}
 	z.listen(t, kind)
 	if len(k.hunts) > 0 {
@@ -199,9 +196,10 @@ func (z *zoo) listen(t *testing.T, kind registry.ID) {
 			z.SetGrowth(e, -childhood)
 		}
 		for _, sound := range []string{"hurt", "death", "ambient"} {
-			if sound == "ambient" && (z.kinds[kind].calls == 0 || name == "creaking") { // which only calls while it hunts
+			if sound == "ambient" && (z.kinds[kind].calls == 0 || name == "creaking" || name == "turtle" && young) { // a creaking only calls while it hunts
 				continue
 			}
+			m.ground.Supported = true // turtles only call on the ground
 			z.audience.near = nil
 			z.call(e, sound)
 			if x, ok := last[*out.Sound](z.audience.near); !ok || x.ID == registry.None {

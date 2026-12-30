@@ -300,6 +300,7 @@ func (b *lab) pass(n int) {
 	}
 	for range n {
 		b.findEnds(tk)
+		b.tickLeads(tk)
 		m := motion{b.Entities}
 		regions := m.Regions(tk, nil)
 		slices.SortFunc(regions, func(a, b tick.RegionKey) int {
@@ -327,7 +328,6 @@ func (b *lab) pass(n int) {
 		}
 		b.tickPlayers(tk)
 		b.tickRiders(tk)
-		b.tickLeads(tk)
 		b.tickEffects(tk)
 		b.tickNoises(tk)
 		b.tickTraps(tk)

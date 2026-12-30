@@ -127,7 +127,7 @@ const (
 )
 
 func newSulfurCube(all *sulfurTraits) *species {
-	k := &species{voice: "sulfur_cube", loud: 1, diet: "minecraft:sulfur_cube_food", act: sulfurLives}
+	k := &species{voice: "sulfur_cube", loud: 1, diet: "minecraft:sulfur_cube_food", act: sulfurLives, heels: -1}
 	k.nature = func() nature { return &SulfurCube{all: all, block: registry.None, Fuse: -1} }
 	k.hooks = hooks{
 		cube: &cube{}, gentle: true, uses: sulfurUses, shears: sulfurSheared, wards: sulfurWards, moves: sulfurRolls, sound: sulfurVoice,

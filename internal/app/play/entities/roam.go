@@ -53,7 +53,7 @@ func (t *thought) glide(to geom.Vec3, pace float64, reach int32) bool {
 	m, b, k := &t.m.mind, t.b, t.m.kind
 	inset := t.inset() - 0.5
 	goal := blockAt(geom.Vec3{X: to.X - inset, Y: to.Y, Z: to.Z - inset})
-	m.way, m.at, m.pace = m.way[:0], 0, pace
+	m.way, m.at, m.pace, m.heels = m.way[:0], 0, pace, false
 	m.origin, m.slow, m.goal, m.toll, t.looked = b.Pos, 0, to, 0, true
 	if b.Size.Width > bulky || k.roams == passes || t.straight(to) {
 		m.way = append(m.way, goal)
@@ -100,7 +100,7 @@ func (t *thought) openSpot(side, up int32, away *geom.Vec3) (best geom.Vec3, fou
 		}
 		p := geom.BlockPos{X: here.X + d.X, Y: here.Y + d.Y, Z: here.Z + d.Z}
 		switch kind := f.Kind(p); {
-		case kind != wants && (wants != path.Open || kind != path.Walkable):
+		case t.heldFrom(p), kind != wants && (wants != path.Open || kind != path.Walkable):
 			continue
 		case t.straight(middle(p)):
 			return middle(p), true

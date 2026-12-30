@@ -16,6 +16,7 @@ const (
 	turtleBelow    = -2   // from its feet
 	turtleGivesUp  = 1200 // ticks on the way to the water or a nest
 	turtleGrown    = "minecraft:gameplay/turtle_grow"
+	turtleCalls    = 200
 
 	turtleCruise = 0.6
 	turtleCrawl  = 0.5 // most of its pace on land
@@ -40,7 +41,7 @@ func newTurtle() *species {
 		turtlePanics(0, 1.2), turtleLays(1), turtleGoesHome(1), breeds(2, 1), tempted(3, 1.1), turtleSeeksWater(4), stroll(6, 1), watches(7, 6), glances(8),
 	}
 	k.costs[path.Water], k.costs[path.NearWater], k.costs[path.OpenDoor] = 0, 0, -1
-	k.gills, k.grazes, k.act, k.nature = true, false, turtleLives, func() nature { return &Turtle{} }
+	k.gills, k.grazes, k.calls, k.act, k.nature = true, false, turtleCalls, turtleLives, func() nature { return &Turtle{} }
 	k.hooks = hooks{
 		roams: wades, cruise: turtleCruise, sound: turtleSound,
 		spawns: func(w *worker, _ dice, at geom.BlockPos) bool {
@@ -86,7 +87,7 @@ func (x *Turtle) settles(at geom.BlockPos) { x.Home, x.homed = at, true }
 func turtleSound(m *Mob, sound string) (key.Key, float32, float32) {
 	switch sound {
 	case "ambient":
-		if m.fluids.Water > 0 {
+		if m.fluids.Water > 0 || m.Baby() || !m.ground.Supported {
 			return "", 0, 0
 		}
 		return "minecraft:entity.turtle.ambient_land", 1, 1

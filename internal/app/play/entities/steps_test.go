@@ -89,8 +89,8 @@ func TestStepsOnCarpets(t *testing.T) {
 			{"pink_petals", 0, "minecraft:block.grass.step"}, {"leaf_litter", 0, "minecraft:block.grass.step"}, {"snow[layers=4]", 0.375, "minecraft:block.snow.step"}, {"oak_slab", 0.5, "minecraft:block.wood.step"},
 		} {
 			b.place(-2, 64, -2, 2, 64, 2, x.cover)
-			e, _ := b.put("creeper", 0.5, 64+x.high, 0.5)
-			equal(t, x.cover, b.data.Reg[sounds].Key(b.soundOf(b.floorOf(e)).Step), x.want)
+			e, m := b.put("creeper", 0.5, 64+x.high, 0.5)
+			equal(t, x.cover, b.data.Reg[sounds].Key(b.soundOf(b.floorOf(e, m)).Step), x.want)
 			b.exit(e, entity.Discarded)
 		}
 	})
@@ -144,6 +144,20 @@ func TestHoofs(t *testing.T) {
 			equal(t, x.name+" breathes", min(b.heard("minecraft:entity.horse.breathe"), 1), x.sighs)
 			b.exit(e, entity.Discarded)
 		}
+	})
+}
+
+// TestStepsAtAnEdge has a cat whose middle is beside of the bed that carries it.
+func TestStepsAtAnEdge(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.place(-2, 63, -2, 2, 63, 2, "stone")
+		b.place(0, 64, 0, 0, 64, 0, "red_bed[part=foot,facing=east]")
+		b.join("Anna", 5.5, 64, 0.5)
+		b.teach("cat", &species{voice: "cat"})
+		e, m := b.put("cat", 0.5, 64.5625, -0.1)
+		b.pass(3)
+		equal(t, "it stands on the bed", e.Body.Pos.Y > 64.5, true)
+		equal(t, "sound", b.data.Reg[sounds].Key(b.soundOf(b.floorOf(e, m)).Step), key.Key("minecraft:block.wood.step"))
 	})
 }
 

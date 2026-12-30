@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
@@ -42,13 +43,40 @@ func (s *Entities) swing(e *entity.Entity) {
 	s.env.Audience.Watchers(e, &out.Animation{ID: int32(e.ID), Code: out.SwingMain})
 }
 
+const wavesFor = 3 // ticks of a swing, during which the next one does not show
+
+// waves shows the arm of a player who does something that clients do not foresee. They tell no swing of their own then.
+func (s *Entities) waves(p *Player, slot int) {
+	if s.clock < p.waving {
+		return
+	}
+	p.waving = s.clock + wavesFor
+	m := &out.Animation{ID: int32(p.ID), Code: out.SwingMain}
+	if slot == p.slot(true) {
+		m.Code = out.SwingOff
+	}
+	if p.send(m); slices.Contains(s.data.Packets["play.serverbound"], "swing") {
+		s.env.Audience.Watchers(p.Entity, m)
+	}
+}
+
 // strikes is a hit with a mob's own hands, or with what it holds.
 func strikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	o := s.roomOf(e).ents.ByID(d.other)
-	if !alive(o) {
-		return
+	if alive(o) {
+		s.swing(e)
+		s.hits(e, m, o)
 	}
-	s.swing(e)
+}
+
+// mauls is strikes for those that hit with their mouth or claws, which nobody sees.
+func mauls(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	if o := s.roomOf(e).ents.ByID(d.other); alive(o) {
+		s.hits(e, m, o)
+	}
+}
+
+func (s *Entities) hits(e *entity.Entity, m *Mob, o *entity.Entity) {
 	weapon := m.Gear[MainHand]
 	src := Source{Type: s.damageOf(weapon, mobAttack), By: e}
 	if !s.Hurt(o, src, s.sharpened(weapon, o, src, s.hitsFor(e, m, o))) {

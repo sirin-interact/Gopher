@@ -49,13 +49,13 @@ func (t *thought) tramps() {
 	} else {
 		m.went -= math.Floor(m.went)
 	}
-	if _, far := t.nearest(); far < sq(int32(soundReach*max(t.w.s.footfall(t.e, m).loud, 1))) {
+	if t.heard(t.w.s.footfall(t.e, m).loud) {
 		t.plan(deed{do: isHeard})
 	}
 }
 
 func isHeard(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	f, floor := s.footfall(e, m), s.floorOf(e)
+	f, floor := s.footfall(e, m), s.floorOf(e, m)
 	if f.loud == 0 {
 		return
 	}
@@ -91,9 +91,13 @@ func (s *Entities) trots(e *entity.Entity, x *Steed) bool {
 	return true
 }
 
-// floorOf returns the block whose steps are heard below a being. What is thinner than a sole does not count.
-func (s *Entities) floorOf(e *entity.Entity) registry.State {
-	below, _ := s.roomOf(e).Blocks.Get(trodden(e.Body.Pos))
+// floorOf returns the block whose steps are heard below a being. What is thinner than a sole does not count, and at an edge it is what carries it.
+func (s *Entities) floorOf(e *entity.Entity, m *Mob) registry.State {
+	at := trodden(e.Body.Pos)
+	if m.ground.Supported {
+		at.X, at.Z = m.ground.Support.X, m.ground.Support.Z
+	}
+	below, _ := s.roomOf(e).Blocks.Get(at)
 	return below
 }
 

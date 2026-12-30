@@ -1239,6 +1239,34 @@ func (b *lab) hives() *testHives {
 	return h
 }
 
+// TestHowSoonBeesAreAtHome has a new bee 2 blocks away from its hive. On the official server it gets in in its 3rd or 4th tick.
+func TestHowSoonBeesAreAtHome(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		h, hive := b.hives(), geom.BlockPos{X: 12, Y: 65}
+		b.join("Anna", 20.5, 64, 20.5)
+		b.place(12, 65, 0, 12, 65, 0, "beehive")
+		for _, want := range []int{3, 4, 3} {
+			if b.NewID()%2 != entity.ID(want%2) { // those with even numbers look for it in their 3rd tick
+				b.NewID()
+			}
+			e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:bee").PutBool("HasNectar", true).Put("hive_pos", []int32{12, 65, 0}).Put("Pos", doubles(geom.Vec3{X: 10.5, Y: 65.2, Z: 0.5})))
+			if err == nil {
+				err = b.Enter(e, b.level)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			ticks := 0
+			for ; alive(e) && ticks < 20; ticks++ {
+				b.pass(1)
+			}
+			equal(t, "ticks until it is at home", ticks, want)
+			equal(t, "bees at home", len(h.guests[hive]), 1)
+			delete(h.guests, hive)
+		}
+	})
+}
+
 func TestBeesMakeHoney(t *testing.T) {
 	for _, v := range versions {
 		t.Run(v, func(t *testing.T) {
@@ -2016,6 +2044,11 @@ func TestAllaysHelp(t *testing.T) {
 		b.until("it has found one", 600, func() bool { return b.Bag(e).Get(0).Count > 0 })
 		equal(t, "bag", b.Bag(e).Get(0), b.stack("cobblestone", 40))
 		equal(t, "one is left", alive(first) != alive(second), true)
+		left := first
+		if !alive(left) {
+			left = second
+		}
+		b.setPlace(left, geom.Vec3{X: 0.5, Y: 64, Z: 0.5 + 3*allaySeeks}, geom.Rot{}) // or it takes that along
 		b.skyTwice(e)
 		b.until("it brings it", 600, func() bool { return b.Bag(e).Get(0).Count == 0 })
 		thrown := b.skyLoose()[len(b.skyLoose())-1]
@@ -2031,6 +2064,7 @@ func TestAllaysHelp(t *testing.T) {
 		b.pass(allayRests - 4)
 		equal(t, "rests", b.Bag(e).Get(0).Count, int32(0))
 		equal(t, "others", alive(dirt) && alive(far), true)
+		b.setPlace(left, geom.Vec3{X: 10.5, Y: 64, Z: 0.5}, geom.Rot{})
 		b.until("it has found the other", 900, func() bool { return b.Bag(e).Get(0).Count > 0 })
 
 		b.Bag(e).Set(0, b.stack("cobblestone", 40))
@@ -2537,7 +2571,7 @@ func TestHappyGhastsReturn(t *testing.T) {
 	x := m.Nature.(*HappyGhast)
 	x.Home, x.Lives = geom.BlockPos{Y: 66}, true
 	b.setPlace(e, geom.Vec3{X: happyRoam + 6, Y: 66, Z: 0.5}, geom.Rot{})
-	b.until("it flies", 2000, func() bool { return m.mind.goals&(1<<4) != 0 })
+	b.until("it flies", 2000, func() bool { return m.mind.goals&(1<<3) != 0 })
 	equal(t, "back home", m.mind.goal, middle(x.Home))
 	equal(t, "home", x.Home, geom.BlockPos{Y: 66})
 }
@@ -2581,6 +2615,32 @@ func TestSkiesStayLow(t *testing.T) {
 			t.Errorf("a %s wants to be %.1f blocks above the ground", name, top)
 		}
 	}
+}
+
+// TestFliersGetStraightDown has places and an item right below those that fly, where walkers would only have to fall.
+func TestFliersGetStraightDown(t *testing.T) {
+	inEverySky(t, "bee", func(t *testing.T, b *lab, _ *testSky) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for i, name := range []string{"bee", "allay", "vex"} {
+			if !b.has(key.MC(name)) {
+				continue
+			}
+			to := geom.Vec3{X: 8.5 + 8*float64(i), Y: 64, Z: 0.5}
+			e, m := b.put(name, to.X, 72, to.Z)
+			k := *m.kind
+			k.goals, k.hunts = []goal{{uses: walks, begin: func(t *thought) bool { return t.walk(to, 1, 0) }, stay: walking, end: halts}}, nil
+			m.kind = &k
+			b.until("the "+name+" is down", 100, func() bool { return e.Body.Pos.Y < 65 })
+			b.exit(e, entity.Discarded)
+		}
+		if b.has(key.MC("allay")) {
+			e, _, _ := b.skyHelper(p, "cobblestone")
+			at := geom.Vec3{X: 0.5, Y: 64, Z: 8.5}
+			b.setPlace(e, geom.Vec3{X: at.X, Y: 70, Z: at.Z}, geom.Rot{})
+			b.DropItem(b.level, at, geom.Vec3{}, b.stack("cobblestone", 1), 0)
+			b.until("the allay has the item", 150, func() bool { return b.Bag(e).Get(0).Count > 0 })
+		}
+	})
 }
 
 func TestSpeedOfHappyGhasts(t *testing.T) {
@@ -2939,7 +2999,7 @@ func TestGhastlings(t *testing.T) {
 
 		b.setPlace(e, geom.Vec3{X: 14.5, Y: 66, Z: 0.5}, geom.Rot{})
 		b.until("it comes", 600, func() bool { return between(e.Body.Pos, p.Body.Pos) < 6*6 })
-		b.until("it stays there", 2*happyBoredom, func() bool { return !m.kind.goals[3].stay(b.skyThought(e)) })
+		b.until("it stays there", 2*happyBoredom, func() bool { return !m.kind.goals[2].stay(b.skyThought(e)) })
 		x := m.Nature.(*HappyGhast)
 		b.setPlace(p.Entity, geom.Vec3{X: 300, Y: 64}, geom.Rot{})
 		b.join("Ben", e.Body.Pos.X+40, 64, 0.5)

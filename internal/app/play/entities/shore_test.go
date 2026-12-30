@@ -1203,7 +1203,7 @@ func TestShoreVoices(t *testing.T) {
 			}},
 			{"tadpole", "tadpole.flop", sourceNeutral, 1, false, false, func(e *entity.Entity, m *Mob) { tadpoleFlops(b.Entities, e, m, nil) }},
 			{"tadpole", "tadpole.grow_up", sourceNeutral, 0.15, true, false, func(e *entity.Entity, m *Mob) { tadpoleTurns(b.Entities, e, m, nil) }},
-			{"turtle", "turtle.ambient_land", sourceNeutral, 1, false, false, func(e *entity.Entity, m *Mob) { b.call(e, "ambient") }},
+			{"turtle", "turtle.ambient_land", sourceNeutral, 1, false, false, func(e *entity.Entity, m *Mob) { m.ground.Supported = true; b.call(e, "ambient") }},
 		} {
 			for _, silent := range []bool{false, true} {
 				e, m := b.put(c.mob, 0.5, 64, 0.5)
@@ -1268,13 +1268,20 @@ func TestTurtleScute(t *testing.T) {
 	})
 }
 
-func TestTurtleIsQuietInTheWater(t *testing.T) {
+func TestWhereTurtlesCall(t *testing.T) {
 	m := &Mob{}
-	name, _, _ := turtleSound(m, "ambient")
-	equal(t, "on land", name, "minecraft:entity.turtle.ambient_land")
-	m.fluids.Water = 1
-	name, _, _ = turtleSound(m, "ambient")
-	equal(t, "in the water", name, "")
+	for _, x := range []struct {
+		where  string
+		change func()
+		want   key.Key
+	}{
+		{"in the air", func() {}, ""}, {"on land", func() { m.ground.Supported = true }, "minecraft:entity.turtle.ambient_land"},
+		{"at the bottom of the water", func() { m.fluids.Water = 1 }, ""}, {"young", func() { m.fluids.Water, m.Growth = 0, -1 }, ""},
+	} {
+		x.change()
+		name, _, _ := turtleSound(m, "ambient")
+		equal(t, x.where, name, x.want)
+	}
 }
 
 func TestTurtlePanicsToWater(t *testing.T) {

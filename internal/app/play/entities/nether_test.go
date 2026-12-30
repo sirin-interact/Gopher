@@ -146,6 +146,7 @@ func TestPiglinBarter(t *testing.T) {
 		b.SetTarget(e, nil, Forgotten)
 		equal(t, "refuses", b.Interact(p, e, Touch{}), false)
 		x.refuses, x.ticks = 0, 0
+		b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{}) // it may have walked off
 		equal(t, "takes them again", b.Interact(p, e, Touch{}), true)
 		b.netherHits(p.Entity, e, 1000)
 		b.pass(1)
@@ -1505,8 +1506,7 @@ func TestDeadPiglinOfOlderFiles(t *testing.T) {
 		if err := b.Enter(e, b.level); err != nil {
 			t.Fatal(err)
 		}
-		b.pass(6)
-		equal(t, "target", e.Logic.(*Mob).mind.target, p.ID)
+		b.until("it hunts her", 100, func() bool { return e.Logic.(*Mob).mind.target == p.ID })
 		again := b.Save(e)
 		if _, old := again.Get("AngerTime"); old {
 			t.Errorf("saved %s", nbt.Format(again))

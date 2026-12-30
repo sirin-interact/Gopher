@@ -100,6 +100,7 @@ func TestSavedVillagers(t *testing.T) {
 	b.pass(stockEvery + 1)
 	x := again.Logic.(*Mob).Nature.(*Villager)
 	equal(t, "sold out for the rest of the day", x.Trader.Offers[0].SoldOut(), true)
+	b.setPlace(again, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, again.Body.Rot)
 	equal(t, "opens", b.Interact(p, again, Touch{}), true)
 	equal(t, "shows its levels", shop.trader.Villager, true)
 }

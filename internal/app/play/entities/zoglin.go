@@ -24,7 +24,7 @@ type Zoglin struct {
 
 func zoglins(lore *netherLore) *species {
 	k := monster("zoglin", []goal{strikesBack(1, false), huntsAny(2, 2*huntOdds, &lore.everyone, nil), huntsPlayers(2, nil)},
-		[]goal{fights(2, 1, nil), zoglinHatesStands(3), heels(4, 1), netherRoams(5, 0.4)})
+		[]goal{fights(2, 1, nil), zoglinHatesStands(3), netherRoams(5, 0.4)})
 	k.gills = true
 	k.nature = func() nature { return &Zoglin{} }
 	k.act = livesAsZoglin

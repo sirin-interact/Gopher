@@ -117,7 +117,9 @@ func TestTrading(t *testing.T) {
 func TestVillagersTakeUpWork(t *testing.T) {
 	b := newMeadow(t, nil)
 	_, m := b.put("villager", 0.5, 64, 0.5)
-	x := m.Nature.(*Villager)
+	x, k := m.Nature.(*Villager), *m.kind
+	k.goals = nil // they might stroll out of reach
+	m.kind = &k
 	x.Job = b.data.ID(professions, noJob)
 	b.pass(jobEvery * 2)
 	equal(t, "without a workplace", x.Job, b.data.ID(professions, noJob))
@@ -126,6 +128,7 @@ func TestVillagersTakeUpWork(t *testing.T) {
 	equal(t, "with one", x.Job, b.data.ID(professions, "minecraft:farmer"))
 	_, other := b.put("villager", 3.5, 64, 0.5)
 	y := other.Nature.(*Villager)
+	other.kind = &k
 	y.Job = b.data.ID(professions, noJob)
 	b.pass(jobEvery + 1)
 	equal(t, "a second one at the same place", y.Job, b.data.ID(professions, noJob))
@@ -155,7 +158,9 @@ func TestOthersDecideAboutTrades(t *testing.T) {
 	b := newMeadow(t, func(e *Env) { e.Loot, e.Sky, e.Listener = tables, sky, g })
 	tables.b, g.job = b, b.data.ID(professions, "minecraft:fisherman")
 	e, m := b.put("villager", 0.5, 64, 0.5)
-	x := m.Nature.(*Villager)
+	x, k := m.Nature.(*Villager), *m.kind
+	k.goals = nil // it might stroll out of reach
+	m.kind = &k
 	x.Job = b.data.ID(professions, noJob)
 	b.blocks.Put(2, 64, 0, "composter")
 	b.pass(jobEvery * 2)

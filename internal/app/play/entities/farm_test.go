@@ -1545,6 +1545,10 @@ func TestSnifferDigs(t *testing.T) {
 			if now := e.Meta[slot]; now != states[len(states)-1] && now != any(uint8(snifferScents)) {
 				states = append(states, now)
 			}
+			if now := len(states) - 1; states[now] == any(uint8(snifferIdles)) && !slices.Contains(states, any(uint8(snifferDigs))) {
+				states = states[now:] // it has found no place to dig
+				b.quiet()
+			}
 			return len(states) > 2 && states[len(states)-1] == any(uint8(snifferIdles))
 		})
 		want := []snifferState{snifferIdles, snifferSniffs, snifferLooksFor, snifferDigs, snifferRises, snifferHappy, snifferIdles}
