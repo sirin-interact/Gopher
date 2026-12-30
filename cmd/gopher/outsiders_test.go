@@ -369,6 +369,9 @@ func (e *outsider) expelled(b bot, why string) {
 }
 
 func tryBans(e *outsider) {
+	if strings.Contains(e.output(), "Failed to download dependency") {
+		e.Skip("the place that has the rest of the plugin does not give it away at the moment")
+	}
 	e.begin()
 	e.alice.runs("ban Bob stealing_diamonds")
 	e.expelled(e.bob, "stealing_diamonds")
