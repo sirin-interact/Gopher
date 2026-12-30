@@ -24,7 +24,7 @@ func (s *Service) Ahead(_ *tick.Tick, worker, item int) {
 
 func (p *Player) stroll(worker int) (x stroll) {
 	p.walk.begin(p)
-	list, n := p.inbox.take(), 0
+	list, n := p.hear(), 0
 	for ; n < len(list); n++ {
 		ok, crosses := p.quietly(worker, list[n])
 		if !ok {

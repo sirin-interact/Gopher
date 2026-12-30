@@ -510,11 +510,12 @@ func TestJoinOrder(t *testing.T) {
 		{"no position", "no position yet", kind(&out.Position{})},
 		{"no event", "no word that chunks will follow", kind(&out.Event{})},
 		{"no center", "before the center of the view", kind(&out.Center{})},
-		{"no batch", "outside of a batch", kind(&out.BatchStart{})},
+		{"no batch", "no batch is open", kind(&out.BatchStart{})},
+		{"hasty", "before the client has said anything", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			conn := dial(t, mini.Options{Threshold: 256, Drop: c.drop})
+			conn := dial(t, mini.Options{Threshold: 256, Drop: c.drop, Hasty: c.drop == nil})
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
 			b, err := game.Join(ctx, conn, client.Options{Name: "Steve", Host: "localhost:25565"})

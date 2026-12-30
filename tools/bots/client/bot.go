@@ -303,6 +303,10 @@ func (b *Bot) flush() error {
 	b.sending.Lock()
 	defer b.sending.Unlock()
 	b.mu.Lock()
+	if b.joined && !b.awake {
+		b.mu.Unlock()
+		return nil // the next tick sends it
+	}
 	frames := b.out
 	b.out = b.spare[:0]
 	b.mu.Unlock()
@@ -381,6 +385,7 @@ func (b *Bot) tick(ctx context.Context) {
 			b.move()
 			b.dig()
 			b.send("client_tick_end", nil)
+			b.awake = true
 			b.wake()
 		}
 		b.mu.Unlock()

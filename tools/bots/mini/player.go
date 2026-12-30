@@ -61,6 +61,7 @@ type Player struct {
 	moved   bool  // since the last tick of the client
 	moving  int32 // teleport that the client has not confirmed yet, 0 for none
 	follows bool  // the next packet has the position that belongs to the answer to a teleport
+	greeted bool  // the client has said something, so it can answer batches of chunks
 	failed  error
 }
 
@@ -140,7 +141,9 @@ func (p *Player) join() error {
 		}
 	}
 	p.sendInventory()
-	p.sendChunks()
+	if p.greeted = s.Hasty; p.greeted {
+		p.sendChunks()
+	}
 	return p.failed
 }
 
@@ -185,6 +188,10 @@ func (p *Player) leave() {
 }
 
 func (p *Player) handle(ctx context.Context, m in.Message) error {
+	if !p.greeted {
+		p.greeted = true
+		p.sendChunks()
+	}
 	s := p.server
 	if p.follows {
 		p.follows = false
