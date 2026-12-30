@@ -347,9 +347,9 @@ func (s *Entities) ClearEffects(e *entity.Entity, why Dose) bool {
 	if l == nil || len(l.ailments) == 0 {
 		return false
 	}
-	cleared, lived := false, alive(e)
+	cleared := false
 	for _, x := range l.Effects() {
-		if lived && !alive(e) {
+		if !alive(e) && !isPlayer(e) {
 			return cleared
 		}
 		_, ok := s.env.Listener.Afflicting(e, x, Effect{ID: x.ID}, Affliction{Why: why, Clear: true}, true)

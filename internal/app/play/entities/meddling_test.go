@@ -499,6 +499,7 @@ func TestTakenAwayWhileItsEffectsEnd(t *testing.T) {
 	equal(t, "effects that end, as others hear", x.asks, 1)
 	b.RemoveEffect(e, b.data.ID(effectTypes, "minecraft:luck"), ByMilk)
 	b.RemoveEffect(e, b.data.ID(effectTypes, "minecraft:strength"), ByMilk)
+	b.ClearEffects(e, ByMilk)
 	equal(t, "effects that end after it has gone", x.asks, 1)
 
 	e, _ = b.put("cow", 0.5, 64, 0.5)
