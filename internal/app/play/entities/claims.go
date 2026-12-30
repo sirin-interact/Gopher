@@ -81,6 +81,9 @@ func (v *villageLife) claims(t *thought, x *Villager) {
 		return
 	}
 	late := x.late(t)
+	if late {
+		x.shut[claimHome] = append(x.shut[claimHome], x.claims[claimHome].Pos)
+	}
 	for kind, at := range x.claims {
 		if at.Dim == "" {
 			continue

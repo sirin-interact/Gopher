@@ -529,6 +529,12 @@ func TestVillagersForgetWhatIsOutOfReach(t *testing.T) {
 		"far away":           func(b *lab) Spot { return Spot{b.level.Dim.Key, geom.BlockPos{X: 900, Y: 64, Z: 3}} },
 		"in another land":    func(*lab) Spot { return Spot{"minecraft:the_nether", geom.BlockPos{X: 6, Y: 64, Z: 4}} },
 		"on top of a pillar": func(b *lab) Spot { return Spot{b.level.Dim.Key, geom.BlockPos{X: 20, Y: 68, Z: 4}} },
+		"behind a wall": func(b *lab) Spot {
+			b.place(-21, 64, 2, -19, 67, 5, "stone")
+			b.place(-20, 64, 3, -20, 66, 4, "air")
+			b.villageBed(-20, 64, 4)
+			return Spot{b.level.Dim.Key, geom.BlockPos{X: -20, Y: 64, Z: 4}}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
