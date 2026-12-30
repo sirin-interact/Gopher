@@ -67,6 +67,8 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Statistic;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarFlag;
 import org.bukkit.boss.BarStyle;
@@ -337,6 +339,41 @@ final class PlayerChecks {
         alice.setHealthScaled(false);
         alice.setSleepingIgnored(true);
         holds(alice.isSleepingIgnored(), "need not sleep");
+    }
+
+    public static void readingSeveralPlayerAttributes() {
+        Player first = player("Alice");
+        Player second = player("Scout");
+        Player third = player("Ranger");
+        Player fourth = player("Warden");
+        try {
+            Attribute type = Attribute.ATTACK_DAMAGE;
+            fourth.getAttribute(type).setBaseValue(6);
+            List<Integer> calls = core.record();
+            first.getAttribute(type);
+            second.getAttribute(type);
+            first.getAttribute(type);
+            same(List.of(243, 243), calls);
+            third.getAttribute(type);
+            same(6.0, fourth.getAttribute(type).getValue());
+            same(List.of(243, 243, 130), calls);
+
+            fourth.getAttribute(type).addTransientModifier(new AttributeModifier(
+                    new NamespacedKey("checks", "damage"), 2, AttributeModifier.Operation.ADD_NUMBER));
+            first.getAttribute(type);
+            third.getAttribute(type);
+            second.getAttribute(type);
+            same(8.0, fourth.getAttribute(type).getValue());
+            same(1, fourth.getAttribute(type).getModifiers().size());
+            same(1.0, fourth.getAttribute(Attribute.ARMOR).getValue());
+            core.quit(fourth.getEntityId());
+            fourth = player("Warden");
+            same(1.0, fourth.getAttribute(type).getValue());
+        } finally {
+            core.quit(second.getEntityId());
+            core.quit(third.getEntityId());
+            core.quit(fourth.getEntityId());
+        }
     }
 
     public static void readingSeveralLocations() {

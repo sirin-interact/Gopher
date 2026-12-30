@@ -96,6 +96,8 @@ type Visit interface {
 	// Prepare runs on a goroutine of its own once the client knows the data of the server, and takes as long as it likes.
 	// The client goes on to the play state when it returns nil.
 	Prepare(context.Context, Player) error
+	// Rules returns those that the player has to agree to before that, an empty text for none. usual are those of the owner. It may wait.
+	Rules(ctx context.Context, who Player, usual string) string
 	// Hear gets what the client says meanwhile, on the goroutine of the connection. It must not wait.
 	Hear(in.Message)
 	// Over comes at the end, after Prepare. The error is nil when the player is about to join.

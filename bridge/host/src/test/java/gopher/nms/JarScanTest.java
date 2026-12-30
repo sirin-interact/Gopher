@@ -150,7 +150,8 @@ class JarScanTest {
     /** Libraries for scoreboards and holograms do it like this, so that they fit many versions. */
     @Test
     void findsWhoLooksForClassesByName() throws IOException {
-        for (String text : new String[] {"net.minecraft", "net.minecraft.network.protocol.Packet", "com{}github{}retrooper"}) {
+        for (String text : new String[] {"net.minecraft", "net.minecraft.network.protocol.Packet", "com{}github{}retrooper",
+            "org{}postgresql:postgresql:42{}7{}15|fr{}skytasul:glowingentities:2{}1{}0"}) {
             JarScan scan = scan("name: New", reader("some.board.Reflection", text));
             assertTrue(scan.isCurious() && !scan.isLinked(), text);
         }

@@ -41,23 +41,37 @@ public class ModuleLoader extends URLClassLoader {
         super(name, files, parent, handlers);
     }
 
+    /** Whether anything may have to change in the class. */
+    protected boolean concerns(String name) {
+        return true;
+    }
+
+    protected InputStream read(URL file) throws IOException {
+        URLConnection connection = file.openConnection();
+        connection.setUseCaches(false); // the plugin may want to delete the jar
+        return connection.getInputStream();
+    }
+
+    protected byte[] adapt(byte[] classFile, ClassHierarchyResolver hierarchy) {
+        return Relinker.withHandles(classFile, hierarchy);
+    }
+
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
+        if (!concerns(name)) {
+            return super.findClass(name);
+        }
         URL file = findResource(name.replace('.', '/') + ".class");
         if (file == null) {
             throw new ClassNotFoundException(name);
         }
         byte[] classFile;
-        try {
-            URLConnection connection = file.openConnection();
-            connection.setUseCaches(false); // the plugin may want to delete the jar
-            try (InputStream in = connection.getInputStream()) {
-                classFile = in.readAllBytes();
-            }
+        try (InputStream in = read(file)) {
+            classFile = in.readAllBytes();
         } catch (IOException e) {
             return super.findClass(name); // the plugin has deleted the jar, which Java still has open
         }
-        byte[] changed = Relinker.withHandles(classFile, KNOWN.orElse(ClassHierarchyResolver.ofResourceParsing(this))
+        byte[] changed = adapt(classFile, KNOWN.orElse(ClassHierarchyResolver.ofResourceParsing(this))
                 .orElse(type -> ClassHierarchyResolver.ClassHierarchyInfo.ofClass(ConstantDescs.CD_Object)));
         if (changed == classFile) {
             return super.findClass(name);

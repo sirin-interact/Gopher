@@ -216,9 +216,10 @@ func (d *door) Receive(port.Guest, bool) port.Visit { return passing{} }
 
 type passing struct{}
 
-func (passing) Prepare(context.Context, port.Player) error { return nil }
-func (passing) Hear(in.Message)                            {}
-func (passing) Over(error)                                 {}
+func (passing) Prepare(context.Context, port.Player) error                  { return nil }
+func (passing) Hear(in.Message)                                             {}
+func (passing) Rules(_ context.Context, _ port.Player, usual string) string { return usual }
+func (passing) Over(error)                                                  {}
 
 func start(t testing.TB, n *Network, d port.Door) (stop func()) {
 	t.Helper()

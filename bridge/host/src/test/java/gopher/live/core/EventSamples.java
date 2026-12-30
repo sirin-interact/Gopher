@@ -287,6 +287,7 @@ public final class EventSamples {
             case "group" -> "gopher:test";
             case "kind" -> "minecraft:mined";
             case "job" -> "minecraft:farmer";
+            case "names", "what" -> "minecraft:igloo";
             case "name" -> "minecraft:stone";
             case "id" -> "gopher:test";
             default -> name;

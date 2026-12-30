@@ -84,6 +84,8 @@ type Listener interface {
 	Offering(from, to Place, pull bool, barred *uint64)
 	// Advancing is asked before a jukebox trades its record for the one in a slot of the chest above.
 	Advancing(at, list Place, slot int, next, now item.Stack) bool
+	// Lifted tells that a geyser throws somebody up from where it leaves the water, when Wants has Geysers. gain is what it adds to the speed.
+	Lifted(at Place, e *entity.Entity, from geom.Vec3, gain float64)
 	// Collecting is asked before a hopper takes an item from the ground.
 	Collecting(at Place, dropped *entity.Entity) bool
 
@@ -165,6 +167,7 @@ const (
 	Transfers
 	Searches
 	Offers
+	Geysers
 )
 
 // Reason says how a block turns into another one.
@@ -263,6 +266,7 @@ func (Quiet) Triggering(*entity.Entity, Place) bool                          { r
 func (Quiet) Transferring(Place, Place, *item.Stack, bool) bool              { return true }
 func (Quiet) Searching(Place, *Place, bool, bool) ([]Inventory, bool)        { return nil, false }
 func (Quiet) Offering(_, _ Place, _ bool, _ *uint64)                         {}
+func (Quiet) Lifted(Place, *entity.Entity, geom.Vec3, float64)               {}
 func (Quiet) Advancing(_, _ Place, _ int, _, _ item.Stack) bool              { return true }
 func (Quiet) Collecting(Place, *entity.Entity) bool                          { return true }
 func (Quiet) Cooking(Place, item.Stack, *item.Stack, key.Key) bool           { return true }
