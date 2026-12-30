@@ -30,7 +30,7 @@ var (
 	// ErrEULA means that the operator has not accepted the Minecraft EULA.
 	ErrEULA = errors.New("the Minecraft EULA is not accepted")
 	// ErrClosed means that the helper was closed.
-	ErrClosed = errors.New("the helper is closed")
+	ErrClosed = fmt.Errorf("the helper is closed: %w", port.ErrStops)
 	// ErrNoWorld means that terrain was asked for before Open.
 	ErrNoWorld = errors.New("no world is open")
 )
