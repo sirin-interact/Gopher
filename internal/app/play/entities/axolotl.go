@@ -180,17 +180,20 @@ func axolotlBreathes(t *thought) bool {
 // axolotlBottles are the bottles that give axolotls air when they break.
 func axolotlBottles(about *shoreline) map[string]*flight {
 	all, some := newFlights(), map[string]*flight{}
-	for _, class := range [...]string{"ThrownSplashPotion", "ThrownLingeringPotion"} {
-		f := all[class]
-		lands := f.lands
-		f.lands = func(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
-			if id := s.axolotlPotion(x.Item); id != registry.None && contains(about.quench, id) {
-				s.axolotlsDrink(e)
-			}
-			lands(s, e, x, victim)
+	parched := func(s *Entities, e *entity.Entity, x *Projectile) []*entity.Entity {
+		if id := s.axolotlPotion(x.Item); id != registry.None && contains(about.quench, id) {
+			return s.axolotlsNear(e)
 		}
-		some[class] = f
+		return nil
 	}
+	splash, lingering := all["ThrownSplashPotion"], all["ThrownLingeringPotion"]
+	splash.wets = parched
+	lands := lingering.lands
+	lingering.lands = func(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
+		s.axolotlsDrink(s.roomOf(e), parched(s, e, x))
+		lands(s, e, x, victim)
+	}
+	some["ThrownSplashPotion"], some["ThrownLingeringPotion"] = splash, lingering
 	return some
 }
 
@@ -203,15 +206,26 @@ func (s *Entities) axolotlPotion(st item.Stack) registry.ID {
 	return s.data.ID(potions, canonical(name))
 }
 
-func (s *Entities) axolotlsDrink(bottle *entity.Entity) {
+func (s *Entities) axolotlsNear(bottle *entity.Entity) (list []*entity.Entity) {
 	s.roomOf(bottle).ents.InBox(entity.Grow(bottle.Body.Box(), splashSide, splashUp, splashSide), func(o *entity.Entity) bool {
 		if m, ok := o.Logic.(*Mob); ok && !m.Dead() && between(o.Body.Pos, bottle.Body.Pos) < splashReach {
 			if _, ok := m.Nature.(*Axolotl); ok {
-				s.setAir(o, &m.Living, min(m.Air+axolotlDrink, axolotlMostAir(m)))
+				list = append(list, o)
 			}
 		}
 		return true
 	})
+	return list
+}
+
+func (s *Entities) axolotlsDrink(r *room, list []*entity.Entity) {
+	for _, o := range list {
+		if m, ok := o.Logic.(*Mob); ok && s.in(r, o) {
+			if _, ok := m.Nature.(*Axolotl); ok {
+				s.setAir(o, &m.Living, min(m.Air+axolotlDrink, axolotlMostAir(m)))
+			}
+		}
+	}
 }
 
 func axolotlSeeksWater(rank int8) goal {

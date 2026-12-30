@@ -671,7 +671,7 @@ func TestSnowGolemMelts(t *testing.T) {
 		}
 		b := newGolemField(t, v, &testSky{}, "minecraft:plains")
 		e, m := b.put("snow_golem", 0.5, 64, 0.5)
-		b.douse(b.rooms[0], []Splash{{Entity: e}}, b.Damage(magic))
+		b.douse(b.rooms[0], e, &Projectile{flight: &flight{}}, []Splash{{Entity: e}}, b.Damage(magic))
 		equal(t, "a splash of water hurts", m.Health < 4, true)
 		m.pause = 0
 		b.SetHealth(e, 4)

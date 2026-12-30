@@ -181,7 +181,7 @@ func shootsBolt(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 			s.play(e, "minecraft:item.crossbow.shoot", 1, pitch, true)
 		}
 	}
-	left, broke := s.wornDown(s.withPart(st, loadedPart, nbt.NewList(nbt.CompoundKind)), wear)
+	left, broke := s.scuffed(e, s.withPart(st, loadedPart, nbt.NewList(nbt.CompoundKind)), wear)
 	if broke {
 		s.shatter(e, MainHand)
 	}

@@ -303,6 +303,12 @@ const (
 	KindBellHums                Kind = 588
 	KindBellReveals             Kind = 589
 	KindDragonEgg               Kind = 590
+	KindClash                   Kind = 591
+	KindLands                   Kind = 592
+	KindEffectWorks             Kind = 593
+	KindItemScuffs              Kind = 594
+	KindWaterSplash             Kind = 595
+	KindTradeQuote              Kind = 596
 	KindRaidCalled              Kind = 530
 	KindRaidWave                Kind = 531
 	KindRaidDecided             Kind = 532
@@ -3285,6 +3291,64 @@ type DragonEgg struct { // event 590
 }
 
 func (*DragonEgg) Kind() Kind { return KindDragonEgg }
+
+type Clash struct { // event 591
+	Cancel
+	ID    int32
+	Other int32
+}
+
+func (*Clash) Kind() Kind { return KindClash }
+
+type Lands struct { // event 592
+	Cancel
+	ID     int32
+	W      int32
+	Block  geom.BlockPos
+	Fallen float64 // mut
+}
+
+func (*Lands) Kind() Kind { return KindLands }
+
+type EffectWorks struct { // event 593
+	Cancel
+	ID     int32
+	Effect int32
+	Level  int32
+}
+
+func (*EffectWorks) Kind() Kind { return KindEffectWorks }
+
+type ItemScuffs struct { // event 594
+	Cancel
+	ID     int32
+	It     item.Stack
+	Points int32 // mut
+}
+
+func (*ItemScuffs) Kind() Kind { return KindItemScuffs }
+
+type WaterSplash struct { // event 595
+	Cancel
+	ID       int32
+	Struck   int32
+	Block    geom.BlockPos
+	Face     uint8
+	Hurts    []int32 // mut
+	Wets     []int32 // mut
+	Quenches []int32 // mut
+}
+
+func (*WaterSplash) Kind() Kind { return KindWaterSplash }
+
+type TradeQuote struct { // event 596
+	P     int32
+	View  int32
+	Offer int32
+	Gives item.Stack
+}
+
+func (*TradeQuote) Kind() Kind { return KindTradeQuote }
 
 type RaidCalled struct { // event 530
 	Cancel
