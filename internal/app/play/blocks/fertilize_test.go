@@ -261,7 +261,7 @@ func TestSpeciesOfFeatures(t *testing.T) {
 	}
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		for _, f := range Plants(d) {
-			if speciesOf(f) == 0 && f != "minecraft:oak" {
+			if speciesOf(f) == 0 && f != "minecraft:oak" && f != "minecraft:oak_bees_005" {
 				t.Errorf("%s has no species", f)
 			}
 		}
