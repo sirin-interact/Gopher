@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -353,4 +354,51 @@ func TestBoatsAreUsedUp(t *testing.T) {
 	x.kills = true
 	equal(t, "somebody dead places one", b.UseItem(p, false), false)
 	b.only("Boat")
+}
+
+// avenger kills whoever brings something into the world, as soon as it is there.
+type avenger struct {
+	Quiet
+	b    *lab
+	p    *Player
+	left int32 // what the dead had in the hand
+}
+
+func (x *avenger) Entered(e *entity.Entity, _ *tick.Level) {
+	if _, dropped := e.Logic.(*Item); !dropped && x.p != nil && !x.p.Dead() {
+		x.left = x.p.Inventory.Get(x.p.Held).Count
+		x.b.Kill(x.p.Entity)
+	}
+}
+
+func TestUsedUpBeforeAnybodyHears(t *testing.T) {
+	for _, name := range []string{"oak_boat", "snowball", "ender_pearl", "cow_spawn_egg", "minecart", "armor_stand", "item_frame", "firework_rocket"} {
+		t.Run(name, func(t *testing.T) {
+			x := &avenger{}
+			x.b = newMeadow(t, func(e *Env) { e.Listener = x })
+			b := x.b
+			p, _ := b.join("Anna", 0.5, 64, 0.5)
+			b.hold(p, name, 3)
+			p.Body.Rot.Pitch = 60
+			side, on := geom.Up, geom.BlockPos{X: 2, Y: 63}
+			switch name {
+			case "minecart":
+				on.Y++
+				b.blocks.Fill(2, 64, 0, 2, 64, 0, "rail")
+			case "item_frame":
+				on.Y, side = 64, geom.West
+				b.blocks.Fill(2, 64, 0, 2, 64, 0, "stone")
+			}
+			if x.p = p; !b.UseItem(p, false) {
+				b.UseOn(p, false, on, side, [3]float32{0.5, 0.5, 0.5})
+			}
+			equal(t, "the player is dead", p.Dead(), true)
+			equal(t, "left", x.left, 2)
+			dropped := int32(0)
+			for _, e := range b.of("item") {
+				dropped += e.Logic.(*Item).Stack.Count
+			}
+			equal(t, "dropped", dropped, 2)
+		})
+	}
 }

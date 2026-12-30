@@ -1,6 +1,7 @@
 package cmds
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -95,6 +97,12 @@ func stageGame() (*game, *Commands) {
 	env := g.env()
 	env.Bars = nil
 	env.Display, env.Beings = screen{g}, &fitness{game: g, values: map[registry.ID]float64{0: 20}}
+	env.Check = func(m out.Message) error {
+		if p, ok := m.(*out.Particles); ok && p.Type == 1 && !p.Options.(*nbt.Compound).Has("scale") {
+			return fmt.Errorf("encode: %w", errors.New("field scale is missing"))
+		}
+		return nil
+	}
 	env.DefaultMode = func(mode uint8) { g.note("default mode %d", mode) }
 	return g, New(env)
 }
@@ -125,6 +133,8 @@ func TestShows(t *testing.T) {
 		{"particle dust{scale:1f} 60 0 0 1 2 3 0.5 9 force Bob", "commands.particle.success(minecraft:dust)", []string{"Bob: particles 1 x9 at {60.5 0 0.5} spread [1 2 3] speed 0.5 force true"}},
 		{"particle flame 60 0 0", "commands.particle.failed", nil},
 		{"particle nothing", "particle.notFound(minecraft:nothing)", nil},
+		{"particle dust{color:1}", "particle.invalidOptions(field scale is missing)", nil},
+		{"particle dust", "particle.invalidOptions(field scale is missing)", nil},
 		{"defaultgamemode creative", "commands.defaultgamemode.success(gameMode.creative)", []string{"default mode 1"}},
 	} {
 		c.Run(src, x.line)

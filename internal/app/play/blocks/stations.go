@@ -64,12 +64,11 @@ func useCauldronWith(l *level, p pos, s state, c *Click) result {
 	empty, water, lava, snow := l.b.is(s, k.cauldron), l.b.is(s, k.waterCauldron), l.b.is(s, k.lavaCauldron), l.b.is(s, k.snowyPot)
 	full := t.Get(s, block.Level) == 3
 	swap := func(to item.Stack, next state, sound registry.ID, why Pour) result {
-		if !l.stir(p, s, next, why, c.By.Body()) {
+		if !l.stir(p, s, next, why, c.By.Body(), func() bool { return l.swapFor(c, to) }) {
 			return refused
 		}
 		l.b.env.Count.Once(c.By.Body(), poured[why])
 		l.sound(p, sound, 1, 1, 0)
-		l.swapFor(c, to)
 		return done
 	}
 	x := &l.b.sounds
@@ -105,11 +104,10 @@ func useCauldronWith(l *level, p pos, s state, c *Click) result {
 			case strings.HasSuffix(string(name), "shulker_box"):
 				why = ShulkerWash
 			}
-			if !l.stir(p, s, l.lowered(s), why, c.By.Body()) {
+			if !l.stir(p, s, l.lowered(s), why, c.By.Body(), func() bool { return l.swapFor(c, washed) }) {
 				return refused
 			}
 			l.b.env.Count.Once(c.By.Body(), poured[why])
-			l.swapFor(c, washed)
 			return done
 		}
 	}
@@ -139,13 +137,13 @@ func insideCauldron(l *level, p pos, s state, e being) {
 		return
 	}
 	if l.b.env.Beings.Douse(e) {
-		l.stir(p, s, l.lowered(s), Extinguish, e)
+		l.stir(p, s, l.lowered(s), Extinguish, e, nil)
 	}
 }
 
 // stir changes a cauldron unless somebody objects.
-func (l *level) stir(p pos, s, next state, why Pour, by being) bool {
-	if !l.b.env.Listener.Pouring(l.place(p, s), &next, why, by) || l.get(p) != s {
+func (l *level) stir(p pos, s, next state, why Pour, by being, costs price) bool {
+	if !l.b.env.Listener.Pouring(l.place(p, s), &next, why, by) || l.get(p) != s || !costs.paid() {
 		return false
 	}
 	l.set(p, next, notify)
@@ -205,12 +203,11 @@ func useCakeWith(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	topped := l.b.candleCakes[l.b.blockOf(c.Stack)]
-	if topped == block.Air {
+	if topped == block.Air || !l.spend(c) {
 		return passed
 	}
 	l.sound(p, l.b.sounds.CakeCandle, 1, 1, 0)
 	l.set(p, topped, notify)
-	l.spend(c)
 	return done
 }
 
@@ -247,16 +244,15 @@ func useComposterWith(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	if l.b.table.Get(s, block.Level) < compostFull {
-		if !l.compost(p, s, c.Stack.WithCount(1), c.By.Body()) {
+		if !l.compost(p, s, c.Stack.WithCount(1), c.By.Body(), func() bool { return l.spend(c) }) {
 			return refused
 		}
-		l.spend(c)
 	}
 	return done
 }
 
 // compost puts one item into a composter. The first layer always succeeds.
-func (l *level) compost(p pos, s state, waste item.Stack, by being) bool {
+func (l *level) compost(p pos, s state, waste item.Stack, by being, costs price) bool {
 	compost, ok := l.b.env.Items.Compost(waste)
 	n := l.b.table.Get(s, block.Level)
 	if !ok || n >= compostFull {
@@ -267,7 +263,7 @@ func (l *level) compost(p pos, s state, waste item.Stack, by being) bool {
 	if raised {
 		layers = max(int32(compost.Layers), 1)
 	}
-	if !l.b.env.Listener.Composting(l.place(p, s), waste, by, &layers) || l.get(p) != s {
+	if !l.b.env.Listener.Composting(l.place(p, s), waste, by, &layers) || l.get(p) != s || !costs.paid() {
 		return false
 	}
 	if layers > 0 {
@@ -357,12 +353,11 @@ func anchorMeasure(l *level, _ pos, s state) int { return l.b.table.Get(s, block
 
 func useAnchorWith(l *level, p pos, s state, c *Click) result {
 	n := l.b.table.Get(s, block.Charges)
-	if c.Stack.Item != l.b.known.glowstone || n >= 4 {
+	if c.Stack.Item != l.b.known.glowstone || n >= 4 || !l.spend(c) {
 		return passed
 	}
 	l.set(p, l.b.table.With(s, block.Charges, n+1), notify)
 	l.sound(p, l.b.sounds.AnchorCharge, 1, 1, 0)
-	l.spend(c)
 	return done
 }
 
@@ -386,12 +381,11 @@ func frameMeasure(l *level, _ pos, s state) int { return fullPower * l.b.table.G
 func (l *level) fillFrame(at pos, c *Click) result {
 	t := l.b.table
 	s := l.get(at)
-	if !l.kind(s).is(portalFrameBlock) || t.Is(s, block.Eye) {
+	if !l.kind(s).is(portalFrameBlock) || t.Is(s, block.Eye) || !l.spend(c) {
 		return passed
 	}
 	l.set(at, t.Put(s, block.Eye, true), 0)
 	l.measured(at, t.Block(s))
-	l.spend(c)
 	l.happen(at, "END_PORTAL_FRAME_FILL", 0, 0)
 	if corner, ok := l.endRing(at); ok {
 		for x := range int32(3) {
@@ -487,12 +481,11 @@ func usePotWith(l *level, p pos, s state, c *Click) result {
 	case l.kind(s).into != block.Air:
 		return refused
 	}
-	if !l.b.env.Listener.Potting(c.By, l.place(p, s), c.Stack, true) || l.get(p) != s {
+	if !l.b.env.Listener.Potting(c.By, l.place(p, s), c.Stack, true) || l.get(p) != s || !l.spend(c) {
 		return refused
 	}
 	l.set(p, planted, notify)
 	l.b.env.Count.Once(c.By.Body(), "minecraft:pot_flower")
-	l.spend(c)
 	return done
 }
 
@@ -505,8 +498,11 @@ func usePot(l *level, p pos, s state, c *Click) result {
 	if !l.b.env.Listener.Potting(c.By, l.place(p, s), flower, false) || l.get(p) != s {
 		return refused
 	}
-	c.By.Give(flower)
-	l.set(p, l.b.emptyPot, notify)
+	if l.set(p, l.b.emptyPot, notify); c.By.Gone() {
+		l.toss(p, flower)
+	} else {
+		c.By.Give(flower)
+	}
 	return done
 }
 
@@ -548,8 +544,10 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 		l.scatter(p, drops)
 		l.wearOut(c, 1)
 	case k.bottle:
+		if !l.swapFor(c, one(k.honeyBottle)) {
+			return refused
+		}
 		l.sound(p, l.b.sounds.BottleFill, 1, 1, 0)
-		l.swapFor(c, one(k.honeyBottle))
 	default:
 		return passed
 	}

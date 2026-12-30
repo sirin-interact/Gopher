@@ -21,6 +21,8 @@ type Click struct {
 	Side   geom.Face
 	Cursor geom.Vec3 // inside of the block, 0 to 1
 	Stack  item.Stack
+
+	spent bool // one of the used items has gone
 }
 
 // Reaction tells what a click did.
@@ -173,10 +175,9 @@ func (l *level) apply(at pos, c *Click) result {
 	case k.shears:
 		return l.trim(at, c)
 	case k.potion:
-		if c.Side == geom.Down || !b.env.Items.IsWater(c.Stack) || !l.muddy(at, c.By.Body()) {
+		if c.Side == geom.Down || !b.env.Items.IsWater(c.Stack) || !l.muddy(at, c.By.Body(), func() bool { return l.swapFor(c, one(k.bottle)) }) {
 			return passed
 		}
-		l.swapFor(c, one(k.bottle))
 		return done
 	case k.boneMeal:
 		return l.useBoneMeal(at, c)
@@ -212,9 +213,9 @@ func (l *level) trim(at pos, c *Click) result {
 }
 
 // muddy lets water soak into soil. It is false for all other blocks.
-func (l *level) muddy(at pos, by being) bool {
+func (l *level) muddy(at pos, by being, costs price) bool {
 	s := l.get(at)
-	if !l.b.table.In(s, l.b.soaks) || l.b.known.mud == block.Air || !l.b.env.Listener.Touching(by, l.place(at, s), l.b.known.mud) || l.get(at) != s {
+	if !l.b.table.In(s, l.b.soaks) || l.b.known.mud == block.Air || !l.b.env.Listener.Touching(by, l.place(at, s), l.b.known.mud) || l.get(at) != s || !costs.paid() {
 		return false
 	}
 	top := block.Middle(at)
@@ -239,10 +240,19 @@ func (l *level) smother(at pos, s state, c *Click) result {
 	return done
 }
 
-// spend takes one of the used items away, except from players in creative mode.
-func (l *level) spend(c *Click) {
-	if c.By.Creative() {
-		return
+// price takes away what a player pays with, and is false when the player has gone. It is asked when nobody can refuse any more, but before anybody
+// can react to what is paid for. Nil is free.
+type price func() bool
+
+func (x price) paid() bool { return x == nil || x() }
+
+// spend takes one of the used items away, except from players in creative mode. It is false when the player has gone: nothing may come of the use then.
+func (l *level) spend(c *Click) bool {
+	if c.By.Gone() {
+		return false
+	}
+	if c.spent = true; c.By.Creative() {
+		return true
 	}
 	s := c.By.Held(c.Off)
 	s.Count--
@@ -250,22 +260,38 @@ func (l *level) spend(c *Click) {
 		s = item.Stack{}
 	}
 	c.By.SetHeld(c.Off, s)
+	return true
+}
+
+// feeder is a player who uses up bone meal as soon as something is sure to grow.
+type feeder struct {
+	Player
+	with *Click
+}
+
+// feeds takes the bone meal away. It is false when the player who used it has gone.
+func (l *level) feeds(by Player) bool {
+	x, ok := by.(feeder)
+	return !ok || l.spend(x.with)
 }
 
 // stow moves one item from the hand into the first port that takes it. The hand is empty before anybody hears of it.
 func (l *level) stow(c *Click, to []Port) bool {
 	x := c.Stack.WithCount(1)
-	if !l.roomFor(to, x) {
+	if !l.roomFor(to, x) || !l.spend(c) {
 		return false
 	}
-	if l.spend(c); !insert(to, x) && !c.By.Creative() {
+	if !insert(to, x) && !c.By.Creative() {
 		c.By.Give(x)
 	}
 	return true
 }
 
-// swapFor replaces one of the used items by another, such as a full bucket by an empty one.
-func (l *level) swapFor(c *Click, to item.Stack) {
+// swapFor is spend for an item that leaves another one, such as a full bucket an empty one.
+func (l *level) swapFor(c *Click, to item.Stack) bool {
+	if c.By.Gone() {
+		return false
+	}
 	switch s := c.By.Held(c.Off); {
 	case c.By.Creative():
 		if to.Item != l.b.known.bucket && !c.By.Has(to) {
@@ -277,6 +303,7 @@ func (l *level) swapFor(c *Click, to item.Stack) {
 		l.spend(c)
 		c.By.Give(to)
 	}
+	return true
 }
 
 func (l *level) wearOut(c *Click, points int32) {
@@ -357,12 +384,17 @@ func (l *level) build(at pos, c *Click) result {
 	if !l.b.env.Listener.Fitting(p, l.place(w.at, s), c.Off, ok && l.free(w.at, s)) || l.get(w.at) != old {
 		return refused
 	}
-	if !l.announcePlacing(w, s, old, at, c.Off) {
+	if !l.announcePlacing(w, s, old, at, c.Off) || s == old {
 		return refused
 	}
-	if !l.set(w.at, s, notify) {
+	pay := func() bool { return l.spend(c) }
+	if c.Stack.Item == l.b.known.snowBucket {
+		pay = func() bool { return l.swapFor(c, one(l.b.known.bucket)) }
+	}
+	if !pay() {
 		return refused
 	}
+	l.set(w.at, s, notify)
 	if now := l.get(w.at); l.kind(now) == l.kind(s) {
 		l.imprint(w.at, c.Stack, p)
 		if k := l.kind(now); k.followed != nil {
@@ -371,11 +403,6 @@ func (l *level) build(at pos, c *Click) result {
 	}
 	l.ownSound(w.at, s, placeSound, p.Body().ID)
 	l.noiseAt(noise.BlockPlace, w.at, p.Body(), s)
-	if c.Stack.Item == l.b.known.snowBucket {
-		l.swapFor(c, one(l.b.known.bucket))
-	} else {
-		l.spend(c)
-	}
 	return done
 }
 
@@ -449,6 +476,10 @@ func (l *level) transform(at pos, c *Click, tool string) result {
 		if !c.By.Allowed(at, next) || !b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s {
 			return refused
 		}
+		wears := l.b.env.Items.StackSize(c.Stack) == 1
+		if !wears && t.ConsumesItem && !l.spend(c) {
+			return refused
+		}
 		how := change(0)
 		if t.UpdateNeighbors {
 			how = notify
@@ -465,10 +496,8 @@ func (l *level) transform(at pos, c *Click, tool string) result {
 			to := block.Next(at, c.Side)
 			l.scatter(to, l.rolled(to, t.Loot, c.Stack, s))
 		}
-		if l.b.env.Items.StackSize(c.Stack) == 1 {
+		if wears {
 			l.wearOut(c, t.Damage)
-		} else if t.ConsumesItem {
-			l.spend(c)
 		}
 		return done
 	}
@@ -586,7 +615,7 @@ func (l *level) scoop(c *Click) bool {
 	default:
 		full, sound = k.lavaBucket, l.b.sounds.BucketFillLava
 	}
-	if !l.b.env.Listener.Filling(c.By, l.place(at, s), side, true, c.Off) || l.get(at) != s {
+	if !l.b.env.Listener.Filling(c.By, l.place(at, s), side, true, c.Off) || l.get(at) != s || !l.swapFor(c, one(full)) {
 		l.b.correct(c.By, at)
 		return false
 	}
@@ -597,7 +626,6 @@ func (l *level) scoop(c *Click) bool {
 	l.sound(at, sound, 1, 1, 0)
 	l.noiseAt(noise.FluidPickup, at, c.By.Body(), 0)
 	l.b.env.Feats.Tell(c.By.Body(), feat.Feat{Kind: "minecraft:filled_bucket", Item: one(full)})
-	l.swapFor(c, one(full))
 	return true
 }
 
@@ -616,7 +644,7 @@ func (l *level) pour(c *Click, fluid state) bool {
 		l.b.correct(c.By, at)
 		return false
 	}
-	if !l.empty(at, fluid, full, func() { l.swapFor(c, one(l.b.known.bucket)) }) {
+	if !l.empty(at, fluid, full, func() bool { return l.swapFor(c, one(l.b.known.bucket)) }) {
 		l.b.correct(c.By, at)
 		return false
 	}
@@ -624,8 +652,7 @@ func (l *level) pour(c *Click, fluid state) bool {
 }
 
 // empty lets everything out of a bucket: a fluid, and the being that swims in it. Some beings need no water.
-// paid takes the bucket away, before anybody hears of the being.
-func (l *level) empty(at pos, fluid state, bucket item.Stack, paid func()) bool {
+func (l *level) empty(at pos, fluid state, bucket item.Stack, costs price) bool {
 	b, sound := l.b, registry.ID(0)
 	kind := b.data.InBucket(bucket.Item)
 	if kind != registry.None {
@@ -636,31 +663,33 @@ func (l *level) empty(at pos, fluid state, bucket item.Stack, paid func()) bool 
 		case "Tadpole":
 			sound = b.sounds.BucketEmptyTadpole
 		case "SulfurCube":
-			if !b.table.Any(l.get(at), registry.Replaceable|registry.Air) {
+			if !b.table.Any(l.get(at), registry.Replaceable|registry.Air) || !costs.paid() {
 				return false
 			}
 			l.sound(at, b.sounds.BucketEmptyCube, 1, 1, 0)
-			paid()
 			b.env.Beings.Pour(l.Level, at, bucket)
 			return true
 		}
 	}
-	if !l.pourInto(at, fluid, sound) {
+	if !l.pourInto(at, fluid, sound, costs) {
 		return false
 	}
-	if paid(); kind != registry.None {
+	if kind != registry.None {
 		b.env.Beings.Pour(l.Level, at, bucket)
 	}
 	return true
 }
 
 // pourInto empties a bucket at a place. Water vanishes where it is too hot. sound is that of the bucket, 0 for the usual one.
-func (l *level) pourInto(at pos, fluid state, own registry.ID) bool {
+func (l *level) pourInto(at pos, fluid state, own registry.ID, costs price) bool {
 	t := l.b.table
 	s := l.get(at)
 	wet := t.Liquid(fluid) == block.Water
 	holds := wet && t.Has(s, block.Waterlogged)
 	if !holds && !t.Any(s, registry.Replaceable|registry.Air) {
+		return false
+	}
+	if holds && !l.hot && t.Is(s, block.Waterlogged) || !costs.paid() {
 		return false
 	}
 	if wet && l.hot {
@@ -669,9 +698,6 @@ func (l *level) pourInto(at pos, fluid state, own registry.ID) bool {
 		return true
 	}
 	if holds {
-		if t.Is(s, block.Waterlogged) {
-			return false
-		}
 		now := t.Put(s, block.Waterlogged, true)
 		if l.kind(s).is(burnable) {
 			now = t.Put(l.doused(at, s), block.Waterlogged, true)
@@ -702,8 +728,10 @@ func (l *level) fillBottle(c *Click) bool {
 	if !ok || l.b.table.Liquid(l.get(at)) != block.Water {
 		return false
 	}
+	if !l.swapFor(c, l.b.env.Items.Bottled()) {
+		return false
+	}
 	l.sound(at, l.b.sounds.BottleFill, 1, 1, 0)
-	l.swapFor(c, l.b.env.Items.Bottled())
 	return true
 }
 
@@ -732,25 +760,29 @@ func (l *level) kindle(at pos, c *Click) result {
 	if !c.By.Allowed(target, now) || !b.env.Listener.Igniting(l.place(target, old), spark, c.By.Body(), at) || l.get(target) != old {
 		return refused
 	}
+	if spark == ByFireball && !l.spend(c) {
+		return refused
+	}
 	sound, pitch := b.sounds.FlintUse, b.rand.Float32()*0.4+0.8
 	if spark == ByFireball {
 		sound, pitch = b.sounds.ChargeUse, (b.rand.Float32()-b.rand.Float32())*0.2+1
 	}
 	l.sound(target, sound, 1, pitch, c.By.Body().ID)
 	l.set(target, now, notify)
-	if spark == ByFireball {
-		l.spend(c)
-	} else {
+	if spark == ByFlint {
 		l.wearOut(c, 1)
 	}
 	return done
 }
 
 func (l *level) useBoneMeal(at pos, c *Click) result {
-	if !l.fertilize(at, c.By) && !l.fertilizeWater(at, c.Side, c.By) {
+	by := feeder{c.By, c}
+	if !l.fertilize(at, by) && !l.fertilizeWater(at, c.Side, by) {
 		return passed
 	}
-	l.spend(c)
+	if !c.spent { // nothing grew this time
+		l.spend(c)
+	}
 	return done
 }
 
