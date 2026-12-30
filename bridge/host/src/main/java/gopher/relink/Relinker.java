@@ -639,6 +639,41 @@ public final class Relinker {
         }));
     }
 
+    static boolean hasInternals(ClassLoader loader) {
+        return loader.getResource(OFFICIAL_SERVER + CLASS_SUFFIX) != null;
+    }
+
+    static boolean hasArguments(String className) {
+        return className.replace('.', '/').endsWith(CLOUD_ARGUMENTS);
+    }
+
+    /** A class of a library, with nothing but the ways changed in which it looks for classes and members of the game. */
+    static byte[] ofLibrary(byte[] classFile, boolean hasInternals, ClassHierarchyResolver hierarchy) {
+        if (hasInternals && !SpigotNames.mayExist()) {
+            return classFile;
+        }
+        ClassFile files = ClassFile.of(ClassFile.ClassHierarchyResolverOption.of(hierarchy));
+        ClassModel model = files.parse(classFile);
+        ClassDesc self = model.thisClass().asSymbol();
+        if (!hasInternals) {
+            return withOwnArguments(model);
+        }
+        for (PoolEntry entry : model.constantPool()) {
+            if (entry instanceof MemberRefEntry member && Reflections.replace(member.owner().asInternalName(),
+                    member.name().stringValue(), member.type().stringValue())) {
+                return files.transformClass(model, ClassTransform.transformingMethodBodies((code, element) -> {
+                    boolean done = element instanceof InvokeInstruction call && call.opcode() != Opcode.INVOKESPECIAL
+                            && Reflections.replace(call.owner().asInternalName(), call.name().stringValue(), call.type().stringValue())
+                            && lookUp(code, call, self, true);
+                    if (!done) {
+                        code.with(element);
+                    }
+                }));
+            }
+        }
+        return classFile;
+    }
+
     private boolean rewriteField(CodeBuilder code, FieldInstruction access) {
         String owner = access.owner().asInternalName();
         String name = access.name().stringValue();
@@ -735,7 +770,7 @@ public final class Relinker {
         MethodTypeDesc type = call.typeSymbol();
         if (searches && call.opcode() != Opcode.INVOKESPECIAL
                 && Reflections.replace(owner, name, type.descriptorString())) {
-            return lookUp(code, call, self);
+            return lookUp(code, call, self, modern);
         }
         if (WholeServer.replaces(owner, name)) {
             code.invokestatic(WHOLE_SERVER, name, type);
@@ -770,7 +805,7 @@ public final class Relinker {
         }
     }
 
-    private boolean lookUp(CodeBuilder code, InvokeInstruction call, ClassDesc self) {
+    private static boolean lookUp(CodeBuilder code, InvokeInstruction call, ClassDesc self, boolean modern) {
         String name = call.name().stringValue();
         MethodTypeDesc type = call.typeSymbol();
         if (Reflections.needsCaller(name, type.descriptorString())) {

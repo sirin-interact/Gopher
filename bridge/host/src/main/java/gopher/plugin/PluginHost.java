@@ -4,8 +4,10 @@ import gopher.adapter.Adapters;
 import gopher.boot.HostContext;
 import gopher.boot.HostServer;
 import gopher.boot.HostSettings;
+import gopher.nms.Internals;
 import gopher.nms.InternalsList;
 import gopher.relink.LinkReport;
+import gopher.relink.LibraryClasses;
 import gopher.relink.Relinker;
 import gopher.relink.SpigotNames;
 import gopher.synth.ClassSpec;
@@ -84,6 +86,7 @@ public final class PluginHost implements DependencyContext {
         logger = context.logger();
         folder = context.pluginFolder();
         changes = new EarlyChanges(context);
+        LibraryLoader.LIBRARY_LOADER_FACTORY = LibraryClasses::of;
         current = this;
     }
 
@@ -243,6 +246,7 @@ public final class PluginHost implements DependencyContext {
         entry.paperLoader = new PaperPluginLoader(meta, entry.file, dataFolder(entry).toFile(), libraries,
                 entry.relinker, context.loader());
         if (meta.bootstrapper() != null) {
+            Internals.awaitRegistries();
             entry.bootstrap = (PluginBootstrap) newInstance(meta.bootstrapper(), entry.paperLoader);
             entry.bootstrap.bootstrap(state(entry));
             state(entry).close();
@@ -455,6 +459,10 @@ public final class PluginHost implements DependencyContext {
 
     private void fail(PluginEntry entry, String what, Throwable e) {
         giveUp(entry);
+        if (Internals.learn(context.serverFolder(), entry.name(), e)) {
+            logger.severe(entry.name() + " needs server internals, which are only prepared when the server starts and did not seem to be"
+                    + " needed. Restart the server, and " + entry.name() + " will find them");
+        }
         Throwable reason = e instanceof InvalidPluginException && e.getCause() != null ? e.getCause() : e;
         logger.log(Level.SEVERE, what + " " + entry.meta.getDisplayName(), reason);
     }

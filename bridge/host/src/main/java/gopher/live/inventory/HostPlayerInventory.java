@@ -289,6 +289,15 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
 
     @Override
     public int getHeldItemSlot() {
+        if (Live.onServerThread()) {
+            Lent.hurry();
+            if (entity.isInWorld() && Live.players().byUuid(owner.getUniqueId()) == owner) {
+                int slot = Live.region().heldSlot(owner.getEntityId());
+                if (slot >= 0 && slot < HOTBAR) {
+                    return slot;
+                }
+            }
+        }
         return (int) entity.number(Num.HELDSLOT);
     }
 

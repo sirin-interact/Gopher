@@ -120,6 +120,8 @@ public abstract class HostWorld implements World {
     private final List<BlockPopulator> populators = new CopyOnWriteArrayList<>();
     /** Null when no plugin makes the chunks. */
     private volatile Terrain terrain;
+    /** What stands for it on the side of the server internals. It lasts as long as this object. */
+    private volatile Object official;
 
     void describe(WorldInfo info) {
         this.info = info;
@@ -135,6 +137,18 @@ public abstract class HostWorld implements World {
     /** The number of this world in the core. */
     public int id() {
         return info.w();
+    }
+
+    public boolean isOpen() {
+        return Live.worlds().byId(id()) == this;
+    }
+
+    public Object official() {
+        return official;
+    }
+
+    public void official(Object official) {
+        this.official = official;
     }
 
     @Override
@@ -188,7 +202,11 @@ public abstract class HostWorld implements World {
     }
 
     /** Plugins often keep a world that is closed. Like on a real server it answers, but nothing that they do to it matters. */
-    private static <T> T ask(Supplier<T> question, T gone) {
+    private <T> T ask(Supplier<T> question, T gone) {
+        HostWorld now = Live.worlds().byId(id());
+        if (now != null && now != this) {
+            return gone; // its number belongs to another one
+        }
         try {
             return question.get();
         } catch (OpException e) {
@@ -197,7 +215,7 @@ public abstract class HostWorld implements World {
         }
     }
 
-    private static void tell(Runnable order) {
+    private void tell(Runnable order) {
         ask(() -> {
             order.run();
             return null;
@@ -855,10 +873,10 @@ public abstract class HostWorld implements World {
     @Override
     public void setFullTime(long time) {
         try {
-            Live.core().worldSetTime(id(), ON_SERVER_CLOCK, time);
+            tell(() -> Live.core().worldSetTime(id(), ON_SERVER_CLOCK, time));
         } catch (OpException e) {
             if (e.code != Err.STATE) {
-                Live.requireGone(e);
+                throw e;
             }
         }
     }

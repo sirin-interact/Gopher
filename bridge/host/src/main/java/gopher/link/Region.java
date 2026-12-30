@@ -105,7 +105,14 @@ public final class Region {
 
     /** The keys held by this player, or -1 if the row is missing or was reused. */
     public int playerInput(int id) {
-        return playerValue(Layout.OFF_INPUTS, id);
+        int value = playerValue(Layout.OFF_INPUTS, id);
+        return value < 0 ? -1 : value & 0xff;
+    }
+
+    /** Selected hotbar slot, or -1 before the inventory arrives or when the row is unavailable. */
+    public int heldSlot(int id) {
+        int value = playerValue(Layout.OFF_INPUTS, id);
+        return value < 0 ? -1 : (value >>> 8) - 1;
     }
 
     private int playerValue(long base, int id) {

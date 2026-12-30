@@ -15,6 +15,7 @@ import gopher.live.Fields;
 import gopher.live.Live;
 import gopher.live.schedule.EntityTasks;
 import gopher.live.world.Places;
+import gopher.nms.Handles;
 import gopher.synth.Missing;
 import gopher.value.UnsafeMethods;
 import gopher.value.nbt.Compound;
@@ -35,6 +36,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import net.kyori.adventure.identity.Identity;
 import net.kyori.adventure.key.Key;
@@ -80,6 +82,8 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     /** What the core said when the object was made, in case nobody ever tells how the entity ended. */
     private volatile EntityInfo first;
     private volatile EntityInfo last;
+    /** Where it was in the end, also when that world is closed by now. */
+    private volatile World lastWorld;
     private boolean outside;
     private PermissibleBase permissions;
     private DataContainer data;
@@ -112,6 +116,9 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         id = now.id();
         glance = null;
         look = null;
+        if (official != null) {
+            Handles.outdated(this);
+        }
     }
 
     /** The core does not have the entity yet. It is described the first time and again when it is there. */
@@ -122,6 +129,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     /** Called when the core has no such entity any more. */
     protected void gone(EntityInfo last, Why why) {
         this.last = last;
+        lastWorld = Live.worlds().byId(last.at().w());
         glance = null;
         look = null;
         EntityTasks pending = tasks;
@@ -309,8 +317,35 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         });
     }
 
+    /**
+     * Like change, for what the official object shows as well. What a plugin has changed in that one comes before this, and it
+     * has to follow afterwards.
+     */
+    protected final void changeShown(Consumer<Core> op) {
+        shown(() -> {
+            change(op);
+            return null;
+        });
+    }
+
+    private <T> T shown(Supplier<T> change) {
+        if (official == null || !Live.onServerThread()) {
+            return change.get();
+        }
+        Handles.settle(this);
+        try {
+            return change.get();
+        } finally {
+            Handles.outdated(this);
+        }
+    }
+
     public final void number(Num what, double value) {
-        change(core -> core.entitySetNumber(id, what.ordinal(), value));
+        if (what == Num.HEALTH) {
+            changeShown(core -> core.entitySetNumber(id, what.ordinal(), value));
+        } else {
+            change(core -> core.entitySetNumber(id, what.ordinal(), value));
+        }
     }
 
     protected final int integer(Num what) {
@@ -328,7 +363,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     public final void flag(Flag flag, boolean on) {
         int bit = 1 << flag.ordinal();
-        change(core -> core.entitySetFlags(id, bit, on ? bit : 0));
+        changeShown(core -> core.entitySetFlags(id, bit, on ? bit : 0));
     }
 
     @Override
@@ -461,7 +496,8 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public World getWorld() {
-        return Live.worlds().byId(place().w());
+        World world = Live.worlds().byId(place().w());
+        return world == null ? lastWorld : world;
     }
 
     @Override
@@ -497,7 +533,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     @Override
     public void setRotation(float yaw, float pitch) {
         Loc at = place();
-        change(core -> core.entityTeleport(id, new Loc(at.w(), at.x(), at.y(), at.z(), yaw, pitch),
+        changeShown(core -> core.entityTeleport(id, new Loc(at.w(), at.x(), at.y(), at.z(), yaw, pitch),
                 TeleportCause.PLUGIN.name(), Teleports.TURN));
     }
 
@@ -526,7 +562,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         to.checkFinite();
         Loc place = Places.toWire(to);
         int bits = Teleports.bits(flags);
-        return Boolean.TRUE.equals(act(now -> Live.core().entityTeleport(now, place, cause.name(), bits)));
+        return Boolean.TRUE.equals(shown(() -> act(now -> Live.core().entityTeleport(now, place, cause.name(), bits))));
     }
 
     @Override
@@ -551,7 +587,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     @Override
     public void setVelocity(Vector velocity) {
         velocity.checkFinite();
-        change(core -> core.entityVelocity(id, velocity.getX(), velocity.getY(), velocity.getZ()));
+        changeShown(core -> core.entityVelocity(id, velocity.getX(), velocity.getY(), velocity.getZ()));
     }
 
     @Override
@@ -985,7 +1021,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     @Override
     public void customName(Component name) {
         byte[] text = name == null ? null : Texts.toBytes(name);
-        change(core -> core.entitySetName(id, text, isCustomNameVisible()));
+        changeShown(core -> core.entitySetName(id, text, isCustomNameVisible()));
     }
 
     @Override

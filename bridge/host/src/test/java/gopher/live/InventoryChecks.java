@@ -310,6 +310,36 @@ final class InventoryChecks {
         same(new ItemStack(Material.DIAMOND), item.getItemStack());
     }
 
+    public static void storageSearchesLeaveEquipmentAlone() {
+        PlayerInventory inventory = player("Alice").getInventory();
+        inventory.clear();
+        try {
+            inventory.setHelmet(stones(2));
+            inventory.setItemInOffHand(stones(2));
+            holds(!inventory.isEmpty(), "wearing items");
+            holds(!inventory.contains(Material.STONE), "nothing in storage");
+            holds(!inventory.contains(stones(2)), "no matching stack in storage");
+            holds(!inventory.containsAtLeast(stones(1), 1), "no matching items in storage");
+            same(-1, inventory.first(Material.STONE));
+            same(-1, inventory.first(stones(2)));
+            same(Map.of(), inventory.all(Material.STONE));
+            inventory.setItem(35, stones(2));
+            same(35, inventory.first(Material.STONE));
+            same(1, inventory.all(stones(2)).size());
+            holds(!inventory.contains(Material.STONE, 3), "two stones in storage");
+            holds(!inventory.contains(stones(2), 2), "one stack in storage");
+            inventory.remove(stones(2));
+            same(null, inventory.getItem(35));
+            inventory.setItem(0, stones(1));
+            inventory.remove(Material.STONE);
+            same(null, inventory.getItem(0));
+            same(stones(2), inventory.getHelmet());
+            same(stones(2), inventory.getItemInOffHand());
+        } finally {
+            inventory.clear();
+        }
+    }
+
     public static void playersWearAndHold() {
         PlayerInventory inventory = player("Alice").getInventory();
         inventory.setHelmet(new ItemStack(Material.IRON_HELMET));

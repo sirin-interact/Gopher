@@ -234,9 +234,10 @@ func (Door) Receive(port.Guest, bool) port.Visit { return visit{} }
 
 type visit struct{}
 
-func (visit) Prepare(context.Context, port.Player) error { return nil }
-func (visit) Hear(in.Message)                            {}
-func (visit) Over(error)                                 {}
+func (visit) Prepare(context.Context, port.Player) error                  { return nil }
+func (visit) Rules(_ context.Context, _ port.Player, usual string) string { return usual }
+func (visit) Hear(in.Message)                                             {}
+func (visit) Over(error)                                                  {}
 
 func (Door) Join(context.Context, port.Link, port.Player) (port.Inbox, error) {
 	return nil, errors.New("not used")

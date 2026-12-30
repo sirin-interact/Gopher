@@ -501,6 +501,28 @@ func TestBanners(t *testing.T) {
 }
 
 // TestQuests gives somebody a map before anybody knows where it leads.
+// TestMapsToNamedPlaces has a map to a place that nobody has to look for.
+func TestMapsToNamedPlaces(t *testing.T) {
+	d := newDesk(t)
+	d.atlas.opt.Seek = func(key.Key, uint8, chart.Quest, func(*port.Found)) { t.Error("somebody looks for it") }
+	alice := d.join(geom.Vec3{})
+	want := chart.Quest{From: geom.BlockPos{X: 5}, Destination: "minecraft:on_treasure_maps", Decoration: "minecraft:red_x", Radius: 50}
+	alice.goods.Set(0, d.atlas.Point(item.Stack{Item: d.items.Item("minecraft:map"), Count: 1}, overworld, 1, want, geom.BlockPos{X: 700, Z: 10}))
+	d.steps(5)
+	marks, _ := d.items.Get(alice.goods.Get(0), d.items.Types.MapDecorations)
+	c, _ := marks.(*nbt.Compound)
+	goal, _ := c.Compound("+")
+	x, _ := goal.Float64("x")
+	z, _ := goal.Float64("z")
+	kind, _ := goal.String("type")
+	if x != 700 || z != 10 || kind != "minecraft:red_x" {
+		t.Errorf("the mark is %v", goal)
+	}
+	if m := d.atlas.Of(alice.goods.Get(0)); m == nil || !m.Quest.Done || m.X-700 > 128 || 700-m.X > 128 {
+		t.Errorf("the map is %+v", m)
+	}
+}
+
 func TestQuests(t *testing.T) {
 	d := newDesk(t)
 	var asked []chart.Quest

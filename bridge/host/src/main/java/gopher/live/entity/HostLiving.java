@@ -379,7 +379,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
         return instance;
     }
 
-    private AttrState attribute(int number) {
+    protected AttrState attribute(int number) {
         Glance seen = glance();
         Optional<AttrState> known = seen == null ? null : seen.attribute(number);
         if (known == null) {
@@ -422,17 +422,16 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
         }
 
         @Override
+        public void baseChanged(HostAttribute instance, double base) {
+            loaded = null;
+            change(core -> core.entitySetAttribute(getEntityId(), number, base));
+        }
+
+        @Override
         public void changed(HostAttribute instance) {
             loaded = null;
-            store(number, instance.store());
+            change(core -> core.entitySetModifiers(getEntityId(), number, instance.store().mods()));
         }
-    }
-
-    private void store(int attribute, AttrState state) {
-        change(core -> {
-            core.entitySetAttribute(getEntityId(), attribute, state.base());
-            core.entitySetModifiers(getEntityId(), attribute, state.mods());
-        });
     }
 
     @Override

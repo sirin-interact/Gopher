@@ -346,7 +346,7 @@ func TestPlayerSlotsAreTaggedAndSeparate(t *testing.T) {
 		r.PublishLatency(id, id+42)
 		r.PublishPlayerWorld(id, id-1)
 		r.PublishInventory(id, id+8)
-		r.PublishInput(id, id&127)
+		r.PublishInput(id, id&127, 8)
 	}
 	for id := int32(1); id <= PlayerSlots; id++ {
 		offset := uintptr(id%PlayerSlots) * 8
@@ -355,15 +355,15 @@ func TestPlayerSlotsAreTaggedAndSeparate(t *testing.T) {
 		inv := at[atomic.Uint64](r, OffInventories+offset)
 		input := at[atomic.Uint64](r, OffInputs+offset)
 		if ping.Load() != uint64(id)<<32|uint64(id+42) || level.Load() != uint64(id)<<32|uint64(id-1) ||
-			inv.Load() != uint64(id)<<32|uint64(id+8) || input.Load() != uint64(id)<<32|uint64(id&127) {
+			inv.Load() != uint64(id)<<32|uint64(id+8) || input.Load() != uint64(id)<<32|uint64(id&127)|9<<8 {
 			t.Fatalf("bad initial values for %d", id)
 		}
 		next := id + PlayerSlots
 		r.PublishLatency(next, 0)
 		r.PublishPlayerWorld(next, 1)
 		r.PublishInventory(next, 2)
-		r.PublishInput(next, 0)
-		r.PublishInput(id, -1)
+		r.PublishInput(next, 0, -1)
+		r.PublishInput(id, -1, -1)
 		r.PublishInventory(id, -1)
 		r.PublishLatency(id, -1)
 		r.PublishPlayerWorld(id, -1)
@@ -373,7 +373,7 @@ func TestPlayerSlotsAreTaggedAndSeparate(t *testing.T) {
 		r.PublishLatency(next, -1)
 		r.PublishPlayerWorld(next, -1)
 		r.PublishInventory(next, -1)
-		r.PublishInput(next, -1)
+		r.PublishInput(next, -1, -1)
 		if ping.Load() != 0 || level.Load() != 0 || inv.Load() != 0 || input.Load() != 0 {
 			t.Fatalf("entry survived disconnect %d", next)
 		}

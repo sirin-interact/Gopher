@@ -66,6 +66,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 
 			distance float64
 			drench   entities.Drench
+			search   Search
 			stack    item.Stack
 			spread   inventory.Spread
 			crowd    = r.api.Sessions()
@@ -245,6 +246,8 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"fireball":    func() { beings.Spitting(it, it) },
 			"dragon ball": func() { beings.Splitting(it, it, nil) },
 			"dragon mist": func() { beings.Flaming(it, it) },
+			"search":      func() { r.api.Searching(r.levels[0], geom.BlockPos{}, &search) },
+			"rules":       func() { crowd.Binding(nil, line, nil) },
 			"clash":       func() { beings.Clashing(it, it) },
 			"landing":     func() { beings.Landing(it, geom.BlockPos{}, &distance) },
 			"pang":        func() { beings.Aching(it, 0, 0) },
@@ -315,6 +318,7 @@ func TestOpsAllocateOnlyTheirAnswer(t *testing.T) {
 		cow := r.spawnCow(r.here(3, 1, 3))
 		shop, _ := core.InvCreate(27, noMenu, text.Plain(""))
 		ids := []int32{c.id}
+		speed := int32(r.data.ID("minecraft:attribute", "minecraft:movement_speed"))
 		r.api.bus = emptyHandlers{}
 		defer func() { r.api.bus = r.host }()
 		blocks := [2]registry.State{0, r.state("minecraft:stone")}
@@ -330,30 +334,31 @@ func TestOpsAllocateOnlyTheirAnswer(t *testing.T) {
 			most float64
 			op   func()
 		}{
-			"block.get":            {0, func() { _, _ = core.BlockGet(0, geom.BlockPos{Y: -1}) }},
-			"block.section":        {0, func() { _, _ = core.BlockSection(0, 0, 0, 0) }},
-			"block.light":          {0, func() { _, _ = core.BlockLight(0, 0, 0, 0) }},
-			"block.biomes":         {0, func() { _, _ = core.BlockBiomes(0, 0, 0, 0) }},
-			"block.set":            {0, func() { turn++; _, _ = core.BlockSet(0, geom.BlockPos{Y: 3}, blocks[turn%2], false) }},
-			"world.loaded":         {0, func() { _, _ = core.WorldLoaded(0, 1, 1) }},
-			"entity.info":          {0, func() { _, _ = core.EntityInfo(cow) }},
-			"entity.loc":           {0, func() { _, _ = core.EntityLoc(c.id) }},
-			"entity.getNumber":     {0, func() { _, _ = core.EntityGetNumber(c.id, uint16(NumHealth)) }},
-			"server.playerNumbers": {1, func() { _, _ = core.ServerPlayerNumbers(ids) }},
-			"server.playerPlaces":  {1, func() { _, _ = core.ServerPlayerPlaces(ids) }},
-			"entity.setFlags":      {0, func() { _ = core.EntitySetFlags(cow, 1<<FlagSilent, 0) }},
-			"entity.velocity":      {0, func() { _ = core.EntityVelocity(cow, geom.Vec3{}) }},
-			"player.invItem":       {0, func() { _, _ = core.PlayerInvItem(c.id, 0) }},
-			"player.invAll":        {1, func() { _, _ = core.PlayerInvAll(c.id) }},
-			"player.invChanges":    {0, func() { _, _ = core.PlayerInvChanges(c.id, 0) }},
-			"inv.get":              {0, func() { _, _ = core.InvGet(shop, 0) }},
-			"inv.set":              {0, func() { _ = core.InvSet(shop, 0, item.Stack{}) }},
-			"inv.all":              {1, func() { _, _ = core.InvAll(shop) }},
-			"world.players":        {1, func() { _, _ = core.WorldPlayers(0) }},
-			"gone":                 {0, func() { _, _ = core.EntityLoc(4711) }},
-			"a move":               {0, func() { crowd.Moving(s, &place) }},
-			"a hit":                {0, func() { beings.Hurting(s.Body(), &hit) }},
-			"a step":               {0, func() { beings.Moving(s.Body(), &here, &here) }},
+			"block.get":               {0, func() { _, _ = core.BlockGet(0, geom.BlockPos{Y: -1}) }},
+			"block.section":           {0, func() { _, _ = core.BlockSection(0, 0, 0, 0) }},
+			"block.light":             {0, func() { _, _ = core.BlockLight(0, 0, 0, 0) }},
+			"block.biomes":            {0, func() { _, _ = core.BlockBiomes(0, 0, 0, 0) }},
+			"block.set":               {0, func() { turn++; _, _ = core.BlockSet(0, geom.BlockPos{Y: 3}, blocks[turn%2], false) }},
+			"world.loaded":            {0, func() { _, _ = core.WorldLoaded(0, 1, 1) }},
+			"entity.info":             {0, func() { _, _ = core.EntityInfo(cow) }},
+			"entity.loc":              {0, func() { _, _ = core.EntityLoc(c.id) }},
+			"entity.getNumber":        {0, func() { _, _ = core.EntityGetNumber(c.id, uint16(NumHealth)) }},
+			"server.playerNumbers":    {1, func() { _, _ = core.ServerPlayerNumbers(ids) }},
+			"server.playerPlaces":     {1, func() { _, _ = core.ServerPlayerPlaces(ids) }},
+			"server.playerAttributes": {1, func() { _, _ = core.ServerPlayerAttributes(ids, speed) }},
+			"entity.setFlags":         {0, func() { _ = core.EntitySetFlags(cow, 1<<FlagSilent, 0) }},
+			"entity.velocity":         {0, func() { _ = core.EntityVelocity(cow, geom.Vec3{}) }},
+			"player.invItem":          {0, func() { _, _ = core.PlayerInvItem(c.id, 0) }},
+			"player.invAll":           {1, func() { _, _ = core.PlayerInvAll(c.id) }},
+			"player.invChanges":       {0, func() { _, _ = core.PlayerInvChanges(c.id, 0) }},
+			"inv.get":                 {0, func() { _, _ = core.InvGet(shop, 0) }},
+			"inv.set":                 {0, func() { _ = core.InvSet(shop, 0, item.Stack{}) }},
+			"inv.all":                 {1, func() { _, _ = core.InvAll(shop) }},
+			"world.players":           {1, func() { _, _ = core.WorldPlayers(0) }},
+			"gone":                    {0, func() { _, _ = core.EntityLoc(4711) }},
+			"a move":                  {0, func() { crowd.Moving(s, &place) }},
+			"a hit":                   {0, func() { beings.Hurting(s.Body(), &hit) }},
+			"a step":                  {0, func() { beings.Moving(s.Body(), &here, &here) }},
 		} {
 			if n := testing.AllocsPerRun(200, x.op); n > x.most {
 				t.Errorf("%s allocates %v times, at most %v", name, n, x.most)

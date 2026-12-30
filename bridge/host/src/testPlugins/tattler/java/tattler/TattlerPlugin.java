@@ -26,6 +26,7 @@ import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.generator.structure.Structure;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
@@ -64,6 +65,9 @@ public final class TattlerPlugin extends JavaPlugin implements Listener {
             "io.papermc.paper.event.entity.EntityLandEvent",
             "io.papermc.paper.event.entity.EntityCollideWithEntityEvent",
             "io.papermc.paper.event.inventory.TradeResultUpdateEvent",
+            "io.papermc.paper.event.connection.configuration.PlayerCodeOfConductSendEvent",
+            "io.papermc.paper.event.entity.EntityPotentSulfurLaunchEvent",
+            "io.papermc.paper.event.world.StructuresLocateEvent",
             "org.bukkit.event.block.BellResonateEvent");
     /** What every event has. */
     private static final Set<String> USUAL = Set.of("getHandlers", "getHandlerList", "getEventName", "getEntityType", "isCancelled",
@@ -186,6 +190,12 @@ public final class TattlerPlugin extends JavaPlugin implements Listener {
                 changes.remove(arguments[1]);
             }
             case "change" -> changes.put(arguments[1], new String[] {arguments[2], arguments[3]});
+            case "locate" -> {
+                Location at = getServer().getOnlinePlayers().iterator().next().getLocation();
+                var found = at.getWorld().locateNearestStructure(at, Structure.IGLOO, 7, true);
+                getLogger().info("Found " + (found == null ? "nothing" : "something"));
+                return true;
+            }
             default -> {
                 return false;
             }

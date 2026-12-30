@@ -80,8 +80,16 @@ type talk struct {
 	port.Guest
 	again   bool
 	prepare func(context.Context, *talk, port.Player) error
+	rules   func(p port.Player, usual string) string // nil changes nothing
 	heard   chan in.Message
 	over    chan error
+}
+
+func (v *talk) Rules(_ context.Context, p port.Player, usual string) string {
+	if v.rules == nil {
+		return usual
+	}
+	return v.rules(p, usual)
 }
 
 func (v *talk) Prepare(ctx context.Context, p port.Player) error { return v.prepare(ctx, v, p) }
@@ -284,6 +292,36 @@ func testCrammedClient(t *testing.T) {
 		t.Error("no error")
 	}
 	<-v.over
+}
+
+// TestRulesOfOthers has somebody who names rules where the owner has none, and leaves out those of the owner.
+func TestRulesOfOthers(t *testing.T) {
+	for own, other := range map[string]string{"": "be kind", "be nice": ""} {
+		o := guestOptions()
+		if own != "" {
+			o.Conduct = func(string) string { return own }
+		}
+		d, v := talking(func(context.Context, *talk, port.Player) error { return nil })
+		v.rules = func(p port.Player, usual string) string {
+			if usual != own || p.Profile.Name == "" {
+				t.Errorf("asked about %q for %q", usual, p.Profile.Name)
+			}
+			return other
+		}
+		c, done := dial(t, newServer(t, o), d)
+		c.ready()
+		if other != "" {
+			if got := c.want("code_of_conduct").String(100); got != other {
+				t.Errorf("the rules are %q", got)
+			}
+			c.send("accept_code_of_conduct", nil)
+		}
+		c.want("finish_configuration")
+		c.send("finish_configuration", nil)
+		if _, err := receive(t, done); err != nil {
+			t.Error(err)
+		}
+	}
 }
 
 // TestAgreement: the rules come in the language of the client, and nobody gets further without accepting them.

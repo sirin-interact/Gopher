@@ -1,5 +1,6 @@
 package gopher.nms;
 
+import com.google.common.base.Throwables;
 import gopher.boot.launch.ApiLoader;
 import gopher.gen.MapInfo;
 import gopher.link.Region;
@@ -24,6 +25,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Future;
@@ -47,12 +49,15 @@ public final class Internals {
     private static final String JARS = "gopher.server.jars";
     private static final String SERVER = "server.jar";
     private static final String NETTY = "netty-common-";
+    /** Names the plugins that failed because nothing was there for them, one per line. */
+    private static final String LEARNED = ".gopher/needs-internals.txt";
     private static volatile Internals current;
 
     private final Region region;
     private final Logger logger;
     private final Thread serverThread = Thread.currentThread();
     private final CompletableFuture<InetSocketAddress> address = new CompletableFuture<>();
+    private final CompletableFuture<Void> registries = new CompletableFuture<>();
     private final CompletableFuture<Hollow> hollow = new CompletableFuture<>();
 
     private Internals(Region region, Logger logger) {
@@ -68,8 +73,10 @@ public final class Internals {
         Logger logger = Logger.getLogger("Gopher");
         InternalsList known = new InternalsList();
         SpigotNames.prepare(serverFolder, logger);
+        Set<String> learned = learned(serverFolder);
         List<JarScan> needed = plugins.parallelStream().map(plugin -> scan(plugin, known, logger))
-                .filter(scan -> scan != null && (scan.isCurious() || known.wantsInternals(scan.plugin))).toList();
+                .filter(scan -> scan != null && (scan.isCurious() || known.wantsInternals(scan.plugin)
+                        || learned.contains(scan.plugin))).toList();
         if (needed.isEmpty() || shortage() != null) {
             addLibraries(loader, serverFolder, logger);
             return;
@@ -207,6 +214,7 @@ public final class Internals {
         long begin = System.nanoTime();
         try {
             OfficialData data = new OfficialData();
+            registries.complete(null);
             Protocols protocols = new Protocols(data.access);
             Hollow objects = new Hollow(data, serverThread);
             Connections connections = new Connections(protocols, objects, logger);
@@ -220,7 +228,52 @@ public final class Internals {
             hollow.complete(objects);
         } catch (Throwable e) {
             logger.log(Level.SEVERE, "Plugins that need server internals will not work: these cannot be prepared", e);
+            registries.complete(null);
             hollow.completeExceptionally(e);
+        }
+    }
+
+    private static Set<String> learned(Path folder) {
+        try {
+            Path file = folder.resolve(LEARNED);
+            return Files.exists(file) ? Set.copyOf(Files.readAllLines(file)) : Set.of();
+        } catch (IOException e) {
+            return Set.of();
+        }
+    }
+
+    /** Remembers a plugin that failed for want of internals, which nobody can see in its jar. Answers whether it will find them next time. */
+    public static boolean learn(Path folder, String plugin, Throwable failure) {
+        if (current != null || shortage() != null || !isWant(failure)) {
+            return false;
+        }
+        try {
+            Set<String> names = new TreeSet<>(learned(folder));
+            names.add(plugin);
+            Path file = folder.resolve(LEARNED);
+            Files.createDirectories(file.getParent());
+            Files.write(file, names);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    static boolean isWant(Throwable failure) {
+        for (Throwable each : Throwables.getCausalChain(failure)) {
+            boolean isMissing = each instanceof ClassNotFoundException || each instanceof NoClassDefFoundError;
+            String name = isMissing ? String.valueOf(each.getMessage()).replace('/', '.') : "";
+            if (name.contains("net.minecraft.") || name.contains("org.bukkit.craftbukkit.")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Waits until the registries of the game are full, for whoever looks into them before there is a server. */
+    public static void awaitRegistries() {
+        if (current != null) {
+            current.registries.join();
         }
     }
 
@@ -262,6 +315,7 @@ public final class Internals {
     public static void left(HostPlayer player) {
         if (areReady()) {
             hollow().connections().left(player.getUniqueId());
+            hollow().levels().playerLeft();
         }
     }
 
@@ -281,7 +335,7 @@ public final class Internals {
 
     public static void worldRemoved(World world) {
         if (areReady()) {
-            hollow().levels().forget(world);
+            LevelChunks.forget(world);
         }
     }
 

@@ -517,7 +517,7 @@ public final class Peer implements Calls {
         List<String> wrong = new ArrayList<>();
         int n = 0;
         for (Method m : Core.class.getDeclaredMethods()) {
-            if (m.isSynthetic() || m.getName().equals("moment") || !java.lang.reflect.Modifier.isPublic(m.getModifiers())) {
+            if (m.isSynthetic() || List.of("moment", "lastMoment").contains(m.getName()) || !java.lang.reflect.Modifier.isPublic(m.getModifiers())) {
                 continue;
             }
             Class<?>[] types = m.getParameterTypes();
