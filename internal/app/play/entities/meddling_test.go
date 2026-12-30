@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -281,4 +282,59 @@ func TestRefusedTargets(t *testing.T) {
 	b.until("a target", 10, func() bool { return m.mind.target == p.ID })
 	b.pass(5)
 	equal(t, "is angry once", angry, 1)
+}
+
+// usher does something to the next being that is about to go.
+type usher struct {
+	Quiet
+	going func(e *entity.Entity)
+}
+
+func (x *usher) Going(e *entity.Entity, _ *tick.Level, _ Exit) {
+	if do := x.going; do != nil && !isPlayer(e) {
+		x.going = nil
+		do(e)
+	}
+}
+
+// TestSentAwayWhileItGoes has a plugin that teleports or removes whatever is about to go. None of it may be there twice, or come back.
+func TestSentAwayWhileItGoes(t *testing.T) {
+	x := &usher{}
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.env.Listener = x
+	nether := b.addLevel("minecraft:the_nether", 1)
+	there := Place{Level: nether, Pos: geom.Vec3{X: 3.5, Y: 64, Z: 3.5}}
+	everywhere := func() (n int) {
+		for _, r := range b.rooms {
+			n += r.ents.Len()
+		}
+		return n
+	}
+	for _, c := range []struct {
+		what string
+		goes func(e *entity.Entity, m *Mob)
+		left [2]int // when it is sent away, and when it is removed
+	}{
+		{"teleported", func(e *entity.Entity, _ *Mob) { b.Teleport(e, there, "PLUGIN") }, [2]int{1, 0}},
+		{"changed", func(e *entity.Entity, m *Mob) { b.turnInto(e, m, b.Types.ID("minecraft:drowned"), Drowned) }, [2]int{1, 1}},
+		{"removed", func(e *entity.Entity, _ *Mob) { b.Vanish(e) }, [2]int{}},
+	} {
+		for i, removes := range []bool{false, true} {
+			e, m := b.put("zombie", 0.5, 64, 0.5)
+			x.going = func(e *entity.Entity) {
+				if removes {
+					b.Vanish(e)
+				} else if b.Teleport(e, there, "PLUGIN") != nil {
+					t.Errorf("%s: somebody who goes is sent somewhere else", c.what)
+				}
+			}
+			c.goes(e, m)
+			equal(t, c.what+": beings that are left", everywhere(), c.left[i])
+			for _, r := range b.rooms {
+				for _, e := range slices.Collect(r.ents.All()) {
+					b.Vanish(e)
+				}
+			}
+		}
+	}
 }
