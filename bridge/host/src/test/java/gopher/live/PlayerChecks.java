@@ -108,6 +108,26 @@ final class PlayerChecks {
         return core.sent().stream().skip(since).anyMatch(line -> line.contains(text));
     }
 
+    public static void namesFollowTheCurrentSpelling() throws InterruptedException {
+        Player first = player("MiXeD");
+        same(first, Bukkit.getPlayerExact("MiXeD"));
+        same(first, Bukkit.getPlayerExact("mixed"));
+        int next = core.join("MixEd");
+        try {
+            same(next, Bukkit.getPlayerExact("MiXeD").getEntityId());
+            same(next, Bukkit.getPlayerExact("MixEd").getEntityId());
+            core.quit(first.getEntityId());
+            same(next, Bukkit.getPlayerExact("MiXeD").getEntityId());
+            same(next, Bukkit.getPlayerExact("MIXED").getEntityId());
+            same(next, Bukkit.getPlayer("MiX").getEntityId());
+            same(null, Bukkit.getPlayerExact("MiX"));
+        } finally {
+            core.quit(next);
+        }
+        same(null, Bukkit.getPlayerExact("MiXeD"));
+        same(null, Bukkit.getPlayerExact("MixEd"));
+    }
+
     public static void playersAreFoundAndSpokenTo() {
         Player alice = player("Alice");
         same(alice, Bukkit.getPlayer("ali"));
