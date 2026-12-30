@@ -281,6 +281,7 @@ public final class Events {
             case 543 -> new PhantomPlan(in);
             case 544 -> new EndermanDares(in);
             case 545 -> new AgeLock(in);
+            case 546 -> new PlayerLures(in);
             case 529 -> new DragonPhase(in);
             case 570 -> new EndermanEscapes(in);
             case 571 -> new TurtleGoes(in);
@@ -12241,6 +12242,38 @@ public final class Events {
 
         @Override
         void body(Out out) {
+        }
+    }
+
+    public static final class PlayerLures extends Event {
+        public static final int NUMBER = 546;
+        private final int p;
+        private int reach;
+
+        PlayerLures(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.reach = in.i32();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int reach() {
+            return this.reach;
+        }
+
+        public void reach(int v) {
+            this.reach = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.reach);
+            }
         }
     }
 

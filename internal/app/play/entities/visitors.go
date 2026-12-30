@@ -18,6 +18,8 @@ type visitorTimes struct {
 	siege            siege
 }
 
+const sleepersEvery = 20 // ticks between two looks who has slept
+
 // visitorsOf returns when visitors come to a level next.
 func (s *Entities) visitorsOf(level int) *visitorTimes {
 	for len(s.visits) <= level {
@@ -25,31 +27,50 @@ func (s *Entities) visitorsOf(level int) *visitorTimes {
 	}
 	v := &s.visits[level]
 	if *v == (visitorTimes{}) { // a new level
-		*v = visitorTimes{phantoms: s.phantomsPause(), patrol: s.patrolsPause(), cats: catsEvery, trader: arrivals{arrivalMinute, arrivalEvery, arrivalFirst}}
+		set := &s.rooms[level].set
+		*v = visitorTimes{phantoms: s.phantomsPause(set), patrol: s.patrolsPause(set), cats: catsEvery, trader: arrivals{set.Traders.Minute, set.Traders.Every, set.Traders.First}}
 	}
 	return v
 }
 
-// visited reports whether visitors know a level. They only come to worlds of the kind of the overworld.
+// hurryVisitors shortens the times to what the settings say now.
+func (s *Entities) hurryVisitors() {
+	for i := range s.visits {
+		if s.rooms[i] == nil || s.visits[i] == (visitorTimes{}) {
+			continue
+		}
+		v, set := &s.visits[i], &s.rooms[i].set
+		v.phantoms, v.patrol = min(v.phantoms, s.phantomsPause(set)), min(v.patrol, s.patrolsPause(set))
+		v.trader.minute, v.trader.left = min(v.trader.minute, set.Traders.Minute), min(v.trader.left, set.Traders.Every)
+		for _, p := range s.rooms[i].players {
+			p.patrol = min(p.patrol, s.patrolsPause(set))
+		}
+	}
+}
+
+// visited reports whether visitors know a level. They come to the overworld, whatever kind a datapack gives it, and to worlds of its usual kind.
 func (s *Entities) visited(l *tick.Level) bool {
-	return l.Dim.Type == s.data.ID("minecraft:dimension_type", "minecraft:overworld")
+	if s.env.Visited != nil && !s.env.Visited(l) {
+		return false
+	}
+	return l.Dim.Key == "minecraft:overworld" || l.Dim.Type == s.data.ID("minecraft:dimension_type", "minecraft:overworld")
 }
 
 // tickVisitors lets phantoms, wandering traders, patrols, cats and sieges come.
 func (s *Entities) tickVisitors(*tick.Tick) {
 	for i, r := range s.rooms {
+		if r != nil && r.set.Phantoms.Fair && s.clock%sleepersEvery == 0 {
+			s.noteSleepers(r)
+		}
 		if r == nil || !s.visited(r.Level) || r.set.NoArrivals {
 			continue
 		}
 		v := s.visitorsOf(i)
 		if v.phantoms--; v.phantoms <= 0 {
-			v.phantoms = s.phantomsPause()
+			v.phantoms = s.phantomsPause(&r.set)
 			s.phantomsCome(r)
 		}
-		if v.patrol--; v.patrol <= 0 {
-			v.patrol = s.patrolsPause()
-			s.patrolsCome(r)
-		}
+		s.awaitPatrols(r, &v.patrol)
 		if v.cats--; v.cats <= 0 {
 			v.cats = catsEvery
 			s.catsCome(r)

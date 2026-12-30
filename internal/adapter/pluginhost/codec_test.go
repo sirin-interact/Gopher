@@ -62,6 +62,7 @@ var everyEvent = []event.Event{
 	&event.EndermanEscapes{}, &event.TurtleGoes{}, &event.TurtleDigs{}, &event.TurtleLays{}, &event.WitchPotion{}, &event.FishPuffs{},
 	&event.DragonSpits{}, &event.DragonBallHits{}, &event.DragonBreathes{},
 	&event.MobPath{}, &event.Lunge{}, &event.SlimeHops{}, &event.PhantomPlan{}, &event.EndermanDares{}, &event.AgeLock{},
+	&event.MobPath{}, &event.Lunge{}, &event.SlimeHops{}, &event.PhantomPlan{}, &event.EndermanDares{}, &event.AgeLock{}, &event.PlayerLures{},
 	&event.RaidCalled{}, &event.RaidWave{}, &event.RaidDecided{}, &event.RaidEnds{}, &event.TakeMade{}, &event.ItemCrafted{}, &event.WindowChoice{}, &event.BeaconChoice{},
 	&event.HopperSearch{}, &event.HopperChoice{}, &event.PlaylistTurn{},
 	&event.FurnaceExtract{}, &event.AnvilWear{}, &event.BundleChoice{}, &event.PlayerInput{}, &event.StatisticGrow{}, &event.PlayerHome{},

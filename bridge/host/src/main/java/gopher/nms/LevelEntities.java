@@ -16,7 +16,9 @@ import org.bukkit.util.BoundingBox;
 /** What the official code and plugins ask a level about its entities: the ones of the core. */
 public final class LevelEntities {
     private static final String LOOKUP = "ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup";
+    private static final String CHUNK = "ca.spottedleaf.moonrise.patches.chunk_system.level.entity.ChunkEntitySlices";
     private static final String WORLD = "world";
+    private static final String HERE = "here";
 
     private LevelEntities() {}
 
@@ -45,6 +47,30 @@ public final class LevelEntities {
 
     public static Iterable<Object> all(Object lookup) {
         return officials(world(lookup).getEntities());
+    }
+
+    /** Those in a chunk, or null when it is not there. */
+    public static Object chunk(Object lookup, int x, int z) {
+        World world = world(lookup);
+        if (!world.isChunkLoaded(x, z)) {
+            return null;
+        }
+        Object chunk = Official.allocate(Official.named(CHUNK));
+        Official.set(chunk, HERE, world.getChunkAt(x, z).getEntities());
+        return chunk;
+    }
+
+    public static boolean isNobodyHere(Object chunk) {
+        return ((Entity[]) Official.get(chunk, HERE)).length == 0;
+    }
+
+    public static List<Object> everybodyHere(Object chunk) {
+        return officials(List.of((Entity[]) Official.get(chunk, HERE)));
+    }
+
+    public static Entity[] inChunk(Object level, int x, int z) {
+        World world = LevelAccess.world(level);
+        return world.isChunkLoaded(x, z) ? world.getChunkAt(x, z).getEntities() : new Entity[0];
     }
 
     private static List<Object> officials(Iterable<Entity> entities) {

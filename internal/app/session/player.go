@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/publish"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
@@ -29,14 +30,15 @@ type Player struct {
 	ctx     context.Context // ends with the session
 	cancel  context.CancelFunc
 
-	inbox        inbox
-	errands      errands
-	latency      atomic.Int32 // milliseconds
-	reportID     int32        // protected by s.reports.mu
-	reportWorld  int32        // also protected by s.reports.mu, -1 during a transfer
-	inventoryRev int32        // protected by s.reports.mu, zero before the inventory arrives
-	unlisted     atomic.Bool  // wants no mention in the server list
-	channels     channels
+	inbox           inbox
+	errands         errands
+	latency         atomic.Int32                  // milliseconds
+	reportID        int32                         // protected by s.reports.mu
+	reportWorld     int32                         // also protected by s.reports.mu, -1 during a transfer
+	inventoryRev    int32                         // protected by s.reports.mu, zero before the inventory arrives
+	inventoryWrites *[inventory.PlayerSize]uint64 // last replacement, on the tick goroutine
+	unlisted        atomic.Bool                   // wants no mention in the server list
+	channels        channels
 
 	body     *entity.Entity
 	level    *tick.Level
@@ -315,6 +317,28 @@ func (p *Player) trackSession(id int32) {
 		p.reportWorld = int32(p.level.Index)
 		r.publish(p)
 	}
+}
+
+// ReportSlot remembers which slot was replaced, even when it got an equal stack.
+func (p *Player) ReportSlot(slot int, revision uint64) {
+	if p.inventoryWrites == nil {
+		p.inventoryWrites = new([inventory.PlayerSize]uint64)
+	}
+	p.inventoryWrites[slot] = revision + 1
+	p.ReportInventory(revision)
+}
+
+// ReplacedSlots returns the slots written after the given inventory report.
+func (p *Player) ReplacedSlots(since uint64) int64 {
+	var mask int64
+	if p.inventoryWrites != nil {
+		for i, at := range p.inventoryWrites {
+			if at > since {
+				mask |= 1 << i
+			}
+		}
+	}
+	return mask
 }
 
 // ReportInventory publishes a positive change number. A missing inventory or

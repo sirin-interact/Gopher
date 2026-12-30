@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -58,4 +59,23 @@ func TestPiglinsStayWhereAPortalLetsThemOut(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestVisitorsOfOtherDimensions: only the overworld and worlds of plugins have visitors, unless the owner wants them everywhere.
+func TestVisitorsOfOtherDimensions(t *testing.T) {
+	for _, all := range []bool{false, true} {
+		r := start(t, newDisk(testData()), func(o *Options) { o.VisitAll = all })
+		r.do(func() {
+			other := r.landNamed(theNether)
+			visited := r.wild().Visited
+			if !visited(r.main().level) || visited(other.level) != all {
+				t.Errorf("visitors in the overworld: %v, in another dimension: %v", visited(r.main().level), visited(other.level))
+			}
+			other.own = &port.WorldState{}
+			if !visited(other.level) {
+				t.Error("nobody visits the world of a plugin")
+			}
+			other.own = nil
+		})
+	}
 }

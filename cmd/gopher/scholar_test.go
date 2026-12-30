@@ -61,8 +61,7 @@ func testScholar(t *testing.T, k *kit) {
 	}
 
 	works("advancements")
-	r.says("done minecraft:story/mine_stone true")
-	r.says("Bravo Alice for ")
+	r.expect(regexp.MustCompile(`(?s)done minecraft:story/mine_stone true.*Bravo Alice for |Bravo Alice for .*done minecraft:story/mine_stone true`), patience)
 	bob.hears("advancements.story.mine_stone.title")
 	works("toast")
 	toast := func(list []string) bool {

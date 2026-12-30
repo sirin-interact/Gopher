@@ -12,6 +12,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/config"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/app/play/encounters"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -61,6 +62,30 @@ func TestReach(t *testing.T) {
 	}
 	if got := reachOf(d, &tracking, 50); !slices.Equal(got, []int32{3, 1, 1, 4, 4, 0, 5, 8, 5}) {
 		t.Errorf("half as far: got %v", got)
+	}
+}
+
+func TestHeights(t *testing.T) {
+	d := &registry.Data{Enums: map[string][]string{"MobCategory": {"monster", "creature", "misc"}}, Entities: []registry.EntityType{
+		{Key: "minecraft:zombie", Category: 0}, {Key: "minecraft:cow", Category: 1}, {Key: "minecraft:item", Category: 2},
+		{Key: "minecraft:player", Category: 2}, {Key: "minecraft:text_display", Category: 2},
+	}}
+	limits := config.TrackingHeights{Monster: config.Int{Value: 40, Set: true}, Misc: config.Int{Set: true}, Player: config.Int{Value: 9, Set: true}}
+	if got := heightsOf(d, &limits); !slices.Equal(got, make([]int32, 5)) {
+		t.Errorf("switched off: got %v", got)
+	}
+	limits.Enabled = true
+	if got := heightsOf(d, &limits); !slices.Equal(got, []int32{40, 0, 1, 9, 0}) {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestBosses(t *testing.T) {
+	if got := bossesOf(&config.World{}); got != (encounters.Settings{PodiumOnly: true}) {
+		t.Errorf("usually: got %+v", got)
+	}
+	if got := bossesOf(&config.World{DragonHeard: 5, WitherHeard: 6, RemoteRespawn: true, NoStrayDragons: true}); got != (encounters.Settings{DragonHeard: 5, WitherHeard: 6, NoStrays: true}) {
+		t.Errorf("got %+v", got)
 	}
 }
 

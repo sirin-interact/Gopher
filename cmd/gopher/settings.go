@@ -49,6 +49,10 @@ func beingsOf(w *config.World, c *config.Config, dim key.Key) entities.Settings 
 	s.OrbGroups, s.FlyingArrows = int32(orElse(c.OrbGroups, int(entities.Usual().OrbGroups))), int32(w.FlyingArrows)
 	s.ZombiesTake, s.BonesTake, s.EggsLast, s.PiglinsShare = how.ZombiesTakeAll, how.SkeletonsTakeAll, !how.EggsAreTrampled, !how.PiglinsGuardChests
 	s.NoPatrols, s.CreativeRest, s.Breakers = !how.Patrols, how.PhantomsSpareCreative, map[key.Key]uint8{}
+	s.Patrols = entities.PatrolTimes{Every: int32(how.PatrolTimes.Every), Odds: how.PatrolTimes.Odds, Day: int32(how.PatrolTimes.Day), Apart: how.PatrolTimes.PerPlayer, Lived: how.PatrolTimes.DayPlayed}
+	s.Phantoms = entities.PhantomTimes{Least: int32(how.Phantoms.Shortest), Most: int32(how.Phantoms.Longest), Awake: int32(how.Phantoms.Insomnia), Fair: how.Phantoms.SpareRested}
+	trader := &how.Traders
+	s.Traders = entities.TraderTimes{Minute: int32(trader.MinuteLength), Every: int32(trader.DayLength), First: int32(trader.ChanceMin), More: int32(trader.Bonus), Most: int32(trader.ChanceMax)}
 	for name, when := range how.DoorBreakers {
 		var bits uint8
 		for i, difficulty := range []string{"PEACEFUL", "EASY", "NORMAL", "HARD"} {

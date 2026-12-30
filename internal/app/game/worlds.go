@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -311,16 +312,69 @@ func (s *levels) maker(d *world.Dimension) (port.Generator, error) {
 		return nil, err
 	}
 	if !l.byPlugin {
-		return s.generator(d)
+		return s.ground(d)
 	}
 	var under port.Generator
 	if l.layered {
 		var err error
-		if under, err = s.generator(d); err != nil {
+		if under, err = s.ground(d); err != nil {
 			return nil, fmt.Errorf("a plugin wants to change land that is missing: %w", err)
 		}
 	}
 	return s.game.api.Maker(int32(slices.Index(s.game.lands, l)), under), nil
+}
+
+// ground is generator with the bedrock that the owner wants.
+func (s *levels) ground(d *world.Dimension) (port.Generator, error) {
+	made, err := s.generator(d)
+	if f := s.floor(d); err == nil && f.on {
+		return leveled{made, f}, nil
+	}
+	return made, err
+}
+
+// floor turns the rough bedrock of new land into a single layer if the owner wants that. It leaves worlds made of layers alone.
+type floor struct {
+	on             bool
+	bedrock, other registry.State
+}
+
+func (s *levels) floor(d *world.Dimension) floor {
+	l := s.game.landOf(d)
+	state := func(name key.Key) registry.State {
+		return s.game.data.Blocks[s.game.data.ID("minecraft:block", name)].Default
+	}
+	if kind, _ := generatorOf(l.generator); !l.settings.FlatBedrock || kind == "minecraft:flat" {
+		return floor{}
+	}
+	if l.kind == theNether {
+		return floor{true, state("minecraft:bedrock"), state("minecraft:netherrack")}
+	}
+	return floor{true, state("minecraft:bedrock"), state("minecraft:deepslate")}
+}
+
+func (f floor) level(c *world.Column, err error) (*world.Column, error) {
+	if err != nil || c == nil || !f.on {
+		return c, err
+	}
+	if err = c.LevelBedrock(f.bedrock, f.other); err != nil {
+		c.Release()
+		return nil, err
+	}
+	return c, nil
+}
+
+type leveled struct {
+	port.Generator
+	floor
+}
+
+func (g leveled) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	c, entities, err := g.Generator.Generate(ctx, d, p)
+	if c, err = g.level(c, err); err != nil {
+		return nil, nil, err
+	}
+	return c, entities, nil
 }
 
 func noise(settings, source, preset string) *nbt.Compound {

@@ -45,6 +45,8 @@ final class CoreEntity {
     /** The rest is only for players. */
     String login;
     Item[] carried;
+    int inventoryRevision = 1;
+    int[] inventoryWrites;
     Item cursor = Item.EMPTY;
     int view;
     int top;

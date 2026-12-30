@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -154,7 +155,7 @@ func (s *Entities) untie(r *room, e *entity.Entity, drops bool) {
 		s.freeKnot(r, t.holder)
 	}
 	if st := s.one("minecraft:lead"); drops && st.Count > 0 {
-		s.shed(e, r.Level, e.Body.Pos, s.scattered(), st)
+		s.shed(e, r.Level, e.Body.Pos, s.hopping(), st)
 	}
 }
 
@@ -180,6 +181,25 @@ func (s *Entities) snapLead(r *room, e *entity.Entity, why Untying) {
 	if s.loosen(r, e, nil, why, false, true) {
 		s.sound(r.Level, e.Body.Pos, "minecraft:item.lead.break", sourceNeutral, 1, 1)
 	}
+}
+
+// snip cuts every lead that is tied to an entity, at either end. p is nil for a dispenser.
+func (s *Entities) snip(r *room, e *entity.Entity, p *Player, off bool) (some bool) {
+	if r.leadOf(e) != nil {
+		some = s.loosen(r, e, p, ByShears, off, true)
+	}
+	for _, o := range r.heldBy(e, e.Body.Pos) {
+		some = s.loosen(r, o, p, ByShears, off, true) || some
+	}
+	if some {
+		source, at := sourceNeutral, middle(blockAt(e.Body.Pos))
+		if at.Y += 0.5; p != nil || isPlayer(e) {
+			source = sourcePlayers
+		}
+		s.sound(r.Level, at, "minecraft:item.shears.snip", source, 1, 1)
+		s.noise(e, noise.Shear)
+	}
+	return some
 }
 
 // freeKnot takes a knot away that nothing hangs on any more.
@@ -423,12 +443,10 @@ func (s *Entities) useLead(p *Player, e *entity.Entity, t Touch) (done bool) {
 		}
 	}
 	switch {
-	case tied != nil && s.isItem(st, "minecraft:shears"):
-		if !s.loosen(r, e, p, ByShears, t.Off, true) {
-			return true
+	case s.isItem(st, "minecraft:shears") && (tied != nil || len(r.heldBy(e, e.Body.Pos)) > 0):
+		if s.snip(r, e, p, t.Off) {
+			s.blunt(p, slot, st, 1)
 		}
-		s.play(e, "minecraft:item.shears.snip", 1, 1, true)
-		s.blunt(p, slot, st, 1)
 		return true
 	case tied != nil && tied.holder == p.Entity:
 		if s.loosen(r, e, p, ByHand, t.Off, !p.Abilities.Instabuild) {
@@ -525,12 +543,8 @@ const noSide geom.Face = 255
 func (s *Entities) useKnot(p *Player, knot *entity.Entity, t Touch) bool {
 	r := s.roomOf(knot)
 	if st := p.Inventory.Get(p.slot(t.Off)); s.isItem(st, "minecraft:shears") {
-		cut := false
-		for _, e := range r.heldBy(knot, knot.Body.Pos) {
-			cut = s.loosen(r, e, p, ByShears, t.Off, true) || cut
-		}
+		cut := s.snip(r, knot, p, t.Off)
 		if cut {
-			s.sound(r.Level, knot.Body.Pos, "minecraft:item.shears.snip", sourceNeutral, 1, 1)
 			s.blunt(p, p.slot(t.Off), st, 1)
 		}
 		return cut

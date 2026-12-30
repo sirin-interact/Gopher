@@ -27,12 +27,13 @@ const (
 	leaves      = key.Key("minecraft:leave_game")
 	sinceDeath  = key.Key("minecraft:time_since_death")
 	sinceRest   = key.Key("minecraft:time_since_rest")
+	playTime    = key.Key("minecraft:play_time")
 	sleeps      = key.Key("minecraft:sleep_in_bed")
 	sneaks      = key.Key("minecraft:sneak_time")
 )
 
 // durations grow with every tick that a player is here, the last one only while it sneaks.
-var durations = [...]key.Key{"minecraft:play_time", "minecraft:total_world_time", sinceRest, sinceDeath, sneaks}
+var durations = [...]key.Key{playTime, "minecraft:total_world_time", sinceRest, sinceDeath, sneaks}
 
 type statistic struct{ kind, name key.Key }
 

@@ -48,7 +48,8 @@ func (n nature) Remaker(l *tick.Level) func(context.Context, *int64, geom.ChunkP
 	if !ok {
 		return nil
 	}
+	floor := n.levels.floor(dim)
 	return func(ctx context.Context, seed *int64, p geom.ChunkPos) (*world.Column, error) {
-		return r.Remake(ctx, dim, seed, p)
+		return floor.level(r.Remake(ctx, dim, seed, p))
 	}
 }

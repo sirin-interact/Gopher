@@ -201,7 +201,7 @@ func (g *Game) turnBoards(*tick.Tick) {
 		}
 		p.gauges, p.measured = now, true
 		for _, c := range g.timed {
-			if c.Name != sneaks || p.tally.sneaks {
+			if (c.Name != sneaks || p.tally.sneaks) && (c.Name != sinceRest || p.bed == nil) {
 				g.boards.Count(c, p.body.Name, 1)
 			}
 		}

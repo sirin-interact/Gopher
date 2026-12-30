@@ -3,12 +3,14 @@ package session
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
@@ -126,12 +128,16 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 		p.viewer.Queue(f)
 	}
 	p.sendRights()
+	former := s.lastName(p)
 	s.opt.Game.Join(p.body, a.At)
 	p.arrive()
 
 	at := p.body.Body.Pos
 	s.log.Infof("%s logged in with entity id %d at ([%s]%v, %v, %v)", s.nameFor(p.profile.Name, p.link.Remote()), p.body.ID, s.opt.WorldName(p.level), at.X, at.Y, at.Z)
 	message := coloured("yellow", "multiplayer.player.joined", s.opt.NameOf(p))
+	if former != "" && !strings.EqualFold(former, p.profile.Name) {
+		message = coloured("yellow", "multiplayer.player.joined.renamed", s.opt.NameOf(p), text.Plain(former))
+	}
 	s.events.Joined(p, &message)
 	if p.gone {
 		if p.returns {
@@ -154,6 +160,14 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 		s.Broadcast(message)
 	}
 	return nil
+}
+
+// lastName asks the store, if it knows, under which name somebody was here the last time.
+func (s *Service) lastName(p *Player) string {
+	if known, ok := s.opt.Store.(interface{ LastName(id [16]byte) string }); ok {
+		return known.LastName(p.profile.ID)
+	}
+	return ""
 }
 
 // greetings are the messages that everybody gets after the login.

@@ -1,4 +1,3 @@
-com.destroystokyo.paper.event.entity.PlayerNaturallySpawnCreaturesEvent
 com.destroystokyo.paper.event.player.IllegalPacketEvent
 io.papermc.paper.event.block.BellRevealRaiderEvent
 io.papermc.paper.event.block.DragonEggFormEvent

@@ -97,6 +97,7 @@ func (f *fight) sees(s *Service, l *land) bool {
 
 // settleFight makes the file and the land agree, because after a crash one of them may be older.
 func (s *Service) settleFight(l *land) {
+	s.dropStray(l)
 	f := l.fight
 	if f.scan {
 		f.scan = false

@@ -280,6 +280,7 @@ const (
 	KindPhantomPlan             Kind = 543
 	KindEndermanDares           Kind = 544
 	KindAgeLock                 Kind = 545
+	KindPlayerLures             Kind = 546
 	KindDragonPhase             Kind = 529
 	KindEndermanEscapes         Kind = 570
 	KindTurtleGoes              Kind = 571
@@ -3073,6 +3074,14 @@ type AgeLock struct { // event 545
 }
 
 func (*AgeLock) Kind() Kind { return KindAgeLock }
+
+type PlayerLures struct { // event 546
+	Cancel
+	P     int32
+	Reach int32 // mut
+}
+
+func (*PlayerLures) Kind() Kind { return KindPlayerLures }
 
 type DragonPhase struct { // event 529
 	Cancel

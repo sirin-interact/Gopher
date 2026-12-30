@@ -42,6 +42,14 @@ var (
 			"entities.armor-stands.tick":                                    "armor-stands-tick",
 			"entities.behavior.baby-zombie-movement-modifier":               "baby-zombie-movement-modifier",
 			"entities.behavior.disable-player-crits":                        "game-mechanics.disable-player-crits",
+			"entities.behavior.phantoms-do-not-spawn-on-creative-players":   "phantoms-do-not-attack-creative-players",
+			"entities.behavior.phantoms-only-attack-insomniacs":             "phantoms-only-attack-insomniacs",
+			"entities.behavior.pillager-patrols.disable":                    "game-mechanics.pillager-patrols.disable",
+			"entities.behavior.pillager-patrols.spawn-chance":               "game-mechanics.pillager-patrols.spawn-chance",
+			"entities.behavior.pillager-patrols.spawn-delay.per-player":     "game-mechanics.pillager-patrols.spawn-delay.per-player",
+			"entities.behavior.pillager-patrols.spawn-delay.ticks":          "game-mechanics.pillager-patrols.spawn-delay.ticks",
+			"entities.behavior.pillager-patrols.start.day":                  "game-mechanics.pillager-patrols.start.day",
+			"entities.behavior.pillager-patrols.start.per-player":           "game-mechanics.pillager-patrols.start.per-player",
 			"entities.behavior.experience-merge-max-value":                  "experience-merge-max-value",
 			"entities.spawning.all-chunks-are-slime-chunks":                 "all-chunks-are-slime-chunks",
 			"entities.spawning.alt-item-despawn-rate.enabled":               "alt-item-despawn-rate.enabled",
@@ -92,6 +100,9 @@ var (
 			"enabled", "engine-mode", "hidden-blocks", "replacement-blocks", "lava-obscures", "max-block-height", "update-radius", "use-permission",
 		} {
 			names["anticheat.anti-xray."+name] = "anti-xray." + name
+		}
+		for _, name := range []string{"spawn-minute-length", "spawn-day-length", "spawn-chance-failure-increment", "spawn-chance-min", "spawn-chance-max"} {
+			names["entities.spawning.wandering-trader."+name] = "wandering-trader." + name
 		}
 		for _, kind := range []string{"ambient", "axolotls", "creature", "misc", "monster", "underground_water_creature", "water_ambient", "water_creature"} {
 			names["entities.spawning.spawn-limits."+kind] = "spawn-limits." + kind

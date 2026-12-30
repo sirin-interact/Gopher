@@ -100,9 +100,13 @@ public final class Merchants {
 
     // ---- offers ----
 
+    /** All offers of a merchant in the form in which the game saves them. */
+    public static Compound saved(int id) {
+        return (Compound) NbtReader.network(Live.core().tradeOffers(id));
+    }
+
     private static List<Object> stored(int id) {
-        Compound offers = (Compound) NbtReader.network(Live.core().tradeOffers(id));
-        List<Object> list = offers.list(LIST);
+        List<Object> list = saved(id).list(LIST);
         return list == null ? List.of() : list;
     }
 
