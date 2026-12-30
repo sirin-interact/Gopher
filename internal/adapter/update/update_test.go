@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 )
@@ -147,6 +148,10 @@ func TestInstall(t *testing.T) {
 		t.Errorf("when it no longer is: %s, %v", old, err)
 	}
 	before = content(path)
+	killed := filepath.Join(filepath.Dir(path), unfinished+"1")
+	if err := errors.Join(os.WriteFile(killed, []byte("half"), 0o600), os.Chtimes(killed, time.Now(), time.Now().Add(-2*time.Hour))); err != nil {
+		t.Fatal(err)
+	}
 	for file := range g.files {
 		if !strings.HasSuffix(file, sumsFile) {
 			g.files[file] = "torn"
@@ -184,6 +189,27 @@ func TestStalledDownload(t *testing.T) {
 			t.Errorf("%v after %v with %d bytes", err, took, got.Len())
 		}
 	})
+}
+
+func TestBrokenDownload(t *testing.T) {
+	g := newGitHub(t, "v0.2.0")
+	broken := &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		response, err := http.DefaultTransport.RoundTrip(r)
+		if err == nil && !strings.HasSuffix(r.URL.Path, sumsFile) {
+			response.Body = io.NopCloser(io.MultiReader(io.LimitReader(response.Body, 4), iotest.ErrReader(io.ErrUnexpectedEOF)))
+		}
+		return response, err
+	})}
+	path := filepath.Join(t.TempDir(), "gopher.exe")
+	if err := os.WriteFile(path, []byte("mine"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (Source{API: g.URL, Client: broken}).Install(t.Context(), g.releases[0], path); err == nil || !strings.Contains(err.Error(), "nothing has changed") {
+		t.Errorf("got %v", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "mine" {
+		t.Errorf("the program is %q, %v", got, err)
+	}
 }
 
 type transport func(*http.Request) (*http.Response, error)
