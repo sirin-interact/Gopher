@@ -212,7 +212,7 @@ op 210 world.chunk(w world, x i32, z i32, load bool) -> bool main loads T1;
 op 211 world.chunkAsync(w world, x i32, z i32, gen bool, token i64) sync oneway T1;
 op 212 world.loaded(w world, x i32, z i32) -> bool sync pure T1;
 op 213 world.players(w world) -> list<player> sync pure T1;
-op 214 world.entities(w world, box opt<Box>) -> list<EntityInfo> sync pure T1;
+op 214 world.entities(w world, box opt<Box>) -> Crowd sync pure T1;
 op 215 world.spawn(at Loc, type i32, data nbt, reason str) -> entity main T1;
 op 216 world.dropItem(at Loc, it item, natural bool) -> entity main T1;
 op 217 world.sound(at Loc, id str, src u8, vol f32, pitch f32, seed i64, to list<player>) free oneway T1;
@@ -220,6 +220,8 @@ op 218 world.particle(at Loc, type i32, opt bytes, count i32, spread vec, speed 
 op 219 world.spawnPoint(w world) -> Loc sync pure T1;
 op 220 world.border(w world) -> Border sync pure T1;
 struct Box { min vec; max vec; }
+// fresh has those that the plugins hear of for the first time.
+struct Crowd { all list<entity>; fresh list<EntityInfo>; }
 struct Border { x f64; z f64; size f64; target f64; millis i64; damage f64; buffer f64; warn i32; warnTime i32; }
 op 221 world.make(at Loc, type i32, data nbt) -> entity sync T1;
 op 222 world.add(id entity, reason str) -> bool main T1;

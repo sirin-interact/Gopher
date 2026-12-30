@@ -4,7 +4,7 @@ import gopher.boot.FeatureFlags;
 import gopher.boot.HostContext;
 import gopher.boot.LegacyGameRule;
 import gopher.gen.Box;
-import gopher.gen.EntityInfo;
+import gopher.gen.Crowd;
 import gopher.gen.Err;
 import gopher.gen.Hit;
 import gopher.gen.Loc;
@@ -14,7 +14,6 @@ import gopher.gen.WorldInfo;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
-import gopher.live.entity.HostEntity;
 import gopher.live.entity.Spawner;
 import gopher.live.terrain.Terrain;
 import gopher.value.Values;
@@ -502,15 +501,9 @@ public abstract class HostWorld implements World {
     // ---- entities ----
 
     List<Entity> entitiesIn(Box box) {
-        List<Entity> found = new ArrayList<>();
-        for (EntityInfo info : Live.core().worldEntities(id(), box)) {
-            Entity entity = Live.entities().of(info);
-            if (entity != null) {
-                ((HostEntity) entity).told(info);
-                found.add(entity);
-            }
-        }
-        return found;
+        Crowd found = Live.core().worldEntities(id(), box);
+        found.fresh().forEach(Live.entities()::of);
+        return Live.entities().all(found.all());
     }
 
     private <T> List<T> entitiesOf(Class<T> type) {
@@ -524,7 +517,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public int getEntityCount() {
-        return Live.core().worldEntities(id(), null).size();
+        return Live.core().worldEntities(id(), null).all().length;
     }
 
     @Override

@@ -40,6 +40,7 @@ final class CoreEntity {
     Vec velocity = new Vec(0, 0, 0);
     byte[] name;
     boolean added = true;
+    boolean seen;
 
     /** The rest is only for players. */
     String login;

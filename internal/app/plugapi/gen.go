@@ -141,6 +141,11 @@ type Box struct {
 	Max geom.Vec3
 }
 
+type Crowd struct {
+	All   []int32
+	Fresh []EntityInfo
+}
+
 type Border struct {
 	X        float64
 	Z        float64
@@ -1345,7 +1350,7 @@ type Core interface {
 	WorldChunkAsync(w int32, x int32, z int32, gen bool, token int64) error                                                      // op 211, sync, oneway
 	WorldLoaded(w int32, x int32, z int32) (bool, error)                                                                         // op 212, sync, pure
 	WorldPlayers(w int32) ([]int32, error)                                                                                       // op 213, sync, pure
-	WorldEntities(w int32, box *Box) ([]EntityInfo, error)                                                                       // op 214, sync, pure
+	WorldEntities(w int32, box *Box) (Crowd, error)                                                                              // op 214, sync, pure
 	WorldSpawn(at Loc, type_ int32, data any, reason string) (int32, error)                                                      // op 215, main
 	WorldDropItem(at Loc, it item.Stack, natural bool) (int32, error)                                                            // op 216, main
 	WorldSound(at Loc, id string, src uint8, vol float32, pitch float32, seed int64, to []int32) error                           // op 217, free, oneway
@@ -1683,9 +1688,7 @@ func (Unsupported) WorldChunk(int32, int32, int32, bool) (ret bool, err error) {
 func (Unsupported) WorldChunkAsync(int32, int32, int32, bool, int64) error { return ErrUnsupported }
 func (Unsupported) WorldLoaded(int32, int32, int32) (ret bool, err error)  { return ret, ErrUnsupported }
 func (Unsupported) WorldPlayers(int32) (ret []int32, err error)            { return ret, ErrUnsupported }
-func (Unsupported) WorldEntities(int32, *Box) (ret []EntityInfo, err error) {
-	return ret, ErrUnsupported
-}
+func (Unsupported) WorldEntities(int32, *Box) (ret Crowd, err error)       { return ret, ErrUnsupported }
 func (Unsupported) WorldSpawn(Loc, int32, any, string) (ret int32, err error) {
 	return ret, ErrUnsupported
 }

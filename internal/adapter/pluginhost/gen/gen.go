@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x533e071ce5fa351e
+const Schema uint64 = 0x4f3214444a1e1e71
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -488,6 +488,17 @@ func writeBox(res *msg.Writer, v plugapi.Box) {
 func readBox(args *msg.Reader) (v plugapi.Box) {
 	v.Min = args.Vec()
 	v.Max = args.Vec()
+	return v
+}
+
+func writeCrowd(res *msg.Writer, v plugapi.Crowd) {
+	writeList(res, v.All, (*msg.Writer).I32)
+	writeList(res, v.Fresh, writeEntityInfo)
+}
+
+func readCrowd(args *msg.Reader) (v plugapi.Crowd) {
+	v.All = readList(args, 4, (*msg.Reader).I32)
+	v.Fresh = readList(args, 89, readEntityInfo)
 	return v
 }
 
@@ -1736,7 +1747,7 @@ func opWorldEntities(core plugapi.Core, args *msg.Reader, res *msg.Writer) error
 	if err != nil {
 		return err
 	}
-	writeList(res, ret, writeEntityInfo)
+	writeCrowd(res, ret)
 	return nil
 }
 

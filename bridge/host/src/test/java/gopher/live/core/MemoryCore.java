@@ -1158,9 +1158,11 @@ public final class MemoryCore implements Link {
             case 214 -> {
                 int world = in.i32();
                 Box box = in.opt(i -> new Box(i.vec(), i.vec()));
-                out.list(entities.values().stream().filter(entity -> entity.added && entity.at.w() == world)
-                        .filter(entity -> box == null || inside(box, entity.at)).map(CoreEntity::info).toList(),
-                        MemoryCore::writeEntity);
+                List<CoreEntity> found = entities.values().stream().filter(entity -> entity.added && entity.at.w() == world)
+                        .filter(entity -> box == null || inside(box, entity.at)).toList();
+                out.ints(found.stream().mapToInt(entity -> entity.id).toArray());
+                out.list(found.stream().filter(entity -> !entity.seen).map(CoreEntity::info).toList(), MemoryCore::writeEntity);
+                found.forEach(entity -> entity.seen = true);
             }
             case 215 -> {
                 CoreEntity entity = make(in);

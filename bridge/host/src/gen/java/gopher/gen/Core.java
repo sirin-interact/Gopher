@@ -342,14 +342,14 @@ public final class Core {
     }
 
     /** Op 214, sync, pure. */
-    public List<EntityInfo> worldEntities(int w, Box box) {
+    public Crowd worldEntities(int w, Box box) {
         Stack.check(214);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(w);
         req.opt(box, Box::write);
         In ans = port.ask(214);
-        return ans.list(EntityInfo::read);
+        return Crowd.read(ans);
     }
 
     /** Op 215, main. */

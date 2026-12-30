@@ -215,14 +215,6 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         }
     }
 
-    /** The core has just told this with something else. */
-    public final void told(EntityInfo now) {
-        Glance seen = glance();
-        if (seen != null && now.id() == id) {
-            seen.info(now);
-        }
-    }
-
     /** Everything that the core tells about any entity, in one answer. */
     public final EntityInfo info() {
         Glance seen = glance();
