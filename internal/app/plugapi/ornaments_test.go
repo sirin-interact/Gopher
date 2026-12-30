@@ -155,6 +155,7 @@ func TestEventsAboutSomebodyWhoIsGone(t *testing.T) {
 		r.host.On(event.KindEntitySheds, func(e event.Event) { learns("sheds", e.(*event.EntitySheds).ID) })
 		r.host.On(event.KindAttackReset, func(e event.Event) { learns("reset", e.(*event.AttackReset).ID) })
 		r.host.On(event.KindItemWear, func(e event.Event) { learns("mends", e.(*event.ItemWear).Orb) })
+		r.host.On(event.KindEntityZap, func(e event.Event) { learns("zaps", e.(*event.EntityZap).Bolt) })
 		r.host.On(event.KindPlayerExperience, func(e event.Event) { learns("learns", e.(*event.PlayerExperience).Orb) })
 		points := int32(1)
 		for what, tells := range map[string]func(*entity.Entity){
@@ -163,6 +164,7 @@ func TestEventsAboutSomebodyWhoIsGone(t *testing.T) {
 			},
 			"reset":  func(e *entity.Entity) { beings.Resetting(p, e, 1) },
 			"mends":  func(e *entity.Entity) { beings.Mending(p, e, r.stones(1), 0, 1, &points) },
+			"zaps":   func(e *entity.Entity) { beings.Charging(p.Entity, e) },
 			"learns": func(e *entity.Entity) { beings.Learning(p, e, 1) },
 		} {
 			id, err := core.WorldSpawn(r.here(3, 5, 3), r.typeOf("cow"), nil, "CUSTOM")
