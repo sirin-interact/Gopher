@@ -190,10 +190,13 @@ func (s *Service) dragonGone(l *land, e *entity.Entity) {
 	if f == nil || f.killed || f.dragon != e.UUID {
 		return
 	}
-	f.killed, f.before, f.owed, f.egg = true, true, true, !f.before
+	f.killed, f.before, f.owed, f.egg = true, true, true, !f.before || s.everyEgg(l)
 	f.bar.hide(s)
 	s.payFight(l)
 }
+
+// everyEgg reports whether later dragons leave an egg, too.
+func (s *Service) everyEgg(l *land) bool { return s.env.Eggs != nil && s.env.Eggs(l.Level) }
 
 // payFight gives what the death of a dragon leaves behind, once all of the land is there.
 func (s *Service) payFight(l *land) {
