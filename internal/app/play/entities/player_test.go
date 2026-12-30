@@ -218,6 +218,142 @@ func TestMobJumpRequestLastsOneTurn(t *testing.T) {
 	}
 }
 
+type velocityListener struct {
+	Quiet
+	seen    []geom.Vec3
+	during  func(*Player)
+	replace bool
+	cancel  bool
+}
+
+func (l *velocityListener) Hurling(p *Player, v geom.Vec3) (geom.Vec3, bool) {
+	l.seen = append(l.seen, VelocityOf(p.Entity))
+	if l.during != nil {
+		l.during(p)
+	}
+	if l.replace {
+		v.Y = 0.17
+	}
+	return v, !l.cancel
+}
+
+func TestPlayerVelocityFollowsTheLastWrite(t *testing.T) {
+	l := &velocityListener{}
+	b := newLab(t, func(e *Env) { e.Listener = l })
+	b.blocks.Fill(-3, 63, -3, 3, 63, 3, "stone")
+	p, c := b.join("Sue", 0.5, 64, 0.5)
+	b.pass(5)
+	near(t, "at rest", VelocityOf(p.Entity).Y, -fallSpeed*airDrag)
+	at := p.Body.Pos
+	start := geom.Vec3{X: 0.16, Y: 0.35, Z: -0.14}
+	b.OfferVelocity(p.Entity, geom.Vec3{Y: 0.19})
+	b.OfferVelocity(p.Entity, start)
+	equal(t, "before the turn", len(l.seen), 0)
+	equal(t, "before listeners", VelocityOf(p.Entity), start)
+	equal(t, "before the packet", count[*out.EntityVelocity](c.got), 0)
+	b.pass(1)
+	equal(t, "one change", len(l.seen), 1)
+	if len(l.seen) > 0 {
+		equal(t, "heard", l.seen[0], start)
+	}
+	if v, _ := last[*out.EntityVelocity](c.got); v == nil || v.Vel != start {
+		t.Errorf("packet: %+v", v)
+	}
+	drag := float64(float32(0.6) * legDrag)
+	near(t, "horizontal", VelocityOf(p.Entity).X, start.X*drag)
+	near(t, "vertical", VelocityOf(p.Entity).Y, (start.Y-fallSpeed)*airDrag)
+	b.pass(1)
+	near(t, "in air", VelocityOf(p.Entity).Z, start.Z*drag*float64(legDrag))
+	b.pass(20)
+	equal(t, "still", p.Body.Pos, at)
+	equal(t, "landed", p.Body.OnGround, true)
+	equal(t, "packets", count[*out.EntityVelocity](c.got), 1)
+	near(t, "at rest again", VelocityOf(p.Entity).Y, -fallSpeed*airDrag)
+}
+
+func TestPlayerVelocityCanBeChangedAtTheTurn(t *testing.T) {
+	l := &velocityListener{cancel: true}
+	b := newLab(t, func(e *Env) { e.Listener = l })
+	b.blocks.Put(0, 63, 0, "stone")
+	p, c := b.join("Sue", 0.5, 64, 0.5)
+	b.pass(4)
+	b.OfferVelocity(p.Entity, geom.Vec3{Y: 0.315})
+	b.pass(1)
+	equal(t, "cancelled", count[*out.EntityVelocity](c.got), 0)
+	near(t, "still moving", VelocityOf(p.Entity).Y, (0.315-fallSpeed)*airDrag)
+	l.cancel, l.replace = false, true
+	b.pass(1)
+	equal(t, "asked again", len(l.seen), 2)
+	near(t, "changed", VelocityOf(p.Entity).Y, (0.17-fallSpeed)*airDrag)
+	if v, _ := last[*out.EntityVelocity](c.got); v == nil || v.Vel.Y != 0.17 {
+		t.Errorf("changed packet: %+v", v)
+	}
+	b.pass(10)
+	equal(t, "sent once", count[*out.EntityVelocity](c.got), 1)
+	equal(t, "settled", len(l.seen), 2)
+	l.replace = false
+	b.OfferVelocity(p.Entity, geom.Vec3{})
+	equal(t, "stopped", VelocityOf(p.Entity), geom.Vec3{})
+	p.SetBase(b.known.gravity, 0.04)
+	b.pass(1)
+	near(t, "lighter", VelocityOf(p.Entity).Y, -0.04*airDrag)
+	p.Meta[b.known.noGravity] = true
+	near(t, "before the next turn", VelocityOf(p.Entity).Y, -0.04*airDrag)
+	b.pass(1)
+	equal(t, "weightless", VelocityOf(p.Entity), geom.Vec3{})
+}
+
+func TestPlayerVelocitySetInsideListener(t *testing.T) {
+	l := &velocityListener{}
+	b := newLab(t, func(e *Env) { e.Listener = l })
+	b.blocks.Put(0, 63, 0, "stone")
+	p, c := b.join("Sue", 0.5, 64, 0.5)
+	b.pass(4)
+	set := geom.Vec3{X: 0.125, Y: 0.203, Z: -0.0625}
+	l.during = func(p *Player) { b.OfferVelocity(p.Entity, set) }
+	for i, want := range []geom.Vec3{set, {Y: 0.17}} {
+		l.replace = i != 0
+		b.OfferVelocity(p.Entity, geom.Vec3{Y: 0.315})
+		b.pass(1)
+		if v, _ := last[*out.EntityVelocity](c.got); v == nil || v.Vel != want {
+			t.Errorf("packet %d: got %+v, want %+v", i, v, want)
+		}
+		near(t, "applied", VelocityOf(p.Entity).Y, (want.Y-fallSpeed)*airDrag)
+		b.pass(10)
+		equal(t, "listener calls", len(l.seen), i+1)
+		equal(t, "packets", count[*out.EntityVelocity](c.got), i+1)
+	}
+}
+
+func TestPlayerVelocityUsesBothHorizontalAxes(t *testing.T) {
+	b := newLab(t, nil)
+	b.blocks.Put(0, 63, 0, "stone")
+	p, _ := b.join("Sue", 0.5, 64, 0.5)
+	b.pass(4)
+	drag := float64(float32(0.6) * legDrag)
+	for _, test := range []struct {
+		x, z  float64
+		moves bool
+	}{
+		{-0.002119, 0.002119, false},
+		{-0.002122, 0.002122, true},
+		{0.05, -0.0001, true},
+		{0, -0.002999, false},
+		{0, -0.003, true},
+	} {
+		b.OfferVelocity(p.Entity, geom.Vec3{X: test.x, Y: 0.002, Z: test.z})
+		b.pass(1)
+		v := VelocityOf(p.Entity)
+		near(t, "vertical", v.Y, -fallSpeed*airDrag)
+		if test.moves {
+			near(t, "horizontal x", v.X, test.x*drag)
+			near(t, "horizontal z", v.Z, test.z*drag)
+		} else if v.X != 0 || v.Z != 0 {
+			t.Errorf("push %+v: still moving at %+v", test, v)
+		}
+	}
+}
+
 func TestKnockback(t *testing.T) {
 	b := newLab(t, nil)
 	p, c := b.join("Anna", 0.5, 64, 0.5)

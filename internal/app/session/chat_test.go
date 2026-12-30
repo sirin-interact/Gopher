@@ -441,3 +441,42 @@ func TestManySigners(t *testing.T) {
 		})
 	}
 }
+
+func TestNamesInChat(t *testing.T) {
+	teams := false
+	here := func(p *Player) {
+		if p.gone {
+			t.Error("asked about somebody who has left")
+		}
+	}
+	r := newRig(t, func(o *Options) {
+		o.NameOf = func(p *Player) text.Text { here(p); return text.Plain("[Red] " + p.profile.Name) }
+		o.TeamNames = func(p *Player) bool { here(p); return teams }
+	})
+	a, b := r.ready("A"), r.ready("B")
+	for _, c := range []struct {
+		teams, leaves bool
+		want          string
+	}{{false, false, "A"}, {true, false, "[Red] A"}, {true, true, "[Red] A"}} {
+		teams = c.teams
+		a.Speak("hi")
+		if c.leaves {
+			a.Kick(text.Plain("enough"))
+		}
+		var names []string
+		b.until("a line", func() bool {
+			for _, m := range b.read() {
+				switch m := m.(type) {
+				case *out.PlayerChat:
+					names = append(names, plainText(m.Name))
+				case *out.DisguisedChat:
+					names = append(names, plainText(m.Name))
+				}
+			}
+			return len(names) > 0
+		})
+		if !slices.Equal(names, []string{c.want}) {
+			t.Errorf("%+v: chat calls the player %q", c, names)
+		}
+	}
+}

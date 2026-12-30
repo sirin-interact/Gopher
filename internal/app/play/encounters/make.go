@@ -238,7 +238,7 @@ func (s *Service) happen(l *land, at geom.Vec3, event registry.LevelEvent, data 
 // everywhere lets all players hear something, unless a rule keeps it to those who are close.
 func (s *Service) everywhere(l *land, at geom.Vec3, event registry.LevelEvent) {
 	if !s.rule(l, "minecraft:global_sound_events") {
-		s.happen(l, at, event, 0)
+		s.env.Audience.Near(l.Level, at, s.heard(l, event), nil, &out.WorldEvent{Code: event, Pos: block.At(at)})
 		return
 	}
 	s.env.Audience.Everyone(&out.WorldEvent{Code: event, Pos: block.At(at), Global: true})

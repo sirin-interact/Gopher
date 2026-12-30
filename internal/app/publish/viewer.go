@@ -322,7 +322,7 @@ func (v *Viewer) allowed(t *tracked) bool {
 
 func (v *Viewer) near(t *tracked) bool {
 	c := t.cell
-	return c != nil && t.reach >= distance(v.area.center, c.pos) && v.Has(c.pos)
+	return c != nil && t.reach >= distance(v.area.center, c.pos) && v.Has(c.pos) && (t.height == 0 || math.Abs(t.entity.Body.Pos.Y-v.body.Body.Pos.Y) <= t.height)
 }
 
 func (v *Viewer) wants(t *tracked) bool { return v.near(t) && v.allowed(t) }
@@ -334,7 +334,7 @@ func (w *worker) serve(v *Viewer) {
 	if l == nil {
 		return
 	}
-	if v.turned {
+	if v.turned || l.limited {
 		w.review(v)
 		v.turned = false
 	}
@@ -440,7 +440,7 @@ func (w *worker) cell(v *Viewer, c *cell, from int) {
 	}
 	d := distance(v.area.center, c.pos)
 	end := c.upTo(d)
-	if len(v.hidden) == 0 && len(v.waits) == 0 && (c.holes == 0 || v.spectator) && (v.own == nil || v.own.cell != c) {
+	if !v.level.limited && len(v.hidden) == 0 && len(v.waits) == 0 && (c.holes == 0 || v.spectator) && (v.own == nil || v.own.cell != c) {
 		w.out = append(w.out, c.frame[from:end]...)
 	} else {
 		w.part(v, c, d, from, end)
@@ -467,7 +467,7 @@ func (w *worker) part(v *Viewer, c *cell, d int32, from, end int) {
 		if t.reach < d {
 			break
 		}
-		if !v.allowed(t) {
+		if !v.allowed(t) || t.height > 0 && !v.seen.has(t.slot) {
 			w.out = append(w.out, c.frame[from:t.off]...)
 			from = t.end
 		}

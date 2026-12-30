@@ -21,11 +21,24 @@ public final class Places {
 
     /** Fills the given location instead of a new one. */
     public static Location into(Location target, Loc place) {
-        target.setWorld(Live.worlds().byId(place.w()));
+        HostWorld world = Live.worlds().byId(place.w());
+        // Setting the world creates a new weak reference. A plugin's own setter must still run.
+        if (world == null || target.getClass() != Location.class || !sameWorld(target, world)) {
+            target.setWorld(world);
+        }
         target.set(place.x(), place.y(), place.z());
         target.setYaw(place.yaw());
         target.setPitch(place.pitch());
         return target;
+    }
+
+    private static boolean sameWorld(Location target, HostWorld world) {
+        try {
+            return target.getWorld() == world;
+        } catch (IllegalArgumentException | IllegalStateException unloaded) {
+            // The previous world may have been unloaded and its reference cleared.
+            return false;
+        }
     }
 
     public static Loc toWire(Location place) {

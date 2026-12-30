@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x4800b1be11dab716
+const Schema uint64 = 0x32e886c360a9adac
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -5302,6 +5302,7 @@ var events = [553]Event{
 	543: {Name: "PhantomPlan", Async: false, write: eventPhantomPlan, read: answerPhantomPlan},
 	544: {Name: "EndermanDares", Async: false, write: eventEndermanDares, read: answerEndermanDares},
 	545: {Name: "AgeLock", Async: false, write: eventAgeLock, read: answerAgeLock},
+	546: {Name: "PlayerLures", Async: false, write: eventPlayerLures, read: answerPlayerLures},
 	529: {Name: "DragonPhase", Async: false, write: eventDragonPhase, read: answerDragonPhase},
 	530: {Name: "RaidCalled", Async: false, write: eventRaidCalled, read: answerRaidCalled},
 	531: {Name: "RaidWave", Async: false, write: eventRaidWave, read: answerRaidWave},
@@ -11698,6 +11699,31 @@ func eventAgeLock(res *msg.Writer, ev event.Event) bool {
 func answerAgeLock(args *msg.Reader, ev event.Event) error {
 	ev.(*event.AgeLock).Cancelled = args.Mask(0x80000000) != 0
 	return args.End()
+}
+
+func eventPlayerLures(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerLures)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.Reach)
+	return true
+}
+
+func answerPlayerLures(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.PlayerLures)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Reach = args.I32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
 }
 
 func eventDragonPhase(res *msg.Writer, ev event.Event) bool {

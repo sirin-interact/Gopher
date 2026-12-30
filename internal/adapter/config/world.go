@@ -52,7 +52,15 @@ type World struct {
 	KeepsLoot        bool    // shulker boxes that something else than a player breaks
 	WindowPause      int     // ticks between two looks for changes
 	PortalHeard      float64 // blocks around a new portal to the end, 0 for the usual ones
-	ToldSigns        bool    // players read why the command of a sign failed
+	DragonHeard      float64 // blocks around the death of a dragon, 0 for the usual ones
+	WitherHeard      float64
+	RemoteRespawn    bool // crystals anywhere in the End look for others that call the dragon back
+	NoStrayDragons   bool // a dragon without a podium goes
+	WideSearch       bool // structures are also found outside of the world border
+	FlatBedrock      bool
+	TeamNames        bool // names in chat look as the team of the player says
+	TrackingHeights  TrackingHeights
+	ToldSigns        bool // players read why the command of a sign failed
 	EndCredits       bool
 	EveryDragonEgg   bool // not only the first dragon leaves one
 	OldTreasures     bool // maps also lead to where somebody has been
@@ -135,6 +143,12 @@ type AntiXray struct {
 
 // Tracking is the distance in blocks from which a player sees entities.
 type Tracking struct{ Animal, Display, Misc, Monster, Other, Player int }
+
+// TrackingHeights are the same distances up and down. What is not set has no limit.
+type TrackingHeights struct {
+	Enabled                                       bool
+	Animal, Display, Misc, Monster, Other, Player Int
+}
 
 // Hunger is the exhaustion that actions cost.
 type Hunger struct {
@@ -298,6 +312,13 @@ func (s *settings) world(server Properties) World {
 		WholeLoot:           !s.flag("fixes.split-overstacked-loot", true),
 		KeepsLoot:           s.flag("lootables.retain-unlooted-shulker-box-loot-table-on-non-player-break", true),
 		PortalHeard:         s.decimal("misc.sound-radius.end-portal", 0),
+		DragonHeard:         s.decimal("misc.sound-radius.dragon-death", 0),
+		WitherHeard:         s.decimal("misc.sound-radius.wither-spawn", 0),
+		RemoteRespawn:       s.flag("misc.allow-remote-ender-dragon-respawning", false),
+		NoStrayDragons:      s.flag("entities.behavior.should-remove-dragon", false),
+		WideSearch:          s.flag("environment.locate-structures-outside-world-border", false),
+		FlatBedrock:         s.flag("environment.generate-flat-bedrock", false),
+		TeamNames:           s.flag("scoreboards.use-vanilla-world-scoreboard-name-coloring", false),
 		ToldSigns:           s.flag("misc.show-sign-click-command-failure-msgs-to-player", false),
 		WindowPause:         s.number("tick-rates.container-update", 1, 1, math.MaxInt32),
 		ItemMergeRadius:     min(s.decimal("entities.behavior.merge-radius.item", 0.5), widestSearch),
@@ -370,6 +391,15 @@ func (s *settings) world(server Properties) World {
 			Monster: s.number("entities.tracking-range.monster", 96, 0, math.MaxInt32),
 			Other:   s.number("entities.tracking-range.other", 64, 0, math.MaxInt32),
 			Player:  s.number("entities.tracking-range.player", 128, 0, math.MaxInt32),
+		},
+		TrackingHeights: TrackingHeights{
+			Enabled: s.flag("entities.tracking-range-y.enabled", false),
+			Animal:  s.optional("entities.tracking-range-y.animal", byGame, 0),
+			Display: s.optional("entities.tracking-range-y.display", byGame, 0),
+			Misc:    s.optional("entities.tracking-range-y.misc", byGame, 0),
+			Monster: s.optional("entities.tracking-range-y.monster", byGame, 0),
+			Other:   s.optional("entities.tracking-range-y.other", byGame, 0),
+			Player:  s.optional("entities.tracking-range-y.player", byGame, 0),
 		},
 
 		Spawning:   s.spawning(),

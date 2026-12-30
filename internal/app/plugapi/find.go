@@ -51,7 +51,7 @@ func (a *API) entity(id int32) (*entity.Entity, error) {
 	return nil, ErrGone
 }
 
-// look is entity for ops that only ask, which also know somebody who is about to join.
+// look is entity for ops that need nobody in the world: they also know somebody who is about to join.
 func (a *API) look(id int32) (*entity.Entity, error) {
 	if s := a.joining(entity.ID(id)); s != nil {
 		return s.Body(), nil
@@ -198,7 +198,7 @@ func blockAt(p geom.Vec3) geom.BlockPos {
 
 func (a *API) infoOf(e *entity.Entity) EntityInfo {
 	return EntityInfo{
-		ID: idOf(e), UUID: e.UUID, Type: int32(e.Type), At: a.locOf(e), Vel: e.Body.Vel, Flags: a.flagsOf(e),
+		ID: idOf(e), UUID: e.UUID, Type: int32(e.Type), At: a.locOf(e), Vel: entities.VelocityOf(e), Flags: a.flagsOf(e),
 		Name: meta[*text.Text](e, a.known.name),
 	}
 }
