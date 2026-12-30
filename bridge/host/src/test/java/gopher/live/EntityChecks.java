@@ -295,6 +295,11 @@ final class EntityChecks {
         cow.setVelocity(new Vector(1, 1, 1));
         holds(!cow.teleport(place()) && !cow.addPassenger(world().spawn(place(), Cow.class)), "nothing happens");
         same("Berta", cow.getCustomName());
+        if (EntityType.COW.hasDefaultAttributes()) { // only with the packs of the game
+            cow.getAttribute(Attribute.MAX_HEALTH).setBaseValue(30);
+            same(10.0, cow.getAttribute(Attribute.MAX_HEALTH).getValue());
+        }
+        same(null, cow.getAttribute(Attribute.ATTACK_DAMAGE));
     }
 
     /** Any matrix comes out of its parts again, also one that mirrors, shears or makes something flat. */

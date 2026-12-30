@@ -17,6 +17,7 @@ import gopher.value.attribute.AttributeValues;
 import gopher.value.attribute.HostAttribute;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
+import gopher.value.registry.ElementKinds;
 import io.papermc.paper.world.damagesource.CombatTracker;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -345,13 +346,23 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
             state = ask(id -> Live.core().entityAttribute(id, number));
         }
         if (state == null) {
-            return null;
+            return isDead() ? formerAttribute(attribute) : null;
         }
         AttributeInstance usual = AttributeValues.defaults(getType().getKey()).getAttribute(attribute);
         HostAttribute instance = AttributeValues.of(attribute, usual == null ? state.base() : usual.getBaseValue(),
                 changed -> store(number, changed.store()));
         instance.load(state);
         return instance;
+    }
+
+    /** What is gone has the values of its kind, and changes lead nowhere. */
+    private AttributeInstance formerAttribute(Attribute attribute) {
+        AttributeInstance usual = AttributeValues.defaults(getType().getKey()).getAttribute(attribute);
+        if (usual == null && (official() == null || !Handles.knows(official(), attribute))) {
+            return null;
+        }
+        return AttributeValues.of(attribute, usual == null ? ElementKinds.Attributes.getDefaultValue(attribute) : usual.getBaseValue(),
+                changed -> { });
     }
 
     private void store(int attribute, AttrState state) {
