@@ -234,7 +234,7 @@ const (
 )
 
 func (o ops) EntityGetNumber(id int32, what uint16) (float64, error) {
-	e, err := o.api.entity(id)
+	e, err := o.api.look(id)
 	if err != nil {
 		return 0, err
 	}
@@ -465,7 +465,7 @@ func (a *API) playerNumber(e *entity.Entity, n Num) (float64, bool) {
 	case NumAttackCooldown:
 		return float64(a.game.Entities.Force(p)), true
 	case NumSleptFor:
-		return 0, true
+		return float64(p.Slept()), true
 	}
 	s := a.game.Sessions.Of(e.ID)
 	if s == nil {

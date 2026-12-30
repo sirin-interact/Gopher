@@ -116,7 +116,7 @@ type amount struct {
 }
 
 func (c *Commands) amountArg(kind, context string) *command.Node {
-	number := c.written(kind, context, kind, structured(func(v any, given ...string) (any, error) {
+	return command.Arg("provider", c.document(kind, context, kind, func(v any, given ...string) (any, error) {
 		before := c.bytesRead()
 		whole, real, err := c.env.Loot.Number(v, kind, given...)
 		size := c.bytesRead() - before
@@ -126,8 +126,6 @@ func (c *Commands) amountArg(kind, context string) *command.Node {
 		}
 		return amount{whole, real, name, size / 8}, err
 	}))
-	number.Numeric = true
-	return command.Arg("provider", command.Documents(number))
 }
 
 // occasion is what a number that is rolled may ask about.

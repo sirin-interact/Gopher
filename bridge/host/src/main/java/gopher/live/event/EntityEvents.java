@@ -31,6 +31,8 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
 import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.EndGateway;
@@ -39,6 +41,7 @@ import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Firework;
+import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LightningStrike;
 import org.bukkit.entity.LivingEntity;
@@ -94,6 +97,7 @@ import org.bukkit.inventory.ItemStack;
 /** What happens to entities. */
 final class EntityEvents {
     private static final DamageModifier[] MODIFIERS = DamageModifier.values();
+    private static final double SAME = 1e-6;
     static final ExplosionResult[] BLASTS =
             Enums.table(ExplosionResult.class, Blast.values(), ExplosionResult.DESTROY);
     private static final LightningStrikeEvent.Cause[] BOLTS =
@@ -153,13 +157,15 @@ final class EntityEvents {
         Map<DamageModifier, Function<? super Double, Double>> shares =
                 new EnumMap<>(DamageModifier.class);
         double[] given = e.parts();
+        double[] was = new double[MODIFIERS.length]; // the event writes into the map that it gets
         double left = 0;
         for (int i = 0; i < MODIFIERS.length; i++) {
-            double part = i < given.length ? given[i] : i == 0 ? e.damage() : 0;
-            if (i == 0 || part != 0) {
-                double share = i == 0 || left == 0 ? 0 : part / left;
+            boolean known = i < given.length && (MODIFIERS[i] != DamageModifier.BLOCKING || entity instanceof HumanEntity);
+            if (i == 0 || known) {
+                double part = known ? given[i] : e.damage();
+                was[i] = part;
                 parts.put(MODIFIERS[i], part);
-                shares.put(MODIFIERS[i], rest -> share * rest);
+                shares.put(MODIFIERS[i], share(MODIFIERS[i], entity, left, part));
                 left += part;
             }
         }
@@ -174,14 +180,46 @@ final class EntityEvents {
         entity.setLastDamageCause(event);
         double[] now = new double[MODIFIERS.length];
         boolean changed = false;
+        boolean decided = false;
+        double rest = 0;
         for (int i = 0; i < now.length; i++) {
-            now[i] = event.isApplicable(MODIFIERS[i]) ? event.getDamage(MODIFIERS[i]) : 0;
-            changed |= now[i] != parts.getOrDefault(MODIFIERS[i], 0.0);
+            if (event.isApplicable(MODIFIERS[i])) {
+                now[i] = event.getDamage(MODIFIERS[i]);
+                changed |= now[i] != was[i];
+                double due = i == 0 ? now[i] : shares.get(MODIFIERS[i]).apply(rest);
+                decided |= Math.abs(now[i] - due) > SAME;
+                rest += due;
+            }
         }
         if (changed) {
             e.damage(event.getDamage());
+        }
+        if (changed && decided) { // otherwise the core counts them again, which is exact
             e.parts(now);
         }
+    }
+
+    /** What a part becomes when a handler makes the hit harder or weaker, so that there is another rest for it. */
+    private static Function<Double, Double> share(DamageModifier kind, Entity entity, double rest, double part) {
+        double share = rest == 0 ? 0 : part / rest;
+        return switch (kind) {
+            case INVULNERABILITY_REDUCTION -> now -> Math.max(part, -now);
+            case ARMOR -> now -> share == 0 ? 0
+                    : now * Math.clamp(share + armor((LivingEntity) entity, rest) - armor((LivingEntity) entity, now), -1, 0);
+            case ABSORPTION -> now -> -Math.min(now, ((LivingEntity) entity).getAbsorptionAmount());
+            default -> now -> share * now;
+        };
+    }
+
+    private static double armor(LivingEntity entity, double hit) {
+        double points = Math.floor(value(entity, Attribute.ARMOR));
+        double least = Math.max(points - hit / (2 + value(entity, Attribute.ARMOR_TOUGHNESS) / 4), points / 5);
+        return Math.min(least, 20) / 25;
+    }
+
+    private static double value(LivingEntity entity, Attribute attribute) {
+        AttributeInstance found = entity.getAttribute(attribute);
+        return found == null ? 0 : found.getValue();
     }
 
     private static void exploded(Events.EntityExplode e) {

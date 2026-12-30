@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -39,8 +40,8 @@ func (g *Game) addCommands() {
 		Seed:    func(l *tick.Level) int64 { return g.land(l).seed },
 		Players: crowd{g}, Entities: population{g}, Components: components{g}, Chat: chat{g}, Modes: modes{g}, Mover: mover{g},
 		Inventories: pockets{g}, Blocks: g.blocks, Spawner: spawner{g}, Vitals: vitals{g}, Experience: experience{g}, Beings: bodily{g}, Display: display{g}, Rates: g.rates,
-		DefaultMode: func(mode uint8) { g.opt.Mode = mode },
-		Clocks:      timepiece{g, plugapi.SkipCommand}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Scoreboard: g.boards,
+		DefaultMode: func(mode uint8) { g.opt.Mode = mode }, ForceMode: g.forceMode,
+		Clocks: timepiece{g, plugapi.SkipCommand}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Scoreboard: g.boards,
 		Advancements: g.progress, Recipes: g.progress, Forced: g.chunks, Reach: g.open, Fetch: g.fetch, Pace: o.Engine, Locator: g.locator(), Templates: g.templates, Painter: g.painter(), Packs: g.packsOf(), Cameras: cameras{g}, Marks: marks{g}, Interests: landmarks{g},
 		Check: func(m out.Message) error { _, err := g.opt.Encode(m); return err },
 		Access: &cmds.Access{
@@ -298,12 +299,32 @@ func (c chat) Only(p cmds.Player, l cmds.Line) {
 type modes struct{ *Game }
 
 func (m modes) SetMode(p cmds.Player, mode uint8) bool {
-	who := personIn(p)
-	if !m.entities.SetMode(who.body, entities.Mode(mode)) {
+	why := entities.ModeByCommand
+	if m.keyed {
+		why = entities.ModeByKeys
+	}
+	return m.setMode(personIn(p), entities.Mode(mode), why)
+}
+
+func (g *Game) setMode(p *person, m entities.Mode, why entities.ModeCause) bool {
+	if !g.entities.SetModeFor(p.body, m, why) {
 		return false
 	}
-	who.session.SetMode(mode)
+	p.session.SetMode(uint8(m))
 	return true
+}
+
+// forceMode returns how many have changed.
+func (g *Game) forceMode(mode uint8) (n int) {
+	if !g.opt.ForceMode {
+		return 0
+	}
+	for _, p := range slices.Clone(g.people) { // plugins may throw somebody out
+		if p.here && g.setMode(p, entities.Mode(mode), entities.ModeByDefault) {
+			n++
+		}
+	}
+	return n
 }
 
 const byCommand = "COMMAND"

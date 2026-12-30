@@ -404,6 +404,13 @@ func (c crowd) Settling(p *session.Player, to *session.Place) {
 	c.begin(p.Profile().Name, to, x.At)
 }
 
+// Introduce makes somebody known whose mode is about to be forced, before its client understands anything.
+func (a *API) Introduce(s *session.Player) {
+	if a.bus.Wants(event.KindPlayerGameModeChange) {
+		a.expect(s)
+	}
+}
+
 // begin lets a player join where a plugin wants it.
 func (c crowd) begin(name string, to *session.Place, wanted Loc) {
 	next := *to

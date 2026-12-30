@@ -94,9 +94,6 @@ type bodies struct{ *Game }
 
 func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, error) {
 	known := port.HasPlayed(saved)
-	if known && g.opt.ForceMode {
-		saved.Put("playerGameType", int32(g.opt.Mode))
-	}
 	carried := inventory.New(g.items, inventory.PlayerSize)
 	body := g.entities.NewPlayer(who.ID, who.Name, carried, entities.Mode(g.opt.Mode))
 	body.Ender = inventory.New(g.items, enderSlots)
@@ -126,6 +123,15 @@ func (g bodies) Create(who port.Profile, saved *nbt.Compound) (session.Avatar, e
 	a := session.Avatar{Body: body.Entity, At: session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}, Mode: int8(body.Mode), Previous: int8(body.Previous)}
 	if d := body.LastDeath; d != nil {
 		a.Death = &out.Death{World: d.Dim, Pos: d.Pos}
+	}
+	if known && g.opt.ForceMode && a.Mode != int8(g.opt.Mode) {
+		a.Force = func(s *session.Player) int8 {
+			if g.api != nil {
+				g.api.Introduce(s)
+			}
+			g.entities.ForceMode(body, entities.Mode(g.opt.Mode))
+			return int8(body.Mode)
+		}
 	}
 	return a, nil
 }
@@ -583,5 +589,8 @@ func (g *Game) revive(p *person, had bool) {
 			p.session.Died(out.Death{World: d.Dim, Pos: d.Pos})
 		}
 		p.session.Respawn(session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}, 0)
+		if g.levels.info.Hardcore && !p.session.Gone() && g.setMode(p, entities.Spectator, entities.ModeByDeath) && g.data.Version.Protocol < protocol26_2 {
+			Office{g}.SetRule("minecraft:spectators_generate_chunks", 0)
+		}
 	}
 }
