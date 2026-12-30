@@ -93,7 +93,7 @@ func (c *Commands) force(src *Source, line *command.Context, on bool) (int, erro
 func (c *Commands) listForced(src *Source, _ *command.Context) (int, error) {
 	list, world := c.env.Forced.Forced(src.Level), src.Level.Dim.Key
 	if len(list) == 0 {
-		c.fail(src, "", command.Fail("commands.forceload.added.none", world)) // it looks like a failure, but is none
+		c.complain(src, command.Fail("commands.forceload.added.none", world))
 		return 0, nil
 	}
 	slices.SortFunc(list, func(a, b geom.ChunkPos) int {

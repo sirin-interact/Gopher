@@ -245,8 +245,16 @@ func (c *Commands) refused(src *Source, result int, key string, args ...any) (in
 	if c.env.Data.Version.Protocol >= changedRecipes {
 		return 0, failure
 	}
-	c.fail(src, "", failure)
+	c.complain(src, failure)
 	return result, nil
+}
+
+// complain tells the source what looks like a failure, but is none. Unlike a failure it may be told by each of many sources, so it is work.
+func (c *Commands) complain(src *Source, failure *command.Error) {
+	c.fail(src, "", failure)
+	if !src.mute {
+		c.heard(failure.Text(), 1)
+	}
 }
 
 // Has reports whether there is a command of this name, with or without a namespace.

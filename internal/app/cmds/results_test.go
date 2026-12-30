@@ -232,6 +232,21 @@ func TestNoForcedChunks(t *testing.T) {
 	}
 }
 
+// Every one of many sources may be told such a complaint, so it has to count.
+func TestComplaintsAreWork(t *testing.T) {
+	g := newGame()
+	g.data.Version.Protocol = changedRecipes - 1
+	c := New(g.env())
+	for _, line := range []string{"forceload query", "tick step stop"} {
+		src := c.ConsoleSource(true)
+		end := c.begin(src)
+		if _, ok := c.Run(src, line); !ok || c.effort >= usualEffort {
+			t.Errorf("%s takes %d effort, %v, says %q", line, usualEffort-c.effort, ok, g.console)
+		}
+		end()
+	}
+}
+
 func TestResultsOfClones(t *testing.T) {
 	eachVersion(t, func(t *testing.T, g *game, c *Commands) {
 		c.Run(c.ConsoleSource(true), "setblock 8 1 8 stone")
