@@ -158,6 +158,60 @@ final class DataChecks {
         fails(IllegalArgumentException.class, () -> Bukkit.createProfile(null, ""));
     }
 
+    public static void emptyAttributesCanGainAndLoseModifiers() {
+        List<HostAttribute> changes = new ArrayList<>();
+        HostAttribute first = AttributeValues.of(Attribute.ARMOR, 4, changes::add);
+        HostAttribute second = AttributeValues.of(Attribute.ARMOR, 4, changes::add);
+        AttrState empty = new AttrState(4, 4, List.of());
+        NamespacedKey key = new NamespacedKey("a", "guard");
+        AttributeModifier guard = new AttributeModifier(key, 2, AttributeModifier.Operation.ADD_NUMBER);
+        first.load(empty);
+        first.removeModifier(key);
+        same(null, first.getModifier(key));
+        holds(first.getModifiers().isEmpty(), "starts empty");
+        same(0, changes.size());
+
+        first.addTransientModifier(guard);
+        same(6.0, first.getValue());
+        same(empty, second.store());
+        same(1, changes.size());
+        first.load(empty);
+        same(empty, first.store());
+        same(null, first.getModifier(key));
+        first.addModifier(guard);
+        same(new AttrMod("a:guard", 2, 0, false), first.store().mods().getFirst());
+        first.removeModifier(guard);
+        first.removeModifier(guard);
+        same(empty, first.store());
+        same(3, changes.size());
+        first.setBaseValue(-1);
+        same(0.0, first.getValue());
+        same(4, changes.size());
+    }
+
+    public static void readingANumberBeforeItsModifiers() {
+        HostAttribute loaded = AttributeValues.of(Attribute.ARMOR, 0, ignored -> {});
+        List<AttrMod> mods = new ArrayList<>(List.of(new AttrMod("a:add", 2, 0, false),
+                new AttrMod("a:share", 0.5, 1, true), new AttrMod("a:factor", 1, 2, false)));
+        loaded.load(new AttrState(4, 18, mods));
+        mods.clear();
+        same(18.0, loaded.getValue());
+        loaded.setBaseValue(2);
+        same(12.0, loaded.getValue());
+        AttrState before = loaded.store();
+        same(3, before.mods().size());
+        NamespacedKey key = new NamespacedKey("a", "share");
+        same(0.5, loaded.getModifier(key).getAmount());
+        loaded.removeModifier(key);
+        same(8.0, loaded.getValue());
+        same(3, before.mods().size());
+        same(2, loaded.getModifiers().size());
+        loaded.load(before);
+        same(12.0, loaded.getValue());
+        same(3, loaded.getModifiers().size());
+        same(before, loaded.store());
+    }
+
     public static void attributesAreCalculatedLikeInTheGame() {
         List<HostAttribute> changes = new ArrayList<>();
         HostAttribute instance = AttributeValues.of(Attribute.ARMOR, 4, changes::add);
