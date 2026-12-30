@@ -29,8 +29,6 @@ import java.util.zip.ZipInputStream;
  */
 final class JarScan {
     private static final Pattern NAME = Pattern.compile("(?m)^name:\\s*['\"]?([^'\"#\\r\\n]*?)['\"]?\\s*(?:#.*)?$");
-    /** The same in a description that is written as JSON, which YAML allows. */
-    private static final Pattern JSON_NAME = Pattern.compile("\"name\"\\s*:\\s*\"([^\"]*)\"");
     private static final String CLASS = ".class";
     private static final String INTERNALS = "net/minecraft/";
     /** Comes with the official server, too. */
@@ -121,8 +119,7 @@ final class JarScan {
             JarEntry entry = jar.getJarEntry(descriptor);
             if (entry != null) {
                 try (InputStream in = jar.getInputStream(entry)) {
-                    String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-                    Matcher name = (text.stripLeading().startsWith("{") ? JSON_NAME : NAME).matcher(text);
+                    Matcher name = NAME.matcher(new String(in.readAllBytes(), StandardCharsets.UTF_8));
                     if (name.find()) {
                         return name.group(1).replace(' ', '_');
                     }
