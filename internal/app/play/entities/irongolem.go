@@ -153,8 +153,8 @@ func ironGolemAvenges(rank int8) goal {
 		}
 		foe := -1
 		t.w.room.ents.Around(box, func(o *entity.Entity) bool {
-			if x := villagerIn(o); x != nil && x.Trader.Villager && !LivingOf(o).Dead() {
-				foe = slices.IndexFunc(near, func(p *Player) bool { return x.reputation(p.UUID) <= ironGolemEnemy && t.sees(p.Entity) })
+			if villagerOf(o) != nil && !LivingOf(o).Dead() {
+				foe = slices.IndexFunc(near, func(p *Player) bool { return t.w.s.Reputation(o, p.UUID) <= ironGolemEnemy && t.sees(p.Entity) })
 				if foe >= 0 && !t.sees(o) {
 					foe = -1
 				}

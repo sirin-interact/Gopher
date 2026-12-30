@@ -132,7 +132,7 @@ func TestVillagersWhoTalkCallGolems(t *testing.T) {
 	})
 }
 
-// TestTiredTalkersCallNoGolem lets only one talk who has never slept, among five who would like a golem.
+// TestTiredTalkersCallNoGolem lets only two talk who have never slept, among five who would like a golem.
 func TestTiredTalkersCallNoGolem(t *testing.T) {
 	inHamlets(t, func(t *testing.T, b *lab, now func() int64) {
 		for i := range 5 {
@@ -140,7 +140,8 @@ func TestTiredTalkersCallNoGolem(t *testing.T) {
 			x.talked = now() + 10*talkEvery
 		}
 		_, x := b.guarded(1.5, 1.5, 0)
-		x.Mind.Slept = 0
+		_, y := b.guarded(2.5, 1.5, 0)
+		x.Mind.Slept, y.Mind.Slept = 0, 0
 		b.pass(2 * talkEvery)
 		equal(t, "it has talked", x.talked != 0, true)
 		equal(t, "golems", len(b.of("iron_golem")), 0)
