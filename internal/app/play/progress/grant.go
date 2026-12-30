@@ -241,7 +241,7 @@ func (s *Service) message(st *state, a *advancement) *text.Text {
 		return nil
 	}
 	title, _ := s.Title(a.Name)
-	m := command.Translate("chat.type.advancement."+frames[a.Display.Frame], s.env.Entities().NameOf(st.p.Entity), title)
+	m := command.Translate("chat.type.advancement."+frames[a.Display.Frame], s.env.Entities().Titled(st.p.Entity), title)
 	return &m
 }
 

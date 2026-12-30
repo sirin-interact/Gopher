@@ -84,9 +84,10 @@ func (g *Game) teamOf(e *entity.Entity) *scoreboard.Team {
 }
 
 // decorated is the name of a player with what its team adds.
-func (g *Game) decorated(p *person) text.Text {
-	name := g.entities.NameOf(p.body.Entity)
-	if t := g.boards.Main().TeamOf(p.body.Name); t != nil {
+func (g *Game) decorated(p *person) text.Text { return g.entities.Titled(p.body.Entity) }
+
+func (g *Game) titled(e *entity.Entity, name text.Text) text.Text {
+	if t := g.teamOf(e); t != nil {
 		return t.Decorate(name)
 	}
 	return name

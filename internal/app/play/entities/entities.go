@@ -61,6 +61,8 @@ type Env struct {
 	Parting func(p *Player)
 	// Mourn hears that a being that is no player has died. named says whether somebody gave it a name. It may be nil.
 	Mourn func(e *entity.Entity, named bool, why func() text.Text)
+	// Title adds to a name what the team of its owner has for that. It may be nil.
+	Title func(e *entity.Entity, name text.Text) text.Text
 	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
 	Settings func(*tick.Level) Settings
 	// Feats hears of what players do that advancements ask for.
