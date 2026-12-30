@@ -482,6 +482,74 @@ func TestInboxDoesNotAllocate(t *testing.T) {
 	}
 }
 
+func TestLatencyReportsFollowConnectionsAndHost(t *testing.T) {
+	r := newRig(t, nil)
+	a := r.ready("A")
+	r.time.Store(int64(time.Hour))
+	now := time.Hour.Milliseconds()
+	a.push(in.KeepAlive{ID: now - 80})
+	first := map[int32]int32{}
+	r.ReportLatencies(func(id, ms int32) { first[id] = ms })
+	id := int32(a.Body().ID)
+	if first[id] != 80 {
+		t.Fatalf("initial latency %v", first)
+	}
+	b := r.ready("B")
+	other := int32(b.Body().ID)
+	if ms, ok := first[other]; !ok || ms != 0 {
+		t.Fatalf("new player %v", first)
+	}
+	r.time.Store(int64(time.Hour))
+	a.push(in.KeepAlive{ID: now - 40})
+	if first[id] != 70 {
+		t.Fatalf("measurement not visible immediately: %v", first)
+	}
+	r.ReportLatencies(nil)
+	a.push(in.KeepAlive{ID: now - 30})
+	if first[id] != 70 {
+		t.Fatalf("wrote to detached host: %v", first)
+	}
+	next := map[int32]int32{}
+	r.ReportLatencies(func(id, ms int32) { next[id] = ms })
+	if next[id] != 60 || len(next) != 2 {
+		t.Fatalf("after restart: %v", next)
+	}
+	a.Closed(nil)
+	r.steps(2)
+	a.measure(now - 20)
+	if next[id] != -1 || next[other] != 0 {
+		t.Fatalf("after disconnect: %v", next)
+	}
+	r.ReportLatencies(nil)
+}
+
+// Keep-alive responses come from connection goroutines, even during a host restart.
+func TestLatencyReportsStopBeforeDetachReturns(t *testing.T) {
+	r := newRig(t, nil)
+	a := r.ready("A")
+	r.time.Store(int64(time.Hour))
+	when := time.Hour.Milliseconds() - 33
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for range 1000 {
+			a.measure(when)
+		}
+	}()
+	for range 100 {
+		var detached atomic.Bool
+		r.ReportLatencies(func(id, ms int32) {
+			if detached.Load() {
+				t.Errorf("report after detach: %d %d", id, ms)
+			}
+		})
+		r.ReportLatencies(nil)
+		detached.Store(true)
+	}
+	wg.Wait()
+}
+
 func TestLatencyAndPing(t *testing.T) {
 	r := newRig(t, nil)
 	a, b := r.ready("A"), r.ready("B")

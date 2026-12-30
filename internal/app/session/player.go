@@ -28,11 +28,12 @@ type Player struct {
 	ctx     context.Context // ends with the session
 	cancel  context.CancelFunc
 
-	inbox    inbox
-	errands  errands
-	latency  atomic.Int32 // milliseconds
-	unlisted atomic.Bool  // wants no mention in the server list
-	channels channels
+	inbox     inbox
+	errands   errands
+	latency   atomic.Int32 // milliseconds
+	latencyID int32        // protected by s.latencyFeed
+	unlisted  atomic.Bool  // wants no mention in the server list
+	channels  channels
 
 	body     *entity.Entity
 	level    *tick.Level
@@ -237,6 +238,43 @@ func (p *Player) Push(m in.Message) error {
 	return p.inbox.put(m)
 }
 
+// Latency is measured by the connection even while a plugin callback is running.
+// Keep the publisher and the identity under the same lock so a previous host or
+// a departed player cannot publish again after detaching.
+type latencyReports struct {
+	mu   sync.Mutex
+	send func(id, millis int32)
+}
+
+// ReportLatencies supplies the current players and each subsequent change.
+// A negative value retires the id. Passing nil waits for an ongoing publication.
+// The receiver may run off the tick goroutine and must not call back into the service.
+func (s *Service) ReportLatencies(send func(id, millis int32)) {
+	l := &s.latencyFeed
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.send = send
+	if send != nil {
+		for _, p := range s.players {
+			send(p.latencyID, p.latency.Load())
+		}
+	}
+}
+
+func (p *Player) trackLatency(id int32) {
+	l := &p.s.latencyFeed
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.send != nil {
+		if id != 0 {
+			l.send(id, p.latency.Load())
+		} else if p.latencyID != 0 {
+			l.send(p.latencyID, -1)
+		}
+	}
+	p.latencyID = id
+}
+
 const worstLatency = 5 * 60 * 1000
 
 // measure gets the time at which a keep-alive was sent, in milliseconds.
@@ -245,10 +283,17 @@ func (p *Player) measure(sent int64) {
 	if took < 0 || took > worstLatency {
 		return
 	}
+	l := &p.s.latencyFeed
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if old := p.latency.Load(); old != 0 {
 		took = (3*int64(old) + took) / 4
 	}
-	p.latency.Store(int32(max(took, 1)))
+	ms := int32(max(took, 1))
+	p.latency.Store(ms)
+	if l.send != nil && p.latencyID != 0 {
+		l.send(p.latencyID, ms)
+	}
 }
 
 // Closed is called when the connection is over.
