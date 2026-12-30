@@ -32,7 +32,9 @@ final class RaidEvents {
     private static void called(Events.RaidCalled e) {
         HostWorld world = Wire.world(e.w());
         HostRaid raid = raid(world, e.raid());
-        EventBridge.call(e, new RaidTriggerEvent(raid, world, Wire.player(e.p())));
+        if (!EventBridge.call(e, new RaidTriggerEvent(raid, world, Wire.player(e.p()))) && !raid.isStarted() && raid.getActiveTicks() == 0) {
+            HostRaid.forget(raid);
+        }
     }
 
     /** One of them may lead the others. */
