@@ -558,6 +558,7 @@ CraftServer server
 Entity entity
 Entity getHandle() = Handles.entity
 Entity getHandleRaw() = Handles.entity
+static CraftEntity getEntity(CraftServer, Entity) = Handles.entityBehind
 org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer getPersistentDataContainer() = Handles.dataOf
 
 in CraftPlayer
