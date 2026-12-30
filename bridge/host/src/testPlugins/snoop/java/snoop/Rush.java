@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerLoginEvent;
@@ -36,6 +37,7 @@ final class Rush implements Listener {
     }
 
     void begin() {
+        HandlerList.unregisterAll((Listener) plugin); // which looks closely at every player and takes its time
         Bukkit.getPluginManager().registerEvents(this, plugin);
         Bukkit.getMessenger().registerIncomingPluginChannel(plugin, CHANNEL, (channel, player, message) -> {
             int expected = heard.merge(player.getUniqueId(), 1, Integer::sum) - 1;
@@ -74,9 +76,12 @@ final class Rush implements Listener {
 
     private void look(Player player, String when) throws ReflectiveOperationException {
         long begin = System.nanoTime();
-        SnoopPlugin.handle(player);
+        Object handle = SnoopPlugin.handle(player);
         if (System.nanoTime() - begin > TOO_LONG) {
             plugin.getLogger().warning("The server waits for a handler of somebody else during the " + when + " of " + player.getName());
+        }
+        if ((SnoopPlugin.field(handle, "connection") == null) != when.equals("login")) {
+            plugin.getLogger().warning(player.getName() + " has the wrong connection during the " + when);
         }
     }
 

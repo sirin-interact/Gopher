@@ -39,7 +39,8 @@ import java.util.logging.Logger;
 
 /** All connections of the server, as far as plugins can touch them. */
 public final class Connections implements PacketLoop.Sorter {
-    private static final int PATIENCE_SECONDS = 5;
+    private static final long READER_PATIENCE = 5_000_000_000L;
+    private static final long ARRIVAL_PATIENCE = 500_000_000L;
 
     private final Protocols protocols;
     private final Hollow hollow;
@@ -366,31 +367,36 @@ public final class Connections implements PacketLoop.Sorter {
         }
     }
 
-    /** The present Connection of a player, or null when the core has none for him or nobody can use it yet. */
+    /** The present Connection of a player, or null when the core has none for him. */
     Object connectionOf(UUID player) {
-        if (!onNetworkThread()) {
-            loop.catchUp(loop.sent(), TimeUnit.SECONDS.toNanos(PATIENCE_SECONDS));
-            awaitArrival(arriving.get(player));
+        boolean waits = !onNetworkThread();
+        if (waits) {
+            loop.catchUp(loop.sent(), READER_PATIENCE);
         }
-        if (arriving.containsKey(player)) {
-            return null; // what is known of him belongs to an older connection
+        PlayerConnection connection = arriving.get(player);
+        if (connection == null) {
+            connection = players.get(player);
+        } else if (waits) {
+            awaitArrival(connection);
         }
-        PlayerConnection connection = players.get(player);
         return connection == null ? null : connection.connection;
     }
 
-    /** Waits for the thread of this connection only, because plugins may hold up others. */
-    private void awaitArrival(PlayerConnection connection) {
-        PacketWorker thread = connection == null ? null : connection.worker();
+    /**
+     * Waits until the pipeline is that of a player in the game. When a plugin holds up the thread, the connection has to do as it is,
+     * because the server thread waits here.
+     */
+    private static void awaitArrival(PlayerConnection connection) {
+        PacketWorker thread = connection.worker();
         if (thread == null) {
             return;
         }
         try {
-            thread.submit(() -> {}).get(PATIENCE_SECONDS, TimeUnit.SECONDS);
+            thread.submit(() -> {}).get(ARRIVAL_PATIENCE, TimeUnit.NANOSECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (ExecutionException | TimeoutException e) {
-            logger.log(Level.WARNING, "A network thread of the plugins is stuck", e);
+            return;
         }
     }
 
