@@ -15,6 +15,12 @@ type stalker struct {
 
 func (x *stalker) stalks() *stalker { return x }
 
+func (x *stalker) takesOver(_ *Entities, was nature) {
+	if old, ok := was.(interface{ stalks() *stalker }); ok {
+		*x = *old.stalks()
+	}
+}
+
 func stalkerOf(m *Mob) *stalker {
 	return m.Nature.(interface{ stalks() *stalker }).stalks()
 }

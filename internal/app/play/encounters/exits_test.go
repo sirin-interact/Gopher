@@ -8,6 +8,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 // Plugins hear of everything that this package takes away, and why.
@@ -126,11 +128,20 @@ func TestReachOfDragons(t *testing.T) {
 		for lenient, hits := range map[float64]bool{3: true, 1: false} {
 			b.ents.Decided(b.land.Level).Leniency = lenient
 			e := dragonIn(b, dragonHovers, at(0.5, 90, 0.5), "")
-			head := b.s.shapeDragon(e)[dragonHead]
+			head := b.s.shapeDragon(b.land, e)[dragonHead]
 			b.ents.Move(p.Entity, entities.Place{Level: b.land.Level, Pos: geom.Vec3{X: head.Min.X + 0.5, Y: head.Max.Y + 5 - 1.62, Z: head.Min.Z + 0.5}})
 			if b.s.Attack(p, e.ID+1); (dragonHealth(e) < 200) != hits {
 				b.t.Errorf("%v blocks ahead: %v health", lenient, dragonHealth(e))
 			}
+			long := must(nbt.Parse(`{max_reach:6f}`))
+			b.holding(p, "stick", 1)
+			p.Inventory.Set(p.Held, b.goods.Items.With(p.Inventory.Get(p.Held), b.data.ID("minecraft:data_component_type", "minecraft:attack_range"), long))
+			b.ents.SetHealth(e, 200)
+			entities.LivingOf(e).SetPause(0)
+			if b.s.Attack(p, e.ID+1); dragonHealth(e) == 200 {
+				b.t.Errorf("%v blocks ahead: a long weapon does nothing", lenient)
+			}
+			p.Inventory.Set(p.Held, item.Stack{})
 			b.ents.Erase(e, entities.Erased)
 		}
 	})

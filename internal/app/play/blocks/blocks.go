@@ -51,6 +51,8 @@ type Env struct {
 	Regions func(*tick.Level, []tick.RegionKey) []tick.RegionKey
 	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
 	Settings func(*tick.Level) Settings
+	// Edges returns where the border of a level is. Nil stands for levels without one.
+	Edges func(*tick.Level) (west, north, east, south float64)
 	// Chained is the longest chain of neighbour updates one change may start. Negative means no limit.
 	Chained int
 	// Conceals names places that clients must not learn about. It may be nil.
@@ -98,6 +100,7 @@ type Audience interface {
 
 // Beings does to entities what blocks cause.
 type Beings interface {
+	Hearts
 	Describe(*entity.Entity) Being
 	// ShotMayGrief reports whether a shot may change blocks. What a mob has shot may only do so under a rule. It is not for mobs themselves.
 	ShotMayGrief(*entity.Entity) bool
@@ -159,6 +162,8 @@ type Beings interface {
 	PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool
 	// Thunder lets lightning of a thunderstorm strike. rod says whether that is on top of a lightning rod.
 	Thunder(l *tick.Level, at geom.BlockPos, rod bool)
+	// Smashes reports whether something that flies may break pots and other fragile blocks.
+	Smashes(*entity.Entity) bool
 	// PlayerBehind returns the player who is to blame for what an entity does, or 0.
 	PlayerBehind(*entity.Entity) entity.ID
 	// Warn makes a shrieker warn a player and those around, and returns how often they have been. It fails when it is too soon.
@@ -368,9 +373,11 @@ func (b *Blocks) Renew() {
 
 // AddLevel makes blocks of l live. The engine must know the level already.
 func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
-	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}, ears: map[geom.ChunkPos][]*ear{}, audience: map[geom.ChunkPos]bool{}}
+	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), ends: entity.NoBorder, announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}, ears: map[geom.ChunkPos][]*ear{}, audience: map[geom.ChunkPos]bool{}}
+	lvl.space.Beings, _ = l.Ents.(*entity.Index)
 	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.active, lvl.runBlock, lvl.runFluid, lvl.addLying
 	lvl.findVisitor = lvl.meet
+	lvl.space.Border = &lvl.ends
 	lvl.learn()
 	if lvl.obey(Usual()); b.env.Settings != nil {
 		lvl.obey(b.env.Settings(l))
@@ -407,6 +414,7 @@ type Engine interface {
 func (b *Blocks) Install(e Engine, workers int) {
 	b.picks = make([]picks, workers)
 	e.AddSerial(system{"listeners", func(*tick.Tick) { b.hot = b.env.Listener.Wants() }})
+	e.AddSerial(system{"borders", func(*tick.Tick) { b.each((*level).findEnds) }})
 	e.AddSerial(tick.Resting(system{"block ticks", b.runBlockTicks}))
 	e.AddSerial(tick.Resting(system{"fluid ticks", b.runFluidTicks}))
 	e.AddSerial(system{"digging", b.advanceDigging})

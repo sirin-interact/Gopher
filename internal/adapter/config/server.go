@@ -49,7 +49,7 @@ type Properties struct {
 	MOTD              text.Text
 	ResourcePack      *out.Pack // nil without one
 	OldStatus         bool      // also for clients before 1.7
-	Doors             []string  // what has to stand before the @ in the address, nil when it does not matter
+	Doors             []string  // what has to stand before the @ in the address that a player types, nil when it does not matter
 	Contact           string    // for owners of server lists
 	BugReports        string    // address of the page where players report bugs
 	CodeOfConduct     bool      // players have to agree to the files of a folder before they join

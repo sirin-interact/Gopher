@@ -94,6 +94,7 @@ func (s *Entities) court(e *entity.Entity, costs *price) bool {
 	if !s.env.Listener.Courting(e, p, &ticks) || !alive(e) || !costs.paid() {
 		return false
 	}
+	m = e.Logic.(*Mob) // which may have been rewritten
 	m.Love, m.fed, m.meal = ticks, 0, item.Stack{}
 	if costs != nil {
 		m.fed, m.meal = p.ID, costs.item
@@ -119,7 +120,8 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 	if child != nil {
 		child.Dim = e.Dim
-		if !s.env.Listener.Breeding(child, e, o, feeder, m.meal, &points) || !alive(e) || !alive(o) {
+		born := s.env.Listener.Breeding(child, e, o, feeder, m.meal, &points)
+		if m, x = e.Logic.(*Mob), o.Logic.(*Mob); !born || !alive(e) || !alive(o) { // which may have been rewritten
 			m.Love, x.Love = 0, 0
 			return
 		}
@@ -128,7 +130,8 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if child != nil && (!alive(child) || !s.appear(child, s.Level(e), Bred)) || !alive(e) {
 		return
 	}
-	if child == nil { // otherwise Breeding has told it
+	if child == nil { // otherwise Breeding has told and counted it
+		s.env.Count.Once(feeder, "minecraft:animals_bred")
 		s.env.Feats.Tell(feeder, feat.Feat{Kind: "minecraft:bred_animals", Entity: e, Partner: o})
 	}
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.hearts})
@@ -375,10 +378,13 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 			return true
 		}
 	}
+	m, ok := e.Logic.(*Mob)
+	if ok && !m.Dead() && m.kind != nil && m.kind.clings {
+		m.Stays = true
+	}
 	if l := LivingOf(e); (l == nil || !l.Dead()) && s.useLead(p, e, t) {
 		return true
 	}
-	m, ok := e.Logic.(*Mob)
 	if !ok {
 		return s.board(p, e, t)
 	}
@@ -445,7 +451,7 @@ func (s *Entities) feed(e *entity.Entity, m *Mob, costs *price) bool {
 	switch {
 	case m.Growth == 0 && m.kind.breeds && s.court(e, costs):
 	case m.Baby() && !s.locked(e) && costs.paid():
-		s.ages(e, m, max(-m.Growth/perSecond/mealShare, 1))
+		s.ages(e, m, -m.Growth/perSecond/mealShare)
 		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.happy})
 	default:
 		return false
@@ -499,6 +505,10 @@ func (s *Entities) swap(p *Player, slot int, made item.Stack) bool {
 // interactWith is what a click on a being does when the item in the hand does nothing.
 func (s *Entities) interactWith(p *Player, e *entity.Entity, m *Mob, t Touch) bool {
 	if x := shopOf(m); x != nil && !t.Off {
+		if x.asleep {
+			leavesBed(s, e, m, nil)
+			return true
+		}
 		return s.trade(p, e, m, x)
 	}
 	if m.Gear[Saddle].Count > 0 && s.rodFor(e) != "" && len(e.Riders) == 0 && !t.Sneaks {

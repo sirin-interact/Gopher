@@ -498,6 +498,9 @@ func TestTraderArrives(t *testing.T) {
 			equal(t, "ticks until it leaves", stays, int32(48000))
 			goal, _ := saved.Get("wander_target")
 			equal(t, "goal", [3]int32(goal.([]int32)), [3]int32{5, 64, -8})
+			home, _ := saved.Get("home_pos")
+			equal(t, "home", [3]int32(home.([]int32)), [3]int32{5, 64, -8})
+			equal(t, "blocks around it", number(saved, "home_radius", 0), int32(16))
 			for _, e := range g.came[1:] {
 				equal(t, "type", b.data.Entities[e.Type].Key, key.Key("minecraft:trader_llama"))
 				equal(t, "holder", b.HolderOf(e), trader)
@@ -671,6 +674,22 @@ func TestVisitorsKnowTheirWorlds(t *testing.T) {
 	runtime.GC()
 	equal(t, "a world that is gone is still kept", gone.Value() != nil, false)
 	equal(t, "allocations of a tick", testing.AllocsPerRun(500, func() { b.tickVisitors(nil) }), 0.)
+}
+
+func TestTradersComeOnTimeAfterARestart(t *testing.T) {
+	b, _ := newVisitorLab(t, "26.4.1", &testSky{})
+	equal(t, "in a new world", nbt.Format(b.SaveTrader(b.level)), "{spawn_chance:25,spawn_delay:24000}")
+	b.LoadTrader(b.level, nbt.NewCompound().Put("spawn_delay", int32(2400)).Put("spawn_chance", int32(50)))
+	b.rules.off["minecraft:spawn_mobs"] = true
+	for range arrivalMinute {
+		b.tickVisitors(nil)
+	}
+	equal(t, "a minute later", nbt.Format(b.SaveTrader(b.level)), "{spawn_chance:50,spawn_delay:1200}")
+	b.LoadTrader(b.level, nil)
+	equal(t, "in the next world", b.visits[0].trader, arrivals{arrivalMinute, 24000, 25})
+	nether := b.addLevel("minecraft:the_nether", 1)
+	b.LoadTrader(nether, nil)
+	equal(t, "in the Nether", b.SaveTrader(nether) == nil && len(b.visits) == 1, true)
 }
 
 func TestVisitedPlayers(t *testing.T) {

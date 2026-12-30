@@ -53,7 +53,7 @@ public interface Calls {
     void playerAdded(PlayerInfo info);
 
     /** Note 12. */
-    void entityGone(int id, Why why, EntityInfo last);
+    void entityGone(int id, Why why, EntityInfo last, double health, double maxHealth);
 
     /** Note 13. */
     void done(long token, boolean ok);
@@ -182,8 +182,10 @@ public interface Calls {
                 int id = in.i32();
                 Why why = Why.read(in);
                 EntityInfo last = EntityInfo.read(in);
+                double health = in.f64();
+                double maxHealth = in.f64();
                 in.end();
-                calls.entityGone(id, why, last);
+                calls.entityGone(id, why, last, health, maxHealth);
                 out.reset();
             }
             case 13 -> {

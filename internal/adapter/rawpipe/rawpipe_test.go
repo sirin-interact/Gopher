@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/ring"
@@ -74,8 +75,8 @@ func (p *plugins) handle(r record) error {
 			time.Sleep(p.wait)
 		}
 		return p.hub.Receive(r.method, r.connection, append(r.body, '+'))
-	case ring.PacketMark:
-		return p.hub.Receive(ring.PacketMark, r.connection, r.body)
+	case ring.PacketMark, ring.PacketClose:
+		return p.hub.Receive(r.method, r.connection, r.body)
 	}
 	return nil
 }
@@ -462,6 +463,91 @@ func TestPluginsHangUp(t *testing.T) {
 	p.want("banned")
 	if _, err := p.reader.Next(); err != io.EOF {
 		t.Errorf("the client got %v", err)
+	}
+}
+
+type pipe struct{ net.Conn }
+
+func (p pipe) CloseWrite() error { return p.Close() }
+
+// TestSlowAnswer: plugins may take almost as long for a new connection as its client waits.
+func TestSlowAnswer(t *testing.T) {
+	for _, slow := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			h, begin := newHub(t), time.Now()
+			h.Attach(func(method uint16, connection uint32, _ []byte) bool {
+				if method == ring.PacketOpen && !slow {
+					time.AfterFunc(20*time.Second, func() { h.Receive(ring.PacketAnswer, connection, []byte{0}) })
+				}
+				return true
+			})
+			client, accepted := net.Pipe()
+			c, err := h.Accept(t.Context(), pipe{accepted}, netip.AddrPort{})
+			client.Close()
+			if slow != errors.Is(err, errNoAnswer) || slow != (c == nil) {
+				t.Errorf("slow %v: got %v, %v", slow, c, err)
+			}
+			if took := time.Since(begin); took >= 30*time.Second {
+				t.Errorf("waited %v, longer than a client", took)
+			}
+			h.Detach()
+			if c != nil {
+				c.Close()
+			}
+		})
+	}
+}
+
+// TestRetire: the server goes on when the handlers of the plugins are gone, or when they take too long.
+func TestRetire(t *testing.T) {
+	for _, interested := range []bool{false, true} {
+		h := newHub(t)
+		plugins := attach(t, h, interested)
+		s, p := pair(t, h)
+		s.send("goodbye")
+		s.CloseWrite()
+		s.Retire()
+		s.Retire()
+		if n := plugins.count(ring.PacketClose); n != 1 {
+			t.Errorf("the plugins heard %d times that the connection ends", n)
+		}
+		h.Receive(ring.PacketDivert, s.id, nil)
+		if s.Eager() {
+			t.Error("plugins that are gone want to see packets")
+		}
+		p.want("goodbye" + map[bool]string{true: "+"}[interested])
+		p.conn.Close()
+		if _, err := s.reader.Next(); err != io.EOF {
+			t.Errorf("the server got %v", err)
+		}
+		s.Close()
+	}
+
+	h := newHub(t)
+	h.Attach(func(method uint16, connection uint32, _ []byte) bool {
+		if method == ring.PacketOpen {
+			go h.Receive(ring.PacketAnswer, connection, []byte{0})
+		}
+		return true
+	})
+	s, _ := pair(t, h)
+	begin := time.Now()
+	s.Retire()
+	if took := time.Since(begin); took < retireLimit || took > patience {
+		t.Errorf("waited %v for plugins that do not answer", took)
+	}
+	s.Close()
+	if h.find(s.id) != nil {
+		t.Error("the connection is still known")
+	}
+	h.Receive(ring.PacketClose, s.id, nil)
+
+	s, _ = pair(t, h)
+	time.AfterFunc(10*time.Millisecond, h.Detach)
+	begin = time.Now()
+	s.Retire()
+	if took := time.Since(begin); took >= retireLimit {
+		t.Errorf("waited %v for plugins that are lost", took)
 	}
 }
 

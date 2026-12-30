@@ -2,6 +2,7 @@ package encounters
 
 import (
 	"context"
+	"fmt"
 	"iter"
 	"maps"
 	"math"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -80,6 +82,7 @@ type lab struct {
 	from   *disk // what the server has started with
 	next   *disk // what the server starts with after the present one
 	starts uint64
+	ends   entity.Border
 }
 
 var versions = [...]string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"}
@@ -129,7 +132,7 @@ func must[T any](v T, err error) T {
 func newLab(t *testing.T, d *registry.Data, home key.Key) *lab {
 	b := &lab{
 		t: t, data: d, table: must(block.New(d)), types: must(entity.NewTypes(d)), home: home, world: map[key.Key]*world.World{}, rules: rules{}, difficulty: normal,
-		inactive: map[geom.ChunkPos]bool{}, stats: map[string]int{}, people: map[string]*entities.Player{},
+		inactive: map[geom.ChunkPos]bool{}, stats: map[string]int{}, people: map[string]*entities.Player{}, ends: entity.NoBorder,
 	}
 	b.ears = &recorder{b: b}
 	for i, r := range d.GameRules {
@@ -264,6 +267,9 @@ func (b *lab) start(from *disk) {
 	b.ents = must(entities.New(entities.Env{
 		Data: b.data, Items: b.goods.Items, Rules: b, Audience: crowd{b}, Listener: b.s.Beings(b.ears), Spells: spells, Loot: b.goods.Loot, Sky: sky{}, Blasts: blasts{b}, Ground: blasts{b},
 		Component: b.codec.Component, Active: b.active, Warn: func(err error) { b.t.Error(err) }, Seed: 5 + b.starts, Wild: entities.Wild{Village: b.s.Village},
+		Edges: func(*tick.Level) (west, north, east, south float64) {
+			return b.ends.West, b.ends.North, b.ends.East, b.ends.South
+		},
 	}))
 	beings := bind.NewBeings(b.data, b.ents, others{}, 3+b.starts)
 	b.blocks = must(blocks.New(blocks.Env{
@@ -481,7 +487,18 @@ func (b *lab) unload(e *entity.Entity) {
 	b.land.ents.Remove(e.ID, entity.Unloaded)
 }
 
-// village puts three villagers who stay where they are around a bed and a bell.
+// villager puts one who stays where it is and has claimed up to three places.
+func (b *lab) villager(at geom.Vec3, claims ...geom.BlockPos) *entity.Entity {
+	b.t.Helper()
+	memories := ""
+	for i, p := range claims {
+		name := [...]string{"home", "meeting_point", "job_site"}[i]
+		memories += fmt.Sprintf(`"minecraft:%s":{value:{dimension:"%s",pos:[I;%d,%d,%d]}},`, name, b.land.Dim.Key, p.X, p.Y, p.Z)
+	}
+	return b.summon("villager", at, "{NoAI:1b,NoGravity:1b,PersistenceRequired:1b,Brain:{memories:{"+strings.TrimSuffix(memories, ",")+"}}}")
+}
+
+// village puts three villagers who stay where they are around a bed and a bell, which they have claimed.
 func (b *lab) village(x, y, z int32) (villagers []*entity.Entity) {
 	b.t.Helper()
 	b.set(x, y, z, "bell")
@@ -489,7 +506,7 @@ func (b *lab) village(x, y, z int32) (villagers []*entity.Entity) {
 	b.set(x+1, y, z+1, "red_bed[facing=north,part=foot]")
 	for _, d := range [][2]float64{{-1.5, -1.5}, {2.5, -1.5}, {0.5, 3.5}} {
 		at := geom.Vec3{X: float64(x) + d[0], Y: float64(y), Z: float64(z) + d[1]}
-		villagers = append(villagers, b.summon("villager", at, "{NoAI:1b,PersistenceRequired:1b}"))
+		villagers = append(villagers, b.villager(at, pos(x+1, y, z), pos(x, y, z)))
 	}
 	return villagers
 }

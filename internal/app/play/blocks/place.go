@@ -425,10 +425,6 @@ func followBed(l *level, p pos, s state, _ *placing) {
 func placeChest(l *level, c *placing, s state) (state, bool) {
 	t := l.b.table
 	way := block.Opposite(c.ahead())
-	partner := func(side face) bool {
-		other := l.get(block.Next(c.at, side))
-		return l.kind(other).is(chest) && l.sameChest(s, other) && t.Get(other, block.Type) == block.ChestSingle && t.Facing(other) == way
-	}
 	s = t.Turn(s, way)
 	if c.sneaking {
 		// A sneaking player joins the chest that was clicked, or none.
@@ -441,19 +437,13 @@ func placeChest(l *level, c *placing, s state) (state, bool) {
 			return s, true
 		}
 		way = t.Facing(other)
-		s = t.Turn(s, way)
+		s = t.Turn(l.b.mixedChest(s, other), way)
 		if beside == block.Right(way) {
 			return t.With(s, block.Type, block.ChestLeft), true
 		}
 		return t.With(s, block.Type, block.ChestRight), true
 	}
-	switch {
-	case partner(block.Right(way)):
-		s = t.With(s, block.Type, block.ChestLeft)
-	case partner(block.Left(way)):
-		s = t.With(s, block.Type, block.ChestRight)
-	}
-	return s, true
+	return l.joinedChest(c.at, s), true
 }
 
 func placeRotated(l *level, c *placing, s state) (state, bool) {

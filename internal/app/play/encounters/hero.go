@@ -12,8 +12,7 @@ import (
 
 const (
 	heroTicks = 48000
-	heroNote  = "Gopher.Hero"           // in an offer: how much cheaper it is for now
-	heroFixed = "Paper.IgnoreDiscounts" // in an offer, by plugins
+	heroNote  = entities.HeroNote
 )
 
 // honor makes a hero of the village of a player who won against a raid of a level.
@@ -35,7 +34,7 @@ func (s *Service) Haggle(p *entities.Player, t *container.Trader) (undo func()) 
 	var lowered []item.Offer
 	for i := range t.Offers {
 		o := &t.Offers[i]
-		if fixed, _ := o.Extra.Bool(heroFixed); fixed {
+		if fixed, _ := o.Extra.Bool(entities.FixedPrice); fixed {
 			continue
 		}
 		less := max(o.First.Count*(19+5*level)/80, 1) // 30 % and 6.25 % more for each further level

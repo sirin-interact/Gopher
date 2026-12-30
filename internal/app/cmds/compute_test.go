@@ -1,0 +1,63 @@
+package cmds
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/command"
+)
+
+var numberFiles = map[string]string{
+	"data/test/context_int_provider/deep/seven.json": `7`,
+	"data/test/context_int_provider/nothing.json":    `{"type":"div","left":1,"right":0}`,
+	"data/test/context_float_provider/half.json":     `2.5`,
+}
+
+// computing is a game with the messages of /compute, that begin with command in 26.3 and with commands since.
+func computing(t *testing.T, begin string) (*game, *Commands) {
+	t.Helper()
+	g := gameWith(numberFiles)
+	env := g.env()
+	messages := strings.ReplaceAll(`{"#.unnamed.exact":"it is %s","#.unnamed.rounded":"it is %s, so %s","#.unnamed.invalid":"it is not: %s",
+		"#.named.exact":"%s is %s","#.named.rounded":"%s is %s, so %s","#.named.invalid":"%s is not: %s"}`, "#", begin+".compute.result")
+	lang, err := command.ParseLang([]byte(messages), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.Lang = lang
+	return g, New(env)
+}
+
+func TestCompute(t *testing.T) {
+	for _, begin := range []string{"command", "commands"} {
+		g, c := computing(t, begin)
+		for line, want := range map[string]struct {
+			says   string
+			result int
+		}{
+			`integer {type:"constant",value:7}`: {"it is 7", 7}, `integer test:deep/seven`: {"test:deep/seven is 7", 7}, `integer test:nothing`: {"test:nothing is not: / by zero", 0},
+			`integer {type:"add",inputs:[2147483647,1]}`: {"it is not: Value 2147483648 can't be safely converted to int", 0},
+			`float {type:"constant",value:2.6}`:          {"it is 2.6, so 2", 2}, `float {type:"constant",value:-0.1}`: {"it is -0.1, so -1", -1}, `float {type:"constant",value:3}`: {"it is 3", 3},
+			`float {type:"constant",value:0.0001}`: {"it is 1.0E-4, so 0", 0}, `float {type:"constant",value:1e8}`: {"it is 100000000", 100_000_000}, `float {type:"constant",value:1e20}`: {"it is 1.0E20, so 2147483647", 2147483647},
+			`float {type:"constant",value:-1e20}`: {"it is -1.0E20, so -2147483648", -2147483648}, `float test:half`: {"test:half is 2.5, so 2", 2}, `float test:half 1`: {"test:half is 2.5, so 2", 2},
+			`float {type:"constant",value:0.7} 10`: {"it is 7", 7}, `float {type:"constant",value:0.7} 5`: {"it is 0.7, so 3", 3}, `float {type:"constant",value:3e38} 10`: {"it is 3.0E38, so 2147483647", 2147483647},
+			`float {type:"div",left:0.0,right:0.0}`: {"it is not: NaN", 0}, `float {type:"div",left:-1,right:0} 2`: {"it is not: -Infinity", 0}, `float {type:"from_int",input:"test:nothing"}`: {"it is not: / by zero", 0},
+			`float {type:"round",input:1e10}`: {"it is 2147483647", 2147483647}, `float {type:"ceil",input:{type:"div",left:0.0,right:0.0}}`: {"it is 0", 0},
+		} {
+			g.console = nil
+			result, _ := c.Run(c.ConsoleSource(false), "compute default "+line)
+			same(t, line, g.console, want.says)
+			equal(t, "result of "+line, result, want.result)
+		}
+	}
+}
+
+// Only who asks hears the answer.
+func TestComputeIsQuiet(t *testing.T) {
+	g, c := computing(t, "commands")
+	alice, bob := g.join("Alice", 1, 2, 3, 4), g.join("Bob", 1, 2, 3, 4)
+	c.Run(PlayerSource(alice, g.levels[0]), "compute default integer test:deep/seven")
+	same(t, "who asks", alice.said(), "commands.compute.result.named.exact")
+	same(t, "another operator", bob.said())
+	same(t, "the log", g.console)
+}

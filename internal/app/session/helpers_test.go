@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -111,6 +112,7 @@ type game struct {
 	step   func(e *entity.Entity, by geom.Vec3) Step
 	floats bool
 	mode   int8
+	force  func(*Player) int8
 	moved  atomic.Int32
 	broken bool
 	cursed entity.ID // whose data cannot be collected
@@ -135,7 +137,7 @@ func (g *game) Create(p port.Profile, saved *nbt.Compound) (Avatar, error) {
 	} else {
 		e.Extra.Put("visits", int32(1))
 	}
-	return Avatar{Body: e, At: at, Mode: g.mode, Previous: -1}, nil
+	return Avatar{Body: e, At: at, Mode: g.mode, Previous: -1, Force: g.force}, nil
 }
 
 func (g *game) Place(*nbt.Compound) Place {
@@ -202,17 +204,26 @@ func (g *game) Join(e *entity.Entity, at Place) {
 	at.Level.Ents.Add(e)
 }
 
-func (g *game) Move(e *entity.Entity, to Place) {
+func (g *game) Move(e *entity.Entity, to Place) *tick.Level {
 	if e.Dim != to.Level.Dim.Key {
 		g.levelOf(e).Ents.Remove(e.ID, entity.ChangedWorld)
 		g.Join(e, to)
-		return
+		return to.Level
 	}
 	g.edit(e, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = to.Pos, to.Rot, to.Rot.Yaw })
 	to.Level.Ents.Moved(e)
+	return to.Level
 }
 
 func (g *game) Leave(e *entity.Entity) { g.levelOf(e).Ents.Remove(e.ID, entity.Quit) }
+
+func (g *game) Free(e *entity.Entity) {
+	ents := g.levelOf(e).Ents
+	if v := ents.ByID(e.Vehicle); v != nil {
+		v.Riders = slices.DeleteFunc(slices.Clone(v.Riders), func(id entity.ID) bool { return id == e.ID })
+	}
+	e.Vehicle = 0
+}
 
 func (g *game) Look(e *entity.Entity, r geom.Rot) {
 	g.edit(e, func(b *entity.Body) { b.Rot, b.HeadYaw = r, r.Yaw })

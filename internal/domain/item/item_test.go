@@ -439,6 +439,12 @@ func TestPackDefaults(t *testing.T) {
 		if kept, before := horn.Patch != nil, d.Version.Protocol < 775; kept != before {
 			t.Errorf("a horn with its usual sound keeps it: %v", kept)
 		}
+		for name, want := range map[string]string{"beehive": `{honey_level:"0"}`, "copper_golem_statue": `{copper_golem_pose:"standing"}`} {
+			v, _ := c.Default(stack(c, name, 1).Item, component(c, "block_state"))
+			if state, ok := v.(*nbt.Compound); !ok || nbt.Format(state) != want {
+				t.Errorf("a new %s has the state %v, want %s", name, v, want)
+			}
+		}
 		for name, want := range map[string]registry.ID{"damage": c.Types.Damage, "potion_contents": c.Types.PotionContents, "map_id": c.Types.MapID} {
 			if component(c, name) != want || want == registry.None {
 				t.Errorf("type %s is %d", name, want)

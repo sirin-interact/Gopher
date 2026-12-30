@@ -92,11 +92,7 @@ func horseBegets(s *Entities, a, b *entity.Entity) registry.ID {
 }
 
 func horseBears(s *Entities, child, a, b *entity.Entity) {
-	s.steedInherits(s.known.maxHealth, steedHealth, child, a, b)
-	s.steedInherits(s.known.speed, horseSpeed, child, a, b)
-	s.steedInherits(s.known.jumpStrength, horseJump, child, a, b)
-	steedOf(child.Logic.(*Mob)).Bred = a != b
-	s.SetHealth(child, steedMost)
+	s.steedTakesAfter(child, a, b)
 	if s.data.Entities[child.Type].Class == "Horse" {
 		one, two := number(a.Extra, "Variant", 0), number(b.Extra, "Variant", 0)
 		child.Extra.Put("Variant", foalLook(one, two, s.rand.Int32N(9), s.rand.Int32N(5), s.rand.Int32N(horseColors), s.rand.Int32N(horseMarkings)))
@@ -104,6 +100,14 @@ func horseBears(s *Entities, child, a, b *entity.Entity) {
 }
 
 const steedMost = 1024 // more health than any has
+
+// steedTakesAfter mixes what the parents of a horse or a llama can do.
+func (s *Entities) steedTakesAfter(child, a, b *entity.Entity) {
+	s.steedInherits(s.known.maxHealth, steedHealth, child, a, b)
+	s.steedInherits(s.known.speed, horseSpeed, child, a, b)
+	s.steedInherits(s.known.jumpStrength, horseJump, child, a, b)
+	s.SetHealth(child, steedMost)
+}
 
 func (s *Entities) steedInherits(id registry.ID, r steedRange, child, a, b *entity.Entity) {
 	of := func(e *entity.Entity) float64 { return e.Logic.(*Mob).Base(id) }

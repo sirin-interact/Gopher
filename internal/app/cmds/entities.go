@@ -127,7 +127,7 @@ func (c *Commands) spawn(src *Source, kind registry.ID, at geom.Vec3, data *nbt.
 	if !c.work(riders(data)*dropEffort) || !c.reach(src.Level, at) {
 		return nil, errVoid
 	}
-	e, err := c.env.Spawner.Summon(src.Level, kind, at, src.Rot, data)
+	e, err := c.env.Spawner.Summon(src.Level, kind, at, geom.Rot{}, data)
 	switch {
 	case errors.Is(err, ErrPeaceful):
 		err = command.Fail("commands.summon.failed.peaceful")

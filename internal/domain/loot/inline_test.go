@@ -1,6 +1,7 @@
 package loot
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -315,11 +316,12 @@ func TestWrittenNumbers(t *testing.T) {
 			continue
 		}
 		x := &Context{Rand: newRand()}
-		if whole(x) != round(want) || real(x) != want {
-			t.Errorf("%s is %d and %v, want %v", text, whole(x), real(x), want)
+		n, _ := whole(x)
+		if f, _ := real(x); n != int32(want) || f != want {
+			t.Errorf("%s is %d and %v, want %v", text, n, f, want)
 		}
 	}
-	for _, text := range []string{`"5"`, `{}`, `{min:3}`, `[1]`, `{type:"nonsense"}`, `{type:"uniform",min:"a",max:3}`, `{type:"add",inputs:[]}`, `{type:"add"}`} {
+	for _, text := range []string{`"5"`, `{}`, `{min:3}`, `[1]`, `{type:"nonsense"}`, `{type:"uniform",min:"a",max:3}`, `{type:"add"}`} {
 		if _, _, err := l.Number(snbt(t, text), folder); err == nil {
 			t.Errorf("%s is a number", text)
 		}
@@ -328,8 +330,10 @@ func TestWrittenNumbers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if x := (&Context{Rand: newRand()}); whole(x) != 2 || real(x) != 1.75 {
-		t.Errorf("the named number is %d and %v", whole(x), real(x))
+	x := &Context{Rand: newRand()}
+	n, _ := whole(x)
+	if f, _ := real(x); n != 1 || f != 1.75 {
+		t.Errorf("the named number is %d and %v", n, f)
 	}
 	for _, name := range []key.Key{"test:odd", "test:nothing"} {
 		if _, _, err := l.Number(name, folder); err == nil {
@@ -346,11 +350,11 @@ func TestWholeNumbers(t *testing.T) {
 	l := inlineTables(t)
 	for text, want := range map[string][2]int32{
 		`16777217`: {16777217, 16777217}, `-123456789`: {-123456789, -123456789}, `{type:"constant",value:123456789}`: {123456789, 123456789}, `2147483647`: {math.MaxInt32, math.MaxInt32},
-		`-2147483648`: {math.MinInt32, math.MinInt32}, `3000000000L`: {math.MaxInt32, math.MaxInt32}, `-1e300`: {math.MinInt32, math.MinInt32}, `{type:"sum",summands:[1e300,-1e300]}`: {0, 0},
+		`-2147483648`: {math.MinInt32, math.MinInt32}, `3000000000L`: {3_000_000_000 - 1<<32, 3_000_000_000 - 1<<32}, `-1e300`: {math.MinInt32, math.MinInt32}, `{type:"sum",summands:[1e300,-1e300]}`: {-1, -1},
 		`{type:"uniform",min:16777217,max:16777219}`: {16777217, 16777219}, `{type:"uniform",min:0,max:2147483646}`: {0, math.MaxInt32 - 1}, `{type:"uniform",min:1,max:2147483647}`: {1, math.MaxInt32},
 		`{type:"uniform",min:-5,max:2147483600}`: {-5, 2147483600}, `{type:"uniform",min:-2147483648,max:2147483647}`: {math.MinInt32, math.MaxInt32},
 		`{type:"add",inputs:[16777216,1]}`: {16777217, 16777217}, `{type:"add",inputs:[100000000,1,1,1]}`: {100000003, 100000003}, `{type:"add",inputs:[2147483647,1,-1]}`: {math.MaxInt32, math.MaxInt32},
-		`{type:"uniform",min:{type:"add",inputs:[16777216,1]},max:16777219}`: {16777217, 16777219}, `{type:"add",inputs:[0.5,0.5]}`: {2, 2}, `{type:"sum",summands:[0.4,0.4]}`: {1, 1},
+		`{type:"uniform",min:{type:"add",inputs:[16777216,1]},max:16777219}`: {16777217, 16777219}, `{type:"add",inputs:[0.5,0.5]}`: {0, 0}, `{type:"sum",summands:[1.4,1.4]}`: {2, 2},
 	} {
 		whole, _, err := l.Number(snbt(t, text), "context_int_provider")
 		if err != nil {
@@ -360,34 +364,144 @@ func TestWholeNumbers(t *testing.T) {
 		for _, source := range []enchant.Rand{newRand(), enchant.NewSeeded(7)} {
 			x, middle, low, high := &Context{Rand: source}, (int64(want[0])+int64(want[1]))/2, false, false
 			for range 100 {
-				n := whole(x)
-				if n < want[0] || n > want[1] {
-					t.Fatalf("%s gives %d", text, n)
+				n, err := whole(x)
+				if n < want[0] || n > want[1] || err != nil {
+					t.Fatalf("%s gives %d %v", text, n, err)
 				}
 				low, high = low || int64(n) <= middle, high || int64(n) >= middle
 			}
-			if !low || !high || x.Invalid() {
-				t.Errorf("%s gives only one half with %T, or is invalid: %v", text, source, x.Invalid())
+			if !low || !high {
+				t.Errorf("%s gives only one half with %T", text, source)
 			}
 		}
 	}
 }
 
-// A whole sum that does not fit is told, wherever it is.
-func TestInvalidNumbers(t *testing.T) {
+// These are the answers of the official server from 26.3 on. A number that cannot be worked out has a reason.
+func TestWorkedOut(t *testing.T) {
+	const (
+		most, least  = `2147483647`, `-2147483648`
+		zero         = `{type:"div",left:1,right:0}`
+		none, beyond = `{type:"div",left:0.0,right:0.0}`, `{type:"div",left:1.0,right:0.0}`
+		checked      = `{type:"conditional",condition:{type:"%s_value_check",value:%s,test:%s},on_true:1,on_false:2}`
+	)
+	whole := map[string]string{
+		`{type:"add",inputs:[` + most + `,1,-1]}`: most, `{type:"add",inputs:[` + most + `,` + most + `,` + most + `]}`: "Value 6442450941 can't be safely converted to int", `{type:"add",inputs:[]}`: "0",
+		`{type:"mul",inputs:[` + most + `,` + most + `,0]}`: "0", `{type:"mul",inputs:[65536,65536,65536]}`: "Value 281474976710656 can't be safely converted to int", `{type:"mul",inputs:[65536,65536,65536,65536]}`: "0",
+		`{type:"mul",inputs:[65536,65536,32768,65536]}`: "Value -9223372036854775808 can't be safely converted to int", `{type:"mul",inputs:[]}`: "1", `{type:"min",inputs:[]}`: most, `{type:"max",inputs:[]}`: least,
+		`{type:"avg",inputs:[` + most + `,` + most + `,-1]}`: "1431655764", `{type:"avg",inputs:[-3,-4]}`: "-3", `{type:"avg",inputs:[]}`: "/ by zero",
+		`{type:"sub",left:` + most + `,right:-1}`: "integer overflow", `{type:"negate",input:` + least + `}`: "integer overflow", `{type:"abs",input:` + least + `}`: "Overflow to represent absolute value of Integer.MIN_VALUE",
+		zero: "/ by zero", `{type:"mod",left:1,right:0}`: "/ by zero", `{type:"floor_div",left:1,right:0}`: "/ by zero", `{type:"floor_mod",left:1,right:0}`: "/ by zero",
+		`{type:"div",left:` + least + `,right:-1}`: "integer overflow", `{type:"floor_div",left:` + least + `,right:-1}`: "integer overflow", `{type:"mod",left:` + least + `,right:-1}`: "0", `{type:"floor_mod",left:` + least + `,right:-1}`: "0",
+		`{type:"pow",base:-2,exponent:31}`: least, `{type:"pow",base:2,exponent:31}`: "integer overflow", `{type:"pow",base:-1,exponent:` + most + `}`: "-1", `{type:"pow",base:3,exponent:20}`: "integer overflow",
+		`{type:"pow",base:1,exponent:-1}`: "negative exponent", `{type:"pow",base:0,exponent:0}`: "Result of 0 to the power of 0 is undefined",
+		`{type:"from_float",input:-2.7}`: "-2", `{type:"from_float",input:2147483520.0}`: "2147483520", `{type:"from_float",input:3e9}`: "Value 3000000000 can't be safely converted to int", `{type:"from_float",input:-1e30}`: "Value -9223372036854775808 can't be safely converted to int",
+		`{type:"from_float",input:1e20}`: "Value 9223372036854775807 can't be safely converted to int", `{type:"from_float",input:` + none + `}`: "Value NaN can't be safely converted to int", `{type:"from_float",input:` + beyond + `}`: "Value Infinity can't be safely converted to int",
+		`{type:"add",inputs:[{type:"sub",left:` + least + `,right:1},` + zero + `]}`: "integer overflow", `{type:"add",inputs:[` + zero + `,{type:"sub",left:` + least + `,right:1}]}`: "/ by zero",
+		`{type:"uniform",min:` + zero + `,max:5}`: "/ by zero", `{type:"binomial",n:` + zero + `,p:0.5}`: "/ by zero", `{type:"binomial",n:0,p:` + none + `}`: "Invalid value: NaN", `{type:"binomial",n:5,p:2.0}`: "5", `{type:"binomial",n:` + zero + `,p:` + none + `}`: "/ by zero",
+		`{type:"conditional",condition:{type:"random_chance",chance:1},on_true:4,on_false:` + zero + `}`: "4", `{type:"conditional",condition:{type:"random_chance",chance:` + beyond + `},on_true:1,on_false:2}`: "2",
+		fmt.Sprintf(checked, "int", zero, "1"): "2", fmt.Sprintf(checked, "int", zero, "{min:0,max:5}"): "1", fmt.Sprintf(checked, "int", "1", "{max:"+zero+"}"): "2", fmt.Sprintf(checked, "float", beyond, "{min:1}"): "2", fmt.Sprintf(checked, "float", none, "0.0"): "1",
+		`2.6`: "2", `-2.6`: "-2", `{type:"constant",value:2.6}`: "2", `5000000000L`: "705032704",
+		`{type:"storage",storage:"a:box",path:"d",fallback:-1}`: "2", `{type:"storage",storage:"a:box",path:"l",fallback:-1}`: "705032704", `{type:"storage",storage:"a:box",path:"list[]",fallback:-1}`: "-1", `{type:"storage",storage:"a:box",path:"s",fallback:-1}`: "-1",
+		`{type:"score",target:{type:"fixed",name:"#seven"},score:"s",scale:0.35}`: "7",
+	}
+	real := map[string]string{
+		`2.6`: "2.6", `16777217`: "1.6777216E7", none: "NaN", beyond: "Infinity", `{type:"negate",input:` + beyond + `}`: "-Infinity", `{type:"mul",inputs:[3e38,10]}`: "Infinity", `{type:"pow",base:0,exponent:0}`: "NaN", `{type:"mod",left:1,right:0}`: "NaN",
+		`{type:"avg",inputs:[]}`: "NaN", `{type:"min",inputs:[]}`: "3.4028235E38", `{type:"max",inputs:[]}`: "-3.4028235E38", `{type:"length",inputs:[]}`: "0.0", `{type:"length",inputs:[1,2,3]}`: "3.7416575", `{type:"length",inputs:[3e30,3e30]}`: "Infinity", `{type:"pow",base:5,exponent:0}`: "1.0", `{type:"pow",base:1,exponent:` + none + `}`: "NaN", `{type:"pow",base:-1,exponent:` + beyond + `}`: "NaN",
+		`{type:"from_int",input:` + zero + `}`: "/ by zero", `{type:"round",input:-2.5}`: "-2.0", `{type:"storage",storage:"a:box",path:"d"}`: "2.6", `{type:"storage",storage:"a:box",path:"l"}`: "5.0E9",
+		`{type:"ceil",input:2.1}`: "3.0", `{type:"ceil",input:` + none + `}`: "0.0", `{type:"round",input:` + none + `}`: "0.0", `{type:"ceil",input:-1e30}`: "-2.1474836E9", `{type:"round",input:-1e30}`: "-2.1474836E9",
+		`{type:"ceil",input:3e9}`: "2.1474836E9", `{type:"round",input:1e10}`: "2.1474836E9", `{type:"ceil",input:` + beyond + `}`: "2.1474836E9", `{type:"round",input:` + beyond + `}`: "2.1474836E9",
+		`{type:"div",left:1.0,right:{type:"ceil",input:-0.3}}`: "Infinity", `{type:"floor",input:1e10}`: "1.0E10", `{type:"truncate",input:` + beyond + `}`: "Infinity",
+	}
+	waves := map[string][2]string{ // in 26.3 and in 26.4
+		`{type:"sin",input:0.5}`: {"0.47940964", "0.47940964"}, `{type:"sin",input:2}`: {"0.9093276", "0.9092877"}, `{type:"cos",input:2}`: {"-0.41608086", "-0.41616803"}, `{type:"sin",input:3.14159265}`: {"1.2246469E-16", "0.0"},
+		`{type:"cos",input:1.5707964}`: {"1.2246469E-16", "0.0"}, `{type:"sin",input:100}`: {"-0.5064347", "-0.506352"}, `{type:"cos",input:100}`: {"0.86227834", "0.86232686"}, `{type:"sin",input:-1}`: {"-0.8414514", "-0.8414514"},
+		`{type:"sin",input:1000000}`: {"-0.35003576", "-0.35003576"}, `{type:"sin",input:0.0001}`: {"9.58738E-5", "9.58738E-5"}, `{type:"sin",input:12345.678}`: {"-0.7043218", "-0.70425373"}, `{type:"cos",input:12345.678}`: {"0.7098808", "0.70994836"},
+		`{type:"cos",input:` + none + `}`: {"0.0", "0.0"}, `{type:"sin",input:1e30}`: {"-9.58738E-5", "-9.58738E-5"}, `{type:"cos",input:-1e30}`: {"0.0", "-9.58738E-5"}, `{type:"sin",input:1e13}`: {"0.9689028", "0.9689028"},
+	}
+	for i, protocol := range []int32{wholeNumbers, nearestStep} {
+		l := inlineTables(t)
+		l.items.Data.Version.Protocol, l.Server = protocol, numbered{}
+		x := &Context{Rand: newRand()}
+		check := func(text, folder, want string) {
+			whole, real, err := l.Number(snbt(t, text), folder)
+			if err != nil {
+				t.Errorf("%s: %v", text, err)
+				return
+			}
+			n, wrong := whole(x)
+			got, zero := fmt.Sprint(n), n == 0
+			if folder == floatFolder {
+				var f float32
+				f, wrong = real(x)
+				got, zero = nbt.Decimal(float64(f), 32), f == 0
+			}
+			if wrong != nil {
+				got = wrong.Error()
+			}
+			if got != want || wrong != nil && !zero {
+				t.Errorf("%d: %s is %s, want %s", protocol, text, got, want)
+			}
+		}
+		for text, want := range whole {
+			check(text, intFolder, want)
+		}
+		for text, want := range real {
+			check(text, floatFolder, want)
+		}
+		for text, want := range waves {
+			check(text, floatFolder, want[i])
+		}
+	}
+}
+
+// Before 26.3 a whole number is the one next to what the file says, and a score is scaled.
+func TestWholeNumbersOfOlderVersions(t *testing.T) {
 	l := inlineTables(t)
-	for _, text := range []string{`{type:"add",inputs:[2147483647,1]}`, `{type:"add",inputs:[-2147483648,-1]}`, `{type:"uniform",min:0,max:{type:"add",inputs:[2147483647,1]}}`, `{type:"add",inputs:[{type:"add",inputs:[2147483647,1]},-5]}`} {
-		whole, real, err := l.Number(snbt(t, text), "context_int_provider")
+	l.items.Data.Version.Protocol, l.Server = wholeNumbers-1, numbered{}
+	for text, want := range map[string]int32{
+		`2.5`: 3, `{type:"constant",value:2.4}`: 2, `{type:"uniform",min:1.4,max:1.4}`: 1, `{type:"binomial",n:2.6,p:1}`: 3, `{type:"sum",summands:[1.4,1.4]}`: 2,
+		`{type:"storage",storage:"a:box",path:"d"}`: 2, `{type:"storage",storage:"a:box",path:"list[0]"}`: 1, `{type:"storage",storage:"a:box",path:"list[]"}`: 0,
+		`{type:"score",target:{type:"fixed",name:"#seven"},score:"s"}`: 7, `{type:"score",target:{type:"fixed",name:"#seven"},score:"s",scale:0.5}`: 4, `{type:"score",target:{type:"fixed",name:"#seven"},score:"s",scale:0.35}`: 2,
+	} {
+		whole, _, err := l.Number(snbt(t, text), intFolder)
 		if err != nil {
 			t.Errorf("%s: %v", text, err)
-			continue
+		} else if n, wrong := whole(&Context{Rand: newRand()}); n != want || wrong != nil {
+			t.Errorf("%s is %d %v, want %d", text, n, wrong, want)
 		}
-		x := &Context{Rand: newRand()}
-		if real(x); x.Invalid() {
-			t.Errorf("%s is no fraction", text)
+	}
+}
+
+// numbered is a server with a few numbers.
+type numbered struct{ absent }
+
+func (numbered) ScoreOf(string, string) (int32, bool) { return 7, true }
+func (numbered) Storage(key.Key) *nbt.Compound {
+	return nbt.NewCompound().Put("d", 2.6).Put("l", int64(5_000_000_000)).Put("s", "5").Put("list", nbt.NewList(nbt.Double, 1.4, 2.6))
+}
+
+// What asks for a number that cannot be worked out has 0, and the rest goes on.
+func TestRollsOfNothing(t *testing.T) {
+	l := inlineTables(t)
+	const zero, dirt = `{type:"div",left:1,right:0}`, `{rolls:1,entries:[{type:"item",name:"stick"}]}`
+	for text, want := range map[string]int{
+		`{pools:[{rolls:` + zero + `,entries:[{type:"item",name:"stick"}]},` + dirt + `]}`:                                                     1,
+		`{pools:[{rolls:2,entries:[{type:"item",name:"stick",functions:[{function:"set_count",count:` + zero + `}]}]},` + dirt + `]}`:          1,
+		`{pools:[{rolls:{type:"add",inputs:[2147483647,1]},entries:[{type:"item",name:"stick"}]},` + dirt + `,` + dirt + `]}`:                  2,
+		`{pools:[{rolls:1,entries:[{type:"item",name:"stick",functions:[{function:"set_count",count:` + zero + `,add:true}]}]},` + dirt + `]}`: 2,
+	} {
+		table, err := l.Read(snbt(t, text))
+		if err != nil {
+			t.Fatal(text, err)
 		}
-		if whole(x); !x.Invalid() {
-			t.Errorf("%s fits", text)
+		stacks, err := l.RollTable(nil, table, &Context{Rand: newRand()})
+		total := 0
+		for _, s := range stacks {
+			total += int(s.Count)
+		}
+		if total != want || err != nil {
+			t.Errorf("%s gives %v %v", text, stacks, err)
 		}
 	}
 }
@@ -401,7 +515,8 @@ func TestDice(t *testing.T) {
 	}
 	x, times := &Context{Rand: newRand()}, map[int32]int{}
 	for range rolls {
-		times[whole(x)]++
+		n, _ := whole(x)
+		times[n]++
 	}
 	for n, share := range map[int32]int{2: 1, 7: 6, 12: 1} {
 		if want := share * rolls / 36; times[n] < want*8/10 || times[n] > want*12/10 {
@@ -449,7 +564,7 @@ func TestWrittenTypes(t *testing.T) {
 		_, real, err := l.Number(snbt(t, `{type:"sum",summands:`+array+`}`), "context_int_provider")
 		if err != nil {
 			t.Errorf("%s is no list: %v", array, err)
-		} else if got := real(x); got != want {
+		} else if got, _ := real(x); got != want {
 			t.Errorf("%s adds up to %v, want %v", array, got, want)
 		}
 	}
@@ -466,7 +581,10 @@ func TestPackNumbers(t *testing.T) {
 				if whole, real, err := l.Number(name, folder); err == nil {
 					good++
 					x := &Context{Rand: newRand()}
-					_, _ = whole(x), real(x)
+					_, wrong := whole(x)
+					if _, err := real(x); wrong != nil || err != nil {
+						t.Errorf("%s: %v %v", name, wrong, err)
+					}
 				}
 			}
 			if len(files) > 0 && good < least {

@@ -227,7 +227,10 @@ public final class HostProcess implements Calls {
 
     @Override
     public boolean command(int sender, String line) {
-        return settled(() -> runtime.commands().execute(live.sender(sender), line));
+        return settled(() -> {
+            Internals.beforeCommand();
+            return runtime.commands().execute(live.sender(sender), line);
+        });
     }
 
     @Override
@@ -269,8 +272,8 @@ public final class HostProcess implements Calls {
     }
 
     @Override
-    public void entityGone(int entity, Why why, EntityInfo last) {
-        settled(() -> live.entityGone(entity, why, last));
+    public void entityGone(int entity, Why why, EntityInfo last, double health, double maxHealth) {
+        settled(() -> live.entityGone(entity, why, last, health, maxHealth));
     }
 
     @Override

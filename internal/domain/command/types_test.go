@@ -41,9 +41,9 @@ func bounds[T int32 | float64](b Bounds[T]) string {
 func namesOf(names ...key.Key) func() []key.Key { return func() []key.Key { return names } }
 
 // recipes are a kind of document that is read as its name or as what is written out.
-var recipes = Document{Type: "recipe", Context: "test:cook", Registry: "test:recipe", Starts: "{", Names: namesOf("test:soup", "test:bread"), Read: func(v any) (any, bool, error) {
+var recipes = Document{Type: "recipe", Context: "test:cook", Registry: "test:recipe", Names: namesOf("test:soup", "test:bread"), Read: func(v any) (any, bool, error) {
 	switch v {
-	case key.Key("test:nothing"), key.Key("minecraft:weapon.x"):
+	case key.Key("test:nothing"), key.Key("minecraft:weapon.x"), key.Key("minecraft:5"):
 		return nil, false, nil
 	case key.Key("test:mud"):
 		return nil, true, errors.New("not to be eaten")
@@ -78,10 +78,10 @@ func TestTypes(t *testing.T) {
 		{"slots", ItemSlots(d), map[string]string{"weapon.*": "{weapon.* [98 99]}", "armor.*": "{armor.* [103 102 101 100 105]}", "player.crafting.*": "{player.crafting.* [500 501 502 503]}", "hotbar.*": "{hotbar.* [0 1 2 3 4 5 6 7 8]}", "saddle": "{saddle [106]}"},
 			map[string]string{"*": "slot.unknown 0"}},
 		{"function", Functions(namesOf(), namesOf()), map[string]string{"a:b/c": "a:b/c", "#load": "#minecraft:load", "x": "minecraft:x"}, map[string]string{"##x": "command.expected.separator 1", "a:b:c": "argument.id.invalid 0"}},
-		{"document", Documents(recipes), map[string]string{"test:soup": "test:soup", "{a:1,b:[1,2]}": "{a:1,b:[1,2]}"},
-			map[string]string{"test:nothing": "argument.resource_or_id.no_such_element 0", "test:mud": "argument.resource_or_id.failed_to_parse 0", "test:sand": "test.sandy -1", "{a:": "snbt.parser.expected_unquoted_string 3", "[1]": "command.expected.separator 0"}},
+		{"document", Documents(recipes), map[string]string{"test:soup": "test:soup", "{a:1,b:[1,2]}": "{a:1,b:[1,2]}", "[1]": "[1]", `"test:soup"`: "test:soup", "+5": "5"},
+			map[string]string{"test:nothing": "argument.resource_or_id.no_such_element 12", "test:mud run": "argument.resource_or_id.failed_to_parse 8", "test:sand": "test.sandy -1", "{a:": "snbt.parser.expected_unquoted_string 3", "5": "argument.resource_or_id.no_such_element 1", "#a": "argument.nbt.expected.value 0"}},
 		{"slot source", SlotSources(d, recipes), map[string]string{"weapon.*": "{weapon.* [98 99]}", "test:soup": "test:soup", "{a:1}": "{a:1}"},
-			map[string]string{"weapon.x": "argument.resource_or_id.no_such_element 0"}},
+			map[string]string{"weapon.x": "argument.resource_or_id.no_such_element 8"}},
 		{"tag", Tag(), map[string]string{"5": "5", "{a:1}": "{a:1}", "'x y'": "x y", "[1,2]": "[1,2]"},
 			map[string]string{"": "snbt.parser.expected_unquoted_string 0", "{a:1": "snbt.parser.expected_unquoted_string 4", `{"":1}`: "argument.literal.incorrect 5", "{a:{'' :1 }}": "argument.literal.incorrect 10", `{"":"x" ,a:2}`: "snbt.parser.empty_key 7", `{"":-1.5,a:2}`: "argument.literal.incorrect 8", `{"":x}`: "argument.literal.incorrect 5",
 				`{"":1b}`: "snbt.parser.empty_key 6", `{"":{a:1}}`: "snbt.parser.empty_key 9", `{"":[I;1]}`: "snbt.parser.empty_key 9", `{"":true}`: "argument.literal.incorrect 8", `{"":0x1}`: "argument.literal.incorrect 7"}},

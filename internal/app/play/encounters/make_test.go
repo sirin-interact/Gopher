@@ -135,23 +135,28 @@ func TestThingsThatFly(t *testing.T) {
 		start := func(from geom.Vec3) (*entity.Entity, *flight) {
 			e := b.summon("dragon_fireball", from, "")
 			e.Body.Vel = at(0.75, 0, 0)
-			return e, &flight{}
+			return e, &flight{age: 8}
 		}
-		fly := func(e *entity.Entity, f *flight) (h entities.Impact, ticks int) {
-			for met := false; !met; ticks++ {
-				if h, met = b.s.fly(b.land, e, f, owner, anybody); ticks > 100 {
-					b.t.Fatalf("it is at %v and meets nothing", e.Body.Pos)
+		fly := func(e *entity.Entity, f *flight) entities.Impact {
+			for range 100 {
+				if h, met := b.s.fly(b.land, e, f, owner, anybody); met {
+					return h
 				}
 			}
-			return h, ticks
+			b.t.Fatalf("it is at %v and meets nothing", e.Body.Pos)
+			return entities.Impact{}
 		}
 		e, f := start(at(0.5, 64.5, 0.5))
 		half := float64(cow.Body.Size.Width) / 2
-		if h, _ := fly(e, f); h.Entity != cow || math.Abs(h.At.X-(10.5-half-flightMargin)) > 1e-6 || e.Body.Pos != h.At || !f.away {
-			b.t.Errorf("it meets %+v and has left its owner: %t", h, f.away)
+		for age, margin := range map[int32]float64{1: 0, 2: 0, 3: 0.05, 7: 0.25, 8: 0.3, 900: 0.3} {
+			e, f = start(at(0.5, 64.5, 0.5))
+			f.age = age
+			if h := fly(e, f); h.Entity != cow || math.Abs(h.At.X-(10.5-half-margin)) > 1e-6 || e.Body.Pos != h.At || !f.away {
+				b.t.Errorf("in tick %d it meets %+v and has left its owner: %t", age, h, f.away)
+			}
 		}
 		f.struck = append(f.struck, cow.ID)
-		if h, _ := fly(e, f); h.Entity != nil || h.Block != pos(20, 64, 0) || h.Face != geom.West || e.Body.Pos.X != 20 {
+		if h := fly(e, f); h.Entity != nil || h.Block != pos(20, 64, 0) || h.Face != geom.West || e.Body.Pos.X != 20 {
 			b.t.Errorf("after the cow it meets %+v", h)
 		}
 		back, g := start(at(0.5, 64.5, 0.5))
@@ -159,12 +164,12 @@ func TestThingsThatFly(t *testing.T) {
 			b.s.fly(b.land, back, g, owner, func(*entity.Entity) bool { return false })
 		}
 		back.Body.Vel.X = -0.75
-		if h, _ := fly(back, g); h.Entity != owner {
+		if h := fly(back, g); h.Entity != owner {
 			b.t.Errorf("on its way back it meets %+v", h)
 		}
 		inside, g := start(at(10.5, 64.5, 0.5))
-		if h, ticks := fly(inside, g); h.Entity != cow || ticks != 1 {
-			b.t.Errorf("inside of a cow it meets %+v after %d ticks", h, ticks)
+		if h := fly(inside, g); h.Block != pos(20, 64, 0) {
+			b.t.Errorf("from inside of a cow it meets %+v", h)
 		}
 		b.asleep = true
 		still, g := start(at(3.5, 64.5, 0.5))

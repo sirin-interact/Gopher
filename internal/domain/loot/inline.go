@@ -1,6 +1,7 @@
 package loot
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -35,6 +36,9 @@ func (t *Tables) Read(v any, given ...string) (*Table, error) {
 	p, n, err := t.written(v, "loot_table", given)
 	if err != nil {
 		return nil, err
+	}
+	if !n.IsObject() {
+		return nil, errors.New("want an object")
 	}
 	table := p.table(n)
 	return table, p.mistake(n)
@@ -94,17 +98,19 @@ func (t *Tables) Key(v any) (func(item.Stack) bool, error) {
 	return fits, n.Err()
 }
 
-// Number returns a number that a command writes out, or names in a folder of the datapacks, whole and as a fraction.
-func (t *Tables) Number(v any, folder string, given ...string) (whole func(*Context) int32, real func(*Context) float32, err error) {
+// Number returns a number that a command writes out, or names in a folder of the datapacks, whole and as a fraction. They give 0
+// and the reason when it cannot be worked out.
+func (t *Tables) Number(v any, folder string, given ...string) (whole func(*Context) (int32, error), real func(*Context) (float32, error), err error) {
 	p, n, err := t.written(v, folder, given)
 	if err != nil {
 		return nil, nil, err
 	}
-	x := p.number(n)
+	read := p.fraction
 	if folder == intFolder {
-		x = p.count(n)
+		read = p.whole
 	}
-	return x.whole, x.real, p.mistake(n)
+	value := read(n)
+	return func(x *Context) (int32, error) { return try(x, value.whole) }, func(x *Context) (float32, error) { return try(x, value.real) }, p.mistake(n)
 }
 
 // Modifier returns what changes stacks, which a command names or writes out.

@@ -149,8 +149,32 @@ func (p *person) read() gauges {
 
 func ceiled(v float32) int32 { return int32(math.Ceil(float64(v))) }
 
+// strike takes beings off the board that have died or vanished in this tick, as the game does. Players stay on it.
+func (g *Game) strike() {
+	b := g.boards.Main()
+	if len(b.Teams())+len(b.Objectives()) == 0 {
+		return
+	}
+	for l := range g.all() {
+		if l.level == nil {
+			continue
+		}
+		for _, e := range l.level.Ents.(*entity.Index).Gone() {
+			if _, ok := e.Logic.(*entities.Player); ok || e.Removed != entity.Killed && e.Removed != entity.Discarded {
+				continue
+			}
+			name := ownerOf(e)
+			if t := b.TeamOf(name); t != nil {
+				b.Leave(t, []string{name})
+			}
+			b.Reset(nil, name)
+		}
+	}
+}
+
 // turnBoards brings the scores up to date that change by themselves.
 func (g *Game) turnBoards(*tick.Tick) {
+	g.strike()
 	fresh := g.boardEdition != g.boards.Edition()
 	if fresh {
 		g.boardEdition, g.followed, g.timed = g.boards.Edition(), g.followed[:0], g.timed[:0]

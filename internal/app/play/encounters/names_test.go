@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -18,12 +19,13 @@ func TestNamesOfEveryVersion(t *testing.T) {
 		"minecraft:custom_stat": {"raid_trigger", "raid_win"},
 		"minecraft:sound_event": {
 			"event.raid.horn", "entity.wither.ambient", "entity.wither.hurt", "entity.wither.death", "entity.ender_dragon.hurt",
-			"entity.ender_dragon.growl", "event.mob_effect.bad_omen", "event.mob_effect.raid_omen", "event.mob_effect.trial_omen",
+			"entity.ender_dragon.growl", "event.mob_effect.bad_omen", "event.mob_effect.raid_omen", "event.mob_effect.trial_omen", "block.bell.resonate",
 		},
 		damageTypes: {
 			"generic", "generic_kill", "out_of_world", "player_attack", "mob_attack", "magic", "wither_skull", "explosion", "player_explosion", "arrow",
 		},
 		itemTypes:                 {"crossbow", "iron_axe"},
+		enchant.Registry:          {"quick_charge", "sharpness"},
 		"minecraft:particle_type": {"dragon_breath"},
 		effectTypes:               {"instant_damage"},
 		entityTypes:               {"area_effect_cloud"},
@@ -52,8 +54,11 @@ func TestNamesOfEveryVersion(t *testing.T) {
 				b.t.Errorf("nothing in %s", name)
 			}
 		}
-		if _, tagged := b.data.Tags[damageTypes]["minecraft:cannot_hurt_perching_ender_dragon"]; tagged != k.dives || tagged && !k.wholeHead {
-			b.t.Errorf("a dragon dives: %t, its head takes all damage: %t", k.dives, k.wholeHead)
+		if _, tagged := b.data.Tags[damageTypes]["minecraft:cannot_hurt_perching_ender_dragon"]; tagged != k.dives || tagged && !k.wholeNeck {
+			b.t.Errorf("a dragon dives: %t, its neck takes all damage: %t", k.dives, k.wholeNeck)
+		}
+		if name := b.data.Version.Name; k.shares != (name == "1.21.11") || k.stays != k.shares || k.drifts != k.shares || k.holdsOn != (name == "26.1.2") {
+			b.t.Errorf("one crystal is enough for two sides: %t, the dead stay: %t, those that hover are pushed: %t, the respawn goes on without some crystals: %t", k.shares, k.stays, k.drifts, k.holdsOn)
 		}
 		if !k.homes.has(b.data.ID(blockTypes, "minecraft:cyan_bed")) || !k.homes.has(b.data.ID(blockTypes, "minecraft:bell")) || k.homes.has(b.data.ID(blockTypes, "minecraft:stone")) {
 			b.t.Error("the wrong blocks make a village")

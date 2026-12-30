@@ -26,6 +26,7 @@ import gopher.value.persistent.DataContainer;
 import gopher.value.text.Texts;
 import io.papermc.paper.entity.TeleportFlag;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -71,6 +72,8 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     private static final int MAX_FIRE_TICKS = 20;
     private static final int TICKS_TO_FREEZE = 140;
     private static final double TINY = 1e-7;
+    private static final long LONGEST_GLANCE = 50_000_000;
+    private static final int KINDS_OF_NUMBERS = Num.values().length;
 
     private volatile int id;
     /** What getHandle returns. Only plugins that use server internals set it. */
@@ -85,6 +88,42 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     private DataContainer data;
     private EntityDamageEvent lastDamage;
     private volatile EntityTasks tasks;
+    private volatile Glance glance;
+
+    /**
+     * What other threads have read in this tick. The server goes on beside them, so they cannot tell a new answer from one that is a
+     * moment old, and plugins that look at thousands of entities do not have to wait for each number.
+     */
+    private static final class Glance {
+        private final int tick = Live.tick();
+        private final long end = System.nanoTime() + LONGEST_GLANCE;
+        private final double[] numbers = new double[KINDS_OF_NUMBERS];
+        private EntityInfo info;
+
+        Glance() {
+            Arrays.fill(numbers, Double.NaN);
+        }
+
+        boolean isOver() {
+            return tick != Live.tick() || System.nanoTime() - end > 0;
+        }
+
+        synchronized EntityInfo info() {
+            return info;
+        }
+
+        synchronized void info(EntityInfo now) {
+            info = now;
+        }
+
+        synchronized double number(Num what) {
+            return numbers[what.ordinal()];
+        }
+
+        synchronized void number(Num what, double now) {
+            numbers[what.ordinal()] = now;
+        }
+    }
 
     protected final void describe(EntityInfo info, EntityType type) {
         id = info.id();
@@ -92,6 +131,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         this.type = type;
         first = info;
         last = null;
+        glance = null;
     }
 
     /** From now on this is the object of an entity that had another one so far. */
@@ -105,6 +145,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     final void moved(EntityInfo now) {
         first = now;
         id = now.id();
+        glance = null;
     }
 
     /** The core does not have the entity yet. It is described the first time and again when it is there. */
@@ -115,6 +156,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     /** Called when the core has no such entity any more. */
     protected void gone(EntityInfo last, Why why) {
         this.last = last;
+        glance = null;
         EntityTasks pending = tasks;
         if (pending != null) {
             pending.retire();
@@ -153,6 +195,19 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     // ---- access to the core ----
 
+    /** Null for the server thread, which sees every change at once, and for who is gone. */
+    private Glance glance() {
+        if (last != null || Live.onServerThread()) {
+            return null;
+        }
+        Glance now = glance;
+        if (now == null || now.isOver()) {
+            now = new Glance();
+            glance = now;
+        }
+        return now;
+    }
+
     /**
      * Runs an op about the entity. The answer is null when there is no such entity any more, or when the core does not
      * know such a thing yet. The number is asked for again when it has changed under way.
@@ -168,6 +223,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
                     return null;
                 }
                 Live.requireGone(e);
+                glance = null;
                 if (id == now) {
                     return null;
                 }
@@ -176,10 +232,31 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         return null;
     }
 
+    /** Like ask, for an op that changes the entity. */
+    public final <T> T act(IntFunction<T> op) {
+        glance = null;
+        try {
+            return ask(op);
+        } finally {
+            glance = null; // somebody may have looked meanwhile
+        }
+    }
+
     /** Everything that the core tells about any entity, in one answer. */
     public final EntityInfo info() {
-        EntityInfo now = ask(Live.core()::entityInfo);
-        return now == null ? lastSeen() : now;
+        Glance seen = glance();
+        EntityInfo now = seen == null ? null : seen.info();
+        if (now != null) {
+            return now;
+        }
+        now = ask(Live.core()::entityInfo);
+        if (now == null) {
+            return lastSeen();
+        }
+        if (seen != null) {
+            seen.info(now);
+        }
+        return now;
     }
 
     /**
@@ -201,16 +278,30 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     }
 
     final Loc place() {
+        if (last == null && !Live.onServerThread()) {
+            return info().at();
+        }
         Loc now = ask(Live.core()::entityLoc);
         return now == null ? lastSeen().at() : now;
     }
 
     /** The number, or 0 when entities of this kind have none. */
     public final double number(Num what) {
+        Glance seen = glance();
+        if (seen != null) {
+            double known = what == Num.FLAGS ? Integer.toUnsignedLong(info().flags()) : seen.number(what);
+            if (!Double.isNaN(known)) {
+                return known;
+            }
+        }
         while (last == null) {
             int now = id;
             try {
-                return Live.core().entityGetNumber(now, what.ordinal());
+                double answer = Live.core().entityGetNumber(now, what.ordinal());
+                if (seen != null) {
+                    seen.number(what, answer);
+                }
+                return answer;
             } catch (OpException e) {
                 if (e.code == Err.ARGUMENT) {
                     return 0;
@@ -239,22 +330,10 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
      * thing yet.
      */
     public final void change(Consumer<Core> op) {
-        while (last == null) {
-            int now = id;
-            try {
-                op.accept(Live.core());
-                return;
-            } catch (OpException e) {
-                if (e.code == Err.UNSUPPORTED) {
-                    Missing.refused(e);
-                    return;
-                }
-                Live.requireGone(e);
-                if (id == now) {
-                    return;
-                }
-            }
-        }
+        act(now -> {
+            op.accept(Live.core());
+            return null;
+        });
     }
 
     public final void number(Num what, double value) {
@@ -294,7 +373,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     /** Lets the entity do something at once. The answer is an empty compound for nothing. */
     public final Object order(String what, Object value) {
         byte[] written = NbtWriter.network(value);
-        byte[] answer = ask(now -> Live.core().entityOrder(now, what, written));
+        byte[] answer = act(now -> Live.core().entityOrder(now, what, written));
         return answer == null ? Compound.EMPTY : NbtReader.network(answer);
     }
 
@@ -377,7 +456,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     }
 
     public boolean setLeashHolder(Entity holder) {
-        return Boolean.TRUE.equals(ask(id -> Live.core().entityLead(id, Entities.idOf(holder))));
+        return Boolean.TRUE.equals(act(id -> Live.core().entityLead(id, Entities.idOf(holder))));
     }
 
     @Override
@@ -474,7 +553,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         to.checkFinite();
         Loc place = Places.toWire(to);
         int bits = Teleports.bits(flags);
-        return Boolean.TRUE.equals(ask(now -> Live.core().entityTeleport(now, place, cause.name(), bits)));
+        return Boolean.TRUE.equals(act(now -> Live.core().entityTeleport(now, place, cause.name(), bits)));
     }
 
     @Override
@@ -485,8 +564,9 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
             return CompletableFuture.completedFuture(false);
         }
         Loc place = Places.toWire(to);
-        return Live.pending().start(token ->
-                Live.core().entityTeleportAsync(id, place, cause.name(), Teleports.bits(flags), token));
+        return Live.pending()
+                .start(token -> Live.core().entityTeleportAsync(id, place, cause.name(), Teleports.bits(flags), token))
+                .whenComplete((there, e) -> glance = null);
     }
 
     @Override
@@ -611,8 +691,16 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         return getPassengers().isEmpty();
     }
 
+    private static void forget(Entity other) {
+        if (other instanceof HostEntity changed) {
+            changed.glance = null;
+        }
+    }
+
     private boolean ride(Entity passenger, boolean on) {
-        return Boolean.TRUE.equals(ask(now -> Live.core().entityRide(now, passenger.getEntityId(), on)));
+        boolean done = Boolean.TRUE.equals(act(now -> Live.core().entityRide(now, passenger.getEntityId(), on)));
+        forget(passenger);
+        return done;
     }
 
     @Override
@@ -630,7 +718,10 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public boolean eject() {
-        return Boolean.TRUE.equals(ask(Live.core()::entityEject));
+        List<Entity> passengers = getPassengers();
+        boolean done = Boolean.TRUE.equals(act(Live.core()::entityEject));
+        passengers.forEach(HostEntity::forget);
+        return done;
     }
 
     @Override

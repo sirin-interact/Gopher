@@ -29,7 +29,7 @@ func (t *thought) fair(o *entity.Entity) *entity.Entity {
 		}
 		return o
 	case *Mob:
-		if !l.Dead() && !l.Invulnerable {
+		if _, ghast := l.Nature.(*Ghast); !ghast && !l.Dead() && !l.Invulnerable { // nobody hunts ghasts
 			return o
 		}
 	}
@@ -37,10 +37,14 @@ func (t *thought) fair(o *entity.Entity) *entity.Entity {
 }
 
 const (
+	leadAnswers = 5 // blocks from the holder of its lead in which a being strikes back
+
 	forgets    = 30 // half ticks without seeing a target
 	sneakSight = 0.8
-	headSight  = 0.5 // of one with a head that fools it
+	headSight  = 0.5 // of one with a head that fools it, where items do not say so themselves
+	mostSight  = 10  // times the usual distance, whatever somebody wears
 	leastSight = 2
+	longMemory = 150 // half ticks, in place of forgets
 )
 
 // keeps reports whether a being goes on hunting its target.
@@ -60,6 +64,35 @@ func keeps(t *thought) bool {
 	return true
 }
 
+// persists is keeps for those that never forget somebody behind a wall.
+func persists(t *thought) bool {
+	o, reach := t.prey(), t.sight()
+	return o != nil && between(o.Body.Pos, t.b.Pos) <= reach*reach
+}
+
+// remembers makes a being hunt somebody whom it has found until that one is too far away.
+func remembers(g goal) goal {
+	g.stay = persists
+	return g
+}
+
+// keepsLong is keeps for those that do not forget a target soon. One that others have called looks for it until it has seen it.
+func keepsLong(t *thought) bool {
+	m, o, most := &t.m.mind, t.prey(), int32(longMemory)
+	if m.called {
+		if most = forgets; o != nil && m.lost < 0 && !t.sees(o) {
+			return true
+		}
+	}
+	if !persists(t) {
+		return false
+	}
+	if m.lost++; t.sees(o) {
+		m.lost = 0
+	}
+	return m.lost <= most
+}
+
 func gives(t *thought) {
 	if t.m.mind.target != 0 && !t.aimed { // a goal that begins may have found another target
 		t.m.mind.target, t.m.mind.lost = 0, 0
@@ -68,7 +101,7 @@ func gives(t *thought) {
 }
 
 func (t *thought) aim(o *entity.Entity, why Aim) {
-	t.m.mind.target, t.m.mind.lost, t.aimed, t.found = o.ID, 0, true, o.ID
+	t.m.mind.target, t.m.mind.lost, t.m.mind.called, t.aimed, t.found = o.ID, 0, false, true, o.ID
 	t.plan(deed{do: asksForTarget, other: o.ID, name: key.Key(why)})
 }
 
@@ -106,7 +139,7 @@ func (m *Mob) hunt(o *entity.Entity) bool {
 	if m.kind == nil || len(m.kind.hunts) == 0 {
 		return false
 	}
-	m.mind.target, m.mind.lost = o.ID, 0
+	m.mind.target, m.mind.lost, m.mind.called = o.ID, 0, false
 	m.mind.hunts |= 1
 	return true
 }
@@ -132,7 +165,7 @@ func TargetOf(e *entity.Entity) entity.ID {
 	return 0
 }
 
-// strikesBack makes a being hunt whoever hurt it. With calls it asks its own kind for help.
+// strikesBack makes a being hunt whoever hurt it, for a long time also without seeing them. With calls it asks its own kind for help.
 func strikesBack(rank int8, calls bool) goal {
 	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
 		m := t.m
@@ -140,37 +173,48 @@ func strikesBack(rank int8, calls bool) goal {
 		if m.blamedAt == m.mind.noted {
 			by = m.mind.grudge
 		}
-		if by == 0 {
+		if by == 0 || t.e.Age-m.blamedAt > blameTicks {
+			return false
+		}
+		o := t.fair(t.w.room.ents.ByID(by))
+		if o == nil || !t.mayAnswer(o) {
 			return false
 		}
 		m.mind.noted, m.mind.grudge = m.blamedAt, 0
-		o := t.fair(t.w.room.ents.ByID(by))
-		if o == nil {
-			return false
-		}
 		t.aim(o, AtAttacker)
 		if calls {
 			t.plan(deed{do: callsForHelp, other: o.ID})
 		}
 		return true
-	}, stay: keeps, end: gives}
+	}, stay: keepsLong, end: gives}
 }
 
-const mostHelpers = 16 // that one call brings
+// mayAnswer reports whether a being strikes back at somebody. On a lead it does so only close to who holds it.
+func (t *thought) mayAnswer(o *entity.Entity) bool {
+	l := t.w.room.leadOf(t.e)
+	if l == nil || l.holder == nil {
+		return true
+	}
+	a, b := blockAt(l.holder.Body.Pos), blockAt(o.Body.Pos)
+	x, y, z := a.X-b.X, a.Y-b.Y, a.Z-b.Z
+	return x*x+y*y+z*z < leadAnswers*leadAnswers
+}
 
 func callsForHelp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	reach := m.Value(s.known.followRange)
 	r := s.roomOf(e)
 	var others []*entity.Entity
-	r.ents.InBox(entity.Grow(entity.Size{Width: 1, Height: 1}.At(e.Body.Pos), reach, 10, reach), func(o *entity.Entity) bool {
+	block := geom.AABB{Min: e.Body.Pos, Max: plus(e.Body.Pos, geom.Vec3{X: 1, Y: 1, Z: 1})}
+	r.ents.InBox(entity.Grow(block, reach, 10, reach), func(o *entity.Entity) bool {
 		if x, ok := o.Logic.(*Mob); ok && o != e && o.Type == e.Type && x.mind.target == 0 && !x.Dead() {
 			others = append(others, o)
 		}
-		return len(others) < mostHelpers
+		return true
 	})
 	for _, o := range others {
-		if victim := r.ents.ByID(d.other); victim != nil && s.in(r, o) {
-			s.SetTarget(o, victim, ForOthers)
+		if victim := r.ents.ByID(d.other); victim != nil && s.in(r, o) && s.SetTarget(o, victim, ForOthers) {
+			x := &o.Logic.(*Mob).mind
+			x.called, x.lost = true, -1
 		}
 	}
 }
@@ -178,17 +222,22 @@ func callsForHelp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 const huntOdds = 5
 
 // visible returns how far away a player can be noticed, as a share of the usual distance.
-func (t *thought) visible(p *Player) float64 {
+func (t *thought) visible(p *Player) float64 { return t.shows(p.Entity, &p.Living) }
+
+// shows is visible for everybody who lives.
+func (t *thought) shows(o *entity.Entity, l *Living) float64 {
+	return t.w.s.Shows(o, t.m.kind.keen) * t.w.s.disguise(l, t.e.Type, t.m.kind.fooled)
+}
+
+// Shows returns how far away somebody living can be noticed, as a share of the usual distance. The keen see who is invisible.
+func (s *Entities) Shows(e *entity.Entity, keen bool) float64 {
 	share := 1.0
-	if p.Flag(t.w.s.known.flags, flagSneaking) {
+	if e.Flag(s.known.flags, flagSneaking) {
 		share = sneakSight
 	}
-	if t.w.s.isItem(p.Gear[Head], t.m.kind.fooled) {
-		share *= headSight
-	}
-	if p.Flag(t.w.s.known.flags, flagInvisible) && !t.m.kind.keen {
+	if e.Flag(s.known.flags, flagInvisible) && !keen {
 		worn := 0.0
-		for _, st := range p.Gear[Feet : Head+1] {
+		for _, st := range LivingOf(e).Gear[Feet : Head+1] {
 			if st.Count > 0 {
 				worn += 0.25
 			}
@@ -207,11 +256,11 @@ func (t *thought) picksPlayer(sight float64, when func(*thought) bool, fits func
 	most := math.Inf(1)
 	for _, g := range t.w.humans(sight) {
 		d := between(g.at, t.b.Pos)
-		if d >= most || d > sight*sight {
+		if d >= most || d > sight*sight { // nothing makes anybody seen from further away
 			continue
 		}
 		p := t.w.room.players[g.who]
-		if reach := max(sight*t.visible(p), leastSight); d <= reach*reach && t.fair(p.Entity) != nil && fits(t, p) {
+		if reach := max(sight*t.visible(p), min(sight, leastSight)); d <= reach*reach && t.fair(p.Entity) != nil && fits(t, p) {
 			best, most = p.Entity, d
 		}
 	}
@@ -229,14 +278,18 @@ func huntsPlayers(rank int8, when func(*thought) bool) goal {
 	return goal{rank: rank, uses: aims, begin: func(t *thought) bool { return t.picksPlayer(t.sight(), when, seesPlayer) }, stay: keeps, end: gives}
 }
 
-// hunts makes a being hunt the closest one of a class.
+// hunts makes a being hunt the closest one of a class that it sees. On the official servers not even zombies find villagers through walls.
 func hunts(rank int8, class string, when func(*thought) bool) goal {
 	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
 		kinds := t.w.s.classes[class]
 		if t.m.mind.dice.below(huntOdds) != 0 || when != nil && !when(t) || !t.w.room.has(kinds) {
 			return false
 		}
-		o := t.closestOf(kinds, t.sight(), 4, func(o *entity.Entity, _ *Mob) bool { return t.fair(o) != nil })
+		sight := t.sight()
+		o := t.closestOf(kinds, sight, 4, func(o *entity.Entity, m *Mob) bool {
+			reach := max(sight*t.shows(o, &m.Living), min(sight, leastSight))
+			return between(o.Body.Pos, t.b.Pos) <= reach*reach && t.fair(o) != nil && t.sees(o)
+		})
 		if o == nil {
 			return false
 		}
@@ -247,9 +300,17 @@ func hunts(rank int8, class string, when func(*thought) bool) goal {
 
 var strikeReach = math.Sqrt(float64(float32(2.04))) - float64(float32(0.6))
 
-// reaches reports whether a being can hit another one from where it is.
+// reaches reports whether a being can hit another one from where it is, with a weapon that has a range of its own, or else its hands. The range
+// of a spear is for a run at somebody, so it does not count here.
 func (t *thought) reaches(o *entity.Entity) bool {
-	return entity.Overlap(entity.Grow(t.b.Box(), strikeReach, 0, strikeReach), o.Body.Box())
+	least, most := 0.0, strikeReach
+	weapon := t.m.Gear[MainHand]
+	if about := t.w.s.compoundPart(weapon, rangePart); about != nil && t.w.s.part(weapon, kineticPart) == nil {
+		share := decimal(about, "mob_factor", 1)
+		least, most = decimal(about, "min_reach", 0)*share, decimal(about, "max_reach", 3)*share
+	}
+	own, other := t.b.Box(), o.Body.Box()
+	return entity.Overlap(entity.Grow(own, most, 0, most), other) && (least <= 0 || !entity.Overlap(entity.Grow(own, least, 0, least), other))
 }
 
 const strikePause = 20 // ticks
@@ -404,7 +465,7 @@ func shoots(rank int8, pace float64) goal {
 			} else if m.aiming++; seen && m.aiming > bowDrawn {
 				t.plan(deed{do: shootsArrow, other: o.ID, n: drawn(m.aiming - 1)})
 				t.plan(deed{do: draws})
-				m.aiming, m.rest = 0, t.reload()
+				m.aiming, m.rest = 0, t.reload()-1 // it draws again in the tick after the rest
 			}
 		case m.rest > 0:
 			m.rest--

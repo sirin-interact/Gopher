@@ -98,6 +98,7 @@ func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	}
 	if x.noticed = w.notice(b); x.rowed(w, e) {
 		b.Vel = geom.Vec3{}
+		x.place, _, _ = w.shipAt(b)
 		if x.noticed {
 			dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
 		}

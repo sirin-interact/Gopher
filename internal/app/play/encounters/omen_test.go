@@ -27,6 +27,9 @@ func omenGive(b *lab, p *entities.Player, id registry.ID, level, ticks int32) {
 	if !b.ents.AddEffect(p.Entity, entities.Effect{ID: id, Level: level - 1, Ticks: ticks}, entities.ByOrder, nil) {
 		b.t.Fatalf("no effect %d of level %d", id, level)
 	}
+	if id == b.s.known.raidOmen { // which came to it where it is
+		p.Kept().Put(omenPlace, []int32{under(p.Entity).X, under(p.Entity).Y, under(p.Entity).Z})
+	}
 }
 
 func omenSpot(p *entities.Player) []int32 {
@@ -83,7 +86,7 @@ func TestOmenFromTheBottleToTheRaid(t *testing.T) {
 			b.t.Fatal("the omen turns outside of the village")
 		}
 		b.carry(p, b.land, at(2.5, 64, 3.5))
-		b.until("raid omen", omenEvery, func() bool { return p.Effect(b.s.known.raidOmen) > 0 })
+		b.until("raid omen", 1, func() bool { return p.Effect(b.s.known.raidOmen) > 0 })
 		x := omenOf(p, b.s.known.raidOmen)
 		if x.Level != 2 || x.Ticks != raidOmenTicks || x.Flags != entities.Visible|entities.Icon || p.Effect(b.s.known.badOmen) != 0 || !slices.Equal(omenSpot(p), []int32{2, 64, 3}) {
 			b.t.Fatalf("the omen turns into %+v at %v", x, omenSpot(p))
@@ -133,7 +136,7 @@ func TestOmenThatNothingComesOf(t *testing.T) {
 				b.village(8, 64, 8)
 				p := b.join("Anna", at(2.5, 64, 3.5))
 				omenGive(b, p, b.s.known.badOmen, 2, 5000)
-				b.until("raid omen", omenEvery, func() bool { return p.Effect(b.s.known.raidOmen) > 0 })
+				b.until("raid omen", 1, func() bool { return p.Effect(b.s.known.raidOmen) > 0 })
 				b.pass(100)
 				stop(b, p)
 				b.until("the end", raidOmenTicks, func() bool { return p.Effect(b.s.known.raidOmen) == 0 })
@@ -143,7 +146,7 @@ func TestOmenThatNothingComesOf(t *testing.T) {
 					}
 				}
 				b.rules["minecraft:raids"], b.difficulty, p.Mode = 1, normal, entities.Survival
-				if b.pass(omenEvery); omenSpot(p) != nil {
+				if b.pass(5); omenSpot(p) != nil {
 					b.t.Errorf("the player still remembers %v", omenSpot(p))
 				}
 				b.carry(p, b.land, at(-20.5, 64, 9.5))
@@ -175,13 +178,13 @@ func TestOmenStaysWithoutAVillageToRaid(t *testing.T) {
 			},
 		} {
 			c.now()
-			b.pass(omenEvery + 5)
+			b.pass(5)
 			c.later()
 			if p.Effect(b.s.known.raidOmen) != 0 || p.Effect(b.s.known.badOmen) != 2 || omenSpot(p) != nil {
 				b.t.Fatalf("%s: %+v at %v", name, p.Effects(), omenSpot(p))
 			}
 		}
-		b.until("raid omen", omenEvery, func() bool { return p.Effect(b.s.known.raidOmen) == 2 })
+		b.until("raid omen", 1, func() bool { return p.Effect(b.s.known.raidOmen) == 2 })
 	})
 }
 
@@ -190,7 +193,7 @@ func TestOmenInTheNether(t *testing.T) {
 		b.village(8, 64, 8)
 		p := b.join("Anna", at(2.5, 64, 3.5))
 		omenGive(b, p, b.s.known.badOmen, 1, 5000)
-		b.until("raid omen", omenEvery, func() bool { return p.Effect(b.s.known.raidOmen) > 0 })
+		b.until("raid omen", 1, func() bool { return p.Effect(b.s.known.raidOmen) > 0 })
 		b.until("the end", raidOmenTicks, func() bool { return p.Effect(b.s.known.raidOmen) == 0 })
 		if len(b.land.raids.list) != 0 || omenSpot(p) != nil {
 			b.t.Errorf("%d raids, the player remembers %v", len(b.land.raids.list), omenSpot(p))
@@ -216,7 +219,7 @@ func TestOmenOfSeveralPlayers(t *testing.T) {
 		r := b.land.raids.list[0]
 		r.level, r.started = 2, true
 		b.until("the last omen comes true", 3, func() bool { return omenOf(players[3], b.s.known.raidOmen).Ticks == 1 })
-		if len(b.land.raids.list) != 1 || r.level != 2 {
+		if len(b.land.raids.list) != 1 || r.level != 5 {
 			b.t.Errorf("%d raids after the start, the level is %d", len(b.land.raids.list), r.level)
 		}
 	})
@@ -226,7 +229,7 @@ func TestOmenOfSeveralPlayers(t *testing.T) {
 func TestOmensInALongVillage(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		for _, x := range []int32{0, 45, 90} {
-			villageLives(b, at(float64(x)+0.5, 64, 0.5))
+			b.villager(at(float64(x)+0.5, 64, 0.5), pos(x, 64, 3))
 			b.set(x, 64, 3, "bell")
 		}
 		omenGive(b, b.join("Anna", at(110.5, 64, 0.5)), b.s.known.raidOmen, 1, 3)
@@ -245,7 +248,7 @@ func TestOmenOfTheDead(t *testing.T) {
 		omenGive(b, p, b.s.known.raidOmen, 1, 3)
 		b.pass(2)
 		b.hit(nil, p.Entity, 1000) // which stops the time of the omen in its last tick
-		b.pass(omenEvery)
+		b.pass(5)
 		if list := b.land.raids.list; !p.Dead() || p.Effect(b.s.known.raidOmen) != 1 || len(list) != 1 || list[0].level != 1 {
 			b.t.Errorf("%d raids after the player with %+v has died", len(list), p.Effects())
 		}
@@ -258,9 +261,10 @@ func TestOmenAfterAnother(t *testing.T) {
 		for _, c := range []struct{ raid, bad, left, leftBad int32 }{{2, 2, 2, 0}, {2, 3, 3, 0}, {3, 2, 3, 2}} {
 			p := b.join("Anna", at(2.5, 64, 3.5))
 			omenGive(b, p, b.s.known.raidOmen, c.raid, 300)
+			p.Kept().Delete(omenPlace)
 			omenGive(b, p, b.s.known.badOmen, c.bad, 5000)
 			b.ears.calls = nil
-			b.pass(omenEvery)
+			b.pass(5)
 			x := omenOf(p, b.s.known.raidOmen)
 			if x.Level+1 != c.left || (b.ears.count("Afflicting") == 0) != (c.leftBad > 0) || (x.Ticks > 300) != (c.leftBad == 0) || p.Effect(b.s.known.badOmen) != c.leftBad || (omenSpot(p) != nil) != (c.leftBad == 0) {
 				b.t.Errorf("%+v leaves %+v at %v", c, p.Effects(), omenSpot(p))
@@ -298,8 +302,8 @@ func TestOmenWithMeddlers(t *testing.T) {
 						busy = false
 					}
 					b.ears.refuse = func(string) bool { return refused }
-					b.until("raid omen of the other", omenEvery+1, func() bool { return q.Effect(b.s.known.raidOmen) == 1 })
-					b.pass(omenEvery)
+					b.until("raid omen of the other", 2, func() bool { return q.Effect(b.s.known.raidOmen) == 1 })
+					b.pass(5)
 					if q.Effect(b.s.known.badOmen) != 0 || calls == 0 {
 						b.t.Errorf("the other has %+v after %d calls", q.Effects(), calls)
 					}
@@ -326,15 +330,14 @@ func TestOmenOfSomebodyWhoIsGone(t *testing.T) {
 			b.pass(1)
 			turns, leaves := b.people[names[0]], b.people[names[1]]
 			first := slices.Index(b.land.players, leaves) < slices.Index(b.land.players, turns)
-			wait := omenEvery - int32((b.s.now+uint64(turns.ID))%omenEvery)
 			omenGive(b, turns, b.s.known.badOmen, 1, 5000)
-			omenGive(b, leaves, b.s.known.raidOmen, 1, wait+1)
+			omenGive(b, leaves, b.s.known.raidOmen, 1, 2)
 			b.ears.meddle = func(_ string, e *entity.Entity, about any) {
 				if now, ok := about.(entities.Effect); ok && e == turns.Entity && now.ID == b.s.known.raidOmen {
 					b.leave(leaves)
 				}
 			}
-			b.pass(int(wait))
+			b.pass(1)
 			b.ears.meddle = nil
 			if b.people[names[1]] != nil || (len(b.land.raids.list) == 1) != first {
 				b.t.Errorf("round %d: %d raids, the one who left was first: %t", i, len(b.land.raids.list), first)
@@ -358,7 +361,7 @@ func TestOmenGoesOnAfterARestart(t *testing.T) {
 		omenGive(b, p, b.s.known.raidOmen, 4, 25)
 		p.Kept().Put(omenPlace, []int32{2, 64, 3})
 		var begins []int
-		for tick := range 25 + omenEvery {
+		for tick := range 45 {
 			had := len(b.land.raids.list)
 			if b.pass(1); len(b.land.raids.list) > had {
 				begins = append(begins, tick)
@@ -382,19 +385,17 @@ func TestOmenWithStrangeFiles(t *testing.T) {
 		b.pass(1)
 		old := b.save()
 		for name, saved := range map[string]any{"nothing": nil, "a text": "here", "too short": []int32{1, 2}, "far away": []int32{-5000000, 64, 7000000}} {
-			if saved != nil {
+			if old.people[0].Delete(omenPlace); saved != nil {
 				old.people[0].Put(omenPlace, saved)
 			}
 			b.boot(old)
-			want := pos(2, 64, 3)
-			if name == "far away" {
-				want = pos(-5000000, 64, 7000000)
+			b.pass(8)
+			if list := b.land.raids.list; name != "far away" && len(list) > 0 || name == "far away" && (len(list) != 1 || list[0].center != pos(-5000000, 64, 7000000)) {
+				b.t.Errorf("%s: %d raids", name, len(list))
 			}
-			b.until("raid", 6, func() bool { return len(b.land.raids.list) > 0 })
-			if got := b.land.raids.list[0].center; got != b.s.villageMiddle(b.land, want) {
-				b.t.Errorf("%s: a raid at %v", name, got)
+			if p := b.people["Anna"]; p.Effect(b.s.known.raidOmen) != 0 || omenSpot(p) != nil {
+				b.t.Errorf("%s: the player still has %+v at %v", name, p.Effects(), omenSpot(p))
 			}
-			old.people[0].Delete(omenPlace)
 		}
 
 		b.boot(old)
@@ -402,7 +403,7 @@ func TestOmenWithStrangeFiles(t *testing.T) {
 		from.broken = map[key.Key]error{raidsFile: errors.New("torn")}
 		b.boot(from)
 		omenGive(b, b.people["Anna"], b.s.known.badOmen, 1, 5000)
-		if b.pass(2 * omenEvery); len(b.land.raids.list) != 0 || b.people["Anna"].Effect(b.s.known.badOmen) != 1 {
+		if b.pass(40); len(b.land.raids.list) != 0 || b.people["Anna"].Effect(b.s.known.badOmen) != 1 {
 			b.t.Errorf("%d raids without a file, the player has %+v", len(b.land.raids.list), b.people["Anna"].Effects())
 		}
 		if _, ok := b.people["Anna"].Kept().Get(omenPlace); ok {
@@ -416,7 +417,7 @@ func TestOmenIsInTheFile(t *testing.T) {
 		b.village(-8, 64, -8)
 		p := b.join("Anna", at(-2.5, 64.5, -3.5))
 		omenGive(b, p, b.s.known.badOmen, 1, 5000)
-		b.until("raid omen", omenEvery, func() bool { return p.Effect(b.s.known.raidOmen) > 0 })
+		b.until("raid omen", 1, func() bool { return p.Effect(b.s.known.raidOmen) > 0 })
 		saved := b.save().people[0]
 		if v, _ := saved.Get("raid_omen_position"); !nbt.Equal(v, []int32{-3, 64, -4}) {
 			b.t.Errorf("saved as %s", nbt.Format(saved))

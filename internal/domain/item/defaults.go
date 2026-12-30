@@ -35,6 +35,7 @@ var defaultDecoders = map[key.Key]wireDecoder{
 	"minecraft:pot_decorations":          plainPot,
 	"minecraft:potion_contents":          emptyPotion,
 	"minecraft:enchantable":              enchantable,
+	"minecraft:block_state":              blockState,
 	"minecraft:dye":                      dyeColor,
 	"minecraft:repairable":               repairable,
 	"minecraft:provides_banner_patterns": bannerPatterns,
@@ -132,6 +133,24 @@ func emptyPotion(_ *Catalog, wire []byte) (any, bool) {
 func enchantable(_ *Catalog, wire []byte) (any, bool) {
 	v, rest, ok := varInt(wire)
 	return nbt.NewCompound().Put("value", v), ok && len(rest) == 0
+}
+
+// blockState reads the names and values of properties.
+func blockState(_ *Catalog, wire []byte) (any, bool) {
+	n, rest, ok := varInt(wire)
+	data := nbt.NewCompound()
+	for range n {
+		var words [2]string
+		for i := range words {
+			size, after, fine := varInt(rest)
+			if ok = ok && fine && size >= 0 && int(size) <= len(after); !ok {
+				return nil, false
+			}
+			words[i], rest = string(after[:size]), after[size:]
+		}
+		data.Put(words[0], words[1])
+	}
+	return data, ok && len(rest) == 0
 }
 
 func dyeColor(c *Catalog, wire []byte) (any, bool) {

@@ -6,7 +6,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -19,7 +18,7 @@ const (
 	phantomCats   = 16.0 // blocks that it keeps away from them
 	phantomPause  = 160  // ticks between two attacks, at least
 	phantomPauses = 80   // more of them at most
-	phantomLoud   = 7
+	phantomLoud   = 10
 	phantomLow    = 24 // blocks above its prey
 	phantomHigh   = 35
 	phantomNear   = 15.0 // blocks from the middle of its circle
@@ -34,7 +33,8 @@ const (
 	phantomSwoops = 0.9  // blocks per tick
 	phantomEager  = 0.15 // share of the way to its new speed in a tick
 	phantomTouch  = 0.2
-	phantomAbove  = 5 // blocks from where one appears that has no prey
+	phantomWalls  = 5023 // the last version of data in which it bites through corners
+	phantomAbove  = 5    // blocks from where one appears that has no prey
 )
 
 // Phantom is what only phantoms have.
@@ -145,7 +145,7 @@ func phantomActs(t *thought) {
 	if x.swoops {
 		stuck := t.m.ground.X || t.m.ground.Z || b.OnGround
 		switch {
-		case entity.Overlap(entity.Grow(b.Box(), phantomTouch, phantomTouch, phantomTouch), o.Body.Box()):
+		case entity.Overlap(entity.Grow(b.Box(), phantomTouch, phantomTouch, phantomTouch), o.Body.Box()) && (t.w.s.data.Version.Data <= phantomWalls || t.sees(o)):
 			t.phantomRises(o)
 			t.plan(deed{do: phantomBites, other: o.ID})
 		case stuck, (t.e.Age+int32(t.e.ID))%phantomShies == 0 && t.phantomShuns():
@@ -208,7 +208,7 @@ func phantomHissed(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 }
 
 func phantomCries(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
-	s.play(e, key.Key("minecraft:entity.phantom.swoop"), phantomLoud, s.voice(), true)
+	s.play(e, "minecraft:entity.phantom.swoop", phantomLoud, 0.95+s.rand.Float32()*0.1, true)
 }
 
 func phantomBites(s *Entities, e *entity.Entity, m *Mob, d *deed) {

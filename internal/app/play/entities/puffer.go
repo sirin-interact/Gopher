@@ -3,13 +3,12 @@ package entities
 import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
-	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 const (
 	pufferSees   = 2.0 // blocks around its box
-	pufferTouch  = 0.3 // blocks around its box in which its spines sting
+	pufferTouch  = 0.3 // blocks around its box in which its spines sting mobs; players notice them from as far as items
 	pufferLooks  = 4   // ticks between two looks of a small one
 	pufferSwells = 40  // ticks of fear until it is as big as it gets
 	pufferSinks  = 60  // ticks of quiet until it is smaller
@@ -55,27 +54,13 @@ func puffers() *species {
 		}
 		return moves(t, g)
 	}
-	k.sound = pufferSound
 	return k
-}
-
-func pufferSound(_ *Mob, sound string) (key.Key, float32, float32) {
-	volume := float32(1)
-	switch sound {
-	case "blow_up":
-		volume = 0.45
-	case "blow_out":
-		volume = 0.7
-	case "flop":
-		volume = 0.3
-	}
-	return key.Key("minecraft:entity.puffer_fish." + sound), volume, 1
 }
 
 func pufferActs(t *thought) {
 	x := t.m.Nature.(*Pufferfish)
-	t.seaFlops(schoolHop)
-	x.swims(t, "minecraft:entity.fish.swim")
+	t.schoolFlops()
+	x.swims(t, "minecraft:entity.fish.swim", seaSplash)
 	if x.Puff == 0 && (t.e.Age+int32(t.e.ID))%pufferLooks != 0 {
 		return
 	}
@@ -101,14 +86,15 @@ func pufferActs(t *thought) {
 
 // pufferSenses reports whether somebody is around whom it fears, and stings those that touch its spines.
 func (t *thought) pufferSenses() (scared bool) {
-	stings, dead := t.m.Nature.(*Pufferfish).Puff > 0, t.m.Dead()
-	spines := entity.Grow(t.b.Box(), pufferTouch, pufferTouch, pufferTouch)
+	stings, dead, touch := t.m.Nature.(*Pufferfish).Puff > 0, t.m.Dead(), t.b.Box()
 	t.w.room.ents.Around(entity.Grow(t.b.Box(), pufferSees, pufferSees, pufferSees), func(o *entity.Entity) bool {
 		if o == t.e {
 			return true
 		}
+		spines := entity.Grow(touch, pufferTouch, pufferTouch, pufferTouch)
 		switch l := o.Logic.(type) {
 		case *Player:
+			spines = entity.Grow(touch, gatherSide, gatherUp, gatherSide)
 			if l.Dead() || l.Mode != Survival && l.Mode != Adventure {
 				return true
 			}
@@ -116,6 +102,9 @@ func (t *thought) pufferSenses() (scared bool) {
 			if dead || l.Dead() || t.w.s.data.Tagged(entityTypes, "minecraft:not_scary_for_pufferfish", o.Type) {
 				return true
 			}
+		case *Stand: // it scares, but nothing stings it
+			scared = scared || !dead && !l.Dead()
+			return true
 		default:
 			return true
 		}
@@ -148,5 +137,7 @@ func pufferStings(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	s.AddEffect(o, Effect{ID: s.known.poison, Ticks: pufferPoison * puff, Flags: Visible | Icon}, ByHit, e)
 	if p, ok := o.Logic.(*Player); ok {
 		p.send(&out.Event{Code: pufferStung})
+	} else {
+		s.play(e, "minecraft:entity.puffer_fish.sting", 1, 1, true)
 	}
 }
