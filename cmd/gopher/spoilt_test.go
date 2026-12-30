@@ -249,6 +249,9 @@ func TestSpoiltWorld(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := &spoiler{t: t, Spoiler: itemtest.Spoiler{Rand: rand.New(rand.NewPCG(seed+round, 3)), Spare: []string{"DataVersion", "Position", "xPos", "zPos", "yPos", "status", "Heightmaps", "LastUpdate", "InhabitedTime"}}}
+		if os.Getenv("GOPHER_SPOIL_ALL") != "" {
+			s.Spare = nil
+		}
 		s.world(world)
 		if !k.survives(t, dir) {
 			t.Errorf("seed %d: %d changes:\n%s", seed+round, len(s.changed), strings.Join(s.changed, "\n"))
@@ -303,6 +306,7 @@ func (k *kit) survives(t *testing.T, dir string) (well bool) {
 func broken(t *testing.T, said string) (bad bool) {
 	for line := range strings.Lines(said) {
 		if strings.Contains(line, "terrain of Minecraft") || strings.Contains(line, "Minecraft's code ended") {
+			t.Logf("the server said %.300s", line)
 			continue // which does not like the settings of the land
 		}
 		for _, word := range []string{"panic", "goroutine ", "has crashed", "crash report", "runtime error", "Exception", "Can't keep up"} {
