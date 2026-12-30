@@ -138,6 +138,10 @@ public final class RangerPlugin extends JavaPlugin implements Listener {
                 dragon();
                 return true;
             }
+            case "walk" -> {
+                new Shepherd(this).walk();
+                return true;
+            }
             case "bar" -> {
                 bar();
                 return true;

@@ -32,6 +32,17 @@ var views = map[string]view{
 	"alight":   {alightView, setAlight},
 	"cast":     {get: castView},
 	"luck":     {luckView, setLuck},
+	"way": {get: func(a *API, e *entity.Entity) any {
+		way, ok := a.game.Entities.WayOf(e)
+		if !ok {
+			return nil
+		}
+		return wayForm(way)
+	}},
+	"ranks": {get: func(a *API, e *entity.Entity) any {
+		r := a.game.Entities.Ranks(e)
+		return []int32{int32(r[0]), int32(r[1]), int32(r[2]), int32(r[3])}
+	}},
 }
 
 func playerIn(e *entity.Entity) *entities.Player {
@@ -401,6 +412,40 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 			return did(asleep)
 		}
 		return did(a.game.Entities.GetUp(e))
+	},
+	// {to, reach, pace} of a walk, {to, reach} of a way that is only looked for. to has three numbers.
+	"walk": func(a *API, e *entity.Entity, v any) (any, error) {
+		to, ok := spotIn(v)
+		pace, _ := asked(v).Float64("pace")
+		return did(ok && finite(pace) && a.game.Entities.Send(e, to, pace, max(number(v, "reach"), 0)))
+	},
+	"halt": func(a *API, e *entity.Entity, _ any) (any, error) { a.game.Entities.Stay(e); return nil, nil },
+	"findWay": func(a *API, e *entity.Entity, v any) (any, error) {
+		if to, ok := spotIn(v); ok {
+			if way, ok := a.game.Entities.FindWay(e, to, max(number(v, "reach"), 0)); ok {
+				return wayForm(way), nil
+			}
+		}
+		return nil, nil
+	},
+	// The ranks of the goals of plugins that use its legs, head, jumps and aims.
+	"rule": func(a *API, e *entity.Entity, v any) (any, error) {
+		list, _ := asked(v).Get(theValue)
+		ranks, _ := list.([]int32)
+		if len(ranks) != 4 {
+			return nil, ErrArgument
+		}
+		var to [4]int8
+		for i, n := range ranks {
+			to[i] = int8(min(max(n, 0), int32(entities.Unruled)))
+		}
+		a.game.Entities.Rule(e, to)
+		return nil, nil
+	},
+	"mute": func(a *API, e *entity.Entity, v any) (any, error) {
+		all, _ := asked(v).Bool("all")
+		a.game.Entities.Mute(e, entities.Limbs(number(v, "limbs")), all)
+		return nil, nil
 	},
 	"tug": func(a *API, e *entity.Entity, _ any) (any, error) { return did(a.game.Entities.Tug(e)) },
 	"reel": func(a *API, e *entity.Entity, v any) (any, error) {

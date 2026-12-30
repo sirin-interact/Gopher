@@ -52,6 +52,8 @@ type mind struct {
 	ajar int32         // ticks until it closes that
 	cold int32         // ticks in powder snow of one that it makes into another being
 
+	rule *rule // of plugins, or nil
+
 	quiet int32 // ticks since its last call, from below 0 on
 	pout  int32 // ticks that it still shakes its head
 }
@@ -110,7 +112,7 @@ func (t *thought) choose(list []goal, running *uint32) {
 		if *running>>i&1 == 0 {
 			continue
 		}
-		if !list[i].stay(t) {
+		if !t.m.mind.rule.allows(&list[i]) || !list[i].stay(t) {
 			stop(i)
 			continue
 		}
@@ -125,7 +127,7 @@ func (t *thought) choose(list []goal, running *uint32) {
 		if *running>>i&1 != 0 {
 			continue
 		}
-		free := true
+		free := t.m.mind.rule.allows(g)
 		for part, by := range held {
 			free = free && (g.uses>>part&1 == 0 || by < 0 || list[by].rank > g.rank)
 		}

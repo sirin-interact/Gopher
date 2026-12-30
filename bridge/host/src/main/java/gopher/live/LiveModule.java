@@ -25,6 +25,7 @@ import gopher.live.entity.Entities;
 import gopher.live.entity.EntityKinds;
 import gopher.live.entity.HostEntity;
 import gopher.live.entity.HostEquipment;
+import gopher.live.entity.HostPathfinder;
 import gopher.live.entity.Snapshots;
 import gopher.live.event.EventBridge;
 import gopher.live.inventory.Inventories;
@@ -85,6 +86,7 @@ public final class LiveModule implements LiveObjects {
         FeedbackTraits.install(synthesizer);
         Worlds.install(synthesizer);
         HostEquipment.install(synthesizer);
+        HostPathfinder.install(synthesizer);
         Players.install(synthesizer);
         HostBanList.install(synthesizer);
         Inventories.install(synthesizer);
@@ -273,6 +275,7 @@ public final class LiveModule implements LiveObjects {
         live.tick((int) tick);
         server.clock().tick();
         events.tickBegins((int) tick);
+        server.getMobGoals().tick();
         live.runLater();
         Live.schedulers().tick();
         Live.inventories().sweep();

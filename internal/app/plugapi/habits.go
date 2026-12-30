@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 // Taming is asked before a being belongs to a player.
@@ -101,4 +102,25 @@ func (b beings) Phasing(e *entity.Entity, was uint8, now *uint8) bool {
 	b.bus.Fire(&x)
 	*now = x.Now
 	return !x.Cancelled
+}
+
+// spotIn reads three numbers called to.
+func spotIn(v any) (at geom.Vec3, ok bool) {
+	list, _ := asked(v).List("to")
+	if list.Len() != 3 {
+		return at, false
+	}
+	for i, to := range [...]*float64{&at.X, &at.Y, &at.Z} {
+		*to, _ = nbt.AsFloat64(list.Items[i])
+	}
+	return at, finite(at.X, at.Y, at.Z)
+}
+
+// wayForm has the places of a way one behind the other.
+func wayForm(way entities.Way) *nbt.Compound {
+	places := make([]int32, 0, 3*len(way.Places))
+	for _, p := range way.Places {
+		places = append(places, p.X, p.Y, p.Z)
+	}
+	return nbt.NewCompound().Put("places", places).Put("next", int32(way.Next)).PutBool("reaches", way.Reaches)
 }

@@ -27,6 +27,7 @@ func testRanger(t *testing.T, version string) {
 	x.nether()
 	x.tempers()
 	x.changelings()
+	x.walks()
 	x.raids()
 	x.dragon()
 	if strings.Contains(x.output(), "wrong thread") || strings.Contains(x.output(), "Could not pass event") {
@@ -176,6 +177,14 @@ func (x *eavesdropper) changelings() {
 		x.hears("Heard EntityTransformEvent " + one.heard)
 		x.field()
 	}
+}
+
+func (x *eavesdropper) walks() {
+	x.Helper()
+	x.command("ranger walk")
+	x.hears("A pig finds true true true, goes true true false true", "The pig is there",
+		"The errand of a COW begins, runs 1", "The errand of a COW ends true", "It has 0 goals", "The sheep runs false")
+	x.field()
 }
 
 func (x *eavesdropper) raids() {
