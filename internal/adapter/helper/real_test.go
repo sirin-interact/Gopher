@@ -507,6 +507,33 @@ func TestSavedChunksLeaveOurFiles(t *testing.T) {
 	})
 }
 
+// TestFinishedChunksInOurFilesAreMadeAgain has what the first alpha could leave there. Their place stayed empty for ever.
+func TestFinishedChunksInOurFilesAreMadeAgain(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		dir, own, d, p := t.TempDir(), t.TempDir(), dimension(t, e.data, "minecraft:overworld"), geom.ChunkPos{X: 1, Z: 1}
+		h := e.helper(t, func(o *Options) { o.Dir = own })
+		e.open(t, h, dir)
+		first, _, err := h.Generate(t.Context(), d, p)
+		must(t, err)
+		must(t, h.Close())
+		begun, err := filepath.Glob(filepath.Join(own, "terrain-*"))
+		must(t, err)
+		ours := e.store(t, levelIn(begun[0]), nil)
+		must(t, ours.Save(t.Context(), []*world.Image{ours.Freeze(first, nil)}))
+		must(t, ours.Close())
+
+		h = e.helper(t, func(o *Options) { o.Dir = own })
+		e.open(t, h, dir)
+		again, _, err := h.Generate(t.Context(), d, p)
+		must(t, err)
+		if blocks, biomes := e.differences(t, first, again); blocks+biomes > 0 {
+			t.Errorf("%d blocks and %d biomes are others", blocks, biomes)
+		}
+		first.Release()
+		again.Release()
+	})
+}
+
 // TestNeighboursAreKeptWhenTheEndComesAtOnce closes a world before the game has let go of its last chunk.
 func TestNeighboursAreKeptWhenTheEndComesAtOnce(t *testing.T) {
 	eachEdition(t, func(t *testing.T, e edition) {
