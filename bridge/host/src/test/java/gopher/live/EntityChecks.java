@@ -281,6 +281,7 @@ final class EntityChecks {
         NamespacedKey name = new NamespacedKey("checks", "guard");
         AttributeModifier bonus = new AttributeModifier(name, 0.125,
                 AttributeModifier.Operation.ADD_NUMBER, EquipmentSlotGroup.ANY);
+        List<Integer> calls = core.record();
         first.setBaseValue(0.5);
         same(0.5, second.getBaseValue());
         first.addTransientModifier(bonus);
@@ -293,6 +294,7 @@ final class EntityChecks {
         first.removeModifier(name);
         same(0.25, second.getValue());
         holds(second.getModifiers().isEmpty(), "modifier removed");
+        same(List.of(244, 329, 244, 329), calls.stream().filter(op -> op == 244 || op == 329).toList());
         cow.remove();
     }
 
