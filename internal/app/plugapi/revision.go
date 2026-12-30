@@ -2,6 +2,7 @@ package plugapi
 
 import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -17,6 +18,10 @@ type revisions struct {
 
 func (a *API) touch(at sectionKey) uint32 { return a.opt.Touch(at.w, at.x, at.y, at.z) }
 
+// presenceSection is the section whose counter also changes when its chunk comes or goes, so that the plugin host can keep the
+// answer of world.loaded. Few blocks change that high up.
+const presenceSection = 15
+
 // countWrites makes every write to a level change the counter of its section. Workers write too, but never while an op runs.
 func (a *API) countWrites(l *tick.Level) {
 	w, ok := l.Blocks.(*world.World)
@@ -24,6 +29,7 @@ func (a *API) countWrites(l *tick.Level) {
 		return
 	}
 	index := int32(l.Index)
+	w.WatchChunks(func(p geom.ChunkPos) { a.opt.Touch(index, p.X, presenceSection, p.Z) })
 	w.Watch(func(x, y, z int32) {
 		revision := a.opt.Touch(index, x, y, z)
 		if r := &a.revisions; r.watching && r.section == (sectionKey{index, x, y, z}) {
@@ -31,6 +37,15 @@ func (a *API) countWrites(l *tick.Level) {
 			r.writes++
 		}
 	})
+}
+
+// forgetChunks makes the plugin host ask again about every chunk of a world, whose number the next world may get.
+func (a *API) forgetChunks(w int32) {
+	for x := range int32(16) {
+		for z := range int32(16) {
+			a.opt.Touch(w, x, presenceSection, z)
+		}
+	}
 }
 
 // during runs write and returns the counter of a section after it and how often the section was written to.

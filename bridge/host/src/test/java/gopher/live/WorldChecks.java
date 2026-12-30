@@ -208,6 +208,27 @@ final class WorldChecks {
         holds(chunk.isLoaded(), "back");
     }
 
+    /** Plugins that look at the packets of chunks ask about the neighbours of every one, while the packets of all players wait. */
+    public static void whetherAChunkIsLoadedIsAskedOnce() throws Exception {
+        World world = world();
+        int before = core.askedForChunks();
+        for (int i = 0; i < 100; i++) {
+            holds(!world.isChunkLoaded(90, 91), "nobody has been there");
+        }
+        same(before + 1, core.askedForChunks());
+        holds(world.loadChunk(90, 91, true) && world.isChunkLoaded(90, 91) && world.isChunkLoaded(90, 91), "it has come");
+        same(before + 2, core.askedForChunks());
+        holds(!world.isChunkLoaded(91, 90), "the one beside it has not");
+        boolean[] seen = new boolean[1];
+        elsewhere(() -> seen[0] = world.isChunkLoaded(90, 91) && world.isChunkLoaded(90, 91));
+        holds(seen[0], "another thread sees it");
+        same(before + 3, core.askedForChunks());
+        holds(world.unloadChunk(90, 91), "unloaded");
+        ticks(1);
+        holds(!world.isChunkLoaded(90, 91) && !world.isChunkLoaded(90, 91), "gone");
+        same(before + 4, core.askedForChunks());
+    }
+
     /** All objects of a chunk or world look at the same container. */
     public static void dataOfPluginsStaysWithItsPlace() {
         NamespacedKey key = new NamespacedKey("rules", "mark");
