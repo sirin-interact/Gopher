@@ -823,3 +823,49 @@ func TestRewrittenBagsHaveEverythingOnce(t *testing.T) {
 	equal(t, "things that are left", list.Len(), 1)
 	equal(t, "it has the other one", b.isItem(b.Bag(e).Get(0), "minecraft:diamond"), true)
 }
+
+// pursuer hits everybody who is about to go once more.
+type pursuer struct {
+	Quiet
+	b *lab
+}
+
+func (x *pursuer) Going(e *entity.Entity, _ *tick.Level, _ Exit) {
+	if _, ok := e.Logic.(*Item); !ok && !isPlayer(e) {
+		x.b.Hurt(e, x.b.Damage("minecraft:explosion"), 1000)
+		x.b.Kill(e)
+	}
+}
+
+func TestHitWhileItGoes(t *testing.T) {
+	x := &pursuer{}
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.env.Listener, x.b = x, b
+	stone := nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(1))
+	for name, more := range map[string][]any{
+		"armor_stand": {"equipment", nbt.NewCompound().Put("mainhand", stone)}, "item_frame": {"Item", stone, "Facing", int8(1), "block_pos", []int32{0, 64, 0}}, "painting": {"block_pos", []int32{0, 64, 0}},
+		"chest_minecart": {"Items", nbt.NewList(nbt.CompoundKind, stone.Clone().Put("Slot", int8(3)))}, "oak_boat": nil, "minecart": nil, "cod": nil, "donkey": {"ChestedHorse", int8(1)},
+	} {
+		e := b.load(t, name, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, more...)
+		b.Hurt(e, b.Damage("minecraft:explosion"), 1000)
+		b.pass(deathLasts + 1)
+		equal(t, name+" is alive", alive(e), false)
+		for thing, n := range b.dropped() {
+			if thing != "minecraft:cod" && thing != "minecraft:leather" && n > 1 {
+				t.Errorf("%s leaves %d of %s", name, n, thing)
+			}
+		}
+		b.env.Listener = Quiet{}
+		for _, e := range slices.Collect(b.rooms[0].ents.All()) {
+			b.Vanish(e)
+		}
+		b.env.Listener = x
+
+		e = b.load(t, name, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, more...)
+		b.exit(e, entity.Unloaded)
+		equal(t, name+" is unloaded, things that it leaves", len(b.dropped()), 0)
+		for _, e := range slices.Collect(b.rooms[0].ents.All()) {
+			b.Vanish(e)
+		}
+	}
+}

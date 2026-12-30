@@ -17,7 +17,7 @@ import (
 // Die ends a life without damage, which somebody could prevent.
 func (s *Entities) Die(e *entity.Entity) {
 	l := LivingOf(e)
-	if !alive(e) || l == nil || l.Dead() {
+	if !alive(e) || l == nil || l.Dead() || s.leaves(e) {
 		return
 	}
 	switch x := e.Logic.(type) {

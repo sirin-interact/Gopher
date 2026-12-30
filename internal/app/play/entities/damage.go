@@ -146,7 +146,7 @@ const (
 
 // Hurt damages an entity and reports whether that did anything. The entity may be gone afterwards.
 func (s *Entities) Hurt(e *entity.Entity, src Source, amount float32) bool {
-	if !alive(e) {
+	if !alive(e) || s.leaves(e) {
 		return false
 	}
 	switch l := e.Logic.(type) {
