@@ -15,6 +15,7 @@ import (
 type owner struct {
 	name  string
 	shown text.Text
+	body  *entity.Entity // nil for a name alone
 }
 
 // ownerName is how boards call an entity.
@@ -25,7 +26,7 @@ func (c *Commands) ownerName(e *entity.Entity) string {
 	return e.UUID.String()
 }
 
-func (c *Commands) ownerOf(e *entity.Entity) owner { return owner{c.ownerName(e), c.nameOf(e)} }
+func (c *Commands) ownerOf(e *entity.Entity) owner { return owner{c.ownerName(e), c.nameOf(e), e} }
 
 // whom resolves the argument name to entities, or to the names of those who are not in the game. everybody is what a star stands for.
 func (c *Commands) whom(src *Source, line *command.Context, name string, everybody func() []string) (found []*entity.Entity, names []string, err error) {
@@ -72,7 +73,7 @@ func (c *Commands) owners(src *Source, line *command.Context, name string, every
 		list = append(list, c.ownerOf(e))
 	}
 	for _, name := range names {
-		list = append(list, owner{name, text.Plain(name)})
+		list = append(list, owner{name: name, shown: text.Plain(name)})
 	}
 	return list, err
 }

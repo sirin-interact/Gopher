@@ -261,6 +261,24 @@ const (
 	KindVillagerOffer           Kind = 500
 	KindVillagerJob             Kind = 501
 	KindDigStage                Kind = 510
+	KindTame                    Kind = 520
+	KindBarter                  Kind = 521
+	KindMountJump               Kind = 522
+	KindGoesInside              Kind = 523
+	KindSpellCast               Kind = 524
+	KindPiglinRage              Kind = 525
+	KindWardenRage              Kind = 526
+	KindBatSleeps               Kind = 527
+	KindStriderShivers          Kind = 528
+	KindMobHops                 Kind = 534
+	KindCreeperLit              Kind = 535
+	KindTrapSprings             Kind = 536
+	KindGolemVisits             Kind = 537
+	KindDragonPhase             Kind = 529
+	KindRaidCalled              Kind = 530
+	KindRaidWave                Kind = 531
+	KindRaidDecided             Kind = 532
+	KindRaidEnds                Kind = 533
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -2872,3 +2890,154 @@ type DigStage struct { // event 510
 }
 
 func (*DigStage) Kind() Kind { return KindDigStage }
+
+type Tame struct { // event 520
+	Cancel
+	ID int32
+	By int32
+}
+
+func (*Tame) Kind() Kind { return KindTame }
+
+type Barter struct { // event 521
+	Cancel
+	ID    int32
+	It    item.Stack
+	Items []item.Stack // mut
+}
+
+func (*Barter) Kind() Kind { return KindBarter }
+
+type MountJump struct { // event 522
+	Cancel
+	ID    int32
+	Power float32
+}
+
+func (*MountJump) Kind() Kind { return KindMountJump }
+
+type GoesInside struct { // event 523
+	Cancel
+	ID    int32
+	W     int32
+	Block geom.BlockPos
+}
+
+func (*GoesInside) Kind() Kind { return KindGoesInside }
+
+type SpellCast struct { // event 524
+	Cancel
+	ID    int32
+	Spell uint8
+}
+
+func (*SpellCast) Kind() Kind { return KindSpellCast }
+
+type PiglinRage struct { // event 525
+	Cancel
+	ID     int32
+	Target int32
+	Ticks  int32 // mut
+}
+
+func (*PiglinRage) Kind() Kind { return KindPiglinRage }
+
+type WardenRage struct { // event 526
+	Cancel
+	ID     int32
+	Target int32
+	Was    int32
+	Now    int32 // mut
+}
+
+func (*WardenRage) Kind() Kind { return KindWardenRage }
+
+type BatSleeps struct { // event 527
+	Cancel
+	ID int32
+	On bool
+}
+
+func (*BatSleeps) Kind() Kind { return KindBatSleeps }
+
+type StriderShivers struct { // event 528
+	Cancel
+	ID int32
+	On bool
+}
+
+func (*StriderShivers) Kind() Kind { return KindStriderShivers }
+
+type MobHops struct { // event 534
+	Cancel
+	ID int32
+}
+
+func (*MobHops) Kind() Kind { return KindMobHops }
+
+type CreeperLit struct { // event 535
+	Cancel
+	ID  int32
+	Lit bool // mut
+}
+
+func (*CreeperLit) Kind() Kind { return KindCreeperLit }
+
+type TrapSprings struct { // event 536
+	Cancel
+	ID   int32
+	Near []int32
+}
+
+func (*TrapSprings) Kind() Kind { return KindTrapSprings }
+
+type GolemVisits struct { // event 537
+	ID      int32
+	W       int32
+	Block   geom.BlockPos
+	Allowed bool // mut
+}
+
+func (*GolemVisits) Kind() Kind { return KindGolemVisits }
+
+type DragonPhase struct { // event 529
+	Cancel
+	ID  int32
+	Was uint8
+	Now uint8 // mut
+}
+
+func (*DragonPhase) Kind() Kind { return KindDragonPhase }
+
+type RaidCalled struct { // event 530
+	Cancel
+	W    int32
+	Raid any
+	P    int32
+}
+
+func (*RaidCalled) Kind() Kind { return KindRaidCalled }
+
+type RaidWave struct { // event 531
+	W    int32
+	Raid any
+	Wave []int32
+}
+
+func (*RaidWave) Kind() Kind { return KindRaidWave }
+
+type RaidDecided struct { // event 532
+	W      int32
+	Raid   any
+	Heroes []int32
+}
+
+func (*RaidDecided) Kind() Kind { return KindRaidDecided }
+
+type RaidEnds struct { // event 533
+	W    int32
+	Raid any
+	Why  string
+}
+
+func (*RaidEnds) Kind() Kind { return KindRaidEnds }

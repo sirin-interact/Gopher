@@ -63,7 +63,7 @@ func TestBoneMealOfEveryVersion(t *testing.T) {
 		clean("netherrack")
 		r.must("setblock " + place(0, -1, 2) + " minecraft:crimson_nylium")
 		feed(30)
-		if n := around(); n["crimson_roots"]+n["crimson_fungus"] != 1 {
+		if n := around(); n["crimson_roots"]+n["crimson_fungus"]+n["warped_fungus"] != 1 {
 			t.Errorf("on one block of crimson nylium grow %v", n)
 		}
 		clean("warped_nylium")

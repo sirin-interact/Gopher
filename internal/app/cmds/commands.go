@@ -75,7 +75,9 @@ type Env struct {
 	Check       func(out.Message) error // whether a message can be sent; may be nil
 	Packs       Packs                   // nil when the datapacks stay as they are
 	// Reach waits until the chunk around a place is there.
-	Reach    func(*tick.Level, geom.Vec3) error
+	Reach func(*tick.Level, geom.Vec3) error
+	// Fetch loads chunks that stay until release is called. done comes on the tick goroutine, maybe much later but never at once.
+	Fetch    func(l *tick.Level, at []geom.ChunkPos, done func(error)) (release func())
 	Version  string        // of Gopher
 	Newer    func() string // tells about a newer release, empty when there is none; may be nil
 	Discreet bool          // operators do not read what the console does

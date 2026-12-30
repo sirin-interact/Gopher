@@ -103,7 +103,7 @@ func batActs(t *thought) {
 	}
 	if d.below(batRoosts) == 0 && roof {
 		x.Hangs, x.flies = true, false
-		t.plan(deed{do: showsItself})
+		t.plan(deed{do: batSettles})
 		return
 	}
 	if x.flies = x.flies && t.skyOpen(x.to); !x.flies || d.below(batWanders) == 0 || between(middle(x.to), t.b.Pos) < batNear*batNear {
@@ -132,14 +132,32 @@ func batMoves(t *thought, _ gait) bool {
 	return t.step(&t.drift, &traits, false)
 }
 
+// batMay asks about what a bat has just begun, and undoes it when somebody objects.
+func (s *Entities) batMay(e *entity.Entity, m *Mob, hangs bool) bool {
+	if r := s.roomOf(e); s.env.Listener.Roosting(e, hangs) {
+		return s.still(r, e, m)
+	}
+	m.Nature.(*Bat).Hangs = !hangs
+	return false
+}
+
+func batSettles(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	if s.batMay(e, m, true) {
+		m.Nature.show(s, e)
+	}
+}
+
 func batLeaves(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	if !s.batMay(e, m, false) {
+		return
+	}
 	m.Nature.show(s, e)
 	s.happen(s.Level(e), blockAt(e.Body.Pos), "SOUND_BAT_LIFTOFF", 0)
 }
 
 // batStirs lets one that is hurt fly off.
 func batStirs(s *Entities, e *entity.Entity, m *Mob, _ *Hit) {
-	if x := m.Nature.(*Bat); x.Hangs {
+	if x := m.Nature.(*Bat); x.Hangs && s.batMay(e, m, false) {
 		x.Hangs = false
 		x.show(s, e)
 	}

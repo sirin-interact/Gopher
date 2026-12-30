@@ -41,7 +41,7 @@ func (g *Game) addCommands() {
 		Inventories: pockets{g}, Blocks: g.blocks, Spawner: spawner{g}, Vitals: vitals{g}, Experience: experience{g}, Beings: bodily{g}, Display: display{g}, Rates: g.rates,
 		DefaultMode: func(mode uint8) { g.opt.Mode = mode },
 		Clocks:      timepiece{g, plugapi.SkipCommand}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Scoreboard: g.boards,
-		Advancements: g.progress, Recipes: g.progress, Forced: g.chunks, Reach: g.open, Pace: o.Engine, Locator: g.locator(), Templates: g.templates, Painter: g.painter(), Packs: g.packsOf(), Cameras: cameras{g}, Marks: marks{g}, Interests: landmarks{g},
+		Advancements: g.progress, Recipes: g.progress, Forced: g.chunks, Reach: g.open, Fetch: g.fetch, Pace: o.Engine, Locator: g.locator(), Templates: g.templates, Painter: g.painter(), Packs: g.packsOf(), Cameras: cameras{g}, Marks: marks{g}, Interests: landmarks{g},
 		Check: func(m out.Message) error { _, err := g.opt.Encode(m); return err },
 		Access: &cmds.Access{
 			Ops: o.Lists.Ops, Whitelist: o.Lists.Whitelist, Bans: o.Lists.Bans, AddressBans: o.Lists.AddressBans,

@@ -363,50 +363,46 @@ class PortTest {
         assertEquals(List.of("alive"), complete("", PortTest::increment));
     }
 
-    private int deepest;
-
-    private void measure(int depth) {
-        deepest = depth;
-        measure(depth + 1);
+    private int overflow(int depth) {
+        return overflow(depth + 1) + depth;
     }
 
     private int dive(int depth, int bottom) {
         return depth < bottom ? dive(depth + 1, bottom) : ask(bottom);
     }
 
+    /** How many frames fit changes with every compilation, so this follows the end of the stack instead of measuring it once. */
     @Test
     void overflowInsideAnEventNearTheEndOfTheStackIsAnswered() throws Exception {
         start(0);
         int[] nested = new int[1];
-        handler = line -> switch (line) {
-            case "measure" -> {
-                assertThrows(StackOverflowError.class, () -> measure(0));
-                yield List.of();
-            }
-            case "overflow" -> {
+        handler = line -> {
+            if (line.equals("overflow")) {
                 nested[0]++;
-                measure(0);
-                yield List.of();
+                return List.of("" + overflow(0));
             }
-            default -> {
-                try {
-                    yield List.of("" + dive(0, Integer.parseInt(line)));
-                } catch (StackOverflowError e) {
-                    yield List.of("refused");
-                }
+            try {
+                return List.of("" + dive(0, Integer.parseInt(line)));
+            } catch (StackOverflowError e) {
+                return List.of("refused");
             }
         };
         FakeCore.Ops overflowing = (op, arguments, result) -> {
             assertThrows(OpException.class, () -> complete("overflow", PortTest::increment));
             increment(op, arguments, result);
         };
-        complete("measure", PortTest::increment);
-        int limit = deepest;
-        for (int bottom = limit * 3 / 10; bottom < limit * 11 / 10; bottom += Math.max(1, limit / 400)) {
+        int refused = 0;
+        for (int round = 0, bottom = 3000; round < 250; round++) {
             String answer = complete("" + bottom, overflowing).getFirst();
-            assertTrue(answer.equals("refused") || answer.equals("" + (bottom + 1)), answer);
+            if (answer.equals("refused")) {
+                refused++;
+                bottom -= bottom / 8;
+            } else {
+                assertEquals("" + (bottom + 1), answer);
+                bottom += bottom / 20;
+            }
         }
-        assertTrue(nested[0] > 20, "only " + nested[0] + " events were nested");
+        assertTrue(nested[0] > 50 && refused > 10, nested[0] + " events were nested, " + refused + " dives refused");
     }
 
     @Test

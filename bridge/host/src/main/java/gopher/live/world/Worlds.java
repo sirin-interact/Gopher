@@ -2,6 +2,9 @@ package gopher.live.world;
 
 import gopher.boot.HostContext;
 import gopher.gen.WorldInfo;
+import gopher.live.boss.HostDragonBattle;
+import gopher.live.boss.HostRaid;
+import gopher.live.boss.WorldFights;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import java.util.List;
@@ -19,7 +22,7 @@ public final class Worlds {
     public static void install(Synthesizer synthesizer) {
         synthesizer.register(ClassSpec.named(CLASS).extending(HostWorld.class.getName())
                 .traits(NewerWorld.class.getName(), WorldSettings.class.getName(), WorldSearches.class.getName(),
-                        NewerSearches.class.getName()));
+                        NewerSearches.class.getName(), WorldFights.class.getName()));
         synthesizer.register(ClassSpec.named(HostChunk.CLASS).extending(HostChunk.class.getName()));
         synthesizer.register(ClassSpec.named(HostChunkSnapshot.CLASS).extending(HostChunkSnapshot.class.getName()));
         synthesizer.register(ClassSpec.named(HostBlock.CLASS).extending(HostBlock.class.getName()));
@@ -34,7 +37,11 @@ public final class Worlds {
     }
 
     public void remove(int id) {
-        loaded.removeIf(world -> world.id() == id);
+        HostWorld world = byId(id);
+        if (loaded.remove(world)) {
+            HostRaid.forget(world);
+            HostDragonBattle.forget(world);
+        }
     }
 
     public List<World> all() {

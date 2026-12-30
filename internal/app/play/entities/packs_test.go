@@ -250,7 +250,7 @@ func TestLooksOnTheWire(t *testing.T) {
 		"anger_end_time": int64(700), "PuffState": int32(2), "Sleeping": int8(1), "GotFish": int8(1), "Moistness": int32(9), "DarkTicksRemaining": int32(8),
 		"Trusting": int8(1), "state": "scared", "weather_state": "exposed", "PlayerCreated": int8(1), "BatFlags": int8(1), "IsImmuneToZombification": int8(1),
 		"immovable": int8(1), "item": nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(1)), "dangerous": int8(1), "profile": nbt.NewCompound().Put("name", "Alice"), "description": "sells hay", "custom_particle": nbt.NewCompound().Put("type", "minecraft:flame"),
-		"Command": "say", "LastOutput": "done",
+		"Command": "say", "LastOutput": "done", "DragonPhase": int32(3), "Invul": int32(9),
 		"DisplayState": "minecraft:dirt", "DisplayOffset": int32(3),
 	}
 	special := map[key.Key]map[string]any{

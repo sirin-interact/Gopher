@@ -4,6 +4,7 @@ import gopher.relink.Relinker;
 import io.papermc.paper.plugin.bootstrap.PluginBootstrap;
 import io.papermc.paper.plugin.configuration.PluginMeta;
 import java.nio.file.Path;
+import java.util.concurrent.CompletableFuture;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** One plugin jar and how far it has come. */
@@ -19,6 +20,8 @@ final class PluginEntry {
     PluginBootstrap bootstrap;
     PaperPluginLoader paperLoader;
     JavaPlugin plugin;
+    /** What the plugin.yml names, null when nobody has asked for it ahead of time. */
+    CompletableFuture<ClassLoader> libraries;
 
     PluginEntry(Path file, PluginMeta meta) {
         this.file = file;

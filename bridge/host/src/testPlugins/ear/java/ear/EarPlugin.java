@@ -34,6 +34,7 @@ import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BellResonateEvent;
 import org.bukkit.event.block.BellRingEvent;
 import org.bukkit.event.block.BlockReceiveGameEvent;
 import org.bukkit.event.block.CauldronLevelChangeEvent;
@@ -48,7 +49,6 @@ import org.bukkit.event.entity.EntityEnterLoveModeEvent;
 import org.bukkit.event.entity.EntityMountEvent;
 import org.bukkit.event.entity.EntityPlaceEvent;
 import org.bukkit.event.entity.EntityPotionEffectEvent;
-import org.bukkit.event.entity.EntityTameEvent;
 import org.bukkit.event.entity.EntityTeleportEvent;
 import org.bukkit.event.entity.EntityTransformEvent;
 import org.bukkit.event.entity.ExpBottleEvent;
@@ -113,7 +113,7 @@ public final class EarPlugin extends JavaPlugin implements Listener {
             SheepRegrowWoolEvent.class, SlimeSplitEvent.class, ThunderChangeEvent.class, VehicleCreateEvent.class,
             BlockReceiveGameEvent.class, CreeperPowerEvent.class, EntityZapEvent.class, GenericGameEvent.class,
             LightningStrikeEvent.class, SculkBloomEvent.class, ServerCommandEvent.class,
-            VehicleDestroyEvent.class, WeatherChangeEvent.class, EntityTameEvent.class,
+            VehicleDestroyEvent.class, WeatherChangeEvent.class, BellResonateEvent.class,
             BeaconEffectEvent.class, BellRingEvent.class, PlayerEditBookEvent.class, PlayerNameEntityEvent.class,
             PlayerPickBlockEvent.class, PlayerPickEntityEvent.class);
 

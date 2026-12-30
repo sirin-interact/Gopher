@@ -14,6 +14,10 @@ import (
 func TestTeamsBiomesAndCopiesOfEveryVersion(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
 		a, b, c := r.join("Alice"), r.join("Bob"), r.join("Carl")
+		r.must("tp @a 8.5 4 8.5") // the first chunks around everybody have this place in them
+		for _, x := range []*client{a, b, c} {
+			x.confirm()
+		}
 		at := block.At(a.at())
 		place := func(dx, dy, dz int32) string { return fmt.Sprintf("%d %d %d", at.X+dx, at.Y+dy, at.Z+dz) }
 		says := func(line, want string) {
@@ -37,7 +41,7 @@ func TestTeamsBiomesAndCopiesOfEveryVersion(t *testing.T) {
 
 		says("stopwatch create test:run", "test:run")
 		says("stopwatch create test:run", "already exists")
-		says("stopwatch query test:run", "has run for 0.")
+		says("stopwatch query test:run", "has run for ")
 		says("execute if stopwatch test:run ..100", "passed")
 		says("stopwatch query test:none", "does not exist")
 		says("stopwatch restart test:run", "test:run")

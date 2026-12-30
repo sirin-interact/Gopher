@@ -1,5 +1,6 @@
 package gopher.live.entity;
 
+import com.destroystokyo.paper.entity.Pathfinder;
 import gopher.gen.Flag;
 import gopher.gen.Num;
 import gopher.live.Live;
@@ -15,6 +16,16 @@ import org.bukkit.util.Vector;
 public abstract class HostMob extends HostLiving implements Mob {
     private static final int HEAD_SPEED = 10;
     private static final int HEAD_PITCH = 40;
+
+    private Pathfinder pathfinder;
+
+    @Override
+    public Pathfinder getPathfinder() {
+        if (pathfinder == null) {
+            pathfinder = HostPathfinder.of(this);
+        }
+        return pathfinder;
+    }
 
     @Override
     public boolean isPersistenceRequired() {

@@ -201,6 +201,7 @@ Snowman Derp DATA_PUMPKIN_ID unset 16
 SpectralArrow GlowingTicks Duration number
 Spellcaster Spell DATA_SPELL_CASTING_ID enum
 Strider Shivering DATA_SUFFOCATING flag
+SulfurCube FuseTicks fuse number
 TNTPrimed BlockData DATA_BLOCK_STATE_ID block
 TNTPrimed FuseTicks DATA_FUSE_ID number
 Tadpole Age Age number

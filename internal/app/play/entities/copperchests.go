@@ -190,7 +190,7 @@ func (x *CopperGolem) looks(s *Entities, e *entity.Entity, state uint8) {
 func copperGolemOpens(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x, r, at := m.Nature.(*CopperGolem), s.roomOf(e), blockAt(d.at)
 	c, ok := s.feeling.(chests)
-	if !ok || !c.OpenChest(r.Level, at, e, true) || !s.still(r, e, m) {
+	if !ok || !s.env.Listener.Visiting(e, at) || !s.still(r, e, m) || !c.OpenChest(r.Level, at, e, true) || !s.still(r, e, m) {
 		s.copperGolemMisses(r, x, at)
 		return
 	}

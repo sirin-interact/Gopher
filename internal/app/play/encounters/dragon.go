@@ -86,7 +86,15 @@ func dragonUUID(e *entity.Entity, name string) entity.UUID {
 	return id
 }
 
+// setDragonPhase lets a dragon do something else unless somebody objects, who may also choose what it does.
 func (s *Service) setDragonPhase(e *entity.Entity, phase int32) {
+	if was := dragonPhase(e); was != phase {
+		l, now := s.landWith(e), uint8(phase)
+		if !s.ears.Phasing(e, uint8(was), &now) || l != nil && !s.here(l, e) || dragonPhase(e) != was || int32(now) > dragonHovers {
+			return
+		}
+		phase = int32(now)
+	}
 	extra(e).Put(dragonPhaseKey, phase)
 	e.SetInt(s.known.phase, phase)
 }
@@ -149,7 +157,9 @@ func (s *Service) leadDragon(l *land, e *entity.Entity, m *dragonMind) {
 	if s.healDragon(l, e, m, phase); !s.lives(l, e) || dragonPhase(e) != phase {
 		return
 	}
-	s.thinkDragon(l, e, m, phase)
+	if s.thinkDragon(l, e, m, phase); !s.here(l, e) {
+		return
+	}
 	if s.touchDragon(l, e, dragonPhase(e)); s.lives(l, e) {
 		s.crashDragon(l, e)
 	}

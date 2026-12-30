@@ -4,8 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -181,21 +181,33 @@ func TestDifferentItemsStayApart(t *testing.T) {
 	equal(t, "stacks", b.rooms[0].ents.Len(), 3)
 }
 
+// sizes counts how often somebody asks how many items fit into a stack.
+type sizes struct {
+	Items
+	n atomic.Int64
+}
+
+func (s *sizes) StackSize(st item.Stack) int32 {
+	s.n.Add(1)
+	return s.Items.StackSize(st)
+}
+
 // TestHeapsOfDifferentItems: somebody can throw thousands of items of one kind on a heap that never flow together.
 func TestHeapsOfDifferentItems(t *testing.T) {
 	b := newLab(t, nil)
 	floor(b)
-	const all = 3000
+	const all, looks, perPair = 1000, 2, 4
 	name := b.data.ID(components, "minecraft:custom_name")
 	for i := range all {
 		st := b.stack("stone", 1)
 		st.Patch = &item.Patch{Set: []item.Value{{Type: name, Data: fmt.Sprint(i)}}}
 		b.DropItem(b.level, geom.Vec3{X: 5, Y: 64, Z: 5}, geom.Vec3{}, st, 0)
 	}
-	start := time.Now()
-	b.pass(2 * mergeResting)
-	if took := time.Since(start); took > 20*time.Second { // the race detector takes 5 on a busy machine
-		t.Errorf("%d ticks took %v", 2*mergeResting, took)
+	counts := &sizes{Items: b.env.Items}
+	b.env.Items = counts
+	b.pass(looks * mergeResting)
+	if n := counts.n.Load(); n < all*looks || n > all*looks*(mostCompared+2)*perPair {
+		t.Errorf("%d items look at the size of %d stacks to find out what flows together", all, n)
 	}
 	equal(t, "stacks", b.rooms[0].ents.Len(), all)
 }

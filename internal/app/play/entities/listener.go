@@ -16,6 +16,7 @@ type Listener interface {
 	Details
 	Minor
 	Doings
+	Habits
 
 	Hurting(e *entity.Entity, h *Hit) bool
 	// Dying is asked after the health ran out. A being that may not die gets its full health back.

@@ -45,8 +45,8 @@ var outsiders = []struct {
 }{
 	{"simple-voice-chat", "voicechat", "", nil, map[string]string{"voicechat/voicechat-server.properties": "port=PORT\nbind_address=127.0.0.1\n"},
 		nil, tryVoice},
-	{"skinsrestorer", "SkinsRestorer", "", nil, map[string]string{"SkinsRestorer/skins/red.customskin": `{"skinName":"red","value":"` + redSkin + `","signature":"c2lnbmVk","dataVersion":1}`},
-		nil, trySkins},
+	{"skinsrestorer", "SkinsRestorer", "", nil, map[string]string{"SkinsRestorer/config.yml": "advanced:\n  noConnections: true\n", // or a join waits for Mojang
+		"SkinsRestorer/skins/red.customskin": `{"skinName":"red","value":"` + redSkin + `","signature":"c2lnbmVk","dataVersion":1}`}, nil, trySkins},
 	{"geyser", "Geyser-Spigot", "", nil, map[string]string{"Geyser-Spigot/config.yml": "bedrock:\n  address: 127.0.0.1\n  port: PORT\n  transport: both\n" +
 		"  webrtc-port: PORT\n  signaling:\n    stun-discovery: false\nadvanced:\n  metrics:\n    enabled: false\n"},
 		[]string{"net.minecraft.server.MinecraftServer"}, tryBedrock}, // it looks for a shorter way to the server

@@ -365,17 +365,21 @@ func (s *Service) showWithers(l *land) {
 		if !s.here(l, e) {
 			continue
 		}
-		b := l.witherBars[e.ID]
-		if b == nil {
-			b = &bar{color: 5, flags: 1} // purple, and it darkens the sky
-			l.witherBars[e.ID] = b
-		}
 		value := entities.LivingOf(e).Health / s.mostHealth(e)
 		if left := witherChargeLeft(e); left > 0 {
 			value = 1 - float32(left)/float32(witherCharge)
 		}
-		b.show(s, l, e.Body.Pos, witherBarGain, witherBarKeep, ents.NameOf(e), value)
+		l.witherBar(e).show(s, l, e.Body.Pos, witherBarGain, witherBarKeep, ents.NameOf(e), value)
 	}
+}
+
+func (l *land) witherBar(e *entity.Entity) *bar {
+	b := l.witherBars[e.ID]
+	if b == nil {
+		b = &bar{color: 5, flags: 1} // purple, and it darkens the sky
+		l.witherBars[e.ID] = b
+	}
+	return b
 }
 
 // closeWithers takes the bars away.

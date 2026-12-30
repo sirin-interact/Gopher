@@ -10,6 +10,8 @@ import gopher.live.entity.Entities;
 import gopher.live.inventory.HostInventory;
 import gopher.live.inventory.HostView;
 import gopher.live.trade.Merchants;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtWriter;
 import gopher.value.text.Texts;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -60,7 +62,11 @@ public final class EventSamples {
             Map.entry("BlockDrops.items", "item"), Map.entry("TargetHit.id", "arrow"),
             Map.entry("Cloud.potion", "lingering_potion"), Map.entry("ItemFate.id", "item"), Map.entry("ItemFate.into", "item"),
             Map.entry("TradeDone.id", "villager"), Map.entry("VillagerOffer.id", "villager"),
-            Map.entry("VillagerJob.id", "villager"), Map.entry("PlayerThrow.id", "snowball"));
+            Map.entry("VillagerJob.id", "villager"), Map.entry("PlayerThrow.id", "snowball"),
+            Map.entry("Barter.id", "piglin"), Map.entry("MountJump.id", "horse"), Map.entry("SpellCast.id", "evoker"),
+            Map.entry("PiglinRage.id", "zombified_piglin"), Map.entry("WardenRage.id", "warden"), Map.entry("BatSleeps.id", "bat"),
+            Map.entry("StriderShivers.id", "strider"), Map.entry("DragonPhase.id", "ender_dragon"), Map.entry("RaidWave.wave", "pillager"),
+            Map.entry("CreeperLit.id", "creeper"), Map.entry("TrapSprings.id", "skeleton_horse"));
     /** Entities that change what an event is about, and are missing here. */
     private static final Set<String> NOBODY = Set.of("EntityPickupItem.arrow", "ItemWear.orb", "BlockDispense.onto");
     /** Events of several kinds are tried once for each that can be forbidden. */
@@ -203,7 +209,8 @@ public final class EventSamples {
             case "bool" -> out.bool(true);
             case "str" -> out.str(event.equals("WorkBegins") ? "" : text(name));
             case "text" -> out.bytes(Texts.toBytes(Component.text(name)));
-            case "bytes", "nbt" -> out.bytes(event.equals("TradeDone") || event.equals("VillagerOffer") ? offer() : new byte[0]);
+            case "bytes", "nbt" -> out.bytes(event.equals("TradeDone") || event.equals("VillagerOffer") ? offer()
+                    : name.equals("raid") ? raid() : new byte[0]);
             case "uuid" -> out.uuid(new UUID(5, number()));
             case "item" -> out.item(new Item(MemoryCore.item(ITEMS.getOrDefault(event, Material.STONE)), 1, new byte[0]));
             case "pos" -> out.pos(PLACE);
@@ -212,6 +219,10 @@ public final class EventSamples {
             case "EntityInfo" -> writeEntity(out, event);
             default -> structs.get(type).forEach(field -> write(out, event, field[0], field[1]));
         }
+    }
+
+    private static byte[] raid() {
+        return NbtWriter.network(Compound.of("id", 1).with("status", "ongoing").with("center", new int[] {4, 100, 4}));
     }
 
     private static byte[] offer() {
@@ -262,6 +273,7 @@ public final class EventSamples {
             case "advancement" -> "gopher:first";
             case "line" -> "/help";
             case "choice" -> "minecraft:creeper";
+            case "why" -> "FINISHED";
             case "group" -> "gopher:test";
             case "kind" -> "minecraft:mined";
             case "job" -> "minecraft:farmer";
