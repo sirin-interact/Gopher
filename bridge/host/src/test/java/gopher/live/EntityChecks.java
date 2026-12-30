@@ -277,6 +277,41 @@ final class EntityChecks {
         same(new ItemStack(Material.STONE, 5), alice.getInventory().getItem(3));
     }
 
+    /** Plugins read hundreds of values of each mob beside the server. */
+    public static void otherThreadsAskOnceInATick() throws InterruptedException {
+        Cow cow = world().spawn(place(), Cow.class);
+        List<Integer> ops = core.record();
+        elsewhere(() -> {
+            for (int i = 0; i < 1000; i++) {
+                holds(cow.isValid() && cow.isAdult() && !cow.isInsideVehicle(), "it lives");
+                same(world(), cow.getWorld());
+                same(20.0, cow.getHealth());
+                same(10.0, cow.getLocation().getX());
+            }
+            holds(ops.size() < 3000, ops.size() + " questions about one cow"); // without a memory there are 7000
+            cow.setHealth(4);
+            same(4.0, cow.getHealth());
+            cow.setGlowing(true);
+            holds(cow.isGlowing(), "it sees what it has done");
+        });
+    }
+
+    /** What leaves with its chunk was healthy. */
+    public static void whoIsUnloadedKeepsItsHealth() {
+        Cow cow = world().spawn(place(), Cow.class);
+        cow.setHealth(7);
+        core.unload(cow.getEntityId());
+        holds(!cow.isValid(), "gone");
+        same(7.0, cow.getHealth());
+        same(20.0, cow.getMaxHealth());
+        Cow killed = world().spawn(place(), Cow.class);
+        core.kill(killed.getEntityId());
+        same(0.0, killed.getHealth());
+        same(20.0, killed.getMaxHealth());
+        same(20.0, killed.getAttribute(Attribute.MAX_HEALTH).getValue());
+        killed.getAttribute(Attribute.MAX_HEALTH).setBaseValue(4); // does nothing
+    }
+
     /** What has died shows its last state, and nothing can be done to it. */
     public static void theDeadStayAsTheyWere() {
         Cow cow = world().spawn(place(), Cow.class);

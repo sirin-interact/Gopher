@@ -269,8 +269,8 @@ public final class HostProcess implements Calls {
     }
 
     @Override
-    public void entityGone(int entity, Why why, EntityInfo last) {
-        settled(() -> live.entityGone(entity, why, last));
+    public void entityGone(int entity, Why why, EntityInfo last, double health, double maxHealth) {
+        settled(() -> live.entityGone(entity, why, last, health, maxHealth));
     }
 
     @Override

@@ -280,7 +280,7 @@ func TestCallsAndNotes(t *testing.T) {
 	player := plugapi.PlayerInfo{Name: "Gopher", Base: plugapi.EntityInfo{UUID: [16]byte{0: 0xab}}, Profile: plugapi.Profile{Props: []plugapi.Prop{{Name: "textures", Value: "xyz"}}}}
 	for _, err := range []error{
 		api.WorldAdded(info), api.WorldRemoved(3), api.PlayerAdded(player), api.Done(1<<40, true),
-		api.EntityGone(9, plugapi.WhyQuit, plugapi.EntityInfo{At: plugapi.Loc{X: 1.5}}),
+		api.EntityGone(9, plugapi.WhyQuit, plugapi.EntityInfo{At: plugapi.Loc{X: 1.5}}, 7, 20),
 	} {
 		if err != nil {
 			t.Fatal(err)
@@ -296,7 +296,7 @@ func TestCallsAndNotes(t *testing.T) {
 		t.Fatal(under, err)
 	}
 	want := "WorldInfo[w=1, key=minecraft:overworld, name=world, uuid=00000000-0000-0000-0000-000000000009, env=0, minY=-64, maxY=320, seed=-5, sea=63];" +
-		"world gone 3;player Gopher ab000000-0000-0000-0000-000000000000 xyz;done 1099511627776 true;gone 9 QUIT 1.5;"
+		"world gone 3;player Gopher ab000000-0000-0000-0000-000000000000 xyz;done 1099511627776 true;gone 9 QUIT 1.5 7.0 20.0;"
 	if got := j.ask("notes"); got != want {
 		t.Fatalf("\n%s\n%s", got, want)
 	}

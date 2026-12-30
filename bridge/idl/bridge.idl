@@ -164,7 +164,8 @@ call 870 signCommand(p player, block pos, front bool, line str) -> opt<str>;
 call 9 worldAdded(info WorldInfo);
 call 10 worldRemoved(w world);
 note 11 playerAdded(info PlayerInfo);
-note 12 entityGone(id entity, why Why, last EntityInfo);
+// health and maxHealth are 0 for what never lived.
+note 12 entityGone(id entity, why Why, last EntityInfo, health f64, maxHealth f64);
 note 13 done(token i64, ok bool);
 note 14 dump();
 note 15 opChanged(id uuid, on bool);

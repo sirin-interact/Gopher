@@ -66,6 +66,8 @@ type gone struct {
 	id   int32
 	why  Why
 	last EntityInfo
+
+	health, maxHealth float64
 }
 
 // host is a plugin host whose plugins are functions of the test. What the core tells it is kept in order.
@@ -166,9 +168,9 @@ func (h *host) PlayerAdded(p PlayerInfo) error {
 	return h.lost
 }
 
-func (h *host) EntityGone(id int32, why Why, last EntityInfo) error {
+func (h *host) EntityGone(id int32, why Why, last EntityInfo, health, maxHealth float64) error {
 	if h.lost == nil {
-		h.gone = append(h.gone, gone{id, why, last})
+		h.gone = append(h.gone, gone{id, why, last, health, maxHealth})
 		h.note("gone %v", why)
 	}
 	return h.lost

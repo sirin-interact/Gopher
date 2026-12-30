@@ -5,6 +5,7 @@ import com.destroystokyo.paper.entity.TargetEntityInfo;
 import gopher.boot.HostContext;
 import gopher.gen.AttrState;
 import gopher.gen.EffectFlag;
+import gopher.gen.EntityInfo;
 import gopher.gen.Flag;
 import gopher.gen.Num;
 import gopher.live.FieldTable;
@@ -66,8 +67,25 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
     private static final Key USUAL_STYLE = Key.key("minecraft", "default");
 
     private volatile HostEquipment equipment;
+    private double lastHealth;
+    private double lastMaxHealth;
 
     // ---- health ----
+
+    /** Whoever leaves with its chunk keeps its health. */
+    final void ended(double health, double maxHealth) {
+        lastHealth = health;
+        lastMaxHealth = maxHealth;
+    }
+
+    @Override
+    protected double lastNumber(Num what, EntityInfo last) {
+        return switch (what) {
+            case HEALTH -> lastHealth;
+            case MAXHEALTH -> lastMaxHealth;
+            default -> super.lastNumber(what, last);
+        };
+    }
 
     @Override
     public double getHealth() {
@@ -344,14 +362,20 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
             change(core -> core.entitySetAttribute(getEntityId(), number, Double.NaN));
             state = ask(id -> Live.core().entityAttribute(id, number));
         }
+        Double usual = AttributeValues.usual(getType().getKey(), attribute);
         if (state == null) {
-            return null;
+            return isGone() ? former(attribute, usual) : null;
         }
-        AttributeInstance usual = AttributeValues.defaults(getType().getKey()).getAttribute(attribute);
-        HostAttribute instance = AttributeValues.of(attribute, usual == null ? state.base() : usual.getBaseValue(),
+        HostAttribute instance = AttributeValues.of(attribute, usual == null ? state.base() : usual,
                 changed -> store(number, changed.store()));
         instance.load(state);
         return instance;
+    }
+
+    /** Plugins divide the health of who has just died or left by the most that it had. */
+    private AttributeInstance former(Attribute attribute, Double usual) {
+        Double base = attribute == Attribute.MAX_HEALTH && lastMaxHealth > 0 ? Double.valueOf(lastMaxHealth) : usual;
+        return base == null ? null : AttributeValues.of(attribute, base, changed -> {});
     }
 
     private void store(int attribute, AttrState state) {

@@ -26,6 +26,7 @@ import gopher.value.persistent.DataContainer;
 import gopher.value.text.Texts;
 import io.papermc.paper.entity.TeleportFlag;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -71,6 +72,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     private static final int MAX_FIRE_TICKS = 20;
     private static final int TICKS_TO_FREEZE = 140;
     private static final double TINY = 1e-7;
+    private static final long LONGEST_GLANCE = 50_000_000;
 
     private volatile int id;
     /** What getHandle returns. Only plugins that use server internals set it. */
@@ -85,6 +87,42 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     private DataContainer data;
     private EntityDamageEvent lastDamage;
     private volatile EntityTasks tasks;
+    private volatile Glance glance;
+
+    /**
+     * What other threads have read in this tick. The server goes on beside them, so they cannot tell a new answer from one that is a
+     * moment old, and plugins that look at thousands of entities do not have to wait for each number.
+     */
+    private static final class Glance {
+        private final int tick = Live.tick();
+        private final long end = System.nanoTime() + LONGEST_GLANCE;
+        private final double[] numbers = new double[Num.values().length];
+        private EntityInfo info;
+
+        Glance() {
+            Arrays.fill(numbers, Double.NaN);
+        }
+
+        boolean isOver() {
+            return tick != Live.tick() || System.nanoTime() - end > 0;
+        }
+
+        synchronized EntityInfo info() {
+            return info;
+        }
+
+        synchronized void info(EntityInfo now) {
+            info = now;
+        }
+
+        synchronized double number(Num what) {
+            return numbers[what.ordinal()];
+        }
+
+        synchronized void number(Num what, double now) {
+            numbers[what.ordinal()] = now;
+        }
+    }
 
     protected final void describe(EntityInfo info, EntityType type) {
         id = info.id();
@@ -153,6 +191,19 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     // ---- access to the core ----
 
+    /** Null for the server thread, which sees every change at once. */
+    private Glance glance() {
+        if (Live.onServerThread()) {
+            return null;
+        }
+        Glance now = glance;
+        if (now == null || now.isOver()) {
+            now = new Glance();
+            glance = now;
+        }
+        return now;
+    }
+
     /**
      * Runs an op about the entity. The answer is null when there is no such entity any more, or when the core does not
      * know such a thing yet. The number is asked for again when it has changed under way.
@@ -178,8 +229,19 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     /** Everything that the core tells about any entity, in one answer. */
     public final EntityInfo info() {
-        EntityInfo now = ask(Live.core()::entityInfo);
-        return now == null ? lastSeen() : now;
+        Glance seen = last == null ? glance() : null;
+        EntityInfo now = seen == null ? null : seen.info();
+        if (now != null) {
+            return now;
+        }
+        now = ask(Live.core()::entityInfo);
+        if (now == null) {
+            return lastSeen();
+        }
+        if (seen != null) {
+            seen.info(now);
+        }
+        return now;
     }
 
     /**
@@ -201,16 +263,30 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     }
 
     final Loc place() {
+        if (last == null && !Live.onServerThread()) {
+            return info().at();
+        }
         Loc now = ask(Live.core()::entityLoc);
         return now == null ? lastSeen().at() : now;
     }
 
     /** The number, or 0 when entities of this kind have none. */
     public final double number(Num what) {
+        Glance seen = last == null ? glance() : null;
+        if (seen != null) {
+            double known = what == Num.FLAGS ? Integer.toUnsignedLong(info().flags()) : seen.number(what);
+            if (!Double.isNaN(known)) {
+                return known;
+            }
+        }
         while (last == null) {
             int now = id;
             try {
-                return Live.core().entityGetNumber(now, what.ordinal());
+                double answer = Live.core().entityGetNumber(now, what.ordinal());
+                if (seen != null) {
+                    seen.number(what, answer);
+                }
+                return answer;
             } catch (OpException e) {
                 if (e.code == Err.ARGUMENT) {
                     return 0;
@@ -239,6 +315,15 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
      * thing yet.
      */
     public final void change(Consumer<Core> op) {
+        glance = null;
+        try {
+            apply(op);
+        } finally {
+            glance = null; // somebody may have looked meanwhile
+        }
+    }
+
+    private void apply(Consumer<Core> op) {
         while (last == null) {
             int now = id;
             try {
@@ -294,7 +379,9 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     /** Lets the entity do something at once. The answer is an empty compound for nothing. */
     public final Object order(String what, Object value) {
         byte[] written = NbtWriter.network(value);
+        glance = null;
         byte[] answer = ask(now -> Live.core().entityOrder(now, what, written));
+        glance = null;
         return answer == null ? Compound.EMPTY : NbtReader.network(answer);
     }
 
