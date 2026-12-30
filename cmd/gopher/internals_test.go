@@ -413,6 +413,12 @@ func testSnooping(t *testing.T, version string) {
 		b.Close()
 	}
 	e.says("Nobody is stuck")
+	first, _ := e.enter("Carl")
+	carl, _ := e.enter("Carl") // instead of the first
+	<-first.Done()
+	e.command("kick Carl")
+	<-carl.Done()
+	e.says("Remembers Carl")
 	if complaint := regexp.MustCompile(`(?:WARN|ERROR)\]: \[SnoopPlugin\].*`).FindString(e.output()); complaint != "" {
 		t.Error(complaint)
 	}
