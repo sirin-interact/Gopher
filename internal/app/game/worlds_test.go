@@ -718,6 +718,42 @@ func TestNobodyLivesInAClosedWorld(t *testing.T) {
 	})
 }
 
+// TestNobodyLeavesAWorldThatIsSaved has a plugin that sends everybody home when it hears that somebody goes with a world. All are in the files
+// of that world by then.
+func TestNobodyLeavesAWorldThatIsSaved(t *testing.T) {
+	d := newDisk(testData())
+	worlds := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	h := &host{own: "greet"}
+	r := startWithHost(t, d, h, func(o *Options) { o.Levels = worlds })
+	l := r.create(arena(stoneFloor))
+	cow := r.disk.data.ID("minecraft:entity_type", "minecraft:cow")
+	var cows []int32
+	heard := 0
+	h.On(event.KindEntityLeaves, func(event.Event) {
+		heard++
+		for _, id := range cows {
+			if ok, _ := h.core.EntityTeleport(id, plugapi.Loc{X: 8, Y: 5, Z: 8}, "PLUGIN", 0); ok {
+				t.Error("a cow is in the files and goes home")
+			}
+		}
+	})
+	r.do(func() {
+		for x := range 3 {
+			id, err := h.core.WorldSpawn(plugapi.Loc{W: int32(l.Index), X: float64(x)*20 + 8, Y: 11, Z: 8}, int32(cow), nil, "CUSTOM")
+			if err != nil {
+				t.Fatal(err)
+			}
+			cows = append(cows, id)
+		}
+		if ok, err := h.core.WorldUnload(int32(l.Index), true); !ok || err != nil {
+			t.Fatalf("the world stays: %v, %v", ok, err)
+		}
+		if n := r.main().level.Ents.(*entity.Index).Count(cow); n != 0 || heard != 3 {
+			t.Errorf("%d cows are at home, %d have left", n, heard)
+		}
+	})
+}
+
 // TestNobodyIsHeldByWhatIsFarAway has a plugin that lets a player ride and sends it elsewhere when the player is just about to go.
 func TestNobodyIsHeldByWhatIsFarAway(t *testing.T) {
 	d := newDisk(testData())

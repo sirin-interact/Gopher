@@ -65,18 +65,28 @@ func (s *Service) unload(at spot) {
 		return
 	}
 	discard := c.column.Status == world.Full && !s.opt.Listener.ChunkUnloading(lv.Level, c.pos, changed) && changed
-	if c.loads > 0 {
-		return // a plugin wants to keep it
+	if c.state != loaded || c.loads > 0 {
+		return // a plugin has closed the world, or wants to keep the chunk
 	}
-	if !discard && s.changed(lv, c) { // also by a handler
-		s.save(lv, c)
+	s.leaving = lv
+	mobs := s.opt.Entities.Unload(lv.Level, c.pos)
+	s.leaving = nil
+	if !discard && c.column.Status == world.Full && (c.column.Dirty || c.mobs || len(mobs) > 0) { // also by a handler
+		s.write(lv, c, mobs)
 	}
 	s.evict(lv, c)
+	switch {
+	case c.loads == 0:
+	case c.state == leaving: // somebody has asked for it while its entities left
+		s.writes.hasten(c.last, usual)
+	default:
+		lv.chunks[c.pos] = c
+		s.start(lv, c, 0, nil)
+	}
 }
 
-// evict takes a chunk out of the world. A newer image than the one on the disk keeps its place.
+// evict takes a chunk without entities out of the world. A newer image than the one on the disk keeps its place.
 func (s *Service) evict(lv *level, c *chunk) {
-	s.opt.Entities.Unload(lv.Level, c.pos)
 	lv.settle(c, false)
 	last := lv.loaded[len(lv.loaded)-1]
 	lv.loaded[c.index], last.index = last, c.index

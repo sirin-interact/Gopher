@@ -271,9 +271,13 @@ func (h herds) Freeze(l *tick.Level, p geom.ChunkPos) (list []*nbt.Compound) {
 	return list
 }
 
-func (h herds) Unload(l *tick.Level, p geom.ChunkPos) {
+func (h herds) Unload(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
+	list := h.Freeze(l, p)
 	h.each(l, p, func(e *entity.Entity) { l.Ents.Remove(e.ID, entity.Unloaded) })
+	return list
 }
+
+func (h herds) Hold(*tick.Level, bool) {}
 
 // masonry changes blocks and asks the plugins about the neighbours, as far as the tests need it.
 type masonry struct {
