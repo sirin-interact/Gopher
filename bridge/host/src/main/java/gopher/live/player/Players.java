@@ -50,7 +50,8 @@ public final class Players {
     /** A retained view stays live, while each traversal sees one join order. */
     private final List<Player> order = new CopyOnWriteArrayList<>();
     private final Collection<Player> view = Collections.unmodifiableCollection(order);
-    private final PlayerReads reads = new PlayerReads();
+    private final PlayerReads<PlayerNumbers> numbers = new PlayerReads<>(ids -> Live.core().serverPlayerNumbers(ids));
+    private final PlayerReads<Loc> places = new PlayerReads<>(ids -> Live.core().serverPlayerPlaces(ids));
 
     /** Permission plugins look for the field perm in the class of humans. */
     public static void install(Synthesizer synthesizer) {
@@ -120,7 +121,7 @@ public final class Players {
         byName.put(player.getName().toLowerCase(Locale.ROOT), player);
         player.listedBy = this;
         order.add(player);
-        reads.changed();
+        membersChanged();
         roster = null;
         Live.entities().hideUnseenFrom(player);
         return player;
@@ -141,7 +142,7 @@ public final class Players {
         if (player != null) {
             player.listedBy = null;
             order.removeIf(member -> member == player);
-            reads.changed();
+            membersChanged();
             roster = null;
             byUuid.remove(player.getUniqueId(), player);
             byName.remove(player.getName().toLowerCase(Locale.ROOT), player);
@@ -149,8 +150,18 @@ public final class Players {
         }
     }
 
+    private void membersChanged() {
+        numbers.changed();
+        places.changed();
+    }
+
     PlayerNumbers numbers(HostPlayer player) {
-        return reads.of(player, order);
+        PlayerNumbers row = numbers.of(player, order);
+        return row != null && row.id() == player.getEntityId() ? row : null;
+    }
+
+    Loc place(HostPlayer player) {
+        return places.of(player, order);
     }
 
     public Collection<Player> online() {
