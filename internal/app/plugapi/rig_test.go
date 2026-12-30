@@ -714,6 +714,9 @@ func newRig(t testing.TB) *rig {
 		Screen: func(p *entities.Player) *container.Screen { return r.people[p.ID].screen },
 		Level:  func() *port.LevelInfo { return r.info }, Worlds: &atlas{rig: r, values: map[*tick.Level]*nbt.Compound{}}, Sea: func(*tick.Level) int32 { return 63 }, Players: r.disk, Access: lists, OpLevel: 4,
 		Known: func(who string) (port.Profile, bool) {
+			if who == "Stranger" {
+				return port.Profile{ID: idFor(who), Name: who}, true
+			}
 			known := port.Profile{ID: idFor("Alex"), Name: "Alex"}
 			return known, strings.EqualFold(who, known.Name) || who == dashed(known.ID)
 		},

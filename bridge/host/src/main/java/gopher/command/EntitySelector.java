@@ -49,6 +49,8 @@ final class EntitySelector {
     private String name;
     private boolean self;
     private boolean playersOnly;
+    /** Whether there has to be somebody. A list may be empty. */
+    private boolean single;
     private Range<Double> distance;
     private Order order = Order.ARBITRARY;
     private int limit = Integer.MAX_VALUE;
@@ -81,6 +83,7 @@ final class EntitySelector {
             throw HostArgument.error(reader, "argument.player.entities");
         }
         selector.playersOnly |= (flags & PLAYERS) != 0;
+        selector.single = (flags & SINGLE) != 0;
         return selector;
     }
 
@@ -184,23 +187,34 @@ final class EntitySelector {
                 players.add(player);
             }
         }
-        if (players.isEmpty() && name != null) {
-            throw HostArgument.error("argument.entity.notfound.player");
+        if (players.isEmpty() && single) {
+            throw nobody();
         }
         return players;
     }
 
+    static CommandSyntaxException nobody() {
+        return HostArgument.error("argument.entity.notfound.player");
+    }
+
+    static boolean isAllowed(CommandSender sender) {
+        return !(sender instanceof Player) || sender.hasPermission(PERMISSION);
+    }
+
     List<Entity> entities(CommandSourceStack source) throws CommandSyntaxException {
+        List<Entity> found = find(source);
+        if (found.isEmpty() && single) {
+            throw playersOnly ? nobody() : HostArgument.error("argument.entity.notfound.entity");
+        }
+        return found;
+    }
+
+    private List<Entity> find(CommandSourceStack source) throws CommandSyntaxException {
         if (name != null) {
             Entity named = named();
-            if (named == null) {
-                throw HostArgument.error(playersOnly
-                        ? "argument.entity.notfound.player" : "argument.entity.notfound.entity");
-            }
-            return List.of(named);
+            return named == null ? List.of() : List.of(named);
         }
-        CommandSender sender = source.getSender();
-        if (sender instanceof Player && !sender.hasPermission(PERMISSION)) {
+        if (!isAllowed(source.getSender())) {
             throw HostArgument.error("argument.entity.selector.not_allowed");
         }
         Location origin = source.getLocation();

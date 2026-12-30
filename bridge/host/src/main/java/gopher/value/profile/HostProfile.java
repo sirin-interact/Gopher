@@ -27,6 +27,11 @@ public abstract class HostProfile implements PlayerProfile {
         properties.forEach(this::setProperty);
     }
 
+    /** Takes over everything that another one knows. */
+    public void copy(PlayerProfile other) {
+        fill(other.getId(), other.getName(), other.getProperties());
+    }
+
     @Override
     public UUID getUniqueId() {
         return id;

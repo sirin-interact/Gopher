@@ -2,11 +2,13 @@ package container
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -60,7 +62,7 @@ func TestJukebox(t *testing.T) {
 	}
 	again := NewJukebox(p.c)
 	again.Read(saved)
-	if begins, _ := again.Tick(); begins != registry.None || !again.Playing() || again.ticks != 11 {
+	if begins, _ := again.Tick(); begins != registry.None || !again.Playing() || again.ticks != 12 {
 		t.Errorf("a saved song goes on at %d", again.ticks)
 	}
 	long := compound()
@@ -100,5 +102,67 @@ func TestWaitingSongBeginsAfterLoading(t *testing.T) {
 	j = reload(j)
 	if begins, _ := j.Tick(); begins != registry.None || !j.Playing() {
 		t.Error("a song that has just begun begins again")
+	}
+}
+
+func TestPlaylist(t *testing.T) {
+	const thirteen, cat = 0, 1
+	p := newTest(t)
+	first := p.of("music_disc_13", 1)
+	second := p.c.With(first, p.c.Types.JukeboxPlayable, "minecraft:cat")
+	unknown := p.c.With(first, p.c.Types.JukeboxPlayable, "plugin:unknown")
+	stone, none := p.of("stone", 1), item.Stack{}
+	list, j := inventory.New(p.c, 5), NewJukebox(p.c)
+	begins := func(want registry.ID, after int) {
+		t.Helper()
+		for n := 1; n <= after; n++ {
+			j.Playlist = list
+			if song, _ := j.Tick(); song != registry.None && n < after || n == after && song != want {
+				t.Fatalf("song %d begins after %d ticks, not %d after %d", song, n, want, after)
+			}
+		}
+	}
+	holds := func(slot int32, record item.Stack, above ...item.Stack) {
+		t.Helper()
+		saved := compound()
+		if j.Write(saved); !item.Same(j.Slots.Get(0), record) || !slices.EqualFunc(list.All(), above, item.Same) {
+			t.Errorf("the jukebox saves %s below %+v", nbt.Format(saved), list.All())
+		}
+		if n, ok := saved.Get(playlistSlot); ok != (slot >= 0) || ok && n != slot {
+			t.Errorf("the record comes from slot %v, not %d", n, slot)
+		}
+		j = NewJukebox(p.c)
+		if j.Read(saved); saved.Len() != 0 {
+			t.Errorf("%s stays", nbt.Format(saved))
+		}
+	}
+	begins(registry.None, 3)
+	list.Set(1, stone)
+	list.Set(2, first)
+	list.Set(4, second)
+	begins(thirteen, 1)
+	begins(cat, 31+songPause+1)
+	holds(4, second, none, stone, none, none, first)
+	begins(cat, 1) // loaded before its first tick
+	begins(thirteen, 40+songPause)
+	holds(4, first, none, stone, none, none, second)
+	list.Take(4, 1)
+	begins(thirteen, 1)
+	begins(thirteen, 31+songPause) // alone
+	holds(-1, first, none, stone, none, none, none)
+	list.Set(3, unknown)
+	begins(thirteen, 1)
+	begins(registry.None, 31+songPause)
+	holds(3, unknown, none, stone, none, first, none)
+	begins(thirteen, 1)
+	j.Slots.Set(0, stone)
+	begins(registry.None, 100)
+	holds(3, stone, none, stone, none, unknown, none)
+	for _, slot := range []int32{math.MinInt32, math.MaxInt32} {
+		j = NewJukebox(p.c)
+		j.Read(compound(playlistSlot, slot))
+		list.Set(3, first)
+		begins(thirteen, 1)
+		holds(3, first, none, stone, none, none, none)
 	}
 }

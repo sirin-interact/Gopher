@@ -194,8 +194,14 @@ func (s *Entities) tug(r *room, t *lead) {
 		}
 		return
 	}
+	if t.holder != nil && t.holder.Removed == entity.Unloaded {
+		t.holder, t.waits = nil, 0 // it comes back with its chunk
+	}
 	if t.holder == nil {
 		if s.findHolder(r, t); t.holder == nil {
+			if !r.surrounded(blockAt(e.Body.Pos)) {
+				return
+			}
 			if t.waits++; t.waits > leadWaits {
 				s.untie(r, e, drops)
 			}
@@ -234,6 +240,19 @@ func (s *Entities) tug(r *room, t *lead) {
 	if l := LivingOf(e); l != nil && d.Y >= leadLiftsAt {
 		l.Fallen = 0
 	}
+}
+
+// surrounded reports whether all chunks around a place are there, so that everybody shows up who is near.
+func (r *room) surrounded(at geom.BlockPos) bool {
+	mid := at.Chunk()
+	for x := mid.X - 1; x <= mid.X+1; x++ {
+		for z := mid.Z - 1; z <= mid.Z+1; z++ {
+			if r.Blocks.Column(geom.ChunkPos{X: x, Z: z}) == nil {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // drag moves a being along that has no will of its own, and does not fall or walk either.

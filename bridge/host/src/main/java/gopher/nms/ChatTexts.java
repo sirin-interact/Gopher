@@ -2,6 +2,7 @@ package gopher.nms;
 
 import gopher.value.text.Texts;
 import java.lang.reflect.Array;
+import java.util.List;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 
@@ -15,16 +16,14 @@ public final class ChatTexts {
     }
 
     public static Object[] lines(String text, boolean together) {
-        String[] lines = text == null ? new String[] {""} : together ? new String[] {text} : text.split("\n", -1);
-        Object[] result = (Object[]) Array.newInstance(Official.type("network.chat.Component"), lines.length);
-        for (int i = 0; i < lines.length; i++) {
-            result[i] = one(lines[i]);
-        }
-        return result;
+        String known = text == null ? "" : text;
+        List<Component> lines = together ? List.of(Texts.fromLegacy(known)) : Texts.linesOfLegacy(known);
+        return lines.stream().map(Bridges::toOfficial)
+                .toArray(length -> (Object[]) Array.newInstance(Official.type("network.chat.Component"), length));
     }
 
     public static Object one(String text) {
-        return Bridges.toOfficial(Texts.fromLegacy(text == null ? "" : text));
+        return Bridges.toOfficial(Texts.lineOfLegacy(text == null ? "" : text));
     }
 
     /** The first line, or all of them in one text. */

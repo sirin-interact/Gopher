@@ -87,6 +87,9 @@ public final class RemovedMembers {
             Map.entry("org/bukkit/material/MaterialData.toItemStack(I)", "materialDataItem"),
             Map.entry("org/bukkit/material/MaterialData.toItemStack()", "materialDataItem"));
 
+    /** The same for all others, who do not know about the old materials. */
+    private static final Map<String, String> PRESENT_REPLACEMENTS = Map.of(MATERIAL + ".values()", "presentMaterials");
+
     /**
      * Old constructors of ItemStack, by parameters, to a method that makes such an item. The new object then copies it.
      */
@@ -133,7 +136,7 @@ public final class RemovedMembers {
 
     static Replacement find(String owner, String name, String parameters, boolean legacyPlugin) {
         String member = owner + '.' + name + parameters;
-        String method = legacyPlugin ? LEGACY_REPLACEMENTS.get(member) : null;
+        String method = (legacyPlugin ? LEGACY_REPLACEMENTS : PRESENT_REPLACEMENTS).get(member);
         method = method == null ? REPLACEMENTS.get(member) : method;
         if (method == null) {
             return null;
@@ -141,6 +144,16 @@ public final class RemovedMembers {
         MethodTypeDesc onStatic = TYPES.get(method + parameters);
         MethodTypeDesc onReceiver = TYPES.get(method + "(L" + owner + ";" + parameters.substring(1));
         return new Replacement(method, onStatic == null ? onReceiver : onStatic);
+    }
+
+    /** Whether the member exists, but has another meaning for plugins from after 1.13. */
+    static boolean differsToday(String owner, String name, String parameters) {
+        return PRESENT_REPLACEMENTS.containsKey(owner + '.' + name + parameters);
+    }
+
+    /** Many plugins go through all materials, and the old ones have neither keys nor blocks. */
+    public static Material[] presentMaterials() {
+        return LegacyMaterials.PRESENT.clone();
     }
 
     static Replacement itemFactory(String parameters) {

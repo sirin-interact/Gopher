@@ -5,6 +5,7 @@ import gopher.gen.MapInfo;
 import gopher.link.Region;
 import gopher.live.Lent;
 import gopher.live.Live;
+import gopher.live.player.HostHuman;
 import gopher.live.player.HostPlayer;
 import gopher.live.map.HostMapView;
 import gopher.relink.SpigotNames;
@@ -241,6 +242,20 @@ public final class Internals {
     public static void leaving(HostPlayer player) {
         if (current != null && player.window() != null) {
             Menus.leave(player);
+        }
+    }
+
+    /** Somebody looks at another window, or at none when the number is zero. */
+    public static void windowChanged(HostHuman player, int number) {
+        if (current != null && player.official() != null && areReady()) {
+            Menus.follow(player.official(), player, number);
+        }
+    }
+
+    /** Runs something once more when packets of a plugin, such as a new title for the window, may arrive behind it. */
+    public static void afterPackets(HostPlayer player, Runnable work) {
+        if (areReady()) {
+            hollow().connections().afterPackets(player.getUniqueId(), work);
         }
     }
 

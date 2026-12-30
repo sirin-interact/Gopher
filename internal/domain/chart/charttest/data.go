@@ -46,7 +46,7 @@ func New() *registry.Data {
 	itemtest.Tag(d, "minecraft:item", "map_invisibility_equipment", "carved_pumpkin")
 	names := []string{"air", "stone", "grass_block", "glass", "water", "coral", "bedrock", "dirt", "red_banner"}
 	itemtest.Registry(d, "minecraft:block", names)
-	itemtest.Registry(d, "minecraft:map_decoration_type", []string{"player", "frame", "player_off_map", "player_off_limits", "red_x", "banner_red"})
+	itemtest.Registry(d, "minecraft:map_decoration_type", []string{"player", "frame", "player_off_map", "player_off_limits", "red_x", "banner_red", "mansion"})
 	itemtest.Registry(d, "minecraft:dimension_type", []string{"open", "roofed"}, nbt.NewCompound(), nbt.NewCompound().PutBool("has_ceiling", true))
 	d.BiomeSize = 64
 	d.Fluids = []registry.FluidState{{}, {Fluid: 1, Amount: 8, Source: true, Block: Water}}

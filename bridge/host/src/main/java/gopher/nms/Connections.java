@@ -195,6 +195,13 @@ public final class Connections implements PacketPort.Receiver {
         }
     }
 
+    void afterPackets(UUID player, Runnable work) {
+        PlayerConnection connection = players.get(player);
+        if (connection != null) {
+            connection.afterPackets(work);
+        }
+    }
+
     /** Where the packets of a player wait when a plugin takes the one that it has just got to the server thread. */
     Turn turn() {
         PlayerConnection connection = loop.inEventLoop() ? sending : null;

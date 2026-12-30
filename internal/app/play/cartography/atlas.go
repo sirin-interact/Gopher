@@ -298,17 +298,34 @@ func (a *Atlas) Item(m *chart.Map) item.Stack {
 	return a.opt.Items.With(item.Stack{Item: a.filled, Count: 1}, a.opt.Items.Types.MapID, m.ID)
 }
 
-// Grows reports whether a map can show more land: it is not locked, has not the largest scale and leads to no treasure.
-func (a *Atlas) Grows(st item.Stack) bool {
-	m := a.Of(st)
-	return m != nil && !m.Locked && m.Scale < chart.Coarse && m.Quest == nil && !a.leads(st)
+// landmarks are the marks that keep a map from growing in a crafting grid before 26.3. Buried treasure is none of them.
+var landmarks = map[string]bool{
+	"minecraft:mansion": true, "minecraft:monument": true, "minecraft:jungle_temple": true, "minecraft:swamp_hut": true, "minecraft:trial_chambers": true,
+	"minecraft:village_desert": true, "minecraft:village_plains": true, "minecraft:village_savanna": true, "minecraft:village_snowy": true, "minecraft:village_taiga": true,
 }
 
-// leads reports whether an item has a mark of its own, as maps to treasures do.
-func (a *Atlas) leads(st item.Stack) bool {
-	v, _ := a.opt.Items.Get(st, a.opt.Items.Types.MapDecorations)
-	c, _ := v.(*nbt.Compound)
-	return c.Len() > 0
+// Grows reports whether a map can show more land in a crafting grid: it is not locked, has not the largest scale and shows no landmark.
+func (a *Atlas) Grows(st item.Stack) bool {
+	m := a.Of(st)
+	if m == nil || m.Locked || m.Scale >= chart.Coarse || m.Quest != nil && !m.Quest.Done {
+		return false
+	}
+	if _, known := a.opt.Data.TagsOf("minecraft:item")["minecraft:extendable_maps"]; known {
+		return true // for the recipe asks for this tag, and maps to landmarks are other items
+	}
+	if m.Quest != nil && landmarks[item.Canonical(string(m.Quest.Decoration))] {
+		return false
+	}
+	s := a.sheet(m.ID)
+	for _, marks := range s.extra { // those of the item itself count once somebody has carried it
+		for _, v := range marks.All() {
+			mark, _ := v.(*nbt.Compound)
+			if name, _ := mark.String("type"); landmarks[item.Canonical(name)] && len(a.placed(s, nil, v)) > 0 {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // Known returns a map that is in memory already. One that is not will be there a little later.

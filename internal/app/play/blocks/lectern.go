@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 )
 
@@ -22,6 +23,7 @@ func useLecternWith(l *level, p pos, s state, c *Click) result {
 		c.By.Give(book)
 	}
 	l.sound(p, l.b.soundNamed("minecraft:item.book.put"), 1, 1, 0)
+	l.noiseAt(noise.BlockChange, p, c.By.Body(), s)
 	return done
 }
 
@@ -35,6 +37,9 @@ func useLectern(l *level, p pos, s state, c *Click) result {
 
 // runLectern gives a short signal after a page was turned. Pages turned while it lasts give no other one.
 func runLectern(l *level, p pos, s state, e blockEntity) {
+	if d := l.peek(p); d != nil && l.b.table.Is(s, block.HasBook) && d.Machine.Working() == 0 { // somebody took the book
+		l.noiseAt(noise.BlockChange, p, nil, s)
+	}
 	if !l.work(p, s, e).Power {
 		return
 	}

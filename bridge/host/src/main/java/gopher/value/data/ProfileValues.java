@@ -145,8 +145,7 @@ public final class ProfileValues {
     }
 
     static ResolvableProfile of(PlayerProfile profile) {
-        String component = "minecraft:profile";
-        return (ResolvableProfile) ValueObjects.create(ResolvableProfile.class,
-                DataComponents.toStored(component, StoredProfiles.stored(profile)), null);
+        return (ResolvableProfile) ValueObjects.create(
+                ResolvableProfile.class, DataComponents.toStored("minecraft:profile", profile), null);
     }
 }

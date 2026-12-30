@@ -4,8 +4,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 var (
@@ -23,9 +25,24 @@ func newJukebox(c *item.Catalog) *jukebox {
 	return &jukebox{Jukebox: j, reach: reachOf(j.Reach)}
 }
 
+// turnOf returns the slot of its playlist that gave a jukebox the record, or -1. It is false for other block entities.
+func turnOf(e *world.BlockEntity) (slot int, ok bool) {
+	if e != nil {
+		if d, _ := e.Data.(*blocks.Storage); d != nil {
+			if j, _ := d.Machine.(*jukebox); j != nil {
+				return j.Turn(), true
+			}
+		}
+	}
+	return -1, false
+}
+
 func (j *jukebox) Inventory() blocks.Inventory        { return j.Slots }
 func (j *jukebox) Reach(side geom.Face) []blocks.Port { return j.reach[side] }
 func (*jukebox) Experience() int32                    { return 0 }
+
+// Queue makes a playlist of the content of another container.
+func (j *jukebox) Queue(list blocks.Inventory) { j.Playlist, _ = list.(*inventory.Inventory) }
 
 func (j *jukebox) Tick() blocks.Work {
 	was := j.Playing()

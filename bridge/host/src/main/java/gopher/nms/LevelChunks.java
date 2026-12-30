@@ -84,6 +84,8 @@ public final class LevelChunks {
         if (known == null) {
             Object made = create(CHUNK, Internals.hollow().levels().of(world), create(type("world.level.ChunkPos"), x, z));
             set(made, "lentWorld", world);
+            set(made, "locX", x);
+            set(made, "locZ", z);
             set(made, "isLightCorrect", true);
             known = CHUNKS.asMap().putIfAbsent(spot, made);
             known = known == null ? made : known;

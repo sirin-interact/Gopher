@@ -10,7 +10,10 @@ import static gopher.value.Check.same;
 
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.RootCommandNode;
 import gopher.gen.Events;
@@ -21,6 +24,8 @@ import gopher.synth.Missing;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.argument.ArgumentTypes;
+import io.papermc.paper.command.brigadier.argument.resolvers.ArgumentResolver;
 import io.papermc.paper.connection.PlayerGameConnection;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
@@ -34,6 +39,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.locks.LockSupport;
@@ -42,10 +48,13 @@ import java.util.regex.Pattern;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.chat.ChatType;
 import net.kyori.adventure.chat.SignedMessage;
+import net.kyori.adventure.identity.Identity;
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.permission.PermissionChecker;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickCallback;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.util.TriState;
 import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.BanEntry;
 import org.bukkit.BanList;
@@ -62,6 +71,7 @@ import org.bukkit.boss.BarStyle;
 import org.bukkit.command.BlockCommandSender;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.RemoteConsoleCommandSender;
+import org.bukkit.craftbukkit.command.VanillaCommandWrapper;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -102,12 +112,52 @@ final class PlayerChecks {
         int since = core.sent().size();
         alice.sendMessage(Component.text("hello", NamedTextColor.RED));
         alice.sendMessage("\u00a7aold colours");
+        alice.sendMessage("\u00a7btwo\nlines");
         alice.sendActionBar(Component.text("bar"));
         alice.sendTitle("big", "small", 1, 2, 3);
         Bukkit.broadcast(Component.text("everybody"));
         holds(heard(since, "Alice <- \u00a7chello") && heard(since, "\u00a7aold colours")
-                && heard(since, "Alice <= bar") && heard(since, "big / small 1 2 3")
+                && heard(since, "Alice <- \u00a7btwo") && heard(since, "Alice <- \u00a7blines") && heard(since, "Alice <= bar") && heard(since, "big / small 1 2 3")
                 && heard(since, "Alice <- everybody"), "all of it");
+    }
+
+    /** What an argument finds from the point of view of the console, or null when it complains. */
+    private static Object found(ArgumentType<? extends ArgumentResolver<?>> type, String text) {
+        try {
+            return type.parse(new StringReader(text)).resolve(VanillaCommandWrapper.getListener(Bukkit.getConsoleSender()));
+        } catch (CommandSyntaxException e) {
+            return null;
+        }
+    }
+
+    /** Plugins take the first one of a single player, but check lists themselves. */
+    public static void onlySinglePlayersHaveToBeThere() {
+        Player alice = player("Alice");
+        same(List.of(alice), found(ArgumentTypes.player(), "Alice"));
+        same(List.of(alice), found(ArgumentTypes.entity(), "@a[name=Alice,limit=1]"));
+        for (String nobody : List.of("Nobody", "@a[name=Nobody,limit=1]")) {
+            same(null, found(ArgumentTypes.player(), nobody));
+            same(null, found(ArgumentTypes.entity(), nobody));
+            same(List.of(), found(ArgumentTypes.players(), nobody));
+            same(List.of(), found(ArgumentTypes.entities(), nobody));
+        }
+        same(null, found(ArgumentTypes.playerProfiles(), "@a[name=Nobody]"));
+        same(List.of(), Bukkit.selectEntities(Bukkit.getConsoleSender(), "@a[name=Nobody]"));
+    }
+
+    /** Libraries for texts and translations know players only like that. */
+    public static void audiencesTellWhoTheyAre() {
+        Player alice = player("Alice");
+        same(Optional.of("Alice"), alice.get(Identity.NAME));
+        same(Optional.of(alice.getUniqueId()), alice.get(Identity.UUID));
+        same(Optional.of(alice.locale()), alice.get(Identity.LOCALE));
+        alice.displayName(Component.text("Queen"));
+        same(Optional.of(Component.text("Queen")), alice.get(Identity.DISPLAY_NAME));
+        alice.displayName(null);
+        same(TriState.NOT_SET, alice.get(PermissionChecker.POINTER).orElseThrow().value("nobody.knows"));
+        same(Optional.empty(), Bukkit.getConsoleSender().get(Identity.NAME));
+        same(Optional.of(Component.text("CONSOLE")), Bukkit.getConsoleSender().get(Identity.DISPLAY_NAME));
+        same(Optional.of(world().getName()), world().get(Identity.NAME));
     }
 
     public static void commandsOfTheCoreNeedTheirPermission() {

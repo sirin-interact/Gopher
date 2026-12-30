@@ -7,8 +7,14 @@ import gopher.value.nbt.Snbt;
 import gopher.value.text.BungeeTexts;
 import gopher.value.text.English;
 import gopher.value.text.Texts;
+import java.text.MessageFormat;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.identity.Identity;
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.pointer.Pointers;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.TranslationArgument;
@@ -21,6 +27,8 @@ import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import net.kyori.adventure.translation.GlobalTranslator;
+import net.kyori.adventure.translation.TranslationStore;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 
@@ -48,6 +56,39 @@ final class TextChecks {
         roundTrip("{keybind:key.jump}", Component.keybind("key.jump"));
         roundTrip("{score:{name:'@s',objective:kills},font:'minecraft:alt',insertion:x}",
                 Component.score("@s", "kills").font(Key.key("alt")).insertion("x"));
+    }
+
+    /** Plugins add their translations to the global ones and send texts that only name them. */
+    public static void readersGetTheirOwnLanguage() {
+        Component text = Component.translatable("some.greeting", Component.text("Steve"));
+        TranslationStore.StringBased<MessageFormat> greetings = TranslationStore.messageFormat(Key.key("some", "texts"));
+        greetings.register("some.greeting", Locale.US, new MessageFormat("Hello {0}"));
+        greetings.register("some.greeting", Locale.GERMANY, new MessageFormat("Hallo {0}"));
+        GlobalTranslator.translator().addSource(greetings);
+        try {
+            for (Map.Entry<Locale, String> known : Map.of(Locale.US, "Hello Steve", Locale.GERMANY, "Hallo Steve").entrySet()) {
+                Audience reader = new Audience() {
+                    @Override
+                    public Pointers pointers() {
+                        return Pointers.builder().withStatic(Identity.LOCALE, known.getKey()).build();
+                    }
+                };
+                same(known.getValue(), PlainTextComponentSerializer.plainText().serialize(Texts.fromBytes(Texts.toBytes(text, reader))));
+            }
+            same("Hello Steve", PlainTextComponentSerializer.plainText().serialize(Texts.fromBytes(Texts.toBytes(text, Audience.empty()))));
+            Component official = Component.translatable("block.minecraft.stone");
+            same(official, Texts.fromBytes(Texts.toBytes(official, Audience.empty())));
+        } finally {
+            GlobalTranslator.translator().removeSource(greetings);
+        }
+    }
+
+    public static void linesOfOldTextsStandAlone() {
+        same(List.of("\u00a7c\u00a7mred", "\u00a7c\u00a7mand \u00a7athen", "\u00a7a\u00a7lbold", "\u00a7a\u00a7lend"),
+                Texts.linesOfLegacy("\u00a7c\u00a7mred\nand \u00a7athen\n\u00a7lbold\n\nend\n").stream().map(Texts::toLegacy).toList());
+        same(List.of(Component.empty()), Texts.linesOfLegacy("\n"));
+        same(List.of(Component.empty()), Texts.linesOfLegacy(""));
+        same("title", Texts.toLegacy(Texts.lineOfLegacy("title\nmore")));
     }
 
     public static void eventsHaveTheNamesOfToday() {
