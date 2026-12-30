@@ -124,7 +124,7 @@ func ironGolemSuffers(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 
 // ironGolemRages makes an iron golem hunt again whom it is still angry at.
 func ironGolemRages(rank int8) goal {
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "iron_golem_defend_village", rank: rank, uses: aims, begin: func(t *thought) bool {
 		x, l := t.m.Nature.(*IronGolem), t.w.room.Level
 		if x.Until == calm {
 			return false
@@ -162,7 +162,7 @@ func ironGolemMends(s *Entities, c *click) (done, swings bool) {
 // ironGolemGives makes an iron golem hold out a poppy to somebody by day.
 func ironGolemGives(rank int8) goal {
 	peaceful := func(t *thought) bool { return t.m.mind.target == 0 && t.m.pause == 0 }
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "iron_golem_offer_flower", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		if t.m.mind.dice.below(ironGolemGiftOdds) != 0 || !t.w.room.Dim.SkyLight || t.w.room.darkness >= sunset || !peaceful(t) {
 			return false
 		}

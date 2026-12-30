@@ -293,7 +293,7 @@ func wolfHatesAll(t *thought) bool {
 
 // wolfRages makes a wolf hunt the player again that it is still angry at.
 func wolfRages(rank int8) goal {
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Wolf)
 		if x.Until == calm || !x.grudge || t.m.mind.dice.below(huntOdds) != 0 || !x.raging(t.w.s.now(t.w.room.Level, t.e)) {
 			return false
@@ -320,7 +320,7 @@ func wolfBegs(rank int8) goal {
 		}
 		return false
 	}
-	return goal{rank: rank, uses: looks, begin: func(t *thought) bool {
+	return goal{name: "wolf_beg", rank: rank, uses: looks, begin: func(t *thought) bool {
 		if (t.e.Age+int32(t.e.ID))%petLooks != 0 {
 			return false
 		}

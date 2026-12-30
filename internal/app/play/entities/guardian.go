@@ -137,7 +137,7 @@ func guardianBeams(rank int8, charge int32, magic float32) goal {
 		o := t.prey()
 		return o != nil && t.m.Nature.(*Guardian).pause <= 0 && between(o.Body.Pos, t.b.Pos) <= guardianReach*guardianReach && t.sees(o)
 	}
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "guardian_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		if !able(t) {
 			return false
 		}
@@ -190,7 +190,7 @@ func guardianHurts(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 // guardianBacksOff takes a guardian away from prey that comes too close.
 func guardianBacksOff(rank int8) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "move_towards_restriction", rank: rank, uses: walks, begin: func(t *thought) bool {
 		o := t.prey()
 		if o == nil || between(o.Body.Pos, t.b.Pos) > guardianClose*guardianClose || !t.mayLook() {
 			return false
@@ -203,7 +203,7 @@ func guardianBacksOff(rank int8) goal {
 
 // guardianRoams takes a guardian to the brightest of some places close by, now and then and whenever its beam has to rest.
 func guardianRoams(rank int8, starts int32) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "random_stroll", rank: rank, uses: walks, begin: func(t *thought) bool {
 		m, rests := &t.m.mind, t.m.Nature.(*Guardian).pause > 0
 		if m.idle >= guardianPatient || t.m.fluids.Water <= 0 || !rests && m.dice.below(starts) != 0 || !t.mayLook() {
 			return false

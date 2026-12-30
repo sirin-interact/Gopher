@@ -134,7 +134,7 @@ func TargetOf(e *entity.Entity) entity.ID {
 
 // strikesBack makes a being hunt whoever hurt it. With calls it asks its own kind for help.
 func strikesBack(rank int8, calls bool) goal {
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "hurt_by", rank: rank, uses: aims, begin: func(t *thought) bool {
 		m := t.m
 		by := m.attacker
 		if m.blamedAt == m.mind.noted {
@@ -226,12 +226,12 @@ func seesPlayer(t *thought, p *Player) bool { return t.sees(p.Entity) }
 
 // huntsPlayers makes a being hunt the closest player it sees.
 func huntsPlayers(rank int8, when func(*thought) bool) goal {
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool { return t.picksPlayer(t.sight(), when, seesPlayer) }, stay: keeps, end: gives}
+	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool { return t.picksPlayer(t.sight(), when, seesPlayer) }, stay: keeps, end: gives}
 }
 
 // hunts makes a being hunt the closest one of a class.
 func hunts(rank int8, class string, when func(*thought) bool) goal {
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool {
 		kinds := t.w.s.classes[class]
 		if t.m.mind.dice.below(huntOdds) != 0 || when != nil && !when(t) || !t.w.room.has(kinds) {
 			return false
@@ -261,7 +261,7 @@ func fights(rank int8, pace float64, when func(*thought) bool) goal {
 
 // fightsWith is fights with a pause between two hits, and with a hit of its own.
 func fightsWith(rank int8, pace float64, when func(*thought) bool, pause int32, hit func(*Entities, *entity.Entity, *Mob, *deed)) goal {
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "melee_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		o := t.prey()
 		if o == nil || when != nil && !when(t) {
 			return false
@@ -305,7 +305,7 @@ func draws(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 
 // leapsAt makes a being jump at its target.
 func leapsAt(rank int8, up float64) goal {
-	return goal{rank: rank, uses: walks | jumps, begin: func(t *thought) bool {
+	return goal{name: "leap_at", rank: rank, uses: walks | jumps, begin: func(t *thought) bool {
 		o := t.prey()
 		if o == nil || !t.b.OnGround {
 			return false
@@ -342,7 +342,7 @@ const bow key.Key = "minecraft:bow"
 // shoots makes a being keep some distance to its target and shoot arrows at it.
 func shoots(rank int8, pace float64) goal {
 	armed := func(t *thought) bool { return t.prey() != nil && t.holds(bow) }
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "ranged_bow_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		if !armed(t) {
 			return false
 		}
@@ -433,7 +433,7 @@ func (t *thought) face(o *entity.Entity) {
 
 // hidesFromSun makes a burning being look for shade.
 func hidesFromSun(rank int8, pace float64) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "flee_sun", rank: rank, uses: walks, begin: func(t *thought) bool {
 		if t.prey() != nil || !t.w.room.sunny || t.m.Fire <= 0 || t.m.Gear[Head].Count > 0 || !t.w.room.Open(blockAt(t.b.Pos)) || !t.mayLook() {
 			return false
 		}

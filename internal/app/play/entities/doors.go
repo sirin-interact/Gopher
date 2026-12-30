@@ -18,7 +18,7 @@ const (
 
 // opensDoors lets a being go through doors of wood and copper. Its costs for them have to be 0.
 func opensDoors(rank int8) goal {
-	return goal{rank: rank, each: true, begin: func(t *thought) bool {
+	return goal{name: "open_door", rank: rank, each: true, begin: func(t *thought) bool {
 		m := &t.m.mind
 		for i := m.at; i < min(m.at+2, len(m.way)); i++ {
 			if p := m.way[i]; t.w.paths.Kind(p) == path.WoodenDoor && between(middle(p), t.b.Pos) < atDoor*atDoor {

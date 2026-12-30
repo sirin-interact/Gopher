@@ -47,7 +47,7 @@ func (x *Bee) shun() {
 }
 
 func beeEnters(rank int8, lore *beeLore) goal {
-	return goal{rank: rank, begin: func(t *thought) bool {
+	return goal{name: "bee_enter_hive", rank: rank, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Bee)
 		if x.Lives && between(middle(x.Hive), t.b.Pos) < beeDoor*beeDoor && t.beeHomesick(x, lore) {
 			t.plan(deed{do: beeGoesIn})
@@ -83,7 +83,7 @@ func beeGoesIn(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 
 // beeSettles looks for a hive.
 func beeSettles(rank int8, lore *beeLore) goal {
-	return goal{rank: rank, begin: func(t *thought) bool {
+	return goal{name: "bee_locate_hive", rank: rank, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Bee)
 		if x.Lives || x.search > 0 || !t.beeHomesick(x, lore) {
 			return false
@@ -100,7 +100,7 @@ func beeReturns(rank int8, pace float64, lore *beeLore) goal {
 		x := t.m.Nature.(*Bee)
 		return x.Lives && between(middle(x.Hive), t.b.Pos) >= beeDoor*beeDoor && t.beeHomesick(x, lore)
 	}
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "bee_go_to_hive", rank: rank, uses: walks, begin: func(t *thought) bool {
 		t.m.Nature.(*Bee).travels, t.m.mind.retry = 0, 0
 		return wants(t)
 	}, stay: wants, run: func(t *thought) {

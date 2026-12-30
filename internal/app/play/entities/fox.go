@@ -258,7 +258,7 @@ func petTame(e *entity.Entity) bool {
 
 // foxDefends makes a fox hunt whoever has hurt a player that it trusts.
 func foxDefends(rank int8) goal {
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "fox_defend_trusted", rank: rank, uses: aims, begin: func(t *thought) bool {
 		x := foxOf(t.m)
 		for i, id := range x.Trusted {
 			if id == (entity.UUID{}) {
@@ -311,7 +311,7 @@ func foxDives(t *thought) bool {
 // foxStalks brings a fox close to its prey, where it crouches and takes aim.
 func foxStalks(rank int8) goal {
 	stalks := func(t *thought) bool { return t.prey() != nil && !foxFights(t) }
-	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+	return goal{name: "fox_stalk_prey", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		x := foxOf(t.m)
 		x.aims, t.m.mind.retry = 0, 0
 		return stalks(t)
@@ -338,7 +338,7 @@ func foxStalks(rank int8) goal {
 
 // foxPounces makes a fox that has taken aim jump high into the air, and come down where its prey was.
 func foxPounces(rank int8) goal {
-	return goal{rank: rank, uses: walks | looks | jumps, each: true, begin: func(t *thought) bool {
+	return goal{name: "fox_pounce", rank: rank, uses: walks | looks | jumps, each: true, begin: func(t *thought) bool {
 		x, o := foxOf(t.m), t.prey()
 		if o == nil || x.aims < foxAims || !t.b.OnGround || foxFights(t) {
 			return false
@@ -373,7 +373,7 @@ func foxPounces(rank int8) goal {
 // foxPulls keeps a fox where it is until its head is out of the snow.
 func foxPulls(rank int8) goal {
 	stuck := func(t *thought) bool { return foxOf(t.m).stuck > 0 }
-	return goal{rank: rank, uses: walks | looks | jumps, each: true, begin: stuck, stay: stuck, run: func(t *thought) {
+	return goal{name: "fox_faceplant", rank: rank, uses: walks | looks | jumps, each: true, begin: stuck, stay: stuck, run: func(t *thought) {
 		x := foxOf(t.m)
 		x.stuck--
 		x.poses(foxPlants)

@@ -37,7 +37,7 @@ func illusionerSpecies() *species {
 
 // illusionerFinds makes an illusioner hunt the closest one of a class, even through walls.
 func illusionerFinds(rank int8, class string, why Aim) goal {
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool {
 		kinds := t.w.s.classes[class]
 		if !raiderSeeks(t) || t.m.mind.dice.below(huntOdds) != 0 || !t.w.room.has(kinds) {
 			return false

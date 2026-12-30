@@ -70,7 +70,7 @@ func (x *PolarBear) show(s *Entities, e *entity.Entity) {
 
 // bearGuardsCub makes a bear hunt players who come close to a cub.
 func bearGuardsCub(rank int8) goal {
-	return farmRarely(20, goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+	return farmRarely(20, goal{name: "polar_bear_attack_players", rank: rank, uses: aims, begin: func(t *thought) bool {
 		if _, far := t.nearest(); far > 2*bearFar*bearFar || t.w.room.difficulty == peaceful {
 			return false
 		}
@@ -90,7 +90,7 @@ func bearGuardsCub(rank int8) goal {
 
 // bearRemembers makes a bear go on hunting whoever it was angry at when it was saved.
 func bearRemembers(rank int8) goal {
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "polar_bear_hurt_by", rank: rank, uses: aims, begin: func(t *thought) bool {
 		x := t.m.Nature.(*PolarBear)
 		if x.Until == calm || !x.raging(t.w.s.now(t.w.room.Level, t.e)) {
 			return false
@@ -113,7 +113,7 @@ func bearRemembers(rank int8) goal {
 
 // bearFights is fights for those that rear before they hit.
 func bearFights(rank int8) goal {
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "polar_bear_melee_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		t.m.mind.retry, t.m.mind.rest = 0, bearStrikes
 		return t.prey() != nil
 	}, stay: func(t *thought) bool { return t.prey() != nil }, run: func(t *thought) {

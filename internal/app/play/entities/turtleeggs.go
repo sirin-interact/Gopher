@@ -41,7 +41,7 @@ func turtleGoesHome(rank int8) goal {
 		x := t.m.Nature.(*Turtle)
 		return x.Eggs && x.farFromHome(t.b.Pos)
 	}
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "turtle_go_home", rank: rank, uses: walks, begin: func(t *thought) bool {
 		t.m.mind.retry = 0
 		return goes(t)
 	}, stay: goes, run: func(t *thought) { shoreTravels(t, middle(t.m.Nature.(*Turtle).Home)) }, end: halts}
@@ -54,7 +54,7 @@ func turtleLikes(w *worker, at geom.BlockPos) bool {
 }
 
 func turtleLays(rank int8) goal {
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "turtle_lay_egg", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Turtle)
 		if !x.Eggs || x.farFromHome(t.b.Pos) || t.m.mind.dice.below(shorePatience) != 0 {
 			return false

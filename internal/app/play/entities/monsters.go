@@ -82,7 +82,7 @@ func (x *Creeper) show(s *Entities, e *entity.Entity) {
 
 // swells makes a creeper stand still close to its target while the fuse burns.
 func swells(rank int8) goal {
-	return goal{rank: rank, uses: walks, each: true, begin: func(t *thought) bool {
+	return goal{name: "creeper_swell", rank: rank, uses: walks, each: true, begin: func(t *thought) bool {
 		o := t.prey()
 		return t.m.Nature.(*Creeper).Swell > 0 || o != nil && between(o.Body.Pos, t.b.Pos) < swellNear
 	}, stay: func(t *thought) bool {
@@ -246,6 +246,10 @@ func level(t *thought) bool {
 // hops is how slimes get around.
 func hops(t *thought) {
 	x, m, b := t.m.Nature.(*Slime), &t.m.mind, t.b
+	if m.rule.lame() {
+		x.grounded = b.OnGround
+		return
+	}
 	o := t.prey()
 	floating := swimming(t)
 	switch {
@@ -440,7 +444,7 @@ func direction(r geom.Rot) geom.Vec3 {
 
 // notices makes an enderman attack players who look into its eyes.
 func notices(rank int8) goal {
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "enderman_look_for_player", rank: rank, uses: aims, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Enderman)
 		if x.stared == 0 {
 			for _, g := range t.w.humans(stareReach) {
@@ -491,7 +495,7 @@ func stares(rank int8) goal {
 		p, ok := o.Logic.(*Player)
 		return ok && t.staredAt(p)
 	}
-	return goal{rank: rank, uses: walks | jumps, begin: watched, stay: watched, run: func(t *thought) {
+	return goal{name: "enderman_freeze_when_looked_at", rank: rank, uses: walks | jumps, begin: watched, stay: watched, run: func(t *thought) {
 		t.halt()
 		t.lookAtEntity(t.prey(), headTurn)
 	}}
@@ -595,7 +599,7 @@ func jumpsAway(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 
 // picksUp lets an enderman take a block.
 func picksUp(rank int8) goal {
-	return goal{rank: rank, begin: func(t *thought) bool {
+	return goal{name: "enderman_take_block", rank: rank, begin: func(t *thought) bool {
 		m := &t.m.mind
 		if t.m.Nature.(*Enderman).Carries != 0 || m.dice.below(10) != 0 {
 			return false
@@ -629,7 +633,7 @@ func takesBlock(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 // putsDown lets an enderman get rid of its block.
 func putsDown(rank int8) goal {
-	return goal{rank: rank, begin: func(t *thought) bool {
+	return goal{name: "enderman_leave_block", rank: rank, begin: func(t *thought) bool {
 		m := &t.m.mind
 		if t.m.Nature.(*Enderman).Carries == 0 || m.dice.below(1000) != 0 {
 			return false

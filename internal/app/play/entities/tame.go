@@ -106,7 +106,7 @@ func sits(rank int8) goal {
 		x := t.m.Nature.(pet).pet()
 		return x.owned() && x.Sits && t.b.OnGround && t.m.fluids.Water <= 0
 	}
-	return goal{rank: rank, uses: walks | jumps, begin: told, stay: told, run: halts}
+	return goal{name: "sit_when_ordered_to", rank: rank, uses: walks | jumps, begin: told, stay: told, run: halts}
 }
 
 // follows takes a pet to its owner when it is far away, and to far from there it teleports.
@@ -121,7 +121,7 @@ func follows(rank int8, pace, near, far float64) goal {
 		}
 		return o
 	}
-	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+	return goal{name: "follow_owner", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		o := wants(t)
 		t.m.mind.retry = 0
 		return o != nil && between(o.Body.Pos, t.b.Pos) > far*far
@@ -169,7 +169,7 @@ func joins(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 
 // guards makes a pet hunt whoever hurts its owner, and whom its owner hurts.
 func guards(rank int8) goal {
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "owner_hurt_by", rank: rank, uses: aims, begin: func(t *thought) bool {
 		o := t.master()
 		if o == nil || t.m.Nature.(pet).pet().Sits {
 			return false

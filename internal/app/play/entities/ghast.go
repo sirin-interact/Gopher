@@ -73,7 +73,7 @@ func ghastHunts(rank int8) goal {
 		return math.Abs(p.Body.Pos.Y-t.b.Pos.Y) <= ghastLevel && t.sees(p.Entity)
 	}
 	return goal{
-		rank: rank, uses: aims, begin: func(t *thought) bool { return t.picksPlayer(ghastReach, nil, fits) },
+		name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool { return t.picksPlayer(ghastReach, nil, fits) },
 		stay: func(t *thought) bool { return keeps(t) && t.ghastReaches(t.prey()) }, end: gives,
 	}
 }
@@ -85,7 +85,9 @@ func (t *thought) ghastReaches(o *entity.Entity) bool {
 // ghastFlies lets a ghast drift about and shoot at its target.
 func ghastFlies(t *thought) {
 	x, o := t.m.Nature.(*Ghast), t.prey()
-	t.ghastRoams(x)
+	if !t.m.mind.rule.lame() {
+		t.ghastRoams(x)
+	}
 	look := t.b.Vel
 	if o != nil {
 		look = gunnerWay(t.b.Pos, o)

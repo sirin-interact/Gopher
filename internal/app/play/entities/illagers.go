@@ -240,7 +240,7 @@ func raiderHoldsGround(rank int8) goal {
 		o := t.prey()
 		return o != nil && raiderMarches(t) && t.m.attacker != o.ID && between(o.Body.Pos, t.b.Pos) > patrolNear*patrolNear
 	}
-	return goal{rank: rank, uses: walks | looks, begin: waits, stay: waits, run: func(t *thought) {
+	return goal{name: "illager_hold_ground_attack", rank: rank, uses: walks | looks, begin: waits, stay: waits, run: func(t *thought) {
 		t.halt()
 		t.lookAtEntity(t.prey(), 30)
 		if t.m.mind.dice.below(patrolGrowl) == 0 {
@@ -251,7 +251,7 @@ func raiderHoldsGround(rank int8) goal {
 
 // raiderPatrols leads a raider step by step to where its patrol or raid goes.
 func raiderPatrols(rank int8) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "raider_long_distance_patrol", rank: rank, uses: walks, begin: func(t *thought) bool {
 		x, m := RaiderOf(t.e), &t.m.mind
 		if !x.Active && (!x.Patrols || len(t.e.Riders) > 0) || t.e.Vehicle != 0 || t.prey() != nil {
 			return false

@@ -462,7 +462,7 @@ func trades(rank int8) goal {
 		p := t.player(shopOf(t.m).customer)
 		return p != nil && between(p.Body.Pos, t.b.Pos) < tradeReach
 	}
-	return goal{rank: rank, uses: walks | jumps | looks, begin: busy, stay: busy, run: func(t *thought) {
+	return goal{name: "villager_trade_with_player", rank: rank, uses: walks | jumps | looks, begin: busy, stay: busy, run: func(t *thought) {
 		t.halt()
 		t.lookAtEntity(t.player(shopOf(t.m).customer).Entity, headTurn)
 	}}

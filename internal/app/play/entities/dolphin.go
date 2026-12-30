@@ -186,7 +186,7 @@ func dolphinMoves(t *thought, g gait) bool {
 
 // dolphinBreathes takes a dolphin to the surface before it runs out of air.
 func dolphinBreathes(rank int8) goal {
-	return goal{rank: rank, uses: walks | jumps, each: true, begin: func(t *thought) bool {
+	return goal{name: "breath_air", rank: rank, uses: walks | jumps, each: true, begin: func(t *thought) bool {
 		if t.m.Air >= dolphinRises || !t.m.fluids.EyesWet || t.m.mind.dice.below(3) != 0 || !t.mayLook() {
 			return false
 		}
@@ -230,7 +230,7 @@ func (t *thought) dolphinSurface(at geom.BlockPos) (geom.Vec3, bool) {
 // dolphinFindsWater lets a dolphin on land hop to the closest water.
 func dolphinFindsWater(rank int8) goal {
 	dry := func(t *thought) bool { return t.m.fluids.Water <= 0 && !t.m.Nature.(*Dolphin).jumping }
-	return goal{rank: rank, uses: walks | jumps, begin: func(t *thought) bool {
+	return goal{name: "try_find_liquid", rank: rank, uses: walks | jumps, begin: func(t *thought) bool {
 		if !dry(t) || !t.b.OnGround || t.m.mind.dice.below(dolphinHops) != 0 {
 			return false
 		}
@@ -257,7 +257,7 @@ func dolphinSwimsWith(rank int8) goal {
 		reach *= t.visible(p)
 		return between(p.Body.Pos, t.b.Pos) <= reach*reach
 	}
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "dolphin_swim_with_player", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		if _, far := t.nearest(); far > dolphinMeets*dolphinMeets {
 			return false
 		}
@@ -313,7 +313,7 @@ func dolphinFollowsBoats(rank int8) goal {
 		_, ok := v.Logic.(*Boat)
 		return ok && between(p.Body.Pos, t.b.Pos) <= dolphinLeaves*dolphinLeaves
 	}
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "follow_player_ridden_entity", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		p, far := t.nearest()
 		if far > dolphinMeets*dolphinMeets || !inBoat(t, p) || t.m.fluids.Water <= 0 {
 			return false
@@ -329,7 +329,7 @@ func dolphinFollowsBoats(rank int8) goal {
 
 // dolphinLeaps lets a dolphin jump out of the water where there is water again behind it.
 func dolphinLeaps(rank int8) goal {
-	return goal{rank: rank, uses: walks | jumps, begin: func(t *thought) bool {
+	return goal{name: "dolphin_jump", rank: rank, uses: walks | jumps, begin: func(t *thought) bool {
 		x, b := t.m.Nature.(*Dolphin), t.b
 		if t.m.fluids.Water <= 0 || t.m.mind.dice.below(dolphinJumps) != 0 || math.Hypot(b.Vel.X, b.Vel.Z) < boxMargin {
 			return false
@@ -373,7 +373,7 @@ func dolphinPlays(rank int8) goal {
 		}
 		return o
 	}
-	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+	return goal{name: "dolphin_play_with_items", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Dolphin)
 		if x.bored > 0 || t.m.fluids.Water <= 0 || t.m.Gear[MainHand].Count > 0 || t.w.room.ents.Count(t.w.s.known.item) == 0 || t.m.mind.dice.below(dolphinSeeks) != 0 {
 			return false

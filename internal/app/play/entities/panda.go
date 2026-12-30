@@ -267,12 +267,13 @@ func pandaCowers(rank int8) goal {
 	afraid := func(t *thought) bool {
 		return pandaIs(t, pandaWorried) && t.w.room.raining && t.w.s.env.Sky.Thundering(t.w.room.Level)
 	}
-	return goal{rank: rank, uses: walks | looks | jumps, begin: afraid, stay: afraid, run: halts}
+	return goal{name: "panda_panic", rank: rank, uses: walks | looks | jumps, begin: afraid, stay: afraid, run: halts}
 }
 
 // pandaBreeds is breeds for those who need bamboo around them.
 func pandaBreeds(rank int8, f *farmFinds) goal {
 	g := breeds(rank, 1)
+	g.name = "panda_breed"
 	begin := g.begin
 	g.begin = func(t *thought) bool {
 		if (t.e.Age+int32(t.e.ID))%20 != 0 || !begin(t) {
@@ -311,7 +312,7 @@ func pandaRefuses(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 
 // pandaNap makes a lazy panda lie on its back.
 func pandaNap(rank int8) goal {
-	return goal{rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
+	return goal{name: "panda_lie_on_back", rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
 		if !pandaIs(t, pandaLazy) || !t.pandaFree() || t.m.mind.dice.below(pandaNapOdds) != 0 {
 			return false
 		}
@@ -329,7 +330,7 @@ func pandaEnds(t *thought) { t.m.Nature.(*Panda).begins(t, pandaNothing, 0) }
 
 // pandaTumble makes babies and playful ones roll over, wherever that ends.
 func pandaTumble(rank int8) goal {
-	return goal{rank: rank, uses: walks | looks | jumps, each: true, begin: func(t *thought) bool {
+	return goal{name: "panda_roll", rank: rank, uses: walks | looks | jumps, each: true, begin: func(t *thought) bool {
 		odds := int32(pandaRollOdds)
 		if !pandaIs(t, pandaPlayful) {
 			odds = pandaBabyOdds
@@ -369,7 +370,7 @@ func pandaSeeksFood(rank int8) goal {
 		}
 		return o
 	}
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "panda_sit", rank: rank, uses: walks, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Panda)
 		if (t.e.Age+int32(t.e.ID))%pandaForages != 0 || t.m.Baby() || x.gene == pandaWorried ||
 			t.w.room.ents.Count(t.w.s.known.item) == 0 || t.w.s.pandaLikes(t.m.Gear[MainHand]) {

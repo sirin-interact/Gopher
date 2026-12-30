@@ -311,7 +311,7 @@ func shulkerHunts(t *thought) bool { return t.prey() != nil && t.w.room.difficul
 
 // shulkerPeeks opens the lid of a shulker for some seconds now and then.
 func shulkerPeeks(rank int8) goal {
-	return goal{rank: rank, begin: func(t *thought) bool {
+	return goal{name: "shulker_peek", rank: rank, begin: func(t *thought) bool {
 		if shulkerHunts(t) || t.m.mind.dice.below(shulkerOdds) != 0 {
 			return false
 		}
@@ -331,7 +331,7 @@ func shulkerPeeks(rank int8) goal {
 
 // shulkerShoots makes a shulker open and shoot at its target.
 func shulkerShoots(rank int8) goal {
-	return goal{rank: rank, uses: looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "shulker_attack", rank: rank, uses: looks, each: true, begin: func(t *thought) bool {
 		if !shulkerHunts(t) {
 			return false
 		}

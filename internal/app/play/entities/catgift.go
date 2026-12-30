@@ -45,7 +45,7 @@ func catGoesToBed(rank int8) goal {
 		p, _ := catSleeper(t)
 		return p != nil && t.e.Vehicle == 0
 	}
-	return goal{rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
+	return goal{name: "cat_relax_on_owner", rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
 		t.m.mind.retry = 0
 		return with(t)
 	}, stay: with, run: func(t *thought) {

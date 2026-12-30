@@ -82,6 +82,7 @@ const (
 
 // goal is something a being may want. Those with a lower rank take the parts of the body they need from others.
 type goal struct {
+	name  string // in the words of the plugin API, "" for one that it does not know
 	rank  int8
 	uses  limb
 	each  bool                // runs in every tick, not only in every second one
@@ -92,7 +93,7 @@ type goal struct {
 }
 
 // choose decides which goals of a list a being follows, and follows them.
-func (t *thought) choose(list []goal, running *uint32) {
+func (t *thought) choose(list []goal, running *uint32, taken uint32) {
 	if t.odd() {
 		for i := range list {
 			if g := &list[i]; *running>>i&1 != 0 && g.each && g.run != nil {
@@ -112,7 +113,7 @@ func (t *thought) choose(list []goal, running *uint32) {
 		if *running>>i&1 == 0 {
 			continue
 		}
-		if !t.m.mind.rule.allows(&list[i]) || !list[i].stay(t) {
+		if taken>>i&1 != 0 || !t.m.mind.rule.allows(&list[i]) || !list[i].stay(t) {
 			stop(i)
 			continue
 		}
@@ -127,7 +128,7 @@ func (t *thought) choose(list []goal, running *uint32) {
 		if *running>>i&1 != 0 {
 			continue
 		}
-		free := t.m.mind.rule.allows(g)
+		free := taken>>i&1 == 0 && t.m.mind.rule.allows(g)
 		for part, by := range held {
 			free = free && (g.uses>>part&1 == 0 || by < 0 || list[by].rank > g.rank)
 		}
@@ -176,11 +177,19 @@ func (t *thought) odd() bool { return (t.e.Age+int32(t.e.ID))&1 != 0 }
 
 func (t *thought) think() {
 	m := t.m
-	t.choose(m.kind.hunts, &m.mind.hunts)
-	t.choose(m.kind.goals, &m.mind.goals)
+	ruled := m.mind.rule != nil
+	var x rule
+	if ruled {
+		x = *m.mind.rule
+	}
+	t.choose(m.kind.hunts, &m.mind.hunts, x.hunts)
+	t.choose(m.kind.goals, &m.mind.goals, x.goals)
 	t.follow()
 	if m.kind.act != nil {
 		m.kind.act(t)
+	}
+	if ruled {
+		t.bends(m.mind.rule)
 	}
 	t.steer()
 	t.turnHead()

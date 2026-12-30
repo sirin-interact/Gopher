@@ -204,7 +204,7 @@ func rabbitEatsCarrots(rank int8, f *farmFinds) goal {
 	there := func(t *thought) bool {
 		return between(middle(t.m.Nature.(*Rabbit).crop), t.b.Pos) < rabbitCloser*rabbitCloser
 	}
-	return farmRarely(every, goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+	return farmRarely(every, goal{name: "rabbit_raid_garden", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Rabbit)
 		if x.killer || x.Fed > 0 || t.w.s.env.Rules.Rule(t.w.room.Level, "minecraft:mob_griefing") == 0 {
 			return false

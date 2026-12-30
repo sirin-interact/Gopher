@@ -129,7 +129,7 @@ func evokerBegins(rank int8, p *evokerSpell) goal {
 // evokerCasts makes a caster stand still and look at whom its spell is about.
 func evokerCasts(rank int8) goal {
 	busy := func(t *thought) bool { return t.caster().Ticks > 0 }
-	return goal{rank: rank, uses: walks | looks, begin: busy, stay: busy, run: func(t *thought) {
+	return goal{name: "spellcaster_casting_spell", rank: rank, uses: walks | looks, begin: busy, stay: busy, run: func(t *thought) {
 		t.halt()
 		o := t.prey()
 		if o == nil {

@@ -175,13 +175,13 @@ func drownedChecks(g goal) goal {
 
 func drownedHuntsPlayers(rank int8) goal {
 	fits := func(t *thought, p *Player) bool { return drownedMay(t, p.Entity) && t.sees(p.Entity) }
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool { return t.picksPlayer(t.sight(), nil, fits) }, stay: keeps, end: gives}
+	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool { return t.picksPlayer(t.sight(), nil, fits) }, stay: keeps, end: gives}
 }
 
 // drownedThrows makes one with a trident throw it again and again. It never loses it.
 func drownedThrows(rank int8) goal {
 	armed := func(t *thought) bool { return t.prey() != nil && t.holds(trident) }
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "drowned_trident_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		if !armed(t) {
 			return false
 		}
@@ -256,7 +256,7 @@ func drownedStretches(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 
 // drownedSeeksWater takes them back into the water by day.
 func drownedSeeksWater(rank int8) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "drowned_go_to_water", rank: rank, uses: walks, begin: func(t *thought) bool {
 		if t.m.fluids.Water > 0 || t.m.mind.dice.below(drownedLookOdds) != 0 || drownedDares(t) || !t.mayLook() {
 			return false
 		}
@@ -267,7 +267,7 @@ func drownedSeeksWater(rank int8) goal {
 
 // drownedSurfaces takes them up and ashore by night.
 func drownedSurfaces(rank int8) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "drowned_swim_up", rank: rank, uses: walks, begin: func(t *thought) bool {
 		if t.m.fluids.Water <= 0 || t.m.mind.dice.below(drownedLookOdds) != 0 || !drownedDares(t) || !t.mayLook() {
 			return false
 		}

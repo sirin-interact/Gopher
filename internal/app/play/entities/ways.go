@@ -57,6 +57,33 @@ func (s *Entities) WayOf(e *entity.Entity) (x Way, ok bool) {
 	return Way{Places: slices.Clone(m.mind.way), Next: m.mind.at, Reaches: m.mind.arrives()}, true
 }
 
+// Walks reports whether a being has a way to go.
+func (s *Entities) Walks(e *entity.Entity) bool {
+	m, ok := e.Logic.(*Mob)
+	return ok && m.mind.at < len(m.mind.way)
+}
+
+const longestWay = 1 << 10 // places of a way that somebody else has found
+
+// Follow lets a being go a way that somebody else has found for it.
+func (s *Entities) Follow(e *entity.Entity, way Way, to geom.Vec3, pace float64) bool {
+	t := s.scouts(e)
+	if t == nil || len(way.Places) == 0 || len(way.Places) > longestWay || way.Next < 0 || way.Next >= len(way.Places) {
+		return false
+	}
+	m := &t.m.mind
+	m.way, m.at, m.pace = append(m.way[:0], way.Places...), way.Next, pace
+	m.origin, m.slow, m.goal = t.b.Pos, 0, to
+	return true
+}
+
+// Hurry changes how fast a being goes the way that it is on.
+func (s *Entities) Hurry(e *entity.Entity, pace float64) {
+	if m, ok := e.Logic.(*Mob); ok {
+		m.mind.pace = pace
+	}
+}
+
 func (m *mind) arrives() bool {
 	end := m.way[len(m.way)-1]
 	return math.Abs(float64(end.X)+0.5-m.goal.X) < wayClose && math.Abs(float64(end.Z)+0.5-m.goal.Z) < wayClose && math.Abs(float64(end.Y)-m.goal.Y) < wayClose
@@ -92,11 +119,18 @@ const (
 	Unruled int8 = math.MaxInt8
 )
 
-// rule is what plugins have decided about the goals of a being.
+// rule is what plugins have decided about a being.
 type rule struct {
-	ranks [parts]int8 // of the goals of plugins that use a limb now
-	muted Limbs       // own goals with one of these never begin
-	dull  bool        // no own goal ever does
+	ranks        [parts]int8 // of the goals of plugins that use a limb now
+	muted        Limbs       // own goals with one of these never begin
+	dull         bool        // no own goal ever does
+	goals, hunts uint32      // own goals that never begin either, one bit each
+
+	// What a plugin wants of it in the next tick. It ends with that.
+	hops  bool
+	heads *steering
+	gaze  *geom.Vec3
+	turn  float32 // how fast it looks there
 }
 
 // Rule tells a being which of its limbs goals of plugins use now, and how important those are. Its own goals leave them alone unless they are more important.
@@ -111,6 +145,126 @@ func (s *Entities) Mute(e *entity.Entity, which Limbs, all bool) {
 	if m, ok := e.Logic.(*Mob); ok {
 		x := m.ruled()
 		x.muted, x.dull = x.muted|which, x.dull || all
+	}
+}
+
+// Wish is a goal of the game that a being has.
+type Wish struct {
+	Name    string // in the words of the plugin API
+	Rank    int8   // the lowest is the most important
+	Uses    Limbs
+	Hunts   bool // it chooses whom to attack
+	Running bool
+	Taken   bool // a plugin has taken it away
+}
+
+// Wishes returns the goals of a being that the plugin API has a name for.
+func (s *Entities) Wishes(e *entity.Entity) (list []Wish) {
+	m, ok := e.Logic.(*Mob)
+	if !ok || m.kind == nil {
+		return nil
+	}
+	x := m.mind.rule
+	if x == nil {
+		x = &rule{}
+	}
+	for _, of := range m.wills(x) {
+		for i := range of.list {
+			if g := &of.list[i]; g.name != "" {
+				list = append(list, Wish{
+					Name: g.name, Rank: g.rank, Uses: Limbs(g.uses), Hunts: of.hunts, Running: *of.running>>i&1 != 0,
+					Taken: x.dull || *of.taken>>i&1 != 0 || Limbs(g.uses)&x.muted != 0,
+				})
+			}
+		}
+	}
+	return list
+}
+
+// will is one of the two lists of goals of a being, and what is known about them.
+type will struct {
+	list    []goal
+	running *uint32
+	taken   *uint32
+	hunts   bool
+}
+
+func (m *Mob) wills(x *rule) [2]will {
+	return [...]will{{m.kind.goals, &m.mind.goals, &x.goals, false}, {m.kind.hunts, &m.mind.hunts, &x.hunts, true}}
+}
+
+// Take takes goals away from a being, or gives them back: those with a name, or all that hunt or do not when the name is empty. It returns how many
+// that were. Those that need a muted limb stay away.
+func (s *Entities) Take(e *entity.Entity, name string, hunts, away bool) (count int) {
+	m, ok := e.Logic.(*Mob)
+	if !ok || m.kind == nil {
+		return 0
+	}
+	x := m.ruled()
+	if x.dull { // from now on they count one by one
+		x.dull, x.goals, x.hunts = false, math.MaxUint32, math.MaxUint32
+	}
+	for _, of := range m.wills(x) {
+		if name == "" && of.hunts == hunts {
+			if *of.taken = 0; away {
+				*of.taken = math.MaxUint32
+			}
+			count += len(of.list)
+		}
+		for i := range of.list {
+			if name == "" || of.list[i].name != name {
+				continue
+			}
+			count++
+			if away {
+				*of.taken |= 1 << i
+			} else {
+				*of.taken &^= 1 << i
+			}
+		}
+	}
+	return count
+}
+
+// lame reports whether plugins have taken away all goals that would move a being.
+func (x *rule) lame() bool {
+	return x != nil && (x.dull || x.goals == math.MaxUint32 || x.muted&Walks != 0)
+}
+
+// Head lets a being go straight towards a place during the next tick, without looking for a way.
+func (s *Entities) Head(e *entity.Entity, to geom.Vec3, pace float64) {
+	if m, ok := e.Logic.(*Mob); ok {
+		m.ruled().heads = &steering{to: to, pace: pace, on: true}
+	}
+}
+
+// Gaze lets a being turn its head to a place, by no more than so many degrees per tick.
+func (s *Entities) Gaze(e *entity.Entity, at geom.Vec3, turn float32) {
+	if m, ok := e.Logic.(*Mob); ok {
+		x := m.ruled()
+		x.gaze, x.turn = &at, turn
+	}
+}
+
+// Hop lets a being jump as soon as it stands.
+func (s *Entities) Hop(e *entity.Entity) {
+	if m, ok := e.Logic.(*Mob); ok {
+		m.ruled().hops = true
+	}
+}
+
+// bends does what plugins want in this tick.
+func (t *thought) bends(x *rule) {
+	if x.heads != nil {
+		x.heads.hopping = t.m.mind.want.hopping
+		t.m.mind.want, x.heads = *x.heads, nil
+	}
+	if x.gaze != nil {
+		t.lookAt(*x.gaze, x.turn)
+		x.gaze = nil
+	}
+	if x.hops {
+		x.hops, t.gait.jump = false, true
 	}
 }
 

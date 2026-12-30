@@ -95,7 +95,7 @@ func schoolActs(t *thought) {
 // schoolSwims keeps a fish with its leader. Without one it looks for a school that has room for it.
 func schoolSwims(rank int8, most int32) goal {
 	follows := func(t *thought) bool { return t.schoolLeader() != nil }
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "schoolable_fish_follow_flock_leader", rank: rank, uses: walks, begin: func(t *thought) bool {
 		x := schoolIn(t.m)
 		if x.Leader != 0 {
 			return follows(t)

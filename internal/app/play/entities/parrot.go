@@ -135,6 +135,7 @@ func (x *Parrot) divide(s *Entities, e *entity.Entity) {
 // parrotFlees is panics, but upwards.
 func parrotFlees(rank int8, pace float64) goal {
 	g := panics(rank, pace)
+	g.name = "tamable_animal_panic"
 	usual := g.begin
 	g.begin = func(t *thought) bool {
 		if t.e.Age >= t.m.scared || t.m.Fire > 0 || !t.mayLook() {
@@ -173,7 +174,7 @@ func parrotSits(rank int8) goal {
 }
 
 func parrotLands(rank int8) goal {
-	return goal{rank: rank, begin: func(t *thought) bool {
+	return goal{name: "parrot_land_on_owners_shoulder", rank: rank, begin: func(t *thought) bool {
 		o := t.master()
 		if o == nil || t.e.Age < parrotStays || t.m.Nature.(*Parrot).Sits || t.e.Vehicle != 0 || t.w.room.leads[t.e.ID] != nil {
 			return false
@@ -188,6 +189,7 @@ func parrotLands(rank int8) goal {
 // parrotStroll takes it to a tree if there is one.
 func parrotStroll(rank int8, pace float64) goal {
 	g := stroll(rank, pace)
+	g.name = "parrot_wander"
 	g.begin = func(t *thought) bool {
 		m := &t.m.mind
 		if m.idle >= parrotStays || m.dice.below(parrotStrolls) != 0 || !t.mayLook() {
@@ -217,7 +219,7 @@ func (t *thought) parrotBranch() (geom.Vec3, bool) {
 
 // parrotJoins makes it fly along with others.
 func parrotJoins(rank int8, pace float64) goal {
-	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+	return goal{name: "follow_mob", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		if t.m.mind.dice.below(parrotJoined) != 0 {
 			return false
 		}
