@@ -3,6 +3,7 @@ package game
 import (
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -91,6 +92,13 @@ func (h *herds) Unload(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 	return append(refused, left...)
 }
 
-func (h *herds) Stale(f func(level int16, p geom.ChunkPos)) { h.game.entities.Stale(f) }
+func (h *herds) Stale(f func(level int16, p geom.ChunkPos)) { h.game.entities.Stale(f, h.save) }
+
+// save writes the file of a player in the background.
+func (h *herds) save(b *entities.Player) {
+	if p := h.game.personOf(b.Entity); p != nil && p.session != nil && !p.session.Gone() {
+		h.game.sessions.SaveOne(p.session)
+	}
+}
 
 func (h *herds) Hold(l *tick.Level, on bool) { h.game.entities.Hold(l, on) }

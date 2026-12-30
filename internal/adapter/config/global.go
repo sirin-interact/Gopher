@@ -232,6 +232,7 @@ func (s *settings) global(version string) Global {
 			Online:  s.flag("proxies.bungee-cord.online-mode", true),
 		},
 	}
+	s.flag(belowZero, true) // which each world reads, because spigot.yml has it for each
 	g.Hidden = s.hidden()
 	g.WholeItems = s.list("unsupported-settings.oversized-item-component-sanitizer.dont-sanitize", []string{}...)
 	g.Exploits.PistonDuplication = s.flag("unsupported-settings.allow-piston-duplication", false)

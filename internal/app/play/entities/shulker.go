@@ -254,7 +254,9 @@ func (s *Entities) shulkerDoubles(l *tick.Level, e *entity.Entity, color int8, a
 	x := child.Logic.(*Mob).Nature.(*Shulker)
 	x.Color, x.Face = color, side
 	s.finish(child, l, Bred)
-	s.appear(child, l, Bred)
+	if child.Dim = l.Dim.Key; s.env.Listener.Doubling(e, child) && alive(child) {
+		s.appear(child, l, Bred)
+	}
 }
 
 // shulkerSits keeps a shulker in the middle of its block. It is a moves hook.

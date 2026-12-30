@@ -113,12 +113,24 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !ok || x.Dead() || !m.ready() || !x.ready() {
 		return
 	}
-	child, points := s.child(e, o), 1+s.rand.Int32N(birthWorth)
+	var child *entity.Entity
+	points := 1 + s.rand.Int32N(birthWorth)
 	feeder := s.roomOf(e).ents.ByID(m.fed)
 	if feeder == nil {
 		feeder = s.roomOf(e).ents.ByID(x.fed)
 	}
-	if child != nil {
+	mother, father := e, o
+	if lays := m.kind.lays; lays != nil {
+		if m.kind.either && s.rand.IntN(2) == 0 {
+			mother, father = o, e
+		}
+		laid := s.env.Listener.Fertilizing(mother, father, feeder, m.meal, &points)
+		if m, x = e.Logic.(*Mob), o.Logic.(*Mob); !laid || !alive(e) || !alive(o) {
+			m.Love, x.Love = 0, 0
+			return
+		}
+		lays(s, mother)
+	} else if child = s.child(e, o); child != nil {
 		child.Dim = e.Dim
 		born := s.env.Listener.Breeding(child, e, o, feeder, m.meal, &points)
 		if m, x = e.Logic.(*Mob), o.Logic.(*Mob); !born || !alive(e) || !alive(o) { // which may have been rewritten
@@ -136,7 +148,7 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.hearts})
 	if level := s.Level(e); level != nil && s.rule(level, "minecraft:mob_drops") {
-		s.Award(level, e.Body.Pos, points)
+		s.Award(level, e.Body.Pos, max(points, 0))
 	}
 }
 

@@ -369,9 +369,7 @@ func (b *lab) nonsense(r *rand.Rand, at Place, some *entity.Entity) {
 		if slices.ContainsFunc(l.Ents.InChunk(at), Fleeting) {
 			break // those do not come back
 		}
-		list := b.SaveChunk(l, at)
-		b.UnloadChunk(l, at)
-		for _, saved := range list {
+		for _, saved := range b.UnloadChunk(l, at) {
 			again, err := b.Load(saved)
 			if err == nil {
 				err = b.Enter(again, l)

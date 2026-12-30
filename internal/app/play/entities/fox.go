@@ -24,6 +24,7 @@ type Fox struct {
 	bits    uint8 // how it lies, sits or jumps, in the bits of its metadata
 	held    uint8 // what one of its goals wants of them
 	shown   uint8
+	seat    seat
 	defends bool
 	struck  bool // in this jump
 
@@ -124,6 +125,7 @@ func (x *Fox) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 			x.bits |= bit
 		}
 	}
+	x.seat = seat{x.bits&foxSits != 0, x.bits&foxSits != 0}
 	x.reads(c)
 }
 
@@ -149,10 +151,14 @@ func (x *Fox) reads(c *nbt.Compound) {
 }
 
 func (x *Fox) flags() uint8 {
-	if x.defends {
-		return x.bits | foxDefence
+	bits := x.bits &^ foxSits
+	if x.seat.sits {
+		bits |= foxSits
 	}
-	return x.bits
+	if x.defends {
+		bits |= foxDefence
+	}
+	return bits
 }
 
 func (x *Fox) show(s *Entities, e *entity.Entity) {

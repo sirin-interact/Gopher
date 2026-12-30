@@ -111,7 +111,10 @@ final class EventChecks {
             "AgeLock", "io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent",
             "BundleChoice", "io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent",
             "AdvancementRevoke", "io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent",
-            "AdvancementUndone", "io.papermc.paper.event.player.PlayerAdvancementRevokeEvent");
+            "AdvancementUndone", "io.papermc.paper.event.player.PlayerAdvancementRevokeEvent",
+            "BeingBuilt", "io.papermc.paper.event.entity.EntityConstructEvent",
+            "GolemSorts", "io.papermc.paper.event.entity.ItemTransportingEntitySortEvent",
+            "CubeSwallows", "io.papermc.paper.event.entity.SulfurCubeSwallowItemEvent");
 
     private EventChecks() {}
 

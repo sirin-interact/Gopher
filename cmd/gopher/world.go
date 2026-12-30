@@ -192,7 +192,7 @@ func (l *lands) world(dim key.Key, name string) game.World {
 	w := l.orUsual(dim, name)
 	return game.World{
 		Orders: ordersOf(&w.World, l.site.log.Warnf), WindowPause: w.WindowPause, ToldSigns: w.ToldSigns, Twins: twinsOf(&w.World), OnlyPlayerTeams: !w.TeamsOfAll,
-		Radius: l.config.MaxWorldSize, OpenSigns: w.SignsInSpawnProtection, NoTreasure: !w.TreasureMaps, NoCredits: !w.EndCredits, EveryDragonEgg: w.EveryDragonEgg, Bosses: bossesOf(&w.World), WideSearch: w.WideSearch, FlatBedrock: w.FlatBedrock, TeamNames: w.TeamNames, OldTreasures: w.OldTreasures, OldWares: w.OldWares, Frames: cartography.Frames{Marks: w.FramedMaps.Marks, Every: w.FramedMaps.Every}, PortalFar: !w.PortalSearchScaled, Beings: beingsOf(&w.World, l.config, dim), Blocks: blocksOf(&w.World, l.config),
+		Radius: l.config.MaxWorldSize, OpenSigns: w.SignsInSpawnProtection, NoTreasure: !w.TreasureMaps, NoCredits: !w.EndCredits, EveryDragonEgg: w.EveryDragonEgg, Bosses: bossesOf(&w.World), WideSearch: w.WideSearch, FlatBedrock: w.FlatBedrock, TreeSnow: w.TreeSnow, TeamNames: w.TeamNames, OldTreasures: w.OldTreasures, OldWares: w.OldWares, Frames: cartography.Frames{Marks: w.FramedMaps.Marks, Every: w.FramedMaps.Every}, PortalFar: !w.PortalSearchScaled, Beings: beingsOf(&w.World, l.config, dim), Blocks: blocksOf(&w.World, l.config),
 		Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, Linger: int(w.UnloadDelay / tick.Period), RestsAlone: w.RestsAlone, PortalSearch: w.PortalSearchRadius, Generator: w.generator, AntiXray: publish.AntiXray(w.AntiXray), Reach: func(kind registry.ID) int32 { return w.reach[kind] },
 		Height: func(kind registry.ID) int32 { return w.heights[kind] },
 	}
@@ -244,7 +244,7 @@ func heightsOf(d *registry.Data, t *config.TrackingHeights) []int32 {
 }
 
 func bossesOf(w *config.World) encounters.Settings {
-	return encounters.Settings{DragonHeard: w.DragonHeard, WitherHeard: w.WitherHeard, PodiumOnly: !w.RemoteRespawn, NoStrays: w.NoStrayDragons}
+	return encounters.Settings{DragonHeard: w.DragonHeard, WitherHeard: w.WitherHeard, PodiumOnly: !w.RemoteRespawn, NoStrays: w.NoStrayDragons, LooseGuard: w.LooseGuard}
 }
 
 func permissionsOf(c *config.Config) (*cmds.Permissions, error) {

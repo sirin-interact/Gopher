@@ -51,6 +51,7 @@ public final class EventBridge {
         DoingEvents.register(this);
         MobEvents.register(this);
         ActEvents.register(this);
+        MomentEvents.register(this);
         RaidEvents.register(this);
     }
 

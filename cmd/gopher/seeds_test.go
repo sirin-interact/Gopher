@@ -2,10 +2,12 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -109,4 +111,43 @@ func testSeedsOfTheOwner(t *testing.T, k *kit) {
 	if again, err := os.ReadFile(kept[0]); err != nil || string(again) != string(text) {
 		t.Errorf("the second run changed the seeds, %v", err)
 	}
+}
+
+// TestSnowOfTheOwner counts the snow in a forest, where trees grow over the borders of chunks.
+func TestSnowOfTheOwner(t *testing.T) {
+	for _, version := range endVersions() {
+		t.Run(version, func(t *testing.T) {
+			k := endToEnd(t, version)
+			if usual, more := snowIn(t, k, false), snowIn(t, k, true); usual < 1000 || more < usual+usual/20 {
+				t.Errorf("%d blocks have snow, and %d where the owner wants it on all trees", usual, more)
+			}
+		})
+	}
+}
+
+func snowIn(t *testing.T, k *kit, onTrees bool) (n int) {
+	dir := k.landFolder(t, "difficulty=peaceful\ngenerate-structures=false\n")
+	settings := filepath.Join(dir, "config", "paper-world-defaults.yml")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(settings), 0o755), os.WriteFile(settings, fmt.Appendf(nil, "environment:\n  fix-missing-tree-snow: %v\n", onTrees), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	r := k.startLand(t, dir)
+	r.command("weather clear 1d")
+	r.command("execute positioned 0 64 0 run locate biome minecraft:snowy_taiga")
+	place := regexp.MustCompile(`is at \[(-?\d+), [^,]+, (-?\d+)\]`)
+	at := place.FindStringSubmatch(r.expect(place, landLimit))
+	x, _ := strconv.Atoi(at[1])
+	z, _ := strconv.Atoi(at[2])
+	x, z = x&^15, z&^15
+	r.command(fmt.Sprintf("forceload add %d %d %d %d", x, z, x+47, z+47))
+	for i := range 9 {
+		west, north := x+i%3*16, z+i/3*16
+		r.loads(west, north, landLimit)
+		r.command(fmt.Sprintf("fill %d 60 %d %d 187 %d minecraft:air replace minecraft:snow", west, north, west+15, north+15))
+		answer := r.expect(regexp.MustCompile(`Successfully filled \d+|No blocks were filled`), patience)
+		filled, _ := strconv.Atoi(strings.TrimPrefix(answer, "Successfully filled "))
+		n += filled
+	}
+	r.stop()
+	return n
 }

@@ -318,7 +318,8 @@ type crowd struct {
 	points   int32
 	blasts   int
 	hatched  []key.Key
-	cradle   geom.Vec3 // of the last one
+	built    []geom.BlockPos // what the last one is made of
+	cradle   geom.Vec3       // of the last one
 	skids    []*entity.Entity
 	shots    int
 	portals  int
@@ -421,6 +422,11 @@ func (c *crowd) Revive(*tick.Level, geom.Vec3, float32, any) bool {
 func (c *crowd) Hatch(_ *tick.Level, kind key.Key, at geom.Vec3, _ string) bool {
 	c.hatched, c.cradle = append(c.hatched, kind), at
 	return !c.refuses
+}
+
+func (c *crowd) Build(l *tick.Level, kind key.Key, at geom.Vec3, why string, of []geom.BlockPos) bool {
+	c.built = of
+	return c.Hatch(l, kind, at, why)
 }
 
 func (c *crowd) Release(_ Place, b *Brood) Birth {

@@ -538,6 +538,7 @@ func TestParrots(t *testing.T) {
 		equal(t, "sits because a plugin says so", x.Sits, true)
 		b.skyTwice(e)
 		b.Hurt(e, b.skyBy(q), 1)
+		b.pass(1)
 		equal(t, "sits after it was hurt", x.Sits, false)
 
 		c.got, other.got = nil, nil

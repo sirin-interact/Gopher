@@ -43,7 +43,7 @@ func (s *Entities) SetAngling(e *entity.Entity, a Angling) bool {
 // Hooked is how far a fish has come. Left counts the ticks of the phase, 0 before the first one.
 type Hooked struct {
 	On      entity.ID // what hangs on the bobber, or 0
-	Swims   bool
+	State   HookState
 	Open    bool // treasure may bite
 	Waiting int32
 	Coming  int32
@@ -54,7 +54,7 @@ func HookOf(e *entity.Entity) (x Hooked, ok bool) {
 	if !ok {
 		return x, false
 	}
-	x.On, x.Swims, x.Open = h.on, h.swims, h.open || h.phase == waiting && h.left == 0
+	x.On, x.State, x.Open = h.on, h.state, h.open || h.phase == waiting && h.left == 0
 	switch h.phase {
 	case waiting:
 		x.Waiting = max(h.left, 0)
