@@ -186,3 +186,24 @@ func TestEventsAboutSomebodyWhoIsGone(t *testing.T) {
 		}
 	})
 }
+
+// TestStruckAndTakenAway has a plugin that removes whom lightning changes.
+func TestStruckAndTakenAway(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.main
+		var ids [2]int32
+		for i := range ids {
+			ids[i], _ = core.WorldSpawn(r.here(3, 5, 3), r.typeOf("cow"), nil, "CUSTOM")
+		}
+		cow, _ := r.api.entity(ids[0])
+		bolt, _ := r.api.entity(ids[1])
+		form, _ := core.WorldMake(r.here(3, 5, 3), r.typeOf("cow"), nil)
+		into, _ := r.api.entity(form)
+		r.host.On(event.KindEntityZap, func(event.Event) { _ = core.EntityRemove(ids[0]) })
+		r.host.On(event.KindEntityTransform, func(event.Event) { t.Error("a cow turns into another one when it is gone") })
+		if r.api.Beings().Zapping(cow, bolt, into) {
+			t.Error("it is changed")
+		}
+	})
+}

@@ -49,7 +49,7 @@ func (b beings) Zapping(e, bolt, into *entity.Entity) bool {
 			return !x.Cancelled
 		})
 	}
-	return ok && b.Transforming(e, []*entity.Entity{into}, string(entities.StruckByLightning))
+	return ok && e.Removed == entity.Alive && b.Transforming(e, []*entity.Entity{into}, string(entities.StruckByLightning))
 }
 
 func (b beings) Charging(e, bolt *entity.Entity) bool {
