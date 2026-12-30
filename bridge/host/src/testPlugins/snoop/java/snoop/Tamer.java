@@ -51,7 +51,11 @@ final class Tamer {
         public void tick() {
             try {
                 Location to = player.getLocation();
+                Object control = Rummage.invoke(handle, "getMoveControl");
+                Rummage.invoke(control, "setWantedPosition", to.getX(), to.getY(), to.getZ(), PACE);
+                expect("Where the cow wants to go", to.getX(), Rummage.invoke(control, "getWantedX"));
                 Rummage.invoke(navigation(), "moveTo", to.getX(), to.getY(), to.getZ(), PACE);
+                Rummage.invoke(navigation(), "tick"); // some libraries do that, too
             } catch (ReflectiveOperationException e) {
                 throw new IllegalStateException(e);
             }
