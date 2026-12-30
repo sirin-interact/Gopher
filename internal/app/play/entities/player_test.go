@@ -1212,13 +1212,41 @@ func TestStrangeNumbers(t *testing.T) {
 	}
 }
 
+func TestSavedPlayerEquipment(t *testing.T) {
+	b := newLab(t, nil)
+	p := b.NewPlayer(b.newUUID(), "Anna", &testInventory{s: b.Entities}, Survival)
+	body, saddle := b.stack("stone", 2), b.stack("egg", 1)
+	if inventorySlots[BodyArmor] != 41 || inventorySlots[Saddle] != 42 {
+		t.Fatalf("player equipment slots %v", inventorySlots)
+	}
+	p.Inventory.Set(41, body)
+	p.Inventory.Set(42, saddle)
+	data := b.SavePlayer(p)
+	worn, _ := data.Compound("equipment")
+	for _, place := range []string{"body", "saddle"} {
+		if _, ok := worn.Compound(place); !ok {
+			t.Fatalf("missing %s in equipment %s", place, nbt.Format(worn))
+		}
+	}
+	q := b.NewPlayer(p.UUID, "Anna", &testInventory{s: b.Entities}, Survival)
+	b.LoadPlayer(q, data)
+	equal(t, "body", q.Inventory.Get(41), body)
+	equal(t, "saddle", q.Inventory.Get(42), saddle)
+	equal(t, "off hand", q.Inventory.Get(40), item.Stack{})
+	q.Inventory.Set(42, item.Stack{})
+	after, _ := b.SavePlayer(q).Compound("equipment")
+	if _, ok := after.Compound("saddle"); ok {
+		t.Error("the old saddle came back")
+	}
+}
+
 func TestSavedPlacesWithoutASlot(t *testing.T) {
 	b := newLab(t, nil)
 	p := b.NewPlayer(b.newUUID(), "Anna", &testInventory{s: b.Entities}, Survival)
-	saddle := nbt.NewCompound().Put("id", "minecraft:egg").Put("count", int32(1))
-	b.LoadPlayer(p, nbt.NewCompound().Put("equipment", nbt.NewCompound().Put("saddle", saddle).Put("head", saddle)))
+	mainhand := nbt.NewCompound().Put("id", "minecraft:egg").Put("count", int32(1))
+	b.LoadPlayer(p, nbt.NewCompound().Put("equipment", nbt.NewCompound().Put("mainhand", mainhand).Put("head", mainhand)))
 	worn, _ := b.SavePlayer(p).Compound("equipment")
-	if _, ok := worn.Compound("saddle"); !ok || worn.Len() != 2 {
+	if _, ok := worn.Compound("mainhand"); !ok || worn.Len() != 2 {
 		t.Errorf("equipment %s", nbt.Format(worn))
 	}
 }

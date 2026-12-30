@@ -315,11 +315,11 @@ func TestInventorySizes(t *testing.T) {
 		_, err := core.InvCreate(math.MaxInt32, noMenu, text.Plain(""))
 		r.wantErr("an endless inventory", err, ErrArgument)
 		// This is what the API asks for when a plugin wants an inventory like that of a player.
-		id, err := core.InvCreate(41, int32(r.data.ID(menuRegistry, "minecraft:generic_9x4")), text.Plain(""))
+		id, err := core.InvCreate(43, int32(r.data.ID(menuRegistry, "minecraft:generic_9x4")), text.Plain(""))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info, _ := core.InvInfo(id); info.Kind != "PLAYER" || info.Size != 41 {
+		if info, _ := core.InvInfo(id); info.Kind != "PLAYER" || info.Size != 43 {
 			t.Errorf("info %+v", info)
 		}
 		if v, err := core.ViewOpen(c.id, id, text.Plain("")); v <= 0 || err != nil {

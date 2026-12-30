@@ -323,10 +323,41 @@ final class InventoryChecks {
         same(Material.IRON_HELMET, inventory.getItem(EquipmentSlot.HEAD).getType());
         same(4, inventory.getArmorContents().length);
         same(36, inventory.getStorageContents().length);
-        same(41, inventory.getSize());
+        same(43, inventory.getSize());
+        same(InventoryType.PLAYER.getDefaultSize(), inventory.getSize());
         holds(inventory.getItem(EquipmentSlot.CHEST).isEmpty(), "never null for equipment");
         same(player("Alice"), inventory.getHolder());
         inventory.clear();
+    }
+
+    public static void bodyAndSaddleFollowTheOffHand() {
+        Player alice = player("Alice");
+        PlayerInventory inventory = alice.getInventory();
+        inventory.clear();
+        try {
+            ItemStack body = new ItemStack(Material.IRON_HORSE_ARMOR);
+            ItemStack saddle = new ItemStack(Material.SADDLE);
+            inventory.setExtraContents(new ItemStack[] {stones(1), body, saddle});
+            same(43, inventory.getContents().length);
+            same(3, inventory.getExtraContents().length);
+            same(stones(1), inventory.getItem(40));
+            same(body, inventory.getItem(EquipmentSlot.BODY));
+            same(saddle, inventory.getItem(EquipmentSlot.SADDLE));
+            inventory.setItem(EquipmentSlot.BODY, stones(4));
+            inventory.getExtraContents()[1].setAmount(2);
+            same(stones(2), inventory.getItem(41));
+            inventory.clear(42);
+            same(null, inventory.getExtraContents()[2]);
+            inventory.setItem(EquipmentSlot.SADDLE, saddle);
+            same(saddle, inventory.getContents()[42]);
+            inventory.setExtraContents(new ItemStack[] {stones(3)});
+            same(stones(3), inventory.getItemInOffHand());
+            same(null, inventory.getItem(41));
+            same(null, inventory.getItem(42));
+            fails(IllegalArgumentException.class, () -> inventory.setExtraContents(new ItemStack[4]));
+        } finally {
+            inventory.clear();
+        }
     }
 
     public static void windowsOpenAndClose() {
@@ -343,7 +374,7 @@ final class InventoryChecks {
         same("Menu", view.getTitle());
         same(true, alice.getOpenInventory().getTopInventory().getHolder() == owner);
         same(java.util.List.of(alice), owner.getInventory().getViewers());
-        same(27 + 36, view.countSlots() - 5);
+        same(27 + 43, view.countSlots());
         same(9, view.convertSlot(27));
         same(0, view.convertSlot(54));
         view.setItem(1, stones(3));

@@ -20,7 +20,7 @@ const (
 	Chest      = 38
 	Head       = 39
 	Offhand    = 40
-	PlayerSize = 41
+	PlayerSize = 43
 )
 
 // Inventory is a row of slots. Only the tick goroutine may use it.

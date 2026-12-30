@@ -624,6 +624,11 @@ func TestReplacedSlotsIncludeEqualWrites(t *testing.T) {
 			t.Errorf("slots since %d: %x, want %x", since, got, want)
 		}
 	}
+	p.ReportSlot(41, 44)
+	p.ReportSlot(42, 45)
+	if got := p.ReplacedSlots(44); got != 1<<41|1<<42 {
+		t.Errorf("body and saddle slots: %x", got)
+	}
 }
 
 func TestInputReportsFollowSessionAndHost(t *testing.T) {

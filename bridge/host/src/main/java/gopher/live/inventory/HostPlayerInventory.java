@@ -20,15 +20,17 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 
-/** What a player carries: the hotbar, the storage, armor from the feet up and the off hand. */
+/** What a player carries: the hotbar, the storage, armor from the feet up, the off hand, body and saddle. */
 public abstract class HostPlayerInventory extends SlotInventory implements PlayerInventory {
     static final String CLASS = "org.bukkit.craftbukkit.inventory.CraftInventoryPlayer";
     static final int STORAGE = 36;
-    static final int SIZE = 41;
+    static final int SIZE = 43;
     private static final int HOTBAR = 9;
     private static final int FEET = 36;
     private static final int HEAD = 39;
-    private static final int OFF_HAND = 40;
+    static final int OFF_HAND = 40;
+    private static final int BODY = 41;
+    private static final int SADDLE = 42;
 
     private HumanEntity owner;
     private HostEntity entity;
@@ -269,6 +271,8 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
             case CHEST -> FEET + 2;
             case HEAD -> HEAD;
             case OFF_HAND -> OFF_HAND;
+            case BODY -> BODY;
+            case SADDLE -> SADDLE;
             default -> throw new IllegalArgumentException("a player has no slot " + slot);
         };
     }

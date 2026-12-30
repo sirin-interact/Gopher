@@ -14,7 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// Inventory is what a player carries: 36 slots starting with the hotbar, then feet, legs, chest, head and the off hand.
+// Inventory is what a player carries: 36 slots starting with the hotbar, then feet, legs, chest, head, off hand, body and saddle.
 type Inventory interface {
 	Get(slot int) item.Stack
 	// Rev grows with every change.
@@ -29,11 +29,11 @@ type Inventory interface {
 const (
 	mainSlots   = 36
 	hotbarSlots = 9
-	allSlots    = 41
+	allSlots    = 43
 )
 
 // inventorySlots are the slots of the inventory behind the places for equipment. The first one is the held slot.
-var inventorySlots = [gearSlots]int{MainHand: -1, OffHand: 40, Feet: 36, Legs: 37, Chest: 38, Head: 39, BodyArmor: -1, Saddle: -1}
+var inventorySlots = [gearSlots]int{MainHand: -1, OffHand: 40, Feet: 36, Legs: 37, Chest: 38, Head: 39, BodyArmor: 41, Saddle: 42}
 
 // Client sends messages to the player's own client.
 type Client interface {
@@ -265,11 +265,19 @@ func (p *Player) room(s *Entities, st item.Stack) int32 {
 	return room
 }
 
+// EquipmentSlot returns the inventory slot of a piece of equipment, or -1 for an unknown place.
+func (p *Player) EquipmentSlot(slot uint8) int {
+	if slot == MainHand {
+		return p.Held
+	}
+	if int(slot) >= len(inventorySlots) {
+		return -1
+	}
+	return inventorySlots[slot]
+}
+
 func (p *Player) equipment(slot uint8) item.Stack {
-	switch i := inventorySlots[slot]; {
-	case slot == MainHand:
-		return p.Inventory.Get(p.Held)
-	case i >= 0:
+	if i := p.EquipmentSlot(slot); i >= 0 {
 		return p.Inventory.Get(i)
 	}
 	return item.Stack{}

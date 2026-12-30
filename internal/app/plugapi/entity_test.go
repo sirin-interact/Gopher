@@ -449,7 +449,21 @@ func TestEquipment(t *testing.T) {
 		if it, _ := core.PlayerInvItem(c.id, 36); it != boots {
 			t.Errorf("slot of the boots: %v", it)
 		}
-		r.wantErr("a saddle for a player", core.EntitySetEquip(c.id, 7, boots, 0), ErrArgument)
+		for i, place := range []int16{41, 42} {
+			slot := uint8(6 + i)
+			if err := core.EntitySetEquip(c.id, slot, r.stones(int32(slot)), -1); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := core.PlayerInvItem(c.id, place); err != nil || got != r.stones(int32(slot)) {
+				t.Errorf("slot %d holds %v, %v", place, got, err)
+			}
+			if err := core.PlayerSetInvItem(c.id, place, boots); err != nil {
+				t.Fatal(err)
+			}
+			if worn, err := core.EntityEquip(c.id); err != nil || worn[slot] != boots {
+				t.Errorf("equipment %d after replacement: %v, %v", slot, worn, err)
+			}
+		}
 		r.wantErr("a ninth place", core.EntitySetEquip(c.id, 8, boots, 0), ErrArgument)
 	})
 }

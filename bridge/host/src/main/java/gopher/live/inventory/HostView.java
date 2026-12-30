@@ -267,7 +267,10 @@ public abstract class HostView implements InventoryView {
             if (raw < HOTBAR) {
                 return HostPlayerInventory.STORAGE + HOTBAR - 1 - raw;
             }
-            return raw < OWN_HOTBAR ? raw : raw == OWN_OFF_HAND ? HostPlayerInventory.SIZE - 1 : raw - OWN_HOTBAR;
+            if (raw >= OWN_OFF_HAND) {
+                return HostPlayerInventory.OFF_HAND + raw - OWN_OFF_HAND;
+            }
+            return raw < OWN_HOTBAR ? raw : raw - OWN_HOTBAR;
         }
         int below = raw - slots;
         return below >= UPPER_ROWS ? below - UPPER_ROWS : below + HOTBAR;
@@ -296,7 +299,7 @@ public abstract class HostView implements InventoryView {
         }
         if (raw >= getTopInventory().getSize()) {
             int slot = convertSlot(raw);
-            return slot < HOTBAR || slot == HostPlayerInventory.SIZE - 1 ? SlotType.QUICKBAR
+            return slot < HOTBAR || slot >= HostPlayerInventory.OFF_HAND ? SlotType.QUICKBAR
                     : slot >= HostPlayerInventory.STORAGE ? SlotType.ARMOR : SlotType.CONTAINER;
         }
         return switch (getTopInventory().getType()) {
