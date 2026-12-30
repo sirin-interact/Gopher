@@ -168,7 +168,7 @@ func TestFilesThatDoNotWantEverybody(t *testing.T) {
 	save := func(at geom.ChunkPos, saved int) (stale []geom.ChunkPos) {
 		t.Helper()
 		equal(t, "cows in the file", len(b.SaveChunk(b.level, at)), saved)
-		b.Stale(func(_ int16, p geom.ChunkPos) { stale = append(stale, p) })
+		b.Stale(func(_ int16, p geom.ChunkPos) { stale = append(stale, p) }, nil)
 		return stale
 	}
 	equal(t, "chunks that follow at first", len(save(here, 1))+len(save(there, 1)), 0)

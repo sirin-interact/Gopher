@@ -26,8 +26,8 @@ func herdIn(c *nbt.Compound, seen map[entity.UUID]int) {
 	}
 }
 
-// TestFilesHaveEverybodyOnce sends animals from chunk to chunk while the chunks are saved one after the other. After a crash at any time all of
-// them are there once.
+// TestFilesHaveEverybodyOnce sends animals from chunk to chunk while the chunks are saved one after the other, and lets a player ride some of
+// them. After a crash at any time all of them are there once.
 func TestFilesHaveEverybodyOnce(t *testing.T) {
 	const interval, soon = 200, 12
 	d := newDisk(testData())
@@ -40,7 +40,7 @@ func TestFilesHaveEverybodyOnce(t *testing.T) {
 		}
 	})
 	r.neverSleeps()
-	r.join("Alice")
+	who := r.join("Alice").person()
 	dice := rand.New(rand.NewPCG(1, 2))
 	at := func() geom.Vec3 {
 		return geom.Vec3{X: float64(dice.IntN(5)*16-32) + 8, Y: 4, Z: float64(dice.IntN(5)*16-32) + 8}
@@ -63,6 +63,12 @@ func TestFilesHaveEverybodyOnce(t *testing.T) {
 		for _, list := range d.chunks.mobs {
 			for _, c := range list {
 				herdIn(c, seen)
+			}
+		}
+		if c, _ := r.sessions.Saved(t.Context(), idOf("Alice")); c != nil {
+			if rides, ok := c.Compound("RootVehicle"); ok {
+				cow, _ := rides.Compound("Entity")
+				herdIn(cow, seen)
 			}
 		}
 		return seen
@@ -91,8 +97,11 @@ func TestFilesHaveEverybodyOnce(t *testing.T) {
 				if e.Vehicle != 0 && dice.IntN(4) > 0 {
 					e = herd[slices.Index(herd, e)+1]
 				}
-				r.entities.Move(e, entities.Place{Level: r.main().level, Pos: at()})
-				moves++
+				if moves++; moves%4 > 0 {
+					r.entities.Move(e, entities.Place{Level: r.main().level, Pos: at()})
+				} else if !r.entities.Dismount(who.body.Entity) {
+					r.entities.Seat(who.body.Entity, e)
+				}
 			}
 		})
 	}
