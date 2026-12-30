@@ -12,7 +12,7 @@ import gopher.synth.Synthesizer;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
-import gopher.value.text.Texts;
+import gopher.value.text.Translations;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -90,7 +90,7 @@ public final class Merchants {
     public static InventoryView open(HumanEntity player, Merchant merchant) {
         int id = idOf(merchant);
         Component title = merchant instanceof Entity ? Component.empty() : HostObject.<Shop>stateOf(merchant).title();
-        int view = Live.core().tradeOpen(player.getEntityId(), id, Texts.toBytes(title));
+        int view = Live.core().tradeOpen(player.getEntityId(), id, Translations.toBytes(title));
         return view == REFUSED ? null : player.getOpenInventory();
     }
 

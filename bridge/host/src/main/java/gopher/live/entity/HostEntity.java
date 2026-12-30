@@ -24,6 +24,7 @@ import gopher.value.nbt.NbtWriter;
 import gopher.value.nbt.Snbt;
 import gopher.value.persistent.DataContainer;
 import gopher.value.text.Texts;
+import gopher.value.text.Translations;
 import io.papermc.paper.entity.TeleportFlag;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -917,7 +918,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public void customName(Component name) {
-        byte[] text = name == null ? null : Texts.toBytes(name);
+        byte[] text = name == null ? null : Translations.toBytes(name);
         change(core -> core.entitySetName(id, text, isCustomNameVisible()));
     }
 

@@ -2,7 +2,7 @@ package gopher.live.boss;
 
 import gopher.gen.BarPart;
 import gopher.live.Live;
-import gopher.value.text.Texts;
+import gopher.value.text.Translations;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
@@ -21,12 +21,12 @@ final class WireBar {
     }
 
     void create(Look look) {
-        Live.core().barCreate(id, Texts.toBytes(look.title), look.color, look.style, look.flags);
+        Live.core().barCreate(id, Translations.toBytes(look.title), look.color, look.style, look.flags);
         update(look, bit(BarPart.VALUE));
     }
 
     void update(Look look, int parts) {
-        Live.core().barUpdate(id, parts, Texts.toBytes(look.title), look.progress, look.color, look.style, look.flags);
+        Live.core().barUpdate(id, parts, Translations.toBytes(look.title), look.progress, look.color, look.style, look.flags);
     }
 
     void add(Player player) {

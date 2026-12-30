@@ -32,6 +32,7 @@ import gopher.value.nbt.NbtWriter;
 import gopher.value.profile.Profiles;
 import gopher.value.text.BungeeTexts;
 import gopher.value.text.Texts;
+import gopher.value.text.Translations;
 import io.papermc.paper.connection.PlayerGameConnection;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.entity.PlayerGiveResult;
@@ -488,7 +489,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public void kick(Component message, PlayerKickEvent.Cause cause) {
-        byte[] text = Texts.toBytes(message == null ? Component.empty() : message);
+        byte[] text = toBytes(message == null ? Component.empty() : message);
         change(core -> core.playerKick(getEntityId(), text));
     }
 
@@ -696,9 +697,13 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     // ---- messages ----
 
+    byte[] toBytes(Component text) {
+        return Translations.toBytes(text, this::locale);
+    }
+
     private void send(Component message, boolean aboveHotbar) {
         if (!isGone()) {
-            Live.core().playerMessage(getEntityId(), Texts.toBytes(message), aboveHotbar);
+            Live.core().playerMessage(getEntityId(), toBytes(message), aboveHotbar);
         }
     }
 
@@ -755,8 +760,8 @@ public abstract class HostPlayer extends HostHuman implements Player {
     /** Shows what somebody has signed, so that clients can report and delete it. */
     public void quote(byte[] signature, Component text, ChatType.Bound type) {
         if (!isGone()) {
-            Live.core().playerQuote(getEntityId(), signature, Texts.toBytes(text), type.type().key().asString(), Texts.toBytes(type.name()),
-                    type.target() == null ? null : Texts.toBytes(type.target()));
+            Live.core().playerQuote(getEntityId(), signature, toBytes(text), type.type().key().asString(), toBytes(type.name()),
+                    type.target() == null ? null : toBytes(type.target()));
         }
     }
 
@@ -934,8 +939,8 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     private void title(Component title, Component subtitle, int in, int stay, int out, boolean reset) {
         if (!isGone()) {
-            Live.core().playerTitle(getEntityId(), title == null ? null : Texts.toBytes(title),
-                    subtitle == null ? null : Texts.toBytes(subtitle), in, stay, out, reset);
+            Live.core().playerTitle(getEntityId(), title == null ? null : toBytes(title),
+                    subtitle == null ? null : toBytes(subtitle), in, stay, out, reset);
         }
     }
 
@@ -1084,7 +1089,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     private void sendListName() {
         if (!isGone()) {
-            Live.core().playerListName(getEntityId(), listName == null ? null : Texts.toBytes(listName), listOrder);
+            Live.core().playerListName(getEntityId(), listName == null ? null : Translations.toBytes(listName), listOrder);
         }
     }
 
@@ -1127,8 +1132,8 @@ public abstract class HostPlayer extends HostHuman implements Player {
         listHeader = header;
         listFooter = footer;
         if (!isGone()) {
-            Live.core().playerTabHeader(getEntityId(), Texts.toBytes(header == null ? Component.empty() : header),
-                    Texts.toBytes(footer == null ? Component.empty() : footer));
+            Live.core().playerTabHeader(getEntityId(), toBytes(header == null ? Component.empty() : header),
+                    toBytes(footer == null ? Component.empty() : footer));
         }
     }
 

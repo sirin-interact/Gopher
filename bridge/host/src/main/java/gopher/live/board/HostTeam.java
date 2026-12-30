@@ -5,6 +5,7 @@ import gopher.gen.TeamOption;
 import gopher.gen.TeamPart;
 import gopher.live.Live;
 import gopher.value.text.Texts;
+import gopher.value.text.Translations;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -31,7 +32,7 @@ public abstract class HostTeam implements Team {
     static final String CLASS = "org.bukkit.craftbukkit.scoreboard.CraftTeam";
     private static final String GONE = "The team has been unregistered";
     private static final byte COLORLESS = -1;
-    private static final byte[] NOTHING = Texts.toBytes(Component.empty());
+    private static final byte[] NOTHING = Translations.toBytes(Component.empty());
 
     private HostScoreboard board;
     private String name;
@@ -65,7 +66,7 @@ public abstract class HostTeam implements Team {
 
     /** One text goes into all fields, of which only one counts. */
     private void text(TeamPart part, Component text) {
-        byte[] wire = text == null ? NOTHING : Texts.toBytes(text);
+        byte[] wire = text == null ? NOTHING : Translations.toBytes(text);
         change(part, new gopher.gen.Team(name, wire, wire, wire, COLORLESS, 0, 0, 0, 0, List.of()));
     }
 

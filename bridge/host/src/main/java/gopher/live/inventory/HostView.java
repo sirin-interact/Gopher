@@ -7,12 +7,15 @@ import gopher.live.Registries;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import gopher.value.text.Texts;
+import gopher.value.text.Translations;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import net.kyori.adventure.text.Component;
 import org.bukkit.GameMode;
 import org.bukkit.entity.HumanEntity;
+import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.inventory.InventoryType.SlotType;
@@ -81,9 +84,13 @@ public abstract class HostView implements InventoryView {
         return create(player, info, top, Registries.MENUS.get(info.menu()));
     }
 
+    private static byte[] toBytes(HumanEntity reader, Component title) {
+        return Translations.toBytes(title, () -> reader instanceof Player player ? player.locale() : Locale.US);
+    }
+
     /** A window that the core does not have. */
     public static HostView around(HumanEntity player, int number, Inventory top, MenuType menu, Component title) {
-        return create(player, new ViewInfo(number, CURRENT, Registries.MENUS.of(menu), Texts.toBytes(title)), top, menu);
+        return create(player, new ViewInfo(number, CURRENT, Registries.MENUS.of(menu), toBytes(player, title)), top, menu);
     }
 
     /** A window that the player does not see yet. */
@@ -110,7 +117,7 @@ public abstract class HostView implements InventoryView {
 
     /** Opens a window of a plugin. Answers whether nobody refused. */
     public boolean show() {
-        byte[] text = Texts.toBytes(title);
+        byte[] text = toBytes(player, title);
         int number = plan.isTable() ? Live.core().viewShow(player.getEntityId(), ((HostInventory) top).id(), text)
                 : Live.core().viewOpen(player.getEntityId(), ((HostInventory) top).id(), text);
         if (number != REFUSED && plan.hasConditions()) {
@@ -205,7 +212,7 @@ public abstract class HostView implements InventoryView {
             throw new IllegalArgumentException("this window has no title that could change");
         }
         this.title = Texts.fromPlainLegacy(title);
-        Live.core().viewSetTitle(player.getEntityId(), Texts.toBytes(this.title));
+        Live.core().viewSetTitle(player.getEntityId(), toBytes(player, this.title));
     }
 
     @Override

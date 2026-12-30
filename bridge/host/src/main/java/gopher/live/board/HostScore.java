@@ -4,6 +4,7 @@ import gopher.boot.HostContext;
 import gopher.gen.ScorePart;
 import gopher.live.Live;
 import gopher.value.text.Texts;
+import gopher.value.text.Translations;
 import io.papermc.paper.scoreboard.numbers.NumberFormat;
 import net.kyori.adventure.text.Component;
 import org.bukkit.OfflinePlayer;
@@ -32,7 +33,7 @@ public abstract class HostScore implements Score {
 
     private void change(ScorePart part, int value, boolean open, Component shown, NumberFormat format) {
         Live.core().boardSetScore(objective.board().id(), new gopher.gen.Score(entry, objective.key(), value, open,
-                shown == null ? null : Texts.toBytes(shown), Formats.toWire(format)), 1 << part.ordinal());
+                shown == null ? null : Translations.toBytes(shown), Formats.toWire(format)), 1 << part.ordinal());
     }
 
     @Override
