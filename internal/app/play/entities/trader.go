@@ -77,6 +77,16 @@ func (x *Trader) save(s *Entities, c *nbt.Compound) {
 	}
 }
 
+func (x *Trader) renewed(was nature) nature {
+	if old, ok := was.(*Trader); ok {
+		x.goesOn(&old.Villager)
+		x.sips = old.sips
+		*old = *x
+		return old
+	}
+	return x
+}
+
 func (x *Trader) leavesIn() int32 { return x.Leaves }
 
 func (*Trader) show(*Entities, *entity.Entity) {}
