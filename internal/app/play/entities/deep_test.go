@@ -21,6 +21,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 const deepMidnight = 18000
@@ -1479,7 +1480,7 @@ func TestCreakingFallsApart(t *testing.T) {
 			dies   bool
 		}{
 			{"a heart", func() {}, false, false}, {"no heart", func() { b.blocks.Put(0, 64, 5, "air") }, false, true}, {"the heart of another one", func() {}, true, true},
-			{"a heart that is not loaded", func() { heart = &geom.BlockPos{X: 150, Y: 64} }, false, false},
+			{"a heart far away that is not loaded", func() { heart = &geom.BlockPos{X: 150, Y: 64} }, false, true},
 		} {
 			e, m, own := b.creaking(0.5, 0.5, heart)
 			b.feeling, b.audience.near = &heartTeller{others: c.others}, nil
@@ -1614,6 +1615,43 @@ func TestCreakingStaysAtHome(t *testing.T) {
 		equal(t, "target beyond the limit", m.mind.target, 0)
 		equal(t, "is there", alive(e), true)
 	})
+}
+
+// TestCreakingFarFromItsHeart sends one away as a plugin does. Nothing can hurt it as long as it has a heart.
+func TestCreakingFarFromItsHeart(t *testing.T) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		b.feeling = &heartTeller{}
+		heart := &geom.BlockPos{X: 1000, Y: 64, Z: 1000}
+		if _, loaded := b.level.Blocks.Get(*heart); loaded {
+			t.Fatal("the heart is in a chunk that is there")
+		}
+		for x, lives := range map[int32]bool{5: true, 30: true, 40: false, 1000: false} {
+			e, _, own := b.creaking(0.5, 0.5, nil)
+			gone := &hollow{Blocks: b.level.Blocks, x: x}
+			b.roomOf(e).Blocks, own.Home = gone, &geom.BlockPos{X: x, Y: 64, Z: 0}
+			b.pass(40)
+			if alive(e) != lives {
+				t.Errorf("its heart is %d blocks away in a chunk that is not there: it lives %t", x, alive(e))
+			}
+			b.roomOf(e).Blocks = gone.Blocks
+			if alive(e) {
+				b.exit(e, entity.Discarded)
+			}
+		}
+	})
+}
+
+// hollow is a level without the column of a place.
+type hollow struct {
+	world.Blocks
+	x int32
+}
+
+func (h *hollow) Get(p geom.BlockPos) (registry.State, bool) {
+	if p.X == h.x {
+		return 0, false
+	}
+	return h.Blocks.Get(p)
 }
 
 // deepEmpty lets nobody appear.

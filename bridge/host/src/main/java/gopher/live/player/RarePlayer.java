@@ -2,6 +2,7 @@ package gopher.live.player;
 
 import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.event.player.PlayerElytraBoostEvent;
+import gopher.gen.Num;
 import gopher.live.Live;
 import gopher.live.entity.HostEntity;
 import gopher.value.data.Locations;
@@ -50,7 +51,7 @@ public final class RarePlayer {
 
     /** What the client of a player holds down. */
     public static Input getCurrentInput(HostEntity self) {
-        return new HostInput(number(self, "keys"));
+        return HostInput.of((int) self.number(Num.INPUTKEYS));
     }
 
     public static FishHook getFishHook(HostEntity self) {

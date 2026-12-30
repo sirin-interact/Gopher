@@ -86,6 +86,13 @@ public final class Stacks {
         return stack;
     }
 
+    /** A fresh view of a decoded stack shares its immutable components, never its writeback. */
+    public static HostStack mirror(HostStack source, Consumer<HostStack> onChange) {
+        HostStack stack = source.clone();
+        stack.onChange(onChange);
+        return stack;
+    }
+
     public static Item toWire(ItemStack stack) {
         if (stack == null) {
             return Item.EMPTY;
