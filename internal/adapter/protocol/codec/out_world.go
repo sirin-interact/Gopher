@@ -145,10 +145,25 @@ func particles(e *Encoder, m *out.Particles) {
 	e.VarInt(0)
 }
 
-const (
-	noBlockParticles = 0
-	silence          = "minecraft:intentionally_empty"
-)
+const silence = "minecraft:intentionally_empty"
+
+// debris are the particles that clients draw where blocks were: how far and how fast they fly, and how likely each is.
+func debris(e *Encoder, m *out.Explosion) {
+	if !m.Debris {
+		e.VarInt(0)
+		return
+	}
+	e.VarInt(2)
+	for _, x := range [...]struct {
+		name  string
+		reach float32
+	}{{"minecraft:poof", 0.5}, {"minecraft:smoke", 1}} {
+		e.Named(particleTypes, x.name)
+		e.F32(x.reach)
+		e.F32(1)
+		e.VarInt(1)
+	}
+}
 
 // olderExplosion stands for a missing particle with one of air, which clients do not draw, and for a missing sound with silence.
 func olderExplosion(e *Encoder, m *out.Explosion) {
@@ -171,7 +186,7 @@ func olderExplosion(e *Encoder, m *out.Explosion) {
 		e.Key(silence)
 		e.Bool(false)
 	}
-	e.VarInt(noBlockParticles)
+	debris(e, m)
 }
 
 func explosion(e *Encoder, m *out.Explosion) {
@@ -184,7 +199,7 @@ func explosion(e *Encoder, m *out.Explosion) {
 	if e.Bool(m.Sound != registry.None); m.Sound != registry.None {
 		e.Holder(sounds, m.Sound)
 	}
-	e.VarInt(noBlockParticles)
+	debris(e, m)
 }
 
 // dayTime sends the only clock of 1.21.11, which is in no registry. Until the next message clients count on by themselves.

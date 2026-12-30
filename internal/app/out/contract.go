@@ -446,6 +446,7 @@ type (
 		Knock    *geom.Vec3
 		Particle registry.ID
 		Sound    registry.ID
+		Debris   bool // smoke where blocks were, which gusts of wind do not leave
 	}
 	Time struct {
 		base

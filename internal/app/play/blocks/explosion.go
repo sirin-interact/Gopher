@@ -469,7 +469,7 @@ func (l *level) showBlast(x *explosion, pushed map[entity.ID]geom.Vec3) {
 	if x.power >= 2 && !x.spares {
 		name = l.b.large
 	}
-	m.Particle, m.Sound = name, l.b.sounds.Explode
+	m.Particle, m.Sound, m.Debris = name, l.b.sounds.Explode, x.gust == 0
 	if x.gust != 0 {
 		m.Particle, m.Sound = l.b.breath, l.b.sounds.WindBurst
 		if x.power >= 2 {
