@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xd91d46eab64f2fe
+const Schema uint64 = 0x993e464185683595
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -4994,7 +4994,7 @@ func (c Client) Turn() error {
 	return c.T.End(args)
 }
 
-var events = [538]Event{
+var events = [553]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -5259,11 +5259,20 @@ var events = [538]Event{
 	535: {Name: "CreeperLit", Async: false, write: eventCreeperLit, read: answerCreeperLit},
 	536: {Name: "TrapSprings", Async: false, write: eventTrapSprings, read: answerTrapSprings},
 	537: {Name: "GolemVisits", Async: false, write: eventGolemVisits, read: answerGolemVisits},
+	540: {Name: "MobPath", Async: false, write: eventMobPath, read: answerMobPath},
+	541: {Name: "Lunge", Async: false, write: eventLunge, read: answerLunge},
+	542: {Name: "SlimeHops", Async: false, write: eventSlimeHops, read: answerSlimeHops},
+	543: {Name: "PhantomPlan", Async: false, write: eventPhantomPlan, read: answerPhantomPlan},
+	544: {Name: "EndermanDares", Async: false, write: eventEndermanDares, read: answerEndermanDares},
+	545: {Name: "AgeLock", Async: false, write: eventAgeLock, read: answerAgeLock},
 	529: {Name: "DragonPhase", Async: false, write: eventDragonPhase, read: answerDragonPhase},
 	530: {Name: "RaidCalled", Async: false, write: eventRaidCalled, read: answerRaidCalled},
 	531: {Name: "RaidWave", Async: false, write: eventRaidWave, read: answerRaidWave},
 	532: {Name: "RaidDecided", Async: false, write: eventRaidDecided, read: answerRaidDecided},
 	533: {Name: "RaidEnds", Async: false, write: eventRaidEnds, read: answerRaidEnds},
+	550: {Name: "HopperSearch", Async: false, write: eventHopperSearch, read: answerHopperSearch},
+	551: {Name: "HopperChoice", Async: false, write: eventHopperChoice, read: answerHopperChoice},
+	552: {Name: "PlaylistTurn", Async: false, write: eventPlaylistTurn, read: answerPlaylistTurn},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -11526,6 +11535,134 @@ func answerGolemVisits(args *msg.Reader, ev event.Event) error {
 	return err
 }
 
+func eventMobPath(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.MobPath)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	writeLoc(res, e.To)
+	res.I32(e.Target)
+	return true
+}
+
+func answerMobPath(args *msg.Reader, ev event.Event) error {
+	ev.(*event.MobPath).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventLunge(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.Lunge)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Power)
+	return true
+}
+
+func answerLunge(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.Lunge)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Power = args.I32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventSlimeHops(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.SlimeHops)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.U8(e.What)
+	res.I32(e.Target)
+	res.F32(e.Yaw)
+	return true
+}
+
+func answerSlimeHops(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.SlimeHops)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Yaw = args.F32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventPhantomPlan(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PhantomPlan)
+	if !ok {
+		return false
+	}
+	writeLoc(res, e.At)
+	res.I32(e.About)
+	res.Bool(e.Stop)
+	return true
+}
+
+func answerPhantomPlan(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.PhantomPlan)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Stop = args.Bool()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventEndermanDares(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.EndermanDares)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.P)
+	res.Bool(e.Stared)
+	return true
+}
+
+func answerEndermanDares(args *msg.Reader, ev event.Event) error {
+	ev.(*event.EndermanDares).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventAgeLock(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.AgeLock)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.ID)
+	res.Item(e.It)
+	res.U8(e.Hand)
+	res.Bool(e.Locks)
+	return true
+}
+
+func answerAgeLock(args *msg.Reader, ev event.Event) error {
+	ev.(*event.AgeLock).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
 func eventDragonPhase(res *msg.Writer, ev event.Event) bool {
 	e, ok := ev.(*event.DragonPhase)
 	if !ok {
@@ -11613,5 +11750,77 @@ func eventRaidEnds(res *msg.Writer, ev event.Event) bool {
 
 func answerRaidEnds(args *msg.Reader, ev event.Event) error {
 	args.Mask(0)
+	return args.End()
+}
+
+func eventHopperSearch(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.HopperSearch)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.Pos(e.Hopper)
+	res.Pos(e.At)
+	res.Bool(e.Pull)
+	res.I32(e.I)
+	return true
+}
+
+func answerHopperSearch(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.HopperSearch)
+	next := *e
+	if changed&0x1 != 0 {
+		next.I = args.I32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
+func eventHopperChoice(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.HopperChoice)
+	if !ok {
+		return false
+	}
+	res.I32(e.From)
+	res.I32(e.To)
+	res.Bool(e.Pull)
+	res.I64(e.Barred)
+	return true
+}
+
+func answerHopperChoice(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.HopperChoice)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Barred = args.I64()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
+func eventPlaylistTurn(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlaylistTurn)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.I32(e.List)
+	res.I32(e.Slot)
+	res.Item(e.Next)
+	res.Item(e.Now)
+	return true
+}
+
+func answerPlaylistTurn(args *msg.Reader, ev event.Event) error {
+	ev.(*event.PlaylistTurn).Cancelled = args.Mask(0x80000000) != 0
 	return args.End()
 }

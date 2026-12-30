@@ -186,6 +186,9 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		m.ground, m.rest = entity.Contact{}, rest{}
 		m.mind.way, m.mind.at = m.mind.way[:0], 0
 	}
+	if x, ok := e.Logic.(*Boat); ok {
+		x.start = to.Pos
+	}
 	if s.Level(e) == to.Level {
 		r := s.roomOf(e)
 		s.unseat(r, e)

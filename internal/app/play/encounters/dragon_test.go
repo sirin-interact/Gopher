@@ -128,33 +128,42 @@ func TestDragonHitsInAPause(t *testing.T) {
 	})
 }
 
-// Old clients and plugins know nothing of the parts.
+// Old clients know nothing of the parts, so the closest one counts. What plugins do in the name of a player hits the body, wherever that one is.
 func TestDragonHitsWithoutAPart(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		p := b.join("Anna", at(0.5, 64, 0.5))
+		p.Abilities.Invulnerable = true
 		e := dragonIn(b, dragonHovers, at(0.5, 64, 0.5), ",NoAI:1b")
 		mob := e.Logic.(*entities.Mob)
 		x, z := dragonAhead(e.Body.Rot.Yaw)
-		neck := float32(3)
+		neck := dragonCut(1)
 		if b.s.known.wholeNeck {
-			neck = 8
+			neck = 1
 		}
 		for _, c := range []struct {
 			what string
 			at   geom.Vec3
-			want float32
+			want float32 // of a blow of 1 point
 		}{
 			{"in front of the head, which is in the neck", at(0.5+9*x, 64, 0.5+9*z), neck},
-			{"behind the tail", at(0.5-9*x, 64, 0.5-9*z), 3},
+			{"behind the tail", at(0.5-9*x, 64, 0.5-9*z), dragonCut(1)},
 			{"in its box, but far from all parts", at(0.5+8*x+8*z, 71, 0.5+8*z-8*x), 0},
-			{"far away", at(0.5+60*x, 64, 0.5+60*z), 3},
+			{"far away", at(0.5+60*x, 64, 0.5+60*z), 0},
 		} {
-			b.carry(p, b.land, c.at)
-			mob.SetPause(0)
-			mob.Parts = nil // as after a command has changed it
-			b.ents.SetHealth(e, 200)
-			if b.hit(p, e, 8); !dragonNear(200-dragonHealth(e), c.want) {
-				b.t.Errorf("%s: %v instead of %v", c.what, 200-dragonHealth(e), c.want)
+			b.pass(20) // until a blow has all of its strength
+			for how, want := range map[string]float32{"a blow": c.want, "a plugin": dragonCut(8)} {
+				b.carry(p, b.land, c.at)
+				mob.SetPause(0)
+				mob.Parts = nil // as after a command has changed it
+				b.ents.SetHealth(e, 200)
+				if how == "a blow" {
+					b.ents.Attack(p, e)
+				} else {
+					b.hit(p, e, 8)
+				}
+				if got := 200 - dragonHealth(e); !dragonNear(got, want) {
+					b.t.Errorf("%s of who is %s does %v instead of %v", how, c.what, got, want)
+				}
 			}
 		}
 

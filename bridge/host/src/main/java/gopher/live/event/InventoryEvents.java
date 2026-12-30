@@ -28,6 +28,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.event.Event.Result;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.CraftItemEvent;
+import org.bukkit.event.inventory.HopperInventorySearchEvent;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
@@ -62,6 +63,10 @@ final class InventoryEvents {
         bridge.on(Events.InventoryDrag.NUMBER, InventoryEvents::dragged, InventoryDragEvent.class);
         bridge.on(Events.InventoryMoveItem.NUMBER, InventoryEvents::moved, InventoryMoveItemEvent.class);
         bridge.on(Events.InventoryPickupItem.NUMBER, InventoryEvents::sucked, InventoryPickupItemEvent.class);
+        bridge.on(Events.HopperSearch.NUMBER, InventoryEvents::searched, HopperInventorySearchEvent.class);
+        if (EventBridge.exists("io.papermc.paper.event.inventory.PrepareHopperTransferEvent")) {
+            NewerHopperEvents.register(bridge);
+        }
         bridge.on(Events.CraftItem.NUMBER, InventoryEvents::crafted, CraftItemEvent.class);
         bridge.on(Events.PrepareAnvil.NUMBER, InventoryEvents::repaired, PrepareAnvilEvent.class);
     }
@@ -167,6 +172,17 @@ final class InventoryEvents {
         Item item = Stacks.toWire(event.getItem());
         if (!Wire.same(item, e.it())) {
             e.it(item);
+        }
+    }
+
+    private static void searched(Events.HopperSearch e) {
+        HopperInventorySearchEvent event = new HopperInventorySearchEvent(Live.inventories().byId(e.i()),
+                e.pull() ? HopperInventorySearchEvent.ContainerType.SOURCE : HopperInventorySearchEvent.ContainerType.DESTINATION,
+                Wire.block(e.w(), e.hopper()), Wire.block(e.w(), e.at()));
+        EventBridge.call(e, event);
+        int now = Live.inventories().numberOf(event.getInventory(), e.i());
+        if (now != e.i()) {
+            e.i(now);
         }
     }
 

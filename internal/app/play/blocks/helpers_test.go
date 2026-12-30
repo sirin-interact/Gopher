@@ -322,6 +322,7 @@ type crowd struct {
 	shots    int
 	portals  int
 	ailing   []key.Key
+	dead     *entity.Entity
 	refuses  bool // everything that spawners let out
 	refused  int
 	pushed   geom.Vec3
@@ -375,7 +376,7 @@ func (c *crowd) Push(e *entity.Entity, v geom.Vec3) { c.pushed, e.Body.Vel = v, 
 func (c *crowd) Describe(e *entity.Entity) Being {
 	name := c.scene.data.Entities[e.Type].Key
 	living := name == "minecraft:cow" || name == "minecraft:stray" || name == "minecraft:player"
-	return Being{Eyes: 0.5, Living: living, InTheWay: living, Weighs: true, Burning: c.burning, Noisy: !c.hushed, Sneaking: c.sneaks}
+	return Being{Eyes: 0.5, Living: living, Dead: e == c.dead, InTheWay: living, Weighs: true, Burning: c.burning, Noisy: !c.hushed, Sneaking: c.sneaks}
 }
 
 func (*crowd) ShotMayGrief(*entity.Entity) bool { return true }
@@ -677,6 +678,7 @@ func (s spoils) Entire(b *Broken) item.Stack {
 	return item.Stack{Item: s.d.BlockOf(b.State).Item, Count: int32(len(beesIn(b.Entity)))}
 }
 func (spoils) Experience(_ item.Stack, points int32) int32 { return points }
+func (spoils) Enchanted(item.Stack, key.Key) bool          { return false }
 
 type tools struct {
 	d    *registry.Data
@@ -728,7 +730,7 @@ func (t tools) Dispense(s item.Stack) *registry.Dispense {
 }
 func (tools) FitsInBox(item.Stack) bool           { return true }
 func (tools) Properties(item.Stack) *nbt.Compound { return nil }
-func (tools) Imprint(s item.Stack, bare bool) *nbt.Compound {
+func (tools) Imprint(s item.Stack, _ registry.ID, bare bool) *nbt.Compound {
 	if s.Patch == nil || bare {
 		return nil
 	}

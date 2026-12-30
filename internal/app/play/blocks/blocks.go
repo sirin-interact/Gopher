@@ -6,6 +6,7 @@ package blocks
 
 import (
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 
@@ -66,6 +67,13 @@ type Env struct {
 	Feat func(at Place, what Feat, by *entity.Entity, name key.Key, n int, of []item.Stack)
 	// Signs does what a click on a line of a sign asks for. It may be nil.
 	Signs func(p Player, at Place, front bool, click *nbt.Compound)
+	// SignsAsk lets clicks on signs do nothing in versions that have allow_op_features, unless a sign says that they may. Without it
+	// this is so only for signs that were placed from items.
+	SignsAsk bool
+	// Texts puts names, scores and data into a text of a sign that gets new data. It may be nil.
+	Texts func(at Place, t any) any
+	// Books does that with a book that somebody puts on a lectern. It may be nil.
+	Books func(at Place, book item.Stack) item.Stack
 	// Loud lets all players of the server hear a level event. It is false when only those near shall hear it. It may be nil.
 	Loud func(l *tick.Level, event string, at geom.BlockPos) bool
 	// Structures works a structure block that got power. It may be nil.
@@ -203,6 +211,7 @@ type Wildlife interface {
 type Being struct {
 	Eyes     float32 // height above its feet
 	Living   bool
+	Dead     bool // it falls over
 	Sneaking bool
 	Burning  bool
 	InTheWay bool    // no block may be put where it is
@@ -233,11 +242,12 @@ type Items interface {
 	// FitsInBox is false for what may not go into a shulker box, such as another one.
 	FitsInBox(item.Stack) bool
 	// Imprint returns what a stack carries for the block entity it becomes, such as a name or the content of a shulker
-	// box, in the saved form of the block entity. Nil stands for nothing. With bare set, raw data of a block entity is left out.
-	Imprint(s item.Stack, bare bool) *nbt.Compound
+	// box, in the saved form of a block entity of a kind. Nil stands for nothing. With bare set, raw data of a block entity is left out.
+	Imprint(s item.Stack, kind registry.ID, bare bool) *nbt.Compound
 	// Properties returns what a stack says about the state of its block, such as the level of a light. Nil stands for nothing.
 	Properties(s item.Stack) *nbt.Compound
-	// Washed returns a dyed thing without its color, and reports false for everything else.
+	// Washed returns a stack of dyed things without their color, or the first shulker box or banner of a stack without its color or
+	// its last pattern. It reports false for everything else.
 	Washed(item.Stack) (item.Stack, bool)
 }
 
@@ -250,6 +260,8 @@ type Spoils interface {
 	Entire(b *Broken) item.Stack
 	// Experience returns what is left of the experience in a block when it is broken with a tool.
 	Experience(tool item.Stack, points int32) int32
+	// Enchanted reports whether a tool has an enchantment with a tag.
+	Enchanted(tool item.Stack, tag key.Key) bool
 }
 
 // Broken is a block that was destroyed.
@@ -453,6 +465,7 @@ func (b *Blocks) each(f func(*level)) {
 // Attach reads the block entities of a chunk that was just loaded.
 func (b *Blocks) Attach(l *tick.Level, c *world.Column) {
 	lvl := b.of(l)
+	maps.DeleteFunc(lvl.lids, func(p pos, _ enderLid) bool { return p.Chunk() == c.Pos || !lvl.loaded(p) })
 	places := make([]uint32, 0, len(c.Entities))
 	for at := range c.Entities {
 		places = append(places, at)

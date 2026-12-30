@@ -31,25 +31,30 @@ type shop struct {
 	screen *container.Screen
 }
 
-func eachShop(t *testing.T, f func(*testing.T, *shop)) {
+func eachShop(t *testing.T, f func(*testing.T, *shop), change ...func(*blocks.Env)) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		if d.Version.Name == "test" {
 			t.Skip("needs a real version")
 		}
-		table, err := block.New(d)
-		if err != nil {
-			t.Fatal(err)
-		}
-		types, err := entity.NewTypes(d)
-		if err != nil {
-			t.Fatal(err)
-		}
-		goods, err := NewGoods(table, types, quietLog{t}, 1)
-		if err != nil {
-			t.Fatal(err)
-		}
-		f(t, newShop(t, goods))
+		f(t, openShop(t, d, change...))
 	})
+}
+
+func openShop(t *testing.T, d *registry.Data, change ...func(*blocks.Env)) *shop {
+	t.Helper()
+	table, err := block.New(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	types, err := entity.NewTypes(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goods, err := NewGoods(table, types, quietLog{t}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newShop(t, goods, change...)
 }
 
 func newShop(t *testing.T, goods *Goods, change ...func(*blocks.Env)) *shop {
@@ -75,6 +80,10 @@ func (s *shop) hold(name string) {
 
 func (s *shop) click(p geom.BlockPos) {
 	s.blocks.UseOn(s.me, &in.UseOn{Pos: p, Face: geom.Up, Cursor: [3]float32{0.5, 1, 0.5}})
+}
+
+func (s *shop) clickSide(p geom.BlockPos, side geom.Face) {
+	s.blocks.UseOn(s.me, &in.UseOn{Pos: p, Face: side, Cursor: [3]float32{0.5, 0.5, 0.5}})
 }
 
 // dig breaks a block the way a player does and returns how many ticks that took.
@@ -143,6 +152,72 @@ func TestTallPlantsDropOnce(t *testing.T) {
 				if s.name(at) != "minecraft:air" || s.name(block.Next(at, geom.Up)) != "minecraft:air" {
 					t.Errorf("%s and %s are left of %s", s.name(at), s.name(block.Next(at, geom.Up)), c.block)
 				}
+			}
+		}
+	})
+}
+
+// A conduit goes on with the same monster until that is dead, and only then finds another one.
+func TestConduitsKill(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		for x := int32(-2); x <= 2; x++ {
+			for y := int32(-2); y <= 2; y++ {
+				for z := int32(-2); z <= 2; z++ {
+					is := "water"
+					if x == 0 && max(y, -y, z, -z) == 2 || y == 0 && max(x, -x, z, -z) == 2 || z == 0 && max(x, -x, y, -y) == 2 {
+						is = "prismarine"
+					}
+					s.blocks.Set(s.level, geom.BlockPos{X: 8 + x, Y: 4 + y, Z: 8 + z}, s.state(is), false)
+				}
+			}
+		}
+		s.blocks.Set(s.level, geom.BlockPos{X: 8, Y: 4, Z: 8}, s.state("conduit[waterlogged=true]"), false)
+		var beings [2]*entity.Entity
+		for i := range beings {
+			beings[i] = s.ents.Spawn(s.level, s.d.ID("minecraft:entity_type", "minecraft:drowned"), geom.Vec3{X: 9.5, Y: 4, Z: 7.5 + 2*float64(i)}, entities.Summoned)
+			entities.LivingOf(beings[i]).Shock = -1 // nobody counts the ticks between two blows here
+		}
+		health := func(i int) float32 { return entities.LivingOf(beings[i]).Health }
+		for range 81 {
+			s.tick()
+		}
+		if health(0) > health(1) {
+			beings[0], beings[1] = beings[1], beings[0]
+		}
+		if hurt, whole := health(0), health(1); hurt != whole-8 {
+			t.Fatalf("after two blows they have %v and %v", hurt, whole)
+		}
+		whole := health(1)
+		for range 120 {
+			s.tick()
+		}
+		if health(0) != 0 || health(1) != whole {
+			t.Fatalf("after five blows they have %v and %v", health(0), health(1))
+		}
+		for range 120 {
+			s.tick()
+		}
+		if health(1) >= whole {
+			t.Error("the other one is never hurt")
+		}
+	})
+}
+
+// Plugins hear of a second block only where one comes.
+func TestPluginsHearOfSecondHalves(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		var more int
+		s.bus.On(event.KindBlockPlace, func(e event.Event) { more = len(e.(*event.BlockPlace).More) })
+		floor, at := geom.BlockPos{Z: 2}, geom.BlockPos{Y: 1, Z: 2}
+		for name, want := range map[string]int{"dried_ghast": 0, "oak_sign": 0, "pale_moss_carpet": 0, "oak_door": 1, "sunflower": 1, "red_bed": 1} {
+			s.put(floor, "dirt")
+			more = -1
+			s.hold(name)
+			if s.click(floor); more != want || s.name(at) != "minecraft:"+name {
+				t.Errorf("%s: %s with %d more blocks, not %d", name, s.name(at), more, want)
+			}
+			for _, p := range []geom.BlockPos{at, {Y: 2, Z: 2}, {Y: 1, Z: 3}} {
+				s.put(p, "air")
 			}
 		}
 	})

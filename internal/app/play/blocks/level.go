@@ -49,8 +49,7 @@ type level struct {
 	tried     bool             // the hopper at work had something to move
 	idle      bool             // it had not, and nothing will change that by itself
 	visitor   bool             // somebody is where a sleeping hopper looks
-	lids      map[pos]int      // how many players look into the ender chests
-	conduits  map[pos]*conduit // that have been awake
+	lids      map[pos]enderLid // of the ender chests that are open
 	rung      map[pos]int64    // when bells rang
 	resting   map[pos]int64    // until when gateways lead nobody away
 
@@ -166,6 +165,7 @@ func (l *level) put(p pos, s state, how change, depth int) bool {
 	t := l.b.table
 	before, after := l.kind(old), l.kind(s)
 	if loses(before, after) {
+		delete(l.lids, p)
 		if before.is(chest) {
 			l.splitLid(p, old)
 		}

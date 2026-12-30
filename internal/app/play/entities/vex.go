@@ -98,7 +98,7 @@ func vexActs(t *thought) {
 
 // vexCopies makes a vex hunt whom its owner hunts.
 func vexCopies(rank int8) goal {
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "vex_copy_owner", rank: rank, uses: aims, begin: func(t *thought) bool {
 		x, m := t.m.Nature.(*Vex), &t.m.mind
 		if x.Owner == (entity.UUID{}) || m.hunts&1 != 0 || m.dice.below(huntOdds) != 0 {
 			return false
@@ -123,7 +123,7 @@ func vexAsksOwner(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 // vexCharges makes a vex fly right through everything at its target.
 func vexCharges(rank int8) goal {
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "vex_charge_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		x, o := t.m.Nature.(*Vex), t.prey()
 		if o == nil || t.m.mind.dice.below(vexOdds) != 0 || between(o.Body.Pos, t.b.Pos) <= vexNear*vexNear {
 			return false
@@ -156,7 +156,7 @@ func vexScreams(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.call(e, "cha
 
 // vexDrifts takes a vex to some place in the air around its home.
 func vexDrifts(rank int8) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "vex_random_move", rank: rank, uses: walks, begin: func(t *thought) bool {
 		dice := &t.m.mind.dice
 		if dice.below(vexOdds) != 0 {
 			return false

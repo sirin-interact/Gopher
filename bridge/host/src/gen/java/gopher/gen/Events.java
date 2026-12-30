@@ -275,11 +275,20 @@ public final class Events {
             case 535 -> new CreeperLit(in);
             case 536 -> new TrapSprings(in);
             case 537 -> new GolemVisits(in);
+            case 540 -> new MobPath(in);
+            case 541 -> new Lunge(in);
+            case 542 -> new SlimeHops(in);
+            case 543 -> new PhantomPlan(in);
+            case 544 -> new EndermanDares(in);
+            case 545 -> new AgeLock(in);
             case 529 -> new DragonPhase(in);
             case 530 -> new RaidCalled(in);
             case 531 -> new RaidWave(in);
             case 532 -> new RaidDecided(in);
             case 533 -> new RaidEnds(in);
+            case 550 -> new HopperSearch(in);
+            case 551 -> new HopperChoice(in);
+            case 552 -> new PlaylistTurn(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -12010,6 +12019,222 @@ public final class Events {
         }
     }
 
+    public static final class MobPath extends Event {
+        public static final int NUMBER = 540;
+        private final int id;
+        private final Loc to;
+        private final int target;
+
+        MobPath(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.to = Loc.read(in);
+            this.target = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public Loc to() {
+            return this.to;
+        }
+
+        public int target() {
+            return this.target;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class Lunge extends Event {
+        public static final int NUMBER = 541;
+        private final int id;
+        private int power;
+
+        Lunge(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.power = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int power() {
+            return this.power;
+        }
+
+        public void power(int v) {
+            this.power = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.power);
+            }
+        }
+    }
+
+    public static final class SlimeHops extends Event {
+        public static final int NUMBER = 542;
+        private final int id;
+        private final int what;
+        private final int target;
+        private float yaw;
+
+        SlimeHops(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.what = in.u8();
+            this.target = in.i32();
+            this.yaw = in.f32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int what() {
+            return this.what;
+        }
+
+        public int target() {
+            return this.target;
+        }
+
+        public float yaw() {
+            return this.yaw;
+        }
+
+        public void yaw(float v) {
+            this.yaw = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.f32(this.yaw);
+            }
+        }
+    }
+
+    public static final class PhantomPlan extends Event {
+        public static final int NUMBER = 543;
+        private final Loc at;
+        private final int about;
+        private boolean stop;
+
+        PhantomPlan(In in) {
+            super(NUMBER, true);
+            this.at = Loc.read(in);
+            this.about = in.i32();
+            this.stop = in.bool();
+        }
+
+        public Loc at() {
+            return this.at;
+        }
+
+        public int about() {
+            return this.about;
+        }
+
+        public boolean stop() {
+            return this.stop;
+        }
+
+        public void stop(boolean v) {
+            this.stop = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.bool(this.stop);
+            }
+        }
+    }
+
+    public static final class EndermanDares extends Event {
+        public static final int NUMBER = 544;
+        private final int id;
+        private final int p;
+        private final boolean stared;
+
+        EndermanDares(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.p = in.i32();
+            this.stared = in.bool();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public boolean stared() {
+            return this.stared;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class AgeLock extends Event {
+        public static final int NUMBER = 545;
+        private final int p;
+        private final int id;
+        private final Item it;
+        private final int hand;
+        private final boolean locks;
+
+        AgeLock(In in) {
+            super(NUMBER, true);
+            this.p = in.i32();
+            this.id = in.i32();
+            this.it = in.item();
+            this.hand = in.u8();
+            this.locks = in.bool();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public int hand() {
+            return this.hand;
+        }
+
+        public boolean locks() {
+            return this.locks;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
     public static final class DragonPhase extends Event {
         public static final int NUMBER = 529;
         private final int id;
@@ -12161,6 +12386,148 @@ public final class Events {
 
         public String why() {
             return this.why;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class HopperSearch extends Event {
+        public static final int NUMBER = 550;
+        private final int w;
+        private final Pos hopper;
+        private final Pos at;
+        private final boolean pull;
+        private int i;
+
+        HopperSearch(In in) {
+            super(NUMBER, false);
+            this.w = in.i32();
+            this.hopper = in.pos();
+            this.at = in.pos();
+            this.pull = in.bool();
+            this.i = in.i32();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos hopper() {
+            return this.hopper;
+        }
+
+        public Pos at() {
+            return this.at;
+        }
+
+        public boolean pull() {
+            return this.pull;
+        }
+
+        public int i() {
+            return this.i;
+        }
+
+        public void i(int v) {
+            this.i = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.i);
+            }
+        }
+    }
+
+    public static final class HopperChoice extends Event {
+        public static final int NUMBER = 551;
+        private final int from;
+        private final int to;
+        private final boolean pull;
+        private long barred;
+
+        HopperChoice(In in) {
+            super(NUMBER, false);
+            this.from = in.i32();
+            this.to = in.i32();
+            this.pull = in.bool();
+            this.barred = in.i64();
+        }
+
+        public int from() {
+            return this.from;
+        }
+
+        public int to() {
+            return this.to;
+        }
+
+        public boolean pull() {
+            return this.pull;
+        }
+
+        public long barred() {
+            return this.barred;
+        }
+
+        public void barred(long v) {
+            this.barred = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i64(this.barred);
+            }
+        }
+    }
+
+    public static final class PlaylistTurn extends Event {
+        public static final int NUMBER = 552;
+        private final int w;
+        private final Pos block;
+        private final int list;
+        private final int slot;
+        private final Item next;
+        private final Item now;
+
+        PlaylistTurn(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.list = in.i32();
+            this.slot = in.i32();
+            this.next = in.item();
+            this.now = in.item();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int list() {
+            return this.list;
+        }
+
+        public int slot() {
+            return this.slot;
+        }
+
+        public Item next() {
+            return this.next;
+        }
+
+        public Item now() {
+            return this.now;
         }
 
         @Override

@@ -55,8 +55,8 @@ var (
 
 	standingSign = signing(behavior{place: placeRotated, stands: onSolid, needs: below, traits: sign})
 	statue       = behavior{place: placeToward, use: useStatue, useWith: useStatue, measure: statueMeasure}
-	wallHead     = behavior{place: placeHead, traits: skull | onWallForm}
-	standingHead = behavior{place: placeRotated, traits: skull}
+	wallHead     = behavior{place: placeHead, update: updateHeadPower, traits: skull | onWallForm}
+	standingHead = behavior{place: placeStandingHead, update: updateHeadPower, traits: skull}
 )
 
 // with returns a copy of a behaviour that has something more.
@@ -343,7 +343,7 @@ var classes = map[string]behavior{
 
 	// Blocks that hold something but do not yet work with it. They are placed and kept like in the game.
 	"BeaconBlock":  {use: opening(Beacon), views: true, entity: newBeacon, read: readBeacon, run: runBeacon, removed: removedBeacon},
-	"ConduitBlock": {place: placeSoaked, run: runConduit, removed: removedConduit},
+	"ConduitBlock": {place: placeSoaked, entity: newConduit, read: readConduit, run: runConduit},
 	"SpawnerBlock": {entity: newCage, read: readCage, run: runCage, useWith: useCageWith, event: silentEvent}, "TrialSpawnerBlock": {entity: newTrial, read: readTrial, run: runTrial, useWith: useTrialWith},
 	"VaultBlock": {place: placeToward, entity: newVault, read: readVault, run: runVault, useWith: useVaultWith, emptied: spillVault}, "StructureBlock": {update: updateStructure},
 	"CommandBlock": {
@@ -357,7 +357,7 @@ var classes = map[string]behavior{
 	"SculkCatalystBlock": {entity: newCatalyst, read: readCatalyst, tick: tickCatalyst, hears: sensorReach}, "SculkSensorBlock": hearing,
 	"CalibratedSculkSensorBlock": with(hearing, func(b *behavior) { b.place, b.hears = placeAhead, calibratedReach }),
 	"SculkShriekerBlock":         {place: placeSoaked, entity: newShrieker, read: readShrieker, tick: tickShrieker, stepOn: steppedShrieker, dug: dugShrieker, hears: sensorReach},
-	"DriedGhastBlock":            {place: placeToward, random: randomGhast, tick: tickGhast},
+	"DriedGhastBlock":            {place: placeToward, followed: followGhast, random: randomGhast, tick: tickGhast},
 	"SnifferEggBlock":            {placed: placedSniffer, tick: tickSniffer},
 
 	"BeehiveBlock":   {place: placeToward, useWith: useHiveWith, measure: hiveMeasure, update: updateHive, run: runHive, dug: dugHive, blown: blownHive, traits: hive},

@@ -274,11 +274,20 @@ const (
 	KindCreeperLit              Kind = 535
 	KindTrapSprings             Kind = 536
 	KindGolemVisits             Kind = 537
+	KindMobPath                 Kind = 540
+	KindLunge                   Kind = 541
+	KindSlimeHops               Kind = 542
+	KindPhantomPlan             Kind = 543
+	KindEndermanDares           Kind = 544
+	KindAgeLock                 Kind = 545
 	KindDragonPhase             Kind = 529
 	KindRaidCalled              Kind = 530
 	KindRaidWave                Kind = 531
 	KindRaidDecided             Kind = 532
 	KindRaidEnds                Kind = 533
+	KindHopperSearch            Kind = 550
+	KindHopperChoice            Kind = 551
+	KindPlaylistTurn            Kind = 552
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -3000,6 +3009,62 @@ type GolemVisits struct { // event 537
 
 func (*GolemVisits) Kind() Kind { return KindGolemVisits }
 
+type MobPath struct { // event 540
+	Cancel
+	ID     int32
+	To     Loc
+	Target int32
+}
+
+func (*MobPath) Kind() Kind { return KindMobPath }
+
+type Lunge struct { // event 541
+	Cancel
+	ID    int32
+	Power int32 // mut
+}
+
+func (*Lunge) Kind() Kind { return KindLunge }
+
+type SlimeHops struct { // event 542
+	Cancel
+	ID     int32
+	What   uint8
+	Target int32
+	Yaw    float32 // mut
+}
+
+func (*SlimeHops) Kind() Kind { return KindSlimeHops }
+
+type PhantomPlan struct { // event 543
+	Cancel
+	At    Loc
+	About int32
+	Stop  bool // mut
+}
+
+func (*PhantomPlan) Kind() Kind { return KindPhantomPlan }
+
+type EndermanDares struct { // event 544
+	Cancel
+	ID     int32
+	P      int32
+	Stared bool
+}
+
+func (*EndermanDares) Kind() Kind { return KindEndermanDares }
+
+type AgeLock struct { // event 545
+	Cancel
+	P     int32
+	ID    int32
+	It    item.Stack
+	Hand  uint8
+	Locks bool
+}
+
+func (*AgeLock) Kind() Kind { return KindAgeLock }
+
 type DragonPhase struct { // event 529
 	Cancel
 	ID  int32
@@ -3041,3 +3106,34 @@ type RaidEnds struct { // event 533
 }
 
 func (*RaidEnds) Kind() Kind { return KindRaidEnds }
+
+type HopperSearch struct { // event 550
+	W      int32
+	Hopper geom.BlockPos
+	At     geom.BlockPos
+	Pull   bool
+	I      int32 // mut
+}
+
+func (*HopperSearch) Kind() Kind { return KindHopperSearch }
+
+type HopperChoice struct { // event 551
+	From   int32
+	To     int32
+	Pull   bool
+	Barred int64 // mut
+}
+
+func (*HopperChoice) Kind() Kind { return KindHopperChoice }
+
+type PlaylistTurn struct { // event 552
+	Cancel
+	W     int32
+	Block geom.BlockPos
+	List  int32
+	Slot  int32
+	Next  item.Stack
+	Now   item.Stack
+}
+
+func (*PlaylistTurn) Kind() Kind { return KindPlaylistTurn }

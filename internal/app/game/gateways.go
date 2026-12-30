@@ -218,7 +218,7 @@ func (g *Game) throughNewGateway(e *entity.Entity, at blocks.Place, stay func())
 		if paused {
 			e.Still = false
 		}
-		if err != nil || isPlayer(e) && x.last+leftPortal < g.thisTick() {
+		if err != nil || isPlayer(e) && !clicksPortals(e) && x.last+leftPortal < g.thisTick() {
 			if stay(); err != nil {
 				g.refuse(e, err)
 			}

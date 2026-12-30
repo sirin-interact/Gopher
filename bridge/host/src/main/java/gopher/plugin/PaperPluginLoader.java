@@ -76,16 +76,11 @@ public final class PaperPluginLoader extends PaperPluginClassLoader {
         return libraryLoader.getURLs().length > 0;
     }
 
+    /** Those that this plugin wants to use, and what they depend on, because their methods take and return classes of it. */
     private boolean mayUse(ConfiguredPluginClassLoader other) {
-        PluginMeta target = other.getConfiguration();
-        for (PaperPluginMeta.Dependency dependency : meta.serverDependencies()) {
-            boolean named = target.getName().equals(dependency.name())
-                    || target.getProvidedPlugins().contains(dependency.name());
-            if (named && dependency.joinsClasspath()) {
-                return true;
-            }
-        }
-        return false;
+        List<String> used = meta.serverDependencies().stream().filter(PaperPluginMeta.Dependency::joinsClasspath)
+                .map(PaperPluginMeta.Dependency::name).toList();
+        return PluginHost.current().leadsTo(used, other.getConfiguration());
     }
 
     @Override

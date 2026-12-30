@@ -24,6 +24,11 @@ public abstract class SlotInventory implements Inventory {
     /** The content of all slots, never null. Changing a stack does not change the inventory. */
     protected abstract List<HostStack> readAll();
 
+    /** For read-only scans. Use live to expose stacks and readAll to edit them. */
+    protected List<HostStack> inspect() {
+        return readAll();
+    }
+
     protected abstract HostStack read(int slot);
 
     protected abstract void write(int slot, ItemStack item);
@@ -73,7 +78,7 @@ public abstract class SlotInventory implements Inventory {
     }
 
     private ItemStack[] contents(int size) {
-        List<HostStack> all = readAll();
+        List<HostStack> all = inspect();
         ItemStack[] contents = new ItemStack[Math.min(size, all.size())];
         for (int i = 0; i < contents.length; i++) {
             contents[i] = live(i, all.get(i));
@@ -198,7 +203,7 @@ public abstract class SlotInventory implements Inventory {
     }
 
     private int find(Predicate<HostStack> wanted, int size) {
-        List<HostStack> slots = readAll();
+        List<HostStack> slots = inspect();
         for (int i = 0; i < size; i++) {
             if (wanted.test(slots.get(i))) {
                 return i;
@@ -209,7 +214,7 @@ public abstract class SlotInventory implements Inventory {
 
     private boolean has(Predicate<HostStack> wanted, int amount) {
         int left = amount;
-        for (HostStack stack : readAll()) {
+        for (HostStack stack : inspect()) {
             if (!stack.isEmpty() && wanted.test(stack)) {
                 left -= stack.getAmount();
             }
@@ -219,7 +224,7 @@ public abstract class SlotInventory implements Inventory {
 
     private HashMap<Integer, ItemStack> all(Predicate<HostStack> wanted) {
         HashMap<Integer, ItemStack> found = new HashMap<>();
-        List<HostStack> slots = readAll();
+        List<HostStack> slots = inspect();
         for (int i = 0; i < slots.size(); i++) {
             if (!slots.get(i).isEmpty() && wanted.test(slots.get(i))) {
                 found.put(i, live(i, slots.get(i)));

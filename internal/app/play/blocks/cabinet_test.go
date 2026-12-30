@@ -1,12 +1,15 @@
 package blocks
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func TestChiseledBookshelf(t *testing.T) {
@@ -198,6 +201,160 @@ func TestBeacons(t *testing.T) {
 		}
 		if lit != 1 {
 			t.Errorf("the beacon was lit with %d layers", lit)
+		}
+	})
+}
+
+// conduit builds a whole frame in water with a conduit in the middle.
+func (s *scene) conduit() (at pos) {
+	s.fill(p3(-2, 1, -2), p3(2, 5, 2), "water")
+	for a := int32(-2); a <= 2; a++ {
+		for b := int32(-2); b <= 2; b++ {
+			if max(a, -a, b, -b) == 2 {
+				s.raw(p3(0, 3+a, b), "prismarine")
+				s.raw(p3(a, 3, b), "prismarine")
+				s.raw(p3(a, 3+b, 0), "prismarine")
+			}
+		}
+	}
+	s.put(p3(0, 3, 0), "conduit[waterlogged=true]")
+	return p3(0, 3, 0)
+}
+
+func TestConduitsFight(t *testing.T) {
+	whereKnown(t, "minecraft:conduit", func(t *testing.T, s *scene) {
+		at := s.conduit()
+		plains := s.data.ID("minecraft:worldgen/biome", "minecraft:plains")
+		for x := range int32(16) {
+			for z := range int32(16) {
+				s.l.world.Column(geom.ChunkPos{}).SetBiome(x, 1, z, plains)
+			}
+		}
+		target := func() entity.UUID { return s.l.entity(at).Data.(*conduit).prey }
+		blows := func(rounds int) int {
+			was := s.crowd.hurt["minecraft:magic"]
+			s.run(rounds * conduitEvery)
+			return int(s.crowd.hurt["minecraft:magic"]-was) / 4
+		}
+		s.crowd.add("cow", geom.Vec3{X: 1.5, Y: 3, Z: 1.5})
+		dry := s.crowd.add("stray", geom.Vec3{X: 5.5, Y: 1, Z: 0.5})
+		if n := blows(2); n != 0 || target() != (entity.UUID{}) {
+			t.Fatalf("%d blows for a cow and somebody on dry land", n)
+		}
+		s.sky.rain = true
+		if n := blows(2); n != 2 || target() != dry.UUID {
+			t.Errorf("%d blows in the rain", n)
+		}
+		s.sky.rain = false
+		wet := s.crowd.add("stray", geom.Vec3{X: 1.5, Y: 3, Z: 1.5})
+		if n := blows(3); n != 3 || target() != dry.UUID {
+			t.Errorf("%d blows after the rain, and the target is %v", n, target())
+		}
+		saved := nbt.NewCompound()
+		s.l.entity(at).Data.(*conduit).Save(saved)
+		if again := readConduit(s.b, saved).(*conduit); again.prey != dry.UUID {
+			t.Errorf("saved as %v", saved)
+		}
+		dry.Body.Pos.X = 7.9
+		s.l.Ents.Moved(dry)
+		if n := blows(1); n != 1 {
+			t.Error("it follows less than 8 blocks far")
+		}
+		dry.Body.Pos.X = 8.1
+		s.l.Ents.Moved(dry)
+		if n := blows(1); n != 0 || target() != (entity.UUID{}) {
+			t.Error("it follows farther than 8 blocks")
+		}
+		if n := blows(1); n != 1 || target() != wet.UUID {
+			t.Errorf("%d blows for the next one", n)
+		}
+		s.crowd.dead = wet
+		if n := blows(3); n != 0 || target() != (entity.UUID{}) {
+			t.Errorf("%d blows for a dead one", n)
+		}
+		s.crowd.dead = nil
+		if n := blows(1); n != 1 {
+			t.Error("nobody is hurt any more")
+		}
+		s.raw(p3(0, 1, 0), "water")
+		if n := blows(2); n != 0 || target() != (entity.UUID{}) {
+			t.Errorf("%d blows without a whole frame", n)
+		}
+	})
+}
+
+// A conduit can be heard when it wakes and falls asleep, but not when its chunk is loaded again.
+func TestConduitsWake(t *testing.T) {
+	whereKnown(t, "minecraft:conduit", func(t *testing.T, s *scene) {
+		on, off := s.b.soundNamed("minecraft:block.conduit.activate"), s.b.soundNamed("minecraft:block.conduit.deactivate")
+		if on == registry.None {
+			t.Skip("no sounds")
+		}
+		hear := func(what string, want ...registry.ID) {
+			t.Helper()
+			s.news.sounds = nil
+			s.run(2 * conduitEvery)
+			if heard := slices.DeleteFunc(s.news.sounds, func(id registry.ID) bool { return id != on && id != off }); !slices.Equal(heard, want) {
+				t.Errorf("%s is heard as %v, not as %v", what, heard, want)
+			}
+		}
+		at := s.conduit()
+		change := func() {
+			s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("components", nbt.NewCompound().Put("minecraft:custom_name", "Heart")))
+		}
+		change() // the item had a name
+		hear("a new conduit", on)
+		change()
+		if hear("one with other data"); !s.l.entity(at).Data.(*conduit).awake {
+			t.Error("other data let it fall asleep")
+		}
+		s.l.entity(at).Data = readConduit(s.b, nbt.NewCompound())
+		hear("one that is loaded")
+		s.fill(p3(0, 1, -2), p3(0, 1, 2), "water")
+		s.fill(p3(-2, 3, -2), p3(2, 3, -2), "water")
+		s.fill(p3(-2, 3, 2), p3(2, 3, 2), "water")
+		s.fill(p3(-2, 5, 0), p3(2, 5, 0), "water")
+		s.fill(p3(-2, 1, 0), p3(2, 1, 0), "water")
+		s.fill(p3(-2, 1, 0), p3(-2, 5, 0), "water")
+		hear("one without a frame", off)
+		s.conduit()
+		hear("one with a frame again", on)
+	})
+}
+
+// Nobody of the crowd is always the target of a new conduit.
+func TestConduitsChooseAnybody(t *testing.T) {
+	whereKnown(t, "minecraft:conduit", func(t *testing.T, s *scene) {
+		at := s.conduit()
+		for _, x := range []float64{-0.5, 1.5} {
+			s.crowd.add("stray", geom.Vec3{X: x, Y: 3, Z: 1.5})
+		}
+		chosen := map[entity.UUID]int{}
+		for range 40 {
+			s.l.entity(at).Data = &conduit{}
+			s.run(conduitEvery)
+			chosen[s.l.entity(at).Data.(*conduit).prey]++
+		}
+		if len(chosen) != 2 || chosen[entity.UUID{}] != 0 {
+			t.Errorf("chosen are %v", chosen)
+		}
+	})
+}
+
+// Some beings appear like monsters, but no conduit fights them.
+func TestConduitsKnowMonsters(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.Version.Name == "test" {
+			return
+		}
+		s := sceneOf(t, d, "minecraft:overworld")
+		for name, fights := range map[string]bool{
+			"zombie": true, "drowned": true, "guardian": true, "ender_dragon": true, "slime": true, "zombified_piglin": true, "creaking": true, "enderman": true, "hoglin": true, "frostbite": true,
+			"camel_husk": false, "zombie_horse": false, "zombie_nautilus": false, "sulfur_cube": false, "cow": false, "player": false, "iron_golem": false, "armor_stand": false, "strider": false,
+		} {
+			if id := d.ID("minecraft:entity_type", key.MC(name)); id != registry.None && s.b.known.monsters[id] != fights {
+				t.Errorf("%s: %v", name, !fights)
+			}
 		}
 	})
 }

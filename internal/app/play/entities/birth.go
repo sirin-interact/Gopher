@@ -30,6 +30,8 @@ const (
 	FromCage  Reason = "SPAWNER"
 	FromTrial Reason = "TRIAL_SPAWNER"
 	ByDefault Reason = "DEFAULT"
+
+	FromPortal Reason = "NETHER_PORTAL"
 )
 
 // isMob reports whether a type is a being that is no player. Armor stands are none.
@@ -170,11 +172,21 @@ func (s *Entities) Spawn(l *tick.Level, kind registry.ID, at geom.Vec3, why Reas
 		return nil
 	}
 	e := s.newMob(kind, at)
-	s.finish(e, l, why)
+	if s.finish(e, l, why); why == FromPortal && s.rooms[l.Index].set.DullLeaked {
+		dull(e)
+	}
 	if !s.appear(e, l, why) {
 		return nil
 	}
 	return e
+}
+
+// dull takes the will of its own away from a mob.
+func dull(e *entity.Entity) {
+	if m, ok := e.Logic.(*Mob); ok {
+		m.Dull = true
+		e.Extra.PutBool(savedAware, false)
+	}
 }
 
 const (

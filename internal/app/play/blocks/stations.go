@@ -104,11 +104,25 @@ func useCauldronWith(l *level, p pos, s state, c *Click) result {
 			case strings.HasSuffix(string(name), "shulker_box"):
 				why = ShulkerWash
 			}
-			if !l.stir(p, s, l.lowered(s), why, c.By.Body(), func() bool { return l.swapFor(c, washed) }) {
+			take := func() bool {
+				if c.By.Gone() || !item.Equal(c.By.Held(c.Off), c.Stack) { // or what a listener took away would be there twice
+					return false
+				}
+				switch {
+				case why == ArmorWash: // the whole stack, in creative mode as well
+					c.By.SetHeld(c.Off, washed)
+				case c.By.Creative():
+					c.By.Give(washed)
+				default:
+					return l.swapFor(c, washed)
+				}
+				return true
+			}
+			if !l.stir(p, s, l.lowered(s), why, c.By.Body(), take) {
 				return refused
 			}
 			l.b.env.Count.Once(c.By.Body(), poured[why])
-			return done
+			return ByBlock
 		}
 	}
 	return passed
@@ -172,6 +186,14 @@ func (l *level) doused(p pos, s state) state {
 	}
 	l.sound(p, sound, 1, 1, 0)
 	return l.b.table.Put(s, block.Lit, false)
+}
+
+// flooded returns the state of a block that water comes into, and lets everybody hear it.
+func (l *level) flooded(p pos, s state) state {
+	if l.b.table.Has(s, block.Hydration) {
+		l.sound(p, l.b.sounds.GhastSoaks, 1, 1, 0)
+	}
+	return l.b.table.Put(l.doused(p, s), block.Waterlogged, true)
 }
 
 // struckCandle lights candles and campfires. Shots of mobs light candles whatever the rule about them says.
@@ -602,13 +624,13 @@ func dugInfested(l *level, p pos, s state, broken *Broken, by Player) {
 	}
 }
 
-// gentle reports whether a tool leaves a block as it is, the way silk touch does.
-func (l *level) gentle(tool item.Stack) bool {
-	return l.b.env.Spoils != nil && l.b.env.Spoils.Experience(tool, 1) == 0
+// gentle reports whether an enchantment of a tool has a tag that keeps something from happening to a block, as silk touch does.
+func (b *Blocks) gentle(tool item.Stack, tag key.Key) bool {
+	return b.env.Spoils != nil && b.env.Spoils.Enchanted(tool, tag)
 }
 
 func (l *level) releaseSilverfish(p pos, broken *Broken) {
-	if l.gentle(broken.Tool) {
+	if l.b.gentle(broken.Tool, "minecraft:prevents_infested_spawns") {
 		return
 	}
 	l.b.env.Beings.Hatch(l.Level, "minecraft:silverfish", geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}, "SILVERFISH_BLOCK")

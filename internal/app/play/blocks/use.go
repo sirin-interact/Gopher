@@ -106,6 +106,10 @@ func (l *level) click(at pos, c *Click) result {
 		l.ensureEntity(at, s) // not every generator makes them
 	}
 	if c.By.Spectator() {
+		if useBlock && k.is(portal) && l.b.data.Version.Protocol >= spectatorsTravel {
+			l.b.env.Beings.InPortal(c.By.Body(), l.place(at, s)) // gateways neither rest nor shine because of it
+			return ByBlock
+		}
 		if useBlock && k.views {
 			return byBlock(k.use(l, at, s, c))
 		}
@@ -263,7 +267,7 @@ func (l *level) spend(c *Click) bool {
 	return true
 }
 
-// feeder is a player who uses up bone meal as soon as something is sure to grow.
+// feeder is who uses bone meal: a player, who loses it as soon as something is sure to grow, or nobody for dispensers and plugins.
 type feeder struct {
 	Player
 	with *Click
@@ -272,7 +276,15 @@ type feeder struct {
 // feeds takes the bone meal away. It is false when the player who used it has gone.
 func (l *level) feeds(by Player) bool {
 	x, ok := by.(feeder)
-	return !ok || l.spend(x.with)
+	return !ok || x.with == nil || l.spend(x.with)
+}
+
+// userOf returns the player who used bone meal, or nil.
+func userOf(by Player) Player {
+	if x, ok := by.(feeder); ok {
+		return x.Player
+	}
+	return by
 }
 
 // stow moves one item from the hand into the first port that takes it. The hand is empty before anybody hears of it.
@@ -424,11 +436,14 @@ func (l *level) imprint(p pos, s item.Stack, by Player) {
 		return
 	}
 	bare := slices.Contains(harmful, l.b.table.Data.BlockOf(l.get(p)).Class) && (by == nil || !by.Master())
-	more := l.b.env.Items.Imprint(s, bare)
+	more := l.b.env.Items.Imprint(s, l.entity(p).Type, bare)
 	if more == nil {
 		return
 	}
 	data := l.b.EntityData(l.Level, p)
+	if words := more.Has(signSides[0]) || more.Has(signSides[1]); words && l.b.signItems() && !l.b.env.SignsAsk {
+		data.PutBool(signRights, false)
+	}
 	for name, v := range more.All() {
 		data.Put(name, v)
 	}
@@ -441,7 +456,7 @@ func (l *level) announcePlacing(w *placing, s, old state, against pos, off bool)
 		return false
 	}
 	var more []Change
-	if l.kind(s).followed != nil {
+	if t := l.b.table; l.kind(s).followed != nil && (t.Has(s, block.Half) || t.Has(s, block.Part)) {
 		half := block.Next(w.at, l.otherHalf(s))
 		more = []Change{{half, l.get(half)}}
 	}
@@ -698,10 +713,7 @@ func (l *level) pourInto(at pos, fluid state, own registry.ID, costs price) bool
 		return true
 	}
 	if holds {
-		now := t.Put(s, block.Waterlogged, true)
-		if l.kind(s).is(burnable) {
-			now = t.Put(l.doused(at, s), block.Waterlogged, true)
-		}
+		now := l.flooded(at, s)
 		l.set(at, now, notify)
 		l.wake(at, now)
 	} else {

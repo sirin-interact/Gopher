@@ -14,7 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// Spells is what the enchantments of a version do in fights and to those who wear them. It never changes.
+// Spells is what the enchantments of a version do in fights, to blocks and to those who wear them. It never changes.
 type Spells struct {
 	enchantments *enchant.Table
 	list         []spell // by id
@@ -42,6 +42,7 @@ const (
 	FishingLuck
 	FishingTime // seconds that a fish comes earlier
 	MobExperience
+	BlockExperience
 	quantities
 )
 
@@ -50,7 +51,7 @@ var quantityNames = [quantities]string{
 	"minecraft:item_damage", "minecraft:equipment_drops", "minecraft:ammo_use", "minecraft:projectile_count", "minecraft:projectile_spread",
 	"minecraft:projectile_piercing", "minecraft:trident_return_acceleration", "minecraft:trident_spin_attack_strength", "minecraft:crossbow_charge_time",
 	"minecraft:repair_with_xp", "minecraft:fishing_luck_bonus", "minecraft:fishing_time_reduction",
-	"minecraft:mob_experience",
+	"minecraft:mob_experience", "minecraft:block_experience",
 }
 
 // Voice is a sound that enchantments replace.
@@ -119,7 +120,12 @@ type Deed struct {
 	Spray  *Spray
 	Boost  *Boost
 	Ends   bool
+
+	Strength *Strength // Amount of a push at other levels, nil for all others
 }
+
+// Strength tells how strong something is at a level.
+type Strength struct{ At func(level int32) float32 }
 
 // Blast is an explosion that an enchantment makes.
 type Blast struct {
@@ -426,9 +432,9 @@ func (p *parser) outcomes(n datafile.Node, a *aftermath) {
 	case "minecraft:explode":
 		p.explode(n, to, add)
 	case "minecraft:apply_impulse":
-		way, scale, strength := readVec(n.Field("direction")), readVec(n.Field("coordinate_scale")), of("magnitude")
+		way, scale, strength := readVec(n.Field("direction")), readVec(n.Field("coordinate_scale")), &Strength{of("magnitude")}
 		add(func(x *Context) Deed {
-			return Deed{Kind: Pushes, To: to, Way: way, Scale: scale, Amount: strength(x.level)}
+			return Deed{Kind: Pushes, To: to, Way: way, Scale: scale, Amount: strength.At(x.level), Level: x.level, Strength: strength}
 		})
 	case "minecraft:apply_exhaustion":
 		points := of("amount")

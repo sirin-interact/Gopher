@@ -110,6 +110,10 @@ public final class EntityKinds {
         TRAITS.put("Fireball", ProjectileTraits.OfFireball.class);
         TRAITS.put("Projectile", ProjectileTraits.class);
         TRAITS.put("Boss", MonsterTraits.Boss.class);
+        TRAITS.put("RangedEntity", MonsterTraits.Shooting.class);
+        TRAITS.put("ShulkerBullet", MonsterTraits.OfBullet.class);
+        TRAITS.put("Goat", MonsterTraits.OfGoat.class);
+        TRAITS.put("Phantom", MonsterTraits.OfPhantom.class);
         TRAITS.put("Enderman", FormerTraits.OfEnderman.class);
         TRAITS.put("entity.Arrow", FormerTraits.OfArrow.class);
         TRAITS.put("entity.AreaEffectCloud", FormerTraits.OfCloud.class);

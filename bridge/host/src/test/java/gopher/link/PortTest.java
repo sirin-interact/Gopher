@@ -217,6 +217,8 @@ class PortTest {
         assertEquals(-1, region.latency(35));
         TestRegion.latency(region, 35, 0);
         assertEquals(0, region.latency(35));
+        assertEquals(-1, region.inventoryRevision(35));
+        TestRegion.inventoryRevision(region, 35, 33);
         assertEquals(-1, region.playerWorld(35));
         TestRegion.playerWorld(region, 35, 1);
         assertEquals(1, region.playerWorld(35));
@@ -224,6 +226,10 @@ class PortTest {
         TestRegion.playerWorld(region, other, 0);
         assertEquals(-1, region.playerWorld(35));
         assertEquals(0, region.playerWorld(other));
+        assertEquals(33, region.inventoryRevision(35));
+        TestRegion.inventoryRevision(region, other, 41);
+        assertEquals(-1, region.inventoryRevision(35));
+        assertEquals(41, region.inventoryRevision(other));
         assertEquals(0, region.latency(35));
         TestRegion.latency(region, other, 71);
         assertEquals(-1, region.latency(35));

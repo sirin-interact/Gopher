@@ -10,6 +10,7 @@ import gopher.gen.Vec;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.BeingTraits;
+import gopher.live.world.HostWorld;
 import gopher.live.world.Places;
 import gopher.nms.Internals;
 import gopher.synth.ClassSpec;
@@ -17,6 +18,7 @@ import gopher.synth.Synthesizer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -109,12 +111,14 @@ public final class Players {
         if (previous != null) {
             gone(previous.getEntityId());
         }
+        byUuid.put(player.getUniqueId(), player);
+        Internals.arriving(player);
         Live.entities().replace(player);
         online.put(player.getEntityId(), player);
-        byUuid.put(player.getUniqueId(), player);
         byName.put(player.getName().toLowerCase(Locale.ROOT), player);
         player.listedBy = this;
         order.add(player);
+        roster = null;
         Live.entities().hideUnseenFrom(player);
         return player;
     }
@@ -134,6 +138,7 @@ public final class Players {
         if (player != null) {
             player.listedBy = null;
             order.removeIf(member -> member == player);
+            roster = null;
             byUuid.remove(player.getUniqueId(), player);
             byName.remove(player.getName().toLowerCase(Locale.ROOT), player);
             Internals.left(player);
@@ -172,6 +177,68 @@ public final class Players {
             }
         }
         return best;
+    }
+
+    private static final class Members {
+        final int[] ids;
+        List<Player> players;
+
+        Members(int[] ids) {
+            this.ids = ids;
+        }
+    }
+
+    /** Only the server thread reads these lists. A local join or quit discards all of them. */
+    private record Roster(long revision, Map<Integer, Members> worlds) {}
+
+    private volatile Roster roster;
+
+    private Members members(HostWorld world) {
+        if (!Live.onServerThread()) {
+            return null;
+        }
+        long revision = Live.region().rosterRevision();
+        int id = world.id();
+        if (revision == 0 || Live.worlds().byId(id) != world) {
+            return null;
+        }
+        Roster current = roster;
+        if (current == null || current.revision != revision) {
+            roster = current = new Roster(revision, new HashMap<>());
+        }
+        Members known = current.worlds.get(id);
+        if (known == null) {
+            // Use the core's order, including a transfer during another call.
+            known = new Members(Live.core().worldPlayers(id));
+            if (known.ids.length != 0 && roster == current && revision == Live.region().rosterRevision()) {
+                current.worlds.put(id, known);
+            }
+        }
+        return known;
+    }
+
+    public int count(HostWorld world) {
+        Members known = members(world);
+        return known == null ? Live.core().worldPlayers(world.id()).length : known.ids.length;
+    }
+
+    public List<Player> in(HostWorld world) {
+        Members known = members(world);
+        if (known == null) {
+            return of(Live.core().worldPlayers(world.id()));
+        }
+        if (known.players == null) {
+            List<Player> players = new ArrayList<>(known.ids.length);
+            for (int id : known.ids) {
+                Player player = online.get(id);
+                if (player == null) {
+                    return of(known.ids);
+                }
+                players.add(player);
+            }
+            known.players = players;
+        }
+        return new ArrayList<>(known.players);
     }
 
     public List<Player> of(int[] ids) {

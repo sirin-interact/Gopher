@@ -39,15 +39,22 @@ func readIDs(list *nbt.List) (ids []entity.UUID) {
 		return nil
 	}
 	for _, x := range list.Items {
-		if n, ok := x.([]int32); ok && len(n) == 4 {
-			var id entity.UUID
-			for i := range n {
-				binary.BigEndian.PutUint32(id[4*i:], uint32(n[i]))
-			}
+		if id, ok := readID(x); ok {
 			ids = append(ids, id)
 		}
 	}
 	return ids
+}
+
+func readID(saved any) (id entity.UUID, ok bool) {
+	n, _ := saved.([]int32)
+	if len(n) != 4 {
+		return id, false
+	}
+	for i := range n {
+		binary.BigEndian.PutUint32(id[4*i:], uint32(n[i]))
+	}
+	return id, true
 }
 
 // treeOf turns a JSON document into saved data.
@@ -355,6 +362,12 @@ const (
 	mostTrialMobs  = 256
 	mostTrialGuest = 64
 )
+
+// lure is one of several things that a trial spawner may let out.
+type lure struct {
+	weight int32
+	data   *nbt.Compound
+}
 
 // contest is one of the two difficulties of a trial spawner.
 type contest struct {

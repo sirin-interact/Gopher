@@ -192,6 +192,36 @@ func TestCrowdsShareAPortal(t *testing.T) {
 	})
 }
 
+// TestLandBehindPortalsRuns sends an animal where no player is. Then it moves on, and what it has left behind does, too.
+func TestLandBehindPortalsRuns(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		r.join("Alice")
+		r.must("tick rate 100")
+		r.gate(4, 5, 4)
+		pig := r.put("minecraft:pig", geom.Vec3{X: 5, Y: 5, Z: 4.5})
+		nether := r.landNamed(theNether).level
+		r.do(func() {
+			at := blocks.Place{Level: r.main().level, Pos: geom.BlockPos{X: 4, Y: 5, Z: 4}}
+			at.State, _ = at.Level.Blocks.Get(at.Pos)
+			(others{r.Game}).InPortal(pig, at)
+		})
+		var there geom.ChunkPos
+		r.until("the pig in the nether, where the land runs", func() (runs bool) {
+			r.do(func() {
+				if now := nether.Ents.ByUUID(pig.UUID); now != nil {
+					there = entity.ChunkAt(now.Body.Pos)
+					runs = r.chunks.Active(nether, there)
+				}
+			})
+			return runs
+		})
+		r.until("the end of that", func() (rests bool) {
+			r.do(func() { rests = !r.chunks.Active(nether, there) })
+			return rests
+		})
+	})
+}
+
 // TestForgottenPortals uses a portal whose other side was torn down after its chunk had been left.
 func TestForgottenPortals(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -61,6 +62,58 @@ func TestSandFalls(t *testing.T) {
 	s.expect(p3(5, 2, 5), "air")
 	if s.crowd.dropped["gravel"] != 1 {
 		t.Errorf("dropped %v", s.crowd.dropped)
+	}
+}
+
+func TestSuspiciousBlocksBreakWhenTheyLand(t *testing.T) {
+	for _, name := range []string{"suspicious_sand", "suspicious_gravel"} {
+		whereKnown(t, key.MC(name), func(t *testing.T, s *scene) {
+			s.crowd.keen = []*entity.Entity{s.crowd.add("cow", geom.Vec3{X: 4.5, Y: 1, Z: 0.5})}
+			for _, ground := range []string{"stone", "oak_slab[type=bottom]"} {
+				from, to := p3(0, 6, 0), p3(0, 1, 0)
+				s.fill(p3(0, 1, 0), from, "air")
+				if ground != "stone" {
+					s.put(to, ground)
+				}
+				s.news.happens = nil
+				s.put(from, name)
+				s.run(3)
+				if s.expect(from, "air"); len(s.l.bodies) != 1 {
+					t.Fatalf("%d blocks fall", len(s.l.bodies))
+				}
+				saved := nbt.NewCompound()
+				s.l.bodies[0].Logic.(*Falling).Save(saved)
+				if never, _ := saved.Bool("CancelDrop"); !never {
+					t.Error("others would not know that it breaks")
+				}
+				s.run(40)
+				if len(s.l.bodies) != 0 || s.crowd.popped != 0 {
+					t.Errorf("on %s %d still fall and %v lie there", ground, len(s.l.bodies), s.crowd.dropped)
+				}
+				breaks := s.data.LevelEvents["PARTICLES_AND_SOUND_DESTROY_BLOCK"]
+				if len(s.news.happens) != 1 || s.news.happens[0].Code != breaks || s.news.happens[0].Pos != to || state(s.news.happens[0].Data) != s.state(name) {
+					t.Errorf("on %s clients see %+v", ground, s.news.happens)
+				}
+				if destroyed := s.b.noises[noise.BlockDestroy]; destroyed != registry.None && !slices.Contains(s.crowd.heard, destroyed) {
+					t.Errorf("on %s nobody hears more than %v", ground, s.crowd.heard)
+				}
+				if s.crowd.heard = nil; ground == "stone" {
+					s.expect(to, "air")
+				} else {
+					s.expect(to, ground)
+				}
+			}
+			// One that a command makes can land, and shows the same when there is no room.
+			for ground, lies := range map[string]int{"stone": 0, "oak_slab[type=bottom]": 1} {
+				s.raw(p3(0, 1, 0), "air")
+				s.raw(p3(0, 0, 0), ground)
+				s.news.happens, s.crowd.popped = nil, 0
+				s.b.Track(s.l.Level, s.crowd.Spawn(nil, s.b.known.falling, geom.Vec3{X: 0.5, Y: 3, Z: 0.5}, geom.Vec3{}, &Falling{State: s.state(name), Ticks: 1}))
+				if s.run(40); len(s.news.happens) != lies || s.crowd.popped != lies || (s.name(p3(0, 1, 0)) == name) != (lies == 0) {
+					t.Errorf("on %s clients see %+v, %d items lie there, and there is %s", ground, s.news.happens, s.crowd.popped, s.name(p3(0, 1, 0)))
+				}
+			}
+		})
 	}
 }
 
@@ -513,7 +566,7 @@ func TestGatewaysRest(t *testing.T) {
 		at := p3(0, 1, 0)
 		s.put(at, "end_gateway")
 		cow, falling := s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 0.5}), s.crowd.add("falling_block", geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
-		s.news.events = nil
+		s.news.events, s.crowd.portals = nil, 0
 		s.run(1)
 		if s.b.GatewayRests(s.l.Level, at) || len(s.news.events) != 0 {
 			t.Error("a new gateway rests")
@@ -530,8 +583,12 @@ func TestGatewaysRest(t *testing.T) {
 			s.l.feel(falling)
 			s.run(1)
 		}
-		if !slices.Equal(uses, []int{0, gatewayRests, 2 * gatewayRests}) || len(s.news.events) != 0 {
+		beam := out.BlockEvent{Pos: at, A: 1, Block: s.data.ID("minecraft:block", "minecraft:end_gateway")}
+		if !slices.Equal(uses, []int{0, gatewayRests, 2 * gatewayRests}) || !slices.Equal(s.news.events, []out.BlockEvent{beam, beam, beam}) {
 			t.Errorf("uses in the ticks %v, beams %+v", uses, s.news.events)
+		}
+		if want := 2 * (2*gatewayRests + 1); s.crowd.portals != want { // or who stands in a gateway that rests would count as gone
+			t.Errorf("touches in %d ticks, want %d", s.crowd.portals, want)
 		}
 		s.l.feel(falling)
 		if !s.b.GatewayRests(s.l.Level, at) {
@@ -556,9 +613,21 @@ func TestGatewaysRest(t *testing.T) {
 		}
 		saved := s.b.EntityData(s.l.Level, at)
 		age, _ := saved.Int64("Age")
-		beam := out.BlockEvent{Pos: at, A: 1, Block: s.data.ID("minecraft:block", "minecraft:end_gateway")}
 		if exact, _ := saved.Bool("ExactTeleport"); !slices.Equal(s.news.events, []out.BlockEvent{beam}) || rests != gatewayRests+1 || age != gatewayShows+gatewayRests+1 || !exact {
 			t.Errorf("beams %+v, a rest of %d ticks, saved %v", s.news.events, rests, saved)
+		}
+
+		s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("Age", int64(gatewayYoung-2)))
+		s.run(1)
+		c := s.l.world.Column(at.Chunk())
+		for _, want := range []bool{false, true, false} {
+			if c.Dirty = false; want {
+				s.run(1)
+			}
+			if c.Dirty != want {
+				age, _ := s.b.EntityData(s.l.Level, at).Int64("Age")
+				t.Errorf("at an age of %d the chunk has to be saved: %t", age, c.Dirty)
+			}
 		}
 	})
 }

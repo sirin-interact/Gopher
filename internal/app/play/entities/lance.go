@@ -48,7 +48,7 @@ func lanceTimes(about *nbt.Compound) (from, to int32) {
 func charges(rank int8, tires bool) goal {
 	may := func(t *thought) bool { return t.prey() != nil && t.hasLance() }
 	of := func(t *thought) *lance { return t.m.Nature.(interface{ spear() *lance }).spear() }
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "spear_use", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		if !may(t) {
 			return false
 		}

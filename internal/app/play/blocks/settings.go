@@ -57,6 +57,8 @@ type Settings struct {
 
 	PortalHeard float64 // blocks within which players hear that a portal to the end opens, when not everybody does
 	PortalReach int32   // blocks from a traveller within which a new portal is made
+
+	TightPortals bool // no zombified piglins come out of them
 }
 
 // Usual are the settings of the game.

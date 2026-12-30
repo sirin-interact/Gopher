@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -25,6 +26,27 @@ func TestNotesCanBeHeard(t *testing.T) {
 	if s.run(1); len(s.news.sounds) != 0 {
 		t.Error("a covered note block sounds")
 	}
+}
+
+func TestHeadsGoOnTopOfNoteBlocks(t *testing.T) {
+	whereKnown(t, "minecraft:dragon_head", func(t *testing.T, s *scene) {
+		p, at := s.player(), p3(0, 1, 2)
+		s.put(at, "note_block")
+		p.hold("dragon_head", 5)
+		p.click(at, geom.Up)
+		s.expect(at, "note_block[note=0]")
+		s.expect(p3(0, 2, 2), "dragon_head[rotation=0]")
+		p.click(at, geom.Up)
+		s.expect(at, "note_block[note=0]")
+		s.put(p3(0, 1, 1), "stone") // no room for another one
+		p.click(at, geom.North)
+		s.expect(at, "note_block[note=1]")
+		p.hold("stone", 1)
+		s.put(p3(0, 2, 2), "air")
+		p.click(at, geom.Up)
+		s.expect(at, "note_block[note=2]")
+		s.expect(p3(0, 2, 2), "air")
+	})
 }
 
 func TestTrampledFarmlandLiftsWhoStandsThere(t *testing.T) {
@@ -104,6 +126,7 @@ func TestSpawnersHoldExperienceForEveryTool(t *testing.T) {
 type barren struct{ Spoils }
 
 func (barren) Experience(item.Stack, int32) int32 { return 0 }
+func (barren) Enchanted(item.Stack, key.Key) bool { return true }
 
 // Clients move the blocks of a piston themselves, so they have to know the piston.
 func TestNewPistonIsShownBeforeItMoves(t *testing.T) {

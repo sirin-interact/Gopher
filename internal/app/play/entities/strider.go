@@ -161,7 +161,7 @@ func striderBringsBaby(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 
 // striderSeeksLava takes a strider on land to lava nearby.
 func striderSeeksLava(rank int8, warm *[]registry.State) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "strider_go_to_lava", rank: rank, uses: walks, begin: func(t *thought) bool {
 		if !t.m.Nature.(*Strider).cold || t.m.mind.dice.below(striderLooks) != 0 || !t.mayLook() {
 			return false
 		}

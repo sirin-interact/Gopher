@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
@@ -31,6 +32,7 @@ type Goods struct {
 	Enchants *enchant.Table
 	Book     *recipe.Book
 	Loot     *loot.Tables
+	spells   *loot.Spells
 	Log      blocks.Logger
 	// Treasure makes a map to a structure of an item in the loot of a container. It may be nil.
 	Treasure func(blocks.Place, item.Stack, loot.Treasure) item.Stack
@@ -43,9 +45,8 @@ type Goods struct {
 	rand      *rand.Rand
 	tools     map[registry.ID]blocks.Tool // of plain items
 	tool      registry.ID                 // component
-	unbreak   registry.ID
-	potion    registry.ID // item
-	flags     entity.Slot // sneaking and the like
+	potion    registry.ID                 // item
+	flags     entity.Slot                 // sneaking and the like
 	roll      loot.Context
 	busy      bool // a roll is on its way
 	complains map[key.Key]bool
@@ -79,10 +80,11 @@ func NewGoods(table *block.Table, types *entity.Types, log blocks.Logger, seed u
 	g := &Goods{
 		Items: items, Enchants: enchants, Book: book, Loot: loot.New(book), Log: log, table: table, rand: rand.New(rand.NewPCG(seed, 2)),
 		tools: map[registry.ID]blocks.Tool{}, complains: map[key.Key]bool{}, tool: table.Data.ID("minecraft:data_component_type", "minecraft:tool"),
-		unbreak: table.Data.ID(enchant.Registry, "minecraft:unbreaking"), potion: items.Item("minecraft:potion"),
-		flags: types.Slot("Entity", "DATA_SHARED_FLAGS_ID"), fits: map[any]loot.BlockTest{},
+		potion: items.Item("minecraft:potion"),
+		flags:  types.Slot("Entity", "DATA_SHARED_FLAGS_ID"), fits: map[any]loot.BlockTest{},
 		places: [2]registry.ID{table.Data.ID("minecraft:data_component_type", "minecraft:can_place_on"), table.Data.ID("minecraft:data_component_type", "minecraft:can_break")},
 	}
+	g.spells, _ = g.Loot.Spells() // whoever fights with them tells what is wrong
 	g.Loot.Block = func(x *loot.Context, at geom.BlockPos) {
 		if column := x.World.(sites.Site).Level.Blocks.Column(at.Chunk()); column != nil {
 			g.about(x, column.Entity(at))
@@ -111,13 +113,15 @@ func (g *Goods) Prepare(d *registry.Data) (fresh *Goods, take func(), err error)
 	}
 	tables := loot.New(book)
 	tables.Server, tables.Warn = g.Loot.Server, g.Loot.Warn
-	return &Goods{Items: items, Enchants: enchants, Book: book, Loot: tables}, func() {
+	spells, _ := tables.Spells()
+	return &Goods{Items: items, Enchants: enchants, Book: book, Loot: tables, spells: spells}, func() {
 		clear(g.tools)
 		clear(g.complains)
 		clear(g.fits)
 		g.Enchants.Renew(enchants)
 		g.Book.Renew(book)
 		g.Loot.Renew()
+		g.spells = spells
 	}, nil
 }
 
@@ -344,19 +348,20 @@ func (r *wire) text() string   { return string(r.take(r.count())) }
 const mostRolls = 1000 // tools made up by creative players can lose any number of points at once
 
 func (g *Goods) Wear(s item.Stack, points int32) int32 {
-	if !g.Items.Damageable(s) {
+	if points <= 0 || !g.Items.Damageable(s) {
 		return 0
 	}
-	if level := g.Enchants.Active(s, g.unbreak); level > 0 && points > mostRolls {
-		points /= level + 1
-	} else if level > 0 {
-		for range points {
-			if g.rand.Int32N(level+1) > 0 {
-				points--
-			}
-		}
+	some := min(points, mostRolls)
+	lost := int64(whole(g.spells.Change(loot.ItemWear, "", s, float32(some), &loot.Context{Rand: g.rand, Tool: s})))
+	return int32(min(lost*int64(points)/int64(some), math.MaxInt32/2)) // all others fare like those that were rolled for
+}
+
+// whole cuts off what a number has behind the point. Nothing is less than 0.
+func whole(v float32) int32 {
+	if !(v > 0) {
+		return 0
 	}
-	return max(points, 0)
+	return int32(min(v, math.MaxInt32/2))
 }
 
 func (g *Goods) Worn(s item.Stack, points int32) item.Stack {
@@ -385,11 +390,15 @@ func (g *Goods) Washed(s item.Stack) (item.Stack, bool) {
 	if _, known := g.Items.Data.TagsOf("minecraft:item")[dyed]; !known {
 		dyed = "minecraft:dyeable"
 	}
-	if g.Items.Tagged("minecraft:item", dyed, s.Item) && g.Items.Has(s, t.DyedColor) {
-		one := s.WithCount(1)
-		return g.Items.Without(one, t.DyedColor), true
-	}
-	if v, ok := g.Items.Get(s, t.BannerPatterns); ok {
+	is := func(tag key.Key) bool { return g.Items.Tagged("minecraft:item", tag, s.Item) }
+	switch box := g.Items.Item("minecraft:shulker_box"); {
+	case s.Empty():
+	case is(dyed) && g.Items.Has(s, t.DyedColor):
+		return g.Items.Without(s, t.DyedColor), true
+	case is("minecraft:shulker_boxes") && s.Item != box:
+		return g.Items.Transmute(s, box, 1), true
+	case is("minecraft:banners"):
+		v, _ := g.Items.Get(s, t.BannerPatterns)
 		if list, ok := v.(*nbt.List); ok && list.Len() > 0 {
 			rest := &nbt.List{}
 			for _, x := range list.Items[:list.Len()-1] {
@@ -399,88 +408,6 @@ func (g *Goods) Washed(s item.Stack) (item.Stack, bool) {
 		}
 	}
 	return s, false
-}
-
-// Imprint moves the components that block entities know into their place and keeps the others as components.
-func (g *Goods) Imprint(s item.Stack, bare bool) *nbt.Compound {
-	if s.Patch == nil {
-		return nil
-	}
-	data, rest := nbt.NewCompound(), nbt.NewCompound()
-	kind := registry.None
-	if b := g.Items.Data.Items[s.Item].Block; b > 0 {
-		kind = g.table.Data.Blocks[b].Entity
-	}
-	for _, v := range s.Patch.Set {
-		switch name := g.Items.Name("minecraft:data_component_type", v.Type); name {
-		case "minecraft:block_entity_data":
-			if own, ok := v.Data.(*nbt.Compound); ok && !bare {
-				for field, x := range own.All() {
-					if field != "id" {
-						data.Put(field, x)
-					}
-				}
-			}
-		case "minecraft:custom_name":
-			if field := g.nameField(kind); field != "" {
-				data.Put(field, v.Data)
-			} else {
-				rest.Put(string(name), v.Data)
-			}
-		case "minecraft:note_block_sound":
-			if g.nameField(kind) == headName {
-				data.Put("note_block_sound", v.Data)
-			} else {
-				rest.Put(string(name), v.Data)
-			}
-		case "minecraft:container":
-			data.Put("Items", itemsOf(v.Data))
-		case "minecraft:container_loot":
-			if own, ok := v.Data.(*nbt.Compound); ok {
-				table, _ := own.String("loot_table")
-				seed, _ := own.Int64("seed")
-				data.Put("LootTable", table).Put("LootTableSeed", seed)
-			}
-		case "minecraft:banner_patterns":
-			data.Put("patterns", v.Data)
-		case "minecraft:profile":
-			data.Put("profile", v.Data)
-		case "minecraft:lock":
-			data.Put("lock", v.Data)
-		case "minecraft:pot_decorations":
-			data.Put("sherds", v.Data)
-		case "minecraft:bees":
-			data.Put("bees", v.Data)
-		case "minecraft:block_state", "minecraft:enchantments", "minecraft:lore", "minecraft:repair_cost":
-		default:
-			rest.Put(string(name), v.Data)
-		}
-	}
-	if rest.Len() > 0 {
-		data.Put("components", rest)
-	}
-	if data.Len() == 0 {
-		return nil
-	}
-	return data
-}
-
-// headName is where heads have their name, other block entities have it in blockName or among their components.
-const (
-	headName  = "custom_name"
-	blockName = "CustomName"
-)
-
-func (g *Goods) nameField(kind registry.ID) string {
-	switch g.Items.Name("minecraft:block_entity_type", kind) {
-	case "minecraft:skull":
-		return headName
-	case "minecraft:banner", "minecraft:barrel", "minecraft:beacon", "minecraft:blast_furnace", "minecraft:brewing_stand", "minecraft:chest", "minecraft:command_block",
-		"minecraft:crafter", "minecraft:dispenser", "minecraft:dropper", "minecraft:enchanting_table", "minecraft:furnace", "minecraft:hopper", "minecraft:shulker_box",
-		"minecraft:smoker", "minecraft:trapped_chest":
-		return blockName
-	}
-	return ""
 }
 
 func (g *Goods) Properties(s item.Stack) *nbt.Compound {
@@ -494,34 +421,6 @@ func (g *Goods) Properties(s item.Stack) *nbt.Compound {
 		}
 	}
 	return nil
-}
-
-// itemsOf turns the content of a container item into that of a container block.
-func itemsOf(v any) *nbt.List {
-	list, items := &nbt.List{}, &nbt.List{}
-	if l, ok := v.(*nbt.List); ok {
-		list = l
-	}
-	for _, x := range list.Items {
-		c, _ := x.(*nbt.Compound)
-		inner, ok := c.Compound("item")
-		slot, _ := c.Int32("slot")
-		if ok {
-			items.Append(inner.Clone().Put("Slot", int8(slot)))
-		}
-	}
-	return items
-}
-
-// contentOf is the way back.
-func (g *Goods) contentOf(v blocks.Inventory) *nbt.List {
-	list := &nbt.List{}
-	for i := range v.Len() {
-		if s := v.Get(i); !s.Empty() {
-			list.Append(nbt.NewCompound().Put("slot", int32(i)).Put("item", g.Items.EncodeNested(s)))
-		}
-	}
-	return list
 }
 
 // --- containers -----------------------------------------------------------------------------------------------------
@@ -650,11 +549,12 @@ func (g *Goods) Roll(l *tick.Level, dst []item.Stack, table key.Key, b *blocks.B
 	g.about(x, b.Entity)
 	set := g.decided(l)
 	if x.Hoarding = set.Hoarding; set.Forgetful && !byPlayer(b.By) {
+		known := x.BlockEntity
 		x.BlockEntity = func(t registry.ID) (any, bool) {
 			if t == g.Items.Types.ContainerLoot {
 				return nil, false
 			}
-			return g.kept(b.Entity, t)
+			return known(t)
 		}
 	}
 	list, err := g.Loot.Roll(dst, table, x)
@@ -668,7 +568,16 @@ func (g *Goods) Roll(l *tick.Level, dst []item.Stack, table key.Key, b *blocks.B
 // about lets a roll ask what a block entity holds, which may be nil.
 func (g *Goods) about(x *loot.Context, e *world.BlockEntity) {
 	x.BlockData = func() *nbt.Compound { return blocks.SavedEntity(e) }
-	x.BlockEntity = func(t registry.ID) (any, bool) { return g.kept(e, t) }
+	var saved *nbt.Compound
+	x.BlockEntity = func(t registry.ID) (any, bool) {
+		if e == nil {
+			return nil, false
+		}
+		if saved == nil {
+			saved = blocks.SavedEntity(e)
+		}
+		return g.kept(e, saved, g.Items.Name(componentTypes, t))
+	}
 	x.Dynamic = func(name key.Key) []item.Stack { return g.sherds(name, e) }
 }
 
@@ -765,76 +674,12 @@ func (s self) Flag(name string) bool {
 	return false
 }
 
-// kept returns a component that a block entity gives to the item it becomes.
-func (g *Goods) kept(e *world.BlockEntity, t registry.ID) (any, bool) {
-	if e == nil {
-		return nil, false
-	}
-	types := &g.Items.Types
-	from := func(name string) (any, bool) {
-		v, ok := e.Extra.Get(name)
-		if ok {
-			v = g.Items.Exact(t, v)
-		}
-		return v, ok
-	}
-	among := func() (any, bool) {
-		rest, _ := e.Extra.Compound("components")
-		return rest.Get(string(g.Items.Name("minecraft:data_component_type", t)))
-	}
-	switch t {
-	case types.Container:
-		if d, ok := e.Data.(*blocks.Storage); ok && d.Inventory != nil {
-			list := g.contentOf(d.Inventory)
-			return list, list.Len() > 0
-		}
-		return nil, false
-	case types.CustomName:
-		field := g.nameField(e.Type)
-		if field == "" {
-			if v, ok := among(); ok {
-				return v, ok
-			}
-		} else if v, ok := from(field); ok {
-			return v, ok
-		}
-		return from(blockName) // where older worlds of Gopher have it
-	case types.BannerPatterns:
-		return from("patterns")
-	case types.PotDecorations:
-		return g.sides(e), e.Extra.Has("sherds")
-	case types.Bees:
-		return from("bees")
-	case types.Lock:
-		if v, ok := from("lock"); ok {
-			return v, ok
-		}
-	case types.ContainerLoot:
-		saved := blocks.SavedEntity(e)
-		if table, ok := saved.String("LootTable"); ok {
-			loot := nbt.NewCompound().Put("loot_table", table)
-			if seed, _ := saved.Int64("LootTableSeed"); seed != 0 {
-				loot.Put("seed", seed)
-			}
-			return loot, true
-		}
-	}
-	switch g.Items.Name("minecraft:data_component_type", t) {
-	case "minecraft:profile":
-		return from("profile")
-	case "minecraft:note_block_sound":
-		if g.nameField(e.Type) == headName {
-			return from("note_block_sound")
-		}
-	}
-	return among()
+func (g *Goods) Experience(tool item.Stack, points int32) int32 {
+	return whole(g.spells.Change(loot.BlockExperience, "", tool, float32(points), &loot.Context{Rand: g.rand, Tool: tool}))
 }
 
-func (g *Goods) Experience(tool item.Stack, points int32) int32 {
-	if g.Enchants.Affects(tool, "minecraft:block_experience") {
-		return 0
-	}
-	return points
+func (g *Goods) Enchanted(s item.Stack, tag key.Key) bool {
+	return slices.ContainsFunc(g.Enchants.Attached(s), func(l enchant.Level) bool { return g.Items.Tagged(enchant.Registry, tag, l.ID) })
 }
 
 func (g *Goods) Roast(s item.Stack) (item.Stack, int32, key.Key, bool) {

@@ -1,9 +1,11 @@
 package blocks
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -16,46 +18,105 @@ import (
 type signData struct {
 	sides  [2]*nbt.Compound // front and back
 	waxed  bool
+	rights bool      // an operator allows it what only operators may do
+	mute   bool      // clicks do nothing
 	writer entity.ID // who may write on it now
 }
 
 var signSides = [2]string{"front_text", "back_text"}
 
-func newSign(*level, pos, state) entityData {
-	return &signData{sides: [2]*nbt.Compound{written([4]text.Text{}), written([4]text.Text{})}}
-}
+// signRights is the field of signs that may run commands. Versions without it let all signs do so.
+const signRights = "allow_op_features"
 
-func readSign(_ *Blocks, saved *nbt.Compound) entityData {
+// signItems reports whether the version keeps the text of signs in components of their items. Such versions have signRights, too.
+func (b *Blocks) signItems() bool { return b.known.signText != registry.None }
+
+func newSign(l *level, _ pos, _ state) entityData { return readSign(l.b, nbt.NewCompound()) }
+
+func readSign(b *Blocks, saved *nbt.Compound) entityData {
 	d := &signData{}
 	d.waxed, _ = saved.Bool("is_waxed")
+	if b.signItems() {
+		said := false
+		d.rights, said = saved.Bool(signRights)
+		d.mute = !d.rights && (said || b.env.SignsAsk)
+	}
 	for i, name := range signSides {
-		if side, ok := saved.Compound(name); ok {
-			d.sides[i] = side
-		} else {
-			d.sides[i] = written([4]text.Text{})
+		blank := written([4]text.Text{})
+		side, ok := saved.Compound(name)
+		if !ok {
+			side = blank
 		}
+		for field, v := range blank.All() {
+			if !side.Has(field) {
+				side.Put(field, v)
+			}
+		}
+		d.sides[i] = side
 	}
 	return d
 }
 
 // written returns a side with black lines.
 func written(lines [4]text.Text) *nbt.Compound {
-	plain := true
-	for i := range lines {
-		if lines[i].Value == nil {
-			lines[i].Value = ""
+	all := make([]any, len(lines))
+	for i, line := range lines {
+		if all[i] = line.Value; line.Value == nil {
+			all[i] = ""
 		}
-		_, ok := lines[i].Value.(string)
+	}
+	return nbt.NewCompound().Put("messages", uniform(all, nil)).Put("color", "black").PutBool("has_glowing_text", false)
+}
+
+// uniform makes a list of texts, after change had its say. A list holds one kind of values.
+func uniform(lines []any, change func(any) any) *nbt.List {
+	all, plain := make([]any, len(lines)), true
+	for i, line := range lines {
+		if all[i] = line; change != nil {
+			all[i] = change(nbt.Unwrap(line))
+		}
+		_, ok := all[i].(string)
 		plain = plain && ok
 	}
 	list := &nbt.List{}
-	for _, line := range lines {
-		if word, ok := line.Value.(string); ok && !plain {
-			line.Value = nbt.NewCompound().Put("text", word) // a list holds one kind of values
+	for _, line := range all {
+		switch line.(type) {
+		case string:
+			if !plain {
+				line = nbt.NewCompound().Put("text", line)
+			}
+		case *nbt.Compound:
+		default:
+			line = nbt.NewCompound().Put("", line)
 		}
-		list.Append(line.Value)
+		list.Append(line)
 	}
-	return nbt.NewCompound().Put("messages", list).Put("color", "black").PutBool("has_glowing_text", false)
+	return list
+}
+
+// Unwritten reports whether a side of a sign is as it is on a new one.
+func Unwritten(side *nbt.Compound) bool {
+	color, _ := side.String("color")
+	glows, _ := side.Bool("has_glowing_text")
+	return blank(side) && (color == "" || color == "black") && !glows
+}
+
+// typed reports whether a line begins with plain words. Nobody can write over a side that has other ones.
+func typed(line any) bool {
+	switch line := nbt.Unwrap(line).(type) {
+	case string:
+		return true
+	case *nbt.List:
+		return line.Len() > 0 && typed(line.Items[0])
+	case *nbt.Compound:
+		return line.Has("text")
+	}
+	return false
+}
+
+func editable(side *nbt.Compound) bool {
+	lines, ok := side.List("messages")
+	return !ok || !slices.ContainsFunc(lines.Items, func(line any) bool { return !typed(line) })
 }
 
 func (d *signData) Save(into *nbt.Compound) {
@@ -65,10 +126,22 @@ func (d *signData) Save(into *nbt.Compound) {
 	into.PutBool("is_waxed", d.waxed)
 }
 
+// fresh reports whether nobody has written on a sign or waxed it.
+func (d *signData) fresh() bool { return !d.waxed && Unwritten(d.sides[0]) && Unwritten(d.sides[1]) }
+
 func (d *signData) ClientData() *nbt.Compound {
 	c := nbt.NewCompound()
-	d.Save(c)
+	if d.Save(c); d.rights {
+		c.PutBool(signRights, true)
+	}
 	return c
+}
+
+func (d *signData) side(front bool) *nbt.Compound {
+	if front {
+		return d.sides[0]
+	}
+	return d.sides[1]
 }
 
 func (l *level) signAt(p pos) *signData {
@@ -95,6 +168,9 @@ const signPlaced, signClicked, signByPlugin = "PLACE", "INTERACT", "PLUGIN"
 
 func followSign(l *level, p pos, s state, c *placing) {
 	if d := l.signAt(p); d != nil && c.by != nil {
+		if opens := !d.waxed && editable(d.sides[0]); !opens || !l.b.signItems() && !d.fresh() {
+			return
+		}
 		if !l.b.env.Listener.Signing(c.by, l.place(p, s), true, signPlaced) || l.signAt(p) != d {
 			return
 		}
@@ -111,7 +187,9 @@ func clicks(side *nbt.Compound) (list []*nbt.Compound) {
 	}
 	for _, line := range lines.Items {
 		if line, ok := line.(*nbt.Compound); ok {
-			if click, ok := line.Compound("click_event"); ok {
+			click, _ := line.Compound("click_event")
+			switch action, _ := click.String("action"); action {
+			case "run_command", "show_dialog", "custom": // the client does all others
 				list = append(list, click)
 			}
 		}
@@ -121,14 +199,15 @@ func clicks(side *nbt.Compound) (list []*nbt.Compound) {
 
 // runSign does what the side of a sign says that a player looks at. It reports false when that is nothing.
 func (l *level) runSign(p pos, s state, d *signData, c *Click) bool {
+	front := l.facingFront(p, s, c.By.Body().Body.Pos)
+	list := clicks(d.side(front))
+	if d.mute && len(list) > 0 {
+		c.By.Send(&out.SystemChat{Text: text.Text{Value: nbt.NewCompound().Put("translate", "sign.click_actions_disabled").Put("color", "red")}, ActionBar: true})
+		return true
+	}
 	if l.b.env.Signs == nil {
 		return false
 	}
-	front, side := l.facingFront(p, s, c.By.Body().Body.Pos), d.sides[1]
-	if front {
-		side = d.sides[0]
-	}
-	list := clicks(side)
 	for _, click := range list {
 		l.b.env.Signs(c.By, l.place(p, s), front, click)
 	}
@@ -157,13 +236,13 @@ func useSign(l *level, p pos, s state, c *Click) result {
 	if d.waxed {
 		return refused
 	}
-	if !c.By.Builds(p, s) {
+	front := l.facingFront(p, s, c.By.Body().Body.Pos)
+	if !c.By.Builds(p, s) || !editable(d.side(front)) {
 		return passed
 	}
 	if other := l.Ents.ByID(d.writer); d.writer != 0 && d.writer != c.By.Body().ID && other != nil && l.near(other, p) {
 		return refused
 	}
-	front := l.facingFront(p, s, c.By.Body().Body.Pos)
 	if !l.b.env.Listener.Signing(c.By, l.place(p, s), front, signClicked) || l.signAt(p) != d {
 		return refused
 	}
@@ -184,10 +263,7 @@ func useSignWith(l *level, p pos, s state, c *Click) result {
 	if d == nil || d.waxed || !c.By.Builds(p, s) {
 		return passed
 	}
-	side := d.sides[1]
-	if l.facingFront(p, s, c.By.Body().Body.Pos) {
-		side = d.sides[0]
-	}
+	side := d.side(l.facingFront(p, s, c.By.Body().Body.Pos))
 	info, k := &l.b.data.Items[c.Stack.Item], &l.b.known
 	glowing, _ := side.Bool("has_glowing_text")
 	switch {
