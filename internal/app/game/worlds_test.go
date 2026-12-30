@@ -13,14 +13,17 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -593,5 +596,28 @@ func TestABrokenSaveDoesNotBlockTheLastOne(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Error("the last save waits for ever")
 		}
+	})
+}
+
+// TestHomeInAWorldThatIsGone has somebody who dies and has a bed in a world that a plugin has closed.
+func TestHomeInAWorldThatIsGone(t *testing.T) {
+	r, _ := startWithAtlas(t)
+	a := r.join("Alice")
+	who := a.person()
+	l := r.create(arena(stoneFloor))
+	r.do(func() {
+		r.entities.SetHome(who.body, &entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: geom.BlockPos{X: 3, Y: 10, Z: 3}}, Forced: true}, entities.HomeByCommand)
+		if err := (realm{r.Game}).Unload(l, true); err != nil {
+			t.Fatal(err)
+		}
+	})
+	r.until("the end of the world", func() (gone bool) { r.do(func() { gone = r.lands[l.Index] == nil }); return gone })
+	r.do(func() { r.entities.Kill(who.body.Entity) })
+	a.push(in.Respawn{})
+	r.until("Alice to come back", func() (lives bool) {
+		r.do(func() {
+			lives = !who.body.Dead() && who.body.Removed == entity.Alive && r.entities.Level(who.body.Entity) == r.main().level
+		})
+		return lives
 	})
 }

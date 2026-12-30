@@ -79,7 +79,7 @@ func (g bodies) Approach(at session.Place, done func()) {
 func (g *Game) reachHome(p *entities.Player, done func(error)) {
 	home := p.Home
 	if home != nil {
-		for _, l := range g.lands {
+		for l := range g.all() {
 			if l.dim.Key == home.Dim && l.level != nil {
 				g.within(g.limits.home, func(done func(error)) { g.chunks.Request(l.level, home.Pos.Chunk(), false, done) }, func(err error) {
 					if errors.Is(err, chunks.ErrAbsent) && p.Home == home {
