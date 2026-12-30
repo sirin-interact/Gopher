@@ -11,6 +11,7 @@ import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent;
 import io.papermc.paper.registry.RegistryAccess;
 import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -243,7 +244,8 @@ public abstract class HostServer implements Server {
 
     @Override
     public File getWorldContainer() {
-        return context.serverFolder().resolve(HostSettings.WORLD_FOLDER).normalize().toFile();
+        Path folder = HostContext.fromHere(context.serverFolder().resolve(HostSettings.WORLD_FOLDER));
+        return folder.toString().isEmpty() ? new File(".") : folder.toFile();
     }
 
     @Override

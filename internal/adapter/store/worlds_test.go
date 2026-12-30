@@ -45,7 +45,7 @@ func TestWorldsAreAdded(t *testing.T) {
 		if _, err := l.AddWorld(arena(t, 1)); err == nil {
 			t.Errorf("version %d: the world was opened twice", version)
 		}
-		state := port.WorldState{Spawn: geom.BlockPos{X: 1, Y: 70, Z: -3}, SpawnRot: geom.Rot{Yaw: 90}, Difficulty: 2, Begun: true}
+		state := port.WorldState{Spawn: geom.BlockPos{X: 1, Y: 70, Z: -3}, SpawnRot: geom.Rot{Yaw: 90}, Difficulty: 2, Locked: true, Begun: true}
 		must(t, l.PutWorld(s.Dimension, state))
 		must(t, l.PutSaved(s.Dimension, "minecraft:game_rules", snbt(t, `{"minecraft:pvp":0b}`)))
 		must(t, l.PutSaved(s.Dimension, "minecraft:world_border", snbt(t, `{size:9.0d}`)))

@@ -280,6 +280,7 @@ type ticker struct {
 	at     pos
 	entity *world.BlockEntity
 	gone   bool
+	nap
 }
 
 func (b *Blocks) runBlockEntities(*tick.Tick) {
@@ -287,18 +288,35 @@ func (b *Blocks) runBlockEntities(*tick.Tick) {
 		if l.settings.StillEntities {
 			return
 		}
+		gone := false
 		for i := 0; i < len(l.tickers); i++ {
 			t := l.tickers[i]
+			if t.asleep && l.sleeps(t, i) {
+				continue
+			}
 			s, ok := l.world.Get(t.at)
-			if t.gone = t.gone || !ok || l.entity(t.at) != t.entity; t.gone || !b.active(l.Level, t.at.Chunk()) {
+			if t.gone = !ok || l.entity(t.at) != t.entity; t.gone || !b.active(l.Level, t.at.Chunk()) {
+				gone = gone || t.gone
 				continue
 			}
 			if k := l.kind(s); k.run != nil && k.entityType == t.entity.Type {
+				t.asleep, l.idle = false, false
 				k.run(l, t.at, s, t.entity)
-				t.gone = l.entity(t.at) != t.entity
+				if t.gone = l.entity(t.at) != t.entity; t.gone {
+					gone = true
+				} else if l.idle {
+					l.lie(t)
+				}
 			}
 		}
-		l.tickers = slices.DeleteFunc(l.tickers, func(t *ticker) bool { return t.gone })
+		if gone {
+			l.tickers = slices.DeleteFunc(l.tickers, func(t *ticker) bool {
+				if t.gone {
+					l.sleepers.remove(t)
+				}
+				return t.gone
+			})
+		}
 	})
 }
 

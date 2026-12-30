@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -99,6 +100,34 @@ public final class Recipes {
         synchronized (recipes) {
             return List.copyOf(recipes.values());
         }
+    }
+
+    /** What is removed from it is removed from the game. */
+    public Iterator<Recipe> iterator() {
+        Iterator<Recipe> all = all().iterator();
+        return new Iterator<>() {
+            private Recipe last;
+
+            @Override
+            public boolean hasNext() {
+                return all.hasNext();
+            }
+
+            @Override
+            public Recipe next() {
+                last = all.next();
+                return last;
+            }
+
+            @Override
+            public void remove() {
+                if (last == null) {
+                    throw new IllegalStateException("no recipe was read since the last removal");
+                }
+                Recipes.this.remove(((Keyed) last).getKey());
+                last = null;
+            }
+        };
     }
 
     /** Answers whether the core knows recipes of this type. */

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.classfile.ClassFile;
@@ -90,6 +91,26 @@ class JarScanTest {
         assertEquals(Set.of("hidden()V", "countI"), scan("name: New", child).calls);
     }
 
+    /** Some plugins only have a loader outside, and everything else in a jar inside. */
+    @Test
+    void looksIntoJarsInside() throws IOException {
+        ByteArrayOutputStream inner = new ByteArrayOutputStream();
+        try (JarOutputStream jar = new JarOutputStream(inner)) {
+            jar.putNextEntry(new JarEntry("Main.class"));
+            jar.write(caller(PLAYER));
+        }
+        Path file = folder.resolve("outer.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
+            jar.putNextEntry(new JarEntry("plugin.yml"));
+            jar.write("name: Outer".getBytes(StandardCharsets.UTF_8));
+            jar.putNextEntry(new JarEntry("inner.jarinjar"));
+            jar.write(inner.toByteArray());
+        }
+        JarScan scan = JarScan.of(file, new InternalsList());
+        assertTrue(scan.isLinked());
+        assertEquals(Set.of("tick()I"), scan.calls);
+    }
+
     private static byte[] reader(String self, String text) {
         return ClassFile.of().build(ClassDesc.of(self), type -> type.withMethodBody("run", ConstantDescs.MTD_void, ClassFile.ACC_STATIC,
                 code -> code.ldc(text).pop().return_()));
@@ -98,7 +119,7 @@ class JarScanTest {
     /** Libraries for scoreboards and holograms do it like this, so that they fit many versions. */
     @Test
     void findsWhoLooksForClassesByName() throws IOException {
-        for (String text : new String[] {"net.minecraft", "net.minecraft.network.protocol.Packet"}) {
+        for (String text : new String[] {"net.minecraft", "net.minecraft.network.protocol.Packet", "com{}github{}retrooper"}) {
             JarScan scan = scan("name: New", reader("some.board.Reflection", text));
             assertTrue(scan.isCurious() && !scan.isLinked(), text);
         }

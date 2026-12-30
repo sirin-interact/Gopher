@@ -1,5 +1,6 @@
 package gopher.command;
 
+import com.mojang.brigadier.CommandDispatcher;
 import gopher.boot.HostContext;
 import gopher.boot.HostServer;
 import gopher.boot.HostSettings;
@@ -7,6 +8,7 @@ import gopher.plugin.Activity;
 import gopher.plugin.LifecycleTypes;
 import gopher.plugin.PluginHost;
 import gopher.synth.Synthesizer;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.plugin.bootstrap.BootstrapContext;
 import io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent;
 import java.io.IOException;
@@ -68,6 +70,8 @@ public final class CommandHub {
     private Map<String, String[]> aliases;
     private PluginCommands registrar;
     private Runnable listener = () -> {};
+    /** Whether plugins were asked for their commands already. */
+    private boolean collected;
     private boolean finished;
     private boolean treeChanged;
     /** Null when plugins have to be asked again. */
@@ -126,7 +130,7 @@ public final class CommandHub {
     }
 
     public void heartbeat() {
-        if (registrar != null && registrar.changed()) {
+        if (collected && registrar.changed()) {
             enter(registrar);
         }
         if (known.changed() | treeChanged) {
@@ -162,11 +166,26 @@ public final class CommandHub {
     /** Collects Brigadier commands from bootstrappers first, then from plugins. */
     public void collectPluginCommands(ReloadableRegistrarEvent.Cause cause) {
         withdraw();
-        registrar = HostContext.current().synthesizer().create(PluginCommands.CLASS_NAME);
+        if (registrar == null || collected) {
+            registrar = newRegistrar();
+        }
+        collected = true;
         registrar.open(label -> known.containsKey(label) && known.get(label) != shortForms.get(label));
         LifecycleTypes.fireCommands(BootstrapContext.class, registrar, registrar::handleAs, cause);
         LifecycleTypes.fireCommands(Plugin.class, registrar, registrar::handleAs, cause);
         enter(registrar);
+    }
+
+    private static PluginCommands newRegistrar() {
+        return HostContext.current().synthesizer().create(PluginCommands.CLASS_NAME);
+    }
+
+    /** Some plugins put nodes into it themselves, also before anybody asks them for commands. */
+    public CommandDispatcher<CommandSourceStack> dispatcher() {
+        if (registrar == null) {
+            registrar = newRegistrar();
+        }
+        return registrar.getDispatcher();
     }
 
     /** Takes all Brigadier commands out, and gives others their labels back. */

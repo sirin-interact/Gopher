@@ -77,6 +77,31 @@ func TestTypesExist(t *testing.T) {
 	})
 }
 
+// Before 26.4 a client looks up the registry of an argument that is an entry of one, and loses the connection when it was not told of it.
+func TestClientsHaveTheRegistriesOfArguments(t *testing.T) {
+	eachVersion(t, func(t *testing.T, g *game, c *Commands) {
+		if !command.HasType(g.data, "resource_key") {
+			t.Skip("clients look nothing up")
+		}
+		looked := 0
+		everyNode(c.root, func(n *command.Node) {
+			if n.Arg == nil {
+				return
+			}
+			switch s := n.Arg.Spec(); s.Type {
+			case "minecraft:resource", "minecraft:resource_or_tag", "minecraft:resource_selector":
+				looked++
+				if r := g.data.Reg[s.Registry]; r == nil || !r.Synced && r.Values != nil {
+					t.Errorf("no client has the registry %s of %s", s.Registry, n.Name)
+				}
+			}
+		})
+		if looked < 5 {
+			t.Errorf("only %d of them", looked)
+		}
+	})
+}
+
 // One wrong name leaves clients without any commands. TestTypesExist needs the data of a version to notice it, this does not.
 func TestTypeNames(t *testing.T) {
 	used := map[string]bool{}

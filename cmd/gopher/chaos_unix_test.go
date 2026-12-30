@@ -4,6 +4,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/tools/bots/client"
@@ -542,7 +544,7 @@ func TestFrozen(t *testing.T) {
 	k, dir := chaosServer(t, newest(), "max-players=200\nview-distance=6\n")
 	bots := buildBots(t)
 	l := &ledger{written: map[string]int{}, safe: map[string]int{}}
-	l.running = k.startLand(t, dir)
+	l.running = k.startLand(t, dir, "GOPHER_WATCHDOG=20s")
 	clerk := l.join(client.Options{Name: "Clerk"})
 	clerk.must("settle", clerk.Settle(soon(t)))
 	l.prepare()
@@ -591,9 +593,19 @@ func TestFrozen(t *testing.T) {
 		l.save()
 		l.check()
 	}
+	if err := l.javaWith(pluginJava).Signal(syscall.SIGSTOP); err != nil { // for good, and the third time within minutes
+		t.Fatal(err)
+	}
+	l.expect(regexp.MustCompile(`has not returned for \d+ seconds. Ending the plugin host`), startLimit)
+	l.wantEnd(server.ExitCrashed)
+	clerk.Close()
+	checkRegions(t, dir)
+	l.running = k.startLand(t, dir)
+	clerk = l.join(client.Options{Name: "Clerk"})
+	clerk.must("settle", clerk.Settle(soon(t)))
+	l.check()
 	l.command("stop")
 	l.wantEnd(exitOK)
-	checkRegions(t, dir)
 }
 
 // TestCrowdedDoor has thousands of connections that want nothing, or stop in the middle of a login, and clients that never read.
@@ -712,4 +724,43 @@ func TestDeafClients(t *testing.T) {
 	}
 	r.command("stop")
 	r.wantEnd(exitOK)
+}
+
+// TestLittleMemory gives a server with plugins, players and new land as much memory as small hosts sell.
+func TestLittleMemory(t *testing.T) {
+	limited := func(size int, more ...string) []string {
+		return append([]string{"systemd-run", "--user", "--scope", "-q", "-p", fmt.Sprintf("MemoryMax=%dM", size), "-p", "MemorySwapMax=0"}, more...)
+	}
+	if out, err := exec.Command(limited(100)[0], limited(100, "true")[1:]...).CombinedOutput(); err != nil {
+		t.Skipf("no limits here: %v %s", err, out)
+	}
+	bots := buildBots(t)
+	for _, size := range []int{3072, 2048, 1536} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			k, dir := chaosServer(t, newest(), "max-players=200\nview-distance=8\n")
+			script := "#!/bin/sh\nexec " + strings.Join(limited(size), " ") + " '" + k.program + "' \"$@\"\n"
+			k.args, k.program = nil, filepath.Join(t.TempDir(), "limited")
+			if err := os.WriteFile(k.program, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			r := k.startLand(t, dir)
+			alice := r.join(client.Options{Name: "Alice", View: 8})
+			r.crowd(bots, 50)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			at := alice.Position()
+			at.Y, at.X = flyHeight, at.X+800
+			err := alice.FlyTo(ctx, at, flySpeed)
+			t.Logf("Alice flies: %v, her answers take %v", err, r.lag(alice))
+			r.command("minecraft:save-all flush")
+			r.says("Saved the game")
+			r.command("stop")
+			r.wantEnd(exitOK)
+			for line := range strings.Lines(r.output()) {
+				if strings.Contains(line, "may use") || strings.Contains(line, "memory") || strings.Contains(line, "gone") || strings.Contains(line, "unexpectedly") || strings.Contains(line, "OutOfMemory") {
+					t.Log(strings.TrimSpace(line))
+				}
+			}
+		})
+	}
 }

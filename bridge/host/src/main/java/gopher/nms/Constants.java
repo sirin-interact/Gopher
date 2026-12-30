@@ -8,10 +8,14 @@ import static gopher.nms.Official.type;
 import gopher.live.world.Effects;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
+import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 import net.kyori.adventure.key.Key;
+import org.bukkit.FeatureFlag;
 import org.bukkit.Keyed;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -60,6 +64,12 @@ public final class Constants {
     private static NamespacedKey keyOf(Object holder) {
         Object key = ((Optional<?>) call(holder, "unwrapKey")).orElseThrow();
         return Bridges.fromOfficialNamespacedKey(call(key, "identifier"));
+    }
+
+    public static Set<FeatureFlag> features(Object official) {
+        Collection<?> names = (Collection<?>) call(constant(type("world.flag.FeatureFlags"), "REGISTRY"), "toNames", official);
+        return names.stream().map(name -> FeatureFlag.ALL_FLAGS.value(Bridges.fromOfficialNamespacedKey(name)))
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     public static Object holderOf(Attribute attribute) {

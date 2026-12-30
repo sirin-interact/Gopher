@@ -32,6 +32,13 @@ func (b *Blocks) Edit(l *tick.Level, c *world.Column, section int, cells *Cells)
 	if n, ok := c.Replace(section, cells); n == 0 || !ok {
 		return false
 	}
+	if lvl.sleepers.near(cellAt(c, section, 0)) {
+		for i, v := range cells {
+			if before[i] != v {
+				lvl.wakeAt(cellAt(c, section, i))
+			}
+		}
+	}
 	for _, i := range b.owners {
 		p := cellAt(c, section, int(i))
 		if after := lvl.kind(state(cells[i])); after.entity != nil {

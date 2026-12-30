@@ -706,6 +706,10 @@ public final class PluginHost implements DependencyContext {
         return entry == null ? null : entry.file;
     }
 
+    Logger logger() {
+        return logger;
+    }
+
     /** The name of the plugin with an index of Activity, or null for nobody. */
     public String nameOf(int index) {
         return index == Activity.NOBODY ? null : plugins.get(index).name();

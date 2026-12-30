@@ -51,14 +51,17 @@ func (c *Commands) addPlace() {
 
 func (c *Commands) addPainting(place *command.Node) {
 	d := c.env.Data
-	// Since 26.3 the names have another type of argument, and features another folder.
+	// Since 26.3 features have a type of their own and another folder, since 26.4 the others are entries of a registry.
 	features, featureType, others := "worldgen/configured_feature", "resource_key", "resource_key"
 	if command.HasType(d, "feature") {
-		features, featureType, others = "worldgen/feature", "feature", "resource"
+		features, featureType = "worldgen/feature", "feature"
+	}
+	if !command.HasType(d, "resource_key") {
+		others = "resource"
 	}
 	files := func(folder string) func() []key.Key { return func() []key.Key { return c.fileNames(folder, ".json") } }
 	unknown := func(key string) string {
-		if others == "resource" {
+		if !c.env.Lang.Has(key) {
 			return ""
 		}
 		return key

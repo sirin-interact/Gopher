@@ -3,43 +3,48 @@ package gopher.nms;
 import static gopher.nms.Official.call;
 
 import gopher.live.Live;
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.util.BoundingBox;
 
-/** What the official code asks a level about its entities: the ones of the core. */
-final class LevelEntities implements InvocationHandler {
-    private static final Class<?> BOX = Official.type("world.phys.AABB");
+/** What the official code and plugins ask a level about its entities: the ones of the core. */
+public final class LevelEntities {
+    private static final String LOOKUP = "ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup";
+    private static final String WORLD = "world";
 
-    private final World world;
+    private LevelEntities() {}
 
-    private LevelEntities(World world) {
-        this.world = world;
+    /** Paper has a class of its own for this, which plugins name. */
+    public static Object of(Object level) {
+        Object lookup = Official.allocate(Official.named(LOOKUP));
+        Official.set(lookup, WORLD, LevelAccess.world(level));
+        return lookup;
     }
 
-    static Object of(Object level) {
-        Class<?> type = Official.type("world.level.entity.LevelEntityGetter");
-        return Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, new LevelEntities(LevelAccess.world(level)));
+    private static World world(Object lookup) {
+        return (World) Official.get(lookup, WORLD);
     }
 
-    @Override
-    public Object invoke(Object self, Method method, Object[] arguments) {
-        return switch (method.getName()) {
-            case "get" -> get(arguments);
-            case "getAll" -> officials(world.getEntities());
-            case "toString" -> "entities of " + world.getName();
-            case "hashCode" -> world.hashCode();
-            case "equals" -> self == arguments[0];
-            default -> throw new UnsupportedOperationException(method.toString());
-        };
+    private static Object official(Object lookup, Entity found) {
+        return found == null || found.getWorld() != world(lookup) ? null : Handles.entity(found);
+    }
+
+    public static Object byNumber(Object lookup, int id) {
+        return official(lookup, Live.entities().byId(id));
+    }
+
+    public static Object byId(Object lookup, UUID id) {
+        return official(lookup, Bukkit.getEntity(id));
+    }
+
+    public static Iterable<Object> all(Object lookup) {
+        return officials(world(lookup).getEntities());
     }
 
     private static List<Object> officials(Iterable<Entity> entities) {
@@ -48,41 +53,39 @@ final class LevelEntities implements InvocationHandler {
         return all;
     }
 
-    /** By number, by id, or all that fit the type and the box, each given to the last argument until that has enough. */
-    private Object get(Object[] arguments) {
-        if (arguments.length == 1) {
-            Entity found = arguments[0] instanceof UUID id ? Bukkit.getEntity(id) : Live.entities().byId((int) arguments[0]);
-            return found == null || found.getWorld() != world ? null : Handles.entity(found);
-        }
-        Object kind = null;
-        List<Entity> candidates = null;
-        for (Object argument : arguments) {
-            if (BOX.isInstance(argument)) {
-                candidates = List.copyOf(world.getNearbyEntities(box(argument)));
-            } else if (argument != arguments[arguments.length - 1]) {
-                kind = argument;
-            }
-        }
-        for (Object official : officials(candidates == null ? world.getEntities() : candidates)) {
-            Object fitting = kind == null ? official : call(kind, "tryCast", official);
-            if (fitting != null && !accept(arguments[arguments.length - 1], fitting)) {
-                break;
-            }
-        }
-        return null;
+    public static void ofKind(Object lookup, Object kind, Object consumer) {
+        give(world(lookup).getEntities(), kind, official -> accept(consumer, official));
     }
 
     @SuppressWarnings("unchecked")
-    private static boolean accept(Object consumer, Object official) {
-        if (consumer instanceof Consumer<?> all) {
-            ((Consumer<Object>) all).accept(official);
+    public static void inside(Object lookup, Object box, Consumer<?> consumer) {
+        give(near(lookup, box), null, official -> {
+            ((Consumer<Object>) consumer).accept(official);
             return true;
+        });
+    }
+
+    public static void ofKindInside(Object lookup, Object kind, Object box, Object consumer) {
+        give(near(lookup, box), kind, official -> accept(consumer, official));
+    }
+
+    /** Gives all that fit the kind to a taker until that has enough. */
+    private static void give(Iterable<Entity> candidates, Object kind, Predicate<Object> taker) {
+        for (Object official : officials(candidates)) {
+            Object fitting = kind == null ? official : call(kind, "tryCast", official);
+            if (fitting != null && !taker.test(fitting)) {
+                return;
+            }
         }
+    }
+
+    private static boolean accept(Object consumer, Object official) {
         return !(boolean) call(call(consumer, "accept", official), "shouldAbort");
     }
 
-    private static BoundingBox box(Object box) {
-        return new BoundingBox((double) Official.get(box, "minX"), (double) Official.get(box, "minY"), (double) Official.get(box, "minZ"),
-                (double) Official.get(box, "maxX"), (double) Official.get(box, "maxY"), (double) Official.get(box, "maxZ"));
+    private static List<Entity> near(Object lookup, Object box) {
+        return List.copyOf(world(lookup).getNearbyEntities(new BoundingBox(
+                (double) Official.get(box, "minX"), (double) Official.get(box, "minY"), (double) Official.get(box, "minZ"),
+                (double) Official.get(box, "maxX"), (double) Official.get(box, "maxY"), (double) Official.get(box, "maxZ"))));
     }
 }

@@ -48,7 +48,7 @@ public final class Ledger {
                 .sorted((one, other) -> Long.compare(other.nanos(), one.nanos())).toList();
     }
 
-    private static String nameOf(Object work) {
+    static String nameOf(Object work) {
         return switch (work) {
             case Event event -> event.getEventName();
             case Command command -> "/" + command.getName();

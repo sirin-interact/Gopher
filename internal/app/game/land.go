@@ -144,19 +144,43 @@ func (r rules) Difficulty(l *tick.Level) uint8 {
 	return r.levels.info.Difficulty
 }
 
+func (r rules) difficultyOf(l *tick.Level) *out.Difficulty {
+	if own := r.land(l).own; own != nil {
+		return &out.Difficulty{Level: own.Difficulty, Locked: own.Locked}
+	}
+	return &out.Difficulty{Level: r.levels.info.Difficulty, Locked: r.levels.info.Locked}
+}
+
+// SetDifficulty also changes one that is locked: that only binds the options of clients.
 func (r rules) SetDifficulty(l *tick.Level, d uint8) {
-	m := out.Difficulty{Level: d}
 	if own := r.land(l).own; own != nil {
 		own.Difficulty = d
-		for _, p := range r.people {
-			if p.session.Level() == l {
-				p.Send(&m)
-			}
-		}
+	} else {
+		r.levels.info.Difficulty = d
+	}
+	r.tellDifficulty(l)
+}
+
+func (r rules) lockDifficulty(l *tick.Level, on bool) {
+	if own := r.land(l).own; own != nil {
+		own.Locked = on
+	} else {
+		r.levels.info.Locked = on
+	}
+	r.tellDifficulty(l)
+}
+
+func (r rules) tellDifficulty(l *tick.Level) {
+	m := r.difficultyOf(l)
+	if r.land(l).own == nil {
+		r.publisher.Everyone(m)
 		return
 	}
-	r.levels.info.Difficulty = d
-	r.publisher.Everyone(&m)
+	for _, p := range r.people {
+		if p.session.Level() == l {
+			p.Send(m)
+		}
+	}
 }
 
 func (r rules) Rules() []cmds.Rule {
@@ -497,7 +521,7 @@ func veiled(seed int64) int64 {
 
 func (s scenery) Scene(l *tick.Level, dst []out.Message) []out.Message {
 	place := s.land(l)
-	dst = append(dst, &out.Difficulty{Level: rules(s).Difficulty(l)}, place.wall(), s.allClocks(place), s.spawnMessage(place))
+	dst = append(dst, rules(s).difficultyOf(l), place.wall(), s.allClocks(place), s.spawnMessage(place))
 	return place.sky.messages(dst)
 }
 

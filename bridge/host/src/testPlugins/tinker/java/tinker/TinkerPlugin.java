@@ -5,6 +5,7 @@ import io.papermc.paper.potion.PotionMix;
 import java.util.Iterator;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.Keyed;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Lockable;
@@ -97,6 +98,12 @@ public final class TinkerPlugin extends JavaPlugin implements Listener {
         say("rocket", Bukkit.getCraftingRecipe(rocket, getServer().getWorlds().getFirst()) instanceof ComplexRecipe);
         say("gone", Bukkit.removeRecipe(NamespacedKey.minecraft("firework_rocket")) + " "
                 + (Bukkit.getCraftingRecipe(rocket, getServer().getWorlds().getFirst()) instanceof ComplexRecipe));
+        for (Iterator<Recipe> recipes = Bukkit.recipeIterator(); recipes.hasNext();) {
+            if (recipes.next() instanceof Keyed keyed && keyed.getKey().getKey().equals("golden_apple")) {
+                recipes.remove();
+            }
+        }
+        say("taken", Bukkit.getRecipe(NamespacedKey.minecraft("golden_apple")) + " " + Bukkit.getRecipesFor(ItemStack.of(Material.GOLDEN_APPLE)).size());
         give((Player) sender, named(Material.STICK, "Twig"), named(Material.STONE, "Geode"), named(Material.SUGAR, "Dust"),
                 named(Material.IRON_SWORD, "Old"));
         return true;

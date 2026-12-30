@@ -1126,8 +1126,10 @@ public abstract class HostWorld implements World {
 
     @Override
     public Path getWorldPath() {
-        Path folder = HostContext.current().serverFolder();
-        return field("folder") instanceof String path ? folder.resolve(path) : folder.resolve(getName());
+        Path folder = HostContext.current().serverFolder().resolve(field("folder") instanceof String path ? path : getName());
+        Path known = HostContext.fromHere(folder);
+        Path container = Bukkit.getWorldContainer().toPath();
+        return known.isAbsolute() || known.startsWith(container) ? known : container.resolve(known);
     }
 
     @Override

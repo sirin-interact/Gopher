@@ -59,7 +59,7 @@ func (n *notary) sign(claim string) []byte {
 }
 
 func (n *notary) keys(t *testing.T, file string) *Keys {
-	return NewKeys(n.Client(), n.URL, file, t.Logf)
+	return NewKeys(&Directory{Client: n.Client(), Elsewhere: Elsewhere{Services: n.URL}}, file, t.Logf)
 }
 
 func TestKeys(t *testing.T) {
@@ -109,7 +109,7 @@ func TestSlowKeys(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-stuck }))
 	defer s.Close()
 	defer close(stuck)
-	k := NewKeys(s.Client(), s.URL, filepath.Join(t.TempDir(), "keys.json"), t.Logf)
+	k := NewKeys(&Directory{Client: s.Client(), Elsewhere: Elsewhere{Services: s.URL}}, filepath.Join(t.TempDir(), "keys.json"), t.Logf)
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	go k.Await(t.Context())
@@ -125,7 +125,7 @@ func TestBrokenKeys(t *testing.T) {
 			t.Fatal(err)
 		}
 		warned := false
-		if k := NewKeys(nil, "", file, func(string, ...any) { warned = true }); k.Ready() || !warned {
+		if k := NewKeys(&Directory{}, file, func(string, ...any) { warned = true }); k.Ready() || !warned {
 			t.Errorf("%q was accepted", content)
 		}
 	}
