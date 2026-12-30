@@ -299,6 +299,7 @@ double[] recentTps
 ca.spottedleaf.common.time.TickData tickTimes5s
 ca.spottedleaf.common.time.TickData tickTimes10s
 ca.spottedleaf.common.time.TickData tickTimes60s
+ca.spottedleaf.common.time.TickData tickTimes1m
 java.util.Queue processQueue
 joptsimple.OptionSet options
 static int currentTick
