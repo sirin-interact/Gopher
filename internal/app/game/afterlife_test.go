@@ -206,3 +206,16 @@ func TestWhatExplosionsLeave(t *testing.T) {
 		}
 	}
 }
+
+func TestTheDeadAreOnNoLocatorBarInEveryVersion(t *testing.T) {
+	inHaste(t, 4, func(t *testing.T, r *rig, _ *host) {
+		who := r.join("Alice").person()
+		r.do(func() {
+			alive := r.signal(who.body.Entity).Sends
+			r.entities.Kill(who.body.Entity)
+			if dead := r.signal(who.body.Entity).Sends; alive <= 0 || dead != 0 {
+				t.Errorf("Alice is seen from %v blocks away, and from %v when she is dead", alive, dead)
+			}
+		})
+	})
+}
