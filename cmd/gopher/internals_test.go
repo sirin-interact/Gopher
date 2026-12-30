@@ -543,6 +543,7 @@ func tryHiddenOres(e *insider) {
 	hole := geom.BlockPos{X: from.X, Y: from.Y + 4, Z: from.Z + 4}
 	e.command("gamemode creative Alice")
 	e.says("Creative Mode")
+	e.alice.seesBlock(hole, "minecraft:stone") // the plugin takes a while for what she gets
 	e.alice.must("dig", e.alice.Dig(soon(e.T), hole, geom.West))
 	hole.X++
 	carl.seesBlock(hole, ore)
