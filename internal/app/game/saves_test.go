@@ -33,6 +33,7 @@ func TestFilesHaveEverybodyOnce(t *testing.T) {
 	d := newDisk(testData())
 	d.haste = 50
 	r := start(t, d, func(o *Options) {
+		o.Sessions.Autosave = interval
 		o.World = func(key.Key, string) World {
 			w := usualWorld()
 			w.AutoSave = interval
@@ -41,6 +42,7 @@ func TestFilesHaveEverybodyOnce(t *testing.T) {
 	})
 	r.neverSleeps()
 	who := r.join("Alice").person()
+	r.do(func() { r.chunks.Ticket(r.main().level, geom.ChunkPos{}, 5, 4) }) // wherever Alice rides
 	dice := rand.New(rand.NewPCG(1, 2))
 	at := func() geom.Vec3 {
 		return geom.Vec3{X: float64(dice.IntN(5)*16-32) + 8, Y: 4, Z: float64(dice.IntN(5)*16-32) + 8}
@@ -99,8 +101,10 @@ func TestFilesHaveEverybodyOnce(t *testing.T) {
 				}
 				if moves++; moves%4 > 0 {
 					r.entities.Move(e, entities.Place{Level: r.main().level, Pos: at()})
-				} else if !r.entities.Dismount(who.body.Entity) {
-					r.entities.Seat(who.body.Entity, e)
+				} else if who.body.Vehicle != 0 {
+					r.entities.Dismount(who.body.Entity)
+				} else if !r.entities.Seat(who.body.Entity, e) {
+					t.Error("Alice cannot ride")
 				}
 			}
 		})
