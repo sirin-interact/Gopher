@@ -260,6 +260,9 @@ func TestPluginsSeeInventoryChanges(t *testing.T) {
 		if current[id] == before {
 			t.Error("an equal replacement did not advance the revision")
 		}
+		if mask := who.session.ReplacedSlots(uint64(before)); mask != 1<<4 {
+			t.Errorf("slots after replacement: %x", mask)
+		}
 		r.sessions.ReportPlayers(port.PlayerReports{})
 		inv.Set(inventory.Offhand, item.Stack{})
 		if current[id] != before+1 {

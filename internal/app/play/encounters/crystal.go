@@ -30,7 +30,7 @@ func (s *Service) loseCrystals(l *land) {
 
 // meetCrystals looks whether the crystals that players have put up call a dragon back.
 func (s *Service) meetCrystals(l *land) {
-	if slices.ContainsFunc(l.raised, func(e *entity.Entity) bool { return s.here(l, e) }) {
+	if slices.ContainsFunc(l.raised, func(e *entity.Entity) bool { return s.here(l, e) && s.calls(l, e) }) {
 		s.tryRespawn(l)
 	}
 	clear(l.raised)

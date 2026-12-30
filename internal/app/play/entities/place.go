@@ -257,6 +257,54 @@ func limited(v geom.Vec3) (geom.Vec3, bool) {
 	return geom.Vec3{X: keep(v.X), Y: keep(v.Y), Z: keep(v.Z)}, true
 }
 
+// VelocityOf is what a plugin reads. Keep the small downward speed of a
+// standing player separate from the speed of a push which game logic uses.
+func VelocityOf(e *entity.Entity) geom.Vec3 {
+	v := e.Body.Vel
+	if p, ok := e.Logic.(*Player); ok && v == (geom.Vec3{}) {
+		v.Y = p.restY
+	}
+	return v
+}
+
+// OfferVelocity applies a plugin's change at once. The last change before
+// the player's turn is the one to ask listeners about and send to the client.
+func (s *Entities) OfferVelocity(e *entity.Entity, v geom.Vec3) {
+	p, player := e.Logic.(*Player)
+	if !player {
+		s.SetVelocity(e, v)
+		return
+	}
+	if v, ok := limited(v); ok {
+		p.velocityDue, p.coasting, p.restY = true, true, 0
+		edit(e, func(b *entity.Body) { b.Vel = v })
+	}
+}
+
+func (p *Player) sendVelocity(s *Entities, r *room) {
+	p.velocityDue = false
+	was := VelocityOf(p.Entity)
+	v, send := s.env.Listener.Hurling(p, was)
+	if !s.in(r, p.Entity) {
+		return
+	}
+	if !send {
+		p.velocityDue = true
+		return
+	}
+	if v, ok := limited(v); ok {
+		if v != was {
+			p.coasting, p.restY = true, 0
+			edit(p.Entity, func(b *entity.Body) { b.Vel = v })
+		} else if p.velocityDue {
+			// A listener called setVelocity on the player and left the event alone.
+			v = VelocityOf(p.Entity)
+		}
+		p.velocityDue = false
+		p.send(&out.EntityVelocity{ID: int32(p.ID), Vel: v})
+	}
+}
+
 // SetVelocity replaces the speed of an entity. The client of a player moves its body, so a player keeps it for one tick.
 func (s *Entities) SetVelocity(e *entity.Entity, v geom.Vec3) { s.setVelocity(e, v, v) }
 
@@ -292,6 +340,7 @@ func (s *Entities) setVelocity(e *entity.Entity, v, told geom.Vec3) {
 	}
 	edit(e, func(b *entity.Body) { b.Vel = v })
 	if p != nil {
+		p.restY, p.velocityDue, p.coasting = 0, false, false
 		p.send(&out.EntityVelocity{ID: int32(e.ID), Vel: told})
 	}
 }
