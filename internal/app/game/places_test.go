@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/play/places"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
@@ -57,16 +58,15 @@ func TestPlacesFarAwayAreFreed(t *testing.T) {
 	})
 }
 
-// TestDeadVillagersMakeNoLand has one who remembers a bed where nobody has ever been.
-func TestDeadVillagersMakeNoLand(t *testing.T) {
+// TestFreedPlacesMakeNoLand frees beds where nobody has ever been.
+func TestFreedPlacesMakeNoLand(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
 		r, _ = r.again(overworld, nil)
 		a, _ := r.comes("Alice")
 		a.confirm()
 		for _, x := range []int32{100004, 40000004} {
 			bed := geom.BlockPos{X: x, Y: 4, Z: 4}
-			r.sleeper(bed)
-			r.must("kill @e[type=minecraft:villager]")
+			r.do(func() { r.entities.Places(r.main().level).Release(bed, ^places.Kinds(0)) })
 			r.until("nothing is owed", func() bool { return !r.owesPlaces() })
 			if r.hasChunk(bed.Chunk()) {
 				t.Errorf("the land around %v was made", bed)
