@@ -73,7 +73,7 @@ type rest struct {
 // rests reports whether nothing has changed for a being that stood still.
 func (t *thought) rests() bool {
 	r := &t.m.rest
-	if !r.now || t.b.Vel != r.speed || (t.e.Age+int32(t.e.ID))%restingGap == 0 || t.m.fluids.Water > 0 && !t.sleeps {
+	if !r.now || t.b.Vel != r.speed || (t.e.Age+int32(t.e.ID))%restingGap == 0 || !t.sleeps && (t.m.fluids.Water > 0 || !t.b.OnGround) {
 		return false
 	}
 	base, _ := t.w.room.Blocks.Get(t.m.ground.Support)
@@ -84,7 +84,7 @@ func (t *thought) rests() bool {
 // settleDown remembers how a being stands when it does not move.
 func (t *thought) settleDown() {
 	m, b := t.m, t.b
-	stands := b.OnGround && m.ground.Supported && m.fluids.Water <= 0 || t.sleeps && t.atHome() && b.Vel.Y == 0
+	stands := b.OnGround && m.ground.Supported && m.fluids.Water <= 0 || t.sleeps && (t.atHome() || m.kind.roams >= flies) && b.Vel.Y == 0
 	m.rest.now = stands && b.Pos == t.e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && m.fluids.Lava <= 0 && !m.clings && m.grip == (geom.Vec3{})
 	if m.rest.now {
 		m.rest.speed = b.Vel
@@ -546,13 +546,24 @@ func sq(v int32) float64 { return float64(v) * float64(v) }
 func (t *thought) nearest() (*Player, float64) {
 	if !t.asked {
 		t.asked, t.far = true, math.Inf(1)
-		for _, p := range t.w.room.players {
-			if d := between(p.Body.Pos, t.e.Body.Pos); d < t.far && p.Mode != Spectator && !p.Dead() {
-				t.near, t.far = p, d
-			}
+		if t.meets(t.w.humans(nearSight)); t.far > nearSight*nearSight {
+			t.meets(t.w.room.humans)
 		}
 	}
 	return t.near, t.far
+}
+
+// meets finds out whether one of some players is closer than all before.
+func (t *thought) meets(list []human) {
+	best := -1
+	for i := range list {
+		if d := between(list[i].at, t.e.Body.Pos); d < t.far {
+			best, t.far = i, d
+		}
+	}
+	if best >= 0 {
+		t.near = t.w.room.players[list[best].who]
+	}
 }
 
 const (

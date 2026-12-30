@@ -67,15 +67,36 @@ func (s *Entities) herdOf(kind registry.ID) Herd {
 	return Animals
 }
 
-// gather finds the players who keep what is in a region awake.
+// human is a living player who is no spectator.
+type human struct {
+	at  geom.Vec3
+	who int // index in room.players
+}
+
+const nearSight = 64 // blocks around a region in which its beings know all players
+
+// humans returns the players of whom some may be up to reach blocks away from a being, in their usual order.
+func (w *worker) humans(reach float64) []human {
+	if w.every || !(reach <= nearSight) {
+		return w.room.humans
+	}
+	return w.near
+}
+
+// gather finds the players around a region, and those who keep what is in it awake.
 func (w *worker) gather(k tick.RegionKey) {
-	w.guards = w.guards[:0]
+	w.guards, w.near, w.every = w.guards[:0], w.near[:0], false
 	r := w.room
+	const half = 8 << tick.RegionShift
+	x, z := float64(k.X)*2*half+half, float64(k.Z)*2*half+half
+	for _, g := range r.humans {
+		if max(math.Abs(g.at.X-x), math.Abs(g.at.Z-z)) <= half+nearSight {
+			w.near = append(w.near, g)
+		}
+	}
 	if r.doze <= 0 {
 		return
 	}
-	const half = 8 << tick.RegionShift
-	x, z := float64(k.X)*2*half+half, float64(k.Z)*2*half+half
 	for _, p := range r.players {
 		if at := p.Body.Pos; max(math.Abs(at.X-x), math.Abs(at.Z-z)) < half+r.doze && (p.Mode != Spectator || !r.set.Unseen) {
 			w.guards = append(w.guards, at)

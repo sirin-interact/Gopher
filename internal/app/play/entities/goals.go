@@ -159,8 +159,7 @@ const temptSight = 64 // more than any being can be tempted from
 func tempted(rank int8, pace float64) goal {
 	const near, calm = 6.25, 50
 	holds := func(t *thought, p *Player) bool {
-		reach := t.m.Value(t.w.s.known.temptRange)
-		return p != nil && between(p.Body.Pos, t.b.Pos) < reach*reach && (t.m.kind.eats(p.Gear[MainHand]) || t.m.kind.eats(p.Gear[OffHand]))
+		return t.m.kind.eats(p.Gear[MainHand]) || t.m.kind.eats(p.Gear[OffHand])
 	}
 	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		m := &t.m.mind
@@ -168,17 +167,25 @@ func tempted(rank int8, pace float64) goal {
 			m.calm--
 			return false
 		}
-		best := math.Inf(1)
-		if _, far := t.nearest(); far > sq(temptSight) {
-			return false
-		}
-		for _, p := range t.w.room.players {
-			if d := between(p.Body.Pos, t.b.Pos); d < best && p.Mode != Spectator && !p.Dead() && holds(t, p) {
-				m.feeder, best = p.ID, d
+		reach := t.m.Value(t.w.s.known.temptRange)
+		if reach > temptSight {
+			if _, far := t.nearest(); far > sq(temptSight) {
+				return false
 			}
 		}
-		return !math.IsInf(best, 1)
-	}, stay: func(t *thought) bool { return holds(t, t.player(t.m.mind.feeder)) }, run: func(t *thought) {
+		best, found := reach*reach, false
+		for _, g := range t.w.humans(reach) {
+			if d := between(g.at, t.b.Pos); d < best {
+				if p := t.w.room.players[g.who]; holds(t, p) {
+					m.feeder, best, found = p.ID, d, true
+				}
+			}
+		}
+		return found
+	}, stay: func(t *thought) bool {
+		p, reach := t.player(t.m.mind.feeder), t.m.Value(t.w.s.known.temptRange)
+		return p != nil && between(p.Body.Pos, t.b.Pos) < reach*reach && holds(t, p)
+	}, run: func(t *thought) {
 		p := t.player(t.m.mind.feeder)
 		t.lookAtEntity(p.Entity, mostHeadTurn+20)
 		if between(p.Body.Pos, t.b.Pos) < near {
