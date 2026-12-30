@@ -171,8 +171,6 @@ func TestEndermenJump(t *testing.T) {
 	p, _ := b.join("Anna", 40.5, 64, 0.5)
 	b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: -10.5, Y: 64, Z: 0.5}})
 	m.mind.target = p.ID
-	x := m.Nature.(*Enderman)
-	x.angry = true
 	b.Look(p.Entity, geom.Rot{Yaw: -90})
 	b.until("it jumps closer", 200, func() bool { m.mind.target = p.ID; return e.Body.Pos.X > -4 })
 }

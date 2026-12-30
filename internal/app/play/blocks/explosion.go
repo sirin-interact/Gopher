@@ -450,6 +450,8 @@ func (l *level) breakBlown(x *explosion) {
 				}
 				l.b.returnDrops(loot)
 			}
+			l.bereave(&broken)
+			l.answer(p, s, broken.Entity)
 		}
 		l.set(p, block.Air, notify)
 		if k.blown != nil {

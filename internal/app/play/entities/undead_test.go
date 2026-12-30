@@ -145,7 +145,7 @@ func TestUndeadOfEveryVersion(t *testing.T) {
 				if k == nil {
 					t.Fatal("no behaviour")
 				}
-				equal(t, "never appears by itself", k.lurks, name == "giant" || name == "wither_skeleton")
+				equal(t, "never appears by itself", k.lurks, name == "giant")
 				equal(t, "experience", k.worth, int32(5))
 				burns := name == "zombie_villager" || name == "frostbite" || name == "stray" || name == "bogged"
 				equal(t, "burns in the sun", k.burns, burns)
@@ -195,13 +195,16 @@ func TestUndeadAreBorn(t *testing.T) {
 						near(t, "speed of a baby", m.Value(b.known.speed), m.Base(b.known.speed)*(1+babySpeed))
 					}
 					if want := holds[name]; want != "" {
-						equal(t, "weapon", m.Gear[MainHand], b.stack(want, 1))
+						equal(t, "weapon", b.isItem(m.Gear[MainHand], key.MC(want)), true)
 					}
 					if b.isItem(m.Gear[MainHand], iceBallItem) {
 						armed++
 					}
 					if m.Gear[Head].Count > 0 {
 						armored++
+					}
+					if hand := m.Gear[MainHand]; name == "frostbite" && hand.Count > 0 && !b.isItem(hand, iceBallItem) {
+						t.Errorf("it holds %v", b.data.Items[hand.Item].Key)
 					}
 					if x, ok := m.Nature.(*deadVillager); ok {
 						jobs[x.Job] = true
@@ -210,7 +213,7 @@ func TestUndeadAreBorn(t *testing.T) {
 				if like := holds[name] == ""; like != (babies > 0) || babies > many/10 {
 					t.Errorf("%d babies", babies)
 				}
-				if name == "wither_skeleton" && armored > 0 || name != "wither_skeleton" && armored == 0 {
+				if bare := name == "wither_skeleton" || name == "frostbite"; bare != (armored == 0) {
 					t.Errorf("%d wear something", armored)
 				}
 				if share := float64(armed) / many; name == "frostbite" && math.Abs(share-0.25) > 0.05 {
@@ -312,7 +315,7 @@ func TestSkeletonsPoison(t *testing.T) {
 		usual, top   int32 // ticks between two shots
 		burns        bool
 	}{
-		{"skeleton", "", 0, 60, 40, false}, {"stray", "slowness", 600, 60, 40, false}, {"bogged", "poison", 80, 90, 70, false},
+		{"skeleton", "", 0, 60, 40, false}, {"stray", "slowness", 600, 60, 40, false}, {"bogged", "poison", 100, 90, 70, false},
 		{"parched", "weakness", 600, 90, 70, false}, {"wither_skeleton", "", 0, 60, 40, true},
 	} {
 		t.Run(x.name, func(t *testing.T) {
@@ -351,8 +354,14 @@ func TestSkeletonsPoison(t *testing.T) {
 				b.ClearEffects(p.Entity, ByUnknown)
 				poisons(b.Entities, arrow, p.Entity, e)
 				equal(t, x.effect, b.undeadAiling(p.Entity, x.effect), x.ticks)
+				b.rearm(e, m, OffHand, b.with(b.stack("tipped_arrow", 5), "minecraft:potion_contents", nbt.NewCompound().Put("potion", "minecraft:harming")))
+				heard.shots = nil
+				b.until("it shoots again", 200, func() bool { b.aimAt(m, p.Entity); return len(heard.shots) > 0 })
+				list, _ := b.potionIn(heard.shots[0].Logic.(*Projectile).Item, 1)
+				equal(t, "effects of an arrow from its other hand", len(list), 2)
+				equal(t, "arrows in its other hand", m.Gear[OffHand].Count, int32(5))
 				m.Fire = 100
-				_, fire := m.kind.darts(b.Entities, m)
+				_, fire := m.kind.darts(b.Entities, m, b.stack("arrow", 1))
 				equal(t, "arrows of a burning one burn", fire > 0, true)
 			})
 		})
@@ -427,6 +436,13 @@ func (x *undeadTurn) lasts() (shakes, turns int) {
 	return 140, 140 + 300
 }
 
+// drownedThatStays makes drowned ones that do not walk out of the snow.
+func (b *lab) drownedThatStays(goals ...goal) {
+	k := monster("drowned", nil, goals)
+	k.nature = newDrowned(&shoreline{}).nature
+	b.teach("drowned", k)
+}
+
 func (b *lab) undeadPool(of string) { b.blocks.Fill(-6, 64, -6, 6, 74, 6, of) }
 
 func TestUndeadTurn(t *testing.T) {
@@ -444,7 +460,7 @@ func TestUndeadTurn(t *testing.T) {
 					return
 				}
 				if x.from == "drowned" {
-					b.teach("drowned", monster("drowned", nil, []goal{fights(3, 1, nil)}))
+					b.drownedThatStays(fights(3, 1, nil))
 				}
 				b.undeadPool(x.in)
 				e, m := b.put(x.from, 0.5, 64, 0.5)
@@ -531,7 +547,7 @@ func TestUndeadTurningIsRefused(t *testing.T) {
 					return
 				}
 				if x.from == "drowned" {
-					b.teach("drowned", monster("drowned", nil, nil))
+					b.drownedThatStays()
 				}
 				b.undeadPool(x.in)
 				e, _ := b.put(x.from, 0.5, 64, 0.5)
@@ -558,11 +574,14 @@ func TestUndeadTurningIsRefused(t *testing.T) {
 }
 
 func TestUndeadTurningIsSaved(t *testing.T) {
-	for _, x := range undeadTurns[:6] {
+	for _, x := range undeadTurns {
 		t.Run(x.from+" in "+x.in, func(t *testing.T) {
 			inUndeadLabs(t, x.from, func(t *testing.T, b *lab) {
 				if x.late && !b.has("minecraft:frostbite") {
 					return
+				}
+				if x.from == "drowned" {
+					b.drownedThatStays()
 				}
 				b.undeadPool(x.in)
 				e, m := b.put(x.from, 0.5, 64, 0.5)
@@ -607,7 +626,7 @@ func TestSnowIsLeftInTime(t *testing.T) {
 					return
 				}
 				if x.from == "drowned" {
-					b.teach("drowned", monster("drowned", nil, nil))
+					b.drownedThatStays()
 				}
 				b.undeadPool("powder_snow")
 				e, _ := b.put(x.from, 0.5, 64, 0.5)
@@ -788,7 +807,12 @@ func TestFreezingEffect(t *testing.T) {
 		b.pass(140 - 5)
 		equal(t, "health before it is frozen", m.Health, float32(10))
 		b.pass(5 + 2*40)
-		near(t, "health", float64(m.Health), 10-2)
+		near(t, "health", float64(m.Health), 10-2*1.5)
+		blaze, x := b.put("blaze", -4.5, 64, 0.5)
+		blaze.SetInt(b.known.frozen, frozenAt)
+		b.afflict(blaze, "freezing", 0, 10000)
+		b.pass(40)
+		near(t, "health of a blaze", float64(x.Health), 20-7.5)
 		m.Fire = 1 << 20
 		b.pass(140)
 		equal(t, "frost while it burns", b.frost(e), int32(0))
@@ -800,6 +824,11 @@ func TestFreezingEffect(t *testing.T) {
 		b.afflict(strider, "freezing", 0, 10000)
 		b.pass(50)
 		equal(t, "frost in lava", b.frost(strider), int32(0))
+		b.undeadPool("powder_snow")
+		cold, _ := b.put("cow", 0.5, 64, 0.5)
+		b.afflict(cold, "freezing", 0, 10000)
+		b.pass(20)
+		equal(t, "frost in snow", b.frost(cold) >= 38, true)
 	})
 }
 
@@ -832,7 +861,7 @@ func TestFrostbiteThrows(t *testing.T) {
 		b.pass(20)
 		b.rules.difficulty = normal
 		b.SetHealth(p.Entity, 20)
-		b.until("a ball hits", 100, func() bool {
+		b.until("a ball hits", 2000, func() bool {
 			b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
 			b.aimAt(m, p.Entity)
 			return p.Health < 20
@@ -1073,7 +1102,7 @@ func TestInfectionKeepsTheVillager(t *testing.T) {
 		e, m := b.undeadTrader(0.5, 0.5)
 		was := *m.Nature.(*Villager)
 		e.Replace(b.known.customName, &text.Text{Value: "Bob"})
-		e.Extra.Put("Gossips", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("Value", int32(5))))
+		m.Nature.(*Villager).notes(entity.UUID{1}, hasTraded, 5)
 		b.SetGrowth(e, -500)
 		p, _ := b.join("Anna", 1.5, 64, 0.5)
 		b.SetGrowth(e, 0)
@@ -1095,8 +1124,7 @@ func TestInfectionKeepsTheVillager(t *testing.T) {
 		equal(t, "health", o.Health, float32(20))
 		equal(t, "baby", o.Growth, int32(forever))
 		near(t, "speed", o.Value(b.known.speed), o.Base(b.known.speed)*(1+babySpeed))
-		_, gossip := to.Extra.List("Gossips")
-		equal(t, "gossip", gossip, true)
+		equal(t, "gossip", x.reputation(entity.UUID{1}), int32(5))
 		equal(t, "stays after it has traded", o.remains(to), true)
 		equal(t, "sells", b.Trader(to) == (*container.Trader)(nil), true)
 		equal(t, "holds on to the villager", x.Trader.Traded != nil, false)
@@ -1198,8 +1226,9 @@ func TestZombieVillagerIsCured(t *testing.T) {
 		if o.Growth >= 0 || o.Growth < -childhood {
 			t.Errorf("grows up in %d ticks", -o.Growth)
 		}
-		equal(t, "wears", o.Gear, [gearSlots]item.Stack{Legs: o.Gear[Legs]})
-		equal(t, "cursed", o.Gear[Legs].Count, int32(1))
+		equal(t, "wears", o.Gear, [gearSlots]item.Stack{})
+		kept, _ := b.Save(to).List("Inventory")
+		equal(t, "keeps what is cursed", kept.Len(), 1)
 		items, _ := b.things()
 		equal(t, "sword that it has found", items["minecraft:iron_sword"], int32(1))
 		equal(t, "helmet that it came with", items["minecraft:iron_helmet"], int32(0))

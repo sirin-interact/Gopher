@@ -23,25 +23,28 @@ func undead() batch {
 				k.hunts = append(k.hunts, hunts(3, "IronGolem", nil), huntsAny(5, 10, &turtles, onLand))
 			}
 			kinds["Spider"].hunts = append(kinds["Spider"].hunts, onlyWhen(dim, hunts(3, "IronGolem", nil)))
+			zombie.goals = append(zombie.goals, battersAtOnce(1))
+			zombie.born, zombie.wounded, zombie.act = zombieGains, zombieCallsAnother, zombieActs
+			skeleton.born, skeleton.act, skeleton.likes = skeletonGains, skeletonActs, skeletonLikes
 			zombie.nature = func() nature { return newTurning(true, "FrostbiteConversionTime") }
 			skeleton.nature = func() nature { return newTurning(false, "StrayConversionTime") }
-			villager.goals, villager.wounded = append(villager.goals, opensDoors(1)), deadInfects
+			villager.goals, villager.wounded = append(villager.goals, opensDoors(1)), func(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
+				remembersBlow(s, e, m, h)
+				deadInfects(s, e, m, h)
+			}
 
 			kinds["Husk"], kinds["Frostbite"] = husk(zombie), frostbite(zombie)
 			kinds["ZombieVillager"] = zombieVillager(zombie, &remedies)
 			kinds["Stray"], kinds["Bogged"], kinds["Parched"] = stray(skeleton), bogged(skeleton), parched(skeleton)
 			kinds["WitherSkeleton"] = witherSkeleton(skeleton)
 			kinds["CaveSpider"] = caveSpider(kinds["Spider"])
+			for _, name := range [...]string{"Zombie", "Husk", "Frostbite", "ZombieVillager"} {
+				breaksThrough(kinds[name])
+			}
+			// Those that are like them are not fooled.
+			zombie.fooled, skeleton.fooled, kinds["Creeper"].fooled = "minecraft:zombie_head", "minecraft:skeleton_skull", "minecraft:creeper_head"
 		},
 	}
-}
-
-// undeadRises makes a new being that is like a zombie a baby at times, and arms it.
-func undeadRises(s *Entities, e *entity.Entity, m *Mob, b *birth) {
-	if s.rand.Float64() < babyZombies {
-		s.SetGrowth(e, forever)
-	}
-	s.arm(m, b.level, b.hard)
 }
 
 // undeadBecomes is turnInto with a sound, for beings that also keep some of what their file says.

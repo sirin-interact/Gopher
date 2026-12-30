@@ -13,20 +13,17 @@ import (
 )
 
 const (
-	parrotFood    key.Key = "minecraft:parrot_food"
-	parrotPoison  key.Key = "minecraft:parrot_poisonous_food"
-	parrotFriends key.Key = "minecraft:followable_friendly_mobs"
+	parrotFood   key.Key = "minecraft:parrot_food"
+	parrotPoison key.Key = "minecraft:parrot_poisonous_food"
 
 	parrotOdds  = 10 // one of so many seeds tames it
 	parrotLook  = "Variant"
-	parrotFlies = "minecraft:entity.parrot.fly"
-	parrotCalls = 0.7
+	parrotMocks = 0.7 // volume of its imitation of a monster close by
 	parrotFlap  = 0.15
 	parrotHears = 20.0 // blocks
-	parrotLift  = 0.5  // of its pitch when it imitates others
 
 	parrotSick     = 900     // ticks of poison after a cookie
-	parrotImitates = 400     // one of so many ticks it imitates a monster close by
+	parrotImitates = 800     // one of so many ticks it imitates a monster close by
 	parrotMistakes = 120_000 // one of so many ticks it imitates one that is not there: one of 1000 calls
 	parrotFlaps    = 8       // ticks between two flaps
 	parrotCruise   = 1.0
@@ -58,6 +55,7 @@ func parrotKind() *species {
 		},
 		costs: path.Airy, voice: "parrot", loud: 1, calls: 80, worth: 1, flutters: true,
 		nature: func() nature { return &Parrot{} },
+		act:    parrotActs,
 	}
 	k.roams, k.cruise, k.moves = flies, parrotCruise, parrotMoves
 	k.uses, k.wounded, k.sound = parrotUses, parrotHurt, parrotSounds
@@ -78,11 +76,7 @@ func parrotMoves(t *thought, g gait) bool {
 }
 
 func parrotSounds(m *Mob, sound string) (key.Key, float32, float32) {
-	name := key.Key("minecraft:entity.parrot." + sound)
-	if sound == "ambient" {
-		return name, parrotCalls, 1
-	}
-	return name, m.kind.loud, 1
+	return key.Key("minecraft:entity.parrot." + sound), m.kind.loud, 1
 }
 
 func parrotUses(s *Entities, c *click) (done, swings bool) {
@@ -215,15 +209,13 @@ func (t *thought) parrotBranch() (geom.Vec3, bool) {
 	return geom.Vec3{}, false
 }
 
-// parrotJoins makes it fly along with others.
+// parrotJoins makes it fly along with others, also with monsters, but not with other parrots.
 func parrotJoins(rank int8, pace float64) goal {
 	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		if t.m.mind.dice.below(parrotJoined) != 0 {
 			return false
 		}
-		o := t.closest(parrotFar, parrotFar, func(o *entity.Entity, _ *Mob) bool {
-			return o.Type != t.e.Type && t.w.s.data.Tagged(entityTypes, parrotFriends, o.Type)
-		})
+		o := t.closest(parrotFar, parrotFar, func(o *entity.Entity, _ *Mob) bool { return o.Type != t.e.Type })
 		if o == nil || between(o.Body.Pos, t.b.Pos) <= parrotNear*parrotNear {
 			return false
 		}
@@ -243,46 +235,68 @@ func parrotJoins(rank int8, pace float64) goal {
 	}, end: halts}
 }
 
-// parrotActs needs the sounds of the monsters that it knows.
-func parrotActs(s *Entities) func(*thought) {
+// mimicry is what parrots know about the voices of monsters.
+type mimicry struct {
+	of  map[registry.ID]key.Key
+	all []key.Key
+}
+
+func (x *mimicry) learn(s *Entities) {
 	const imitate = "minecraft:entity.parrot.imitate."
-	known, all := map[registry.ID]key.Key{}, []key.Key(nil)
+	x.of, x.all = map[registry.ID]key.Key{}, nil
 	for _, name := range s.data.Reg[sounds].Keys {
 		if of, ok := strings.CutPrefix(string(name), imitate); ok {
-			all = append(all, name)
+			x.all = append(x.all, name)
 			if kind := s.Types.ID(key.MC(of)); kind != registry.None {
-				known[kind] = name
+				x.of[kind] = name
 			}
 		}
 	}
-	if spider := known[s.Types.ID("minecraft:spider")]; spider != "" {
-		known[s.Types.ID("minecraft:cave_spider")] = spider
+	if spider := x.of[s.Types.ID("minecraft:spider")]; spider != "" {
+		x.of[s.Types.ID("minecraft:cave_spider")] = spider
 	}
-	return func(t *thought) {
-		x, d := t.m.Nature.(*Parrot), &t.m.mind.dice
-		x.adopts(t)
-		if t.e.Age%parrotFlaps == 0 && !t.b.OnGround && t.e.Vehicle == 0 && t.m.fluids.Water <= 0 {
-			if _, far := t.nearest(); far < soundReach*soundReach {
-				t.plan(deed{do: parrotSays, name: parrotFlies, n: parrotFlap})
+}
+
+// around returns the voice of one of the monsters that a parrot hears, if there are any.
+func (x *mimicry) around(s *Entities, r *room, box geom.AABB, below func(int32) int32) (name key.Key) {
+	n := int32(0)
+	r.ents.Around(entity.Grow(box, parrotHears, parrotHears, parrotHears), func(o *entity.Entity) bool {
+		if m, ok := o.Logic.(*Mob); ok && !m.Dead() && x.of[o.Type] != "" {
+			if quiet, _ := o.Meta[s.known.silent].(bool); !quiet {
+				if n++; below(n) == 0 {
+					name = x.of[o.Type]
+				}
 			}
 		}
-		if t.w.room.difficulty == peaceful || len(all) == 0 {
-			return
+		return true
+	})
+	return name
+}
+
+func parrotActs(t *thought) {
+	x, d, mimics := t.m.Nature.(*Parrot), &t.m.mind.dice, &t.w.s.mimics
+	x.adopts(t)
+	if t.e.Age%parrotFlaps == 0 && !t.b.OnGround && t.e.Vehicle == 0 && t.m.fluids.Water <= 0 {
+		if _, far := t.nearest(); far < soundReach*soundReach {
+			t.plan(deed{do: parrotBeats})
 		}
-		if d.below(parrotImitates) == 0 {
-			if o := t.closest(parrotHears, parrotHears, func(o *entity.Entity, _ *Mob) bool { return known[o.Type] != "" }); o != nil {
-				t.plan(deed{do: parrotSays, name: known[o.Type], n: parrotCalls})
-			}
-		} else if d.below(parrotMistakes) == 0 {
-			t.plan(deed{do: parrotSays, name: all[d.below(int32(len(all)))], n: parrotCalls})
+	}
+	if t.w.room.difficulty == peaceful || len(mimics.all) == 0 {
+		return
+	}
+	if d.below(parrotImitates) == 0 {
+		if name := mimics.around(t.w.s, t.w.room, t.b.Box(), d.below); name != "" {
+			t.plan(deed{do: parrotSays, name: name, n: parrotMocks})
 		}
+	} else if d.below(parrotMistakes) == 0 {
+		t.plan(deed{do: parrotSays, name: mimics.all[d.below(int32(len(mimics.all)))], n: 1})
 	}
 }
 
 func parrotSays(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
-	pitch := s.voice()
-	if d.name != parrotFlies {
-		pitch += parrotLift
-	}
-	s.play(e, d.name, d.n, pitch, true)
+	s.play(e, d.name, d.n, s.voice(), true)
+}
+
+func parrotBeats(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+	s.play(e, "minecraft:entity.parrot.fly", parrotFlap, 1, true)
 }

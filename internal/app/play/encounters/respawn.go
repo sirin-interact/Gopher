@@ -3,7 +3,6 @@ package encounters
 import (
 	"slices"
 
-	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
@@ -25,8 +24,8 @@ const (
 	spikeTicks   = 40
 	spikePower   = 5
 	crystalPower = 6
-	spikeLow     = 75 // the bedrock on top of a spike is somewhere between
-	spikeHigh    = 106
+	spikeLow     = 76 // the bedrock on top of the lowest spike
+	spikeStep    = 3  // blocks to the next higher one
 	spikeClear   = 10 // blocks around the bedrock that are cleared
 	spikeFoot    = 66 // height from which on the corners beside the pillar are cleared, too
 )
@@ -36,7 +35,7 @@ var respawnStages = map[string]struct {
 	ticks int32
 	next  string
 }{
-	respawnStart: {1, respawnWarns}, respawnWarns: {100, respawnSpikes}, respawnSpikes: {int32(len(endSpikes)) * spikeTicks, respawnSummons},
+	respawnStart: {1, respawnWarns}, respawnWarns: {101, respawnSpikes}, respawnSpikes: {int32(len(endSpikes))*spikeTicks + 1, respawnSummons},
 	respawnSummons: {100, respawnEnd}, respawnEnd: {1, ""},
 }
 
@@ -49,14 +48,32 @@ func spikeUnder(at geom.BlockPos) bool {
 	return slices.Contains(endSpikes[:], geom.BlockPos{X: at.X, Z: at.Z})
 }
 
-// spikeTop returns the bedrock on top of a spike. It is false when somebody took it away.
-func (s *Service) spikeTop(l *land, spike geom.BlockPos) (geom.BlockPos, bool) {
-	for spike.Y = spikeHigh; spike.Y >= spikeLow; spike.Y-- {
-		if l.stateAt(spike) == s.known.bedrock {
-			return spike, true
+// findSpikes returns the heights of all spikes, which are never the same. Those whose bedrock is gone get the lowest ones that are
+// left above what still stands there.
+func (s *Service) findSpikes(l *land) []int32 {
+	heights, left := make([]int32, len(endSpikes)), make([]int32, len(endSpikes))
+	for i := range left {
+		left[i] = spikeLow + int32(i)*spikeStep
+	}
+	take := func(spike, i int) {
+		heights[spike] = left[i]
+		left = slices.Delete(left, i, i+1)
+	}
+	for i, at := range endSpikes {
+		n := slices.IndexFunc(left, func(y int32) bool { return l.stateAt(geom.BlockPos{X: at.X, Y: y, Z: at.Z}) == s.known.bedrock })
+		if n >= 0 {
+			take(i, n)
 		}
 	}
-	return spike, false
+	for i, at := range endSpikes {
+		if heights[i] > 0 {
+			continue
+		}
+		for at.Y = left[len(left)-1] - 1; at.Y >= spikeLow && l.stateAt(at) != s.known.obsidian; at.Y-- {
+		}
+		take(i, slices.IndexFunc(left, func(y int32) bool { return y > at.Y }))
+	}
+	return heights
 }
 
 // spike returns the blocks of a spike as it was in the beginning, with the air around it.
@@ -96,12 +113,12 @@ func (f *fight) enter(stage string) {
 
 // respawnCorners returns the crystals on the four sides of the podium, or nil when one is missing.
 func (s *Service) respawnCorners(l *land) (four []*entity.Entity) {
-	for side := geom.North; side <= geom.East; side++ {
+	for _, side := range [...]geom.Face{geom.North, geom.East, geom.South, geom.West} {
 		at := block.Far(block.Next(*l.fight.portal, geom.Up), side, 2)
 		low := geom.Vec3{X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)}
 		box := geom.AABB{Min: low, Max: plus(low, geom.Vec3{X: 1, Y: 1, Z: 1})}
 		i := slices.IndexFunc(l.crystals.list, func(e *entity.Entity) bool {
-			return s.here(l, e) && !slices.Contains(four, e) && entity.Overlap(e.Body.Box(), box)
+			return s.here(l, e) && (s.known.shares || !slices.Contains(four, e)) && entity.Overlap(e.Body.Box(), box)
 		})
 		if i < 0 {
 			return nil
@@ -137,7 +154,7 @@ func (f *fight) name(four []*entity.Entity) {
 	}
 }
 
-// respawnCrystals returns the four that call the dragon back, or nil when one is missing.
+// respawnCrystals returns those of the four that call the dragon back, or nil when it does not come any more.
 func (s *Service) respawnCrystals(l *land) (four []*entity.Entity) {
 	f := l.fight
 	if len(f.crystals) != 4 { // some files do not name them
@@ -148,10 +165,11 @@ func (s *Service) respawnCrystals(l *land) (four []*entity.Entity) {
 	}
 	for _, id := range f.crystals {
 		i := slices.IndexFunc(l.crystals.list, func(e *entity.Entity) bool { return e.UUID == id })
-		if i < 0 {
+		if i >= 0 {
+			four = append(four, l.crystals.list[i])
+		} else if !s.known.holdsOn {
 			return nil
 		}
-		four = append(four, l.crystals.list[i])
 	}
 	return four
 }
@@ -169,26 +187,28 @@ func (s *Service) runRespawn(l *land) {
 	if f.time++; f.time >= respawnStages[stage].ticks {
 		f.enter(respawnStages[stage].next)
 	}
+	var top geom.BlockPos
 	beams, restores := block.At(fightMiddle), false
 	switch stage {
 	case respawnWarns:
-		if time == 0 || time >= 50 && time <= 52 || time >= 95 {
-			s.roarAbove(l)
+		if time == 0 || time >= 50 && time <= 52 || time >= 95 && time < 100 {
+			s.happen(l, fightMiddle, s.known.dragonAppears, 0)
 		}
 	case respawnSpikes:
-		if n := time / spikeTicks; int(n) < len(endSpikes) {
-			if top, whole := s.spikeTop(l, endSpikes[n]); whole {
-				beams, restores = top, time%spikeTicks == spikeTicks-1
-			}
+		n := int(time / spikeTicks)
+		if n == len(endSpikes) {
+			return
 		}
+		top = geom.BlockPos{X: endSpikes[n].X, Y: f.spikes[n], Z: endSpikes[n].Z}
+		beams, restores = block.Next(top, geom.Up), time%spikeTicks == spikeTicks-1
 	case respawnSummons:
 		for _, e := range l.crystals.list {
 			if s.here(l, e) && spikeUnder(under(e)) {
 				s.aimCrystal(e, &beams)
 			}
 		}
-		if time < 5 || time >= 60 {
-			s.roarAbove(l)
+		if time > 0 && time < 5 || time >= 80 {
+			s.happen(l, fightMiddle, s.known.dragonAppears, 0)
 		}
 	case respawnEnd:
 		s.endRespawn(l, four)
@@ -198,18 +218,13 @@ func (s *Service) runRespawn(l *land) {
 		s.aimCrystal(e, &beams)
 	}
 	if restores {
-		s.restoreSpike(l, beams)
+		s.restoreSpike(l, top)
 	}
-}
-
-// roarAbove is heard in the whole arena, which reaches farther than other events do.
-func (s *Service) roarAbove(l *land) {
-	s.env.Audience.Near(l.Level, fightMiddle, fightReach, nil, &out.WorldEvent{Code: s.known.dragonAppears, Pos: block.At(fightMiddle)})
 }
 
 // restoreSpike builds a spike again and brings its crystal back.
 func (s *Service) restoreSpike(l *land, top geom.BlockPos) {
-	s.blast(l, blocks.Explosion{At: podiumFoot(block.Next(top, geom.Up)), Power: spikePower, Spares: true})
+	s.blast(l, blocks.Explosion{At: podiumFoot(top), Power: spikePower, Spares: true})
 	plan := s.spike(l, top)
 	for _, c := range plan {
 		if x := l.Blocks.Column(c.Pos.Chunk()); x != nil && x.Entity(c.Pos) != nil { // what it holds falls out

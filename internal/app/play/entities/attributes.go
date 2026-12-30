@@ -149,6 +149,18 @@ func (a *Attributes) modified(id registry.ID, k key.Key) bool {
 	return x != nil && slices.ContainsFunc(x.mods, func(m modifier) bool { return m.Key == k })
 }
 
+// modifier returns how much one modifier does, 0 when there is none of the key.
+func (a *Attributes) modifier(id registry.ID, k key.Key) float64 {
+	if x := a.find(id); x != nil {
+		for _, m := range x.mods {
+			if m.Key == k {
+				return m.Amount
+			}
+		}
+	}
+	return 0
+}
+
 func (a *Attributes) Unmodify(id registry.ID, k key.Key) {
 	if x := a.find(id); x != nil {
 		a.rev++

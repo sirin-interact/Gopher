@@ -235,6 +235,9 @@ final class PlayerChecks {
         alice.setAllowFlight(true);
         alice.setFlying(true);
         holds(alice.isFlying(), "flies");
+        same(TriState.NOT_SET, alice.hasFlyingFallDamage());
+        alice.setFlyingFallDamage(TriState.TRUE);
+        same(TriState.TRUE, alice.hasFlyingFallDamage());
         alice.setFlySpeed(0.3f);
         same(0.3f, alice.getFlySpeed());
         fails(IllegalArgumentException.class, () -> alice.setFlySpeed(2));

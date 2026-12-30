@@ -125,7 +125,7 @@ var classes = map[string]behavior{
 	"WeatheringCopperBarsBlock": aging(bars), "WeatheringCopperChainBlock": aging(pillar), "WeatheringCopperDoorBlock": aging(doorLike),
 	"WeatheringCopperSlabBlock": aging(halfBlock), "WeatheringCopperStairBlock": aging(stair), "WeatheringCopperTrapDoorBlock": aging(hatch),
 	"WeatheringLanternBlock": aging(lamp), "WeatheringLightningRodBlock": aging(rod),
-	"CopperGolemStatueBlock": statue, "WeatheringCopperGolemStatueBlock": at(aging(statue), keepsEntity),
+	"CopperGolemStatueBlock": at(statue, keepsEntity), "WeatheringCopperGolemStatueBlock": at(aging(statue), keepsEntity),
 
 	// Shapes that depend on the neighbours.
 	"DoorBlock": doorLike, "TrapDoorBlock": hatch, "StairBlock": stair, "SlabBlock": halfBlock, "IronBarsBlock": bars, "StainedGlassPaneBlock": bars,
@@ -231,8 +231,8 @@ var classes = map[string]behavior{
 	"SoulFireBlock":     with(flame, func(b *behavior) { b.stands, b.shape = soulFireBurns, nil }),
 	"LiquidBlock":       {placed: placedFluid, update: updateFluid, shape: shapeFluid, traits: liquid},
 	"BubbleColumnBlock": {stands: bubblesStand, needs: above, shape: shapeBubbles, tick: tickBubbles, traits: bubbles},
-	"NetherPortalBlock": {shape: shapePortal, inside: insidePortal, traits: portal},
-	"EndPortalBlock":    {inside: insidePortal, traits: portal}, "EndGatewayBlock": {inside: insidePortal, traits: portal},
+	"NetherPortalBlock": {shape: shapePortal, random: randomPortal, inside: insidePortal, traits: portal},
+	"EndPortalBlock":    {inside: insidePortal, traits: portal}, "EndGatewayBlock": {entity: newGateway, read: readGateway, run: runGateway, inside: insideGateway, event: silentEvent, traits: portal},
 	"EndPortalFrameBlock": {place: placeToward, measure: frameMeasure, traits: portalFrameBlock},
 
 	// Falling blocks.
@@ -311,7 +311,7 @@ var classes = map[string]behavior{
 	"LavaCauldronBlock":    {useWith: useCauldronWith, inside: insideCauldron, measure: cauldronMeasure},
 	// Containers.
 	"ChestBlock":                 storing("ChestBlock", chestLike),
-	"CopperChestBlock":           storing("CopperChestBlock", at(chestLike, copperChest)),
+	"CopperChestBlock":           storing("CopperChestBlock", at(chestLike, copperChest|keepsEntity)),
 	"WeatheringCopperChestBlock": storing("WeatheringCopperChestBlock", at(aging(chestLike), copperChest|keepsEntity)),
 	"TrappedChestBlock":          storing("TrappedChestBlock", with(chestLike, func(b *behavior) { b.power, b.strong = trappedPower, trappedStrong })),
 	"EnderChestBlock":            {place: placeToward, use: useEnderChest, event: silentEvent},
@@ -351,11 +351,13 @@ var classes = map[string]behavior{
 		use: useCommand, traits: keepsEntity,
 	},
 	"TestBlock": inert, "TestInstanceBlock": inert,
-	"JigsawBlock": facing(placeJigsaw), "CreakingHeartBlock": pillar,
+	"JigsawBlock": facing(placeJigsaw), "CreakingHeartBlock": {
+		place: placeHeart, placed: placedHeart, shape: shapeHeart, tick: tickHeart, entity: newHeart, read: readHeart, run: runHeart, measure: heartMeasure, dug: dugHeart,
+	},
 	"SculkCatalystBlock": {entity: newCatalyst, read: readCatalyst, tick: tickCatalyst, hears: sensorReach}, "SculkSensorBlock": hearing,
 	"CalibratedSculkSensorBlock": with(hearing, func(b *behavior) { b.place, b.hears = placeAhead, calibratedReach }),
-	"SculkShriekerBlock":         {place: placeSoaked, entity: newShrieker, read: readShrieker, tick: tickShrieker, stepOn: steppedShrieker, hears: sensorReach},
-	"DriedGhastBlock":            {place: placeToward, placed: placedGhast, shape: shapeGhast, tick: tickGhast},
+	"SculkShriekerBlock":         {place: placeSoaked, entity: newShrieker, read: readShrieker, tick: tickShrieker, stepOn: steppedShrieker, dug: dugShrieker, hears: sensorReach},
+	"DriedGhastBlock":            {place: placeToward, random: randomGhast, tick: tickGhast},
 	"SnifferEggBlock":            {placed: placedSniffer, tick: tickSniffer},
 
 	"BeehiveBlock":   {place: placeToward, useWith: useHiveWith, measure: hiveMeasure, update: updateHive, run: runHive, dug: dugHive, blown: blownHive, traits: hive},

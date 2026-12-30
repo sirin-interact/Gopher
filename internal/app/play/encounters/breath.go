@@ -21,31 +21,37 @@ var (
 
 const (
 	dragonBallLasts = 1200
+	dragonBallHigh  = 30 // blocks above the level where they vanish
 	dragonBallNear  = 4  // blocks to somebody at whose feet the cloud appears
-	dragonBreathAt  = 5  // blocks ahead of its head
-	dragonBreathLow = 16 // blocks that the breath sinks down at most
+	dragonBreathAt  = 9  // blocks ahead of its feet
 	dragonFeeds     = 32 // blocks around its body to a crystal
 	dragonFedEvery  = 10 // ticks
 	dragonLooksOdds = 10 // one of so many ticks for a closer crystal
 	dragonShock     = 10 // damage when its crystal goes
 	dragonCares     = 64 // blocks around a lost crystal
-	dragonMistWaits = 10 // ticks
+	dragonMistWaits = 20 // ticks
 	dragonMistPause = 20 // ticks until somebody is hurt again
 	dragonOwner     = "Owner"
+	dragonBallPush  = 0.1 // blocks per tick, also the speed that it starts with
+	dragonBallDrag  = 0.95
+	dragonPushKey   = "acceleration_power"
+
+	version263 = 5023 // version of the data of 26.3
 )
 
 // --- fireballs ----------------------------------------------------------------------------------------------------------
 
 // spitDragon sends a fireball to a player.
-func (s *Service) spitDragon(l *land, e *entity.Entity, from geom.Vec3, p *entities.Player) {
+func (s *Service) spitDragon(l *land, e *entity.Entity, p *entities.Player) {
 	ents := s.env.Entities()
-	to := p.Body.Pos
+	from, to := s.dragonMouth(l, e), p.Body.Pos
 	to.Y += float64(p.Body.Size.Height) / 2
 	way := minus(to, from)
 	if far := length(way); far > 0 {
-		way = times(way, 1/far)
+		way = times(way, dragonBallPush/far)
 	}
-	ball, err := ents.Load(being("minecraft:dragon_fireball", from, yawOf(way)).Put("Motion", nbt.NewList(nbt.Double, way.X, way.Y, way.Z)).Put(dragonOwner, uuidInts(e.UUID)))
+	ball, err := ents.Load(being("minecraft:dragon_fireball", from, yawOf(way)).Put("Motion", nbt.NewList(nbt.Double, way.X, way.Y, way.Z)).
+		Put(dragonPushKey, dragonBallPush).Put(dragonOwner, uuidInts(e.UUID)))
 	if err != nil {
 		s.env.Warn("A dragon has no fireballs: %v", err)
 		return
@@ -60,22 +66,34 @@ func (s *Service) spitDragon(l *land, e *entity.Entity, from geom.Vec3, p *entit
 	}
 }
 
-// runBalls moves the fireballs of dragons.
+// runBalls moves the fireballs of dragons, but not in the tick in which they were spat.
 func (s *Service) runBalls(l *land) {
 	for _, e := range l.balls.list {
-		if e.Logic == nil && s.here(l, e) {
+		if e.Logic == nil && e.Age > 0 && s.here(l, e) {
 			s.runBall(l, e, l.balls.mind(e))
 		}
 	}
 }
 
 func (s *Service) runBall(l *land, e *entity.Entity, f *flight) {
-	if f.age++; f.age > dragonBallLasts {
+	top := float64(l.Dim.MinY+l.Dim.Height()) + dragonBallHigh
+	if f.age++; f.age > dragonBallLasts || e.Body.Pos.Y > top && s.data.Version.Data > version263 {
 		s.env.Entities().Erase(e, entities.Despawned)
 		return
 	}
+	push, ok := e.Extra.Float64(dragonPushKey)
+	if !ok {
+		push = dragonBallPush
+	}
+	if fast := length(e.Body.Vel); fast > 1e-5 {
+		e.Body.Vel = times(e.Body.Vel, (1+push/fast)*dragonBallDrag)
+	}
 	owner := dragonUUID(e, dragonOwner)
-	h, met := s.fly(l, e, f, l.ents.ByUUID(owner), s.meetsBall)
+	var spares *entity.Entity
+	if s.known.dives {
+		spares = l.ents.ByUUID(owner)
+	}
+	h, met := s.fly(l, e, f, spares, s.meetsBall)
 	if !met {
 		return
 	}
@@ -106,7 +124,7 @@ func (s *Service) meetsBall(o *entity.Entity) bool {
 		return true
 	}
 	life, p := entities.LivingOf(o), dragonPlayer(o)
-	return life != nil && !life.Dead() && o.Type != s.known.dragon && (p == nil || p.Mode != entities.Spectator)
+	return life != nil && !life.Dead() && (p == nil || p.Mode != entities.Spectator)
 }
 
 // --- clouds -------------------------------------------------------------------------------------------------------------
@@ -128,13 +146,12 @@ func (s *Service) leaveMist(l *land, at geom.Vec3, owner entity.UUID, x dragonMi
 	return e
 }
 
-// breatheDragon lets the breath of a dragon sink to the ground, or finds the one from before a restart.
+// breatheDragon lets the breath of a dragon sink to the ground when it is time, or finds the one from before a restart.
 func (s *Service) breatheDragon(l *land, e *entity.Entity, m *dragonMind) {
-	at := dragonMouth(&e.Body)
+	at, low := e.Body.Pos, e.Body.Pos.Y
 	x, z := dragonAhead(e.Body.Rot.Yaw)
-	at.X, at.Z = at.X+x*dragonBreathAt, at.Z+z*dragonBreathAt
-	low := e.Body.Pos.Y
-	if ground, ok := l.space.Trace(at, geom.Vec3{X: at.X, Y: at.Y - dragonBreathLow, Z: at.Z}); ok {
+	at = plus(at, geom.Vec3{X: x * dragonBreathAt, Y: 1, Z: z * dragonBreathAt})
+	if ground, ok := l.space.Trace(at, geom.Vec3{X: at.X, Y: float64(l.Dim.MinY), Z: at.Z}); ok {
 		low = ground.At.Y
 	}
 	if at.Y = low; !s.active(l, at) {
@@ -145,7 +162,10 @@ func (s *Service) breatheDragon(l *land, e *entity.Entity, m *dragonMind) {
 		return ok && c.Owner == e.UUID && c.Fades == 0
 	}
 	if old := s.near(l, at, dragonBreathAt, mine); len(old) > 0 {
-		m.cloud, m.timer = old[0].ID, old[0].Age+1
+		m.cloud, m.timer = old[0].ID, old[0].Age+dragonExhales
+		return
+	}
+	if m.timer < dragonExhales {
 		return
 	}
 	if c := s.leaveMist(l, at, e.UUID, dragonBreathed); c != nil {

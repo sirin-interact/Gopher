@@ -27,7 +27,7 @@ type Brute struct {
 func brutes(lore *netherLore) *species {
 	k := monster("piglin_brute", []goal{
 		netherHolds(1), piglinHates(2, nil), piglinHuntsPlayers(3, nil, nil), huntsAny(4, 2*huntOdds, &lore.withers, nil),
-	}, []goal{opensDoors(0), fights(4, 1, nil), bruteGoesHome(5), stroll(7, 0.6)})
+	}, []goal{opensDoors(0), fights(4, 1, nil), bruteGoesHome(5), netherRoams(7, 0.6)})
 	k.costs[path.WoodenDoor] = 0
 	k.worth = bruteWorth
 	k.nature = func() nature { return &Brute{} }
@@ -41,7 +41,7 @@ func brutes(lore *netherLore) *species {
 		t.gathers(bruteTakes)
 	}
 	k.hooks = hooks{
-		stays: func(*Mob) bool { return true }, wounded: bruteWounded,
+		stays: func(*Mob) bool { return true }, wounded: bruteWounded, wilful: true,
 		born:   func(_ *Entities, e *entity.Entity, _ *Mob, _ *birth) { e.Extra.PutBool("CanPickUpLoot", true) },
 		sound:  netherVoice("piglin_brute", netherMood, "ambient", "angry", "hurt", "death", "converted_to_zombified"),
 		fooled: piglinHead,
@@ -71,10 +71,7 @@ func bruteGoesHome(rank int8) goal {
 
 func (x *Brute) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 	x.netherExile.load(c)
-	brain, _ := c.Compound("Brain")
-	memories, _ := brain.Compound("memories")
-	home, _ := memories.Compound(bruteHome)
-	at, _ := home.Compound("value")
+	at, _ := farmMemory(c, bruteHome).Compound("value")
 	x.Home, _ = readSpot(at)
 }
 
@@ -83,17 +80,8 @@ func (x *Brute) save(_ *Entities, c *nbt.Compound) {
 	if x.Home.Dim == "" {
 		return
 	}
-	brain, _ := c.Compound("Brain")
-	if brain == nil {
-		brain = nbt.NewCompound()
-	}
-	memories, _ := brain.Compound("memories")
-	if memories == nil {
-		memories = nbt.NewCompound()
-	}
-	c.Put("Brain", brain.Put("memories", memories))
 	at := x.Home.Pos
-	memories.Put(bruteHome, nbt.NewCompound().Put("value", nbt.NewCompound().Put("dimension", string(x.Home.Dim)).Put("pos", []int32{at.X, at.Y, at.Z})))
+	farmRemembers(c, bruteHome, nbt.NewCompound().Put("value", nbt.NewCompound().Put("dimension", string(x.Home.Dim)).Put("pos", []int32{at.X, at.Y, at.Z})))
 }
 
 func (x *Brute) show(s *Entities, e *entity.Entity) { x.showOf(s, e, "AbstractPiglin") }

@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
@@ -28,11 +29,14 @@ const (
 	nautilusDashes = 1.2 // blocks per tick at first
 	nautilusKeeps  = 0.9 // share of it that is left after a tick
 	nautilusFar    = nautilusDashes / (1 - nautilusKeeps)
-	nautilusDashed = 30  // ticks of a dash
-	nautilusLate   = 5   // ticks until the client has heard of it
-	nautilusRests  = 40  // ticks from one to the next
-	nautilusAims   = 8.0 // blocks to its prey
-	nautilusHits   = 0.3 // blocks around its box
+	nautilusCharge = 0.61 // blocks per tick of a dash of its own, however fast it is else
+	zombieCharge   = 0.51
+	nautilusDashed = 21   // ticks of it when it hits nobody
+	nautilusLate   = 5    // ticks until the client has heard of it
+	nautilusRests  = 40   // ticks from one to the next with a rider
+	nautilusWaits  = 83   // and from the end of a dash of its own
+	nautilusAims   = 11.0 // blocks to its prey, from the beginning of a dash to its end
+	nautilusHits   = 0.3  // blocks around its box
 
 	nautilusBreath = 40 // ticks
 	nautilusRenews = 20
@@ -67,10 +71,11 @@ func (x *Nautilus) show(s *Entities, e *entity.Entity) {
 }
 
 func nautilus(prey *[]registry.ID) *species {
-	k := nautilusLike("nautilus", prey)
+	k := nautilusLike("nautilus", nautilusCharge, prey)
 	k.goals = append(k.goals, breeds(3, nautilusLazy), followsParent(6, nautilusLazy))
 	k.breeds = true
-	k.airs, k.spawns = dries, seaBetween(nautilusBottom, nautilusTop)
+	k.airs = func(t *thought) bool { return t.gaspsAshore(driedOut) }
+	k.spawns = seaBetween(nautilusBottom, nautilusTop)
 	k.bears = func(_ *Entities, child, a, _ *entity.Entity) {
 		child.Logic.(*Mob).Nature.(*Nautilus).Owner = a.Logic.(*Mob).Nature.(*Nautilus).Owner
 	}
@@ -78,13 +83,13 @@ func nautilus(prey *[]registry.ID) *species {
 }
 
 func zombieNautilus(prey *[]registry.ID) *species {
-	k := nautilusLike("zombie_nautilus", prey)
+	k := nautilusLike("zombie_nautilus", zombieCharge, prey)
 	k.gills, k.burns, k.shade, k.lurks = true, true, BodyArmor, true
 	k.balks = func(s *Entities, e *entity.Entity, m *Mob) bool { return m.mind.target != 0 || monsterRides(s, e, m) }
 	return k
 }
 
-func nautilusLike(voice string, prey *[]registry.ID) *species {
+func nautilusLike(voice string, charge float64, prey *[]registry.ID) *species {
 	swim := key.Key("minecraft:entity." + voice + ".swim")
 	small := swim
 	if voice == "nautilus" {
@@ -92,18 +97,18 @@ func nautilusLike(voice string, prey *[]registry.ID) *species {
 	}
 	return &species{
 		hunts: []goal{strikesBack(1, false), huntsAny(2, nautilusHunts, prey, nil)},
-		goals: []goal{nautilusFights(2), heels(4, nautilusLazy), tempted(5, nautilusLazy), nautilusGoesHome(7), nautilusDrifts(8), watches(9, 6)},
+		goals: []goal{nautilusFights(2, charge), heels(4, nautilusLazy), tempted(5, nautilusLazy), nautilusGoesHome(7), nautilusDrifts(8), watches(9, 6)},
 		costs: path.Wet, voice: voice, loud: 1, calls: nautilusCalls, worth: 1, diet: "minecraft:nautilus_food", nature: func() nature { return &Nautilus{} },
 		act: func(t *thought) {
 			name := swim
 			if t.m.Baby() {
 				name = small
 			}
-			t.m.Nature.(*Nautilus).swims(t, name)
+			t.m.Nature.(*Nautilus).swims(t, name, seaSplash)
 			nautilusActs(t)
 		},
 		hooks: hooks{
-			roams: swims, cruise: nautilusCruise, moves: nautilusMoves, uses: nautilusUses, sound: nautilusSound(voice),
+			roams: swims, cruise: nautilusCruise, moves: nautilusMoves, uses: nautilusUses, sound: nautilusSound(voice), clings: true,
 			balks:  func(_ *Entities, _ *entity.Entity, m *Mob) bool { return m.mind.target != 0 },
 			spares: func(t *thought, _ *entity.Entity) bool { return t.m.Baby() || t.m.Nature.(*Nautilus).owned() },
 			wears:  func(m *Mob, slot uint8) bool { return nautilusGears(m) && (slot == Saddle || slot == BodyArmor) },
@@ -122,14 +127,14 @@ func nautilusGears(m *Mob) bool { return m.Nature.(*Nautilus).owned() && !m.Baby
 
 func nautilusSound(voice string) func(*Mob, string) (key.Key, float32, float32) {
 	return func(m *Mob, sound string) (key.Key, float32, float32) {
-		who, lift := voice, float32(1)
+		who := voice
 		if m.Baby() && voice == "nautilus" {
-			who, lift = "baby_nautilus", 1/1.5 // small ones have a voice of their own
+			who = "baby_nautilus"
 		}
 		if m.fluids.Water <= 0 && sound != "eat" {
 			sound += "_land"
 		}
-		return key.Key("minecraft:entity." + who + "." + sound), 1, lift
+		return key.Key("minecraft:entity." + who + "." + sound), 1, 1
 	}
 }
 
@@ -138,9 +143,11 @@ func nautilusActs(t *thought) {
 	if x.Dashing && t.e.Age >= x.rested {
 		t.plan(deed{do: nautilusRested})
 	}
-	if o := t.prey(); x.dash > 0 && o != nil && entity.Overlap(entity.Grow(t.b.Box(), nautilusHits, nautilusHits, nautilusHits), o.Body.Box()) {
-		x.dash = 0
-		t.plan(deed{do: strikes, other: o.ID})
+	if x.dash > 0 {
+		if o := t.nautilusTouches(); o != nil {
+			x.dash = 0
+			t.plan(deed{do: strikes, other: o.ID})
+		}
 	}
 	if !x.homed || t.led() || t.w.room.leadOf(t.e) != nil {
 		x.home, x.homed = t.b.Pos, true
@@ -162,10 +169,26 @@ func nautilusActs(t *thought) {
 	x.rider = p.ID
 }
 
+// nautilusTouches returns whom a dash hits: its prey, or else the closest one that is in the way.
+func (t *thought) nautilusTouches() (hit *entity.Entity) {
+	most := math.Inf(1)
+	t.w.room.ents.Around(entity.Grow(t.b.Box(), nautilusHits, nautilusHits, nautilusHits), func(o *entity.Entity) bool {
+		d := between(o.Body.Pos, t.b.Pos)
+		if o.ID == t.m.mind.target {
+			d = 0
+		}
+		if d < most && !slices.Contains(t.e.Riders, o.ID) && t.fair(o) != nil {
+			hit, most = o, d
+		}
+		return true
+	})
+	return hit
+}
+
 func nautilusRested(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	m.Nature.(*Nautilus).Dashing = false
 	m.Nature.show(s, e)
-	s.call(e, "dash_ready")
+	nautilusSounds(s, e, m, "dash_ready", s.voice())
 }
 
 func nautilusBreathes(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
@@ -196,14 +219,13 @@ var nautilusSwims = seaMoves(seaTurn)
 func nautilusMoves(t *thought, g gait) bool {
 	x, b := t.m.Nature.(*Nautilus), t.b
 	if x.dash > 0 && t.free() && !t.m.Dead() {
-		x.dash--
+		x.dash, x.rested = x.dash-1, t.e.Age+nautilusWaits
 		t.m.Fallen = 0
 		traits := entity.Traits{Stance: t.w.s.feet(t.e, &t.m.Living), Drag: float32(airDrag), Step: float32(t.m.power(&t.w.s.known).step), Living: true}
 		if !t.step(&t.drift, &traits, false) {
 			return false
 		}
 		t.seaTurns(b.Vel, sharpestTurn)
-		b.Vel = overlay(b.Vel, nautilusKeeps, nautilusKeeps, nautilusKeeps)
 		return true
 	}
 	if !nautilusSwims(t, g) {
@@ -243,16 +265,22 @@ func nautilusGoesHome(rank int8) goal {
 }
 
 // nautilusFights lets it dash at its prey, again and again.
-func nautilusFights(rank int8) goal {
+func nautilusFights(rank int8, charge float64) goal {
 	able := func(t *thought) bool { return t.m.fluids.Water > 0 && t.prey() != nil }
 	return goal{rank: rank, uses: walks | looks, each: true, begin: able, stay: able, run: func(t *thought) {
 		x, o := t.m.Nature.(*Nautilus), t.prey()
-		if o == nil || x.dash > 0 {
+		if o == nil {
+			return
+		}
+		way := geom.Vec3{X: o.Body.Pos.X - t.b.Pos.X, Y: o.Body.Pos.Y - t.b.Pos.Y, Z: o.Body.Pos.Z - t.b.Pos.Z}
+		far := math.Sqrt(way.X*way.X + way.Y*way.Y + way.Z*way.Z)
+		if x.dash > 0 {
+			if far > nautilusAims {
+				x.dash = 0
+			}
 			return
 		}
 		t.lookAtEntity(o, headTurn)
-		way := geom.Vec3{X: o.Body.Pos.X - t.b.Pos.X, Y: o.Body.Pos.Y - t.b.Pos.Y, Z: o.Body.Pos.Z - t.b.Pos.Z}
-		far := math.Sqrt(way.X*way.X + way.Y*way.Y + way.Z*way.Z)
 		if t.e.Age < x.rested || far > nautilusAims || far < boxMargin || !t.sees(o) {
 			if !t.odd() {
 				t.chase(o, 1, 1)
@@ -260,17 +288,21 @@ func nautilusFights(rank int8) goal {
 			return
 		}
 		t.halt()
-		speed := nautilusDashes * t.m.Value(t.w.s.known.speed) / far
+		speed := charge / far
 		t.b.Vel = geom.Vec3{X: way.X * speed, Y: way.Y * speed, Z: way.Z * speed}
-		x.dash, x.rested = nautilusDashed, t.e.Age+nautilusRests
-		t.plan(deed{do: nautilusShoots})
+		x.dash, x.rested = nautilusDashed, t.e.Age+nautilusWaits
+		t.plan(deed{do: nautilusRushes})
 	}, end: halts}
 }
 
-func nautilusShoots(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	m.Nature.(*Nautilus).Dashing = true
-	m.Nature.show(s, e)
-	s.call(e, "dash")
+func nautilusRushes(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	nautilusSounds(s, e, m, "dash", 1)
+}
+
+// nautilusSounds is how a dash sounds, and that it is ready for another one. Only with a rider the pitch differs.
+func nautilusSounds(s *Entities, e *entity.Entity, m *Mob, what string, pitch float32) {
+	name, volume, _ := m.kind.sound(m, what)
+	s.play(e, name, volume, pitch, true)
 }
 
 // nautilusPace is how fast its rider may take it, which is more after a dash.
@@ -286,7 +318,9 @@ func nautilusPace(s *Entities, e *entity.Entity, m *Mob) float64 {
 // nautilusLeaps is a dash that its rider asks for. Their client carries it out.
 func nautilusLeaps(s *Entities, e *entity.Entity, m *Mob, x *ridden, share float64) {
 	x.rested, x.rise = e.Age+nautilusRests, nautilusFar*share*m.Value(s.known.speed)
-	nautilusShoots(s, e, m, nil)
+	m.Nature.(*Nautilus).Dashing = true
+	m.Nature.show(s, e)
+	nautilusSounds(s, e, m, "dash", s.voice())
 }
 
 // --- what players do with it --------------------------------------------------------------------------------------------
@@ -307,7 +341,6 @@ var nautilusMeals = [...]struct {
 // nautilusUses is a uses hook.
 func nautilusUses(s *Entities, c *click) (done, swings bool) {
 	m, x := c.m, c.m.Nature.(*Nautilus)
-	m.Stays = true
 	if s.isItem(c.st, "minecraft:shears") {
 		return false, false
 	}
@@ -324,7 +357,7 @@ func nautilusUses(s *Entities, c *click) (done, swings bool) {
 			if s.locked(c.e) || !s.nautilusFed(c, meal.water) {
 				return true, false
 			}
-			s.ages(c.e, m, max(-m.Growth/perSecond/mealShare, 1))
+			s.ages(c.e, m, -m.Growth/perSecond/mealShare)
 			s.emit(c.e, "VILLAGER_HAPPY")
 			return true, true
 		case !x.owned():

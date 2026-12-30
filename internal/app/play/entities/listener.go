@@ -41,6 +41,8 @@ type Listener interface {
 	Releasing(e *entity.Entity, l *tick.Level, cage geom.BlockPos) bool
 	// Changing is asked before a being replaces a block.
 	Changing(e *entity.Entity, at geom.BlockPos, to registry.State) bool
+	// Trampling is asked before Changing when a being breaks a block with its feet.
+	Trampling(e *entity.Entity, at geom.BlockPos) bool
 	// Priming is asked before something explodes.
 	Priming(e *entity.Entity, power *float32, fire *bool) bool
 	// Touching is asked before a player uses its hand on an entity.
@@ -161,7 +163,8 @@ type Death struct {
 	Health     float64 // of who lives on after all
 	Cry        Cry
 
-	worth int32 // what a catalyst gets out of it, also when no player had a part in it
+	shed  [gearSlots]bool // pieces of equipment that are among the drops
+	worth int32           // what a catalyst gets out of it, also when no player had a part in it
 }
 
 // Legacy is the experience that a player begins its next life with.
@@ -217,6 +220,7 @@ func (Quiet) Respawning(*Player, *Place)                      {}
 func (Quiet) Releasing(*entity.Entity, *tick.Level, geom.BlockPos) bool   { return true }
 func (Quiet) Spawning(*entity.Entity, *tick.Level, Reason) bool           { return true }
 func (Quiet) Changing(*entity.Entity, geom.BlockPos, registry.State) bool { return true }
+func (Quiet) Trampling(*entity.Entity, geom.BlockPos) bool                { return true }
 func (Quiet) Priming(*entity.Entity, *float32, *bool) bool                { return true }
 func (Quiet) Touching(*Player, *entity.Entity, Touch) bool                { return true }
 func (Quiet) Launching(_, _ *entity.Entity) bool                          { return true }

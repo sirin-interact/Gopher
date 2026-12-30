@@ -1,8 +1,10 @@
 package entities
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -17,6 +19,7 @@ const (
 	arrivalSide   = 48 // blocks from there to the trader
 	arrivalTries  = 10 // places looked at, also for each llama
 	arrivalStays  = 48000
+	arrivalReach  = 16 // blocks from the place it goes to, as far as it wanders for all of its time
 	arrivalLlamas = 2
 	arrivalApart  = 4 // blocks from the trader to a llama
 )
@@ -25,6 +28,23 @@ const (
 type arrivals struct {
 	minute, left int32 // ticks
 	chance       int32
+}
+
+// SaveTrader returns what is saved about the next trader of a level, nil where none comes.
+func (s *Entities) SaveTrader(l *tick.Level) *nbt.Compound {
+	if !s.visited(l) {
+		return nil
+	}
+	x := &s.visitorsOf(int(l.Index)).trader
+	return nbt.NewCompound().Put("spawn_chance", x.chance).Put("spawn_delay", x.left)
+}
+
+// LoadTrader takes what SaveTrader returned. Nil begins anew.
+func (s *Entities) LoadTrader(l *tick.Level, c *nbt.Compound) {
+	if !s.visited(l) {
+		return
+	}
+	s.visitorsOf(int(l.Index)).trader = arrivals{arrivalMinute, number(c, "spawn_delay", arrivalEvery), number(c, "spawn_chance", arrivalFirst)}
 }
 
 // awaitTrader counts down to the next try, which is more likely to succeed after each one in vain.
@@ -66,7 +86,8 @@ func (s *Entities) traderArrives(r *room, p *Player) bool {
 			continue
 		}
 		e := s.newMob(kind, spot)
-		e.Extra.Put("DespawnDelay", int32(arrivalStays)).Put("wander_target", []int32{goal.X, goal.Y, goal.Z})
+		e.Extra.Put("DespawnDelay", int32(arrivalStays)).Put("wander_target", []int32{goal.X, goal.Y, goal.Z}).
+			Put("home_pos", []int32{goal.X, goal.Y, goal.Z}).Put("home_radius", int32(arrivalReach))
 		if m := e.Logic.(*Mob); m.Nature != nil {
 			m.Nature.load(s, e, e.Extra)
 		}

@@ -197,7 +197,10 @@ func shapeChest(l *level, _ pos, s state, side face, beside state) state {
 	kind := t.Get(s, block.Type)
 	if l.kind(beside).is(chest) && l.sameChest(s, beside) && block.Horizontal(side) {
 		if other := t.Get(beside, block.Type); kind == block.ChestSingle && other != block.ChestSingle && t.Facing(s) == t.Facing(beside) && l.joinedAt(beside) == block.Opposite(side) {
-			return t.With(s, block.Type, block.ChestLeft+block.ChestRight-other)
+			s = t.With(s, block.Type, block.ChestLeft+block.ChestRight-other)
+		}
+		if t.Get(s, block.Type) != block.ChestSingle && l.joinedAt(s) == side { // the halves of copper always look the same
+			s = t.Copy(s, beside)
 		}
 		return s
 	}

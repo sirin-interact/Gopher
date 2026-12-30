@@ -2,6 +2,7 @@ package entities
 
 import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -14,7 +15,18 @@ func farm() batch {
 			"Rabbit": rabbitKind(f), "Goat": goatKind(), "Armadillo": armadilloKind(f), "PolarBear": bearKind(f), "Panda": pandaKind(f), "Sniffer": snifferKind(),
 		},
 		learns: f.fill,
-		alters: func(s *Entities, kinds map[string]*species) { kinds["MushroomCow"] = mooshroomKind(kinds["Cow"]) },
+		alters: func(_ *Entities, kinds map[string]*species) {
+			kinds["MushroomCow"] = mooshroomKind(kinds["Cow"])
+			for _, class := range [...]string{"Cow", "Sheep", "Chicken", "Wolf"} {
+				kinds[class].born = func(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmLitter(e, b) }
+			}
+			kinds["Chicken"].pays = func(_ *Entities, m *Mob) int32 {
+				if m.jockeyed() {
+					return farmJockey
+				}
+				return usually
+			}
+		},
 	}
 }
 
@@ -38,6 +50,7 @@ func (f *farmFinds) fill(s *Entities) {
 
 const (
 	farmBabies  = 0.05
+	farmJockey  = 10  // experience for a chicken that came with a rider
 	farmGroup   = 8.0 // blocks around a new being in which the others of its group are
 	farmHelpers = 16  // most beings that one cry for help reaches
 
@@ -70,7 +83,7 @@ func (r *room) farmHas(e *entity.Entity, side, up float64, baby bool) (found boo
 
 // farmAlarm makes others of the type of a being hunt whoever hurt it. fits may look at everything, nothing thinks meanwhile.
 func (s *Entities) farmAlarm(e *entity.Entity, h *Hit, side, up float64, fits func(*Mob) bool) {
-	if !s.farmBlames(h) {
+	if !s.farmBlames(e, h) {
 		return
 	}
 	r, by := s.roomOf(e), h.By
@@ -91,9 +104,9 @@ func (s *Entities) farmAlarm(e *entity.Entity, h *Hit, side, up float64, fits fu
 	}
 }
 
-// farmBlames reports whether whoever dealt a hit can be hunted for it. Nobody blames a goat for its horns.
-func (s *Entities) farmBlames(h *Hit) bool {
-	if !alive(h.By) || h.Type == s.Damage(goatButt).Type {
+// farmBlames reports whether whoever dealt a being a hit can be hunted for it.
+func (s *Entities) farmBlames(e *entity.Entity, h *Hit) bool {
+	if !alive(h.By) || !s.angers(e, h.Type) {
 		return false
 	}
 	switch l := h.By.Logic.(type) {
@@ -111,6 +124,12 @@ func farmRarely(every int32, g goal) goal {
 }
 
 func farmGrown(t *thought) bool { return !t.m.Baby() }
+
+// farmStandsOn returns the kind of the block that carries a being.
+func (t *thought) farmStandsOn() touchKind {
+	state, _ := t.w.room.Blocks.Get(blockAt(geom.Vec3{X: t.b.Pos.X, Y: t.b.Pos.Y - sole, Z: t.b.Pos.Z}))
+	return t.w.s.touches[t.w.s.data.States[state].Block].kind
+}
 
 // farmFalls takes something off the damage of a fall. It returns true when nothing is left.
 func (s *Entities) farmFalls(h *Hit, less float32) bool {

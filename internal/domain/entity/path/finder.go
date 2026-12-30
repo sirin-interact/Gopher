@@ -285,6 +285,16 @@ func (f *Finder) step(p geom.BlockPos, climb int32, floor float64) int32 {
 			return noNode
 		}
 		n := &f.nodes[i]
+		if n.cost >= 0 && n.kind == Thorns { // who does not mind a cactus still climbs over it
+			if s, _ := f.Blocks.Get(p); f.terrain.tops[s] > 0 {
+				if climb == 0 {
+					return noNode
+				}
+				climb--
+				p.Y++
+				continue
+			}
+		}
 		if n.cost < 0 {
 			if climb == 0 || n.kind != Blocked && n.kind != Leaves && n.kind != WoodenDoor && n.kind != IronDoor {
 				return i

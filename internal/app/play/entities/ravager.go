@@ -19,6 +19,7 @@ const (
 	ravagerEases    = 0.1   // share of the way to its new speed in a tick
 	ravagerRounds   = 0.002 // a smaller change of the speed is none
 	ravagerBites    = 10    // ticks
+	ravagerPause    = 29    // ticks from one bite to the next
 	ravagerStuns    = 40
 	ravagerRoars    = 20
 	ravagerReach    = 4.0
@@ -54,12 +55,12 @@ func (x *Ravager) save(s *Entities, c *nbt.Compound) {
 
 func ravagerSpecies(x *illagerKit) *species {
 	hunts := raiderHunts(3)
-	hunts[0] = strikesBack(2, true)
+	hunts[0] = raiderStrikesBack(2, true)
 	for i := range hunts {
 		hunts[i] = onlyWhen(ravagerSees, hunts[i])
 	}
 	k := monster("ravager", hunts, nil)
-	k.goals = []goal{staysAfloat(0), fights(4, 1, ravagerSees), raiderPatrols(4), stroll(5, 0.4), watches(6, 6), watches(10, 8), glances(10)}
+	k.goals = []goal{staysAfloat(0), fightsWith(4, 1, ravagerSees, ravagerPause, strikes), raiderPatrols(4), stroll(5, 0.4), watches(6, 6), watches(10, 8), glances(10)}
 	k.raids(func(t *thought) { ravagerActs(t, x.plants) })
 	k.nature = func() nature { return &Ravager{} }
 	k.costs[path.Leaves] = 0

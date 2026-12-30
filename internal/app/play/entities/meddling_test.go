@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -425,4 +426,530 @@ func TestTakenAwayBeforeItDies(t *testing.T) {
 	b.Hurt(e, b.Damage(anything), 1000)
 	equal(t, "alive", alive(e), false)
 	equal(t, "deaths of somebody who is gone", x.deaths, 0)
+}
+
+// rescuer sends whoever could be saved from death to another level.
+type rescuer struct {
+	Quiet
+	b      *lab
+	there  Place
+	saves  bool
+	deaths int
+}
+
+func (x *rescuer) Reviving(e *entity.Entity, _ uint8) bool {
+	x.b.Teleport(e, x.there, "PLUGIN")
+	return x.saves
+}
+func (x *rescuer) Dying(*entity.Entity, *Death) bool { x.deaths++; return true }
+
+// TestSentAwayBeforeItDies lets a being die, or live on, where a plugin sends it in its last moment. A dead body that nobody asks about would keep all that it wears.
+func TestSentAwayBeforeItDies(t *testing.T) {
+	for _, saves := range []bool{false, true} {
+		x := &rescuer{saves: saves}
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.env.Listener, x.b = x, b
+		nether := b.addLevel("minecraft:the_nether", 1)
+		x.there = Place{Level: b.addLevel("minecraft:the_end", 2), Pos: geom.Vec3{X: 3.5, Y: 64, Z: 3.5}}
+		b.RemoveLevel(nether)
+		e, m := b.put("pig", 0.5, 64, 0.5)
+		m.Gear[Saddle] = item.Stack{Item: b.data.ID(itemTypes, "minecraft:saddle"), Count: 1}
+		b.Hurt(e, b.Damage(anything), 1000)
+		saddles, bodies, living := int32(0), 0, 0
+		for o := range b.roomOf(&entity.Entity{Dim: x.there.Level.Dim.Key}).ents.All() {
+			if it, ok := o.Logic.(*Item); ok && it.Stack.Item == b.data.ID(itemTypes, "minecraft:saddle") {
+				saddles += it.Stack.Count
+			}
+			if l := LivingOf(o); l != nil && l.Dead() {
+				bodies++
+			} else if l != nil {
+				living++
+			}
+		}
+		want := [4]int{1, 1, 1, 0}
+		if saves {
+			want = [4]int{0, 0, 0, 1}
+		}
+		equal(t, "deaths, saddles, bodies and living beings over there", [4]int{x.deaths, int(saddles), bodies, living}, want)
+	}
+}
+
+// TestSaddlesAreNotDoubled lets a plugin empty the hand as soon as it hears of a saddle on a pig.
+func TestSaddlesAreNotDoubled(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	e, m := b.put("pig", 1.5, 64, 0.5)
+	b.hold(p, "saddle", 1)
+	b.env.Listener = &intruder{dressed: func(*entity.Entity) {
+		st := p.Inventory.Get(p.Held)
+		p.Inventory.Set(p.Held, item.Stack{})
+		b.Throw(p, st)
+	}}
+	b.Interact(p, e, Touch{})
+	equal(t, "saddles on the pig, saddles on the ground", [2]int32{m.Gear[Saddle].Count, b.dropped()["minecraft:saddle"]}, [2]int32{1, 0})
+}
+
+// sexton takes a corpse away as soon as it hears of a death, as plugins do that want to see no corpses.
+type sexton struct {
+	Quiet
+	b     *lab
+	money int32
+}
+
+func (x *sexton) Dying(e *entity.Entity, d *Death) bool {
+	d.Drops, d.Experience = append(d.Drops, x.b.stack("emerald", 2)), x.money
+	x.b.Vanish(e)
+	return true
+}
+
+func TestLootWithoutACorpse(t *testing.T) {
+	x := &sexton{money: 5}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	x.b = b
+	for n, name := range []key.Key{"minecraft:zombie", "minecraft:armor_stand"} {
+		e, err := b.Load(nbt.NewCompound().Put("id", string(name)).Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5})))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.enter(e, b.level)
+		b.Hurt(e, b.Damage(Killed), 1000)
+		equal(t, string(name)+": alive", alive(e), false)
+		items, points := b.things()
+		equal(t, string(name)+": emeralds", items["minecraft:emerald"], int32(2*n+2))
+		equal(t, string(name)+": points", points, int32(5*n+5))
+	}
+}
+
+// sorter takes a being away when it is about to fall into smaller ones.
+type sorter struct {
+	Quiet
+	b     *lab
+	turns int
+}
+
+func (x *sorter) Dividing(e *entity.Entity, _ *int32) bool { x.b.Vanish(e); return true }
+func (x *sorter) Transforming(*entity.Entity, []*entity.Entity, string) bool {
+	x.turns++
+	return true
+}
+
+func TestTakenAwayBeforeItDivides(t *testing.T) {
+	x := &sorter{}
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.env.Listener, x.b = x, b
+	for _, name := range []string{"slime", "magma_cube", "sulfur_cube"} {
+		e, m := b.put(name, 0.5, 64, 0.5)
+		if x, ok := m.Nature.(*Slime); ok {
+			x.become(b.Entities, e, 4)
+		}
+		b.Hurt(e, b.Damage(anything), 1000)
+		equal(t, name+": alive", alive(e), false)
+		equal(t, name+": transformations of somebody who is gone", x.turns, 0)
+		if b.rooms[0].ents.Len() < 2 {
+			t.Errorf("%s: nothing is left of it", name)
+		}
+		for _, e := range slices.Collect(b.rooms[0].ents.All()) {
+			b.Vanish(e)
+		}
+	}
+}
+
+// healer takes away whoever loses an effect.
+type healer struct {
+	Quiet
+	b          *lab
+	asks, hits int
+}
+
+func (x *healer) Hurting(*entity.Entity, *Hit) bool { x.hits++; return true }
+
+func (x *healer) Afflicting(e *entity.Entity, _, now Effect, _ Affliction, _ bool) (bool, bool) {
+	if now.Ticks == 0 {
+		x.asks++
+		x.b.Vanish(e)
+	}
+	return true, true
+}
+
+func TestTakenAwayWhileItsEffectsEnd(t *testing.T) {
+	x := &healer{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	x.b = b
+	e, _ := b.put("zombie", 0.5, 64, 0.5)
+	for _, name := range []key.Key{"minecraft:speed", "minecraft:luck", "minecraft:strength"} {
+		b.AddEffect(e, Effect{ID: b.data.ID(effectTypes, name), Ticks: 200}, ByUnknown, nil)
+	}
+	b.ClearEffects(e, ByMilk)
+	equal(t, "effects that end, as others hear", x.asks, 1)
+	b.RemoveEffect(e, b.data.ID(effectTypes, "minecraft:luck"), ByMilk)
+	b.RemoveEffect(e, b.data.ID(effectTypes, "minecraft:strength"), ByMilk)
+	b.ClearEffects(e, ByMilk)
+	equal(t, "effects that end after it has gone", x.asks, 1)
+
+	e, _ = b.put("cow", 0.5, 64, 0.5)
+	b.AddEffect(e, Effect{ID: b.data.ID(effectTypes, "minecraft:speed"), Ticks: 1}, ByUnknown, nil)
+	b.AddEffect(e, Effect{ID: b.data.ID(effectTypes, "minecraft:wither"), Ticks: 40}, ByUnknown, nil)
+	b.pass(2)
+	equal(t, "effects that run out, as others hear", x.asks, 2)
+	equal(t, "hits of an effect after it has gone", x.hits, 0)
+}
+
+func TestTakenAwayWhenTheAttackerDrawsItsSword(t *testing.T) {
+	x := &intruder{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	for _, name := range []key.Key{"minecraft:fireball", "minecraft:zombie"} {
+		e, err := b.Load(nbt.NewCompound().Put("id", string(name)).Put("Pos", doubles(geom.Vec3{X: 1.5, Y: 65, Z: 0.5})))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.enter(e, b.level)
+		x.dressed = func(*entity.Entity) { b.Vanish(e) }
+		x.hurting = func(*entity.Entity) { t.Errorf("%s is hurt when it is gone", name) }
+		b.holdsNow(p, "iron_sword", 1)
+		equal(t, string(name)+": hit", b.Strike(p, e), false)
+		equal(t, string(name)+": alive", alive(e), false)
+		b.hold(p, "stone", 1)
+	}
+}
+
+// abductor takes somebody away at the first question of a kind and then counts what others still hear of that.
+type abductor struct {
+	Quiet
+	b             *lab
+	victim        *entity.Entity
+	ghosts, takes int
+}
+
+func (x *abductor) heard(e *entity.Entity) bool {
+	if e == x.victim && !alive(e) {
+		x.ghosts++
+	}
+	return true
+}
+
+func (x *abductor) take() bool {
+	if x.takes++; alive(x.victim) {
+		x.b.Vanish(x.victim)
+	}
+	return true
+}
+
+func (*abductor) Wants() Frequent                             { return Moves | Breaths }
+func (x *abductor) Breathing(*entity.Entity, *int32) bool     { return x.take() }
+func (x *abductor) Moving(e *entity.Entity, _, _ *Place) bool { return x.heard(e) }
+func (x *abductor) Merging(e, into *entity.Entity) bool       { return x.heard(e) && x.heard(into) }
+func (x *abductor) Going(e *entity.Entity, _ *tick.Level, why Exit) {
+	if why == Merged {
+		x.take()
+	}
+}
+
+func TestTakenAwayBeforeItMovesOrMerges(t *testing.T) {
+	x := &abductor{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	x.b = b
+	e, m := b.put("cow", 0.5, 64, 0.5)
+	x.victim, b.Entities.hears = e, Moves|Breaths
+	m.inhaled, m.Air = m.Air, m.Air-1
+	e.Next.Pos.X++
+	b.commitMove(nil, b.level, &tick.Intent{Entity: e.ID})
+	equal(t, "breaths", x.takes, 1)
+	equal(t, "moves of who is gone", x.ghosts, 0)
+
+	x.takes = 0
+	x.victim = b.DropItem(b.level, geom.Vec3{X: 20.5, Y: 64, Z: 0.5}, geom.Vec3{}, b.stack("stone", 9), 0)
+	for range 3 {
+		b.DropItem(b.level, geom.Vec3{X: 20.5, Y: 64, Z: 0.5}, geom.Vec3{}, b.stack("stone", 1), 0)
+	}
+	b.mergeItem(b.level, x.victim.ID)
+	equal(t, "items that joined it", x.takes, 1)
+	equal(t, "items that others hear of when it is gone", x.ghosts, 0)
+}
+
+// valet does something to those who come into the world.
+type valet struct {
+	Quiet
+	entered func(e *entity.Entity)
+}
+
+func (x *valet) Entered(e *entity.Entity, _ *tick.Level) { x.entered(e) }
+
+func TestPassengersThatAreMetOnTheWay(t *testing.T) {
+	x := &valet{entered: func(*entity.Entity) {}}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	pig := func(id string) *nbt.Compound {
+		return nbt.NewCompound().Put("id", "minecraft:"+id).Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5}))
+	}
+	check := func(what string) {
+		t.Helper()
+		b.pass(1)
+		b.sweep(nil)
+		ents := b.rooms[0].ents
+		for e := range ents.All() {
+			if v := ents.ByID(e.Vehicle); e.Vehicle != 0 && (v == nil || !slices.Contains(v.Riders, e.ID)) {
+				t.Errorf("%s: %d rides %d, which does not know it", what, e.ID, e.Vehicle)
+			}
+			for _, id := range e.Riders {
+				if o := ents.ByID(id); o == nil || o.Vehicle != e.ID {
+					t.Errorf("%s: %d carries %d, which does not know it", what, e.ID, id)
+				}
+			}
+		}
+	}
+	for what, does := range map[string]func(vehicle, rider, other *entity.Entity){
+		"goes":                          func(_, rider, _ *entity.Entity) { b.Vanish(rider) },
+		"loses its vehicle":             func(vehicle, _, _ *entity.Entity) { b.Vanish(vehicle) },
+		"rides something else":          func(_, rider, other *entity.Entity) { b.Ride(rider, other) },
+		"carries what should carry it":  func(vehicle, rider, _ *entity.Entity) { b.Ride(vehicle, rider) },
+		"goes, and so does its vehicle": func(vehicle, rider, _ *entity.Entity) { b.Vanish(rider); b.Vanish(vehicle) },
+	} {
+		other, _ := b.put("cow", 2.5, 64, 0.5)
+		list := nbt.NewList(nbt.CompoundKind)
+		list.Append(pig("zombie"))
+		e, err := b.Load(pig("cow").Put("Passengers", list))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rider *entity.Entity
+		x.entered = func(o *entity.Entity) {
+			if o != e && rider == nil {
+				rider = o
+				does(e, o, other)
+			}
+		}
+		if err := b.Enter(e, b.level); err != nil {
+			t.Fatal(err)
+		}
+		if x.entered = func(*entity.Entity) {}; alive(rider) && rider.Vehicle != other.ID && len(rider.Riders) == 0 {
+			b.Ride(rider, other)
+		}
+		check("a passenger that " + what)
+		for _, e := range slices.Collect(b.rooms[0].ents.All()) {
+			b.Vanish(e)
+		}
+	}
+
+	rider, _ := b.put("zombie", 0.5, 64, 0.5)
+	was, _ := b.put("cow", 0.5, 64, 0.5)
+	next, _ := b.put("cow", 2.5, 64, 0.5)
+	b.Ride(rider, was)
+	b.rooms[0].ents.Remove(was.ID, entity.Discarded) // as blocks do
+	b.Ride(rider, next)
+	equal(t, "the zombie rides", rider.Vehicle, next.ID)
+	check("whose vehicle was taken away")
+	equal(t, "the zombie still rides", rider.Vehicle, next.ID)
+}
+
+// rustler takes an animal away as soon as somebody ties one.
+type rustler struct {
+	abductor
+}
+
+func (x *rustler) Tying(e, holder *entity.Entity, _ *Player, _ bool) bool {
+	return x.heard(e) && x.heard(holder) && x.take()
+}
+
+func TestTakenAwayAsItIsTied(t *testing.T) {
+	for _, what := range []string{"the holder", "the next one"} {
+		x := &rustler{}
+		b := newMeadow(t, func(e *Env) { e.Listener = x })
+		x.b = b
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		to, _ := b.put("cow", 1.5, 64, 0.5)
+		led := make([]*entity.Entity, 3)
+		for i := range led {
+			led[i], _ = b.put("cow", 0.5, 64, 1.5)
+			b.Lead(led[i], p.Entity)
+		}
+		if x.victim = to; what == "the next one" {
+			x.victim = led[1]
+		}
+		b.hold(p, "lead", 1)
+		b.Interact(p, to, Touch{Sneaks: true})
+		equal(t, what+" is taken away: others hear of it afterwards", x.ghosts, 0)
+	}
+}
+
+// undertaker does something to whoever dies while others are asked about it.
+type undertaker struct {
+	Quiet
+	dies          func(e *entity.Entity)
+	refuses, busy bool
+}
+
+func (x *undertaker) Dying(e *entity.Entity, _ *Death) bool {
+	if !x.busy {
+		x.busy = true
+		x.dies(e)
+		x.busy = false
+	}
+	return !x.refuses
+}
+
+// TestWhatTheDeadCarryIsThereOnce counts what animals and monsters carry when plugins get in the way of their death.
+func TestWhatTheDeadCarryIsThereOnce(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		x := &undertaker{}
+		b.env.Listener = x
+		type load struct {
+			slot uint8
+			name string
+		}
+		carriers := map[string][]load{
+			"donkey": {{Saddle, "saddle"}}, "mule": {{Saddle, "saddle"}}, "llama": {{BodyArmor, "red_carpet"}}, "horse": {{Saddle, "saddle"}, {BodyArmor, "diamond_horse_armor"}},
+			"pig": {{Saddle, "saddle"}}, "strider": {{Saddle, "saddle"}}, "camel": {{Saddle, "saddle"}}, "wolf": {{BodyArmor, "wolf_armor"}},
+			"zombie": {{MainHand, "diamond_sword"}, {Head, "diamond_helmet"}, {Feet, "diamond_boots"}}, "allay": {{MainHand, "emerald"}}, "fox": {{MainHand, "emerald"}},
+			"piglin": {{MainHand, "golden_sword"}}, "villager": nil, "pillager": nil, "enderman": nil,
+		}
+		for name, worn := range carriers {
+			for what, does := range map[string]struct {
+				dies            func(e *entity.Entity)
+				refuses         bool
+				ground, carried int32
+			}{
+				"is left alone":              {func(*entity.Entity) {}, false, 1, 0},
+				"is taken away":              {func(e *entity.Entity) { b.Vanish(e) }, false, 1, 0},
+				"lives on":                   {func(e *entity.Entity) { b.SetHealth(e, 5) }, false, 1, 0},
+				"lives on and dies again":    {func(e *entity.Entity) { b.SetHealth(e, 5); b.Kill(e) }, false, 1, 0},
+				"dies twice":                 {func(e *entity.Entity) { b.Kill(e) }, false, 1, 0},
+				"is rewritten":               {func(e *entity.Entity) { _ = b.Rewrite(e, b.Save(e).Put("Silent", int8(1))) }, false, 1, 0},
+				"may not die":                {func(*entity.Entity) {}, true, 0, 1},
+				"may not die, but goes away": {func(e *entity.Entity) { b.Vanish(e) }, true, 0, 0},
+			} {
+				e, m := b.put(name, 0.5, 64, 0.5)
+				want := map[string]int32{}
+				for _, l := range worn {
+					b.Harness(e, l.slot, b.stack(l.name, 1))
+					want["minecraft:"+l.name]++
+				}
+				if b.packable(e) {
+					e.Extra.PutBool(savedChested, true)
+					want["minecraft:chest"]++
+				}
+				if n, _, _ := b.bagOf(e); n > 0 && slices.ContainsFunc(emptied, b.Types.Info(e.Type).Is) {
+					b.Bag(e).Set(n-1, b.stack("diamond", 1))
+					want["minecraft:diamond"]++
+				}
+				if o, ok := m.Nature.(*Enderman); ok {
+					o.Carries = b.state("dirt")
+					want["minecraft:dirt"]++
+				}
+				x.dies, x.refuses = does.dies, does.refuses
+				b.Hurt(e, b.Damage(Killed), 1000)
+				b.pass(1)
+				ground := b.dropped()
+				carried := map[string]int32{}
+				if alive(e) {
+					m = e.Logic.(*Mob)
+					for _, st := range append(slices.Clone(m.Gear[:]), b.holdings(e, m)...) {
+						if st.Count > 0 {
+							carried[string(b.data.Items[st.Item].Key)] += st.Count
+						}
+					}
+				}
+				for thing := range want {
+					equal(t, name+" "+what+": "+thing+" on the ground", ground[thing], does.ground)
+					equal(t, name+" "+what+": "+thing+" with it", carried[thing], does.carried)
+				}
+				x.dies, x.refuses = func(*entity.Entity) {}, false
+				for _, e := range slices.Collect(b.rooms[0].ents.All()) {
+					b.exit(e, entity.Discarded)
+				}
+			}
+		}
+	})
+}
+
+func TestWhatDeadPlayersCarryIsThereOnce(t *testing.T) {
+	x := &undertaker{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	for what, dies := range map[string]func(e *entity.Entity){
+		"is left alone":           func(*entity.Entity) {},
+		"lives on":                func(e *entity.Entity) { b.SetHealth(e, 5) },
+		"lives on and dies again": func(e *entity.Entity) { b.SetHealth(e, 5); b.Kill(e) },
+		"dies twice":              func(e *entity.Entity) { b.Kill(e) },
+	} {
+		for _, keeps := range []bool{false, true} {
+			for _, refuses := range []bool{false, true} {
+				b.rules.off["keep"], x.dies, x.refuses = keeps, dies, refuses
+				p, _ := b.join("Anna", 0.5, 64, 0.5)
+				p.Inventory.Set(3, b.stack("emerald", 5))
+				b.Kill(p.Entity)
+				ground, carried := b.dropped()["minecraft:emerald"], p.Inventory.Get(3).Count
+				if keeps || refuses {
+					equal(t, what+": emeralds that stay", [2]int32{ground, carried}, [2]int32{0, 5})
+				} else {
+					equal(t, what+": emeralds that go", [2]int32{ground, carried}, [2]int32{5, 0})
+				}
+				equal(t, what+": is still about to die", p.dying || p.leaving, false)
+				b.Leave(p)
+				for _, e := range slices.Collect(b.rooms[0].ents.All()) {
+					b.Vanish(e)
+				}
+			}
+		}
+	}
+}
+
+// TestRewrittenBagsHaveEverythingOnce gives an allay more than it can carry, which then waits in its file.
+func TestRewrittenBagsHaveEverythingOnce(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	thing := func(id string) *nbt.Compound {
+		return nbt.NewCompound().Put("id", "minecraft:"+id).Put("count", int32(1))
+	}
+	e := b.load(t, "allay", geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, "Inventory", nbt.NewList(nbt.CompoundKind, thing("emerald"), thing("diamond")))
+	equal(t, "what it throws", b.isItem(emptyHand(b.Bag(e)), "minecraft:emerald"), true)
+	if err := b.Rewrite(e, b.Save(e)); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := b.Save(e).List("Inventory")
+	equal(t, "things that are left", list.Len(), 1)
+	equal(t, "it has the other one", b.isItem(b.Bag(e).Get(0), "minecraft:diamond"), true)
+}
+
+// pursuer hits everybody who is about to go once more.
+type pursuer struct {
+	Quiet
+	b *lab
+}
+
+func (x *pursuer) Going(e *entity.Entity, _ *tick.Level, _ Exit) {
+	if _, ok := e.Logic.(*Item); !ok && !isPlayer(e) {
+		x.b.Hurt(e, x.b.Damage("minecraft:explosion"), 1000)
+		x.b.Kill(e)
+	}
+}
+
+func TestHitWhileItGoes(t *testing.T) {
+	x := &pursuer{}
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.env.Listener, x.b = x, b
+	stone := nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(1))
+	for name, more := range map[string][]any{
+		"armor_stand": {"equipment", nbt.NewCompound().Put("mainhand", stone)}, "item_frame": {"Item", stone, "Facing", int8(1), "block_pos", []int32{0, 64, 0}}, "painting": {"block_pos", []int32{0, 64, 0}},
+		"chest_minecart": {"Items", nbt.NewList(nbt.CompoundKind, stone.Clone().Put("Slot", int8(3)))}, "oak_boat": nil, "minecart": nil, "cod": nil, "donkey": {"ChestedHorse", int8(1)},
+	} {
+		e := b.load(t, name, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, more...)
+		b.Hurt(e, b.Damage("minecraft:explosion"), 1000)
+		b.pass(deathLasts + 1)
+		equal(t, name+" is alive", alive(e), false)
+		for thing, n := range b.dropped() {
+			if thing != "minecraft:cod" && thing != "minecraft:leather" && n > 1 {
+				t.Errorf("%s leaves %d of %s", name, n, thing)
+			}
+		}
+		b.env.Listener = Quiet{}
+		for _, e := range slices.Collect(b.rooms[0].ents.All()) {
+			b.Vanish(e)
+		}
+		b.env.Listener = x
+
+		e = b.load(t, name, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, more...)
+		b.exit(e, entity.Unloaded)
+		equal(t, name+" is unloaded, things that it leaves", len(b.dropped()), 0)
+		for _, e := range slices.Collect(b.rooms[0].ents.All()) {
+			b.Vanish(e)
+		}
+	}
 }

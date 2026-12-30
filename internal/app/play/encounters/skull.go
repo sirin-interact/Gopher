@@ -14,13 +14,9 @@ import (
 const (
 	blueSkullKey = "dangerous"
 
-	skullForce     = 0.1 // blocks per tick
-	skullPush      = 0.1 // that it gets faster in every tick
-	blueSkullForce = 0.1 * 0.73 / (1 - 0.73)
-	skullDrag      = 0.95 // of all skulls
-	blueSkullPush  = blueSkullForce * (1 - skullDrag) / skullDrag
-	blueSkullOdds  = 1000 // for the head in the middle
-	blueSkullFirm  = 0.8  // the most that a block resists
+	skullForce    = 0.1  // blocks per tick
+	blueSkullOdds = 1000 // for the head in the middle
+	blueSkullFirm = 0.8  // the most that a block resists
 
 	skullLasts = 1200 // ticks
 	skullLimit = 64   // blocks above the world
@@ -29,19 +25,19 @@ const (
 	sideHeadReach   = 30 // blocks
 	sideHeadSeeks   = 20 // blocks in which a side head looks for somebody
 	sideHeadSeeksUp = 8
-	sideHeadWaits   = 15 // turns until it shoots without a target
+	sideHeadWaits   = 16 // turns until it shoots without a target
 )
 
 // witherShoots gives each head its turn.
 func (s *Service) witherShoots(l *land, e *entity.Entity, m *witherMind) {
 	h := &m.heads[0]
-	if o := l.ents.ByID(h.target); o != nil && s.now >= h.next {
-		if h.next = s.now + middleHeadRests; s.witherSees(l, e, o) {
+	if o := l.ents.ByID(h.target); o != nil && m.age >= h.next {
+		if h.next = m.age + middleHeadRests; s.witherSees(l, e, o) {
 			s.shootSkull(l, e, 0, s.skullGoal(o), s.rand.IntN(blueSkullOdds) == 0)
 		}
 	}
 	for head := 1; head < len(m.heads) && s.lives(l, e); head++ {
-		if s.now >= m.heads[head].next {
+		if m.age >= m.heads[head].next {
 			s.sideHeadShoots(l, e, m, head)
 		}
 	}
@@ -59,7 +55,7 @@ func (s *Service) skullGoal(o *entity.Entity) geom.Vec3 {
 // sideHeadShoots is the turn of a side head. It finds a target in one turn and shoots in the next.
 func (s *Service) sideHeadShoots(l *land, e *entity.Entity, m *witherMind, head int) {
 	h := &m.heads[head]
-	h.next = s.now + 10 + s.rand.Uint64N(10)
+	h.next = m.age + 10 + s.rand.Uint64N(10)
 	if h.idle++; h.idle > sideHeadWaits && s.difficulty(l) >= normal {
 		h.idle = 0
 		around := func(reach float64) float64 { return (s.rand.Float64()*2 - 1) * reach }
@@ -70,7 +66,7 @@ func (s *Service) sideHeadShoots(l *land, e *entity.Entity, m *witherMind, head 
 	}
 	if o := l.ents.ByID(h.target); h.target != 0 {
 		if s.isWitherPrey(l, o) && apart(o.Body.Pos, e.Body.Pos) <= sideHeadReach && s.witherSees(l, e, o) {
-			h.next, h.idle = s.now+40+s.rand.Uint64N(20), 0
+			h.next, h.idle = m.age+40+s.rand.Uint64N(20), 0
 			s.shootSkull(l, e, head, s.skullGoal(o), false)
 			return
 		}
@@ -79,7 +75,7 @@ func (s *Service) sideHeadShoots(l *land, e *entity.Entity, m *witherMind, head 
 	}
 	var list []*entity.Entity
 	l.ents.InBox(entity.Grow(e.Body.Box(), sideHeadSeeks, sideHeadSeeksUp, sideHeadSeeks), func(o *entity.Entity) bool {
-		if s.isWitherPrey(l, o) {
+		if s.witherNotices(l, e, o, sideHeadSeeks) {
 			list = append(list, o)
 		}
 		return true
@@ -109,7 +105,7 @@ func (s *Service) shootSkull(l *land, e *entity.Entity, head int, to geom.Vec3, 
 	from := skullStart(e, head)
 	x := entities.Shot{Kind: s.known.skull, By: e, At: from, Way: minus(to, from), Force: skullForce}
 	if blue {
-		x.Force, x.Dress = blueSkullForce, func(skull *entity.Entity) {
+		x.Dress = func(skull *entity.Entity) {
 			extra(skull).PutBool(blueSkullKey, true)
 			s.paintBlueSkull(skull)
 		}
@@ -123,7 +119,7 @@ func (s *Service) shootSkull(l *land, e *entity.Entity, head int, to geom.Vec3, 
 func (s *Service) paintBlueSkull(e *entity.Entity) {
 	e.Set(s.known.dangerous, true)
 	if x, ok := e.Logic.(*entities.Projectile); ok {
-		x.Push = blueSkullPush
+		x.Drag = entities.BlueDrag
 	}
 }
 
@@ -139,7 +135,7 @@ func (s *Service) runSkulls(l *land) {
 		if !s.here(l, e) {
 			continue
 		}
-		if x, ok := e.Logic.(*entities.Projectile); ok && isBlueSkull(e) && x.Push == skullPush { // so others save it, and plugins make it
+		if x, ok := e.Logic.(*entities.Projectile); ok && isBlueSkull(e) && x.Drag != entities.BlueDrag { // a plugin has just made it blue
 			s.paintBlueSkull(e)
 		}
 		f := l.skulls.mind(e)

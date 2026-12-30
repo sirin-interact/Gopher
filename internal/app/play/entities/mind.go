@@ -23,6 +23,9 @@ type mind struct {
 	refused int32     // one more than its age when it last was not allowed to look for a way
 	toll    int32     // places it looked at for its last way, or would
 	want    steering
+	told    bid       // by its rider
+	tells   bid       // its mount
+	since   uint64    // when it chose way, or stopped
 	origin  geom.Vec3 // where it was when it was looked after last
 	slow    int32     // ticks since then
 
@@ -33,7 +36,8 @@ type mind struct {
 
 	// Whom it has to do with.
 	target entity.ID
-	lost   int32     // ticks since it saw its target
+	lost   int32     // ticks since it saw its target, below 0 when it has not seen it yet
+	called bool      // others have asked it to hunt its target
 	noted  int32     // age at the last hit it has reacted to
 	grudge entity.ID // who hurt it before a hit that makes nobody angry
 	mate   entity.ID
@@ -43,14 +47,20 @@ type mind struct {
 	watch  entity.ID
 	glance geom.Vec3 // direction
 
+	mounts bool // a small zombie that has just appeared, and may ride on a chicken
+	breaks bool // a zombie that goes through closed doors now
+
 	// Seconds and turns that its goals count.
 	watching, calm, courting, retry, rest, chew int32
 	aiming, sighted, strafe                     int32
 	around, back                                bool
 
-	door geom.BlockPos // that it has opened
-	ajar int32         // ticks until it closes that
-	cold int32         // ticks in powder snow of one that it makes into another being
+	stomps stomping
+
+	door     geom.BlockPos // that it has opened
+	ajar     int32         // ticks until it closes that
+	wreck    geom.BlockPos // upper half of the door that it hits
+	battered int32         // ticks since it began to
 
 	rule *rule // of plugins, or nil
 
@@ -112,7 +122,7 @@ func (t *thought) choose(list []goal, running *uint32) {
 		if *running>>i&1 == 0 {
 			continue
 		}
-		if !t.m.mind.rule.allows(&list[i]) || !list[i].stay(t) {
+		if list[i].uses&t.yoke != 0 || !t.m.mind.rule.allows(&list[i]) || !list[i].stay(t) {
 			stop(i)
 			continue
 		}
@@ -124,7 +134,7 @@ func (t *thought) choose(list []goal, running *uint32) {
 	}
 	for i := range list {
 		g := &list[i]
-		if *running>>i&1 != 0 {
+		if *running>>i&1 != 0 || g.uses&t.yoke != 0 {
 			continue
 		}
 		free := t.m.mind.rule.allows(g)
@@ -176,13 +186,16 @@ func (t *thought) odd() bool { return (t.e.Age+int32(t.e.ID))&1 != 0 }
 
 func (t *thought) think() {
 	m := t.m
+	t.reins()
 	t.choose(m.kind.hunts, &m.mind.hunts)
 	t.choose(m.kind.goals, &m.mind.goals)
 	t.follow()
 	if m.kind.act != nil {
 		m.kind.act(t)
 	}
-	t.steer()
+	if !t.follows() {
+		t.steer()
+	}
 	t.turnHead()
 	t.speak()
 }
@@ -206,10 +219,11 @@ func (t *thought) steer() {
 		}
 	case w.hopping:
 		t.gait.ahead, t.gait.pace = float64(speed), speed
-		w.hopping = !b.OnGround && (m.fluids.Water <= 0 || m.fluids.EyesWet)
+		w.hopping = !t.legs().OnGround && (m.fluids.Water <= 0 || m.fluids.EyesWet)
 	case w.on:
 		w.on = false
-		d := geom.Vec3{X: w.to.X - b.Pos.X, Y: w.to.Y - b.Pos.Y, Z: w.to.Z - b.Pos.Z}
+		at := t.legs().Pos
+		d := geom.Vec3{X: w.to.X - at.X, Y: w.to.Y - at.Y, Z: w.to.Z - at.Z}
 		if d.X*d.X+d.Y*d.Y+d.Z*d.Z < leastWay {
 			return
 		}
@@ -223,7 +237,7 @@ func (t *thought) steer() {
 
 // blocked reports whether a being has to jump to get on.
 func (t *thought) blocked(d geom.Vec3) bool {
-	b := t.b
+	b := t.legs()
 	if d.Y > t.m.power(&t.w.s.known).step && d.X*d.X+d.Z*d.Z < float64(max(1, b.Size.Width)) {
 		return true
 	}
@@ -239,8 +253,8 @@ func (t *thought) blocked(d geom.Vec3) bool {
 
 // safe reports whether there is ground where a being goes without looking.
 func (t *thought) safe(g *gait) bool {
-	b := t.b
-	sin, cos := math.Sincos(float64(b.Rot.Yaw) * math.Pi / 180)
+	b := t.legs()
+	sin, cos := math.Sincos(float64(t.b.Rot.Yaw) * math.Pi / 180)
 	at := geom.Vec3{X: b.Pos.X + g.side*cos - g.ahead*sin, Y: b.Pos.Y + 0.5, Z: b.Pos.Z + g.ahead*cos + g.side*sin}
 	return t.w.paths.Stands(blockAt(at))
 }
@@ -310,7 +324,7 @@ func (t *thought) turnHead() {
 func (t *thought) walking() bool { return t.m.mind.at < len(t.m.mind.way) }
 
 func (t *thought) halt() {
-	t.m.mind.way, t.m.mind.at = t.m.mind.way[:0], 0
+	t.m.mind.way, t.m.mind.at, t.m.mind.since = t.m.mind.way[:0], 0, t.w.s.clock
 }
 
 const (
@@ -368,7 +382,7 @@ func (t *thought) sight() float64 { return t.m.power(&t.w.s.known).sight }
 // walker describes how a being gets on.
 func (t *thought) walker() *path.Walker {
 	w := &t.w.who
-	*w = path.Walks(t.b.Size.Width, t.b.Size.Height)
+	*w = path.Walks(t.legs().Size.Width, t.legs().Size.Height)
 	w.Costs, w.Climb = &t.m.kind.costs, max(w.Climb, t.m.power(&t.w.s.known).step)
 	w.Drop = mostDrop
 	if f := t.m.kind.tolls; f != nil {
@@ -378,14 +392,14 @@ func (t *thought) walker() *path.Walker {
 }
 
 // inset is how far the middle of a being is from the corner of the blocks it takes up.
-func (t *thought) inset() float64 { return float64(int32(t.b.Size.Width+1)) / 2 }
+func (t *thought) inset() float64 { return float64(int32(t.legs().Size.Width+1)) / 2 }
 
 // walk looks for a way to a place and starts to follow it. It returns whether the way gets there. Whoever calls it has asked mayLook.
 func (t *thought) walk(to geom.Vec3, pace float64, reach int32) bool {
 	if t.glides(to) {
 		return t.glide(to, pace, reach)
 	}
-	m, b, f := &t.m.mind, t.b, t.w.paths
+	m, b, f := &t.m.mind, t.legs(), t.w.paths
 	if !b.OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 {
 		return false // nobody turns around in the air
 	}
@@ -400,7 +414,7 @@ func (t *thought) walk(to geom.Vec3, pace float64, reach int32) bool {
 	m.way, found = f.Find(m.way, who, from, goal, reach, float32(limit), int(limit*visitsPerBlock))
 	m.toll = int32(f.Looked - before)
 	t.w.toll = m.toll
-	m.origin, m.slow, m.goal, t.looked = b.Pos, 0, to, true
+	m.origin, m.slow, m.goal, m.since, t.looked = b.Pos, 0, to, t.w.s.clock, true
 	return found
 }
 
@@ -412,7 +426,7 @@ func (t *thought) leave(to geom.Vec3, pace float64) bool {
 
 // follow goes on with the way of a being.
 func (t *thought) follow() {
-	m, b := &t.m.mind, t.b
+	m, b := &t.m.mind, t.legs()
 	if !t.walking() {
 		return
 	}
@@ -450,7 +464,7 @@ func (t *thought) place(side, up int32, away *geom.Vec3) (best geom.Vec3, found 
 	if t.free() {
 		return t.openSpot(side, up, away)
 	}
-	m, f, here := &t.m.mind, t.w.paths, blockAt(t.b.Pos)
+	m, f, here := &t.m.mind, t.w.paths, blockAt(t.legs().Pos)
 	most := math.Inf(-1)
 	for range placeTries {
 		d := geom.BlockPos{X: m.dice.spread(side), Y: m.dice.spread(up), Z: m.dice.spread(side)}
@@ -464,6 +478,9 @@ func (t *thought) place(side, up int32, away *geom.Vec3) (best geom.Vec3, found 
 		if t.m.kind.skims && f.Kind(p) == path.Lava {
 			p = f.Surface(p)
 		} else if !f.Stands(p) || t.m.kind.costs[f.Kind(p)] != 0 {
+			continue
+		}
+		if k := t.m.kind; k.keeps != nil && !k.keeps(t.m, middle(p)) {
 			continue
 		}
 		if v := t.likes(p); v > most {

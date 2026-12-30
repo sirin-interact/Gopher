@@ -28,7 +28,8 @@ type dash struct{ left int32 }
 
 const (
 	shortestDash  = 140 // ticks
-	longestDash   = 700
+	longestDash   = 980
+	newerDash     = 700 // since 26.4
 	alwaysDropped = float32(2)
 )
 
@@ -57,7 +58,7 @@ func (s *Entities) harness(p *Player, e *entity.Entity, m *Mob, slot int, st ite
 	if uint8(gear) == BodyArmor || uint8(gear) == Saddle {
 		m.Stays = true
 	}
-	p.use(slot, st) // before anybody hears of it
+	p.use(slot, st) // before plugins hear of it, who may take it out of the hand
 	s.Harness(e, uint8(gear), st.WithCount(1))
 	return true
 }
@@ -73,7 +74,7 @@ func (s *Entities) unharness(p *Player, e *entity.Entity, m *Mob, slot int, st i
 	if len(e.Riders) > 0 {
 		return false
 	}
-	for _, gear := range [...]uint8{Saddle, BodyArmor} {
+	for _, gear := range [...]uint8{BodyArmor, Saddle} {
 		worn := m.Gear[gear]
 		about := s.compoundPart(worn, wornPart)
 		if can, _ := about.Bool("can_be_sheared"); !can || s.env.Spells.Binds(worn) && !p.Abilities.Instabuild {
@@ -105,7 +106,11 @@ func (s *Entities) urge(p *Player, slot int, st item.Stack) bool {
 		return false
 	}
 	about := rods[s.data.Entities[v.Type].Class]
-	m.dash.left = shortestDash + s.rand.Int32N(longestDash-shortestDash+1)
+	longest := int32(longestDash)
+	if s.has("minecraft:frostbite") {
+		longest = newerDash
+	}
+	m.dash.left = shortestDash + s.rand.Int32N(longest-shortestDash+1)
 	if data := s.Types.Of(v.Type, s.data.Entities[v.Type].Class, about.data); data != entity.NoSlot {
 		v.Replace(data, m.dash.left)
 	}
