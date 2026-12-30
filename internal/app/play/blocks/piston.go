@@ -76,7 +76,7 @@ func (l *level) movable(p pos, s state, way face, breaks bool, piston face) bool
 	t := l.b.table
 	info, k := t.Info(s), l.kind(s)
 	switch {
-	case !l.inside(p) || !l.loaded(p):
+	case !l.inside(p) || !l.loaded(p) || !l.ends.Holds(p):
 		return false
 	case t.Any(s, registry.Air):
 		return true
