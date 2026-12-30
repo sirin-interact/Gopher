@@ -50,6 +50,7 @@ class JarScanTest {
     void findsWhoLinksToTheOfficialServer() throws IOException {
         JarScan scan = scan("name: 'New One' # for now\nmain: Main\n", caller(PLAYER));
         assertEquals("New_One", scan.plugin);
+        assertEquals("New", scan("{\n  \"name\": \"New\",\n  \"main\": \"Main\"\n}", caller(PLAYER)).plugin);
         assertTrue(scan.isLinked());
         assertEquals(Set.of("tick()I"), scan.calls);
     }
