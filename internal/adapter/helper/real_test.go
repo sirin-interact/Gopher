@@ -507,6 +507,17 @@ func TestSavedChunksLeaveOurFiles(t *testing.T) {
 	})
 }
 
+// TestNeighboursAreKeptWhenTheEndComesAtOnce closes a world before the game has let go of its last chunk.
+func TestNeighboursAreKeptWhenTheEndComesAtOnce(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		dir, own := e.blank(t), t.TempDir()
+		e.java(t, alone, dir, "Farewell", dir, own)
+		if kept := keptIn(t, own); !kept[geom.ChunkPos{X: 1, Z: 1}] || !kept[geom.ChunkPos{X: 2, Z: 1}] || !kept[geom.ChunkPos{X: 0, Z: 0}] {
+			t.Errorf("%d chunks are kept, but not those that are needed", len(kept))
+		}
+	})
+}
+
 // TestDamagedNeighboursStopNobody has a chunk in the world that nobody can read.
 func TestDamagedNeighboursStopNobody(t *testing.T) {
 	eachEdition(t, func(t *testing.T, e edition) {
