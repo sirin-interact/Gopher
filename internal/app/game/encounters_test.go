@@ -368,6 +368,8 @@ func TestDragonOfEveryVersion(t *testing.T) {
 		if dragon = only(); dragon.UUID != id || r.health(dragon) != left {
 			t.Errorf("a dragon with a health of %v comes back, it had %v", r.health(dragon), left)
 		}
+		// The dragon's own chunk may be back before the rest of the fight.
+		r.until("the bar after rejoining", func() bool { return len(a.bars()) == 1 })
 		r.until("the end of the dragon", func() bool {
 			if r.health(dragon) > 1 {
 				hit(dragon)
