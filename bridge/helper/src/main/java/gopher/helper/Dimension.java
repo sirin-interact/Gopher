@@ -229,6 +229,11 @@ final class Dimension implements Source {
         return (Integer) call(map, "size");
     }
 
+    /** Reports whether the game has let go of all chunks. It saves one only when nobody works on it or its neighbours any more. */
+    boolean isEmpty() {
+        return size() == 0 && ((Map<?, ?>) get(map, "pendingUnloads")).isEmpty();
+    }
+
     private void release(Wanted chunk) throws IOException {
         wanted.remove(key(chunk.x, chunk.z));
         if (!chunk.finished.isCompletedExceptionally()) {

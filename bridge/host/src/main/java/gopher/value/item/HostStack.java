@@ -62,6 +62,11 @@ public final class HostStack extends CraftItemStack {
         this.onChange = onChange;
     }
 
+    /** Whether it stands for a place in the core, which hears of every change. */
+    public boolean isMirror() {
+        return onChange != null;
+    }
+
     /** The other form of this stack, or null. */
     public Twin twin() {
         return twin;
