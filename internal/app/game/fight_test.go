@@ -712,6 +712,9 @@ func TestFriendsOfEveryVersion(t *testing.T) {
 				t.Errorf("Alice has %d wheat left, the plugins heard of %+v", st.Count, *births)
 			}
 		})
+		for _, cow := range r.of("minecraft:cow") { // one of them could take the arrow at the end
+			r.do(func() { r.entities.Kill(cow) })
+		}
 		r.must("clear Alice")
 
 		// A farmer trades.
@@ -787,8 +790,8 @@ func TestFriendsOfEveryVersion(t *testing.T) {
 			r.entities.Kill(boats[0])
 		})
 
-		// A dispenser shoots at a pig.
-		pig := r.put("minecraft:pig", geom.Vec3{X: 1.5, Y: 4, Z: 6.5})
+		// A dispenser shoots at a pig, which is so near that no arrow falls to the ground before it.
+		pig := r.put("minecraft:pig", geom.Vec3{X: 1.5, Y: 4, Z: 4.5})
 		r.do(func() { pig.Still = true }) // it would walk out of the way
 		r.must("setblock 1 4 1 minecraft:dispenser[facing=south]{Items:[{Slot:0b,id:\"minecraft:arrow\",count:5}]}")
 		r.must("setblock 2 4 1 minecraft:redstone_block")
