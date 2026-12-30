@@ -3,12 +3,11 @@ package blocks
 import (
 	"slices"
 
-	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -19,17 +18,21 @@ const (
 	omenHangs  = 60  // ticks at least, and at most twice as long
 	omenWarns  = 36  // ticks before it falls
 	omenHeight = 2   // blocks above a head at least, and up to three more
-	mostOmens  = 64  // in a level
+	mostOmens  = 64  // that trials have hung in a level
 
-	shoots = "shoot_projectile"
+	savedOmen = "spawn_item_after_ticks"
 )
 
-// omen is an item that hangs in the air until it falls.
-type omen struct {
-	id    entity.ID
-	stack item.Stack
-	falls int64
+// Omen is the logic of an item that hangs in the air until it falls.
+type Omen struct {
+	After int64 // ticks
+
+	waited int64 // since it appeared or was loaded
+	trial  bool  // an ominous trial has hung it
 }
+
+// Save writes the logic into the saved form of its entity.
+func (o *Omen) Save(into *nbt.Compound) { into.Put(savedOmen, o.After) }
 
 // hangOmen puts an item above somebody who takes part in an ominous trial.
 func (l *level) hangOmen(p pos, s state, d *trial, c *contest) {
@@ -40,7 +43,7 @@ func (l *level) hangOmen(p pos, s state, d *trial, c *contest) {
 			near = append(near, e)
 		}
 	}
-	if len(stacks) == 0 || len(near) == 0 || len(l.omens) >= mostOmens {
+	if len(stacks) == 0 || len(near) == 0 || l.hanging() >= mostOmens {
 		return
 	}
 	below := near[l.b.rand.IntN(len(near))]
@@ -53,44 +56,33 @@ func (l *level) hangOmen(p pos, s state, d *trial, c *contest) {
 		at.Y++
 	}
 	stack := stacks[l.b.rand.IntN(len(stacks))]
-	if e := l.b.env.Beings.Hang(l.Level, block.Middle(at), stack); e != nil {
-		l.omens = append(l.omens, omen{e.ID, stack, l.world.Time + int64(omenHangs+l.b.rand.IntN(omenHangs))})
-	}
-}
-
-func (b *Blocks) runOmens(*tick.Tick) {
-	b.each(func(l *level) {
-		l.omens = slices.DeleteFunc(l.omens, func(o omen) bool {
-			e := l.Ents.ByID(o.id)
-			if e == nil {
-				return true
-			}
-			switch left := o.falls - l.world.Time; {
-			case left > 0:
-				if left == omenWarns {
-					l.soundAt(e.Body.Pos, b.soundNamed("minecraft:block.trial_spawner.about_to_spawn_item"), 1, 1, 0)
-				}
-				return false
-			default:
-				at := e.Body.Pos
-				b.env.Beings.Dismiss(e)
-				l.comeDown(at, o.stack)
-				l.soundAt(at, b.soundNamed("minecraft:block.trial_spawner.spawn_item"), 1, 1, 0)
-			}
-			return true
-		})
-	})
-}
-
-// comeDown shoots what can be shot to the ground and drops everything else.
-func (l *level) comeDown(at geom.Vec3, s item.Stack) {
-	p := block.At(at)
-	if how := l.b.dispenses(s); slices.Contains(how.Kinds, shoots) {
-		if left, ok := l.b.env.Beings.Dispense(l.place(block.Next(p, geom.Up), block.Air), geom.Down, shoots, s, how); ok && empty(left) {
-			return
-		} else if ok {
-			s = left
+	if e := l.b.env.Beings.Hang(l.Level, block.Middle(at), stack, int64(omenHangs+l.b.rand.IntN(omenHangs))); e != nil {
+		l.b.Track(l.Level, e)
+		if o, ok := e.Logic.(*Omen); ok {
+			o.trial = true
 		}
 	}
-	l.b.env.Beings.Throw(l.Level, at, geom.Vec3{}, s)
+}
+
+func (l *level) hanging() (n int) {
+	for _, e := range l.bodies {
+		if o, ok := e.Logic.(*Omen); ok && o.trial && e.Removed == entity.Alive {
+			n++
+		}
+	}
+	return n
+}
+
+func (l *level) runOmen(e being, o *Omen) {
+	o.waited++
+	if o.waited < o.After {
+		if o.After-o.waited == omenWarns {
+			l.soundFrom(neutralSounds, block.Middle(block.At(e.Body.Pos)), l.b.soundNamed("minecraft:block.trial_spawner.about_to_spawn_item"), 1, 1, 0)
+		}
+		return
+	}
+	if l.b.env.Beings.LetGo(e, l.b.dispenses) {
+		l.happen(block.At(e.Body.Pos), "PARTICLES_TRIAL_SPAWNER_SPAWN_ITEM", 1, 0) // clients make the sound of it
+	}
+	l.b.env.Beings.Dismiss(e)
 }

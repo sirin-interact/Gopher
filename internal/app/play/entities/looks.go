@@ -404,7 +404,7 @@ var allLooks = []look{
 	{"EndCrystal", "DATA_BEAM_TARGET", "beam_target", spot},
 	{"EndCrystal", "DATA_SHOW_BOTTOM", "ShowBottom", unless},
 	{"Mannequin", "DATA_IMMOVABLE", "immovable", flag},
-	{"Mannequin", "DATA_PROFILE", "profile", form{same, same}},
+	{"Mannequin", "DATA_PROFILE", "profile", form{profiled, same}},
 	{"Mannequin", "DATA_DESCRIPTION", "description", form{func(_ *Entities, v any) any { return &text.Text{Value: v} }, func(_ *Entities, v any) any {
 		if t, _ := v.(*text.Text); t != nil {
 			return t.Value

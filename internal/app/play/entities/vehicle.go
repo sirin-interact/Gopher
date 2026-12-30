@@ -86,7 +86,7 @@ func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, strength float6
 			h.bumps.met = append(h.bumps.met, o.ID)
 			return len(h.bumps.met) < mostShoving
 		}
-		if m, ok := o.Logic.(*Mob); ok && takes && h.taking == 0 && o.Vehicle == 0 && len(o.Riders) == 0 && o.Body.Size.Width < b.Size.Width && w.s.seats(e, o, m) {
+		if m := bodyOf(o); m != nil && takes && h.taking == 0 && o.Vehicle == 0 && len(o.Riders) == 0 && o.Body.Size.Width < b.Size.Width && w.s.seats(e, o, m) {
 			h.taking = o.ID
 			return true
 		}
@@ -101,7 +101,7 @@ func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, strength float6
 
 // seats reports whether a vessel takes a mob along that it meets.
 func (s *Entities) seats(vessel, o *entity.Entity, m *Mob) bool {
-	if m.kind == nil || m.kind.loner {
+	if m.kind == nil || m.kind.loner || m.kind.lifeless && s.immovable(o) {
 		return false
 	}
 	if _, ok := vessel.Logic.(*Cart); ok {

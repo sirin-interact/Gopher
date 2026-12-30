@@ -14,6 +14,7 @@ import gopher.gen.Loc;
 import gopher.gen.Num;
 import gopher.link.TestRegion;
 import gopher.live.entity.EntityKinds;
+import gopher.live.world.HostWorld;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
@@ -98,6 +99,26 @@ final class EntityChecks {
             TestRegion.latency(Live.region(), id, -1);
         }
         same(25, alice.getPing());
+    }
+
+    public static void theWorldOfAPlayerCanChangeDuringAHandler() {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        HostWorld home = (HostWorld) world();
+        HostWorld nether = (HostWorld) Bukkit.getWorld("world_nether");
+        try {
+            TestRegion.playerWorld(Live.region(), id, nether.id());
+            List<Integer> calls = core.record();
+            same(nether, alice.getWorld());
+            TestRegion.playerWorld(Live.region(), id, home.id());
+            same(home, alice.getWorld());
+            same(List.of(), calls);
+            TestRegion.playerWorld(Live.region(), id, Integer.MAX_VALUE);
+            same(home, alice.getWorld());
+        } finally {
+            TestRegion.playerWorld(Live.region(), id, -1);
+        }
+        same(home, alice.getWorld());
     }
 
     public static void oneObjectStandsForOneEntity() {
