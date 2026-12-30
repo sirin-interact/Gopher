@@ -358,7 +358,7 @@ func (o ops) EntitySetAttribute(id, attribute int32, base float64) error {
 }
 
 func (o ops) EntityPDC(id int32) (any, error) {
-	e, err := o.api.entity(id)
+	e, err := o.api.look(id)
 	if err != nil {
 		return nil, err
 	}
@@ -369,7 +369,7 @@ func (o ops) EntityPDC(id int32) (any, error) {
 }
 
 func (o ops) EntitySetPDC(id int32, data any) error {
-	e, err := o.api.entity(id)
+	e, err := o.api.look(id)
 	if err != nil {
 		return err
 	}

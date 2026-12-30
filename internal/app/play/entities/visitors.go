@@ -48,9 +48,12 @@ func (s *Entities) hurryVisitors() {
 	}
 }
 
-// visited reports whether visitors know a level. They only come to worlds of the kind of the overworld.
+// visited reports whether visitors know a level. They come to the overworld, whatever kind a datapack gives it, and to worlds of its usual kind.
 func (s *Entities) visited(l *tick.Level) bool {
-	return l.Dim.Type == s.data.ID("minecraft:dimension_type", "minecraft:overworld") && (s.env.Visited == nil || s.env.Visited(l))
+	if s.env.Visited != nil && !s.env.Visited(l) {
+		return false
+	}
+	return l.Dim.Key == "minecraft:overworld" || l.Dim.Type == s.data.ID("minecraft:dimension_type", "minecraft:overworld")
 }
 
 // tickVisitors lets phantoms, wandering traders, patrols, cats and sieges come.

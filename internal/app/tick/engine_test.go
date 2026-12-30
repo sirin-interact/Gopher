@@ -612,12 +612,12 @@ func TestTickTimesOfCompletedTicks(t *testing.T) {
 		t.Fatalf("got %d samples", len(times))
 	}
 	for i, d := range times {
-		if want := int64(longWindow + 7 - i); d != want {
+		if want := int64(longWindow + 8 - shortWindow + i); d != want {
 			t.Fatalf("sample %d: got %d, want %d", i, d, want)
 		}
 	}
 	times[0] = -1
-	if e.TickTimes()[0] != longWindow+7 {
+	if e.TickTimes()[0] != longWindow+8-shortWindow {
 		t.Error("the caller changed the samples")
 	}
 }

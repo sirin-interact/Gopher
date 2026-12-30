@@ -1094,6 +1094,13 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         return data;
     }
 
+    /** The holder has only now got what is stored of it. Who looked before saw nothing, and must not overwrite it later. */
+    protected final synchronized void addStoredData() {
+        if (data != null) {
+            data.putAll(storedData());
+        }
+    }
+
     private Compound storedData() {
         byte[] stored = ask(Live.core()::entityPdc);
         return stored == null ? Compound.EMPTY : (Compound) NbtReader.network(stored);

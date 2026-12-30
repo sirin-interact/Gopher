@@ -212,6 +212,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     HostPlayer arrive(PlayerInfo info) {
         this.info = info;
         describe(info.base(), EntityType.PLAYER);
+        addStoredData();
         return this;
     }
 
