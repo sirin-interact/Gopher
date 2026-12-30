@@ -5,6 +5,7 @@ import static gopher.helper.Reflect.callStatic;
 import static gopher.helper.Reflect.construct;
 import static gopher.helper.Reflect.game;
 import static gopher.helper.Reflect.getStatic;
+import static gopher.helper.Reflect.type;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -18,6 +19,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,19 +32,31 @@ final class Painter {
     static final byte FEATURE = 0;
     static final byte STRUCTURE = 1;
 
-    /** What a jigsaw starts with is given by its target, and how far it goes by its depth. Other things have neither. */
-    record Order(byte kind, String name, int x, int y, int z, long seed, String target, int depth, boolean keeps) {
+    /**
+     * What a jigsaw starts with is given by its target, and how far it goes by its depth. Other things have neither.
+     *
+     * @param written the definition of a feature that has no name, or nothing
+     */
+    record Order(byte kind, String name, int x, int y, int z, long seed, String target, int depth, boolean keeps, byte[] written) {
     }
 
     private static final byte FAILED = 0;
     private static final byte PAINTED = 1;
     private static final byte UNLOADED = 2;
+    private static final byte MISREAD = 3;
     private static final int SIDE = 16;
     private static final int REACH = 80; // blocks that a jigsaw may be away from its start
     private static final int EVERYBODY = 3; // flags of a change
 
     /** The chunk is not on the disk, or not finished. */
     private static final class Unsaved extends RuntimeException {
+    }
+
+    /** What the game has against a definition. */
+    private static final class Misread extends RuntimeException {
+        Misread(String why) {
+            super(why);
+        }
     }
 
     private record Copy(Object chunk, Object[] before) {
@@ -88,6 +102,11 @@ final class Painter {
             };
         } catch (Unsaved e) {
             return new byte[]{UNLOADED};
+        } catch (Misread e) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            out.write(MISREAD);
+            out.writeBytes(e.getMessage().getBytes(StandardCharsets.UTF_8));
+            return out.toByteArray();
         }
         return done ? changes() : new byte[]{FAILED};
     }
@@ -117,8 +136,29 @@ final class Painter {
     }
 
     private boolean feature() {
-        Object feature = call(registry("CONFIGURED_FEATURE", "FEATURE"), "getValue", name(order.name));
+        Object feature = order.written.length > 0 ? written() : call(registry("CONFIGURED_FEATURE", "FEATURE"), "getValue", name(order.name));
         return feature != null && (Boolean) call(feature, "place", region, generator(), random, position(order.x, order.y, order.z));
+    }
+
+    /** Reads the definition with the codec that also writes features with a name as compounds. */
+    private Object written() {
+        Object nbt = getStatic(game("nbt.NbtOps"), "INSTANCE");
+        Object ops = callStatic(game("resources.RegistryOps"), "create", nbt, registries);
+        Object definition = Nbt.read(order.written);
+        Object known = call(registry("FEATURE"), "getValue", name("oak"));
+        for (Object codec : Reflect.constants(known.getClass(), type("com.mojang.serialization.Codec"))) {
+            Object example;
+            try {
+                example = ((Optional<?>) call(call(codec, "encodeStart", ops, known), "result")).orElse(null);
+            } catch (ClassCastException e) { // it is for something else
+                continue;
+            }
+            if (definition.getClass().isInstance(example)) {
+                Object read = call(codec, "parse", ops, definition);
+                return ((Optional<?>) call(read, "result")).orElseThrow(() -> new Misread((String) call(((Optional<?>) call(read, "error")).orElseThrow(), "message")));
+            }
+        }
+        throw new Reflect.Missing("a codec for features");
     }
 
     /** Puts what the game needs to plan something where its parameters want it, because versions have different ones. */

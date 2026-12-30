@@ -243,6 +243,31 @@ final class Reflect {
         return read(field(owner, name), target);
     }
 
+    /** Returns the constants of a type that a class and what it extends have. */
+    static List<Object> constants(Class<?> owner, Class<?> type) {
+        List<Object> found = new ArrayList<>();
+        Set<Class<?>> seen = new HashSet<>();
+        for (Class<?> c = owner; c != null; c = c.getSuperclass()) {
+            constants(c, type, found, seen);
+        }
+        return found;
+    }
+
+    private static void constants(Class<?> owner, Class<?> type, List<Object> found, Set<Class<?>> seen) {
+        if (!seen.add(owner)) {
+            return;
+        }
+        for (Field f : owner.getDeclaredFields()) {
+            if (Modifier.isStatic(f.getModifiers()) && type.isAssignableFrom(f.getType())) {
+                f.setAccessible(true);
+                found.add(read(f, null));
+            }
+        }
+        for (Class<?> parent : owner.getInterfaces()) {
+            constants(parent, type, found, seen);
+        }
+    }
+
     static Object getStatic(Class<?> owner, String name) {
         return read(field(owner, name), null);
     }

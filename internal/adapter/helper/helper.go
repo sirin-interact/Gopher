@@ -384,10 +384,14 @@ func (h *Helper) Paint(ctx context.Context, d *world.Dimension, o port.Painting)
 		keeps = 1
 	}
 	request = append(binary.BigEndian.AppendUint32(request, uint32(o.Depth)), keeps)
+	if o.Written != nil {
+		request = nbt.Encode(request, "", o.Written)
+	}
 	const (
 		failed = iota
 		done
 		unloaded
+		misread
 	)
 	err = h.ask(ctx, paint, request, func(_ context.Context, _ *session, answer []byte) error {
 		if len(answer) == 0 {
@@ -398,6 +402,8 @@ func (h *Helper) Paint(ctx context.Context, d *world.Dimension, o port.Painting)
 			return nil
 		case unloaded:
 			return port.ErrUnsaved
+		case misread:
+			return port.ErrWritten(answer[1:])
 		}
 		r := reader{b: answer[1:]}
 		n := int(r.u32())
