@@ -21,6 +21,9 @@ public class ModuleLoader extends URLClassLoader {
     private static final ClassHierarchyResolver KNOWN = ClassHierarchyResolver.defaultResolver()
             .orElse(ClassHierarchyResolver.ofResourceParsing(ModuleLoader.class.getClassLoader()));
 
+    /** Whether its classes could call what stands in for a part of the server. Some plugins keep libraries away from everything else. */
+    private volatile Boolean seesBridge;
+
     public ModuleLoader(URL[] files) {
         super(files);
     }
@@ -41,6 +44,20 @@ public class ModuleLoader extends URLClassLoader {
         super(name, files, parent, handlers);
     }
 
+    private boolean seesBridge() {
+        Boolean known = seesBridge;
+        if (known == null) {
+            ClassLoader parent = getParent();
+            try {
+                known = parent != null && parent.loadClass(Reflections.class.getName()) == Reflections.class;
+            } catch (ClassNotFoundException e) {
+                known = false;
+            }
+            seesBridge = known;
+        }
+        return known;
+    }
+
     /** Whether anything may have to change in the class. */
     protected boolean concerns(String name) {
         return true;
@@ -58,7 +75,7 @@ public class ModuleLoader extends URLClassLoader {
 
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
-        if (!concerns(name)) {
+        if (!seesBridge() || !concerns(name)) {
             return super.findClass(name);
         }
         URL file = findResource(name.replace('.', '/') + ".class");

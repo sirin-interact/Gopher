@@ -257,6 +257,21 @@ class RelinkerTest {
         }
     }
 
+    /** Drivers for databases often are in a loader of their own that only knows Java. */
+    @Test
+    void librariesThatAreKeptApartStayAsTheyAre() throws IOException, ReflectiveOperationException {
+        ClassDesc field = ClassDesc.of("java.lang.reflect.Field");
+        Path place = Files.createDirectories(folder.resolve("apart/part")).getParent();
+        Files.write(place.resolve("part/Driver.class"), ClassFile.of().build(ClassDesc.of("part.Driver"), type -> type
+                .withFlags(ClassFile.ACC_PUBLIC).withMethodBody("reflect", MethodTypeDesc.of(ConstantDescs.CD_Object, field, ConstantDescs.CD_Object),
+                        ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code -> code.aload(0).aload(1)
+                                .invokevirtual(field, "get", MethodTypeDesc.of(ConstantDescs.CD_Object, ConstantDescs.CD_Object)).areturn())));
+        try (URLClassLoader apart = new ModuleLoader(new URL[] {place.toUri().toURL()}, ClassLoader.getPlatformClassLoader())) {
+            Method reflect = apart.loadClass("part.Driver").getMethod("reflect", Field.class, Object.class);
+            assertEquals(Integer.MAX_VALUE, reflect.invoke(null, Integer.class.getField("MAX_VALUE"), null));
+        }
+    }
+
     /** Some plugins delete the jars of their libraries while they still use them. */
     @Test
     @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Windows does not delete open files")
