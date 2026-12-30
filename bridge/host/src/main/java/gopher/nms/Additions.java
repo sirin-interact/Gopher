@@ -137,6 +137,12 @@ public final class Additions {
         call(entity, "push", x, y, z);
     }
 
+    public static void enter(Object player, Object level) {
+        if (level != null) {
+            call(player, "setServerLevel", level);
+        }
+    }
+
     /** All values, also those that nobody has changed. */
     public static List<Object> allValues(Object data) {
         List<Object> values = new ArrayList<>();

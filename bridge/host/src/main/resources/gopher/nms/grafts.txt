@@ -455,6 +455,7 @@ void closeContainer() = Menus.close
 void closeContainer(org.bukkit.event.inventory.InventoryCloseEvent$Reason) = Menus.close
 void doCloseContainer() = Menus.close
 CraftPlayer getBukkitEntity() = Handles.entityOf
+void spawnIn(net.minecraft.server.level.ServerLevel) = Additions.enter
 
 in CraftServer
 DedicatedServer console
