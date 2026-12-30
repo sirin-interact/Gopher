@@ -365,8 +365,13 @@ func (s *Entities) sulfurSwallows(e *entity.Entity, m *Mob, st item.Stack) {
 	m.Nature.show(s, e)
 	s.play(e, "minecraft:entity.sulfur_cube.absorb", 1, 1, true)
 	if was.Count > 0 {
-		s.shed(e, s.Level(e), s.mouth(e), s.scattered(), was)
+		s.shed(e, s.Level(e), sulfurTop(e), s.hopping(), was)
 	}
+}
+
+// sulfurTop is where the block of a cube comes out.
+func sulfurTop(e *entity.Entity) geom.Vec3 {
+	return plus(e.Body.Pos, geom.Vec3{Y: float64(e.Body.Size.Height)})
 }
 
 // sulfurSpits takes the block out of a cube.
@@ -395,7 +400,7 @@ func sulfurSheared(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool {
 	x.show(s, e)
 	s.play(e, "minecraft:entity.sulfur_cube.eject", 1, 1, true)
 	for _, st := range by.Drops {
-		s.shed(e, r.Level, s.mouth(e), s.scattered(), st)
+		s.shed(e, r.Level, sulfurTop(e), s.hopping(), st)
 	}
 	return true
 }
