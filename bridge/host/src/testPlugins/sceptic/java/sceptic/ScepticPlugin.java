@@ -382,6 +382,10 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
             all.add(() -> compare(kind + " number " + what, () -> number(entity, what), () -> trueNumber(entity, what)));
         }
         all.add(() -> compare(kind + " info", () -> Truth.invoke(entity, "info"), () -> Truth.ask("entityInfo", entity.getEntityId())));
+        all.add(() -> compare(kind + " place", () -> Truth.invoke(entity, "place"), () -> {
+            Object info = Truth.ask("entityInfo", entity.getEntityId());
+            return Truth.isRefusal(info) ? info : Truth.invoke(info, "at");
+        }));
         all.add(() -> compare(kind + " data", () -> Truth.invoke(entity.getPersistentDataContainer(), "toNbt"), () -> trueData(entity)));
         all.add(() -> compare(kind + " world", () -> entity.getWorld() == null ? "none" : entity.getWorld().getName(), () -> {
             Object info = Truth.ask("entityInfo", entity.getEntityId());
