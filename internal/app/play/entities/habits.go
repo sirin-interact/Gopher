@@ -1,0 +1,69 @@
+package entities
+
+import (
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+// Habits is the part of a Listener that is asked about what mobs do in ways of their own.
+type Habits interface {
+	// Bartering is asked before a piglin pays. It may change what the piglin throws.
+	Bartering(e *entity.Entity, paid item.Stack, got *[]item.Stack) bool
+	// Vaulting is asked before the mount of a player jumps or dashes, with a share of its strength.
+	Vaulting(e *entity.Entity, share float32) bool
+	// Hiding is asked before a being disappears in a block, such as a bee in its hive.
+	Hiding(e *entity.Entity, at geom.BlockPos) bool
+	// Casting is asked before an illager casts a spell, which has the number that clients know.
+	Casting(e *entity.Entity, spell uint8) bool
+	// Raging is asked before a zombified piglin gets angry at somebody for some ticks.
+	Raging(e, target *entity.Entity, ticks *int32) bool
+	// Fuming is asked before a warden is angrier or less angry at somebody.
+	Fuming(e, target *entity.Entity, was int32, now *int32) bool
+	// Roosting is asked before a bat falls asleep or wakes up.
+	Roosting(e *entity.Entity, on bool) bool
+	// Shivering is asked before a strider gets cold or warm.
+	Shivering(e *entity.Entity, on bool) bool
+	// Phasing is asked before a dragon does something else. It may choose another phase.
+	Phasing(e *entity.Entity, was uint8, now *uint8) bool
+}
+
+func (Quiet) Bartering(*entity.Entity, item.Stack, *[]item.Stack) bool { return true }
+func (Quiet) Vaulting(*entity.Entity, float32) bool                    { return true }
+func (Quiet) Hiding(*entity.Entity, geom.BlockPos) bool                { return true }
+func (Quiet) Casting(*entity.Entity, uint8) bool                       { return true }
+func (Quiet) Raging(_, _ *entity.Entity, _ *int32) bool                { return true }
+func (Quiet) Fuming(_, _ *entity.Entity, _ int32, _ *int32) bool       { return true }
+func (Quiet) Roosting(*entity.Entity, bool) bool                       { return true }
+func (Quiet) Shivering(*entity.Entity, bool) bool                      { return true }
+func (Quiet) Phasing(*entity.Entity, uint8, *uint8) bool               { return true }
+
+const savedTamed = "Gopher.Tame" // files of the game only know an owner
+
+// Heed lets a pet sit, get up, be tame or wild again, as somebody has just set it in its flags.
+func (s *Entities) Heed(e *entity.Entity) {
+	m, ok := e.Logic.(*Mob)
+	slot := s.petFlags(e)
+	if !ok || slot == entity.NoSlot {
+		return
+	}
+	x, ok := m.Nature.(pet)
+	if !ok {
+		return
+	}
+	p := x.pet()
+	if e.Extra == nil {
+		e.Extra = nbt.NewCompound()
+	}
+	if p.tamed = e.Flag(slot, belonging) && !p.owned(); p.tamed {
+		e.Extra.PutBool(savedTamed, true)
+	} else {
+		e.Extra.Delete(savedTamed)
+	}
+	if _, ok := m.Nature.(petOwn); ok {
+		petAdopts(s, e, m, nil)
+	} else {
+		obeysFlags(s, e, m, nil)
+	}
+}

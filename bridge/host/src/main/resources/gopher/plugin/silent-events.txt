@@ -43,7 +43,6 @@ io.papermc.paper.event.entity.PufferFishStateChangeEvent
 io.papermc.paper.event.entity.ShulkerDuplicateEvent
 io.papermc.paper.event.entity.SulfurCubeSwallowItemEvent
 io.papermc.paper.event.entity.TameableDeathMessageEvent
-io.papermc.paper.event.entity.WardenAngerChangeEvent
 io.papermc.paper.event.entity.WaterBottleSplashEvent
 io.papermc.paper.event.inventory.PrepareHopperTransferEvent
 io.papermc.paper.event.inventory.TradeResultUpdateEvent
@@ -51,17 +50,8 @@ io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent
 io.papermc.paper.event.server.AsyncServerDataFixerRemoveBlockEntityEvent
 io.papermc.paper.event.world.StructuresLocateEvent
 org.bukkit.event.block.BellResonateEvent
-org.bukkit.event.entity.BatToggleSleepEvent
-org.bukkit.event.entity.EnderDragonChangePhaseEvent
 org.bukkit.event.entity.EntityBreakDoorEvent
 org.bukkit.event.entity.EntityCreatePortalEvent
-org.bukkit.event.entity.EntityEnterBlockEvent
-org.bukkit.event.entity.EntitySpellCastEvent
-org.bukkit.event.entity.EntityTameEvent
-org.bukkit.event.entity.HorseJumpEvent
-org.bukkit.event.entity.PigZombieAngerEvent
-org.bukkit.event.entity.PiglinBarterEvent
-org.bukkit.event.entity.StriderTemperatureChangeEvent
 org.bukkit.event.inventory.HopperInventorySearchEvent
 org.bukkit.event.raid.RaidFinishEvent
 org.bukkit.event.raid.RaidSpawnWaveEvent

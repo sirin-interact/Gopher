@@ -14,7 +14,12 @@ import (
 
 // wild is what the animals and monsters need from the rest of the game.
 func (g *Game) wild() entities.Wild {
+	var taming func(*entity.Entity, *entities.Player) bool
+	if g.api != nil {
+		taming = g.api.Taming
+	}
 	return entities.Wild{
+		Taming:  taming,
 		Clock:   timepiece{Game: g}.GameTime,
 		Rested:  func(p *entities.Player) int64 { return int64(g.statistic(p, custom, sinceRest)) },
 		Sea:     func(l *tick.Level) int32 { return g.seaLevel(g.land(l)) },

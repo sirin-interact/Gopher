@@ -261,6 +261,16 @@ const (
 	KindVillagerOffer           Kind = 500
 	KindVillagerJob             Kind = 501
 	KindDigStage                Kind = 510
+	KindTame                    Kind = 520
+	KindBarter                  Kind = 521
+	KindMountJump               Kind = 522
+	KindGoesInside              Kind = 523
+	KindSpellCast               Kind = 524
+	KindPiglinRage              Kind = 525
+	KindWardenRage              Kind = 526
+	KindBatSleeps               Kind = 527
+	KindStriderShivers          Kind = 528
+	KindDragonPhase             Kind = 529
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -2872,3 +2882,89 @@ type DigStage struct { // event 510
 }
 
 func (*DigStage) Kind() Kind { return KindDigStage }
+
+type Tame struct { // event 520
+	Cancel
+	ID int32
+	By int32
+}
+
+func (*Tame) Kind() Kind { return KindTame }
+
+type Barter struct { // event 521
+	Cancel
+	ID    int32
+	It    item.Stack
+	Items []item.Stack // mut
+}
+
+func (*Barter) Kind() Kind { return KindBarter }
+
+type MountJump struct { // event 522
+	Cancel
+	ID    int32
+	Power float32
+}
+
+func (*MountJump) Kind() Kind { return KindMountJump }
+
+type GoesInside struct { // event 523
+	Cancel
+	ID    int32
+	W     int32
+	Block geom.BlockPos
+}
+
+func (*GoesInside) Kind() Kind { return KindGoesInside }
+
+type SpellCast struct { // event 524
+	Cancel
+	ID    int32
+	Spell uint8
+}
+
+func (*SpellCast) Kind() Kind { return KindSpellCast }
+
+type PiglinRage struct { // event 525
+	Cancel
+	ID     int32
+	Target int32
+	Ticks  int32 // mut
+}
+
+func (*PiglinRage) Kind() Kind { return KindPiglinRage }
+
+type WardenRage struct { // event 526
+	Cancel
+	ID     int32
+	Target int32
+	Was    int32
+	Now    int32 // mut
+}
+
+func (*WardenRage) Kind() Kind { return KindWardenRage }
+
+type BatSleeps struct { // event 527
+	Cancel
+	ID int32
+	On bool
+}
+
+func (*BatSleeps) Kind() Kind { return KindBatSleeps }
+
+type StriderShivers struct { // event 528
+	Cancel
+	ID int32
+	On bool
+}
+
+func (*StriderShivers) Kind() Kind { return KindStriderShivers }
+
+type DragonPhase struct { // event 529
+	Cancel
+	ID  int32
+	Was uint8
+	Now uint8 // mut
+}
+
+func (*DragonPhase) Kind() Kind { return KindDragonPhase }

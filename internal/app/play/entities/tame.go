@@ -13,6 +13,7 @@ type Tame struct {
 	Owner entity.UUID // zero for nobody
 	Sits  bool        // is told to
 
+	tamed bool      // although nobody owns it, which only plugins can do
 	owner entity.ID // of the last look
 	heard int32     // age of its owner at the last hit it has reacted to
 	shown int8      // bits that were set last
@@ -42,6 +43,7 @@ func (x *Tame) load(c *nbt.Compound) {
 	v, _ := c.Get("Owner")
 	x.Owner, _ = uuidOf(v)
 	x.Sits, _ = c.Bool("Sitting")
+	x.tamed, _ = c.Bool(savedTamed)
 }
 
 func (x *Tame) save(c *nbt.Compound) {
@@ -55,6 +57,9 @@ func (x *Tame) show(s *Entities, e *entity.Entity) {
 	x.shown = 0
 	if x.Sits {
 		x.shown |= sitting
+	}
+	if x.tamed {
+		x.shown |= belonging
 	}
 	var by any
 	if x.owned() {

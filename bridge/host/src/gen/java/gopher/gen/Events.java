@@ -262,6 +262,16 @@ public final class Events {
             case 500 -> new VillagerOffer(in);
             case 501 -> new VillagerJob(in);
             case 510 -> new DigStage(in);
+            case 520 -> new Tame(in);
+            case 521 -> new Barter(in);
+            case 522 -> new MountJump(in);
+            case 523 -> new GoesInside(in);
+            case 524 -> new SpellCast(in);
+            case 525 -> new PiglinRage(in);
+            case 526 -> new WardenRage(in);
+            case 527 -> new BatSleeps(in);
+            case 528 -> new StriderShivers(in);
+            case 529 -> new DragonPhase(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -11601,6 +11611,314 @@ public final class Events {
 
         @Override
         void body(Out out) {
+        }
+    }
+
+    public static final class Tame extends Event {
+        public static final int NUMBER = 520;
+        private final int id;
+        private final int by;
+
+        Tame(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.by = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int by() {
+            return this.by;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class Barter extends Event {
+        public static final int NUMBER = 521;
+        private final int id;
+        private final Item it;
+        private List<Item> items;
+
+        Barter(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.it = in.item();
+            this.items = in.list(In::item);
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public List<Item> items() {
+            return this.items;
+        }
+
+        public void items(List<Item> v) {
+            this.items = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.list(this.items, Out::item);
+            }
+        }
+    }
+
+    public static final class MountJump extends Event {
+        public static final int NUMBER = 522;
+        private final int id;
+        private final float power;
+
+        MountJump(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.power = in.f32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public float power() {
+            return this.power;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class GoesInside extends Event {
+        public static final int NUMBER = 523;
+        private final int id;
+        private final int w;
+        private final Pos block;
+
+        GoesInside(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.w = in.i32();
+            this.block = in.pos();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class SpellCast extends Event {
+        public static final int NUMBER = 524;
+        private final int id;
+        private final int spell;
+
+        SpellCast(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.spell = in.u8();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int spell() {
+            return this.spell;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class PiglinRage extends Event {
+        public static final int NUMBER = 525;
+        private final int id;
+        private final int target;
+        private int ticks;
+
+        PiglinRage(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.target = in.i32();
+            this.ticks = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int target() {
+            return this.target;
+        }
+
+        public int ticks() {
+            return this.ticks;
+        }
+
+        public void ticks(int v) {
+            this.ticks = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.ticks);
+            }
+        }
+    }
+
+    public static final class WardenRage extends Event {
+        public static final int NUMBER = 526;
+        private final int id;
+        private final int target;
+        private final int was;
+        private int now;
+
+        WardenRage(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.target = in.i32();
+            this.was = in.i32();
+            this.now = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int target() {
+            return this.target;
+        }
+
+        public int was() {
+            return this.was;
+        }
+
+        public int now() {
+            return this.now;
+        }
+
+        public void now(int v) {
+            this.now = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.now);
+            }
+        }
+    }
+
+    public static final class BatSleeps extends Event {
+        public static final int NUMBER = 527;
+        private final int id;
+        private final boolean on;
+
+        BatSleeps(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.on = in.bool();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public boolean on() {
+            return this.on;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class StriderShivers extends Event {
+        public static final int NUMBER = 528;
+        private final int id;
+        private final boolean on;
+
+        StriderShivers(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.on = in.bool();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public boolean on() {
+            return this.on;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class DragonPhase extends Event {
+        public static final int NUMBER = 529;
+        private final int id;
+        private final int was;
+        private int now;
+
+        DragonPhase(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.was = in.u8();
+            this.now = in.u8();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int was() {
+            return this.was;
+        }
+
+        public int now() {
+            return this.now;
+        }
+
+        public void now(int v) {
+            this.now = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.u8(this.now);
+            }
         }
     }
 }
