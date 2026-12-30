@@ -587,7 +587,7 @@ func (a *API) setThing(e *entity.Entity, n Num, v float64) (bool, error) {
 		}
 	case *entities.Orb:
 		if n == NumExperience {
-			points, err := whole(v, 0, math.MaxInt16)
+			points, err := whole(v, math.MinInt32, math.MaxInt32)
 			if err == nil {
 				x.Value = points
 				e.SetInt(a.known.orb, points)

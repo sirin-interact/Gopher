@@ -85,7 +85,7 @@ func (s *Entities) growOrb(l *tick.Level, at geom.Vec3, value int32) bool {
 	groups, grown := max(s.rooms[l.Index].set.OrbGroups, 1), false
 	group := s.rand.Int32N(groups)
 	l.Ents.InBox(entity.Grow(geom.AABB{Min: at, Max: at}, 0.5, 0.5, 0.5), func(e *entity.Entity) bool {
-		if o, ok := e.Logic.(*Orb); ok && o.Value == value && int32(e.ID)%groups == group {
+		if o, ok := e.Logic.(*Orb); ok && o.Value == value && o.Count > 0 && o.Count < math.MaxInt32 && int32(e.ID)%groups == group {
 			o.Count++
 			o.age, o.next.age, grown = 0, 0, true
 		}
@@ -236,6 +236,9 @@ func (s *Entities) mergeOrbs(l *tick.Level, id entity.ID) {
 			continue
 		}
 		other := x.Logic.(*Orb)
+		if o.Count <= 0 || other.Count <= 0 || other.Count > math.MaxInt32-o.Count {
+			continue
+		}
 		o.Count += other.Count
 		o.age, o.next.age = min(o.age, other.age), min(o.next.age, other.next.age)
 		s.exitAs(x, entity.Discarded, Merged)
@@ -256,7 +259,10 @@ func (s *Entities) takeOrb(p *Player, e *entity.Entity, o *Orb) {
 			s.AddExperience(p, left)
 		}
 	}
-	if o.Count--; o.Count <= 0 && alive(e) { // only now, because listeners look at it
+	if o.Count > 0 { // only now, because listeners look at it
+		o.Count--
+	}
+	if o.Count <= 0 && alive(e) {
 		s.exitAs(e, entity.Killed, Taken)
 	}
 }

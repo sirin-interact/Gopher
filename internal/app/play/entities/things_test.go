@@ -340,6 +340,36 @@ func TestOrbs(t *testing.T) {
 	equal(t, "points after a while", points, 1+2+10+99+1234+5000)
 }
 
+func TestOrbCountLimits(t *testing.T) {
+	b := newLab(t, nil)
+	floor(b)
+	r := b.rooms[b.level.Index]
+	r.set.OrbGroups = 1
+	at := geom.Vec3{X: 5, Y: 64, Z: 5}
+	add := func(count int32) *entity.Entity {
+		e := b.newOrb(at, 1)
+		e.Logic.(*Orb).Count = count
+		b.enter(e, b.level)
+		return e
+	}
+	full := add(math.MaxInt32)
+	if b.growOrb(b.level, at, 1) {
+		t.Error("added to a full orb")
+	}
+	single := add(1)
+	b.mergeOrbs(b.level, full.ID)
+	equal(t, "full count", full.Logic.(*Orb).Count, math.MaxInt32)
+	equal(t, "other orb", alive(single), true)
+
+	empty := add(math.MinInt32)
+	r.set.MergeOrbs = 1
+	equal(t, "absorbed", b.absorb(r, at), 1)
+	equal(t, "invalid count left alone", alive(empty), true)
+	p, _ := b.join("Anna", 5, 64, 5)
+	b.takeOrb(p, empty, empty.Logic.(*Orb))
+	equal(t, "taken", alive(empty), false)
+}
+
 func TestLargeOrbsAreSaved(t *testing.T) {
 	b := newLab(t, nil)
 	again, err := b.Load(b.Save(b.newOrb(geom.Vec3{X: 5, Y: 64, Z: 5}, 100000)))
