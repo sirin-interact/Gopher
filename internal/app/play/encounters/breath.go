@@ -57,7 +57,7 @@ func (s *Service) spitDragon(l *land, e *entity.Entity, p *entities.Player) {
 		return
 	}
 	ball.Dim = l.Dim.Key
-	if !s.ears.Launching(ball, e) || ball.Removed != entity.Alive || ents.Enter(ball, l.Level) != nil {
+	if !s.ears.Spitting(e, ball) || ball.Removed != entity.Alive || !s.ears.Launching(ball, e) || ball.Removed != entity.Alive || ents.Enter(ball, l.Level) != nil {
 		return
 	}
 	l.balls.add(ball)
@@ -109,12 +109,17 @@ func (s *Service) runBall(l *land, e *entity.Entity, f *flight) {
 		return
 	}
 	at := h.At
-	if near := s.near(l, at, dragonBallNear, func(o *entity.Entity) bool { return entities.LivingOf(o) != nil && s.meetsBall(o) }); len(near) > 0 {
+	near := s.near(l, at, dragonBallNear, func(o *entity.Entity) bool { return entities.LivingOf(o) != nil && s.meetsBall(o) })
+	if len(near) > 0 {
 		at = near[0].Body.Pos
 	}
-	s.env.Entities().Erase(e, entities.HitTarget)
-	s.happen(l, at, s.known.fireballSplashes, 0)
-	s.leaveMist(l, at, owner, dragonSpat)
+	c := s.leaveMist(l, at, owner, dragonSpat, func(c *entity.Entity) bool { return s.ears.Splitting(e, c, near) })
+	if s.here(l, e) {
+		s.env.Entities().Erase(e, entities.HitTarget)
+	}
+	if c != nil {
+		s.happen(l, at, s.known.fireballSplashes, 0)
+	}
 }
 
 // meetsBall reports whether a fireball does not fly through an entity.
@@ -129,7 +134,8 @@ func (s *Service) meetsBall(o *entity.Entity) bool {
 
 // --- clouds -------------------------------------------------------------------------------------------------------------
 
-func (s *Service) leaveMist(l *land, at geom.Vec3, owner entity.UUID, x dragonMist) *entity.Entity {
+// leaveMist returns nil when somebody objects.
+func (s *Service) leaveMist(l *land, at geom.Vec3, owner entity.UUID, x dragonMist, ask func(*entity.Entity) bool) *entity.Entity {
 	harm := nbt.NewCompound().Put("id", "minecraft:instant_damage").Put("amplifier", x.power).Put("duration", int32(1))
 	c := being("minecraft:area_effect_cloud", at, 0).Put(dragonOwner, uuidInts(owner)).Put("potion_contents", nbt.NewCompound().Put("custom_effects", nbt.NewList(nbt.CompoundKind, harm))).
 		Put("Radius", x.radius).Put("RadiusPerTick", x.grows).Put("RadiusOnUse", float32(0)).Put("Duration", x.lasts).Put("WaitTime", int32(dragonMistWaits)).Put("ReapplicationDelay", int32(dragonMistPause)).
@@ -140,7 +146,7 @@ func (s *Service) leaveMist(l *land, at geom.Vec3, owner entity.UUID, x dragonMi
 		s.env.Warn("A dragon leaves no cloud: %v", err)
 		return nil
 	}
-	if ents.Enter(e, l.Level) != nil {
+	if e.Dim = l.Dim.Key; !ask(e) || e.Removed != entity.Alive || ents.Enter(e, l.Level) != nil {
 		return nil
 	}
 	return e
@@ -168,7 +174,7 @@ func (s *Service) breatheDragon(l *land, e *entity.Entity, m *dragonMind) {
 	if m.timer < dragonExhales {
 		return
 	}
-	if c := s.leaveMist(l, at, e.UUID, dragonBreathed); c != nil {
+	if c := s.leaveMist(l, at, e.UUID, dragonBreathed, func(c *entity.Entity) bool { return s.ears.Flaming(e, c) }); c != nil {
 		m.cloud = c.ID
 	}
 }

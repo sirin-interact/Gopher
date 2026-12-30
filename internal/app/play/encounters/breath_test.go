@@ -3,6 +3,7 @@ package encounters
 import (
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
@@ -138,6 +139,59 @@ func TestFireballsThatSomebodyRefuses(t *testing.T) {
 		b.s.spitDragon(b.land, e, p)
 		if b.pass(100); len(b.all("dragon_fireball")) != 0 || len(b.all("area_effect_cloud")) != 0 {
 			b.t.Error("a fireball that was taken away leaves a cloud")
+		}
+	})
+}
+
+// TestWhatDragonsAskFirst has listeners that forbid fireballs and clouds, change them, or take them away.
+func TestWhatDragonsAskFirst(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		p := b.join("Anna", at(0.5, 64, -30.5))
+		e := dragonIn(b, dragonHovers, at(0.5, 80, 0.5), "")
+		clouds := func(want int, what string) {
+			b.t.Helper()
+			if n := len(b.all("area_effect_cloud")); n != want {
+				b.t.Errorf("%s: %d clouds, not %d", what, n, want)
+			}
+			for _, c := range b.all("area_effect_cloud") {
+				b.ents.Erase(c, entities.Erased)
+			}
+		}
+		b.ears.refuse = only("Spitting")
+		if b.s.spitDragon(b.land, e, p); len(b.all("dragon_fireball")) != 0 || b.ears.count("Spitting ender_dragon") != 1 || b.ears.count("Launching") != 0 {
+			b.t.Errorf("it spits although nobody lets it, %v", b.ears.calls)
+		}
+		b.ears.refuse = only("Splitting")
+		b.s.spitDragon(b.land, e, p)
+		b.until("the end of the fireball", 200, func() bool { return len(b.all("dragon_fireball")) == 0 })
+		if b.ears.count("Splitting dragon_fireball 1") != 1 || len(b.events(b.s.known.fireballSplashes)) != 0 {
+			b.t.Errorf("a cloud was not forbidden once, %v", b.ears.calls)
+		}
+		clouds(0, "a fireball that may not leave one")
+
+		b.ears.refuse = nil
+		b.ears.meddle = func(call string, _ *entity.Entity, about any) {
+			if c, ok := about.(*entity.Entity); ok && strings.HasPrefix(call, "Splitting") {
+				c.Logic.(*entities.Cloud).Radius = 7
+			}
+		}
+		b.s.spitDragon(b.land, e, p)
+		b.until("the end of the fireball", 200, func() bool { return len(b.all("dragon_fireball")) == 0 })
+		if list := b.all("area_effect_cloud"); len(list) != 1 || list[0].Logic.(*entities.Cloud).Radius < 6.9 {
+			b.t.Errorf("clouds %v", list)
+		}
+		clouds(1, "a fireball")
+
+		m := b.land.dragons.mind(e)
+		m.timer = dragonExhales
+		b.ears.meddle, b.ears.refuse = nil, only("Flaming")
+		b.s.breatheDragon(b.land, e, m)
+		clouds(0, "a breath that may not leave one")
+		b.ears.refuse = nil
+		b.s.breatheDragon(b.land, e, m)
+		clouds(1, "a breath")
+		if b.ears.count("Flaming ender_dragon") != 2 {
+			b.t.Errorf("asked %v", b.ears.calls)
 		}
 	})
 }
@@ -307,8 +361,8 @@ func TestTheBreathOfDragons(t *testing.T) {
 		b.pass(1)
 		where := plus(at(0.5, 64, 0.5), at(9*x, 0, 9*z))
 		b.set(int32(math.Floor(where.X)), 121, int32(math.Floor(where.Z)), "obsidian")
-		b.s.leaveMist(b.land, where, e.UUID, dragonSpat)
-		b.s.leaveMist(b.land, where, entity.UUID{1}, dragonBreathed)
+		b.s.leaveMist(b.land, where, e.UUID, dragonSpat, anyMist)
+		b.s.leaveMist(b.land, where, entity.UUID{1}, dragonBreathed, anyMist)
 		b.s.setDragonPhase(e, dragonBreathes)
 		b.pass(dragonExhales)
 		if list := b.all("area_effect_cloud"); len(list) != 3 || list[2].Body.Pos.Y != 64 || list[2].ID != b.land.dragons.mind(e).cloud {
@@ -489,7 +543,7 @@ func TestLostCrystalsElsewhere(t *testing.T) {
 // The clouds of a dragon look like its breath.
 func TestTheLookOfDragonClouds(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
-		e := b.s.leaveMist(b.land, at(0.5, 64, 0.5), entity.UUID{1}, dragonSpat)
+		e := b.s.leaveMist(b.land, at(0.5, 64, 0.5), entity.UUID{1}, dragonSpat, anyMist)
 		slot := b.types.Of(e.Type, "AreaEffectCloud", "DATA_PARTICLE")
 		for _, when := range []string{"at once", "after a restart"} {
 			b.pass(1)

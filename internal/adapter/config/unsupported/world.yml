@@ -1,21 +1,7 @@
 # Switches for beings and behaviour that do not exist yet are not named: whoever switches them off gets what he wants.
-entities:
-  behavior:
-    cooldown-failed-beehive-releases: true
-    zombie-villager-infection-chance: default
-  mob-effects: !together
-    immune-to-wither-effect:
-      wither: true
-      wither-skeleton: true
-    spiders-immune-to-poison-effect: true
-  spawning:
-    iron-golems-can-spawn-in-air: false
-    wateranimal-spawn-height:
-      maximum: default
-      minimum: default
 environment:
   fix-missing-tree-snow: false
-  treasure-maps: !together
+  treasure-maps:
     find-already-discovered:
       villager-trade: false
 unsupported-settings:

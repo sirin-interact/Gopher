@@ -136,7 +136,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 440 || count["silent"] != 64 {
+	if count["honoured"] != 451 || count["silent"] != 61 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -146,7 +146,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 	}{
 		{"server.properties", "", unsupported.properties, 3},
 		{"global", "", unsupported.global, 1},
-		{"world", "", unsupported.world, 11},
+		{"world", "", unsupported.world, 3},
 		{"spigot", "world-settings.default.", unsupported.spigotWorld, 1},
 	} {
 		n := 0
@@ -214,7 +214,7 @@ func TestUnsupportedDefaultsAreSilent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		folder[file] = strings.NewReplacer(whole, "", together, "").Replace(string(data))
+		folder[file] = strings.ReplaceAll(string(data), whole, "")
 	}
 	if _, log := folder.load(t); len(log.warn) > 0 {
 		t.Errorf("got %q", log.warn)
@@ -609,13 +609,13 @@ func TestReplyToUnknownCommands(t *testing.T) {
 	}
 }
 
-func TestManyChangesAreNamedOnce(t *testing.T) {
+func TestChangesOfAllFilesAreNamedOnce(t *testing.T) {
 	_, log := files{
 		"server.properties": "white-list=false\n",
-		worldPath:           "entities: {mob-effects: {immune-to-wither-effect: {wither: false, wither-skeleton: false}, spiders-immune-to-poison-effect: false}}\n",
+		worldPath:           "unsupported-settings: {fix-invulnerable-end-crystal-exploit: false}\n",
 		"spigot.yml":        "world-settings:\n  default:\n    below-zero-generation-in-existing-chunks: false\n  world_nether:\n    below-zero-generation-in-existing-chunks: false\n",
 	}.load(t)
-	want := "These changed settings have no effect in Gopher: entities.mob-effects.* in config/paper-world-defaults.yml; " +
+	want := "These changed settings have no effect in Gopher: unsupported-settings.fix-invulnerable-end-crystal-exploit in config/paper-world-defaults.yml; " +
 		"world-settings.default.below-zero-generation-in-existing-chunks, world-settings.world_nether.below-zero-generation-in-existing-chunks in spigot.yml"
 	if len(log.warn) != 1 || log.warn[0] != want {
 		t.Errorf("got %q", log.warn)

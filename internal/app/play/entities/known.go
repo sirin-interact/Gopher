@@ -42,11 +42,11 @@ type known struct {
 	sweeping, burning                                      registry.ID // None in versions without it
 
 	// Status effects, None for those the version does not have.
-	absorbing, resistance, fireproof registry.ID
-	gills, conduit, lift, softFall   registry.ID
-	hop, regeneration, poison        registry.ID
-	healthBoost, haste, fatigue      registry.ID
-	blindness, freezing, nautilus    registry.ID
+	absorbing, resistance, fireproof     registry.ID
+	gills, conduit, lift, softFall       registry.ID
+	hop, regeneration, poison            registry.ID
+	healthBoost, haste, fatigue, wilting registry.ID
+	blindness, freezing, nautilus        registry.ID
 
 	death, poof, drowning                registry.EntityEvent
 	hearts, happy, angry, eatGrass, jump registry.EntityEvent

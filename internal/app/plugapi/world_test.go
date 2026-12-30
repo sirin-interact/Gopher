@@ -318,6 +318,35 @@ func TestChunksCountWhenTheyComeAndGo(t *testing.T) {
 	})
 }
 
+// A chunk that plugins do not want to have saved comes back as it was before, so the copies of its blocks are old.
+func TestBlocksCountWhenTheirChunkIsDiscarded(t *testing.T) {
+	r := newRig(t)
+	keep := true
+	r.host.On(event.KindChunkUnload, func(e event.Event) { e.(*event.ChunkUnload).Save = keep })
+	at := geom.BlockPos{X: 33 * 16, Y: 1, Z: 5 * 16}
+	section := sectionKey{0, at.X >> 4, at.Y >> 4, at.Z >> 4}
+	for _, keep = range []bool{true, false} {
+		var last uint32
+		r.do(func() {
+			core := r.api.Core()
+			if _, err := core.BlockSet(0, at, r.state("minecraft:glass"), false); err != nil {
+				t.Fatal(err)
+			}
+			last = r.touched[section]
+			core.WorldChunk(0, section.x, section.z, false)
+		})
+		r.heard("the unload", func() bool {
+			loaded, _ := r.api.Core().WorldLoaded(0, section.x, section.z)
+			return !loaded
+		})
+		r.do(func() {
+			if now := r.touched[section]; (now == last) != keep {
+				t.Errorf("with saving %v the counter goes from %d to %d", keep, last, now)
+			}
+		})
+	}
+}
+
 func TestChunks(t *testing.T) {
 	r := newRig(t)
 	r.host.track("load", event.KindChunkLoad)

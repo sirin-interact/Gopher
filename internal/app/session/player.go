@@ -55,6 +55,7 @@ type Player struct {
 	gone     bool
 	leaving  bool
 	lost     bool // the connection, so that the player will leave soon
+	kept     bool // the connection, while plugins hear that the player leaves
 	returns  bool // when its client has been configured again
 
 	tab  tab
@@ -125,10 +126,35 @@ func (p *Player) Send(t text.Text) {
 
 // Kick ends the session unless a plugin objects.
 func (p *Player) Kick(reason text.Text) {
-	if p.gone || p.leaving || !p.s.events.Kicking(p, &reason) {
+	if p.gone || p.leaving {
 		return
 	}
-	p.end(reason)
+	defer p.keep()()
+	if p.s.events.Kicking(p, &reason) {
+		p.end(reason)
+	}
+}
+
+// keep holds back the end of the connection until the result is called, because plugins often take their handlers out of it in
+// events. If the client has just gone, it waits until the handlers have gone as well.
+func (p *Player) keep() (release func()) {
+	link, ok := p.link.(port.Steady)
+	if !ok || p.lost || p.kept {
+		return func() {}
+	}
+	p.kept = true
+	free, gone := link.Keep()
+	if gone != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), partingLimit)
+		defer cancel()
+		_ = p.s.opt.Loop.Wait(ctx, gone)
+	}
+	return func() {
+		p.kept = false
+		if free != nil {
+			free()
+		}
+	}
 }
 
 // end closes the connection with a message.
@@ -158,6 +184,8 @@ const (
 	inboxSize = 8192 // enough for a minute in which a plugin holds up the ticks
 	creative  = 1
 	spectator = 3
+
+	partingLimit = time.Second // for the handlers of plugins, which may hang
 )
 
 // Game events of out.Event.

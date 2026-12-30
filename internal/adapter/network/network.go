@@ -90,6 +90,7 @@ type Tunnel interface {
 	Playing(player [16]byte, inject func(frame []byte), pour func(then func()))
 	// Retire takes the connection away from the others once they have seen everything so far. It waits for that, but not for long.
 	Retire()
+	port.Steady
 }
 
 // socket is what a connection needs of a Socket.

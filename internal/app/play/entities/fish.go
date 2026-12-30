@@ -79,7 +79,7 @@ func schoolAppears(anywhere bool) func(*worker, dice, geom.BlockPos) bool {
 		if w.s.data.Tagged(biomes, "minecraft:reduce_water_ambient_spawns", biome) && d.share() >= schoolRiver {
 			return false
 		}
-		return w.seaDeep(at) && (at.Y >= seaBottom && at.Y <= seaTop || anywhere && w.s.data.Tagged(biomes, "minecraft:allows_tropical_fish_spawns_at_any_height", biome))
+		return w.seaDeep(at) && (w.seaUsual(at) || anywhere && w.s.data.Tagged(biomes, "minecraft:allows_tropical_fish_spawns_at_any_height", biome))
 	}
 }
 

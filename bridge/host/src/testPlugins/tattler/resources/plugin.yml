@@ -1,0 +1,7 @@
+name: TattlerPlugin
+version: "1.0"
+main: tattler.TattlerPlugin
+api-version: "1.21"
+commands:
+  tattler:
+    description: Refuses events and changes what they say

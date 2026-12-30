@@ -268,6 +268,7 @@ type room struct {
 	stopped stopped
 	start   geom.Vec3 // around which nobody appears by itself
 	begins  bool      // players do so there
+	held    bool      // nobody goes to another level, because the files have everybody
 }
 
 func New(env Env) (*Entities, error) {

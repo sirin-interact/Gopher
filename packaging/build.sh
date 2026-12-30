@@ -16,13 +16,17 @@ export GOTOOLCHAIN CGO_ENABLED=0 GOAMD64=v1 GOARM64=v8.0 GOEXPERIMENT='' GOFLAGS
 (cd bridge && ./gradlew --no-daemon :host:jar)
 cp bridge/host/build/libs/gopher-host.jar cmd/gopher/
 
+# ARM can work out x*y+z in one step, which rounds only once. Things would move a little differently there than on other machines
+# and in the game, so the compiler must not use that (qn: quietly never).
+rounding=-gcflags=all=-d=fmahash=qn
+
 rm -rf dist
 mkdir dist
 for target in linux/amd64 linux/arm64 windows/amd64 darwin/arm64; do
   os=${target%/*} arch=${target#*/} suffix=
   if [ "$os" = windows ]; then suffix=.exe; fi
   echo "gopher-$os-$arch$suffix"
-  GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -tags release \
+  GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -tags release "$rounding" \
     -ldflags "-s -w -X github.com/sirin-interact/gopher/internal/platform/buildinfo.Version=$version" \
     -o "dist/gopher-$os-$arch$suffix" ./cmd/gopher
 done

@@ -545,7 +545,10 @@ const (
 )
 
 // evades lets an enderman jump away from something that hurts it or flies at it.
-func (s *Entities) evades(e *entity.Entity, _ *Mob) bool {
+func (s *Entities) evades(e *entity.Entity, m *Mob) bool {
+	if !s.env.Listener.Escaping(e, FromShots) || !alive(e) || m.Dead() {
+		return false
+	}
 	for range 64 {
 		if s.flees(e) {
 			return true
