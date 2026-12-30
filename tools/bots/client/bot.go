@@ -385,7 +385,7 @@ func (b *Bot) tick(ctx context.Context) {
 			b.move()
 			b.dig()
 			b.send("client_tick_end", nil)
-			b.awake = true
+			b.awake = b.awake || b.positioned
 			b.wake()
 		}
 		b.mu.Unlock()

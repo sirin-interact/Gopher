@@ -120,6 +120,10 @@ func (p *Player) join() error {
 	p.chest[0] = item.Stack{Item: d.ID("minecraft:item", "minecraft:stone"), Count: 40}
 	p.Send(&out.Login{Entity: p.entity, Worlds: []key.Key{overworld}, MaxPlayers: 20, View: View, Simulation: View, DeathScreen: true,
 		Spawn: out.Spawn{Dimension: d.ID("minecraft:dimension_type", overworld), World: overworld, Mode: mode, Previous: -1, Flat: true}, Online: s.Online})
+	if s.Hasty {
+		p.Send(&out.BatchStart{})
+		p.Send(&out.BatchEnd{})
+	}
 	p.Send(&out.Abilities{Flags: abilities, Fly: 0.05, Walk: 0.1})
 	p.Send(&out.HeldSlot{})
 	p.Send(&out.Position{ID: teleportID, Pos: p.Pos})
@@ -141,9 +145,7 @@ func (p *Player) join() error {
 		}
 	}
 	p.sendInventory()
-	if p.greeted = s.Hasty; p.greeted {
-		p.sendChunks()
-	}
+	p.greeted = false
 	return p.failed
 }
 

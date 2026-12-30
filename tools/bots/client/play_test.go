@@ -519,9 +519,14 @@ func TestJoinOrder(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
 			b, err := game.Join(ctx, conn, client.Options{Name: "Steve", Host: "localhost:25565"})
-			if err == nil {
-				b.Close()
-				t.Fatal("the bot joined")
+			if err == nil { // the chunks were enough to join, and what is wrong comes behind them
+				defer b.Close()
+				select {
+				case <-b.Done():
+					err = b.Err()
+				case <-ctx.Done():
+					t.Fatal("the bot joined")
+				}
 			}
 			if !strings.Contains(err.Error(), c.want) {
 				t.Errorf("ended with %v, want %q", err, c.want)
