@@ -376,6 +376,57 @@ final class PlayerChecks {
         }
     }
 
+    public static void repeatingAPlayerScan() {
+        player("Alice");
+        Player scout = player("Scout");
+        Player ranger = player("Ranger");
+        Player warden = player("Warden");
+        try {
+            var order = List.copyOf(Bukkit.getOnlinePlayers());
+            Player first = order.getFirst();
+            int food = first.getFoodLevel();
+            ticks(1);
+            List<Integer> calls = core.record();
+            order.forEach(Player::getHealth);
+            same(List.of(236, 236, 128), calls);
+            ticks(1);
+            calls = core.record();
+            order.forEach(Player::getHealth);
+            same(List.of(128), calls);
+            ticks(1);
+            calls = core.record();
+            first.getHealth();
+            same(List.of(128), calls);
+            ticks(1);
+            calls = core.record();
+            first.getHealth();
+            order.get(1).getHealth();
+            same(List.of(236, 236), calls);
+            order.forEach(Player::getHealth);
+            first.setFoodLevel(7);
+            calls = core.record();
+            same(7, first.getFoodLevel());
+            same(List.of(236), calls);
+            first.setFoodLevel(food);
+            order.forEach(Player::getHealth);
+            ticks(2);
+            calls = core.record();
+            first.getHealth();
+            same(List.of(236), calls);
+            order.forEach(Player::getHealth);
+            core.quit(warden.getEntityId());
+            warden = player("Warden");
+            ticks(1);
+            calls = core.record();
+            first.getHealth();
+            same(List.of(236), calls);
+        } finally {
+            core.quit(scout.getEntityId());
+            core.quit(ranger.getEntityId());
+            core.quit(warden.getEntityId());
+        }
+    }
+
     public static void readingSeveralLocations() {
         Player first = player("Alice");
         Player second = player("Scout");
