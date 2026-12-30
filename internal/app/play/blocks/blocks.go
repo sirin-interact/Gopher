@@ -6,6 +6,7 @@ package blocks
 
 import (
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 
@@ -442,6 +443,7 @@ func (b *Blocks) each(f func(*level)) {
 // Attach reads the block entities of a chunk that was just loaded.
 func (b *Blocks) Attach(l *tick.Level, c *world.Column) {
 	lvl := b.of(l)
+	maps.DeleteFunc(lvl.lids, func(p pos, _ enderLid) bool { return p.Chunk() == c.Pos || !lvl.loaded(p) })
 	places := make([]uint32, 0, len(c.Entities))
 	for at := range c.Entities {
 		places = append(places, at)

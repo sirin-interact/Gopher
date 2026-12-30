@@ -409,8 +409,8 @@ func (b *Blocks) Closed(l *tick.Level, at geom.BlockPos) { b.of(l).look(at, -1) 
 
 func (l *level) look(p pos, by int) {
 	s := l.get(p)
-	if n, open := l.lids[p]; open || l.b.table.In(s, l.b.enders) {
-		l.moveEnderLid(p, s, n, max(n+by, 0))
+	if x, open := l.lids[p]; open || l.b.table.In(s, l.b.enders) {
+		l.moveEnderLid(p, s, x, enderLid{max(x.viewers+by, 0), x.held})
 		return
 	}
 	first, second, double := l.halves(p, s)
@@ -462,16 +462,36 @@ func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
 	}
 }
 
+// enderLid is what keeps an ender chest open: players who look into it, and a plugin.
+type enderLid struct {
+	viewers int
+	held    bool
+}
+
+func (x enderLid) count() int {
+	if x.held {
+		return x.viewers + 1
+	}
+	return x.viewers
+}
+
+func (l *level) holdEnderLid(p pos, s state, open bool) {
+	if x := l.lids[p]; x.held != open {
+		l.moveEnderLid(p, s, x, enderLid{x.viewers, open})
+	}
+}
+
 // moveEnderLid is moveLid for an ender chest, whose block entity knows nothing.
-func (l *level) moveEnderLid(p pos, s state, was, now int) {
+func (l *level) moveEnderLid(p pos, s state, from, to enderLid) {
 	if delete(l.lids, p); !l.b.table.In(s, l.b.enders) {
 		return
 	}
+	was, now := from.count(), to.count()
 	if now > 0 {
 		if l.lids == nil {
-			l.lids = map[pos]int{}
+			l.lids = map[pos]enderLid{}
 		}
-		l.lids[p] = now
+		l.lids[p] = to
 	}
 	if (was == 0) != (now == 0) {
 		sound, what := l.b.sounds.EnderClose, noise.ContainerClose

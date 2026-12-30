@@ -73,6 +73,7 @@ func (l *level) dropEntity(p pos) {
 	if c == nil {
 		return
 	}
+	delete(l.lids, p)
 	if e := c.RemoveEntity(p); e != nil {
 		l.wakeAt(p)
 		if d, ok := e.Data.(*Storage); ok {

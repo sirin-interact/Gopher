@@ -454,3 +454,27 @@ func TestFallingBlockIsSavedAndLoaded(t *testing.T) {
 }
 
 func (stacks) Unpack(s item.Stack) (left, out item.Stack, ok bool) { return s, item.Stack{}, false }
+
+// A dispenser with bone meal has no player, and still plugins hear that it was bone meal.
+func TestBoneMealOfNobody(t *testing.T) {
+	bus := &fake.Plugins{}
+	var tree event.StructureGrow
+	var fed event.BlockFertilize
+	bus.On(event.KindStructureGrow, func(e event.Event) { tree = *e.(*event.StructureGrow) })
+	bus.On(event.KindBlockFertilize, func(e event.Event) {
+		fed = *e.(*event.BlockFertilize)
+		e.(*event.BlockFertilize).Cancelled = true
+	})
+	l := Events{Bus: bus}
+	where := blocks.Place{Level: &tick.Level{Index: 1}, Pos: at}
+	changes := []blocks.Change{{Pos: at, State: 3}}
+	if !l.Growing(&blocks.Growth{Place: where, Species: 14, Fed: true, Changes: changes}) || l.Fertilizing(nil, where, &changes) {
+		t.Error("the answers of plugins get lost")
+	}
+	if tree.Species != 14 || !tree.Bonemeal || tree.P != nobody || len(tree.Blocks) != 1 {
+		t.Errorf("a tree is %+v", tree)
+	}
+	if fed.P != nobody || fed.W != 1 || fed.Block != at || len(fed.Blocks) != 1 {
+		t.Errorf("bone meal is %+v", fed)
+	}
+}

@@ -439,3 +439,111 @@ func BenchmarkSleepers(b *testing.B) {
 		})
 	}
 }
+
+// stockist is a plugin with a store of its own, that also closes slots.
+type stockist struct {
+	Quiet
+	wants  Frequent
+	said   []string
+	store  map[bool]Inventory // by whether the hopper pulls; nil for none
+	barred uint64
+}
+
+func (k *stockist) Wants() Frequent { return k.wants }
+
+func (k *stockist) Searching(hopper Place, at *Place, pull, found bool) ([]Inventory, bool) {
+	k.said = append(k.said, fmt.Sprint(hopper.Pos, at.Pos, pull, found))
+	v, other := k.store[pull]
+	if at.Stash = 0; v == nil {
+		return nil, other
+	}
+	at.Stash = 7
+	return []Inventory{v}, true
+}
+
+func (k *stockist) Offering(from, to Place, pull bool, barred *uint64) {
+	k.said = append(k.said, fmt.Sprint(from.Pos, to.Pos, from.Stash, to.Stash, pull))
+	*barred = k.barred
+}
+
+func TestPluginsGiveHoppersOtherContainers(t *testing.T) {
+	k := &stockist{store: map[bool]Inventory{}}
+	s := newScene(t, func(e *Env) { e.Listener = k }).floor()
+	up, at, down := p3(0, 3, 0), p3(0, 2, 0), p3(0, 1, 0)
+	s.put(at, "hopper[facing=down]")
+	s.run(20) // it sleeps
+	k.wants = Searches
+	s.run(1)
+	if want := []string{fmt.Sprint(at, up, true, false)}; !slices.Equal(k.said, want) {
+		t.Errorf("a hopper without anything asks %q, want %q", k.said, want)
+	}
+	own := goods{}.Inventory(3)
+	own.Set(1, s.item("stone", 2))
+	k.store[true] = own
+	s.run(9)
+	if own.Get(1).Count != 0 || s.count(at) != 2 {
+		t.Errorf("%d stones in the store of a plugin, %d in the hopper", own.Get(1).Count, s.count(at))
+	}
+	k.store[true], k.store[false] = nil, own
+	s.put(down, "chest")
+	s.put(up, "chest")
+	s.stock(up, 0, "dirt", 5)
+	s.run(17)
+	if own.Get(0).Count != 2 || s.count(down) != 0 || s.count(up) != 5 {
+		t.Errorf("%d stones in the store of a plugin, %d in the chest below, %d dirt above", own.Get(0).Count, s.count(down), s.count(up))
+	}
+	k.said = nil
+	s.run(9)
+	if want := fmt.Sprint(at, up, true, true); !slices.Contains(k.said, want) {
+		t.Errorf("a hopper asks %q, want %q", k.said, want)
+	}
+	delete(k.store, true)
+	delete(k.store, false)
+	s.run(80)
+	if s.count(down) != 5 || s.count(up) != 0 {
+		t.Errorf("%d dirt arrives, %d is left without a wish of the plugin", s.count(down), s.count(up))
+	}
+}
+
+func TestPluginsCloseSlotsToHoppers(t *testing.T) {
+	k := &stockist{wants: Offers, barred: 1 | 1<<30}
+	s := newScene(t, func(e *Env) { e.Listener = k }).floor()
+	right, left, at := p3(0, 3, 0), p3(1, 3, 0), p3(0, 2, 0)
+	s.put(at, "hopper[facing=down]")
+	s.run(9)
+	if len(k.said) != 0 {
+		t.Errorf("a hopper without a source asks %q", k.said)
+	}
+	s.raw(right, "chest[facing=north,type=left]")
+	s.raw(left, "chest[facing=north,type=right]")
+	for _, p := range []pos{right, left} {
+		s.l.ensureEntity(p, s.l.get(p))
+	}
+	first, second, double := s.l.halves(right, s.l.get(right))
+	if !double {
+		t.Fatal("no large chest")
+	}
+	s.run(9)
+	if len(k.said) != 0 {
+		t.Errorf("a hopper below an empty chest asks %q", k.said)
+	}
+	s.stock(first, 0, "stone", 1)
+	s.stock(second, 3, "stone", 2) // the slot 30 of both
+	s.run(20)
+	if s.count(at) != 0 || s.count(first)+s.count(second) != 3 {
+		t.Errorf("%d stones come out of closed slots", s.count(at))
+	}
+	if want := fmt.Sprint(right, at, 0, 0, true); len(k.said) == 0 || k.said[0] != want {
+		t.Errorf("a hopper asks %q, want %q", k.said, want)
+	}
+	s.stock(second, 4, "dirt", 1)
+	s.run(9)
+	if s.count(at) != 1 || s.count(second) != 2 {
+		t.Errorf("%d items come out of the only open slot, %d are left in its half", s.count(at), s.count(second))
+	}
+	k.barred = 0
+	s.run(40)
+	if s.count(at) != 4 {
+		t.Errorf("%d items come out of open slots", s.count(at))
+	}
+}

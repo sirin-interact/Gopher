@@ -342,8 +342,8 @@ func (d *dispensing) ignite() bool {
 
 func (d *dispensing) growPlant() bool {
 	at := d.front()
-	ok := d.l.fertilize(at, nil)
-	if !ok && d.l.feedWater(at, noFace, nil) {
+	ok := d.l.fertilize(at, feeder{})
+	if !ok && d.l.feedWater(at, noFace, feeder{}) {
 		d.l.happen(at, "PARTICLES_AND_SOUND_PLANT_GROWTH", 15, 0)
 		ok = true
 	}

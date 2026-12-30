@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -16,13 +17,18 @@ func (l *level) grow(p pos, s, to state) bool { return l.turn(p, s, to, Grows, p
 
 // fertilized applies the changes bone meal makes, when the listener lets it.
 func (l *level) fertilized(p pos, s state, by Player, changes ...Change) bool {
-	if by != nil && !l.b.env.Listener.Fertilizing(by, l.place(p, s), &changes) || l.get(p) != s || !l.feeds(by) {
+	if !l.fertilizes(p, s, by, &changes) {
 		return false
 	}
 	for _, c := range changes {
 		l.set(c.Pos, c.State, notify)
 	}
 	return true
+}
+
+// fertilizes asks the listener about bone meal and takes it away.
+func (l *level) fertilizes(p pos, s state, by Player, changes *[]Change) bool {
+	return l.b.env.Listener.Fertilizing(userOf(by), l.place(p, s), changes) && l.get(p) == s && l.feeds(by)
 }
 
 // riper returns a plant that is some steps older.
@@ -80,17 +86,16 @@ func randomTorchflower(l *level, p pos, s state) {
 	if l.oneIn(3) || l.rawLight(p) < plantLight || !l.thrives(p, s) {
 		return
 	}
-	l.ripenTorchflower(p, s)
+	if to, ok := l.riperTorchflower(p, s); ok {
+		l.grow(p, s, to)
+	}
 }
 
-func (l *level) ripenTorchflower(p pos, s state) {
-	to := l.riper(s, 1)
+func (l *level) riperTorchflower(p pos, s state) (state, bool) {
 	if fullyGrown(l, p, s) {
-		if to, _ = l.b.table.Find("minecraft:torchflower"); to == block.Air {
-			return
-		}
+		return l.b.table.Find("minecraft:torchflower")
 	}
-	l.grow(p, s, to)
+	return l.riper(s, 1), true
 }
 
 func feedCrop(l *level, p pos, s state, by Player) bool {
@@ -104,9 +109,9 @@ func feedCrop(l *level, p pos, s state, by Player) bool {
 	return l.fertilized(p, s, by, Change{p, l.riper(s, n)})
 }
 
-func feedTorchflower(l *level, p pos, s state, _ Player) bool {
-	l.ripenTorchflower(p, s)
-	return true
+func feedTorchflower(l *level, p pos, s state, by Player) bool {
+	to, ok := l.riperTorchflower(p, s)
+	return ok && l.fertilized(p, s, by, Change{p, to})
 }
 
 func randomWart(l *level, p pos, s state) {
@@ -228,15 +233,41 @@ func randomBamboo(l *level, p pos, s state) {
 	if l.b.table.Get(s, block.Stage) == doneGrowing || !l.oneIn(3) || !l.air(up) || !l.inside(up) || l.rawLight(up) < plantLight {
 		return
 	}
-	if height := l.column(p, s, geom.Down, l.settings.Bamboo) + 1; height < l.settings.Bamboo {
-		l.growBamboo(p, s, height)
+	height := l.column(p, s, geom.Down, l.settings.Bamboo) + 1
+	if height >= l.settings.Bamboo {
+		return
+	}
+	changes, was := l.tallerBamboo(nil, p, s, height), l.get(up)
+	if !l.b.env.Listener.Becoming(l.place(up, was), l.after(changes, up), Grows, up) || l.get(up) != was || l.get(p) != s {
+		return
+	}
+	for _, c := range changes {
+		l.set(c.Pos, c.State, notify)
 	}
 }
 
-func (l *level) growBamboo(p pos, s state, height int32) {
+// after returns what will be at a place with some changes.
+func (l *level) after(changes []Change, p pos) state {
+	for _, c := range changes {
+		if c.Pos == p {
+			return c.State
+		}
+	}
+	return l.get(p)
+}
+
+// tallerBamboo adds to some changes those that let bamboo grow by one block from its top p, from the ground up.
+func (l *level) tallerBamboo(changes []Change, p pos, s state, height int32) []Change {
 	t := l.b.table
+	put := func(at pos, s state) {
+		i, taken := slices.BinarySearchFunc(changes, at.Y, func(c Change, y int32) int { return int(c.Pos.Y - y) })
+		if !taken {
+			changes = slices.Insert(changes, i, Change{Pos: at})
+		}
+		changes[i].State = s
+	}
 	under := block.Next(p, geom.Down)
-	below, lower := l.get(under), l.get(block.Next(under, geom.Down))
+	below, lower := l.after(changes, under), l.after(changes, block.Next(under, geom.Down))
 	leaf := block.BambooBare
 	if height >= 1 {
 		if l.kind(below) != l.kind(s) || t.Get(below, block.Leaves) == block.BambooBare {
@@ -244,8 +275,8 @@ func (l *level) growBamboo(p pos, s state, height int32) {
 		} else {
 			leaf = block.BambooLarge
 			if l.kind(lower) == l.kind(s) {
-				l.set(under, t.With(below, block.Leaves, block.BambooSmall), notify)
-				l.set(block.Next(under, geom.Down), t.With(lower, block.Leaves, block.BambooBare), notify)
+				put(under, t.With(below, block.Leaves, block.BambooSmall))
+				put(block.Next(under, geom.Down), t.With(lower, block.Leaves, block.BambooBare))
 			}
 		}
 	}
@@ -257,8 +288,8 @@ func (l *level) growBamboo(p pos, s state, height int32) {
 	if height >= l.settings.Tops && l.chance(0.25) || height == l.settings.Bamboo-1 {
 		stage = doneGrowing
 	}
-	up := block.Next(p, geom.Up)
-	l.grow(up, l.get(up), t.With(t.With(t.With(t.Default(t.Block(s)), block.Age, thick), block.Leaves, leaf), block.Stage, stage))
+	put(block.Next(p, geom.Up), t.With(t.With(t.With(t.Default(t.Block(s)), block.Age, thick), block.Leaves, leaf), block.Stage, stage))
+	return changes
 }
 
 func placeBamboo(l *level, c *placing, s state) (state, bool) {
@@ -279,40 +310,36 @@ func placeBamboo(l *level, c *placing, s state) (state, bool) {
 	return t.Default(l.kind(s).other), true
 }
 
-func feedBamboo(l *level, p pos, s state, _ Player) bool {
+func feedBamboo(l *level, p pos, s state, by Player) bool {
 	above, below := l.column(p, s, geom.Up, l.settings.Bamboo), l.column(p, s, geom.Down, l.settings.Bamboo)
 	height := above + below + 1
-	grown := false
+	var changes []Change
 	for range 1 + l.b.rand.IntN(2) {
 		top := block.Far(p, geom.Up, above)
-		tip := l.get(top)
+		tip := l.after(changes, top)
 		if height >= l.settings.Bamboo || l.b.table.Get(tip, block.Stage) == doneGrowing || !l.air(block.Next(top, geom.Up)) {
 			break
 		}
-		l.growBamboo(top, tip, height)
-		above, height, grown = above+1, height+1, true
+		changes = l.tallerBamboo(changes, top, tip, height)
+		above, height = above+1, height+1
 	}
-	return grown
+	return len(changes) > 0 && l.fertilized(p, s, by, changes...)
 }
 
 func randomBambooSapling(l *level, p pos, s state) {
 	up := block.Next(p, geom.Up)
 	if l.oneIn(3) && l.air(up) && l.rawLight(up) >= plantLight {
-		l.sproutBamboo(p, s)
+		l.grow(up, l.get(up), l.firstBamboo(s))
 	}
 }
 
-func (l *level) sproutBamboo(p pos, s state) {
+func (l *level) firstBamboo(s state) state {
+	return l.b.table.With(l.b.table.Default(l.kind(s).other), block.Leaves, block.BambooSmall)
+}
+
+func feedBambooSapling(l *level, p pos, s state, by Player) bool {
 	up := block.Next(p, geom.Up)
-	l.grow(up, l.get(up), l.b.table.With(l.b.table.Default(l.kind(s).other), block.Leaves, block.BambooSmall))
-}
-
-func feedBambooSapling(l *level, p pos, s state, _ Player) bool {
-	if !l.air(block.Next(p, geom.Up)) {
-		return false
-	}
-	l.sproutBamboo(p, s)
-	return true
+	return l.air(up) && l.fertilized(p, s, by, Change{up, l.firstBamboo(s)})
 }
 
 // opens reports whether a vine finds room to grow into.
@@ -424,27 +451,37 @@ func randomSapling(l *level, p pos, s state) {
 	}
 }
 
-func (l *level) growSapling(p pos, s state, by Player) {
+// growSapling is refused only by a listener.
+func (l *level) growSapling(p pos, s state, by Player) result {
 	t := l.b.table
-	if t.Get(s, block.Stage) == 0 {
-		l.set(p, t.With(s, block.Stage, 1), rigid)
-		return
+	if t.Get(s, block.Stage) != 0 {
+		return l.growAnyTree(p, s, by)
 	}
-	l.growAnyTree(p, s, by)
+	changes := []Change{{p, t.With(s, block.Stage, 1)}}
+	if by != nil && !l.fertilizes(p, s, by, &changes) {
+		return refused
+	}
+	for _, c := range changes {
+		l.set(c.Pos, c.State, rigid)
+	}
+	return done
 }
 
 // growAnyTree looks for four saplings in a square first.
-func (l *level) growAnyTree(p pos, s state, by Player) {
+func (l *level) growAnyTree(p pos, s state, by Player) result {
 	kinds := saplings[key.Key(strings.TrimPrefix(string(l.b.data.Blocks[l.b.table.Block(s)].Key), "minecraft:"))]
 	for x := int32(0); x >= -1 && len(kinds.square) > 0; x-- {
 		for z := int32(0); z >= -1; z-- {
 			square := l.square(block.Add(p, x, 0, z), s)
-			if square != nil && l.growTree(square, s, kinds.square, by) {
-				return
+			if square == nil {
+				continue
+			}
+			if r := l.growTree(p, square, s, kinds.square, by); r != passed {
+				return r
 			}
 		}
 	}
-	l.growTree([]pos{p}, s, kinds.alone, by)
+	return l.growTree(p, []pos{p}, s, kinds.alone, by)
 }
 
 func (l *level) square(corner pos, s state) []pos {
@@ -465,10 +502,7 @@ func feedSapling(l *level, p pos, s state, by Player) bool {
 	if l.b.table.Is(s, block.Hanging) {
 		return feedOne(l, p, s, by)
 	}
-	if l.chance(0.45) {
-		l.growSapling(p, s, by)
-	}
-	return true
+	return !l.chance(0.45) || l.growSapling(p, s, by) != refused
 }
 
 func randomMushroom(l *level, p pos, s state) {
@@ -504,36 +538,40 @@ func randomMushroom(l *level, p pos, s state) {
 }
 
 func feedMushroom(l *level, p pos, s state, by Player) bool {
-	if f := l.kind(s).feature; f != "" && l.chance(0.4) {
-		l.growTree([]pos{p}, s, []key.Key{f}, by)
-	}
-	return true
+	f := l.kind(s).feature
+	return f == "" || !l.chance(0.4) || l.growTree(p, []pos{p}, s, []key.Key{f}, by) != refused
 }
 
-// growTree replaces one or four saplings by one of the given features. The first place is the corner of the trunk.
-func (l *level) growTree(places []pos, s state, features []key.Key, by Player) bool {
+// growTree replaces one or four saplings by one of the given features. The first place is the corner of the trunk, and fed the sapling that
+// gets the bone meal. It is passed where the feature finds no room.
+func (l *level) growTree(fed pos, places []pos, s state, features []key.Key, by Player) result {
 	if l.b.env.Flora == nil || len(features) == 0 {
-		return false
+		return passed
 	}
+	feature := features[l.b.rand.IntN(len(features))]
 	was := make([]state, len(places))
 	for i, p := range places {
 		was[i] = l.get(p)
 		l.world.Set(p, block.Air)
 	}
-	changes, ok := l.b.env.Flora.Grow(l.Level, features[l.b.rand.IntN(len(features))], places[0], l.b.rand)
+	changes, ok := l.b.env.Flora.Grow(l.Level, feature, places[0], l.b.rand)
 	for i, p := range places {
 		l.world.Set(p, was[i])
 	}
-	if !ok || !l.b.env.Listener.Growing(l.place(places[0], s), &changes, by) || l.get(places[0]) != was[0] || !l.feeds(by) {
-		return false
+	if !ok {
+		return passed
+	}
+	g := Growth{Place: l.place(places[0], s), Species: speciesOf(feature), Fed: by != nil, By: userOf(by), Changes: changes}
+	if !l.b.env.Listener.Growing(&g) || l.get(places[0]) != was[0] || by != nil && !l.fertilizes(fed, s, by, &g.Changes) {
+		return refused
 	}
 	for _, p := range places {
 		l.set(p, block.Air, rigid)
 	}
-	for _, c := range changes {
+	for _, c := range g.Changes {
 		l.set(c.Pos, c.State, notify)
 	}
-	return true
+	return done
 }
 
 // --- soil -----------------------------------------------------------------------------------------------------------

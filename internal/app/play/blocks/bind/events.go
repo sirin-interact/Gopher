@@ -282,13 +282,13 @@ func fromSets(list []event.BlockSet) []blocks.Change {
 	return changes
 }
 
-func (l Events) Growing(at blocks.Place, changes *[]blocks.Change, by blocks.Player) bool {
+func (l Events) Growing(g *blocks.Growth) bool {
 	if !l.Bus.Wants(event.KindStructureGrow) {
 		return true
 	}
-	e := event.StructureGrow{At: locationOf(at), Bonemeal: by != nil, P: idOfPlayer(by), Blocks: toSets(*changes)}
+	e := event.StructureGrow{At: locationOf(g.Place), Species: uint8(g.Species), Bonemeal: g.Fed, P: idOfPlayer(g.By), Blocks: toSets(g.Changes)}
 	l.Bus.Fire(&e)
-	*changes = fromSets(e.Blocks)
+	g.Changes = fromSets(e.Blocks)
 	return !e.Cancelled
 }
 
@@ -397,6 +397,13 @@ func (l Events) Transferring(from, to blocks.Place, s *item.Stack, pull bool) bo
 	*s = e.It
 	return !e.Cancelled
 }
+
+// Plugins do not hear of these yet.
+func (Events) Searching(blocks.Place, *blocks.Place, bool, bool) ([]blocks.Inventory, bool) {
+	return nil, false
+}
+func (Events) Offering(_, _ blocks.Place, _ bool, _ *uint64)            {}
+func (Events) Advancing(_, _ blocks.Place, _ int, _, _ item.Stack) bool { return true }
 
 func (l Events) Storing(p blocks.Player, at blocks.Place, book *item.Stack) bool {
 	if !l.Bus.Wants(event.KindLecternInsert) {

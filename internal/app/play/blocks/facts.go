@@ -117,6 +117,12 @@ var Species = [...][]key.Key{
 	{"mangrove"}, {"tall_mangrove"}, {"cherry"}, {"pale_oak_bonemeal"}, {"pale_oak_creaking"}, {"red_poplar"}, {"orange_poplar"}, {"yellow_poplar"},
 }
 
+// speciesOf returns the tree of the plugin API that a feature is, with or without bees, or else the first.
+func speciesOf(feature key.Key) int {
+	name, _, _ := strings.Cut(strings.TrimPrefix(string(feature), "minecraft:"), "_bees_")
+	return max(slices.IndexFunc(Species[:], func(names []key.Key) bool { return slices.Contains(names, key.Key(name)) }), 0)
+}
+
 // Plants returns the features that saplings, mushrooms and fungi of a version become.
 func Plants(d *registry.Data) (list []key.Key) {
 	for i := range d.Blocks {
