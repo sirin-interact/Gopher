@@ -14,6 +14,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
@@ -633,6 +634,8 @@ final class Rummage {
         Object source = invoke(CRAFT + "command.VanillaCommandWrapper", "getListener", player);
         expect("Whoever runs a command", player, invoke(source, "getBukkitSender"));
         expect("The entity", player, invoke(handle, "getBukkitEntity"));
+        long ways = Stream.of(player.getServer().getClass().getMethods()).filter(method -> method.getName().equals("getServer")).count();
+        expect("The ways to the official server", 1L, ways);
         Object profile = invoke(player, "getProfile").getClass().getConstructor(UUID.class, String.class)
                 .newInstance(UUID.randomUUID(), "Hans");
         Object settings = invoke("net.minecraft.server.level.ClientInformation", "createDefault");

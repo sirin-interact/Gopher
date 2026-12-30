@@ -126,7 +126,8 @@ public abstract class HostServer implements Server {
         commands.treeChanged();
     }
 
-    public Object getServer() {
+    /** Not public, because plugins that go through all methods by name must not find it next to the one of the official server. */
+    protected Object getServer() {
         return standIn();
     }
 
