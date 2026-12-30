@@ -281,7 +281,8 @@ public final class Players {
     public List<Player> of(int[] ids) {
         List<Player> players = new ArrayList<>(ids.length);
         for (int id : ids) {
-            if (Live.entities().byId(id) instanceof Player player) {
+            Player player = online.get(id);
+            if (player != null) { // the core has everybody a moment before they join
                 players.add(player);
             }
         }

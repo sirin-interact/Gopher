@@ -542,7 +542,12 @@ final class PlayerChecks {
         };
         Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
         LiveChecks.runtime.plugins().subscriptions().refresh();
-        core.beforeArrivals(() -> seen[1] = Live.players().of(new int[] {core.players("Frank")}).getFirst());
+        core.beforeArrivals(() -> {
+            int id = core.players("Frank");
+            holds(Live.players().of(new int[] {id}).isEmpty() && world().getPlayers().stream().noneMatch(each -> each.getEntityId() == id),
+                    "in a list before joining");
+            seen[1] = (Player) Live.entities().byId(id);
+        });
         Player frank = player("Frank");
         core.beforeArrivals(() -> { });
         HandlerList.unregisterAll(listener);
