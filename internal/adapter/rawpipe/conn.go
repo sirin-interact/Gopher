@@ -23,7 +23,10 @@ const (
 	diverted     // plugins see everything
 )
 
-const legacyWait = 200 * time.Millisecond
+const (
+	legacyWait   = 200 * time.Millisecond
+	statusIntent = 1
+)
 
 // legacyPing is how clients from before 1.7 begin, which know no frames. The oldest send only the first byte or two.
 var legacyPing = [...]byte{0xFE, 1, 0xFA}
@@ -168,21 +171,31 @@ func (c *Conn) read() {
 	c.reading.Lock()
 	defer c.reading.Unlock()
 	c.socket.first = first
-	for {
-		packet, err := c.frames.Next()
-		if err != nil {
-			c.end(err)
-			return
-		}
-		c.reading.Unlock()
-		if err = c.arrive(packet); err == nil {
-			c.in.rest() // the server may change the format after any packet of the login
-		}
-		c.reading.Lock()
-		if err != nil {
+	packet, err := c.frames.Next()
+	if _, login := announced(packet); err == nil && login {
+		// Plugins that keep the handshake for a while may lose the name behind it unless both come together, as from a real client.
+		greeting := bytes.Clone(packet)
+		packet, err = c.frames.Next()
+		if broken := c.pass(greeting); broken != nil {
 			return
 		}
 	}
+	for ; err == nil; packet, err = c.frames.Next() {
+		if c.pass(packet) != nil {
+			return
+		}
+		c.reading.Unlock()
+		c.in.rest() // the server may change the format after any packet of the login
+		c.reading.Lock()
+	}
+	c.end(err)
+}
+
+// pass lets go of the lock that the reader holds.
+func (c *Conn) pass(packet []byte) error {
+	c.reading.Unlock()
+	defer c.reading.Lock()
+	return c.arrive(packet)
 }
 
 // begin reads until it is clear whether the client is an old one. The length of a frame may start with the same bytes.
@@ -238,7 +251,8 @@ func (c *Conn) arrive(packet []byte) error {
 	}
 	c.mu.Lock()
 	if !c.begun {
-		c.begun, c.speaks = true, announced(packet)
+		c.begun = true
+		c.speaks, _ = announced(packet)
 	}
 	if c.show(ring.PacketIn, packet, reserved) {
 		if c.inject == nil {
@@ -390,16 +404,18 @@ func (c *Conn) Admitted() []byte {
 	return c.admitted
 }
 
-// announced reads the protocol in the first packet of a client, -1 when there is none.
-func announced(packet []byte) int32 {
+// announced reads the protocol in the first packet of a client, -1 when there is none, and whether it wants to join.
+func announced(packet []byte) (protocol int32, login bool) {
 	r := wire.NewReader(packet)
 	if r.VarInt() != 0 {
-		return -1
+		return -1, false
 	}
-	if v := r.VarInt(); r.Err() == nil {
-		return v
+	if protocol = r.VarInt(); r.Err() != nil {
+		return -1, false
 	}
-	return -1
+	r.String(wire.MaxString)
+	r.U16()
+	return protocol, r.VarInt() != statusIntent && r.Err() == nil
 }
 
 // Speaks returns the protocol that the client has announced.
