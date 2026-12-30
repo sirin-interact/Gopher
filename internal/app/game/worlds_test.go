@@ -682,3 +682,32 @@ func TestWorldsThatCloseWhileSomebodyArrives(t *testing.T) {
 	r.until("Alice to come back", func() (lives bool) { r.do(func() { lives = !who.body.Dead() }); return lives })
 	settles("after its death")
 }
+
+// TestNobodyLivesInAClosedWorld has a plugin that puts somebody into a world while that closes.
+func TestNobodyLivesInAClosedWorld(t *testing.T) {
+	d := newDisk(testData())
+	worlds := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	h := &host{own: "greet"}
+	r := startWithHost(t, d, h, func(o *Options) { o.Levels = worlds })
+	l := r.create(arena(stoneFloor))
+	cow, spawned := int32(r.disk.data.ID("minecraft:entity_type", "minecraft:cow")), 0
+	at := plugapi.Loc{W: int32(l.Index), X: 8, Y: 11, Z: 8}
+	h.On(event.KindEntityLeaves, func(event.Event) {
+		if spawned++; spawned == 1 {
+			if _, err := h.core.WorldSpawn(at, cow, nil, "CUSTOM"); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	r.do(func() {
+		if _, err := h.core.WorldSpawn(at, cow, nil, "CUSTOM"); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := h.core.WorldUnload(int32(l.Index), false); !ok || err != nil {
+			t.Fatalf("the world stays: %v, %v", ok, err)
+		}
+		if n := l.Ents.(*entity.Index).Len(); n != 0 || spawned < 2 {
+			t.Errorf("%d beings live on, %d have left", n, spawned)
+		}
+	})
+}

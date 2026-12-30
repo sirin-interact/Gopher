@@ -124,7 +124,9 @@ func (s *Entities) commitMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
 		if m, ok := e.Logic.(*Mob); ok && m.Air != m.inhaled {
 			air := m.Air
 			m.Air = m.inhaled
-			s.setAir(e, &m.Living, air)
+			if s.setAir(e, &m.Living, air); !alive(e) {
+				return
+			}
 		}
 	}
 	if s.hears&Moves != 0 {

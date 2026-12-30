@@ -473,9 +473,11 @@ func TestTakenAwayBeforeItDivides(t *testing.T) {
 // healer takes away whoever loses an effect.
 type healer struct {
 	Quiet
-	b    *lab
-	asks int
+	b          *lab
+	asks, hits int
 }
+
+func (x *healer) Hurting(*entity.Entity, *Hit) bool { x.hits++; return true }
 
 func (x *healer) Afflicting(e *entity.Entity, _, now Effect, _ Affliction, _ bool) (bool, bool) {
 	if now.Ticks == 0 {
@@ -495,6 +497,16 @@ func TestTakenAwayWhileItsEffectsEnd(t *testing.T) {
 	}
 	b.ClearEffects(e, ByMilk)
 	equal(t, "effects that end, as others hear", x.asks, 1)
+	b.RemoveEffect(e, b.data.ID(effectTypes, "minecraft:luck"), ByMilk)
+	b.RemoveEffect(e, b.data.ID(effectTypes, "minecraft:strength"), ByMilk)
+	equal(t, "effects that end after it has gone", x.asks, 1)
+
+	e, _ = b.put("cow", 0.5, 64, 0.5)
+	b.AddEffect(e, Effect{ID: b.data.ID(effectTypes, "minecraft:speed"), Ticks: 1}, ByUnknown, nil)
+	b.AddEffect(e, Effect{ID: b.data.ID(effectTypes, "minecraft:wither"), Ticks: 40}, ByUnknown, nil)
+	b.pass(2)
+	equal(t, "effects that run out, as others hear", x.asks, 2)
+	equal(t, "hits of an effect after it has gone", x.hits, 0)
 }
 
 func TestTakenAwayWhenTheAttackerDrawsItsSword(t *testing.T) {
@@ -514,4 +526,58 @@ func TestTakenAwayWhenTheAttackerDrawsItsSword(t *testing.T) {
 		equal(t, string(name)+": alive", alive(e), false)
 		b.hold(p, "stone", 1)
 	}
+}
+
+// abductor takes somebody away at the first question of a kind and then counts what others still hear of that.
+type abductor struct {
+	Quiet
+	b             *lab
+	victim        *entity.Entity
+	ghosts, takes int
+}
+
+func (x *abductor) heard(e *entity.Entity) bool {
+	if e == x.victim && !alive(e) {
+		x.ghosts++
+	}
+	return true
+}
+
+func (x *abductor) take() bool {
+	if x.takes++; alive(x.victim) {
+		x.b.Vanish(x.victim)
+	}
+	return true
+}
+
+func (*abductor) Wants() Frequent                             { return Moves | Breaths }
+func (x *abductor) Breathing(*entity.Entity, *int32) bool     { return x.take() }
+func (x *abductor) Moving(e *entity.Entity, _, _ *Place) bool { return x.heard(e) }
+func (x *abductor) Merging(e, into *entity.Entity) bool       { return x.heard(e) && x.heard(into) }
+func (x *abductor) Going(e *entity.Entity, _ *tick.Level, why Exit) {
+	if why == Merged {
+		x.take()
+	}
+}
+
+func TestTakenAwayBeforeItMovesOrMerges(t *testing.T) {
+	x := &abductor{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	x.b = b
+	e, m := b.put("cow", 0.5, 64, 0.5)
+	x.victim, b.Entities.hears = e, Moves|Breaths
+	m.inhaled, m.Air = m.Air, m.Air-1
+	e.Next.Pos.X++
+	b.commitMove(nil, b.level, &tick.Intent{Entity: e.ID})
+	equal(t, "breaths", x.takes, 1)
+	equal(t, "moves of who is gone", x.ghosts, 0)
+
+	x.takes = 0
+	x.victim = b.DropItem(b.level, geom.Vec3{X: 20.5, Y: 64, Z: 0.5}, geom.Vec3{}, b.stack("stone", 9), 0)
+	for range 3 {
+		b.DropItem(b.level, geom.Vec3{X: 20.5, Y: 64, Z: 0.5}, geom.Vec3{}, b.stack("stone", 1), 0)
+	}
+	b.mergeItem(b.level, x.victim.ID)
+	equal(t, "items that joined it", x.takes, 1)
+	equal(t, "items that others hear of when it is gone", x.ghosts, 0)
 }

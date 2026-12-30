@@ -373,7 +373,7 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
 		s.setPose(e, s.known.dying)
 	}
-	if isMob {
+	if isMob && alive(e) {
 		if x, ok := m.Nature.(interface {
 			divide(*Entities, *entity.Entity)
 		}); ok {
