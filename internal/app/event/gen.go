@@ -260,6 +260,7 @@ const (
 	KindHostReport              Kind = 486
 	KindVillagerOffer           Kind = 500
 	KindVillagerJob             Kind = 501
+	KindDigStage                Kind = 510
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -2863,3 +2864,11 @@ type VillagerJob struct { // event 501
 }
 
 func (*VillagerJob) Kind() Kind { return KindVillagerJob }
+
+type DigStage struct { // event 510
+	P     int32
+	Block geom.BlockPos
+	Stage uint8
+}
+
+func (*DigStage) Kind() Kind { return KindDigStage }

@@ -184,6 +184,7 @@ func (d *digger) show(b *Blocks, stage int8) {
 	m := &b.messages.cracks
 	*m = out.BreakProgress{Entity: int32(id), Pos: d.at, Stage: stage}
 	b.env.Audience.Nearby(d.level.Level, block.Middle(d.at), 32, id, m)
+	b.env.Listener.Cracking(d.player, d.level.place(d.at, d.level.get(d.at)), max(stage, 0))
 }
 
 func (b *Blocks) advanceDigging(*tick.Tick) {
