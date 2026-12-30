@@ -8,6 +8,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 func TestVillageNeedsClaims(t *testing.T) {
@@ -15,6 +17,7 @@ func TestVillageNeedsClaims(t *testing.T) {
 		here := pos(3, 64, 3)
 		is := func(what string, want bool) {
 			b.t.Helper()
+			b.land.claims = claims{}
 			if b.s.inVillage(b.land, here, 1) != want || b.s.Village(b.land.Level, here, 1) != want {
 				b.t.Errorf("%s: a village: %t", what, !want)
 			}
@@ -65,6 +68,7 @@ func TestVillageBlocks(t *testing.T) {
 			name := string(x.Key)[len("minecraft:"):]
 			want := name == "bell" || strings.HasSuffix(name, "_bed") && name != "straw_bed" || strings.HasSuffix(name, "_cauldron") || slices.Contains(jobs, name)
 			b.blocks.Set(b.land.Level, pos(9, 65, 9), x.Default, false)
+			b.land.claims = claims{}
 			if b.s.inVillage(b.land, pos(3, 64, 3), 0) != want {
 				b.t.Errorf("%s makes a village: %t", name, !want)
 			}
@@ -137,4 +141,37 @@ func TestVillageInOtherLands(t *testing.T) {
 			}
 		})
 	}
+}
+
+// counted counts how often somebody asks for a block.
+type counted struct {
+	world.Blocks
+	asked int
+}
+
+func (c *counted) Get(p geom.BlockPos) (registry.State, bool) {
+	c.asked++
+	return c.Blocks.Get(p)
+}
+
+// TestVillagesAreFoundOnceInATick has many players far away from a village, of whom each one asks for it in every tick of a night
+// with a siege.
+func TestVillagesAreFoundOnceInATick(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.set(8, 64, 8, "bell")
+		for range 30 {
+			b.villager(at(5.5, 64, 5.5), pos(8, 64, 8), pos(8, 64, 8), pos(8, 64, 8))
+		}
+		c := &counted{Blocks: b.land.Blocks}
+		b.land.Level.Blocks = c
+		for range 100 {
+			if b.s.Village(b.land.Level, pos(90, 64, 90), 1) || !b.s.Village(b.land.Level, pos(3, 64, 3), 1) {
+				b.t.Fatal("the village is elsewhere")
+			}
+		}
+		b.land.Level.Blocks = c.Blocks
+		if c.asked > 3*30 {
+			b.t.Errorf("it looks at %d claims of 30 villagers", c.asked)
+		}
+	})
 }

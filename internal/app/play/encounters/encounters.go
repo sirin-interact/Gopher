@@ -80,6 +80,7 @@ type land struct {
 	balls    flock[flight]
 
 	villagers flock[struct{}]
+	claims    claims
 	bells     []bell // that have been rung
 
 	raids      raids
