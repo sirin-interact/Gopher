@@ -153,7 +153,7 @@ func TestSlowWalkersKeepTheirWay(t *testing.T) {
 	b.until("it is there", 2000, func() bool { return e.Body.Pos.X > 5.5 })
 }
 
-func TestOnlySomeHelp(t *testing.T) {
+func TestAllOfAKindHelp(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	b.blocks.Fill(3, 64, -20, 3, 67, 20, "stone")
@@ -170,7 +170,7 @@ func TestOnlySomeHelp(t *testing.T) {
 			hunt++
 		}
 	}
-	equal(t, "hunters", hunt, 1+mostHelpers)
+	equal(t, "hunters", hunt, len(all))
 }
 
 func TestWhoAnIdBelongsTo(t *testing.T) {
@@ -267,7 +267,8 @@ func TestBabiesInAHurry(t *testing.T) {
 	})
 }
 
-func TestNobodyVanishesFromALead(t *testing.T) {
+// TestWhoVanishesFromALead has what the official servers do.
+func TestWhoVanishesFromALead(t *testing.T) {
 	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
 		b.join("Anna", 0.5, 264, 0.5)
 		post, m := b.put("cow", 0.5, 64, 0.5)
@@ -278,8 +279,36 @@ func TestNobodyVanishesFromALead(t *testing.T) {
 			equal(t, "ties a "+name, b.Lead(tied, post), true)
 			loose.Age, tied.Age = petStrayAge, petStrayAge
 			b.pass(2 * watchEvery)
-			equal(t, name+": the loose and the tied one are there", [2]bool{alive(loose), alive(tied)}, [2]bool{false, true})
+			equal(t, name+": the loose and the tied one are there", [2]bool{alive(loose), alive(tied)}, [2]bool{false, b.data.Version.Data > leadFrees})
 			b.exit(tied, entity.Discarded)
+		}
+	})
+}
+
+// TestWhoIsKeptByAHand has the mounts that would vanish like monsters, with a lead that a player puts on them and takes off them.
+func TestWhoIsKeptByAHand(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for name, want := range map[string]bool{"zombie_horse": true, "camel_husk": true, "nautilus": true, "zombie_nautilus": true, "hoglin": false} {
+			tied, m := b.put(name, 2.5, 64, 0.5)
+			b.hold(p, "lead", 1)
+			b.Interact(p, tied, Touch{})
+			equal(t, name+" is led", b.HolderOf(tied) == p.Entity, true)
+			equal(t, name+" stays", m.Stays, want)
+			loose, n := b.put(name, 0.5, 64, 2.5)
+			b.Lead(loose, p.Entity)
+			equal(t, name+" stays without a hand", n.Stays, false)
+			b.hold(p, "stick", 1)
+			b.Interact(p, loose, Touch{})
+			equal(t, name+" is not led", b.HolderOf(loose) == nil, true)
+			equal(t, name+" stays without the lead", n.Stays, want)
+			b.Lead(tied, nil)
+			b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 264, Z: 0.5}})
+			b.pass(2 * watchEvery)
+			equal(t, name+": both are there", [2]bool{alive(tied), alive(loose)}, [2]bool{want, want})
+			b.exit(tied, entity.Discarded)
+			b.exit(loose, entity.Discarded)
+			b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
 		}
 	})
 }

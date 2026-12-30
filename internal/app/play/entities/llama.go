@@ -14,7 +14,7 @@ type Llama struct {
 	Steed
 	ahead, behind entity.ID // in a caravan
 	spits         int32     // age from which on it can spit again
-	wronged       entity.ID // who has hurt it or its trader
+	wronged       entity.ID // who has hurt it or its trader, until it spits
 	noticed       int32     // age of its trader then
 }
 
@@ -32,7 +32,7 @@ type TraderLlama struct {
 const (
 	llamaBabies    = 0.1
 	llamaGains     = 0.03 // share of children that are stronger
-	spitEvery      = 40   // ticks
+	spitEvery      = 40   // ticks, also before the first
 	spitReach      = 20.0
 	traderLlamaFor = 47999 // ticks that one stays
 	asksTrader     = 20    // ticks between two looks at how long its trader stays
@@ -43,7 +43,6 @@ const (
 	caravanLooks = 10 // one of so many looks, two ticks apart
 
 	// Start values.
-	spitWait     = 10 // ticks before the first
 	spitSpeed    = 1.5
 	spitSpread   = 10
 	caravanPace  = 2.1
@@ -55,24 +54,24 @@ const (
 // llamaFoes are the classes besides illagers that the llamas of a trader spit at.
 var llamaFoes = [...]string{"Zombie", "Husk", "Drowned", "ZombieVillager"}
 
-func llamaKind(wolves *[]registry.ID) *species {
+func llamaKind(flees float64, wolves *[]registry.ID) *species {
 	k := mountable(animal("llama", 2, 1.25, 1, "minecraft:llama_tempt_items"), &riding{holds: func(*Entities, *Player, *entity.Entity, *Mob) bool { return false }})
 	k.goals = []goal{
-		staysAfloat(0), steedBucks(1, steedHurry), mountPanics(1, 2), llamaFollows(2), llamaSpits(3, 1.25), breeds(4, 1), tempted(5, 1.25), heels(5, 1), followsParent(6, 1), stroll(7, 0.7),
+		staysAfloat(0), steedBucks(1, steedHurry), mountPanics(1, flees), llamaFollows(2), llamaSpits(3, 1.25), breeds(4, 1), tempted(5, 1.25), heels(5, 1), followsParent(6, 1), stroll(7, 0.7),
 		watches(8, 6), glances(9),
 	}
-	k.hunts = []goal{strikesBack(1, false), huntsAny(2, huntOdds, wolves, llamaScares)}
+	k.hunts = []goal{llamaStrikesBack(1), huntsAny(2, huntOdds, wolves, llamaScares)}
 	k.nature, k.act = func() nature { return &Llama{} }, llamaLives
 	k.born, k.begets, k.bears, k.pairs = llamaBorn, llamaBegets, llamaBears, llamaPairs
 	k.uses = steedUses(steedWays{meals: llamaMeals[:], wild: true, stays: llamaStays})
-	k.sound, k.spawns = mountSound("llama", "", horseLoud), onBlocks("minecraft:animals_spawnable_on")
+	k.sound, k.spawns, k.dreads = mountSound("llama", "", horseLoud), onBlocks("minecraft:animals_spawnable_on"), farmDread
 	return k
 }
 
 func traderLlamaKind(wolves, foes *[]registry.ID) *species {
-	k := llamaKind(wolves)
-	k.hunts = []goal{strikesBack(1, false), llamaGuards(1), huntsAny(2, huntOdds, wolves, llamaScares), huntsAny(2, huntOdds, foes, nil)}
-	k.nature, k.act, k.spawns = func() nature { return &TraderLlama{Leaves: traderLlamaFor} }, traderLlamaLives, nil
+	k := llamaKind(2, wolves)
+	k.hunts = []goal{llamaStrikesBack(1), llamaGuards(1), huntsAny(2, huntOdds, wolves, llamaScares), huntsAny(2, huntOdds, foes, nil)}
+	k.nature, k.act, k.spawns, k.dreads = func() nature { return &TraderLlama{Leaves: traderLlamaFor} }, traderLlamaLives, nil, usualDread
 	return k
 }
 
@@ -113,9 +112,7 @@ func llamaBegets(s *Entities, a, b *entity.Entity) registry.ID {
 }
 
 func llamaBears(s *Entities, child, a, b *entity.Entity) {
-	s.steedInherits(s.known.maxHealth, steedHealth, child, a, b)
-	s.SetHealth(child, steedMost)
-	steedOf(child.Logic.(*Mob)).Bred = a != b
+	s.steedTakesAfter(child, a, b)
 	from := a
 	if s.rand.IntN(2) == 0 {
 		from = b
@@ -125,12 +122,16 @@ func llamaBears(s *Entities, child, a, b *entity.Entity) {
 		strength++
 	}
 	child.Extra.Put("Variant", number(from.Extra, "Variant", 0)).Put("Strength", min(strength, mostLlama))
+	m := child.Logic.(*Mob)
+	if _, ok := m.Nature.(*TraderLlama); ok && s.modernMounts(child) {
+		m.Stays = true // or it would leave like one that a trader has brought
+	}
 }
 
 // --- spit ---------------------------------------------------------------------------------------------------------------
 
 func llamaSpit() *flight {
-	return &flight{gravity: 0.06, drag: float64(float32(0.99)), wetDrag: float64(float32(0.99)), harm: "minecraft:spit", lands: llamaHits, course: course{steers: llamaSpitSinks}}
+	return &flight{gravity: 0.06, drag: float64(float32(0.99)), wetDrag: float64(float32(0.99)), harm: "minecraft:spit", lands: llamaHits, course: course{dries: llamaSpitDries}}
 }
 
 func llamaHits(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
@@ -139,15 +140,34 @@ func llamaHits(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Enti
 	}
 }
 
-// llamaSpitSinks ends spit in water. It passes everybody on its way to the ground.
-func llamaSpitSinks(_ *worker, e *entity.Entity, x *Projectile) {
-	const sinks = 4
+// llamaSpitDries ends spit in water, and where it touches nothing but blocks. That may be a sign or a flower, too.
+func llamaSpitDries(w *worker, e *entity.Entity, x *Projectile) bool {
 	if x.wet {
-		x.dealt, e.Next.Vel = true, geom.Vec3{Y: -sinks}
+		return true
 	}
+	for p := range cellsIn(e.Body.Box()).all() {
+		if state, _ := w.room.Blocks.Get(p); w.s.data.States[state].Flags&registry.Air != 0 {
+			return false
+		}
+	}
+	return true
 }
 
-// llamaSpits keeps a llama in the reach of its target and spits. Who has hurt it gets off with one.
+// llamaStrikesBack is strikesBack for a llama, which has to know whom it may forget after it has spat.
+func llamaStrikesBack(rank int8) goal {
+	g := strikesBack(rank, false)
+	begins := g.begin
+	g.begin = func(t *thought) bool {
+		if !begins(t) {
+			return false
+		}
+		t.m.Nature.(caravaner).llama().wronged = t.m.mind.target
+		return true
+	}
+	return g
+}
+
+// llamaSpits keeps a llama in the reach of its target and spits. Who has hurt it gets off with one, unless it is on a lead.
 func llamaSpits(rank int8, pace float64) goal {
 	hates := func(t *thought) bool { return t.prey() != nil && len(t.e.Riders) == 0 }
 	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
@@ -155,15 +175,12 @@ func llamaSpits(rank int8, pace float64) goal {
 			return false
 		}
 		x := t.m.Nature.(caravaner).llama()
-		x.spits, t.m.mind.retry = max(x.spits, t.e.Age+spitWait), 0
+		x.spits, t.m.mind.retry = max(x.spits, t.e.Age+spitEvery), 0
 		return true
 	}, stay: hates, run: func(t *thought) {
 		o, x := t.prey(), t.m.Nature.(caravaner).llama()
 		if o == nil {
 			return
-		}
-		if o.ID == t.m.attacker {
-			x.wronged = o.ID
 		}
 		t.lookAtEntity(o, 30)
 		if between(o.Body.Pos, t.b.Pos) > spitReach*spitReach || !t.sees(o) {
@@ -179,8 +196,10 @@ func llamaSpits(rank int8, pace float64) goal {
 		x.spits = t.e.Age + spitEvery
 		t.plan(deed{do: llamaShoots, other: o.ID})
 		if o.ID == x.wronged {
-			x.wronged, t.aimed = 0, false
-			gives(t)
+			if x.wronged = 0; t.w.room.leadOf(t.e) == nil {
+				t.aimed = false
+				gives(t)
+			}
 		}
 	}, end: halts}
 }
@@ -216,15 +235,17 @@ func llamaGuards(rank int8) goal {
 		if l.attacker == 0 || l.blamedAt == x.noticed || trader.Age-l.blamedAt > blameTicks {
 			return false
 		}
-		x.noticed = l.blamedAt
 		o := t.fair(t.w.room.ents.ByID(l.attacker))
-		if o == nil {
+		if o == nil || !t.mayAnswer(o) {
 			return false
 		}
-		x.wronged = o.ID
+		x.noticed, x.wronged = l.blamedAt, o.ID
 		t.aim(o, ForOwner)
 		return true
-	}, stay: keeps, end: gives}
+	}, stay: func(t *thought) bool {
+		o, reach := t.prey(), t.sight()
+		return o != nil && between(o.Body.Pos, t.b.Pos) <= reach*reach && (o.ID != t.m.Nature.(caravaner).llama().wronged || t.w.room.leadOf(t.e) != nil)
+	}, end: gives}
 }
 
 // --- traders ------------------------------------------------------------------------------------------------------------
@@ -251,11 +272,11 @@ func llamaStays(s *Entities, e *entity.Entity, m *Mob, _ *Player) bool {
 func traderLlamaLives(t *thought) {
 	llamaLives(t)
 	x := t.m.Nature.(*TraderLlama)
-	if x.tame() || len(t.e.Riders) == 1 && t.player(t.e.Riders[0]) != nil || t.w.s.modernMounts(t.e) && (t.m.Stays || x.Bred) {
+	if x.tame() || len(t.e.Riders) == 1 && t.player(t.e.Riders[0]) != nil || t.w.s.modernMounts(t.e) && t.m.Stays {
 		return
 	}
 	trader := t.w.s.llamaTrader(t.w.room, t.e, t.m)
-	if trader == nil && t.tied() {
+	if trader == nil && t.w.room.leadOf(t.e) != nil {
 		return
 	}
 	if trader != nil && t.e.Age%asksTrader == 0 {

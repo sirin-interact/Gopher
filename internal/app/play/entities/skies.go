@@ -20,8 +20,8 @@ func skies() batch {
 		learns: func(s *Entities) {
 			lore.learn(s)
 			*boxes = allayBoxes(s)
+			s.mimics.learn(s)
 		},
-		alters: func(s *Entities, kinds map[string]*species) { kinds["Parrot"].act = parrotActs(s) },
 	}
 }
 

@@ -39,7 +39,8 @@ const (
 	happyHigh    = 12 // blocks above the ground
 	happyFollows = 10 // one of so many times a ghastling looks for company
 	happyBoredom = 300
-	happyDetours = 4 // places it thinks of at once
+	happyLead    = 4.0 // blocks that its lead is longer than others
+	happyDetours = 4   // places it thinks of at once
 )
 
 // HappyGhast is what only happy ghasts have.
@@ -58,6 +59,16 @@ type HappyGhast struct {
 	seen   bool // whether the three above are known
 }
 
+// happyOf returns nil for everything but happy ghasts.
+func happyOf(e *entity.Entity) *Mob {
+	if m, ok := e.Logic.(*Mob); ok {
+		if _, ok = m.Nature.(*HappyGhast); ok {
+			return m
+		}
+	}
+	return nil
+}
+
 func happyKind() *species {
 	k := &species{
 		goals: []goal{staysAfloat(0), happyTempted(2, 1), heels(4, 1), happyJoins(4, happyChase), happyRoams(5, 1)},
@@ -68,7 +79,7 @@ func happyKind() *species {
 	k.uses, k.wounded, k.sound = happyUses, happyFalls, happySounds
 	k.wears = func(m *Mob, slot uint8) bool { return slot == BodyArmor && !m.Baby() }
 	k.rides = &riding{seats: happySeats, flies: true, holds: happyHeeds, pace: func(s *Entities, _ *entity.Entity, m *Mob) float64 {
-		return happyRide / happyUsual * s.happyAirspeed(m)
+		return happyRide / happyUsual * s.airspeed(m)
 	}}
 	return k
 }
@@ -101,11 +112,6 @@ func (s *Entities) happyHarnessed(m *Mob) bool { return s.happyHarness(m.Gear[Bo
 
 func (s *Entities) happyHarness(st item.Stack) bool {
 	return st.Count > 0 && s.data.Tagged(itemTypes, "minecraft:harnesses", st.Item)
-}
-
-// happyAirspeed is a speed that no potion changes.
-func (s *Entities) happyAirspeed(m *Mob) float64 {
-	return m.Value(s.data.ID("minecraft:attribute", "minecraft:flying_speed"))
 }
 
 // --- harness ------------------------------------------------------------------------------------------------------------
@@ -238,7 +244,7 @@ func happyAirs(t *thought) bool { return t.m.Baby() }
 
 func happyMoves(t *thought, g gait) bool {
 	if g.pace > 0 {
-		g.pace = float32(t.m.mind.want.pace * t.w.s.happyAirspeed(t.m))
+		g.pace = float32(t.m.mind.want.pace * t.w.s.airspeed(t.m))
 	}
 	return t.float(g)
 }

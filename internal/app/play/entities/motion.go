@@ -23,6 +23,7 @@ type worker struct {
 	s      *Entities
 	room   *room
 	space  *entity.Space
+	lucid  lucid
 	paths  *path.Finder
 	who    path.Walker
 	now    thought

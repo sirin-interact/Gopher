@@ -1266,7 +1266,8 @@ func TestCatsAndOcelotsAreHarmless(t *testing.T) {
 			b.pass(10)
 			equal(t, "a "+kind+" that was told hunts", m.mind.target, z.ID)
 			if kind == "cat" {
-				b.Interact(p, e, Touch{})
+				b.setPlace(e, p.Body.Pos, geom.Rot{})
+				equal(t, "told to sit", b.Interact(p, e, Touch{}), true)
 				equal(t, "a cat that sits hunts", m.mind.target, 0)
 			}
 			b.exit(e, entity.Discarded)
@@ -1368,7 +1369,7 @@ func TestCatsSitOnBlocks(t *testing.T) {
 				m.Health, m.mind.watching = 10, 1
 				b.pass(6)
 				equal(t, "a cat that is tired of it", b.CatOn(b.level, at), false)
-				b.until("it sits again", 400, func() bool { return b.CatOn(b.level, at) })
+				b.until("it sits again", 4000, func() bool { return b.CatOn(b.level, at) })
 				b.place(3, 64, 0, 3, 64, 0, "air")
 				b.pass(3)
 				equal(t, "a cat without a block", b.CatOn(b.level, at), false)

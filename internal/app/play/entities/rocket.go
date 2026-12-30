@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -101,7 +102,7 @@ func (x *Projectile) soar(w *worker, e *entity.Entity, dst []tick.Intent) []tick
 func (s *Entities) ignites(e *entity.Entity, x *Projectile) {
 	r := s.roomOf(e)
 	if x.rocket.life == 1 {
-		s.sound(r.Level, e.Body.Pos, "minecraft:entity.firework_rocket.launch", sourceNeutral, 3, 1)
+		s.sound(r.Level, e.Body.Pos, "minecraft:entity.firework_rocket.launch", sourceAmbient, 3, 1)
 	}
 	for i := 0; i < len(x.deeds) && alive(e); i++ {
 		d := x.deeds[i]
@@ -195,10 +196,19 @@ func (s *Entities) pull(p *Player, off bool, st item.Stack) bool {
 	if !s.env.Listener.Boosting(p, e, st, off, &uses) || !alive(p.Entity) || !s.env.Listener.Launching(e, p.Entity) || p.gone() {
 		return false
 	}
+	r := s.roomOf(p.Entity)
+	for _, t := range slices.Clone(r.tied) {
+		if t.holder == p.Entity {
+			s.snapLead(r, t.e, ByRocket)
+		}
+	}
+	if p.gone() || !s.in(r, p.Entity) {
+		return false
+	}
 	if uses {
 		p.use(slot, st)
 	}
-	s.enter(e, s.Level(p.Entity))
+	s.enter(e, r.Level)
 	return true
 }
 

@@ -13,10 +13,10 @@ import (
 const (
 	netherLamps    = 11 // light of blocks up to which piglins appear
 	netherAnyLight = 15
-	netherHelpers  = 16 // most that one of them calls
 	netherSight    = 16.0
 	netherLeastRun = 5 * perSecond
 	netherRunMore  = 15 * perSecond // at random
+	netherRests    = 20             // one of so many tries to walk on
 )
 
 // netherLore is what those of the Nether know about the loaded version. It is filled at the start.
@@ -134,11 +134,28 @@ func netherShuns(rank int8, pace float64, side, up int32, states *[]registry.Sta
 	}, stay: walking, end: halts}
 }
 
-// netherGathers is gathers with another deed for what lies at the feet of a being.
-func (t *thought) netherGathers(do func(*Entities, *entity.Entity, *Mob, *deed), wants func(t *thought, st item.Stack) bool) {
-	if (t.e.Age+int32(t.e.ID))%lookForItems != 0 {
-		return
+// netherRoams is stroll for those who rest only for a moment, whoever rides them and however far away all players are.
+func netherRoams(rank int8, pace float64) goal {
+	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+		if t.m.mind.dice.below(netherRests) != 0 || !t.mayLook() {
+			return false
+		}
+		to, ok := t.place(10, 7, nil)
+		return ok && t.leave(to, pace)
+	}, stay: walking, end: halts}
+}
+
+// notices reports whether a being is aware of somebody, who may be hard to see.
+func (t *thought) notices(o *entity.Entity) bool {
+	reach := t.sight()
+	if p, ok := o.Logic.(*Player); ok {
+		reach = max(reach*t.visible(p), leastSight)
 	}
+	return between(o.Body.Pos, t.b.Pos) <= reach*reach
+}
+
+// netherGathers is gathers with another deed for what lies at the feet of a being, in every tick.
+func (t *thought) netherGathers(do func(*Entities, *entity.Entity, *Mob, *deed), wants func(t *thought, st item.Stack) bool) {
 	t.w.room.ents.Around(entity.Grow(t.b.Box(), itemReach, 0, itemReach), func(o *entity.Entity) bool {
 		it, ok := entityLogic[*Item](o)
 		if !ok || it.Delay != 0 || it.Stack.Count <= 0 || !wants(t, it.Stack) {
@@ -149,13 +166,13 @@ func (t *thought) netherGathers(do func(*Entities, *entity.Entity, *Mob, *deed),
 	})
 }
 
-// netherGrown returns grown beings within 16 blocks that fit, up to so many. It is not for workers.
+// netherGrown returns the grown beings within 16 blocks that fit. It is not for workers.
 func (s *Entities) netherGrown(e *entity.Entity, fits func(o *entity.Entity, m *Mob, class string) bool) (list []*entity.Entity) {
 	s.roomOf(e).ents.InBox(entity.Grow(e.Body.Box(), netherSight, netherSight, netherSight), func(o *entity.Entity) bool {
 		if m, ok := o.Logic.(*Mob); ok && o != e && !m.Dead() && !m.Still && !m.Baby() && fits(o, m, s.data.Entities[o.Type].Class) {
 			list = append(list, o)
 		}
-		return len(list) < netherHelpers
+		return true
 	})
 	return list
 }

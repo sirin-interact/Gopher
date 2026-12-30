@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -18,9 +20,16 @@ const (
 	ironGolemGiftUp    = 2
 	ironGolemRage      = 400 // ticks, at least
 	ironGolemRageMore  = 400
-	ironGolemBuilt     = 1 // bit of its flags
+	ironGolemBuilt     = 1    // bit of its flags
+	ironGolemSide      = 10.0 // blocks in which it looks after villagers and hunts their enemies
+	ironGolemUp        = 8.0
+	ironGolemNotices   = 64.0  // blocks from which it would notice their enemies, who are never that far away
+	ironGolemEnemy     = -100  // reputation
+	ironGolemRests     = 60    // one of so many looks makes it walk
+	ironGolemSenses    = 128.0 // blocks to a village to which it goes
 
-	ironGolemBumped Aim = "COLLISION"
+	ironGolemBumped  Aim = "COLLISION"
+	ironGolemDefends Aim = "DEFEND_VILLAGE"
 )
 
 // IronGolem is what only iron golems have.
@@ -35,8 +44,8 @@ type IronGolem struct {
 
 func ironGolem(prey *[]registry.ID) *species {
 	return &species{
-		goals: []goal{fights(1, 1, nil), heels(4, 1), stroll(5, 0.6), ironGolemGives(5), watches(7, 6), glances(8)},
-		hunts: []goal{strikesBack(2, false), ironGolemRages(3), huntsAny(3, huntOdds, prey, nil)},
+		goals: []goal{fights(1, 1, nil), heels(4, 1), ironGolemPatrols(5, 0.6), ironGolemGives(5), watches(7, 6), glances(8)},
+		hunts: []goal{ironGolemAvenges(1), strikesBack(2, false), ironGolemRages(3), remembers(huntsAny(3, huntOdds, prey, nil))},
 		costs: path.Plain, voice: "iron_golem", loud: 1, gills: true,
 		nature: func() nature { return &IronGolem{Fury: Fury{Until: calm}} },
 		act:    ironGolemActs(prey), hit: ironGolemLifts,
@@ -75,8 +84,12 @@ func ironGolemCracks(s *Entities, m *Mob) int {
 
 func ironGolemActs(prey *[]registry.ID) func(*thought) {
 	return func(t *thought) {
-		t.m.Nature.(*IronGolem).cracks = ironGolemCracks(t.w.s, t.m)
-		if m := &t.m.mind; m.target != 0 || m.dice.below(ironGolemBumpOdds) != 0 {
+		x, m := t.m.Nature.(*IronGolem), &t.m.mind
+		x.cracks = ironGolemCracks(t.w.s, t.m)
+		if o := t.prey(); o != nil {
+			x.rages(t.w.s.now(t.w.room.Level, t.e), ironGolemRage+m.dice.below(ironGolemRageMore+1), o)
+		}
+		if m.target != 0 || m.dice.below(ironGolemBumpOdds) != 0 {
 			return
 		}
 		t.w.room.ents.Around(t.b.Box(), func(o *entity.Entity) bool {
@@ -112,14 +125,70 @@ func ironGolemLifts(s *Entities, _ *entity.Entity, _ *Mob, victim *entity.Entity
 	}
 }
 
-func ironGolemSuffers(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
+func ironGolemSuffers(s *Entities, e *entity.Entity, m *Mob, _ *Hit) {
 	x, was := m.Nature.(*IronGolem), 0
 	if was, x.cracks = x.cracks, ironGolemCracks(s, m); x.cracks > was {
 		s.play(e, "minecraft:entity.iron_golem.damage", 1, 1, true)
 	}
-	if p, ok := s.playerOf(h.By); ok && !x.Built {
-		x.rages(s.now(s.Level(e), e), ironGolemRage+s.rand.Int32N(ironGolemRageMore+1), p.Entity)
-	}
+}
+
+// ironGolemPatrols takes an iron golem through its village, or to one from outside, even when no player is close by.
+func ironGolemPatrols(rank int8, pace float64) goal {
+	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+		if len(t.e.Riders) > 0 || t.m.mind.dice.below(ironGolemRests) != 0 || !t.mayLook() {
+			return false
+		}
+		to, ok := t.place(10, 7, nil)
+		if home, in := t.village(blockAt(to)); home != nil && !in {
+			to, ok = t.place(10, 7, &geom.Vec3{X: 2*t.b.Pos.X - home.X, Z: 2*t.b.Pos.Z - home.Z}) // not to the other side
+		}
+		return ok && t.leave(to, pace)
+	}, stay: walking, end: halts}
+}
+
+// village returns the place closest to an iron golem that a villager has claimed, and whether another place is in a village:
+// in a section with such a claim or next to one.
+func (t *thought) village(at geom.BlockPos) (home *geom.Vec3, in bool) {
+	near := func(a, b int32) bool { return max(a>>4-b>>4, b>>4-a>>4) <= 1 }
+	closest := ironGolemSenses * ironGolemSenses
+	t.w.room.ents.InBox(entity.Grow(t.b.Box(), ironGolemSenses, ironGolemSenses, ironGolemSenses), func(o *entity.Entity) bool {
+		for _, claim := range ClaimsOf(o) {
+			p := claim.Pos
+			if claim.Dim != t.w.room.Dim.Key || LivingOf(o).Dead() {
+				continue
+			}
+			in = in || near(p.X, at.X) && near(p.Y, at.Y) && near(p.Z, at.Z)
+			if m := middle(p); between(m, t.b.Pos) < closest {
+				home, closest = &m, between(m, t.b.Pos)
+			}
+		}
+		return !in
+	})
+	return home, in
+}
+
+// ironGolemAvenges makes an iron golem that nobody has built hunt players of whom a villager around it thinks badly.
+func ironGolemAvenges(rank int8) goal {
+	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+		if t.m.Nature.(*IronGolem).Built || len(t.w.room.players) == 0 {
+			return false
+		}
+		box, villagers := entity.Grow(t.b.Box(), ironGolemSide, ironGolemUp, ironGolemSide), []*Villager(nil)
+		t.w.room.ents.Around(box, func(o *entity.Entity) bool {
+			if x := villagerIn(o); x != nil && x.Trader.Villager && len(x.rumors) > 0 && !LivingOf(o).Dead() && t.sees(o) {
+				villagers = append(villagers, x)
+			}
+			return true
+		})
+		for _, p := range t.w.room.players {
+			hated, at, reach := func(x *Villager) bool { return x.reputation(p.UUID) <= ironGolemEnemy }, p.Body.Pos, max(ironGolemNotices*t.visible(p), leastSight)
+			if entity.Overlap(box, geom.AABB{Min: at, Max: at}) && between(at, t.b.Pos) <= reach*reach && slices.ContainsFunc(villagers, hated) && t.fair(p.Entity) != nil && t.sees(p.Entity) {
+				t.aim(p.Entity, ironGolemDefends)
+				return true
+			}
+		}
+		return false
+	}, stay: func(t *thought) bool { return t.prey() != nil }, end: gives}
 }
 
 // ironGolemRages makes an iron golem hunt again whom it is still angry at.

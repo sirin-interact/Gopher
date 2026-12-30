@@ -63,8 +63,11 @@ type sky struct{}
 
 func (sky) Raining(*tick.Level) bool    { return false }
 func (sky) Thundering(*tick.Level) bool { return false }
-func (sky) DayTime(*tick.Level) int64   { return 6000 }
 func (sky) Darkness(*tick.Level) uint8  { return 0 }
+
+func (sky) DayTime(l *tick.Level) int64 {
+	return map[key.Key]int64{overworld: 6000, theEnd: 14000}[l.Dim.Key]
+}
 
 // blasts is what entities do to blocks, as the real server has it.
 type blasts struct{ b *lab }
@@ -227,6 +230,9 @@ func (c crowd) tell(n news) {
 	case *out.Sound:
 		x := *m
 		n.message = &x
+	case *out.EntityStatus:
+		x := *m
+		n.message = &x
 	default:
 		return
 	}
@@ -241,6 +247,16 @@ func (b *lab) events(what registry.LevelEvent) (list []news) {
 		}
 	}
 	return list
+}
+
+// shown counts an event of entities.
+func (b *lab) shown(name string) (n int) {
+	for _, x := range b.news {
+		if m, ok := x.message.(*out.EntityStatus); ok && m.Code == b.data.EntityEvents[name] {
+			n++
+		}
+	}
+	return n
 }
 
 func (b *lab) sounds(name string) (list []news) {

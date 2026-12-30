@@ -267,10 +267,10 @@ func (s *Entities) hiss(e *entity.Entity, damage registry.ID) {
 
 func (s *Entities) spared(e *entity.Entity, l *Living, src *Source, h *hurt) bool {
 	by, _ := s.playerOf(src.By)
-	if l.Invulnerable && !h.ignoresInvulnerable && (by == nil || by.Mode != Creative) {
+	if !h.ignoresInvulnerable && (e.Age < l.immune || l.Invulnerable && (by == nil || by.Mode != Creative)) {
 		return true
 	}
-	if s.spellbound(e, l, src) || h.fire && s.Types.Info(e.Type).FireImmune || h.fall && s.data.Tagged(entityTypes, "minecraft:fall_damage_immune", e.Type) {
+	if s.spellbound(e, l, src) || h.fire && s.Types.Info(e.Type).FireImmune && !s.ghastOwn(e, src) || h.fall && s.data.Tagged(entityTypes, "minecraft:fall_damage_immune", e.Type) {
 		return true
 	}
 	p, ok := e.Logic.(*Player)
@@ -346,6 +346,9 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	hit := Hit{Source: src, Amount: amount}
 	if !fresh {
 		if amount <= l.lastHurt {
+			if l.Shrugs != nil {
+				l.Shrugs(&hit)
+			}
 			return false
 		}
 		hit.Amount -= l.lastHurt
@@ -376,24 +379,28 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	if p, ok := e.Logic.(*Player); ok {
 		s.WakeUp(p)
 	}
-	calm := s.data.Tagged(damageTypes, "minecraft:no_anger", src.Type)
 	m, mob := e.Logic.(*Mob)
-	bears := mob && calm && !s.goatEnrages(e)
-	if bears && m.blamedAt != m.mind.noted { // it has not thought since somebody else hurt it
-		m.mind.grudge = m.attacker
+	if s.angers(e, src.Type) {
+		l.blame(e, src.By)
+	} else if _, ok := s.playerOf(src.By); ok { // who gets the credit for its death all the same
+		if mob && e.Age-m.blamedAt > blameTicks {
+			m.mind.grudge = 0
+		} else if mob && m.blamedAt != m.mind.noted { // it has not thought since somebody else hurt it
+			m.mind.grudge = m.attacker
+		}
+		if l.attacker, l.byPlayer, l.blamedAt = 0, true, e.Age; mob {
+			m.mind.noted = e.Age
+		}
 	}
-	l.blame(e, src.By)
 	s.credit(e, l, src.By)
-	if !calm && LivingOf(src.By) != nil {
+	if LivingOf(src.By) != nil && !s.data.Tagged(damageTypes, "minecraft:no_anger", src.Type) {
 		l.hurtBy, l.hurtAt = src.By.UUID, e.Age
 	}
 	if s.data.Tagged(damageTypes, dreaded(e), src.Type) {
 		l.scared = e.Age + fright
 	}
 	if mob {
-		if m.mind.idle = 0; bears {
-			m.mind.noted = m.blamedAt
-		}
+		m.mind.idle = 0
 	}
 	s.takeHealth(e, l, &src, h, hit.Amount)
 	hit.over(harm)
@@ -407,7 +414,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		return true // what the hit has set off has ended it already
 	}
 	if l.Dead() && !s.savedByTotem(e, l, h) {
-		s.die(e, l, src)
+		s.die(s.followed(e), l, src)
 	} else if fresh {
 		s.cry(e, src.Type)
 	}

@@ -130,6 +130,18 @@ func (s *Entities) leaves(e *entity.Entity) bool {
 	return !isPlayer(e) && slices.Contains(s.going, e.ID)
 }
 
+// followed returns what an entity has become in another level if a plugin has just sent it there, or else the entity itself.
+func (s *Entities) followed(e *entity.Entity) *entity.Entity {
+	if e.Removed == entity.ChangedWorld {
+		for _, r := range s.rooms {
+			if o := r.ents.ByUUID(e.UUID); alive(o) {
+				return o
+			}
+		}
+	}
+	return e
+}
+
 // Move puts an entity somewhere else without asking a plugin or telling a client. In another level it is a new entity,
 // which Move returns; only players stay the same. It returns e when that is gone or about to go.
 func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {

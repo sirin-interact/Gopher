@@ -117,7 +117,7 @@ func (g *guild) Hiring(_ *entity.Entity, job *registry.ID) bool {
 }
 
 func TestOthersDecideAboutTrades(t *testing.T) {
-	tables, sky, g := &testLoot{}, &testSky{}, &guild{refuses: true}
+	tables, sky, g := &testLoot{}, &testSky{day: 1000}, &guild{refuses: true} // at 0 villagers still rest
 	b := newMeadow(t, func(e *Env) { e.Loot, e.Sky, e.Listener = tables, sky, g })
 	tables.b, g.job = b, b.data.ID(professions, "minecraft:fisherman")
 	e, m := b.put("villager", 0.5, 64, 0.5)

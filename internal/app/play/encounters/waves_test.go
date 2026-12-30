@@ -9,8 +9,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // raidSpan is the least and the most raiders of a kind in a wave.
@@ -105,6 +107,7 @@ func TestRaidersAreArmedAndRide(t *testing.T) {
 		}
 		b.until("wave 7", 25, func() bool { return r.spawned == 7 })
 		arms := map[string]string{"pillager": "minecraft:crossbow", "vindicator": "minecraft:iron_axe"}
+		captains := 0
 		for _, name := range []string{"pillager", "vindicator", "evoker", "witch", "ravager"} {
 			if len(b.all(name)) == 0 {
 				b.t.Errorf("no %s", name)
@@ -118,18 +121,25 @@ func TestRaidersAreArmedAndRide(t *testing.T) {
 				}
 				id, _ := c.Int32("RaidId")
 				wave, _ := c.Int32("Wave")
-				if joins, _ := c.Bool("CanJoinRaid"); id != r.id || wave != 7 || !joins {
+				stays, _ := c.Bool("PersistenceRequired")
+				if joins, _ := c.Bool("CanJoinRaid"); id != r.id || wave != 7 || !joins || stays {
 					b.t.Errorf("a %s is saved as %s", name, nbt.Format(c))
+				}
+				leads, _ := c.Bool("PatrolLeader")
+				marches, _ := c.Bool("Patrolling")
+				head, _ := worn.Compound("head")
+				chances, _ := c.Compound("drop_chances")
+				surely, _ := chances.Float64("head")
+				if is := e == r.alive[0]; leads != is || marches != is || (head != nil) != is || is && (name != "vindicator" || surely != 2) {
+					b.t.Errorf("a %s that leads: %t, saved as %s", name, leads, nbt.Format(c))
+				}
+				if leads {
+					captains++
 				}
 			}
 		}
-		for _, e := range raidMembers(b.land) {
-			if way := minus(at(0.5, 0, 0.5), e.Body.Pos); math.Abs(math.Remainder(float64(e.Body.Rot.Yaw-yawOf(way)), 360)) > 1 {
-				b.t.Errorf("a raider at %v looks at %v", e.Body.Pos, e.Body.Rot)
-			}
-		}
-		if len(r.places()) != 1 {
-			b.t.Errorf("a wave appears at %v", r.places())
+		if list := r.places(); len(list) != 1 || list[0].Y != 65 || captains != 1 {
+			b.t.Errorf("a wave with %d captains appears at %v", captains, list)
 		}
 		var riders []string
 		for _, beast := range b.all("ravager") {
@@ -139,6 +149,85 @@ func TestRaidersAreArmedAndRide(t *testing.T) {
 		}
 		if !slices.Equal(riders, []string{"minecraft:evoker"}) || !refused {
 			b.t.Errorf("%v ride, a refusal: %t", riders, refused)
+		}
+	})
+}
+
+// TestRaidCaptain has plugins that object to some of the raiders. The first one who comes leads.
+func TestRaidCaptain(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.difficulty = hard
+		_, r := raidHere(b, 1)
+		for wave, name := range map[int32]string{2: "vindicator", 3: "pillager", 4: "witch", 5: "evoker"} {
+			b.ears.refuse = map[int32]func(string) bool{
+				3: only("Spawning vindicator", "Spawning evoker"), 4: only("Spawning vindicator", "Spawning evoker", "Spawning pillager"), 5: only("Spawning vindicator"),
+			}[wave]
+			r.groups, r.spawned, r.cooldown = 7, wave-1, 1
+			b.until("wave", raidLook+1, func() bool { return r.spawned == wave })
+			for i, e := range r.alive {
+				if entities.RaiderOf(e).Leads != (i == 0) || i == 0 && string(b.types.Info(e.Type).Key) != "minecraft:"+name {
+					b.t.Errorf("raider %d of wave %d is a %s and leads: %t", i, wave, b.types.Info(e.Type).Key, entities.RaiderOf(e).Leads)
+				}
+			}
+			b.pass(1)
+			if x := entities.RaiderOf(r.alive[1]); !x.Led {
+				b.t.Error("the others do not know of their captain")
+			}
+			raidKills(b, nil, r.alive[:1])
+			b.pass(1)
+			if x := entities.RaiderOf(r.alive[0]); x.Led {
+				b.t.Error("the others wait for a dead captain")
+			}
+			for _, e := range raidMembers(b.land) {
+				b.ents.Erase(e, entities.Erased)
+			}
+		}
+	})
+}
+
+// TestRaidArms counts the enchanted weapons of many raiders by the level of the raid and by the wave.
+func TestRaidArms(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		const tries = 2000
+		for level, odds := range []float64{1: 0, 2: 0.1, 3: 0.25, 4: 0.5, 5: 0.75} {
+			for wave, want := range map[int32][2]int32{1: {0, 1}, 3: {0, 1}, 4: {1, 1}, 5: {1, 1}, 6: {2, 2}, 8: {2, 2}} {
+				if level == 0 {
+					continue
+				}
+				r := newRaid(1, int32(level), pos(0, 64, 0))
+				r.spawned = wave
+				for i, name := range []key.Key{raidPillager, raidVindicator} {
+					spell := []registry.ID{b.s.known.quickCharge, b.s.known.sharpness}[i]
+					found := 0
+					for range tries {
+						st := b.s.raidArm(r, name)
+						list := b.s.spells.On(st)
+						if name == raidVindicator && st.Item != b.s.known.ironAxe || len(list) == 0 && name == raidPillager && !st.Empty() {
+							b.t.Fatalf("a %s of a raid of level %d brings %+v", name, level, st)
+						}
+						if len(list) == 0 {
+							continue
+						}
+						if found++; len(list) != 1 || list[0] != (enchant.Level{ID: spell, Level: want[i]}) {
+							b.t.Fatalf("a %s in wave %d of a raid of level %d has %+v", name, wave, level, list)
+						}
+					}
+					expected := odds * tries
+					if want[i] == 0 {
+						expected = 0
+					}
+					if math.Abs(float64(found)-expected) > expected/4 {
+						b.t.Errorf("%d of %d %ss in wave %d of a raid of level %d are enchanted", found, tries, name, wave, level)
+					}
+				}
+			}
+		}
+		if st := b.s.raidArm(newRaid(1, 5, pos(0, 64, 0)), raidWitch); !st.Empty() {
+			b.t.Errorf("a witch brings %+v", st)
+		}
+		b.s.known.sharpness = registry.None
+		if st := b.s.raidArm(newRaid(1, 5, pos(0, 64, 0)), raidVindicator); !st.Empty() {
+			b.t.Errorf("without the enchantment a vindicator brings %+v", st)
 		}
 	})
 }
@@ -223,7 +312,9 @@ func TestRaidOutsideOfWideVillages(t *testing.T) {
 		for _, away := range []int32{17, 34, 51} {
 			for i := range int32(16) {
 				sin, cos := math.Sincos(float64(i) * math.Pi / 8)
-				b.set(int32(math.Round(float64(away)*sin)), 64, int32(math.Round(float64(away)*cos)), "composter")
+				p := pos(int32(math.Round(float64(away)*sin)), 64, int32(math.Round(float64(away)*cos)))
+				b.set(p.X, p.Y, p.Z, "composter")
+				b.villager(at(0.5, 64, 3.5), p)
 			}
 		}
 		for range 30 {

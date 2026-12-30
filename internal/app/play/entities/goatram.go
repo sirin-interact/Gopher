@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 const (
@@ -23,12 +24,12 @@ const (
 	goatHurtYoung  = 1
 	goatAims       = 20 // ticks with its head down
 	goatPace       = 3
-	goatShove      = 1.72 // what throws a victim about nine blocks far
-	goatShoveYoung = 0.72 // the same for half as far
-	goatStill      = 0.5  // blocks that a victim may move while the goat aims
-	goatTires      = 80   // most ticks of a run
-	goatLooks      = 20   // ticks between two looks for a victim
-	goatNudge      = 0.3  // blocks in front of it that it hits
+	goatShove      = 2.475 // throws an armor stand 12.8 blocks far
+	goatShoveYoung = 0.99  // 5.1 blocks
+	goatStill      = 0.5   // blocks that a victim may move while the goat aims
+	goatTires      = 80    // most ticks of a run
+	goatLooks      = 20    // ticks between two looks for a victim
+	goatNudge      = 0.3   // blocks in front of it that it hits
 )
 
 // goatRest returns how long a goat waits until it rams again.
@@ -81,22 +82,33 @@ func goatRams(rank int8) goal {
 // goatVictim finds the closest being that a goat may ram.
 func (t *thought) goatVictim() *entity.Entity {
 	kinds, ghasts := t.w.s.classes["Goat"], t.w.s.classes["Ghast"]
-	fits := func(o *entity.Entity) bool {
+	var best *entity.Entity
+	most := goatFar * goatFar
+	compare := func(o *entity.Entity) bool {
 		far := between(o.Body.Pos, t.b.Pos)
-		return far >= goatNear*goatNear && far <= goatFar*goatFar && goatIsStill(o) && t.fair(o) != nil
-	}
-	best := t.closest(goatFar, goatNear, func(o *entity.Entity, _ *Mob) bool {
-		return !contains(kinds, o.Type) && !contains(ghasts, o.Type) && fits(o)
-	})
-	for _, p := range t.w.room.players {
-		if (best == nil || between(p.Body.Pos, t.b.Pos) < between(best.Body.Pos, t.b.Pos)) && fits(p.Entity) {
-			best = p.Entity
+		if far >= goatNear*goatNear && far <= most && !contains(kinds, o.Type) && !contains(ghasts, o.Type) && goatIsStill(o) && t.goatFair(o) != nil {
+			best, most = o, far
 		}
+		return true
+	}
+	t.w.room.ents.Around(entity.Grow(t.b.Box(), goatFar, goatNear, goatFar), compare)
+	for _, p := range t.w.room.players {
+		compare(p.Entity)
 	}
 	if best == nil || !t.sees(best) {
 		return nil
 	}
 	return best
+}
+
+// goatFair returns o when a goat may ram it, or nil. Armor stands are as good as any mob.
+func (t *thought) goatFair(o *entity.Entity) *entity.Entity {
+	if o != nil {
+		if x, ok := o.Logic.(*Stand); ok && !x.Dead() {
+			return o
+		}
+	}
+	return t.fair(o)
 }
 
 func goatIsStill(o *entity.Entity) bool {
@@ -124,7 +136,7 @@ func (t *thought) goatClear(to geom.Vec3) bool {
 }
 
 func (t *thought) goatTakesAim(x *Goat) {
-	o := t.fair(t.w.room.ents.ByID(x.victim))
+	o := t.goatFair(t.w.room.ents.ByID(x.victim))
 	if o == nil || between(o.Body.Pos, x.to) > goatStill*goatStill {
 		x.phase = goatIdle
 		return
@@ -173,7 +185,7 @@ func (t *thought) goatMeets() (met *entity.Entity) {
 	kinds := t.w.s.classes["Goat"]
 	box := entity.Grow(t.b.Box(), goatNudge, 0, goatNudge)
 	t.w.room.ents.Around(box, func(o *entity.Entity) bool {
-		if !contains(kinds, o.Type) && entity.Overlap(box, o.Body.Box()) && t.fair(o) != nil {
+		if !contains(kinds, o.Type) && entity.Overlap(box, o.Body.Box()) && t.goatFair(o) != nil {
 			met = o
 		}
 		return met == nil
@@ -181,9 +193,9 @@ func (t *thought) goatMeets() (met *entity.Entity) {
 	return met
 }
 
-func goatWarns(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+func goatWarns(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	s.emit(e, "START_RAM")
-	s.play(e, m.Nature.(*Goat).voice("prepare_ram"), 1, 1, true)
+	s.call(e, "prepare_ram")
 }
 
 func goatStops(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.emit(e, "END_RAM") }
@@ -202,14 +214,14 @@ func goatButts(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !s.Hurt(o, Source{Type: s.Damage(goatButt).Type, By: e}, hit) || !alive(o) {
 		return
 	}
-	if x, ok := o.Logic.(*Mob); ok && !s.goatEnrages(o) {
-		x.mind.noted = x.blamedAt
-	}
 	s.Knock(o, LivingOf(o), e, ShovedByHit, force, -d.at.X, -d.at.Z)
 }
 
-// goatEnrages reports whether somebody strikes back at a goat. All others bear it.
-func (s *Entities) goatEnrages(o *entity.Entity) bool {
+// angers reports whether damage of a type makes a being strike back. Most of them bear it from goats.
+func (s *Entities) angers(o *entity.Entity, kind registry.ID) bool {
+	if !s.data.Tagged(damageTypes, "minecraft:no_anger", kind) {
+		return true
+	}
 	for _, class := range [...]string{"AbstractPiglin", "Hoglin", "Zoglin", "WitherBoss", "Warden"} {
 		if s.Types.Info(o.Type).Is(class) {
 			return true

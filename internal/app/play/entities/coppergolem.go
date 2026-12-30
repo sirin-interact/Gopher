@@ -111,9 +111,9 @@ func copperGolemWeathersOn(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 }
 
-// brightens is what lightning does to a copper golem without wax.
+// brightens is what lightning does to a copper golem. Before 26.4 wax does not protect it, and is gone afterwards.
 func (x *CopperGolem) brightens(s *Entities, e *entity.Entity) {
-	if x.Weather > 0 && x.Older != copperGolemWaxed {
+	if x.Weather > 0 && (x.Older != copperGolemWaxed || !s.has("minecraft:frostbite")) {
 		x.Weather, x.Older = x.Weather-1, copperGolemUnset
 		x.show(s, e)
 	}

@@ -10,12 +10,13 @@ import (
 )
 
 const (
-	sonicCharge = 34 // ticks
-	sonicRest   = 26 // ticks after it
+	sonicCharge = 35 // ticks
+	sonicRest   = 25 // ticks after it
 	sonicWait   = 10 * perSecond
-	sonicPause  = 5 * perSecond // after any attack
-	sonicSide   = 14.0          // blocks
-	sonicUp     = 20.0          // blocks
+	sonicEvery  = 102  // ticks from one to the next
+	sonicPause  = 40   // ticks after a blow
+	sonicSide   = 14.0 // blocks
+	sonicUp     = 20.0 // blocks
 	sonicDamage = float32(10)
 	sonicPush   = 2.5 // blocks per tick
 	sonicLift   = 0.5 // the same upwards
@@ -37,7 +38,7 @@ func wardenBooms(rank int8) goal {
 		if o == nil || x.booms > 0 || !sonicReaches(t.b.Pos, o.Body.Pos) {
 			return false
 		}
-		x.charged = t.e.Age
+		x.charged, x.booms = t.e.Age, sonicEvery
 		t.halt()
 		t.plan(deed{do: sonicCharges})
 		return true
@@ -48,7 +49,6 @@ func wardenBooms(rank int8) goal {
 		}
 		t.lookAtEntity(o, 30)
 		if t.e.Age-x.charged == sonicCharge {
-			x.booms = sonicPause
 			t.plan(deed{do: sonicBooms, other: o.ID})
 		}
 	}}

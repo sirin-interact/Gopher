@@ -45,12 +45,12 @@ type Witch struct {
 
 func witchSpecies() *species {
 	k := monster("witch", []goal{
-		strikesBack(1, false), huntsPlayers(3, func(t *thought) bool { return t.m.Nature.(*Witch).care == 0 }),
-		onlyWhen(raiderMarches, hunts(3, "AbstractVillager", nil)), onlyWhen(raiderMarches, hunts(3, "IronGolem", nil)),
+		raiderStrikesBack(1, false), huntsPlayers(3, func(t *thought) bool { return t.m.Nature.(*Witch).care == 0 }),
 	}, []goal{staysAfloat(1), witchMends(1), witchThrows(2), raiderPatrols(2), stroll(2, 1)})
 	k.raids(witchActs)
 	k.wounded, k.wards, k.spawns = witchWounded, witchWards, inTheDark
 	k.nature = func() nature { return &Witch{} }
+	k.born = func(s *Entities, e *entity.Entity, _ *Mob, b *birth) { raiderBorn(s, e, b) }
 	return k
 }
 

@@ -59,7 +59,7 @@ func newAxolotl(x *shoreline) *species {
 	k.goals = []goal{
 		axolotlLies(0), breeds(1, 1), fights(2, 1, nil), tempted(3, 1), heels(4, 1), axolotlSeeksWater(4), followsParent(4, 1), stroll(5, 1), watches(6, 6), glances(7),
 	}
-	k.hunts = []goal{huntsAny(1, 5, &x.hostile, axolotlSees), huntsAny(2, 10, &x.prey, axolotlHungers)}
+	k.hunts = []goal{huntsUp(1, 5, axolotlSight, &x.hostile, axolotlSees), huntsUp(2, 10, axolotlSight, &x.prey, axolotlHungers)}
 	k.costs[path.Water], k.costs[path.NearWater] = 0, 0
 	k.grazes, k.act, k.nature = false, axolotlLives, func() nature { return &Axolotl{} }
 	k.hit = func(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) {
@@ -116,7 +116,7 @@ func (x *Axolotl) color() int32 {
 
 func axolotlSound(m *Mob, sound string) (key.Key, float32, float32) {
 	switch {
-	case sound == "step", sound == "eat":
+	case sound == "eat":
 		return "", 0, 0
 	case sound == "ambient" && m.fluids.Water > 0:
 		sound = "idle_water"
@@ -332,7 +332,7 @@ func axolotlUses(s *Entities, c *click) (done, swings bool) {
 		s.givesBack(c, s.one("minecraft:water_bucket"))
 	case c.m.Baby() && !s.locked(c.e) && c.p.Inventory.Get(c.slot) == c.st:
 		s.swap(c.p, c.slot, s.one("minecraft:water_bucket"))
-		s.ages(c.e, c.m, max(-c.m.Growth/perSecond/mealShare, 1))
+		s.ages(c.e, c.m, -c.m.Growth/perSecond/mealShare)
 		s.show(c.e, &out.EntityStatus{ID: int32(c.e.ID), Code: s.known.happy})
 	default:
 		return true, false

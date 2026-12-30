@@ -110,6 +110,11 @@ func (t *thought) openSpot(side, up int32, away *geom.Vec3) (best geom.Vec3, fou
 	return best, found
 }
 
+// airspeed is a speed that no potion changes.
+func (s *Entities) airspeed(m *Mob) float64 {
+	return m.Value(s.data.ID("minecraft:attribute", "minecraft:flying_speed"))
+}
+
 // headway returns the blocks per tick that a being is expected to get on with. Legs push with their speed, and by it.
 func (t *thought) headway() float64 {
 	pace := t.m.mind.pace * t.m.power(&t.w.s.known).speed
@@ -124,6 +129,9 @@ func (t *thought) float(g gait) bool {
 	m, b, k := t.m, t.b, t.m.kind
 	m.Fallen, m.mind.want.hopping = 0, false
 	b.Vel = overlay(b.Vel, glideKeeps, glideKeeps, glideKeeps)
+	if k.drifts || k.roams == flies {
+		m.fluids.Push(&b.Vel, t.w.room.fastLava, false)
+	}
 	to := m.mind.want.to
 	d := geom.Vec3{X: to.X - b.Pos.X, Y: to.Y - b.Pos.Y, Z: to.Z - b.Pos.Z}
 	n := math.Sqrt(d.X*d.X + d.Y*d.Y + d.Z*d.Z)
@@ -157,7 +165,9 @@ func (t *thought) float(g gait) bool {
 }
 
 // dries lets those that live in the water lose their air on land. It is an airs hook.
-func dries(t *thought) bool {
+func dries(t *thought) bool { return t.gaspsAshore(drowning) }
+
+func (t *thought) gaspsAshore(harm key.Key) bool {
 	m := t.m
 	if m.fluids.Water > 0 {
 		m.Air = m.MostAir()
@@ -165,7 +175,7 @@ func dries(t *thought) bool {
 	}
 	if m.Air--; m.Air <= drownsAt {
 		m.Air = 0
-		t.hurt(driedOut, drownDamage)
+		t.hurt(harm, drownDamage)
 	}
 	return true
 }

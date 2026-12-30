@@ -442,15 +442,20 @@ func tickShrieker(l *level, p pos, s state) {
 		return
 	}
 	l.set(p, l.b.table.Put(s, block.Shrieking, false), notify)
-	l.answer(p, s)
+	l.answer(p, s, l.entity(p))
 }
 
-// answer is what the deep sends when a shrieker has ended.
-func (l *level) answer(p pos, s state) {
-	if d, ok := l.dataAt(p).(*sculk); ok && d.warning > 0 && l.callsWarden(s) {
+// answer is what the deep sends when a shrieker has ended or is broken.
+func (l *level) answer(p pos, s state, e *world.BlockEntity) {
+	if e == nil {
+		return
+	}
+	if d, ok := e.Data.(*sculk); ok && l.b.table.Is(s, block.Shrieking) && d.warning > 0 && l.callsWarden(s) {
 		l.b.env.Beings.Darken(l.Level, p, d.warning)
 	}
 }
+
+func dugShrieker(l *level, p pos, s state, broken *Broken, _ Player) { l.answer(p, s, broken.Entity) }
 
 func steppedShrieker(l *level, p pos, s state, e *entity.Entity) {
 	if d, ok := l.dataAt(p).(*sculk); ok {

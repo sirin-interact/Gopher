@@ -6,7 +6,6 @@
 package encounters
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -21,6 +20,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -37,13 +37,15 @@ type Env struct {
 	Audience entities.Audience
 	Active   func(*tick.Level, geom.ChunkPos) bool // nil stands for all loaded chunks
 	// Hold keeps the chunks up to radius away loaded, and those up to active away running. It may be nil.
-	Hold  func(l *tick.Level, at geom.ChunkPos, radius, active int) (release func())
-	Eggs  func(*tick.Level) bool                      // whether every dragon leaves one, not only the first; may be nil
-	Count func(p *entities.Player, statistic key.Key) // of minecraft:custom_stat; may be nil
-	Feats feat.Hear                                   // for advancements, afterwards; may be nil
-	Raids Herald                                      // may be nil
-	Warn  func(format string, args ...any)
-	Seed  uint64
+	Hold func(l *tick.Level, at geom.ChunkPos, radius, active int) (release func())
+	// Watchers calls f with all players whose clients know an entity. Nil stands for those who are near enough for that.
+	Watchers func(e *entity.Entity, f func(entity.ID))
+	Eggs     func(*tick.Level) bool                      // whether every dragon leaves one, not only the first; may be nil
+	Count    func(p *entities.Player, statistic key.Key) // of minecraft:custom_stat; may be nil
+	Feats    feat.Hear                                   // for advancements, afterwards; may be nil
+	Raids    Herald                                      // may be nil
+	Warn     func(format string, args ...any)
+	Seed     uint64
 }
 
 // Service runs all raids, withers and dragons. Only Read may be called from any goroutine.
@@ -51,6 +53,7 @@ type Service struct {
 	env    Env
 	data   *registry.Data
 	known  known
+	spells *enchant.Table
 	table  *block.Table // nil before the first level
 	shapes *entity.Shapes
 	rand   *rand.Rand
@@ -69,13 +72,15 @@ type land struct {
 	space   *entity.Space
 	players []*entities.Player // who was here at the start of the tick, also spectators and the dead
 	end     bool               // a dragon guards it
-	quiet   bool               // no raid begins here
 
 	withers  flock[witherMind]
 	dragons  flock[dragonMind]
 	crystals flock[crystalMind]
 	skulls   flock[flight]
 	balls    flock[flight]
+
+	villagers flock[struct{}]
+	bells     []bell // that have been rung
 
 	raids      raids
 	noRaids    bool               // their file is broken and stays as it is
@@ -92,6 +97,10 @@ func New(env Env) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("raids and bosses of version %s: %w", env.Data.Version.Name, err)
 	}
+	spells, err := enchant.Load(env.Items)
+	if err != nil {
+		return nil, err
+	}
 	if env.Count == nil {
 		env.Count = func(*entities.Player, key.Key) {}
 	}
@@ -99,8 +108,11 @@ func New(env Env) (*Service, error) {
 		env.Raids = silent{}
 	}
 	s := &Service{
-		env: env, herald: env.Raids, data: env.Data, known: k, shapes: entity.NewShapes(env.Data), rand: rand.New(rand.NewPCG(env.Seed, 3)),
+		env: env, herald: env.Raids, data: env.Data, known: k, spells: spells, shapes: entity.NewShapes(env.Data), rand: rand.New(rand.NewPCG(env.Seed, 3)),
 		ears: entities.Quiet{}, floor: blocks.Quiet{},
+	}
+	if env.Watchers == nil {
+		s.env.Watchers = s.watchers
 	}
 	s.miss(missing)
 	return s, nil
@@ -159,6 +171,7 @@ func (s *Service) run(l *land) {
 	s.frames(l)
 	l.placed = l.placed[:0]
 	s.runOmens(l)
+	s.runBells(l)
 	if !l.noRaids {
 		s.runRaids(l)
 	}
@@ -241,10 +254,10 @@ func (s *Service) AddLevel(l *tick.Level, f Files) {
 	}
 	k := &s.known
 	x := &land{
-		Level: l, ents: l.Ents.(*entity.Index), space: s.shapes.Space(l.Blocks), end: s.guarded(l.Dim.Type), quiet: f.noRaids || s.raidless(l.Dim.Type), noRaids: f.noRaids,
+		Level: l, ents: l.Ents.(*entity.Index), space: s.shapes.Space(l.Blocks), end: s.guarded(l.Dim.Type), noRaids: f.noRaids,
 		witherBars: map[entity.ID]*bar{},
 		withers:    flock[witherMind]{kind: k.wither}, dragons: flock[dragonMind]{kind: k.dragon}, crystals: flock[crystalMind]{kind: k.crystal},
-		skulls: flock[flight]{kind: k.skull}, balls: flock[flight]{kind: k.fireball},
+		skulls: flock[flight]{kind: k.skull}, balls: flock[flight]{kind: k.fireball}, villagers: flock[struct{}]{kind: k.villager},
 	}
 	for len(s.lands) <= int(l.Index) {
 		s.lands = append(s.lands, nil)
@@ -309,18 +322,6 @@ func (s *Service) guarded(kind registry.ID) bool {
 		}
 	}
 	return name == "minecraft:the_end"
-}
-
-// raidless reports whether raids never begin in a type of dimension.
-func (s *Service) raidless(kind registry.ID) bool {
-	name, path, _ := strings.Cut(string(s.data.Reg[dimensionTypes].Key(kind)), ":")
-	b, _ := s.data.Files("data/" + name + "/dimension_type/" + path + ".json")
-	var about struct {
-		Attributes struct {
-			Raids *bool `json:"minecraft:gameplay/can_start_raid"`
-		}
-	}
-	return json.Unmarshal(b, &about) == nil && about.Attributes.Raids != nil && !*about.Attributes.Raids
 }
 
 // flock lists all entities of one type, with what is known of them only while they are loaded.

@@ -13,7 +13,7 @@ import (
 // How long the arrows and blows of skeletons work, in ticks.
 const (
 	straySlows            = 600
-	boggedPoisons         = 80
+	boggedPoisons         = 100
 	parchedWeaken         = 600
 	witherSkeletonWithers = 200
 
@@ -47,26 +47,33 @@ func parched(skeleton *species) *species {
 func skeletonArcher(skeleton *species, voice string, effect key.Key, ticks int32) *species {
 	k := skeleton.like(voice)
 	k.nature = nil // nothing turns it into something else
-	k.darts = func(s *Entities, m *Mob) (item.Stack, int32) {
+	k.darts = func(s *Entities, m *Mob, arrow item.Stack) (item.Stack, int32) {
+		fire := int32(0)
 		if m.Fire > 0 {
-			return s.dipped(effect, ticks, 0), fireOnHit
+			fire = fireOnHit
 		}
-		return s.dipped(effect, ticks, 0), 0
+		return s.dipped(arrow, effect, ticks), fire
+	}
+	k.born = func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
+		s.charms(m, b.hard)
+		s.scavenges(e, b.hard)
 	}
 	return k
 }
 
 func witherSkeleton(skeleton *species) *species {
 	k := skeleton.like("wither_skeleton")
-	k.nature, k.burns = nil, false
+	k.nature, k.burns, k.spawns = nil, false, inTheDark
 	k.costs[path.Lava] = witherSkeletonLava
+	k.likes = ""
 	k.hunts = append(k.hunts, hunts(3, "AbstractPiglin", nil))
-	k.darts = func(s *Entities, _ *Mob) (item.Stack, int32) { return s.one("minecraft:arrow"), fireOnHit }
+	k.darts = func(_ *Entities, _ *Mob, arrow item.Stack) (item.Stack, int32) { return arrow, fireOnHit }
 	k.hit = func(s *Entities, e *entity.Entity, _ *Mob, victim *entity.Entity) {
 		s.undeadHurts(e, victim, "minecraft:wither", witherSkeletonWithers)
 	}
-	k.born = func(s *Entities, _ *entity.Entity, m *Mob, _ *birth) {
+	k.born = func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
 		m.SetBase(s.known.attackDamage, witherSkeletonHits)
+		s.scavenges(e, b.hard)
 	}
 	return k
 }

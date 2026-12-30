@@ -105,6 +105,9 @@ func (s *Entities) AttackerOf(e *entity.Entity) *entity.Entity {
 	return nil
 }
 
+// Culprit returns who gets the credit when e dies now, or nil.
+func (s *Entities) Culprit(e *entity.Entity) *entity.Entity { return s.culprit(e, LivingOf(e)) }
+
 // Blame makes by the one who gets the credit when e dies soon. Nil takes the credit away.
 func Blame(e, by *entity.Entity) {
 	l := LivingOf(e)
@@ -184,8 +187,9 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	led, _ := e.Extra.Get(savedLead)
 	e.Logic, e.Extra, e.Tags, e.Alight = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight
 	edit(e, func(b *entity.Body) {
-		if b.Size = fresh.Body.Size; fresh.Body.Hold != nil {
-			b.Pos, b.Rot, b.HeadYaw, b.Hold = fresh.Body.Pos, fresh.Body.Rot, fresh.Body.HeadYaw, fresh.Body.Hold
+		b.Size, b.Hold = fresh.Body.Size, fresh.Body.Hold
+		if b.Hold != nil && LivingOf(e) == nil {
+			b.Pos, b.Rot, b.HeadYaw = fresh.Body.Pos, fresh.Body.Rot, fresh.Body.HeadYaw
 		}
 	})
 	if l := s.Level(e); l != nil && l.Ents.ByID(e.ID) == e {

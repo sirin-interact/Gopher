@@ -208,6 +208,25 @@ func TestBatsFindARoost(t *testing.T) {
 	equal(t, "bats that hang", hung, 5)
 }
 
+// What the official server does with bats that hang below these blocks.
+func TestWhereBatsHang(t *testing.T) {
+	inEverySky(t, "bat", func(t *testing.T, b *lab, _ *testSky) {
+		b.join("Anna", 30.5, 64, 0.5)
+		e, m := b.put("bat", 0.5, 69.1, 0.5)
+		for name, want := range map[string]bool{
+			"stone": true, "packed_ice": true, "slime_block": true, "oak_slab[type=double]": true, "soul_sand": true, "spawner": true, "melon": true,
+			"glass": false, "tinted_glass": false, "ice": false, "oak_leaves": false, "sea_lantern": false, "glowstone": false, "redstone_block": false,
+			"observer": false, "piston": false, "copper_grate": false, "beacon": false, "tnt": false, "oak_slab[type=top]": false, "dirt_path": false,
+		} {
+			b.place(0, 70, 0, 0, 70, 0, name)
+			b.setPlace(e, geom.Vec3{X: 0.5, Y: 69.1, Z: 0.5}, geom.Rot{})
+			m.Nature.(*Bat).Hangs = true
+			b.pass(1)
+			equal(t, "hangs below "+name, m.Nature.(*Bat).Hangs, want)
+		}
+	})
+}
+
 func TestBatsLeaveNothing(t *testing.T) {
 	inEverySky(t, "bat", func(t *testing.T, b *lab, _ *testSky) {
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
@@ -342,6 +361,31 @@ func TestPhantomsSwoop(t *testing.T) {
 		equal(t, "swoops on", x.swoops, false)
 		b.until("it is above again", 200, func() bool { return e.Body.Pos.Y > p.Body.Pos.Y+phantomLow-phantomSway })
 		equal(t, "health of the other", b.players[1].Health, float32(20))
+	})
+}
+
+// Up to 26.3 a phantom that touches somebody around a corner bites, although it sees nobody.
+func TestPhantomsBiteThroughCorners(t *testing.T) {
+	inEverySky(t, "phantom", func(t *testing.T, b *lab, sky *testSky) {
+		sky.darkness = night
+		p, _ := b.join("Anna", 0.69, 64, 0.31)
+		b.blocks.Fill(0, 64, -1, 0, 67, -1, "stone")
+		b.blocks.Fill(1, 64, 0, 1, 67, 0, "stone")
+		e, m := b.put("phantom", 1.46, 64.8, -0.46)
+		x := m.Nature.(*Phantom)
+		b.pass(1)
+		b.setPlace(e, geom.Vec3{X: 1.46, Y: 64.8, Z: -0.46}, geom.Rot{})
+		bites := func() bool {
+			m.mind.target, x.swoops, x.rest, x.looks = p.ID, true, 100, 100
+			th := b.skyThought(e)
+			th.w.space = b.rooms[0].space
+			phantomActs(th)
+			return slices.ContainsFunc(m.deeds, func(d deed) bool { return d.other == p.ID })
+		}
+		equal(t, "bites through a corner", bites(), b.data.Version.Data <= phantomWalls)
+		b.blocks.Fill(0, 64, -1, 1, 67, 0, "air")
+		m.deeds = m.deeds[:0]
+		equal(t, "bites without walls", bites(), true)
 	})
 }
 
@@ -647,6 +691,71 @@ func TestParrotsOnShoulders(t *testing.T) {
 	})
 }
 
+func TestParrotsTalkOnShoulders(t *testing.T) {
+	inEverySky(t, "parrot", func(t *testing.T, b *lab, _ *testSky) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		const ticks = 80_000
+		var calls, creepers, mistakes int
+		listen := func(times int, does func()) {
+			calls, creepers, mistakes = 0, 0, 0
+			for range times {
+				b.quiet()
+				does()
+				for _, m := range b.audience.near {
+					x, ok := m.(*out.Sound)
+					if !ok || !strings.HasPrefix(string(x.Name), "minecraft:entity.parrot.") {
+						continue
+					}
+					switch {
+					case x.Name == "minecraft:entity.parrot.ambient" && x.Volume == 1:
+						calls++
+					case x.Name == "minecraft:entity.parrot.imitate.creeper" && x.Volume == 0.7:
+						creepers++
+					case strings.HasPrefix(string(x.Name), "minecraft:entity.parrot.imitate.") && x.Volume == 1:
+						mistakes++
+					default:
+						t.Fatalf("sound %+v", x)
+					}
+					if x.Source != sourcePlayers || x.Pitch < 0.8 || x.Pitch > 1.2 {
+						t.Fatalf("sound %+v", x)
+					}
+				}
+			}
+		}
+		hear := func() { listen(ticks, func() { b.tickShoulders(nil) }) }
+		between := func(what string, n, least, most int) {
+			if n < least || n > most {
+				t.Errorf("%s: %d, not from %d to %d", what, n, least, most)
+			}
+		}
+		hear()
+		equal(t, "calls without a parrot", calls+creepers+mistakes, 0)
+		b.perch(p, 3)
+		hear()
+		between("calls", calls, 300, 500) // one in 200 ticks
+		equal(t, "creepers that are not there", creepers, 0)
+		listen(40_000, func() { b.shoulderSings(p) })
+		between("mistakes", mistakes, 15, 75) // one of 1000 calls
+		e, m := b.put("creeper", 5.5, 64, 0.5)
+		m.Still = true
+		hear()
+		between("calls next to a creeper", calls, 130, 270)
+		between("creepers", creepers, 130, 270)
+		e.Set(b.known.silent, true)
+		hear()
+		equal(t, "a silent creeper", creepers, 0)
+		e.Set(b.known.silent, false)
+		b.rules.difficulty = peaceful
+		b.pass(1)
+		hear()
+		equal(t, "monsters in a peaceful world", creepers+mistakes, 0)
+		parrot, _ := p.data.Compound(shoulders[0].saved)
+		parrot.PutBool("Silent", true)
+		hear()
+		equal(t, "calls of a silent parrot", calls+creepers+mistakes, 0)
+	})
+}
+
 func TestParrotsLeaveShoulders(t *testing.T) {
 	for _, x := range []struct {
 		name  string
@@ -866,7 +975,7 @@ func TestParrotsLikeTrees(t *testing.T) {
 }
 
 func TestParrotsJoinOthers(t *testing.T) {
-	for name, want := range map[string]bool{"cow": true, "zombie": false, "parrot": false} {
+	for name, want := range map[string]bool{"cow": true, "zombie": true, "enderman": true, "parrot": false} {
 		b := newPackLab(t, "26.4.1", &testSky{})
 		b.join("Anna", 0.5, 64, 20.5)
 		e, m := b.put("parrot", 0.5, 66, 0.5)
@@ -935,48 +1044,94 @@ func TestParrotsImitate(t *testing.T) {
 		m.kind = &species{act: m.kind.act, voice: "parrot"}
 		spider, k := b.put("cave_spider", 3.5, 64, 4.5)
 		k.Still = true
-		heard := func(ticks int) (n, spiders int) {
-			for range ticks {
-				b.audience.near = nil
-				b.pass(1)
-				for _, x := range b.audience.near {
-					if x, ok := x.(*out.Sound); ok && names[x.Name] {
-						if n++; x.Name == "minecraft:entity.parrot.imitate.spider" {
-							spiders++
-						}
-						if x.Pitch < 1.3 || x.Pitch > 1.7 {
-							t.Errorf("pitch %v", x.Pitch)
-						}
-					}
+		heard := 0
+		for range 16_000 {
+			b.quiet()
+			b.pass(1)
+			for _, x := range b.audience.near {
+				x, ok := x.(*out.Sound)
+				if !ok || !names[x.Name] {
+					continue
+				}
+				heard++
+				near := x.Name == "minecraft:entity.parrot.imitate.spider" && x.Volume == 0.7
+				if x.Pitch < 0.8 || x.Pitch > 1.2 || !near && x.Volume != 1 {
+					t.Errorf("%s with a pitch of %v and a volume of %v", x.Name, x.Pitch, x.Volume)
 				}
 			}
-			return n, spiders
 		}
-		all, spiders := heard(20 * parrotImitates)
-		if spiders < 5 || all < spiders {
-			t.Errorf("%d sounds, %d of them of a spider", all, spiders)
+		if heard < 3 {
+			t.Errorf("%d sounds", heard)
 		}
-		b.exit(spider, entity.Discarded)
-		if all, _ = heard(20 * parrotImitates); all > 1 {
-			t.Errorf("%d mistakes in a short time", all)
-		}
-		errs := func(ticks int) (n int) {
+		// Those that are not there are heard at full volume.
+		calls := func(ticks int) (near, mistakes int) {
 			th := b.skyThought(e)
 			for range ticks {
 				m.deeds = m.deeds[:0]
-				if m.kind.act(th); slices.ContainsFunc(m.deeds, func(d deed) bool { return names[d.name] }) {
-					n++
+				m.kind.act(th)
+				for _, d := range m.deeds {
+					switch {
+					case !names[d.name]:
+					case d.n == 1:
+						mistakes++
+					default:
+						near++
+					}
 				}
 			}
-			return n
+			m.deeds = m.deeds[:0]
+			return near, mistakes
 		}
-		if n := errs(10 * parrotMistakes); n < 2 || n > 25 {
-			t.Errorf("%d mistakes", n)
+		if n, _ := calls(160_000); n < 140 || n > 270 { // one in 800 ticks
+			t.Errorf("%d spiders", n)
+		}
+		b.exit(spider, entity.Discarded)
+		if n, mistakes := calls(2_400_000); n != 0 || mistakes < 5 || mistakes > 45 { // one in 120 000 ticks
+			t.Errorf("%d spiders and %d mistakes without a spider", n, mistakes)
 		}
 		b.rules.difficulty = peaceful
 		b.pass(1)
-		equal(t, "mistakes in a peaceful world", errs(5*parrotMistakes), 0)
-		m.deeds = m.deeds[:0]
+		n, mistakes := calls(600_000)
+		equal(t, "calls in a peaceful world", n+mistakes, 0)
+	})
+}
+
+// The pitches and volumes that the official server sends.
+func TestVoicesOfTheSkies(t *testing.T) {
+	inEverySky(t, "bee", func(t *testing.T, b *lab, _ *testSky) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		bee, m := b.put("bee", 3.5, 65, 0.5)
+		parrot, _ := b.put("parrot", 3.5, 65, 2.5)
+		phantom, _ := b.put("phantom", 3.5, 65, 4.5)
+		for name, x := range map[string]struct {
+			does         func()
+			volume       float32
+			lowest, most float32
+		}{
+			"entity.bee.sting": {func() {
+				m.Nature.(*Bee).Stung, p.pause = false, 0
+				beeStrikes(b.Entities, bee, m, &deed{other: p.ID})
+				b.SetHealth(p.Entity, 20)
+			}, 1, 1, 1},
+			"entity.bee.pollinate":  {func() { beeHumming(b.Entities, bee, nil, nil) }, 1, 1, 1},
+			"entity.parrot.fly":     {func() { parrotBeats(b.Entities, parrot, nil, nil) }, 0.15, 1, 1},
+			"entity.parrot.ambient": {func() { b.call(parrot, "ambient") }, 1, 0.8, 1.2},
+			"entity.phantom.swoop":  {func() { phantomCries(b.Entities, phantom, nil, nil) }, 10, 0.95, 1.05},
+		} {
+			least, most := float32(9), float32(0)
+			for range 100 {
+				b.quiet()
+				x.does()
+				s := b.skySound(name)
+				if s == nil || s.Volume != x.volume {
+					t.Fatalf("%s: %+v", name, s)
+				}
+				least, most = min(least, s.Pitch), max(most, s.Pitch)
+			}
+			if least < x.lowest || most > x.most || x.lowest != x.most && most-least < 0.01 {
+				t.Errorf("%s with a pitch from %v to %v", name, least, most)
+			}
+		}
 	})
 }
 
@@ -1102,7 +1257,9 @@ func TestBeesMakeHoney(t *testing.T) {
 			b.until("it is at home", 1200, func() bool { return !alive(e) })
 			equal(t, "guests", len(h.guests[hive]), 1)
 			equal(t, "stays", h.guests[hive][0].stays, int32(beeWorks))
-			equal(t, "sound", b.skySound("block.beehive.enter") != nil, true)
+			if s := b.skySound("block.beehive.enter"); s == nil || s.At != (geom.Vec3{X: 6, Y: 66}) {
+				t.Errorf("sound %+v", s)
+			}
 			left := 0
 			for ; h.inside() > 0; left++ {
 				h.open(false, nil)
@@ -1266,6 +1423,7 @@ func TestWhenBeesGather(t *testing.T) {
 		"below water": {flower: "mangrove_propagule[hanging=true,waterlogged=true]"},
 		"lower half":  {flower: "sunflower[half=lower]"},
 		"upper half":  {flower: "sunflower[half=upper]", want: true},
+		"low lilac":   {flower: "lilac[half=lower]", want: true},
 		"no flower":   {flower: "wheat"},
 		"no way to it": {flower: "poppy", want: true, change: func(b *lab, _ *entity.Entity) {
 			b.place(-1, 64, 2, 1, 66, 4, "glass")
@@ -1351,6 +1509,52 @@ func TestBeesHuntTheLastOne(t *testing.T) {
 	}
 }
 
+// The places of the official server for a bee and a child that leave a hive to the south, or the hive itself.
+func TestWhereBeesLeaveTheirHives(t *testing.T) {
+	inEverySky(t, "bee", func(t *testing.T, b *lab, _ *testSky) {
+		b.join("Anna", 20.5, 64, 0.5)
+		hive := geom.BlockPos{X: 4, Y: 66, Z: 4}
+		b.place(4, 66, 4, 4, 66, 4, "beehive")
+		adult, child := [2]float64{66.2, 5.4}, [2]float64{66.35, 5.225}
+		if b.data.Version.Data >= 4903 { // they are smaller since 26.2
+			adult, child = [2]float64{66.25, 5.325}, [2]float64{66.375, 5.1875}
+		}
+		for _, c := range []struct {
+			growth int32
+			front  geom.BlockPos
+			y, z   float64
+		}{
+			{0, geom.BlockPos{X: 4, Y: 66, Z: 5}, adult[0], adult[1]}, {-childhood, geom.BlockPos{X: 4, Y: 66, Z: 5}, child[0], child[1]},
+			{0, hive, adult[0], 4.5}, {-childhood, hive, child[0], 4.5},
+		} {
+			bee := nbt.NewCompound().Put("id", "minecraft:bee").Put("hive_pos", []int32{4, 66, 4}).Put("Age", c.growth)
+			b.quiet()
+			equal(t, "leaves", b.LeaveHive(b.level, c.front, bee, nil), true)
+			e := b.of("bee")[0]
+			if at := e.Body.Pos; math.Abs(at.X-4.5) > 1e-6 || math.Abs(at.Y-c.y) > 1e-6 || math.Abs(at.Z-c.z) > 1e-6 {
+				t.Errorf("%+v is at %v", c, at)
+			}
+			if s := b.skySound("block.beehive.exit"); s == nil || s.At != (geom.Vec3{X: 4.5, Y: 66.5, Z: 4.5}) {
+				t.Errorf("sound %+v", s)
+			}
+			b.exit(e, entity.Discarded)
+		}
+		b.place(4, 65, 5, 4, 65, 5, "oak_fence")
+		for front, free := range map[string]bool{
+			"air": true, "cobweb": true, "torch": true, "powder_snow": true, "snow[layers=1]": true, "oak_fence_gate[open=true]": true,
+			"stone": false, "scaffolding": false, "white_carpet": false, "snow[layers=2]": false, "stone_slab[type=top]": false, "oak_trapdoor[open=true]": false, "lily_pad": false,
+		} {
+			b.place(4, 66, 5, 4, 66, 5, front)
+			for at, leaves := range map[geom.BlockPos]bool{{X: 4, Y: 66, Z: 5}: free, hive: true} {
+				bee := nbt.NewCompound().Put("id", "minecraft:bee").Put("hive_pos", []int32{4, 66, 4})
+				if got := b.LeaveHive(b.level, at, bee, nil); got != leaves {
+					t.Errorf("%s in front: a bee gets to %v: %v", front, at, got)
+				}
+			}
+		}
+	})
+}
+
 func TestBeesFindRoom(t *testing.T) {
 	b := newSkies(t, "26.4.1", &testSky{darkness: night})
 	h := b.hives()
@@ -1369,6 +1573,35 @@ func TestBeesFindRoom(t *testing.T) {
 	equal(t, "one way out is blocked", [2]int{h.inside(), len(b.of("bee"))}, [2]int{3, 1})
 	out := b.of("bee")[0]
 	equal(t, "angry", beeOf(out).At, p.UUID)
+}
+
+// Nectar, the night or rain would call them home again.
+func TestRobbedBeesAttack(t *testing.T) {
+	for _, mode := range []Mode{Survival, Creative} {
+		b := newSkies(t, "26.4.1", &testSky{darkness: night})
+		h := b.hives()
+		b.place(4, 65, 0, 4, 65, 0, "beehive")
+		for i := range 3 {
+			b.put("bee", 0.5, 65, float64(i)+0.5)
+		}
+		b.until("all are in the hive", 600, func() bool { return h.inside() == 3 })
+		p, _ := b.join("Anna", 4.5, 64, 5.5)
+		b.SetMode(p, mode)
+		h.open(true, p.Entity)
+		b.pass(5)
+		hunting := 0
+		for _, e := range b.of("bee") {
+			if TargetOf(e) == p.ID {
+				hunting++
+			}
+		}
+		if mode == Survival {
+			equal(t, "hunting and at home", [2]int{hunting, h.inside()}, [2]int{3, 0})
+			b.until("one stings", 400, func() bool { return p.Health < 20 })
+		} else {
+			equal(t, "hunting a creative player and at home", [2]int{hunting, h.inside()}, [2]int{0, 3})
+		}
+	}
 }
 
 func TestBeesAreNeverLost(t *testing.T) {
@@ -1546,6 +1779,32 @@ func TestBeesCalmDown(t *testing.T) {
 	equal(t, "killed at once", [2]bool{k.Dead(), o.Nature.(*Bee).raging(now)}, [2]bool{true, false})
 	b.AngerBees(b.level, geom.BlockPos{X: 12, Y: 65})
 	equal(t, "robbed", o.Nature.(*Bee).At, other.UUID)
+}
+
+func TestHowLongBeesStayAngry(t *testing.T) {
+	inEverySky(t, "bee", func(t *testing.T, b *lab, _ *testSky) {
+		now := int64(0)
+		b.env.Clock = func(*tick.Level) int64 { return now }
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		e, m := b.put("bee", 8.5, 65, 0.5)
+		x := m.Nature.(*Bee)
+		waits := func() {
+			for range (beeAngry + beeAngrier) * perSecond {
+				now++
+				b.pass(1)
+				b.setPlace(e, geom.Vec3{X: 8.5, Y: 65, Z: 0.5}, geom.Rot{})
+			}
+		}
+		b.Hurt(e, b.skyBy(p), 1)
+		b.until("it hunts", 100, func() bool { return m.mind.target == p.ID })
+		waits()
+		equal(t, "angry at somebody in sight", x.raging(now), b.data.Version.Name == "1.21.11")
+		b.exit(p.Entity, entity.Discarded)
+		b.join("Ben", 30.5, 64, 0.5)
+		b.pass(1)
+		waits()
+		equal(t, "angry at somebody who is gone", x.raging(now), false)
+	})
 }
 
 // skyPeace is a listener that lets nobody be hunted and counts how often it was asked.
@@ -2570,7 +2829,7 @@ func TestHappyGhastsHeal(t *testing.T) {
 		rain  bool
 		y     float64
 		dim   key.Key
-		water bool
+		water int32 // blocks from one side
 		roof  string
 		biome key.Key // plains when empty
 		want  float32 // after 30 seconds, 19 is all there is
@@ -2578,7 +2837,8 @@ func TestHappyGhastsHeal(t *testing.T) {
 		{name: "usual", y: 70, want: 1}, {name: "rain", rain: true, y: 70, want: 19},
 		{name: "snow", rain: true, y: 70, biome: "minecraft:snowy_plains", want: 19}, {name: "desert", rain: true, y: 70, biome: "minecraft:desert", want: 1},
 		{name: "rain below a roof", rain: true, y: 70, roof: "stone", want: 1},
-		{name: "rain below iron bars", rain: true, y: 70, roof: "iron_bars", want: 1}, {name: "rain and water", rain: true, y: 70, water: true, want: 1},
+		{name: "rain below iron bars", rain: true, y: 70, roof: "iron_bars", want: 1}, {name: "rain and water", rain: true, y: 70, water: 17, want: 1},
+		{name: "rain and water at one side", rain: true, y: 70, water: 8, want: 19},
 		{name: "clouds", y: 187, want: 19}, {name: "clouds", y: 196, want: 19}, {name: "below the clouds", y: 186, want: 1}, {name: "above the clouds", y: 197, want: 1},
 		{name: "same height in the End", y: 190, dim: "minecraft:the_end", want: 1},
 	} {
@@ -2593,8 +2853,8 @@ func TestHappyGhastsHeal(t *testing.T) {
 			if c.roof != "" {
 				b.place(-8, 90, -8, 8, 90, 8, c.roof)
 			}
-			if c.water {
-				b.place(-8, 70, -8, 8, 71, 8, "water")
+			if c.water > 0 {
+				b.place(9-c.water, 70, -8, 8, 71, 8, "water")
 			}
 			e, m := b.put("happy_ghast", 0.5, c.y, 0.5)
 			m.kind = &species{act: m.kind.act, hooks: hooks{roams: flies, airs: happyAirs}}
@@ -2889,6 +3149,52 @@ func TestSkiesOnAnyNumberOfWorkers(t *testing.T) {
 	for i, n := range counts {
 		equal(t, fmt.Sprint(n, " workers"), got[i], got[0])
 	}
+}
+
+// Distances at which leads of the official server still hold and have broken. They count from the middle of a body.
+func TestLeadsOfHappyGhasts(t *testing.T) {
+	inEverySky(t, "happy_ghast", func(t *testing.T, b *lab, _ *testSky) {
+		b.join("Anna", 0.5, 64, 9.5)
+		for _, c := range []struct {
+			led, holder   string
+			child         bool // the happy ghast is a ghastling
+			holds, breaks float64
+		}{
+			{led: "pig", holder: "cow", holds: 11.9, breaks: 12.1}, {led: "happy_ghast", holder: "pig", holds: 15.9, breaks: 16.1},
+			{led: "happy_ghast", holder: "pig", child: true, holds: 15.9, breaks: 16.1}, {led: "pig", holder: "happy_ghast", holds: 10.1, breaks: 11.9},
+			{led: "pig", holder: "happy_ghast", child: true, holds: 11.9, breaks: 12.1},
+		} {
+			for _, far := range []float64{c.holds, c.breaks} {
+				e, m := b.put(c.led, 0.5+far, 80, 0.5)
+				o, k := b.put(c.holder, 0.5, 80, 0.5)
+				for x, m := range map[*entity.Entity]*Mob{e: m, o: k} {
+					if m.Stays = true; happyOf(x) != nil && c.child {
+						b.SetGrowth(x, -childhood)
+					}
+				}
+				equal(t, "tied", b.Lead(e, o), true)
+				b.tug(b.rooms[0], b.rooms[0].leads[e.ID])
+				equal(t, fmt.Sprintf("%+v holds at %v", c, far), b.HolderOf(e) == o, far == c.holds)
+				b.exit(e, entity.Discarded)
+				b.exit(o, entity.Discarded)
+			}
+		}
+	})
+}
+
+func TestGhastlingsHoldNoLeads(t *testing.T) {
+	inEverySky(t, "happy_ghast", func(t *testing.T, b *lab, _ *testSky) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		pig, _ := b.put("pig", 2.5, 64, 0.5)
+		e, _ := b.put("happy_ghast", 0.5, 64, 4.5)
+		b.Lead(pig, p.Entity)
+		b.SetGrowth(e, -childhood)
+		b.Interact(p, e, Touch{Sneaks: true})
+		equal(t, "a ghastling holds it", b.HolderOf(pig) == e, false)
+		b.SetGrowth(e, 0)
+		b.Interact(p, e, Touch{Sneaks: true})
+		equal(t, "a grown one holds it", b.HolderOf(pig) == e, true)
+	})
 }
 
 func TestLedHappyGhastsSettle(t *testing.T) {
