@@ -424,11 +424,14 @@ func (l *level) imprint(p pos, s item.Stack, by Player) {
 		return
 	}
 	bare := slices.Contains(harmful, l.b.table.Data.BlockOf(l.get(p)).Class) && (by == nil || !by.Master())
-	more := l.b.env.Items.Imprint(s, bare)
+	more := l.b.env.Items.Imprint(s, l.entity(p).Type, bare)
 	if more == nil {
 		return
 	}
 	data := l.b.EntityData(l.Level, p)
+	if words := more.Has(signSides[0]) || more.Has(signSides[1]); words && l.b.signItems() && !l.b.env.SignsAsk {
+		data.PutBool(signRights, false)
+	}
 	for name, v := range more.All() {
 		data.Put(name, v)
 	}

@@ -25,7 +25,7 @@ func (c *Commands) addForced() {
 	}
 	change := func(name string, on bool) *command.Node {
 		run := c.inLevel(func(src *Source, line *command.Context) (int, error) { return c.force(src, line, on) })
-		return command.Word(name).Then(command.Arg("from", command.ColumnPos()).Do(run).Then(command.Arg("to", command.ColumnPos()).Do(run)))
+		return command.Word(name).Then(command.Arg("from", command.ColumnPos(c.env.Data)).Do(run).Then(command.Arg("to", command.ColumnPos(c.env.Data)).Do(run)))
 	}
 	c.add(builtin("forceload", command.Gamemaster).Then(
 		change("add", true),
@@ -36,7 +36,7 @@ func (c *Commands) addForced() {
 			c.report(src, "commands.forceload.removed.all", src.Level.Dim.Key)
 			return 0, nil
 		}))),
-		command.Word("query").Do(c.inLevel(c.listForced)).Then(command.Arg("pos", command.ColumnPos()).Do(c.inLevel(c.askForced)))))
+		command.Word("query").Do(c.inLevel(c.listForced)).Then(command.Arg("pos", command.ColumnPos(c.env.Data)).Do(c.inLevel(c.askForced)))))
 }
 
 func chunkName(at geom.ChunkPos) string {
@@ -93,7 +93,8 @@ func (c *Commands) force(src *Source, line *command.Context, on bool) (int, erro
 func (c *Commands) listForced(src *Source, _ *command.Context) (int, error) {
 	list, world := c.env.Forced.Forced(src.Level), src.Level.Dim.Key
 	if len(list) == 0 {
-		return 0, command.Fail("commands.forceload.added.none", world)
+		c.complain(src, command.Fail("commands.forceload.added.none", world))
+		return 0, nil
 	}
 	slices.SortFunc(list, func(a, b geom.ChunkPos) int {
 		return cmp.Or(cmp.Compare(a.Z, b.Z), cmp.Compare(uint32(a.X), uint32(b.X)))

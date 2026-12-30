@@ -105,7 +105,7 @@ func checkRealPack(t *testing.T, files Pack, rel release) {
 		}
 	}
 	datapack := readTestFile(t, files.Datapack)
-	for _, name := range []string{"data/minecraft/recipe/", "data/minecraft/villager_trade/farmer/", "data/minecraft/structure/", "assets/minecraft/lang/en_us.json"} {
+	for _, name := range []string{"data/minecraft/recipe/", "data/minecraft/villager_trade/farmer/", "data/minecraft/structure/", "assets/minecraft/lang/en_us.json", "version.json"} {
 		if !bytes.Contains(datapack, []byte(name)) {
 			t.Errorf("the datapack has no %s", name)
 		}

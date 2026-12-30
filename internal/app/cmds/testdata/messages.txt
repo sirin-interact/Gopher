@@ -493,11 +493,17 @@ commands.trigger.failed.invalid 0
 commands.trigger.failed.unprimed 0
 commands.trigger.set.success 2
 commands.trigger.simple.success 1
+commands.version.build_time 1
 commands.version.data 1
 commands.version.header 0
 commands.version.id 1
 commands.version.name 1
+commands.version.pack.data 1
+commands.version.pack.resource 1
 commands.version.protocol 2
+commands.version.series 1
+commands.version.stable.no 0
+commands.version.stable.yes 0
 commands.weather.set.clear 0
 commands.weather.set.rain 0
 commands.weather.set.thunder 0

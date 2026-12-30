@@ -5,8 +5,10 @@ import (
 	"strconv"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -49,31 +51,54 @@ func (c *Commands) Resolve(t any, as *entity.Entity, l *tick.Level) any {
 // longestPage is how many letters a page of a book may have as JSON.
 const longestPage = 32767
 
+// TextAt does what Resolve does for a text at a place, such as on a sign.
+func (c *Commands) TextAt(l *tick.Level, at geom.BlockPos, t any) any {
+	return c.resolved(placeSource(l, at), text.Text{Value: t}).Value
+}
+
+func placeSource(l *tick.Level, at geom.BlockPos) *Source {
+	return &Source{Sender: narrator{}, Level: l, Pos: block.Middle(at), mute: true}
+}
+
 // Book fills in the names, scores and data in a written book for the player who opens it. It is false when there is nothing to do.
 func (c *Commands) Book(p Player, l *tick.Level, book *nbt.Compound) (*nbt.Compound, bool) {
+	src := PlayerSource(p, l)
+	src.Sender, src.mute = narrator{}, true
+	return c.bookFor(src, p.Body(), book)
+}
+
+// BookAt does what Book does for a book at a place, such as on a lectern. Nobody is @s there.
+func (c *Commands) BookAt(l *tick.Level, at geom.BlockPos, book *nbt.Compound) (*nbt.Compound, bool) {
+	return c.bookFor(placeSource(l, at), nil, book)
+}
+
+func (c *Commands) bookFor(src *Source, reader *entity.Entity, book *nbt.Compound) (*nbt.Compound, bool) {
 	if done, _ := book.Bool("resolved"); done || book == nil {
 		return book, false
 	}
 	now := book.Clone()
 	now.PutBool("resolved", true)
 	pages, _ := now.List("pages")
-	src := PlayerSource(p, l)
-	src.Sender, src.mute = narrator{}, true
 	r := c.reading(src)
 	r.blind = !c.env.BookSelectors
 	all, _ := command.Elements(pages)
 	filled := &nbt.List{}
 	for _, page := range all {
 		about, _ := page.(*nbt.Compound)
-		raw, filtered := about.Get("raw")
-		if !filtered {
-			raw = page
+		if !about.Has("raw") {
+			about = nbt.NewCompound().Put("raw", page)
 		}
-		said := r.text(text.Text{Value: raw}, p.Body()).Value
-		if len(nbt.Format(said)) > longestPage {
-			return now, true
+		full := nbt.NewCompound()
+		for _, part := range [...]string{"raw", "filtered"} { // the second is for those who want no bad words
+			if t, ok := about.Get(part); ok {
+				said := r.text(text.Text{Value: t}, reader).Value
+				if len(nbt.Format(said)) > longestPage {
+					return now, true
+				}
+				full.Put(part, said)
+			}
 		}
-		filled.Append(nbt.NewCompound().Put("raw", said))
+		filled.Append(full)
 	}
 	if filled.Len() > 0 {
 		now.Put("pages", filled)

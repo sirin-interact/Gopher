@@ -123,7 +123,10 @@ final class Census {
         keeps(Turtle.class, "egg", true, Turtle::setHasEgg, Turtle::hasEgg);
         keeps(Turtle.class, "home", start.toBlockLocation(), Turtle::setHome, Turtle::getHome);
         keeps(Dolphin.class, "moist", true, (one, on) -> one.setMoistness(900), one -> one.getMoistness() > 800);
-        keeps(Dolphin.class, "fish", true, Dolphin::setHasFish, Dolphin::hasFish);
+        keeps(Dolphin.class, "fish", true, (one, on) -> {
+            one.setAware(false); // or it forgets the fish, because there is no treasure around
+            one.setHasFish(on);
+        }, Dolphin::hasFish);
         keeps(PufferFish.class, "state", 2, PufferFish::setPuffState, PufferFish::getPuffState);
         keeps(Vex.class, "life", true, (vex, on) -> {
             vex.setLimitedLifetime(true);

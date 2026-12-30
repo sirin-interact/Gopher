@@ -725,7 +725,7 @@ func (l *level) melt(p pos, s state) {
 }
 
 func dugIce(l *level, p pos, s state, broken *Broken, by Player) {
-	if l.hot || by != nil && by.Creative() || l.b.env.Spoils != nil && l.b.env.Spoils.Experience(broken.Tool, 1) == 0 {
+	if l.hot || by != nil && by.Creative() || l.b.gentle(broken.Tool, "minecraft:prevents_ice_melting") {
 		return
 	}
 	if under := l.get(block.Next(p, geom.Down)); l.b.table.Any(under, registry.Solid|registry.Liquid) {

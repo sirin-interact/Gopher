@@ -8,6 +8,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -536,6 +537,80 @@ func TestTeleportEvent(t *testing.T) {
 	if !c.Teleport(Place{Pos: geom.Vec3{X: 20, Y: 64, Z: 8}}, "COMMAND") || c.pos().Y != 65 {
 		t.Error("the plugin could not change the target")
 	}
+}
+
+// A plugin called by Move can transfer the same player again.
+type redirectedMove struct {
+	*game
+	after func()
+}
+
+func (g *redirectedMove) Move(e *entity.Entity, to Place) *tick.Level {
+	g.game.Move(e, to)
+	if f := g.after; f != nil {
+		g.after = nil
+		f()
+	}
+	return g.levelOf(e)
+}
+
+func TestSessionWorldFollowsNestedTransfer(t *testing.T) {
+	r := newRig(t, nil)
+	nether := r.addLevel("minecraft:the_nether")
+	r.game.nether = nether
+	a := r.ready("A")
+	var current int32
+	report := func(id, world int32) { current = world }
+	r.ReportPlayers(port.PlayerReports{World: report})
+	r.opt.Game = &redirectedMove{r.game, func() {
+		if current != -1 {
+			t.Errorf("still reporting world %d during transfer", current)
+		}
+		r.ReportPlayers(port.PlayerReports{World: report})
+		if current != -1 {
+			t.Errorf("republished world %d while moving", current)
+		}
+		a.Respawn(Place{Level: r.game.level, Pos: a.pos()}, 0)
+	}}
+	a.Respawn(Place{Level: nether, Pos: a.pos()}, 0)
+	if a.Level() != r.game.level || current != int32(r.game.level.Index) {
+		t.Errorf("world after redirection: %d", current)
+	}
+	r.ReportPlayers(port.PlayerReports{})
+}
+
+func TestSessionWorldFollowsPortalsAndHostChanges(t *testing.T) {
+	r := newRig(t, nil)
+	nether := r.addLevel("minecraft:the_nether")
+	r.game.nether = nether
+	first := map[int32]int32{}
+	r.ReportPlayers(port.PlayerReports{World: func(id, world int32) { first[id] = world }})
+	a := r.ready("A")
+	id := int32(a.Body().ID)
+	if world, ok := first[id]; !ok || world != int32(r.game.level.Index) {
+		t.Fatalf("join: %v", first)
+	}
+	r.plugin.changed = func(p *Player, from *tick.Level) {
+		if first[id] != int32(nether.Index) {
+			t.Errorf("new world not visible during world change: %v", first)
+		}
+	}
+	a.Teleport(Place{Level: nether, Pos: geom.Vec3{X: 1, Y: 50, Z: 1}}, "PORTAL")
+	if first[id] != int32(nether.Index) {
+		t.Fatalf("after teleport: %v", first)
+	}
+	r.ReportPlayers(port.PlayerReports{})
+	next := map[int32]int32{}
+	r.ReportPlayers(port.PlayerReports{World: func(id, world int32) { next[id] = world }})
+	if next[id] != int32(nether.Index) {
+		t.Fatalf("after restart: %v", next)
+	}
+	a.Closed(nil)
+	r.steps(2)
+	if first[id] != int32(nether.Index) || next[id] != -1 {
+		t.Fatalf("after disconnect: %v, %v", first, next)
+	}
+	r.ReportPlayers(port.PlayerReports{})
 }
 
 func TestChangeOfTheLevel(t *testing.T) {

@@ -22,14 +22,15 @@ type known struct {
 	mover, pistonHead                                                                                              state
 	cauldron, waterCauldron, lavaCauldron, snowyPot                                                                state
 	pistonEntity                                                                                                   registry.ID
+	signText                                                                                                       registry.ID // component
 
 	flint, fireCharge, boneMeal, eye, shears, potion, glowstone, ink, glowInk registry.ID
 	bucket, waterBucket, lavaBucket, snowBucket, bottle, honeyBottle          registry.ID
 	magicBook                                                                 registry.ID
 
-	falling, primed, player, trident registry.ID
-	hovers                           entity.Slot // whether an entity knows no gravity
-	fuse, fused                      entity.Slot // of lit TNT: the ticks left, and the block it looks like
+	falling, primed, omen, player, trident registry.ID
+	hovers                                 entity.Slot // whether an entity knows no gravity
+	fuse, fused                            entity.Slot // of lit TNT: the ticks left, and the block it looks like
 
 	biomes []climate
 }
@@ -102,7 +103,7 @@ func (b *Blocks) findKnown() error {
 	} {
 		*at = b.data.ID("minecraft:item", key.MC(name))
 	}
-	k.falling, k.primed = b.entityNamed("minecraft:falling_block"), b.entityNamed("minecraft:tnt")
+	k.falling, k.primed, k.omen = b.entityNamed("minecraft:falling_block"), b.entityNamed("minecraft:tnt"), b.entityNamed("minecraft:ominous_item_spawner")
 	k.player, k.trident = b.entityNamed("minecraft:player"), b.entityNamed("minecraft:trident")
 	k.hovers, k.fuse, k.fused = entity.NoSlot, entity.NoSlot, entity.NoSlot
 	for _, f := range []struct {
@@ -122,6 +123,7 @@ func (b *Blocks) findKnown() error {
 		b.drives[i] = b.data.ID("minecraft:block", key.MC(string(name)))
 	}
 	k.pistonEntity = b.data.ID("minecraft:block_entity_type", "minecraft:piston")
+	k.signText = b.data.ID("minecraft:data_component_type", "minecraft:sign_text_front")
 	for _, name := range b.data.Enums["DyeColor"] {
 		b.dyes = append(b.dyes, strings.ToLower(name))
 	}

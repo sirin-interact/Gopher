@@ -21,6 +21,7 @@ Jukebox Record RecordItem item
 Lectern Page Page number
 SculkSensor LastVibrationFrequency last_vibration_frequency number
 SculkShrieker WarningLevel warning_level number
+Sign OperatorFeaturesAllowed allow_op_features flag
 Sign Waxed is_waxed flag
 Spawner Delay Delay number
 Spawner MaxNearbyEntities MaxNearbyEntities number

@@ -46,6 +46,7 @@ type Projectile struct {
 	flight    *flight
 	shooter   entity.ID
 	away      bool      // it is no longer inside of who shot it
+	told      bool      // sculk has heard that it was shot
 	start     geom.Vec3 // of its last move
 	wet       bool
 	stuck     bool
@@ -441,6 +442,8 @@ func hittable(e *entity.Entity) bool {
 	case *Player:
 		return l.Mode != Spectator && !l.Dead()
 	case *Mob:
+		return !l.Dead()
+	case *Mannequin:
 		return !l.Dead()
 	case *Stand:
 		return !l.Dead() && l.eyes > 0 // no marker

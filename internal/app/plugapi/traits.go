@@ -466,6 +466,8 @@ func (a *API) playerNumber(e *entity.Entity, n Num) (float64, bool) {
 		return float64(p.FlightFall), true
 	case NumAttackCooldown:
 		return float64(a.game.Entities.Force(p)), true
+	case NumInputKeys:
+		return float64(p.Keys), true
 	case NumSleptFor:
 		return float64(p.Slept()), true
 	}

@@ -274,18 +274,29 @@ func (t *thought) creakingSqueezed() bool {
 	})
 }
 
-// creakingOrphaned reports whether the heart of a creaking is gone, or belongs to another one.
+// creakingOrphaned reports whether the heart of a creaking is gone, or belongs to another one. One that somebody has sent so far away that
+// its heart is not loaded has lost it, too.
 func (t *thought) creakingOrphaned(heart geom.BlockPos) bool {
 	r, s := t.w.room, t.w.s
 	state, loaded := r.Blocks.Get(heart)
 	if !loaded {
-		return false
+		return between(t.b.Pos, middle(heart)) > creakingLost*creakingLost
 	}
 	f, ok := s.feeling.(resinous)
 	return s.data.BlockOf(state).Class != creakingHeart || ok && !f.Beats(r.Level, heart, t.e)
 }
 
 func creakingWithers(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.SetHealth(e, 0) }
+
+// Bound reports whether a being belongs to a place that it cannot leave through a portal.
+func Bound(e *entity.Entity) bool {
+	m, ok := e.Logic.(*Mob)
+	if !ok {
+		return false
+	}
+	x, ok := m.Nature.(*Creaking)
+	return ok && x.Home != nil
+}
 
 // CreakingHolds reports whether a creaking can stay with its heart, which looks after it from time to time.
 func (s *Entities) CreakingHolds(e *entity.Entity, night bool) bool {
