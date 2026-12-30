@@ -2,7 +2,6 @@ package command
 
 import (
 	"errors"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -43,7 +42,7 @@ type Document struct {
 	Type     string // of the argument, such as loot_table
 	Context  key.Key
 	Registry key.Key // in messages
-	Starts   string  // characters that begin a value instead of a name
+	Numeric  bool    // a number is a value, although it could be a name
 	Names    func() []key.Key
 	// Read gets a key.Key or an NBT value and returns the value of the argument. known is false when there is no such file.
 	Read func(v any) (value any, known bool, err error)
@@ -52,12 +51,11 @@ type Document struct {
 // Documents accepts a document by name or written out as NBT.
 func Documents(d Document) Type {
 	return asking{simple{Spec{Type: key.MC(d.Type), Registry: d.Context}, func(r *Reader) (any, *Error) {
-		start := r.pos
 		var (
 			from    any
 			failure *Error
 		)
-		if r.more() && strings.IndexByte(d.Starts, r.peek()) >= 0 {
+		if c := r.peek(); r.more() && (!inKey(c) || d.Numeric && (digit(c) || c == '-' || c == '.')) {
 			from, failure = readTag(r)
 		} else {
 			from, failure = readKey(r)
@@ -68,11 +66,11 @@ func Documents(d Document) Type {
 		value, known, err := d.Read(from)
 		switch {
 		case !known:
-			return nil, r.failAt(start, "argument.resource_or_id.no_such_element", from, d.Registry)
+			return nil, r.fail("argument.resource_or_id.no_such_element", from, d.Registry)
 		case errors.As(err, &failure):
 			return nil, failure
 		case err != nil:
-			return nil, r.failAt(start, "argument.resource_or_id.failed_to_parse", err.Error())
+			return nil, r.fail("argument.resource_or_id.failed_to_parse", err.Error())
 		}
 		return value, nil
 	}, func(c *Completion) {

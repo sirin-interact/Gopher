@@ -72,6 +72,7 @@ func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.
 		e.Extra.PutBool(savedAware, false)
 	}
 	c.Refused = true
+	e.Dim = l.Dim.Key
 	if !s.env.Listener.Releasing(e, l, at) || l.Ents.ByID(e.ID) != nil {
 		return nil, false
 	}
