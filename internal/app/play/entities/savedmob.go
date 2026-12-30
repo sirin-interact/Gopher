@@ -275,13 +275,13 @@ func isPlayer(e *entity.Entity) bool {
 }
 
 // SaveChunk returns the entities of a chunk in the form of the region files, without the fleeting ones. Riders are part of what
-// they ride.
+// they ride, and what a player rides alone is in the file of the player.
 func (s *Entities) SaveChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 	var list []*nbt.Compound
 	var saved []*entity.Entity
 	count := map[registry.ID]int32{}
 	for _, e := range l.Ents.InChunk(p) {
-		if hasEntry(l, e) && !Fleeting(e) && !carried(e) && s.roomFor(l, e.Type, count) {
+		if hasEntry(l, e) && !Fleeting(e) && !carried(e) && s.keeper(s.rooms[l.Index], e) == nil && s.roomFor(l, e.Type, count) {
 			list, saved = append(list, s.strayed(l, e, s.Save(e))), append(saved, e)
 		}
 	}
@@ -330,7 +330,7 @@ func (s *Entities) UnloadChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 		}
 	}
 	s.File(l, p, saved)
-	delete(s.files, lot{l.Index, p})
+	delete(s.files, lot{level: l.Index, at: p})
 	return list
 }
 

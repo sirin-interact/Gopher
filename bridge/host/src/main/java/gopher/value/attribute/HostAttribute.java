@@ -23,6 +23,8 @@ import org.bukkit.attribute.AttributeModifier;
 public abstract class HostAttribute implements AttributeInstance {
     /** Hears about every change to an instance that belongs to somebody. */
     public interface Owner {
+        default void refresh(HostAttribute instance) {}
+
         void changed(HostAttribute instance);
     }
 
@@ -65,7 +67,7 @@ public abstract class HostAttribute implements AttributeInstance {
         List<AttrMod> mods = new ArrayList<>();
         modifiers.forEach((key, modifier) ->
                 mods.add(new AttrMod(key, modifier.getAmount(), modifier.getOperation().ordinal(), passing.contains(key))));
-        return new AttrState(base, getValue(), mods);
+        return new AttrState(base, value(), mods);
     }
 
     @Override
@@ -75,11 +77,13 @@ public abstract class HostAttribute implements AttributeInstance {
 
     @Override
     public double getBaseValue() {
+        owner.refresh(this);
         return base;
     }
 
     @Override
     public void setBaseValue(double value) {
+        owner.refresh(this);
         base = value;
         owner.changed(this);
     }
@@ -91,16 +95,19 @@ public abstract class HostAttribute implements AttributeInstance {
 
     @Override
     public Collection<AttributeModifier> getModifiers() {
+        owner.refresh(this);
         return List.copyOf(modifiers.values());
     }
 
     @Override
     public AttributeModifier getModifier(Key key) {
+        owner.refresh(this);
         return modifiers.get(key.asString());
     }
 
     @Override
     public AttributeModifier getModifier(UUID id) {
+        owner.refresh(this);
         return modifiers.get(keyOf(id));
     }
 
@@ -119,6 +126,7 @@ public abstract class HostAttribute implements AttributeInstance {
     }
 
     private void add(AttributeModifier modifier, boolean passes) {
+        owner.refresh(this);
         String key = modifier.getKey().toString();
         if (modifiers.putIfAbsent(key, modifier) != null) {
             throw new IllegalArgumentException("the modifier " + key + " is already there");
@@ -130,6 +138,7 @@ public abstract class HostAttribute implements AttributeInstance {
     }
 
     private void remove(String key) {
+        owner.refresh(this);
         passing.remove(key);
         if (modifiers.remove(key) != null) {
             owner.changed(this);
@@ -154,6 +163,11 @@ public abstract class HostAttribute implements AttributeInstance {
     /** Sums first, then the shares of the sum, then every factor on its own. */
     @Override
     public double getValue() {
+        owner.refresh(this);
+        return value();
+    }
+
+    private double value() {
         double sum = base;
         for (AttributeModifier modifier : modifiers.values()) {
             sum += modifier.getOperation() == AttributeModifier.Operation.ADD_NUMBER ? modifier.getAmount() : 0;
