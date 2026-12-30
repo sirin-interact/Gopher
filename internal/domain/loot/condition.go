@@ -65,11 +65,11 @@ func (p *parser) condition(n datafile.Node) condition {
 		chance := p.number(n.Field("chance"))
 		return func(x *Context) bool { return x.Rand.Float32() < chance.real(x) }
 	case "minecraft:random_chance_with_enchanted_bonus":
-		id, plain, enchanted := p.enchantment(n), float32(n.Field("unenchanted_chance").Float()), readPerLevel(n.Field("enchanted_chance"))
+		id, plain, enchanted := p.enchantment(n), float32(n.Field("unenchanted_chance").Float()), readLevelValue(n.Field("enchanted_chance"))
 		return func(x *Context) bool {
 			chance := plain
 			if level := p.attackerLevel(x, id); level > 0 {
-				chance = enchanted.at(level)
+				chance = enchanted(level)
 			}
 			return x.Rand.Float32() < chance
 		}
