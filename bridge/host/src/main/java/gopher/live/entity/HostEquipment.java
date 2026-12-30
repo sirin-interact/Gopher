@@ -9,12 +9,11 @@ import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import java.util.List;
 import org.bukkit.entity.Entity;
-import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 
 /** What a creature wears and holds. */
-public abstract class HostEquipment implements EntityEquipment {
+public abstract class HostEquipment implements EquipmentSlots {
     static final String CLASS = "org.bukkit.craftbukkit.inventory.CraftEntityEquipment";
     /** In the order of the bridge. */
     private static final EquipmentSlot[] SLOTS = EquipmentSlot.values();
@@ -73,11 +72,6 @@ public abstract class HostEquipment implements EntityEquipment {
     }
 
     @Override
-    public void setItemInMainHand(ItemStack item, boolean silent) {
-        setItem(EquipmentSlot.HAND, item, silent);
-    }
-
-    @Override
     public ItemStack getItemInOffHand() {
         return getItem(EquipmentSlot.OFF_HAND);
     }
@@ -85,11 +79,6 @@ public abstract class HostEquipment implements EntityEquipment {
     @Override
     public void setItemInOffHand(ItemStack item) {
         setItem(EquipmentSlot.OFF_HAND, item);
-    }
-
-    @Override
-    public void setItemInOffHand(ItemStack item, boolean silent) {
-        setItem(EquipmentSlot.OFF_HAND, item, silent);
     }
 
     @Override
@@ -115,11 +104,6 @@ public abstract class HostEquipment implements EntityEquipment {
     }
 
     @Override
-    public void setHelmet(ItemStack item, boolean silent) {
-        setItem(EquipmentSlot.HEAD, item, silent);
-    }
-
-    @Override
     public ItemStack getChestplate() {
         return getItem(EquipmentSlot.CHEST);
     }
@@ -127,11 +111,6 @@ public abstract class HostEquipment implements EntityEquipment {
     @Override
     public void setChestplate(ItemStack item) {
         setItem(EquipmentSlot.CHEST, item);
-    }
-
-    @Override
-    public void setChestplate(ItemStack item, boolean silent) {
-        setItem(EquipmentSlot.CHEST, item, silent);
     }
 
     @Override
@@ -145,11 +124,6 @@ public abstract class HostEquipment implements EntityEquipment {
     }
 
     @Override
-    public void setLeggings(ItemStack item, boolean silent) {
-        setItem(EquipmentSlot.LEGS, item, silent);
-    }
-
-    @Override
     public ItemStack getBoots() {
         return getItem(EquipmentSlot.FEET);
     }
@@ -157,11 +131,6 @@ public abstract class HostEquipment implements EntityEquipment {
     @Override
     public void setBoots(ItemStack item) {
         setItem(EquipmentSlot.FEET, item);
-    }
-
-    @Override
-    public void setBoots(ItemStack item, boolean silent) {
-        setItem(EquipmentSlot.FEET, item, silent);
     }
 
     @Override
@@ -196,77 +165,5 @@ public abstract class HostEquipment implements EntityEquipment {
     public void setDropChance(EquipmentSlot slot, float chance) {
         Item worn = Stacks.toWire(getItem(slot));
         holder.change(core -> core.entitySetEquip(holder.getEntityId(), slot.ordinal(), worn, chance));
-    }
-
-    @Override
-    public float getItemInMainHandDropChance() {
-        return getDropChance(EquipmentSlot.HAND);
-    }
-
-    @Override
-    public void setItemInMainHandDropChance(float chance) {
-        setDropChance(EquipmentSlot.HAND, chance);
-    }
-
-    @Override
-    @SuppressWarnings("deprecation")
-    public float getItemInHandDropChance() {
-        return getItemInMainHandDropChance();
-    }
-
-    @Override
-    @SuppressWarnings("deprecation")
-    public void setItemInHandDropChance(float chance) {
-        setItemInMainHandDropChance(chance);
-    }
-
-    @Override
-    public float getItemInOffHandDropChance() {
-        return getDropChance(EquipmentSlot.OFF_HAND);
-    }
-
-    @Override
-    public void setItemInOffHandDropChance(float chance) {
-        setDropChance(EquipmentSlot.OFF_HAND, chance);
-    }
-
-    @Override
-    public float getHelmetDropChance() {
-        return getDropChance(EquipmentSlot.HEAD);
-    }
-
-    @Override
-    public void setHelmetDropChance(float chance) {
-        setDropChance(EquipmentSlot.HEAD, chance);
-    }
-
-    @Override
-    public float getChestplateDropChance() {
-        return getDropChance(EquipmentSlot.CHEST);
-    }
-
-    @Override
-    public void setChestplateDropChance(float chance) {
-        setDropChance(EquipmentSlot.CHEST, chance);
-    }
-
-    @Override
-    public float getLeggingsDropChance() {
-        return getDropChance(EquipmentSlot.LEGS);
-    }
-
-    @Override
-    public void setLeggingsDropChance(float chance) {
-        setDropChance(EquipmentSlot.LEGS, chance);
-    }
-
-    @Override
-    public float getBootsDropChance() {
-        return getDropChance(EquipmentSlot.FEET);
-    }
-
-    @Override
-    public void setBootsDropChance(float chance) {
-        setDropChance(EquipmentSlot.FEET, chance);
     }
 }

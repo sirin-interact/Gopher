@@ -5,6 +5,7 @@ import gopher.gen.Item;
 import gopher.gen.Num;
 import gopher.live.Lent;
 import gopher.live.Live;
+import gopher.live.entity.EquipmentSlots;
 import gopher.live.entity.HostEntity;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
@@ -21,7 +22,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 
 /** What a player carries: the hotbar, the storage, armor from the feet up, the off hand, body and saddle. */
-public abstract class HostPlayerInventory extends SlotInventory implements PlayerInventory {
+public abstract class HostPlayerInventory extends SlotInventory implements PlayerInventory, EquipmentSlots {
     static final String CLASS = "org.bukkit.craftbukkit.inventory.CraftInventoryPlayer";
     static final int STORAGE = 36;
     static final int SIZE = 43;
@@ -290,8 +291,8 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
         };
     }
 
-    /** Hands are never null, so that plugins can ask for their type at once. */
-    private ItemStack hand(int slot) {
+    /** Named equipment accessors return air when the indexed slot would return null. */
+    private ItemStack equipment(int slot) {
         ItemStack item = getItem(slot);
         return item == null ? ItemStack.empty() : item;
     }
@@ -328,7 +329,7 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
 
     @Override
     public ItemStack getItemInMainHand() {
-        return hand(getHeldItemSlot());
+        return equipment(getHeldItemSlot());
     }
 
     @Override
@@ -338,7 +339,7 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
 
     @Override
     public ItemStack getItemInOffHand() {
-        return hand(OFF_HAND);
+        return equipment(OFF_HAND);
     }
 
     @Override
@@ -360,7 +361,7 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
 
     @Override
     public ItemStack getItem(EquipmentSlot slot) {
-        return slot == EquipmentSlot.HAND ? getItemInMainHand() : hand(slotOf(slot));
+        return slot == EquipmentSlot.HAND ? getItemInMainHand() : equipment(slotOf(slot));
     }
 
     @Override
@@ -369,8 +370,23 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
     }
 
     @Override
+    public void setItem(EquipmentSlot slot, ItemStack item, boolean silent) {
+        setItem(slot, item);
+    }
+
+    @Override
+    public float getDropChance(EquipmentSlot slot) {
+        return 1;
+    }
+
+    @Override
+    public void setDropChance(EquipmentSlot slot, float chance) {
+        throw new UnsupportedOperationException("players have no adjustable equipment drop chances");
+    }
+
+    @Override
     public ItemStack getHelmet() {
-        return getItem(HEAD);
+        return equipment(HEAD);
     }
 
     @Override
@@ -380,7 +396,7 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
 
     @Override
     public ItemStack getChestplate() {
-        return getItem(FEET + 2);
+        return equipment(FEET + 2);
     }
 
     @Override
@@ -390,7 +406,7 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
 
     @Override
     public ItemStack getLeggings() {
-        return getItem(FEET + 1);
+        return equipment(FEET + 1);
     }
 
     @Override
@@ -400,7 +416,7 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
 
     @Override
     public ItemStack getBoots() {
-        return getItem(FEET);
+        return equipment(FEET);
     }
 
     @Override
