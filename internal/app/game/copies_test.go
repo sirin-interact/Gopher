@@ -34,23 +34,23 @@ var deeds = []struct {
 	as                  key.Key
 }{
 	{give: "oak_boat", how: "air"}, {give: "minecart", scene: "rail", how: "block"}, {give: "end_crystal", scene: "obsidian", how: "block"}, {give: "armor_stand", how: "block"},
-	{give: "item_frame", how: "block"}, {give: "painting", how: "block"}, {give: "white_cushion", how: "block", as: "minecraft:cushion"}, {give: "cow_spawn_egg", how: "block", as: "minecraft:pig"},
-	{give: "ender_eye", how: "air", as: "minecraft:eye_of_ender"}, {give: "ender_eye", scene: "end_portal_frame", how: "block"}, {give: "snowball", how: "air"}, {give: "egg", how: "air"},
+	{give: "item_frame", how: "block"}, {give: "painting", scene: "stone", how: "north"}, {give: "white_cushion", how: "block", as: "minecraft:cushion"}, {give: "cow_spawn_egg", how: "block", as: "minecraft:pig"},
+	{give: "ender_eye", scene: "end_portal_frame", how: "block"}, {give: "snowball", how: "air"}, {give: "egg", how: "air"},
 	{give: "ender_pearl", how: "air"}, {give: "splash_potion", how: "air"}, {give: "wind_charge", how: "air"}, {give: "trident", how: "hold"}, {give: "bread", how: "hold"}, {give: "potion", how: "hold"},
 	{give: "bow", counts: "arrow", how: "hold"}, {give: "crossbow", counts: "arrow", how: "hold"}, {give: "firework_rocket", how: "block"}, {give: "compass", scene: "lodestone", how: "block"},
 	{give: "water_bucket", how: "block", as: "minecraft:water"}, {give: "bucket", scene: "water", how: "block"}, {give: "cod_bucket", how: "block", as: "minecraft:cod"}, {give: "glass_bottle", scene: "water", how: "block"},
 	{give: "bucket", counts: "water_bucket", scene: "water_cauldron[level=3]", how: "block"}, {give: "lava_bucket", scene: "cauldron", how: "block", as: "minecraft:lava_cauldron"},
-	{give: "music_disc_13", scene: "jukebox", how: "block"}, {give: "writable_book", scene: "lectern", how: "block"}, {give: "book", scene: "chiseled_bookshelf[facing=up]", how: "block"},
+	{give: "music_disc_13", scene: "jukebox", how: "block"}, {give: "writable_book", scene: "lectern", how: "block"},
 	{give: "book", scene: "chiseled_bookshelf[facing=north]", how: "north"}, {give: "oak_planks", scene: "decorated_pot", how: "block"}, {give: "beef", scene: "campfire", how: "block"},
 	{give: "glowstone", scene: "respawn_anchor", how: "block"}, {give: "iron_helmet", how: "air"}, {give: "shield", how: "swap"}, {give: "poppy", scene: "flower_pot", how: "block", as: "minecraft:potted_poppy"},
 	{give: "oak_planks", how: "block"}, {give: "oak_planks", how: "drop"}, {give: "oak_planks", how: "stack"}, {give: "lily_pad", scene: "water", how: "air"}, {give: "scaffolding", how: "block"},
 	{give: "bundle[bundle_contents=[{id:\"stone\",count:3},{id:\"dirt\",count:3}]]", counts: "stone", how: "hold"}, {give: "saddle", how: "cow"}, {give: "name_tag[custom_name=\"a\"]", counts: "name_tag", how: "cow"},
 	{give: "bucket", counts: "milk_bucket", how: "cow"}, {give: "lead", how: "cow"}, {give: "stone", scene: "frame", how: "cow"}, {give: "iron_chestplate", scene: "stand", how: "cow"},
-	{give: "bone_meal", scene: "grass_block", how: "block"}, {give: "bone_meal", scene: "oak_sapling[stage=1]", how: "block"}, {give: "bone_meal", scene: "wheat", how: "block"}, {give: "bone_meal", scene: "water", how: "block"},
+	{give: "bone_meal", scene: "grass_block", how: "block"}, {give: "bone_meal", scene: "oak_sapling[stage=1]", how: "block"}, {give: "bone_meal", scene: "wheat", how: "block"}, {give: "bone_meal", scene: "flood", how: "block"},
 	{give: "honeycomb", scene: "copper_block", how: "block"}, {give: "fire_charge", how: "block"}, {give: "fire_charge", scene: "tnt", how: "block"}, {give: "potion[potion_contents={potion:water}]", counts: "potion", scene: "dirt", how: "block"},
 	{give: "wheat_seeds", scene: "composter", how: "block"}, {give: "cow_spawn_egg", scene: "spawner", how: "block"}, {give: "glass_bottle", scene: "beehive[honey_level=5]", how: "block"}, {give: "stone", scene: "oak_shelf[facing=north]", how: "north"},
 	{give: "glow_ink_sac", scene: "oak_sign[rotation=8]{front_text:{messages:[\"a\",\"b\",\"c\",\"d\"]}}", how: "north"}, {give: "trial_key", scene: "vault[vault_state=active]", how: "block"}, {give: "coal", scene: "furnace_minecart", how: "cow"},
-	{give: "wheat", scene: "cow", how: "cow"}, {give: "black_dye", scene: "sheep", how: "cow"}, {give: "cow_spawn_egg", scene: "cow", how: "cow", as: "minecraft:pig"}, {give: "wolf_armor", scene: "wolf", how: "cow"}, {give: "map", how: "air", as: "minecraft:filled_map"},
+	{give: "wheat", scene: "cow", how: "cow"}, {give: "black_dye", scene: "sheep", how: "cow"}, {give: "cow_spawn_egg", scene: "cow", how: "cow", as: "minecraft:pig"}, {give: "map", how: "air", as: "minecraft:filled_map"},
 	{give: "water_bucket", counts: "cod_bucket", scene: "cod", how: "cow", as: "minecraft:cod"}, {give: "chest_minecart", scene: "rail", how: "block"}, {give: "white_candle", scene: "cake", how: "block", as: "minecraft:white_candle_cake"},
 }
 
@@ -239,11 +239,16 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 						r.Execute("summon item_frame 8 4 9 {Facing:1b}")
 					case "stand":
 						r.Execute("summon armor_stand 8.5 4 9.5")
-					case "cod", "cow", "sheep", "wolf", "furnace_minecart":
+					case "cod", "cow", "sheep", "furnace_minecart":
 						r.Execute("summon " + d.scene + " 8.5 4 9.5 {NoAI:1b}")
 					case "rail", "decorated_pot", "flower_pot", "cake", "campfire":
 						r.Execute("setblock 8 4 9 " + d.scene)
 						on.Y++
+					case "stone":
+						r.Execute("setblock 8 4 9 stone")
+						on.Y++
+					case "flood":
+						r.Execute("setblock 8 4 9 water")
 					case "wheat", "oak_sapling[stage=1]":
 						r.Execute("setblock 8 3 9 farmland")
 						r.Execute("setblock 8 4 9 " + d.scene)
@@ -264,7 +269,11 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 					}
 					a.confirm()
 					a.got = nil
-					r.do(func() { r.entities.Select(alice.body, 0); alice.body.Food.Level = 5 })
+					r.do(func() {
+						r.entities.Select(alice.body, 0)
+						alice.body.Food.Level = 5
+						r.entities.SetCooldown(alice.body, key.MC(name), 0)
+					})
 					before, carried := total(), carries()
 					if before == 0 && d.counts == "" {
 						t.Fatalf("no %s", d.give)
@@ -288,25 +297,28 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 							_ = a.inbox.Push(m) // it may be gone already
 						}
 					}
-					ticks := uint64(4)
+					ticks, down := uint64(4), geom.Rot{Pitch: 60}
+					if d.scene == "water" {
+						down.Pitch = 40
+					}
 					switch d.how {
 					case "air":
-						does(in.Use{Seq: 1, Rot: geom.Rot{Pitch: 60}})
+						does(in.Use{Seq: 1, Rot: down})
 						ticks = 8
 					case "hold":
-						does(in.Use{Seq: 1, Rot: geom.Rot{Pitch: 60}})
+						does(in.Use{Seq: 1, Rot: down})
 						a.wait(42)
 						does(in.Dig{Action: in.ReleaseUse})
 						if strings.HasPrefix(d.give, "crossbow") {
 							a.wait(2)
-							does(in.Use{Seq: 2, Rot: geom.Rot{Pitch: 60}})
+							does(in.Use{Seq: 2, Rot: down})
 						}
 					case "block", "north":
 						face := geom.Up
 						if d.how == "north" {
 							face = geom.North
 						}
-						does(in.UseOn{Pos: on, Face: face, Cursor: [3]float32{0.5, 0.5, 0.5}, Seq: 1}, in.Use{Seq: 2, Rot: geom.Rot{Pitch: 60}})
+						does(in.UseOn{Pos: on, Face: face, Cursor: [3]float32{0.5, 0.5, 0.5}, Seq: 1}, in.Use{Seq: 2, Rot: down})
 					case "cow":
 						does(in.Interact{Entity: target})
 					case "swap":

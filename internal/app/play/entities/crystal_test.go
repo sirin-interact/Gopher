@@ -89,6 +89,26 @@ func TestCrystalsAndArrows(t *testing.T) {
 	equal(t, "explosions", len(blasts.list), 1)
 }
 
+func TestEyesAreUsedUpBeforeAnybodyHears(t *testing.T) {
+	for _, version := range ends {
+		t.Run(version, func(t *testing.T) {
+			b := newPackLab(t, version, &testSky{})
+			b.env.Seek = func(_ *tick.Level, _ geom.BlockPos, _ key.Key, done func(*geom.BlockPos)) {
+				done(&geom.BlockPos{X: 1000})
+			}
+			x := &avenger{b: b}
+			b.env.Listener = x
+			p, _ := b.join("Anna", 0.5, 64, 0.5)
+			b.hold(p, "ender_eye", 3)
+			x.p = p
+			b.UseItem(p, false)
+			b.must("EyeOfEnder")
+			equal(t, "the player is dead", p.Dead(), true)
+			equal(t, "left", x.left, 2)
+		})
+	}
+}
+
 func TestEyesOfEnder(t *testing.T) {
 	for _, version := range ends {
 		t.Run(version, func(t *testing.T) {
