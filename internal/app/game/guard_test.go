@@ -253,7 +253,7 @@ func TestNobodyWalksThroughTheBorder(t *testing.T) {
 		t.Fatal("Alice does not ride")
 	}
 	for _, x := range []float64{12.4, 13.7} {
-		a.push(in.VehicleMove{Pos: geom.Vec3{X: x, Y: boat.Body.Pos.Y, Z: 8.5}, OnGround: true}, in.TickEnd{})
+		a.push(in.VehicleMove{Pos: geom.Vec3{X: x, Y: r.where(boat).Y, Z: 8.5}, OnGround: true}, in.TickEnd{})
 		a.settle()
 	}
 	r.do(func() {

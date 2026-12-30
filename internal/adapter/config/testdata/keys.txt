@@ -172,6 +172,7 @@ honoured world environment.portal-create-radius 3
 honoured world environment.portal-search-radius 3
 honoured world environment.portal-search-vanilla-dimension-scaling false
 honoured world environment.void-damage-amount 3
+honoured world environment.void-damage-amount disabled
 honoured world environment.void-damage-min-build-height-offset 3
 honoured world fixes.max-tnt-per-tick 3
 honoured world hunger.combat-exhaustion 3
@@ -199,7 +200,9 @@ honoured world tick-rates.hopper-transfer 3
 honoured world tick-rates.hopper-check 3
 honoured world tick-rates.grass-spread 3
 honoured world tick-rates.dry-farmland 3
+honoured world tick-rates.dry-farmland -1
 honoured world tick-rates.wet-farmland 3
+honoured world tick-rates.wet-farmland -1
 honoured world hopper.amount 3
 honoured world hopper.disable-move-event true
 honoured world growth-modifiers.bamboo 50
@@ -409,6 +412,7 @@ honoured world entities.spawning.despawn-time {arrow: 5}
 honoured world entities.spawning.despawn-ranges.monster.hard {vertical: 40}
 honoured world entities.spawning.filtered-entity-tag-nbt-paths []
 honoured world entities.spawning.max-arrow-despawn-invulnerability -1
+honoured world entities.spawning.max-arrow-despawn-invulnerability disabled
 honoured world environment.frosted-ice.delay.max 80
 honoured world environment.frosted-ice.delay.min 5
 honoured world environment.frosted-ice.enabled false

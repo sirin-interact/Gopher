@@ -59,7 +59,7 @@ func TestPearlsBelongToTheirPlayer(t *testing.T) {
 				r.do(func() { runs = r.chunks.Active(r.main().level, far) })
 				return runs
 			})
-			if list := r.pearlsAnywhere(); len(list) != 1 || list[0].Body.Pos != (geom.Vec3{X: 200, Y: 20, Z: 8}) {
+			if list := r.pearlsAnywhere(); len(list) != 1 || r.where(list[0]) != (geom.Vec3{X: 200, Y: 20, Z: 8}) {
 				t.Fatalf("%s: there are %d pearls", what, len(list))
 			}
 		}
@@ -156,7 +156,7 @@ func TestPearlsStopAtTheBorder(t *testing.T) {
 		r.do(func() { r.entities.SetVelocity(pearl, geom.Vec3{Z: 2.5}) })
 		r.until("the end of the pearl", func() bool { return len(r.pearlsAnywhere()) == 0 })
 		alice.confirm()
-		if at := who.body.Body.Pos; at.Z < 10 || at.Z > 16 {
+		if at := alice.at(); at.Z < 10 || at.Z > 16 {
 			t.Errorf("the pearl took her to %v", at)
 		}
 	})
@@ -175,7 +175,7 @@ func TestPearlsBringBackFromOtherWorlds(t *testing.T) {
 		r.do(func() { r.entities.SetVelocity(pearl, geom.Vec3{Y: -2}) })
 		r.until("the end of the pearl", func() bool { return len(r.pearlsAnywhere()) == 0 })
 		alice.confirm()
-		if at := who.body.Body.Pos; who.session.Level() != r.main().level || at.X != 10 || at.Z != 10 {
+		if at := alice.at(); who.session.Level() != r.main().level || at.X != 10 || at.Z != 10 {
 			t.Errorf("the pearl left her at %v in %s", at, who.session.Level().Dim.Key)
 		}
 	})

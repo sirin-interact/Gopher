@@ -209,7 +209,7 @@ func (t *thought) live() {
 	if m.Growth == -1 && !w.s.locked(e) {
 		t.plan(deed{do: growsUp})
 	}
-	if w.room.void(b.Pos.Y) {
+	if w.room.set.VoidDamage > 0 && w.room.void(b.Pos.Y) {
 		t.hurt(belowWorld, w.room.set.VoidDamage)
 	}
 	if !m.Dead() && !m.kind.lifeless && t.vanishes() {
