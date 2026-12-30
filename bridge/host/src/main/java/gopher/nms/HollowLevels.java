@@ -38,7 +38,7 @@ final class HollowLevels {
     private final Map<World, Crowd> crowds = new ConcurrentHashMap<>();
     private final Map<World, Fence> fences = new ConcurrentHashMap<>();
 
-    private record Crowd(int tick, List<Object> players) {}
+    private record Crowd(int tick, long revision, List<Object> players) {}
 
     private record Fence(int tick, Object border) {}
 
@@ -66,9 +66,10 @@ final class HollowLevels {
     /** Plugins ask often, also from their own threads, so one answer has to do for a tick. No lock is held meanwhile. */
     List<Object> players(World world) {
         int now = Live.tick();
+        long revision = Live.region().rosterRevision();
         Crowd known = crowds.get(world);
-        if (known == null || known.tick != now) {
-            known = new Crowd(now, world.getPlayers().stream().map(Handles::player).toList());
+        if (known == null || known.tick != now || known.revision != revision) {
+            known = new Crowd(now, revision, world.getPlayers().stream().map(Handles::player).toList());
             crowds.put(world, known);
         }
         return known.players;

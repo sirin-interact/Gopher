@@ -37,7 +37,7 @@ func testSceptic(t *testing.T, version string) {
 		r.command("minecraft:" + line)
 	}
 	alice := r.join(client.Options{Name: "Alice", View: 4})
-	for _, step := range [][2]string{{"arena", "The arena is closed"}, {"command", "The command is seen"}} {
+	for _, step := range [][2]string{{"arena", "The arena is closed"}, {"command", "The command is seen"}, {"follow", "The official ones follow"}, {"window", "The window is"}} {
 		r.command("sceptic " + step[0] + " Alice")
 		r.says(step[1])
 	}
@@ -80,12 +80,26 @@ func testSceptic(t *testing.T, version string) {
 	verdict := func() {
 		r.expect(regexp.MustCompile(`(?m)^.*The sceptic did.*$`), time.Duration(rounds)*50*time.Millisecond+startLimit)
 	}
-	r.command(fmt.Sprintf("sceptic %d 4 %s", rounds, os.Getenv("GOPHER_DEED")))
+	doubt := fmt.Sprintf("sceptic %d 4 %s", rounds, os.Getenv("GOPHER_DEED"))
+	r.command(doubt)
+	verdict()
+	host, err := os.FindProcess(javaBelow(r.cmd.Process.Pid)) // the next one knows nothing of what is in the worlds
+	if err == nil {
+		err = host.Kill()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.expect(regexp.MustCompile(`The plugins are back after`), startLimit)
+	r.command(doubt)
 	verdict()
 	close(over)
 	bots.Wait()
 	r.command(fmt.Sprintf("sceptic beside %d", rounds/4))
 	verdict()
+	for _, name := range []string{"Bot0", "Bot1", "Bot2"} {
+		r.command("minecraft:kick " + name)
+	}
 	r.command("sceptic weigh")
 	r.expect(regexp.MustCompile(`(?m)^.*The plugin host needs.*$`), startLimit)
 	r.command("stop")
@@ -93,6 +107,9 @@ func testSceptic(t *testing.T, version string) {
 	for line := range strings.Lines(r.output()) {
 		if strings.Contains(line, "The sceptic did") || strings.Contains(line, "that have gone") || strings.Contains(line, "The plugin host needs") {
 			t.Logf("%s", line)
+			if strings.Contains(line, "that have gone") && !strings.Contains(line, " 0 are left") {
+				t.Error("the plugin host keeps them")
+			}
 		} else if strings.Contains(line, " ERROR]") || strings.Contains(line, "panic") || strings.Contains(line, "Could not pass event") || strings.HasPrefix(line, "\tat ") {
 			t.Errorf("the server said %.900s", line)
 		}

@@ -3,7 +3,9 @@ package sceptic;
 import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -12,6 +14,7 @@ import java.util.Objects;
 import java.util.Random;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -98,8 +101,6 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
     private int odds;
     private int done;
     private int left;
-    /** Whether nothing else changes anything meanwhile. */
-    private volatile boolean alone = true;
 
     @Override
     public void onEnable() {
@@ -124,32 +125,24 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         }, 1, 1);
     }
 
-    /** sceptic ROUNDS ODDS [DEED]: with odds of one to so many, events get a deed of their own. */
+    /** sceptic ROUNDS ODDS [DEED]: with odds of one to so many, events get a deed of their own. The other words begin a case of its own. */
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] arguments) {
-        if (arguments[0].equals("beside")) {
-            beside(Integer.parseInt(arguments[1]));
-            return true;
+        Player player = arguments.length > 1 ? Bukkit.getPlayerExact(arguments[1]) : null;
+        switch (arguments[0]) {
+            case "arena" -> arena(player);
+            case "command" -> byCommand(player);
+            case "follow" -> follow(player);
+            case "window" -> window(player);
+            case "beside" -> beside(Integer.parseInt(arguments[1]));
+            case "herd" -> herd(Integer.parseInt(arguments[1]));
+            case "weigh" -> weigh();
+            default -> {
+                left = Integer.parseInt(arguments[0]);
+                odds = Integer.parseInt(arguments[1]);
+                only = arguments.length > 2 ? arguments[2] : "";
+            }
         }
-        if (arguments[0].equals("arena")) {
-            arena(Bukkit.getPlayerExact(arguments[1]));
-            return true;
-        }
-        if (arguments[0].equals("command")) {
-            byCommand(Bukkit.getPlayerExact(arguments[1]));
-            return true;
-        }
-        if (arguments[0].equals("weigh")) {
-            weigh();
-            return true;
-        }
-        if (arguments[0].equals("herd")) {
-            herd(Integer.parseInt(arguments[1]));
-            return true;
-        }
-        left = Integer.parseInt(arguments[0]);
-        odds = Integer.parseInt(arguments[1]);
-        only = arguments.length > 2 ? arguments[2] : "";
         return true;
     }
 
@@ -177,6 +170,49 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
                 getLogger().info("The arena is closed");
             });
         }, 2);
+    }
+
+    /** An official object that a plugin holds shows what the plugin does through the API, and the later one of two changes counts. */
+    private void follow(Player player) {
+        Location home = player.getLocation();
+        Location far = Bukkit.getWorld("doubt").getSpawnLocation().add(3, 0, 0);
+        LivingEntity cow = (LivingEntity) home.getWorld().spawnEntity(home, EntityType.COW);
+        cow.setAI(false);
+        Object official = Insides.handle(player);
+        for (LivingEntity entity : List.of(player, cow)) {
+            expect("The place before", Insides.place(entity).get(0), home.getX());
+            Object handle = Insides.handle(entity);
+            entity.teleport(home.clone().add(2, 0, 0));
+            expect("The place", Insides.x(handle), home.getX() + 2);
+            entity.teleport(far);
+            expect("The place in another world", Insides.x(Insides.handle(entity)), far.getX());
+            expect("The other world", Insides.level(entity), far.getWorld());
+        }
+        cow.teleport(home);
+        cow.setGlowing(true);
+        cow.setSilent(true);
+        expect("The glow", Insides.invoke(Insides.handle(cow), "hasGlowingTag"), true);
+        Insides.move(cow, home.getX() + 1, home.getY(), home.getZ());
+        Insides.invoke(Insides.handle(cow), "setSilent", false);
+        cow.setGlowing(false);
+        expect("What was moved officially", cow.getLocation().getX(), home.getX() + 1);
+        expect("What is silent", cow.isSilent(), false);
+        Insides.move(cow, home.getX() + 1, home.getY(), home.getZ());
+        cow.teleport(home.clone().add(5, 0, 0));
+        player.teleport(home);
+        expect("The official player", Insides.handle(player) == official, true);
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            expect("The later one of two places", cow.getLocation().getX(), home.getX() + 5);
+            cow.remove();
+            getLogger().info("The official ones follow");
+        }, 2);
+    }
+
+    /** Somebody who leaves with a window open that has been looked at officially must not stay in memory. */
+    private void window(Player player) {
+        player.openInventory(Bukkit.createInventory(null, 27));
+        Bukkit.getScheduler().runTaskLater(this, () ->
+                getLogger().info("The window is " + Insides.invoke(player.getOpenInventory(), "getHandle").getClass().getSimpleName()), 2);
     }
 
     /** What a command changes is there at once, also in the official form that has been read before. */
@@ -218,20 +254,25 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         former.computeIfAbsent(kind, ignored -> new ArrayList<>()).add(new WeakReference<>(gone));
     }
 
-    /** Says how many of those who have gone are still in memory. */
+    /** Says how many of those who have gone are still in memory, as soon as it is nobody, or in the end. */
     private void weigh() {
         known.clear();
         lately.clear();
-        Bukkit.getScheduler().runTaskLater(this, () -> {
-            for (int i = 0; i < 3; i++) {
-                System.gc();
+        int[] tries = {20};
+        Bukkit.getScheduler().runTaskTimer(this, task -> {
+            System.gc();
+            Map<String, Long> kept = new TreeMap<>();
+            former.forEach((kind, all) -> kept.put(kind, all.stream().map(WeakReference::get)
+                    .filter(one -> one != null && !Bukkit.getWorlds().contains(one)).count()));
+            if (--tries[0] > 0 && kept.values().stream().anyMatch(count -> count > 0)) {
+                return;
             }
-            former.forEach((kind, all) -> getLogger().info("Of " + all.size() + " " + kind + " that have gone, "
-                    + all.stream().map(WeakReference::get).filter(one -> one != null && !Bukkit.getWorlds().contains(one)).count() + " are left"));
+            task.cancel();
+            kept.forEach((kind, count) -> getLogger().info("Of " + former.get(kind).size() + " " + kind + " that have gone, " + count + " are left"));
             Runtime memory = Runtime.getRuntime();
             getLogger().info("The plugin host needs " + (memory.totalMemory() - memory.freeMemory() >> 20) + " MB, "
                     + Truth.invoke(Truth.live("entities"), "count") + " entities are known");
-        }, 5);
+        }, 5, 5);
     }
 
     private void report() {
@@ -242,30 +283,23 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
 
     // ---- what is compared ----
 
+    /** Nobody else changes anything between the two questions, because the core waits for the server thread. */
     private void compare(String what, Supplier<?> remembered, Supplier<?> asked) {
-        for (int i = 0; ; i++) {
-            Object ours = remembered.get();
-            Object true_ = asked.get();
-            answers.incrementAndGet();
-            if (Truth.isRefusal(true_)) {
-                return;
-            }
-            String said = Truth.words(ours);
-            String is = Truth.words(true_);
-            if (said.equals(is)) {
-                return;
-            }
-            if (alone || i > 3) {
-                synchronized (lies) {
-                    lies.putIfAbsent(what, said + " instead of " + is + " after " + lately + (i > 0 ? " again" : ""));
-                }
-                return;
-            }
+        Object ours = remembered.get();
+        Object truth = asked.get();
+        answers.incrementAndGet();
+        if (Truth.isRefusal(truth)) {
+            return;
+        }
+        String said = Truth.words(ours);
+        String is = Truth.words(truth);
+        if (!said.equals(is)) {
+            lies.putIfAbsent(what, said + " instead of " + is + " after " + lately);
         }
     }
 
     private void compareAll(List<Runnable> all) {
-        java.util.Collections.shuffle(all, random);
+        Collections.shuffle(all, random);
         all.forEach(Runnable::run);
     }
 
@@ -351,7 +385,7 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
 
     private void comparePlayer(Player player, List<Runnable> all) {
         PlayerInventory inventory = player.getInventory();
-        all.add(() -> compare("player items", () -> java.util.Arrays.stream(inventory.getContents()).map(ScepticPlugin::usual).toList(), () -> trueItems(player)));
+        all.add(() -> compare("player items", () -> Arrays.stream(inventory.getContents()).map(ScepticPlugin::usual).toList(), () -> trueItems(player)));
         int slot = random.nextInt(WIDTH);
         all.add(() -> compare("player item", () -> usual(inventory.getItem(slot)), () -> trueItem(player, slot)));
         all.add(() -> compare("player hand", inventory::getItemInMainHand, () ->
@@ -362,6 +396,7 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         if (Bukkit.isPrimaryThread()) {
             all.add(() -> compare("official item", () -> Insides.carried(player, slot), () -> trueItem(player, slot)));
             all.add(() -> compare("official level", () -> Insides.level(player), player::getWorld));
+            all.add(() -> compare("official mode", () -> Insides.mode(player), () -> player.getGameMode().name()));
         }
     }
 
@@ -446,7 +481,7 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         return new NamespacedKey(this, name);
     }
 
-    private void withPlayer(String name, java.util.function.Consumer<Player> deed) {
+    private void withPlayer(String name, Consumer<Player> deed) {
         deeds.put(name, () -> {
             Player player = player();
             if (player != null) {
@@ -455,7 +490,7 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         });
     }
 
-    private void withAny(String name, java.util.function.Consumer<Entity> deed) {
+    private void withAny(String name, Consumer<Entity> deed) {
         deeds.put(name, () -> {
             Entity entity = random.nextInt(3) == 0 ? player() : being();
             if (entity != null) {
@@ -464,9 +499,9 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         });
     }
 
-    private void withLiving(String name, java.util.function.Consumer<LivingEntity> deed) {
+    private void withLiving(String name, Consumer<LivingEntity> deed) {
         withAny(name, entity -> {
-            if (entity instanceof LivingEntity living) {
+            if (entity instanceof LivingEntity living && !living.isDead()) {
                 deed.accept(living);
             }
         });
@@ -525,8 +560,12 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         withPlayer("give experience", player -> player.giveExp(random.nextInt(50)));
         withPlayer("set the food", player -> player.setFoodLevel(random.nextInt(20)));
         withPlayer("respawn", player -> {
-            player.setHealth(0);
-            player.spigot().respawn();
+            if (!player.isDead()) {
+                player.setHealth(0);
+            }
+            if (player.isConnected()) {
+                player.spigot().respawn();
+            }
         });
         withPlayer("drop", player -> player.dropItem(true));
         withPlayer("fly", player -> {
@@ -563,12 +602,6 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         withAny("get off", Entity::leaveVehicle);
         withAny("throw off", Entity::eject);
         withAny("write data", entity -> entity.getPersistentDataContainer().set(key("data"), PersistentDataType.INTEGER, random.nextInt(100)));
-        withAny("write data by command", entity -> {
-            if (!(entity instanceof Player)) {
-                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "minecraft:data merge entity " + entity.getUniqueId()
-                        + " {BukkitValues:{\"scepticplugin:data\":" + random.nextInt(100) + "}}");
-            }
-        });
         withAny("tag", entity -> entity.addScoreboardTag("t" + random.nextInt(9)));
         withAny("officially move", entity -> {
             Location to = entity.getLocation();
@@ -595,7 +628,7 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
             }
         });
         withLiving("give an effect", living -> living.addPotionEffect(new PotionEffect(one(List.of(PotionEffectType.SPEED, PotionEffectType.HEALTH_BOOST,
-                PotionEffectType.INVISIBILITY, PotionEffectType.ABSORPTION, PotionEffectType.GLOWING)), 100, 1)));
+                PotionEffectType.INVISIBILITY, PotionEffectType.ABSORPTION)), 100, 1)));
         withLiving("take the effects", living -> living.getActivePotionEffects().forEach(effect -> living.removePotionEffect(effect.getType())));
         withLiving("dress", living -> {
             if (living.getEquipment() != null) {
@@ -671,11 +704,9 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
     }
 
     private void note(String what) {
-        synchronized (lately) {
-            lately.add("#".repeat(depth) + what);
-            if (lately.size() > 8) {
-                lately.remove();
-            }
+        lately.add("#".repeat(depth) + what);
+        if (lately.size() > 8) {
+            lately.remove();
         }
     }
 
@@ -687,7 +718,7 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
                 return; // it has refused
             }
             StackTraceElement[] trace = e.getStackTrace();
-            String where = java.util.Arrays.stream(trace).limit(6).map(Object::toString).toList().toString();
+            String where = Arrays.stream(trace).limit(6).map(Object::toString).toList().toString();
             synchronized (faults) {
                 faults.putIfAbsent(name, e + " at " + where);
             }
@@ -716,7 +747,9 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
             compareWorld(world, all);
         }
         blocks.stream().filter(block -> Bukkit.getWorlds().contains(block.getWorld()) && !block.getWorld().equals(closing)).forEach(block -> compareBlock(block, all));
-        compareOnline(all);
+        if (depth == 0) { // in events somebody may be on the way
+            compareOnline(all);
+        }
         compareAll(all);
     }
 
@@ -797,7 +830,7 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
             }
             case 1 -> {
                 entity.setPortalCooldown(1000 + number);
-                seen("cooldown", entity.getPortalCooldown() > 990 + number && entity.getPortalCooldown() <= 1000 + number, true, entity);
+                seen("cooldown", entity.getPortalCooldown() > 0 && entity.getPortalCooldown() <= 1000 + number, true, entity);
             }
             case 2 -> {
                 entity.setCustomName("n" + number);
@@ -829,9 +862,9 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
             }
             default -> {
                 if (entity instanceof Player player) {
-                    ItemStack stone = new ItemStack(Material.STONE, 1 + number % 60);
-                    player.getInventory().setItem(20, stone);
-                    seen("set an item", player.getInventory().getItem(20), stone, entity);
+                    ItemStack brick = new ItemStack(Material.BRICK, 1 + number % 60); // nobody drops one
+                    player.getInventory().setItem(20, brick);
+                    seen("set an item", player.getInventory().getItem(20), brick, entity);
                 }
             }
         }

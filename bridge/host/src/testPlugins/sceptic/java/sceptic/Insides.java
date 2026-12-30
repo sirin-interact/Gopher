@@ -4,6 +4,7 @@ import java.lang.invoke.MethodType;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.block.Block;
@@ -112,9 +113,22 @@ final class Insides {
         invoke(handle(entity), "setPos", x, y, z);
     }
 
-    static double[] place(Entity entity) {
+    static List<Object> place(Entity entity) {
         Object handle = handle(entity);
-        return new double[] {(double) invoke(handle, "getX"), (double) invoke(handle, "getY"), (double) invoke(handle, "getZ")};
+        return List.of(x(handle), invoke(handle, "getY"), invoke(handle, "getZ"));
+    }
+
+    static Object x(Object handle) {
+        return invoke(handle, "getX");
+    }
+
+    static String mode(Player player) {
+        try {
+            Object handle = handle(player);
+            return ((Enum<?>) invoke(handle.getClass().getField("gameMode").get(handle), "getGameModeForPlayer")).name();
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     static Object level(Entity entity) {

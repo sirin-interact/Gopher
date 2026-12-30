@@ -443,7 +443,7 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     @Override
     @SuppressWarnings("deprecation")
     public void setGameMode(GameMode mode) {
-        change(core -> core.playerSetMode(getEntityId(), mode.getValue()));
+        changeShown(core -> core.playerSetMode(getEntityId(), mode.getValue()));
     }
 
     @Override
