@@ -137,6 +137,11 @@ public final class SpigotNames {
         return current == null ? null : current.get();
     }
 
+    /** Whether this version of the game had names of its own on Spigot. */
+    static boolean mayExist() {
+        return source != null;
+    }
+
     /** Whether a plugin may need them on this version. */
     public static boolean concern(JarFile plugin) throws IOException {
         return source != null && isForeign(plugin);

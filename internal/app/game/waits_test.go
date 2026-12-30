@@ -2,6 +2,7 @@ package game
 
 import (
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,9 +15,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 var far = geom.BlockPos{X: 1600, Y: 4, Z: 1600} // where nobody is
@@ -297,5 +300,63 @@ func TestTheWayHomeIsLoaded(t *testing.T) {
 			r.blocks.Set(end, geom.BlockPos{X: 0, Y: 5, Z: 0}, stateOf(r.data, "minecraft:end_portal"), true)
 		})
 		r.until("Alice at home", func() bool { return a.at().X > 1590 })
+	})
+}
+
+type caller struct{ addr netip.AddrPort }
+
+func (c caller) Remote() netip.AddrPort { return c.addr }
+func (caller) Send(out.Message) error   { return nil }
+func (caller) Close(text.Text)          {}
+
+// TestNobodyJoinsWithoutLand has somebody come back to land that takes its time. A plugin that looks at it when he joins would stop everybody.
+func TestNobodyJoinsWithoutLand(t *testing.T) {
+	d := newDisk(testData())
+	r := start(t, d, nil)
+	a := r.join("Alice")
+	r.must("tp Alice 1600 5 1600")
+	r.until("the land", func() (there bool) {
+		r.do(func() { there = r.chunks.World(r.main().level).Column(far.Chunk()) != nil })
+		return there
+	})
+	a.settle()
+	r.stop(server.ExitOK)
+
+	tap := newTap(t)
+	d.slow(isFar, func() { <-tap.gate })
+	r = start(t, d, nil)
+	prepare := func(limit time.Duration) chan error {
+		r.do(func() { r.limits.arrival = limit })
+		who, addr := port.Profile{ID: idOf("Alice"), Name: "Alice"}, netip.MustParseAddrPort("192.0.2.1:1")
+		if x, err := r.Door().Admit(r.Context(), port.LoginAttempt{Profile: who, Remote: addr}); err != nil || !x.OK {
+			t.Fatalf("Alice is not let in: %+v, %v", x, err)
+		}
+		v, ready := r.Door().Receive(caller{addr}, false), make(chan error, 1)
+		go func() {
+			err := v.Prepare(r.Context(), port.Player{Profile: who, Settings: in.Settings{ViewDistance: 3}})
+			v.Over(errors.New("gone"))
+			ready <- err
+		}()
+		return ready
+	}
+	if err := <-prepare(100 * time.Millisecond); err != nil {
+		t.Errorf("without the land she never gets in: %v", err)
+	}
+	ready := prepare(time.Minute)
+	b := r.join("Bob")
+	b.wait(10)
+	select {
+	case err := <-ready:
+		t.Fatalf("Alice joins without land: %v", err)
+	default:
+	}
+	tap.open()
+	if err := <-ready; err != nil {
+		t.Fatal(err)
+	}
+	r.do(func() {
+		if r.chunks.World(r.main().level).Column(far.Chunk()) == nil {
+			t.Error("the land is not there")
+		}
 	})
 }

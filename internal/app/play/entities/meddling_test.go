@@ -1,0 +1,284 @@
+package entities
+
+import (
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+// intruder does something to a being the first time that somebody asks about it.
+type intruder struct {
+	Quiet
+	hurting, shoving, dressed, appearing, transforming, picking, launching func(e *entity.Entity)
+}
+
+func once(f *func(*entity.Entity), e *entity.Entity) {
+	if do := *f; do != nil {
+		*f = nil
+		do(e)
+	}
+}
+
+func (x *intruder) Hurting(e *entity.Entity, _ *Hit) bool { once(&x.hurting, e); return true }
+func (x *intruder) Dresses() bool                         { return x.dressed != nil }
+
+func (x *intruder) Dressed(e *entity.Entity, _ []uint8, _, _ []item.Stack) { once(&x.dressed, e) }
+
+func (x *intruder) Shoving(e, _ *entity.Entity, _ Shove, _ float64, push geom.Vec3) (geom.Vec3, bool) {
+	once(&x.shoving, e)
+	return push, true
+}
+
+func (x *intruder) Appearing(e *entity.Entity, _ item.Stack) bool {
+	once(&x.appearing, e)
+	return true
+}
+
+func (x *intruder) Transforming(e *entity.Entity, _ []*entity.Entity, _ string) bool {
+	once(&x.transforming, e)
+	return true
+}
+
+func (x *intruder) Picking(e, _ *entity.Entity, _ int32) bool {
+	once(&x.picking, e)
+	return true
+}
+
+func (x *intruder) Launching(e, _ *entity.Entity) bool {
+	once(&x.launching, e)
+	return true
+}
+
+func TestRewrittenMobsForgetWhatTheyPlanned(t *testing.T) {
+	b := newMeadow(t, nil)
+	e, m := b.put("cow", 0.5, 64, 0.5)
+	did := 0
+	m.deeds = append(m.deeds, deed{do: func(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+		if err := s.Rewrite(e, s.Save(e).Put("Age", int32(-9000))); err != nil {
+			t.Error(err)
+		}
+	}}, deed{do: func(*Entities, *entity.Entity, *Mob, *deed) { did++ }})
+	b.carryOut(b.level, e.ID)
+	equal(t, "baby", e.Logic.(*Mob).Baby(), true)
+	equal(t, "deeds of the old one", did, 0)
+}
+
+func TestHitsMissTheRewritten(t *testing.T) {
+	x := &intruder{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	e, _ := b.put("zombie", 0.5, 64, 0.5)
+	x.hurting = func(e *entity.Entity) {
+		if err := b.Rewrite(e, b.Save(e).Put("Health", float32(7))); err != nil {
+			t.Error(err)
+		}
+	}
+	equal(t, "hits", b.Hurt(e, b.Damage(Killed), 1000), false)
+	equal(t, "health", LivingOf(e).Health, float32(7))
+	equal(t, "alive", alive(e), true)
+}
+
+func TestKilledByTheWayDiesOnce(t *testing.T) {
+	x := &intruder{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	p, _ := b.join("Anna", 2.5, 64, 0.5)
+	e, m := b.put("zombie", 0.5, 64, 0.5)
+	b.equip(e, m, OffHand, b.stack("emerald", 1))
+	x.shoving = func(e *entity.Entity) { b.Hurt(e, b.Damage(Killed), 1000) }
+	b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity, Direct: p.Entity}, 1)
+	b.pass(deathLasts + 2)
+	items, _ := b.things()
+	equal(t, "emeralds", items["minecraft:emerald"], 1)
+	equal(t, "alive", alive(e), false)
+}
+
+func TestNewGearFallsWithWhoeverDiesOfIt(t *testing.T) {
+	x := &intruder{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	for n := int32(1); n <= 40; n++ {
+		e, m := b.put("zombie", 0.5, 64, 0.5)
+		x.dressed = func(e *entity.Entity) { b.Hurt(e, b.Damage(Killed), 1000) }
+		b.equip(e, m, OffHand, b.stack("emerald", 1))
+		equal(t, "dead", m.Dead(), true)
+		items, _ := b.things()
+		equal(t, "emeralds", items["minecraft:emerald"], n)
+	}
+}
+
+func TestEmptyHandsTieNothing(t *testing.T) {
+	x := &intruder{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	p, _ := b.join("Anna", 2.5, 64, 0.5)
+	e, _ := b.put("pig", 0.5, 64, 0.5)
+	to, _ := b.put("cow", 0.5, 64, 2.5)
+	equal(t, "tied", b.Lead(e, to), true)
+	b.hold(p, "lead", 1)
+	x.appearing = func(*entity.Entity) { p.Inventory.Set(p.Held, item.Stack{}) }
+	b.Interact(p, e, Touch{})
+	equal(t, "is led by nobody", b.HolderOf(e) == nil, true)
+	b.hold(p, "lead", 1)
+	b.Interact(p, e, Touch{})
+	equal(t, "is led", b.HolderOf(e), p.Entity)
+}
+
+// unmaker removes new beings while it is asked about them, all of them or only those that others turn into.
+type unmaker struct {
+	Quiet
+	turned bool
+}
+
+func (x unmaker) Spawning(e *entity.Entity, _ *tick.Level, _ Reason) bool {
+	if !x.turned {
+		e.Removed = entity.Discarded
+	}
+	return true
+}
+
+func (x unmaker) Transforming(_ *entity.Entity, into []*entity.Entity, _ string) bool {
+	into[0].Removed = entity.Discarded
+	return true
+}
+
+func TestRemovedBeforeTheyAppear(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.perch(p, 2)
+	parrot, _ := p.Kept().Compound(shoulders[0].saved)
+	zombie, z := b.put("zombie", 6.5, 64, 0.5)
+	allay, _ := b.put("allay", 1.5, 64, 0.5)
+	b.allayDance(allay, true)
+	b.hold(p, "amethyst_shard", 1)
+	for _, turned := range []bool{true, false} {
+		b.env.Listener = unmaker{turned: turned}
+		equal(t, "turns", b.turnInto(zombie, z, b.Types.ID("minecraft:drowned"), Drowned) != nil, false)
+	}
+	equal(t, "appears", b.Spawn(b.level, b.Types.ID("minecraft:cow"), geom.Vec3{Y: 64}, Naturally) != nil, false)
+	equal(t, "leaves the shoulder", b.shoulderFrees(p, parrot), false)
+	b.Interact(p, allay, Touch{})
+	equal(t, "shards", p.Inventory.Get(p.Held).Count, int32(1))
+	for name, want := range map[string]int{"zombie": 1, "drowned": 0, "cow": 0, "parrot": 0, "allay": 1} {
+		equal(t, name, len(b.of(name)), want)
+	}
+}
+
+// strips takes a piece of what a being wears and lets it fall.
+func (b *lab) strips(slot uint8) func(*entity.Entity) {
+	return func(e *entity.Entity) {
+		st := LivingOf(e).Gear[slot]
+		b.Wear(e, slot, item.Stack{})
+		b.DropItem(b.level, e.Body.Pos, geom.Vec3{}, st, 0)
+	}
+}
+
+func TestStrippedWhileItTurns(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.env.Listener = &intruder{transforming: b.strips(Head)}
+	e, m := b.put("zombie", 0.5, 64, 0.5)
+	b.equip(e, m, Head, b.stack("iron_helmet", 1))
+	helmets := func() int32 {
+		items, _ := b.things()
+		for _, name := range []string{"zombie", "drowned"} {
+			for _, e := range b.of(name) {
+				items["minecraft:iron_helmet"] += LivingOf(e).Gear[Head].Count
+			}
+		}
+		return items["minecraft:iron_helmet"]
+	}
+	b.turnInto(e, m, b.Types.ID("minecraft:drowned"), Drowned)
+	equal(t, "helmets of one that is stripped", helmets(), int32(1))
+	b.turnInto(e, m, b.Types.ID("minecraft:drowned"), Drowned)
+	equal(t, "helmets", helmets(), int32(1))
+}
+
+func TestWhatIsPickedUpChanges(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	for _, c := range []struct {
+		what       string
+		does       func(e, o *entity.Entity)
+		took, left int32
+	}{
+		{"nothing", func(_, _ *entity.Entity) {}, 5, 0},
+		{"the stack shrinks", func(_, o *entity.Entity) { b.setStack(o, o.Logic.(*Item), b.stack("diamond", 2)) }, 0, 2},
+		{"it is gone", func(e, _ *entity.Entity) { b.exit(e, entity.Discarded) }, 0, 5},
+	} {
+		e, m := b.put("fox", 0.5, 64, 0.5)
+		o := b.DropItem(b.level, e.Body.Pos, geom.Vec3{}, b.stack("diamond", 5), 0)
+		b.env.Listener = &intruder{picking: func(e *entity.Entity) { c.does(e, o) }}
+		got := b.grab(e, m, o, o.Logic.(*Item), 5)
+		items, _ := b.things()
+		equal(t, c.what+": taken and left", [2]int32{got.Count, items["minecraft:diamond"]}, [2]int32{c.took, c.left})
+		b.exit(e, entity.Discarded)
+		if alive(o) {
+			b.exit(o, entity.Discarded)
+		}
+	}
+}
+
+func TestDisarmedWhileItShoots(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 8.5, 64, 0.5)
+	e, m := b.put("pillager", 0.5, 64, 0.5)
+	m.Gear[MainHand] = b.withPart(b.stack("crossbow", 1), loadedPart, nbt.NewList(nbt.CompoundKind, b.env.Items.Encode(b.stack("arrow", 1))))
+	b.env.Listener = &intruder{launching: func(*entity.Entity) { b.strips(MainHand)(e) }}
+	shootsBolt(b.Entities, e, m, &deed{other: p.ID})
+	items, _ := b.things()
+	equal(t, "arrows that fly", len(b.of("arrow")), 1)
+	equal(t, "crossbows", items["minecraft:crossbow"]+m.Gear[MainHand].Count, int32(1))
+}
+
+func TestStandTakesOnce(t *testing.T) {
+	x := &intruder{}
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.env.Listener = x
+	p, _ := b.join("Anna", 0.5, 64, 3.5)
+	e, _ := b.stand(t, geom.Vec3{X: 0.5, Y: 64, Z: 1.5})
+	b.hold(p, "iron_helmet", 1)
+	x.dressed = func(*entity.Entity) { // it drops what the player holds
+		st := p.Inventory.Get(p.Held)
+		p.Inventory.Set(p.Held, item.Stack{})
+		b.DropItem(b.level, p.Body.Pos, geom.Vec3{}, st, 0)
+	}
+	b.Interact(p, e, Touch{At: geom.Vec3{Y: 1.8}})
+	items, _ := b.things()
+	equal(t, "helmets", items["minecraft:iron_helmet"]+LivingOf(e).Gear[Head].Count+p.Inventory.Get(p.Held).Count, int32(1))
+}
+
+// TestRefusedTargets has a being that says that it is angry when it finds somebody, and does another thing in every tick.
+func TestRefusedTargets(t *testing.T) {
+	x := &jealous{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	angry, other := 0, 0
+	k := monster("zombie", []goal{{rank: 1, uses: aims, begin: func(t *thought) bool {
+		if t.e.Age%6 != 0 {
+			return false
+		}
+		p, _ := t.nearest()
+		t.aim(p.Entity, AtPlayer)
+		return true
+	}, stay: keeps, end: gives}}, []goal{{rank: 1, uses: walks, begin: func(t *thought) bool {
+		if t.prey() == nil {
+			return false
+		}
+		t.plan(deed{do: func(*Entities, *entity.Entity, *Mob, *deed) { angry++ }})
+		return true
+	}, stay: func(t *thought) bool { return t.prey() != nil }}})
+	k.act = func(t *thought) {
+		t.plan(deed{do: func(*Entities, *entity.Entity, *Mob, *deed) { other++ }})
+	}
+	b.teach("zombie", k)
+	p, _ := b.join("Anna", 6.5, 64, 0.5)
+	x.spare = p.ID
+	_, m := b.put("zombie", 0.5, 64, 0.5)
+	b.pass(20)
+	equal(t, "asked", len(x.heard) > 2, true)
+	equal(t, "target", m.mind.target, 0)
+	equal(t, "is angry at nobody", angry, 0)
+	equal(t, "other deeds", other, 20)
+	x.spare = 0
+	b.until("a target", 10, func() bool { return m.mind.target == p.ID })
+	b.pass(5)
+	equal(t, "is angry once", angry, 1)
+}

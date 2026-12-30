@@ -13,7 +13,7 @@ import gopher.live.trade.Merchants;
 import gopher.live.world.Worlds;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
-import gopher.value.text.Translations;
+import gopher.value.text.Texts;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.util.Collection;
@@ -257,7 +257,7 @@ public final class Inventories {
     private HostInventory create(InventoryHolder holder, InventoryType type, int size, MenuType menu, Component title) {
         Component shown = title == null ? type.defaultTitle() : title;
         int number = type == InventoryType.PLAYER ? NONE : Registries.MENUS.of(menu);
-        byte[] text = Translations.toBytes(shown);
+        byte[] text = Texts.toBytes(shown);
         int id = Live.core().invCreate(size, number, text);
         return enter(id, new InvInfo(type.name(), size, number, text, null, NONE), holder, shown);
     }
@@ -291,7 +291,7 @@ public final class Inventories {
             }
         };
         try {
-            return Live.core().viewOpen(player.getEntityId(), shown.id(), shown.titleForWindow()) != NONE;
+            return Live.core().viewOpen(player.getEntityId(), shown.id(), shown.titleForWindow(player)) != NONE;
         } catch (OpException e) {
             if (e.code == Err.STATE || e.code == Err.GONE) {
                 return false;

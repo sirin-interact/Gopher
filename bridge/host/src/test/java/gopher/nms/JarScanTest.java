@@ -86,18 +86,30 @@ class JarScanTest {
         assertEquals(Map.of("org.bukkit.craftbukkit.entity.CraftPig", Set.of(form.descriptorString())), scan("name: New", child).views);
     }
 
+    /** The library itself is not in the jar yet. */
+    @Test
+    void findsWhoDownloadsALibraryThatLooksForInternals() throws IOException {
+        JarScan scan = scan("name: New", caller(ClassDesc.of("shaded.revxrsal.commands.bukkit.BukkitLamp")));
+        assertTrue(scan.isCurious());
+        assertFalse(scan.isLinked());
+        assertFalse(scan("name: New", caller(ClassDesc.of("shaded.commands.Other"))).isCurious());
+    }
+
     /** A subclass names itself when it calls what it has from above. */
     @Test
     void findsCallsOfWhatAClassInherits() throws IOException {
         ClassDesc self = ClassDesc.of("Main");
         byte[] child = ClassFile.of().build(self, type -> {
             type.withSuperclass(PLAYER);
+            type.withField("mine", ConstantDescs.CD_int, 0);
             type.withMethodBody("own", ConstantDescs.MTD_void, 0, code -> code.return_());
             type.withMethodBody("run", ConstantDescs.MTD_void, 0, code -> code.aload(0)
                     .invokevirtual(self, "own", ConstantDescs.MTD_void).aload(0)
-                    .invokevirtual(self, "hidden", ConstantDescs.MTD_void).return_());
+                    .invokevirtual(self, "hidden", ConstantDescs.MTD_void)
+                    .aload(0).aload(0).getfield(self, "mine", ConstantDescs.CD_int)
+                    .putfield(self, "count", ConstantDescs.CD_int).return_());
         });
-        assertEquals(Set.of("hidden()V"), scan("name: New", child).calls);
+        assertEquals(Set.of("hidden()V", "countI"), scan("name: New", child).calls);
     }
 
     /** Some plugins only have a loader outside, and everything else in a jar inside. */

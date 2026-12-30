@@ -21,6 +21,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -34,6 +35,7 @@ import java.util.jar.JarOutputStream;
 import java.util.logging.Logger;
 import java.util.zip.ZipEntry;
 import org.bukkit.GameMode;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -96,6 +98,27 @@ class RelinkerTest {
                 assertNotNull(assertDoesNotThrow(() -> relinker.process(name, damaged)));
             });
         }
+    }
+
+    /** Libraries of today still contain classes from Java 1.2, which cannot name classes as constants. */
+    @Test
+    void veryOldClassesCanBeAdapted() throws IOException, ReflectiveOperationException {
+        ClassDesc players = ClassDesc.of("org.bukkit.entity.Player").arrayType();
+        byte[] original = ClassFile.of().build(ClassDesc.of("Ancient"), type -> type.withVersion(ClassFile.JAVA_2_VERSION, 0)
+                .withFlags(ClassFile.ACC_PUBLIC).withMethodBody("players", MethodTypeDesc.of(players), ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code ->
+                        code.invokestatic(ClassDesc.of("org.bukkit.Bukkit"), "getOnlinePlayers", MethodTypeDesc.of(players)).areturn()));
+        assertEquals("players", adapted(Map.of("Ancient", original)).get("Ancient").getMethod("players").getName());
+    }
+
+    @Test
+    void pluginsOfTodaySeeNoOldMaterials() throws IOException, ReflectiveOperationException {
+        ClassDesc materials = ClassDesc.of("org.bukkit.Material");
+        MethodTypeDesc values = MethodTypeDesc.of(materials.arrayType());
+        byte[] original = ClassFile.of().build(ClassDesc.of("Lister"), type -> type.withFlags(ClassFile.ACC_PUBLIC)
+                .withMethodBody("all", values, ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code -> code.invokestatic(materials, "values", values).areturn()));
+        Object[] all = (Object[]) adapted(Map.of("Lister", original)).get("Lister").getMethod("all").invoke(null);
+        assertEquals(0, Arrays.stream(all).filter(material -> ((Material) material).isLegacy()).count());
+        assertTrue(Arrays.asList(all).contains(Material.STONE));
     }
 
     @Test
@@ -191,6 +214,23 @@ class RelinkerTest {
                 assertTrue(Arrays.stream(noServer.getStackTrace()).anyMatch(at -> at.getMethodName().equals("handleOf")), noServer::toString);
             }
         }
+    }
+
+    /** Whoever extends a class of the game hands its sets on by a method that seems to be its own. */
+    @Test
+    void childrenOfTheGameKeepTheSetsOfJava() throws IOException {
+        ClassDesc self = ClassDesc.of("old.Walk");
+        byte[] original = ClassFile.of().build(self, type -> type.withSuperclass(ClassDesc.of("net.minecraft.world.entity.ai.goal.Goal"))
+                .withMethodBody("start", ConstantDescs.MTD_void, ClassFile.ACC_PUBLIC, code -> code
+                        .loadConstant(ClassDesc.of("org.bukkit.block.Biome")).pop().aload(0).aconst_null()
+                        .invokevirtual(self, "setFlags", MethodTypeDesc.of(ConstantDescs.CD_void, ClassDesc.of("java.util.EnumSet"))).return_()));
+        Path file = folder.resolve("plugin.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
+            jar.putNextEntry(new ZipEntry(pathOf("old.Walk")));
+            jar.write(original);
+        }
+        byte[] adapted = new Relinker(INDEX, file, false, true, QUIET).process(pathOf("old.Walk"), original);
+        assertTrue(new String(adapted, StandardCharsets.ISO_8859_1).contains("(Ljava/util/EnumSet;)V"));
     }
 
     private Map<String, Class<?>> adapted(Map<String, byte[]> originals) throws IOException {

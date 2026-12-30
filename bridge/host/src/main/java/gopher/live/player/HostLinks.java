@@ -3,7 +3,6 @@ package gopher.live.player;
 import gopher.gen.WebLink;
 import gopher.live.Live;
 import gopher.value.text.Texts;
-import gopher.value.text.Translations;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
@@ -80,7 +79,7 @@ public final class HostLinks implements ServerLinks {
     /** Works for links of any origin. */
     public static List<WebLink> toWire(ServerLinks links) {
         return links.getLinks().stream().map(link -> new WebLink(link.getType() == null ? 0 : link.getType().ordinal(),
-                link.getType() == null ? Translations.toBytes(link.displayName()) : null, link.getUrl().toString())).toList();
+                link.getType() == null ? Texts.toBytes(link.displayName()) : null, link.getUrl().toString())).toList();
     }
 
     @Override

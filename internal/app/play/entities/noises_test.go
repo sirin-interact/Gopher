@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -162,9 +163,115 @@ func TestShriekersCountTheirWarnings(t *testing.T) {
 			if anna.Effect(b.data.ID(effectTypes, darkness)) == 0 {
 				t.Error("it does not get dark")
 			}
-			if len(b.byClass("Warden")) != 0 {
-				t.Error("a warden without a will of its own stands around")
+			if raised := b.byClass("Warden"); len(raised) != 1 || raised[0].Body.Pose != b.Types.Pose("emerging") {
+				t.Errorf("%d wardens come out of the ground", len(raised))
 			}
 		})
 	}
+}
+
+func TestMobsMakeNoise(t *testing.T) {
+	act, shear := []noise.Event{noise.Action}, []noise.Event{noise.Shear}
+	everyVersion(t, func(t *testing.T, b *lab) {
+		ground := &listeningGround{}
+		b.SetFeeling(ground)
+		p, _ := b.join("Anna", 8.5, 64, 8.5)
+		cuts := func(e *entity.Entity, _ *Mob) { b.Shear(e, &Shears{Tool: b.stack("shears", 1)}) }
+		for _, c := range []struct {
+			what, mob string
+			does      func(e *entity.Entity, m *Mob)
+			want      []noise.Event
+		}{
+			{"is shorn", "sheep", cuts, shear},
+			{"is shorn", "mooshroom", cuts, shear},
+			{"is shorn", "bogged", cuts, shear},
+			{"rolls up", "armadillo", func(e *entity.Entity, m *Mob) { armadilloTurns(b.Entities, e, m, &deed{n: float32(armadilloRolling)}) }, act},
+			{"is rolled up", "armadillo", func(e *entity.Entity, m *Mob) { armadilloTurns(b.Entities, e, m, &deed{n: float32(armadilloScared)}) }, nil},
+			{"unrolls", "armadillo", func(e *entity.Entity, m *Mob) {
+				armadilloTurns(b.Entities, e, m, &deed{n: float32(armadilloUnrolling)})
+			}, act},
+			{"freezes", "creaking", func(e *entity.Entity, m *Mob) { creakingStiffens(b.Entities, e, m, &deed{n: 1}) }, act},
+			{"moves again", "creaking", func(e *entity.Entity, m *Mob) { creakingStiffens(b.Entities, e, m, &deed{}) }, act},
+			{"shrugs", "creaking", func(e *entity.Entity, m *Mob) {
+				m.Nature.(*Creaking).Home = &geom.BlockPos{Y: 63}
+				b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 1)
+			}, act},
+			{"digs", "sniffer", func(e *entity.Entity, m *Mob) { snifferTurns(b.Entities, e, m, &deed{n: float32(snifferDigs)}) }, act},
+			{"sniffs", "sniffer", func(e *entity.Entity, m *Mob) { snifferTurns(b.Entities, e, m, &deed{n: float32(snifferSniffs)}) }, nil},
+			{"picks berries", "fox", func(e *entity.Entity, m *Mob) {
+				b.blocks.Put(6, 64, 6, "sweet_berry_bush[age=3]")
+				foxHarvests(b.Entities, e, m, &deed{at: geom.Vec3{X: 6.5, Y: 64, Z: 6.5}})
+				b.blocks.Put(6, 64, 6, "air")
+			}, []noise.Event{noise.BlockChange, noise.Action}},
+			{"comes out of a heart", "creaking", func(*entity.Entity, *Mob) { b.CreakingAt(b.level, geom.BlockPos{Y: 64}) }, []noise.Event{noise.Place}},
+			{"takes something", "fox", func(e *entity.Entity, m *Mob) { b.foxHolds(e, m, b.stack("beef", 1)) }, act},
+			{"swallows", "panda", func(e *entity.Entity, m *Mob) {
+				m.Gear[MainHand] = b.stack("bamboo", 1)
+				pandaSwallows(b.Entities, e, m, nil)
+			}, []noise.Event{noise.Eat}},
+			{"eats grass", "sheep", func(e *entity.Entity, m *Mob) { bites(b.Entities, e, m, nil) }, []noise.Event{noise.Eat}},
+			{"drinks", "witch", func(e *entity.Entity, m *Mob) { witchDrinks(b.Entities, e, m, &deed{name: "minecraft:healing"}) }, act},
+			{"calls vexes", "evoker", func(e *entity.Entity, _ *Mob) { evokerCallsVexes(b.Entities, e, nil, nil) }, []noise.Event{noise.Place}},
+			{"calls fangs", "evoker", func(e *entity.Entity, _ *Mob) { evokerPlantsFangs(b.Entities, e, nil, p.Entity) }, []noise.Event{noise.Place}},
+			{"gives its item away", "copper_golem", func(e *entity.Entity, m *Mob) {
+				m.Gear[MainHand] = b.stack("stone", 1)
+				b.offers(p, e, "", 0, false)
+			}, []noise.Event{noise.Action, noise.Interact}},
+			{"gets an item", "allay", func(e *entity.Entity, _ *Mob) { b.offers(p, e, "stone", 1, false) }, []noise.Event{noise.Action, noise.Interact}},
+			{"gives its item back", "allay", func(e *entity.Entity, m *Mob) {
+				m.Gear[MainHand] = b.stack("stone", 1)
+				b.offers(p, e, "", 0, false)
+			}, []noise.Event{noise.Action, noise.Interact}},
+			{"flies", "bat", func(*entity.Entity, *Mob) { b.pass(2 * glideEvery) }, []noise.Event{noise.Flap}},
+			{"hangs", "bat", func(e *entity.Entity, m *Mob) {
+				b.place(7, 71, 6, 7, 71, 6, "stone")
+				m.Nature.(*Bat).Hangs = true
+				b.pass(2 * glideEvery)
+			}, nil},
+		} {
+			if !b.has(key.MC(c.mob)) {
+				continue
+			}
+			y := 64.0
+			if c.mob == "bat" {
+				y = 70
+			}
+			e, m := b.put(c.mob, 7.5, y, 6.5)
+			ground.heard = nil
+			c.does(e, m)
+			if heard := slices.Compact(ground.heard); !slices.Equal(heard, c.want) {
+				t.Errorf("a %s that %s makes the noises %v, want %v", c.mob, c.what, heard, c.want)
+			}
+			for _, e := range slices.Collect(b.rooms[0].ents.All()) {
+				if e != p.Entity {
+					b.exit(e, entity.Discarded)
+				}
+			}
+		}
+	})
+}
+
+// noisyChests also takes down what sculk hears.
+type noisyChests struct {
+	*testChests
+	heard []noise.Event
+}
+
+func (g *noisyChests) Noise(_ *tick.Level, what noise.Event, _ geom.Vec3, _ *entity.Entity, _ registry.State) {
+	g.heard = append(g.heard, what)
+}
+func (*noisyChests) Listens(*tick.Level) bool                           { return true }
+func (*noisyChests) Within(*tick.Level, func(geom.ChunkPos)) (all bool) { return false }
+
+func TestCopperGolemsAreHeard(t *testing.T) {
+	inEveryVersion(t, func(t *testing.T, v string) {
+		b := newGolemField(t, v, &testSky{}, "minecraft:plains")
+		ground := &noisyChests{testChests: b.testChests()}
+		b.SetFeeling(ground)
+		b.chest(ground.testChests, "copper_chest", 5, 64, 0, b.stack("cobblestone", 5))
+		to := b.chest(ground.testChests, "chest", -6, 64, 0)
+		b.put("copper_golem", 0.5, 64, 0.5)
+		b.until("it has carried everything", 4000, func() bool { return ground.count(to) == 5 })
+		equal(t, "noises", slices.Equal(ground.heard, []noise.Event{noise.Action, noise.Action}), true)
+	})
 }

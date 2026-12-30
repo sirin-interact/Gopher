@@ -16,7 +16,6 @@ import gopher.value.block.BlockForms;
 import gopher.value.damage.DamageSources;
 import gopher.value.item.Stacks;
 import gopher.value.text.Texts;
-import gopher.value.text.Translations;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -142,7 +141,7 @@ final class Wire {
     }
 
     static byte[] text(Component text) {
-        return text == null ? null : Translations.toBytes(text);
+        return text == null ? null : Texts.toBytes(text);
     }
 
     static ItemStack item(Item item) {

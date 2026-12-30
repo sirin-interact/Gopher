@@ -29,6 +29,7 @@ const (
 
 func TestReadHabitats(t *testing.T) {
 	b := newLab(t, nil)
+	b.mindless("horse")
 	h, err := b.readHabitat([]byte(oldBiome))
 	if err != nil {
 		t.Fatal(err)
@@ -58,6 +59,7 @@ func TestReadHabitats(t *testing.T) {
 func newWild(t testing.TB, biome string, sky *testSky) *lab {
 	b, _ := newRealLab(t, 12)
 	b.env.Sky = sky
+	b.mindless("horse") // it stands among the monsters of the biome
 	h, err := b.readHabitat([]byte(biome))
 	if err != nil {
 		t.Fatal(err)
@@ -155,6 +157,9 @@ func TestNaturalSpawning(t *testing.T) {
 	b.rules.difficulty = peaceful
 	b.appearFor(400)
 	equal(t, "monsters in a peaceful world", len(b.of("spider")), 0)
+	b.kinds[b.Types.ID("minecraft:spider")].gentle = true
+	b.appearFor(400)
+	equal(t, "only gentle ones in a peaceful world", [2]bool{len(b.of("spider")) > 0, len(b.of("zombie")) > 0}, [2]bool{true, false})
 }
 
 func TestCapsBelongToPlayers(t *testing.T) {

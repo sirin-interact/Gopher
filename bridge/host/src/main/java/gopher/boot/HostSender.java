@@ -1,6 +1,9 @@
 package gopher.boot;
 
 import java.util.Set;
+import net.kyori.adventure.identity.Identity;
+import net.kyori.adventure.permission.PermissionChecker;
+import net.kyori.adventure.pointer.Pointers;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.bukkit.command.CommandSender;
@@ -18,9 +21,26 @@ public abstract class HostSender implements CommandSender {
     public static final String CLASS_NAME = "org.bukkit.craftbukkit.command.ServerCommandSender";
     public static final String PERMISSION_FIELD = "perm";
 
+    private Pointers pointers;
+
     public abstract PermissibleBase field$perm();
 
     public abstract void field$perm(PermissibleBase permissions);
+
+    /** What libraries for texts ask an audience, so that they do not have to know what it is. */
+    @Override
+    public Pointers pointers() {
+        Pointers known = pointers;
+        if (known == null) {
+            pointers = known = describe().build();
+        }
+        return known;
+    }
+
+    protected Pointers.Builder describe() {
+        return Pointers.builder().withDynamic(Identity.DISPLAY_NAME, this::name)
+                .withStatic(PermissionChecker.POINTER, this::permissionValue);
+    }
 
     @Override
     public Server getServer() {

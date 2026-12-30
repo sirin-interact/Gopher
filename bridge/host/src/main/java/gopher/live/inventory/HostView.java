@@ -7,15 +7,13 @@ import gopher.live.Registries;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import gopher.value.text.Texts;
-import gopher.value.text.Translations;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import org.bukkit.GameMode;
 import org.bukkit.entity.HumanEntity;
-import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.inventory.InventoryType.SlotType;
@@ -32,7 +30,9 @@ public abstract class HostView implements InventoryView {
     private static final int OWN = 0;
     private static final int PLANNED = -2;
     private static final int REFUSED = -1;
-    private static final String PREFIX = "org.bukkit.craftbukkit.inventory.Craft";
+    private static final List<String> VIEWS = Stream.concat(Stream.of("InventoryView"), Stream.of("Anvil", "Beacon", "BrewingStand",
+            "Crafter", "Enchantment", "Furnace", "Lectern", "Loom", "Merchant", "Stonecutter").map(kind -> "view." + kind + "View"))
+            .map(name -> "org.bukkit.inventory." + name).toList();
     private static final int HOTBAR = 9;
     private static final int UPPER_ROWS = 27;
     private static final int OWN_ARMOR = 5;
@@ -49,7 +49,15 @@ public abstract class HostView implements InventoryView {
     private boolean shown;
 
     static void install(Synthesizer synthesizer) {
-        synthesizer.register(ClassSpec.named(PREFIX + "InventoryView").extending(HostView.class.getName()));
+        for (String view : VIEWS) {
+            synthesizer.register(ClassSpec.named(className(view)).extending(HostView.class.getName()).implementing(view)
+                    .traits(ViewTraits.of(view.substring(view.lastIndexOf('.') + 1))));
+        }
+    }
+
+    private static String className(String view) {
+        int name = view.lastIndexOf('.') + 1;
+        return "org.bukkit.craftbukkit.inventory." + (view.contains(".view.") ? "view.Craft" : "Craft") + view.substring(name);
     }
 
     static void prepare() {
@@ -59,8 +67,7 @@ public abstract class HostView implements InventoryView {
     private static Class<?> implementation(Class<?> api) {
         return CLASSES.computeIfAbsent(api.getName(), name -> {
             Synthesizer synthesizer = HostContext.current().synthesizer();
-            return synthesizer.load(synthesizer.register(ClassSpec.named(PREFIX + api.getSimpleName())
-                    .extending(HostView.class.getName()).implementing(name).traits(ViewTraits.of(api.getSimpleName()))));
+            return synthesizer.load(className(name));
         });
     }
 
@@ -84,13 +91,9 @@ public abstract class HostView implements InventoryView {
         return create(player, info, top, Registries.MENUS.get(info.menu()));
     }
 
-    private static byte[] toBytes(HumanEntity reader, Component title) {
-        return Translations.toBytes(title, () -> reader instanceof Player player ? player.locale() : Locale.US);
-    }
-
     /** A window that the core does not have. */
     public static HostView around(HumanEntity player, int number, Inventory top, MenuType menu, Component title) {
-        return create(player, new ViewInfo(number, CURRENT, Registries.MENUS.of(menu), toBytes(player, title)), top, menu);
+        return create(player, new ViewInfo(number, CURRENT, Registries.MENUS.of(menu), Texts.toBytes(title)), top, menu);
     }
 
     /** A window that the player does not see yet. */
@@ -117,7 +120,7 @@ public abstract class HostView implements InventoryView {
 
     /** Opens a window of a plugin. Answers whether nobody refused. */
     public boolean show() {
-        byte[] text = toBytes(player, title);
+        byte[] text = Texts.toBytes(title, player);
         int number = plan.isTable() ? Live.core().viewShow(player.getEntityId(), ((HostInventory) top).id(), text)
                 : Live.core().viewOpen(player.getEntityId(), ((HostInventory) top).id(), text);
         if (number != REFUSED && plan.hasConditions()) {
@@ -212,7 +215,7 @@ public abstract class HostView implements InventoryView {
             throw new IllegalArgumentException("this window has no title that could change");
         }
         this.title = Texts.fromPlainLegacy(title);
-        Live.core().viewSetTitle(player.getEntityId(), toBytes(player, this.title));
+        Live.core().viewSetTitle(player.getEntityId(), Texts.toBytes(this.title));
     }
 
     @Override

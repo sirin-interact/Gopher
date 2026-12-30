@@ -28,7 +28,7 @@ public final class HostStructures implements StructureManager {
     private final Map<NamespacedKey, Structure> known = new ConcurrentHashMap<>();
 
     public HostStructures(Path level) {
-        folder = level.resolve("generated");
+        folder = level.resolve("generated").normalize();
     }
 
     @Override

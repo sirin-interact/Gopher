@@ -4,7 +4,6 @@ import gopher.boot.HostContext;
 import gopher.gen.ObjectivePart;
 import gopher.live.Live;
 import gopher.value.text.Texts;
-import gopher.value.text.Translations;
 import io.papermc.paper.scoreboard.numbers.NumberFormat;
 import java.util.List;
 import java.util.Objects;
@@ -51,7 +50,7 @@ public abstract class HostObjective implements Objective {
 
     /** Sends one part. What the others say does not matter. */
     private void change(ObjectivePart part, Component title, boolean flag, NumberFormat format) {
-        Live.core().boardSetObjective(board().id(), new gopher.gen.Objective(name, "", Translations.toBytes(title), flag, flag,
+        Live.core().boardSetObjective(board().id(), new gopher.gen.Objective(name, "", Texts.toBytes(title), flag, flag,
                 Formats.toWire(format)), 1 << part.ordinal());
     }
 

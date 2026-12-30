@@ -20,6 +20,7 @@ class AccessWidenerTest {
     private static class Closed {
         private static final double RATIO = 1.5;
         private final long number = 1L << 40;
+        private final long written = 1L << 41;
         protected String name;
         public int open;
 
@@ -41,7 +42,7 @@ class AccessWidenerTest {
     private static ClassModel widened(Class<?> type) throws IOException {
         String file = type.getName().substring(type.getPackageName().length() + 1) + ".class";
         try (InputStream in = type.getResourceAsStream(file)) {
-            return ClassFile.of().parse(new AccessWidener(Set.of("wanted(I)V")).widen(in.readAllBytes()));
+            return ClassFile.of().parse(new AccessWidener(Set.of("wanted(I)V", "writtenJ")).widen(in.readAllBytes()));
         }
     }
 
@@ -56,7 +57,7 @@ class AccessWidenerTest {
         assertEquals(true, type.flags().has(AccessFlag.PUBLIC));
         Map<String, String> fields = type.fields().stream()
                 .collect(Collectors.toMap(field -> field.fieldName().stringValue(), field -> flags(field.flags())));
-        assertEquals(Map.of("RATIO", "FINAL PUBLIC STATIC", "number", "PUBLIC", "name", "PUBLIC", "open", "PUBLIC"), fields);
+        assertEquals(Map.of("RATIO", "FINAL PUBLIC STATIC", "number", "FINAL PUBLIC", "written", "PUBLIC", "name", "PUBLIC", "open", "PUBLIC"), fields);
         Map<String, String> methods = type.methods().stream()
                 .collect(Collectors.toMap(method -> method.methodName().stringValue(), method -> flags(method.flags())));
         assertEquals(Map.of("<init>", "PUBLIC", "inherited", "PUBLIC", "wanted", "PUBLIC", "hidden", "PRIVATE",
@@ -69,7 +70,7 @@ class AccessWidenerTest {
         byte[] closed = ClassFile.of().build(listener, type ->
                 type.withField("channels", ConstantDescs.CD_List, ClassFile.ACC_PRIVATE | ClassFile.ACC_FINAL));
         ClassModel type = ClassFile.of().parse(new AccessWidener(Set.of()).widen(closed));
-        assertEquals("PRIVATE", flags(type.fields().getFirst().flags()));
+        assertEquals("FINAL PRIVATE", flags(type.fields().getFirst().flags()));
     }
 
     @Test

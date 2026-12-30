@@ -47,6 +47,10 @@ type mind struct {
 	aiming, sighted, strafe                     int32
 	around, back                                bool
 
+	door geom.BlockPos // that it has opened
+	ajar int32         // ticks until it closes that
+	cold int32         // ticks in powder snow of one that it makes into another being
+
 	quiet int32 // ticks since its last call, from below 0 on
 	pout  int32 // ticks that it still shakes its head
 }
@@ -124,9 +128,11 @@ func (t *thought) choose(list []goal, running *uint32) {
 		for part, by := range held {
 			free = free && (g.uses>>part&1 == 0 || by < 0 || list[by].rank > g.rank)
 		}
+		planned := len(t.m.deeds)
 		if t.looked, t.aimed = false, false; !free || !g.begin(t) {
 			continue
 		}
+		t.blames(planned)
 		// The way that the new goal has just found must outlive the end of the old ones.
 		way, at := t.m.mind.way, t.m.mind.at
 		for part, by := range held {
@@ -146,6 +152,18 @@ func (t *thought) choose(list []goal, running *uint32) {
 	for i := range list {
 		if g := &list[i]; *running>>i&1 != 0 && g.run != nil {
 			g.run(t)
+		}
+	}
+}
+
+// blames ties what a goal has planned while it began to whom the being has found in this tick, in case somebody objects to that one.
+func (t *thought) blames(planned int) {
+	if t.found == 0 {
+		return
+	}
+	for i := planned; i < len(t.m.deeds); i++ {
+		if d := &t.m.deeds[i]; d.other == 0 {
+			d.other = t.found
 		}
 	}
 }
@@ -185,7 +203,7 @@ func (t *thought) steer() {
 		}
 	case w.hopping:
 		t.gait.ahead, t.gait.pace = float64(speed), speed
-		w.hopping = !b.OnGround
+		w.hopping = !b.OnGround && (m.fluids.Water <= 0 || m.fluids.EyesWet)
 	case w.on:
 		w.on = false
 		d := geom.Vec3{X: w.to.X - b.Pos.X, Y: w.to.Y - b.Pos.Y, Z: w.to.Z - b.Pos.Z}
@@ -246,6 +264,9 @@ func towards(from, to, most float32) float32 {
 	return from + min(max(between180(to-from), -most), most)
 }
 
+// nods is towards for the way up and down, on which nobody gets around its back.
+func nods(from, to float32) float32 { return from + min(max(to-from, -headLift), headLift) }
+
 const (
 	headTurn     = 10
 	headLift     = 40
@@ -271,10 +292,10 @@ func (t *thought) turnHead() {
 		if math.Abs(d.X) > 1e-5 || math.Abs(d.Z) > 1e-5 {
 			b.HeadYaw = towards(b.HeadYaw, yawTo(d), m.mind.turn)
 		}
-		b.Rot.Pitch = towards(b.Rot.Pitch, pitchTo(d), headLift)
+		b.Rot.Pitch = nods(b.Rot.Pitch, pitchTo(d))
 	} else {
 		b.HeadYaw = towards(b.HeadYaw, b.Rot.Yaw, headTurn)
-		b.Rot.Pitch = towards(b.Rot.Pitch, 0, headLift)
+		b.Rot.Pitch = nods(b.Rot.Pitch, 0)
 	}
 	if t.walking() {
 		b.HeadYaw = b.Rot.Yaw + min(max(between180(b.HeadYaw-b.Rot.Yaw), -mostHeadTurn), mostHeadTurn)
@@ -347,6 +368,9 @@ func (t *thought) walker() *path.Walker {
 	*w = path.Walks(t.b.Size.Width, t.b.Size.Height)
 	w.Costs, w.Climb = &t.m.kind.costs, max(w.Climb, t.m.power(&t.w.s.known).step)
 	w.Drop = mostDrop
+	if f := t.m.kind.tolls; f != nil {
+		w.Costs = f(t.m)
+	}
 	return w
 }
 
@@ -355,6 +379,9 @@ func (t *thought) inset() float64 { return float64(int32(t.b.Size.Width+1)) / 2 
 
 // walk looks for a way to a place and starts to follow it. It returns whether the way gets there. Whoever calls it has asked mayLook.
 func (t *thought) walk(to geom.Vec3, pace float64, reach int32) bool {
+	if t.glides(to) {
+		return t.glide(to, pace, reach)
+	}
 	m, b, f := &t.m.mind, t.b, t.w.paths
 	if !b.OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 {
 		return false // nobody turns around in the air
@@ -402,7 +429,7 @@ func (t *thought) follow() {
 		at = center(m.way[m.at])
 	}
 	if m.slow++; m.slow >= restCheck {
-		pace := m.pace * t.m.power(&t.w.s.known).speed
+		pace := t.headway()
 		if between(b.Pos, m.origin) < pace*pace*restCheck*restCheck/16 {
 			t.halt()
 			return
@@ -417,6 +444,9 @@ const placeTries = 10
 
 // place picks a spot around a being where it would like to be. Without away it is anywhere, otherwise farther from there.
 func (t *thought) place(side, up int32, away *geom.Vec3) (best geom.Vec3, found bool) {
+	if t.free() {
+		return t.openSpot(side, up, away)
+	}
 	m, f, here := &t.m.mind, t.w.paths, blockAt(t.b.Pos)
 	most := math.Inf(-1)
 	for range placeTries {
@@ -428,7 +458,9 @@ func (t *thought) place(side, up int32, away *geom.Vec3) (best geom.Vec3, found 
 			}
 		}
 		p := f.Ground(geom.BlockPos{X: here.X + d.X, Y: here.Y + d.Y, Z: here.Z + d.Z}, 2*up)
-		if !f.Stands(p) || t.m.kind.costs[f.Kind(p)] != 0 {
+		if t.m.kind.skims && f.Kind(p) == path.Lava {
+			p = f.Surface(p)
+		} else if !f.Stands(p) || t.m.kind.costs[f.Kind(p)] != 0 {
 			continue
 		}
 		if v := t.likes(p); v > most {

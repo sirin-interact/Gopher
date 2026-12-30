@@ -9,7 +9,7 @@ import gopher.value.data.DialogValues;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.profile.Profiles;
-import gopher.value.text.Translations;
+import gopher.value.text.Texts;
 import io.papermc.paper.connection.PlayerConfigurationConnection;
 import io.papermc.paper.connection.PlayerConnection;
 import io.papermc.paper.connection.PlayerLoginConnection;
@@ -201,7 +201,7 @@ public abstract class HostGuest implements PlayerConnection {
         @Override
         public void disconnect(Component reason) {
             super.disconnect(reason);
-            Live.core().guestClose(id, Translations.toBytes(reason == null ? Component.empty() : reason));
+            Live.core().guestClose(id, Texts.toBytes(reason == null ? Component.empty() : reason, this));
         }
 
         @Override
@@ -262,7 +262,7 @@ public abstract class HostGuest implements PlayerConnection {
             if (request.replace()) {
                 clearResourcePacks();
             }
-            byte[] prompt = request.prompt() == null ? null : Translations.toBytes(request.prompt());
+            byte[] prompt = request.prompt() == null ? null : Texts.toBytes(request.prompt(), this);
             for (ResourcePackInfo info : request.packs()) {
                 packs.put(info.id(), request.callback());
                 Live.core().guestPack(id, info.id(), info.uri().toString(), info.hash(), request.required(), prompt);

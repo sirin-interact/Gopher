@@ -258,29 +258,11 @@ public final class Constants {
         return Values.current().dataVersion();
     }
 
-    /** Newer stacks hold what stands for the item. */
-    public static void setItem(Object stack, Object item) {
-        boolean direct = Official.field(stack.getClass(), "item").getType().isInstance(item);
-        Official.set(stack, "item", direct ? item : call(item, "builtInRegistryHolder"));
-    }
-
-    public static Object tagIn(Object data) {
-        return Official.get(data, "tag");
-    }
-
     public static Recipe recipe(Object holder) {
         return Bukkit.getRecipe(Bridges.fromOfficialNamespacedKey(call(call(holder, "id"), "identifier")));
     }
 
     public static Advancement advancement(Object holder) {
         return Bukkit.getAdvancement(Bridges.fromOfficialNamespacedKey(call(holder, "id")));
-    }
-
-    public static boolean isBlock(Object state, Object block) {
-        return call(state, "getBlock") == block;
-    }
-
-    public static boolean isFluid(Object state, Object fluid) {
-        return call(state, "getType") == fluid;
     }
 }

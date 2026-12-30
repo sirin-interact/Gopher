@@ -2,6 +2,7 @@ package gopher.value.text;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -53,9 +54,41 @@ public final class LegacyText {
         return parse(text, true);
     }
 
-    public static Component parse(String text, boolean linked) {
-        TextComponent.Builder root = Component.text();
+    /** Its lines without the empty ones. A colour goes on in the next line. */
+    static List<Component> lines(String text) {
+        if (text.indexOf('\n') < 0) {
+            return List.of(parse(text));
+        }
+        List<Component> lines = new ArrayList<>();
         Style style = Style.empty();
+        for (String line : text.split("\n")) {
+            if (!line.isEmpty()) {
+                lines.add(parse(line, style, true));
+                style = styleBehind(line, style);
+            }
+        }
+        return lines.isEmpty() ? List.of(Component.empty()) : lines;
+    }
+
+    private static Style styleBehind(String text, Style before) {
+        Style style = before;
+        for (int i = text.indexOf(SECTION); i >= 0; i = text.indexOf(SECTION, i + 1)) {
+            int length = codeLength(text, i);
+            if (length > 0) {
+                style = styled(style, text.substring(i, i + length).toLowerCase(Locale.ROOT));
+                i += length - 1;
+            }
+        }
+        return style;
+    }
+
+    public static Component parse(String text, boolean linked) {
+        return parse(text, Style.empty(), linked);
+    }
+
+    private static Component parse(String text, Style before, boolean linked) {
+        TextComponent.Builder root = Component.text();
+        Style style = before;
         int start = 0;
         int i = 0;
         while (i < text.length()) {

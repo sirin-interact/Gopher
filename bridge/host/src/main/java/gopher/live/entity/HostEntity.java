@@ -24,7 +24,6 @@ import gopher.value.nbt.NbtWriter;
 import gopher.value.nbt.Snbt;
 import gopher.value.persistent.DataContainer;
 import gopher.value.text.Texts;
-import gopher.value.text.Translations;
 import io.papermc.paper.entity.TeleportFlag;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -37,7 +36,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import java.util.function.UnaryOperator;
+import net.kyori.adventure.identity.Identity;
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.pointer.Pointers;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.HoverEvent;
 import org.bukkit.EntityEffect;
@@ -918,7 +919,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public void customName(Component name) {
-        byte[] text = name == null ? null : Translations.toBytes(name);
+        byte[] text = name == null ? null : Texts.toBytes(name);
         change(core -> core.entitySetName(id, text, isCustomNameVisible()));
     }
 
@@ -930,7 +931,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public void setCustomName(String name) {
-        customName(name == null || name.isEmpty() ? null : Texts.fromLegacy(name));
+        customName(name == null || name.isEmpty() ? null : Texts.lineOfLegacy(name));
     }
 
     @Override
@@ -941,6 +942,11 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     @Override
     public void setCustomNameVisible(boolean visible) {
         flag(Flag.NAMESHOWN, visible);
+    }
+
+    @Override
+    protected Pointers.Builder describe() {
+        return super.describe().withDynamic(Identity.UUID, this::getUniqueId);
     }
 
     @Override

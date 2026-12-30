@@ -4,7 +4,6 @@ import gopher.boot.HostContext;
 import gopher.live.Live;
 import gopher.value.profile.Profiles;
 import gopher.value.text.Texts;
-import gopher.value.text.Translations;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -58,7 +57,7 @@ public abstract class HostScoreboard implements Scoreboard {
     private Objective register(String name, String criterion, Component title, RenderType look) {
         checked(name, "The name of an objective");
         Component shown = title == null ? Component.empty() : title;
-        if (!Live.core().boardAddObjective(id, new gopher.gen.Objective(name, criterion, Translations.toBytes(shown),
+        if (!Live.core().boardAddObjective(id, new gopher.gen.Objective(name, criterion, Texts.toBytes(shown),
                 look == RenderType.HEARTS, false, null))) {
             throw new IllegalArgumentException("An objective of name '" + name + "' already exists");
         }

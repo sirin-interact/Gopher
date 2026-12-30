@@ -232,6 +232,9 @@ func (s *Entities) bulge(e *entity.Entity, m *Mob, size int32) {
 	if class == "MagmaCube" {
 		m.SetBase(s.known.armor, float64(size)*magmaArmor)
 	}
+	if m.kind != nil && m.kind.cube != nil && m.kind.cube.grows != nil {
+		m.kind.cube.grows(s, m, size)
+	}
 	s.resize(e, m)
 }
 
@@ -273,6 +276,9 @@ func hops(t *thought) {
 	default:
 		if x.resting--; x.resting <= 0 {
 			x.resting = 10 + m.dice.below(20)
+			if t.m.kind.cube != nil {
+				x.resting *= max(t.m.kind.cube.pause, 1)
+			}
 			if o != nil {
 				x.resting /= 3
 			}
@@ -282,19 +288,20 @@ func hops(t *thought) {
 			t.gait.ahead = 0
 		}
 	}
-	if x.Size > smallSlime {
+	if x.Size > smallSlime || t.m.kind.cube != nil && t.m.kind.cube.stings {
 		t.squash()
 	}
 }
 
 // squash hurts the players that a slime touches.
 func (t *thought) squash() {
-	x := t.m.Nature.(*Slime)
-	reach := sq(x.Size) * 0.36
 	for _, p := range t.w.room.players {
-		if between(p.Body.Pos, t.b.Pos) < max(reach, 1) && entity.Overlap(p.Body.Box(), t.b.Box()) && t.fair(p.Entity) != nil && t.sees(p.Entity) {
+		if t.reaches(p.Entity) && t.fair(p.Entity) != nil && t.sees(p.Entity) {
 			t.plan(deed{do: strikes, other: p.ID})
 		}
+	}
+	if o := t.prey(); o != nil && LivingOf(o) != nil && o.Vehicle != t.e.ID && t.player(o.ID) == nil && t.reaches(o) {
+		t.plan(deed{do: strikes, other: o.ID})
 	}
 }
 
@@ -307,12 +314,24 @@ func (x *Slime) voice(sound string) key.Key {
 
 func bounces(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(*Slime)
-	s.play(e, x.voice("jump"), 0.4*float32(x.Size), s.voice()*0.8, true)
+	if pitch := s.voice() * x.lift(); !s.voiced(e, m, "jump", pitch) {
+		s.play(e, x.voice("jump"), 0.4*float32(x.Size), pitch, true)
+	}
 }
 
 func splats(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(*Slime)
-	s.play(e, x.voice("squish"), 0.4*float32(x.Size), s.voice()/0.8, true)
+	if pitch := s.voice() / 0.8; !s.voiced(e, m, "squish", pitch) {
+		s.play(e, x.voice("squish"), 0.4*float32(x.Size), pitch, true)
+	}
+}
+
+// lift is how much higher than others small ones sound when they jump.
+func (x *Slime) lift() float32 {
+	if x.Size == smallSlime {
+		return 1.4
+	}
+	return 0.8
 }
 
 // divide leaves smaller slimes where a big one died.
@@ -425,7 +444,7 @@ func notices(rank int8) goal {
 		x := t.m.Nature.(*Enderman)
 		if x.stared == 0 {
 			for _, p := range t.w.room.players {
-				if between(p.Body.Pos, t.b.Pos) < stareReach*stareReach && t.fair(p.Entity) != nil && t.staredAt(p) {
+				if reach := stareReach * t.visible(p); between(p.Body.Pos, t.b.Pos) < reach*reach && t.fair(p.Entity) != nil && t.staredAt(p) {
 					x.stared, x.staring, x.angry = p.ID, startled, true
 					t.plan(deed{do: screams, name: "minecraft:entity.enderman.stare"})
 					break
@@ -573,7 +592,7 @@ func jumpsAway(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 func picksUp(rank int8) goal {
 	return goal{rank: rank, begin: func(t *thought) bool {
 		m := &t.m.mind
-		if t.m.Nature.(*Enderman).Carries != 0 || m.dice.below(20) != 0 {
+		if t.m.Nature.(*Enderman).Carries != 0 || m.dice.below(10) != 0 {
 			return false
 		}
 		p := geom.BlockPos{

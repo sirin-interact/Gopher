@@ -13,6 +13,7 @@ import com.destroystokyo.paper.event.server.WhitelistToggleEvent;
 import io.papermc.paper.event.block.BeaconActivatedEvent;
 import io.papermc.paper.event.block.BeaconDeactivatedEvent;
 import io.papermc.paper.event.block.BlockBreakBlockEvent;
+import io.papermc.paper.event.block.BlockBreakProgressUpdateEvent;
 import io.papermc.paper.event.block.BlockFailedDispenseEvent;
 import io.papermc.paper.event.block.BlockPreDispenseEvent;
 import io.papermc.paper.event.block.CompostItemEvent;
@@ -93,7 +94,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class OwlPlugin extends JavaPlugin implements Listener {
     private static final List<Class<? extends Event>> EVENTS = List.of(
             BeaconActivatedEvent.class, BeaconDeactivatedEvent.class, BlockBreakBlockEvent.class, BlockCanBuildEvent.class,
-            BlockDamageAbortEvent.class, BlockDestroyEvent.class, BlockDispenseEvent.class, BlockDropItemEvent.class,
+            BlockBreakProgressUpdateEvent.class, BlockDamageAbortEvent.class, BlockDestroyEvent.class, BlockDispenseEvent.class, BlockDropItemEvent.class,
             BlockFailedDispenseEvent.class, BlockPlaceEvent.class, BlockPreDispenseEvent.class, BrewingStartEvent.class,
             CompostItemEvent.class, EntityDamageByEntityEvent.class, EntityDeathEvent.class, FluidLevelChangeEvent.class,
             InventoryMoveItemEvent.class, MoistureChangeEvent.class, NotePlayEvent.class, SpongeAbsorbEvent.class,
@@ -170,6 +171,7 @@ public final class OwlPlugin extends JavaPlugin implements Listener {
                 }
                 yield text;
             }
+            case BlockBreakProgressUpdateEvent e -> e.getEntity().getName() + ' ' + e.getBlock().getType() + ' ' + e.getProgress();
             case BlockDamageAbortEvent e -> e.getPlayer().getName() + ' ' + e.getBlock().getType() + " with " + e.getItemInHand().getType();
             case BlockDestroyEvent e -> {
                 String text = e.getBlock().getType() + " to " + e.getNewState().getMaterial() + " drops " + e.willDrop();

@@ -29,7 +29,8 @@ func (s *Entities) Dispense(kind string, d Dispenser) (left item.Stack, ok bool)
 	case "shoot_projectile":
 		return used, s.dispenseShot(d)
 	case "spawn_mob":
-		return used, s.Hatch(d.Level, nil, d.Item, middle(front), Dispensed) != nil
+		// Older versions lose the egg of a monster in a peaceful world.
+		return used, s.Hatch(d.Level, nil, d.Item, middle(front), Dispensed) != nil || !s.has("minecraft:sulfur_cube") && s.banned(d.Level, s.inside(d.Item))
 	case "place_boat":
 		return used, s.dispenseBoat(d, front)
 	case "place_armor_stand":
@@ -38,6 +39,8 @@ func (s *Entities) Dispense(kind string, d Dispenser) (left item.Stack, ok bool)
 		return used, s.dispenseCart(d, front)
 	case "equip":
 		return used, s.dispenseArmor(d, front)
+	case "equip_chest":
+		return used, s.dispenseChest(d, front)
 	case "shear":
 		for _, e := range s.beingsIn(d.Level, front) {
 			if s.Shear(e, &Shears{At: d.At, Tool: d.Item}) {
@@ -151,7 +154,7 @@ func (s *Entities) wearer(d Dispenser, front geom.BlockPos) (*entity.Entity, int
 			disabled, _ := e.Extra.Int32("DisabledSlots")
 			room = x.Gear[gear].Count <= 0 && disabled>>disabledBits[gear]&1 == 0
 		case *Mob:
-			room = x.Gear[gear].Count <= 0 && (limited || x.kind != nil && s.Types.Info(e.Type).Is("Monster"))
+			room = x.Gear[gear].Count <= 0 && (limited || x.kind != nil && s.Types.Info(e.Type).Is("Monster")) && x.wears(uint8(gear))
 		}
 		if room {
 			return e, gear
@@ -172,13 +175,7 @@ func (s *Entities) dispenseArmor(d Dispenser, front geom.BlockPos) bool {
 	case *Stand:
 		s.wear(e, l, uint8(gear), one)
 	case *Mob:
-		s.dress(e, l, func(slot uint8) item.Stack {
-			if int(slot) == gear {
-				return one
-			}
-			return l.Gear[slot]
-		})
-		x.Stays = true
+		s.equip(e, x, uint8(gear), one)
 	}
 	return true
 }

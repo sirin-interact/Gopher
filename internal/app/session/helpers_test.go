@@ -114,6 +114,7 @@ type game struct {
 	moved  atomic.Int32
 	broken bool
 	cursed entity.ID // whose data cannot be collected
+	land   []func()  // that is on its way, unless it is nil
 }
 
 func (g *game) Create(p port.Profile, saved *nbt.Compound) (Avatar, error) {
@@ -139,6 +140,14 @@ func (g *game) Create(p port.Profile, saved *nbt.Compound) (Avatar, error) {
 
 func (g *game) Place(*nbt.Compound) Place {
 	return Place{Level: g.level, Pos: geom.Vec3{X: 8, Y: 64, Z: 8}}
+}
+
+func (g *game) Approach(_ Place, done func()) {
+	if g.land != nil {
+		g.land = append(g.land, done)
+		return
+	}
+	done()
 }
 
 func (g *game) Save(e *entity.Entity) *nbt.Compound {

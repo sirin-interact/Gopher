@@ -15,27 +15,32 @@ const (
 	songRegistry   = "minecraft:jukebox_song"
 	ticksPerSecond = 20
 	songPause      = 20 // ticks between the end of a song and that of its signal
+	noteEvery      = 20 // ticks
 	playedTicks    = "ticks_since_song_started"
+	playlistSlot   = "playlist_position"
 )
 
-// Jukebox is the state of one jukebox. It has no window.
+// Jukebox is the state of one jukebox. It has no window of its own.
 type Jukebox struct {
 	Slots *inventory.Inventory
+	// Playlist is where Tick finds other records, or nil.
+	Playlist *inventory.Inventory
 
 	items  *item.Catalog
 	rev    uint64      // of the slots that the rest holds for
 	song   registry.ID // None while it is silent
 	ticks  int64       // of the song so far
 	length int64
+	turn   int // slot of the playlist that gave the last record, or -1
 	reach  []inventory.Slot
 }
 
 func NewJukebox(c *item.Catalog) *Jukebox {
-	j := &Jukebox{Slots: inventory.New(c, 1), items: c, song: registry.None}
+	j := &Jukebox{Slots: inventory.New(c, 1), items: c, song: registry.None, turn: -1}
 	j.Slots.Limit(1)
 	j.reach = []inventory.Slot{{
 		Inv:    j.Slots,
-		Accept: func(x item.Stack) bool { return !j.HasRecord() && c.Has(x, c.Types.JukeboxPlayable) },
+		Accept: func(x item.Stack) bool { return !j.HasRecord() && j.plays(x) },
 		// A record that has just come stays until the hopper below has felt the signal of its song.
 		Locked: func() bool { return j.rev != j.Slots.Rev() },
 	}}
@@ -64,23 +69,63 @@ func (j *Jukebox) load() {
 // Tick plays for one tick. It returns the song that begins with it, or None, and whether the one before is over.
 func (j *Jukebox) Tick() (begins registry.ID, ends bool) {
 	was := j.Playing()
-	if j.rev != j.Slots.Rev() {
+	switch {
+	case j.rev != j.Slots.Rev():
 		j.load()
+		j.ticks = 1
 		return j.song, was
-	}
-	if was {
-		if j.ticks++; j.ticks >= j.length+songPause {
-			j.song = registry.None
-		}
+	case j.Playlist != nil && j.Waiting() && j.change():
+		return j.song, was
+	case !was:
+	case j.ticks >= j.length+songPause:
+		j.song = registry.None
+	default:
+		j.ticks++
 	}
 	return registry.None, was != j.Playing()
 }
+
+// Waiting tells whether the next tick has use for a playlist.
+func (j *Jukebox) Waiting() bool {
+	switch {
+	case j.rev != j.Slots.Rev():
+		return false
+	case j.Playing():
+		return j.ticks >= j.length+songPause
+	}
+	return !j.HasRecord() || j.plays(j.Slots.Get(0))
+}
+
+func (j *Jukebox) plays(x item.Stack) bool { return j.items.Has(x, j.items.Types.JukeboxPlayable) }
+
+// change swaps the record for the next one of the playlist. When there is no other it plays again.
+func (j *Jukebox) change() bool {
+	from := j.turn + 1
+	j.turn = -1
+	for i := range j.Playlist.Len() {
+		if slot := (from + i) % j.Playlist.Len(); j.plays(j.Playlist.Get(slot)) {
+			j.turn = slot
+			break
+		}
+	}
+	if j.turn >= 0 {
+		inventory.Exchange(j.Slots, 0, j.Playlist, j.turn)
+	}
+	j.load()
+	return j.HasRecord()
+}
+
+// Beat tells whether a note rises after a tick.
+func (j *Jukebox) Beat() bool { return j.Playing() && j.ticks%noteEvery == 1 }
 
 // HasRecord is also true for a saved record that this version cannot read, so that no other one takes its place.
 func (j *Jukebox) HasRecord() bool { return !j.Slots.Get(0).Empty() || j.Slots.Unread() }
 
 // Song returns what clients hear, or None.
 func (j *Jukebox) Song() registry.ID { return j.song }
+
+// Turn returns the slot of the playlist that gave the record, or -1.
+func (j *Jukebox) Turn() int { return j.turn }
 
 func (j *Jukebox) Playing() bool { return j.song != registry.None }
 
@@ -105,6 +150,11 @@ func (j *Jukebox) Read(saved *nbt.Compound) {
 		}
 	}
 	saved.Delete(playedTicks)
+	j.turn = -1
+	if slot, ok := saved.Int32(playlistSlot); ok {
+		j.turn = int(max(slot, -1))
+	}
+	saved.Delete(playlistSlot)
 }
 
 // Write adds the saved state to into.
@@ -113,6 +163,9 @@ func (j *Jukebox) Write(into *nbt.Compound) {
 	if j.HasRecord() && j.rev != j.Slots.Rev() {
 		into.Put(playedTicks, int64(0)) // the song has not begun
 	} else if j.Playing() {
-		into.Put(playedTicks, max(j.ticks, 1))
+		into.Put(playedTicks, j.ticks)
+	}
+	if j.turn >= 0 {
+		into.Put(playlistSlot, int32(j.turn))
 	}
 }

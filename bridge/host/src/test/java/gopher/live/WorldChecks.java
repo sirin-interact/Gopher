@@ -54,6 +54,11 @@ final class WorldChecks {
         holds(world().isEnabled(Material.STONE.asItemType()), "stone is part of the game");
     }
 
+    public static void ticketsMayBeGivenBackWithoutHavingAny() {
+        holds(!world().removePluginChunkTicket(1, 2, Anybody.PLUGIN), "there was none");
+        world().removePluginChunkTickets(Anybody.PLUGIN);
+    }
+
     public static void blocksAreReadAndWritten() {
         Block block = world().getBlockAt(3, GROUND, 3);
         same(Material.GRASS_BLOCK, block.getType());

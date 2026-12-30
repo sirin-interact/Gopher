@@ -6,7 +6,9 @@ import (
 	"math"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -214,6 +216,12 @@ func (v *testInventory) Write() *nbt.List {
 		}
 	}
 	return l
+}
+
+// noWait is a clock that runs ahead, so that an engine starts each tick at once.
+func noWait() tick.Clock {
+	var now atomic.Int64
+	return tick.Clock{Now: func() time.Duration { return time.Duration(now.Add(int64(20 * time.Millisecond))) }, Pause: func() {}}
 }
 
 // lab is a flat test world with everything in reach.

@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -44,6 +45,9 @@ func TestGolems(t *testing.T) {
 		if d.ID("minecraft:block", "minecraft:exposed_copper_chest") != registry.None {
 			s.expect(p3(0, 1, 0), "exposed_copper_chest[facing=west]")
 			s.expect(p3(0, 2, 0), "air")
+			if !slices.Contains(s.news.sounds, d.ID("minecraft:sound_event", "minecraft:entity.copper_golem.spawn")) {
+				t.Error("nobody hears the copper golem")
+			}
 		} else {
 			s.expect(p3(0, 2, 0), "carved_pumpkin")
 		}

@@ -98,11 +98,16 @@ func (o ops) ServerOfflineByName(name string) (*Profile, error) {
 		profile := profileOf(p.Profile())
 		return &profile, nil
 	}
-	if p, ok := o.api.game.Known(name); ok {
-		profile := profileOf(p)
-		return &profile, nil
+	p, ok := o.api.game.Known(name)
+	if !ok {
+		return nil, nil
 	}
-	return nil, nil
+	// In offline mode every name has an id, but only those of players who were here lead back to a name.
+	if _, ok := o.api.game.Known(dashed(p.ID)); !ok {
+		return nil, nil
+	}
+	profile := profileOf(p)
+	return &profile, nil
 }
 
 func (o ops) ServerKnown() ([]Profile, error) {

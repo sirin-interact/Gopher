@@ -155,6 +155,7 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		copied := *e
 		e = &copied
 		e.ID, e.Seen = s.NewID(), false
+		s.reserve(e)
 		e.Meta, e.Tags = slices.Clone(e.Meta), slices.Clone(e.Tags)
 	}
 	s.setPlace(e, to.Pos, to.Rot)

@@ -1039,3 +1039,7 @@ event 486 HostReport main E2 { what u8; about str; mut names list<str>; mut nano
 event 500 VillagerOffer main cancel E2 { id entity; fills bool; mut offer nbt; }
 // A villager takes up a profession.
 event 501 VillagerJob main cancel E2 { id entity; mut job str; }
+
+// ---- events: how blocks break ------------------------------------------------------------------------------------------
+// The cracks in a block that somebody digs have got another size, from 0 to 9, or are gone, which is 0 as well.
+event 510 DigStage main E2 { p player; block pos; stage u8; }

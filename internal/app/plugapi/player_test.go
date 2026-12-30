@@ -333,8 +333,10 @@ func TestServer(t *testing.T) {
 		if p, _ := core.ServerOfflineByName("Alex"); p == nil || p.ID != idFor("Alex") {
 			t.Errorf("profile %+v", p)
 		}
-		if p, err := core.ServerOfflineByName("Nobody"); p != nil || err != nil {
-			t.Errorf("profile %+v, %v", p, err)
+		for _, name := range []string{"Nobody", "Stranger"} {
+			if p, err := core.ServerOfflineByName(name); p != nil || err != nil {
+				t.Errorf("%s has never been here: %+v, %v", name, p, err)
+			}
 		}
 		if v, err := core.ServerOffline(idFor("Steve")); err != nil || v.(*nbt.Compound).Len() == 0 {
 			t.Errorf("data of somebody online %v, %v", v, err)
