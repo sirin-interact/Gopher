@@ -1313,6 +1313,12 @@ public final class MemoryCore implements Link {
                 out.i32(!container ? NONE : blockInventories.computeIfAbsent(world.info.w(), w -> new LinkedHashMap<>())
                         .computeIfAbsent(at, place -> containerFor(name, world.info.w(), at)));
             }
+            case 227 -> {
+                int id = in.i32();
+                CoreWorld world = world(id);
+                out.i32((int) entities.values().stream().filter(e -> e.added && e.at.w() == id).count());
+                out.i32(world.loaded.size());
+            }
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
     }

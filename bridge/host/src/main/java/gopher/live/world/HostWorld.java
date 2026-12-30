@@ -10,6 +10,7 @@ import gopher.gen.Hit;
 import gopher.gen.Loc;
 import gopher.gen.OpException;
 import gopher.gen.Vec;
+import gopher.gen.WorldCounts;
 import gopher.gen.WorldInfo;
 import gopher.live.Live;
 import gopher.live.Registries;
@@ -112,6 +113,9 @@ public abstract class HostWorld implements World {
     private ChunkData chunkData;
     private Supplier<HostBlock> blocks;
     private Supplier<HostChunk> chunks;
+    private static final WorldCounts EMPTY_COUNTS = new WorldCounts(0, 0);
+    private WorldCounts counted;
+    private long countedAt;
     private WorldInfo info;
     private NamespacedKey key;
     private HostBorder border;
@@ -382,9 +386,23 @@ public abstract class HostWorld implements World {
         return Arrays.stream(packed("loadedChunks")).mapToObj(this::chunk).toArray(Chunk[]::new);
     }
 
+    private WorldCounts counts() {
+        boolean local = Live.onServerThread();
+        long now = local ? Live.core().moment() : 0;
+        if (local && countedAt == now && counted != null && isOpen()) {
+            return counted;
+        }
+        WorldCounts found = ask(() -> Live.core().worldCounts(id()), EMPTY_COUNTS);
+        if (local && found != EMPTY_COUNTS && now == Live.core().moment() && isOpen()) {
+            counted = found;
+            countedAt = now;
+        }
+        return found;
+    }
+
     @Override
     public int getChunkCount() {
-        return packed("loadedChunks").length;
+        return counts().chunks();
     }
 
     @Override
@@ -558,7 +576,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public int getEntityCount() {
-        return crowd(null).all().length;
+        return counts().entities();
     }
 
     @Override

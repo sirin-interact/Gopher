@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x28c32500150afb0c
+const Schema uint64 = 0x57ce72f86e8f411f
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -569,6 +569,17 @@ func readBorder(args *msg.Reader) (v plugapi.Border) {
 	v.Buffer = args.F64()
 	v.Warn = args.I32()
 	v.WarnTime = args.I32()
+	return v
+}
+
+func writeWorldCounts(res *msg.Writer, v plugapi.WorldCounts) {
+	res.I32(v.Entities)
+	res.I32(v.Chunks)
+}
+
+func readWorldCounts(args *msg.Reader) (v plugapi.WorldCounts) {
+	v.Entities = args.I32()
+	v.Chunks = args.I32()
 	return v
 }
 
@@ -1160,6 +1171,7 @@ var ops = [962]Op{
 	224: {Name: "world.set", Thread: Main, Oneway: false, run: opWorldSet},
 	225: {Name: "server.known", Thread: Sync, Oneway: false, run: opServerKnown},
 	226: {Name: "block.inventory", Thread: Sync, Oneway: false, run: opBlockInventory},
+	227: {Name: "world.counts", Thread: Sync, Oneway: false, run: opWorldCounts},
 	230: {Name: "entity.remove", Thread: Main, Oneway: false, run: opEntityRemove},
 	231: {Name: "entity.teleport", Thread: Main, Oneway: false, run: opEntityTeleport},
 	232: {Name: "entity.teleportAsync", Thread: Sync, Oneway: true, run: opEntityTeleportAsync},
@@ -2008,6 +2020,20 @@ func opBlockInventory(core plugapi.Core, args *msg.Reader, res *msg.Writer) erro
 		return err
 	}
 	res.I32(ret)
+	return nil
+}
+
+func opWorldCounts(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldCounts(w)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeWorldCounts(res, ret)
 	return nil
 }
 

@@ -64,6 +64,41 @@ final class WorldChecks {
         same(first, Bukkit.getWorld(first.getUID()));
     }
 
+    public static void worldCountsFollowChangesWithoutListingEverything() throws Exception {
+        World world = world();
+        int chunks = world.getLoadedChunks().length;
+        int entities = world.getEntities().size();
+        ticks(1);
+        List<Integer> calls = core.record();
+        for (int i = 0; i < 50; i++) {
+            same(entities, world.getEntityCount());
+            same(chunks, world.getChunkCount());
+        }
+        same(List.of(227), calls);
+
+        holds(world.loadChunk(85, 86, true), "chunk has arrived");
+        same(chunks + 1, world.getChunkCount());
+        Cow cow = world.spawn(new Location(world, 1, GROUND + 1, 1), Cow.class);
+        same(entities + 1, world.getEntityCount());
+        cow.remove();
+        same(entities, world.getEntityCount());
+        same(world.getLoadedChunks().length, world.getChunkCount());
+
+        World nether = Bukkit.getWorld("world_nether");
+        same(nether.getEntities().size(), nether.getEntityCount());
+        holds(world.unloadChunk(85, 86), "chunk will leave");
+        ticks(1);
+        same(world.getLoadedChunks().length, world.getChunkCount());
+        same(entities, world.getEntityCount());
+
+        calls = core.record();
+        elsewhere(() -> {
+            same(entities, world.getEntityCount());
+            same(entities, world.getEntityCount());
+        });
+        same(List.of(227, 227), calls);
+    }
+
     public static void playerListsFollowWorldTransfers() {
         HostWorld home = (HostWorld) world();
         Player alice = LiveChecks.player("Alice");

@@ -544,6 +544,16 @@ public final class Core {
         return ans.i32();
     }
 
+    /** Op 227, sync, pure. */
+    public WorldCounts worldCounts(int w) {
+        Stack.check(227);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        In ans = port.ask(227);
+        return WorldCounts.read(ans);
+    }
+
     /** Op 230, main. */
     public void entityRemove(int id) {
         Stack.check(230);

@@ -179,6 +179,11 @@ type Border struct {
 	WarnTime int32
 }
 
+type WorldCounts struct {
+	Entities int32
+	Chunks   int32
+}
+
 type AttrState struct {
 	Base  float64
 	Value float64
@@ -1391,6 +1396,7 @@ type Core interface {
 	WorldSet(w int32, field string, v any) error                                                                                 // op 224, main
 	ServerKnown() ([]Profile, error)                                                                                             // op 225, sync, pure
 	BlockInventory(w int32, p geom.BlockPos, whole bool) (int32, error)                                                          // op 226, sync, loads
+	WorldCounts(w int32) (WorldCounts, error)                                                                                    // op 227, sync, pure
 	EntityRemove(id int32) error                                                                                                 // op 230, main
 	EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool, error)                                                   // op 231, main, loads
 	EntityTeleportAsync(id int32, to Loc, cause string, flags uint32, token int64) error                                         // op 232, sync, oneway
@@ -1749,7 +1755,8 @@ func (Unsupported) ServerKnown() (ret []Profile, err error)          { return re
 func (Unsupported) BlockInventory(int32, geom.BlockPos, bool) (ret int32, err error) {
 	return ret, ErrUnsupported
 }
-func (Unsupported) EntityRemove(int32) error { return ErrUnsupported }
+func (Unsupported) WorldCounts(int32) (ret WorldCounts, err error) { return ret, ErrUnsupported }
+func (Unsupported) EntityRemove(int32) error                       { return ErrUnsupported }
 func (Unsupported) EntityTeleport(int32, Loc, string, uint32) (ret bool, err error) {
 	return ret, ErrUnsupported
 }

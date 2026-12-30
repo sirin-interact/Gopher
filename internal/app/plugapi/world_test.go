@@ -534,6 +534,53 @@ func TestWorldFields(t *testing.T) {
 	})
 }
 
+func TestWorldCounts(t *testing.T) {
+	r := newRig(t)
+	r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		check := func(w int32) WorldCounts {
+			t.Helper()
+			counts, err := core.WorldCounts(w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			crowd, err := core.WorldEntities(w, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			chunks, err := core.WorldGet(w, "loadedChunks")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if int(counts.Entities) != len(crowd.All) || int(counts.Chunks) != len(chunks.([]int64)) {
+				t.Errorf("world %d: got %+v, want %d entities and %d chunks", w, counts, len(crowd.All), len(chunks.([]int64)))
+			}
+			return counts
+		}
+		first := check(0)
+		cow := r.spawnCow(r.here(3, 1, 3))
+		if check(0).Entities != first.Entities+1 {
+			t.Error("the cow is missing")
+		}
+		if err := core.EntityRemove(cow); err != nil {
+			t.Fatal(err)
+		}
+		if check(0).Entities != first.Entities {
+			t.Error("the cow is still counted")
+		}
+		if ok, err := core.WorldChunk(0, 30, 2, true); !ok || err != nil {
+			t.Fatalf("loading a chunk: %v, %v", ok, err)
+		}
+		if check(0).Chunks <= first.Chunks {
+			t.Error("the new chunk is missing")
+		}
+		check(1)
+		_, err := core.WorldCounts(707)
+		r.wantErr("an unknown world", err, ErrGone)
+	})
+}
+
 func TestWorldPlayersInArrivalOrder(t *testing.T) {
 	r := newRig(t)
 	a, b, c := r.join("Steve"), r.join("Alex"), r.join("Eve")
