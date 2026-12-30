@@ -45,6 +45,9 @@ func (s *Service) CloseLevel(ctx context.Context, l *tick.Level, save bool) erro
 	if lv == s.leaving {
 		return errors.New("a chunk of the world is just being unloaded")
 	}
+	if lv.filling > 0 {
+		return errors.New("a chunk of the world is just being loaded")
+	}
 	s.opt.Entities.Hold(l, save)
 	if err := s.settleLevel(ctx, lv, save); err != nil {
 		s.opt.Entities.Hold(l, false)

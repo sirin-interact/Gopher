@@ -160,6 +160,7 @@ type level struct {
 	keepsTickets bool                      // there is a file, or has to be
 	resting      bool                      // nothing in it runs
 	leaving      fifo[deadline]            // chunks without tickets
+	filling      int                       // chunks whose entities are coming in at the moment
 
 	closed atomic.Bool // nothing is read or made for it any more
 	ctx    context.Context
