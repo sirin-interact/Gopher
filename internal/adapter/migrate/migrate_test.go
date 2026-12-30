@@ -480,6 +480,7 @@ func TestKilledProcess(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts processes")
 	}
+	t.Parallel()
 	kills, rounds := 0, 20
 	if runtime.GOOS == "windows" {
 		rounds = 2 // files are slow there

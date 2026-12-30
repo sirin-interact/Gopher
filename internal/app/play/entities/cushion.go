@@ -170,12 +170,11 @@ func (s *Entities) putCushion(p *Player, slot int, off bool, st item.Stack, on g
 		return free && s.in(r, p.Entity) && !p.Dead() && p.Inventory.Get(slot) == st
 	}
 	e.Dim = r.Dim.Key
-	if !may() || !s.env.Listener.Setting(p, e, on, side, off) || !may() || !s.bring(p, e, r.Level, ByDefault) {
+	if !may() || !s.env.Listener.Setting(p, e, on, side, off) || !may() || !s.bring(&price{p, slot, st}, e, r.Level, ByDefault) {
 		return false
 	}
 	s.play(e, "minecraft:entity.cushion.place", 1, 1, true)
 	s.noise(e, noise.Place)
-	p.use(slot, st)
 	return true
 }
 

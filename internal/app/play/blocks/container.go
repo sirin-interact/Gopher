@@ -684,7 +684,7 @@ func (c compostSlot) Get(int) item.Stack {
 }
 
 func (c compostSlot) Put(_ int, s item.Stack) item.Stack {
-	if now := c.l.get(c.p); !c.l.kind(now).is(composter) || !c.l.compost(c.p, now, s.WithCount(1), nil) {
+	if now := c.l.get(c.p); !c.l.kind(now).is(composter) || !c.l.compost(c.p, now, s.WithCount(1), nil, nil) {
 		return s
 	}
 	return item.Stack{}

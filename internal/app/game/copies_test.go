@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -26,25 +27,32 @@ var everywhere = geom.AABB{Min: geom.Vec3{X: -1e6, Y: -1e6, Z: -1e6}, Max: geom.
 
 var usedOn = geom.BlockPos{X: 8, Y: 4, Z: 9}
 
-// deeds are what a player does with an item, the name of what is counted, and how it uses it.
-var deeds = []struct {
+// deed is what a player does with an item, the name of what is counted, and how it uses it.
+type deed struct {
 	give, counts, scene string
 	how                 string // "air", "block", "cow", "hold" or "drop"
 	as                  key.Key
-}{
+}
+
+var deeds = []deed{
 	{give: "oak_boat", how: "air"}, {give: "minecart", scene: "rail", how: "block"}, {give: "end_crystal", scene: "obsidian", how: "block"}, {give: "armor_stand", how: "block"},
-	{give: "item_frame", how: "block"}, {give: "painting", how: "block"}, {give: "white_cushion", how: "block", as: "minecraft:cushion"}, {give: "cow_spawn_egg", how: "block", as: "minecraft:pig"},
-	{give: "ender_eye", how: "air", as: "minecraft:eye_of_ender"}, {give: "ender_eye", scene: "end_portal_frame", how: "block"}, {give: "snowball", how: "air"}, {give: "egg", how: "air"},
+	{give: "item_frame", how: "block"}, {give: "painting", scene: "stone", how: "north"}, {give: "white_cushion", how: "block", as: "minecraft:cushion"}, {give: "cow_spawn_egg", how: "block", as: "minecraft:pig"},
+	{give: "ender_eye", scene: "end_portal_frame", how: "block"}, {give: "snowball", how: "air"}, {give: "egg", how: "air"},
 	{give: "ender_pearl", how: "air"}, {give: "splash_potion", how: "air"}, {give: "wind_charge", how: "air"}, {give: "trident", how: "hold"}, {give: "bread", how: "hold"}, {give: "potion", how: "hold"},
 	{give: "bow", counts: "arrow", how: "hold"}, {give: "crossbow", counts: "arrow", how: "hold"}, {give: "firework_rocket", how: "block"}, {give: "compass", scene: "lodestone", how: "block"},
 	{give: "water_bucket", how: "block", as: "minecraft:water"}, {give: "bucket", scene: "water", how: "block"}, {give: "cod_bucket", how: "block", as: "minecraft:cod"}, {give: "glass_bottle", scene: "water", how: "block"},
 	{give: "bucket", counts: "water_bucket", scene: "water_cauldron[level=3]", how: "block"}, {give: "lava_bucket", scene: "cauldron", how: "block", as: "minecraft:lava_cauldron"},
-	{give: "music_disc_13", scene: "jukebox", how: "block"}, {give: "writable_book", scene: "lectern", how: "block"}, {give: "book", scene: "chiseled_bookshelf[facing=up]", how: "block"},
+	{give: "music_disc_13", scene: "jukebox", how: "block"}, {give: "writable_book", scene: "lectern", how: "block"},
 	{give: "book", scene: "chiseled_bookshelf[facing=north]", how: "north"}, {give: "oak_planks", scene: "decorated_pot", how: "block"}, {give: "beef", scene: "campfire", how: "block"},
 	{give: "glowstone", scene: "respawn_anchor", how: "block"}, {give: "iron_helmet", how: "air"}, {give: "shield", how: "swap"}, {give: "poppy", scene: "flower_pot", how: "block", as: "minecraft:potted_poppy"},
 	{give: "oak_planks", how: "block"}, {give: "oak_planks", how: "drop"}, {give: "oak_planks", how: "stack"}, {give: "lily_pad", scene: "water", how: "air"}, {give: "scaffolding", how: "block"},
 	{give: "bundle[bundle_contents=[{id:\"stone\",count:3},{id:\"dirt\",count:3}]]", counts: "stone", how: "hold"}, {give: "saddle", how: "cow"}, {give: "name_tag[custom_name=\"a\"]", counts: "name_tag", how: "cow"},
 	{give: "bucket", counts: "milk_bucket", how: "cow"}, {give: "lead", how: "cow"}, {give: "stone", scene: "frame", how: "cow"}, {give: "iron_chestplate", scene: "stand", how: "cow"},
+	{give: "bone_meal", scene: "grass_block", how: "block"}, {give: "bone_meal", scene: "oak_sapling[stage=1]", how: "block"}, {give: "bone_meal", scene: "wheat", how: "block"}, {give: "bone_meal", scene: "flood", how: "block"},
+	{give: "honeycomb", scene: "copper_block", how: "block"}, {give: "fire_charge", how: "block"}, {give: "fire_charge", scene: "tnt", how: "block"}, {give: "potion[potion_contents={potion:water}]", counts: "potion", scene: "dirt", how: "block"},
+	{give: "wheat_seeds", scene: "composter", how: "block"}, {give: "cow_spawn_egg", scene: "spawner", how: "block"}, {give: "glass_bottle", scene: "beehive[honey_level=5]", how: "block"}, {give: "stone", scene: "oak_shelf[facing=north]", how: "north"},
+	{give: "glow_ink_sac", scene: "oak_sign[rotation=8]{front_text:{messages:[\"a\",\"b\",\"c\",\"d\"]}}", how: "north"}, {give: "trial_key", scene: "vault[vault_state=active]", how: "block"}, {give: "coal", scene: "furnace_minecart", how: "cow"},
+	{give: "wheat", scene: "cow", how: "cow"}, {give: "black_dye", scene: "sheep", how: "cow"}, {give: "cow_spawn_egg", scene: "cow", how: "cow", as: "minecraft:pig"}, {give: "map", how: "air", as: "minecraft:filled_map"},
 	{give: "water_bucket", counts: "cod_bucket", scene: "cod", how: "cow", as: "minecraft:cod"}, {give: "chest_minecart", scene: "rail", how: "block"}, {give: "white_candle", scene: "cake", how: "block", as: "minecraft:white_candle_cake"},
 }
 
@@ -93,6 +101,14 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 			})
 		}
 		held := func() (item.Stack, int) { return alice.body.Inventory.Get(alice.body.Held), alice.body.Held }
+		carries := func() (all [inventory.PlayerSize]item.Stack) {
+			r.do(func() {
+				for i := range all {
+					all[i] = alice.body.Inventory.Get(i)
+				}
+			})
+			return all
+		}
 		main := r.main().level
 		var nether = r.landNamed(theNether).level
 		clean := func() {
@@ -108,10 +124,6 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 					r.entities.Drop(e, entity.Discarded)
 				}
 			}
-		}
-		early := func(e event.Event) bool { // in the others everything has happened, except that the item is used up
-			k := e.Kind()
-			return k != event.KindBlockPhysics && k != event.KindGameNoise && k != event.KindGearChange
 		}
 		meddles := map[string]func(event.Event){
 			"cancels": func(e event.Event) {
@@ -130,14 +142,10 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 					r.entities.Teleport(alice.body.Entity, entities.Place{Level: nether, Pos: geom.Vec3{X: 8.5, Y: 4, Z: 8.5}}, "PLUGIN")
 				}
 			},
-			"kills the player": func(e event.Event) {
-				if early(e) {
-					r.entities.Kill(alice.body.Entity)
-				}
-			},
+			"kills the player":   func(event.Event) { r.entities.Kill(alice.body.Entity) },
 			"removes everything": func(event.Event) { clean() },
-			"kicks the player": func(e event.Event) {
-				if who := r.sessions.ByName("Alice"); who != nil && early(e) {
+			"kicks the player": func(event.Event) {
+				if who := r.sessions.ByName("Alice"); who != nil {
 					who.Kick(text.Plain("away"))
 				}
 			},
@@ -148,12 +156,15 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 		}
 		slices.Sort(ways)
 		if one := os.Getenv("GOPHER_WAY"); one != "" { // to look at a single one
-			ways = []string{one}
+			ways = strings.Split(one, ",")
 		}
 		some := slices.Clone(deeds)
 		if !*everyOddItem {
 			rand.Shuffle(len(some), func(i, j int) { some[i], some[j] = some[j], some[i] })
 			some = some[:5]
+		}
+		if one := os.Getenv("GOPHER_DEED"); one != "" {
+			some = slices.DeleteFunc(slices.Clone(deeds), func(d deed) bool { return d.give+" "+d.scene != one })
 		}
 		for _, d := range some {
 			name := d.counts
@@ -222,7 +233,11 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 					r.do(clean)
 					a.settle()
 					r.do(clean) // what a lead leaves
-					for _, line := range []string{"effect clear Alice", "execute in minecraft:overworld run tp Alice 8.5 4 7.5 0 60", "fill 4 4 4 12 9 12 air", "fill 4 3 4 12 3 12 bedrock", "clear Alice"} {
+					down := "60"
+					if d.scene == "water" {
+						down = "40"
+					}
+					for _, line := range []string{"effect clear Alice", "execute in minecraft:overworld run tp Alice 8.5 4 7.5 0 " + down, "fill 4 4 4 12 9 12 air", "fill 4 3 4 12 3 12 bedrock", "clear Alice"} {
 						r.Execute(line)
 					}
 					on := usedOn
@@ -233,9 +248,18 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 						r.Execute("summon item_frame 8 4 9 {Facing:1b}")
 					case "stand":
 						r.Execute("summon armor_stand 8.5 4 9.5")
-					case "cod":
-						r.Execute("summon cod 8.5 4 9.5 {NoAI:1b}")
+					case "cod", "cow", "sheep", "furnace_minecart":
+						r.Execute("summon " + d.scene + " 8.5 4 9.5 {NoAI:1b}")
 					case "rail", "decorated_pot", "flower_pot", "cake", "campfire":
+						r.Execute("setblock 8 4 9 " + d.scene)
+						on.Y++
+					case "stone":
+						r.Execute("setblock 8 4 9 stone")
+						on.Y++
+					case "flood":
+						r.Execute("setblock 8 4 9 water")
+					case "wheat", "oak_sapling[stage=1]":
+						r.Execute("setblock 8 3 9 farmland")
 						r.Execute("setblock 8 4 9 " + d.scene)
 						on.Y++
 					default:
@@ -254,8 +278,12 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 					}
 					a.confirm()
 					a.got = nil
-					r.do(func() { r.entities.Select(alice.body, 0); alice.body.Food.Level = 5 })
-					before := total()
+					r.do(func() {
+						r.entities.Select(alice.body, 0)
+						alice.body.Food.Level = 5
+						r.entities.SetCooldown(alice.body, key.MC(name), 0)
+					})
+					before, carried := total(), carries()
 					if before == 0 && d.counts == "" {
 						t.Fatalf("no %s", d.give)
 					}
@@ -273,33 +301,38 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 						})
 						meddle, at, fired, last = meddles[way], i, 0, ""
 					})
+					does := func(list ...in.Message) {
+						for _, m := range list {
+							_ = a.inbox.Push(m) // it may be gone already
+						}
+					}
 					ticks := uint64(4)
 					switch d.how {
 					case "air":
-						a.push(in.Use{Seq: 1, Rot: geom.Rot{Pitch: 60}})
+						does(in.Use{Seq: 1})
 						ticks = 8
 					case "hold":
-						a.push(in.Use{Seq: 1, Rot: geom.Rot{Pitch: 60}})
+						does(in.Use{Seq: 1})
 						a.wait(42)
-						_ = a.inbox.Push(in.Dig{Action: in.ReleaseUse})
+						does(in.Dig{Action: in.ReleaseUse})
 						if strings.HasPrefix(d.give, "crossbow") {
 							a.wait(2)
-							_ = a.inbox.Push(in.Use{Seq: 2, Rot: geom.Rot{Pitch: 60}})
+							does(in.Use{Seq: 2})
 						}
 					case "block", "north":
 						face := geom.Up
 						if d.how == "north" {
 							face = geom.North
 						}
-						a.push(in.UseOn{Pos: on, Face: face, Cursor: [3]float32{0.5, 0.5, 0.5}, Seq: 1}, in.Use{Seq: 2, Rot: geom.Rot{Pitch: 60}})
+						does(in.UseOn{Pos: on, Face: face, Cursor: [3]float32{0.5, 0.5, 0.5}, Seq: 1}, in.Use{Seq: 2})
 					case "cow":
-						a.push(in.Interact{Entity: target})
+						does(in.Interact{Entity: target})
 					case "swap":
-						a.push(in.Dig{Action: in.SwapHands})
+						does(in.Dig{Action: in.SwapHands})
 					case "drop":
-						a.push(in.Dig{Action: in.DropOne})
+						does(in.Dig{Action: in.DropOne})
 					case "stack":
-						a.push(in.Dig{Action: in.DropStack})
+						does(in.Dig{Action: in.DropStack})
 					}
 					a.wait(ticks)
 					enough, where := false, ""
@@ -307,10 +340,14 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 					if after := total(); after > most {
 						t.Errorf("%s (%s, %s): %d of %s became %d when a plugin %s in event %d %s", d.give, d.how, d.scene, most, name, after, way, i, where)
 						break
-					} else if after < min(before, most)-1 && way == "cancels" {
-						t.Logf("%s (%s, %s): %d of %s became %d when a plugin %s in event %d %s", d.give, d.how, d.scene, before, name, after, way, i, where)
+					} else if after < min(before, most)-1 && way != "removes everything" && where != "ItemSpawn" { // what may not appear is lost on Paper, too
+						t.Errorf("%s (%s, %s): only %d of %d %s are left when a plugin %s in event %d %s", d.give, d.how, d.scene, after, before, name, way, i, where)
+						break
 					}
 					if enough {
+						if where == "" && carries() == carried {
+							t.Errorf("%s (%s, %s): nothing happens to it", d.give, d.how, d.scene)
+						}
 						break
 					}
 				}

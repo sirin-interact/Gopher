@@ -29,6 +29,8 @@ type Player interface {
 	Digs(at geom.BlockPos) bool
 	Creative() bool
 	Spectator() bool
+	// Gone is true as soon as the player has died or left. Its items lie around or are saved then.
+	Gone() bool
 	// Master is true for operators in creative mode, who may use command blocks and the like.
 	Master() bool
 	Held(off bool) item.Stack

@@ -5,6 +5,7 @@ import gopher.gen.Flag;
 import gopher.gen.Loc;
 import gopher.gen.Num;
 import gopher.gen.OpException;
+import gopher.live.Lent;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
@@ -253,6 +254,7 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
             return;
         }
         change(core -> core.viewClose(getEntityId(), reason.name()));
+        Lent.changed(); // what was on the cursor goes back
     }
 
     @Override
