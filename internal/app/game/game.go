@@ -175,6 +175,7 @@ type Options struct {
 	LuckyLoot    bool // luck counts for all loot
 	Ways         cmds.Ways
 	NoEmptyTeams bool         // are saved
+	VisitAll     bool         // phantoms, patrols and the like also come to dimensions of datapacks that are like the overworld
 	Hidden       *HiddenItems // nil when everybody sees all of what others hold and wear
 	// DoublingPortals keep the bug of the game that lets farms for sand and gravel work.
 	DoublingPortals bool

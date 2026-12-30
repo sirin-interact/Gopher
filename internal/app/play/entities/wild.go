@@ -12,12 +12,15 @@ import (
 type Wild struct {
 	Clock  func(*tick.Level) int64                                // age of the world in ticks
 	Rested func(*Player) int64                                    // ticks since a player slept
+	Played func(*Player) int64                                    // ticks that a player was there
 	Taming func(e *entity.Entity, by *Player) bool                // asked before a being belongs to a player, false forbids it
 	Saddle func(p *Player, mount *entity.Entity, chest Hold) bool // opens the window of a mount, chest is nil without one
 	Sea    func(*tick.Level) int32                                // height of the sea, nil: the usual one
 	Today  func() time.Time                                       // nil: what the clock of the computer says
 	// Start returns where players begin in a level, around which nobody appears. It is false for a level where nobody does. It is asked on the tick goroutine.
 	Start func(*tick.Level) (geom.BlockPos, bool)
+	// Visited reports whether phantoms, patrols and the like come to a level of the kind of the overworld. It is asked on the tick goroutine.
+	Visited func(*tick.Level) bool
 	// Village reports whether a village is up to reach sections away from a place. It is asked on the tick goroutine.
 	Village func(l *tick.Level, at geom.BlockPos, reach int32) bool
 	// Team names the team of an entity, "" for none. It is asked while beings think, on several goroutines at once.

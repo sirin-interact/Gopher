@@ -100,6 +100,9 @@ func phantomHunts(rank int8) goal {
 		x.looks = phantomLooks
 		var best *entity.Entity
 		for _, p := range t.w.room.players {
+			if t.w.room.set.Phantoms.Fair && !p.weary {
+				continue
+			}
 			reach := phantomSight * t.visible(p)
 			if (best == nil || p.Body.Pos.Y > best.Body.Pos.Y) && between(p.Body.Pos, t.b.Pos) <= reach*reach && t.fair(p.Entity) != nil && t.sees(p.Entity) {
 				best = p.Entity
