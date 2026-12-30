@@ -426,6 +426,9 @@ func (c *Commands) setScores(change func(old, amount int32) int32, key string) f
 			sum += int(now)
 		}
 		if key == "" {
+			if amount == 0 && c.env.Data.Version.Protocol >= changedRecipes {
+				list = nil // the game names nobody when the result is 0
+			}
 			set, who := aboutOwners("commands.scoreboard.players.set.success", list)
 			c.report(src, set, objectiveLabel(o), who, amount)
 			return sum, nil

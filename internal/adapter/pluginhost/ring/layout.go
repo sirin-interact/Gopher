@@ -11,7 +11,7 @@ import (
 
 const (
 	Magic   = 0x3142524548504f47 // "GOPHERB1"
-	Version = 4
+	Version = 5
 
 	OffMagic    = 0x00
 	OffVersion  = 0x08
@@ -37,6 +37,13 @@ const (
 	OffDepth     = 0x110 // u32
 	OffHeartbeat = 0x118 // u64
 
+	// The host counts what each of its threads for the packets of players has got to do, and what it is done with.
+	OffThreads   = 0x200
+	Threads      = 8
+	ThreadStride = 0x40
+	ThreadGiven  = 0x00 // u32
+	ThreadDone   = 0x04 // u32
+
 	OffWanted  = 0x400
 	WantedBits = 2048
 
@@ -56,7 +63,9 @@ const (
 	OffLatencies    = OffSections + Sections*4
 	OffPlayerWorlds = OffLatencies + PlayerSlots*8
 
-	OffData = OffPlayerWorlds + PlayerSlots*8
+	OffInventories = OffPlayerWorlds + PlayerSlots*8
+
+	OffData = OffInventories + PlayerSlots*8
 
 	// CallFlag marks a call instead of an event in the status block.
 	CallFlag = 1 << 16
@@ -181,6 +190,11 @@ func (r *Region) PublishPlayerWorld(id, world int32) {
 	r.publishPlayer(OffPlayerWorlds, id, world)
 }
 
+// PublishInventory identifies the content of the slots held by this player.
+func (r *Region) PublishInventory(id, revision int32) {
+	r.publishPlayer(OffInventories, id, revision)
+}
+
 // The id and value must be visible as a single change. A collision sends the
 // reader through the normal port. A late departure must not evict a newer row.
 func (r *Region) publishPlayer(base uintptr, id, value int32) {
@@ -201,6 +215,20 @@ func (r *Region) publishPlayer(base uintptr, id, value int32) {
 func SectionSlot(world, x, y, z int32) uint32 {
 	mix := uint32(world) * SectionMix >> SectionShift
 	return (uint32(x&15) | uint32(z&15)<<4 | uint32(y&15)<<8) ^ mix
+}
+
+// Thread returns how much a thread for the packets of players has done, and whether more waits for it.
+func (r *Region) Thread(i int) (done uint32, waits bool) {
+	e := OffThreads + uintptr(i)*ThreadStride
+	done = at[atomic.Uint32](r, e+ThreadDone).Load()
+	return done, done != at[atomic.Uint32](r, e+ThreadGiven).Load()
+}
+
+// SetThread is the host's side of Thread.
+func (r *Region) SetThread(i int, given, done uint32) {
+	e := OffThreads + uintptr(i)*ThreadStride
+	at[atomic.Uint32](r, e+ThreadGiven).Store(given)
+	at[atomic.Uint32](r, e+ThreadDone).Store(done)
 }
 
 // Status is what the server thread of the host is doing.

@@ -44,6 +44,13 @@ func (*jukebox) Experience() int32                    { return 0 }
 // Queue makes a playlist of the content of another container.
 func (j *jukebox) Queue(list blocks.Inventory) { j.Playlist, _ = list.(*inventory.Inventory) }
 
+func (j *jukebox) Next(list blocks.Inventory) int {
+	if v, _ := list.(*inventory.Inventory); v != nil {
+		return j.Jukebox.Next(v)
+	}
+	return -1
+}
+
 func (j *jukebox) Tick() blocks.Work {
 	was := j.Playing()
 	begins, ends := j.Jukebox.Tick()

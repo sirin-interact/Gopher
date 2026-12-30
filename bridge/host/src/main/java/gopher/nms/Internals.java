@@ -248,6 +248,16 @@ public final class Internals {
         }
     }
 
+    /**
+     * Somebody is about to appear in the game. What a plugin got for him during the login becomes complete now, as on a real server,
+     * because the plugin may have kept it and never asks again.
+     */
+    public static void arriving(HostPlayer player) {
+        if (current != null && player.official() != null && areReady()) {
+            hollow().playerOf(player);
+        }
+    }
+
     /** Somebody has left, and all plugins have heard of it. */
     public static void left(HostPlayer player) {
         if (areReady()) {

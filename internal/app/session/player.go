@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"math"
 	"net/netip"
 	"slices"
 	"sync"
@@ -28,13 +29,14 @@ type Player struct {
 	ctx     context.Context // ends with the session
 	cancel  context.CancelFunc
 
-	inbox       inbox
-	errands     errands
-	latency     atomic.Int32 // milliseconds
-	reportID    int32        // protected by s.reports.mu
-	reportWorld int32        // also protected by s.reports.mu, -1 during a transfer
-	unlisted    atomic.Bool  // wants no mention in the server list
-	channels    channels
+	inbox        inbox
+	errands      errands
+	latency      atomic.Int32 // milliseconds
+	reportID     int32        // protected by s.reports.mu
+	reportWorld  int32        // also protected by s.reports.mu, -1 during a transfer
+	inventoryRev int32        // protected by s.reports.mu, zero before the inventory arrives
+	unlisted     atomic.Bool  // wants no mention in the server list
+	channels     channels
 
 	body     *entity.Entity
 	level    *tick.Level
@@ -274,7 +276,7 @@ func (s *Service) ReportPlayers(reports port.PlayerReports) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.PlayerReports = reports
-	if r.Latency != nil || r.World != nil {
+	if r.Latency != nil || r.World != nil || r.Inventory != nil {
 		for _, p := range s.players {
 			r.publish(p)
 		}
@@ -287,6 +289,9 @@ func (r *playerReports) publish(p *Player) {
 	}
 	if r.World != nil {
 		r.World(p.reportID, p.reportWorld)
+	}
+	if r.Inventory != nil && p.inventoryRev != 0 {
+		r.Inventory(p.reportID, p.inventoryRev)
 	}
 }
 
@@ -301,11 +306,29 @@ func (p *Player) trackSession(id int32) {
 		if r.World != nil {
 			r.World(p.reportID, -1)
 		}
+		if r.Inventory != nil {
+			r.Inventory(p.reportID, -1)
+		}
 	}
 	p.reportID = id
 	if id != 0 {
 		p.reportWorld = int32(p.level.Index)
 		r.publish(p)
+	}
+}
+
+// ReportInventory publishes a positive change number. A missing inventory or
+// a counter that no longer fits must disable reuse instead of wrapping.
+func (p *Player) ReportInventory(revision uint64) {
+	r := &p.s.reports
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p.inventoryRev = -1
+	if revision < math.MaxInt32 {
+		p.inventoryRev = int32(revision) + 1
+	}
+	if r.Inventory != nil && p.reportID != 0 {
+		r.Inventory(p.reportID, p.inventoryRev)
 	}
 }
 

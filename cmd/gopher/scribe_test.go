@@ -30,7 +30,7 @@ func testScribe(t *testing.T, k *kit) {
 	at := geom.BlockPos{X: 8, Y: 200, Z: 10}
 	click := func(line string) {
 		t.Helper()
-		r.command(fmt.Sprintf(`setblock 8 200 10 minecraft:oak_sign[rotation=8]{is_waxed:1b,front_text:{messages:[{text:"x",click_event:{action:"run_command",command:"%s"}},"","",""]}} replace`, line))
+		r.command(fmt.Sprintf(`setblock 8 200 10 minecraft:oak_sign[rotation=8]{allow_op_features:1b,is_waxed:1b,front_text:{messages:[{text:"x",click_event:{action:"run_command",command:"%s"}},"","",""]}} replace`, line))
 		alice.seesBlock(at, "minecraft:oak_sign")
 		alice.must("click", alice.Press(soon(t), at, geom.North))
 		r.command("setblock 8 200 10 minecraft:air")

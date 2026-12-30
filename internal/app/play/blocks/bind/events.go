@@ -20,6 +20,9 @@ type Events struct {
 	Data *registry.Data
 	// Holder returns the number plugins know the inventory of a block by. Nil leaves out the events of hoppers.
 	Holder func(blocks.Place) int32
+	// Whole is Holder for both halves of a large chest. Named returns the content of the inventory with a number.
+	Whole func(blocks.Place) int32
+	Named func(int32) []blocks.Inventory
 	// Yields shows plugins the items of a broken block, which are in no level yet, and returns those that they leave. Nil leaves that out.
 	Yields func(by *entity.Entity, was blocks.Place, items []*entity.Entity) []*entity.Entity
 }
@@ -94,6 +97,12 @@ func (l Events) Wants() (f blocks.Frequent) {
 	}
 	if l.Holder != nil && l.Bus.Wants(event.KindInventoryMoveItem) {
 		f |= blocks.Transfers
+	}
+	if l.Named != nil && l.Bus.Wants(event.KindHopperSearch) {
+		f |= blocks.Searches
+	}
+	if l.Whole != nil && l.Bus.Wants(event.KindHopperChoice) {
+		f |= blocks.Offers
 	}
 	return f
 }
@@ -282,13 +291,13 @@ func fromSets(list []event.BlockSet) []blocks.Change {
 	return changes
 }
 
-func (l Events) Growing(at blocks.Place, changes *[]blocks.Change, by blocks.Player) bool {
+func (l Events) Growing(g *blocks.Growth) bool {
 	if !l.Bus.Wants(event.KindStructureGrow) {
 		return true
 	}
-	e := event.StructureGrow{At: locationOf(at), Bonemeal: by != nil, P: idOfPlayer(by), Blocks: toSets(*changes)}
+	e := event.StructureGrow{At: locationOf(g.Place), Species: uint8(g.Species), Bonemeal: g.Fed, P: idOfPlayer(g.By), Blocks: toSets(g.Changes)}
 	l.Bus.Fire(&e)
-	*changes = fromSets(e.Blocks)
+	g.Changes = fromSets(e.Blocks)
 	return !e.Cancelled
 }
 
@@ -392,9 +401,51 @@ func (l Events) Transferring(from, to blocks.Place, s *item.Stack, pull bool) bo
 	if l.Holder == nil || !l.Bus.Wants(event.KindInventoryMoveItem) {
 		return true
 	}
-	e := event.InventoryMoveItem{From: l.Holder(from), To: l.Holder(to), It: *s, Pull: pull}
+	e := event.InventoryMoveItem{From: numberOf(from, l.Holder), To: numberOf(to, l.Holder), It: *s, Pull: pull}
 	l.Bus.Fire(&e)
 	*s = e.It
+	return !e.Cancelled
+}
+
+// numberOf returns the number of an inventory, also of one that a plugin has put in place of another.
+func numberOf(at blocks.Place, usual func(blocks.Place) int32) int32 {
+	if at.Stash != 0 {
+		return at.Stash - 1
+	}
+	return usual(at)
+}
+
+func (l Events) Searching(hopper blocks.Place, at *blocks.Place, pull, found bool) ([]blocks.Inventory, bool) {
+	was := int32(nobody)
+	if found {
+		was = l.Whole(*at)
+	}
+	e := event.HopperSearch{W: int32(hopper.Level.Index), Hopper: hopper.Pos, At: at.Pos, Pull: pull, I: was}
+	if l.Bus.Fire(&e); e.I == was {
+		return nil, false
+	}
+	list := l.Named(e.I)
+	if len(list) > 0 {
+		at.Stash = e.I + 1
+	}
+	return list, true
+}
+
+func (l Events) Offering(from, to blocks.Place, pull bool, barred *uint64) {
+	e := event.HopperChoice{From: numberOf(from, l.Whole), To: numberOf(to, l.Whole), Pull: pull}
+	if e.From == nobody || e.To == nobody { // a composter
+		return
+	}
+	l.Bus.Fire(&e)
+	*barred = uint64(e.Barred)
+}
+
+func (l Events) Advancing(at, list blocks.Place, slot int, next, now item.Stack) bool {
+	if l.Whole == nil || !l.Bus.Wants(event.KindPlaylistTurn) {
+		return true
+	}
+	e := event.PlaylistTurn{W: int32(at.Level.Index), Block: at.Pos, List: l.Whole(list), Slot: int32(slot), Next: next, Now: now}
+	l.Bus.Fire(&e)
 	return !e.Cancelled
 }
 

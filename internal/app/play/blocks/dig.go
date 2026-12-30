@@ -332,7 +332,8 @@ func (l *level) experience(s state, tool item.Stack) int32 {
 	if info.Class == "SpawnerBlock" { // whatever the tool is
 		return 15 + l.b.rand.Int32N(15) + l.b.rand.Int32N(15)
 	}
-	if made, _ := info.Value(s, "natural"); high <= 0 || made == "false" { // the heart of a creaking that has not grown
+	// Some ores have nothing but what enchantments add. The heart of a creaking has nothing when somebody has placed it.
+	if made, _ := info.Value(s, "natural"); high <= 0 && info.Class != "DropExperienceBlock" || made == "false" {
 		return 0
 	}
 	return l.b.env.Spoils.Experience(tool, low+l.b.rand.Int32N(high-low+1))

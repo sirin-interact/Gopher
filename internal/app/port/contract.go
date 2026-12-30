@@ -268,8 +268,9 @@ type Plugins interface {
 // receiver takes the entity id and a nonnegative value, or -1 on withdrawal.
 // Receivers must not call back into the service.
 type PlayerReports struct {
-	Latency func(id, millis int32)
-	World   func(id, level int32)
+	Latency   func(id, millis int32)
+	World     func(id, level int32)
+	Inventory func(id, revision int32)
 }
 
 type Boot struct {

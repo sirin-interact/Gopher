@@ -31,25 +31,30 @@ type shop struct {
 	screen *container.Screen
 }
 
-func eachShop(t *testing.T, f func(*testing.T, *shop)) {
+func eachShop(t *testing.T, f func(*testing.T, *shop), change ...func(*blocks.Env)) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		if d.Version.Name == "test" {
 			t.Skip("needs a real version")
 		}
-		table, err := block.New(d)
-		if err != nil {
-			t.Fatal(err)
-		}
-		types, err := entity.NewTypes(d)
-		if err != nil {
-			t.Fatal(err)
-		}
-		goods, err := NewGoods(table, types, quietLog{t}, 1)
-		if err != nil {
-			t.Fatal(err)
-		}
-		f(t, newShop(t, goods))
+		f(t, openShop(t, d, change...))
 	})
+}
+
+func openShop(t *testing.T, d *registry.Data, change ...func(*blocks.Env)) *shop {
+	t.Helper()
+	table, err := block.New(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	types, err := entity.NewTypes(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goods, err := NewGoods(table, types, quietLog{t}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newShop(t, goods, change...)
 }
 
 func newShop(t *testing.T, goods *Goods, change ...func(*blocks.Env)) *shop {
@@ -75,6 +80,10 @@ func (s *shop) hold(name string) {
 
 func (s *shop) click(p geom.BlockPos) {
 	s.blocks.UseOn(s.me, &in.UseOn{Pos: p, Face: geom.Up, Cursor: [3]float32{0.5, 1, 0.5}})
+}
+
+func (s *shop) clickSide(p geom.BlockPos, side geom.Face) {
+	s.blocks.UseOn(s.me, &in.UseOn{Pos: p, Face: side, Cursor: [3]float32{0.5, 0.5, 0.5}})
 }
 
 // dig breaks a block the way a player does and returns how many ticks that took.

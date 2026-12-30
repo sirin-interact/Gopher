@@ -98,17 +98,19 @@ func (j *Jukebox) Waiting() bool {
 
 func (j *Jukebox) plays(x item.Stack) bool { return j.items.Has(x, j.items.Types.JukeboxPlayable) }
 
-// change swaps the record for the next one of the playlist. When there is no other it plays again.
-func (j *Jukebox) change() bool {
-	from := j.turn + 1
-	j.turn = -1
-	for i := range j.Playlist.Len() {
-		if slot := (from + i) % j.Playlist.Len(); j.plays(j.Playlist.Get(slot)) {
-			j.turn = slot
-			break
+// Next returns the slot of a playlist that has the next record, or -1.
+func (j *Jukebox) Next(list *inventory.Inventory) int {
+	for i := range list.Len() {
+		if slot := (j.turn + 1 + i) % list.Len(); j.plays(list.Get(slot)) {
+			return slot
 		}
 	}
-	if j.turn >= 0 {
+	return -1
+}
+
+// change swaps the record for the next one of the playlist. When there is no other it plays again.
+func (j *Jukebox) change() bool {
+	if j.turn = j.Next(j.Playlist); j.turn >= 0 {
 		inventory.Exchange(j.Slots, 0, j.Playlist, j.turn)
 	}
 	j.load()
