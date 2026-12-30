@@ -131,6 +131,14 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
             beside(Integer.parseInt(arguments[1]));
             return true;
         }
+        if (arguments[0].equals("arena")) {
+            arena(Bukkit.getPlayerExact(arguments[1]));
+            return true;
+        }
+        if (arguments[0].equals("command")) {
+            byCommand(Bukkit.getPlayerExact(arguments[1]));
+            return true;
+        }
         if (arguments[0].equals("weigh")) {
             weigh();
             return true;
@@ -143,6 +151,46 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         odds = Integer.parseInt(arguments[1]);
         only = arguments.length > 2 ? arguments[2] : "";
         return true;
+    }
+
+    private void expect(String what, Object now, Object wanted) {
+        if (!wanted.equals(now)) {
+            getLogger().severe(what + ": " + now + " instead of " + wanted);
+        }
+    }
+
+    /** Somebody leaves a world, which is then closed. */
+    private void arena(Player player) {
+        World arena = new WorldCreator("arena").type(WorldType.FLAT).generateStructures(false).createWorld();
+        Location home = player.getLocation();
+        player.teleport(arena.getSpawnLocation());
+        Entity cow = arena.spawnEntity(arena.getSpawnLocation(), EntityType.COW);
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            expect("The world in the arena", Insides.level(player), arena);
+            Block block = arena.getBlockAt(0, LOW + 1, 0);
+            player.teleport(home);
+            expect("Whether the arena is closed", Bukkit.unloadWorld(arena, false), true);
+            Bukkit.getScheduler().runTask(this, () -> {
+                expect("The world after the arena", Insides.level(player), home.getWorld());
+                expect("Whether chunks are loaded there", block.getChunk().isLoaded(), false);
+                expect("The world of the cow", cow.getWorld(), arena);
+                getLogger().info("The arena is closed");
+            });
+        }, 2);
+    }
+
+    /** What a command changes is there at once, also in the official form that has been read before. */
+    private void byCommand(Player player) {
+        player.getInventory().clear();
+        expect("The item before", Insides.carried(player, 0), ItemStack.empty());
+        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "minecraft:item replace entity " + player.getName() + " hotbar.0 with minecraft:stick 5");
+        expect("The item", player.getInventory().getItem(0), new ItemStack(Material.STICK, 5));
+        expect("The official item", Insides.carried(player, 0), new ItemStack(Material.STICK, 5));
+        List<Player> others = List.copyOf(Bukkit.getOnlinePlayers());
+        others.forEach(other -> Insides.carried(other, 40));
+        Insides.resize(player, 0, 3);
+        expect("The item after an official change", player.getInventory().getItem(0), new ItemStack(Material.STICK, 3));
+        getLogger().info("The command is seen");
     }
 
     /** Lets beings come and go, a thousand in each tick. */
@@ -179,7 +227,7 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
                 System.gc();
             }
             former.forEach((kind, all) -> getLogger().info("Of " + all.size() + " " + kind + " that have gone, "
-                    + all.stream().filter(one -> one.get() != null).count() + " are left"));
+                    + all.stream().map(WeakReference::get).filter(one -> one != null && !Bukkit.getWorlds().contains(one)).count() + " are left"));
             Runtime memory = Runtime.getRuntime();
             getLogger().info("The plugin host needs " + (memory.totalMemory() - memory.freeMemory() >> 20) + " MB, "
                     + Truth.invoke(Truth.live("entities"), "count") + " entities are known");
@@ -596,6 +644,9 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         });
         deeds.put("open and close a world", () -> {
             World passing = Bukkit.getWorld("passing");
+            if (closing != null) {
+                return;
+            }
             if (passing == null) {
                 if (random.nextInt(20) == 0) {
                     new WorldCreator("passing").type(WorldType.FLAT).generateStructures(false).createWorld();

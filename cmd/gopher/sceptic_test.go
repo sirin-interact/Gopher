@@ -36,6 +36,12 @@ func testSceptic(t *testing.T, version string) {
 	for _, line := range []string{"gamerule spawn_mobs false", "gamerule immediate_respawn true", "setworldspawn 0 -60 0"} {
 		r.command("minecraft:" + line)
 	}
+	alice := r.join(client.Options{Name: "Alice", View: 4})
+	for _, step := range [][2]string{{"arena", "The arena is closed"}, {"command", "The command is seen"}} {
+		r.command("sceptic " + step[0] + " Alice")
+		r.says(step[1])
+	}
+	alice.Close()
 	rounds, _ := strconv.Atoi(cmp.Or(os.Getenv("GOPHER_SCEPTIC"), "600"))
 	over := make(chan struct{})
 	var bots sync.WaitGroup
@@ -80,10 +86,12 @@ func testSceptic(t *testing.T, version string) {
 	bots.Wait()
 	r.command(fmt.Sprintf("sceptic beside %d", rounds/4))
 	verdict()
+	r.command("sceptic weigh")
+	r.expect(regexp.MustCompile(`(?m)^.*The plugin host needs.*$`), startLimit)
 	r.command("stop")
 	r.wantEnd(exitOK)
 	for line := range strings.Lines(r.output()) {
-		if strings.Contains(line, "The sceptic did") {
+		if strings.Contains(line, "The sceptic did") || strings.Contains(line, "that have gone") || strings.Contains(line, "The plugin host needs") {
 			t.Logf("%s", line)
 		} else if strings.Contains(line, " ERROR]") || strings.Contains(line, "panic") || strings.Contains(line, "Could not pass event") || strings.HasPrefix(line, "\tat ") {
 			t.Errorf("the server said %.900s", line)

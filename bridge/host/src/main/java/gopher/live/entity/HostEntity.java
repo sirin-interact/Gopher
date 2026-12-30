@@ -80,6 +80,8 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     /** What the core said when the object was made, in case nobody ever tells how the entity ended. */
     private volatile EntityInfo first;
     private volatile EntityInfo last;
+    /** Where it was in the end, also when that world is closed by now. */
+    private volatile World lastWorld;
     private boolean outside;
     private PermissibleBase permissions;
     private DataContainer data;
@@ -122,6 +124,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     /** Called when the core has no such entity any more. */
     protected void gone(EntityInfo last, Why why) {
         this.last = last;
+        lastWorld = Live.worlds().byId(last.at().w());
         glance = null;
         look = null;
         EntityTasks pending = tasks;
@@ -461,7 +464,8 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public World getWorld() {
-        return Live.worlds().byId(place().w());
+        World world = Live.worlds().byId(place().w());
+        return world == null ? lastWorld : world;
     }
 
     @Override
