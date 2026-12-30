@@ -301,7 +301,11 @@ func (p *Player) dig(m in.Dig) error {
 func (s *Server) setBlock(at geom.BlockPos, state registry.State) {
 	s.world.Set(at, state)
 	s.changed[at] = time.Now()
-	s.broadcast(nil, &out.BlockChange{Pos: at, State: state})
+	for _, p := range s.players {
+		if p.greeted { // the others get it with their chunks
+			p.Send(&out.BlockChange{Pos: at, State: state})
+		}
+	}
 }
 
 func (p *Player) use(m in.UseOn) {
