@@ -22,6 +22,9 @@ type Minor interface {
 	// Planning is asked before a being is made that would appear by itself. cage is the spawner it comes from, or nil. stop keeps
 	// others of its group from appearing, too.
 	Planning(l *tick.Level, at geom.Vec3, kind registry.ID, why Reason, cage *geom.BlockPos) (ok, stop bool)
+	// Luring is asked in every tick in which beings may appear by themselves around a player. It may change how many chunks
+	// around the player count. False lets nothing appear because of this player, who still keeps beings away from close by.
+	Luring(p *Player, reach *int32) bool
 	// Fusing is asked before an orb becomes a part of another one.
 	Fusing(orb, into *entity.Entity) bool
 	Posed(e *entity.Entity, pose uint8)
@@ -244,6 +247,7 @@ func (Quiet) Wants() Frequent                                  { return 0 }
 func (Quiet) Entered(*entity.Entity, *tick.Level)              {}
 func (Quiet) Going(*entity.Entity, *tick.Level, Exit)          {}
 func (Quiet) Shedding(_, _ *entity.Entity) bool                { return true }
+func (Quiet) Luring(*Player, *int32) bool                      { return true }
 func (Quiet) Fusing(_, _ *entity.Entity) bool                  { return true }
 func (Quiet) Posed(*entity.Entity, uint8)                      {}
 func (Quiet) Moving(_ *entity.Entity, _, _ *Place) bool        { return true }

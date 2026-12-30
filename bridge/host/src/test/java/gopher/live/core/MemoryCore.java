@@ -164,6 +164,15 @@ public final class MemoryCore implements Link {
         meanwhile = action;
     }
 
+    /** Data of plugins from an earlier visit. */
+    public void keep(int id, String key, Object value) {
+        entity(id).data = entity(id).data.with(key, value);
+    }
+
+    public Compound kept(int id) {
+        return entity(id).data;
+    }
+
     /** Runs whenever somebody is in the world already, but the plugins have not been told yet. */
     public void beforeArrivals(Runnable action) {
         beforeArrival = action;

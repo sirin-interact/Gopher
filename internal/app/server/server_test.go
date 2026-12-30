@@ -358,9 +358,10 @@ func TestHostLostDuringFire(t *testing.T) {
 	if got := r.list(); slices.Index(got, "refuse logins") < slices.Index(got, "worlds written") || r.count("worlds written") != 1 {
 		t.Errorf("it did not wait for the worlds: %q", got)
 	}
-	if !later {
-		t.Error("the simulation did not go on afterwards")
-	}
+	r.until("the simulation to go on", func() (on bool) { // what the test asks for comes before the first tick, or at its beginning
+		r.onTick(func() { on = later })
+		return on
+	})
 	r.onTick(func() {
 		e := &blockBreak{kind: 7}
 		if r.Plugins().Fire(e); e.Cancelled {

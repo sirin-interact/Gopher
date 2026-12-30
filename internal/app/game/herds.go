@@ -81,7 +81,11 @@ func (h *herds) Freeze(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 	return append(slices.Clone(h.refused[spot{l.Index, p}]), h.game.entities.SaveChunk(l, p)...)
 }
 
-func (h *herds) Unload(l *tick.Level, p geom.ChunkPos) {
+func (h *herds) Unload(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
+	left := h.game.entities.UnloadChunk(l, p)
+	refused := h.refused[spot{l.Index, p}]
 	delete(h.refused, spot{l.Index, p})
-	h.game.entities.UnloadChunk(l, p)
+	return append(refused, left...)
 }
+
+func (h *herds) Hold(l *tick.Level, on bool) { h.game.entities.Hold(l, on) }
