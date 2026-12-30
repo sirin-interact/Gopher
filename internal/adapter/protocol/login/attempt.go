@@ -50,7 +50,7 @@ type attempt struct {
 	greet     func(context.Context, *port.Greeting) (heard bool, err error)
 	intention intention
 	remote    netip.AddrPort
-	until     time.Time // others may think about the player; the client hangs up a little later and would not see why
+	until     time.Time // others may take their time to decide about the player
 	name      string
 	stage     stage
 }

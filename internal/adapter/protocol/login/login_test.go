@@ -529,14 +529,16 @@ func testPatientLogin(t *testing.T) {
 	c.conn.Close()
 	receive(t, done)
 
-	begin := time.Now()
-	c, done = dialPipe(t, newServer(t, options(latest)), takes(time.Minute))
-	c.hello("Steve")
-	c.wantDisconnect("multiplayer.disconnect.slow_login")
-	if took := time.Since(begin); took >= 30*time.Second {
-		t.Errorf("the client learns after %v why it cannot join", took)
+	for name, begin := range map[string]func(){"a slow plugin": func() { c.hello("Steve") }, "no name": func() { c.handshake("localhost", nextLogin); c.flush() }} {
+		start := time.Now()
+		c, done = dialPipe(t, newServer(t, options(latest)), takes(time.Minute))
+		begin()
+		c.wantDisconnect("multiplayer.disconnect.slow_login")
+		if took := time.Since(start); took >= 30*time.Second {
+			t.Errorf("%s: the client learns after %v why it cannot join", name, took)
+		}
+		receive(t, done)
 	}
-	receive(t, done)
 }
 
 func TestCancelledServer(t *testing.T) {
