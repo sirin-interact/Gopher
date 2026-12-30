@@ -168,6 +168,8 @@ func (p population) CustomName(e *entity.Entity) (text.Text, bool) {
 	return *name, true
 }
 
+func (p population) TypeName(e *entity.Entity) text.Text { return p.entities.TypeName(e) }
+
 // Passes reports whether an entity passes a predicate of the datapacks.
 func (p population) Passes(e *entity.Entity, name key.Key) (passes, known bool) {
 	test, err := p.goods.Loot.Predicate(name)

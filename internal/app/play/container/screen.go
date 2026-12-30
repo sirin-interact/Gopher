@@ -55,8 +55,12 @@ type Screen struct {
 	full     bool // the next Sync sends the whole window
 	offhand  bool // the next Sync sends the other hand
 	lastID   int32
-	drops    int
-	writing  int // syncs until the player may change a book again
+	left     struct { // the window that closed last
+		id   int32
+		sent sent
+	}
+	drops   int
+	writing int // syncs until the player may change a book again
 }
 
 // NewScreen returns the windows of a player whose inventory is inv. A nil listener allows everything.
@@ -91,6 +95,7 @@ func (s *Screen) Open(w *Window, title text.Text) bool {
 	}
 	s.lastID = s.lastID%maxWindowID + 1
 	w.id, s.open = s.lastID, w
+	w.learn(s.own)
 	s.show(w, title)
 	return true
 }
@@ -132,10 +137,14 @@ func (s *Screen) Close(why Reason) {
 	s.release(s.own) // its cursor is in use when a listener set it while the other window opened
 }
 
-// Closed is called when the client closed a window itself.
+// Closed is called when the client closed a window itself, perhaps before it heard that the server had closed it.
 func (s *Screen) Closed(m in.CloseContainer) {
 	if w := s.Window(); w.id == m.Container && !s.closing {
 		s.close(w, ByPlayer, false)
+	}
+	if s.left.id == m.Container {
+		s.own.repeat(&s.left.sent)
+		s.left.sent = sent{}
 	}
 }
 
@@ -154,6 +163,8 @@ func (s *Screen) close(w *Window, why Reason, tell bool) {
 		s.player.Send(&out.CloseScreen{Container: w.id})
 	}
 	s.own.learn(w)
+	s.left.id, s.left.sent = w.id, w.seen.sent
+	w.seen.sent = sent{}
 	s.full = s.full || w.hotbar.Last == 0 // the window did not tell the client about the player's own items
 	s.release(w)
 	if w.Station.Closed != nil {
@@ -272,7 +283,11 @@ func (s *Screen) Click(m in.Click) {
 		return
 	}
 	s.offhand = s.offhand || c.Mode == inventory.Swap && c.Button == inventory.Offhand
-	s.full = s.full || m.State != w.state
+	if m.State == w.state {
+		clear(w.seen.sent.places[:]) // everything has arrived
+	} else {
+		s.full = true
+	}
 	w.claim(&m)
 }
 
@@ -285,7 +300,9 @@ func (w *Window) clickable(slot int) bool {
 
 // undo corrects a client that carried out a click for which its window was not, or is no longer, there.
 func (s *Screen) undo(m *in.Click) {
-	if m.Container == s.own.id {
+	if w := s.Window(); m.Container == w.id {
+		w.claim(m)
+	} else if m.Container == s.own.id {
 		s.own.claim(m)
 	}
 	s.Resend()

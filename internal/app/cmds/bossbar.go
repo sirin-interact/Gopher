@@ -21,6 +21,7 @@ type bossBar struct {
 	color      int
 	style      int
 	value, max int32
+	progress   *float32 // of a plugin, which knows no numbers
 	hidden     bool
 	viewers    []entity.UUID
 	flags      uint8
@@ -38,6 +39,7 @@ const (
 	barProgress
 	barTitle
 	barStyle
+	barLight
 
 	plainBar = 6 // white
 	fullBar  = 100
@@ -68,37 +70,60 @@ func (c *Commands) bossBars() *barShelf {
 		if !ok {
 			continue
 		}
-		b := &bossBar{name: key.Key(name), color: plainBar, max: fullBar, rest: saved}
-		_, _ = rand.Read(b.id[:])
-		if title, ok := saved.Get("Name"); ok {
-			b.title.Value = title
-		}
-		if n, ok := saved.Int32("Max"); ok {
-			b.max = max(n, 1)
-		}
-		b.value, _ = saved.Int32("Value")
-		visible, known := saved.Bool("Visible")
-		b.hidden = known && !visible
-		color, _ := saved.String("Color")
-		style, _ := saved.String("Overlay")
-		if i := slices.Index(barColors, color); i >= 0 {
-			b.color = i
-		}
-		b.style = max(slices.Index(barStyles, style), 0)
-		for _, flag := range barFlags {
-			if on, _ := saved.Bool(flag.name); on {
-				b.flags |= flag.bit
-			}
-		}
-		players, _ := saved.List("Players")
-		for i := range players.Len() {
-			if id, ok := uuidOf(nbt.Unwrap(players.Items[i])); ok {
-				b.viewers = append(b.viewers, id)
-			}
-		}
+		b := newBossBar(key.Key(name))
+		b.rest = saved
+		b.read(saved)
+		b.viewers = uuidsIn(saved, "Players")
 		d.list = append(d.list, b)
 	}
 	return d
+}
+
+func newBossBar(name key.Key) *bossBar {
+	b := &bossBar{name: name, color: plainBar, max: fullBar}
+	_, _ = rand.Read(b.id[:])
+	return b
+}
+
+// read takes over what the saved form of a bar has.
+func (b *bossBar) read(saved *nbt.Compound) {
+	if title, ok := saved.Get("Name"); ok {
+		b.title.Value = title
+	}
+	if n, ok := saved.Int32("Max"); ok {
+		b.max = max(n, 1)
+	}
+	if n, ok := saved.Int32("Value"); ok {
+		b.value = n
+	}
+	if visible, ok := saved.Bool("Visible"); ok {
+		b.hidden = !visible
+	}
+	color, _ := saved.String("Color")
+	if i := slices.Index(barColors, color); i >= 0 {
+		b.color = i
+	}
+	style, _ := saved.String("Overlay")
+	if i := slices.Index(barStyles, style); i >= 0 {
+		b.style = i
+	}
+	for _, flag := range barFlags {
+		if on, ok := saved.Bool(flag.name); ok {
+			if b.flags &^= flag.bit; on {
+				b.flags |= flag.bit
+			}
+		}
+	}
+}
+
+func uuidsIn(saved *nbt.Compound, name string) (ids []entity.UUID) {
+	list, _ := saved.List(name)
+	for i := range list.Len() {
+		if id, ok := uuidOf(nbt.Unwrap(list.Items[i])); ok {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // barFlags are what bars that no command has made can do besides.
@@ -110,18 +135,139 @@ var barFlags = [...]struct {
 func (d *barShelf) save() *nbt.Compound {
 	file := nbt.NewCompound()
 	for _, b := range d.list {
-		saved := nbt.NewCompound()
-		if b.rest != nil {
-			saved = b.rest.Clone()
-		}
-		players := nbt.NewList(nbt.IntArray)
-		for _, id := range b.viewers {
-			players.Append(uuidTag(id))
-		}
-		file.Put(string(b.name), saved.Put("Name", b.title.Value).PutBool("Visible", !b.hidden).Put("Value", b.value).Put("Max", b.max).
-			Put("Color", barColors[b.color]).Put("Overlay", barStyles[b.style]).Put("Players", players))
+		file.Put(string(b.name), b.save())
 	}
 	return file
+}
+
+func (b *bossBar) save() *nbt.Compound {
+	saved := nbt.NewCompound()
+	if b.rest != nil {
+		saved = b.rest.Clone()
+	}
+	players := nbt.NewList(nbt.IntArray)
+	for _, id := range b.viewers {
+		players.Append(uuidTag(id))
+	}
+	saved.Put("Name", b.title.Value).PutBool("Visible", !b.hidden).Put("Value", b.value).Put("Max", b.max).
+		Put("Color", barColors[b.color]).Put("Overlay", barStyles[b.style]).Put("Players", players)
+	for _, flag := range barFlags {
+		if on := b.flags&flag.bit != 0; on || saved.Has(flag.name) {
+			saved.PutBool(flag.name, on)
+		}
+	}
+	return saved
+}
+
+func (c *Commands) barNamed(name key.Key) *bossBar {
+	if i := slices.IndexFunc(c.bossBars().list, func(b *bossBar) bool { return b.name == name }); i >= 0 {
+		return c.bossBars().list[i]
+	}
+	return nil
+}
+
+// Bars lists the names of the boss bars that have one.
+func (c *Commands) Bars() []key.Key { return barsOf{c}.Names() }
+
+// Bar is what plugins learn about a bar: its saved form and how full it is. It is nil when there is none.
+func (c *Commands) Bar(name key.Key) *nbt.Compound {
+	b := c.barNamed(name)
+	if b == nil {
+		return nil
+	}
+	return b.save().Put(barFilled, b.filled())
+}
+
+// What changes of a plugin have besides the saved form.
+const (
+	barFilled = "Progress"
+	barFresh  = "Fresh" // in place of any that has the name
+	barCome   = "Come"  // more players
+	barGo     = "Go"    // fewer players
+)
+
+// ChangeBar does what a plugin wants of a bar. It is false when there is none.
+func (c *Commands) ChangeBar(name key.Key, change *nbt.Compound) bool {
+	b := c.barNamed(name)
+	if fresh, _ := change.Bool(barFresh); fresh {
+		if b != nil {
+			c.RemoveBar(name)
+		}
+		b = newBossBar(name)
+		c.bars.list = append(c.bars.list, b)
+	} else if b == nil {
+		return false
+	}
+	c.bars.changed = true
+	was := b.hidden
+	b.read(change)
+	if full, ok := change.Float64(barFilled); ok {
+		progress := float32(min(max(full, 0), 1))
+		b.progress, b.value = &progress, int32(full*float64(b.max))
+	}
+	switch {
+	case b.hidden && !was:
+		b.hidden = false
+		c.tellViewers(b, barRemove)
+		b.hidden = true
+	case was && !b.hidden:
+		c.tellViewers(b, barAdd)
+	default:
+		for op, names := range map[uint8][]string{
+			barTitle: {"Name"}, barProgress: {barFilled}, barStyle: {"Color", "Overlay"}, barLight: {barFlags[0].name, barFlags[1].name, barFlags[2].name},
+		} {
+			if slices.ContainsFunc(names, change.Has) {
+				c.tellViewers(b, op)
+			}
+		}
+	}
+	next := b.viewers
+	if change.Has("Players") {
+		next = uuidsIn(change, "Players")
+	}
+	left := uuidsIn(change, barGo)
+	next = slices.DeleteFunc(slices.Clone(next), func(id entity.UUID) bool { return slices.Contains(left, id) })
+	for _, id := range uuidsIn(change, barCome) {
+		if !slices.Contains(next, id) {
+			next = append(next, id)
+		}
+	}
+	c.setViewers(b, next)
+	return true
+}
+
+// setViewers changes who sees a bar and tells them. It reports whether anybody comes or goes who is online.
+func (c *Commands) setViewers(b *bossBar, next []entity.UUID) (changed bool) {
+	for _, p := range c.env.Players.Online() {
+		id := p.Body().UUID
+		was, is := slices.Contains(b.viewers, id), slices.Contains(next, id)
+		if was == is {
+			continue
+		}
+		if changed = true; b.hidden {
+			continue
+		}
+		op := uint8(barRemove)
+		if is {
+			op = barAdd
+		}
+		c.env.Display.Show(p, b.message(op))
+	}
+	b.viewers = next
+	return changed
+}
+
+// RemoveBar takes a bar away from everybody. It is false when there is none.
+func (c *Commands) RemoveBar(name key.Key) bool {
+	b := c.barNamed(name)
+	if b == nil {
+		return false
+	}
+	if !b.hidden {
+		c.tellViewers(b, barRemove)
+	}
+	c.bars.list, c.bars.changed = slices.DeleteFunc(c.bars.list, func(o *bossBar) bool { return o == b }), true
+	return true
 }
 
 func uuidOf(v any) (id entity.UUID, ok bool) {
@@ -151,13 +297,14 @@ func (c barsOf) SetBar(name key.Key, most bool, value int32) bool {
 	if i < 0 {
 		return false
 	}
-	if b := c.bossBars().list[i]; most {
+	b := c.bossBars().list[i]
+	if b.progress = nil; most {
 		b.max = max(value, 1)
 	} else {
 		b.value = max(value, 0)
 	}
 	c.bossBars().changed = true
-	c.tellViewers(c.bossBars().list[i], barProgress)
+	c.tellViewers(b, barProgress)
 	return true
 }
 
@@ -193,7 +340,7 @@ func (c *Commands) addBars() {
 		return set(what, command.Arg(what, command.Int(least)).Do(c.changeBar("set."+what, func(b *bossBar, line *command.Context) (bool, []any) {
 			v, n := field(b), command.Value[int32](line, what)
 			same := *v == n
-			*v = n
+			*v, b.progress = n, nil
 			return !same, []any{n}
 		})))
 	}
@@ -241,14 +388,21 @@ func (c *Commands) addBars() {
 
 func (b *bossBar) label() text.Text { return command.Translate("chat.square_brackets", b.title) }
 
+func (b *bossBar) filled() float32 {
+	if b.progress != nil {
+		return *b.progress
+	}
+	return min(float32(b.value)/float32(max(b.max, 1)), 1)
+}
+
 func (b *bossBar) message(op uint8) *out.BossBar {
-	return &out.BossBar{ID: b.id, Op: op, Title: b.title, Value: min(float32(b.value)/float32(max(b.max, 1)), 1), Color: uint8(b.color), Style: uint8(b.style), Flags: b.flags}
+	return &out.BossBar{ID: b.id, Op: op, Title: b.title, Value: b.filled(), Color: uint8(b.color), Style: uint8(b.style), Flags: b.flags}
 }
 
 func (c *Commands) barOf(line *command.Context) (*bossBar, error) {
 	name := command.Value[key.Key](line, "id")
-	if i := slices.IndexFunc(c.bossBars().list, func(b *bossBar) bool { return b.name == name }); i >= 0 {
-		return c.bossBars().list[i], nil
+	if b := c.barNamed(name); b != nil {
+		return b, nil
 	}
 	return nil, command.Fail("commands.bossbar.unknown", name)
 }
@@ -293,8 +447,8 @@ func (c *Commands) newBar(src *Source, line *command.Context) (int, error) {
 	if _, err := c.barOf(line); err == nil {
 		return 0, command.Fail("commands.bossbar.create.failed", name)
 	}
-	b := &bossBar{name: name, title: c.resolved(src, command.Value[text.Text](line, "name")), color: plainBar, max: fullBar}
-	_, _ = rand.Read(b.id[:])
+	b := newBossBar(name)
+	b.title = c.resolved(src, command.Value[text.Text](line, "name"))
 	bars := c.bossBars()
 	bars.list, bars.changed = append(bars.list, b), true
 	c.report(src, "commands.bossbar.create.success", b.label())
@@ -306,13 +460,9 @@ func (c *Commands) dropBar(src *Source, line *command.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if !b.hidden {
-		c.tellViewers(b, barRemove)
-	}
-	bars := c.bossBars()
-	bars.list, bars.changed = slices.DeleteFunc(bars.list, func(o *bossBar) bool { return o == b }), true
+	c.RemoveBar(b.name)
 	c.report(src, "commands.bossbar.remove.success", b.label())
-	return len(bars.list), nil
+	return len(c.bars.list), nil
 }
 
 func (c *Commands) listBars(src *Source, _ *command.Context) (int, error) {
@@ -387,26 +537,10 @@ func (c *Commands) showBar(src *Source, line *command.Context) (int, error) {
 	for _, p := range targets {
 		next = append(next, p.Body().UUID)
 	}
-	before, changed := c.viewersOf(b), false
-	for _, p := range before {
-		if !slices.Contains(next, p.Body().UUID) {
-			if changed = true; !b.hidden {
-				c.env.Display.Show(p, b.message(barRemove))
-			}
-		}
-	}
-	for _, p := range targets {
-		if !slices.Contains(b.viewers, p.Body().UUID) {
-			if changed = true; !b.hidden {
-				c.env.Display.Show(p, b.message(barAdd))
-			}
-		}
-	}
-	if !changed {
+	if !c.setViewers(b, next) {
 		return 0, command.Fail("commands.bossbar.set.players.unchanged")
 	}
-	c.bossBars().changed = true
-	if b.viewers = next; len(targets) == 0 {
+	if c.bossBars().changed = true; len(targets) == 0 {
 		c.report(src, "commands.bossbar.set.players.success.none", b.label())
 		return 0, nil
 	}

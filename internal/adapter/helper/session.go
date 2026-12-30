@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -367,10 +368,22 @@ func (t *tail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// last returns the last line, which says why the JVM ended when it ended by itself.
+// last returns the line that says why the JVM ended when it ended by itself. That is the last one, unless it only names a place in the code.
 func (t *tail) last() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	text := strings.TrimSpace(string(t.kept))
-	return strings.ToValidUTF8(text[strings.LastIndexByte(text, '\n')+1:], "")
+	if _, after, crashed := strings.Cut(text, reportSaved); crashed { // Java itself has crashed, and frames its words with "#"
+		name, _, _ := strings.Cut(strings.TrimLeft(after, "# \r\n"), "\n")
+		return "Java crashed, and its report is in " + strings.ToValidUTF8(strings.TrimSpace(name), "")
+	}
+	lines := strings.Split(text, "\n")
+	for _, line := range slices.Backward(lines) {
+		if !strings.HasPrefix(line, "\t") && strings.Trim(line, "# \r") != "" {
+			return strings.ToValidUTF8(strings.TrimSpace(line), "")
+		}
+	}
+	return strings.ToValidUTF8(strings.TrimSpace(lines[len(lines)-1]), "")
 }
+
+const reportSaved = "with more information is saved as:"

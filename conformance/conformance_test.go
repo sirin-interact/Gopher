@@ -230,6 +230,14 @@ func join(t *testing.T, d *registry.Data, hasPack bool, w *capture.Writer, last 
 }
 
 func eachVersion(t *testing.T, test func(*testing.T, game, *registry.Data)) {
+	oneByOne(t, func(t *testing.T, g game, d *registry.Data) {
+		t.Parallel()
+		test(t, g, d)
+	})
+}
+
+// oneByOne is for tests that change the environment.
+func oneByOne(t *testing.T, test func(*testing.T, game, *registry.Data)) {
 	for _, version := range []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"} {
 		t.Run(version, func(t *testing.T) {
 			g, d := files(t, version)
@@ -365,7 +373,7 @@ func testSession(t *testing.T, g game, d *registry.Data) {
 }
 
 // TestSignedChat shows signed messages to the game, which signs the same words with a key of its own and answers like a client.
-func TestSignedChat(t *testing.T) { eachVersion(t, testSignedChat) }
+func TestSignedChat(t *testing.T) { oneByOne(t, testSignedChat) }
 
 func testSignedChat(t *testing.T, g game, d *registry.Data) {
 	newKey := func() *rsa.PrivateKey {
