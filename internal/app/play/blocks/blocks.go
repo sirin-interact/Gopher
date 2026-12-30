@@ -239,6 +239,8 @@ type Spoils interface {
 	Drops(l *tick.Level, dst []item.Stack, b *Broken) []item.Stack
 	// Roll uses another table than the one of the block.
 	Roll(l *tick.Level, dst []item.Stack, table key.Key, b *Broken) []item.Stack
+	// Entire returns a hive as an item with its bees and its honey.
+	Entire(b *Broken) item.Stack
 	// Experience returns what is left of the experience in a block when it is broken with a tool.
 	Experience(tool item.Stack, points int32) int32
 }

@@ -101,6 +101,58 @@ func TestRobbedAndBrokenHives(t *testing.T) {
 	})
 }
 
+// TestHivesAreKept lets nobody lose bees, and no hive be written when nothing happens in it.
+func TestHivesAreKept(t *testing.T) {
+	eachHive(t, func(t *testing.T, s *scene, at pos) {
+		p := s.player()
+		fresh := func(what string) {
+			s.put(at, "air")
+			s.put(at, what)
+			*s.crowd = crowd{scene: s, store: s.crowd.store, types: s.crowd.types, last: s.crowd.last, dropped: map[string]int32{}}
+			s.enter(at, false, 600)
+			s.enter(at, true, 600)
+		}
+		fresh("beehive[facing=north]")
+		c := s.l.world.Column(at.Chunk())
+		c.Dirty = false
+		if s.run(10); c.Dirty {
+			t.Error("a hive in which bees rest is written")
+		}
+
+		p.creative = true
+		s.b.breakBy(p, at)
+		if n := s.crowd.dropped["beehive"]; n != 2 {
+			t.Errorf("%d bees are in the hive that a player broke in creative mode", n)
+		}
+		s.put(at, "beehive[facing=north]")
+		s.crowd.dropped = map[string]int32{}
+		if s.b.breakBy(p, at); len(s.crowd.dropped) != 0 {
+			t.Errorf("an empty hive leaves %v in creative mode", s.crowd.dropped)
+		}
+
+		from := block.Next(at, geom.Down)
+		s.put(from, "dispenser[facing=up]")
+		for _, tool := range []string{"shears", "glass_bottle"} {
+			for _, dark := range []uint8{0, 11} {
+				fresh("beehive[facing=north,honey_level=5]")
+				s.sky.dark = dark
+				s.stock(from, 0, tool, 1)
+				s.put(block.Next(from, geom.Down), "redstone_block")
+				s.run(6)
+				s.put(block.Next(from, geom.Down), "stone")
+				s.run(6)
+				inside := 0
+				if dark > 0 {
+					inside = 2
+				}
+				if left := len(beesIn(s.l.entity(at))); left != inside || len(s.crowd.flown) != 2-inside || s.b.table.Get(s.l.get(at), block.Honey) != 0 {
+					t.Errorf("%s in darkness %d: %d bees flew out, %d are inside", tool, dark, len(s.crowd.flown), left)
+				}
+			}
+		}
+	})
+}
+
 func TestCopperGolemsUseChests(t *testing.T) {
 	s := newScene(t).floor()
 	at, by, other := p3(1, 1, 3), s.crowd.add("cow", geom.Vec3{X: 1, Y: 1, Z: 1}), s.crowd.add("cow", geom.Vec3{X: 2, Y: 1, Z: 1})
