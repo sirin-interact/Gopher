@@ -54,7 +54,7 @@ func testOrders(t *testing.T, version string) {
 	x.order("scoreboard objectives setdisplay sidebar done")
 
 	alice.runs("execute as @s run say hidden")
-	alice.hears("I'm sorry, but you do not have permission to perform this command. Please contact the server administrators if you believe that this is in error.")
+	alice.hears("command.unknown.command\nexecute as @s run say hidden")
 	for _, line := range []string{"/exec", "/data ge", "/loot gi", "/function a", "/minecraft:exec"} {
 		if list, err := alice.Complete(soon(t), line); err != nil || len(list) > 0 {
 			t.Errorf("somebody without rights is offered %v for %s, %v", list, line, err)

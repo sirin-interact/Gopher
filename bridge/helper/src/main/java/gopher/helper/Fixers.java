@@ -163,6 +163,15 @@ final class Fixers {
         }
     }
 
+    /** Has a finished chunk get its animals once more. */
+    static void reopen(Object chunk) {
+        for (String key : new String[]{"status", "Status"}) {
+            if (Nbt.string(chunk, key).equals("minecraft:full")) {
+                call(chunk, "putString", key, "minecraft:light");
+            }
+        }
+    }
+
     /** Reports whether an upgraded chunk was finished before and lacks steps that are new since then. */
     static boolean lacksSteps(Object chunk) {
         for (String key : new String[]{"retrogen", "below_zero_retrogen"}) {

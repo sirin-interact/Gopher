@@ -2,6 +2,7 @@ package store
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -43,6 +44,13 @@ func findLayout(dir string, version int32) layout {
 func split(k key.Key) (namespace, path string) {
 	namespace, path, _ = strings.Cut(string(k), ":")
 	return namespace, path
+}
+
+// HasFolder reports whether the files of a dimension get a folder of their own inside of the world. Whoever makes a world picks the names.
+func HasFolder(dim key.Key) bool {
+	namespace, path := split(dim)
+	return !strings.ContainsAny(namespace, `/\`) && !strings.Contains(path, `\`) && !slices.Contains(strings.Split(path, "/"), "..") &&
+		filepath.IsLocal(namespace) && filepath.IsLocal(filepath.FromSlash(path)) && namespace != "." && filepath.Clean(path) != "."
 }
 
 func (l layout) root(dim key.Key) string {

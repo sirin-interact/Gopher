@@ -13,21 +13,29 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.locks.LockSupport;
 
-/** Makes chunks with nothing but the game's own chunk map and has it save them and all it has begun: folder, dimension, how many at once, places. */
+/** Makes chunks with nothing but the game's own chunk map and has it save them and all it has begun: how many at once, and folder, dimension, places of each land. */
 final class Reference {
     public static void main(String[] arguments) throws Exception {
-        Path folder = Path.of(arguments[0]);
-        int most = Integer.parseInt(arguments[2]);
-        Object settings = Nbt.read(Files.readAllBytes(folder.resolve("settings.nbt")));
-        Object level = Nbt.read(Files.readAllBytes(folder.resolve("level.nbt")));
-        Game game = new Game(new World(settings, level, null, folder.resolve("datapacks"), folder, Map.of()));
-        for (Object candidate : game.levels()) {
-            if (call(call(candidate, "dimension"), "identifier").toString().equals(arguments[1])) {
-                make(call(candidate, "getChunkSource"), most, arguments[3].split(";"));
-                call(get(candidate, "entityManager"), "saveAll");
+        int most = Integer.parseInt(arguments[0]);
+        Game game = null;
+        for (int i = 1; i < arguments.length; i += 3) {
+            if (i == 1 || !arguments[i].equals(arguments[i - 3])) {
+                if (game != null) {
+                    game.close();
+                }
+                game = open(Path.of(arguments[i]));
             }
+            Object level = game.level(arguments[i + 1]);
+            make(call(level, "getChunkSource"), most, arguments[i + 2].split(";"));
+            call(get(level, "entityManager"), "saveAll");
         }
         System.exit(0);
+    }
+
+    private static Game open(Path folder) throws Exception {
+        Object settings = Nbt.read(Files.readAllBytes(folder.resolve("settings.nbt")));
+        Object level = Nbt.read(Files.readAllBytes(folder.resolve("level.nbt")));
+        return new Game(new World(settings, level, null, folder.resolve("datapacks"), folder, Map.of()));
     }
 
     private static void make(Object chunks, int most, String[] places) {

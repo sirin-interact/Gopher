@@ -31,6 +31,8 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MenuType;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.MapMeta;
 import org.bukkit.map.MapCanvas;
 import org.bukkit.map.MapCursor;
@@ -346,8 +348,46 @@ final class Rummage {
         player.getInventory().setItemInOffHand(item);
     }
 
+    /** The stacks of the official inventory are what is in its slots, so plugins change them in place. */
+    private void items(Object handle, Object inventory) throws ReflectiveOperationException {
+        PlayerInventory mine = player.getInventory();
+        mine.setItem(21, new ItemStack(Material.APPLE, 10));
+        Object apples = invoke(inventory, "getItem", 21);
+        invoke(apples, "shrink", 3);
+        expect("The number of apples in the slot", 7, invoke(invoke(inventory, "getItem", 21), "getCount"));
+        expect("The apples", new ItemStack(Material.APPLE, 7), mine.getItem(21));
+        expect("The apples taken", 2, invoke(invoke(inventory, "removeItem", 21, 2), "getCount"));
+        expect("The apples left", new ItemStack(Material.APPLE, 5), mine.getItem(21));
+        invoke(apples, "shrink", 1);
+        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "minecraft:give " + player.getName() + " apple");
+        expect("The apples after a command", true, mine.contains(Material.APPLE, 5));
+        expect("The first apples after a command", mine.getItem(21).getAmount(), invoke(invoke(inventory, "getItem", 21), "getCount"));
+        mine.setItem(21, new ItemStack(Material.BREAD, 4));
+        invoke(apples, "grow", 30);
+        expect("The bread", new ItemStack(Material.BREAD, 4), mine.getItem(21));
+        expectText("The bread in the slot", "4 minecraft:bread", invoke(inventory, "getItem", 21));
+        Object helmet = Class.forName("net.minecraft.world.entity.EquipmentSlot").getField("HEAD").get(null);
+        mine.setHelmet(new ItemStack(Material.IRON_HELMET));
+        invoke(invoke(handle, "getItemBySlot", helmet), "setDamageValue", 7);
+        expect("The damage of the helmet", 7, ((Damageable) mine.getHelmet().getItemMeta()).getDamage());
+        invoke(invoke(inventory, "getItem", 39), "shrink", 1);
+        expect("That the helmet is gone", true, mine.getHelmet() == null);
+
+        mine.setItem(22, new ItemStack(Material.CARROT, 10));
+        mine.setItem(23, new ItemStack(Material.POTATO, 10));
+        mine.setHelmet(new ItemStack(Material.PUMPKIN, 10));
+        invoke(invoke(inventory, "getItem", 22), "shrink", 4);
+        invoke(Class.forName(CRAFT + "inventory.CraftItemStack").getField("handle").get(mine.getItem(23)), "shrink", 4);
+        invoke(invoke(handle, "getItemBySlot", helmet), "shrink", 4);
+        System.gc(); // nobody has these stacks any more
+    }
+
     /** The player has had the map for a while. */
     void look() throws ReflectiveOperationException {
+        PlayerInventory mine = player.getInventory();
+        expect("The carrots", new ItemStack(Material.CARROT, 6), mine.getItem(22));
+        expect("The potatoes", new ItemStack(Material.POTATO, 6), mine.getItem(23));
+        expect("The pumpkins", new ItemStack(Material.PUMPKIN, 6), mine.getHelmet());
         expect("Whoever holds the map", Set.of(invoke(player, "getHandle")),
                 ((Map<?, ?>) fieldOf(fieldOf(map, "worldMap"), "carriedByPlayers")).keySet());
     }
@@ -371,6 +411,7 @@ final class Rummage {
         expectText("The slot", "5 minecraft:emerald", invoke(inventory, "getItem", player.getInventory().first(Material.EMERALD)));
         invoke(inventory, "setItem", 20, invoke(stacks, "asNMSCopy", new ItemStack(Material.COAL, 2)));
         expect("The other slot", new ItemStack(Material.COAL, 2), player.getInventory().getItem(20));
+        items(handle, inventory);
         expect("The name", player.getName(), invoke(invoke(player, "getProfile"), "name"));
         Object source = invoke(CRAFT + "command.VanillaCommandWrapper", "getListener", player);
         expect("Whoever runs a command", player, invoke(source, "getBukkitSender"));

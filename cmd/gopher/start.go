@@ -75,7 +75,7 @@ func start(line cli.Line) (code int, again bool) {
 	}()
 	var err error
 	if t.output, err = log.Open("logs", t.screen, t.screen.Colour()); err != nil {
-		fmt.Fprintf(t.screen, "gopher: %v\n", err)
+		fmt.Fprintf(t.screen, "gopher: %v%s\n", err, advice(err))
 		return exitFailed, false
 	}
 	defer t.output.Close()
@@ -92,7 +92,7 @@ func start(line cli.Line) (code int, again bool) {
 		t.logger.Warnf("%s", note)
 	}
 	if code, err = boot(line, &t); err != nil {
-		t.logger.Errorf("The server could not start: %v", err)
+		t.logger.Errorf("The server could not start: %v%s", err, advice(err))
 		code = exitFailed
 	}
 	if t.unread || code == exitFailed {
@@ -136,6 +136,9 @@ func boot(line cli.Line, t *terminal) (code int, err error) {
 		t.logger.Infof(eulaMessage)
 		t.unread = true
 		return exitOK, nil
+	}
+	if err := checkRights(levelDir(settings)); err != nil {
+		return 0, err
 	}
 	plugins, err := hasPlugins(line)
 	if err != nil {

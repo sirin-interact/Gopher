@@ -35,7 +35,9 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	tidy()
+	os.Exit(code)
 }
 
 // pretend answers like the JVM until the connection ends. What it does depends on the text in the request.
@@ -554,6 +556,25 @@ func TestJavaThatDoesNotStart(t *testing.T) {
 	}
 	if strings.Contains(said.String(), "less care") {
 		t.Errorf("the operator reads about a process that is gone: %s", &said)
+	}
+}
+
+func TestLastWordsAreNotAPlaceInTheCode(t *testing.T) {
+	for said, want := range map[string]string{
+		"":             "",
+		"one\ntwo\r\n": "two",
+		"Exception in thread \"main\" java.net.SocketException: Network is unreachable\n\tat a.B.c(B.java:1)\n\t... 3 more\n":                                                 "Exception in thread \"main\" java.net.SocketException: Network is unreachable",
+		"#\n# A fatal error has been detected by the Java Runtime Environment:\n#\n# An error report file with more information is saved as:\n# /srv/hs_err_pid1.log\n#\n#\n": "Java crashed, and its report is in /srv/hs_err_pid1.log",
+		"out of luck\n#\n":                           "out of luck",
+		"\tat a.B.c(B.java:1)\n\tat a.B.d(B.java:2)": "at a.B.c(B.java:1)",
+	} {
+		var last tail
+		if _, err := last.Write([]byte(said)); err != nil {
+			t.Fatal(err)
+		}
+		if got := last.last(); got != want {
+			t.Errorf("after %q it quotes %q, want %q", said, got, want)
+		}
 	}
 }
 

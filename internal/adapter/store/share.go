@@ -9,8 +9,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
-// Lock keeps other servers out of the world in dir until it is closed.
-func Lock(dir string) (io.Closer, error) {
+// Lock keeps other servers out of the world in dir until it is closed. It fails when the world has links that are not allowed.
+func Lock(dir string, links Links) (io.Closer, error) {
+	if err := links.check(dir); err != nil {
+		return nil, err
+	}
 	f, err := lockFolder(dir)
 	if err != nil {
 		return nil, err

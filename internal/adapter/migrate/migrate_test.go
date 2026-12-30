@@ -316,7 +316,7 @@ func TestWorldsThatAreRefused(t *testing.T) {
 		}, func(err error) bool { return strings.Contains(err.Error(), "before Minecraft 1.2") }},
 		"in use": {func(t *testing.T, o Options) {
 			oldBukkit(t, o.Dir, v1211)
-			l, err := store.Lock(o.Dir + "_nether")
+			l, err := store.Lock(o.Dir+"_nether", store.Links{})
 			must(t, err)
 			t.Cleanup(func() { _ = l.Close() })
 		}, func(err error) bool { return errors.Is(err, store.ErrLocked) }},
@@ -480,6 +480,7 @@ func TestKilledProcess(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts processes")
 	}
+	t.Parallel()
 	kills, rounds := 0, 20
 	if runtime.GOOS == "windows" {
 		rounds = 2 // files are slow there

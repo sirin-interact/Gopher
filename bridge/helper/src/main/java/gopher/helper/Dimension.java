@@ -53,6 +53,7 @@ final class Dimension implements Source {
         final int x;
         final int z;
         final Object position;
+        final Object number;
         final CompletableFuture<Finished> finished = new CompletableFuture<>();
         final long askedAt = System.currentTimeMillis() / 1000;
         boolean old;
@@ -62,6 +63,7 @@ final class Dimension implements Source {
             this.x = x;
             this.z = z;
             this.position = position;
+            number = call(position, Reflect.has(position.getClass(), "pack", 0) ? "pack" : "toLong");
         }
     }
 
@@ -82,6 +84,8 @@ final class Dimension implements Source {
     private final Map<Long, CompletableFuture<Object>> leaving = new ConcurrentHashMap<>();
     private final Map<Long, Wanted> wanted = new HashMap<>();
     private final Deque<Wanted> done = new ArrayDeque<>();
+    /** Released chunks that the game still has because of others. It would not make them again. */
+    private final Map<Long, Wanted> released = new HashMap<>();
 
     Dimension(Object level, Object registries, Object access, Path folder) {
         form = new ChunkForm(level, registries);
@@ -136,7 +140,7 @@ final class Dimension implements Source {
 
     /** An old chunk was finished in an earlier version, so the files of the world have it already. */
     CompletableFuture<Finished> request(int x, int z, boolean old) {
-        Wanted known = wanted.get(key(x, z));
+        Wanted known = wanted.getOrDefault(key(x, z), released.get(key(x, z)));
         if (known != null) {
             return known.finished;
         }
@@ -185,6 +189,7 @@ final class Dimension implements Source {
         }
         BooleanSupplier always = () -> true;
         call(chunks, "tick", always, false);
+        released.values().removeIf(chunk -> !isHeld(chunk));
         forgetPointsOfInterest();
     }
 
@@ -229,11 +234,20 @@ final class Dimension implements Source {
         return (Integer) call(map, "size");
     }
 
+    private boolean isHeld(Wanted chunk) {
+        return ((Map<?, ?>) get(map, "updatingChunkMap")).containsKey(chunk.number) || ((Map<?, ?>) get(map, "pendingUnloads")).containsKey(chunk.number);
+    }
+
+    /** Reports whether the game has let go of all chunks. It saves one only when nobody works on it or its neighbours any more. */
+    boolean isEmpty() {
+        return size() == 0 && ((Map<?, ?>) get(map, "pendingUnloads")).isEmpty();
+    }
+
     private void release(Wanted chunk) throws IOException {
         wanted.remove(key(chunk.x, chunk.z));
         if (!chunk.finished.isCompletedExceptionally()) {
-            String number = Reflect.has(chunk.position.getClass(), "pack", 0) ? "pack" : "toLong";
-            Object holder = call(map, "getUpdatingChunkIfPresent", call(chunk.position, number));
+            released.put(key(chunk.x, chunk.z), chunk);
+            Object holder = call(map, "getUpdatingChunkIfPresent", chunk.number);
             call(call(holder, "getLatestChunk"), "tryMarkSaved"); // in our files it would come back without its entities
             if (!chunk.old && world.saved(chunk.x, chunk.z) < chunk.askedAt) {
                 store(storage, chunk.position, chunk.finished.thenApplyAsync(form::unfinished, background)::join);
@@ -281,8 +295,14 @@ final class Dimension implements Source {
     public CompletableFuture<Object> load(Object storage, Object position) {
         CompletableFuture<Object> last = leaving.get(key(x(position), z(position)));
         return (last != null ? last : existing(position)).thenCompose(tag -> tag == null
-            ? Storage.own(storage, "loadAsync", position)
+            ? Storage.own(storage, "loadAsync", position).thenApply(Dimension::reopened)
             : CompletableFuture.completedFuture(Optional.of(tag)));
+    }
+
+    /** Our files have held finished chunks once, whose entities are lost. */
+    private static Object reopened(Object found) {
+        ((Optional<?>) found).ifPresent(Fixers::reopen);
+        return found;
     }
 
     @Override
@@ -314,6 +334,10 @@ final class Dimension implements Source {
         return CompletableFuture.supplyAsync(() -> {
             try {
                 Object packed = tag.get();
+                if (Fixers.wasFinished(packed)) { // which the game writes after us and without the entities
+                    content.complete(existing(position).join());
+                    return CompletableFuture.<Object>completedFuture(null);
+                }
                 Object kept = fresh && ALONE.contains(Fixers.status(packed)) ? null : packed;
                 content.complete(kept);
                 return Storage.own(storage, "store", position, (Supplier<?>) () -> kept);
