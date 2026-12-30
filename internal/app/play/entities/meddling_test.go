@@ -655,3 +655,33 @@ func TestPassengersThatAreMetOnTheWay(t *testing.T) {
 	check("whose vehicle was taken away")
 	equal(t, "the zombie still rides", rider.Vehicle, next.ID)
 }
+
+// rustler takes an animal away as soon as somebody ties one.
+type rustler struct {
+	abductor
+}
+
+func (x *rustler) Tying(e, holder *entity.Entity, _ *Player, _ bool) bool {
+	return x.heard(e) && x.heard(holder) && x.take()
+}
+
+func TestTakenAwayAsItIsTied(t *testing.T) {
+	for _, what := range []string{"the holder", "the next one"} {
+		x := &rustler{}
+		b := newMeadow(t, func(e *Env) { e.Listener = x })
+		x.b = b
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		to, _ := b.put("cow", 1.5, 64, 0.5)
+		led := make([]*entity.Entity, 3)
+		for i := range led {
+			led[i], _ = b.put("cow", 0.5, 64, 1.5)
+			b.Lead(led[i], p.Entity)
+		}
+		if x.victim = to; what == "the next one" {
+			x.victim = led[1]
+		}
+		b.hold(p, "lead", 1)
+		b.Interact(p, to, Touch{Sneaks: true})
+		equal(t, what+" is taken away: others hear of it afterwards", x.ghosts, 0)
+	}
+}
