@@ -191,3 +191,29 @@ func TestFilesThatDoNotWantEverybody(t *testing.T) {
 	SetFleeting(second, false)
 	equal(t, "chunks that follow somebody whom no file had", len(save(there, 1)), 0)
 }
+
+// TestFilesThatStayFull sends an animal into a chunk whose file is full for as long as anybody looks.
+func TestFilesThatStayFull(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.rooms[0].saved = map[registry.ID]int32{b.Types.ID("minecraft:cow"): 1}
+	b.put("cow", 0.5, 64, 0.5)
+	second, _ := b.put("cow", 20.5, 64, 0.5)
+	here, there := geom.ChunkPos{}, geom.ChunkPos{X: 1}
+	b.SaveChunk(b.level, there)
+	b.Move(second, Place{Level: b.level, Pos: geom.Vec3{X: 2.5, Y: 64, Z: 0.5}})
+	b.SaveChunk(b.level, there)
+	for i, want := range []int{1, 1, 0, 0} {
+		n := 0
+		b.Stale(func(_ int16, p geom.ChunkPos) {
+			if n++; p != here {
+				t.Errorf("%v follows", p)
+			}
+		}, nil)
+		if n != want {
+			t.Errorf("look %d: %d chunks follow, want %d", i, n, want)
+		}
+		if i == 1 {
+			equal(t, "cows in the full file", len(b.SaveChunk(b.level, here)), 1)
+		}
+	}
+}
