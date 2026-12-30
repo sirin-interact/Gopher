@@ -49,6 +49,7 @@ type Options struct {
 	Dimensions *nbt.Compound
 	// Upgrader converts players of older versions, who cannot join otherwise.
 	Upgrader port.Upgrader
+	Links    Links
 	Log      log.Logger
 }
 
@@ -225,6 +226,9 @@ func (l *Level) lock(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	if err := l.o.Links.check(dir); err != nil {
+		return err
+	}
 	f, err := lockFolder(dir)
 	if err != nil {
 		return err
@@ -275,6 +279,10 @@ func (l *Level) dimensions() (dims []*world.Dimension, seed int64, err error) {
 		return nil, 0, errors.New("the seed and the dimensions of the world are missing")
 	}
 	for name, v := range entries.All() {
+		if !HasFolder(key.Key(name)) {
+			l.o.Log.Errorf("The dimension %q stays closed, because its files would not be in a folder of their own", name)
+			continue
+		}
 		entry, _ := v.(*nbt.Compound)
 		d, err := l.dimension(key.Key(name), entry)
 		if err != nil && key.Key(name) == overworld {

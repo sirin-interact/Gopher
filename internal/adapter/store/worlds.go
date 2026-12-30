@@ -63,8 +63,7 @@ func sameFolder(a, b string) bool {
 }
 
 func (l layout) placeOf(w *port.NewWorld) (place, error) {
-	namespace, path := split(w.Key)
-	if !filepath.IsLocal(namespace) || !filepath.IsLocal(filepath.FromSlash(path)) || filepath.Clean(path) == "." {
+	if !HasFolder(w.Key) {
 		return place{}, fmt.Errorf("%s cannot have a folder", w.Key)
 	}
 	if !l.old || w.Key == nether || w.Key == end {
@@ -147,6 +146,9 @@ func (l *Level) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 		if former := l.layout.former(w.Name); former != "" && hasLevel(former) {
 			return nil, fmt.Errorf("the world in %s has to be taken over first", former)
 		}
+	}
+	if err := l.o.Links.check(at.folder); err != nil {
+		return nil, fmt.Errorf("open world %s: %w", at.folder, err)
 	}
 	l.layout.added.put(w.Key, at)
 	l.drafts.of = w.Key

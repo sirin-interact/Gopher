@@ -130,7 +130,7 @@ class HostTest {
                 () -> assertEquals(List.of("true", "false"), run.results("command")),
                 () -> assertEquals(List.of("true"), run.checks("stopping")),
                 () -> assertEquals(List.of("0"), run.results("threads")),
-                () -> assertTrue(run.logged("You do not have permission"), run::toString),
+                () -> assertEquals("false", run.results("as").get(1), "whether a player finds a command that is not for him"),
                 () -> assertTrue(run.logged("Could not pass event PlayerJoinEvent to PlainPlugin v1.0")),
                 () -> assertTrue(run.logged("[missing] org.bukkit.Server#getInitialEnabledPacks()Ljava/util/List; [PlainPlugin at")));
         checkTree(run.results("node"));

@@ -294,7 +294,7 @@ final class Terrain {
 
     private void save() throws IOException {
         long until = System.nanoTime() + CLOSING;
-        while (size() > 0 && System.nanoTime() < until) {
+        while (!dimensions.values().stream().allMatch(Dimension::isEmpty) && System.nanoTime() < until) {
             tick(true);
             if (!step()) {
                 LockSupport.parkNanos(this, PAUSE);

@@ -32,16 +32,39 @@ type edition struct {
 
 func (e edition) String() string { return e.data.Version.Name }
 
+// known are the editions, which are opened only once.
+var known struct {
+	sync.Mutex
+	all []edition
+	dir string // for as long as the tests run
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if known.dir != "" {
+		_ = os.RemoveAll(known.dir)
+	}
+	os.Exit(code)
+}
+
 // editions opens <version>/server.jar below GOPHER_MOJANG. GOPHER_CACHE may name a folder that keeps what is made of them.
-func editions(t *testing.T) (all []edition) {
+func editions(t *testing.T) []edition {
 	mojang := os.Getenv("GOPHER_MOJANG")
 	if mojang == "" {
 		t.Skip("GOPHER_MOJANG is not set")
 	}
+	known.Lock()
+	defer known.Unlock()
+	if known.all != nil {
+		return known.all
+	}
 	java, err := provision.FindJava(t.Context(), "")
 	must(t, err)
+	known.dir, err = os.MkdirTemp("", "")
+	must(t, err)
+	var all []edition
 	for _, version := range provision.Versions() {
-		server := t.TempDir()
+		server := filepath.Join(known.dir, version)
 		for from, to := range map[string]string{"server.jar": ".jar", "server_mappings.txt": "_mappings.txt"} {
 			if content, err := os.ReadFile(filepath.Join(mojang, version, from)); err == nil {
 				write(t, filepath.Join(server, "cache", "mojang_"+version+to), string(content))
@@ -57,6 +80,7 @@ func editions(t *testing.T) (all []edition) {
 		must(t, err)
 		all = append(all, edition{data, helper.Runtime{Java: java.Path, Major: java.Major, ClassPath: jars}})
 	}
+	known.all = all
 	return all
 }
 
@@ -99,6 +123,12 @@ func (e edition) open(t *testing.T, dir string, h *helper.Helper) *opened {
 		settings, err := w.level.Saved(nil, "minecraft:world_gen_settings")
 		must(t, err)
 		must(t, h.Open(helper.World{Dir: dir, Folder: w.level.Folder, Settings: settings, Level: w.info.Raw}))
+		t.Cleanup(func() {
+			dimensions, _ := settings.Compound("dimensions")
+			for name := range dimensions.All() {
+				h.Drop(key.Key(name))
+			}
+		})
 	}
 	w.chunks, err = anvil.New(anvil.Options{Data: e.data, Folder: w.level.Folder, Upgrader: upgrader})
 	must(t, err)
@@ -144,24 +174,28 @@ func toBukkit(t *testing.T, dir string, version registry.Version) {
 
 // TestRealWorlds converts worlds that the game itself has written to every newer version. It needs world/<version> below GOPHER_REFERENCE.
 func TestRealWorlds(t *testing.T) {
+	t.Parallel()
 	all, reference := editions(t), os.Getenv("GOPHER_REFERENCE")
 	if reference == "" {
 		t.Skip("GOPHER_REFERENCE is not set")
 	}
-	for i, from := range all {
-		for _, to := range all[i+1:] {
-			for _, layout := range slices.Sorted(maps.Keys(layouts)) {
-				t.Run(from.String()+" to "+to.String()+"/"+layout, func(t *testing.T) {
-					convertWorld(t, from, to, filepath.Join(reference, "world", from.String(), "universe", "world"), layout)
-				})
+	for i, to := range all[1:] {
+		t.Run(to.String(), func(t *testing.T) {
+			t.Parallel()
+			h := to.helper(t)
+			for _, from := range all[:i+1] {
+				for _, layout := range slices.Sorted(maps.Keys(layouts)) {
+					t.Run("from "+from.String()+"/"+layout, func(t *testing.T) {
+						convertWorld(t, h, from, to, filepath.Join(reference, "world", from.String(), "universe", "world"), layout)
+					})
+				}
 			}
-		}
+		})
 	}
 }
 
-func convertWorld(t *testing.T, from, to edition, original, layout string) {
+func convertWorld(t *testing.T, h *helper.Helper, from, to edition, original, layout string) {
 	dir := t.TempDir()
-	h := to.helper(t)
 	o := Options{Dir: filepath.Join(dir, "world"), Own: filepath.Join(dir, ".gopher"), Version: to.data.Version, Upgrader: h}
 	must(t, os.CopyFS(o.Dir, os.DirFS(original)))
 	layouts[layout](t, o.Dir, from.data.Version)
@@ -211,7 +245,11 @@ func compareChunks(t *testing.T, before, after *opened) {
 		p := geom.ChunkPos{X: i%32 - 16, Z: i/32 - 16}
 		a, _, err := before.chunks.Load(t.Context(), before.main, p)
 		must(t, err)
-		if a == nil || a.Status != world.Full {
+		if a == nil {
+			continue
+		}
+		if a.Status != world.Full {
+			a.Release()
 			continue
 		}
 		b, _, err := after.chunks.Load(t.Context(), after.main, p)
@@ -238,12 +276,14 @@ func compareChunks(t *testing.T, before, after *opened) {
 
 // TestRealChunksOfOldVersions converts a world with chunks that Minecraft 1.12 to 1.17 have made. It needs <version>/r.X.Z.mca below GOPHER_OLD_WORLDS.
 func TestRealChunksOfOldVersions(t *testing.T) {
+	t.Parallel()
 	old := os.Getenv("GOPHER_OLD_WORLDS")
 	if old == "" {
 		t.Skip("GOPHER_OLD_WORLDS is not set")
 	}
 	for _, to := range editions(t) {
 		t.Run(to.String(), func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			h := to.helper(t)
 			o := Options{Dir: filepath.Join(dir, "world"), Own: filepath.Join(dir, ".gopher"), Version: to.data.Version, Upgrader: h}

@@ -26,6 +26,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/rawpipe"
+	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
@@ -68,6 +69,7 @@ type site struct {
 	early      bool             // a plugin wants to change data before anybody uses it
 	helper     *helper.Helper   // nil until the data is there
 	guests     *migrate.Worlds  // those of plugins
+	allowed    store.Links      // in worlds
 	host       *pluginhost.Host // nil without plugins
 	flags      []string         // for its JVM
 	packets    *rawpipe.Hub     // nil without plugins
