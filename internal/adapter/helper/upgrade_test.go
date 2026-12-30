@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/adapter/anvil"
+	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -63,7 +65,7 @@ const oldPlayer = `{DataVersion:3700,Pos:[1.5d,80.0d,2.5d],Dimension:"minecraft:
 
 func TestRealPlayersAreUpgraded(t *testing.T) {
 	eachEdition(t, func(t *testing.T, e edition) {
-		h := e.helper(t, nil)
+		h := e.shared
 		data, err := h.Player(t.Context(), 3700, nbt.Encode(nil, "", snbt(t, oldPlayer)))
 		p := decoded(t, data, err)
 		if v, _ := p.Int32("DataVersion"); v != e.data.Version.Data {
@@ -87,7 +89,7 @@ const oldEntities = `{DataVersion:3955,Position:[I;3,4],Entities:[{id:"minecraft
 
 func TestRealEntitiesAreUpgraded(t *testing.T) {
 	eachEdition(t, func(t *testing.T, e edition) {
-		h := e.helper(t, nil)
+		h := e.shared
 		data, err := h.Entities(t.Context(), 3955, nbt.Encode(nil, "", snbt(t, oldEntities)))
 		c := decoded(t, data, err)
 		zombie := []any{"Entities", 0}
@@ -147,7 +149,7 @@ func TestRealFolderIsUpgraded(t *testing.T) {
 		writeSaved(t, filepath.Join(dir, "data", "scoreboard.dat"), snbt(t, `{DataVersion:3955,data:{Objectives:[{Name:"kills",CriteriaName:"dummy",DisplayName:'{"text":"Kills"}',
 			RenderType:"integer",display_auto_update:0b}],PlayerScores:[{Name:"Tester",Objective:"kills",Score:9,Locked:0b}],Teams:[],DisplaySlots:{sidebar:"kills"}}}`))
 		must(t, os.WriteFile(filepath.Join(dir, "data", "plugin.txt"), []byte("mine"), 0o644))
-		h := e.helper(t, nil)
+		h := e.shared
 		must(t, h.Folder(t.Context(), dir))
 		l := store.NewLevel(store.Options{Dir: dir, Data: e.data, Upgrader: h})
 		info, err := l.Open(t.Context())
@@ -184,7 +186,7 @@ func TestRealFolderIsUpgraded(t *testing.T) {
 
 func TestRealStatisticsAreUpgraded(t *testing.T) {
 	eachEdition(t, func(t *testing.T, e edition) {
-		h := e.helper(t, nil)
+		h := e.shared
 		for from, c := range map[int32][2]string{
 			1343: {`{"stat.jump":7,"stat.mineBlock.minecraft.stone":5,"achievement.openInventory":1}`, `"minecraft:jump":7 "minecraft:stone":5`},
 			3700: {`{"stats":{"minecraft:used":{"minecraft:scute":3},"myplugin:kind":{"a:b":4}},"DataVersion":3700}`, `"minecraft:turtle_scute":3 "a:b":4`},
@@ -248,7 +250,7 @@ func TestFinishedChunksNeverComeBackUnfinished(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(root, "*", "r.*.mca"))
 	must(t, err)
 	eachEdition(t, func(t *testing.T, e edition) {
-		h := e.helper(t, nil)
+		h := e.shared
 		d := dimension(t, e.data, "minecraft:overworld")
 		for _, file := range files {
 			dir := t.TempDir()
@@ -283,52 +285,74 @@ func TestOldChunksAreUpgradedLikeByTheGame(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(root, "*", "r.*.mca"))
 	must(t, err)
 	eachEdition(t, func(t *testing.T, e edition) {
-		for _, file := range files {
-			t.Run(filepath.Base(filepath.Dir(file)), func(t *testing.T) { e.upgradeChunks(t, file) })
+		h := e.helper(t, func(o *Options) { o.Threads = alone })
+		all := make([]*upgradedLand, len(files))
+		areas := make([]area, len(files))
+		for i, file := range files {
+			all[i] = e.upgradeLand(t, h, file)
+			areas[i] = area{e.blank(t), all[i].dim.Key, all[i].places}
+			e.place(t, levelIn(areas[i].dir), areas[i].dim, file)
+		}
+		e.play(t, alone, areas...)
+		for i, l := range all {
+			t.Run(filepath.Base(filepath.Dir(files[i])), func(t *testing.T) { e.compareUpgraded(t, e.chunks(t, levelIn(areas[i].dir), nil), l) })
 		}
 	})
 }
 
-func (e edition) upgradeChunks(t *testing.T, file string) {
-	const dim = key.Key("minecraft:overworld")
+type upgradedLand struct {
+	dim    *world.Dimension
+	places []geom.ChunkPos
+	chunks map[geom.ChunkPos]*world.Column
+}
+
+// upgradeLand has the helper upgrade the first chunks of a file, which it only knows for that time.
+func (e edition) upgradeLand(t *testing.T, h *Helper, file string) *upgradedLand {
+	t.Helper()
+	l := &upgradedLand{dim: dimension(t, e.data, "minecraft:overworld"), chunks: map[geom.ChunkPos]*world.Column{}}
 	dir := t.TempDir()
-	e.place(t, dir, dim, file)
-	h := e.helper(t, func(o *Options) { o.Threads = alone })
+	e.place(t, dir, l.dim.Key, file)
 	e.open(t, h, dir)
+	defer func() {
+		for _, name := range allDimensions {
+			h.Drop(name)
+		}
+	}()
 	saved := e.chunks(t, dir, h)
-	d := dimension(t, e.data, dim)
-	var places []geom.ChunkPos
-	upgraded := map[geom.ChunkPos]*world.Column{}
+	add := func(p geom.ChunkPos, c *world.Column) { l.places, l.chunks[p] = append(l.places, p), c }
 	for _, p := range finishedIn(t, file) {
-		if len(places) == number(t, "GOPHER_OLD_CHUNKS", 6) {
+		if len(l.places) == number(t, "GOPHER_OLD_CHUNKS", 6) {
 			break
 		}
-		c := load(t, saved, d, p)
+		c := load(t, saved, l.dim, p)
 		if c.Status != world.Full {
-			t.Fatalf("chunk %v is not finished any more", p)
+			t.Fatalf("%s: chunk %v is not finished any more", file, p)
 		}
-		places, upgraded[p] = append(places, p), c
+		add(p, c)
 	}
 	if p, ok := begunIn(t, file); ok {
-		if c := load(t, saved, d, p); c.Status != world.Partial || !c.Extra.Has("status") {
-			t.Fatalf("chunk %v is not only begun", p)
+		if c := load(t, saved, l.dim, p); c.Status != world.Partial || !c.Extra.Has("status") {
+			t.Fatalf("%s: chunk %v is not only begun", file, p)
 		}
-		c, _, err := h.Generate(t.Context(), d, p)
+		c, _, err := h.Generate(t.Context(), l.dim, p)
 		must(t, err)
-		places, upgraded[p] = append(places, p), c
+		add(p, c)
 	}
-	want := e.chunks(t, e.referenceIn(t, alone, dim, func(level string) { e.place(t, level, dim, file) }, places), nil)
+	return l
+}
+
+func (e edition) compareUpgraded(t *testing.T, want *anvil.Store, l *upgradedLand) {
 	var sum difference
-	for _, p := range places {
-		other := load(t, want, d, p)
-		for _, c := range []*world.Column{other, upgraded[p]} {
+	for _, p := range l.places {
+		other := load(t, want, l.dim, p)
+		for _, c := range []*world.Column{other, l.chunks[p]} {
 			c.Extra.Delete("LastUpdate")
 			c.Extra.Delete("blending_data") // the game completes it when it loads the chunk
 		}
-		sum.add(t, e, other, upgraded[p])
+		sum.add(t, e, other, l.chunks[p])
 	}
 	t.Logf("%+v", sum)
-	if len(places) == 0 || !sum.tolerable() {
+	if len(l.places) == 0 || !sum.tolerable() {
 		t.Error("not the same")
 	}
 }
@@ -426,56 +450,65 @@ func (e edition) words(c *world.Column) (blocks, biomes []string) {
 // TestNothingIsLostFromVersionToVersion has each version upgrade what the one before it has made and saved. The chunks that are only begun are
 // found again, otherwise the trees and ores of new ones would grow into those that are finished.
 func TestNothingIsLostFromVersionToVersion(t *testing.T) {
-	var before *edition
 	eachEdition(t, func(t *testing.T, e edition) {
-		old := before
-		before = &e
-		if old == nil {
+		all := provision.Versions()
+		i := slices.Index(all, e.version)
+		if i == 0 {
 			t.Skip("nothing is older")
 		}
-		dir, own := filepath.Join(t.TempDir(), "world"), t.TempDir()
-		for _, dim := range []key.Key{"minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"} {
-			must(t, os.RemoveAll(dir))
+		old := openEdition(t, os.Getenv("GOPHER_MOJANG"), all[i-1])
+		type made struct {
+			blocks, biomes, bodies []string
+			furniture              int
+		}
+		dir, own, chunks := filepath.Join(t.TempDir(), "world"), t.TempDir(), map[key.Key]map[geom.ChunkPos]*made{}
+		h := old.helper(t, func(o *Options) { o.Dir = own })
+		old.open(t, h, dir)
+		saved := old.store(t, dir, nil)
+		for _, dim := range allDimensions {
 			d := dimension(t, old.data, dim)
-			h := old.helper(t, func(o *Options) { o.Dir = own })
-			old.open(t, h, dir)
-			saved := old.store(t, dir, nil)
-			made := map[geom.ChunkPos][2][]string{}
-			furniture, animals := map[geom.ChunkPos]int{}, map[geom.ChunkPos][]string{}
+			chunks[dim] = map[geom.ChunkPos]*made{}
 			var images []*world.Image
 			for _, p := range square(5) {
 				p.X, p.Z = p.X-300, p.Z+100
 				c, entities, err := h.Generate(t.Context(), d, p)
 				must(t, err)
 				blocks, biomes := old.words(c)
-				made[p], furniture[p], animals[p] = [2][]string{blocks, biomes}, len(c.Entities), places(entities)
+				chunks[dim][p] = &made{blocks, biomes, places(entities), len(c.Entities)}
 				images = append(images, saved.Freeze(c, entities))
 				c.Release()
 			}
 			must(t, saved.Save(t.Context(), images))
-			must(t, saved.Close())
-			must(t, h.Close())
+		}
+		must(t, saved.Close())
+		must(t, h.Close())
 
-			was := filepath.Join(t.TempDir(), "was")
-			must(t, os.Rename(dir, was))
-			must(t, os.CopyFS(e.folder(dir, dim), os.DirFS(old.folder(was, dim))))
-			h = e.helper(t, func(o *Options) { o.Dir = own })
-			e.open(t, h, dir)
-			upgraded, d := e.store(t, dir, h), dimension(t, e.data, dim)
-			for p, want := range made {
+		was := filepath.Join(t.TempDir(), "was")
+		must(t, os.Rename(dir, was))
+		for _, dim := range allDimensions {
+			must(t, os.CopyFS(filepath.Join(e.folder(dir, dim), "region"), os.DirFS(filepath.Join(old.folder(was, dim), "region"))))
+			if _, err := os.Stat(filepath.Join(old.folder(was, dim), "entities")); err == nil {
+				must(t, os.CopyFS(filepath.Join(e.folder(dir, dim), "entities"), os.DirFS(filepath.Join(old.folder(was, dim), "entities"))))
+			}
+		}
+		h = e.helper(t, func(o *Options) { o.Dir = own })
+		e.open(t, h, dir)
+		upgraded := e.store(t, dir, h)
+		for _, dim := range allDimensions {
+			d := dimension(t, e.data, dim)
+			for p, want := range chunks[dim] {
 				c, entities, err := upgraded.Load(t.Context(), d, p)
 				must(t, err)
 				blocks, biomes := e.words(c)
 				if old.data.BiomeSize != e.data.BiomeSize {
-					want[1] = biomes // finer ones follow the seed at the borders
+					want.biomes = biomes // finer ones follow the seed at the borders
 				}
-				if c.Status != world.Full || !slices.Equal(blocks, want[0]) || !slices.Equal(biomes, want[1]) || len(c.Entities) != furniture[p] || !slices.Equal(places(entities), animals[p]) {
+				if c.Status != world.Full || !slices.Equal(blocks, want.blocks) || !slices.Equal(biomes, want.biomes) || len(c.Entities) != want.furniture || !slices.Equal(places(entities), want.bodies) {
 					t.Errorf("%s: chunk %v is not the same after %s", dim, p, old.version)
 				}
 				c.Release()
 			}
-			must(t, upgraded.Close())
-			must(t, h.Close())
 		}
+		must(t, upgraded.Close())
 	})
 }
