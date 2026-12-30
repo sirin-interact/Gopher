@@ -24,7 +24,7 @@ func pets() batch {
 
 const (
 	petRed      = 14   // color of a new collar
-	petMeal     = 2    // health for each point of nutrition
+	petLastMeal = 4671 // last version in which the last piece of a stack heals as one point of nutrition
 	petTrouble  = 12.0 // blocks to an owner who has just been hurt
 	petLooks    = 20   // ticks between two looks for those it fears
 	petStrayAge = 2400 // ticks until one that belongs to nobody may go away
@@ -155,7 +155,7 @@ func (x *Pet) save(c *nbt.Compound) {
 // show makes a pet look as if it sits when it does so because of an order, or by itself.
 func (x *Pet) show(s *Entities, e *entity.Entity, byItself bool) {
 	x.Tame.show(s, e)
-	if sits := x.Sits && x.down || byItself; sits != x.Sits {
+	if sits := (x.Sits || x.alone) && x.down || byItself; sits != (x.shown&sitting != 0) {
 		x.shown ^= sitting
 		s.mark(e, "TamableAnimal", "DATA_FLAGS_ID", x.shown)
 	}
@@ -246,6 +246,17 @@ func petFollows(rank int8, pace, near, far float64) goal {
 	return petWhen(follows(rank, pace, near, far), func(t *thought) bool { return t.w.room.leads[t.e.ID] == nil })
 }
 
+// petPanics is panics for those that would rather be with their owner when that is far away.
+func petPanics(rank int8, pace float64) goal {
+	g := panics(rank, pace)
+	g.run = func(t *thought) {
+		if o := t.leader(); o != nil && o.Body.OnGround && !petNear(o.Body.Pos, t.b.Pos, teleportsFrom) && t.w.room.leads[t.e.ID] == nil {
+			t.rejoins(o)
+		}
+	}
+	return g
+}
+
 // petShuns is shuns for some types and only those of them that it fears.
 func petShuns(rank int8, reach, slow, fast float64, kinds *[]registry.ID, fears func(t *thought, o *entity.Entity) bool) goal {
 	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
@@ -271,17 +282,21 @@ func petShuns(rank int8, reach, slow, fast float64, kinds *[]registry.ID, fears 
 	}, end: halts}
 }
 
-// petHeeds takes over what somebody else has set in the flags of a pet since they were shown.
+// petHeeds takes over what somebody else has set in the flags of a pet since they were shown, and notices when its owner is gone.
 func petHeeds(t *thought) {
-	if x := petOf(t.m); t.e.Flag(x.finds.flags, sitting) != (x.shown&sitting != 0) {
+	x := petOf(t.m)
+	if t.e.Flag(x.finds.flags, sitting) != (x.shown&sitting != 0) {
 		t.plan(deed{do: petAdopts})
+		return
 	}
+	x.minds(t)
 }
 
 func petAdopts(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := petOf(m)
-	x.Sits = e.Flag(x.finds.flags, sitting)
-	x.down = x.Sits
+	if now := e.Flag(x.finds.flags, sitting); now != (x.shown&sitting != 0) {
+		x.Sits, x.down = now, now
+	}
 	m.Nature.show(s, e)
 }
 
@@ -323,12 +338,16 @@ func (s *Entities) petScraps(st item.Stack) item.Stack {
 	return item.Stack{}
 }
 
-// petHeals feeds a pet that is not well. points is what it gets back.
+// petHeals feeds a pet that is not well. points is what it gets back for each point of nutrition.
 func (s *Entities) petHeals(c *click, points float32) bool {
+	last := c.st.Count == 1 && c.p.Mode != Creative
 	if !c.m.kind.eats(c.st) || c.m.Health >= float32(c.m.Value(s.known.maxHealth)) || !s.petEats(c) {
 		return false
 	}
 	s.munches(c.e, c.m)
+	if food := s.compoundPart(c.st, foodPart); food != nil && !(last && s.data.Version.Data <= petLastMeal) {
+		points *= float32(number(food, "nutrition", 0))
+	}
 	s.Heal(c.e, points, Eating)
 	return true
 }

@@ -6,18 +6,25 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-const biomes = "minecraft:worldgen/biome"
+const (
+	biomes     = "minecraft:worldgen/biome"
+	structures = "minecraft:worldgen/structure"
+)
 
 // variant is one look of a species and where it is at home.
 type variant struct {
 	name     key.Key
 	priority int
 	biomes   []registry.ID // sorted, nil for all of them
+	within   []registry.ID // structures, in the same way
+	moon     []float64     // how much of the moon has to be visible at least and at most, nil for any
 }
 
 // breed holds what a new animal of a type can look like.
@@ -69,8 +76,10 @@ func (s *Entities) readVariant(species string, name key.Key) ([]variant, error) 
 		Conditions []struct {
 			Priority  int
 			Condition struct {
-				Type   string
-				Biomes json.RawMessage
+				Type       string
+				Biomes     json.RawMessage
+				Structures json.RawMessage
+				Range      json.RawMessage
 			}
 		} `json:"spawn_conditions"`
 	}
@@ -83,7 +92,11 @@ func (s *Entities) readVariant(species string, name key.Key) ([]variant, error) 
 		switch canonical(c.Condition.Type) {
 		case "":
 		case "minecraft:biome":
-			v.biomes = s.biomesIn(c.Condition.Biomes)
+			v.biomes = s.namedIn(biomes, c.Condition.Biomes)
+		case "minecraft:structure":
+			v.within = s.namedIn(structures, c.Condition.Structures)
+		case "minecraft:moon_brightness":
+			v.moon = rangeIn(c.Condition.Range)
 		default:
 			continue
 		}
@@ -92,8 +105,21 @@ func (s *Entities) readVariant(species string, name key.Key) ([]variant, error) 
 	return list, nil
 }
 
-// biomesIn reads a tag, a name or a list of names. The result is never nil.
-func (s *Entities) biomesIn(raw json.RawMessage) []registry.ID {
+// rangeIn reads a share: one number, or the least and the most, of which either may be missing.
+func rangeIn(raw json.RawMessage) []float64 {
+	var exact float64
+	if json.Unmarshal(raw, &exact) == nil {
+		return []float64{exact, exact}
+	}
+	limits := struct{ Min, Max float64 }{Max: 1}
+	if json.Unmarshal(raw, &limits) != nil {
+		return []float64{1, 0} // nothing fits
+	}
+	return []float64{limits.Min, limits.Max}
+}
+
+// namedIn reads a tag, a name or a list of names of a registry. The result is never nil.
+func (s *Entities) namedIn(reg key.Key, raw json.RawMessage) []registry.ID {
 	var one string
 	var names []string
 	if json.Unmarshal(raw, &one) == nil {
@@ -104,8 +130,8 @@ func (s *Entities) biomesIn(raw json.RawMessage) []registry.ID {
 	list := []registry.ID{}
 	for _, n := range names {
 		if tag, ok := strings.CutPrefix(n, "#"); ok {
-			list = append(list, s.data.TagsOf(biomes)[canonical(tag)]...)
-		} else if id := s.data.ID(biomes, canonical(n)); id != registry.None {
+			list = append(list, s.data.TagsOf(reg)[canonical(tag)]...)
+		} else if id := s.data.ID(reg, canonical(n)); id != registry.None {
 			list = append(list, id)
 		}
 	}
@@ -113,8 +139,8 @@ func (s *Entities) biomesIn(raw json.RawMessage) []registry.ID {
 	return list
 }
 
-// pickBreed gives a new animal a look that belongs to the biome, and a voice.
-func (s *Entities) pickBreed(kind, biome registry.ID, into *nbt.Compound) {
+// pickBreed gives a new animal a look that belongs to the biome and the place, and a voice.
+func (s *Entities) pickBreed(kind, biome registry.ID, l *tick.Level, at geom.BlockPos, into *nbt.Compound) {
 	b := s.breeds[kind]
 	if b == nil {
 		return
@@ -122,7 +148,10 @@ func (s *Entities) pickBreed(kind, biome registry.ID, into *nbt.Compound) {
 	best, count := key.Key(""), int32(0)
 	top := 0
 	for _, v := range b.looks {
-		if v.biomes != nil && !contains(v.biomes, biome) || count > 0 && v.priority < top {
+		if count > 0 && v.priority < top || v.biomes != nil && !contains(v.biomes, biome) || v.within != nil && !s.within(l, at, v.within) {
+			continue
+		}
+		if v.moon != nil && (s.rooms[l.Index].moon < v.moon[0] || s.rooms[l.Index].moon > v.moon[1]) {
 			continue
 		}
 		if v.priority > top {
