@@ -212,6 +212,21 @@ final class DataChecks {
         same(before, loaded.store());
     }
 
+    public static void defaultAttributesFollowTheEntityAndAttributeKeys() {
+        NamespacedKey missing = new NamespacedKey("test", "not_an_entity");
+        same(null, AttributeValues.usual(missing, Attribute.MAX_HEALTH));
+        holds(!AttributeValues.hasDefaults(missing), "unknown type");
+        Check.needsPack();
+        NamespacedKey player = new NamespacedKey("minecraft", "player");
+        holds(AttributeValues.hasDefaults(player), "player defaults");
+        same(20.0, AttributeValues.usual(player, Attribute.MAX_HEALTH));
+        same(1.0, AttributeValues.usual(NamespacedKey.minecraft("player"), Attribute.ATTACK_DAMAGE));
+        var defaults = AttributeValues.defaults(player);
+        same(20.0, defaults.getAttribute(Attribute.MAX_HEALTH).getBaseValue());
+        fails(UnsupportedOperationException.class, () -> defaults.getAttribute(Attribute.MAX_HEALTH).setBaseValue(3));
+        same(20.0, AttributeValues.usual(player, Attribute.MAX_HEALTH));
+    }
+
     public static void attributesAreCalculatedLikeInTheGame() {
         List<HostAttribute> changes = new ArrayList<>();
         HostAttribute instance = AttributeValues.of(Attribute.ARMOR, 4, changes::add);
