@@ -247,6 +247,7 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
     private void greet(Player player) {
         Insides.carried(player, 0);
         Insides.level(player);
+        Insides.invoke(Insides.handle(player.getWorld()), "players");
         player.setMetadata("sceptic", new FixedMetadataValue(this, 1));
         player.addAttachment(this, "sceptic.guest", true);
         BossBar bar = Bukkit.createBossBar("Welcome", BarColor.RED, BarStyle.SOLID);

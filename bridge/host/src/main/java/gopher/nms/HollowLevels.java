@@ -75,6 +75,11 @@ final class HollowLevels {
         return known.players;
     }
 
+    /** Nobody may stay in memory because somebody has asked for all players once. */
+    void playerLeft() {
+        crowds.clear();
+    }
+
     /** Those who draw a map ask for every block. What plugins do to it lasts until the next tick. */
     Object border(World world) {
         int now = Live.tick();
