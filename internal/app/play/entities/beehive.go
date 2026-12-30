@@ -25,6 +25,7 @@ const (
 	beeDoor    = 2.0  // blocks from which it gets into a hive
 	beeResting = 200  // ticks between two searches for a hive
 	beeLost    = 2400 // ticks on its way home before it looks for another one
+	beeRefused = 400  // ticks until it tries again when somebody did not want it to go in
 	beeShuns   = 3    // hives without room or a way that it remembers
 )
 
@@ -60,6 +61,10 @@ func beeGoesIn(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x, l := m.Nature.(*Bee), s.Level(e)
 	home, ok := s.feeling.(hives)
 	if !ok || e.Vehicle != 0 || len(e.Riders) > 0 || s.roomOf(e).leadOf(e) != nil {
+		return
+	}
+	if r := s.roomOf(e); !s.env.Listener.Hiding(e, x.Hive) || !s.still(r, e, m) {
+		x.Barred = beeRefused
 		return
 	}
 	stays := int32(beeSleeps)

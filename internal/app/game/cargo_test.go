@@ -64,6 +64,7 @@ func (g *Game) sum(name key.Key) (n int32) {
 // game and go to another world while its window is open. No item is lost or doubled.
 func TestClicksIntoVehicles(t *testing.T) {
 	r := start(t, newDisk(testData()), nil)
+	r.must("tick rate 100") // not more, because what lies on the ground vanishes after 6000 ticks
 	names := []string{"Alice", "Bob", "Carol"}
 	var players []*client
 	for _, name := range names {

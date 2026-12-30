@@ -203,6 +203,7 @@ func fight(r *running, alice, bob bot) {
 	r.command("minecraft:kill Alice")
 	alice.until("death", func() bool { return alice.Health() == 0 })
 	alice.until("a new life", func() bool { return alice.Health() == 20 })
+	alice.must("come back", alice.Ready(soon(r.T)))
 }
 
 // TestFightsWithPlugins repeats the fight in a server with the plugins of the gate and one that tells what it sees.

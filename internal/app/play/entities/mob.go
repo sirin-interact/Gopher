@@ -44,6 +44,7 @@ type Mob struct {
 	ground entity.Contact // of the last move
 	grip   geom.Vec3      // of the blocks it was in
 	landed int32          // ticks until it can jump again
+	hopped bool           // from the ground, and nobody has been asked yet
 	clings bool           // to a wall
 	deeds  []deed
 	work   func(*tick.Tick) // carries out the deeds

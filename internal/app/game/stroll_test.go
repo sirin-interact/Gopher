@@ -30,7 +30,6 @@ type trace struct {
 // strolled lets some players do the same at random every time, and returns where that led.
 func strolled(t *testing.T, followed bool, seed uint64) (list []trace) {
 	d := newDisk(testData())
-	d.haste = 5
 	var r *rig
 	if change := func(o *Options) { o.Sessions = session.Settings{Max: 20, View: 3, Simulation: 2} }; followed {
 		h := &host{own: "greet"}
@@ -39,6 +38,7 @@ func strolled(t *testing.T, followed bool, seed uint64) (list []trace) {
 	} else {
 		r = start(t, d, change)
 	}
+	r.must("tick rate 1000")
 	dice := rand.New(rand.NewPCG(seed, 1))
 	r.do(func() {
 		l := r.main().level

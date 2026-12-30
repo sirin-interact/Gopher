@@ -460,6 +460,7 @@ func TestGeneratorsThatTheSettingsName(t *testing.T) {
 // TestWorldsLeaveNothingBehind makes and unloads the same worlds again and again, with chunks, bodies and tickets in them.
 func TestWorldsLeaveNothingBehind(t *testing.T) {
 	r, _ := startWithAtlas(t)
+	r.must("tick rate 1000")
 	round := func() {
 		t.Helper()
 		l := r.create(arena(stoneFloor))

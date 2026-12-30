@@ -197,11 +197,14 @@ func (s *Entities) Leap(p *Player, charge int32) bool {
 	if v == nil || m.kind.rides.leaps == nil || v.Age < x.rested || !v.Body.OnGround && m.fluids.Water <= 0 {
 		return false
 	}
-	x.aloft = 0
 	share := 1.0
 	if charge = min(max(charge, 0), fullCharge); charge < chargeFull {
 		share = leastCharge + leastCharge*float64(charge)/chargeFull
 	}
+	if !s.env.Listener.Vaulting(v, float32(share)) || !s.still(s.roomOf(v), v, m) {
+		return false
+	}
+	x.aloft = 0
 	m.kind.rides.leaps(s, v, m, x, share)
 	return true
 }

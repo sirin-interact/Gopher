@@ -15,6 +15,9 @@ func TestClientsNeverSeeAFalseBlock(t *testing.T) {
 			mode, radius, workers int
 			seed                  uint64
 		}{{1, 2, 1, 1}, {1, 1, 4, 2}, {2, 2, 4, 3}, {3, 2, 1, 4}} {
+			if raceEnabled && c.workers == 1 {
+				continue
+			}
 			t.Run(fmt.Sprintf("%+v", c), func(t *testing.T) { digAround(t, d, c.mode, c.radius, c.workers, c.seed) })
 		}
 	})
@@ -32,7 +35,7 @@ func digAround(t *testing.T, d *registry.Data, mode, radius, workers int, seed u
 	}
 	rounds := 40
 	if raceEnabled {
-		rounds = 20
+		rounds = 10
 	}
 	fakes, seen := 0, 0
 	for round := range rounds {

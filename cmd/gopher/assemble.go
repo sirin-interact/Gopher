@@ -103,6 +103,12 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 	var asked *net.UDPConn
 	return &server.Game{
 		Boot: boot, Levels: levels, Worlds: worlds, Players: players,
+		Waits: func() string {
+			if s.helper != nil && s.helper.Writes() {
+				return "Minecraft's own code, which writes the land that it has begun"
+			}
+			return ""
+		},
 		Listen: func(ctx context.Context) error {
 			if s.chatKeys != nil {
 				s.chatKeys.Await(ctx)

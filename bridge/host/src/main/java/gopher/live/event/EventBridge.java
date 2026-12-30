@@ -17,7 +17,7 @@ import org.bukkit.event.HandlerList;
 
 /** Turns events of the core into those of the API, and what the handlers have changed into the answer. */
 public final class EventBridge {
-    private static final int MOST_EVENTS = 512;
+    private static final int MOST_EVENTS = 1024;
 
     private final Consumer<Event>[] handlers;
     private Subscriptions subscriptions;
@@ -49,6 +49,8 @@ public final class EventBridge {
         DataEvents.register(this);
         WindowEvents.register(this);
         DoingEvents.register(this);
+        MobEvents.register(this);
+        RaidEvents.register(this);
     }
 
     /** Names the events of the API that a listener may be registered for to get this one of the core. */

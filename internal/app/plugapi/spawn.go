@@ -172,7 +172,9 @@ func (o ops) EntityTarget(id, target int32) error {
 			return err
 		}
 	}
-	o.api.game.Entities.SetTarget(e, victim, entities.AimByPlugin)
+	if x := o.api.game.Encounters; x == nil || !x.SetPrey(e, 0, victim) {
+		o.api.game.Entities.SetTarget(e, victim, entities.AimByPlugin)
+	}
 	return nil
 }
 

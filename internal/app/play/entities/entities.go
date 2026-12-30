@@ -194,6 +194,7 @@ type Entities struct {
 	hangings  hangings
 	stands    stands
 	workers   []worker
+	scout     worker // of the tick goroutine
 	turns     int32  // of the beings that look for a way
 	clock     uint64 // ticks since the start
 	rand      *rand.Rand

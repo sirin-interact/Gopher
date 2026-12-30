@@ -77,13 +77,12 @@ func (b *lab) hurts(e, by *entity.Entity, damage float32) {
 	b.Hurt(e, Source{Type: b.Damage(name).Type, By: by, Direct: by}, damage)
 }
 
-// petPicky refuses one thing: what a being hunts of its own accord, or the new color of a sheep.
+// petPicky refuses what a being hunts of its own accord.
 type petPicky struct{ Quiet }
 
 func (petPicky) Targeting(_ *entity.Entity, to **entity.Entity, why Aim) bool {
 	return *to == nil || why != AtPrey
 }
-func (petPicky) Dyeing(*entity.Entity, *Player, *uint8) bool { return false }
 
 // petMeddler does something in the middle of what happens.
 type petMeddler struct {
@@ -291,7 +290,6 @@ func TestCollars(t *testing.T) {
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
 		other, _ := b.join("Bert", 1.5, 64, -0.5)
 		late := b.has("minecraft:frostbite")
-		b.env.Listener = petPicky{} // Dyeing is about sheep only
 		for class, kind := range map[string]string{"Wolf": "wolf", "Cat": "cat"} {
 			e, _, pet := b.own(p, kind, 1.5, 0.5)
 			equal(t, "color at first", b.metaOf(e, class, "DATA_COLLAR_COLOR"), any(int32(petRed)))

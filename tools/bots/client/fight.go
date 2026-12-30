@@ -157,12 +157,15 @@ func (b *Bot) Riding() int32 {
 }
 
 // OpenVehicle opens what the vehicle carries that the bot rides on.
-func (b *Bot) OpenVehicle() error { return b.order("OPEN_INVENTORY") }
+func (b *Bot) OpenVehicle() error { return b.order("OPEN_INVENTORY", 0) }
 
 // Glide spreads the wings of a bot that falls.
-func (b *Bot) Glide() error { return b.order("START_FALL_FLYING") }
+func (b *Bot) Glide() error { return b.order("START_FALL_FLYING", 0) }
 
-func (b *Bot) order(name string) error {
+// Leap lets the horse jump that the bot rides on. charge is from 0 to 100.
+func (b *Bot) Leap(charge int32) error { return b.order("START_RIDING_JUMP", charge) }
+
+func (b *Bot) order(name string, data int32) error {
 	return b.act(func() error {
 		n := slices.Index(b.game.data.Enums["ServerboundPlayerCommandPacket$Action"], name)
 		if n < 0 {
@@ -171,14 +174,14 @@ func (b *Bot) order(name string) error {
 		b.send("player_command", func(w *wire.Writer) {
 			w.VarInt(0) // the server knows who asks
 			w.VarInt(int32(n))
-			w.VarInt(0)
+			w.VarInt(data)
 		})
 		return nil
 	})
 }
 
 // WakeUp leaves the bed.
-func (b *Bot) WakeUp() error { return b.order("STOP_SLEEPING") }
+func (b *Bot) WakeUp() error { return b.order("STOP_SLEEPING", 0) }
 
 // Drop throws away one of the held items, or all of them.
 func (b *Bot) Drop(all bool) error {

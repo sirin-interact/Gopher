@@ -1,0 +1,7 @@
+name: RangerPlugin
+version: "1.0"
+main: ranger.RangerPlugin
+api-version: "1.21"
+commands:
+  ranger:
+    description: Refuses events and looks after mobs

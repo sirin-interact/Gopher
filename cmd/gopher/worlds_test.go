@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -210,7 +211,9 @@ func TestLandOfAPluginsDatapack(t *testing.T) {
 		alice.must("arrive", alice.Ready(soon(t)))
 		r.command("execute in mine:clear run tp Alice 8.5 20 8.5")
 		alice.until("the clear land", func() bool { return alice.World() == "mine:clear" })
-		alice.must("arrive there", alice.Ready(soon(t)))
+		ctx, cancel := context.WithTimeout(t.Context(), landLimit)
+		defer cancel()
+		alice.must("arrive there", alice.Ready(ctx)) // a chunk is ten times as high as usual there
 		alice.until("land", func() bool {
 			deep, there := alice.Block(geom.BlockPos{X: 8, Y: -2000, Z: 8})
 			return there && deep != 0

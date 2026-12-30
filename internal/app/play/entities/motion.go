@@ -113,7 +113,7 @@ func moved(e *entity.Entity) tick.Intent {
 
 func (s *Entities) applyMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) bool {
 	e := l.Ents.ByID(in.Entity)
-	if s.hears&(Moves|Breaths) != 0 || entity.ChunkAt(e.Body.Pos) != entity.ChunkAt(e.Next.Pos) {
+	if s.hears&(Moves|Breaths|Hops) != 0 || entity.ChunkAt(e.Body.Pos) != entity.ChunkAt(e.Next.Pos) {
 		return false
 	}
 	s.settle(e)
@@ -129,6 +129,11 @@ func (s *Entities) commitMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
 			if s.setAir(e, &m.Living, air); !alive(e) {
 				return
 			}
+		}
+	}
+	if s.hears&Hops != 0 {
+		if s.askHop(e); !alive(e) || s.Level(e) != l {
+			return
 		}
 	}
 	if s.hears&Moves != 0 {
