@@ -61,6 +61,8 @@ var olderOut = []struct {
 	{774, 776, "move_entity_rot [hand]", "move_entity_rot", &out.EntityMove{ID: 300, Rot: geom.Rot{Yaw: 90, Pitch: -9.84375}, HasRot: true}, "ac0240f900"},
 	{774, 776, "animate [swing main hand]", "animate", &out.Animation{ID: 300, Code: out.SwingMain}, "ac0200"},
 	{774, 776, "animate [swing off hand]", "animate", &out.Animation{ID: 300, Code: out.SwingOff}, "ac0203"},
+	{774, 776, "", "animate", &out.ArmSwing{ID: 300, Kind: 2, Ticks: 9}, "ac0200"},
+	{774, 776, "", "animate", &out.ArmSwing{ID: 300, Off: true, Kind: 2, Ticks: 9}, "ac0203"},
 	{774, 776, "animate [wake up]", "animate", &out.Animation{ID: 300, Code: out.WakeUp}, "ac0202"},
 	{774, 776, "animate [critical hit]", "animate", &out.Animation{ID: 300, Code: out.CriticalHit}, "ac0204"},
 	{774, 776, "animate [magic critical hit]", "animate", &out.Animation{ID: 300, Code: out.MagicCriticalHit}, "ac0205"},

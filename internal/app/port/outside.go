@@ -124,6 +124,11 @@ type Painter interface {
 
 var ErrUnsaved = errors.New("a chunk is missing")
 
+// ErrWritten is what the game has against the definition of a Painting.
+type ErrWritten string
+
+func (e ErrWritten) Error() string { return string(e) }
+
 type PaintingKind uint8
 
 const (
@@ -137,6 +142,9 @@ type Painting struct {
 	Name key.Key // of the feature, structure or pool
 	At   geom.BlockPos
 	Seed int64
+
+	// Only for features since 26.3 that have no name.
+	Written *nbt.Compound
 
 	// Only for jigsaws: the name of the one to start with, how many pieces follow each other, and whether jigsaw blocks stay.
 	Target key.Key

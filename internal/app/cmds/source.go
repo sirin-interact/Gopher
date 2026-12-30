@@ -56,6 +56,7 @@ type Source struct {
 	forked bool             // one of any number that run the line, so that failures are not told
 	wants  []func(ok bool, result int)
 	frame  *frame // the function the line is in
+	trace  *trace // gets the answers, nil for the sender
 }
 
 // Name is who runs the line.
@@ -67,7 +68,11 @@ func (s *Source) Name() text.Text {
 }
 
 func (s *Source) Send(t text.Text) {
-	if !s.mute && !s.Sullen {
+	switch {
+	case s.mute:
+	case s.trace != nil:
+		s.trace.message(t)
+	case !s.Sullen:
 		s.Sender.Send(t)
 	}
 }
@@ -161,7 +166,7 @@ const (
 
 // answer replies to the source only.
 func (c *Commands) answer(src *Source, key string, args ...any) {
-	if !src.mute && (src.typist == nil && !src.Machine || c.rule(src, feedbackRule)) {
+	if !src.mute && (src.trace != nil || src.typist == nil && !src.Machine || c.rule(src, feedbackRule)) {
 		c.send(src, command.Translate(key, args...))
 	}
 }

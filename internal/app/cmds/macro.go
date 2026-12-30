@@ -138,7 +138,7 @@ func (c *Commands) prepare(f *function, args *nbt.Compound) ([]funcLine, error) 
 			return nil, errVoid
 		}
 		if l.stages = stages; err != nil {
-			return refuse(command.Translate("commands.function.error.parse", f.name, filled, faultText(err)))
+			return refuse(command.Translate("commands.function.error.parse", f.name, filled, c.spelled(err)))
 		}
 		total += size + read
 	}
