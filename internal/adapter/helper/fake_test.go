@@ -557,6 +557,23 @@ func TestJavaThatDoesNotStart(t *testing.T) {
 	}
 }
 
+func TestLastWordsAreNotAPlaceInTheCode(t *testing.T) {
+	for said, want := range map[string]string{
+		"":             "",
+		"one\ntwo\r\n": "two",
+		"Exception in thread \"main\" java.net.SocketException: Network is unreachable\n\tat a.B.c(B.java:1)\n\t... 3 more\n": "Exception in thread \"main\" java.net.SocketException: Network is unreachable",
+		"\tat a.B.c(B.java:1)\n\tat a.B.d(B.java:2)": "at a.B.c(B.java:1)",
+	} {
+		var last tail
+		if _, err := last.Write([]byte(said)); err != nil {
+			t.Fatal(err)
+		}
+		if got := last.last(); got != want {
+			t.Errorf("after %q it quotes %q, want %q", said, got, want)
+		}
+	}
+}
+
 func TestOwnerKnowsWhatRuns(t *testing.T) {
 	var log []bool
 	var mu sync.Mutex

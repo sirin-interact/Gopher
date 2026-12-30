@@ -367,10 +367,15 @@ func (t *tail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// last returns the last line, which says why the JVM ended when it ended by itself.
+// last returns the last line, which says why the JVM ended when it ended by itself. The places below an exception say nothing to operators.
 func (t *tail) last() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	text := strings.TrimSpace(string(t.kept))
-	return strings.ToValidUTF8(text[strings.LastIndexByte(text, '\n')+1:], "")
+	line := text[strings.LastIndexByte(text, '\n')+1:]
+	for above := text; strings.HasPrefix(line, "\t"); {
+		above = above[:max(strings.LastIndexByte(above, '\n'), 0)]
+		line = above[strings.LastIndexByte(above, '\n')+1:]
+	}
+	return strings.ToValidUTF8(strings.TrimSpace(line), "")
 }
