@@ -482,6 +482,7 @@ func TestRetire(t *testing.T) {
 		if s.Eager() {
 			t.Error("plugins that are gone want to see packets")
 		}
+		p.want("goodbye" + map[bool]string{true: "+"}[interested])
 		p.conn.Close()
 		if _, err := s.reader.Next(); err != io.EOF {
 			t.Errorf("the server got %v", err)
