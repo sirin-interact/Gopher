@@ -359,6 +359,9 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	l.leaving = true
 	dies := s.env.Listener.Dying(e, &d)
 	l.leaving = false
+	if now, ok := e.Logic.(*Mob); ok {
+		m, l = now, &now.Living // a plugin may have rewritten it
+	}
 	if !dies {
 		if alive(e) && l.Dead() {
 			s.SetHealth(e, float32(min(d.Health, l.Value(s.known.maxHealth))))
@@ -403,7 +406,7 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	s.bequeath(e, &d, level, at, mouth)
 	if d.shed != [gearSlots]bool{} && alive(e) {
 		s.dress(e, l, func(slot uint8) item.Stack {
-			if st := l.Gear[slot]; !d.shed[slot] || st != worn[slot] { // a plugin may have given it something else
+			if st := l.Gear[slot]; !d.shed[slot] || !item.Equal(st, worn[slot]) { // a plugin may have given it something else
 				return st
 			}
 			return item.Stack{}

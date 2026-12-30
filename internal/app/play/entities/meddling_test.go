@@ -729,6 +729,7 @@ func TestWhatTheDeadCarryIsThereOnce(t *testing.T) {
 				"lives on":                   {func(e *entity.Entity) { b.SetHealth(e, 5) }, false, 1, 0},
 				"lives on and dies again":    {func(e *entity.Entity) { b.SetHealth(e, 5); b.Kill(e) }, false, 1, 0},
 				"dies twice":                 {func(e *entity.Entity) { b.Kill(e) }, false, 1, 0},
+				"is rewritten":               {func(e *entity.Entity) { _ = b.Rewrite(e, b.Save(e).Put("Silent", int8(1))) }, false, 1, 0},
 				"may not die":                {func(*entity.Entity) {}, true, 0, 1},
 				"may not die, but goes away": {func(e *entity.Entity) { b.Vanish(e) }, true, 0, 0},
 			} {
@@ -756,6 +757,7 @@ func TestWhatTheDeadCarryIsThereOnce(t *testing.T) {
 				ground := b.dropped()
 				carried := map[string]int32{}
 				if alive(e) {
+					m = e.Logic.(*Mob)
 					for _, st := range append(slices.Clone(m.Gear[:]), b.holdings(e, m)...) {
 						if st.Count > 0 {
 							carried[string(b.data.Items[st.Item].Key)] += st.Count
@@ -804,4 +806,20 @@ func TestWhatDeadPlayersCarryIsThereOnce(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestRewrittenBagsHaveEverythingOnce gives an allay more than it can carry, which then waits in its file.
+func TestRewrittenBagsHaveEverythingOnce(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	thing := func(id string) *nbt.Compound {
+		return nbt.NewCompound().Put("id", "minecraft:"+id).Put("count", int32(1))
+	}
+	e := b.load(t, "allay", geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, "Inventory", nbt.NewList(nbt.CompoundKind, thing("emerald"), thing("diamond")))
+	equal(t, "what it throws", b.isItem(emptyHand(b.Bag(e)), "minecraft:emerald"), true)
+	if err := b.Rewrite(e, b.Save(e)); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := b.Save(e).List("Inventory")
+	equal(t, "things that are left", list.Len(), 1)
+	equal(t, "it has the other one", b.isItem(b.Bag(e).Get(0), "minecraft:diamond"), true)
 }
