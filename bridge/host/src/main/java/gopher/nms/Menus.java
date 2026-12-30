@@ -13,18 +13,23 @@ import gopher.live.inventory.HostView;
 import gopher.live.inventory.Inventories;
 import gopher.live.inventory.PluginWindow;
 import gopher.live.inventory.SlotSource;
+import gopher.live.player.HostHuman;
 import gopher.live.player.HostPlayer;
 import gopher.value.item.HostStack;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
 import org.bukkit.Registry;
 import org.bukkit.entity.HumanEntity;
+import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -56,6 +61,8 @@ public final class Menus {
     private static final Map<Class<?>, String> OTHERS = Map.of(packet("ContainerButtonClick"), "handleContainerButtonClick",
             packet("RenameItem"), "handleRenameItem", packet("ContainerSlotStateChanged"), "handleContainerSlotStateChanged");
     private static final Set<UUID> OPEN = ConcurrentHashMap.newKeySet();
+    /** The menus that stand in for windows of the core, with those who look at them. */
+    private static final Map<Object, HostHuman> STAND_INS = Collections.synchronizedMap(new WeakHashMap<>());
 
     private Menus() {}
 
@@ -94,7 +101,50 @@ public final class Menus {
         nextNumber(player);
     }
 
+    /**
+     * Plugins read the number of the open window out of its menu, to send packets of their own about it. So the official
+     * player has a menu for windows of the core, too.
+     */
+    static void follow(Object official, HostHuman player, int window) {
+        Object shown = get(official, "containerMenu");
+        Object own = get(official, "inventoryMenu");
+        boolean ours = shown == own || STAND_INS.containsKey(shown);
+        if (player.window() == null && ours && (int) ofMenu(shown, "containerId") != window) {
+            set(official, "containerMenu", window == (int) ofMenu(own, "containerId") ? own : standIn(official, player));
+        }
+    }
+
+    private static Object standIn(Object official, HostHuman player) {
+        HostView view = player.view(HostView.CURRENT);
+        MenuType kind = view.getMenuType();
+        Object pack = call(official, "getInventory");
+        int rows = CHESTS.indexOf(kind) + 1;
+        Object menu = rows == 0 ? call(officialMenuType(kind), "create", view.id(), pack)
+                : create(type("world.inventory.ChestMenu"), officialMenuType(kind), view.id(), pack, container(view.getTopInventory()), rows);
+        title(menu, Bridges.toOfficial(view.title()));
+        Stand.Reply resend = arguments -> {
+            resend(player);
+            return null;
+        };
+        Official.write(Official.field(MENU, "synchronizer"), menu,
+                Stand.in(type("world.inventory.ContainerSynchronizer"), Map.of("sendInitialData", resend)));
+        STAND_INS.put(menu, player);
+        return menu;
+    }
+
+    private static void resend(HostHuman player) {
+        if (Bukkit.isPrimaryThread()) {
+            ((Player) player).updateInventory();
+        } else {
+            Live.nextTick(((Player) player)::updateInventory);
+        }
+    }
+
     public static void begin(Object player, Object menu) {
+        if (STAND_INS.get(menu) instanceof HostHuman viewer) {
+            resend(viewer);
+            return;
+        }
         call(player, Grafts.REPLACED + "initMenu", menu);
         HostPlayer host = host(player);
         if (host == null) {
@@ -251,6 +301,9 @@ public final class Menus {
 
     /** Menus that do not bring a view of their own get one of ours. */
     public static InventoryView view(Object menu) {
+        if (STAND_INS.get(menu) instanceof HostHuman viewer) {
+            return viewer.getOpenInventory();
+        }
         List<Object> above = new ArrayList<>();
         Object pack = null;
         for (Object slot : (List<?>) ofMenu(menu, "slots")) {

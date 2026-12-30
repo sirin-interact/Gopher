@@ -17,6 +17,7 @@ type nibble struct {
 	left  int32   // ticks of the phase, 0 while waiting for a new time
 	angle float64 // from where the fish comes
 	open  bool    // treasure may bite
+	pull  float64 // most speed that it gives the bobber in a tick
 }
 
 type phase uint8
@@ -32,6 +33,7 @@ const (
 	fishPace   = 0.1 // blocks per tick
 	fishTurn   = 0.2 // most radians per tick
 	rippleOdds = 7
+	bubbleOdds = 7
 
 	// As in package blocks.
 	leastWarmth = 0.15 // below it snows
@@ -57,9 +59,11 @@ func (s *Entities) wait(r *room, p *Player, e *entity.Entity, h *Bobber) {
 	switch {
 	case h.phase == coming:
 		h.angle += (s.rand.Float64()*2 - 1) * fishTurn
-		s.stir(r, e, h.angle, float64(h.left)*fishPace, "minecraft:fishing")
+		s.trail(r, e, h.angle, float64(h.left)*fishPace)
 	case h.phase == waiting && s.rand.IntN(rippleOdds) == 0:
-		s.stir(r, e, s.rand.Float64()*2*math.Pi, 2.5+s.rand.Float64()*3.5, "minecraft:splash")
+		if at, ok := s.ripples(r, e, s.rand.Float64()*2*math.Pi, 2.5+s.rand.Float64()*3.5); ok {
+			s.sprinkle(r, "minecraft:splash", at, [3]float32{0.1, 0, 0.1}, 0, 2+s.rand.Int32N(2))
+		}
 	}
 	if h.left > 0 {
 		return
@@ -71,9 +75,11 @@ func (s *Entities) wait(r *room, p *Player, e *entity.Entity, h *Bobber) {
 		h.phase, h.left, h.angle = coming, some(how.LureLeast, how.LureMost), s.comes(&how)
 	case was == coming && agrees(Bite):
 		h.phase, h.left = biting, some(20, 40)
+		h.jerk, h.pull = fishJerk*(0.6+0.4*s.rand.Float64()), fishPull*s.rand.Float64()
 		s.sound(r.Level, e.Body.Pos, "minecraft:entity.fishing_bobber.splash", sourceNeutral, 0.25, 0.6+s.rand.Float32()*0.8)
-		s.sprinkle(r, "minecraft:bubble", e.Body.Pos, 6)
-		s.sprinkle(r, "minecraft:fishing", e.Body.Pos, 6)
+		for _, particle := range [...]key.Key{"minecraft:bubble", "minecraft:fishing"} {
+			s.sprinkle(r, particle, plus(e.Body.Pos, geom.Vec3{Y: 0.5}), [3]float32{0.25, 0, 0.25}, 0.2, 6)
+		}
 	case was == biting && !agrees(FailedAttempt) && s.in(r, e):
 		h.phase, h.left = biting, some(20, 40)
 	}
@@ -129,17 +135,37 @@ func (w *worker) openWater(p geom.BlockPos) bool {
 	return true
 }
 
-// stir shows that something moves in the water around a bobber.
-func (s *Entities) stir(r *room, e *entity.Entity, angle, far float64, particle key.Key) {
-	at := plus(e.Body.Pos, geom.Vec3{X: math.Sin(angle) * far, Z: math.Cos(angle) * far})
+// ripples finds the top of the water in some direction from a bobber.
+func (s *Entities) ripples(r *room, e *entity.Entity, angle, far float64) (at geom.Vec3, ok bool) {
+	at = plus(e.Body.Pos, geom.Vec3{X: math.Sin(angle) * far, Z: math.Cos(angle) * far})
 	p := blockAt(at)
+	at.Y = float64(p.Y) + 1
 	state, _ := r.Blocks.Get(p)
-	if deep, _ := r.space.Fluids(state, p); deep > 0 {
-		at.Y = float64(p.Y) + float64(deep)
-		s.sprinkle(r, particle, at, 2)
+	if s.data.Version.Data <= dryTrails {
+		return at, s.data.BlockOf(state).Key == "minecraft:water"
+	}
+	deep, _ := r.space.Fluids(state, p)
+	return at, deep > 0
+}
+
+// dryTrails is the last data version in which fish leave no trail in blocks that only hold water. It is that of 26.3.
+const dryTrails = 5023
+
+// trail shows that a fish comes closer.
+func (s *Entities) trail(r *room, e *entity.Entity, angle, far float64) {
+	at, ok := s.ripples(r, e, angle, far)
+	if !ok {
+		return
+	}
+	x, z := float32(math.Sin(angle)), float32(math.Cos(angle))
+	if s.rand.IntN(bubbleOdds) == 0 {
+		s.sprinkle(r, "minecraft:bubble", plus(at, geom.Vec3{Y: -0.1}), [3]float32{x, 0.1, z}, 0, 1)
+	}
+	for _, side := range [...]float32{0.04, -0.04} {
+		s.sprinkle(r, "minecraft:fishing", at, [3]float32{z * side, 0.01, -x * side}, 1, 0)
 	}
 }
 
-func (s *Entities) sprinkle(r *room, particle key.Key, at geom.Vec3, n int32) {
-	s.env.Audience.Near(r.Level, at, fishSight, nil, &out.Particles{Type: s.data.ID("minecraft:particle_type", particle), At: at, Spread: [3]float32{0.1, 0, 0.1}, Speed: 0.05, Count: n})
+func (s *Entities) sprinkle(r *room, particle key.Key, at geom.Vec3, spread [3]float32, speed float32, n int32) {
+	s.env.Audience.Near(r.Level, at, fishSight, nil, &out.Particles{Type: s.data.ID("minecraft:particle_type", particle), At: at, Spread: spread, Speed: speed, Count: n})
 }

@@ -86,7 +86,8 @@ func testData() *registry.Data {
 	itemtest.Tag(d, "enchantment", "curse", "binding_curse")
 	itemtest.Tag(d, "enchantment", "in_enchanting_table", "mending", "sharpness", "smite")
 	itemtest.Registry(d, "menu", menus)
-	itemtest.Registry(d, "jukebox_song", []string{"13"}, compound("length_in_seconds", float32(1.51), "comparator_output", int32(1)))
+	itemtest.Registry(d, "jukebox_song", []string{"13", "cat"}, compound("length_in_seconds", float32(1.51), "comparator_output", int32(1)),
+		compound("length_in_seconds", float32(2), "comparator_output", int32(2)))
 	itemtest.Registry(d, "potion", []string{"water", "awkward"})
 	itemtest.Registry(d, "mob_effect", []string{"speed", "haste", "resistance", "jump_boost", "strength", "regeneration", "wither"})
 	itemtest.Registry(d, "banner_pattern", []string{"base", "creeper", "cross", "stripe_top"})
@@ -200,7 +201,7 @@ func (p *tester) Send(m out.Message) {
 	case *out.OpenScreen:
 		p.away = false
 		p.station, p.props, p.menu, p.cursor = map[int]item.Stack{}, map[int16]int16{}, m.Menu, item.Stack{}
-	case *out.CloseScreen:
+	case *out.MountScreen, *out.CloseScreen:
 		p.closeClient()
 	case *out.Contents:
 		p.expectWindow(m.Container)

@@ -30,6 +30,7 @@ type hooks struct {
 	begets  func(s *Entities, a, b *entity.Entity) registry.ID           // type of their child, None for no child
 	bears   func(s *Entities, child, a, b *entity.Entity)
 	wards   func(s *Entities, e *entity.Entity, m *Mob, h *Hit) bool // true: the hit does nothing
+	armors  func(m *Mob, h *Hit)                                     // takes a share of what listeners have left
 	wounded func(s *Entities, e *entity.Entity, m *Mob, h *Hit)
 	dodges  func(s *Entities, e *entity.Entity, m *Mob, shot *entity.Entity, x *Projectile) bool // true: it is not hit, and the shot flies on
 	blow    func(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) float32           // damage of a hit
@@ -173,6 +174,12 @@ func (s *Entities) child(a, b *entity.Entity) *entity.Entity {
 func (s *Entities) wards(e *entity.Entity, h *Hit) bool {
 	m, ok := e.Logic.(*Mob)
 	return ok && m.kind != nil && m.kind.wards != nil && m.kind.wards(s, e, m, h)
+}
+
+func armored(e *entity.Entity, h *Hit) {
+	if m, ok := e.Logic.(*Mob); ok && m.kind != nil && m.kind.armors != nil {
+		m.kind.armors(m, h)
+	}
 }
 
 func (s *Entities) wounded(e *entity.Entity, h *Hit) {

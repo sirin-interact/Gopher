@@ -24,6 +24,13 @@ func (s *Screen) Chest(st Station, parts ...*inventory.Inventory) (*Window, erro
 	return s.storage(fmt.Sprintf("generic_9x%d", n/chestRow), st, nil, parts...), nil
 }
 
+// Playlist shows a single chest on a jukebox. turn returns the slot that gave the record, or -1.
+func (s *Screen) Playlist(st Station, v *inventory.Inventory, turn func() int) *Window {
+	w := s.storage("jukebox", st, nil, v)
+	w.props = func(p *properties) { p.add(int16(turn())) }
+	return w
+}
+
 // Dispenser is for dispensers and droppers.
 func (s *Screen) Dispenser(st Station, v *inventory.Inventory) *Window {
 	return s.storage("generic_3x3", st, nil, v)

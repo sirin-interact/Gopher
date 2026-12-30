@@ -95,6 +95,7 @@ type Storage struct {
 	refill   *loot.Refill // nil when there will be no other loot
 	viewers  int
 	held     bool  // open for a plugin
+	user     being // that has opened it and is no player
 	cooldown int32 // of a hopper
 	ticked   int64
 	last     int32 // slot of a bookshelf that somebody used last, counted from 1
@@ -272,7 +273,7 @@ func (l *level) storageFor(p pos, by *entity.Entity) *Storage {
 	d.refill = d.refill.Filled(&l.settings.Refills, table, seed, who, now, l.b.rand)
 	s := l.get(p)
 	l.b.env.Goods.Fill(l.place(p, s), table, seed, by, d.Inventory)
-	l.feat(p, s, LootFound, table, 0)
+	l.feat(p, s, LootFound, table, 0, nil)
 	return d
 }
 
@@ -354,7 +355,7 @@ func gauge(l *level, p pos, _ state) int {
 
 // lidBlocked reports whether something above keeps a chest shut.
 func (l *level) lidBlocked(p pos) bool {
-	return l.b.table.Any(l.get(block.Next(p, geom.Up)), registry.Conducts)
+	return l.b.table.Any(l.get(block.Next(p, geom.Up)), registry.Conducts) || l.b.env.Beings.CatOn(l.Level, p)
 }
 
 func openStorage(l *level, p pos, s state, c *Click) result {

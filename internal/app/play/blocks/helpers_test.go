@@ -332,6 +332,12 @@ type crowd struct {
 	shattered int
 	keen      []*entity.Entity
 	heard     []registry.ID
+	notes     int
+	angered   int
+	cats      map[pos]bool // that sit on chests
+	walled    bool         // no bee gets out
+	flown     []*nbt.Compound
+	chased    []being // by the bees that flew out
 }
 
 type flash struct {
@@ -342,6 +348,18 @@ type flash struct {
 func (c *crowd) Omen(*entity.Entity) bool { return c.omen }
 func (c *crowd) Dismiss(e *entity.Entity) { c.Remove(nil, e) }
 func (c *crowd) Catch(*entity.Entity)     {}
+
+func (c *crowd) HearNote(*tick.Level, geom.BlockPos)        { c.notes++ }
+func (c *crowd) AngerBees(*tick.Level, geom.BlockPos)       { c.angered++ }
+func (c *crowd) CatOn(_ *tick.Level, at geom.BlockPos) bool { return c.cats[at] }
+
+func (c *crowd) LeaveHive(_ *tick.Level, _ geom.BlockPos, bee *nbt.Compound, angryAt *entity.Entity) bool {
+	if !c.walled {
+		c.flown, c.chased = append(c.flown, bee), append(c.chased, angryAt)
+	}
+	return !c.walled
+}
+
 func (c *crowd) Afflict(_ *entity.Entity, effect key.Key, _, _ int32, _ bool, _ string) {
 	c.ailing = append(c.ailing, effect)
 }
@@ -354,6 +372,8 @@ func (c *crowd) Describe(e *entity.Entity) Being {
 	living := name == "minecraft:cow" || name == "minecraft:stray" || name == "minecraft:player"
 	return Being{Eyes: 0.5, Living: living, InTheWay: living, Weighs: true, Burning: c.burning, Noisy: !c.hushed, Sneaking: c.sneaks}
 }
+
+func (*crowd) ShotMayGrief(*entity.Entity) bool { return true }
 
 func (c *crowd) Spawn(_ *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity {
 	c.last++
@@ -467,8 +487,10 @@ func (c *crowd) Keen(*tick.Level) []*entity.Entity { return c.keen }
 func (c *crowd) Hear(e *entity.Entity, what registry.ID, _ geom.Vec3, _ *entity.Entity) {
 	c.heard = append(c.heard, what)
 }
-func (*crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool                { return true }
-func (c *crowd) Blasted(*tick.Level, *out.Explosion, map[entity.ID]geom.Vec3) { c.blasts++ }
+func (*crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool { return true }
+func (c *crowd) Blasted(*tick.Level, *out.Explosion, *entity.Entity, map[entity.ID]geom.Vec3) {
+	c.blasts++
+}
 
 // lying is a dropped item.
 type lying struct{ stack item.Stack }

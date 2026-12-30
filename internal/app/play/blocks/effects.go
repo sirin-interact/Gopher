@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -30,7 +31,7 @@ type sounds struct {
 	PistonContract, FireExtinguish, CandleExtinguish, BottleFill, BottleEmpty, BucketFill, BucketEmpty                                                                                           registry.ID
 	BucketFillLava, BucketEmptyLava, BucketFillSnow, BucketEmptySnow, BucketEmptyFish, BucketEmptyAxolotl, BucketEmptyTadpole, BucketEmptyCube, FlintUse, ChargeUse, AnchorCharge, AnchorDeplete registry.ID
 	SpongeAbsorb, SpongeDry, TntPrimed, Explode, ComposterEmpty, ComposterReady, BellUse                                                                                                         registry.ID
-	DripleafDown, DripleafUp, BerriesPick, CaveVinesPick, HiveShear, ChestOpen, ChestClose                                                                                                       registry.ID
+	DripleafDown, DripleafUp, BerriesPick, CaveVinesPick, HiveShear, HiveHums, ChestOpen, ChestClose                                                                                             registry.ID
 	BarrelOpen, BarrelClose, ShulkerOpen, ShulkerClose, BulbOn, BulbOff, PumpkinCarve                                                                                                            registry.ID
 	CakeCandle, TurtleCrack, TurtleBreak, EggHatch, IceCrack, GeyserErupts, WindBurst, AmethystHit, AmethystChime                                                                                registry.ID
 	BookIn, BookInMagic, BookOut, BookOutMagic, PotFill, PotFull, ShelfPlace, ShelfTake, ShelfSwap, ShelfSwapAll, ShelfOn, ShelfOff, BeaconOn, BeaconOff, BeaconHums, BeaconChosen, ConduitHits  registry.ID
@@ -54,7 +55,7 @@ var soundNames = map[string]string{
 	"TntPrimed": "entity.tnt.primed", "Explode": "entity.generic.explode", "ComposterEmpty": "block.composter.empty", "ComposterReady": "block.composter.ready", "BellUse": "block.bell.use",
 	"DripleafDown": "block.big_dripleaf.tilt_down",
 	"DripleafUp":   "block.big_dripleaf.tilt_up", "BerriesPick": "block.sweet_berry_bush.pick_berries", "CaveVinesPick": "block.cave_vines.pick_berries",
-	"HiveShear": "block.beehive.shear", "ChestOpen": "block.chest.open", "ChestClose": "block.chest.close",
+	"HiveShear": "block.beehive.shear", "HiveHums": "block.beehive.work", "ChestOpen": "block.chest.open", "ChestClose": "block.chest.close",
 	"BarrelOpen": "block.barrel.open", "BarrelClose": "block.barrel.close", "ShulkerOpen": "block.shulker_box.open", "ShulkerClose": "block.shulker_box.close",
 	"BulbOn": "block.copper_bulb.turn_on", "BulbOff": "block.copper_bulb.turn_off", "PumpkinCarve": "block.pumpkin.carve",
 	"IceCrack": "block.brittle_ice.crack", "GeyserErupts": "block.potent_sulfur.geyser_eruption",
@@ -117,6 +118,12 @@ func (l *level) soundFrom(source uint8, at geom.Vec3, id registry.ID, volume, pi
 	l.b.env.Audience.Nearby(l.Level, at, near*float64(max(volume, 1)), except, m)
 }
 
+// Sound lets everybody near its place hear a sound, in any of its variants.
+func (b *Blocks) Sound(l *tick.Level, m *out.Sound) {
+	m.Seed = b.rand.Int64()
+	b.env.Audience.Nearby(l, m.At, near*float64(max(m.Volume, 1)), 0, m)
+}
+
 // ownSound plays one of the sounds a block has for itself, the way placing and breaking do.
 func (l *level) ownSound(p pos, s state, pick func(*registry.BlockSound) registry.ID, except entity.ID) {
 	info := l.b.table.Info(s)
@@ -175,11 +182,15 @@ func (l *level) show(e blockEvent, s state, unseen bool) {
 }
 
 func (l *level) smoke(at geom.Vec3, name string, count int32, spread float32, speed float32) {
+	l.particles(at, name, count, [3]float32{spread, spread, spread}, speed)
+}
+
+func (l *level) particles(at geom.Vec3, name string, count int32, spread [3]float32, speed float32) {
 	id := l.b.data.ID("minecraft:particle_type", key.MC(strings.ToLower(name)))
 	if id == registry.None {
 		return
 	}
 	m := &l.b.messages.smoke
-	*m = out.Particles{Type: id, At: at, Spread: [3]float32{spread, spread, spread}, Speed: speed, Count: count}
+	*m = out.Particles{Type: id, At: at, Spread: spread, Speed: speed, Count: count}
 	l.b.env.Audience.Nearby(l.Level, at, 32, 0, m)
 }

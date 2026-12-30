@@ -83,7 +83,7 @@ public final class BrigadierCommand extends Command implements PluginIdentifiabl
         return space < 0 ? line.length() : space;
     }
 
-    private static Component position(String input, int cursor) {
+    static Component position(String input, int cursor) {
         int end = Math.min(cursor, input.length());
         int start = Math.max(0, end - SHOWN_CONTEXT);
         Component text = Component.text((start > 0 ? "..." : "") + input.substring(start, end));

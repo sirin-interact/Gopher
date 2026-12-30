@@ -125,9 +125,17 @@ func (s *Entities) exitAs(e *entity.Entity, why entity.Removal, as Exit) {
 	s.empty(e, r.Level, why)
 }
 
+// leaves reports whether others hear right now that an entity goes. It goes nowhere else then, or there would be two of it.
+func (s *Entities) leaves(e *entity.Entity) bool {
+	return !isPlayer(e) && slices.Contains(s.going, e.ID)
+}
+
 // Move puts an entity somewhere else without asking a plugin or telling a client. In another level it is a new entity,
-// which Move returns; only players stay the same.
+// which Move returns; only players stay the same. It returns e when that is gone or about to go.
 func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
+	if s.leaves(e) {
+		return e
+	}
 	if l := LivingOf(e); l != nil {
 		l.Fallen = 0
 	}
@@ -151,10 +159,14 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		return e
 	}
 	s.exit(e, entity.ChangedWorld)
-	if _, ok := e.Logic.(*Player); !ok {
+	if !isPlayer(e) {
+		if e.Removed != entity.ChangedWorld && !alive(e) {
+			return e
+		}
 		copied := *e
 		e = &copied
 		e.ID, e.Seen = s.NewID(), false
+		s.reserve(e)
 		e.Meta, e.Tags = slices.Clone(e.Meta), slices.Clone(e.Tags)
 	}
 	s.setPlace(e, to.Pos, to.Rot)
@@ -176,10 +188,13 @@ func (s *Entities) Teleport(e *entity.Entity, to Place, cause string) *entity.En
 		}
 		return e
 	}
-	if !alive(e) || !s.env.Listener.Teleporting(e, &to, cause) || !alive(e) || to.Level == nil {
+	if !alive(e) || s.leaves(e) || !s.env.Listener.Teleporting(e, &to, cause) || !alive(e) || to.Level == nil {
 		return nil
 	}
-	return s.Move(e, to)
+	if e = s.Move(e, to); !alive(e) {
+		return nil
+	}
+	return e
 }
 
 const quickest = 50 // blocks per tick in one direction
@@ -258,7 +273,7 @@ func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 func (s *Entities) Stroll(p *Player, to geom.Vec3, rot geom.Rot) (ok, crosses bool) {
 	e, l, from := p.Entity, &p.Living, &p.Body
 	if !alive(e) || l.Dead() || p.sleeps || e.Vehicle != 0 || !from.OnGround || to.Y != from.Pos.Y || to != bounded(to) || l.Fallen != 0 ||
-		l.fluids != (entity.Immersion{}) || p.cushion != nil || p.Flag(s.known.flags, flagGliding) {
+		l.fluids != (entity.Immersion{}) || p.cushion != nil || s.fades(p) || p.Flag(s.known.flags, flagGliding) {
 		return false, false
 	}
 	d := geom.Vec3{X: to.X - from.Pos.X, Z: to.Z - from.Pos.Z}

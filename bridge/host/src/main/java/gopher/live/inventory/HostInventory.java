@@ -89,10 +89,10 @@ public abstract class HostInventory extends SlotInventory {
         return container == null ? title : container.titleOr(title);
     }
 
-    byte[] titleForWindow() {
+    byte[] titleForWindow(HumanEntity player) {
         Component title = title();
         return Texts.toBytes(title != null ? title : info.title() != null ? Texts.fromBytes(info.title())
-                : type.defaultTitle());
+                : type.defaultTitle(), player);
     }
 
     @Override

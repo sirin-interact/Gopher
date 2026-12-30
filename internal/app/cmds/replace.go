@@ -1,6 +1,9 @@
 package cmds
 
 import (
+	"cmp"
+	"fmt"
+
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -27,10 +30,12 @@ func (c *Commands) addReplace() {
 	source, slots := command.Entity(d), command.ItemSlot(d)
 	if many {
 		names.block, names.entities, names.slot, names.from = "target", "target", "slots", "sourceSlots"
-		source, slots = command.Entities(d), command.ItemSlots(d)
+		source, slots = command.Entities(d), c.severalSlots()
 	}
 	modify := func(run command.Run) *command.Node {
-		return command.Arg("modifier", c.document("loot_modifier", "command_modifier", "item_modifier", "{[", func(v any) (any, error) { return c.env.Loot.Modifier(v) })).Do(run)
+		return command.Arg("modifier", c.document("loot_modifier", "command_modifier", "item_modifier", "{[", func(v any, given ...string) (any, error) {
+			return c.env.Loot.Modifier(v, given...)
+		})).Do(run)
 	}
 	stuff := func(run command.Run) []*command.Node {
 		origin := func() *command.Node {
@@ -77,36 +82,34 @@ func (c *Commands) addReplace() {
 // itemArgs has the names of the arguments, which versions call differently.
 type itemArgs struct{ block, entities, slot, from string }
 
-func (c *Commands) stackOf(line *command.Context) (item.Stack, bool) {
-	s, ok := command.Optional[item.Stack](line, "item")
-	if !ok {
-		return s, false
+// stackOf returns the item that a line names, if any.
+func (c *Commands) stackOf(line *command.Context) (s item.Stack, ok bool, err error) {
+	if s, ok = command.Optional[item.Stack](line, "item"); !ok {
+		return s, false, nil
 	}
 	s.Count = 1
 	if n, ok := command.Optional[int32](line, "count"); ok {
-		s.Count = min(n, c.stackSize(s))
+		s.Count = n
+	}
+	most := c.stackSize(s)
+	if c.isNothing(s) {
+		most = 1
+	}
+	if s.Count > most {
+		return s, true, command.Fail("arguments.item.overstacked", c.env.Data.Items[s.Item].Key, most)
 	}
 	if c.isNothing(s) {
 		s = item.Stack{}
 	}
-	return s, true
-}
-
-// noSlot is the failure of somebody or something without a slot. role is target or source.
-func (c *Commands) noSlot(role string, slots command.Slots) error {
-	if key := "commands.item." + role + ".no_such_slot.unnamed"; c.env.Lang.Has(key) {
-		return command.Fail(key)
-	}
-	return command.Fail("commands.item."+role+".no_such_slot", slots.Name)
+	return s, true, nil
 }
 
 // stacks is what an item command puts into the slots. known is true for an item that the line names.
-func (h itemArgs) stacks(c *Commands, src *Source, line *command.Context) (list []item.Stack, known bool, err error) {
-	if s, ok := c.stackOf(line); ok {
-		return []item.Stack{s}, true, nil
+func (h itemArgs) stacks(c *Commands, how filling, src *Source, line *command.Context) (list []item.Stack, known bool, err error) {
+	if s, ok, err := c.stackOf(line); ok {
+		return []item.Stack{s}, true, err
 	}
-	var from []*pocket
-	x := c.occasion(src, src.Pos)
+	var from []loot.Pocket
 	if _, ok := command.Optional[command.Position](line, "source"); ok {
 		at, err := c.loaded(src, line, "source")
 		if err != nil {
@@ -126,24 +129,24 @@ func (h itemArgs) stacks(c *Commands, src *Source, line *command.Context) (list 
 			from = append(from, c.entityPocket(e))
 		}
 	}
-	slots := command.Value[command.Slots](line, h.from)
+	slots, name := c.slotsOf(line, h.from)
 	change, _ := command.Optional[modifier](line, "modifier")
+	x := c.occasion(src, src.Pos)
+	w := c.tour(x, slots, 1)
 	for _, p := range from {
-		for _, n := range slots.List {
-			s, ok := p.get(n)
-			if !ok {
-				continue
-			}
+		if err := w.through(p, func(slot loot.Slot) (_ bool, err error) {
+			s := slot.Get()
 			if change != nil {
-				if s, err = c.changed(x, s, change); err != nil {
-					return nil, false, err
-				}
+				s, err = c.changed(x, s, change)
 			}
 			list = append(list, s)
+			return true, cmp.Or(err, c.room(stackMemory))
+		}); err != nil {
+			return nil, false, err
 		}
 	}
-	if len(list) == 0 {
-		return nil, false, c.noSlot("source", slots)
+	if len(list) == 0 && (how != overriding || c.env.Data.Version.Protocol < protocol26_4) {
+		return nil, false, noSlot("source", name)
 	}
 	return list, false, nil
 }
@@ -164,81 +167,111 @@ func (c *Commands) changed(x *loot.Context, s item.Stack, change modifier) (item
 	return s.WithCount(min(s.Count, c.stackSize(s))), nil
 }
 
-// each calls put with the slots that get something, and counts those that took it.
-func (how filling) each(slots []int, stacks []item.Stack, put func(n int, s item.Stack) bool) (changed int) {
-	for i, n := range slots {
-		var s item.Stack
-		switch {
-		case i < len(stacks):
-			s = stacks[i]
-		case how == replacing:
-			return changed
-		case how == repeating:
-			s = stacks[i%len(stacks)]
-		}
-		if put(n, s) {
-			changed++
-		}
+// outcome is how many of the slots there are, and how many of them took what they got.
+type outcome struct{ slots, changed int }
+
+func (o *outcome) put(slot loot.Slot, s item.Stack) bool {
+	ok := slot.Set(s)
+	if o.slots++; ok {
+		o.changed++
 	}
-	return changed
+	return ok
+}
+
+// next returns what the slot after a number of others gets, or false when nothing is left.
+func (how filling) next(before int, stacks []item.Stack) (s item.Stack, ok bool) {
+	switch {
+	case before < len(stacks):
+		s = stacks[before]
+	case how == replacing:
+		return s, false
+	case how == repeating:
+		s = stacks[before%len(stacks)]
+	}
+	return s, true
 }
 
 func (h itemArgs) fill(c *Commands, how filling) func(*Source, *command.Context) (int, error) {
 	return func(src *Source, line *command.Context) (int, error) {
-		stacks, known, err := h.stacks(c, src, line)
+		stacks, known, err := h.stacks(c, how, src, line)
 		if err != nil {
 			return 0, err
 		}
-		var label any
-		if len(stacks) == 1 {
-			if label = c.itemLabel(stacks[0]); stacks[0].Empty() {
-				label = command.Translate("chat.square_brackets", command.Translate("block.minecraft.air"))
-			}
+		what := itemNews{verb: "replace"}
+		if len(stacks) > 0 {
+			what.label = c.itemLabel(stacks[0])
 		}
-		slots := command.Value[command.Slots](line, h.slot)
-		return h.change(c, src, line, "replace", label, known, func(_ *entity.Entity, p *pocket) (int, error) {
-			return how.each(slots.List, stacks, p.set), nil
+		if known {
+			what.known = fmt.Sprint(stacks[0].Count, " ", c.env.Data.Items[stacks[0].Item].Key)
+		}
+		return h.change(c, src, line, &what, func(_ *loot.Context, slot loot.Slot, o *outcome) (bool, error) {
+			s, more := how.next(o.slots, stacks)
+			if more {
+				o.put(slot, s)
+			}
+			return more, nil
 		})
 	}
 }
 
 func (h itemArgs) modify(c *Commands) func(*Source, *command.Context) (int, error) {
 	return func(src *Source, line *command.Context) (int, error) {
-		change, slots := command.Value[modifier](line, "modifier"), command.Value[command.Slots](line, h.slot)
-		var last item.Stack
-		n, err := h.change(c, src, line, "modify", func() any { return c.itemLabel(last) }, false, func(e *entity.Entity, p *pocket) (int, error) {
-			changed := 0
-			for _, n := range slots.List {
-				s, ok := p.get(n)
-				if !ok {
-					continue
-				}
-				s, err := c.changed(c.occasion(src, src.Pos), s, change)
-				if err != nil {
-					return changed, err
-				}
-				if p.set(n, s) {
-					changed, last = changed+1, s
-				}
+		change, what := command.Value[modifier](line, "modifier"), itemNews{verb: "modify"}
+		full := command.HasType(c.env.Data, "slot_source") && c.env.Data.Version.Protocol < protocol26_4 // 26.3 leaves out empty slots
+		return h.change(c, src, line, &what, func(x *loot.Context, slot loot.Slot, o *outcome) (bool, error) {
+			s := slot.Get()
+			if full && s.Empty() {
+				return true, nil
 			}
-			return changed, nil
+			s, err := c.changed(x, s, change)
+			if err == nil && o.put(slot, s) {
+				what.label = c.itemLabel(s)
+			}
+			return err == nil, err
 		})
-		return n, err
 	}
 }
 
-// change does something to the pockets that a line names and tells what came of it.
-func (h itemArgs) change(c *Commands, src *Source, line *command.Context, verb string, label any, known bool, do func(*entity.Entity, *pocket) (int, error)) (int, error) {
-	slots := command.Value[command.Slots](line, h.slot)
-	named := func() any {
-		if f, ok := label.(func() any); ok {
-			return f()
-		}
-		return label
+// itemNews is what an item command tells about.
+type itemNews struct {
+	verb  string
+	label any    // the last stack
+	known string // the number and name of the item in the line, "" when it names none
+}
+
+// change does something to each slot that a line says, as long as do returns true, and tells what came of it.
+func (h itemArgs) change(c *Commands, src *Source, line *command.Context, what *itemNews, do func(*loot.Context, loot.Slot, *outcome) (bool, error)) (int, error) {
+	slots, name := c.slotsOf(line, h.slot)
+	x := c.occasion(src, src.Pos)
+	x.Pocket, x.Filling = c.entityPocket, what.verb == "replace"
+	w := c.tour(x, slots, 1)
+	in := func(p loot.Pocket) (o outcome, err error) {
+		err = w.through(p, func(slot loot.Slot) (bool, error) {
+			if !c.work(1) {
+				return false, errVoid
+			}
+			return do(x, slot, &o)
+		})
+		return o, err
 	}
-	counts, suffix, last := c.env.Lang.Has("commands.item.entity.replace.success.single"), "", []any{}
-	if counts && known {
-		suffix, last = ".known_item", []any{named()}
+	counts, suffix := c.env.Lang.Has("commands.item.entity.replace.success.single"), ""
+	if counts && what.known != "" {
+		suffix = ".known_item"
+	}
+	report := func(key string, args ...any) {
+		if suffix != "" {
+			args = append(args, what.label)
+		}
+		c.report(src, key+suffix, args...)
+	}
+	refused := func(o outcome) error {
+		switch {
+		case o.slots == 0:
+			return noSlot("target", name)
+		case suffix != "":
+			return command.Fail("commands.item.target.failed"+suffix, what.known)
+		}
+		return command.Fail("commands.item.target.failed")
 	}
 	if _, ok := command.Optional[command.Position](line, h.block); ok {
 		at, err := c.loaded(src, line, h.block)
@@ -249,48 +282,49 @@ func (h itemArgs) change(c *Commands, src *Source, line *command.Context, verb s
 		if err != nil {
 			return 0, err
 		}
-		n, err := do(nil, to)
+		o, err := in(to)
 		switch {
 		case err != nil:
 			return 0, err
-		case n == 0:
-			return 0, c.noSlot("target", slots)
+		case o.changed == 0:
+			return 0, refused(o)
 		case counts:
-			c.report(src, "commands.item.block."+verb+".success"+suffix, append([]any{n, at.X, at.Y, at.Z}, last...)...)
+			report("commands.item.block."+what.verb+".success", o.changed, at.X, at.Y, at.Z)
 		default:
-			c.report(src, "commands.item.block.set.success", at.X, at.Y, at.Z, named())
+			c.report(src, "commands.item.block.set.success", at.X, at.Y, at.Z, what.label)
 		}
-		return max(n, 1), nil
+		return o.changed, nil
 	}
 	targets, err := c.entities(src, line, h.entities)
 	if err != nil {
 		return 0, err
 	}
 	var changed []*entity.Entity
-	n := 0
+	var all outcome
 	for e := range c.present(targets) {
-		m, err := do(e, c.entityPocket(e))
+		o, err := in(c.entityPocket(e))
 		if err != nil {
 			return 0, err
 		}
-		if m > 0 {
-			changed, n = append(changed, e), n+m
+		if o.changed > 0 {
+			changed = append(changed, e)
 		}
+		all.slots, all.changed = all.slots+o.slots, all.changed+o.changed
 	}
 	switch {
-	case len(changed) == 0 && c.env.Lang.Has("commands.item.target.failed"):
-		return 0, command.Fail("commands.item.target.failed"+suffix, last...)
-	case len(changed) == 0 && verb == "modify":
-		return 0, command.Fail("commands.item.target.no_changes", slots.Name)
+	case len(changed) == 0 && counts:
+		return 0, refused(all)
+	case len(changed) == 0 && what.verb == "modify":
+		return 0, command.Fail("commands.item.target.no_changes", name)
 	case len(changed) == 0:
-		return 0, command.Fail("commands.item.target.no_changed.known_item", named(), slots.Name)
+		return 0, command.Fail("commands.item.target.no_changed.known_item", what.label, name)
 	case counts && len(changed) == 1:
-		c.report(src, "commands.item.entity."+verb+".success.single"+suffix, append([]any{n, c.nameOf(changed[0])}, last...)...)
+		report("commands.item.entity."+what.verb+".success.single", all.changed, c.nameOf(changed[0]))
 	case counts:
-		c.report(src, "commands.item.entity."+verb+".success.multiple"+suffix, append([]any{len(changed)}, last...)...)
+		report("commands.item.entity."+what.verb+".success.multiple", len(changed))
 	default:
 		key, who := c.about("commands.item.entity.set.success", changed)
-		c.report(src, key, who, named())
+		c.report(src, key, who, what.label)
 	}
-	return len(changed), nil
+	return all.changed, nil
 }

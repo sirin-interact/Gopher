@@ -117,10 +117,6 @@ func (w site) Block(p geom.BlockPos) (registry.State, bool) {
 
 func (w site) Dimension() key.Key { return w.s.dimension(w.Level) }
 
-func (w site) Within(at geom.BlockPos, structures []registry.ID) bool {
-	return w.s.env.Within != nil && w.s.env.Within(w.Level, at, structures)
-}
-
 // locate tells conditions about the level where something happens.
 func (s *Service) locate(x *loot.Context, l *tick.Level) {
 	x.World = s.site(l)

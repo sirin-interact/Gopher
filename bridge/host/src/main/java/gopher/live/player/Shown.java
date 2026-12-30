@@ -56,7 +56,7 @@ public final class Shown {
     // ---- resource packs ----
 
     private static void pack(HostPlayer self, UUID id, String url, String hash, Component prompt, boolean forced) {
-        self.change(core -> core.playerPack(self.getEntityId(), id, url, hash, forced, prompt == null ? null : Texts.toBytes(prompt)));
+        self.change(core -> core.playerPack(self.getEntityId(), id, url, hash, forced, prompt == null ? null : Texts.toBytes(prompt, self)));
     }
 
     private static String hex(byte[] hash) {

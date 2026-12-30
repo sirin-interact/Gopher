@@ -174,8 +174,17 @@ func (l *level) doused(p pos, s state) state {
 	return l.b.table.Put(s, block.Lit, false)
 }
 
+// struckCandle lights candles and campfires. Shots of mobs light candles whatever the rule about them says.
 func struckCandle(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
-	if by != nil && l.b.env.Beings.Describe(by).Burning && !l.b.table.Is(s, block.Lit) && !l.b.table.Is(s, block.Waterlogged) {
+	beings := l.b.env.Beings
+	if by == nil || !beings.Describe(by).Burning || l.b.table.Is(s, block.Lit) || l.b.table.Is(s, block.Waterlogged) || l.kind(s).is(campfire) && !beings.ShotMayGrief(by) {
+		return
+	}
+	why := ByArrow // also of bobbers and all else that burns, for which plugins have no word
+	if l.b.data.Entities[by.Type].Is("Fireball") {
+		why = ByFireball
+	}
+	if l.b.env.Listener.Igniting(l.place(p, s), why, by, p) && l.get(p) == s {
 		l.set(p, l.b.table.Put(s, block.Lit, true), notify)
 	}
 }
@@ -552,6 +561,10 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	l.set(p, l.b.table.With(s, block.Honey, 0), notify)
+	if !l.smoky(p) {
+		l.emptyHive(p, s, l.entity(p), c.By.Body())
+		l.b.env.Beings.AngerBees(l.Level, p)
+	}
 	return done
 }
 
@@ -587,14 +600,19 @@ func dugInfested(l *level, p pos, s state, broken *Broken, by Player) {
 	}
 }
 
+// gentle reports whether a tool leaves a block as it is, the way silk touch does.
+func (l *level) gentle(tool item.Stack) bool {
+	return l.b.env.Spoils != nil && l.b.env.Spoils.Experience(tool, 1) == 0
+}
+
 func (l *level) releaseSilverfish(p pos, broken *Broken) {
-	if l.b.env.Spoils != nil && l.b.env.Spoils.Experience(broken.Tool, 1) == 0 {
+	if l.gentle(broken.Tool) {
 		return
 	}
 	l.b.env.Beings.Hatch(l.Level, "minecraft:silverfish", geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}, "SILVERFISH_BLOCK")
 }
 
-func blownInfested(l *level, p pos, _ state) { l.releaseSilverfish(p, &Broken{}) }
+func blownInfested(l *level, p pos, _ state, broken *Broken) { l.releaseSilverfish(p, broken) }
 
 func tiltDripleaf(l *level, p pos, s state, to int, sound registry.ID, delay int32) {
 	t := l.b.table

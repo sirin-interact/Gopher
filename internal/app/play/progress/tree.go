@@ -33,6 +33,7 @@ type advancement struct {
 	criteria   []criterion
 	needs      [][]int // one criterion of each group, counted from first
 	reward     reward
+	strange    []error // fields that nobody knows
 }
 
 type criterion struct {
@@ -44,9 +45,10 @@ type criterion struct {
 }
 
 type reward struct {
-	experience    int32
-	recipes, loot []key.Key
-	function      key.Key
+	experience int32
+	recipes    []key.Key
+	loot       []any // each the key.Key of a table or a *loot.Table
+	function   key.Key
 }
 
 // trigger lists the criteria that one kind of event can meet.
@@ -110,6 +112,9 @@ func (r *reader) tree(disabled []string) (*tree, error) {
 			problems = append(problems, fmt.Errorf("%s: %w", path, err))
 		}
 		if a != nil {
+			if len(a.strange) > 0 {
+				problems = append(problems, fmt.Errorf("%s: %w", path, errors.Join(a.strange...)))
+			}
 			t.byName[name] = a
 		}
 	}
@@ -176,7 +181,7 @@ func (r *reader) read(name key.Key, doc []byte) (*advancement, error) {
 	a.require(n.Field("requirements"))
 	w := n.Field("rewards")
 	a.reward.experience = w.Field("experience").IntOr(0)
-	a.reward.recipes, a.reward.loot = keys(w.Field("recipes")), keys(w.Field("loot"))
+	a.reward.recipes, a.reward.loot = keys(w.Field("recipes")), r.loot.Several(w.Field("loot"))
 	if f := w.Field("function"); f.Present() {
 		a.reward.function = properKey(f)
 	}
@@ -202,6 +207,9 @@ func (r *reader) criteria(a *advancement, all datafile.Node) error {
 		if err := f.Err(); err != nil {
 			problems = append(problems, fmt.Errorf("criterion %s: %w", c.name, err))
 			continue
+		}
+		for _, field := range f.Ignored() {
+			a.strange = append(a.strange, fmt.Errorf("criterion %s: %s is unknown, and the rest still counts", c.name, field))
 		}
 		c.kind, c.test = kind, t
 	}

@@ -79,8 +79,18 @@ func (s *Screens) title(at blocks.Place, w *blocks.Window) text.Text {
 	return text.Text{Value: nbt.NewCompound().Put("translate", "container."+name)}
 }
 
-// unlocks reports whether a player may look into a container, and tells it when not.
-func (s *Screens) unlocks(p *entities.Player, at blocks.Place, e *world.BlockEntity) bool {
+// middle returns the middle of a container, which is between the halves of a double chest.
+func middle(w *blocks.Window) geom.Vec3 {
+	m := block.Middle(w.Entities[0].Pos)
+	if w.Entities[1] != nil {
+		other := block.Middle(w.Entities[1].Pos)
+		m.X, m.Z = (m.X+other.X)/2, (m.Z+other.Z)/2
+	}
+	return m
+}
+
+// unlocks reports whether a player may look into one of the parts of a container, and tells it when not.
+func (s *Screens) unlocks(p *entities.Player, at blocks.Place, w *blocks.Window, e *world.BlockEntity) bool {
 	lock, locked := e.Extra.Get("lock")
 	if c, ok := lock.(*nbt.Compound); ok && c.Len() == 0 {
 		locked = false
@@ -89,9 +99,9 @@ func (s *Screens) unlocks(p *entities.Player, at blocks.Place, e *world.BlockEnt
 	if !locked && !asked || p.Mode == entities.Spectator {
 		return true
 	}
-	said := command.Translate("container.isLocked", s.title(at, &blocks.Window{Entities: [2]*world.BlockEntity{e}}))
+	said := command.Translate("container.isLocked", s.title(at, w))
 	x := event.BlockLock{
-		P: idOf(p.Entity), W: int32(at.Level.Index), Block: at.Pos, Key: p.Inventory.Get(p.Held), Verdict: byKey,
+		P: idOf(p.Entity), W: int32(at.Level.Index), Block: e.Pos, Key: p.Inventory.Get(p.Held), Verdict: byKey,
 		Said: &said, Sound: "minecraft:block.chest.locked", Source: lockSounds, Volume: 1, Pitch: 1,
 	}
 	if asked {
@@ -103,9 +113,9 @@ func (s *Screens) unlocks(p *entities.Player, at blocks.Place, e *world.BlockEnt
 	if x.Said != nil {
 		p.Tell(*x.Said, true)
 	}
-	if name := key.Key(x.Sound); name != "" && p.Client != nil {
-		p.Client.Send(&out.Sound{
-			ID: s.Blocks.Table().Data.ID("minecraft:sound_event", name), Name: name, Range: -1, Source: x.Source, At: p.Entity.Body.Pos, Entity: -1, Volume: x.Volume, Pitch: x.Pitch,
+	if name := key.Key(x.Sound); name != "" {
+		s.Blocks.Sound(at.Level, &out.Sound{
+			ID: s.Blocks.Table().Data.ID("minecraft:sound_event", name), Name: name, Range: -1, Source: x.Source, At: middle(w), Entity: -1, Volume: x.Volume, Pitch: x.Pitch,
 		})
 	}
 	return false
@@ -149,16 +159,8 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 		return
 	}
 	if w.Kind == blocks.Container || w.Kind == blocks.Beacon {
-		for i, e := range w.Entities {
-			if e == nil {
-				continue
-			}
-			half := at
-			half.Pos = e.Pos
-			if i > 0 {
-				half.State, _ = at.Level.Blocks.Get(e.Pos)
-			}
-			if !s.unlocks(p, half, e) {
+		for _, e := range w.Entities {
+			if e != nil && !s.unlocks(p, at, &w, e) {
 				return
 			}
 		}
@@ -224,6 +226,9 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 	if name := visits[s.Blocks.Table().Data.BlockOf(at.State).Class]; name != "" && p.Mode != entities.Spectator {
 		s.Count.Once(p.Entity, name)
 	}
+	if t := s.Blocks.Table(); p.Mode != entities.Spectator && t.Data.Tagged("minecraft:block", "minecraft:guarded_by_piglins", t.Block(at.State)) {
+		s.Ents.AngerPiglins(p, at.Pos, true)
+	}
 }
 
 // beacon shows a beacon. How large its pyramid is may change meanwhile.
@@ -237,6 +242,18 @@ func (s *Screens) beacon(screen *container.Screen, st container.Station, at bloc
 	}
 	st.Used = func() { s.Blocks.TuneBeacon(at, b.Primary, b.Secondary) }
 	return screen.Beacon(st, b)
+}
+
+// playlist returns what tells the slot from which the jukebox below a chest has its record, or nil when that is not shown.
+func (s *Screens) playlist(at blocks.Place) func() int {
+	d, below := s.Blocks.Table().Data, at.Level.Blocks.Column(at.Pos.Chunk()).Entity(block.Next(at.Pos, geom.Down))
+	if _, ok := turnOf(below); !ok || titles[d.BlockOf(at.State).Class] != "chest" || d.ID("minecraft:menu", "minecraft:jukebox") == registry.None {
+		return nil
+	}
+	return func() int {
+		slot, _ := turnOf(below)
+		return slot
+	}
 }
 
 func (s *Screens) storage(p *entities.Player, screen *container.Screen, st container.Station, at blocks.Place, w *blocks.Window) *container.Window {
@@ -281,6 +298,9 @@ func (s *Screens) storage(p *entities.Player, screen *container.Screen, st conta
 		return screen.Hopper(st, parts[0])
 	case "DispenserBlock", "DropperBlock":
 		return screen.Dispenser(st, parts[0])
+	}
+	if turn := s.playlist(at); turn != nil && len(parts) == 1 {
+		return screen.Playlist(st, parts[0], turn)
 	}
 	window, err := screen.Chest(st, parts...)
 	if err != nil {

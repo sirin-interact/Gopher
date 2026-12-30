@@ -54,8 +54,7 @@ func (p *parser) componentTest(kind string, n datafile.Node) componentTest {
 			return c.Damageable(s) && used.has(float64(c.Damage(s))) && left.has(float64(c.MaxDamage(s)-c.Damage(s)))
 		}
 	case "potion_contents":
-		names := p.names(n, "minecraft:potion")
-		return value(func(v any) bool { return slices.Contains(names, field(v, "potion")) })
+		return value(p.potionTest(n))
 	case "custom_data":
 		want := dataOf(n)
 		return value(func(v any) bool { return command.Covers(v, want) })
@@ -107,6 +106,55 @@ func (p *parser) componentTest(kind string, n datafile.Node) componentTest {
 		n.Failf("unknown component condition")
 	}
 	return value(func(any) bool { return true })
+}
+
+// potionTest reads names, or since 26.3 also what the effects have to be.
+func (p *parser) potionTest(n datafile.Node) valueTest {
+	names, effects := n, func([]any) bool { return true }
+	if n.IsObject() {
+		names, effects = n.Field("potions"), collection(n.Field("effects"), p.potionEffectTest)
+	}
+	var known []string
+	if names.Present() {
+		known = p.names(names, "minecraft:potion")
+	}
+	return func(v any) bool {
+		return (!names.Present() || slices.Contains(known, field(v, "potion"))) && effects(p.potionEffects(v))
+	}
+}
+
+// potionEffects returns the effects of a potion and those that its item adds, each as a registry.PotionEffect.
+func (p *parser) potionEffects(v any) (list []any) {
+	d := p.items.Data
+	if id := d.ID("minecraft:potion", key.Key(field(v, "potion"))); id >= 0 && int(id) < len(d.Potions) {
+		for _, x := range d.Potions[id] {
+			list = append(list, x)
+		}
+	}
+	c, _ := v.(*nbt.Compound)
+	own, _ := c.Get("custom_effects")
+	for _, x := range elements(own) {
+		c, _ := x.(*nbt.Compound)
+		level, _ := c.Int32("amplifier")
+		ticks, _ := c.Int32("duration")
+		ambient, _ := c.Bool("ambient")
+		visible, told := c.Bool("show_particles")
+		list = append(list, registry.PotionEffect{Effect: d.ID("minecraft:mob_effect", key.Key(field(x, "id"))), Level: level, Ticks: ticks, Ambient: ambient, Visible: visible || !told})
+	}
+	return list
+}
+
+func (p *parser) potionEffectTest(n datafile.Node) valueTest {
+	tests := p.eachEffect(n)
+	return func(v any) bool {
+		x := v.(registry.PotionEffect)
+		for id, fits := range tests {
+			if id != x.Effect || !fits(x.Level, x.Ticks, x.Ambient, x.Visible) {
+				return false
+			}
+		}
+		return true
+	}
 }
 
 // names returns what a set of entries stands for.
@@ -356,6 +404,18 @@ func (p *parser) about(test func(*entity.Entity) bool) func(Entity) bool {
 }
 
 func (p *parser) effectTests(n datafile.Node) (tests []func(Entity) bool) {
+	for id, fits := range p.eachEffect(n) {
+		tests = append(tests, p.about(func(e *entity.Entity) bool {
+			level, ticks, ambient, visible, ok := p.server().Effect(e, id)
+			return ok && fits(level, ticks, ambient, visible)
+		}))
+	}
+	return tests
+}
+
+// eachEffect reads what the effects with a name have to be.
+func (p *parser) eachEffect(n datafile.Node) map[registry.ID]func(level, ticks int32, ambient, visible bool) bool {
+	tests := map[registry.ID]func(level, ticks int32, ambient, visible bool) bool{}
 	names, values := n.Fields()
 	for i, name := range names {
 		v := values[i]
@@ -366,10 +426,9 @@ func (p *parser) effectTests(n datafile.Node) (tests []func(Entity) bool) {
 		level, ticks := readBounds(v.Field("amplifier")), readBounds(v.Field("duration"))
 		ambient, visible := v.Field("ambient"), v.Field("visible")
 		faint, seen := ambient.BoolOr(false), visible.BoolOr(false)
-		tests = append(tests, p.about(func(e *entity.Entity) bool {
-			l, t, a, s, ok := p.server().Effect(e, id)
-			return ok && level.has(float64(l)) && ticks.has(float64(t)) && (!ambient.Present() || a == faint) && (!visible.Present() || s == seen)
-		}))
+		tests[id] = func(l, t int32, a, s bool) bool {
+			return level.has(float64(l)) && ticks.has(float64(t)) && (!ambient.Present() || a == faint) && (!visible.Present() || s == seen)
+		}
 	}
 	return tests
 }
@@ -471,7 +530,7 @@ func (p *parser) playerTests(n datafile.Node) (tests []func(Entity) bool) {
 				tests = append(tests, p.about(func(e *entity.Entity) bool { return value.has(float64(p.server().Statistic(e, kind, stat))) }))
 			}
 		default:
-			v.Failf("unknown player condition")
+			v.Ignore()
 		}
 	}
 	return tests

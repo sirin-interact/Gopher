@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -172,6 +173,42 @@ func TestFireballs(t *testing.T) {
 	equal(t, "power", [2]float32{float32(len(blasts.list)), blasts.list[0]}, [2]float32{1, 3})
 	equal(t, "the player", p.Health, float32(20))
 	_ = cow
+}
+
+type fireFeels struct {
+	bobberFeels
+	fires int
+}
+
+func (x *fireFeels) Kindle(*tick.Level, geom.BlockPos, *entity.Entity) { x.fires++ }
+
+// TestWhoseFireballsKindle: the rule only binds those of mobs, as long as these are there.
+func TestWhoseFireballsKindle(t *testing.T) {
+	for _, off := range []bool{false, true} {
+		for name, fires := range map[string]bool{"nobody": true, "player": true, "cow": !off, "a cow that is gone": true} {
+			b := newMeadow(t, nil)
+			feels := &fireFeels{}
+			b.SetFeeling(feels)
+			b.rules.off["minecraft:mob_griefing"] = off
+			shot := Shot{Kind: b.Types.ID("minecraft:small_fireball"), At: geom.Vec3{X: 0.5, Y: 66, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 1}
+			switch name {
+			case "nobody":
+			case "player":
+				p, _ := b.join("Anna", 5.5, 64, 0.5)
+				shot.By = p.Entity
+			default:
+				shot.By = b.cow(5.5, 64, 0.5)
+			}
+			ball := b.Shoot(b.level, shot)
+			if name == "a cow that is gone" {
+				b.exit(shot.By, entity.Discarded)
+			}
+			b.until("it lands", 20, func() bool { return !alive(ball) })
+			if feels.fires == 1 != fires {
+				t.Errorf("with the rule off (%t) the fireball of %s lights %d fires", off, name, feels.fires)
+			}
+		}
+	}
 }
 
 func TestDispensersShootEverything(t *testing.T) {

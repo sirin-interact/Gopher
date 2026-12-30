@@ -479,6 +479,7 @@ func (l *level) playNote(p pos, s state) {
 	if up := l.get(block.Next(p, geom.Up)); l.kind(up).is(skull) || l.b.table.Any(up, registry.Air) {
 		l.announce(p, s, 0, 0)
 		l.noiseAt(noise.NoteBlock, p, l.b.deed.by, 0)
+		l.b.env.Beings.HearNote(l.Level, p)
 	}
 }
 
@@ -623,7 +624,7 @@ func struckTarget(l *level, p pos, s state, by being, side face, at geom.Vec3) {
 	l.set(p, l.b.table.With(s, block.Power, power), notify)
 	l.schedule(p, s, delay)
 	l.countBehind(by, "minecraft:target_hit")
-	l.feat(p, s, TargetHit, "", power)
+	l.feat(p, s, TargetHit, "", power, nil)
 }
 
 func tickTarget(l *level, p pos, s state) {

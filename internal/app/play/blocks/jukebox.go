@@ -1,31 +1,47 @@
 package blocks
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-const (
-	noteEvery  = 20 // ticks
-	noteColors = 4  // of the 24 that notes have
-)
+const noteColors = 4 // of the 24 that notes have
 
 // Jukebox is the machine of a jukebox.
 type Jukebox interface {
 	Machine
 	// Song is None while it is silent.
 	Song() registry.ID
+	// Beat tells whether a note rises after a tick.
+	Beat() bool
+	// Waiting tells whether the next tick has use for a playlist. Queue names one, or nil.
+	Waiting() bool
+	Queue(Inventory)
+}
+
+// jukebox returns the machine of a jukebox, or nil.
+func (d *Storage) jukebox() Jukebox {
+	if d == nil {
+		return nil
+	}
+	m, _ := d.Machine.(Jukebox)
+	return m
 }
 
 // song returns what a jukebox plays, or None.
 func (d *Storage) song() registry.ID {
-	if d != nil {
-		if m, ok := d.Machine.(Jukebox); ok {
-			return m.Song()
-		}
+	if m := d.jukebox(); m != nil {
+		return m.Song()
 	}
 	return registry.None
+}
+
+// Plays reports whether a jukebox plays a song.
+func (b *Blocks) Plays(l *tick.Level, at geom.BlockPos) bool {
+	return b.of(l).peek(at).song() != registry.None
 }
 
 func useJukeboxWith(l *level, p pos, _ state, c *Click) result {
@@ -36,23 +52,61 @@ func useJukeboxWith(l *level, p pos, _ state, c *Click) result {
 	return done
 }
 
-func useJukebox(l *level, p pos, _ state, c *Click) result {
+func useJukebox(l *level, p pos, s state, c *Click) result {
 	d := l.peek(p)
 	if d == nil || isEmpty(d.Inventory) || c.By.Spectator() {
 		return passed
 	}
-	l.toss(block.Next(p, geom.Up), d.Inventory.Take(0, 1))
+	r, at := l.b.rand, l.aboveJukebox(p, s)
+	if !l.b.table.Is(s, block.PlaylistMode) {
+		at.X, at.Y, at.Z = at.X+r.Float64()*0.7-0.35, at.Y-0.19, at.Z+r.Float64()*0.7-0.35
+	}
+	speed := geom.Vec3{X: r.Float64()*0.2 - 0.1, Y: 0.2, Z: r.Float64()*0.2 - 0.1}
+	l.b.env.Beings.Throw(l.Level, at, speed, d.Inventory.Take(0, d.Inventory.Get(0).Count))
+	if e, m := l.entity(p), d.jukebox(); e != nil && e.Data == d && m != nil {
+		defer l.b.acting(nil, p)() // sculk does not feel who it was
+		l.play(p, s, e, m)         // song and signal stop before the next record of a playlist comes
+	}
 	return done
 }
 
+// aboveJukebox is where notes and records come out, above the chest with the playlist.
+func (l *level) aboveJukebox(p pos, s state) geom.Vec3 {
+	at := block.Middle(p)
+	if at.Y += 0.7; l.b.table.Is(s, block.PlaylistMode) {
+		at.Y++
+	}
+	return at
+}
+
 func runJukebox(l *level, p pos, s state, e blockEntity) {
+	d, _ := e.Data.(*Storage)
+	m := d.jukebox()
+	if m == nil {
+		return
+	}
+	if l.b.table.Is(s, block.PlaylistMode) && m.Waiting() {
+		if above := l.storageAt(block.Next(p, geom.Up)); above != nil {
+			if m.Song() != registry.None {
+				l.happen(p, "SOUND_STOP_JUKEBOX_SONG", 0, 0)
+			}
+			m.Queue(above.Inventory)
+		}
+	}
+	l.play(p, s, e, m)
+	if m.Queue(nil); m.Beat() {
+		color := float32(l.b.rand.IntN(noteColors)) / 24
+		l.particles(l.aboveJukebox(p, s), "note", 0, [3]float32{color}, 1) // with a count of 0 the first spread is the color
+	}
+}
+
+// play lets a jukebox work for one tick.
+func (l *level) play(p pos, s state, e blockEntity, m Jukebox) {
+	if l.b.table.Is(s, block.HasRecord) != (m.Working() != 0) { // somebody put a record in or took it out
+		l.noiseAt(noise.BlockChange, p, nil, s)
+	}
 	if l.work(p, s, e).Power {
 		l.around(p, l.b.table.Block(s), noFace)
-	}
-	if l.world.Time%noteEvery == 0 && jukeboxPower(l, p, s, noFace) > 0 {
-		above := block.Middle(p)
-		above.Y += 0.7
-		l.smoke(above, "note", 0, float32(l.b.rand.IntN(noteColors))/24, 1) // with a count of 0 the spread is the color
 	}
 }
 
@@ -78,4 +132,21 @@ func (l *level) songChanged(p pos, before registry.ID) {
 	} else {
 		d.Inventory.Set(0, d.Inventory.Get(0)) // the next tick begins the song from the start
 	}
+}
+
+func placeJukebox(l *level, c *placing, s state) (state, bool) { return l.withPlaylist(c.at, s), true }
+
+func shapeJukebox(l *level, p pos, s state, _ face, _ state) state { return l.withPlaylist(p, s) }
+
+// updateJukebox finds a chest that was there before jukeboxes had playlists, as soon as anything around changes.
+func updateJukebox(l *level, p pos, s state, _ registry.ID, _ bool) {
+	l.set(p, l.withPlaylist(p, s), 0)
+}
+
+// withPlaylist gives a jukebox a playlist if there is a single chest above.
+func (l *level) withPlaylist(p pos, s state) state {
+	t, up := l.b.table, block.Next(p, geom.Up)
+	above := l.get(up)
+	tagged := l.b.data.Tagged("minecraft:block", "minecraft:jukebox_containers", t.Block(above))
+	return t.Put(s, block.PlaylistMode, tagged && l.peek(up) != nil && t.Get(above, block.Type) == block.ChestSingle)
 }

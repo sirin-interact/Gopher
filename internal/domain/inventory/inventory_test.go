@@ -340,6 +340,20 @@ func TestCursorIsSetDuringAClick(t *testing.T) {
 	}
 }
 
+// Whoever hears of one slot finds the other changed as well, and may empty both.
+func TestExchange(t *testing.T) {
+	c := newCatalog(t)
+	a, b := New(c, 1), New(c, 2)
+	a.Set(0, of(c, "stone", 5))
+	b.Set(1, of(c, "pearl", 3))
+	var out []item.Stack
+	a.Watch(func(int) { out = append(b.Retire(), a.Retire()...) })
+	Exchange(a, 0, b, 1)
+	if len(out) != 2 || out[0] != of(c, "stone", 5) || out[1] != of(c, "pearl", 3) || !a.Get(0).Empty() || !b.Get(1).Empty() {
+		t.Errorf("%+v came out, %+v and %+v are left", out, a.Get(0), b.Get(1))
+	}
+}
+
 func TestMoveOne(t *testing.T) {
 	c := newCatalog(t)
 	stone, dirt := of(c, "stone", 1), of(c, "dirt", 1)

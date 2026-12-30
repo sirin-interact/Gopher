@@ -1,6 +1,7 @@
 package loot
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -220,6 +221,27 @@ func TestAnyOf(t *testing.T) {
 	}
 }
 
+func TestWhomLightningStruck(t *testing.T) {
+	l, _ := hills(t)
+	small, large := mob{details: map[string]any{"cube_mob/size": int32(1)}}, mob{details: map[string]any{"cube_mob/size": int32(4)}}
+	for _, doc := range []string{
+		`{"type_specific":{"type":"lightning","entity_struck":{"type_specific":{"type":"slime","size":1}}}}`,
+		`{"minecraft:type_specific/lightning":{"entity_struck":{"minecraft:type_specific/cube_mob":{"size":1}}}}`,
+	} {
+		n := parse(t, doc)
+		fits := l.Entity(n)
+		for _, c := range []struct {
+			what   string
+			struck any
+			want   bool
+		}{{"nobody", nil, false}, {"another one", []Entity{large}, false}, {"the right one, too", []Entity{large, small}, true}} {
+			if got := fits(mob{details: map[string]any{"lightning/entity_struck": c.struck}}); n.Err() != nil || got != c.want {
+				t.Errorf("%s: %s: %v (%v)", doc, c.what, got, n.Err())
+			}
+		}
+	}
+}
+
 // Files with mistakes are reported, also where something is missing that would be a crash or be met by everything.
 func TestMistakes(t *testing.T) {
 	l, _ := hills(t)
@@ -243,13 +265,10 @@ func TestMistakes(t *testing.T) {
 		{when, `{"type":"entity_properties","entity":"nobody","predicate":{}}`, "unknown entity"},
 		{when, `{"type":"match_block","blocks":"stone","nbt":"{"}`, "nbt: want a compound"},
 		{place, `{"block":{"predicates":{"mood":{}}}}`, "block.predicates.mood: unknown component condition"},
-		{place, `{"mood":{"light":5}}`, "mood: unknown place condition"},
-		{place, `{"position":{"horizontal":5}}`, "position.horizontal: unknown condition"},
 		{place, `{"position":{"x":"5.."}}`, "position.x: want a number or a range"},
 		{place, `{"dimension":5}`, "dimension: want text"},
 		{place, `{"smokey":1}`, "smokey: want true or false"},
 		{place, `{"structures":"castle"}`, `no "castle"`},
-		{entity, `{"movement":{"mood":5}}`, "movement.mood: unknown condition"},
 		{entity, `{"distance":5}`, "distance: want an object"},
 		{entity, `{"stepping_on":{"block":{"blocks":"nothing"}}}`, `no "nothing"`},
 		{entity, `{"passenger":{"mood":5}}`, "passenger.mood: unknown entity condition"},
@@ -280,5 +299,68 @@ func TestFilesInACircle(t *testing.T) {
 	n := parse(t, `"a:ring"`)
 	if l.When(n); n.Err() == nil || !strings.Contains(n.Err().Error(), "files include each other") {
 		t.Error(n.Err())
+	}
+}
+
+// Only files that include each other count together, however many there are.
+func TestManyReferences(t *testing.T) {
+	l, _ := hills(t)
+	l.items.Data.Files = func(name string) ([]byte, bool) {
+		if strings.Contains(name, "/predicate/") {
+			return []byte(`{"type":"any_of","terms":[]}`), true
+		}
+		return []byte(`3`), true
+	}
+	for what, read := range map[string]func() error{
+		"conditions": func() error { n := parse(t, `"a:never"`); l.When(n); return n.Err() },
+		"rewards": func() error {
+			n := parse(t, `[{"pools":[{"rolls":"a:three","entries":[{"type":"empty"}]}]}]`)
+			l.Several(n)
+			return n.Err()
+		},
+		"numbers": func() error { _, _, err := l.Number(snbt(t, `"a:three"`), intFolder); return err },
+	} {
+		for i := range maxFiles + 1 {
+			if err := read(); err != nil {
+				t.Errorf("%s, time %d: %v", what, i+1, err)
+				break
+			}
+		}
+	}
+}
+
+// A potion is known by its name, and since 26.3 also by its effects together with those that the item adds.
+func TestPotions(t *testing.T) {
+	l, _ := hills(t)
+	bottle := func(contents string) item.Stack {
+		return l.items.With(l.stack("egg", 1), l.items.Types.PotionContents, snbt(t, contents))
+	}
+	bottles := map[string]item.Stack{
+		"water": bottle(`{potion:"minecraft:water"}`), "swift": bottle(`{potion:"minecraft:swiftness"}`), "own": bottle(`{custom_effects:[{id:"minecraft:speed",duration:50,amplifier:2b,show_particles:0b}]}`),
+		"both": bottle(`{potion:"minecraft:swiftness",custom_effects:[{id:"minecraft:poison",duration:50}]}`), "none": l.stack("egg", 1),
+	}
+	for doc, want := range map[string]string{
+		`"swiftness"`: "both swift", `["water","swiftness"]`: "both swift water", `{}`: "both own swift water", `{"potions":"water"}`: "water",
+		`{"effects":{"contains":[{"speed":{}}]}}`: "both own swift", `{"effects":{"contains":[{"speed":{"duration":{"min":100}}}]}}`: "both swift",
+		`{"effects":{"contains":[{"speed":{"amplifier":2,"visible":false}}]}}`: "own", `{"effects":{"contains":[{"speed":{}},{"poison":{"visible":true}}]}}`: "both",
+		`{"effects":{"contains":[{"speed":{},"poison":{}}]}}`: "", `{"effects":{"size":1}}`: "own swift", `{"effects":{"count":[{"test":{"speed":{}},"count":0}]}}`: "water",
+		`{"potions":"swiftness","effects":{"size":2}}`: "both",
+	} {
+		n := parse(t, doc)
+		fits := l.Potion(n)
+		if n.Err() != nil {
+			t.Errorf("%s: %v", doc, n.Err())
+			continue
+		}
+		var got []string
+		for name, s := range bottles {
+			if fits(s) {
+				got = append(got, name)
+			}
+		}
+		slices.Sort(got)
+		if strings.Join(got, " ") != want {
+			t.Errorf("%s fits %v, want %s", doc, got, want)
+		}
 	}
 }

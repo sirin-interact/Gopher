@@ -39,8 +39,9 @@ func (s *Service) happened(st *state, trigger key.Key, h Happening) {
 	}
 }
 
-// Used is called after a click on a block. before is the block as it was, and with what the player held then.
-func (s *Service) Used(p *entities.Player, at geom.BlockPos, before registry.State, with item.Stack, by blocks.Reaction) {
+// Used is called after a click on a block. before is the block as it was, with what the player held then, and left what the same
+// hand holds now.
+func (s *Service) Used(p *entities.Player, at geom.BlockPos, before registry.State, with, left item.Stack, by blocks.Reaction) {
 	var use key.Key
 	switch by {
 	case blocks.ByItem:
@@ -59,6 +60,12 @@ func (s *Service) Used(p *entities.Player, at geom.BlockPos, before registry.Sta
 		// Some criteria describe the block before the click, such as one without wax, and some the block after it.
 		st := s.players[p.ID]
 		x := s.occasion(st, &Happening{Item: with, At: &at, State: &before})
+		switch trigger {
+		case "minecraft:default_block_use": // tells of no tool
+			x.Tool = item.Stack{}
+		case "minecraft:any_block_use":
+			x.Tool, x.Bare = left, true
+		}
 		here := s.site(l)
 		here.at, here.was = at, &before
 		x.World = here
@@ -130,6 +137,6 @@ func (s *Service) hooks(st *state) container.Hooks {
 			n := float64(levels)
 			s.Happened(st.p, "minecraft:enchanted_item", Happening{Item: made, Number: &n})
 		},
-		Brewed: func(potion key.Key) { s.Happened(st.p, "minecraft:brewed_potion", Happening{Name: potion}) },
+		Brewed: func(bottle item.Stack) { s.Happened(st.p, "minecraft:brewed_potion", Happening{Item: bottle}) },
 	}
 }

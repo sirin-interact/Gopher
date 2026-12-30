@@ -494,7 +494,7 @@ func useTntWith(l *level, p pos, s state, c *Click) result {
 }
 
 func struckTnt(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
-	if by == nil || !l.b.env.Beings.Describe(by).Burning || !l.b.env.Listener.Touching(by, l.place(p, s), block.Air) || l.get(p) != s {
+	if by == nil || !l.b.env.Beings.Describe(by).Burning || !l.b.env.Beings.ShotMayGrief(by) || !l.b.env.Listener.Touching(by, l.place(p, s), block.Air) || l.get(p) != s {
 		return
 	}
 	if l.lights(p, s, FuseByProjectile, by, Nowhere) && l.prime(p, by, primeFuse) {
@@ -516,7 +516,7 @@ func dugTnt(l *level, p pos, s state, _ *Broken, by Player) {
 }
 
 // blownTnt shortens the fuse of TNT that another explosion lit.
-func blownTnt(l *level, p pos, _ state) {
+func blownTnt(l *level, p pos, _ state, _ *Broken) {
 	l.prime(p, nil, l.b.rand.Int32N(primeFuse/4)+primeFuse/8)
 }
 

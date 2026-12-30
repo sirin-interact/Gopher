@@ -17,6 +17,7 @@ import gopher.live.inventory.PluginWindow;
 import gopher.live.inventory.Mirrors;
 import gopher.live.trade.Merchants;
 import gopher.live.world.Places;
+import gopher.nms.Internals;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import java.lang.ref.Reference;
@@ -117,6 +118,7 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
                 return known;
             }
             view = known = fresh;
+            Internals.windowChanged(this, fresh.id());
         }
         return known;
     }
@@ -127,6 +129,7 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
         if (known != null && known.id() == id) {
             known.over();
             view = null;
+            Internals.windowChanged(this, 0);
         }
     }
 

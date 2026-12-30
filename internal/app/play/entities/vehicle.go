@@ -206,9 +206,16 @@ func (s *Entities) hasSeat(rider, vehicle *entity.Entity) bool {
 	return len(vehicle.Riders) < seatsOn(vehicle)
 }
 
+// noSeats are the classes that nothing rides on.
+var noSeats = []string{"FishingHook", "LeashFenceKnotEntity", "LightningBolt", "Marker"}
+
+func (s *Entities) seatless(e *entity.Entity) bool {
+	return slices.Contains(noSeats, s.Types.Info(e.Type).Class)
+}
+
 // rideable reports whether one being could ride on another if there were room.
 func (s *Entities) rideable(rider, vehicle *entity.Entity) bool {
-	if !alive(rider) || !alive(vehicle) || rider == vehicle || rider.Vehicle == vehicle.ID {
+	if !alive(rider) || !alive(vehicle) || rider == vehicle || rider.Vehicle == vehicle.ID || s.seatless(vehicle) {
 		return false
 	}
 	r := s.roomOf(vehicle)

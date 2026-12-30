@@ -50,7 +50,7 @@ var (
 	copper     = behavior{random: randomCopper, idle: idleCopper}
 	infested   = behavior{dug: dugInfested, blown: blownInfested}
 
-	chestLike = behavior{place: placeChest, shape: shapeChest, event: silentEvent, traits: chest}
+	chestLike = behavior{place: placeChest, shape: shapeChest, event: silentEvent, tick: tickChest, traits: chest}
 	oven      = behavior{place: placeToward, run: runMachine}
 
 	standingSign = signing(behavior{place: placeRotated, stands: onSolid, needs: below, traits: sign})
@@ -334,7 +334,7 @@ var classes = map[string]behavior{
 		place: placeOrientation, placed: placedCrafter, update: updateCrafter, tick: tickCrafter, run: runCrafter, measure: gauge,
 	}),
 	"JukeboxBlock": storing("JukeboxBlock", behavior{
-		use: useJukebox, useWith: useJukeboxWith, run: runJukebox, power: jukeboxPower, measure: gauge,
+		place: placeJukebox, shape: shapeJukebox, update: updateJukebox, use: useJukebox, useWith: useJukeboxWith, run: runJukebox, power: jukeboxPower, measure: gauge,
 	}),
 	"LecternBlock": storing("LecternBlock", behavior{
 		place: placeToward, use: useLectern, useWith: useLecternWith, run: runLectern, tick: tickLectern, removed: removedPlate,
@@ -358,7 +358,7 @@ var classes = map[string]behavior{
 	"DriedGhastBlock":            {place: placeToward, placed: placedGhast, shape: shapeGhast, tick: tickGhast},
 	"SnifferEggBlock":            {placed: placedSniffer, tick: tickSniffer},
 
-	"BeehiveBlock":   {place: placeToward, useWith: useHiveWith, measure: hiveMeasure, traits: hive},
+	"BeehiveBlock":   {place: placeToward, useWith: useHiveWith, measure: hiveMeasure, update: updateHive, run: runHive, dug: dugHive, blown: blownHive, traits: hive},
 	"TurtleEggBlock": {place: placeEggs, merges: mergeEggs, random: randomEggs, stepOn: steppedEggs, landed: landedEggs, dug: dugEggs},
 
 	// Signs, banners and heads.

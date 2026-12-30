@@ -29,6 +29,9 @@ type Mob struct {
 	shaded  bool       // the sun does it no harm
 	Nature  nature     // what only its species has, such as *Sheep, or nil
 
+	Parts []geom.AABB // can be hit instead of its whole body, nil for the usual
+	limb  int         // one more than the part that is hurt right now, 0 for none
+
 	kind   *species // nil for beings that only stand there
 	bag    Hold     // what it carries, once somebody has asked for it
 	reins  reins
@@ -162,7 +165,7 @@ func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	if w.room.difficulty == peaceful && !w.s.Types.Info(e.Type).Peaceful {
 		return append(dst, removeLater(e.ID, Despawned)) // whatever its state is
 	}
-	if m.kind == nil && m.pause == 0 && !m.Dead() && len(e.Riders) == 0 {
+	if m.kind == nil && m.pause == 0 && !m.Dead() && len(e.Riders) == 0 && m.attacker == 0 { // or the blame would never end
 		return dst
 	}
 	t := &w.now
@@ -520,7 +523,17 @@ func (t *thought) vanishes() bool {
 func (m *Mob) remains(e *entity.Entity) bool {
 	x, ok := m.Nature.(*Enderman)
 	poured, _ := e.Extra.Bool(savedBucket)
-	return m.Stays || poured || e.Vehicle != 0 || ok && x.Carries != 0 || m.kind.stays != nil && m.kind.stays(m)
+	return m.Stays || poured || m.tamed() || e.Vehicle != 0 || ok && x.Carries != 0 || m.kind.stays != nil && m.kind.stays(m)
+}
+
+// tamed reports whether a being is a pet, whoever has tamed it.
+func (m *Mob) tamed() bool {
+	x, ok := m.Nature.(pet)
+	if !ok {
+		return false
+	}
+	h, ok := m.Nature.(interface{ self() *Steed })
+	return x.pet().owned() || ok && h.self().Tamed
 }
 
 // tied reports whether a being is on a lead. Nobody vanishes from one.

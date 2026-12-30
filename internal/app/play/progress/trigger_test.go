@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -239,7 +240,7 @@ func TestSteppingOn(t *testing.T) {
 // Every field compares what the happening says, and nothing is met by what it leaves out.
 func TestConditions(t *testing.T) {
 	for _, protocol := range []int32{776, 777} {
-		d := testData(nil)
+		d := testData(map[string]string{"data/a/tags/loot_table/some.json": `{"values":["a:b","a:c"]}`})
 		d.Version.Protocol = protocol
 		n := finder{t, newReader(t, d)}
 		cow, orb, place := `{"type":"cow"}`, `{"type":"experience_orb"}`, `[{"condition":"location_check","predicate":{"block":{"blocks":"stone"}}},{"condition":"match_tool","predicate":{"items":"egg"}}]`
@@ -247,6 +248,11 @@ func TestConditions(t *testing.T) {
 			cow, orb, place = `{"entity_type":"cow"}`, `{"minecraft:entity_type":"experience_orb"}`, `{"type":"all_of","terms":[{"type":"location_check","predicate":{"block":{"blocks":"stone"}}},{"type":"match_tool","predicate":{"items":"egg"}}]}`
 		}
 		egg, stone, none := n.stack("egg", 1), n.stack("stone", 1), item.Stack{}
+		bottle := func(potion string) item.Stack {
+			c := n.r.items
+			return c.With(egg, c.Types.PotionContents, nbt.NewCompound().Put("potion", "minecraft:"+potion))
+		}
+		water, swift := bottle("water"), bottle("swiftness")
 		moo, ball, me := n.puppet("cow"), n.puppet("experience_orb"), n.puppet("player")
 		far := *me
 		far.at = geom.Vec3{X: 30, Y: 5, Z: 40}
@@ -294,15 +300,16 @@ func TestConditions(t *testing.T) {
 			{`{"state":{"layers":"2"}}`, seen(Happening{State: n.state("snow[layers=2]")}), seen(Happening{State: n.state("snow[layers=1]")})},
 			{`{"from":"overworld","to":"the_nether"}`, seen(Happening{Name: nether, From: overworld}), seen(Happening{Name: nether, From: end})},
 			{`{"from":"overworld","to":"the_nether"}`, seen(Happening{Name: nether, From: overworld}), seen(Happening{Name: end, From: overworld})},
-			{`{"potion":"a:b"}`, seen(Happening{Name: "a:b"}), seen(Happening{Name: "a:c"})},
-			{`{"potion":{"potions":"a:b"}}`, seen(Happening{Name: "a:b"}), seen(Happening{Name: "a:c"})},
-			{`{"potion":{"potions":["a:b","swiftness"]}}`, seen(Happening{Name: "minecraft:swiftness"}), seen(Happening{Name: "a:swiftness"})},
-			{`{"potion":{}}`, seen(Happening{Name: "a:b"}), seen(Happening{})},
+			{`{"potion":"swiftness"}`, seen(Happening{Item: swift}), seen(Happening{Item: water})},
+			{`{"potion":{"potions":["water","strong_healing"]}}`, seen(Happening{Item: water}), seen(Happening{Item: swift})},
+			{`{"potion":{"effects":{"contains":[{"speed":{}}]}}}`, seen(Happening{Item: swift}), seen(Happening{Item: water})},
+			{`{"potion":{}}`, seen(Happening{Item: water}), seen(Happening{Item: egg})},
 			{`{"recipe":"stick"}`, seen(Happening{Name: "minecraft:stick"}), seen(Happening{Name: "a:stick"})},
 			{`{"recipe_id":"stick"}`, seen(Happening{Name: "minecraft:stick"}), seen(Happening{Name: "a:stick"})},
 			{`{"recipes":["a:b","a:c"]}`, seen(Happening{Name: "a:c"}), seen(Happening{Name: "a:d"})},
 			{`{"loot_table":"a:b"}`, seen(Happening{Name: "a:b"}), seen(Happening{Name: "a:c"})},
 			{`{"loot_tables":["a:b"]}`, seen(Happening{Name: "a:b"}), seen(Happening{Name: "a:c"})},
+			{`{"loot_tables":"#a:some"}`, seen(Happening{Name: "a:c"}), seen(Happening{Name: "a:d"})},
 			{`{"durability":{"max":3}}`, seen(Happening{Durability: number(3)}), seen(Happening{Durability: number(4), Number: number(1)})},
 			{`{"delta":{"max":-2}}`, seen(Happening{Number: number(-2)}), seen(Happening{Number: number(-1), Durability: number(-3)})},
 			{`{"distance":{"horizontal":{"min":50},"y":5}}`, seen(Happening{Start: &geom.Vec3{}}, &far), seen(Happening{Start: &geom.Vec3{X: 1}}, &far)},
@@ -310,11 +317,11 @@ func TestConditions(t *testing.T) {
 			{`{"damage":{}}`, hurt(Happening{}, "fall", moo), seen(Happening{Dealt: 5}, me)},
 			{`{"damage":{"type":{"tags":[{"id":"is_fire","expected":true}]}}}`, hurt(Happening{}, "lava", moo), hurt(Happening{}, "fall", moo)},
 			{`{"damage":{"type":{"tags":[{"id":"#is_fire","expected":false}],"direct_entity":` + orb + `}}}`, hurt(Happening{}, "fall", moo), hurt(Happening{}, "lava", moo)},
+			{`{"damage":{"type":{"tags":[{"id":"a:nothing","expected":false},{"id":"is_fall"}]}}}`, hurt(Happening{}, "fall", moo), hurt(Happening{}, "lava", moo)},
 			{`{"damage":{"source_entity":` + cow + `}}`, hurt(Happening{}, "fall", moo), hurt(Happening{}, "fall", ball)},
-			{`{"damage":{"blocked":true}}`, hurt(Happening{Blocked: 1}, "fall", moo), hurt(Happening{}, "fall", moo)},
-			{`{"damage":{"blocked":false}}`, hurt(Happening{}, "fall", moo), hurt(Happening{Unsure: true}, "fall", moo)},
+			{`{"damage":{"blocked":true}}`, hurt(Happening{Blocked: true}, "fall", moo), hurt(Happening{}, "fall", moo)},
+			{`{"damage":{"blocked":false}}`, hurt(Happening{}, "fall", moo), hurt(Happening{Blocked: true}, "fall", moo)},
 			{`{"damage":{"dealt":{"min":100}}}`, hurt(Happening{Dealt: 100}, "fall", moo), hurt(Happening{Dealt: 99, Taken: 100}, "fall", moo)},
-			{`{"damage":{"dealt":{"min":100}}}`, hurt(Happening{Dealt: 100}, "fall", moo), hurt(Happening{Dealt: 100, Unsure: true}, "fall", moo)},
 			{`{"damage":{"taken":{"min":100}}}`, hurt(Happening{Taken: 100}, "fall", moo), hurt(Happening{Dealt: 100, Taken: 99}, "fall", moo)},
 			{`{"killing_blow":{"tags":[{"id":"is_fall"}],"source_entity":` + cow + `}}`, hurt(Happening{}, "fall", moo), hurt(Happening{}, "fall", ball)},
 			{`{"effects":{"speed":{"amplifier":{"min":1},"duration":{"max":60}}}}`, effect("speed", 1, 60), effect("speed", 0, 60)},
@@ -333,10 +340,11 @@ func TestConditions(t *testing.T) {
 		for _, name := range []string{"zombie", "bystander"} {
 			rows = append(rows, row{`{"` + name + `":` + cow + `}`, seen(Happening{}, me, me, moo), seen(Happening{}, moo, moo, me, moo)})
 		}
-		for _, name := range []string{"level", "levels", "count", "signal_strength", "num_bees_inside", "unique_entity_types", "duration"} {
+		for _, name := range []string{"level", "levels", "signal_strength", "num_bees_inside", "unique_entity_types", "duration"} {
 			rows = append(rows, row{`{"` + name + `":5}`, seen(Happening{Number: number(5)}), seen(Happening{Number: number(4)})},
 				row{`{"` + name + `":{"min":3,"max":4}}`, seen(Happening{Number: number(3)}), seen(Happening{Number: number(5)})})
 		}
+		rows = append(rows, row{`{"count":5}`, seen(Happening{Number: number(6)}), seen(Happening{Number: number(4)})})
 		for _, name := range []string{"parent", "partner"} { // each can be any of the two
 			rows = append(rows, row{`{"` + name + `":` + cow + `}`, seen(Happening{}, me, moo, ball), seen(Happening{}, moo, ball, ball, moo)},
 				row{`{"` + name + `":` + cow + `}`, seen(Happening{}, me, ball, moo), seen(Happening{}, moo, me, nil, moo)})
@@ -399,7 +407,7 @@ func TestSpellings(t *testing.T) {
 		{776, `{"type":"cow"}`, ""},
 		{776, `"a:old"`, ""},
 		{776, `["a:old"]`, ""},
-		{776, `{"type":"entity_properties","entity":"this","predicate":{"type":"cow"}}`, "unknown entity condition"},
+		{776, `{"type":"entity_properties","entity":"this","predicate":{"type":"cow"}}`, `has no "entity_properties"`},
 		{777, `[{"type":"entity_properties","entity":"this","predicate":{"entity_type":"cow"}}]`, ""},
 		{777, `{"type":"minecraft:entity_properties","entity":"this","predicate":{"minecraft:entity_type":"cow"}}`, ""},
 		{777, `{"entity_type":"cow"}`, ""},
@@ -497,8 +505,8 @@ func TestPackConditions(t *testing.T) {
 		}{
 			{"story/mine_stone", "get_stone", seen(Happening{Item: n.stack("cobblestone", 1)}, me), seen(Happening{Item: n.stack("dirt", 1)}, me)},
 			{"story/enter_the_nether", "entered_nether", seen(Happening{Name: nether, From: overworld}, me), seen(Happening{Name: end, From: overworld}, me)},
-			{"story/deflect_arrow", "deflected_projectile", hit(Happening{Blocked: 3}, "arrow", "arrow"), hit(Happening{Taken: 3}, "arrow", "arrow")},
-			{"story/deflect_arrow", "deflected_projectile", hit(Happening{Blocked: 3}, "arrow", "arrow"), hit(Happening{Blocked: 3}, "mob_attack", "zombie")},
+			{"story/deflect_arrow", "deflected_projectile", hit(Happening{Blocked: true}, "arrow", "arrow"), hit(Happening{Taken: 3}, "arrow", "arrow")},
+			{"story/deflect_arrow", "deflected_projectile", hit(Happening{Blocked: true}, "arrow", "arrow"), hit(Happening{Blocked: true}, "mob_attack", "zombie")},
 			{"nether/return_to_sender", "killed_ghast", hit(Happening{}, "fireball", "fireball", n.puppet("ghast")), hit(Happening{}, "arrow", "arrow", n.puppet("ghast"))},
 			{"nether/uneasy_alliance", "killed_ghast", seen(Happening{}, me, at(n.puppet("ghast"), overworld, 70)), seen(Happening{}, me, at(n.puppet("ghast"), nether, 70))},
 			{"nether/fast_travel", "travelled", seen(Happening{Start: &geom.Vec3{X: 7000}}, me), seen(Happening{Start: &geom.Vec3{X: 6999, Y: 6999}}, me)},

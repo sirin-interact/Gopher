@@ -285,6 +285,9 @@ func (g *game) Slot(e *entity.Entity, n int) (item.Stack, bool) {
 		return p.bag.Get(p.slot(n)), true
 	}
 	has := n >= command.SlotMainHand && n <= command.SlotHead && slices.Contains([]key.Key{"minecraft:cow", "minecraft:pig", "minecraft:zombie"}, g.data.Entities[e.Type].Key)
+	if g.data.Entities[e.Type].Key == "minecraft:item" {
+		has = n == 0
+	}
 	if player {
 		has = n >= command.SlotEnder && n < command.SlotEnder+27 || n == command.SlotCarried || n >= command.SlotHorse && n < command.SlotHorse+4
 	}
@@ -316,7 +319,8 @@ type subject struct {
 	e *entity.Entity
 }
 
-func (s subject) Type() registry.ID { return s.e.Type }
+func (s subject) Type() registry.ID     { return s.e.Type }
+func (s subject) Being() *entity.Entity { return s.e }
 
 func (s subject) Vehicle() loot.Entity {
 	for _, l := range s.g.levels {

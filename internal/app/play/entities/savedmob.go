@@ -198,7 +198,9 @@ func (s *Entities) seat(e *entity.Entity, depth int) {
 		}
 		s.enter(rider, s.Level(e))
 		s.seat(rider, depth+1)
-		s.mount(rider, e)
+		if !s.seatless(e) { // otherwise the rider stays where it is, so that no animal of a world is lost
+			s.mount(rider, e)
+		}
 	}
 	if left.Len() > 0 {
 		e.Extra.Put(passengers, left)

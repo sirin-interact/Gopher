@@ -67,7 +67,7 @@ func bitten(t *testing.T, version string) (*lab, *hears, *Player, *Bobber) {
 	b.UseItem(p, false)
 	_, h := b.bobber(p)
 	b.until("the bobber is in the water", 60, func() bool { return h.swims })
-	h.phase, h.left = biting, 40
+	h.nibble = nibble{phase: biting, left: 40, open: true}
 	return b, x, p, h
 }
 

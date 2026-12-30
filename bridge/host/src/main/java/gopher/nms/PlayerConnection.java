@@ -6,6 +6,7 @@ import static gopher.nms.Official.type;
 
 import com.google.common.collect.ImmutableMultimap;
 import gopher.gen.Layout;
+import gopher.live.Live;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.channel.ChannelHandler;
@@ -37,6 +38,8 @@ final class PlayerConnection implements PlayerChannel.Wire {
     private static final Class<?> HELLO = type("network.protocol.login.ServerboundHelloPacket");
     private static final Object PROFILE = constant(type("network.codec.ByteBufCodecs"), "GAME_PROFILE");
     private static final List<String> ENCODERS = List.of("encoder", "outbound_config");
+    /** What a plugin has sent this long ago has arrived. */
+    private static final long TRIP = 50_000_000L;
 
     final int id;
     final PlayerChannel channel;
@@ -59,6 +62,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
     private boolean admitted;
     private List<Object> bundle;
     private UUID player;
+    private long injected = System.nanoTime() - TRIP;
 
     PlayerConnection(Connections connections, int id, SocketAddress remote) {
         this.connections = connections;
@@ -329,6 +333,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
     @Override
     public void packet(ByteBuf packet) {
         int method = passing ? Layout.PACKET_OUT : Layout.PACKET_INJECT;
+        injected = passing ? injected : System.nanoTime();
         if (line.isEmpty()) {
             connections.send(method, id, packet);
             return;
@@ -339,6 +344,18 @@ final class PlayerConnection implements PlayerChannel.Wire {
                 connections.send(method, id, packet);
             } finally {
                 packet.release();
+            }
+        });
+    }
+
+    /**
+     * Packets of plugins and calls of the API take different ways to the core. When a packet has just left, this runs something in the
+     * next tick, behind it. On any thread.
+     */
+    void afterPackets(Runnable work) {
+        channel.eventLoop().execute(() -> {
+            if (System.nanoTime() - injected < TRIP) {
+                Live.nextTick(work);
             }
         });
     }

@@ -55,6 +55,37 @@ func TestRandomSequences(t *testing.T) {
 	}
 }
 
+// The numbers of the tables come from official servers with the seed 1.
+func TestLootSequences(t *testing.T) {
+	const three = `"pools":[{"rolls":10,"entries":[{"type":"item","name":"stone"},{"type":"item","name":"dirt"},{"type":"item","name":"oak_log"}]}]}`
+	g := gameWith(map[string]string{
+		"data/lab/loot_table/seq.json":   `{"random_sequence":"lab:seq",` + three,
+		"data/lab/loot_table/outer.json": `{"random_sequence":"lab:outer","pools":[{"rolls":1,"entries":[{"type":"loot_table","value":"lab:seq"}]}]}`,
+	})
+	env := g.env()
+	env.Seed = func(*tick.Level) int64 { return 1 }
+	c := New(env)
+	c.Run(c.ConsoleSource(true), "setblock 4 4 4 chest")
+	chest := g.chest(0, geom.BlockPos{X: 4, Y: 4, Z: 4})
+	for _, x := range []struct{ reset, table, want string }{
+		{"lab:seq 5", "lab:seq", "2333332321"}, {"lab:outer 7", "lab:outer", "3131131113"}, {"lab:seq 5", "{random_sequence:'lab:seq',pools:[{rolls:5,entries:[{type:item,name:stone},{type:item,name:dirt}]}]}", "22222"},
+	} {
+		c.Run(c.ConsoleSource(true), "random reset "+x.reset)
+		clear(chest.All())
+		c.Run(c.ConsoleSource(true), "loot replace block 4 4 4 container.0 loot "+x.table)
+		got := ""
+		for _, s := range chest.All()[:len(x.want)] {
+			got += strconv.Itoa(int(s.Item))
+		}
+		equal(t, x.table, got, x.want)
+	}
+	c.Run(c.ConsoleSource(true), "random reset lab:seq 5")
+	g.says(t, c, "random value 1..100000 lab:seq", "commands.random.sample.success(59490)")
+	if _, saved := c.Files()[sequencesFile]; !saved {
+		t.Error("the sequences are not saved")
+	}
+}
+
 func TestSchedule(t *testing.T) {
 	s, said := withFunctions(map[string]string{"a": "echo a", "b": "echo b", "again": "echo again\nschedule function test:again 1t", "macro": "$$(x)", "#all": "a b"})
 	pass := func(ticks int64, want ...string) {
@@ -94,6 +125,23 @@ func TestSchedule(t *testing.T) {
 	s.c.env.Saved = func(key.Key) (*nbt.Compound, error) { return file, nil }
 	s.passed = 300
 	pass(1, "a", "b")
+}
+
+// Functions of every tick see the time before it goes on, and what they schedule for the next one runs behind them.
+func TestTickBeforeSchedule(t *testing.T) {
+	s, said := withFunctions(map[string]string{
+		"tick": "echo tick\nexecute store result score tick kills run time query gametime\nschedule function test:due 1t",
+		"due":  "echo due\nexecute store result score due kills run time query gametime",
+	})
+	s.install(map[string]string{"data/minecraft/tags/function/tick.json": `{"values":["test:tick"]}`})
+	clear(s.c.files)
+	s.c.readFunctions()
+	s.passed = 7
+	s.c.Tick()
+	same(t, "said", *said, "tick", "due")
+	equal(t, "the time in a tick function", s.kills("tick"), 5006)
+	equal(t, "the time in a scheduled one", s.kills("due"), 5007)
+	s.says(t, s.c, "time query gametime", "commands.time.query.gametime(5007)")
 }
 
 // fort remembers the chunks that commands keep loaded.

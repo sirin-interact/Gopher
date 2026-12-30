@@ -34,6 +34,12 @@ func (l Events) Aborting(p blocks.Player, at blocks.Place) {
 	}
 }
 
+func (l Events) Cracking(p blocks.Player, at blocks.Place, stage int8) {
+	if l.Bus.Wants(event.KindDigStage) {
+		l.Bus.Fire(&event.DigStage{P: idOfPlayer(p), Block: at.Pos, Stage: uint8(stage)})
+	}
+}
+
 func (l Events) Wrecking(at blocks.Place, x *blocks.Wreck) bool {
 	if !l.Bus.Wants(event.KindBlockDestroyed) {
 		return true

@@ -27,7 +27,7 @@ type limits struct {
 	command time.Duration // while everything stands still
 }
 
-var usualLimits = limits{arrival: time.Minute, home: 40 * time.Second, passage: 2 * time.Minute, command: 8 * time.Second}
+var usualLimits = limits{arrival: 40 * time.Second, home: 40 * time.Second, passage: 2 * time.Minute, command: 8 * time.Second}
 
 var (
 	noLand   = text.Plain("The land behind this portal cannot be made at the moment.")
@@ -57,29 +57,16 @@ func (g *Game) open(l *tick.Level, at geom.Vec3) error {
 	return err
 }
 
-const besides = 1 // chunks around the one of a player that others look at when he joins
-
 // Approach is reachHome for somebody who is about to join.
 func (g bodies) Approach(at session.Place, done func()) {
-	here, left := entity.ChunkAt(at.Pos), (2*besides+1)*(2*besides+1)
-	g.within(g.limits.arrival, func(done func(error)) {
-		for x := here.X - besides; x <= here.X+besides; x++ {
-			for z := here.Z - besides; z <= here.Z+besides; z++ {
-				g.chunks.Request(at.Level, geom.ChunkPos{X: x, Z: z}, true, func(error) {
-					if left--; left == 0 {
-						done(nil)
-					}
-				})
-			}
-		}
-	}, func(error) { done() })
+	g.within(g.limits.arrival, func(done func(error)) { g.chunks.Request(at.Level, entity.ChunkAt(at.Pos), true, done) }, func(error) { done() })
 }
 
 // reachHome calls done once the land around the bed or anchor of a player is there or cannot be had. A home without land is forgotten.
 func (g *Game) reachHome(p *entities.Player, done func(error)) {
 	home := p.Home
 	if home != nil {
-		for _, l := range g.lands {
+		for l := range g.all() {
 			if l.dim.Key == home.Dim && l.level != nil {
 				g.within(g.limits.home, func(done func(error)) { g.chunks.Request(l.level, home.Pos.Chunk(), false, done) }, func(err error) {
 					if errors.Is(err, chunks.ErrAbsent) && p.Home == home {

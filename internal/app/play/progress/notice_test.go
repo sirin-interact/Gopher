@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -89,6 +90,10 @@ func (s *scene) stack(name string, n int32) item.Stack {
 		s.t.Fatalf("no item %s", name)
 	}
 	return item.Stack{Item: id, Count: n}
+}
+
+func (s *scene) bottle(potion string) item.Stack {
+	return s.env.Items.With(s.stack("egg", 1), s.env.Items.Types.PotionContents, nbt.NewCompound().Put("potion", "minecraft:"+potion))
 }
 
 func (s *scene) state(name string) registry.State {
@@ -313,7 +318,7 @@ func TestPlacesOfEntities(t *testing.T) {
 
 // Some criteria describe a block before the click and some after it, through its state or through the place.
 func TestUsed(t *testing.T) {
-	const tool = `{"type":"minecraft:match_tool","predicate":{"items":"stick"}}`
+	const tool, none = `{"type":"minecraft:match_tool","predicate":{"items":"stick"}}`, `{"type":"minecraft:match_tool","predicate":{"count":{"max":0}}}`
 	state := func(layers string) string {
 		return `{"type":"minecraft:match_block","blocks":"snow","state":{"layers":"` + layers + `"}}`
 	}
@@ -329,37 +334,40 @@ func TestUsed(t *testing.T) {
 		"mixed": {"item_used_on_block", both(state("3"), place("4"))}, "same": {"item_used_on_block", both(state("4"), place("4"))},
 		"nothing": {"any_block_use", `{"location":{"type":"minecraft:match_block","blocks":"air"}}`},
 		"any":     {"any_block_use", ""}, "by_item": {"item_used_on_block", ""}, "by_block": {"default_block_use", ""},
+		"told": {"default_block_use", `{"location":` + tool + `}`}, "bare": {"any_block_use", `{"location":` + none + `}`}, "bare_block": {"default_block_use", `{"location":` + none + `}`},
 		"under": {"default_block_use", `{"location":{"type":"minecraft:location_check","offsetY":-1,"predicate":{"block":{"blocks":"snow"}}}}`},
 	}, nil)
 	p := s.enter("Alice")
 	at, stick := geom.BlockPos{X: 2, Y: 64}, s.stack("stick", 1)
 	s.blocks.Put(2, 64, 0, "snow[layers=4]")
-	s.Used(p.Player, at, s.state("snow[layers=3]"), stick, blocks.ByItem)
+	s.Used(p.Player, at, s.state("snow[layers=3]"), stick, stick, blocks.ByItem)
 	s.expect(p, "from three layers to four", "any", "by_item", "place3", "place4", "same", "state3", "state4")
-	s.Used(p.Player, at, s.state("snow[layers=2]"), stick, blocks.ByItem)
+	s.Used(p.Player, at, s.state("snow[layers=2]"), stick, stick, blocks.ByItem)
 	s.expect(p, "from two layers to four", "any", "by_item", "place4", "same", "state4")
-	s.Used(p.Player, at, s.state("snow[layers=3]"), s.stack("coal", 1), blocks.ByItem)
+	s.Used(p.Player, at, s.state("snow[layers=3]"), s.stack("coal", 1), s.stack("coal", 1), blocks.ByItem)
 	s.expect(p, "with something else", "any", "by_item", "same")
-	s.Used(p.Player, at, s.state("snow[layers=3]"), item.Stack{}, blocks.ByBlock)
-	s.expect(p, "with an empty hand", "any", "by_block")
-	s.Used(p.Player, at, s.state("snow[layers=3]"), stick, blocks.ByBlock)
+	s.Used(p.Player, at, s.state("snow[layers=3]"), item.Stack{}, item.Stack{}, blocks.ByBlock)
+	s.expect(p, "with an empty hand", "any", "bare", "by_block")
+	s.Used(p.Player, at, s.state("snow[layers=3]"), stick, stick, blocks.ByBlock)
 	s.expect(p, "a block that needs no stick", "any", "by_block", "place3", "place4")
+	s.Used(p.Player, at, s.state("snow[layers=3]"), stick, item.Stack{}, blocks.ByItem)
+	s.expect(p, "the last stick", "any", "bare", "by_item", "same", "state3", "state4")
 	for _, nothing := range []blocks.Reaction{blocks.Passed, blocks.Denied} {
-		s.Used(p.Player, at, s.state("snow[layers=3]"), stick, nothing)
+		s.Used(p.Player, at, s.state("snow[layers=3]"), stick, stick, nothing)
 		s.expect(p, "without an effect")
 	}
 	s.blocks.Put(2, 64, 0, "air")
-	s.Used(p.Player, at, s.state("snow[layers=3]"), stick, blocks.ByItem)
+	s.Used(p.Player, at, s.state("snow[layers=3]"), stick, stick, blocks.ByItem)
 	s.expect(p, "a block that is gone", "any", "by_item", "nothing", "place3", "state3")
-	s.Used(p.Player, geom.BlockPos{X: 4000}, s.state("stone"), stick, blocks.ByItem)
+	s.Used(p.Player, geom.BlockPos{X: 4000}, s.state("stone"), stick, stick, blocks.ByItem)
 	s.expect(p, "a block that is not loaded", "any", "by_item")
 	home := p.Dim
 	p.Dim = "a:gone"
-	s.Used(p.Player, at, s.state("stone"), stick, blocks.ByItem)
+	s.Used(p.Player, at, s.state("stone"), stick, stick, blocks.ByItem)
 	s.expect(p, "in a level that is gone")
 	p.Dim = home
 	s.Service.Leave(p.Player)
-	s.Used(p.Player, at, s.state("stone"), stick, blocks.ByItem) // a plugin may have kicked the player
+	s.Used(p.Player, at, s.state("stone"), stick, stick, blocks.ByItem) // a plugin may have kicked the player
 }
 
 // What a player makes in a window counts.
@@ -395,13 +403,13 @@ func TestHooks(t *testing.T) {
 	s.expect(p, "one level", "cheap")
 	h.Enchanted(s.stack("coal", 1), 3)
 	s.expect(p, "three levels", "dear")
-	h.Brewed("minecraft:water")
+	h.Brewed(s.bottle("water"))
 	s.expect(p, "water", "brewed")
-	h.Brewed("minecraft:swiftness")
+	h.Brewed(s.bottle("swiftness"))
 	s.expect(p, "a potion", "brewed", "swift")
 	h.Cooked([]key.Key{"minecraft:coal", "my:unknown"})
 	s.expect(p, "coal from a furnace", "cooked")
 	s.Service.Leave(p.Player)
-	h.Brewed("minecraft:water")
+	h.Brewed(s.bottle("water"))
 	p.screen.Close(container.Disconnected)
 }

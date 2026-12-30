@@ -22,7 +22,6 @@ com.destroystokyo.paper.event.entity.WitchReadyPotionEvent
 com.destroystokyo.paper.event.entity.WitchThrowPotionEvent
 com.destroystokyo.paper.event.player.IllegalPacketEvent
 io.papermc.paper.event.block.BellRevealRaiderEvent
-io.papermc.paper.event.block.BlockBreakProgressUpdateEvent
 io.papermc.paper.event.block.DragonEggFormEvent
 io.papermc.paper.event.block.JukeboxPlaylistAdvanceEvent
 io.papermc.paper.event.connection.configuration.PlayerCodeOfConductSendEvent

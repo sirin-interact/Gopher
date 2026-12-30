@@ -31,6 +31,7 @@ type Others interface {
 type Beings struct {
 	Ents *entities.Entities
 	Others
+	blocks.Wildlife
 
 	data  *registry.Data
 	flags entity.Slot
@@ -52,7 +53,7 @@ const (
 
 func NewBeings(d *registry.Data, ents *entities.Entities, others Others, seed uint64) *Beings {
 	b := &Beings{
-		Ents: ents, Others: others, data: d, flags: ents.Types.Slot("Entity", "DATA_SHARED_FLAGS_ID"), stack: ents.Types.Slot("ItemEntity", "DATA_ITEM"),
+		Ents: ents, Others: others, Wildlife: ents, data: d, flags: ents.Types.Slot("Entity", "DATA_SHARED_FLAGS_ID"), stack: ents.Types.Slot("ItemEntity", "DATA_ITEM"),
 		firm: d.ID("minecraft:attribute", "minecraft:explosion_knockback_resistance"), solid: make([]bool, len(d.Entities)), light: make([]bool, len(d.Entities)),
 		rand: rand.New(rand.NewPCG(seed, 1)), hush: make([]bool, len(d.Entities)), soft: make([]bool, len(d.Items)),
 	}
@@ -79,9 +80,16 @@ func (b *Beings) Renew() {
 	}
 }
 
+// InPortal keeps bobbers where they are, because portals do not take them along.
+func (b *Beings) InPortal(e *entity.Entity, at blocks.Place) {
+	if _, ok := e.Logic.(*entities.Bobber); !ok {
+		b.Others.InPortal(e, at)
+	}
+}
+
 func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 	_, eyes := b.Ents.Types.Size(e.Type, e.Body.Pose, false)
-	d := blocks.Being{Eyes: eyes, Sneaking: e.Flag(b.flags, sneakingFlag), InTheWay: b.solid[e.Type], Weighs: !b.light[e.Type], Noisy: !b.hush[e.Type]}
+	d := blocks.Being{Eyes: eyes, Sneaking: e.Flag(b.flags, sneakingFlag), Burning: entities.Burns(e), InTheWay: b.solid[e.Type], Weighs: !b.light[e.Type], Noisy: !b.hush[e.Type]}
 	if st := b.Stack(e); st.Item > 0 && b.soft[st.Item] {
 		d.Noisy = false
 	}
@@ -105,6 +113,8 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 	}
 	return d
 }
+
+func (b *Beings) ShotMayGrief(e *entity.Entity) bool { return b.Ents.Griefs(e) }
 
 func (b *Beings) Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity {
 	if kind < 0 || int(kind) >= len(b.data.Entities) {
@@ -292,7 +302,7 @@ func (b *Beings) Cargo(e *entity.Entity) blocks.Inventory {
 
 const blastHeard = 64
 
-func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, pushed map[entity.ID]geom.Vec3) {
+func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pushed map[entity.ID]geom.Vec3) {
 	for _, p := range b.Ents.Players() {
 		if p.Client == nil || b.Ents.Level(p.Entity) != l || between(p.Entity.Body.Pos, m.At) >= blastHeard*blastHeard {
 			continue
@@ -300,6 +310,7 @@ func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, pushed map[entity.ID]g
 		m.Knock = nil
 		if v, ok := pushed[p.Entity.ID]; ok {
 			m.Knock = &v
+			b.Ents.BlownBy(p, by)
 		}
 		p.Client.Send(m)
 	}

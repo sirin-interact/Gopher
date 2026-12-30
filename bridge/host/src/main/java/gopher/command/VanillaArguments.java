@@ -68,6 +68,7 @@ import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.structure.Mirror;
 import org.bukkit.block.structure.StructureRotation;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scoreboard.Criteria;
@@ -78,6 +79,7 @@ import org.bukkit.util.Vector;
 public class VanillaArguments {
     public static final String SERVICE = "io.papermc.paper.command.brigadier.argument.VanillaArgumentProvider";
     private static final String CENTRED = "1";
+    private static final List<String> SELECTORS = List.of("@a", "@e", "@n", "@p", "@r", "@s");
     private static final Pattern HEX_COLOR = Pattern.compile("[0-9a-fA-F]{3}|[0-9a-fA-F]{6}");
     private static final Map<Character, Integer> TICKS = Map.of('d', 24000, 's', 20, 't', 1);
     private static final Map<String, StructureRotation> ROTATIONS = Map.of(
@@ -98,7 +100,7 @@ public class VanillaArguments {
         return HostArgument.<EntitySelectorArgumentResolver>of("entity", reader -> {
             EntitySelector selector = EntitySelector.read(reader, flags);
             return selector::entities;
-        }).option(String.valueOf(flags)).suggesting(VanillaArguments::playerNames);
+        }).option(String.valueOf(flags)).suggestingTo(VanillaArguments::playerNames);
     }
 
     public ArgumentType<PlayerSelectorArgumentResolver> player() {
@@ -113,11 +115,11 @@ public class VanillaArguments {
         return HostArgument.<PlayerSelectorArgumentResolver>of("entity", reader -> {
             EntitySelector selector = EntitySelector.read(reader, flags);
             return selector::players;
-        }).option(String.valueOf(flags)).suggesting(VanillaArguments::playerNames);
+        }).option(String.valueOf(flags)).suggestingTo(VanillaArguments::playerNames);
     }
 
-    private static Collection<String> playerNames() {
-        List<String> names = new ArrayList<>();
+    private static Collection<String> playerNames(CommandSender sender) {
+        List<String> names = new ArrayList<>(sender != null && EntitySelector.isAllowed(sender) ? SELECTORS : List.of());
         for (Player player : Bukkit.getOnlinePlayers()) {
             names.add(player.getName());
         }
@@ -128,7 +130,7 @@ public class VanillaArguments {
         return HostArgument.<PlayerProfileListResolver>of("game_profile", reader -> {
             EntitySelector selector = EntitySelector.read(reader, EntitySelector.PLAYERS);
             return source -> profiles(selector, source);
-        }).suggesting(VanillaArguments::playerNames);
+        }).suggestingTo(VanillaArguments::playerNames);
     }
 
     private static Collection<PlayerProfile> profiles(EntitySelector selector, CommandSourceStack source)
@@ -142,6 +144,9 @@ public class VanillaArguments {
         List<PlayerProfile> profiles = new ArrayList<>();
         for (Player player : selector.players(source)) {
             profiles.add(player.getPlayerProfile());
+        }
+        if (profiles.isEmpty()) {
+            throw EntitySelector.nobody();
         }
         return profiles;
     }

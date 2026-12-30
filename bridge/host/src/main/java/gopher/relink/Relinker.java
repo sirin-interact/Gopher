@@ -62,6 +62,8 @@ public final class Relinker {
     private static final String CLASS_SUFFIX = ".class";
     private static final String VERSIONED = "META-INF/";
     private static final String INIT = "<init>";
+    /** Where a class file says for which Java it is. */
+    private static final int VERSION = 7;
     private static final String ENUM = "java/lang/Enum";
     private static final String ENUM_MAP = "java/util/EnumMap";
     private static final String ENUM_SET = "java/util/EnumSet";
@@ -77,6 +79,7 @@ public final class Relinker {
     private static final String MATERIAL_DESCRIPTOR = "L" + MATERIAL + ";";
     private static final String OLD_DATA = "org/bukkit/material/";
     private static final String OLD_COMMAND_MAP = "(Lorg/bukkit/Server;)V";
+    private static final String OFFICIAL = "net/minecraft/";
     private static final String OFFICIAL_SERVER = "net/minecraft/server/MinecraftServer";
     private static final String CLOUD_ARGUMENTS = "/bukkit/internal/MinecraftArgumentTypes";
     private static final String CLOUD_LOOKUP = "getClassByKey";
@@ -114,6 +117,8 @@ public final class Relinker {
     private Translation translation;
     /** Whether the plugin may have names of Spigot. The first scan finds out whether it has any at all. */
     private boolean foreign;
+    /** Whether the names of Spigot are also found by those who look for them while they run. All plugins do on Paper. */
+    private final boolean searches;
     /** Whether the plugin has names that nobody can translate here. */
     private boolean untranslated;
 
@@ -133,6 +138,7 @@ public final class Relinker {
         names = new ApiNames(index);
         types = names.renamedTypes();
         legacy = versionless && !namesNewMaterial();
+        searches = hasInternals && SpigotNames.mayExist();
         foreign = hasInternals && isForeign();
         LinkReport first = scan();
         if (foreign) {
@@ -212,7 +218,7 @@ public final class Relinker {
             return classFile;
         }
         try {
-            ClassModel model = ClassFile.of().parse(withRenamedTypes(classFile));
+            ClassModel model = ClassFile.of().parse(withClassConstants(withRenamedTypes(classFile)));
             if (findsArguments(model.thisClass().asInternalName())) {
                 return withOwnArguments(model);
             }
@@ -242,6 +248,16 @@ public final class Relinker {
         }
     }
 
+    /** Before Java 5 the code of a class could not name classes as constants, which calls that were redirected do. */
+    private static byte[] withClassConstants(byte[] classFile) {
+        if (classFile[VERSION] >= ClassFile.JAVA_5_VERSION) {
+            return classFile;
+        }
+        byte[] raised = classFile.clone();
+        raised[VERSION] = ClassFile.JAVA_5_VERSION;
+        return raised;
+    }
+
     private byte[] withRenamedTypes(byte[] classFile) {
         byte[] renamed = classFile;
         for (Map.Entry<String, String> type : types.entrySet()) {
@@ -265,11 +281,13 @@ public final class Relinker {
         return false;
     }
 
-    /** The official classes take no other sets than those of Java. */
+    /** The official classes take no other sets than those of Java. A class that extends one of them names itself instead. */
     private static boolean givesSetsToTheGame(ClassModel model) {
+        String self = model.thisClass().asInternalName();
+        boolean extended = model.superclass().filter(type -> type.asInternalName().startsWith(OFFICIAL)).isPresent();
         for (PoolEntry entry : model.constantPool()) {
-            if (entry instanceof MemberRefEntry member && member.owner().asInternalName().startsWith("net/minecraft/")
-                    && member.type().stringValue().contains(ENUM_SET)) {
+            if (entry instanceof MemberRefEntry member && member.type().stringValue().contains(ENUM_SET)
+                    && (member.owner().asInternalName().startsWith(OFFICIAL) || extended && member.owner().asInternalName().equals(self))) {
                 return true;
             }
         }
@@ -374,7 +392,7 @@ public final class Relinker {
         }
 
         private boolean looksForNames(MemberRefEntry member) {
-            return translation != null && Reflections.replace(member.owner().asInternalName(), member.name().stringValue(),
+            return searches && Reflections.replace(member.owner().asInternalName(), member.name().stringValue(),
                     member.type().stringValue());
         }
 
@@ -409,7 +427,7 @@ public final class Relinker {
                 boolean replaced = isOldCommandMap(owner, type) || itemFactory(owner, type) != null;
                 return replaced || !info.constructors().contains(type) && noteUnless(false, owner, name, type);
             }
-            if (RemovedMembers.find(owner, name, parameters, legacy) != null && isReplaced(owner, name, type)) {
+            if (RemovedMembers.find(owner, name, parameters, legacy) != null && isReplaced(owner, name, type, parameters)) {
                 return true;
             }
             if (index.method(owner, name, type) != null) {
@@ -538,8 +556,8 @@ public final class Relinker {
     }
 
     /** Whether the member is gone, or still exists with a meaning that plugins of this age do not expect. */
-    private boolean isReplaced(String owner, String name, String type) {
-        return legacy || index.method(owner, name, type) == null;
+    private boolean isReplaced(String owner, String name, String type, String parameters) {
+        return legacy || index.method(owner, name, type) == null || RemovedMembers.differsToday(owner, name, parameters);
     }
 
     private static boolean isEnumMethod(String name) {
@@ -657,7 +675,7 @@ public final class Relinker {
         String owner = call.owner().asInternalName();
         String name = call.name().stringValue();
         MethodTypeDesc type = call.typeSymbol();
-        if (translation != null && call.opcode() != Opcode.INVOKESPECIAL
+        if (searches && call.opcode() != Opcode.INVOKESPECIAL
                 && Reflections.replace(owner, name, type.descriptorString())) {
             return lookUp(code, call, self);
         }
@@ -779,7 +797,7 @@ public final class Relinker {
         }
         String parameters = MethodInfo.parameters(descriptor);
         RemovedMembers.Replacement replacement = RemovedMembers.find(owner, name, parameters, legacy);
-        if (replacement != null && isReplaced(owner, name, descriptor)) {
+        if (replacement != null && isReplaced(owner, name, descriptor, parameters)) {
             code.invokestatic(REMOVED, replacement.name(), replacement.type());
             convert(code, replacement.type().returnType(), type.returnType());
             return true;
