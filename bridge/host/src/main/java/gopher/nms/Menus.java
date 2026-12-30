@@ -15,6 +15,7 @@ import gopher.live.inventory.PluginWindow;
 import gopher.live.inventory.SlotSource;
 import gopher.live.player.HostHuman;
 import gopher.live.player.HostPlayer;
+import gopher.live.trade.Merchants;
 import gopher.value.item.HostStack;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -40,6 +41,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.MenuType;
 
 /**
@@ -503,6 +505,14 @@ public final class Menus {
         Object container = Official.allocate(type("world.inventory.MerchantContainer"));
         set(container, "itemStacks", get(container(inventory), "items"));
         return container;
+    }
+
+    /** Plugins send the offers of a merchant to its customer themselves after they have changed them. */
+    public static Object trader(Object merchant) {
+        int id = Merchants.idOf((Merchant) merchant);
+        Stand.Reply offers = arguments -> Bridges.parse(constant(type("world.item.trading.MerchantOffers"), "CODEC"),
+                Bridges.toTag(Merchants.saved(id)));
+        return Stand.in(type("world.item.trading.Merchant"), Map.of("getOffers", offers));
     }
 
     public static void retitle(InventoryView view, String title) {

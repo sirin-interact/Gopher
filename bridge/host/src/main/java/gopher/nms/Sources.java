@@ -13,6 +13,7 @@ import static gopher.nms.Official.type;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestions;
 import gopher.command.CommandSource;
+import gopher.command.ProxiedSender;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.lang.reflect.Proxy;
 import java.util.List;
@@ -82,6 +83,15 @@ public final class Sources {
     }
 
     /** What the game makes of a source has the same voice. */
+    /** Fills the sender that libraries for commands make when somebody lets another one run a command. */
+    public static void proxy(Object sender, Object source, CommandSender caller, CommandSender callee) {
+        ((ProxiedSender) sender).describe(source, caller, callee);
+    }
+
+    public static Object ofProxy(Object sender) {
+        return ((ProxiedSender) sender).source();
+    }
+
     public static CommandSender sender(Object source) {
         return get(source, "source") instanceof Supplier<?> voice ? (CommandSender) voice.get() : Bukkit.getConsoleSender();
     }

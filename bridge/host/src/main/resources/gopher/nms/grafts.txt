@@ -206,6 +206,18 @@ net.minecraft.world.Container getInventory() = Menus.container
 in org.bukkit.craftbukkit.inventory.CraftInventoryMerchant
 net.minecraft.world.inventory.MerchantContainer getInventory() = Menus.merchant
 
+interface org.bukkit.craftbukkit.inventory.CraftMerchant
+net.minecraft.world.item.trading.Merchant getMerchant()
+
+in org.bukkit.craftbukkit.inventory.CraftMerchantCustom implements org.bukkit.craftbukkit.inventory.CraftMerchant
+net.minecraft.world.item.trading.Merchant getMerchant() = Menus.trader
+
+in org.bukkit.craftbukkit.entity.CraftVillager implements org.bukkit.craftbukkit.inventory.CraftMerchant
+net.minecraft.world.item.trading.Merchant getMerchant() = Menus.trader
+
+in org.bukkit.craftbukkit.entity.CraftWanderingTrader implements org.bukkit.craftbukkit.inventory.CraftMerchant
+net.minecraft.world.item.trading.Merchant getMerchant() = Menus.trader
+
 class org.bukkit.craftbukkit.inventory.CraftResultInventory extends org.bukkit.craftbukkit.inventory.CraftInventory
 
 in org.bukkit.craftbukkit.inventory.CraftInventoryView
@@ -301,6 +313,13 @@ static com.mojang.brigadier.arguments.ArgumentType serializableOrThrow(com.mojan
 class org.bukkit.craftbukkit.command.VanillaCommandWrapper
 static CommandSourceStack getListener(org.bukkit.command.CommandSender) = Handles.commandSource
 
+class org.bukkit.craftbukkit.command.ProxiedNativeCommandSender extends gopher.command.ProxiedSender
+void <init>(CommandSourceStack, org.bukkit.command.CommandSender, org.bukkit.command.CommandSender) = Sources.proxy
+CommandSourceStack getHandle() = Sources.ofProxy
+
+class org.bukkit.craftbukkit.CraftLootTable
+static org.bukkit.loot.LootTable minecraftToBukkit(Identifier) = Constants.lootTable
+
 in net.minecraft.world.entity.InsideBlockEffectApplier$StepBasedCollector
 void advanceStep(int, net.minecraft.core.BlockPos) = Handles.step
 
@@ -368,6 +387,7 @@ LevelChunk getChunkIfLoaded(net.minecraft.core.BlockPos) = Additions.chunkIfLoad
 java.util.UUID uuid
 boolean addWithUUID(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.add
 void addFreshEntityWithPassengers(Entity) = Newcomers.addAll
+void addFreshEntityWithPassengers(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.addAll
 boolean tryAddFreshEntityWithPassengers(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.addAll
 net.minecraft.world.level.saveddata.maps.MapItemSavedData getMapData(net.minecraft.world.level.saveddata.maps.MapId) = MapAccess.of
 void setMapData(net.minecraft.world.level.saveddata.maps.MapId, net.minecraft.world.level.saveddata.maps.MapItemSavedData) = MapAccess.put
@@ -488,6 +508,7 @@ DedicatedServer console
 DedicatedPlayerList playerList
 DedicatedServer getServer() = Handles.server
 DedicatedPlayerList getHandle() = Handles.playerList
+org.bukkit.command.SimpleCommandMap getCommandMap() = Handles.commandMap
 
 abstract CraftEntity extends gopher.boot.HostSender implements org.bukkit.entity.Entity
 CraftServer server
@@ -738,6 +759,9 @@ net.minecraft.server.level.ServerLevel getMinecraftWorld() = Additions.levelOf
 in net.minecraft.network.syncher.SynchedEntityData
 java.util.List packAll() = SyncedData.all
 java.util.List getNonDefaultValues() = SyncedData.changed with official
+
+in net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket
+void <init>(LevelChunk, net.minecraft.world.level.lighting.LevelLightEngine, java.util.BitSet, java.util.BitSet, boolean) = this(0, 1, 2, 3)
 
 in net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket
 void <init>(net.minecraft.core.SectionPos, it.unimi.dsi.fastutil.shorts.ShortSet, net.minecraft.world.level.block.state.BlockState[]) = Additions.blocks
