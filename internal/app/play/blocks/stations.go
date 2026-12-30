@@ -99,17 +99,32 @@ func useCauldronWith(l *level, p pos, s state, c *Click) result {
 	case water:
 		if washed, ok := l.b.env.Items.Washed(c.Stack); ok {
 			why, name := ArmorWash, l.b.data.Items[id].Key
+			take := func() bool {
+				if c.By.Creative() && !c.By.Gone() {
+					c.By.Give(washed)
+					return true
+				}
+				return l.swapFor(c, washed)
+			}
 			switch {
 			case strings.HasSuffix(string(name), "_banner"):
 				why = BannerWash
 			case strings.HasSuffix(string(name), "shulker_box"):
 				why = ShulkerWash
+			default: // the whole stack, in creative mode as well
+				take = func() bool {
+					if c.By.Gone() {
+						return false
+					}
+					c.By.SetHeld(c.Off, washed)
+					return true
+				}
 			}
-			if !l.stir(p, s, l.lowered(s), why, c.By.Body(), func() bool { return l.swapFor(c, washed) }) {
+			if !l.stir(p, s, l.lowered(s), why, c.By.Body(), take) {
 				return refused
 			}
 			l.b.env.Count.Once(c.By.Body(), poured[why])
-			return done
+			return ByBlock
 		}
 	}
 	return passed
@@ -612,13 +627,13 @@ func dugInfested(l *level, p pos, s state, broken *Broken, by Player) {
 	}
 }
 
-// gentle reports whether a tool leaves a block as it is, the way silk touch does.
-func (l *level) gentle(tool item.Stack) bool {
-	return l.b.env.Spoils != nil && l.b.env.Spoils.Experience(tool, 1) == 0
+// gentle reports whether an enchantment of a tool has a tag that keeps something from happening to a block, as silk touch does.
+func (b *Blocks) gentle(tool item.Stack, tag key.Key) bool {
+	return b.env.Spoils != nil && b.env.Spoils.Enchanted(tool, tag)
 }
 
 func (l *level) releaseSilverfish(p pos, broken *Broken) {
-	if l.gentle(broken.Tool) {
+	if l.b.gentle(broken.Tool, "minecraft:prevents_infested_spawns") {
 		return
 	}
 	l.b.env.Beings.Hatch(l.Level, "minecraft:silverfish", geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}, "SILVERFISH_BLOCK")

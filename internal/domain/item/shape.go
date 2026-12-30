@@ -379,6 +379,9 @@ func record(fields ...field) shape {
 				if f.implied {
 					entries = append(entries, hashedEntry{f.hash, f.fallback})
 				}
+				if f.implied && keep {
+					exact.Put(f.name, nbt.Clone(f.exact))
+				}
 				continue
 			}
 			h, data, ok := f.shape(x, keep)

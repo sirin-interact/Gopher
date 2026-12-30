@@ -199,6 +199,27 @@ func readSignal(_ *Blocks, c *nbt.Compound) entityData {
 	return &signalData{min(max(n, 0), fullPower)}
 }
 
+// fillIn puts names, scores and data into the texts of a block entity that has got new ones.
+func (l *level) fillIn(p pos, e blockEntity) {
+	at, env := l.place(p, l.get(p)), &l.b.env
+	switch d := e.Data.(type) {
+	case *signData:
+		if env.Texts != nil && (d.rights || !l.b.signItems()) {
+			for _, side := range d.sides {
+				for _, name := range [...]string{"messages", "filtered_messages"} {
+					if lines, ok := side.List(name); ok {
+						side.Put(name, uniform(lines.Items, func(line any) any { return env.Texts(at, line) }))
+					}
+				}
+			}
+		}
+	case *Storage:
+		if env.Books != nil && l.b.table.Has(at.State, block.HasBook) && d.Inventory != nil && !empty(d.Inventory.Get(0)) {
+			d.Inventory.Set(0, env.Books(at, d.Inventory.Get(0)))
+		}
+	}
+}
+
 func newMoving(l *level, _ pos, _ state) entityData { return &movingData{table: l.b.table} }
 
 // shortStates is the data version from which on saved states are written as id and properties.
@@ -295,6 +316,7 @@ func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compou
 	} else {
 		e.Data = &plainData{of: e, shown: k.shown}
 	}
+	lvl.fillIn(at, e)
 	if was != nil {
 		was.retire()
 		if now, ok := e.Data.(*Storage); ok {

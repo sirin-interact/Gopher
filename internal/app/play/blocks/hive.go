@@ -162,7 +162,7 @@ func updateHive(l *level, p pos, s state, _ registry.ID, _ bool) {
 
 // dugHive makes the bees angry at a player, unless they stay in the item.
 func dugHive(l *level, p pos, s state, broken *Broken, by Player) {
-	if by == nil || by.Creative() || l.gentle(broken.Tool) {
+	if by == nil || by.Creative() || l.b.gentle(broken.Tool, "minecraft:prevents_bee_spawns_when_mining") {
 		return
 	}
 	l.emptyHive(p, s, broken.Entity, by.Body())
