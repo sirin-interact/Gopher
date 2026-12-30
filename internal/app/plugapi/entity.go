@@ -331,11 +331,21 @@ func (o ops) EntityAttribute(id, attribute int32) (*AttrState, error) {
 	if l == nil || !l.Has(x) {
 		return nil, nil
 	}
-	s := &AttrState{Base: l.Base(x), Value: l.Value(x)}
-	for _, m := range l.Modifiers(x) {
-		s.Mods = append(s.Mods, AttrMod{Key: string(m.Key), Amount: m.Amount, Op: m.Op, Passing: l.Passing(x, m.Key)})
-	}
-	return s, nil
+	state, _ := readAttribute(l, x, math.MaxInt)
+	return &state, nil
+}
+
+func readAttribute(l *entities.Living, x registry.ID, left int) (AttrState, bool) {
+	s := AttrState{Base: l.Base(x), Value: l.Value(x)}
+	complete := l.VisitModifiers(x, func(m out.Modifier, passing bool) bool {
+		left -= 4 + len(m.Key) + 8 + 1 + 1 // string, amount, operation and passing
+		if left < 0 {
+			return false
+		}
+		s.Mods = append(s.Mods, AttrMod{Key: string(m.Key), Amount: m.Amount, Op: m.Op, Passing: passing})
+		return true
+	})
+	return s, complete
 }
 
 // EntitySetAttribute gives an entity an attribute if it has none. No number is the usual base.

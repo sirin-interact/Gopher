@@ -18,6 +18,11 @@ public final class Core {
         return link.moment();
     }
 
+    /** See {@link Link#lastMoment}. */
+    public long lastMoment() {
+        return link.lastMoment();
+    }
+
     /** Op 100, sync, pure. */
     public List<PlayerInfo> serverOnline() {
         Stack.check(100);
@@ -268,6 +273,17 @@ public final class Core {
         req.ints(ids);
         In ans = port.ask(129);
         return ans.list(Loc::read);
+    }
+
+    /** Op 130, sync, pure. */
+    public List<PlayerAttribute> serverPlayerAttributes(int[] ids, int attr) {
+        Stack.check(130);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.ints(ids);
+        req.i32(attr);
+        In ans = port.ask(130);
+        return ans.list(PlayerAttribute::read);
     }
 
     /** Op 200, main, loads. */

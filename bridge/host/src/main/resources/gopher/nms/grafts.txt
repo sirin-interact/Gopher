@@ -104,6 +104,7 @@ int expToDrop
 boolean hurtServer(net.minecraft.server.level.ServerLevel, net.minecraft.world.damagesource.DamageSource, float) = Blows.hurt
 ItemStack getItemBySlot(net.minecraft.world.entity.EquipmentSlot) = PlayerAccess.item with official
 void setItemSlot(net.minecraft.world.entity.EquipmentSlot, ItemStack) = PlayerAccess.setItem with official
+void setItemSlot(net.minecraft.world.entity.EquipmentSlot, ItemStack, boolean) = PlayerAccess.setItem
 void startUsingItem(net.minecraft.world.InteractionHand, boolean) = Handles.useItem
 void dismountVehicle(Entity) = Newcomers.gotOff
 CraftLivingEntity getBukkitEntity() = Handles.entityOf
@@ -257,6 +258,7 @@ net.minecraft.world.item.trading.Merchant getMerchant() = Menus.trader
 class org.bukkit.craftbukkit.inventory.CraftResultInventory extends org.bukkit.craftbukkit.inventory.CraftInventory
 
 in org.bukkit.craftbukkit.inventory.CraftInventoryView
+net.minecraft.world.inventory.AbstractContainerMenu container
 net.minecraft.world.inventory.AbstractContainerMenu getHandle() = Menus.of
 static void sendInventoryTitleChange(org.bukkit.inventory.InventoryView, java.lang.String) = Menus.retitle
 
@@ -286,6 +288,7 @@ boolean add(int, ItemStack) = PlayerAccess.give with official
 
 in net.minecraft.world.level.block.entity.BlockEntity
 java.lang.Object lentBlock
+org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer persistentDataContainer
 void loadWithComponents(net.minecraft.world.level.storage.ValueInput) = TileAccess.load with official
 void saveWithFullMetadata(net.minecraft.world.level.storage.ValueOutput) = TileAccess.saveAll with official
 void saveWithoutMetadata(net.minecraft.world.level.storage.ValueOutput) = TileAccess.save with official
@@ -371,6 +374,7 @@ net.minecraft.world.level.material.FluidState getFluidIfLoaded(net.minecraft.cor
 in net.minecraft.world.level.Level
 class org.spigotmc.SpigotWorldConfig
 byte mobSpawnRange
+int itemDespawnRate
 int viewDistance
 int simulationDistance
 int playerTrackingRange
@@ -386,6 +390,8 @@ static int getEntityTrackingRange(Entity, int) = Ranges.tracking
 in net.minecraft.world.level.Level
 org.spigotmc.SpigotWorldConfig spigotConfig
 CraftServer getCraftServer() = Additions.server
+long getOverworldClockTime() = LevelAccess.firstClock
+long getDefaultClockTime() = LevelAccess.clock
 boolean addFreshEntity(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.add
 net.minecraft.world.level.block.state.BlockState getBlockState(net.minecraft.core.BlockPos) = LevelAccess.blockState
 net.minecraft.world.level.material.FluidState getFluidState(net.minecraft.core.BlockPos) = LevelAccess.fluidState
@@ -495,6 +501,7 @@ void scheduleChunkLoad(net.minecraft.server.level.ServerLevel, int, int, net.min
 
 in org.bukkit.craftbukkit.CraftWorld
 net.minecraft.server.level.ServerLevel getHandle() = Handles.level
+java.lang.Iterable getNMSEntities() = LevelEntities.inWorld
 
 in net.minecraft.server.players.PlayerList
 java.util.List getPlayers() = Handles.players
@@ -510,12 +517,19 @@ void markDirty(net.minecraft.network.syncher.EntityDataAccessor) = Handles.markD
 in Entity
 CraftEntity bukkitEntity
 java.lang.Object refreshed
+boolean lively
 boolean persist = true
 boolean valid
 CraftEntity getBukkitEntity() = Handles.entityOf
 float getBukkitYaw() = Additions.yaw
 boolean generation
 org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason spawnReason
+boolean spawnedViaMobSpawner
+net.minecraft.server.level.ChunkMap$TrackedEntity trackedEntity
+net.minecraft.server.level.ChunkMap$TrackedEntity moonrise$getTrackedEntity()
+void moonrise$setTrackedEntity(net.minecraft.server.level.ChunkMap$TrackedEntity)
+boolean visibleByDefault = true
+boolean lastDamageCancelled
 void push(double, double, double, Entity) = Additions.push
 void remove(net.minecraft.world.entity.Entity$RemovalReason) = Newcomers.remove
 void remove(net.minecraft.world.entity.Entity$RemovalReason, org.bukkit.event.entity.EntityRemoveEvent$Cause) = Newcomers.remove
@@ -648,10 +662,7 @@ java.util.List lore
 
 parent gopher.value.meta.HostMeta org.bukkit.craftbukkit.inventory.CraftMetaItem
 
-class org.bukkit.craftbukkit.inventory.CraftMetaSkull extends org.bukkit.craftbukkit.inventory.CraftMetaItem
-net.minecraft.world.item.component.ResolvableProfile profile
-
-in gopher.impl.meta.SkullMeta
+in org.bukkit.craftbukkit.inventory.CraftMetaSkull
 void setProfile(net.minecraft.world.item.component.ResolvableProfile) = Bridges.setProfile
 
 in org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer
@@ -757,6 +768,7 @@ static boolean isValidForLimits(org.bukkit.entity.SpawnCategory) = Constants.isL
 
 class org.bukkit.craftbukkit.CraftRegistry
 static RegistryAccess getMinecraftRegistry() = Handles.registries
+static net.minecraft.core.Registry getMinecraftRegistry(net.minecraft.resources.ResourceKey) = Constants.registryOf
 
 class org.bukkit.craftbukkit.util.CraftChatMessage
 static Component[] fromString(java.lang.String) = ChatTexts.lines
@@ -768,7 +780,12 @@ static Component fromStringOrEmpty(java.lang.String, boolean) = ChatTexts.one
 static java.lang.String fromComponent(Component) = ChatTexts.legacy
 static Component fromJSON(java.lang.String) = ChatTexts.fromJson
 static Component fromJSONOrNull(java.lang.String) = ChatTexts.fromJsonOrNull
+static Component fromJSONOrString(java.lang.String) = ChatTexts.fromJsonOrText
+static Component fromJSONOrString(java.lang.String, boolean) = ChatTexts.fromJsonOrText
 static java.lang.String toJSON(Component) = ChatTexts.toJson
+static java.lang.String toJSONOrNull(Component) = ChatTexts.toJsonOrNull
+static net.minecraft.ChatFormatting getColor(org.bukkit.ChatColor) = ChatTexts.color
+static org.bukkit.ChatColor getColor(net.minecraft.ChatFormatting) = ChatTexts.color
 
 in ItemStack
 void hurtAndBreak(int, net.minecraft.server.level.ServerLevel, net.minecraft.world.entity.LivingEntity, java.util.function.Consumer) = Additions.wear
@@ -817,6 +834,12 @@ in net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
 static net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket updateListed(java.util.UUID, boolean) = Additions.listed
 static net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket createSinglePlayerInitializing(ServerPlayer, boolean) = Additions.beginning
 
+in net.minecraft.server.players.CachedUserNameToIdResolver
+java.util.Optional get(java.lang.String) = Additions.find
+java.util.Optional get(java.util.UUID) = Additions.find
+void add(net.minecraft.server.players.NameAndId)
+void save()
+
 in net.minecraft.server.players.UserNameToIdResolver
 net.minecraft.server.players.NameAndId getIfCached(java.lang.String) = Additions.known
 
@@ -841,6 +864,7 @@ static com.mojang.authlib.GameProfile asAuthlibCopy(com.destroystokyo.paper.prof
 class org.bukkit.craftbukkit.event.CraftEventFactory
 static void handleInventoryCloseEvent(net.minecraft.world.entity.player.Player) = Menus.close
 static void handleInventoryCloseEvent(net.minecraft.world.entity.player.Player, org.bukkit.event.inventory.InventoryCloseEvent$Reason) = Menus.close
+static void callPrepareResultEvent(net.minecraft.world.inventory.AbstractContainerMenu, int) = Menus.prepare
 
 in org.bukkit.craftbukkit.scoreboard.CraftScoreboard
 net.minecraft.world.scores.Scoreboard getHandle() = Additions.board

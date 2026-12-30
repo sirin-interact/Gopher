@@ -177,6 +177,56 @@ func TestZeroHealthKills(t *testing.T) {
 	})
 }
 
+func TestPlayerAttributesInRequestOrder(t *testing.T) {
+	r := newRig(t)
+	a, b := r.join("Steve"), r.join("Alex")
+	speed := int32(r.data.ID("minecraft:attribute", "minecraft:movement_speed"))
+	r.do(func() {
+		core := r.api.Core()
+		if err := core.EntitySetAttribute(a.id, speed, 0.5); err != nil {
+			t.Fatal(err)
+		}
+		mods := []AttrMod{{Key: "a:first", Amount: 1, Passing: true}, {Key: "a:second", Amount: 1, Op: 2}}
+		if err := core.EntitySetModifiers(a.id, speed, mods); err != nil {
+			t.Fatal(err)
+		}
+		ids := []int32{b.id, -1, a.id, b.id}
+		rows, err := core.ServerPlayerAttributes(ids, speed)
+		if err != nil || len(rows) != len(ids) {
+			t.Fatalf("read %d players: %v", len(rows), err)
+		}
+		for i, row := range rows {
+			if row.ID != ids[i] {
+				t.Fatalf("id %d: got %d, want %d", i, row.ID, ids[i])
+			}
+			if row.ID < 0 {
+				continue
+			}
+			v, err := core.EntityAttribute(row.ID, speed)
+			if err != nil || v == nil || v.Base != row.State.Base || v.Value != row.State.Value || !slices.Equal(v.Mods, row.State.Mods) {
+				t.Errorf("row %d: got %+v, want %+v, %v", i, row.State, v, err)
+			}
+		}
+		if rows[2].State.Value != 3 || !slices.Equal(rows[2].State.Mods, mods) {
+			t.Errorf("modifiers: %+v", rows[2])
+		}
+		mods[1].Key = "a:" + strings.Repeat("x", 100)
+		if err := core.EntitySetModifiers(a.id, speed, mods); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := core.ServerPlayerAttributes(ids, speed); err != nil || len(got) != 4 || got[2].ID != -1 || got[3].ID != b.id {
+			t.Errorf("large answer: %v, %v", got, err)
+		}
+		if one, err := core.EntityAttribute(a.id, speed); err != nil || one == nil || !slices.Equal(one.Mods, mods) {
+			t.Errorf("individual read: %+v, %v", one, err)
+		}
+		_, err = core.ServerPlayerAttributes(make([]int32, 129), speed)
+		r.wantErr("too many players", err, ErrArgument)
+		_, err = core.ServerPlayerAttributes(ids, -1)
+		r.wantErr("unknown attribute", err, ErrArgument)
+	})
+}
+
 func TestTeleport(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")

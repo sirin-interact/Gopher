@@ -389,6 +389,7 @@ func testSnooping(t *testing.T, version string) {
 	e.says("The next task runs")
 	e.command("snoop beasts")
 	e.says("Looked behind all beasts")
+	e.says("The statue has come down")
 	e.command("snoop tame Alice")
 	e.says("The cow has one goal left")
 	e.says("The cow has come")
@@ -535,6 +536,32 @@ func tryPacketListener(e *insider) {
 	e.command("say What a day")
 	e.says("Sent SYSTEM_CHAT[class=ClientboundSystemChatPacket")
 	e.gets(e.toBob, "system_chat", "What a day")
+
+	// Repeat a compressible packet, change only the last byte and send the
+	// original again. The final marker lets both clients check the full prefix.
+	text := strings.Repeat("반복", 64) // 128 UTF-16 units for the command, 384 bytes on the wire
+	const sequence = "AAABAZ"
+	for _, suffix := range sequence {
+		e.command("say " + text + string(suffix))
+		e.says("Sent SYSTEM_CHAT[class=ClientboundSystemChatPacket")
+	}
+	for name, client := range map[string]*trace{"Alice": e.toAlice, "Bob": e.toBob} {
+		e.gets(client, "system_chat", text+"Z")
+		var got []byte
+		client.mu.Lock()
+		for _, p := range client.packets {
+			if p.name == "system_chat" {
+				if _, tail, ok := bytes.Cut(p.body, []byte(text)); ok && len(tail) > 0 {
+					got = append(got, tail[0])
+				}
+			}
+		}
+		client.mu.Unlock()
+		if string(got) != sequence {
+			e.Errorf("%s received %q, want %q", name, got, sequence)
+		}
+	}
+
 	e.command("packet add PLAY server MAP_CHUNK") // on the server thread, from where they must not come too late
 	e.says("Added listener")
 	carl, _ := e.enter("Carl")

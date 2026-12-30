@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import org.bukkit.block.Block;
+import org.bukkit.block.TileState;
 
 /** Lends official block entities of blocks in the core. What plugins change in them is stored there. */
 public final class TileAccess {
@@ -44,6 +45,7 @@ public final class TileAccess {
         if (official != null) {
             call(official, "setLevel", level);
             Official.set(official, "lentBlock", block);
+            Official.set(official, "persistentDataContainer", state instanceof TileState tile ? tile.getPersistentDataContainer() : null);
             FRESH.add(new Loan(block, official));
         }
         return official;

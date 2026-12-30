@@ -3,6 +3,7 @@ package rawpipe
 import (
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -22,9 +23,9 @@ type inbox struct {
 	deadline time.Time
 	timer    *time.Timer
 
-	hungry  bool // the server waits for more
-	passing int  // packets that are still with the plugins
-	open    bool // no need to take turns any more
+	hungry  bool        // the server waits for more
+	passing int         // packets that are still with the plugins
+	open    atomic.Bool // no need to take turns any more
 }
 
 func (i *inbox) init() {
@@ -71,9 +72,12 @@ func (i *inbox) Read(p []byte) (int, error) {
 
 // rest waits until the server has dealt with everything so far and wants more.
 func (i *inbox) rest() {
+	if i.open.Load() {
+		return
+	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	for i.err == nil && !i.open && (!i.hungry || i.passing > 0) {
+	for i.err == nil && !i.open.Load() && (!i.hungry || i.passing > 0) {
 		i.changed.Wait()
 	}
 }
@@ -88,7 +92,7 @@ func (i *inbox) expect(packets int) {
 func (i *inbox) hurry() {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	i.open = true
+	i.open.Store(true)
 	i.changed.Broadcast()
 }
 

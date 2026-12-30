@@ -3,6 +3,7 @@ package gopher.live.event;
 import gopher.gen.BlockSet;
 import gopher.gen.Item;
 import gopher.gen.Loc;
+import gopher.gen.OpException;
 import gopher.gen.Pos;
 import gopher.gen.Vec;
 import gopher.live.Live;
@@ -43,8 +44,25 @@ final class Wire {
 
     private Wire() {}
 
+    /** The event is about somebody whom a handler of an earlier one has sent away, so that there is nothing to tell. */
+    static final class Gone extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        private Gone(int id) {
+            super(id + " is gone", null, false, false);
+        }
+    }
+
+    private static Entity present(int id) {
+        Entity entity = Live.entities().byId(id);
+        if (entity == null && id >= 0) {
+            throw new Gone(id);
+        }
+        return entity;
+    }
+
     static HostPlayer player(int id) {
-        if (Live.entities().byId(id) instanceof HostPlayer player) {
+        if (present(id) instanceof HostPlayer player) {
             return player;
         }
         throw new IllegalStateException("the core named an unknown player " + id);
@@ -52,7 +70,7 @@ final class Wire {
 
     /** An entity that has to exist while the event runs. */
     static <T> T entity(int id, Class<T> type) {
-        Entity entity = Live.entities().byId(id);
+        Entity entity = present(id);
         if (!type.isInstance(entity)) {
             throw new IllegalStateException("the core named " + entity + " where a " + type.getSimpleName() + " belongs");
         }
@@ -66,10 +84,16 @@ final class Wire {
 
     static HostWorld world(int id) {
         HostWorld world = Live.worlds().byId(id);
-        if (world == null) {
-            throw new IllegalStateException("the core named an unknown world " + id);
+        if (world != null) {
+            return world;
         }
-        return world;
+        try {
+            Live.core().worldLoaded(id, 0, 0);
+        } catch (OpException e) {
+            Live.requireGone(e);
+            throw new Gone(id);
+        }
+        throw new IllegalStateException("the core named an unknown world " + id);
     }
 
     static Block block(int world, Pos at) {

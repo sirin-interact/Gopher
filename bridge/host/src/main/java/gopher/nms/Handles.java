@@ -1,6 +1,7 @@
 package gopher.nms;
 
 import gopher.live.entity.HostEntity;
+import gopher.live.inventory.HostView;
 import gopher.live.Live;
 import gopher.live.player.HostPlayer;
 import gopher.value.item.HostStack;
@@ -24,6 +25,7 @@ import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.Skull;
 import org.bukkit.command.CommandMap;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
@@ -33,6 +35,10 @@ import org.bukkit.inventory.meta.SkullMeta;
 /** What the getHandle methods of the CraftBukkit classes and their counterparts in the official classes return. */
 public final class Handles {
     private static final StackWalker CALLERS = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+
+    private static final int NEVER = -1;
+    /** Whether an official object is taking over what the core says. Only the server thread uses it. */
+    private static boolean following;
 
     private Handles() {}
 
@@ -76,15 +82,45 @@ public final class Handles {
 
     public static Object player(Object player) {
         HostPlayer host = (HostPlayer) player;
-        Object handle = host.official();
-        if (handle == null || !host.isGone() && Hollow.isEarly(handle)) {
-            handle = Internals.hollow().playerOf(host);
-        }
-        if (Bukkit.isPrimaryThread() && !host.isGone() && !Integer.valueOf(Live.tick()).equals(Official.get(handle, "refreshed"))) {
-            Official.set(handle, "refreshed", Live.tick());
-            PlayerAccess.refresh(handle, host);
+        Object known = host.official();
+        Object handle = known == null || !host.isGone() && Hollow.isEarly(known) ? Internals.hollow().playerOf(host) : known;
+        if (Bukkit.isPrimaryThread() && !host.isGone() && (!Integer.valueOf(Live.tick()).equals(EntityAccess.get(handle, "refreshed"))
+                || EntityAccess.get(handle, "level") != level(host.getWorld()))) {
+            EntityAccess.set(handle, "refreshed", Live.tick());
+            follow(() -> PlayerAccess.refresh(handle, host));
         }
         return handle;
+    }
+
+    /** Classes of plugins may do something of their own when their object follows the core, but that is no news for it. */
+    private static void follow(Runnable refresh) {
+        boolean outer = following;
+        following = true;
+        try {
+            refresh.run();
+        } finally {
+            following = outer;
+        }
+    }
+
+    /** Tells the core what a plugin has changed in the official object. */
+    public static void settle(HostEntity host) {
+        if (!following) {
+            EntityAccess.settle(host);
+        }
+    }
+
+    /** The official object has to follow the core again, at once when a plugin may hold it. */
+    public static void outdated(HostEntity host) {
+        if (following) {
+            return;
+        }
+        Object handle = host.official();
+        boolean isHeld = Integer.valueOf(Live.tick()).equals(EntityAccess.get(handle, "refreshed"));
+        EntityAccess.set(handle, "refreshed", NEVER);
+        if (isHeld && Live.onServerThread()) {
+            entity(host);
+        }
     }
 
     /** Plugins can read from what is behind an entity that is no player. Where it is and how it looks they can change, too. */
@@ -99,7 +135,7 @@ public final class Handles {
         }
         if (Bukkit.isPrimaryThread() && !host.isGone() && !Integer.valueOf(Live.tick()).equals(EntityAccess.get(handle, "refreshed"))) {
             EntityAccess.set(handle, "refreshed", Live.tick());
-            EntityAccess.refresh(handle, host);
+            follow(() -> EntityAccess.refresh(handle, host));
         }
         return handle;
     }
@@ -282,6 +318,12 @@ public final class Handles {
         }
         if (target instanceof SkullMeta skull && field.getName().equals("profile")) {
             return Bridges.profileOf(skull);
+        }
+        if (target instanceof Skull head && field.getName().equals("profile")) {
+            return Bridges.profileOf(head);
+        }
+        if (target instanceof HostView view && field.getName().equals("container")) {
+            return Menus.of(view);
         }
         try {
             return field.get(target);

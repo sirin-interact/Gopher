@@ -2,8 +2,7 @@ package gopher.nms;
 
 import io.netty.channel.DefaultEventLoop;
 import io.netty.channel.EventLoopGroup;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Arrays;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
@@ -16,16 +15,24 @@ import java.util.logging.Logger;
  * and those of plugins come from the server thread, so here, too, what that thread sends in both ways keeps its order.
  */
 final class PacketWorker extends DefaultEventLoop {
-    /** What the core has sent for a player of this thread, and where that begins in the channel. */
-    private record Sent(long place, Runnable work) {}
+    /** One publication per hand-over. A server-thread barrier may split it at any record. */
+    private sealed interface Delivery {}
+
+    private record Single(long place, Runnable work) implements Delivery {}
+
+    private record Batch(long[] places, Runnable[] work) implements Delivery {}
 
     private final int number;
     private final PacketLoop reader;
     private final Logger logger;
     /** What the reading thread has for this one, and only that thread uses. */
-    private List<Sent> next = new ArrayList<>();
+    private final long[] places = new long[PacketLoop.RECORDS_AT_ONCE];
+    private final Runnable[] next = new Runnable[PacketLoop.RECORDS_AT_ONCE];
+    private int count;
     private int given;
-    private final Queue<Sent> sent = new ConcurrentLinkedQueue<>();
+    private final Queue<Delivery> sent = new ConcurrentLinkedQueue<>();
+    /** Only this worker advances the cursor. */
+    private int cursor;
     private int done;
     /** How far the core had come at each piece of work from the server thread that still waits. */
     private final Queue<Long> marks = new ConcurrentLinkedQueue<>();
@@ -91,19 +98,22 @@ final class PacketWorker extends DefaultEventLoop {
 
     /** Takes what a record of the core means for a connection of this thread. Only the reading thread calls it. */
     void take(Runnable record) {
-        next.add(new Sent(reader.place(), record));
+        places[count] = reader.place();
+        next[count++] = record;
     }
 
     /** Lets this thread do what it has been given since the last time, in that order, and something at the end. Only the reading thread calls it. */
     void handOver(Runnable last) {
-        if (next.isEmpty()) {
+        if (count == 0) {
             return;
         }
         long end = reader.place();
-        given += next.size();
+        given += count;
         reader.report(number, given);
-        sent.addAll(next);
-        next.clear();
+        sent.add(count == 1 ? new Single(places[0], next[0])
+                : new Batch(Arrays.copyOf(places, count), Arrays.copyOf(next, count)));
+        Arrays.fill(next, 0, count, null);
+        count = 0;
         super.execute(() -> {
             follow(end);
             last.run();
@@ -112,14 +122,36 @@ final class PacketWorker extends DefaultEventLoop {
 
     /** Does what begins before a place in the channel. */
     private void follow(long end) {
-        for (Sent record = sent.peek(); record != null && record.place - end < 0; record = sent.peek()) {
-            sent.remove();
-            try {
-                record.work.run();
-            } catch (Throwable e) {
-                logger.log(Level.SEVERE, "A network thread of the plugins failed", e);
+        for (Delivery delivery; (delivery = sent.peek()) != null; ) {
+            switch (delivery) {
+                case Single(long place, Runnable work) -> {
+                    if (place - end >= 0) {
+                        return;
+                    }
+                    runRecord(work);
+                }
+                case Batch(long[] starts, Runnable[] tasks) -> {
+                    while (cursor < tasks.length) {
+                        if (starts[cursor] - end >= 0) {
+                            return;
+                        }
+                        Runnable work = tasks[cursor];
+                        tasks[cursor++] = null;
+                        runRecord(work);
+                    }
+                    cursor = 0;
+                }
             }
-            reader.reportDone(number, ++done);
+            sent.remove();
         }
+    }
+
+    private void runRecord(Runnable work) {
+        try {
+            work.run();
+        } catch (Throwable e) {
+            logger.log(Level.SEVERE, "A network thread of the plugins failed", e);
+        }
+        reader.reportDone(number, ++done);
     }
 }

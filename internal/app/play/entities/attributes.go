@@ -145,6 +145,19 @@ func (a *Attributes) passOn(from *Attributes) {
 	}
 }
 
+// VisitModifiers visits the changes to an attribute in order, including
+// whether they are temporary. It returns false if the visitor stopped early.
+func (a *Attributes) VisitModifiers(id registry.ID, visit func(out.Modifier, bool) bool) bool {
+	if x := a.find(id); x != nil {
+		for _, m := range x.mods {
+			if !visit(m.Modifier, m.passes) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // Passing reports whether a modifier is never saved.
 func (a *Attributes) Passing(id registry.ID, k key.Key) bool {
 	x := a.find(id)

@@ -29,7 +29,7 @@ func (p *Publisher) refresh() {
 		if c == nil || col == nil || col.Status != world.Full {
 			continue
 		}
-		f := w.chunk(s.level, c)
+		f, raw := w.chunkWithBody(s.level, c)
 		if f == nil {
 			if !c.chunk.failed {
 				later = append(later, s)
@@ -38,6 +38,7 @@ func (p *Publisher) refresh() {
 		}
 		var real *buf.Frame // for those who see everything
 		if slices.ContainsFunc(p.viewers, func(v *Viewer) bool { return v.level == s.level && v.Has(s.pos) && p.trusts(v) }) {
+			raw = nil // real may use the worker to encode a different view
 			if real = w.real(s.level, c); real == nil {
 				later = append(later, s)
 				continue
@@ -53,7 +54,7 @@ func (p *Publisher) refresh() {
 			if real != nil && p.trusts(v) {
 				v.Queue(real)
 			} else {
-				v.Queue(f)
+				v.queueChunk(f, raw)
 			}
 			if v.awake {
 				v.Send(&out.BatchEnd{Chunks: 1})

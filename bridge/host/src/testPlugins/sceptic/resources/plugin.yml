@@ -1,0 +1,7 @@
+name: ScepticPlugin
+version: "1.0"
+main: sceptic.ScepticPlugin
+api-version: "1.21"
+commands:
+  sceptic:
+    description: Does this and that and asks after each deed whether the server remembers what is true

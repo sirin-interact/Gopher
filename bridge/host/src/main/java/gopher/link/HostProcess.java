@@ -152,6 +152,11 @@ public final class HostProcess implements Calls {
             @Override
             public long moment() {
                 live.settle();
+                return lastMoment();
+            }
+
+            @Override
+            public long lastMoment() {
                 return main.moment() + async.changes();
             }
         };

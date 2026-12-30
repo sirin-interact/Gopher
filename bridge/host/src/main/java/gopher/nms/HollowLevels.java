@@ -9,14 +9,13 @@ import static gopher.nms.Official.set;
 import static gopher.nms.Official.type;
 
 import gopher.live.Live;
+import gopher.live.world.HostWorld;
 import java.lang.reflect.Field;
 import java.lang.reflect.RecordComponent;
 import java.util.AbstractList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.kyori.adventure.key.Key;
 import org.bukkit.World;
@@ -34,13 +33,27 @@ final class HollowLevels {
     private final Object server;
     private final Object store;
     private final Object containers;
-    private final Map<World, Object> levels = new HashMap<>();
-    private final Map<World, Crowd> crowds = new ConcurrentHashMap<>();
-    private final Map<World, Fence> fences = new ConcurrentHashMap<>();
 
-    private record Crowd(int tick, List<Object> players) {}
+    private record Crowd(int tick, long revision, List<Object> players) {}
 
     private record Fence(int tick, Object border) {}
+
+    /** All that belongs to a world. The world has it, because plugins may keep and ask one that has been closed. */
+    private static final class Land {
+        private Object level;
+        private volatile Crowd crowd;
+        private volatile Fence fence;
+    }
+
+    private static synchronized Land landOf(World world) {
+        HostWorld host = (HostWorld) world;
+        if (host.official() instanceof Land land) {
+            return land;
+        }
+        Land land = new Land();
+        host.official(land);
+        return land;
+    }
 
     HollowLevels(OfficialData data, Object server, Object store) {
         for (String owner : List.of("world.entity.Entity", "world.level.Level", "server.level.ServerLevel", "server.MinecraftServer")) {
@@ -60,24 +73,36 @@ final class HollowLevels {
     }
 
     synchronized Object of(World world) {
-        return levels.computeIfAbsent(world, this::build);
+        Land land = landOf(world);
+        if (land.level == null) {
+            land.level = build(world);
+        }
+        return land.level;
     }
 
     /** Plugins ask often, also from their own threads, so one answer has to do for a tick. No lock is held meanwhile. */
     List<Object> players(World world) {
         int now = Live.tick();
-        Crowd known = crowds.get(world);
-        if (known == null || known.tick != now) {
-            known = new Crowd(now, world.getPlayers().stream().map(Handles::player).toList());
-            crowds.put(world, known);
+        long revision = Live.region().rosterRevision();
+        Land land = landOf(world);
+        Crowd known = land.crowd;
+        if (known == null || known.tick != now || known.revision != revision) {
+            known = new Crowd(now, revision, world.getPlayers().stream().map(Handles::player).toList());
+            land.crowd = known;
         }
         return known.players;
+    }
+
+    /** Nobody may stay in memory because somebody has asked for all players once. */
+    void playerLeft() {
+        Live.worlds().all().forEach(world -> landOf(world).crowd = null);
     }
 
     /** Those who draw a map ask for every block. What plugins do to it lasts until the next tick. */
     Object border(World world) {
         int now = Live.tick();
-        Fence known = fences.get(world);
+        Land land = landOf(world);
+        Fence known = land.fence;
         if (known != null && known.tick == now) {
             return known.border;
         }
@@ -85,15 +110,8 @@ final class HollowLevels {
         Object border = known == null ? create(type("world.level.border.WorldBorder")) : known.border;
         call(border, "setCenter", ours.getCenter().getX(), ours.getCenter().getZ());
         call(border, "setSize", ours.getSize());
-        fences.put(world, new Fence(now, border));
+        land.fence = new Fence(now, border);
         return border;
-    }
-
-    synchronized void forget(World world) {
-        fences.remove(world);
-        levels.remove(world);
-        crowds.remove(world);
-        LevelChunks.forget(world);
     }
 
     private Object build(World world) {
@@ -122,6 +140,7 @@ final class HollowLevels {
             set(level, "levelStorageAccess", Official.get(server, "storageSource"));
         }
         set(level, "palettedContainerFactory", containers);
+        set(level, "pathTypesByPosCache", create(type("world.level.pathfinder.PathTypeCache")));
         set(level, "chunkSource", chunks);
         set(level, "bukkitWorld", world);
         set(level, "uuid", world.getUID());

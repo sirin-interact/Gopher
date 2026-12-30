@@ -49,7 +49,7 @@ public abstract class SlotInventory implements Inventory {
         return item == null || item.isEmpty() ? null : item;
     }
 
-    private void check(int slot) {
+    void checkSlot(int slot) {
         if (slot < 0 || slot >= getSize()) {
             throw new IndexOutOfBoundsException("slot " + slot + " of " + getSize());
         }
@@ -67,13 +67,13 @@ public abstract class SlotInventory implements Inventory {
 
     @Override
     public ItemStack getItem(int slot) {
-        check(slot);
+        checkSlot(slot);
         return live(slot, read(slot));
     }
 
     @Override
     public void setItem(int slot, ItemStack item) {
-        check(slot);
+        checkSlot(slot);
         write(slot, item);
     }
 
@@ -214,18 +214,23 @@ public abstract class SlotInventory implements Inventory {
 
     private boolean has(Predicate<HostStack> wanted, int amount) {
         int left = amount;
-        for (HostStack stack : inspect()) {
+        List<HostStack> slots = inspect();
+        for (int slot = 0, end = Math.min(storageSize(), slots.size()); slot < end; slot++) {
+            HostStack stack = slots.get(slot);
             if (!stack.isEmpty() && wanted.test(stack)) {
                 left -= stack.getAmount();
+                if (left <= 0) {
+                    return true;
+                }
             }
         }
-        return left <= 0;
+        return false;
     }
 
     private HashMap<Integer, ItemStack> all(Predicate<HostStack> wanted) {
         HashMap<Integer, ItemStack> found = new HashMap<>();
         List<HostStack> slots = inspect();
-        for (int i = 0; i < slots.size(); i++) {
+        for (int i = 0, end = Math.min(storageSize(), slots.size()); i < end; i++) {
             if (!slots.get(i).isEmpty() && wanted.test(slots.get(i))) {
                 found.put(i, live(i, slots.get(i)));
             }
@@ -235,7 +240,7 @@ public abstract class SlotInventory implements Inventory {
 
     private void clear(Predicate<HostStack> unwanted) {
         List<HostStack> slots = readAll();
-        for (int i = 0; i < slots.size(); i++) {
+        for (int i = 0, end = Math.min(storageSize(), slots.size()); i < end; i++) {
             if (!slots.get(i).isEmpty() && unwanted.test(slots.get(i))) {
                 write(i, null);
             }
@@ -261,7 +266,7 @@ public abstract class SlotInventory implements Inventory {
 
     @Override
     public boolean contains(ItemStack item) {
-        return item != null && find(stack -> stack.equals(item), getSize()) != NOTHING;
+        return item != null && find(stack -> stack.equals(item), storageSize()) != NOTHING;
     }
 
     /** Counts whole stacks, not items. */
@@ -287,12 +292,12 @@ public abstract class SlotInventory implements Inventory {
 
     @Override
     public int first(Material type) {
-        return find(of(type), getSize());
+        return find(of(type), storageSize());
     }
 
     @Override
     public int first(ItemStack item) {
-        return item == null ? NOTHING : find(stack -> stack.equals(item), getSize());
+        return item == null ? NOTHING : find(stack -> stack.equals(item), storageSize());
     }
 
     @Override

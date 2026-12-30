@@ -26,22 +26,58 @@ func (a area) has(p geom.ChunkPos) bool {
 
 // atEdge reports whether a chunk of the area has a neighbour outside of it.
 func (a area) atEdge(p geom.ChunkPos) bool {
-	for z := p.Z - 1; z <= p.Z+1; z++ {
-		for x := p.X - 1; x <= p.X+1; x++ {
-			if !a.has(geom.ChunkPos{X: x, Z: z}) {
-				return true
-			}
-		}
-	}
-	return false
+	// The furthest neighbour adds one to each absolute offset, which
+	// cancels the one-chunk margin in has.
+	x, z := int64(p.X-a.center.X), int64(p.Z-a.center.Z)
+	return x*x+z*z >= int64(a.radius)*int64(a.radius)
 }
 
 func (a area) each(f func(geom.ChunkPos)) {
+	if a.radius == 0 {
+		return
+	}
 	for z := a.center.Z - a.radius; z <= a.center.Z+a.radius; z++ {
-		for x := a.center.X - a.radius; x <= a.center.X+a.radius; x++ {
-			if p := (geom.ChunkPos{X: x, Z: z}); a.has(p) {
-				f(p)
+		w := halfWidth[a.radius][abs(z-a.center.Z)]
+		for x := a.center.X - w; x <= a.center.X+w; x++ {
+			f(geom.ChunkPos{X: x, Z: z})
+		}
+	}
+}
+
+// Half-width at an absolute row offset. Use the very same predicate as has.
+var halfWidth = func() (table [maxView + 1][maxView + 1]int32) {
+	for r := int32(1); r <= maxView; r++ {
+		a := area{radius: r}
+		x := r
+		for z := int32(0); z <= r; z++ {
+			for !a.has(geom.ChunkPos{X: x, Z: z}) {
+				x--
 			}
+			table[r][z] = x
+		}
+	}
+	return
+}()
+
+// outside visits a minus b in the same order as filtering a.each.
+// Each row is a single interval. Subtraction leaves at most two intervals.
+func (a area) outside(b area, f func(geom.ChunkPos)) {
+	if a.radius == 0 {
+		return
+	}
+	for z := a.center.Z - a.radius; z <= a.center.Z+a.radius; z++ {
+		width := halfWidth[a.radius][abs(z-a.center.Z)]
+		left, right := a.center.X-width, a.center.X+width
+		if dz := abs(z - b.center.Z); b.radius != 0 && dz <= b.radius {
+			w := halfWidth[b.radius][dz]
+			limit := min(right, b.center.X-w-1)
+			for x := left; x <= limit; x++ {
+				f(geom.ChunkPos{X: x, Z: z})
+			}
+			left = max(left, b.center.X+w+1)
+		}
+		for x := left; x <= right; x++ {
+			f(geom.ChunkPos{X: x, Z: z})
 		}
 	}
 }

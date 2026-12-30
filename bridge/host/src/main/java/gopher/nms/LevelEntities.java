@@ -49,6 +49,10 @@ public final class LevelEntities {
         return officials(world(lookup).getEntities());
     }
 
+    public static Iterable<Object> inWorld(Object world) {
+        return officials(((World) world).getEntities());
+    }
+
     /** Those in a chunk, or null when it is not there. */
     public static Object chunk(Object lookup, int x, int z) {
         World world = world(lookup);
