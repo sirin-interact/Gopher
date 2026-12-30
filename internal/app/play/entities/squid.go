@@ -59,7 +59,7 @@ func squid(voice string, loud float32) *species {
 	return &species{
 		voice: voice, loud: loud, calls: 120, worth: 1, nature: func() nature { return &Squid{} },
 		hooks: hooks{
-			roams: swims, airs: dries, moves: squidMoves, spawns: seaBetween(seaBottom, seaTop),
+			roams: swims, airs: dries, moves: squidMoves, spawns: seaUsual,
 			born:    func(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmLitter(e, b) },
 			wounded: squidInks("minecraft:squid_ink"),
 		},

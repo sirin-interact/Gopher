@@ -206,6 +206,16 @@ type Behavior struct {
 	EggsAreTrampled                 bool // those of turtles, by zombies
 	PiglinsGuardChests              bool
 	Patrols                         bool
+	Infection                       float64 // percent of the villagers killed by zombies, below 0 for the usual share
+	WithersImmune                   bool    // to the wither effect
+	WitherSkeletonsImmune           bool
+	SpidersImmune                   bool // to poison
+	GolemsInAir                     bool
+	WaterLow, WaterHigh             Int  // heights at which water animals appear
+	CreeperClouds                   bool // of the effects that they have
+	ParrotsHoldOn                   bool // to the shoulders of players who move
+	CatsShutChests                  bool
+	BeesWait                        bool // before they try again to leave a hive
 	PatrolTimes                     PatrolTimes
 	PhantomsSpareCreative           bool // they do not come to players in creative mode
 	Phantoms                        PhantomTimes
@@ -476,6 +486,17 @@ func (s *settings) behavior() Behavior {
 		PiglinsGuardChests:    s.flag(acts+"piglins-guard-chests", true),
 		Patrols:               !s.flag(acts+"pillager-patrols.disable", false),
 		PhantomsSpareCreative: s.flag(acts+"phantoms-do-not-spawn-on-creative-players", true),
+		Infection:             s.decimalOr(acts+"zombie-villager-infection-chance", byGame, -1),
+		WithersImmune:         s.flag("entities.mob-effects.immune-to-wither-effect.wither", true),
+		WitherSkeletonsImmune: s.flag("entities.mob-effects.immune-to-wither-effect.wither-skeleton", true),
+		SpidersImmune:         s.flag("entities.mob-effects.spiders-immune-to-poison-effect", true),
+		GolemsInAir:           s.flag(spawns+"iron-golems-can-spawn-in-air", false),
+		WaterLow:              s.optional(spawns+"wateranimal-spawn-height.minimum", byGame, math.MinInt32),
+		WaterHigh:             s.optional(spawns+"wateranimal-spawn-height.maximum", byGame, math.MinInt32),
+		CreeperClouds:         !s.flag(acts+"disable-creeper-lingering-effect", false),
+		ParrotsHoldOn:         s.flag(acts+"parrots-are-unaffected-by-player-movement", false),
+		CatsShutChests:        !s.flag(acts+"disable-chest-cat-detection", false),
+		BeesWait:              s.flag(acts+"cooldown-failed-beehive-releases", true),
 		PatrolTimes: PatrolTimes{
 			Every:     s.number(acts+"pillager-patrols.spawn-delay.ticks", 12000, 0, longestWait),
 			Odds:      s.decimal(acts+"pillager-patrols.spawn-chance", 0.2),

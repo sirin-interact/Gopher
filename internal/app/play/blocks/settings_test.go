@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // decided changes some of the usual settings.
@@ -258,4 +259,40 @@ func TestFrostStays(t *testing.T) {
 	if usual, slow := melts(func(*Settings) {}), melts(func(set *Settings) { set.FrostLeast, set.FrostMost = 400, 401 }); usual == 3000 || slow < usual+300 {
 		t.Errorf("ice melts after %d and %d ticks", usual, slow)
 	}
+}
+
+func TestCatsMayLeaveChestsAlone(t *testing.T) {
+	for _, heedless := range []bool{false, true} {
+		s := newScene(t, func(e *Env) { e.Settings = decided(func(set *Settings) { set.HeedlessLids = heedless }) }).floor()
+		s.put(p3(2, 1, 2), "chest")
+		s.crowd.cats = map[pos]bool{p3(2, 1, 2): true}
+		if got := s.l.lidBlocked(p3(2, 1, 2)); got == heedless {
+			t.Errorf("a cat keeps a chest shut: %v", got)
+		}
+		s.put(p3(2, 2, 2), "stone")
+		if !s.l.lidBlocked(p3(2, 1, 2)) {
+			t.Error("a chest opens below a stone")
+		}
+	}
+}
+
+func TestPatientBees(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:block", "minecraft:beehive") == registry.None {
+			t.Skip("no hives")
+		}
+		for _, patient := range []bool{false, true} {
+			s := sceneOf(t, d, "minecraft:overworld", func(e *Env) { e.Settings = decided(func(set *Settings) { set.PatientBees = patient }) }).floor()
+			at := p3(2, 3, 2)
+			s.put(at, "beehive[facing=north]")
+			s.enter(at, false, 20)
+			s.crowd.walled = true
+			s.run(30)
+			s.crowd.doors, s.crowd.walled = nil, false
+			wait := s.until(1000, "a bee", func() bool { return len(s.crowd.doors) > 0 })
+			if patient && (wait < 250 || wait > hiveAgain) || !patient && wait > 1 {
+				t.Errorf("patient %v: it is out after %d ticks", patient, wait)
+			}
+		}
+	})
 }
