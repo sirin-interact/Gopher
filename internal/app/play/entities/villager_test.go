@@ -23,6 +23,40 @@ func (s *testShop) Open(p *Player, _ *entity.Entity, t *container.Trader) bool {
 	return true
 }
 
+// TestVillagerChangedDuringATrade changes what a player trades with, as commands and plugins do.
+func TestVillagerChangedDuringATrade(t *testing.T) {
+	for _, kind := range []string{"villager", "wandering_trader"} {
+		shop, tables := &testShop{}, &testLoot{}
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.env.Shops, b.env.Loot, tables.b = shop, tables, b
+		p, _ := b.join("Anna", 0.5, 64, 1.5)
+		e, _ := b.put(kind, 0.5, 64, 0.5)
+		b.SetJob(e, b.data.ID(professions, "minecraft:farmer"), 1)
+		equal(t, kind+" trades", b.Trade(p, e), true)
+		change := func() {
+			if err := b.Rewrite(e, b.Save(e).PutBool("Silent", true)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		change()
+		b.pass(5)
+		equal(t, kind+" still serves", b.Serves(p, e), true)
+		for range 2 {
+			o := &shop.trader.Offers[0]
+			o.Uses++
+			shop.trader.Traded(o, true)
+			change()
+		}
+		x := villagerIn(e)
+		equal(t, kind+" remembers", [2]int32{x.Trader.Offers[0].Uses, x.Trader.XP}, [2]int32{2, 10 * map[bool]int32{true: 1}[kind == "villager"]})
+		b.EndTrade(p, e)
+		change()
+		if b.pass(learnPause + 1); kind == "villager" {
+			equal(t, "level", villagerIn(e).Trader.Level, int32(2))
+		}
+	}
+}
+
 func TestTrading(t *testing.T) {
 	shop, tables, sky := &testShop{}, &testLoot{}, &testSky{}
 	b := newMeadow(t, func(e *Env) { e.Shops, e.Loot, e.Sky = shop, tables, sky })
@@ -117,7 +151,7 @@ func (g *guild) Hiring(_ *entity.Entity, job *registry.ID) bool {
 }
 
 func TestOthersDecideAboutTrades(t *testing.T) {
-	tables, sky, g := &testLoot{}, &testSky{}, &guild{refuses: true}
+	tables, sky, g := &testLoot{}, &testSky{day: 1000}, &guild{refuses: true} // at 0 villagers still rest
 	b := newMeadow(t, func(e *Env) { e.Loot, e.Sky, e.Listener = tables, sky, g })
 	tables.b, g.job = b, b.data.ID(professions, "minecraft:fisherman")
 	e, m := b.put("villager", 0.5, 64, 0.5)

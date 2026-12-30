@@ -312,7 +312,10 @@ func allayMoves(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 // allayHome returns the place that an allay brings items to.
 func (t *thought) allayHome(x *Allay) (at geom.Vec3, noted, ok bool) {
 	if x.Heeds > 0 && x.Block.Dim == t.w.room.Dim.Key {
-		return middle(x.Block.Pos), true, true
+		if state, loaded := t.w.room.Blocks.Get(x.Block.Pos); !loaded || t.w.s.data.BlockOf(state).Key == "minecraft:note_block" {
+			return middle(x.Block.Pos), true, true
+		}
+		x.Heeds = 0
 	}
 	if x.Player == (entity.UUID{}) {
 		return at, false, false
@@ -362,7 +365,7 @@ func emptyHand(bag Hold) (st item.Stack) {
 
 func (t *thought) allayFits(o *entity.Entity) bool {
 	it, ok := o.Logic.(*Item)
-	return ok && it.Delay == 0 && t.w.s.allayLikes(t.m, it.Stack) && t.w.s.allayRoom(t.opened(), it.Stack) > 0
+	return ok && it.forMobs(o) && t.w.s.allayLikes(t.m, it.Stack) && t.w.s.allayRoom(t.opened(), it.Stack) > 0
 }
 
 func allayFetches(rank int8, pace float64) goal {

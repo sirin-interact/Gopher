@@ -16,7 +16,8 @@ type Camel struct {
 	Steed
 	Since int64 // time at which it sat down or got up last, below 0 while it sits
 
-	dashes bool // others see that it cannot dash yet
+	dashes bool // others see it
+	tired  bool // from its last dash
 }
 
 const (
@@ -25,6 +26,7 @@ const (
 	camelDashPace  = 1.5          // blocks per tick
 	camelDashRise  = 1.5
 	camelDashLasts = 20 // ticks
+	camelDashSeen  = 6  // at least
 
 	camelSitsLeast = 40 // ticks
 	camelSitsMost  = 140
@@ -45,7 +47,7 @@ func camelKind() *species {
 	k := mountable(animal("camel", camelFlees, camelFollows, camelFollows, "minecraft:camel_food"), &riding{seats: 2, seat: camelSeat, holds: steedHolds, pace: camelPace, leaps: camelDashes})
 	k.goals[1], k.goals[6], k.costs[path.NearThorns] = mountPanics(1, camelFlees), stroll(5, camelStrolls), 0
 	k.goals = append(k.goals[:4:4], append([]goal{camelSits(4)}, k.goals[4:]...)...)
-	k.nature, k.act, k.bears = func() nature { return &Camel{Steed: Steed{ever: true}} }, camelLives, camelBears
+	k.nature, k.act = func() nature { return &Camel{Steed: Steed{ever: true}} }, camelLives
 	k.wounded = func(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 		mountWounded(s, e, m, h)
 		if alive(e) && !m.Dead() {
@@ -60,21 +62,25 @@ func camelKind() *species {
 
 func camelHuskKind() *species {
 	k := camelKind()
-	k.voice, k.diet, k.breeds, k.gills, k.spawns = "camel_husk", "minecraft:camel_husk_food", false, true, nil
-	uses := monsterMount(steedUses(steedWays{meals: camelHuskMeals[:], wild: true}))
+	k.voice, k.diet, k.breeds, k.gills, k.spawns = "camel_husk", "minecraft:camel_husk_food", false, true, nil // husks bring it
+	k.clings = true
+	uses := steedUses(steedWays{meals: camelHuskMeals[:], wild: true})
 	k.uses = func(s *Entities, c *click) (done, swings bool) {
 		if s.ownEgg(c) && s.modernMounts(c.e) {
 			return true, false
 		}
 		return uses(s, c)
 	}
-	k.sound, k.balks = mountSound("camel_husk", "", 1), monsterRides
+	k.sound, k.balks = mountSound("camel_husk", "", horseLoud), monsterRides
 	return k
 }
 
 func (x *Camel) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
 	x.Steed.load(s, e, c)
 	x.Since, _ = c.Int64("LastPoseTick")
+	if m := e.Logic.(*Mob); m.kind.voice == "camel_husk" && s.modernMounts(e) {
+		m.Growth = 0 // none of them is young
+	}
 }
 
 func (x *Camel) save(s *Entities, c *nbt.Compound) {
@@ -92,8 +98,6 @@ func (x *Camel) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "Camel", "DASH", x.dashes)
 	s.poses(e, e.Logic.(*Mob), pose)
 }
-
-func camelBears(_ *Entities, child, a, b *entity.Entity) { steedOf(child.Logic.(*Mob)).Bred = a != b }
 
 // camelSeat puts the second rider behind the first one.
 func camelSeat(_ *Mob, first geom.Vec3, place int) geom.Vec3 {
@@ -120,7 +124,7 @@ func camelDashes(s *Entities, e *entity.Entity, m *Mob, x *ridden, _ float64) {
 	if c.Since < 0 {
 		return
 	}
-	x.rise, x.rested, c.dashes = camelDashRise, e.Age+camelRest, true
+	x.rise, x.rested, c.dashes, c.tired = camelDashRise, e.Age+camelRest, true, true
 	c.show(s, e)
 	name, volume, _ := m.kind.sound(m, "dash")
 	s.play(e, name, volume, s.voice(), true)
@@ -128,8 +132,7 @@ func camelDashes(s *Entities, e *entity.Entity, m *Mob, x *ridden, _ float64) {
 }
 
 func camelRests(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	m.Nature.show(s, e)
-	s.play(e, key.Key("minecraft:entity."+m.kind.voice+".dash_ready"), 0.25, 1, true)
+	s.play(e, key.Key("minecraft:entity."+m.kind.voice+".dash_ready"), 1, 1, true)
 }
 
 // settled returns for how many ticks a camel has been sitting or standing. A time still to come, from another world, was long ago.
@@ -146,8 +149,12 @@ func (x *Camel) busy(now int64) bool { return x.Since < 0 || x.Since > 0 && x.se
 func camelLives(t *thought) {
 	horseLives(t)
 	x, now := t.m.Nature.(*Camel), t.w.s.now(t.w.room.Level, t.e)
-	if x.dashes && t.e.Age >= x.rested {
+	if x.dashes && t.b.OnGround && t.e.Age >= x.rested-camelRest+camelDashSeen {
 		x.dashes = false
+		t.plan(deed{do: steedShows})
+	}
+	if x.tired && t.e.Age >= x.rested {
+		x.tired = false
 		t.plan(deed{do: camelRests})
 	}
 	if x.Since < 0 && x.settled(now) >= camelDown && t.camelWantsUp() {
@@ -199,14 +206,7 @@ func camelLiesDown(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 	x.Since = -max(s.now(s.Level(e), e), 1)
 	x.show(s, e)
-	s.play(e, key.Key("minecraft:entity."+m.kind.voice+".sit"), m.kind.camelRustle(), s.voice(), true)
-}
-
-func (k *species) camelRustle() float32 {
-	if k.voice == "camel" {
-		return 0.24
-	}
-	return 1
+	s.play(e, key.Key("minecraft:entity."+m.kind.voice+".sit"), horseLoud, s.voice(), true)
 }
 
 func camelGetsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) { s.camelRises(e, m, false) }
@@ -223,5 +223,7 @@ func (s *Entities) camelRises(e *entity.Entity, m *Mob, hurries bool) {
 		x.Since = max(x.Since-camelUp, 1)
 	}
 	x.show(s, e)
-	s.play(e, key.Key("minecraft:entity."+m.kind.voice+".stand"), m.kind.camelRustle(), s.voice(), true)
+	if !hurries {
+		s.play(e, key.Key("minecraft:entity."+m.kind.voice+".stand"), horseLoud, s.voice(), true)
+	}
 }

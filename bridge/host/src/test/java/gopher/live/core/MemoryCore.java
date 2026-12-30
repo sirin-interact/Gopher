@@ -453,18 +453,28 @@ public final class MemoryCore implements Link {
     private void remove(int id, Why why) {
         CoreEntity gone = entities.remove(id);
         if (gone != null) {
-            live.entityGone(id, why, gone.info());
+            goodbye(id, why, gone);
         }
+    }
+
+    private void goodbye(int id, Why why, CoreEntity gone) {
+        double health = why == Why.KILLED ? 0 : gone.numbers[Num.HEALTH.ordinal()];
+        live.entityGone(id, why, gone.info(), health, gone.numbers[Num.MAXHEALTH.ordinal()]);
     }
 
     public void kill(int id) {
         remove(id, Why.KILLED);
     }
 
+    /** It leaves with its chunk. */
+    public void unload(int id) {
+        remove(id, Why.UNLOADED);
+    }
+
     /** An entity dies, which the plugins hear only when the returned action runs. */
     public Runnable killSilently(int id) {
         CoreEntity gone = entities.remove(id);
-        return () -> live.entityGone(id, Why.KILLED, gone.info());
+        return () -> goodbye(id, Why.KILLED, gone);
     }
 
     /** Everything but a player gets another number in another world. */
@@ -473,7 +483,7 @@ public final class MemoryCore implements Link {
         entities.remove(old);
         entity.id = ++lastEntity;
         entities.put(entity.id, entity);
-        live.entityGone(old, Why.WORLD, entity.info());
+        goodbye(old, Why.WORLD, entity);
     }
 
     /** Every entity of this type leaves with its chunk and comes back as another one with the same UUID. */

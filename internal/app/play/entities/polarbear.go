@@ -176,8 +176,12 @@ func bearSwims(t *thought, g gait) bool {
 	return t.stride(g, &t.drift)
 }
 
-// bearCallsOthers makes the bears around defend each other when a cub is close, and cubs run from whatever hurts them.
+// bearCallsOthers makes the bears around defend each other when a cub is close, and cubs run from whatever hurts them. One that
+// dies at once calls nobody.
 func bearCallsOthers(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
+	if m.Dead() {
+		return
+	}
 	grown := func(o *Mob) bool { return !o.Baby() }
 	if m.Baby() {
 		if s.data.Tagged(damageTypes, usualDread, h.Type) {
@@ -186,7 +190,7 @@ func bearCallsOthers(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 		s.farmAlarm(e, h, bearCubSide, bearCallUp, grown)
 		return
 	}
-	if !s.farmBlames(h) {
+	if !s.farmBlames(e, h) {
 		return
 	}
 	m.Nature.(*PolarBear).rages(s.now(s.Level(e), e), bearAnger, h.By)

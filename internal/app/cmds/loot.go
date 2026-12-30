@@ -88,7 +88,7 @@ func (c *Commands) sources(to taker) []*command.Node {
 		})
 	}
 	table := func(context string) *command.Node {
-		return command.Arg("loot_table", c.document("loot_table", context, "loot_table", "{", func(v any, given ...string) (any, error) { return c.env.Loot.Read(v, given...) }))
+		return command.Arg("loot_table", c.document("loot_table", context, "loot_table", func(v any, given ...string) (any, error) { return c.env.Loot.Read(v, given...) }))
 	}
 	place := func(run command.Run) *command.Node {
 		pos := command.Arg("pos", command.BlockPos()).Do(run).Then(command.Arg("tool", command.Items(c.env.Data, c.env.Components)).Do(run))

@@ -115,7 +115,10 @@ func (s *Entities) bring(costs *price, e *entity.Entity, l *tick.Level, why Reas
 		return false
 	}
 	s.enter(e, l)
-	return true
+	if m, ok := e.Logic.(*Mob); ok && m.kind != nil && m.kind.lands != nil {
+		m.kind.lands(s, e, m)
+	}
+	return alive(e)
 }
 
 // price is the item that a player uses up for something. Nil is free.
@@ -186,6 +189,10 @@ var bonusKey, babyKey key.Key = "minecraft:random_spawn_bonus", "minecraft:baby"
 
 // finish gives a new being everything that is up to chance.
 func (s *Entities) finish(e *entity.Entity, l *tick.Level, why Reason) {
+	s.finishOneOf(e, l, why, alone)
+}
+
+func (s *Entities) finishOneOf(e *entity.Entity, l *tick.Level, why Reason, lot float64) {
 	m := e.Logic.(*Mob)
 	m.Modify(s.known.followRange, out.Modifier{Key: bonusKey, Amount: (s.rand.Float64() - s.rand.Float64()) * sightBonus, Op: addBase}, false)
 	if s.rand.Float64() < leftHanded {
@@ -204,11 +211,15 @@ func (s *Entities) finish(e *entity.Entity, l *tick.Level, why Reason) {
 	case *Slime:
 		x.become(s, e, s.cubeSize(hard))
 	case *Villager:
-		x.settleIn(s, biome)
+		x.settleIn(s, biome, why)
 	}
 	s.vary(e, m, l, biome, hard)
-	s.born(e, m, &birth{l, biome, hard, why})
-	s.SetHealth(e, float32(m.Value(s.known.maxHealth)))
+	if s.data.Entities[e.Type].Class == "Skeleton" {
+		s.charms(m, hard)
+	}
+	s.born(e, m, &birth{l, biome, hard, why, lot})
+	s.masks(e, m)
+	s.SetHealth(e, s.firstHealth(m))
 	s.present(e, m)
 }
 
@@ -282,7 +293,7 @@ func moon(day int64) float64 {
 	return [...]float64{1, 0.75, 0.5, 0.25, 0, 0.25, 0.5, 0.75}[uint64(day/24000)%8]
 }
 
-var tiers = [...]string{"leather", "golden", "chainmail", "iron", "diamond"}
+var tiers = [...]string{"leather", "copper", "golden", "chainmail", "iron", "diamond"}
 
 var pieces = [...]struct {
 	slot uint8
@@ -294,9 +305,9 @@ func (s *Entities) armor(m *Mob, l *tick.Level, harsh float32) {
 	if s.rand.Float32() >= 0.15*harsh {
 		return
 	}
-	tier := s.rand.IntN(2)
+	tier := s.rand.IntN(3)
 	for range 3 {
-		if s.rand.Float32() < 0.095 {
+		if s.rand.Float32() < 0.1087 {
 			tier++
 		}
 	}
@@ -322,10 +333,26 @@ func (s *Entities) arm(m *Mob, l *tick.Level, harsh float32) {
 	}
 	if s.rand.Float32() < odds {
 		name := key.Key("minecraft:iron_shovel")
-		if s.rand.IntN(3) == 0 {
+		switch s.rand.IntN(6) {
+		case 0:
 			name = "minecraft:iron_sword"
+		case 1:
+			name = ironSpear
 		}
 		m.Gear[MainHand] = s.one(name)
+	}
+	s.charms(m, harsh)
+}
+
+const armorMagic = 0.5 // of the armor in the hardest places
+
+// charms enchants some of the gear of a new being.
+func (s *Entities) charms(m *Mob, harsh float32) {
+	m.Gear[MainHand] = forge(s, m.Gear[MainHand], harsh)
+	for i := Feet; i <= Head; i++ {
+		if m.Gear[i].Count > 0 && s.rand.Float32() < armorMagic*harsh {
+			m.Gear[i] = s.imbue(m.Gear[i], harsh)
+		}
 	}
 }
 
@@ -400,19 +427,20 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 	chances, _ := e.Extra.Compound(savedChances)
 	worn := int32(0)
 	for slot, st := range m.Gear {
-		if st.Count <= 0 || s.env.Spells.Vanishes(st) {
+		if st.Count <= 0 {
 			continue
 		}
+		vanishes := s.env.Spells.Vanishes(st)
 		chance := decimal(chances, gearNames[slot], usualDrop)
 		if chance > 0 && chance <= 1 && tool.Patch != nil {
 			chance = min(float64(s.env.Spells.Change(loot.GearDrop, gearNames[MainHand], tool, float32(chance), s.hitContext(e, src))), 1)
 		}
-		if chance > 1 {
-			d.Drops = append(d.Drops, st)
-		} else if byPlayer && !young && s.rand.Float64() < chance {
-			d.Drops = append(d.Drops, s.battered(st))
-		}
-		if chance <= 1 {
+		switch {
+		case !vanishes && chance > 1:
+			d.Drops, d.shed[slot] = append(d.Drops, st), true
+		case !vanishes && byPlayer && !young && s.rand.Float64() < chance:
+			d.Drops, d.shed[slot] = append(d.Drops, s.battered(st)), true
+		default: // only what does not fall gives points
 			worn += 1 + s.rand.Int32N(gearPoints)
 		}
 	}

@@ -21,6 +21,7 @@ type fight struct {
 	crystals             []entity.UUID  // that call the dragon back
 	owed, egg            bool           // the death of a dragon still has to open the podium and a gateway, or to leave an egg
 	fresh                int32          // ticks in which chunks that were saved earlier may still have an older podium
+	spikes               []int32        // their heights, in the order in which they come back
 
 	missing int32 // ticks without the dragon, from here on not saved
 	refused bool  // somebody did not want the last one
@@ -73,7 +74,11 @@ func (s *Service) runFight(l *land) {
 		f.bar.hide(s)
 		return
 	}
-	f.bar.show(s, l, fightMiddle, fightReach, fightReach, s.env.Entities().NameOf(e), entities.LivingOf(e).Health/s.mostHealth(e))
+	health := entities.LivingOf(e).Health / s.mostHealth(e)
+	if e.Logic.(*entities.Mob).Still {
+		health = f.bar.value
+	}
+	f.bar.show(s, l, fightMiddle, fightReach, fightReach, s.env.Entities().NameOf(e), health)
 }
 
 // closeFight takes the bar away and lets go of the land.
@@ -98,6 +103,9 @@ func (s *Service) settleFight(l *land) {
 		if at, found := s.findPodium(l); found {
 			f.portal = &at
 		}
+	}
+	if f.spikes == nil {
+		f.spikes = s.findSpikes(l)
 	}
 	if f.portal != nil && !podiumFits(l, *f.portal) {
 		f.portal = nil

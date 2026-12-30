@@ -39,7 +39,7 @@ func pigAlters(s *Entities, k *species) {
 
 func (s *Entities) pigSound(m *Mob, sound string) (name key.Key, volume, pitch float32) {
 	if own := key.Key("minecraft:entity.baby_pig." + sound); m.Baby() && s.data.ID(sounds, own) != registry.None {
-		return own, 1, mountFoalPitch
+		return own, 1, 1
 	}
 	for _, who := range [...]string{"pig_" + m.Nature.(*Pig).voice, "pig"} {
 		if own := key.Key("minecraft:entity." + who + "." + sound); s.data.ID(sounds, own) != registry.None {

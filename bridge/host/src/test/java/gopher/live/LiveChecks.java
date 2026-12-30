@@ -142,12 +142,16 @@ public final class LiveChecks {
 
     /** Lets another thread do something while the server goes on. */
     static void elsewhere(Runnable action) throws InterruptedException {
+        elsewhere(action, 1);
+    }
+
+    static void elsewhere(Runnable action, int ticksAtOnce) throws InterruptedException {
         Throwable[] failure = new Throwable[1];
         Thread thread = new Thread(action, "Somebody else");
         thread.setUncaughtExceptionHandler((ignored, e) -> failure[0] = e);
         thread.start();
         while (!thread.join(Duration.ofMillis(1))) {
-            ticks(1);
+            ticks(ticksAtOnce);
         }
         if (failure[0] != null) {
             throw new IllegalStateException(failure[0]);

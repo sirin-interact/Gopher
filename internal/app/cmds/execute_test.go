@@ -284,7 +284,7 @@ func TestExecuteSummon(t *testing.T) {
 		for i, s := range seen.stands() {
 			equal(t, "runner", s, stand{pigs[i].ID, 1, geom.Vec3{X: 1, Y: 2, Z: 3}, geom.Rot{Yaw: 40, Pitch: 50}})
 			equal(t, "place", pigs[i].Body.Pos, s.pos)
-			equal(t, "rotation", pigs[i].Body.Rot, s.rot)
+			equal(t, "rotation", pigs[i].Body.Rot, geom.Rot{}) // like in the game it does not look where the command does
 		}
 	})
 	g := newGame()

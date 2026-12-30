@@ -71,6 +71,15 @@ func (x *CopperGolem) save(_ *Entities, c *nbt.Compound) {
 	c.Put("weather_state", copperGolemWeathers[x.Weather]).Put("next_weather_age", x.Older)
 }
 
+// renewed lets it finish what it does at a chest, which nobody else would shut.
+func (x *CopperGolem) renewed(was nature) nature {
+	if old, ok := was.(*CopperGolem); ok {
+		old.Weather, old.Older = x.Weather, x.Older
+		return old
+	}
+	return x
+}
+
 func (x *CopperGolem) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "CopperGolem", "DATA_WEATHER_STATE", x.Weather)
 	s.mark(e, "CopperGolem", "COPPER_GOLEM_STATE", x.state)
@@ -111,9 +120,9 @@ func copperGolemWeathersOn(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 }
 
-// brightens is what lightning does to a copper golem without wax.
+// brightens is what lightning does to a copper golem. Before 26.4 wax does not protect it, and is gone afterwards.
 func (x *CopperGolem) brightens(s *Entities, e *entity.Entity) {
-	if x.Weather > 0 && x.Older != copperGolemWaxed {
+	if x.Weather > 0 && (x.Older != copperGolemWaxed || !s.has("minecraft:frostbite")) {
 		x.Weather, x.Older = x.Weather-1, copperGolemUnset
 		x.show(s, e)
 	}

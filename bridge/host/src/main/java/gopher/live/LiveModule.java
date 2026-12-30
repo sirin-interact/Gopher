@@ -236,13 +236,13 @@ public final class LiveModule implements LiveObjects {
     }
 
     @Override
-    public void entityGone(int entity, Why why, EntityInfo last) {
+    public void entityGone(int entity, Why why, EntityInfo last, double health, double maxHealth) {
         if (why == Why.WORLD && last.id() != entity) {
             Live.entities().moved(entity, last);
             return;
         }
         Live.players().gone(entity);
-        Live.entities().gone(entity, why, last);
+        Live.entities().gone(entity, why, last, health, maxHealth);
     }
 
     @Override

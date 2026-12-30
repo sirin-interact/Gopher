@@ -297,7 +297,7 @@ func (b *Blocks) runBlockEntities(*tick.Tick) {
 				continue
 			}
 			s, ok := l.world.Get(t.at)
-			if t.gone = !ok || l.entity(t.at) != t.entity; t.gone || !b.active(l.Level, t.at.Chunk()) {
+			if t.gone = !ok || l.entity(t.at) != t.entity; t.gone || !l.ends.Holds(t.at) || !b.active(l.Level, t.at.Chunk()) {
 				gone = gone || t.gone
 				continue
 			}

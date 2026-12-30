@@ -45,6 +45,7 @@ type Mob struct {
 	grip   geom.Vec3      // of the blocks it was in
 	landed int32          // ticks until it can jump again
 	hopped bool           // from the ground, and nobody has been asked yet
+	went   float64        // steps since the last one that was heard
 	clings bool           // to a wall
 	deeds  []deed
 	work   func(*tick.Tick) // carries out the deeds
@@ -121,12 +122,14 @@ type thought struct {
 	e     *entity.Entity
 	m     *Mob
 	b     *entity.Body // what becomes of it
+	mount *entity.Body // of the mob that it steers, nil for none
 	dst   []tick.Intent
 	gait  gait
 	near  *Player // the closest one, nil for nobody
 	far   float64 // squared distance to near
 	asked bool    // whether near is known
 	drift drift   // of a move that is not the usual one
+	yoke  limb    // what its own goals may not use, because a mob steers it
 
 	sleeps bool      // no player is near, so it only looks after its body
 	looked bool      // for a way, in the goal that begins
@@ -189,7 +192,9 @@ func (t *thought) live() {
 		m.pause--
 	}
 	if m.Dead() {
-		if m.DeadFor++; m.DeadFor >= deathLasts {
+		if x, ok := m.Nature.(*Creaking); ok && x.crumbs > 0 {
+			t.creakingCrumbles(x)
+		} else if m.DeadFor++; m.DeadFor >= deathLasts {
 			t.plan(deed{do: rots})
 		}
 	}
@@ -212,7 +217,7 @@ func (t *thought) live() {
 	rests := t.rests()
 	if !rests {
 		m.fluids = w.space.Immerse(b, m.eyes)
-		if !t.free() {
+		if !t.free() || m.kind.drifts && m.kind.moves != nil { // float pushes the others
 			m.fluids.Push(&b.Vel, w.room.fastLava, false)
 		}
 	}
@@ -232,7 +237,7 @@ func (t *thought) live() {
 	case t.sleeps:
 		t.labors()
 		t.startles()
-	case m.Dead(), m.Still:
+	case m.Dead(), m.Still && !led:
 	case led:
 		t.obeys()
 	case m.Dull:
@@ -241,6 +246,7 @@ func (t *thought) live() {
 		t.think()
 	}
 	if e.Vehicle != 0 {
+		t.bids()
 		return // it goes where its vehicle goes
 	}
 	if m.Still {
@@ -273,6 +279,7 @@ func (t *thought) live() {
 	}
 	t.land(&f)
 	t.bear(&f)
+	t.tramps()
 	t.settleDown()
 	t.crowd()
 }
@@ -319,6 +326,9 @@ func (t *thought) land(f *felt) {
 		}
 	}
 	if m.Fallen > 0 && !m.Dead() {
+		if m.kind.falls != nil {
+			m.kind.falls(t)
+		}
 		if damage, points := t.w.s.impact(t.w.space, t.e, b, &m.Living, d); points > 0 {
 			t.hurt(damage, points)
 		}
@@ -491,6 +501,10 @@ const (
 	watchEvery = 4   // ticks between two looks for the nearest player
 	boredAfter = 600 // ticks without a player close by
 	vanishOdds = 800 / watchEvery
+	hastyFor   = 3  // ticks of others that one counts for those that vanish sooner
+	hastyLight = 12 // in more than that monsters do
+
+	staysRest = 5023 // the version of data since which those that never vanish rest without players, too
 )
 
 // vanishes decides whether a being that nobody needs any longer goes away. It also counts how long it has been alone.
@@ -498,10 +512,9 @@ func (t *thought) vanishes() bool {
 	if (t.e.Age+int32(t.e.ID))%watchEvery != 0 {
 		return false
 	}
-	m := t.m
+	m, info := t.m, t.w.s.Types.Info(t.e.Type)
 	p, far := t.nearest()
-	group := t.w.s.Types.Info(t.e.Type).Category
-	about, up := &t.w.room.groups[group], t.w.room.heights[group]
+	about, up := &t.w.room.groups[info.Category], t.w.room.heights[info.Category]
 	near := p != nil && far < sq(about.Stay)
 	if p != nil && !t.w.room.round {
 		near = !t.w.room.beyond(p, t.e.Body.Pos, about.Stay, up[0])
@@ -510,36 +523,74 @@ func (t *thought) vanishes() bool {
 		m.mind.idle = 0
 		return false
 	}
-	m.mind.idle += watchEvery
-	if p == nil || about.Persistent || m.remains(t.e) || t.tied() {
+	switch {
+	case t.w.s.data.Version.Data < staysRest && m.remains(t.e) && !raided(t.e):
+		m.mind.idle = 0
+	case t.hasty(info):
+		m.mind.idle += hastyFor * watchEvery
+	default:
+		m.mind.idle += watchEvery
+	}
+	if p == nil || about.Persistent && !m.jockeyed() || m.remains(t.e) || t.tied() || t.pampered() {
 		return false
 	}
-	gone := far > sq(about.Vanish)
-	if !t.w.room.round {
-		gone = t.w.room.beyond(p, t.e.Body.Pos, about.Vanish, up[1])
+	return t.forsaken(p, far) || m.mind.idle > boredAfter && m.mind.dice.below(vanishOdds) == 0 && !patrolling(t.e)
+}
+
+// forsaken reports whether the closest player is too far away for a being to stay. far is squared.
+func (t *thought) forsaken(p *Player, far float64) bool {
+	r, category := t.w.room, t.w.s.Types.Info(t.e.Type).Category
+	if r.round {
+		return far > sq(r.groups[category].Vanish)
 	}
-	return gone || m.mind.idle > boredAfter && m.mind.dice.below(vanishOdds) == 0 && !patrolling(t.e)
+	return r.beyond(p, t.e.Body.Pos, r.groups[category].Vanish, r.heights[category][1])
 }
 
-// remains reports whether a being never vanishes, whatever its species does.
-func (m *Mob) remains(e *entity.Entity) bool {
-	x, ok := m.Nature.(*Enderman)
-	poured, _ := e.Extra.Bool(savedBucket)
-	return m.Stays || poured || m.tamed() || e.Vehicle != 0 || ok && x.Carries != 0 || m.kind.stays != nil && m.kind.stays(m)
-}
-
-// tamed reports whether a being is a pet, whoever has tamed it.
+// tamed reports whether a being is a pet, whoever has tamed it. What is tame from birth is none.
 func (m *Mob) tamed() bool {
 	x, ok := m.Nature.(pet)
 	if !ok {
 		return false
 	}
 	h, ok := m.Nature.(interface{ self() *Steed })
-	return x.pet().owned() || ok && h.self().Tamed
+	return x.pet().owned() || ok && h.self().Tamed && !h.self().ever
 }
 
-// tied reports whether a being is on a lead. Nobody vanishes from one.
-func (t *thought) tied() bool { return t.w.room.leadOf(t.e) != nil }
+// hasty reports whether time without players counts more for a being: for raiders and vexes always, for other monsters in the light.
+func (t *thought) hasty(info *registry.EntityType) bool {
+	return t.w.s.herds[t.e.Type] == Raiders || info.Class == "Vex" || info.Is("Monster") && t.w.room.brightness(blockAt(t.e.Body.Pos)) > hastyLight
+}
+
+// jockeyed reports whether a being is a chicken that came with a rider, so that it vanishes like a monster.
+func (m *Mob) jockeyed() bool { x, ok := m.Nature.(*Chicken); return ok && x.Ridden }
+
+// remains reports whether a being never vanishes, whatever its species does.
+func (m *Mob) remains(e *entity.Entity) bool {
+	return m.exempt(e) || m.tamed() || m.kind != nil && m.kind.stays != nil && m.kind.stays(m)
+}
+
+// exempt reports whether a being that never vanishes does not fill the limits either.
+func (m *Mob) exempt(e *entity.Entity) bool {
+	x, ok := m.Nature.(*Enderman)
+	poured, _ := e.Extra.Bool(savedBucket)
+	return m.Stays || poured || e.Vehicle != 0 || ok && x.Carries != 0 || m.kind != nil && m.kind.exempt && m.kind.stays(m)
+}
+
+const leadFrees = 4671 // the last version of data in which beings vanish although they are on a lead
+
+// tied reports whether a being is on a lead that keeps it from vanishing.
+func (t *thought) tied() bool {
+	return t.w.s.data.Version.Data > leadFrees && t.w.room.leadOf(t.e) != nil
+}
+
+// pampered reports whether a being has a name and is of a kind that stays because of that. For all others a name tag says so, and not the name.
+func (t *thought) pampered() bool {
+	if t.e.Meta[t.w.s.known.customName] == nil {
+		return false
+	}
+	info := t.w.s.Types.Info(t.e.Type)
+	return info.Is("AbstractFish") || info.Is("Axolotl")
+}
 
 func sq(v int32) float64 { return float64(v) * float64(v) }
 
@@ -583,12 +634,15 @@ func (t *thought) crowd() {
 	if climbs && !t.w.room.set.CrampedClimbers {
 		return
 	}
+	if x, ok := t.m.Nature.(*Creaking); ok && x.held { // by a look
+		return
+	}
 	others, most, pushed := int32(0), t.w.room.cramming, t.w.room.set.Pushes
 	t.w.room.ents.Around(t.b.Box(), func(o *entity.Entity) bool {
 		if o == t.e || !pushes(o) || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
 			return true
 		}
-		if others++; others <= pushed && !climbs && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
+		if others++; others <= pushed && !climbs && len(t.e.Riders) == 0 && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
 			t.b.Vel = plus(t.b.Vel, apart(t.b.Pos, o.Body.Pos, shove))
 		}
 		return others < max(most, pushed)

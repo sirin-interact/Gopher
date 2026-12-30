@@ -145,3 +145,38 @@ func TestPearlsFlyOn(t *testing.T) {
 		}
 	})
 }
+
+func TestPearlsStopAtTheBorder(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		alice := r.join("Alice")
+		who := alice.person()
+		r.must("worldborder center 8 8")
+		r.must("worldborder set 16")
+		pearl := r.hangs(who, geom.Vec3{X: 8, Y: 20, Z: 10})
+		r.do(func() { r.entities.SetVelocity(pearl, geom.Vec3{Z: 2.5}) })
+		r.until("the end of the pearl", func() bool { return len(r.pearlsAnywhere()) == 0 })
+		alice.confirm()
+		if at := who.body.Body.Pos; at.Z < 10 || at.Z > 16 {
+			t.Errorf("the pearl took her to %v", at)
+		}
+	})
+}
+
+func TestPearlsBringBackFromOtherWorlds(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		alice := r.join("Alice")
+		who := alice.person()
+		pearl := r.hangs(who, geom.Vec3{X: 10, Y: 20, Z: 10})
+		r.must("execute in minecraft:the_nether run tp Alice 5 100 5")
+		alice.confirm()
+		if who.session.Level() == r.main().level {
+			t.Fatal("she did not go")
+		}
+		r.do(func() { r.entities.SetVelocity(pearl, geom.Vec3{Y: -2}) })
+		r.until("the end of the pearl", func() bool { return len(r.pearlsAnywhere()) == 0 })
+		alice.confirm()
+		if at := who.body.Body.Pos; who.session.Level() != r.main().level || at.X != 10 || at.Z != 10 {
+			t.Errorf("the pearl left her at %v in %s", at, who.session.Level().Dim.Key)
+		}
+	})
+}

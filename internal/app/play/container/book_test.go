@@ -84,8 +84,8 @@ func TestBookLimit(t *testing.T) {
 		pages []string
 		want  bool
 	}{
-		{BookLimit{10, 0.5}, []string{page(10)}, true}, {BookLimit{10, 0.5}, []string{page(11)}, false},
-		{BookLimit{10, 0.5}, []string{page(8), page(7)}, true}, {BookLimit{10, 0.5}, []string{page(8), page(8)}, false},
+		{BookLimit{Page: 10, Share: 0.5}, []string{page(10)}, true}, {BookLimit{Page: 10, Share: 0.5}, []string{page(11)}, false},
+		{BookLimit{Page: 10, Share: 0.5}, []string{page(8), page(7)}, true}, {BookLimit{Page: 10, Share: 0.5}, []string{page(8), page(8)}, false},
 		{BookLimit{}, []string{page(5000)}, true}, {UsualBooks, slices.Repeat([]string{page(1023)}, 100), true},
 		{UsualBooks, slices.Repeat([]string{page(2560)}, 100), false},
 	} {

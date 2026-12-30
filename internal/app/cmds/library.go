@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -39,21 +42,45 @@ func (c *Commands) functionRights() upTo {
 func (c *Commands) readFunctions() {
 	c.library = library{functions: map[key.Key]*function{}, tags: map[key.Key][]*function{}, root: *command.Root().Then(c.root.Children...)}
 	c.library.root.Spaced = c.spaced
-	for _, name := range c.fileNames("function", ".mcfunction") {
-		doc, _ := c.env.Data.File(filePath(name, "function", ".mcfunction"))
-		f, err := c.readFunction(name, string(doc))
-		if err != nil {
-			c.env.Print("Function " + string(name) + " is left out: " + err.Error())
+	names := c.fileNames("function", ".mcfunction")
+	read, errs := make([]*function, len(names)), make([]error, len(names))
+	c.asFunctions(func() {
+		var next atomic.Int32
+		var readers sync.WaitGroup
+		for range min(runtime.GOMAXPROCS(0), mostReaders, len(names)) { // everybody waits for them, and datapacks may have thousands
+			readers.Go(func() {
+				for i := next.Add(1) - 1; int(i) < len(names); i = next.Add(1) - 1 {
+					read[i], errs[i] = c.openFunction(names[i])
+				}
+			})
+		}
+		readers.Wait()
+	})
+	for i, name := range names {
+		if errs[i] != nil {
+			c.env.Print("Function " + string(name) + " is left out: " + errs[i].Error())
 			continue
 		}
-		c.library.functions[name] = f
+		c.library.functions[name] = read[i]
 	}
 	c.library.names = slices.Sorted(maps.Keys(c.library.functions))
 	c.readTags()
 	c.library.tagNames = slices.Sorted(maps.Keys(c.library.tags))
 }
 
-// readFunction reads one function, all of whose lines have to be right.
+const mostReaders = 16
+
+func (c *Commands) openFunction(name key.Key) (f *function, err error) {
+	defer func() {
+		if r := recover(); r != nil { // the files are of others
+			err = fmt.Errorf("reading it has failed: %v", r)
+		}
+	}()
+	doc, _ := c.env.Data.File(filePath(name, "function", ".mcfunction"))
+	return c.readFunction(name, string(doc))
+}
+
+// readFunction reads one function, all of whose lines have to be right. It runs within asFunctions, on several goroutines.
 func (c *Commands) readFunction(name key.Key, doc string) (*function, error) {
 	f := &function{name: name}
 	places := map[string]int{}
@@ -93,7 +120,7 @@ func (c *Commands) readFunction(name key.Key, doc string) (*function, error) {
 			}
 			l.macro = m
 		default:
-			stages, err := c.readStages(line)
+			stages, err := c.stages(line)
 			if err != nil {
 				return wrong(errors.New(c.explain(err)))
 			}
@@ -104,11 +131,22 @@ func (c *Commands) readFunction(name key.Key, doc string) (*function, error) {
 	return f, nil
 }
 
-// readStages reads a line of a function. It finds no aliases, which may hide a command and lend other rights.
-func (c *Commands) readStages(line string) ([]command.Context, error) {
+// asFunctions runs f while there are no aliases, which may hide a command and lend other rights.
+func (c *Commands) asFunctions(f func()) {
 	now := *c.root
 	*c.root = c.library.root
 	defer func() { *c.root = now }()
+	f()
+}
+
+// readStages reads a line of a function.
+func (c *Commands) readStages(line string) (stages []command.Context, err error) {
+	c.asFunctions(func() { stages, err = c.stages(line) })
+	return stages, err
+}
+
+// stages is readStages within asFunctions.
+func (c *Commands) stages(line string) ([]command.Context, error) {
 	parsed, err := command.Parse(c.root, line, c.functionRights())
 	if err != nil {
 		return nil, err

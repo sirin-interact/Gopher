@@ -5,7 +5,7 @@ import "slices"
 // restless reports whether something goes on with a being, of the kinds that only some species know, that must not stop.
 func (t *thought) restless() bool {
 	m := t.m
-	if m.Air < fullAir || m.mind.cold > 0 || t.frost() > 0 {
+	if m.Air < fullAir || t.frost() > 0 {
 		return true
 	}
 	if x := turningOf(m); x != nil && (x.Turns >= 0 || x.Sinks >= 0) {

@@ -3,6 +3,7 @@ package entities
 import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -41,7 +42,7 @@ func (s *Entities) staysYoung(c *click) bool {
 	} else {
 		c.m.Stays = true
 	}
-	s.play(c.e, sound, 1, 1, true)
+	s.sound(s.Level(c.e), plus(middle(blockAt(c.e.Body.Pos)), geom.Vec3{Y: 0.5}), sound, sourcePlayers, 1, 1)
 	if kind := s.data.ID("minecraft:particle_type", dust); kind != registry.None {
 		size, at := c.e.Body.Size, c.e.Body.Pos
 		at.Y += float64(size.Height) / 2

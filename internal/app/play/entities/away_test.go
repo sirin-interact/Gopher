@@ -24,12 +24,17 @@ func TestNobodyLosesPets(t *testing.T) {
 				{`{id:"minecraft:zombie_horse",Tame:1b}`, true},
 				{`{id:"minecraft:zombie_horse",Owner:[I;1,2,3,4],Tame:1b}`, true},
 				{`{id:"minecraft:camel_husk"}`, false},
+				{`{id:"minecraft:camel_husk",Tame:1b}`, false}, // as every one of them is saved
 				{`{id:"minecraft:cat",Owner:[I;1,2,3,4],"Spigot.ticksLived":5000}`, true},
 				{`{id:"minecraft:cat","Spigot.ticksLived":5000}`, false},
 				{`{id:"minecraft:cod"}`, false},
 				{`{id:"minecraft:cod",FromBucket:1b}`, true},
 				{`{id:"minecraft:axolotl",FromBucket:1b}`, true},
 				{`{id:"minecraft:zombie",CustomName:"Rex"}`, false},
+				{`{id:"minecraft:cod",CustomName:"Rex"}`, true},
+				{`{id:"minecraft:tadpole",CustomName:"Rex"}`, true},
+				{`{id:"minecraft:axolotl",CustomName:"Rex"}`, true},
+				{`{id:"minecraft:axolotl"}`, false},
 			} {
 				v, err := nbt.Parse(x.saved)
 				if err != nil {

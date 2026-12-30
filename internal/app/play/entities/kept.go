@@ -105,6 +105,9 @@ func (s *Entities) AttackerOf(e *entity.Entity) *entity.Entity {
 	return nil
 }
 
+// Culprit returns who gets the credit when e dies now, or nil.
+func (s *Entities) Culprit(e *entity.Entity) *entity.Entity { return s.culprit(e, LivingOf(e)) }
+
 // Blame makes by the one who gets the credit when e dies soon. Nil takes the credit away.
 func Blame(e, by *entity.Entity) {
 	l := LivingOf(e)
@@ -117,6 +120,12 @@ func Blame(e, by *entity.Entity) {
 
 // Fluids returns what the being stood in at its last tick.
 func (l *Living) Fluids() entity.Immersion { return l.fluids }
+
+// busy is the Nature of a being that others are busy with, or that is at something which has no saved form.
+type busy interface {
+	// renewed takes over what the saved form does not say when the being gets a new state, and returns what it is from now on.
+	renewed(was nature) nature
+}
 
 // Rewrite gives an entity the state that c describes. Its identity, its place and its riders stay.
 func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
@@ -163,7 +172,14 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		now.passOn(&was.Attributes)
 	}
 	if was, ok := e.Logic.(*Mob); ok {
-		fresh.Logic.(*Mob).mind = was.mind
+		now := fresh.Logic.(*Mob)
+		now.mind, now.clings = was.mind, was.clings
+		switch x := now.Nature.(type) { // what no file has
+		case busy:
+			now.Nature = x.renewed(was.Nature)
+		case interface{ takesOver(*Entities, nature) }:
+			x.takesOver(s, was.Nature)
+		}
 	}
 	if was, now := cargoOf(e), cargoOf(fresh); was != nil && now != nil {
 		now.takeOver(s, was)
@@ -183,9 +199,15 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	}
 	led, _ := e.Extra.Get(savedLead)
 	e.Logic, e.Extra, e.Tags, e.Alight = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight
+	if m, ok := e.Logic.(*Mob); ok {
+		if _, ok := m.Nature.(busy); ok {
+			m.Nature.show(s, e)
+		}
+	}
 	edit(e, func(b *entity.Body) {
-		if b.Size = fresh.Body.Size; fresh.Body.Hold != nil {
-			b.Pos, b.Rot, b.HeadYaw, b.Hold = fresh.Body.Pos, fresh.Body.Rot, fresh.Body.HeadYaw, fresh.Body.Hold
+		b.Size, b.Hold = fresh.Body.Size, fresh.Body.Hold
+		if b.Hold != nil && LivingOf(e) == nil {
+			b.Pos, b.Rot, b.HeadYaw = fresh.Body.Pos, fresh.Body.Rot, fresh.Body.HeadYaw
 		}
 	})
 	if l := s.Level(e); l != nil && l.Ents.ByID(e.ID) == e {

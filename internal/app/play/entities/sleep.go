@@ -70,7 +70,7 @@ func (s *Entities) lurking(r *room, p *Player, bed geom.BlockPos) (found bool) {
 		if !ok || m.Dead() || !s.Types.Info(e.Type).Is("Monster") {
 			return true
 		}
-		if x, ok := m.Nature.(*Enderman); ok && x.stared != p.ID {
+		if x, ok := m.Nature.(*DeadPiglin); ok && !(x.raging(s.now(r.Level, e)) && (x.anyone || x.At == p.UUID)) {
 			return true
 		}
 		found = true

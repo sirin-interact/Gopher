@@ -122,9 +122,12 @@ public final class Entities {
     }
 
     /** Whoever still holds the entity sees its last state from now on. */
-    public void gone(int id, Why why, EntityInfo last) {
+    public void gone(int id, Why why, EntityInfo last, double health, double maxHealth) {
         unseen.remove(id);
         HostEntity entity = known.remove(id);
+        if (entity instanceof HostLiving living) {
+            living.ended(health, maxHealth);
+        }
         if (entity != null) {
             entity.gone(last, why);
         }

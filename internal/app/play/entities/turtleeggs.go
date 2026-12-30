@@ -14,7 +14,7 @@ const (
 	turtleMostEggs = 4
 
 	turtleDigs      = 200 // ticks
-	turtleDust      = 10  // ticks between two clouds of sand
+	turtleDust      = 5   // ticks between two clouds of sand
 	turtleNestReach = 1.7 // blocks, as close as something so wide gets
 	turtleNestSide  = 8
 	turtleMisses    = 8 // nests in a row that it learns from
@@ -100,12 +100,12 @@ func turtleScatters(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(*Turtle)
 	x.show(s, e)
 	event := "PARTICLES_AND_SOUND_DESTROY_BLOCK"
-	if silent, _ := e.Meta[s.known.silent].(bool); silent {
-		event = "PARTICLES_DESTROY_BLOCK" // versions without it have none that is quiet
+	if s.hushed(e) {
+		event = "PARTICLES_DESTROY_BLOCK"
 	}
-	r, below := s.roomOf(e), beside(x.nest, geom.Down)
-	if state, ok := r.Blocks.Get(below); ok {
-		s.happen(r.Level, below, event, int32(state))
+	r, at := s.roomOf(e), blockAt(e.Body.Pos)
+	if state, ok := r.Blocks.Get(beside(at, geom.Down)); ok {
+		s.happen(r.Level, at, event, int32(state))
 	}
 	s.noise(e, noise.Action)
 }
@@ -119,5 +119,9 @@ func turtleLaysEggs(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 	x.Eggs, x.missed = false, 0
 	x.show(s, e)
-	s.play(e, "minecraft:entity.turtle.lay_egg", 0.3, 0.9+s.rand.Float32()*0.2, true)
+	if !s.hushed(e) {
+		at := middle(blockAt(e.Body.Pos))
+		at.Y += 0.5
+		s.sound(s.Level(e), at, "minecraft:entity.turtle.lay_egg", sourceBlocks, 0.3, 0.9+s.rand.Float32()*0.2)
+	}
 }

@@ -28,7 +28,7 @@ func (b *lab) skullShots(e *entity.Entity, tick *int) *[]skullShot {
 			return
 		}
 		head := slices.IndexFunc([]int{0, 1, 2}, func(i int) bool { return apart(skullStart(e, i), x.Body.Pos) < 1e-9 })
-		*list = append(*list, skullShot{*tick, head, length(x.Body.Vel) > 0.2, x.Body.Pos, x.Body.Vel})
+		*list = append(*list, skullShot{*tick, head, isBlueSkull(x), x.Body.Pos, x.Body.Vel})
 	}
 	return list
 }
@@ -44,8 +44,8 @@ func TestRhythmOfTheHeads(t *testing.T) {
 		}{
 			{"with a target", true, normal, true, false, 40, 59, 0},
 			{"with a target on easy", true, easy, true, false, 40, 59, 0},
-			{"alone", false, normal, false, true, 160, 304, 0},
-			{"alone in hard", false, hard, false, true, 160, 304, 0},
+			{"alone", false, normal, false, true, 170, 323, 0},
+			{"alone in hard", false, hard, false, true, 170, 323, 0},
 			{"alone on easy", false, easy, false, false, 0, 0, 0},
 		} {
 			b.difficulty = c.difficulty
@@ -88,6 +88,38 @@ func TestRhythmOfTheHeads(t *testing.T) {
 	})
 }
 
+// TestFirstShotOfTheMiddleHead lets a wither lose a target while there is another one, and time stand still.
+func TestFirstShotOfTheMiddleHead(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		e, tick := b.summon("wither", at(0.5, 70, 0.5), "{}"), 0
+		shots := b.skullShots(e, &tick)
+		b.pass(7)
+		first := b.witherLure(at(4.5, 64, 0.5))
+		m := b.land.withers.mind(e)
+		b.until("it finds the cow", 2, func() bool { return m.heads[0].target == first.ID })
+		second := b.witherLure(at(4.5, 64, 6.5))
+		for tick = 1; tick <= 130; tick++ {
+			if tick == 60 {
+				b.ents.Erase(first, entities.Erased)
+			} else if tick == 90 {
+				b.engine.Freeze(true)
+				b.pass(35)
+				b.engine.Freeze(false)
+			}
+			b.pass(1)
+		}
+		var middle []int
+		for _, x := range *shots {
+			if x.head == 0 {
+				middle = append(middle, x.tick)
+			}
+		}
+		if !slices.Equal(middle, []int{40, 80, 120}) || m.heads[0].target != second.ID {
+			b.t.Errorf("it shoots %v ticks after it has found a target", middle)
+		}
+	})
+}
+
 // TestTurnsOfASideHead asks one head again and again, so that only its turns count.
 func TestTurnsOfASideHead(t *testing.T) {
 	eachVersion(t, func(b *lab) {
@@ -97,7 +129,7 @@ func TestTurnsOfASideHead(t *testing.T) {
 		for tick = 1; tick <= 40; tick++ {
 			b.s.sideHeadShoots(b.land, e, m, 1)
 		}
-		if len(*shots) != 2 || (*shots)[0].tick != 16 || (*shots)[1].tick != 32 || !(*shots)[0].blue {
+		if len(*shots) != 2 || (*shots)[0].tick != 17 || (*shots)[1].tick != 34 || !(*shots)[0].blue {
 			b.t.Errorf("without a target it shoots %+v", *shots)
 		}
 
@@ -106,7 +138,7 @@ func TestTurnsOfASideHead(t *testing.T) {
 			for range 200 {
 				m.heads[1] = witherHead{}
 				b.s.sideHeadShoots(b.land, e, m, 1)
-				seen[m.heads[1].target], rests[m.heads[1].next-b.s.now] = true, true
+				seen[m.heads[1].target], rests[m.heads[1].next-m.age] = true, true
 			}
 		}
 		high, far := b.witherLure(at(5.5, 85, 0.5)), b.witherLure(at(25.5, 70, 0.5))
@@ -170,7 +202,6 @@ func TestHitsBringBlueSkulls(t *testing.T) {
 
 func TestWhomTheHeadsShoot(t *testing.T) {
 	eachVersion(t, func(b *lab) {
-		b.fill(4, 64, -10, 4, 90, 10, "obsidian")
 		b.rules["minecraft:mob_griefing"], b.difficulty = 0, easy
 		cow := b.witherLure(at(12.5, 64, 0.5))
 		e := b.summon("wither", at(0.5, 70, 0.5), "{}")
@@ -185,7 +216,11 @@ func TestWhomTheHeadsShoot(t *testing.T) {
 				}
 			}
 		}
-		b.pass(200)
+		b.until("it hunts", 11, func() bool { return b.land.withers.mind(e).heads[0].target == cow.ID })
+		b.fill(4, 64, -10, 4, 90, 10, "obsidian")
+		b.pass(60)
+		*shots = nil
+		b.pass(400)
 		if expect("behind a wall", cow.ID, 0); len(*shots) != 0 {
 			b.t.Errorf("%d shots at a wall", len(*shots))
 		}
@@ -263,8 +298,19 @@ func TestPaceOfSkulls(t *testing.T) {
 				b.t.Error("nobody hears of a skull")
 			}
 			b.ears.meddle = nil
-			b.pass(80)
-			list := b.all("wither_skull")
+			list, keeps := b.all("wither_skull"), map[bool]float64{false: 0.95, true: 0.73}[blue]
+			for i, pace := 0, 0.1; i < 5; i++ {
+				if v := length(list[0].Body.Vel); math.Abs(v-pace) > 1e-6 {
+					b.t.Errorf("blue: %t: speed %v instead of %v after %d ticks", blue, v, pace, i)
+				}
+				b.pass(1)
+				pace = (pace + 0.1) * keeps
+			}
+			if power, _ := b.ents.Save(list[0]).Float64("acceleration_power"); power != 0.1 {
+				b.t.Errorf("blue: %t: it is saved with a power of %v", blue, power)
+			}
+			b.pass(75)
+			list = b.all("wither_skull")
 			if len(list) != 1 || math.Abs(length(list[0].Body.Vel)-want) > want/50 {
 				b.t.Fatalf("blue: %t: %d skulls, speed %v", blue, len(list), list[0].Body.Vel)
 			}
@@ -393,6 +439,33 @@ func TestWhatSkullsDoToOthers(t *testing.T) {
 	})
 }
 
+// TestSkullsOfNobody compares a skull that nobody has shot, which hurts like magic, with that of a wither.
+func TestSkullsOfNobody(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.rules["minecraft:mob_griefing"] = 0
+		w := b.summon("wither", at(0.5, 90, 0.5), "{NoAI:1b}")
+		for _, by := range []*entity.Entity{nil, w} {
+			cow := b.witherLure(at(5.5, 64, 0.5))
+			var hits []entities.Hit
+			b.ears.meddle = func(_ string, _ *entity.Entity, about any) {
+				if h, ok := about.(*entities.Hit); ok {
+					hits = append(hits, *h)
+				}
+			}
+			skull := b.ents.Shoot(b.land.Level, entities.Shot{Kind: b.s.known.skull, By: by, At: at(3, 64.7, 0.5), Way: geom.Vec3{X: 1}, Force: 0.5})
+			b.pass(10)
+			want := entities.Hit{Source: entities.Source{Type: b.ents.Damage("minecraft:magic").Type}, Amount: 5}
+			if by != nil {
+				want = entities.Hit{Source: entities.Source{Type: b.ents.Damage("minecraft:wither_skull").Type, By: by, Direct: skull}, Amount: 8}
+			}
+			if len(hits) == 0 || hits[0].Source != want.Source || hits[0].Amount != want.Amount || hits[0].Refused || hits[0].Warded {
+				b.t.Errorf("shot by a wither: %t, %+v", by != nil, hits)
+			}
+			b.ents.Erase(cow, entities.Erased)
+		}
+	})
+}
+
 func TestSkullsEnd(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		b.summon("wither_skull", at(0.5, 90, 0.5), "{acceleration_power:0d}")
@@ -409,8 +482,12 @@ func TestSkullsEnd(t *testing.T) {
 			b.t.Error("nobody hears them")
 		}
 		b.until("both are above the world", 1000, func() bool { return len(b.all("wither_skull")) == 0 })
-		if b.ears.count("Exploding") != 0 {
-			b.t.Error("they explode there")
+		burst := 0
+		if b.s.data.Version.Data > version263 {
+			burst = 2
+		}
+		if n := b.ears.count("Exploding"); n != burst {
+			b.t.Errorf("%d of them explode there, want %d", n, burst)
 		}
 
 		quiet := b.summon("wither", at(0.5, 90, 0.5), "{NoAI:1b,Silent:1b}")

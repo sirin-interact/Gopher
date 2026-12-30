@@ -14,22 +14,33 @@ type visits []visitorTimes
 type visitorTimes struct {
 	phantoms, patrol int32 // ticks until the next try
 	trader           arrivals
+	siege            siege
 }
 
-// tickVisitors lets phantoms, wandering traders and patrols come. They only know worlds of the kind of the overworld.
+// visitorsOf returns when visitors come to a level next.
+func (s *Entities) visitorsOf(level int) *visitorTimes {
+	for len(s.visits) <= level {
+		s.visits = append(s.visits, visitorTimes{})
+	}
+	v := &s.visits[level]
+	if *v == (visitorTimes{}) { // a new level
+		*v = visitorTimes{phantoms: s.phantomsPause(), patrol: s.patrolsPause(), trader: arrivals{arrivalMinute, arrivalEvery, arrivalFirst}}
+	}
+	return v
+}
+
+// visited reports whether visitors know a level. They only come to worlds of the kind of the overworld.
+func (s *Entities) visited(l *tick.Level) bool {
+	return l.Dim.Type == s.data.ID("minecraft:dimension_type", "minecraft:overworld")
+}
+
+// tickVisitors lets phantoms, wandering traders, patrols and sieges come.
 func (s *Entities) tickVisitors(*tick.Tick) {
-	home := s.data.ID("minecraft:dimension_type", "minecraft:overworld")
 	for i, r := range s.rooms {
-		if r == nil || r.Dim.Type != home || r.set.NoArrivals {
+		if r == nil || !s.visited(r.Level) || r.set.NoArrivals {
 			continue
 		}
-		for len(s.visits) <= i {
-			s.visits = append(s.visits, visitorTimes{})
-		}
-		v := &s.visits[i]
-		if *v == (visitorTimes{}) { // a new level
-			*v = visitorTimes{s.phantomsPause(), s.patrolsPause(), arrivals{arrivalMinute, arrivalEvery, arrivalFirst}}
-		}
+		v := s.visitorsOf(i)
 		if v.phantoms--; v.phantoms <= 0 {
 			v.phantoms = s.phantomsPause()
 			s.phantomsCome(r)
@@ -39,6 +50,7 @@ func (s *Entities) tickVisitors(*tick.Tick) {
 			s.patrolsCome(r)
 		}
 		s.awaitTrader(r, &v.trader)
+		s.siegeComes(r, &v.siege)
 	}
 }
 
@@ -76,5 +88,5 @@ func (s *Entities) visitorSpot(r *room, kind registry.ID, x, z int32, ground uin
 	at.Y = c.Height(ground, x, z)
 	spot = middle(at)
 	spot.Y = r.floorBelow(s, spot)
-	return at, spot, s.roomy(r, kind, at) && r.space.Free(s.sizeOf(kind).At(spot), entity.Stance{})
+	return at, spot, r.ends.Holds(at) && s.roomy(r, kind, at) && r.space.Free(s.sizeOf(kind).At(spot), entity.Stance{})
 }

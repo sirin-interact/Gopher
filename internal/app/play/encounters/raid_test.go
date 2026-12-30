@@ -62,7 +62,7 @@ func raidTitle(x *out.BossBar) string { return nbt.Format(x.Title.Value) }
 // raidWaits lets the server go on until a wave has come.
 func raidWaits(b *lab, n int32) *raid {
 	b.t.Helper()
-	b.until(fmt.Sprint("wave ", n), raidPause+45, func() bool { return raidNow(b).spawned >= n && len(raidMembers(b.land)) > 0 })
+	b.until(fmt.Sprint("wave ", n), 2*raidPause+45, func() bool { return raidNow(b).spawned >= n && len(raidMembers(b.land)) > 0 })
 	return raidNow(b)
 }
 
@@ -162,6 +162,10 @@ func TestRaidBar(t *testing.T) {
 			b.t.Error("nothing heals")
 		} else if b.pass(2); bar.Value != low {
 			b.t.Errorf("the bar rises from %v to %v", low, bar.Value)
+		} else if b.hit(p, list[1], 2); entities.LivingOf(list[1]).Health != 22 {
+			b.t.Error("nothing hurts")
+		} else if b.pass(1); bar.Value != (total-2)/total || bar.Value <= low {
+			b.t.Errorf("the bar shows %v after another blow", bar.Value)
 		}
 		for n := len(list); n > 1; n-- {
 			if has := strings.Contains(raidTitle(bar), "raiders_remaining"); has != (n < 3) || has && !strings.Contains(raidTitle(bar), fmt.Sprintf("%q", fmt.Sprint(n))) {
@@ -170,7 +174,8 @@ func TestRaidBar(t *testing.T) {
 			raidKills(b, p, list[n-1:n])
 			b.pass(1)
 		}
-		b.carry(p, b.land, at(111, 64, 0))
+		b.carry(p, b.land, at(131, 64, 0))
+		b.leave(far)
 		ticks := r.ticks
 		if b.pass(41); len(b.bars(p)) != 0 || r.ticks != ticks+41 {
 			b.t.Errorf("%d bars far away, where the raid runs for %d ticks", len(b.bars(p)), r.ticks-ticks)
@@ -188,8 +193,8 @@ func TestRaidIsLostWithTheVillage(t *testing.T) {
 		for _, e := range b.all("villager") {
 			b.ents.Erase(e, entities.Erased)
 		}
-		if b.until("loss", 21, func() bool { return r.status == raidLost }); r.after != 1 {
-			b.t.Errorf("%d ticks after the loss", r.after)
+		if b.pass(1); r.status != raidLost || r.after != 1 {
+			b.t.Errorf("%s, %d ticks after the loss", r.status, r.after)
 		}
 		cheers := func(want bool) {
 			b.t.Helper()
@@ -223,28 +228,53 @@ func TestRaidIsLostWithTheVillage(t *testing.T) {
 			b.t.Errorf("%d raiders are left, %d heroes", len(raidMembers(b.land)), raidHonors(b))
 		}
 		for _, e := range b.all("pillager") {
-			if c := b.ents.Save(e); c.Has("RaidId") || c.Has("Wave") || e.Logic.(*entities.Mob).Stays {
+			if c := b.ents.Save(e); c.Has("RaidId") || !c.Has("Wave") || e.Logic.(*entities.Mob).Stays {
 				b.t.Errorf("a pillager after the raid: %s", nbt.Format(c))
 			}
 		}
 	})
 }
 
-// TestRaidGoesOnWithoutTheMiddle has villagers that ran away from their beds.
-func TestRaidGoesOnWithoutTheMiddle(t *testing.T) {
+// TestRaidFollowsTheVillage takes the beds around the center away, and then the last one.
+func TestRaidFollowsTheVillage(t *testing.T) {
 	eachVersion(t, func(b *lab) {
-		_, r := raidHere(b, 1)
-		raidWaits(b, 1)
-		for _, c := range []struct {
-			away float64
-			want string
-		}{{65, ongoing}, {110, ongoing}, {114, raidLost}} {
-			for _, e := range b.all("villager") {
-				b.ents.Move(e, entities.Place{Level: b.land.Level, Pos: at(c.away, 64, 0.5)})
+		b.difficulty = easy
+		p := b.join("Anna", at(6.5, 67, 6.5))
+		p.Mode, p.Abilities.Invulnerable = entities.Creative, true
+		for _, started := range []bool{false, true} {
+			var beds []geom.BlockPos
+			for _, x := range []int32{-6, -3, 0, 3, 40} {
+				beds = append(beds, pos(x, 67, 3))
+				b.set(x, 67, 3, "red_bed[part=head]")
+				entities.LivingOf(b.villager(at(90.5, 64, 0.5), beds[len(beds)-1])).Invulnerable = true // it does not matter where they are
 			}
-			if b.pass(raidLook + 2); r.status != c.want {
-				b.t.Errorf("villagers %v blocks away: %s", c.away, r.status)
+			b.s.beginRaid(b.land, p, pos(0, 67, 0), 1)
+			r := raidNow(b)
+			if started {
+				raidWaits(b, 1)
+				b.until("they all have a goal", 1, func() bool { return *entities.RaiderOf(r.alive[0]).Goal == pos(6, 67, 3) })
 			}
+			b.until("the raid runs", raidLook, func() bool { return r.arena.ready })
+			for _, x := range []int32{-6, -3, 0} {
+				b.set(x, 67, 3, "air")
+			}
+			if b.pass(1); r.center != pos(6, 67, 3) || r.status != ongoing {
+				b.t.Errorf("with a bed close by the center is at %v", r.center)
+			}
+			b.set(3, 67, 3, "air")
+			ticks := r.ticks
+			if b.pass(1); r.center != pos(24, 72, 8) || r.status != ongoing || r.ticks != ticks+1 || b.holds != 1 || r.arena.at != (geom.ChunkPos{X: 1}) {
+				b.t.Errorf("the center is at %v, that of the land at %v", r.center, r.arena.at)
+			}
+			if started && *entities.RaiderOf(r.alive[0]).Goal != r.center {
+				b.t.Errorf("a raider still goes to %v", *entities.RaiderOf(r.alive[0]).Goal)
+			}
+			b.pass(raidLook + 1)
+			b.set(40, 67, 3, "air")
+			if b.pass(1); r.status != map[bool]string{false: raidStopped, true: raidLost}[started] {
+				b.t.Errorf("without any bed: %s, started: %t", r.status, started)
+			}
+			b.until("the end", raidCheers, func() bool { return len(b.land.raids.list) == 0 })
 		}
 	})
 }
@@ -295,10 +325,14 @@ func TestRaidOnAVillage(t *testing.T) {
 			kill int // ticks from one to the next
 			want string
 		}{{0, raidLost}, {40, raidWon}} {
+			var all []*entity.Entity
 			for i := range 10 {
 				sin, cos := math.Sincos(float64(i) * math.Pi / 5)
-				b.summon("villager", at(math.Round(30*sin)+0.5, 64, math.Round(30*cos)+0.5), "{PersistenceRequired:1b}")
+				all = append(all, b.summon("villager", at(math.Round(30*sin)+0.5, 64, math.Round(30*cos)+0.5), "{PersistenceRequired:1b}"))
 			}
+			b.until("beds for all", 2000, func() bool {
+				return !slices.ContainsFunc(all, func(e *entity.Entity) bool { return entities.ClaimsOf(e)[0].Dim == "" })
+			})
 			b.s.beginRaid(b.land, p, pos(0, 64, 0), 1)
 			r := raidNow(b)
 			for tick := 1; tick <= 20000 && r.status == ongoing; tick++ {
@@ -464,17 +498,17 @@ func TestRaidersLeave(t *testing.T) {
 		b.ents.Move(list[2], entities.Place{Level: b.land.Level, Pos: at(115, 64, 5)})
 		other := b.ents.Move(list[3], entities.Place{Level: b.in(nether).Level, Pos: at(0, 64, 0)})
 		b.pass(21)
-		look := func(e *entity.Entity, member, stays bool) {
+		look := func(e *entity.Entity, member bool) {
 			b.t.Helper()
 			x, c := entities.RaiderOf(e), b.ents.Save(e)
-			if (x.Raid != 0) != member || c.Has("RaidId") != member || c.Has("Wave") != member || x.Active != member || (x.Goal != nil) != member || e.Logic.(*entities.Mob).Stays != stays {
+			if (x.Raid != 0) != member || c.Has("RaidId") != member || !c.Has("Wave") || x.Active != member || (x.Goal != nil) != member || e.Logic.(*entities.Mob).Stays {
 				b.t.Errorf("a raider at %v: %+v, saved as %s", e.Body.Pos, x, nbt.Format(c))
 			}
 		}
-		look(list[0], true, true)
-		look(list[1], false, false)
-		look(list[2], false, true)
-		look(other, false, false)
+		look(list[0], true)
+		look(list[1], false)
+		look(list[2], false)
+		look(other, false)
 		if len(r.alive) != len(list)-3 {
 			b.t.Errorf("%d of %d raiders are left", len(r.alive), len(list))
 		}
@@ -493,28 +527,217 @@ func TestRaidersLeave(t *testing.T) {
 	})
 }
 
+// TestRaidersJoin has beings close by, who hold the time until the next wave up as long as they live.
 func TestRaidersJoin(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		p, r := raidHere(b, 1)
-		joins := b.summon("pillager", at(60, 64, 0), "{CanJoinRaid:1b,Patrolling:1b,patrol_target:[I;9000,64,0]}")
-		stays := b.summon("pillager", at(0, 64, 60), "{}")
-		far := b.summon("witch", at(99, 64, 0), "{CanJoinRaid:1b}")
-		b.hit(nil, joins, 4)
-		dead := b.summon("pillager", at(9, 64, 60), "{CanJoinRaid:1b}")
-		b.until("the wave is close", raidPause+20, func() bool { return r.cooldown == 5 })
-		b.hit(nil, dead, 100)
-		b.until("wave", raidPause+25, func() bool { return r.spawned == 1 })
-		if x := entities.RaiderOf(joins); x.Raid != r.id || x.Wave != 1 || *x.Goal != r.center || !slices.Contains(r.alive, joins) || !joins.Logic.(*entities.Mob).Stays {
-			b.t.Errorf("a pillager close by: %+v", x)
+		b.until("the raid runs", raidLook, func() bool { return r.arena.ready })
+		b.until("the look is over", raidLook, func() bool { return b.s.now%raidLook == 1 })
+		joins := b.summon("pillager", at(60, 64, 0), "{NoAI:1b,CanJoinRaid:1b,Patrolling:1b,patrol_target:[I;9000,64,0],Health:12f}")
+		others := []*entity.Entity{
+			b.summon("pillager", at(0, 64, 60), "{NoAI:1b}"),
+			b.summon("witch", at(98, 64, 0), "{NoAI:1b,CanJoinRaid:1b}"),
+			b.summon("pillager", at(9, 64, 60), "{NoAI:1b,CanJoinRaid:1b}"),
 		}
-		if entities.RaiderOf(stays).Raid != 0 || entities.RaiderOf(far).Raid != 0 || entities.RaiderOf(dead).Raid != 0 {
-			b.t.Error("everybody joins")
+		b.hit(nil, others[2], 100)
+		b.pass(raidLook)
+		if x := entities.RaiderOf(joins); x.Raid != r.id || x.Wave != 0 || *x.Goal != r.center || !slices.Contains(r.alive, joins) || r.total != 12 || b.bars(p)[0].Value != 1 {
+			b.t.Errorf("a pillager close by: %+v in %+v", x, r)
 		}
-		if b.pass(1); r.low >= 1 {
-			b.t.Error("the wounded one counts in full")
+		for _, e := range others {
+			if entities.RaiderOf(e).Raid != 0 {
+				b.t.Errorf("a being at %v joins", e.Body.Pos)
+			}
+		}
+		rests := r.cooldown
+		if b.pass(100); r.cooldown != rests || r.spawned != 0 {
+			b.t.Errorf("%d ticks until the first wave, and %d a while ago", r.cooldown, rests)
 		}
 		if raidKills(b, p, []*entity.Entity{joins}); len(r.heroes) != 1 {
 			b.t.Error("no hero")
+		}
+		if b.pass(1); r.cooldown != rests-1 {
+			b.t.Errorf("%d ticks until the first wave instead of %d", r.cooldown, rests-1)
+		}
+		raidWaits(b, 1)
+		total := r.total
+		late := b.summon("evoker", at(40, 64, 0), "{NoAI:1b,CanJoinRaid:1b}")
+		if b.pass(raidLook); entities.RaiderOf(late).Wave != 1 || r.total != total+24 {
+			b.t.Errorf("one who comes later: %+v, %v health and %v before", entities.RaiderOf(late), r.total, total)
+		}
+	})
+}
+
+// TestRaidersWhoAreAlone gives up those far from the village and from players, who then take part in no raid any more.
+func TestRaidersWhoAreAlone(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.difficulty = easy
+		p, r := raidHere(b, 1)
+		b.carry(p, b.land, at(0.5, 64, 60.5))
+		waits := func(x, z float64) *entity.Entity {
+			return b.summon("pillager", at(x, 64, z), fmt.Sprintf("{NoAI:1b,CanJoinRaid:1b,RaidId:%d,Wave:1}", r.id))
+		}
+		home, seen, alone := waits(8.5, 8.5), waits(25.5, 60.5), waits(60.5, 0.5)
+		b.until("the raid runs", raidLook, func() bool { return len(r.alive) == 3 })
+		if n := b.until("one has left", 2000, func() bool { return entities.RaiderOf(alone).Raid == 0 }); n != (raidDull-1)*raidLook {
+			b.t.Errorf("it leaves after %d ticks", n)
+		}
+		if b.pass(1); len(r.alive) != 2 || entities.RaiderOf(home).Raid != r.id || entities.RaiderOf(seen).Raid != r.id || r.spawned != 1 {
+			b.t.Errorf("%d raiders are left in wave %d", len(r.alive), r.spawned)
+		}
+		if b.pass(2 * raidLook); entities.RaiderOf(alone).Raid != 0 {
+			b.t.Error("it joins again")
+		}
+	})
+}
+
+// TestRaidersWhoWaitTooLong has many who have not been close to a player for a long time when a raid begins, since some vanish.
+func TestRaidersWhoWaitTooLong(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		p := b.join("Anna", at(0.5, 64, 2.5))
+		waits := func(z float64, more string) *entity.Entity {
+			return b.summon("pillager", at(60.5, 64, z), "{NoAI:1b,CanJoinRaid:1b"+more+"}")
+		}
+		stays := waits(20.5, ",PersistenceRequired:1b")
+		var old, late []*entity.Entity
+		for i := range 40 {
+			old = append(old, waits(float64(i%10)+0.5, ""))
+		}
+		b.pass(120)
+		for i := range 40 {
+			late = append(late, waits(float64(i%10)+0.5, ""))
+		}
+		b.pass(700)
+		fresh := waits(12.5, "")
+		b.village(0, 64, 0)
+		b.s.beginRaid(b.land, p, pos(0, 64, 0), 1)
+		b.until("two join", 3*raidLook, func() bool { return entities.RaiderOf(fresh).Raid != 0 && entities.RaiderOf(stays).Raid != 0 })
+		b.pass(raidLook)
+		left := 0
+		for _, e := range old {
+			if e.Removed != entity.Alive {
+				continue
+			}
+			if left++; entities.RaiderOf(e).Raid != 0 {
+				b.t.Fatalf("one joins who has been alone for %d ticks", entities.Alone(e))
+			}
+		}
+		if left == 0 {
+			b.t.Error("all of them have vanished")
+		}
+		late = slices.DeleteFunc(late, func(e *entity.Entity) bool { return e.Removed != entity.Alive })
+		if len(late) == 0 || slices.ContainsFunc(late, func(e *entity.Entity) bool { return entities.RaiderOf(e).Raid == 0 }) {
+			b.t.Errorf("not all of %d join who have been alone for less than %d ticks", len(late), raidFresh)
+		}
+	})
+}
+
+// TestRaidWithoutAWait lets the last raider of a wave leave, and then die.
+func TestRaidWithoutAWait(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.difficulty = easy
+		p, r := raidHere(b, 1)
+		raidWaits(b, 1)
+		list := raidMembers(b.land)
+		raidKills(b, p, list[1:])
+		if b.pass(5); r.cooldown != 0 || r.spawned != 1 {
+			b.t.Errorf("%d ticks to wait with a raider", r.cooldown)
+		}
+		b.until("a look", raidLook, func() bool { return b.s.now%raidLook == 0 })
+		stray := func(ticks int, x float64) {
+			b.ents.Move(list[0], entities.Place{Level: b.land.Level, Pos: at(x, 64, 0)})
+			b.pass(ticks)
+		}
+		if stray(raidLook-1, 115); r.spawned != 1 || len(r.alive) != 1 {
+			b.t.Errorf("wave %d and %d raiders between two looks", r.spawned, len(r.alive))
+		}
+		if stray(raidLook, 60); r.spawned != 1 || len(r.alive) != 1 || entities.RaiderOf(list[0]).Raid != r.id {
+			b.t.Errorf("wave %d and %d raiders after one was away between two looks", r.spawned, len(r.alive))
+		}
+		if stray(raidLook, 115); r.spawned != 2 || r.cooldown != 0 {
+			b.t.Fatalf("wave %d after the last raider has left, %d ticks to wait", r.spawned, r.cooldown)
+		}
+		for _, at := range r.places() {
+			if far := apart(at, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}); far > raidClosest+2 {
+				b.t.Errorf("the wave comes at %v", at)
+			}
+		}
+		list = raidMembers(b.land)
+		raidKills(b, p, list[1:])
+		b.until("a look", raidLook, func() bool { return b.s.now%raidLook == 0 })
+		other := b.ents.Move(list[0], entities.Place{Level: b.in(nether).Level, Pos: at(0, 64, 0)})
+		if b.pass(raidLook - 1); r.spawned != 2 || len(r.alive) != 1 {
+			b.t.Errorf("wave %d and %d raiders between two looks", r.spawned, len(r.alive))
+		}
+		if b.pass(1); r.spawned != 3 || r.cooldown != 0 || entities.RaiderOf(other).Raid != 0 {
+			b.t.Errorf("wave %d after the last raider has gone to another land, %d ticks to wait", r.spawned, r.cooldown)
+		}
+		r.groups = 4
+		raidKills(b, p, raidMembers(b.land))
+		if b.pass(1); r.spawned != 3 || r.cooldown != raidPause-1 {
+			b.t.Errorf("wave %d after the last raider has died, %d ticks to wait", r.spawned, r.cooldown)
+		}
+	})
+}
+
+// TestRaidersWaitWithTheRaid stops a raid for longer than raiders put up with being alone.
+func TestRaidersWaitWithTheRaid(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.difficulty = easy
+		p, r := raidHere(b, 1)
+		home := at(0.5, 64, 60.5)
+		b.carry(p, b.land, home)
+		e := b.summon("pillager", at(60.5, 64, 0.5), fmt.Sprintf("{NoAI:1b,PersistenceRequired:1b,RaidId:%d,Wave:1}", r.id))
+		b.until("the raid runs", raidLook, func() bool { return len(r.alive) == 1 })
+		b.inactive[geom.ChunkPos{X: 7, Z: -7}] = true
+		b.carry(p, b.in(nether), home)
+		b.pass((raidDull + 5) * raidLook)
+		clear(b.inactive)
+		b.carry(p, b.land, home)
+		if b.pass(2 * raidLook); r.spawned != 1 || len(r.alive) != 1 || r.alive[0] != e || entities.RaiderOf(e).Raid != r.id {
+			b.t.Errorf("%d raiders in wave %d after the break", len(r.alive), r.spawned)
+		}
+		if b.pass(raidDull * raidLook); entities.RaiderOf(e).Raid != 0 {
+			b.t.Error("it is never alone for too long")
+		}
+	})
+}
+
+func TestRaidAlarmsTheVillage(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.difficulty = easy
+		p, r := raidHere(b, 1)
+		for i := range 10 {
+			b.summon("villager", at(60.5, 64, float64(i)), "{PersistenceRequired:1b}")
+		}
+		for _, c := range []struct {
+			what          string
+			begin         func()
+			sweat, cheers bool
+		}{
+			{"while it waits", func() { b.until("the raid runs", raidLook, func() bool { return r.ticks > 0 }) }, true, false},
+			{"with raiders", func() {
+				raidWaits(b, 1)
+				for _, e := range raidMembers(b.land)[1:] {
+					b.ents.Erase(e, entities.Erased)
+				}
+				if err := b.ents.Rewrite(r.alive[0], b.ents.Save(r.alive[0]).PutBool("NoAI", true)); err != nil {
+					b.t.Fatal(err)
+				}
+			}, true, false},
+			{"after the victory", func() {
+				r.groups = 1
+				raidKills(b, p, raidMembers(b.land))
+				b.until("victory", 2*raidCalm, func() bool { return r.status == raidWon })
+			}, false, true},
+		} {
+			c.begin()
+			b.pass(raidLook + 2)
+			b.news = nil
+			b.pass(200)
+			if sweat, cheers := b.shown("VILLAGER_SWEAT"), len(b.sounds("entity.villager.celebrate")); (sweat > 0) != c.sweat || (cheers > 0) != c.cheers {
+				b.t.Errorf("%s villagers sweat %d times and cheer %d times", c.what, sweat, cheers)
+			}
 		}
 	})
 }
@@ -526,7 +749,7 @@ func TestRaidWaitsForItsLand(t *testing.T) {
 		raidWaits(b, 1)
 		ways := map[string][2]func(){
 			"chunk": {func() { b.inactive[geom.ChunkPos{X: 7, Z: -7}] = true }, func() { clear(b.inactive) }},
-			"far":   {func() { b.carry(p, b.land, at(0, 64, 130)) }, func() { b.carry(p, b.land, at(6, 64, 6)) }},
+			"far":   {func() { b.carry(p, b.land, at(0, 64, 180)) }, func() { b.carry(p, b.land, at(6, 64, 6)) }},
 			"other": {func() { b.carry(p, b.in(nether), at(0, 64, 0)) }, func() { b.carry(p, b.land, at(6, 64, 6)) }},
 			"quit":  {func() { b.leave(p) }, func() { p = b.join("Anna", at(6, 64, 6)); p.Mode, p.Abilities.Invulnerable = entities.Creative, true }},
 		}
@@ -726,7 +949,7 @@ func TestRaidsSideBySide(t *testing.T) {
 		b.s.beginRaid(b.land, p, pos(9, 64, 9), 1)
 		young := b.land.raids.list[1]
 		b.until("both waves", raidPause+25, func() bool { return old.spawned == 1 && young.spawned == 1 })
-		b.pass(2) // no look in the next tick
+		b.until("no look in the next ticks", raidLook, func() bool { return b.s.now%raidLook == 5 })
 		n, m := len(old.alive), len(young.alive)
 		if n+m != len(raidMembers(b.land)) || len(b.bars(p)) != 2 {
 			b.t.Errorf("%d and %d raiders of %d, %d bars", n, m, len(raidMembers(b.land)), len(b.bars(p)))
@@ -783,7 +1006,7 @@ func TestRaidFile(t *testing.T) {
 		x := read(`{raids:[{id:0,center:[I;1,2,3]},{id:3,center:[I;4,5,6],raid_omen_level:99,cooldown_ticks:-5,total_health:-1f},{id:3,center:[I;7,8,9],cooldown_ticks:9999},{id:5},{id:6,center:"here"}],next_id:-2}`)
 		ids := map[int32]bool{0: true}
 		for _, r := range x.list {
-			if ids[r.id] || r.id >= x.next || r.level < 1 || r.level > 5 || r.cooldown < 1 || r.cooldown > raidPause || r.status != ongoing || !(r.total >= 0) {
+			if ids[r.id] || r.id > x.next || r.level < 1 || r.level > 5 || r.cooldown < 0 || r.cooldown > raidPause || r.status != ongoing || !(r.total >= 0) {
 				b.t.Errorf("read %+v, the next one is %d", r, x.next)
 			}
 			ids[r.id] = true
