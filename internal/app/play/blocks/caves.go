@@ -4,6 +4,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -343,10 +344,19 @@ func (l *level) lift(p pos, depth int32) {
 	})
 	for _, e := range l.riders {
 		v := e.Body.Vel
-		if v.Y < geyserSpeed {
-			v.Y = min(v.Y+geyserGain, geyserSpeed)
-			l.b.env.Beings.Push(e, v)
+		if v.Y >= geyserSpeed {
+			continue
 		}
+		gain := min(geyserGain, geyserSpeed-v.Y)
+		if l.b.hot&Geysers != 0 {
+			from := geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y + depth + 1), Z: float64(p.Z) + 0.5}
+			if l.b.env.Listener.Lifted(l.place(p, l.get(p)), e, from, gain); e.Removed != entity.Alive {
+				continue
+			}
+			v = e.Body.Vel
+		}
+		v.Y += gain
+		l.b.env.Beings.Push(e, v)
 	}
 	clear(l.riders)
 }

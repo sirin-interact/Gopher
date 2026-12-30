@@ -36,6 +36,7 @@ type Player struct {
 	reportID        int32                         // protected by s.reports.mu
 	reportWorld     int32                         // also protected by s.reports.mu, -1 during a transfer
 	reportInput     uint8                         // last keys reported to plugins
+	reportHeld      int32                         // one plus the current slot, zero until the inventory is ready
 	inventoryRev    int32                         // protected by s.reports.mu, zero before the inventory arrives
 	inventoryWrites *[inventory.PlayerSize]uint64 // last replacement, on the tick goroutine
 	unlisted        atomic.Bool                   // wants no mention in the server list
@@ -322,7 +323,7 @@ func (r *playerReports) publish(p *Player) {
 		r.World(p.reportID, p.reportWorld)
 	}
 	if r.Input != nil {
-		r.Input(p.reportID, int32(p.reportInput))
+		r.Input(p.reportID, int32(p.reportInput), p.reportHeld-1)
 	}
 	if r.Inventory != nil && p.inventoryRev != 0 {
 		r.Inventory(p.reportID, p.inventoryRev)
@@ -341,7 +342,7 @@ func (p *Player) trackSession(id int32) {
 			r.World(p.reportID, -1)
 		}
 		if r.Input != nil {
-			r.Input(p.reportID, -1)
+			r.Input(p.reportID, -1, -1)
 		}
 		if r.Inventory != nil {
 			r.Inventory(p.reportID, -1)
@@ -362,7 +363,18 @@ func (p *Player) ReportInput(keys uint8) {
 	defer r.mu.Unlock()
 	p.reportInput = keys
 	if r.Input != nil && p.reportID != 0 {
-		r.Input(p.reportID, int32(keys))
+		r.Input(p.reportID, int32(keys), p.reportHeld-1)
+	}
+}
+
+// ReportHeld updates just the hotbar part of the last input.
+func (p *Player) ReportHeld(slot int) {
+	r := &p.s.reports
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p.reportHeld = int32(slot + 1)
+	if r.Input != nil && p.reportID != 0 {
+		r.Input(p.reportID, int32(p.reportInput), int32(slot))
 	}
 }
 

@@ -25,6 +25,10 @@ public abstract class HostAttribute implements AttributeInstance {
     public interface Owner {
         default void refresh(HostAttribute instance) {}
 
+        default void baseChanged(HostAttribute instance, double base) {
+            changed(instance);
+        }
+
         void changed(HostAttribute instance);
     }
 
@@ -100,7 +104,7 @@ public abstract class HostAttribute implements AttributeInstance {
     public void setBaseValue(double value) {
         owner.refresh(this);
         base = value;
-        owner.changed(this);
+        owner.baseChanged(this, value);
     }
 
     @Override

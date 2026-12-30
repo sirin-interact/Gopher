@@ -233,9 +233,14 @@ class PortTest {
         assertEquals(-1, region.inventoryRevision(35));
         assertEquals(41, region.inventoryRevision(other));
         assertEquals(0, region.playerInput(35));
+        assertEquals(-1, region.heldSlot(35));
+        TestRegion.playerInput(region, 35, 32, 8);
+        assertEquals(8, region.heldSlot(35));
+        assertEquals(32, region.playerInput(35));
         TestRegion.playerInput(region, other, 127);
         assertEquals(-1, region.playerInput(35));
         assertEquals(127, region.playerInput(other));
+        assertEquals(-1, region.heldSlot(35));
         assertEquals(0, region.latency(35));
         TestRegion.latency(region, other, 71);
         assertEquals(-1, region.latency(35));

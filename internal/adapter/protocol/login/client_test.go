@@ -154,9 +154,10 @@ func (d *door) Receive(g port.Guest, again bool) port.Visit {
 // passing lets everybody go on at once.
 type passing struct{}
 
-func (passing) Prepare(context.Context, port.Player) error { return nil }
-func (passing) Hear(in.Message)                            {}
-func (passing) Over(error)                                 {}
+func (passing) Prepare(context.Context, port.Player) error                  { return nil }
+func (passing) Hear(in.Message)                                             {}
+func (passing) Rules(_ context.Context, _ port.Player, usual string) string { return usual }
+func (passing) Over(error)                                                  {}
 
 var remote = netip.MustParseAddrPort("192.0.2.10:50123")
 

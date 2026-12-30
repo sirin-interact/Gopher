@@ -315,6 +315,7 @@ public final class Internals {
     public static void left(HostPlayer player) {
         if (areReady()) {
             hollow().connections().left(player.getUniqueId());
+            hollow().levels().playerLeft();
         }
     }
 
@@ -334,7 +335,7 @@ public final class Internals {
 
     public static void worldRemoved(World world) {
         if (areReady()) {
-            hollow().levels().forget(world);
+            LevelChunks.forget(world);
         }
     }
 

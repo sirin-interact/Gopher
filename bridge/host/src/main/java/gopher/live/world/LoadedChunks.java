@@ -1,5 +1,6 @@
 package gopher.live.world;
 
+import gopher.gen.OpException;
 import gopher.live.Live;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
@@ -37,7 +38,13 @@ final class LoadedChunks {
         if (other != null && other.revision == revision && other.isFor(world, x, z)) {
             return other.loaded;
         }
-        boolean loaded = Live.core().worldLoaded(world, x, z);
+        boolean loaded;
+        try {
+            loaded = Live.core().worldLoaded(world, x, z);
+        } catch (OpException e) {
+            Live.requireGone(e);
+            return false; // the world is closed
+        }
         // Its own old answer goes first, then a free place, then the neighbour that somebody else may still need.
         boolean here = one == null || one.isFor(world, x, z) || other != null && !other.isFor(world, x, z);
         KNOWN.set(here ? first : second, new Answer(world, x, z, revision, loaded));

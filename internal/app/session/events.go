@@ -28,6 +28,8 @@ type Events interface {
 	Linking(v *Visitor, links []out.Link, ask func(func()) error) ([]out.Link, error)
 	// Configuring lets plugins deal with somebody whose client is being configured, for as long as they like. An error sends him away.
 	Configuring(context.Context, *Visitor) error
+	// Binding returns the rules that he has to agree to, an empty text for none. ask is as in Linking.
+	Binding(v *Visitor, usual string, ask func(func()) error) string
 	// Arriving asks whether he may come into the world then, and where. A reason sends him away. find tells where he would begin,
 	// and bring changes that later in the tick goroutine; it may be nil.
 	Arriving(ctx context.Context, v *Visitor, fresh bool, find func() (Place, error)) (bring func(*Place), reason text.Text, err error)
@@ -119,8 +121,9 @@ func (NoEvents) Configuring(context.Context, *Visitor) error                    
 func (NoEvents) Linking(_ *Visitor, links []out.Link, _ func(func()) error) ([]out.Link, error) {
 	return links, nil
 }
-func (NoEvents) Heard(*Visitor, in.Message) {}
-func (NoEvents) Departed(*Visitor, bool)    {}
+func (NoEvents) Heard(*Visitor, in.Message)                                    {}
+func (NoEvents) Departed(*Visitor, bool)                                       {}
+func (NoEvents) Binding(_ *Visitor, usual string, _ func(func()) error) string { return usual }
 func (NoEvents) Arriving(context.Context, *Visitor, bool, func() (Place, error)) (func(*Place), text.Text, error) {
 	return nil, text.Text{}, nil
 }

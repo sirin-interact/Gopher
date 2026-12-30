@@ -3,6 +3,7 @@ package cartography
 import (
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/chart"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -43,4 +44,16 @@ func (a *Atlas) settle(r *Reader, c carried, q *chart.Quest) {
 	} else if blank := a.opt.Items.Item("minecraft:map"); blank != registry.None {
 		r.goods.Set(c.slot, item.Stack{Item: blank, Count: st.Count})
 	}
+}
+
+// Point is Lead to a place that somebody has named. The map is empty but for the mark.
+func (a *Atlas) Point(st item.Stack, dim key.Key, zoom uint8, q chart.Quest, to geom.BlockPos) item.Stack {
+	m := chart.New(a.next(), dim, float64(to.X), float64(to.Z), zoom)
+	m.Unlimited, m.Quest = true, &q
+	m.Reach(to.X, to.Z, m.X, m.Z, nil)
+	if a.opt.Data.Items[st.Item].Key == "minecraft:map" {
+		st = a.opt.Items.Transmute(st, a.filled, st.Count)
+	}
+	st = a.opt.Items.With(st, a.opt.Items.Types.MapID, a.add(m).ID)
+	return a.opt.Items.With(st, a.opt.Items.Types.MapDecorations, m.Quest.Goal)
 }

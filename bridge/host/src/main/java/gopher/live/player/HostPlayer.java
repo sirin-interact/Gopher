@@ -3,6 +3,7 @@ package gopher.live.player;
 import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import gopher.command.Conversations;
+import gopher.gen.AttrState;
 import gopher.gen.BlockSet;
 import gopher.gen.EntityInfo;
 import gopher.gen.Flag;
@@ -381,6 +382,18 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public InetSocketAddress getSocketAddress() {
         return getAddress();
+    }
+
+    @Override
+    protected final AttrState attribute(int number) {
+        Players current = listedBy;
+        if (current != null && Live.onServerThread() && isInWorld()) {
+            AttrState state = current.attribute(this, number);
+            if (state != null) {
+                return state;
+            }
+        }
+        return super.attribute(number);
     }
 
     @Override

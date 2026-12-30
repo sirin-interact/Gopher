@@ -1,11 +1,13 @@
 package gopher.live.world;
 
 import gopher.live.Live;
+import gopher.live.event.SearchEvents;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.persistent.DataContainer;
+import io.papermc.paper.event.world.StructuresLocateEvent;
 import io.papermc.paper.math.Position;
 import io.papermc.paper.raytracing.BlockCollisionMode;
 import io.papermc.paper.raytracing.PositionedRayTraceConfigurationBuilder;
@@ -128,6 +130,32 @@ public final class WorldSearches {
         return RegistryAccess.registryAccess().getRegistry(RegistryKey.STRUCTURE);
     }
 
+    /** The structures behind a name, which may be that of a family. */
+    private static List<Structure> behind(Collection<String> names) {
+        return structures().stream().filter(structure -> {
+            String own = structures().getKeyOrThrow(structure).toString();
+            return names.stream().anyMatch(name -> name.startsWith("#") ? own.startsWith(name.substring(1)) : own.equals(name));
+        }).toList();
+    }
+
+    /** Plugins may have a say in the searches of others. */
+    private static StructureSearchResult nearest(
+            HostWorld self, Location from, Collection<String> names, int chunks, boolean unexplored) {
+        if (!SearchEvents.heard()) {
+            return nearest(self, from, names, chunks);
+        }
+        List<Structure> usual = behind(names);
+        StructuresLocateEvent event = SearchEvents.ask(in(self, from), usual, chunks, unexplored);
+        if (event.isCancelled()) {
+            return null;
+        }
+        if (event.getResult() != null) {
+            return new FoundStructure(event.getResult().structure(), event.getResult().pos().toLocation(self));
+        }
+        boolean same = event.getStructures().equals(usual);
+        return nearest(self, from, same ? names : SearchEvents.names(event.getStructures()), event.getRadius());
+    }
+
     private static StructureSearchResult nearest(HostWorld self, Location from, Collection<String> names, int chunks) {
         Place<Structure> found = names.isEmpty() ? null
                 : place(self, find(self, from, "structure", question(names, Math.multiplyExact(Math.min(chunks, 1 << 20), CHUNK))), structures());
@@ -136,13 +164,13 @@ public final class WorldSearches {
 
     public static StructureSearchResult locateNearestStructure(
             HostWorld self, Location from, Structure structure, int radius, boolean unexplored) {
-        return nearest(self, from, List.of(structures().getKeyOrThrow(structure).toString()), radius);
+        return nearest(self, from, List.of(structures().getKeyOrThrow(structure).toString()), radius, unexplored);
     }
 
     public static StructureSearchResult locateNearestStructure(
             HostWorld self, Location from, StructureType type, int radius, boolean unexplored) {
         return nearest(self, from, structures().stream().filter(each -> each.getStructureType() == type)
-                .map(each -> structures().getKeyOrThrow(each).toString()).toList(), radius);
+                .map(each -> structures().getKeyOrThrow(each).toString()).toList(), radius, unexplored);
     }
 
     @SuppressWarnings("deprecation")
@@ -151,7 +179,7 @@ public final class WorldSearches {
         String name = type.getName().toLowerCase(Locale.ROOT);
         String known = RENAMED.getOrDefault(name, name);
         StructureSearchResult found = nearest(self, from,
-                List.of((FAMILIES.contains(known) ? "#minecraft:" : "minecraft:") + known), radius);
+                List.of((FAMILIES.contains(known) ? "#minecraft:" : "minecraft:") + known), radius, unexplored);
         return found == null ? null : found.getLocation();
     }
 

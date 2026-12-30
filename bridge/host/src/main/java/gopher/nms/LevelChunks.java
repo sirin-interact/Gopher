@@ -88,7 +88,7 @@ public final class LevelChunks {
             set(made, "locX", x);
             set(made, "locZ", z);
             set(made, "isLightCorrect", true);
-            known = CHUNKS.asMap().putIfAbsent(spot, made);
+            known = world instanceof HostWorld open && open.isOpen() ? CHUNKS.asMap().putIfAbsent(spot, made) : null;
             known = known == null ? made : known;
         }
         return known;
