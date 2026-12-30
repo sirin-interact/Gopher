@@ -198,7 +198,7 @@ func blockAt(p geom.Vec3) geom.BlockPos {
 
 func (a *API) infoOf(e *entity.Entity) EntityInfo {
 	return EntityInfo{
-		ID: idOf(e), UUID: e.UUID, Type: int32(e.Type), At: a.locOf(e), Vel: e.Body.Vel, Flags: a.flagsOf(e),
+		ID: idOf(e), UUID: e.UUID, Type: int32(e.Type), At: a.locOf(e), Vel: entities.VelocityOf(e), Flags: a.flagsOf(e),
 		Name: meta[*text.Text](e, a.known.name),
 	}
 }

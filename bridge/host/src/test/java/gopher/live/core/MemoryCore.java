@@ -451,6 +451,7 @@ public final class MemoryCore implements Link {
         CoreEntity player = new CoreEntity(++lastEntity, uuid, entityType("player"), worlds.get(0).spawn);
         player.login = name;
         player.carried = CoreEntity.empty(CoreEntity.CARRIED);
+        player.inventoryWrites = new int[CoreEntity.CARRIED];
         player.title = Texts.toBytes(Component.empty());
         player.top = add("CRAFTING", 5, NONE, null, null, player.id).id;
         entities.put(player.id, player);
@@ -733,6 +734,10 @@ public final class MemoryCore implements Link {
 
     public Loc place(int entity) {
         return entity(entity).at;
+    }
+
+    public int inventoryRevision(int player) {
+        return entity(player).inventoryRevision;
     }
 
     public Item carried(int player, int slot) {
@@ -1444,12 +1449,17 @@ public final class MemoryCore implements Link {
             case 251 -> {
                 CoreEntity player = entity(in.i32());
                 int slot = in.i16();
-                player.carried[slot == NONE ? (int) player.get(Num.HELDSLOT) : slot] = in.item();
+                int at = slot == NONE ? (int) player.get(Num.HELDSLOT) : slot;
+                player.carried[at] = in.item();
+                player.inventoryWrites[at] = ++player.inventoryRevision;
             }
             case 252 -> {
                 CoreEntity player = entity(in.i32());
                 Item[] items = readItems(in);
                 System.arraycopy(items, 0, player.carried, 0, items.length);
+                for (int i = 0; i < items.length; i++) {
+                    player.inventoryWrites[i] = ++player.inventoryRevision;
+                }
             }
             case 253, 262 -> entity(in.i32());
             case 254 -> mode(entity(in.i32()), in.u8());
@@ -1792,6 +1802,18 @@ public final class MemoryCore implements Link {
                 o.i64(entry.until());
                 o.str(entry.source());
             });
+            case 349 -> {
+                CoreEntity player = entity(in.i32());
+                long since = in.i64();
+                long slots = 0;
+                for (int i = 0; i < player.inventoryWrites.length; i++) {
+                    if (since > player.inventoryRevision || player.inventoryWrites[i] > since) {
+                        slots |= 1L << i;
+                    }
+                }
+                out.i64(player.inventoryRevision);
+                out.i64(slots);
+            }
             case 348 -> {
                 in.i32();
                 statistics.put(in.str() + ' ' + in.str(), in.i32());

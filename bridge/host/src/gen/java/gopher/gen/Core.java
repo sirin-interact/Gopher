@@ -208,6 +208,17 @@ public final class Core {
         return ans.list(In::item);
     }
 
+    /** Op 349, sync, pure. */
+    public InventoryChanges playerInvChanges(int p, long since) {
+        Stack.check(349);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(p);
+        req.i64(since);
+        In ans = port.ask(349);
+        return InventoryChanges.read(ans);
+    }
+
     /** Op 125, sync, pure. */
     public Item invGet(int i, int slot) {
         Stack.check(125);

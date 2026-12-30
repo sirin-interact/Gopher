@@ -114,7 +114,7 @@ func TestSilentLibraries(t *testing.T) {
 	needing(t, strangerJar(t), jar, "x:y:1")
 	k.args = append([]string{"-Dorg.bukkit.plugin.java.LibraryLoader.centralURL=" + place.URL + "/", "-Dgopher.libraries.silence=1000"}, hostOptions...)
 	r := k.start(t, k.pluginFolder(t, "", jar))
-	for _, line := range []string{"Fetching the libraries of Stranger once more", "CHECK paper=true"} {
+	for _, line := range []string{"The libraries of Stranger cannot be fetched at the moment", "CHECK paper=true"} {
 		if !strings.Contains(r.output(), line) {
 			t.Errorf("the server did not say %s", line)
 		}

@@ -211,7 +211,13 @@ func TestChestsGetNewLoot(t *testing.T) {
 			time.Sleep(2 * time.Millisecond)
 			return n
 		}
-		if first, second := look(), look(); first != 1 || (second == 1) != on {
+		first := look()
+		p.spectator = true
+		if n := look(); n != 0 {
+			t.Errorf("refills %t: a spectator finds %d new items", on, n)
+		}
+		p.spectator = false
+		if second := look(); first != 1 || (second == 1) != on {
 			t.Errorf("refills %t: %d and %d items", on, first, second)
 		}
 		saved := s.b.EntityData(s.l.Level, at)

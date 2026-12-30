@@ -221,7 +221,7 @@ func snowGolemShorn(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool {
 	}
 	x.Pumpkin = false
 	x.show(s, e)
-	s.play(e, "minecraft:entity.snow_golem.shear", 1, 1, true)
+	s.clipped(e, by, "minecraft:entity.snow_golem.shear")
 	s.golemDrops(r.Level, e, by.Drops...)
 	return true
 }

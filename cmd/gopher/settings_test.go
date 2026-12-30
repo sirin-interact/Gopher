@@ -283,7 +283,7 @@ func TestUsualSettingsAreThoseOfTheGame(t *testing.T) {
 		t.Errorf("got %+v", beings)
 	}
 	beings.Dozes, beings.Tireless, beings.Fearful = usual.Dozes, false, false
-	beings.Breakers, beings.CreativeRest = nil, false // Paper names the difficulties of the game, and spares players in creative mode
+	beings.Breakers, beings.CreativeRest, beings.Phantoms.Fair = nil, false, false // Paper names the difficulties of the game, and spares players in creative mode and those who have slept
 	beings.MergeOrbs, beings.Groups = 0, nil
 	if !reflect.DeepEqual(beings, usual) {
 		t.Errorf("beings: got %+v, want %+v", beings, usual)
@@ -314,7 +314,7 @@ func TestSettingsOfWorlds(t *testing.T) {
 		"server.properties": "rate-limit=100\n",
 		"config/paper-world-defaults.yml": "entities: {behavior: {allow-spider-world-border-climbing: false, door-breaking-difficulty: {zombie: [], husk: [easy, Hard]}, zombies-target-turtle-eggs: false, mobs-can-always-pick-up-loot: {skeletons: true}, " +
 			"piglins-guard-chests: false, pillager-patrols: {disable: true}}, spawning: {portal-zombified-piglins: {nerf: true}}}\nmisc: {max-leash-distance: 30}\nchunks: {entity-per-chunk-save-limit: {arrow: 8, snowball: -1}}\nfixes: {tnt-entity-height-nerf: 90}\nlootables: {auto-replenish: true, refresh-min: 1h, refresh-max: 1d12h, restrict-player-reloot-time: 90}\n",
-		"config/paper-global.yml": "block-updates: {disable-noteblock-updates: true}\n",
+		"config/paper-global.yml": "block-updates: {disable-noteblock-updates: true}\nmisc: {use-dimension-type-for-custom-spawners: true}\n",
 		"bukkit.yml":              "spawn-limits: {monsters: 20}\nticks-per: {monster-spawns: 5}\n",
 		"spigot.yml": "settings: {attribute: {maxHealth: {max: 5000}}}\n" +
 			"world-settings: {default: {entity-activation-range: {animals: 5, tick-inactive-villagers: false, villagers-work-immunity-for: 0, ignore-spectators: true, " +
@@ -364,5 +364,25 @@ func TestSettingsOfWorlds(t *testing.T) {
 	}}
 	if unknown := raiseLimits(d, c.Highest); len(unknown) != 0 || d.Attributes[0].Max != 5000 {
 		t.Errorf("got %+v, unknown %v", d.Attributes, unknown)
+	}
+}
+
+func TestTimesOfVisitors(t *testing.T) {
+	c := load(t, map[string]string{"config/paper-world-defaults.yml": "entities:\n  behavior:\n    phantoms-spawn-attempt-min-seconds: 1\n    phantoms-spawn-attempt-max-seconds: 2\n    player-insomnia-start-ticks: 3\n" +
+		"    pillager-patrols: {spawn-chance: 0.4, spawn-delay: {per-player: true, ticks: 5}, start: {day: 6, per-player: true}}\n" +
+		"  spawning:\n    wandering-trader: {spawn-chance-failure-increment: 7, spawn-chance-max: 8, spawn-chance-min: 1, spawn-day-length: 9, spawn-minute-length: 10}\n"})
+	w, err := c.World("world")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := beingsOf(&w, c, overworld)
+	if want := (entities.PhantomTimes{Least: 1, Most: 2, Awake: 3, Fair: true}); b.Phantoms != want {
+		t.Errorf("got %+v", b.Phantoms)
+	}
+	if want := (entities.PatrolTimes{Every: 5, Odds: 0.4, Day: 6, Apart: true, Lived: true}); b.Patrols != want {
+		t.Errorf("got %+v", b.Patrols)
+	}
+	if want := (entities.TraderTimes{Minute: 10, Every: 9, First: 1, More: 7, Most: 8}); b.Traders != want {
+		t.Errorf("got %+v", b.Traders)
 	}
 }

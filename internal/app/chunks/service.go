@@ -29,7 +29,10 @@ type Entities interface {
 	Load(l *tick.Level, p geom.ChunkPos, saved []*nbt.Compound)
 	// Freeze returns everything that has to be saved with the chunk. The result is written in the background and must not change.
 	Freeze(l *tick.Level, p geom.ChunkPos) []*nbt.Compound
-	Unload(l *tick.Level, p geom.ChunkPos)
+	// Unload takes everything but the players out, and returns what Freeze would, as each entity was when it left.
+	Unload(l *tick.Level, p geom.ChunkPos) []*nbt.Compound
+	// Hold keeps all entities from going to another level, because the files of theirs have them already, or lets them go again.
+	Hold(l *tick.Level, on bool)
 }
 
 // Listener passes events on to plugins. It is called on the tick goroutine and hears nothing of unfinished chunks.
@@ -100,6 +103,7 @@ type Service struct {
 	loading   int // chunks in state loading
 	failed    fifo[deadline]
 	unloads   fifo[spot] // asked for by plugins
+	leaving   *level     // whose entities leave with their chunk at the moment
 	raw       fifo[spot] // chunks to settle
 	stalled   bool       // nobody makes or upgrades chunks at the moment
 	worked    uint64     // when the last answer came that proves the opposite

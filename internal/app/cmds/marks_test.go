@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -17,17 +18,21 @@ type badges struct {
 	color int32
 	style key.Key
 	drawn []key.Key
+	pigs  []*entity.Entity
 }
 
 func (b *badges) Waypoints(*tick.Level) (list []*entity.Entity) {
 	for _, p := range b.online {
 		list = append(list, p.Body())
 	}
-	return list
+	return append(list, b.pigs...)
 }
 
 func (b *badges) SetIcon(e *entity.Entity, change func(*int32, *key.Key)) bool {
-	change(&b.color, &b.style)
+	color, style := b.color, b.style
+	if change(&b.color, &b.style); color == b.color && style == b.style && !b.refuse {
+		return true
+	}
 	b.note("%d %06x %s", e.ID, b.color, b.style)
 	return !b.refuse
 }
@@ -81,4 +86,39 @@ func TestMarks(t *testing.T) {
 	g.refuse = true
 	c.Run(src, "waypoint modify Alice color reset")
 	same(t, "something without a waypoint", alice.said(), "argument.waypoint.invalid")
+}
+
+func TestListOfWaypoints(t *testing.T) {
+	g := newGame()
+	g.data.Reg["minecraft:command_argument_type"] = &registry.Registry{ByKey: map[key.Key]registry.ID{"minecraft:team_color": 0}}
+	env, b := g.env(), &badges{game: g, color: -1}
+	b.pigs = append(b.pigs, g.spawn(g.data.Reg["minecraft:entity_type"].ByKey["minecraft:pig"], 0, -0.5, 64, 7.5))
+	env.Marks = b
+	c := New(env)
+	alice := g.join("Alice", 0, 0, 0, 4)
+	src := PlayerSource(alice, g.levels[0])
+	for _, line := range []string{"team add blues", "team modify blues color blue", "team join blues @e[type=pig]"} {
+		c.Run(src, line)
+	}
+	for _, x := range []struct {
+		color int32
+		want  string
+	}{{-1, "#FFFFFF"}, {0x00FF10, "#00FF10"}} {
+		b.color, g.done = x.color, nil
+		c.Run(src, "waypoint list")
+		with, _ := alice.last.Value.(*nbt.Compound).List("with")
+		parts, _ := with.Items[2].(*nbt.Compound).List("extra")
+		var colors, ways []string
+		for _, part := range parts.Items {
+			color, _ := part.(*nbt.Compound).String("color")
+			colors = append(colors, color)
+			if click, ok := part.(*nbt.Compound).Compound("click_event"); ok {
+				way, _ := click.String("command")
+				ways = append(ways, way)
+			}
+		}
+		same(t, "colors of Alice, the comma and a blue pig", colors, x.want, "gray", x.want)
+		same(t, "ways", ways, "/execute in minecraft:overworld run tp @s 0 0 0", "/execute in minecraft:overworld run tp @s -1 64 7")
+		same(t, "a list changes nothing", g.done)
+	}
 }

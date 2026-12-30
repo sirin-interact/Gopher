@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -20,7 +21,7 @@ type NameCache struct {
 	later
 
 	mu      sync.RWMutex // guards entries
-	entries []cachedName // the latest first, never changed in place
+	entries []cachedName // the latest first, never changed in place. Expired ones only count for Last
 }
 
 type cachedName struct {
@@ -46,7 +47,7 @@ func OpenNames(name string, limit int) (*NameCache, error) {
 	for _, row := range rows {
 		id, ok := ParseUUID(row.UUID)
 		expires, err := time.Parse(dateFormat, row.ExpiresOn)
-		if ok && err == nil && expires.After(c.now()) && len(c.entries) < limit {
+		if ok && err == nil && len(c.entries) < limit {
 			c.entries = append(c.entries, cachedName{id, row.Name, expires})
 		}
 	}
@@ -76,7 +77,7 @@ func (c *NameCache) remember(id [16]byte, name string) {
 	defer c.mu.Unlock()
 	next := []cachedName{{id, name, c.now().Add(nameLifetime)}}
 	for _, e := range c.entries {
-		if e.id != id && !strings.EqualFold(e.name, name) && e.expires.After(c.now()) {
+		if e.id != id {
 			next = append(next, e)
 		}
 	}
@@ -106,7 +107,7 @@ func (c *NameCache) Find(name string) (id [16]byte, exact string, ok bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	for _, e := range c.entries {
-		if strings.EqualFold(e.name, name) {
+		if strings.EqualFold(e.name, name) && e.expires.After(c.now()) {
 			return e.id, e.name, true
 		}
 	}
@@ -122,7 +123,22 @@ func (c *NameCache) All() map[[16]byte]string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	for _, e := range c.entries {
-		names[e.id] = e.name
+		if e.expires.After(c.now()) {
+			names[e.id] = e.name
+		}
 	}
 	return names
+}
+
+// Last returns the name under which a player came last, however long ago, or nothing when that is forgotten.
+func (c *NameCache) Last(id [16]byte) string {
+	if c == nil {
+		return ""
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if i := slices.IndexFunc(c.entries, func(e cachedName) bool { return e.id == id }); i >= 0 {
+		return c.entries[i].name
+	}
+	return ""
 }

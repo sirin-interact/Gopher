@@ -225,7 +225,7 @@ func copperGolemShorn(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool {
 		return false
 	}
 	s.rearm(e, m, Saddle, item.Stack{})
-	s.play(e, "minecraft:entity.copper_golem.shear", 1, 1, true)
+	s.clipped(e, by, "minecraft:entity.copper_golem.shear")
 	s.golemDrops(r.Level, e, by.Drops...)
 	return true
 }

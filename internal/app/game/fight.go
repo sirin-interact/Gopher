@@ -219,7 +219,7 @@ func (g *Game) attack(p *person, m in.Attack) {
 // meet lets a player use an entity, once the plugins have had their say.
 func (g *Game) meet(p *person, m in.Interact) {
 	e := p.session.Level().Ents.ByID(entity.ID(m.Entity))
-	if p.busy = g.thisTick(); e == nil || e == p.body.Entity || p.Spectator() || !g.entities.Reaches(p.body, e) || p.session.Viewer().Ignores(e.UUID) {
+	if p.busy = g.thisTick(); e == nil || e == p.body.Entity || p.Spectator() && !entities.Carries(e) || !g.entities.Reaches(p.body, e) || p.session.Viewer().Ignores(e.UUID) {
 		return
 	}
 	held := p.hand.Held(m.Off)

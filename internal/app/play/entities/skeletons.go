@@ -107,7 +107,7 @@ func shearsBogged(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool {
 	if !s.env.Listener.Shearing(e, by) || !s.still(r, e, m) || x.Sheared {
 		return false
 	}
-	s.play(e, "minecraft:entity.bogged.shear", 1, 1, true)
+	s.clipped(e, by, "minecraft:entity.bogged.shear")
 	s.noise(e, noise.Shear)
 	x.Sheared = true
 	x.show(s, e)

@@ -89,6 +89,7 @@ type Global struct {
 	CatchUp            Int       // ticks that follow each other without a pause after a slow one
 	Leniency           float64   // blocks that a client may touch beyond its reach
 	EmptyTeams         bool      // are saved
+	VisitorsAnywhere   bool      // phantoms, patrols and the like come to all dimensions of the type of the overworld
 	LuckyLoot          bool      // luck counts for all loot, not only for what has a quality
 	KindTraders        bool      // prices never fall because nobody buys something
 
@@ -209,6 +210,9 @@ func (s *settings) global(version string) Global {
 		Leniency:    s.decimalOr("misc.client-interaction-leniency-distance", byGame, 3),
 		EmptyTeams:  s.flag("scoreboards.save-empty-scoreboard-teams", true),
 		LuckyLoot:   s.flag("misc.use-alternative-luck-formula", false),
+
+		VisitorsAnywhere: s.flag("misc.use-dimension-type-for-custom-spawners", false),
+
 		KindTraders: s.flag("misc.prevent-negative-villager-demand", false),
 
 		MinimumAPI:       s.text("misc.minimum-api", "none"),

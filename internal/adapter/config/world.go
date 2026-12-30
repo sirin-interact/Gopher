@@ -52,7 +52,15 @@ type World struct {
 	KeepsLoot        bool    // shulker boxes that something else than a player breaks
 	WindowPause      int     // ticks between two looks for changes
 	PortalHeard      float64 // blocks around a new portal to the end, 0 for the usual ones
-	ToldSigns        bool    // players read why the command of a sign failed
+	DragonHeard      float64 // blocks around the death of a dragon, 0 for the usual ones
+	WitherHeard      float64
+	RemoteRespawn    bool // crystals anywhere in the End look for others that call the dragon back
+	NoStrayDragons   bool // a dragon without a podium goes
+	WideSearch       bool // structures are also found outside of the world border
+	FlatBedrock      bool
+	TeamNames        bool // names in chat look as the team of the player says
+	TrackingHeights  TrackingHeights
+	ToldSigns        bool // players read why the command of a sign failed
 	EndCredits       bool
 	EveryDragonEgg   bool // not only the first dragon leaves one
 	OldTreasures     bool // maps also lead to where somebody has been
@@ -136,6 +144,12 @@ type AntiXray struct {
 // Tracking is the distance in blocks from which a player sees entities.
 type Tracking struct{ Animal, Display, Misc, Monster, Other, Player int }
 
+// TrackingHeights are the same distances up and down. What is not set has no limit.
+type TrackingHeights struct {
+	Enabled                                       bool
+	Animal, Display, Misc, Monster, Other, Player Int
+}
+
 // Hunger is the exhaustion that actions cost.
 type Hunger struct {
 	Combat, JumpSprint, JumpWalk, Regeneration float64
@@ -206,9 +220,34 @@ type Behavior struct {
 	EggsAreTrampled                 bool // those of turtles, by zombies
 	PiglinsGuardChests              bool
 	Patrols                         bool
+	PatrolTimes                     PatrolTimes
 	PhantomsSpareCreative           bool // they do not come to players in creative mode
+	Phantoms                        PhantomTimes
+	Traders                         TraderTimes
 	PortalPiglins                   bool // zombified ones come out of portals by themselves
 	NerfPortalPiglins               bool
+}
+
+// PatrolTimes says when patrols of pillagers come.
+type PatrolTimes struct {
+	Every     int     // ticks
+	Odds      float64 // of each try, up to 1
+	Day       int
+	PerPlayer bool // each one waits for its own
+	DayPlayed bool // the days are those that a player was there
+}
+
+// PhantomTimes says when phantoms come.
+type PhantomTimes struct {
+	Shortest, Longest int  // seconds between two tries
+	Insomnia          int  // ticks without sleep, below 0 for never
+	SpareRested       bool // they do not hunt those who have slept
+}
+
+// TraderTimes says when wandering traders come.
+type TraderTimes struct {
+	DayLength, MinuteLength     int // ticks
+	ChanceMin, ChanceMax, Bonus int // percent
 }
 
 type Slimes struct {
@@ -263,6 +302,13 @@ func (s *settings) world(server Properties) World {
 		WholeLoot:           !s.flag("fixes.split-overstacked-loot", true),
 		KeepsLoot:           s.flag("lootables.retain-unlooted-shulker-box-loot-table-on-non-player-break", true),
 		PortalHeard:         s.decimal("misc.sound-radius.end-portal", 0),
+		DragonHeard:         s.decimal("misc.sound-radius.dragon-death", 0),
+		WitherHeard:         s.decimal("misc.sound-radius.wither-spawn", 0),
+		RemoteRespawn:       s.flag("misc.allow-remote-ender-dragon-respawning", false),
+		NoStrayDragons:      s.flag("entities.behavior.should-remove-dragon", false),
+		WideSearch:          s.flag("environment.locate-structures-outside-world-border", false),
+		FlatBedrock:         s.flag("environment.generate-flat-bedrock", false),
+		TeamNames:           s.flag("scoreboards.use-vanilla-world-scoreboard-name-coloring", false),
 		ToldSigns:           s.flag("misc.show-sign-click-command-failure-msgs-to-player", false),
 		WindowPause:         s.number("tick-rates.container-update", 1, 1, math.MaxInt32),
 		ItemMergeRadius:     min(s.decimal("entities.behavior.merge-radius.item", 0.5), widestSearch),
@@ -336,6 +382,15 @@ func (s *settings) world(server Properties) World {
 			Other:   s.number("entities.tracking-range.other", 64, 0, math.MaxInt32),
 			Player:  s.number("entities.tracking-range.player", 128, 0, math.MaxInt32),
 		},
+		TrackingHeights: TrackingHeights{
+			Enabled: s.flag("entities.tracking-range-y.enabled", false),
+			Animal:  s.optional("entities.tracking-range-y.animal", byGame, 0),
+			Display: s.optional("entities.tracking-range-y.display", byGame, 0),
+			Misc:    s.optional("entities.tracking-range-y.misc", byGame, 0),
+			Monster: s.optional("entities.tracking-range-y.monster", byGame, 0),
+			Other:   s.optional("entities.tracking-range-y.other", byGame, 0),
+			Player:  s.optional("entities.tracking-range-y.player", byGame, 0),
+		},
 
 		Spawning:   s.spawning(),
 		Activation: s.activation(),
@@ -387,6 +442,7 @@ const (
 	usualSlimes  = 987234911
 	tallest      = 4064 // that a world can be
 	longestWait  = 1 << 30
+	ticksASecond = 20
 	widestSearch = 128 // blocks to each side, more would hold up the server
 )
 
@@ -450,6 +506,26 @@ func (s *settings) behavior() Behavior {
 		PiglinsGuardChests:    s.flag(acts+"piglins-guard-chests", true),
 		Patrols:               !s.flag(acts+"pillager-patrols.disable", false),
 		PhantomsSpareCreative: s.flag(acts+"phantoms-do-not-spawn-on-creative-players", true),
+		PatrolTimes: PatrolTimes{
+			Every:     s.number(acts+"pillager-patrols.spawn-delay.ticks", 12000, 0, longestWait),
+			Odds:      s.decimal(acts+"pillager-patrols.spawn-chance", 0.2),
+			Day:       s.number(acts+"pillager-patrols.start.day", 5, 0, math.MaxInt32),
+			PerPlayer: s.flag(acts+"pillager-patrols.spawn-delay.per-player", false),
+			DayPlayed: s.flag(acts+"pillager-patrols.start.per-player", false),
+		},
+		Phantoms: PhantomTimes{
+			Shortest:    s.number(acts+"phantoms-spawn-attempt-min-seconds", 60, 0, longestWait/ticksASecond),
+			Longest:     s.number(acts+"phantoms-spawn-attempt-max-seconds", 119, 0, longestWait/ticksASecond),
+			Insomnia:    s.number(acts+"player-insomnia-start-ticks", 72000, math.MinInt32, math.MaxInt32),
+			SpareRested: s.flag(acts+"phantoms-only-attack-insomniacs", true),
+		},
+		Traders: TraderTimes{
+			DayLength:    s.number(spawns+"wandering-trader.spawn-day-length", 24000, 1, longestWait),
+			MinuteLength: s.number(spawns+"wandering-trader.spawn-minute-length", 1200, 1, longestWait),
+			ChanceMin:    s.number(spawns+"wandering-trader.spawn-chance-min", 25, 0, 100),
+			ChanceMax:    s.number(spawns+"wandering-trader.spawn-chance-max", 75, 0, 100),
+			Bonus:        s.number(spawns+"wandering-trader.spawn-chance-failure-increment", 25, 0, 100),
+		},
 	}
 }
 

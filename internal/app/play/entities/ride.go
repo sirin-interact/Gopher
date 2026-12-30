@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 // riding is how players ride a species.
@@ -333,6 +334,11 @@ func (s *Entities) dispenseChest(d Dispenser, front geom.BlockPos) bool {
 	for _, e := range s.beingsIn(d.Level, front) {
 		if m, ok := e.Logic.(*Mob); ok {
 			if x, ok := m.Nature.(porter); ok && x.takesChest(s, e, m) {
+				if s.has("minecraft:frostbite") {
+					at := middle(front)
+					at.Y += 0.5
+					s.sound(d.Level, at, key.Key("minecraft:entity."+m.kind.voice+".chest"), sourceBlocks, 1, s.voice())
+				}
 				return true
 			}
 		}

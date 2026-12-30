@@ -203,7 +203,10 @@ func (p *Player) speak(line string, at, salt int64, proof *signed.Message) {
 	if line == "" {
 		return
 	}
-	m := &out.PlayerChat{Sender: p.profile.ID, Content: line, Time: at, Salt: salt, Proof: proof}
+	m := &out.PlayerChat{Name: p.Name(), Sender: p.profile.ID, Content: line, Time: at, Salt: salt, Proof: proof}
+	if p.s.opt.TeamNames != nil && p.s.opt.TeamNames(p) { // now, because the player may have left when the line is shown
+		m.Name = p.s.opt.NameOf(p)
+	}
 	said := &Said{Content: text.Plain(line), To: p.s.Players(), Proof: proof}
 	if p.s.opt.Events == nil {
 		p.say(m, said)
@@ -218,7 +221,7 @@ func (p *Player) speak(line string, at, salt int64, proof *signed.Message) {
 }
 
 func (p *Player) say(m *out.PlayerChat, said *Said) {
-	m.Name, m.Type = p.Name(), p.s.opt.Data.ID("minecraft:chat_type", "minecraft:chat")
+	m.Type = p.s.opt.Data.ID("minecraft:chat_type", "minecraft:chat")
 	if said.Line != nil {
 		if !said.Unlogged {
 			p.s.log.Infof("%s", p.s.opt.Plain(*said.Line))

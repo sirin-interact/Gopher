@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xafb65b7abcaea987
+const Schema uint64 = 0x32e886c360a9adac
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -458,6 +458,17 @@ func readDiscovery(args *msg.Reader) (v plugapi.Discovery) {
 	v.Packs = readList(args, 15, readFoundPack)
 	v.Gone = readList(args, 4, (*msg.Reader).Str)
 	v.Changes = args.Bool()
+	return v
+}
+
+func writeInventoryChanges(res *msg.Writer, v plugapi.InventoryChanges) {
+	res.I64(v.Revision)
+	res.I64(v.Slots)
+}
+
+func readInventoryChanges(args *msg.Reader) (v plugapi.InventoryChanges) {
+	v.Revision = args.I64()
+	v.Slots = args.I64()
 	return v
 }
 
@@ -1087,6 +1098,7 @@ var ops = [962]Op{
 	122: {Name: "player.message", Thread: Free, Oneway: true, run: opPlayerMessage},
 	123: {Name: "player.invItem", Thread: Sync, Oneway: false, run: opPlayerInvItem},
 	124: {Name: "player.invAll", Thread: Sync, Oneway: false, run: opPlayerInvAll},
+	349: {Name: "player.invChanges", Thread: Sync, Oneway: false, run: opPlayerInvChanges},
 	125: {Name: "inv.get", Thread: Sync, Oneway: false, run: opInvGet},
 	126: {Name: "inv.all", Thread: Sync, Oneway: false, run: opInvAll},
 	127: {Name: "inv.info", Thread: Sync, Oneway: false, run: opInvInfo},
@@ -1588,6 +1600,20 @@ func opPlayerInvAll(core plugapi.Core, args *msg.Reader, res *msg.Writer) error 
 		return err
 	}
 	writeList(res, ret, (*msg.Writer).Item)
+	return nil
+}
+
+func opPlayerInvChanges(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	p, since := args.I32(), args.I64()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.PlayerInvChanges(p, since)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeInventoryChanges(res, ret)
 	return nil
 }
 
@@ -5276,6 +5302,7 @@ var events = [553]Event{
 	543: {Name: "PhantomPlan", Async: false, write: eventPhantomPlan, read: answerPhantomPlan},
 	544: {Name: "EndermanDares", Async: false, write: eventEndermanDares, read: answerEndermanDares},
 	545: {Name: "AgeLock", Async: false, write: eventAgeLock, read: answerAgeLock},
+	546: {Name: "PlayerLures", Async: false, write: eventPlayerLures, read: answerPlayerLures},
 	529: {Name: "DragonPhase", Async: false, write: eventDragonPhase, read: answerDragonPhase},
 	530: {Name: "RaidCalled", Async: false, write: eventRaidCalled, read: answerRaidCalled},
 	531: {Name: "RaidWave", Async: false, write: eventRaidWave, read: answerRaidWave},
@@ -11672,6 +11699,31 @@ func eventAgeLock(res *msg.Writer, ev event.Event) bool {
 func answerAgeLock(args *msg.Reader, ev event.Event) error {
 	ev.(*event.AgeLock).Cancelled = args.Mask(0x80000000) != 0
 	return args.End()
+}
+
+func eventPlayerLures(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PlayerLures)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.Reach)
+	return true
+}
+
+func answerPlayerLures(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.PlayerLures)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Reach = args.I32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
 }
 
 func eventDragonPhase(res *msg.Writer, ev event.Event) bool {
