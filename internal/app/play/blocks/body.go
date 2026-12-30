@@ -56,9 +56,9 @@ const (
 	longestFall = 100
 )
 
-// Track takes over a falling block or lit TNT that was loaded or made by a plugin, which may have set its logic already.
+// Track takes over a falling block, lit TNT or an item that hangs in the air, which was loaded or made by a plugin, which may have set its logic already.
 func (b *Blocks) Track(l *tick.Level, e *entity.Entity) {
-	if e.Type != b.known.falling && e.Type != b.known.primed {
+	if e.Type != b.known.falling && e.Type != b.known.primed && e.Type != b.known.omen {
 		return
 	}
 	switch g := e.Logic.(type) {
@@ -67,6 +67,7 @@ func (b *Blocks) Track(l *tick.Level, e *entity.Entity) {
 	case *Primed:
 		g.table = b.table
 		b.showFuse(e, g)
+	case *Omen:
 	default:
 		b.readBody(e, e.Extra)
 	}
@@ -81,6 +82,11 @@ func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
 			return n
 		}
 		return fallback
+	}
+	if e.Type == b.known.omen {
+		after, _ := saved.Int64(savedOmen)
+		e.Logic = &Omen{After: after}
+		return
 	}
 	if e.Type == b.known.primed {
 		p := &Primed{
@@ -261,6 +267,8 @@ func (b *Blocks) runBodies(*tick.Tick) {
 			switch g := e.Logic.(type) {
 			case *Falling:
 				l.runFalling(e, g)
+			case *Omen:
+				l.runOmen(e, g)
 			case *Primed:
 				if lit++; l.settings.MostTNT <= 0 || lit <= l.settings.MostTNT {
 					l.runPrimed(e, g)

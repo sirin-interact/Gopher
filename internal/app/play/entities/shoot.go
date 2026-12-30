@@ -149,12 +149,18 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	if x.By != nil {
 		s.follow(e, x.By, p)
 	}
-	if x.By != nil && s.in(s.rooms[l.Index], x.By) {
-		s.noise(x.By, noise.Shoot)
-	} else {
-		s.noise(e, noise.Shoot)
-	}
+	s.tellShot(e, p, x.By)
 	return e
+}
+
+const savedShot = "HasBeenShot"
+
+// tellShot lets sculk hear that something was shot. A plugin or a command that takes this back makes it hear so again.
+func (s *Entities) tellShot(e *entity.Entity, x *Projectile, by *entity.Entity) {
+	if x.told = true; by == nil || !s.in(s.roomOf(e), by) {
+		by = e
+	}
+	s.noise(by, noise.Shoot)
 }
 
 // wrap shows what a thrown item or a dipped arrow looks like.
@@ -543,6 +549,7 @@ func (x *Projectile) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 	}
 	note(c, "Fire", short(x.Fire), x.Fire == 0)
 	note(c, "LeftOwner", switched(x.away), !x.away)
+	c.PutBool(savedShot, x.told)
 	if !x.flight.arrow {
 		switch {
 		case x.rocket != nil:
@@ -609,6 +616,8 @@ func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 		x.loadRocket(s, c)
 	}
 	x.away, _ = c.Bool("LeftOwner")
+	told, said := c.Bool(savedShot)
+	x.told = told || !said && e.Age > 0
 	e.Logic = x
 	s.dressUp(e)
 	s.wrap(e, x)
