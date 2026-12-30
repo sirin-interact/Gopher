@@ -20,6 +20,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // set puts a block near the middle of the world.
@@ -88,6 +89,21 @@ func TestMountsOfEveryVersion(t *testing.T) {
 		})
 		r.must("tp Bob Alice")
 		b.confirm()
+		b.look(0, 0)
+		b.wait(3) // Bob's client has to know the donkey
+		r.do(func() {
+			id, _ := h.core.EntityInventory(int32(donkey.ID), 0)
+			if view, err := h.core.ViewOpen(int32(bob.body.ID), id, text.Plain("Bags")); view <= 0 || err != nil {
+				t.Errorf("a plugin opens the bags of a donkey as window %d: %v", view, err)
+			}
+			if view, _ := h.core.ViewInfo(int32(bob.body.ID)); view.Top != id {
+				t.Errorf("Bob sees inventory %d in place of %d", view.Top, id)
+			}
+		})
+		b.settle()
+		if m := last[*out.MountScreen](b); m.Columns != 5 || m.Mount != int32(donkey.ID) {
+			t.Errorf("Bob sees %+v", m)
+		}
 		b.push(in.Interact{Entity: int32(donkey.ID), Sneaking: true})
 		b.settle()
 		click := func(c *client, p *person, slot int, mode in.ClickMode) {
