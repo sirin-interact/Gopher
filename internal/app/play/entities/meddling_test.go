@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -402,4 +403,35 @@ func TestTakenAwayBeforeItDies(t *testing.T) {
 	b.Hurt(e, b.Damage(anything), 1000)
 	equal(t, "alive", alive(e), false)
 	equal(t, "deaths of somebody who is gone", x.deaths, 0)
+}
+
+// sexton takes a corpse away as soon as it hears of a death, as plugins do that want to see no corpses.
+type sexton struct {
+	Quiet
+	b     *lab
+	money int32
+}
+
+func (x *sexton) Dying(e *entity.Entity, d *Death) bool {
+	d.Drops, d.Experience = append(d.Drops, x.b.stack("emerald", 2)), x.money
+	x.b.Vanish(e)
+	return true
+}
+
+func TestLootWithoutACorpse(t *testing.T) {
+	x := &sexton{money: 5}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	x.b = b
+	for n, name := range []key.Key{"minecraft:zombie", "minecraft:armor_stand"} {
+		e, err := b.Load(nbt.NewCompound().Put("id", string(name)).Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5})))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.enter(e, b.level)
+		b.Hurt(e, b.Damage(Killed), 1000)
+		equal(t, string(name)+": alive", alive(e), false)
+		items, points := b.things()
+		equal(t, string(name)+": emeralds", items["minecraft:emerald"], int32(2*n+2))
+		equal(t, string(name)+": points", points, int32(5*n+5))
+	}
 }

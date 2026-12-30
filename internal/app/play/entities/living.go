@@ -351,6 +351,10 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		return
 	}
 	if !alive(e) {
+		if p == nil && e.Removed == entity.Discarded { // plugins do that who want no corpses, but the loot
+			s.unpacks(e)
+			s.bequeath(e, &d, level, at, mouth)
+		}
 		return
 	}
 	if p != nil {
@@ -378,6 +382,14 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		s.farewell(e, l)
 	}
 	s.unpacks(e)
+	if s.in(s.rooms[level.Index], e) {
+		s.noise(e, noise.Die)
+	}
+	s.bequeath(e, &d, level, at, mouth)
+}
+
+// bequeath leaves the loot and the experience of somebody who has died.
+func (s *Entities) bequeath(e *entity.Entity, d *Death, level *tick.Level, at, mouth geom.Vec3) {
 	for _, st := range d.Drops {
 		s.DropItem(level, mouth, s.scattered(), st, throwDelay)
 	}
@@ -386,9 +398,6 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		if by := level.Ents.ByID(LivingOf(e).Attacker()); by != nil && worth > 0 {
 			s.env.Feats.Tell(by, feat.Feat{Kind: "minecraft:kill_mob_near_sculk_catalyst", Entity: e})
 		}
-	}
-	if s.in(s.rooms[level.Index], e) {
-		s.noise(e, noise.Die)
 	}
 	s.Award(level, at, d.Experience)
 }
