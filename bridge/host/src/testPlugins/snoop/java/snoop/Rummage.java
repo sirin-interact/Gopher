@@ -537,6 +537,7 @@ final class Rummage {
         expect("The same block", block, invoke(blocks, "at", level, invoke(block, "getPosition")));
         expect("The state", invoke(block.getState(), "getHandle"), invoke(block, "getNMS"));
         expect("The place of the state", invoke(block, "getPosition"), invoke(block.getState(), "getPosition"));
+        expect("The block of the state", block, Class.forName(CRAFT + "block.CraftBlockState").getMethod("getBlock").invoke(block.getState()));
         expect("The side", BlockFace.EAST, invoke(blocks, "notchToBlockFace", invoke(blocks, "blockFaceToNotch", BlockFace.EAST)));
     }
 
