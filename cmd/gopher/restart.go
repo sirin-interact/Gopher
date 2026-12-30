@@ -74,10 +74,15 @@ func startsAnother(script, own string) bool {
 		if strings.HasPrefix(line, "#") || strings.HasPrefix(line, "::") || strings.HasPrefix(line, "rem ") {
 			continue
 		}
-		if strings.Contains(line, own) || strings.Contains(line, "gopher") {
-			return false
+		for command := range strings.FieldsFuncSeq(line, func(r rune) bool { return strings.ContainsRune("&|;", r) }) {
+			if strings.HasPrefix(strings.TrimSpace(command), "cd ") { // the folder may have the name of the program
+				continue
+			}
+			if strings.Contains(command, own) || strings.Contains(command, "gopher") {
+				return false
+			}
+			jar = jar || strings.Contains(command, ".jar")
 		}
-		jar = jar || strings.Contains(line, ".jar")
 	}
 	return jar
 }
