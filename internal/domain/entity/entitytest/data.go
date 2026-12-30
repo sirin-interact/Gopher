@@ -335,7 +335,7 @@ func addAttributes(d *registry.Data) {
 
 func addDamage(d *registry.Data) {
 	names := []string{"cactus", "drown", "fall", "generic_kill", "in_fire", "in_wall", "lava", "mob_attack", "on_fire", "out_of_world", "player_attack", "starve", "stalagmite", "sweet_berry_bush", "hot_floor", "campfire",
-		"cramming", "arrow", "mob_projectile", "thrown", "explosion", "ender_pearl", "magic", "indirect_magic", "wither", "player_explosion"}
+		"cramming", "arrow", "mob_projectile", "thrown", "explosion", "ender_pearl", "magic", "indirect_magic", "wither", "player_explosion", "generic"}
 	register(d, "damage_type", names...)
 	r := d.Reg["minecraft:damage_type"]
 	for _, name := range names {
@@ -354,7 +354,7 @@ func addDamage(d *registry.Data) {
 	tag(d, kind, "is_fire", "in_fire", "on_fire", "lava", "hot_floor", "campfire")
 	tag(d, kind, "is_fall", "fall", "stalagmite")
 	tag(d, kind, "is_drowning", "drown")
-	tag(d, kind, "bypasses_armor", "on_fire", "in_wall", "drown", "starve", "fall", "out_of_world", "generic_kill", "stalagmite", "magic", "indirect_magic", "wither")
+	tag(d, kind, "bypasses_armor", "on_fire", "in_wall", "drown", "starve", "fall", "out_of_world", "generic_kill", "stalagmite", "magic", "indirect_magic", "wither", "generic")
 	tag(d, kind, "bypasses_resistance", "out_of_world", "generic_kill")
 	tag(d, kind, "bypasses_effects", "starve")
 	tag(d, kind, "bypasses_invulnerability", "out_of_world", "generic_kill")
@@ -468,6 +468,7 @@ var (
 		{"item_frame", "ItemFrame HangingEntity BlockAttachedEntity", 0.5, 0, frameFields}, {"glow_item_frame", "GlowItemFrame ItemFrame HangingEntity BlockAttachedEntity", 0.5, 0, frameFields},
 		{"painting", "Painting HangingEntity BlockAttachedEntity", 0.5, 0, []registry.MetaField{field("HangingEntity", "DATA_DIRECTION"), field("Painting", "DATA_PAINTING_VARIANT_ID")}},
 		{"leash_knot", "LeashFenceKnotEntity BlockAttachedEntity", 0.375, 0.0625, nil},
+		{"interaction", "Interaction", 1, 0, []registry.MetaField{field("Interaction", "DATA_WIDTH_ID"), field("Interaction", "DATA_HEIGHT_ID"), field("Interaction", "DATA_RESPONSE_ID")}},
 	}
 	missiles = []object{
 		{"arrow", "Arrow AbstractArrow", 0.5, 0.13, arrowFields}, {"spectral_arrow", "SpectralArrow AbstractArrow", 0.5, 0.13, arrowFields},
