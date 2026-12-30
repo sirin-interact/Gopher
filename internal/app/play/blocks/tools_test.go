@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -62,15 +63,92 @@ func TestTrampledFarmlandLiftsWhoStandsThere(t *testing.T) {
 }
 
 func TestShovelsPutOutCampfires(t *testing.T) {
-	s := newScene(t).floor()
-	at := p3(0, 1, 2)
-	s.b.data.Items[s.b.data.ID("minecraft:item", "minecraft:iron_axe")].Transformer = "shovel"
-	s.put(at, "campfire[lit=true]")
-	p := s.player()
-	p.hold("iron_axe", 1)
-	if s.l.apply(at, &Click{By: p, Side: geom.Up, Stack: p.Held(false)}); s.is(at, block.Lit) {
-		t.Error("the campfire burns on")
-	}
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		at := p3(0, 1, 2)
+		s.put(at, "campfire[lit=true]")
+		p := s.player()
+		p.hold("iron_shovel", 1)
+		if s.l.apply(at, &Click{By: p, Side: geom.Up, Stack: p.Held(false)}); s.is(at, block.Lit) {
+			t.Error("the campfire burns on")
+		}
+	})
+}
+
+// As seen on the official server: only axes, and honeycomb on a statue without wax, do something else.
+func TestStatuesChangeTheirPose(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.Version.Name == "test" {
+			return
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		at, p := p3(0, 1, 2), s.player()
+		for _, c := range []struct {
+			item, statue, after string
+			poses               bool
+		}{
+			{"iron_hoe", "copper_golem_statue", "copper_golem_statue[copper_golem_pose=sitting]", true},
+			{"iron_shovel", "waxed_copper_golem_statue", "waxed_copper_golem_statue[copper_golem_pose=sitting]", true},
+			{"shears", "copper_golem_statue[copper_golem_pose=star]", "copper_golem_statue[copper_golem_pose=standing]", true},
+			{"stick", "exposed_copper_golem_statue", "exposed_copper_golem_statue[copper_golem_pose=sitting]", true},
+			{"honeycomb", "waxed_copper_golem_statue", "waxed_copper_golem_statue[copper_golem_pose=sitting]", true},
+			{"honeycomb", "copper_golem_statue", "waxed_copper_golem_statue[copper_golem_pose=standing]", false},
+			{"iron_axe", "waxed_copper_golem_statue", "copper_golem_statue[copper_golem_pose=standing]", false},
+			{"iron_axe", "copper_golem_statue", "air", false},
+		} {
+			s.put(at, "air")
+			s.put(at, c.statue)
+			p.hold(c.item, 1)
+			*s.news, s.crowd.hatched = news{}, nil
+			p.click(at, geom.North)
+			s.expect(at, c.after)
+			if sounds := slices.Contains(s.news.sounds, s.b.sounds.StatuePoses); sounds != c.poses {
+				t.Errorf("%s on a %s sounds like %v", c.item, c.statue, s.news.sounds)
+			} else if c.poses && slices.Contains(s.news.except, p.body.ID) {
+				t.Errorf("who uses %s on a statue does not hear it", c.item)
+			}
+			if revived := len(s.crowd.hatched) > 0; revived != (c.after == "air") {
+				t.Errorf("%s on a %s: %v come to life", c.item, c.statue, s.crowd.hatched)
+			}
+		}
+	})
+}
+
+// The game of the player plays these itself, so the official server sends them to everybody else.
+func TestWhoUsesAToolHearsItOnce(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.Version.Name == "test" {
+			return
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		at, p := p3(0, 1, 2), s.player()
+		s.put(p3(0, 4, 2), "stone")
+		s.put(p3(0, 3, 2), "weeping_vines_plant")
+		for _, c := range []struct{ item, block, after string }{
+			{"iron_axe", "oak_log", "stripped_oak_log"}, {"iron_axe", "waxed_copper_block", "copper_block"}, {"iron_axe", "exposed_copper", "copper_block"},
+			{"honeycomb", "copper_block", "waxed_copper_block"}, {"iron_hoe", "dirt", "farmland"}, {"iron_shovel", "dirt", "dirt_path"},
+			{"shears", "weeping_vines[age=1]", "weeping_vines[age=25]"},
+		} {
+			to := at
+			if c.item == "shears" {
+				to = p3(0, 2, 2)
+			}
+			s.put(to, c.block)
+			p.hold(c.item, 1)
+			*s.news = news{}
+			p.click(to, geom.Up)
+			s.expect(to, c.after)
+			for i, e := range s.news.except {
+				if e != p.body.ID {
+					t.Errorf("%s on %s: the player gets message %d of %d, too", c.item, c.block, i+1, len(s.news.except))
+				}
+			}
+			if len(s.news.sounds) == 0 && len(s.news.happens) == 0 {
+				t.Errorf("%s on %s is quiet", c.item, c.block)
+			}
+			s.put(to, "air")
+		}
+	})
 }
 
 func TestFishSwimOutOfBuckets(t *testing.T) {

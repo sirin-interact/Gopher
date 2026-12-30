@@ -491,6 +491,7 @@ honoured world entities.spawning.portal-zombified-piglins.enabled false
 honoured world entities.spawning.portal-zombified-piglins.nerf true
 honoured world misc.show-sign-click-command-failure-msgs-to-player true
 honoured world misc.sound-radius.end-portal 9
+honoured world misc.disable-end-credits true
 honoured spigot world-settings.default.end-portal-sound-radius 9
 honoured world entities.behavior.door-breaking-difficulty.husk []
 honoured world entities.behavior.door-breaking-difficulty.vindicator []

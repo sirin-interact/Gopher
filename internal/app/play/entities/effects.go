@@ -476,9 +476,13 @@ func (s *Entities) ail(e *entity.Entity, l *Living) {
 		}
 		switch kind := &s.remedies[id]; {
 		case kind.atOnce != nil:
-			kind.atOnce(s, e, l, x.Level+1, 1, Source{Type: registry.None})
+			if s.aches(e, &x.Effect) {
+				kind.atOnce(s, e, l, x.Level+1, 1, Source{Type: registry.None})
+			}
 		case kind.work != nil && rhythm > 0 && count%rhythm == 0:
-			kind.work(s, e, l, x.Level+1)
+			if s.aches(e, &x.Effect) {
+				kind.work(s, e, l, x.Level+1)
+			}
 		}
 		if !alive(e) || l.Dead() {
 			return
@@ -495,6 +499,11 @@ func (s *Entities) ail(e *entity.Entity, l *Living) {
 		s.showEffects(e, l)
 		s.tellEffect(e, x.Effect, false)
 	}
+}
+
+// aches reports whether nobody minds that an effect works now.
+func (s *Entities) aches(e *entity.Entity, x *Effect) bool {
+	return s.hears&Pangs == 0 || s.env.Listener.Aching(e, x.ID, x.Level) && alive(e) && !LivingOf(e).Dead()
 }
 
 // pass takes a tick off the time of an effect and of those behind it. It reports whether the effect is over.

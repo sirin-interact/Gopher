@@ -20,6 +20,7 @@ type chooser struct {
 	trading   func(*Deal) bool
 	emptying  func(item.Stack, *int32)
 	heard     []string
+	quotes    bool // it wants to hear of them
 }
 
 func (c *chooser) Choosing(_ *Window, choice *key.Key) bool {
@@ -36,6 +37,12 @@ func (c *chooser) Selecting(_ *Window, offer int) bool {
 }
 
 func (c *chooser) Trading(_ *Window, d *Deal) bool { return c.trading == nil || c.trading(d) }
+
+func (c *chooser) Quoting(_ *Window, offer int, gives item.Stack) {
+	if c.quotes {
+		c.heard = append(c.heard, fmt.Sprintf("offer %d gives %d", offer, gives.Count))
+	}
+}
 
 func (c *chooser) Crafted(_ *Window, x item.Stack) {
 	c.heard = append(c.heard, fmt.Sprintf("crafted %d", x.Count))
@@ -233,4 +240,28 @@ func TestToldOfScrolling(t *testing.T) {
 		p.ChooseItem(m)
 	}
 	j.hears(t, "slot 36 from -1 to 1", "slot 36 from 1 to 0", "slot 37 from -1 to 2", "slot 37 from 2 to -1")
+}
+
+func TestToldMerchant(t *testing.T) {
+	p, j := newJudged(t)
+	trader := &Trader{Offers: []item.Offer{
+		{First: p.of("emerald", 1), Result: p.of("bread", 3), MaxUses: 9},
+		{First: p.of("stone", 2), Result: p.of("map", 1), MaxUses: 9, Uses: 9},
+	}}
+	j.quotes = true
+	p.open(p.Merchant(Station{}, trader))
+	p.Sync()
+	if !slices.Contains(j.heard, "offer -1 gives 0") {
+		t.Errorf("heard %q of an empty shop", j.heard)
+	}
+	for slot, item := range []string{"emerald", "stone"} {
+		p.Inv.Set(slot, p.of(item, 5))
+		p.Sync()
+		j.heard = nil
+		p.ChooseOffer(in.Trade{Index: int32(slot)})
+		p.Sync()
+		if want := []string{"offer 0 gives 3", "offer 1 gives 0"}[slot]; !slices.Contains(j.heard, want) {
+			t.Errorf("heard %q, not %q", j.heard, want)
+		}
+	}
 }

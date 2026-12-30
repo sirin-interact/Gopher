@@ -27,8 +27,11 @@ import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.potion.PotionEffectType;
 
 /** Says all that single events have to say, refuses some on demand, and calls the setters of others. */
 public final class TattlerPlugin extends JavaPlugin implements Listener {
@@ -55,6 +58,12 @@ public final class TattlerPlugin extends JavaPlugin implements Listener {
             "io.papermc.paper.event.entity.ShulkerDuplicateEvent",
             "io.papermc.paper.event.entity.SulfurCubeSwallowItemEvent",
             "io.papermc.paper.event.entity.TameableDeathMessageEvent",
+            "io.papermc.paper.event.entity.EntityDamageItemEvent",
+            "io.papermc.paper.event.entity.EntityEffectTickEvent",
+            "io.papermc.paper.event.entity.WaterBottleSplashEvent",
+            "io.papermc.paper.event.entity.EntityLandEvent",
+            "io.papermc.paper.event.entity.EntityCollideWithEntityEvent",
+            "io.papermc.paper.event.inventory.TradeResultUpdateEvent",
             "org.bukkit.event.block.BellResonateEvent");
     /** What every event has. */
     private static final Set<String> USUAL = Set.of("getHandlers", "getHandlerList", "getEventName", "getEntityType", "isCancelled",
@@ -135,6 +144,9 @@ public final class TattlerPlugin extends JavaPlugin implements Listener {
             case BlockState state -> state.getType().name();
             case ItemStack stack -> stack.getType().name() + 'x' + stack.getAmount();
             case Inventory inventory -> inventory.getType().name();
+            case PotionEffectType effect -> effect.getKey().getKey();
+            case MerchantRecipe offer -> "an offer of " + word(offer.getResult());
+            case InventoryView view -> view.getType().name();
             case Component text -> PlainTextComponentSerializer.plainText().serialize(text);
             case Collection<?> list -> list.stream().map(TattlerPlugin::word).sorted().toList().toString();
             case Enum<?> name -> name.name();

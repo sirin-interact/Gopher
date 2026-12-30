@@ -1137,6 +1137,20 @@ event 589 BellReveals main cancel E2 { w world; block pos; id entity; }
 // A dragon has died. Unless it leaves an egg the event begins as cancelled.
 event 590 DragonEgg main cancel E2 { w world; block pos; leaves bool; mut to state; }
 
+// ---- events: what may come in every tick ---------------------------------------------------------------------------------
+// Something is about to be pushed away from what it touches. Whoever touches it hears the same about itself.
+event 591 Clash main cancel E2 { id entity; other entity; }
+// A being comes to the ground after a fall of some blocks.
+event 592 Lands main cancel E2 { id entity; w world; block pos; mut fallen f64; }
+// An effect is about to work, once or once more. Levels count from 0.
+event 593 EffectWorks main cancel E2 { id entity; effect i32; level i32; }
+// Something wears off that a being has which is no player.
+event 594 ItemScuffs main cancel E2 { id entity; it item; mut points i32; }
+// A bottle of water breaks. It hurts some, saves others from drying up, and puts out the flames of the last ones.
+event 595 WaterSplash main cancel E2 { id entity; struck entity; block pos; face u8; mut hurts list<entity>; mut wets list<entity>; mut quenches list<entity>; }
+// A merchant has looked anew what the payment is for. The offer is -1 for nothing.
+event 596 TradeQuote main E2 { p player; view i32; offer i32; gives item; }
+
 // ---- events: raids -----------------------------------------------------------------------------------------------------
 // raid has the form of those in the field raids of a world. A player brings a raid over a village, or makes one worse.
 event 530 RaidCalled main cancel E2 { w world; raid nbt; p player; }

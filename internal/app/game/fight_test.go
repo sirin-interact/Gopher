@@ -72,6 +72,13 @@ func (r *rig) pullBack(e *entity.Entity, to geom.Vec3) (gone bool) {
 	return gone
 }
 
+// where reads the place of a being on the tick goroutine.
+func (r *rig) where(e *entity.Entity) (at geom.Vec3) {
+	r.Helper()
+	r.do(func() { at = e.Body.Pos })
+	return at
+}
+
 func plusX(p geom.Vec3, x float64) geom.Vec3 { return geom.Vec3{X: p.X + x, Y: p.Y, Z: p.Z} }
 
 // TestPlayersFight hits a player and an animal, and looks at what clients and plugins hear of it.
@@ -102,7 +109,7 @@ func TestPlayersFight(t *testing.T) {
 		t.Error("the client of Bob does not see the hit")
 	}
 
-	cow := r.put("minecraft:cow", plusX(alice.body.Body.Pos, 1))
+	cow := r.put("minecraft:cow", plusX(a.at(), 1))
 	spared = true
 	a.push(in.Attack{Entity: int32(cow.ID)})
 	a.settle()
@@ -116,7 +123,7 @@ func TestPlayersFight(t *testing.T) {
 		a.wait(12)
 		a.push(in.Attack{Entity: int32(cow.ID)})
 		a.settle()
-		gone = r.pullBack(cow, plusX(alice.body.Body.Pos, 1))
+		gone = r.pullBack(cow, plusX(a.at(), 1))
 		return gone
 	})
 	if len(*deaths) != 1 || (*deaths)[0].By != int32(alice.body.ID) {
@@ -1049,7 +1056,7 @@ func TestNobodyTouchesWhatIsHidden(t *testing.T) {
 	r, h := startWithPlugins(t, newDisk(testData()))
 	a := r.join("Alice")
 	alice := a.person()
-	cow := r.put("minecraft:cow", plusX(alice.body.Body.Pos, 1))
+	cow := r.put("minecraft:cow", plusX(a.at(), 1))
 	hits, clicks := hear[event.EntityDamage](h, nil), hear[event.PlayerInteractEntity](h, nil)
 	r.do(func() { alice.session.Viewer().Hide(cow.UUID) })
 	a.push(in.Attack{Entity: int32(cow.ID)}, in.Interact{Entity: int32(cow.ID)})

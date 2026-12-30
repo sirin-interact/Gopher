@@ -24,6 +24,7 @@ const (
 type Brewing struct {
 	Slots    *inventory.Inventory
 	Listener Worker // may be nil
+	Meter    Meter  // may be nil
 
 	book         *recipe.Book
 	fuel, full   int32 // uses left and of a fresh fuel
@@ -40,6 +41,7 @@ type Brewing struct {
 type Brewed struct {
 	Active, Done bool
 	Spill        item.Stack // an empty reagent bottle without a place
+	Empty        item.Stack // what a fuel was in, without a place
 }
 
 func NewBrewing(r *recipe.Book) *Brewing {
@@ -54,23 +56,24 @@ func (b *Brewing) Tick() Brewed {
 	if b.left == 0 && b.idle == b.Slots.Rev() {
 		return Brewed{}
 	}
+	out := Brewed{Active: true}
 	if b.fuel <= 0 {
-		if fuel, ok := b.book.BrewingFuel(b.Slots.Get(brewFuel)); ok {
+		if fuel, ok := b.fresh(b.Slots.Get(brewFuel)); ok {
 			have, uses := b.Slots.Get(brewFuel), true
 			if b.Listener != nil {
 				fuel.Uses, uses, ok = b.Listener.Fueling(have, fuel.Uses)
 			}
 			if !ok || b.Slots.Get(brewFuel) != have {
-				return Brewed{Active: true}
+				return out
 			}
 			b.fuel, b.full, b.speed = fuel.Uses, fuel.Uses, fuel.Speed
 			if uses {
-				b.Slots.Take(brewFuel, 1)
+				used := b.Slots.Take(brewFuel, 1)
+				out.Empty = b.Slots.Put(brewFuel, remainder(b.book.Items, used))
 			}
 		}
 	}
 	reagent, can := b.Slots.Get(brewReagent), b.brewable()
-	out := Brewed{Active: true}
 	switch {
 	case b.left > 0:
 		b.left--
@@ -90,9 +93,21 @@ func (b *Brewing) Tick() Brewed {
 		}
 		b.left, b.reagent = b.needed, reagent.Item
 	default:
-		b.idle = b.Slots.Rev()
+		if b.fuel > 0 || !b.book.Heats(b.Slots.Get(brewFuel)) {
+			b.idle = b.Slots.Rev()
+		}
 	}
 	return out
+}
+
+// fresh tells what a new fuel is worth. It is false for what is none.
+func (b *Brewing) fresh(s item.Stack) (registry.BrewingFuel, bool) {
+	if b.Meter != nil {
+		if uses, speed, ok := b.Meter(s); ok {
+			return registry.BrewingFuel{Item: s.Item, Uses: uses, Speed: speed}, true
+		}
+	}
+	return b.book.BrewingFuel(s)
 }
 
 func (b *Brewing) brewable() bool {
@@ -137,17 +152,12 @@ func (b *Brewing) Bottles() (has [bottles]bool) {
 	return has
 }
 
-func (b *Brewing) takesFuel(s item.Stack) bool {
-	_, ok := b.book.BrewingFuel(s)
-	return ok
-}
-
 func (b *Brewing) slots() []inventory.Slot {
 	all := inventory.Slots(b.book.Bottle, b.Slots)
 	for i := range bottles {
 		all[i].Max = 1
 	}
-	all[brewReagent].Accept, all[brewFuel].Accept = b.book.Reagent, b.takesFuel
+	all[brewReagent].Accept, all[brewFuel].Accept = b.book.Reagent, b.book.Heats
 	return all
 }
 
@@ -203,7 +213,7 @@ func (s *Screen) BrewingStand(st Station, b *Brewing) *Window {
 		switch {
 		case at < brewSlots:
 			return w.toPlayer(true)
-		case b.takesFuel(x):
+		case s.book.Heats(x):
 			return w.to(slotAt(brewFuel), slotAt(brewReagent))
 		case s.book.Reagent(x):
 			return w.to(slotAt(brewReagent))
