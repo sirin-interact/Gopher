@@ -338,3 +338,48 @@ func TestSentAwayWhileItGoes(t *testing.T) {
 		}
 	}
 }
+
+// haggler does something to a villager whenever somebody hears of one of its offers.
+type haggler struct {
+	Quiet
+	offering func(e *entity.Entity)
+	heard    int
+}
+
+func (x *haggler) Offering(e *entity.Entity, _ *item.Offer, _ bool) bool {
+	x.heard++
+	x.offering(e)
+	return true
+}
+
+func TestVillagersThatLoseTheirOffers(t *testing.T) {
+	x := &haggler{offering: func(*entity.Entity) {}}
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.env.Listener = x
+	farmer := func() (*entity.Entity, *Mob) {
+		e, m := b.put("villager", 0.5, 64, 0.5)
+		b.SetJob(e, b.data.ID(professions, "minecraft:farmer"), mostLevels)
+		return e, m
+	}
+	removed := func(e *entity.Entity) { b.Vanish(e) }
+
+	e, m := farmer()
+	x.offering = removed
+	b.stock(e, m.Nature.(*Villager), 1)
+	equal(t, "offers that a plugin hears of when it has removed the villager", x.heard, 1)
+
+	for what, does := range map[string]func(*entity.Entity){
+		"removed": removed, "without offers": func(e *entity.Entity) { e.Logic.(*Mob).Nature.(*Villager).Trader.Offers = nil },
+	} {
+		x.offering = func(*entity.Entity) {}
+		e, m := farmer()
+		v := m.Nature.(*Villager)
+		b.stock(e, v, 1)
+		for i := range v.Trader.Offers {
+			v.Trader.Offers[i].Uses = 1
+		}
+		x.offering, x.heard = does, 0
+		fillsUp(b.Entities, e, m, nil)
+		equal(t, what+": offers that a plugin hears of", x.heard, 1)
+	}
+}
