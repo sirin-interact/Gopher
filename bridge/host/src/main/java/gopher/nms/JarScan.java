@@ -49,7 +49,7 @@ final class JarScan {
     /** A library that links to internals. Plugins may fetch it when they are loaded, which is too late to look into it. */
     private static final String COMMAND_LIBRARY = "dev/jorel/commandapi/";
     /** The groups of others, as programs name them that fetch their libraries themselves. */
-    private static final Set<String> CURIOUS_LIBRARIES = Set.of("com.github.retrooper", "com.github.cryptomorin");
+    private static final Set<String> CURIOUS_LIBRARIES = Set.of("com.github.retrooper", "com.github.cryptomorin", "fr.skytasul");
     /** A class of another one, which finds the argument types of the game by name. */
     private static final String ARGUMENT_LIBRARY = "commands/bukkit/BukkitLamp";
 
@@ -212,7 +212,9 @@ final class JarScan {
     }
 
     private static boolean isNamed(String text) {
-        return text.equals(NAMED) || text.startsWith(NAMED + '.') || CURIOUS_LIBRARIES.contains(text.replace("{}", "."));
+        String plain = text.replace("{}", ".");
+        return text.equals(NAMED) || text.startsWith(NAMED + '.')
+                || CURIOUS_LIBRARIES.stream().anyMatch(group -> plain.equals(group) || plain.contains(group + ':'));
     }
 
     private static boolean isEasyGoing(String className) {
