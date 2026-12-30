@@ -150,6 +150,7 @@ func (h *Host) reportPlayers(r *ring.Region) {
 		if r != nil {
 			reports.Latency = r.PublishLatency
 			reports.World = r.PublishPlayerWorld
+			reports.Inventory = r.PublishInventory
 		}
 		src.ReportPlayers(reports)
 	}
@@ -252,8 +253,9 @@ func (h *Host) Health() port.HostHealth {
 	if out.For, out.Baton = s.busy(clock.Now()); out.Baton {
 		out.Where = cmp.Or(s.where(), "the plugin host")
 	}
-	if c := s.packets.Load(); c != nil {
-		out.Stalled = c.stalled(clock.Now())
+	if c := s.packets.Load(); c != nil && s.err() == nil {
+		now := clock.Now()
+		out.Stalled = max(c.stalled(now), s.crew.stalled(s.region, now))
 	}
 	return out
 }

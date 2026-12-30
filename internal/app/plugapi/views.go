@@ -32,6 +32,7 @@ var views = map[string]view{
 	"alight":   {alightView, setAlight},
 	"cast":     {get: castView},
 	"luck":     {luckView, setLuck},
+	"synced":   {get: (*API).syncedView},
 	"way": {get: func(a *API, e *entity.Entity) any {
 		way, ok := a.game.Entities.WayOf(e)
 		if !ok {

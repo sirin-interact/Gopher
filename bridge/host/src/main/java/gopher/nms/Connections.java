@@ -39,13 +39,16 @@ import java.util.logging.Logger;
 
 /** All connections of the server, as far as plugins can touch them. */
 public final class Connections implements PacketLoop.Sorter {
-    private static final int PATIENCE_SECONDS = 5;
+    private static final long READER_PATIENCE = 5_000_000_000L;
+    private static final long ARRIVAL_PATIENCE = 500_000_000L;
 
     private final Protocols protocols;
     private final Hollow hollow;
     private final Logger logger;
     private final Map<Integer, PlayerConnection> open = new ConcurrentHashMap<>();
     private final Map<UUID, PlayerConnection> players = new ConcurrentHashMap<>();
+    /** Those of players who have joined, until their thread knows it as well. */
+    private final Map<UUID, PlayerConnection> arriving = new ConcurrentHashMap<>();
     /** Those whose channel has not come to its thread yet. */
     private final Map<Channel, PlayerConnection> waiting = new ConcurrentHashMap<>();
     /** The connection that gets a packet of the server on this thread at the moment. */
@@ -178,6 +181,9 @@ public final class Connections implements PacketLoop.Sorter {
             }
             return;
         }
+        if (method == Layout.PACKET_PLAYING) {
+            arriving.put(new UUID(whole.getLong(0), whole.getLong(Long.BYTES)), target);
+        }
         worker.take(() -> handle(method, target, whole));
         busy.add(worker);
     }
@@ -186,10 +192,14 @@ public final class Connections implements PacketLoop.Sorter {
     @Override
     public void handOver() {
         for (PacketWorker worker : busy) {
-            worker.take(this::flush);
-            worker.handOver();
+            worker.handOver(this::flush);
         }
         busy.clear();
+    }
+
+    @Override
+    public boolean settle() {
+        return Live.settle();
     }
 
     /** One record of the core, on the thread of its connection. */
@@ -228,8 +238,15 @@ public final class Connections implements PacketLoop.Sorter {
             case Layout.PACKET_MARK -> target.mark(body);
             case Layout.PACKET_PLAYING -> {
                 UUID player = new UUID(body.readLong(), body.readLong());
-                target.playing(player);
-                players.put(player, target);
+                try {
+                    if (target.channel.isOpen()) {
+                        target.playing(player);
+                        // the thread of an older connection may be late, after the player has come back
+                        players.merge(player, target, (known, now) -> now.id - known.id > 0 ? now : known);
+                    }
+                } finally {
+                    arriving.remove(player, target);
+                }
             }
             case Layout.PACKET_CLOSE -> target.closeFromCore();
             default -> throw new IllegalStateException("unknown record " + method + " of the core");
@@ -298,6 +315,7 @@ public final class Connections implements PacketLoop.Sorter {
     /** Plugins may still ask for the connection while they hear that its player has left. */
     void forget(PlayerConnection connection) {
         open.remove(connection.id);
+        waiting.remove(connection.channel);
         if (connection.player() != null && Live.players().byUuid(connection.player()) == null) {
             players.remove(connection.player(), connection);
         }
@@ -349,24 +367,37 @@ public final class Connections implements PacketLoop.Sorter {
         }
     }
 
-    /** The Connection of a player, or null when the core has none for him. */
+    /** The present Connection of a player, or null when the core has none for him. */
     Object connectionOf(UUID player) {
-        PlayerConnection connection = players.get(player);
-        if (connection == null && !onNetworkThread()) {
-            try {
-                long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_SECONDS);
-                loop.submit(() -> {}).get(end - System.nanoTime(), TimeUnit.NANOSECONDS);
-                for (EventExecutor thread : crew) {
-                    thread.submit(() -> {}).get(Math.max(end - System.nanoTime(), 1), TimeUnit.NANOSECONDS);
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            } catch (ExecutionException | TimeoutException e) {
-                logger.log(Level.WARNING, "A network thread of the plugins is stuck", e);
-            }
+        boolean waits = !onNetworkThread();
+        if (waits) {
+            loop.catchUp(loop.sent(), READER_PATIENCE);
+        }
+        PlayerConnection connection = arriving.get(player);
+        if (connection == null) {
             connection = players.get(player);
+        } else if (waits) {
+            awaitArrival(connection);
         }
         return connection == null ? null : connection.connection;
+    }
+
+    /**
+     * Waits until the pipeline is that of a player in the game. When a plugin holds up the thread, the connection has to do as it is,
+     * because the server thread waits here.
+     */
+    private static void awaitArrival(PlayerConnection connection) {
+        PacketWorker thread = connection.worker();
+        if (thread == null) {
+            return;
+        }
+        try {
+            thread.submit(() -> {}).get(ARRIVAL_PATIENCE, TimeUnit.NANOSECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException e) {
+            return;
+        }
     }
 
     private boolean onNetworkThread() {

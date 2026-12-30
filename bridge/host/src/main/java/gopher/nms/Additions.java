@@ -16,7 +16,6 @@ import it.unimi.dsi.fastutil.shorts.ShortSet;
 import java.lang.invoke.MethodHandle;
 import java.lang.reflect.Array;
 import java.lang.reflect.RecordComponent;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
@@ -157,15 +156,6 @@ public final class Additions {
         if (level != null) {
             call(player, "setServerLevel", level);
         }
-    }
-
-    /** All values, also those that nobody has changed. */
-    public static List<Object> allValues(Object data) {
-        List<Object> values = new ArrayList<>();
-        for (Object item : (Object[]) get(data, "itemsById")) {
-            values.add(call(item, "value"));
-        }
-        return values;
     }
 
     // ---- packets ----

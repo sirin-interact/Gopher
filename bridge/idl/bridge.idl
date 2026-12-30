@@ -77,7 +77,7 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // The effects of an entity are a u32 count, then type i32, ticks i32 (-1 for ever), amplifier i32, flags u8 each.
 // The options of a particle are a compound in the form that commands use, with a number for a block state, or nothing.
 // Fields of entity.meta: a synced value under its name in the version pack (DATA_WOOL_ID), a key of the saved form (ExplosionRadius), or all of
-// the saved form under the empty name. What the entity does not have is an empty compound. Values are plain NBT: block states and enums are
+// the saved form under the empty name, or all synced values that are set (synced). What the entity does not have is an empty compound. Values are plain NBT: block states and enums are
 // numbers, entries of registries are names, items are {id, count, components}, vectors and rotations are lists.
 // The generator of a new world is a type of world (normal, flat, void, large_biomes, amplified), then a semicolon and settings if there are any.
 // The type plugin makes chunks with ChunkGenerate. Its settings are such a generator for what is underneath, or nothing.

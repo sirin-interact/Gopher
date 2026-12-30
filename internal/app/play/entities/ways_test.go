@@ -201,7 +201,8 @@ func testOthersLetMobsAttack(t *testing.T, b *lab) {
 	pig.Logic.(*Mob).Still = true
 	m.Nature.(*Goat).rams = 1 << 20
 	equal(t, "a goat rams", b.Rams(goat, pig), true)
-	b.until("it has hit", 200, func() bool { return pig.Logic.(*Mob).attacker == goat.ID })
+	whole := pig.Logic.(*Mob).Health
+	b.until("it has hit", 200, func() bool { return pig.Logic.(*Mob).Health < whole })
 
 	shulker, _ := b.put("shulker", 20.5, 64, 0.5)
 	shot := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:shulker_bullet"), By: shulker, At: geom.Vec3{X: 20.5, Y: 66, Z: 0.5}, Way: geom.Vec3{Y: 1}, Force: shulkerBulletSpeed})

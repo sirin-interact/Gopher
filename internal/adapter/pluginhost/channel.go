@@ -29,8 +29,7 @@ type channel struct {
 	backlog []ring.Record // fragments that did not fit
 	bytes   int
 	dead    error
-	taken   uint64        // by the host, when somebody looked last
-	since   time.Duration // when that changed
+	still   standstill
 }
 
 func (c *channel) open(s *session, number int, door net.Conn) {
@@ -186,10 +185,20 @@ func (c *channel) stalled(now time.Duration) time.Duration {
 		return 0
 	}
 	taken, waits := c.out.Taken()
-	if !waits || taken != c.taken || c.since == 0 {
-		c.taken, c.since = taken, now
+	return c.still.look(taken, waits, now)
+}
+
+// standstill notices when a part of the host does not get on.
+type standstill struct {
+	taken uint64        // when somebody looked last
+	since time.Duration // when that changed
+}
+
+func (s *standstill) look(taken uint64, waits bool, now time.Duration) time.Duration {
+	if !waits || taken != s.taken || s.since == 0 {
+		s.taken, s.since = taken, now
 	}
-	return now - c.since
+	return now - s.since
 }
 
 // abort makes sure that the ring is not touched any more.

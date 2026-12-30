@@ -18,6 +18,9 @@ final class PacketLoop extends SingleThreadEventLoop {
     interface Sorter extends PacketPort.Receiver {
         /** Comes after some records, when the threads may begin with them. */
         void handOver();
+
+        /** On the server thread it returns true, and that only when the core has sent everything that this thread made it send. */
+        boolean settle();
     }
 
     private static final int RECORDS_AT_ONCE = 256;
@@ -27,7 +30,7 @@ final class PacketLoop extends SingleThreadEventLoop {
     private static final long NAP = 100_000L;
     private static final long RECOVERY = 100_000_000L;
     /** Nobody waits longer for this thread, which plugins may hold up while somebody connects. */
-    private static final long LONGEST = 10_000_000_000L;
+    static final long LONGEST = 10_000_000_000L;
 
     private final PacketPort port;
     private final Sorter sorter;
@@ -81,9 +84,30 @@ final class PacketLoop extends SingleThreadEventLoop {
         }
     }
 
-    /** Returns when the threads of the players have got everything that the core had sent by now. Not for this thread. */
-    void catchUp() {
-        long sent = port.sent();
+    boolean settle() {
+        return sorter.settle();
+    }
+
+    /** How much the core has sent. On any thread. */
+    long sent() {
+        return port.sent();
+    }
+
+    /** Where the record begins that this thread reads, or the next one. */
+    long place() {
+        return port.received();
+    }
+
+    void report(int thread, int given) {
+        port.given(thread, given);
+    }
+
+    void reportDone(int thread, int done) {
+        port.done(thread, done);
+    }
+
+    /** Returns when the threads of the players have got this much of what the core has sent, or after a time. Not for this thread. */
+    void catchUp(long sent, long limit) {
         if (handed - sent >= 0) {
             return;
         }
@@ -94,7 +118,7 @@ final class PacketLoop extends SingleThreadEventLoop {
                 Thread.onSpinWait();
             } else if (waited < PATIENT_AFTER) {
                 Thread.yield();
-            } else if (waited < LONGEST) {
+            } else if (waited < limit) {
                 LockSupport.parkNanos(NAP);
             } else {
                 return;

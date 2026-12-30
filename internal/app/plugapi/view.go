@@ -255,7 +255,10 @@ func (a *API) topOf(p *entities.Player, w *container.Window) int32 {
 	if at := w.Station.At; at != nil {
 		x.at = &Loc{W: a.locOf(p.Entity).W, X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)}
 	}
-	if x.parts = partsOf(w.Slots[:n]); x.parts != nil {
+	if _, table := tables[w.Kind]; !table { // what lies on one belongs to its window
+		x.parts = partsOf(w.Slots[:n])
+	}
+	if x.parts != nil {
 		return a.shelve(x)
 	}
 	x.window, x.key = w, content{w, n}
