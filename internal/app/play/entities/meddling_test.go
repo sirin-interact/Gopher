@@ -496,3 +496,22 @@ func TestTakenAwayWhileItsEffectsEnd(t *testing.T) {
 	b.ClearEffects(e, ByMilk)
 	equal(t, "effects that end, as others hear", x.asks, 1)
 }
+
+func TestTakenAwayWhenTheAttackerDrawsItsSword(t *testing.T) {
+	x := &intruder{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	for _, name := range []key.Key{"minecraft:fireball", "minecraft:zombie"} {
+		e, err := b.Load(nbt.NewCompound().Put("id", string(name)).Put("Pos", doubles(geom.Vec3{X: 1.5, Y: 65, Z: 0.5})))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.enter(e, b.level)
+		x.dressed = func(*entity.Entity) { b.Vanish(e) }
+		x.hurting = func(*entity.Entity) { t.Errorf("%s is hurt when it is gone", name) }
+		b.holdsNow(p, "iron_sword", 1)
+		equal(t, string(name)+": hit", b.Strike(p, e), false)
+		equal(t, string(name)+": alive", alive(e), false)
+		b.hold(p, "stone", 1)
+	}
+}
