@@ -444,7 +444,25 @@ func (l *level) growAnyTree(p pos, s state, by Player) {
 			}
 		}
 	}
-	l.growTree([]pos{p}, s, kinds.alone, by)
+	kind := kinds.alone
+	if len(kinds.buzzing) > 0 && l.flowerNear(p) {
+		kind = kinds.buzzing
+	}
+	l.growTree([]pos{p}, s, kind, by)
+}
+
+// flowerNear reports whether bees may like a tree that grows at p.
+func (l *level) flowerNear(p pos) bool {
+	for x := int32(-2); x <= 2; x++ {
+		for y := int32(-1); y <= 1; y++ {
+			for z := int32(-2); z <= 2; z++ {
+				if l.b.table.In(l.get(block.Add(p, x, y, z)), l.b.tags.Flowers) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (l *level) square(corner pos, s state) []pos {
@@ -524,6 +542,12 @@ func (l *level) growTree(places []pos, s state, features []key.Key, by Player) b
 	for i, p := range places {
 		l.world.Set(p, was[i])
 	}
+	var nests []pos
+	for _, c := range changes {
+		if l.kind(c.State).is(hive) {
+			nests = append(nests, c.Pos)
+		}
+	}
 	if !ok || !l.b.env.Listener.Growing(l.place(places[0], s), &changes, by) || l.get(places[0]) != was[0] || !l.feeds(by) {
 		return false
 	}
@@ -532,6 +556,9 @@ func (l *level) growTree(places []pos, s state, features []key.Key, by Player) b
 	}
 	for _, c := range changes {
 		l.set(c.Pos, c.State, notify)
+	}
+	for _, p := range nests {
+		l.inhabit(p)
 	}
 	return true
 }

@@ -213,6 +213,7 @@ piston_head PistonHeadBlock head hard=1.5 push=3 item=none facing:n6 short type:
 moving_piston MovingPistonBlock none hard=-1 push=3 item=none entity=piston facing:n6 type:normal/sticky
 slime_block SlimeBlock clear
 honey_block HoneyBlock thin
+bee_nest BeehiveBlock cube hard=0.3 entity=beehive facing:n4 honey_level:0-5
 tnt TntBlock cube burns=15/100 unstable
 copper_bulb CopperBulbBlock cube hard=3 measured lit powered
 crafter CrafterBlock cube hard=1.5 blast=3.5 entity=crafter measured crafting orientation:cross triggered default=orientation:north_up
@@ -691,6 +692,7 @@ grows_crops: farmland
 maintains_farmland: wheat beetroots melon_stem attached_melon_stem moving_piston oak_fence_gate
 logs: oak_log
 leaves: oak_leaves
+flowers: dandelion poppy
 prevents_nearby_leaf_decay: #logs
 walls: cobblestone_wall
 fences: oak_fence nether_brick_fence

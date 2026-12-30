@@ -3,8 +3,11 @@ package login
 import (
 	"bytes"
 	"encoding/hex"
+	"errors"
+	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -192,6 +195,57 @@ func TestTypedHost(t *testing.T) {
 	} {
 		if got := (intention{host: host, port: 25565}).typed(); got != want {
 			t.Errorf("%q: %s", host, got)
+		}
+	}
+}
+
+// The hosts and answers are those of the official 26.4.1 with allowed-connection-ids=front, back,a b.
+func TestIDOfConnection(t *testing.T) {
+	s := newServer(t, options(latest))
+	for host, opens := range map[string]bool{
+		"localhost?_id=front":                         true,
+		"localhost?_id=back":                          true,
+		"localhost?x=1&_id=front&y":                   true,
+		"localhost?_id=%66ront":                       true,
+		"localhost?_id=a%20b":                         true,
+		"localhost?_id=a+b":                           true,
+		"localhost?_o=play.example%3A25565&_id=front": true,
+		"localhost?_id=side&_id=front":                true,
+		"localhost?_id=front&_id=side":                false,
+		"localhost?_id=front&%zz=1":                   false,
+		"localhost?_id=front%2Cback":                  false,
+		"localhost?_id=FRONT":                         false,
+		"localhost?_id=side":                          false,
+		"localhost?_id=":                              false,
+		"localhost":                                   false,
+		"front@localhost":                             false,
+		"front@localhost?_id=side":                    false,
+	} {
+		d := &door{
+			opens:  func(id string) bool { return slices.Contains([]string{"front", "back", "a b"}, id) },
+			status: func(port.StatusQuery) port.StatusReply { return fullStatus },
+		}
+		for _, next := range []int32{nextStatus, nextLogin} {
+			c, done := dial(t, s, d)
+			if next == nextLogin {
+				c.version.Protocol-- // an answer says so
+			}
+			c.handshake(host, next)
+			if next == nextStatus {
+				c.queue(statusRequest, nil)
+			}
+			c.flush()
+			if opens {
+				if b, err := c.reader.Next(); err != nil || len(b) < 20 {
+					t.Errorf("%s, %d: %x, %v", host, next, b, err)
+				}
+				c.conn.Close()
+			} else if b, err := c.reader.Next(); !errors.Is(err, io.EOF) {
+				t.Errorf("%s, %d: %x, %v, want the end", host, next, b, err)
+			}
+			if session, err := receive(t, done); session != nil || !opens && err != nil {
+				t.Errorf("%s, %d: %v, %v", host, next, session, err)
+			}
 		}
 	}
 }
