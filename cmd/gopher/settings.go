@@ -44,7 +44,7 @@ func beingsOf(w *config.World, c *config.Config, dim key.Key) entities.Settings 
 	s.HangingCheck, s.BiteLeast, s.BiteMost = int32(how.HangingCheck), int32(how.FishingLeast), int32(how.FishingMost)
 	s.CrampedPlayers, s.CrampedClimbers, s.FreeVessels, s.Cylinder = w.CrampedPlayers, w.CrampedClimbers, !w.VehiclesCollide, w.Spawning.Cylinder
 	s.StrayPearls, s.WalledMerge, s.Banned, s.Hoarding = how.StrayPearls, how.ItemsMergeWalled, how.Banned, w.WholeLoot
-	s.Leniency, s.KindTraders = c.Leniency, c.KindTraders
+	s.Leniency, s.KindTraders, s.SlickBorder = c.Leniency, c.KindTraders, !how.SpidersClimbBorder
 	s.OrbGroups, s.FlyingArrows = int32(orElse(c.OrbGroups, int(entities.Usual().OrbGroups))), int32(w.FlyingArrows)
 	s.ZombiesTake, s.BonesTake, s.EggsLast, s.PiglinsShare = how.ZombiesTakeAll, how.SkeletonsTakeAll, !how.EggsAreTrampled, !how.PiglinsGuardChests
 	s.NoPatrols, s.CreativeRest, s.Breakers = !how.Patrols, how.PhantomsSpareCreative, map[key.Key]uint8{}

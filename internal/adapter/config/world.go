@@ -185,6 +185,7 @@ type Behavior struct {
 	AttacksEndSprint                bool
 	ZombiesHuntVillagers            bool
 	OnlyPlayersCollide              bool
+	SpidersClimbBorder              bool    // the one of the world
 	ShotsKeepSpeed                  bool    // projectiles get the speed of whoever shoots them
 	PearlsStay                      bool    // in the world when their player leaves, and load no land
 	LeashLength                     float64 // blocks at which one breaks
@@ -410,6 +411,7 @@ func (s *settings) behavior() Behavior {
 		AttacksEndSprint:     !s.flag("misc.disable-sprint-interruption-on-attack", false),
 		ZombiesHuntVillagers: s.flag(acts+"zombie-aggressive-towards-villager", true),
 		OnlyPlayersCollide:   s.flag("collisions.only-players-collide", false),
+		SpidersClimbBorder:   s.flag(acts+"allow-spider-world-border-climbing", true),
 		ShotsKeepSpeed:       !s.flag("misc.disable-relative-projectile-velocity", false),
 		PearlsStay:           s.flag("misc.legacy-ender-pearl-behavior", false),
 		LeashLength:          s.decimalOr("misc.max-leash-distance", byGame, 12),

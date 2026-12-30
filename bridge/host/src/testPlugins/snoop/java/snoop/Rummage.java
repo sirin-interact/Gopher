@@ -7,6 +7,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -535,6 +536,17 @@ final class Rummage {
                 .newInstance(menu.getClass().getField("containerId").get(menu), kind, title);
         invoke(SnoopPlugin.field(handle, "connection"), "send", packet);
         invoke(menu, "sendAllDataToRemote");
+    }
+
+    /** Opens a window of the official server, as libraries for menus do. */
+    static void open(Player player, ItemStack first) throws ReflectiveOperationException {
+        Object items = make("net.minecraft.world.SimpleContainer", 27);
+        invoke(items, "setItem", 0, invoke(CRAFT + "inventory.CraftItemStack", "asNMSCopy", first));
+        Class<?> maker = Class.forName("net.minecraft.world.inventory.MenuConstructor");
+        Object chest = Proxy.newProxyInstance(maker.getClassLoader(), new Class<?>[] {maker}, (proxy, method, arguments) ->
+                invoke("net.minecraft.world.inventory.ChestMenu", "threeRows", arguments[0], arguments[1], items));
+        Object title = invoke(CRAFT + "util.CraftChatMessage", "fromStringOrNull", "Treasure");
+        invoke(invoke(player, "getHandle"), "openMenu", make("net.minecraft.world.SimpleMenuProvider", chest, title));
     }
 
     /** Makes a map under a number of its own and hands it to the player. */

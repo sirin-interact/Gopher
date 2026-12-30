@@ -21,6 +21,7 @@ type level struct {
 	b     *Blocks
 	world *world.World
 	space *entity.Space // for the entities blocks move
+	ends  entity.Border
 
 	settings Settings
 	paces    []float32 // share of the random ticks that a block gets, by block; nil when all get theirs
@@ -135,6 +136,13 @@ func (l *level) air(p pos) bool { return l.b.table.Any(l.get(p), registry.Air) }
 
 func (l *level) inside(p pos) bool {
 	return p.Y >= l.Dim.MinY && p.Y < l.Dim.MinY+l.Dim.Height()
+}
+
+// findEnds takes down where the level ends in this tick. Block entities rest beyond it, everything else goes on there.
+func (l *level) findEnds() {
+	if e := &l.ends; l.b.env.Edges != nil {
+		e.West, e.North, e.East, e.South = l.b.env.Edges(l.Level)
+	}
 }
 
 func (l *level) place(p pos, s state) Place { return Place{Level: l.Level, Pos: p, State: s} }

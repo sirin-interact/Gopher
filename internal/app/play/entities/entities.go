@@ -225,6 +225,7 @@ type room struct {
 	sites.Site
 	ents     *entity.Index
 	space    *entity.Space
+	ends     entity.Border
 	players  []*Player
 	humans   []human // those of them whom beings notice, in this tick
 	set      Settings
@@ -364,8 +365,8 @@ func (s *Entities) Rename(e *entity.Entity) { e.UUID = s.newUUID() }
 
 // AddLevel gives l its entity store. The engine must know the level already.
 func (s *Entities) AddLevel(l *tick.Level) {
-	r := &room{Site: sites.Site{Level: l, Data: s.data}, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type)}
-	r.ents.Common, r.space.Beings = s.known.player, r.ents
+	r := &room{Site: sites.Site{Level: l, Data: s.data}, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type), ends: entity.NoBorder}
+	r.ents.Common, r.space.Beings, r.space.Border = s.known.player, r.ents, &r.ends
 	r.settle(s, s.settingsOf(l))
 	l.Ents = r.ents
 	for len(s.rooms) <= int(l.Index) {
@@ -414,6 +415,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.SetRule(tick.RemoveEntity, tick.Rule{Commit: s.commitRemoval})
 	e.SetRule(tick.SpawnEntity, tick.Rule{Commit: s.commitSpawn})
 	e.AddSerial(system{"hearers", func(*tick.Tick) { s.hears = s.env.Listener.Wants() }})
+	e.AddSerial(system{"borders", s.findEnds})
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(spawning{s}))
 	e.AddParallel(tick.Entities, tick.RestingWorkers(motion{s}))
 	e.AddCommit(tick.Entities, turns{s})

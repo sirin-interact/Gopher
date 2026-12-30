@@ -187,6 +187,7 @@ func (s *scene) run(ticks int) {
 		t := &tick.Tick{Number: s.ticks, Levels: []*tick.Level{s.l.Level}}
 		s.l.world.Time++
 		s.b.hot = s.b.env.Listener.Wants()
+		s.b.each((*level).findEnds)
 		s.b.runBlockTicks(t)
 		s.b.runFluidTicks(t)
 		s.b.advanceDigging(t)

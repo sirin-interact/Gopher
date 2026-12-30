@@ -520,7 +520,7 @@ func (w *worker) suits(d *dice, kind registry.ID, at geom.BlockPos, far float64)
 	s, r := w.s, w.room
 	info := &s.data.Entities[kind]
 	about, k := &r.groups[info.Category], s.kinds[kind]
-	if !info.SpawnsFar && far > sq(about.Vanish) || !s.roomy(r, kind, at) || r.difficulty == peaceful && !about.Friendly && (k == nil || !k.gentle) {
+	if !r.ends.Holds(at) || !info.SpawnsFar && far > sq(about.Vanish) || !s.roomy(r, kind, at) || r.difficulty == peaceful && !about.Friendly && (k == nil || !k.gentle) {
 		return false
 	}
 	switch {

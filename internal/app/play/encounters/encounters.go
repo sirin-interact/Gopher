@@ -261,6 +261,7 @@ func (s *Service) AddLevel(l *tick.Level, f Files) {
 		skulls: flock[flight]{kind: k.skull}, balls: flock[flight]{kind: k.fireball}, villagers: flock[struct{}]{kind: k.villager},
 	}
 	x.space.Beings = x.ents
+	x.space.Border = s.env.Entities().Border(l)
 	for len(s.lands) <= int(l.Index) {
 		s.lands = append(s.lands, nil)
 	}

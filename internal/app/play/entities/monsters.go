@@ -167,7 +167,7 @@ func stubborn(t *thought) bool {
 }
 
 func clings(t *thought) {
-	touching := t.m.ground.X || t.m.ground.Z
+	touching := (t.m.ground.X || t.m.ground.Z) && !(t.w.room.set.SlickBorder && t.w.room.ends.Touches(t.b.Box()))
 	if touching != t.m.clings {
 		t.m.clings = touching
 		t.plan(deed{do: climbs})

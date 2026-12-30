@@ -39,7 +39,7 @@ func (s *Entities) phantomsCome(r *room) {
 		at.Y += phantomsLow + s.rand.Int32N(phantomsHigh-phantomsLow+1)
 		at.Z += s.rand.Int32N(2*phantomsSide+1) - phantomsSide
 		spot := middle(at)
-		if !s.active(r, at.Chunk()) || s.wetAt(r.Blocks, spot) || !r.space.Free(s.sizeOf(kind).At(spot), entity.Stance{}) {
+		if !r.ends.Holds(at) || !s.active(r, at.Chunk()) || s.wetAt(r.Blocks, spot) || !r.space.Free(s.sizeOf(kind).At(spot), entity.Stance{}) {
 			continue
 		}
 		for range 1 + s.rand.Int32N(int32(r.difficulty)+1) {

@@ -145,7 +145,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 	}{
 		{"server.properties", "", unsupported.properties, 3},
 		{"global", "", unsupported.global, 7},
-		{"world", "", unsupported.world, 41},
+		{"world", "", unsupported.world, 40},
 		{"spigot", "world-settings.default.", unsupported.spigotWorld, 4},
 	} {
 		n := 0

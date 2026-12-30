@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/ring"
@@ -462,6 +463,38 @@ func TestPluginsHangUp(t *testing.T) {
 	p.want("banned")
 	if _, err := p.reader.Next(); err != io.EOF {
 		t.Errorf("the client got %v", err)
+	}
+}
+
+type pipe struct{ net.Conn }
+
+func (p pipe) CloseWrite() error { return p.Close() }
+
+// TestSlowAnswer: plugins may take almost as long for a new connection as its client waits.
+func TestSlowAnswer(t *testing.T) {
+	for _, slow := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			h, begin := newHub(t), time.Now()
+			h.Attach(func(method uint16, connection uint32, _ []byte) bool {
+				if method == ring.PacketOpen && !slow {
+					time.AfterFunc(20*time.Second, func() { h.Receive(ring.PacketAnswer, connection, []byte{0}) })
+				}
+				return true
+			})
+			client, accepted := net.Pipe()
+			c, err := h.Accept(t.Context(), pipe{accepted}, netip.AddrPort{})
+			client.Close()
+			if slow != errors.Is(err, errNoAnswer) || slow != (c == nil) {
+				t.Errorf("slow %v: got %v, %v", slow, c, err)
+			}
+			if took := time.Since(begin); took >= 30*time.Second {
+				t.Errorf("waited %v, longer than a client", took)
+			}
+			h.Detach()
+			if c != nil {
+				c.Close()
+			}
+		})
 	}
 }
 
