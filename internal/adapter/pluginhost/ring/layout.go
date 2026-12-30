@@ -11,7 +11,7 @@ import (
 
 const (
 	Magic   = 0x3142524548504f47 // "GOPHERB1"
-	Version = 4
+	Version = 5
 
 	OffMagic    = 0x00
 	OffVersion  = 0x08
