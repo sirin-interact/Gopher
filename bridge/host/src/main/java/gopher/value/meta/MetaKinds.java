@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import org.bukkit.inventory.meta.BlockStateMeta;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.SkullMeta;
 
 /** What the special kinds of meta add: their methods and the components that belong to them alone. */
 final class MetaKinds {
@@ -73,6 +74,11 @@ final class MetaKinds {
     static List<Class<? extends ItemMeta>> interfacesOf(Class<? extends ItemMeta> type) {
         return FORMER.get(type.getSimpleName()) instanceof Class<? extends ItemMeta> former
                 ? List.of(type, former) : List.of(type);
+    }
+
+    /** Builders of heads fail when this one is missing, although they set the profile through the API. */
+    static String[] fieldsOf(Class<? extends ItemMeta> type) {
+        return type == SkullMeta.class ? new String[] {"profile"} : new String[0];
     }
 
     static List<String> componentsOf(String kind) {

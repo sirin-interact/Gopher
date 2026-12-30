@@ -6,6 +6,8 @@ import static gopher.nms.Official.create;
 import static gopher.nms.Official.type;
 
 import gopher.live.world.Effects;
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -19,6 +21,7 @@ import org.bukkit.Sound;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Biome;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.damage.DamageType;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.SpawnCategory;
@@ -66,6 +69,10 @@ public final class Constants {
     /** Plugins ask for the biome of every place on a map. */
     public static Object holderOf(Biome biome) {
         return BIOMES.computeIfAbsent(biome, ignored -> holder("BIOME", biome.key()));
+    }
+
+    static DamageType damageType(Object holder) {
+        return RegistryAccess.registryAccess().getRegistry(RegistryKey.DAMAGE_TYPE).get(keyOf(holder));
     }
 
     public static Object holderOf(Enchantment enchantment) {

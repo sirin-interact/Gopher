@@ -3,6 +3,7 @@ package plugapi
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -318,12 +319,12 @@ func (o ops) EntityAttribute(id, attribute int32) (*AttrState, error) {
 		return nil, err
 	}
 	usual, has := o.api.data.Entities[e.Type].Attributes[x]
-	if !has {
-		return nil, nil
-	}
 	l := entities.LivingOf(e)
-	if l == nil {
+	if l == nil && has {
 		return &AttrState{Base: usual, Value: usual}, nil
+	}
+	if l == nil || !l.Has(x) {
+		return nil, nil
 	}
 	s := &AttrState{Base: l.Base(x), Value: l.Value(x)}
 	for _, m := range l.Modifiers(x) {
@@ -332,6 +333,7 @@ func (o ops) EntityAttribute(id, attribute int32) (*AttrState, error) {
 	return s, nil
 }
 
+// EntitySetAttribute gives an entity an attribute if it has none. No number is the usual base.
 func (o ops) EntitySetAttribute(id, attribute int32, base float64) error {
 	_, l, err := o.api.living(id)
 	if err != nil {
@@ -341,10 +343,12 @@ func (o ops) EntitySetAttribute(id, attribute int32, base float64) error {
 	if err != nil {
 		return err
 	}
-	if !finite(base) {
+	if math.IsInf(base, 0) {
 		return ErrArgument
 	}
-	l.SetBase(x, base)
+	if l.Register(x); !math.IsNaN(base) {
+		l.SetBase(x, base)
+	}
 	return nil
 }
 
