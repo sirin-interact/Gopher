@@ -43,8 +43,25 @@ final class Wire {
 
     private Wire() {}
 
+    /** The event is about somebody whom a handler of an earlier one has sent away, so that there is nothing to tell. */
+    static final class Gone extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        private Gone(int id) {
+            super(id + " is gone", null, false, false);
+        }
+    }
+
+    private static Entity present(int id) {
+        Entity entity = Live.entities().byId(id);
+        if (entity == null && id >= 0) {
+            throw new Gone(id);
+        }
+        return entity;
+    }
+
     static HostPlayer player(int id) {
-        if (Live.entities().byId(id) instanceof HostPlayer player) {
+        if (present(id) instanceof HostPlayer player) {
             return player;
         }
         throw new IllegalStateException("the core named an unknown player " + id);
@@ -52,7 +69,7 @@ final class Wire {
 
     /** An entity that has to exist while the event runs. */
     static <T> T entity(int id, Class<T> type) {
-        Entity entity = Live.entities().byId(id);
+        Entity entity = present(id);
         if (!type.isInstance(entity)) {
             throw new IllegalStateException("the core named " + entity + " where a " + type.getSimpleName() + " belongs");
         }

@@ -158,6 +158,23 @@ final class EventChecks {
     }
 
     /** Every event of the schema becomes one of the API, whose methods all answer. */
+    /** A handler has kicked somebody whom the core had still something to say about. */
+    public static void eventsAboutThoseWhoHaveGoneAreSkipped() {
+        Player henry = LiveChecks.player("Henry");
+        int id = henry.getEntityId();
+        List<String> heard = new ArrayList<>();
+        Runnable event = () -> core.fire(Events.PlayerChangedWorld.NUMBER, out -> {
+            out.i32(id);
+            out.i32(0);
+        });
+        listening(changed -> heard.add(changed.getEventName()), () -> {
+            event.run();
+            core.quit(id);
+            event.run();
+        });
+        same(1L, heard.stream().filter("PlayerChangedWorldEvent"::equals).count());
+    }
+
     public static void everyEventArrives() throws IOException {
         core.sendEverything(true);
         Set<String> failed = new TreeSet<>();

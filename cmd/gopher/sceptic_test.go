@@ -24,7 +24,9 @@ func TestSceptic(t *testing.T) {
 	}
 }
 
-func testSceptic(t *testing.T, version string) {
+// sceptical is a flat server with that plugin.
+func sceptical(t *testing.T, version string) *running {
+	t.Helper()
 	jar := filepath.Join(filepath.Dir(hostProgram()), "..", "testPlugins", "sceptic.jar")
 	if _, err := os.Stat(jar); hostProgram() == "" || err != nil {
 		t.Skip("the test plugins are not built")
@@ -43,6 +45,59 @@ func testSceptic(t *testing.T, version string) {
 	for _, line := range []string{"gamerule spawn_mobs false", "gamerule immediate_respawn true", "setworldspawn 0 -60 0"} {
 		r.command("minecraft:" + line)
 	}
+	return r
+}
+
+// dismiss ends the server, which must neither have complained nor still hold somebody who has gone.
+func (r *running) dismiss() {
+	r.Helper()
+	r.command("sceptic weigh")
+	r.expect(regexp.MustCompile(`(?m)^.*The plugin host needs.*$`), startLimit)
+	r.command("stop")
+	r.wantEnd(exitOK)
+	for line := range strings.Lines(r.output()) {
+		switch {
+		case strings.Contains(line, "that have gone") && !strings.Contains(line, " 0 are left"), strings.Contains(line, " ERROR]"), strings.Contains(line, "panic"),
+			strings.Contains(line, "Could not pass event"), strings.HasPrefix(line, "\tat "):
+			r.Errorf("the server said %.900s", line)
+		case strings.Contains(line, "The sceptic did"), strings.Contains(line, "that have gone"), strings.Contains(line, "The plugin host needs"):
+			r.Logf("%s", line)
+		}
+	}
+}
+
+// TestNobodyStays: the plugin host must forget players and beings that have gone, whatever plugins have done with them. GOPHER_GUESTS and
+// GOPHER_HERD are how many come and go.
+func TestNobodyStays(t *testing.T) {
+	for _, version := range endVersions() {
+		t.Run(version, func(t *testing.T) {
+			r := sceptical(t, version)
+			guests, _ := strconv.Atoi(cmp.Or(os.Getenv("GOPHER_GUESTS"), "30"))
+			herd, _ := strconv.Atoi(cmp.Or(os.Getenv("GOPHER_HERD"), "20000"))
+			r.command("sceptic welcome")
+			var crowd sync.WaitGroup
+			for i := range 5 {
+				crowd.Go(func() {
+					for n := i; n < guests; n += 5 {
+						b, err := r.dial(client.Options{Name: fmt.Sprint("Guest", n%1000), View: 2})
+						if err != nil {
+							t.Errorf("guest %d: %v", n, err)
+							return
+						}
+						b.Close()
+					}
+				})
+			}
+			crowd.Wait()
+			r.command(fmt.Sprint("sceptic herd ", herd))
+			r.expect(regexp.MustCompile(`The herd has gone`), startLimit+time.Duration(herd)*time.Millisecond)
+			r.dismiss()
+		})
+	}
+}
+
+func testSceptic(t *testing.T, version string) {
+	r := sceptical(t, version)
 	alice := r.join(client.Options{Name: "Alice", View: 4})
 	for _, step := range [][2]string{{"arena", "The arena is closed"}, {"command", "The command is seen"}, {"follow", "The official ones follow"}, {"window", "The window is"}} {
 		r.command("sceptic " + step[0] + " Alice")
@@ -107,18 +162,5 @@ func testSceptic(t *testing.T, version string) {
 	for _, name := range []string{"Bot0", "Bot1", "Bot2"} {
 		r.command("minecraft:kick " + name)
 	}
-	r.command("sceptic weigh")
-	r.expect(regexp.MustCompile(`(?m)^.*The plugin host needs.*$`), startLimit)
-	r.command("stop")
-	r.wantEnd(exitOK)
-	for line := range strings.Lines(r.output()) {
-		if strings.Contains(line, "The sceptic did") || strings.Contains(line, "that have gone") || strings.Contains(line, "The plugin host needs") {
-			t.Logf("%s", line)
-			if strings.Contains(line, "that have gone") && !strings.Contains(line, " 0 are left") {
-				t.Error("the plugin host keeps them")
-			}
-		} else if strings.Contains(line, " ERROR]") || strings.Contains(line, "panic") || strings.Contains(line, "Could not pass event") || strings.HasPrefix(line, "\tat ") {
-			t.Errorf("the server said %.900s", line)
-		}
-	}
+	r.dismiss()
 }

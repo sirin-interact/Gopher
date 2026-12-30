@@ -16,6 +16,7 @@ import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -28,8 +29,13 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.block.Block;
 import org.bukkit.block.Container;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.damage.DamageSource;
+import org.bukkit.damage.DamageType;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
@@ -38,7 +44,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityRemoveEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
@@ -48,10 +56,13 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.scoreboard.Criteria;
+import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.util.Vector;
 
 /** Does this and that, also in the middle of events and on other threads, and asks the core after each deed whether the server remembers what is true. */
@@ -97,6 +108,8 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
     private String only = "";
     /** Nobody can do anything in there while its entities leave. */
     private World closing;
+    /** Whether plugins do much with everybody who comes. */
+    private boolean welcome;
     private int depth;
     private int odds;
     private int done;
@@ -137,6 +150,7 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
             case "beside" -> beside(Integer.parseInt(arguments[1]));
             case "herd" -> herd(Integer.parseInt(arguments[1]));
             case "weigh" -> weigh();
+            case "welcome" -> welcome = true;
             default -> {
                 left = Integer.parseInt(arguments[0]);
                 odds = Integer.parseInt(arguments[1]);
@@ -227,6 +241,26 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         Insides.resize(player, 0, 3);
         expect("The item after an official change", player.getInventory().getItem(0), new ItemStack(Material.STICK, 3));
         getLogger().info("The command is seen");
+    }
+
+    /** What many plugins do with a player at once. All of it has to end with him. */
+    private void greet(Player player) {
+        Insides.carried(player, 0);
+        Insides.level(player);
+        player.setMetadata("sceptic", new FixedMetadataValue(this, player));
+        player.addAttachment(this, "sceptic.guest", true);
+        BossBar bar = Bukkit.createBossBar("Welcome", BarColor.RED, BarStyle.SOLID);
+        bar.addPlayer(player);
+        player.showBossBar(net.kyori.adventure.bossbar.BossBar.bossBar(Component.text("Hello"), 1,
+                net.kyori.adventure.bossbar.BossBar.Color.BLUE, net.kyori.adventure.bossbar.BossBar.Overlay.PROGRESS));
+        Scoreboard board = Bukkit.getScoreboardManager().getNewScoreboard();
+        board.registerNewObjective("guest", Criteria.DUMMY, Component.text("Guest")).getScore(player.getName()).setScore(1);
+        player.setScoreboard(board);
+        Bukkit.getOnlinePlayers().forEach(other -> other.hidePlayer(this, player));
+        player.getScheduler().runAtFixedRate(this, task -> { }, null, 1, 20);
+        player.setLastDamageCause(new EntityDamageEvent(player, EntityDamageEvent.DamageCause.CUSTOM, DamageSource.builder(DamageType.GENERIC).build(), 1.0));
+        player.openInventory(Bukkit.createInventory(player, 27));
+        Insides.invoke(player.getOpenInventory(), "getHandle");
     }
 
     /** Lets beings come and go, a thousand in each tick. */
@@ -730,6 +764,9 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         those.add(player());
         those.add(being());
         those.removeIf(Objects::isNull);
+        if (random.nextInt(3) == 0) { // who looks at everybody may get answers about others along with them
+            those.addAll(Bukkit.getOnlinePlayers());
+        }
         World world = world();
         List<Block> blocks = List.of(block(), block(), block());
         attempt("look before", () -> look(those, world, blocks));
@@ -757,6 +794,7 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
 
     private void hear(Event event) {
         switch (event) {
+            case PlayerJoinEvent join when welcome -> greet(join.getPlayer());
             case PlayerQuitEvent quit -> remember(quit.getPlayer());
             case WorldUnloadEvent unload -> remember(unload.getWorld());
             case EntityRemoveEvent removal when !(removal.getEntity() instanceof Player) && odds > 0 -> remember(removal.getEntity());
