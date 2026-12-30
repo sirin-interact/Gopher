@@ -249,6 +249,7 @@ public final class Constants {
         return EquipmentSlotGroup.getByName((String) call(official, "getSerializedName"));
     }
 
+    /** Null for those that a plugin has made for itself. */
     public static Biome biome(Object holder) {
         return RegistryAccess.registryAccess().getRegistry(RegistryKey.BIOME).get(keyOf(holder));
     }

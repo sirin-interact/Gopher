@@ -136,7 +136,11 @@ LevelChunk getChunkAtIfLoadedImmediately(int, int) = LevelChunks.loaded
 java.util.concurrent.CompletableFuture getChunkFuture(int, int, net.minecraft.world.level.chunk.status.ChunkStatus, boolean) = LevelChunks.later
 void blockChanged(net.minecraft.core.BlockPos) = LevelChunks.show
 
+in org.bukkit.craftbukkit.generator.CraftLimitedRegion
+net.minecraft.world.level.WorldGenLevel getHandle() = LandAccess.of
+
 in ChunkAccess
+java.lang.Object lentLand
 int locX
 int locZ
 void setBiome(int, int, int, net.minecraft.core.Holder) = LevelChunks.setBiome
@@ -477,6 +481,15 @@ net.minecraft.world.level.block.state.BlockState getHandle() = Handles.blockStat
 net.minecraft.core.BlockPos getPosition() = Spots.position
 
 parent gopher.live.world.state.HostBlockState org.bukkit.craftbukkit.block.CraftBlockState
+
+abstract org.bukkit.craftbukkit.block.CraftBlockEntityState extends gopher.live.world.state.HostBlockState
+net.minecraft.world.level.block.entity.BlockEntity getTileEntity() = TileAccess.ofState
+net.minecraft.world.level.block.entity.BlockEntity getBlockEntity() = TileAccess.ofState
+net.minecraft.world.level.block.entity.BlockEntity getSnapshot() = TileAccess.ofCopy
+net.minecraft.nbt.CompoundTag getSnapshotNBT() = TileAccess.tagOfCopy
+void loadData(net.minecraft.nbt.CompoundTag) = TileAccess.loadCopy
+
+parent gopher.live.world.state.HostTileState org.bukkit.craftbukkit.block.CraftBlockEntityState
 
 in org.bukkit.craftbukkit.block.CraftBlock
 net.minecraft.core.BlockPos getPosition() = Handles.position

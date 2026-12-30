@@ -90,7 +90,7 @@ public final class LevelAccess {
     }
 
     public static Object blockStateIfLoaded(Object level, Object position) {
-        boolean known = !(get(level, "bukkitWorld") instanceof World) || isLoaded(level, position);
+        boolean known = !type("world.level.Level").isInstance(level) || isLoaded(level, position);
         return known ? call(level, "getBlockState", position) : null;
     }
 

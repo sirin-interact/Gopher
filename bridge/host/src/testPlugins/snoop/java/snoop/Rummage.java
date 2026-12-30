@@ -9,6 +9,7 @@ import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -21,6 +22,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.World;
+import org.bukkit.WorldCreator;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
@@ -29,6 +31,10 @@ import org.bukkit.block.Container;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
+import org.bukkit.generator.BlockPopulator;
+import org.bukkit.generator.ChunkGenerator;
+import org.bukkit.generator.LimitedRegion;
+import org.bukkit.generator.WorldInfo;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MenuType;
@@ -104,6 +110,59 @@ final class Rummage {
         note();
         additions(chest);
         heads();
+        copies(chest);
+        land();
+    }
+
+    /** What a copy of a chest has inside, in both forms. */
+    private void copies(Block chest) throws ReflectiveOperationException {
+        Container copy = (Container) chest.getState();
+        expect("Whether the copy holds something", true, Class.forName(CRAFT + "block.CraftBlockEntityState").isInstance(copy));
+        invoke(invoke(copy, "getSnapshot"), "setItem", 7, invoke(CRAFT + "inventory.CraftItemStack", "asNMSCopy", new ItemStack(Material.APPLE, 2)));
+        expect("What the chest has so far", true, ((Container) chest.getState()).getInventory().getItem(7) == null);
+        copy.update();
+        expect("What is in the chest now", new ItemStack(Material.APPLE, 2), ((Container) chest.getState()).getInventory().getItem(7));
+        expect("Whether a stone holds something", false, Class.forName(CRAFT + "block.CraftBlockEntityState").isInstance(
+                chest.getRelative(0, -1, 0).getState()));
+    }
+
+    /** Populators may work with the level and the chunks behind the region. */
+    private void land() {
+        World dug = new WorldCreator("dug").generator(new ChunkGenerator() {
+            @Override
+            public List<BlockPopulator> getDefaultPopulators(World world) {
+                return List.of(new BlockPopulator() {
+                    @Override
+                    public void populate(WorldInfo world, Random random, int x, int z, LimitedRegion region) {
+                        try {
+                            dig(region, x, z);
+                        } catch (ReflectiveOperationException e) {
+                            throw new IllegalStateException(e);
+                        }
+                    }
+                });
+            }
+        }).createWorld();
+        expect("The deep block", Material.STONE, dug.getBlockAt(3, 5, 3).getType());
+        expect("The biome of the land", Biome.DESERT, dug.getBlockAt(5, 9, 5).getBiome());
+        expect("The chest in the land", new ItemStack(Material.APPLE, 2),
+                ((Container) dug.getBlockAt(4, 5, 4).getState()).getInventory().getItem(1));
+        Bukkit.unloadWorld(dug, false);
+    }
+
+    private static void dig(LimitedRegion region, int x, int z) throws ReflectiveOperationException {
+        Object level = invoke(region, "getHandle");
+        Class<?> places = Class.forName("net.minecraft.core.BlockPos");
+        Object deep = places.getConstructor(int.class, int.class, int.class).newInstance((x << 4) + 3, 5, (z << 4) + 3);
+        invoke(level, "setBlock", deep, invoke(Material.STONE.createBlockData(), "getState"), 2);
+        Object chunk = invoke(level, "getChunk", x, z);
+        Object place = places.getConstructor(int.class, int.class, int.class).newInstance((x << 4) + 4, 5, (z << 4) + 4);
+        invoke(chunk, "setBlockState", place, invoke(Material.CHEST.createBlockData(), "getState"), 0);
+        invoke(invoke(chunk, "getBlockEntity", place), "setItem", 1,
+                invoke(CRAFT + "inventory.CraftItemStack", "asNMSCopy", new ItemStack(Material.APPLE, 2)));
+        for (int i = 0; i < 16; i++) {
+            invoke(chunk, "setBiome", i & 3, 2, i >> 2, invoke(CRAFT + "block.CraftBiome", "bukkitToMinecraftHolder", Biome.DESERT));
+        }
     }
 
     /** Members that the official classes lack, but not those of a real server. */
