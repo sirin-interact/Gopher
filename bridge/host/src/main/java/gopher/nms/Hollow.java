@@ -278,7 +278,9 @@ final class Hollow {
      * yet, so it gets one later. The network thread may wait for this lock, so nobody may wait for that thread inside.
      */
     Object playerOf(HostPlayer player) {
-        Object connection = connections.connectionOf(player.getUniqueId());
+        UUID id = player.getUniqueId();
+        boolean plays = Live.players().byUuid(id) == player; // the same account may be in the game while it logs in once more
+        Object connection = plays ? connections.connectionOf(id) : null;
         synchronized (this) {
             Object handle = player.official();
             if (handle == null) {

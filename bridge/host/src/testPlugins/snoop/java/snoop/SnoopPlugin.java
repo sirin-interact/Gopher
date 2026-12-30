@@ -31,6 +31,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
@@ -130,11 +131,34 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
     }
 
     @EventHandler
-    void left(PlayerQuitEvent event) {
+    void kicked(PlayerKickEvent event) throws ReflectiveOperationException {
+        Channel channel = channel(event.getPlayer());
+        if (!channel.isOpen() || channel.pipeline().get("snoop") == null) {
+            getLogger().warning("The connection of " + event.getPlayer().getName() + " is gone before he is kicked");
+        }
+    }
+
+    /** Many plugins take their handler back here if it is still there, so it must not go at the same time. */
+    @EventHandler
+    void left(PlayerQuitEvent event) throws Exception {
         Player player = event.getPlayer();
+        Channel channel = channel(player);
+        boolean open = channel.isOpen();
+        if (!open && event.getReason() == PlayerQuitEvent.QuitReason.KICKED) {
+            getLogger().warning("The connection of " + player.getName() + " is gone before he has left");
+        }
+        for (int round = 0; round < 2; round++) {
+            if (channel.isOpen() != open || (channel.pipeline().get("snoop") != null) != open) {
+                getLogger().warning(player.getName() + " leaves while his handlers go: " + open + " " + channel.pipeline().names());
+            }
+            Thread.sleep(30);
+        }
         Bukkit.getScheduler().runTaskLaterAsynchronously(this, () -> {
             try {
-                getLogger().info("Remembers " + field(handle(player), "gameProfile"));
+                if (channel(player) != channel || channel.isOpen()) {
+                    getLogger().warning("The connection of " + player.getName() + " is still open");
+                }
+                getLogger().info("Remembers " + player.getName() + ", who is " + field(handle(player), "gameProfile"));
             } catch (Throwable e) {
                 getLogger().warning("Forgot " + player.getName() + ": " + e);
             }

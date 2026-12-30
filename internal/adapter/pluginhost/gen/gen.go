@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x2ed6a2f997e0fa3c
+const Schema uint64 = 0xe1929ccf69c6fe37
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -4942,11 +4942,13 @@ func (c Client) PlayerAdded(info plugapi.PlayerInfo) error {
 	return c.T.Note(CallPlayerAdded)
 }
 
-func (c Client) EntityGone(id int32, why plugapi.Why, last plugapi.EntityInfo) error {
+func (c Client) EntityGone(id int32, why plugapi.Why, last plugapi.EntityInfo, health float64, maxHealth float64) error {
 	res := c.T.Begin()
 	res.I32(id)
 	writeWhy(res, why)
 	writeEntityInfo(res, last)
+	res.F64(health)
+	res.F64(maxHealth)
 	return c.T.Note(CallEntityGone)
 }
 

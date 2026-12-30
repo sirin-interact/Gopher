@@ -417,6 +417,12 @@ func testSnooping(t *testing.T, version string) {
 		b.Close()
 	}
 	e.says("Nobody is stuck")
+	first, _ := e.enter("Carl")
+	carl, _ := e.enter("Carl") // instead of the first
+	<-first.Done()
+	e.command("kick Carl")
+	<-carl.Done()
+	e.says("Remembers Carl")
 	if complaint := regexp.MustCompile(`(?:WARN|ERROR)\]: \[SnoopPlugin\].*`).FindString(e.output()); complaint != "" {
 		t.Error(complaint)
 	}
@@ -541,6 +547,7 @@ func tryHiddenOres(e *insider) {
 	hole := geom.BlockPos{X: from.X, Y: from.Y + 4, Z: from.Z + 4}
 	e.command("gamemode creative Alice")
 	e.says("Creative Mode")
+	e.alice.seesBlock(hole, "minecraft:stone") // the plugin takes a while for what she gets
 	e.alice.must("dig", e.alice.Dig(soon(e.T), hole, geom.West))
 	hole.X++
 	carl.seesBlock(hole, ore)
