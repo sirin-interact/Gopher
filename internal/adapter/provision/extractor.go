@@ -24,8 +24,9 @@ const (
 	extractorTimeout = 10 * time.Minute
 	extractorMemory  = "-Xmx384m"
 	logTailLines     = 12
-	// bundlerRevision changes when writeDatapack starts to produce other bytes from the same input.
-	bundlerRevision = 2
+	// bundlerRevision changes when writeDatapack starts to produce other bytes from the same input. Packs without version.json
+	// are still good, because only a command asks for it.
+	bundlerRevision = 1
 )
 
 //go:embed gen/classes
