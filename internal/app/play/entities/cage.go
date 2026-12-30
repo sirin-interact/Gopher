@@ -2,6 +2,7 @@ package entities
 
 import (
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/cage"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -84,7 +85,11 @@ func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.
 		return nil, false
 	}
 	c.Refused = false
-	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.poof})
+	if c.Why != FromCage {
+		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.poof})
+	} else if _, ok := e.Logic.(*Mob); ok {
+		s.emit(e, "SILVERFISH_MERGE_ANIM") // the same number tells clients of what comes out of a spawner
+	}
 	return e, false
 }
 
@@ -138,4 +143,38 @@ func lightFits(rules *nbt.Compound, name string, light uint8) bool {
 		least, most = int32(low), int32(high)
 	}
 	return int32(light) >= least && int32(light) <= most
+}
+
+// runCage lets the spawner in a minecart do its work.
+func (s *Entities) runCage(l *tick.Level, e *entity.Entity, x *Cart) {
+	c, at := x.cage, blockAt(e.Body.Pos)
+	if !s.watched(l, e.Body.Pos, float64(c.Players)) || !s.rule(l, "minecraft:spawner_blocks_work") {
+		return
+	}
+	c.Run(1, s.rand, func(being, rules *nbt.Compound) cage.Birth {
+		what := Caged{Being: being, Rules: rules, Reach: c.Reach, Crowd: c.Crowd, Why: FromCage}
+		born, crowded := s.Uncage(l, at, &what)
+		switch {
+		case !alive(e) || s.Level(e) != l || x.cage != c:
+			return cage.Gone
+		case what.Refused:
+			return cage.Refused
+		case crowded:
+			return cage.Crowded
+		case born == nil:
+			return cage.NoRoom
+		}
+		s.happen(l, at, "PARTICLES_MOBBLOCK_SPAWN", 0)
+		return cage.Born
+	}, func() { s.emit(e, "JUMP") }) // the same number tells clients that a cart starts to wait again
+}
+
+// watched reports whether a player is within some blocks of a place.
+func (s *Entities) watched(l *tick.Level, at geom.Vec3, blocks float64) bool {
+	for _, p := range s.rooms[l.Index].players {
+		if p.Mode != Spectator && between(p.Body.Pos, at) < blocks*blocks {
+			return true
+		}
+	}
+	return false
 }

@@ -254,6 +254,8 @@ func loose(e *entity.Entity) (now, next *drift) {
 		return &x.drift, &x.next.drift
 	case *Bobber:
 		return &x.drift, &x.drift
+	case vessel:
+		return &x.hull().drift, &x.hull().drift
 	}
 	return nil, nil
 }
