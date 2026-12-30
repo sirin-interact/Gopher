@@ -9,6 +9,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -846,6 +847,7 @@ final class Rummage {
         proposals(source);
         settings(invoke(player.getServer(), "getServer"));
         expect("The entity", player, invoke(handle, "getBukkitEntity"));
+        expect("Whether the class of players says itself what it is", true, Arrays.asList(player.getClass().getInterfaces()).contains(Player.class));
         expect("The entity behind the official one", player, invoke(CRAFT + "entity.CraftEntity", "getEntity", player.getServer(), handle));
         long ways = Stream.of(player.getServer().getClass().getMethods()).filter(method -> method.getName().equals("getServer")).count();
         expect("The ways to the official server", 1L, ways);
