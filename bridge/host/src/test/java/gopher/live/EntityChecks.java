@@ -257,6 +257,28 @@ final class EntityChecks {
         same(Rabbit.Type.THE_KILLER_BUNNY, rabbit.getRabbitType());
     }
 
+    public static void arrowsAndStingersHaveSeparateCooldowns() {
+        Cow cow = world().spawn(place(), Cow.class);
+        for (LivingEntity who : List.<LivingEntity>of(player("Alice"), cow)) {
+            who.setArrowsInBody(2, false);
+            who.setBeeStingersInBody(3);
+            who.setArrowCooldown(4);
+            who.setBeeStingerCooldown(6);
+            fails(IllegalArgumentException.class, () -> who.setBeeStingersInBody(-1));
+            fails(IllegalArgumentException.class, () -> who.setArrowCooldown(-1));
+            fails(IllegalArgumentException.class, () -> who.setBeeStingerCooldown(-1));
+            same(2, who.getArrowsInBody());
+            same(3, who.getBeeStingersInBody());
+            who.setArrowsInBody(0, false);
+            who.setBeeStingersInBody(0);
+            same(4, who.getArrowCooldown());
+            same(6, who.getBeeStingerCooldown());
+            who.setArrowCooldown(0);
+            who.setBeeStingerCooldown(0);
+        }
+        cow.remove();
+    }
+
     public static void jumpingIsIndependentOfInput() {
         Player alice = player("Alice");
         var keys = alice.getCurrentInput();

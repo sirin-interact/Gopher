@@ -136,6 +136,8 @@ func TestEntityNumbersCanBeSet(t *testing.T) {
 			{c.id, NumJumping, 1, nil}, {c.id, NumJumping, 2, ErrArgument}, {cow, NumJumping, 1, nil}, {cow, NumJumping, 0, nil}, {drop, NumJumping, 1, ErrUnsupported},
 			{c.id, NumFlightFall, 2, nil}, {c.id, NumFlightFall, 3, ErrArgument}, {cow, NumFlightFall, 1, ErrUnsupported},
 			{c.id, NumPing, 3, ErrUnsupported}, {c.id, NumPortalCooldown, 9, nil}, {c.id, NumArrows, 2, nil}, {c.id, NumStingers, 1, nil},
+			{c.id, NumArrowCooldown, 4, nil}, {c.id, NumStingerCooldown, 6, nil}, {cow, NumArrowCooldown, math.MaxInt32, nil}, {cow, NumStingerCooldown, 0, nil},
+			{cow, NumArrowCooldown, -1, ErrArgument}, {c.id, NumStingerCooldown, 0.5, ErrArgument}, {drop, NumArrowCooldown, 0, ErrUnsupported},
 			{drop, NumPickupDelay, 40, nil}, {drop, NumAge, 100, nil}, {drop, NumFire, 5, nil}, {drop, NumFallen, 1, nil}, {drop, NumHealth, 2, nil},
 			{cow, NumBreedingAge, -24000, nil}, {cow, NumInLove, 600, nil}, {cow, NumFood, 1, ErrUnsupported},
 		} {

@@ -180,6 +180,29 @@ func (s *Entities) setAir(e *entity.Entity, l *Living, air int32) {
 	l.Air = air
 }
 
+const fallAtOnce = 30
+
+// falling returns the count before an arrow or stinger falls, or zero.
+// With none left the clock stops. A count of thirty or more can leave
+// a negative delay, which is observable until it starts again.
+func falling(e *entity.Entity, slot entity.Slot, left *int32) int32 {
+	if int(slot) >= len(e.Meta) {
+		return 0
+	}
+	n, _ := e.Meta[slot].(int32)
+	if n <= 0 {
+		return 0
+	}
+	if *left <= 0 {
+		*left = perSecond * (fallAtOnce - n)
+	}
+	(*left)--
+	if *left <= 0 {
+		return n
+	}
+	return 0
+}
+
 // lodge changes how many arrows stick in a body.
 func (s *Entities) lodge(e *entity.Entity, to int32, anew bool) {
 	was, _ := e.Meta[s.known.arrows].(int32)

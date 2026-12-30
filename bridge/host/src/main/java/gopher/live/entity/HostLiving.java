@@ -339,6 +339,33 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
         number(Num.MAXAIR, ticks);
     }
 
+    private void setAttached(Num what, int value) {
+        if (value < 0) {
+            throw new IllegalArgumentException(what + " cannot be negative");
+        }
+        number(what, value);
+    }
+
+    @Override
+    public int getArrowCooldown() {
+        return integer(Num.ARROWCOOLDOWN);
+    }
+
+    @Override
+    public void setArrowCooldown(int ticks) {
+        setAttached(Num.ARROWCOOLDOWN, ticks);
+    }
+
+    @Override
+    public int getBeeStingerCooldown() {
+        return integer(Num.STINGERCOOLDOWN);
+    }
+
+    @Override
+    public void setBeeStingerCooldown(int ticks) {
+        setAttached(Num.STINGERCOOLDOWN, ticks);
+    }
+
     @Override
     public int getArrowsInBody() {
         return integer(Num.ARROWS);
@@ -356,7 +383,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public void setBeeStingersInBody(int count) {
-        number(Num.STINGERS, count);
+        setAttached(Num.STINGERS, count);
     }
 
     // ---- attributes and effects ----

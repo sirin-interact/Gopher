@@ -29,6 +29,8 @@ type Living struct {
 	Fallen             float64 // distance since it last stood
 	felt               float64 // what somebody has made of the fall that has just ended, below 0 for nothing
 	DeadFor            int32
+	ArrowCooldown      int32                 // ticks until an arrow falls off while one is stuck
+	StingerCooldown    int32                 // likewise for a bee stinger
 	Gear               [gearSlots]item.Stack // as others see it
 	Lungs              int32                 // the most air it has, 0 for the usual
 	Shock              int32                 // ticks after a hit in which others count less, 0 for the usual, -1 for none
