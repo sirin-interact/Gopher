@@ -99,6 +99,8 @@ final class EventChecks {
             "org.bukkit.event.player.PlayerChatTabCompleteEvent");
 
     private static final Map<String, String> NEWER = Map.of(
+            "HopperChoice", "io.papermc.paper.event.inventory.PrepareHopperTransferEvent",
+            "PlaylistTurn", "io.papermc.paper.event.block.JukeboxPlaylistAdvanceEvent",
             "BundleChoice", "io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent",
             "AdvancementRevoke", "io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent",
             "AdvancementUndone", "io.papermc.paper.event.player.PlayerAdvancementRevokeEvent");

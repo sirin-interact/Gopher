@@ -1086,3 +1086,11 @@ event 531 RaidWave main E2 { w world; raid nbt; wave list<entity>; }
 // The raid is won, or lost when there are no heroes.
 event 532 RaidDecided main E2 { w world; raid nbt; heroes list<player>; }
 event 533 RaidEnds main E2 { w world; raid nbt; why str; }
+
+// ---- events: hoppers and jukeboxes ------------------------------------------------------------------------------------
+// A hopper looks for the container that it fills or, with pull, empties. No container is -1, and a plugin may name another one.
+event 550 HopperSearch main E2 { w world; hopper pos; at pos; pull bool; mut i inv; }
+// A hopper or a minecart with one is about to choose what it moves. Each bit of barred is a slot of from that it leaves alone.
+event 551 HopperChoice main E2 { from inv; to inv; pull bool; mut barred i64; }
+// A jukebox trades its record for the one in a slot of the chest above.
+event 552 PlaylistTurn main cancel E2 { w world; block pos; list inv; slot i32; next item; now item; }
