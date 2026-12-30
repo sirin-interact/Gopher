@@ -42,6 +42,12 @@ func (s *Server) shutdown() {
 		s.stopServe()
 	}
 	defer s.reassure(s.limits.saveWord, func() {
+		if g.Waits != nil {
+			if what := g.Waits(); what != "" {
+				s.log.Infof("Still waiting for %s. Please do not end the server", what)
+				return
+			}
+		}
 		s.log.Infof("Still saving. The disk takes its time, please do not end the server")
 	})()
 	if err := s.await(context.Background(), first.wait); err != nil {
