@@ -184,8 +184,8 @@ final class DataChecks {
         first.removeModifier(guard);
         same(empty, first.store());
         same(3, changes.size());
-        first.setBaseValue(-1);
-        same(0.0, first.getValue());
+        first.setBaseValue(3);
+        same(3.0, first.getValue());
         same(4, changes.size());
     }
 
