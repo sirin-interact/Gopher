@@ -173,6 +173,12 @@ public final class LegacyText {
                 : style.decoration(format, true);
     }
 
+    public static String printListName(Component component) {
+        Printer printer = new Printer();
+        printer.listName(component);
+        return printer.out.toString();
+    }
+
     public static String print(Component component) {
         Printer printer = new Printer();
         printer.print(component, Style.empty());
@@ -204,6 +210,34 @@ public final class LegacyText {
                 });
             }
             component.children().forEach(child -> print(child, style));
+        }
+
+        // List names repeat codes for each part, including a trailing colour.
+        void listName(Component component) {
+            Style style = component.style();
+            if (component instanceof TextComponent text) {
+                listPart(text.content(), style);
+            } else {
+                English.FLATTENER.flatten(component.children(List.of()), part -> listPart(part, style));
+            }
+            component.children().forEach(this::listName);
+        }
+
+        private boolean formatted;
+
+        private void listPart(String text, Style style) {
+            if (style.color() != null || formatted && !text.isEmpty()) {
+                printColor(style.color());
+            }
+            formatted = style.color() != null;
+            for (int i = 0; i < FORMAT_CODES.length(); i++) {
+                char code = FORMAT_CODES.charAt(i);
+                if (style.hasDecoration(FORMATS.get(code))) {
+                    out.append(SECTION).append(code);
+                    formatted = true;
+                }
+            }
+            out.append(text);
         }
 
         private void append(String text, Style style, boolean coloured) {
