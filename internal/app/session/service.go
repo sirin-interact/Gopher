@@ -214,7 +214,9 @@ type Service struct {
 	visitors map[*Visitor]struct{} // whose clients are being configured
 
 	now      uint64
-	players  []*Player // in the order they joined
+	began    time.Duration // the tick, on the clock of opt.Now
+	elapsed  int           // ticks of the clients since the one before
+	players  []*Player     // in the order they joined
 	online   atomic.Pointer[[]*Player]
 	byBody   map[entity.ID]*Player
 	byID     map[[16]byte]*Player
@@ -393,11 +395,16 @@ func (s *Service) Disconnect(reason text.Text) {
 	}
 }
 
-const latencyEvery = 600 // ticks
+const (
+	latencyEvery = 600 // ticks
+	clientTick   = 50 * time.Millisecond
+)
 
 // Items prepares a tick, in which Run handles what the players sent since the last one.
 func (s *Service) Items(t *tick.Tick) int {
 	s.now = t.Number
+	s.elapsed = int((s.opt.Now() - s.began) / clientTick)
+	s.began += time.Duration(s.elapsed) * clientTick
 	s.passage.tick()
 	s.next()
 	s.turns = append(s.turns[:0], s.players...)
