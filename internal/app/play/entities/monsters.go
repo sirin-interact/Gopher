@@ -358,7 +358,7 @@ func (x *Slime) divide(s *Entities, e *entity.Entity) {
 		child.Dim = l.Dim.Key
 		children = append(children, child)
 	}
-	if !s.env.Listener.Transforming(e, children, "SPLIT") {
+	if alive(e) && !s.env.Listener.Transforming(e, children, "SPLIT") {
 		return
 	}
 	for _, child := range children {

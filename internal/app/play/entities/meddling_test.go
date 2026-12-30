@@ -435,3 +435,37 @@ func TestLootWithoutACorpse(t *testing.T) {
 		equal(t, string(name)+": points", points, int32(5*n+5))
 	}
 }
+
+// sorter takes a being away when it is about to fall into smaller ones.
+type sorter struct {
+	Quiet
+	b     *lab
+	turns int
+}
+
+func (x *sorter) Dividing(e *entity.Entity, _ *int32) bool { x.b.Vanish(e); return true }
+func (x *sorter) Transforming(*entity.Entity, []*entity.Entity, string) bool {
+	x.turns++
+	return true
+}
+
+func TestTakenAwayBeforeItDivides(t *testing.T) {
+	x := &sorter{}
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.env.Listener, x.b = x, b
+	for _, name := range []string{"slime", "magma_cube", "sulfur_cube"} {
+		e, m := b.put(name, 0.5, 64, 0.5)
+		if x, ok := m.Nature.(*Slime); ok {
+			x.become(b.Entities, e, 4)
+		}
+		b.Hurt(e, b.Damage(anything), 1000)
+		equal(t, name+": alive", alive(e), false)
+		equal(t, name+": transformations of somebody who is gone", x.turns, 0)
+		if b.rooms[0].ents.Len() < 2 {
+			t.Errorf("%s: nothing is left of it", name)
+		}
+		for _, e := range slices.Collect(b.rooms[0].ents.All()) {
+			b.Vanish(e)
+		}
+	}
+}
