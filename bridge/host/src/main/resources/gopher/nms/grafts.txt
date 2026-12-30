@@ -380,6 +380,9 @@ java.lang.Object lentLevel
 net.minecraft.world.level.lighting.LayerLightEventListener getLayerListener(net.minecraft.world.level.LightLayer) = LevelLight.layer with official
 int getRawBrightness(net.minecraft.core.BlockPos, int) = LevelLight.brightness with official
 
+in net.minecraft.server.level.ThreadedLevelLightEngine
+int starlight$serverRelightChunks(java.util.Collection, java.util.function.Consumer, java.util.function.IntConsumer) = LevelLight.relight
+
 class ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler
 ca.spottedleaf.concurrentutil.lock.ReentrantAreaLock schedulingLockArea
 ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkHolderManager chunkHolderManager
@@ -696,6 +699,9 @@ boolean contains(java.lang.String) = Additions.contains
 
 in net.minecraft.world.item.crafting.Ingredient
 static net.minecraft.world.item.crafting.Ingredient ofStacks(java.util.List) = Additions.ingredientOf
+
+in net.minecraft.world.item.crafting.RecipeManager
+void addRecipe(net.minecraft.world.item.crafting.RecipeHolder) = Additions.addRecipe
 
 in net.minecraft.world.item.BoneMealItem
 static net.minecraft.world.InteractionResult applyBonemeal(net.minecraft.world.item.context.UseOnContext) = Additions.fertilize

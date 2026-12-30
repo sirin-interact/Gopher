@@ -9,6 +9,8 @@ import static gopher.nms.Official.named;
 import static gopher.nms.Official.set;
 import static gopher.nms.Official.type;
 
+import com.google.gson.JsonElement;
+import gopher.live.LiveServer;
 import it.unimi.dsi.fastutil.shorts.Short2ObjectMap;
 import it.unimi.dsi.fastutil.shorts.ShortSet;
 import java.lang.invoke.MethodHandle;
@@ -75,6 +77,14 @@ public final class Additions {
 
     public static Object ingredientOf(List<?> stacks) {
         return callStatic(type("world.item.crafting.Ingredient"), "of", stacks.stream().map(stack -> call(stack, "getItem")));
+    }
+
+    /** Recipes of the game come to the core and to other plugins as recipes of the API. */
+    public static void addRecipe(Object manager, Object holder) {
+        Class<?> recipes = type("world.item.crafting.Recipe");
+        String codec = Official.hasField(recipes, "DIRECT_CODEC") ? "DIRECT_CODEC" : "CODEC";
+        JsonElement form = Bridges.toJson(constant(recipes, codec), call(holder, "value"));
+        ((LiveServer) Bukkit.getServer()).addRecipe(Constants.keyOfRecipe(holder), form.getAsJsonObject());
     }
 
     public static Object fertilize(Object use) {

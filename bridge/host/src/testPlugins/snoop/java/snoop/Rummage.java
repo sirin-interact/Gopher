@@ -209,6 +209,10 @@ final class Rummage {
         Object numbers = Class.forName(CRAFT + "util.CraftMagicNumbers").getField("INSTANCE").get(null);
         expect("The version of the data", Bukkit.getUnsafe().getDataVersion(), invoke(numbers, "getDataVersion"));
 
+        recipe(level);
+        Object relit = invoke(invoke(level, "getChunkSource"), "getLightEngine");
+        expect("The chunks with new light", 1, invoke(relit, "starlight$serverRelightChunks", List.of(invoke(chunk, "getPos")), null, null));
+
         Object stack = invoke(CRAFT + "inventory.CraftItemStack", "asNMSCopy", new ItemStack(Material.IRON_SWORD));
         invoke(stack, "setItem", invoke(CRAFT + "util.CraftMagicNumbers", "getItem", Material.GOLDEN_SWORD));
         invoke(stack, "hurtAndBreak", 3, level, null, (java.util.function.Consumer<Object>) broken -> {});
@@ -234,6 +238,25 @@ final class Rummage {
     }
 
     /** Builders of heads reach into the class of the meta, because the API had no way for that once. */
+    /** A recipe of the game that a plugin gives to the server. */
+    private void recipe(Object level) throws ReflectiveOperationException {
+        Object json = Class.forName("com.mojang.serialization.JsonOps").getField("INSTANCE").get(null);
+        Object form = com.google.gson.JsonParser.parseString(
+                "{\"type\": \"minecraft:crafting_shapeless\", \"ingredients\": [\"minecraft:dirt\"], \"result\": {\"id\": \"minecraft:diamond\"}}");
+        Class<?> recipes = Class.forName("net.minecraft.world.item.crafting.Recipe");
+        boolean divided = Stream.of(recipes.getFields()).anyMatch(field -> field.getName().equals("DIRECT_CODEC"));
+        Object codec = recipes.getField(divided ? "DIRECT_CODEC" : "CODEC").get(null);
+        Object read = invoke(codec, "parse", invoke(invoke(level, "registryAccess"), "createSerializationContext", json), form);
+        Object key = invoke("net.minecraft.resources.ResourceKey", "create",
+                Class.forName("net.minecraft.core.registries.Registries").getField("RECIPE").get(null),
+                invoke("net.minecraft.resources.Identifier", "fromNamespaceAndPath", "snoop", "gems"));
+        invoke(invoke(invoke(level, "getServer"), "getRecipeManager"), "addRecipe",
+                make("net.minecraft.world.item.crafting.RecipeHolder", key, invoke(read, "getOrThrow")));
+        NamespacedKey gems = new NamespacedKey("snoop", "gems");
+        expect("What the recipe of the game makes", new ItemStack(Material.DIAMOND), Bukkit.getRecipe(gems).getResult());
+        Bukkit.removeRecipe(gems);
+    }
+
     private void heads() throws ReflectiveOperationException {
         ItemStack head = new ItemStack(Material.PLAYER_HEAD);
         ItemMeta meta = head.getItemMeta();
