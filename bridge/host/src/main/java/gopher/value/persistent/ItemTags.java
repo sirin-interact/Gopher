@@ -24,7 +24,7 @@ public final class ItemTags {
     }
 
     /** Nested containers have a type of their own in both versions of the API. */
-    private record Adapted<T, Z>(ItemTagType<T, Z> type) implements PersistentDataType<Object, Z> {
+    public record Adapted<T, Z>(ItemTagType<T, Z> type) implements PersistentDataType<Object, Z> {
         @Override
         @SuppressWarnings("unchecked")
         public Class<Object> getPrimitiveType() {

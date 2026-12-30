@@ -69,6 +69,8 @@ type Conn struct {
 	note      [markSize]byte
 	ended     error // why nothing comes from the client any more
 	admitted  []byte
+	begun     bool
+	speaks    int32
 
 	// of the link, nil before the game
 	inject func(frame []byte)
@@ -235,6 +237,9 @@ func (c *Conn) arrive(packet []byte) error {
 		}
 	}
 	c.mu.Lock()
+	if !c.begun {
+		c.begun, c.speaks = true, announced(packet)
+	}
 	if c.show(ring.PacketIn, packet, reserved) {
 		if c.inject == nil {
 			c.in.expect(1)
@@ -356,16 +361,20 @@ func (c *Conn) Secure(keys *crypt.Session) {
 	c.follow(mark{kind: startCipher})
 }
 
-// Compress changes the format from here on, for the client as well as for the server.
-func (c *Conn) Compress(threshold int) {
-	c.reading.Lock()
-	c.frames.SetCompression(threshold)
-	c.reading.Unlock()
+// Compress changes the format from here on, for the server and also for the client unless that one is plain.
+func (c *Conn) Compress(threshold int, plain bool) {
+	if !plain {
+		c.reading.Lock()
+		c.frames.SetCompression(threshold)
+		c.reading.Unlock()
+	}
 	c.mu.Lock()
 	c.threshold = threshold
 	c.split.SetCompression(threshold)
 	c.mu.Unlock()
-	c.follow(mark{setThreshold, int32(threshold)})
+	if !plain {
+		c.follow(mark{setThreshold, int32(threshold)})
+	}
 }
 
 func (c *Conn) admit(profile []byte) {
@@ -379,6 +388,25 @@ func (c *Conn) Admitted() []byte {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.admitted
+}
+
+// announced reads the protocol in the first packet of a client, -1 when there is none.
+func announced(packet []byte) int32 {
+	r := wire.NewReader(packet)
+	if r.VarInt() != 0 {
+		return -1
+	}
+	if v := r.VarInt(); r.Err() == nil {
+		return v
+	}
+	return -1
+}
+
+// Speaks returns the protocol that the client has announced.
+func (c *Conn) Speaks() int32 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.speaks
 }
 
 const markSize = 5

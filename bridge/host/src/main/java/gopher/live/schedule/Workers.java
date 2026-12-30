@@ -15,7 +15,7 @@ import org.bukkit.scheduler.BukkitWorker;
 
 /** The threads for tasks beside the server thread. */
 final class Workers {
-    private record Worker(Task task, Thread thread) implements BukkitWorker {
+    public record Worker(Task task, Thread thread) implements BukkitWorker {
         @Override
         public int getTaskId() {
             return task.id();

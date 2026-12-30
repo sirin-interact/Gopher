@@ -19,7 +19,7 @@ func same(_ *Entities, v any) any { return v }
 
 // real reads a number that clients can draw.
 func real(_ *Entities, v any) any {
-	if x, ok := nbt.AsFloat64(v); ok && !math.IsNaN(x) && math.Abs(x) <= math.MaxFloat32 {
+	if x, ok := nbt.AsFloat64(v); ok && drawable(x) {
 		return float32(x)
 	}
 	return nil
@@ -267,7 +267,7 @@ func reals(v any, n int) (list []float64, ok bool) {
 	}
 	for _, x := range l.Items {
 		f, ok := nbt.AsFloat64(x)
-		if !ok || math.IsNaN(f) || math.Abs(f) > math.MaxFloat32 {
+		if !ok || !drawable(f) {
 			return nil, false
 		}
 		list = append(list, f)

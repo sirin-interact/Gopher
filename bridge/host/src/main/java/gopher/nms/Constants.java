@@ -5,12 +5,14 @@ import static gopher.nms.Official.constant;
 import static gopher.nms.Official.create;
 import static gopher.nms.Official.type;
 
+import gopher.live.world.Effects;
 import java.util.Map;
 import java.util.Optional;
 import net.kyori.adventure.key.Key;
 import org.bukkit.Keyed;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.attribute.Attribute;
@@ -148,6 +150,16 @@ public final class Constants {
 
     public static Object entityType(EntityType kind) {
         return builtIn("ENTITY_TYPE", kind);
+    }
+
+    /** With the data that this kind of particle needs, or null. */
+    public static Object particle(Particle kind, Object data) {
+        return Bridges.parse(constant(type("core.particles.ParticleTypes"), "CODEC"), Bridges.toTag(Effects.stored(kind, data)));
+    }
+
+    public static Particle ofParticle(Object kind) {
+        Object key = call(constant(type("core.registries.BuiltInRegistries"), "PARTICLE_TYPE"), "getKey", kind);
+        return Registry.PARTICLE_TYPE.get(Bridges.fromOfficialNamespacedKey(key));
     }
 
     public static Object holderOf(EntityType kind) {

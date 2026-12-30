@@ -241,7 +241,7 @@ func FuzzDetour(f *testing.F) {
 			case 3:
 				if s.threshold < 0 {
 					s.threshold = n
-					s.Compress(n)
+					s.Compress(n, false)
 				}
 			case 4:
 				s.Playing([16]byte{1}, func([]byte) {}, func(then func()) { then() })

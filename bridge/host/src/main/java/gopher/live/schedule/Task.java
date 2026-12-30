@@ -10,7 +10,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 
 /** Something that a plugin wants to run once or again and again. */
-final class Task implements ScheduledTask, Comparable<Task> {
+public final class Task implements ScheduledTask, Comparable<Task> {
     private final int id;
     private final Plugin plugin;
     private final Consumer<Task> action;
@@ -47,7 +47,7 @@ final class Task implements ScheduledTask, Comparable<Task> {
     }
 
     /** The old interface for the same task. */
-    private final class View implements BukkitTask {
+    public final class View implements BukkitTask {
         /** Plugins cancel a task that runs once from inside and expect to read that later. */
         private volatile boolean unwanted;
 

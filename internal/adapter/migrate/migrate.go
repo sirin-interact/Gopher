@@ -266,7 +266,7 @@ func (t *takeover) resume(ctx context.Context) error {
 	if err := t.lock(slices.DeleteFunc(slices.Concat(j.Roots, j.Gone), func(suffix string) bool { return !exists(t.Dir + suffix) })); err != nil {
 		return err
 	}
-	t.Log.Infof("Finishing the conversion of the world to Minecraft %s, which was interrupted", j.To)
+	t.Log.Infof("Finishing the conversion of the world %q to Minecraft %s, which was interrupted", filepath.Base(t.Dir), j.To)
 	return t.exchange(ctx, j)
 }
 
@@ -507,26 +507,35 @@ func (t *takeover) remember(r record) error {
 // progress tells the operator every few seconds how far something is.
 type progress struct {
 	done atomic.Int64
-	quit chan struct{}
+	stop func()
 }
 
 func (t *takeover) progress(what string, all int64) *progress {
-	p := &progress{quit: make(chan struct{})}
-	go func() {
-		ticker := time.NewTicker(progressEvery)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				t.Log.Infof("%s: %d %%", what, p.done.Load()*100/max(all, 1))
-			case <-p.quit:
-				return
-			}
-		}
-	}()
+	p := &progress{}
+	p.stop = every(progressEvery, func() { t.Log.Infof("%s: %d %%", what, p.done.Load()*100/max(all, 1)) })
 	return p
 }
 
 func (p *progress) add(n int64) { p.done.Add(n) }
 
-func (p *progress) stop() { close(p.quit) }
+// waiting repeats a text until the returned function is called.
+func (t *takeover) waiting(text string) (done func()) {
+	return every(3*progressEvery, func() { t.Log.Infof("%s", text) })
+}
+
+func every(d time.Duration, do func()) (stop func()) {
+	quit := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(d)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				do()
+			case <-quit:
+				return
+			}
+		}
+	}()
+	return func() { close(quit) }
+}

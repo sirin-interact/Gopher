@@ -82,6 +82,7 @@ public final class Inventories {
 
     public static void install(Synthesizer synthesizer) {
         synthesizer.register(ClassSpec.named(HostPlayerInventory.CLASS).extending(HostPlayerInventory.class.getName()));
+        NamedContainer.install(synthesizer);
         register(synthesizer, HostInventory.class, USUAL);
         Stream.of(INTERFACES.values(), OF_ANIMALS, List.of("DoubleChestInventory")).flatMap(Collection::stream).distinct()
                 .filter(api -> synthesizer.exists(API + api)).forEach(api -> register(synthesizer, HostInventory.class, api));
@@ -122,7 +123,7 @@ public final class Inventories {
         ClassSpec spec = ClassSpec.named(nameOf(base, api)).extending(core && !api.equals(USUAL) ? PREFIX : base.getName())
                 .implementing(API + (synthesizer.exists(API + api) ? api : USUAL)).traits(traits(api))
                 .genericBody(SlotNames.class.getName());
-        return synthesizer.register(core && api.equals(USUAL) ? spec.open() : spec);
+        return synthesizer.register(core && api.equals(USUAL) ? spec.field("inventory", Object.class.getName()).open() : spec);
     }
 
     private static String[] traits(String api) {

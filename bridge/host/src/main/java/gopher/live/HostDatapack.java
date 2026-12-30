@@ -11,7 +11,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.FeatureFlag;
 
 /** A datapack as it was when somebody asked for it. */
-record HostDatapack(PackInfo info) implements Datapack {
+public record HostDatapack(PackInfo info) implements Datapack {
     @Override
     public String getName() {
         return info.name();

@@ -5,7 +5,6 @@ import io.papermc.paper.plugin.lifecycle.event.LifecycleEventManager;
 import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.flattener.ComponentFlattener;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -21,10 +20,6 @@ public final class MovedMethods {
     public static LifecycleEventManager<Plugin> createPluginLifecycleEventManager(
             Object self, JavaPlugin plugin, BooleanSupplier open) {
         return new LifecycleManager<>(plugin, open);
-    }
-
-    public static ComponentFlattener componentFlattener(Object self) {
-        return ComponentFlattener.basic();
     }
 
     public static Component resolveWithContext(

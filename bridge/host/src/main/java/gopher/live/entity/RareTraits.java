@@ -108,7 +108,7 @@ public final class RareTraits {
     }
 
     public static final class OfInteraction {
-        private record Click(OfflinePlayer getPlayer, long getTimestamp) implements Interaction.PreviousInteraction {}
+        public record Click(OfflinePlayer getPlayer, long getTimestamp) implements Interaction.PreviousInteraction {}
 
         private OfInteraction() {}
 

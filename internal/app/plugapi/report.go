@@ -40,6 +40,18 @@ func (r reports) Describe() []text.Text             { return r.ask(AskPlugins, "
 func (r reports) Listeners(name string) []text.Text { return r.ask(AskListeners, name).Lines }
 func (r reports) DumpHeap() []text.Text             { return r.ask(AskHeap, "").Lines }
 
+func (v voice) ServerWords() ([]string, error) {
+	if v.api.game.Lang == nil {
+		return nil, ErrUnsupported
+	}
+	all := v.api.game.Lang.All()
+	words := make([]string, 0, 2*len(all))
+	for key, message := range all {
+		words = append(words, key, message)
+	}
+	return words, nil
+}
+
 func (v voice) ServerUsage() (Usage, error) {
 	if v.api.game.Usage == nil {
 		return Usage{}, ErrUnsupported

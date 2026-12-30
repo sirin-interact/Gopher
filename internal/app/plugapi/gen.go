@@ -1575,6 +1575,7 @@ type Core interface {
 	BlockBreakWhole(w int32, p geom.BlockPos, tool item.Stack) (bool, error)                                                     // op 839, main, loads
 	ServerUsage() (Usage, error)                                                                                                 // op 900, free
 	ServerRuleDefault(name string) (string, error)                                                                               // op 901, sync
+	ServerWords() ([]string, error)                                                                                              // op 910, free
 }
 
 // Host is the plugin host seen from the core. Tick goroutine only.
@@ -2029,3 +2030,4 @@ func (Unsupported) BlockBreakWhole(int32, geom.BlockPos, item.Stack) (ret bool, 
 }
 func (Unsupported) ServerUsage() (ret Usage, err error)              { return ret, ErrUnsupported }
 func (Unsupported) ServerRuleDefault(string) (ret string, err error) { return ret, ErrUnsupported }
+func (Unsupported) ServerWords() (ret []string, err error)           { return ret, ErrUnsupported }

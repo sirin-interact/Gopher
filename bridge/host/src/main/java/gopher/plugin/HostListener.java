@@ -9,7 +9,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredListener;
 
 /** A listener that knows its plugin's index and adds up its own time. */
-final class HostListener extends RegisteredListener {
+public final class HostListener extends RegisteredListener {
     final int plugin;
     final Class<? extends Event> event;
     private long calls;

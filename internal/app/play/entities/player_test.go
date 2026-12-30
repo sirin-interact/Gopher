@@ -630,6 +630,21 @@ func TestBrokenPlayerFiles(t *testing.T) {
 	}
 }
 
+// TestImpossibleNumbersOfPlayers: a client that got them would show nonsense or give up.
+func TestImpossibleNumbersOfPlayers(t *testing.T) {
+	b := newLab(t, nil)
+	p := b.NewPlayer(b.newUUID(), "Anna", &testInventory{s: b.Entities}, Survival)
+	usual := *p
+	health := p.Attributes.Value(b.known.maxHealth)
+	bad := nbt.NewCompound().Put("id", "max_health").Put("base", math.Inf(1)).Put("modifiers", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "a:b").Put("amount", math.Inf(-1)).Put("operation", "add_value")))
+	b.LoadPlayer(p, nbt.NewCompound().Put("foodLevel", int32(math.MinInt32)).Put("foodSaturationLevel", math.Inf(1)).
+		Put("abilities", nbt.NewCompound().Put("flySpeed", float32(math.Inf(1))).Put("walkSpeed", 1e300)).Put("attributes", nbt.NewList(nbt.CompoundKind, bad)))
+	equal(t, "food", p.Food.Level, 0)
+	equal(t, "saturation", p.Food.Saturation, usual.Food.Saturation)
+	equal(t, "speeds", [2]float32{p.Abilities.FlySpeed, p.Abilities.WalkSpeed}, [2]float32{usual.Abilities.FlySpeed, usual.Abilities.WalkSpeed})
+	equal(t, "health", p.Attributes.Value(b.known.maxHealth), health)
+}
+
 func TestExperienceLevels(t *testing.T) {
 	b := newLab(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 0.5)

@@ -10,8 +10,10 @@ import static gopher.value.Check.same;
 
 import io.papermc.paper.scoreboard.numbers.FixedFormat;
 import io.papermc.paper.scoreboard.numbers.NumberFormat;
+import java.lang.reflect.Field;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import net.kyori.adventure.text.Component;
@@ -102,6 +104,15 @@ final class BoardChecks {
         vote.setTriggerable(true);
         holds(vote.isTriggerable(), "may be triggered");
         same("minecraft.mined:minecraft.stone", Criteria.statistic(Statistic.MINE_BLOCK, Material.STONE).getName());
+    }
+
+    /** Plugins read the list of the criteria from the class behind them. */
+    public static void criteriaAreListed() throws ReflectiveOperationException {
+        Field all = Criteria.DUMMY.getClass().getDeclaredField("DEFAULTS");
+        all.setAccessible(true);
+        Map<?, ?> known = (Map<?, ?>) all.get(null);
+        same(Criteria.HEALTH, known.get("health"));
+        holds(known.containsKey("teamkill.red") && known.containsKey("dummy"), known.keySet().toString());
     }
 
     public static void teamsHaveMembers() {
