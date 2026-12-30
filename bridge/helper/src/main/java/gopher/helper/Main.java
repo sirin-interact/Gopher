@@ -91,8 +91,9 @@ public final class Main {
                 case UPGRADE_CHUNK -> {
                     String dimension = text(in);
                     int from = in.readInt();
+                    boolean shallow = in.readBoolean();
                     byte[] data = in.readAllBytes();
-                    answer(id, fixers.thenComposeAsync(f -> upgrade(f, dimension, from, data), workers));
+                    answer(id, fixers.thenComposeAsync(f -> upgrade(f, dimension, from, shallow, data), workers));
                 }
                 case UPGRADE_PLAYER -> upgrade(id, "PLAYER", in.readInt(), in.readAllBytes());
                 case UPGRADE_ENTITIES -> upgrade(id, "ENTITY_CHUNK", in.readInt(), in.readAllBytes());
@@ -229,9 +230,12 @@ public final class Main {
     }
 
     /** Upgrades a chunk, and has the generator add what finished chunks did not have in its version. */
-    private CompletableFuture<byte[]> upgrade(Fixers f, String dimension, int from, byte[] data) {
+    private CompletableFuture<byte[]> upgrade(Fixers f, String dimension, int from, boolean shallow, byte[] data) {
         Place place = places.get(dimension);
         Object chunk = f.chunk(Nbt.read(data), from, place == null ? dimension : place.dimension, place == null ? "" : place.land.world.generator(place.dimension));
+        if (shallow) {
+            Fixers.stayShallow(chunk);
+        }
         if (!Fixers.lacksSteps(chunk)) {
             Fixers.finish(chunk);
             return CompletableFuture.completedFuture(Nbt.write(chunk));

@@ -20,6 +20,7 @@ final class Fixers {
     /** What a chunk is upgraded to when it was finished in a version that made chunks in another way. */
     private static final Set<String> FINISHED_BEFORE = Set.of("minecraft:full", "minecraft:spawn");
     private static final String CONTEXT = "__context";
+    private static final String DEEPER = "below_zero_retrogen";
     /** What the game itself drops when it saves an upgraded chunk. */
     private static final String[] LEFT_OVER = {CONTEXT, "ToBeTicked", "LiquidsToBeTicked", "CarvingMasks"};
 
@@ -180,9 +181,18 @@ final class Fixers {
         }
     }
 
+    /** Calls a chunk finished that lacks nothing but the land below the height at which it ended before 1.18. */
+    static void stayShallow(Object chunk) {
+        Object record = Nbt.compound(chunk, DEEPER);
+        if (record != null && FINISHED_BEFORE.contains(Nbt.string(record, "target_status"))) {
+            call(chunk, "remove", DEEPER);
+            call(chunk, "putString", Nbt.string(chunk, "status").isEmpty() ? "Status" : "status", "minecraft:full");
+        }
+    }
+
     /** Reports whether an upgraded chunk was finished before and lacks steps that are new since then. */
     static boolean lacksSteps(Object chunk) {
-        for (String key : new String[]{"retrogen", "below_zero_retrogen"}) {
+        for (String key : new String[]{"retrogen", DEEPER}) {
             Object record = Nbt.compound(chunk, key);
             if (record != null && FINISHED_BEFORE.contains(Nbt.string(record, "target_status"))) {
                 return !wasFinished(chunk);
