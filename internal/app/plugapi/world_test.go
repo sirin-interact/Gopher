@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/publish/publishtest"
@@ -264,7 +265,7 @@ func TestPluginsGiveUpOnSlowLand(t *testing.T) {
 	slow, at := make(chan struct{}), geom.BlockPos{X: (unmade + 10) << 4}
 	r.do(func() {
 		r.archive.slow = slow
-		r.api.game.Chunks = keeper{r.chunks, 20 * time.Millisecond}
+		r.api.game.Chunks = keeper{r.chunks, func() time.Duration { return 20 * time.Millisecond }}
 		if _, err := r.api.Core().BlockGet(0, at); !errors.Is(err, ErrUnloaded) || !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("got %v", err)
 		}
@@ -274,6 +275,19 @@ func TestPluginsGiveUpOnSlowLand(t *testing.T) {
 		r.api.game.Chunks = ChunksOf(r.chunks)
 		if _, err := r.api.Core().BlockGet(0, at); err != nil {
 			t.Error(err)
+		}
+	})
+}
+
+// TestPluginsWaitLongerAtTheStart: worlds of plugins stay closed when their first chunk is given up.
+func TestPluginsWaitLongerAtTheStart(t *testing.T) {
+	if got := ChunksOf(new(chunks.Service)).(keeper).limit(); got != startLimit {
+		t.Errorf("before the first tick plugins wait for %v", got)
+	}
+	r := newRig(t)
+	r.do(func() {
+		if got := r.api.game.Chunks.(keeper).limit(); got != landLimit {
+			t.Errorf("later they wait for %v", got)
 		}
 	})
 }

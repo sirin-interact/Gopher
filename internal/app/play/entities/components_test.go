@@ -356,7 +356,8 @@ func TestQuietItems(t *testing.T) {
 	}
 }
 
-func TestSomeItemsAreSeenFromAfar(t *testing.T) {
+// An item with a value above 1 makes nobody noticed from beyond the sight of a being, as on the official server.
+func TestNobodyIsSeenBeyondSight(t *testing.T) {
 	for _, version := range versions {
 		t.Run(version, func(t *testing.T) {
 			b := newPackLab(t, version, &testSky{darkness: night})
@@ -364,20 +365,21 @@ func TestSomeItemsAreSeenFromAfar(t *testing.T) {
 				t.Skip("the items of the version do not show anybody")
 			}
 			p, _ := b.join("Anna", 0.5, 64, 0.5)
-			b.pass(2)
-			z, m := b.put("zombie", 0.5, 64, 45.5)
-			notices := func() (seen bool) {
-				for range 200 {
-					b.pass(1)
-					seen = seen || m.mind.target == p.ID
-					edit(z, func(b *entity.Body) { b.Pos = geom.Vec3{X: 0.5, Y: 64, Z: 45.5} })
-				}
-				return seen
-			}
-			equal(t, "a zombie notices one 45 blocks away", notices(), false)
 			about := compoundOf("targeting_entity_types", "minecraft:zombie", "visibility", float32(3))
 			p.Inventory.Set(inventorySlots[Head], b.made("iron_helmet", "minecraft:mob_visibility", about))
-			equal(t, "a zombie notices one with a striking helmet", notices(), true)
+			b.pass(2)
+			z, m := b.put("zombie", 0.5, 64, 30.5)
+			m.SetBase(b.known.followRange, 15)
+			for far, want := range map[float64]bool{30: false, 16: false, 14: true} {
+				seen := false
+				m.mind.target = 0
+				for range 200 {
+					edit(z, func(b *entity.Body) { b.Pos = geom.Vec3{X: 0.5, Y: 64, Z: 0.5 + far} })
+					b.pass(1)
+					seen = seen || m.mind.target == p.ID
+				}
+				equal(t, fmt.Sprintf("a zombie notices a striking helmet %v blocks away", far), seen, want)
+			}
 		})
 	}
 }
