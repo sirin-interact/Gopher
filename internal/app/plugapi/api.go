@@ -34,6 +34,7 @@ import (
 
 // Loop is what the API needs from the tick engine.
 type Loop interface {
+	TickTimes() []int64
 	Post(f func())
 	TryReenter(f func()) bool
 	// WaitFor says in the log what everybody waits for when it takes long.
@@ -286,8 +287,6 @@ type API struct {
 	hits      spare[event.EntityDamage]
 	steps     spare[event.EntityMove]
 	byPlugin  int // ops that run now and cause events which name their cause
-	took      [tickSamples]int64
-	ticks     uint64
 }
 
 // New returns an API without a game. Its listeners can be handed out before Attach.
@@ -365,12 +364,7 @@ func (e endOfTick) Run(t *tick.Tick) {
 	if e.shelves.sweep(t.Number); t.Number%sweepEvery == 0 && len(e.shelves.byID) > manyShelves {
 		e.log.Warnf("The plugins keep %d inventories. One of them may create them again and again without letting go", len(e.shelves.byID))
 	}
-	e.took[t.Number%tickSamples] = int64(e.opt.Now() - t.Start)
-	e.ticks = t.Number
 }
-
-// tickSamples is how many ticks the plugin API remembers the length of.
-const tickSamples = 100
 
 // ops are the calls that need the tick goroutine.
 type ops struct {

@@ -469,10 +469,7 @@ func (o ops) ServerState() (any, error) {
 	a, g := o.api, &o.api.game
 	set, own := g.Sessions.Settings(), g.Properties()
 	info := a.levelInfo()
-	times := make([]int64, 0, tickSamples)
-	for i := range min(a.ticks, tickSamples) {
-		times = append(times, a.took[(a.ticks-i)%tickSamples])
-	}
+	times := a.opt.Loop.TickTimes()
 	c := nbt.NewCompound().
 		Put("maxPlayers", int32(set.Max)).Put("viewDistance", set.View).Put("simulationDistance", set.Simulation).
 		Put("port", own.Port).Put("spawnProtection", own.SpawnProtection).Put("gameMode", int32(own.Mode)).

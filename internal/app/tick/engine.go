@@ -224,7 +224,7 @@ func (e *Engine) step() {
 		e.lap = now
 	}
 	e.worked = e.lap - t.Start
-	e.meter.record(e.worked)
+	e.meter.record(e.worked + e.meter.phase[PhaseIdle])
 	e.dismiss()
 	if v := e.survey; v != nil {
 		if v.tick(e.lap, e.worked, e.parallel); e.lap >= v.until {
