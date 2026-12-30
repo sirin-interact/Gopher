@@ -57,6 +57,31 @@ func (g *Game) open(l *tick.Level, at geom.Vec3) error {
 	return err
 }
 
+// fetch loads chunks for a command that goes on later. They stay until release is called.
+func (g *Game) fetch(l *tick.Level, at []geom.ChunkPos, done func(error)) (release func()) {
+	tickets := make([]*chunks.Ticket, len(at))
+	g.within(g.limits.passage, func(done func(error)) {
+		var errs []error
+		open := len(at) + 1
+		one := func(err error) {
+			errs = append(errs, err)
+			if open--; open == 0 {
+				done(errors.Join(errs...))
+			}
+		}
+		for i, p := range at {
+			tickets[i] = g.chunks.Ticket(l, p, 0, -1)
+			g.chunks.Request(l, p, true, one)
+		}
+		g.opt.Engine.Post(func() { one(nil) }) // nobody is ready for an answer at once
+	}, done)
+	return func() {
+		for _, t := range tickets {
+			t.Release()
+		}
+	}
+}
+
 // Approach is reachHome for somebody who is about to join.
 func (g bodies) Approach(at session.Place, done func()) {
 	g.within(g.limits.arrival, func(done func(error)) { g.chunks.Request(at.Level, entity.ChunkAt(at.Pos), true, done) }, func(error) { done() })

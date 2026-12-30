@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // The numbers come from the game itself.
@@ -233,6 +235,81 @@ func TestSpreadOverNothing(t *testing.T) {
 	g := newGame()
 	g.join("Ann", 0, 0, 40, 0)
 	g.says(t, New(g.env()), "spreadplayers 5 5 1 4 false Ann", "commands.spreadplayers.failed.entities(1, 5.5, 5.5, 0.00)")
+}
+
+// TestSpreadIntoNewLand: only what counts on the result waits for land with everything else.
+func TestSpreadIntoNewLand(t *testing.T) {
+	g := newGame()
+	ann, cow := g.join("Ann", 0, 0, 40, 0), g.spawn(g.data.ID("minecraft:entity_type", "minecraft:cow"), 0, 1, 40, 1)
+	held, reached := 0, 0
+	env := g.env()
+	env.Reach = func(*tick.Level, geom.Vec3) error { reached++; return nil }
+	env.Fetch = func(l *tick.Level, at []geom.ChunkPos, done func(error)) func() {
+		held++
+		g.lands = append(g.lands, func() {
+			for _, p := range at {
+				if l.Blocks.Column(p) != nil {
+					continue
+				}
+				col := l.Dim.NewColumn(p)
+				if err := l.Blocks.(*world.World).Add(col); err != nil {
+					t.Fatal(err)
+				}
+				for x := range int32(16) {
+					for z := range int32(16) {
+						if p.X%2 != 0 { // or there is only the void
+							col.Set(x, 4, z, g.data.Blocks[g.data.ID("minecraft:block", "minecraft:stone")].Default)
+						}
+					}
+				}
+			}
+			done(nil)
+		})
+		return func() { held-- }
+	}
+	c := New(env)
+	g.console = nil
+	if n, ok := c.Run(c.ConsoleSource(false), "spreadplayers 800 800 1 100 false @e"); n != 1 || !ok || len(g.console) > 0 || ann.body.Body.Pos.X > 100 {
+		t.Fatalf("before the land is there: %d, %v, %q", n, ok, g.console)
+	}
+	for rounds := 0; len(g.lands) > 0; rounds++ {
+		if held != 1 || rounds > 100 || c.running {
+			t.Fatalf("%d are held in round %d, running %v", held, rounds, c.running)
+		}
+		next := g.lands[0]
+		g.lands = g.lands[1:]
+		next()
+	}
+	if len(g.console) != 1 || !strings.HasPrefix(g.console[0], "commands.spreadplayers.success.entities(2, 800.5, 800.5, ") || held != 0 || reached != 0 {
+		t.Errorf("it says %q, %d are held, %d times everybody waited", g.console, held, reached)
+	}
+	for _, e := range []*entity.Entity{ann.body, cow} {
+		if at := e.Body.Pos; at.X < 700 || at.X > 901 || at.Z < 700 || at.Z > 901 || at.Y != 5 {
+			t.Errorf("somebody is at %v", at)
+		}
+	}
+	block := c.ConsoleSource(false)
+	block.Machine = true
+	c.Run(block, "spreadplayers 4000 4000 1 100 false Ann")
+	if reached == 0 || held != 0 {
+		t.Errorf("a command block waited for land %d times, %d are held", reached, held)
+	}
+	env.Fetch = func(_ *tick.Level, at []geom.ChunkPos, done func(error)) func() {
+		held++
+		g.lands = append(g.lands, func() { done(nil) })
+		return func() { held-- }
+	}
+	c, g.console, g.lands = New(env), nil, nil
+	c.Run(c.ConsoleSource(false), "spreadplayers 8000 8000 1 100 false Ann")
+	rounds := 0
+	for ; len(g.lands) > 0 && rounds < 10000; rounds++ {
+		next := g.lands[0]
+		g.lands = g.lands[1:]
+		next()
+	}
+	if rounds < 200 || rounds > 300 || held != 0 || len(g.console) != 1 || !strings.HasPrefix(g.console[0], "commands.spreadplayers.failed.entities(1, ") {
+		t.Errorf("where nothing is: %d rounds, %d are held, %q", rounds, held, g.console)
+	}
 }
 
 func TestSpreadplayers(t *testing.T) {

@@ -1,8 +1,10 @@
 package cmds
 
 import (
+	"errors"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -16,6 +18,10 @@ import (
 const (
 	spreadTries  = 10000
 	spreadEffort = 64 // pairs of places that count as one step of work
+
+	// How many chunks are loaded in the background until there seems to be no safe land.
+	usualLoads   = 256
+	loadsPerSpot = 16
 )
 
 // spot is a place that a group of entities goes to, on the ground.
@@ -32,7 +38,7 @@ type field struct {
 }
 
 func (c *Commands) addSpread() {
-	if c.env.Mover == nil || c.env.Reach == nil {
+	if c.env.Mover == nil || c.env.Reach == nil || c.env.Fetch == nil {
 		return
 	}
 	run := c.inLevel(c.spread)
@@ -78,22 +84,95 @@ func (c *Commands) spread(src *Source, line *command.Context) (int, error) {
 		spots = spots[:len(groups)]
 	}
 	x, z := strconv.FormatFloat(middle.X, 'f', -1, 32), strconv.FormatFloat(middle.Z, 'f', -1, 32)
-	least, ok, err := c.scatter(&f, spots)
-	if err != nil {
-		return 0, err
+	finish := func(src *Source, least float64, ok bool) (int, error) {
+		if !ok {
+			return 0, command.Fail("commands.spreadplayers.failed."+kind, len(spots), x, z, twoDigits(least))
+		}
+		if _, err := c.moveAll(targets, func(e *entity.Entity) Place {
+			at := spots[place[indexOf(targets, e)]]
+			y, _ := c.standAt(&f, at)
+			return Place{Level: l, Pos: geom.Vec3{X: math.Floor(at.x) + 0.5, Y: float64(y), Z: math.Floor(at.z) + 0.5}, Rot: e.Body.Rot}
+		}); err != nil {
+			return 0, err
+		}
+		c.report(src, "commands.spreadplayers.success."+kind, len(spots), x, z, twoDigits(usualGap(spots)))
+		return len(spots), nil
 	}
-	if !ok {
-		return 0, command.Fail("commands.spreadplayers.failed."+kind, len(spots), x, z, twoDigits(least))
+	for i := range spots {
+		spots[i] = f.anywhere()
 	}
-	if _, err := c.moveAll(targets, func(e *entity.Entity) Place {
-		at := spots[place[indexOf(targets, e)]]
-		y, _ := c.standAt(&f, at)
-		return Place{Level: l, Pos: geom.Vec3{X: math.Floor(at.x) + 0.5, Y: float64(y), Z: math.Floor(at.z) + 0.5}, Rot: e.Body.Rot}
-	}); err != nil {
-		return 0, err
+	s := &scattering{field: &f, spots: spots}
+	if src.Machine || c.depth > 0 { // what comes after the line counts on everybody being there
+		defer s.release()
+		least, ok, err := c.scatter(s, func(missing []geom.ChunkPos) error { return c.stand(s, missing) })
+		if err != nil {
+			return 0, err
+		}
+		return finish(src, least, ok)
 	}
-	c.report(src, "commands.spreadplayers.success."+kind, len(spots), x, z, twoDigits(usualGap(spots)))
-	return len(spots), nil
+	s.loads = usualLoads + loadsPerSpot*len(spots)
+	return c.awaits(src, line.Line, func(done func(ending)) {
+		c.scatterSlowly(s, func(least float64, ok bool, err error) {
+			done(func(src *Source) (int, error) {
+				defer s.release()
+				if err != nil {
+					return 0, err
+				}
+				return finish(src, least, ok)
+			})
+		})
+	})
+}
+
+// stand loads chunks while everything stands still.
+func (c *Commands) stand(s *scattering, missing []geom.ChunkPos) error {
+	if !c.work(len(missing) * loadEffort) {
+		return errVoid
+	}
+	c.fetch(s, func(error) {})
+	for _, p := range missing {
+		if err := c.env.Reach(s.level, geom.Vec3{X: float64(p.X) * 16, Z: float64(p.Z) * 16}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// fetch loads the chunks of all spots at once, and lets go of those from before.
+func (c *Commands) fetch(s *scattering, done func(error)) {
+	before := s.held
+	s.held = c.env.Fetch(s.level, s.chunks(s.spots), done)
+	if before != nil {
+		before()
+	}
+}
+
+// scatterSlowly goes on with everything else while the land comes.
+func (c *Commands) scatterSlowly(s *scattering, done func(least float64, ok bool, err error)) {
+	least, ok, err := c.scatter(s, func(missing []geom.ChunkPos) error {
+		if s.loads -= len(missing); s.loads < 0 {
+			return errNowhere
+		}
+		return errWaits
+	})
+	if !errors.Is(err, errWaits) {
+		if errors.Is(err, errNowhere) {
+			err = nil
+		}
+		done(least, ok, err)
+		return
+	}
+	left := c.budget
+	c.fetch(s, func(err error) {
+		if err != nil {
+			done(0, false, err)
+			return
+		}
+		now := c.budget
+		c.budget = left
+		c.scatterSlowly(s, done)
+		c.budget = now
+	})
 }
 
 func twoDigits(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) }
@@ -129,12 +208,32 @@ func (f *field) anywhere() spot {
 	return spot{f.low.x + rand.Float64()*(f.high.x-f.low.x), f.low.z + rand.Float64()*(f.high.z-f.low.z)}
 }
 
-// scatter looks for spots that are far enough from each other and safe. When it gives up it returns the smallest gap that was left.
-func (c *Commands) scatter(f *field, spots []spot) (least float64, ok bool, err error) {
-	for i := range spots {
-		spots[i] = f.anywhere()
+// scattering is a search for spots, which can go on where it had to wait for land.
+type scattering struct {
+	*field
+	spots []spot
+	tries int
+	loads int    // of chunks in the background that may still come
+	held  func() // lets go of the chunks around the spots, may be nil
+}
+
+func (s *scattering) release() {
+	if s.held != nil {
+		s.held()
 	}
-	for range spreadTries {
+}
+
+// These interrupt a scattering, until its land is there or for good.
+var (
+	errWaits   = errors.New("the land is not there yet")
+	errNowhere = errors.New("there is no safe land")
+)
+
+// scatter looks for spots that are far enough from each other and safe. When it gives up it returns the smallest gap that was left.
+// It asks load for the chunks that it has to look at.
+func (c *Commands) scatter(s *scattering, load func([]geom.ChunkPos) error) (least float64, ok bool, err error) {
+	f, spots := s.field, s.spots
+	for ; s.tries < spreadTries; s.tries++ {
 		if !c.work(1 + len(spots)*len(spots)/spreadEffort) {
 			return 0, false, errVoid
 		}
@@ -149,12 +248,13 @@ func (c *Commands) scatter(f *field, spots []spot) (least float64, ok bool, err 
 		if moved {
 			continue
 		}
-		for i, at := range spots {
-			safe, err := c.safe(f, at)
-			if err != nil {
-				return 0, false, err
+		if missing := slices.DeleteFunc(f.chunks(spots), func(p geom.ChunkPos) bool { return f.level.Blocks.Column(p) != nil }); len(missing) > 0 {
+			if err := load(missing); err != nil {
+				return least, false, err
 			}
-			if !safe {
+		}
+		for i, at := range spots {
+			if !c.safe(f, at) {
 				spots[i], moved = f.anywhere(), true
 			}
 		}
@@ -222,29 +322,35 @@ func (c *Commands) standAt(f *field, at spot) (y int32, below registry.State) {
 	return f.top + 1, block.Air
 }
 
-func (c *Commands) safe(f *field, at spot) (bool, error) {
+// chunk is where a spot lies, or false when that is outside of the world.
+func (f *field) chunk(at spot) (geom.ChunkPos, bool) {
 	v := geom.Vec3{X: at.x, Y: float64(f.level.Dim.MinY), Z: at.z}
-	if !inBounds(v) {
-		return false, nil
+	return command.BlockAt(v).Chunk(), inBounds(v)
+}
+
+func (f *field) chunks(spots []spot) (list []geom.ChunkPos) {
+	for _, at := range spots {
+		if p, ok := f.chunk(at); ok && !slices.Contains(list, p) {
+			list = append(list, p)
+		}
 	}
-	if f.level.Blocks.Column(command.BlockAt(v).Chunk()) == nil {
-		if !c.reach(f.level, v) {
-			return false, errVoid
-		}
-		if err := c.env.Reach(f.level, v); err != nil {
-			return false, err
-		}
+	return list
+}
+
+func (c *Commands) safe(f *field, at spot) bool {
+	if _, ok := f.chunk(at); !ok {
+		return false
 	}
 	y, below := c.standAt(f, at)
 	if y > f.top || c.isAir(below) {
-		return false, nil
+		return false
 	}
 	info := &c.env.Data.States[below]
 	if info.Fluid != 0 {
-		return false, nil
+		return false
 	}
 	if tags := c.env.Data.TagsOf("minecraft:block"); tags["minecraft:entities_can_teleport_to"] != nil {
-		return c.env.Data.Tagged("minecraft:block", "minecraft:entities_can_teleport_to", info.Block), nil
+		return c.env.Data.Tagged("minecraft:block", "minecraft:entities_can_teleport_to", info.Block)
 	}
-	return !c.env.Data.Tagged("minecraft:block", "minecraft:fire", info.Block), nil
+	return !c.env.Data.Tagged("minecraft:block", "minecraft:fire", info.Block)
 }
