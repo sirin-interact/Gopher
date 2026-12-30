@@ -367,17 +367,15 @@ func TestSlidingIsHeard(t *testing.T) {
 		const ticks = 2000
 		for name, loud := range map[string]bool{"cow": true, "pig": false, "armor_stand": true, "minecart": true, "oak_boat": true, "tnt": true, "item": false, "arrow": false, "falling_block": false} {
 			e := b.Types.New(b.NewID(), b.newUUID(), b.Types.ID(key.MC(name)))
-			body := newLiving(b.data, e.Type)
-			body.Health = 1
 			switch {
 			case b.isMob(e.Type):
-				m := &Mob{Living: body}
+				m := &Mob{}
 				if m.Health = 1; !loud {
 					m.Health = 0 // a dead one
 				}
 				e.Logic = m
 			case name == "armor_stand":
-				e.Logic = &Stand{Living: body}
+				e.Logic = &Stand{Living: Living{Health: 1}}
 			case name == "minecart":
 				e.Logic = &Cart{}
 			case name == "oak_boat":
