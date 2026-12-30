@@ -287,6 +287,14 @@ func TestHivesOfEveryVersion(t *testing.T) {
 			}
 			return angry
 		})
+		r.must("kill @e[type=!minecraft:player]")
+		r.must("gamemode creative Alice")
+		r.set(hive, `beehive[honey_level=3]{bees:[{entity_data:{id:"minecraft:bee",HasNectar:1b},min_ticks_in_hive:5000,ticks_in_hive:7}]}`)
+		a.push(in.Dig{Action: in.StartDig, Pos: hive, Face: geom.Up})
+		r.until("a hive to pick up", func() bool { return len(r.of("minecraft:item")) == 1 })
+		if said := r.run("data get entity @e[type=item,limit=1] Item"); !strings.Contains(said, "min_ticks_in_hive: 5000") || !strings.Contains(said, `honey_level: "3"`) {
+			t.Errorf("the hive lost something: %s", said)
+		}
 	})
 }
 
