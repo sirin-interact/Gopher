@@ -278,6 +278,31 @@ func TestLogRotatesAtMidnight(t *testing.T) {
 	}
 }
 
+func TestSecondServerLeavesTheLogOfTheFirstInPlace(t *testing.T) {
+	dir := t.TempDir()
+	c := newClock("2026-12-31 23:59:58")
+	first := start(t, dir, io.Discard, false, c)
+	first.Logger().Infof("one")
+	flush(t, first)
+	second := start(t, dir, io.Discard, false, c)
+	second.Logger().Infof("two")
+	flush(t, second)
+	first.Logger().Infof("three")
+	flush(t, first)
+	if got, want := read(t, filepath.Join(dir, "latest.log")), "[23:59:58] [Server thread/INFO]: one\n[23:59:58] [Server thread/INFO]: two\n[23:59:58] [Server thread/INFO]: three\n"; got != want {
+		t.Errorf("latest.log holds %q, want %q", got, want)
+	}
+	second.Close()
+	first.Close()
+	third := start(t, dir, io.Discard, false, c)
+	third.Logger().Infof("four")
+	flush(t, third)
+	third.Close()
+	if got := read(t, filepath.Join(dir, "latest.log")); got != "[23:59:58] [Server thread/INFO]: four\n" {
+		t.Errorf("after both have ended latest.log holds %q", got)
+	}
+}
+
 func TestOldestArchivesOfADayAreRemoved(t *testing.T) {
 	dir := t.TempDir()
 	for _, n := range []int{1, 2, 3, 500, keptPerDay + 1} {
