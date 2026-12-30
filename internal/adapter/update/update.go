@@ -29,6 +29,7 @@ const (
 	maxDocument = 4 << 20
 	maxProgram  = 512 << 20
 	patience    = 30 * time.Second // until something comes
+	unfinished  = ".gopher-update-"
 )
 
 // Release is one that people can download.
@@ -186,13 +187,16 @@ func (s Source) Install(ctx context.Context, r Release, path string) (old string
 	if err != nil {
 		return "", err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".gopher-update-*")
+	removeUnfinished(filepath.Dir(path))
+	f, err := os.CreateTemp(filepath.Dir(path), unfinished+"*")
 	if err != nil {
 		return "", err
 	}
 	defer os.Remove(f.Name()) // fails once it has its new name
 	sum := sha256.New()
-	err = s.get(ctx, program, io.MultiWriter(f, sum), maxProgram)
+	if err = s.get(ctx, program, io.MultiWriter(f, sum), maxProgram); errors.Is(err, io.ErrUnexpectedEOF) {
+		err = errors.New("the connection broke during the download, so nothing has changed. Try again")
+	}
 	if err == nil {
 		if got := hex.EncodeToString(sum.Sum(nil)); got != want {
 			err = fmt.Errorf("the download is damaged: its sha256 is %s instead of %s", got, want)
@@ -214,6 +218,16 @@ func (s Source) Install(ctx context.Context, r Release, path string) (old string
 		return "", errors.Join(err, os.Rename(old, path))
 	}
 	return old, nil
+}
+
+// removeUnfinished deletes what is left of updates that were killed.
+func removeUnfinished(dir string) {
+	files, _ := filepath.Glob(filepath.Join(dir, unfinished+"*"))
+	for _, name := range files {
+		if about, err := os.Stat(name); err == nil && time.Since(about.ModTime()) > time.Hour { // the others may be at work
+			_ = os.Remove(name)
+		}
+	}
 }
 
 // setAside gives the old program another name. Windows does not replace one that still runs, as after a restart in the same window.

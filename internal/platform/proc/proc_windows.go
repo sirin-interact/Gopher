@@ -38,6 +38,9 @@ func attributes() *syscall.SysProcAttr {
 // Privileged reports whether this process may do anything to the machine.
 func Privileged() bool { return windows.GetCurrentProcessToken().IsElevated() }
 
+// MayWrite never finds anything, because Windows decides when the file is opened.
+func MayWrite(string) error { return nil }
+
 // Leave starts a program that goes on when this process ends.
 func Leave(path string, args ...string) error {
 	cmd := exec.Command(path, args...)

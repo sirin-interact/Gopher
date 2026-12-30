@@ -147,6 +147,9 @@ func (l *Level) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 			return nil, fmt.Errorf("the world in %s has to be taken over first", former)
 		}
 	}
+	if err := l.o.Links.check(at.folder); err != nil {
+		return nil, fmt.Errorf("open world %s: %w", at.folder, err)
+	}
 	l.layout.added.put(w.Key, at)
 	l.drafts.of = w.Key
 	s, err := l.openWorld(&w, at)

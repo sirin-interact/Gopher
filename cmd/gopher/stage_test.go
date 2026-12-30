@@ -75,6 +75,17 @@ func testStage(t *testing.T, version string) {
 	alice.must("close it", alice.CloseWindow())
 	alice.must("dig", alice.Dig(soon(t), dug, geom.Up))
 
+	r.command(`minecraft:bossbar add crew:lights "Lights"`)
+	r.command("minecraft:bossbar set crew:lights color red")
+	r.command("minecraft:bossbar set crew:lights value 50")
+	r.says("Custom bossbar [Lights] has changed value to 50")
+	alice.runs("stage bars")
+	alice.hears("lights Lights RED SOLID 0.5 false true")
+	alice.hears("bars [crew:lights, stage:sound] true null")
+	r.command("minecraft:bossbar get crew:lights players")
+	r.says("Custom bossbar [Dimmed] has 1 player(s) currently online: Alice")
+	r.command("minecraft:bossbar set stage:sound value 30")
+	r.says("Custom bossbar [Sound] has changed value to 30")
 	alice.runs("stage board")
 	alice.until("the board", func() bool { return maps.Equal(alice.Sidebar(), map[string]int32{"Songs": 3, "Guests": 1}) })
 	if team := alice.Team("Alice"); team != "band" {

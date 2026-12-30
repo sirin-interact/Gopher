@@ -1,6 +1,7 @@
 package cmds
 
 import (
+	"cmp"
 	"encoding/binary"
 	"encoding/hex"
 
@@ -71,7 +72,7 @@ func (c *Commands) plainName(e *entity.Entity) text.Text {
 	if name, ok := c.env.Entities.CustomName(e); ok {
 		return name
 	}
-	return c.kindName(e.Type)
+	return c.env.Entities.TypeName(e)
 }
 
 func (c *Commands) kindName(kind registry.ID) text.Text {
@@ -101,16 +102,29 @@ func (c *Commands) itemName(s item.Stack) text.Text {
 	return command.Translate(name)
 }
 
-var rarityColors = map[string]string{"uncommon": "yellow", "rare": "aqua", "epic": "light_purple"}
+var (
+	rarityColors = map[string]string{"common": "white", "uncommon": "yellow", "rare": "aqua", "epic": "light_purple"}
+	// enchantedRarity is what enchantments make of the others.
+	enchantedRarity = map[string]string{"common": "rare", "uncommon": "rare", "rare": "epic"}
+)
 
 // itemLabel is the name of a stack in brackets, in the colour of its rarity.
 func (c *Commands) itemLabel(s item.Stack) text.Text {
-	label := wrap(command.Translate("chat.square_brackets", c.itemName(s)))
-	rarity, _ := c.component(s, "rarity")
-	name, _ := rarity.(string)
-	if color, ok := rarityColors[name]; ok {
-		label.Put("color", color)
+	name := c.itemName(s)
+	if _, own := c.component(s, "custom_name"); own {
+		name = text.Text{Value: wrap(name).PutBool("italic", true)}
 	}
+	label := wrap(command.Translate("chat.square_brackets", name))
+	v, _ := c.component(s, "rarity")
+	rarity, ok := v.(string)
+	if !ok {
+		rarity = "common"
+	}
+	v, _ = c.component(s, "enchantments")
+	if on, ok := v.(interface{ Len() int }); ok && on.Len() > 0 {
+		rarity = cmp.Or(enchantedRarity[rarity], rarity)
+	}
+	label.Put("color", cmp.Or(rarityColors[rarity], "white"))
 	hover := nbt.NewCompound().Put("action", "show_item").Put("id", string(c.env.Data.Items[s.Item].Key)).Put("count", s.Count)
 	return text.Text{Value: label.Put("hover_event", hover)}
 }

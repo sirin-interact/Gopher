@@ -11,6 +11,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/cli"
 	"github.com/sirin-interact/gopher/internal/platform/buildinfo"
+	_ "golang.org/x/crypto/x509roots/fallback" // for small systems and containers without certificates
 )
 
 const (

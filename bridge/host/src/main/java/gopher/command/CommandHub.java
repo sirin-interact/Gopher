@@ -329,9 +329,10 @@ public final class CommandHub {
         return space < 0 ? input : input.substring(0, space);
     }
 
+    /** Nobody learns that there is a command that is not for him. */
     private boolean run(CommandSender sender, String input) {
         Command command = commandMap.getCommand(labelOf(input));
-        if (command == null) {
+        if (command == null || !command.testPermissionSilent(sender)) {
             return false;
         }
         Activity activity = PluginHost.current().activity();

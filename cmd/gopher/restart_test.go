@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/platform/proc"
 	"github.com/sirin-interact/gopher/tools/bots/client"
 )
 
@@ -59,8 +60,47 @@ func TestRestartWithAScript(t *testing.T) {
 	}
 	r := k.start(t, dir)
 	r.command("restart")
+	if proc.TakesAllAlong() {
+		r.says("it would end together with this service or container")
+		r.expect(ready, startLimit)
+		return
+	}
 	r.says("Started ./start.sh")
 	r.wantEnd(exitOK)
+}
+
+// TestRestartWithTheScriptOfAnotherServer: nobody wants Paper back after a restart because its start.sh is still there.
+func TestRestartWithTheScriptOfAnotherServer(t *testing.T) {
+	k := endToEnd(t, newest())
+	dir := k.folder(t, "")
+	if err := os.WriteFile(filepath.Join(dir, "start.sh"), []byte("java -Xmx4G -jar paper.jar nogui\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := k.start(t, dir)
+	r.command("restart")
+	r.says("./start.sh does not bring the server back")
+	r.expect(ready, startLimit)
+	r.stop()
+}
+
+func TestScriptsOfOtherServers(t *testing.T) {
+	for script, want := range map[string]bool{
+		"":                                      false,
+		"systemctl restart minecraft":           false,
+		"#!/bin/sh\nexec java -jar paper.jar\n": true,
+		"#!/bin/sh\n# once ./gopher\nwhile true; do\n  java -jar server.jar nogui\ndone\n": true,
+		"@echo off\r\njava -Xmx4G -jar Paper.JAR --nogui\r\npause\r\n":                     true,
+		"cd /srv/gopher && java -jar paper.jar\n":                                          true,
+		"cd /srv/paper; exec ./gopher -Xmx4G -jar paper.jar\n":                             false,
+		"./gopher java -Xmx4G -jar paper.jar nogui\n":                                      false,
+		"# java -jar paper.jar\n./mine -Xmx2G\n":                                           false,
+		"JAR=paper.jar\n/usr/local/bin/mine java -jar $JAR\n":                              false,
+		"cp backup/plugin.jar plugins/\n./gopher\n":                                        false,
+	} {
+		if got := startsAnother(script, "Mine.exe"); got != want {
+			t.Errorf("%q: got %v", script, got)
+		}
+	}
 }
 
 // TestRestartAfterAnUpdate has a program restart after somebody has moved it away and put another one in its place.

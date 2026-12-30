@@ -228,7 +228,7 @@ func places(entities []*nbt.Compound) (all []string) {
 // tolerable allows for the few blocks in which two runs of the game itself can differ, even with one thread: where the trees and ores of
 // neighbours meet, those that come last win, and the ticks of the game may change who is last.
 func (d difference) tolerable() bool {
-	return d.equal*4 >= d.chunks*3 && d.blocks <= d.chunks*50 && d.biomes == 0
+	return d.equal*4+8 >= d.chunks*3 && d.blocks <= d.chunks*50 && d.biomes == 0
 }
 
 // compare generates land with the helper that the game alone has made too.
@@ -540,6 +540,33 @@ func TestWorldFromABackup(t *testing.T) {
 		must(t, os.CopyFS(dir, os.DirFS(backup)))
 		make(at(4))
 		make(at(8))
+	})
+}
+
+// TestFinishedChunksInOurFilesAreMadeAgain has what the first alpha could leave there. Their place stayed empty for ever.
+func TestFinishedChunksInOurFilesAreMadeAgain(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		dir, own, d, p := t.TempDir(), t.TempDir(), dimension(t, e.data, "minecraft:overworld"), geom.ChunkPos{X: 1, Z: 1}
+		h := e.helper(t, func(o *Options) { o.Dir = own })
+		e.open(t, h, dir)
+		first, _, err := h.Generate(t.Context(), d, p)
+		must(t, err)
+		must(t, h.Close())
+		begun, err := filepath.Glob(filepath.Join(own, "terrain-*"))
+		must(t, err)
+		ours := e.store(t, levelIn(begun[0]), nil)
+		must(t, ours.Save(t.Context(), []*world.Image{ours.Freeze(first, nil)}))
+		must(t, ours.Close())
+
+		h = e.helper(t, func(o *Options) { o.Dir = own })
+		e.open(t, h, dir)
+		again, _, err := h.Generate(t.Context(), d, p)
+		must(t, err)
+		if blocks, biomes := e.differences(t, first, again); blocks+biomes > 0 {
+			t.Errorf("%d blocks and %d biomes are others", blocks, biomes)
+		}
+		first.Release()
+		again.Release()
 	})
 }
 

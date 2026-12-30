@@ -10,6 +10,7 @@ Look into `logs/latest.log` first. Most problems are named there, near the start
 | `Java 25 or newer is needed` | Gopher found no Java and could not download one. The lines below say why. Install Java 25 or name it with `--java`. |
 | `the world was saved by Minecraft ... which is newer` | Worlds cannot go back to an older version. Start without `--minecraft`, or restore a backup. |
 | `the world is in use by another process` | Paper or another Gopher still runs in this folder. |
+| `there are links to other places in the world` | See [links in worlds](files.md#links-in-worlds). |
 | `asks for a ... plugin heap, but this server may only use ...` | `-Xmx` is too large. It is only for the plugins here, so remove it or take a smaller one. |
 | `These changed settings have no effect` | See [settings](settings.md#settings-that-differ-from-paper). |
 | `[missing] ...` | A plugin has called something that Gopher does not have. If the plugin works, ignore it. If not, put the line into your report. |
