@@ -84,6 +84,7 @@ import org.bukkit.event.server.RemoteServerCommandEvent;
 import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ShapelessRecipe;
+import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
 /** Players, here or not, and the lists they are on. */
@@ -632,6 +633,34 @@ final class PlayerChecks {
         NamespacedKey key = new NamespacedKey("rules", "home");
         player("Alice").getPersistentDataContainer().set(key, PersistentDataType.STRING, "sea");
         same("sea", player("Alice").getPersistentDataContainer().get(key, PersistentDataType.STRING));
+    }
+
+    /** Whoever asks at the login, when nothing of it is known yet, must not make the player lose it. */
+    public static void dataOutlivesALookAtTheLogin() {
+        NamespacedKey home = new NamespacedKey("rules", "home");
+        NamespacedKey visits = new NamespacedKey("rules", "visits");
+        PersistentDataContainer[] early = new PersistentDataContainer[1];
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(PlayerLoginEvent event) {
+                early[0] = event.getPlayer().getPersistentDataContainer();
+                early[0].set(visits, PersistentDataType.INTEGER, 2);
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        LiveChecks.runtime.plugins().subscriptions().refresh();
+        core.beforeArrivals(() -> core.keep(core.players("Grace"), home.toString(), "sea"));
+        Player grace = player("Grace");
+        core.beforeArrivals(() -> { });
+        HandlerList.unregisterAll(listener);
+        PersistentDataContainer data = grace.getPersistentDataContainer();
+        holds(data == early[0], "one container for all");
+        same("sea", data.get(home, PersistentDataType.STRING));
+        same(2, data.get(visits, PersistentDataType.INTEGER));
+        data.set(visits, PersistentDataType.INTEGER, 3);
+        same("sea", core.kept(grace.getEntityId()).get(home.toString()));
+        same(3, core.kept(grace.getEntityId()).get(visits.toString()));
+        core.quit(grace.getEntityId());
     }
 
     public static void anOldQuitCannotRemoveANewLogin() throws InterruptedException {
