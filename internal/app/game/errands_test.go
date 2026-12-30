@@ -62,9 +62,16 @@ func TestTeamsBiomesAndCopiesOfEveryVersion(t *testing.T) {
 			says("compute default float 2.5 2", "returned value 5")
 		}
 		if r.data.Version.Protocol >= 775 {
+			id := int32(a.person().body.ID)
+			r.until("Bob sees Alice", func() bool {
+				return has(b, func(m *out.Bundle) bool {
+					e, ok := m.Items[0].(*out.AddEntity)
+					return ok && e.ID == id
+				})
+			})
 			says("swing Alice offhand", "Made Alice swing an arm")
 			b.settle()
-			if id := int32(a.person().body.ID); !has(b, func(m *out.Animation) bool { return m.ID == id && m.Code == out.SwingOff }) {
+			if !has(b, func(m *out.Animation) bool { return m.ID == id && m.Code == out.SwingOff }) {
 				t.Error("nobody sees the arm")
 			}
 			says("swing @a", "Made 3 entities swing")
