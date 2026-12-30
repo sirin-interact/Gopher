@@ -269,7 +269,7 @@ func (s *Service) newRound(lv *level) {
 // ages notes a chunk that belongs to another one which is on the disk already.
 func (s *Service) ages(level int16, p geom.ChunkPos) {
 	lv := s.levels[level]
-	if c := lv.chunks[p]; c != nil && !c.stale && !lv.closed.Load() && !lv.manual && s.opt.AutoSave(lv.Dim) > 0 {
+	if c := lv.chunks[p]; c != nil && !c.stale && !lv.closed.Load() && !lv.manual {
 		c.stale = true
 		s.stale.push(spot{lv, p})
 	}

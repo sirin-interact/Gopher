@@ -203,6 +203,7 @@ type Entities struct {
 	files     map[lot][]*filed
 	filings   uint64
 	adrift    []*filed       // in no file, although they have been in one
+	late      []*Player      // whose files are to be written
 	stale     []lot          // chunks whose files are older than those that others have been saved to
 	hears     Frequent       // events somebody waits for
 	protected *entity.Entity // the last one that the listener let nobody hurt

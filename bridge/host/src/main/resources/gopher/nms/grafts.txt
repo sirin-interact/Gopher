@@ -128,6 +128,7 @@ java.lang.Object lentMind
 void addGoal(int, net.minecraft.world.entity.ai.goal.Goal) = MobMinds.added with official
 void removeGoal(net.minecraft.world.entity.ai.goal.Goal) = MobMinds.removed with official
 void removeAllGoals(java.util.function.Predicate) = MobMinds.removed with official
+java.util.Set getAvailableGoals() = MobMinds.goals with official
 
 in net.minecraft.world.entity.ai.navigation.PathNavigation
 net.minecraft.world.level.pathfinder.Path createPath(java.util.Set, int, boolean, int, float) = MobMinds.find with official

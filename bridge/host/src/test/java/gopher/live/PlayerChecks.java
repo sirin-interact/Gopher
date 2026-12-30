@@ -337,6 +337,43 @@ final class PlayerChecks {
         holds(alice.isSleepingIgnored(), "need not sleep");
     }
 
+    public static void readingSeveralPlayersAtOnce() {
+        Player first = player("Alice");
+        Player second = player("Scout");
+        Player third = player("Ranger");
+        Player fourth = player("Warden");
+        try {
+            fourth.setFoodLevel(12);
+            core.keys(fourth.getEntityId(), 16);
+            List<Integer> calls = core.record();
+            first.getHealth();
+            second.getHealth();
+            first.getHealth();
+            same(List.of(236, 236), calls);
+            same(20, third.getFoodLevel());
+            same(12, fourth.getFoodLevel());
+            same(20.0, fourth.getHealth());
+            holds(fourth.getCurrentInput().isJump(), "the right keys");
+            same(List.of(236, 236, 128), calls);
+            fourth.setFoodLevel(4);
+            same(4, fourth.getFoodLevel());
+            third.getHealth();
+            first.getHealth();
+            core.keys(fourth.getEntityId(), 0);
+            holds(!fourth.getCurrentInput().isJump(), "the keys changed");
+
+            first.getHealth();
+            second.getHealth();
+            core.quit(fourth.getEntityId());
+            fourth = player("Warden");
+            same(20, fourth.getFoodLevel());
+        } finally {
+            core.quit(second.getEntityId());
+            core.quit(third.getEntityId());
+            core.quit(fourth.getEntityId());
+        }
+    }
+
     public static void playerInputIsAValue() {
         Player alice = player("Alice");
         int id = alice.getEntityId();
