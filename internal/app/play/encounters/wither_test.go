@@ -778,6 +778,22 @@ func TestHitsMakeWithersAngry(t *testing.T) {
 	})
 }
 
+// TestHitsMakeWithersAngryElsewhere sends a wither to another world, as a plugin does.
+func TestHitsMakeWithersAngryElsewhere(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		e := b.summon("wither", at(0.5, 70, 0.5), "{NoAI:1b}")
+		b.pass(1)
+		e = b.ents.Move(e, entities.Place{Level: b.in(nether).Level, Pos: at(0.5, 70, 0.5)})
+		b.pass(1)
+		b.hit(nil, e, 5)
+		m := b.in(nether).withers.mind(e)
+		m.heads[1].idle, m.breaks = 0, 0
+		if b.hit(nil, e, 5); m.heads[1].idle != 3 || m.breaks != 20 {
+			b.t.Errorf("after a hit in the pause of another one it knows %+v", m)
+		}
+	})
+}
+
 func TestWithersBreakBlocks(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		// Its column is free, everything around is full.
