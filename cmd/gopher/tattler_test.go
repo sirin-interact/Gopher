@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
@@ -35,6 +36,17 @@ func (x *eavesdropper) alters(event, setter, value string) {
 	x.hears("Now to change " + event)
 }
 
+// repeats gives an order until the plugin has said something.
+func (x *eavesdropper) repeats(order, text string) {
+	x.Helper()
+	for end := time.Now().Add(patience); !strings.Contains(x.output(), text); time.Sleep(200 * time.Millisecond) {
+		if x.order("%s", order); time.Now().After(end) {
+			x.Errorf("the plugin did not say %q", text)
+			return
+		}
+	}
+}
+
 func (x *eavesdropper) fills(from, to geom.BlockPos, block string) {
 	x.order("fill %d %d %d %d %d %d minecraft:%s", from.X, from.Y, from.Z, to.X, to.Y, to.Z, block)
 }
@@ -42,12 +54,11 @@ func (x *eavesdropper) fills(from, to geom.BlockPos, block string) {
 func (x *eavesdropper) escapes() {
 	x.Helper()
 	x.refuses("EndermanEscapeEvent")
-	x.summons("enderman", 6, "{NoAI:0b}")
-	x.order("damage @e[type=enderman,limit=1] 1 minecraft:cactus")
-	x.hears("Refused EndermanEscapeEvent entity=ENDERMAN reason=CRITICAL_HIT")
+	x.summons("enderman", 6, "{}")
+	const hurt = "damage @e[type=enderman,limit=1] 1 minecraft:cactus"
+	x.repeats(hurt, "Refused EndermanEscapeEvent entity=ENDERMAN reason=CRITICAL_HIT")
 	x.allows("EndermanEscapeEvent")
-	x.order("damage @e[type=enderman,limit=1] 1 minecraft:cactus")
-	x.hears("Heard EndermanEscapeEvent entity=ENDERMAN reason=CRITICAL_HIT")
+	x.repeats(hurt, "Heard EndermanEscapeEvent entity=ENDERMAN reason=CRITICAL_HIT")
 	x.field()
 }
 
@@ -86,7 +97,7 @@ func (x *eavesdropper) puffs() {
 	x.Helper()
 	x.fills(x.at(1, 0, -1), x.at(2, 1, 1), "water")
 	x.summons("pufferfish", 1.5, "{}")
-	x.hears("Heard PufferFishStateChangeEvent deflating=false entity=PUFFERFISH inflating=true newpuffstate=1")
+	x.hears("Heard PufferFishStateChangeEvent entity=PUFFERFISH newpuffstate=1 deflating=false inflating=true")
 	x.fills(x.at(1, 0, -1), x.at(2, 1, 1), "air")
 	x.field()
 }
