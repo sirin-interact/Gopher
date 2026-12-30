@@ -31,7 +31,7 @@ func testFounder(t *testing.T, k *kit) {
 	writeSky(t, k, filepath.Join(dir, "plugins", "Founder", "sky"))
 	r := k.start(t, dir)
 	for _, line := range []string{
-		"known=true", "found=", "added=founder:x 1", "added=founder:swift 1 [mainhand]", "soft=17", "swift=3 7 11 true true", "sharpness=20", "sword=true",
+		"known=true", "found=", "added=founder:x 1", "added=founder:swift 1 [mainhand]", "soft=17", "tags of blocks first=true", "swift=3 7 11 true true", "sharpness=20", "sword=true",
 		"ids=[4, 5]", "boredom=0.5", "art=4 null", "tag=true true false",
 	} {
 		if !strings.Contains(r.output(), "CHECK "+line) {

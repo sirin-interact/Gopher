@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -605,5 +606,58 @@ func TestDeeplyNestedTextIsRefused(t *testing.T) {
 	}
 	if h.Err() != nil || !log.contains("invalid value") {
 		t.Fatal(h.Err(), log)
+	}
+}
+
+// TestNonsense lets a broken host send records at random while events are running. The server gets on, with or without it.
+func TestNonsense(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 9))
+	methods := []uint16{opBlockGet, opLoc, opMessage, opRemove, opFree}
+	for range 120 {
+		h, p, _ := pair(t, plugapi.Unsupported{})
+		quit, over := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(over)
+			id := uint32(1)
+			for range 40 {
+				select {
+				case <-quit:
+					return
+				default:
+				}
+				if rec, ok, err := p.down[ring.MainChannel].Next(); ok && err == nil {
+					id = rec.ID
+					p.down[ring.MainChannel].Release()
+				}
+				head := ring.Header{Kind: ring.Kind(1 + r.IntN(8)), Method: methods[r.IntN(len(methods))], ID: id}
+				switch r.IntN(12) {
+				case 0:
+					head.Flags = ring.More
+				case 1:
+					head.Method = uint16(r.Uint32())
+				case 2:
+					head.ID = r.Uint32()
+				case 3:
+					head.Kind = ring.Kind(r.Uint32())
+				}
+				body := make([]byte, 4*r.IntN(12))
+				for i := range body {
+					if r.IntN(3) == 0 {
+						body[i] = byte(r.Uint32())
+					}
+				}
+				p.send(r.IntN(ring.Channels), head, body)
+			}
+			p.doors[ring.MainChannel].Close()
+		}()
+		for range 3 {
+			begun := time.Now()
+			h.Fire(&event.BlockBreak{XP: 5})
+			if took := time.Since(begun); took > 5*time.Second {
+				t.Errorf("an event takes %v", took)
+			}
+		}
+		close(quit)
+		<-over
 	}
 }

@@ -826,13 +826,13 @@ func entityOf(s *scene, p pos, saved *nbt.Compound) *world.BlockEntity {
 
 var _ cmds.Blocks = (*Blocks)(nil)
 
-func (c *crowd) CargoIn(_ *tick.Level, in geom.AABB) (*entity.Entity, Inventory) {
-	for e, v := range c.cargo {
-		if p := e.Body.Pos; e.Removed == entity.Alive && p.X >= in.Min.X && p.X < in.Max.X && p.Y >= in.Min.Y && p.Y < in.Max.Y && p.Z >= in.Min.Z && p.Z < in.Max.Z {
-			return e, v
+func (c *crowd) CargoIn(_ *tick.Level, in geom.AABB) (first *entity.Entity, _ Inventory) {
+	for e := range c.cargo {
+		if p := e.Body.Pos; (first == nil || e.ID < first.ID) && e.Removed == entity.Alive && p.X >= in.Min.X && p.X < in.Max.X && p.Y >= in.Min.Y && p.Y < in.Max.Y && p.Z >= in.Min.Z && p.Z < in.Max.Z {
+			first = e
 		}
 	}
-	return nil, nil
+	return first, c.cargo[first]
 }
 
 func (c *crowd) Cargo(e *entity.Entity) Inventory { return c.cargo[e] }

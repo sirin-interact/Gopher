@@ -2,7 +2,6 @@ package gopher.command;
 
 import java.nio.file.Path;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,20 +14,18 @@ import org.bukkit.command.CommandMap;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.PluginIdentifiableCommand;
 import org.bukkit.command.defaults.BukkitCommand;
+import org.bukkit.craftbukkit.help.SimpleHelpMap;
 import org.bukkit.help.GenericCommandHelpTopic;
-import org.bukkit.help.HelpMap;
 import org.bukkit.help.HelpTopic;
 import org.bukkit.help.HelpTopicComparator;
 import org.bukkit.help.HelpTopicFactory;
 import org.bukkit.help.IndexHelpTopic;
 
 /** Topics behind /help: one per command, one per plugin and an index over everything. */
-public abstract class HostHelpMap implements HelpMap {
+public abstract class HostHelpMap extends SimpleHelpMap {
     private static final Logger LOG = Logger.getLogger("Gopher");
     private static final String EVERYTHING = "All";
 
-    private final Map<String, HelpTopic> topics =
-            Collections.synchronizedMap(new TreeMap<>(HelpTopicComparator.topicNameComparatorInstance()));
     private final Map<Class<?>, HelpTopicFactory<Command>> factories = new HashMap<>();
     private HelpFile file = HelpFile.EMPTY;
 
@@ -36,28 +33,28 @@ public abstract class HostHelpMap implements HelpMap {
     public synchronized void open(Path path) {
         file = HelpFile.read(path, LOG);
         file.texts().forEach(this::addTopic);
-        file.lists(topics).forEach(this::addTopic);
+        file.lists(helpTopics).forEach(this::addTopic);
     }
 
     @Override
     public synchronized HelpTopic getHelpTopic(String name) {
-        return topics.get(name);
+        return helpTopics.get(name);
     }
 
     /** Plugins take topics out of this to replace them. */
     @Override
     public Collection<HelpTopic> getHelpTopics() {
-        return topics.values();
+        return helpTopics.values();
     }
 
     @Override
     public synchronized void addTopic(HelpTopic topic) {
-        topics.putIfAbsent(topic.getName(), topic);
+        helpTopics.putIfAbsent(topic.getName(), topic);
     }
 
     @Override
     public synchronized void clear() {
-        topics.clear();
+        helpTopics.clear();
     }
 
     @Override
@@ -82,19 +79,19 @@ public abstract class HostHelpMap implements HelpMap {
             if (topic == null) {
                 continue;
             }
-            topics.putIfAbsent(topic.getName(), topic);
+            helpTopics.putIfAbsent(topic.getName(), topic);
             byPlugin.computeIfAbsent(ownerOf(command), ignored -> newTopicSet()).add(topic);
         }
-        byPlugin.forEach((plugin, own) -> topics.putIfAbsent(plugin, new IndexHelpTopic(
+        byPlugin.forEach((plugin, own) -> helpTopics.putIfAbsent(plugin, new IndexHelpTopic(
                 plugin, "All commands for " + plugin, null, own, "Below is a list of all " + plugin + " commands:")));
-        file.amend(topics);
+        file.amend(helpTopics);
         Collection<HelpTopic> all = newTopicSet();
-        topics.forEach((name, topic) -> {
+        helpTopics.forEach((name, topic) -> {
             if (!name.isEmpty() && (file.listsCommands() || !name.startsWith("/"))) {
                 all.add(topic);
             }
         });
-        topics.put("", new IndexHelpTopic("Index", null, null, all, "Use /help [n] to get page n of help."));
+        helpTopics.put("", new IndexHelpTopic("Index", null, null, all, "Use /help [n] to get page n of help."));
     }
 
     /** Who a command belongs to in the words of help.yml. */

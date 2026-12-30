@@ -21,12 +21,13 @@ const (
 
 // limits are how long somebody waits for land that has to be read, made or upgraded.
 type limits struct {
+	arrival time.Duration // after which players join without it, although plugins may hold up everybody then
 	home    time.Duration // after which the dead come back at the spawn of the world
 	passage time.Duration // behind a portal; the first land after a while also has to wait for the start of Minecraft's own code
 	command time.Duration // while everything stands still
 }
 
-var usualLimits = limits{home: 40 * time.Second, passage: 2 * time.Minute, command: 8 * time.Second}
+var usualLimits = limits{arrival: time.Minute, home: 40 * time.Second, passage: 2 * time.Minute, command: 8 * time.Second}
 
 var (
 	noLand   = text.Plain("The land behind this portal cannot be made at the moment.")
@@ -54,6 +55,24 @@ func (g *Game) open(l *tick.Level, at geom.Vec3) error {
 	defer cancel()
 	_, err := g.chunks.Load(ctx, l, entity.ChunkAt(at), true)
 	return err
+}
+
+const besides = 1 // chunks around the one of a player that others look at when he joins
+
+// Approach is reachHome for somebody who is about to join.
+func (g bodies) Approach(at session.Place, done func()) {
+	here, left := entity.ChunkAt(at.Pos), (2*besides+1)*(2*besides+1)
+	g.within(g.limits.arrival, func(done func(error)) {
+		for x := here.X - besides; x <= here.X+besides; x++ {
+			for z := here.Z - besides; z <= here.Z+besides; z++ {
+				g.chunks.Request(at.Level, geom.ChunkPos{X: x, Z: z}, true, func(error) {
+					if left--; left == 0 {
+						done(nil)
+					}
+				})
+			}
+		}
+	}, func(error) { done() })
 }
 
 // reachHome calls done once the land around the bed or anchor of a player is there or cannot be had. A home without land is forgotten.

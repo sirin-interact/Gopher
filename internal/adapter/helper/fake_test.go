@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -416,6 +417,7 @@ func TestWorldsComeAndGo(t *testing.T) {
 	add := func(name key.Key, seed int64) *opened {
 		t.Helper()
 		must(t, h.Open(World{Dir: server, Folder: folder, Settings: settings(seed), Level: nbt.NewCompound(), Name: name, Kind: "minecraft:the_nether"}))
+		must(t, h.await(t.Context(), name))
 		return h.places[name]
 	}
 	count := func(want string) {
@@ -460,20 +462,98 @@ func TestWorldsComeAndGo(t *testing.T) {
 	}
 }
 
+// TestNobodyWaitsForTheWorldBefore makes a world whose name an earlier one had, for which the process still writes chunks.
+func TestNobodyWaitsForTheWorldBefore(t *testing.T) {
+	h, _ := pretended(t, nil)
+	server := t.TempDir()
+	folder := func(name key.Key) string { return filepath.Join(server, strings.ReplaceAll(string(name), ":", "_")) }
+	settings := nbt.NewCompound().Put("seed", int64(2)).Put("dimensions", nbt.NewCompound().Put("minecraft:overworld", nbt.NewCompound()))
+	open := func(name key.Key) *opened {
+		t.Helper()
+		w := World{Dir: server, Folder: folder, Settings: settings, Level: nbt.NewCompound()}
+		if name != "" {
+			w.Name, w.Kind = name, "minecraft:overworld"
+		}
+		must(t, h.Open(w))
+		return h.places[name]
+	}
+	open("")
+	first := open("a:one")
+	must(t, h.await(t.Context(), "a:one"))
+	if n, err := order(t, h, "worlds"); err != nil || n != "2" {
+		t.Fatalf("%s worlds, %v", n, err)
+	}
+	mark := filepath.Join(first.begun, "written by the process")
+	must(t, os.WriteFile(mark, nil, 0o644))
+	late := make(chan struct{})
+	h.ending[first.begun] = late
+	h.Drop("a:one")
+
+	again := open("a:one")                                                // returns, although the process has not finished
+	must(t, os.MkdirAll(filepath.Join(folder("a:one"), "region"), 0o755)) // the server is faster than the helper
+	other := open("a:two")
+	impatient, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	for _, name := range []key.Key{"a:one", "a:two"} {
+		if err := h.await(impatient, name); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s is ready too early: %v", name, err)
+		}
+	}
+	if n, err := order(t, h, "worlds"); err != nil || n != "1" {
+		t.Errorf("the process knows %s worlds before they are ready, %v", n, err)
+	}
+	if _, err := os.Stat(mark); err != nil {
+		t.Error("the chunks went while the process still wrote some:", err)
+	}
+	close(late)
+	must(t, h.await(t.Context(), "a:two"))
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("the new world gets chunks of the one before")
+	}
+	for _, w := range []*opened{again, other} {
+		if _, err := os.Stat(filepath.Join(w.begun, placeFile)); err != nil {
+			t.Error(err)
+		}
+	}
+	if n, err := order(t, h, "worlds"); err != nil || n != "3" {
+		t.Errorf("the process knows %s worlds, %v", n, err)
+	}
+}
+
+// TestWorldsWithoutAFolderForTheHelper cannot make one.
+func TestWorldsWithoutAFolderForTheHelper(t *testing.T) {
+	h, _ := pretended(t, nil)
+	must(t, os.MkdirAll(h.o.Dir, 0o755))
+	must(t, os.WriteFile(filepath.Join(h.o.Dir, addedFolder), nil, 0o644))
+	w := World{Dir: t.TempDir(), Folder: func(key.Key) string { return t.TempDir() }, Level: nbt.NewCompound(), Name: "a:one", Kind: "minecraft:overworld"}
+	w.Settings = nbt.NewCompound().Put("seed", int64(2)).Put("dimensions", nbt.NewCompound().Put("minecraft:overworld", nbt.NewCompound()))
+	must(t, h.Open(w))
+	if _, _, err := h.Generate(t.Context(), &world.Dimension{Key: "a:one"}, geom.ChunkPos{}); err == nil || errors.Is(err, ErrNoWorld) {
+		t.Errorf("nobody says why there is no land: %v", err)
+	}
+	if _, _, err := h.Generate(t.Context(), &world.Dimension{Key: "a:two"}, geom.ChunkPos{}); !errors.Is(err, ErrNoWorld) {
+		t.Errorf("a world that nobody has opened: %v", err)
+	}
+}
+
 func TestBegunChunksOfAnotherWorldAreRemoved(t *testing.T) {
 	dir := t.TempDir()
 	h := New(Options{Dir: dir})
-	first, err := h.begunChunks(dir, "world", nbt.NewCompound().Put("seed", int64(1)))
-	must(t, err)
+	begin := func(seed int64) string {
+		folder := begunChunks(dir, "world", nbt.NewCompound().Put("seed", seed))
+		must(t, h.dropOthers(dir, folder))
+		return folder
+	}
+	first := begin(1)
 	must(t, os.MkdirAll(first, 0o755))
-	if again, err := h.begunChunks(dir, "world", nbt.NewCompound().Put("seed", int64(1))); err != nil || again != first {
-		t.Errorf("%s and %s, %v", first, again, err)
+	if again := begin(1); again != first {
+		t.Errorf("%s and %s", first, again)
 	}
 	if _, err := os.Stat(first); err != nil {
 		t.Error(err)
 	}
-	if other, err := h.begunChunks(dir, "world", nbt.NewCompound().Put("seed", int64(2))); err != nil || other == first {
-		t.Errorf("%s twice, %v", other, err)
+	if other := begin(2); other == first {
+		t.Errorf("%s twice", other)
 	}
 	if _, err := os.Stat(first); err == nil {
 		t.Error("the chunks of the other world are still there")
@@ -489,9 +569,7 @@ func TestBegunChunksStayWithTheirWorld(t *testing.T) {
 	reordered := nbt.NewCompound().Put("layers", list("height", "block")).Put("generator", generator("settings", "type")).Put("seed", int64(1))
 	here, there := t.TempDir(), t.TempDir()
 	name := func(server string, settings *nbt.Compound) string {
-		folder, err := New(Options{Dir: filepath.Join(server, "helper")}).begunChunks(filepath.Join(server, "helper"), filepath.Join(server, "world"), settings)
-		must(t, err)
-		return filepath.Base(folder)
+		return filepath.Base(begunChunks(filepath.Join(server, "helper"), filepath.Join(server, "world"), settings))
 	}
 	first := name(here, settings)
 	if other := name(here, reordered); other != first {
@@ -556,6 +634,25 @@ func TestJavaThatDoesNotStart(t *testing.T) {
 	}
 	if strings.Contains(said.String(), "less care") {
 		t.Errorf("the operator reads about a process that is gone: %s", &said)
+	}
+}
+
+func TestLastWordsAreNotAPlaceInTheCode(t *testing.T) {
+	for said, want := range map[string]string{
+		"":             "",
+		"one\ntwo\r\n": "two",
+		"Exception in thread \"main\" java.net.SocketException: Network is unreachable\n\tat a.B.c(B.java:1)\n\t... 3 more\n":                                                 "Exception in thread \"main\" java.net.SocketException: Network is unreachable",
+		"#\n# A fatal error has been detected by the Java Runtime Environment:\n#\n# An error report file with more information is saved as:\n# /srv/hs_err_pid1.log\n#\n#\n": "Java crashed, and its report is in /srv/hs_err_pid1.log",
+		"out of luck\n#\n":                           "out of luck",
+		"\tat a.B.c(B.java:1)\n\tat a.B.d(B.java:2)": "at a.B.c(B.java:1)",
+	} {
+		var last tail
+		if _, err := last.Write([]byte(said)); err != nil {
+			t.Fatal(err)
+		}
+		if got := last.last(); got != want {
+			t.Errorf("after %q it quotes %q, want %q", said, got, want)
+		}
 	}
 }
 

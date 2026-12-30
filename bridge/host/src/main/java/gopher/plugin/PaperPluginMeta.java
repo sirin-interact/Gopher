@@ -4,6 +4,7 @@ import gopher.boot.HostContext;
 import io.papermc.paper.plugin.configuration.PluginMeta;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -68,10 +69,40 @@ public abstract class PaperPluginMeta implements PluginMeta {
         if (!meta.getName().matches(NAME_PATTERN)) {
             throw new InvalidDescriptionException("plugin name '" + meta.getName() + "' contains invalid characters");
         }
-        Map<?, ?> dependencies = meta.content.get("dependencies") instanceof Map<?, ?> map ? map : Map.of();
-        meta.server = dependencies(dependencies.get("server"));
-        meta.bootstrap = dependencies(dependencies.get("bootstrap"));
+        if (!(meta.content.get("dependencies") instanceof Map<?, ?> map)) {
+            meta.server = meta.formerDependencies(false);
+            meta.bootstrap = meta.formerDependencies(true);
+            return meta;
+        }
+        meta.server = dependencies(map.get("server"));
+        meta.bootstrap = dependencies(map.get("bootstrap"));
         return meta;
+    }
+
+    /** Until 1.19.4 there was one list for both stages, and the order was named apart from it. */
+    private List<Dependency> formerDependencies(boolean forBootstrap) {
+        Map<String, Dependency> found = new LinkedHashMap<>();
+        formerEntries("dependencies", forBootstrap).forEach((name, settings) -> found.put(name,
+                new Dependency(name, Order.OMIT, !Boolean.FALSE.equals(settings.get("required")), true)));
+        Map.of("load-after", Order.BEFORE, "load-before", Order.AFTER).forEach((key, order) ->
+                formerEntries(key, forBootstrap).keySet().forEach(name -> {
+                    Dependency known = found.getOrDefault(name, new Dependency(name, order, false, false));
+                    found.put(name, new Dependency(name, order, known.required(), known.joinsClasspath()));
+                }));
+        return List.copyOf(found.values());
+    }
+
+    private Map<String, Map<?, ?>> formerEntries(String key, boolean forBootstrap) {
+        Map<String, Map<?, ?>> entries = new LinkedHashMap<>();
+        if (content.get(key) instanceof List<?> list) {
+            for (Object entry : list) {
+                if (entry instanceof Map<?, ?> settings && settings.get("name") != null
+                        && Boolean.TRUE.equals(settings.get("bootstrap")) == forBootstrap) {
+                    entries.put(settings.get("name").toString(), settings);
+                }
+            }
+        }
+        return entries;
     }
 
     private static List<Dependency> dependencies(Object section) throws InvalidDescriptionException {

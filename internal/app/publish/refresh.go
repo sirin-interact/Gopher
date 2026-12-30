@@ -47,14 +47,18 @@ func (p *Publisher) refresh() {
 			if v.level != s.level || !v.Has(s.pos) {
 				continue
 			}
-			v.Send(&out.BatchStart{})
+			if v.awake {
+				v.Send(&out.BatchStart{})
+			}
 			if real != nil && p.trusts(v) {
 				v.Queue(real)
 			} else {
 				v.Queue(f)
 			}
-			v.Send(&out.BatchEnd{Chunks: 1})
-			v.open++
+			if v.awake {
+				v.Send(&out.BatchEnd{Chunks: 1})
+				v.open++
+			}
 		}
 		if real != nil {
 			real.Release()

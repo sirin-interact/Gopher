@@ -100,6 +100,9 @@ const (
 	OldChunk // of an overworld
 )
 
+// ErrStops means that something was given up because the server stops.
+var ErrStops = errors.New("the server stops")
+
 // Fixer brings single things of older versions up to date. A Generator may implement it. It may take seconds.
 type Fixer interface {
 	// Fix gets and returns a text or uncompressed NBT.

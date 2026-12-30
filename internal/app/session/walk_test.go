@@ -2,7 +2,9 @@ package session
 
 import (
 	"math"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -171,6 +173,30 @@ func TestMovesTheServerRefuses(t *testing.T) {
 				t.Errorf("at %v, %d corrections", c.pos(), len(back))
 			}
 		})
+	}
+}
+
+// A client whose connection was stuck for a while sends everything at once that it has done meanwhile.
+func TestLateMoves(t *testing.T) {
+	const speed, late = 2.1, 12
+	for _, silent := range []bool{false, true} {
+		r := newRig(t, nil)
+		c := r.ready("Steve")
+		for range 3 * late {
+			if !silent {
+				c.push(in.Move{Pos: c.pos(), HasPos: true}, in.TickEnd{})
+			}
+			r.time.Add(int64(50 * time.Millisecond))
+			r.step()
+		}
+		from := c.pos()
+		for i := range late {
+			c.moveTo(from.X+speed*float64(i+1), from.Y, from.Z)
+		}
+		r.step()
+		if got := near(c.pos(), geom.Vec3{X: from.X + speed*late, Y: from.Y, Z: from.Z}); got != silent {
+			t.Errorf("silent %v: came to %v", silent, c.pos())
+		}
 	}
 }
 
@@ -365,6 +391,40 @@ func TestRidersOnlyTurn(t *testing.T) {
 	c.Teleport(Place{Pos: geom.Vec3{X: 20, Y: 64, Z: 8}}, "COMMAND")
 	if c.Body().Vehicle != 0 || len(cow.Riders) != 0 {
 		t.Error("still riding after a teleport")
+	}
+}
+
+// Clients ignore where they are put while they ride.
+func TestRidersGetOffBeforeATeleport(t *testing.T) {
+	for _, off := range []string{"teleport", "put"} {
+		r := newRig(t, nil)
+		c := r.ready("Steve")
+		cow := &entity.Entity{ID: 100, Type: cowType, Riders: []entity.ID{c.Body().ID, 7}}
+		cow.Body.Pos = c.pos()
+		r.game.level.Ents.Add(cow)
+		c.Body().Vehicle = cow.ID
+		c.push(in.TickEnd{})
+		r.step()
+		c.read()
+		if off == "teleport" {
+			c.Teleport(Place{Pos: geom.Vec3{X: 20, Y: 64, Z: 8}}, "COMMAND")
+		} else {
+			c.Body().Vehicle, cow.Riders = 0, []entity.ID{7}
+			c.Put()
+		}
+		sent := c.read()
+		free := slices.IndexFunc(sent, func(m out.Message) bool {
+			p, ok := m.(*out.Passengers)
+			return ok && p.ID == 100 && slices.Equal(p.Riders, []int32{7})
+		})
+		put := slices.IndexFunc(sent, func(m out.Message) bool { _, ok := m.(*out.Position); return ok })
+		if free < 0 || put < free {
+			t.Errorf("%s: the client gets off with message %d and is put somewhere with %d", off, free, put)
+		}
+		c.Teleport(Place{Pos: geom.Vec3{X: 30, Y: 64, Z: 8}}, "COMMAND")
+		if n := len(pick[*out.Passengers](c.read())); n != 0 {
+			t.Errorf("%s: gets off %d times more", off, n)
+		}
 	}
 }
 

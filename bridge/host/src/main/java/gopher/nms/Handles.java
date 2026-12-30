@@ -40,6 +40,14 @@ public final class Handles {
         return Internals.hollow().server();
     }
 
+    public static Object commands(Object server) {
+        return Internals.hollow().commands();
+    }
+
+    public static void perform(Object commands, Object source, String line) {
+        Bukkit.dispatchCommand((CommandSender) Official.call(source, "getBukkitSender"), line.startsWith("/") ? line.substring(1) : line);
+    }
+
     public static Object overworld(Object server) {
         return level(Bukkit.getWorlds().getFirst());
     }
@@ -255,6 +263,16 @@ public final class Handles {
         } catch (IllegalAccessException refusedToUs) {
             return readAs(CALLERS.getCallerClass(), field, target);
         }
+    }
+
+    /** Stand in for the methods of a lookup that make readers of a field. */
+    public static MethodHandle getter(MethodHandles.Lookup lookup, Field field) throws IllegalAccessException {
+        return Bridges.readerOf(field.getDeclaringClass(), field.getName(), lookup.unreflectGetter(field));
+    }
+
+    public static MethodHandle getter(MethodHandles.Lookup lookup, Class<?> owner, String name, Class<?> type)
+            throws NoSuchFieldException, IllegalAccessException {
+        return Bridges.readerOf(owner, name, lookup.findGetter(owner, name, type));
     }
 
     /** The plugin may read more than we may, such as its own private fields. */

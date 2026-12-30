@@ -220,7 +220,11 @@ func (s *Entities) mount(rider, vehicle *entity.Entity) {
 	if !slices.Contains(r.ridden, vehicle.ID) {
 		r.ridden = append(r.ridden, vehicle.ID)
 	}
-	rider.Vehicle, vehicle.Riders = vehicle.ID, append(slices.Clone(vehicle.Riders), rider.ID)
+	at := len(vehicle.Riders)
+	if isPlayer(rider) && at > 0 && !isPlayerEntity(r.ents.ByID(vehicle.Riders[0])) {
+		at = 0 // the one in front steers
+	}
+	rider.Vehicle, vehicle.Riders = vehicle.ID, slices.Insert(slices.Clone(vehicle.Riders), at, rider.ID)
 	if l := LivingOf(rider); l != nil {
 		l.Fallen = 0
 	}
@@ -297,6 +301,10 @@ func (s *Entities) letGo(r *room, e *entity.Entity) {
 	for _, id := range e.Riders {
 		if rider := r.ents.ByID(id); rider != nil {
 			rider.Vehicle = 0
+			if floor := e.Body.Pos.Y; rider.Body.Pos.Y < floor { // the seat was lower than the feet of the vehicle
+				edit(rider, func(b *entity.Body) { b.Pos.Y = floor })
+				r.ents.Moved(rider)
+			}
 			if p, ok := rider.Logic.(*Player); ok {
 				p.put = true
 			}

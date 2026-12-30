@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"math"
 	"os"
 	"path/filepath"
@@ -135,11 +136,19 @@ func (x *eavesdropper) weapons() {
 	x.returns()
 }
 
+// lands waits until the player stands in land that may have to be made first.
+func (x *eavesdropper) lands(what string) {
+	x.Helper()
+	ctx, cancel := context.WithTimeout(x.Context(), landLimit)
+	defer cancel()
+	x.alice.must(what, x.alice.Ready(ctx))
+}
+
 func (x *eavesdropper) gateways() {
 	x.Helper()
 	x.order("execute in minecraft:the_end run tp Alice 100.5 80 0.5")
 	x.alice.until("the End", func() bool { return x.alice.World() == "minecraft:the_end" })
-	x.alice.must("arrive", x.alice.Ready(soon(x.T)))
+	x.lands("arrive")
 	x.order("execute in minecraft:the_end run forceload add 100 0")
 	x.order("execute in minecraft:the_end run setblock 100 79 0 minecraft:stone")
 	x.order("execute in minecraft:the_end run tp Alice 100.5 80 0.5")
@@ -151,13 +160,13 @@ func (x *eavesdropper) gateways() {
 	x.alice.must("throw", x.alice.Use())
 	x.hears("Heard EntityTeleportEndGatewayEvent ENDER_PEARL END_GATEWAY 20")
 	x.alice.within(landLimit, "the other side of the gateway", func() bool { return x.alice.Position().Z > 15 })
-	x.alice.must("arrive with the pearl", x.alice.Ready(soon(x.T)))
+	x.lands("arrive with the pearl")
 	x.order("execute in minecraft:the_end run tp Alice 100.5 80 0.5")
 	x.alice.seesBlock(geom.BlockPos{X: 100, Y: 79}, "minecraft:stone")
 	x.order("execute in minecraft:the_end run setblock 100 80 0 minecraft:end_gateway")
 	x.alice.within(landLimit, "the outer islands", func() bool { at := x.alice.Position(); return math.Hypot(at.X, at.Z) > 700 })
 	x.hears("Heard PlayerTeleportEndGatewayEvent Alice END_GATEWAY END_GATEWAY")
-	x.alice.must("arrive again", x.alice.Ready(soon(x.T)))
+	x.lands("arrive again")
 	time.Sleep(time.Second) // no portal works for somebody who has just come out of one
 	x.order("execute at Alice run setblock ~ ~ ~ minecraft:end_portal")
 	x.alice.until("the way home after the credits", func() bool { return x.alice.World() == "minecraft:overworld" })

@@ -206,3 +206,31 @@ func TestWhatExplosionsLeave(t *testing.T) {
 		}
 	}
 }
+
+func TestTheDeadAreOnNoLocatorBarInEveryVersion(t *testing.T) {
+	inHaste(t, 4, func(t *testing.T, r *rig, _ *host) {
+		who := r.join("Alice").person()
+		r.do(func() {
+			alive := r.signal(who.body.Entity).Sends
+			r.entities.Kill(who.body.Entity)
+			if dead := r.signal(who.body.Entity).Sends; alive <= 0 || dead != 0 {
+				t.Errorf("Alice is seen from %v blocks away, and from %v when she is dead", alive, dead)
+			}
+		})
+	})
+}
+
+func TestEffectsWithoutParticlesHaveNoIcon(t *testing.T) {
+	inHaste(t, 4, func(t *testing.T, r *rig, _ *host) {
+		who := r.join("Alice").person()
+		for end, want := range map[string]uint8{"": entities.Visible | entities.Icon, " 0 false": entities.Visible | entities.Icon, " 0 true": 0} {
+			r.must("effect clear Alice")
+			r.must("effect give Alice minecraft:speed 10" + end)
+			r.do(func() {
+				if list := who.body.Effects(); len(list) != 1 || list[0].Flags != want {
+					t.Errorf("%q gives %+v, want the flags %d", end, list, want)
+				}
+			})
+		}
+	})
+}

@@ -182,6 +182,8 @@ func TestGoldenEditions(t *testing.T) {
 		"animate":             "26.3 gave the swings their own packet",
 		"commands":            "26.2 renamed an argument type",
 		"update_recipes":      "26.1 changed the items inside",
+		"recipe_book_add":     "26.1 changed the items inside",
+		"place_ghost_recipe":  "26.1 changed the items inside",
 		"player_chat":         "26.3 only changed the filter, which is never sent",
 		"light_update":        "the bit sets inside depend on the version",
 	}
@@ -198,7 +200,19 @@ func TestGoldenEditions(t *testing.T) {
 		}
 		decoders, _ := table.in.at(r.protocol)
 		for p, read := range decoders {
-			got, want := fmt.Sprint(table.in.since(r.protocol, p)), since["play.sb "+p][i]
+			name := p
+			if p == "spectate_entity" { // 26.2 renamed it, and the survey only has the new name
+				if read == nil {
+					continue
+				}
+				name = "spectator_action"
+			}
+			layouts := since["play.sb "+name]
+			if layouts == nil {
+				t.Errorf("%s: there is no packet %s", r.name, p)
+				continue
+			}
+			got, want := fmt.Sprint(table.in.since(r.protocol, p)), layouts[i]
 			if read == nil {
 				got = "-"
 			}

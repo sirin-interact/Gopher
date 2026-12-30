@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -15,6 +16,7 @@ var (
 	errMetadata = errors.New("invalid entity data")
 	errCommands = errors.New("invalid command tree")
 	errFlags    = errors.New("unknown flag")
+	errLookup   = errors.New("an argument of a registry that clients do not have")
 )
 
 var (
@@ -504,11 +506,11 @@ func arguments() *bySlot {
 		"vec2":                   since(mc26_4, boolean, none),
 		"vec3":                   since(mc26_4, boolean, none),
 		"pattern":                seq(text8, opt(text)),
-		"resource":               identifier,
+		"resource":               since(mc26_4, identifier, lookup),
 		"resource_key":           identifier,
-		"resource_or_tag":        identifier,
+		"resource_or_tag":        since(mc26_4, identifier, lookup),
 		"resource_or_tag_key":    identifier,
-		"resource_selector":      identifier,
+		"resource_selector":      since(mc26_4, identifier, lookup),
 		"context_float_provider": of("context_key_set"),
 		"context_int_provider":   of("context_key_set"),
 		"loot_modifier":          of("context_key_set"),
@@ -516,6 +518,14 @@ func arguments() *bySlot {
 		"loot_table":             of("context_key_set"),
 		"slot_source":            of("context_key_set"),
 	}}
+}
+
+// lookup reads the name of a registry that the client looks up while it reads the tree.
+func lookup(r *Reader) {
+	name := key.Key(r.Identifier())
+	if own := r.version.data.Reg[name]; r.Err() == nil && (own == nil || !own.Synced && own.Values != nil) {
+		r.Fail(errLookup)
+	}
 }
 
 func suggestions() *bySlot {

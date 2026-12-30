@@ -232,6 +232,8 @@ func (o *operator) Of(e *entity.Entity) (cmds.Player, bool) {
 
 func (*operator) CustomName(*entity.Entity) (t text.Text, named bool) { return t, false }
 
+func (*operator) TypeName(*entity.Entity) (t text.Text) { return t }
+
 func (*operator) Team(*entity.Entity) string { return "" }
 
 // run returns the result of a line and what the console answers.

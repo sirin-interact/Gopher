@@ -29,7 +29,7 @@ func TestJoinOrder(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.Static = []out.Message{&out.Recipes{}} })
 	steve := r.join("Steve")
 	want := "Login ServerInfo Recipes EntityStatus Commands Abilities Health EntityData Position Border Time SpawnPoint Event PlayerInfo PlayerInfo SystemChat " +
-		"Center BatchStart *publishtest.Chunk"
+		"Center *publishtest.Chunk"
 	first := steve.read()
 	if got := kinds(first); !strings.HasPrefix(got, want) {
 		t.Errorf("got  %s\nwant %s", got, want)

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -184,8 +185,8 @@ func isRegion(name string) bool {
 	return strings.HasSuffix(name, ".mca") || strings.HasSuffix(name, ".mcc")
 }
 
-// exists is also true for what the system does not show.
+// exists is also true for what the system does not show. Linux has an error of its own for what would be below a file.
 func exists(name string) bool {
 	_, err := os.Stat(name)
-	return !errors.Is(err, fs.ErrNotExist)
+	return !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR)
 }

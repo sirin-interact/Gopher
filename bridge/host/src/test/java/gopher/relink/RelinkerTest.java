@@ -29,6 +29,7 @@ import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
 import java.util.logging.Logger;
 import java.util.zip.ZipEntry;
+import org.bukkit.GameMode;
 import org.bukkit.NamespacedKey;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -110,23 +111,84 @@ class RelinkerTest {
                         .new_(failure).dup().invokespecial(failure, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void).athrow())
                 .withMethodBody("getClassByKey", MethodTypeDesc.of(ConstantDescs.CD_Class, ClassDesc.of(NamespacedKey.class.getName())),
                         ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code -> code.aconst_null().areturn()));
-        String path = name.replace('.', '/') + ".class";
-        Path file = folder.resolve("cloud.jar");
-        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
-            jar.putNextEntry(new ZipEntry(path));
-            jar.write(original);
-        }
-        byte[] adapted = new Relinker(INDEX, file, false, true, QUIET).process(path, original);
-        Class<?> types = new ClassLoader(RelinkerTest.class.getClassLoader()) {
-            Class<?> define() {
-                return defineClass(name, adapted, 0, adapted.length);
-            }
-        }.define();
+        Class<?> types = adapted(Map.of(name, original)).get(name);
         Method find = types.getMethod("getClassByKey", NamespacedKey.class);
         Class<?> entity = (Class<?>) find.invoke(null, NamespacedKey.minecraft("entity"));
         assertInstanceOf(ArgumentType.class, entity.getConstructor(boolean.class, boolean.class).newInstance(true, false));
         assertInstanceOf(IllegalArgumentException.class, assertThrows(InvocationTargetException.class,
                 () -> find.invoke(null, NamespacedKey.minecraft("nothing"))).getCause());
+    }
+
+    /** A helper for enums of any kind returns them without a cast, also in a class that knows types that are none any more. */
+    @Test
+    void helpersMayLookForConstantsOfAnyEnum() throws IOException, ReflectiveOperationException {
+        String name = "old.Settings";
+        ClassDesc anyEnum = ClassDesc.of("java.lang.Enum");
+        byte[] original = ClassFile.of().build(ClassDesc.of(name), type -> type.withFlags(ClassFile.ACC_PUBLIC)
+                .withMethodBody("parse", MethodTypeDesc.of(anyEnum, ConstantDescs.CD_Class, ConstantDescs.CD_String),
+                        ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code -> code.aload(0).aload(1)
+                                .invokestatic(anyEnum, "valueOf", MethodTypeDesc.of(anyEnum, ConstantDescs.CD_Class, ConstantDescs.CD_String))
+                                .areturn())
+                .withMethodBody("known", MethodTypeDesc.of(ConstantDescs.CD_Class), ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC,
+                        code -> code.loadConstant(ClassDesc.of("org.bukkit.block.Biome")).areturn()));
+        Class<?> settings = adapted(Map.of(name, original)).get(name);
+        Method parse = settings.getMethod("parse", Class.class, String.class);
+        assertEquals(GameMode.CREATIVE, parse.invoke(null, GameMode.class, "CREATIVE"));
+        assertInstanceOf(IllegalArgumentException.class, assertThrows(InvocationTargetException.class,
+                () -> parse.invoke(null, GameMode.class, "NOTHING")).getCause());
+    }
+
+    /** Sets of former enums have another type here, and everybody who only passes one on has to know that. */
+    @Test
+    void fieldsWithSetsAreFoundByClassesThatOnlyReadThem() throws IOException, ReflectiveOperationException {
+        ClassDesc sets = ClassDesc.of("java.util.EnumSet");
+        ClassDesc owner = ClassDesc.of("old.Kinds");
+        byte[] kinds = ClassFile.of().build(owner, type -> type.withFlags(ClassFile.ACC_PUBLIC)
+                .withField("ALL", sets, ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC)
+                .withMethodBody(ConstantDescs.CLASS_INIT_NAME, ConstantDescs.MTD_void, ClassFile.ACC_STATIC, code -> code
+                        .loadConstant(ClassDesc.of("org.bukkit.block.Biome"))
+                        .invokestatic(sets, "noneOf", MethodTypeDesc.of(sets, ConstantDescs.CD_Class))
+                        .putstatic(owner, "ALL", sets).return_()));
+        byte[] reader = ClassFile.of().build(ClassDesc.of("old.Reader"), type -> type.withFlags(ClassFile.ACC_PUBLIC)
+                .withMethodBody("read", MethodTypeDesc.of(ConstantDescs.CD_Object), ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC,
+                        code -> code.getstatic(owner, "ALL", sets).areturn()));
+        Class<?> adapted = adapted(Map.of("old.Kinds", kinds, "old.Reader", reader)).get("old.Reader");
+        assertInstanceOf(FormerEnumSet.class, adapted.getMethod("read").invoke(null));
+    }
+
+    private Map<String, Class<?>> adapted(Map<String, byte[]> originals) throws IOException {
+        Path file = folder.resolve("plugin.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
+            for (Map.Entry<String, byte[]> original : originals.entrySet()) {
+                jar.putNextEntry(new ZipEntry(pathOf(original.getKey())));
+                jar.write(original.getValue());
+            }
+        }
+        Relinker relinker = new Relinker(INDEX, file, false, true, QUIET);
+        ClassLoader loader = new ClassLoader(RelinkerTest.class.getClassLoader()) {
+            @Override
+            protected Class<?> findClass(String name) throws ClassNotFoundException {
+                byte[] original = originals.get(name);
+                if (original == null) {
+                    throw new ClassNotFoundException(name);
+                }
+                byte[] adapted = relinker.process(pathOf(name), original);
+                return defineClass(name, adapted, 0, adapted.length);
+            }
+        };
+        Map<String, Class<?>> classes = new LinkedHashMap<>();
+        for (String name : originals.keySet()) {
+            try {
+                classes.put(name, loader.loadClass(name));
+            } catch (ClassNotFoundException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        return classes;
+    }
+
+    private static String pathOf(String className) {
+        return className.replace('.', '/') + ".class";
     }
 
     private static byte[] damage(byte[] classFile, Random random) {

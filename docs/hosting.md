@@ -12,19 +12,21 @@ Read [getting started](getting-started.md) first. It has the download and the fi
 
 ## Linux with systemd
 
-The [unit](../packaging/systemd) runs the server in `/srv/minecraft` as the user `minecraft`. In a copy of this repository, with the program next to it:
+The [unit](../packaging/systemd) runs the server in `/srv/minecraft` as the user `minecraft`. In the folder with the program:
 
 ```sh
+for file in gopher.service gopher.socket; do curl -fLO https://raw.githubusercontent.com/sirin-interact/Gopher/main/packaging/systemd/$file; done
 sudo useradd --system --user-group --home-dir /srv/minecraft minecraft
 sudo install -d -o minecraft -g minecraft /srv/minecraft
 sudo install -m 755 gopher-linux-amd64 /usr/local/bin/gopher
-sudo install -m 644 packaging/systemd/gopher.service packaging/systemd/gopher.socket /etc/systemd/system/
+sudo install -m 644 gopher.service gopher.socket /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now gopher.service
 ```
 
 The server ends at once until `/srv/minecraft/eula.txt` says that you agree. Then start it with `sudo systemctl start gopher.service`.
-The files of an existing server have to belong to the user `minecraft`.
+
+To move an existing server there, stop it, copy its files to `/srv/minecraft` and give them to the user with `sudo chown -R minecraft:minecraft /srv/minecraft`. For another folder change `WorkingDirectory=` and `ReadWritePaths=` in the unit, and set `ProtectHome=false` if it is below `/home`.
 
 | Task | Command |
 |---|---|
@@ -109,5 +111,6 @@ Without a keystore the management server stays off, because everybody on the way
 `/restart` stops the server and starts it again in the same process, console and container. With a new program in the folder it starts that one.
 
 If the script of `watchdog.restart-script` exists (`settings.restart-script` in `spigot.yml` before Minecraft 26.4, normally `./start.sh`), Gopher ends and runs the script instead, as Paper does. A script that starts the server in a loop is not needed.
+Gopher does not run a script that still starts the jar of the old server. It does not run one as a service of systemd or in a container either, because the script would end together with it there. In these cases it restarts by itself.
 
 After a crash Gopher ends with exit code 70. systemd, WinSW, Docker and most panels start it again then. Without one of them, the script above does it, unless `restart-on-crash` is off.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -103,5 +104,36 @@ func TestUpdateReplacesTheProgram(t *testing.T) {
 	})}}
 	if err := install(t.Context(), "v0.2.0", path, &out); err == nil || !strings.Contains(err.Error(), "v0.2.0 has no gopher-"+runtime.GOOS) {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestUpdateSaysWhatToDoBeforeTheRestart(t *testing.T) {
+	const program, content = "https://example.org/program", "the new one"
+	name := "gopher-" + runtime.GOOS + "-" + runtime.GOARCH
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	pretend(t, "v0.1.0", update.Source{Client: &http.Client{Transport: answer(func(r *http.Request) (string, error) {
+		switch r.URL.Path {
+		case "/program":
+			return content, nil
+		case "/sums":
+			return fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(content)), name), nil
+		}
+		return fmt.Sprintf(`[{"tag_name":"v0.2.0","assets":[{"name":%q,"browser_download_url":%q},{"name":"SHA256SUMS","browser_download_url":"https://example.org/sums"}]}]`, name, program), nil
+	})}})
+	path := filepath.Join(t.TempDir(), "gopher")
+	if err := os.WriteFile(path, []byte("the old one"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := install(t.Context(), "", path, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != content {
+		t.Errorf("the program is %q, %v", got, err)
+	}
+	if !strings.Contains(out.String(), "gopher.old the one before (v0.1.0)") || !strings.Contains(out.String(), `Run "gopher provision"`) {
+		t.Errorf("got %q", &out)
 	}
 }

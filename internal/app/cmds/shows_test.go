@@ -255,6 +255,37 @@ func TestBossBars(t *testing.T) {
 	alice.said()
 	c.Run(src, "bossbar list")
 	same(t, "nothing left", alice.said(), "commands.bossbar.list.bars.none")
+
+	change := func(what string, want ...string) {
+		t.Helper()
+		if !c.ChangeBar("x:p", compound(what)) {
+			t.Errorf("%s has failed", what)
+		}
+		g.did(t, want...)
+	}
+	me := nbt.Format(uuidTag(alice.body.UUID))
+	if c.ChangeBar("x:p", compound(`{Name:"none"}`)) || c.Bar("x:p") != nil || c.RemoveBar("x:p") {
+		t.Error("there is a bar that nobody has made")
+	}
+	change(`{Fresh:1b,Name:"Mine",Color:"red",Overlay:"notched_6",Progress:0.3d}`)
+	change("{Come:["+me+"]}", "Alice: boss 0 Mine 0.3 2 1")
+	change("{Progress:0.35d}", "Alice: boss 2 Mine 0.35 2 1")
+	change("{Visible:0b}", "Alice: boss 1 Mine 0.35 2 1")
+	change(`{Name:"Hidden"}`)
+	change("{Visible:1b}", "Alice: boss 0 Hidden 0.35 2 1")
+	c.Run(src, "bossbar get x:p value")
+	c.Run(src, "bossbar set x:p value 70")
+	same(t, "a bar of a plugin", alice.said(), "commands.bossbar.get.value(chat.square_brackets(Hidden), 35)", "commands.bossbar.set.value.success(chat.square_brackets(Hidden), 70)")
+	g.did(t, "Alice: boss 2 Hidden 0.7 2 1")
+	if full, _ := c.Bar("x:p").Float64("Progress"); float32(full) != 0.7 || !slices.Equal(c.Bars(), []key.Key{"x:p"}) {
+		t.Errorf("the bar is %s", nbt.Format(c.Bar("x:p")))
+	}
+	change("{Go:["+me+"]}", "Alice: boss 1 Hidden 0.7 2 1")
+	change("{Players:["+me+"]}", "Alice: boss 0 Hidden 0.7 2 1")
+	change(`{Fresh:1b,Name:"New"}`, "Alice: boss 1 Hidden 0.7 2 1")
+	if !c.RemoveBar("x:p") || len(c.Bars()) != 0 {
+		t.Error("the bar is still there")
+	}
 }
 
 func TestPlayersCarryOthersWhenTheOwnerWantsIt(t *testing.T) {

@@ -91,6 +91,8 @@ func install(ctx context.Context, name, path string, out io.Writer) (err error) 
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "%s is now Gopher %s, and %s the one before (%s). A server that runs has to be restarted\n", path, r.Version, filepath.Base(old), own)
+	fmt.Fprintf(out, "%s is now Gopher %s, and %s the one before (%s). A server that runs has to be restarted\n"+
+		"Run \"gopher provision\" in the folder of the server before that. It fetches what the new version needs, so that the restart does not wait for it\n",
+		path, r.Version, filepath.Base(old), own)
 	return nil
 }

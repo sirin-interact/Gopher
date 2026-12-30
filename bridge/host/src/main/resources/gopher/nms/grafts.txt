@@ -5,7 +5,8 @@
 #                                    behind "implements" come interfaces that it gets
 #   ... with official                a replaced method that goes on as official$NAME. Others vanish, because some plugins look
 #                                    for methods by their parameters and must not find the old one
-#   class TYPE, abstract TYPE, interface TYPE       the lines below make a new one, behind "extends" comes its superclass
+#   class TYPE, abstract TYPE, interface TYPE       the lines below make a new one, behind "extends" comes its superclass and
+#                                    behind "implements" what it can do besides
 #   number OLD NEW                   the code of the class above uses the new number instead of the old one
 #   parent TYPE TYPE                 the first class gets the second one between itself and its superclass
 
@@ -227,7 +228,12 @@ ca.spottedleaf.common.time.TickData tickTimes60s
 java.util.Queue processQueue
 void execute(java.lang.Runnable) = Handles.execute
 static MinecraftServer getServer() = Handles.anyServer
+net.minecraft.commands.Commands getCommands() = Handles.commands
 net.minecraft.server.level.ServerLevel overworld() = Handles.overworld
+
+in net.minecraft.commands.Commands
+com.mojang.brigadier.CommandDispatcher upstreamDispatcher
+void performPrefixedCommand(CommandSourceStack, java.lang.String) = Handles.perform
 
 in CommandSourceStack implements io.papermc.paper.command.brigadier.CommandSourceStack com.destroystokyo.paper.brigadier.BukkitBrigadierCommandSource net.minecraft.commands.suggestions.SuggestionContext
 net.minecraft.commands.arguments.ValidationWrapper getOrCreateValidationWrapper(net.minecraft.core.Holder, net.minecraft.util.context.ContextKeySet) = Handles.validation
@@ -270,7 +276,12 @@ net.minecraft.world.level.BlockGetter getChunkForCollisions(int, int) = LevelAcc
 org.bukkit.craftbukkit.CraftWorld bukkitWorld
 org.bukkit.craftbukkit.CraftWorld getWorld() = Handles.worldOf
 
+class io.papermc.paper.world.flag.PaperFeatureFlagProviderImpl
+static java.util.Set fromNms(net.minecraft.world.flag.FeatureFlagSet) = Constants.features
+
 in net.minecraft.server.level.ServerLevel
+void save(net.minecraft.util.ProgressListener, boolean, boolean) = LevelAccess.save
+ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup moonrise$getEntityLookup() = LevelEntities.of
 java.util.List players() = Handles.playersIn
 LevelChunk getChunkIfLoaded(int, int) = LevelChunks.loadedIn
 LevelChunk getChunkIfLoadedImmediately(int, int) = LevelChunks.loadedIn
@@ -319,6 +330,17 @@ int chunkX
 int chunkZ
 ChunkAccess getChunkIfPresent(net.minecraft.world.level.chunk.status.ChunkStatus) = ChunkSystem.present
 ChunkAccess getChunkIfPresentUnchecked(net.minecraft.world.level.chunk.status.ChunkStatus) = ChunkSystem.present
+
+class ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup implements net.minecraft.world.level.entity.LevelEntityGetter
+org.bukkit.World world
+Entity get(int) = LevelEntities.byNumber
+Entity get(java.util.UUID) = LevelEntities.byId
+net.minecraft.world.level.entity.EntityAccess get(int) = LevelEntities.byNumber
+net.minecraft.world.level.entity.EntityAccess get(java.util.UUID) = LevelEntities.byId
+java.lang.Iterable getAll() = LevelEntities.all
+void get(net.minecraft.world.level.entity.EntityTypeTest, net.minecraft.util.AbortableIterationConsumer) = LevelEntities.ofKind
+void get(net.minecraft.world.phys.AABB, java.util.function.Consumer) = LevelEntities.inside
+void get(net.minecraft.world.level.entity.EntityTypeTest, net.minecraft.world.phys.AABB, net.minecraft.util.AbortableIterationConsumer) = LevelEntities.ofKindInside
 
 interface ca.spottedleaf.moonrise.common.PlatformHooks
 static ca.spottedleaf.moonrise.common.PlatformHooks get() = ChunkSystem.hooks
@@ -378,10 +400,11 @@ DedicatedPlayerList playerList
 DedicatedServer getServer() = Handles.server
 DedicatedPlayerList getHandle() = Handles.playerList
 
-abstract CraftEntity extends gopher.boot.HostSender
+abstract CraftEntity extends gopher.boot.HostSender implements org.bukkit.entity.Entity
 CraftServer server
 Entity entity
 Entity getHandle() = Handles.entity
+Entity getHandleRaw() = Handles.entity
 org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer getPersistentDataContainer() = Handles.dataOf
 
 abstract CraftLivingEntity extends gopher.live.entity.HostEntity
@@ -431,6 +454,7 @@ static net.minecraft.core.Direction blockFaceToNotch(org.bukkit.block.BlockFace)
 
 class org.bukkit.craftbukkit.inventory.CraftItemStack extends org.bukkit.inventory.ItemStack
 ItemStack handle
+void <init>(org.bukkit.inventory.ItemStack) = Bridges.fill
 static ItemStack asNMSCopy(org.bukkit.inventory.ItemStack) = Bridges.toOfficial
 static org.bukkit.inventory.ItemStack asBukkitCopy(ItemStack) = Bridges.fromOfficial
 static org.bukkit.inventory.ItemStack asBukkitCopy(net.minecraft.world.item.ItemInstance) = Bridges.fromOfficial

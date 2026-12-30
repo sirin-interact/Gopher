@@ -1,5 +1,6 @@
 package gopher.adapter;
 
+import java.io.InputStream;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
@@ -26,6 +27,11 @@ final class Finder {
 
     boolean has(String name) {
         return loader.getResource((root + name).replace('.', '/') + ".class") != null;
+    }
+
+    /** Null if there is no such file. */
+    InputStream file(String name) {
+        return loader.getResourceAsStream(root.replace('.', '/') + name);
     }
 
     MethodHandle method(String owner, String name, Class<?>... parameters) {

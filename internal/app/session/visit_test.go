@@ -301,3 +301,31 @@ func TestVisitorsOfAClosedServer(t *testing.T) {
 		})
 	}
 }
+
+// TestVisitorsWaitForTheirLand: whoever comes back enters when the land around him is there, and somebody new goes to the spawn at once.
+func TestVisitorsWaitForTheirLand(t *testing.T) {
+	r := newRig(t, nil)
+	r.game.land = []func(){}
+	a := r.attempt("Steve")
+	r.admit(a)
+	if _, prepare := r.visit(a, false); prepare(context.Background()) != nil || len(r.game.land) > 0 {
+		t.Error("somebody new waits for land")
+	}
+	if err := r.store.Save(t.Context(), a.Profile.ID, nbt.NewCompound().Put("x", 1600.0)); err != nil {
+		t.Fatal(err)
+	}
+	b := r.attempt("Steve")
+	r.admit(b)
+	v, prepare := r.visit(b, false)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	time.AfterFunc(50*time.Millisecond, cancel)
+	if err := prepare(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("without land the player goes on: %v", err)
+	}
+	time.AfterFunc(50*time.Millisecond, func() { r.loop.Post(func() { r.game.land[1]() }) })
+	if err := prepare(context.Background()); err != nil {
+		t.Error(err)
+	}
+	v.Over(errors.New("gone"))
+}
