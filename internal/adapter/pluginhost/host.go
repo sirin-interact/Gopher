@@ -150,6 +150,7 @@ func (h *Host) reportPlayers(r *ring.Region) {
 		if r != nil {
 			reports.Latency = r.PublishLatency
 			reports.World = r.PublishPlayerWorld
+			reports.Inventory = r.PublishInventory
 		}
 		src.ReportPlayers(reports)
 	}

@@ -612,6 +612,23 @@ func TestLatencyReportsStopBeforeDetachReturns(t *testing.T) {
 	wg.Wait()
 }
 
+func TestInventoryReportsNeverWrap(t *testing.T) {
+	r := newRig(t, nil)
+	a := r.ready("A")
+	var got int32
+	r.ReportPlayers(port.PlayerReports{Inventory: func(id, revision int32) { got = revision }})
+	defer r.ReportPlayers(port.PlayerReports{})
+	for _, test := range []struct {
+		revision uint64
+		want     int32
+	}{{0, 1}, {math.MaxInt32 - 1, math.MaxInt32}, {math.MaxInt32, -1}, {math.MaxUint32, -1}} {
+		a.ReportInventory(test.revision)
+		if got != test.want {
+			t.Errorf("revision %d: got %d, want %d", test.revision, got, test.want)
+		}
+	}
+}
+
 func TestLatencyAndPing(t *testing.T) {
 	r := newRig(t, nil)
 	a, b := r.ready("A"), r.ready("B")

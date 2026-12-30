@@ -11,7 +11,7 @@ import (
 
 const (
 	Magic   = 0x3142524548504f47 // "GOPHERB1"
-	Version = 4
+	Version = 5
 
 	OffMagic    = 0x00
 	OffVersion  = 0x08
@@ -56,7 +56,9 @@ const (
 	OffLatencies    = OffSections + Sections*4
 	OffPlayerWorlds = OffLatencies + PlayerSlots*8
 
-	OffData = OffPlayerWorlds + PlayerSlots*8
+	OffInventories = OffPlayerWorlds + PlayerSlots*8
+
+	OffData = OffInventories + PlayerSlots*8
 
 	// CallFlag marks a call instead of an event in the status block.
 	CallFlag = 1 << 16
@@ -179,6 +181,11 @@ func (r *Region) PublishLatency(id, millis int32) {
 // PublishPlayerWorld follows the session's level, including a change during a callback.
 func (r *Region) PublishPlayerWorld(id, world int32) {
 	r.publishPlayer(OffPlayerWorlds, id, world)
+}
+
+// PublishInventory identifies the content of the slots held by this player.
+func (r *Region) PublishInventory(id, revision int32) {
+	r.publishPlayer(OffInventories, id, revision)
 }
 
 // The id and value must be visible as a single change. A collision sends the

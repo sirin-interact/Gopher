@@ -6,7 +6,7 @@ package gopher.gen;
 public final class Layout {
     public static final long SCHEMA = 0xd91d46eab64f2feL;
     public static final long MAGIC = 0x3142524548504f47L;
-    public static final int VERSION = 0x4;
+    public static final int VERSION = 0x5;
     public static final int OFF_MAGIC = 0x0;
     public static final int OFF_VERSION = 0x8;
     public static final int OFF_CHANNELS = 0xc;
@@ -37,8 +37,9 @@ public final class Layout {
     public static final int SECTIONS = 0x1000;
     public static final int OFF_LATENCIES = 0x6000;
     public static final int OFF_PLAYER_WORLDS = 0xe000;
+    public static final int OFF_INVENTORIES = 0x16000;
     public static final int PLAYER_SLOTS = 0x1000;
-    public static final int OFF_DATA = 0x16000;
+    public static final int OFF_DATA = 0x1e000;
     public static final int CALL_FLAG = 0x10000;
     public static final int MAIN_CHANNEL = 0x0;
     public static final int ASYNC_CHANNEL = 0x1;

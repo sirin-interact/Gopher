@@ -74,6 +74,56 @@ final class InventoryChecks {
         fails(IndexOutOfBoundsException.class, () -> chest.getItem(9));
     }
 
+    public static void repeatedInventoryReadsFollowThePlayerRevision() {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        PlayerInventory inventory = alice.getInventory();
+        inventory.clear();
+        inventory.setItem(8, stones(2));
+        try {
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, 17);
+            same(stones(2), inventory.getItem(8));
+            List<Integer> calls = core.record();
+            ItemStack first = inventory.getItem(8);
+            same(stones(2), first);
+            same(List.of(), calls);
+            ItemStack[] contents = inventory.getStorageContents();
+            contents[8] = null;
+            calls = core.record();
+            same(stones(2), inventory.getContents()[8]);
+            same(8, inventory.first(Material.STONE));
+            same(null, inventory.getItem(6));
+            same(List.of(), calls);
+            first.clone().setAmount(15);
+            same(stones(2), inventory.getItem(8));
+            first.setAmount(4);
+            same(4, core.carried(id, 8).count());
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, 18);
+            same(stones(4), inventory.getItem(8));
+            Live.core().playerSetInvItem(id, (short) 8, gopher.value.item.Stacks.toWire(stones(7)));
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, 19);
+            same(stones(7), inventory.getStorageContents()[8]);
+            first.setAmount(5);
+            same(7, core.carried(id, 8).count());
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, -1);
+            Live.core().playerSetInvItem(id, (short) 8, gopher.value.item.Stacks.toWire(stones(12)));
+            same(stones(12), inventory.getItem(8));
+
+            ItemStack large = stones(1);
+            large.editMeta(meta -> meta.getPersistentDataContainer().set(NamespacedKey.minecraft("large"),
+                    org.bukkit.persistence.PersistentDataType.BYTE_ARRAY, new byte[33 * 1024]));
+            inventory.setItem(8, large);
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, 20);
+            same(large, inventory.getItem(8));
+            calls = core.record();
+            same(large, inventory.getItem(8));
+            same(1, calls.size());
+        } finally {
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, -1);
+            inventory.clear();
+        }
+    }
+
     /** Plugins that are older than windows with changing titles write into the container. */
     @SuppressWarnings("deprecation")
     public static void titlesCanBeWrittenIntoTheContainer() throws ReflectiveOperationException {

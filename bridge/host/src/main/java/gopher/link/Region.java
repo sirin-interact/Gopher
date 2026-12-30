@@ -82,6 +82,11 @@ public final class Region {
         return playerValue(Layout.OFF_PLAYER_WORLDS, id);
     }
 
+    /** A positive revision identifies this session's inventory contents. */
+    public int inventoryRevision(int id) {
+        return playerValue(Layout.OFF_INVENTORIES, id);
+    }
+
     private int playerValue(long base, int id) {
         if (id <= 0) {
             return -1;
