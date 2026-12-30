@@ -146,6 +146,7 @@ type level struct {
 	said      map[string]bool // why chunks could not be made or upgraded, so that nobody reads it twice
 
 	forced       map[geom.ChunkPos]*Ticket // by commands and plugins, also after a restart
+	passed       map[geom.ChunkPos]*passed // behind portals that something has gone through, also after a restart
 	otherTickets []any                     // in the file, which this server does not know
 	keepsTickets bool                      // there is a file, or has to be
 	resting      bool                      // nothing in it runs
@@ -249,7 +250,7 @@ func (s *Service) addLevel(d *world.Dimension) (*level, error) {
 	return lv, nil
 }
 
-// restoreForced holds the chunks that a player or plugin asked vanilla to keep loaded.
+// restoreForced holds the chunks that a player or plugin asked vanilla to keep loaded, and for a while those behind portals.
 func (s *Service) restoreForced(ctx context.Context, lv *level) error {
 	var saved *nbt.Compound
 	if err := s.offTick(ctx, func() (err error) {
@@ -270,9 +271,14 @@ func (s *Service) restoreForced(ctx context.Context, lv *level) error {
 		}
 		kind, _ := ticket.String("type")
 		at, _ := ticket.Get("chunk_pos")
-		if pos, ok := at.([]int32); ok && len(pos) == 2 && kind == "minecraft:forced" {
+		pos, ok := at.([]int32)
+		switch ok = ok && len(pos) == 2; {
+		case ok && kind == forcedTicket:
 			s.Force(lv.Level, geom.ChunkPos{X: pos[0], Z: pos[1]}, true)
-		} else {
+		case ok && kind == portalTicket:
+			left, _ := ticket.Int64("ticks_left")
+			s.holdPassed(lv, geom.ChunkPos{X: pos[0], Z: pos[1]}, left)
+		default:
 			lv.otherTickets = append(lv.otherTickets, ticket)
 		}
 	}
@@ -298,6 +304,47 @@ func (s *Service) Force(l *tick.Level, at geom.ChunkPos, on bool) bool {
 	return true
 }
 
+const (
+	forcedTicket = "minecraft:forced"
+	portalTicket = "minecraft:portal"
+	passedFor    = 300 // ticks
+)
+
+// passed keeps the land behind a portal running.
+type passed struct {
+	ticket *Ticket
+	left   int64 // ticks
+}
+
+// Passed keeps the chunks around a place running for a while, because something has come there through a portal.
+func (s *Service) Passed(l *tick.Level, at geom.ChunkPos) { s.holdPassed(s.of(l), at, passedFor) }
+
+func (s *Service) holdPassed(lv *level, at geom.ChunkPos, left int64) {
+	if x := lv.passed[at]; x != nil {
+		x.left = max(x.left, left)
+		return
+	}
+	if lv.passed == nil {
+		lv.passed = map[geom.ChunkPos]*passed{}
+	}
+	lv.passed[at], lv.keepsTickets = &passed{s.Ticket(lv.Level, at, 2, 1), left}, true
+}
+
+// agePassed lets go of the land behind portals. The time of a chunk begins when it is there.
+func (s *Service) agePassed() {
+	for _, lv := range s.open {
+		for at, x := range lv.passed {
+			if c := lv.chunks[at]; c.state == vacant || c.state == loading {
+				continue
+			}
+			if x.left--; x.left <= 0 {
+				delete(lv.passed, at)
+				x.ticket.Release()
+			}
+		}
+	}
+}
+
 // Forced lists the chunks that Force keeps.
 func (s *Service) Forced(l *tick.Level) []geom.ChunkPos {
 	return slices.Collect(maps.Keys(s.of(l).forced))
@@ -306,14 +353,19 @@ func (s *Service) Forced(l *tick.Level) []geom.ChunkPos {
 // SaveForced returns the forced chunks as the game keeps them in a file, with the tickets that it keeps for other reasons, or nil as long as
 // there were none.
 func (s *Service) SaveForced(l *tick.Level) *nbt.Compound {
-	const level = 31 // at which everything in a chunk moves
+	// The levels at which everything in a chunk moves, and in those beside it too.
+	const level, wider = 31, 30
 	lv := s.of(l)
 	if !lv.keepsTickets {
 		return nil
 	}
 	list := &nbt.List{}
-	for _, at := range slices.SortedFunc(maps.Keys(lv.forced), func(a, b geom.ChunkPos) int { return cmp.Or(cmp.Compare(a.X, b.X), cmp.Compare(a.Z, b.Z)) }) {
-		list.Append(nbt.NewCompound().Put("type", "minecraft:forced").Put("level", int32(level)).Put("chunk_pos", []int32{at.X, at.Z}))
+	byPlace := func(a, b geom.ChunkPos) int { return cmp.Or(cmp.Compare(a.X, b.X), cmp.Compare(a.Z, b.Z)) }
+	for _, at := range slices.SortedFunc(maps.Keys(lv.forced), byPlace) {
+		list.Append(nbt.NewCompound().Put("type", forcedTicket).Put("level", int32(level)).Put("chunk_pos", []int32{at.X, at.Z}))
+	}
+	for _, at := range slices.SortedFunc(maps.Keys(lv.passed), byPlace) {
+		list.Append(nbt.NewCompound().Put("type", portalTicket).Put("level", int32(wider)).Put("ticks_left", lv.passed[at].left).Put("chunk_pos", []int32{at.X, at.Z}))
 	}
 	for _, t := range lv.otherTickets {
 		list.Append(t)

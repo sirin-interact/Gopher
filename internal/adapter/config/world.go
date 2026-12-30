@@ -207,6 +207,8 @@ type Behavior struct {
 	PiglinsGuardChests              bool
 	Patrols                         bool
 	PhantomsSpareCreative           bool // they do not come to players in creative mode
+	PortalPiglins                   bool // zombified ones come out of portals by themselves
+	NerfPortalPiglins               bool
 }
 
 type Slimes struct {
@@ -406,6 +408,8 @@ func (s *settings) behavior() Behavior {
 	return Behavior{
 		NerfSpawnerMobs:      s.flag(spawns+"spawner-mobs.nerf", false),
 		NerfedMobsSwim:       s.flag(spawns+"spawner-mobs.nerfed-should-jump", false),
+		PortalPiglins:        s.flag(spawns+"portal-zombified-piglins.enabled", true),
+		NerfPortalPiglins:    s.flag(spawns+"portal-zombified-piglins.nerf", false),
 		ArmorStandsTick:      s.flag("entities.armor-stands.tick", true),
 		PlayerCrits:          !s.flag(acts+"disable-player-crits", false),
 		AttacksEndSprint:     !s.flag("misc.disable-sprint-interruption-on-attack", false),

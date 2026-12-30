@@ -513,7 +513,7 @@ func TestGatewaysRest(t *testing.T) {
 		at := p3(0, 1, 0)
 		s.put(at, "end_gateway")
 		cow, falling := s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 0.5}), s.crowd.add("falling_block", geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
-		s.news.events = nil
+		s.news.events, s.crowd.portals = nil, 0
 		s.run(1)
 		if s.b.GatewayRests(s.l.Level, at) || len(s.news.events) != 0 {
 			t.Error("a new gateway rests")
@@ -530,8 +530,12 @@ func TestGatewaysRest(t *testing.T) {
 			s.l.feel(falling)
 			s.run(1)
 		}
-		if !slices.Equal(uses, []int{0, gatewayRests, 2 * gatewayRests}) || len(s.news.events) != 0 {
+		beam := out.BlockEvent{Pos: at, A: 1, Block: s.data.ID("minecraft:block", "minecraft:end_gateway")}
+		if !slices.Equal(uses, []int{0, gatewayRests, 2 * gatewayRests}) || !slices.Equal(s.news.events, []out.BlockEvent{beam, beam, beam}) {
 			t.Errorf("uses in the ticks %v, beams %+v", uses, s.news.events)
+		}
+		if want := 2 * (2*gatewayRests + 1); s.crowd.portals != want { // or who stands in a gateway that rests would count as gone
+			t.Errorf("touches in %d ticks, want %d", s.crowd.portals, want)
 		}
 		s.l.feel(falling)
 		if !s.b.GatewayRests(s.l.Level, at) {
@@ -556,9 +560,21 @@ func TestGatewaysRest(t *testing.T) {
 		}
 		saved := s.b.EntityData(s.l.Level, at)
 		age, _ := saved.Int64("Age")
-		beam := out.BlockEvent{Pos: at, A: 1, Block: s.data.ID("minecraft:block", "minecraft:end_gateway")}
 		if exact, _ := saved.Bool("ExactTeleport"); !slices.Equal(s.news.events, []out.BlockEvent{beam}) || rests != gatewayRests+1 || age != gatewayShows+gatewayRests+1 || !exact {
 			t.Errorf("beams %+v, a rest of %d ticks, saved %v", s.news.events, rests, saved)
+		}
+
+		s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("Age", int64(gatewayYoung-2)))
+		s.run(1)
+		c := s.l.world.Column(at.Chunk())
+		for _, want := range []bool{false, true, false} {
+			if c.Dirty = false; want {
+				s.run(1)
+			}
+			if c.Dirty != want {
+				age, _ := s.b.EntityData(s.l.Level, at).Int64("Age")
+				t.Errorf("at an age of %d the chunk has to be saved: %t", age, c.Dirty)
+			}
 		}
 	})
 }
