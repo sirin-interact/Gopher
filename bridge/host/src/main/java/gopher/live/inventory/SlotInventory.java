@@ -49,7 +49,7 @@ public abstract class SlotInventory implements Inventory {
         return item == null || item.isEmpty() ? null : item;
     }
 
-    private void check(int slot) {
+    void checkSlot(int slot) {
         if (slot < 0 || slot >= getSize()) {
             throw new IndexOutOfBoundsException("slot " + slot + " of " + getSize());
         }
@@ -67,13 +67,13 @@ public abstract class SlotInventory implements Inventory {
 
     @Override
     public ItemStack getItem(int slot) {
-        check(slot);
+        checkSlot(slot);
         return live(slot, read(slot));
     }
 
     @Override
     public void setItem(int slot, ItemStack item) {
-        check(slot);
+        checkSlot(slot);
         write(slot, item);
     }
 
