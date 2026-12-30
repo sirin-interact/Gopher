@@ -3103,4 +3103,24 @@ public final class Core {
         In ans = port.call(910);
         return ans.list(In::str);
     }
+
+    /** Op 960, main. */
+    public Fight entityFight(int id) {
+        Stack.check(960);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(id);
+        In ans = port.call(960);
+        return Fight.read(ans);
+    }
+
+    /** Op 961, main. */
+    public void entitySetFight(int id, List<Pain> pains) {
+        Stack.check(961);
+        Port port = link.port(Link.MAIN);
+        Out req = port.out;
+        req.i32(id);
+        req.list(pains, Pain::write);
+        port.call(961);
+    }
 }

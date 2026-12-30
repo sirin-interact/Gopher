@@ -45,6 +45,7 @@ type Living struct {
 	byPlayer bool
 	blamedAt int32
 	fellFrom float64 // deepest fall that hurt since the last pause
+	fight    *fight
 	lastPain int32
 	hissed   int32 // when a flame on it went out last
 	scared   int32 // age until which it runs from what hurt it
@@ -172,7 +173,8 @@ func (s *Entities) culprit(e *entity.Entity, l *Living) *entity.Entity {
 }
 
 // remember keeps what the message about a death needs to know.
-func (l *Living) remember(e *entity.Entity, h *hurt) {
+func (l *Living) remember(e *entity.Entity, h *hurt, src *Source, amount float32) {
+	l.record(e, src, amount)
 	if e.Age-l.lastPain > painMemory {
 		l.fellFrom = 0
 	}

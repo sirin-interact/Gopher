@@ -11,6 +11,7 @@ import gopher.synth.HostObject;
 import gopher.value.attribute.AttributeValues;
 import gopher.value.block.BlockNumbers;
 import gopher.value.damage.DamageSources;
+import gopher.value.damage.HostCombatEntry;
 import gopher.value.data.Potions;
 import gopher.value.item.Enchanting;
 import gopher.value.item.ItemUse;
@@ -23,6 +24,8 @@ import gopher.value.text.Texts;
 import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import io.papermc.paper.inventory.tooltip.TooltipContext;
 import io.papermc.paper.persistence.PersistentDataKey;
+import io.papermc.paper.world.damagesource.CombatEntry;
+import io.papermc.paper.world.damagesource.FallLocationType;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -43,6 +46,7 @@ import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.enchantments.EnchantmentOffer;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Pose;
 import org.bukkit.entity.SpawnCategory;
@@ -59,6 +63,15 @@ public final class UnsafeMethods {
 
     public static ComponentFlattener componentFlattener(Object self) {
         return English.FLATTENER;
+    }
+
+    public static CombatEntry createCombatEntry(Object self, LivingEntity entity, DamageSource source, float damage) {
+        return new HostCombatEntry(source, damage, entity.getCombatTracker().calculateFallLocationType(), entity.getFallDistance());
+    }
+
+    public static CombatEntry createCombatEntry(
+            Object self, DamageSource source, float damage, FallLocationType place, float fallen) {
+        return new HostCombatEntry(source, damage, place, fallen);
     }
 
     public static int getDataVersion(Object self) {

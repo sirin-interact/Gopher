@@ -2,6 +2,9 @@ package stranger;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import io.papermc.paper.world.damagesource.CombatEntry;
+import io.papermc.paper.world.damagesource.CombatTracker;
+import io.papermc.paper.world.damagesource.FallLocationType;
 import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -17,6 +20,8 @@ import org.bukkit.Material;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.damage.DamageSource;
+import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
@@ -145,6 +150,16 @@ public final class StrangerPlugin extends JavaPlugin {
             Object source = sources.getClass().getMethod("generic").invoke(sources);
             Object done = official.getClass().getMethod("hurtOrSimulate", source.getClass(), float.class).invoke(official, source, 4f);
             return done + " " + cow.getHealth();
+        });
+        check("fight", () -> {
+            CombatTracker fight = cow.getCombatTracker();
+            CombatEntry first = fight.getCombatEntries().getFirst();
+            String found = first.getDamage() + " " + first.getDamageSource().getDamageType().getKey().getKey() + " " + fight.isTakingDamage()
+                    + " " + fight.isInCombat();
+            fight.addCombatEntry(CombatEntry.combatEntry(DamageSource.builder(DamageType.FALL).build(), 3, FallLocationType.GENERIC, 9));
+            found += " " + fight.getCombatEntries().size() + " " + fight.computeMostSignificantFall().getFallDistance();
+            fight.resetCombatState();
+            return found + " " + fight.getCombatEntries().size();
         });
         check("item", () -> {
             Item item = (Item) at.getWorld().spawnEntity(at, EntityType.ITEM);
