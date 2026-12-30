@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"regexp"
 	"slices"
 	"strings"
@@ -248,8 +249,11 @@ func (x *eavesdropper) dragon() {
 	x.order("gamemode spectator Alice")
 	x.order("execute in minecraft:the_end run tp Alice 0.5 90 0.5")
 	x.alice.until("the End", func() bool { return x.alice.World() == "minecraft:the_end" })
-	x.alice.must("arrive", x.alice.Ready(soon(x.T)))
-	x.alice.sees("minecraft:ender_dragon")
+	const long = 4 * time.Minute // so much land has to be made before the dragon comes
+	ctx, cancel := context.WithTimeout(x.Context(), long)
+	defer cancel()
+	x.alice.must("arrive", x.alice.Ready(ctx))
+	x.alice.within(long, "the dragon", func() bool { return x.alice.count("minecraft:ender_dragon") > 0 })
 	x.command("ranger dragon")
 	x.hears("The fight true true true false NONE 10 0 true", "The dragon goes FLY_TO_PORTAL true true 1 Ender Dragon",
 		"Heard EnderDragonChangePhaseEvent FLY_TO_PORTAL to LAND_ON_PORTAL")
