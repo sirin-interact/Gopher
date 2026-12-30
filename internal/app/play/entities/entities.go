@@ -210,6 +210,7 @@ type room struct {
 	ents     *entity.Index
 	space    *entity.Space
 	players  []*Player
+	humans   []human // those of them whom beings notice, in this tick
 	set      Settings
 	seed     int64                 // of the terrain
 	doze     float64               // blocks from a player to where everything dozes, 0 when nothing does

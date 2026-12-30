@@ -545,13 +545,24 @@ func sq(v int32) float64 { return float64(v) * float64(v) }
 func (t *thought) nearest() (*Player, float64) {
 	if !t.asked {
 		t.asked, t.far = true, math.Inf(1)
-		for _, p := range t.w.room.players {
-			if d := between(p.Body.Pos, t.e.Body.Pos); d < t.far && p.Mode != Spectator && !p.Dead() {
-				t.near, t.far = p, d
-			}
+		if t.meets(t.w.humans(nearSight)); t.far > nearSight*nearSight {
+			t.meets(t.w.room.humans)
 		}
 	}
 	return t.near, t.far
+}
+
+// meets finds out whether one of some players is closer than all before.
+func (t *thought) meets(list []human) {
+	best := -1
+	for i := range list {
+		if d := between(list[i].at, t.e.Body.Pos); d < t.far {
+			best, t.far = i, d
+		}
+	}
+	if best >= 0 {
+		t.near = t.w.room.players[list[best].who]
+	}
 }
 
 const (
