@@ -4,8 +4,6 @@ import static gopher.nms.Official.call;
 import static gopher.nms.Official.type;
 
 import gopher.value.item.HostStack;
-import java.lang.invoke.MethodHandle;
-import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -16,63 +14,47 @@ final class StackTwin implements HostStack.Twin {
     private static final Field ITEM = Official.field(STACK, "item");
     private static final Field COUNT = Official.field(STACK, "count");
     private static final Field COMPONENTS = Official.field(STACK, "components");
-    private static final MethodHandle PATCH = Official.handle(STACK, "getComponentsPatch");
-    /** Stacks whose official form may still change without anybody asking for the other one. */
-    private static final Queue<WeakReference<HostStack>> FRESH = new ConcurrentLinkedQueue<>();
+    /** Stacks that stand for a place in the core. Nobody else may know them, only the official form. */
+    private static final Queue<HostStack> FRESH = new ConcurrentLinkedQueue<>();
+    private static final Queue<HostStack> EARLIER = new ConcurrentLinkedQueue<>();
 
     final Object official;
-    private Object item;
-    private int count;
-    private Object patch;
+    private final Footprint print = new Footprint();
 
     private StackTwin(Object official) {
         this.official = official;
-        remember();
+        print.follow(official);
     }
 
     static StackTwin of(HostStack stack, Object official) {
         StackTwin twin = new StackTwin(official);
         stack.twin(twin);
-        FRESH.add(new WeakReference<>(stack));
+        if (stack.isMirror()) {
+            FRESH.add(stack);
+        }
         return twin;
     }
 
-    /** Runs once per tick. Whoever changes an official stack later than that has to look at the other one, too. */
+    /** Before the core goes on, because it must not work with what was there before. */
     static void settle() {
-        for (int left = FRESH.size(); left > 0; left--) {
-            HostStack stack = FRESH.remove().get();
-            if (stack != null) {
-                Hollow.attempt(stack::patch);
-            }
+        for (HostStack stack = FRESH.poll(); stack != null; stack = FRESH.poll()) {
+            Hollow.attempt(stack::patch);
+            EARLIER.add(stack);
         }
     }
 
-    private Object patchNow() {
-        try {
-            return PATCH.invoke(official);
-        } catch (Throwable e) {
-            throw Official.rethrow(e);
+    /** Runs once per tick. Whoever changes an official stack later than that has to look at the other one, too. */
+    static void tick() {
+        for (HostStack stack = EARLIER.poll(); stack != null; stack = EARLIER.poll()) {
+            Hollow.attempt(stack::patch);
         }
-    }
-
-    private boolean remember() {
-        Object itemNow = Official.read(ITEM, official);
-        int countNow = (int) Official.read(COUNT, official);
-        Object patchNow = patchNow();
-        if (itemNow == item && countNow == count && patchNow.equals(patch)) {
-            return false;
-        }
-        item = itemNow;
-        count = countNow;
-        patch = patchNow;
-        return true;
     }
 
     @Override
     public void pull(HostStack stack) {
-        if (remember()) {
+        if (print.follow(official)) {
             HostStack fresh = Bridges.fromOfficial(official);
-            stack.replace(fresh.kind(), count, fresh.patch());
+            stack.replace(fresh.kind(), (int) Official.read(COUNT, official), fresh.patch());
         }
     }
 
@@ -86,7 +68,7 @@ final class StackTwin implements HostStack.Twin {
                 Official.write(COMPONENTS, official, Official.read(COMPONENTS, fresh));
             }
             Official.write(COUNT, official, Official.read(COUNT, fresh));
-            remember();
+            print.follow(official);
         } finally {
             stack.twin(this);
         }

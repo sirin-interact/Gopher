@@ -84,12 +84,11 @@ func useCampfireWith(l *level, p pos, _ state, c *Click) result {
 	for i := range grillSlots {
 		if empty(g.food.Get(i)) {
 			ticks = l.b.env.Listener.Grilling(l.place(p, l.get(p)), c.Stack.WithCount(1), recipe, ticks)
-			if c.Stack = c.By.Held(c.Off); l.entity(p) != e || empty(c.Stack) || !empty(g.food.Get(i)) {
+			if c.Stack = c.By.Held(c.Off); l.entity(p) != e || empty(c.Stack) || !empty(g.food.Get(i)) || !l.spend(c) {
 				return refused
 			}
 			g.food.Set(i, c.Stack.WithCount(1))
 			g.done[i], g.needed[i] = 0, ticks
-			l.spend(c)
 			l.b.env.Count.Once(c.By.Body(), "minecraft:interact_with_campfire")
 			l.refresh(p)
 			return done

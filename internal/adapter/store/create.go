@@ -86,6 +86,9 @@ func (l *Level) create() error {
 		data.Put("DayTime", int64(0))
 	} else {
 		for name := range dims.All() {
+			if !HasFolder(key.Key(name)) {
+				continue
+			}
 			if err := l.putSaved(key.Key(name), genSettings, settings); err != nil {
 				return err
 			}

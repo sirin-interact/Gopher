@@ -126,9 +126,7 @@ final class Hollow {
     void tick() {
         ticks.tick();
         set(server, "recentTps", Bukkit.getTPS());
-        StackTwin.settle();
-        TileAccess.settle();
-        LiveItems.settleAll();
+        Loans.tick();
         Newcomers.tick();
         attempt(() -> {
             try {

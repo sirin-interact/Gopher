@@ -63,8 +63,7 @@ func sameFolder(a, b string) bool {
 }
 
 func (l layout) placeOf(w *port.NewWorld) (place, error) {
-	namespace, path := split(w.Key)
-	if !filepath.IsLocal(namespace) || !filepath.IsLocal(filepath.FromSlash(path)) || filepath.Clean(path) == "." {
+	if !HasFolder(w.Key) {
 		return place{}, fmt.Errorf("%s cannot have a folder", w.Key)
 	}
 	if !l.old || w.Key == nether || w.Key == end {

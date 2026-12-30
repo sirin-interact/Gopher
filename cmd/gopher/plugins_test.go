@@ -104,7 +104,7 @@ func (k *kit) pluginFolder(t *testing.T, properties string, jars ...string) stri
 	return dir
 }
 
-const refusal = "do not have permission to perform this command"
+const refusal = "command.unknown.command"
 
 // evening is a server with plugins and two players, of whom Alice is an operator.
 type evening struct {

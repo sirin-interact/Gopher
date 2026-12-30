@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -102,6 +103,55 @@ func appendClean(dst []byte, s string) []byte {
 		i += size
 	}
 	return dst
+}
+
+// setApart marks the lines inside of a message that begin like messages of their own, so that no name of a thing passes for news of the server.
+func setApart(text []byte) []byte {
+	var marked []byte
+	done := 0
+	for at := 0; ; {
+		next := bytes.IndexByte(text[at:], '\n') + 1
+		if next == 0 {
+			break
+		}
+		if at += next; beginsWithTime(text[at:]) {
+			marked = append(append(marked, text[done:at]...), "> "...)
+			done = at
+		}
+	}
+	if done == 0 {
+		return text
+	}
+	return append(marked, text[done:]...)
+}
+
+// blanks look like nothing although they count as letters and symbols.
+const blanks = "\u115f\u1160\u2800\u3164\uffa0"
+
+// beginsWithTime reads one line of a message without control characters. Colours and what nobody sees do not count.
+func beginsWithTime(line []byte) bool {
+	const form = "[00:00"
+	for found := 0; len(line) > 0 && line[0] != '\n'; {
+		if line[0] == '\x1b' {
+			end := bytes.IndexByte(line, 'm')
+			if end < 0 {
+				return false
+			}
+			line = line[end+1:]
+			continue
+		}
+		r, size := utf8.DecodeRune(line)
+		line = line[size:]
+		switch {
+		case r == rune(form[found]) || form[found] == '0' && r >= '0' && r <= '9':
+			if found++; found == len(form) {
+				return true
+			}
+		case unicode.IsGraphic(r) && !unicode.IsSpace(r) && !unicode.IsMark(r) && !strings.ContainsRune(blanks, r):
+			return false
+		}
+	}
+	return false
 }
 
 // colourCodes are the terminal codes of the letters behind a section sign.

@@ -727,6 +727,7 @@ func (b *builder) Digs(p pos) bool          { return b.fits == nil || b.fits(p) 
 func (b *builder) Creative() bool           { return b.creative }
 func (b *builder) Master() bool             { return b.master }
 func (b *builder) Spectator() bool          { return b.spectator }
+func (b *builder) Gone() bool               { return b.body.Removed != entity.Alive }
 func (b *builder) Digging() Digging         { return b.digging }
 func (*builder) Tire(float32)               {}
 func (b *builder) Feed(int32, float32) bool { return !b.full }
