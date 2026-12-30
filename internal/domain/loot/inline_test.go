@@ -53,6 +53,7 @@ func TestWrittenTables(t *testing.T) {
 		`{pools:[{rolls:1,entries:[{type:"item",name:"apple"}]},{rolls:1,entries:[{type:"item",name:"stick"},{type:"item",name:"stick"}]}]}`: 2,
 		`{pools:[{rolls:1,entries:[{type:"item",name:"apple"}],conditions:[{condition:"random_chance",chance:0.0f}]}]}`:                      0,
 		`{pools:[{rolls:3,entries:[{type:"tag",name:"both",expand:true,functions:[{function:"set_count",count:2}]}]}]}`:                      6,
+		`{pools:[{rolls:1,entries:[{type:"item",name:"stick",functions:[{function:"set_name",entity:"this"}]}]}]}`:                           1,
 		`{pools:[{rolls:1,entries:[{type:"tag",name:"a:missing"}]},{rolls:{min:2,max:2},entries:[{type:"loot_table",value:"three"}]}]}`:      6,
 		`{pools:[{rolls:1,entries:[{type:"item",name:"apple",weight:1.5,quality:-1.5}]}]}`:                                                   1, `{pools:[{rolls:1,entries:[{type:"item",name:"apple",weight:0.5}]}]}`: 0,
 	} {

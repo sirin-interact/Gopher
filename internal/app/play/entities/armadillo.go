@@ -169,8 +169,9 @@ func (t *thought) armadilloThreat(undead []registry.ID) bool {
 	if t.m.attacker != 0 && t.e.Age-t.m.blamedAt <= blameTicks {
 		enemy = t.m.attacker
 	}
-	for _, p := range t.w.room.players {
-		if p.Mode == Spectator || p.Dead() || !entity.Overlap(box, p.Body.Box()) {
+	for _, g := range t.w.humans(nearSight) {
+		p := t.w.room.players[g.who]
+		if !entity.Overlap(box, p.Body.Box()) {
 			continue
 		}
 		if p.ID == enemy || p.Flag(k.flags, flagSprinting) || p.Vehicle != 0 {

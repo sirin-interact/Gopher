@@ -158,6 +158,9 @@ func (p *parser) function(n datafile.Node) modifier {
 		if target := n.Field("target"); target.Present() && target.Text() == "item_name" {
 			t = c.Types.ItemName
 		}
+		if !n.Field("name").Present() {
+			return unchanged
+		}
 		plain, as := n.Field("name").NBT(), p.speaker(n)
 		if as == nil {
 			return p.setComponent(n, t, plain)
