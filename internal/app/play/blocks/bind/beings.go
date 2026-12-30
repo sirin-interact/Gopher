@@ -79,9 +79,16 @@ func (b *Beings) Renew() {
 	}
 }
 
+// InPortal keeps bobbers where they are, because portals do not take them along.
+func (b *Beings) InPortal(e *entity.Entity, at blocks.Place) {
+	if _, ok := e.Logic.(*entities.Bobber); !ok {
+		b.Others.InPortal(e, at)
+	}
+}
+
 func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 	_, eyes := b.Ents.Types.Size(e.Type, e.Body.Pose, false)
-	d := blocks.Being{Eyes: eyes, Sneaking: e.Flag(b.flags, sneakingFlag), InTheWay: b.solid[e.Type], Weighs: !b.light[e.Type], Noisy: !b.hush[e.Type]}
+	d := blocks.Being{Eyes: eyes, Sneaking: e.Flag(b.flags, sneakingFlag), Burning: entities.Burns(e), InTheWay: b.solid[e.Type], Weighs: !b.light[e.Type], Noisy: !b.hush[e.Type]}
 	if st := b.Stack(e); st.Item > 0 && b.soft[st.Item] {
 		d.Noisy = false
 	}
@@ -105,6 +112,8 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 	}
 	return d
 }
+
+func (b *Beings) ShotMayGrief(e *entity.Entity) bool { return b.Ents.Griefs(e) }
 
 func (b *Beings) Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity {
 	if kind < 0 || int(kind) >= len(b.data.Entities) {

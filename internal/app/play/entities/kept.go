@@ -208,6 +208,8 @@ func loose(e *entity.Entity) (now, next *drift) {
 		return &x.drift, &x.next.drift
 	case *Orb:
 		return &x.drift, &x.next.drift
+	case *Bobber:
+		return &x.drift, &x.drift
 	}
 	return nil, nil
 }

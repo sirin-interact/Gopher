@@ -99,6 +99,8 @@ type Audience interface {
 // Beings does to entities what blocks cause.
 type Beings interface {
 	Describe(*entity.Entity) Being
+	// ShotMayGrief reports whether a shot may change blocks. What a mob has shot may only do so under a rule. It is not for mobs themselves.
+	ShotMayGrief(*entity.Entity) bool
 	// Spawn makes a new entity of a kind with its own logic. It returns nil when that failed.
 	Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity
 	// Hatch lets an animal or monster appear. why is a reason in the words of the plugin API. It fails when a plugin objects.

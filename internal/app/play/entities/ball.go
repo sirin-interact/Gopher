@@ -31,15 +31,19 @@ func (s *Entities) ballHurts(e *entity.Entity, x *Projectile, victim *entity.Ent
 	return s.Hurt(victim, Source{Type: s.Damage(x.flight.harm).Type, By: s.shooterOf(e, x), Direct: e}, points)
 }
 
-// griefs reports whether a projectile may change blocks. Mobs may only do so under a rule.
-func (s *Entities) griefs(e *entity.Entity, x *Projectile) bool {
-	if by := s.shooterOf(e, x); by != nil {
-		if _, ok := by.Logic.(*Mob); !ok {
-			return true
-		}
+// Griefs reports whether a shot may change blocks. What a mob has shot may only do so under a rule. For all that is no shot, also for
+// mobs themselves, it says yes without asking for that rule.
+func (s *Entities) Griefs(e *entity.Entity) bool {
+	x, ok := e.Logic.(*Projectile)
+	if !ok {
+		return true
 	}
-	return s.rule(s.Level(e), "minecraft:mob_griefing")
+	_, mob := entityLogic[*Mob](s.shooterOf(e, x))
+	return !mob || s.rule(s.Level(e), "minecraft:mob_griefing")
 }
+
+// Burns reports whether something is on fire. What only looks like that is not.
+func Burns(e *entity.Entity) bool { return burningMissile(e) || Fire(e) > 0 }
 
 // scorches is what the fireball of a blaze or a dispenser does.
 func scorches(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
@@ -50,7 +54,7 @@ func scorches(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entit
 		return
 	}
 	hit := x.deeds[0].hit
-	if s.feeling != nil && x.Kindle && s.griefs(e, x) {
+	if s.feeling != nil && x.Kindle && s.Griefs(e) {
 		s.feeling.Kindle(s.Level(e), beside(hit.Block, hit.Face), e)
 	}
 }

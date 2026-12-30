@@ -54,7 +54,7 @@ func troubleAt(b *lab, p *Player, state FishState) {
 		b.blocks.Fill(-20, 60, 2, 20, 63, 40, "stone")
 	}
 	b.UseItem(p, false)
-	_, h := b.bobber(p)
+	e, h := b.bobber(p)
 	switch state {
 	case Casting, troubleLaunched:
 		return
@@ -64,7 +64,7 @@ func troubleAt(b *lab, p *Player, state FishState) {
 	case CaughtEntity:
 		b.until("it hangs on the cow", 30, func() bool { return h.on != 0 })
 	case InGround:
-		b.until("it lies on the ground", 30, func() bool { return h.lain > 0 })
+		b.until("it lies on the ground", 30, func() bool { return e.Body.OnGround })
 	default:
 		b.until("it is in the water", 60, func() bool { return h.swims })
 		h.phase, h.left = map[FishState]phase{CaughtFish: biting, FailedAttempt: biting, Bite: coming}[state], 1
@@ -356,9 +356,9 @@ func troubleScene(t *testing.T, workers, ticks int) (hash string) {
 	e.AddEnd(system{"fishers", func(*tick.Tick) {
 		done++
 		for i, p := range fishers {
-			_, h := b.bobber(p)
+			e, h := b.bobber(p)
 			// Some let the fish go, and some cannot wait for it.
-			if h == nil || h.phase == biting && i%4 > 0 || h.on != 0 && (done+i)%20 == 0 || h.lain > 30 || i%4 == 1 && done%90 == 0 {
+			if h == nil || h.phase == biting && i%4 > 0 || h.on != 0 && (done+i)%20 == 0 || e.Age > 60 && e.Body.OnGround || i%4 == 1 && done%90 == 0 {
 				b.UseItem(p, false)
 			}
 		}
@@ -370,7 +370,7 @@ func troubleScene(t *testing.T, workers, ticks int) (hash string) {
 			fmt.Fprint(about, b.env.Items.Damage(p.Inventory.Get(p.Held)))
 			p.Inventory.Set(p.Held, item.Stack{}) // hash would see where the wear is kept
 			if e, h := b.bobber(p); h != nil {
-				fmt.Fprint(about, e.ID, h.on, h.swims, h.lain, h.met, h.nibble, e.Meta)
+				fmt.Fprint(about, e.ID, h.on, h.swims, h.met, h.nibble, e.Meta)
 			}
 		}
 		for _, c := range x.catch {

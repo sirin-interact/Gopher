@@ -353,6 +353,8 @@ func (c *crowd) Describe(e *entity.Entity) Being {
 	return Being{Eyes: 0.5, Living: living, InTheWay: living, Weighs: true, Burning: c.burning, Noisy: !c.hushed, Sneaking: c.sneaks}
 }
 
+func (*crowd) ShotMayGrief(*entity.Entity) bool { return true }
+
 func (c *crowd) Spawn(_ *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity {
 	c.last++
 	e := c.types.New(c.last, entity.UUID{byte(c.last), byte(c.last >> 8), byte(c.last >> 16)}, kind)
