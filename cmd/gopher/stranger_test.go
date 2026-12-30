@@ -30,7 +30,7 @@ func testStranger(t *testing.T, k *kit) {
 	own.args = hostOptions
 	k = &own
 	r := k.start(t, k.pluginFolder(t, "difficulty=peaceful\n", jar))
-	wanted := []string{"paper=true", "official=true", "registries=true", "meta=true true Component", "type=COW ANIMAL", "limits=false", "permission=none", "ansi=true", "asm=true"}
+	wanted := []string{"paper=true", "official=true", "registries=true", "meta=true true Component", "head=profile", "type=COW ANIMAL", "limits=false", "permission=none", "ansi=true", "asm=true"}
 	if !strings.HasPrefix(k.version, "26.4") { // Paper has another one since then
 		wanted = append(wanted, "configurate=true")
 	}
@@ -46,6 +46,9 @@ func testStranger(t *testing.T, k *kit) {
 	alice.until("the ground", func() bool { return alice.feet() == geom.BlockPos{X: 8, Y: 200, Z: 8} })
 	alice.runs("stranger")
 	r.says("CHECK waits=false")
+	r.says("CHECK attribute=3.0 true")
+	r.says("CHECK creature=true HostMob Cow")
+	r.says("CHECK hurt=true 6.0")
 	r.says("CHECK back=COW true false")
 	alice.seesCount("minecraft:cow", 1)
 	r.command("stop")

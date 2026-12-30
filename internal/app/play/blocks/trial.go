@@ -319,10 +319,9 @@ func useVaultWith(l *level, p pos, s state, c *Click) result {
 	if len(spoils) == 0 || l.b.env.Goods == nil {
 		return passed
 	}
-	if !l.b.env.Listener.Ejecting(l.place(p, s), c.By, v.table, &spoils) || l.get(p) != s || l.vaultAt(p) != v {
+	if !l.b.env.Listener.Ejecting(l.place(p, s), c.By, v.table, &spoils) || l.get(p) != s || l.vaultAt(p) != v || !l.spend(c) {
 		return refused
 	}
-	l.spend(c)
 	spoils = spoils[:min(len(spoils), mostSpoils)]
 	v.spoils, v.given = l.b.env.Goods.Inventory(len(spoils)), 0
 	for i, x := range spoils {
@@ -702,7 +701,7 @@ func useTrialWith(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	d, ok := e.Data.(*trial)
-	if !ok {
+	if !ok || !l.spend(c) {
 		return passed
 	}
 	d.forget()
@@ -712,6 +711,5 @@ func useTrialWith(l *level, p pos, s state, c *Click) result {
 	d.usual, d.ominous = &own, &own
 	l.setTrial(p, s, block.TrialWaiting)
 	l.refresh(p)
-	l.spend(c)
 	return done
 }

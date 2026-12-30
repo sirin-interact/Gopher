@@ -45,12 +45,17 @@ public abstract class CommandSource implements CommandSourceStack, BukkitBrigadi
         return create(sender, entity, entity == null ? null : entity.getLocation());
     }
 
-    private static CommandSource create(CommandSender sender, Entity executor, Location location) {
+    private static CommandSourceStack create(CommandSender sender, Entity executor, Location location) {
+        CommandSourceStack official = Internals.source(sender, executor, location);
+        return official == null ? plain(sender, executor, location) : official;
+    }
+
+    /** One of ours, also when commands get official ones. */
+    public static CommandSource plain(CommandSender sender, Entity executor, Location location) {
         CommandSource source = HostContext.current().synthesizer().create(CLASS_NAME);
         source.sender = sender;
         source.executor = executor;
         source.location = location;
-        Internals.complete(source);
         return source;
     }
 

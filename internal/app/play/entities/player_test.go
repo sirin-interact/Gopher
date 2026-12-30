@@ -1035,6 +1035,44 @@ func TestLastWords(t *testing.T) {
 	}
 }
 
+func TestCombatMessages(t *testing.T) {
+	b := newLab(t, nil)
+	p, c := b.join("Anna", 0.5, 64, 0.5)
+	q, _ := b.join("Bert", 1.5, 64, 0.5)
+	hurt := func(by *entity.Entity) {
+		t.Helper()
+		src := b.Damage("minecraft:generic")
+		src.By = by
+		p.Health, p.pause = 20, 0
+		if !b.Hurt(p.Entity, src, 1) {
+			t.Fatal("nothing has happened")
+		}
+	}
+	told := func(what string, begins, ends int, ticks int32) {
+		t.Helper()
+		last, _ := last[*out.CombatEnds](c.got)
+		if count[*out.CombatBegins](c.got) != begins || count[*out.CombatEnds](c.got) != ends || ends > 0 && last.Ticks != ticks {
+			t.Errorf("%s: %d beginnings, %d ends and %+v", what, count[*out.CombatBegins](c.got), count[*out.CombatEnds](c.got), last)
+		}
+	}
+	hurt(nil)
+	told("an accident", 0, 0, 0)
+	b.pass(int(combatCheck - p.Age%combatCheck))
+	hurt(q.Entity)
+	b.pass(200)
+	hurt(q.Entity)
+	b.pass(200)
+	hurt(nil)
+	b.pass(combatPause)
+	told("a fight", 1, 0, 0)
+	b.pass(combatCheck)
+	told("the end of a fight", 1, 1, 400+combatPause+combatCheck)
+	hurt(q.Entity)
+	b.pass(5)
+	b.Kill(p.Entity)
+	told("death", 2, 2, 5)
+}
+
 func TestPauseAfterAChangeOfWeapon(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 0.5)

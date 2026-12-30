@@ -43,7 +43,7 @@ final class Grafts {
     static final String GET_HANDLE = "getHandle";
     private static final String TABLE = "/gopher/nms/grafts.txt";
     private static final Pattern MEMBER = Pattern.compile(
-            "(?<static>static )?(?<type>\\S+) (?<name>[\\w<>]+)(?:\\((?<parameters>[^)]*)\\)"
+            "(?<static>static )?(?<type>\\S+) (?<name>[\\w<>$]+)(?:\\((?<parameters>[^)]*)\\)"
                     + "(?: = (?:(?<helper>\\w+)\\.(?<method>\\w+)(?<kept> with official)?|this\\((?<passed>.*)\\)))?)?(?<set> = true)?");
     private static final List<String> OFFICIAL = List.of("net.minecraft.", "com.mojang.", "org.bukkit.craftbukkit.",
             "io.papermc.paper.adventure.", "io.papermc.paper.network.");
@@ -285,7 +285,8 @@ final class Grafts {
         return switch (element) {
             case MethodModel method -> member.method != null && method.methodName().equalsString(member.name)
                     && method.methodTypeSymbol().equals(member.method);
-            case FieldModel field -> member.method == null && field.fieldName().equalsString(member.name);
+            case FieldModel field -> member.method == null && field.fieldName().equalsString(member.name)
+                    && field.fieldTypeSymbol().equals(member.type);
             default -> false;
         };
     }

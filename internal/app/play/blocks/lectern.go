@@ -15,10 +15,10 @@ func useLecternWith(l *level, p pos, s state, c *Click) result {
 	if empty(book) || !l.b.data.Tagged("minecraft:item", "minecraft:lectern_books", book.Item) || !l.roomFor(slot, book) {
 		return passed
 	}
-	if !l.b.env.Listener.Storing(c.By, l.place(p, s), &book) || empty(book) || l.peek(p) != d || !l.roomFor(slot, book) {
+	if !l.b.env.Listener.Storing(c.By, l.place(p, s), &book) || empty(book) || l.peek(p) != d || !l.roomFor(slot, book) || !l.spend(c) {
 		return refused
 	}
-	if l.spend(c); !insert(slot, book) && !c.By.Creative() {
+	if !insert(slot, book) && !c.By.Creative() {
 		c.By.Give(book)
 	}
 	l.sound(p, l.b.soundNamed("minecraft:item.book.put"), 1, 1, 0)

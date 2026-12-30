@@ -42,7 +42,7 @@ public final class Metas {
                     .traits(MetaKinds.traitsOf(type));
             AliasedClasses.delegate(context, type == ItemMeta.class ? spec : spec.implementing(
                     MetaKinds.interfacesOf(type).stream().map(Class::getName).toArray(String[]::new)),
-                    leaf, MetaStorage.Stored.class);
+                    leaf, MetaStorage.Stored.class, MetaKinds.fieldsOf(type));
         }
         return context.synthesizer().load(leaf);
     }

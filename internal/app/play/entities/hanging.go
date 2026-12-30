@@ -563,11 +563,11 @@ func (s *Entities) useFrame(p *Player, e *entity.Entity, h *Hanging, off bool) b
 	if !s.env.Listener.Framing(p, e, &one, FramePlace) || !s.in(r, e) || !s.in(r, p.Entity) || p.Dead() || p.Inventory.Get(slot) != st || s.framed(e).Count > 0 {
 		return false
 	}
+	p.use(slot, st) // before anybody hears of it
 	s.setFramed(e, h, one)
 	if one.Count > 0 {
 		s.play(e, s.frameSound(e, "add_item"), 1, 1, true)
 	}
-	p.use(slot, st)
 	return true
 }
 
@@ -600,12 +600,11 @@ func (s *Entities) putUp(p *Player, slot int, off bool, kind registry.ID, st ite
 	may := func() bool {
 		return s.in(r, p.Entity) && !p.Dead() && p.Inventory.Get(slot) == st && s.holds(r, r.space, e, h)
 	}
-	if !may() || !s.env.Listener.Placing(p, e, on, side, off, st) || !may() || !s.bring(p, e, r.Level, BySomebody) {
+	if !may() || !s.env.Listener.Placing(p, e, on, side, off, st) || !may() || !s.bring(&price{p, slot, st}, e, r.Level, BySomebody) {
 		return false
 	}
 	name := s.Types.Info(kind).Key
 	s.sound(r.Level, e.Body.Pos, "minecraft:entity."+name[len("minecraft:"):]+".place", sourceNeutral, 1, 1)
-	p.use(slot, st)
 	return true
 }
 

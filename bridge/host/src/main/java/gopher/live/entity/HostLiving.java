@@ -12,6 +12,7 @@ import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.world.Places;
 import gopher.live.world.Rays;
+import gopher.nms.Handles;
 import gopher.value.attribute.AttributeValues;
 import gopher.value.attribute.HostAttribute;
 import gopher.value.nbt.Compound;
@@ -135,7 +136,9 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public void registerAttribute(Attribute attribute) {
-        getAttribute(attribute); // the core makes it when somebody asks
+        if (getAttribute(attribute) == null) {
+            change(core -> core.entitySetAttribute(getEntityId(), Registries.ATTRIBUTES.of(attribute), Double.NaN));
+        }
     }
 
     /** A push away from a place, as a hit gives it. Whoever stands firm feels less of it. */
@@ -331,6 +334,10 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
     public AttributeInstance getAttribute(Attribute attribute) {
         int number = Registries.ATTRIBUTES.of(attribute);
         AttrState state = ask(id -> Live.core().entityAttribute(id, number));
+        if (state == null && official() != null && Handles.knows(official(), attribute)) {
+            change(core -> core.entitySetAttribute(getEntityId(), number, Double.NaN));
+            state = ask(id -> Live.core().entityAttribute(id, number));
+        }
         if (state == null) {
             return null;
         }

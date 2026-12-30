@@ -86,6 +86,7 @@ func (x player) value(id registry.ID, fallback float64) float64 {
 func (x player) Reach() float64  { return x.value(x.h.reach, 4.5) }
 func (x player) Creative() bool  { return x.p.Mode == entities.Creative }
 func (x player) Spectator() bool { return x.p.Mode == entities.Spectator }
+func (x player) Gone() bool      { return x.p.Dead() || x.p.Entity.Removed != entity.Alive }
 
 func (x player) Builds(at geom.BlockPos, s registry.State) bool {
 	return x.p.Mode != entities.Adventure && x.Allowed(at, s)

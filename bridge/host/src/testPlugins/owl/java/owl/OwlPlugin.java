@@ -75,6 +75,9 @@ import org.bukkit.event.entity.EntityRemoveEvent;
 import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.PotionSplashEvent;
+import org.bukkit.event.entity.VillagerAcquireTradeEvent;
+import org.bukkit.event.entity.VillagerCareerChangeEvent;
+import org.bukkit.event.entity.VillagerReplenishTradeEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.vehicle.VehicleBlockCollisionEvent;
 import org.bukkit.event.vehicle.VehicleEntityCollisionEvent;
@@ -83,6 +86,7 @@ import org.bukkit.event.world.LootGenerateEvent;
 import org.bukkit.event.world.SpawnChangeEvent;
 import org.bukkit.event.world.TimeSkipEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Says once what it hears of each event, refuses some on demand and changes others. */
@@ -95,6 +99,7 @@ public final class OwlPlugin extends JavaPlugin implements Listener {
             InventoryMoveItemEvent.class, MoistureChangeEvent.class, NotePlayEvent.class, SpongeAbsorbEvent.class,
             TNTPrimeEvent.class, com.destroystokyo.paper.event.block.TNTPrimeEvent.class, TargetHitEvent.class,
             EntityAddToWorldEvent.class, EntityRemoveEvent.class, EntityRemoveFromWorldEvent.class, EntityDropItemEvent.class,
+            VillagerAcquireTradeEvent.class, VillagerReplenishTradeEvent.class, VillagerCareerChangeEvent.class,
             EntityPortalEnterEvent.class, EntityPortalExitEvent.class, PreCreatureSpawnEvent.class, VehicleBlockCollisionEvent.class,
             VehicleEntityCollisionEvent.class, VehicleUpdateEvent.class, EntityAirChangeEvent.class, EntityMoveEvent.class,
             EntityInsideBlockEvent.class, EntityPoseChangeEvent.class, ThrownEggHatchEvent.class, ProjectileCollideEvent.class,
@@ -237,6 +242,15 @@ public final class OwlPlugin extends JavaPlugin implements Listener {
             case EntityAddToWorldEvent e -> name(e.getEntity()) + " in " + e.getWorld().getName() + ' ' + e.getEntity().isValid();
             case EntityRemoveEvent e -> name(e.getEntity()) + " by " + e.getCause();
             case EntityRemoveFromWorldEvent e -> name(e.getEntity()) + " from " + e.getWorld().getName();
+            case VillagerAcquireTradeEvent e -> {
+                String text = name(e.getEntity()) + ' ' + e.getRecipe().getResult().getType();
+                MerchantRecipe other = new MerchantRecipe(new ItemStack(Material.EMERALD), 77);
+                other.addIngredient(new ItemStack(Material.DIRT));
+                e.setRecipe(other);
+                yield text;
+            }
+            case VillagerReplenishTradeEvent e -> name(e.getEntity()) + ' ' + e.getRecipe().getUses();
+            case VillagerCareerChangeEvent e -> e.getProfession().getKey().getKey() + ' ' + e.getReason();
             case EntityDropItemEvent e -> name(e.getEntity()) + ' ' + name(e.getItemDrop());
             case EntityPortalEnterEvent e -> name(e.getEntity()) + ' ' + e.getPortalType() + ' ' + e.getLocation().getBlock().getType();
             case EntityPortalExitEvent e -> name(e.getEntity()) + " from " + e.getFrom().getWorld().getName() + " to " + e.getTo().getWorld().getName();

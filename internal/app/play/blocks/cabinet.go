@@ -76,16 +76,20 @@ func useBooks(l *level, p pos, s state, c *Click) result {
 	case !empty(there):
 		d.Inventory.Take(slot, there.Count)
 		l.sound(p, oneOf(there.Item == l.b.known.magicBook, sounds.BookOutMagic, sounds.BookOut), 1, 1, 0)
-		if off := c.Off; empty(c.By.Held(off)) {
+		if off := c.Off; c.By.Gone() {
+			l.toss(block.Next(p, c.Side), there)
+		} else if empty(c.By.Held(off)) {
 			c.By.SetHeld(off, there)
 		} else {
 			c.By.Give(there)
 		}
 		return ByBlock
 	case l.b.isBook(book):
+		if !l.spend(c) {
+			return refused
+		}
 		d.Inventory.Set(slot, book.WithCount(1))
 		l.sound(p, oneOf(book.Item == l.b.known.magicBook, sounds.BookInMagic, sounds.BookIn), 1, 1, 0)
-		l.spend(c)
 	default:
 		return passed
 	}
@@ -136,8 +140,7 @@ func usePotted(l *level, p pos, s state, c *Click) result {
 	if d == nil || c.By.Spectator() {
 		return passed
 	}
-	if !empty(c.Stack) && empty(d.Inventory.Put(0, c.Stack.WithCount(1))) {
-		l.spend(c)
+	if !empty(c.Stack) && l.stow(c, []Port{{Inventory: d.Inventory}}) {
 		held := d.Inventory.Get(0)
 		l.sound(p, l.b.sounds.PotFill, 1, 0.7+0.5*float32(held.Count)/float32(max(l.b.env.Items.StackSize(held), 1)), 0)
 		at := block.Middle(p)
@@ -199,8 +202,8 @@ func useShelf(l *level, p pos, s state, c *Click) result {
 	case empty(held):
 		sound = sounds.ShelfTake
 	}
+	c.By.SetHeld(false, there) // before anybody hears of it
 	d.Inventory.Set(slot, held)
-	c.By.SetHeld(false, there)
 	l.sound(p, sound, 1, 1, 0)
 	return done
 }
@@ -221,8 +224,10 @@ func (l *level) swapHotbar(p pos, s state, c *Click) result {
 				continue
 			}
 			moved = true
-			d.Inventory.Set(slot, own)
 			c.By.SetSlot(first+i*shelfSlots+slot, there)
+			if d.Inventory.Set(slot, own); c.By.Gone() || l.storageAt(at) != d {
+				return done
+			}
 		}
 	}
 	if !moved {

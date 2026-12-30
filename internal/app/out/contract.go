@@ -220,6 +220,11 @@ type (
 		ID      int32
 		Message text.Text
 	}
+	CombatBegins struct{ base } // a being has hurt the player
+	CombatEnds   struct {       // because nothing has hurt it for a while, or it has died
+		base
+		Ticks int32 // that it took
+	}
 	Difficulty struct {
 		base
 		Level  uint8

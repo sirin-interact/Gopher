@@ -408,9 +408,8 @@ func (s *Entities) useLead(p *Player, e *entity.Entity, t Touch) (done bool) {
 		if tied != nil {
 			s.untie(r, e, true)
 		}
-		if s.Lead(e, p.Entity) {
+		if s.in(r, e) && s.in(r, p.Entity) && (&price{p, slot, st}).paid() && s.Lead(e, p.Entity) {
 			s.play(e, "minecraft:item.lead.tied", 1, 1, true)
-			p.use(slot, st)
 		}
 		return true
 	}
