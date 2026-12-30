@@ -105,7 +105,8 @@ func stomps(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if ticks <= stompLasts {
 		return
 	}
-	if !s.change(e, blockAt(d.at), s.plainState("minecraft:air")) {
+	r, at := s.roomOf(e), blockAt(d.at)
+	if !s.env.Listener.Trampling(e, at) || !s.still(r, e, m) || !s.change(e, at, s.plainState("minecraft:air")) {
 		m.mind.stomps.ticks = 0 // somebody objects, so it starts all over
 		return
 	}
