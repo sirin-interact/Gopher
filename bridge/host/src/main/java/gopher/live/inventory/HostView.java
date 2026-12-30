@@ -31,7 +31,8 @@ public abstract class HostView implements InventoryView {
     private static final int PLANNED = -2;
     private static final int REFUSED = -1;
     private static final List<String> VIEWS = Stream.concat(Stream.of("InventoryView"), Stream.of("Anvil", "Beacon", "BrewingStand",
-            "Crafter", "Enchantment", "Furnace", "Lectern", "Loom", "Merchant", "Stonecutter").map(kind -> "view." + kind + "View"))
+            "Crafter", "Enchantment", "Furnace", "Jukebox", "Lectern", "Loom", "Merchant", "Stonecutter")
+            .map(kind -> "view." + kind + "View"))
             .map(name -> "org.bukkit.inventory." + name).toList();
     private static final int HOTBAR = 9;
     private static final int UPPER_ROWS = 27;
@@ -50,8 +51,10 @@ public abstract class HostView implements InventoryView {
 
     static void install(Synthesizer synthesizer) {
         for (String view : VIEWS) {
-            synthesizer.register(ClassSpec.named(className(view)).extending(HostView.class.getName()).implementing(view)
-                    .traits(ViewTraits.of(view.substring(view.lastIndexOf('.') + 1))));
+            if (synthesizer.exists(view)) {
+                synthesizer.register(ClassSpec.named(className(view)).extending(HostView.class.getName()).implementing(view)
+                        .traits(ViewTraits.of(view.substring(view.lastIndexOf('.') + 1))));
+            }
         }
     }
 
