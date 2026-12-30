@@ -299,6 +299,11 @@ public final class SpigotNames {
         return official < 0 || craft >= 0 && craft < official ? craft : official;
     }
 
+    /** Whether a class has this name here. */
+    boolean isHere(String type) {
+        return places.containsKey(type);
+    }
+
     /** Whether only Spigot has a class of this name. */
     boolean isSpigots(String type) {
         return types.containsKey(type) && !places.containsKey(type);

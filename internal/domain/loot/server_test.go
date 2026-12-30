@@ -166,7 +166,7 @@ func TestEveryTypeIsKnown(t *testing.T) {
 				}
 				if doc += "}"; name == "data_component_predicate_type" {
 					doc = `{` + sample + `}`
-					if strings.HasSuffix(kind, "enchantments") || sample == "" {
+					if strings.HasSuffix(kind, "enchantments") || sample == "" && (kind != "potion_contents" || d.Version.Protocol < potionsHaveEffects) {
 						doc = `[]`
 					}
 				}
@@ -203,7 +203,7 @@ func TestItemsOfDatapacks(t *testing.T) {
 			{"stick", `{"function":"set_lore","lore":["a"],"mode":"append","entity":"this"}`, "lore", `["said"]`},
 			{"stick", `{"function":"set_name","name":{"score":{"name":"@s","objective":"deaths"}},"entity":"this"}`, "custom_name", `"said"`},
 			{"stick", `{"function":"set_custom_data","tag":"{a:1,b:{c:2}}"}`, "custom_data", `{a:1,b:{c:2}}`},
-			{"stick", `[{"function":"set_custom_data","tag":{"b":{"d":3}}},{"function":"set_custom_data","tag":"{b:{c:2}}"}]`, "custom_data", `{b:{d:3,c:2}}`},
+			{"stick", `[{"function":"set_custom_data","tag":{"b":{"d":3}}},{"function":"set_custom_data","tag":"{b:{c:2}}"}]`, "custom_data", `{b:{d:3b,c:2}}`},
 			{"stick", `{"function":"copy_custom_data","source":"this","ops":[{"source":"Air","target":"air","op":"replace"},{"source":"Tags[]","target":"tags","op":"append"}]}`, "custom_data", `{air:300s,tags:["a","b"]}`},
 			{"stick", `{"function":"copy_custom_data","source":{"type":"storage","source":"a:box"},"ops":[{"source":"list[0]","target":"x.y","op":"merge"}]}`, "custom_data", `{x:{y:{id:"x"}}}`},
 			{"stick", `{"function":"copy_custom_data","source":"block_entity","ops":[{"source":"Lock","target":"lock","op":"replace"}]}`, "custom_data", `{lock:"x"}`},
@@ -212,6 +212,8 @@ func TestItemsOfDatapacks(t *testing.T) {
 			{"stick", `{"function":"copy_name","source":"block_entity"}`, "custom_name", `"Box"`},
 			{"stick", `{"function":"set_attributes","modifiers":[{"attribute":"armor","id":"a:b","amount":{"type":"constant","value":2},"operation":"add_value","slot":"mainhand"}]}`, "attribute_modifiers",
 				`[{amount:2.0d,id:"a:b",operation:"add_value",slot:"mainhand",type:"minecraft:armor"}]`},
+			{"iron_sword", `{"function":"set_attributes","modifiers":[{"attribute":"armor","id":"a:b","amount":1,"operation":"add_value","slot":"any"}],"replace":false}`, "attribute_modifiers",
+				`[{amount:5.0d,id:"minecraft:base_attack_damage",operation:"add_value",slot:"mainhand",type:"minecraft:attack_damage"},{amount:-2.4000000953674316d,id:"minecraft:base_attack_speed",operation:"add_value",slot:"mainhand",type:"minecraft:attack_speed"},{amount:1.0d,id:"a:b",operation:"add_value",type:"minecraft:armor"}]`},
 			{"white_banner", `{"function":"set_banner_pattern","patterns":[{"pattern":"creeper","color":"red"}],"append":true}`, "banner_patterns", `[{color:"red",pattern:"minecraft:creeper"}]`},
 			{"firework_rocket", `{"function":"set_fireworks","flight_duration":3,"explosions":{"values":[{"shape":"star","colors":[1]}],"mode":"append"}}`, "fireworks", `{explosions:[{colors:[I;1],shape:"star"}],flight_duration:3b}`},
 			{"firework_star", `{"function":"set_firework_explosion","shape":"burst","trail":true}`, "firework_explosion", `{has_trail:1b,shape:"burst"}`},
@@ -292,6 +294,15 @@ func TestConditionsOfDatapacks(t *testing.T) {
 			`{"condition":"match_tool","predicate":{"predicates":{"damage":{"damage":50,"durability":{"min":200}}}}}`:                               true,
 			`{"condition":"match_tool","predicate":{"predicates":{"damage":{"damage":{"max":49}}}}}`:                                                false,
 			`{"condition":"match_tool","predicate":{"predicates":{"custom_data":"{a:1}"}}}`:                                                         false,
+			`{"condition":"match_tool","predicate":{"predicates":{"custom_data":"{}"}}}`:                                                            true,
+			`{"condition":"match_tool","predicate":{"predicates":{"attribute_modifiers":{"modifiers":{"contains":[{"id":"base_attack_speed"}]}}}}}`: true,
+			`{"condition":"match_tool","predicate":{"predicates":{"max_damage":{},"rarity":{}}}}`:                                                   true,
+			`{"condition":"match_tool","predicate":{"predicates":{"unbreakable":{}}}}`:                                                              false,
+			`{"condition":"match_tool","predicate":{"components":{"damage":50,"max_stack_size":1}}}`:                                                true,
+			`{"condition":"match_tool","predicate":{"components":{"damage":51}}}`:                                                                   false,
+			`{"condition":"location_check","predicate":{"block":{"components":{}}}}`:                                                                true,
+			who(`"predicates":{"custom_name":{}}`):                                                                                                  false,
+			who(`"predicates":{"custom_data":{}}`):                                                                                                  true,
 			who(`"effects":{"` + speed + `":{"amplifier":1,"duration":{"max":300},"visible":true}}`):                                                true,
 			who(`"effects":{"` + speed + `":{"amplifier":2}}`):                                                                                      false,
 			who(`"nbt":"{Air:300s}"`): true,

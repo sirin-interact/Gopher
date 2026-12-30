@@ -42,7 +42,39 @@ public final class Reflections {
         return name.equals("forName") && descriptor.startsWith("(" + STRING + ")");
     }
 
+    static boolean findsClass(String name) {
+        return name.equals("forName") || name.equals("loadClass") || name.equals("findClass");
+    }
+
+    /**
+     * Finds classes for plugins that say that they use the names of today. Spigot has some of these names for other classes, so
+     * only a name that nothing has here is taken for one of Spigot.
+     */
+    public static final class Modern {
+        private Modern() {}
+
+        public static Class<?> forName(String name, Class<?> caller) throws ClassNotFoundException {
+            return Class.forName(nameOf(name, true), true, caller.getClassLoader());
+        }
+
+        public static Class<?> forName(String name, boolean initialize, ClassLoader loader) throws ClassNotFoundException {
+            return Class.forName(nameOf(name, true), initialize, loader);
+        }
+
+        public static Class<?> loadClass(ClassLoader loader, String name) throws ClassNotFoundException {
+            return loader.loadClass(nameOf(name, true));
+        }
+
+        public static Class<?> findClass(Lookup lookup, String name) throws ClassNotFoundException, IllegalAccessException {
+            return lookup.findClass(nameOf(name, true));
+        }
+    }
+
     private static String nameOf(String name) {
+        return nameOf(name, false);
+    }
+
+    private static String nameOf(String name, boolean modern) {
         SpigotNames names = SpigotNames.here();
         if (names == null || name == null) {
             return name;
@@ -53,7 +85,8 @@ public final class Reflections {
         }
         boolean array = at > 0 && name.endsWith(";");
         String type = array ? name.substring(at + 1, name.length() - 1) : name;
-        String now = names.type(type.replace('.', '/')).replace('/', '.');
+        String path = type.replace('.', '/');
+        String now = modern && names.isHere(path) ? type : names.type(path).replace('/', '.');
         return array ? name.substring(0, at + 1) + now + ';' : now;
     }
 

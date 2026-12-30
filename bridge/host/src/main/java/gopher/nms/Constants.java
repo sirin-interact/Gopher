@@ -259,7 +259,11 @@ public final class Constants {
     }
 
     public static Recipe recipe(Object holder) {
-        return Bukkit.getRecipe(Bridges.fromOfficialNamespacedKey(call(call(holder, "id"), "identifier")));
+        return Bukkit.getRecipe(keyOfRecipe(holder));
+    }
+
+    static NamespacedKey keyOfRecipe(Object holder) {
+        return Bridges.fromOfficialNamespacedKey(call(call(holder, "id"), "identifier"));
     }
 
     public static Advancement advancement(Object holder) {

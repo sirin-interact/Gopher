@@ -18,6 +18,7 @@ import gopher.value.attribute.AttributeValues;
 import gopher.value.attribute.HostAttribute;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
+import gopher.value.registry.ElementKinds;
 import io.papermc.paper.world.damagesource.CombatTracker;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -393,6 +394,9 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
     /** Plugins divide the health of who has just died or left by the most that it had. */
     private AttributeInstance former(Attribute attribute, Double usual) {
         Double base = attribute == Attribute.MAX_HEALTH ? Double.valueOf(formerMaxHealth()) : usual;
+        if (base == null && official() != null && Handles.knows(official(), attribute)) {
+            base = ElementKinds.Attributes.getDefaultValue(attribute); // a plugin has given it to the being
+        }
         return base == null ? null : AttributeValues.of(attribute, base, changed -> {});
     }
 

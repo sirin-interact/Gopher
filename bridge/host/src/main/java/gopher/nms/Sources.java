@@ -1,6 +1,7 @@
 package gopher.nms;
 
 import static gopher.nms.Official.allocate;
+import static gopher.nms.Official.call;
 import static gopher.nms.Official.callStatic;
 import static gopher.nms.Official.constant;
 import static gopher.nms.Official.create;
@@ -10,11 +11,15 @@ import static gopher.nms.Official.set;
 import static gopher.nms.Official.type;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.suggestion.Suggestions;
 import gopher.command.CommandSource;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.lang.reflect.Proxy;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Executor;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import net.kyori.adventure.text.ComponentLike;
 import org.bukkit.Bukkit;
@@ -23,6 +28,7 @@ import org.bukkit.World;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.scoreboard.Objective;
 
 /**
  * Whoever runs a command, as an object of the official class. Command libraries compare the class, so it cannot be one of ours. What
@@ -114,6 +120,39 @@ public final class Sources {
 
     public static Entity entityOrThrow(Object source) throws CommandSyntaxException {
         return ours(source).getEntityOrThrow();
+    }
+
+    // ---- what words are proposed from ----
+
+    public static Object server(Object source) {
+        return get(source, "server");
+    }
+
+    public static Object level(Object source) {
+        return get(source, "level");
+    }
+
+    public static Object entity(Object source) {
+        return get(source, "entity");
+    }
+
+    public static Object position(Object source) {
+        return get(source, "worldPosition");
+    }
+
+    public static Object objectives(Object source, Object context, Object words) {
+        List<String> names = Bukkit.getScoreboardManager().getMainScoreboard().getObjectives().stream().map(Objective::getName).toList();
+        return callStatic(type("commands.suggestions.SuggestionContext"), "suggest", names, words);
+    }
+
+    public static Object nothing(Object source, Object context) {
+        return Suggestions.empty();
+    }
+
+    public static Object entries(Object source, Object context, Object registry, Object kind, Object words, Predicate<?> wanted) {
+        ((Optional<?>) call(call(source, "holderLookups"), "lookup", registry))
+                .ifPresent(entries -> call(source, "suggestRegistryElements", entries, kind, words, wanted));
+        return call(words, "buildFuture");
     }
 
     public static void reply(Object source, ComponentLike message) {

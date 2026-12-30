@@ -24,6 +24,7 @@ import java.util.UUID;
 import java.util.WeakHashMap;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.Color;
 import org.bukkit.DyeColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -49,6 +50,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.entity.Rabbit;
 import org.bukkit.entity.Sheep;
 import org.bukkit.entity.Tameable;
+import org.bukkit.entity.TextDisplay;
 import org.bukkit.entity.Wolf;
 import org.bukkit.entity.Zombie;
 import org.bukkit.event.EventHandler;
@@ -381,6 +383,21 @@ final class EntityChecks {
         cow.setVelocity(new Vector(1, 1, 1));
         holds(!cow.teleport(place()) && !cow.addPassenger(world().spawn(place(), Cow.class)), "nothing happens");
         same("Berta", cow.getCustomName());
+        if (EntityType.COW.hasDefaultAttributes()) { // only with the packs of the game
+            cow.getAttribute(Attribute.MOVEMENT_SPEED).setBaseValue(3);
+            same(EntityType.COW.getDefaultAttributes().getAttribute(Attribute.MOVEMENT_SPEED).getValue(),
+                    cow.getAttribute(Attribute.MOVEMENT_SPEED).getValue());
+        }
+        same(null, cow.getAttribute(Attribute.ATTACK_DAMAGE));
+    }
+
+    public static void textsNeedNoBackground() {
+        TextDisplay text = world().spawn(place(), TextDisplay.class);
+        text.setBackgroundColor(Color.fromARGB(1, 2, 3, 4));
+        same(Color.fromARGB(1, 2, 3, 4), text.getBackgroundColor());
+        text.setBackgroundColor(null);
+        same(null, text.getBackgroundColor());
+        text.remove();
     }
 
     /** Any matrix comes out of its parts again, also one that mirrors, shears or makes something flat. */

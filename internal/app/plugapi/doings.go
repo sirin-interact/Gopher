@@ -205,9 +205,9 @@ func (a *API) Restless(p *entities.Player, bed geom.BlockPos, how entities.BedRe
 }
 
 // Pressing tells that the keys changed that a player holds down.
-func (a *API) Pressing(p *entities.Player) {
+func (a *API) Pressing(p *entities.Player, keys uint8) {
 	if a.bus.Wants(event.KindPlayerInput) {
-		a.bus.Fire(&event.PlayerInput{P: idOf(p.Entity), Keys: p.Keys})
+		a.bus.Fire(&event.PlayerInput{P: idOf(p.Entity), Keys: keys})
 	}
 }
 

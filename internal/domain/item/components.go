@@ -20,7 +20,7 @@ func componentShapes(c *Catalog) []shape {
 	yes, no := true, false
 	zero, one := float32(0), float32(1)
 
-	text := textShape()
+	text := chatText
 	count := unless("count", intShape, int32(1))
 	if protocol < singleCountOmitted {
 		count = always("count", intShape, int32(1))
@@ -255,64 +255,5 @@ func filterable(text shape) shape {
 			v = nbt.NewCompound().Put("raw", v)
 		}
 		return full(v, keep)
-	}
-}
-
-// textShape covers the fields of chat text. Text with anything else in it cannot be hashed.
-func textShape() shape {
-	var styled shape
-	known := map[string]bool{}
-	text := func(v any, keep bool) (uint32, any, bool) {
-		if _, ok := v.(string); ok {
-			return stringShape(v, keep)
-		}
-		c, ok := v.(*nbt.Compound)
-		if !ok {
-			return 0, nil, false
-		}
-		if s, ok := c.String("text"); ok && c.Len() == 1 {
-			return stringShape(s, keep)
-		}
-		for k := range c.All() {
-			if !known[k] {
-				return 0, nil, false
-			}
-		}
-		return styled(v, keep)
-	}
-	flags := func(names ...string) []field {
-		out := make([]field, len(names))
-		for i, name := range names {
-			out[i] = optional(name, boolShape)
-		}
-		return out
-	}
-	click := record(
-		required("action", stringShape), optional("url", stringShape), optional("command", stringShape), optional("page", intShape),
-		optional("value", stringShape), optional("path", stringShape),
-	)
-	argument := either(text, nbtShape)
-	fields := append(flags("bold", "italic", "underlined", "strikethrough", "obfuscated"),
-		optional("text", stringShape), optional("translate", stringShape), optional("fallback", stringShape), optional("with", listOf(argument)),
-		optional("keybind", stringShape), optional("extra", listOf(text)), optional("color", stringShape), optional("shadow_color", colorShape),
-		optional("insertion", stringShape), optional("font", nameShape), optional("click_event", click),
-		optional("hover_event", oneAction("show_text", record(required("action", stringShape), required("value", text)))),
-	)
-	for i := range fields {
-		known[fields[i].name] = true
-	}
-	styled = record(fields...)
-	return text
-}
-
-// oneAction accepts only events with the given action.
-func oneAction(action string, s shape) shape {
-	return func(v any, keep bool) (uint32, any, bool) {
-		if c, _ := v.(*nbt.Compound); c == nil {
-			return 0, nil, false
-		} else if name, _ := c.String("action"); name != action {
-			return 0, nil, false
-		}
-		return s(v, keep)
 	}
 }

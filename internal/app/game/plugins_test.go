@@ -134,6 +134,38 @@ func (r *rig) hold(who *person, slot int, name key.Key, n int32) {
 	r.do(func() { who.screen.Inv.Set(slot, item.Stack{Item: itemOf(r.disk.data, name), Count: n}) })
 }
 
+func TestPluginsSeeThePreviousKeys(t *testing.T) {
+	r, h := startWithPlugins(t, newDisk(testData()))
+	a := r.join("Alice")
+	p := a.person().body
+	var events []string
+	h.On(event.KindPlayerInput, func(e event.Event) {
+		events = append(events, fmt.Sprintf("input %d to %d", p.Keys, e.(*event.PlayerInput).Keys))
+	})
+	h.On(event.KindPlayerToggle, func(e event.Event) {
+		x := e.(*event.PlayerToggle)
+		if plugapi.Toggle(x.What) == plugapi.ToggleSneak {
+			events = append(events, fmt.Sprintf("sneak %t at %d", x.On, p.Keys))
+			x.Cancelled = x.On
+		}
+	})
+	a.settle()
+	// The cancelled key stays down. Holding it or changing another key must not try again.
+	a.push(in.Input{Flags: 32}, in.Input{Flags: 32}, in.Input{Flags: 33}, in.Input{Flags: 33 | 128})
+	a.settle()
+	r.do(func() {
+		if p.Keys != 33 || p.Flag(r.sharedFlags, bitSneaking) {
+			t.Errorf("keys %d after cancelling sneak", p.Keys)
+		}
+	})
+	a.push(in.Input{Flags: 1}, in.Input{Flags: 65})
+	a.settle()
+	want := []string{"input 0 to 32", "sneak true at 0", "input 32 to 33", "input 33 to 1", "sneak false at 33", "input 1 to 65"}
+	if !slices.Equal(events, want) {
+		t.Errorf("got %v, want %v", events, want)
+	}
+}
+
 func TestPluginsGuardBlocks(t *testing.T) {
 	d := newDisk(testData())
 	r, h := startWithPlugins(t, d)

@@ -33,6 +33,7 @@ import org.bukkit.inventory.ItemStack;
 public final class FieldTable {
     private static final List<String> VERBS = List.of("get", "set", "is", "has", "can", "does");
     private static final int NO_DYE = 16;
+    private static final int NO_COLOR = -1;
 
     /** How the core stores the property. The mask only counts for single bits. */
     private record Property(String field, String form, int mask, Class<?> type) {
@@ -51,7 +52,7 @@ public final class FieldTable {
                 case "unset" -> (number & mask) == 0;
                 case "enum" -> constant(number);
                 case "dye" -> number >= NO_DYE ? null : DyeColor.values()[number];
-                case "color" -> Color.fromARGB(number);
+                case "color" -> number == NO_COLOR ? null : Color.fromARGB(number);
                 case "key" -> known == null ? null : registry().get(NamespacedKey.fromString((String) known));
                 case "block" -> known == null ? null : BlockForms.of(number);
                 case "item" -> known == null ? ItemStack.empty() : Stacks.fromForeign((Compound) known);
@@ -81,7 +82,7 @@ public final class FieldTable {
                 case "flag" -> Nbt.flag((Boolean) value);
                 case "enum" -> ((Enum<?>) value).ordinal();
                 case "dye" -> value == null ? NO_DYE : ((DyeColor) value).ordinal();
-                case "color" -> ((Color) value).asARGB();
+                case "color" -> value == null ? NO_COLOR : ((Color) value).asARGB();
                 case "key" -> registry().getKey((Keyed) value).toString();
                 case "block" -> value == null ? Compound.EMPTY : BlockForms.stateOf((BlockData) value);
                 case "item" -> stored((ItemStack) value);

@@ -180,6 +180,14 @@ class JarScanTest {
     }
 
     @Test
+    void showsWhatIsThereToPluginsThatAreGladOfIt() throws IOException {
+        InternalsList list = new InternalsList();
+        assertFalse(list.goesWithout("Multiverse-Core"));
+        assertFalse(list.wantsInternals("Multiverse-Core"));
+        assertFalse(scan("name: Multiverse-Core", caller(PLAYER)).isCurious());
+    }
+
+    @Test
     void refusesPluginsWhereNothingIsThereForThem() {
         String version = System.getProperty("gopher.version");
         InternalsList list = new InternalsList();
