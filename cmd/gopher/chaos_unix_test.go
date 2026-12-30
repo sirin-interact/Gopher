@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/tools/bots/client"
@@ -543,7 +544,7 @@ func TestFrozen(t *testing.T) {
 	k, dir := chaosServer(t, newest(), "max-players=200\nview-distance=6\n")
 	bots := buildBots(t)
 	l := &ledger{written: map[string]int{}, safe: map[string]int{}}
-	l.running = k.startLand(t, dir)
+	l.running = k.startLand(t, dir, "GOPHER_WATCHDOG=20s")
 	clerk := l.join(client.Options{Name: "Clerk"})
 	clerk.must("settle", clerk.Settle(soon(t)))
 	l.prepare()
@@ -592,9 +593,19 @@ func TestFrozen(t *testing.T) {
 		l.save()
 		l.check()
 	}
+	if err := l.javaWith(pluginJava).Signal(syscall.SIGSTOP); err != nil { // for good, and the third time within minutes
+		t.Fatal(err)
+	}
+	l.expect(regexp.MustCompile(`has not returned for \d+ seconds. Ending the plugin host`), startLimit)
+	l.wantEnd(server.ExitCrashed)
+	clerk.Close()
+	checkRegions(t, dir)
+	l.running = k.startLand(t, dir)
+	clerk = l.join(client.Options{Name: "Clerk"})
+	clerk.must("settle", clerk.Settle(soon(t)))
+	l.check()
 	l.command("stop")
 	l.wantEnd(exitOK)
-	checkRegions(t, dir)
 }
 
 // TestCrowdedDoor has thousands of connections that want nothing, or stop in the middle of a login, and clients that never read.
