@@ -258,6 +258,7 @@ func (c *Config) loadPaper() error {
 
 	c.perWorld, c.oldPerWorld = child(spigot, "world-settings"), child(paper, "world-settings")
 	c.worlds = []layer{
+		{file: globalFile, root: global, keys: map[string]string{belowZero: belowZero}},
 		{file: c.opt.BukkitFile, root: bukkit, keys: bukkitWorld, adapt: intervals},
 		spigotWorld(c.opt.SpigotFile, c.perWorld, "default"),
 		c.oldWorld("default"),

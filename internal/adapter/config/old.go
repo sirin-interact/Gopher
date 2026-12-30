@@ -74,6 +74,7 @@ var (
 		"chunks.simulation-distance":                                              "simulation-distance",
 		"chunks.view-distance":                                                    "view-distance",
 		"misc.sound-radius.end-portal":                                            "end-portal-sound-radius",
+		belowZero:                                                                 "below-zero-generation-in-existing-chunks",
 		"misc.sound-radius.dragon-death":                                          "dragon-death-sound-radius",
 		"misc.sound-radius.wither-spawn":                                          "wither-spawn-sound-radius",
 		"entities.activation-range.animals":                                       "entity-activation-range.animals",
