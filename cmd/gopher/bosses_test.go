@@ -46,6 +46,11 @@ func (r *running) strikes(by bot, selector string, points int) {
 	r.command(fmt.Sprintf("execute as %s run damage @s %d minecraft:player_attack by %s", selector, points, by.Name()))
 }
 
+// claimed is what a villager remembers of a place that it has claimed, for those without a will of their own to find one.
+func claimed(what string, at geom.BlockPos) string {
+	return fmt.Sprintf(`Brain:{memories:{"minecraft:%s":{value:{dimension:"minecraft:overworld",pos:[I;%d,%d,%d]}}}}`, what, at.X, at.Y, at.Z)
+}
+
 // TestRaid lets a wave come from as far away as it does, with the usual settings, and stops the server in the middle.
 func TestRaid(t *testing.T) {
 	for _, version := range []string{provision.Versions()[0], newest()} {
@@ -60,8 +65,7 @@ func TestRaid(t *testing.T) {
 			r.command("setblock 1 -60 0 red_bed[facing=north,part=head]")
 			r.command("setblock 1 -60 1 red_bed[facing=north,part=foot]")
 			for x := range 3 {
-				r.command(fmt.Sprintf("summon villager %d.5 -60 -2.5 {NoAI:1b,PersistenceRequired:1b,Invulnerable:1b,"+
-					"Brain:{memories:{\"minecraft:meeting_point\":{value:{dimension:\"minecraft:overworld\",pos:[I;0,-60,0]}}}}}", 3*x-3))
+				r.command(fmt.Sprintf("summon villager %d.5 -60 -2.5 {NoAI:1b,PersistenceRequired:1b,Invulnerable:1b,%s}", 3*x-3, claimed("meeting_point", geom.BlockPos{Y: -60})))
 			}
 			r.command("tp Alice 6.5 -60 6.5")
 			r.command("effect give Alice resistance infinite 255")
