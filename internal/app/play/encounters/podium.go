@@ -190,10 +190,10 @@ func (s *Service) openGateway(l *land) {
 	}
 }
 
-// layEgg puts the only egg of a land onto whatever is the highest there.
+// layEgg puts the egg of a land onto whatever is the highest there.
 func (s *Service) layEgg(l *land) {
 	at := geom.BlockPos{Y: l.Blocks.Column(geom.ChunkPos{}).Height(world.MotionBlocking, 0, 0)}
-	if l.stateAt(block.Next(at, geom.Down)) == s.known.egg { // it is from before a crash
+	if !s.everyEgg(l) && l.stateAt(block.Next(at, geom.Down)) == s.known.egg { // it is from before a crash
 		return
 	}
 	s.env.Blocks().BreakAt(l.Level, at, true, nil)

@@ -54,6 +54,7 @@ type World struct {
 	PortalHeard      float64 // blocks around a new portal to the end, 0 for the usual ones
 	ToldSigns        bool    // players read why the command of a sign failed
 	EndCredits       bool
+	EveryDragonEgg   bool // not only the first dragon leaves one
 	OldTreasures     bool // maps also lead to where somebody has been
 	Refills          Refills
 	Seeds            Seeds
@@ -287,14 +288,15 @@ func (s *settings) world(server Properties) World {
 			Strict: s.flag("command-blocks.force-follow-perm-level", true),
 			Time:   s.text("command-blocks.time-format-pattern", byGame),
 		},
-		SpawnerTicks:  s.number("tick-rates.mob-spawner", 1, -1, math.MaxInt32),
-		TNTHeight:     s.optional("fixes.tnt-entity-height-nerf", disabled, math.MinInt32),
-		FallingHeight: s.optional("fixes.falling-block-height-nerf", disabled, math.MinInt32),
-		TNTSwims:      !s.flag("fixes.prevent-tnt-from-moving-in-water", false),
-		Knockback:     !s.flag("environment.disable-explosion-knockback", false),
-		TreasureMaps:  s.flag("environment.treasure-maps.enabled", true),
-		EndCredits:    !s.flag("misc.disable-end-credits", false),
-		OldTreasures:  s.choice("environment.treasure-maps.find-already-discovered.loot-tables", 0, byGame, "true", "false") == 1,
+		SpawnerTicks:   s.number("tick-rates.mob-spawner", 1, -1, math.MaxInt32),
+		TNTHeight:      s.optional("fixes.tnt-entity-height-nerf", disabled, math.MinInt32),
+		FallingHeight:  s.optional("fixes.falling-block-height-nerf", disabled, math.MinInt32),
+		TNTSwims:       !s.flag("fixes.prevent-tnt-from-moving-in-water", false),
+		Knockback:      !s.flag("environment.disable-explosion-knockback", false),
+		TreasureMaps:   s.flag("environment.treasure-maps.enabled", true),
+		EndCredits:     !s.flag("misc.disable-end-credits", false),
+		EveryDragonEgg: s.flag("entities.behavior.ender-dragons-death-always-places-dragon-egg", false),
+		OldTreasures:   s.choice("environment.treasure-maps.find-already-discovered.loot-tables", 0, byGame, "true", "false") == 1,
 		Refills: Refills{
 			Enabled:       s.flag("lootables.auto-replenish", false),
 			Most:          s.number("lootables.max-refills", -1, -1, math.MaxInt32),
