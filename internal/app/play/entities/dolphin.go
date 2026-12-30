@@ -454,7 +454,7 @@ func dolphinPlays(rank int8) goal {
 		}
 		best := math.Inf(1)
 		t.w.room.ents.Around(entity.Grow(t.b.Box(), dolphinToys, dolphinToys, dolphinToys), func(o *entity.Entity) bool {
-			if it, ok := o.Logic.(*Item); ok && it.Stack.Count > 0 && t.w.wet(blockAt(o.Body.Pos)) {
+			if it, ok := o.Logic.(*Item); ok && it.Stack.Count > 0 && !guarded(o) && t.w.wet(blockAt(o.Body.Pos)) {
 				if d := between(o.Body.Pos, t.b.Pos); d < best {
 					best, x.toy = d, o.ID
 				}
