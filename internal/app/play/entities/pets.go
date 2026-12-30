@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // pets adds the beings that belong to somebody or trust somebody: wolves, cats, ocelots and foxes.
@@ -155,7 +156,7 @@ func (x *Pet) save(c *nbt.Compound) {
 // show makes a pet look as if it sits when it does so because of an order, or by itself.
 func (x *Pet) show(s *Entities, e *entity.Entity, byItself bool) {
 	x.Tame.show(s, e)
-	if sits := (x.Sits || x.alone) && x.down || byItself; sits != (x.shown&sitting != 0) {
+	if sits := x.down || byItself; sits != (x.shown&sitting != 0) {
 		x.shown ^= sitting
 		s.mark(e, "TamableAnimal", "DATA_FLAGS_ID", x.shown)
 	}
@@ -173,7 +174,7 @@ func (x *Pet) divide(s *Entities, e *entity.Entity) {
 	}
 	for _, p := range s.players {
 		if p.UUID == x.Owner {
-			p.Tell(s.deathMessage(e, &m.Living, src), false)
+			s.mourns(e, p, s.deathMessage(e, &m.Living, src))
 			return
 		}
 	}
@@ -237,8 +238,29 @@ func petAlarmed(t *thought) bool {
 }
 
 func petPoses(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	petOf(m).down = d.n > 0
-	m.Nature.show(s, e)
+	if x, down := petOf(m), d.n > 0; x.down != down && s.env.Listener.Sitting(e, down) && alive(e) {
+		x.down = down
+		m.Nature.show(s, e)
+	}
+}
+
+// seat is whether a being sits that does so by itself. Others are asked once whenever it changes its mind.
+type seat struct{ wants, sits bool }
+
+func (x *seat) settles(s *Entities, e *entity.Entity, sits bool) {
+	if sits == x.wants {
+		return
+	}
+	if x.wants = sits; sits != x.sits && s.env.Listener.Sitting(e, sits) {
+		x.sits = sits
+	}
+}
+
+// mourns tells the owner of a pet why it has died.
+func (s *Entities) mourns(e *entity.Entity, p *Player, why text.Text) {
+	if s.env.Listener.Mourning(e, &why) {
+		p.Tell(why, false)
+	}
 }
 
 // petFollows is follows for those that no lead holds.

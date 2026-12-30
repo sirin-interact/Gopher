@@ -503,6 +503,10 @@ honoured world misc.allow-remote-ender-dragon-respawning true
 honoured world entities.behavior.should-remove-dragon true
 honoured world environment.locate-structures-outside-world-border true
 honoured world environment.generate-flat-bedrock true
+honoured world environment.fix-missing-tree-snow true
+honoured global misc.below-zero-generation-in-existing-chunks false
+honoured spigot world-settings.default.below-zero-generation-in-existing-chunks false
+honoured world unsupported-settings.fix-invulnerable-end-crystal-exploit false
 honoured world scoreboards.use-vanilla-world-scoreboard-name-coloring true
 honoured world entities.tracking-range-y.enabled true
 honoured world entities.tracking-range-y.animal 3

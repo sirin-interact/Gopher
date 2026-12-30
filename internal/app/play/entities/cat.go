@@ -18,6 +18,7 @@ type Cat struct {
 	spot  geom.BlockPos // the block it wants to sit on
 	pose  catPose
 	posed catPose // that others see
+	seat  seat    // on a block
 	abed  int32   // ticks that it has been with its sleeping owner
 	slept int32   // ticks that its owner has slept, as far as it knows
 }
@@ -68,7 +69,7 @@ func (x *Cat) save(_ *Entities, c *nbt.Compound) { x.Pet.save(c) }
 
 func (x *Cat) show(s *Entities, e *entity.Entity) {
 	x.voice = petVoiceOf(e, x.finds.catVoices)
-	x.Pet.show(s, e, x.pose == catPerches)
+	x.Pet.show(s, e, x.seat.sits)
 	s.mark(e, "Cat", "DATA_COLLAR_COLOR", int32(x.Collar))
 	s.mark(e, "Cat", "IS_LYING", x.pose == catLies)
 	s.mark(e, "Cat", "RELAX_STATE_ONE", x.pose == catNestles)
@@ -135,7 +136,7 @@ func catLives(t *thought) {
 	stalkMoves(t)
 	x.waits(t)
 	if x.pose != x.posed {
-		t.plan(deed{do: showsItself})
+		t.plan(deed{do: catShows})
 	}
 	beat := t.e.Age + int32(t.e.ID)
 	if x.lured && beat%catBegPause == 0 {
@@ -146,6 +147,13 @@ func catLives(t *thought) {
 	}
 	if !x.owned() {
 		petStrays(t)
+	}
+}
+
+func catShows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	x := m.Nature.(*Cat)
+	if x.seat.settles(s, e, x.pose == catPerches); alive(e) {
+		x.show(s, e)
 	}
 }
 

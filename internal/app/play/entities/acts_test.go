@@ -1,13 +1,18 @@
 package entities
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 func (r *ranger) Escaping(_ *entity.Entity, from Scare) bool { return r.ask("escape", nil, from) }
@@ -178,4 +183,301 @@ func TestPufferfishAskBeforeTheyPuff(t *testing.T) {
 		equal(t, "size", m.Nature.(*Pufferfish).Puff, int32(1))
 		equal(t, "asked", r.times("puff1"), 1)
 	}
+}
+
+func (r *ranger) Cursing(*entity.Entity, *Player) bool { return r.ask("curse", nil) }
+func (r *ranger) Doubling(_, child *entity.Entity) bool {
+	return r.ask("double", child)
+}
+func (r *ranger) Swallowing(_ *entity.Entity, _ *Player, was item.Stack, st *item.Stack) bool {
+	return r.ask("swallow", st, was.Count)
+}
+func (r *ranger) Fertilizing(mother, father, by *entity.Entity, meal item.Stack, points *int32) bool {
+	return r.ask("fertilize", points, mother != father, by != nil, meal.Count)
+}
+func (r *ranger) Sitting(_ *entity.Entity, down bool) bool { return r.ask("sit", nil, down) }
+func (r *ranger) Mourning(_ *entity.Entity, why *text.Text) bool {
+	return r.ask("mourn", why)
+}
+func (r *ranger) Bobbing(e *entity.Entity, now HookState) {
+	x, _ := HookOf(e)
+	r.ask("bob", nil, x.State, " ", now)
+}
+func (r *ranger) Constructing(e *entity.Entity, _ *tick.Level, of []geom.BlockPos) bool {
+	return r.ask("build", e, len(of))
+}
+func (r *ranger) Sorting(_ *entity.Entity, _ *tick.Level, chest geom.BlockPos, _ item.Stack, usual func() bool) bool {
+	r.ask("sort", nil, chest.X, usual())
+	return r.sorts(usual())
+}
+
+func TestCursesAndDoublesMayBeRefused(t *testing.T) {
+	for _, v := range versions {
+		b, p := seaLab(t, v)
+		r := &ranger{refuse: true}
+		b.env.Listener = r
+		e, m := b.put("elder_guardian", 0.5, 56, 0.5)
+		client := p.Client.(*testClient)
+		client.got = nil
+		elderCursesAll(b.Entities, e, m, nil)
+		_, seen := last[*out.Event](client.got)
+		equal(t, "sees it", seen, false)
+		equal(t, "is tired", p.Effect(b.effect("mining_fatigue")) > 0, false)
+		r.refuse = false
+		elderCursesAll(b.Entities, e, m, nil)
+		equal(t, "is tired", p.Effect(b.effect("mining_fatigue")) > 0, true)
+		r.hears(t, "curse", "curse")
+
+		s, _ := b.put("shulker", 5.5, 70, 0.5)
+		doubles := func() int {
+			r.asked = nil
+			b.shulkerDoubles(b.level, s, 3, geom.Vec3{X: 7.5, Y: 70, Z: 0.5}, geom.Down)
+			r.hears(t, "double")
+			return len(b.of("shulker"))
+		}
+		r.refuse = true
+		equal(t, "shulkers", doubles(), 1)
+		r.refuse = false
+		equal(t, "shulkers", doubles(), 2)
+	}
+}
+
+func TestCubesAskBeforeTheySwallow(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		r := &ranger{refuse: true}
+		b.env.Listener = r
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		e, m, _ := b.sulfur("", 1.5, 64, 0.5)
+		gives := func(name string) (left int32) {
+			b.hold(p, name, 5)
+			b.Interact(p, e, Touch{})
+			return p.Inventory.Get(p.Held).Count
+		}
+		equal(t, "blocks left after a refusal", gives("stone"), int32(5))
+		equal(t, "in it", m.Gear[BodyArmor].Count, int32(0))
+		r.refuse = false
+		equal(t, "blocks left", gives("stone"), int32(4))
+		equal(t, "in it", b.isItem(m.Gear[BodyArmor], "minecraft:stone"), true)
+		r.change = func(about any) { *about.(*item.Stack) = b.stack("dirt", 1) }
+		equal(t, "blocks left when it gets another one", gives("oak_planks"), int32(5))
+		equal(t, "in it", b.isItem(m.Gear[BodyArmor], "minecraft:dirt"), true)
+		r.hears(t, "swallow0", "swallow0", "swallow1")
+	}, "sulfur_cube")
+}
+
+func one(is bool) int {
+	if is {
+		return 1
+	}
+	return 0
+}
+
+func TestOthersHearOfEggs(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		r := &ranger{refuse: true}
+		b.env.Listener = r
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for kind, meal := range map[string]string{"turtle": "seagrass", "frog": "slime_ball", "sniffer": "torchflower_seeds"} {
+			var both [2]*entity.Entity
+			breed := func() {
+				for i := range both {
+					m := both[i].Logic.(*Mob)
+					m.Growth, m.Love, m.fed, m.meal = 0, 100, p.ID, b.stack(meal, 1)
+				}
+				givesBirth(b.Entities, both[0], both[0].Logic.(*Mob), &deed{other: both[1].ID})
+			}
+			carries := func() (n int) {
+				for _, e := range both {
+					switch x := e.Logic.(*Mob).Nature.(type) {
+					case *Turtle:
+						n += one(x.Eggs)
+					case *Frog:
+						n += one(x.Pregnant)
+					}
+				}
+				return n + len(b.of("item"))
+			}
+			for i := range both {
+				both[i], _ = b.put(kind, float64(i)*2+0.5, 64, 2.5)
+			}
+			r.refuse = true
+			breed()
+			equal(t, kind+" with eggs", carries(), 0)
+			equal(t, "they love", both[0].Logic.(*Mob).Love+both[1].Logic.(*Mob).Love, int32(0))
+			equal(t, "they rest", both[0].Logic.(*Mob).Growth, int32(0))
+			r.refuse, r.change = false, func(about any) {
+				if points, ok := about.(*int32); ok {
+					*points = 50
+				}
+			}
+			breed()
+			equal(t, kind+" with eggs", carries(), 1)
+			r.hears(t, "fertilizetrue true 1", "fertilizetrue true 1")
+			_, points := b.things()
+			equal(t, "experience", points, int32(50))
+			b.shoreClear()
+			r.change, r.asked = nil, nil
+			for _, e := range both {
+				b.exit(e, entity.Discarded)
+			}
+		}
+	})
+}
+
+// TestBeingsAskBeforeTheySit has all that sit down by themselves or by an order.
+func TestBeingsAskBeforeTheySit(t *testing.T) {
+	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
+		r := &ranger{}
+		b.env.Listener = r
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for _, x := range []struct {
+			kind string
+			wish func(e *entity.Entity, m *Mob, sits bool)
+		}{
+			{"wolf", func(_ *entity.Entity, m *Mob, sits bool) { petOf(m).Sits = sits }},
+			{"cat", func(_ *entity.Entity, m *Mob, sits bool) { petOf(m).Sits = sits }},
+			{"parrot", func(e *entity.Entity, m *Mob, sits bool) {
+				if m.Nature.(*Parrot).Sits != sits {
+					b.hold(p, "stick", 1)
+					b.Interact(p, e, Touch{})
+				}
+			}},
+			{"fox", func(_ *entity.Entity, m *Mob, sits bool) {
+				bits := uint8(0)
+				if sits {
+					bits = foxSits
+				}
+				foxOf(m).poses(bits)
+			}},
+			{"panda", func(_ *entity.Entity, m *Mob, sits bool) {
+				if item := b.stack("bamboo", 64); sits {
+					m.Gear[MainHand] = item
+				} else {
+					m.Gear[MainHand].Count = 0
+				}
+			}},
+			{"camel", func(e *entity.Entity, m *Mob, sits bool) {
+				if sits {
+					camelLiesDown(b.Entities, e, m, nil)
+				} else {
+					b.camelRises(e, m, false)
+				}
+			}},
+		} {
+			e, m := b.put(x.kind, 1.5, 64, 0.5)
+			if own, ok := m.Nature.(pet); ok {
+				own.pet().Owner = p.UUID
+			}
+			shown := func() bool {
+				switch x := m.Nature.(type) {
+				case *Fox:
+					return x.shown&foxSits != 0
+				case *Panda:
+					return b.metaOf(e, "Panda", "DATA_ID_FLAGS").(int8)&int8(pandaEats) != 0
+				case *Camel:
+					return x.Since < 0
+				}
+				return b.sits(e)
+			}
+			wants := func(sits, refuse bool) {
+				r.refuse, r.asked = refuse, nil
+				x.wish(e, m, sits)
+				b.pass(5)
+			}
+			for _, sits := range []bool{true, false} {
+				wants(sits, true)
+				equal(t, "a "+x.kind+" that may not", shown(), !sits)
+				if want := fmt.Sprint("sit", sits); len(r.asked) == 0 || r.asked[0] != want {
+					t.Errorf("a %s: asked %q, not %s", x.kind, r.asked, want)
+				}
+				wants(!sits, false) // it changes its mind again
+				wants(sits, false)
+				equal(t, "a "+x.kind+" that may", shown(), sits)
+				equal(t, "times that others are asked about a "+x.kind, len(r.asked), 1)
+			}
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+func TestOthersHearOfDeadPets(t *testing.T) {
+	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
+		r := &ranger{}
+		b.env.Listener = r
+		p, client := b.join("Anna", 0.5, 64, 0.5)
+		for _, kind := range []string{"wolf", "parrot"} {
+			for _, refuse := range []bool{true, false} {
+				e, m := b.put(kind, 1.5, 64, 0.5)
+				m.Nature.(pet).pet().Owner = p.UUID
+				r.refuse, r.asked, client.got = false, nil, nil
+				r.change = func(about any) {
+					if why, ok := about.(*text.Text); ok {
+						*why = text.Plain("Farewell")
+						r.refuse = refuse
+					}
+				}
+				b.Kill(e)
+				b.pass(1)
+				equal(t, "asked about a dead "+kind, r.times("mourn"), 1)
+				said, heard := last[*out.SystemChat](client.got)
+				equal(t, "heard", heard, !refuse)
+				if heard {
+					equal(t, "words", said.Text, text.Plain("Farewell"))
+				}
+			}
+		}
+	})
+}
+
+func TestFloatsTellTheirState(t *testing.T) {
+	b, _, p := bobberShore(t, "")
+	r := &ranger{}
+	b.env.Listener = r
+	cow, _ := b.put("cow", 0.5, 64, 6.5)
+	cow.Logic.(*Mob).Still = true
+	_, h := bobberTo(b, p, cow)
+	r.asked = slices.DeleteFunc(r.asked, func(s string) bool { return !strings.HasPrefix(s, "bob") })
+	r.hears(t, "bob0 1")
+	b.exit(cow, entity.Discarded)
+	b.pass(2)
+	r.hears(t, "bob1 0")
+	equal(t, "state", h.state, InTheAir)
+}
+
+func TestWhatIsBuiltMayBeRefused(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		r := &ranger{refuse: true}
+		b.env.Listener = r
+		of := []geom.BlockPos{{X: 1}, {X: 2}, {X: 3}}
+		builds := func() (e *entity.Entity) {
+			b.Built(of, func() {
+				e = b.Spawn(b.level, b.Types.ID("minecraft:snow_golem"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, "BUILD_SNOWMAN")
+			})
+			return e
+		}
+		equal(t, "appears", builds() != nil, false)
+		r.refuse = false
+		equal(t, "appears", builds() != nil, true)
+		r.hears(t, "build3", "build3")
+		b.put("snow_golem", 4.5, 64, 0.5)
+		b.Spawn(b.level, b.Types.ID("minecraft:snow_golem"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Naturally)
+		r.hears(t)
+	})
+}
+
+func TestOthersSortForCopperGolems(t *testing.T) {
+	inEveryVersion(t, func(t *testing.T, v string) {
+		b := newGolemField(t, v, &testSky{}, "minecraft:plains")
+		c := b.testChests()
+		full := b.chest(c, "chest", -4, 64, 2, b.stack("dirt", 1))
+		empty := b.chest(c, "chest", -6, 64, -5)
+		e, m := b.put("copper_golem", 0.5, 64, 0.5)
+		r := &ranger{sorts: func(usual bool) bool { return !usual }}
+		b.env.Listener = r
+		m.Gear[MainHand] = b.stack("cobblestone", 16)
+		uses := func(at geom.BlockPos) bool { return b.copperGolemUses(b.rooms[0], e, m, c, at, false) }
+		equal(t, "a chest with something else", uses(full), true)
+		equal(t, "an empty one", uses(empty), false)
+		r.hears(t, "sort-4 false", "sort-6 true")
+	})
 }

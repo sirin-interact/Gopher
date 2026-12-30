@@ -26,6 +26,7 @@ import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -42,7 +43,19 @@ public final class TattlerPlugin extends JavaPlugin implements Listener {
             "com.destroystokyo.paper.event.entity.WitchConsumePotionEvent",
             "com.destroystokyo.paper.event.entity.WitchReadyPotionEvent",
             "com.destroystokyo.paper.event.entity.WitchThrowPotionEvent",
-            "io.papermc.paper.event.entity.PufferFishStateChangeEvent");
+            "io.papermc.paper.event.entity.PufferFishStateChangeEvent",
+            "io.papermc.paper.event.block.BellRevealRaiderEvent",
+            "io.papermc.paper.event.block.DragonEggFormEvent",
+            "io.papermc.paper.event.entity.ElderGuardianAppearanceEvent",
+            "io.papermc.paper.event.entity.EntityConstructEvent",
+            "io.papermc.paper.event.entity.EntityFertilizeEggEvent",
+            "io.papermc.paper.event.entity.EntityToggleSitEvent",
+            "io.papermc.paper.event.entity.FishHookStateChangeEvent",
+            "io.papermc.paper.event.entity.ItemTransportingEntitySortEvent",
+            "io.papermc.paper.event.entity.ShulkerDuplicateEvent",
+            "io.papermc.paper.event.entity.SulfurCubeSwallowItemEvent",
+            "io.papermc.paper.event.entity.TameableDeathMessageEvent",
+            "org.bukkit.event.block.BellResonateEvent");
     /** What every event has. */
     private static final Set<String> USUAL = Set.of("getHandlers", "getHandlerList", "getEventName", "getEntityType", "isCancelled",
             "isAsynchronous", "callEvent");
@@ -121,6 +134,7 @@ public final class TattlerPlugin extends JavaPlugin implements Listener {
             case Block block -> block.getType().name();
             case BlockState state -> state.getType().name();
             case ItemStack stack -> stack.getType().name() + 'x' + stack.getAmount();
+            case Inventory inventory -> inventory.getType().name();
             case Component text -> PlainTextComponentSerializer.plainText().serialize(text);
             case Collection<?> list -> list.stream().map(TattlerPlugin::word).sorted().toList().toString();
             case Enum<?> name -> name.name();

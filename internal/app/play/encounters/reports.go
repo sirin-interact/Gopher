@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -20,6 +21,12 @@ type Herald interface {
 	// Decided tells who has won, nobody when the village is lost.
 	Decided(l *tick.Level, r Raid, heroes []*entities.Player)
 	Ended(l *tick.Level, r Raid, why Ending)
+
+	// Resonating returns whom of those around the hum of a bell shows. Revealing is asked before it shows one of them.
+	Resonating(l *tick.Level, bell geom.BlockPos, raiders []*entity.Entity) []*entity.Entity
+	Revealing(l *tick.Level, bell geom.BlockPos, e *entity.Entity) bool
+	// Bequeathing is asked when a dragon has died, whether it leaves an egg. It may be another block.
+	Bequeathing(l *tick.Level, at geom.BlockPos, egg *registry.State, leaves bool) bool
 }
 
 // Ending says why a raid is over, in the words of the plugin API.
@@ -39,6 +46,14 @@ func (silent) Raiding(*tick.Level, Raid, *entities.Player) bool { return true }
 func (silent) Arrived(*tick.Level, Raid, []*entity.Entity)      {}
 func (silent) Decided(*tick.Level, Raid, []*entities.Player)    {}
 func (silent) Ended(*tick.Level, Raid, Ending)                  {}
+
+func (silent) Resonating(_ *tick.Level, _ geom.BlockPos, raiders []*entity.Entity) []*entity.Entity {
+	return raiders
+}
+func (silent) Revealing(*tick.Level, geom.BlockPos, *entity.Entity) bool { return true }
+func (silent) Bequeathing(_ *tick.Level, _ geom.BlockPos, _ *registry.State, leaves bool) bool {
+	return leaves
+}
 
 // Raid is what others see of a raid.
 type Raid struct {

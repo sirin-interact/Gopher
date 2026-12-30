@@ -161,9 +161,7 @@ public final class HookTraits {
     }
 
     public static FishHook.HookState getState(HostEntity self) {
-        Compound now = now(self);
-        return now.integer("on", Entities.NOBODY) != Entities.NOBODY ? FishHook.HookState.HOOKED_ENTITY
-                : now.flag("swims", false) ? FishHook.HookState.BOBBING : FishHook.HookState.UNHOOKED;
+        return FishHook.HookState.values()[now(self).integer("state", 0)];
     }
 
     public static int getWaitTime(HostEntity self) {

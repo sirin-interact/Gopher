@@ -95,18 +95,28 @@ func parrotUses(s *Entities, c *click) (done, swings bool) {
 		s.tame(c, parrotOdds)
 		return true, true
 	case x.Owner == c.p.UUID && !c.Off:
-		x.Sits = !x.Sits
-		x.show(s, c.e)
+		if s.env.Listener.Sitting(c.e, !x.Sits) && alive(c.e) {
+			x.Sits = !x.Sits
+			x.show(s, c.e)
+		}
 		return true, true
 	}
 	return false, false
 }
 
-func parrotHurt(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
-	if m.Dead() {
-		m.Nature.(*Parrot).killer = &h.Source
+func parrotHurt(_ *Entities, _ *entity.Entity, m *Mob, h *Hit) {
+	if x := m.Nature.(*Parrot); m.Dead() {
+		x.killer = &h.Source
+	} else if x.Sits {
+		m.deeds = append(m.deeds, deed{do: parrotRises})
 	}
-	getsUp(s, e, m, h)
+}
+
+func parrotRises(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	if x := m.Nature.(*Parrot); x.Sits && !m.Dead() && s.env.Listener.Sitting(e, false) && alive(e) {
+		x.Sits = false
+		x.show(s, e)
+	}
 }
 
 // divide is what a being does right after its death. A parrot lets its owner know.
@@ -121,7 +131,7 @@ func (x *Parrot) divide(s *Entities, e *entity.Entity) {
 	}
 	for _, p := range s.players {
 		if p.UUID == x.Owner {
-			p.Tell(s.deathMessage(e, l, src), false)
+			s.mourns(e, p, s.deathMessage(e, l, src))
 		}
 	}
 }

@@ -260,7 +260,11 @@ func (g *Game) steer(p *person, m in.Input) {
 			}
 		}
 		g.entities.SetInput(body, keys)
-		if p.body != body || !p.alive() {
+		if p.body != body {
+			return
+		}
+		p.session.ReportInput(body.Keys)
+		if !p.alive() {
 			return
 		}
 	}

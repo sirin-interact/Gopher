@@ -36,6 +36,9 @@ func TestGolems(t *testing.T) {
 		s.put(p3(0, 3, 0), "air")
 		s.raw(p3(-1, 2, 0), "iron_block")
 		s.put(p3(0, 3, 0), "carved_pumpkin")
+		if n := len(s.crowd.built); n != 3*3 {
+			t.Errorf("an iron golem is made of %d places", n)
+		}
 		s.expect(p3(0, 3, 0), "air")
 		s.expect(p3(1, 2, 0), "air")
 		if n := s.crowd.hatched; len(n) != 2 || n[0] != "minecraft:snow_golem" || n[1] != "minecraft:iron_golem" {

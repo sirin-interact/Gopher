@@ -1114,6 +1114,28 @@ event 575 FishPuffs main cancel E2 { id entity; size i32; }
 event 576 DragonSpits main cancel E2 { id entity; ball entity; }
 event 577 DragonBallHits main cancel E2 { id entity; cloud entity; near list<entity>; }
 event 578 DragonBreathes main cancel E2 { id entity; cloud entity; }
+// An elder guardian appears to a player.
+event 579 ElderAppears main cancel E2 { id entity; p player; }
+// A shulker leaves another one behind.
+event 580 ShulkerSplits main cancel E2 { id entity; parent entity; }
+// A player gives a sulfur cube a block. For another one it pays nothing.
+event 581 CubeSwallows main cancel E2 { id entity; p player; was item; mut it item; }
+// The mother is about to carry an egg, or to lay one that somebody has to place.
+event 582 EggFertilized main cancel E2 { id entity; father entity; by entity; meal item; mut xp i32; }
+event 583 SitsDown main cancel E2 { id entity; on bool; }
+// The state counts as in the API.
+event 584 HookState main E2 { id entity; now u8; }
+// The owner of a pet is about to hear of its death.
+event 585 PetMourned main cancel E2 { id entity; mut note text; }
+// A being appears that somebody has built, also of blocks that have to be empty.
+event 586 BeingBuilt main cancel E2 { id entity; w world; of list<pos>; }
+// A copper golem compares what it holds with a chest. result: 0 it does not belong there, 1 as usual, 2 it does.
+event 587 GolemSorts main E2 { id entity; it item; i inv; mut result u8; }
+// The hum of a bell is about to show the raiders around, and then one of them.
+event 588 BellHums main E2 { w world; block pos; mut shown list<entity>; }
+event 589 BellReveals main cancel E2 { w world; block pos; id entity; }
+// A dragon has died. Unless it leaves an egg the event begins as cancelled.
+event 590 DragonEgg main cancel E2 { w world; block pos; leaves bool; mut to state; }
 
 // ---- events: raids -----------------------------------------------------------------------------------------------------
 // raid has the form of those in the field raids of a world. A player brings a raid over a village, or makes one worse.

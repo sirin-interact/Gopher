@@ -18,6 +18,7 @@ type ranger struct {
 	asked  []string
 	refuse bool
 	change func(any)
+	sorts  func(usual bool) bool
 	wants  Frequent
 }
 
