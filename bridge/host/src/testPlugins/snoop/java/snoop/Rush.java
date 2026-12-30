@@ -31,6 +31,8 @@ final class Rush implements Listener {
     /** The next number from each player. */
     private final Map<UUID, Integer> heard = new HashMap<>();
     private final Set<UUID> met = new HashSet<>();
+    /** The official players as they were during the login. */
+    private final Map<UUID, Object> early = new HashMap<>();
 
     Rush(SnoopPlugin plugin) {
         this.plugin = plugin;
@@ -88,11 +90,15 @@ final class Rush implements Listener {
     @EventHandler
     void loggedIn(PlayerLoginEvent event) throws ReflectiveOperationException {
         look(event.getPlayer(), "login");
+        early.put(event.getPlayer().getUniqueId(), SnoopPlugin.handle(event.getPlayer()));
     }
 
     @EventHandler
     void joined(PlayerJoinEvent event) throws ReflectiveOperationException {
         Player player = event.getPlayer();
+        if (SnoopPlugin.field(early.remove(player.getUniqueId()), "connection") == null) {
+            plugin.getLogger().warning("What is known since the login of " + player.getName() + " has no connection when he arrives");
+        }
         look(player, "arrival");
         Turnstile turnstile = new Turnstile(player.getName(), met.add(player.getUniqueId()));
         SnoopPlugin.channel(player).pipeline().addBefore("packet_handler", "rush", turnstile);

@@ -103,9 +103,10 @@ public final class Players {
     public HostPlayer joined(PlayerInfo info) {
         Guest guest = waiting.remove(info.base().uuid());
         HostPlayer player = guest == null ? create(info) : guest.player.arrive(info);
+        byUuid.put(player.getUniqueId(), player);
+        Internals.arriving(player);
         Live.entities().replace(player);
         online.put(player.getEntityId(), player);
-        byUuid.put(player.getUniqueId(), player);
         byName.put(player.getName().toLowerCase(Locale.ROOT), player);
         Live.entities().hideUnseenFrom(player);
         return player;

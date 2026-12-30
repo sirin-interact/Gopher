@@ -6,7 +6,7 @@ package gopher.gen;
 public final class Layout {
     public static final long SCHEMA = 0xeaa45b2a0334cc22L;
     public static final long MAGIC = 0x3142524548504f47L;
-    public static final int VERSION = 0x3;
+    public static final int VERSION = 0x4;
     public static final int OFF_MAGIC = 0x0;
     public static final int OFF_VERSION = 0x8;
     public static final int OFF_CHANNELS = 0xc;
