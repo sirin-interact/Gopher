@@ -362,7 +362,7 @@ func testNewLand(t *testing.T, k *kit) {
 		t.Errorf("Alice stands at %v on %s", start, k.data.BlockOf(s).Key)
 	}
 	speed := alice.fly(alice.above(float64(start.X)+600, float64(start.Z)), landLimit)
-	alice.must("see everything", alice.Settle(soon(t)))
+	alice.settles()
 	ground := geom.BlockPos{X: alice.feet().X, Y: 70, Z: alice.feet().Z}
 	seen, _ := alice.Block(ground)
 	r.stop()
@@ -388,7 +388,7 @@ func testNewLand(t *testing.T, k *kit) {
 	if now := alice.feet(); now.X != ground.X || now.Z != ground.Z {
 		t.Errorf("Alice is at %v instead of %v", now, ground)
 	}
-	alice.must("see everything", alice.Settle(soon(t)))
+	alice.settles()
 	if again, _ := alice.Block(ground); again != seen {
 		t.Errorf("Alice sees another block at %v", ground)
 	}
@@ -428,7 +428,7 @@ func testTypeOfLand(t *testing.T, k *kit, kind, below string) {
 	}
 	r := k.startLand(t, dir)
 	alice := r.join(client.Options{Name: "Alice", View: 6})
-	alice.must("see everything", alice.Settle(soon(t)))
+	alice.settles()
 	if s, ok := alice.Block(beneath(alice.feet())); !ok || below != "" && string(k.data.BlockOf(s).Key) != below {
 		t.Errorf("Alice stands at %v on %s", alice.feet(), k.data.BlockOf(s).Key)
 	}
@@ -487,6 +487,14 @@ func brokenJava(t *testing.T) string {
 	return path
 }
 
+// settles waits for all chunks around a bot, which may have to be made first.
+func (b bot) settles() {
+	b.t.Helper()
+	ctx, cancel := context.WithTimeout(b.t.Context(), landLimit)
+	defer cancel()
+	b.must("see everything", b.Settle(ctx))
+}
+
 // TestLandWaits: without a Java that works there is no new land, but what exists can be played, and the operator reads one line about it.
 func TestLandWaits(t *testing.T) {
 	k := *endToEnd(t, newest())
@@ -504,7 +512,7 @@ func TestLandWaits(t *testing.T) {
 	r = k.startLand(t, dir)
 	alice := r.join(client.Options{Name: "Alice", View: 6})
 	home := alice.Position()
-	alice.must("see everything", alice.Settle(soon(t)))
+	alice.settles()
 	r.stop()
 
 	k.args = append(slices.Clone(good), "--java", broken)
@@ -558,7 +566,7 @@ func TestKilledHelper(t *testing.T) {
 		}
 	}
 	alice.fly(alice.above(home.X, home.Z+700), landLimit)
-	alice.must("see everything", alice.Settle(soon(t)))
+	alice.settles()
 	r.stop()
 	if n := strings.Count(r.output(), "ended unexpectedly"); n != 2 {
 		t.Errorf("%d remarks", n)
@@ -586,7 +594,7 @@ func TestStopInFlight(t *testing.T) {
 	r = k.startLand(t, dir)
 	alice = r.join(client.Options{Name: "Alice", View: 6})
 	alice.fly(alice.above(home.X+500, home.Z), landLimit)
-	alice.must("see everything", alice.Settle(soon(t)))
+	alice.settles()
 	r.stop()
 	s := k.survey(t, dir)
 	defer s.close()
@@ -650,7 +658,7 @@ func testOldLand(t *testing.T, k *kit, file string) {
 	alice := r.join(client.Options{Name: "Alice", View: 6})
 	last := old[len(old)-1].at
 	speed := alice.fly(alice.above(float64(last.X*16+8), float64(last.Z*16+8)), landLimit)
-	alice.must("see everything", alice.Settle(soon(t)))
+	alice.settles()
 	r.stop()
 	r.checkTicks(50*time.Millisecond, 20)
 
@@ -786,7 +794,7 @@ func testLongFlight(t *testing.T, k *kit, length time.Duration) {
 		bots = append(bots, r.join(client.Options{Name: fmt.Sprint("Pilot", i), View: 10}))
 	}
 	for _, b := range bots {
-		b.must("see everything", b.Settle(soon(t)))
+		b.settles()
 	}
 	r.command("save-all flush")
 	r.says("Saved the game")
@@ -812,7 +820,7 @@ func testLongFlight(t *testing.T, k *kit, length time.Duration) {
 	flights.Wait()
 	took := time.Since(begun)
 	for _, b := range bots {
-		b.must("see everything", b.Settle(soon(t)))
+		b.settles()
 	}
 	close(over)
 	most := <-memory
