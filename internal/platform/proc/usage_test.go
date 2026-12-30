@@ -35,12 +35,26 @@ func TestUsageOfThisProcess(t *testing.T) {
 }
 
 func TestUsageOfAChild(t *testing.T) {
-	p, err := Start(self("sleeper"))
+	// A started child can still be loading the executable and report no
+	// private pages. Wait for it to reach TestMain before sampling it.
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	c := self("ready")
+	c.Stdout = w
+	p, err := Start(c)
+	w.Close()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer wait(t, p)
 	defer p.Kill()
+	var ready [1]byte
+	if _, err := r.Read(ready[:]); err != nil {
+		t.Fatal(err)
+	}
 	if u, err := p.Usage(); errors.Is(err, errors.ErrUnsupported) {
 		t.Skip("this system does not tell")
 	} else if err != nil || u.Memory <= 0 || u.CPU < 0 {

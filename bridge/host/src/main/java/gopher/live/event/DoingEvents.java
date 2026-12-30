@@ -68,7 +68,7 @@ final class DoingEvents {
 
     static void register(EventBridge bridge) {
         bridge.<Events.PlayerInput>on(Events.PlayerInput.NUMBER,
-                e -> EventBridge.call(e, new PlayerInputEvent(Wire.player(e.p()), new HostInput(e.keys()))), PlayerInputEvent.class);
+                e -> EventBridge.call(e, new PlayerInputEvent(Wire.player(e.p()), HostInput.of(e.keys()))), PlayerInputEvent.class);
         bridge.on(Events.Tracking.NUMBER, DoingEvents::tracked, PlayerTrackEntityEvent.class, PlayerUntrackEntityEvent.class);
         bridge.on(Events.StatisticGrow.NUMBER, DoingEvents::counted, PlayerStatisticIncrementEvent.class);
         bridge.on(Events.PlayerHome.NUMBER, DoingEvents::settled, PlayerSpawnChangeEvent.class, PlayerSetSpawnEvent.class);

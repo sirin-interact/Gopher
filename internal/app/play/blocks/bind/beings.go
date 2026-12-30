@@ -80,9 +80,9 @@ func (b *Beings) Renew() {
 	}
 }
 
-// InPortal keeps bobbers where they are, because portals do not take them along.
+// InPortal keeps bobbers and creakings with a heart where they are, because portals do not take them along.
 func (b *Beings) InPortal(e *entity.Entity, at blocks.Place) {
-	if _, ok := e.Logic.(*entities.Bobber); !ok {
+	if _, ok := e.Logic.(*entities.Bobber); !ok && !entities.Bound(e) {
 		b.Others.InPortal(e, at)
 	}
 }
