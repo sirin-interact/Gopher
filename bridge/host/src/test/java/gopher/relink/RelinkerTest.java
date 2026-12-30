@@ -18,6 +18,7 @@ import java.lang.classfile.ClassFile;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.URL;
@@ -224,6 +225,35 @@ class RelinkerTest {
                 Throwable noServer = assertThrows(InvocationTargetException.class, () -> read.invoke(null, (Object) null)).getCause();
                 assertTrue(Arrays.stream(noServer.getStackTrace()).anyMatch(at -> at.getMethodName().equals("handleOf")), noServer::toString);
             }
+        }
+    }
+
+    /** The same for libraries that a plugin fetches, once the classes of the server are there. */
+    @Test
+    void librariesFindWhatAStackHolds() throws IOException, ReflectiveOperationException {
+        ClassDesc field = ClassDesc.of("java.lang.reflect.Field");
+        ClassDesc stack = ClassDesc.of("org.bukkit.craftbukkit.inventory.CraftItemStack");
+        Path place = Files.createDirectories(folder.resolve("library/part")).getParent();
+        Files.write(place.resolve("part/Reader.class"), ClassFile.of().build(ClassDesc.of("part.Reader"), type -> type
+                .withFlags(ClassFile.ACC_PUBLIC).withMethodBody("read", MethodTypeDesc.of(ConstantDescs.CD_Object, ConstantDescs.CD_Object),
+                        ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC,
+                        code -> code.aload(0).checkcast(stack).getfield(stack, "handle", ConstantDescs.CD_Object).areturn())
+                .withMethodBody("reflect", MethodTypeDesc.of(ConstantDescs.CD_Object, field, ConstantDescs.CD_Object),
+                        ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code -> code.aload(0).aload(1)
+                                .invokevirtual(field, "get", MethodTypeDesc.of(ConstantDescs.CD_Object, ConstantDescs.CD_Object)).areturn())));
+        ClassLoader withServer = new ClassLoader(RelinkerTest.class.getClassLoader()) {
+            @Override
+            public URL getResource(String name) {
+                return name.equals("net/minecraft/server/MinecraftServer.class") ? super.getResource("java/lang/Object.class") : super.getResource(name);
+            }
+        };
+        try (URLClassLoader library = LibraryClasses.of(new URL[] {place.toUri().toURL()}, withServer)) {
+            Method read = library.loadClass("part.Reader").getMethod("read", Object.class);
+            Throwable noServer = assertThrows(InvocationTargetException.class, () -> read.invoke(null, (Object) null)).getCause();
+            assertTrue(Arrays.stream(noServer.getStackTrace()).anyMatch(at -> at.getMethodName().equals("handleOf")), noServer::toString);
+            Method reflect = library.loadClass("part.Reader").getMethod("reflect", Field.class, Object.class);
+            noServer = assertThrows(InvocationTargetException.class, () -> reflect.invoke(null, null, null)).getCause();
+            assertTrue(Arrays.stream(noServer.getStackTrace()).anyMatch(at -> at.getClassName().equals("gopher.nms.Handles")), noServer::toString);
         }
     }
 
