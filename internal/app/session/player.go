@@ -172,9 +172,15 @@ type inbox struct {
 	taken  []in.Message
 	closed error
 	paused bool // the client is on its way back to the configuration state
+
+	// The tick may still be handling the previous batch while the link fills the next.
+	moves   [2][min(4, mostAtOnce)]in.Move
+	writing int
 }
 
-func (b *inbox) put(m in.Message) error {
+func (b *inbox) put(m in.Message) error { return b.enqueue(m, nil) }
+
+func (b *inbox) enqueue(m in.Message, move *in.Move) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	switch {
@@ -184,6 +190,16 @@ func (b *inbox) put(m in.Message) error {
 		return b.closed
 	case len(b.queue) == inboxSize:
 		return errFlood
+	}
+	if move != nil {
+		// Only the prefix guaranteed to leave on the next take may use this storage.
+		if i := len(b.queue); i < len(b.moves[0]) {
+			slot := &b.moves[b.writing][i]
+			*slot = *move
+			m = slot
+		} else {
+			m = *move
+		}
 	}
 	b.queue = append(b.queue, m)
 	return nil
@@ -198,6 +214,7 @@ func (b *inbox) take() []in.Message {
 	clear(b.taken)
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.writing ^= 1
 	if len(b.queue) <= mostAtOnce {
 		b.queue, b.taken = b.taken[:0], b.queue
 		return b.taken
@@ -221,6 +238,9 @@ func (b *inbox) pause() {
 	defer b.mu.Unlock()
 	b.paused, b.queue = true, nil
 }
+
+// PushMove queues a private copy without allocating for an ordinary tick.
+func (p *Player) PushMove(m in.Move) error { return p.inbox.enqueue(nil, &m) }
 
 // Push takes a message from the connection.
 func (p *Player) Push(m in.Message) error {

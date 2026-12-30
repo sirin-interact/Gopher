@@ -463,13 +463,75 @@ func TestInboxIsLimited(t *testing.T) {
 	}
 }
 
+func TestMovementInboxOwnsEachBatch(t *testing.T) {
+	var p Player
+	put := func(n int) {
+		t.Helper()
+		m := in.Move{Pos: geom.Vec3{X: float64(n)}, HasPos: true}
+		if err := p.PushMove(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(batch []in.Message, first, count int) {
+		t.Helper()
+		if len(batch) != count {
+			t.Fatalf("got %d messages, want %d", len(batch), count)
+		}
+		for i, msg := range batch {
+			if move, ok := msg.(*in.Move); ok {
+				msg = *move
+			}
+			if m, ok := msg.(in.Move); !ok || !m.HasPos || m.Pos.X != float64(first+i) {
+				t.Fatalf("move %d: %+v", first+i, msg)
+			}
+		}
+	}
+
+	put(0)
+	if err := p.Push(in.TickEnd{}); err != nil {
+		t.Fatal(err)
+	}
+	put(1)
+	batch := p.inbox.take()
+	for i := range mostAtOnce + 2 {
+		put(i)
+	}
+	check(batch[:1], 0, 1)
+	if _, ok := batch[1].(in.TickEnd); !ok {
+		t.Fatal("the tick boundary moved")
+	}
+	check(batch[2:], 1, 1)
+	batch = p.inbox.take()
+	put(mostAtOnce + 2)
+	check(batch, 0, mostAtOnce)
+	batch = p.inbox.take()
+	for i := range inboxSize {
+		put(i)
+	}
+	check(batch, mostAtOnce, 3)
+	if err := p.PushMove(in.Move{}); !errors.Is(err, errFlood) {
+		t.Fatalf("full: %v", err)
+	}
+	p.inbox.close(errGone)
+	if err := p.PushMove(in.Move{}); !errors.Is(err, errGone) {
+		t.Fatalf("closed: %v", err)
+	}
+	var paused Player
+	paused.inbox.pause()
+	if err := paused.PushMove(in.Move{}); err != nil || len(paused.inbox.take()) != 0 {
+		t.Fatalf("paused: %v", err)
+	}
+}
+
 func TestInboxDoesNotAllocate(t *testing.T) {
 	if raceEnabled {
 		t.Skip("the race detector allocates")
 	}
-	var b inbox
+	var p Player
+	b := &p.inbox
 	m := in.Message(in.TickEnd{})
 	fill := func() {
+		p.PushMove(in.Move{HasRot: true})
 		for range 20 {
 			b.put(m)
 		}

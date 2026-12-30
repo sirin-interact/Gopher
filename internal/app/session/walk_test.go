@@ -342,6 +342,27 @@ func TestFloatingEndsTheSession(t *testing.T) {
 	}
 }
 
+func TestMovementInboxStillWalksAhead(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	c.body.Body.OnGround = true
+	to := c.pos()
+	to.X++
+	if err := c.PushMove(in.Move{Pos: to, HasPos: true, OnGround: true}); err != nil {
+		t.Fatal(err)
+	}
+	c.push(in.TickEnd{}, in.Swing{})
+	if x := c.stroll(0); !x.crossed || x.done || c.pos() != to {
+		t.Fatalf("stroll %+v, at %v, want %v", x, c.pos(), to)
+	}
+	if len(c.rest) != 1 {
+		t.Fatalf("unhandled messages: %v", c.rest)
+	}
+	if _, ok := c.rest[0].(in.Swing); !ok {
+		t.Error("the swing should wait for the player's turn")
+	}
+}
+
 func TestWalkingDoesNotAllocate(t *testing.T) {
 	if raceEnabled {
 		t.Skip("the race detector allocates")
