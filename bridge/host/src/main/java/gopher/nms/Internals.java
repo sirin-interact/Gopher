@@ -3,6 +3,7 @@ package gopher.nms;
 import gopher.boot.launch.ApiLoader;
 import gopher.gen.MapInfo;
 import gopher.link.Region;
+import gopher.live.Lent;
 import gopher.live.Live;
 import gopher.live.player.HostPlayer;
 import gopher.live.map.HostMapView;
@@ -211,6 +212,7 @@ public final class Internals {
             objects.connect(connections, connections.listen(region.openPackets(), place));
             Live.schedulers().waiting(connections::turn);
             logger.info(String.format("Prepared server internals for plugins in %.1f s", (System.nanoTime() - begin) / 1e9));
+            Lent.lender(new Loans());
             hollow.complete(objects);
         } catch (Throwable e) {
             logger.log(Level.SEVERE, "Plugins that need server internals will not work: these cannot be prepared", e);

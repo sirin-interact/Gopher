@@ -1,13 +1,14 @@
 package gopher.nms;
 
-import static gopher.nms.Official.call;
 import static gopher.nms.Official.type;
 
-import gopher.live.Live;
 import java.util.AbstractList;
+import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Queue;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.bukkit.Bukkit;
 import org.bukkit.inventory.Inventory;
@@ -15,28 +16,39 @@ import org.bukkit.inventory.ItemStack;
 
 /**
  * The items of an inventory of the core in the form that the official classes want: a list whose stacks may be changed in
- * place. It looks once per tick what is there now, and tells the core at the end of the tick what has become different.
+ * place. It looks what is there when somebody asks for the first time in a call of the core, or after another change, and
+ * tells the core what has become different before that goes on. Only the server thread keeps it up to date.
  */
 final class LiveItems extends AbstractList<Object> {
-    private static final Queue<LiveItems> USED = new ConcurrentLinkedQueue<>();
+    /** Those that somebody has used in the present call, the latest at the end. */
+    private static final List<LiveItems> USED = new ArrayList<>();
+    /** Those of earlier calls since the last tick. */
+    private static final Set<LiveItems> EARLIER = Collections.newSetFromMap(new IdentityHashMap<>());
+    private static final int NEWEST = 4;
     private static final Object EMPTY = Official.constant(type("world.item.ItemStack"), "EMPTY");
+    private static int changes;
+    private static boolean busy;
 
     private final Supplier<? extends Inventory> source;
     private final int first;
     private final Object[] lent;
-    /** What the core had, as each side sees it. */
+    private final Footprint[] prints;
+    /** What the core has. */
     private final ItemStack[] known;
-    private final Object[] before;
-    private int tick = -1;
+    private int seen = -1;
+    private boolean used;
 
     private LiveItems(Supplier<? extends Inventory> source, int first, int size) {
         this.source = source;
         this.first = first;
         lent = new Object[size];
+        prints = new Footprint[size];
         known = new ItemStack[size];
-        before = new Object[size];
         Arrays.fill(lent, EMPTY);
-        Arrays.fill(before, EMPTY);
+        for (int i = 0; i < size; i++) {
+            prints[i] = new Footprint();
+            prints[i].follow(EMPTY);
+        }
     }
 
     /** As the list class of the game. */
@@ -69,56 +81,115 @@ final class LiveItems extends AbstractList<Object> {
     }
 
     private void look() {
-        if (tick == Live.tick() || !Bukkit.isPrimaryThread()) {
+        if (seen == changes || !Bukkit.isPrimaryThread()) {
             return;
         }
-        settle();
-        tick = Live.tick();
-        USED.add(this);
         Inventory inventory = source.get();
         if (inventory == null) {
             return;
         }
         ItemStack[] all = inventory.getContents();
+        seen = changes;
+        if (!used) {
+            used = true;
+            USED.add(this);
+        }
         for (int i = 0; i < lent.length; i++) {
-            ItemStack now = all[first + i];
-            if (now == null ? known[i] != null : !now.equals(known[i])) {
-                known[i] = now == null ? null : now.clone();
-                lent[i] = Bridges.toOfficial(now);
-                before[i] = copy(lent[i]);
+            if (!isKnown(i, all[first + i])) {
+                adopt(i, all[first + i]);
             }
         }
     }
 
-    private static Object copy(Object stack) {
-        return call(stack, "copy");
+    private boolean isKnown(int slot, ItemStack item) {
+        return item == null ? known[slot] == null : item.equals(known[slot]);
     }
 
-    static boolean isSame(Object one, Object other) {
-        return one == other || (boolean) Official.callStatic(type("world.item.ItemStack"), "matches", one, other);
+    private void know(int slot, ItemStack item) {
+        known[slot] = item == null ? null : item.clone();
     }
 
-    private void settle() {
-        if (tick < 0) {
-            return;
-        }
-        tick = -1;
-        Inventory inventory = source.get();
-        for (int i = 0; i < lent.length && inventory != null; i++) {
-            if (!isSame(lent[i], before[i])) {
+    private void adopt(int slot, ItemStack item) {
+        know(slot, item);
+        lent[slot] = Bridges.toOfficial(item);
+        prints[slot].follow(lent[slot]);
+    }
+
+    /** A stack whose slot has got something else in the meantime belongs to nobody any more. */
+    private void collect() {
+        Inventory inventory = null;
+        ItemStack[] all = null;
+        for (int i = 0; i < lent.length; i++) {
+            if (!prints[i].follow(lent[i])) {
+                continue;
+            }
+            if (all == null) {
+                inventory = source.get();
+                if (inventory == null) {
+                    return;
+                }
+                all = inventory.getContents();
+            }
+            if (isKnown(i, all[first + i])) {
                 ItemStack item = Bridges.fromOfficial(lent[i]);
                 inventory.setItem(first + i, item);
-                known[i] = item.isEmpty() ? null : item;
-                before[i] = copy(lent[i]);
+                ItemStack now = inventory.getItem(first + i);
+                if (now == null ? item.isEmpty() : now.getType() == item.getType() && now.getAmount() == item.getAmount()) {
+                    know(i, now); // the core may have put its components into another form
+                    continue;
+                }
+                all[first + i] = now;
             }
+            adopt(i, all[first + i]);
+        }
+    }
+
+    private static void collect(Iterable<LiveItems> those) {
+        if (busy) {
+            return;
+        }
+        busy = true;
+        for (LiveItems items : those) {
+            Hollow.attempt(items::collect);
+        }
+        busy = false;
+    }
+
+    /** Many plugins go through all players, so this does not look at everybody. */
+    static void collectNewest() {
+        if (!busy && !USED.isEmpty()) {
+            collect(List.copyOf(USED.subList(Math.max(USED.size() - NEWEST, 0), USED.size())));
+        }
+    }
+
+    static void collectAll() {
+        if (!busy && !USED.isEmpty()) {
+            collect(List.copyOf(USED));
         }
     }
 
     /** From now on every list looks again. */
-    static void settleAll() {
-        for (int left = USED.size(); left > 0; left--) {
-            LiveItems items = USED.remove();
-            Hollow.attempt(items::settle);
+    static void changed() {
+        changes++;
+    }
+
+    /** The core goes on. */
+    static void handOver() {
+        if (USED.isEmpty() || busy) {
+            return;
+        }
+        for (LiveItems items : USED) {
+            items.used = false;
+            EARLIER.add(items);
+        }
+        USED.clear();
+    }
+
+    static void tick() {
+        if (!EARLIER.isEmpty()) {
+            List<LiveItems> those = List.copyOf(EARLIER);
+            EARLIER.clear();
+            collect(those);
         }
     }
 }

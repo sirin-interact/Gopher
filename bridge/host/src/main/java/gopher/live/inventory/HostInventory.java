@@ -4,6 +4,7 @@ import gopher.gen.InvInfo;
 import gopher.gen.Item;
 import gopher.gen.Loc;
 import gopher.gen.OpException;
+import gopher.live.Lent;
 import gopher.live.Live;
 import gopher.live.world.Places;
 import gopher.value.item.HostStack;
@@ -156,6 +157,7 @@ public abstract class HostInventory extends SlotInventory {
             source.write(slot, item);
         } else {
             tell(number -> Live.core().invSet(number, slot, Stacks.toWire(item)));
+            Lent.changed();
         }
     }
 
@@ -168,6 +170,7 @@ public abstract class HostInventory extends SlotInventory {
             return;
         }
         tell(number -> Live.core().invSetAll(number, items.stream().map(Stacks::toWire).toList()));
+        Lent.changed();
     }
 
     @Override
