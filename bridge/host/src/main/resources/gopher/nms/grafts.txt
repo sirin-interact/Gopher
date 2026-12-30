@@ -256,6 +256,7 @@ net.minecraft.world.item.trading.Merchant getMerchant() = Menus.trader
 class org.bukkit.craftbukkit.inventory.CraftResultInventory extends org.bukkit.craftbukkit.inventory.CraftInventory
 
 in org.bukkit.craftbukkit.inventory.CraftInventoryView
+net.minecraft.world.inventory.AbstractContainerMenu container
 net.minecraft.world.inventory.AbstractContainerMenu getHandle() = Menus.of
 static void sendInventoryTitleChange(org.bukkit.inventory.InventoryView, java.lang.String) = Menus.retitle
 
@@ -384,6 +385,8 @@ static int getEntityTrackingRange(Entity, int) = Ranges.tracking
 in net.minecraft.world.level.Level
 org.spigotmc.SpigotWorldConfig spigotConfig
 CraftServer getCraftServer() = Additions.server
+long getOverworldClockTime() = LevelAccess.firstClock
+long getDefaultClockTime() = LevelAccess.clock
 boolean addFreshEntity(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.add
 net.minecraft.world.level.block.state.BlockState getBlockState(net.minecraft.core.BlockPos) = LevelAccess.blockState
 net.minecraft.world.level.material.FluidState getFluidState(net.minecraft.core.BlockPos) = LevelAccess.fluidState
@@ -493,6 +496,7 @@ void scheduleChunkLoad(net.minecraft.server.level.ServerLevel, int, int, net.min
 
 in org.bukkit.craftbukkit.CraftWorld
 net.minecraft.server.level.ServerLevel getHandle() = Handles.level
+java.lang.Iterable getNMSEntities() = LevelEntities.inWorld
 
 in net.minecraft.server.players.PlayerList
 java.util.List getPlayers() = Handles.players
@@ -514,6 +518,8 @@ CraftEntity getBukkitEntity() = Handles.entityOf
 float getBukkitYaw() = Additions.yaw
 boolean generation
 org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason spawnReason
+boolean spawnedViaMobSpawner
+net.minecraft.server.level.ChunkMap$TrackedEntity trackedEntity
 void push(double, double, double, Entity) = Additions.push
 void remove(net.minecraft.world.entity.Entity$RemovalReason) = Newcomers.remove
 void remove(net.minecraft.world.entity.Entity$RemovalReason, org.bukkit.event.entity.EntityRemoveEvent$Cause) = Newcomers.remove
@@ -645,10 +651,7 @@ java.util.List lore
 
 parent gopher.value.meta.HostMeta org.bukkit.craftbukkit.inventory.CraftMetaItem
 
-class org.bukkit.craftbukkit.inventory.CraftMetaSkull extends org.bukkit.craftbukkit.inventory.CraftMetaItem
-net.minecraft.world.item.component.ResolvableProfile profile
-
-in gopher.impl.meta.SkullMeta
+in org.bukkit.craftbukkit.inventory.CraftMetaSkull
 void setProfile(net.minecraft.world.item.component.ResolvableProfile) = Bridges.setProfile
 
 in org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer
@@ -765,7 +768,12 @@ static Component fromStringOrEmpty(java.lang.String, boolean) = ChatTexts.one
 static java.lang.String fromComponent(Component) = ChatTexts.legacy
 static Component fromJSON(java.lang.String) = ChatTexts.fromJson
 static Component fromJSONOrNull(java.lang.String) = ChatTexts.fromJsonOrNull
+static Component fromJSONOrString(java.lang.String) = ChatTexts.fromJsonOrText
+static Component fromJSONOrString(java.lang.String, boolean) = ChatTexts.fromJsonOrText
 static java.lang.String toJSON(Component) = ChatTexts.toJson
+static java.lang.String toJSONOrNull(Component) = ChatTexts.toJsonOrNull
+static net.minecraft.ChatFormatting getColor(org.bukkit.ChatColor) = ChatTexts.color
+static org.bukkit.ChatColor getColor(net.minecraft.ChatFormatting) = ChatTexts.color
 
 in ItemStack
 void hurtAndBreak(int, net.minecraft.server.level.ServerLevel, net.minecraft.world.entity.LivingEntity, java.util.function.Consumer) = Additions.wear
@@ -838,6 +846,7 @@ static com.mojang.authlib.GameProfile asAuthlibCopy(com.destroystokyo.paper.prof
 class org.bukkit.craftbukkit.event.CraftEventFactory
 static void handleInventoryCloseEvent(net.minecraft.world.entity.player.Player) = Menus.close
 static void handleInventoryCloseEvent(net.minecraft.world.entity.player.Player, org.bukkit.event.inventory.InventoryCloseEvent$Reason) = Menus.close
+static void callPrepareResultEvent(net.minecraft.world.inventory.AbstractContainerMenu, int) = Menus.prepare
 
 in org.bukkit.craftbukkit.scoreboard.CraftScoreboard
 net.minecraft.world.scores.Scoreboard getHandle() = Additions.board

@@ -35,6 +35,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import net.kyori.adventure.identity.Identity;
 import net.kyori.adventure.key.Key;
@@ -90,6 +91,8 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     /** What the server thread has read since anything can have changed. No other thread uses it. */
     private Glance look;
 
+    private Supplier<EntityInfo> sketch;
+
     protected final void describe(EntityInfo info, EntityType type) {
         id = info.id();
         uuid = info.uuid();
@@ -97,6 +100,13 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         first = info;
         last = null;
         glance = null;
+    }
+
+    /** The entity only exists in a class of a plugin, which has to be asked until the core knows it. */
+    public final void sketch(UUID uuid, EntityType type, Supplier<EntityInfo> now) {
+        this.uuid = uuid;
+        this.type = type;
+        sketch = now;
     }
 
     /** From now on this is the object of an entity that had another one so far. */
@@ -243,6 +253,9 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
             return known;
         }
         EntityInfo then = first;
+        if (then == null && sketch != null) {
+            return sketch.get();
+        }
         known = new EntityInfo(then.id(), uuid, then.type(), then.at(), then.vel(),
                 then.flags() | 1 << Flag.DEAD.ordinal(), then.name());
         if (Live.onServerThread()) {

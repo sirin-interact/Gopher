@@ -37,17 +37,19 @@ import org.bukkit.craftbukkit.inventory.CraftItemStack;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.SkullMeta;
 
 /** Turns values of the API into those of the official classes and back. They meet in their stored form. */
 public final class Bridges {
-    private static final MethodHandle OFFICIAL_FORM = officialForm();
+    private static final MethodHandle OFFICIAL_FORM = here("handleOf", Object.class);
+    private static final MethodHandle OFFICIAL_PROFILE = here("profileOf", ItemMeta.class);
     private static final String PROFILE = "profile";
 
     private Bridges() {}
 
-    private static MethodHandle officialForm() {
+    private static MethodHandle here(String name, Class<?> of) {
         try {
-            return MethodHandles.lookup().findStatic(Bridges.class, "handleOf", MethodType.methodType(Object.class, Object.class));
+            return MethodHandles.lookup().findStatic(Bridges.class, name, MethodType.methodType(Object.class, of));
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
@@ -139,9 +141,14 @@ public final class Bridges {
         return host.isEmpty() ? toOfficial(host) : StackTwin.of(host, toOfficial(host)).official;
     }
 
-    /** Reads a field, unless it is the one that would hold the official form of a stack. */
+    /** Reads a field, unless it is one that would hold the official form of something. */
     static MethodHandle readerOf(Class<?> owner, String field, MethodHandle reader) {
-        return field.equals("handle") && CraftItemStack.class == owner ? OFFICIAL_FORM.asType(reader.type()) : reader;
+        MethodHandle form = switch (field) {
+            case "handle" -> CraftItemStack.class == owner ? OFFICIAL_FORM : null;
+            case "profile" -> SkullMeta.class.isAssignableFrom(owner) ? OFFICIAL_PROFILE : null;
+            default -> null;
+        };
+        return form == null ? reader : form.asType(reader.type());
     }
 
     /** For stacks that a plugin makes by the constructor. They are only as good as those of the API. */

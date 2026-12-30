@@ -1,6 +1,7 @@
 package gopher.nms;
 
 import gopher.live.entity.HostEntity;
+import gopher.live.inventory.HostView;
 import gopher.live.Live;
 import gopher.live.player.HostPlayer;
 import gopher.value.item.HostStack;
@@ -278,6 +279,9 @@ public final class Handles {
         }
         if (target instanceof SkullMeta skull && field.getName().equals("profile")) {
             return Bridges.profileOf(skull);
+        }
+        if (target instanceof HostView view && field.getName().equals("container")) {
+            return Menus.of(view);
         }
         try {
             return field.get(target);
