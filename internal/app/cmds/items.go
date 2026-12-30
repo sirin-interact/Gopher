@@ -36,11 +36,19 @@ func (c *Commands) addItems() {
 			command.Arg("item", command.Items(d, c.env.Components)).Do(give).Then(
 				command.Arg("count", command.Int(1)).Do(give)))),
 		builtin("clear", command.Gamemaster).Do(clear).Then(command.Arg("targets", command.Players(d)).Do(clear).Then(
-			command.Arg("item", command.ItemTests(d, c.env.Components)).Do(clear).Then(
+			command.Arg("item", c.itemTests()).Do(clear).Then(
 				command.Arg("maxCount", command.Int(0)).Do(clear)))),
 		builtin("enchant", command.Gamemaster).Then(command.Arg("targets", command.Entities(d)).Then(
 			command.Arg("enchantment", command.Entry(d, enchantments)).Do(enchant).Then(
 				command.Arg("level", command.Int(0)).Do(enchant)))))
+}
+
+func (c *Commands) itemTests() command.Type {
+	var matchers command.Matchers
+	if c.env.Loot != nil {
+		matchers = c.env.Loot.Component
+	}
+	return command.ItemTests(c.env.Data, c.env.Components, matchers)
 }
 
 // effortOf is the work for stacks that take so many steps each, and more with long components, which are compared and sent.
