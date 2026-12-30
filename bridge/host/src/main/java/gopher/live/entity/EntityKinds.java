@@ -43,6 +43,7 @@ public final class EntityKinds {
         TRAITS.put("bukkit.entity.PiglinAbstract", WildTraits.OfPiglin.class);
         TRAITS.put("CopperGolem", WildTraits.OfCopperGolem.class);
         TRAITS.put("EnderDragon", WildTraits.OfDragon.class);
+        TRAITS.put("SulfurCube", WildTraits.OfSulfurCube.class);
         TRAITS.put("bukkit.entity.Villager", RareTraits.OfVillager.class);
         TRAITS.put("bukkit.entity.AbstractVillager", RareTraits.OfTrader.class);
         TRAITS.put("bukkit.entity.Allay", RareTraits.OfAllay.class);

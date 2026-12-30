@@ -430,6 +430,10 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		}
 		return did(a.game.Encounters.SetPrey(e, int(number(v, "head")), o))
 	},
+	// Whether a cube explodes with what it has swallowed. 1 lights it.
+	"explosive": func(a *API, e *entity.Entity, v any) (any, error) {
+		return did(a.game.Entities.Explosive(e, number(v, theValue) != 0))
+	},
 	"halt": func(a *API, e *entity.Entity, _ any) (any, error) { a.game.Entities.Stay(e); return nil, nil },
 	"findWay": func(a *API, e *entity.Entity, v any) (any, error) {
 		if to, ok := spotIn(v); ok {

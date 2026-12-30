@@ -292,6 +292,18 @@ public final class WildTraits {
         }
     }
 
+    public static final class OfSulfurCube {
+        private OfSulfurCube() {}
+
+        public static boolean canExplode(HostEntity self) {
+            return self.did("explosive", 0);
+        }
+
+        public static boolean ignite(HostEntity self, boolean always) {
+            return self.did("explosive", 1);
+        }
+    }
+
     public static final class OfDragon {
         private OfDragon() {}
 

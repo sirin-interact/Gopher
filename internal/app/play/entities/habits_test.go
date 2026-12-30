@@ -8,6 +8,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // ranger writes down what it is asked about the ways of mobs.
@@ -299,5 +301,26 @@ func TestOthersDecideAboutCollars(t *testing.T) {
 			}
 		}
 		r.hears(t, "dye11", "dye11", "dye11", "dye11")
+	})
+}
+
+func TestOthersLightCubes(t *testing.T) {
+	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
+		if b.Types.ID("minecraft:sulfur_cube") == registry.None {
+			return
+		}
+		for _, c := range []struct {
+			block string
+			want  bool
+		}{{"minecraft:tnt", true}, {"minecraft:dirt", false}} {
+			e, m := b.put("sulfur_cube", 0.5, 64, 0.5)
+			b.wear(e, &m.Living, BodyArmor, b.one(key.Key(c.block)))
+			b.pass(1)
+			x := m.Nature.(*SulfurCube)
+			equal(t, c.block+" explodes", b.Explosive(e, false), c.want)
+			equal(t, c.block+" is lit", b.Explosive(e, true) && x.Fuse > 0, c.want)
+			equal(t, c.block+" is lit twice", b.Explosive(e, true), false)
+			b.exit(e, entity.Discarded)
+		}
 	})
 }

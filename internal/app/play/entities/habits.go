@@ -73,6 +73,22 @@ func (s *Entities) askHop(e *entity.Entity) {
 	e.Next.Vel.Y, e.Next.OnGround = min(e.Next.Vel.Y, 0), true
 }
 
+// Explosive reports whether a cube has swallowed something that explodes. With lights it is lit as well, unless it is already.
+func (s *Entities) Explosive(e *entity.Entity, lights bool) bool {
+	m, ok := e.Logic.(*Mob)
+	if !ok {
+		return false
+	}
+	x, ok := m.Nature.(*SulfurCube)
+	if !ok || x.trait == nil || x.trait.fuse <= 0 || lights && (x.Fuse >= 0 || m.Dead()) {
+		return false
+	}
+	if lights {
+		s.sulfurLights(e, x, x.trait.fuse)
+	}
+	return true
+}
+
 const savedTamed = "Gopher.Tame" // files of the game only know an owner
 
 // Heed lets a pet sit, get up, be tame or wild again, as somebody has just set it in its flags.
