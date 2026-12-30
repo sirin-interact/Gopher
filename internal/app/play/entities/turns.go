@@ -66,7 +66,7 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	if food.Exhaustion > hungerStep || food.Level <= 0 || p.Health < float32(p.Value(k.maxHealth)) || r.feasts && now%peacefulFeed == 0 {
 		return false
 	}
-	if !p.levelTold.known || p.levelTold.level != p.XP.Level || p.stale() || !p.informed() {
+	if !p.levelTold.known || p.levelTold.level != p.XP.Level || p.combat.ends(now) || p.stale() || !p.informed() {
 		return false
 	}
 	sneaks := e.Flag(k.flags, flagSneaking)

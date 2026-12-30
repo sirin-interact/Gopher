@@ -641,6 +641,30 @@ func TestGoldenParticles(t *testing.T) {
 	})
 }
 
+// TestTypedParticles has options as people write them in commands.
+func TestTypedParticles(t *testing.T) {
+	eachRelease(t, func(t *testing.T, _ release, c *Codec) {
+		for name, want := range map[string]string{
+			"flame{}": "", "flame{more:1}": "", "effect{}": "", "dragon_breath{}": "", "dust{color:[1.0,0.0,0.0],scale:1.0}": "", "dust{color:16711680,scale:1}": "",
+			"dust_color_transition{from_color:[1,0,0],scale:1,to_color:[0,0,1]}": "", "entity_effect{color:[0.5,0.5,0.5,1.0]}": "", "sculk_charge{roll:0}": "",
+			`item{item:"apple"}`: "", `item{item:{id:"minecraft:apple"}}`: "", "shriek{delay:0}": "", "trail{color:[0,0,1],target:[0,0,0],duration:20}": "",
+			`vibration{destination:{type:"block",pos:[0,0,0]},arrival_in_ticks:20}`: "",
+			"dust{}": "field color is missing", "dust{color:1}": "field scale is missing", `dust{color:"red",scale:1}`: "red", "item{}": "field item is missing",
+			`item{item:"nothing"}`: "nothing", "trail{color:1}": "field target is missing",
+		} {
+			kind, text, _ := strings.Cut(name, "{")
+			options, err := nbt.Parse("{" + text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = c.Append(nil, &out.Particles{Type: must(c.lookup(particleTypes, kind)), Options: options})
+			if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+	})
+}
+
 func TestEnumsFollowTheVersion(t *testing.T) {
 	d, packets := smallData()
 	d.Enums[equipmentSlots] = []string{"head", "mainhand"}
