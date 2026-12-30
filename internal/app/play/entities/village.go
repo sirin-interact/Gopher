@@ -48,7 +48,8 @@ const (
 
 // village is what a villager has to do with the others. It is found again after a restart.
 type village struct {
-	rests, pause int32 // looks for something to claim that it leaves out
+	rests, pause int32                       // looks for something to claim that it leaves out
+	shut         [claimKinds][]geom.BlockPos // what it cannot get to
 
 	alarm    Alarm
 	alarmEnd int32 // age

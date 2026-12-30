@@ -25,9 +25,12 @@ var claimNames = [claimKinds]string{"minecraft:home", "minecraft:meeting_point",
 var claimSeats = [claimKinds]int{claimHome: 1, claimBell: 32, claimWork: 1}
 
 const (
-	claimReach = 48 // blocks
-	claimEvery = 40 // ticks between two looks
-	claimPause = 15 // looks that are left out, at most
+	claimReach = 48  // blocks
+	claimStray = 150 // blocks from something that it has claimed at which a villager gives it up
+	claimEvery = 40  // ticks between two looks
+	claimPause = 15  // looks that are left out, at most
+	claimTries = 8   // places in a row to which no way leads until a villager leaves out some looks
+	claimShut  = 64  // of these places that it remembers
 )
 
 // ClaimsOf returns the bed, the bell and the place of work that a villager has claimed, each without a dimension when it has none.
@@ -72,13 +75,18 @@ func (r *room) taken(e *entity.Entity, kind int) (list []geom.BlockPos) {
 	return list
 }
 
-// claims lets a villager look for a bed and a bell now and then, and give up what is gone.
+// claims lets a villager look for a bed and a bell now and then, and give up what is gone or out of its reach.
 func (v *villageLife) claims(t *thought, x *Villager) {
 	if (t.e.Age+int32(t.e.ID))%claimEvery != 0 {
 		return
 	}
+	late := x.late(t)
 	for kind, at := range x.claims {
-		if state, ok := t.w.room.Blocks.Get(at.Pos); ok && at.Dim == t.w.room.Dim.Key && !v.fits(t.w.s, kind, state) {
+		if at.Dim == "" {
+			continue
+		}
+		state, ok := t.w.room.Blocks.Get(at.Pos)
+		if at.Dim != t.w.room.Dim.Key || between(middle(at.Pos), t.b.Pos) > claimStray*claimStray || ok && !v.fits(t.w.s, kind, state) || kind == claimHome && late {
 			t.plan(deed{do: losesClaim, n: float32(kind)})
 		}
 	}
@@ -86,7 +94,10 @@ func (v *villageLife) claims(t *thought, x *Villager) {
 		x.rests--
 		return
 	}
-	missed := false
+	if !t.b.OnGround {
+		return
+	}
+	missed, more := false, false
 	for kind, wants := range [...][]registry.State{claimHome: v.beds, claimBell: v.bells} {
 		if x.claims[kind].Dim != "" || len(wants) == 0 || kind == claimBell && t.m.Baby() {
 			continue
@@ -94,11 +105,24 @@ func (v *villageLife) claims(t *thought, x *Villager) {
 		if !t.mayLook() {
 			return
 		}
-		if at, ok := t.seekBut(claimReach, claimReach, wants, t.w.room.taken(t.e, kind)); ok && t.arrives(at) {
+		taken, shut := t.w.room.taken(t.e, kind), &x.shut[kind]
+		at, ok := t.seekFrom(blockAt(t.b.Pos), claimReach, claimReach, wants, func(p geom.BlockPos) bool {
+			return between(middle(p), t.b.Pos) <= claimReach*claimReach && !slices.Contains(taken, p) && !slices.Contains(*shut, p)
+		})
+		switch {
+		case ok && t.arrives(at):
 			t.plan(deed{do: takesClaim, at: middle(at), n: float32(kind)})
-		} else {
-			missed = true
+			*shut = nil
+		case ok && len(*shut) < claimShut:
+			*shut = append(*shut, at)
+			tries := len(*shut)%claimTries != 0
+			missed, more = missed || !tries, more || tries
+		default:
+			missed, *shut = true, nil
 		}
+	}
+	if more {
+		return
 	}
 	if x.pause = min(2*x.pause+1, claimPause); !missed {
 		x.pause = 0
@@ -117,12 +141,9 @@ func (v *villageLife) fits(s *Entities, kind int, state registry.State) bool {
 	return s.jobs[s.data.States[state].Block] != registry.None
 }
 
-// arrives reports whether a being that is not too far away could walk next to a place.
+// arrives reports whether a being could walk next to a place.
 func (t *thought) arrives(at geom.BlockPos) bool {
 	f := t.w.paths
-	if !t.b.OnGround || between(middle(at), t.b.Pos) > claimReach*claimReach {
-		return false
-	}
 	_, found := f.Find(nil, t.walker(), f.Surface(blockAt(t.b.Pos)), at, 2, claimReach, claimReach*visitsPerBlock)
 	return found
 }

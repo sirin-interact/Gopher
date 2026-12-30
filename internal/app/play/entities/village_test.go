@@ -521,3 +521,57 @@ func TestHeroesGetGifts(t *testing.T) {
 		}
 	})
 }
+
+// TestVillagersForgetWhatIsOutOfReach has villagers who were carried away from their village, and beds that nobody gets to.
+func TestVillagersForgetWhatIsOutOfReach(t *testing.T) {
+	for name, was := range map[string]func(b *lab) Spot{
+		"far away":           func(b *lab) Spot { return Spot{b.level.Dim.Key, geom.BlockPos{X: 900, Y: 64, Z: 3}} },
+		"in another land":    func(*lab) Spot { return Spot{"minecraft:the_nether", geom.BlockPos{X: 6, Y: 64, Z: 4}} },
+		"on top of a pillar": func(b *lab) Spot { return Spot{b.level.Dim.Key, geom.BlockPos{X: 20, Y: 68, Z: 4}} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
+				sky.day = restFrom
+				b.env.Clock = func(*tick.Level) int64 { return 5000 + int64(b.clock) }
+				b.place(18, 64, 2, 22, 67, 6, "stone")
+				b.villageBed(20, 68, 4)
+				b.villageBed(6, 64, 4)
+				_, _, x := b.villager(2.5, 2.5)
+				for kind := range x.claims {
+					x.claims[kind] = was(b)
+				}
+				b.until("asleep in a bed close by", 3000, func() bool { return x.asleep && x.bed == geom.BlockPos{X: 6, Y: 64, Z: 4} })
+				equal(t, "its home", x.claims[claimHome], Spot{b.level.Dim.Key, x.bed})
+			})
+		})
+	}
+}
+
+// TestVillagersClaimWhatTheyReach has beds that are closer than the only one that somebody gets to.
+func TestVillagersClaimWhatTheyReach(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		for x := int32(8); x <= 20; x += 4 {
+			b.place(x-1, 64, 7, x+1, 67, 11, "stone")
+			b.villageBed(x, 68, 10)
+		}
+		b.villageBed(-40, 64, 0)
+		_, m, x := b.villager(2.5, 2.5)
+		m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
+		b.until("a bed", 600, func() bool { return x.claims[claimHome].Pos == geom.BlockPos{X: -40, Y: 64} })
+	})
+}
+
+// TestVillagersShareNoBed lets two villagers have the same one, as after a time in which only one of them was loaded.
+func TestVillagersShareNoBed(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
+		sky.day = restFrom
+		b.env.Clock = func(*tick.Level) int64 { return 5000 + int64(b.clock) }
+		b.villageBed(6, 64, 4)
+		b.villageBed(-6, 64, 4)
+		_, _, x := b.villager(2.5, 2.5)
+		_, _, y := b.villager(3.5, 2.5)
+		x.claims[claimHome] = Spot{b.level.Dim.Key, geom.BlockPos{X: 6, Y: 64, Z: 4}}
+		y.claims[claimHome] = x.claims[claimHome]
+		b.until("both are asleep", 3000, func() bool { return x.asleep && y.asleep })
+	})
+}
