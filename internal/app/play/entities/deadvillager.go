@@ -102,6 +102,8 @@ func (x *deadVillager) inherits(_ *Entities, from *Mob) {
 	}
 }
 
+func (x *deadVillager) renewed(nature) nature { return x }
+
 func (x *Villager) cureTakes(o *Villager) {
 	*x = Villager{Type: o.Type, Job: o.Job, Trader: o.Trader, stocked: o.stocked, unread: o.unread, restocks: o.restocks, day: sometime, gossip: gossip{rumors: o.rumors}}
 	x.Trader.Traded, x.Trader.Changed = nil, nil

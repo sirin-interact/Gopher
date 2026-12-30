@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -205,6 +206,9 @@ func (s *Entities) TypeName(e *entity.Entity) text.Text {
 			_, job, _ := strings.Cut(string(s.data.Reg[professions].Key(x.Job)), ":")
 			name += "." + job
 		}
+	}
+	if x, ok := e.Logic.(interface{ Falls() registry.State }); ok {
+		return translate(name+"_type", translate("block."+dotted(string(s.data.BlockOf(x.Falls()).Key))))
 	}
 	return translate(name)
 }

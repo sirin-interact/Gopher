@@ -866,6 +866,32 @@ func (b *lab) chest(c *testChests, name string, x, y, z int32, list ...item.Stac
 	return at
 }
 
+// TestCopperGolemChangedAtAChest changes a golem at work, as commands and plugins do.
+func TestCopperGolemChangedAtAChest(t *testing.T) {
+	inEveryVersion(t, func(t *testing.T, v string) {
+		b := newGolemField(t, v, &testSky{}, "minecraft:plains")
+		c := b.testChests()
+		from := b.chest(c, "copper_chest", 5, 64, 0, b.stack("cobblestone", 40))
+		to := b.chest(c, "chest", -6, 64, -5)
+		e, _ := b.put("copper_golem", 0.5, 64, 0.5)
+		change := func() {
+			if err := b.Rewrite(e, b.Save(e).PutBool("Silent", true)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, at := range []geom.BlockPos{from, to} {
+			b.until("it opens a chest", 1000, func() bool { return c.users[at] == e.ID })
+			change()
+			b.pass(3)
+			equal(t, "seen at work", e.Logic.(*Mob).Nature.(*CopperGolem).state != copperGolemIdle, true)
+			change()
+			b.pass(copperGolemStays)
+			equal(t, "still open", c.users[at], entity.ID(0))
+			equal(t, "carried", [2]int32{c.count(from), c.count(to)}, [2]int32{40 - copperGolemMost, map[bool]int32{at == to: copperGolemMost}[true]})
+		}
+	})
+}
+
 func TestCopperGolemCarries(t *testing.T) {
 	inEveryVersion(t, func(t *testing.T, v string) {
 		b := newGolemField(t, v, &testSky{}, "minecraft:plains")

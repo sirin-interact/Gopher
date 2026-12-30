@@ -168,6 +168,23 @@ func (s *Entities) WriteOffers(offers []item.Offer, unread ...*nbt.Compound) *nb
 	return nbt.NewCompound().Put("Recipes", list)
 }
 
+// goesOn takes over from its former state who trades with it, and when it works.
+func (x *Villager) goesOn(was *Villager) {
+	x.customer, x.wait, x.day, x.restock = was.customer, was.wait, was.day, was.restock
+	x.village, x.talked, x.buyer = was.village, was.talked, was.buyer
+	x.Trader.ID, x.Trader.Traded = was.Trader.ID, was.Trader.Traded
+}
+
+// renewed changes the former state in place, because windows show its offers.
+func (x *Villager) renewed(was nature) nature {
+	if old, ok := was.(*Villager); ok {
+		x.goesOn(old)
+		*old = *x
+		return old
+	}
+	return x
+}
+
 func villagerIn(e *entity.Entity) *Villager {
 	if m, ok := e.Logic.(*Mob); ok {
 		return shopOf(m)

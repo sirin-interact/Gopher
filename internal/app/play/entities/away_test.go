@@ -30,6 +30,10 @@ func TestNobodyLosesPets(t *testing.T) {
 				{`{id:"minecraft:cod",FromBucket:1b}`, true},
 				{`{id:"minecraft:axolotl",FromBucket:1b}`, true},
 				{`{id:"minecraft:zombie",CustomName:"Rex"}`, false},
+				{`{id:"minecraft:cod",CustomName:"Rex"}`, true},
+				{`{id:"minecraft:tadpole",CustomName:"Rex"}`, true},
+				{`{id:"minecraft:axolotl",CustomName:"Rex"}`, true},
+				{`{id:"minecraft:axolotl"}`, false},
 			} {
 				v, err := nbt.Parse(x.saved)
 				if err != nil {

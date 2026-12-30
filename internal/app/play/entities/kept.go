@@ -121,6 +121,12 @@ func Blame(e, by *entity.Entity) {
 // Fluids returns what the being stood in at its last tick.
 func (l *Living) Fluids() entity.Immersion { return l.fluids }
 
+// busy is the Nature of a being that others are busy with, or that is at something which has no saved form.
+type busy interface {
+	// renewed takes over what the saved form does not say when the being gets a new state, and returns what it is from now on.
+	renewed(was nature) nature
+}
+
 // Rewrite gives an entity the state that c describes. Its identity, its place and its riders stay.
 func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	fresh, err := s.Load(c)
@@ -166,7 +172,11 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		now.passOn(&was.Attributes)
 	}
 	if was, ok := e.Logic.(*Mob); ok {
-		fresh.Logic.(*Mob).mind = was.mind
+		now := fresh.Logic.(*Mob)
+		now.mind = was.mind
+		if x, ok := now.Nature.(busy); ok {
+			now.Nature = x.renewed(was.Nature)
+		}
 	}
 	if was, now := cargoOf(e), cargoOf(fresh); was != nil && now != nil {
 		now.takeOver(s, was)
@@ -186,6 +196,11 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	}
 	led, _ := e.Extra.Get(savedLead)
 	e.Logic, e.Extra, e.Tags, e.Alight = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight
+	if m, ok := e.Logic.(*Mob); ok {
+		if _, ok := m.Nature.(busy); ok {
+			m.Nature.show(s, e)
+		}
+	}
 	edit(e, func(b *entity.Body) {
 		b.Size, b.Hold = fresh.Body.Size, fresh.Body.Hold
 		if b.Hold != nil && LivingOf(e) == nil {
