@@ -320,5 +320,12 @@ func testTreasureMaps(t *testing.T, k *kit) {
 	if n := alice.carries(name); n != 1 {
 		t.Errorf("Alice has %d maps", n)
 	}
+	r.command(`summon minecraft:villager 8.5 280 6.5 {NoAI:1b,VillagerData:{profession:"minecraft:cartographer",level:5,type:"minecraft:plains"}}`)
+	alice.until("a cartographer", func() bool { return len(alice.near("minecraft:villager")) > 0 })
+	alice.must("trade", alice.Meet(alice.near("minecraft:villager")[0].ID))
+	const offers = 3 + 36
+	alice.until("the offers", func() bool { return len(alice.Slots()) == offers })
+	r.command("data get entity @e[type=minecraft:villager,limit=1] Offers")
+	r.says(`"minecraft:map_id"`)
 	r.stop()
 }

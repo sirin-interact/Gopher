@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -155,4 +156,38 @@ func TestNobodyIsTwiceWhenAChunkGoes(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestFilesThatDoNotWantEverybody has more animals in a chunk than its file takes. The chunk is not saved again and again for them.
+func TestFilesThatDoNotWantEverybody(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.rooms[0].saved = map[registry.ID]int32{b.Types.ID("minecraft:cow"): 1}
+	first, _ := b.put("cow", 0.5, 64, 0.5)
+	second, _ := b.put("cow", 20.5, 64, 0.5)
+	here, there := geom.ChunkPos{}, geom.ChunkPos{X: 1}
+	save := func(at geom.ChunkPos, saved int) (stale []geom.ChunkPos) {
+		t.Helper()
+		equal(t, "cows in the file", len(b.SaveChunk(b.level, at)), saved)
+		b.Stale(func(_ int16, p geom.ChunkPos) { stale = append(stale, p) })
+		return stale
+	}
+	equal(t, "chunks that follow at first", len(save(here, 1))+len(save(there, 1)), 0)
+	b.Move(second, Place{Level: b.level, Pos: geom.Vec3{X: 2.5, Y: 64, Z: 0.5}})
+	equal(t, "chunks that follow when the file is full", len(save(here, 1)), 0)
+	b.Kill(first)
+	b.Drop(first, entity.Discarded)
+	if got := save(here, 1); len(got) != 1 || got[0] != there {
+		t.Errorf("%v follow, not the chunk where the cow was", got)
+	}
+	equal(t, "chunks that follow later", len(save(there, 0)), 0)
+	b.Move(second, Place{Level: b.level, Pos: geom.Vec3{X: 20.5, Y: 64, Z: 0.5}})
+	for range 2 {
+		if got := save(here, 0); len(got) != 1 || got[0] != there {
+			t.Errorf("%v follow, not the chunk where the cow is", got)
+		}
+	}
+	SetFleeting(second, true)
+	equal(t, "chunks that follow somebody who does not last", len(save(there, 0)), 0)
+	SetFleeting(second, false)
+	equal(t, "chunks that follow somebody whom no file had", len(save(there, 1)), 0)
 }

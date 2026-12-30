@@ -278,12 +278,14 @@ func isPlayer(e *entity.Entity) bool {
 // they ride.
 func (s *Entities) SaveChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 	var list []*nbt.Compound
+	var saved []*entity.Entity
 	count := map[registry.ID]int32{}
 	for _, e := range l.Ents.InChunk(p) {
 		if hasEntry(l, e) && !Fleeting(e) && !carried(e) && s.roomFor(l, e.Type, count) {
-			list = append(list, s.strayed(l, e, s.Save(e)))
+			list, saved = append(list, s.strayed(l, e, s.Save(e))), append(saved, e)
 		}
 	}
+	s.File(l, p, saved)
 	return list
 }
 
@@ -310,6 +312,7 @@ const mostRounds = 8 // of beings that others put into a chunk while it goes
 // change it, or send away what has not gone yet. That is not in the result then.
 func (s *Entities) UnloadChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 	var list []*nbt.Compound
+	var saved []*entity.Entity
 	count := map[registry.ID]int32{}
 	for range mostRounds {
 		left := false
@@ -318,7 +321,7 @@ func (s *Entities) UnloadChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 				continue
 			}
 			left = true
-			if c := s.unload(e); c != nil && s.roomFor(l, e.Type, count) {
+			if c := s.unload(e, &saved); c != nil && s.roomFor(l, e.Type, count) {
 				list = append(list, s.strayed(l, e, c))
 			}
 		}
@@ -326,6 +329,8 @@ func (s *Entities) UnloadChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 			break
 		}
 	}
+	s.File(l, p, saved)
+	delete(s.files, lot{l.Index, p})
 	return list
 }
 
@@ -338,9 +343,9 @@ func hasEntry(l *tick.Level, e *entity.Entity) bool {
 	return v == nil || isPlayer(v)
 }
 
-// unload takes an entity and all that rides on it out of its level, and returns what its file gets. That is nil for what does not last, and
-// for what somebody sends elsewhere who hears of it.
-func (s *Entities) unload(e *entity.Entity) *nbt.Compound {
+// unload takes an entity and all that rides on it out of its level, adds them to saved, and returns what their file gets. That is nil for what
+// does not last, and for what somebody sends elsewhere who hears of it.
+func (s *Entities) unload(e *entity.Entity, saved *[]*entity.Entity) *nbt.Compound {
 	r := s.roomOf(e)
 	if !s.tellExit(e, r.Level, entity.Unloaded, PutAway) {
 		return nil
@@ -350,7 +355,7 @@ func (s *Entities) unload(e *entity.Entity) *nbt.Compound {
 	var riders []*nbt.Compound
 	for _, id := range slices.Clone(e.Riders) {
 		if o := r.ents.ByID(id); o != nil && o.Vehicle == e.ID && !isPlayer(o) {
-			if c := s.unload(o); c != nil {
+			if c := s.unload(o, saved); c != nil {
 				riders = append(riders, c)
 			}
 		}
@@ -361,6 +366,7 @@ func (s *Entities) unload(e *entity.Entity) *nbt.Compound {
 	}
 	var c *nbt.Compound
 	if !Fleeting(e) && !carried(e) {
+		*saved = append(*saved, e)
 		if c = s.Save(e); len(riders) > 0 {
 			list := nbt.NewList(nbt.CompoundKind)
 			for _, x := range slices.AppendSeq(riders, compounds(first(c.List(passengers)))) {

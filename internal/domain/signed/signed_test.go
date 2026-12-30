@@ -91,6 +91,16 @@ func TestChain(t *testing.T) {
 	}
 }
 
+func TestLate(t *testing.T) {
+	const minute = 60_000
+	m := &Message{Time: 10 * minute}
+	for now, late := range map[int64]bool{0: false, 15 * minute: false, 15*minute + 1: true} {
+		if m.Late(now) != late {
+			t.Errorf("late at %d: %v", now, !late)
+		}
+	}
+}
+
 func some(n int) (list []*Signature) {
 	for range n {
 		s := new(Signature)

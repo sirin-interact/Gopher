@@ -464,7 +464,7 @@ func TestVillagersLeaveTheirBeds(t *testing.T) {
 		r.must("time set midnight")
 		r.must(fmt.Sprintf("setblock %d %d %d minecraft:red_bed[part=foot,facing=east,occupied=true] strict", foot.X, foot.Y, foot.Z))
 		r.must(fmt.Sprintf("setblock %d %d %d minecraft:red_bed[part=head,facing=east,occupied=true] strict", head.X, head.Y, head.Z))
-		r.must(fmt.Sprintf("summon minecraft:villager %d.5 %d.5625 %d.5 {sleeping_pos:[I;%d,%d,%d],Silent:1b}", head.X, head.Y, head.Z, head.X, head.Y, head.Z))
+		r.must(fmt.Sprintf("summon minecraft:villager %d %d.5625 %d {sleeping_pos:[I;%d,%d,%d],Silent:1b}", head.X, head.Y, head.Z, head.X, head.Y, head.Z))
 		a.settle()
 		taken := func() string {
 			used, _ := r.blockName(head, "occupied")

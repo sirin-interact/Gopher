@@ -32,6 +32,7 @@ type plugins struct {
 	watches bool   // from the first packet
 	vouches []byte // for everybody who says his name
 	paused  sync.Mutex
+	parting sync.Mutex  // held while the handlers take their time to go
 	left    atomic.Bool // somebody, so the handlers are gone
 
 	mu         sync.Mutex
@@ -83,6 +84,8 @@ func (p *plugins) run() {
 			}
 			p.send(r.method, r.connection, r.body)
 		case ring.PacketClose:
+			p.parting.Lock()
+			p.parting.Unlock()
 			p.left.Store(true)
 			p.send(ring.PacketClose, r.connection, nil)
 		}
@@ -275,6 +278,43 @@ func TestHandlersGoFirst(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestHandlersStay: a client that goes while plugins hear of its end takes no handlers away under their hands.
+func TestHandlersStay(t *testing.T) {
+	n, d, p := withPlugins(t, options(t, false), true)
+	c, i := connect(t, n, d, false)
+	eventually(t, "player", func() bool { return p.player() != 0 })
+	release, gone := i.link.(port.Steady).Keep()
+	if release == nil || gone != nil {
+		t.Fatal("the handlers go before anybody has left")
+	}
+	c.conn.Close()
+	time.Sleep(200 * time.Millisecond)
+	if p.left.Load() {
+		t.Error("the handlers are gone too early")
+	}
+	release()
+	receive(t, i.closed, "the end")
+	eventually(t, "the end of the handlers", p.left.Load)
+
+	c, i = connect(t, n, d, false)
+	p.parting.Lock()
+	c.conn.Close()
+	eventually(t, "the end of the client", func() bool {
+		if release, gone = i.link.(port.Steady).Keep(); release != nil {
+			release()
+		}
+		return gone != nil
+	})
+	select {
+	case <-gone:
+		t.Error("the handlers are said to be gone too early")
+	default:
+	}
+	p.parting.Unlock()
+	receive(t, gone, "the end of the handlers")
+	receive(t, i.closed, "the end")
 }
 
 // TestPluginsLost: who has to leave because the plugins are gone hears why, however soon.

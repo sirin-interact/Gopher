@@ -280,7 +280,10 @@ func stateIn(im *world.Image, x, y, z int32) registry.State {
 }
 
 // mobs keeps the saved entities of each chunk as they are.
-type mobs struct{ leaves func(geom.ChunkPos) }
+type mobs struct {
+	leaves func(geom.ChunkPos)
+	stale  []geom.ChunkPos
+}
 
 type mobStore struct {
 	entity.Store
@@ -314,6 +317,13 @@ func (m *mobs) Unload(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 }
 
 func (m *mobs) Hold(*tick.Level, bool) {}
+
+func (m *mobs) Stale(f func(int16, geom.ChunkPos)) {
+	for _, p := range m.stale {
+		f(0, p)
+	}
+	m.stale = nil
+}
 
 // recorder is a listener that writes down what it hears.
 type recorder struct {

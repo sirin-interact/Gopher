@@ -35,7 +35,7 @@ func withUnsupported(known []setting, table *yaml.Node) []setting {
 // plainNode takes the marks of the tables away.
 func plainNode(n *yaml.Node) *yaml.Node {
 	clean := *n
-	if clean.Tag == whole || clean.Tag == together {
+	if clean.Tag == whole {
 		clean.Tag = ""
 	}
 	if clean.Kind == yaml.ScalarNode {

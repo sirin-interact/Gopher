@@ -279,6 +279,8 @@ func (h herds) Unload(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 
 func (h herds) Hold(*tick.Level, bool) {}
 
+func (h herds) Stale(func(int16, geom.ChunkPos)) {}
+
 // masonry changes blocks and asks the plugins about the neighbours, as far as the tests need it.
 type masonry struct {
 	r      *rig

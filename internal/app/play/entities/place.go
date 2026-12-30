@@ -224,6 +224,9 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		e.ID, e.Seen = s.NewID(), false
 		s.reserve(e)
 		e.Meta, e.Tags = slices.Clone(e.Meta), slices.Clone(e.Tags)
+		if f, ok := e.Filed.(*filed); ok {
+			f.who = e
+		}
 	}
 	s.setPlace(e, to.Pos, to.Rot)
 	s.enterAs(e, was, to.Level)

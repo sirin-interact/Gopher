@@ -109,6 +109,49 @@ func TestPlayers(t *testing.T) {
 	})
 }
 
+func TestPlayerNumbersInRequestOrder(t *testing.T) {
+	r := newRig(t)
+	alice, bob := r.join("Alice"), r.join("Bob")
+	r.do(func() {
+		core := r.api.Core()
+		p := r.people[entity.ID(bob.id)].body
+		p.Keys, p.Held, p.Health, p.Food.Level = 93, 3, 8.75, 12
+		ids := []int32{bob.id, -1, alice.id, bob.id}
+		for range 2 {
+			rows, err := core.ServerPlayerNumbers(ids)
+			if err != nil || len(rows) != len(ids) {
+				t.Fatalf("read %d players: %v", len(rows), err)
+			}
+			for i, row := range rows {
+				if row.ID != ids[i] {
+					t.Fatalf("row %d: got %d, want %d", i, row.ID, ids[i])
+				}
+				if row.ID < 0 {
+					continue
+				}
+				for n, got := range map[Num]float64{
+					NumFlags: float64(row.Flags), NumHealth: float64(row.Health), NumFood: float64(row.Food),
+					NumMode: float64(row.Mode), NumHeldSlot: float64(row.Held), NumInputKeys: float64(row.Keys),
+					NumAttackCooldown: float64(row.Cooldown),
+				} {
+					want, err := core.EntityGetNumber(row.ID, uint16(n))
+					if err != nil || got != want {
+						t.Errorf("row %d number %d: got %v, want %v, %v", i, n, got, want, err)
+					}
+				}
+			}
+			p.Abilities.Flying = !p.Abilities.Flying
+			p.Food.Level++
+		}
+		rows, err := core.ServerPlayerNumbers(make([]int32, 128))
+		if err != nil || len(rows) != 128 {
+			t.Errorf("full batch: %d, %v", len(rows), err)
+		}
+		_, err = core.ServerPlayerNumbers(make([]int32, 129))
+		r.wantErr("too many players", err, ErrArgument)
+	})
+}
+
 func TestPlayerInputIsReadOnly(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")

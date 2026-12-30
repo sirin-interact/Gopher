@@ -198,8 +198,12 @@ type Entities struct {
 	rooms     []*room          // by level index
 	byName    map[key.Key]*room
 	players   []*Player
-	leaving   []entity.ID    // riders about whom the listener is asked
-	going     []departure    // of whom the listener hears right now
+	leaving   []entity.ID // riders about whom the listener is asked
+	going     []departure // of whom the listener hears right now
+	files     map[lot][]*filed
+	filings   uint64
+	adrift    []*filed       // in no file, although they have been in one
+	stale     []lot          // chunks whose files are older than those that others have been saved to
 	hears     Frequent       // events somebody waits for
 	protected *entity.Entity // the last one that the listener let nobody hurt
 	byBody    map[entity.ID]*Player
@@ -278,7 +282,7 @@ func New(env Env) (*Entities, error) {
 	}
 	s := &Entities{
 		Types: types, env: env, data: env.Data, shapes: entity.NewShapes(env.Data), terrain: path.NewTerrain(env.Data),
-		byName: map[key.Key]*room{}, byBody: map[entity.ID]*Player{}, turns: 1, rand: rand.New(rand.NewPCG(env.Seed, 0)),
+		byName: map[key.Key]*room{}, byBody: map[entity.ID]*Player{}, files: map[lot][]*filed{}, turns: 1, rand: rand.New(rand.NewPCG(env.Seed, 0)),
 	}
 	if env.Listener == nil {
 		s.env.Listener = Quiet{}

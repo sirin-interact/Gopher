@@ -138,6 +138,10 @@ public final class Handles {
         return handle;
     }
 
+    public static Object entityBehind(Object server, Object official) {
+        return official == null ? null : entityOf(official);
+    }
+
     /** Runs work on the server thread like the official server: at once when this is it, otherwise in the next tick. */
     @SuppressWarnings("unchecked")
     public static void execute(Object server, Runnable work) {

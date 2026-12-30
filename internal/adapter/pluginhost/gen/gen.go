@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x32e886c360a9adac
+const Schema uint64 = 0x740b9295c9c001ab
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -469,6 +469,29 @@ func writeInventoryChanges(res *msg.Writer, v plugapi.InventoryChanges) {
 func readInventoryChanges(args *msg.Reader) (v plugapi.InventoryChanges) {
 	v.Revision = args.I64()
 	v.Slots = args.I64()
+	return v
+}
+
+func writePlayerNumbers(res *msg.Writer, v plugapi.PlayerNumbers) {
+	res.I32(v.ID)
+	res.U32(v.Flags)
+	res.F32(v.Health)
+	res.I32(v.Food)
+	res.U8(v.Mode)
+	res.U8(v.Held)
+	res.U8(v.Keys)
+	res.F32(v.Cooldown)
+}
+
+func readPlayerNumbers(args *msg.Reader) (v plugapi.PlayerNumbers) {
+	v.ID = args.I32()
+	v.Flags = args.U32()
+	v.Health = args.F32()
+	v.Food = args.I32()
+	v.Mode = args.U8()
+	v.Held = args.U8()
+	v.Keys = args.U8()
+	v.Cooldown = args.F32()
 	return v
 }
 
@@ -1102,6 +1125,7 @@ var ops = [962]Op{
 	125: {Name: "inv.get", Thread: Sync, Oneway: false, run: opInvGet},
 	126: {Name: "inv.all", Thread: Sync, Oneway: false, run: opInvAll},
 	127: {Name: "inv.info", Thread: Sync, Oneway: false, run: opInvInfo},
+	128: {Name: "server.playerNumbers", Thread: Sync, Oneway: false, run: opServerPlayerNumbers},
 	200: {Name: "block.set", Thread: Main, Oneway: false, run: opBlockSet},
 	201: {Name: "block.setMany", Thread: Main, Oneway: false, run: opBlockSetMany},
 	202: {Name: "block.setEntity", Thread: Main, Oneway: false, run: opBlockSetEntity},
@@ -1656,6 +1680,20 @@ func opInvInfo(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	writeInvInfo(res, ret)
+	return nil
+}
+
+func opServerPlayerNumbers(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	ids := readList(args, 4, (*msg.Reader).I32)
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerPlayerNumbers(ids)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writePlayerNumbers)
 	return nil
 }
 
@@ -5031,7 +5069,7 @@ func (c Client) Turn() error {
 	return c.T.End(args)
 }
 
-var events = [553]Event{
+var events = [579]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -5304,6 +5342,15 @@ var events = [553]Event{
 	545: {Name: "AgeLock", Async: false, write: eventAgeLock, read: answerAgeLock},
 	546: {Name: "PlayerLures", Async: false, write: eventPlayerLures, read: answerPlayerLures},
 	529: {Name: "DragonPhase", Async: false, write: eventDragonPhase, read: answerDragonPhase},
+	570: {Name: "EndermanEscapes", Async: false, write: eventEndermanEscapes, read: answerEndermanEscapes},
+	571: {Name: "TurtleGoes", Async: false, write: eventTurtleGoes, read: answerTurtleGoes},
+	572: {Name: "TurtleDigs", Async: false, write: eventTurtleDigs, read: answerTurtleDigs},
+	573: {Name: "TurtleLays", Async: false, write: eventTurtleLays, read: answerTurtleLays},
+	574: {Name: "WitchPotion", Async: false, write: eventWitchPotion, read: answerWitchPotion},
+	575: {Name: "FishPuffs", Async: false, write: eventFishPuffs, read: answerFishPuffs},
+	576: {Name: "DragonSpits", Async: false, write: eventDragonSpits, read: answerDragonSpits},
+	577: {Name: "DragonBallHits", Async: false, write: eventDragonBallHits, read: answerDragonBallHits},
+	578: {Name: "DragonBreathes", Async: false, write: eventDragonBreathes, read: answerDragonBreathes},
 	530: {Name: "RaidCalled", Async: false, write: eventRaidCalled, read: answerRaidCalled},
 	531: {Name: "RaidWave", Async: false, write: eventRaidWave, read: answerRaidWave},
 	532: {Name: "RaidDecided", Async: false, write: eventRaidDecided, read: answerRaidDecided},
@@ -11750,6 +11797,166 @@ func answerDragonPhase(args *msg.Reader, ev event.Event) error {
 	}
 	e.Cancelled = changed>>31 != 0
 	return err
+}
+
+func eventEndermanEscapes(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.EndermanEscapes)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.U8(e.From)
+	return true
+}
+
+func answerEndermanEscapes(args *msg.Reader, ev event.Event) error {
+	ev.(*event.EndermanEscapes).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventTurtleGoes(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.TurtleGoes)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	return true
+}
+
+func answerTurtleGoes(args *msg.Reader, ev event.Event) error {
+	ev.(*event.TurtleGoes).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventTurtleDigs(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.TurtleDigs)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.W)
+	res.Pos(e.Block)
+	return true
+}
+
+func answerTurtleDigs(args *msg.Reader, ev event.Event) error {
+	ev.(*event.TurtleDigs).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventTurtleLays(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.TurtleLays)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.I32(e.Eggs)
+	return true
+}
+
+func answerTurtleLays(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.TurtleLays)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Eggs = args.I32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventWitchPotion(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.WitchPotion)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.U8(e.What)
+	res.I32(e.Target)
+	res.Item(e.It)
+	return true
+}
+
+func answerWitchPotion(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.WitchPotion)
+	next := *e
+	if changed&0x1 != 0 {
+		next.It = args.Item()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventFishPuffs(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.FishPuffs)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Size)
+	return true
+}
+
+func answerFishPuffs(args *msg.Reader, ev event.Event) error {
+	ev.(*event.FishPuffs).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventDragonSpits(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.DragonSpits)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Ball)
+	return true
+}
+
+func answerDragonSpits(args *msg.Reader, ev event.Event) error {
+	ev.(*event.DragonSpits).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventDragonBallHits(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.DragonBallHits)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Cloud)
+	writeList(res, e.Near, (*msg.Writer).I32)
+	return true
+}
+
+func answerDragonBallHits(args *msg.Reader, ev event.Event) error {
+	ev.(*event.DragonBallHits).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventDragonBreathes(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.DragonBreathes)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Cloud)
+	return true
+}
+
+func answerDragonBreathes(args *msg.Reader, ev event.Event) error {
+	ev.(*event.DragonBreathes).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
 }
 
 func eventRaidCalled(res *msg.Writer, ev event.Event) bool {
