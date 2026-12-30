@@ -13,6 +13,9 @@ type Pain struct {
 	At         *geom.Vec3
 	Amount     float32
 	Fallen     float32
+
+	cause *entity.Entity // who or what is to blame, also when it is gone
+	from  string         // what it fell from, see fallsFrom
 }
 
 // fight holds the hits since the last pause.
@@ -35,8 +38,8 @@ func (f *fight) over(now int32) bool {
 	return now-f.last > painPause
 }
 
-func (l *Living) record(e *entity.Entity, src *Source, amount float32) {
-	p := Pain{Type: src.Type, At: src.At, Amount: amount, Fallen: float32(l.Fallen)}
+func (s *Entities) record(e *entity.Entity, l *Living, src *Source, amount float32) {
+	p := Pain{Type: src.Type, At: src.At, Amount: amount, Fallen: float32(l.Fallen), cause: s.causeOf(src), from: s.fallsFrom(e, l)}
 	if src.By != nil {
 		p.By = src.By.ID
 	}
@@ -89,6 +92,9 @@ func (s *Entities) Remember(e *entity.Entity, pains []Pain) {
 	}
 	l.fight = &fight{last: l.LastHit()}
 	for _, p := range pains {
-		l.suffer(e, p, LivingOf(s.roomOf(e).ents.ByID(p.By)) != nil)
+		if p.cause = s.roomOf(e).ents.ByID(p.By); p.cause == nil {
+			p.cause = s.causeOf(&Source{Direct: s.roomOf(e).ents.ByID(p.Direct)})
+		}
+		l.suffer(e, p, LivingOf(p.cause) != nil)
 	}
 }

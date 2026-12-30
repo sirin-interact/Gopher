@@ -4,6 +4,7 @@ import (
 	"cmp"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -29,8 +30,15 @@ const (
 	gustPush    = float32(1.22)
 )
 
+// ownerless is what the shots of nobody deal out instead.
+var ownerless = map[key.Key]key.Key{"minecraft:fireball": "minecraft:unattributed_fireball", "minecraft:wither_skull": magic}
+
 func (s *Entities) ballHurts(e *entity.Entity, x *Projectile, victim *entity.Entity, points float32) bool {
-	return s.Hurt(victim, Source{Type: s.Damage(x.flight.harm).Type, By: s.shooterOf(e, x), Direct: e}, points)
+	src := Source{Type: s.Damage(x.flight.harm).Type, By: s.shooterOf(e, x), Direct: e}
+	if other, ok := ownerless[x.flight.harm]; ok && src.By == nil {
+		src.Type = s.Damage(other).Type
+	}
+	return s.Hurt(victim, src, points)
 }
 
 // Griefs reports whether a shot may change blocks. What a mob has shot may only do so under a rule. For all that is no shot, also for

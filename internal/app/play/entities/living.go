@@ -48,9 +48,9 @@ type Living struct {
 	blamedAt int32
 	hurtBy   entity.UUID // who hurt it last, also by accident
 	hurtAt   int32
-	fellFrom float64 // deepest fall that hurt since the last pause
+	clung    cling // what it might fall from
+	dropped  drop  // the fall of a mob whose damage is on its way
 	fight    *fight
-	lastPain int32
 	leaving  bool  // while the listener hears of its death
 	hissed   int32 // when a flame on it went out last
 	scared   int32 // age until which it runs from what hurt it
@@ -75,7 +75,6 @@ const (
 	breath      = 4 // air that comes back per tick
 	drownsAt    = -20
 	drownDamage = 2
-	painMemory  = 300
 	voidDepth   = 64
 	voidDamage  = 4
 	lavaDamage  = 4
@@ -87,7 +86,6 @@ const (
 	soundReach  = 16
 	wallMargin  = 1e-6
 	eyeWidth    = float32(0.8)
-	highDrop    = 5 // blocks from which on a deadly fall is told as one
 )
 
 func (l *Living) Dead() bool { return l.Health <= 0 }
@@ -174,22 +172,10 @@ func (s *Entities) culprit(e *entity.Entity, l *Living) *entity.Entity {
 	if l.attacker == 0 || e.Age-l.blamedAt > blameTicks {
 		return nil
 	}
-	if by := s.roomOf(e).ents.ByID(l.attacker); alive(by) && by != e {
+	if by := s.roomOf(e).ents.ByID(l.attacker); alive(by) && by != e && !LivingOf(by).Dead() {
 		return by
 	}
 	return nil
-}
-
-// remember keeps what the message about a death needs to know.
-func (l *Living) remember(e *entity.Entity, h *hurt, src *Source, amount float32) {
-	l.record(e, src, amount)
-	if e.Age-l.lastPain > painMemory {
-		l.fellFrom = 0
-	}
-	l.lastPain = e.Age
-	if h.fall {
-		l.fellFrom = max(l.fellFrom, l.Fallen)
-	}
 }
 
 func (s *Entities) feet(e *entity.Entity, l *Living) entity.Stance {

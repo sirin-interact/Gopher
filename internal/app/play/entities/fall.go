@@ -44,11 +44,14 @@ func (s *Entities) fades(p *Player) bool {
 // fall follows a being that has moved by d, and hurts it when it lands.
 func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 	if p, ok := e.Logic.(*Player); ok && (p.Mode == Spectator || p.Abilities.Flying) {
-		l.Fallen = 0
+		l.Fallen, l.clung = 0, cling{}
 		return
 	}
 	if len(l.ailments) > 0 && (l.Effect(s.known.softFall) > 0 || l.Effect(s.known.lift) > 0) {
 		l.Fallen = 0
+		if s.clutches(r.Blocks, l, e.Body.Pos, l.fluids.Water > 0); e.Body.OnGround {
+			l.clung = cling{}
+		}
 		return
 	}
 	wet := l.fluids.Water > 0
@@ -61,6 +64,7 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 		l.Fallen -= d.Y
 		wet = wet || f.wet
 	}
+	s.clutches(r.Blocks, l, e.Body.Pos, wet)
 	if wet {
 		l.Fallen = 0
 	} else if l.fluids.Lava > 0 {
@@ -83,6 +87,9 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 	}
 	if e.Body.OnGround || d.Y > 0 {
 		l.Fallen = 0
+	}
+	if e.Body.OnGround {
+		l.clung = cling{}
 	}
 }
 

@@ -70,12 +70,12 @@ func (x *Source) position() (geom.Vec3, bool) {
 
 // hurt is what there is to know about a damage type.
 type hurt struct {
-	message     string
-	sound       key.Key // of a player it hurts, "" for the usual one
-	exhaustion  float32
-	always      bool // depends on the difficulty whoever caused it
-	byMobs      bool // depends on the difficulty when a mob caused it
-	fallMessage bool
+	message    string
+	sound      key.Key // of a player it hurts, "" for the usual one
+	exhaustion float32
+	always     bool   // depends on the difficulty whoever caused it
+	byMobs     bool   // depends on the difficulty when a mob caused it
+	told       string // what kind of message tells of a death by it, "" for the usual one
 
 	fire, fall, drowning, freezing           bool
 	ignoresArmor, ignoresEffects             bool
@@ -108,8 +108,7 @@ func (s *Entities) readDamageTypes() {
 			h.exhaustion = float32(exhaustion)
 			scaling, _ := v.String("scaling")
 			h.always, h.byMobs = scaling == "always", scaling == "when_caused_by_living_non_player"
-			kind, _ := v.String("death_message_type")
-			h.fallMessage = kind == "fall_variants"
+			h.told, _ = v.String("death_message_type")
 			effects, _ := v.String("effects")
 			h.sound = painSounds[effects]
 		}
@@ -460,7 +459,7 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 		s.env.Count.Add(e, feat.Custom, "minecraft:damage_taken", tenths(left))
 		p.beginCombat(src.By)
 	}
-	l.remember(e, h, src, left)
+	s.record(e, l, src, left)
 	s.SetHealth(e, l.Health-left)
 }
 
@@ -600,7 +599,16 @@ func (s *Entities) commitDamage(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
 	if by := l.Ents.ByID(in.Other); alive(by) {
 		src.By = by
 	}
-	s.Hurt(l.Ents.ByID(in.Entity), src, float32(in.Amount))
+	e := l.Ents.ByID(in.Entity)
+	x := LivingOf(e)
+	if x == nil || x.dropped == (drop{}) || !s.hurtOf(src.Type).fall {
+		s.Hurt(e, src, float32(in.Amount))
+		return
+	}
+	now := drop{x.Fallen, x.clung}
+	x.Fallen, x.clung, x.dropped = x.dropped.fallen, x.dropped.clung, drop{}
+	s.Hurt(e, src, float32(in.Amount))
+	x.Fallen, x.clung = now.fallen, now.clung
 }
 
 // hurtLater is an intent to damage an entity. The damage type travels in the field for block states.
