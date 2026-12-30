@@ -1539,11 +1539,7 @@ func TestPigsFollowTheStick(t *testing.T) {
 		b.audience.near = nil
 		b.offers(p, e, "carrot", 1, false)
 		x, _ := last[*out.Sound](b.audience.near)
-		want := key.Key("minecraft:entity.generic.eat")
-		if b.locks[e.Type] != entity.NoSlot {
-			want = "minecraft:entity.pig.eat"
-		}
-		equal(t, "sound of a meal", x != nil && x.Name == want && x.ID != registry.None, true)
+		equal(t, "sound of a meal", x != nil && x.Name == "minecraft:entity.pig.eat" && x.ID != registry.None, b.locks[e.Type] != entity.NoSlot)
 	})
 }
 

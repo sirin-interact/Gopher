@@ -92,6 +92,9 @@ func chunkOf(p geom.Vec3) geom.ChunkPos {
 const badMove = "multiplayer.disconnect.invalid_player_movement"
 
 func (p *Player) move(m in.Move) {
+	if m.HasRot && m.Rot != p.body.Body.Rot || m.HasPos && m.Pos != p.body.Body.Pos {
+		p.active = p.s.now
+	}
 	w := &p.walk
 	if !finite(m.Pos.X, m.Pos.Y, m.Pos.Z, float64(m.Rot.Yaw), float64(m.Rot.Pitch)) {
 		p.fault(badMove)

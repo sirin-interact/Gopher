@@ -32,6 +32,7 @@ type Fox struct {
 	stuck  int32 // ticks with its head in the snow
 	wary   int32 // ticks until it sits down or sleeps again
 	rests  int32 // ticks that it still sits
+	turns  int32 // times that it looks elsewhere before it gets up
 	chewed int32
 	prize  entity.ID // that it fetches
 	spot   geom.BlockPos
@@ -89,7 +90,7 @@ func newFox(f *petFinds) *species {
 			foxPulls(0), petWhen(staysAfloat(0), func(t *thought) bool { return !foxDives(t) }), petWhen(panics(1, foxPanic), calm),
 			shunsPlayers(2, foxShy, foxFlightFar, foxFlight, foxShuns), petShuns(2, foxShyKin, foxFlightFar, foxFlight, &f.foxFears, foxFears),
 			foxPounces(3), foxStalks(4), heels(4, 1), fights(5, foxRun, foxFights), foxNaps(6), foxSeeksShade(6), breeds(7, 1),
-			petWhen(followsParent(8, 1.25), up), foxForages(9), foxFetches(10), foxRests(11), stroll(11, 1), watches(12, 6), glances(12),
+			petWhen(followsParent(8, 1.25), up), foxForages(9), foxFetches(10), foxRests(11), foxVisits(11, 1), stroll(11, 1), watches(12, 6), glances(12),
 		},
 		hunts: []goal{
 			foxDefends(1),
@@ -99,7 +100,7 @@ func newFox(f *petFinds) *species {
 		costs: path.Plain, act: foxLives, hit: foxBites, voice: "fox", loud: 1, calls: 120, worth: 1, diet: "minecraft:fox_food", grazes: true, breeds: true,
 		nature: func() nature { return &Fox{finds: f} },
 		hooks: hooks{
-			spawns: onBlocks("minecraft:foxes_spawnable_on"), born: foxBorn, bears: foxBears, wards: foxWards, wounded: foxWounded, sound: foxSound, light: true,
+			spawns: onBlocks("minecraft:foxes_spawnable_on"), born: foxBorn, bears: foxBears, wards: foxWards, wounded: foxWounded, sound: foxSound, light: true, even: true,
 		},
 	}
 	k.costs[path.Thorns], k.costs[path.NearThorns] = 0, 0
@@ -107,6 +108,15 @@ func newFox(f *petFinds) *species {
 }
 
 func foxOf(m *Mob) *Fox { return m.Nature.(*Fox) }
+
+// unhurtBy reports whether a bush does not harm a type, which may appear in it then. Versions before 26.2 have no tags for that.
+func (s *Entities) unhurtBy(kind, block registry.ID) bool {
+	info := &s.data.Entities[kind]
+	if safe, ok := s.data.TagsOf(blocks)[info.Key+"_immune_to"]; ok {
+		return contains(safe, block)
+	}
+	return info.Class == "Fox"
+}
 
 func (x *Fox) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 	for name, bit := range foxSaved {

@@ -108,7 +108,7 @@ func nautilusLike(voice string, charge float64, prey *[]registry.ID) *species {
 			nautilusActs(t)
 		},
 		hooks: hooks{
-			roams: swims, cruise: nautilusCruise, moves: nautilusMoves, uses: nautilusUses, sound: nautilusSound(voice), clings: true,
+			roams: swims, cruise: nautilusCruise, moves: nautilusMoves, uses: nautilusUses, sound: nautilusSound(voice), shrill: voice == "nautilus", clings: true,
 			balks:  func(_ *Entities, _ *entity.Entity, m *Mob) bool { return m.mind.target != 0 },
 			spares: func(t *thought, _ *entity.Entity) bool { return t.m.Baby() || t.m.Nature.(*Nautilus).owned() },
 			wears:  func(m *Mob, slot uint8) bool { return nautilusGears(m) && (slot == Saddle || slot == BodyArmor) },

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -136,4 +137,26 @@ func (h *haunt) covers(r *room, name string, start geom.ChunkPos, whole bool, at
 // inPiece reports whether a block is in a box of the first and last blocks that belong to it.
 func inPiece(at geom.BlockPos, box []int32, margin int32) bool {
 	return at.X >= box[0]-margin && at.X <= box[3]+margin && at.Y >= box[1]-margin && at.Y <= box[4]+margin && at.Z >= box[2]-margin && at.Z <= box[5]+margin
+}
+
+// within reports whether a block is in a piece of one of some structures.
+func (s *Entities) within(l *tick.Level, at geom.BlockPos, some []registry.ID) bool {
+	c := l.Blocks.Column(at.Chunk())
+	if c == nil {
+		return false
+	}
+	saved, _ := c.Extra.Compound("structures")
+	near, _ := saved.Compound("References")
+	for name, v := range near.All() {
+		if !slices.Contains(some, s.data.ID(structures, canonical(name))) {
+			continue
+		}
+		starts, _ := v.([]int64)
+		for _, start := range starts {
+			if (&haunt{}).covers(s.rooms[l.Index], name, geom.ChunkPos{X: int32(start), Z: int32(start >> 32)}, false, at) {
+				return true
+			}
+		}
+	}
+	return false
 }

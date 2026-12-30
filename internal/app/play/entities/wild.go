@@ -8,7 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
-// Wild is what beings of the wild need from the rest of the server. Each may be nil. Workers call Clock at the same time.
+// Wild is what beings of the wild need from the rest of the server. Each may be nil. Workers call Clock and Sea at the same time.
 type Wild struct {
 	Clock  func(*tick.Level) int64                                // age of the world in ticks
 	Rested func(*Player) int64                                    // ticks since a player slept

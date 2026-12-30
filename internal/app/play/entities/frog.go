@@ -52,7 +52,7 @@ func newFrog(x *shoreline) *species {
 	k.costs[path.Water], k.costs[path.NearWater], k.costs[path.Trapdoor] = frogWater, 0, -1
 	k.gills, k.act, k.nature = true, frogLives, func() nature { return &Frog{frogLeap: frogLeap{rests: frogFirst}} }
 	k.hooks = hooks{
-		roams: wades, cruise: frogCruise, spawns: onBlocks("minecraft:frogs_spawnable_on"), sound: frogSound,
+		roams: wades, cruise: frogCruise, spawns: onBlocks("minecraft:frogs_spawnable_on"), sound: frogSound, even: true,
 		begets: frogBegets, bears: frogBears, wards: frogWards,
 	}
 	return k
@@ -88,8 +88,11 @@ func (x *Frog) save(_ *Entities, c *nbt.Compound) {
 func (*Frog) show(*Entities, *entity.Entity) {}
 
 func frogSound(_ *Mob, sound string) (key.Key, float32, float32) {
-	if sound == "swim" || sound == "splash" {
+	switch sound {
+	case "swim", "splash":
 		return key.Key("minecraft:entity.generic." + sound), 1, 1
+	case "eat":
+		return "minecraft:entity.frog.eat", frogLoud, 1
 	}
 	return key.Key("minecraft:entity.frog." + sound), 1, 1
 }
@@ -228,7 +231,8 @@ func frogBegets(s *Entities, a, b *entity.Entity) registry.ID {
 // frogBears gives a frog out of an egg the look of its biome. There are no small ones.
 func frogBears(s *Entities, child, a, _ *entity.Entity) {
 	s.SetGrowth(child, 0)
-	s.pickBreed(child.Type, s.roomOf(a).Biome(blockAt(a.Body.Pos)), child.Extra)
+	r, at := s.roomOf(a), blockAt(a.Body.Pos)
+	s.pickBreed(child.Type, r.Biome(at), r.Level, at, child.Extra)
 }
 
 // frogSpot reports whether spawn can float in a block: there is air above water, with more water beside that.

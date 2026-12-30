@@ -260,7 +260,7 @@ func TestFarmOfEveryVersion(t *testing.T) {
 		for name, sounds := range map[string][]string{
 			"rabbit": nil, "goat": {"eat", "milk", "long_jump", "prepare_ram", "ram_impact"},
 			"armadillo":  {"eat", "roll", "land", "peek", "unroll_start", "unroll_finish", "scute_drop", "brush", "hurt_reduced"},
-			"polar_bear": {"warning", "ambient_baby"}, "mooshroom": {"eat"},
+			"polar_bear": {"warning", "ambient_baby"}, "mooshroom": nil,
 			"panda":   {"eat", "bite", "pre_sneeze", "sneeze", "cant_breed", "aggressive_ambient", "worried_ambient"},
 			"sniffer": {"eat", "scenting", "sniffing", "searching", "digging_stop", "happy", "drop_seed"},
 		} {

@@ -261,7 +261,8 @@ func addServerbound(t *Table) {
 func moved(d *Decoder, m in.Move) in.Message {
 	flags := d.U8()
 	m.OnGround, m.Bumped = flags&1 != 0, flags&2 != 0
-	return m
+	d.move = m
+	return &d.move
 }
 
 // useEntity ignores clicks without a place: clients of 1.21.11 send them right behind the same click with its place.

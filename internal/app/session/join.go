@@ -109,6 +109,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	}
 	s.players = append(s.players, p)
 	s.byBody[p.body.ID], s.byID[p.profile.ID] = p, p
+	p.trackLatency(int32(p.body.ID))
 	s.list()
 
 	login := s.opt.Worlds.Login(p.level)
@@ -302,6 +303,7 @@ func (p *Player) remove() {
 	s.opt.Game.Leave(p.body)
 	s.opt.Publisher.Remove(p.viewer)
 	s.players = slices.DeleteFunc(s.players, func(o *Player) bool { return o == p })
+	p.trackLatency(0)
 	delete(s.byBody, p.body.ID)
 	delete(s.byID, p.profile.ID)
 	s.list()

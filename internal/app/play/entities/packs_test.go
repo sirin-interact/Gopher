@@ -143,7 +143,7 @@ func TestAnimalsOfEveryVersion(t *testing.T) {
 				t.Errorf("sheared %v", items)
 			}
 			hen, m := b.put("chicken", 3.5, 64, 0.5)
-			b.pickBreed(hen.Type, registry.None, hen.Extra)
+			b.pickBreed(hen.Type, registry.None, b.level, geom.BlockPos{}, hen.Extra)
 			m.Nature.(*Chicken).Egg = 1
 			b.pass(3)
 			if items, _ := b.things(); items["minecraft:egg"]+items["minecraft:brown_egg"]+items["minecraft:blue_egg"] != 1 {
@@ -151,7 +151,7 @@ func TestAnimalsOfEveryVersion(t *testing.T) {
 			}
 			for biome, want := range map[key.Key]string{"minecraft:plains": "minecraft:temperate", "minecraft:snowy_plains": "minecraft:cold", "minecraft:desert": "minecraft:warm"} {
 				c := nbt.NewCompound()
-				b.pickBreed(b.Types.ID("minecraft:cow"), b.data.ID(biomes, biome), c)
+				b.pickBreed(b.Types.ID("minecraft:cow"), b.data.ID(biomes, biome), b.level, geom.BlockPos{}, c)
 				if got, _ := c.String("variant"); got != want {
 					t.Errorf("a cow in %s is %s", biome, got)
 				}
