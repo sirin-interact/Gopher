@@ -47,6 +47,7 @@ type Living struct {
 	fellFrom float64 // deepest fall that hurt since the last pause
 	fight    *fight
 	lastPain int32
+	leaving  bool  // while the listener hears of its death
 	hissed   int32 // when a flame on it went out last
 	scared   int32 // age until which it runs from what hurt it
 }
@@ -86,6 +87,9 @@ const (
 )
 
 func (l *Living) Dead() bool { return l.Health <= 0 }
+
+// Final says whether nobody can bring it back to life any more. While the listener hears of the death, it still can.
+func (l *Living) Final() bool { return l.Dead() && !l.leaving }
 
 func newLiving(d *registry.Data, kind registry.ID) Living {
 	return Living{Attributes: Attributes{data: d, kind: &d.Entities[kind]}, Air: fullAir}
@@ -342,7 +346,10 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		s.leave(e, m, src, &d)
 	}
 	d.Cry, d.Health = s.lastCry(e), l.Value(s.known.maxHealth)
-	if !s.env.Listener.Dying(e, &d) {
+	l.leaving = true
+	dies := s.env.Listener.Dying(e, &d)
+	l.leaving = false
+	if !dies {
 		if alive(e) && l.Dead() {
 			s.SetHealth(e, float32(min(d.Health, l.Value(s.known.maxHealth))))
 		}
