@@ -521,5 +521,11 @@ func (s *Entities) dispenseStand(d Dispenser, front geom.BlockPos) bool {
 		return false
 	}
 	e.Dim = d.Level.Dim.Key
-	return s.appear(e, d.Level, "DISPENSER")
+	if !s.appear(e, d.Level, "DISPENSER") {
+		return false
+	}
+	if s.has("minecraft:frostbite") {
+		s.sound(d.Level, e.Body.Pos, "minecraft:entity.armor_stand.place", sourceBlocks, 0.75, 0.8)
+	}
+	return true
 }

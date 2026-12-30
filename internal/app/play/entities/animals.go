@@ -265,7 +265,7 @@ func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 	if !s.env.Listener.Shearing(e, by) || !alive(e) || x.Sheared {
 		return false
 	}
-	s.play(e, "minecraft:entity.sheep.shear", 1, 1, true)
+	s.clipped(e, by, "minecraft:entity.sheep.shear")
 	s.noise(e, noise.Shear)
 	x.Sheared = true
 	x.show(s, e)
@@ -279,6 +279,15 @@ func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 		s.shed(e, s.Level(e), up, geom.Vec3{X: spread(), Y: s.rand.Float64() * 0.05, Z: spread()}, st)
 	}
 	return true
+}
+
+// clipped is the sound of shears. That of a dispenser belongs to the blocks, and is heard for silent mobs, too.
+func (s *Entities) clipped(e *entity.Entity, by *Shears, name key.Key) {
+	if by.By == nil && by.Tool.Count > 0 {
+		s.sound(s.Level(e), e.Body.Pos, name, sourceBlocks, 1, 1)
+		return
+	}
+	s.play(e, name, 1, 1, true)
 }
 
 // Dye gives a sheep another color.

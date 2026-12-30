@@ -331,6 +331,7 @@ type Blocks struct {
 	small, large         registry.ID // particles of explosions
 	breath, storm        registry.ID // and of gusts
 	arrows, carts, boats []bool      // by entity type
+	brushFailed          bool        // a dispenser has tried in vain to brush since the start
 
 	diggers  map[entity.ID]*digger
 	turn     []entity.ID // buffer

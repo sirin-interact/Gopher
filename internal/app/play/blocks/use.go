@@ -222,11 +222,13 @@ func (l *level) muddy(at pos, by being, costs price) bool {
 	if !l.b.table.In(s, l.b.soaks) || l.b.known.mud == block.Air || !l.b.env.Listener.Touching(by, l.place(at, s), l.b.known.mud) || l.get(at) != s || !costs.paid() {
 		return false
 	}
-	top := block.Middle(at)
-	top.Y += 0.5
-	l.smoke(top, "splash", 5, 0.25, 1)
-	l.sound(at, l.b.sounds.Splash, 1, 1, 0)
-	l.sound(at, l.b.sounds.BottleEmpty, 1, 1, 0)
+	if by != nil {
+		top := block.Middle(at)
+		top.Y += 0.5
+		l.smoke(top, "splash", 5, 0.25, 1)
+		l.sound(at, l.b.sounds.Splash, 1, 1, 0)
+		l.sound(at, l.b.sounds.BottleEmpty, 1, 1, 0)
+	}
 	l.noiseAt(noise.FluidPlace, at, by, 0)
 	l.set(at, l.b.known.mud, notify)
 	return true
@@ -724,13 +726,13 @@ func (l *level) pourInto(at pos, fluid state, own registry.ID, costs price) bool
 			return false
 		}
 	}
-	sound := l.b.sounds.BucketEmptyLava
+	sound, source := l.b.sounds.BucketEmptyLava, uint8(blockSounds)
 	if own != 0 {
-		sound = own
+		sound, source = own, neutralSounds
 	} else if wet {
 		sound = l.b.sounds.BucketEmpty
 	}
-	l.sound(at, sound, 1, 1, 0)
+	l.soundFrom(source, block.Middle(at), sound, 1, 1, 0)
 	l.noiseAt(noise.FluidPlace, at, l.b.deed.by, 0)
 	return true
 }
