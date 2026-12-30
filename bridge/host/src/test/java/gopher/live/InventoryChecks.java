@@ -124,6 +124,41 @@ final class InventoryChecks {
         }
     }
 
+    /** Plugins that use server internals change the stacks themselves, and look at them through the API right after. */
+    public static void whatPluginsChangeInPlaceIsReadAgain() {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        PlayerInventory inventory = alice.getInventory();
+        inventory.setItem(8, stones(2));
+        gopher.link.TestRegion.inventoryRevision(Live.region(), id, 17);
+        try {
+            same(stones(2), inventory.getItem(8));
+            Lent.lender(new Lent.Lender() {
+                private boolean changed = true;
+
+                @Override
+                public void hurry() {
+                    if (changed) {
+                        changed = false;
+                        inventory.setItem(8, stones(5));
+                        gopher.link.TestRegion.inventoryRevision(Live.region(), id, 18);
+                    }
+                }
+
+                @Override
+                public void collect(boolean isLast) {}
+
+                @Override
+                public void changed() {}
+            });
+            same(stones(5), inventory.getItem(8));
+        } finally {
+            Lent.lender(null);
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, -1);
+            inventory.clear();
+        }
+    }
+
     /** Plugins that are older than windows with changing titles write into the container. */
     @SuppressWarnings("deprecation")
     public static void titlesCanBeWrittenIntoTheContainer() throws ReflectiveOperationException {
