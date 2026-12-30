@@ -277,6 +277,7 @@ type PlayerReports struct {
 	Latency   func(id, millis int32)
 	World     func(id, level int32)
 	Inventory func(id, revision int32)
+	Input     func(id, keys int32)
 }
 
 type Boot struct {

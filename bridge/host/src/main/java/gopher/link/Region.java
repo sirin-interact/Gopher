@@ -103,6 +103,11 @@ public final class Region {
         return playerValue(Layout.OFF_INVENTORIES, id);
     }
 
+    /** The keys held by this player, or -1 if the row is missing or was reused. */
+    public int playerInput(int id) {
+        return playerValue(Layout.OFF_INPUTS, id);
+    }
+
     private int playerValue(long base, int id) {
         if (id <= 0) {
             return -1;

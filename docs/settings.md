@@ -20,13 +20,13 @@ Files of forks, such as `purpur.yml` or `pufferfish.yml`, are not read. The log 
 
 ## Settings that differ from Paper
 
-At each start the log names the settings that you have changed and that do nothing here:
+Nearly all settings of `bukkit.yml`, `spigot.yml` and the files of Paper that change the game have their effect, and what differs is below. In `server.properties` three do nothing: `enable-jmx-monitoring`, because the server does not run in Java (`/mspt` and `/gopher report` show how long ticks take), and `text-filtering-config` and `text-filtering-version`, which belong to the chat filter of Realms. The log names them if you have changed them:
 
 ```
-[12:00:00 WARN]: These changed settings have no effect in Gopher: misc.below-zero-generation-in-existing-chunks in config/paper-global.yml; environment.fix-missing-tree-snow in config/paper-world-defaults.yml
+[12:00:00 WARN]: These changed settings have no effect in Gopher: enable-jmx-monitoring in server.properties
 ```
 
-What is not in this line works, with one exception. Settings that only tune the inside of Paper pass without a word, because Gopher is built differently. These are the ones that people ask about:
+Settings that only tune the inside of Paper pass without a word, because Gopher is built differently. These are the ones that people ask about:
 
 | Setting | In Gopher |
 |---|---|
@@ -46,12 +46,13 @@ Other differences:
 - `misc.redstone-implementation`: `ALTERNATE_CURRENT` and `EIGENCRAFT` are the same here. A whole net of redstone wire changes at once, and each block around it hears of that once. Machines that depend on the order of updates may behave differently.
 - `entities.tracking-range-y`: a group that says `default` has no limit up and down.
 - `environment.generate-flat-bedrock` counts for land that Minecraft's generator makes. What was bedrock above the lowest layer or below the roof becomes deepslate, in the nether netherrack.
-- `environment.locate-structures-outside-world-border`: when the nearest structure lies outside of the border, `/locate` and eyes of ender find none, also if there is one farther away inside.
+- `environment.locate-structures-outside-world-border`: when the nearest structure lies outside of the border, `/locate`, maps and eyes of ender find none, also if there is one farther away inside.
+- `environment.fix-missing-tree-snow` counts for new land of Minecraft's generator. Snow lies on all layers of leaves there and on the ground below them.
+- `misc.below-zero-generation-in-existing-chunks`: with `false`, chunks from before Minecraft 1.18 end at the height 0 as before. Chunks that have been converted already stay as they are.
+- `entities.spawning.iron-golems-can-spawn-in-air`: villagers then also call iron golems to places where the block below does not bear them, such as slabs.
 - `misc.catchup-ticks`: `default` stands for 1, so time that is lost in a slow tick is not made up for.
 - `-Xmx` is the memory of the plugins, see [memory](getting-started.md#memory).
 - `update-checker.enabled` decides whether Gopher looks for its own new releases, see [updates](files.md#updates).
-- `enable-jmx-monitoring` in `server.properties` does nothing, because the server does not run in Java. `/mspt` and `/gopher report` show how long ticks take.
-- `text-filtering-config` and `text-filtering-version` in `server.properties` do nothing. They belong to the chat filter of Realms.
 - `enforce-secure-profile` in `server.properties` counts only with `online-mode=true`, as in the game, so nobody behind a proxy has to sign the chat. `[Not Secure]` before a line of chat in the log says that no signature proves who has said it.
 - `allowed-connection-ids`, `enable-legacy-status` and `status-contact-details` in `server.properties` work since Minecraft 26.4, as in the game. With `allowed-connection-ids=front`, players enter `front@play.example.com` as the address. For everybody else the server seems to be offline, also for clients before 26.4.
 - `/reload` does not load plugins again. It would leave parts of the old ones behind, so restart the server. `/minecraft:reload` reads datapacks and settings.

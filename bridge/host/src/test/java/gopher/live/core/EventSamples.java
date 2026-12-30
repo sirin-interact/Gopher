@@ -72,7 +72,10 @@ public final class EventSamples {
             Map.entry("TurtleLays.id", "turtle"), Map.entry("WitchPotion.id", "witch"), Map.entry("FishPuffs.id", "pufferfish"),
             Map.entry("DragonSpits.id", "ender_dragon"), Map.entry("DragonSpits.ball", "dragon_fireball"),
             Map.entry("DragonBallHits.id", "dragon_fireball"), Map.entry("DragonBallHits.cloud", "area_effect_cloud"),
-            Map.entry("DragonBreathes.id", "ender_dragon"), Map.entry("DragonBreathes.cloud", "area_effect_cloud"));
+            Map.entry("DragonBreathes.id", "ender_dragon"), Map.entry("DragonBreathes.cloud", "area_effect_cloud"),
+            Map.entry("ElderAppears.id", "elder_guardian"), Map.entry("ShulkerSplits.id", "shulker"), Map.entry("ShulkerSplits.parent", "shulker"),
+            Map.entry("CubeSwallows.id", "sulfur_cube"), Map.entry("HookState.id", "fishing_bobber"), Map.entry("PetMourned.id", "wolf"),
+            Map.entry("BellReveals.id", "pillager"), Map.entry("GolemSorts.id", "copper_golem"));
     /** Entities that change what an event is about, and are missing here. */
     private static final Set<String> NOBODY = Set.of("EntityPickupItem.arrow", "ItemWear.orb", "BlockDispense.onto");
     /** Events of several kinds are tried once for each that can be forbidden. */

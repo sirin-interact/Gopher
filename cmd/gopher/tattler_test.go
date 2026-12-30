@@ -21,6 +21,14 @@ func TestTattler(t *testing.T) {
 			x.potions()
 			x.puffs()
 			x.breath()
+			x.pandas()
+			x.bells()
+			x.families()
+			x.casts()
+			if version == newest() {
+				x.builds()
+				x.swallows()
+			}
 			if strings.Contains(x.output(), "wrong thread") || strings.Contains(x.output(), "Could not pass event") {
 				t.Error("an event did not work")
 			}
@@ -110,5 +118,104 @@ func (x *eavesdropper) breath() {
 	x.field()
 	x.order("summon minecraft:ender_dragon %d %d %d {DragonPhase:5}", x.spot.X, x.spot.Y, x.spot.Z)
 	x.hears("Heard EnderDragonFlameEvent areaeffectcloud=AREA_EFFECT_CLOUD entity=ENDER_DRAGON")
+	x.field()
+}
+
+func (x *eavesdropper) pandas() {
+	x.Helper()
+	x.refuses("EntityToggleSitEvent")
+	const eats = `{equipment:{mainhand:{id:"minecraft:bamboo",count:64}}}`
+	x.summons("panda", 2, eats)
+	x.hears("Refused EntityToggleSitEvent entity=PANDA sittingstate=true")
+	x.allows("EntityToggleSitEvent")
+	x.field()
+	x.summons("panda", 2, eats)
+	x.hears("Heard EntityToggleSitEvent entity=PANDA sittingstate=true")
+	x.field()
+}
+
+func (x *eavesdropper) bells() {
+	x.Helper()
+	bell := x.at(2, 0, 2)
+	x.summons("pillager", 6, "{NoAI:1b}")
+	x.sets(bell, "minecraft:bell[attachment=floor]")
+	x.sets(x.at(2, 0, 3), "minecraft:redstone_block")
+	x.hears("Heard BellResonateEvent block=BELL resonatedentities=[PILLAGER]", "Heard BellRevealRaiderEvent block=BELL entity=PILLAGER")
+	x.tells("@e[type=pillager,nbt={active_effects:[{id:\"minecraft:glowing\"}]}]", "a pillager that a bell shows")
+	x.sets(x.at(2, 0, 3), "minecraft:air")
+	x.sets(bell, "minecraft:air")
+	x.field()
+}
+
+func (x *eavesdropper) families() {
+	x.Helper()
+	x.alters("EntityFertilizeEggEvent", "setExperience", "5")
+	for i := range 2 {
+		x.summons("turtle", float64(2*i+2), "{InLove:6000}")
+	}
+	x.hears("Changed EntityFertilizeEggEvent bredwith=nothing breeder=nothing entity=TURTLE experience=5 father=TURTLE mother=TURTLE")
+	x.tells("@e[type=turtle,nbt={has_egg:1b}]", "a turtle with eggs")
+	x.field()
+
+	x.alters("TameableDeathMessageEvent", "deathMessage", "Farewell")
+	x.summons("wolf", 2, "{NoAI:1b}")
+	x.order("data modify entity @e[type=wolf,limit=1] Owner set from entity Alice UUID")
+	x.order("kill @e[type=wolf]")
+	x.hears("Changed TameableDeathMessageEvent deathmessage=Farewell entity=WOLF")
+	x.alice.hears("Farewell")
+	x.field()
+
+	x.order(hurry)
+	x.summons("elder_guardian", 6, "{Invulnerable:1b}")
+	x.hears("Heard ElderGuardianAppearanceEvent affectedplayer=Alice entity=ELDER_GUARDIAN")
+	x.order("tick rate 20")
+	x.field()
+	x.order("effect clear Alice")
+	x.order("effect give Alice minecraft:resistance infinite 4 true")
+}
+
+func (x *eavesdropper) casts() {
+	x.Helper()
+	x.summons("cow", 4, "{NoAI:1b}")
+	x.holds("minecraft:fishing_rod", "")
+	x.alice.must("look at the cow", x.alice.Aim(geom.Vec3{X: float64(x.spot.X) + 4.5, Y: float64(x.spot.Y) + 1, Z: float64(x.spot.Z) + 0.5}, 0))
+	x.alice.must("cast", x.alice.Use())
+	x.hears("Heard FishHookStateChangeEvent entity=FISHING_BOBBER newhookstate=HOOKED_ENTITY")
+	x.field()
+}
+
+func (x *eavesdropper) builds() {
+	x.Helper()
+	low, head := x.at(3, 0, 0), x.at(3, 2, 0)
+	build := func() {
+		x.fills(low, x.at(3, 1, 0), "snow_block")
+		x.sets(head, "minecraft:carved_pumpkin")
+	}
+	x.refuses("EntityConstructEvent")
+	build()
+	const said = "EntityConstructEvent blocks=[CARVED_PUMPKIN, SNOW_BLOCK, SNOW_BLOCK] entity=SNOW_GOLEM"
+	x.hears("Refused " + said)
+	x.alice.seesBlock(head, "minecraft:carved_pumpkin")
+	x.allows("EntityConstructEvent")
+	x.sets(head, "minecraft:air")
+	build()
+	x.hears("Heard " + said)
+	x.alice.sees("minecraft:snow_golem")
+	x.field()
+
+	x.sets(low, "minecraft:chest")
+	x.summons("copper_golem", 1.5, `{equipment:{mainhand:{id:"minecraft:cobblestone",count:4}}}`)
+	x.hears("Heard ItemTransportingEntitySortEvent containerinventory=CHEST entity=COPPER_GOLEM itemstack=COBBLESTONEx4 result=DEFAULT")
+	x.sets(low, "minecraft:air")
+	x.field()
+}
+
+func (x *eavesdropper) swallows() {
+	x.Helper()
+	x.alters("SulfurCubeSwallowItemEvent", "setNewItem", "DIRT")
+	cube := x.summons("sulfur_cube", 1.5, "{NoAI:1b,Size:2}")
+	x.holds("minecraft:stone", " 5")
+	x.feeds(cube, "Changed SulfurCubeSwallowItemEvent entity=SULFUR_CUBE newitem=DIRTx1 olditem=AIRx0 player=Alice")
+	x.tells(`@e[type=sulfur_cube,nbt={equipment:{body:{id:"minecraft:dirt"}}}]`, "dirt in a cube")
 	x.field()
 }

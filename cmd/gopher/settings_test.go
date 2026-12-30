@@ -94,7 +94,7 @@ func (r *running) expelled(b bot, limit time.Duration, why string) {
 func TestSettingsOfPlayers(t *testing.T) { oldestAndNewest(t, testSettingsOfPlayers) }
 
 func testSettingsOfPlayers(t *testing.T, k *kit) {
-	dir := k.folder(t, "spawn-protection=5\nplayer-idle-timeout=1\nhide-online-players=true\nmax-world-size=40\ngamemode=creative\nenable-query=true\n")
+	dir := k.folder(t, "text-filtering-version=1\nspawn-protection=5\nplayer-idle-timeout=1\nhide-online-players=true\nmax-world-size=40\ngamemode=creative\nenable-query=true\n")
 	script, mark := "again.sh", filepath.Join(dir, "again")
 	content := "#!/bin/sh\necho again > again\n"
 	if runtime.GOOS == "windows" {
@@ -103,14 +103,14 @@ func testSettingsOfPlayers(t *testing.T, k *kit) {
 	for name, text := range map[string]string{
 		script: content,
 		"spigot.yml": "settings:\n  restart-script: ./" + script + "\nmessages:\n  restart: Back in a minute\n  unknown-command: '&cWhat is that?'\ncommands:\n  spam-exclusions: [/me]\n  enable-spam-exclusions: true\n" +
-			"world-settings:\n  default:\n    item-despawn-rate: 100\n    below-zero-generation-in-existing-chunks: false\n",
+			"world-settings:\n  default:\n    item-despawn-rate: 100\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r := k.start(t, dir)
-	if want := "These changed settings have no effect in Gopher: world-settings.default.below-zero-generation-in-existing-chunks in spigot.yml\n"; !strings.Contains(r.output(), want) {
+	if want := "These changed settings have no effect in Gopher: text-filtering-version in server.properties\n"; !strings.Contains(r.output(), want) {
 		t.Errorf("the server does not name the settings without effect")
 	}
 	r.command("gamerule minecraft:spawn_mobs false")

@@ -35,6 +35,7 @@ type Player struct {
 	latency         atomic.Int32                  // milliseconds
 	reportID        int32                         // protected by s.reports.mu
 	reportWorld     int32                         // also protected by s.reports.mu, -1 during a transfer
+	reportInput     uint8                         // last keys reported to plugins
 	inventoryRev    int32                         // protected by s.reports.mu, zero before the inventory arrives
 	inventoryWrites *[inventory.PlayerSize]uint64 // last replacement, on the tick goroutine
 	unlisted        atomic.Bool                   // wants no mention in the server list
@@ -306,7 +307,7 @@ func (s *Service) ReportPlayers(reports port.PlayerReports) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.PlayerReports = reports
-	if r.Latency != nil || r.World != nil || r.Inventory != nil {
+	if r.Latency != nil || r.World != nil || r.Inventory != nil || r.Input != nil {
 		for _, p := range s.players {
 			r.publish(p)
 		}
@@ -319,6 +320,9 @@ func (r *playerReports) publish(p *Player) {
 	}
 	if r.World != nil {
 		r.World(p.reportID, p.reportWorld)
+	}
+	if r.Input != nil {
+		r.Input(p.reportID, int32(p.reportInput))
 	}
 	if r.Inventory != nil && p.inventoryRev != 0 {
 		r.Inventory(p.reportID, p.inventoryRev)
@@ -336,6 +340,9 @@ func (p *Player) trackSession(id int32) {
 		if r.World != nil {
 			r.World(p.reportID, -1)
 		}
+		if r.Input != nil {
+			r.Input(p.reportID, -1)
+		}
 		if r.Inventory != nil {
 			r.Inventory(p.reportID, -1)
 		}
@@ -344,6 +351,18 @@ func (p *Player) trackSession(id int32) {
 	if id != 0 {
 		p.reportWorld = int32(p.level.Index)
 		r.publish(p)
+	}
+}
+
+// ReportInput remembers the last accepted keys across a host restart.
+// Input and sneak listeners finish before these keys become current.
+func (p *Player) ReportInput(keys uint8) {
+	r := &p.s.reports
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p.reportInput = keys
+	if r.Input != nil && p.reportID != 0 {
+		r.Input(p.reportID, int32(keys))
 	}
 }
 

@@ -862,20 +862,31 @@ func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 // TakeVehicle moves what a player rides into its file, together with the other riders, when it leaves the game. A vehicle that
 // carries another player stays.
 func (s *Entities) TakeVehicle(p *Player, file *nbt.Compound) {
+	var all []*entity.Entity
 	if root, seat := s.stackOf(p); root != nil {
-		var all []*entity.Entity
 		if saved := s.unload(root, &all); saved != nil {
 			file.Put(rootVehicle, nbt.NewCompound().Put(attached, uuidInts(seat.UUID)).Put("Entity", saved))
 		}
-		s.unfile(all)
 	}
+	if r := s.roomOf(p.Entity); r != nil {
+		s.file(lot{by: p}, r.ents, all)
+	}
+	delete(s.files, lot{by: p})
 }
 
 // NoteVehicle writes what a player rides into its file, so that both are together again after a crash.
 func (s *Entities) NoteVehicle(p *Player, file *nbt.Compound) {
-	if root, seat := s.stackOf(p); root != nil && !Fleeting(root) {
-		file.Put(rootVehicle, nbt.NewCompound().Put(attached, uuidInts(seat.UUID)).Put("Entity", s.Save(root)))
+	r := s.roomOf(p.Entity)
+	if r == nil {
+		return
 	}
+	root, seat := s.stackOf(p)
+	if root == nil || Fleeting(root) {
+		s.file(lot{by: p}, r.ents, nil)
+		return
+	}
+	file.Put(rootVehicle, nbt.NewCompound().Put(attached, uuidInts(seat.UUID)).Put("Entity", s.Save(root)))
+	s.file(lot{by: p}, r.ents, []*entity.Entity{root})
 }
 
 // stackOf returns the lowest of the vehicles and the one that a player sits on. They are nil when the player rides on nothing of its own.

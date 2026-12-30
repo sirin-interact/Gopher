@@ -2,8 +2,6 @@ package blocks
 
 import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -13,7 +11,14 @@ func placedHead(l *level, p pos, s, old state, _ bool) {
 		return
 	}
 	g, ok := l.torsoAt(p)
-	if !ok || !l.assemble(g.kind, g.at, g.why) {
+	if !ok || l.b.entityNamed(g.kind) == registry.None {
+		return
+	}
+	whole := append([]pos{p}, g.parts...)
+	if g.box != block.Air {
+		whole = append(whole, g.chest)
+	}
+	if !l.b.env.Beings.Build(l.Level, g.kind, g.at, g.why, append(whole, g.free...)) {
 		return
 	}
 	l.takeApart(append([]pos{p}, g.parts...)...)
@@ -21,11 +26,6 @@ func placedHead(l *level, p pos, s, old state, _ bool) {
 		l.set(g.chest, l.joinedChest(g.chest, l.b.table.Turn(g.box, l.b.table.Facing(s))), notify)
 		l.sound(p, l.b.sounds.GolemRises, 1, 1, 0)
 	}
-}
-
-// assemble lets a golem appear, in versions that have it.
-func (l *level) assemble(kind key.Key, at geom.Vec3, why string) bool {
-	return l.b.entityNamed(kind) != registry.None && l.b.env.Beings.Hatch(l.Level, kind, at, why)
 }
 
 func (l *level) takeApart(places ...pos) {

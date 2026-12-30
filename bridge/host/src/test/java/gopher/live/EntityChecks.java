@@ -273,6 +273,29 @@ final class EntityChecks {
         cow.remove();
     }
 
+    public static void retainedAttributesSeeEachOther() {
+        LivingEntity cow = world().spawn(place(), Cow.class);
+        Attribute type = Attribute.MOVEMENT_SPEED;
+        AttributeInstance first = cow.getAttribute(type);
+        AttributeInstance second = cow.getAttribute(type);
+        NamespacedKey name = new NamespacedKey("checks", "guard");
+        AttributeModifier bonus = new AttributeModifier(name, 0.125,
+                AttributeModifier.Operation.ADD_NUMBER, EquipmentSlotGroup.ANY);
+        first.setBaseValue(0.5);
+        same(0.5, second.getBaseValue());
+        first.addTransientModifier(bonus);
+        same(0.625, second.getValue());
+        same(bonus, second.getModifier(name));
+        fails(IllegalArgumentException.class, () -> second.addModifier(bonus));
+        second.setBaseValue(0.25);
+        same(0.375, first.getValue());
+        same(0.375, cow.getAttribute(type).getValue());
+        first.removeModifier(name);
+        same(0.25, second.getValue());
+        holds(second.getModifiers().isEmpty(), "modifier removed");
+        cow.remove();
+    }
+
     public static void effectsAndAttributesCount() {
         LivingEntity cow = world().spawn(place(), Cow.class);
         cow.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 200, 1, true, false));

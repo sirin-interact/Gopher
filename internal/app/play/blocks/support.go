@@ -258,15 +258,13 @@ func cocoaHangs(l *level, p pos, s state) bool {
 }
 
 func snowLies(l *level, p pos, _ state) bool {
-	t, tags := l.b.table, &l.b.tags
-	below := l.get(block.Next(p, geom.Down))
-	switch {
-	case t.In(below, tags.NoSnow):
-		return false
-	case t.In(below, tags.SnowAnyway):
-		return true
-	}
-	return t.Sturdy(below, geom.Up, block.Full) || l.kind(below).is(snowLayer) && t.Get(below, block.Layers) == 8
+	t, below := l.b.table, l.get(block.Next(p, geom.Down))
+	return bearsSnow(t, below, l.b.tags.NoSnow, l.b.tags.SnowAnyway) || l.kind(below).is(snowLayer) && t.Get(below, block.Layers) == 8
+}
+
+// bearsSnow also is true for leaves, which hold nothing else.
+func bearsSnow(t *block.Table, below state, never, always block.Set) bool {
+	return !t.In(below, never) && (t.In(below, always) || t.Sturdy(below, geom.Up, block.Full) || t.Any(below, registry.FullCollision))
 }
 
 func fireBurns(l *level, p pos, _ state) bool {

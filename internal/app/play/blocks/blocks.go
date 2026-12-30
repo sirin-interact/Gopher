@@ -116,6 +116,8 @@ type Beings interface {
 	Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity
 	// Hatch lets an animal or monster appear. why is a reason in the words of the plugin API. It fails when a plugin objects.
 	Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) bool
+	// Build is Hatch for a being that is made of blocks, also of those that have to be empty.
+	Build(l *tick.Level, kind key.Key, at geom.Vec3, why string, of []geom.BlockPos) bool
 	// Pour lets the being out of a bucket.
 	Pour(l *tick.Level, at geom.BlockPos, bucket item.Stack)
 	// Revive lets a copper golem out of its statue. name is nil when it has none.

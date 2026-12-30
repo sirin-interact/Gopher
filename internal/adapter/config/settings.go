@@ -125,6 +125,14 @@ func (s *settings) flag(key string, fallback bool) bool {
 	})
 }
 
+// flagElsewhere is flag for something that new files have in another place.
+func (s *settings) flagElsewhere(key string, fallback bool) bool {
+	n := len(s.known)
+	on := s.flag(key, fallback)
+	s.known = s.known[:n]
+	return on
+}
+
 // number accepts everything but moves it into the given range.
 func (s *settings) number(key string, fallback, low, high int) int {
 	return read(s, key, fallback, fallback, func(v value) (int, error) {

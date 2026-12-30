@@ -1,5 +1,0 @@
-# Switches for beings and behaviour that do not exist yet are not named: whoever switches them off gets what he wants.
-environment:
-  fix-missing-tree-snow: false
-unsupported-settings:
-  fix-invulnerable-end-crystal-exploit: true

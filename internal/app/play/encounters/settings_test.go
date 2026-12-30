@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -84,6 +85,36 @@ func TestDragonsWithoutAPodium(t *testing.T) {
 				b.t.Errorf("strays go: %t, the fight is about %v", goes, b.land.fight.dragon)
 			}
 			b.ents.Erase(b.all("ender_dragon")[0], entities.Erased)
+		}
+	})
+}
+
+func TestCrystalsMovedOffTheirSpikes(t *testing.T) {
+	eachVersionIn(t, theEnd, func(b *lab) {
+		respawnReady(b)
+		respawnCall(b, respawnSides...)
+		f := b.land.fight
+		for _, loose := range []bool{false, true} {
+			b.decide(Settings{LooseGuard: loose})
+			var moved *entity.Entity
+			b.until("a crystal on a spike", 700, func() bool {
+				for _, e := range b.all("end_crystal") {
+					if spikeUnder(under(e)) && b.land.crystals.mind(e).safe {
+						moved = e
+					}
+				}
+				return moved != nil && f.stage != ""
+			})
+			body := moved.Body
+			body.Pos = at(30.5, 100, 30.5)
+			b.s.move(b.land, moved, body)
+			b.pass(2)
+			if b.land.crystals.mind(moved).safe {
+				b.t.Error("the fight guards a crystal that is not on its spike")
+			}
+			if lasts, _ := moved.Extra.Bool("Invulnerable"); lasts != loose {
+				b.t.Errorf("a crystal that was moved stays safe: %v, want %v", lasts, loose)
+			}
 		}
 	})
 }

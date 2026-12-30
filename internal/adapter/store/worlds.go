@@ -368,7 +368,7 @@ func (l *Level) closeWorld(dim key.Key, at place) {
 		return
 	}
 	delete(l.levels, at.root)
-	l.locks = slices.DeleteFunc(l.locks, func(f *os.File) bool {
+	l.locks = slices.DeleteFunc(l.locks, func(f *lockedFile) bool {
 		if filepath.Dir(f.Name()) != at.root {
 			return false
 		}
