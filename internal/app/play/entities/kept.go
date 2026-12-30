@@ -165,9 +165,10 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		if was.listed == e {
 			now.listed = e
 		}
-		now.pause, now.lastHurt, now.lastPain, now.scared = was.pause, was.lastHurt, was.lastPain, was.scared
+		now.pause, now.lastHurt, now.scared = was.pause, was.lastHurt, was.scared
 		now.attacker, now.byPlayer, now.blamedAt = was.attacker, was.byPlayer, was.blamedAt
 		now.hurtBy, now.hurtAt = was.hurtBy, was.hurtAt
+		now.fight, now.clung, now.fluids = was.fight, was.clung, was.fluids
 		now.Aloof, now.Lungs, now.Shock = was.Aloof, was.Lungs, was.Shock
 		now.passOn(&was.Attributes)
 	}

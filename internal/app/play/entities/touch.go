@@ -19,6 +19,7 @@ type touch struct {
 	only   int // property that decides whether it hurts, or -1
 
 	gate bool // it leads somewhere else
+	lid  bool // a trapdoor, which goes on where a ladder ends
 
 	inside, under, hit bool // it wants to hear of entities, see Feeling
 }
@@ -82,6 +83,7 @@ func (s *Entities) readTouches() {
 				t.kind = hold
 			}
 		}
+		t.lid = b.Class == "TrapDoorBlock" || b.Class == "WeatheringCopperTrapDoorBlock"
 		s.touches[i] = t
 	}
 }

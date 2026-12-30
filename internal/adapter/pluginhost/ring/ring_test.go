@@ -305,6 +305,32 @@ func TestRegion(t *testing.T) {
 	}
 }
 
+func TestLatencySlotsAreTaggedAndSeparate(t *testing.T) {
+	r := region(t)
+	if OffLatencies < OffSections+Sections*4 || OffLatencies%8 != 0 || OffLatencies+LatencySlots*8 > OffData {
+		t.Fatal("invalid latency region")
+	}
+	for id := int32(1); id <= LatencySlots; id++ {
+		r.PublishLatency(id, id+42)
+	}
+	for id := int32(1); id <= LatencySlots; id++ {
+		row := at[atomic.Uint64](r, OffLatencies+uintptr(id%LatencySlots)*8)
+		if value := row.Load(); int32(value>>32) != id || int32(value) != id+42 {
+			t.Fatalf("slot for %d: %#x", id, value)
+		}
+		next := id + LatencySlots
+		r.PublishLatency(next, 0)
+		r.PublishLatency(id, -1)
+		if row.Load() != uint64(next)<<32 {
+			t.Fatalf("wrong session removed %d", next)
+		}
+		r.PublishLatency(next, -1)
+		if row.Load() != 0 {
+			t.Fatalf("entry survived disconnect %d", next)
+		}
+	}
+}
+
 func TestSectionSlotsOfNeighboursDiffer(t *testing.T) {
 	seen := map[uint32]bool{}
 	for x := int32(-8); x < 8; x++ {
