@@ -215,6 +215,13 @@ func chaosServer(t *testing.T, version, properties string) (*kit, string) {
 	return k, dir
 }
 
+// atFirst is soon for the first player after a start, who may have to wait until the program that makes land has started as well.
+func atFirst(t *testing.T) context.Context {
+	ctx, cancel := context.WithTimeout(t.Context(), startLimit)
+	t.Cleanup(cancel)
+	return ctx
+}
+
 // TestKilledUnderLoad ends a server at any moment with land, plugins and players, and looks for everything that was saved.
 func TestKilledUnderLoad(t *testing.T) {
 	k, dir := chaosServer(t, newest(), "max-players=200\nview-distance=6\n")
@@ -235,7 +242,7 @@ func TestKilledUnderLoad(t *testing.T) {
 		}
 		l.running = k.startLand(t, dir)
 		clerk := l.join(client.Options{Name: "Clerk"})
-		clerk.must("settle", clerk.Settle(soon(t)))
+		clerk.must("settle", clerk.Settle(atFirst(t)))
 		up := time.Since(begun)
 		if first {
 			l.prepare()
@@ -281,7 +288,7 @@ func TestKilledUnderLoad(t *testing.T) {
 	}
 	l.running = k.startLand(t, dir)
 	clerk := l.join(client.Options{Name: "Clerk"})
-	clerk.must("settle", clerk.Settle(soon(t)))
+	clerk.must("settle", clerk.Settle(atFirst(t)))
 	l.check()
 	l.command("stop")
 	l.wantEnd(exitOK)
