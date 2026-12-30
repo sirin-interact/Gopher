@@ -47,7 +47,7 @@ When your plugin loads, the log says how it fits:
 A method of the API that Gopher does not have yet is named at the first call from each class:
 
 ```
-[12:00:00 WARN]: [missing] org.bukkit.Server#getMaxChainedNeighborUpdates()I [MyPlugin at com.example.MyPlugin] -> neutral
+[12:00:00 WARN]: [missing] org.bukkit.World#getTickableTileEntityCount()I [MyPlugin at com.example.MyPlugin] -> neutral
 ```
 
 | End of the line | What the call did |
@@ -57,7 +57,7 @@ A method of the API that Gopher does not have yet is named at the first call fro
 | `throws` | It threw an `UnsupportedOperationException`, because every answer could mislead |
 | `ignored` | A setter did nothing |
 
-Some events of the API are never called. A plugin that listens to one of them is named at the start: `MyPlugin listens to events that this server does not have yet: AnvilDamagedEvent`. [silent-events.txt](../bridge/host/src/main/resources/gopher/plugin/silent-events.txt) has all of them.
+Some events of the API are never called. A plugin that listens to one of them is named at the start: `MyPlugin listens to events that this server does not have yet: AsyncStructureGenerateEvent`. [silent-events.txt](../bridge/host/src/main/resources/gopher/plugin/silent-events.txt) has all of them.
 
 Please open an [issue](https://github.com/sirin-interact/Gopher/issues/new/choose) for what you miss. The line from the log and one sentence about what you use it for are enough.
 
