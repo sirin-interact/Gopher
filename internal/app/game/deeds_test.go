@@ -99,13 +99,13 @@ var theDeeds = []struct {
 		}
 	}},
 	{"husbandry/plant_seed", func(d *proud) {
-		d.block(2, -1, 0, "farmland")
+		d.block(2, -1, 0, "farmland[moisture=7]")
 		d.hold("wheat_seeds")
 		d.click(2, -1, 0)
 	}},
 	{"husbandry/plant_any_sniffer_seed", func(d *proud) {
 		d.block(2, 0, 0, "air")
-		d.block(2, -1, 0, "farmland")
+		d.block(2, -1, 0, "farmland[moisture=7]")
 		d.hold("torchflower_seeds")
 		d.click(2, -1, 0)
 	}},
@@ -191,6 +191,12 @@ var theDeeds = []struct {
 		d.a.push(in.Trade{Index: 0})
 		d.a.settle()
 		d.a.push(in.Click{Container: window, Slot: 2, Mode: in.QuickMove}, in.CloseContainer{Container: window})
+	}},
+	{"adventure/spyglass_at_ghast", func(d *proud) {
+		d.calls("ghast", "", 0, 14)
+		d.hold("spyglass")
+		d.a.look(0, -5)
+		d.lasts(5)
 	}},
 	{"adventure/honey_block_slide", func(d *proud) {
 		d.must("fill " + d.place(1, 0, 0) + " " + d.place(1, 8, 0) + " minecraft:honey_block")
