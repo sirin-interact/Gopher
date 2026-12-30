@@ -307,6 +307,10 @@ func (s *schema) javaCore() []byte {
 	g.p("    /** See {@link Link#moment}. */")
 	g.p("    public long moment() {")
 	g.p("        return link.moment();")
+	g.p("    }\n")
+	g.p("    /** See {@link Link#lastMoment}. */")
+	g.p("    public long lastMoment() {")
+	g.p("        return link.lastMoment();")
 	g.p("    }")
 	for _, m := range s.methods {
 		if m.kind != "op" {
