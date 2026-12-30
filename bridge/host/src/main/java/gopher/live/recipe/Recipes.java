@@ -159,6 +159,11 @@ public final class Recipes {
         return true;
     }
 
+    public boolean add(NamespacedKey key, JsonObject form) {
+        Recipe recipe = read(key, form);
+        return recipe != null && add(recipe);
+    }
+
     public boolean remove(NamespacedKey key) {
         Recipe recipe = recipes.get(key);
         if (recipe == null) {
@@ -320,6 +325,9 @@ public final class Recipes {
 
     /** The name of an item, that of a tag, or a list of names. */
     static RecipeChoice choice(JsonElement ingredient) {
+        if (ingredient == null) {
+            return RecipeChoice.empty(); // smithing needs neither a template nor an addition
+        }
         List<Material> materials = new ArrayList<>();
         if (ingredient instanceof JsonArray names) {
             names.forEach(name -> add(name.getAsString(), materials));
