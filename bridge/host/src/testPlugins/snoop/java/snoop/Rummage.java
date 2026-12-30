@@ -12,12 +12,15 @@ import java.util.function.Consumer;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
+import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
+import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
+import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Container;
@@ -26,6 +29,8 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MenuType;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.MapMeta;
 import org.bukkit.map.MapCanvas;
 import org.bukkit.map.MapCursor;
@@ -124,6 +129,65 @@ final class Rummage {
         expect("The block above", Material.AIR, above.getType());
         invoke(level, "levelEvent", null, 2001, position, 1);
         chunks(level, above, position, state);
+        maps(level, chest);
+        ticks(invoke(level, "getServer"));
+        Object settings = invoke("io.papermc.paper.configuration.GlobalConfiguration", "get");
+        expect("Whether a proxy vouches for players", Bukkit.getServerConfig().isProxyOnlineMode(),
+                invoke(settings.getClass().getField("proxies").get(settings), "isProxyOnlineMode"));
+    }
+
+    /** What plugins ask for that draw maps. */
+    private void maps(Object level, Block chest) throws ReflectiveOperationException {
+        World world = chest.getWorld();
+        int x = chest.getX() >> 4;
+        int z = chest.getZ() >> 4;
+        Object kind = Class.forName("net.minecraft.world.level.levelgen.Heightmap$Types").getField("WORLD_SURFACE").get(null);
+        Object chunk = invoke(level, "getChunk", x, z);
+        Object heights = invoke(chunk, "getOrCreateHeightmapUnprimed", kind);
+        for (Block block : List.of(chest, world.getBlockAt(x << 4, 0, z << 4), world.getBlockAt((x << 4) + 15, 0, (z << 4) + 15))) {
+            expect("The free height", world.getHighestBlockYAt(block.getX(), block.getZ(), HeightMap.WORLD_SURFACE) + 1,
+                    invoke(heights, "getFirstAvailable", block.getX() & 15, block.getZ() & 15));
+        }
+        world.setBiome(x << 4, 0, z << 4, Biome.DESERT);
+        world.getBlockAt(x << 4, 0, z << 4).setType(Material.STONE);
+        Object section = ((Object[]) invoke(chunk, "getSections"))[-world.getMinHeight() >> 4];
+        expectText("The biome in the chunk", "desert", invoke(invoke(section, "getBiomes"), "get", 0, 0, 0));
+        expectText("The biome in the level", "desert", invoke(level, "getUncachedNoiseBiome", x << 2, 0, z << 2));
+        Object saved = invoke(invoke("net.minecraft.world.level.chunk.storage.SerializableChunkData", "copyOf", level, chunk), "write");
+        expectText("The chunk in its file", "minecraft:chest", saved);
+        expectText("The chunk in its file", "minecraft:desert", saved);
+        expectText("The chunk in its file", "SkyLight", saved);
+        Object files = invoke(level, "getChunkSource").getClass().getField("chunkMap").get(invoke(level, "getChunkSource"));
+        Object place = invoke(chunk, "getPos");
+        expect("The file", saved, ((java.util.concurrent.CompletableFuture<?>) invoke(files, "read", place)).join() instanceof java.util.Optional<?> file
+                ? file.orElseThrow() : null);
+        expect("The seed", world.getSeed(), invoke(level, "getSeed"));
+        expect("The border", world.getWorldBorder().getSize(), invoke(invoke(level, "getWorldBorder"), "getSize"));
+        Object data = null;
+        for (Field field : level.getClass().getDeclaredFields()) {
+            if (field.getName().equals("serverLevelData") && !field.getType().isInterface()) {
+                field.setAccessible(true);
+                data = field.get(level);
+            }
+        }
+        expect("The spawn", world.getSpawnLocation().getBlockX(), invoke(invoke(invoke(data, "getRespawnData"), "pos"), "getX"));
+        expect("The spawn of the level", world.getSpawnLocation().getBlockZ(),
+                invoke(invoke(invoke(invoke(level, "getLevelData"), "getRespawnData"), "pos"), "getZ"));
+        Object scheduler = invoke(level, "moonrise$getChunkTaskScheduler");
+        Object holder = invoke(scheduler.getClass().getField("chunkHolderManager").get(scheduler), "getChunkHolder", x, z);
+        expect("The chunk of its holder", chunk, invoke(holder, "getChunkIfPresentUnchecked", new Object[] {null}));
+        expect("The place of the data", player.getPersistentDataContainer(),
+                Class.forName(CRAFT + "entity.CraftPlayer").getMethod("getPersistentDataContainer").invoke(player));
+        Object access = SnoopPlugin.field(invoke(level, "getServer"), "storageSource");
+        expect("The folder", world.getWorldFolder().toPath(), invoke(access, "getDimensionPath", invoke(level, "dimension")));
+    }
+
+    private void ticks(Object server) throws ReflectiveOperationException {
+        expect("The number of averages", 3, ((double[]) server.getClass().getField("recentTps").get(server)).length);
+        Object times = server.getClass().getField("tickTimes5s").get(server);
+        Object report = invoke(times, "generateTickReport", null, System.nanoTime(), 50_000_000L);
+        long[] raw = (long[]) invoke(invoke(report, "timePerTickData"), "rawData");
+        expect("The newest tick", Bukkit.getTickTimes()[0], raw[0]);
     }
 
     /** Many plugins read and change whole areas this way, because it is faster on other servers. */
@@ -268,8 +332,46 @@ final class Rummage {
         player.getInventory().setItemInOffHand(item);
     }
 
+    /** The stacks of the official inventory are what is in its slots, so plugins change them in place. */
+    private void items(Object handle, Object inventory) throws ReflectiveOperationException {
+        PlayerInventory mine = player.getInventory();
+        mine.setItem(21, new ItemStack(Material.APPLE, 10));
+        Object apples = invoke(inventory, "getItem", 21);
+        invoke(apples, "shrink", 3);
+        expect("The number of apples in the slot", 7, invoke(invoke(inventory, "getItem", 21), "getCount"));
+        expect("The apples", new ItemStack(Material.APPLE, 7), mine.getItem(21));
+        expect("The apples taken", 2, invoke(invoke(inventory, "removeItem", 21, 2), "getCount"));
+        expect("The apples left", new ItemStack(Material.APPLE, 5), mine.getItem(21));
+        invoke(apples, "shrink", 1);
+        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "minecraft:give " + player.getName() + " apple");
+        expect("The apples after a command", true, mine.contains(Material.APPLE, 5));
+        expect("The first apples after a command", mine.getItem(21).getAmount(), invoke(invoke(inventory, "getItem", 21), "getCount"));
+        mine.setItem(21, new ItemStack(Material.BREAD, 4));
+        invoke(apples, "grow", 30);
+        expect("The bread", new ItemStack(Material.BREAD, 4), mine.getItem(21));
+        expectText("The bread in the slot", "4 minecraft:bread", invoke(inventory, "getItem", 21));
+        Object helmet = Class.forName("net.minecraft.world.entity.EquipmentSlot").getField("HEAD").get(null);
+        mine.setHelmet(new ItemStack(Material.IRON_HELMET));
+        invoke(invoke(handle, "getItemBySlot", helmet), "setDamageValue", 7);
+        expect("The damage of the helmet", 7, ((Damageable) mine.getHelmet().getItemMeta()).getDamage());
+        invoke(invoke(inventory, "getItem", 39), "shrink", 1);
+        expect("That the helmet is gone", true, mine.getHelmet() == null);
+
+        mine.setItem(22, new ItemStack(Material.CARROT, 10));
+        mine.setItem(23, new ItemStack(Material.POTATO, 10));
+        mine.setHelmet(new ItemStack(Material.PUMPKIN, 10));
+        invoke(invoke(inventory, "getItem", 22), "shrink", 4);
+        invoke(Class.forName(CRAFT + "inventory.CraftItemStack").getField("handle").get(mine.getItem(23)), "shrink", 4);
+        invoke(invoke(handle, "getItemBySlot", helmet), "shrink", 4);
+        System.gc(); // nobody has these stacks any more
+    }
+
     /** The player has had the map for a while. */
     void look() throws ReflectiveOperationException {
+        PlayerInventory mine = player.getInventory();
+        expect("The carrots", new ItemStack(Material.CARROT, 6), mine.getItem(22));
+        expect("The potatoes", new ItemStack(Material.POTATO, 6), mine.getItem(23));
+        expect("The pumpkins", new ItemStack(Material.PUMPKIN, 6), mine.getHelmet());
         expect("Whoever holds the map", Set.of(invoke(player, "getHandle")),
                 ((Map<?, ?>) fieldOf(fieldOf(map, "worldMap"), "carriedByPlayers")).keySet());
     }
@@ -293,6 +395,7 @@ final class Rummage {
         expectText("The slot", "5 minecraft:emerald", invoke(inventory, "getItem", player.getInventory().first(Material.EMERALD)));
         invoke(inventory, "setItem", 20, invoke(stacks, "asNMSCopy", new ItemStack(Material.COAL, 2)));
         expect("The other slot", new ItemStack(Material.COAL, 2), player.getInventory().getItem(20));
+        items(handle, inventory);
         expect("The name", player.getName(), invoke(invoke(player, "getProfile"), "name"));
         Object source = invoke(CRAFT + "command.VanillaCommandWrapper", "getListener", player);
         expect("Whoever runs a command", player, invoke(source, "getBukkitSender"));

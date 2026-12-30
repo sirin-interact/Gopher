@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import gopher.gen.Err;
 import gopher.gen.In;
@@ -12,6 +13,8 @@ import gopher.gen.OpException;
 import gopher.gen.Out;
 import gopher.gen.Vec;
 import gopher.testing.HostRun;
+import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtWriter;
 import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.net.InetAddress;
@@ -54,7 +57,7 @@ class HostProcessTest {
     private Path log;
 
     @BeforeEach
-    void start() throws IOException {
+    void start() throws IOException, InterruptedException {
         String version = HostRun.versions().getFirst();
         Files.createDirectories(folder.resolve("plugins"));
         Files.copy(HostRun.BUILD.resolve("testPlugins/plain.jar"), folder.resolve("plugins/plain.jar"));
@@ -76,17 +79,30 @@ class HostProcessTest {
             builder.environment().put("GOPHER_DOOR", "tcp:" + ((InetSocketAddress) door.getLocalAddress()).getPort());
             builder.environment().put("GOPHER_TOKEN", TOKEN);
             process = builder.directory(folder.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
-            core = new FakeCore(region, greeted(door.accept(), 0), greeted(door.accept(), 1));
+            core = new FakeCore(region, greeted(visitor(door), 0), greeted(visitor(door), 1));
         }
         In hello = core.main.read();
         assertEquals(Layout.HELLO, core.main.kind);
         assertEquals(Layout.SCHEMA, hello.i64());
     }
 
+    /** A process that has ended connects to nobody, and says in its log why. */
+    private SocketChannel visitor(ServerSocketChannel door) throws IOException, InterruptedException {
+        door.configureBlocking(false);
+        long until = System.nanoTime() + TimeUnit.MINUTES.toNanos(2);
+        SocketChannel socket;
+        while ((socket = door.accept()) == null) {
+            if (process.waitFor(5, TimeUnit.MILLISECONDS) || System.nanoTime() > until) {
+                fail("the process does not connect:\n" + Files.readString(log));
+            }
+        }
+        return socket;
+    }
+
     private static Doorbell greeted(SocketChannel socket, int channel) throws IOException {
         ByteBuffer greeting = ByteBuffer.allocate(17);
         while (greeting.hasRemaining()) {
-            socket.read(greeting);
+            assertTrue(socket.read(greeting) >= 0, "the process has hung up");
         }
         assertEquals(channel, greeting.get(16));
         return FakeCore.doorbell(socket);
@@ -94,8 +110,12 @@ class HostProcessTest {
 
     @AfterEach
     void stop() throws InterruptedException, IOException {
-        process.destroyForcibly().waitFor();
-        core.close();
+        if (process != null) {
+            process.destroyForcibly().waitFor();
+        }
+        if (core != null) {
+            core.close();
+        }
         arena.close();
     }
 
@@ -106,7 +126,7 @@ class HostProcessTest {
     /** The ops that the host needs for this test. */
     private void answer(int op, In in, Out result) {
         switch (op) {
-            case STATE -> result.bytes(new byte[0]);
+            case STATE -> result.bytes(NbtWriter.network(Compound.of("maxPlayers", 20)));
             case COMMANDS, LIST -> result.i32(0);
             case MESSAGE -> {
                 in.i32();

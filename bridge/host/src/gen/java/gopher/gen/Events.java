@@ -259,6 +259,8 @@ public final class Events {
             case 333 -> new Riptide(in);
             case 485 -> new TickEnd(in);
             case 486 -> new HostReport(in);
+            case 500 -> new VillagerOffer(in);
+            case 501 -> new VillagerJob(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -11497,6 +11499,76 @@ public final class Events {
             }
             if ((changed & 0x4) != 0) {
                 out.list(this.lines, Out::bytes);
+            }
+        }
+    }
+
+    public static final class VillagerOffer extends Event {
+        public static final int NUMBER = 500;
+        private final int id;
+        private final boolean fills;
+        private byte[] offer;
+
+        VillagerOffer(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.fills = in.bool();
+            this.offer = in.bytes();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public boolean fills() {
+            return this.fills;
+        }
+
+        public byte[] offer() {
+            return this.offer;
+        }
+
+        public void offer(byte[] v) {
+            this.offer = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.bytes(this.offer);
+            }
+        }
+    }
+
+    public static final class VillagerJob extends Event {
+        public static final int NUMBER = 501;
+        private final int id;
+        private String job;
+
+        VillagerJob(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.job = in.str();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public String job() {
+            return this.job;
+        }
+
+        public void job(String v) {
+            this.job = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.str(this.job);
             }
         }
     }

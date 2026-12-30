@@ -8,6 +8,7 @@ import static gopher.nms.Official.create;
 import static gopher.nms.Official.set;
 import static gopher.nms.Official.type;
 
+import ca.spottedleaf.common.time.TickData;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.google.common.collect.ImmutableMultimap;
@@ -30,6 +31,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.logging.Level;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 
 /**
@@ -45,6 +47,7 @@ final class Hollow {
     /** What plugins want to run on the server thread. */
     private final Queue<Runnable> tasks;
     private final Object maps = MapAccess.index();
+    private final TickHistory ticks = new TickHistory(Bukkit::getTickTimes, 5 * TickHistory.SECOND);
     private Connections connections;
 
     @SuppressWarnings("unchecked")
@@ -72,6 +75,11 @@ final class Hollow {
         set(server, "packetProcessor", processor);
         processPackets = Official.handle(processor.getClass(), "processQueuedPackets").bindTo(processor);
         tasks = (Queue<Runnable>) Official.get(server, "processQueue");
+        set(server, "storageSource", allocate(type("world.level.storage.LevelStorageSource$LevelStorageAccess")));
+        set(server, "tickRateManager", create(type("server.ServerTickRateManager"), server));
+        for (int seconds : new int[] {5, 10, 60}) {
+            set(server, "tickTimes" + seconds + "s", new TickData(() -> ticks.last(seconds * TickHistory.SECOND)));
+        }
     }
 
     /** What the constructor of a player asks the server for. */
@@ -116,9 +124,9 @@ final class Hollow {
     }
 
     void tick() {
-        StackTwin.settle();
-        TileAccess.settle();
-        LiveItems.settleAll();
+        ticks.tick();
+        set(server, "recentTps", Bukkit.getTPS());
+        Loans.tick();
         Newcomers.tick();
         attempt(() -> {
             try {

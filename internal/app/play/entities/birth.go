@@ -98,19 +98,35 @@ const (
 
 // appear puts a new being into a level unless somebody objects.
 func (s *Entities) appear(e *entity.Entity, l *tick.Level, why Reason) bool {
-	if !s.welcome(e, l, why) || l.Ents.ByID(e.ID) != nil {
+	return s.bring(nil, e, l, why)
+}
+
+// bring is appear for what a player pays for with an item.
+func (s *Entities) bring(costs *price, e *entity.Entity, l *tick.Level, why Reason) bool {
+	if !s.welcome(e, l, why) || l.Ents.ByID(e.ID) != nil || !costs.paid() {
 		return false
 	}
 	s.enter(e, l)
 	return true
 }
 
-// bring is appear for what a player pays for with an item. A listener may kill the player, whose items lie around then.
-func (s *Entities) bring(p *Player, e *entity.Entity, l *tick.Level, why Reason) bool {
-	if !s.welcome(e, l, why) || l.Ents.ByID(e.ID) != nil || p.gone() {
+// price is the item that a player uses up for something. Nil is free.
+type price struct {
+	by   *Player
+	slot int
+	item item.Stack
+}
+
+// paid takes the item away, and is false when the player has gone. It is asked when nobody can refuse any more, but before anybody can react to
+// what is paid for: a listener may kill or kick the player, whose items lie around or are saved then.
+func (x *price) paid() bool {
+	if x == nil {
+		return true
+	}
+	if x.by.gone() {
 		return false
 	}
-	s.enter(e, l)
+	x.by.use(x.slot, x.item)
 	return true
 }
 

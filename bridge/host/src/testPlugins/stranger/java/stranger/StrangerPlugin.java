@@ -3,9 +3,12 @@ package stranger;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Cow;
@@ -56,6 +59,7 @@ public final class StrangerPlugin extends JavaPlugin {
             return type.isInstance(new ItemStack(Material.STONE).getItemMeta()) + " " + lore.getType().equals(List.class)
                     + " " + name.getType().getSimpleName();
         });
+        check("head", () -> new ItemStack(Material.PLAYER_HEAD).getItemMeta().getClass().getDeclaredField("profile").getName());
         check("type", () -> {
             Class<?> types = inside(CRAFT, "entity.CraftEntityType");
             Object cow = call(types, "bukkitToMinecraft", EntityType.class, EntityType.COW);
@@ -74,12 +78,43 @@ public final class StrangerPlugin extends JavaPlugin {
         check("configurate", () -> inside("org.spongepowered.configurate.yaml", "YamlConfigurationLoader").getMethod("builder").invoke(null) != null);
     }
 
+    /** Puts an attribute into the official map, which no method of the API knows about. */
+    @SuppressWarnings("unchecked")
+    private static void grow(Object official, Attribute attribute) throws ReflectiveOperationException {
+        Object holder = call(inside(CRAFT, "attribute.CraftAttribute"), "bukkitToMinecraftHolder", Attribute.class, attribute);
+        Class<?> type = inside("net.minecraft.world.entity.ai.attributes", "AttributeInstance");
+        Object instance = type.getConstructors()[0].newInstance(holder, (Consumer<Object>) changed -> {});
+        Object map = official.getClass().getMethod("getAttributes").invoke(official);
+        Field all = map.getClass().getDeclaredField("attributes");
+        all.setAccessible(true);
+        ((Map<Object, Object>) all.get(map)).put(holder, instance);
+    }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] arguments) {
         Location at = ((Player) sender).getLocation().add(3, 0, 0);
         Cow cow = at.getWorld().spawn(at, Cow.class, one -> one.setAI(false));
         String saved = cow.createSnapshot().getAsString();
         check("waits", () -> cow.createSnapshot().createEntity(at.getWorld()).isValid());
+        check("attribute", () -> {
+            cow.registerAttribute(Attribute.LUCK);
+            cow.getAttribute(Attribute.LUCK).setBaseValue(3);
+            Object official = cow.getClass().getMethod("getHandle").invoke(cow);
+            grow(official, Attribute.FLYING_SPEED);
+            return cow.getAttribute(Attribute.LUCK).getValue() + " " + (cow.getAttribute(Attribute.FLYING_SPEED) != null);
+        });
+        check("creature", () -> {
+            Class<?> creature = inside(CRAFT, "entity.CraftCreature");
+            return creature.isInstance(cow) + " " + creature.getSuperclass().getSimpleName() + " "
+                    + creature.getMethod("getHandle").invoke(cow).getClass().getSimpleName();
+        });
+        check("hurt", () -> {
+            Object official = cow.getClass().getMethod("getHandle").invoke(cow);
+            Object sources = official.getClass().getMethod("damageSources").invoke(official);
+            Object source = sources.getClass().getMethod("generic").invoke(sources);
+            Object done = official.getClass().getMethod("hurtOrSimulate", source.getClass(), float.class).invoke(official, source, 4f);
+            return done + " " + cow.getHealth();
+        });
         cow.remove();
         Entity back = Bukkit.getEntityFactory().createEntitySnapshot(saved).createEntity(at);
         check("back", () -> back.getType() + " " + back.isValid() + " " + back.getUniqueId().equals(cow.getUniqueId()));

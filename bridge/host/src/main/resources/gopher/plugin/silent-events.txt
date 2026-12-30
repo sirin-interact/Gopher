@@ -63,9 +63,6 @@ org.bukkit.event.entity.HorseJumpEvent
 org.bukkit.event.entity.PigZombieAngerEvent
 org.bukkit.event.entity.PiglinBarterEvent
 org.bukkit.event.entity.StriderTemperatureChangeEvent
-org.bukkit.event.entity.VillagerAcquireTradeEvent
-org.bukkit.event.entity.VillagerCareerChangeEvent
-org.bukkit.event.entity.VillagerReplenishTradeEvent
 org.bukkit.event.inventory.HopperInventorySearchEvent
 org.bukkit.event.raid.RaidFinishEvent
 org.bukkit.event.raid.RaidSpawnWaveEvent

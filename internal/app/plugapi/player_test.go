@@ -294,7 +294,7 @@ func TestServer(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := state.(*nbt.Compound)
-		for field, want := range map[string]string{"maxPlayers": "20", "port": "25565", "motd": `"Hello"`, "allowNether": "1b", "allowEnd": "0b", "viewDistance": "3",
+		for field, want := range map[string]string{"maxPlayers": "20", "port": "25565", "motd": `"Hello"`, "allowNether": "1b", "velocity": "0b", "allowEnd": "0b", "viewDistance": "3",
 			"level": `"world"`, "spawnProtection": "16", "gameMode": "0", "ip": `""`, "whitelist": "0b"} {
 			if v, _ := s.Get(field); nbt.Format(v) != want {
 				t.Errorf("%s is %s, want %s", field, nbt.Format(v), want)

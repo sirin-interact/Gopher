@@ -1,7 +1,6 @@
 package gopher.nms;
 
 import gopher.live.entity.HostEntity;
-import gopher.command.CommandSource;
 import gopher.live.Live;
 import gopher.live.player.HostPlayer;
 import gopher.value.item.HostStack;
@@ -20,6 +19,7 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.command.CommandSender;
@@ -90,29 +90,8 @@ public final class Handles {
 
     /** What the official server knows of somebody who runs a command. */
     public static Object commandSource(CommandSender sender) {
-        Object source = Official.allocate(Official.type("commands.CommandSourceStack"));
-        describe(source, sender);
-        return source;
-    }
-
-    static void describe(Object source, CommandSender sender) {
-        Official.set(source, "server", Internals.hollow().server());
-        Official.set(source, "bukkitSender", sender);
-        Location at = sender instanceof Entity entity ? entity.getLocation() : Bukkit.getWorlds().getFirst().getSpawnLocation();
-        Official.set(source, "level", level(at.getWorld()));
-        Official.set(source, "worldPosition",
-                Official.create(Official.type("world.phys.Vec3"), at.getX(), at.getY(), at.getZ()));
-        Official.set(source, "permissions", Official.constant(Official.type("server.permissions.PermissionSet"),
-                sender.isOp() ? "ALL_PERMISSIONS" : "NO_PERMISSIONS"));
-        if (sender instanceof HostPlayer player) {
-            Official.set(source, "entity", player(player));
-        }
-    }
-
-    /** The sources that we give to commands are official ones, too. */
-    public static CommandSender senderOf(Object source) {
-        return source instanceof CommandSource own
-                ? own.getSender() : (CommandSender) Official.get(source, "bukkitSender");
+        Entity self = sender instanceof Entity entity ? entity : null;
+        return Sources.of(sender, self, self == null ? null : self.getLocation());
     }
 
     public static void nothing(Object self) {}
@@ -173,6 +152,10 @@ public final class Handles {
         } else {
             Live.nextTick(() -> player.chat(text));
         }
+    }
+
+    public static Object dataOf(Object entity) {
+        return ((org.bukkit.entity.Entity) entity).getPersistentDataContainer();
     }
 
     public static Object dataTag(Object container) {
@@ -288,6 +271,11 @@ public final class Handles {
 
     public static Object profile(Object player) {
         return Official.get(player(player), "gameProfile");
+    }
+
+    /** Whether the official entity has an attribute. Plugins add some there that the kind of entity does not have. */
+    public static boolean knows(Object official, Attribute attribute) {
+        return (boolean) Official.call(Official.call(official, "getAttributes"), "hasAttribute", Constants.holderOf(attribute));
     }
 
     public static Object entityOf(Object official) {

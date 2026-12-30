@@ -376,6 +376,9 @@ func testSnooping(t *testing.T, version string) {
 	e.command("snoop detour Alice")
 	e.alice.hears("The first of two")
 	e.alice.hears("The second of two")
+	e.alice.runs("whoami")
+	e.alice.hears("The game answers")
+	e.says("The source is what it should be")
 	e.command("snoop fail")
 	e.says("The next task runs")
 	e.command("snoop beasts")
@@ -435,6 +438,8 @@ func testSnoopingBehindProxies(t *testing.T, version string) {
 		}})
 		b.must("chat", b.Chat("Hello"))
 		b.hears("Hello")
+		e.command("snoop proxy")
+		e.says("Velocity true, BungeeCord false, any true")
 	})
 	t.Run("BungeeCord", func(t *testing.T) {
 		e := snooping(t, version, "proxies:\n  bungee-cord:\n    enabled: true\n    online-mode: false\n")
@@ -443,6 +448,8 @@ func testSnoopingBehindProxies(t *testing.T, version string) {
 			`[{"name":"textures","value":"` + skin + `","signature":"` + signature + `"}]`})
 		b.must("chat", b.Chat("Hello"))
 		b.hears("Hello")
+		e.command("snoop proxy")
+		e.says("Velocity false, BungeeCord true, any true")
 	})
 }
 

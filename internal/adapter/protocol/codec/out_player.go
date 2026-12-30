@@ -51,6 +51,8 @@ func addPlayer(t *Table) {
 		e.VarInt(m.ID)
 		e.Component(m.Message)
 	}, "player_combat_kill")
+	Out(t, 774, func(*Encoder, *out.CombatBegins) {}, "player_combat_enter")
+	Out(t, 774, func(e *Encoder, m *out.CombatEnds) { e.VarInt(m.Ticks) }, "player_combat_end")
 	Out(t, 774, func(e *Encoder, m *out.Difficulty) {
 		e.VarInt(int32(m.Level))
 		e.Bool(m.Locked)

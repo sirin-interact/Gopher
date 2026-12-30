@@ -371,6 +371,17 @@ public abstract class LiveServer extends ValueServer {
         dispatchCommand(getConsoleSender(), "minecraft:whitelist reload");
     }
 
+    /** Commands of the core work with the items of players, too. */
+    @Override
+    public boolean dispatchCommand(CommandSender sender, String line) {
+        Lent.collect();
+        try {
+            return super.dispatchCommand(sender, line);
+        } finally {
+            Lent.changed();
+        }
+    }
+
     @Override
     public void savePlayers() {
         dispatchCommand(getConsoleSender(), "minecraft:save-all");
@@ -652,7 +663,7 @@ public abstract class LiveServer extends ValueServer {
 
             @Override
             public boolean isProxyEnabled() {
-                return ServerState.flag("proxy");
+                return ServerState.flag("velocity") || ServerState.flag("bungee");
             }
         };
     }

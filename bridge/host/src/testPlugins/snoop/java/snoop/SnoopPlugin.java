@@ -6,6 +6,9 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.Commands;
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -42,11 +46,42 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         getServer().getPluginManager().registerEvents(this, this);
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event ->
+                event.registrar().register(Commands.literal("whoami").executes(context -> {
+                    ask(context.getSource());
+                    return 1;
+                }).build()));
         getServer().getMessenger().registerOutgoingPluginChannel(this, CHANNEL);
         getServer().getMessenger().registerIncomingPluginChannel(this, CHANNEL, (channel, player, message) -> {
             getLogger().info("Heard " + new String(message, StandardCharsets.UTF_8) + " from " + player.getName());
             player.sendPluginMessage(this, CHANNEL, message);
         });
+    }
+
+    private void proxy() throws ReflectiveOperationException {
+        Object settings = Class.forName("io.papermc.paper.configuration.GlobalConfiguration").getMethod("get").invoke(null);
+        Object velocity = field(field(settings, "proxies"), "velocity");
+        getLogger().info("Velocity " + field(velocity, "enabled") + ", BungeeCord "
+                + Class.forName("org.spigotmc.SpigotConfig").getField("bungee").getBoolean(null) + ", any "
+                + Bukkit.getServerConfig().isProxyEnabled());
+    }
+
+    /** Command libraries look for methods that take exactly the class of the source. */
+    private void ask(CommandSourceStack source) {
+        try {
+            Player player = (Player) source.getSender();
+            Location far = player.getLocation().add(5, 1, 0);
+            CommandSourceStack there = source.withLocation(far);
+            boolean fits = source.getClass().getName().equals("net.minecraft.commands.CommandSourceStack")
+                    && call(source, "getPlayerOrException") == handle(player) && source.getExecutor() == player
+                    && source.getLocation().equals(player.getLocation()) && there.getLocation().equals(far)
+                    && there.withExecutor(player).getSender() == player;
+            Object text = Rummage.invoke("org.bukkit.craftbukkit.util.CraftChatMessage", "fromStringOrNull", "The game answers");
+            Rummage.invoke(there, "sendSystemMessage", text);
+            getLogger().info("The source " + (fits ? "is" : "is not") + " what it should be");
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** At this time there is no connection yet that plugins could use. */
@@ -148,6 +183,7 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
                 case "beasts" -> beasts();
                 case "rummage" -> rummage(Bukkit.getPlayerExact(arguments[1]));
                 case "grumble" -> grumble();
+                case "proxy" -> proxy();
                 case "pretend" -> pretend(Bukkit.getPlayerExact(arguments[1]));
                 case "detour" -> detour(Bukkit.getPlayerExact(arguments[1]));
                 case "echo" -> getLogger().info("Heard the command of " + sender.getName());

@@ -195,10 +195,10 @@ func (s *Entities) pull(p *Player, off bool, st item.Stack) bool {
 	if !s.env.Listener.Boosting(p, e, st, off, &uses) || !alive(p.Entity) || !s.env.Listener.Launching(e, p.Entity) || p.gone() {
 		return false
 	}
-	s.enter(e, s.Level(p.Entity))
 	if uses {
 		p.use(slot, st)
 	}
+	s.enter(e, s.Level(p.Entity))
 	return true
 }
 
@@ -237,19 +237,22 @@ func (s *Entities) rocketAt(st item.Stack, at geom.Vec3) *entity.Entity {
 }
 
 // setOff lets a player start a rocket from the side of a block.
-func (s *Entities) setOff(p *Player, thrown *Throw, at geom.Vec3, side geom.Face) bool {
+func (s *Entities) setOff(p *Player, slot int, st item.Stack, at geom.Vec3, side geom.Face) bool {
 	if p.Flag(s.known.flags, flagGliding) {
 		return false
 	}
 	way := facing(side)
-	e := s.rocketAt(thrown.Item, plus(at, overlay(way, rocketOffset, rocketOffset, rocketOffset)))
+	e := s.rocketAt(st, plus(at, overlay(way, rocketOffset, rocketOffset, rocketOffset)))
 	if e == nil {
 		return false
 	}
-	x := e.Logic.(*Projectile)
+	x, thrown := e.Logic.(*Projectile), Throw{Item: st, Uses: true}
 	x.shooter, x.Owner, e.Dim = p.ID, p.UUID, p.Dim
-	if !s.env.Listener.Throwing(p, e, thrown) || !s.env.Listener.Launching(e, p.Entity) || p.gone() {
+	if !s.env.Listener.Throwing(p, e, &thrown) || !s.env.Listener.Launching(e, p.Entity) || p.gone() {
 		return false
+	}
+	if thrown.Uses {
+		p.use(slot, st)
 	}
 	s.enter(e, s.Level(p.Entity))
 	return true
