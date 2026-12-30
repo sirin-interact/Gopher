@@ -66,6 +66,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 
 			distance float64
 			drench   entities.Drench
+			search   Search
 			stack    item.Stack
 			spread   inventory.Spread
 			crowd    = r.api.Sessions()
@@ -245,6 +246,8 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"fireball":    func() { beings.Spitting(it, it) },
 			"dragon ball": func() { beings.Splitting(it, it, nil) },
 			"dragon mist": func() { beings.Flaming(it, it) },
+			"search":      func() { r.api.Searching(r.levels[0], geom.BlockPos{}, &search) },
+			"rules":       func() { crowd.Binding(nil, line, nil) },
 			"clash":       func() { beings.Clashing(it, it) },
 			"landing":     func() { beings.Landing(it, geom.BlockPos{}, &distance) },
 			"pang":        func() { beings.Aching(it, 0, 0) },

@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xce0f13d60654c395
+const Schema uint64 = 0x432f0c000bcc3a4c
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -5069,7 +5069,7 @@ func (c Client) Turn() error {
 	return c.T.End(args)
 }
 
-var events = [597]Event{
+var events = [600]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -5369,6 +5369,9 @@ var events = [597]Event{
 	594: {Name: "ItemScuffs", Async: false, write: eventItemScuffs, read: answerItemScuffs},
 	595: {Name: "WaterSplash", Async: false, write: eventWaterSplash, read: answerWaterSplash},
 	596: {Name: "TradeQuote", Async: false, write: eventTradeQuote, read: answerTradeQuote},
+	597: {Name: "GeyserLifts", Async: false, write: eventGeyserLifts, read: answerGeyserLifts},
+	598: {Name: "StructureSearch", Async: false, write: eventStructureSearch, read: answerStructureSearch},
+	599: {Name: "RulesSend", Async: false, write: eventRulesSend, read: answerRulesSend},
 	530: {Name: "RaidCalled", Async: false, write: eventRaidCalled, read: answerRaidCalled},
 	531: {Name: "RaidWave", Async: false, write: eventRaidWave, read: answerRaidWave},
 	532: {Name: "RaidDecided", Async: false, write: eventRaidDecided, read: answerRaidDecided},
@@ -12362,6 +12365,84 @@ func eventTradeQuote(res *msg.Writer, ev event.Event) bool {
 func answerTradeQuote(args *msg.Reader, ev event.Event) error {
 	args.Mask(0)
 	return args.End()
+}
+
+func eventGeyserLifts(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.GeyserLifts)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.Vec(e.From)
+	res.Vec(e.V)
+	return true
+}
+
+func answerGeyserLifts(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventStructureSearch(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.StructureSearch)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.Pos(e.From)
+	writeList(res, e.Names, (*msg.Writer).Str)
+	res.I32(e.Radius)
+	res.Bool(e.Fresh)
+	writeOpt(res, e.Found, (*msg.Writer).Pos)
+	res.Str(e.What)
+	return true
+}
+
+func answerStructureSearch(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000007)
+	e := ev.(*event.StructureSearch)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Names = readList(args, 4, (*msg.Reader).Str)
+	}
+	if changed&0x2 != 0 {
+		next.Found = readOpt(args, (*msg.Reader).Pos)
+	}
+	if changed&0x4 != 0 {
+		next.What = args.Str()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventRulesSend(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.RulesSend)
+	if !ok {
+		return false
+	}
+	writeGuest(res, e.Who)
+	writeOpt(res, e.Rules, (*msg.Writer).Str)
+	return true
+}
+
+func answerRulesSend(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.RulesSend)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Rules = readOpt(args, (*msg.Reader).Str)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
 }
 
 func eventRaidCalled(res *msg.Writer, ev event.Event) bool {

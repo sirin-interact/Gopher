@@ -31,6 +31,9 @@ final class FrequentEvents {
         if (EventBridge.exists("io.papermc.paper.event.entity.EntityCollideWithEntityEvent")) {
             NewerFrequentEvents.Clashes.register(bridge);
         }
+        if (EventBridge.exists("io.papermc.paper.event.entity.EntityPotentSulfurLaunchEvent")) {
+            NewerFrequentEvents.Geysers.register(bridge);
+        }
         if (EventBridge.exists("io.papermc.paper.event.inventory.TradeResultUpdateEvent")) {
             NewerFrequentEvents.Quotes.register(bridge);
         }

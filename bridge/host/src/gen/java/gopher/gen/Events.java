@@ -310,6 +310,9 @@ public final class Events {
             case 594 -> new ItemScuffs(in);
             case 595 -> new WaterSplash(in);
             case 596 -> new TradeQuote(in);
+            case 597 -> new GeyserLifts(in);
+            case 598 -> new StructureSearch(in);
+            case 599 -> new RulesSend(in);
             case 530 -> new RaidCalled(in);
             case 531 -> new RaidWave(in);
             case 532 -> new RaidDecided(in);
@@ -13250,6 +13253,158 @@ public final class Events {
 
         @Override
         void body(Out out) {
+        }
+    }
+
+    public static final class GeyserLifts extends Event {
+        public static final int NUMBER = 597;
+        private final int id;
+        private final int w;
+        private final Pos block;
+        private final Vec from;
+        private final Vec v;
+
+        GeyserLifts(In in) {
+            super(NUMBER, false);
+            this.id = in.i32();
+            this.w = in.i32();
+            this.block = in.pos();
+            this.from = in.vec();
+            this.v = in.vec();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public Vec from() {
+            return this.from;
+        }
+
+        public Vec v() {
+            return this.v;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class StructureSearch extends Event {
+        public static final int NUMBER = 598;
+        private final int w;
+        private final Pos from;
+        private List<String> names;
+        private final int radius;
+        private final boolean fresh;
+        private Pos found;
+        private String what;
+
+        StructureSearch(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.from = in.pos();
+            this.names = in.list(In::str);
+            this.radius = in.i32();
+            this.fresh = in.bool();
+            this.found = in.opt(In::pos);
+            this.what = in.str();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos from() {
+            return this.from;
+        }
+
+        public List<String> names() {
+            return this.names;
+        }
+
+        public void names(List<String> v) {
+            this.names = v;
+            changed |= 0x1;
+        }
+
+        public int radius() {
+            return this.radius;
+        }
+
+        public boolean fresh() {
+            return this.fresh;
+        }
+
+        public Pos found() {
+            return this.found;
+        }
+
+        public void found(Pos v) {
+            this.found = v;
+            changed |= 0x2;
+        }
+
+        public String what() {
+            return this.what;
+        }
+
+        public void what(String v) {
+            this.what = v;
+            changed |= 0x4;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.list(this.names, Out::str);
+            }
+            if ((changed & 0x2) != 0) {
+                out.opt(this.found, Out::pos);
+            }
+            if ((changed & 0x4) != 0) {
+                out.str(this.what);
+            }
+        }
+    }
+
+    public static final class RulesSend extends Event {
+        public static final int NUMBER = 599;
+        private final Guest who;
+        private String rules;
+
+        RulesSend(In in) {
+            super(NUMBER, false);
+            this.who = Guest.read(in);
+            this.rules = in.opt(In::str);
+        }
+
+        public Guest who() {
+            return this.who;
+        }
+
+        public String rules() {
+            return this.rules;
+        }
+
+        public void rules(String v) {
+            this.rules = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.opt(this.rules, Out::str);
+            }
         }
     }
 
