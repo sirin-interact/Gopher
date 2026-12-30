@@ -17,7 +17,7 @@ type beacons struct {
 
 // welcome notices a being that comes into the level.
 func (b *beacons) welcome(e *entity.Entity) {
-	if l := LivingOf(e); l != nil && !isPlayer(e) && b.reach != registry.None {
+	if l := LivingOf(e); l != nil && l.Attributes.data != nil && !isPlayer(e) && b.reach != registry.None {
 		l.beacons = b
 		b.stale = b.stale || b.has(e)
 	}

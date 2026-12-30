@@ -834,6 +834,7 @@ final class Rummage {
         proposals(source);
         settings(invoke(player.getServer(), "getServer"));
         expect("The entity", player, invoke(handle, "getBukkitEntity"));
+        expect("The entity behind the official one", player, invoke(CRAFT + "entity.CraftEntity", "getEntity", player.getServer(), handle));
         long ways = Stream.of(player.getServer().getClass().getMethods()).filter(method -> method.getName().equals("getServer")).count();
         expect("The ways to the official server", 1L, ways);
         Object profile = invoke(player, "getProfile").getClass().getConstructor(UUID.class, String.class)

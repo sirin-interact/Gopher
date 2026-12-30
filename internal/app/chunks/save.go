@@ -9,6 +9,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -70,12 +71,17 @@ func (s *Service) changed(lv *level, c *chunk) bool {
 	return c.column.Status == world.Full && (c.column.Dirty || c.mobs || len(lv.Ents.InChunk(c.pos)) > 0)
 }
 
-// save makes an image for the disk. All saving that is under way waits for it, because the chunk counts as unchanged from now on.
+// save makes an image for the disk.
 func (s *Service) save(lv *level, c *chunk, flushes ...*flush) {
+	s.write(lv, c, s.opt.Entities.Freeze(lv.Level, c.pos), flushes...)
+}
+
+// write is save with the entities as they are to be saved. All saving that is under way waits for it, because the chunk counts as unchanged
+// from now on.
+func (s *Service) write(lv *level, c *chunk, mobs []*nbt.Compound, flushes ...*flush) {
 	flushes = slices.Concat(s.flushes, flushes)
-	mobs := s.opt.Entities.Freeze(lv.Level, c.pos)
 	w := &write{level: lv, chunk: c, image: s.opt.Store.Freeze(c.column, mobs), flushes: flushes}
-	c.mobs = len(mobs) > 0
+	c.mobs, c.stale = len(mobs) > 0, false
 	c.column.Dirty = false
 	c.last = w
 	for _, f := range flushes {
@@ -260,8 +266,33 @@ func (s *Service) newRound(lv *level) {
 	lv.roundEnds = s.now + uint64(max(s.opt.AutoSave(lv.Dim), 1))
 }
 
+// ages notes a chunk that belongs to another one which is on the disk already.
+func (s *Service) ages(level int16, p geom.ChunkPos) {
+	lv := s.levels[level]
+	if c := lv.chunks[p]; c != nil && !c.stale && !lv.closed.Load() && !lv.manual && s.opt.AutoSave(lv.Dim) > 0 {
+		c.stale = true
+		s.stale.push(spot{lv, p})
+	}
+}
+
+// saveStale saves the chunks that follow others.
+func (s *Service) saveStale(until time.Duration) {
+	s.opt.Entities.Stale(s.aged)
+	for n := s.stale.len(); n > 0 && !s.writes.full() && s.opt.Clock() < until; n-- {
+		at := s.stale.pop()
+		c := at.level.chunks[at.pos]
+		if c == nil || !c.stale {
+			continue
+		}
+		if c.stale = false; c.state == loaded && !at.level.closed.Load() && !s.fails(at.level, at.pos) && s.changed(at.level, c) {
+			s.save(at.level, c)
+		}
+	}
+}
+
 // saveSome spreads each round of automatic saving over its interval. After SaveAll it goes as fast as the tick allows.
 func (s *Service) saveSome(until time.Duration) {
+	s.saveStale(until)
 	open := false
 	for _, lv := range s.open {
 		if len(s.flushes) == 0 && (lv.manual || s.opt.AutoSave(lv.Dim) <= 0) {

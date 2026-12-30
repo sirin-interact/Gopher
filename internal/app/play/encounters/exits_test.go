@@ -70,7 +70,7 @@ func TestWhyThingsGoInTheEnd(t *testing.T) {
 		}
 		e := onlyDragon(b)
 		b.s.setDragonPhase(e, dragonBreathes)
-		b.s.leaveMist(b.land, e.Body.Pos, e.UUID, dragonBreathed)
+		b.s.leaveMist(b.land, e.Body.Pos, e.UUID, dragonBreathed, anyMist)
 		b.land.dragons.mind(e).cloud = b.all("area_effect_cloud")[0].ID
 		b.s.endBreath(b.land, b.land.dragons.mind(e))
 		if b.ears.count("Going area_effect_cloud DESPAWN") != 1 || len(b.all("area_effect_cloud")) != 0 {
@@ -111,7 +111,7 @@ func TestBottlesTakeTheBreathOfDragons(t *testing.T) {
 		e := dragonIn(b, dragonHovers, at(0.5, 90, 0.5), "")
 		full := b.data.ID(itemTypes, "minecraft:dragon_breath")
 		for _, mist := range []dragonMist{dragonSpat, dragonBreathed} {
-			c := b.s.leaveMist(b.land, at(21.5, 64, 0.5), e.UUID, mist)
+			c := b.s.leaveMist(b.land, at(21.5, 64, 0.5), e.UUID, mist, anyMist)
 			b.holding(p, "glass_bottle", 1)
 			if used := b.ents.UseItem(p, false); !used || p.Inventory.Get(p.Held).Item != full || c.Logic.(*entities.Cloud).Radius != float64(mist.radius)-0.5 {
 				b.t.Errorf("used: %t, it holds %+v, the cloud is %v wide", used, p.Inventory.Get(p.Held), c.Logic.(*entities.Cloud).Radius)

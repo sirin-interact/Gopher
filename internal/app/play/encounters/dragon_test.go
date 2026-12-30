@@ -518,7 +518,7 @@ func TestDragonsAndRudeListeners(t *testing.T) {
 	}
 	eachDragonLand(t, func(b *lab) {
 		for what, act := range rude {
-			for _, call := range []string{"Hurting ender_dragon", "Dying ender_dragon", "Hurting player", "Hurting cow", "Shoving player", "Shoving cow", "Exploding ender_dragon", "Launching dragon_fireball", "Striking dragon_fireball", "Healing ender_dragon"} {
+			for _, call := range []string{"Hurting ender_dragon", "Dying ender_dragon", "Hurting player", "Hurting cow", "Shoving player", "Shoving cow", "Exploding ender_dragon", "Spitting ender_dragon", "Launching dragon_fireball", "Striking dragon_fireball", "Splitting dragon_fireball", "Healing ender_dragon"} {
 				p := b.join("Anna", at(-1.5, 67, -5.5)) // next to its neck
 				b.fill(-1, 67, -2, 1, 67, 2, "stone")
 				b.summon("cow", at(2.5, 67, -5.5), "{NoAI:1b}")
@@ -536,7 +536,9 @@ func TestDragonsAndRudeListeners(t *testing.T) {
 				}
 				b.pass(5)
 				b.hit(p, e, 20)
-				b.s.spitDragon(b.land, e, p)
+				if b.s.here(b.land, e) {
+					b.s.spitDragon(b.land, e, p)
+				}
 				b.pass(30)
 				b.hit(p, e, 5000)
 				b.pass(dragonDiesAfter)

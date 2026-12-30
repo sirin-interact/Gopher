@@ -282,6 +282,15 @@ const (
 	KindAgeLock                 Kind = 545
 	KindPlayerLures             Kind = 546
 	KindDragonPhase             Kind = 529
+	KindEndermanEscapes         Kind = 570
+	KindTurtleGoes              Kind = 571
+	KindTurtleDigs              Kind = 572
+	KindTurtleLays              Kind = 573
+	KindWitchPotion             Kind = 574
+	KindFishPuffs               Kind = 575
+	KindDragonSpits             Kind = 576
+	KindDragonBallHits          Kind = 577
+	KindDragonBreathes          Kind = 578
 	KindRaidCalled              Kind = 530
 	KindRaidWave                Kind = 531
 	KindRaidDecided             Kind = 532
@@ -3082,6 +3091,83 @@ type DragonPhase struct { // event 529
 }
 
 func (*DragonPhase) Kind() Kind { return KindDragonPhase }
+
+type EndermanEscapes struct { // event 570
+	Cancel
+	ID   int32
+	From uint8
+}
+
+func (*EndermanEscapes) Kind() Kind { return KindEndermanEscapes }
+
+type TurtleGoes struct { // event 571
+	Cancel
+	ID int32
+}
+
+func (*TurtleGoes) Kind() Kind { return KindTurtleGoes }
+
+type TurtleDigs struct { // event 572
+	Cancel
+	ID    int32
+	W     int32
+	Block geom.BlockPos
+}
+
+func (*TurtleDigs) Kind() Kind { return KindTurtleDigs }
+
+type TurtleLays struct { // event 573
+	Cancel
+	ID    int32
+	W     int32
+	Block geom.BlockPos
+	Eggs  int32 // mut
+}
+
+func (*TurtleLays) Kind() Kind { return KindTurtleLays }
+
+type WitchPotion struct { // event 574
+	Cancel
+	ID     int32
+	What   uint8
+	Target int32
+	It     item.Stack // mut
+}
+
+func (*WitchPotion) Kind() Kind { return KindWitchPotion }
+
+type FishPuffs struct { // event 575
+	Cancel
+	ID   int32
+	Size int32
+}
+
+func (*FishPuffs) Kind() Kind { return KindFishPuffs }
+
+type DragonSpits struct { // event 576
+	Cancel
+	ID   int32
+	Ball int32
+}
+
+func (*DragonSpits) Kind() Kind { return KindDragonSpits }
+
+type DragonBallHits struct { // event 577
+	Cancel
+	ID    int32
+	Cloud int32
+	Near  []int32
+}
+
+func (*DragonBallHits) Kind() Kind { return KindDragonBallHits }
+
+type DragonBreathes struct { // event 578
+	Cancel
+	ID    int32
+	Cloud int32
+}
+
+func (*DragonBreathes) Kind() Kind { return KindDragonBreathes }
 
 type RaidCalled struct { // event 530
 	Cancel
