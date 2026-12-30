@@ -303,9 +303,7 @@ func New(env Env) (*Entities, error) {
 	if err := s.readHabitats(); err != nil {
 		return nil, fmt.Errorf("biomes of version %s: %w", env.Data.Version.Name, err)
 	}
-	if err := s.readHaunts(); err != nil {
-		return nil, fmt.Errorf("structures of version %s: %w", env.Data.Version.Name, err)
-	}
+	s.readHaunts()
 	return s, nil
 }
 
