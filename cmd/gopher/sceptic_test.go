@@ -57,6 +57,7 @@ func (r *running) dismiss() {
 	r.wantEnd(exitOK)
 	for line := range strings.Lines(r.output()) {
 		switch {
+		case strings.Contains(line, "The world minecraft:passing stays: "): // it was closed in the middle of something
 		case strings.Contains(line, "that have gone") && !strings.Contains(line, " 0 are left"), strings.Contains(line, " ERROR]"), strings.Contains(line, "panic"),
 			strings.Contains(line, "Could not pass event"), strings.HasPrefix(line, "\tat "):
 			r.Errorf("the server said %.900s", line)
