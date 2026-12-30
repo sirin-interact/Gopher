@@ -1,6 +1,8 @@
 package flora
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -11,12 +13,14 @@ import (
 type trimming func(g *growth)
 
 const (
-	podzolSure = 3 // blocks around a trunk that all become podzol
-	podzolMost = 5
-	cocoaHigh  = 2 // blocks above the foot of a trunk up to which cocoa hangs
+	podzolSure   = 3 // blocks around a trunk that all become podzol
+	podzolMost   = 5
+	cocoaHigh    = 2    // blocks above the foot of a trunk up to which cocoa hangs
+	shelvesHigh  = 4    // logs above the lowest one that carry shelf mushrooms
+	shelvesShare = 0.25 // for each of two sides of such a log
 )
 
-// trimmings reads the decorators of a tree. Nests are left out, as nobody could live in them.
+// trimmings reads the decorators of a tree.
 func (f *Flora) trimmings(c node) (list []trimming) {
 	for _, one := range several(c["decorators"]) {
 		kind, d := about(one)
@@ -42,6 +46,14 @@ func (f *Flora) trimmings(c node) (list []trimming) {
 			if fruit := f.provider(d["block_provider"]); len(fruit) > 0 {
 				room, apart := whole(d["required_empty_blocks"], 1), whole(d["exclusion_radius_xz"], 0)
 				list = append(list, func(g *growth) { g.hangFruit(fruit[0], share, room, apart) })
+			}
+		case "beehive":
+			if nest, ok := f.table.Find("minecraft:bee_nest"); ok {
+				list = append(list, func(g *growth) { g.hangNest(f.table.Turn(nest, geom.South), share) })
+			}
+		case "shelf_mushroom":
+			if shelf, ok := f.table.Find("minecraft:shelf_mushroom"); ok {
+				list = append(list, func(g *growth) { g.hangShelves(shelf, share) })
 			}
 		}
 	}
@@ -116,7 +128,7 @@ func (g *growth) cover(ground registry.State) {
 			for y := int32(2); y >= -3; y-- {
 				p := block.Add(g.at, int32(x), y-1, int32(z))
 				s, ok := g.state(p)
-				if ok && g.table.In(s, g.soil) {
+				if ok && g.table.In(s, g.litter) {
 					g.replace(p, ground)
 				}
 				if !ok || !g.table.Any(s, registry.Air) && !g.table.In(s, g.open) {
@@ -152,6 +164,67 @@ leaves:
 		}
 		g.put(p, g.table.With(fruit, block.Age, g.rand.IntN(5)))
 	}
+}
+
+// lowest is the height at which the trunk begins. Soil that the tree has turned into dirt belongs to it.
+func (g *growth) lowest() int32 {
+	low := g.at.Y
+	if g.rooted {
+		low--
+	}
+	return low
+}
+
+// hangNest hangs a nest beside a log right below the crown. It needs air there and in front of it.
+func (g *growth) hangNest(nest registry.State, share float64) {
+	crown := g.crownOf()
+	if len(crown) == 0 || !g.chance(share) {
+		return
+	}
+	high := slices.MinFunc(crown, lower).Pos.Y - 1
+	high = max(high, g.lowest()+1)
+	var free []geom.BlockPos
+	for _, c := range g.logs() {
+		for _, side := range block.Sides {
+			if p := block.Next(c.Pos, side); p.Y == high && g.isAir(p) && g.isAir(block.Next(p, geom.South)) {
+				free = append(free, p)
+			}
+		}
+	}
+	if len(free) > 0 {
+		g.put(free[g.rand.IntN(len(free))], nest)
+	}
+}
+
+func lower(a, b blocks.Change) int { return int(a.Pos.Y - b.Pos.Y) }
+
+// hangShelves lets mushrooms grow at two neighbouring sides of the lowest logs, never two of them right above each other.
+func (g *growth) hangShelves(shelf registry.State, share float64) {
+	if !g.chance(share) {
+		return
+	}
+	first := block.Sides[g.rand.IntN(4)]
+	logs := g.logs()
+	slices.SortStableFunc(logs, lower)
+	for _, c := range logs {
+		if high := c.Pos.Y - g.lowest(); high < 1 || high > shelvesHigh {
+			continue
+		}
+		for _, side := range [...]geom.Face{first, block.Right(first)} {
+			p := block.Next(c.Pos, side)
+			if below, _ := g.state(block.Next(p, geom.Down)); g.chance(shelvesShare) && g.givesWay(p) && g.table.Block(below) != g.table.Block(shelf) {
+				g.put(p, g.table.With(g.table.Turn(shelf, side), block.Age, g.rand.IntN(2)))
+				break
+			}
+		}
+	}
+}
+
+// givesWay reports whether something may take the place of air, plants or lava, but not of water.
+func (g *growth) givesWay(p geom.BlockPos) bool {
+	s, ok := g.state(p)
+	water, _ := g.table.Find("minecraft:water")
+	return ok && g.table.Any(s, registry.Air|registry.Replaceable) && g.table.Block(s) != g.table.Block(water)
 }
 
 // stilts are the roots on which a mangrove stands above the ground.
@@ -233,7 +306,7 @@ func (g *growth) stand(x *stilts) bool {
 		g.put(p, s)
 	}
 	for _, p := range places {
-		if up := block.Next(p, geom.Up); x.carpet != block.Air && g.chance(x.carpets) && g.isAir(up) {
+		if up := block.Next(p, geom.Up); up != g.at && x.carpet != block.Air && g.chance(x.carpets) && g.isAir(up) {
 			g.put(up, x.carpet)
 		}
 	}

@@ -397,3 +397,27 @@ func TestUnknownTypesSpoilOnlyThemselves(t *testing.T) {
 		t.Error("a command does not hear of its mistake")
 	}
 }
+
+// TestMissingTablesAreEmpty lets the other entries of a table count, as the game does.
+func TestMissingTablesAreEmpty(t *testing.T) {
+	d := itemtest.Data(itemtest.Spec{Name: "apple"})
+	itemtest.Files(d, map[string]string{
+		"data/minecraft/loot_table/odd.json": `{"pools":[{"rolls":1,"entries":[{"type":"loot_table","value":"a:gone"}]},
+			{"rolls":1,"entries":[{"type":"loot_table","value":"minecraft:broken"}]},{"rolls":1,"entries":[{"type":"loot_table","value":"minecraft:empty"}]},
+			{"rolls":1,"entries":[{"type":"item","name":"apple"}]}]}`,
+		"data/minecraft/loot_table/broken.json": `{"pools":[{"rolls":"many"}]}`,
+	})
+	l := tables(t, d)
+	var said []string
+	l.Warn = func(err error) { said = append(said, err.Error()) }
+	if got := tally(t, l, "odd", Context{}, 5); got["apple"] != 5 {
+		t.Errorf("it gave %v", got)
+	}
+	if len(said) != 2 || said[0] != "loot table minecraft:odd: there is no loot table a:gone, the rest still counts" || !strings.HasPrefix(said[1], "loot table minecraft:broken: ") {
+		t.Errorf("it said %q", said)
+	}
+	written := parse(t, `{"pools":[{"rolls":1,"entries":[{"type":"loot_table","value":"a:gone"}]}]}`)
+	if l.table(written); written.Err() == nil {
+		t.Error("a command does not hear of its mistake")
+	}
+}

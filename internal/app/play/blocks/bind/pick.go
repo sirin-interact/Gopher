@@ -86,6 +86,19 @@ func (g *Goods) Pick(b *blocks.Blocks, l *tick.Level, at geom.BlockPos, whole bo
 	return x
 }
 
+// Entire returns a hive as an item with its bees and its honey.
+func (g *Goods) Entire(b *blocks.Broken) item.Stack {
+	info := &g.table.Data.Blocks[g.table.Block(b.State)]
+	x := g.Items.Clean(item.Stack{Item: g.itemFor(info, b.State), Count: 1})
+	if honey, ok := info.Value(b.State, "honey_level"); ok {
+		x = g.Items.With(x, g.Items.Types.BlockState, nbt.NewCompound().Put("honey_level", honey))
+	}
+	if bees, ok := g.kept(b.Entity, g.Items.Types.Bees); ok {
+		x = g.Items.With(x, g.Items.Types.Bees, bees)
+	}
+	return x
+}
+
 const componentTypes = "minecraft:data_component_type"
 
 func (g *Goods) itemFor(info *registry.Block, s registry.State) registry.ID {

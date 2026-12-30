@@ -21,6 +21,9 @@ final class PlayerChannel extends AbstractChannel {
         void packet(ByteBuf packet);
 
         void closed();
+
+        /** All handlers have gone after that. */
+        void gone();
     }
 
     private final ChannelConfig config = new DefaultChannelConfig(this);
@@ -75,6 +78,14 @@ final class PlayerChannel extends AbstractChannel {
     protected void doClose() {
         open = false;
         wire.closed();
+    }
+
+    /** The pipeline is taken apart right behind this. */
+    @Override
+    protected void doDeregister() {
+        if (!open) {
+            eventLoop().execute(wire::gone);
+        }
     }
 
     @Override

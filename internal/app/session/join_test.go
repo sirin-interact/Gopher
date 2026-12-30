@@ -372,6 +372,35 @@ func TestLeaveFiresWhileThePlayerIsThere(t *testing.T) {
 	}
 }
 
+// TestKickedAfterPluginsHear: plugins still use the connection of somebody who is kicked while they hear that he leaves.
+func TestKickedAfterPluginsHear(t *testing.T) {
+	for name, kick := range map[string]func(*rig, *Player){
+		"kicked":  func(_ *rig, p *Player) { p.Kick(text.Plain("enough")) },
+		"evicted": func(r *rig, p *Player) { r.evict(p.profile.ID) },
+		"stopped": func(r *rig, _ *Player) { r.Disconnect(text.Plain("enough")) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, nil)
+			c := r.ready("A")
+			heard := 0
+			r.plugin.left = func(p *Player, _ *text.Text) {
+				heard++
+				if c.ended() != "" {
+					t.Error("the connection is closed before the event")
+				}
+				if err := c.Push(in.TickEnd{}); err != nil {
+					t.Errorf("a message of the client during the event: %v", err)
+				}
+				p.Kick(text.Plain("again"))
+			}
+			kick(r, c.Player)
+			if why := c.ended(); heard != 1 || why == "" || why == "again" || !c.Gone() {
+				t.Errorf("heard %d times, disconnected with %q, gone %v", heard, why, c.Gone())
+			}
+		})
+	}
+}
+
 func TestReconfigure(t *testing.T) {
 	r := newRig(t, nil)
 	c := r.ready("Steve")

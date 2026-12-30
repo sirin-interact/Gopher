@@ -60,11 +60,11 @@ func (h *host) SignCommand(p int32, _ geom.BlockPos, _ bool, line string) (*stri
 	}
 	return &line, nil
 }
-func (*host) EntityGone(int32, plugapi.Why, plugapi.EntityInfo) error { return nil }
-func (*host) Done(int64, bool) error                                  { return nil }
-func (*host) Turn() error                                             { return nil }
-func (*host) Dump() error                                             { return nil }
-func (*host) OpChanged([16]byte, bool) error                          { return nil }
+func (*host) EntityGone(int32, plugapi.Why, plugapi.EntityInfo, float64, float64) error { return nil }
+func (*host) Done(int64, bool) error                                                    { return nil }
+func (*host) Turn() error                                                               { return nil }
+func (*host) Dump() error                                                               { return nil }
+func (*host) OpChanged([16]byte, bool) error                                            { return nil }
 func (h *host) WorldAdded(w plugapi.WorldInfo) error {
 	if h.worlds = append(h.worlds, w.Name); h.added != nil {
 		h.added(w.Name)

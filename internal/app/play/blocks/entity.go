@@ -103,13 +103,18 @@ func (l *level) adopt(e blockEntity) {
 	l.follow(e)
 }
 
+// changed has the chunk of a place written with the next save.
+func (l *level) changed(p pos) {
+	if c := l.world.Column(p.Chunk()); c != nil {
+		c.Dirty = true
+	}
+}
+
 // touched marks the chunk of a block entity as changed and lets comparators look again, also those at the other half
 // of a double chest.
 func (l *level) touched(p pos) {
 	l.wakeAt(p)
-	if c := l.world.Column(p.Chunk()); c != nil {
-		c.Dirty = true
-	}
+	l.changed(p)
 	s := l.get(p)
 	first, second, double := l.halves(p, s)
 	l.measured(first, l.b.table.Block(s))
