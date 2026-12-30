@@ -209,6 +209,7 @@ net.minecraft.world.inventory.MerchantContainer getInventory() = Menus.merchant
 class org.bukkit.craftbukkit.inventory.CraftResultInventory extends org.bukkit.craftbukkit.inventory.CraftInventory
 
 in org.bukkit.craftbukkit.inventory.CraftInventoryView
+net.minecraft.world.inventory.AbstractContainerMenu getHandle() = Menus.of
 static void sendInventoryTitleChange(org.bukkit.inventory.InventoryView, java.lang.String) = Menus.retitle
 
 class org.bukkit.craftbukkit.inventory.CraftMenuType

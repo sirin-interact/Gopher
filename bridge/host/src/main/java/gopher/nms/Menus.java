@@ -116,13 +116,30 @@ public final class Menus {
         Object own = get(official, "inventoryMenu");
         boolean ours = shown == own || STAND_INS.containsKey(shown);
         if (player.window() == null && ours && (int) ofMenu(shown, "containerId") != window) {
-            set(official, "containerMenu", window == (int) ofMenu(own, "containerId") ? own : standIn(official, player));
+            set(official, "containerMenu",
+                    window == (int) ofMenu(own, "containerId") ? own : standIn(official, player, player.view(HostView.CURRENT)));
         }
     }
 
-    private static Object standIn(Object official, HostHuman player) {
-        HostView view = player.view(HostView.CURRENT);
+    /** The menu behind a window. One that nobody sees yet, or any more, gets a menu of its own. */
+    public static Object of(Object view) {
+        HostView window = (HostView) view;
+        HostHuman player = (HostHuman) window.getPlayer();
+        Object official = Handles.entity(player);
+        for (String menu : List.of("inventoryMenu", "containerMenu")) {
+            Object shown = get(official, menu);
+            if ((int) ofMenu(shown, "containerId") == window.id()) {
+                return shown;
+            }
+        }
+        return standIn(official, player, window);
+    }
+
+    private static Object standIn(Object official, HostHuman player, HostView view) {
         MenuType kind = view.getMenuType();
+        if (kind == MenuType.ENCHANTMENT) {
+            set(official, "enchantmentSeed", ((Player) player).getEnchantmentSeed());
+        }
         Object pack = call(official, "getInventory");
         int rows = CHESTS.indexOf(kind) + 1;
         Object menu = rows == 0 ? call(officialMenuType(kind), "create", view.id(), pack)

@@ -46,6 +46,7 @@ import org.bukkit.generator.LimitedRegion;
 import org.bukkit.generator.WorldInfo;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MenuType;
 import org.bukkit.inventory.PlayerInventory;
@@ -602,9 +603,26 @@ final class Rummage {
         Object kind = invoke(CRAFT + "inventory.CraftMenuType", "bukkitToMinecraft", MenuType.ANVIL);
         Object view = invoke(invoke(kind, "create", 1234, invoke(handle, "getInventory")), "getBukkitView");
         expect("The window of an anvil", CRAFT + "inventory.view.CraftAnvilView", view.getClass().getName());
+        enchanting(handle);
         AttributeModifier modifier = new AttributeModifier(new NamespacedKey("snoop", "more"), 2, AttributeModifier.Operation.ADD_SCALAR);
         String attributes = CRAFT + "attribute.CraftAttributeInstance";
         expect("The modifier", modifier, invoke(attributes, "convert", invoke(attributes, "convert", modifier)));
+    }
+
+    /** Plugins let the menu of an enchanting table find offers of their own. */
+    private void enchanting(Object handle) throws ReflectiveOperationException {
+        player.setEnchantmentSeed(4321);
+        InventoryView table = MenuType.ENCHANTMENT.create(player, Component.text("Table"));
+        player.openInventory(table);
+        InventoryView open = player.getOpenInventory();
+        Class<?> views = Class.forName(CRAFT + "inventory.CraftInventoryView");
+        expect("Whether the view of a table is one of all views", true, views.isInstance(open));
+        Object menu = views.getMethod("getHandle").invoke(open);
+        expect("The menu behind the view", handle.getClass().getField("containerMenu").get(handle), menu);
+        expect("The seed of the table", 4321, invoke(menu, "getEnchantmentSeed"));
+        player.closeInventory();
+        expect("The menu of the own items", handle.getClass().getField("inventoryMenu").get(handle),
+                views.getMethod("getHandle").invoke(player.getOpenInventory()));
     }
 
     /** Gives an open window of the API another title with a packet, like many libraries for menus. */
