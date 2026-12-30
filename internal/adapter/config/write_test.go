@@ -72,6 +72,19 @@ func TestNewFolderGetsCompleteFiles(t *testing.T) {
 			t.Errorf("%s lacks %q:\n%s", file, line, created[file])
 		}
 	}
+	names := map[string]bool{}
+	for line := range strings.Lines(created["server.properties"]) {
+		name, _, _ := strings.Cut(line, "=")
+		if names[name] {
+			t.Errorf("server.properties has %s twice", name)
+		}
+		names[name] = true
+	}
+	for _, name := range []string{"enable-jmx-monitoring", "enforce-secure-profile", "text-filtering-config", "text-filtering-version", "use-native-transport"} {
+		if !names[name] {
+			t.Errorf("server.properties lacks %s", name)
+		}
+	}
 	if !strings.Contains(created["server.properties"], "white-list=true\n") {
 		t.Error("the whitelist default is not written down")
 	}
