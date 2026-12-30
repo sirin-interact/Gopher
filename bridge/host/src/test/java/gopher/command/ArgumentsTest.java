@@ -5,7 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.google.common.collect.Range;
 import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.ArgumentType;
+import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.util.Vector;
 import org.junit.jupiter.api.Test;
@@ -59,6 +63,20 @@ class ArgumentsTest {
         assertThrows(CommandSyntaxException.class, () -> arguments.component().parse(new StringReader("{\"text\":")));
         assertThrows(CommandSyntaxException.class, () -> arguments.style().parse(new StringReader("{\"color\":")));
         assertThrows(CommandSyntaxException.class, () -> arguments.style().parse(new StringReader("{\"color\":null}")));
+    }
+
+    /** Clients translate what they get by its name. */
+    @Test
+    void errorsOfBrigadierHaveTheNamesOfTheGame() {
+        CommandErrors.install();
+        assertEquals(Component.translatable("argument.integer.big", Component.text("5"), Component.text("7")),
+                complaint(IntegerArgumentType.integer(0, 5), "7"));
+        assertEquals(Component.translatable("parsing.bool.invalid", Component.text("maybe")), complaint(BoolArgumentType.bool(), "maybe"));
+        assertEquals(Component.translatable("parsing.int.expected"), complaint(IntegerArgumentType.integer(), "x"));
+    }
+
+    private static Component complaint(ArgumentType<?> type, String text) {
+        return TextMessage.toComponent(assertThrows(CommandSyntaxException.class, () -> type.parse(new StringReader(text))).getRawMessage());
     }
 
     @Test
