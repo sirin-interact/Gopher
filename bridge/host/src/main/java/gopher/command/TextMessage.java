@@ -1,6 +1,8 @@
 package gopher.command;
 
 import com.mojang.brigadier.Message;
+import gopher.nms.Bridges;
+import gopher.nms.Internals;
 import io.papermc.paper.command.brigadier.MessageComponentSerializer;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.ComponentLike;
@@ -14,7 +16,10 @@ public record TextMessage(Component asComponent) implements Message, ComponentLi
     }
 
     static Component toComponent(Message message) {
-        return message instanceof ComponentLike text ? text.asComponent() : Component.text(message.getString());
+        if (message instanceof ComponentLike text) {
+            return text.asComponent();
+        }
+        return Internals.isText(message) ? Bridges.fromOfficialText(message) : Component.text(message.getString());
     }
 
     /** Behind MessageComponentSerializer.message(). */

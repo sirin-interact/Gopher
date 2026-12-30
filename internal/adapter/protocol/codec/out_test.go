@@ -77,6 +77,7 @@ var outVectors = []struct {
 	{"minecraft:set_entity_link [leash]", "set_entity_link", &out.Leash{ID: 300, Holder: 5}, "0000012c00000005"},
 	{"minecraft:take_item_entity", "take_item_entity", &out.Pickup{Item: 7, By: 300, Count: 64}, "07ac0240"},
 	{"minecraft:open_screen", "open_screen", &out.OpenScreen{Container: 1, Menu: 2, Title: text.Text{Value: nbt.NewCompound().Put("translate", "container.chest")}}, "01020a0800097472616e736c617465000f636f6e7461696e65722e636865737400"},
+	{"", "mount_screen_open", &out.MountScreen{Container: 1, Columns: 5, Mount: 300}, "01050000012c"},
 	{"minecraft:container_close", "container_close", &out.CloseScreen{Container: 1}, "01"},
 	{"minecraft:container_set_content", "container_set_content", &out.Contents{State: 5, Items: []item.Stack{{Item: 1, Count: 64}, {}, blade}}, "000503400100000001b1080201030506080005426c6164650c00"},
 	{"minecraft:container_set_slot", "container_set_slot", &out.Slot{Container: 1, State: 6, Slot: 36, Item: item.Stack{Item: 1, Count: 3}}, "0106002403010000"},

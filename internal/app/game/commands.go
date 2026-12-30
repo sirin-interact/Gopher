@@ -356,6 +356,9 @@ func (k pockets) SetHeld(e *entity.Entity, s item.Stack) {
 type spawner struct{ *Game }
 
 func (s spawner) Summon(l *tick.Level, kind registry.ID, at geom.Vec3, rot geom.Rot, data *nbt.Compound) (*entity.Entity, error) {
+	if !s.data.Entities[kind].Peaceful && (rules{s.Game}).Difficulty(l) == 0 {
+		return nil, cmds.ErrPeaceful
+	}
 	return s.bring(l, kind, at, rot, data, entities.Summoned)
 }
 

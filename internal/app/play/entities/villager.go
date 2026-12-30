@@ -257,6 +257,9 @@ func (s *Entities) offer(e *entity.Entity, x *Villager, set key.Key) {
 		s.warn(err)
 	}
 	for _, o := range offers {
+		if !alive(e) {
+			return // somebody who was asked about another offer has removed it
+		}
 		if s.env.Listener.Offering(e, &o, false) {
 			x.Trader.Offers = append(x.Trader.Offers, o)
 		}
@@ -389,6 +392,9 @@ func fillsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		return
 	}
 	for i := range x.Trader.Offers {
+		if !alive(e) || i >= len(x.Trader.Offers) {
+			return // somebody who was asked about the last one has removed it, or its offers
+		}
 		o := x.Trader.Offers[i]
 		if o.Demand += o.Uses - (o.MaxUses - o.Uses); s.roomOf(e).set.KindTraders {
 			o.Demand = max(o.Demand, 0)

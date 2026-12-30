@@ -53,6 +53,7 @@ func TestWrittenTables(t *testing.T) {
 		`{pools:[{rolls:1,entries:[{type:"item",name:"apple"}]},{rolls:1,entries:[{type:"item",name:"stick"},{type:"item",name:"stick"}]}]}`: 2,
 		`{pools:[{rolls:1,entries:[{type:"item",name:"apple"}],conditions:[{condition:"random_chance",chance:0.0f}]}]}`:                      0,
 		`{pools:[{rolls:3,entries:[{type:"tag",name:"both",expand:true,functions:[{function:"set_count",count:2}]}]}]}`:                      6,
+		`{pools:[{rolls:1,entries:[{type:"tag",name:"a:missing"}]},{rolls:{min:2,max:2},entries:[{type:"loot_table",value:"three"}]}]}`:      6,
 		`{pools:[{rolls:1,entries:[{type:"item",name:"apple",weight:1.5,quality:-1.5}]}]}`:                                                   1, `{pools:[{rolls:1,entries:[{type:"item",name:"apple",weight:0.5}]}]}`: 0,
 	} {
 		table, err := l.Read(snbt(t, text))
@@ -304,6 +305,7 @@ func TestWrittenNumbers(t *testing.T) {
 	const folder = "context_int_provider"
 	for text, want := range map[string]float32{
 		`5`: 5, `-2.5`: -2.5, `0.1f`: 0.1, `7L`: 7, `{type:"constant",value:1.5}`: 1.5, `{type:"minecraft:uniform",min:3,max:3}`: 3, `{type:"binomial",n:4,p:1.0f}`: 4,
+		`{min:3,max:3}`: 3, `{min:{type:"constant",value:2},max:{min:2,max:2}}`: 2,
 		`{type:"add",inputs:[1,2.5d,{type:"constant",value:3}]}`: 6.5, `{type:"sum",summands:[]}`: 0,
 	} {
 		whole, real, err := l.Number(snbt(t, text), folder)
@@ -316,7 +318,7 @@ func TestWrittenNumbers(t *testing.T) {
 			t.Errorf("%s is %d and %v, want %v", text, whole(x), real(x), want)
 		}
 	}
-	for _, text := range []string{`"5"`, `{}`, `[1]`, `{type:"nonsense"}`, `{type:"uniform",min:"a",max:3}`, `{type:"add",inputs:[]}`, `{type:"add"}`} {
+	for _, text := range []string{`"5"`, `{}`, `{min:3}`, `[1]`, `{type:"nonsense"}`, `{type:"uniform",min:"a",max:3}`, `{type:"add",inputs:[]}`, `{type:"add"}`} {
 		if _, _, err := l.Number(snbt(t, text), folder); err == nil {
 			t.Errorf("%s is a number", text)
 		}

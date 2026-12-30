@@ -13,14 +13,17 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -594,4 +597,88 @@ func TestABrokenSaveDoesNotBlockTheLastOne(t *testing.T) {
 			t.Error("the last save waits for ever")
 		}
 	})
+}
+
+// TestHomeInAWorldThatIsGone has somebody who dies and has a bed in a world that a plugin has closed.
+func TestHomeInAWorldThatIsGone(t *testing.T) {
+	r, _ := startWithAtlas(t)
+	a := r.join("Alice")
+	who := a.person()
+	l := r.create(arena(stoneFloor))
+	r.do(func() {
+		r.entities.SetHome(who.body, &entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: geom.BlockPos{X: 3, Y: 10, Z: 3}}, Forced: true}, entities.HomeByCommand)
+		if err := (realm{r.Game}).Unload(l, true); err != nil {
+			t.Fatal(err)
+		}
+	})
+	r.until("the end of the world", func() (gone bool) { r.do(func() { gone = r.lands[l.Index] == nil }); return gone })
+	r.do(func() { r.entities.Kill(who.body.Entity) })
+	a.push(in.Respawn{})
+	r.until("Alice to come back", func() (lives bool) {
+		r.do(func() {
+			lives = !who.body.Dead() && who.body.Removed == entity.Alive && r.entities.Level(who.body.Entity) == r.main().level
+		})
+		return lives
+	})
+}
+
+// TestWorldsThatCloseWhileSomebodyArrives has a plugin that closes a world when it hears that somebody goes there.
+func TestWorldsThatCloseWhileSomebodyArrives(t *testing.T) {
+	d := newDisk(testData())
+	worlds := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	h := &host{own: "greet"}
+	r := startWithHost(t, d, h, func(o *Options) { o.Levels = worlds })
+	a := r.join("Alice")
+	who := a.person()
+	var there *tick.Level
+	closes := func(event.Event) {
+		if l := there; l != nil {
+			there = nil
+			if ok, err := h.core.WorldUnload(int32(l.Index), false); !ok || err != nil {
+				t.Errorf("the world stays: %v, %v", ok, err)
+			}
+		}
+	}
+	for _, kind := range []event.Kind{event.KindPlayerTeleport, event.KindEntityPortal, event.KindEntityLeaves, event.KindPlayerRespawn} {
+		h.On(kind, closes)
+	}
+	opens := func() {
+		l := r.create(arena(stoneFloor))
+		r.do(func() { there = l })
+	}
+	settles := func(what string) {
+		t.Helper()
+		a.wait(8)
+		r.do(func() {
+			if l := r.entities.Level(who.body.Entity); l != r.main().level || who.session.Level() != l || who.body.Removed != entity.Alive || who.body.Dead() {
+				t.Errorf("%s: Alice is in %s", what, who.body.Dim)
+			}
+		})
+	}
+
+	opens()
+	r.do(func() {
+		if ok, err := h.core.EntityTeleport(int32(who.body.ID), plugapi.Loc{W: int32(there.Index), Y: 11}, "PLUGIN", 0); ok || err != nil {
+			t.Errorf("Alice goes to a world that is closed: %v", err)
+		}
+	})
+	settles("after a teleport")
+
+	cow := r.put("minecraft:cow", geom.Vec3{X: 8, Y: 4, Z: 8})
+	opens()
+	r.do(func() {
+		if ok, _ := h.core.EntityTeleport(int32(cow.ID), plugapi.Loc{W: int32(there.Index), Y: 11}, "PLUGIN", 0); ok || cow.Removed != entity.Alive {
+			t.Error("a cow goes to a world that is closed")
+		}
+	})
+	settles("after a cow")
+
+	opens()
+	r.do(func() { // the way of somebody who dies, whom the plugin hears of when the old body goes
+		who.body.Home = &entities.Home{Spot: entities.Spot{Dim: there.Dim.Key, Pos: geom.BlockPos{X: 3, Y: 10, Z: 3}}, Forced: true}
+		r.entities.Kill(who.body.Entity)
+	})
+	a.push(in.Respawn{})
+	r.until("Alice to come back", func() (lives bool) { r.do(func() { lives = !who.body.Dead() }); return lives })
+	settles("after its death")
 }

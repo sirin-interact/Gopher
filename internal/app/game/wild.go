@@ -1,0 +1,73 @@
+package game
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+// wild is what the animals and monsters need from the rest of the game.
+func (g *Game) wild() entities.Wild {
+	return entities.Wild{
+		Clock:   timepiece{Game: g}.GameTime,
+		Rested:  func(p *entities.Player) int64 { return int64(g.statistic(p, custom, sinceRest)) },
+		Sea:     func(l *tick.Level) int32 { return g.seaLevel(g.land(l)) },
+		Saddle:  g.showMount,
+		Village: g.encounters.Village,
+	}
+}
+
+// mountGear is what the first slots in the window of a mount hold.
+var mountGear = [...]uint8{entities.Saddle, entities.BodyArmor}
+
+// showMount opens the window of a mount. What it wears is shown by a copy, which every click compares with the mount.
+func (g *Game) showMount(p *entities.Player, mount *entity.Entity, bag entities.Hold) bool {
+	who, body := g.personOf(p.Entity), entities.LivingOf(mount)
+	if who == nil || body == nil {
+		return false
+	}
+	chest, _ := bag.(*inventory.Inventory)
+	worn := inventory.New(g.items, len(mountGear))
+	worn.Watch(func(i int) {
+		if now := worn.Get(i); !item.Equal(now, body.Gear[mountGear[i]]) {
+			g.entities.Wear(mount, mountGear[i], now)
+		}
+	})
+	same := func() bool {
+		if body.Dead() || g.entities.Bag(mount) != bag || !g.entities.Handles(p, mount) {
+			return false
+		}
+		for i, slot := range mountGear {
+			if now := body.Gear[slot]; !item.Equal(now, worn.Get(i)) {
+				worn.Set(i, now)
+			}
+		}
+		return true
+	}
+	if !same() {
+		return false
+	}
+	fits := func(slot string) func(item.Stack) bool {
+		return func(s item.Stack) bool { return g.wears(mount, slot, s) }
+	}
+	return who.screen.Open(who.screen.Mount(container.Station{Valid: same}, int32(mount.ID), chest, worn, fits("saddle"), fits("body")), g.entities.NameOf(mount))
+}
+
+// wears reports whether an item is made for a slot of a being.
+func (g *Game) wears(e *entity.Entity, slot string, s item.Stack) bool {
+	t := g.items.Types.Equippable
+	about, _ := g.items.Get(s, t)
+	if raw, ok := about.(item.Opaque); ok && g.opt.Component != nil {
+		about, _ = g.opt.Component(t, raw)
+	}
+	c, _ := about.(*nbt.Compound)
+	wearers, _ := c.Get("allowed_entities")
+	kinds, err := g.items.Set("minecraft:entity_type", wearers)
+	return err == nil && g.items.EquipmentSlot(s) == slot && slices.Contains(kinds, e.Type)
+}

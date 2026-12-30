@@ -29,6 +29,7 @@ func (h *herds) AddLevel(l *tick.Level) {
 	h.game.entities.SetWorldSeed(l, place.seed)
 	place.clock, place.timed = h.game.defaultClock(l.Dim)
 	h.game.blocks.AddLevel(l, l.Blocks.(*world.World))
+	h.game.encounters.AddLevel(l, place.encounters)
 }
 
 func (h *herds) Load(l *tick.Level, p geom.ChunkPos, saved []*nbt.Compound) {

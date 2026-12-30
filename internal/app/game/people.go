@@ -437,7 +437,11 @@ func (g *Game) handle() {
 		case in.StopSleeping:
 			g.entities.WakeUp(p.body)
 		case in.OpenVehicleInventory:
-			g.entities.OpenOwn(p.body)
+			if !g.entities.OpenOwn(p.body) {
+				g.entities.OpenBags(p.body)
+			}
+		case in.StartRidingJump:
+			g.entities.Leap(p.body, m.Data)
 		}
 	})
 	on(g, func(p *person, m in.Swing) {

@@ -282,6 +282,7 @@ func (p *packs) apply(d *readData) {
 		take()
 	}
 	p.entities.Renew()
+	p.encounters.Renew()
 	p.blocks.Renew()
 	p.beings.Renew()
 	p.shapes.Renew()

@@ -194,7 +194,7 @@ func TestHeapsOfDifferentItems(t *testing.T) {
 	}
 	start := time.Now()
 	b.pass(2 * mergeResting)
-	if took := time.Since(start); took > 5*time.Second {
+	if took := time.Since(start); took > 20*time.Second { // the race detector takes 5 on a busy machine
 		t.Errorf("%d ticks took %v", 2*mergeResting, took)
 	}
 	equal(t, "stacks", b.rooms[0].ents.Len(), all)

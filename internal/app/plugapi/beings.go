@@ -194,8 +194,12 @@ func (b beings) Appearing(dropped *entity.Entity, st item.Stack) bool {
 	return b.appearing(dropped, st)
 }
 
-// Teleporting is not about players, who are the business of the sessions.
+// Teleporting is not about players, who are the business of the sessions. It refuses a world that somebody closes meanwhile.
 func (b beings) Teleporting(e *entity.Entity, to *entities.Place, cause string) bool {
+	return b.sending(e, to, cause) && b.open(to.Level)
+}
+
+func (b beings) sending(e *entity.Entity, to *entities.Place, cause string) bool {
 	if _, ok := e.Logic.(*entities.Player); ok || !b.bus.Wants(event.KindEntityPortal) {
 		return true
 	}
