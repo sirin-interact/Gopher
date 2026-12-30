@@ -350,6 +350,15 @@ func (a *API) HolderOf(l *tick.Level, p geom.BlockPos, whole bool) int32 {
 	return a.shelve(shelf{parts: a.game.Blocks.Inventory(l, p, whole), kind: kind, menu: a.menuFor(kind), at: &where, holder: nobody})
 }
 
+// Contents returns the slots of the inventory that plugins know by a number, or nil for one that is gone.
+func (a *API) Contents(number int32) []*inventory.Inventory {
+	x, err := a.shelf(number)
+	if err != nil {
+		return nil
+	}
+	return x.parts
+}
+
 // menuFor returns the menu that belongs to a type of inventory. That of a chest depends on its size.
 func (a *API) menuFor(kind string) registry.ID {
 	if kind == "DROPPER" {

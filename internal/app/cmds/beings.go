@@ -83,18 +83,18 @@ func (c *Commands) tagged(src *Source, line *command.Context, key string, change
 		return 0, err
 	}
 	tag := command.Value[string](line, "name")
-	n := 0
+	var changed []*entity.Entity
 	for e := range c.present(targets) {
 		if change(e, tag) {
-			n++
+			changed = append(changed, e)
 		}
 	}
-	if n == 0 {
+	if len(changed) == 0 {
 		return 0, command.Fail(key + ".failed")
 	}
-	key, who := c.about(key+".success", targets)
+	key, who := c.about(key+".success", c.concerned(targets, changed))
 	c.report(src, key, tag, who)
-	return n, nil
+	return len(changed), nil
 }
 
 func (c *Commands) addTag(src *Source, line *command.Context) (int, error) {
@@ -121,6 +121,9 @@ func (c *Commands) listTags(src *Source, line *command.Context) (int, error) {
 	targets, err := c.entities(src, line, "targets")
 	if err != nil {
 		return 0, err
+	}
+	if c.env.Data.Version.Protocol >= changedRecipes { // the game names only those with tags, even if that is nobody
+		targets = slices.DeleteFunc(targets, func(e *entity.Entity) bool { return len(e.Tags) == 0 })
 	}
 	var tags []string
 	for _, e := range targets {
@@ -268,6 +271,7 @@ func (c *Commands) addAttributes(target func() *command.Node) {
 	}
 	about := func(name string, run func(*attributeOrder) (int, error)) command.Run { return c.attribute(run) }
 	id := func() *command.Node { return command.Arg("id", command.Key()) }
+	held := func() *command.Node { return id().Hint(c.suggestModifiers) }
 	amount := command.Arg("value", command.Double())
 	for i, name := range modifierKinds {
 		amount.Then(command.Word(name).Do(about(name, func(o *attributeOrder) (int, error) { return o.add(uint8(i)) })))
@@ -280,8 +284,28 @@ func (c *Commands) addAttributes(target func() *command.Node) {
 			command.Word("reset").Do(about("reset", (*attributeOrder).reset))),
 		command.Word("modifier").Then(
 			command.Word("add").Then(id().Then(amount)),
-			command.Word("remove").Then(id().Do(about("remove", (*attributeOrder).remove))),
-			command.Word("value").Then(command.Word("get").Then(scaled(about("value", (*attributeOrder).modifier), id()))))))))
+			command.Word("remove").Then(held().Do(about("remove", (*attributeOrder).remove))),
+			command.Word("value").Then(command.Word("get").Then(scaled(about("value", (*attributeOrder).modifier), held()))))))))
+}
+
+// suggestModifiers names the modifiers that the target of a line has.
+func (c *Commands) suggestModifiers(q *command.Completion) {
+	target, ok := command.Parsed[*command.Selector](q, "target")
+	id, known := command.Parsed[registry.ID](q, "attribute")
+	if word, _, _ := strings.Cut(q.Line, " "); !ok || !known || !strings.HasSuffix(word, "attribute") {
+		return // the game names none behind /execute, where @s is somebody else
+	}
+	src := q.Source.(*Source)
+	defer c.begin(src)()
+	var keys []key.Key
+	for _, e := range c.search(src, target).run(src) {
+		if a := c.env.Beings.Attributes(e); a != nil {
+			for _, m := range a.Modifiers(id) {
+				keys = append(keys, m.Key)
+			}
+		}
+	}
+	q.Keys(keys)
 }
 
 var modifierKinds = [...]string{"add_value", "add_multiplied_base", "add_multiplied_total"}
@@ -321,7 +345,7 @@ func (o *attributeOrder) tell(key string, v float64, args ...any) (int, error) {
 		scale = 1
 	}
 	o.c.answer(o.src, key, append(args, decimalOf(v))...)
-	return int(v * scale), nil
+	return int(toInt(v * scale)), nil
 }
 
 func decimalOf(v float64) string {

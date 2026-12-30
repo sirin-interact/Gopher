@@ -179,6 +179,9 @@ func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 func (g bodies) Join(e *entity.Entity, at session.Place) {
 	p := g.personOf(e)
 	p.session = g.sessions.Of(e.ID)
+	inv := p.screen.Inv
+	inv.Watch(func(int) { p.session.ReportInventory(inv.Rev()) })
+	p.session.ReportInventory(inv.Rev())
 	g.entities.Join(p.body, entities.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot})
 	g.entities.Refresh(p.body)
 	g.people = append(g.people, p)
@@ -206,6 +209,7 @@ func (g bodies) Leave(e *entity.Entity) {
 	for _, x := range p.pearls {
 		x.letGo()
 	}
+	p.screen.Inv.Watch(nil)
 	g.entities.Leave(p.body)
 	g.progress.Leave(p.body)
 	p.here = false

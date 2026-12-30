@@ -112,7 +112,9 @@ func (l *level) explode(x *explosion) bool {
 	l.breakBlown(x)
 	if x.fire {
 		for _, p := range x.broken {
-			if l.oneIn(3) && l.air(p) && l.b.table.Any(l.get(block.Next(p, geom.Down)), registry.SolidRender) {
+			s := l.get(p)
+			if l.oneIn(3) && l.air(p) && l.b.table.Any(l.get(block.Next(p, geom.Down)), registry.SolidRender) &&
+				l.b.env.Listener.Igniting(l.place(p, s), ByExplosion, x.source, block.At(x.at)) && l.get(p) == s {
 				l.set(p, l.fireAt(p), notify)
 			}
 		}

@@ -81,7 +81,7 @@ final class Rummage {
         return fits;
     }
 
-    private static Object make(String type, Object... arguments) throws ReflectiveOperationException {
+    static Object make(String type, Object... arguments) throws ReflectiveOperationException {
         for (Constructor<?> constructor : Class.forName(type).getConstructors()) {
             if (fits(constructor.getParameterTypes(), arguments)) {
                 return constructor.newInstance(arguments);

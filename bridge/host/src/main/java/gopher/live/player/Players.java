@@ -109,9 +109,10 @@ public final class Players {
         if (previous != null) {
             gone(previous.getEntityId());
         }
+        byUuid.put(player.getUniqueId(), player);
+        Internals.arriving(player);
         Live.entities().replace(player);
         online.put(player.getEntityId(), player);
-        byUuid.put(player.getUniqueId(), player);
         byName.put(player.getName().toLowerCase(Locale.ROOT), player);
         player.listedBy = this;
         order.add(player);
