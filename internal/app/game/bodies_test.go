@@ -30,7 +30,7 @@ func TestThingsFeelBlocksInEveryVersion(t *testing.T) {
 		r.must("setblock " + place(5, -1, 4) + " minecraft:soul_sand")
 		r.must("fill " + place(5, 0, 4) + " " + place(5, 7, 4) + " minecraft:water")
 		r.until("bubbles", func() bool { return is(place(5, 7, 4), "bubble_column") })
-		r.must(fmt.Sprintf("summon minecraft:tnt %d.5 %d %d.5 {fuse:1000}", at.X+5, at.Y+1, at.Z+4))
+		r.must(fmt.Sprintf("summon minecraft:tnt %d %d %d {fuse:1000}", at.X+5, at.Y+1, at.Z+4))
 		a.wait(40)
 		if y := height("tnt"); y < 6 {
 			t.Errorf("bubbles lift TNT only %v blocks", y)

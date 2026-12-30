@@ -73,7 +73,10 @@ type bound interface {
 	bind(s *Entities, l *tick.Level, id entity.ID)
 }
 
-func (s *Entities) enter(e *entity.Entity, l *tick.Level) {
+func (s *Entities) enter(e *entity.Entity, l *tick.Level) { s.enterAs(e, e, l) }
+
+// enterAs is enter for what was somebody else until now.
+func (s *Entities) enterAs(e, was *entity.Entity, l *tick.Level) {
 	r := s.rooms[l.Index]
 	r.ents.Add(e)
 	if b := LivingOf(e); b != nil && len(b.ailments) > 0 {
@@ -92,6 +95,9 @@ func (s *Entities) enter(e *entity.Entity, l *tick.Level) {
 	if e.Extra != nil {
 		s.setTrap(e, l)
 		s.remindLead(r, e)
+	}
+	if was != e {
+		s.env.Listener.Crossed(was, e)
 	}
 	s.env.Listener.Entered(e, l)
 }
@@ -211,6 +217,7 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 	if e.Removed != entity.ChangedWorld && !alive(e) {
 		return e
 	}
+	was := e
 	if !isPlayer(e) {
 		copied := *e
 		e = &copied
@@ -222,7 +229,7 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		}
 	}
 	s.setPlace(e, to.Pos, to.Rot)
-	s.enter(e, to.Level)
+	s.enterAs(e, was, to.Level)
 	if carried(e) {
 		x := e.Logic.(*Projectile)
 		if by := s.throwerOf(e, x); by != nil {

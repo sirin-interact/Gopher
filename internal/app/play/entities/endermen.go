@@ -79,7 +79,7 @@ func endermanForgets(t *thought) {
 	}
 	if m.target != 0 && x.hunting >= endermanHunts && t.w.room.sunny && t.w.room.Open(blockAt(t.b.Pos)) && m.dice.below(endermanTires) == 0 {
 		gives(t)
-		t.jumpAway(nil)
+		t.jumpAway(nil, FromDaylight)
 	}
 }
 
@@ -104,14 +104,19 @@ func (s *Entities) shunned(r *room, size entity.Size, at geom.Vec3, tag key.Key)
 }
 
 // endermanEscapes lets it try to jump away from what is no being, once the hit is over, because a listener of the jump may kill it.
-func endermanEscapes(_ *Entities, _ *entity.Entity, m *Mob, h *Hit) {
-	if h.By == nil {
-		m.deeds = append(m.deeds, deed{do: endermanFlees})
+func endermanEscapes(s *Entities, _ *entity.Entity, m *Mob, h *Hit) {
+	if h.By != nil {
+		return
 	}
+	from := FromHarm
+	if h.Type == s.Damage(drowning).Type {
+		from = FromWater
+	}
+	m.deeds = append(m.deeds, deed{do: endermanFlees, n: float32(from)})
 }
 
-func endermanFlees(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	if !m.Dead() {
+func endermanFlees(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	if !m.Dead() && s.env.Listener.Escaping(e, Scare(d.n)) && alive(e) && !m.Dead() {
 		s.flees(e)
 	}
 }

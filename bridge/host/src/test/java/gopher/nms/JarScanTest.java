@@ -86,6 +86,16 @@ class JarScanTest {
         assertEquals(Map.of("org.bukkit.craftbukkit.entity.CraftPig", Set.of(form.descriptorString())), scan("name: New", child).views);
     }
 
+    @Test
+    void takesLookupsOfEntitiesForNoConstructors() throws IOException {
+        ClassDesc craft = ClassDesc.of("org.bukkit.craftbukkit.entity.CraftEntity");
+        MethodTypeDesc form = MethodTypeDesc.of(craft, ClassDesc.of("org.bukkit.craftbukkit.CraftServer"),
+                ClassDesc.of("net.minecraft.world.entity.Entity"));
+        byte[] caller = ClassFile.of().build(ClassDesc.of("Main"), type -> type.withMethodBody("run", form, ClassFile.ACC_STATIC, code ->
+                code.aload(0).aload(1).invokestatic(craft, "getEntity", form).areturn()));
+        assertEquals(Map.of(), scan("name: New", caller).views);
+    }
+
     /** The library itself is not in the jar yet. */
     @Test
     void findsWhoDownloadsALibraryThatLooksForInternals() throws IOException {

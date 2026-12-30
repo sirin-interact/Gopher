@@ -92,7 +92,7 @@ public final class Entities {
         return earlier == null ? entity : earlier;
     }
 
-    /** The object of a login takes over from one that somebody else has asked for in the meantime. */
+    /** The object that plugins hold takes over from one that somebody else has asked for in the meantime. */
     public void replace(HostEntity entity) {
         known.put(entity.getEntityId(), entity);
     }
@@ -102,7 +102,7 @@ public final class Entities {
         HostEntity entity = known.remove(id);
         if (entity != null) {
             entity.moved(now);
-            enter(entity);
+            replace(entity); // another thread may have met it there already
         }
         if (unseen.remove(id)) {
             unseen.add(now.id());

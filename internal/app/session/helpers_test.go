@@ -39,6 +39,12 @@ type loop struct {
 	tick.Loop
 	mu    sync.Mutex
 	queue []func()
+	wait  func(done <-chan struct{})
+}
+
+func (l *loop) Wait(_ context.Context, done <-chan struct{}) error {
+	l.wait(done)
+	return nil
 }
 
 func (l *loop) Post(f func()) {

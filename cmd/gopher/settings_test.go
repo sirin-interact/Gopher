@@ -289,7 +289,7 @@ func TestUsualSettingsAreThoseOfTheGame(t *testing.T) {
 		t.Errorf("beings: got %+v, want %+v", beings, usual)
 	}
 	standing, always := blocksOf(&w, c), blocks.Usual()
-	if always.MostTNT = 100; !reflect.DeepEqual(standing, always) {
+	if always.MostTNT, always.PatientBees = 100, true; !reflect.DeepEqual(standing, always) {
 		t.Errorf("blocks: got %+v, want %+v", standing, always)
 	}
 	if rate, interval := packetLimit(c); rate != 500 || interval != 7*time.Second {

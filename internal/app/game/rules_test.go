@@ -76,7 +76,7 @@ func TestRulesOfEveryVersion(t *testing.T) {
 		rule("players_nether_portal_default_delay", 5)
 		r.must("fill " + place(2, 0, 2) + " " + place(5, 4, 2) + " minecraft:obsidian")
 		r.must("fill " + place(3, 1, 2) + " " + place(4, 3, 2) + " minecraft:nether_portal")
-		into := func() { r.must(fmt.Sprintf("tp Alice %d.0 %d %d.5", at.X+4, at.Y+1, at.Z+2)); a.settle(); a.confirm() }
+		into := func() { r.must(fmt.Sprintf("tp Alice %d.0 %d %d", at.X+4, at.Y+1, at.Z+2)); a.settle(); a.confirm() }
 		into()
 		if a.wait(40); level() != overworld {
 			t.Error("a player goes into the nether although the rule forbids it")
