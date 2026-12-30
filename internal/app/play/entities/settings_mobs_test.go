@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -171,5 +172,151 @@ func TestParrotsHoldOn(t *testing.T) {
 		_, taken := b.shoulders(p)
 		equal(t, "stays with "+x.name, taken == 1, x.stays)
 		equal(t, "may come with "+x.name, b.shoulderBears(b.rooms[0], p), x.name == "a fall")
+	}
+}
+
+func TestOwnersSetHowLongFishTake(t *testing.T) {
+	b, _, p, _ := pond(t, "26.4.1")
+	b.decide(func(set *Settings) { set.BiteLeast, set.BiteMost = 1000, 1010 })
+	b.UseItem(p, false)
+	_, h := b.bobber(p)
+	b.until("the bobber waits", 100, func() bool { return h.phase == waiting && h.left > 0 })
+	if h.left < 990 || h.left > 1010 {
+		t.Errorf("a fish comes after %d ticks", h.left)
+	}
+}
+
+func TestOwnersSetWhetherShotsGetTheSpeedOfWhoShoots(t *testing.T) {
+	for _, loose := range []bool{false, true} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.decide(func(set *Settings) { set.LooseShots = loose })
+		e, _ := b.put("cow", 0.5, 70, 0.5)
+		e.Body.Vel = geom.Vec3{X: 3}
+		shot := b.ShootFrom(e, Shot{Kind: b.Types.ID("minecraft:snowball"), Force: 1}, 0)
+		if fast := shot.Body.Vel.X > 2; fast == loose {
+			t.Errorf("without the speed: %v, it flies with %v", loose, shot.Body.Vel)
+		}
+	}
+}
+
+func TestOwnersSetThePaceOfSmallZombies(t *testing.T) {
+	for _, more := range []float64{0, 0.5, 2} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.decide(func(set *Settings) { set.BabySpeed = more })
+		pace := func(kind string) float64 {
+			e, m := b.put(kind, 0.5, 64, 0.5)
+			usual := m.Value(b.known.speed)
+			b.SetGrowth(e, -1000)
+			b.hurries(m, b.rooms[0])
+			return m.Value(b.known.speed) / usual
+		}
+		near(t, "zombie", pace("zombie"), 1+more)
+		near(t, "husk", pace("husk"), 1+more)
+		near(t, "piglin", pace("piglin"), 1+piglinBabySpeed)
+	}
+}
+
+func TestOwnersSetHowOftenHorsesAreTraps(t *testing.T) {
+	for odds, least := range map[float64]int{0: 0, 1: 20} {
+		b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+		b.rules.difficulty = hard
+		b.SetFeeling(&struckGround{})
+		b.decide(func(set *Settings) { set.TrapOdds = odds })
+		for range 20 {
+			b.Thunder(b.level, geom.BlockPos{Y: 64}, false)
+		}
+		if n := len(b.byClass("SkeletonHorse")); n != least {
+			t.Errorf("%d horses with odds of %v, want %d", n, odds, least)
+		}
+	}
+}
+
+func TestOwnersSetHowOftenPaintingsLookForTheirWall(t *testing.T) {
+	for _, every := range []int32{4, 100} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.decide(func(set *Settings) { set.HangingCheck = every })
+		b.place(0, 64, 0, 0, 64, 0, "stone")
+		e := b.frame(t, "item_frame", geom.BlockPos{X: 0, Y: 64, Z: 1}, geom.South)
+		b.pass(int(2 * every))
+		equal(t, "it hangs", alive(e), true)
+		b.blocks.Put(0, 64, 0, "air")
+		if n := b.until("it falls", 200, func() bool { return !alive(e) }); n > int(every)+1 {
+			t.Errorf("it falls after %d ticks, want %d at most", n, every)
+		}
+	}
+}
+
+func TestOwnersKeepPricesFromFalling(t *testing.T) {
+	for kind, want := range map[bool]int32{false: -14, true: 0} {
+		b := newPackLab(t, "26.4.1", &testSky{day: 50000})
+		b.decide(func(set *Settings) { set.KindTraders = kind })
+		e, m, x := b.villager(0.5, 0.5)
+		b.SetJob(e, b.data.ID(professions, "minecraft:farmer"), 1)
+		b.stock(e, x, 1)
+		for i := range x.Trader.Offers {
+			x.Trader.Offers[i].Uses, x.Trader.Offers[i].MaxUses, x.Trader.Offers[i].Demand = 1, 16, 0
+		}
+		fillsUp(b.Entities, e, m, &deed{})
+		equal(t, "demand of what nobody buys", x.Trader.Offers[0].Demand, want)
+		equal(t, "uses", x.Trader.Offers[0].Uses, 0)
+	}
+}
+
+func TestOwnersSetTheLightForMonsters(t *testing.T) {
+	b, _ := newVisitorLab(t, "26.4.1", &testSky{darkness: night})
+	b.visitorRoof(64)
+	b.look(b.rooms[0])
+	w := &b.workers[0]
+	w.enter(b.Entities, b.rooms[0])
+	appears := func() bool {
+		for n := range 200 {
+			d := dice(n)
+			if w.gloomy(&d, geom.BlockPos{X: 4, Y: 64, Z: 4}) {
+				return true
+			}
+		}
+		return false
+	}
+	b.visitorLamps(5)
+	equal(t, "monsters beside a lamp", appears(), false)
+	b.decide(func(set *Settings) { set.SpawnLight = 7 })
+	equal(t, "monsters beside a lamp where the owner lets them", appears(), true)
+	b.visitorLamps(9)
+	equal(t, "monsters beside a bright lamp", appears(), false)
+}
+
+func TestOwnersChooseTheChunksOfSlimes(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	where := func(salt int64) (list []geom.ChunkPos) {
+		b.decide(func(set *Settings) { set.Slimes.Salt = salt })
+		for x := range int32(40) {
+			for z := range int32(40) {
+				if p := (geom.ChunkPos{X: x, Z: z}); b.Slimes(b.level, p) {
+					list = append(list, p)
+				}
+			}
+		}
+		return list
+	}
+	usual, other := where(slimeSalt), where(5)
+	if len(usual) < 100 || len(other) < 100 || len(usual) > 220 || slices.Equal(usual, other) {
+		t.Errorf("%d usual chunks and %d with another seed", len(usual), len(other))
+	}
+}
+
+func TestOwnersTakeTheHarmOutOfTheVoid(t *testing.T) {
+	for _, harm := range []float32{4, 0} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.decide(func(set *Settings) { set.VoidDamage = harm })
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		cow, _ := b.put("cow", 0.5, 64, 0.5)
+		for _, e := range []*entity.Entity{p.Entity, cow} {
+			b.setPlace(e, geom.Vec3{X: 0.5, Y: -400, Z: 0.5}, geom.Rot{})
+		}
+		b.pass(5)
+		equal(t, "a player is hurt", p.Health < 20, harm > 0)
+		equal(t, "a cow is hurt", LivingOf(cow).Health < 10, harm > 0)
+		_, voids := b.Void(b.level, -400)
+		equal(t, "others are hurt", voids, harm > 0)
 	}
 }

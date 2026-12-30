@@ -224,7 +224,7 @@ func (s *Entities) endure(r *room, e *entity.Entity, l *Living, ghost bool) {
 	if l.fluids.Water > 0 {
 		l.Fallen = 0
 	}
-	if !l.Dead() && r.void(e.Body.Pos.Y) {
+	if !l.Dead() && r.set.VoidDamage > 0 && r.void(e.Body.Pos.Y) {
 		if s.Hurt(e, s.Damage(belowWorld), r.set.VoidDamage); !s.in(r, e) {
 			return
 		}
