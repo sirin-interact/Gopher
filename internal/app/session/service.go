@@ -41,6 +41,8 @@ type Avatar struct {
 	Mode, Previous int8 // Previous is -1 when there is none
 	Death          *out.Death
 	PortalCooldown int32
+	// Force may change the mode, and returns it, once Player has its body. It may be nil.
+	Force func(*Player) (mode int8)
 }
 
 // Step is what the blocks say about a step of a player.

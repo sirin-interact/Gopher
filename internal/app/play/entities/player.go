@@ -53,7 +53,8 @@ type Player struct {
 	wielded   registry.ID
 	dread     dread
 	Mode      Mode
-	Previous  Mode // NoMode when it never changed
+	Previous  Mode      // NoMode when it never changed
+	ModeWhy   ModeCause // while listeners are asked about another mode
 	Abilities Abilities
 	Food      Food
 	XP        Experience
