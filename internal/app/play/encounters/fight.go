@@ -20,6 +20,7 @@ type fight struct {
 	time                 int32          // ticks in this stage
 	crystals             []entity.UUID  // that call the dragon back
 	owed, egg            bool           // the death of a dragon still has to open the podium and a gateway, or to leave an egg
+	fresh                int32          // ticks in which chunks that were saved earlier may still have an older podium
 
 	missing int32 // ticks without the dragon, from here on not saved
 	refused bool  // somebody did not want the last one
@@ -36,6 +37,7 @@ const (
 	fightAgain      = 1200
 	fightFirstWorth = 12000
 	fightLaterWorth = 500
+	fightFresh      = 72000 // an hour, longer than any chunk waits to be saved
 	fightBar        = 2 | 4 // music and fog
 )
 
@@ -43,6 +45,7 @@ var fightMiddle = geom.Vec3{Y: 128}
 
 func (s *Service) runFight(l *land) {
 	f := l.fight
+	f.fresh = max(f.fresh-1, 0)
 	if s.now%fightCheck == 0 {
 		f.arena.hold(s, l, s.watched(l, fightMiddle, fightReach))
 	}
@@ -115,12 +118,13 @@ func (s *Service) settleFight(l *land) {
 	}
 	switch shut := f.stage == "" && !open; {
 	case !f.killed && open && e == nil:
-		f.killed, f.before, f.egg = true, true, !f.before
+		f.killed, f.before, f.egg, f.fresh = true, true, !f.before, fightFresh
 	case f.killed && !f.owed && e != nil && (shut || f.stage != "" && s.respawnCrystals(l) == nil): // it came back after the file was written
-		f.killed, f.dragon = false, e.UUID
+		f.killed, f.dragon, f.fresh = false, e.UUID, fightFresh
 		f.enter("")
 	}
 	switch over := f.killed && f.stage == ""; {
+	case f.fresh == 0 && (!over || open || s.respawnCorners(l) == nil): // whoever has changed the podium since then wants it so
 	case over && open:
 		s.buildEnd(l, s.wayHome(l)) // some of its chunks may be older
 	case over != open && (open || l.stateAt(*f.portal) == s.known.bedrock):

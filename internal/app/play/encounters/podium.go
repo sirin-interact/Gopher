@@ -63,6 +63,7 @@ func (s *Service) podium(at geom.BlockPos, active bool) (list []blocks.Change) {
 }
 
 func (s *Service) raisePodium(l *land, active bool) {
+	l.fight.fresh = fightFresh
 	s.buildEnd(l, s.podium(*l.fight.portal, active))
 }
 

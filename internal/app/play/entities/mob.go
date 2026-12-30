@@ -524,7 +524,17 @@ func (t *thought) vanishes() bool {
 func (m *Mob) remains(e *entity.Entity) bool {
 	x, ok := m.Nature.(*Enderman)
 	poured, _ := e.Extra.Bool(savedBucket)
-	return m.Stays || poured || e.Vehicle != 0 || ok && x.Carries != 0 || m.kind.stays != nil && m.kind.stays(m)
+	return m.Stays || poured || m.tamed() || e.Vehicle != 0 || ok && x.Carries != 0 || m.kind.stays != nil && m.kind.stays(m)
+}
+
+// tamed reports whether a being is a pet, whoever has tamed it.
+func (m *Mob) tamed() bool {
+	x, ok := m.Nature.(pet)
+	if !ok {
+		return false
+	}
+	h, ok := m.Nature.(interface{ self() *Steed })
+	return x.pet().owned() || ok && h.self().Tamed
 }
 
 // tied reports whether a being is on a lead. Nobody vanishes from one.
