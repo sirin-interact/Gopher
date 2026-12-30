@@ -1,20 +1,15 @@
 package gopher.live.event;
 
 import gopher.gen.Events;
-import gopher.live.Live;
 import gopher.live.entity.Entities;
 import gopher.value.block.BlockForms;
-import gopher.value.item.Stacks;
 import io.papermc.paper.event.block.BellRevealRaiderEvent;
 import io.papermc.paper.event.block.DragonEggFormEvent;
 import io.papermc.paper.event.entity.ElderGuardianAppearanceEvent;
-import io.papermc.paper.event.entity.EntityConstructEvent;
 import io.papermc.paper.event.entity.EntityFertilizeEggEvent;
 import io.papermc.paper.event.entity.EntityToggleSitEvent;
 import io.papermc.paper.event.entity.FishHookStateChangeEvent;
-import io.papermc.paper.event.entity.ItemTransportingEntitySortEvent;
 import io.papermc.paper.event.entity.ShulkerDuplicateEvent;
-import io.papermc.paper.event.entity.SulfurCubeSwallowItemEvent;
 import io.papermc.paper.event.entity.TameableDeathMessageEvent;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,11 +23,8 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Raider;
 import org.bukkit.entity.Shulker;
-import org.bukkit.entity.SulfurCube;
 import org.bukkit.entity.Tameable;
-import org.bukkit.event.Event;
 import org.bukkit.event.block.BellResonateEvent;
-import org.bukkit.inventory.ItemStack;
 
 /** Moments in the lives of beings: they sit down, lay eggs, are mourned, or a bell shows them. */
 final class MomentEvents {
@@ -56,13 +48,13 @@ final class MomentEvents {
                 Wire.block(e.w(), e.block()), Wire.entity(e.id(), Raider.class))), BellRevealRaiderEvent.class);
         bridge.on(Events.DragonEgg.NUMBER, MomentEvents::bequeathed, DragonEggFormEvent.class);
         if (EventBridge.exists("io.papermc.paper.event.entity.EntityConstructEvent")) {
-            NewerBuildings.register(bridge);
+            NewerMoments.Buildings.register(bridge);
         }
         if (EventBridge.exists("io.papermc.paper.event.entity.ItemTransportingEntitySortEvent")) {
-            NewerSorting.register(bridge);
+            NewerMoments.Sorting.register(bridge);
         }
         if (EventBridge.exists("io.papermc.paper.event.entity.SulfurCubeSwallowItemEvent")) {
-            NewerMeals.register(bridge);
+            NewerMoments.Meals.register(bridge);
         }
     }
 
@@ -104,45 +96,6 @@ final class MomentEvents {
             int state = BlockForms.stateOf(egg.getBlockData());
             if (state != e.to()) {
                 e.to(state);
-            }
-        }
-    }
-
-    // Each of these came with another version, and a class only loads where all events that it names exist.
-
-    private static final class NewerBuildings {
-        static void register(EventBridge bridge) {
-            bridge.<Events.BeingBuilt>on(Events.BeingBuilt.NUMBER, e -> EventBridge.call(e, new EntityConstructEvent(
-                    Wire.entity(e.id(), Entity.class), Wire.blocks(Wire.world(e.w()), e.of()))), EntityConstructEvent.class);
-        }
-    }
-
-    private static final class NewerSorting {
-        static void register(EventBridge bridge) {
-            bridge.on(Events.GolemSorts.NUMBER, NewerSorting::sorted, ItemTransportingEntitySortEvent.class);
-        }
-
-        private static void sorted(Events.GolemSorts e) {
-            var event = new ItemTransportingEntitySortEvent(
-                    Wire.entity(e.id(), Entity.class), Wire.item(e.it()), Live.inventories().byId(e.i()));
-            EventBridge.call(e, event);
-            if (event.getResult() != Event.Result.DEFAULT) {
-                e.result((byte) Wire.number(event.getResult()));
-            }
-        }
-    }
-
-    private static final class NewerMeals {
-        static void register(EventBridge bridge) {
-            bridge.on(Events.CubeSwallows.NUMBER, NewerMeals::swallowed, SulfurCubeSwallowItemEvent.class);
-        }
-
-        private static void swallowed(Events.CubeSwallows e) {
-            ItemStack usual = Wire.item(e.it());
-            SulfurCubeSwallowItemEvent event = new SulfurCubeSwallowItemEvent(
-                    Wire.entity(e.id(), SulfurCube.class), Wire.player(e.p()), Wire.item(e.was()), usual.clone());
-            if (EventBridge.call(e, event) && !usual.equals(event.getNewItem())) {
-                e.it(Stacks.toWire(event.getNewItem()));
             }
         }
     }
