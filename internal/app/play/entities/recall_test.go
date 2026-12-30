@@ -192,9 +192,7 @@ func TestPlacesOfSummonedVillagers(t *testing.T) {
 
 // forgets makes a level forget which villagers have confirmed their places, as after a start.
 func (b *lab) forgets() {
-	for _, r := range b.byName {
-		clear(r.met)
-	}
+	clear(b.met)
 }
 
 // reload takes the middle chunk out of the level and brings it back, with some of its villagers. If it is changed meanwhile, the server
@@ -349,7 +347,22 @@ func TestVillagersCountOnce(t *testing.T) {
 		b.Kill(e)
 		b.exit(e, entity.Killed)
 		equal(t, "tickets of nobody", b.taken(bell), 0)
-		equal(t, "villagers it knows", len(b.roomOf(e).met), 0)
+		equal(t, "villagers it knows", len(b.met), 0)
+	})
+}
+
+// TestVillagersOfClosedLevels has worlds that come and go with their villagers.
+func TestVillagersOfClosedLevels(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		home := b.level
+		b.villager(0.5, 2.5)
+		b.landOf("minecraft:the_nether", 1, 2)
+		b.villager(0.5, 2.5)
+		equal(t, "villagers it knows", len(b.met), 2)
+		b.UnloadChunk(b.level, geom.ChunkPos{})
+		b.RemoveLevel(b.level)
+		b.level = home
+		equal(t, "villagers it knows when the level has gone", len(b.met), 1)
 	})
 }
 

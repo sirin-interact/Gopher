@@ -150,23 +150,29 @@ func (s *Entities) frees(at Spot, c claim) {
 
 // dropsAll is drops for everything. It is a part of leaving for good.
 func (s *Entities) dropsAll(e *entity.Entity, x *Villager, dies bool) {
-	for _, r := range s.byName {
-		if !dies { // it may come back to life
-			delete(r.met, e.UUID)
-		}
+	if !dies { // or it may come back to life
+		delete(s.met, e.UUID)
 	}
 	for c := range claimKinds {
 		s.drops(x, c)
 	}
 }
 
+// visit is when a villager has come into a level the last time.
+type visit struct {
+	newest uint32 // number of the newest level then
+	in     uint32 // number of the level
+}
+
 // confirms says of a villager that was loaded that it still remembers its places, once for each level since that is there.
 func (s *Entities) confirms(e *entity.Entity, x *Villager) {
-	fresh := x.Mind.fresh
-	x.Mind.fresh = false
+	fresh, last := x.Mind.fresh, s.met[e.UUID].newest
+	x.Mind.fresh, s.met[e.UUID] = false, visit{newest: s.opened, in: s.roomOf(e).number}
+	if !fresh {
+		return
+	}
 	for dim, r := range s.byName {
-		_, known := r.met[e.UUID]
-		if r.met[e.UUID] = struct{}{}; known || !fresh {
+		if r.number <= last {
 			continue
 		}
 		for c := range claimKinds {

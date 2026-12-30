@@ -6,6 +6,7 @@ package entities
 
 import (
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"sync"
@@ -200,6 +201,8 @@ type Entities struct {
 	ailing    []*entity.Entity // that have effects, in the order they got the first one
 	rooms     []*room          // by level index
 	byName    map[key.Key]*room
+	opened    uint32                // levels
+	met       map[entity.UUID]visit // villagers who have been in any level
 	players   []*Player
 	leaving   []entity.ID // riders about whom the listener is asked
 	going     []departure // of whom the listener hears right now
@@ -276,7 +279,7 @@ type room struct {
 	keen   keen
 
 	places *places.Map
-	met    map[entity.UUID]struct{} // villagers who have been in any level since this one is there
+	number uint32                   // of this level among all that there have been, from 1
 	called map[geom.ChunkPos]uint64 // chunks to visit because a place in them is free, with the tick from which on they may be asked for
 	visits int                      // that are on their way
 
@@ -293,7 +296,7 @@ func New(env Env) (*Entities, error) {
 	}
 	s := &Entities{
 		Types: types, env: env, data: env.Data, shapes: entity.NewShapes(env.Data), terrain: path.NewTerrain(env.Data),
-		byName: map[key.Key]*room{}, byBody: map[entity.ID]*Player{}, files: map[lot][]*filed{}, wanted: map[lot]struct{}{}, turns: 1, rand: rand.New(rand.NewPCG(env.Seed, 0)),
+		byName: map[key.Key]*room{}, met: map[entity.UUID]visit{}, byBody: map[entity.ID]*Player{}, files: map[lot][]*filed{}, wanted: map[lot]struct{}{}, turns: 1, rand: rand.New(rand.NewPCG(env.Seed, 0)),
 	}
 	if env.Listener == nil {
 		s.env.Listener = Quiet{}
@@ -386,7 +389,9 @@ func (s *Entities) Rename(e *entity.Entity) { e.UUID = s.newUUID() }
 
 // AddLevel gives l its entity store. The engine must know the level already.
 func (s *Entities) AddLevel(l *tick.Level) {
-	r := &room{Site: sites.Site{Level: l, Data: s.data}, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type), ends: entity.NoBorder, beacons: beacons{reach: s.known.waypoints}, met: map[entity.UUID]struct{}{}}
+	r := &room{Site: sites.Site{Level: l, Data: s.data}, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type), ends: entity.NoBorder, beacons: beacons{reach: s.known.waypoints}}
+	s.opened++
+	r.number = s.opened
 	r.ents.Common, r.space.Beings, r.space.Border = s.known.player, r.ents, &r.ends
 	r.places = places.NewMap(s.book, l.Blocks)
 	r.settle(s, s.settingsOf(l))
@@ -413,6 +418,7 @@ func (s *Entities) RemoveLevel(l *tick.Level) {
 	for _, e := range slices.Collect(r.ents.All()) {
 		r.ents.Remove(e.ID, entity.Unloaded)
 	}
+	maps.DeleteFunc(s.met, func(_ entity.UUID, v visit) bool { return v.in == r.number })
 	if s.rooms[l.Index] = nil; s.byName[l.Dim.Key] == r {
 		delete(s.byName, l.Dim.Key)
 	}
