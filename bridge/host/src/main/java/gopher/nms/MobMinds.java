@@ -27,6 +27,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
@@ -49,7 +50,8 @@ public final class MobMinds {
     private static final MethodHandle YIELDS = Official.handle(GOAL, "isInterruptable");
     private static final MethodHandle FLAGS = Official.handle(GOAL, "getFlags");
     private static final MethodHandle GOAL_IN = Official.handle(type("world.entity.ai.goal.WrappedGoal"), "getGoal");
-    private static final MethodHandle AVAILABLE = Official.handle(type("world.entity.ai.goal.GoalSelector"), "getAvailableGoals");
+    private static final MethodHandle AVAILABLE = Official.handle(type("world.entity.ai.goal.GoalSelector"),
+            Grafts.REPLACED + "getAvailableGoals");
     private static final MethodHandle GOALS = Official.getter(MOB, "goalSelector");
     private static final MethodHandle HUNTS = Official.getter(MOB, "targetSelector");
     private static final Object WAITS = Official.constant(type("world.entity.ai.control.MoveControl$Operation"), "WAIT");
@@ -73,7 +75,9 @@ public final class MobMinds {
         private final boolean hunts;
         private final Set<Object> own = Collections.newSetFromMap(new IdentityHashMap<>());
         private final Map<Object, PacedGoal> given = new IdentityHashMap<>();
+        private final AtomicBoolean heard = new AtomicBoolean();
         private Object selector;
+        private GoalSet shown;
 
         Wishes(Mind mind, boolean hunts) {
             this.mind = mind;
@@ -87,6 +91,26 @@ public final class MobMinds {
                 selector = now;
             }
             return now;
+        }
+
+        /** Any thread. */
+        synchronized GoalSet show(Set<Object> goals) {
+            if (shown == null || !shown.shows(goals)) {
+                shown = new GoalSet(goals, this::hear);
+            }
+            return shown;
+        }
+
+        /** Any thread. Whoever changes the list has often not finished yet. */
+        private void hear() {
+            if (heard.compareAndSet(false, true)) {
+                Live.nextTick(() -> {
+                    heard.set(false);
+                    if (!mind.mob.isGone()) {
+                        settle();
+                    }
+                });
+            }
         }
 
         private void take(String name, boolean away) {
@@ -115,9 +139,14 @@ public final class MobMinds {
                 return;
             }
             Set<?> wrapped = goalsOf(selector);
-            if (wrapped.size() == own.size() + given.size() && knowsAll(wrapped)) {
-                return;
+            synchronized (wrapped) {
+                if (wrapped.size() != own.size() + given.size() || !knowsAll(wrapped)) {
+                    settle(wrapped);
+                }
             }
+        }
+
+        private void settle(Set<?> wrapped) {
             Set<Object> now = Collections.newSetFromMap(new IdentityHashMap<>());
             wrapped.forEach(each -> now.add(goalIn(each)));
             Set<String> gone = new HashSet<>();
@@ -242,8 +271,14 @@ public final class MobMinds {
         if (Live.onServerThread()) {
             wishes.settle();
         } else {
-            Live.nextTick(wishes::settle);
+            wishes.hear();
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    public static Set<?> goals(Object selector) {
+        Set<Object> goals = (Set<Object>) goalsOf(selector);
+        return get(selector, MIND) instanceof Wishes wishes ? wishes.show(goals) : goals;
     }
 
     public static void added(Object selector, int priority, Object goal) {
