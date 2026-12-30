@@ -312,10 +312,6 @@ final class Rummage {
         Object handle = invoke(player, "getHandle");
         Object position = invoke(block, "getPosition");
         Object state = invoke(level, "getBlockState", position);
-        Object lookup = invoke(level, "moonrise$getEntityLookup");
-        expect("The entity with a number", handle, invoke(lookup, "get", player.getEntityId()));
-        expect("The entity with an id", handle, invoke(lookup, "get", player.getUniqueId()));
-        expect("The entity in the list", true, ((List<?>) invoke(lookup, "getAll")).contains(handle));
         expect("The yaw", player.getLocation().getYaw(), invoke(handle, "getBukkitYaw"));
         expect("The level of itself", level, invoke(level, "getMinecraftWorld"));
         expect("The server of the level", Bukkit.getServer(), invoke(level, "getCraftServer"));
@@ -324,7 +320,6 @@ final class Rummage {
         expect("Whether it is itself", true, invoke(state, "is", invoke(state, "getBlock")));
         Object chunk = invoke(level, "getChunkIfLoaded", position);
         expect("The place of the chunk", block.getX() >> 4, chunk.getClass().getField("locX").get(chunk));
-        expect("The raw entity", handle, invoke(player, "getHandleRaw"));
         expect("The thread", true, invoke("ca.spottedleaf.moonrise.common.util.TickThread", "isTickThreadFor", level, position));
         Object sword = invoke(CRAFT + "inventory.CraftItemStack", "asNMSCopy", new ItemStack(Material.DIAMOND_SWORD));
         sword.getClass().getMethod("hurtAndBreak", int.class, level.getClass(), Class.forName("net.minecraft.world.entity.LivingEntity"),

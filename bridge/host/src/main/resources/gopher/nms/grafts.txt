@@ -5,8 +5,8 @@
 #                                    behind "implements" come interfaces that it gets
 #   ... with official                a replaced method that goes on as official$NAME. Others vanish, because some plugins look
 #                                    for methods by their parameters and must not find the old one
-#   class TYPE, abstract TYPE, interface TYPE       the lines below make a new one, behind "extends" come its superclass and
-#                                    its interfaces
+#   class TYPE, abstract TYPE, interface TYPE       the lines below make a new one, behind "extends" comes its superclass and
+#                                    behind "implements" what it can do besides
 #   number OLD NEW                   the code of the class above uses the new number instead of the old one
 #   parent TYPE TYPE                 the first class gets the second one between itself and its superclass
 
@@ -306,19 +306,6 @@ net.minecraft.core.Holder getUncachedNoiseBiome(int, int, int) = LevelAccess.bio
 java.lang.Object chunkSystem
 ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler moonrise$getChunkTaskScheduler() = ChunkSystem.scheduler
 
-ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup moonrise$getEntityLookup() = LevelEntities.lookup
-
-class ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup extends java.lang.Object net.minecraft.world.level.entity.LevelEntityGetter
-java.lang.Object entities
-net.minecraft.world.level.entity.EntityAccess get(int) = LevelEntities.get
-Entity get(int) = LevelEntities.get
-net.minecraft.world.level.entity.EntityAccess get(java.util.UUID) = LevelEntities.get
-Entity get(java.util.UUID) = LevelEntities.get
-java.lang.Iterable getAll() = LevelEntities.all
-void get(net.minecraft.world.level.entity.EntityTypeTest, net.minecraft.util.AbortableIterationConsumer) = LevelEntities.each
-void get(net.minecraft.world.phys.AABB, java.util.function.Consumer) = LevelEntities.each
-void get(net.minecraft.world.level.entity.EntityTypeTest, net.minecraft.world.phys.AABB, net.minecraft.util.AbortableIterationConsumer) = LevelEntities.each
-
 class io.papermc.paper.world.saveddata.PaperLevelOverrides
 java.lang.Object level
 net.minecraft.world.level.storage.LevelData$RespawnData getRespawnData() = LevelAccess.respawn
@@ -413,23 +400,22 @@ DedicatedPlayerList playerList
 DedicatedServer getServer() = Handles.server
 DedicatedPlayerList getHandle() = Handles.playerList
 
-abstract CraftEntity extends gopher.boot.HostSender org.bukkit.entity.Entity
+abstract CraftEntity extends gopher.boot.HostSender implements org.bukkit.entity.Entity
 CraftServer server
 Entity entity
 Entity getHandle() = Handles.entity
-Entity getHandleRaw() = Handles.entity
 org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer getPersistentDataContainer() = Handles.dataOf
 
-abstract CraftLivingEntity extends gopher.live.entity.HostEntity org.bukkit.entity.LivingEntity
+abstract CraftLivingEntity extends gopher.live.entity.HostEntity implements org.bukkit.entity.LivingEntity
 net.minecraft.world.entity.LivingEntity getHandle() = Handles.entity
 
 parent gopher.live.entity.HostEntity CraftEntity
 parent gopher.live.entity.HostLiving CraftLivingEntity
 
-abstract org.bukkit.craftbukkit.entity.CraftMob extends gopher.live.entity.HostLiving org.bukkit.entity.Mob
+abstract org.bukkit.craftbukkit.entity.CraftMob extends gopher.live.entity.HostLiving implements org.bukkit.entity.Mob
 net.minecraft.world.entity.Mob getHandle() = Handles.entity
 
-abstract org.bukkit.craftbukkit.entity.CraftCreature extends gopher.live.entity.HostMob org.bukkit.entity.Creature
+abstract org.bukkit.craftbukkit.entity.CraftCreature extends gopher.live.entity.HostMob implements org.bukkit.entity.Creature
 net.minecraft.world.entity.PathfinderMob getHandle() = Handles.entity
 
 parent gopher.live.entity.HostMob org.bukkit.craftbukkit.entity.CraftMob

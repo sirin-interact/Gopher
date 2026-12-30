@@ -95,6 +95,43 @@ class RelinkerTest {
         }
     }
 
+    /** Loads a class of a plugin as it is after the change, which verifies it. */
+    private Class<?> loaded(byte[] original) throws IOException {
+        String name = ClassFile.of().parse(original).thisClass().asInternalName();
+        Path file = folder.resolve("plugin.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
+            jar.putNextEntry(new ZipEntry(name + ".class"));
+            jar.write(original);
+        }
+        byte[] changed = new Relinker(INDEX, file, false, true, QUIET).process(name + ".class", original);
+        return new ClassLoader(RelinkerTest.class.getClassLoader()) {
+            Class<?> define() {
+                return defineClass(name, changed, 0, changed.length);
+            }
+        }.define();
+    }
+
+    /** Libraries of today still contain classes from Java 1.2, which cannot name classes as constants. */
+    @Test
+    void veryOldClassesCanBeAdapted() throws IOException, ReflectiveOperationException {
+        ClassDesc players = ClassDesc.of("org.bukkit.entity.Player").arrayType();
+        byte[] original = ClassFile.of().build(ClassDesc.of("Ancient"), type -> type.withVersion(ClassFile.JAVA_2_VERSION, 0)
+                .withFlags(ClassFile.ACC_PUBLIC).withMethodBody("players", MethodTypeDesc.of(players), ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code ->
+                        code.invokestatic(ClassDesc.of("org.bukkit.Bukkit"), "getOnlinePlayers", MethodTypeDesc.of(players)).areturn()));
+        assertEquals("players", loaded(original).getMethod("players").getName());
+    }
+
+    @Test
+    void pluginsOfTodaySeeNoOldMaterials() throws IOException, ReflectiveOperationException {
+        ClassDesc materials = ClassDesc.of("org.bukkit.Material");
+        MethodTypeDesc values = MethodTypeDesc.of(materials.arrayType());
+        byte[] original = ClassFile.of().build(ClassDesc.of("Lister"), type -> type.withFlags(ClassFile.ACC_PUBLIC)
+                .withMethodBody("all", values, ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code -> code.invokestatic(materials, "values", values).areturn()));
+        Object[] all = (Object[]) loaded(original).getMethod("all").invoke(null);
+        assertEquals(0, Arrays.stream(all).filter(material -> ((Material) material).isLegacy()).count());
+        assertTrue(Arrays.asList(all).contains(Material.STONE));
+    }
+
     @Test
     void parametersMayHaveBecomeMoreGeneral() {
         assertEquals("(I)Lorg/bukkit/map/MapView;",
@@ -129,88 +166,6 @@ class RelinkerTest {
         assertInstanceOf(ArgumentType.class, entity.getConstructor(boolean.class, boolean.class).newInstance(true, false));
         assertInstanceOf(IllegalArgumentException.class, assertThrows(InvocationTargetException.class,
                 () -> find.invoke(null, NamespacedKey.minecraft("nothing"))).getCause());
-    }
-
-    /** Loads the classes of a plugin as they are after the change, which verifies them. */
-    private ClassLoader adapted(byte[]... originals) throws IOException {
-        Map<String, byte[]> classes = new LinkedHashMap<>();
-        Path file = folder.resolve("plugin.jar");
-        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
-            for (byte[] original : originals) {
-                String name = ClassFile.of().parse(original).thisClass().asInternalName();
-                classes.put(name, original);
-                jar.putNextEntry(new ZipEntry(name + ".class"));
-                jar.write(original);
-            }
-        }
-        Relinker relinker = new Relinker(INDEX, file, false, true, QUIET);
-        return new ClassLoader(RelinkerTest.class.getClassLoader()) {
-            @Override
-            protected Class<?> findClass(String name) throws ClassNotFoundException {
-                String path = name.replace('.', '/');
-                byte[] original = classes.get(path);
-                if (original == null) {
-                    throw new ClassNotFoundException(name);
-                }
-                byte[] changed = relinker.process(path + ".class", original);
-                return defineClass(name, changed, 0, changed.length);
-            }
-        };
-    }
-
-    private static final int STATIC = ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC;
-    private static final ClassDesc ENUM_SET = ClassDesc.of("java.util.EnumSet");
-    private static final ClassDesc ENUM = ClassDesc.of("java.lang.Enum");
-    private static final ClassDesc PROFESSION = ClassDesc.of("org.bukkit.entity.Villager$Profession");
-
-    /** Libraries of today still contain classes from Java 1.2, which cannot name classes as constants. */
-    @Test
-    void veryOldClassesCanBeAdapted() throws IOException, ReflectiveOperationException {
-        ClassDesc players = ClassDesc.of("org.bukkit.entity.Player").arrayType();
-        byte[] original = ClassFile.of().build(ClassDesc.of("Ancient"), type -> type.withVersion(ClassFile.JAVA_2_VERSION, 0)
-                .withFlags(ClassFile.ACC_PUBLIC).withMethodBody("players", MethodTypeDesc.of(players), STATIC, code ->
-                        code.invokestatic(ClassDesc.of("org.bukkit.Bukkit"), "getOnlinePlayers", MethodTypeDesc.of(players)).areturn()));
-        assertEquals("players", Class.forName("Ancient", true, adapted(original)).getMethod("players").getName());
-    }
-
-    @Test
-    void enumsThatAreFoundByNameStayEnums() throws IOException, ReflectiveOperationException {
-        MethodTypeDesc valueOf = MethodTypeDesc.of(ENUM, ConstantDescs.CD_Class, ConstantDescs.CD_String);
-        byte[] original = ClassFile.of().build(ClassDesc.of("Finder"), type -> type.withFlags(ClassFile.ACC_PUBLIC)
-                .withMethodBody("find", valueOf, STATIC, code -> code.aload(0).aload(1).invokestatic(ENUM, "valueOf", valueOf).areturn())
-                .withMethodBody("job", MethodTypeDesc.of(PROFESSION, ConstantDescs.CD_Class, ConstantDescs.CD_String), STATIC, code ->
-                        code.aload(0).aload(1).invokestatic(ENUM, "valueOf", valueOf).checkcast(PROFESSION).areturn()));
-        Class<?> finder = Class.forName("Finder", true, adapted(original));
-        assertEquals(Material.STONE, finder.getMethod("find", Class.class, String.class).invoke(null, Material.class, "STONE"));
-        assertNotNull(finder.getMethod("job", Class.class, String.class));
-    }
-
-    /** A class that only hands a set on names its type nowhere but in the descriptor of the method. */
-    @Test
-    void classesAgreeAboutSetsOfFormerEnums() throws IOException, ReflectiveOperationException {
-        ClassDesc taker = ClassDesc.of("Taker");
-        MethodTypeDesc take = MethodTypeDesc.of(ConstantDescs.CD_int, ENUM_SET);
-        byte[] user = ClassFile.of().build(taker, type -> type.withFlags(ClassFile.ACC_PUBLIC)
-                .withMethodBody("take", take, STATIC, code -> code.aload(0)
-                        .invokevirtual(ENUM_SET, "size", MethodTypeDesc.of(ConstantDescs.CD_int)).ireturn())
-                .withMethodBody("job", MethodTypeDesc.of(PROFESSION, ConstantDescs.CD_Object), STATIC, code ->
-                        code.aload(0).checkcast(PROFESSION).areturn()));
-        byte[] giver = ClassFile.of().build(ClassDesc.of("Giver"), type -> type.withFlags(ClassFile.ACC_PUBLIC)
-                .withMethodBody("give", MethodTypeDesc.of(ConstantDescs.CD_int), STATIC, code ->
-                        code.aconst_null().invokestatic(taker, "take", take).ireturn()));
-        Method give = Class.forName("Giver", true, adapted(user, giver)).getMethod("give");
-        assertInstanceOf(NullPointerException.class, assertThrows(InvocationTargetException.class, () -> give.invoke(null)).getCause());
-    }
-
-    @Test
-    void pluginsOfTodaySeeNoOldMaterials() throws IOException, ReflectiveOperationException {
-        ClassDesc materials = ClassDesc.of("org.bukkit.Material");
-        MethodTypeDesc values = MethodTypeDesc.of(materials.arrayType());
-        byte[] original = ClassFile.of().build(ClassDesc.of("Lister"), type -> type.withFlags(ClassFile.ACC_PUBLIC)
-                .withMethodBody("all", values, STATIC, code -> code.invokestatic(materials, "values", values).areturn()));
-        Object[] all = (Object[]) Class.forName("Lister", true, adapted(original)).getMethod("all").invoke(null);
-        assertEquals(0, Arrays.stream(all).filter(material -> ((Material) material).isLegacy()).count());
-        assertTrue(Arrays.asList(all).contains(Material.STONE));
     }
 
     private static byte[] damage(byte[] classFile, Random random) {

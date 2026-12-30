@@ -13,18 +13,13 @@ import gopher.synth.Convert;
 import gopher.synth.MethodInfo;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.classfile.ClassBuilder;
-import java.lang.classfile.ClassElement;
 import java.lang.classfile.ClassFile;
-import java.lang.classfile.ClassFileVersion;
 import java.lang.classfile.ClassHierarchyResolver;
 import java.lang.classfile.ClassHierarchyResolver.ClassHierarchyInfo;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.CodeElement;
-import java.lang.classfile.CodeTransform;
-import java.lang.classfile.Instruction;
 import java.lang.classfile.MethodModel;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.TypeKind;
@@ -66,6 +61,8 @@ public final class Relinker {
     private static final String CLASS_SUFFIX = ".class";
     private static final String VERSIONED = "META-INF/";
     private static final String INIT = "<init>";
+    /** Where a class file says for which Java it is. */
+    private static final int VERSION = 7;
     private static final String ENUM = "java/lang/Enum";
     private static final String ENUM_MAP = "java/util/EnumMap";
     private static final String ENUM_SET = "java/util/EnumSet";
@@ -216,24 +213,21 @@ public final class Relinker {
             return classFile;
         }
         try {
-            ClassModel model = ClassFile.of().parse(withRenamedTypes(classFile));
+            ClassModel model = ClassFile.of().parse(withClassConstants(withRenamedTypes(classFile)));
             if (findsArguments(model.thisClass().asInternalName())) {
                 return withOwnArguments(model);
             }
             ClassDesc self = model.thisClass().asSymbol();
             boolean formerEnums = mentionsFormerEnum(model);
             boolean keepsSets = givesSetsToTheGame(model);
-            ClassTransform bodies = ClassTransform.transformingMethodBodies((code, element) -> {
-                boolean kept = keepsSets && element instanceof InvokeInstruction call
-                        && call.owner().asInternalName().equals(ENUM_SET);
-                if (kept || !rewrite(code, element, formerEnums, self)) {
-                    code.with(element);
-                }
-            });
-            if (formerEnums) {
-                bodies = bodies.andThen(ClassTransform.transformingMethodBodies(CodeTransform.ofStateful(FoundConstant::new)));
-            }
-            byte[] rewritten = writer().transformClass(model, bodies.andThen(Relinker::allowClassConstants));
+            byte[] rewritten = writer().transformClass(model, ClassTransform.transformingMethodBodies(
+                    (code, element) -> {
+                        boolean kept = keepsSets && element instanceof InvokeInstruction call
+                                && call.owner().asInternalName().equals(ENUM_SET);
+                        if (kept || !rewrite(code, element, formerEnums, self)) {
+                            code.with(element);
+                        }
+                    }));
             return report.formerEnumSets() && !keepsSets ? ConstantPool.renameType(rewritten, ENUM_SET, FORMER_SET) : rewritten;
         } catch (RuntimeException e) {
             logger.log(Level.WARNING, "Cannot adapt " + path + " to this API, using it as it is", e);
@@ -242,30 +236,13 @@ public final class Relinker {
     }
 
     /** Before Java 5 the code of a class could not name classes as constants, which calls that were redirected do. */
-    private static void allowClassConstants(ClassBuilder type, ClassElement element) {
-        if (element instanceof ClassFileVersion version && version.majorVersion() < ClassFile.JAVA_5_VERSION) {
-            type.withVersion(ClassFile.JAVA_5_VERSION, 0);
-        } else {
-            type.with(element);
+    private static byte[] withClassConstants(byte[] classFile) {
+        if (classFile[VERSION] >= ClassFile.JAVA_5_VERSION) {
+            return classFile;
         }
-    }
-
-    /** What Enum.valueOf has found is an enum, unless the plugin says in the next instruction what else it is. */
-    private static final class FoundConstant implements CodeTransform {
-        private boolean found;
-
-        @Override
-        public void accept(CodeBuilder code, CodeElement element) {
-            if (found && element instanceof Instruction next) {
-                found = false;
-                if (next.opcode() != Opcode.CHECKCAST) {
-                    code.checkcast(CD_ENUM);
-                }
-            }
-            code.with(element);
-            found |= element instanceof InvokeInstruction call && call.owner().asSymbol().equals(FORMER_ENUMS)
-                    && call.name().equalsString("valueOf");
-        }
+        byte[] raised = classFile.clone();
+        raised[VERSION] = ClassFile.JAVA_5_VERSION;
+        return raised;
     }
 
     private byte[] withRenamedTypes(byte[] classFile) {
@@ -355,7 +332,7 @@ public final class Relinker {
         }
 
         /** Copies of API classes are left out: the class loader takes the original. */
-        void add(String path, ClassModel model, boolean enumSet) {
+        void add(String path, ClassModel model) {
             String self = model.thisClass().asInternalName();
             bundled = ApiNames.isApi(self);
             if (bundled && index.find(self) != null) {
@@ -364,11 +341,13 @@ public final class Relinker {
             classes++;
             boolean formerEnums = false;
             boolean enums = false;
+            boolean enumSet = false;
             boolean changed = findsArguments(self);
             for (PoolEntry entry : model.constantPool()) {
                 if (entry instanceof ClassEntry type) {
                     String name = type.asInternalName();
                     formerEnums |= names.isFormerEnum(name);
+                    enumSet |= name.equals(ENUM_SET);
                     enums |= name.equals(ENUM_MAP) || name.equals(ENUM);
                     if (ApiNames.isInternal(name) && !own.contains(name) && index.find(name) == null) {
                         internals.add(name.replace('/', '.'));
@@ -479,7 +458,7 @@ public final class Relinker {
                     if (renamed != classFile) {
                         scan.adapted.add(path);
                     }
-                    scan.add(path, ClassFile.of().parse(renamed), ConstantPool.mentions(renamed, ENUM_SET));
+                    scan.add(path, ClassFile.of().parse(renamed));
                 } catch (RuntimeException | IOException e) {
                     logger.log(Level.FINE, "Cannot read " + name + " of " + jar.getFileName(), e);
                 }

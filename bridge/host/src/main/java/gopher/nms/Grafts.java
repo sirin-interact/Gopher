@@ -40,6 +40,7 @@ import java.util.stream.Stream;
 final class Grafts {
     /** Replaced methods that somebody here still needs go on under a name with this in front. */
     static final String REPLACED = "official$";
+    private static final String IMPLEMENTS = "implements";
     static final String GET_HANDLE = "getHandle";
     private static final String TABLE = "/gopher/nms/grafts.txt";
     private static final Pattern MEMBER = Pattern.compile(
@@ -58,7 +59,10 @@ final class Grafts {
     private record Member(boolean isStatic, ClassDesc type, String name, MethodTypeDesc method, ClassDesc helper,
             String target, List<Integer> passed, boolean isSet, boolean isKept) {}
 
-    /** The others are the superclass and interfaces of a new class, or interfaces that an existing one gets. Its code gets other numbers. */
+    /**
+     * The others are interfaces that a class gets. In front of them comes the superclass of a new class. The code of a class
+     * gets other numbers.
+     */
     private record Owner(String name, Kind kind, List<String> others, List<Member> members, Map<Integer, Integer> numbers) {}
 
     private final Map<String, Owner> owners = new LinkedHashMap<>();
@@ -86,7 +90,11 @@ final class Grafts {
                 case "parent" -> parents.put(words[1], name(words[2]));
                 case "in", "class", "abstract", "interface" -> {
                     Kind kind = words[0].equals("in") ? Kind.EXISTING : Kind.valueOf(words[0].toUpperCase(Locale.ROOT));
-                    List<String> others = Arrays.stream(words).skip(3).map(this::name).filter(other -> !version.lacks(other)).toList();
+                    List<String> others = new ArrayList<>(Arrays.stream(words).skip(3).filter(word -> !word.equals(IMPLEMENTS))
+                            .map(this::name).filter(other -> !version.lacks(other)).toList());
+                    if (kind != Kind.EXISTING && words.length > 2 && words[2].equals(IMPLEMENTS)) {
+                        others.addFirst(Object.class.getName());
+                    }
                     owner = owners.computeIfAbsent(name(words[1]), name -> new Owner(name, kind, others, new ArrayList<>(), new HashMap<>()));
                 }
                 case "number" -> owner.numbers.put(Integer.valueOf(words[1]), Integer.valueOf(words[2]));
