@@ -378,7 +378,7 @@ func pandaSeeksFood(rank int8) goal {
 		best := pandaSees * pandaSees
 		x.food = 0
 		t.w.room.ents.Around(entity.Grow(t.b.Box(), pandaSees, 1, pandaSees), func(o *entity.Entity) bool {
-			if it, ok := o.Logic.(*Item); ok && it.Delay == 0 && t.w.s.pandaLikes(it.Stack) {
+			if it, ok := o.Logic.(*Item); ok && it.forMobs(o) && t.w.s.pandaLikes(it.Stack) {
 				if d := between(o.Body.Pos, t.b.Pos); d < best {
 					x.food, best = o.ID, d
 				}

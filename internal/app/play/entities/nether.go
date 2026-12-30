@@ -158,7 +158,7 @@ func (t *thought) notices(o *entity.Entity) bool {
 func (t *thought) netherGathers(do func(*Entities, *entity.Entity, *Mob, *deed), wants func(t *thought, st item.Stack) bool) {
 	t.w.room.ents.Around(entity.Grow(t.b.Box(), itemReach, 0, itemReach), func(o *entity.Entity) bool {
 		it, ok := entityLogic[*Item](o)
-		if !ok || it.Delay != 0 || it.Stack.Count <= 0 || !wants(t, it.Stack) {
+		if !ok || !it.forMobs(o) || !wants(t, it.Stack) {
 			return true
 		}
 		t.plan(deed{do: do, other: o.ID})

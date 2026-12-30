@@ -159,3 +159,22 @@ func TestZombiesKeepWhatTheyFind(t *testing.T) {
 		}
 	})
 }
+
+// TestThingsThatPluginsKeepFromMobs has things that are only on show, such as those of shops.
+func TestThingsThatPluginsKeepFromMobs(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		for mob, thing := range map[string]string{"zombie": "diamond_sword", "skeleton": "bow", "piglin": "gold_ingot", "fox": "sweet_berries", "panda": "bamboo"} {
+			e, m := b.put(mob, 0.5, 64, 0.5)
+			m.kind.goals, m.Gear[MainHand] = nil, item.Stack{}
+			e.Extra.PutBool(mayGather, true)
+			o := b.drop(thing, 1, 0.5, 64, 0.5)
+			o.Extra = nbt.NewCompound().PutBool("Paper.CanMobPickup", false)
+			b.pass(3 * lookForItems)
+			equal(t, mob+" leaves what is not for mobs", alive(o), true)
+			o.Extra.PutBool("Paper.CanMobPickup", true)
+			b.pass(3 * lookForItems)
+			equal(t, mob+" leaves what it may take", alive(o), false)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}

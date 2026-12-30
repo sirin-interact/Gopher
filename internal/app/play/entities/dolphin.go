@@ -477,7 +477,7 @@ func dolphinPlays(rank int8) goal {
 		t.lookAtEntity(o, 30)
 		if !entity.Overlap(entity.Grow(t.b.Box(), dolphinCatches, dolphinCatches, dolphinCatches), o.Body.Box()) {
 			t.chase(o, 1.2, 0)
-		} else if o.Logic.(*Item).Delay == 0 {
+		} else if o.Logic.(*Item).forMobs(o) {
 			t.plan(deed{do: dolphinCatchesToy, other: o.ID})
 		}
 	}, end: halts}
