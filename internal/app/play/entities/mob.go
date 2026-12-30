@@ -546,14 +546,14 @@ func (t *thought) forsaken(p *Player, far float64) bool {
 	return r.beyond(p, t.e.Body.Pos, r.groups[category].Vanish, r.heights[category][1])
 }
 
-// tamed reports whether a being is a pet, whoever has tamed it.
+// tamed reports whether a being is a pet, whoever has tamed it. What is tame from birth is none.
 func (m *Mob) tamed() bool {
 	x, ok := m.Nature.(pet)
 	if !ok {
 		return false
 	}
 	h, ok := m.Nature.(interface{ self() *Steed })
-	return x.pet().owned() || ok && h.self().Tamed
+	return x.pet().owned() || ok && h.self().Tamed && !h.self().ever
 }
 
 // hasty reports whether time without players counts more for a being: for raiders and vexes always, for other monsters in the light.
