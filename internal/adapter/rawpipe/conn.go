@@ -193,9 +193,6 @@ func (c *Conn) read() {
 		if c.pass(packet, true) != nil {
 			return
 		}
-		c.reading.Unlock()
-		c.in.rest() // the server may change the format after any packet of the login
-		c.reading.Lock()
 	}
 	c.end(err)
 }
@@ -204,7 +201,11 @@ func (c *Conn) read() {
 func (c *Conn) pass(packet []byte, last bool) error {
 	c.reading.Unlock()
 	defer c.reading.Lock()
-	return c.arrive(packet, last)
+	err := c.arrive(packet, last)
+	if last && err == nil {
+		c.in.rest() // the server may change the format after any packet of the login
+	}
+	return err
 }
 
 // begin reads until it is clear whether the client is an old one. The length of a frame may start with the same bytes.
@@ -249,16 +250,17 @@ func (c *Conn) readLegacy(first []byte) error {
 }
 
 func (c *Conn) arrive(packet []byte, last bool) error {
+	c.mu.Lock()
 	reserved := 0
-	if c.Eager() {
+	if c.way != direct {
 		if n := len(packet) + packetCost; n >= markEvery {
 			reserved = n
 		}
 		if !c.hub.flow.wait(c, reserved) {
+			c.mu.Unlock()
 			return net.ErrClosed
 		}
 	}
-	c.mu.Lock()
 	if !c.begun {
 		c.begun = true
 		c.speaks, _ = announced(packet)
@@ -273,7 +275,9 @@ func (c *Conn) arrive(packet []byte, last bool) error {
 	}
 	threshold := c.threshold
 	c.mu.Unlock()
-	c.hub.flow.add(c, -reserved)
+	if reserved != 0 {
+		c.hub.flow.add(c, -reserved)
+	}
 	return c.deliver(true, packet, threshold)
 }
 

@@ -7,9 +7,13 @@ import static gopher.nms.Official.constant;
 import static gopher.nms.Official.type;
 
 import com.google.common.collect.ImmutableList;
+import gopher.gen.EntityInfo;
+import gopher.gen.Vec;
+import gopher.live.Registries;
 import gopher.live.entity.HostEntity;
 import gopher.live.entity.Spawner;
 import gopher.live.player.HostPlayer;
+import gopher.live.world.Places;
 import gopher.value.nbt.Compound;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -55,13 +59,7 @@ public final class Newcomers {
         if (known != null) {
             return known;
         }
-        Object kind = call(official, "getType");
-        Object key = call(constant(type("core.registries.BuiltInRegistries"), "ENTITY_TYPE"), "getKey", kind);
-        EntityType api = Registry.ENTITY_TYPE.get(Bridges.fromOfficialNamespacedKey(key));
-        World world = LevelAccess.world(call(official, "level"));
-        Location at = new Location(world, (double) call(official, "getX"), (double) call(official, "getY"),
-                (double) call(official, "getZ"), (float) call(official, "getYRot"), (float) call(official, "getXRot"));
-        HostEntity host = (HostEntity) Spawner.make(at, api, saved(official));
+        HostEntity host = (HostEntity) Spawner.make(placeOf(official), typeOf(official), saved(official));
         if (viewOf(official) instanceof HostEntity own) {
             own.standFor(host);
             host = own;
@@ -70,6 +68,18 @@ public final class Newcomers {
         set(official, "bukkitEntity", host);
         call(official, "setId", host.getEntityId());
         return host;
+    }
+
+    private static EntityType typeOf(Object official) {
+        Object key = call(constant(type("core.registries.BuiltInRegistries"), "ENTITY_TYPE"), "getKey",
+                call(official, "getType"));
+        return Registry.ENTITY_TYPE.get(Bridges.fromOfficialNamespacedKey(key));
+    }
+
+    private static Location placeOf(Object official) {
+        World world = LevelAccess.world(call(official, "level"));
+        return new Location(world, (double) call(official, "getX"), (double) call(official, "getY"),
+                (double) call(official, "getZ"), (float) call(official, "getYRot"), (float) call(official, "getXRot"));
     }
 
     /** What the class of a plugin wants everybody to see, or null. */
@@ -86,6 +96,10 @@ public final class Newcomers {
     public static void view(Object view, Object server, Object official) {
         if (view instanceof HostEntity host) {
             host.official(official);
+            UUID id = (UUID) call(official, "getUUID");
+            EntityType type = typeOf(official);
+            host.sketch((int) call(official, "getId"), id, type, () -> new EntityInfo((int) call(official, "getId"), id, Registries.ENTITIES.of(type),
+                    Places.toWire(placeOf(official)), new Vec(0, 0, 0), 0, null));
         }
     }
 
@@ -155,6 +169,20 @@ public final class Newcomers {
             }
         }
         return false;
+    }
+
+    /**
+     * The class of a plugin wants what the game does with such an entity in every tick, besides its own work. From then on the core
+     * does it.
+     */
+    public static void live(Object official) {
+        HostEntity host = host(official);
+        if (host == null || host.isGone() || (boolean) get(official, "lively")) {
+            return;
+        }
+        set(official, "lively", true);
+        host.field("still", (byte) 0);
+        Hollow.attempt(() -> MobMinds.adoptOwn(official, host));
     }
 
     /** What plugins have changed goes to the core, then the classes of plugins get their tick. */

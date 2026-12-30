@@ -111,13 +111,23 @@ final class Hollow {
         set(server, "resources", create(type("server.MinecraftServer$ReloadableResources"), null, managers));
     }
 
-    /** Plugins look up players by their names there. */
+    /** Plugins look up players by their names there, and ask Mojang for profiles. Nobody is asked before that. */
     private static Object services() {
-        Stand.Reply known = arguments -> Optional.ofNullable(arguments[0] instanceof UUID id
-                ? Additions.known(id) : Additions.known(null, (String) arguments[0]));
         Class<?> type = type("server.Services");
-        return create(type, Arrays.stream(type.getRecordComponents()).map(part -> !part.getName().equals("nameToIdCache") ? null
-                : Stand.in(part.getType(), Map.of("get", known))).toArray());
+        Object accounts = AccountProfiles.services();
+        return create(type, Arrays.stream(type.getRecordComponents()).map(part -> switch (part.getName()) {
+            case "sessionService" -> call(accounts, "createMinecraftSessionService");
+            case "servicesKeySet" -> call(accounts, "getServicesKeySet");
+            case "profileRepository" -> call(accounts, "createProfileRepository");
+            case "nameToIdCache" -> people();
+            default -> null;
+        }).toArray());
+    }
+
+    private static Object people() {
+        Object people = allocate(type("server.players.CachedUserNameToIdResolver"));
+        fillCollections(people);
+        return people;
     }
 
     /** The statistics and advancements of a player are not here. */

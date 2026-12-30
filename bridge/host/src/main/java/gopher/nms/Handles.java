@@ -1,6 +1,7 @@
 package gopher.nms;
 
 import gopher.live.entity.HostEntity;
+import gopher.live.inventory.HostView;
 import gopher.live.Live;
 import gopher.live.player.HostPlayer;
 import gopher.value.item.HostStack;
@@ -24,6 +25,7 @@ import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.Skull;
 import org.bukkit.command.CommandMap;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
@@ -316,6 +318,12 @@ public final class Handles {
         }
         if (target instanceof SkullMeta skull && field.getName().equals("profile")) {
             return Bridges.profileOf(skull);
+        }
+        if (target instanceof Skull head && field.getName().equals("profile")) {
+            return Bridges.profileOf(head);
+        }
+        if (target instanceof HostView view && field.getName().equals("container")) {
+            return Menus.of(view);
         }
         try {
             return field.get(target);

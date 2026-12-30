@@ -7,8 +7,10 @@ import gopher.live.Registries;
 import gopher.live.loot.LootTraits;
 import gopher.live.trade.Merchants;
 import gopher.live.world.state.SpawnerTraits;
+import gopher.relink.Relinker;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
+import gopher.value.meta.Metas;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -129,6 +131,10 @@ public final class EntityKinds {
         TRAITS.put("LootableInventory", LootTraits.Refilled.class);
     }
 
+    /** What plugins extend for beings of their own. */
+    private static final Map<Class<? extends Entity>, Class<? extends HostEntity>> PARENTS = Map.of(Entity.class, HostEntity.class,
+            LivingEntity.class, HostLiving.class, Mob.class, HostMob.class, Creature.class, HostCreature.class);
+
     private static final Map<EntityType, Supplier<HostEntity>> FACTORIES = new ConcurrentHashMap<>();
 
     private EntityKinds() {}
@@ -136,6 +142,10 @@ public final class EntityKinds {
     public static void prepare() {
         Synthesizer synthesizer = HostContext.current().synthesizer();
         Arrays.stream(EntityType.values()).filter(type -> type != EntityType.PLAYER).forEach(type -> register(synthesizer, type));
+        if (Metas.hasInternals()) {
+            PARENTS.forEach((api, base) -> synthesizer.register(ClassSpec.named(Relinker.wholeView(PREFIX + api.getSimpleName()))
+                    .extending(base.getName()).implementing(api.getName()).traits(traitsOf(api)).genericBody(Properties.class.getName()).open()));
+        }
         for (EntityType type : List.of(EntityType.ITEM, EntityType.FALLING_BLOCK)) {
             FACTORIES.computeIfAbsent(type, EntityKinds::factory);
         }

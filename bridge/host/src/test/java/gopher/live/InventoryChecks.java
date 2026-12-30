@@ -74,6 +74,17 @@ final class InventoryChecks {
         fails(IndexOutOfBoundsException.class, () -> chest.getItem(9));
     }
 
+    public static void theEndOfAPlayerInventory() {
+        PlayerInventory inventory = player("Alice").getInventory();
+        int end = inventory.getSize();
+        same(null, inventory.getItem(end));
+        same(null, inventory.getItem(Integer.MAX_VALUE));
+        fails(ArrayIndexOutOfBoundsException.class, () -> inventory.getItem(-1));
+        fails(ArrayIndexOutOfBoundsException.class, () -> inventory.setItem(end, stones(2)));
+        fails(ArrayIndexOutOfBoundsException.class, () -> inventory.setItem(-1, stones(2)));
+        fails(ArrayIndexOutOfBoundsException.class, () -> inventory.clear(end));
+    }
+
     public static void repeatedInventoryReadsSeeWhatWasLent() {
         Player alice = player("Alice");
         int id = alice.getEntityId();

@@ -11,6 +11,8 @@ import java.util.function.BooleanSupplier;
 
 /** The channel for packets of players. One thread receives, any thread may send. It is opened when a plugin needs it. */
 public final class PacketPort {
+    private static final int INTERACTIVE_BATCH = 16;
+    private static final int BYTE_BUDGET = 256 << 10;
     private static final long RETRY_NANOS = 20_000;
 
     /** Gets one record, or a piece of one when more follow. The memory is only valid during the call. */
@@ -34,8 +36,12 @@ public final class PacketPort {
     }
 
     /** Sends one record. The reader does not wait for others, so the wait for room is short. */
-    public synchronized void send(int method, int connection, ByteBuffer body) throws IOException {
-        MemorySegment source = MemorySegment.ofBuffer(body);
+    public void send(int method, int connection, ByteBuffer body) throws IOException {
+        send(method, connection, MemorySegment.ofBuffer(body));
+    }
+
+    /** Copies the readable range before returning. The caller may then reuse the source. */
+    public synchronized void send(int method, int connection, MemorySegment source) throws IOException {
         long size = source.byteSize();
         long from = 0;
         do {
@@ -67,16 +73,25 @@ public final class PacketPort {
         }
     }
 
-    /** Hands over what is there, but not more than the limit. Returns how many records there were. */
+    /**
+     * Shorten a turn for input, acknowledgements and connection changes.
+     * Give large payloads a byte budget too. End only between records: no
+     * control record may jump ahead of the bytes that it acknowledges.
+     */
     public int receive(Receiver receiver, int limit) throws IOException {
         int count = 0;
-        for (long record; count < limit && (record = down.next()) >= 0; count++) {
+        long start = down.read();
+        for (long record; count < limit && down.read() - start < BYTE_BUDGET && (record = down.next()) >= 0; count++) {
             long header = region.memory.get(Region.LONG, record);
             int length = (int) header;
+            int method = (int) (header >>> 48);
+            if (method != Layout.PACKET_OUT && method != Layout.PACKET_DEFINE && method != Layout.PACKET_CHUNK) {
+                limit = Math.min(limit, INTERACTIVE_BATCH);
+            }
             int connection = (int) region.memory.get(Region.LONG, record + 8);
             ByteBuffer body = region.memory.asSlice(record + Layout.HEADER, length).asByteBuffer();
             try {
-                receiver.record((int) (header >>> 48), connection, body, (header >>> 40 & Layout.MORE) != 0);
+                receiver.record(method, connection, body, (header >>> 40 & Layout.MORE) != 0);
             } finally {
                 if (down.release(length)) {
                     doorbell.ring();

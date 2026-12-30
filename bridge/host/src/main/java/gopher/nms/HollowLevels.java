@@ -140,6 +140,7 @@ final class HollowLevels {
             set(level, "levelStorageAccess", Official.get(server, "storageSource"));
         }
         set(level, "palettedContainerFactory", containers);
+        set(level, "pathTypesByPosCache", create(type("world.level.pathfinder.PathTypeCache")));
         set(level, "chunkSource", chunks);
         set(level, "bukkitWorld", world);
         set(level, "uuid", world.getUID());
