@@ -84,6 +84,12 @@ func (x *DeadPiglin) save(_ *Entities, c *nbt.Compound) {
 	x.Fury.save(c)
 }
 
+func (x *DeadPiglin) takesOver(_ *Entities, was nature) {
+	if old, ok := was.(*DeadPiglin); ok {
+		x.target, x.calls, x.growls, x.fast, x.blames, x.lance, x.anyone = old.target, old.calls, old.growls, old.fast, old.blames, old.lance, old.anyone
+	}
+}
+
 func (*DeadPiglin) show(*Entities, *entity.Entity) {}
 
 func deadPiglinBorn(s *Entities, e *entity.Entity, m *Mob, b *birth) {

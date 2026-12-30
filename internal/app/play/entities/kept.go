@@ -166,7 +166,11 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		now.passOn(&was.Attributes)
 	}
 	if was, ok := e.Logic.(*Mob); ok {
-		fresh.Logic.(*Mob).mind = was.mind
+		now := fresh.Logic.(*Mob)
+		now.mind, now.clings = was.mind, was.clings
+		if x, ok := now.Nature.(interface{ takesOver(*Entities, nature) }); ok { // what no file has
+			x.takesOver(s, was.Nature)
+		}
 	}
 	if was, now := cargoOf(e), cargoOf(fresh); was != nil && now != nil {
 		now.takeOver(s, was)

@@ -43,6 +43,12 @@ type Witch struct {
 	care   int32 // ticks until it heals the next raider
 }
 
+func (x *Witch) takesOver(_ *Entities, was nature) {
+	if old, ok := was.(*Witch); ok {
+		x.drinks, x.singed, x.care = old.drinks, old.singed, old.care
+	}
+}
+
 func witchSpecies() *species {
 	k := monster("witch", []goal{
 		raiderStrikesBack(1, false), huntsPlayers(3, func(t *thought) bool { return t.m.Nature.(*Witch).care == 0 }),
