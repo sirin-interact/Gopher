@@ -283,6 +283,7 @@ func TestUsualSettingsAreThoseOfTheGame(t *testing.T) {
 		t.Errorf("got %+v", beings)
 	}
 	beings.Dozes, beings.Tireless, beings.Fearful = usual.Dozes, false, false
+	beings.Breakers, beings.CreativeRest = nil, false // Paper names the difficulties of the game, and spares players in creative mode
 	beings.MergeOrbs, beings.Groups = 0, nil
 	if !reflect.DeepEqual(beings, usual) {
 		t.Errorf("beings: got %+v, want %+v", beings, usual)
@@ -310,10 +311,11 @@ func TestHiddenItems(t *testing.T) {
 
 func TestSettingsOfWorlds(t *testing.T) {
 	c := load(t, map[string]string{
-		"server.properties":               "rate-limit=100\n",
-		"config/paper-world-defaults.yml": "misc: {max-leash-distance: 30}\nchunks: {entity-per-chunk-save-limit: {arrow: 8, snowball: -1}}\nfixes: {tnt-entity-height-nerf: 90}\nlootables: {auto-replenish: true, refresh-min: 1h, refresh-max: 1d12h, restrict-player-reloot-time: 90}\n",
-		"config/paper-global.yml":         "block-updates: {disable-noteblock-updates: true}\n",
-		"bukkit.yml":                      "spawn-limits: {monsters: 20}\nticks-per: {monster-spawns: 5}\n",
+		"server.properties": "rate-limit=100\n",
+		"config/paper-world-defaults.yml": "entities: {behavior: {allow-spider-world-border-climbing: false, door-breaking-difficulty: {zombie: [], husk: [easy, Hard]}, zombies-target-turtle-eggs: false, mobs-can-always-pick-up-loot: {skeletons: true}, " +
+			"piglins-guard-chests: false, pillager-patrols: {disable: true}}}\nmisc: {max-leash-distance: 30}\nchunks: {entity-per-chunk-save-limit: {arrow: 8, snowball: -1}}\nfixes: {tnt-entity-height-nerf: 90}\nlootables: {auto-replenish: true, refresh-min: 1h, refresh-max: 1d12h, restrict-player-reloot-time: 90}\n",
+		"config/paper-global.yml": "block-updates: {disable-noteblock-updates: true}\n",
+		"bukkit.yml":              "spawn-limits: {monsters: 20}\nticks-per: {monster-spawns: 5}\n",
 		"spigot.yml": "settings: {attribute: {maxHealth: {max: 5000}}}\n" +
 			"world-settings: {default: {entity-activation-range: {animals: 5, tick-inactive-villagers: false, villagers-work-immunity-for: 0, ignore-spectators: true, " +
 			"wake-up-inactive: {animals-max-per-tick: 3}}, nerf-spawner-mobs: true, zombie-aggressive-towards-villager: false, hanging-tick-frequency: 5, mob-spawn-range: 4, growth: {sapling-modifier: 50, glowberry-modifier: 300, wheat-modifier: 100}, trident-despawn-rate: 7, arrow-despawn-rate: 9}}\n",
@@ -330,7 +332,11 @@ func TestSettingsOfWorlds(t *testing.T) {
 	if d := b.Dozes[entities.Animals]; d != (entities.Doze{Beyond: 5, Every: 1200, For: 100, Most: 3}) || b.Tireless || !b.Unseen {
 		t.Errorf("got %+v", b)
 	}
-	if want := map[key.Key]int32{"minecraft:arrow": 8}; !b.DullCaged || !b.MildZombies || b.Lead != 30 || b.HangingCheck != 5 || !maps.Equal(b.Saved, want) {
+	if want := map[key.Key]int32{"minecraft:arrow": 8}; !b.DullCaged || !b.MildZombies || b.Lead != 30 || b.HangingCheck != 5 || !b.SlickBorder || !maps.Equal(b.Saved, want) {
+		t.Errorf("got %+v", b)
+	}
+	if want := map[key.Key]uint8{"minecraft:zombie": 0, "minecraft:husk": 1<<1 | 1<<3, "minecraft:zombie_villager": 1 << 3, "minecraft:zombified_piglin": 1 << 3, "minecraft:vindicator": 1<<2 | 1<<3}; !maps.Equal(b.Breakers, want) ||
+		!b.EggsLast || !b.BonesTake || b.ZombiesTake || !b.PiglinsShare || !b.NoPatrols || !b.CreativeRest {
 		t.Errorf("got %+v", b)
 	}
 	if got := frozen(c); !slices.Equal(got, []string{"NoteBlock"}) || !w.TreasureMaps || *blocksOf(&w, c).TNTCeiling != 90 {

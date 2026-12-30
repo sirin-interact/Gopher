@@ -685,6 +685,11 @@ func TestMerchant(t *testing.T) {
 		t.Errorf("%d trades, %+v left", traded, p.at(0))
 	}
 	p.expect("sold out", 2, item.Stack{})
+	before := count[*out.Offers](p)
+	trader.Changed()
+	if n := count[*out.Offers](p) - before; n != 1 {
+		t.Errorf("the client got the changed offers %d times", n)
+	}
 	p.ChooseOffer(in.Trade{Index: 1})
 	p.Sync()
 	p.check("second offer")

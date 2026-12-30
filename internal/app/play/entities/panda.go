@@ -230,13 +230,13 @@ func pandaMinds(t *thought) {
 
 func pandaTickled(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	m.Nature.show(s, e)
-	s.call(e, "pre_sneeze")
+	s.play(e, "minecraft:entity.panda.pre_sneeze", 1, 1, true)
 }
 
 // pandaBlasts is a sneeze, which frightens the grown ones around.
 func pandaBlasts(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	m.Nature.show(s, e)
-	s.call(e, "sneeze")
+	s.play(e, "minecraft:entity.panda.sneeze", 1, 1, true)
 	r, at := s.roomOf(e), e.Body.Pos
 	look := direction(geom.Rot{Yaw: e.Body.Rot.Yaw})
 	half := float64(e.Body.Size.Width) / 2
@@ -306,7 +306,7 @@ func (t *thought) pandaInGrove(bamboo []registry.State) bool {
 
 func pandaRefuses(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	m.Nature.show(s, e)
-	s.call(e, "cant_breed")
+	s.play(e, "minecraft:entity.panda.cant_breed", 1, 1, true)
 }
 
 // pandaNap makes a lazy panda lie on its back.
@@ -378,7 +378,7 @@ func pandaSeeksFood(rank int8) goal {
 		best := pandaSees * pandaSees
 		x.food = 0
 		t.w.room.ents.Around(entity.Grow(t.b.Box(), pandaSees, 1, pandaSees), func(o *entity.Entity) bool {
-			if it, ok := o.Logic.(*Item); ok && it.Delay == 0 && t.w.s.pandaLikes(it.Stack) {
+			if it, ok := o.Logic.(*Item); ok && it.forMobs(o) && t.w.s.pandaLikes(it.Stack) {
 				if d := between(o.Body.Pos, t.b.Pos); d < best {
 					x.food, best = o.ID, d
 				}
@@ -443,7 +443,7 @@ func pandaSwallows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 
 // pandaStops ends a fight after one hit, unless the panda is an aggressive one.
 func pandaStops(s *Entities, e *entity.Entity, m *Mob, _ *entity.Entity) {
-	if s.call(e, "bite"); m.Nature.(*Panda).gene != pandaAggressive && m.mind.target != 0 {
+	if s.play(e, "minecraft:entity.panda.bite", 1, 1, true); m.Nature.(*Panda).gene != pandaAggressive && m.mind.target != 0 {
 		m.mind.target, m.mind.lost = 0, 0
 		forgetsTarget(s, e, m, nil)
 	}
@@ -456,17 +456,13 @@ func pandaCallsOthers(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 }
 
 func pandaSound(m *Mob, sound string) (name key.Key, volume, pitch float32) {
-	volume = 1
-	switch sound {
-	case "ambient":
+	if sound == "ambient" {
 		switch m.Nature.(*Panda).gene {
 		case pandaAggressive:
 			sound = "aggressive_ambient"
 		case pandaWorried:
 			sound = "worried_ambient"
 		}
-	case "hurt", "death":
-		volume = 0.82
 	}
-	return key.Key("minecraft:entity.panda." + sound), volume, 1
+	return key.Key("minecraft:entity.panda." + sound), 1, 1
 }

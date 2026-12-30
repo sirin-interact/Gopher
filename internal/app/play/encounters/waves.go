@@ -8,8 +8,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
-	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -86,7 +88,7 @@ const (
 
 // awaitWave lets the time until the next wave pass, looks for its place and brings it.
 func (s *Service) awaitWave(l *land, r *raid) {
-	if r.cooldown--; r.cooldown > 0 {
+	if r.cooldown = max(r.cooldown-1, 0); r.cooldown > 0 {
 		if r.site == nil && r.cooldown%raidSearch == 0 {
 			r.site = s.raidSite(l, r, raidTries)
 		}
@@ -139,55 +141,58 @@ func (s *Service) raidSpot(l *land, r *raid, x, z int32) *geom.BlockPos {
 	return &at
 }
 
-// sendWave takes note of a wave before anybody appears, so that it never comes twice.
+// sendWave takes note of a wave before anybody appears, so that it never comes twice. The first one who appears is the captain.
 func (s *Service) sendWave(l *land, r *raid) {
 	from := block.Middle(*r.site)
-	from.Y = float64(r.site.Y)
-	r.spawned, r.started, r.site, r.cooldown, r.total, r.low = r.spawned+1, true, nil, raidPause, 0, 1
+	from.Y = float64(r.site.Y + 1)
+	r.spawned, r.started, r.site, r.cooldown, r.total = r.spawned+1, true, nil, 0, 0
 	s.blowRaidHorn(l, r, from)
-	w := s.nextWave(s.difficulty(l), r.groups, r.spawned)
+	ents, w, led := s.env.Entities(), s.nextWave(s.difficulty(l), r.groups, r.spawned), false
+	send := func(name key.Key) *entity.Entity {
+		e := ents.Recruit(l.Level, ents.Types.ID(name), from, entities.Recruit{Raid: r.id, Wave: r.spawned, Leads: !led, Arm: s.raidArm(r, name)})
+		if e != nil {
+			led = true
+			s.joinRaid(e, r)
+		}
+		return e
+	}
 	for _, x := range []struct {
 		name key.Key
 		n    int32
-	}{{raidPillager, w.pillagers}, {raidVindicator, w.vindicators}, {raidEvoker, w.evokers}, {raidWitch, w.witches}} {
+	}{{raidVindicator, w.vindicators}, {raidEvoker, w.evokers}, {raidPillager, w.pillagers}, {raidWitch, w.witches}} {
 		for range x.n {
-			s.sendRaider(l, r, x.name, from)
+			send(x.name)
 		}
 	}
 	for i := range int(w.ravagers) {
-		beast := s.sendRaider(l, r, raidRavager, from)
+		beast := send(raidRavager)
 		if i < len(w.riders) {
-			s.env.Entities().Ride(s.sendRaider(l, r, w.riders[i], from), beast) // nobody rides on nil
+			ents.Ride(send(w.riders[i]), beast) // nobody rides on nil
 		}
 	}
-	for _, e := range s.near(l, block.Middle(r.center), raidReach, func(e *entity.Entity) bool {
-		x := entities.RaiderOf(e)
-		return x != nil && x.Joins && x.Raid == 0 && !entities.LivingOf(e).Dead()
-	}) {
-		s.joinRaid(e, r)
-	}
-	s.herald.Arrived(l.Level, r.report(), slices.Clone(r.alive))
+	about := r.report()
+	s.herald.Arrived(l.Level, about, slices.Clone(about.Raiders))
 }
 
-var raidArms = map[key.Key]string{raidPillager: "minecraft:crossbow", raidVindicator: "minecraft:iron_axe"}
+// raidSpells is the share of the weapons that are enchanted, by the level of a raid.
+var raidSpells = [raidWorst + 1]float32{2: 0.1, 3: 0.25, 4: 0.5, 5: 0.75}
 
-// sendRaider returns nil when somebody objects.
-func (s *Service) sendRaider(l *land, r *raid, name key.Key, from geom.Vec3) *entity.Entity {
-	c := being(name, from, yawOf(minus(block.Middle(r.center), from))).Put("RaidId", r.id).Put("Wave", r.spawned).PutBool("CanJoinRaid", true)
-	if arm := raidArms[name]; arm != "" {
-		c.Put("equipment", nbt.NewCompound().Put("mainhand", nbt.NewCompound().Put("id", arm).Put("count", int32(1))))
+// raidArm returns the weapon that a raider brings instead of its usual one, or none.
+func (s *Service) raidArm(r *raid, name key.Key) item.Stack {
+	k, lucky, better := &s.known, s.rand.Float32() < raidSpells[r.level], int32(1)
+	if r.spawned > 5 {
+		better = 2
 	}
-	e := s.create(l, c, "RAID")
-	if e != nil {
-		s.joinRaid(e, r)
+	switch {
+	case min(k.ironAxe, k.sharpness, k.crossbow, k.quickCharge) == registry.None:
+	case name == raidVindicator && lucky:
+		return s.spells.Enchant(item.Stack{Item: k.ironAxe, Count: 1}, []enchant.Level{{ID: k.sharpness, Level: better}})
+	case name == raidVindicator:
+		return item.Stack{Item: k.ironAxe, Count: 1}
+	case name == raidPillager && lucky && r.spawned > 3:
+		return s.spells.Enchant(item.Stack{Item: k.crossbow, Count: 1}, []enchant.Level{{ID: k.quickCharge, Level: better}})
 	}
-	return e
-}
-
-func (s *Service) joinRaid(e *entity.Entity, r *raid) {
-	s.enlist(e, r, r.spawned)
-	r.alive = append(r.alive, e)
-	r.total += s.mostHealth(e)
+	return item.Stack{}
 }
 
 const (

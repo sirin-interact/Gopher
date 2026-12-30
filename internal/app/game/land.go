@@ -57,6 +57,7 @@ type land struct {
 	sleepers int  // players in bed, as everybody was told
 
 	encounters encounters.Files // as they were read
+	trader     *nbt.Compound    // when the next one comes, as it was read
 }
 
 func (g *Game) landOf(d *world.Dimension) *land {
@@ -97,6 +98,9 @@ func (l *land) load(s *levels, g *Game) (err error) {
 	}
 	l.loadClocks(g.clockNames(), clocks)
 	l.encounters = g.encounters.Read(l.dim, func(name key.Key) (*nbt.Compound, error) { return s.Saved(l.dim, name) })
+	if l.trader, err = s.Saved(l.dim, traderData); err != nil {
+		return err
+	}
 	if l.own != nil {
 		if l.values, err = s.Saved(l.dim, valuesData); err != nil {
 			return err

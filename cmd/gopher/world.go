@@ -216,7 +216,7 @@ func reachOf(d *registry.Data, t *config.Tracking, percent int) []int32 {
 		case category != "":
 			blocks = t.Animal
 		}
-		if e.Key == "minecraft:ender_dragon" || e.Key == "minecraft:end_crystal" { // both have to be seen from the ground
+		if e.Key == "minecraft:ender_dragon" || e.Key == "minecraft:end_crystal" || e.Key == "minecraft:wither" { // to be seen from the ground, and its bar from afar
 			blocks = max(blocks, int(e.TrackRange)*blocksAChunk)
 		}
 		reach[i] = int32((blocks*percent/100 + blocksAChunk - 1) / blocksAChunk)

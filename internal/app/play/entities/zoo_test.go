@@ -548,9 +548,14 @@ func TestZooRestarts(t *testing.T) {
 			}
 			z.blocks.Fill(24, 62, 24, 40, 63, 40, "air") // lava would burn what the dead leave
 			for _, e := range z.all() {
-				if m, ok := e.Logic.(*Mob); ok && !m.Dead() {
-					m.pause = 0
-					z.Hurt(e, Source{Type: z.Damage(playerAttack).Type, By: z.players[0].Entity}, 10000)
+				switch m := e.Logic.(type) {
+				case *Mob:
+					if !m.Dead() {
+						m.pause = 0
+						z.Hurt(e, Source{Type: z.Damage(playerAttack).Type, By: z.players[0].Entity}, 10000)
+					}
+				case *Projectile:
+					z.Vanish(e) // it could hit a slime that a dead one leaves
 				}
 			}
 			z.Leave(z.players[0]) // so that nobody picks up what the dead leave
@@ -750,6 +755,7 @@ func TestZooRestartsWhileBartering(t *testing.T) {
 		z.until("it holds the gold", 100, func() bool { return len(z.all()) == 1 })
 		z.live(20)
 		z.restarts("in the middle")
+		z.of("piglin")[0].Extra.PutBool("CanPickUpLoot", false) // or it may keep what it pays
 		z.live(600)
 		var paid []item.Stack
 		for _, e := range z.all() {

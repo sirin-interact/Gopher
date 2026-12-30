@@ -1,11 +1,15 @@
 package blocks
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -425,4 +429,66 @@ func TestCommandsPlaceWhatCannotStand(t *testing.T) {
 	}
 	s.put(p3(1, 5, 0), "air")
 	s.expect(p3(2, 2, 0), "air")
+}
+
+func TestTurtleEggsCrackAtTheEndOfTheNight(t *testing.T) {
+	const tries = 5000
+	// cracks counts how often one of many random ticks cracks an egg.
+	cracks := func(s *scene, time int64) (n int) {
+		s.raw(p3(0, 0, 0), "sand")
+		s.sky.time = time
+		for range tries {
+			s.raw(p3(0, 1, 0), "turtle_egg")
+			if randomEggs(s.l, p3(0, 1, 0), s.l.get(p3(0, 1, 0))); s.l.get(p3(0, 1, 0)) != s.state("turtle_egg") {
+				n++
+			}
+		}
+		return n
+	}
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld")
+		for time, always := range map[int64]bool{12000: false, 21061: false, 21062: true, 21904: true, 21905: false, 24000 + 21062: true} {
+			if n := cracks(s, time); always && n != tries || !always && (n == 0 || n > tries/100) {
+				t.Errorf("%d of %d eggs crack at %d", n, tries, time)
+			}
+		}
+		if d.ID("minecraft:timeline", "minecraft:day") == registry.None {
+			return
+		}
+		for _, name := range []key.Key{"minecraft:the_nether", "minecraft:the_end"} {
+			n, never := cracks(sceneOf(t, d, name), 21700), d.Version.Name == "1.21.11"
+			if never != (n == 0) || n > tries/100 {
+				t.Errorf("%d of %d eggs crack in %s", n, tries, name)
+			}
+		}
+	})
+}
+
+// A dimension type of a data pack may name the day alone, in a list or by a tag.
+func TestDaysOfDimensions(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:timeline", "minecraft:day") == registry.None {
+			return
+		}
+		kinds := d.Reg["minecraft:dimension_type"]
+		own := *kinds
+		own.Values = slices.Clone(kinds.Values)
+		d.Reg["minecraft:dimension_type"] = &own
+		defer func() { d.Reg["minecraft:dimension_type"] = kinds }()
+		at := d.ID("minecraft:dimension_type", "minecraft:the_nether")
+		for want, lines := range map[bool][]any{
+			true:  {"#minecraft:in_overworld", "minecraft:day", "day", nbt.NewList(nbt.String, "minecraft:moon", "minecraft:day")},
+			false: {"#minecraft:in_nether", "minecraft:moon", nbt.NewList(nbt.String, "minecraft:moon"), nil},
+		} {
+			for _, v := range lines {
+				own.Values[at] = nbt.NewCompound()
+				if v != nil {
+					own.Values[at].Put("timelines", v)
+				}
+				if got := sceneOf(t, d, "minecraft:the_nether").l.days; got != want {
+					t.Errorf("%v has days: %v", v, got)
+				}
+			}
+		}
+	})
 }

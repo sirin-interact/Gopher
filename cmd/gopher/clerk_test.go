@@ -29,15 +29,8 @@ func testClerk(t *testing.T, version string) {
 	}
 	k := *endToEnd(t, version)
 	k.args = hostOptions
-	free, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	door := free.LocalAddr().String()
-	_, port, _ := net.SplitHostPort(door)
-	if err := free.Close(); err != nil {
-		t.Fatal(err)
-	}
+	port := strconv.Itoa(freePort(t))
+	door := "127.0.0.1:" + port
 	dir := k.pluginFolder(t, "motd=\\u00a7aHello\nmax-players=7\nenable-query=true\nquery.port="+port+"\n", jar)
 	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
 		t.Fatal(err)

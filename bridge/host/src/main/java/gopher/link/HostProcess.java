@@ -241,7 +241,10 @@ public final class HostProcess implements Calls {
 
     @Override
     public boolean command(int sender, String line) {
-        return settled(() -> runtime.commands().execute(live.sender(sender), line));
+        return settled(() -> {
+            Internals.beforeCommand();
+            return runtime.commands().execute(live.sender(sender), line);
+        });
     }
 
     @Override

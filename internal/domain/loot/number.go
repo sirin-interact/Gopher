@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 // number is a value that is rolled anew for every use. Whole numbers are rolled differently from fractions.
@@ -40,10 +41,13 @@ const maxTrials = 1 << 12
 type binomial struct{ trials, chance number }
 
 func (n binomial) whole(x *Context) int32 {
-	hits, chance := int32(0), n.chance.real(x)
 	trials := min(max(n.trials.whole(x), 0), maxTrials)
+	hits, chance := int32(0), n.chance.real(x)
 	if x.effort > maxEffort {
 		return 0
+	}
+	if endless(chance) {
+		return x.spoil("Invalid value: " + nbt.Decimal(float64(chance), 32))
 	}
 	x.effort += int(trials)
 	for range trials {
@@ -58,7 +62,13 @@ func (n binomial) real(x *Context) float32 { return float32(n.whole(x)) }
 
 type sum []number
 
-func (n sum) whole(x *Context) int32 { return round(n.real(x)) }
+func (n sum) whole(x *Context) int32 {
+	total := int32(0)
+	for _, part := range n {
+		total += part.whole(x)
+	}
+	return total
+}
 
 func (n sum) real(x *Context) float32 {
 	total := float32(0)
@@ -66,18 +76,6 @@ func (n sum) real(x *Context) float32 {
 		total += part.real(x)
 	}
 	return total
-}
-
-// added is a sum whose steps are whole, too, when the result has to be. It has to fit then. That is how it is since 26.3.
-type added struct{ sum }
-
-func (n added) whole(x *Context) int32 {
-	total := int64(0)
-	for _, part := range n.sum {
-		total += int64(part.whole(x))
-	}
-	x.invalid = x.invalid || total != int64(int32(total))
-	return round(float64(total))
 }
 
 func round[T ~float32 | ~float64](v T) int32 {

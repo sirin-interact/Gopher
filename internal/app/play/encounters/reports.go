@@ -59,11 +59,13 @@ const raidData = "PublicBukkitValues"
 func (r *raid) report() Raid {
 	x := Raid{
 		ID: r.id, Omen: r.level, Center: r.center, Status: r.status, Started: r.started, Spawned: r.spawned, Groups: r.groups, Waves: r.waves(), Ticks: r.ticks,
-		Heroes: slices.Clone(r.heroes), Raiders: slices.Clone(r.alive),
+		Heroes: slices.Clone(r.heroes),
 	}
 	x.Data, _ = r.raw.Compound(raidData)
 	for _, e := range r.alive {
-		x.Health += entities.LivingOf(e).Health
+		if x.Health += entities.LivingOf(e).Health; e.Removed == entity.Alive { // those who have left still count for a while
+			x.Raiders = append(x.Raiders, e)
+		}
 	}
 	return x
 }

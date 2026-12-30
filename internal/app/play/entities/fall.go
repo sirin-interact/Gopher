@@ -87,7 +87,7 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 }
 
 func (s *Entities) land(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
-	if p, ok := e.Logic.(*Player); ok && p.Abilities.MayFly {
+	if p, ok := e.Logic.(*Player); ok && p.Abilities.MayFly && p.FlightFall != FlightFallHurts {
 		return
 	}
 	if l.Fallen >= countedFall {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -29,7 +30,10 @@ type known struct {
 	witherFriends                                set
 
 	badOmen, raidOmen, hero registry.ID // effects
-	star                    registry.ID // item
+	glowing                 registry.ID // effect
+	star, crossbow, ironAxe registry.ID // items
+	roseItem                registry.ID
+	quickCharge, sharpness  registry.ID // enchantments
 	followRange, maxHealth  registry.ID // attributes
 
 	followed                 [3]entity.Slot // by the heads of a wither
@@ -38,19 +42,25 @@ type known struct {
 
 	// Blocks.
 	skullBlock, wallSkull, scaffolding    registry.ID
+	bell, rose                            registry.ID
 	bedrock, endStone, endPortal, gateway registry.State
 	obsidian, bars, egg                   registry.State
 	torches                               [6]registry.State // on a wall, by the way they face
 	witherBase, witherProof               set
 	dragonProof, dragonPasses             set
-	homes                                 set // make a village
+	homes                                 set // can be claimed by villagers
 
 	// Damage types.
 	hurtsDragon, sparesWither, unstoppable, blasts set
 	sparesPerched                                  set // empty in versions without it
 
-	wholeHead bool // the head of a dragon takes all damage
-	dives     bool // a dragon gets down as fast as it flies
+	wholeNeck bool // the neck of a dragon takes all damage, like its head
+	dives     bool // a dragon gets down as fast as it flies, and its own fireballs leave it unhurt
+	shares    bool // one crystal can stand on two sides of the podium
+	stays     bool // a dragon that has been dead for too long never goes
+	drifts    bool // hits push a dragon that hovers, too
+	holdsOn   bool // the respawn goes on until the last of the crystals is gone
+	loud      bool // a silent wither is heard when it breaks blocks
 
 	witherBreaks, witherSpawns, witherShoots registry.LevelEvent
 	dragonShoots, dragonDies, dragonBreaks   registry.LevelEvent
@@ -86,7 +96,13 @@ func findKnown(d *registry.Data) (k known, missing []string, err error) {
 		witherFriends: f.tag(entityTypes, "wither_friends"),
 
 		badOmen: f.id(effectTypes, "bad_omen"), raidOmen: f.id(effectTypes, "raid_omen"), hero: f.id(effectTypes, "hero_of_the_village"),
-		star:        f.id(itemTypes, "nether_star"),
+		glowing: f.id(effectTypes, "glowing"),
+		star:    f.id(itemTypes, "nether_star"),
+		// Without these withers leave no roses.
+		roseItem: d.ID(itemTypes, "minecraft:wither_rose"), rose: d.ID(blockTypes, "minecraft:wither_rose"),
+		// Without these raiders bring their usual weapons.
+		crossbow: d.ID(itemTypes, "minecraft:crossbow"), ironAxe: d.ID(itemTypes, "minecraft:iron_axe"),
+		quickCharge: d.ID(enchant.Registry, "minecraft:quick_charge"), sharpness: d.ID(enchant.Registry, "minecraft:sharpness"),
 		followRange: f.id("minecraft:attribute", "follow_range"), maxHealth: f.id("minecraft:attribute", "max_health"),
 
 		followed: [3]entity.Slot{f.slot("WitherBoss", "DATA_TARGET_A"), f.slot("WitherBoss", "DATA_TARGET_B"), f.slot("WitherBoss", "DATA_TARGET_C")},
@@ -94,6 +110,7 @@ func findKnown(d *registry.Data) (k known, missing []string, err error) {
 		beam: f.slot("EndCrystal", "DATA_BEAM_TARGET"), silent: f.slot("Entity", "DATA_SILENT"),
 
 		skullBlock: f.id(blockTypes, "wither_skeleton_skull"), wallSkull: f.id(blockTypes, "wither_skeleton_wall_skull"), scaffolding: f.id(blockTypes, "scaffolding"),
+		bell:    f.id(blockTypes, "bell"),
 		bedrock: f.state("bedrock"), endStone: f.state("end_stone"), endPortal: f.state("end_portal"), gateway: f.state("end_gateway"),
 		obsidian: f.state("obsidian"), bars: f.state("iron_bars"), egg: f.state("dragon_egg"),
 		torches: [6]registry.State{
@@ -116,10 +133,13 @@ func findKnown(d *registry.Data) (k known, missing []string, err error) {
 		k.homes[id] = k.homes[id] || bed
 	}
 	// Neither has a name of its own, but each came together with one.
-	_, k.wholeHead = d.LevelEvents["PARTICLES_DRAGON_EGG_TELEPORT"]
+	_, k.wholeNeck = d.LevelEvents["PARTICLES_DRAGON_EGG_TELEPORT"]
+	old := types.Slot("AgeableMob", "AGE_LOCKED") == entity.NoSlot
+	k.shares, k.stays, k.drifts, k.holdsOn = old, old, old, !old && types.ID("minecraft:sulfur_cube") == registry.None
 	if _, k.dives = d.TagsOf(damageTypes)["minecraft:cannot_hurt_perching_ender_dragon"]; k.dives {
 		k.sparesPerched = f.tag(damageTypes, "cannot_hurt_perching_ender_dragon")
 	}
+	k.loud = d.Version.Data <= version263
 	return k, f.missing, errors.Join(f.problems...)
 }
 

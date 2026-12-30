@@ -1,9 +1,11 @@
 package blocks
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/block/blocktest"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -65,6 +67,72 @@ func TestDoubleChest(t *testing.T) {
 	if s.crowd.dropped["stone"] != 64 {
 		t.Errorf("dropped %v", s.crowd.dropped)
 	}
+}
+
+// TestMixedCopperChests puts a chest of copper beside one that is older or newer, or has wax.
+func TestMixedCopperChests(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:block", "minecraft:copper_chest") == registry.None {
+			t.Skip("no copper chests")
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		p := s.player()
+		p.stand(0.5, 1, -2.5, 0, 0)
+		for _, c := range [...]struct{ there, placed, want string }{
+			{"exposed_copper_chest", "oxidized_copper_chest", "exposed_copper_chest"},
+			{"waxed_weathered_copper_chest", "exposed_copper_chest", "exposed_copper_chest"},
+			{"waxed_weathered_copper_chest", "waxed_copper_chest", "waxed_copper_chest"},
+		} {
+			s.put(p3(1, 1, 0), c.there+"[facing=north]")
+			p.hold(c.placed, 1)
+			p.click(p3(0, 0, 0), geom.Up)
+			s.expect(p3(0, 1, 0), c.want+"[facing=north,type=left]")
+			s.expect(p3(1, 1, 0), c.want+"[facing=north,type=right]")
+			s.put(p3(0, 1, 0), "air")
+		}
+	})
+}
+
+// TestWaxedChestsKeepWhatTheyHold is about both halves: wax on one of them is on the other, too.
+func TestWaxedChestsKeepWhatTheyHold(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:block", "minecraft:copper_chest") == registry.None {
+			t.Skip("no copper chests")
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		left, right := p3(0, 1, 0), p3(1, 1, 0)
+		s.put(left, "exposed_copper_chest[facing=north,type=left]")
+		s.put(right, "exposed_copper_chest[facing=north,type=right]")
+		s.l.storageAt(left).Inventory.Set(0, s.item("diamond", 1))
+		s.l.storageAt(right).Inventory.Set(26, s.item("diamond", 2))
+		p := s.player()
+		p.stand(0.5, 1, -2.5, 0, 0)
+		p.sneaking = true // or the chest opens
+		for _, c := range [...]struct{ tool, want string }{{"honeycomb", "waxed_exposed_copper_chest"}, {"iron_axe", "exposed_copper_chest"}, {"iron_axe", "copper_chest"}} {
+			p.hold(c.tool, 1)
+			p.click(left, geom.North)
+			s.expect(left, c.want+"[facing=north,type=left]")
+			s.expect(right, c.want+"[facing=north,type=right]")
+			if a, b := s.l.storageAt(left).Inventory.Get(0), s.l.storageAt(right).Inventory.Get(26); !item.Equal(a, s.item("diamond", 1)) || !item.Equal(b, s.item("diamond", 2)) {
+				t.Errorf("after %s the chest holds %v and %v", c.tool, a, b)
+			}
+		}
+	})
+}
+
+func TestWaxedStatuesKeepTheirName(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:block", "minecraft:copper_golem_statue") == registry.None {
+			t.Skip("no statues")
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		at := p3(0, 1, 0)
+		s.put(at, "copper_golem_statue")
+		was := s.l.entity(at)
+		if s.l.set(at, s.state("waxed_copper_golem_statue"), notify); was == nil || s.l.entity(at) != was {
+			t.Error("the statue has forgotten everything")
+		}
+	})
 }
 
 func TestComparatorMeasuresContent(t *testing.T) {
@@ -251,6 +319,59 @@ func TestDispenser(t *testing.T) {
 	if s.crowd.shots != 1 || s.count(at) != 3 {
 		t.Errorf("%d shots, %d left", s.crowd.shots, s.count(at))
 	}
+}
+
+// Since 26.4 the filling is heard at the mouth of the dispenser instead of its click. Before, nobody hears it, not even out of a hive.
+func TestDispenserFillsBottles(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.Version.Name == "test" {
+			blocktest.Register(d, "sound_event", "item.bottle.fill")
+			d.Dispense[d.ID("minecraft:item", "minecraft:glass_bottle")].Kinds = []string{"fill_bottle", "drop_item"}
+			d.LevelEvents = map[string]registry.LevelEvent{"SOUND_DISPENSER_DISPENSE": {Number: 1}, "PARTICLES_SHOOT_SMOKE": {Number: 2}}
+		}
+		fill, quiet := d.ID("minecraft:sound_event", "minecraft:item.bottle.fill"), d.Version.Data <= 5023
+		for _, c := range []struct {
+			way, front string
+			to         pos
+			filled     bool
+			mouth      geom.Vec3
+		}{
+			{"east", "water", p3(1, 1, 0), true, geom.Vec3{X: 1, Y: 1.5, Z: 0.5}},
+			{"down", "water", p3(0, 0, 0), true, geom.Vec3{X: 0.5, Y: 1, Z: 0.5}},
+			{"east", "beehive[honey_level=5]", p3(1, 1, 0), true, geom.Vec3{X: 1, Y: 1.5, Z: 0.5}},
+			{"up", "beehive[honey_level=5]", p3(0, 2, 0), true, geom.Vec3{X: 0.5, Y: 2, Z: 0.5}},
+			{"east", "beehive[honey_level=4]", p3(1, 1, 0), false, geom.Vec3{}},
+		} {
+			if c.front != "water" && d.ID("minecraft:block", "minecraft:beehive") == registry.None {
+				continue
+			}
+			s, at := sceneOf(t, d, "minecraft:overworld").floor(), p3(0, 1, 0)
+			s.put(at, "dispenser[facing="+c.way+"]")
+			s.put(c.to, c.front)
+			s.stock(at, 0, "glass_bottle", 1)
+			tickDispenser(s.l, at, s.l.get(at))
+			if got := s.crowd.dropped["glass_bottle"] == 0; got != c.filled {
+				t.Errorf("%s: filled %v", c.front, got)
+			}
+			heard := c.filled && !quiet
+			if got := slices.Contains(s.news.sounds, fill); got != heard {
+				t.Errorf("%s: heard %v", c.front, got)
+			} else if m := s.l.b.messages.sound; heard && (m.At != c.mouth || m.Source != blockSounds || m.Volume != 1 || m.Pitch != 1) {
+				t.Errorf("%s to the %s: %+v", c.front, c.way, m)
+			}
+			told := func(name string) (n int) {
+				for _, e := range s.news.happens {
+					if e.Code == d.LevelEvents[name] {
+						n++
+					}
+				}
+				return n
+			}
+			if clicks, smoke := told("SOUND_DISPENSER_DISPENSE"), told("PARTICLES_SHOOT_SMOKE"); clicks != 1 && !heard || clicks != 0 && heard || smoke != 1 {
+				t.Errorf("%s: %d clicks and %d times smoke", c.front, clicks, smoke)
+			}
+		}
+	})
 }
 
 // The item that is thrown must not be among those that fall out of the broken block.

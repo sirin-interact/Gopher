@@ -20,13 +20,14 @@ func (s *Service) loadRaids(l *land, c *nbt.Compound) {
 		if saved, ok := v.(*nbt.Compound); ok {
 			if r := readRaid(saved); r != nil {
 				x.list = append(x.list, r)
-				x.next = max(x.next, r.id+1)
+				x.next = max(x.next, r.id)
 			}
 		}
 	}
 	for _, r := range x.list {
 		if r.id < 1 || x.find(r.id) != r {
-			r.id, x.next = x.next, x.next+1
+			x.next++
+			r.id = x.next
 		}
 	}
 }
@@ -47,7 +48,7 @@ func readRaid(c *nbt.Compound) *raid {
 	r.groups, _ = c.Int32("group_count")
 	r.spawned, _ = c.Int32("groups_spawned")
 	r.after, _ = c.Int32("post_raid_ticks")
-	if ticks, _ := c.Int32("cooldown_ticks"); ticks > 0 && ticks < raidPause { // it can be 0 while a wave fights
+	if ticks, ok := c.Int32("cooldown_ticks"); ok && ticks >= 0 && ticks < raidPause {
 		r.cooldown = ticks
 	}
 	if total, _ := c.Float64("total_health"); total > 0 {
