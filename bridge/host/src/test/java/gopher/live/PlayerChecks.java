@@ -747,6 +747,16 @@ final class PlayerChecks {
         holds(one.getPlayer() == one && two.getPlayer() == two, "each handle returns itself");
     }
 
+    public static void barsEndWithTheirPlayer() {
+        Player erin = player("Erin");
+        BossBar bar = BossBar.bossBar(Component.text("Arena"), 1, BossBar.Color.RED, BossBar.Overlay.PROGRESS);
+        erin.showBossBar(bar);
+        holds(erin.activeBossBars().iterator().hasNext(), "shown");
+        core.quit(erin.getEntityId());
+        erin.showBossBar(bar);
+        holds(!erin.activeBossBars().iterator().hasNext() && !bar.viewers().iterator().hasNext(), "nobody is there to see it");
+    }
+
     public static void strangersAndTheAbsent() {
         Player carol = player("Carol");
         UUID id = carol.getUniqueId();
