@@ -268,6 +268,7 @@ type API struct {
 	unborn       []*entity.Entity // made by plugins and in no level yet
 	expected     *peer            // whose client has no world yet
 	arriving     []*entity.Entity // plugins are being asked whether they may appear
+	parted       []*entity.Entity // gone, but events of this tick are about them
 	era          int              // counts the plugin hosts
 	rights       map[string]string
 	chores       chores
@@ -335,7 +336,7 @@ func (a *API) recipesChanged() {
 }
 
 func (a *API) forget() {
-	a.tickets, a.unborn, a.arriving, a.expected, a.byPlugin = map[ticketKey]func(){}, nil, nil, nil, 0
+	a.tickets, a.unborn, a.arriving, a.parted, a.expected, a.byPlugin = map[ticketKey]func(){}, nil, nil, nil, nil, 0
 	a.merchants = map[int32]*container.Trader{}
 	a.readings = map[int64]rereading{}
 	a.era++

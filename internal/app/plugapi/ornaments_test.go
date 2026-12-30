@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -135,4 +136,51 @@ func TestPluginsHearOfFramesAndStands(t *testing.T) {
 func value(c *nbt.Compound, name string) any {
 	v, _ := c.Get(name)
 	return v
+}
+
+// TestEventsAboutSomebodyWhoIsGone wants plugins to learn who it was, also those that hear of it for the first time.
+func TestEventsAboutSomebodyWhoIsGone(t *testing.T) {
+	r := newRig(t)
+	r.join("Steve")
+	r.do(func() {
+		core, beings := r.api.main, r.api.Beings()
+		p := bodyOf(r.sessions.ByName("Steve"))
+		heard := map[string]int32{}
+		learns := func(what string, id int32) {
+			heard[what] = id
+			if who, err := core.EntityInfo(id); err != nil || who.ID != id || who.Type != r.typeOf("cow") || who.Flags>>FlagDead&1 == 0 {
+				t.Errorf("%s: %+v, %v", what, who, err)
+			}
+		}
+		r.host.On(event.KindEntitySheds, func(e event.Event) { learns("sheds", e.(*event.EntitySheds).ID) })
+		r.host.On(event.KindAttackReset, func(e event.Event) { learns("reset", e.(*event.AttackReset).ID) })
+		r.host.On(event.KindItemWear, func(e event.Event) { learns("mends", e.(*event.ItemWear).Orb) })
+		r.host.On(event.KindPlayerExperience, func(e event.Event) { learns("learns", e.(*event.PlayerExperience).Orb) })
+		points := int32(1)
+		for what, tells := range map[string]func(*entity.Entity){
+			"sheds": func(e *entity.Entity) {
+				beings.Shedding(e, r.api.game.Entities.DropItem(r.levels[0], e.Body.Pos, geom.Vec3{}, r.stones(1), 0))
+			},
+			"reset":  func(e *entity.Entity) { beings.Resetting(p, e, 1) },
+			"mends":  func(e *entity.Entity) { beings.Mending(p, e, r.stones(1), 0, 1, &points) },
+			"learns": func(e *entity.Entity) { beings.Learning(p, e, 1) },
+		} {
+			id, err := core.WorldSpawn(r.here(3, 5, 3), r.typeOf("cow"), nil, "CUSTOM")
+			if err != nil {
+				t.Fatal(err)
+			}
+			cow, _ := r.api.entity(id)
+			r.api.game.Entities.Vanish(cow)
+			tells(cow)
+			if heard[what] != id {
+				t.Errorf("%s: nobody hears of %d but of %d", what, id, heard[what])
+			}
+		}
+	})
+	r.ticks(2)
+	r.do(func() {
+		if n := len(r.api.parted); n != 0 {
+			t.Errorf("%d are remembered for good", n)
+		}
+	})
 }
