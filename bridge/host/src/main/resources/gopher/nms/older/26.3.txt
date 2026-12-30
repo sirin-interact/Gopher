@@ -6,7 +6,9 @@
 
 was net.minecraft.core.HolderGetter$Provider net.minecraft.core.HolderLookup$Provider
 without net.minecraft.commands.CommandBox
+without net.minecraft.commands.ParseBox
 without net.minecraft.commands.ParseContext
+without net.minecraft.commands.SuggestionBox
 without net.minecraft.commands.arguments.ValidationWrapper
 without net.minecraft.commands.suggestions.SuggestionContext
 without net.minecraft.server.network.ClientDebugInfo
