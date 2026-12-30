@@ -62,7 +62,7 @@ func FuzzFiles(f *testing.F) {
 				t.Error("a new name is not found")
 			}
 		}
-		p := &Players{dir: filepath.Join(dir, "data")}
+		p := &Players{dir: filepath.Join(dir, "data"), stats: dir}
 		_, _ = p.parseStats(t.Context(), [16]byte{1}, doc)
 		_, _ = parseAdvancements(doc, 5141)
 	})
