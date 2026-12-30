@@ -107,6 +107,8 @@ public abstract class HostWorld implements World {
     private static final Map<GameRule<?>, Boolean> RULES = new ConcurrentHashMap<>();
 
     private final Map<Plugin, Set<Long>> tickets = new ConcurrentHashMap<>();
+    /** Where the spawn was when somebody asked last. */
+    private Location spawn;
     private ChunkData chunkData;
     private Supplier<HostBlock> blocks;
     private Supplier<HostChunk> chunks;
@@ -185,8 +187,25 @@ public abstract class HostWorld implements World {
         return info.sea();
     }
 
+    /** Plugins often keep a world that is closed. Like on a real server it answers, but nothing that they do to it matters. */
+    private static <T> T ask(Supplier<T> question, T gone) {
+        try {
+            return question.get();
+        } catch (OpException e) {
+            Live.requireGone(e);
+            return gone;
+        }
+    }
+
+    private static void tell(Runnable order) {
+        ask(() -> {
+            order.run();
+            return null;
+        }, null);
+    }
+
     final Object field(String name) {
-        return NbtReader.network(Live.core().worldGet(id(), name));
+        return ask(() -> NbtReader.network(Live.core().worldGet(id(), name)), Compound.EMPTY);
     }
 
     final long number(String name) {
@@ -194,7 +213,7 @@ public abstract class HostWorld implements World {
     }
 
     final void field(String name, Object value) {
-        Live.core().worldSet(id(), name, NbtWriter.network(value));
+        tell(() -> Live.core().worldSet(id(), name, NbtWriter.network(value)));
     }
 
     ChunkData chunkData() {
@@ -362,12 +381,12 @@ public abstract class HostWorld implements World {
 
     @Override
     public boolean loadChunk(int x, int z, boolean generate) {
-        return (generate || isChunkGenerated(x, z)) && Live.core().worldChunk(id(), x, z, true);
+        return (generate || isChunkGenerated(x, z)) && ask(() -> Live.core().worldChunk(id(), x, z, true), false);
     }
 
     @Override
     public boolean unloadChunk(int x, int z, boolean save) {
-        return Live.core().worldChunk(id(), x, z, false);
+        return ask(() -> Live.core().worldChunk(id(), x, z, false), false);
     }
 
     @Override
@@ -442,7 +461,7 @@ public abstract class HostWorld implements World {
         if (!plugin.isEnabled()) {
             throw new IllegalStateException(plugin.getName() + " is not enabled");
         }
-        boolean added = Live.core().worldTickets(id(), x, z, plugin.getName(), true);
+        boolean added = ask(() -> Live.core().worldTickets(id(), x, z, plugin.getName(), true), false);
         tickets.computeIfAbsent(plugin, ignored -> ConcurrentHashMap.newKeySet()).add(pack(x, z));
         return added;
     }
@@ -451,7 +470,7 @@ public abstract class HostWorld implements World {
     public boolean removePluginChunkTicket(int x, int z, Plugin plugin) {
         Set<Long> held = tickets.get(plugin);
         return held != null && held.remove(pack(x, z))
-                && Live.core().worldTickets(id(), x, z, plugin.getName(), false);
+                && ask(() -> Live.core().worldTickets(id(), x, z, plugin.getName(), false), false);
     }
 
     @Override
@@ -477,7 +496,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public Collection<Player> getPlayersSeeingChunk(int x, int z) {
-        return Live.players().of(Live.core().worldTrackedBy(id(), x, z));
+        return Live.players().of(ask(() -> Live.core().worldTrackedBy(id(), x, z), new int[0]));
     }
 
     @Override
@@ -500,8 +519,12 @@ public abstract class HostWorld implements World {
 
     // ---- entities ----
 
+    private Crowd crowd(Box box) {
+        return ask(() -> Live.core().worldEntities(id(), box), new Crowd(new int[0], List.of()));
+    }
+
     List<Entity> entitiesIn(Box box) {
-        Crowd found = Live.core().worldEntities(id(), box);
+        Crowd found = crowd(box);
         found.fresh().forEach(Live.entities()::of);
         return Live.entities().all(found.all());
     }
@@ -517,7 +540,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public int getEntityCount() {
-        return Live.core().worldEntities(id(), null).all().length;
+        return crowd(null).all().length;
     }
 
     @Override
@@ -546,7 +569,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public List<Player> getPlayers() {
-        return Live.players().in(this);
+        return ask(() -> Live.players().in(this), List.of());
     }
 
     @Override
@@ -805,7 +828,9 @@ public abstract class HostWorld implements World {
 
     @Override
     public Location getSpawnLocation() {
-        return Places.toJava(Live.core().worldSpawnPoint(id()));
+        Location now = ask(() -> Places.toJava(Live.core().worldSpawnPoint(id())), null);
+        spawn = now == null ? spawn : now.clone();
+        return now != null ? now : spawn == null ? new Location(this, 0, 0, 0) : spawn.clone();
     }
 
     @Override
@@ -823,7 +848,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public long getFullTime() {
-        return Live.core().worldTime(id());
+        return ask(() -> Live.core().worldTime(id()), 0L);
     }
 
     /** Some worlds, such as the nether, have no clock that could be set. */
@@ -833,7 +858,7 @@ public abstract class HostWorld implements World {
             Live.core().worldSetTime(id(), ON_SERVER_CLOCK, time);
         } catch (OpException e) {
             if (e.code != Err.STATE) {
-                throw e;
+                Live.requireGone(e);
             }
         }
     }
@@ -958,7 +983,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public void save(boolean flush) {
-        Live.core().worldSave(id(), flush);
+        tell(() -> Live.core().worldSave(id(), flush));
     }
 
     @Override
@@ -988,14 +1013,14 @@ public abstract class HostWorld implements World {
 
     @Override
     public String[] getGameRules() {
-        return Arrays.stream(GameRule.values()).filter(this::has).map(GameRule::getName).toArray(String[]::new);
+        return Arrays.stream(GameRule.values()).filter(HostWorld::has).map(GameRule::getName).toArray(String[]::new);
     }
 
     /** Rules of experiments are part of the API, but no world without the experiment has them. */
-    private boolean has(GameRule<?> rule) {
+    private static boolean has(GameRule<?> rule) {
         return RULES.computeIfAbsent(rule, asked -> {
             try {
-                Live.core().worldRule(id(), asked.getKey().toString());
+                Live.core().worldRule(0, asked.getKey().toString());
                 return true;
             } catch (OpException e) {
                 if (e.code != Err.ARGUMENT) {
@@ -1027,7 +1052,8 @@ public abstract class HostWorld implements World {
         if (!has(rule)) {
             throw new IllegalArgumentException("No world has the game rule " + rule.getKey());
         }
-        return read(rule, Live.core().worldRule(id(), rule.getKey().toString()));
+        String value = ask(() -> Live.core().worldRule(id(), rule.getKey().toString()), null);
+        return value == null ? getGameRuleDefault(rule) : read(rule, value);
     }
 
     @SuppressWarnings("unchecked")
@@ -1048,17 +1074,21 @@ public abstract class HostWorld implements World {
         return read(rule, Live.core().serverRuleDefault(rule.getKey().toString()));
     }
 
+    private boolean setRule(GameRule<?> rule, String value) {
+        return ask(() -> Live.core().worldSetRule(id(), rule.getKey().toString(), value), false);
+    }
+
     @Override
     public boolean setGameRuleValue(String rule, String value) {
         GameRule<?> known = GameRule.getByName(rule);
-        return known != null && has(known) && Live.core().worldSetRule(id(), known.getKey().toString(), value);
+        return known != null && has(known) && setRule(known, value);
     }
 
     @Override
     public <T> boolean setGameRule(GameRule<T> rule, T value) {
         LegacyGameRule view = LegacyGameRule.of(rule);
         Object stored = view == null ? value : view.toModern().apply(value);
-        return has(rule) && Live.core().worldSetRule(id(), rule.getKey().toString(), stored.toString());
+        return has(rule) && setRule(rule, stored.toString());
     }
 
     @Override
