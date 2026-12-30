@@ -133,11 +133,12 @@ func (v *Viewer) Leave() {
 	v.catchUp()
 	w := &v.p.workers[0]
 	w.removed = w.removed[:0]
-	for i := range uint32(len(v.seen) * 64) {
-		if v.seen.has(i) {
-			w.removed = append(w.removed, int32(l.bySlot[i].id))
+	for i, word := range v.seen {
+		for ; word != 0; word &= word - 1 {
+			t := l.bySlot[i*64+bits.TrailingZeros64(word)]
+			w.removed = append(w.removed, int32(t.id))
 			if v.p.Asks {
-				v.sights = append(v.sights, Sight{Entity: l.bySlot[i].entity})
+				v.sights = append(v.sights, Sight{Entity: t.entity})
 			}
 		}
 	}
@@ -261,16 +262,11 @@ func (v *Viewer) follow() {
 		w.out = w.append(w.out, &w.center)
 		v.centered = true
 	}
-	to.each(func(p geom.ChunkPos) {
-		if !old.has(p) {
-			v.level.watch(p)
-			v.missing++
-		}
+	to.outside(old, func(p geom.ChunkPos) {
+		v.level.watch(p)
+		v.missing++
 	})
-	old.each(func(p geom.ChunkPos) {
-		if to.has(p) {
-			return
-		}
+	old.outside(to, func(p geom.ChunkPos) {
 		v.level.unwatch(p)
 		if !v.sent.has(p) {
 			v.missing--
@@ -526,10 +522,11 @@ func (w *worker) send(v *Viewer, again bool) {
 // sendChunk reports false when the chunk has to wait. The first one opens a batch.
 func (w *worker) sendChunk(v *Viewer, c *cell, first bool) bool {
 	var f *buf.Frame
+	var raw []byte
 	if v.trusted {
 		f = w.real(v.level, c)
 	} else {
-		f = w.chunk(v.level, c)
+		f, raw = w.chunkWithBody(v.level, c)
 	}
 	if f == nil {
 		return false
@@ -540,9 +537,11 @@ func (w *worker) sendChunk(v *Viewer, c *cell, first bool) bool {
 		}
 		w.flush(v)
 	}
-	v.Queue(f)
 	if v.trusted {
+		v.Queue(f)
 		f.Release()
+	} else {
+		v.queueChunk(f, raw)
 	}
 	return true
 }

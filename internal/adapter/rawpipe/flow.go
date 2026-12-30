@@ -26,22 +26,33 @@ func (f *flow) add(c *Conn, n int) {
 	}
 }
 
-// wait returns when there is room for n bytes, which it adds, or false when nobody wants to hear from the client any more.
-// Whoever has nothing with the plugins may go on with small packets, because others may only wait for a thread of their own.
+// wait runs with c.mu held. Drop it only if we actually have to sleep:
+// acknowledgements need that lock to give credit back. The caller checks
+// the route again after waking, since plugins may have left in the meantime.
 func (f *flow) wait(c *Conn, n int) bool {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.waiting++
-	for !c.deaf && (c.flying > inboxSlow || (c.flying > 0 || n > 0) && f.total > 0 && f.total+n > mostWithPlugins) {
-		f.changed.Wait()
+	if !c.deaf && f.blocked(c, n) {
+		c.mu.Unlock()
+		defer c.mu.Lock() // after dropping f.mu
+		f.waiting++
+		for !c.deaf && f.blocked(c, n) {
+			f.changed.Wait()
+		}
+		f.waiting--
 	}
-	f.waiting--
-	if c.deaf {
-		return false
+	ok := !c.deaf
+	if ok && n != 0 {
+		c.flying += n
+		f.total += n
 	}
-	c.flying += n
-	f.total += n
-	return true
+	f.mu.Unlock()
+	return ok
+}
+
+// A connection without outstanding work may still pass small packets
+// while a different worker is behind.
+func (f *flow) blocked(c *Conn, n int) bool {
+	return c.flying > inboxSlow || (c.flying > 0 || n > 0) && f.total > 0 && f.total+n > mostWithPlugins
 }
 
 func (f *flow) deafen(c *Conn) {

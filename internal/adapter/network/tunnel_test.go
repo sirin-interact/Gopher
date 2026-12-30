@@ -17,6 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
 type record struct {
@@ -35,12 +36,13 @@ type plugins struct {
 	parting sync.Mutex  // held while the handlers take their time to go
 	left    atomic.Bool // somebody, so the handlers are gone
 
-	mu         sync.Mutex
-	changed    *sync.Cond
-	queue      []record
-	lost       bool
-	connection uint32 // the last one that came to play
-	seen       [][]byte
+	mu                      sync.Mutex
+	changed                 *sync.Cond
+	queue                   []record
+	lost                    bool
+	connection              uint32 // the last one that came to play
+	seen                    [][]byte
+	definitions, references int
 }
 
 func (p *plugins) take(method uint16, connection uint32, body []byte) bool {
@@ -67,6 +69,10 @@ func (p *plugins) run() {
 		r := p.queue[0]
 		p.queue = p.queue[1:]
 		switch r.method {
+		case ring.PacketDefine:
+			p.definitions++
+		case ring.PacketChunk:
+			p.references++
 		case ring.PacketPlaying:
 			p.connection = r.connection
 		case ring.PacketOut:
@@ -77,7 +83,9 @@ func (p *plugins) run() {
 		p.paused.Unlock()
 		switch r.method {
 		case ring.PacketOpen:
-			p.send(ring.PacketAnswer, r.connection, []byte{map[bool]byte{true: 1}[p.watches]})
+			p.send(ring.PacketAnswer, r.connection, []byte{ring.AnswerChunks | map[bool]byte{true: ring.AnswerDivert}[p.watches]})
+		case ring.PacketChunk:
+			p.send(ring.PacketEcho, r.connection, r.body[4:])
 		case ring.PacketIn, ring.PacketOut, ring.PacketMark:
 			if r.method == ring.PacketIn && p.vouches != nil && bytes.Contains(r.body, []byte("Steve")) {
 				p.send(ring.PacketAdmit, r.connection, p.vouches)
@@ -158,6 +166,35 @@ func TestDetour(t *testing.T) {
 				t.Fatal(err)
 			}
 			i = receive(t, d.joined, "join")
+		}
+	}
+}
+
+// Exercise the optional chunk path through a real link, including its
+// compression, private stream cipher, and interleaved ordinary writes.
+func TestChunkTunnel(t *testing.T) {
+	for _, online := range []bool{false, true} {
+		n, d, p := withPlugins(t, options(t, online), true)
+		c, i := connect(t, n, d, online)
+		l := i.link.(port.ChunkLink)
+		const size = 48 << 10
+		data := payload(n, 2, size)
+		f := buf.Get(len(data))
+		f.B = append(f.B, data...)
+		i.link.QueueOwn(payload(n, 1, 50))
+		l.QueueChunk(f, nil)
+		i.link.QueueOwn(payload(n, 3, 80))
+		l.QueueChunk(f, nil)
+		f.Release()
+		c.wantPayload(t, 1, 50)
+		c.wantPayload(t, 2, size)
+		c.wantPayload(t, 3, 80)
+		c.wantPayload(t, 2, size)
+		p.mu.Lock()
+		definitions, references := p.definitions, p.references
+		p.mu.Unlock()
+		if definitions != 1 || references != 2 {
+			t.Fatalf("got %d definitions, %d references", definitions, references)
 		}
 	}
 }

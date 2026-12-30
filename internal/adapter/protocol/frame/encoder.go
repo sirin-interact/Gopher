@@ -1,6 +1,7 @@
 package frame
 
 import (
+	"bytes"
 	"sync"
 
 	"github.com/klauspost/compress/zlib"
@@ -10,7 +11,8 @@ import (
 
 // Encoder turns packets into frames. It is safe for concurrent use.
 type Encoder struct {
-	pool sync.Pool
+	pool  sync.Pool
+	reuse *compressedFrames
 }
 
 type deflater struct {
@@ -37,7 +39,7 @@ func NewEncoder(level int) (*Encoder, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Encoder{}
+	e := &Encoder{reuse: newCompressedFrames()}
 	e.pool.New = func() any {
 		d, _ := newDeflater(level)
 		return d
@@ -51,9 +53,29 @@ func (e *Encoder) Append(dst, packet []byte, threshold int) ([]byte, error) {
 	if threshold < 0 || len(packet) < threshold {
 		return appendPlain(dst, packet, threshold)
 	}
-	d := e.pool.Get().(*deflater)
-	defer e.pool.Put(d)
-	return d.append(dst, packet)
+	return e.reuse.append(dst, packet, nil, &e.pool)
+}
+
+// A worker owns its deflater. Other writers borrow one only on a miss.
+func (c *compressedFrames) append(dst, packet []byte, d *deflater, pool *sync.Pool) ([]byte, error) {
+	hit, slot := c.lookup(packet)
+	if hit != nil {
+		return append(dst, hit...), nil
+	}
+	if d == nil {
+		d = pool.Get().(*deflater)
+		defer pool.Put(d)
+	}
+	// Appending may overwrite the input when both share storage.
+	if slot != nil {
+		packet = bytes.Clone(packet)
+	}
+	start := len(dst)
+	b, err := d.append(dst, packet)
+	if err == nil && slot != nil {
+		slot.remember(packet, b[start:])
+	}
+	return b, err
 }
 
 func appendPlain(dst, packet []byte, threshold int) ([]byte, error) {

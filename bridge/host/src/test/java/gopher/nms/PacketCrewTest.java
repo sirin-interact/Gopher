@@ -167,6 +167,27 @@ class PacketCrewTest {
         assertEquals(List.of("1:4", "0:1", "0:2", "other", "work", "0:3"), desk.done);
     }
 
+    /** A single batch straddles the position recorded by the server thread. */
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aBarrierCanSplitOneHandOver() throws Exception {
+        Desk desk = new Desk(1);
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch free = new CountDownLatch(1);
+        desk.reader.execute(() -> {
+            held.countDown();
+            await(free);
+        });
+        assertTrue(held.await(PATIENCE_SECONDS, TimeUnit.SECONDS));
+        desk.wire.send(Layout.PACKET_OUT, 0, 1);
+        desk.threads.getFirst().execute(() -> desk.done.add("barrier"));
+        desk.wire.send(Layout.PACKET_OUT, 0, 2);
+        free.countDown();
+        desk.until(() -> desk.done.size() == 3);
+        assertEquals(List.of("0:1", "barrier", "0:2"), desk.done);
+        desk.until(() -> desk.wire.waiting(0) == 0);
+    }
+
     /** Many plugin threads and the core at the same time, with packets that go wrong. */
     @Test
     @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
