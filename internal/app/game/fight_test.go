@@ -745,7 +745,8 @@ func TestFriendsOfEveryVersion(t *testing.T) {
 			r.entities.Kill(farmer)
 		})
 
-		// Alice rows, and gets off beside her boat.
+		// Alice rows, and gets off beside her boat. Nobody else is there to take a seat.
+		r.must("kill @e[type=!player]")
 		r.must("clear Alice")
 		r.must("give Alice minecraft:oak_boat")
 		boarded := hear[event.VehicleEnter](h, nil)
@@ -787,8 +788,7 @@ func TestFriendsOfEveryVersion(t *testing.T) {
 			r.entities.Kill(boats[0])
 		})
 
-		// A dispenser shoots at a pig, which is so near that no arrow falls to the ground before it, and no cow walks in between.
-		r.must("kill @e[type=cow]")
+		// A dispenser shoots at a pig, which is so near that no arrow falls to the ground before it.
 		pig := r.put("minecraft:pig", geom.Vec3{X: 1.5, Y: 4, Z: 4.5})
 		r.do(func() { pig.Still = true }) // it would walk out of the way
 		r.must("setblock 1 4 1 minecraft:dispenser[facing=south]{Items:[{Slot:0b,id:\"minecraft:arrow\",count:5}]}")
