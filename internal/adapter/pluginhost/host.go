@@ -151,6 +151,7 @@ func (h *Host) reportPlayers(r *ring.Region) {
 			reports.Latency = r.PublishLatency
 			reports.World = r.PublishPlayerWorld
 			reports.Inventory = r.PublishInventory
+			reports.Attributes = r.PublishAttributes
 			reports.Input = r.PublishInput
 		}
 		src.ReportPlayers(reports)

@@ -291,6 +291,11 @@ public final class MemoryCore implements Link {
         return moment;
     }
 
+    @Override
+    public long lastMoment() {
+        return moment;
+    }
+
     /** Whether the host has asked for an event. */
     public boolean wants(int number) {
         return TestRegion.wanted(region).get(number);

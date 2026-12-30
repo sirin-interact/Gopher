@@ -46,6 +46,7 @@ import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashSet;
@@ -139,6 +140,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     private static final int EVERY_CATEGORY = -1;
     private static final int DEFAULT_ORDER = 0;
     private static final int MOST_CHANNELS = 128;
+    private static final int TRACKED_ATTRIBUTES = 64;
     private static final Num[] REMEMBERED = {Num.HEALTH, Num.MAXHEALTH, Num.ABSORPTION, Num.FOOD, Num.SATURATION,
         Num.EXHAUSTION, Num.MODE, Num.LEVEL, Num.LEVELBAR, Num.TOTALEXPERIENCE, Num.FLYSPEED, Num.WALKSPEED,
         Num.HELDSLOT, Num.AGE, Num.FIRE, Num.FALLEN};
@@ -159,6 +161,9 @@ public abstract class HostPlayer extends HostHuman implements Player {
     int readIndex;
     private PlayerInfo info;
     private double[] lastNumbers;
+    private AttrState[] attributeStates;
+    private int attributePlayer;
+    private int attributeRevision;
     private PlayerProfile profile;
     private volatile PlayerName displayName;
     private volatile PlayerName listName;
@@ -240,6 +245,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     protected void gone(EntityInfo last, Why why) {
         super.gone(last, why);
+        attributeStates = null;
         conversations.abandonAll();
         Live.cookies().forget(getEntityId());
     }
@@ -387,13 +393,60 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     protected final AttrState attribute(int number) {
         Players current = listedBy;
-        if (current != null && Live.onServerThread() && isInWorld()) {
-            AttrState state = current.attribute(this, number);
-            if (state != null) {
-                return state;
+        if (current == null || !Live.onServerThread() || !isInWorld()) {
+            return super.attribute(number);
+        }
+        long now = Live.core().moment(); // flush pending changes to official items first
+        if (now == 0 || number < 0 || number >= TRACKED_ATTRIBUTES || Live.region().isUnanswered()
+                || listedBy != Live.players() || !isInWorld()) {
+            return readAttribute(current, number);
+        }
+        int id = getEntityId();
+        int revision = Live.region().attributeRevision(id);
+        if (revision <= 0) {
+            return readAttribute(current, number);
+        }
+        if (attributeStates != null && attributePlayer == id && attributeRevision == revision) {
+            AttrState hit = attributeStates[number];
+            if (hit != null) {
+                return hit;
             }
         }
-        return super.attribute(number);
+
+        AttrState state = readAttribute(current, number);
+        if (state == null || now != Live.core().lastMoment() || listedBy != current || !isInWorld()
+                || getEntityId() != id || Live.region().isUnanswered()
+                || Live.region().attributeRevision(id) != revision || !fitsAttributeCache(state)) {
+            return state;
+        }
+        if (attributeStates == null) {
+            attributeStates = new AttrState[TRACKED_ATTRIBUTES];
+        } else if (attributePlayer != id || attributeRevision != revision) {
+            Arrays.fill(attributeStates, null);
+        }
+        attributePlayer = id;
+        attributeRevision = revision;
+        // Share immutable values only. Every Bukkit instance still owns its mutable state.
+        state = new AttrState(state.base(), state.value(), List.copyOf(state.mods()));
+        attributeStates[number] = state;
+        return state;
+    }
+
+    private AttrState readAttribute(Players current, int number) {
+        AttrState state = current.attribute(this, number);
+        return state != null ? state : super.attribute(number);
+    }
+
+    private static boolean fitsAttributeCache(AttrState state) {
+        // Keep the same modifier budget as the core's grouped player read.
+        int left = 96;
+        for (var modifier : state.mods()) {
+            left -= 14 + modifier.key().length();
+            if (left < 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override

@@ -341,6 +341,68 @@ final class PlayerChecks {
         holds(alice.isSleepingIgnored(), "need not sleep");
     }
 
+    public static void attributesFollowThePlayerRevision() {
+        Player player = player("Tinker");
+        int id = player.getEntityId();
+        try {
+            Attribute type = Attribute.ATTACK_DAMAGE;
+            TestRegion.attributeRevision(Live.region(), id, 1);
+            ticks(1);
+            List<Integer> calls = core.record();
+            var held = player.getAttribute(type);
+            same(1.0, held.getValue());
+            same(List.of(243), calls);
+            ticks(1);
+            calls = core.record();
+            var fresh = player.getAttribute(type);
+            holds(fresh != held, "fresh attribute instances");
+            same(1.0, fresh.getValue());
+            same(1.0, held.getBaseValue());
+            holds(calls.isEmpty(), "unchanged attributes need no core read");
+
+            fresh.setBaseValue(6);
+            TestRegion.attributeRevision(Live.region(), id, 2);
+            same(6.0, held.getBaseValue());
+            var modifier = new AttributeModifier(
+                    new NamespacedKey("checks", "power"), 2, AttributeModifier.Operation.ADD_NUMBER);
+            held.addTransientModifier(modifier);
+            TestRegion.attributeRevision(Live.region(), id, 3);
+            same(8.0, fresh.getValue());
+            ticks(1);
+            calls = core.record();
+            same(8.0, held.getValue());
+            same(1, fresh.getModifiers().size());
+            same(List.of(), calls);
+
+            TestRegion.attributeRevision(Live.region(), id + Layout.PLAYER_SLOTS, 3);
+            ticks(1);
+            calls = core.record();
+            same(8.0, held.getValue());
+            same(List.of(243), calls);
+            held.removeModifier(modifier);
+            TestRegion.attributeRevision(Live.region(), id, 4);
+            same(6.0, fresh.getValue());
+            var large = new AttributeModifier(
+                    new NamespacedKey("checks", "x".repeat(100)), 1, AttributeModifier.Operation.ADD_NUMBER);
+            fresh.addTransientModifier(large);
+            TestRegion.attributeRevision(Live.region(), id, 5);
+            same(7.0, held.getValue());
+            ticks(1);
+            calls = core.record();
+            same(7.0, held.getValue());
+            same(List.of(243), calls);
+            fresh.removeModifier(large);
+            TestRegion.attributeRevision(Live.region(), id, -1);
+            ticks(1);
+            calls = core.record();
+            same(6.0, held.getValue());
+            same(List.of(243), calls);
+        } finally {
+            TestRegion.attributeRevision(Live.region(), id, -1);
+            core.quit(id);
+        }
+    }
+
     public static void readingSeveralPlayerAttributes() {
         Player first = player("Alice");
         Player second = player("Scout");
