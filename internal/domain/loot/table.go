@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
@@ -43,6 +44,10 @@ type Tables struct {
 	Warn   func(error)
 	// Lucky lets luck count for everything, not only for what has a quality.
 	Lucky bool
+	// Sequence returns the random numbers that all tables with the same name for them share. Without it each roll has its own.
+	Sequence func(name key.Key) enchant.Rand
+	// Block lets a roll ask what the block entity at a place of its world holds. It may be nil.
+	Block func(*Context, geom.BlockPos)
 }
 
 type loaded struct {
@@ -56,9 +61,10 @@ type parser struct {
 	recipes      *recipe.Book
 	book         registry.ID
 	tables       *Tables
-	nested       int    // files read inside each other
-	files        int    // read as parts of others
-	within       string // the file, "" for what a command writes out
+	nested       int      // files read inside each other
+	files        int      // read as parts of others
+	within       string   // the file, "" for what a command writes out
+	given        []string // what a document may ask for, nil for anything
 }
 
 // noLoot is the name of a table without a file, for beings and chests that shall have nothing.
@@ -79,9 +85,10 @@ func (t *Tables) Renew() {
 
 // Table is one loot table.
 type Table struct {
-	pools []pool
-	apply modifier
-	size  int // of its file
+	pools    []pool
+	apply    modifier
+	size     int     // of its file
+	sequence key.Key // of random numbers, "" for none
 }
 
 type pool struct {
@@ -196,14 +203,18 @@ func (p *parser) modifierFile(n datafile.Node) modifier {
 
 func (p *parser) table(n datafile.Node) *Table {
 	t := &Table{apply: p.modifiers(n.Field("modifier", "functions")), size: n.Size()}
+	if name := n.Field("random_sequence"); name.Present() {
+		t.sequence = name.Key()
+	}
 	for _, v := range n.Field("pools").List() {
-		q := pool{
-			when: p.condition(v.Field("condition", "conditions")), apply: p.modifiers(v.Field("modifier", "functions")),
-			rolls: p.count(v.Field("rolls")), bonus: constant(0), entries: p.entries(v.Field("entries")),
-		}
-		if bonus := v.Field("bonus_rolls"); bonus.Present() {
-			q.bonus = p.number(bonus)
-		}
+		when := v.Field("condition", "conditions")
+		q := pool{when: p.condition(when), bonus: constant(0)}
+		p.under(when, func() {
+			q.apply, q.rolls, q.entries = p.modifiers(v.Field("modifier", "functions")), p.count(v.Field("rolls")), p.entries(v.Field("entries"))
+			if bonus := v.Field("bonus_rolls"); bonus.Present() {
+				q.bonus = p.number(bonus)
+			}
+		})
 		t.pools = append(t.pools, q)
 	}
 	return t
@@ -283,8 +294,10 @@ func (p *parser) unconditional(n datafile.Node) entry {
 	case "minecraft:slots":
 		from := p.slotSource(n.Field("slot_source"))
 		return p.single(n, func(x *Context) {
-			for _, s := range from(x) {
-				x.emit(s)
+			for s := range from(x) {
+				if have := s.Get(); !have.Empty() {
+					x.emit(have)
+				}
 			}
 		})
 	default:
@@ -333,8 +346,9 @@ const bytesPerItem = 1 << 4 // of a file that are read with the effort of making
 
 func (p *parser) tagEntry(n datafile.Node) entry {
 	name := n.Field("items", "name")
-	ids, ok := p.items.Entries("minecraft:item", "#"+strings.TrimPrefix(name.Name(), "#"))
-	if !ok {
+	tag := datafile.Of("#" + strings.TrimPrefix(name.Name(), "#"))
+	ids := p.inOrder(tag, "minecraft:item")
+	if tag.Err() != nil {
 		name.Failf("unknown tag")
 	}
 	if !n.Field("expand").BoolOr(false) {
@@ -364,6 +378,9 @@ func (p *parser) tableEntry(n datafile.Node) func(*Context) {
 		name, tables := n.Key(), p.tables
 		if _, ok := p.document("loot_table", name); !ok {
 			n.Failf("no such loot table")
+		}
+		if p.given != nil {
+			p.include("loot_table", n, func(p *parser, doc datafile.Node) { p.table(doc) })
 		}
 		return func(x *Context) {
 			t, err := tables.Table(name)
@@ -468,7 +485,9 @@ func (x *Context) emit(s item.Stack) {
 	for i := len(x.modifiers) - 1; i >= 0; i-- {
 		s = x.modifiers[i](x, s)
 	}
-	s = x.items.Clean(s)
+	if s = x.items.Clean(s); s.Empty() && x.Hollow && len(x.rolled) < maxStacks {
+		x.rolled = append(x.rolled, item.Stack{})
+	}
 	size := x.items.StackSize(s)
 	if x.Hoarding {
 		size = s.Count
@@ -491,6 +510,10 @@ func (t *Tables) Roll(dst []item.Stack, name key.Key, x *Context) ([]item.Stack,
 // RollTable is Roll for a table that Read returned.
 func (t *Tables) RollTable(dst []item.Stack, table *Table, x *Context) ([]item.Stack, error) {
 	x.items, x.rolled, x.active, x.rolls, x.effort, x.invalid, x.err = t.items, x.rolled[:0], x.active[:0], 0, 0, false, nil
+	if t.Sequence != nil && table.sequence != "" && !x.Seeded {
+		defer func(r enchant.Rand) { x.Rand = r }(x.Rand)
+		x.Rand = t.Sequence(table.sequence)
+	}
 	table.roll(x)
 	return append(dst, x.rolled...), x.err
 }

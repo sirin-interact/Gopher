@@ -233,14 +233,3 @@ func (s *Entities) golemDrops(l *tick.Level, e *entity.Entity, list ...item.Stac
 		s.shed(e, l, at, s.scattered(), st)
 	}
 }
-
-// snowballPushes pushes a player that a snowball hits, although it does no harm.
-func snowballPushes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
-	if !alive(victim) || !isPlayer(victim) {
-		return
-	}
-	l, src := LivingOf(victim), Source{Type: s.Damage(thrown).Type, By: s.shooterOf(e, x), Direct: e}
-	if !l.Dead() && l.pause <= l.MostPause()/2 && !s.spared(victim, l, &src, s.hurtOf(src.Type)) {
-		s.Knock(victim, l, src.By, ShovedByHit, hitPush, e.Body.Pos.X-victim.Body.Pos.X, e.Body.Pos.Z-victim.Body.Pos.Z)
-	}
-}

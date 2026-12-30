@@ -79,7 +79,7 @@ func (p *parser) condition(n datafile.Node) condition {
 		return func(x *Context) bool { return x.ByPlayer }
 	case "minecraft:match_tool":
 		test := p.itemTest(n.Field("predicate"))
-		return func(x *Context) bool { return !x.Tool.Empty() && test(x.Tool) }
+		return func(x *Context) bool { return (x.Bare || !x.Tool.Empty()) && test(x.Tool) }
 	case "minecraft:block_state_property", "minecraft:match_block":
 		test, inside := p.stateTest(n.Field("blocks", "block"), n.Field("state", "properties")), p.insideTest(n)
 		return func(x *Context) bool {
@@ -220,7 +220,9 @@ func entityOf(n datafile.Node) func(*Context) Entity {
 		return func(x *Context) Entity { return x.Player }
 	case "attacking_entity":
 		return func(x *Context) Entity { return x.Attacker }
-	case "target_entity", "interacting_entity":
+	case "target_entity":
+		return func(x *Context) Entity { return x.Target }
+	case "interacting_entity":
 		return func(*Context) Entity { return nil } // no table is rolled when somebody touches an entity
 	}
 	n.Failf("unknown entity")

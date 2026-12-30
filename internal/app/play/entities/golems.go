@@ -10,12 +10,10 @@ func golems() batch {
 	var ironPrey, snowPrey, feared []registry.ID
 	var land snowGolemLand
 	var boxes copperGolemBoxes
-	snowball := *newFlights()["Snowball"]
 	return batch{
 		kinds: map[string]*species{
 			"IronGolem": ironGolem(&ironPrey), "SnowGolem": snowGolem(&snowPrey, &land), "CopperGolem": copperGolem(&boxes), "WanderingTrader": wanderingTrader(&feared),
 		},
-		flights: map[string]*flight{"Snowball": &snowball},
 		learns: func(s *Entities) {
 			spared := []string{"Ghast", "SulfurCube", "ZombieNautilus", "CamelHusk", "ZombieHorse"}
 			snowPrey, ironPrey = s.golemPrey(spared), s.golemPrey(append(spared, "Creeper"))
@@ -24,11 +22,6 @@ func golems() batch {
 			})
 			land.read(s)
 			boxes.read(s)
-		},
-		alters: func(s *Entities, _ map[string]*species) {
-			if s.has("minecraft:frostbite") {
-				snowball.lands = snowballPushes
-			}
 		},
 	}
 }

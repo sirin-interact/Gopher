@@ -595,8 +595,9 @@ func TestRespawnOfOldFiles(t *testing.T) {
 		if f := b.land.fight; len(f.crystals) != 4 {
 			b.t.Errorf("the crystals are %v", f.crystals)
 		}
-		if on, _ := endFile(b.save()).Bool(respawnOldTag); !on {
-			b.t.Error("the file hides the respawn")
+		c = endFile(b.save())
+		if on, _ := c.Bool(respawnOldTag); on || !c.Has("respawn_stage") {
+			b.t.Errorf("a respawn is written as %s", nbt.Format(c))
 		}
 		b.until("a dragon", 700, func() bool { return len(b.all("ender_dragon")) == 1 })
 		c = endFile(b.save())

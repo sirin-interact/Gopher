@@ -244,7 +244,9 @@ func (s *Entities) loadBody(e *entity.Entity, c *nbt.Compound) {
 }
 
 func (it *Item) save(s *Entities, c *nbt.Compound) {
-	c.Put("Item", s.env.Items.Encode(it.Stack))
+	if c.Delete("Item"); !it.Stack.Empty() { // it can be empty until its next tick
+		c.Put("Item", s.env.Items.Encode(it.Stack))
+	}
 	c.Put("Age", short(it.age)).Put("PickupDelay", short(it.Delay)).Put("Health", short(it.Health)).Put("Fire", short(it.fire))
 	for name, id := range map[string]entity.UUID{"Owner": it.Owner, "Thrower": it.Thrower} {
 		if id != (entity.UUID{}) {

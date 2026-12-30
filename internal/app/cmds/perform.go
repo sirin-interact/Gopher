@@ -14,7 +14,7 @@ const (
 	sequenceRule = "minecraft:max_command_sequence_length"
 	forkRule     = "minecraft:max_command_forks"
 	usualLimit   = 1 << 16
-	mostSources  = 1 << 18 // whatever the rule says
+	mostSources  = 1 << 18 // of all lines together, unless the rule allows one line more
 	deepest      = 1 << 15 // functions inside each other, which only counts when the sequence may be longer than usual
 	mostCopied   = 1 << 27 // bytes of data
 	usualEffort  = 1 << 22 // a step for one source is one, a rule for more commands allows more
@@ -50,7 +50,7 @@ func (c *Commands) begin(src *Source) (end func()) {
 // unused is a budget that nothing has been taken from.
 func (c *Commands) unused(src *Source) budget {
 	left := max(c.limit(src, sequenceRule), 1)
-	return budget{running: true, left: left, forks: min(c.limit(src, forkRule), mostSources), effort: max(usualEffort, usualEffort/usualLimit*left)}
+	return budget{running: true, left: left, forks: c.limit(src, forkRule), effort: max(usualEffort, usualEffort/usualLimit*left)}
 }
 
 func (c *Commands) limit(src *Source, name key.Key) int {
@@ -163,7 +163,7 @@ func (c *Commands) perform(stages []command.Context, src *Source) (total int, er
 			}
 		}
 		sources = next
-		if c.waiting = waiting + len(next); c.waiting > mostSources { // each of them may run a function that forks again
+		if c.waiting = waiting + len(next); c.waiting > max(mostSources, c.forks) { // each of them may run a function that forks again
 			c.stop()
 			return 0, errVoid
 		}

@@ -4,6 +4,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
@@ -87,7 +88,7 @@ func (c *Commands) sources(to taker) []*command.Node {
 		})
 	}
 	table := func(context string) *command.Node {
-		return command.Arg("loot_table", c.document("loot_table", context, "loot_table", "{", func(v any) (any, error) { return c.env.Loot.Read(v) }))
+		return command.Arg("loot_table", c.document("loot_table", context, "loot_table", "{", func(v any, given ...string) (any, error) { return c.env.Loot.Read(v, given...) }))
 	}
 	place := func(run command.Run) *command.Node {
 		pos := command.Arg("pos", command.BlockPos()).Do(run).Then(command.Arg("tool", command.Items(c.env.Data, c.env.Components)).Do(run))
@@ -112,7 +113,7 @@ func (c *Commands) sources(to taker) []*command.Node {
 
 func (c *Commands) tellLoot(src *Source, table key.Key, t tally) {
 	key, args := "commands.drop.success.multiple", []any{t.stacks}
-	if t.stacks == 1 && !t.last.Empty() {
+	if t.stacks == 1 {
 		key, args = "commands.drop.success.single", []any{t.last.Count, c.itemLabel(t.last)}
 	}
 	if table != "" {
@@ -125,6 +126,7 @@ func (c *Commands) roll(table *loot.Table, x *loot.Context) (h haul, err error) 
 	if !c.work(rollEffort) {
 		return h, errVoid
 	}
+	x.Hollow = true
 	h.stacks, err = c.env.Loot.RollTable(nil, table, x)
 	if err == nil && !c.work(max(x.Rolls()+x.Effort()/drawsPerWork-rollEffort, 0)) {
 		err = errVoid
@@ -164,7 +166,7 @@ func (c *Commands) mined(src *Source, line *command.Context) (haul, error) {
 	if block.Loot == "" {
 		return haul{}, command.Fail("commands.drop.no_loot_table.block", command.Translate(command.DescriptionKey("block", block.Key)))
 	}
-	x.State = &state
+	c.showBlock(x, x.At, state)
 	return c.rollNamed(block.Loot, x)
 }
 
@@ -230,11 +232,35 @@ func (c *Commands) giveLoot(src *Source, line *command.Context, stacks []item.St
 	}
 	for p := range playing(players) {
 		for _, s := range stacks {
-			c.env.Inventories.Give(p, s) // drops what does not fit, which counts so that no datapack hands it out again
-			t.add(s)
+			n := c.carried(p, s)
+			if n > 0 {
+				c.env.Inventories.Give(p, s.WithCount(n))
+			}
+			if !s.Empty() && (n == s.Count || p.Mode() == creativeMode) { // what does not fit is gone
+				t.add(s)
+			}
 		}
 	}
 	return t, nil
+}
+
+// carried is how much of a stack p has room for.
+func (c *Commands) carried(p Player, s item.Stack) (n int32) {
+	if c.env.Slots == nil {
+		return s.Count
+	}
+	size := c.stackSize(s)
+	for slot := range inventory.MainSize {
+		if have, _ := c.env.Slots.Slot(p.Body(), slot); have.Empty() {
+			n += size
+		} else if item.Same(have, s) {
+			n += max(size-have.Count, 0)
+		}
+	}
+	if have, _ := c.env.Slots.Slot(p.Body(), command.SlotOffHand); !have.Empty() && item.Same(have, s) {
+		n += max(size-have.Count, 0)
+	}
+	return min(n, s.Count)
 }
 
 func (c *Commands) insertLoot(src *Source, line *command.Context, stacks []item.Stack) (t tally, err error) {
@@ -265,7 +291,7 @@ func (c *Commands) dropLoot(src *Source, line *command.Context, stacks []item.St
 		return t, errVoid
 	}
 	for _, s := range stacks {
-		if c.env.Drops.DropItem(src.Level, at, geom.Vec3{}, s, pickupDelay) != nil {
+		if s.Empty() || c.env.Drops.DropItem(src.Level, at, geom.Vec3{}, s, pickupDelay) != nil {
 			t.add(s)
 		}
 	}
@@ -281,15 +307,18 @@ func (c *Commands) replaceInBlock(src *Source, line *command.Context, stacks []i
 	if err != nil {
 		return t, err
 	}
-	slot := command.Value[command.Slots](line, "slot")
-	if _, ok := p.get(slot.List[0]); !ok {
-		return t, command.Fail("commands.item.target.no_such_slot", slot.Name)
+	first := command.Value[command.Slots](line, "slot").List[0]
+	if _, ok := p.Get(first); !ok {
+		return t, command.Fail("commands.item.target.no_such_slot", first)
 	}
-	stacks = fitted(line, slot.List[0], stacks)
+	stacks = fitted(line, first, stacks)
 	if !c.work(len(stacks)) {
 		return t, errVoid
 	}
-	p.replace(slot.List[0], stacks, &t)
+	t.replace(p, first, stacks)
+	if t.stacks < len(stacks) {
+		return t, misread{command.Fail("command.failed")} // the game trips over the end of the container
+	}
 	return t, nil
 }
 
@@ -304,7 +333,7 @@ func (c *Commands) replaceInEntities(src *Source, line *command.Context, stacks 
 		return t, errVoid
 	}
 	for e := range c.present(targets) {
-		c.entityPocket(e).replace(first, stacks, &t)
+		t.replace(c.entityPocket(e), first, stacks)
 	}
 	return t, nil
 }
@@ -320,9 +349,9 @@ func fitted(line *command.Context, first int, stacks []item.Stack) []item.Stack 
 	return list
 }
 
-func (p *pocket) replace(first int, stacks []item.Stack, t *tally) {
+func (t *tally) replace(p loot.Pocket, first int, stacks []item.Stack) {
 	for i, s := range stacks {
-		if p.set(first+i, s) {
+		if p.Set(first+i, s) {
 			t.add(s)
 		}
 	}

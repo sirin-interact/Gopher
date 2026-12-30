@@ -23,8 +23,8 @@ func huntsAny(rank int8, odds int32, kinds *[]registry.ID, fits func(t *thought,
 		if t.m.mind.dice.below(odds) != 0 || !t.w.room.has(*kinds) {
 			return false
 		}
-		o := t.closest(t.sight(), 4, func(o *entity.Entity, m *Mob) bool {
-			return contains(*kinds, o.Type) && t.fair(o) != nil && (fits == nil || fits(t, o, m)) && t.sees(o)
+		o := t.closestOf(*kinds, t.sight(), 4, func(o *entity.Entity, m *Mob) bool {
+			return t.fair(o) != nil && (fits == nil || fits(t, o, m)) && t.sees(o)
 		})
 		if o == nil {
 			return false

@@ -64,7 +64,7 @@ func (p *parser) tradeSet(n datafile.Node) tradeSet {
 	for _, v := range n.Field("trades").List() {
 		names := []string{v.Name()}
 		if tag, ok := strings.CutPrefix(names[0], "#"); ok {
-			names = p.tradeTag(v, key.Key(tag), nil, 0)
+			names = p.tagged(v, "villager_trade", key.Key(tag), nil, 0)
 		}
 		for _, name := range names {
 			doc, err := p.file("villager_trade", key.Key(name))
@@ -80,11 +80,11 @@ func (p *parser) tradeSet(n datafile.Node) tradeSet {
 	return s
 }
 
-// tradeTag reads the names in a tag file. Trades are no registry, so their tags are not in the version data.
-func (p *parser) tradeTag(at datafile.Node, name key.Key, dst []string, depth int) []string {
-	doc, err := p.file("tags/villager_trade", name)
+// tagged reads the names in a tag file. Trades and loot tables are no registries, so their tags are not in the version data.
+func (p *parser) tagged(at datafile.Node, kind string, name key.Key, dst []string, depth int) []string {
+	doc, err := p.file("tags/"+kind, name)
 	if err != nil || depth > maxDepth {
-		at.Failf("trade tag %s cannot be read", name)
+		at.Failf("%s tag %s cannot be read", kind, name)
 		return dst
 	}
 	for _, v := range doc.Field("values").List() {
@@ -92,13 +92,13 @@ func (p *parser) tradeTag(at datafile.Node, name key.Key, dst []string, depth in
 			v = v.Field("id")
 		}
 		if tag, ok := strings.CutPrefix(v.Name(), "#"); ok {
-			dst = p.tradeTag(at, key.Key(tag), dst, depth+1)
+			dst = p.tagged(at, kind, key.Key(tag), dst, depth+1)
 		} else {
 			dst = append(dst, v.Name())
 		}
 	}
 	if doc.Err() != nil {
-		at.Failf("trade tag %s: %v", name, doc.Err())
+		at.Failf("%s tag %s: %v", kind, name, doc.Err())
 	}
 	return dst
 }

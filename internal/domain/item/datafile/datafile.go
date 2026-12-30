@@ -146,7 +146,13 @@ func (n Node) Float() float64 {
 	return f
 }
 
+// Int is a whole number. A line may say one with a fraction, which is cut, a file may not.
 func (n Node) Int() int32 {
+	if _, written := n.v.(json.Number); !written {
+		if i, ok := nbt.AsInt32(n.v); ok {
+			return i
+		}
+	}
 	f := n.Float()
 	if f != float64(int32(f)) {
 		n.Failf("want a whole number")

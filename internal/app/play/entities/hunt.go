@@ -136,11 +136,15 @@ func TargetOf(e *entity.Entity) entity.ID {
 func strikesBack(rank int8, calls bool) goal {
 	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
 		m := t.m
-		if m.attacker == 0 || m.blamedAt == m.mind.noted {
+		by := m.attacker
+		if m.blamedAt == m.mind.noted {
+			by = m.mind.grudge
+		}
+		if by == 0 {
 			return false
 		}
-		m.mind.noted = m.blamedAt
-		o := t.fair(t.w.room.ents.ByID(m.attacker))
+		m.mind.noted, m.mind.grudge = m.blamedAt, 0
+		o := t.fair(t.w.room.ents.ByID(by))
 		if o == nil {
 			return false
 		}
@@ -231,7 +235,7 @@ func hunts(rank int8, class string, when func(*thought) bool) goal {
 		if t.m.mind.dice.below(huntOdds) != 0 || when != nil && !when(t) || !t.w.room.has(kinds) {
 			return false
 		}
-		o := t.closest(t.sight(), 4, func(o *entity.Entity, _ *Mob) bool { return contains(kinds, o.Type) && t.fair(o) != nil })
+		o := t.closestOf(kinds, t.sight(), 4, func(o *entity.Entity, _ *Mob) bool { return t.fair(o) != nil })
 		if o == nil {
 			return false
 		}

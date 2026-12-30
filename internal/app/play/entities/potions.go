@@ -129,7 +129,11 @@ func (s *Entities) dose(e *entity.Entity, x Effect, share float64, by Source, wh
 			return
 		}
 	}
-	s.AddEffect(e, x, why, by.By)
+	giver := by.By
+	if giver == nil || why == ByCloud {
+		giver = by.Direct
+	}
+	s.AddEffect(e, x, why, giver)
 }
 
 // Splash is how much of a potion reaches a being, from 0 to 1.

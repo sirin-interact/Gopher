@@ -301,7 +301,7 @@ func (b *Beings) Cargo(e *entity.Entity) blocks.Inventory {
 
 const blastHeard = 64
 
-func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, pushed map[entity.ID]geom.Vec3) {
+func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pushed map[entity.ID]geom.Vec3) {
 	for _, p := range b.Ents.Players() {
 		if p.Client == nil || b.Ents.Level(p.Entity) != l || between(p.Entity.Body.Pos, m.At) >= blastHeard*blastHeard {
 			continue
@@ -309,6 +309,7 @@ func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, pushed map[entity.ID]g
 		m.Knock = nil
 		if v, ok := pushed[p.Entity.ID]; ok {
 			m.Knock = &v
+			b.Ents.BlownBy(p, by)
 		}
 		p.Client.Send(m)
 	}

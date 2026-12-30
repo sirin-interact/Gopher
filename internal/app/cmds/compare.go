@@ -7,6 +7,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -128,7 +130,7 @@ func (c *Commands) scoreOf(src *Source, line *command.Context, who, objective st
 }
 
 // pocketFinder reads which things with slots a line names.
-type pocketFinder func(src *Source, line *command.Context) ([]*pocket, error)
+type pocketFinder func(src *Source, line *command.Context) ([]loot.Pocket, error)
 
 // pockets are the words for what has slots. place and who name the arguments for a block and for entities, next adds the rest.
 func (c *Commands) pockets(place, who string, next func(at *command.Node, find pocketFinder)) []*command.Node {
@@ -138,19 +140,19 @@ func (c *Commands) pockets(place, who string, next func(at *command.Node, find p
 		nodes = append(nodes, command.Word(kind).Then(arg))
 	}
 	if c.env.BlockData != nil {
-		add("block", command.Arg(place, command.BlockPos()), func(src *Source, line *command.Context) ([]*pocket, error) {
+		add("block", command.Arg(place, command.BlockPos()), func(src *Source, line *command.Context) ([]loot.Pocket, error) {
 			at, err := c.loaded(src, line, place)
 			if err != nil {
 				return nil, err
 			}
 			p, err := c.blockPocket(src, at, "source")
-			return []*pocket{p}, err
+			return []loot.Pocket{p}, err
 		})
 	}
 	if c.env.Slots != nil {
-		add("entity", command.Arg(who, command.Entities(c.env.Data)), func(src *Source, line *command.Context) ([]*pocket, error) {
+		add("entity", command.Arg(who, command.Entities(c.env.Data)), func(src *Source, line *command.Context) ([]loot.Pocket, error) {
 			found, err := c.entities(src, line, who)
-			list := make([]*pocket, len(found))
+			list := make([]loot.Pocket, len(found))
 			for i, e := range found {
 				list[i] = c.entityPocket(e)
 			}
@@ -164,10 +166,14 @@ func (c *Commands) pockets(place, who string, next func(at *command.Node, find p
 func (c *Commands) itemsIn(find pocketFinder) func(*Source, *command.Context) (int, error) {
 	return func(src *Source, line *command.Context) (int, error) {
 		n, wanted := 0, command.Value[*command.ItemTest](line, "item_predicate")
-		err := c.eachSlot(find, src, line, func(s item.Stack) {
-			if c.work(wanted.Effort(s)/reachedPerWork) && wanted.Matches(s) {
+		err := c.eachSlot(find, src, line, func(s item.Stack) error {
+			if !c.work(wanted.Effort(s) / reachedPerWork) {
+				return errVoid
+			}
+			if wanted.Matches(s) {
 				n += int(s.Count)
 			}
+			return nil
 		})
 		return n, err
 	}
@@ -175,27 +181,26 @@ func (c *Commands) itemsIn(find pocketFinder) func(*Source, *command.Context) (i
 
 func (c *Commands) slotsIn(find pocketFinder) func(*Source, *command.Context) (int, error) {
 	return func(src *Source, line *command.Context) (n int, err error) {
-		err = c.eachSlot(find, src, line, func(item.Stack) { n++ })
+		err = c.eachSlot(find, src, line, func(item.Stack) error { n++; return nil })
 		return n, err
 	}
 }
 
-const slotsPerWork = 1 << 4
-
-func (c *Commands) eachSlot(find pocketFinder, src *Source, line *command.Context, visit func(item.Stack)) error {
+func (c *Commands) eachSlot(find pocketFinder, src *Source, line *command.Context, visit func(item.Stack) error) error {
 	pockets, err := find(src, line)
 	if err != nil {
 		return err
 	}
-	slots := command.Value[command.Slots](line, "slots").List
-	if !c.work(len(pockets) * len(slots) * (1 + line.Length("item_predicate")/askedPerWork) / slotsPerWork) {
-		return errVoid
+	slots, name := c.slotsOf(line, "slots")
+	x := &loot.Context{}
+	if _, file := name.(key.Key); file || name == nil { // only a document asks about more than the slots
+		x = c.occasion(src, src.Pos)
+		x.Pocket = c.entityPocket
 	}
+	w := c.tour(x, slots, 1+line.Length("item_predicate")/askedPerWork)
 	for _, p := range pockets {
-		for _, n := range slots {
-			if s, ok := p.get(n); ok {
-				visit(s)
-			}
+		if err := w.through(p, func(slot loot.Slot) (bool, error) { return true, visit(slot.Get()) }); err != nil {
+			return err
 		}
 	}
 	return nil

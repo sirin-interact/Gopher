@@ -253,7 +253,7 @@ func runBeacon(l *level, p pos, s state, e *world.BlockEntity) {
 	case was == 0 && d.levels > 0:
 		l.sound(p, l.b.sounds.BeaconOn, 1, 1, 0)
 		l.b.env.Listener.Shining(l.place(p, s), true)
-		l.feat(p, s, BeaconLit, "", int(d.levels))
+		l.feat(p, s, BeaconLit, "", int(d.levels), nil)
 	case was > 0 && d.levels == 0:
 		l.sound(p, l.b.sounds.BeaconOff, 1, 1, 0)
 		l.b.env.Listener.Shining(l.place(p, s), false)

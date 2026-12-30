@@ -207,11 +207,7 @@ func (t *thought) startles() {
 
 // menaced returns the closest one around of a class that a being is afraid of.
 func (t *thought) menaced(class string, reach float64) *entity.Entity {
-	kinds := t.w.s.classes[class]
-	if !t.w.room.has(kinds) {
-		return nil
-	}
-	return t.closest(reach, 3, func(o *entity.Entity, m *Mob) bool { return contains(kinds, o.Type) && !m.harmless() })
+	return t.closestOf(t.w.s.classes[class], reach, 3, func(_ *entity.Entity, m *Mob) bool { return !m.harmless() })
 }
 
 // lies reports whether an item stays as it is, because no player is near and it came to rest.

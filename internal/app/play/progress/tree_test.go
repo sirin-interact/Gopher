@@ -150,6 +150,9 @@ func TestMistakes(t *testing.T) {
 		{`{` + one + `,"rewards":{"experience":1.5}}`, "want a whole number"},
 		{`{` + one + `,"rewards":{"recipes":["#a:b"]}}`, "is not a name"},
 		{`{` + one + `,"rewards":{"loot":[5]}}`, "want text"},
+		{`{` + one + `,"rewards":{"loot":["a:b","#a:b"]}}`, "a tag has to be alone"},
+		{`{` + one + `,"rewards":{"loot":"#a:none"}}`, "loot_table tag a:none cannot be read"},
+		{`{` + one + `,"rewards":{"loot":{"pools":5}}}`, "rewards.loot.pools.rolls"},
 		{`{` + one + `,"rewards":{"function":"#a:b"}}`, "is not a name"},
 		{drawn(`"title":"t","icon":"stone"`), "description: want text"},
 		{drawn(`"description":"d","icon":"stone"`), "title: want text"},
@@ -255,8 +258,8 @@ func TestImpossibleCriteria(t *testing.T) {
 		{`{"trigger":"tick","conditions":{"effects":{"speed":{"visible":1}}}}`, "visible: want true or false"},
 		{`{"trigger":"tick","conditions":{"effects":{"speed":{"mood":"good"}}}}`, "speed.mood: unknown condition"},
 		{`{"trigger":"tick","conditions":{"effects":{"speed":5}}}`, "speed: want an object"},
-		{`{"trigger":"tick","conditions":{"potion":{"potions":"a:b","effects":{}}}}`, "potion.effects: unknown condition"},
-		{`{"trigger":"tick","conditions":{"potion":5}}`, "potion: want text"},
+		{`{"trigger":"tick","conditions":{"potion":{"potions":"a:b"}}}`, `no "a:b"`},
+		{`{"trigger":"tick","conditions":{"potion":5}}`, "potion: want"},
 		{`{"trigger":"tick","conditions":{"damage":{"mood":"good"}}}`, "unknown condition about damage"},
 		{`{"trigger":"tick","conditions":{"distance":5}}`, "want an object"},
 		{`{"trigger":"tick","conditions":{"slots":{"used":5}}}`, "used: unknown condition"},
@@ -316,7 +319,7 @@ func TestFields(t *testing.T) {
 	d = full.Display
 	if full.Parent != "a:plain" || !full.Telemetry || d.Icon.Count != 3 || d.Icon.Item != r.items.Item("minecraft:egg") || d.Frame != 2 || d.Background != "minecraft:gui/stone" ||
 		d.Toast || !d.Hidden || full.announced || !reflect.DeepEqual(full.Requirements, [][]string{{"z", "x"}, {"y"}, {}}) || !reflect.DeepEqual(full.needs, [][]int{{2, 0}, {1}, nil}) ||
-		!reflect.DeepEqual(full.reward, reward{7, []key.Key{"minecraft:stick", "a:b"}, []key.Key{"a:c"}, "a:d"}) {
+		!reflect.DeepEqual(full.reward, reward{7, []key.Key{"minecraft:stick", "a:b"}, []any{key.Key("a:c")}, "a:d"}) {
 		t.Errorf("%+v %+v", full, d)
 	}
 	challenge := tr.byName["a:challenge"]

@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -59,6 +60,12 @@ func (s *Service) Used(p *entities.Player, at geom.BlockPos, before registry.Sta
 		// Some criteria describe the block before the click, such as one without wax, and some the block after it.
 		st := s.players[p.ID]
 		x := s.occasion(st, &Happening{Item: with, At: &at, State: &before})
+		switch trigger {
+		case "minecraft:default_block_use": // tells of no tool
+			x.Tool = item.Stack{}
+		case "minecraft:any_block_use":
+			x.Tool, x.Bare = st.leftOf(with), true
+		}
 		here := s.site(l)
 		here.at, here.was = at, &before
 		x.World = here
@@ -68,6 +75,19 @@ func (s *Service) Used(p *entities.Player, at geom.BlockPos, before registry.Sta
 			s.try(st, trigger, x)
 		}
 	}
+}
+
+// leftOf returns what a click has left of the stack that a player held in one of its hands.
+func (st *state) leftOf(with item.Stack) item.Stack {
+	if with.Empty() {
+		return with
+	}
+	for _, slot := range [...]int{st.p.Held, inventory.Offhand} {
+		if now := st.screen.Inv.Get(slot); item.Equal(st.watch.carried[slot], with) && !item.Equal(now, with) {
+			return now
+		}
+	}
+	return with
 }
 
 // occasion describes a happening to conditions.
@@ -130,6 +150,6 @@ func (s *Service) hooks(st *state) container.Hooks {
 			n := float64(levels)
 			s.Happened(st.p, "minecraft:enchanted_item", Happening{Item: made, Number: &n})
 		},
-		Brewed: func(potion key.Key) { s.Happened(st.p, "minecraft:brewed_potion", Happening{Name: potion}) },
+		Brewed: func(bottle item.Stack) { s.Happened(st.p, "minecraft:brewed_potion", Happening{Item: bottle}) },
 	}
 }

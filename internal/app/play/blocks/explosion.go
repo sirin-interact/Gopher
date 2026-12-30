@@ -482,5 +482,5 @@ func (l *level) showBlast(x *explosion, pushed map[entity.ID]geom.Vec3) {
 	if x.sound > 0 {
 		m.Sound = x.sound
 	}
-	l.b.env.Beings.Blasted(l.Level, m, pushed)
+	l.b.env.Beings.Blasted(l.Level, m, x.source, pushed)
 }

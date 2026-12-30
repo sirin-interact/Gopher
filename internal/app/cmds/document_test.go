@@ -1,11 +1,13 @@
 package cmds
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -25,8 +27,8 @@ func TestDocuments(t *testing.T) {
 	g := gameWith(tableFiles)
 	c := New(g.env())
 	x := builtin("x", command.Gamemaster)
-	table := command.Arg("table", c.document("loot_table", "chest", "loot_table", "{", func(v any) (any, error) { return c.env.Loot.Read(v) }))
-	predicate := command.Arg("predicate", c.document("loot_predicate", "command_predicate", "predicate", "{[", func(v any) (any, error) { return c.env.Loot.Predicate(v) }))
+	table := command.Arg("table", c.document("loot_table", "chest", "loot_table", "{", func(v any, given ...string) (any, error) { return c.env.Loot.Read(v, given...) }))
+	predicate := command.Arg("predicate", c.document("loot_predicate", "command_predicate", "predicate", "{[", func(v any, given ...string) (any, error) { return c.env.Loot.Predicate(v, given...) }))
 	c.add(x.Then(
 		command.Word("roll").Then(table.Do(c.do(func(src *Source, line *command.Context) (int, error) {
 			stacks, err := c.env.Loot.RollTable(nil, command.Value[*loot.Table](line, "table"), c.occasion(src, src.Pos))
@@ -64,6 +66,75 @@ func TestDocuments(t *testing.T) {
 	}
 	same(t, "completion", c.Complete("x roll "), "x roll minecraft:broken", "x roll test:deep/dirt", "x roll test:stones")
 	same(t, "completion", c.Complete("x test test:"), "x test test:grounded")
+}
+
+// scorer tells loot tables the scores of entities.
+type scorer struct {
+	loot.Server
+	g *game
+}
+
+func (s scorer) Score(e *entity.Entity, _ string) (int32, bool) {
+	if e.Type == 3 {
+		return s.g.kills("Alice"), true
+	}
+	return s.g.kills("cow"), true
+}
+
+// Since 26.4 a document may only ask for what its command gives.
+func TestDocumentsAreValidated(t *testing.T) {
+	const (
+		score   = `{type:"score",target:"%s",score:"kills",fallback:-1}`
+		refused = "argument.resource.validation_failed"
+	)
+	g := newGame()
+	alice := g.join("Alice", 0, 0, 0, 4)
+	g.spawn(0, 0, 5, 0, 0)
+	g.setScore("Alice", "kills", 3)
+	g.setScore("cow", "kills", 8)
+	for _, protocol := range []int32{protocol26_4 - 1, protocol26_4} {
+		g.data.Version.Protocol = protocol
+		c := New(g.env())
+		g.tables.Server = scorer{g: g}
+		for _, x := range []struct {
+			how, who     string
+			before, want int // with -2 for a refusal
+		}{
+			{"default", "this", 3, 3}, {"default", "target_entity", -1, -2}, {"default", "attacker", -1, -2}, {"block 1 2 3", "target_entity", -1, -2},
+			{"entity @e[type=cow,limit=1]", "this", 3, 3}, {"entity @e[type=cow,limit=1]", "target_entity", 8, 8}, {"entity @e[type=cow,limit=1]", "attacker", -1, -2},
+		} {
+			want := x.want
+			if protocol < protocol26_4 {
+				want = x.before
+			}
+			src := c.ConsoleSource(false)
+			c.become(src, alice.body)
+			g.console = nil
+			c.Run(src, "data remove storage a:b n")
+			c.Run(src, "data modify storage a:b n set compute "+x.how+" integer "+fmt.Sprintf(score, x.who))
+			switch said := g.console; {
+			case want == -2:
+				if stored(t, c, "a:b") != "{}" || len(said) < 2 || !strings.Contains(strings.Join(said, " "), "Failed to validate context_int_provider: target: there is no ") || !strings.Contains(strings.Join(said, " "), refused) {
+					t.Errorf("%d: %s %s says %q", protocol, x.how, x.who, said)
+				}
+			default:
+				equal(t, fmt.Sprint(protocol, " ", x.how, " ", x.who), stored(t, c, "a:b"), fmt.Sprintf("{n:%d}", want))
+			}
+		}
+	}
+}
+
+// Numbers about a block know what is in it, but their place is that of the executor.
+func TestNumbersAboutBlocks(t *testing.T) {
+	g := newGame()
+	c := New(g.env())
+	var asked geom.BlockPos
+	g.tables.Block = func(_ *loot.Context, at geom.BlockPos) { asked = at }
+	c.Run(c.ConsoleSource(true), "setblock 4 5 6 dirt")
+	const when = `{type:"conditional",condition:{type:"all_of",terms:[{type:"match_block",blocks:"dirt"},{type:"location_check",predicate:{position:{x:{min:1,max:2}}}}]},on_true:7,on_false:8}`
+	c.Run(c.ConsoleSource(true), "execute positioned 1.5 2 3 run data modify storage a:b n set compute block 4 5 6 integer "+when)
+	equal(t, "the number", stored(t, c, "a:b"), "{n:7}")
+	equal(t, "the block", asked, geom.BlockPos{X: 4, Y: 5, Z: 6})
 }
 
 func TestOccasion(t *testing.T) {

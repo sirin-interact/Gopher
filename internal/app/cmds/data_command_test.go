@@ -71,6 +71,7 @@ func TestDataGet(t *testing.T) {
 		{"data get storage a:b big", 1<<31 - 1, "commands.data.storage.query(a:b, 9000000000L)"},
 		{"data get storage a:b n 0.5", -4, "commands.data.storage.get(n, a:b, 0.50, -4)"},
 		{"data get storage a:b d 1000000000000", 1<<31 - 1, "commands.data.storage.get(d, a:b, 1000000000000.00, 2147483647)"},
+		{"data get storage a:b big -1", -1 << 31, "commands.data.storage.get(big, a:b, -1.00, -2147483648)"},
 		{"data get storage a:b c.x -3", -3, "commands.data.storage.get(c.x, a:b, -3.00, -3)"},
 		{"data get storage a:b s 1", 0, "commands.data.get.invalid(s)"},
 		{"data get storage a:b l 1", 0, "commands.data.get.invalid(l)"},
@@ -81,6 +82,12 @@ func TestDataGet(t *testing.T) {
 		equal(t, x.line, g.result(c, x.line), x.result)
 		same(t, x.line, g.console, x.says)
 	}
+	g.data.Version.Protocol = protocol26_1 - 1
+	equal(t, "before 26.1", g.result(c, "data get storage a:b big -1"), 1<<31-1)
+	equal(t, "before 26.1", g.result(c, "data get storage a:b n 306783379"), 1<<31-1)
+	equal(t, "before 26.1", g.result(c, "data get storage a:b n 300000000"), -2100000000)
+	c.Run(c.ConsoleSource(true), "data modify storage a:b low set value -9e9")
+	equal(t, "before 26.1", g.result(c, "data get storage a:b low"), 1<<31-1)
 	g.spawn(0, 0, 1, 2, 3).Extra = compound(`{CustomName:"Bessie"}`)
 	c.Run(c.ConsoleSource(true), "setblock 1 2 3 chest")
 	g.says(t, c, "data get entity @n[type=cow] Pos[1]", "commands.data.entity.query(Bessie, 2.0d)")

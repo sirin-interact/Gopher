@@ -1,6 +1,7 @@
 package cmds
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -69,7 +70,10 @@ func TestScoreboardCommand(t *testing.T) {
 	} {
 		g.says(t, c, line, says)
 	}
-	g.says(t, c, "scoreboard players reset *", "commands.scoreboard.players.reset.all.multiple(2)")
+	if s := board.Objective("hp").Score("Nobody"); s == nil || s.Value != 0 {
+		t.Error("a source without a score does not get one")
+	}
+	g.says(t, c, "scoreboard players reset *", "commands.scoreboard.players.reset.all.multiple(3)")
 	g.says(t, c, "scoreboard objectives setdisplay sidebar", "commands.scoreboard.objectives.display.cleared(sidebar)")
 	g.says(t, c, "scoreboard objectives remove kills", "commands.scoreboard.objectives.remove.success("+kills+")")
 	if len(board.Owners()) != 0 || len(board.Objectives()) != 1 {
@@ -156,6 +160,25 @@ func TestTeamCommand(t *testing.T) {
 		t.Errorf("members %v", r.Members())
 	}
 	g.says(t, c, "team remove red", "commands.team.remove.success("+red+")")
+}
+
+// Since 26.3 the answer is about those whose trigger was not enabled yet.
+func TestEnableForSome(t *testing.T) {
+	g := newGame()
+	g.join("Alice", 0, 0, 0, 4)
+	g.join("Bob", 0, 0, 0, 0)
+	const vote = "chat.square_brackets(vote)"
+	for protocol, want := range map[int32]string{changedRecipes - 1: "multiple(" + vote + ", 2)", changedRecipes: "single(" + vote + ", Bob)"} {
+		g.data.Version.Protocol = protocol
+		g.boards = newBoards()
+		c := New(g.env())
+		c.Run(c.ConsoleSource(true), "scoreboard objectives add vote trigger")
+		c.Run(c.ConsoleSource(true), "scoreboard players enable Alice vote")
+		g.console = nil
+		n, _ := c.Run(c.ConsoleSource(false), "scoreboard players enable @a vote")
+		same(t, fmt.Sprint(protocol), g.console, "commands.scoreboard.players.enable.success."+want)
+		equal(t, "the result", n, 1)
+	}
 }
 
 func TestOperate(t *testing.T) {

@@ -1,6 +1,8 @@
 package cmds
 
 import (
+	"math"
+
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -50,13 +52,13 @@ func (c *Commands) getData(src *Source, line *command.Context, find finder) (int
 		if s, ok := v.(string); ok && !c.work(len(s)/copiedPerWork) {
 			return 0, errVoid
 		}
-		return measure(v), c.showData(src, h, v)
+		return c.measure(v), c.showData(src, h, v)
 	}
 	n, ok := nbt.AsFloat64(v)
 	if !ok {
 		return 0, command.Fail("commands.data.get.invalid", path)
 	}
-	result := command.Floor(n * scale)
+	result := c.rounded(n * scale)
 	key, args := h.says("get", []any{path}, fixed(scale, 2), result)
 	c.answer(src, key, args...)
 	return result, nil
@@ -110,7 +112,7 @@ func (c *Commands) showData(src *Source, h *holder, v any) error {
 }
 
 // measure is the result of reading a value: the number itself, or how long a text, a list or a compound is.
-func measure(v any) int {
+func (c *Commands) measure(v any) int {
 	switch v := v.(type) {
 	case string:
 		return units(v)
@@ -121,6 +123,16 @@ func measure(v any) int {
 		return n
 	}
 	n, _ := nbt.AsFloat64(v)
+	return c.rounded(n)
+}
+
+const protocol26_1 = 775
+
+// rounded rounds a result down. Before 26.1 what is too far below zero became the largest number.
+func (c *Commands) rounded(n float64) int {
+	if n < math.MinInt32 && c.env.Data.Version.Protocol < protocol26_1 {
+		return math.MaxInt32
+	}
 	return command.Floor(n)
 }
 

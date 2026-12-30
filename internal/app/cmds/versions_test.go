@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -99,6 +100,36 @@ func TestNamesOfFilledItems(t *testing.T) {
 				t.Errorf("%s is called %q, want %q", words, name, want)
 			}
 		}
+	})
+}
+
+// Messages call an item that lies around by what it is, after a change too, but not by the name that a player gave the item.
+func TestNamesOfDrops(t *testing.T) {
+	eachVersion(t, func(t *testing.T, g *game, c *Commands) {
+		drop := g.spawn(g.data.ID("minecraft:entity_type", "minecraft:item"), 0, 0, 0, 0)
+		for with, name := range map[string]string{
+			"saddle": "Saddle", "air": "Air", `diamond_sword[custom_name="Bob"]`: "Diamond Sword", `diamond_sword[item_name="Tom"]`: "Tom",
+		} {
+			g.console = nil
+			c.Run(c.ConsoleSource(false), "item replace entity @e contents with "+with)
+			if len(g.console) != 1 || !strings.Contains(g.console[0], " on "+name+" with [") {
+				t.Errorf("%s: %q", with, g.console)
+			}
+		}
+		drop.Extra = nbt.NewCompound().Put("CustomName", "Eve")
+		equal(t, "with a name of its own", c.env.Lang.Plain(c.nameOf(drop)), "Eve")
+	})
+}
+
+// What the official servers put into this chest with the seed 1.
+func TestLootOfDungeons(t *testing.T) {
+	eachVersion(t, func(t *testing.T, g *game, c *Commands) {
+		c.env.Seed = func(*tick.Level) int64 { return 1 }
+		c.Run(c.ConsoleSource(true), "setblock 4 4 4 chest")
+		chest := g.chest(0, geom.BlockPos{X: 4, Y: 4, Z: 4})
+		c.Run(c.ConsoleSource(true), "random reset minecraft:chests/simple_dungeon 11 true false")
+		c.Run(c.ConsoleSource(true), "loot replace block 4 4 4 container.0 loot minecraft:chests/simple_dungeon")
+		same(t, "loot", g.content(chest), "0: 1 music_disc_cat", "1: 1 copper_horse_armor", "2: 1 copper_horse_armor", "3: 1 redstone", "4: 1 bread", "5: 1 wheat", "6: 8 bone", "7: 2 rotten_flesh", "8: 6 string")
 	})
 }
 

@@ -272,7 +272,7 @@ func (l *level) storageFor(p pos, by *entity.Entity) *Storage {
 	d.refill = d.refill.Filled(&l.settings.Refills, table, seed, who, now, l.b.rand)
 	s := l.get(p)
 	l.b.env.Goods.Fill(l.place(p, s), table, seed, by, d.Inventory)
-	l.feat(p, s, LootFound, table, 0)
+	l.feat(p, s, LootFound, table, 0, nil)
 	return d
 }
 

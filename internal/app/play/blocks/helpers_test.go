@@ -469,8 +469,10 @@ func (c *crowd) Keen(*tick.Level) []*entity.Entity { return c.keen }
 func (c *crowd) Hear(e *entity.Entity, what registry.ID, _ geom.Vec3, _ *entity.Entity) {
 	c.heard = append(c.heard, what)
 }
-func (*crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool                { return true }
-func (c *crowd) Blasted(*tick.Level, *out.Explosion, map[entity.ID]geom.Vec3) { c.blasts++ }
+func (*crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool { return true }
+func (c *crowd) Blasted(*tick.Level, *out.Explosion, *entity.Entity, map[entity.ID]geom.Vec3) {
+	c.blasts++
+}
 
 // lying is a dropped item.
 type lying struct{ stack item.Stack }

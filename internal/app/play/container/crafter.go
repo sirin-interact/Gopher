@@ -25,6 +25,7 @@ type Crafter struct {
 	left    int32 // ticks
 	reach   []inventory.Slot
 	recipe  key.Key // of the last craft
+	of      []item.Stack
 }
 
 func NewCrafter(b *recipe.Book) *Crafter {
@@ -60,7 +61,8 @@ func (c *Crafter) next(x item.Stack) int {
 // Craft uses up one item of every slot and returns what comes out, the result first, or nothing without a recipe. ask may
 // change the result, or refuse, and then ok is false.
 func (c *Crafter) Craft(ask func(recipe key.Key, made *item.Stack) bool) (list []item.Stack, ok bool) {
-	grid := recipe.NewGrid(crafterWidth, c.Slots.All())
+	of := c.Slots.All()
+	grid := recipe.NewGrid(crafterWidth, of)
 	made, fits := c.book.Craft(&grid)
 	if !fits || made.Item.Empty() {
 		return nil, true
@@ -88,7 +90,7 @@ func (c *Crafter) Craft(ask func(recipe key.Key, made *item.Stack) bool) (list [
 			out = append(out, left[i])
 		}
 	}
-	c.left, c.recipe = craftTicks, made.Recipe.Name
+	c.left, c.recipe, c.of = craftTicks, made.Recipe.Name, of
 	if !whole { // a listener changed the slots while they were emptied
 		return taken, true
 	}
@@ -110,8 +112,8 @@ func (c *Crafter) Tick() bool {
 
 func (c *Crafter) Crafting() bool { return c.left > 0 }
 
-// Recipe is that of the last craft.
-func (c *Crafter) Recipe() key.Key { return c.recipe }
+// Crafted returns the recipe of the last craft, and all stacks as they were before it.
+func (c *Crafter) Crafted() (recipe key.Key, of []item.Stack) { return c.recipe, c.of }
 
 // Power tells the crafter whether it has a redstone signal, which its window shows.
 func (c *Crafter) Power(on bool) { c.powered = on }

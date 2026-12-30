@@ -167,6 +167,23 @@ func newWay(size entity.Size, from, to, speed geom.Vec3) (w way) {
 	return w
 }
 
+// Crossed yields every block that something is in on its way to a place, that place included.
+func Crossed(size entity.Size, from, to geom.Vec3) iter.Seq[geom.BlockPos] {
+	return func(yield func(geom.BlockPos) bool) {
+		w := newWay(size, from, to, geom.Vec3{X: to.X - from.X, Z: to.Z - from.Z})
+		for i := range w.legs[:w.n] {
+			for p := range w.legs[i].blocks.all() {
+				if i > 0 && w.legs[0].blocks.has(p) || i > 1 && w.legs[1].blocks.has(p) {
+					continue
+				}
+				if !yield(p) {
+					return
+				}
+			}
+		}
+	}
+}
+
 func (s *Entities) feel(sp *entity.Space, w way, fallen float64) (f felt) {
 	for i := range w.legs[:w.n] {
 		l := &w.legs[i]
