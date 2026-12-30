@@ -269,7 +269,7 @@ public final class BookMetas {
         }
     }
 
-    private static final class BungeePages extends BookMeta.Spigot {
+    public static final class BungeePages extends BookMeta.Spigot {
         private final HostMeta meta;
 
         BungeePages(HostMeta meta) {

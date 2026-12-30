@@ -149,8 +149,8 @@ func TestSuggestions(t *testing.T) {
 		length int32
 		want   string
 		tip    string // beside the first
-	}{{"/home ca", 6, 2, "cave castle", ""}, {"/gamemode cr", 10, 2, "creative", ""}, {"/warp ", 6, 0, "spawn", "where it all began"}, {"/ho", 1, 2, "cave castle", ""},
-		{"/home c", 0, 7, "/home no castle", "never"}} {
+	}{{"/home ca", 6, 2, "castle cave", ""}, {"/gamemode cr", 10, 2, "creative", ""}, {"/warp ", 6, 0, "spawn", "where it all began"}, {"/ho", 1, 2, "castle cave", ""},
+		{"/home c", 0, 7, "/home no cave", "never"}} {
 		c.push(in.Suggest{ID: int32(i), Line: x.line})
 		r.until("suggestions", func() bool { return count[*out.Suggestions](c) == i+1 })
 		m := last[*out.Suggestions](c)
@@ -207,8 +207,10 @@ func TestUnknownCommand(t *testing.T) {
 	if list := said("known"); len(list) != 0 {
 		t.Errorf("a known command is answered with %v", list)
 	}
-	if list := said("unknown"); len(list) != 1 || !strings.Contains(nbt.Format(list[0].Value), "command.unknown.command") {
+	if list := said("unknown to all"); len(list) != 1 {
 		t.Errorf("an unknown command is answered with %v", list)
+	} else if s := nbt.Format(list[0].Value); !strings.Contains(s, "command.unknown.command") || !strings.Contains(s, `"unknown to all"`) {
+		t.Errorf("an unknown command is answered with %s", s)
 	}
 	r.host.On(event.KindUnknownCommand, func(e event.Event) {
 		x := e.(*event.UnknownCommand)

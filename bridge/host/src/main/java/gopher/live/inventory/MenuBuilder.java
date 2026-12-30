@@ -52,7 +52,7 @@ public final class MenuBuilder<V extends InventoryView>
         }
 
         public static InventoryView create(Object self, HumanEntity player, String title) {
-            return create(self, player, title == null ? null : Texts.fromLegacy(title));
+            return create(self, player, title == null ? null : Texts.fromPlainLegacy(title));
         }
 
         public static InventoryViewBuilder<?> builder(Object self) {

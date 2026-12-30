@@ -242,7 +242,7 @@ func TestLogin(t *testing.T) {
 			p.conn.Write(both)
 			s.want("agreed" + plus)
 			s.send("compress")
-			s.Compress(64)
+			s.Compress(64, false)
 			s.threshold = 64
 			s.reader.SetCompression(64)
 			p.want("compress" + plus)
@@ -265,6 +265,36 @@ func TestLogin(t *testing.T) {
 }
 
 // TestLateInterest: a plugin joins in while the player plays. Nothing gets lost or changes places.
+func TestProtocolOfTheClient(t *testing.T) {
+	for first, want := range map[string]int32{"\x00\x8b\x06\x09localhost\x63\xdd\x02": 779, "\x05\x01": -1, "\x00": -1} {
+		h := newHub(t)
+		attach(t, h, true)
+		s, p := pair(t, h)
+		p.send(first)
+		s.want(first + "+")
+		if got := s.Speaks(); got != want {
+			t.Errorf("%q: protocol %d instead of %d", first, got, want)
+		}
+	}
+}
+
+// TestPlainClient: the server compresses its frames, but the client has not been told.
+func TestPlainClient(t *testing.T) {
+	h := newHub(t)
+	attach(t, h, true)
+	s, p := pair(t, h)
+	p.send("hello")
+	s.want("hello+")
+	s.Compress(64, true)
+	s.threshold = 64
+	s.reader.SetCompression(64)
+	long := string(bytes.Repeat([]byte("long "), 2000))
+	s.send("short", long)
+	p.want("short+", long+"+")
+	p.send("short", long)
+	s.want("short+", long+"+")
+}
+
 func TestLateInterest(t *testing.T) {
 	h := newHub(t)
 	plugins := attach(t, h, false)

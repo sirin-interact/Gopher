@@ -101,7 +101,7 @@ public final class Bars {
         }
     }
 
-    private static final class Shown implements BossBarImplementation, BossBar.Listener {
+    public static final class Shown implements BossBarImplementation, BossBar.Listener {
         private final BossBar bar;
         private final WireBar wire = new WireBar();
         private final Set<Player> viewers = new LinkedHashSet<>();

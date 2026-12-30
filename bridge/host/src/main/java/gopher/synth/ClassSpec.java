@@ -13,8 +13,11 @@ public final class ClassSpec {
     private final List<String> traits = new ArrayList<>();
     private final List<String> fallbacks = new ArrayList<>();
     private final Map<String, String> fields = new LinkedHashMap<>();
+    private final Map<String, Constant> constants = new LinkedHashMap<>();
     private String genericBody;
     private boolean open;
+
+    record Constant(String typeName, String sourceClass, String sourceMethod) {}
 
     private ClassSpec(String name) {
         this.name = name;
@@ -61,6 +64,12 @@ public final class ClassSpec {
         return this;
     }
 
+    /** A static field that plugins look up on this very class. Its value comes from a public static method. */
+    public ClassSpec constant(String fieldName, String typeName, String sourceClass, String sourceMethod) {
+        constants.put(fieldName, new Constant(typeName, sourceClass, sourceMethod));
+        return this;
+    }
+
     /** Lets other generated classes extend this one. */
     public ClassSpec open() {
         open = true;
@@ -85,6 +94,10 @@ public final class ClassSpec {
 
     List<String> fallbacks() {
         return fallbacks;
+    }
+
+    Map<String, Constant> constants() {
+        return constants;
     }
 
     Map<String, String> fields() {

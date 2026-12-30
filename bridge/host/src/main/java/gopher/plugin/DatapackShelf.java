@@ -74,7 +74,7 @@ public final class DatapackShelf {
         return gone;
     }
 
-    private record Entry(String getName, Component getTitle, Component getDescription, boolean isRequired,
+    public record Entry(String getName, Component getTitle, Component getDescription, boolean isRequired,
             DatapackSource getSource) implements DiscoveredDatapack {
         @Override
         public Datapack.Compatibility getCompatibility() {
@@ -87,7 +87,7 @@ public final class DatapackShelf {
         }
     }
 
-    private static final class Wishes implements DatapackRegistrar.Configurer {
+    public static final class Wishes implements DatapackRegistrar.Configurer {
         private Component title;
         private boolean always;
         private boolean bottom;
@@ -118,7 +118,7 @@ public final class DatapackShelf {
         return new Registrar(plugin);
     }
 
-    private final class Registrar implements DatapackRegistrar {
+    public final class Registrar implements DatapackRegistrar {
         private final PluginMeta plugin;
 
         Registrar(PluginMeta plugin) {

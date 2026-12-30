@@ -50,5 +50,6 @@ func (s *site) takeOver(ctx context.Context) error {
 		return err
 	}
 	s.guests = migrate.NewWorlds(o)
+	s.guests.Finish(ctx)
 	return nil
 }

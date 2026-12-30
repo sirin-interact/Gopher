@@ -31,6 +31,7 @@ type Worlds struct {
 
 	mu    sync.Mutex
 	early map[string]bool // folders that were there when the server started
+	begun []string        // those of them with something of an interrupted takeover
 }
 
 // NewWorlds is for the worlds beside the one in o.Dir.
@@ -43,8 +44,51 @@ func NewWorlds(o Options) *Worlds {
 	}
 	for _, dir := range found {
 		w.early[sameName(dir)] = true
+		if exists(filepath.Join(dir, workDir)) {
+			w.begun = append(w.begun, dir)
+		}
 	}
 	return w
+}
+
+// Finish ends what was interrupted while files were on the way. It comes before the plugins, because many of them look into the folder of a
+// world and forget one that seems to be empty.
+func (w *Worlds) Finish(ctx context.Context) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, dir := range w.begun {
+		t := &takeover{Options: w.o, locks: locks{}, world: &World{Name: filepath.Base(dir), Dir: dir}, level: w.o.Dir}
+		t.Dir = dir
+		err := t.finish(ctx)
+		t.unlockAll()
+		if err != nil {
+			w.o.Log.Errorf("The world in %s was not finished: %v", dir, err)
+		}
+	}
+	w.begun = nil
+}
+
+func (t *takeover) finish(ctx context.Context) error {
+	var m moved
+	if err := readJSON(filepath.Join(t.Dir, workDir, movedFile), &m); err == nil && exists(m.To) {
+		return t.dropMoved()
+	}
+	if !exists(journalFile(t.Dir)) {
+		return nil // nothing of the world itself has changed
+	}
+	if err := t.lock([]string{""}); err != nil {
+		return err
+	}
+	return t.resume(ctx)
+}
+
+// dropMoved deletes the former folder of a world that is in the level now.
+func (t *takeover) dropMoved() error {
+	if err := t.lock([]string{""}); err != nil {
+		return err
+	}
+	t.unlockAll()
+	return removeMerged(t.Dir)
 }
 
 // sameName is the same for names that some systems do not tell apart.
@@ -59,7 +103,7 @@ func worldsIn(top string) (found []string, err error) {
 			return nil
 		case err != nil || !d.IsDir() && d.Type()&fs.ModeSymlink == 0 || path == top:
 			return err
-		case hasLevel(path):
+		case hasLevel(path) || exists(filepath.Join(path, workDir)):
 			found = append(found, path)
 		case d.IsDir() && !strings.HasPrefix(name, ".") && !slices.Contains([]string{"plugins", "libraries", "versions", "cache", "logs"}, name) &&
 			strings.Count(name, string(filepath.Separator)) < worldsDeep-1:
@@ -232,11 +276,7 @@ func (t *takeover) placesOf(files tree) []place {
 func (t *takeover) leave() error {
 	var m moved
 	if err := readJSON(filepath.Join(t.Dir, workDir, movedFile), &m); err == nil && m.To == t.world.To {
-		if err := t.lock([]string{""}); err != nil {
-			return err
-		}
-		t.unlockAll()
-		return removeMerged(t.Dir) // the server was interrupted here
+		return t.dropMoved() // the server was interrupted here
 	}
 	switch {
 	case !hasLevel(t.Dir) && !hasChunks(t.Dir):

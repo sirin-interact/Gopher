@@ -32,8 +32,12 @@ public abstract class HostInventory extends SlotInventory {
     private InventoryType type;
     private InventoryHolder holder;
     private Component title;
+    private NamedContainer container;
     /** Where the items are when the core does not have them, or null. */
     private SlotSource source;
+
+    /** Plugins look for this field in the class of all inventories. */
+    public abstract void field$inventory(Object container);
 
     /** For one that a plugin has made around an object of the official server. */
     public void describe(SlotSource source) {
@@ -54,6 +58,10 @@ public abstract class HostInventory extends SlotInventory {
         this.type = type;
         this.holder = holder;
         this.title = title;
+        if (title != null) {
+            container = NamedContainer.of(title);
+            field$inventory(container);
+        }
     }
 
     /** The core does not say to whom the crafting grid beside the inventory of a player belongs. */
@@ -77,10 +85,11 @@ public abstract class HostInventory extends SlotInventory {
 
     /** What the window is called when a plugin opens it, or null for the usual name. */
     final Component title() {
-        return title;
+        return container == null ? title : container.titleOr(title);
     }
 
     byte[] titleForWindow() {
+        Component title = title();
         return Texts.toBytes(title != null ? title : info.title() != null ? Texts.fromBytes(info.title())
                 : type.defaultTitle());
     }

@@ -19,7 +19,7 @@ import org.bukkit.advancement.AdvancementRequirements;
 public abstract class HostAdvancement implements Advancement {
     static final String CLASS = "org.bukkit.craftbukkit.advancement.CraftAdvancement";
 
-    private record Requirement(List<String> criteria) implements AdvancementRequirement {
+    public record Requirement(List<String> criteria) implements AdvancementRequirement {
         @Override
         public List<String> getRequiredCriteria() {
             return criteria;
@@ -31,7 +31,7 @@ public abstract class HostAdvancement implements Advancement {
         }
     }
 
-    private record Requirements(List<AdvancementRequirement> all) implements AdvancementRequirements {
+    public record Requirements(List<AdvancementRequirement> all) implements AdvancementRequirements {
         @Override
         public List<AdvancementRequirement> getRequirements() {
             return all;

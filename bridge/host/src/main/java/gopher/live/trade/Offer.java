@@ -8,7 +8,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MerchantRecipe;
 
 /** One offer of a merchant, in the form in which villagers are saved. */
-final class Offer extends MerchantRecipe {
+public final class Offer extends MerchantRecipe {
     private static final String FIXED = "Paper.IgnoreDiscounts";
 
     private final int merchant;

@@ -204,7 +204,7 @@ public abstract class HostView implements InventoryView {
         if (isOwn() || player.getOpenInventory() != this) {
             throw new IllegalArgumentException("this window has no title that could change");
         }
-        this.title = Texts.fromLegacy(title);
+        this.title = Texts.fromPlainLegacy(title);
         Live.core().viewSetTitle(player.getEntityId(), Texts.toBytes(this.title));
     }
 

@@ -11,7 +11,7 @@ import org.bukkit.inventory.ItemStack;
 
 /** How clients draw an advancement, as Paper and as Bukkit describe it. */
 @SuppressWarnings({"deprecation", "removal"})
-record HostDisplay(AdvancementLook look, Component name)
+public record HostDisplay(AdvancementLook look, Component name)
         implements AdvancementDisplay, org.bukkit.advancement.AdvancementDisplay {
     /** In the order of the game. */
     private static final Frame[] FRAMES = {Frame.TASK, Frame.CHALLENGE, Frame.GOAL};

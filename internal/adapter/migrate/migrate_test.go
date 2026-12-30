@@ -599,7 +599,7 @@ func TestLinearFormat(t *testing.T) {
 				t.Errorf("%s has %v", folder, files)
 			}
 		}
-		if report, err := os.ReadFile(filepath.Join(o.Own, reportFile)); err != nil || !strings.Contains(string(report), "Linear") {
+		if report, err := os.ReadFile(filepath.Join(o.Own, reportFile)); err != nil || !strings.Contains(string(report), "set to the Linear format") {
 			t.Errorf("the report says %s, %v", report, err)
 		}
 		again := contentOf(t, dir)

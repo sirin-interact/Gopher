@@ -50,6 +50,9 @@ func ParseLang(messages, renames []byte) (*Lang, error) {
 	return l, nil
 }
 
+// All returns every message with its key.
+func (l *Lang) All() map[string]string { return l.messages }
+
 // Has reports whether the version has a message. Commands tell by it what the version can do.
 func (l *Lang) Has(key string) bool {
 	_, ok := l.messages[key]

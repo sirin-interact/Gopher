@@ -267,7 +267,7 @@ func (a *Attributes) load(l *nbt.List) {
 			a.unread = append(a.unread, c)
 			continue
 		}
-		if base, ok := c.Float64("base"); ok {
+		if base, ok := c.Float64("base"); ok && drawable(base) {
 			a.SetBase(id, base)
 		}
 		mods, _ := c.List("modifiers")
@@ -284,5 +284,5 @@ func readModifier(c *nbt.Compound) (m out.Modifier, ok bool) {
 	amount, _ := c.Float64("amount")
 	operation, _ := c.String("operation")
 	op := slices.Index(operations[:], operation)
-	return out.Modifier{Key: canonical(name), Amount: amount, Op: uint8(op)}, name != "" && op >= 0
+	return out.Modifier{Key: canonical(name), Amount: amount, Op: uint8(op)}, name != "" && op >= 0 && drawable(amount)
 }

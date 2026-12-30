@@ -199,7 +199,7 @@ public final class TileTraits {
     }
 
     /** One side of a sign. */
-    private record Text(HostBlockState sign, String key) implements SignSide {
+    public record Text(HostBlockState sign, String key) implements SignSide {
         private static final int LINES = 4;
         private static final String MESSAGES = "messages";
 
@@ -241,7 +241,7 @@ public final class TileTraits {
 
         @Override
         public void setLine(int index, String line) {
-            line(index, line == null ? null : Texts.fromLegacy(line));
+            line(index, line == null ? null : Texts.fromPlainLegacy(line));
         }
 
         @Override

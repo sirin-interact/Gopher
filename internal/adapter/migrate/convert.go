@@ -207,7 +207,10 @@ func (t *takeover) upgrade(ctx context.Context, dir string) error {
 	if err != nil || version >= t.Version.Data {
 		return err
 	}
-	if err := t.Upgrader.Folder(ctx, dir); err != nil {
+	quiet := t.waiting("Minecraft's own code is still at work on the files of the world. Large worlds take a few minutes, once")
+	err = t.Upgrader.Folder(ctx, dir)
+	quiet()
+	if err != nil {
 		return err
 	}
 	if version, err = versionOf(dir); err != nil {

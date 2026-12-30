@@ -243,7 +243,7 @@ public abstract class HostServer implements Server {
 
     @Override
     public File getWorldContainer() {
-        return context.serverFolder().toFile();
+        return context.serverFolder().resolve(HostSettings.WORLD_FOLDER).normalize().toFile();
     }
 
     @Override

@@ -16,7 +16,7 @@ import org.bukkit.plugin.SimplePluginManager;
  * Permissions and who waits for changes to them. The maps stay in the fields of SimplePluginManager: permission plugins
  * replace them there, so they are looked up on every call and only through get, put and remove.
  */
-final class PermissionRegistry implements PermissionManager {
+public final class PermissionRegistry implements PermissionManager {
     private static final boolean[] OP_LEVELS = {true, false};
 
     private final SimplePluginManager fields;

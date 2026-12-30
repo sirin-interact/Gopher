@@ -12,6 +12,7 @@ import gopher.live.inventory.HostInventory;
 import gopher.live.recipe.Choices;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Snbt;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -68,6 +69,19 @@ final class InventoryChecks {
         holds(chest.isEmpty(), "empty");
         fails(IllegalArgumentException.class, () -> Bukkit.createInventory(null, 10));
         fails(IndexOutOfBoundsException.class, () -> chest.getItem(9));
+    }
+
+    /** Plugins that are older than windows with changing titles write into the container. */
+    @SuppressWarnings("deprecation")
+    public static void titlesCanBeWrittenIntoTheContainer() throws ReflectiveOperationException {
+        Inventory menu = Bukkit.createInventory(null, 9, "one");
+        Field container = Class.forName("org.bukkit.craftbukkit.inventory.CraftInventory").getDeclaredField("inventory");
+        container.setAccessible(true);
+        Field title = Class.forName("org.bukkit.craftbukkit.inventory.CraftInventoryCustom$MinecraftInventory").getDeclaredField("title");
+        title.setAccessible(true);
+        same("one", title.get(container.get(menu)));
+        title.set(container.get(menu), "§4two");
+        same("§4two", player("Alice").openInventory(menu).getTitle());
     }
 
     /** The numbers of windows come again. */

@@ -18,6 +18,7 @@ import gopher.value.item.Stacks;
 import gopher.value.storage.ComponentText;
 import gopher.value.storage.OldNames;
 import gopher.value.storage.StackStorage;
+import gopher.value.text.English;
 import gopher.value.text.Texts;
 import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import io.papermc.paper.inventory.tooltip.TooltipContext;
@@ -29,6 +30,7 @@ import java.util.Set;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.text.flattener.ComponentFlattener;
 import org.bukkit.Color;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -54,6 +56,10 @@ import org.bukkit.potion.PotionType;
 @SuppressWarnings({"deprecation", "removal"})
 public final class UnsafeMethods {
     private UnsafeMethods() {}
+
+    public static ComponentFlattener componentFlattener(Object self) {
+        return English.FLATTENER;
+    }
 
     public static int getDataVersion(Object self) {
         return Values.current().dataVersion();

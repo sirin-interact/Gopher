@@ -171,6 +171,7 @@ public final class OldPlugin extends JavaPlugin {
         check("renamed enchantment", "DAMAGE_ALL", () -> Enchantment.DAMAGE_ALL.getName());
         check("enchantment by id", "SHARPNESS", () -> Enchantment.getById(16));
         check("renamed effect", "INCREASE_DAMAGE", () -> PotionEffectType.INCREASE_DAMAGE.getName());
+        check("effect by old name", "INCREASE_DAMAGE", () -> PotionEffectType.getByName("Increase_Damage").getName());
         check("renamed entity type", "ZOMBIFIED_PIGLIN", () -> EntityType.PIG_ZOMBIE);
         check("renamed particle", "DUST", () -> Particle.REDSTONE);
         check("entity type by old name", "ZOMBIFIED_PIGLIN", () -> EntityType.valueOf("PIG_ZOMBIE"));

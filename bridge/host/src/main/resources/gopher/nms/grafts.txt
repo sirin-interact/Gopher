@@ -481,6 +481,10 @@ class org.bukkit.craftbukkit.potion.CraftPotionUtil
 static net.minecraft.world.effect.MobEffectInstance fromBukkit(org.bukkit.potion.PotionEffect) = Constants.effect
 static org.bukkit.potion.PotionEffect toBukkit(net.minecraft.world.effect.MobEffectInstance) = Constants.effect
 
+class org.bukkit.craftbukkit.CraftParticle
+static net.minecraft.core.particles.ParticleOptions createParticleParam(org.bukkit.Particle, java.lang.Object) = Constants.particle
+static org.bukkit.Particle minecraftToBukkit(net.minecraft.core.particles.ParticleType) = Constants.ofParticle
+
 class org.bukkit.craftbukkit.util.CraftSpawnCategory
 static org.bukkit.entity.SpawnCategory toBukkit(net.minecraft.world.entity.MobCategory) = Constants.spawnCategory
 static net.minecraft.world.entity.MobCategory toNMS(org.bukkit.entity.SpawnCategory) = Constants.mobCategory

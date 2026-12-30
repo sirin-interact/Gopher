@@ -138,6 +138,9 @@ func (p *page) wayBack(r record) {
 		return
 	}
 	fmt.Fprintf(p, "  %s for Minecraft %s or newer opens the world as it is now.\n", server, r.To)
+	if r.Linear {
+		fmt.Fprintf(p, "  One that is set to the Linear format does not see .mca files and makes new land in their place, so change that setting first.\n")
+	}
 	if r.Backup == "" {
 		fmt.Fprintf(p, "  Everything older needs a backup from before the change to Gopher.\n")
 		return

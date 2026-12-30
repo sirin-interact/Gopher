@@ -3,7 +3,7 @@ package gopher.live.terrain;
 import org.bukkit.generator.BiomeParameterPoint;
 
 /** The climate that the game would calculate for a place. Nothing here can, so it is the same everywhere. */
-final class Climate implements BiomeParameterPoint {
+public final class Climate implements BiomeParameterPoint {
     static final BiomeParameterPoint UNKNOWN = new Climate();
     private static final double LIMIT = 2;
 

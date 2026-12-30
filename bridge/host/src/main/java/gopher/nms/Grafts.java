@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -39,6 +40,7 @@ import java.util.stream.Stream;
 final class Grafts {
     /** Replaced methods that somebody here still needs go on under a name with this in front. */
     static final String REPLACED = "official$";
+    static final String GET_HANDLE = "getHandle";
     private static final String TABLE = "/gopher/nms/grafts.txt";
     private static final Pattern MEMBER = Pattern.compile(
             "(?<static>static )?(?<type>\\S+) (?<name>[\\w<>]+)(?:\\((?<parameters>[^)]*)\\)"
@@ -97,6 +99,19 @@ final class Grafts {
             }
         }
         owners.keySet().removeIf(version::lacks);
+    }
+
+    /** The class behind each kind of entity promises the official class of that kind. Plugins link to exactly this type. */
+    void handles(String className, Set<String> descriptors) {
+        Owner owner = owners.computeIfAbsent(className,
+                name -> new Owner(name, Kind.EXISTING, List.of(), new ArrayList<>(), new HashMap<>()));
+        for (String descriptor : descriptors) {
+            MethodTypeDesc method = MethodTypeDesc.ofDescriptor(descriptor);
+            if (owner.members.stream().noneMatch(member -> member.name.equals(GET_HANDLE) && method.equals(member.method))) {
+                owner.members.add(new Member(false, method.returnType(), GET_HANDLE, method,
+                        ClassDesc.of(Handles.class.getName()), "entity", null, false, false));
+            }
+        }
     }
 
     private boolean exists(Owner owner, Member member) {

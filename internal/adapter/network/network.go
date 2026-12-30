@@ -112,6 +112,7 @@ type Network struct {
 	mail        mail
 	throttle    throttle
 	quota       quota
+	strangers   strangers
 
 	lastID  atomic.Uint32
 	open    atomic.Int64
@@ -122,6 +123,7 @@ type Network struct {
 	beatInterval, stallLimit, closeLimit, lingerTime, loginLimit time.Duration
 	maxBacklog                                                   int
 	mostOpen                                                     int64
+	mostLogins                                                   int32
 }
 
 var _ port.Network = (*Network)(nil)
@@ -148,7 +150,7 @@ func New(o Options) (*Network, error) {
 	n := &Network{
 		Options: o, senders: make([]sender, o.Workers), throttle: throttle{wait: o.Throttle}, quota: quota{most: o.LoginsPerAddr}, maxBacklog: maxBacklog,
 		beatInterval: beatInterval, stallLimit: stallLimit, closeLimit: closeLimit, lingerTime: lingerTime, loginLimit: loginLimit,
-		mostOpen: maxConnections(),
+		mostOpen: maxConnections(), mostLogins: maxLogins,
 	}
 	n.mail.deliver = n.mail.work
 	var err error
@@ -228,10 +230,10 @@ func (n *Network) Serve(ctx context.Context, door port.Door) error {
 			n.warnSeldom("%d connections are open, so new ones are refused. The system allows this server too few open files for more", n.mostOpen)
 			continue
 		}
-		if n.logins.Add(1) > maxLogins {
+		if n.logins.Add(1) > n.mostLogins && !n.strangers.makeRoom() {
 			n.logins.Add(-1)
 			conn.Close()
-			n.warnSeldom("%d connections are logging in, so new ones are refused", maxLogins)
+			n.warnSeldom("%d connections are logging in, so new ones are refused", n.mostLogins)
 			continue
 		}
 		n.open.Add(1)
@@ -262,6 +264,10 @@ func (n *Network) serve(ctx context.Context, tcp Socket, door port.Door) {
 		}
 	}()
 	err := n.protected(func() (err error) {
+		ctx, leave := context.WithCancelCause(ctx)
+		defer leave(nil)
+		who := n.strangers.enter(leave)
+		defer who.Known()
 		remote, err := n.origin(ctx, tcp)
 		if err == nil {
 			err = n.enter(remote.Addr())
@@ -274,11 +280,11 @@ func (n *Network) serve(ctx context.Context, tcp Socket, door port.Door) {
 			var broken error
 			if tunnel, broken = n.Tunnel(ctx, tcp, remote); broken != nil && ctx.Err() == nil {
 				n.warnSeldom("Nobody can join at the moment, because the plugins that look at packets do not answer: %v", broken)
-				_, err = n.accept(ctx, tcp, nil, remote, door, func() error { return because("multiplayer.disconnect.slow_login", broken) })
+				_, err = n.accept(ctx, tcp, nil, remote, door, who.Known, func() error { return because("multiplayer.disconnect.slow_login", broken) })
 				return err
 			}
 		}
-		session, err = n.logIn(ctx, tcp, tunnel, remote, door)
+		session, err = n.logIn(ctx, tcp, tunnel, remote, door, who.Known)
 		return err
 	})
 	n.logins.Add(-1)
@@ -309,8 +315,8 @@ func (n *Network) enter(addr netip.Addr) error {
 	return errCrowded
 }
 
-func (n *Network) logIn(ctx context.Context, conn Socket, tunnel Tunnel, remote netip.AddrPort, door port.Door) (*login.Session, error) {
-	return n.accept(ctx, conn, tunnel, remote, door, func() error {
+func (n *Network) logIn(ctx context.Context, conn Socket, tunnel Tunnel, remote netip.AddrPort, door port.Door, known func()) (*login.Session, error) {
+	return n.accept(ctx, conn, tunnel, remote, door, known, func() error {
 		if n.throttle.allow(remote.Addr(), clock.Now()) {
 			return nil
 		}
@@ -319,8 +325,8 @@ func (n *Network) logIn(ctx context.Context, conn Socket, tunnel Tunnel, remote 
 }
 
 // accept answers a status request, or takes a player to the play state unless admit refuses that.
-func (n *Network) accept(ctx context.Context, conn Socket, tunnel Tunnel, remote netip.AddrPort, door port.Door, admit func() error) (*login.Session, error) {
-	g := &gate{socket: conn, tunnel: tunnel, admit: admit}
+func (n *Network) accept(ctx context.Context, conn Socket, tunnel Tunnel, remote netip.AddrPort, door port.Door, known func(), admit func() error) (*login.Session, error) {
+	g := &gate{socket: conn, tunnel: tunnel, admit: admit, known: known}
 	if tunnel != nil {
 		g.socket = tunnel
 	}
@@ -371,6 +377,7 @@ func (n *Network) encode(m out.Message) ([]byte, error) {
 var (
 	errThrottled = errors.New("too many logins from this address")
 	errCrowded   = errors.New("network: too many connections from this address are logging in")
+	errNoRoom    = errors.New("network: too many connections are logging in")
 	errRate      = errors.New("too many packets")
 	errSilent    = errors.New("no valid answer to a keep-alive")
 	errSlow      = errors.New("client reads too slowly")
