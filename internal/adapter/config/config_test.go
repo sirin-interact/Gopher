@@ -136,7 +136,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 456 || count["silent"] != 61 {
+	if count["honoured"] != 460 || count["silent"] != 61 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	n := 0

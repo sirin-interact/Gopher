@@ -303,3 +303,20 @@ func TestOwnersChooseTheChunksOfSlimes(t *testing.T) {
 		t.Errorf("%d usual chunks and %d with another seed", len(usual), len(other))
 	}
 }
+
+func TestOwnersTakeTheHarmOutOfTheVoid(t *testing.T) {
+	for _, harm := range []float32{4, 0} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.decide(func(set *Settings) { set.VoidDamage = harm })
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		cow, _ := b.put("cow", 0.5, 64, 0.5)
+		for _, e := range []*entity.Entity{p.Entity, cow} {
+			b.setPlace(e, geom.Vec3{X: 0.5, Y: -400, Z: 0.5}, geom.Rot{})
+		}
+		b.pass(5)
+		equal(t, "a player is hurt", p.Health < 20, harm > 0)
+		equal(t, "a cow is hurt", LivingOf(cow).Health < 10, harm > 0)
+		_, voids := b.Void(b.level, -400)
+		equal(t, "others are hurt", voids, harm > 0)
+	}
+}
