@@ -57,8 +57,8 @@ func (s *Entities) harness(p *Player, e *entity.Entity, m *Mob, slot int, st ite
 	if uint8(gear) == BodyArmor || uint8(gear) == Saddle {
 		m.Stays = true
 	}
+	p.use(slot, st) // before anybody hears of it
 	s.Harness(e, uint8(gear), st.WithCount(1))
-	p.use(slot, st)
 	return true
 }
 

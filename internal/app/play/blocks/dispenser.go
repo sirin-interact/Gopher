@@ -191,7 +191,7 @@ func (d *dispensing) shear() bool {
 
 // moisten pours a bottle of water on soil.
 func (d *dispensing) moisten() bool {
-	if !d.l.b.env.Items.IsWater(d.stack) || !d.l.muddy(d.front(), nil) {
+	if !d.l.b.env.Items.IsWater(d.stack) || !d.l.muddy(d.front(), nil, nil) {
 		return false
 	}
 	d.spend(one(d.l.b.known.bottle))
@@ -268,7 +268,7 @@ func (d *dispensing) emptyBucket() bool {
 		}
 		fluid = k.water
 	}
-	if fluid != block.Air && (!d.l.inside(d.front()) || !d.l.empty(d.front(), fluid, d.stack, func() {})) {
+	if fluid != block.Air && (!d.l.inside(d.front()) || !d.l.empty(d.front(), fluid, d.stack, nil)) {
 		return false
 	}
 	d.spend(one(k.bucket))

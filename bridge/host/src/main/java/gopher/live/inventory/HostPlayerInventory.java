@@ -3,6 +3,7 @@ package gopher.live.inventory;
 import gopher.boot.HostContext;
 import gopher.gen.Item;
 import gopher.gen.Num;
+import gopher.live.Lent;
 import gopher.live.Live;
 import gopher.live.entity.HostEntity;
 import gopher.value.item.HostStack;
@@ -84,12 +85,14 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
     @Override
     protected void write(int slot, ItemStack item) {
         entity.change(core -> core.playerSetInvItem(owner.getEntityId(), (short) slot, Stacks.toWire(item)));
+        Lent.changed();
     }
 
     @Override
     protected void writeAll(List<ItemStack> items) {
         List<Item> stored = items.stream().map(Stacks::toWire).toList();
         entity.change(core -> core.playerSetInvAll(owner.getEntityId(), stored));
+        Lent.changed();
     }
 
     @Override

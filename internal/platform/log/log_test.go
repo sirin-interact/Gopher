@@ -163,9 +163,41 @@ func TestControlSequencesAreLeftOut(t *testing.T) {
 	}
 }
 
+// TestLinesInMessagesAreNoMessages: names of things can have several lines, and nobody may take the second one for news of the server.
+func TestLinesInMessagesAreNoMessages(t *testing.T) {
+	for in, want := range map[string]string{
+		"Bob\n[10:00:00 INFO]: Alice is an operator now":        "Bob\n> [10:00:00 INFO]: Alice is an operator now",
+		"Bob\n\n [09:59:59] [Server thread/WARN]: x\n[1:0] end": "Bob\n\n>  [09:59:59] [Server thread/WARN]: x\n[1:0] end",
+		"Bob\n\x1b[31m\u200b\t[§a1§b0:\u206000 INFO]: x\nend":   "Bob\n> \u200b\t[10:\u206000 INFO]: x\nend",
+		"Bob\r\n\u3164\u0301[10:00:00 INFO]: x":                 "Bob\n> \u3164\u0301[10:00:00 INFO]: x",
+		"[10:00:00 INFO]: one line":                             "[10:00:00 INFO]: one line",
+		"java.lang.Error: x\n\tat a.B(C.java:10)\n[Shop] 10:00": "java.lang.Error: x\n\tat a.B(C.java:10)\n[Shop] 10:00",
+		"end\n": "end\n",
+	} {
+		dir := t.TempDir()
+		var plain, coloured buffer
+		for _, console := range []*buffer{&plain, &coloured} {
+			o := start(t, dir, console, console == &coloured, newClock("2026-12-27 10:00:00"))
+			o.Logger().Infof("%s", in)
+			o.Close()
+		}
+		if got := plain.String(); got != "[10:00:00 INFO]: "+want+"\n" {
+			t.Errorf("%q became %q on the console", in, got)
+		}
+		if got := regexp.MustCompile("\x1b\\[[0-9;:]*m").ReplaceAllString(coloured.String(), ""); got != plain.String() {
+			t.Errorf("%q became %q in colour", in, got)
+		}
+		if got := read(t, filepath.Join(dir, "latest.log")); got != "[10:00:00] [Server thread/INFO]: "+want+"\n" {
+			t.Errorf("%q became %q in the file", in, got)
+		}
+	}
+}
+
 func TestCleaningTakesLinearTime(t *testing.T) {
 	began := time.Now()
 	appendClean(nil, strings.Repeat("\x1b]", 1<<19))
+	setApart([]byte(strings.Repeat("\n[10:00:00", 1<<17)))
+	setApart([]byte("\n" + strings.Repeat("\x1b[31m ", 1<<17)))
 	if d := time.Since(began); d > 5*time.Second {
 		t.Fatalf("a message of 1 MB took %v", d)
 	}

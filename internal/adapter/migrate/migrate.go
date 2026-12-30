@@ -263,6 +263,9 @@ func (t *takeover) resume(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := j.check(t.Dir); err != nil {
+		return err
+	}
 	if err := t.lock(slices.DeleteFunc(slices.Concat(j.Roots, j.Gone), func(suffix string) bool { return !exists(t.Dir + suffix) })); err != nil {
 		return err
 	}
