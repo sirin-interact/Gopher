@@ -315,6 +315,7 @@ type Blocks struct {
 	kinds             []kind // by block
 	tags              tags
 	known             known
+	says              attributes
 	drives            [len(driveBlocks)]registry.ID // the kinds of command blocks
 	deed              deed
 	noises            noise.IDs       // game events
@@ -386,6 +387,7 @@ func New(env Env) (*Blocks, error) {
 	if err := b.findKnown(); err != nil {
 		return nil, fmt.Errorf("blocks of version %s: %w", env.Data.Version.Name, err)
 	}
+	b.findAttributes()
 	b.findTags()
 	b.findSounds()
 	b.learnNoises()
@@ -413,7 +415,7 @@ func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
 	lvl.space.Beings, _ = l.Ents.(*entity.Index)
 	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.active, lvl.runBlock, lvl.runFluid, lvl.addLying
 	lvl.findVisitor = lvl.meet
-	lvl.space.Border = &lvl.ends
+	lvl.space.Border, lvl.clock = &lvl.ends, lvl.timeOf
 	lvl.learn()
 	if lvl.obey(Usual()); b.env.Settings != nil {
 		lvl.obey(b.env.Settings(l))

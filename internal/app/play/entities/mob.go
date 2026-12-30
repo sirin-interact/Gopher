@@ -382,8 +382,8 @@ func (t *thought) suffer(rests bool) {
 			t.hurt(drowning, drownDamage)
 		}
 	}
-	if m.kind.burns && !m.shaded && w.room.sunny && m.fluids.Water <= 0 && m.mind.dice.below(sunOdds) == 0 {
-		if at := b.Pos; w.room.Open(blockAt(geom.Vec3{X: at.X, Y: at.Y + float64(m.eyes), Z: at.Z})) {
+	if m.kind.burns && !m.shaded && m.fluids.Water <= 0 && w.room.grants(w.s.says.burns, blockAt(b.Pos)) && m.mind.dice.below(sunOdds) == 0 {
+		if at := blockAt(geom.Vec3{X: b.Pos.X, Y: b.Pos.Y + float64(m.eyes), Z: b.Pos.Z}); w.room.Open(at) && !w.s.rained(w.room, at) {
 			t.plan(deed{do: feelsTheSun})
 		}
 	}

@@ -603,9 +603,10 @@ func TestIronGolemGift(t *testing.T) {
 		y.Still = true
 		sky.darkness = night
 		equal(t, "at night", begins(often), false)
-		sky.darkness, b.level.Dim.SkyLight = 0, false
-		equal(t, "without a sky", begins(often), false)
-		b.level.Dim.SkyLight = true
+		home := b.level.Dim.Type
+		sky.darkness, b.level.Dim.Type = 0, b.data.ID("minecraft:dimension_type", "minecraft:the_nether")
+		equal(t, "where it is never day", begins(often), false)
+		b.level.Dim.Type = home
 		sky.raining, m.mind.target = true, friend.ID
 		equal(t, "while it hunts", begins(often), false)
 		m.mind.target = 0

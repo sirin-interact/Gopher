@@ -244,7 +244,7 @@ func ironGolemMends(s *Entities, c *click) (done, swings bool) {
 func ironGolemGives(rank int8) goal {
 	peaceful := func(t *thought) bool { return t.m.mind.target == 0 && t.m.pause == 0 }
 	return goal{name: "iron_golem_offer_flower", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		if t.m.mind.dice.below(ironGolemGiftOdds) != 0 || !t.w.room.Dim.SkyLight || t.w.room.darkness >= sunset || !peaceful(t) {
+		if t.m.mind.dice.below(ironGolemGiftOdds) != 0 || !t.w.room.sunny || !peaceful(t) {
 			return false
 		}
 		o := t.closest(ironGolemGiftSide, ironGolemGiftUp, func(o *entity.Entity, m *Mob) bool {

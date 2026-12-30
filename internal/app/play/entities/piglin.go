@@ -146,7 +146,7 @@ func piglinMood(m *Mob) string {
 
 func livesAsPiglin(t *thought, lore *netherLore) {
 	x := t.m.Nature.(*Piglin)
-	x.strays(t, lore.turns, "minecraft:zombified_piglin")
+	x.strays(t, "minecraft:zombified_piglin")
 	for _, ticks := range [...]*int32{&x.runs, &x.refuses, &x.weary, &x.sated, &x.ignores, &x.feasts, &x.rests, &x.piglinGrudge.ticks} {
 		*ticks = max(*ticks-1, 0)
 	}

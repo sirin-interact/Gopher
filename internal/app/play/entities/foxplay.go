@@ -107,7 +107,7 @@ func foxIdles(t *thought) bool {
 }
 
 func foxDrowsy(t *thought) bool {
-	return t.w.room.Dim.SkyLight && t.w.room.darkness < sunset && foxIdles(t)
+	return t.w.room.sunny && foxIdles(t)
 }
 
 // foxNaps lets a fox sleep by day where it does not see the sky and nobody is around whom it minds.

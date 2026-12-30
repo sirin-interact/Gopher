@@ -25,8 +25,15 @@ type testSky struct {
 
 func (s *testSky) Raining(*tick.Level) bool    { return s.raining }
 func (s *testSky) Thundering(*tick.Level) bool { return s.thunder }
-func (s *testSky) DayTime(*tick.Level) int64   { return s.day }
 func (s *testSky) Darkness(*tick.Level) uint8  { return s.darkness }
+
+// DayTime is midnight for tests that only say how dark it is.
+func (s *testSky) DayTime(*tick.Level) int64 {
+	if s.day == 0 && s.darkness == night {
+		return 18000
+	}
+	return s.day
+}
 
 const night = 11
 

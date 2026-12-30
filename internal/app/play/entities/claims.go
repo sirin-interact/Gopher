@@ -189,17 +189,6 @@ func (s *Entities) employs(state registry.State, x *Villager) bool {
 	return job != registry.None && (job == x.Job || s.data.Reg[professions].Key(x.Job) == noJob)
 }
 
-const (
-	restFrom  = 12000 // time of the day
-	restUntil = 10
-)
-
-// resting reports whether it is the time of the day in which villagers do nothing.
-func (s *Entities) resting(l *tick.Level) bool {
-	now := s.DayTime(l, Days) % dayLength
-	return s.env.Sky != nil && (now >= restFrom || now < restUntil)
-}
-
 // Days is the clock that villagers live by in every dimension.
 const Days key.Key = "minecraft:overworld"
 

@@ -345,7 +345,7 @@ func useBed(l *level, p pos, s state, c *Click) result {
 	if l.b.table.Get(s, block.Part) == block.Foot {
 		head, foot = other, p
 	}
-	if !l.bedRule(s).bursts {
+	if !l.bedRule(s, head).bursts {
 		c.By.Sleep(head)
 		return done
 	}
@@ -356,7 +356,12 @@ func useBed(l *level, p pos, s state, c *Click) result {
 
 // useStrawBed is only for sleeping. Where nobody can, the bed falls apart without a bang.
 func useStrawBed(l *level, p pos, s state, c *Click) result {
-	if other := block.Next(p, l.otherHalf(s)); l.straws.bursts && l.completes(s, l.get(other)) {
+	other := block.Next(p, l.otherHalf(s))
+	head := p
+	if l.b.table.Get(s, block.Part) == block.Foot {
+		head = other
+	}
+	if l.completes(s, l.get(other)) && l.bedRule(s, head).bursts {
 		l.remove(other, rigid)
 		l.remove(p, notify)
 		l.sound(p, l.b.soundNamed("minecraft:block.straw_bed.break_leave"), 1, 1, 0)
@@ -396,7 +401,7 @@ func useAnchor(l *level, p pos, s state, c *Click) result {
 	if l.b.table.Get(s, block.Charges) == 0 {
 		return passed
 	}
-	if !l.anchorsWork {
+	if !l.grants(l.b.says.anchors, p) {
 		l.burst(p, c.By)
 		return done
 	}

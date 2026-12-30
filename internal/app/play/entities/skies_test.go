@@ -3,7 +3,6 @@ package entities
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -1940,37 +1939,25 @@ func TestBeesEat(t *testing.T) {
 }
 
 func TestWhenBeesRest(t *testing.T) {
-	for _, v := range versions {
-		b := newPackLab(t, v, &testSky{})
-		raw, ok := b.data.Files("data/minecraft/timeline/day.json")
-		if !ok {
-			t.Fatal("no timeline")
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		sky := b.env.Sky.(*testSky)
+		var end *tick.Level
+		for i, name := range []key.Key{"minecraft:the_nether", "minecraft:the_end"} {
+			end = b.addLevel(name, int16(i+1))
 		}
-		var day struct {
-			Tracks map[string]struct {
-				Keyframes []struct {
-					Ticks int
-					Value any
-				}
+		for _, c := range []struct {
+			day       int64
+			rains     bool
+			home, far bool // in the overworld and in the end
+		}{{12541, false, false, false}, {12542, false, true, false}, {23459, false, true, false}, {23460, false, false, false}, {6000, true, true, true}} {
+			sky.day, sky.raining = c.day, c.rains
+			for l, want := range map[*tick.Level]bool{b.level: c.home, end: c.far} {
+				r := b.rooms[l.Index]
+				b.look(r)
+				equal(t, fmt.Sprintf("%s at %d, rain %t: they stay in", l.Dim.Key, c.day, c.rains), r.grants(b.says.hives, geom.BlockPos{Y: 64}), want)
 			}
 		}
-		if err := json.Unmarshal(raw, &day); err != nil {
-			t.Fatal(err)
-		}
-		rest, burn := day.Tracks["minecraft:gameplay/bees_stay_in_hive"].Keyframes, day.Tracks["minecraft:gameplay/monsters_burn"].Keyframes
-		if len(rest) != 2 || len(burn) != 2 {
-			t.Fatalf("%v and %v", rest, burn)
-		}
-		for i := range rest {
-			equal(t, "tick", rest[i].Ticks, burn[i].Ticks)
-			equal(t, "opposites", rest[i].Value, any(burn[i].Value == false))
-		}
-		lore := &beeLore{}
-		lore.learn(b.Entities)
-		for name, works := range map[key.Key]bool{"minecraft:overworld": false, "minecraft:the_nether": true, "minecraft:the_end": true} {
-			equal(t, string(name), !contains(lore.days, b.data.ID("minecraft:dimension_type", name)), works)
-		}
-	}
+	})
 }
 
 // skyLoose returns the items in the world, the latest last.

@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
 	"github.com/sirin-interact/gopher/internal/app/play/sites"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/ambience"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
@@ -161,6 +162,7 @@ type Entities struct {
 	smith     smith
 	mimics    mimicry
 	lore      []batch
+	says      customs
 	env       Env
 	warning   sync.Mutex // held while Env.Warn runs
 	data      *registry.Data
@@ -257,7 +259,8 @@ type room struct {
 	// What holds in the present tick, for the workers.
 	difficulty     uint8
 	darkness       uint8
-	raining, sunny bool
+	raining, sunny bool // it is sunny by day in any weather but a thunderstorm, and never where the time stands still
+	now            ambience.Scene
 	cramming       int32
 	border         border
 
@@ -296,6 +299,7 @@ func New(env Env) (*Entities, error) {
 	if env.Spells == nil {
 		s.env.Spells = noSpells{}
 	}
+	s.findAttributes()
 	s.readDamageTypes()
 	s.readGear()
 	s.readParts()
@@ -377,8 +381,10 @@ func (s *Entities) Rename(e *entity.Entity) { e.UUID = s.newUUID() }
 
 // AddLevel gives l its entity store. The engine must know the level already.
 func (s *Entities) AddLevel(l *tick.Level) {
-	r := &room{Site: sites.Site{Level: l, Data: s.data}, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type), ends: entity.NoBorder, beacons: beacons{reach: s.known.waypoints}}
+	r := &room{Site: sites.Site{Level: l, Data: s.data}, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), gloom: s.gloomOf(l.Dim.Type), ends: entity.NoBorder, beacons: beacons{reach: s.known.waypoints}}
 	r.ents.Common, r.space.Beings, r.space.Border = s.known.player, r.ents, &r.ends
+	r.now.Clock = func(clock key.Key) int64 { return s.DayTime(l, clock) }
+	r.learnNow(s)
 	r.settle(s, s.settingsOf(l))
 	l.Ents = r.ents
 	for len(s.rooms) <= int(l.Index) {
@@ -406,16 +412,6 @@ func (s *Entities) RemoveLevel(l *tick.Level) {
 	if s.rooms[l.Index] = nil; s.byName[l.Dim.Key] == r {
 		delete(s.byName, l.Dim.Key)
 	}
-}
-
-func (s *Entities) fastLava(dimension registry.ID) bool {
-	r := s.data.Reg["minecraft:dimension_type"]
-	if r == nil || dimension < 0 || int(dimension) >= len(r.Values) {
-		return false
-	}
-	attributes, _ := r.Values[dimension].Compound("attributes")
-	fast, _ := attributes.Bool("minecraft:gameplay/fast_lava")
-	return fast
 }
 
 // Level returns the level e is in.

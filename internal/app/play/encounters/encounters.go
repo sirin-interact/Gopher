@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/ambience"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -64,7 +65,9 @@ type Service struct {
 	lands  []*land // by level index
 	now    uint64  // number of the tick
 	aim    aim
-	seen   map[entity.ID]bool // who sees the wither whose bar is shown right now
+
+	mayBegin *ambience.Attribute // whether raids can begin somewhere
+	seen     map[entity.ID]bool  // who sees the wither whose bar is shown right now
 }
 
 // land is a level with everything that goes on in it.
@@ -113,6 +116,7 @@ func New(env Env) (*Service, error) {
 	s := &Service{
 		env: env, herald: env.Raids, data: env.Data, known: k, spells: spells, shapes: entity.NewShapes(env.Data), rand: rand.New(rand.NewPCG(env.Seed, 3)),
 		ears: entities.Quiet{}, floor: blocks.Quiet{}, seen: map[entity.ID]bool{},
+		mayBegin: ambience.New(env.Data).Attribute("minecraft:gameplay/can_start_raid"),
 	}
 	if env.Watchers == nil {
 		s.env.Watchers = s.watchers

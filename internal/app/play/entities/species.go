@@ -151,7 +151,7 @@ func (s *Entities) look(r *room) {
 	if s.env.Sky != nil {
 		r.darkness, r.raining, r.moon = s.env.Sky.Darkness(r.Level), s.env.Sky.Raining(r.Level), moon(s.env.Sky.DayTime(r.Level))
 	}
-	r.sunny = r.Dim.SkyLight && r.darkness < sunset && !r.raining
+	r.learnNow(s)
 	r.humans = r.humans[:0]
 	for i, p := range r.players {
 		if p.Mode != Spectator && !p.Dead() {

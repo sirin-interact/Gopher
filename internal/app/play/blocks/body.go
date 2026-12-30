@@ -476,7 +476,7 @@ func (l *level) runPrimed(e being, p *Primed) {
 		// Flowing water carries it away.
 		if !l.settings.AnchoredTNT {
 			wet := l.space.Immerse(&e.Body, e.Body.Size.Height)
-			wet.Push(&e.Body.Vel, l.fastLava, false)
+			wet.Push(&e.Body.Vel, l.fastLava(), false)
 		}
 		e.Next = e.Body
 		return

@@ -497,7 +497,7 @@ func (t *thought) workplace(x *Villager) (geom.BlockPos, bool) {
 func takesJob(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x, at, r := m.Nature.(*Villager), blockAt(d.at), s.roomOf(e)
 	state, _ := r.Blocks.Get(at)
-	if !s.employs(state, x) || s.resting(r.Level) || x.raided(e) || slices.Contains(r.taken(e, claimWork), at) {
+	if !s.employs(state, x) || s.resting(r, e) || x.raided(e) || slices.Contains(r.taken(e, claimWork), at) {
 		return
 	}
 	job := s.jobs[s.data.States[state].Block]

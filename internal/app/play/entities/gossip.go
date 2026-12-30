@@ -20,8 +20,6 @@ const (
 	talkPause   = 1200 // ticks
 	talkEvery   = 40   // ticks between two looks for somebody to talk to
 	talkReach   = 4.0
-	workBegins  = 2000 // time of day at which villagers with a place to work have no time to talk
-	workEnds    = 9000
 	killSeen    = 16.0 // blocks from which others see that a villager is killed
 )
 
@@ -158,7 +156,7 @@ func (x *Villager) gossips(t *thought) {
 	if (t.e.Age+int32(t.e.ID))%talkEvery != 0 || x.customer != 0 || now < x.talked+talkPause || t.w.s.env.Sky == nil {
 		return
 	}
-	if hour := t.w.s.DayTime(t.w.room.Level, Days) % dayLength; hour >= workBegins && hour < workEnds && x.claims[claimWork].Dim != "" || t.w.s.resting(t.w.room.Level) {
+	if what := t.w.s.busy(t.w.room, t.e); what == "rest" || what == "work" && x.claims[claimWork].Dim != "" {
 		return
 	}
 	if o := t.closest(talkReach, talkReach, func(_ *entity.Entity, m *Mob) bool { _, ok := m.Nature.(*Villager); return ok }); o != nil && t.sees(o) {

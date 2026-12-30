@@ -1,8 +1,6 @@
 package blocks
 
 import (
-	"encoding/json"
-
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -40,33 +38,15 @@ type BedRule struct {
 	bursts bool // when somebody wants to use one
 }
 
-func (s *settings) bedRule(name string) BedRule {
-	r := BedRule{Home: Always}
-	about, ok := s.Attributes["minecraft:gameplay/"+name].(map[string]any)
-	if inner, set := about["argument"].(map[string]any); set {
-		about = inner
-	}
-	if !ok {
-		return r
-	}
-	times := map[any]BedTime{"always": Always, "when_dark": InTheDark, "never": Never}
-	r.Sleep, r.Home = times[about["can_sleep"]], times[about["can_set_spawn"]]
-	r.bursts = about["explodes"] == true || about["destroy_on_use"] == true
-	r.Vanishes = about["destroy_on_leave"] == true
-	if why := about["error_message"]; why != nil {
-		text, _ := json.Marshal(why)
-		r.Refusal = string(text)
-	}
-	return r
-}
-
 const strawBed = "StrawBedBlock"
 
-func (l *level) bedRule(s state) *BedRule {
+// bedRule returns what a bed is good for that has its head at a place.
+func (l *level) bedRule(s state, head pos) BedRule {
+	a, x := l.b.says.beds, l.scene(head)
 	if l.b.data.BlockOf(s).Class == strawBed {
-		return &l.straws
+		a = l.b.says.straws
 	}
-	return &l.beds
+	return readBedRule(a.Value(&x))
 }
 
 // Collapse takes a bed away that is only good for one night.
@@ -84,17 +64,20 @@ func (b *Blocks) Collapse(l *tick.Level, x Bed) {
 func (b *Blocks) BedAt(l *tick.Level, at geom.BlockPos) (Bed, bool) {
 	lvl := b.of(l)
 	s := lvl.get(at)
-	if !lvl.kind(s).is(bed) || lvl.bedRule(s).bursts {
+	if !lvl.kind(s).is(bed) {
 		return Bed{}, false
 	}
 	other := block.Next(at, lvl.otherHalf(s))
 	if !lvl.completes(s, lvl.get(other)) {
 		return Bed{}, false
 	}
-	x := Bed{Head: at, Foot: other, Way: b.table.Facing(s), Taken: b.table.Is(s, block.Occupied), Rule: *lvl.bedRule(s)}
+	x := Bed{Head: at, Foot: other, Way: b.table.Facing(s), Taken: b.table.Is(s, block.Occupied)}
 	x.Straw = b.data.BlockOf(s).Class == strawBed
 	if b.table.Get(s, block.Part) == block.Foot {
 		x.Head, x.Foot = other, at
+	}
+	if x.Rule = lvl.bedRule(s, x.Head); x.Rule.bursts {
+		return Bed{}, false
 	}
 	for _, half := range [...]pos{x.Head, x.Foot} {
 		x.Covered = x.Covered || b.table.Any(lvl.get(block.Next(half, geom.Up)), registry.Suffocates)
@@ -106,7 +89,7 @@ func (b *Blocks) BedAt(l *tick.Level, at geom.BlockPos) (Bed, bool) {
 func (b *Blocks) AnchorAt(l *tick.Level, at geom.BlockPos) (charges int, ok bool) {
 	lvl := b.of(l)
 	s := lvl.get(at)
-	if !lvl.kind(s).is(anchor) || !lvl.anchorsWork {
+	if !lvl.kind(s).is(anchor) || !lvl.grants(b.says.anchors, at) {
 		return 0, false
 	}
 	return b.table.Get(s, block.Charges), true

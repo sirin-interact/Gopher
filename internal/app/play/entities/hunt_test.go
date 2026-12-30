@@ -69,10 +69,10 @@ func TestSunlight(t *testing.T) {
 	hm.Gear[Head] = b.stack("iron_chestplate", 1)
 	c, _ := b.put("cow", 8.5, 64, 0.5)
 	m.Still, hm.Still = true, true
-	sky.darkness = night
+	sky.day, sky.darkness = 18000, night
 	b.pass(200)
 	equal(t, "burn at night", [3]bool{m.Fire > 0, hm.Fire > 0, c.Logic.(*Mob).Fire > 0}, [3]bool{})
-	sky.darkness, sky.raining = 0, true
+	sky.day, sky.darkness, sky.raining = 6000, 0, true
 	b.pass(200)
 	equal(t, "burns in the rain", m.Fire > 0, false)
 	sky.raining = false

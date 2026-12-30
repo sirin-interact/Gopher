@@ -204,7 +204,7 @@ func TestVillagersLiveByTheOverworld(t *testing.T) {
 				}
 
 				world := &tick.Level{Dim: &world.Dimension{Key: "test:world", Type: b.data.ID("minecraft:dimension_type", "minecraft:overworld")}}
-				equal(t, "rest in another world with days", b.resting(world), true)
+				equal(t, "the time in another world with days", b.DayTime(world, Days), int64(0))
 			})
 		}
 	}

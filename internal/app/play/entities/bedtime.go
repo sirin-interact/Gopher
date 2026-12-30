@@ -63,7 +63,7 @@ func remembersTime(c *nbt.Compound, name string, at int64) {
 func villagerSleeps(rank int8) goal {
 	tired := func(t *thought) bool {
 		x := t.villager()
-		return t.w.s.resting(t.w.room.Level) && x.mood(t.e) == NoAlarm && t.e.Age >= t.m.scared && t.m.Fire <= 0 &&
+		return t.w.s.resting(t.w.room, t.e) && x.mood(t.e) == NoAlarm && t.e.Age >= t.m.scared && t.m.Fire <= 0 &&
 			(x.asleep || x.woken == 0 || t.w.s.now(t.w.room.Level, t.e) >= x.woken+upAgain)
 	}
 	near := func(t *thought, bed geom.BlockPos, reach float64) bool {
@@ -110,7 +110,7 @@ func (x *Villager) late(t *thought) bool {
 	switch {
 	case t.sleeps:
 		return false
-	case x.asleep || x.claims[claimHome].Dim == "" || x.customer != 0 || x.mood(t.e) != NoAlarm || !t.w.s.resting(t.w.room.Level):
+	case x.asleep || x.claims[claimHome].Dim == "" || x.customer != 0 || x.mood(t.e) != NoAlarm || !t.w.s.resting(t.w.room, t.e):
 		x.waits = 0
 		return false
 	}

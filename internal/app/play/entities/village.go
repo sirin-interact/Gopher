@@ -273,7 +273,7 @@ func villagerFires(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 func villagerGives(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	r, x := s.roomOf(e), m.Nature.(*Villager)
 	p := r.ents.ByID(d.other)
-	if !alive(p) || s.resting(r.Level) {
+	if !alive(p) || s.resting(r, e) {
 		return
 	}
 	x.gift = giftPause + s.rand.Int32N(giftMore+1)

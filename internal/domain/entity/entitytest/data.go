@@ -213,6 +213,9 @@ func New() *registry.Data {
 		"item.crossbow.loading_start", "item.crossbow.loading_middle", "item.crossbow.loading_end", "item.crossbow.hit", "entity.arrow.hit")
 	register(d, "particle_type", "damage_indicator", "sweep_attack")
 	register(d, "worldgen/biome", "plains", "desert")
+	d.Reg["minecraft:worldgen/biome"].Values = []*nbt.Compound{
+		nbt.NewCompound().PutBool("has_precipitation", true).Put("temperature", float32(0.8)), nbt.NewCompound().Put("temperature", float32(2)),
+	}
 	register(d, "painting_variant", "alban", "pool", "match", "pointer", "earth")
 	for _, size := range [][2]int32{{1, 1}, {2, 1}, {2, 2}, {4, 4}, {2, 2}} {
 		r := d.Reg["minecraft:painting_variant"]
@@ -223,9 +226,23 @@ func New() *registry.Data {
 	register(d, "villager_profession", "farmer", "nitwit", "none")
 	register(d, "dimension_type", "overworld", "the_nether")
 	d.Reg["minecraft:dimension_type"].Values = []*nbt.Compound{
-		nbt.NewCompound(), nbt.NewCompound().Put("attributes", nbt.NewCompound().PutBool("minecraft:gameplay/fast_lava", true)),
+		nbt.NewCompound(), nbt.NewCompound().PutBool("has_fixed_time", true),
 	}
+	d.Files = func(path string) ([]byte, bool) {
+		doc, ok := documents[path]
+		return []byte(doc), ok
+	}
+	d.Dir = func(string) []string { return nil }
 	return d
+}
+
+// documents are files of the version.
+var documents = map[string]string{
+	"data/minecraft/dimension_type/overworld.json":  `{"timelines": ["minecraft:day"]}`,
+	"data/minecraft/dimension_type/the_nether.json": `{"attributes": {"minecraft:gameplay/fast_lava": true}}`,
+	"data/minecraft/timeline/day.json": `{"period_ticks": 24000, "tracks": {
+		"minecraft:gameplay/monsters_burn": {"modifier": "or", "keyframes": [{"ticks": 12542, "value": false}, {"ticks": 23460, "value": true}]},
+		"minecraft:gameplay/sky_light_level": {"modifier": "multiply", "keyframes": [{"ticks": 0, "value": 1}, {"ticks": 12000, "value": 1}, {"ticks": 13600, "value": 0.2666667}, {"ticks": 22400, "value": 0.2666667}]}}}`,
 }
 
 func register(d *registry.Data, name string, entries ...string) {
