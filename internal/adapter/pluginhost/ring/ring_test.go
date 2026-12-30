@@ -305,6 +305,35 @@ func TestRegion(t *testing.T) {
 	}
 }
 
+func TestWorldListsFollowEvenCollidingPlayers(t *testing.T) {
+	r := region(t)
+	if OffRoster%8 != 0 || OffRoster < OffHeartbeat+8 || OffRoster+8 > OffThreads {
+		t.Fatal("invalid roster position")
+	}
+	rev := at[atomic.Uint64](r, OffRoster)
+	if rev.Load() != 0 {
+		t.Fatal("an unreported roster has a revision")
+	}
+	r.PublishPlayerWorld(1, 0)
+	if rev.Load() != 1 {
+		t.Fatal("the first player did not start a roster")
+	}
+	r.PublishLatency(1, 12)
+	if rev.Load() != 1 {
+		t.Fatal("a ping must not change a list")
+	}
+	r.PublishPlayerWorld(1+PlayerSlots, 2)
+	r.PublishPlayerWorld(1, -1)
+	if rev.Load() != 3 {
+		t.Fatal("a late departure must change the list, too")
+	}
+	r.PublishPlayerWorld(1+PlayerSlots, -1)
+	r.PublishPlayerWorld(1+PlayerSlots, 3)
+	if rev.Load() != 5 {
+		t.Fatal("no new list after a transfer")
+	}
+}
+
 func TestPlayerSlotsAreTaggedAndSeparate(t *testing.T) {
 	r := region(t)
 	if OffLatencies < OffSections+Sections*4 || OffLatencies%8 != 0 || OffLatencies+PlayerSlots*8 > OffPlayerWorlds ||

@@ -17,8 +17,10 @@ type Boat struct {
 	Raft  bool
 
 	reins
-	place afloat
-	storm storm
+	place  afloat
+	storm  storm
+	sunken int32 // ticks since it is under water
+	alight bool  // it looks as if it burns
 }
 
 // storm is what a bubble column does to a boat: it rocks for some time, and then sinks or flies up.
@@ -47,6 +49,7 @@ const (
 	splashDepth = 0.101
 	boatPush    = 0.05
 	rowedFor    = 20 // ticks without word from the client until the boat moves by itself
+	heldFor     = 60 // ticks for which it keeps its riders under water
 	surfaceGap  = 0.001
 
 	stormLasts = 60 // ticks
@@ -96,30 +99,79 @@ func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	if x.shaken(w, e, b) {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { w.s.toss(e, x.storm.down) }})
 	}
-	if x.noticed = w.notice(b); x.rowed(w, e) {
-		b.Vel = geom.Vec3{}
+	im := w.space.Immerse(b, w.s.Types.Info(e.Type).Eye)
+	dst = w.smoulder(e, &x.drift, &im, dst)
+	x.alight, x.noticed = x.fire > 0, false
+	if x.rowed(w, e) {
+		b.Vel, x.taking = geom.Vec3{}, 0
 		x.place, _, _ = w.shipAt(b)
-		if x.noticed {
-			dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
-		}
+		dst = x.arrive(w, e, x.cameFrom(e), b.Pos, dst)
+		b.Vel = geom.Vec3{}
 		return dst
 	}
-	im := w.space.Immerse(b, 0)
 	im.Push(&b.Vel, w.room.fastLava, false)
-	x.meet(w, e, b, boatPush, len(e.Riders) < x.seats())
-	x.float(w, b)
+	x.meet(w, e, b, boatPush, len(e.Riders) < x.seats() && !im.EyesWet)
+	x.float(w, b, w.weightless(e))
 	speed := b.Vel
-	hit, ok := w.space.Move(b, &entity.Traits{Gravity: boatWeight, Drag: 1})
+	hit, ok := w.travel(b, &x.drift, &entity.Traits{Gravity: boatWeight, Drag: 1})
 	if !ok {
 		e.Next = e.Body
 		return dst
 	}
 	x.hits(w, b, speed, hit.X, hit.Z)
+	x.fell(e)
+	if im.Lava > 0 {
+		x.fallen *= lavaCushion
+	}
 	b.Vel = plus(b.Vel, x.pushed)
+	return x.arrive(w, e, e.Body.Pos, e.Body.Pos, dst)
+}
+
+// arrive is what the place does to a boat that it has got to. The blocks since it was at from act first, then those since it was at
+// again.
+func (x *Boat) arrive(w *worker, e *entity.Entity, from, again geom.Vec3, dst []tick.Intent) []tick.Intent {
+	dst = x.brush(w, e, from, e.Next.Vel, dst)
+	dst = x.brush(w, e, again, e.Next.Vel, dst)
+	if x.place != underWater && x.place != underStream {
+		x.sunken = 0
+	} else if x.sunken++; x.sunken >= heldFor && len(e.Riders) > 0 {
+		s := w.s
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.expel(e) }})
+	}
 	if x.taking != 0 || x.noticed {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
 	}
 	return dst
+}
+
+// cameFrom returns where a boat was before its client moved it in this tick.
+func (x *Boat) cameFrom(e *entity.Entity) geom.Vec3 {
+	if x.driven == e.Age {
+		return x.start
+	}
+	return e.Body.Pos
+}
+
+// expel takes everybody off a vessel who may leave it.
+func (s *Entities) expel(e *entity.Entity) {
+	for _, id := range slices.Clone(e.Riders) {
+		if !alive(e) || s.roomOf(e) == nil {
+			return
+		}
+		if rider := s.roomOf(e).ents.ByID(id); rider != nil {
+			s.Dismount(rider)
+		}
+	}
+}
+
+// drowned reports whether a boat is too deep in the water for anybody to get in.
+func (s *Entities) drowned(e *entity.Entity) bool {
+	r := s.roomOf(e)
+	if _, ok := e.Logic.(*Boat); !ok || r == nil {
+		return false
+	}
+	im := r.space.Immerse(&e.Body, s.Types.Info(e.Type).Eye)
+	return im.EyesWet
 }
 
 // shaken counts the time in a bubble column, and is true when that is over.
@@ -157,11 +209,7 @@ func (s *Entities) toss(e *entity.Entity, down bool) {
 	v := e.Body.Vel
 	if down {
 		v.Y -= stormSinks
-		for _, id := range slices.Clone(e.Riders) {
-			if rider := s.roomOf(e).ents.ByID(id); rider != nil {
-				s.Dismount(rider)
-			}
-		}
+		s.expel(e)
 	} else if v.Y = stormLifts; slices.ContainsFunc(e.Riders, func(id entity.ID) bool { return isPlayerEntity(s.roomOf(e).ents.ByID(id)) }) {
 		v.Y = stormFlies
 	}
@@ -180,7 +228,7 @@ func (x *Boat) rowed(w *worker, e *entity.Entity) bool {
 }
 
 // float works out the speed of a boat from the place it is in.
-func (x *Boat) float(w *worker, b *entity.Body) {
+func (x *Boat) float(w *worker, b *entity.Body, weightless bool) {
 	was := x.place
 	var level, slip float64
 	x.place, level, slip = w.shipAt(b)
@@ -204,6 +252,9 @@ func (x *Boat) float(w *worker, b *entity.Body) {
 		lift, drag = deepLift, deepDrag
 	case onLand:
 		drag = slip
+	}
+	if weightless && x.place != underStream {
+		weight = 0
 	}
 	b.Vel = geom.Vec3{X: b.Vel.X * drag, Y: b.Vel.Y - weight, Z: b.Vel.Z * drag}
 	if lift > 0 {
@@ -286,10 +337,11 @@ func (x *Boat) paddle(s *Entities, e *entity.Entity, left, right bool) {
 	e.Set(s.known.paddleRight, right)
 }
 
-func (x *Boat) save(_ *Entities, _ *entity.Entity, c *nbt.Compound) { x.cargo.save(c) }
+func (x *Boat) save(_ *Entities, _ *entity.Entity, c *nbt.Compound) { x.keep(c) }
 
 func (x *Boat) settle(s *Entities, e *entity.Entity) {
 	x.show(s, e)
+	s.flame(e, x.alight)
 	if s.known.storm != entity.NoSlot {
 		e.SetInt(s.known.storm, x.storm.left)
 	}

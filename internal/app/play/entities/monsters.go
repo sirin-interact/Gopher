@@ -82,7 +82,7 @@ func (x *Creeper) show(s *Entities, e *entity.Entity) {
 
 // swells makes a creeper stand still close to its target while the fuse burns.
 func swells(rank int8) goal {
-	return goal{rank: rank, uses: walks, each: true, begin: func(t *thought) bool {
+	return goal{name: "creeper_swell", rank: rank, uses: walks, each: true, begin: func(t *thought) bool {
 		o := t.prey()
 		return t.m.Nature.(*Creeper).Swell > 0 || o != nil && between(o.Body.Pos, t.b.Pos) < swellNear
 	}, stay: func(t *thought) bool {
@@ -190,6 +190,7 @@ type Slime struct {
 	turning  int32 // ticks until it takes another direction
 	resting  int32 // ticks until the next jump
 	grounded bool
+	free     bool // to jump, because others have been asked
 }
 
 const (
@@ -246,8 +247,12 @@ func level(t *thought) bool {
 // hops is how slimes get around.
 func hops(t *thought) {
 	x, m, b := t.m.Nature.(*Slime), &t.m.mind, t.b
+	if m.rule.lame() {
+		x.grounded = b.OnGround
+		return
+	}
 	o := t.prey()
-	floating := swimming(t)
+	floating, asks := swimming(t), t.w.s.hears&Bounces != 0
 	switch {
 	case o != nil:
 		d := geom.Vec3{X: o.Body.Pos.X - b.Pos.X, Z: o.Body.Pos.Z - b.Pos.Z}
@@ -255,7 +260,12 @@ func hops(t *thought) {
 		t.lookAtEntity(o, headTurn)
 	default:
 		if x.turning--; x.turning <= 0 {
-			x.turning, x.heading = 40+m.dice.below(60), float32(m.dice.below(360))
+			x.turning = 40 + m.dice.below(60)
+			if heading := float32(m.dice.below(360)); asks {
+				t.plan(deed{do: slimeTurns, n: heading})
+			} else {
+				x.heading = heading
+			}
 		}
 	}
 	b.Rot.Yaw = turned(geom.Rot{Yaw: towards(b.Rot.Yaw, x.heading, sharpestTurn)}).Yaw
@@ -268,13 +278,25 @@ func hops(t *thought) {
 	if floating {
 		speed *= 1.2
 		t.gait.jump = m.dice.share() < 0.8
+		if asks {
+			t.gait.jump, x.free = t.gait.jump && x.free, false
+			t.plan(deed{do: slimeWants, n: float32(Paddles)})
+		}
 	}
 	t.gait.pace = float32(speed)
 	switch {
 	case floating || !b.OnGround:
 		t.gait.ahead = speed
 	default:
-		if x.resting--; x.resting <= 0 {
+		if x.resting--; x.resting <= 0 && asks && !x.free {
+			what := deed{do: slimeWants, n: float32(Leaps)}
+			if o != nil {
+				what.n, what.other = float32(Pounces), o.ID
+			}
+			t.plan(what)
+			t.gait.ahead = 0
+		} else if x.resting <= 0 {
+			x.free = false
 			x.resting = 10 + m.dice.below(20)
 			if t.m.kind.cube != nil {
 				x.resting *= max(t.m.kind.cube.pause, 1)
@@ -291,6 +313,24 @@ func hops(t *thought) {
 	if x.Size > smallSlime || t.m.kind.cube != nil && t.m.kind.cube.stings {
 		t.squash()
 	}
+}
+
+func slimeTurns(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	yaw := d.n
+	if s.env.Listener.Bouncing(e, Turns, nil, &yaw) {
+		m.Nature.(*Slime).heading = yaw
+	}
+}
+
+func slimeWants(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	what := Bounce(d.n)
+	var o *entity.Entity
+	if what == Pounces {
+		if o = s.roomOf(e).ents.ByID(d.other); o == nil {
+			return
+		}
+	}
+	m.Nature.(*Slime).free = s.env.Listener.Bouncing(e, what, o, nil)
 }
 
 // squash hurts the players that a slime touches.
@@ -372,6 +412,7 @@ type Enderman struct {
 
 	staring int32 // looks that a player still has to hold until it attacks
 	stared  entity.ID
+	dared   entity.ID // whom others let it attack
 	hurried int32     // ticks since its target looked at it
 	was     entity.ID // its target in the last tick
 	hunting int32     // ticks that it has had it
@@ -441,7 +482,7 @@ func notices(rank int8) goal {
 		x := t.m.Nature.(*Enderman)
 		return t.staredAt(p) || p.UUID == x.At && x.raging(t.w.s.now(t.w.room.Level, t.e)) && t.sees(p.Entity)
 	}
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "enderman_look_for_player", rank: rank, uses: aims, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Enderman)
 		for _, g := range t.w.humans(stareReach) {
 			d := between(g.at, t.b.Pos)
@@ -449,7 +490,10 @@ func notices(rank int8) goal {
 				continue
 			}
 			p := t.w.room.players[g.who]
-			if reach := stareReach * t.visible(p); d < reach*reach && t.fair(p.Entity) != nil && minds(t, p) {
+			if t.fair(p.Entity) == nil {
+				continue
+			}
+			if reach := stareReach * t.visible(p); t.dares(p, d < reach*reach && minds(t, p)) {
 				x.stared, x.staring = p.ID, startled
 				t.plan(deed{do: showsItself})
 				return true
@@ -462,7 +506,7 @@ func notices(rank int8) goal {
 			return endermanKeeps(t)
 		}
 		p := t.player(x.stared)
-		return p != nil && t.fair(p.Entity) != nil && minds(t, p)
+		return p != nil && t.fair(p.Entity) != nil && t.dares(p, minds(t, p))
 	}, run: func(t *thought) {
 		x := t.m.Nature.(*Enderman)
 		if x.staring > 0 {
@@ -478,6 +522,32 @@ func notices(rank int8) goal {
 	}}
 }
 
+// dares reports whether an enderman gets angry at a player. The game says stared. Others who want a say are asked about the next time.
+func (t *thought) dares(p *Player, stared bool) bool {
+	if t.w.s.hears&Stares == 0 {
+		return stared
+	}
+	asks := deed{do: endermanDares, other: p.ID}
+	if stared {
+		asks.n = 1
+	}
+	t.plan(asks)
+	return t.m.Nature.(*Enderman).dared == p.ID
+}
+
+func endermanDares(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	x := m.Nature.(*Enderman)
+	if o := s.roomOf(e).ents.ByID(d.other); alive(o) {
+		if p, ok := o.Logic.(*Player); ok && !p.Dead() && s.env.Listener.Daring(e, p, d.n > 0) {
+			x.dared = d.other
+			return
+		}
+	}
+	if x.dared == d.other {
+		x.dared = 0
+	}
+}
+
 // stares makes an enderman stand still while its victim looks at it.
 func stares(rank int8) goal {
 	watched := func(t *thought) bool {
@@ -488,7 +558,7 @@ func stares(rank int8) goal {
 		p, ok := o.Logic.(*Player)
 		return ok && t.staredAt(p)
 	}
-	return goal{rank: rank, uses: walks | jumps, begin: watched, stay: watched, run: func(t *thought) {
+	return goal{name: "enderman_freeze_when_looked_at", rank: rank, uses: walks | jumps, begin: watched, stay: watched, run: func(t *thought) {
 		t.halt()
 		t.lookAtEntity(t.prey(), headTurn)
 	}}
@@ -598,7 +668,7 @@ func jumpsAway(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 
 // picksUp lets an enderman take a block.
 func picksUp(rank int8) goal {
-	return goal{rank: rank, begin: func(t *thought) bool {
+	return goal{name: "enderman_take_block", rank: rank, begin: func(t *thought) bool {
 		m := &t.m.mind
 		if t.m.Nature.(*Enderman).Carries != 0 || m.dice.below(10) != 0 {
 			return false
@@ -632,7 +702,7 @@ func takesBlock(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 // putsDown lets an enderman get rid of its block.
 func putsDown(rank int8) goal {
-	return goal{rank: rank, begin: func(t *thought) bool {
+	return goal{name: "enderman_leave_block", rank: rank, begin: func(t *thought) bool {
 		m := &t.m.mind
 		if t.m.Nature.(*Enderman).Carries == 0 || m.dice.below(1000) != 0 {
 			return false

@@ -2,6 +2,7 @@ package blocks
 
 import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -344,19 +345,47 @@ func (l *level) playersIn(box geom.AABB) []being {
 
 // --- conduits -------------------------------------------------------------------------------------------------------
 
-// conduit is one that is awake.
-type conduit struct{ murmurs int64 } // when it can be heard again
+// conduit is the data of one.
+type conduit struct {
+	awake   bool
+	loaded  bool        // it was saved, so nobody hears it wake
+	murmurs int64       // when it can be heard again
+	prey    entity.UUID // the monster it fights, zero for none
+}
 
-func removedConduit(l *level, p pos, _ state, _ bool) { delete(l.conduits, p) }
+func newConduit(*level, pos, state) entityData { return &conduit{} }
 
-func runConduit(l *level, p pos, _ state, _ *world.BlockEntity) {
-	now, x := l.world.Time, l.conduits[p]
-	if x != nil {
+func readConduit(_ *Blocks, saved *nbt.Compound) entityData {
+	d := &conduit{loaded: true}
+	prey, _ := saved.Get("Target")
+	d.prey, _ = readID(prey)
+	return d
+}
+
+func (d *conduit) Save(into *nbt.Compound) {
+	if into.Delete("Target"); d.prey != (entity.UUID{}) {
+		into.Put("Target", savedID(d.prey))
+	}
+}
+
+func (d *conduit) ClientData() *nbt.Compound {
+	all := nbt.NewCompound()
+	d.Save(all)
+	return all
+}
+
+func runConduit(l *level, p pos, _ state, e *world.BlockEntity) {
+	d, ok := e.Data.(*conduit)
+	if !ok {
+		return
+	}
+	now := l.world.Time
+	if d.awake {
 		if now%conduitHums == 0 {
 			l.sound(p, l.b.sounds.ConduitHums, 1, 1, 0)
 		}
-		if now > x.murmurs {
-			x.murmurs = now + 60 + l.b.rand.Int64N(40)
+		if now > d.murmurs {
+			d.murmurs = now + 60 + l.b.rand.Int64N(40)
 			l.sound(p, l.b.sounds.ConduitMurmurs, 1, 1, 0)
 		}
 	}
@@ -364,32 +393,29 @@ func runConduit(l *level, p pos, _ state, _ *world.BlockEntity) {
 		return
 	}
 	frame := l.conduitFrame(p)
-	if frame < conduitFrame {
-		if x != nil {
-			delete(l.conduits, p)
-			l.sound(p, l.b.sounds.ConduitOff, 1, 1, 0)
+	if awake := frame >= conduitFrame; awake != d.awake {
+		if d.awake, d.murmurs = awake, now; !d.loaded {
+			l.sound(p, oneOf(awake, l.b.sounds.ConduitOn, l.b.sounds.ConduitOff), 1, 1, 0)
 		}
-		return
 	}
-	if x == nil {
-		if l.conduits == nil {
-			l.conduits = map[pos]*conduit{}
-		}
-		l.conduits[p] = &conduit{murmurs: now}
-		l.sound(p, l.b.sounds.ConduitOn, 1, 1, 0)
+	d.loaded = false
+	if frame >= conduitWhole {
+		l.fight(p, d)
+	} else if d.prey != (entity.UUID{}) {
+		d.prey = entity.UUID{}
+		l.refresh(p)
+	}
+	if !d.awake {
+		return
 	}
 	r := float64(frame / 7 * 16)
 	middle := block.Middle(p)
 	for _, e := range l.playersIn(geom.AABB{
 		Min: geom.Vec3{X: middle.X - r, Y: middle.Y - r, Z: middle.Z - r}, Max: geom.Vec3{X: middle.X + r, Y: middle.Y + r, Z: middle.Z + r},
 	}) {
-		at := block.At(e.Body.Pos)
-		if d := apart(e.Body.Pos, middle); d < r*r && (l.b.table.Liquid(l.get(at)) == block.Water || l.rainsOn(at)) {
+		if apart(e.Body.Pos, middle) < r*r && l.wet(e) {
 			l.b.env.Beings.Afflict(e, "minecraft:conduit_power", 0, conduitLasts, true, "CONDUIT")
 		}
-	}
-	if frame >= conduitWhole {
-		l.strikeNear(p)
 	}
 }
 
@@ -422,20 +448,45 @@ func (l *level) conduitFrame(p pos) (n int32) {
 	return n
 }
 
-// strikeNear hurts one monster in the water around a whole conduit.
-func (l *level) strikeNear(p pos) {
+// fight hurts one monster near a whole conduit, always the same until it is dead or gone. Only then it looks for another one.
+func (l *level) fight(p pos, d *conduit) {
+	was := d.prey
 	var prey being
-	area := geom.AABB{Min: geom.Vec3{X: -conduitFights, Y: -conduitFights, Z: -conduitFights}, Max: geom.Vec3{X: conduitFights + 1, Y: conduitFights + 1, Z: conduitFights + 1}}
-	l.Ents.InBox(block.Placed(area, p), func(e being) bool {
-		if kind := &l.b.data.Entities[e.Type]; !l.b.data.Categories[kind.Category].Friendly && l.b.env.Beings.Describe(e).Living {
-			if at := block.At(e.Body.Pos); l.b.table.Liquid(l.get(at)) == block.Water {
-				prey = e
-			}
-		}
-		return prey == nil
-	})
+	if was == (entity.UUID{}) {
+		prey = l.monsterNear(p)
+	} else if e := l.Ents.ByUUID(was); e != nil && !l.b.env.Beings.Describe(e).Dead && gap(block.At(e.Body.Pos), p) < conduitFights*conduitFights {
+		prey = e
+	}
+	if d.prey = (entity.UUID{}); prey != nil {
+		d.prey = prey.UUID
+	}
+	if d.prey != was {
+		l.refresh(p)
+	}
 	if prey != nil {
 		l.soundAt(prey.Body.Pos, l.b.sounds.ConduitHits, 1, 1, 0)
 		l.b.env.Beings.Hurt(prey, "minecraft:magic", 4, nil, nil)
 	}
+}
+
+// monsterNear chooses one of the monsters that are wet.
+func (l *level) monsterNear(p pos) (chosen being) {
+	n := 0
+	area := geom.AABB{Min: geom.Vec3{X: -conduitFights, Y: -conduitFights, Z: -conduitFights}, Max: geom.Vec3{X: conduitFights + 1, Y: conduitFights + 1, Z: conduitFights + 1}}
+	l.Ents.InBox(block.Placed(area, p), func(e being) bool {
+		if l.b.known.monsters[e.Type] && l.wet(e) {
+			if about := l.b.env.Beings.Describe(e); about.Living && !about.Dead {
+				if n++; l.b.rand.IntN(n) == 0 {
+					chosen = e
+				}
+			}
+		}
+		return true
+	})
+	return chosen
+}
+
+// wet tells whether a being is in water or in the rain.
+func (l *level) wet(e being) bool {
+	return l.space.Immerse(&e.Body, e.Body.Size.Height).Water > 0 || l.rainsOn(block.At(e.Body.Pos))
 }

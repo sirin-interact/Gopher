@@ -92,7 +92,7 @@ func phantomBorn(_ *Entities, e *entity.Entity, m *Mob, _ *birth) {
 
 // phantomHunts looks for the player that is highest up.
 func phantomHunts(rank int8) goal {
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "phantom_attack_player", rank: rank, uses: aims, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Phantom)
 		if x.looks -= 2; x.looks > 0 {
 			return false

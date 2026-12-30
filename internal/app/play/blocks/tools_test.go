@@ -28,6 +28,27 @@ func TestNotesCanBeHeard(t *testing.T) {
 	}
 }
 
+func TestHeadsGoOnTopOfNoteBlocks(t *testing.T) {
+	whereKnown(t, "minecraft:dragon_head", func(t *testing.T, s *scene) {
+		p, at := s.player(), p3(0, 1, 2)
+		s.put(at, "note_block")
+		p.hold("dragon_head", 5)
+		p.click(at, geom.Up)
+		s.expect(at, "note_block[note=0]")
+		s.expect(p3(0, 2, 2), "dragon_head[rotation=0]")
+		p.click(at, geom.Up)
+		s.expect(at, "note_block[note=0]")
+		s.put(p3(0, 1, 1), "stone") // no room for another one
+		p.click(at, geom.North)
+		s.expect(at, "note_block[note=1]")
+		p.hold("stone", 1)
+		s.put(p3(0, 2, 2), "air")
+		p.click(at, geom.Up)
+		s.expect(at, "note_block[note=2]")
+		s.expect(p3(0, 2, 2), "air")
+	})
+}
+
 func TestTrampledFarmlandLiftsWhoStandsThere(t *testing.T) {
 	s := newScene(t).floor()
 	at := p3(0, 1, 2)

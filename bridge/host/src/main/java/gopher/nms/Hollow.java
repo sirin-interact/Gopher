@@ -303,6 +303,7 @@ final class Hollow {
             call(handle, "setUUID", entity.getUniqueId());
             set(handle, "bukkitEntity", entity);
             set(handle, "valid", !entity.isGone());
+            MobMinds.adopt(handle, entity);
             entity.official(handle);
         }
         return handle;

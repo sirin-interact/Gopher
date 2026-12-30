@@ -55,6 +55,7 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
         if (!Live.onServerThread()) {
             return null;
         }
+        Lent.hurry(); // as before every op: plugins may have changed an item in its official form
         int id = owner.getEntityId();
         int revision = entity.isInWorld() && Live.players().byUuid(owner.getUniqueId()) == owner
                 ? Live.region().inventoryRevision(id) : -1;

@@ -274,6 +274,12 @@ const (
 	KindCreeperLit              Kind = 535
 	KindTrapSprings             Kind = 536
 	KindGolemVisits             Kind = 537
+	KindMobPath                 Kind = 540
+	KindLunge                   Kind = 541
+	KindSlimeHops               Kind = 542
+	KindPhantomPlan             Kind = 543
+	KindEndermanDares           Kind = 544
+	KindAgeLock                 Kind = 545
 	KindDragonPhase             Kind = 529
 	KindRaidCalled              Kind = 530
 	KindRaidWave                Kind = 531
@@ -3002,6 +3008,62 @@ type GolemVisits struct { // event 537
 }
 
 func (*GolemVisits) Kind() Kind { return KindGolemVisits }
+
+type MobPath struct { // event 540
+	Cancel
+	ID     int32
+	To     Loc
+	Target int32
+}
+
+func (*MobPath) Kind() Kind { return KindMobPath }
+
+type Lunge struct { // event 541
+	Cancel
+	ID    int32
+	Power int32 // mut
+}
+
+func (*Lunge) Kind() Kind { return KindLunge }
+
+type SlimeHops struct { // event 542
+	Cancel
+	ID     int32
+	What   uint8
+	Target int32
+	Yaw    float32 // mut
+}
+
+func (*SlimeHops) Kind() Kind { return KindSlimeHops }
+
+type PhantomPlan struct { // event 543
+	Cancel
+	At    Loc
+	About int32
+	Stop  bool // mut
+}
+
+func (*PhantomPlan) Kind() Kind { return KindPhantomPlan }
+
+type EndermanDares struct { // event 544
+	Cancel
+	ID     int32
+	P      int32
+	Stared bool
+}
+
+func (*EndermanDares) Kind() Kind { return KindEndermanDares }
+
+type AgeLock struct { // event 545
+	Cancel
+	P     int32
+	ID    int32
+	It    item.Stack
+	Hand  uint8
+	Locks bool
+}
+
+func (*AgeLock) Kind() Kind { return KindAgeLock }
 
 type DragonPhase struct { // event 529
 	Cancel

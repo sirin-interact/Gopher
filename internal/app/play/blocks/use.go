@@ -106,6 +106,10 @@ func (l *level) click(at pos, c *Click) result {
 		l.ensureEntity(at, s) // not every generator makes them
 	}
 	if c.By.Spectator() {
+		if useBlock && k.is(portal) && l.b.data.Version.Protocol >= spectatorsTravel {
+			l.b.env.Beings.InPortal(c.By.Body(), l.place(at, s)) // gateways neither rest nor shine because of it
+			return ByBlock
+		}
 		if d := l.peek(at); useBlock && d != nil && d.table == "" {
 			return byBlock(k.use(l, at, s, c))
 		}
@@ -452,7 +456,7 @@ func (l *level) announcePlacing(w *placing, s, old state, against pos, off bool)
 		return false
 	}
 	var more []Change
-	if l.kind(s).followed != nil {
+	if t := l.b.table; l.kind(s).followed != nil && (t.Has(s, block.Half) || t.Has(s, block.Part)) {
 		half := block.Next(w.at, l.otherHalf(s))
 		more = []Change{{half, l.get(half)}}
 	}
@@ -709,10 +713,7 @@ func (l *level) pourInto(at pos, fluid state, own registry.ID, costs price) bool
 		return true
 	}
 	if holds {
-		now := t.Put(s, block.Waterlogged, true)
-		if l.kind(s).is(burnable) {
-			now = t.Put(l.doused(at, s), block.Waterlogged, true)
-		}
+		now := l.flooded(at, s)
 		l.set(at, now, notify)
 		l.wake(at, now)
 	} else {

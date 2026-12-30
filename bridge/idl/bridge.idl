@@ -1045,7 +1045,7 @@ event 486 HostReport main E2 { what u8; about str; mut names list<str>; mut nano
 
 // A villager is about to get another offer, or to fill one up that has been used.
 event 500 VillagerOffer main cancel E2 { id entity; fills bool; mut offer nbt; }
-// A villager takes up a profession.
+// A villager takes up a profession, or loses the one that it has, which leaves it without.
 event 501 VillagerJob main cancel E2 { id entity; mut job str; }
 
 // ---- events: how blocks break ------------------------------------------------------------------------------------------
@@ -1076,6 +1076,18 @@ event 535 CreeperLit main cancel E2 { id entity; mut lit bool; }
 event 536 TrapSprings main cancel E2 { id entity; near list<player>; }
 // A copper golem is about to open a chest.
 event 537 GolemVisits main E2 { id entity; w world; block pos; mut allowed bool; }
+// A mob is about to go somewhere. Without a target it is only a place.
+event 540 MobPath main cancel E2 { id entity; to Loc; target entity; }
+// The enchantment of a spear pulls somebody forward.
+event 541 Lunge main cancel E2 { id entity; mut power i32; }
+// what a slime begins: 0 a jump, 1 a jump towards its target, 2 to swim, 3 to turn, which is all that yaw is for.
+event 542 SlimeHops main cancel E2 { id entity; what u8; target entity; mut yaw f32; }
+// A phantom might come for somebody who does not sleep. stop keeps the others of its group away, too.
+event 543 PhantomPlan main cancel E2 { at Loc; about entity; mut stop bool; }
+// An enderman looks at a player nearby. Unless that one stares at it the event begins as cancelled.
+event 544 EndermanDares main cancel E2 { id entity; p player; stared bool; }
+// A player keeps an animal from growing up, or lets it grow again.
+event 545 AgeLock main cancel E2 { p player; id entity; it item; hand u8; locks bool; }
 // Phases count as in the game.
 event 529 DragonPhase main cancel E2 { id entity; was u8; mut now u8; }
 

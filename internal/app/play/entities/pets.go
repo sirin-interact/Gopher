@@ -259,7 +259,7 @@ func petPanics(rank int8, pace float64) goal {
 
 // petShuns is shuns for some types and only those of them that it fears.
 func petShuns(rank int8, reach, slow, fast float64, kinds *[]registry.ID, fears func(t *thought, o *entity.Entity) bool) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "avoid_entity", rank: rank, uses: walks, begin: func(t *thought) bool {
 		if (t.e.Age+int32(t.e.ID))%petLooks != 0 || !t.w.room.has(*kinds) {
 			return false
 		}

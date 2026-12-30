@@ -242,6 +242,7 @@ func (s *Entities) AngerBees(l *tick.Level, at geom.BlockPos) {
 // beeStrikesBack is strikesBack for as long as a bee can sting.
 func beeStrikesBack(rank int8) goal {
 	g := strikesBack(rank, false)
+	g.name = "bee_hurt_by_other"
 	hurt := g.begin
 	g.begin = func(t *thought) bool { return !t.m.Nature.(*Bee).Stung && hurt(t) }
 	return g
@@ -249,7 +250,7 @@ func beeStrikesBack(rank int8) goal {
 
 // beeRages makes a bee hunt whom it is angry at.
 func beeRages(rank int8) goal {
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "bee_become_angry", rank: rank, uses: aims, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Bee)
 		if x.Stung || !x.raging(t.w.s.now(t.w.room.Level, t.e)) || t.m.mind.dice.below(huntOdds) != 0 {
 			return false
@@ -277,7 +278,7 @@ func beeRages(rank int8) goal {
 
 func beeStings(rank int8, pace float64) goal {
 	wants := func(t *thought) bool { return t.prey() != nil && !t.m.Nature.(*Bee).Stung }
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "bee_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		t.m.mind.retry = 0
 		return wants(t)
 	}, stay: wants, run: func(t *thought) {
@@ -484,7 +485,7 @@ func beePollinates(rank int8, pace float64, lore *beeLore) goal {
 	wants := func(t *thought, x *Bee) bool {
 		return !x.Nectar && !x.Stung && x.pause == 0 && t.m.mind.target == 0 && !t.beeRests(lore)
 	}
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "bee_pollinate", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Bee)
 		if !wants(t, x) || t.m.mind.dice.below(beeLooks) != 0 {
 			return false
@@ -556,7 +557,7 @@ func beeLoads(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 
 // beeVisits takes a bee to a flower that it knows.
 func beeVisits(rank int8, pace float64, lore *beeLore) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "bee_go_to_known_flower", rank: rank, uses: walks, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Bee)
 		return x.Likes && !x.Nectar && !x.Stung && x.pause == 0 && !t.beeRests(lore) && between(middle(x.Flower), t.b.Pos) > beeFlowers*beeFlowers &&
 			t.m.mind.dice.below(beeLooks) == 0 && t.mayLook() && t.leave(middle(x.Flower), pace)
@@ -565,7 +566,7 @@ func beeVisits(rank int8, pace float64, lore *beeLore) goal {
 
 // beeWanders takes a bee somewhere not far above the ground and not far from its home.
 func beeWanders(rank int8, pace float64) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "bee_wander", rank: rank, uses: walks, begin: func(t *thought) bool {
 		x, d := t.m.Nature.(*Bee), &t.m.mind.dice
 		if d.below(beeStrolls) != 0 || !t.mayLook() {
 			return false

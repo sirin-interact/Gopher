@@ -24,7 +24,7 @@ func huntsAny(rank int8, odds int32, kinds *[]registry.ID, fits func(t *thought,
 
 // huntsUp is huntsAny for prey that is up to so many blocks above or below.
 func huntsUp(rank int8, odds int32, up float64, kinds *[]registry.ID, fits func(t *thought, o *entity.Entity, m *Mob) bool) goal {
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool {
 		if t.m.mind.dice.below(odds) != 0 || !t.w.room.has(*kinds) {
 			return false
 		}
@@ -41,7 +41,7 @@ func huntsUp(rank int8, odds int32, up float64, kinds *[]registry.ID, fits func(
 
 // shunsPlayers keeps a being away from players in survival and adventure mode. who may be nil.
 func shunsPlayers(rank int8, reach, slow, fast float64, who func(t *thought, p *Player) bool) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "avoid_entity", rank: rank, uses: walks, begin: func(t *thought) bool {
 		if _, far := t.nearest(); far > reach*reach {
 			return false
 		}

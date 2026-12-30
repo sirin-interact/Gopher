@@ -16,9 +16,9 @@ var lazy = []string{
 // plain are the classes that do nothing in the game either.
 var plain = []string{
 	"AirBlock", "BarrierBlock", "Block", "ChainBlock", "CryingObsidianBlock", "DropExperienceBlock", "EndRodBlock", "GlazedTerracottaBlock",
-	"HalfTransparentBlock", "HayBlock", "HeavyCoreBlock", "MangroveRootsBlock", "MudBlock", "PlayerHeadBlock", "PowderSnowBlock", "RotatedPillarBlock",
-	"SculkBlock", "SkullBlock", "SlimeBlock", "StainedGlassBlock", "StructureVoidBlock", "TintedGlassBlock", "TransparentBlock", "WallSkullBlock",
-	"PiglinWallSkullBlock", "PlayerWallHeadBlock", "WitherSkullBlock", "WitherWallSkullBlock", "WaterloggedTransparentBlock", "WebBlock",
+	"HalfTransparentBlock", "HayBlock", "HeavyCoreBlock", "MangroveRootsBlock", "MudBlock", "PowderSnowBlock", "RotatedPillarBlock",
+	"SculkBlock", "SlimeBlock", "StainedGlassBlock", "StructureVoidBlock", "TintedGlassBlock", "TransparentBlock",
+	"WaterloggedTransparentBlock", "WebBlock",
 }
 
 func TestOnlyPlainBlocksStandStill(t *testing.T) {

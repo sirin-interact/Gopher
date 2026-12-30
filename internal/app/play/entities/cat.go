@@ -190,7 +190,7 @@ func catSitsOnBlocks(rank int8) goal {
 		p := middle(at)
 		return t.b.OnGround && t.b.Pos.Y > p.Y && petNear(geom.Vec3{X: t.b.Pos.X, Y: p.Y, Z: t.b.Pos.Z}, p, 0.6)
 	}
-	return goal{rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
+	return goal{name: "cat_sit_on_block", rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Cat)
 		if (t.e.Age+int32(t.e.ID))%catSeekPause != 0 || !x.owned() || x.Sits {
 			return false

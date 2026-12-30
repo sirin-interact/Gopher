@@ -154,6 +154,21 @@ func TestMobsOfSpawnersWithoutWill(t *testing.T) {
 	equal(t, "others", wild.Logic.(*Mob).Dull, false)
 }
 
+func TestMobsOfPortalsWithoutWill(t *testing.T) {
+	for _, dull := range []bool{false, true} {
+		b := newMeadow(t, decided(func(set *Settings) { set.DullLeaked = dull }))
+		for why, want := range map[Reason]bool{FromPortal: dull, ByDefault: false} {
+			e := b.Spawn(b.level, b.Types.ID("minecraft:zombie"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, why)
+			equal(t, "without a will because of "+string(why), e.Logic.(*Mob).Dull, want)
+			back, err := b.Load(b.Save(e))
+			if err != nil {
+				t.Fatal(err)
+			}
+			equal(t, "the same after a restart", back.Logic.(*Mob).Dull, want)
+		}
+	}
+}
+
 func anywhere() *nbt.Compound {
 	all := nbt.NewCompound().Put("min_inclusive", int32(0)).Put("max_inclusive", int32(15))
 	return nbt.NewCompound().Put("block_light_limit", all).Put("sky_light_limit", all)

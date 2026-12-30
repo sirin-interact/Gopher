@@ -925,6 +925,118 @@ func TestSlowLandBehindPortals(t *testing.T) {
 	})
 }
 
+// TestSpectatorsClickPortals: a click is enough for them, however long the other side takes.
+func TestSpectatorsClickPortals(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		a := r.join("Alice")
+		alice := a.person()
+		level := func() (name key.Key) {
+			r.do(func() { name = r.entities.Level(alice.body.Entity).Dim.Key })
+			return name
+		}
+		click := func(x, y, z int32) {
+			a.push(in.UseOn{Pos: geom.BlockPos{X: x, Y: y, Z: z}, Face: geom.South, Cursor: [3]float32{0.5, 0.5, 1}})
+		}
+		r.gate(4, 5, 4)
+		r.must("setblock 9 5 4 minecraft:end_portal")
+		r.must("gamemode spectator Alice")
+		r.must("tp Alice 5 5 4.5")
+		a.confirm()
+		a.wait(20)
+		if level() != overworld {
+			t.Fatal("a spectator goes through a portal without a click")
+		}
+		r.must("tp Alice 5 5 6.5")
+		a.confirm()
+		click(4, 5, 4)
+		a.wait(5)
+		r.until("the end of the search", func() (over bool) {
+			r.do(func() { x := r.portals.by[alice.body.ID]; over = x == nil || !x.away })
+			return over
+		})
+		nether := r.landNamed(theNether).level
+		r.do(func() {
+			if _, ok := r.blocks.FindPortal(nether, geom.BlockPos{Y: 5}, 128); ok {
+				t.Error("a portal is built for a spectator")
+			}
+		})
+		if level() != overworld {
+			t.Fatal("a spectator travels although there is no portal on the other side")
+		}
+		loaded := func() (yes bool) {
+			r.do(func() { yes = nether.Blocks.Column(geom.ChunkPos{}) != nil })
+			return yes
+		}
+		r.disk.chunks.mu.Lock()
+		r.disk.chunks.home = theNether // or the portal is not kept
+		r.disk.chunks.mu.Unlock()
+		r.must("execute in minecraft:the_nether run forceload add 0 0")
+		r.until("the chunk of the nether", loaded)
+		r.must("execute in minecraft:the_nether run fill 1 4 1 4 8 1 minecraft:obsidian")
+		r.must("execute in minecraft:the_nether run fill 2 5 1 3 7 1 minecraft:nether_portal[axis=x] strict")
+		r.must("execute in minecraft:the_nether run forceload remove 0 0")
+		r.until("an empty nether", func() bool { return !loaded() })
+		r.do(func() { clear(r.portals.searches) }) // the one in vain would be good for ten seconds
+		gate := make(chan struct{})
+		open := sync.OnceFunc(func() { close(gate) })
+		t.Cleanup(open)
+		r.disk.chunks.mu.Lock()
+		r.disk.chunks.delay = func(name key.Key, _ geom.ChunkPos) {
+			if name == theNether {
+				<-gate
+			}
+		}
+		r.disk.chunks.mu.Unlock()
+		click(4, 5, 4)
+		a.wait(20)
+		open()
+		if r.data.Version.Protocol < 777 { // that of 26.3
+			a.wait(20)
+			if level() != overworld {
+				t.Error("this version takes spectators along")
+			}
+			return
+		}
+		r.until("the nether", func() bool { return level() == theNether })
+		r.must("gamerule minecraft:players_nether_portal_creative_delay 1000")
+		back := func(x int) {
+			r.must(fmt.Sprintf("execute in minecraft:overworld run tp Alice %d.5 5 6.5", x))
+			a.confirm()
+			a.wait(2)
+		}
+		back(4)
+		click(4, 5, 4)
+		r.until("the nether again, without a pause", func() bool { return level() == theNether })
+		back(9)
+		click(9, 5, 4)
+		r.until("the End", func() bool { return level() == theEnd })
+		a.confirm()
+		end, floor := alice.session.Level(), geom.BlockPos{X: 100, Y: 48}
+		if at := a.at(); at != (geom.Vec3{X: 100.5, Y: 49, Z: 0.5}) {
+			t.Errorf("Alice arrives at %+v", at)
+		}
+		r.do(func() {
+			s, _ := end.Blocks.Get(floor)
+			if built := r.data.BlockOf(s).Key == "minecraft:obsidian"; built != (r.data.Version.Protocol < protocol26_4) {
+				t.Errorf("the platform is built for a spectator: %t", built)
+			}
+			r.blocks.Set(end, geom.BlockPos{X: 100, Y: 50, Z: -2}, stateOf(r.data, "minecraft:end_portal"), true)
+		})
+		a.wait(2)
+		click(100, 50, -2)
+		r.until("the way home without credits", func() bool { return level() == overworld })
+		r.must("setblock 9 5 4 minecraft:end_gateway{Age:2398L,exit_portal:[I;20,5,4],ExactTeleport:1b}")
+		back(9)
+		r.do(func() {
+			if !r.blocks.GatewayRests(r.main().level, geom.BlockPos{X: 9, Y: 5, Z: 4}) {
+				t.Error("the gateway does not rest")
+			}
+		})
+		click(9, 5, 4)
+		r.until("the exit of a gateway that rests", func() bool { return a.at() == geom.Vec3{X: 20.5, Y: 5, Z: 4.5} })
+	})
+}
+
 func TestNobodyTouchesWhatIsHidden(t *testing.T) {
 	r, h := startWithPlugins(t, newDisk(testData()))
 	a := r.join("Alice")

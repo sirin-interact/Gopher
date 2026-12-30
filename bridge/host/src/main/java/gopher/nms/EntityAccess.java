@@ -99,7 +99,10 @@ final class EntityAccess {
         for (int left = LOANS.size(); left > 0; left--) {
             Loan loan = LOANS.remove();
             if (!loan.host.isGone()) {
-                Hollow.attempt(() -> tell(loan.official, loan.host, loan.before));
+                Hollow.attempt(() -> {
+                    MobMinds.settle(loan.official);
+                    tell(loan.official, loan.host, loan.before);
+                });
             }
         }
     }
