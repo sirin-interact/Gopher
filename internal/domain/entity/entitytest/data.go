@@ -219,7 +219,7 @@ func New() *registry.Data {
 		r.Values = append(r.Values, nbt.NewCompound().Put("width", size[0]).Put("height", size[1]))
 	}
 	tag(d, "painting_variant", "placeable", "alban", "pool", "match", "pointer")
-	register(d, "villager_type", "plains", "desert")
+	register(d, "villager_type", "desert", "plains")
 	register(d, "villager_profession", "farmer", "nitwit", "none")
 	register(d, "dimension_type", "overworld", "the_nether")
 	d.Reg["minecraft:dimension_type"].Values = []*nbt.Compound{
