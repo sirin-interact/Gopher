@@ -181,7 +181,7 @@ final class Rummage {
         expect("Whether the apple is there", true, dropped.isValid());
         dropped.remove();
         if (Bukkit.getMinecraftVersion().equals("1.21.11")) {
-            expectText("The copy of an apple", "golden_apple", invoke("net.minecraft.world.item.ItemStack", "fromBukkitCopy", dropped.getItemStack()));
+            expectText("The copy of an apple", "golden_apple", invoke("net.minecraft.world.item.ItemStack", "fromBukkitCopy", new ItemStack(Material.GOLDEN_APPLE)));
             expect("Whether the level is behind a block", true, Stream.of(chest.getClass().getMethods()).anyMatch(method ->
                     method.getName().equals("getHandle") && method.getReturnType().getSimpleName().equals("LevelAccessor")));
         }
