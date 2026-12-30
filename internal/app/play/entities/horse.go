@@ -201,7 +201,7 @@ func horseIdles(rank int8) goal {
 		x := steedOf(t.m)
 		return t.e.Age < max(x.grazes, x.rears)
 	}
-	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+	return goal{name: "horse_random_stand", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		x, d := steedOf(t.m), &t.m.mind.dice
 		if len(t.e.Riders) > 0 || !t.b.OnGround {
 			return false
@@ -231,7 +231,7 @@ func steedBucks(rank int8, pace float64) goal {
 	wild := func(t *thought) bool {
 		return len(t.e.Riders) > 0 && !steedOf(t.m).tame() && t.player(t.e.Riders[0]) != nil
 	}
-	return goal{rank: rank, uses: walks, begin: wild, stay: wild, run: func(t *thought) {
+	return goal{name: "horse_run_around_like_crazy", rank: rank, uses: walks, begin: wild, stay: wild, run: func(t *thought) {
 		if !t.walking() && t.mayLook() {
 			if to, ok := t.place(5, 4, nil); ok {
 				t.leave(to, pace)

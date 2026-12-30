@@ -551,12 +551,12 @@ public abstract class HostWorld implements World {
 
     @Override
     public List<Player> getPlayers() {
-        return Live.players().of(Live.core().worldPlayers(id()));
+        return Live.players().in(this);
     }
 
     @Override
     public int getPlayerCount() {
-        return Live.core().worldPlayers(id()).length;
+        return Live.players().count(this);
     }
 
     @Override

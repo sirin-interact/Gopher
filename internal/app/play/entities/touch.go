@@ -98,6 +98,7 @@ type felt struct {
 	snowed                        bool // is in powder snow
 	snow                          geom.BlockPos
 	caught                        bool // does not fall any longer
+	held                          bool // the same for vessels, which fall through bushes
 	slides                        bool // along the side of a honey block
 	up, down                      lift
 }
@@ -214,7 +215,7 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 	f.noticed = f.noticed || t.inside
 	switch t.kind {
 	case web:
-		f.grip, f.caught = webGrip, true
+		f.grip, f.caught, f.held = webGrip, true, true
 	case bush:
 		f.caught = true
 		if s.value(state, t.only) != "0" {
@@ -224,7 +225,7 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 		f.snowed, f.snow = true, p
 		// It carries what falls onto it until the next tick.
 		if fallen <= snowCatches || l.low < float64(p.Y)+snowHeight {
-			f.grip, f.caught = snowGrip, true
+			f.grip, f.caught, f.held = snowGrip, true, true
 		}
 	case flame:
 		f.flame = max(f.flame, t.damage)
@@ -238,7 +239,9 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 		f.prickles++
 	case hold:
 		x, z := float64(p.X), float64(p.Z)
-		f.caught = f.caught || math.Floor(w.to.X) == x && math.Floor(w.to.Z) == z || math.Floor(w.from.X) == x && math.Floor(w.from.Z) == z
+		if math.Floor(w.to.X) == x && math.Floor(w.to.Z) == z || math.Floor(w.from.X) == x && math.Floor(w.from.Z) == z {
+			f.caught, f.held = true, true
+		}
 	case honey:
 		reach := honeySide + float64(w.size.Width/2)
 		f.slides = f.slides || w.to.Y <= float64(p.Y)+honeyTop &&

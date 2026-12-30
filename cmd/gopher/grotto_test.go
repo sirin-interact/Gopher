@@ -48,6 +48,13 @@ func testGrotto(t *testing.T, version string) {
 	r.says("Saw COW come from a spawner after 2")
 	alice.sees("minecraft:cow")
 
+	r.command("setblock " + place(cage) + " air")
+	r.command("summon spawner_minecart " + place(at(0, 0, 3)) + ` {Delay:20s,MinSpawnDelay:200s,MaxSpawnDelay:300s,RequiredPlayerRange:64s,SpawnData:{entity:{id:"minecraft:sheep",NoAI:1b},` +
+		`custom_spawn_rules:{block_light_limit:{min_inclusive:0,max_inclusive:15},sky_light_limit:{min_inclusive:0,max_inclusive:15}}}}`)
+	r.says("Saw a minecart let out SHEEP")
+	r.says("Saw SHEEP come from a spawner")
+	alice.sees("minecraft:sheep")
+
 	r.command("setblock " + place(at(3, 0, 3)) + ` campfire{Items:[{Slot:1b,id:"minecraft:beef",count:1}],CookingTimes:[I;0,580,0,0],CookingTotalTimes:[I;0,600,0,0]}`)
 	r.says("Saw BEEF become COOKED_BEEF by minecraft:cooked_beef_from_campfire_cooking")
 

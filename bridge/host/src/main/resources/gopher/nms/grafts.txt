@@ -110,6 +110,41 @@ CraftLivingEntity getBukkitEntity() = Handles.entityOf
 
 in net.minecraft.world.entity.Mob
 boolean aware = true
+java.lang.Object lentMind
+net.minecraft.world.entity.LivingEntity getTarget() = MobMinds.target with official
+void setTarget(net.minecraft.world.entity.LivingEntity) = MobMinds.aim with official
+void removeFreeWill() = MobMinds.lame with official
+boolean isNoAi() = MobMinds.isStill with official
+void setNoAi(boolean) = MobMinds.still with official
+boolean isAggressive() = MobMinds.isAngry with official
+void setAggressive(boolean) = MobMinds.anger with official
+
+in net.minecraft.world.entity.ai.goal.Goal
+java.lang.Object lentMind
+com.destroystokyo.paper.entity.ai.Goal asPaperGoal() = MobMinds.paperGoal
+
+in net.minecraft.world.entity.ai.goal.GoalSelector
+java.lang.Object lentMind
+void addGoal(int, net.minecraft.world.entity.ai.goal.Goal) = MobMinds.added with official
+void removeGoal(net.minecraft.world.entity.ai.goal.Goal) = MobMinds.removed with official
+void removeAllGoals(java.util.function.Predicate) = MobMinds.removed with official
+
+in net.minecraft.world.entity.ai.navigation.PathNavigation
+net.minecraft.world.level.pathfinder.Path createPath(java.util.Set, int, boolean, int, float) = MobMinds.find with official
+net.minecraft.world.level.pathfinder.Path getPath() = MobMinds.way with official
+boolean moveTo(net.minecraft.world.level.pathfinder.Path, double) = MobMinds.follow with official
+void setSpeedModifier(double) = MobMinds.hurry with official
+boolean isDone() = MobMinds.rests with official
+void stop() = MobMinds.halt with official
+
+in net.minecraft.world.entity.ai.control.MoveControl
+void setWantedPosition(double, double, double, double) = MobMinds.steer with official
+
+in net.minecraft.world.entity.ai.control.JumpControl
+void jump() = MobMinds.hop with official
+
+in net.minecraft.world.entity.ai.control.StandardLookControl
+void setLookAt(double, double, double, float, float) = MobMinds.look with official
 
 in net.minecraft.world.entity.item.ItemEntity
 boolean canMobPickup = true

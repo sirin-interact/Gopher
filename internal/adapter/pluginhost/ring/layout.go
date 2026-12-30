@@ -36,6 +36,7 @@ const (
 	OffSince     = 0x108 // u64, changes whenever another handler starts
 	OffDepth     = 0x110 // u32
 	OffHeartbeat = 0x118 // u64
+	OffRoster    = 0x180 // u64, revision of the players in each world
 
 	// The host counts what each of its threads for the packets of players has got to do, and what it is done with.
 	OffThreads   = 0x200
@@ -188,6 +189,8 @@ func (r *Region) PublishLatency(id, millis int32) {
 // PublishPlayerWorld follows the session's level, including a change during a callback.
 func (r *Region) PublishPlayerWorld(id, world int32) {
 	r.publishPlayer(OffPlayerWorlds, id, world)
+	// A player whose row was replaced still changes the list on departure.
+	at[atomic.Uint64](r, OffRoster).Add(1)
 }
 
 // PublishInventory identifies the content of the slots held by this player.

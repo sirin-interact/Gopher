@@ -29,6 +29,7 @@ func testRanger(t *testing.T, version string) {
 	x.tempers()
 	x.changelings()
 	x.walks()
+	x.workers()
 	x.raids()
 	x.dragon()
 	if strings.Contains(x.output(), "wrong thread") || strings.Contains(x.output(), "Could not pass event") {
@@ -163,7 +164,7 @@ func (x *eavesdropper) tempers() {
 	x.tells("@e[type=creeper,nbt={ignited:0b}]", "a creeper that does not burn")
 	x.field()
 	x.summons("slime", 4, "{Size:0}")
-	x.hears("Heard EntityJumpEvent SLIME")
+	x.hears("Heard EntityJumpEvent SLIME", "Heard SlimeTargetLivingEntityEvent SLIME after Alice")
 	x.field()
 
 	x.summons("evoker", 5, "{}")
@@ -196,7 +197,27 @@ func (x *eavesdropper) walks() {
 	x.Helper()
 	x.command("ranger walk")
 	x.hears("A pig finds true true true, goes true true true", "The pig is there",
-		"The errand of a COW begins, runs 1", "The errand of a COW ends true", "It has 0 goals", "The sheep runs false")
+		"The errand of a COW begins, runs 1", "The errand of a COW ends true", "It has 0 errands", "The sheep runs false", "Heard EntityPathfindEvent PIG after nobody")
+	x.command("ranger goals")
+	x.hears("A pig had its goals true, lost one true, got it back true, is blind true, has 0")
+	x.field()
+}
+
+func (x *eavesdropper) workers() {
+	x.Helper()
+	work := x.at(2, 1, 2)
+	x.sets(work, "minecraft:composter")
+	x.order("summon minecraft:villager %d %d %d {Invulnerable:1b}", x.spot.X+3, x.spot.Y, x.spot.Z+3)
+	x.hears("Heard VillagerCareerChangeEvent farmer EMPLOYED")
+	x.refuses("VillagerCareerChangeEvent")
+	x.sets(work, "minecraft:air")
+	x.hears("Refused VillagerCareerChangeEvent none LOSING_JOB")
+	x.allows("VillagerCareerChangeEvent")
+	x.hears("Heard VillagerCareerChangeEvent none LOSING_JOB")
+	x.field()
+
+	x.summons("enderman", 4, "{}")
+	x.hears("Heard EndermanAttackPlayerEvent ENDERMAN at Alice false")
 	x.field()
 }
 

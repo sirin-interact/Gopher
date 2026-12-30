@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -204,7 +205,11 @@ func (w *worker) fluidsAround(b *entity.Body, eye float32) entity.Immersion {
 
 // travel moves b through the blocks, or straight on when it is stuck in one. It returns false when it cannot move yet.
 func (w *worker) travel(b *entity.Body, d *drift, t *entity.Traits) (entity.Contact, bool) {
-	way := b.Vel
+	return w.travelBy(b, b.Vel, d, t)
+}
+
+// travelBy is travel for a way that differs from the speed.
+func (w *worker) travelBy(b *entity.Body, way geom.Vec3, d *drift, t *entity.Traits) (entity.Contact, bool) {
 	if d.grip.X*d.grip.X+d.grip.Y*d.grip.Y+d.grip.Z*d.grip.Z > 1e-7 {
 		way = geom.Vec3{X: way.X * d.grip.X, Y: way.Y * d.grip.Y, Z: way.Z * d.grip.Z}
 		b.Vel, d.grip = geom.Vec3{}, geom.Vec3{}
@@ -215,13 +220,27 @@ func (w *worker) travel(b *entity.Body, d *drift, t *entity.Traits) (entity.Cont
 
 // feel is Entities.feel for a thing that wanted to move with a speed and did.
 func (w *worker) feel(e *entity.Entity, d *drift, speed geom.Vec3) felt {
+	return w.feelFrom(e, d, e.Body.Pos, speed)
+}
+
+// feelFrom is feel for a thing that came from somewhere else than its last place.
+func (w *worker) feelFrom(e *entity.Entity, d *drift, from, speed geom.Vec3) felt {
 	b := &e.Next
-	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), d.fallen)
+	f := w.s.feel(w.space, newWay(b.Size, from, b.Pos, speed), d.fallen)
+	if _, ok := e.Logic.(*Boat); ok {
+		f.up.top, f.down.top = 0, 0 // see Boat.shaken
+	}
 	if f.slides && !b.OnGround {
 		b.Vel = slide(b.Vel)
 	}
 	b.Vel.Y = f.carry(b.Vel.Y)
 	return f
+}
+
+// weightless reports whether nothing pulls a thing down.
+func (w *worker) weightless(e *entity.Entity) bool {
+	on, _ := e.Meta[w.s.known.noGravity].(bool)
+	return on
 }
 
 // slide slows down what falls along honey.
@@ -256,20 +275,37 @@ func (w *worker) harm(e *entity.Entity, d *drift, im *entity.Immersion, f *felt,
 	} else if im.Lava > 0 {
 		d.fallen *= lavaCushion
 	}
-	// Every block hurts on its own.
+	dst = w.sear(e, d, f, dst)
+	if f.wet {
+		d.fire = 0
+	}
+	return dst
+}
+
+// sear appends the damage of the blocks that a thing was in, of which each hurts on its own, and sets it on fire.
+func (w *worker) sear(e *entity.Entity, d *drift, f *felt, dst []tick.Intent) []tick.Intent {
 	if f.lavas > 0 {
 		d.fire = max(d.fire, lavaFire)
-		dst = append(dst, hurtLater(e.ID, s.Damage(inLava).Type, lavaDamage*float32(f.lavas)))
 	}
 	if f.flames > 0 {
 		d.fire = max(d.fire, flameFire)
-		dst = append(dst, hurtLater(e.ID, s.Damage(inFire).Type, f.flame*float32(f.flames)))
 	}
-	if f.prickles > 0 {
-		dst = append(dst, hurtLater(e.ID, s.Damage(cactus).Type, f.spines*float32(f.prickles)))
-	}
-	if f.wet {
-		d.fire = 0
+	for _, by := range [...]struct {
+		damage key.Key
+		amount float32
+		blocks int
+	}{{inLava, lavaDamage, f.lavas}, {inFire, f.flame, f.flames}, {cactus, f.spines, f.prickles}} {
+		if by.blocks == 0 {
+			continue
+		}
+		id := w.s.Damage(by.damage).Type
+		if !isVessel(e) {
+			dst = append(dst, hurtLater(e.ID, id, by.amount*float32(by.blocks)))
+			continue
+		}
+		for range by.blocks {
+			dst = append(dst, hurtLater(e.ID, id, by.amount))
+		}
 	}
 	return dst
 }

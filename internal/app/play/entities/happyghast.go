@@ -284,7 +284,7 @@ func happyTempted(rank int8, pace float64) goal {
 		reach := t.m.Value(t.w.s.known.temptRange)
 		return p != nil && !p.Dead() && p.Mode != Spectator && between(p.Body.Pos, t.b.Pos) < reach*reach && (likes(t, p.Gear[MainHand]) || likes(t, p.Gear[OffHand]))
 	}
-	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+	return goal{name: "tempt_for_non_pathfinders", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		best := math.Inf(1)
 		if _, far := t.nearest(); far > sq(temptSight) {
 			return false
@@ -320,7 +320,7 @@ func happyLeaves(t *thought) {
 
 // happyJoins makes ghastlings follow players, or else grown animals.
 func happyJoins(rank int8, pace float64) goal {
-	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+	return goal{name: "follow_mob", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		if !t.m.Baby() || t.m.mind.dice.below(happyFollows) != 0 {
 			return false
 		}
@@ -349,7 +349,7 @@ func happyJoins(rank int8, pace float64) goal {
 }
 
 func happyRoams(rank int8, pace float64) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "random_float_around", rank: rank, uses: walks, begin: func(t *thought) bool {
 		x := t.m.Nature.(*HappyGhast)
 		if !x.Lives || t.m.mind.dice.below(happyStrolls) != 0 || !t.mayLook() {
 			return false

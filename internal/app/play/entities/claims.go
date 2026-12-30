@@ -158,8 +158,18 @@ func takesClaim(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 }
 
-func losesClaim(_ *Entities, _ *entity.Entity, m *Mob, d *deed) {
-	m.Nature.(*Villager).claims[int(d.n)] = Spot{}
+// losesClaim lets a villager forget a place. Without its workplace one that has never traded has no job any more.
+func losesClaim(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	x, kind := m.Nature.(*Villager), int(d.n)
+	if none := s.data.ID(professions, noJob); kind == claimWork && x.Trader.XP == 0 && x.Trader.Level <= 1 && !s.jobless(x) && none != registry.None {
+		if x.customer != 0 || !s.env.Listener.Hiring(e, &none) || !s.still(s.roomOf(e), e, m) {
+			return
+		}
+		if none != x.Job {
+			s.SetJob(e, none, 1)
+		}
+	}
+	x.claims[kind] = Spot{}
 }
 
 // seeksWork reports whether a villager looks for a block to work at.

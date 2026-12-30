@@ -40,6 +40,31 @@ var views = map[string]view{
 		}
 		return wayForm(way)
 	}},
+	"prey": {get: func(a *API, e *entity.Entity) any {
+		o := a.game.Entities.BulletTarget(e)
+		if o == nil {
+			return nil
+		}
+		return nbt.NewCompound().Put("target", idOf(o))
+	}},
+	"walks": {get: func(a *API, e *entity.Entity) any {
+		if !a.game.Entities.Walks(e) {
+			return nil
+		}
+		return nbt.NewCompound().PutBool("now", true)
+	}},
+	"wishes": {get: func(a *API, e *entity.Entity) any {
+		wishes := a.game.Entities.Wishes(e)
+		if len(wishes) == 0 {
+			return nil
+		}
+		list := nbt.NewList(nbt.CompoundKind)
+		for _, w := range wishes {
+			list.Append(nbt.NewCompound().Put("name", w.Name).Put("rank", int32(w.Rank)).Put("uses", int32(w.Uses)).PutBool("hunts", w.Hunts).
+				PutBool("runs", w.Running).PutBool("taken", w.Taken))
+		}
+		return nbt.NewCompound().Put("list", list)
+	}},
 	"ranks": {get: func(a *API, e *entity.Entity) any {
 		r := a.game.Entities.Ranks(e)
 		if r == [4]int8{entities.Unruled, entities.Unruled, entities.Unruled, entities.Unruled} {
@@ -463,6 +488,62 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		a.game.Entities.Mute(e, entities.Limbs(number(v, "limbs")), all)
 		return nil, nil
 	},
+	// {name} or {hunts} for all goals that hunt or do not, and whether they are taken away. It returns how many that were.
+	"wish": func(a *API, e *entity.Entity, v any) (any, error) {
+		name, _ := asked(v).String("name")
+		hunts, _ := asked(v).Bool("hunts")
+		away, _ := asked(v).Bool("away")
+		return int32(a.game.Entities.Take(e, name, hunts, away)), nil
+	},
+	// {places, next, pace, to} of a way that somebody else has found.
+	"follow": func(a *API, e *entity.Entity, v any) (any, error) {
+		list, _ := asked(v).Get("places")
+		flat, _ := list.([]int32)
+		way := entities.Way{Next: int(number(v, "next"))}
+		for i := 0; i+2 < len(flat); i += 3 {
+			way.Places = append(way.Places, geom.BlockPos{X: flat[i], Y: flat[i+1], Z: flat[i+2]})
+		}
+		pace, _ := asked(v).Float64("pace")
+		to, ok := spotIn(v)
+		return did(ok && finite(pace) && a.game.Entities.Follow(e, way, to, pace))
+	},
+	"pace": func(a *API, e *entity.Entity, v any) (any, error) {
+		if pace, ok := asked(v).Float64(theValue); ok && finite(pace) {
+			a.game.Entities.Hurry(e, pace)
+		}
+		return nil, nil
+	},
+	// {to, pace} of a place to go to without a way.
+	"steer": func(a *API, e *entity.Entity, v any) (any, error) {
+		pace, _ := asked(v).Float64("pace")
+		if to, ok := spotIn(v); ok && finite(pace) {
+			a.game.Entities.Head(e, to, pace)
+		}
+		return nil, nil
+	},
+	// {to, turn} of a place to look at, turn in degrees per tick.
+	"gaze": func(a *API, e *entity.Entity, v any) (any, error) {
+		turn, _ := asked(v).Float64("turn")
+		if to, ok := spotIn(v); ok && finite(turn) {
+			a.game.Entities.Gaze(e, to, float32(turn))
+		}
+		return nil, nil
+	},
+	// {target, force} of a shot.
+	"fire": func(a *API, e *entity.Entity, v any) (any, error) {
+		o, err := a.optional(number(v, "target"))
+		force, _ := asked(v).Float64("force")
+		return truth(err == nil && finite(force) && a.game.Entities.Fires(e, o, float32(force))), err
+	},
+	"ram": func(a *API, e *entity.Entity, v any) (any, error) {
+		o, err := a.optional(number(v, theValue))
+		return truth(err == nil && a.game.Entities.Rams(e, o)), err
+	},
+	"aim": func(a *API, e *entity.Entity, v any) (any, error) {
+		o, err := a.optional(number(v, theValue))
+		return truth(err == nil && a.game.Entities.AimBullet(e, o)), err
+	},
+	"hop": func(a *API, e *entity.Entity, _ any) (any, error) { a.game.Entities.Hop(e); return nil, nil },
 	"tug": func(a *API, e *entity.Entity, _ any) (any, error) { return did(a.game.Entities.Tug(e)) },
 	"reel": func(a *API, e *entity.Entity, v any) (any, error) {
 		return did(a.game.Entities.Reel(e, number(v, theValue) != 0))

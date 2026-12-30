@@ -216,7 +216,7 @@ func deadPiglinStrikesBack(rank int8) goal {
 
 // deadPiglinRages makes one hunt whom it is angry at as soon as it sees them again.
 func deadPiglinRages(rank int8) goal {
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool {
 		x := t.m.Nature.(*DeadPiglin)
 		if t.m.mind.dice.below(huntOdds) != 0 || !x.raging(t.w.s.now(t.w.room.Level, t.e)) {
 			return false
