@@ -360,6 +360,12 @@ final class Rummage {
         for (String question : List.of("areEntitiesActuallyLoadedAndTicking", "canSpawnEntitiesInChunk")) {
             expect(question + " here", true, invoke(level, question, make("net.minecraft.world.level.ChunkPos", x, z)));
         }
+        double inside = 0.4;
+        for (Block block : List.of(above, above.getRelative(0, -2, 0))) {
+            Object box = make("net.minecraft.world.phys.AABB", block.getX() + inside, block.getY() + inside, block.getZ() + inside,
+                    block.getX() + 1 - inside, block.getY() + 1 - inside, block.getZ() + 1 - inside);
+            expect("Room in " + block.getType(), block.isPassable(), invoke(level, "noCollision", box));
+        }
         expect("The block in the chunk", state, invoke(chunk, "getBlockState", position));
         expectText("The content in the chunk", "Chest", invoke(chunk, "getBlockEntity", position));
         expect("The number of contents", above.getChunk().getTileEntities().length, ((Map<?, ?>) invoke(chunk, "getBlockEntities")).size());
