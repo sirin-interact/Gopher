@@ -29,7 +29,11 @@ final class TickHistory {
 
     synchronized long[] last(int ticks) {
         long[] now = newest.get();
-        int fresh = Math.min(Math.min(age, now.length), ticks);
+        int fresh = Math.min(age, now.length);
+        if (older.length > 0 && fresh < now.length && now[fresh] != older[0]) {
+            fresh++; // the server has told about a tick that is not counted yet
+        }
+        fresh = Math.min(fresh, ticks);
         long[] all = Arrays.copyOf(now, Math.min(fresh + older.length, ticks));
         System.arraycopy(older, 0, all, fresh, all.length - fresh);
         return all;
